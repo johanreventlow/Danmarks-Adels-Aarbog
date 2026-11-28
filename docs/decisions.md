@@ -13,7 +13,7 @@ konklusionen flyttes til den nye påstand).
   form) fjernes; en gift kvinde viser sin egen titel.
 - **Ingiftes egen del viser fødenavnet** (`Model.foedenavne`, klientindeks person til fødenavn).
 - **Redaktørlisten** (skrives ikke automatisk): titel først eller sidst, komma i navnet, flere titelord,
-  fürst/hertug/prins, eksisterende anden titel eller fødenavn, mulig ægteskabstitel og »til <gods>« (22 navne målt
+  rigsfriherre/fürst/hertug/prins, eksisterende anden titel eller fødenavn, mulig ægteskabstitel og »til <gods>« (22 navne målt
   28/11; godser hører under godsarbejdet, jf. 2026-10-03).
 - **Dataløb:** runbook `docs/runbooks/2026-11-28-titel-ud-af-navn.sql` under særskilt prod-ja (prøvekørsel først, ét
   ændringssæt, kan fortrydes). Ingen DDL og ingen nye grants.

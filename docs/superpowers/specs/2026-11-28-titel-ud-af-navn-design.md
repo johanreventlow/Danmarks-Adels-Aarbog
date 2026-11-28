@@ -42,7 +42,7 @@ friherreinde, rigsgreve, rigsgrevinde, rigsfriherre, fürst, fürstin, hertug, h
   ikke har en titel-oplysning; har hun/han samme titel, springes titlen over; en anden titel → redaktørlisten;
 - **fødenavn** = `<slægtsnavn>` (fx »von Der Nath«, »Danneskiold-Samsøe«) — kun hvis personen ikke har et fødenavn.
 
-**Redaktørlisten** (id'er i `~/.private/`): titel først eller sidst, komma i navnet, flere titelord; fürst, fürstin,
+**Redaktørlisten** (id'er i `~/.private/`): titel først eller sidst, komma i navnet, flere titelord; rigsfriherre, fürst, fürstin,
 hertug, hertuginde, prins, prinsesse (målt: 4 — de står ikke på `ADELS_TITLER`, så statuslinjen kunne ikke vise dem, og
 titlen ville forsvinde fra siden; de beholder titlen i navnet, til listen evt. udvides — *min beslutning*); en eksisterende
 titel- eller fødenavn-oplysning, der ikke er samme afklarede værdi (uanset konklusionens status — `red_upsert_fakta` ville

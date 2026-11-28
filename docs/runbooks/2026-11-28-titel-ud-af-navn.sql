@@ -6,7 +6,7 @@
 -- komtesse, comtesse, lensgreve, lensgrevinde, baron, baronesse, friherre, friherreinde, rigsgreve, rigsgrevinde,
 -- rigsfriherre, fürst, fürstin, hertug, hertuginde, prins, prinsesse. Kun den valgte påstand ses; andre navne-fakta røres ikke.
 -- Entydigt (udfald 'skrevet') er `<fornavne> <titelord> <slægtsnavn>` (regex ^(.+?)\s+(titelord)\s+(.+)$, i) med præcis ét
--- titelord, uden komma, begge sider ikke-tomme, og titelordet ikke fürst/fürstin/hertug/hertuginde/prins/prinsesse
+-- titelord, uden komma, begge sider ikke-tomme, og titelordet ikke rigsfriherre/fürst/fürstin/hertug/hertuginde/prins/prinsesse
 -- (de står ikke på ADELS_TITLER, så titlen ville forsvinde fra siden). Ellers redaktørliste, udfald:
 --   komma | flere_titelord | fyrste_prins | titel_foerst_sidst | til_gods (slægtsnavn-delen har ordet »til«:
 --   »til <gods>« er aldrig en del af navnet, decisions 2026-10-03; godser håndteres andetsteds; intet skrives)
@@ -90,7 +90,7 @@ SELECT p.person_id, p.fact_id,
        CASE
          WHEN p.v LIKE '%,%' THEN 'komma'
          WHEN p.n_titelord > 1 THEN 'flere_titelord'
-         WHEN p.ord_fundet && ARRAY['fürst','fürstin','hertug','hertuginde','prins','prinsesse'] THEN 'fyrste_prins'
+         WHEN p.ord_fundet && ARRAY['rigsfriherre','fürst','fürstin','hertug','hertuginde','prins','prinsesse'] THEN 'fyrste_prins'
          WHEN p.m IS NULL THEN 'titel_foerst_sidst'
          WHEN p.m[3] ~* '\mtil\M' THEN 'til_gods'
          WHEN tj.har_aegteskabstitel THEN 'tjek_aegteskabstitel'

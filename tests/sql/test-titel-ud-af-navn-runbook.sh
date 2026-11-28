@@ -32,7 +32,7 @@ INSERT INTO person(id,levende,koen) VALUES
   (9201,false,'kvinde'),(9202,false,'kvinde'),(9203,false,'mand'),(9204,false,'kvinde'),(9205,false,'kvinde'),
   (9206,false,'mand'),(9207,false,'mand'),(9208,false,'mand'),(9209,false,'kvinde'),(9210,false,'kvinde'),
   (9211,false,'mand'),(9212,false,'kvinde'),(9213,false,'mand'),(9214,false,'mand'),(9215,false,'mand'),(9216,false,'kvinde'),
-  (9217,false,'mand');
+  (9217,false,'mand'),(9218,false,'mand');
 SELECT pg_temp.fakt(9201,'navn','Ida Marie rigsgrevinde von Probstein');
 SELECT pg_temp.fakt(9202,'navn','Karen komtesse Testrup');
 SELECT pg_temp.fakt(9203,'navn','Greve Hans Testrup');
@@ -55,6 +55,7 @@ DO $$ DECLARE f bigint; a bigint; BEGIN
 END $$;
 SELECT pg_temp.fakt(9216,'navn','Rut  BARONESSE  Prøvehus'); SELECT pg_temp.fakt(9216,'fødenavn','prøvehus');
 SELECT pg_temp.fakt(9217,'navn','Hans Testrup greve');
+SELECT pg_temp.fakt(9218,'navn','Nils rigsfriherre Testrup');
 INSERT INTO family(id) VALUES (9301);
 INSERT INTO family_member(family_id,person_id,rolle) VALUES (9301,9210,'partner'),(9301,9211,'partner');
 SQL
@@ -79,7 +80,7 @@ chk 9201 navn 'Ida Marie von Probstein'; chk 9201 titel 'Rigsgrevinde'; chk 9201
 chk 9202 navn 'Karen Testrup'; chk 9202 titel 'Komtesse'; chk 9202 fødenavn 'Testrup'
 chk 9209 navn 'Mia Sofie Testrup'; chk 9209 titel 'comtesse'; chk 9209 fødenavn 'Testrup'
 chk 9203 navn 'Greve Hans Testrup'; chk 9204 navn 'Anna, grevinde Testrup'; chk 9205 navn 'Lise baronesse friherreinde Testrup'
-chk 9206 navn 'Karl fürst Testrup'; chk 9207 navn 'Per baron Testrup'; chk 9207 titel 'Greve'; chk 9207 fødenavn '-'
+chk 9206 navn 'Karl fürst Testrup'; chk 9218 navn 'Nils rigsfriherre Testrup'; chk 9207 navn 'Per baron Testrup'; chk 9207 titel 'Greve'; chk 9207 fødenavn '-'
 chk 9208 navn 'Jens baron Testrup'; chk 9210 navn 'Eva grevinde Testrup'; chk 9210 fødenavn '-'
 chk 9212 navn 'Dorte baronesse Testrup'; chk 9212 fødenavn 'Andersen'; chk 9213 navn 'Baronsen Testrup'
 chk 9214 navn 'Ole   greve Testrup til Fiktivgaard'; chk 9215 navn 'Ib Testrup'; chk 9217 navn 'Hans Testrup greve'
@@ -101,9 +102,9 @@ tr -d ' \n+' < $tmpd/igen | grep -q '"skrevet":0' || fail "gentagelse skulle skr
 [ "$(a "SELECT count(*) FROM change_set WHERE summary LIKE 'Titel ud af navnet%'")" = 1 ] || fail "gentagelsen åbnede et ændringssæt"
 # Rapporten fra skrivekørslen.
 rep=$(tr -d ' \n+' < $tmpd/skriv)
-for k in '"kandidater":14' '"skrevet":4' '"titel_skrevet":3' '"foedenavn_skrevet":3' '"til_gods":1' '"titel_foerst_sidst":2' '"komma":1' '"flere_titelord":1' \
-  '"fyrste_prins":1' '"eksisterende_titel":2' '"eksisterende_foedenavn":1' '"tjek_aegteskabstitel":1' \
-  '"titel_foerst_sidst":[9203,9217]' '"til_gods":[9214]' '"komma":[9204]' '"flere_titelord":[9205]' '"fyrste_prins":[9206]' \
+for k in '"kandidater":15' '"skrevet":4' '"titel_skrevet":3' '"foedenavn_skrevet":3' '"til_gods":1' '"titel_foerst_sidst":2' '"komma":1' '"flere_titelord":1' \
+  '"fyrste_prins":2' '"eksisterende_titel":2' '"eksisterende_foedenavn":1' '"tjek_aegteskabstitel":1' \
+  '"titel_foerst_sidst":[9203,9217]' '"til_gods":[9214]' '"komma":[9204]' '"flere_titelord":[9205]' '"fyrste_prins":[9206,9218]' \
   '"eksisterende_titel":[9207,9208]' '"eksisterende_foedenavn":[9212]' '"tjek_aegteskabstitel":[9210]'; do
   case "$rep" in *"$k"*) ;; *) echo "$rep" >&2; fail "rapporten mangler $k";; esac
 done
