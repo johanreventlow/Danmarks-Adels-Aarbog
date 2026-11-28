@@ -195,6 +195,8 @@ export type Model = {
   // Linjernes adelsnavn (lineage-id → »af Reventlow«) til bogens formelle navneform. Valgfrit: tomt/udefineret =
   // ingen formel form (data ikke hentet eller ikke i basen endnu).
   adelsnavne?: LinjeAdelsnavne;
+  // Fødenavne (person-id → »von Probstein«) til ingifte personers navnedel i statuslinjen. Valgfrit.
+  foedenavne?: Record<string, string>;
   // Skilsmisser pr. familie (family-id uden »f«). undefined = ikke hentet, null = opslaget fejlede; begge betyder
   // ukendt (må ikke vises som »ikke skilt«).
   skilsmisser?: Skilsmisser | null;

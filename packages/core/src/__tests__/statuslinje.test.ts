@@ -28,6 +28,11 @@ const persons: AppPerson[] = [
   // Conrads datter: grevinde i egen ret (født i V), gift med en greve af V og med en friherre
   p('egenRet', 'kvinde', 'Grevinde'), p('greveV3', 'mand', 'Greve'),
   p('egenRet2', 'kvinde', 'Grevinde'), p('friherreF', 'mand', 'Friherre'),
+  // Fødenavn: ingifte med titel
+  p('rigsE', 'kvinde', 'Rigsgrevinde'), p('greveR', 'mand', 'Greve'),
+  p('grevindeT', 'kvinde', 'Grevinde'), p('greveT', 'mand', 'Greve'),
+  p('komtesseP', 'kvinde', 'Komtesse'), p('rigsgreveP', 'mand', 'Rigsgreve'),
+  p('komtesseQ', 'kvinde', 'Komtesse'), p('rigsgreveQ', 'mand', 'Rigsgreve'),
 ];
 
 const unions = [
@@ -41,13 +46,17 @@ const unions = [
   { id: 'f8', p1: 'greveE', p2: 'egen', p2_name: null, year: null },
   { id: 'f9', p1: 'greveV3', p2: 'egenRet', p2_name: null, year: null },
   { id: 'f10', p1: 'friherreF', p2: 'egenRet2', p2_name: null, year: null },
+  { id: 'f11', p1: 'greveR', p2: 'rigsE', p2_name: null, year: null },
+  { id: 'f12', p1: 'greveT', p2: 'grevindeT', p2_name: null, year: null },
+  { id: 'f13', p1: 'rigsgreveP', p2: 'komtesseP', p2_name: null, year: null },
+  { id: 'f14', p1: 'rigsgreveQ', p2: 'komtesseQ', p2_name: null, year: null },
 ];
 
 const lineage: Lineage = {
   byPerson: {
     v44: [k5], iv1: [k4], datter: [k5], friherre: [k7], utitlet: [k5], stifter: [k5],
     lensgreveV: [k5], greveIV: [k4], greveV: [k5], lensgreveV2: [k5], greveAnden: [k7],
-    greveE: [k5], fodtGift: [k5], egenRet: [k5], greveV3: [k5], egenRet2: [k5], friherreF: [k7], mandUdenLinje: ['legacy-source:1:V'],
+    greveE: [k5], greveR: [k5], greveT: [k5], komtesseP: [k5], komtesseQ: [k5], fodtGift: [k5], egenRet: [k5], greveV3: [k5], egenRet2: [k5], friherreF: [k7], mandUdenLinje: ['legacy-source:1:V'],
   },
   list: [
     { linje: k4, count: 1, headId: '298', navn: 'IV' },
@@ -62,6 +71,7 @@ const m: Model = {
   lineage,
   adelsnavne: { '4': 'de Reventlou', '5': 'af Reventlow' },
   slaegtsnavn: 'Reventlow',
+  foedenavne: { rigsE: 'von Probstein', grevindeT: 'Testrup', rigsgreveP: 'von Probstein' },
   skilsmisser: {},
 };
 
@@ -121,9 +131,23 @@ describe('egenAdelstitel og traeTitel', () => {
     expect(egenAdelstitel(m2, 'utitlet')).toBeNull();
     expect(traeTitel(m, 'ingen')).toBeNull();
   });
-  it('kvindes titel lig mandens feminiserede titel er en ægteskabstitel → null', () => {
-    expect(egenAdelstitel(m, 'egen')).toBeNull();
-    expect(byggStatuslinje(m, 'egen', null)).toBe('Gift grevinde af Reventlow');
+  it('en kvindes titel er altid hendes egen, også lig mandens feminiserede titel', () => {
+    expect(egenAdelstitel(m, 'egen')).toBe('Grevinde');
+    expect(byggStatuslinje(m, 'egen', null)).toBe('Grevinde, gift grevinde af Reventlow');
+  });
+  it('ingift med fødenavn: titel + fødenavn, gift-del beholdes', () => {
+    expect(byggStatuslinje(m, 'rigsE', null)).toBe('Rigsgrevinde von Probstein, gift grevinde af Reventlow');
+    expect(traeTitel(m, 'rigsE')).toBe('Rigsgrevinde');
+    expect(byggStatuslinje(m, 'grevindeT', null)).toBe('Grevinde Testrup, gift grevinde af Reventlow');
+    expect(traeTitel(m, 'grevindeT')).toBe('Grevinde');
+  });
+  it('mandens fødenavn bruges i gift-delen; uden fødenavn ingen gift-del', () => {
+    expect(byggStatuslinje(m, 'komtesseP', null)).toBe('Komtesse af Reventlow, gift rigsgrevinde von Probstein');
+    expect(byggStatuslinje(m, 'komtesseQ', null)).toBe('Komtesse af Reventlow');
+  });
+  it('ingift mand: titel + fødenavn; uden fødenavn kun titlen', () => {
+    expect(byggStatuslinje(m, 'rigsgreveP', null)).toBe('Rigsgreve von Probstein');
+    expect(byggStatuslinje(m, 'rigsgreveQ', null)).toBe('Rigsgreve');
   });
   it('født i slægten: grevinde i egen ret beholder titlen, også gift med en greve', () => {
     expect(egenAdelstitel(m, 'egenRet')).toBe('Grevinde');

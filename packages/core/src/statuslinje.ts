@@ -21,23 +21,12 @@ function harSlaegtLinje(model: Model, id: string): boolean {
 }
 
 /**
- * Personens egen adelstitel (bogens stavning) — `title`, hvis den står på `ADELS_TITLER`. For en ingift kvinde dog ikke,
- * hvis den er lig den feminine form af en ægtefælles adelstitel: så er den en ægteskabstitel og hører til i gift-delen.
- * En kvinde født i slægten beholder altid sin titel som egen (fx Conrad Reventlows døtre, grevinder i egen ret —
- * projektejeren 2026-11-27).
+ * Personens egen adelstitel (bogens stavning) — `title`, hvis den står på `ADELS_TITLER`. En kvindes titel er altid
+ * hendes egen (også en ingift kvindes; spec 2026-11-28): ægteskabstitlen står kun i gift-delen.
  */
 export function egenAdelstitel(model: Model, id: string): string | null {
-  const person = model.byId[id];
-  const titel = person?.title?.trim() ?? '';
-  if (!titel || !erAdelsTitel(titel)) return null;
-  if (person.koen === 'kvinde' && !harSlaegtLinje(model, id)) {
-    const lav = titel.toLowerCase();
-    for (const h of aegtefaelleIder(model, id)) {
-      const mt = model.byId[h]?.title;
-      if (mt && feminiserTitel(mt)?.toLowerCase() === lav) return null;
-    }
-  }
-  return titel;
+  const titel = model.byId[id]?.title?.trim() ?? '';
+  return titel && erAdelsTitel(titel) ? titel : null;
 }
 
 /** Stamtræets ene titelord: den egne adelstitel med stort begyndelsesbogstav (titlen følger navnet). */
@@ -46,12 +35,16 @@ export function traeTitel(model: Model, id: string): string | null {
   return t ? stort(t) : null;
 }
 
-function mandensNavn(model: Model, mandId: string): string | null {
-  const regler = model.adelsnavne ?? {};
-  const fraLinje = model.lineage ? personensAdelsnavn(mandId, model.lineage, regler) : null;
+/**
+ * Navnedelen: linjens adelsnavn → slægtsnavn (født i slægten) → fødenavn → null. `medSlaegtsnavn=false` (personens egen
+ * del) springer slægtsnavn-leddet over: en person i en linje uden regel vises uden navn (»Friherre«), ikke med slægtsnavn.
+ */
+function navnedel(model: Model, id: string, medSlaegtsnavn = true): string | null {
+  const fraLinje = model.lineage ? personensAdelsnavn(id, model.lineage, model.adelsnavne ?? {}) : null;
   if (fraLinje) return fraLinje;
   const slaegt = model.slaegtsnavn?.trim();
-  return harSlaegtLinje(model, mandId) && slaegt ? slaegt : null;
+  if (medSlaegtsnavn && harSlaegtLinje(model, id) && slaegt) return slaegt;
+  return model.foedenavne?.[id]?.trim() || null;
 }
 
 /** Gift-delen (»gift grevinde af Reventlow«): højeste ægteskabstitel blandt ikke-opløste ægteskaber. */
@@ -63,7 +56,7 @@ function giftDel(model: Model, id: string): string | null {
     const mt = model.byId[h]?.title?.trim();
     const fem = mt && erAdelsTitel(mt) ? feminiserTitel(mt) : null;
     if (!fem) continue;
-    const navn = mandensNavn(model, h);
+    const navn = navnedel(model, h);
     if (!navn) continue;
     const rang = adelsRang(mt);
     if (!bedst || rang > bedst.rang) bedst = { rang, tekst: `gift ${fem.toLowerCase()} ${navn}` };
@@ -86,7 +79,7 @@ export function byggStatuslinje(model: Model, id: string, hofKilder: readonly st
   const egen = egenAdelstitel(model, id);
   let egenDel: string | null = null;
   if (egen) {
-    const adelsnavn = model.lineage ? personensAdelsnavn(id, model.lineage, model.adelsnavne ?? {}) : null;
+    const adelsnavn = navnedel(model, id, false);
     egenDel = adelsnavn ? `${egen.toLowerCase()} ${adelsnavn}` : egen.toLowerCase();
     dele.push(egenDel);
   }
