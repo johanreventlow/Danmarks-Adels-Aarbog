@@ -12,6 +12,7 @@ import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
 import { normalizeKoen, normalizeKonfidens, type AppModel, type AppPerson, type Db, type Geo, type ParentChild, type RawEstate, type RawExtId, type RawFact, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawPlace, type RawSource, type Union } from './types';
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import { fetchSkilsmisser } from './skilsmisser';
+import { fetchFoedenavne } from './foedenavne';
 
 const PARTNER_ROLLER = ['partner'];
 // KUN blodslægt ('barn') bliver en forælder→barn-kant — matcher mobile/src/data/load.ts og
@@ -55,6 +56,8 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   const adelsnavneP = fetchLinjeAdelsnavne();
   // Skilsmisser (null ved fejl = ukendt, fail-closed downstream) overlapper ligeledes hoved-batchen.
   const skilsmisserP = fetchSkilsmisser();
+  // Fødenavne til statuslinjen (tolerant: tomt ved fejl) overlapper ligeledes hoved-batchen.
+  const foedenavneP = fetchFoedenavne();
   const [persons, members, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, sameAsEdges, estates] = await Promise.all([
     getAll<RawPerson>(() => supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende').order('id')),
     getAll<RawMember>(() => supabase.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens').order('family_id').order('person_id').order('rolle')),
@@ -170,6 +173,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // Slægtsrodens navn (»Reventlow«) til statuslinjens »gift … af …« for ingifte uden linjens adelsnavn — som mobilen.
     slaegtsnavn: slaegtsrodensNavn(lineageRows),
     skilsmisser: await skilsmisserP,
+    foedenavne: await foedenavneP,
     loadGeo: async (): Promise<Geo> => {
       // Geo-lag: godser m. sted (allerede hentet ovenfor), steder m. koordinater, geo-bærende
       // fakta. Alt tolerant (tomt = ingen kortpunkter). place.not('lat',...) → 0 rækker/ét
