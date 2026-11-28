@@ -10,7 +10,7 @@ import {
   boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggLinjeAdelsnavne, slaegtsrodensNavn, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
+  byggLinjeAdelsnavne, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
   type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
@@ -535,7 +535,7 @@ export async function loadFromSupabase(opts?: {
     canonicalIdById: collapsed.canonicalIdById,
     mergedFrom: collapsed.mergedFrom,
     // Linjernes adelsnavn + slægtsrodens navn til bogens formelle navneform (plan 2026-11-26), lagt på modellen som web.
-    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne, slaegtsnavn: slaegtsrodensNavn(lineage) },
+    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage) },
     geo,
     loadGeo,
     loadBios,

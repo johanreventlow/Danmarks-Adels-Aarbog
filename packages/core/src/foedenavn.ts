@@ -17,3 +17,25 @@ export function byggFoedenavne(
   });
   return ud;
 }
+
+const stigende = (a: string, b: string): number => {
+  const na = Number(a), nb = Number(b);
+  return Number.isFinite(na) && Number.isFinite(nb) && na !== nb ? na - nb : a < b ? -1 : a > b ? 1 : 0;
+};
+
+/**
+ * Fødenavne på kanoniske (samme_som-)id'er, som resten af læsermodellen: den kanoniskes eget fødenavn vinder; ellers
+ * første alias-værdi i stigende id-orden. Ualiasede id'er er uændrede.
+ */
+export function kanoniskeFoedenavne(
+  foedenavne: Record<string, string>,
+  canonicalIdById: Record<string, string> = {},
+): Record<string, string> {
+  const ud: Record<string, string> = {};
+  Object.keys(foedenavne).sort(stigende).forEach((id) => {
+    const kanonisk = canonicalIdById[id] ?? id;
+    if (kanonisk === id) ud[id] = foedenavne[id]; // egen værdi vinder (overskriver evt. tidligere alias-værdi)
+    else if (!(kanonisk in ud) && !(kanonisk in foedenavne)) ud[kanonisk] = foedenavne[id];
+  });
+  return ud;
+}

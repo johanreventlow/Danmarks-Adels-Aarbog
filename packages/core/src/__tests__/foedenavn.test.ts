@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byggFoedenavne } from '../foedenavn';
+import { byggFoedenavne, kanoniskeFoedenavne } from '../foedenavn';
 
 describe('byggFoedenavne', () => {
   const facts = [{ id: 1, subjekt_id: 10 }, { id: 2, subjekt_id: 11 }, { id: 3, subjekt_id: 12 }, { id: 4, subjekt_id: 13 }];
@@ -16,5 +16,19 @@ describe('byggFoedenavne', () => {
     const f = [{ id: 1, subjekt_id: 10 }, { id: 2, subjekt_id: 10 }];
     const c = [{ target_id: 1, valgt_assertion_id: 101 }, { target_id: 2, valgt_assertion_id: 100 }];
     expect(byggFoedenavne(f, c, assertions)).toEqual({ '10': 'Testrup' });
+  });
+});
+
+describe('kanoniskeFoedenavne', () => {
+  it('den kanoniskes eget fødenavn vinder, uanset id-orden', () => {
+    expect(kanoniskeFoedenavne({ '5': 'Alias', '9': 'Egen' }, { '5': '9' })).toEqual({ '9': 'Egen' });
+    expect(kanoniskeFoedenavne({ '9': 'Alias', '5': 'Egen' }, { '9': '5' })).toEqual({ '5': 'Egen' });
+  });
+  it('alias-værdi bruges, når den kanoniske ingen har; første i stigende id-orden', () => {
+    expect(kanoniskeFoedenavne({ '12': 'Sen', '7': 'Tidlig' }, { '12': '3', '7': '3' })).toEqual({ '3': 'Tidlig' });
+  });
+  it('ualiasede id er uændrede, og uden map returneres kopien', () => {
+    expect(kanoniskeFoedenavne({ '1': 'A', '2': 'B' }, { '8': '9' })).toEqual({ '1': 'A', '2': 'B' });
+    expect(kanoniskeFoedenavne({ '1': 'A' })).toEqual({ '1': 'A' });
   });
 });
