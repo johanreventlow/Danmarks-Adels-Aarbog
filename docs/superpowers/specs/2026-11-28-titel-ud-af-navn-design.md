@@ -3,7 +3,7 @@
 **Dato:** 2026-11-28 · **Gren:** `feat/titel-ud-af-navn` · Bygger på #514 (statuslinjen, `docs/decisions.md` 2026-11-27)
 og gennemfører det åbne punkt i `decisions.md` 2026-10-03 (»titler er aldrig en del af navnet«; »oprydning af de 138
 navne-assertions med titelord er sin egen opgave«).
-**Status:** udkast til projektejerens godkendelse.
+**Status:** udkast til projektejerens godkendelse (builder-tjek indarbejdet).
 
 ## Hvorfor
 139 personer har en adelstitel inde i navnet (»Magdalena Sibylla rigsgrevinde von Der Nath«, »Traugott Adelbert Ernst
@@ -42,8 +42,14 @@ friherreinde, rigsgreve, rigsgrevinde, rigsfriherre, fürst, fürstin, hertug, h
   ikke har en titel-oplysning; har hun/han samme titel, springes titlen over; en anden titel → redaktørlisten;
 - **fødenavn** = `<slægtsnavn>` (fx »von Der Nath«, »Danneskiold-Samsøe«) — kun hvis personen ikke har et fødenavn.
 
-**Redaktørlisten** (id'er i `~/.private/`): titel først eller sidst, komma i navnet, flere titelord, en anden eksisterende
-titel. Forventet ca. 15.
+**Redaktørlisten** (id'er i `~/.private/`): titel først eller sidst, komma i navnet, flere titelord; fürst, fürstin,
+hertug, hertuginde, prins, prinsesse (målt: 4 — de står ikke på `ADELS_TITLER`, så statuslinjen kunne ikke vise dem, og
+titlen ville forsvinde fra siden; de beholder titlen i navnet, til listen evt. udvides — *min beslutning*); en eksisterende
+titel- eller fødenavn-oplysning, der ikke er samme afklarede værdi (uanset konklusionens status — `red_upsert_fakta` ville
+ellers overskrive konklusionen); og kvinder, hvis eksisterende titel er den feminine form af en ægtefælles titel (målt
+27/11: 1 — tjekkes, før reglen om ægteskabstitler forsvinder). Forventet ca. 20. Indtil en redaktør tager dem, står de
+som i dag (titlen i navnet).
+Kun den **valgte** navne-påstand behandles; den ene ikke-valgte med titelord røres ikke.
 
 **Skrivevej:** `red_upsert_fakta('person', id, 'navn' | 'titel' | 'fødenavn', værdi, …, kilde_fritekst)` — ny påstand +
 afklaret konklusion pr. faktum; kildefriteksten siger, at værdien er udskilt af bogens navn (decisions 2026-10-03 og
@@ -67,7 +73,10 @@ fact → afklaret conclusion → assertion) til `Model.foedenavne?: Record<strin
 - **Stamtræet:** uændret kode (`traeTitel` = egen titel) — viser nu »Rigsgrevinde« og »Grevinde« for de ingifte.
 
 **Præsenslisten:** ingen kodeændring; den bruger allerede fødenavn og titel-oplysninger (født-klausulen »født rigsgrevinde
-von Der Nath« bliver rigtig af sig selv).
+von Der Nath« bliver rigtig af sig selv). Født-klausulen gælder kun ingifte kvinder (`koen === 'kvinde'`), så et fødenavn
+på en mand vises ikke dér. Fødenavn-oplysningen er kønsneutral (vocab: »slægtsnavn ved fødslen (ingifte)«).
+**Visningscachen:** `visning_efternavn`/`visning_fuldt_navn` afledes af personens linje og er tomme/uændrede for ingifte;
+`visning_navn` mister titelordet. Søgning på et titelord (»rigsgrevinde«) rammer ikke længere navnet — accepteret.
 
 Eksempler efter oprydning og kode:
 
