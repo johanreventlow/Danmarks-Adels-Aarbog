@@ -538,7 +538,7 @@ BEGIN
   v_foer := pg_temp.g471_snap(ARRAY[f,t,m]);
   SELECT count(*) INTO v_flyt_sets FROM public.change_set WHERE operation = 'red_flyt_estate_relation';
   SELECT res, cs INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(f, t);
-  IF v_res IS DISTINCT FROM '{"flyttet_ejer": 2, "flyttet_afbildet": 1, "flyttet_hoerer_under": 1}'::jsonb THEN
+  IF v_res IS DISTINCT FROM '{"flyttet_ejer": 2, "flyttet_afbildet": 1, "flyttet_hoerer_under": 1, "sted": "ingen"}'::jsonb THEN
     RAISE EXCEPTION 'GODSER_T4: red_sammenlaeg_estate returnerede %', v_res;
   END IF;
   SELECT count(*) INTO v_antal FROM public.relation WHERE objekt_type = 'estate' AND objekt_id = t AND rolle = 'ejer';
@@ -651,7 +651,7 @@ BEGIN
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',g,'estate',mf,'hører_under') RETURNING id INTO r_x;
   v_foer := pg_temp.g471_snap(ARRAY[mf,mt,g]);
   SELECT res, cs INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(mf, mt);
-  IF v_res IS DISTINCT FROM '{"flyttet_ejer": 0, "flyttet_afbildet": 0, "flyttet_hoerer_under": 1}'::jsonb
+  IF v_res IS DISTINCT FROM '{"flyttet_ejer": 0, "flyttet_afbildet": 0, "flyttet_hoerer_under": 1, "sted": "ingen"}'::jsonb
      OR NOT EXISTS (SELECT 1 FROM public.relation WHERE id = r_x AND subjekt_id = g AND objekt_id = mt) THEN
     RAISE EXCEPTION 'GODSER_T4: gården kom ikke under det overlevende majorat (%)', v_res;
   END IF;
@@ -1210,6 +1210,58 @@ BEGIN
   IF v_antal <> 1 THEN RAISE EXCEPTION 'GODSER_T7: ejerforholdet til ikke_gods-rækken blev rørt (% tilbage)', v_antal; END IF;
 END
 $t7$;
+
+-- ---------- 4b. Sammenlægning og stedet (red_sammenlaeg_estate overtager sted_id) ----------
+DO $t4b$
+DECLARE
+  s1 bigint; s2 bigint; f bigint; t bigint; v_res jsonb; v_cs bigint;
+BEGIN
+  INSERT INTO public.place(navn) VALUES ('__t4b_sted1__') RETURNING id INTO s1;
+  INSERT INTO public.place(navn) VALUES ('__t4b_sted2__') RETURNING id INTO s2;
+
+  -- (a) overtaget: til mangler sted, fra har et; fortryd giver NULL tilbage på til.
+  INSERT INTO public.estate(navn, slags, sted_id) VALUES ('__t4b_fra_a__', 'gård', s1) RETURNING id INTO f;
+  INSERT INTO public.estate(navn, slags) VALUES ('__t4b_til_a__', 'gård') RETURNING id INTO t;
+  SELECT * INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(f, t);
+  IF v_res->>'sted' IS DISTINCT FROM 'overtaget' OR (SELECT sted_id FROM public.estate WHERE id = t) IS DISTINCT FROM s1 THEN
+    RAISE EXCEPTION 'GODSER_T4B: sted blev ikke overtaget (%, sted %)', v_res, (SELECT sted_id FROM public.estate WHERE id = t);
+  END IF;
+  IF (SELECT sted_id FROM public.estate WHERE id = f) IS DISTINCT FROM s1 THEN
+    RAISE EXCEPTION 'GODSER_T4B: det sammenlagte godss sted blev rørt';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.tabel = 'estate') THEN
+    RAISE EXCEPTION 'GODSER_T4B: stedændringen står ikke i ændringssættet';
+  END IF;
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  IF (SELECT sted_id FROM public.estate WHERE id = t) IS NOT NULL THEN
+    RAISE EXCEPTION 'GODSER_T4B: fortryd gav ikke sted NULL tilbage på det beholdte gods';
+  END IF;
+
+  -- (b) beholdt: til har et sted, fra intet.
+  INSERT INTO public.estate(navn, slags) VALUES ('__t4b_fra_b__', 'gård') RETURNING id INTO f;
+  INSERT INTO public.estate(navn, slags, sted_id) VALUES ('__t4b_til_b__', 'gård', s2) RETURNING id INTO t;
+  SELECT * INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(f, t);
+  IF v_res->>'sted' IS DISTINCT FROM 'beholdt' OR (SELECT sted_id FROM public.estate WHERE id = t) IS DISTINCT FROM s2 THEN
+    RAISE EXCEPTION 'GODSER_T4B: beholdt sted forkert (%)', v_res;
+  END IF;
+
+  -- (c) konflikt: begge har et, forskelligt; til's beholdes.
+  INSERT INTO public.estate(navn, slags, sted_id) VALUES ('__t4b_fra_c__', 'gård', s1) RETURNING id INTO f;
+  INSERT INTO public.estate(navn, slags, sted_id) VALUES ('__t4b_til_c__', 'gård', s2) RETURNING id INTO t;
+  SELECT * INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(f, t);
+  IF v_res->>'sted' IS DISTINCT FROM 'konflikt' OR (SELECT sted_id FROM public.estate WHERE id = t) IS DISTINCT FROM s2 THEN
+    RAISE EXCEPTION 'GODSER_T4B: konflikt forkert håndteret (%)', v_res;
+  END IF;
+
+  -- (d) ingen: ingen af dem har et sted.
+  INSERT INTO public.estate(navn, slags) VALUES ('__t4b_fra_d__', 'gård') RETURNING id INTO f;
+  INSERT INTO public.estate(navn, slags) VALUES ('__t4b_til_d__', 'gård') RETURNING id INTO t;
+  SELECT * INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(f, t);
+  IF v_res->>'sted' IS DISTINCT FROM 'ingen' OR (SELECT sted_id FROM public.estate WHERE id = t) IS NOT NULL THEN
+    RAISE EXCEPTION 'GODSER_T4B: ingen sted forkert (%)', v_res;
+  END IF;
+END
+$t4b$;
 
 -- NY AFSNIT TILFØJES HER (før OK-linjen).
 ROLLBACK;

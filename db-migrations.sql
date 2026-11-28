@@ -51001,6 +51001,7 @@ CREATE OR REPLACE FUNCTION red_sammenlaeg_estate(p_fra bigint, p_til bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $sammenlaeg_estate$
 DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel record;
         v_ejer int := 0; v_afb int := 0; v_hu int := 0; v_n int;
+        v_fra_sted bigint; v_til_sted bigint; v_sted text;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
@@ -51008,14 +51009,14 @@ BEGIN
     RAISE EXCEPTION 'ESTATE_RELATION_SELV: gods % kan ikke lægges sammen i sig selv', p_fra USING ERRCODE = '23514';
   END IF;
   IF p_fra < p_til THEN
-    SELECT e.navn INTO v_fra_navn FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    SELECT e.navn, e.sted_id INTO v_fra_navn, v_fra_sted FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
-    SELECT e.navn INTO v_til_navn FROM estate e WHERE e.id = p_til FOR SHARE;
+    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR SHARE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
   ELSE
-    SELECT e.navn INTO v_til_navn FROM estate e WHERE e.id = p_til FOR SHARE;
+    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR SHARE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
-    SELECT e.navn INTO v_fra_navn FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    SELECT e.navn, e.sted_id INTO v_fra_navn, v_fra_sted FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
   END IF;
   IF v_fundet <> 2 THEN
@@ -51074,9 +51075,18 @@ BEGIN
   GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_n;
   UPDATE relation SET objekt_id = p_til WHERE objekt_type = 'estate' AND objekt_id = p_fra AND rolle = 'hører_under';
   GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_hu + v_n;
+  -- Stedet: det beholdte gods overtager det sammenlagtes sted, hvis det selv mangler et; ellers beholdes dets eget
+  -- (er de forskellige, meldes »konflikt«). Ændringen står i samme ændringssæt og fortrydes med det.
+  v_sted := CASE WHEN v_fra_sted IS NULL THEN CASE WHEN v_til_sted IS NULL THEN 'ingen' ELSE 'beholdt' END
+                 WHEN v_til_sted IS NULL THEN 'overtaget'
+                 WHEN v_til_sted = v_fra_sted THEN 'beholdt'
+                 ELSE 'konflikt' END;
+  IF v_sted = 'overtaget' THEN
+    UPDATE estate SET sted_id = v_fra_sted WHERE id = p_til;
+  END IF;
   INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
     VALUES ('estate', p_fra, 'estate', p_til, 'sammenlagt_i');
-  RETURN jsonb_build_object('flyttet_ejer', v_ejer, 'flyttet_afbildet', v_afb, 'flyttet_hoerer_under', v_hu);
+  RETURN jsonb_build_object('flyttet_ejer', v_ejer, 'flyttet_afbildet', v_afb, 'flyttet_hoerer_under', v_hu, 'sted', v_sted);
 END
 $sammenlaeg_estate$;
 REVOKE ALL ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
