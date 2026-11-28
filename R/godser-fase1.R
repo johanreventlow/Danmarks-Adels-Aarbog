@@ -23,8 +23,9 @@
 # øjebliksbilledet ikke fastlåses for tidligt); transaktionen er REPEATABLE READ og låser estate og relation IN SHARE
 # ROW EXCLUSIVE MODE straks efter BEGIN (læsere blokeres ikke; andre skrivninger til de to tabeller venter, til planen er færdig), FØR kilde_hash
 # tjekkes igen i transaktionen. Så kan ingen omdøbning eller ny kobling komme imellem tjekket og skrivningerne, og
-# »bogens navneform« i citaterne er bogens, ikke en samtidig redaktørs. lock_timeout 10 s og statement_timeout 110 s
-# (prods er 2 min); en låse-timeout, serialiseringsfejl eller baglås meldes som »en anden ændring kom imellem — kør
+# »bogens navneform« i citaterne er bogens, ikke en samtidig redaktørs. Transaktionen skal køre på den server-session,
+# der holder låsen (pg_backend_pid tjekkes; en transaction-pooler på port 6543 stoppes — brug session-pooleren, 5432).
+# lock_timeout 10 s og statement_timeout 110 s (prods er 2 min); en låse-timeout, serialiseringsfejl eller baglås meldes som »en anden ændring kom imellem — kør
 # igen« og en statement-timeout som »tog for lang tid«; i begge tilfælde er intet skrevet.
 #
 # Kør i et aftalt vindue uden redigering: en fortryd/slet, der venter på planens delte fortryd/slet-lås, stiller alle
@@ -493,12 +494,45 @@ koer_transaktion <- function(con, plan, commit, genkoersel) {
   # tages på sessionen før BEGIN, fordi enhver SELECT i en REPEATABLE READ-transaktion fastlåser øjebliksbilledet, og
   # det skal først tages, når tabellåsene er givet. En ventende fortryd (eksklusiv lås) kan så ikke baglåse med
   # planen: den venter på låsen uden at holde nogen af planens tabeller. Slippes efter transaktionen.
-  tryCatch({
-    DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', '10s', false), set_config('statement_timeout', '110s', false)")
+  # Kun lock_timeout gælder for selve låsen (10 s); den sættes tilbage straks efter. Transaktionens tidsgrænser er
+  # SET LOCAL i koer_transaktion_indre.
+  pid <- tryCatch({
+    gl <- DBI::dbGetQuery(con, "SELECT current_setting('lock_timeout') AS v, set_config('lock_timeout', '10s', false)")$v[[1]]
     DBI::dbGetQuery(con, "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet',0))")
+    DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', $1, false)", params = list(gl))
+    DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]]
   }, error = meld)
-  on.exit(DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0))"), add = TRUE)
-  tryCatch(koer_transaktion_indre(con, plan, commit, genkoersel), error = meld)
+  on.exit(frigiv_laas(function() DBI::dbGetQuery(con, paste(
+    "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok"))$ok[[1]]), add = TRUE)
+  tryCatch(koer_transaktion_indre(con, plan, commit, genkoersel, pid), error = meld)
+}
+
+# Låsen er taget på én server-session; transaktionen skal køre på samme. En transaction-pooler (Supabase port 6543)
+# kan give hvert kald sin egen session, og så holdes låsen et andet sted end skrivningerne.
+tjek_samme_session <- function(pid_laas, pid_nu) {
+  if (!identical(as.character(pid_laas), as.character(pid_nu))) {
+    godser_stop("SESSION_SKIFTET", paste("forbindelsen skiftede server-session (%s → %s) — kører den gennem",
+                                         "transaction-pooler (port 6543)? Brug session-pooler (5432). Intet er skrevet."),
+                as.character(pid_laas), as.character(pid_nu))
+  }
+  invisible(TRUE)
+}
+
+# Slip fortryd/slet-låsen. unlock() returnerer serverens TRUE/FALSE. En død forbindelse må ikke skjule den
+# oprindelige fejl (try); FALSE betyder, at låsen ikke blev holdt af denne session — det meldes højt.
+frigiv_laas <- function(unlock) {
+  ok <- try(unlock(), silent = TRUE)
+  if (inherits(ok, "try-error")) {
+    warning("FORTRYD_LAAS: kunne ikke slippe fortryd/slet-låsen (forbindelsen er måske væk; den slippes, når sessionen lukkes): ",
+            conditionMessage(attr(ok, "condition")), call. = FALSE)
+    return(invisible(FALSE))
+  }
+  if (!isTRUE(as.logical(ok))) {
+    warning("FORTRYD_LAAS: pg_advisory_unlock_shared gav FALSE — låsen blev ikke holdt af denne session. ",
+            "Tjek pg_locks for en hængende advisory-lås og kør gennem session-pooleren (5432).", call. = FALSE)
+    return(invisible(FALSE))
+  }
+  invisible(TRUE)
 }
 
 # Fejlens art: »samtidig« (låse-timeout 55P03, serialisering 40001, baglås 40P01 eller RPC'ernes ESTATE_FLYT_SAMTIDIG),
@@ -518,7 +552,7 @@ klassificer_fejl <- function(e) {
   NA_character_
 }
 
-koer_transaktion_indre <- function(con, plan, commit, genkoersel) {
+koer_transaktion_indre <- function(con, plan, commit, genkoersel, pid_laas) {
   DBI::dbExecute(con, "BEGIN ISOLATION LEVEL REPEATABLE READ")
   slut <- "ROLLBACK"
   on.exit(DBI::dbExecute(con, slut), add = TRUE)
@@ -527,6 +561,7 @@ koer_transaktion_indre <- function(con, plan, commit, genkoersel) {
   # Fortryd/slet-låsen holdes allerede (sessionen, se koer_transaktion). Tabellåsene før første forespørgsel, så
   # REPEATABLE READ's øjebliksbillede tages, efter låsene er givet.
   DBI::dbExecute(con, "LOCK TABLE public.estate, public.relation IN SHARE ROW EXCLUSIVE MODE")
+  tjek_samme_session(pid_laas, DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]])
   if (!genkoersel && !identical(hent_kilde_hash(con), list(estate = plan$kilde_hash$estate, relation = plan$kilde_hash$relation))) {
     godser_stop("KILDE_HASH_AFVIGER", "basen ændrede sig lige før transaktionen — intet skrevet")
   }

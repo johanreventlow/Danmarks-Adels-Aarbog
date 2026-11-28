@@ -182,3 +182,17 @@ test_that("samtidige ændringer og timeout genkendes på serverens tekst eller S
   expect_true(is.na(klassificer_fejl(fejl("ERROR:  gods 55P03 og 40P01 findes ikke"))))
   expect_true(is.na(klassificer_fejl(fejl("ERROR:  ESTATE_ER_SAMMENLAGT: gods 5 er lagt sammen"))))
 })
+
+test_that("transaktionen skal køre på den server-session, der holder fortryd/slet-låsen", {
+  expect_true(tjek_samme_session(4711L, "4711"))
+  expect_error(tjek_samme_session(4711L, 4712L), "SESSION_SKIFTET.*session-pooler \\(5432\\)")
+})
+
+test_that("låsen slippes sikkert: FALSE og en død forbindelse advarer uden at kaste", {
+  expect_true(frigiv_laas(function() TRUE))
+  expect_warning(expect_false(frigiv_laas(function() FALSE)), "gav FALSE")
+  expect_warning(expect_false(frigiv_laas(function() stop("server closed the connection"))), "kunne ikke slippe")
+  # den oprindelige fejl overlever en fejlende frigivelse i on.exit
+  f <- function() { on.exit(suppressWarnings(frigiv_laas(function() stop("død"))), add = TRUE); stop("OPRINDELIG") }
+  expect_error(f(), "OPRINDELIG")
+})
