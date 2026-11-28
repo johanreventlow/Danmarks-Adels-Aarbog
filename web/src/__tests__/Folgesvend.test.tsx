@@ -85,7 +85,7 @@ beforeEach(() => {
     parentChild: [],
   });
   mocks.loadModel.mockResolvedValue({ ...base, loadGeo: () => new Promise(() => {}) });
-  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [] });
+  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchArms.mockResolvedValue([]);
   mocks.fetchAbout.mockResolvedValue([]);
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
@@ -196,7 +196,7 @@ test('/slaegtskab?a=<alias> erstattes med det kanoniske id; et ukendt id bliver 
 });
 
 test('/besiddelse/<id>: en fejlet ejer-hentning er en fejl med »Prøv igen«; et ukendt id bliver stående og siges', async () => {
-  mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [] });
+  mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchEstateOwners.mockRejectedValue(new Error('netværk'));
   window.history.replaceState({}, '', '/besiddelse/1');
   const { unmount } = render(<Folgesvend />);
@@ -314,7 +314,7 @@ test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets na
 test('/besiddelse/<sammenlagt id> omdirigeres med replace til det gods, det blev lagt ind i (#471)', async () => {
   mocks.fetchEstates.mockResolvedValue({
     estates: [{ id: '5', navn: 'Christianssæde', slags: 'grevskab', ownerCount: 0 }],
-    sammenlagt: new Map([['405', '5']]), hoererUnder: [],
+    sammenlagt: new Map([['405', '5']]), hoererUnder: [], ikkeGods: [],
   });
   window.history.replaceState({}, '', '/besiddelse/405');
   render(<Folgesvend />);
@@ -322,7 +322,7 @@ test('/besiddelse/<sammenlagt id> omdirigeres med replace til det gods, det blev
 });
 
 test('cyklus i sammenlagt (a→b, b→a) giver ingen omdirigerings-pingpong (#471)', async () => {
-  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map([['1', '2'], ['2', '1']]), hoererUnder: [] });
+  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map([['1', '2'], ['2', '1']]), hoererUnder: [], ikkeGods: [] });
   window.history.replaceState({}, '', '/besiddelse/1');
   render(<Folgesvend />);
   await waitFor(() => expect(mocks.fetchEstates).toHaveBeenCalled());

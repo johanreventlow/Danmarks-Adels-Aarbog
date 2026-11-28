@@ -248,8 +248,9 @@ export function buildAux(
     dubletter: 0,
   };
   medieListe.forEach((m) => m.koeer.forEach((koe) => { medieKoeTaellere[koe] += 1; }));
-  // godsListe: KOMPLET (alle estates, ikke kun ejede); ownerCount fra ownersByEstate (0 hvis ingen).
-  const godsListe = (estates || []).filter((e) => !erSammenlagt(String(e.id)) && !erIkkeGods(e.slags)).map((e) => ({
+  // godsListe: KOMPLET (alle estates, ikke kun ejede; også »ikke et gods« — redaktionen skal kunne finde rækken; læser-feedet
+  // filtrerer dem fra i buildGods); ownerCount fra ownersByEstate (0 hvis ingen).
+  const godsListe = (estates || []).filter((e) => !erSammenlagt(String(e.id))).map((e) => ({
     id: String(e.id), navn: e.navn ?? '(uden navn)', slags: e.slags ?? '',
     ownerCount: antalEjere(ownersByEstate[String(e.id)] || []),
   })).sort((a, b) => compareDanish(a.navn, b.navn));

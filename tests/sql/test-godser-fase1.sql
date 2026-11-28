@@ -1135,6 +1135,7 @@ $t6$;
 DO $t7$
 DECLARE
   ig bigint; g bigint; m bigint; ig2 bigint; p bigint; md bigint; r_ej bigint; r_hu bigint; v_label text; v_antal bigint;
+  sa bigint; sb bigint; r_afb bigint;
 BEGIN
   SELECT v.label INTO v_label FROM public.vocab v WHERE v.scheme = 'estate_slags' AND v.code = 'ikke_gods';
   IF v_label IS DISTINCT FROM 'Ikke et gods' THEN RAISE EXCEPTION 'GODSER_T7: label for ikke_gods er »%«', v_label; END IF;
@@ -1173,6 +1174,19 @@ BEGIN
   UPDATE public.estate SET slags = 'gård' WHERE id = ig2;
   UPDATE public.estate SET slags = 'ikke_gods' WHERE id = ig2;
 
+  -- En række i en sammenlægning (som sammenlagt eller som overlevende) kan ikke blive ikke_gods: hverken direkte eller via RPC.
+  INSERT INTO public.estate(navn, slags) VALUES ('__t7_sam_a__', 'gård') RETURNING id INTO sa;
+  INSERT INTO public.estate(navn, slags) VALUES ('__t7_sam_b__', 'gård') RETURNING id INTO sb;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',sa,'estate',sb,'sammenlagt_i');
+  PERFORM pg_temp.g471_afvist(format($s$UPDATE public.estate SET slags = 'ikke_gods' WHERE id = %s$s$, sa),
+    'ESTATE_IKKE_GODS', 'den sammenlagte række ændres til ikke_gods');
+  PERFORM pg_temp.g471_afvist(format($s$UPDATE public.estate SET slags = 'ikke_gods' WHERE id = %s$s$, sb),
+    'ESTATE_IKKE_GODS', 'den overlevende række ændres til ikke_gods');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L)', sb, '__t7_sam_b__', 'ikke_gods'),
+    '23514', 'ESTATE_IKKE_GODS', 'red_saet_estate af den overlevende række til ikke_gods');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L)', sa, '__t7_sam_a__', 'ikke_gods'),
+    '23514', 'ESTATE_ER_SAMMENLAGT', 'red_saet_estate af den sammenlagte række til ikke_gods');
+
   -- RPC'erne afviser en ikke_gods-række som mål (redaktion).
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_flyt_estate_relation(%s, %s)', r_ej, ig2),
     '23514', 'ESTATE_IKKE_GODS', 'red_flyt_estate_relation til ikke_gods');
@@ -1182,6 +1196,14 @@ BEGIN
     '23514', 'ESTATE_IKKE_GODS', 'red_sammenlaeg_estate af ikke_gods i ikke_gods');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_sammenlaeg_estate(%s, %s)', g, ig),
     '23514', 'ESTATE_IKKE_GODS', 'red_sammenlaeg_estate af gård i ikke_gods');
+
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_sammenlaeg_estate(%s, %s)', ig, g),
+    '23514', 'ESTATE_IKKE_GODS', 'red_sammenlaeg_estate med ikke_gods som p_fra');
+  -- Et billede kan heller ikke flyttes til en ikke_gods-række.
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+    VALUES ('media',md,'estate',g,'afbildet') RETURNING id INTO r_afb;
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_flyt_estate_relation(%s, %s)', r_afb, ig2),
+    '23514', 'ESTATE_IKKE_GODS', 'red_flyt_estate_relation af et billede til ikke_gods');
 
   -- Intet blev ændret af de afviste kald.
   SELECT count(*) INTO v_antal FROM public.relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = ig AND r.rolle = 'ejer';

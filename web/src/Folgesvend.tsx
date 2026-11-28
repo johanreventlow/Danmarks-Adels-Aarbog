@@ -271,7 +271,7 @@ export default function Folgesvend() {
   // ikke ved et tavst skift til listen.
   useEffect(() => {
     if (estates || estatesFejl) return;
-    fetchEstates().then((d) => { setSammenlagt(d.sammenlagt); setHoererUnder(d.hoererUnder); setIkkeGods(d.ikkeGods ?? []); setEstates(d.estates); })
+    fetchEstates().then((d) => { setSammenlagt(d.sammenlagt); setHoererUnder(d.hoererUnder); setIkkeGods(d.ikkeGods); setEstates(d.estates); })
       .catch(() => { setEstates([]); setEstatesFejl(true); });
   }, [estates, estatesFejl]);
   // Et link til et sammenlagt gods (/besiddelse/405) ender på det gods, det blev lagt ind i — som alias-personer (replace).

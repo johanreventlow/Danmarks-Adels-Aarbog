@@ -196,11 +196,12 @@ export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]):
     orgIds.length ? supabase.from('organisation').select('id,navn').in('id', orgIds) : Promise.resolve({ data: [] as { id: number; navn: string | null }[], error: null }),
     estIds.length ? supabase.from('estate').select('id,navn,slags').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null; slags?: string | null }[], error: null }),
   ]);
+  const estRows = orThrow(ests, 'resolveOrgEstateNames/estate') ?? [];
   return {
     org: new Map((orThrow(orgs, 'resolveOrgEstateNames/organisation') ?? []).map((o) => [String(o.id), o.navn ?? ''])),
-    estate: new Map((orThrow(ests, 'resolveOrgEstateNames/estate') ?? []).map((e) => [String(e.id), e.navn ?? ''])),
+    estate: new Map(estRows.map((e) => [String(e.id), e.navn ?? ''])),
     // Rækker markeret »ikke et gods«: navnet kan slås op, men personsiden viser dem ikke som besiddelser (#471).
-    estateIkkeGods: new Set((orThrow(ests, 'resolveOrgEstateNames/estate') ?? []).filter((e) => erIkkeGods(e.slags ?? null)).map((e) => String(e.id))),
+    estateIkkeGods: new Set(estRows.filter((e) => erIkkeGods(e.slags ?? null)).map((e) => String(e.id))),
   };
 }
 

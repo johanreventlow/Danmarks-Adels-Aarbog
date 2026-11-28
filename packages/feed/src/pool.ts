@@ -2,7 +2,7 @@
 // UÆNDREDE i logik, men UDEN caps (FEED_CAPS/cap() udgår; poolen er alle kandidater).
 // Model importeres fra @daa/core; builders er derfor kun afhængige af Model-felter,
 // ikke af nogen app-specifik type.
-import { bogensNummer, computeRelationship } from '@daa/core';
+import { bogensNummer, computeRelationship, erIkkeGods } from '@daa/core';
 import { stableHash } from './prng';
 import { isExactDay } from './types';
 import type {
@@ -149,6 +149,8 @@ export function buildJubilaeer(
 
 export function buildGods(aux: FeedAux): FeedCard[] {
   return aux.godsListe
+    // Rækker markeret »ikke et gods« vises ikke for læserne (#471).
+    .filter((g) => !erIkkeGods(g.slags))
     .map((g): FeedCard => ({
       kind: 'gods', id: 'gods:' + g.id, estateId: String(g.id), navn: g.navn,
       // Ingen »slags« i teksten: alle hedder i dag »gods«, også stamhuse og grevskaber (decisions.md 2026-11-13).

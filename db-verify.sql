@@ -13752,6 +13752,11 @@ BEGIN
    WHERE r.rolle IN ('hører_under','sammenlagt_i') AND r.subjekt_type = r.objekt_type AND r.subjekt_id = r.objekt_id;
   IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % hører_under/sammenlagt_i-relationer peger på sig selv', v_antal; END IF;
   SELECT count(*) INTO v_antal FROM public.relation r
+   WHERE r.rolle = 'sammenlagt_i'
+     AND EXISTS (SELECT 1 FROM public.estate e WHERE e.slags = 'ikke_gods'
+                    AND ((r.subjekt_type = 'estate' AND r.subjekt_id = e.id) OR (r.objekt_type = 'estate' AND r.objekt_id = e.id)));
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % sammenlagt_i-relationer har en ende, der er markeret »ikke et gods«', v_antal; END IF;
+  SELECT count(*) INTO v_antal FROM public.relation r
     JOIN public.estate s ON r.subjekt_type = 'estate' AND s.id = r.subjekt_id
     JOIN public.estate o ON r.objekt_type = 'estate' AND o.id = r.objekt_id
    WHERE r.rolle = 'hører_under'

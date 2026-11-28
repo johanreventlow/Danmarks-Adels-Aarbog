@@ -1,4 +1,5 @@
 import { buildAux } from '../buildAux';
+import { mapRelationRow } from '../redaktionRead';
 
 // --- Task 1: flade entitets-lister (2C-1) ---
 
@@ -245,9 +246,12 @@ describe('buildAux: rækker markeret »ikke et gods« (#471)', () => {
   test('skjules i oversigt, godsliste og personens besiddelser, men ejerforholdet bevares', () => {
     const aux = buildAux(input);
     expect(aux.estateList.map((g) => g.id)).toEqual(['5']);
-    expect(aux.godsListe.map((g) => g.id)).toEqual(['5']);
+    // godsListe er komplet, så redaktionen kan finde og afmarkere rækken; læserlisterne (estateList, feed) udelader den.
+    expect(aux.godsListe.map((g) => [g.id, g.navn]).sort()).toEqual([['10', 'Skænket, ikke i eje'], ['5', 'Gods fem'], ['9', 'Forlening af Preetz Kloster (1399)']]);
     expect(aux.estatesBy['1'].map((e) => e.id)).toEqual(['5']);
     expect(aux.ownersByEstate['9']).toHaveLength(1);
+    // Redaktionens navneopslag (mapRelationRow) bruger godsListe og finder stadig rækken.
+    expect(mapRelationRow([{ id: 1, objekt_type: 'estate', objekt_id: 9, rolle: 'ejer', periode_raw: null }], aux)[0].navn).toBe('Forlening af Preetz Kloster (1399)');
   });
   test('direkte link virker, også uden ejere, og viser artsetiketten »Ikke et gods«', () => {
     const aux = buildAux(input);

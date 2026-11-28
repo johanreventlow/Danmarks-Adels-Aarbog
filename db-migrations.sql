@@ -50711,7 +50711,7 @@ $purge_outbox_ack$;
 -- Godsernes oprydning, fase 1 (#471). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
 
 -- Godsets art som kontrolleret ordliste (#471, decisions 2026-11-26; invariant 9): gård eller en af de tre
--- majoratsformer. Koderne skal være de samme som ESTATE_SLAGS i packages/core/src/estates.ts (db-verify låser listen).
+-- majoratsformer, eller »ikke_gods« (en række, bogen ikke kalder et gods; skjules for læserne). Fem koder. Koderne skal være de samme som ESTATE_SLAGS i packages/core/src/estates.ts (db-verify låser listen).
 -- Ingen oversættelse af gamle værdier: estate.slags er NULL på alle rækker, og NULL er fortsat tilladt (art ukendt).
 INSERT INTO vocab (scheme, code, label) VALUES
   ('estate_slags','gård',     'Gård'),
@@ -50735,6 +50735,12 @@ BEGIN
     RAISE EXCEPTION 'ESTATE_SLAGS_UKENDT: »%« er ikke en art af gods', NEW.slags USING ERRCODE = '23514';
   END IF;
   IF TG_OP = 'UPDATE' AND NEW.slags IS DISTINCT FROM OLD.slags THEN
+    -- En række, der indgår i en sammenlægning (som den sammenlagte eller som den overlevende), kan ikke blive »ikke et gods«.
+    IF NEW.slags = 'ikke_gods'
+       AND EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle = 'sammenlagt_i'
+                      AND ((r.subjekt_type = 'estate' AND r.subjekt_id = NEW.id) OR (r.objekt_type = 'estate' AND r.objekt_id = NEW.id))) THEN
+      RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % indgår i en sammenlægning og kan ikke markeres »ikke et gods«', NEW.id USING ERRCODE = '23514';
+    END IF;
     IF NEW.slags IS DISTINCT FROM 'gård'
        AND EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = NEW.id
                       AND r.rolle = 'hører_under') THEN
@@ -50949,10 +50955,6 @@ BEGIN
   IF p_til_estate IS NULL OR NOT EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate) THEN
     RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_til_estate USING ERRCODE = 'P0002';
   END IF;
-  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate AND e.slags = 'ikke_gods') THEN
-    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke modtage ejerforhold eller billeder', p_til_estate
-      USING ERRCODE = '23514';
-  END IF;
   SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR NO KEY UPDATE;
   IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_fra
      OR v_r.rolle IS DISTINCT FROM v_rolle THEN
@@ -50960,6 +50962,10 @@ BEGIN
       USING ERRCODE = '40001';
   END IF;
   IF v_fra = p_til_estate THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke modtage ejerforhold eller billeder', p_til_estate
+      USING ERRCODE = '23514';
+  END IF;
   PERFORM begin_change_set('red_flyt_estate_relation',
     format('Flyttede %s-relation %s fra gods %s til gods %s', v_rolle, p_relation_id, v_fra, p_til_estate),
     'estate', p_til_estate);

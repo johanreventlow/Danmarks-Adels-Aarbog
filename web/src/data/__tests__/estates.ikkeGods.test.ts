@@ -1,4 +1,4 @@
-// #471 (8b): rækker markeret »ikke et gods« skjules i listen og søgningen, men er stadig hentet (direkte link) og
+// #471 (8b): rækker markeret »ikke et gods« skjules i listen (søgning og feed bygges på den liste), men er stadig hentet (direkte link) og
 // slås stadig op på navn; personsidens besiddelser får dem ikke med.
 import { describe, expect, it, vi } from 'vitest';
 
@@ -25,7 +25,6 @@ function table(name: string) {
 vi.mock('../../supabase', () => ({ supabase: { auth: { onAuthStateChange: () => {} }, from: (n: string) => table(n), rpc: async () => ({ data: [], error: null }) } }));
 vi.mock('../media', () => ({ fetchPersonMedia: async () => [], fetchObjectMedia: async () => new Map() }));
 const { fetchEstates, resolveOrgEstateNames } = await import('../public');
-const { soeg } = await import('../soeg');
 
 describe('»ikke et gods« i web-data (#471)', () => {
   it('fetchEstates skjuler rækken fra listen, men giver den i ikkeGods', async () => {
@@ -33,12 +32,6 @@ describe('»ikke et gods« i web-data (#471)', () => {
     expect(d.estates.map((e) => e.id).sort()).toEqual(['5', '7']);
     expect(d.ikkeGods.map((e) => e.id)).toEqual(['9']);
     expect(d.ikkeGods[0].slags).toBe('ikke_gods');
-  });
-  it('søgningen finder ikke rækken', async () => {
-    const d = await fetchEstates();
-    const model = { persons: [], byId: {}, lineage: [] } as never;
-    const r = soeg(model, d.estates, { q: 'Preetz', type: 'alle', sort: 'navn', linje: null, fra: null, til: null, bm: false } as never);
-    expect(r.godser).toEqual([]);
   });
   it('resolveOrgEstateNames markerer rækken, så personsiden kan udelade den', async () => {
     const r = await resolveOrgEstateNames([], [7, 9]);
