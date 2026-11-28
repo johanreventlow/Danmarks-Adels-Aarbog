@@ -10,7 +10,7 @@ tmpd=$(mktemp -d); trap 'rm -rf "$tmpd"' EXIT
 db="titel_ud_af_navn_$$_$RANDOM"
 uid=11000000-0000-0000-0000-00000000ca03
 rb=docs/runbooks/2026-11-28-titel-ud-af-navn.sql
-q() { env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$db" "$@" 2>/dev/null; }
+q() { local e; e=$(mktemp -p "$tmpd"); env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$db" "$@" 2>"$e" || { cat "$e" >&2; return 1; }; }
 a() { env -u PGOPTIONS psql -X -At -v ON_ERROR_STOP=1 -d "$db" -c "$1"; }
 fail() { echo "TITEL_TEST_FAIL: $1 (base $db står tilbage)" >&2; exit 1; }
 createdb "$db"
@@ -31,7 +31,8 @@ END $$;
 INSERT INTO person(id,levende,koen) VALUES
   (9201,false,'kvinde'),(9202,false,'kvinde'),(9203,false,'mand'),(9204,false,'kvinde'),(9205,false,'kvinde'),
   (9206,false,'mand'),(9207,false,'mand'),(9208,false,'mand'),(9209,false,'kvinde'),(9210,false,'kvinde'),
-  (9211,false,'mand'),(9212,false,'kvinde'),(9213,false,'mand');
+  (9211,false,'mand'),(9212,false,'kvinde'),(9213,false,'mand'),(9214,false,'mand'),(9215,false,'mand'),(9216,false,'kvinde'),
+  (9217,false,'mand');
 SELECT pg_temp.fakt(9201,'navn','Ida Marie rigsgrevinde von Probstein');
 SELECT pg_temp.fakt(9202,'navn','Karen komtesse Testrup');
 SELECT pg_temp.fakt(9203,'navn','Greve Hans Testrup');
@@ -46,6 +47,14 @@ SELECT pg_temp.fakt(9210,'navn','Eva grevinde Testrup'); SELECT pg_temp.fakt(921
 SELECT pg_temp.fakt(9211,'navn','Gert Testrup'); SELECT pg_temp.fakt(9211,'titel','Greve');
 SELECT pg_temp.fakt(9212,'navn','Dorte baronesse Testrup'); SELECT pg_temp.fakt(9212,'fødenavn','Andersen');
 SELECT pg_temp.fakt(9213,'navn','Baronsen Testrup');
+SELECT pg_temp.fakt(9214,'navn','Ole   greve Testrup til Fiktivgaard');
+SELECT pg_temp.fakt(9215,'navn','Ib Testrup');
+DO $$ DECLARE f bigint; a bigint; BEGIN
+  SELECT id INTO f FROM fact WHERE subjekt_id=9215 AND faktatype='navn';
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('fact',f,'Ib greve Testrup',true);
+END $$;
+SELECT pg_temp.fakt(9216,'navn','Rut  BARONESSE  Prøvehus'); SELECT pg_temp.fakt(9216,'fødenavn','prøvehus');
+SELECT pg_temp.fakt(9217,'navn','Hans Testrup greve');
 INSERT INTO family(id) VALUES (9301);
 INSERT INTO family_member(family_id,person_id,rolle) VALUES (9301,9210,'partner'),(9301,9211,'partner');
 SQL
@@ -73,6 +82,8 @@ chk 9203 navn 'Greve Hans Testrup'; chk 9204 navn 'Anna, grevinde Testrup'; chk 
 chk 9206 navn 'Karl fürst Testrup'; chk 9207 navn 'Per baron Testrup'; chk 9207 titel 'Greve'; chk 9207 fødenavn '-'
 chk 9208 navn 'Jens baron Testrup'; chk 9210 navn 'Eva grevinde Testrup'; chk 9210 fødenavn '-'
 chk 9212 navn 'Dorte baronesse Testrup'; chk 9212 fødenavn 'Andersen'; chk 9213 navn 'Baronsen Testrup'
+chk 9214 navn 'Ole   greve Testrup til Fiktivgaard'; chk 9215 navn 'Ib Testrup'; chk 9217 navn 'Hans Testrup greve'
+chk 9216 navn 'Rut Prøvehus'; chk 9216 titel 'Baronesse'; chk 9216 fødenavn 'prøvehus'
 # Gamle navne-påstande findes stadig (uforanderlige påstande slettes aldrig).
 [ "$(a "SELECT count(*) FROM assertion WHERE vaerdi_tekst IN ('Ida Marie rigsgrevinde von Probstein','Karen komtesse Testrup','Mia Sofie Comtesse Testrup')")" = 3 ] || fail "gamle navne-påstande mangler"
 # Visningscachen: ingen titelord i visning_navn for de skrevne; visning_titel sat.
@@ -82,7 +93,7 @@ chk 9212 navn 'Dorte baronesse Testrup'; chk 9212 fødenavn 'Andersen'; chk 9213
 # Ét ændringssæt med forventet label; titel sprunget over for 9209 (ingen ny titel-påstand), skrevet for 9201/9202.
 [ "$(a "SELECT count(*) FROM change_set WHERE summary LIKE 'Titel ud af navnet%'")" = 1 ] || fail "forventede ét ændringssæt"
 cs=$(a "SELECT max(id) FROM change_set WHERE summary LIKE 'Titel ud af navnet%'")
-[ "$(a "SELECT summary FROM change_set WHERE id=$cs")" = "Titel ud af navnet (3 personer)" ] || fail "forkert ændringssæt-label"
+[ "$(a "SELECT summary FROM change_set WHERE id=$cs")" = "Titel ud af navnet (4 personer)" ] || fail "forkert ændringssæt-label"
 [ "$(a "SELECT count(*) FROM fact WHERE subjekt_id=9209 AND faktatype='titel'")" = 1 ] || fail "9209 fik en ekstra titel-fakt"
 # Idempotent: ny kørsel skriver 0.
 run -v skriv=1 > $tmpd/igen 2>&1 || { cat $tmpd/igen; fail "gentagelsen fejlede"; }
@@ -90,9 +101,9 @@ tr -d ' \n+' < $tmpd/igen | grep -q '"skrevet":0' || fail "gentagelse skulle skr
 [ "$(a "SELECT count(*) FROM change_set WHERE summary LIKE 'Titel ud af navnet%'")" = 1 ] || fail "gentagelsen åbnede et ændringssæt"
 # Rapporten fra skrivekørslen.
 rep=$(tr -d ' \n+' < $tmpd/skriv)
-for k in '"kandidater":11' '"skrevet":3' '"titel_skrevet":2' '"foedenavn_skrevet":3' '"titel_foerst_sidst":1' '"komma":1' '"flere_titelord":1' \
+for k in '"kandidater":14' '"skrevet":4' '"titel_skrevet":3' '"foedenavn_skrevet":3' '"til_gods":1' '"titel_foerst_sidst":2' '"komma":1' '"flere_titelord":1' \
   '"fyrste_prins":1' '"eksisterende_titel":2' '"eksisterende_foedenavn":1' '"tjek_aegteskabstitel":1' \
-  '"titel_foerst_sidst":[9203]' '"komma":[9204]' '"flere_titelord":[9205]' '"fyrste_prins":[9206]' \
+  '"titel_foerst_sidst":[9203,9217]' '"til_gods":[9214]' '"komma":[9204]' '"flere_titelord":[9205]' '"fyrste_prins":[9206]' \
   '"eksisterende_titel":[9207,9208]' '"eksisterende_foedenavn":[9212]' '"tjek_aegteskabstitel":[9210]'; do
   case "$rep" in *"$k"*) ;; *) echo "$rep" >&2; fail "rapporten mangler $k";; esac
 done
@@ -103,5 +114,5 @@ q -c "SELECT set_config('request.jwt.claim.sub','$uid',false)" -c "SELECT red_fo
 chk 9201 navn 'Ida Marie rigsgrevinde von Probstein'; chk 9201 titel '-'; chk 9201 fødenavn '-'
 chk 9202 navn 'Karen komtesse Testrup'; chk 9209 navn 'Mia Sofie Comtesse Testrup'; chk 9209 titel 'comtesse'
 [ "$(a "SELECT visning_navn FROM person WHERE id=9201")" = "Ida Marie rigsgrevinde von Probstein" ] || fail "fortryd gendannede ikke visning"
-echo "TITEL_TEST_OK: prøve uændret; skriv ramte kun 9201/9202/9209; gamle påstande bevaret; gentagelse 0; fortryd gendannede"
+echo "TITEL_TEST_OK: prøve uændret; skriv ramte kun 9201/9202/9209/9216; gamle påstande bevaret; gentagelse 0; fortryd gendannede"
 dropdb "$db"

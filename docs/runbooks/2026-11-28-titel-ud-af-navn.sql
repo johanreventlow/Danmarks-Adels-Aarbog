@@ -8,19 +8,21 @@
 -- Entydigt (udfald 'skrevet') er `<fornavne> <titelord> <slægtsnavn>` (regex ^(.+?)\s+(titelord)\s+(.+)$, i) med præcis ét
 -- titelord, uden komma, begge sider ikke-tomme, og titelordet ikke fürst/fürstin/hertug/hertuginde/prins/prinsesse
 -- (de står ikke på ADELS_TITLER, så titlen ville forsvinde fra siden). Ellers redaktørliste, udfald:
---   komma | flere_titelord | fyrste_prins | titel_foerst_sidst
+--   komma | flere_titelord | fyrste_prins | titel_foerst_sidst | til_gods (slægtsnavn-delen har ordet »til«:
+--   »til <gods>« er aldrig en del af navnet, decisions 2026-10-03; godser håndteres andetsteds; intet skrives)
 -- og ud fra eksisterende oplysninger (afklaret værdi sammenlignet uden versaler):
 --   eksisterende_titel      personen har en titel-oplysning, der ikke er samme afklarede værdi (uanset status)
 --   eksisterende_foedenavn  personen har en fødenavn-oplysning, der ikke er samme afklarede værdi som slægtsnavnet
 --   tjek_aegteskabstitel    kvinde ('kvinde') hvis eksisterende titel er den feminine form af en ægtefælles titel
 --                           (greve>grevinde, lensgreve>lensgrevinde, baron>baronesse, friherre>friherreinde,
---                           rigsgreve>rigsgrevinde); har forrang for de to eksisterende_*-udfald og skriver intet
+--                           rigsgreve>rigsgrevinde; gælder alle køn, den feminine titel indebærer kvinden); har forrang for de to eksisterende_*-udfald og skriver intet
 -- Har personen samme afklarede titel/fødenavn, springes den post over (navnet ryddes stadig).
 -- Alle udfald beregnes ÉN gang, før første skrivning.
 --
 -- Skrivevej (kun udfald 'skrevet'): red_upsert_fakta('person', id, faktatype, værdi, NULL x4, kilde) —
+--   (mellemrum normaliseres til ét)
 --   navn      = <fornavne> <slægtsnavn>   (ny påstand; den gamle bevares; konklusionen flyttes til den nye)
---   titel     = titelordet med stort begyndelsesbogstav, bogens stavning (Comtesse forbliver Comtesse)
+--   titel     = titelordet med stort begyndelsesbogstav, resten små (Comtesse forbliver Comtesse); bogens stavning (Comtesse forbliver Comtesse)
 --   fødenavn  = <slægtsnavn>
 -- red_upsert_fakta vælger via private.person_visnings_fakt det viste faktum (kandidatens eget) og peger dets konklusion
 -- om; begin_change_set genbruger transaktionens sæt -> ALLE skrivninger i ÉT ændringssæt (id i rapporten), som kan
@@ -85,13 +87,14 @@ WITH ord(t) AS (
   FROM kand k CROSS JOIN rx
 )
 SELECT p.person_id, p.fact_id,
-       pe.koen, p.m[1] AS prefix, p.m[2] AS titel_ord, p.m[3] AS suffix,
+       pe.koen, regexp_replace(trim(p.m[1]), '\s+', ' ', 'g') AS prefix, p.m[2] AS titel_ord, regexp_replace(trim(p.m[3]), '\s+', ' ', 'g') AS suffix,
        CASE
          WHEN p.v LIKE '%,%' THEN 'komma'
          WHEN p.n_titelord > 1 THEN 'flere_titelord'
          WHEN p.ord_fundet && ARRAY['fürst','fürstin','hertug','hertuginde','prins','prinsesse'] THEN 'fyrste_prins'
          WHEN p.m IS NULL THEN 'titel_foerst_sidst'
-         WHEN pe.koen = 'kvinde' AND tj.har_aegteskabstitel THEN 'tjek_aegteskabstitel'
+         WHEN p.m[3] ~* '\mtil\M' THEN 'til_gods'
+         WHEN tj.har_aegteskabstitel THEN 'tjek_aegteskabstitel'
          WHEN ex.titel_anden THEN 'eksisterende_titel'
          WHEN ex.foede_anden THEN 'eksisterende_foedenavn'
          ELSE 'skrevet'
@@ -103,8 +106,8 @@ JOIN person pe ON pe.id = p.person_id
 LEFT JOIN LATERAL (
   SELECT bool_or(vt.v IS NOT DISTINCT FROM lower(trim(p.m[2]))) FILTER (WHERE vt.faktatype = 'titel') AS titel_samme,
          bool_or(vt.v IS DISTINCT FROM lower(trim(p.m[2]))) FILTER (WHERE vt.faktatype = 'titel') AS titel_anden,
-         bool_or(vt.v IS NOT DISTINCT FROM lower(trim(p.m[3]))) FILTER (WHERE vt.faktatype = 'fødenavn') AS foede_samme,
-         bool_or(vt.v IS DISTINCT FROM lower(trim(p.m[3]))) FILTER (WHERE vt.faktatype = 'fødenavn') AS foede_anden
+         bool_or(vt.v IS NOT DISTINCT FROM lower(regexp_replace(trim(p.m[3]), '\s+', ' ', 'g'))) FILTER (WHERE vt.faktatype = 'fødenavn') AS foede_samme,
+         bool_or(vt.v IS DISTINCT FROM lower(regexp_replace(trim(p.m[3]), '\s+', ' ', 'g'))) FILTER (WHERE vt.faktatype = 'fødenavn') AS foede_anden
   FROM (SELECT f2.faktatype, CASE WHEN c2.status = 'afklaret' THEN lower(trim(a2.vaerdi_tekst)) END AS v
         FROM fact f2
         LEFT JOIN conclusion c2 ON c2.target_type = 'fact' AND c2.target_id = f2.id
@@ -140,7 +143,7 @@ BEGIN
     FOR m IN SELECT * FROM titel_maal WHERE udfald = 'skrevet' ORDER BY person_id LOOP
       PERFORM red_upsert_fakta('person', m.person_id, 'navn', m.prefix || ' ' || m.suffix, NULL, NULL, NULL, NULL, v_kilde);
       IF m.skriv_titel THEN
-        PERFORM red_upsert_fakta('person', m.person_id, 'titel', upper(left(m.titel_ord, 1)) || substr(m.titel_ord, 2),
+        PERFORM red_upsert_fakta('person', m.person_id, 'titel', upper(left(m.titel_ord, 1)) || lower(substr(m.titel_ord, 2)),
                                  NULL, NULL, NULL, NULL, v_kilde);
       END IF;
       IF m.skriv_foedenavn THEN
@@ -200,6 +203,7 @@ SELECT jsonb_pretty(jsonb_build_object(
   'eksisterende_titel', count(*) FILTER (WHERE udfald = 'eksisterende_titel'),
   'eksisterende_foedenavn', count(*) FILTER (WHERE udfald = 'eksisterende_foedenavn'),
   'tjek_aegteskabstitel', count(*) FILTER (WHERE udfald = 'tjek_aegteskabstitel'),
+  'til_gods', count(*) FILTER (WHERE udfald = 'til_gods'),
   'change_set_id', nullif(current_setting('app.change_set_id', true), ''),
   'ikke_skrevet', jsonb_build_object(
     'titel_foerst_sidst', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'titel_foerst_sidst'), '[]'),
@@ -208,7 +212,8 @@ SELECT jsonb_pretty(jsonb_build_object(
     'fyrste_prins', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'fyrste_prins'), '[]'),
     'eksisterende_titel', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'eksisterende_titel'), '[]'),
     'eksisterende_foedenavn', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'eksisterende_foedenavn'), '[]'),
-    'tjek_aegteskabstitel', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'tjek_aegteskabstitel'), '[]'))
+    'tjek_aegteskabstitel', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'tjek_aegteskabstitel'), '[]'),
+    'til_gods', coalesce(jsonb_agg(person_id ORDER BY person_id) FILTER (WHERE udfald = 'til_gods'), '[]'))
 )) AS titel_rapport FROM titel_maal;
 -- ===== SLUT-MARKØR (ren SQL) =====
 
