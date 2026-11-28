@@ -63,6 +63,14 @@ test_that("kilde_hash uenig: kun »allerede udført« kan godtages", {
   expect_true(any(!is.na(log$change_set)))
 })
 
+test_that("transaktionens slut: kun en frisk base med --jeg-mener-det committer; en genkørsel skriver aldrig", {
+  expect_identical(transaktionens_slut(commit = TRUE, genkoersel = FALSE, nye_saet = 486L), "COMMIT")
+  expect_identical(transaktionens_slut(commit = FALSE, genkoersel = FALSE, nye_saet = 486L), "ROLLBACK")
+  expect_identical(transaktionens_slut(commit = TRUE, genkoersel = TRUE, nye_saet = 0L), "ROLLBACK")
+  expect_error(transaktionens_slut(commit = TRUE, genkoersel = TRUE, nye_saet = 1L), "DELVIS_UDFOERT")
+  expect_error(transaktionens_slut(commit = FALSE, genkoersel = TRUE, nye_saet = 3L), "DELVIS_UDFOERT")
+})
+
 test_that("ukendt slags stopper (fail closed mod basens ordliste)", {
   p <- mini_plan()
   p$saet[[1]]$slags <- "herregård"

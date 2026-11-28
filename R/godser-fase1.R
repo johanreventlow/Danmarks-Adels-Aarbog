@@ -447,12 +447,18 @@ koer_transaktion <- function(con, plan, commit, genkoersel) {
   if (!identical(rolle, "redaktion")) godser_stop("AKTOER", "aktøren er ikke redaktion (%s) — intet skrevet", rolle)
   log <- udfoer_plan(plan, db_ops(con), genkoersel = genkoersel)
   k <- kontroller(con, plan, foer, log)
-  if (genkoersel && k$nye_aendringssaet > 0L) {
-    godser_stop("DELVIS_UDFOERT", paste("kilde_hash passer ikke, og planen er ikke allerede udført: %d kald ville skrive",
-                                        "(basen har ændret sig, siden planen blev lavet) — rullet tilbage"), k$nye_aendringssaet)
-  }
-  if (commit && !genkoersel) slut <- "COMMIT"
+  slut <- transaktionens_slut(commit, genkoersel, k$nye_aendringssaet)
   list(log = log, kontrol = k)
+}
+
+# Afgørelsen efter kald og kontrol: kun en frisk base (kilde_hash passer) med --jeg-mener-det committer. En genkørsel
+# (kilde_hash passer ikke) rulles altid tilbage og godtages kun, når intet kald skabte et ændringssæt.
+transaktionens_slut <- function(commit, genkoersel, nye_saet) {
+  if (genkoersel && nye_saet > 0L) {
+    godser_stop("DELVIS_UDFOERT", paste("kilde_hash passer ikke, og planen er ikke allerede udført: %d kald ville skrive",
+                                        "(basen har ændret sig, siden planen blev lavet) — rullet tilbage"), nye_saet)
+  }
+  if (commit && !genkoersel) "COMMIT" else "ROLLBACK"
 }
 
 run_godser_fase1 <- function(args = commandArgs(trailingOnly = TRUE), godkendt = PLAN_GODKENDT_SHA256) {
@@ -477,10 +483,11 @@ run_godser_fase1 <- function(args = commandArgs(trailingOnly = TRUE), godkendt =
   brug <- if (opt$proev && !is.null(opt$plan_sha)) opt$plan_sha else godkendt
   if (!skriver) {
     # Planvisning: alle tjek, men en ikke-godkendt plan stopper ikke visningen.
-    frisk <- tryCatch(tjek_forudsaetninger(plan, sha, if (is.na(brug)) sha else brug, live, vocab, snapshots),
+    tryCatch(tjek_forudsaetninger(plan, sha, if (is.na(brug)) sha else brug, live, vocab, snapshots),
                       error = function(e) { message("STOP ved skrivning: ", conditionMessage(e)); NA })
     if (is.na(brug)) message("PLAN_GODKENDT_SHA256 er ikke sat: --jeg-mener-det vil afvise.")
-    message(sprintf("Base %s: kilde_hash %s.", basen, if (isTRUE(frisk)) "passer" else "passer IKKE (kun en allerede udført plan godtages)"))
+    hash_ok <- identical(plan$kilde_hash$estate, live$estate) && identical(plan$kilde_hash$relation, live$relation)
+    message(sprintf("Base %s: kilde_hash %s.", basen, if (hash_ok) "passer" else "passer IKKE (kun en allerede udført plan godtages)"))
     message("Planvisning: intet skrevet. --proev-binding kører planen og ruller tilbage; --jeg-mener-det skriver.")
     return(invisible(plan))
   }
