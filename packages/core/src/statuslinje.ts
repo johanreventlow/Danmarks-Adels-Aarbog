@@ -1,5 +1,5 @@
 // Personsidens statuslinje og træets titelord (spec 2026-11-27, »Statuslinjen — regel«). Rene visningsregler:
-//   [hof-/rangtitel], [egen adelstitel][ partikel-adelsnavn][, gift <feminin mandstitel> <mandens adelsnavn>]
+//   [hof-/rangtitel], [egen adelstitel][ partikel-adelsnavn][, gift <feminin mandstitel> <mandens navnedel (adelsnavn/slægtsnavn/fødenavn)>]
 // Anti-mål: aldrig en titel personen ikke havde. Ved tvivl (ukendt skilsmisse, ukendt navn) vises mindre.
 import { adelsRang, erAdelsTitel, feminiserTitel } from './adelsTitler';
 import { personensAdelsnavn } from './adelsnavn';
@@ -43,7 +43,8 @@ function navnedel(model: Model, id: string, medSlaegtsnavn = true): string | nul
   const fraLinje = model.lineage ? personensAdelsnavn(id, model.lineage, model.adelsnavne ?? {}) : null;
   if (fraLinje) return fraLinje;
   const slaegt = model.slaegtsnavn?.trim();
-  if (medSlaegtsnavn && harSlaegtLinje(model, id) && slaegt) return slaegt;
+  // Født ind i slægten: aldrig fødenavn (en linje uden regel viser slægtsnavnet, eller intet).
+  if (harSlaegtLinje(model, id)) return medSlaegtsnavn && slaegt ? slaegt : null;
   return model.foedenavne?.[id]?.trim() || null;
 }
 

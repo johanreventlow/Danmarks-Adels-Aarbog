@@ -33,6 +33,7 @@ const persons: AppPerson[] = [
   p('grevindeT', 'kvinde', 'Grevinde'), p('greveT', 'mand', 'Greve'),
   p('komtesseP', 'kvinde', 'Komtesse'), p('rigsgreveP', 'mand', 'Rigsgreve'),
   p('komtesseQ', 'kvinde', 'Komtesse'), p('rigsgreveQ', 'mand', 'Rigsgreve'),
+  p('fodtFriherreinde', 'kvinde', 'Friherreinde'),
 ];
 
 const unions = [
@@ -56,7 +57,7 @@ const lineage: Lineage = {
   byPerson: {
     v44: [k5], iv1: [k4], datter: [k5], friherre: [k7], utitlet: [k5], stifter: [k5],
     lensgreveV: [k5], greveIV: [k4], greveV: [k5], lensgreveV2: [k5], greveAnden: [k7],
-    greveE: [k5], greveR: [k5], greveT: [k5], komtesseP: [k5], komtesseQ: [k5], fodtGift: [k5], egenRet: [k5], greveV3: [k5], egenRet2: [k5], friherreF: [k7], mandUdenLinje: ['legacy-source:1:V'],
+    greveE: [k5], greveR: [k5], greveT: [k5], komtesseP: [k5], komtesseQ: [k5], fodtGift: [k5], egenRet: [k5], greveV3: [k5], egenRet2: [k5], friherreF: [k7], fodtFriherreinde: [k7], mandUdenLinje: ['legacy-source:1:V'],
   },
   list: [
     { linje: k4, count: 1, headId: '298', navn: 'IV' },
@@ -71,7 +72,7 @@ const m: Model = {
   lineage,
   adelsnavne: { '4': 'de Reventlou', '5': 'af Reventlow' },
   slaegtsnavn: 'Reventlow',
-  foedenavne: { rigsE: 'von Probstein', grevindeT: 'Testrup', rigsgreveP: 'von Probstein' },
+  foedenavne: { rigsE: 'von Probstein', grevindeT: 'Testrup', rigsgreveP: 'von Probstein', fodtFriherreinde: 'Prøvehus' },
   skilsmisser: {},
 };
 
@@ -97,6 +98,9 @@ describe('byggStatuslinje', () => {
   });
   it('mand uden regel men med linje: slægtsnavnet uden partikel; fødselsadelsnavn bevares', () => {
     expect(byggStatuslinje(m, 'fodtGift', null)).toBe('Komtesse af Reventlow, gift grevinde Reventlow');
+  });
+  it('født i en linje uden regel: aldrig fødenavn, selv om hun har et', () => {
+    expect(byggStatuslinje(m, 'fodtFriherreinde', null)).toBe('Friherreinde');
   });
   it('mand uden ikke-teknisk linje og uden regel: ingen gift-del', () => {
     expect(byggStatuslinje(m, 'gift2', null)).toBeNull();
