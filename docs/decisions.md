@@ -30,7 +30,19 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
   siger det; forlening, pant og leje vises for læseren (kræver web + mobil, der i dag filtrerer på `rolle='ejer'`).
 - **3 — Navnet** er den nyeste udgaves stavemåde; kun-1939-godser beholder 1939's form (ingen automatisk aa→å — tyske
   godser). Majoratet beholder formordet (»Grevskabet Christianssæde«), gården ikke. Alle andre former gemmes og gøres
-  søgbare.
+  søgbare. **Præciseret 2026-11-27 (projektejeren: »det skal bare være godset«):** sidens navn er kun godsets eget navn —
+  parenteser (år, hændelse, sogn, andet navn), »til …« og stedstilføjelser »ved …«/»i …« fjernes (»Aschau ved Altenhof«
+  → »Aschau«, »Bøgskov i Sundeved« → »Bøgskov«); bogens fulde tekst står som citat ved ejerforholdene. Giver det to sider
+  samme navn og slags, afviser fletningen planen, indtil projektejeren har afgjort, om det er samme gods. En række uden
+  ejerforhold beholder bogens navn (navnet kan ikke gemmes som citat).
+- **Ikke et gods (2026-11-28).** Nævner bogen intet gods (»Forlening af Preetz Kloster (1399)«, »Skænkede … bortgivet,
+  ikke i eje«), får rækken `estate.slags = 'ikke_gods'` (femte kode i ordforrådet `estate_slags`, mærkat »Ikke et gods«).
+  Rækken og ejerforholdene bliver i databasen til fase 2; læseren ser den ikke i liste, søgning, forside, kort eller på
+  personsiden (et direkte link virker), mens redaktionen ser den. Den kan ikke lægges sammen, være mål for en kopi eller
+  flytning, eller indgå i »hører under« — databasen afviser det (`ESTATE_IKKE_GODS`).
+- **Afgørelsesarket** er et lokalt, interaktivt HTML-ark (valg i arket, autosave, eksport af svar-JSON);
+  `tools/godser-471/forslag.py --flet` bygger planen fail-closed. Planens og svarfilens sha256 noteres her, når
+  projektejeren har svaret.
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte
