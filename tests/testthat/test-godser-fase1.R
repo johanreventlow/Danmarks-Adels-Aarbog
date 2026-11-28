@@ -196,3 +196,39 @@ test_that("låsen slippes sikkert: FALSE og en død forbindelse advarer uden at 
   f <- function() { on.exit(suppressWarnings(frigiv_laas(function() stop("død"))), add = TRUE); stop("OPRINDELIG") }
   expect_error(f(), "OPRINDELIG")
 })
+
+test_that("låsen frigives ved enhver fejl efter, at den er taget", {
+  laas_fakes <- function(fejl_i = NA) {
+    force(fejl_i)
+    e <- new.env(); e$trin <- character()
+    trin <- function(navn, vaerdi = NULL) function(...) {
+      e$trin <- c(e$trin, navn)
+      if (identical(fejl_i, navn)) stop("fejl i ", navn)
+      vaerdi
+    }
+    e$ops <- list(saet_lock_timeout = trin("saet", "0"), laas = trin("laas"), nulstil_lock_timeout = trin("nulstil"),
+                  pid = trin("pid", 42L), frigiv = trin("frigiv", TRUE))
+    e
+  }
+  e <- laas_fakes()
+  # pid slås op, før krop kører (ikke lazily inde i transaktionen)
+  expect_identical(med_fortryd_laas(e$ops, function(pid) { e$trin <- c(e$trin, "krop"); e$trin <- c(e$trin, paste0("pid=", pid)); "ok" }), "ok")
+  expect_identical(e$trin, c("saet", "laas", "nulstil", "pid", "krop", "pid=42", "frigiv"))
+  for (sted in c("nulstil", "pid")) {
+    e <- laas_fakes(sted)
+    expect_error(med_fortryd_laas(e$ops, function(pid) "ok"), paste("fejl i", sted))
+    expect_identical(tail(e$trin, 1), "frigiv")
+  }
+  e <- laas_fakes()
+  expect_error(med_fortryd_laas(e$ops, function(pid) stop("KROP")), "KROP")
+  expect_identical(tail(e$trin, 1), "frigiv")
+  e <- laas_fakes("laas") # låsen blev aldrig givet: intet at frigive
+  expect_error(med_fortryd_laas(e$ops, function(pid) "ok"), "fejl i laas")
+  expect_false("frigiv" %in% e$trin)
+})
+
+test_that("transaction-pooleren (6543) afvises, session-pooleren (5432) godtages", {
+  expect_error(tjek_pooler_port("6543"), "POOLER.*session-pooler \\(5432\\)")
+  expect_error(tjek_pooler_port(" 6543 "), "POOLER")
+  expect_true(tjek_pooler_port("5432"))
+})

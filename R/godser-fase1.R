@@ -439,6 +439,7 @@ taelling <- function(plan) {
 
 forbind <- function(db) {
   if (is.null(db)) {
+    tjek_pooler_port(Sys.getenv("SUPABASE_PORT", "5432"))
     janitor <- new.env()
     sys.source(file.path("R", "media-janitor.R"), envir = janitor)
     return(janitor$connect_media_janitor_db())
@@ -496,15 +497,37 @@ koer_transaktion <- function(con, plan, commit, genkoersel) {
   # planen: den venter på låsen uden at holde nogen af planens tabeller. Slippes efter transaktionen.
   # Kun lock_timeout gælder for selve låsen (10 s); den sættes tilbage straks efter. Transaktionens tidsgrænser er
   # SET LOCAL i koer_transaktion_indre.
-  pid <- tryCatch({
-    gl <- DBI::dbGetQuery(con, "SELECT current_setting('lock_timeout') AS v, set_config('lock_timeout', '10s', false)")$v[[1]]
-    DBI::dbGetQuery(con, "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet',0))")
-    DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', $1, false)", params = list(gl))
-    DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]]
-  }, error = meld)
-  on.exit(frigiv_laas(function() DBI::dbGetQuery(con, paste(
-    "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok"))$ok[[1]]), add = TRUE)
-  tryCatch(koer_transaktion_indre(con, plan, commit, genkoersel, pid), error = meld)
+  laas_ops <- list(
+    saet_lock_timeout = function() DBI::dbGetQuery(con, "SELECT current_setting('lock_timeout') AS v,
+                                                           set_config('lock_timeout', '10s', false)")$v[[1]],
+    laas = function() DBI::dbGetQuery(con, "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet',0))"),
+    nulstil_lock_timeout = function(gl) DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', $1, false)", params = list(gl)),
+    pid = function() DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]],
+    frigiv = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok")$ok[[1]]
+  )
+  tryCatch(med_fortryd_laas(laas_ops, function(pid) koer_transaktion_indre(con, plan, commit, genkoersel, pid)), error = meld)
+}
+
+# Tag fortryd/slet-låsen (delt, på sessionen) og kør krop(pid). Frigivelsen registreres, straks efter at låsen er
+# givet, så enhver senere fejl (også ved tilbagestillingen af lock_timeout eller pid-opslaget) slipper den igen; den
+# kører, før fejlen når kalderens tryCatch.
+med_fortryd_laas <- function(ops, krop) {
+  gl <- ops$saet_lock_timeout()
+  ops$laas()
+  on.exit(frigiv_laas(ops$frigiv), add = TRUE)
+  ops$nulstil_lock_timeout(gl)
+  # pid hentes NU, uden for transaktionen (en lazy promise ville først blive slået op inde i krop, efter BEGIN).
+  pid <- force(ops$pid())
+  krop(pid)
+}
+
+# Supabase's transaction-pooler (port 6543) giver ikke én fast server-session, så sessionslåsen og transaktionen kan
+# ende hvert sit sted. Afvises, før der tages nogen lås.
+tjek_pooler_port <- function(port) {
+  if (identical(trimws(as.character(port)), "6543")) {
+    godser_stop("POOLER", "SUPABASE_PORT=6543 er transaction-pooleren — brug session-pooler (5432). Intet er skrevet.")
+  }
+  invisible(TRUE)
 }
 
 # Låsen er taget på én server-session; transaktionen skal køre på samme. En transaction-pooler (Supabase port 6543)
