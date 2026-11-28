@@ -97,6 +97,8 @@ test_that("planens form: manglende liste, saet uden slags, uopløst ny:, mål de
   expect_error(valider_plan_form(p), "lægges selv sammen væk")
   p <- mini_plan(); p$sammenlaeg[[2]] <- list(fra = 11L, til = 12L, gruppe = 2L)
   expect_error(valider_plan_form(p), "mere end én gang")
+  p <- mini_plan(); p$saet[[3]] <- list(estate = 11L, navn = "Dublet", slags = "gård", gruppe = 1L)
+  expect_error(valider_plan_form(p), "både i saet og som sammenlaeg.fra")
   p <- mini_plan(); p$opret[[2]] <- list(noegle = "ny:G2:Nygaard", navn = "Nygaard", slags = "gård", gruppe = 2L)
   expect_error(valider_plan_form(p), "samme navn og slags")
 })
@@ -159,8 +161,18 @@ test_that("RPC-SQL har eksplicitte typer og NULL for NA", {
 
 test_that("flagene: --plan-sha kun ved prøve, ikke prøve og skriv sammen", {
   expect_error(parse_godser_args(c("--plan-sha", "abc")), "kun --proev-binding")
+  # mod prod (ingen --db) gælder kun den godkendte konstant
+  expect_error(parse_godser_args(c("--proev-binding", "--plan-sha", "abc")), "PLAN_GODKENDT_SHA256")
   expect_error(parse_godser_args(c("--proev-binding", "--jeg-mener-det")), "kan ikke kombineres")
   expect_error(parse_godser_args("--ukendt"), "ukendt flag")
   o <- parse_godser_args(c("--proev-binding", "--plan-sha", "abc", "--db", "g471_x", "--plan", "p.json"))
   expect_identical(o[c("plan_sha", "db", "plan", "proev")], list(plan_sha = "abc", db = "g471_x", plan = "p.json", proev = TRUE))
+})
+
+test_that("samtidige ændringer genkendes (låse-timeout, serialisering, baglås, RPC'ens egen)", {
+  expect_true(samtidig_fejl("ERROR:  canceling statement due to lock timeout"))
+  expect_true(samtidig_fejl("ERROR:  could not serialize access due to concurrent update"))
+  expect_true(samtidig_fejl("ERROR:  deadlock detected"))
+  expect_true(samtidig_fejl("ESTATE_FLYT_SAMTIDIG: relation 5 blev ændret undervejs; prøv igen"))
+  expect_false(samtidig_fejl("ESTATE_ER_SAMMENLAGT: gods 5 er lagt sammen"))
 })

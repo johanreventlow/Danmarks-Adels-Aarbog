@@ -19,12 +19,25 @@
 # sin række på navn+slags blandt rækker oprettet af red_opret_estate, sammenlaeg springes over, når fra allerede er
 # lagt sammen i til, kopier/hoerer_under/saet/flyt er no-ops i SQL). Ellers stopper scriptet.
 #
+# Samtidighed: transaktionen er REPEATABLE READ og låser estate og relation IN SHARE ROW EXCLUSIVE MODE straks efter
+# BEGIN (læsere blokeres ikke; andre skrivninger til de to tabeller venter, til planen er færdig), FØR kilde_hash
+# tjekkes igen i transaktionen. Så kan ingen omdøbning eller ny kobling komme imellem tjekket og skrivningerne, og
+# »bogens navneform« i citaterne er bogens, ikke en samtidig redaktørs. lock_timeout 10 s og statement_timeout 110 s
+# (prods er 2 min); en låse-timeout eller serialiseringsfejl (55P03/40001/40P01) meldes som »en anden ændring kom
+# imellem — kør igen«, og intet er skrevet.
+#
+# Kør i et aftalt vindue uden redigering: en fortryd/slet, der venter på planens delte fortryd/slet-lås, stiller alle
+# senere red_*-kald (også andre redaktørers) i kø bag sig, til planen er færdig.
+#
 # Brug (fra repo-roden, i projektejerens shell):
-#   Rscript R/godser-fase1.R [--plan <sti>]                   # plan: læser prod, tjekker og tæller, skriver intet
-#   Rscript R/godser-fase1.R --proev-binding [--plan-sha <h>] # hele planen i én transaktion, kontrol, ROLLBACK
-#   Rscript R/godser-fase1.R --jeg-mener-det                  # skriver til prod (kræver PLAN_GODKENDT_SHA256)
+#   Rscript R/godser-fase1.R [--plan <sti>]   # plan: læser prod, tjekker og tæller, skriver intet
+#   Rscript R/godser-fase1.R --proev-binding  # hele planen i én transaktion, kontrol, ROLLBACK (kræver PLAN_GODKENDT_SHA256)
+#   Rscript R/godser-fase1.R --jeg-mener-det  # skriver til prod (kræver PLAN_GODKENDT_SHA256)
 #   ... --db <navn>   en lokal prøvekopi over standard-socket'en i stedet for prod (kun baser, der hedder g471_…,
-#                     må skrives til, også ved --proev-binding); --log <sti> skriver kaldloggen (id'er, ingen navne).
+#                     må skrives til, også ved --proev-binding); --plan-sha <h> erstatter konstanten, men kun ved
+#                     --proev-binding mod en sådan kopi; --log <sti> skriver kaldloggen (id'er, ingen navne).
+# NB: --proev-binding mod prod SKRIVER planen og ruller den tilbage: samme låse i samme tid som den rigtige kørsel, og
+# sekvensværdier (id'er) bruges op. Den er derfor ikke en READ ONLY-probe som i R/media-slags-flytning.R.
 
 GODSER_REDAKTOER_UUID <- "ba4ce28d-42a0-48af-a47c-773c26934236" # samme som R/billeder-2018-20-load.R
 
@@ -108,6 +121,8 @@ valider_plan_form <- function(plan) {
     if (!er_id(s$fra) || !er_id(s$til)) godser_stop("PLAN_FORM", "sammenlaeg kræver heltal i fra og til")
   }
   fra <- vapply(plan$sammenlaeg, function(s) s$fra, numeric(1))
+  begge <- intersect(vapply(plan$saet, function(s) id_tekst(s$estate), character(1)), vapply(fra, id_tekst, character(1)))
+  if (length(begge)) godser_stop("PLAN_FORM", "række %s står både i saet og som sammenlaeg.fra", begge[1])
   if (anyDuplicated(fra)) godser_stop("PLAN_FORM", "række %s lægges sammen mere end én gang", id_tekst(fra[duplicated(fra)][1]))
   for (k in plan$kopier) {
     if (!er_id(k$relation) || !maal_ok(k$til)) godser_stop("PLAN_FORM", "kopier med ugyldig relation/til (%s)", format(k$til))
@@ -304,6 +319,12 @@ hent_foer <- function(con, plan) {
   beroert <- unique(c(ejer$id[ejer$estate %in% c(omdoebt, fra)], intersect(flyt, ejer$id), kilder))
   list(
     ejer_ids = ejer$id,
+    hoerer_ids = q("SELECT id::text AS id FROM relation WHERE rolle = 'hører_under'")$id,
+    citat_i_alt = q("SELECT count(*)::int AS n FROM citation WHERE citat_tekst IS NOT NULL")$n,
+    # citationer på de berørte ejerforhold, der mangler citat nu: dem skal planen udfylde
+    citat_mangler = q("SELECT count(*)::int AS n FROM citation c JOIN assertion a ON a.id = c.assertion_id
+                        WHERE a.target_type = 'relation' AND a.target_id = ANY($1::bigint[]) AND c.citat_tekst IS NULL",
+                      ids_param(beroert))$n,
     afbildet = q("SELECT count(*)::int AS n FROM relation WHERE objekt_type = 'estate' AND rolle = 'afbildet'")$n,
     change_sets = q("SELECT count(*)::int AS n FROM change_set")$n,
     beroert = beroert,
@@ -343,13 +364,13 @@ kontroller <- function(con, plan, foer, log) {
                   length(brud), fra[brud[1]], s$ejer_afb[brud[1]], s$n_sammenlagt[brud[1]])
     }
   }
-  # Intet må pege på en sammenlagt række, ud over dens egen sammenlagt_i.
+  # Intet må pege på en sammenlagt række, ud over dens egen udgående sammenlagt_i (en indgående sammenlagt_i i en
+  # sammenlagt række er en kæde og tæller med).
   peger <- q("
     WITH sl AS (SELECT subjekt_id AS id FROM relation WHERE subjekt_type = 'estate' AND rolle = 'sammenlagt_i')
     SELECT count(*)::int AS n FROM relation r
-     WHERE NOT (r.rolle = 'sammenlagt_i' AND r.subjekt_type = 'estate')
-       AND ((r.subjekt_type = 'estate' AND r.subjekt_id IN (SELECT id FROM sl))
-         OR (r.objekt_type = 'estate' AND r.objekt_id IN (SELECT id FROM sl)))")$n
+     WHERE (r.subjekt_type = 'estate' AND r.subjekt_id IN (SELECT id FROM sl) AND r.rolle <> 'sammenlagt_i')
+        OR (r.objekt_type = 'estate' AND r.objekt_id IN (SELECT id FROM sl))")$n
   if (peger != 0L) godser_stop("KONTROL_PEGER_PAA_SAMMENLAGT", "%d relationer peger på en sammenlagt række", peger)
 
   # Citaterne: hvert berørt ejerforhold (omdøbt gods, flyttet, kopiens kilde, ny kopi) har citat på alle citationer.
@@ -365,6 +386,22 @@ kontroller <- function(con, plan, foer, log) {
     godser_stop("KONTROL_CITAT", "%d berørte ejerforhold har en citation uden citat_tekst (fx relation %s)",
                 length(uden_citat), uden_citat[1])
   }
+  # Invariant 1: bogens ordlyd skal kunne bevares på hvert berørt ejerforhold; uden citation er der intet at lægge den på.
+  uden_citation <- cit$id[cit$n_cit == 0L]
+  if (length(uden_citation)) {
+    godser_stop("KONTROL_UDEN_CITATION", "%d berørte ejerforhold har ingen citation, så bogens navneform går tabt (fx relation %s)",
+                length(uden_citation), uden_citation[1])
+  }
+  # Det fulde tal: kun de manglende citater på berørte ejerforhold + de nye kopiers og hører_under's citationer er nye.
+  hu <- log[log$op == "hoerer_under", , drop = FALSE]
+  nye_hu <- unique(setdiff(hu$resultat, foer$hoerer_ids))
+  nye_cit <- q("SELECT count(*)::int AS n FROM citation c JOIN assertion a ON a.id = c.assertion_id
+                 WHERE a.target_type = 'relation' AND a.target_id = ANY($1::bigint[])", ids_param(c(nye_kopier, nye_hu)))$n
+  citat_i_alt <- q("SELECT count(*)::int AS n FROM citation WHERE citat_tekst IS NOT NULL")$n
+  if (citat_i_alt - foer$citat_i_alt != foer$citat_mangler + nye_cit) {
+    godser_stop("KONTROL_CITAT_I_ALT", "citationer med citat %d → %d, men planen skulle give +%d (%d manglende + %d nye)",
+                foer$citat_i_alt, citat_i_alt, foer$citat_mangler + nye_cit, foer$citat_mangler, nye_cit)
+  }
   cs <- q("SELECT count(*)::int AS n FROM change_set")$n
   nye_saet <- sum(!is.na(log$change_set))
   if (cs - foer$change_sets != nye_saet) {
@@ -376,7 +413,8 @@ kontroller <- function(con, plan, foer, log) {
        kopier_findes = nrow(kop) - length(nye_kopier),
        afbildet = afb, sammenlagt = length(plan$sammenlaeg), beroerte_ejerforhold = length(beroert),
        beroerte_med_citation = sum(cit$n_cit > 0L), beroerte_uden_citation = sum(cit$n_cit == 0L),
-       nye_aendringssaet = nye_saet,
+       nye_aendringssaet = nye_saet, citat_foer = foer$citat_i_alt, citat_efter = citat_i_alt,
+       citat_udfyldt = foer$citat_mangler, citat_nye = nye_cit,
        sted = table(factor(sted, levels = c("ingen", "beholdt", "overtaget", "konflikt"))),
        sted_konflikt = unname(sm$noegle[!is.na(sted) & sted == "konflikt"]))
 }
@@ -384,9 +422,11 @@ kontroller <- function(con, plan, foer, log) {
 skriv_kontrol <- function(k) {
   message(sprintf(paste("Kontrol: ejerforhold %d → %d (+%d nye kopier; %d kopier fandtes) · billeder af godser %d uændret",
                         "· %d sammenlægninger rene · 0 relationer på sammenlagte rækker · %d berørte ejerforhold",
-                        "(%d med citation, alle med citat; %d uden citation) · %d nye ændringssæt"),
+                        "(%d med citation, alle med citat; %d uden citation) · %d nye ændringssæt",
+                        "· citationer med citat %d → %d (%d udfyldt + %d nye)"),
                   k$ejer_foer, k$ejer_efter, k$nye_kopier, k$kopier_findes, k$afbildet, k$sammenlagt,
-                  k$beroerte_ejerforhold, k$beroerte_med_citation, k$beroerte_uden_citation, k$nye_aendringssaet))
+                  k$beroerte_ejerforhold, k$beroerte_med_citation, k$beroerte_uden_citation, k$nye_aendringssaet,
+                  k$citat_foer, k$citat_efter, k$citat_udfyldt, k$citat_nye))
   message(sprintf("Stedet ved sammenlægning: %s%s", paste(sprintf("%s %d", names(k$sted), as.integer(k$sted)), collapse = ", "),
                   if (length(k$sted_konflikt)) paste0(" · konflikt (beholdt sit eget): ", paste(k$sted_konflikt, collapse = ", ")) else ""))
 }
@@ -427,15 +467,39 @@ parse_godser_args <- function(args) {
     } else godser_stop("FLAG", "ukendt flag %s", a)
   }
   if (opt$skriv && opt$proev) godser_stop("FLAG", "--proev-binding kan ikke kombineres med --jeg-mener-det")
-  if (!is.null(opt$plan_sha) && !opt$proev) godser_stop("FLAG", "--plan-sha gælder kun --proev-binding")
+  if (!is.null(opt$plan_sha) && (!opt$proev || is.null(opt$db))) {
+    godser_stop("FLAG", "--plan-sha gælder kun --proev-binding mod en prøvekopi (--db g471_…); mod prod kræves PLAN_GODKENDT_SHA256")
+  }
   opt
 }
 
 # Kør planen i én transaktion; commit = TRUE skriver, ellers ROLLBACK. genkoersel: se udfoer_plan.
 koer_transaktion <- function(con, plan, commit, genkoersel) {
-  DBI::dbExecute(con, "BEGIN")
+  start <- Sys.time()
+  on.exit(message(sprintf("Transaktionen tog %.1f s.", as.numeric(difftime(Sys.time(), start, units = "secs")))), add = TRUE)
+  tryCatch(koer_transaktion_indre(con, plan, commit, genkoersel), error = function(e) {
+    m <- conditionMessage(e)
+    if (samtidig_fejl(m)) {
+      godser_stop("SAMTIDIG", "en anden ændring kom imellem — kør igen. Intet er skrevet. (%s)", substr(m, 1, 160))
+    }
+    stop(e)
+  })
+}
+
+# En låse-timeout, serialiseringsfejl eller baglås (55P03/40001/40P01) eller RPC'ernes egen ESTATE_FLYT_SAMTIDIG.
+samtidig_fejl <- function(besked) {
+  any(vapply(c("could not serialize access", "lock timeout", "deadlock detected", "ESTATE_FLYT_SAMTIDIG",
+               "55P03", "40001", "40P01"), function(x) grepl(x, besked, fixed = TRUE, useBytes = TRUE), logical(1)))
+}
+
+koer_transaktion_indre <- function(con, plan, commit, genkoersel) {
+  DBI::dbExecute(con, "BEGIN ISOLATION LEVEL REPEATABLE READ")
   slut <- "ROLLBACK"
   on.exit(DBI::dbExecute(con, slut), add = TRUE)
+  DBI::dbExecute(con, "SET LOCAL lock_timeout = '10s'")
+  DBI::dbExecute(con, "SET LOCAL statement_timeout = '110s'")
+  # Låsene før første forespørgsel, så REPEATABLE READ's øjebliksbillede tages, efter låsen er givet.
+  DBI::dbExecute(con, "LOCK TABLE public.estate, public.relation IN SHARE ROW EXCLUSIVE MODE")
   if (!genkoersel && !identical(hent_kilde_hash(con), list(estate = plan$kilde_hash$estate, relation = plan$kilde_hash$relation))) {
     godser_stop("KILDE_HASH_AFVIGER", "basen ændrede sig lige før transaktionen — intet skrevet")
   }
@@ -462,6 +526,7 @@ transaktionens_slut <- function(commit, genkoersel, nye_saet) {
 }
 
 run_godser_fase1 <- function(args = commandArgs(trailingOnly = TRUE), godkendt = PLAN_GODKENDT_SHA256) {
+  start <- Sys.time()
   opt <- parse_godser_args(args)
   plan <- laes_plan(opt$plan)
   valider_plan_form(plan)
@@ -480,7 +545,7 @@ run_godser_fase1 <- function(args = commandArgs(trailingOnly = TRUE), godkendt =
   live <- hent_kilde_hash(con)
   vocab <- DBI::dbGetQuery(con, "SELECT code FROM vocab WHERE scheme = 'estate_slags' ORDER BY code")$code
   snapshots <- DBI::dbGetQuery(con, SQL_SNAPSHOTS)$id
-  brug <- if (opt$proev && !is.null(opt$plan_sha)) opt$plan_sha else godkendt
+  brug <- if (opt$proev && !is.null(opt$db) && !is.null(opt$plan_sha)) opt$plan_sha else godkendt
   if (!skriver) {
     # Planvisning: alle tjek, men en ikke-godkendt plan stopper ikke visningen.
     tryCatch(tjek_forudsaetninger(plan, sha, if (is.na(brug)) sha else brug, live, vocab, snapshots),
@@ -488,7 +553,8 @@ run_godser_fase1 <- function(args = commandArgs(trailingOnly = TRUE), godkendt =
     if (is.na(brug)) message("PLAN_GODKENDT_SHA256 er ikke sat: --jeg-mener-det vil afvise.")
     hash_ok <- identical(plan$kilde_hash$estate, live$estate) && identical(plan$kilde_hash$relation, live$relation)
     message(sprintf("Base %s: kilde_hash %s.", basen, if (hash_ok) "passer" else "passer IKKE (kun en allerede udført plan godtages)"))
-    message("Planvisning: intet skrevet. --proev-binding kører planen og ruller tilbage; --jeg-mener-det skriver.")
+    message(sprintf("Planvisning: intet skrevet (læsningen tog %.1f s). --proev-binding kører planen og ruller tilbage; --jeg-mener-det skriver.",
+                    as.numeric(difftime(Sys.time(), start, units = "secs"))))
     return(invisible(plan))
   }
   frisk <- tjek_forudsaetninger(plan, sha, brug, live, vocab, snapshots)
