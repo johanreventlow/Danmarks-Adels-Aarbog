@@ -3,7 +3,7 @@
 **Dato:** 2026-11-28 · **Gren:** `feat/titel-ud-af-navn` · Bygger på #514 (statuslinjen, `docs/decisions.md` 2026-11-27)
 og gennemfører det åbne punkt i `decisions.md` 2026-10-03 (»titler er aldrig en del af navnet«; »oprydning af de 138
 navne-assertions med titelord er sin egen opgave«).
-**Status:** godkendt af projektejeren 2026-11-28.
+**Status:** bygget (ikke kørt i prod); godkendt af projektejeren 2026-11-28.
 
 ## Hvorfor
 139 personer har en adelstitel inde i navnet (»Magdalena Sibylla rigsgrevinde von Der Nath«, »Traugott Adelbert Ernst
@@ -48,7 +48,7 @@ titlen ville forsvinde fra siden; de beholder titlen i navnet, til listen evt. u
 titel- eller fødenavn-oplysning, der ikke er samme afklarede værdi (uanset konklusionens status — `red_upsert_fakta` ville
 ellers overskrive konklusionen); og kvinder, hvis eksisterende titel er den feminine form af en ægtefælles titel (målt
 27/11: 1 — tjekkes, før reglen om ægteskabstitler forsvinder). Forventet ca. 20. Indtil en redaktør tager dem, står de
-som i dag (titlen i navnet).
+som i dag (titlen i navnet). Dertil »til <gods>« i slægtsnavn-delen (udfald `til_gods`, målt 28/11: 22 navne; »til <gods>« er aldrig en del af navnet, og godser hører under godsarbejdet).
 Kun den **valgte** navne-påstand behandles; den ene ikke-valgte med titelord røres ikke.
 
 **Skrivevej:** `red_upsert_fakta('person', id, 'navn' | 'titel' | 'fødenavn', værdi, …, kilde_fritekst)` — ny påstand +

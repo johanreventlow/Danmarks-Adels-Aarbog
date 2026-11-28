@@ -13,17 +13,16 @@
 -- og ud fra eksisterende oplysninger (afklaret værdi sammenlignet uden versaler):
 --   eksisterende_titel      personen har en titel-oplysning, der ikke er samme afklarede værdi (uanset status)
 --   eksisterende_foedenavn  personen har en fødenavn-oplysning, der ikke er samme afklarede værdi som slægtsnavnet
---   tjek_aegteskabstitel    kvinde ('kvinde') hvis eksisterende titel er den feminine form af en ægtefælles titel
+--   tjek_aegteskabstitel    hvis eksisterende titel er den feminine form af en ægtefælles titel
 --                           (greve>grevinde, lensgreve>lensgrevinde, baron>baronesse, friherre>friherreinde,
---                           rigsgreve>rigsgrevinde; gælder alle køn, den feminine titel indebærer kvinden); har forrang for de to eksisterende_*-udfald og skriver intet
+--                           rigsgreve>rigsgrevinde; gælder uanset køn); har forrang for de to eksisterende_*-udfald og skriver intet
 -- Har personen samme afklarede titel/fødenavn, springes den post over (navnet ryddes stadig).
 -- Alle udfald beregnes ÉN gang, før første skrivning.
 --
 -- Skrivevej (kun udfald 'skrevet'): red_upsert_fakta('person', id, faktatype, værdi, NULL x4, kilde) —
---   (mellemrum normaliseres til ét)
---   navn      = <fornavne> <slægtsnavn>   (ny påstand; den gamle bevares; konklusionen flyttes til den nye)
---   titel     = titelordet med stort begyndelsesbogstav, resten små (Comtesse forbliver Comtesse); bogens stavning (Comtesse forbliver Comtesse)
---   fødenavn  = <slægtsnavn>
+--   navn      = <fornavne> <slægtsnavn>   (mellemrum normaliseres til ét; ny påstand; den gamle bevares; konklusionen flyttes til den nye)
+--   titel     = titelordet med stort begyndelsesbogstav, resten små; bogens stavning (Comtesse forbliver Comtesse)
+--   fødenavn  = <slægtsnavn>  (mellemrum normaliseres til ét)
 -- red_upsert_fakta vælger via private.person_visnings_fakt det viste faktum (kandidatens eget) og peger dets konklusion
 -- om; begin_change_set genbruger transaktionens sæt -> ALLE skrivninger i ÉT ændringssæt (id i rapporten), som kan
 -- fortrydes samlet med red_fortryd_change_set(<id>).
