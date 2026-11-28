@@ -83,6 +83,7 @@ export { slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from './slaegtsnavn';
 export { ADELS_TITLER, ADELS_RANG, adelsRang, erAdelsTitel, feminiserTitel } from './adelsTitler';
 export { adelsnavnForLinjer, byggLinjeAdelsnavne, formelNavneform, lineageIdAfNoegle, personensAdelsnavn } from './adelsnavn';
 export type { LinjeAdelsnavne } from './adelsnavn';
+export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';
 // 6e-projektionen (linjer, udgaver, kilder) — flyttet fra web/src/data (mobil-paritet, batch 3).

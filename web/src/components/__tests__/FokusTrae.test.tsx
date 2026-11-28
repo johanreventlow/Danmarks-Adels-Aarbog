@@ -131,13 +131,13 @@ describe('FokusTrae: egen titel og skilsmisse', () => {
     expect(screen.getByText(/, skilt/)).toBeTruthy();
   });
 
-  it('ægteskabstitel (Grevinde = feminin af mandens Greve) er ikke egen titel: intet titelord på kortet', () => {
+  it('en kvindes titel er altid hendes egen: kortet viser Grevinde (ingen ægteskabstitel-regel)', () => {
     const m = buildModel({
       persons: [{ ...P('G', 'Gift', 'kvinde'), title: 'Grevinde' }, { ...P('H', 'Husbond', 'mand'), title: 'Greve' }],
       unions: [{ id: 'fu2', p1: 'H', p2: 'G', p2_name: null, year: null }],
       parentChild: [],
     }) as unknown as Model;
     render(<FokusTrae model={m} focusId="G" onPick={vi.fn()} onFocus={vi.fn()} hasBookmark={() => false} onToggleBookmark={vi.fn()} smal={false} />);
-    expect(screen.queryByText('Grevinde')).toBeNull();
+    expect(screen.getByText('Grevinde')).toBeTruthy();
   });
 });
