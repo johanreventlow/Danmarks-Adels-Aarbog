@@ -169,10 +169,16 @@ test_that("flagene: --plan-sha kun ved prøve, ikke prøve og skriv sammen", {
   expect_identical(o[c("plan_sha", "db", "plan", "proev")], list(plan_sha = "abc", db = "g471_x", plan = "p.json", proev = TRUE))
 })
 
-test_that("samtidige ændringer genkendes (låse-timeout, serialisering, baglås, RPC'ens egen)", {
-  expect_true(samtidig_fejl("ERROR:  canceling statement due to lock timeout"))
-  expect_true(samtidig_fejl("ERROR:  could not serialize access due to concurrent update"))
-  expect_true(samtidig_fejl("ERROR:  deadlock detected"))
-  expect_true(samtidig_fejl("ESTATE_FLYT_SAMTIDIG: relation 5 blev ændret undervejs; prøv igen"))
-  expect_false(samtidig_fejl("ESTATE_ER_SAMMENLAGT: gods 5 er lagt sammen"))
+test_that("samtidige ændringer og timeout genkendes på serverens tekst eller SQLSTATE, ikke på løse koder", {
+  fejl <- function(m, sqlstate = NULL) structure(class = c("error", "condition"),
+                                                  list(message = m, call = NULL, sqlstate = sqlstate))
+  expect_identical(klassificer_fejl(fejl("Failed to fetch row : ERROR:  canceling statement due to lock timeout\n")), "samtidig")
+  expect_identical(klassificer_fejl(fejl("ERROR:  could not serialize access due to concurrent update")), "samtidig")
+  expect_identical(klassificer_fejl(fejl("ERROR:  deadlock detected")), "samtidig")
+  expect_identical(klassificer_fejl(fejl("ERROR:  ESTATE_FLYT_SAMTIDIG: relation 5 blev ændret undervejs; prøv igen")), "samtidig")
+  expect_identical(klassificer_fejl(fejl("Failed to fetch row : ERROR:  canceling statement due to statement timeout\n")), "timeout")
+  expect_identical(klassificer_fejl(fejl("noget", sqlstate = "40001")), "samtidig")
+  expect_true(is.na(klassificer_fejl(fejl("ERROR:  RELATION_FINDES_IKKE: relation 40001 findes ikke"))))
+  expect_true(is.na(klassificer_fejl(fejl("ERROR:  gods 55P03 og 40P01 findes ikke"))))
+  expect_true(is.na(klassificer_fejl(fejl("ERROR:  ESTATE_ER_SAMMENLAGT: gods 5 er lagt sammen"))))
 })

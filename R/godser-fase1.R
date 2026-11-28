@@ -19,12 +19,13 @@
 # sin række på navn+slags blandt rækker oprettet af red_opret_estate, sammenlaeg springes over, når fra allerede er
 # lagt sammen i til, kopier/hoerer_under/saet/flyt er no-ops i SQL). Ellers stopper scriptet.
 #
-# Samtidighed: transaktionen er REPEATABLE READ og låser estate og relation IN SHARE ROW EXCLUSIVE MODE straks efter
-# BEGIN (læsere blokeres ikke; andre skrivninger til de to tabeller venter, til planen er færdig), FØR kilde_hash
+# Samtidighed: fortryd/slet-låsen (delt) tages først, som i fortryd/slet og red_* (på sessionen, før BEGIN, så
+# øjebliksbilledet ikke fastlåses for tidligt); transaktionen er REPEATABLE READ og låser estate og relation IN SHARE
+# ROW EXCLUSIVE MODE straks efter BEGIN (læsere blokeres ikke; andre skrivninger til de to tabeller venter, til planen er færdig), FØR kilde_hash
 # tjekkes igen i transaktionen. Så kan ingen omdøbning eller ny kobling komme imellem tjekket og skrivningerne, og
 # »bogens navneform« i citaterne er bogens, ikke en samtidig redaktørs. lock_timeout 10 s og statement_timeout 110 s
-# (prods er 2 min); en låse-timeout eller serialiseringsfejl (55P03/40001/40P01) meldes som »en anden ændring kom
-# imellem — kør igen«, og intet er skrevet.
+# (prods er 2 min); en låse-timeout, serialiseringsfejl eller baglås meldes som »en anden ændring kom imellem — kør
+# igen« og en statement-timeout som »tog for lang tid«; i begge tilfælde er intet skrevet.
 #
 # Kør i et aftalt vindue uden redigering: en fortryd/slet, der venter på planens delte fortryd/slet-lås, stiller alle
 # senere red_*-kald (også andre redaktørers) i kø bag sig, til planen er færdig.
@@ -477,19 +478,44 @@ parse_godser_args <- function(args) {
 koer_transaktion <- function(con, plan, commit, genkoersel) {
   start <- Sys.time()
   on.exit(message(sprintf("Transaktionen tog %.1f s.", as.numeric(difftime(Sys.time(), start, units = "secs")))), add = TRUE)
-  tryCatch(koer_transaktion_indre(con, plan, commit, genkoersel), error = function(e) {
+  meld <- function(e) {
     m <- conditionMessage(e)
-    if (samtidig_fejl(m)) {
+    art <- klassificer_fejl(e)
+    if (identical(art, "samtidig")) {
       godser_stop("SAMTIDIG", "en anden ændring kom imellem — kør igen. Intet er skrevet. (%s)", substr(m, 1, 160))
     }
+    if (identical(art, "timeout")) {
+      godser_stop("TIMEOUT", "et kald tog for lang tid (over 110 s) — intet er skrevet. (%s)", substr(m, 1, 160))
+    }
     stop(e)
-  })
+  }
+  # Låserækkefølgen er den fælles (fortryd/slet og red_*): fortryd/slet-låsen FØRST, så tabel- og rækkelåsene. Den
+  # tages på sessionen før BEGIN, fordi enhver SELECT i en REPEATABLE READ-transaktion fastlåser øjebliksbilledet, og
+  # det skal først tages, når tabellåsene er givet. En ventende fortryd (eksklusiv lås) kan så ikke baglåse med
+  # planen: den venter på låsen uden at holde nogen af planens tabeller. Slippes efter transaktionen.
+  tryCatch({
+    DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', '10s', false), set_config('statement_timeout', '110s', false)")
+    DBI::dbGetQuery(con, "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet',0))")
+  }, error = meld)
+  on.exit(DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0))"), add = TRUE)
+  tryCatch(koer_transaktion_indre(con, plan, commit, genkoersel), error = meld)
 }
 
-# En låse-timeout, serialiseringsfejl eller baglås (55P03/40001/40P01) eller RPC'ernes egen ESTATE_FLYT_SAMTIDIG.
-samtidig_fejl <- function(besked) {
-  any(vapply(c("could not serialize access", "lock timeout", "deadlock detected", "ESTATE_FLYT_SAMTIDIG",
-               "55P03", "40001", "40P01"), function(x) grepl(x, besked, fixed = TRUE, useBytes = TRUE), logical(1)))
+# Fejlens art: »samtidig« (låse-timeout 55P03, serialisering 40001, baglås 40P01 eller RPC'ernes ESTATE_FLYT_SAMTIDIG),
+# »timeout« (statement_timeout, 57014) eller NA. Bruger betingelsens SQLSTATE, hvis driveren giver den (RPostgres gør
+# det i dag ikke), ellers serverens egne beskedtekster — aldrig en løs kode som delstreng i vilkårlig tekst.
+klassificer_fejl <- function(e) {
+  st <- if (inherits(e, "condition") && !is.null(e$sqlstate)) as.character(e$sqlstate) else NA_character_
+  if (!is.na(st)) {
+    if (st %in% c("55P03", "40001", "40P01")) return("samtidig")
+    if (st == "57014" && grepl("statement timeout", conditionMessage(e), fixed = TRUE)) return("timeout")
+  }
+  m <- if (inherits(e, "condition")) conditionMessage(e) else as.character(e)
+  har <- function(x) grepl(x, m, useBytes = TRUE)
+  if (har("ERROR:  could not serialize access") || har("ERROR:  canceling statement due to lock timeout") ||
+      har("ERROR:  deadlock detected") || har("ESTATE_FLYT_SAMTIDIG:")) return("samtidig")
+  if (har("ERROR:  canceling statement due to statement timeout")) return("timeout")
+  NA_character_
 }
 
 koer_transaktion_indre <- function(con, plan, commit, genkoersel) {
@@ -498,7 +524,8 @@ koer_transaktion_indre <- function(con, plan, commit, genkoersel) {
   on.exit(DBI::dbExecute(con, slut), add = TRUE)
   DBI::dbExecute(con, "SET LOCAL lock_timeout = '10s'")
   DBI::dbExecute(con, "SET LOCAL statement_timeout = '110s'")
-  # Låsene før første forespørgsel, så REPEATABLE READ's øjebliksbillede tages, efter låsen er givet.
+  # Fortryd/slet-låsen holdes allerede (sessionen, se koer_transaktion). Tabellåsene før første forespørgsel, så
+  # REPEATABLE READ's øjebliksbillede tages, efter låsene er givet.
   DBI::dbExecute(con, "LOCK TABLE public.estate, public.relation IN SHARE ROW EXCLUSIVE MODE")
   if (!genkoersel && !identical(hent_kilde_hash(con), list(estate = plan$kilde_hash$estate, relation = plan$kilde_hash$relation))) {
     godser_stop("KILDE_HASH_AFVIGER", "basen ændrede sig lige før transaktionen — intet skrevet")
