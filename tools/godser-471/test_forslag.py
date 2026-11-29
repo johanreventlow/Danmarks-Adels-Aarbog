@@ -981,12 +981,18 @@ def _tilfaeldige_valg(p, n, frø=0):
                     else:
                         r[str(m)] = {"maal": t_}
                 v[pid] = {"svar": "fordel", "raekker": r, **({"navn": "Fælles (Sted)"} if rng.random() < 0.5 else {})}
+                if p["poster"][pid].get("kopidele"):
+                    v[pid]["kopier"] = [{"maal": rng.choice(["ingen"] + kd["muligheder"])}
+                                        for kd in p["poster"][pid]["kopidele"]]
                 continue
             if pid[0] == "G" and k not in ("delvis",) and rng.random() < 0.1:
                 v[pid] = {"svar": k, "navn": f"Eget{pid} (Sted)"}
                 continue
             if pid[0] == "G" and rng.random() < 0.05:
                 v[pid] = {"svar": "samme", "maal": rng.choice([x for x in p["poster"] if x[0] == "G" and x != pid])}
+                if p["poster"][pid].get("kopidele"):
+                    v[pid]["kopier"] = [{"maal": rng.choice(["ingen"] + kd["muligheder"])}
+                                        for kd in p["poster"][pid]["kopidele"]]
                 continue
             if pid[0] == "G" and rng.random() < 0.08:
                 maal = rng.choice(["ny", rng.choice([x for x in p["poster"] if x[0] == "G" and x != pid])])
@@ -1581,3 +1587,65 @@ def test_arket_viser_fast_rettelse_og_sted_til_maalet():
     steder = _json.loads(re.search(r"<script type=application/json id=steder>(.*?)</script>", html).group(1))
     assert steder["334"] == "Egernførde"
     assert "function fasteAdvarsler(" in forslag.JS_KONFLIKT and "data-fast" in html
+
+
+
+# ---------- »Fordel« og »Samme« beholder kopierne til »med …«-gårdene ----------
+
+def _lundsgaard():
+    return forslag.byg_forslag(data([(75, "Lundsgaard med Filipsborg"), (315, "Lundsgaard (forpagtet 1700)"),
+                                     (346, "Lundsgaard (1736)"), (88, "Lundegaard"),
+                                     (316, "Philipsburg i Angel (forpagtet 1700)")]))
+
+
+def test_g189_fordel_beholder_kopien_til_philipsburg():
+    f = _lundsgaard()
+    g189, g188, g215 = gruppe_med(f, 75), gruppe_med(f, 88), gruppe_med(f, 316)
+    assert g189.overlever == 75 and sorted(g189.medlemmer) == [75, 315, 346]
+    assert g189.kopidele and g189.kopidele[0]["del"] == "Filipsborg"
+    assert f"G{g215.nr}" in g189.kopidele[0]["muligheder"] and g189.kopidele[0]["forslag"] is None
+    p = f.plan("db", KH)
+    s_id = next((pid for pid, x in p["poster"].items() if x["type"] == "S" and f"G{g189.nr}" in x["grupper"]), None)
+    svar = {f"G{g189.nr}": {"svar": "fordel", "raekker": {"75": {"maal": "her"}, "315": {"maal": "her"},
+                                                         "346": {"maal": f"G{g188.nr}"}},
+                            "kopier": [{"maal": f"G{g215.nr}"}]}}
+    if s_id:
+        svar[s_id] = "nej"
+    plan, _ = _flet(f, _alle_aabne(f, p, **svar))
+    fra = {o["fra"]: o["til"] for o in plan["sammenlaeg"]}
+    assert fra[315] == 75 and fra[346] == 88
+    assert {"relation": 7500, "til": 316, "citat": "Lundsgaard med Filipsborg", "gruppe": g189.nr} in plan["kopier"]
+    assert {o["estate"]: o["navn"] for o in plan["saet"]}[75] == "Lundsgaard"
+    # uden kopivalg afvises svaret (gruppens kopivalg er i tvivl)
+    svar[f"G{g189.nr}"] = {k: v for k, v in svar[f"G{g189.nr}"].items() if k != "kopier"}
+    with pytest.raises(forslag.FletFejl, match="kopieres"):
+        _flet(f, _alle_aabne(f, p, **svar))
+
+
+def test_samme_beholder_kopien_og_ingen_kopi_kan_vaelges():
+    f = _lundsgaard()
+    g189, g188, g215 = gruppe_med(f, 75), gruppe_med(f, 88), gruppe_med(f, 316)
+    p = f.plan("db", KH)
+    plan, _ = _flet(f, _alle_aabne(f, p, **{f"G{g189.nr}": {"svar": "samme", "maal": f"G{g188.nr}",
+                                                           "kopier": [{"maal": "ny"}]}}))
+    assert {o["fra"] for o in plan["sammenlaeg"] if o["til"] == 88} >= {75, 315, 346}
+    assert any(o["noegle"] == f"ny:G{g189.nr}:Filipsborg" for o in plan["opret"])
+    assert {"relation": 7500, "til": f"ny:G{g189.nr}:Filipsborg", "citat": "Lundsgaard med Filipsborg",
+            "gruppe": g189.nr} in plan["kopier"]
+    plan, _ = _flet(f, _alle_aabne(f, p, **{f"G{g189.nr}": {"svar": "samme", "maal": f"G{g188.nr}",
+                                                           "kopier": [{"maal": "ingen"}]}}))
+    assert not any(o["relation"] == 7500 for o in plan["kopier"])
+    with pytest.raises(forslag.FletFejl, match="kopi 1"):
+        _flet(f, _alle_aabne(f, p, **{f"G{g189.nr}": {"svar": "samme", "maal": f"G{g188.nr}",
+                                                     "kopier": [{"maal": "G999"}]}}))
+
+
+def test_fordel_raekke_sendt_vaek_giver_ingen_kopi():
+    f = _lundsgaard()
+    g189, g188, g215 = gruppe_med(f, 75), gruppe_med(f, 88), gruppe_med(f, 316)
+    p = f.plan("db", KH)
+    fa = forslag.fordel_alt(p["poster"], f"G{g189.nr}", {"svar": "fordel", "raekker": {
+        "75": {"maal": "her"}, "315": {"maal": "her"}, "346": {"maal": "her"}}, "kopier": [{"maal": f"G{g215.nr}"}]})
+    assert fa["kopier"] == [[7500, 316, "Lundsgaard med Filipsborg"]]
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert "class=k-valg" in html and "— vælg —" in html

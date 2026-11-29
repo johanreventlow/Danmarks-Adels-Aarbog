@@ -97,6 +97,13 @@ Hvor et kopimål er usikkert (ligner en eksisterende gruppe), er »eksisterende 
   (omdøbes), og `ikke` skjuler den.
 - Rækker med slettede ejerforhold kan ikke lægges sammen væk.
 
+**Kopier ved »Fordel« og »Samme«:** har gruppen »X med Y«-led (`poster.kopidele`), skal svaret have `kopier`, ét valg
+pr. led: `{"maal": "ingen" | "ny" | "G…"}`, hvor »G…« er et af leddets mulige mål.
+
+- Ved »Fordel« giver kun rækker, der bliver på gruppens side, kopier; ved »Samme« giver alle gruppens rækker kopier.
+- Valget er påkrævet. Har gruppen et forslag, er det forvalgt i arket.
+- Ved »Del« udtrykkes kopierne som dele.
+
 **Eget navn:** ethvert almindeligt valg kan få et eget navn på gruppens side, `{"svar": "A", "navn": "Gottesgabe
 (Lolland)"}`.
 
@@ -190,6 +197,11 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
   Hver rettelse bliver en `flyt` (`"gruppe": "fast"`) til den side, målrækken ender på efter svarene. Ender mål og
   kilde på samme side, afvises planen, og en flytning til en »ikke et gods«-række afvises også. Filens sha256 står
   i `grundlag.faste_rettelser_sha256`.
+
+## Noter til fase 2
+
+- **G189 Lundsgaard:** 1939 skriver »forpagtet 1700«, mens 2018-20 har en ejer fra 1700. Forpagtning eller eje må
+  afgøres ud fra bogens tekst, når parentesen flyttes til ejerforholdet.
 
 ## Til Task 10 (R): planens form
 

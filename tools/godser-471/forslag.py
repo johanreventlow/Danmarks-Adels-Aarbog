@@ -511,6 +511,7 @@ class Gruppe:
     flytbare: list = field(default_factory=list)  # rækker, der må lægges sammen væk (ikke snapshot/andre koblinger)
     ejerforhold: list = field(default_factory=list)  # [[relation, bogens fulde navn]] for kopierbare ejerforhold
     dele_forslag: list = field(default_factory=list)  # arkets udfyldning af »del op«
+    kopidele: list = field(default_factory=list)  # »X med Y«: kopi-led med mulige mål (til »Fordel« og »Samme«)
     ikke_hint: bool = False  # navnet lyder som en oplysning (forlening, pant …), ikke et gods
     samme_hint: list = field(default_factory=list)  # [[gruppe-id, navn]]: mulig rigtig gård (samme ejer, samme udgave)
 
@@ -573,6 +574,7 @@ class Forslag:
                                "navne": {str(m): self.raekker[m]["navn"] for m in p.medlemmer},
                                "ejerforhold": p.ejerforhold,
                                "uden_ejer": [m for m in p.medlemmer if not self.ejer_pr_gods.get(m)],
+                               "kopidele": p.kopidele,
                                **_sidens_navn(p)}
             elif p.nr.startswith("S"):
                 poster[pid] = {"type": "S", "grupper": [f"G{n}" for n in p.grupper], **p.ekstra}
@@ -1318,6 +1320,33 @@ def byg_forslag(data: dict, faste: list | None = None) -> Forslag:
                     maal = f"G{x.nr}"
             forsl.append({"navn": navn_, "slags": art, "maal": maal})
         g.dele_forslag = forsl
+        # Kopi-led fra »X med Y«-rækker (og »Grevskaberne X og Y«), så »Fordel« og »Samme« kan beholde kopierne.
+        kd = []
+        for m in g.medlemmer:
+            n = navne[m]
+            if n.liste not in ("med", "flertal") or not n.dele:
+                continue
+            art = "gård" if n.liste == "med" else n.art
+            rel = [[e["rid"], n.original] for e in ejer_pr_gods.get(m, []) if e.get("kopierbar", True)]
+            for d in n.dele:
+                maal, _b, tv, ny, kand = find_maal(d, art, g)
+                if maal is None or not rel:
+                    continue
+                ny_navn = (ny or {}).get("navn") or next((k_[2]["navn"] for k_ in kand if k_[2]), None) \
+                    or kort_navn(parse_navn(d))
+                mul = []
+                for t in [maal] + [k_[0] for k_ in kand]:
+                    if isinstance(t, int) and gruppe_af.get(t) is not None and gruppe_af[t] is not g:
+                        gid = f"G{gruppe_af[t].nr}"
+                        if gid not in mul:
+                            mul.append(gid)
+                mul.append("ny")
+                forslag_ = None
+                if g.forvalg is not None:
+                    forslag_ = "ny" if isinstance(maal, str) else (f"G{gruppe_af[maal].nr}" if maal in gruppe_af else None)
+                kd.append({"raekke": m, "del": d, "navn": ny_navn, "slags": art, "relationer": rel,
+                           "muligheder": mul, "forslag": forslag_})
+        g.kopidele = kd
         # Kun når ALLE gruppens rækker lyder sådan: »Bibow« + »Bibow (pantegods)« er en gård, der også var pantsat.
         g.ikke_hint = all(_IKKE_GODS_RE.search(navne[m].original) or _EMBEDE_ORD_RE.search(navne[m].original)
                           for m in g.medlemmer)
@@ -1520,7 +1549,7 @@ details summary{cursor:pointer;font-weight:600}code,kbd{font-size:.9em}
 .frad{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px dashed var(--line);
 border-radius:8px}.frad>span:first-child{flex-basis:100%}.frad input,.frad select{flex:1 1 140px;min-width:0}
 .frad .skjul{display:none}.egetnavn{margin:8px 0 0}.egetnavn input{width:100%;max-width:420px}
-.konfliktboks button{margin-left:6px}.hint{background:var(--chip);border-radius:8px;padding:4px 10px;margin:6px 0}
+.konfliktboks button{margin-left:6px}.kopivalg{margin:6px 0}.kopivalg label{display:block;margin:4px 0}.hint{background:var(--chip);border-radius:8px;padding:4px 10px;margin:6px 0}
 .delraekke{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px dashed var(--line);
 border-radius:8px}.delraekke input,.delraekke select{flex:1 1 140px;min-width:0}.d-info{flex-basis:100%;font-size:.85rem}
 fieldset.spejl{border-style:dashed}.afgjort-note:empty{display:none}
@@ -1584,6 +1613,25 @@ FORDEL_TEKST = ("Fordel rækkerne. Vælg for hver række, om den hører til denn
                 "gruppens side")
 
 
+def _kopi_html(f, g) -> str:
+    """Valg pr. »med …«-led (kopi af ejerforholdet), så »Fordel« og »Samme« ikke taber kopierne."""
+    if not g.kopidele:
+        return ""
+    navn_af = {f"G{x.nr}": x.navn for x in f.grupper}
+    ud = ["<div class=kopivalg><p class=muted>Bogen nævner flere gårde i navnet. Skal ejerforholdet også stå på "
+          "dem?</p>"]
+    for i, kd in enumerate(g.kopidele):
+        opts = ("" if kd["forslag"] else "<option value=\"\">— vælg —</option>") + \
+            f"<option value=ingen>ingen kopi</option>" + "".join(
+                f"<option value=\"{_e(m)}\"{' selected' if m == kd['forslag'] else ''}>"
+                + (_e(f"ny gård »{kd['navn']}«") if m == "ny" else _e(f"gruppe {m[1:]} »{navn_af.get(m, '')}«"))
+                + "</option>" for m in kd["muligheder"])
+        ud.append(f"<label>»{_e(kd['del'])}« (fra række {kd['raekke']}): <select class=k-valg data-i=\"{i}\">"
+                  f"{opts}</select></label>")
+    ud.append("</div>")
+    return "".join(ud)
+
+
 def _fordel_html(f, g) -> str:
     raekker = []
     for m in g.medlemmer:
@@ -1603,7 +1651,7 @@ def _fordel_html(f, g) -> str:
             f"<option value=\"\">slags ikke angivet</option></select><span class=\"f-info muted\"></span></div>")
     return (f"<div class=fordelfelt data-fordel=\"G{g.nr}\"><p class=muted>Rækker med slettede ejerforhold i "
             f"historikken kan ikke lægges ind andre steder; vælg »sin egen nye side« eller »ikke et gods« for dem.</p>"
-            + "".join(raekker) + f"<div class=fejl data-fordelfejl=\"G{g.nr}\"></div></div>")
+            + "".join(raekker) + _kopi_html(f, g) + f"<div class=fejl data-fordelfejl=\"G{g.nr}\"></div></div>")
 
 
 def _eget_navn_html(f, g) -> str:
@@ -1616,7 +1664,7 @@ def _eget_navn_html(f, g) -> str:
             f"<div class=fejl data-egetfejl=\"G{g.nr}\"></div></div>")
 
 
-def _samme_html(g) -> str:
+def _samme_html(g, f=None) -> str:
     ikke = ("<div class=hint>Forslag: Ikke et gods — navnet lyder som bogens oplysning om et ejerforhold, ikke som et "
             "gods <button type=button class=i-vaelg>vælg</button></div>" if g.ikke_hint else "")
     hint = ikke + "".join(f"<div class=hint>Mulig rigtig gård: <a href=\"#{_e(gid)}\">gruppe {_e(gid[1:])} »{_e(navn)}«</a> "
@@ -1624,7 +1672,8 @@ def _samme_html(g) -> str:
                    f"</div>" for gid, navn in g.samme_hint)
     return (f"{hint}<div class=sammefelt data-samme=\"G{g.nr}\"><label>Læg rækkerne ind i gruppe "
             f"<input type=text class=s-maal list=grupperliste placeholder=\"søg navn eller nummer\"></label>"
-            f"<span class=\"s-info muted\"></span><div class=fejl data-sammefejl=\"G{g.nr}\"></div></div>")
+            f"<span class=\"s-info muted\"></span>{_kopi_html(f, g) if f is not None else ''}"
+            f"<div class=fejl data-sammefejl=\"G{g.nr}\"></div></div>")
 
 
 def _del_html(g) -> str:
@@ -1653,7 +1702,7 @@ def _valg_html(pid: str, p, forvalg: str | None, legend: str = "Dit valg", del_o
                       f"{_e(FORDEL_TEKST)}</label>")
     ud.append("</fieldset>")
     if del_op:
-        ud.append(_del_html(p) + _samme_html(p) + (_fordel_html(f, p) if len(p.medlemmer) > 1 else "") +
+        ud.append(_del_html(p) + _samme_html(p, f) + (_fordel_html(f, p) if len(p.medlemmer) > 1 else "") +
                   _eget_navn_html(f, p))
     return "".join(ud)
 
@@ -1778,6 +1827,20 @@ function delAlt(poster, pid, dele) {
   });
   return { saet: saet, opret: opret, fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: kopier };
 }
+// Ordret oversættelse af kopi_ops() i forslag.py.
+function kopiOps(poster, pid, valgK, raekker) {
+  var opret = [], kopier = [];
+  (poster[pid].kopidele || []).forEach(function (kd, i) {
+    var v = valgK && i < valgK.length ? valgK[i].maal : "ingen", maal;
+    if (v === "ingen" || raekker.indexOf(kd.raekke) < 0) return;
+    if (v === "ny") {
+      maal = "ny:" + pid + ":" + kd.navn;
+      if (!opret.some(function (o) { return o[0] === maal; })) opret.push([maal, kd.navn, kd.slags]);
+    } else maal = poster[v].overlever;
+    kd.relationer.forEach(function (r) { kopier.push([r[0], maal, r[1]]); });
+  });
+  return [opret, kopier];
+}
 // Ordret oversættelse af fordel_alt() og eget_navn_paa() i forslag.py.
 function fordelAlt(poster, pid, v) {
   var x = poster[pid], ov = x.overlever, saet = [[ov, v.navn || x.sidenavn, x.sideslags]], sammen = [];
@@ -1789,7 +1852,10 @@ function fordelAlt(poster, pid, v) {
     else if (r.maal === "ikke") saet.push([m, x.navne[String(m)], "ikke_gods"]);
     else sammen.push([m, poster[r.maal].overlever]);
   });
-  return { saet: saet, opret: [], fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: [] };
+  var her = [ov];
+  Object.keys(v.raekker).forEach(function (m) { if (v.raekker[m].maal === "her") her.push(Number(m)); });
+  var ko = kopiOps(poster, pid, v.kopier || [], her);
+  return { saet: saet, opret: ko[0], fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: ko[1] };
 }
 function egetNavnPaa(a, ov, navn) {
   if (!a.saet.some(function (r) { return r[0] === ov; })) return null;
@@ -1804,11 +1870,12 @@ function ikkeAlt(poster, pid) {
            sammen: [], kopier: [] };
 }
 // Ordret oversættelse af samme_alt() i forslag.py.
-function sammeAlt(poster, pid, maal) {
+function sammeAlt(poster, pid, maal, kopierValg) {
   var x = poster[pid], til = poster[maal].overlever, flyt = {};
   x.flytbare.forEach(function (m) { flyt[m] = true; });
   var sammen = x.medlemmer.filter(function (m) { return flyt[m]; }).map(function (m) { return [m, til]; });
-  return { saet: [], opret: [], fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: [] };
+  var ko = kopiOps(poster, pid, kopierValg || [], x.medlemmer);
+  return { saet: [], opret: ko[0], fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: ko[1] };
 }
 // Ordret oversættelse af faste_advarsler() i forslag.py; testes mod Python med node.
 function fasteAdvarsler(D, valg) {
@@ -1832,7 +1899,7 @@ function fasteAdvarsler(D, valg) {
   Object.keys(alt).forEach(function (pid) {
     var k = kode(pid), a;
     if (k === "del") a = delAlt(poster, pid, valg[pid].dele);
-    else if (k === "samme") a = sammeAlt(poster, pid, valg[pid].maal);
+    else if (k === "samme") a = sammeAlt(poster, pid, valg[pid].maal, valg[pid].kopier);
     else if (k === "ikke") a = ikkeAlt(poster, pid);
     else if (k === "fordel") a = fordelAlt(poster, pid, valg[pid]);
     else if (k === null || k === undefined || !har(alt[pid], k)) return;
@@ -1893,7 +1960,7 @@ function konflikter(D, valg) {
   Object.keys(alt).forEach(function (pid) {
     var k = kode(pid), a;
     if (k === "del") a = delAlt(poster, pid, valg[pid].dele);
-    else if (k === "samme") a = sammeAlt(poster, pid, valg[pid].maal);
+    else if (k === "samme") a = sammeAlt(poster, pid, valg[pid].maal, valg[pid].kopier);
     else if (k === "ikke") a = ikkeAlt(poster, pid);
     else if (k === "fordel") a = fordelAlt(poster, pid, valg[pid]);
     else if (k === null || k === undefined || !har(alt[pid], k)) return;
@@ -1993,8 +2060,26 @@ JS = r"""
     var k = document.getElementById(id);
     return k ? Array.prototype.slice.call(k.querySelectorAll(".frad")) : [];
   }
+  function kopiValg(id, felt) {
+    var k = document.getElementById(id), f = k && k.querySelector(felt);
+    if (!f) return null;
+    var sel = f.querySelectorAll(".k-valg");
+    if (!sel.length) return null;
+    return Array.prototype.map.call(sel, function (s) { return { maal: s.value }; });
+  }
+  function kopiFejl(id, felt) {
+    var kv = kopiValg(id, felt), f = [];
+    if (!kv) return f;
+    kv.forEach(function (x, i) {
+      if (!x.maal) f.push("kopi " + (i + 1) + ": vælg, om ejerforholdet også skal stå på den nævnte gård");
+      else if (x.maal.charAt(0) === "G" && har(AFG, x.maal)) f.push(afgjortTekst(x.maal, "kopien"));
+      else if (x.maal.charAt(0) === "G" && erIkke(x.maal)) f.push(ikkeTekst(x.maal, "kopien"));
+    });
+    return f;
+  }
   function fordelSvar(id) {
-    var ud = { svar: "fordel", raekker: {} }, n = egetNavn(id);
+    var ud = { svar: "fordel", raekker: {} }, n = egetNavn(id), kv = kopiValg(id, ".fordelfelt");
+    if (kv) ud.kopier = kv;
     fordelRaekker(id).forEach(function (r) {
       var t = r.querySelector(".f-type").value, o;
       if (t === "anden") o = { maal: delMaal(r.querySelector(".f-maal").value) };
@@ -2023,6 +2108,7 @@ JS = r"""
           f.push("række " + m + ": har ingen ejerforhold — behold navnet »" + r.getAttribute("data-navn") + "«");
       }
     });
+    kopiFejl(id, ".fordelfelt").forEach(function (t) { f.push(t); });
     Object.keys(afgPr).forEach(function (g) { f.push(afgjortTekst(g, raekkeListe(afgPr[g]))); });
     Object.keys(ikkePr).forEach(function (g) { f.push(ikkeTekst(g, raekkeListe(ikkePr[g]))); });
     var ef = egetFejl(id); if (ef) f.push(ef);
@@ -2161,7 +2247,7 @@ JS = r"""
     if (m === id) return ["en gruppe kan ikke lægges ind i sig selv"];
     if (har(AFG, m)) return [afgjortTekst(m, "rækkerne fra " + gr(id))];
     if (erIkke(m)) return [ikkeTekst(m, "rækkerne fra " + gr(id))];
-    return [];
+    return kopiFejl(id, ".sammefelt");
   }
   function besvaret(k) {
     var id = k.id, v = valgt(id);
@@ -2191,6 +2277,7 @@ JS = r"""
         ud[id] = { svar: "del", dele: delListe(id) };
       } else if (v === "samme") {
         ud[id] = { svar: "samme", maal: sammeMaal(id) };
+        if (kopiValg(id, ".sammefelt")) ud[id].kopier = kopiValg(id, ".sammefelt");
       } else if (v === "fordel") {
         ud[id] = fordelSvar(id);
       } else if (egetNavn(id) && v !== "ikke") {
@@ -2214,7 +2301,8 @@ JS = r"""
       if (v === "delvis") o.g = delvisValgt(k.id);
       if (v === "del") o.d = delListe(k.id);
       if (v === "samme") o.m = sammeMaal(k.id);
-      if (v === "fordel") o.fd = fordelSvar(k.id).raekker;
+      if (v === "fordel") { o.fd = fordelSvar(k.id).raekker; o.kv = kopiValg(k.id, ".fordelfelt"); }
+      if (v === "samme") o.kv = kopiValg(k.id, ".sammefelt");
       if (egetNavn(k.id)) { o.n = egetNavn(k.id); if (!v) { v = o.v = valgt(k.id); } }
       if (v) tilstand[k.id] = o; else delete tilstand[k.id];
     });
@@ -2240,6 +2328,10 @@ JS = r"""
       if (o.d) { var df0 = k.querySelector(".delfelter"); if (df0) bygDel(df0, o.d); }
       if (o.m) { var sm0 = k.querySelector(".s-maal"); if (sm0) sm0.value = o.m + " — " + (GNAVN[o.m] || ""); }
       if (o.n) { var en0 = k.querySelector(".e-navn"); if (en0 && !en0.disabled) en0.value = o.n; }
+      if (o.kv) {
+        var felt = o.v === "samme" ? ".sammefelt" : ".fordelfelt", ks = k.querySelectorAll(felt + " .k-valg");
+        o.kv.forEach(function (x, i) { if (ks[i]) ks[i].value = x.maal; });
+      }
       if (o.fd) fordelRaekker(id).forEach(function (r) {
         var x = o.fd[r.getAttribute("data-r")]; if (!x) return;
         var t = x.maal === "her" || x.maal === "ny" || x.maal === "ikke" ? x.maal : "anden";
@@ -2270,7 +2362,7 @@ JS = r"""
       v[k.id] = { svar: s };
       if (s === "delvis") v[k.id].grupper = delvisValgt(k.id);
       if (s === "del") v[k.id].dele = delListe(k.id);
-      if (s === "samme") v[k.id].maal = sammeMaal(k.id);
+      if (s === "samme") { v[k.id].maal = sammeMaal(k.id); if (kopiValg(k.id, ".sammefelt")) v[k.id].kopier = kopiValg(k.id, ".sammefelt"); }
       if (egetNavn(k.id) && !egetFejl(k.id) && ["samme", "ikke", "del"].indexOf(s) < 0) v[k.id].navn = egetNavn(k.id);
     });
     return v;
@@ -2535,7 +2627,7 @@ JS = r"""
     opdater();
   });
   document.addEventListener("input", function (e) {
-    if (e.target.closest(".hfelter") || e.target.closest(".delfelter") || e.target.closest(".sammefelt") ||
+    if (e.target.closest(".hfelter") || e.target.closest(".delfelter") || e.target.closest(".sammefelt") || e.target.closest(".kopivalg") ||
         e.target.closest(".fordelfelt") || e.target.closest(".egetnavn")) opdater(); });
   document.addEventListener("click", function (e) {
     var t = e.target;
@@ -2770,7 +2862,7 @@ def faste_advarsler(d: dict, valg: dict) -> list:
         if k == "del":
             a = del_alt(poster, pid, valg[pid]["dele"])
         elif k == "samme":
-            a = samme_alt(poster, pid, valg[pid]["maal"])
+            a = samme_alt(poster, pid, valg[pid]["maal"], valg[pid].get("kopier"))
         elif k == "ikke":
             a = ikke_alt(poster, pid)
         elif k == "fordel":
@@ -2875,13 +2967,49 @@ def fordel_alt(poster: dict, pid: str, v: dict) -> dict:
             saet.append([m, x["navne"][str(m)], IKKE_GODS])
         else:
             sammen.append([m, poster[r["maal"]]["overlever"]])
-    return {"saet": saet, "opret": [], "fra": [a for a, _ in sammen], "sammen": sammen, "kopier": []}
+    her = {ov} | {int(m) for m, r in v["raekker"].items() if r["maal"] == "her"}
+    opret, kopier = kopi_ops(poster, pid, v.get("kopier", []), her)
+    return {"saet": saet, "opret": opret, "fra": [a for a, _ in sammen], "sammen": sammen, "kopier": kopier}
+
+
+def kopi_ops(poster: dict, pid: str, valg_k: list, raekker: set) -> tuple:
+    """Kopierne fra gruppens »X med Y«-led efter valget pr. led (»ingen« / »ny« / »G…«). Kun rækker i `raekker`
+    (dem, der bliver på gruppens side eller følger med) giver kopier. → (opret, kopier). Ordret JS: kopiOps."""
+    opret, kopier = [], []
+    for i, kd in enumerate(poster[pid].get("kopidele", [])):
+        valgt_ = valg_k[i]["maal"] if i < len(valg_k) else "ingen"
+        if valgt_ == "ingen" or kd["raekke"] not in raekker:
+            continue
+        if valgt_ == "ny":
+            maal = f"ny:{pid}:{kd['navn']}"
+            if not any(o[0] == maal for o in opret):
+                opret.append([maal, kd["navn"], kd["slags"]])
+        else:
+            maal = poster[valgt_]["overlever"]
+        for rid, citat in kd["relationer"]:
+            kopier.append([rid, maal, citat])
+    return opret, kopier
+
+
+def tjek_kopivalg(poster: dict, pid: str, v) -> list:
+    """Valget pr. kopi-led ved »Fordel«/»Samme«: påkrævet, når gruppen har »med …«-led."""
+    kd = poster[pid].get("kopidele", [])
+    if not kd:
+        return [] if "kopier" not in v or v["kopier"] == [] else [f"{pid}: gruppen har ingen kopi-led"]
+    k_ = v.get("kopier")
+    if not isinstance(k_, list) or len(k_) != len(kd):
+        return [f"{pid}: vælg for hvert »med …«-led, om ejerforholdet kopieres (ingen / ny gård / en gruppe)"]
+    fejl = []
+    for i, (x, d) in enumerate(zip(k_, kd), start=1):
+        if not isinstance(x, dict) or set(x) != {"maal"} or x["maal"] not in (["ingen"] + d["muligheder"]):
+            fejl.append(f"{pid} kopi {i} (»{d['del']}«): vælg mellem ingen, {', '.join(_gr(m) if m != 'ny' else 'ny gård' for m in d['muligheder'])}")
+    return fejl
 
 
 def tjek_fordel(poster: dict, pid: str, v) -> tuple:
     fejl = []
     x = poster[pid]
-    if (not isinstance(v, dict) or not {"svar", "raekker"} <= set(v) <= {"svar", "raekker", "navn"}
+    if (not isinstance(v, dict) or not {"svar", "raekker"} <= set(v) <= {"svar", "raekker", "navn", "kopier"}
             or v["svar"] != "fordel" or not isinstance(v["raekker"], dict)):
         return None, [f"{pid}: »fordel« skal være {{svar: fordel, raekker: {{række: {{maal …}}}}[, navn]}}"]
     if len(x["medlemmer"]) < 2:
@@ -2893,6 +3021,9 @@ def tjek_fordel(poster: dict, pid: str, v) -> tuple:
         if f_:
             fejl.append(f"{pid}: eget navn: {f_}")
     ud = {"svar": "fordel", "raekker": {}}
+    fejl.extend(tjek_kopivalg(poster, pid, v))
+    if x.get("kopidele"):
+        ud["kopier"] = v.get("kopier")
     if "navn" in v:
         ud["navn"] = v["navn"].strip() if isinstance(v["navn"], str) else v["navn"]
     flyt, ov = set(x["flytbare"]), x["overlever"]
@@ -2988,17 +3119,18 @@ def ikke_alt(poster: dict, pid: str) -> dict:
             "sammen": [], "kopier": []}
 
 
-def samme_alt(poster: dict, pid: str, maal: str) -> dict:
+def samme_alt(poster: dict, pid: str, maal: str, kopier_valg: list | None = None) -> dict:
     """»Samme gods som en anden gruppe«: alle gruppens rækker lægges ind i målgruppens overlevende række (som et S-»ja«
     med denne gruppe som nr. 2). Arkets JavaScript (sammeAlt) har en ordret kopi."""
     x = poster[pid]
     til = poster[maal]["overlever"]
     sammen = [[m, til] for m in x["medlemmer"] if m in set(x["flytbare"])]
-    return {"saet": [], "opret": [], "fra": [a for a, _ in sammen], "sammen": sammen, "kopier": []}
+    opret, kopier = kopi_ops(poster, pid, kopier_valg or [], set(x["medlemmer"]))
+    return {"saet": [], "opret": opret, "fra": [a for a, _ in sammen], "sammen": sammen, "kopier": kopier}
 
 
 def tjek_samme(poster: dict, pid: str, v) -> tuple:
-    if not isinstance(v, dict) or set(v) != {"svar", "maal"} or v["svar"] != "samme":
+    if not isinstance(v, dict) or not {"svar", "maal"} <= set(v) <= {"svar", "maal", "kopier"} or v["svar"] != "samme":
         return None, [f"{pid}: »samme gods« skal være {{svar: samme, maal: \"G…\"}}"]
     m = v["maal"]
     if not (isinstance(m, str) and poster.get(m, {}).get("type") == "gruppe"):
@@ -3010,7 +3142,10 @@ def tjek_samme(poster: dict, pid: str, v) -> tuple:
         return None, [f"{pid}: række(r) {', '.join(map(str, sorted(set(x['medlemmer']) - set(x['flytbare']))))} har "
                       f"slettede ejerforhold i historikken (eller andre koblinger) og kan ikke lægges ind i en anden "
                       f"gruppe"]
-    return {"svar": "samme", "maal": m}, []
+    fj = tjek_kopivalg(poster, pid, v)
+    if fj:
+        return None, fj
+    return {"svar": "samme", "maal": m, **({"kopier": v["kopier"]} if x.get("kopidele") else {})}, []
 
 
 def afgjorte(d: dict, valg: dict) -> dict:
@@ -3060,7 +3195,7 @@ def konflikter(d: dict, valg: dict) -> list:
         if k == "del":
             a = del_alt(poster, pid, valg[pid]["dele"])
         elif k == "samme":
-            a = samme_alt(poster, pid, valg[pid]["maal"])
+            a = samme_alt(poster, pid, valg[pid]["maal"], valg[pid].get("kopier"))
         elif k == "ikke":
             a = ikke_alt(poster, pid)
         elif k == "fordel":
@@ -3291,6 +3426,13 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
             for maal, ms in pr_maal.items():
                 hvad = f"række {ms[0]}" if len(ms) == 1 else f"rækkerne {', '.join(ms[:-1])} og {ms[-1]}"
                 fejl.append(f"{_gr(pid)} »Fordel«: " + tekst_afgjort_maal(afg[maal][0], maal, afg[maal][1], hvad))
+        if v["svar"] in ("fordel", "samme"):
+            for i, x_ in enumerate(v.get("kopier") or [], start=1):
+                if x_["maal"] in afg:
+                    fejl.append(f"{_gr(pid)} kopi {i}: " + tekst_afgjort_maal(
+                        afg[x_["maal"]][0], x_["maal"], afg[x_["maal"]][1], "kopien"))
+                if x_["maal"] == pid:
+                    fejl.append(f"{_gr(pid)} kopi {i}: kan ikke kopieres til gruppen selv")
         if v["svar"] == "samme" and v["maal"] in afg:
             fejl.append(f"{_gr(pid)} »Samme gods«: " + tekst_afgjort_maal(
                 afg[v["maal"]][0], v["maal"], afg[v["maal"]][1], f"rækkerne fra {_gr(pid)}"))
@@ -3317,15 +3459,20 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
             fa = fordel_alt(poster, pid, valg[pid])
             nr_ = int(pid[1:])
             a = {"saet": [{"estate": e, "navn": n, "slags": sl, "gruppe": nr_} for e, n, sl in fa["saet"]],
-                 "sammenlaeg": [{"fra": f_, "til": t, "gruppe": nr_} for f_, t in fa["sammen"]]}
+                 "sammenlaeg": [{"fra": f_, "til": t, "gruppe": nr_} for f_, t in fa["sammen"]],
+                 "opret": [{"noegle": k_, "navn": n, "slags": sl, "gruppe": nr_} for k_, n, sl in fa["opret"]],
+                 "kopier": [{"relation": r, "til": t, "citat": c, "gruppe": nr_} for r, t, c in fa["kopier"]]}
             aendret.append(f"{pid}: rækkerne fordelt")
         elif k == "ikke":
             a = {"saet": [{"estate": e, "navn": n, "slags": sl, "gruppe": int(pid[1:])}
                           for e, n, sl in ikke_alt(poster, pid)["saet"]]}
             aendret.append(f"{pid}: ikke et gods (skjules)")
         elif k == "samme":
-            sa = samme_alt(poster, pid, valg[pid]["maal"])
-            a = {"sammenlaeg": [{"fra": f_, "til": t, "gruppe": int(pid[1:])} for f_, t in sa["sammen"]]}
+            sa = samme_alt(poster, pid, valg[pid]["maal"], valg[pid].get("kopier"))
+            nr_ = int(pid[1:])
+            a = {"sammenlaeg": [{"fra": f_, "til": t, "gruppe": nr_} for f_, t in sa["sammen"]],
+                 "opret": [{"noegle": k_, "navn": n, "slags": sl, "gruppe": nr_} for k_, n, sl in sa["opret"]],
+                 "kopier": [{"relation": r, "til": t, "citat": c, "gruppe": nr_} for r, t, c in sa["kopier"]]}
             aendret.append(f"{pid}: samme gods som {valg[pid]['maal']}")
         else:
             a = alt[pid][k]

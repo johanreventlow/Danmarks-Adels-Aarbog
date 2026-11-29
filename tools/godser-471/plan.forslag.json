@@ -15769,6 +15769,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Aakær",
    "sideslags": "gård"
   },
@@ -15792,6 +15793,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Aakær og Dybvad",
    "sideslags": "gård"
   },
@@ -15831,6 +15833,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Agerup",
    "sideslags": "gård"
   },
@@ -15861,6 +15864,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Aggerupgaard",
    "sideslags": "gård"
   },
@@ -15937,6 +15941,42 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 159,
+     "del": "Aschau",
+     "navn": "Aschau",
+     "slags": "gård",
+     "relationer": [
+      [
+       663,
+       "Altenhof med Aschau og Hoffnungsthal"
+      ]
+     ],
+     "muligheder": [
+      "G7",
+      "ny"
+     ],
+     "forslag": "G7"
+    },
+    {
+     "raekke": 159,
+     "del": "Hoffnungsthal",
+     "navn": "Hoffnungsthal",
+     "slags": "gård",
+     "relationer": [
+      [
+       663,
+       "Altenhof med Aschau og Hoffnungsthal"
+      ]
+     ],
+     "muligheder": [
+      "G135",
+      "ny"
+     ],
+     "forslag": "G135"
+    }
+   ],
    "sidenavn": "Altenhof",
    "sideslags": "gård"
   },
@@ -15960,6 +16000,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "andel af Ziesendorf (forlenet 1397)",
    "sideslags": null
   },
@@ -16003,6 +16044,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Aschau",
    "sideslags": "gård"
   },
@@ -16026,6 +16068,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Aschau",
    "sideslags": "gård"
   },
@@ -16049,6 +16092,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Askov",
    "sideslags": "gård"
   },
@@ -16072,6 +16116,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Astrup",
    "sideslags": "gård"
   },
@@ -16095,6 +16140,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ballegaard",
    "sideslags": "gård"
   },
@@ -16118,6 +16164,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ballegaard",
    "sideslags": "gård"
   },
@@ -16148,6 +16195,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bankendorf",
    "sideslags": "gård"
   },
@@ -16246,6 +16294,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Baroniet Brahetrolleborg",
    "sideslags": "baroni"
   },
@@ -16269,6 +16318,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bauersdorf",
    "sideslags": "gård"
   },
@@ -16292,6 +16342,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Beckhof",
    "sideslags": "gård"
   },
@@ -16315,6 +16366,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Belau",
    "sideslags": "gård"
   },
@@ -16338,6 +16390,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Below",
    "sideslags": null
   },
@@ -16369,6 +16422,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bentfeld",
    "sideslags": "gård"
   },
@@ -16392,6 +16446,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bentvelde",
    "sideslags": "gård"
   },
@@ -16422,6 +16477,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bibow",
    "sideslags": "gård"
   },
@@ -16445,6 +16501,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bielawe",
    "sideslags": "gård"
   },
@@ -16472,6 +16529,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bienebek",
    "sideslags": "gård"
   },
@@ -16502,6 +16560,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Binebek",
    "sideslags": "gård"
   },
@@ -16532,6 +16591,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Birkenmoor",
    "sideslags": "gård"
   },
@@ -16555,6 +16615,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bistingsmåla",
    "sideslags": "gård"
   },
@@ -16578,6 +16639,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bjørnholm",
    "sideslags": "gård"
   },
@@ -16601,6 +16663,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bjørnsholm",
    "sideslags": "gård"
   },
@@ -16624,6 +16687,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bliesdorf",
    "sideslags": "gård"
   },
@@ -16647,6 +16711,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Borghorst",
    "sideslags": "gård"
   },
@@ -16670,6 +16735,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Borghorst og Wittmold",
    "sideslags": "gård"
   },
@@ -16700,6 +16766,72 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 173,
+     "del": "Sølyst",
+     "navn": "Sølyst",
+     "slags": "gård",
+     "relationer": [
+      [
+       726,
+       "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": "ny"
+    },
+    {
+     "raekke": 173,
+     "del": "Egneborg",
+     "navn": "Egneborg",
+     "slags": "gård",
+     "relationer": [
+      [
+       726,
+       "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": "ny"
+    },
+    {
+     "raekke": 173,
+     "del": "Høbbet",
+     "navn": "Høbbet",
+     "slags": "gård",
+     "relationer": [
+      [
+       726,
+       "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": "ny"
+    },
+    {
+     "raekke": 173,
+     "del": "Brændegaard",
+     "navn": "Brændegaard",
+     "slags": "gård",
+     "relationer": [
+      [
+       726,
+       "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": "ny"
+    }
+   ],
    "sidenavn": "Brahetrolleborg",
    "sideslags": "gård"
   },
@@ -16723,6 +16855,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brangstrup",
    "sideslags": "gård"
   },
@@ -16770,6 +16903,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brockhusen",
    "sideslags": "gård"
   },
@@ -16793,6 +16927,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brolykke",
    "sideslags": "gård"
   },
@@ -16820,6 +16955,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Broløkke",
    "sideslags": "gård"
   },
@@ -16851,6 +16987,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brostorp",
    "sideslags": "gård"
   },
@@ -16888,6 +17025,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brunsholm",
    "sideslags": "gård"
   },
@@ -16911,6 +17049,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brusgaard",
    "sideslags": "gård"
   },
@@ -16934,6 +17073,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Brügge",
    "sideslags": "gård"
   },
@@ -16957,6 +17097,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bäslin",
    "sideslags": "gård"
   },
@@ -16984,6 +17125,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bøgebjerg",
    "sideslags": "gård"
   },
@@ -17014,6 +17156,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Bülk",
    "sideslags": "gård"
   },
@@ -17037,6 +17180,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Cammin",
    "sideslags": "gård"
   },
@@ -17060,6 +17204,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Carlsminde",
    "sideslags": "gård"
   },
@@ -17083,6 +17228,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Carnin",
    "sideslags": "gård"
   },
@@ -17106,6 +17252,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Christianslund",
    "sideslags": "gård"
   },
@@ -17129,6 +17276,58 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 171,
+     "del": "Pederstrup",
+     "navn": "Pederstrup",
+     "slags": "gård",
+     "relationer": [
+      [
+       724,
+       "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"
+      ]
+     ],
+     "muligheder": [
+      "G213",
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 171,
+     "del": "Aalstrup",
+     "navn": "Aalstrup",
+     "slags": "gård",
+     "relationer": [
+      [
+       724,
+       "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"
+      ]
+     ],
+     "muligheder": [
+      "G10",
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 171,
+     "del": "Frihedsminde",
+     "navn": "Frihedsminde",
+     "slags": "gård",
+     "relationer": [
+      [
+       724,
+       "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Christianssæde",
    "sideslags": "gård"
   },
@@ -17152,6 +17351,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Clausdorf",
    "sideslags": "gård"
   },
@@ -17185,6 +17385,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Clausholm",
    "sideslags": "gård"
   },
@@ -17212,6 +17413,7 @@
    "uden_ejer": [
     263
    ],
+   "kopidele": [],
    "sidenavn": "Colmar",
    "sideslags": "gård"
   },
@@ -17235,6 +17437,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Cronshagen",
    "sideslags": "gård"
   },
@@ -17258,6 +17461,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Damgaard",
    "sideslags": "gård"
   },
@@ -17300,6 +17504,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Damp",
    "sideslags": "gård"
   },
@@ -17323,6 +17528,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Damsbo",
    "sideslags": "gård"
   },
@@ -17346,6 +17552,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Danstedgaard",
    "sideslags": "gård"
   },
@@ -17369,6 +17576,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "det Blomeske Frihus",
    "sideslags": null
   },
@@ -17392,6 +17600,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "det Reventlowske hus i Amaliegade",
    "sideslags": null
   },
@@ -17419,6 +17628,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "det Reventlowske palæ",
    "sideslags": null
   },
@@ -17449,6 +17659,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ditlevslyst",
    "sideslags": "gård"
   },
@@ -17472,6 +17683,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Doberstorf",
    "sideslags": "gård"
   },
@@ -17499,6 +17711,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dorotheenthal",
    "sideslags": "gård"
   },
@@ -17522,6 +17735,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Drage",
    "sideslags": "gård"
   },
@@ -17552,6 +17766,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dristorf",
    "sideslags": "gård"
   },
@@ -17575,6 +17790,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dueholm Len",
    "sideslags": null
   },
@@ -17610,6 +17826,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dunkelstorf",
    "sideslags": "gård"
   },
@@ -17633,6 +17850,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dybvad",
    "sideslags": "gård"
   },
@@ -17664,6 +17882,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dänisch Lindau",
    "sideslags": "gård"
   },
@@ -17687,6 +17906,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dänischenhagen Sogn",
    "sideslags": null
   },
@@ -17724,6 +17944,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dörphof",
    "sideslags": "gård"
   },
@@ -17747,6 +17968,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Dörphof",
    "sideslags": "gård"
   },
@@ -17774,6 +17996,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Eckhof",
    "sideslags": "gård"
   },
@@ -17801,6 +18024,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ehlerstorf",
    "sideslags": "gård"
   },
@@ -17824,6 +18048,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Elmenhorst",
    "sideslags": "gård"
   },
@@ -17847,6 +18072,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Elmenhorst",
    "sideslags": "gård"
   },
@@ -17888,6 +18114,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Emkendorf",
    "sideslags": "gård"
   },
@@ -17911,6 +18138,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Eskær",
    "sideslags": "gård"
   },
@@ -17934,6 +18162,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Eskær, Astrup og Skivehus i Nørre H.",
    "sideslags": "gård"
   },
@@ -17977,6 +18206,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Fahren",
    "sideslags": "gård"
   },
@@ -18000,6 +18230,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Falkenberg",
    "sideslags": "gård"
   },
@@ -18023,6 +18254,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Falkenberg",
    "sideslags": "gård"
   },
@@ -18046,6 +18278,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Farenstedgaard",
    "sideslags": "gård"
   },
@@ -18069,6 +18302,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Farenstedgaard",
    "sideslags": "gård"
   },
@@ -18092,6 +18326,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Farumgaard",
    "sideslags": "gård"
   },
@@ -18131,6 +18366,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Farve",
    "sideslags": "gård"
   },
@@ -18154,6 +18390,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Fideikommisgodserne Varste-Polle og Koppel",
    "sideslags": null
   },
@@ -18188,6 +18425,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Finnhult",
    "sideslags": "gård"
   },
@@ -18211,6 +18449,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "fogderiet i Tørning",
    "sideslags": null
   },
@@ -18241,6 +18480,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Fogderiet Tørning",
    "sideslags": null
   },
@@ -18264,6 +18504,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Forlening af Preetz Kloster (1399)",
    "sideslags": null
   },
@@ -18287,6 +18528,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Forpagter af Gjelskov i Fyen (1670)",
    "sideslags": null
   },
@@ -18310,6 +18552,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Fredsholm",
    "sideslags": "gård"
   },
@@ -18340,6 +18583,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Fresenburg",
    "sideslags": "gård"
   },
@@ -18363,6 +18607,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Friisenvold",
    "sideslags": "gård"
   },
@@ -18386,6 +18631,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Frisenvold",
    "sideslags": "gård"
   },
@@ -18409,6 +18655,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Frugården",
    "sideslags": "gård"
   },
@@ -18432,6 +18679,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Frugården og Vänersnäs",
    "sideslags": "gård"
   },
@@ -18503,6 +18751,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Futterkamp",
    "sideslags": "gård"
   },
@@ -18544,6 +18793,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gaarz",
    "sideslags": "gård"
   },
@@ -18567,6 +18817,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gaarz og Kaden",
    "sideslags": "gård"
   },
@@ -18618,6 +18869,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gallentin",
    "sideslags": "gård"
   },
@@ -18641,6 +18893,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gerdshagen",
    "sideslags": "gård"
   },
@@ -18671,6 +18924,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Getå",
    "sideslags": "gård"
   },
@@ -18730,6 +18984,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gischow",
    "sideslags": "gård"
   },
@@ -18753,6 +19008,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Glambæk",
    "sideslags": null
   },
@@ -18836,6 +19092,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Glasau",
    "sideslags": "gård"
   },
@@ -18859,6 +19116,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Glibstrup",
    "sideslags": "gård"
   },
@@ -18882,6 +19140,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Glibstrup Gaard",
    "sideslags": "gård"
   },
@@ -18905,6 +19164,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Glücksborg",
    "sideslags": null
   },
@@ -18948,6 +19208,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gnemern",
    "sideslags": "gård"
   },
@@ -18990,6 +19251,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gneningen",
    "sideslags": "gård"
   },
@@ -19017,6 +19279,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gnissow",
    "sideslags": "gård"
   },
@@ -19047,6 +19310,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Goldebeck",
    "sideslags": "gård"
   },
@@ -19070,6 +19334,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gorow",
    "sideslags": "gård"
   },
@@ -19118,6 +19383,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gottesgabe",
    "sideslags": "gård"
   },
@@ -19141,6 +19407,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gottesgabe",
    "sideslags": "gård"
   },
@@ -19171,6 +19438,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gowens",
    "sideslags": "gård"
   },
@@ -19239,6 +19507,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gram",
    "sideslags": "gård"
   },
@@ -19262,6 +19531,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Gram og Steensgaard",
    "sideslags": "gård"
   },
@@ -19301,6 +19571,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Grese",
    "sideslags": "gård"
   },
@@ -19378,6 +19649,25 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 377,
+     "del": "Reventlow",
+     "navn": "Reventlow",
+     "slags": "grevskab",
+     "relationer": [
+      [
+       2614,
+       "Grevskaberne Christianssæde og Reventlow (1827)"
+      ]
+     ],
+     "muligheder": [
+      "G122",
+      "ny"
+     ],
+     "forslag": "G122"
+    }
+   ],
    "sidenavn": "Grevskabet Christianssæde",
    "sideslags": "grevskab"
   },
@@ -19480,6 +19770,42 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 382,
+     "del": "Christianssæde",
+     "navn": "Christianssæde",
+     "slags": "grevskab",
+     "relationer": [
+      [
+       2620,
+       "Grevskaberne Reventlow og Christianssæde (1851)"
+      ]
+     ],
+     "muligheder": [
+      "G121",
+      "ny"
+     ],
+     "forslag": "G121"
+    },
+    {
+     "raekke": 392,
+     "del": "Christianssæde",
+     "navn": "Christianssæde",
+     "slags": "grevskab",
+     "relationer": [
+      [
+       2631,
+       "til Grevskaberne Reventlow og Christianssæde"
+      ]
+     ],
+     "muligheder": [
+      "G121",
+      "ny"
+     ],
+     "forslag": "G121"
+    }
+   ],
    "sidenavn": "Grevskabet Reventlow",
    "sideslags": "grevskab"
   },
@@ -19503,6 +19829,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Grevskabet Sandberg",
    "sideslags": "grevskab"
   },
@@ -19526,6 +19853,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Grevskabet Vallø",
    "sideslags": "grevskab"
   },
@@ -19553,6 +19881,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Grimsted",
    "sideslags": "gård"
   },
@@ -19595,6 +19924,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Grünholz",
    "sideslags": "gård"
   },
@@ -19618,6 +19948,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Grünholz",
    "sideslags": "gård"
   },
@@ -19641,6 +19972,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Guldborggaard",
    "sideslags": "gård"
   },
@@ -19664,6 +19996,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "gård i Bistingsmåla",
    "sideslags": "gård"
   },
@@ -19699,6 +20032,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Harmstorf",
    "sideslags": "gård"
   },
@@ -19722,6 +20056,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Havnø",
    "sideslags": "gård"
   },
@@ -19763,6 +20098,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hemmelmark",
    "sideslags": "gård"
   },
@@ -19786,6 +20122,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hemmelmark",
    "sideslags": "gård"
   },
@@ -19809,6 +20146,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hermenstorf",
    "sideslags": "gård"
   },
@@ -19832,6 +20170,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hoffnungsthal",
    "sideslags": "gård"
   },
@@ -19859,6 +20198,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hohenfelde",
    "sideslags": "gård"
   },
@@ -19882,6 +20222,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hohenfelde og Oregaard",
    "sideslags": "gård"
   },
@@ -19905,6 +20246,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Holdorf",
    "sideslags": "gård"
   },
@@ -19935,6 +20277,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Holm",
    "sideslags": "gård"
   },
@@ -19958,6 +20301,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Holtenklinken",
    "sideslags": "gård"
   },
@@ -19981,6 +20325,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Honnigsee",
    "sideslags": "gård"
   },
@@ -20004,6 +20349,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Honningsthal",
    "sideslags": "gård"
   },
@@ -20031,6 +20377,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hverringe",
    "sideslags": "gård"
   },
@@ -20054,6 +20401,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hverringe Skovdistrikt",
    "sideslags": null
   },
@@ -20084,6 +20432,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Hvidøre Kongsgaard",
    "sideslags": null
   },
@@ -20114,6 +20463,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Höltenklinken",
    "sideslags": "gård"
   },
@@ -20137,6 +20487,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ilnestorp",
    "sideslags": "gård"
   },
@@ -20160,6 +20511,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ilrestorp",
    "sideslags": "gård"
   },
@@ -20194,6 +20546,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Jeppstorp",
    "sideslags": "gård"
   },
@@ -20229,6 +20582,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Jersbek",
    "sideslags": "gård"
   },
@@ -20252,6 +20606,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Jersbek og Stegen ved Oldesloe",
    "sideslags": "gård"
   },
@@ -20282,6 +20637,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Jesendorf",
    "sideslags": "gård"
   },
@@ -20305,6 +20661,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kain",
    "sideslags": "gård"
   },
@@ -20344,6 +20701,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kaltenhof",
    "sideslags": "gård"
   },
@@ -20367,6 +20725,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kalø",
    "sideslags": "gård"
   },
@@ -20394,6 +20753,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Katskrog",
    "sideslags": "gård"
   },
@@ -20424,6 +20784,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kiesby",
    "sideslags": "gård"
   },
@@ -20447,6 +20808,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Klamp",
    "sideslags": "gård"
   },
@@ -20470,6 +20832,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Klampe",
    "sideslags": "gård"
   },
@@ -20493,6 +20856,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kluvensieck",
    "sideslags": "gård"
   },
@@ -20516,6 +20880,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Koden",
    "sideslags": "gård"
   },
@@ -20539,6 +20904,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kollerup",
    "sideslags": "gård"
   },
@@ -20562,6 +20928,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kollerup",
    "sideslags": "gård"
   },
@@ -20597,6 +20964,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kollmar",
    "sideslags": "gård"
   },
@@ -20620,6 +20988,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kongsgaard",
    "sideslags": null
   },
@@ -20643,6 +21012,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "kongsgård i Hamburg",
    "sideslags": null
   },
@@ -20666,6 +21036,104 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 182,
+     "del": "Gross-Koppel",
+     "navn": "Gross-Koppel",
+     "slags": "gård",
+     "relationer": [
+      [
+       737,
+       "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 182,
+     "del": "Klein‑Koppel",
+     "navn": "Klein‑Koppel",
+     "slags": "gård",
+     "relationer": [
+      [
+       737,
+       "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 182,
+     "del": "Etelsen",
+     "navn": "Etelsen",
+     "slags": "gård",
+     "relationer": [
+      [
+       737,
+       "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 182,
+     "del": "Embsen",
+     "navn": "Embsen",
+     "slags": "gård",
+     "relationer": [
+      [
+       737,
+       "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 182,
+     "del": "Ruschbaden",
+     "navn": "Ruschbaden",
+     "slags": "gård",
+     "relationer": [
+      [
+       737,
+       "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 182,
+     "del": "Nesehof",
+     "navn": "Nesehof",
+     "slags": "gård",
+     "relationer": [
+      [
+       737,
+       "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Koppel",
    "sideslags": "gård"
   },
@@ -20689,6 +21157,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Krengerup",
    "sideslags": "gård"
   },
@@ -20712,6 +21181,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Krenkerup",
    "sideslags": "gård"
   },
@@ -20735,6 +21205,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kronshagen",
    "sideslags": "gård"
   },
@@ -20758,6 +21229,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kråkarp",
    "sideslags": "gård"
   },
@@ -20788,6 +21260,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Kyleberg",
    "sideslags": "gård"
   },
@@ -20811,6 +21284,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Käselin",
    "sideslags": "gård"
   },
@@ -20838,6 +21312,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Küssow",
    "sideslags": "gård"
   },
@@ -20914,6 +21389,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lammershagen",
    "sideslags": "gård"
   },
@@ -20937,6 +21413,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lammershagen",
    "sideslags": "gård"
   },
@@ -20972,6 +21449,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Langen Jarchow",
    "sideslags": "gård"
   },
@@ -21002,6 +21480,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Langwedel",
    "sideslags": "gård"
   },
@@ -21029,6 +21508,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lebrade",
    "sideslags": "gård"
   },
@@ -21066,6 +21546,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lehmkulen",
    "sideslags": "gård"
   },
@@ -21093,6 +21574,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lelkendorf",
    "sideslags": "gård"
   },
@@ -21116,6 +21598,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lille Tønder Len",
    "sideslags": null
   },
@@ -21146,6 +21629,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lindau",
    "sideslags": "gård"
   },
@@ -21173,6 +21657,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lindved",
    "sideslags": "gård"
   },
@@ -21196,6 +21681,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lippe",
    "sideslags": "gård"
   },
@@ -21219,6 +21705,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lollands Sønder Herred",
    "sideslags": null
   },
@@ -21242,6 +21729,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Luderstorpe",
    "sideslags": "gård"
   },
@@ -21265,6 +21753,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lundegaard",
    "sideslags": "gård"
   },
@@ -21302,6 +21791,25 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 75,
+     "del": "Filipsborg",
+     "navn": "Filipsborg",
+     "slags": "gård",
+     "relationer": [
+      [
+       229,
+       "Lundsgaard med Filipsborg"
+      ]
+     ],
+     "muligheder": [
+      "G215",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Lundsgaard",
    "sideslags": "gård"
   },
@@ -21325,6 +21833,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lungholm",
    "sideslags": "gård"
   },
@@ -21348,6 +21857,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lyngdalsgaard",
    "sideslags": "gård"
   },
@@ -21371,6 +21881,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lyngsdalsgaard",
    "sideslags": "gård"
   },
@@ -21394,6 +21905,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Løjstrup",
    "sideslags": "gård"
   },
@@ -21417,6 +21929,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Lütjendorf",
    "sideslags": "gård"
   },
@@ -21440,6 +21953,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Marin",
    "sideslags": "gård"
   },
@@ -21470,6 +21984,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Maslow",
    "sideslags": "gård"
   },
@@ -21493,6 +22008,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Möhlhorst",
    "sideslags": "gård"
   },
@@ -21527,6 +22043,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Neudorf",
    "sideslags": "gård"
   },
@@ -21554,6 +22071,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Neudorff",
    "sideslags": "gård"
   },
@@ -21577,6 +22095,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Neuendorf",
    "sideslags": "gård"
   },
@@ -21600,6 +22119,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Neuendorf",
    "sideslags": "gård"
   },
@@ -21627,6 +22147,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Nybøl",
    "sideslags": "gård"
   },
@@ -21650,6 +22171,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Nyholm",
    "sideslags": "gård"
   },
@@ -21673,6 +22195,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Nørre Gyldenbjerg",
    "sideslags": "gård"
   },
@@ -21696,6 +22219,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Nørre-Gyldenbjerg",
    "sideslags": "gård"
   },
@@ -21719,6 +22243,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "o.s.v.",
    "sideslags": null
   },
@@ -21749,6 +22274,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ober‑Ellguth",
    "sideslags": "gård"
   },
@@ -21772,6 +22298,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Oregaard",
    "sideslags": "gård"
   },
@@ -21802,6 +22329,24 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 140,
+     "del": "Bovenau",
+     "navn": "Bovenau",
+     "slags": "gård",
+     "relationer": [
+      [
+       505,
+       "Osterrade med Bovenau"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Osterrade",
    "sideslags": "gård"
   },
@@ -21825,6 +22370,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Osterrade og Kluvensiek",
    "sideslags": "gård"
   },
@@ -21852,6 +22398,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Panker",
    "sideslags": "gård"
   },
@@ -21875,6 +22422,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Passee",
    "sideslags": "gård"
   },
@@ -21898,6 +22446,24 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 367,
+     "del": "Skjelstofte",
+     "navn": "Skjelstofte",
+     "slags": "gård",
+     "relationer": [
+      [
+       2593,
+       "Pederstrup med Skjelstofte (1725)"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": "ny"
+    }
+   ],
    "sidenavn": "Pederstrup",
    "sideslags": "gård"
   },
@@ -21921,6 +22487,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Peterstrup",
    "sideslags": null
   },
@@ -21944,6 +22511,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Philipsburg",
    "sideslags": "gård"
   },
@@ -21967,6 +22535,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Polle",
    "sideslags": "gård"
   },
@@ -21990,6 +22559,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Polle I og II",
    "sideslags": "gård"
   },
@@ -22039,6 +22609,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Pugerup",
    "sideslags": "gård"
   },
@@ -22062,6 +22633,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Quais",
    "sideslags": "gård"
   },
@@ -22092,6 +22664,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Quarnbek",
    "sideslags": "gård"
   },
@@ -22119,6 +22692,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Rantzau",
    "sideslags": "gård"
   },
@@ -22142,6 +22716,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Rantzau og Colmar",
    "sideslags": "gård"
   },
@@ -22169,6 +22744,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ratenstorp",
    "sideslags": "gård"
   },
@@ -22192,6 +22768,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Raubart",
    "sideslags": "gård"
   },
@@ -22215,6 +22792,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Raubart, Starzeddel og Vettersfelde",
    "sideslags": "gård"
   },
@@ -22238,6 +22816,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Reesdorf",
    "sideslags": "gård"
   },
@@ -22295,6 +22874,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Reetz",
    "sideslags": "gård"
   },
@@ -22366,6 +22946,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Rixdorf",
    "sideslags": "gård"
   },
@@ -22389,6 +22970,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Rosengaard",
    "sideslags": "gård"
   },
@@ -22431,6 +23013,25 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 91,
+     "del": "Fredsholm",
+     "navn": "Fredsholm",
+     "slags": "gård",
+     "relationer": [
+      [
+       314,
+       "Rudbjerggaard med Fredsholm"
+      ]
+     ],
+     "muligheder": [
+      "G92",
+      "ny"
+     ],
+     "forslag": "G92"
+    }
+   ],
    "sidenavn": "Rudbjerggaard",
    "sideslags": "gård"
   },
@@ -22454,6 +23055,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Rudbjerggaard",
    "sideslags": "gård"
   },
@@ -22477,6 +23079,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Sandberg",
    "sideslags": "gård"
   },
@@ -22500,6 +23103,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Sandbjerg",
    "sideslags": "gård"
   },
@@ -22523,6 +23127,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Sandbygaard",
    "sideslags": "gård"
   },
@@ -22554,6 +23159,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schalkendorf",
    "sideslags": "gård"
   },
@@ -22577,6 +23183,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Scharstorf",
    "sideslags": "gård"
   },
@@ -22618,6 +23225,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schmoel",
    "sideslags": "gård"
   },
@@ -22641,6 +23249,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schmoel og Hohenfelde",
    "sideslags": "gård"
   },
@@ -22664,6 +23273,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schmoel/Smolde",
    "sideslags": "gård"
   },
@@ -22687,6 +23297,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schmoeler Hof",
    "sideslags": "gård"
   },
@@ -22714,6 +23325,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schwasdorf",
    "sideslags": "gård"
   },
@@ -22741,6 +23353,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schwastorf",
    "sideslags": "gård"
   },
@@ -22776,6 +23389,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schwetzin",
    "sideslags": "gård"
   },
@@ -22806,6 +23420,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schöneweide",
    "sideslags": "gård"
   },
@@ -22836,6 +23451,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schönkirchen",
    "sideslags": "gård"
   },
@@ -22867,6 +23483,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Schönweide",
    "sideslags": "gård"
   },
@@ -22890,6 +23507,24 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 354,
+     "del": "Gieschenhagen",
+     "navn": "Gieschenhagen",
+     "slags": "gård",
+     "relationer": [
+      [
+       2580,
+       "Segeberg Kalkbjerg med Gieschenhagen (1673–84)"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Segeberg Kalkbjerg",
    "sideslags": null
   },
@@ -22913,6 +23548,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Sehestedt",
    "sideslags": "gård"
   },
@@ -22936,6 +23572,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Selent",
    "sideslags": "gård"
   },
@@ -22963,6 +23600,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Sellin",
    "sideslags": "gård"
   },
@@ -22986,6 +23624,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Silkeborg Len",
    "sideslags": null
   },
@@ -23009,6 +23648,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Skarhult",
    "sideslags": "gård"
   },
@@ -23032,6 +23672,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Skivehus",
    "sideslags": "gård"
   },
@@ -23055,6 +23696,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Skænkede o. 1240-45 (sammen med hustru Elisabeth, Henrik af Trent og dennes broder Eler Kale) et stykke jord til Bredenberg Sogn (ved Itzehoe) ved den østlige bred af Stellau — bortgivet, ikke i eje.",
    "sideslags": null
   },
@@ -23112,6 +23754,25 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 376,
+     "del": "Krenkerup",
+     "navn": "Krenkerup",
+     "slags": "stamhus",
+     "relationer": [
+      [
+       2613,
+       "Stamhusene Frisenvold (vundet 1762 ved Højesteretsdom) og Krenkerup"
+      ]
+     ],
+     "muligheder": [
+      "G256",
+      "ny"
+     ],
+     "forslag": "G256"
+    }
+   ],
    "sidenavn": "Stamhuset Frisenvold",
    "sideslags": "stamhus"
   },
@@ -23158,6 +23819,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stamhuset Krenkerup",
    "sideslags": "stamhus"
   },
@@ -23181,6 +23843,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Starzeddel",
    "sideslags": "gård"
   },
@@ -23204,6 +23867,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Steensgaard",
    "sideslags": "gård"
   },
@@ -23227,6 +23891,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Steensgaard",
    "sideslags": "gård"
   },
@@ -23254,6 +23919,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stegen",
    "sideslags": "gård"
   },
@@ -23277,6 +23943,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stelböck",
    "sideslags": "gård"
   },
@@ -23300,6 +23967,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stellböken",
    "sideslags": "gård"
   },
@@ -23323,6 +23991,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stenfelt",
    "sideslags": "gård"
   },
@@ -23346,6 +24015,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stensgaard",
    "sideslags": "gård"
   },
@@ -23407,6 +24077,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stocksee",
    "sideslags": "gård"
   },
@@ -23430,6 +24101,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stubbe",
    "sideslags": "gård"
   },
@@ -23453,6 +24125,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Stubbe",
    "sideslags": "gård"
   },
@@ -23517,6 +24190,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Søbo",
    "sideslags": "gård"
   },
@@ -23547,6 +24221,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Søllestedgaard",
    "sideslags": "gård"
   },
@@ -23577,6 +24252,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Sørup",
    "sideslags": "gård"
   },
@@ -23600,6 +24276,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Taastrup",
    "sideslags": "gård"
   },
@@ -23637,6 +24314,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Techelsdorf",
    "sideslags": "gård"
   },
@@ -23660,6 +24338,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tesdorf",
    "sideslags": "gård"
   },
@@ -23694,6 +24373,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Testorf",
    "sideslags": "gård"
   },
@@ -23717,6 +24397,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tielenburg",
    "sideslags": "gård"
   },
@@ -23756,6 +24437,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tovskov",
    "sideslags": "gård"
   },
@@ -23779,6 +24461,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tovskov",
    "sideslags": "gård"
   },
@@ -23820,6 +24503,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tramm",
    "sideslags": "gård"
   },
@@ -23855,6 +24539,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tresdorf",
    "sideslags": "gård"
   },
@@ -23878,6 +24563,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Truelstorp",
    "sideslags": "gård"
   },
@@ -23905,6 +24591,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Trulstorp",
    "sideslags": "gård"
   },
@@ -23928,6 +24615,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Trulstorp og Ugerup",
    "sideslags": "gård"
   },
@@ -23951,6 +24639,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Turø",
    "sideslags": "gård"
   },
@@ -23981,6 +24670,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tølløse",
    "sideslags": "gård"
   },
@@ -24012,6 +24702,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tølløsegaard",
    "sideslags": "gård"
   },
@@ -24042,6 +24733,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tønder Slot, Herreder og Fogderi",
    "sideslags": null
   },
@@ -24065,6 +24757,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Tørning",
    "sideslags": "gård"
   },
@@ -24096,6 +24789,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ugerup",
    "sideslags": "gård"
   },
@@ -24119,6 +24813,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Vandlinggaard",
    "sideslags": "gård"
   },
@@ -24142,6 +24837,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Varste",
    "sideslags": "gård"
   },
@@ -24165,6 +24861,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Vettersfelde",
    "sideslags": "gård"
   },
@@ -24218,6 +24915,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Vindeholme",
    "sideslags": "gård"
   },
@@ -24252,6 +24950,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Vingegaard",
    "sideslags": "gård"
   },
@@ -24275,6 +24974,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Visgaarde",
    "sideslags": "gård"
   },
@@ -24298,6 +24998,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Vänersnäs",
    "sideslags": "gård"
   },
@@ -24325,6 +25026,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Vännberga",
    "sideslags": "gård"
   },
@@ -24352,6 +25054,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Waschbuk",
    "sideslags": "gård"
   },
@@ -24375,6 +25078,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Waschbuk",
    "sideslags": "gård"
   },
@@ -24447,6 +25151,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Waterneverstorf",
    "sideslags": "gård"
   },
@@ -24470,6 +25175,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Waterneverstorf",
    "sideslags": "gård"
   },
@@ -24493,6 +25199,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wellsee",
    "sideslags": "gård"
   },
@@ -24520,6 +25227,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wendisch Rambow",
    "sideslags": "gård"
   },
@@ -24547,6 +25255,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wendisch Zülow",
    "sideslags": "gård"
   },
@@ -24570,6 +25279,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wendischen Zülow",
    "sideslags": "gård"
   },
@@ -24593,6 +25303,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wennberga",
    "sideslags": "gård"
   },
@@ -24783,6 +25494,25 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [
+    {
+     "raekke": 64,
+     "del": "Tresdorf",
+     "navn": "Tresdorf",
+     "slags": "gård",
+     "relationer": [
+      [
+       194,
+       "Wittenberg med Tresdorf"
+      ]
+     ],
+     "muligheder": [
+      "G279",
+      "ny"
+     ],
+     "forslag": "G279"
+    }
+   ],
    "sidenavn": "Wittenberg",
    "sideslags": "gård"
   },
@@ -24806,6 +25536,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wittmold",
    "sideslags": "gård"
   },
@@ -24829,6 +25560,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wulfsborstel",
    "sideslags": "gård"
   },
@@ -24879,6 +25611,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wulfshagen",
    "sideslags": "gård"
   },
@@ -24902,6 +25635,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Wännberga",
    "sideslags": "gård"
   },
@@ -24925,6 +25659,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Zahrenstorf",
    "sideslags": "gård"
   },
@@ -24948,6 +25683,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Zierow",
    "sideslags": "gård"
   },
@@ -25025,6 +25761,7 @@
     ]
    ],
    "uden_ejer": [],
+   "kopidele": [],
    "sidenavn": "Ziesendorf",
    "sideslags": "gård"
   },
