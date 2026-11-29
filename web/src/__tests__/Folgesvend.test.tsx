@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   treeSearch: null as null | { linjeList: { linje: string; navn: string | null }[] },
   detailProps: null as null | { onVisPraesens?: () => void },
   signIn: vi.fn(),
+  onMidte: undefined as undefined | ((id: string) => void),
 }));
 
 const smal = vi.hoisted(() => ({ v: false }));
@@ -57,8 +58,9 @@ vi.mock('../data/bookmarks', () => ({
   }),
 }));
 vi.mock('../components/TreeView', () => ({
-  TreeView: ({ search, focusId }: { search: { linjeList: { linje: string; navn: string | null }[] }; focusId: string | null }) => {
+  TreeView: ({ search, focusId, onMidte }: { search: { linjeList: { linje: string; navn: string | null }[] }; focusId: string | null; onMidte?: (id: string) => void }) => {
     mocks.treeSearch = search;
+    mocks.onMidte = onMidte;
     return <div data-fokus={focusId ?? ''}>Stamtræ</div>;
   },
 }));
@@ -375,6 +377,16 @@ describe('stamtræets fokus', () => {
     window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
     const { container } = render(<Folgesvend />);
     await waitFor(() => expect(traeFokus(container)).toBe('4'));
+  });
+
+  test('»Gør til midte« bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    vi.mocked(navigate).mockClear();
+    mocks.onMidte!('3');
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=3', expect.anything());
+    expect(navigate).not.toHaveBeenCalledWith('/person/3', expect.anything());
   });
 
   test('fokus i adressen alene (fx søskendepilene) noteres ikke i »Senest set«', async () => {

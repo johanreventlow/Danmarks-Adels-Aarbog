@@ -238,13 +238,14 @@ describe('stamtræets fokus (Task 5)', () => {
   });
 
   it('»⌖ Gør til midte« gør den valgte til ny midte', () => {
-    const onPick = vi.fn();
-    const { rerender } = render(<TreeView {...props} focusId="A" onPick={onPick} onOpen={() => {}} />);
+    const onPick = vi.fn(), onMidte = vi.fn();
+    const { rerender } = render(<TreeView {...props} focusId="A" onPick={onPick} onMidte={onMidte} onOpen={() => {}} />);
     fireEvent.click(screen.getByText('Kolonner'));
     fireEvent.click(screen.getByText('Far'));
-    rerender(<TreeView {...props} focusId="F" onPick={onPick} onOpen={() => {}} />);
+    rerender(<TreeView {...props} focusId="F" onPick={onPick} onMidte={onMidte} onOpen={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /Gør til midte/ }));
-    expect(onPick).toHaveBeenCalledWith('F');
+    expect(onMidte).toHaveBeenCalledWith('F');
+    expect(onPick).not.toHaveBeenCalled();
     // Ankeret er nu Far: hans forældre står som nærmeste ane-kolonne, og Anna er et barn (efterkommer).
     expect(screen.getByText('Farfar')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Gør til midte/ })).toBeNull();

@@ -54,3 +54,17 @@ test('Escape lukker kun valget (panelet er et overlay for Følgesvends Esc-lytte
   fireEvent.keyDown(screen.getByText('▲ Slægtens stamfader'), { key: 'Escape' });
   expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
 });
+
+test('Esc lukker valget, også når fokus stadig står på »Skift«-knappen', () => {
+  vis();
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
+});
+
+test('klik uden for valget lukker det', () => {
+  vis();
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  fireEvent.mouseDown(document.body);
+  expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
+});

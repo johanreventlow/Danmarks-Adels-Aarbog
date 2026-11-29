@@ -16,12 +16,15 @@ import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
   // »Senest set«: Kolonners drill-tryk er aktive valg (som på mobil); Fokus-visningens søskendepile er ikke.
   onNoter?: (id: string) => void;
   // Én tryk-regel (spec 2026-11-29-stamtrae-fokus): klik på personen i fokus åbner personsiden.
   onOpen?: (id: string) => void;
+  // »⌖ Gør til midte«: et aktivt valg i træet (Folgesvend: navigateTree). Ikke onPick — klik på personen i fokus åbner
+  // personsiden, og knappen sidder netop på personen i fokus.
+  onMidte?: (id: string) => void;
   // Øges ved hvert aktivt valg (navigateTree): Kolonner bygges om personen, også når fokus-id'et er uændret.
   nulstilToken?: number;
   startFra?: ReactNode;
@@ -71,8 +74,8 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, nul
     setAnchorId(focusId);
     setUp([]); setDown([]);
   }, [nulstilToken]);
-  // »⌖ Gør til midte«: personen bliver midte med det samme; onPick giver historikken og »Senest set«.
-  const goerTilMidte = (id: string) => { setAnchorId(id); setUp([]); setDown([]); onPick(id); };
+  // »⌖ Gør til midte«: personen bliver midte med det samme; onMidte giver historikken og »Senest set«.
+  const goerTilMidte = (id: string) => { setAnchorId(id); setUp([]); setDown([]); onMidte?.(id); };
 
   // Kompensér FØR paint når en ane-kolonne prepend'es, så ankeret ikke "hopper" (spec §5.5, fase 1).
   useLayoutEffect(() => {
