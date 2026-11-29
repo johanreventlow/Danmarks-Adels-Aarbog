@@ -262,6 +262,16 @@ describe('buildGods/buildVaaben/buildEmbeder — tom aux', () => {
   });
 });
 
+describe('buildGods — »ikke et gods« (#471)', () => {
+  it('udelader rækker markeret ikke_gods fra læserfeedet', () => {
+    const aux = { ...EMPTY_AUX, godsListe: [
+      { id: '1', navn: 'Wittenberg', slags: 'gård', ownerCount: 1 },
+      { id: '2', navn: 'Forlening af Preetz Kloster (1399)', slags: 'ikke_gods', ownerCount: 1 },
+    ] };
+    expect(buildGods(aux).map((k) => k.id)).toEqual(['gods:1']);
+  });
+});
+
 describe('tom model', () => {
   it('giver tomme lister overalt', () => {
     const m = mkModel([]);

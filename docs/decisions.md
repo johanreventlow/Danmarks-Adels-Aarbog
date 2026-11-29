@@ -70,7 +70,33 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
   siger det; forlening, pant og leje vises for læseren (kræver web + mobil, der i dag filtrerer på `rolle='ejer'`).
 - **3 — Navnet** er den nyeste udgaves stavemåde; kun-1939-godser beholder 1939's form (ingen automatisk aa→å — tyske
   godser). Majoratet beholder formordet (»Grevskabet Christianssæde«), gården ikke. Alle andre former gemmes og gøres
-  søgbare.
+  søgbare. **Præciseret 2026-11-27 (projektejeren: »det skal bare være godset«):** sidens navn er kun godsets eget navn —
+  parenteser (år, hændelse, sogn, andet navn), »til …« og stedstilføjelser »ved …«/»i …« fjernes (»Aschau ved Altenhof«
+  → »Aschau«, »Bøgskov i Sundeved« → »Bøgskov«); bogens fulde tekst står som citat ved ejerforholdene. Giver det to sider
+  samme navn og slags, afviser fletningen planen, indtil projektejeren har afgjort, om det er samme gods. En række uden
+  ejerforhold beholder bogens navn (navnet kan ikke gemmes som citat). **Navnesammenfald (projektejeren 2026-11-29):** ville
+  to forskellige godser få samme navn, får begge et sted i parentes (»Gottesgabe (Lolland)«, »Gottesgabe (Nordfrisland)«);
+  ellers gælder »kun godset«.
+- **Ikke et gods (2026-11-28).** Nævner bogen intet gods (»Forlening af Preetz Kloster (1399)«, »Skænkede … bortgivet,
+  ikke i eje«), får rækken `estate.slags = 'ikke_gods'` (femte kode i ordforrådet `estate_slags`, mærkat »Ikke et gods«).
+  Rækken og ejerforholdene bliver i databasen til fase 2; læseren ser den ikke i liste, søgning, forside, kort eller på
+  personsiden (et direkte link virker), mens redaktionen ser den. Den kan ikke lægges sammen, være mål for en kopi eller
+  flytning, eller indgå i »hører under« — databasen afviser det (`ESTATE_IKKE_GODS`).
+- **Afgørelsesarket** er et lokalt, interaktivt HTML-ark (valg i arket, autosave, eksport af svar-JSON);
+  `tools/godser-471/forslag.py --flet` bygger planen fail-closed. **Godkendt af projektejeren 2026-11-29:**
+  `tools/godser-471/plan.json` sha256 `725cb75a5ffa0f8f3de901a274a257b8f14b1969c706be1f510cb9b1c3de419a` (låst som
+  `PLAN_GODKENDT_SHA256` i `R/godser-fase1.R`), bygget af svarfilen `tools/godser-471/svar.json` (sha256
+  `d94f0c7e…932e7a`, 110 svar), forslaget `plan.forslag.json` (`44bb1a0a…1f702f`) og `faste-rettelser.json`
+  (`ff77889e…aa0bbd`: ejerforhold 487 til Gottesgabe ved Egernførde; 6 »hører under« for grevskabet Christianssæde og
+  stamhuset Frisenvold). Planen: 179 sammenlægninger, 20 nye gårde, 46 kopier, 251 navn/slags, 12 »hører under»,
+  4 flytninger; prøvekørt på en verificeret prod-kopi (ejerforhold 749 → 795, billeder 12 uændret, 0 relationer på
+  sammenlagte rækker, alle 316 berørte ejerforhold med citat).
+- **Fejlet opslag af gods→gods-relationer (projektejeren 2026-11-29).** Kan appen ikke hente `sammenlagt_i`/`hører_under`,
+  vises en fejl med »Prøv igen« (web: besiddelsessiderne; mobil: indlæsningen), ikke listen »som før oprydningen«: efter
+  datakørslen ville de 179 tomme dublet-skaller ellers stå som ekstra godser. Kortet viser i så fald ingen godsnåle.
+- **Fase 1 i prod 2026-11-29** (`database-current-state.md` §61). Reviewets udskudte rester (samtidighed i
+  redaktør-RPC'erne, forhåndstjek ved »hører under« mellem dublet og overlevende, kreds-paritet web/mobil, manglende
+  dblink-test) står som tjekliste i #529. De ramte ikke prod-kørslen, som låste `estate` og `relation`.
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte

@@ -87,7 +87,7 @@ beforeEach(() => {
     parentChild: [],
   });
   mocks.loadModel.mockResolvedValue({ ...base, loadGeo: () => new Promise(() => {}) });
-  mocks.fetchEstates.mockResolvedValue([]);
+  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchArms.mockResolvedValue([]);
   mocks.fetchAbout.mockResolvedValue([]);
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
@@ -198,7 +198,7 @@ test('/slaegtskab?a=<alias> erstattes med det kanoniske id; et ukendt id bliver 
 });
 
 test('/besiddelse/<id>: en fejlet ejer-hentning er en fejl med »Prøv igen«; et ukendt id bliver stående og siges', async () => {
-  mocks.fetchEstates.mockResolvedValue([{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }]);
+  mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchEstateOwners.mockRejectedValue(new Error('netværk'));
   window.history.replaceState({}, '', '/besiddelse/1');
   const { unmount } = render(<Folgesvend />);
@@ -405,4 +405,36 @@ describe('stamtræets fokus', () => {
     await screen.findByText(/Personside 4/);
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('4'));
   });
+});
+
+test('/besiddelse/<sammenlagt id> omdirigeres med replace til det gods, det blev lagt ind i (#471)', async () => {
+  mocks.fetchEstates.mockResolvedValue({
+    estates: [{ id: '5', navn: 'Christianssæde', slags: 'grevskab', ownerCount: 0 }],
+    sammenlagt: new Map([['405', '5']]), hoererUnder: [], ikkeGods: [],
+  });
+  window.history.replaceState({}, '', '/besiddelse/405');
+  render(<Folgesvend />);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/besiddelse/5', expect.objectContaining({ replace: true })));
+});
+
+test('cyklus i sammenlagt (a→b, b→a) giver ingen omdirigerings-pingpong (#471)', async () => {
+  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map([['1', '2'], ['2', '1']]), hoererUnder: [], ikkeGods: [] });
+  window.history.replaceState({}, '', '/besiddelse/1');
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.fetchEstates).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 100));
+  expect(navigate).not.toHaveBeenCalledWith(expect.stringMatching(/^\/besiddelse\/\d+$/), expect.objectContaining({ replace: true }));
+});
+
+test('/besiddelse/<id> på en række markeret »ikke et gods« vises med artsetiketten, ikke som »findes ikke« (#471)', async () => {
+  mocks.fetchEstates.mockResolvedValue({
+    estates: [{ id: '5', navn: 'Christianssæde', slags: 'grevskab', ownerCount: 0 }],
+    sammenlagt: new Map(), hoererUnder: [],
+    ikkeGods: [{ id: '9', navn: 'Forlening af Preetz Kloster (1399)', slags: 'ikke_gods', ownerCount: 0 }],
+  });
+  window.history.replaceState({}, '', '/besiddelse/9');
+  render(<Folgesvend />);
+  expect(await screen.findByRole('heading', { name: 'Forlening af Preetz Kloster (1399)' })).toBeTruthy();
+  expect(screen.getByText('Ikke et gods')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeNull();
 });

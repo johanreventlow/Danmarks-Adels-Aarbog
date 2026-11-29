@@ -6,9 +6,10 @@ const mock: {
   rows: Record<string, unknown[]>;
   fejlRelationPerson: boolean;
   fejlSkema: boolean;
+  fejlGodsRel: boolean;
   koord: unknown[];
   inKald: { tabel: string; kol: string; antal: number }[];
-} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, koord: [], inKald: [] };
+} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], inKald: [] };
 
 jest.mock('../../lib/supabase', () => {
   const lav = (tabel: string) => {
@@ -23,6 +24,7 @@ jest.mock('../../lib/supabase', () => {
       if (tabel === 'relation' && ark.filtre.subjekt_type === 'person' && String(ark.filtre.__sel).includes('kvalifikator') && mock.fejlRelationPerson) {
         return { data: null, error: { code: '57014' } };
       }
+      if (tabel === 'relation' && ark.filtre.subjekt_type === 'estate' && mock.fejlGodsRel) return { data: null, error: { code: '57014' } };
       if (tabel.startsWith('lineage_scheme') && mock.fejlSkema) return { data: null, error: { code: '42501', message: 'permission denied' } };
       const alle = (mock.rows[tabel] ?? []) as Record<string, unknown>[];
       const filtreret = alle.filter((r) => Object.entries(ark.filtre).filter(([k]) => k !== '__sel').every(([k, v]) => r[k] === v)
@@ -45,6 +47,7 @@ beforeEach(() => {
   mock.inKald = [];
   mock.fejlRelationPerson = false;
   mock.fejlSkema = false;
+  mock.fejlGodsRel = false;
   mock.koord = [];
   mock.rows = {};
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -99,4 +102,12 @@ test('loadFromSupabase: utilgængelige lineage_scheme-tabeller giver trykte kode
   expect(r.udgaveLag.sourcesBy['446']?.[0]?.ref).toBe('Linje V, nr. 148');
   expect(r.aux.sourcesBy['446']?.[0]?.ref).toBe('Linje V, nr. 148');
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('lineage_scheme utilgængelig'), expect.anything());
+});
+
+// #471, projektejerens afgørelse 29/11: et fejlet opslag af gods→gods-relationerne må ikke ligne »som før
+// oprydningen« (så stod de tomme dublet-skaller som ekstra godser). Indlæsningen fejler synligt (LoadGate: »Prøv igen«).
+test('loadFromSupabase: fejlede gods→gods-relationer fælder indlæsningen i stedet for at vise dubletterne', async () => {
+  mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
+  mock.fejlGodsRel = true;
+  await expect(loadFromSupabase()).rejects.toBeTruthy();
 });

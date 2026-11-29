@@ -298,6 +298,9 @@ KURATEREDE_RUNDE3 = [
 
 # Runde 4: godser (s. 8-43) og Hennekes våben (s. 3) (spec-afsnit »Runde 4«). Gods-rækken er projektejerens valg på
 # gennemgangsarket 24/11 (standard = rækken med flest ejere). Titlen er sidens overskrift ordret, ikke sidens prosa.
+# Godsernes fase 1 (#471, tools/godser-471/plan.json) flytter billederne af Brahetrolleborg (172 → gården 189) og
+# Christianssæde (170 → gården 171), fordi 172 og 170 er majoraterne. Vallø (s. 39) er flyttet til den nye gård
+# »ny:H4:Vallø«, som fik id 476 ved prod-kørslen 2026-11-29 (grevskabet Vallø er fortsat 196, jf. våbenet s. 58).
 def _g(side, estate_id, titel):
     return dict(side=side, nr=1, billeder=[0], slags="gods", klasse="objekt", refs=[],
                 objekt={"type": "estate", "id": estate_id}, titel=titel, datering=None)
@@ -309,13 +312,13 @@ KURATEREDE_RUNDE4 = [
                "Reventlow (III, 27) Kilde: Det Kongelige Bibliotek. Dronning Sophies Våbenbog."),
     _g(8, 5, "Wittenberg (Selent Sogn, Plön Kreds) Siden 1584 i slægtens eje"),
     _g(10, 169, "Sandbjerg (Sottrup Sogn, Nybøl Herred) 1673-1930 i slægtens eje"),
-    _g(15, 172, "Brahetrolleborg (Brahetrolleborg Sogn, Sallinge Herred) 1722-1972 i slægtens eje"),
-    _g(20, 170, "Christianssæde (Skørringe Sogn, Fuglse Herred) 1728-1934 i slægtens eje"),
+    _g(15, 189, "Brahetrolleborg (Brahetrolleborg Sogn, Sallinge Herred) 1722-1972 i slægtens eje"),
+    _g(20, 171, "Christianssæde (Skørringe Sogn, Fuglse Herred) 1728-1934 i slægtens eje"),
     _g(29, 119, "Altenhof (Altenhof Sogn, Rendsborg-Egernførde Kreds) 1691-1980 i slægtens eje"),
     _g(31, 145, "Emkendorf (Emkendorf Sogn, Rendsborg-Egernførde Kreds) 1764-1828 i slægtens eje"),
     _g(34, 185, "Wulfshagen (Tüttendorf Sogn, Rendsborg-Egernførde Kreds) Siden 1882 i slægtens eje"),
     _g(37, 165, "Clausholm (Voldum Sogn, Galten Herred) 1683-1743 i slægtens eje."),
-    _g(39, 196, "Vallø (Valløby Sogn, Bjæverskov Herred) 1713-1730 hovedsæde i grevskabet Vallø"),
+    _g(39, 476, "Vallø (Valløby Sogn, Bjæverskov Herred) 1713-1730 hovedsæde i grevskabet Vallø"),
     _g(41, 367, "Pederstrup (Horslunde Sogn, Lollands Nørre Herred) 1725-1938 i slægtens eje."),
     _g(43, 182, "Etelsen, Langwedel, Niedersachsen (Daverden Sogn, Verden Kreds) 1896-1937 i slægtens eje"),
 ]

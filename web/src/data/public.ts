@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, erIkkeGods, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -90,19 +90,52 @@ export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
 type RawEstate = { id: number; navn: string | null; slags: string | null };
 type RawEstateRel = { subjekt_id: number; objekt_id: number; rolle: string | null; periode_raw: string | null };
 
+// »Hører under«: en gård hørte under et majorat (grevskab/baroni/stamhus) i en periode (#471).
+export type HoererUnder = { gaard: string; majorat: string; periode: string };
+export type EstatesData = {
+  estates: EstateItem[];
+  // sammenlagt gods → det gods, det blev lagt ind i (alle id'er som tekst). Sammenlagte rækker står ikke i `estates`.
+  sammenlagt: Map<string, string>;
+  hoererUnder: HoererUnder[];
+  // Rækker markeret »ikke et gods« (bogen nævner intet gods): skjult fra lister, søgning, feed og kort, men direkte
+  // link til /besiddelse/<id> viser dem (#471).
+  ikkeGods: EstateItem[];
+};
+
+type RawEstateGodsRel = { subjekt_id: number; objekt_id: number; rolle: string | null; periode_raw: string | null };
+
 // Kaster ved fejl (fase 7b): en fejlet hentning må ikke ligne »ingen besiddelser«. ownerCount er antal forskellige
 // ejere (personer), ikke ejer-relationer — samme person med to perioder er én ejer.
-export async function fetchEstates(): Promise<EstateItem[]> {
-  const [estates, rels] = await Promise.all([
+// Gods→gods-relationerne (sammenlagt_i, hører_under) hentes i ÉT filtreret opslag (ikke pr. gods). En fejl dér kaster
+// som de andre opslag: uden dem stod de sammenlagte dublet-skaller som ekstra godser uden ejere (#471, projektejerens
+// afgørelse 29/11), så besiddelsessiderne siger fejlen og kan prøve igen.
+export async function fetchEstates(): Promise<EstatesData> {
+  const [estates, rels, godsRels] = await Promise.all([
     getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags')),
     getAll<{ subjekt_id: number; objekt_id: number }>(() => supabase.from('relation').select('subjekt_id,objekt_id')
       .eq('objekt_type', 'estate').eq('subjekt_type', 'person').eq('rolle', 'ejer')),
+    getAll<RawEstateGodsRel>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under'])),
   ]);
   const ejere: Record<string, Set<string>> = {};
   rels.forEach((r) => { (ejere[String(r.objekt_id)] ??= new Set()).add(String(r.subjekt_id)); });
-  return estates
+  const sammenlagt = new Map<string, string>();
+  godsRels.filter((r) => r.rolle === 'sammenlagt_i').forEach((r) => sammenlagt.set(String(r.subjekt_id), String(r.objekt_id)));
+  const kendt = new Set(estates.map((e) => String(e.id)));
+  const hoererUnder: HoererUnder[] = [];
+  const set = new Set<string>();
+  godsRels.filter((r) => r.rolle === 'hører_under').forEach((r) => {
+    const gaard = estateKanonisk(String(r.subjekt_id), sammenlagt), majorat = estateKanonisk(String(r.objekt_id), sammenlagt);
+    const nøgle = `${gaard}|${majorat}|${r.periode_raw ?? ''}`;
+    if (gaard === majorat || !kendt.has(gaard) || !kendt.has(majorat) || set.has(nøgle)) return;
+    set.add(nøgle);
+    hoererUnder.push({ gaard, majorat, periode: r.periode_raw ?? '' });
+  });
+  const alle = estates
+    .filter((e) => !sammenlagt.has(String(e.id)))
     .map((e) => ({ id: String(e.id), navn: e.navn ?? '(uden navn)', slags: e.slags ?? '', ownerCount: ejere[String(e.id)]?.size ?? 0, ejerIds: [...(ejere[String(e.id)] ?? [])] }))
     .sort((a, b) => b.ownerCount - a.ownerCount || a.navn.localeCompare(b.navn, 'da'));
+  return { estates: alle.filter((e) => !erIkkeGods(e.slags)), sammenlagt, hoererUnder, ikkeGods: alle.filter((e) => erIkkeGods(e.slags)) };
 }
 
 // Ejer-relationerne for én besiddelse. En relation kan være registreret under et foldet alias-person-id → kanonisér
@@ -157,14 +190,17 @@ export function fetchEstateInfo(estateId: string): Promise<EstateInfo> {
 // --- Person-detalje (bio + embeder + godser) til højre-panelet ---
 
 // Slå organisation/estate-navne op i ét hug (delt af person-detalje + relations-læsning).
-export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]): Promise<{ org: Map<string, string>; estate: Map<string, string> }> {
+export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]): Promise<{ org: Map<string, string>; estate: Map<string, string>; estateIkkeGods: Set<string> }> {
   const [orgs, ests] = await Promise.all([
     orgIds.length ? supabase.from('organisation').select('id,navn').in('id', orgIds) : Promise.resolve({ data: [] as { id: number; navn: string | null }[], error: null }),
-    estIds.length ? supabase.from('estate').select('id,navn').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null }[], error: null }),
+    estIds.length ? supabase.from('estate').select('id,navn,slags').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null; slags?: string | null }[], error: null }),
   ]);
+  const estRows = orThrow(ests, 'resolveOrgEstateNames/estate') ?? [];
   return {
     org: new Map((orThrow(orgs, 'resolveOrgEstateNames/organisation') ?? []).map((o) => [String(o.id), o.navn ?? ''])),
-    estate: new Map((orThrow(ests, 'resolveOrgEstateNames/estate') ?? []).map((e) => [String(e.id), e.navn ?? ''])),
+    estate: new Map(estRows.map((e) => [String(e.id), e.navn ?? ''])),
+    // Rækker markeret »ikke et gods«: navnet kan slås op, men personsiden viser dem ikke som besiddelser (#471).
+    estateIkkeGods: new Set(estRows.filter((e) => erIkkeGods(e.slags ?? null)).map((e) => String(e.id))),
   };
 }
 
@@ -384,9 +420,11 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         ?? selectDefaultPublicBioSourceVersionV2(kladder))?.narrativeText ?? ''
       : bioVersions[0]?.narrativeText ?? '';
     const orgIds = rels.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
+    // Databasevagterne (ESTATE_SAMMENLAGT_HAR_KOBLINGER/ESTATE_ER_SAMMENLAGT) sikrer, at en besiddelse aldrig peger på et
+    // sammenlagt gods, så personsiden bruger id'erne direkte (ingen ekstra rundtur).
     const estIds = rels.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
     // Navne og redaktørens kildetekster i samme bølge (ingen ekstra seriel rundtur for personsiden).
-    const [{ org: orgNavn, estate: estNavn }, fritekstKilde] = await Promise.all([
+    const [{ org: orgNavn, estate: estNavn, estateIkkeGods }, fritekstKilde] = await Promise.all([
       resolveOrgEstateNames(orgIds, estIds),
       factRows ? fetchFritekstKilde(factRows) : Promise.resolve({} as Record<string, string[]>),
     ]);
@@ -400,7 +438,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       (o) => `${o.label}|${o.period}`,
     );
     const estates = dedupBy(
-      rels.filter((r) => r.objekt_type === 'estate').map((r) => ({
+      rels.filter((r) => r.objekt_type === 'estate' && !estateIkkeGods.has(String(r.objekt_id))).map((r) => ({
         id: String(r.objekt_id), navn: estNavn.get(String(r.objekt_id)) || `#${r.objekt_id}`, personId: String(r.subjekt_id),
       })),
       (e) => `${e.personId}|${e.id}`,

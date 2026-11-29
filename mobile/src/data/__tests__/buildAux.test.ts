@@ -1,4 +1,5 @@
 import { buildAux } from '../buildAux';
+import { mapRelationRow } from '../redaktionRead';
 
 // --- Task 1: flade entitets-lister (2C-1) ---
 
@@ -40,7 +41,7 @@ test('buildAux: estateList og estateById rummer alle godser, også ejerløse (so
     relations: [{ subjekt_type: 'person', subjekt_id: 9, objekt_type: 'estate', objekt_id: 1, rolle: 'ejer', periode_raw: '(1700-†)' }] as never,
   });
   expect(aux.estateList.map((e) => [e.id, e.ownerCount, e.ejerIds])).toEqual([['1', 1, ['9']], ['2', 0, []]]);
-  expect(aux.estateById['2']).toEqual({ id: '2', navn: 'Ejerløs', slags: '', stedId: null });
+  expect(aux.estateById['2']).toEqual({ id: '2', navn: 'Ejerløs', slags: '', stedId: null, art: null, hoererUnder: [], omfattede: [] });
   // Bogens periodetekst bevares til ejerrækken; period er uden parenteser som før.
   expect(aux.ownersByEstate['1']?.[0]).toMatchObject({ period: '1700-†', periodeRaw: '(1700-†)' });
 });
@@ -226,4 +227,78 @@ test('buildAux: embeder bærer den rå rolle (statuslinjens hof-titler læser de
     relations: [{ subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 4, rolle: 'Hofjægermester', periode_raw: '1900' }] as never,
   });
   expect(aux.officesBy['9'][0]).toMatchObject({ label: 'Hofjægermester, Hoffet', rolle: 'Hofjægermester' });
+});
+
+describe('buildAux: sammenlagte godser og hører under (#471)', () => {
+  const ejer = (id: number, gods: number) => ({ subjekt_type: 'person', subjekt_id: id, objekt_type: 'estate', objekt_id: gods, rolle: 'ejer', periode_raw: null });
+  const gr = (s: number, o: number, rolle: string, periode: string | null = null) => ({ subjekt_type: 'estate', subjekt_id: s, objekt_type: 'estate', objekt_id: o, rolle, periode_raw: periode });
+  const input = {
+    ...base,
+    estates: [
+      { id: 5, navn: 'Gods fem', slags: 'gård' }, { id: 405, navn: 'Gods fem (dublet)', slags: null },
+      { id: 7, navn: 'Grevskabet', slags: 'grevskab' },
+    ] as never,
+    relations: [ejer(1, 5), ejer(2, 405), ejer(3, 7)] as never,
+  };
+  const medRel = { ...input, godsRelationer: [gr(405, 5, 'sammenlagt_i'), gr(5, 7, 'hører_under', '1700-1800')] as never };
+
+  test('sammenlagt række skjules i lister og er alias til den overlevende', () => {
+    const aux = buildAux(medRel);
+    expect(aux.estateList.map((g) => g.id).sort()).toEqual(['5', '7']);
+    expect(aux.godsListe.map((g) => g.id).sort()).toEqual(['5', '7']);
+    expect(aux.estateById['405'].id).toBe('5');
+    expect(aux.estateById['405'].navn).toBe('Gods fem');
+  });
+  test('art, hører under og omfattede', () => {
+    const aux = buildAux(medRel);
+    expect(aux.estateById['5'].art).toBe('Gård');
+    expect(aux.estateById['5'].hoererUnder).toEqual([{ id: '7', navn: 'Grevskabet', periode: '1700-1800' }]);
+    expect(aux.estateById['7'].art).toBe('Grevskab');
+    expect(aux.estateById['7'].omfattede).toEqual([{ id: '5', navn: 'Gods fem' }]);
+  });
+  test.each([['udeladt', undefined], ['tom', []]])('uden gods-relationer (%s) er alt som før #471', (_n, rel) => {
+    const aux = buildAux({ ...input, godsRelationer: rel as never });
+    expect(aux.estateList.map((g) => [g.id, g.navn])).toEqual([['5', 'Gods fem'], ['405', 'Gods fem (dublet)'], ['7', 'Grevskabet']]);
+    expect(aux.godsListe.map((g) => [g.id, g.navn, g.slags])).toEqual([['5', 'Gods fem', 'gård'], ['405', 'Gods fem (dublet)', ''], ['7', 'Grevskabet', 'grevskab']]);
+    expect(Object.keys(aux.estateById).sort()).toEqual(['405', '5', '7']);
+    expect(aux.estateById['405'].id).toBe('405');
+    expect(aux.estateById['405'].navn).toBe('Gods fem (dublet)');
+    expect(aux.estateById['5'].hoererUnder).toEqual([]);
+    expect(aux.estateById['7'].omfattede).toEqual([]);
+  });
+  test('kreds i sammenlagt_i: begge rækker forbliver synlige og er deres eget alias', () => {
+    const aux = buildAux({ ...input, godsRelationer: [gr(5, 405, 'sammenlagt_i'), gr(405, 5, 'sammenlagt_i')] as never });
+    expect(aux.estateList.map((g) => g.id).sort()).toEqual(['405', '5', '7']);
+    expect(aux.godsListe.map((g) => g.id).sort()).toEqual(['405', '5', '7']);
+    expect(aux.estateById['5'].id).toBe('5');
+    expect(aux.estateById['405'].id).toBe('405');
+  });
+});
+
+describe('buildAux: rækker markeret »ikke et gods« (#471)', () => {
+  const ejer = (id: number, gods: number) => ({ subjekt_type: 'person', subjekt_id: id, objekt_type: 'estate', objekt_id: gods, rolle: 'ejer', periode_raw: '1399' });
+  const input = {
+    ...base,
+    estates: [
+      { id: 5, navn: 'Gods fem', slags: 'gård' }, { id: 9, navn: 'Forlening af Preetz Kloster (1399)', slags: 'ikke_gods' },
+      { id: 10, navn: 'Skænket, ikke i eje', slags: 'ikke_gods' },
+    ] as never,
+    relations: [ejer(1, 5), ejer(1, 9)] as never,
+  };
+  test('skjules i oversigt, godsliste og personens besiddelser, men ejerforholdet bevares', () => {
+    const aux = buildAux(input);
+    expect(aux.estateList.map((g) => g.id)).toEqual(['5']);
+    // godsListe er komplet, så redaktionen kan finde og afmarkere rækken; læserlisterne (estateList, feed) udelader den.
+    expect(aux.godsListe.map((g) => [g.id, g.navn]).sort()).toEqual([['10', 'Skænket, ikke i eje'], ['5', 'Gods fem'], ['9', 'Forlening af Preetz Kloster (1399)']]);
+    expect(aux.estatesBy['1'].map((e) => e.id)).toEqual(['5']);
+    expect(aux.ownersByEstate['9']).toHaveLength(1);
+    // Redaktionens navneopslag (mapRelationRow) bruger godsListe og finder stadig rækken.
+    expect(mapRelationRow([{ id: 1, objekt_type: 'estate', objekt_id: 9, rolle: 'ejer', periode_raw: null }], aux)[0].navn).toBe('Forlening af Preetz Kloster (1399)');
+  });
+  test('direkte link virker, også uden ejere, og viser artsetiketten »Ikke et gods«', () => {
+    const aux = buildAux(input);
+    expect(aux.estateById['9'].art).toBe('Ikke et gods');
+    expect(aux.estateById['10'].navn).toBe('Skænket, ikke i eje');
+    expect(aux.estateById['10'].art).toBe('Ikke et gods');
+  });
 });
