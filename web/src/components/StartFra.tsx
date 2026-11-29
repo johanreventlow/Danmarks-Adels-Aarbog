@@ -41,7 +41,7 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
   const genveje: { id: string; etiket: string; under: string }[] = [];
   const rod = linjer.length ? null : slaegtensStamfader(model);
   if (rod) genveje.push({ id: rod, etiket: '▲ Slægtens stamfader', under: navn(rod) });
-  if (meId && model.byId[meId]) genveje.push({ id: meId, etiket: '★ Mig', under: navn(meId) });
+  const mig = meId && model.byId[meId] ? { id: meId, etiket: '★ Mig', under: navn(meId) } : null; // øverst (projektejeren 29/11)
   const senest = synligeSenestSet(senestSet, model);
   const vaelg = (id: string) => { setAaben(false); onVaelg(id); };
   const knap = { display: 'block', width: '100%', textAlign: 'left' as const, background: 'none', border: 0, padding: '8px 4px', cursor: 'pointer', fontFamily: T.sans, color: T.ink };
@@ -56,6 +56,12 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
         <div data-overlay role="dialog" aria-label="Start fra"
           style={{ position: 'absolute', top: '100%', left: 0, zIndex: 30, width: 340, maxHeight: '70vh', overflowY: 'auto', background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, boxShadow: shadow.popover, padding: 10 }}>
           <button type="button" style={{ ...knap, fontWeight: 600, color: T.bordeaux }} onClick={() => { setAaben(false); onSoeg(); }}>Søg efter en person…</button>
+          {mig && (
+            <button type="button" style={knap} onClick={() => vaelg(mig.id)}>
+              <span style={{ fontWeight: 600, color: T.bordeaux }}>{mig.etiket}</span>
+              <span style={{ display: 'block', fontSize: 12.5, color: T.inkMuted }}>{mig.under}</span>
+            </button>
+          )}
           {linjer.map((l) => (
             <div key={l.linje} role="group" aria-label={l.linje} style={{ padding: '6px 4px 8px' }}>
               <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.1em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 5 }}>{l.linje}</div>

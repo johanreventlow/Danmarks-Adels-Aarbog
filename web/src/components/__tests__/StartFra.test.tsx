@@ -88,3 +88,11 @@ test('linjens yngste står i samme blok som linjens stamfader', () => {
   fireEvent.click(within(blok).getByRole('button', { name: /▼ Yngste/ }));
   expect(p.onVaelg).toHaveBeenCalledWith('2');
 });
+
+test('»★ Mig« står øverst blandt genvejene, før linjerne', () => {
+  const medLinjer = { ...model, lineage: { byPerson: {}, navn: {}, list: [{ linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId: '2', navn: 'Første linje' }] } };
+  vis({ model: medLinjer as typeof model, meId: '1' });
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  const tekster = screen.getAllByRole('button').map((b) => b.textContent ?? '');
+  expect(tekster.findIndex((t) => t.includes('★ Mig'))).toBeLessThan(tekster.findIndex((t) => t.includes('▲ Stamfader')));
+});

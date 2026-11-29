@@ -43,6 +43,7 @@ export default function TreeScreen() {
     if (!model) return [];
     const ud: { id: string; etiket: string; undertekst?: string; gruppe?: string }[] = [];
     const navn = (id: string) => model.byId[id]?.name ?? '';
+    if (meId && model.byId[meId]) ud.push({ id: meId, etiket: '★ Mig', undertekst: navn(meId) }); // øverst (projektejeren 29/11)
     // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
     // … og under hver: linjens yngste (senest fødte, man må se) — start i toppen eller bunden af linjen.
     const faedre = linjernesStamfaedre(model);
@@ -53,7 +54,6 @@ export default function TreeScreen() {
       if (y && y !== f.id) ud.push({ gruppe: f.linje, id: y, etiket: '▼ Yngste', undertekst: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` });
     });
     if (!faedre.length && rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
-    if (meId && model.byId[meId]) ud.push({ id: meId, etiket: '★ Mig', undertekst: navn(meId) });
     synligeSenestSet(senestSet, model).forEach((id) => ud.push({ gruppe: 'Senest set', id, etiket: navn(id), undertekst: model.byId[id]?.years || undefined }));
     return ud;
   }, [model, rootId, meId, senestSet]);
@@ -108,11 +108,26 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
   const setFocus = useStore((s) => s.setFocus);
   const view = useMemo(() => (focusId ? treeFocusA(model, focusId) : null), [model, focusId]);
   const fam = useMemo(() => (view?.focus ? byggFokusRaekker(model, view.focus.id) : null), [model, view]);
+  // Personen i fokus centreres i søskenderækken, og siden rulles til toppen, så kortet aldrig gemmer sig ude i siden
+  // eller under skærmen efter et skift (»Skift«, forælder/bedsteforælder, søskende). Kortenes placering måles ved layout.
+  const yderRef = useRef<ScrollView>(null);
+  const raekkeRef = useRef<ScrollView>(null);
+  const raekkeBredde = useRef(0);
+  const kortPos = useRef<Record<string, { x: number; w: number }>>({});
+  const centrer = (id: string | null, animated: boolean) => {
+    const k = id ? kortPos.current[id] : null;
+    if (!k || !raekkeBredde.current) return;
+    raekkeRef.current?.scrollTo({ x: Math.max(0, k.x - (raekkeBredde.current - k.w) / 2), animated });
+  };
+  useEffect(() => {
+    yderRef.current?.scrollTo({ y: 0, animated: false });
+    centrer(focusId, true);
+  }, [focusId]);
   if (!view || !view.focus) {
     return <View style={{ padding: 24 }}><Kicker color={Colors.inkMuted}>Vælg en linje eller person.</Kicker></View>;
   }
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 }}>
+    <ScrollView ref={yderRef} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 }}>
       <CenterKicker text="Aner" style={{ marginTop: 6, marginBottom: 2 }} />
       {view.grandparent ? (
         <>
@@ -136,9 +151,10 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
         </>
       ) : null}
       <CenterKicker text="Denne generation ◂ ▸" style={{ marginVertical: 8 }} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}>
+      <ScrollView ref={raekkeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}
+        onLayout={(e) => { raekkeBredde.current = e.nativeEvent.layout.width; centrer(focusId, false); }}>
         {view.siblings.map((s) => (
-          <SiblingCard key={s.id} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} titel={traeTitel(model, s.id)} selected={s.id === view.focus!.id} onFocus={() => (s.id === view.focus!.id ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
+          <SiblingCard key={s.id} onLayout={(x, w) => { kortPos.current[s.id] = { x, w }; if (s.id === focusId) centrer(s.id, false); }} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} titel={traeTitel(model, s.id)} selected={s.id === view.focus!.id} onFocus={() => (s.id === view.focus!.id ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
         ))}
       </ScrollView>
       {/* Ægteskaber og børn pr. ægteskab fra @daa/core's byggFokusRaekker — samme rækker som personskærmen og web's
@@ -546,9 +562,9 @@ function Connector({ height, style }: { height: number; style?: object }) {
   return <View style={[styles.connector, { height }, style]} />;
 }
 
-function SiblingCard({ person, childCount, kunI, titel, selected, onFocus, onOpen }: { person: ModelPerson; childCount: number; kunI?: string; titel: string | null; selected: boolean; onFocus: () => void; onOpen: () => void }) {
+function SiblingCard({ person, childCount, kunI, titel, selected, onFocus, onOpen, onLayout }: { person: ModelPerson; childCount: number; kunI?: string; titel: string | null; selected: boolean; onFocus: () => void; onOpen: () => void; onLayout?: (x: number, w: number) => void }) {
   return (
-    <Pressable onPress={onFocus} style={[styles.sibCard, selected ? styles.sibCardSelected : styles.sibCardIdle]}>
+    <Pressable onPress={onFocus} onLayout={(e) => onLayout?.(e.nativeEvent.layout.x, e.nativeEvent.layout.width)} style={[styles.sibCard, selected ? styles.sibCardSelected : styles.sibCardIdle]}>
       {selected ? <Mono size={8} color={Colors.bordeaux} style={{ position: 'absolute', top: 11, right: 12, letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
       <Serif size={23} style={{ marginTop: 14, lineHeight: 24 }}>{person.name}</Serif>
       {person.years ? <Mono size={10.5} color={Colors.inkMuted} style={{ marginTop: 4 }}>{person.years}</Mono> : null}
