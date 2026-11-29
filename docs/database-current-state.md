@@ -529,6 +529,47 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 61. Godsernes oprydning, fase 1 (#471) — LIVE i prod (2026-11-29)
+
+**Grundlag:** PR #525 (merget `946be96f`), plan `docs/superpowers/plans/2026-11-26-godser-471-fase1.md`,
+`docs/decisions.md` #471 (2026-11-26 ff.). Kørt efter projektejerens ja pr. trin. DDL via Supabase-MCP, data via
+`R/godser-fase1.R` fra Mac'en (Session pooler 5432).
+
+- **Målt før (læsning):** 0 `change_event` for `estate`, `estate.slags` NULL på alle 430, relationer til godser kun
+  `ejer` 749 og `afbildet` 12, ingen relationer fra godser.
+- **Backup:** `~/.private/godser-471/daa-prod-20261129211839-foer-godser-ddl.dump` (pg_dump -Fc, 21 MB, 145 tabeller med
+  data). Taget før DDL'en. Prod var uændret til datakørslen (seneste ændringssæt 4867 begge gange).
+- **DDL:** blokken `godser-fase1` (sha256 `1f056f40…c5dbff`), først som prøve der rullede tilbage, så som
+  `apply_migration` `godser_fase1`.
+  - Ordlisten `estate_slags` (gård, grevskab, baroni, stamhus, ikke_gods) og triggerne `trg_estate_slags` og
+    `trg_estate_relation_vagt`.
+  - Fem `red_*`-RPC'er for authenticated: `red_saet_estate`, `red_flyt_estate_relation`, `red_sammenlaeg_estate`,
+    `red_kopier_ejerforhold` og `red_hoerer_under`.
+  - Fingeraftryk over de 7 funktioner og 2 triggere `4d62a12f…` = lokal reference fra prods SQL (`77eb01b9`).
+  - Rettigheder: anon og service_role ingen, triggerfunktionerne ingen klientrolle. Verify-enheden OK.
+  - `get_advisors`: 0 ERROR; 5 nye WARN `authenticated_security_definer_function_executable` er de tilsigtede RPC'er.
+- **Prøve:** `Rscript R/godser-fase1.R --proev-binding` mod prod: 157,6 s, ROLLBACK.
+- **Data:** `--jeg-mener-det` 2026-11-29: 151,5 s, **507 ændringssæt** (efter 4867), plan sha256 `725cb75a…de419a`.
+  - Ny kilde_hash: estate `256608c9…`, relation `e261c6bd…`.
+  - Godser 430 → 450 (20 nye gårde). Art: gård 242, grevskab 4, stamhus 2, baroni 1, ikke et gods 15, ukendt 186.
+  - Relationer: `ejer` 749 → 795 (46 kopier med bogens citat), `afbildet` 12 uændret, `sammenlagt_i` 179,
+    `hører_under` 12 (hver med påstand, konklusion og citation).
+  - 316 berørte ejerforhold, alle med citat; citationer med citat 5494 → 5822.
+  - Flyttede billeder: 3433 → 189 (Brahetrolleborg), 3434 → 171 (Christianssæde), 3439 → **476 (ny gård Vallø)**.
+    Ejerforhold 487 → 334 (Gottesgabe ved Egernførde).
+  - Steder ved sammenlægning: ingen 54, beholdt 120, overtaget 3, konflikt 2 (140 → 147 og 91 → 183 beholdt deres eget).
+  - Kaldlog (kun id'er): `~/.private/godser-471/jeg-mener-det-prod-20261129221312.log`.
+- **Efter (ny forbindelse):** 0 relationer på sammenlagte rækker, 0 kæder, 0 dobbelt sammenlagt, 0 »hører under« med
+  forkert art, 0 ejerforhold uden påstand. Som anon: 450 godser, 179 `sammenlagt_i` og 12 `hører_under` synlige.
+- **Browsertjek som anon:**
+  - `/besiddelse/5` (Wittenberg) viser hele ejerrækken (36 ejerforhold, 22 personer efter `samme_som`).
+  - `/besiddelse/405` omdirigerer til `/besiddelse/5`.
+  - `/besiddelse/171` viser »Hørte under Grevskabet Christianssæde (1729-1924)«, og `/besiddelse/170` viser »Omfattede:
+    Christianssæde, Lungholm, Pederstrup, Aalstrup«.
+  - `/besiddelse/476` (Vallø) viser sit billede.
+- **Fortryd:** hvert ændringssæt for sig med `red_fortryd_change_set` (sammenlægningen spiller baglæns:
+  `sammenlagt_i` først). Ellers restore fra backup'en (den ligger før DDL'en).
+
 ## 60. Titel ud af navnet — DATA i prod (2026-11-29)
 
 **Grundlag:** PR #521, spec `docs/superpowers/specs/2026-11-28-titel-ud-af-navn-design.md`, `docs/decisions.md`

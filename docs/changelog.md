@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-29 — Godserne er ryddet op (fase 1)
+
+Slægtens besiddelser stod i 430 rækker, mange som dubletter af samme gods under forskellige stavemåder og med årstal i
+navnet (9 forskellige »Wittenberg«). Nu er 179 dubletter lagt sammen med det gods, de hører til. Ejerforhold og
+billeder følger med, og bogens oprindelige formulering står som citat ved hvert ejerforhold. Gamle adresser sender
+videre. Godserne har fået en art (gård, grevskab, baroni, stamhus). En gård viser »Hørte under Grevskabet
+Christianssæde (1729-1924)«, og majoratet viser, hvilke gårde det omfattede. »X med Y, Z« har givet et ejerforhold til
+hver gård (46 nye, 20 nye gårde). 15 rækker, som bogen ikke kalder et gods (fx forleninger), er skjult for læserne.
+Kortet viser ikke dubletterne. Web og mobil (PR #525); i prod 2026-11-29 (`database-current-state.md` §61).
+
 ## 2026-11-29 — Titlen er taget ud af navnet
 
 104 personer havde en adelstitel inde i navnet (»Anna grevinde Holck«). Nu står navnet uden titel, og titlen og

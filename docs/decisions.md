@@ -94,6 +94,9 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
 - **Fejlet opslag af gods→gods-relationer (projektejeren 2026-11-29).** Kan appen ikke hente `sammenlagt_i`/`hører_under`,
   vises en fejl med »Prøv igen« (web: besiddelsessiderne; mobil: indlæsningen), ikke listen »som før oprydningen«: efter
   datakørslen ville de 179 tomme dublet-skaller ellers stå som ekstra godser. Kortet viser i så fald ingen godsnåle.
+- **Fase 1 i prod 2026-11-29** (`database-current-state.md` §61). Reviewets udskudte rester (samtidighed i
+  redaktør-RPC'erne, forhåndstjek ved »hører under« mellem dublet og overlevende, kreds-paritet web/mobil, manglende
+  dblink-test) står som tjekliste i #529. De ramte ikke prod-kørslen, som låste `estate` og `relation`.
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte
