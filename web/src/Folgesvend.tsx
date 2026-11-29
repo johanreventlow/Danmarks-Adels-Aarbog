@@ -399,6 +399,7 @@ export default function Folgesvend() {
     const prev = focusId && focusId !== cid ? focusId : null;
     setPrevFocusId(prev);
     setFocusId(cid);
+    noterSet(cid); // et aktivt valg (kort, søgning, »Skift«); søskendepile og drift noteres ikke
     setMode('tree');
     clearSearch(); // en "rigtig" navigation lader personen blive centrum i træet; resultat-grid'et viger (§4.1)
     navigate(traePath(cid), { state: { prevFocusId: prev } });
@@ -500,7 +501,6 @@ export default function Folgesvend() {
     if (model.byId[cid]) {
       setFocusId(cid);
       saetTraeFokus(cid);
-      noterSet(cid);
       if (cid !== urlId) navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT, cid), { replace: true, state: window.history.state }); // alias → kanonisk
     } else {
       const start = traeStart(model);
@@ -699,7 +699,7 @@ export default function Folgesvend() {
                 </div>
               )
             )
-            : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
+            : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} slug={slug} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estatesVist} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={estatesVist?.find((e) => e.id === estateId) ?? null} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}

@@ -377,6 +377,16 @@ describe('stamtræets fokus', () => {
     await waitFor(() => expect(traeFokus(container)).toBe('4'));
   });
 
+  test('fokus i adressen alene (fx søskendepilene) noteres ikke i »Senest set«', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container, rerender } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=4');
+    rerender(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+    expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toEqual([]);
+  });
+
   test('en vist personside noteres i »Senest set«', async () => {
     window.history.replaceState({}, '', '/person/4');
     render(<Folgesvend />);

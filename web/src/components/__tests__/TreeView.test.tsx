@@ -97,6 +97,14 @@ describe('TreeView', () => {
     expect(screen.getAllByText('›').length).toBeGreaterThan(0); // Bo har barn
   });
 
+  it('drill-tryk i Kolonner er et aktivt valg: noteres i »Senest set«', () => {
+    const noteret: string[] = [];
+    render(<TreeView {...props} focusId="A" onNoter={(id) => noteret.push(id)} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Far'));
+    expect(noteret).toEqual(['F']);
+  });
+
   it('ane-drill: vælg Far → Bedsteforældre-kolonne + onFocus (ikke onPick)', () => {
     let picked: string | null = null, focused: string | null = null;
     render(<TreeView model={model} focusId="A" onPick={(id) => (picked = id)} onFocus={(id) => (focused = id)} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);

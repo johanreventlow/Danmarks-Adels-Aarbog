@@ -16,8 +16,10 @@ import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
 
-export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
+  // »Senest set«: Kolonners drill-tryk er aktive valg (som på mobil); Fokus-visningens søskendepile er ikke.
+  onNoter?: (id: string) => void;
   // Adressen et navn linker til (samme som klikket navigerer til). Default /person/<id>.
   personHref?: (id: string) => string;
   hasBookmark: (id: string) => boolean; onToggleBookmark: (id: string) => void; search: TreeSearchBundle;
@@ -102,8 +104,8 @@ export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggl
 
   // Drill-valg (variant B). onFocus opdaterer fokus UDEN historik, så detalje-panelet følger valget.
   // Vi udvider up/down KUN med parentsOf/childrenOf-id'er (kanoniske) → frontier-invarianten holder.
-  const selectAncestor = (depth: number, id: string) => { setUp((prev) => prev.slice(0, depth - 1).concat(id)); onFocus(id); };
-  const selectDescendant = (depth: number, id: string) => { setDown((prev) => prev.slice(0, depth - 1).concat(id)); onFocus(id); };
+  const selectAncestor = (depth: number, id: string) => { setUp((prev) => prev.slice(0, depth - 1).concat(id)); onFocus(id); onNoter?.(id); };
+  const selectDescendant = (depth: number, id: string) => { setDown((prev) => prev.slice(0, depth - 1).concat(id)); onFocus(id); onNoter?.(id); };
   const anchorColIdx = cols.findIndex((c) => c.kind === 'anchor');
   anchorIdxRef.current = Math.max(0, anchorColIdx);
 
@@ -144,7 +146,7 @@ export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggl
                         <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.08em', textTransform: 'uppercase', color: T.inkMuted, padding: '2px 2px 0' }}>Kuld {kuld}</div>
                       )}
                       {people.map((p) => (
-                        <div key={p.id} onClick={() => onFocus(p.id)} style={{ background: '#faf1dc', border: `1.5px dashed ${T.gold}`, borderRadius: 12, padding: '11px 13px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(34,31,26,.04)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div key={p.id} onClick={() => { onFocus(p.id); onNoter?.(p.id); }} style={{ background: '#faf1dc', border: `1.5px dashed ${T.gold}`, borderRadius: 12, padding: '11px 13px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(34,31,26,.04)', display: 'flex', alignItems: 'center', gap: 10 }}>
                           <div style={{ minWidth: 0, flex: 1 }}>
                             {navnLink(p.id, p.name, { fontFamily: T.serif, fontSize: 17, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, () => onFocus(p.id))}
                             {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2 }}>{p.years}</div>}
@@ -188,7 +190,7 @@ export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggl
                     <div key={group.grade} style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 6 }}>
                       <div style={{ fontFamily: T.sans, fontSize: 11, color: T.inkMuted, padding: '0 2px', lineHeight: 1.3 }}>{group.note}</div>
                       {group.people.map(({ person, kilde }) => (
-                        <div key={person.id} onClick={() => onFocus(person.id)} style={{ background: '#faf1dc', border: `1.5px dashed ${T.gold}`, borderRadius: 12, padding: '9px 11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <div key={person.id} onClick={() => { onFocus(person.id); onNoter?.(person.id); }} style={{ background: '#faf1dc', border: `1.5px dashed ${T.gold}`, borderRadius: 12, padding: '9px 11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 9 }}>
                           <div style={{ minWidth: 0, flex: 1 }}>
                             {navnLink(person.id, person.name, { fontFamily: T.serif, fontSize: 16, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, () => onFocus(person.id))}
                             {person.years && <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{person.years}</div>}
