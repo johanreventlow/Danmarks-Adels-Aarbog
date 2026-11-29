@@ -549,7 +549,7 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   - Rettigheder: anon og service_role ingen, triggerfunktionerne ingen klientrolle. Verify-enheden OK.
   - `get_advisors`: 0 ERROR; 5 nye WARN `authenticated_security_definer_function_executable` er de tilsigtede RPC'er.
 - **Prøve:** `Rscript R/godser-fase1.R --proev-binding` mod prod: 157,6 s, ROLLBACK.
-- **Data:** `--jeg-mener-det` 2026-11-29: 151,5 s, **507 ændringssæt** (efter 4867), plan sha256 `725cb75a…de419a`.
+- **Data:** `--jeg-mener-det` 2026-11-29: 151,5 s, **507 ændringssæt** (id 5375–5881), plan sha256 `725cb75a…de419a`.
   - Ny kilde_hash: estate `256608c9…`, relation `e261c6bd…`.
   - Godser 430 → 450 (20 nye gårde). Art: gård 242, grevskab 4, stamhus 2, baroni 1, ikke et gods 15, ukendt 186.
   - Relationer: `ejer` 749 → 795 (46 kopier med bogens citat), `afbildet` 12 uændret, `sammenlagt_i` 179,
@@ -567,8 +567,10 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   - `/besiddelse/171` viser »Hørte under Grevskabet Christianssæde (1729-1924)«, og `/besiddelse/170` viser »Omfattede:
     Christianssæde, Lungholm, Pederstrup, Aalstrup«.
   - `/besiddelse/476` (Vallø) viser sit billede.
-- **Fortryd:** hvert ændringssæt for sig med `red_fortryd_change_set` (sammenlægningen spiller baglæns:
-  `sammenlagt_i` først). Ellers restore fra backup'en (den ligger før DDL'en).
+- **Fortryd:** ét sæt ad gangen med `red_fortryd_change_set`. Hele kørslen fortrydes ved at køre sættene **5375–5881**
+  baglæns som redaktør efter `docs/runbooks/2026-11-29-godser-fase1-fortryd.md`. Prøvet lokalt 29/11: alle 507 gav
+  0 divergenser, og alle berørte tabeller var bagefter række for række som før kørslen. Restore fra backup'en er sidste
+  udvej (den ligger før DDL'en og fjerner alt redigeret siden).
 
 ## 60. Titel ud af navnet — DATA i prod (2026-11-29)
 
