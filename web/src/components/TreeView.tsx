@@ -22,7 +22,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   onNoter?: (id: string) => void;
   // Én tryk-regel (spec 2026-11-29-stamtrae-fokus): klik på personen i fokus åbner personsiden.
   onOpen?: (id: string) => void;
-  // »⌖ Gør til midte«: et aktivt valg i træet (Folgesvend: navigateTree). Ikke onPick — klik på personen i fokus åbner
+  // »⌖ Centrér«: et aktivt valg i træet (Folgesvend: navigateTree). Ikke onPick — klik på personen i fokus åbner
   // personsiden, og knappen sidder netop på personen i fokus.
   onMidte?: (id: string) => void;
   // Øges ved hvert aktivt valg (navigateTree): Kolonner bygges om personen, også når fokus-id'et er uændret.
@@ -74,7 +74,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
     setAnchorId(focusId);
     setUp([]); setDown([]);
   }, [nulstilToken]);
-  // »⌖ Gør til midte«: personen bliver midte med det samme; onMidte giver historikken og »Senest set«.
+  // »⌖ Centrér«: personen bliver midte med det samme; onMidte giver historikken og »Senest set«.
   const goerTilMidte = (id: string) => { setAnchorId(id); setUp([]); setDown([]); onMidte?.(id); };
 
   // Kompensér FØR paint når en ane-kolonne prepend'es, så ankeret ikke "hopper" (spec §5.5, fase 1).
@@ -199,7 +199,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
                       {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2 }}>{p.years}</div>}
                       {iFokus && p.id !== anchorId && (
                         <button type="button" onClick={(e) => { e.stopPropagation(); goerTilMidte(p.id); }}
-                          style={{ marginTop: 6, padding: 0, background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.bordeaux }}>⌖ Gør til midte</button>
+                          style={{ marginTop: 6, padding: 0, background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.bordeaux }}>⌖ Centrér</button>
                       )}
                     </div>
                     <BookmarkFlag active={hasBookmark(p.id)} onClick={() => onToggleBookmark(p.id)} />

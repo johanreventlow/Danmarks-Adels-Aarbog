@@ -48,7 +48,7 @@ I dag (kortlagt 29/11):
    - Web: klik = fokus (detaljepanelet følger fokus som i dag); klik på den, der er i fokus, åbner personsiden i stedet
      for at lukke panelet.
 7. **Kolonner: ny midte.** Langt tryk på et kort gør personen til ny midte (anker), med et let haptisk dunk på mobil.
-   Det valgte kort får en synlig knap »⌖ Gør til midte«. Web: kun knappen.
+   Det valgte kort får en synlig knap »⌖ Centrér«. Web: kun knappen.
 
 ## Ikke-mål
 

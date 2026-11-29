@@ -379,7 +379,7 @@ describe('stamtræets fokus', () => {
     await waitFor(() => expect(traeFokus(container)).toBe('4'));
   });
 
-  test('»Gør til midte« bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
+  test('»Centrér« bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
     window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
     const { container } = render(<Folgesvend />);
     await waitFor(() => expect(traeFokus(container)).toBe('3'));

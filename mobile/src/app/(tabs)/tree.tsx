@@ -290,7 +290,7 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                   ) : null}
                   {sel && p.id !== anchorId ? (
                     <Pressable onPress={() => nyMidte(p.id)} style={styles.bMidteBtn} accessibilityRole="button">
-                      <BtnLabel size={11.5} color={Colors.bordeaux}>⌖ Gør til midte</BtnLabel>
+                      <BtnLabel size={11.5} color={Colors.bordeaux}>⌖ Centrér</BtnLabel>
                     </Pressable>
                   ) : null}
                 </Pressable>
