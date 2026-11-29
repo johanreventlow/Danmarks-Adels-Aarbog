@@ -1,0 +1,2938 @@
+{
+ "version": 1,
+ "kilde_db": "kar20261127_daa5ab_ddl_standin_20261126194622_c5",
+ "kilde_hash": {
+  "estate": "651d85e059de4e1ca756cab267b85abe",
+  "relation": "c68d86e1c54c5dc8d25c543cf542a3e0"
+ },
+ "opret": [
+  {
+   "noegle": "ny:Bøgskov",
+   "navn": "Bøgskov",
+   "slags": "gård",
+   "gruppe": 11
+  },
+  {
+   "noegle": "ny:G32:Sølyst",
+   "navn": "Sølyst",
+   "slags": "gård",
+   "gruppe": 32
+  },
+  {
+   "noegle": "ny:G32:Egneborg",
+   "navn": "Egneborg",
+   "slags": "gård",
+   "gruppe": 32
+  },
+  {
+   "noegle": "ny:G32:Høbbet",
+   "navn": "Høbbet",
+   "slags": "gård",
+   "gruppe": 32
+  },
+  {
+   "noegle": "ny:G32:Brændegaard",
+   "navn": "Brændegaard",
+   "slags": "gård",
+   "gruppe": 32
+  },
+  {
+   "noegle": "ny:Aalstrup",
+   "navn": "Aalstrup",
+   "slags": "gård",
+   "gruppe": 48
+  },
+  {
+   "noegle": "ny:G48:Frihedsminde",
+   "navn": "Frihedsminde",
+   "slags": "gård",
+   "gruppe": 48
+  },
+  {
+   "noegle": "ny:G100:Kaden",
+   "navn": "Kaden",
+   "slags": "gård",
+   "gruppe": 100
+  },
+  {
+   "noegle": "ny:G141:Barkau",
+   "navn": "Barkau",
+   "slags": "gård",
+   "gruppe": 141
+  },
+  {
+   "noegle": "ny:G167:Gross-Koppel",
+   "navn": "Gross-Koppel",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "noegle": "ny:G167:Klein‑Koppel",
+   "navn": "Klein‑Koppel",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "noegle": "ny:G167:Etelsen",
+   "navn": "Etelsen",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "noegle": "ny:G167:Embsen",
+   "navn": "Embsen",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "noegle": "ny:G167:Ruschbaden",
+   "navn": "Ruschbaden",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "noegle": "ny:G167:Nesehof",
+   "navn": "Nesehof",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "noegle": "ny:G209:Bovenau",
+   "navn": "Bovenau",
+   "slags": "gård",
+   "gruppe": 209
+  },
+  {
+   "noegle": "ny:G213:Skjelstofte",
+   "navn": "Skjelstofte",
+   "slags": "gård",
+   "gruppe": 213
+  },
+  {
+   "noegle": "ny:G217:Polle II",
+   "navn": "Polle II",
+   "slags": "gård",
+   "gruppe": 217
+  },
+  {
+   "noegle": "ny:G247:Gieschenhagen",
+   "navn": "Gieschenhagen",
+   "slags": "gård",
+   "gruppe": 247
+  },
+  {
+   "noegle": "ny:H4:Vallø",
+   "navn": "Vallø",
+   "slags": "gård",
+   "gruppe": "H4"
+  }
+ ],
+ "saet": [
+  {
+   "estate": 161,
+   "navn": "Aakær",
+   "slags": "gård",
+   "gruppe": 1
+  },
+  {
+   "estate": 179,
+   "navn": "Agerup",
+   "slags": "gård",
+   "gruppe": 3
+  },
+  {
+   "estate": 119,
+   "navn": "Altenhof",
+   "slags": "gård",
+   "gruppe": 5
+  },
+  {
+   "estate": 146,
+   "navn": "Aschau",
+   "slags": "gård",
+   "gruppe": 7
+  },
+  {
+   "estate": 33,
+   "navn": "Askov",
+   "slags": "gård",
+   "gruppe": 9
+  },
+  {
+   "estate": 139,
+   "navn": "Astrup",
+   "slags": "gård",
+   "gruppe": 10
+  },
+  {
+   "estate": 213,
+   "navn": "Ballegaard",
+   "slags": "gård",
+   "gruppe": 11
+  },
+  {
+   "estate": 62,
+   "navn": "Bankendorf",
+   "slags": "gård",
+   "gruppe": 13
+  },
+  {
+   "estate": 261,
+   "navn": "Baroniet Brahetrolleborg",
+   "slags": "baroni",
+   "gruppe": 14
+  },
+  {
+   "estate": 4,
+   "navn": "Bauersdorf",
+   "slags": "gård",
+   "gruppe": 15
+  },
+  {
+   "estate": 122,
+   "navn": "Beckhof",
+   "slags": "gård",
+   "gruppe": 16
+  },
+  {
+   "estate": 68,
+   "navn": "Belau",
+   "slags": "gård",
+   "gruppe": 17
+  },
+  {
+   "estate": 249,
+   "navn": "Below",
+   "slags": null,
+   "gruppe": 18
+  },
+  {
+   "estate": 25,
+   "navn": "Bentfeld",
+   "slags": "gård",
+   "gruppe": 19
+  },
+  {
+   "estate": 114,
+   "navn": "Bibow",
+   "slags": "gård",
+   "gruppe": 21
+  },
+  {
+   "estate": 191,
+   "navn": "Bielawe",
+   "slags": "gård",
+   "gruppe": 22
+  },
+  {
+   "estate": 115,
+   "navn": "Bienebek",
+   "slags": "gård",
+   "gruppe": 23
+  },
+  {
+   "estate": 16,
+   "navn": "Birkenmoor",
+   "slags": "gård",
+   "gruppe": 25
+  },
+  {
+   "estate": 421,
+   "navn": "Bjørnholm",
+   "slags": "gård",
+   "gruppe": 27
+  },
+  {
+   "estate": 11,
+   "navn": "Bliesdorf",
+   "slags": "gård",
+   "gruppe": 29
+  },
+  {
+   "estate": 132,
+   "navn": "Borghorst",
+   "slags": "gård",
+   "gruppe": 30
+  },
+  {
+   "estate": 189,
+   "navn": "Brahetrolleborg",
+   "slags": "gård",
+   "gruppe": 32
+  },
+  {
+   "estate": 428,
+   "navn": "Brangstrup",
+   "slags": "gård",
+   "gruppe": 33
+  },
+  {
+   "estate": 95,
+   "navn": "Brockhusen",
+   "slags": "gård",
+   "gruppe": 34
+  },
+  {
+   "estate": 198,
+   "navn": "Broløkke",
+   "slags": "gård",
+   "gruppe": 36
+  },
+  {
+   "estate": 176,
+   "navn": "Brostorp",
+   "slags": "gård",
+   "gruppe": 37
+  },
+  {
+   "estate": 7,
+   "navn": "Brunsholm",
+   "slags": "gård",
+   "gruppe": 38
+  },
+  {
+   "estate": 204,
+   "navn": "Brusgaard",
+   "slags": "gård",
+   "gruppe": 39
+  },
+  {
+   "estate": 47,
+   "navn": "Brügge",
+   "slags": "gård",
+   "gruppe": 40
+  },
+  {
+   "estate": 3,
+   "navn": "Bäslin",
+   "slags": "gård",
+   "gruppe": 41
+  },
+  {
+   "estate": 199,
+   "navn": "Bøgebjerg",
+   "slags": "gård",
+   "gruppe": 42
+  },
+  {
+   "estate": 13,
+   "navn": "Bülk",
+   "slags": "gård",
+   "gruppe": 43
+  },
+  {
+   "estate": 113,
+   "navn": "Cammin",
+   "slags": "gård",
+   "gruppe": 44
+  },
+  {
+   "estate": 156,
+   "navn": "Carlsminde",
+   "slags": "gård",
+   "gruppe": 45
+  },
+  {
+   "estate": 285,
+   "navn": "Carnin",
+   "slags": "gård",
+   "gruppe": 46
+  },
+  {
+   "estate": 178,
+   "navn": "Christianslund",
+   "slags": "gård",
+   "gruppe": 47
+  },
+  {
+   "estate": 171,
+   "navn": "Christianssæde",
+   "slags": "gård",
+   "gruppe": 48
+  },
+  {
+   "estate": 108,
+   "navn": "Clausdorf",
+   "slags": "gård",
+   "gruppe": 49
+  },
+  {
+   "estate": 165,
+   "navn": "Clausholm",
+   "slags": "gård",
+   "gruppe": 50
+  },
+  {
+   "estate": 263,
+   "navn": "Colmar",
+   "slags": "gård",
+   "gruppe": 51
+  },
+  {
+   "estate": 144,
+   "navn": "Cronshagen",
+   "slags": "gård",
+   "gruppe": 52
+  },
+  {
+   "estate": 195,
+   "navn": "Damgaard",
+   "slags": "gård",
+   "gruppe": 53
+  },
+  {
+   "estate": 186,
+   "navn": "Damp",
+   "slags": "gård",
+   "gruppe": 54
+  },
+  {
+   "estate": 429,
+   "navn": "Damsbo",
+   "slags": "gård",
+   "gruppe": 55
+  },
+  {
+   "estate": 206,
+   "navn": "Danstedgaard",
+   "slags": "gård",
+   "gruppe": 56
+  },
+  {
+   "estate": 121,
+   "navn": "det Blomeske Frihus",
+   "slags": null,
+   "gruppe": 57
+  },
+  {
+   "estate": 212,
+   "navn": "det Reventlowske hus i Amaliegade",
+   "slags": null,
+   "gruppe": 58
+  },
+  {
+   "estate": 164,
+   "navn": "det Reventlowske palæ",
+   "slags": null,
+   "gruppe": 59
+  },
+  {
+   "estate": 211,
+   "navn": "Ditlevslyst",
+   "slags": "gård",
+   "gruppe": 60
+  },
+  {
+   "estate": 65,
+   "navn": "Doberstorf",
+   "slags": "gård",
+   "gruppe": 61
+  },
+  {
+   "estate": 187,
+   "navn": "Dorotheenthal",
+   "slags": "gård",
+   "gruppe": 62
+  },
+  {
+   "estate": 49,
+   "navn": "Drage",
+   "slags": "gård",
+   "gruppe": 63
+  },
+  {
+   "estate": 41,
+   "navn": "Dristorf",
+   "slags": "gård",
+   "gruppe": 64
+  },
+  {
+   "estate": 101,
+   "navn": "Dueholm Len",
+   "slags": null,
+   "gruppe": 65
+  },
+  {
+   "estate": 18,
+   "navn": "Dunkelstorf",
+   "slags": "gård",
+   "gruppe": 66
+  },
+  {
+   "estate": 162,
+   "navn": "Dybvad",
+   "slags": "gård",
+   "gruppe": 67
+  },
+  {
+   "estate": 60,
+   "navn": "Dänisch Lindau",
+   "slags": "gård",
+   "gruppe": 68
+  },
+  {
+   "estate": 136,
+   "navn": "Dörphof",
+   "slags": "gård",
+   "gruppe": 70
+  },
+  {
+   "estate": 194,
+   "navn": "Eckhof",
+   "slags": "gård",
+   "gruppe": 72
+  },
+  {
+   "estate": 63,
+   "navn": "Ehlerstorf",
+   "slags": "gård",
+   "gruppe": 73
+  },
+  {
+   "estate": 79,
+   "navn": "Elmenhorst",
+   "slags": "gård",
+   "gruppe": 74
+  },
+  {
+   "estate": 145,
+   "navn": "Emkendorf",
+   "slags": "gård",
+   "gruppe": 76
+  },
+  {
+   "estate": 137,
+   "navn": "Eskær",
+   "slags": "gård",
+   "gruppe": 77
+  },
+  {
+   "estate": 73,
+   "navn": "Fahren",
+   "slags": "gård",
+   "gruppe": 79
+  },
+  {
+   "estate": 160,
+   "navn": "Falkenberg",
+   "slags": "gård",
+   "gruppe": 80
+  },
+  {
+   "estate": 10,
+   "navn": "Farenstedgaard",
+   "slags": "gård",
+   "gruppe": 82
+  },
+  {
+   "estate": 207,
+   "navn": "Farumgaard",
+   "slags": "gård",
+   "gruppe": 84
+  },
+  {
+   "estate": 155,
+   "navn": "Farve",
+   "slags": "gård",
+   "gruppe": 85
+  },
+  {
+   "estate": 395,
+   "navn": "Varste-Polle",
+   "slags": "gård",
+   "gruppe": 86
+  },
+  {
+   "estate": 220,
+   "navn": "Finnhult",
+   "slags": "gård",
+   "gruppe": 87
+  },
+  {
+   "estate": 251,
+   "navn": "Forlening af Preetz Kloster (1399)",
+   "slags": "ikke_gods",
+   "gruppe": 90
+  },
+  {
+   "estate": 253,
+   "navn": "Forpagter af Gjelskov i Fyen (1670)",
+   "slags": "ikke_gods",
+   "gruppe": 91
+  },
+  {
+   "estate": 349,
+   "navn": "Fredsholm",
+   "slags": "gård",
+   "gruppe": 92
+  },
+  {
+   "estate": 131,
+   "navn": "Fresenburg",
+   "slags": "gård",
+   "gruppe": 93
+  },
+  {
+   "estate": 166,
+   "navn": "Frisenvold",
+   "slags": "gård",
+   "gruppe": 95
+  },
+  {
+   "estate": 215,
+   "navn": "Frugården",
+   "slags": "gård",
+   "gruppe": 96
+  },
+  {
+   "estate": 57,
+   "navn": "Futterkamp",
+   "slags": "gård",
+   "gruppe": 98
+  },
+  {
+   "estate": 27,
+   "navn": "Gaarz",
+   "slags": "gård",
+   "gruppe": 99
+  },
+  {
+   "estate": 69,
+   "navn": "Gallentin",
+   "slags": "gård",
+   "gruppe": 101
+  },
+  {
+   "estate": 107,
+   "navn": "Gerdshagen",
+   "slags": "gård",
+   "gruppe": 102
+  },
+  {
+   "estate": 227,
+   "navn": "Getå",
+   "slags": "gård",
+   "gruppe": 103
+  },
+  {
+   "estate": 102,
+   "navn": "Gischow",
+   "slags": "gård",
+   "gruppe": 104
+  },
+  {
+   "estate": 245,
+   "navn": "Glambæk (Høvedsmand)",
+   "slags": "ikke_gods",
+   "gruppe": 105
+  },
+  {
+   "estate": 118,
+   "navn": "Glasau",
+   "slags": "gård",
+   "gruppe": 106
+  },
+  {
+   "estate": 32,
+   "navn": "Glibstrup",
+   "slags": "gård",
+   "gruppe": 107
+  },
+  {
+   "estate": 314,
+   "navn": "Glücksborg (hofmester)",
+   "slags": "ikke_gods",
+   "gruppe": 109
+  },
+  {
+   "estate": 103,
+   "navn": "Gnemern",
+   "slags": "gård",
+   "gruppe": 110
+  },
+  {
+   "estate": 44,
+   "navn": "Gneningen",
+   "slags": "gård",
+   "gruppe": 111
+  },
+  {
+   "estate": 71,
+   "navn": "Gnissow",
+   "slags": "gård",
+   "gruppe": 112
+  },
+  {
+   "estate": 77,
+   "navn": "Goldebeck",
+   "slags": "gård",
+   "gruppe": 113
+  },
+  {
+   "estate": 111,
+   "navn": "Gorow",
+   "slags": "gård",
+   "gruppe": 114
+  },
+  {
+   "estate": 90,
+   "navn": "Gottesgabe (Lolland)",
+   "slags": "gård",
+   "gruppe": 115
+  },
+  {
+   "estate": 334,
+   "navn": "Gottesgabe (Egernførde)",
+   "slags": "gård",
+   "gruppe": 115
+  },
+  {
+   "estate": 322,
+   "navn": "Gottesgabe (Nordfrisland)",
+   "slags": "gård",
+   "gruppe": 116
+  },
+  {
+   "estate": 15,
+   "navn": "Gowens",
+   "slags": "gård",
+   "gruppe": 117
+  },
+  {
+   "estate": 29,
+   "navn": "Gram",
+   "slags": "gård",
+   "gruppe": 118
+  },
+  {
+   "estate": 104,
+   "navn": "Grese",
+   "slags": "gård",
+   "gruppe": 120
+  },
+  {
+   "estate": 170,
+   "navn": "Grevskabet Christianssæde",
+   "slags": "grevskab",
+   "gruppe": 121
+  },
+  {
+   "estate": 163,
+   "navn": "Grevskabet Reventlow",
+   "slags": "grevskab",
+   "gruppe": 122
+  },
+  {
+   "estate": 374,
+   "navn": "Grevskabet Sandberg",
+   "slags": "grevskab",
+   "gruppe": 123
+  },
+  {
+   "estate": 196,
+   "navn": "Grevskabet Vallø",
+   "slags": "grevskab",
+   "gruppe": 124
+  },
+  {
+   "estate": 89,
+   "navn": "Grimsted",
+   "slags": "gård",
+   "gruppe": 125
+  },
+  {
+   "estate": 8,
+   "navn": "Grünholz",
+   "slags": "gård",
+   "gruppe": 126
+  },
+  {
+   "estate": 28,
+   "navn": "Guldborggaard",
+   "slags": "gård",
+   "gruppe": 128
+  },
+  {
+   "estate": 226,
+   "navn": "gård i Bistingsmåla",
+   "slags": "gård",
+   "gruppe": 129
+  },
+  {
+   "estate": 83,
+   "navn": "Harmstorf",
+   "slags": "gård",
+   "gruppe": 130
+  },
+  {
+   "estate": 214,
+   "navn": "Havnø",
+   "slags": "gård",
+   "gruppe": 131
+  },
+  {
+   "estate": 116,
+   "navn": "Hemmelmark",
+   "slags": "gård",
+   "gruppe": 132
+  },
+  {
+   "estate": 236,
+   "navn": "Hermenstorf",
+   "slags": "gård",
+   "gruppe": 134
+  },
+  {
+   "estate": 148,
+   "navn": "Hoffnungsthal",
+   "slags": "gård",
+   "gruppe": 135
+  },
+  {
+   "estate": 128,
+   "navn": "Hohenfelde",
+   "slags": "gård",
+   "gruppe": 136
+  },
+  {
+   "estate": 82,
+   "navn": "Holdorf",
+   "slags": "gård",
+   "gruppe": 138
+  },
+  {
+   "estate": 21,
+   "navn": "Holm",
+   "slags": "gård",
+   "gruppe": 139
+  },
+  {
+   "estate": 134,
+   "navn": "Holtenklinken",
+   "slags": "gård",
+   "gruppe": 140
+  },
+  {
+   "estate": 235,
+   "navn": "Honnigsee",
+   "slags": "gård",
+   "gruppe": 141
+  },
+  {
+   "estate": 197,
+   "navn": "Hverringe",
+   "slags": "gård",
+   "gruppe": 143
+  },
+  {
+   "estate": 200,
+   "navn": "Hverringe Skovdistrikt",
+   "slags": "ikke_gods",
+   "gruppe": 144
+  },
+  {
+   "estate": 37,
+   "navn": "Hvidøre Kongsgaard",
+   "slags": "ikke_gods",
+   "gruppe": 145
+  },
+  {
+   "estate": 268,
+   "navn": "Hvidøre Kongsgaard (forlenet 1545)",
+   "slags": "ikke_gods",
+   "gruppe": 145
+  },
+  {
+   "estate": 130,
+   "navn": "Höltenklinken",
+   "slags": "gård",
+   "gruppe": 146
+  },
+  {
+   "estate": 217,
+   "navn": "Ilnestorp",
+   "slags": "gård",
+   "gruppe": 147
+  },
+  {
+   "estate": 223,
+   "navn": "Jeppstorp",
+   "slags": "gård",
+   "gruppe": 149
+  },
+  {
+   "estate": 149,
+   "navn": "Jersbek",
+   "slags": "gård",
+   "gruppe": 150
+  },
+  {
+   "estate": 74,
+   "navn": "Jesendorf",
+   "slags": "gård",
+   "gruppe": 152
+  },
+  {
+   "estate": 360,
+   "navn": "Kain",
+   "slags": "gård",
+   "gruppe": 153
+  },
+  {
+   "estate": 157,
+   "navn": "Kaltenhof",
+   "slags": "gård",
+   "gruppe": 154
+  },
+  {
+   "estate": 167,
+   "navn": "Kalø",
+   "slags": "gård",
+   "gruppe": 155
+  },
+  {
+   "estate": 72,
+   "navn": "Katskrog",
+   "slags": "gård",
+   "gruppe": 156
+  },
+  {
+   "estate": 61,
+   "navn": "Kiesby",
+   "slags": "gård",
+   "gruppe": 157
+  },
+  {
+   "estate": 67,
+   "navn": "Klamp",
+   "slags": "gård",
+   "gruppe": 158
+  },
+  {
+   "estate": 141,
+   "navn": "Kluvensieck",
+   "slags": "gård",
+   "gruppe": 160
+  },
+  {
+   "estate": 250,
+   "navn": "Koden",
+   "slags": "gård",
+   "gruppe": 161
+  },
+  {
+   "estate": 168,
+   "navn": "Kollerup",
+   "slags": "gård",
+   "gruppe": 162
+  },
+  {
+   "estate": 266,
+   "navn": "Kongsgaard i Hamborg (forlenet 1510, senere frataget, tilbagegivet 1542)",
+   "slags": "ikke_gods",
+   "gruppe": 165
+  },
+  {
+   "estate": 36,
+   "navn": "kongsgård i Hamburg",
+   "slags": "ikke_gods",
+   "gruppe": 166
+  },
+  {
+   "estate": 182,
+   "navn": "Koppel",
+   "slags": "gård",
+   "gruppe": 167
+  },
+  {
+   "estate": 420,
+   "navn": "Krengerup",
+   "slags": "gård",
+   "gruppe": 168
+  },
+  {
+   "estate": 210,
+   "navn": "Krenkerup",
+   "slags": "gård",
+   "gruppe": 169
+  },
+  {
+   "estate": 221,
+   "navn": "Kråkarp",
+   "slags": "gård",
+   "gruppe": 171
+  },
+  {
+   "estate": 228,
+   "navn": "Kyleberg",
+   "slags": "gård",
+   "gruppe": 172
+  },
+  {
+   "estate": 98,
+   "navn": "Käselin",
+   "slags": "gård",
+   "gruppe": 173
+  },
+  {
+   "estate": 53,
+   "navn": "Küssow",
+   "slags": "gård",
+   "gruppe": 174
+  },
+  {
+   "estate": 1,
+   "navn": "Lammershagen",
+   "slags": "gård",
+   "gruppe": 175
+  },
+  {
+   "estate": 81,
+   "navn": "Langen Jarchow",
+   "slags": "gård",
+   "gruppe": 177
+  },
+  {
+   "estate": 17,
+   "navn": "Langwedel",
+   "slags": "gård",
+   "gruppe": 178
+  },
+  {
+   "estate": 51,
+   "navn": "Lebrade",
+   "slags": "gård",
+   "gruppe": 179
+  },
+  {
+   "estate": 142,
+   "navn": "Lehmkulen",
+   "slags": "gård",
+   "gruppe": 180
+  },
+  {
+   "estate": 99,
+   "navn": "Lelkendorf",
+   "slags": "gård",
+   "gruppe": 181
+  },
+  {
+   "estate": 22,
+   "navn": "Lille Tønder Len",
+   "slags": "ikke_gods",
+   "gruppe": 182
+  },
+  {
+   "estate": 42,
+   "navn": "Lindved",
+   "slags": "gård",
+   "gruppe": 184
+  },
+  {
+   "estate": 192,
+   "navn": "Lippe",
+   "slags": "gård",
+   "gruppe": 185
+  },
+  {
+   "estate": 347,
+   "navn": "Lollands Sønder Herred (1752)",
+   "slags": "ikke_gods",
+   "gruppe": 186
+  },
+  {
+   "estate": 46,
+   "navn": "Luderstorpe",
+   "slags": "gård",
+   "gruppe": 187
+  },
+  {
+   "estate": 88,
+   "navn": "Lundegaard",
+   "slags": "gård",
+   "gruppe": 188
+  },
+  {
+   "estate": 75,
+   "navn": "Lundsgaard",
+   "slags": "gård",
+   "gruppe": 189
+  },
+  {
+   "estate": 368,
+   "navn": "Lungholm",
+   "slags": "gård",
+   "gruppe": 190
+  },
+  {
+   "estate": 225,
+   "navn": "Lyngdalsgaard",
+   "slags": "gård",
+   "gruppe": 191
+  },
+  {
+   "estate": 359,
+   "navn": "Løjstrup",
+   "slags": "gård",
+   "gruppe": 193
+  },
+  {
+   "estate": 255,
+   "navn": "Lütjendorf",
+   "slags": "gård",
+   "gruppe": 194
+  },
+  {
+   "estate": 110,
+   "navn": "Marin",
+   "slags": "gård",
+   "gruppe": 195
+  },
+  {
+   "estate": 78,
+   "navn": "Maslow",
+   "slags": "gård",
+   "gruppe": 196
+  },
+  {
+   "estate": 117,
+   "navn": "Möhlhorst",
+   "slags": "gård",
+   "gruppe": 197
+  },
+  {
+   "estate": 106,
+   "navn": "Neudorff",
+   "slags": "gård",
+   "gruppe": 199
+  },
+  {
+   "estate": 151,
+   "navn": "Neuendorf",
+   "slags": "gård",
+   "gruppe": 200
+  },
+  {
+   "estate": 58,
+   "navn": "Nybøl",
+   "slags": "gård",
+   "gruppe": 202
+  },
+  {
+   "estate": 224,
+   "navn": "Nyholm",
+   "slags": "gård",
+   "gruppe": 203
+  },
+  {
+   "estate": 193,
+   "navn": "Nørre Gyldenbjerg",
+   "slags": "gård",
+   "gruppe": 204
+  },
+  {
+   "estate": 284,
+   "navn": "o.s.v.",
+   "slags": "ikke_gods",
+   "gruppe": 206
+  },
+  {
+   "estate": 158,
+   "navn": "Ober‑Ellguth",
+   "slags": "gård",
+   "gruppe": 207
+  },
+  {
+   "estate": 126,
+   "navn": "Oregaard",
+   "slags": "gård",
+   "gruppe": 208
+  },
+  {
+   "estate": 147,
+   "navn": "Osterrade",
+   "slags": "gård",
+   "gruppe": 209
+  },
+  {
+   "estate": 66,
+   "navn": "Panker",
+   "slags": "gård",
+   "gruppe": 211
+  },
+  {
+   "estate": 105,
+   "navn": "Passee",
+   "slags": "gård",
+   "gruppe": 212
+  },
+  {
+   "estate": 367,
+   "navn": "Pederstrup",
+   "slags": "gård",
+   "gruppe": 213
+  },
+  {
+   "estate": 425,
+   "navn": "Peterstrup(?) Birk (1510, som enke)",
+   "slags": "ikke_gods",
+   "gruppe": 214
+  },
+  {
+   "estate": 316,
+   "navn": "Philipsburg",
+   "slags": "gård",
+   "gruppe": 215
+  },
+  {
+   "estate": 181,
+   "navn": "Polle",
+   "slags": "gård",
+   "gruppe": 216
+  },
+  {
+   "estate": 190,
+   "navn": "Polle I",
+   "slags": "gård",
+   "gruppe": 217
+  },
+  {
+   "estate": 174,
+   "navn": "Pugerup",
+   "slags": "gård",
+   "gruppe": 218
+  },
+  {
+   "estate": 256,
+   "navn": "Quais",
+   "slags": "gård",
+   "gruppe": 219
+  },
+  {
+   "estate": 127,
+   "navn": "Quarnbek",
+   "slags": "gård",
+   "gruppe": 220
+  },
+  {
+   "estate": 143,
+   "navn": "Rantzau",
+   "slags": "gård",
+   "gruppe": 221
+  },
+  {
+   "estate": 54,
+   "navn": "Ratenstorp",
+   "slags": "gård",
+   "gruppe": 223
+  },
+  {
+   "estate": 152,
+   "navn": "Raubart",
+   "slags": "gård",
+   "gruppe": 224
+  },
+  {
+   "estate": 48,
+   "navn": "Reesdorf",
+   "slags": "gård",
+   "gruppe": 226
+  },
+  {
+   "estate": 94,
+   "navn": "Reetz",
+   "slags": "gård",
+   "gruppe": 227
+  },
+  {
+   "estate": 34,
+   "navn": "Rixdorf",
+   "slags": "gård",
+   "gruppe": 228
+  },
+  {
+   "estate": 86,
+   "navn": "Rosengaard",
+   "slags": "gård",
+   "gruppe": 229
+  },
+  {
+   "estate": 183,
+   "navn": "Rudbjerggaard",
+   "slags": "gård",
+   "gruppe": 230
+  },
+  {
+   "estate": 169,
+   "navn": "Sandbjerg",
+   "slags": "gård",
+   "gruppe": 233
+  },
+  {
+   "estate": 87,
+   "navn": "Sandbygaard",
+   "slags": "gård",
+   "gruppe": 234
+  },
+  {
+   "estate": 24,
+   "navn": "Schalkendorf",
+   "slags": "gård",
+   "gruppe": 235
+  },
+  {
+   "estate": 112,
+   "navn": "Scharstorf",
+   "slags": "gård",
+   "gruppe": 236
+  },
+  {
+   "estate": 19,
+   "navn": "Schmoel",
+   "slags": "gård",
+   "gruppe": 237
+  },
+  {
+   "estate": 129,
+   "navn": "Schmoeler Hof",
+   "slags": "gård",
+   "gruppe": 240
+  },
+  {
+   "estate": 96,
+   "navn": "Schwasdorf",
+   "slags": "gård",
+   "gruppe": 241
+  },
+  {
+   "estate": 97,
+   "navn": "Schwetzin",
+   "slags": "gård",
+   "gruppe": 243
+  },
+  {
+   "estate": 14,
+   "navn": "Schönkirchen",
+   "slags": "gård",
+   "gruppe": 245
+  },
+  {
+   "estate": 38,
+   "navn": "Schönweide",
+   "slags": "gård",
+   "gruppe": 246
+  },
+  {
+   "estate": 354,
+   "navn": "Segeberg Kalkbjerg",
+   "slags": null,
+   "gruppe": 247
+  },
+  {
+   "estate": 209,
+   "navn": "Sehestedt",
+   "slags": "gård",
+   "gruppe": 248
+  },
+  {
+   "estate": 2,
+   "navn": "Selent",
+   "slags": "gård",
+   "gruppe": 249
+  },
+  {
+   "estate": 52,
+   "navn": "Sellin",
+   "slags": "gård",
+   "gruppe": 250
+  },
+  {
+   "estate": 100,
+   "navn": "Silkeborg Len",
+   "slags": "ikke_gods",
+   "gruppe": 251
+  },
+  {
+   "estate": 222,
+   "navn": "Skarhult",
+   "slags": "gård",
+   "gruppe": 252
+  },
+  {
+   "estate": 138,
+   "navn": "Skivehus",
+   "slags": "gård",
+   "gruppe": 253
+  },
+  {
+   "estate": 230,
+   "navn": "Skænkede o. 1240-45 (sammen med hustru Elisabeth, Henrik af Trent og dennes broder Eler Kale) et stykke jord til Bredenberg Sogn (ved Itzehoe) ved den østlige bred af Stellau — bortgivet, ikke i eje.",
+   "slags": "ikke_gods",
+   "gruppe": 254
+  },
+  {
+   "estate": 201,
+   "navn": "Stamhuset Frisenvold",
+   "slags": "stamhus",
+   "gruppe": 255
+  },
+  {
+   "estate": 202,
+   "navn": "Stamhuset Krenkerup",
+   "slags": "stamhus",
+   "gruppe": 256
+  },
+  {
+   "estate": 153,
+   "navn": "Starzeddel",
+   "slags": "gård",
+   "gruppe": 257
+  },
+  {
+   "estate": 30,
+   "navn": "Steensgaard",
+   "slags": "gård",
+   "gruppe": 258
+  },
+  {
+   "estate": 150,
+   "navn": "Stegen",
+   "slags": "gård",
+   "gruppe": 260
+  },
+  {
+   "estate": 40,
+   "navn": "Stellböken",
+   "slags": "gård",
+   "gruppe": 262
+  },
+  {
+   "estate": 26,
+   "navn": "Stenfelt",
+   "slags": "gård",
+   "gruppe": 263
+  },
+  {
+   "estate": 39,
+   "navn": "Stocksee",
+   "slags": "gård",
+   "gruppe": 265
+  },
+  {
+   "estate": 135,
+   "navn": "Stubbe",
+   "slags": "gård",
+   "gruppe": 266
+  },
+  {
+   "estate": 419,
+   "navn": "Søbo",
+   "slags": "gård",
+   "gruppe": 268
+  },
+  {
+   "estate": 92,
+   "navn": "Søllestedgaard",
+   "slags": "gård",
+   "gruppe": 269
+  },
+  {
+   "estate": 85,
+   "navn": "Sørup",
+   "slags": "gård",
+   "gruppe": 270
+  },
+  {
+   "estate": 12,
+   "navn": "Techelsdorf",
+   "slags": "gård",
+   "gruppe": 272
+  },
+  {
+   "estate": 125,
+   "navn": "Tesdorf",
+   "slags": "gård",
+   "gruppe": 273
+  },
+  {
+   "estate": 247,
+   "navn": "Tielenburg",
+   "slags": "gård",
+   "gruppe": 275
+  },
+  {
+   "estate": 31,
+   "navn": "Tovskov",
+   "slags": "gård",
+   "gruppe": 276
+  },
+  {
+   "estate": 55,
+   "navn": "Tramm",
+   "slags": "gård",
+   "gruppe": 278
+  },
+  {
+   "estate": 6,
+   "navn": "Tresdorf",
+   "slags": "gård",
+   "gruppe": 279
+  },
+  {
+   "estate": 218,
+   "navn": "Trulstorp",
+   "slags": "gård",
+   "gruppe": 281
+  },
+  {
+   "estate": 356,
+   "navn": "Turø",
+   "slags": "gård",
+   "gruppe": 283
+  },
+  {
+   "estate": 203,
+   "navn": "Tølløsegaard",
+   "slags": "gård",
+   "gruppe": 285
+  },
+  {
+   "estate": 23,
+   "navn": "Tønder Slot, Herreder og Fogderi",
+   "slags": null,
+   "gruppe": 286
+  },
+  {
+   "estate": 45,
+   "navn": "Tørning",
+   "slags": "gård",
+   "gruppe": 287
+  },
+  {
+   "estate": 219,
+   "navn": "Ugerup",
+   "slags": "gård",
+   "gruppe": 288
+  },
+  {
+   "estate": 123,
+   "navn": "Vandlinggaard",
+   "slags": "gård",
+   "gruppe": 289
+  },
+  {
+   "estate": 180,
+   "navn": "Varste",
+   "slags": "gård",
+   "gruppe": 290
+  },
+  {
+   "estate": 154,
+   "navn": "Vettersfelde",
+   "slags": "gård",
+   "gruppe": 291
+  },
+  {
+   "estate": 184,
+   "navn": "Vindeholme",
+   "slags": "gård",
+   "gruppe": 292
+  },
+  {
+   "estate": 426,
+   "navn": "Vingegaard",
+   "slags": "gård",
+   "gruppe": 293
+  },
+  {
+   "estate": 43,
+   "navn": "Visgaarde",
+   "slags": "gård",
+   "gruppe": 294
+  },
+  {
+   "estate": 216,
+   "navn": "Vänersnäs",
+   "slags": "gård",
+   "gruppe": 295
+  },
+  {
+   "estate": 175,
+   "navn": "Vännberga",
+   "slags": "gård",
+   "gruppe": 296
+  },
+  {
+   "estate": 59,
+   "navn": "Waschbuk",
+   "slags": "gård",
+   "gruppe": 297
+  },
+  {
+   "estate": 56,
+   "navn": "Waterneverstorf",
+   "slags": "gård",
+   "gruppe": 299
+  },
+  {
+   "estate": 20,
+   "navn": "Wellsee",
+   "slags": "gård",
+   "gruppe": 301
+  },
+  {
+   "estate": 70,
+   "navn": "Wendisch Rambow",
+   "slags": "gård",
+   "gruppe": 302
+  },
+  {
+   "estate": 76,
+   "navn": "Wendisch Zülow",
+   "slags": "gård",
+   "gruppe": 303
+  },
+  {
+   "estate": 5,
+   "navn": "Wittenberg",
+   "slags": "gård",
+   "gruppe": 306
+  },
+  {
+   "estate": 133,
+   "navn": "Wittmold",
+   "slags": "gård",
+   "gruppe": 307
+  },
+  {
+   "estate": 50,
+   "navn": "Wulfsborstel",
+   "slags": "gård",
+   "gruppe": 308
+  },
+  {
+   "estate": 185,
+   "navn": "Wulfshagen",
+   "slags": "gård",
+   "gruppe": 309
+  },
+  {
+   "estate": 80,
+   "navn": "Zahrenstorf",
+   "slags": "gård",
+   "gruppe": 311
+  },
+  {
+   "estate": 109,
+   "navn": "Zierow",
+   "slags": "gård",
+   "gruppe": 312
+  },
+  {
+   "estate": 84,
+   "navn": "Ziesendorf",
+   "slags": "gård",
+   "gruppe": 313
+  }
+ ],
+ "sammenlaeg": [
+  {
+   "fra": 408,
+   "til": 161,
+   "gruppe": 2
+  },
+  {
+   "fra": 159,
+   "til": 119,
+   "gruppe": 5
+  },
+  {
+   "fra": 321,
+   "til": 119,
+   "gruppe": 5
+  },
+  {
+   "fra": 297,
+   "til": 62,
+   "gruppe": 13
+  },
+  {
+   "fra": 172,
+   "til": 261,
+   "gruppe": 14
+  },
+  {
+   "fra": 364,
+   "til": 261,
+   "gruppe": 14
+  },
+  {
+   "fra": 375,
+   "til": 261,
+   "gruppe": 14
+  },
+  {
+   "fra": 383,
+   "til": 261,
+   "gruppe": 14
+  },
+  {
+   "fra": 286,
+   "til": 114,
+   "gruppe": 21
+  },
+  {
+   "fra": 241,
+   "til": 16,
+   "gruppe": 25
+  },
+  {
+   "fra": 331,
+   "til": 132,
+   "gruppe": 31
+  },
+  {
+   "fra": 173,
+   "til": 189,
+   "gruppe": 32
+  },
+  {
+   "fra": 307,
+   "til": 7,
+   "gruppe": 38
+  },
+  {
+   "fra": 239,
+   "til": 13,
+   "gruppe": 43
+  },
+  {
+   "fra": 357,
+   "til": 165,
+   "gruppe": 50
+  },
+  {
+   "fra": 340,
+   "til": 263,
+   "gruppe": 51
+  },
+  {
+   "fra": 399,
+   "til": 186,
+   "gruppe": 54
+  },
+  {
+   "fra": 188,
+   "til": 211,
+   "gruppe": 60
+  },
+  {
+   "fra": 273,
+   "til": 41,
+   "gruppe": 64
+  },
+  {
+   "fra": 351,
+   "til": 157,
+   "gruppe": 69
+  },
+  {
+   "fra": 93,
+   "til": 136,
+   "gruppe": 70
+  },
+  {
+   "fra": 352,
+   "til": 136,
+   "gruppe": 70
+  },
+  {
+   "fra": 404,
+   "til": 145,
+   "gruppe": 76
+  },
+  {
+   "fra": 407,
+   "til": 145,
+   "gruppe": 76
+  },
+  {
+   "fra": 338,
+   "til": 137,
+   "gruppe": 78
+  },
+  {
+   "fra": 388,
+   "til": 220,
+   "gruppe": 87
+  },
+  {
+   "fra": 329,
+   "til": 131,
+   "gruppe": 93
+  },
+  {
+   "fra": 381,
+   "til": 215,
+   "gruppe": 97
+  },
+  {
+   "fra": 283,
+   "til": 57,
+   "gruppe": 98
+  },
+  {
+   "fra": 300,
+   "til": 57,
+   "gruppe": 98
+  },
+  {
+   "fra": 353,
+   "til": 57,
+   "gruppe": 98
+  },
+  {
+   "fra": 254,
+   "til": 27,
+   "gruppe": 99
+  },
+  {
+   "fra": 257,
+   "til": 27,
+   "gruppe": 99
+  },
+  {
+   "fra": 267,
+   "til": 27,
+   "gruppe": 100
+  },
+  {
+   "fra": 386,
+   "til": 227,
+   "gruppe": 103
+  },
+  {
+   "fra": 320,
+   "til": 118,
+   "gruppe": 106
+  },
+  {
+   "fra": 335,
+   "til": 118,
+   "gruppe": 106
+  },
+  {
+   "fra": 337,
+   "til": 118,
+   "gruppe": 106
+  },
+  {
+   "fra": 403,
+   "til": 118,
+   "gruppe": 106
+  },
+  {
+   "fra": 274,
+   "til": 44,
+   "gruppe": 111
+  },
+  {
+   "fra": 288,
+   "til": 77,
+   "gruppe": 113
+  },
+  {
+   "fra": 120,
+   "til": 322,
+   "gruppe": 115
+  },
+  {
+   "fra": 348,
+   "til": 90,
+   "gruppe": 115
+  },
+  {
+   "fra": 240,
+   "til": 15,
+   "gruppe": 117
+  },
+  {
+   "fra": 258,
+   "til": 29,
+   "gruppe": 118
+  },
+  {
+   "fra": 265,
+   "til": 29,
+   "gruppe": 118
+  },
+  {
+   "fra": 269,
+   "til": 29,
+   "gruppe": 118
+  },
+  {
+   "fra": 291,
+   "til": 29,
+   "gruppe": 119
+  },
+  {
+   "fra": 205,
+   "til": 170,
+   "gruppe": 121
+  },
+  {
+   "fra": 208,
+   "til": 170,
+   "gruppe": 121
+  },
+  {
+   "fra": 363,
+   "til": 170,
+   "gruppe": 121
+  },
+  {
+   "fra": 372,
+   "til": 170,
+   "gruppe": 121
+  },
+  {
+   "fra": 377,
+   "til": 170,
+   "gruppe": 121
+  },
+  {
+   "fra": 362,
+   "til": 163,
+   "gruppe": 122
+  },
+  {
+   "fra": 373,
+   "til": 163,
+   "gruppe": 122
+  },
+  {
+   "fra": 382,
+   "til": 163,
+   "gruppe": 122
+  },
+  {
+   "fra": 392,
+   "til": 163,
+   "gruppe": 122
+  },
+  {
+   "fra": 311,
+   "til": 8,
+   "gruppe": 126
+  },
+  {
+   "fra": 325,
+   "til": 116,
+   "gruppe": 132
+  },
+  {
+   "fra": 328,
+   "til": 128,
+   "gruppe": 137
+  },
+  {
+   "fra": 232,
+   "til": 21,
+   "gruppe": 139
+  },
+  {
+   "fra": 332,
+   "til": 130,
+   "gruppe": 146
+  },
+  {
+   "fra": 389,
+   "til": 223,
+   "gruppe": 149
+  },
+  {
+   "fra": 411,
+   "til": 149,
+   "gruppe": 151
+  },
+  {
+   "fra": 313,
+   "til": 74,
+   "gruppe": 152
+  },
+  {
+   "fra": 296,
+   "til": 61,
+   "gruppe": 157
+  },
+  {
+   "fra": 387,
+   "til": 228,
+   "gruppe": 172
+  },
+  {
+   "fra": 281,
+   "til": 1,
+   "gruppe": 175
+  },
+  {
+   "fra": 298,
+   "til": 1,
+   "gruppe": 175
+  },
+  {
+   "fra": 242,
+   "til": 17,
+   "gruppe": 178
+  },
+  {
+   "fra": 341,
+   "til": 142,
+   "gruppe": 180
+  },
+  {
+   "fra": 315,
+   "til": 75,
+   "gruppe": 189
+  },
+  {
+   "fra": 346,
+   "til": 88,
+   "gruppe": 189
+  },
+  {
+   "fra": 289,
+   "til": 78,
+   "gruppe": 196
+  },
+  {
+   "fra": 412,
+   "til": 151,
+   "gruppe": 201
+  },
+  {
+   "fra": 416,
+   "til": 158,
+   "gruppe": 207
+  },
+  {
+   "fra": 140,
+   "til": 147,
+   "gruppe": 209
+  },
+  {
+   "fra": 339,
+   "til": 147,
+   "gruppe": 210
+  },
+  {
+   "fra": 378,
+   "til": 174,
+   "gruppe": 218
+  },
+  {
+   "fra": 391,
+   "til": 174,
+   "gruppe": 218
+  },
+  {
+   "fra": 326,
+   "til": 127,
+   "gruppe": 220
+  },
+  {
+   "fra": 344,
+   "til": 143,
+   "gruppe": 222
+  },
+  {
+   "fra": 415,
+   "til": 152,
+   "gruppe": 225
+  },
+  {
+   "fra": 324,
+   "til": 94,
+   "gruppe": 227
+  },
+  {
+   "fra": 270,
+   "til": 34,
+   "gruppe": 228
+  },
+  {
+   "fra": 275,
+   "til": 34,
+   "gruppe": 228
+  },
+  {
+   "fra": 277,
+   "til": 34,
+   "gruppe": 228
+  },
+  {
+   "fra": 290,
+   "til": 34,
+   "gruppe": 228
+  },
+  {
+   "fra": 91,
+   "til": 183,
+   "gruppe": 230
+  },
+  {
+   "fra": 327,
+   "til": 19,
+   "gruppe": 237
+  },
+  {
+   "fra": 342,
+   "til": 19,
+   "gruppe": 238
+  },
+  {
+   "fra": 243,
+   "til": 14,
+   "gruppe": 245
+  },
+  {
+   "fra": 365,
+   "til": 201,
+   "gruppe": 255
+  },
+  {
+   "fra": 376,
+   "til": 201,
+   "gruppe": 255
+  },
+  {
+   "fra": 366,
+   "til": 202,
+   "gruppe": 256
+  },
+  {
+   "fra": 293,
+   "til": 39,
+   "gruppe": 265
+  },
+  {
+   "fra": 299,
+   "til": 39,
+   "gruppe": 265
+  },
+  {
+   "fra": 418,
+   "til": 419,
+   "gruppe": 268
+  },
+  {
+   "fra": 424,
+   "til": 419,
+   "gruppe": 268
+  },
+  {
+   "fra": 430,
+   "til": 419,
+   "gruppe": 268
+  },
+  {
+   "fra": 350,
+   "til": 92,
+   "gruppe": 269
+  },
+  {
+   "fra": 345,
+   "til": 85,
+   "gruppe": 270
+  },
+  {
+   "fra": 369,
+   "til": 171,
+   "gruppe": 271
+  },
+  {
+   "fra": 238,
+   "til": 12,
+   "gruppe": 272
+  },
+  {
+   "fra": 244,
+   "til": 12,
+   "gruppe": 272
+  },
+  {
+   "fra": 276,
+   "til": 55,
+   "gruppe": 278
+  },
+  {
+   "fra": 278,
+   "til": 55,
+   "gruppe": 278
+  },
+  {
+   "fra": 379,
+   "til": 218,
+   "gruppe": 282
+  },
+  {
+   "fra": 231,
+   "til": 23,
+   "gruppe": 286
+  },
+  {
+   "fra": 397,
+   "til": 184,
+   "gruppe": 292
+  },
+  {
+   "fra": 402,
+   "til": 184,
+   "gruppe": 292
+  },
+  {
+   "fra": 422,
+   "til": 426,
+   "gruppe": 293
+  },
+  {
+   "fra": 294,
+   "til": 56,
+   "gruppe": 299
+  },
+  {
+   "fra": 301,
+   "til": 56,
+   "gruppe": 299
+  },
+  {
+   "fra": 64,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 282,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 309,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 310,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 405,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 413,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 414,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 417,
+   "til": 5,
+   "gruppe": 306
+  },
+  {
+   "fra": 398,
+   "til": 185,
+   "gruppe": 309
+  },
+  {
+   "fra": 394,
+   "til": 179,
+   "gruppe": "S1"
+  },
+  {
+   "fra": 400,
+   "til": 179,
+   "gruppe": "S1"
+  },
+  {
+   "fra": 237,
+   "til": 84,
+   "gruppe": "S2"
+  },
+  {
+   "fra": 406,
+   "til": 146,
+   "gruppe": "S3"
+  },
+  {
+   "fra": 393,
+   "til": 213,
+   "gruppe": "S4"
+  },
+  {
+   "fra": 234,
+   "til": 25,
+   "gruppe": "S5"
+  },
+  {
+   "fra": 318,
+   "til": 115,
+   "gruppe": "S6"
+  },
+  {
+   "fra": 330,
+   "til": 115,
+   "gruppe": "S6"
+  },
+  {
+   "fra": 384,
+   "til": 226,
+   "gruppe": "S7"
+  },
+  {
+   "fra": 423,
+   "til": 421,
+   "gruppe": "S8"
+  },
+  {
+   "fra": 427,
+   "til": 198,
+   "gruppe": "S9"
+  },
+  {
+   "fra": 124,
+   "til": 263,
+   "gruppe": "S10"
+  },
+  {
+   "fra": 343,
+   "til": 144,
+   "gruppe": "S11"
+  },
+  {
+   "fra": 295,
+   "til": 60,
+   "gruppe": "S12"
+  },
+  {
+   "fra": 302,
+   "til": 60,
+   "gruppe": "S12"
+  },
+  {
+   "fra": 336,
+   "til": 136,
+   "gruppe": "S13"
+  },
+  {
+   "fra": 252,
+   "til": 79,
+   "gruppe": "S14"
+  },
+  {
+   "fra": 409,
+   "til": 160,
+   "gruppe": "S15"
+  },
+  {
+   "fra": 312,
+   "til": 10,
+   "gruppe": "S16"
+  },
+  {
+   "fra": 9,
+   "til": 45,
+   "gruppe": "S17"
+  },
+  {
+   "fra": 246,
+   "til": 45,
+   "gruppe": "S17"
+  },
+  {
+   "fra": 248,
+   "til": 45,
+   "gruppe": "S17"
+  },
+  {
+   "fra": 358,
+   "til": 166,
+   "gruppe": "S18"
+  },
+  {
+   "fra": 264,
+   "til": 32,
+   "gruppe": "S19"
+  },
+  {
+   "fra": 308,
+   "til": 8,
+   "gruppe": "S21"
+  },
+  {
+   "fra": 319,
+   "til": 116,
+   "gruppe": "S22"
+  },
+  {
+   "fra": 410,
+   "til": 148,
+   "gruppe": "S23"
+  },
+  {
+   "fra": 380,
+   "til": 217,
+   "gruppe": "S26"
+  },
+  {
+   "fra": 303,
+   "til": 67,
+   "gruppe": "S27"
+  },
+  {
+   "fra": 361,
+   "til": 168,
+   "gruppe": "S28"
+  },
+  {
+   "fra": 306,
+   "til": 1,
+   "gruppe": "S31"
+  },
+  {
+   "fra": 177,
+   "til": 225,
+   "gruppe": "S33"
+  },
+  {
+   "fra": 401,
+   "til": 193,
+   "gruppe": "S35"
+  },
+  {
+   "fra": 396,
+   "til": 183,
+   "gruppe": "S36"
+  },
+  {
+   "fra": 355,
+   "til": 169,
+   "gruppe": "S37"
+  },
+  {
+   "fra": 233,
+   "til": 19,
+   "gruppe": "S39"
+  },
+  {
+   "fra": 271,
+   "til": 38,
+   "gruppe": "S40"
+  },
+  {
+   "fra": 279,
+   "til": 38,
+   "gruppe": "S40"
+  },
+  {
+   "fra": 35,
+   "til": 30,
+   "gruppe": "S41"
+  },
+  {
+   "fra": 259,
+   "til": 30,
+   "gruppe": "S41"
+  },
+  {
+   "fra": 272,
+   "til": 40,
+   "gruppe": "S42"
+  },
+  {
+   "fra": 333,
+   "til": 135,
+   "gruppe": "S43"
+  },
+  {
+   "fra": 260,
+   "til": 31,
+   "gruppe": "S45"
+  },
+  {
+   "fra": 385,
+   "til": 218,
+   "gruppe": "S46"
+  },
+  {
+   "fra": 370,
+   "til": 203,
+   "gruppe": "S47"
+  },
+  {
+   "fra": 371,
+   "til": 203,
+   "gruppe": "S47"
+  },
+  {
+   "fra": 229,
+   "til": 175,
+   "gruppe": "S48"
+  },
+  {
+   "fra": 390,
+   "til": 175,
+   "gruppe": "S48"
+  },
+  {
+   "fra": 292,
+   "til": 59,
+   "gruppe": "S49"
+  },
+  {
+   "fra": 280,
+   "til": 56,
+   "gruppe": "S50"
+  },
+  {
+   "fra": 287,
+   "til": 76,
+   "gruppe": "S51"
+  },
+  {
+   "fra": 262,
+   "til": 106,
+   "gruppe": "S34"
+  },
+  {
+   "fra": 323,
+   "til": 106,
+   "gruppe": "S34"
+  },
+  {
+   "fra": 317,
+   "til": 96,
+   "gruppe": "S38"
+  },
+  {
+   "fra": 304,
+   "til": 125,
+   "gruppe": "S44"
+  },
+  {
+   "fra": 305,
+   "til": 125,
+   "gruppe": "S44"
+  }
+ ],
+ "kopier": [
+  {
+   "relation": 2655,
+   "til": 162,
+   "citat": "Aakær og Dybvad (1802 Medejer, 1816-1836 Eneejer)",
+   "gruppe": 2
+  },
+  {
+   "relation": 663,
+   "til": 146,
+   "citat": "Altenhof med Aschau og Hoffnungsthal",
+   "gruppe": 5
+  },
+  {
+   "relation": 663,
+   "til": 148,
+   "citat": "Altenhof med Aschau og Hoffnungsthal",
+   "gruppe": 5
+  },
+  {
+   "relation": 871,
+   "til": "ny:Bøgskov",
+   "citat": "Ballegaard og Bøgskov",
+   "gruppe": 11
+  },
+  {
+   "relation": 2633,
+   "til": "ny:Bøgskov",
+   "citat": "Ballegaard og Bøgskov i Sundeved",
+   "gruppe": 12
+  },
+  {
+   "relation": 2551,
+   "til": 133,
+   "citat": "Borghorst og Wittmold (1716)",
+   "gruppe": 31
+  },
+  {
+   "relation": 726,
+   "til": "ny:G32:Sølyst",
+   "citat": "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard",
+   "gruppe": 32
+  },
+  {
+   "relation": 726,
+   "til": "ny:G32:Egneborg",
+   "citat": "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard",
+   "gruppe": 32
+  },
+  {
+   "relation": 726,
+   "til": "ny:G32:Høbbet",
+   "citat": "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard",
+   "gruppe": 32
+  },
+  {
+   "relation": 726,
+   "til": "ny:G32:Brændegaard",
+   "citat": "Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard",
+   "gruppe": 32
+  },
+  {
+   "relation": 724,
+   "til": 367,
+   "citat": "Christianssæde med Pederstrup, Aalstrup og Frihedsminde",
+   "gruppe": 48
+  },
+  {
+   "relation": 724,
+   "til": "ny:Aalstrup",
+   "citat": "Christianssæde med Pederstrup, Aalstrup og Frihedsminde",
+   "gruppe": 48
+  },
+  {
+   "relation": 724,
+   "til": "ny:G48:Frihedsminde",
+   "citat": "Christianssæde med Pederstrup, Aalstrup og Frihedsminde",
+   "gruppe": 48
+  },
+  {
+   "relation": 2560,
+   "til": 139,
+   "citat": "Eskær, Astrup og Skivehus i Nørre H. (1735-50)",
+   "gruppe": 78
+  },
+  {
+   "relation": 2560,
+   "til": 138,
+   "citat": "Eskær, Astrup og Skivehus i Nørre H. (1735-50)",
+   "gruppe": 78
+  },
+  {
+   "relation": 2636,
+   "til": 182,
+   "citat": "Fideikommisgodserne Varste-Polle og Koppel",
+   "gruppe": 86
+  },
+  {
+   "relation": 2618,
+   "til": 216,
+   "citat": "Frugården og Vänersnäs (V. Vrams S.) (1845)",
+   "gruppe": 97
+  },
+  {
+   "relation": 2432,
+   "til": "ny:G100:Kaden",
+   "citat": "Gaarz og Kaden (arvekrav 1528, trætte med Hr. Iven Reventlow)",
+   "gruppe": 100
+  },
+  {
+   "relation": 2468,
+   "til": 30,
+   "citat": "Gram og Steensgaard (Steensgaard solgt 1493 til Otto Emmiksen; Gram forskrevet 1511 til hustruen)",
+   "gruppe": 119
+  },
+  {
+   "relation": 2614,
+   "til": 163,
+   "citat": "Grevskaberne Christianssæde og Reventlow (1827)",
+   "gruppe": 121
+  },
+  {
+   "relation": 2620,
+   "til": 170,
+   "citat": "Grevskaberne Reventlow og Christianssæde (1851)",
+   "gruppe": 122
+  },
+  {
+   "relation": 2631,
+   "til": 170,
+   "citat": "til Grevskaberne Reventlow og Christianssæde",
+   "gruppe": 122
+  },
+  {
+   "relation": 2548,
+   "til": 126,
+   "citat": "Hohenfelde og Oregaard (Skovby H.)",
+   "gruppe": 137
+  },
+  {
+   "relation": 2406,
+   "til": "ny:G141:Barkau",
+   "citat": "Honnigsee og Barkau (Barkau Sogn, holdt til tro Haand for Preetz Kloster fra 1445)",
+   "gruppe": 141
+  },
+  {
+   "relation": 2661,
+   "til": 150,
+   "citat": "Jersbek og Stegen ved Oldesloe (1840)",
+   "gruppe": 151
+  },
+  {
+   "relation": 737,
+   "til": "ny:G167:Gross-Koppel",
+   "citat": "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof",
+   "gruppe": 167
+  },
+  {
+   "relation": 737,
+   "til": "ny:G167:Klein‑Koppel",
+   "citat": "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof",
+   "gruppe": 167
+  },
+  {
+   "relation": 737,
+   "til": "ny:G167:Etelsen",
+   "citat": "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof",
+   "gruppe": 167
+  },
+  {
+   "relation": 737,
+   "til": "ny:G167:Embsen",
+   "citat": "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof",
+   "gruppe": 167
+  },
+  {
+   "relation": 737,
+   "til": "ny:G167:Ruschbaden",
+   "citat": "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof",
+   "gruppe": 167
+  },
+  {
+   "relation": 737,
+   "til": "ny:G167:Nesehof",
+   "citat": "Koppel med Gross- og Klein‑Koppel, Etelsen, Embsen, Ruschbaden og Nesehof",
+   "gruppe": 167
+  },
+  {
+   "relation": 229,
+   "til": 316,
+   "citat": "Lundsgaard med Filipsborg",
+   "gruppe": 189
+  },
+  {
+   "relation": 505,
+   "til": "ny:G209:Bovenau",
+   "citat": "Osterrade med Bovenau",
+   "gruppe": 209
+  },
+  {
+   "relation": 2561,
+   "til": 141,
+   "citat": "Osterrade og Kluvensiek (1753)",
+   "gruppe": 210
+  },
+  {
+   "relation": 2593,
+   "til": "ny:G213:Skjelstofte",
+   "citat": "Pederstrup med Skjelstofte (1725)",
+   "gruppe": 213
+  },
+  {
+   "relation": 765,
+   "til": "ny:G217:Polle II",
+   "citat": "Polle I og II",
+   "gruppe": 217
+  },
+  {
+   "relation": 2567,
+   "til": 263,
+   "citat": "Rantzau og Colmar (1732)",
+   "gruppe": 222
+  },
+  {
+   "relation": 2665,
+   "til": 153,
+   "citat": "Raubart, Starzeddel og Vettersfelde (1853-75)",
+   "gruppe": 225
+  },
+  {
+   "relation": 2665,
+   "til": 154,
+   "citat": "Raubart, Starzeddel og Vettersfelde (1853-75)",
+   "gruppe": 225
+  },
+  {
+   "relation": 314,
+   "til": 349,
+   "citat": "Rudbjerggaard med Fredsholm",
+   "gruppe": 230
+  },
+  {
+   "relation": 2564,
+   "til": 128,
+   "citat": "Schmoel og Hohenfelde (1701)",
+   "gruppe": 238
+  },
+  {
+   "relation": 2580,
+   "til": "ny:G247:Gieschenhagen",
+   "citat": "Segeberg Kalkbjerg med Gieschenhagen (1673–84)",
+   "gruppe": 247
+  },
+  {
+   "relation": 2613,
+   "til": 202,
+   "citat": "Stamhusene Frisenvold (vundet 1762 ved Højesteretsdom) og Krenkerup",
+   "gruppe": 255
+  },
+  {
+   "relation": 2595,
+   "til": "ny:Aalstrup",
+   "citat": "Taastrup og Aalstrup (1728)",
+   "gruppe": 271
+  },
+  {
+   "relation": 2616,
+   "til": 219,
+   "citat": "Trulstorp og Ugerup (Köpinge S.) (1865)",
+   "gruppe": 282
+  },
+  {
+   "relation": 194,
+   "til": 6,
+   "citat": "Wittenberg med Tresdorf",
+   "gruppe": 306
+  }
+ ],
+ "hoerer_under": [
+  {
+   "gaard": 189,
+   "majorat": 261,
+   "periode": "1722-1924",
+   "source": 1,
+   "citat": "til baroniet Brahetrolleborg (1875‑afløst 26. marts 1924), herefter til Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard (1924‑†)",
+   "gruppe": "H1"
+  },
+  {
+   "gaard": 171,
+   "majorat": 170,
+   "periode": "1729-1924",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "gruppe": "H2"
+  },
+  {
+   "gaard": 169,
+   "majorat": 374,
+   "periode": "1685-1924",
+   "source": 1,
+   "citat": "grevskabet Reventlow (3. okt. 1685‑†, oprettet af Sandbjerg (købt 1673) med Sottrup (købt 1674) og Snogbæk (købt 1674) (alle i Sottrup S., Nybøl H.))",
+   "gruppe": "H3"
+  },
+  {
+   "gaard": "ny:H4:Vallø",
+   "majorat": 196,
+   "periode": "1713-1730",
+   "source": 1,
+   "citat": "Vallø (Valløby Sogn, Bjæverskov Herred) 1713-1730 hovedsæde i grevskabet Vallø",
+   "gruppe": "H4"
+  },
+  {
+   "gaard": 166,
+   "majorat": 201,
+   "periode": "1731-",
+   "source": 1,
+   "citat": "stamhuset Frisenvold (1731‑†, oprettet af Frisenvold (Ørum S., Galten H.), Kalø (Bregnet S., Øster Lisbjerg H.) og Løjstrup (Laurbjerg S., Galten H.))",
+   "gruppe": "H5"
+  },
+  {
+   "gaard": 210,
+   "majorat": 202,
+   "periode": "1736-",
+   "source": 1,
+   "citat": "stamhuset Krenkerup (1736‑†, oprettet af Krenkerup (Radsted S., Musse H.), Rosenlund (Toreby S., Musse H.) og Nørregaard (Slemminge S., Musse H.))",
+   "gruppe": "H7"
+  },
+  {
+   "gaard": 368,
+   "majorat": 170,
+   "periode": "1729-1924",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "gruppe": "fast"
+  },
+  {
+   "gaard": 367,
+   "majorat": 170,
+   "periode": "1729-1924",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "gruppe": "fast"
+  },
+  {
+   "gaard": "ny:Aalstrup",
+   "majorat": 170,
+   "periode": "1729-1924",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "gruppe": "fast"
+  },
+  {
+   "gaard": 167,
+   "majorat": 201,
+   "periode": "1731-",
+   "source": 1,
+   "citat": "stamhuset Frisenvold (1731‑†, oprettet af Frisenvold (Ørum S., Galten H.), Kalø (Bregnet S., Øster Lisbjerg H.) og Løjstrup (Laurbjerg S., Galten H.))",
+   "gruppe": "fast"
+  },
+  {
+   "gaard": 359,
+   "majorat": 201,
+   "periode": "1731-",
+   "source": 1,
+   "citat": "stamhuset Frisenvold (1731‑†, oprettet af Frisenvold (Ørum S., Galten H.), Kalø (Bregnet S., Øster Lisbjerg H.) og Løjstrup (Laurbjerg S., Galten H.))",
+   "gruppe": "fast"
+  },
+  {
+   "gaard": 204,
+   "majorat": 201,
+   "periode": "1744-",
+   "source": 1,
+   "citat": "Brusgaard (1744‑†, lagt under Frisenvold) (Ølst S., Galten H.)",
+   "gruppe": "fast"
+  }
+ ],
+ "flyt": [
+  {
+   "relation": 3433,
+   "til": 189,
+   "gruppe": 14
+  },
+  {
+   "relation": 3434,
+   "til": 171,
+   "gruppe": 121
+  },
+  {
+   "relation": 3439,
+   "til": "ny:H4:Vallø",
+   "gruppe": "H4"
+  },
+  {
+   "relation": 487,
+   "til": 334,
+   "gruppe": "fast"
+  }
+ ],
+ "grundlag": {
+  "plan_forslag_sha256": "44bb1a0a6e8e5eb66eeb1bfda4e5c2eb199a0cfff0fdef6b9f63b23f461f702f",
+  "svar_sha256": "d94f0c7eba7955ec674a4ca22713a1b02c183355a5680564d603277415932e7a",
+  "faste_rettelser_sha256": "ff77889e07d0f9e628c11820cfcbfa2bd9eec2e0b643bb426dac5b17bcaa0bbd"
+ }
+}

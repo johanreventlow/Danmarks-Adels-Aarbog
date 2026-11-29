@@ -43,8 +43,14 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
   personsiden (et direkte link virker), mens redaktionen ser den. Den kan ikke lægges sammen, være mål for en kopi eller
   flytning, eller indgå i »hører under« — databasen afviser det (`ESTATE_IKKE_GODS`).
 - **Afgørelsesarket** er et lokalt, interaktivt HTML-ark (valg i arket, autosave, eksport af svar-JSON);
-  `tools/godser-471/forslag.py --flet` bygger planen fail-closed. Planens og svarfilens sha256 noteres her, når
-  projektejeren har svaret.
+  `tools/godser-471/forslag.py --flet` bygger planen fail-closed. **Godkendt af projektejeren 2026-11-29:**
+  `tools/godser-471/plan.json` sha256 `725cb75a5ffa0f8f3de901a274a257b8f14b1969c706be1f510cb9b1c3de419a` (låst som
+  `PLAN_GODKENDT_SHA256` i `R/godser-fase1.R`), bygget af svarfilen `tools/godser-471/svar.json` (sha256
+  `d94f0c7e…932e7a`, 110 svar), forslaget `plan.forslag.json` (`44bb1a0a…1f702f`) og `faste-rettelser.json`
+  (`ff77889e…aa0bbd`: ejerforhold 487 til Gottesgabe ved Egernførde; 6 »hører under« for grevskabet Christianssæde og
+  stamhuset Frisenvold). Planen: 179 sammenlægninger, 20 nye gårde, 46 kopier, 251 navn/slags, 12 »hører under»,
+  4 flytninger; prøvekørt på en verificeret prod-kopi (ejerforhold 749 → 795, billeder 12 uændret, 0 relationer på
+  sammenlagte rækker, alle 316 berørte ejerforhold med citat).
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte

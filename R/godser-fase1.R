@@ -45,7 +45,7 @@ GODSER_REDAKTOER_UUID <- "ba4ce28d-42a0-48af-a47c-773c26934236" # samme som R/bi
 
 # Projektejerens godkendte plan. IKKE SAT endnu: planen findes først, når arket er besvaret. Sæt den til planfilens
 # sha256 (står i planens udskrift), når projektejeren har godkendt netop den fil.
-PLAN_GODKENDT_SHA256 <- NA_character_
+PLAN_GODKENDT_SHA256 <- "725cb75a5ffa0f8f3de901a274a257b8f14b1969c706be1f510cb9b1c3de419a"  # projektejeren godkendte planen 2026-11-29
 
 GODSER_OPS <- c("opret", "saet", "sammenlaeg", "kopier", "hoerer_under", "flyt")
 
