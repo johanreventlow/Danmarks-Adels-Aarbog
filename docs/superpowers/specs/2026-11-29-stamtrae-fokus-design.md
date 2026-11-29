@@ -80,6 +80,22 @@ I dag (kortlagt 29/11):
 
 Projektejeren valgte A (29/11), godkendte tryk-reglen og bad om langt tryk i Kolonner.
 
+## Afklaret efter gennemlæsning (builder-check 29/11)
+
+- **»Mig« findes på begge platforme:** mobil `meId` (AsyncStorage `daa_me_id`, sættes på personsiden og i Konto), web
+  `web/src/data/migLager.ts` (localStorage `daa_me_id`). Intet nyt »mig«-arbejde.
+- **To lokale nøgler:** én for seneste stamtræ-fokus (ét id) og én for »Senest set« (liste, højst 5). *(min afgørelse)*
+- **Fokus er fælles for visningerne** (mobil `focusId`, web URL'ens `fokus`). »Skift«, »Vis i stamtræ« og »Gør til
+  midte« går gennem samme vej som `setFocus` i dag: fokus = personen, Kolonners anker = personen, drill nulstilles,
+  Spor genbygges fra personen. Alle tre skriver til »Senest set« og til seneste stamtræ-fokus.
+- **Web, URL:** `fokus` i URL'en vinder; uden parameter bruges seneste stamtræ-fokus, så mig, så slægtens stamfader.
+  Historik som i dag (kortvalg push, sidelæns drift replace); ingen nye URL-parametre. *(min afgørelse)*
+- **Startkæden falder igennem**, når et gemt id ikke findes i den aktuelle model (fx en levende person efter
+  log-ud): seneste fokus → mig → `rootId` (første person uden forældre; findes altid, når modellen har personer).
+  *(min afgørelse)*
+- **Web-klikreglen** gælder kortene i stamtræet, ikke detaljepanelet, og er ens i smal og bred visning. *(min afgørelse)*
+- **Haptik:** `expo-haptics` bruges allerede i `tree.tsx`; ingen ny afhængighed.
+
 ## Overladt til den, der bygger
 
 - Visuelt udtryk for linjen og valget (genbrug mobilens `PersonPicker`-ark med `TastaturRamme`; web: eksisterende
