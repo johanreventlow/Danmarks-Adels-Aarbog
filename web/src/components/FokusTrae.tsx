@@ -13,7 +13,7 @@ import { traeTitel } from '@daa/core';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
-import { Avatar, BookmarkFlag } from './primitives';
+import { BookmarkFlag } from './primitives';
 import { erTekniskLinje } from '../data/lineage';
 import { kunIAeldreTekst } from '../data/kunIAeldre';
 
@@ -112,8 +112,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
             {r.foraeldre.map((p) => (
               <Link key={p.person.id} href={personHref(p.person.id)} onNavigate={() => onPick(p.person.id)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceGround, border: p.konf ? `1.5px dashed ${T.danger}` : `1px solid ${T.line}`, borderRadius: radius.card, padding: '10px 16px 10px 10px', textDecoration: 'none', color: T.ink }}>
-                <Avatar n={p.person.name} size={36} />
+                style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceGround, border: p.konf ? `1.5px dashed ${T.danger}` : `1px solid ${T.line}`, borderRadius: radius.card, padding: '10px 16px', textDecoration: 'none', color: T.ink }}>
                 <span style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{p.person.name}</span>
                   <span style={aarStil}>{[p.rolle, p.person.years].filter(Boolean).join(' · ')}</span>

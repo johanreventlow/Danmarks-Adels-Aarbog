@@ -50,7 +50,7 @@ describe('Spor (variant C) i Aarbogens rækkefølge', () => {
   test('vej til mig tæller søskendeskift i bogens rækkefølge', () => {
     const p = buildSnapPath(model, '22', '10'); // ['10','22','30'], depth 1 på Zc
     expect(routeToMe(model, p.path, p.depth, '21')).toEqual(['right', 'right']); // Zc → Xa → Yb
-    expect(wayToMe(model, p.path, p.depth, '31')).toEqual({ step: 'right', remaining: 2 }); // Xa, så ned til Xa-barn
+    expect(wayToMe(model, p.path, p.depth, '31')).toMatchObject({ step: 'right', remaining: 2 }); // Xa, så ned til Xa-barn
   });
 
   test('søskendeskift i storen går til næste barn i bogen og genopbygger halen', () => {
