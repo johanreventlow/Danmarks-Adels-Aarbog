@@ -529,6 +529,22 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 60. Titel ud af navnet — DATA i prod (2026-11-29)
+
+**Grundlag:** PR #521, spec `docs/superpowers/specs/2026-11-28-titel-ud-af-navn-design.md`, `docs/decisions.md`
+2026-11-28. Kørt via Supabase-MCP efter projektejerens udtrykkelige ja, **før** merge (ingen DDL; koden tåler begge
+rækkefølger). Runbookens krop (`docs/runbooks/2026-11-28-titel-ud-af-navn.sql`, mellem markørerne) med aktørlinjen
+erstattet af opslag på den ene `profiles.rolle='redaktion'`; prøve (ROLLBACK) 2026-11-28, skrivning 2026-11-29.
+
+- **Backup:** `~/.private/navnevisning/daa-prod-pre-titel-20261129104225.dump` (pg_dump -Fc, 21 MB, 0 fejllinjer).
+- **Ændringssæt 4866** »Titel ud af navnet (104 personer)« via `red_upsert_fakta` (ny påstand + afklaret konklusion,
+  fritekst-kilde »Udskilt af navnet i bogen …«; de gamle navne-påstande bevaret): 139 kandidater; 104 skrevet (navn
+  104, titel 103 — én havde samme titel i forvejen — fødenavn 104). Ikke skrevet (35, titlen står stadig i navnet):
+  16 »til <gods>«, 8 komma, 6 rigsfriherre/fürst/hertug/prins, 5 titel først/sidst — `~/.private/titel/redaktoerliste-titel.txt`.
+- **Efter:** 0 af de 104 har et titelord i `visning_navn`; alle har `visning_titel`; 1 levende ramt, anon ser 0
+  levendes fakta (103 fødenavne synlige for anon); security advisors som før (ingen nye).
+- **Fortryd:** `red_fortryd_change_set(4866)`.
+
 ## 59. Køn for ingifte og skilsmissedatoer — DATA i prod (2026-11-27)
 
 **Grundlag:** PR #514 (personsidens statuslinje og skilsmisse), spec `docs/superpowers/specs/2026-11-27-personside-navnevisning-design.md`,
