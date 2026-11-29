@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -57,9 +57,9 @@ vi.mock('../data/bookmarks', () => ({
   }),
 }));
 vi.mock('../components/TreeView', () => ({
-  TreeView: ({ search }: { search: { linjeList: { linje: string; navn: string | null }[] } }) => {
+  TreeView: ({ search, focusId }: { search: { linjeList: { linje: string; navn: string | null }[] }; focusId: string | null }) => {
     mocks.treeSearch = search;
-    return <div>Stamtræ</div>;
+    return <div data-fokus={focusId ?? ''}>Stamtræ</div>;
   },
 }));
 vi.mock('../components/PersonSide', () => ({
@@ -309,4 +309,78 @@ test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets na
   fireEvent.submit(screen.getByRole('dialog'));
   await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(document.title).toBe('Danmarks Adels Aarbog'));
+});
+
+// ── Stamtræets fokus (plan 2026-11-29-stamtrae-fokus, Task 4) ──────────────────────────────────────────────────────
+describe('stamtræets fokus', () => {
+  // 1 → 2 → 3, 2 → 4: det gamle gæt (»flest børn med forælder«) var 2; slægtens stamfader er 1.
+  const P = (id: string) => ({ id, name: `Person ${id}`, born: null, died: 1900, years: '', title: '', bio: '', privat: false });
+  const fire = (canon: Record<string, string> = {}) => ({
+    ...buildModel({
+      persons: ['1', '2', '3', '4'].map(P),
+      unions: [{ id: 'u1', p1: '1', p2: null, p2_name: null, year: null }, { id: 'u2', p1: '2', p2: null, p2_name: null, year: null }],
+      parentChild: [{ child: '2', parent: '1', union: 'u1' }, { child: '3', parent: '2', union: 'u2' }, { child: '4', parent: '2', union: 'u2' }],
+    }),
+    canonicalIdById: canon,
+    loadGeo: () => new Promise(() => {}),
+  });
+  const traeFokus = (c: HTMLElement) => c.querySelector('[data-fokus]')?.getAttribute('data-fokus');
+  beforeEach(() => {
+    window.localStorage.clear();
+    mocks.fetchPersonDetail.mockResolvedValue({ bio: 'B', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
+    mocks.loadModel.mockResolvedValue(fire());
+  });
+
+  test('personsiden flytter ikke stamtræets fokus', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container, rerender } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    window.history.replaceState({}, '', '/person/4');
+    rerender(<Folgesvend />);
+    await screen.findByText(/Personside 4/);
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    rerender(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+  });
+
+  test('kold start uden noget gemt: mig, ellers slægtens stamfader', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const r1 = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(r1.container)).toBe('1'));
+    r1.unmount();
+    window.localStorage.clear();
+    window.localStorage.setItem('daa_me_id', '4');
+    const r2 = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(r2.container)).toBe('4'));
+  });
+
+  test('fokus i adressen vinder over det gemte', async () => {
+    window.localStorage.setItem('daa_trae_fokus', '4');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+  });
+
+  test('ukendt id i adressen: startkæden (ikke det gamle gæt) og adressen uden fokus', async () => {
+    window.localStorage.setItem('daa_trae_fokus', '4');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=999');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae', { replace: true });
+  });
+
+  test('gemt alias-id giver kanonisk fokus', async () => {
+    mocks.loadModel.mockResolvedValue(fire({ a4: '4' }));
+    window.localStorage.setItem('daa_trae_fokus', 'a4');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+  });
+
+  test('en vist personside noteres i »Senest set«', async () => {
+    window.history.replaceState({}, '', '/person/4');
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 4/);
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('4'));
+  });
 });
