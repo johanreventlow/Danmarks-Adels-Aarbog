@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useStore } from '../../store/useStore';
 import { Colors } from '../../theme/tokens';
 import { Body, Mono, Serif } from '../Typography';
+import { TastaturRamme } from '../TastaturRamme';
 import { pickerSheetStyles } from './pickerSheetStyles';
 
 export function EntitetPicker({ type, onValg, onClose }: {
@@ -22,12 +23,13 @@ export function EntitetPicker({ type, onValg, onClose }: {
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <TastaturRamme>
       <Pressable style={pickerSheetStyles.backdrop} onPress={onClose} />
       <View style={pickerSheetStyles.sheet}>
         <Serif size={20} style={{ marginBottom: 10 }}>{type === 'organisation' ? 'Vælg organisation' : 'Vælg gods'}</Serif>
         <TextInput style={pickerSheetStyles.input} placeholder="Søg…" placeholderTextColor={Colors.inkMuted}
           value={query} onChangeText={setQuery} autoFocus />
-        <ScrollView style={{ maxHeight: 320 }}>
+        <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
           {liste.length === 0 ? <Body color={Colors.inkMuted} style={{ padding: 12 }}>Ingen.</Body> : null}
           {liste.map((x) => (
             <Pressable key={x.id} style={pickerSheetStyles.row}
@@ -38,6 +40,7 @@ export function EntitetPicker({ type, onValg, onClose }: {
           ))}
         </ScrollView>
       </View>
+      </TastaturRamme>
     </Modal>
   );
 }

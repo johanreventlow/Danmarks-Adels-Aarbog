@@ -9,6 +9,7 @@ import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 import type { MedieKoe } from '../../../data/redaktionRead';
 import { useMediaAndThumbUris } from '../../../lib/media';
+import { listeBundMargen, useTastaturHoejde } from '../../../hooks/useTastaturHoejde';
 
 type Row = { id: string; titel: string; under: string; koeer?: MedieKoe[]; uploadStatus?: string; mimeType?: string };
 const TITLER: Record<string, string> = {
@@ -19,6 +20,7 @@ const TITLER: Record<string, string> = {
 const HAR_MATERIALE = new Set(['gods', 'vaaben']);
 
 export default function EntitetListe() {
+  const bundMargen = listeBundMargen(16, useTastaturHoejde());
   const { type } = useLocalSearchParams<{ type: string }>();
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
@@ -75,7 +77,7 @@ export default function EntitetListe() {
           </Pressable>;
         })}
       </ScrollView> : null}
-      <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: bundMargen }} keyboardShouldPersistTaps="handled">
         {/* gods/vaaben: tappbar → minimal materiale-skærm (Slice 0h). Øvrige typer har stadig
             ingen detail-editor (D1). Konstant for hele listen — beregnes én gang, ikke pr. række. */}
         {filtered.length === 0 ? (

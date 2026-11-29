@@ -5,6 +5,7 @@ import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-n
 import { compareDanish } from '@daa/core';
 import { useStore } from '../store/useStore';
 import { Border, Colors, Fonts, Radius } from '../theme/tokens';
+import { TastaturRamme } from './TastaturRamme';
 import { BtnLabel, Mono, Serif } from './Typography';
 
 export function PersonPicker({
@@ -37,6 +38,7 @@ export function PersonPicker({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <TastaturRamme>
       <View style={styles.backdrop}>
         <Pressable style={{ flex: 1 }} onPress={onClose} />
         <View style={styles.sheet}>
@@ -79,6 +81,7 @@ export function PersonPicker({
           />
         </View>
       </View>
+      </TastaturRamme>
     </Modal>
   );
 }
