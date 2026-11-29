@@ -34,6 +34,10 @@ const persons: AppPerson[] = [
   p('komtesseP', 'kvinde', 'Komtesse'), p('rigsgreveP', 'mand', 'Rigsgreve'),
   p('komtesseQ', 'kvinde', 'Komtesse'), p('rigsgreveQ', 'mand', 'Rigsgreve'),
   p('fodtFriherreinde', 'kvinde', 'Friherreinde'),
+  // Person 526-mønstret: født friherreinde, gift tre gange; første mand uden titel
+  p('tre', 'kvinde', 'Friherreinde'), p('treU', 'mand'),
+  // Person 409-mønstret: samme greve fra to udgaver uden samme_som (to rækker, samme leveår)
+  { ...p('dobbelt', 'kvinde', 'Komtesse') }, { ...p('greveA', 'mand', 'Greve'), born: 1864, died: 1906 }, { ...p('greveB', 'mand', 'Greve'), born: 1864, died: 1906 },
 ];
 
 const unions = [
@@ -51,13 +55,18 @@ const unions = [
   { id: 'f12', p1: 'greveT', p2: 'grevindeT', p2_name: null, year: null },
   { id: 'f13', p1: 'rigsgreveP', p2: 'komtesseP', p2_name: null, year: null },
   { id: 'f14', p1: 'rigsgreveQ', p2: 'komtesseQ', p2_name: null, year: null },
+  { id: 'f15', p1: 'treU', p2: 'tre', p2_name: null, year: null },
+  { id: 'f16', p1: 'greveAnden', p2: 'tre', p2_name: null, year: null },
+  { id: 'f17', p1: 'greveV', p2: 'tre', p2_name: null, year: null },
+  { id: 'f18', p1: 'greveA', p2: 'dobbelt', p2_name: null, year: null },
+  { id: 'f19', p1: 'greveB', p2: 'dobbelt', p2_name: null, year: null },
 ];
 
 const lineage: Lineage = {
   byPerson: {
     v44: [k5], iv1: [k4], datter: [k5], friherre: [k7], utitlet: [k5], stifter: [k5],
     lensgreveV: [k5], greveIV: [k4], greveV: [k5], lensgreveV2: [k5], greveAnden: [k7],
-    greveE: [k5], greveR: [k5], greveT: [k5], komtesseP: [k5], komtesseQ: [k5], fodtGift: [k5], egenRet: [k5], greveV3: [k5], egenRet2: [k5], friherreF: [k7], fodtFriherreinde: [k7], mandUdenLinje: ['legacy-source:1:V'],
+    greveE: [k5], greveR: [k5], greveT: [k5], komtesseP: [k5], komtesseQ: [k5], fodtGift: [k5], egenRet: [k5], greveV3: [k5], egenRet2: [k5], friherreF: [k7], fodtFriherreinde: [k7], tre: [k5], dobbelt: [k5], greveA: [k5], greveB: [k5], mandUdenLinje: ['legacy-source:1:V'],
   },
   list: [
     { linje: k4, count: 1, headId: '298', navn: 'IV' },
@@ -111,8 +120,14 @@ describe('byggStatuslinje', () => {
     expect(byggStatuslinje({ ...m, skilsmisser: null }, 'beke', null)).toBe('Komtesse');
     expect(byggStatuslinje({ ...m, skilsmisser: undefined }, 'beke', null)).toBe('Komtesse');
   });
-  it('flere ægteskaber: højeste rang vinder', () => {
-    expect(byggStatuslinje(m, 'k', null)).toBe('Gift lensgrevinde af Reventlow');
+  it('flere ægteskaber: alle med bogens ordenstal (projektejeren 29/11)', () => {
+    expect(byggStatuslinje(m, 'k', null)).toBe('Gift 1° grevinde af Reventlow, 2° lensgrevinde af Reventlow');
+  });
+  it('samme mand fra to udgaver (samme leveår) er ét ægteskab uden ordenstal', () => {
+    expect(byggStatuslinje(m, 'dobbelt', null)).toBe('Komtesse af Reventlow, gift grevinde af Reventlow');
+  });
+  it('et ægteskab uden titel beholder sit nummer, men vises ikke', () => {
+    expect(byggStatuslinje(m, 'tre', null)).toBe('Friherreinde af Reventlow, gift 2° grevinde Reventlow, 3° grevinde af Reventlow');
   });
   it('en skilt lensgreve tæller ikke; den gældende greve gør', () => {
     const mSkilt: Model = { ...m, skilsmisser: { '5': { dateMin: null, dateMax: null } } };

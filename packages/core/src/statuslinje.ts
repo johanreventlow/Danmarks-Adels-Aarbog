@@ -1,7 +1,7 @@
 // Personsidens statuslinje og træets titelord (spec 2026-11-27, »Statuslinjen — regel«). Rene visningsregler:
-//   [hof-/rangtitel], [egen adelstitel][ partikel-adelsnavn][, gift <feminin mandstitel> <mandens navnedel (adelsnavn/slægtsnavn/fødenavn)>]
+//   [hof-/rangtitel], [egen adelstitel][ partikel-adelsnavn][, gift [1° ]<feminin mandstitel> <mandens navnedel (adelsnavn/slægtsnavn/fødenavn)>[, 2° …]]
 // Anti-mål: aldrig en titel personen ikke havde. Ved tvivl (ukendt skilsmisse, ukendt navn) vises mindre.
-import { adelsRang, erAdelsTitel, feminiserTitel } from './adelsTitler';
+import { erAdelsTitel, feminiserTitel } from './adelsTitler';
 import { personensAdelsnavn } from './adelsnavn';
 import { erTekniskLinje } from './lineage';
 import { parSkilsmisse } from './skilsmisse';
@@ -48,21 +48,35 @@ function navnedel(model: Model, id: string, medSlaegtsnavn = true): string | nul
   return model.foedenavne?.[id]?.trim() || null;
 }
 
-/** Gift-delen (»gift grevinde af Reventlow«): højeste ægteskabstitel blandt ikke-opløste ægteskaber. */
-function giftDel(model: Model, id: string): string | null {
-  if (model.byId[id]?.koen !== 'kvinde') return null;
-  let bedst: { rang: number; tekst: string } | null = null;
-  for (const h of aegtefaelleIder(model, id)) {
-    if (parSkilsmisse(model, id, h) !== null) continue; // skilt eller ukendt → ingen titel (fail-closed)
+/**
+ * Gift-delen (»gift grevinde af Reventlow«): alle ikke-opløste ægteskaber med en titel. Flere vises med bogens
+ * ordenstal, »gift 1° grevinde Friis, 2° grevinde Holstein« (projektejeren 29/11; afløser »højeste rang vinder«).
+ */
+function giftDele(model: Model, id: string): string[] {
+  if (model.byId[id]?.koen !== 'kvinde') return [];
+  const dele: { nr: number; tekst: string }[] = [];
+  // Ordenstallet er pladsen i unionernes orden (family_id stigende, som loaderne bygger dem); også ægteskaber uden titel
+  // eller med skilsmisse tæller med. Målt 29/11 som anon: hos alle 60 personer med flere ægteskaber og
+  // `family_member.ordinal` følger family_id-ordenen ordinal (18 har intet ordinal; ordinal når ikke modellen).
+  // Samme mand fra to udgaver uden samme_som-kobling (person 409: to rækker for én greve, * 1864 † 1906) står som to
+  // ægtefæller i modellen. Samme fødsels- og dødsår = samme mand: ét ægteskab, ét ordenstal (ved tvivl vises mindre).
+  const samme = (a: string, b: string) => {
+    const pa = model.byId[a], pb = model.byId[b];
+    return !!pa && !!pb && pa.born != null && pa.born === pb.born && pa.died === pb.died;
+  };
+  const maend: string[] = [];
+  for (const h of aegtefaelleIder(model, id)) if (!maend.some((x) => samme(x, h))) maend.push(h);
+  maend.forEach((h, i) => {
+    if (parSkilsmisse(model, id, h) !== null) return; // skilt eller ukendt → ingen titel (fail-closed)
     const mt = model.byId[h]?.title?.trim();
     const fem = mt && erAdelsTitel(mt) ? feminiserTitel(mt) : null;
-    if (!fem) continue;
+    if (!fem) return;
     const navn = navnedel(model, h);
-    if (!navn) continue;
-    const rang = adelsRang(mt);
-    if (!bedst || rang > bedst.rang) bedst = { rang, tekst: `gift ${fem.toLowerCase()} ${navn}` };
-  }
-  return bedst?.tekst ?? null;
+    if (!navn) return;
+    dele.push({ nr: i + 1, tekst: `${fem.toLowerCase()} ${navn}` });
+  });
+  if (dele.length <= 1) return dele.map((d) => `gift ${d.tekst}`);
+  return [`gift ${dele.map((d) => `${d.nr}° ${d.tekst}`).join(', ')}`];
 }
 
 /**
@@ -84,7 +98,7 @@ export function byggStatuslinje(model: Model, id: string, hofKilder: readonly st
     egenDel = adelsnavn ? `${egen.toLowerCase()} ${adelsnavn}` : egen.toLowerCase();
     dele.push(egenDel);
   }
-  const gift = giftDel(model, id);
+  const [gift] = giftDele(model, id);
   // »Grevinde af Reventlow, gift grevinde af Reventlow« siger intet nyt: gift-delen udelades, når den gentager egen del.
   if (gift && gift !== `gift ${egenDel}`) dele.push(gift);
   return dele.length ? stort(dele.join(', ')) : null;
