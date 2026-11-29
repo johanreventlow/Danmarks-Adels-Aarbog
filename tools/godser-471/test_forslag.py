@@ -969,6 +969,22 @@ def _tilfaeldige_valg(p, n, frø=0):
             if pid[0] == "G" and rng.random() < 0.05:
                 v[pid] = {"svar": "ikke"}
                 continue
+            if pid[0] == "G" and len(p["poster"][pid]["medlemmer"]) > 1 and rng.random() < 0.15:
+                ov = p["poster"][pid]["overlever"]
+                r = {}
+                for m in p["poster"][pid]["medlemmer"]:
+                    t_ = "her" if m == ov else rng.choice(["her", "ny", "ikke", "G"])
+                    if t_ == "G":
+                        r[str(m)] = {"maal": rng.choice([x for x in p["poster"] if x[0] == "G" and x != pid])}
+                    elif t_ == "ny":
+                        r[str(m)] = {"maal": "ny", "navn": f"Ny{m} (Sted)", "slags": "gård"}
+                    else:
+                        r[str(m)] = {"maal": t_}
+                v[pid] = {"svar": "fordel", "raekker": r, **({"navn": "Fælles (Sted)"} if rng.random() < 0.5 else {})}
+                continue
+            if pid[0] == "G" and k not in ("delvis",) and rng.random() < 0.1:
+                v[pid] = {"svar": k, "navn": f"Eget{pid} (Sted)"}
+                continue
             if pid[0] == "G" and rng.random() < 0.05:
                 v[pid] = {"svar": "samme", "maal": rng.choice([x for x in p["poster"] if x[0] == "G" and x != pid])}
                 continue
@@ -1167,7 +1183,7 @@ def test_del_op_del_1_til_eksisterende_laegger_raekken_ind():
     ([{"navn": "Varste-Polle", "slags": "gård", "maal": "ny"}, {"navn": "", "slags": "gård", "maal": "ny"}],
      "navnet mangler"),
     ([{"navn": "Varste (1700)", "slags": "gård", "maal": "ny"}, {"navn": "Koppel", "slags": "gård", "maal": "ny"}],
-     "ikke kun godsets navn"),
+     "årstal"),
     ([{"navn": "Varste-Polle", "slags": "hus", "maal": "ny"}, {"navn": "Koppel", "slags": "gård", "maal": "ny"}],
      "ukendt slags"),
     ([{"navn": "Varste-Polle", "slags": "gård", "maal": "ny"}, {"navn": "Koppel", "slags": "gård", "maal": "SELV"}],
@@ -1340,3 +1356,84 @@ def test_mulig_rigtig_gaard_foreslaar_ikke_et_embede():
 def test_ikke_gods_hint_kun_naar_alle_raekker_lyder_saadan():
     f = forslag.byg_forslag(data([(114, "Bibow"), (286, "Bibow (pantegods)")]))
     assert not gruppe_med(f, 114).ikke_hint
+
+
+
+# ---------- »fordel rækkerne« og eget navn med sted ----------
+
+def _gottesgabe():
+    d = data([(90, "Gottesgabe", 2), (120, "Gottesgabe (Sterdebølgaard)"), (334, "Gottesgabe (solgt 1708)"),
+              (348, "Gottesgabe (Kappel Herred)"), (322, "Gottesgabe ved Bredsted (bygget af ham 1688)")])
+    for e in d["estates"]:
+        if e["id"] == 90:
+            e.update(sted_id=436, sted="Kappel S., Lolland Sønder H.")
+        if e["id"] == 120:
+            e.update(sted_id=453, sted="Bordelum S., Nordfriesland Kr.")
+    return d
+
+
+def test_region_til_stednavn():
+    assert forslag.region("Kappel S., Lolland Sønder H.") == "Lolland"
+    assert forslag.region("Bordelum S., Nordfriesland Kr.") == "Nordfrisland"
+    assert forslag.region("Göhl S., Oldenburg Kr.") == "Oldenburg"
+    assert forslag.region(None) == ""
+
+
+def test_sidenavn_med_sted():
+    assert forslag.sidenavn_fejl("Gottesgabe (Lolland)") is None
+    assert forslag.sidenavn_fejl("Gottesgabe") is None
+    assert "årstal" in forslag.sidenavn_fejl("Gottesgabe (1688)")
+    assert "til" in forslag.sidenavn_fejl("til Gottesgabe")
+    assert forslag.sidenavn_fejl("Gottesgabe ved Bredsted (Lolland)")
+
+
+def test_gottesgabe_fordeles_og_faar_stednavne():
+    f = forslag.byg_forslag(_gottesgabe())
+    g115, g116 = gruppe_med(f, 90), gruppe_med(f, 322)
+    assert sorted(g115.medlemmer) == [90, 120, 334, 348] and g115.overlever == 90
+    p = f.plan("db", KH)
+    svar = _alle_aabne(f, p, **{
+        f"G{g115.nr}": {"svar": "fordel", "navn": "Gottesgabe (Lolland)",
+                        "raekker": {"90": {"maal": "her"}, "334": {"maal": "her"}, "348": {"maal": "her"},
+                                    "120": {"maal": f"G{g116.nr}"}}},
+        f"G{g116.nr}": {"svar": _kode(g116, "Gottesgabe"), "navn": "Gottesgabe (Nordfrisland)"}})
+    plan, opsum = _flet(f, svar)
+    fra = {o["fra"]: o["til"] for o in plan["sammenlaeg"]}
+    assert fra[334] == 90 and fra[348] == 90 and fra[120] == 322
+    navne = {o["estate"]: o["navn"] for o in plan["saet"]}
+    assert navne[90] == "Gottesgabe (Lolland)" and navne[322] == "Gottesgabe (Nordfrisland)"
+    assert any("fordelt" in l for l in opsum)
+    # uden stednavne: navnekonflikt mellem de to sider
+    svar2 = dict(svar)
+    svar2[f"G{g115.nr}"] = {k: v for k, v in svar[f"G{g115.nr}"].items() if k != "navn"}
+    svar2[f"G{g116.nr}"] = _kode(g116, "Gottesgabe")
+    with pytest.raises(forslag.FletFejl, match="»Gottesgabe«"):
+        _flet(f, svar2)
+
+
+def test_fordel_snapshot_raekke_og_overlever_afvises():
+    d = _gottesgabe()
+    d["snapshots"] = [90, 334]  # 90 bliver stående; 334 må ikke lægges sammen væk
+    f = forslag.byg_forslag(d)
+    g = gruppe_med(f, 90)
+    assert g.overlever == 90
+    p = f.plan("db", KH)
+    raekker = {str(m): {"maal": "her"} for m in g.medlemmer}
+    with pytest.raises(forslag.FletFejl, match="slettede ejerforhold"):
+        _flet(f, _alle_aabne(f, p, **{f"G{g.nr}": {"svar": "fordel", "raekker": raekker}}))
+    raekker["334"] = {"maal": "ny", "navn": "Gottesgabe Nord", "slags": "gård"}
+    raekker[str(g.overlever)] = {"maal": "ikke"}
+    with pytest.raises(forslag.FletFejl, match="bliver stående"):
+        _flet(f, _alle_aabne(f, p, **{f"G{g.nr}": {"svar": "fordel", "raekker": raekker}}))
+
+
+def test_arket_har_fordel_eget_navn_og_stednavne():
+    f = forslag.byg_forslag(_gottesgabe())
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    g115 = gruppe_med(f, 90)
+    assert f'name="G{g115.nr}" value="fordel"' in html and f'data-fordel="G{g115.nr}"' in html
+    assert "class=e-navn" in html and "Brug stednavne" in html
+    steder = _json.loads(re.search(r"<script type=application/json id=steder>(.*?)</script>", html).group(1))
+    assert steder["90"] == "Lolland" and steder["120"] == "Nordfrisland"
+    g1 = gruppe_med(forslag.byg_forslag(data([(1, "Holm")])), 1)
+    assert 'value="fordel"' not in forslag._valg_html("G1", g1, None, del_op=True, f=forslag.byg_forslag(data([(1, "Holm")])))

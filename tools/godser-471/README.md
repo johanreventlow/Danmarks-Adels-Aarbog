@@ -88,6 +88,26 @@ Svaret indeholder kun besvarede poster og ændrede forslag; uændrede forslag er
 mere end to grupper kan besvares »kun nogle« med flueben: `{"svar": "delvis", "grupper": ["G198", "G199"]}`.
 N-spørgsmål (to grupper vil oprette en ny gård med samme navn) besvares `"ja"` (én fælles ny side) eller `"nej"`.
 Hvor et kopimål er usikkert (ligner en eksisterende gruppe), er »eksisterende gruppe« og »ny gård« hver sit valg.
+**»Fordel rækkerne«** (grupper med flere rækker):
+`{"svar": "fordel", "raekker": {"90": {"maal": "her"}, "120": {"maal": "G116"},
+"348": {"maal": "ny", "navn": "…", "slags": "gård"}, "334": {"maal": "ikke"}}[, "navn": "Gottesgabe (Lolland)"]}`.
+
+- Den række, der bliver stående, skal blive på gruppens side.
+- `her` lægger rækken ind i gruppens side, `G…` ind i en anden gruppes række, `ny` gør rækken til sin egen side
+  (omdøbes), og `ikke` skjuler den.
+- Rækker med slettede ejerforhold kan ikke lægges sammen væk.
+
+**Eget navn:** ethvert almindeligt valg kan få et eget navn på gruppens side, `{"svar": "A", "navn": "Gottesgabe
+(Lolland)"}`.
+
+- Formen er kun godsets navn, eller godsets navn med et sted i parentes ved navnesammenfald (projektejeren 29/11).
+  Årstal og »til« afvises.
+- Det samme gælder dele i »Del« og nye sider i »Fordel«.
+- En side uden ejerforhold kan ikke omdøbes.
+- Arkets konfliktbanner har knappen **»Brug stednavne«**, som udfylder »Eget navn« på begge sider med
+  »Navn (sted)«. Stedet hentes fra rækkernes sted (herred/kreds, dansk form, fx »Lolland«, »Nordfrisland«), og
+  intet sker uden klik.
+
 En gruppe kan også markeres **»Ikke et gods (skjules)«** (`"ikke"`). Rækkerne beholder navn og ejerforhold og får
 `saet` med slags `ikke_gods` (ny vocab-værdi, som DB og app understøtter i en anden opgave). En sådan række må ikke være
 mål for sammenlægning, kopi, flytning eller »hører under«; `--flet` afviser det, og arkets søgeliste markerer den. Det

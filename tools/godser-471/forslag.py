@@ -556,7 +556,8 @@ class Forslag:
                                "kategori": p.kategori, "flytbare": p.flytbare,
                                "navne": {str(m): self.raekker[m]["navn"] for m in p.medlemmer},
                                "ejerforhold": p.ejerforhold,
-                               "uden_ejer": [m for m in p.medlemmer if not self.ejer_pr_gods.get(m)]}
+                               "uden_ejer": [m for m in p.medlemmer if not self.ejer_pr_gods.get(m)],
+                               **_sidens_navn(p)}
             elif p.nr.startswith("S"):
                 poster[pid] = {"type": "S", "grupper": [f"G{n}" for n in p.grupper], **p.ekstra}
             elif p.nr.startswith("N"):
@@ -572,6 +573,33 @@ class Forslag:
                 "aabne": aabne, "forvalg": forvalg, "alternativer": alternativer, "poster": poster,
                 "snapshots": sorted(self.snapshots),
                 "kilder": {k: v for k, v in sorted(self.kilder.items()) if k.startswith("DAA")}}
+
+
+def _sidens_navn(g) -> dict:
+    """Navn og slags på gruppens side efter forslaget (eller første valg): grundlag for »Fordel rækkerne«."""
+    a = g.alternativer.get(g.forvalg or "A")
+    sv = [o for o in (a.ops["saet"] if a else []) if o["estate"] == g.overlever]
+    return {"sidenavn": sv[0]["navn"] if sv else g.navn, "sideslags": sv[0]["slags"] if sv else g.art}
+
+
+_DANSK_REGION = {"nordfriesland": "Nordfrisland", "ostholstein": "Østholsten", "schleswig-flensburg": "Slesvig-Flensborg",
+                 "rendsburg-eckernförde": "Rendsborg-Egernførde", "rendsburg": "Rendsborg", "plön": "Plön",
+                 "segeberg": "Segeberg", "stormarn": "Stormarn", "steinburg": "Steinburg", "pinneberg": "Pinneberg",
+                 "dithmarschen": "Ditmarsken", "lauenburg": "Lauenborg", "herzogtum lauenburg": "Lauenborg"}
+
+
+def region(sted: str | None) -> str:
+    """Et sted til »Navn (sted)« ved navnesammenfald: herred/kreds/len uden retning og endelse, på dansk.
+    »Kappel S., Lolland Sønder H.« → »Lolland«; »Bordelum S., Nordfriesland Kr.« → »Nordfrisland«."""
+    if not sted:
+        return ""
+    dele = [d.strip() for d in sted.split(",") if d.strip()]
+    d = dele[-1] if len(dele) > 1 else dele[0]
+    d = re.sub(r"\s+(H\.|Herred|Kr\.|Kreds|Amt|Len|S\.|Sogn)$", "", d).strip()
+    m = re.match(r"^(.+?)s?\s+(Sønder|Nørre|Øster|Vester|Nord|Syd)$", d)
+    if m:
+        d = m.group(1)
+    return _DANSK_REGION.get(d.lower(), d)
 
 
 def post_id(p) -> str:
@@ -1417,7 +1445,12 @@ details summary{cursor:pointer;font-weight:600}code,kbd{font-size:.9em}
 .skjult{display:none}#kopiboks{width:100%;height:8em;display:none}
 .problem{margin:.2em 0 .5em}
 .delfelter,.sammefelt{display:none;margin:6px 0 0 24px}.delfelter.vis,.sammefelt.vis{display:block}
-.sammefelt input{width:100%}.hint{background:var(--chip);border-radius:8px;padding:4px 10px;margin:6px 0}
+.sammefelt input{width:100%}
+.fordelfelt{display:none;margin:6px 0 0 24px}.fordelfelt.vis{display:block}
+.frad{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px dashed var(--line);
+border-radius:8px}.frad>span:first-child{flex-basis:100%}.frad input,.frad select{flex:1 1 140px;min-width:0}
+.frad .skjul{display:none}.egetnavn{margin:8px 0 0}.egetnavn input{width:100%;max-width:420px}
+.konfliktboks button{margin-left:6px}.hint{background:var(--chip);border-radius:8px;padding:4px 10px;margin:6px 0}
 .delraekke{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px dashed var(--line);
 border-radius:8px}.delraekke input,.delraekke select{flex:1 1 140px;min-width:0}.d-info{flex-basis:100%;font-size:.85rem}
 fieldset.spejl{border-style:dashed}.afgjort-note:empty{display:none}
@@ -1476,6 +1509,43 @@ SAMME_TEKST = ("Samme gods som en anden gruppe. Alle rækkerne lægges ind i den
                "et sted eller en oplysning om et andet gods")
 
 
+FORDEL_TEKST = ("Fordel rækkerne. Vælg for hver række, om den hører til denne gruppes side, til en anden gruppe, "
+                "skal være sin egen side eller ikke er et gods. Den række, der bliver stående, bliver altid på "
+                "gruppens side")
+
+
+def _fordel_html(f, g) -> str:
+    raekker = []
+    for m in g.medlemmer:
+        ov = m == g.overlever
+        n = f.raekker[m]["navn"] or ""
+        raekker.append(
+            f"<div class=frad data-r=\"{m}\" data-flyt=\"{1 if m in g.flytbare else 0}\" "
+            f"data-uden=\"{1 if not f.ejer_pr_gods.get(m) else 0}\" data-navn=\"{_e(n)}\">"
+            f"<span>række {m} »{_e(n)}«{' (bliver stående)' if ov else ''}</span>"
+            f"<select class=f-type{' disabled' if ov else ''} aria-label=\"Hvor hører rækken til\">"
+            f"<option value=her>denne gruppes side</option><option value=anden>en anden gruppe</option>"
+            f"<option value=ny>sin egen nye side</option><option value=ikke>ikke et gods</option></select>"
+            f"<input type=text class=f-maal list=grupperliste placeholder=\"søg gruppe\" aria-label=\"Gruppe\">"
+            f"<input type=text class=f-navn placeholder=\"navn på den nye side\" aria-label=\"Navn\">"
+            f"<select class=f-slags aria-label=Slags><option value=gård>gård</option><option value=grevskab>grevskab"
+            f"</option><option value=baroni>baroni</option><option value=stamhus>stamhus</option>"
+            f"<option value=\"\">slags ikke angivet</option></select><span class=\"f-info muted\"></span></div>")
+    return (f"<div class=fordelfelt data-fordel=\"G{g.nr}\"><p class=muted>Rækker med slettede ejerforhold i "
+            f"historikken kan ikke lægges ind andre steder; vælg »sin egen nye side« eller »ikke et gods« for dem.</p>"
+            + "".join(raekker) + f"<div class=fejl data-fordelfejl=\"G{g.nr}\"></div></div>")
+
+
+def _eget_navn_html(f, g) -> str:
+    uden = not f.ejer_pr_gods.get(g.overlever)
+    forkl = (f"Bogens navn »{f.raekker[g.overlever]['navn']}« har ingen ejerforhold at gemmes ved, så siden beholder "
+             f"navnet." if uden else "Valgfrit: et andet navn til gruppens side — kun godsets navn, eller med et sted i "
+             "parentes, når to godser hedder det samme (fx »Gottesgabe (Lolland)«).")
+    return (f"<div class=egetnavn><label>Eget navn <input type=text class=e-navn{' disabled' if uden else ''} "
+            f"placeholder=\"fx Gottesgabe (Lolland)\"></label><span class=muted> {_e(forkl)}</span>"
+            f"<div class=fejl data-egetfejl=\"G{g.nr}\"></div></div>")
+
+
 def _samme_html(g) -> str:
     ikke = ("<div class=hint>Forslag: Ikke et gods — navnet lyder som bogens oplysning om et ejerforhold, ikke som et "
             "gods <button type=button class=i-vaelg>vælg</button></div>" if g.ikke_hint else "")
@@ -1495,7 +1565,7 @@ def _del_html(g) -> str:
             f"<div class=fejl data-delfejl=\"G{g.nr}\"></div></div>")
 
 
-def _valg_html(pid: str, p, forvalg: str | None, legend: str = "Dit valg", del_op: bool = False) -> str:
+def _valg_html(pid: str, p, forvalg: str | None, legend: str = "Dit valg", del_op: bool = False, f=None) -> str:
     ud = [f"<fieldset class=valg><legend>{_e(legend)}</legend>"]
     for kode, a in p.alternativer.items():
         checked = " checked" if forvalg == kode else ""
@@ -1508,9 +1578,13 @@ def _valg_html(pid: str, p, forvalg: str | None, legend: str = "Dit valg", del_o
                   f"{_e(SAMME_TEKST)}</label>")
         ud.append(f"<label><input type=radio name=\"{_e(pid)}\" value=\"ikke\"> <b>Ikke</b> — "
                   f"{_e(IKKE_TEKST)}</label>")
+        if len(p.medlemmer) > 1:
+            ud.append(f"<label><input type=radio name=\"{_e(pid)}\" value=\"fordel\"> <b>Fordel</b> — "
+                      f"{_e(FORDEL_TEKST)}</label>")
     ud.append("</fieldset>")
     if del_op:
-        ud.append(_del_html(p) + _samme_html(p))
+        ud.append(_del_html(p) + _samme_html(p) + (_fordel_html(f, p) if len(p.medlemmer) > 1 else "") +
+                  _eget_navn_html(f, p))
     return "".join(ud)
 
 
@@ -1552,11 +1626,11 @@ def _gruppe_html(f, g, spejle=()) -> str:
                "".join(_spejl_html(f, q, g) for q in spejle) + "<div class=afgjort-note></div>")
     # Alle grupper kan deles op i flere godser (»Del«), så alle gruppekort er beslutningskort.
     if skal:
-        valg = _valg_html(pid, g, None, del_op=True)
+        valg = _valg_html(pid, g, None, del_op=True, f=f)
     elif kat == "enkel":
-        valg = f"<details><summary>ret</summary>{_valg_html(pid, g, g.forvalg, del_op=True)}</details>"
+        valg = f"<details><summary>ret</summary>{_valg_html(pid, g, g.forvalg, del_op=True, f=f)}</details>"
     else:
-        valg = _valg_html(pid, g, g.forvalg, del_op=True)
+        valg = _valg_html(pid, g, g.forvalg, del_op=True, f=f)
     beslut = True
     attrs = (f"class=kort id=\"{pid}\" data-kat=\"{kat}\" data-skal=\"{1 if skal else 0}\" "
              f"data-forvalg=\"{_e(g.forvalg or '')}\" data-soeg=\"{_e(soeg)}\" data-valghash=\"{valg_hash(g)}\" "
@@ -1623,6 +1697,25 @@ function delAlt(poster, pid, dele) {
   });
   return { saet: saet, opret: opret, fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: kopier };
 }
+// Ordret oversættelse af fordel_alt() og eget_navn_paa() i forslag.py.
+function fordelAlt(poster, pid, v) {
+  var x = poster[pid], ov = x.overlever, saet = [[ov, v.navn || x.sidenavn, x.sideslags]], sammen = [];
+  x.medlemmer.forEach(function (m) {
+    if (m === ov) return;
+    var r = v.raekker[String(m)];
+    if (r.maal === "her") sammen.push([m, ov]);
+    else if (r.maal === "ny") saet.push([m, r.navn, r.slags]);
+    else if (r.maal === "ikke") saet.push([m, x.navne[String(m)], "ikke_gods"]);
+    else sammen.push([m, poster[r.maal].overlever]);
+  });
+  return { saet: saet, opret: [], fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: [] };
+}
+function egetNavnPaa(a, ov, navn) {
+  if (!a.saet.some(function (r) { return r[0] === ov; })) return null;
+  var ud = {}; Object.keys(a).forEach(function (k) { ud[k] = a[k]; });
+  ud.saet = a.saet.map(function (r) { return [r[0], r[0] === ov ? navn : r[1], r[2]]; });
+  return ud;
+}
 // Ordret oversættelse af ikke_alt() i forslag.py.
 function ikkeAlt(poster, pid) {
   var x = poster[pid];
@@ -1647,7 +1740,7 @@ function afgjorte(D, valg) {
       : x.grupper.filter(function (g) { return (v.grupper || []).indexOf(g) >= 0; });
     gl.slice(1).forEach(function (g) {
       var vg = har(valg, g) ? valg[g] : null;
-      if (kun[g] && x.flyttes[g].length === poster[g].medlemmer.length && !(vg && (vg.svar === "del" || vg.svar === "samme" || vg.svar === "ikke"))) ud[g] = [pid, gl[0]];
+      if (kun[g] && x.flyttes[g].length === poster[g].medlemmer.length && !(vg && ["del", "samme", "ikke", "fordel"].indexOf(vg.svar) >= 0)) ud[g] = [pid, gl[0]];
     });
   });
   return ud;
@@ -1681,8 +1774,12 @@ function konflikter(D, valg) {
     if (k === "del") a = delAlt(poster, pid, valg[pid].dele);
     else if (k === "samme") a = sammeAlt(poster, pid, valg[pid].maal);
     else if (k === "ikke") a = ikkeAlt(poster, pid);
+    else if (k === "fordel") a = fordelAlt(poster, pid, valg[pid]);
     else if (k === null || k === undefined || !har(alt[pid], k)) return;
-    else a = alt[pid][k];
+    else {
+      a = alt[pid][k];
+      if (har(valg, pid) && valg[pid].navn) a = egetNavnPaa(a, poster[pid].overlever, valg[pid].navn) || a;
+    }
     if (!erstattet[pid]) a.fra.forEach(function (f) { fra[f] = true; });
     a.saet.forEach(function (r) { if (erstattet[pid] && har(opsl, r[0])) return; saet[r[0]] = [r[1], r[2]]; });
     a.opret.forEach(function (r) { var n = har(nyOm, r[0]) ? nyOm[r[0]] : r[0]; if (!har(opret, n)) opret[n] = [r[1], r[2]]; });
@@ -1752,6 +1849,73 @@ JS = r"""
                                     function (c) { return c.value; });
   }
   var AFG = {};
+  var REG = {}; try { REG = JSON.parse(document.getElementById("steder").textContent); } catch (e) { REG = {}; }
+  function egetNavn(id) { var k = document.getElementById(id), i = k && k.querySelector(".e-navn"); return i && !i.disabled ? i.value.trim() : ""; }
+  function navnFejlJS(n) {
+    if (!n) return "navnet mangler";
+    if (/\d/.test(n)) return "ingen årstal";
+    var m = /^(.+?) \(([^()]+)\)$/.exec(n), grund = m ? m[1] : n;
+    if (/^til\s/i.test(grund) || (m && /\btil\b/i.test(m[2]))) return "ingen »til«";
+    if (/[(),\[—–]/.test(grund) || /\s(ved|i|paa|på)\s[A-ZÆØÅÄÖÜ]/.test(grund)) return "kun godsets navn (evt. med sted i parentes)";
+    return "";
+  }
+  function egetFejl(id) {
+    var n = egetNavn(id), v = valgt(id);
+    if (!n || v === "samme" || v === "ikke" || v === "del") return "";
+    var fj = navnFejlJS(n);
+    return fj ? "eget navn: " + fj : "";
+  }
+  function fordelRaekker(id) {
+    var k = document.getElementById(id);
+    return k ? Array.prototype.slice.call(k.querySelectorAll(".frad")) : [];
+  }
+  function fordelSvar(id) {
+    var ud = { svar: "fordel", raekker: {} }, n = egetNavn(id);
+    fordelRaekker(id).forEach(function (r) {
+      var t = r.querySelector(".f-type").value, o;
+      if (t === "anden") o = { maal: delMaal(r.querySelector(".f-maal").value) };
+      else if (t === "ny") o = { maal: "ny", navn: r.querySelector(".f-navn").value.trim(), slags: r.querySelector(".f-slags").value || null };
+      else o = { maal: t };
+      ud.raekker[r.getAttribute("data-r")] = o;
+    });
+    if (n) ud.navn = n;
+    return ud;
+  }
+  function fordelFejl(id) {
+    var f = [], v = fordelSvar(id);
+    fordelRaekker(id).forEach(function (r) {
+      var m = r.getAttribute("data-r"), o = v.raekker[m], ov = r.querySelector(".f-type").disabled;
+      if (!ov && (o.maal === "her" || o.maal.charAt(0) === "G" || o.maal === "?") && r.getAttribute("data-flyt") !== "1")
+        f.push("række " + m + " har slettede ejerforhold i historikken og kan ikke lægges sammen væk");
+      if (o.maal === "?" || o.maal === "ny" && r.querySelector(".f-type").value === "anden") f.push("række " + m + ": vælg en gruppe");
+      if (o.maal === id) f.push("række " + m + ": vælg »denne gruppes side« i stedet");
+      if (o.maal.charAt(0) === "G" && har(AFG, o.maal)) f.push("række " + m + ": " + o.maal + " lægges ind i " + AFG[o.maal][1]);
+      if (o.maal.charAt(0) === "G" && o.maal !== "?" && erIkke(o.maal)) f.push("række " + m + ": " + o.maal + " er markeret »ikke et gods«");
+      if (o.maal === "ny") {
+        var nf = navnFejlJS(o.navn);
+        if (nf) f.push("række " + m + ": " + nf);
+        else if (r.getAttribute("data-uden") === "1" && o.navn !== r.getAttribute("data-navn"))
+          f.push("række " + m + ": har ingen ejerforhold — behold navnet »" + r.getAttribute("data-navn") + "«");
+      }
+    });
+    var ef = egetFejl(id); if (ef) f.push(ef);
+    return f;
+  }
+  function sideRegion(gid) {
+    var k = document.getElementById(gid), raekker = [];
+    if (!k) return "";
+    var ov = KD.poster[gid].overlever; raekker.push(ov);
+    KD.poster[gid].medlemmer.forEach(function (m) { if (m !== ov) raekker.push(m); });
+    beslut.forEach(function (kk) {
+      if (valgt(kk.id) === "fordel") {
+        var fs = fordelSvar(kk.id);
+        Object.keys(fs.raekker).forEach(function (m) { if (fs.raekker[m].maal === gid) raekker.push(Number(m)); });
+      }
+      if (valgt(kk.id) === "samme" && sammeMaal(kk.id) === gid) KD.poster[kk.id].medlemmer.forEach(function (m) { raekker.push(m); });
+    });
+    for (var i = 0; i < raekker.length; i++) if (REG[String(raekker[i])]) return REG[String(raekker[i])];
+    return "";
+  }
   var GNAVN = {};
   kort.forEach(function (k) { if (k.id.charAt(0) === "G") GNAVN[k.id] = k.getAttribute("data-navn"); });
   function delMaal(v) {
@@ -1828,6 +1992,8 @@ JS = r"""
     if (har(AFG, id)) return true;
     if (v === "del") return delGyldig(id);
     if (v === "samme") return sammeFejl(id).length === 0;
+    if (v === "fordel") return fordelFejl(id).length === 0;
+    if (egetFejl(id)) return false;
     if (!v) return false;
     if (id.charAt(0) === "H" && v === "ja") return hMangler(id).length === 0;
     if (v === "delvis") return delvisValgt(id).length >= 2;
@@ -1849,6 +2015,10 @@ JS = r"""
         ud[id] = { svar: "del", dele: delListe(id) };
       } else if (v === "samme") {
         ud[id] = { svar: "samme", maal: sammeMaal(id) };
+      } else if (v === "fordel") {
+        ud[id] = fordelSvar(id);
+      } else if (egetNavn(id) && v !== "ikke") {
+        ud[id] = { svar: v, navn: egetNavn(id) };
       } else if (v === "delvis") {
         ud[id] = { svar: "delvis", grupper: delvisValgt(id) };
       } else if (k.getAttribute("data-skal") === "1" || v !== k.getAttribute("data-forvalg")) {
@@ -1868,6 +2038,8 @@ JS = r"""
       if (v === "delvis") o.g = delvisValgt(k.id);
       if (v === "del") o.d = delListe(k.id);
       if (v === "samme") o.m = sammeMaal(k.id);
+      if (v === "fordel") o.fd = fordelSvar(k.id).raekker;
+      if (egetNavn(k.id)) { o.n = egetNavn(k.id); if (!v) { v = o.v = valgt(k.id); } }
       if (v) tilstand[k.id] = o; else delete tilstand[k.id];
     });
     try { window.localStorage.setItem(NOEGLE, JSON.stringify(tilstand)); q("#gemt").textContent = "Gemt i browseren"; }
@@ -1891,6 +2063,14 @@ JS = r"""
                                                         if (el) el.value = o.f[f]; });
       if (o.d) { var df0 = k.querySelector(".delfelter"); if (df0) bygDel(df0, o.d); }
       if (o.m) { var sm0 = k.querySelector(".s-maal"); if (sm0) sm0.value = o.m + " — " + (GNAVN[o.m] || ""); }
+      if (o.n) { var en0 = k.querySelector(".e-navn"); if (en0 && !en0.disabled) en0.value = o.n; }
+      if (o.fd) fordelRaekker(id).forEach(function (r) {
+        var x = o.fd[r.getAttribute("data-r")]; if (!x) return;
+        var t = x.maal === "her" || x.maal === "ny" || x.maal === "ikke" ? x.maal : "anden";
+        r.querySelector(".f-type").value = t;
+        if (t === "anden") r.querySelector(".f-maal").value = x.maal + " — " + (GNAVN[x.maal] || "");
+        if (t === "ny") { r.querySelector(".f-navn").value = x.navn || ""; r.querySelector(".f-slags").value = x.slags || ""; }
+      });
       if (o.g) o.g.forEach(function (gid) { var c = k.querySelector('input[name="' + id + '-gruppe"][value="' +
                                                                      String(gid).replace(/"/g, "") + '"]');
                                              if (c) c.checked = true; });
@@ -1909,10 +2089,13 @@ JS = r"""
       if (!s) return;
       if (s === "del" && !delGyldig(k.id)) return;  // ufærdig opdeling tæller ikke med endnu
       if (s === "samme" && sammeFejl(k.id).length) return;
+      if (s === "fordel" && fordelFejl(k.id).length) return;
+      if (s === "fordel") { v[k.id] = fordelSvar(k.id); return; }
       v[k.id] = { svar: s };
       if (s === "delvis") v[k.id].grupper = delvisValgt(k.id);
       if (s === "del") v[k.id].dele = delListe(k.id);
       if (s === "samme") v[k.id].maal = sammeMaal(k.id);
+      if (egetNavn(k.id) && !egetFejl(k.id) && ["samme", "ikke", "del"].indexOf(s) < 0) v[k.id].navn = egetNavn(k.id);
     });
     return v;
   }
@@ -1983,6 +2166,12 @@ JS = r"""
         }
         li.appendChild(document.createTextNode("vælg et andet navn (eller »uden kopier«) i en af grupperne"));
       }
+      if (k.hvem.length > 1 && k.hvem.every(function (h) { return h.charAt(0) === "G"; })) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "stednavne";
+        b.textContent = "Brug stednavne"; b.setAttribute("data-hvem", k.hvem.join(","));
+        b.setAttribute("data-navn", k.navn);
+        li.appendChild(b);
+      }
       ul.appendChild(li);
     });
     d.appendChild(ul);
@@ -2019,6 +2208,24 @@ JS = r"""
           df.querySelector("[data-delfejl]").textContent = delFejl(id).join(" · ");
         }
       }
+      var ff = k.querySelector(".fordelfelt");
+      if (ff) {
+        var erF = valgt(id) === "fordel";
+        ff.classList.toggle("vis", erF);
+        if (erF) {
+          fordelRaekker(id).forEach(function (r) {
+            var t = r.querySelector(".f-type").value;
+            r.querySelector(".f-maal").classList.toggle("skjul", t !== "anden");
+            r.querySelector(".f-navn").classList.toggle("skjul", t !== "ny");
+            r.querySelector(".f-slags").classList.toggle("skjul", t !== "ny");
+            var mm = delMaal(r.querySelector(".f-maal").value);
+            r.querySelector(".f-info").textContent = t === "anden" && mm.charAt(0) === "G" && mm !== "?" ? "→ gruppe " + mm.slice(1) + " »" + GNAVN[mm] + "«" : "";
+          });
+          ff.querySelector("[data-fordelfejl]").textContent = fordelFejl(id).join(" · ");
+        }
+      }
+      var ef = k.querySelector("[data-egetfejl]");
+      if (ef) ef.textContent = egetFejl(id);
       var sf = k.querySelector(".sammefelt");
       if (sf) {
         var erSamme = valgt(id) === "samme";
@@ -2119,7 +2326,23 @@ JS = r"""
     opdater();
   });
   document.addEventListener("input", function (e) {
-    if (e.target.closest(".hfelter") || e.target.closest(".delfelter") || e.target.closest(".sammefelt")) opdater(); });
+    if (e.target.closest(".hfelter") || e.target.closest(".delfelter") || e.target.closest(".sammefelt") ||
+        e.target.closest(".fordelfelt") || e.target.closest(".egetnavn")) opdater(); });
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("stednavne")) return;
+    var navn = t.getAttribute("data-navn").replace(/ \([^()]*\)$/, ""), forst = null;
+    t.getAttribute("data-hvem").split(",").forEach(function (gid) {
+      var k = document.getElementById(gid), i = k && k.querySelector(".e-navn");
+      if (!i || i.disabled) return;
+      var r = sideRegion(gid);
+      i.value = r ? navn + " (" + r + ")" : navn + " (";
+      if (!r && !forst) forst = i;
+      var d = i.closest("details"); if (d) d.open = true;
+    });
+    opdater();
+    if (forst) { forst.scrollIntoView({ block: "center" }); forst.focus(); }
+  });
   document.addEventListener("click", function (e) {
     var t = e.target;
     if (!t.classList || !t.classList.contains("i-vaelg")) return;
@@ -2251,6 +2474,9 @@ def render_html(f, meta: dict) -> str:
         "<div id=aendret class=tvivl></div>"
         "<button id=snej>Alle ubesvarede S-spørgsmål: nej</button>"
         "<textarea id=kopiboks readonly aria-label='Svar til kopiering'></textarea></div>",
+        "<script type=application/json id=steder>" + json.dumps(
+            {str(e["id"]): region(e.get("sted")) for e in f.raekker.values() if e.get("sted")},
+            ensure_ascii=False).replace("</", "<\\/") + "</script>",
         "<datalist id=grupperliste>" + "".join(f"<option data-g=\"G{g.nr}\" value=\"G{g.nr} — {_e(g.navn)}\"></option>"
                                                for g in f.grupper) + "</datalist>",
         f"<div class=afsnit><h2>Skal afgøres: grupper ({len(tvivl)}) og spørgsmål om samme gods "
@@ -2323,6 +2549,117 @@ def del_alt(poster: dict, pid: str, dele: list) -> dict:
     return {"saet": saet, "opret": opret, "fra": [a for a, _ in sammen], "sammen": sammen, "kopier": kopier}
 
 
+def sidenavn_fejl(navn) -> str | None:
+    """Et navn, en side må vise: kun godsets navn (»Gottesgabe«), eller ved navnesammenfald godsets navn med et sted i
+    parentes (»Gottesgabe (Lolland)«). Ingen årstal, ingen »til«. → fejltekst eller None."""
+    if not isinstance(navn, str) or not navn.strip():
+        return "navnet mangler"
+    navn = navn.strip()
+    if re.search(r"\d", navn):
+        return f"»{navn}« har årstal — kun godsets navn (evt. med sted i parentes)"
+    m = re.fullmatch(r"(.+?) \(([^()]+)\)", navn)
+    grund, sted = (m.group(1), m.group(2)) if m else (navn, None)
+    if re.match(r"til\s", grund, re.I) or (sted and re.search(r"\btil\b", sted, re.I)):
+        return f"»{navn}« må ikke indeholde »til«"
+    rent = kort_navn(parse_navn(grund))
+    if rent != grund:
+        return f"»{navn}« er ikke kun godsets navn (forslag: »{rent}«{' + (sted)' if sted else ''})"
+    return None
+
+
+def eget_navn_paa(a: dict, ov: int, navn: str) -> dict | None:
+    """Skift navnet på gruppens side (den overlevende række) i et kompakt alternativ. None, hvis siden ikke findes."""
+    if not any(r[0] == ov for r in a["saet"]):
+        return None
+    return {**a, "saet": [[e, navn if e == ov else n, sl] for e, n, sl in a["saet"]]}
+
+
+def fordel_alt(poster: dict, pid: str, v: dict) -> dict:
+    """»Fordel rækkerne«: den overlevende række er gruppens side (eget navn eller forslagets navn); hver anden række
+    lægges ind i siden (»her«), i en anden gruppes række (»G…«), bliver sin egen side (»ny«, omdøbes) eller skjules
+    (»ikke«). Ordret JS: fordelAlt."""
+    x = poster[pid]
+    ov = x["overlever"]
+    saet = [[ov, v.get("navn") or x["sidenavn"], x["sideslags"]]]
+    sammen = []
+    for m in x["medlemmer"]:
+        if m == ov:
+            continue
+        r = v["raekker"][str(m)]
+        if r["maal"] == "her":
+            sammen.append([m, ov])
+        elif r["maal"] == "ny":
+            saet.append([m, r["navn"], r["slags"]])
+        elif r["maal"] == "ikke":
+            saet.append([m, x["navne"][str(m)], IKKE_GODS])
+        else:
+            sammen.append([m, poster[r["maal"]]["overlever"]])
+    return {"saet": saet, "opret": [], "fra": [a for a, _ in sammen], "sammen": sammen, "kopier": []}
+
+
+def tjek_fordel(poster: dict, pid: str, v) -> tuple:
+    fejl = []
+    x = poster[pid]
+    if (not isinstance(v, dict) or not {"svar", "raekker"} <= set(v) <= {"svar", "raekker", "navn"}
+            or v["svar"] != "fordel" or not isinstance(v["raekker"], dict)):
+        return None, [f"{pid}: »fordel« skal være {{svar: fordel, raekker: {{række: {{maal …}}}}[, navn]}}"]
+    if len(x["medlemmer"]) < 2:
+        return None, [f"{pid}: »fordel« kræver mindst to rækker"]
+    if set(v["raekker"]) != {str(m) for m in x["medlemmer"]}:
+        return None, [f"{pid}: »fordel« skal angive præcis gruppens rækker ({', '.join(map(str, x['medlemmer']))})"]
+    if "navn" in v:
+        f_ = sidenavn_fejl(v["navn"])
+        if f_:
+            fejl.append(f"{pid}: eget navn: {f_}")
+    ud = {"svar": "fordel", "raekker": {}}
+    if "navn" in v:
+        ud["navn"] = v["navn"].strip() if isinstance(v["navn"], str) else v["navn"]
+    flyt, ov = set(x["flytbare"]), x["overlever"]
+    nye = []
+    for m in x["medlemmer"]:
+        r = v["raekker"][str(m)]
+        if not isinstance(r, dict) or "maal" not in r:
+            fejl.append(f"{pid} række {m}: mangler mål")
+            continue
+        maal = r["maal"]
+        if m == ov and maal != "her":
+            fejl.append(f"{pid} række {m}: den række, der bliver stående, skal blive på gruppens side")
+            continue
+        if maal in ("her", "ikke") or (isinstance(maal, str) and maal.startswith("G")):
+            if set(r) != {"maal"}:
+                fejl.append(f"{pid} række {m}: kun »maal« ved {maal}")
+                continue
+            if maal not in ("her", "ikke") and poster.get(maal, {}).get("type") != "gruppe":
+                fejl.append(f"{pid} række {m}: ukendt gruppe {maal!r}")
+                continue
+            if maal == pid:
+                fejl.append(f"{pid} række {m}: vælg »denne gruppes side« i stedet for gruppen selv")
+                continue
+            if maal != "ikke" and m != ov and m not in flyt:
+                fejl.append(f"{pid} række {m}: har slettede ejerforhold i historikken (eller andre koblinger) og kan ikke "
+                            f"lægges sammen væk — vælg »ny side« eller »ikke et gods«")
+                continue
+            ud["raekker"][str(m)] = {"maal": maal}
+        elif maal == "ny":
+            if set(r) != {"maal", "navn", "slags"}:
+                fejl.append(f"{pid} række {m}: »ny side« kræver navn og slags")
+                continue
+            f_ = sidenavn_fejl(r["navn"])
+            if f_:
+                fejl.append(f"{pid} række {m}: {f_}")
+                continue
+            if r["slags"] is not None and r["slags"] not in SLAGS:
+                fejl.append(f"{pid} række {m}: ukendt slags {r['slags']!r}")
+                continue
+            nye.append(navn_ens(r["navn"]))
+            ud["raekker"][str(m)] = {"maal": "ny", "navn": r["navn"].strip(), "slags": r["slags"]}
+        else:
+            fejl.append(f"{pid} række {m}: ukendt mål {maal!r}")
+    if len(nye) != len(set(nye)):
+        fejl.append(f"{pid}: to nye sider har samme navn")
+    return (None if fejl else ud), fejl
+
+
 def tjek_dele(poster: dict, pid: str, v) -> tuple:
     """Validér et »del op«-svar. → (normaliseret svar eller None, [fejl])."""
     fejl = []
@@ -2340,9 +2677,9 @@ def tjek_dele(poster: dict, pid: str, v) -> tuple:
         if not navn:
             fejl.append(f"{pid} del {i}: navnet mangler")
             continue
-        rent = kort_navn(parse_navn(navn))
-        if rent != navn:
-            fejl.append(f"{pid} del {i}: »{navn}« er ikke kun godsets navn (forslag: »{rent}«)")
+        f_ = sidenavn_fejl(navn)
+        if f_:
+            fejl.append(f"{pid} del {i}: {f_}")
         if d["slags"] is not None and d["slags"] not in SLAGS:
             fejl.append(f"{pid} del {i}: ukendt slags {d['slags']!r}")
         m = d["maal"]
@@ -2409,7 +2746,7 @@ def afgjorte(d: dict, valg: dict) -> dict:
         for g in gl[1:]:
             vg = valg.get(g)
             if (g in kun and len(x["flyttes"][g]) == len(poster[g]["medlemmer"])
-                    and not (vg and vg["svar"] in ("del", "samme", "ikke"))):
+                    and not (vg and vg["svar"] in ("del", "samme", "ikke", "fordel"))):
                 ud[g] = [pid, gl[0]]
     return ud
 
@@ -2445,10 +2782,14 @@ def konflikter(d: dict, valg: dict) -> list:
             a = samme_alt(poster, pid, valg[pid]["maal"])
         elif k == "ikke":
             a = ikke_alt(poster, pid)
+        elif k == "fordel":
+            a = fordel_alt(poster, pid, valg[pid])
         elif k is None or k not in alts:
             continue
         else:
             a = alts[k]
+            if valg.get(pid, {}).get("navn"):
+                a = eget_navn_paa(a, poster[pid]["overlever"], valg[pid]["navn"]) or a
         if pid not in erstattet:
             fra.update(a["fra"])
         for e, navn, sl in a["saet"]:
@@ -2554,13 +2895,26 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
             fejl.extend(fj)
             if norm:
                 valg[pid] = norm
-        elif pid[0] == "G" and isinstance(v, dict):
+        elif pid[0] == "G" and isinstance(v, dict) and v.get("svar") == "del":
             norm, fj = tjek_dele(poster, pid, v)
             fejl.extend(fj)
             if norm:
                 valg[pid] = norm
         elif pid[0] == "G" and v == "ikke":
             valg[pid] = {"svar": "ikke"}
+        elif pid[0] == "G" and isinstance(v, dict) and v.get("svar") == "fordel":
+            norm, fj = tjek_fordel(poster, pid, v)
+            fejl.extend(fj)
+            if norm:
+                valg[pid] = norm
+        elif pid[0] == "G" and isinstance(v, dict) and isinstance(v.get("svar"), str) and v["svar"] in alt[pid] \
+                and set(v) == {"svar", "navn"}:
+            # Et almindeligt valg med eget navn på gruppens side.
+            f_ = sidenavn_fejl(v["navn"])
+            if f_:
+                fejl.append(f"{pid}: eget navn: {f_}")
+            else:
+                valg[pid] = {"svar": v["svar"], "navn": v["navn"].strip()}
         else:
             if not isinstance(v, str) or v not in alt[pid] or v == "delvis":
                 fejl.append(f"{pid}: ukendt valg {v!r} (mulige: {', '.join(k for k in alt[pid] if k != 'delvis')})")
@@ -2592,10 +2946,13 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
         s_valgt[pid] = gl
         til = poster[gl[0]]["overlever"]
         for g in gl:
+            if kode(g) == "fordel" and g != gl[0]:
+                fejl.append(f"{g} har fået rækkerne fordelt, men {pid} lægger hele gruppen ind i {gl[0]} — vælg ét af "
+                            f"dem")
             if kode(g) == "ikke":
                 fejl.append(f"{g} er markeret »ikke et gods«, men {pid} siger, at {', '.join(gl)} er samme gods — "
                             f"vælg ét af dem")
-            if kode(g) not in (None, "del", "samme", "ikke") and alt[g][kode(g)].get("adskilt") and len(poster[g]["medlemmer"]) > 1:
+            if kode(g) not in (None, "del", "samme", "ikke", "fordel") and alt[g][kode(g)].get("adskilt") and len(poster[g]["medlemmer"]) > 1:
                 fejl.append(f"{pid} siger, at {', '.join(gl)} er samme gods, men {g} er valgt »behold rækkerne "
                             f"adskilt« ({kode(g)}) — vælg ét af dem")
         for g in gl[1:]:
@@ -2618,6 +2975,11 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
     ops = _tomme_ops()
     aendret = []
     for pid, v in valg.items():
+        if v["svar"] == "fordel":
+            for m, r in v["raekker"].items():
+                if r["maal"] in afg:
+                    fejl.append(f"{pid} række {m} peger på {r['maal']}, som {afg[r['maal']][0]} lægger ind i "
+                                f"{afg[r['maal']][1]} — peg på {afg[r['maal']][1]} i stedet")
         if v["svar"] == "samme" and v["maal"] in afg:
             fejl.append(f"{pid} peger på {v['maal']}, som {afg[v['maal']][0]} lægger ind i {afg[v['maal']][1]} — peg på "
                         f"{afg[v['maal']][1]} i stedet")
@@ -2640,6 +3002,12 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
                  "opret": [{"noegle": k_, "navn": n, "slags": sl, "gruppe": nr} for k_, n, sl in da["opret"]],
                  "kopier": [{"relation": r, "til": t, "citat": c, "gruppe": nr} for r, t, c in da["kopier"]]}
             aendret.append(f"{pid}: delt op i {len(valg[pid]['dele'])} godser")
+        elif k == "fordel":
+            fa = fordel_alt(poster, pid, valg[pid])
+            nr_ = int(pid[1:])
+            a = {"saet": [{"estate": e, "navn": n, "slags": sl, "gruppe": nr_} for e, n, sl in fa["saet"]],
+                 "sammenlaeg": [{"fra": f_, "til": t, "gruppe": nr_} for f_, t in fa["sammen"]]}
+            aendret.append(f"{pid}: rækkerne fordelt")
         elif k == "ikke":
             a = {"saet": [{"estate": e, "navn": n, "slags": sl, "gruppe": int(pid[1:])}
                           for e, n, sl in ikke_alt(poster, pid)["saet"]]}
@@ -2650,7 +3018,15 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
             aendret.append(f"{pid}: samme gods som {valg[pid]['maal']}")
         else:
             a = alt[pid][k]
-        if pid in valg and pid in forslag_plan["forvalg"] and k not in ("del", "samme", "ikke", forslag_plan["forvalg"][pid]):
+            if valg.get(pid, {}).get("navn"):
+                ov = poster[pid]["overlever"]
+                if not any(o["estate"] == ov for o in a.get("saet", [])):
+                    fejl.append(f"{pid}: eget navn kan ikke bruges med valg {k}, hvor gruppens række lægges ind i en "
+                                f"anden")
+                a = {**a, "saet": [dict(o, navn=valg[pid]["navn"]) if o["estate"] == ov else o
+                                   for o in a.get("saet", [])]}
+                aendret.append(f"{pid}: eget navn »{valg[pid]['navn']}«")
+        if pid in valg and pid in forslag_plan["forvalg"] and k not in ("del", "samme", "ikke", "fordel", forslag_plan["forvalg"][pid]):
             aendret.append(f"{pid}: {k} (forslag {forslag_plan['forvalg'][pid]})")
         stk = {o: [dict(x) for x in a.get(o, [])] for o in OPS}
         if pid in erstattet:
@@ -2721,6 +3097,13 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
             fejl.append(f"række {o['estate']} (gruppe {o['gruppe']}) har ingen ejerforhold, så bogens navn "
                         f"»{navne_alle[o['estate']]}« ville kun findes i ændringsloggen — behold navnet")
     for pid, v in valg.items():
+        if v["svar"] == "fordel":
+            for m, r in v["raekker"].items():
+                if r["maal"].startswith("G"):
+                    til = poster[r["maal"]]["overlever"]
+                    if til in set_fra:
+                        fejl.append(f"{pid} række {m} skal lægges ind i {r['maal']}, men dens række {til} lægges selv "
+                                    f"ind i {set_fra[til]} — peg på den gruppe i stedet")
         if v["svar"] == "samme" and pid not in erstattet:
             til = poster[v["maal"]]["overlever"]
             if til in set_fra:
