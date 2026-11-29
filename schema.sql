@@ -6649,8 +6649,9 @@ CREATE OR REPLACE TRIGGER trg_estate_slags BEFORE INSERT OR UPDATE OF slags ON p
 --   ESTATE_SAMMENLAGT_KAEDE         ingen kæde A → B → C: målet er ikke selv sammenlagt, og en række, der er mål for en
 --                                   sammenlægning, lægges ikke videre
 --   ESTATE_SAMMENLAGT_HAR_KOBLINGER rækken har stadig andre relationer (de flyttes først), så intet peger på en skjult række
--- Samtidighed: en sammenlægning låser den sammenlagte række FOR NO KEY UPDATE og målet FOR SHARE (i id-orden); enhver
--- anden kobling låser sine estate-ender FOR SHARE. Så venter en samtidig kobling eller sammenlægning på den anden, og
+-- Samtidighed: en sammenlægning låser den sammenlagte række FOR NO KEY UPDATE og målet FOR SHARE (i id-orden; RPC'en
+-- red_sammenlaeg_estate har forinden låst begge FOR NO KEY UPDATE); enhver anden kobling låser sine estate-ender FOR
+-- SHARE (koblinger i andre tabeller: trg_estate_kobling_vagt_*, #529). Så venter en samtidig kobling eller sammenlægning på den anden, og
 -- opslagene efter låsen (nyt snapshot pr. sætning i READ COMMITTED) ser dens resultat; A → B og B → C kan ikke begge
 -- lykkes. Opslagene går gennem ix_relation_subjekt/ix_relation_objekt, én retning ad gangen.
 CREATE OR REPLACE FUNCTION private.validate_estate_relation()
@@ -6864,11 +6865,16 @@ GRANT EXECUTE ON FUNCTION public.red_flyt_estate_relation(bigint,bigint) TO auth
 -- flyttes tilbage. Ejerforhold deduplikeres ikke: samme ejer på begge rækker bliver to ejerforhold (afgørelse 4A).
 -- Afvises, før noget flyttes: fra = til (ESTATE_RELATION_SELV), et gods der ikke findes (ESTATE_FINDES_IKKE, P0002),
 -- fra eller til er selv sammenlagt (ESTATE_ER_SAMMENLAGT), andre er lagt sammen i fra (ESTATE_SAMMENLAGT_KAEDE),
--- fra har andre koblinger end ejerforhold, billeder og hører_under (ESTATE_HAR_ANDRE_KOBLINGER: narrativ, faktum,
+-- fra og til hører under hinanden (ESTATE_HOERER_UNDER_INDBYRDES: omskrivningen ville give en relation fra godset til
+-- sig selv; fjern den først), fra har andre koblinger end ejerforhold, billeder og hører_under (ESTATE_HAR_ANDRE_KOBLINGER: narrativ, faktum,
 -- note, beskrivelse, tekstomtale, fortælling, hændelse eller en anden relation), samme billede er på begge rækker
 -- (ESTATE_BILLEDE_PAA_BEGGE, 23505; relation_afbildet_uidx). En hører_under med forkert art afvises af vagten.
--- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden (fra FOR NO KEY UPDATE som vagten ved sammenlagt_i,
--- til FOR SHARE), derefter relationerne. Kendt rest: vagten låser hører_under's tredje gods uden for id-orden.
+-- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden FOR NO KEY UPDATE, derefter relationerne. Også til låses
+-- FOR NO KEY UPDATE fra start, fordi stedet kan »overtages« (UPDATE estate SET sted_id): to samtidige sammenlægninger
+-- ind i samme gods, der begge holdt FOR SHARE og så opgraderede, gav baglås (40P01, #529). Nu venter den anden på den
+-- første og ser dens resultat. Samtidige koblinger til fra i andre tabeller (narrativ, faktum, note, beskrivelse,
+-- tekstomtale, fortælling, hændelse) venter på fra's lås i trg_estate_kobling_vagt_* og afvises bagefter
+-- (ESTATE_ER_SAMMENLAGT). Kendt rest: vagten låser hører_under's tredje gods uden for id-orden.
 CREATE OR REPLACE FUNCTION red_sammenlaeg_estate(p_fra bigint, p_til bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $sammenlaeg_estate$
 DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel record;
@@ -6883,10 +6889,10 @@ BEGIN
   IF p_fra < p_til THEN
     SELECT e.navn, e.sted_id INTO v_fra_navn, v_fra_sted FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
-    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR SHARE;
+    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR NO KEY UPDATE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
   ELSE
-    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR SHARE;
+    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR NO KEY UPDATE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
     SELECT e.navn, e.sted_id INTO v_fra_navn, v_fra_sted FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
     IF FOUND THEN v_fundet := v_fundet + 1; END IF;
@@ -6927,6 +6933,12 @@ BEGIN
   IF v_hvad IS NOT NULL THEN
     RAISE EXCEPTION 'ESTATE_HAR_ANDRE_KOBLINGER: gods % har %, som ikke kan flyttes ved en sammenlægning; flyt eller fjern den først',
       p_fra, v_hvad USING ERRCODE = '23514';
+  END IF;
+  -- En hører_under direkte mellem de to ville efter omskrivningen pege fra det overlevende gods til sig selv.
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.rolle = 'hører_under' AND r.subjekt_type = 'estate' AND r.objekt_type = 'estate'
+                AND ((r.subjekt_id = p_fra AND r.objekt_id = p_til) OR (r.subjekt_id = p_til AND r.objekt_id = p_fra))) THEN
+    RAISE EXCEPTION 'ESTATE_HOERER_UNDER_INDBYRDES: gods % og gods % hører under hinanden; fjern den relation, før de lægges sammen',
+      p_fra, p_til USING ERRCODE = '23514';
   END IF;
   IF EXISTS (SELECT 1 FROM relation a JOIN relation b
                 ON b.subjekt_type = a.subjekt_type AND b.subjekt_id = a.subjekt_id
@@ -6974,8 +6986,10 @@ GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) TO authent
 -- til, rolle, periode_raw; NULL = NULL) OG kildens source_id: findes et sådant ejerforhold med en citation fra samme
 -- kilde (også et importeret, eller kilden selv, når til er kildens eget gods), returneres dets id uden ændringssæt.
 -- Samme ejer fra to udgaver giver altså to ejerforhold, hver med sin kilde (afgørelse 4A).
--- Låse: fortryd/slet-låsen (delt), begge godser i id-orden (FOR SHARE), så kilderelationen; relationstriggerne låser
--- personen til sidst. Fejl: RELATION_FINDES_IKKE / ESTATE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023),
+-- Låse: fortryd/slet-låsen (delt), begge godser i id-orden FOR NO KEY UPDATE, så kilderelationen; relationstriggerne
+-- låser personen til sidst. Den skrivende lås på godserne gør »findes allerede, ellers indsæt« atomisk: to samtidige
+-- identiske kald kørte før begge forbi tjekket og gav to ejerforhold (#529); nu venter det andet og returnerer det
+-- første kalds id. Fejl: RELATION_FINDES_IKKE / ESTATE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023),
 -- EJERFORHOLD_KILDE_ROLLE og EJERFORHOLD_KILDE_UKLAR (23514), ESTATE_FLYT_SAMTIDIG (40001); kopi til en sammenlagt
 -- række afvises af trg_estate_relation_vagt (ESTATE_ER_SAMMENLAGT).
 CREATE OR REPLACE FUNCTION red_kopier_ejerforhold(p_relation_id bigint, p_til_estate bigint, p_citat text)
@@ -6997,8 +7011,8 @@ BEGIN
       p_relation_id, v_r.subjekt_type, v_r.objekt_type, v_r.rolle USING ERRCODE = '23514';
   END IF;
   v_fra := v_r.objekt_id;
-  -- Godsernes rækker først (i id-orden), så kilderelationen, som læses igen efter låsen.
-  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE;
+  -- Godsernes rækker først (i id-orden, skrivende lås: se ovenfor), så kilderelationen, som læses igen efter låsen.
+  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR NO KEY UPDATE;
   SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR SHARE;
   IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_fra
      OR v_r.rolle IS DISTINCT FROM 'ejer' OR v_r.subjekt_type IS DISTINCT FROM 'person' THEN
@@ -7072,7 +7086,8 @@ GRANT EXECUTE ON FUNCTION public.red_kopier_ejerforhold(bigint,bigint,text) TO a
 -- trimmes, og tom tekst er NULL. Idempotent på (gård, majorat, periode_raw; NULL = NULL) og kilden: findes relationen
 -- med en citation fra p_source_id, returneres dens id uden ændringssæt; en anden kildes udsagn bliver en ny relation. Arten (gård → grevskab/baroni/stamhus), en relation til sig selv og en sammenlagt række afvises af
 -- trg_estate_relation_vagt (ESTATE_HOERER_UNDER_ART, ESTATE_RELATION_SELV, ESTATE_ER_SAMMENLAGT).
--- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden (FOR SHARE). Fejl: ESTATE_FINDES_IKKE og
+-- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden FOR NO KEY UPDATE: så er »findes allerede, ellers
+-- indsæt« atomisk, og to samtidige identiske kald giver én relation (#529). Fejl: ESTATE_FINDES_IKKE og
 -- KILDE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023).
 CREATE OR REPLACE FUNCTION red_hoerer_under(p_gaard bigint, p_majorat bigint, p_periode_raw text, p_source_id bigint, p_citat text)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $hoerer_under$
@@ -7084,7 +7099,7 @@ BEGIN
   IF v_citat IS NULL THEN
     RAISE EXCEPTION 'ESTATE_CITAT_TOMT: »hører under« skal have bogens formulering som citat' USING ERRCODE = '22023';
   END IF;
-  PERFORM 1 FROM estate e WHERE e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR SHARE;
+  PERFORM 1 FROM estate e WHERE e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR NO KEY UPDATE;
   SELECT count(*) INTO v_fundet FROM estate e WHERE e.id IN (p_gaard, p_majorat);
   IF p_gaard IS NULL OR p_majorat IS NULL OR v_fundet <> (CASE WHEN p_gaard = p_majorat THEN 1 ELSE 2 END) THEN
     RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % eller gods % findes ikke', p_gaard, p_majorat USING ERRCODE = 'P0002';
@@ -13507,6 +13522,46 @@ CREATE TRIGGER trg_log_entity_description AFTER INSERT OR UPDATE OR DELETE ON en
 ALTER TABLE entity_description ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.entity_description_source ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.entity_description_source FROM PUBLIC,anon,authenticated;
+
+-- Koblingsvagt for godser uden for relation (#529): narrativ, faktum, note, beskrivelse, tekstomtale, fortælling og
+-- hændelse på et gods låser godsets række FOR SHARE og afvises, hvis godset er lagt sammen (ESTATE_ER_SAMMENLAGT, 23514,
+-- som trg_estate_relation_vagt). Låsen venter på en igangværende red_sammenlaeg_estate (den holder den sammenlagte række
+-- FOR NO KEY UPDATE), og tjekket efter låsen (nyt snapshot pr. sætning i READ COMMITTED) ser dens sammenlagt_i: en
+-- samtidig kobling kan ikke ende på en skjult række. Omvendt venter sammenlægningen på en igangværende kobling og afviser
+-- bagefter med ESTATE_HAR_ANDRE_KOBLINGER. FOR SHARE, ikke FOR KEY SHARE: kun den konflikter med FOR NO KEY UPDATE.
+-- Kun INSERT og UPDATE af ende-kolonnerne; at slette eller flytte en kobling væk er altid tilladt. Rammer også generisk
+-- fortryd og indlæsning (som relationsvagten) og tekstomtalerne, når en narrativ eller note gemmes med et link til en
+-- sammenlagt række. Findes godset ikke, er det ikke denne vagts sag. TG_ARGV[0] = id-kolonnen.
+CREATE OR REPLACE FUNCTION private.validate_estate_kobling()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $estate_kobling$
+DECLARE v_id bigint;
+BEGIN
+  EXECUTE format('SELECT ($1).%I::bigint', TG_ARGV[0]) INTO v_id USING NEW;
+  PERFORM 1 FROM public.estate e WHERE e.id = v_id FOR SHARE;
+  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = v_id
+                AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; kobl % til det i stedet', v_id, TG_TABLE_NAME
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$estate_kobling$;
+REVOKE ALL ON FUNCTION private.validate_estate_kobling() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF subjekt_type, subjekt_id ON public.narrative
+  FOR EACH ROW WHEN (NEW.subjekt_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('subjekt_id');
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF subjekt_type, subjekt_id ON public.fact
+  FOR EACH ROW WHEN (NEW.subjekt_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('subjekt_id');
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF target_type, target_id ON public.note
+  FOR EACH ROW WHEN (NEW.target_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('target_id');
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF subjekt_type, subjekt_id ON public.entity_description
+  FOR EACH ROW WHEN (NEW.subjekt_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('subjekt_id');
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF maal_type, maal_id ON public.text_mention
+  FOR EACH ROW WHEN (NEW.maal_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('maal_id');
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF subjekt_type, subjekt_id ON public.story
+  FOR EACH ROW WHEN (NEW.subjekt_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('subjekt_id');
+CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF subjekt_type, subjekt_id ON public.haendelse
+  FOR EACH ROW WHEN (NEW.subjekt_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('subjekt_id');
 
 -- ===== 2026-08-23: DAA 1939 v50 fase C3 -- atomic apply RPCs (Task 6) =====
 -- ============================================================================

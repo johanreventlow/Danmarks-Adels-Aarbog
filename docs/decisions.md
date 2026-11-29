@@ -97,6 +97,13 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
 - **Fase 1 i prod 2026-11-29** (`database-current-state.md` §61). Reviewets udskudte rester (samtidighed i
   redaktør-RPC'erne, forhåndstjek ved »hører under« mellem dublet og overlevende, kreds-paritet web/mobil, manglende
   dblink-test) står som tjekliste i #529. De ramte ikke prod-kørslen, som låste `estate` og `relation`.
+- **Koblingsvagt uden for `relation` (#529, projektejeren 2026-11-30).** Narrativ, faktum, note, beskrivelse,
+  tekstomtale, fortælling og hændelse på et gods går gennem `trg_estate_kobling_vagt`: den låser godset (FOR SHARE) og
+  afviser en kobling til en sammenlagt række (`ESTATE_ER_SAMMENLAGT`), så en samtidig kobling ikke kan ende på en skjult
+  række under en sammenlægning. Valgt frem for en kendt rest. Vagten rammer også fortryd, indlæsning og en narrativ/note,
+  der gemmes med et link til en sammenlagt række (linket skal pege på den overlevende). Samtidig: sammenlægning, kopi af
+  ejerforhold og »hører under« låser godserne skrivende (FOR NO KEY UPDATE), og en kreds i `sammenlagt_i` er ingen
+  sammenlægning i både web og mobil (`estateKanonisk` i `@daa/core`).
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte
