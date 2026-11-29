@@ -200,6 +200,8 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
 
 ## Noter til fase 3
 
+- **Stamhuset Krenkerup** blev oprettet af Krenkerup, Rosenlund (Toreby S., Musse H.) og Nørregaard (Slemminge S.,
+  Musse H.) (DAA 2018-20). Rosenlund og Nørregaard har ingen rækker endnu.
 - **Grevskabet Reventlow** blev oprettet af Sandbjerg med Sottrup og Snogbæk (DAA 2018-20). Sottrup og Snogbæk har
   ingen rækker endnu.
 - **Christianssæde (gård)** har også heddet Taastrup/Tostrup og Christiansborg (projektejeren 2026-11-29). Gem dem som
@@ -220,8 +222,9 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
 
 `faste-rettelser.json` kan også have listen `hoerer_under`, hver med `gaard` (række) eller `gaard_ny` (navnet på en ny
 gård), `majorat`, `periode`, `kilde` (udgave), `citat`, `begrundelse` og `godkendt`. I dag er der tre: Lungholm (368),
-Pederstrup (367) og den nye gård Aalstrup hørte under grevskabet Christianssæde (170) 1729-1924 (DAA 2018-20).
-Taastrup = gården Christianssæde dækkes af H2.
+Pederstrup (367) og den nye gård Aalstrup hørte under grevskabet Christianssæde (170) 1729-1924, og Kalø (167),
+Løjstrup (359) og Brusgaard (204) hørte under stamhuset Frisenvold (201) fra 1731/1744 (alle DAA 2018-20).
+Taastrup = gården Christianssæde dækkes af H2, Frisenvold af H5/H6.
 
 - **Ved generering** valideres rækkerne og udgaven. Planen får `faste_hoerer_under` uden begrundelsen.
 - **I `--flet`** følger gård og majorat de sider, rækkerne ender på. For `gaard_ny` findes den nye gård med det navn,

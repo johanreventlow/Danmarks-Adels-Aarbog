@@ -1787,3 +1787,35 @@ def test_hoerer_under_foelger_majoratet_ind_i_et_andet():
                                      "citat": citat, "gruppe": h.nr}]
     html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
     assert f'data-hside="{h.nr}"' in html
+
+
+# ---------- faste »hører under« under Stamhuset Frisenvold ----------
+
+def _rigtige_faste_hu():
+    fil = _json.loads((HER / "faste-rettelser.json").read_text(encoding="utf-8"))
+    return {"version": 1, "flyt": [], "hoerer_under": fil["hoerer_under"]}
+
+
+def test_frisenvold_faste_og_identiske_h5_h6_samles():
+    d = data([(170, "grevskabet Christianssæde", 2), (171, "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"),
+              (367, "Pederstrup med Skjelstofte (1725)"), (368, "Lungholm (1727)"), (369, "Taastrup og Aalstrup (1728)"),
+              (201, "stamhuset Frisenvold", 3, "1731‑†"), (166, "Frisenvold", 1, "1684-1703"), (358, "Friisenvold"),
+              (167, "Kalø"), (359, "Løjstrup"), (204, "Brusgaard")])
+    fh = _rigtige_faste_hu()
+    f = forslag.byg_forslag(d, [], forslag.faste_hu_til_plan(fh, d))
+    p = f.plan("db", KH)
+    g255 = gruppe_med(f, 201)
+    h56 = [x for x in f.hoerer if x.majorat_gruppe == g255.nr]
+    assert len(h56) == 2
+    s = next(x for x in f.sammenhaenge if {166, 358} <= set(x.medlemmer))
+    c = "stamhuset Frisenvold (bogens ord)"
+    svar = _cs_svar(f, p, **{s.nr: "ja", **{h.nr: {"svar": "ja", "periode": "1731-", "citat": c, "kilde": 1} for h in h56}})
+    plan, _ = _flet_faste(f, svar, faste=fh)
+    fast = sorted((str(o["gaard"]), o["majorat"], o["periode"]) for o in plan["hoerer_under"] if o["gruppe"] == "fast")
+    assert fast == [("167", 201, "1731-"), ("204", 201, "1744-"), ("359", 201, "1731-"),
+                    ("367", 170, "1729-1924"), ("368", 170, "1729-1924"), ("ny:Aalstrup", 170, "1729-1924")]
+    # H5 og H6 peger efter S-»ja« på samme Frisenvold-side → én relation
+    h = [o for o in plan["hoerer_under"] if o["gruppe"] in {x.nr for x in h56}]
+    assert len(h) == 1 and h[0]["majorat"] == 201
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert "Fast »hører under«: Kalø (række 167) hørte under Stamhuset Frisenvold" in html
