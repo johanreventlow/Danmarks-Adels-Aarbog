@@ -347,10 +347,12 @@ export default function PersonScreen() {
           <Section title="Besiddelser">
             <View style={styles.tagWrap}>
               {estates.map((e) => (
-                <View key={e.id} style={styles.tag}>
-                  <Serif size={16}>{e.navn}</Serif>
+                // Godset åbner sin side, som på web (telefontest 29/11: etiketten kunne ikke trykkes).
+                <Pressable key={e.id} style={styles.tag} onPress={() => router.push(`/estate/${e.id}`)}
+                  accessibilityRole="link" accessibilityLabel={`Åbn ${e.navn}`}>
+                  <Serif size={16} color={Colors.bordeaux}>{e.navn}</Serif>
                   {e.perioder ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginLeft: 6 }}>{e.perioder}</Mono> : null}
-                </View>
+                </Pressable>
               ))}
             </View>
           </Section>
