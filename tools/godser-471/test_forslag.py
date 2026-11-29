@@ -1313,3 +1313,30 @@ def test_ikke_gods_mod_s_ja_afvises():
     g = p["poster"][s_id]["grupper"][1]
     with pytest.raises(forslag.FletFejl, match="ikke et gods"):
         _flet(f, _alle_aabne(f, p, **{s_id: "ja", g: "ikke"}))
+
+
+# ---------- embeder og forleninger (projektejeren 29/11) ----------
+
+def test_embede_i_parentes_giver_ikke_gods_hint_og_forklaring():
+    f = forslag.byg_forslag(data([(245, "Glambæk (Høvedsmand)"), (5, "Wittenberg")]))
+    g = gruppe_med(f, 245)
+    assert g.ikke_hint and g.forvalg is None
+    assert any("»Høvedsmand« er et embede" in t for t in g.info)
+    assert not any("Høvedsmand« er et sted" in t for t in g.info)
+    for navn in ("Bibow (pantegods)", "Tielenburg (havde i Pant)", "X (Lensmand)", "Y (Amtmann)", "Z (Vogt)",
+                 "Fogderiet Tørning (i Pant, sammen med Hr. Claus)", "W (Lehen 1400)"):
+        assert gruppe_med(forslag.byg_forslag(data([(1, navn)])), 1).ikke_hint, navn
+    assert not gruppe_med(forslag.byg_forslag(data([(1, "Panker")])), 1).ikke_hint
+
+
+def test_mulig_rigtig_gaard_foreslaar_ikke_et_embede():
+    d = data([(351, "Dänischenhagen Sogn (til 1780)"), (246, "Fogderiet Tørning (i Pant)"), (157, "Kaltenhof")],
+             udgave={351: "DAA 1939", 246: "DAA 1939", 157: "DAA 1939"})
+    d["samme_ejer"] = [[35100, 246, 24600, False], [35100, 157, 15700, False]]
+    f = forslag.byg_forslag(d)
+    assert gruppe_med(f, 351).samme_hint == [[f"G{gruppe_med(f, 157).nr}", "Kaltenhof"]]
+
+
+def test_ikke_gods_hint_kun_naar_alle_raekker_lyder_saadan():
+    f = forslag.byg_forslag(data([(114, "Bibow"), (286, "Bibow (pantegods)")]))
+    assert not gruppe_med(f, 114).ikke_hint

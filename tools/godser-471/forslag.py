@@ -359,6 +359,10 @@ def periode_spaend(periode: str | None):
 # Ejerskabsformer, som ikke er en del af et godsnavn (»Fideikommisgodserne Varste-Polle« → »Varste-Polle«).
 _RETSFORM_RE = re.compile(r"^(?:fideikommis\w*|stamhus\w*|grevskab\w*|baroni\w*)\s+", re.I)
 SLAGS = ("gård", "grevskab", "baroni", "stamhus")
+# Embeder og forleninger er ikke ejerskab (projektejeren 29/11): ord hvor som helst i navnet, også i parentes.
+_EMBEDE_ORD_RE = re.compile(
+    r"\b(høvedsmand\w*|lensmand\w*|amtmand\w*|amtmann\w*|foged\w*|fogderi\w*|vogt\w*|befalingsmand\w*"
+    r"|slotsherre\w*|forlen\w*|lehen\w*|pant\w*|embedsmand\w*|landdrost\w*|statholder\w*|hofmester\w*)\b", re.I)
 IKKE_GODS = "ikke_gods"  # ny vocab-værdi: rækken er ikke et gods og skjules fra listen (navn og ejerforhold bevares)
 # Navne, der lyder som bogens oplysning om et ejerforhold, ikke som et gods (kun et hint, aldrig forvalgt).
 _IKKE_GODS_RE = re.compile(r"^(?:til\s+)?(?:forlening|forlenet|skænkede|pant\w*|arvekrav|andel\s+(?:i|af)|forpagter\s+af"
@@ -414,6 +418,11 @@ def parentes_forklaring(navn: str) -> list:
     for p_ in re.findall(r"\(([^()]*)\)", navn):
         p_ = p_.strip()
         if not p_ or p_.lower() == "til":
+            continue
+        emb = _EMBEDE_ORD_RE.search(p_)
+        if emb:
+            ud.append(f"»{emb.group(0)}« er et embede (en stilling) eller en forlening, ikke ejerskab — vælg »Ikke et "
+                      f"gods«; fase 2 kan gemme det som embede.")
             continue
         if (re.search(r"\bved\b|\b(S\.|Sogn|H\.|Herred|Amt|Kr\.)", p_)
                 or re.fullmatch(r"[A-ZÆØÅÄÖÜ][\w\-\u2010-\u2012' ]*", p_)):
@@ -1223,7 +1232,9 @@ def byg_forslag(data: dict) -> Forslag:
                     maal = f"G{x.nr}"
             forsl.append({"navn": navn_, "slags": art, "maal": maal})
         g.dele_forslag = forsl
-        g.ikke_hint = any(_IKKE_GODS_RE.search(navne[m].original) for m in g.medlemmer)
+        # Kun når ALLE gruppens rækker lyder sådan: »Bibow« + »Bibow (pantegods)« er en gård, der også var pantsat.
+        g.ikke_hint = all(_IKKE_GODS_RE.search(navne[m].original) or _EMBEDE_ORD_RE.search(navne[m].original)
+                          for m in g.medlemmer)
         # Mulig rigtig gård: rækken er ikke en gård (sogn, herred, len …), og samme ejer ejer et andet gods i samme
         # udgave (fx »Dänischenhagen Sogn (til 1780)« = sognet for Kaltenhof). Kun et hint; aldrig forvalgt.
         # Kun når selve navnet (ikke en parentes eller stedtilføjelse) er et sogn/herred eller ikke en gård.
@@ -1235,6 +1246,10 @@ def byg_forslag(data: dict) -> Forslag:
                     for gods, anden in andre_godser.get(e["rid"], []):
                         x = gruppe_af.get(gods)
                         if x is None or x is g or not (udgave_af.get(anden, set()) & udgave_af.get(e["rid"], set())):
+                            continue
+                        # Et embede eller en oplysning er ikke »den rigtige gård« (fx »Fogderiet Tørning«).
+                        if any(_EMBEDE_ORD_RE.search(navne[mm].original) or _IKKE_GODS_RE.search(navne[mm].original)
+                               or navne[mm].ikke_gaard for mm in x.medlemmer):
                             continue
                         # Samme årstal i de to ejerforhold (»til 1780«) vejer tungest; derefter nærhed i importens
                         # rækkefølge — importen delte »Kaltenhof (Dänischenhagen Sogn)« i to rækker lige efter hinanden,
