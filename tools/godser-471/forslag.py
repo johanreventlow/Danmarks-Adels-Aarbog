@@ -1827,7 +1827,8 @@ def _spoergsmaal_html(f, q, kilder: dict) -> str:
           f"<span class=vaelg>Du skal vælge</span></h3>",
           f"<p class=muted>Grupper: {', '.join(f'<a href=#G{n}>{n}</a>' for n in q.grupper)}</p>",
           _raekker_html(f, q.medlemmer, None), _flag_html([], q.info), _valg_html(pid, q, None, "Dit svar"),
-          f"<div class=fejl data-sfejl=\"{_e(pid)}\"></div>"]
+          f"<div class=fejl data-sfejl=\"{_e(pid)}\"></div>",
+          f"<div class=\"muted hside\" data-hside=\"{_e(pid)}\"></div>" if pid.startswith("H") else ""]
     if pid.startswith("H"):
         hu = (q.alternativer["ja"].ops["hoerer_under"] or [{}])[0]
         valgt_kilde = hu.get("source")
@@ -2638,6 +2639,20 @@ JS = r"""
       }
       var ef = k.querySelector("[data-egetfejl]");
       if (ef) ef.textContent = egetFejl(id);
+      if (id.charAt(0) === "H") {
+        var hn = k.querySelector("[data-hside]");
+        if (hn) {
+          var linjer = [];
+          (KD.poster[id].grupper || []).forEach(function (g, i) {
+            var til = null;
+            if (valgt(g) === "samme" && sammeMaal(g) !== "ny" && sammeMaal(g) !== "?") til = sammeMaal(g);
+            else if (har(AFG, g)) til = AFG[g][1];
+            if (til) linjer.push((i === 0 ? "Majoratet" : "Gården") + " i " + gr(g) + " lægges ind i " + gr(til) +
+              " »" + (GNAVN[til] || "") + "« — »hører under« peger dertil.");
+          });
+          visFejl(hn, linjer);
+        }
+      }
       var sfe = k.querySelector("[data-sfejl]");
       if (sfe) visFejl(sfe, id.charAt(0) === "S" ? sFejl(id) : []);
       var sf = k.querySelector(".sammefelt");
@@ -3670,6 +3685,12 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
                         f"(gruppe {set_saet[o['estate']]['gruppe']} og {o['gruppe']})")
         set_saet[o["estate"]] = o
     ops["saet"] = [o for o in ops["saet"] if set_saet[o["estate"]] is o and o["estate"] not in set_fra]
+    # Mål følger den side, rækken ender på — også når rækken lægges ind af »Samme«, »Fordel« eller »Del« (ikke kun S):
+    # fx »hører under« et majorat, der selv lægges ind i et andet majorat.
+    for o in ops["kopier"] + ops["flyt"]:
+        o["til"] = set_fra.get(o["til"], o["til"])
+    for o in ops["hoerer_under"]:
+        o["gaard"], o["majorat"] = set_fra.get(o["gaard"], o["gaard"]), set_fra.get(o["majorat"], o["majorat"])
     # Faste rettelser (faste-rettelser.json, godkendt af projektejeren): ejerforholdet flyttes til den side, mål-
     # rækken ender på efter svarene. Filen skal svare præcis til de rettelser, forslaget blev lavet med.
     plan_faste = forslag_plan.get("faste_rettelser", [])

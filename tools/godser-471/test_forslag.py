@@ -1762,3 +1762,28 @@ def test_faste_hoerer_under_afvisninger():
     # majoratet skjult
     with pytest.raises(forslag.FletFejl, match="ikke er et majorat"):
         _flet_faste(f, _cs_svar(f, p, **{f"G{gruppe_med(f, 170).nr}": "ikke"}), faste=FASTE_HU)
+
+
+def test_hoerer_under_foelger_majoratet_ind_i_et_andet():
+    f = forslag.byg_forslag(data([(163, "grevskabet Reventlow", 3), (374, "Grevskabet Sandberg (1775)"),
+                                  (169, "Sandbjerg", 2), (355, "Sandberg i Sundeved (1673)")]))
+    g122, g123, g233, g232 = (gruppe_med(f, x) for x in (163, 374, 169, 355))
+    p = f.plan("db", KH)
+    h = next(x for x in f.hoerer if x.majorat_gruppe == g123.nr)
+    s = next(x for x in f.sammenhaenge if {169, 355} <= set(x.medlemmer))
+    citat = ("grevskabet Reventlow (3. okt. 1685‑†, oprettet af Sandbjerg (købt 1673) med Sottrup (købt 1674) og "
+             "Snogbæk (købt 1674) (alle i Sottrup S., Nybøl H.))")
+    svar = _alle_aabne(f, p, **{f"G{g123.nr}": {"svar": "samme", "maal": f"G{g122.nr}"}, s.nr: "ja",
+                                h.nr: {"svar": "ja", "periode": "1685-1924", "citat": citat, "kilde": 1}})
+    valg = {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}
+    assert forslag.konflikter(forslag.konfliktdata(p), valg) == []
+    plan, _ = _flet(f, svar)
+    fra = {o["fra"]: o["til"] for o in plan["sammenlaeg"]}
+    assert fra[374] == 163
+    assert fra.get(355) == 169 or fra.get(169) == 355
+    side = 169 if fra.get(355) == 169 else 355
+    assert {o["estate"]: o["navn"] for o in plan["saet"]}[side] == "Sandbjerg"
+    assert plan["hoerer_under"] == [{"gaard": side, "majorat": 163, "periode": "1685-1924", "source": 1,
+                                     "citat": citat, "gruppe": h.nr}]
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert f'data-hside="{h.nr}"' in html

@@ -200,6 +200,8 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
 
 ## Noter til fase 3
 
+- **Grevskabet Reventlow** blev oprettet af Sandbjerg med Sottrup og Snogbæk (DAA 2018-20). Sottrup og Snogbæk har
+  ingen rækker endnu.
 - **Christianssæde (gård)** har også heddet Taastrup/Tostrup og Christiansborg (projektejeren 2026-11-29). Gem dem som
   tidligere navne i fase 3.
 
