@@ -2,6 +2,27 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: godsernes fase 2 — en besiddelse er ejet, medejet eller i pant (#471, 2026-11-30)
+
+**Projektejeren valgte** (30/11, efter et uafhængigt review med Fable), hvad fase 2 skal gøre med parenteserne i 1939's
+ejerforhold (188 i prod 30/11; bogens fulde form står som citat på ejerforholdet siden fase 1). Beslutningen ændrer to
+punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to punkter.
+
+- **Læseren ser kun godsets navn og perioden.** Hændelser i parentesen (køb, salg, arv, pris, modpart, fx »solgt 1708
+  paa hans vegne af Broderen … for 11.333 Rdlr.«) bliver ikke strukturerede data. De står i biografien og i citatet.
+- **Årstal:** rene årstal (»1712–38«) bliver perioden. »købt/arvet/tiltraadt <år>« giver startåret og »solgt <år>«
+  slutåret. Andre årstal (»udskilt 1909 af …«, »bygget af ham 1688«) giver ingen periode. Forslaget godkendes pr. række i
+  et interaktivt ark som i fase 1.
+- **»Besiddelser« (personsiden og godssidens ejerrække) er godser, personen har ejet, været medejer af eller haft i
+  pant.** Pant tæller med: pantelen som Tønder og Tørning var reel rådighed i årtier. Forpagtning og leje er ikke
+  besiddelser; forholdene bevares i data med egen rolle, men vises ikke. »Forlenet« afgøres pr. række i arket (kan være
+  almindeligt adelsgods holdt som len).
+- **Ændrer 2026-11-26, fase 2b »forlening, pant og leje vises for læseren«:** pant vises som en almindelig besiddelse;
+  forpagtning og leje vises ikke nu.
+- **Ændrer 2026-11-26, fase 2b »erhvervelsesmaade … sættes kun, hvor bogen siger det«:** den hardkodede »født/arvet«
+  nulstilles til ukendt på alle ejerforhold og sættes ikke ud fra parentesen — hændelserne står i biografien, og ingen app
+  viser feltet. Ingen evidens går tabt: værdien blev sat af importen, ikke af bogen.
+
 ## BESLUTTET: titlen tages ud af navnet (2026-11-28)
 
 **Projektejeren valgte** (28/11; spec `docs/superpowers/specs/2026-11-28-titel-ud-af-navn-design.md`) valg B: titel og
