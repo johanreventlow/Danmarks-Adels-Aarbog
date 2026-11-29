@@ -1,5 +1,6 @@
 // Stamtræets fokus (spec docs/superpowers/specs/2026-11-29-stamtrae-fokus-design.md): hvem træet starter på, og
 // listen »Senest set«. Rene regler, så web og mobil vælger ens; lagringen (localStorage / AsyncStorage) bor i apps.
+import { synligeLinjer } from './lineage';
 import type { Model } from './types';
 
 export const SENEST_SET_MAKS = 5;
@@ -36,8 +37,31 @@ export function synligeSenestSet(liste: readonly string[], model: Model): string
   return ud;
 }
 
-/** Slægtens stamfader: første person uden forældre i modellen; ellers første person; tom model → null. */
+/**
+ * Linjernes stamfædre i linjelistens orden (bogens): én pr. synlig linje, hvis stamfader findes i modellen. Slægten har
+ * ingen fælles stamfar i data — linjerne hænger ikke sammen gennem en kendt ane — så »Skift« viser én genvej pr. linje
+ * (projektejeren 29/11).
+ */
+export function linjernesStamfaedre(model: Model): { id: string; linje: string }[] {
+  const lin = model.lineage;
+  if (!lin) return [];
+  const ud: { id: string; linje: string }[] = [];
+  for (const l of synligeLinjer(lin.list)) {
+    const id = l.headId ? model.canonicalIdById?.[l.headId] ?? l.headId : null;
+    if (!id || !model.byId[id] || ud.some((x) => x.id === id)) continue;
+    ud.push({ id, linje: l.navn ?? lin.navn[l.linje] ?? 'Linje' });
+  }
+  return ud;
+}
+
+/**
+ * Hvor stamtræet starter, når intet andet er valgt: den første linjes stamfader; uden linjer første person uden
+ * forældre; ellers første person; tom model → null. (Før: »første person uden forældre« — en tilfældig person blandt
+ * de mange uden kendte forældre, fx 41 Eler.)
+ */
 export function slaegtensStamfader(model: Model): string | null {
+  const foerste = linjernesStamfaedre(model)[0];
+  if (foerste) return foerste.id;
   const rod = model.persons.find((p) => !(model.indexes.parentsByChild[p.id]?.length));
   return rod?.id ?? model.persons[0]?.id ?? null;
 }

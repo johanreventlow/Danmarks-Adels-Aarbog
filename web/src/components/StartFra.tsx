@@ -3,7 +3,7 @@
 // fokuserer søgefeltet), så der kun findes én måde at søge på. data-overlay: Følgesvends Esc-lytter lader panelet lukke
 // sig selv uden også at lukke detaljepanelet.
 import { useEffect, useRef, useState } from 'react';
-import { slaegtensStamfader, synligeSenestSet } from '@daa/core';
+import { linjernesStamfaedre, slaegtensStamfader, synligeSenestSet } from '@daa/core';
 import type { Model } from '../data/types';
 import { radius, shadow } from '@daa/theme';
 import { T } from '../theme';
@@ -27,8 +27,9 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
     return () => { document.removeEventListener('keydown', tast); document.removeEventListener('mousedown', klik); };
   }, [aaben]);
   const navn = (id: string) => model.byId[id]?.name ?? '';
-  const rod = slaegtensStamfader(model);
-  const genveje: { id: string; etiket: string; under: string }[] = [];
+  // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
+  const genveje: { id: string; etiket: string; under: string }[] = linjernesStamfaedre(model).map((f) => ({ id: f.id, etiket: `▲ ${f.linje}`, under: navn(f.id) }));
+  const rod = genveje.length ? null : slaegtensStamfader(model);
   if (rod) genveje.push({ id: rod, etiket: '▲ Slægtens stamfader', under: navn(rod) });
   if (meId && model.byId[meId]) genveje.push({ id: meId, etiket: '★ Mig', under: navn(meId) });
   const senest = synligeSenestSet(senestSet, model);
@@ -46,7 +47,7 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
           style={{ position: 'absolute', top: '100%', left: 0, zIndex: 30, width: 300, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, boxShadow: shadow.popover, padding: 10 }}>
           <button type="button" style={{ ...knap, fontWeight: 600, color: T.bordeaux }} onClick={() => { setAaben(false); onSoeg(); }}>Søg efter en person…</button>
           {genveje.map((g) => (
-            <button key={g.etiket} type="button" style={knap} onClick={() => vaelg(g.id)}>
+            <button key={`${g.etiket}:${g.id}`} type="button" style={knap} onClick={() => vaelg(g.id)}>
               <span style={{ fontWeight: 600, color: T.bordeaux }}>{g.etiket}</span>
               <span style={{ display: 'block', fontSize: 12.5, color: T.inkMuted }}>{g.under}</span>
             </button>

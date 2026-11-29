@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, synligeSenestSet, traeTitel } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, synligeLinjer, synligeSenestSet, traeTitel } from '@daa/core';
 import { PersonPicker } from '../../components/PersonPicker';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
 import type { Model, ModelPerson } from '../../data/types';
@@ -43,13 +43,14 @@ export default function TreeScreen() {
     if (!model) return [];
     const ud: { id: string; etiket: string; undertekst?: string }[] = [];
     const navn = (id: string) => model.byId[id]?.name ?? '';
-    if (rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
-    const linje = activeLinje ? linjeList.find((l) => l.linje === activeLinje) : null;
-    if (linje?.headId && model.byId[linje.headId]) ud.push({ id: linje.headId, etiket: '▲ Linjens stamfader', undertekst: navn(linje.headId) });
+    // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
+    const faedre = linjernesStamfaedre(model);
+    if (faedre.length) faedre.forEach((f) => ud.push({ id: f.id, etiket: `▲ ${f.linje}`, undertekst: navn(f.id) }));
+    else if (rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
     if (meId && model.byId[meId]) ud.push({ id: meId, etiket: '★ Mig', undertekst: navn(meId) });
     synligeSenestSet(senestSet, model).forEach((id) => ud.push({ id, etiket: `↺ ${navn(id)}`, undertekst: 'Senest set' }));
     return ud;
-  }, [model, rootId, activeLinje, linjeList, meId, senestSet]);
+  }, [model, rootId, meId, senestSet]);
 
   return (
     <LoadGate>

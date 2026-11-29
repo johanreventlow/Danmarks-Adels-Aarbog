@@ -68,3 +68,11 @@ test('klik uden for valget lukker det', () => {
   fireEvent.mouseDown(document.body);
   expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
 });
+
+test('med linjer: én genvej pr. linjes stamfader, ingen fælles stamfar', () => {
+  const medLinjer = { ...model, lineage: { byPerson: {}, navn: {}, list: [{ linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId: '2', navn: 'Første linje' }] } };
+  vis({ model: medLinjer as typeof model });
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  expect(screen.getByText('▲ Første linje')).toBeTruthy();
+  expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
+});

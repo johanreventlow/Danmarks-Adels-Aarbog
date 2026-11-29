@@ -51,6 +51,17 @@ test('intet gemt → slægtens stamfader (rootId), ikke gættet', async () => {
   expect(s().focusId).toBe('1');
 });
 
+test('intet gemt, med linjer → den første linjes stamfader (ikke en tilfældig person uden forældre)', async () => {
+  mockLoad.mockResolvedValueOnce({ ...svar(), udgaveLag: { lineage: { byPerson: {}, navn: {}, list: [
+    { linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId: '2', navn: 'Første linje' },
+  ] } } });
+  await s().load();
+  expect(s().focusId).toBe('2');
+  s().pickLinje('x', '3');
+  s().clearLinje();
+  expect(s().focusId).toBe('2');
+});
+
 test('gemt alias-id → kanonisk fokus', async () => {
   await AsyncStorage.setItem('daa_trae_fokus', 'alias3');
   mockLoad.mockResolvedValueOnce(svar({ alias3: '3' }));

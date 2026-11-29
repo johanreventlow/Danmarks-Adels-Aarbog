@@ -12,7 +12,7 @@ import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { boernIBogensOrden, buildSnapPath, sporHale } from '../data/selectors';
 import { SEED } from '../data/seed';
-import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
+import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
 
@@ -305,7 +305,7 @@ export const useStore = create<State>((set, get) => ({
       // Startkæden: seneste stamtræ-fokus → mig → slægtens stamfader; ukendte id'er (fx en levende efter log-ud) springes
       // over. Gættet »flest børn« (res.focusId) bruges ikke længere. Fokus, anker og spor bygges fra samme person.
       const kanon = (id: string | null) => (id ? res.canonicalIdById[id] ?? id : null);
-      const start = vaelgStartFokus([kanon(lager.fokus), kanon(get().meId ?? lager.mig), res.rootId], (id) => !!model.byId[id]) ?? res.rootId;
+      const start = vaelgStartFokus([kanon(lager.fokus), kanon(get().meId ?? lager.mig), slaegtensStamfader(model), res.rootId], (id) => !!model.byId[id]) ?? res.rootId;
       const snap = buildSnapPath(model, start, res.rootId);
       // Resolv et gemt (evt. alias-)meId til den kanoniske, så "mig" peger på den samlede person.
       const me = get().meId;
@@ -535,8 +535,10 @@ export const useStore = create<State>((set, get) => ({
 
     get().noterSet(headId);
   },
+  // »Hele slægten« → slægtens startperson (den første linjes stamfader), ikke en tilfældig person uden forældre.
   clearLinje: () => {
-    const { model, rootId } = get();
+    const { model } = get();
+    const rootId = model ? slaegtensStamfader(model) ?? get().rootId : get().rootId;
     const target = rootId ?? '';
     const snap = model && rootId ? buildSnapPath(model, rootId, rootId) : { path: [target], depth: 0 };
     set({ activeLinje: null, focusId: rootId, anchorId: rootId, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson, type Db } from '../index';
 import type { Model } from '../types';
-import { noterSenestSet, parseSenestSet, slaegtensStamfader, synligeSenestSet, vaelgStartFokus } from '../stamtraeFokus';
+import { linjernesStamfaedre, noterSenestSet, parseSenestSet, slaegtensStamfader, synligeSenestSet, vaelgStartFokus } from '../stamtraeFokus';
 
 const P = (id: string, name: string): AppPerson =>
   ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false, koen: null });
@@ -44,4 +44,24 @@ describe('synligeSenestSet', () => {
 describe('slaegtensStamfader', () => {
   it('første person uden forældre', () => expect(slaegtensStamfader(model(['2', '1', '3'], [['2', '1'], ['3', '2']]))).toBe('1'));
   it('tom model → null', () => expect(slaegtensStamfader(model([]))).toBeNull());
+});
+
+describe('linjernes stamfædre (projektejeren 29/11: slægten har ingen fælles stamfar i data)', () => {
+  const medLinjer = (): Model => ({
+    ...model(['9', '1', '2', '3'], [['3', '2']]),
+    lineage: {
+      byPerson: {}, navn: { 'slaegt:1:lineage:1:scheme:canonical': 'Første linje', 'slaegt:1:lineage:2:scheme:canonical': 'Anden linje' },
+      list: [
+        { linje: 'legacy-source:3:II', count: 1, headId: '9', navn: null },
+        { linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId: '2', navn: 'Første linje' },
+        { linje: 'slaegt:1:lineage:2:scheme:canonical', count: 1, headId: '1', navn: null },
+        { linje: 'slaegt:1:lineage:3:scheme:canonical', count: 1, headId: 'ukendt', navn: 'Uden person' },
+      ],
+    },
+  } as Model);
+  it('én pr. synlig linje i listens orden, med navn; tekniske linjer og ukendte personer udelades', () =>
+    expect(linjernesStamfaedre(medLinjer())).toEqual([{ id: '2', linje: 'Første linje' }, { id: '1', linje: 'Anden linje' }]));
+  it('slægtens startperson er den første linjes stamfader, ikke en tilfældig person uden forældre', () =>
+    expect(slaegtensStamfader(medLinjer())).toBe('2'));
+  it('uden linjer: første person uden forældre', () => expect(slaegtensStamfader(model(['2', '1'], [['2', '1']]))).toBe('1'));
 });
