@@ -11,7 +11,8 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, synligeSenestSet, traeTitel } from '@daa/core';
+import { PersonPicker } from '../../components/PersonPicker';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
 import type { Model, ModelPerson } from '../../data/types';
 import { selectMeId, useStore } from '../../store/useStore';
@@ -31,6 +32,25 @@ export default function TreeScreen() {
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
   const linjeByPerson = useMemo(() => kanoniskeLinjerPrPerson(model?.lineage), [model]);
 
+  // »Start fra« (spec 2026-11-29-stamtrae-fokus): hvem træet viser, og ét sted at skifte.
+  const focusId = useStore((s) => s.focusId);
+  const rootId = useStore((s) => s.rootId);
+  const meId = useStore(selectMeId);
+  const senestSet = useStore((s) => s.senestSet);
+  const setFocus = useStore((s) => s.setFocus);
+  const [skiftAaben, setSkiftAaben] = useState(false);
+  const forslag = useMemo(() => {
+    if (!model) return [];
+    const ud: { id: string; etiket: string; undertekst?: string }[] = [];
+    const navn = (id: string) => model.byId[id]?.name ?? '';
+    if (rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
+    const linje = activeLinje ? linjeList.find((l) => l.linje === activeLinje) : null;
+    if (linje?.headId && model.byId[linje.headId]) ud.push({ id: linje.headId, etiket: '▲ Linjens stamfader', undertekst: navn(linje.headId) });
+    if (meId && model.byId[meId]) ud.push({ id: meId, etiket: '★ Mig', undertekst: navn(meId) });
+    synligeSenestSet(senestSet, model).forEach((id) => ud.push({ id, etiket: `↺ ${navn(id)}`, undertekst: 'Senest set' }));
+    return ud;
+  }, [model, rootId, activeLinje, linjeList, meId, senestSet]);
+
   return (
     <LoadGate>
       <View style={{ flex: 1, paddingTop: insets.top }}>
@@ -48,7 +68,19 @@ export default function TreeScreen() {
               ))}
             </ScrollView>
           ) : null}
+          {model && focusId && model.byId[focusId] ? (
+            <View style={styles.startFra}>
+              <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.12, textTransform: 'uppercase' }}>Viser</Mono>
+              <Serif size={15} numberOfLines={1} style={{ flex: 1 }}>{model.byId[focusId].name}</Serif>
+              <Pressable onPress={() => setSkiftAaben(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Skift person i fokus">
+                <BtnLabel size={13} color={Colors.bordeaux}>Skift ▾</BtnLabel>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
+        <PersonPicker visible={skiftAaben} title="Start fra" forslag={forslag}
+          onClose={() => setSkiftAaben(false)}
+          onPick={(id) => { setFocus(id); setSkiftAaben(false); }} />
 
         {!model ? null : variant === 'B' ? (
           <VariantB model={model} insets={insets} />
@@ -99,7 +131,7 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
       <CenterKicker text="Denne generation ◂ ▸" style={{ marginVertical: 8 }} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}>
         {view.siblings.map((s) => (
-          <SiblingCard key={s.id} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} titel={traeTitel(model, s.id)} selected={s.id === view.focus!.id} onFocus={() => setFocus(s.id)} onOpen={() => router.push(`/person/${s.id}`)} />
+          <SiblingCard key={s.id} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} titel={traeTitel(model, s.id)} selected={s.id === view.focus!.id} onFocus={() => (s.id === view.focus!.id ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
         ))}
       </ScrollView>
       {/* Ægteskaber og børn pr. ægteskab fra @daa/core's byggFokusRaekker — samme rækker som personskærmen og web's
@@ -155,6 +187,8 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
   const selectAncestor = useStore((s) => s.selectAncestor);
   const selectDescendant = useStore((s) => s.selectDescendant);
   const setFocus = useStore((s) => s.setFocus);
+  const focusId = useStore((s) => s.focusId);
+  const nyMidte = (id: string) => { setFocus(id); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); };
   const genCoordsByPerson = useStore((s) => s.genCoordsByPerson);
   const parentsUnknownByPerson = useStore((s) => s.parentsUnknownByPerson);
   const scrollRef = useRef<ScrollView>(null);
@@ -233,11 +267,13 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
               const sel = p.id === col.selectedId;
               const canAnc = col.kind === 'ancestor' && (model.indexes.parentsByChild[p.id]?.length ?? 0) > 0;
               const canDesc = col.kind === 'descendant' && childrenOf(model, p.id).length > 0;
-              const onPress = col.kind === 'ancestor' ? () => selectAncestor(col.depth, p.id)
+              // Én tryk-regel: tryk = vælg; tryk på personen i fokus = profil. Langt tryk = ny midte.
+              const onPress = p.id === focusId ? () => router.push(`/person/${p.id}`)
+                : col.kind === 'ancestor' ? () => selectAncestor(col.depth, p.id)
                 : col.kind === 'descendant' ? () => selectDescendant(col.depth, p.id)
-                : undefined;
+                : () => setFocus(p.id);
               return (
-                <Pressable key={p.id} onPress={onPress} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
+                <Pressable key={p.id} onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -249,6 +285,11 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                   {sel ? (
                     <Pressable onPress={() => router.push(`/person/${p.id}`)} style={styles.bOpenBtn}>
                       <BtnLabel size={11.5} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel>
+                    </Pressable>
+                  ) : null}
+                  {sel && p.id !== anchorId ? (
+                    <Pressable onPress={() => nyMidte(p.id)} style={styles.bMidteBtn} accessibilityRole="button">
+                      <BtnLabel size={11.5} color={Colors.bordeaux}>⌖ Gør til midte</BtnLabel>
                     </Pressable>
                   ) : null}
                 </Pressable>
@@ -348,7 +389,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
     if (d !== snapDepth) return;
     if (i === selIndex) { router.push(`/person/${id}`); return; }
     hRefs.current[d]?.scrollTo({ x: i * HSTEP, animated: true });
-    moveSnapSib(i - selIndex); haptic();
+    moveSnapSib(i - selIndex, { aktivt: true }); haptic();
   };
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
@@ -539,6 +580,8 @@ const styles = StyleSheet.create({
   // Fallback-ring (ubevist generations-nabo): dæmpet gul kant+baggrund, adskiller sig klart fra
   // bevist parentsOf-kæde (bCardIdle/bCardSelected) — spejler web (Folgesvend.tsx §Kolonner).
   bCardFallback: { borderRadius: 12, padding: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.gold, backgroundColor: '#faf1dc' },
+  startFra: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  bMidteBtn: { marginTop: 6, alignSelf: 'flex-start', paddingVertical: 4 },
   bOpenBtn: { marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7, alignItems: 'center' },
   // Variant C
   snapContainer: { flex: 1, overflow: 'hidden', backgroundColor: Colors.surfaceGround },

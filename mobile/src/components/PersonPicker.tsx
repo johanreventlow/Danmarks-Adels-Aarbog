@@ -13,11 +13,15 @@ export function PersonPicker({
   title,
   onClose,
   onPick,
+  forslag,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   onPick: (id: string) => void;
+  // Genveje over søgningen, mens feltet er tomt (stamtræets »Start fra«). Med forslag åbner tastaturet ikke af sig selv,
+  // ellers dækker det genvejene.
+  forslag?: { id: string; etiket: string; undertekst?: string }[];
 }) {
   const model = useStore((s) => s.model);
   const [query, setQuery] = useState('');
@@ -55,13 +59,23 @@ export function PersonPicker({
             value={query}
             onChangeText={setQuery}
             autoCorrect={false}
-            autoFocus
+            autoFocus={!forslag?.length}
           />
           <FlatList
             style={{ marginTop: 12 }}
             data={results}
             keyExtractor={(p) => p.id}
             keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={forslag?.length && !query.trim() ? (
+              <View style={styles.forslag}>
+                {forslag.map((f) => (
+                  <Pressable key={`${f.etiket}:${f.id}`} style={styles.forslagRaekke} onPress={() => onPick(f.id)} accessibilityRole="button">
+                    <BtnLabel size={13} color={Colors.bordeaux}>{f.etiket}</BtnLabel>
+                    {f.undertekst ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 2 }}>{f.undertekst}</Mono> : null}
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             renderItem={({ item }) => (
               <Pressable
                 style={styles.row}
@@ -97,6 +111,8 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 26,
   },
+  forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
+  forslagRaekke: { paddingVertical: 10 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   input: {
     backgroundColor: Colors.surfaceRaised,
