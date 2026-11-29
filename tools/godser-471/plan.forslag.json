@@ -25922,6 +25922,16 @@
   261,
   263
  ],
+ "faste_rettelser": [
+  {
+   "relation": 487,
+   "fra": 90,
+   "til_raekke": 334,
+   "periode": "-1708",
+   "sted": "Karby S., Egernførde Kr.",
+   "godkendt": "projektejeren 2026-11-29"
+  }
+ ],
  "kilder": {
   "DAA 1939": 3,
   "DAA 2018-20": 1

@@ -556,6 +556,7 @@ class Forslag:
     media_pr_gods: dict
     sprunget_over: list
     kilder: dict = field(default_factory=dict)
+    faste: list = field(default_factory=list)
 
     def poster(self):
         return list(self.grupper) + list(self.hoerer) + list(self.sammenhaenge) + list(self.nye)
@@ -587,6 +588,7 @@ class Forslag:
         return {"version": 1, "kilde_db": kilde_db, "kilde_hash": kilde_hash, **ops,
                 "aabne": aabne, "forvalg": forvalg, "alternativer": alternativer, "poster": poster,
                 "snapshots": sorted(self.snapshots),
+                "faste_rettelser": self.faste,
                 "kilder": {k: v for k, v in sorted(self.kilder.items()) if k.startswith("DAA")}}
 
 
@@ -622,7 +624,48 @@ def post_id(p) -> str:
     return f"G{p.nr}" if isinstance(p, Gruppe) else p.nr
 
 
-def byg_forslag(data: dict) -> Forslag:
+FASTE_FIL = Path(__file__).resolve().parent / "faste-rettelser.json"
+_STED_I_TEKST_RE = re.compile(r"([A-ZÆØÅÄÖÜ][\w\-]+ S\., [A-ZÆØÅÄÖÜ][\w\-]+ (?:Kr|H)\.)")
+
+
+def tjek_faste_fil(faste) -> list:
+    """Formen på faste-rettelser.json (fail-closed)."""
+    if not isinstance(faste, dict) or set(faste) != {"version", "flyt"} or faste["version"] != 1 \
+            or not isinstance(faste["flyt"], list):
+        return ["faste-rettelser.json skal være {version: 1, flyt: [...]}"]
+    fejl = []
+    for i, r in enumerate(faste["flyt"], start=1):
+        if not isinstance(r, dict) or set(r) != {"relation", "til_raekke", "begrundelse", "godkendt"} \
+                or not all(isinstance(r[k], int) and not isinstance(r[k], bool) for k in ("relation", "til_raekke")) \
+                or not all(isinstance(r[k], str) and r[k].strip() for k in ("begrundelse", "godkendt")):
+            fejl.append(f"faste rettelse {i}: skal have relation, til_raekke (tal), begrundelse og godkendt (tekst)")
+    return fejl
+
+
+def faste_til_plan(faste: dict, data: dict) -> list:
+    """Validér de faste rettelser mod data og lav planens udgave af dem (uden begrundelsens tekst, så der aldrig
+    kommer personnavne i planen). Kaster PlanFejl ved enhver uoverensstemmelse."""
+    fejl = tjek_faste_fil(faste)
+    if fejl:
+        raise PlanFejl("; ".join(fejl))
+    ejer = {e["rid"]: e for e in data["ejer"]}
+    estates = {e["id"]: e for e in data["estates"]}
+    ud = []
+    for r in faste["flyt"]:
+        e = ejer.get(r["relation"])
+        if e is None:
+            raise PlanFejl(f"fast rettelse: relation {r['relation']} findes ikke som ejerforhold")
+        if r["til_raekke"] not in estates:
+            raise PlanFejl(f"fast rettelse: række {r['til_raekke']} findes ikke")
+        if e["estate"] == r["til_raekke"]:
+            raise PlanFejl(f"fast rettelse: relation {r['relation']} står allerede på række {r['til_raekke']}")
+        m = _STED_I_TEKST_RE.search(r["begrundelse"])
+        ud.append({"relation": r["relation"], "fra": e["estate"], "til_raekke": r["til_raekke"],
+                   "periode": e["periode"], "sted": m.group(1) if m else None, "godkendt": r["godkendt"]})
+    return ud
+
+
+def byg_forslag(data: dict, faste: list | None = None) -> Forslag:
     estates = {e["id"]: e for e in data["estates"]}
     snapshots = set(data.get("snapshots", []))
     andre = set(data.get("andre_koblinger", []))
@@ -1364,9 +1407,20 @@ def byg_forslag(data: dict) -> Forslag:
                                   f"{', '.join(y for y in noegler if y != k)} — se {nr}")
         nye_q.append(q)
 
+    faste = list(faste or [])
+    for r in faste:
+        for e in {r["fra"], r["til_raekke"]}:
+            x = gruppe_af.get(e)
+            if x is not None:
+                tekst = (f"Fast rettelse: ejerforhold {r['relation']} ({r['periode'] or 'uden periode'}) flyttes fra "
+                         f"række {r['fra']} til række {r['til_raekke']} ({kort_navn(navne[r['til_raekke']])}"
+                         + (f" ved {region(r['sted'])}" if r.get("sted") else "") + f") — {r['godkendt']}")
+                if tekst not in x.info:
+                    x.info.insert(0, tekst)
+
     return Forslag(grupper=grupper, sammenhaenge=sammenhaenge, hoerer=hoerer, nye=nye_q, raekker=estates, navne=navne,
                    snapshots=snapshots, ejer_pr_gods=ejer_pr_gods, media_pr_gods=media_pr_gods,
-                   sprunget_over=sorted(sammenlagt_allerede), kilder=dict(data.get("kilder", {})))
+                   sprunget_over=sorted(sammenlagt_allerede), kilder=dict(data.get("kilder", {})), faste=faste)
 
 
 # ---------------------------------------------------------------- planens vagter
@@ -1639,7 +1693,8 @@ def _gruppe_html(f, g, spejle=()) -> str:
              f"<span class=chip>{len(g.medlemmer)} række{'r' if len(g.medlemmer) > 1 else ''}</span>{maerke}</h3>")
     indhold = (f"<p class=problem><b>Hvad er problemet?</b> {_e(g.problem)}</p>" +
                _raekker_html(f, g.medlemmer, g.overlever) + _flag_html(g.tvivl, g.info) +
-               "".join(_spejl_html(f, q, g) for q in spejle) + "<div class=afgjort-note></div>")
+               "".join(_spejl_html(f, q, g) for q in spejle) + "<div class=afgjort-note></div>" +
+               "<div class=fejl data-fast></div>")
     # Alle grupper kan deles op i flere godser (»Del«), så alle gruppekort er beslutningskort.
     if skal:
         valg = _valg_html(pid, g, None, del_op=True, f=f)
@@ -1754,6 +1809,46 @@ function sammeAlt(poster, pid, maal) {
   x.flytbare.forEach(function (m) { flyt[m] = true; });
   var sammen = x.medlemmer.filter(function (m) { return flyt[m]; }).map(function (m) { return [m, til]; });
   return { saet: [], opret: [], fra: sammen.map(function (a) { return a[0]; }), sammen: sammen, kopier: [] };
+}
+// Ordret oversættelse af faste_advarsler() i forslag.py; testes mod Python med node.
+function fasteAdvarsler(D, valg) {
+  if (!D.faste || !D.faste.length) return [];
+  var alt = D.alt, poster = D.poster, forvalg = D.forvalg, afg = afgjorte(D, valg);
+  function kode(pid) {
+    if (har(afg, pid)) return null;
+    return har(valg, pid) ? valg[pid].svar : (har(forvalg, pid) ? forvalg[pid] : null);
+  }
+  var opsl = {}, erstattet = {};
+  Object.keys(poster).forEach(function (pid) {
+    var x = poster[pid], k = kode(pid);
+    if (x.type !== "S" || (k !== "ja" && k !== "delvis")) return;
+    var gl = k === "ja" ? x.grupper : x.grupper.filter(function (g) { return valg[pid].grupper.indexOf(g) >= 0; });
+    gl.slice(1).forEach(function (g) {
+      x.flyttes[g].forEach(function (m) { opsl[m] = poster[gl[0]].overlever; });
+      erstattet[g] = true;
+    });
+  });
+  var tilAf = {}, ikke = {};
+  Object.keys(alt).forEach(function (pid) {
+    var k = kode(pid), a;
+    if (k === "del") a = delAlt(poster, pid, valg[pid].dele);
+    else if (k === "samme") a = sammeAlt(poster, pid, valg[pid].maal);
+    else if (k === "ikke") a = ikkeAlt(poster, pid);
+    else if (k === "fordel") a = fordelAlt(poster, pid, valg[pid]);
+    else if (k === null || k === undefined || !har(alt[pid], k)) return;
+    else a = alt[pid][k];
+    if (!erstattet[pid]) a.sammen.forEach(function (p) { if (!har(tilAf, p[0])) tilAf[p[0]] = p[1]; });
+    a.saet.forEach(function (r) { if (r[2] === "ikke_gods" && !(erstattet[pid] && har(opsl, r[0]))) ikke[r[0]] = true; });
+  });
+  Object.keys(opsl).forEach(function (m) { if (!har(tilAf, m)) tilAf[m] = opsl[m]; });
+  function side(e) { var t = har(tilAf, e) ? tilAf[e] : e; return har(opsl, t) ? opsl[t] : t; }
+  var ud = [];
+  D.faste.forEach(function (r) {
+    var fs = side(r.fra), ts = side(r.til);
+    if (fs === ts) ud.push({ relation: r.relation, fejl: "samme_side", side: ts });
+    else if (har(ikke, ts)) ud.push({ relation: r.relation, fejl: "ikke", side: ts });
+  });
+  return ud;
 }
 // Ordret oversættelse af afgjorte() i forslag.py; testes mod Python med node.
 function afgjorte(D, valg) {
@@ -2202,11 +2297,30 @@ JS = r"""
       }
     });
   }
+  function visFaste(sv) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-fast]"), function (el) { el.textContent = ""; });
+    var adv = fasteAdvarsler(KD, sv);
+    adv.forEach(function (a) {
+      var r = (KD.faste || []).filter(function (x) { return x.relation === a.relation; })[0];
+      var t = a.fejl === "samme_side"
+        ? "Fast rettelse: ejerforhold " + a.relation + " skal flyttes fra række " + r.fra + " til række " + r.til +
+          ", men dine svar lægger de to rækker på samme side. Lad række " + r.til + " være sin egen side (fx »Fordel« → »sin egen nye side«)."
+        : "Fast rettelse: række " + r.til + " er markeret »ikke et gods«, så ejerforhold " + a.relation + " kan ikke flyttes dertil.";
+      [r.fra, r.til].forEach(function (e) {
+        var g = null;
+        Object.keys(KD.poster).forEach(function (pid) { var x = KD.poster[pid]; if (x.type === "gruppe" && x.medlemmer.indexOf(e) >= 0) g = pid; });
+        var el = g && document.querySelector('#' + g + ' [data-fast]');
+        if (el && el.textContent.indexOf(t) < 0) { if (el.textContent) el.appendChild(document.createElement("br")); el.appendChild(document.createTextNode(t)); }
+      });
+    });
+    return adv.length;
+  }
   function visKonflikter() {
     var sv = sideValg();
     visAfgjorte(sv);
+    var nFast = visFaste(sv);
     var ks = konflikter(KD, sv), boks = q("#konflikter");
-    antalKonflikter = ks.length;
+    antalKonflikter = ks.length + nFast;
     Array.prototype.forEach.call(document.querySelectorAll(".kort.konflikt"), function (k) { k.classList.remove("konflikt"); });
     boks.textContent = "";
     boks.classList.toggle("vis", ks.length > 0);
@@ -2430,6 +2544,14 @@ JS = r"""
     t.getAttribute("data-hvem").split(",").forEach(function (gid) {
       var k = document.getElementById(gid), i = k && k.querySelector(".e-navn");
       if (!i || i.disabled) return;
+      if (valgt(gid) === "fordel") fordelRaekker(gid).forEach(function (rr) {
+        var fn = rr.querySelector(".f-navn");
+        if (rr.querySelector(".f-type").value !== "ny" || navnGrund(fn.value)[0] !== navnGrund(navn)[0]) return;
+        if (/\([^()]+\)\s*$/.test(fn.value)) return;
+        var rg = REG[rr.getAttribute("data-r")] || "";
+        fn.value = rg ? navn + " (" + rg + ")" : navn + " (";
+        if (!rg && !forst) forst = fn;
+      });
       if (/\([^()]+\)\s*$/.test(i.value) && !/\(\s*\)\s*$/.test(i.value)) return;  // har allerede et sted
       var r = sideRegion(gid);
       i.value = r ? navn + " (" + r + ")" : navn + " (";
@@ -2571,7 +2693,8 @@ def render_html(f, meta: dict) -> str:
         "<button id=snej>Alle ubesvarede S-spørgsmål: nej</button>"
         "<textarea id=kopiboks readonly aria-label='Svar til kopiering'></textarea></div>",
         "<script type=application/json id=steder>" + json.dumps(
-            {str(e["id"]): region(e.get("sted")) for e in f.raekker.values() if e.get("sted")},
+            {**{str(r["til_raekke"]): region(r["sted"]) for r in f.faste if r.get("sted")},
+             **{str(e["id"]): region(e.get("sted")) for e in f.raekker.values() if e.get("sted")}},
             ensure_ascii=False).replace("</", "<\\/") + "</script>",
         "<datalist id=grupperliste>" + "".join(f"<option data-g=\"G{g.nr}\" value=\"G{g.nr} — {_e(g.navn)}\"></option>"
                                                for g in f.grupper) + "</datalist>",
@@ -2608,12 +2731,74 @@ def konfliktdata(plan: dict) -> dict:
     for pid, alts in plan["alternativer"].items():
         alt[pid] = {k: {"saet": [[o["estate"], o["navn"], o["slags"]] for o in a.get("saet", [])],
                         "opret": [[o["noegle"], o["navn"], o["slags"]] for o in a.get("opret", [])],
-                        "fra": [o["fra"] for o in a.get("sammenlaeg", [])]}
+                        "fra": [o["fra"] for o in a.get("sammenlaeg", [])],
+                        "sammen": [[o["fra"], o["til"]] for o in a.get("sammenlaeg", [])]}
                     for k, a in alts.items()}
     kun_navn = sorted(pid for pid, x in plan["poster"].items() if x["type"] == "gruppe" and not any(
         a.get("kopier") or a.get("opret") or a.get("flyt") or a.get("hoerer_under")
         for a in plan["alternativer"][pid].values()))
-    return {"alt": alt, "forvalg": plan["forvalg"], "poster": plan["poster"], "kun_navn": kun_navn}
+    return {"alt": alt, "forvalg": plan["forvalg"], "poster": plan["poster"], "kun_navn": kun_navn,
+            "faste": [{"relation": r["relation"], "fra": r["fra"], "til": r["til_raekke"]}
+                      for r in plan.get("faste_rettelser", [])]}
+
+
+def faste_advarsler(d: dict, valg: dict) -> list:
+    """De faste rettelser mod svarene: lander målet på samme side som rækken, ejerforholdet står på, eller er målet
+    markeret »ikke et gods«, giver det mening ikke. Samme opløsning som --flet. Ordret JS: fasteAdvarsler."""
+    if not d.get("faste"):
+        return []
+    alt, poster, forvalg = d["alt"], d["poster"], d["forvalg"]
+    afg = afgjorte(d, valg)
+
+    def kode(pid):
+        if pid in afg:
+            return None
+        v = valg.get(pid)
+        return v["svar"] if v else forvalg.get(pid)
+    opsl, erstattet = {}, set()
+    for pid, x in poster.items():
+        if x["type"] != "S" or kode(pid) not in ("ja", "delvis"):
+            continue
+        gl = x["grupper"] if kode(pid) == "ja" else [g for g in x["grupper"] if g in valg[pid]["grupper"]]
+        for g in gl[1:]:
+            for m in x["flyttes"][g]:
+                opsl[m] = poster[gl[0]]["overlever"]
+            erstattet.add(g)
+    til_af, ikke = {}, set()
+    for pid, alts in alt.items():
+        k = kode(pid)
+        if k == "del":
+            a = del_alt(poster, pid, valg[pid]["dele"])
+        elif k == "samme":
+            a = samme_alt(poster, pid, valg[pid]["maal"])
+        elif k == "ikke":
+            a = ikke_alt(poster, pid)
+        elif k == "fordel":
+            a = fordel_alt(poster, pid, valg[pid])
+        elif k is None or k not in alts:
+            continue
+        else:
+            a = alts[k]
+        if pid not in erstattet:
+            for f_, t in a["sammen"]:
+                til_af.setdefault(f_, t)
+        for e, _n, sl in a["saet"]:
+            if sl == IKKE_GODS and not (pid in erstattet and e in opsl):
+                ikke.add(e)
+    for m, t in opsl.items():
+        til_af.setdefault(m, t)
+
+    def side(e):
+        t = til_af.get(e, e)
+        return opsl.get(t, t)
+    ud = []
+    for r in d["faste"]:
+        fs, ts = side(r["fra"]), side(r["til"])
+        if fs == ts:
+            ud.append({"relation": r["relation"], "fejl": "samme_side", "side": ts})
+        elif ts in ikke:
+            ud.append({"relation": r["relation"], "fejl": "ikke", "side": ts})
+    return ud
 
 
 def del_alt(poster: dict, pid: str, dele: list) -> dict:
@@ -2960,7 +3145,8 @@ def _gruppe_af_estate(poster: dict) -> dict:
     return {m: pid for pid, x in poster.items() if x["type"] == "gruppe" for m in x["medlemmer"]}
 
 
-def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | None = None) -> tuple:
+def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | None = None,
+         faste: dict | None = None, faste_bytes: bytes | None = None) -> tuple:
     """Projektejerens svar + plan.forslag.json → (plan, opsummering). Kaster FletFejl ved enhver uklarhed.
 
     S-»ja« (eller »delvis« med de afkrydsede grupper) erstatter de berørte gruppers egne sammenlægninger og navne;
@@ -3196,6 +3382,28 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
                         f"(gruppe {set_saet[o['estate']]['gruppe']} og {o['gruppe']})")
         set_saet[o["estate"]] = o
     ops["saet"] = [o for o in ops["saet"] if set_saet[o["estate"]] is o and o["estate"] not in set_fra]
+    # Faste rettelser (faste-rettelser.json, godkendt af projektejeren): ejerforholdet flyttes til den side, mål-
+    # rækken ender på efter svarene. Filen skal svare præcis til de rettelser, forslaget blev lavet med.
+    plan_faste = forslag_plan.get("faste_rettelser", [])
+    if plan_faste or faste is not None:
+        if faste is None:
+            fejl.append("faste-rettelser.json mangler, men forslaget er lavet med faste rettelser")
+        else:
+            fj = tjek_faste_fil(faste)
+            fejl.extend(fj)
+            if not fj and sorted((r["relation"], r["til_raekke"]) for r in faste["flyt"]) != \
+                    sorted((r["relation"], r["til_raekke"]) for r in plan_faste):
+                fejl.append("faste-rettelser.json passer ikke med de faste rettelser, forslaget blev lavet med — "
+                            "generér forslaget igen")
+        if not fejl:
+            for r in plan_faste:
+                fs, ts = set_fra.get(r["fra"], r["fra"]), set_fra.get(r["til_raekke"], r["til_raekke"])
+                if fs == ts:
+                    fejl.append(f"fast rettelse: ejerforhold {r['relation']} skal flyttes fra række {r['fra']} til række "
+                                f"{r['til_raekke']}, men svarene lægger de to rækker på samme side (række {ts}). Lad "
+                                f"række {r['til_raekke']} være sin egen side (fx »Fordel« → »sin egen nye side«).")
+                    continue
+                ops["flyt"].append({"relation": r["relation"], "til": ts, "gruppe": "fast"})
     g_af_e = _gruppe_af_estate(poster)
     ikke_e = {o["estate"] for o in ops["saet"] if o["slags"] == IKKE_GODS}
 
@@ -3256,7 +3464,11 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
     svar_sha = hashlib.sha256(svar_bytes if svar_bytes is not None else
                               json.dumps(svar, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     plan = {"version": 1, "kilde_db": forslag_plan["kilde_db"], "kilde_hash": forslag_plan["kilde_hash"],
-            **ops, "grundlag": {"plan_forslag_sha256": forslag_sha, "svar_sha256": svar_sha}}
+            **ops, "grundlag": {"plan_forslag_sha256": forslag_sha, "svar_sha256": svar_sha,
+                                **({"faste_rettelser_sha256": hashlib.sha256(
+                                    faste_bytes if faste_bytes is not None else json.dumps(
+                                        faste, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()}
+                                   if faste is not None else {})}}
     try:
         valider_plan(plan, set(forslag_plan.get("snapshots", [])))
     except PlanFejl as e:
@@ -3288,6 +3500,7 @@ def main(argv=None) -> int:
                     help="plan.forslag.json (skrives ved generering, læses ved --flet)")
     ap.add_argument("--flet", help="svarfil fra arket (471-svar.json): flet til en endelig plan")
     ap.add_argument("--plan-ud", help="den endelige plan (plan.json) ved --flet")
+    ap.add_argument("--faste", default=str(FASTE_FIL), help="faste rettelser (faste-rettelser.json)")
     a = ap.parse_args(argv)
     if a.flet:
         if not a.plan_ud:
@@ -3304,7 +3517,9 @@ def main(argv=None) -> int:
             print(f"FEJL: kan ikke læse filerne: {e}", file=sys.stderr)
             return 2
         try:
-            plan, opsum = flet(forslag_plan, hashlib.sha256(raa).hexdigest(), svar, svar_raa)
+            faste_raa = Path(a.faste).read_bytes() if Path(a.faste).exists() else None
+            faste = json.loads(faste_raa.decode("utf-8")) if faste_raa is not None else None
+            plan, opsum = flet(forslag_plan, hashlib.sha256(raa).hexdigest(), svar, svar_raa, faste, faste_raa)
         except FletFejl as e:
             print(f"FEJL — intet skrevet. {e}", file=sys.stderr)
             return 1
@@ -3319,7 +3534,13 @@ def main(argv=None) -> int:
         ap.error("--db og --ark er påkrævet (eller --flet)")
     ark = tjek_ark_sti(Path(a.ark))
     data, kilde_hash = hent_data(a.db)
-    f = byg_forslag(data)
+    faste = []
+    if Path(a.faste).exists():
+        try:
+            faste = faste_til_plan(json.loads(Path(a.faste).read_text(encoding="utf-8")), data)
+        except (ValueError, PlanFejl) as e:
+            raise SystemExit(f"faste rettelser kan ikke bruges: {e}")
+    f = byg_forslag(data, faste)
     plan = f.plan(a.db, kilde_hash)
     valider_plan(plan, f.snapshots)
     tekst = plan_tekst(plan)

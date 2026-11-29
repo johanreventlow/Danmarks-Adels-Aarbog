@@ -176,6 +176,21 @@ har kun operationerne plus `grundlag` (sha256 af forslaget og svaret).
 
 `opret` slår Task 10 op på navn + art; `saet` sender altid `slags` (NULL = »art ukendt«, ikke »uændret«).
 
+## Faste rettelser
+
+`faste-rettelser.json` rummer rettelser, projektejeren har godkendt uafhængigt af arket. I dag er der én:
+ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi importen lagde det på Lolland-rækken 90.
+
+- **Ved generering:** filen valideres mod data (relationen er et ejerforhold, målrækken findes, og relationen står
+  ikke allerede der). Planen får `faste_rettelser` med relation, nuværende række, mål, periode og sted, men aldrig
+  begrundelsens tekst.
+- **I arket:** rettelsen vises i de berørte gruppekort. Lægger svarene mål og kilde på samme side, eller markeres
+  målet »ikke et gods«, vises en advarsel (`faste_advarsler`, JS = Python).
+- **I `--flet`** (`--faste`, standard filen ved siden af værktøjet): filen skal svare præcis til forslagets rettelser.
+  Hver rettelse bliver en `flyt` (`"gruppe": "fast"`) til den side, målrækken ender på efter svarene. Ender mål og
+  kilde på samme side, afvises planen, og en flytning til en »ikke et gods«-række afvises også. Filens sha256 står
+  i `grundlag.faste_rettelser_sha256`.
+
 ## Til Task 10 (R): planens form
 
 `plan.json` har altid alle seks lister (`opret`, `saet`, `sammenlaeg`, `kopier`, `hoerer_under`, `flyt`), også

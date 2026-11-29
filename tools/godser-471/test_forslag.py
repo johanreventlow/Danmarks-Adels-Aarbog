@@ -651,10 +651,10 @@ def test_cli_flet_skriver_intet_ved_fejl(tmp_path):
     sf = tmp_path / "svar.json"
     sf.write_text(_json.dumps(svar), encoding="utf-8")
     ud = tmp_path / "plan.json"
-    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(ud)]) == 1
+    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(ud), "--faste", str(tmp_path / "ingen.json")]) == 1
     assert not ud.exists()
     sf.write_text(_json.dumps(_fuldt_svar(p, sha)), encoding="utf-8")
-    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(ud)]) == 0
+    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(ud), "--faste", str(tmp_path / "ingen.json")]) == 0
     forslag.valider_plan(_json.loads(ud.read_text(encoding="utf-8")), f.snapshots)
 
 
@@ -874,11 +874,11 @@ def test_l2_svar_sha_er_filens_bytes_og_l3_plan_ud_maa_ikke_vaere_forslaget(tmp_
     sf = tmp_path / "svar.json"
     sf.write_bytes(("  " + _json.dumps(_fuldt_svar(p, sha), indent=3) + "\n").encode("utf-8"))
     ud = tmp_path / "plan.json"
-    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(ud)]) == 0
+    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(ud), "--faste", str(tmp_path / "ingen.json")]) == 0
     import hashlib
     assert _json.loads(ud.read_text())["grundlag"]["svar_sha256"] == hashlib.sha256(sf.read_bytes()).hexdigest()
     foer = pf.read_bytes()
-    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(pf)]) == 1
+    assert forslag.main(["--flet", str(sf), "--plan", str(pf), "--plan-ud", str(pf), "--faste", str(tmp_path / "ingen.json")]) == 1
     assert pf.read_bytes() == foer
 
 
@@ -1043,11 +1043,11 @@ def test_arkets_konfliktberegning_er_den_samme_som_fletningens(tmp_path):
         d = forslag.konfliktdata(p)
         valg = _tilfaeldige_valg(p, 150) + [{}] + [
             {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in s.items()} for s in _reparerede_svar(p, 30)]
-        py = [[forslag.konflikter(d, v), forslag.afgjorte(d, v)] for v in valg]
+        py = [[forslag.konflikter(d, v), forslag.afgjorte(d, v), forslag.faste_advarsler(d, v)] for v in valg]
         js_fil = tmp_path / "k.js"
         js_fil.write_text(forslag.JS_KONFLIKT + "\nconst D = " + _json.dumps(d, ensure_ascii=False) +
                           ";\nconst V = " + _json.dumps(valg, ensure_ascii=False) +
-                          ";\nprocess.stdout.write(JSON.stringify(V.map(v => [konflikter(D, v), afgjorte(D, v)])));\n", encoding="utf-8")
+                          ";\nprocess.stdout.write(JSON.stringify(V.map(v => [konflikter(D, v), afgjorte(D, v), fasteAdvarsler(D, v)])));\n", encoding="utf-8")
         ud = _subprocess.run(["node", str(js_fil)], capture_output=True, text=True, check=True).stdout
         assert _json.loads(ud) == _json.loads(_json.dumps(py, ensure_ascii=False))
         assert any(x[0] for x in py) and any(x[1] for x in py)  # testen rammer konflikter og afgjorte grupper
@@ -1056,6 +1056,8 @@ def test_arkets_konfliktberegning_er_den_samme_som_fletningens(tmp_path):
 def test_konfliktreglen_passer_med_den_faerdige_plan():
     """Hvor regel og plan er enige: ingen konflikt ⇒ planen har ingen to sider med samme navn og slags."""
     for p in _planer_til_test():
+        # Navnereglen testes her uden de faste rettelser (de har deres egne tests).
+        p = {k: v for k, v in p.items() if k != "faste_rettelser"}
         sha = forslag.plan_sha(p)
         d = forslag.konfliktdata(p)
         godkendt = 0
@@ -1482,3 +1484,100 @@ def test_modstridende_svar_forklares_med_spoergsmaal_og_rettelse():
     assert "function afgjortTekst(" in js and "function sFejl(" in js and "function visFejl(" in js
     html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
     assert f'data-sfejl="{s_id}"' in html
+
+
+
+# ---------- faste rettelser (projektejeren 29/11) ----------
+
+FASTE = {"version": 1, "flyt": [{"relation": 9001, "til_raekke": 334,
+                                 "begrundelse": "ligger i Karby S., Egernførde Kr. (DAA 2018-20)",
+                                 "godkendt": "projektejeren 2026-11-29"}]}
+
+
+def _gottesgabe_faste():
+    d = _gottesgabe()
+    pf = forslag.faste_til_plan(FASTE, d)
+    return forslag.byg_forslag(d, pf), pf
+
+
+def _ejers_svar(f, p, s20="nej", raekke334=None):
+    g115, g116 = gruppe_med(f, 90), gruppe_med(f, 322)
+    s_id = next(pid for pid, x in p["poster"].items() if x["type"] == "S" and f"G{g116.nr}" in x["grupper"])
+    return _alle_aabne(f, p, **{
+        s_id: s20,
+        f"G{g115.nr}": {"svar": "fordel", "navn": "Gottesgabe (Lolland)", "raekker": {
+            "90": {"maal": "her"}, "348": {"maal": "her"}, "120": {"maal": f"G{g116.nr}"},
+            "334": raekke334 or {"maal": "ny", "navn": "Gottesgabe (Egernførde)", "slags": "gård"}}},
+        f"G{g116.nr}": {"svar": _kode(g116, "Gottesgabe"), "navn": "Gottesgabe (Nordfrisland)"}})
+
+
+def _flet_faste(f, svar, faste=FASTE):
+    p = f.plan("db", KH)
+    sha = forslag.plan_sha(p)
+    return forslag.flet(p, sha, {"version": 1, "kilde_hash": KH, "plan_forslag_sha256": sha, "svar": svar}, None,
+                        faste, None if faste is None else _json.dumps(faste).encode())
+
+
+def test_faste_rettelse_validering_og_plan():
+    f, pf = _gottesgabe_faste()
+    assert pf == [{"relation": 9001, "fra": 90, "til_raekke": 334, "periode": None,
+                   "sted": "Karby S., Egernførde Kr.", "godkendt": "projektejeren 2026-11-29"}]
+    assert "Hinrich" not in _json.dumps(f.plan("db", KH))  # begrundelsens tekst kommer ikke i planen
+    with pytest.raises(forslag.PlanFejl, match="findes ikke"):
+        forslag.faste_til_plan({"version": 1, "flyt": [dict(FASTE["flyt"][0], relation=1)]}, _gottesgabe())
+    with pytest.raises(forslag.PlanFejl, match="allerede"):
+        forslag.faste_til_plan({"version": 1, "flyt": [dict(FASTE["flyt"][0], til_raekke=90)]}, _gottesgabe())
+    with pytest.raises(forslag.PlanFejl):
+        forslag.faste_til_plan({"version": 1, "flyt": [{"relation": 9001}]}, _gottesgabe())
+
+
+def test_gottesgabe_tre_godser_som_ejeren_svarer():
+    f, _ = _gottesgabe_faste()
+    p = f.plan("db", KH)
+    svar = _ejers_svar(f, p)
+    valg = {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}
+    d = forslag.konfliktdata(p)
+    assert forslag.konflikter(d, valg) == [] and forslag.faste_advarsler(d, valg) == []
+    plan, _ = _flet_faste(f, svar)
+    fra = {o["fra"]: o["til"] for o in plan["sammenlaeg"]}
+    assert fra.get(348) == 90 and fra.get(120) == 322 and 334 not in fra
+    navne = {o["estate"]: o["navn"] for o in plan["saet"]}
+    assert navne[90] == "Gottesgabe (Lolland)" and navne[322] == "Gottesgabe (Nordfrisland)"
+    assert navne[334] == "Gottesgabe (Egernførde)"
+    assert {"relation": 9001, "til": 334, "gruppe": "fast"} in plan["flyt"]
+    assert "faste_rettelser_sha256" in plan["grundlag"]
+
+
+def test_faste_rettelse_mod_svar_der_samler_raekkerne():
+    f, _ = _gottesgabe_faste()
+    p = f.plan("db", KH)
+    d = forslag.konfliktdata(p)
+    svar = _ejers_svar(f, p, raekke334={"maal": "her"})
+    valg = {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}
+    assert forslag.faste_advarsler(d, valg) == [{"relation": 9001, "fejl": "samme_side", "side": 90}]
+    with pytest.raises(forslag.FletFejl, match="samme side"):
+        _flet_faste(f, svar)
+    svar = _ejers_svar(f, p, raekke334={"maal": "ikke"})
+    valg = {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}
+    assert forslag.faste_advarsler(d, valg)[0]["fejl"] == "ikke"
+    with pytest.raises(forslag.FletFejl, match="ikke et gods"):
+        _flet_faste(f, svar)
+
+
+def test_faste_fil_skal_passe_med_forslaget():
+    f, _ = _gottesgabe_faste()
+    p = f.plan("db", KH)
+    svar = _ejers_svar(f, p)
+    with pytest.raises(forslag.FletFejl, match="mangler"):
+        _flet_faste(f, svar, faste=None)
+    with pytest.raises(forslag.FletFejl, match="passer ikke"):
+        _flet_faste(f, svar, faste={"version": 1, "flyt": [dict(FASTE["flyt"][0], til_raekke=348)]})
+
+
+def test_arket_viser_fast_rettelse_og_sted_til_maalet():
+    f, _ = _gottesgabe_faste()
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert "Fast rettelse: ejerforhold 9001" in html and "ved Egernførde" in html
+    steder = _json.loads(re.search(r"<script type=application/json id=steder>(.*?)</script>", html).group(1))
+    assert steder["334"] == "Egernførde"
+    assert "function fasteAdvarsler(" in forslag.JS_KONFLIKT and "data-fast" in html
