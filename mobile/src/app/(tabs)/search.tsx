@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InitialBadge } from '../../components/InitialBadge';
 import { LoadGate } from '../../components/LoadGate';
+import { listeBundMargen, useTastaturHoejde } from '../../hooks/useTastaturHoejde';
 import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import { besiddelserVist, ejerTekst } from '../../data/besiddelser';
 import { buildSearch, type SearchItem } from '../../data/selectors';
@@ -36,6 +37,7 @@ type Raekke =
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
+  const bundMargen = listeBundMargen(insets.bottom + 80, useTastaturHoejde());
   const router = useRouter();
   const model = useStore((s) => s.model);
   const query = useStore((s) => s.query);
@@ -169,7 +171,8 @@ export default function SearchScreen() {
             data={raekker}
             keyExtractor={(r) => r.id}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
+            // Tastaturet dækker listens bund; margenen gør, at de nederste rækker kan rulles fri.
+            contentContainerStyle={{ paddingBottom: bundMargen }}
             ListHeaderComponent={
               <View style={{ paddingHorizontal: 18, paddingBottom: 6 }}>
                 <Body size={12.5} color={Colors.inkMuted} accessibilityLiveRegion="polite">{statusTekst(f, res)}</Body>
@@ -243,7 +246,8 @@ export default function SearchScreen() {
             keyExtractor={(item) => item.id}
             stickySectionHeadersEnabled
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
+            // Tastaturet dækker listens bund; margenen gør, at de nederste rækker kan rulles fri.
+            contentContainerStyle={{ paddingBottom: bundMargen }}
             renderSectionHeader={({ section }) =>
               section.title ? (
                 <View style={styles.sectionHeader}>

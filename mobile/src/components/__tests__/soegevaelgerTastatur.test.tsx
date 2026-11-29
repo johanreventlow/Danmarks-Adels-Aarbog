@@ -56,3 +56,57 @@ describe('søgevælgere står oven på tastaturet', () => {
     expect(view.UNSAFE_getByType(require('react-native').ScrollView).props.keyboardShouldPersistTaps).toBe('handled');
   });
 });
+
+// Fuldskærms-søgelister: margenen i bunden følger tastaturets højde, holdt på skærmen selv.
+// (ScrollView's automaticallyAdjustKeyboardInsets virkede ikke på Søg-fanen: resultatlisten
+// monteres, mens tastaturet allerede er oppe, og hører aldrig om det.)
+describe('fuldskærms-søgelister kan rulles fri af tastaturet', () => {
+  const { Keyboard } = require('react-native') as typeof import('react-native');
+  const { renderHook, act } = require('@testing-library/react-native') as typeof import('@testing-library/react-native');
+  const { useTastaturHoejde, listeBundMargen } = require('../../hooks/useTastaturHoejde') as typeof import('../../hooks/useTastaturHoejde');
+
+  let lyttere: Record<string, (e: any) => void>;
+  beforeEach(() => {
+    lyttere = {};
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((navn: string, fn: (e: any) => void) => {
+      lyttere[navn] = fn;
+      return { remove: () => { delete lyttere[navn]; } };
+    }) as any);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('følger tastaturet op og ned', () => {
+    jest.spyOn(Keyboard, 'metrics').mockReturnValue(undefined);
+    const { result, unmount } = renderHook(() => useTastaturHoejde());
+    expect(result.current).toBe(0);
+    act(() => lyttere.keyboardWillShow({ endCoordinates: { height: 336 } }));
+    expect(result.current).toBe(336);
+    act(() => lyttere.keyboardWillHide({}));
+    expect(result.current).toBe(0);
+    unmount();
+    expect(Object.keys(lyttere)).toHaveLength(0);
+  });
+
+  it('kender højden, når skærmen monteres med tastaturet allerede oppe', () => {
+    jest.spyOn(Keyboard, 'metrics').mockReturnValue({ height: 336, width: 390, screenX: 0, screenY: 508 });
+    const { result } = renderHook(() => useTastaturHoejde());
+    expect(result.current).toBe(336);
+  });
+
+  it('margenen dækker hele tastaturet, når det er oppe, ellers den faste', () => {
+    expect(listeBundMargen(114, 0)).toBe(114);
+    expect(listeBundMargen(114, 336)).toBe(360);
+    expect(listeBundMargen(400, 336)).toBe(400);
+  });
+
+  const fs = require('fs') as typeof import('fs');
+  const path = require('path') as typeof import('path');
+  it.each(['app/(tabs)/search.tsx', 'components/redaktion/RedPersonListe.tsx', 'app/redaktion/entitet/[type].tsx'])(
+    '%s: hver lodret liste bruger bundmargenen', (fil) => {
+      const kilde = fs.readFileSync(path.join(__dirname, '../..', fil), 'utf8');
+      const lodrette = (kilde.match(/<(FlatList|SectionList|ScrollView)\b[^>]*>/g) ?? []).filter((t) => !/\bhorizontal\b/.test(t));
+      expect(lodrette.length).toBeGreaterThan(0);
+      expect((kilde.match(/paddingBottom: bundMargen/g) ?? []).length).toBe(lodrette.length);
+      expect(kilde).not.toMatch(/automaticallyAdjustKeyboardInsets/);
+    });
+});
