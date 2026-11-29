@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent } from '@testing-library/react';
-import { vi } from 'vitest';
+import { describe, vi } from 'vitest';
 import { TreeView } from '../TreeView';
 import { buildModel } from '@daa/core';
 import type { AppPerson, Db } from '../../data/types';
@@ -223,5 +223,40 @@ describe('TreeView — nedad-projektion (uforbundne i næste slægtled)', () => 
     fireEvent.click(screen.getByText('Kolonner'));
     fireEvent.click(screen.getByText('Wulf'));
     expect(focused).toBe('W');
+  });
+});
+
+describe('stamtræets fokus (Task 5)', () => {
+  it('klik på kortet i fokus i Kolonner åbner profilen; navnet linker til personsiden', () => {
+    const onOpen = vi.fn();
+    render(<TreeView {...props} focusId="A" onOpen={onOpen} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    const navn = screen.getAllByText('Anna').find((e) => e.closest('a'))!;
+    expect(navn.closest('a')!.getAttribute('href')).toBe('/person/A');
+    fireEvent.click(navn);
+    expect(onOpen).toHaveBeenCalledWith('A');
+  });
+
+  it('»⌖ Gør til midte« gør den valgte til ny midte', () => {
+    const onPick = vi.fn();
+    const { rerender } = render(<TreeView {...props} focusId="A" onPick={onPick} onOpen={() => {}} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Far'));
+    rerender(<TreeView {...props} focusId="F" onPick={onPick} onOpen={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Gør til midte/ }));
+    expect(onPick).toHaveBeenCalledWith('F');
+    // Ankeret er nu Far: hans forældre står som nærmeste ane-kolonne, og Anna er et barn (efterkommer).
+    expect(screen.getByText('Farfar')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Gør til midte/ })).toBeNull();
+  });
+
+  it('nulstilToken: samme fokus efter drill gør personen til midte', () => {
+    const { rerender } = render(<TreeView {...props} focusId="A" onOpen={() => {}} nulstilToken={0} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Far'));
+    rerender(<TreeView {...props} focusId="F" onOpen={() => {}} nulstilToken={0} />);
+    expect(screen.getByRole('button', { name: /Gør til midte/ })).toBeTruthy();
+    rerender(<TreeView {...props} focusId="F" onOpen={() => {}} nulstilToken={1} />);
+    expect(screen.queryByRole('button', { name: /Gør til midte/ })).toBeNull();
   });
 });

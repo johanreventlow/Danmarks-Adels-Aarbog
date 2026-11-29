@@ -4,7 +4,7 @@
 // onPick = fokus-hop MED historik (variant A-kort, matcher designets goToPerson). onFocus =
 // drill-valg UDEN historik (variant B-kolonner, matcher designets selectAt) — så en dyb drill
 // ikke fylder detalje-panelets tilbage-stak med hvert generations-trin.
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import type { Model } from '../data/types';
@@ -16,10 +16,15 @@ import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
   // »Senest set«: Kolonners drill-tryk er aktive valg (som på mobil); Fokus-visningens søskendepile er ikke.
   onNoter?: (id: string) => void;
+  // Én tryk-regel (spec 2026-11-29-stamtrae-fokus): klik på personen i fokus åbner personsiden.
+  onOpen?: (id: string) => void;
+  // Øges ved hvert aktivt valg (navigateTree): Kolonner bygges om personen, også når fokus-id'et er uændret.
+  nulstilToken?: number;
+  startFra?: ReactNode;
   // Adressen et navn linker til (samme som klikket navigerer til). Default /person/<id>.
   personHref?: (id: string) => string;
   hasBookmark: (id: string) => boolean; onToggleBookmark: (id: string) => void; search: TreeSearchBundle;
@@ -61,6 +66,13 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, hasBookmark
       setUp([]); setDown([]);
     }
   }, [focusId]);
+  useEffect(() => {
+    if (!nulstilToken || !focusId) return;
+    setAnchorId(focusId);
+    setUp([]); setDown([]);
+  }, [nulstilToken]);
+  // »⌖ Gør til midte«: personen bliver midte med det samme; onPick giver historikken og »Senest set«.
+  const goerTilMidte = (id: string) => { setAnchorId(id); setUp([]); setDown([]); onPick(id); };
 
   // Kompensér FØR paint når en ane-kolonne prepend'es, så ankeret ikke "hopper" (spec §5.5, fase 1).
   useLayoutEffect(() => {
@@ -97,9 +109,9 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, hasBookmark
   // og ved cmd-klik navigere den aktuelle fane mens browseren åbner en ny.
   // display:block: et <a> er inline, og så virker overflow/ellipsis ikke — navnet løb ind under
   // bogmærkeflaget i Kolonner. title viser hele navnet, når det er afkortet.
-  const navnLink = (id: string, navn: string, style: CSSProperties, onTap?: () => void) =>
+  const navnLink = (id: string, navn: string, style: CSSProperties, onTap?: () => void, href: (id: string) => string = personHref) =>
     onTap
-      ? <Link href={personHref(id)} onNavigate={onTap} stopPropagation title={navn} style={{ display: 'block', ...style }}>{navn}</Link>
+      ? <Link href={href(id)} onNavigate={onTap} stopPropagation title={navn} style={{ display: 'block', ...style }}>{navn}</Link>
       : <div title={navn} style={style}>{navn}</div>;
 
   // Drill-valg (variant B). onFocus opdaterer fokus UDEN historik, så detalje-panelet følger valget.
@@ -116,6 +128,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, hasBookmark
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
           <ViewHeader title="Stamtræ" mb="0" />
+          {startFra}
         </div>
         <div role="group" aria-label="Visning" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>
           {(['A', 'B'] as const).map((v) => {
@@ -168,15 +181,23 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, hasBookmark
                 // ingen chevrons (canAnc/canDesc falske) — samme bordeaux-fokus-kort uden en tredje JSX-kopi.
                 const canAnc = col.kind === 'ancestor' && hasParents(p.id);
                 const canDesc = col.kind === 'descendant' && childCount(p.id) > 0;
-                const onTap = col.kind === 'anchor' ? undefined
+                // Én tryk-regel: klik = vælg; klik på personen i fokus = personsiden (navnet linker samme sted, også
+                // ved cmd-klik). Ankeret, når det ikke er i fokus: tilbage til midten.
+                const iFokus = p.id === focusId;
+                const onTap = iFokus ? (onOpen ? () => onOpen(p.id) : undefined)
+                  : col.kind === 'anchor' ? () => onPick(p.id)
                   : col.kind === 'ancestor' ? () => selectAncestor(col.depth, p.id)
                   : () => selectDescendant(col.depth, p.id);
                 return (
-                  <div key={p.id} onClick={onTap} style={{ background: sel ? T.bordeauxTint : T.surfaceRaised, border: `1.5px solid ${sel ? T.bordeaux : T.line}`, borderRadius: 12, padding: '11px 13px', cursor: col.kind === 'anchor' ? 'default' : 'pointer', boxShadow: sel ? '0 4px 14px rgba(136,26,51,.12)' : '0 1px 2px rgba(34,31,26,.04)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div key={p.id} onClick={onTap} style={{ background: sel ? T.bordeauxTint : T.surfaceRaised, border: `1.5px solid ${sel ? T.bordeaux : T.line}`, borderRadius: 12, padding: '11px 13px', cursor: onTap ? 'pointer' : 'default', boxShadow: sel ? '0 4px 14px rgba(136,26,51,.12)' : '0 1px 2px rgba(34,31,26,.04)', display: 'flex', alignItems: 'center', gap: 10 }}>
                     {canAnc && <span style={{ color: '#bcae93', fontSize: 17, flex: 'none' }}>‹</span>}
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      {navnLink(p.id, p.name, { fontFamily: T.serif, fontSize: 17, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, onTap)}
+                      {navnLink(p.id, p.name, { fontFamily: T.serif, fontSize: 17, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, onTap, iFokus ? personPath : undefined)}
                       {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2 }}>{p.years}</div>}
+                      {iFokus && p.id !== anchorId && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); goerTilMidte(p.id); }}
+                          style={{ marginTop: 6, padding: 0, background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.bordeaux }}>⌖ Gør til midte</button>
+                      )}
                     </div>
                     <BookmarkFlag active={hasBookmark(p.id)} onClick={() => onToggleBookmark(p.id)} />
                     {canDesc && <span style={{ color: '#bcae93', fontSize: 17, flex: 'none' }}>›</span>}

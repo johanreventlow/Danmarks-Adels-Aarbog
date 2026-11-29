@@ -28,6 +28,7 @@ import { Slaegtsbjaelke } from './components/Slaegtsbjaelke';
 import { PersonSide } from './components/PersonSide';
 import { HomeView } from './components/HomeView';
 import { TreeView } from './components/TreeView';
+import { StartFra } from './components/StartFra';
 import { RelateView } from './components/RelateView';
 import { SoegView } from './components/SoegView';
 import { soegFiltre } from './data/soeg';
@@ -66,7 +67,8 @@ export default function Folgesvend() {
   // path-syncen læse den seneste værdi uden at køre igen, når den ændres.
   const traeFokusRef = useRef<string | null>(laesTraeFokus());
   const saetTraeFokus = (id: string) => { traeFokusRef.current = id; gemTraeFokus(id); };
-  const [, setSenestSet] = useState<string[]>(() => laesSenestSet()); // vises af »Start fra« (Task 5)
+  const [senestSet, setSenestSet] = useState<string[]>(() => laesSenestSet());
+  const [nulstilToken, setNulstilToken] = useState(0); // øges ved hvert aktivt valg: Kolonner bygges om personen
   const noterSet = (id: string) => setSenestSet((cur) => {
     if (cur[0] === id) return cur;
     const ny = noterSenestSet(cur, id);
@@ -400,6 +402,7 @@ export default function Folgesvend() {
     setPrevFocusId(prev);
     setFocusId(cid);
     noterSet(cid); // et aktivt valg (kort, søgning, »Skift«); søskendepile og drift noteres ikke
+    setNulstilToken((t) => t + 1);
     setMode('tree');
     clearSearch(); // en "rigtig" navigation lader personen blive centrum i træet; resultat-grid'et viger (§4.1)
     navigate(traePath(cid), { state: { prevFocusId: prev } });
@@ -514,8 +517,9 @@ export default function Folgesvend() {
   // bevares (se path-sync ovenfor), kun detaljen viger. Escape lukker også.
   const detailOpen = detailOpenFor(mode, parsed.fokusId);
   const closeDetail = () => navigate(stamtraePath(slug), { replace: true });
-  // Klik på den allerede-valgte person i træet lukker detaljen igen (brief §5.2); ellers navigér.
-  const treePick = (id: string) => { if (detailOpen && canon(id) === focusId) closeDetail(); else navigateTree(id); };
+  // Én tryk-regel (spec 2026-11-29-stamtrae-fokus): klik på personen i fokus åbner personsiden; ellers navigér i træet.
+  // (Før lukkede det detaljepanelet; det gør Luk og Esc stadig.)
+  const treePick = (id: string) => { if (canon(id) === focusId) visPerson(id); else navigateTree(id); };
   // Escape lukker KUN tree-detaljen (relate har ingen luk-til-tree — dual-review M6), og kun når
   // Escape ikke allerede "ejes" af et tekstfelt (dual-review M5-sekundær) eller et overliggende
   // overlay som billede-lightboxen, der har sin egen Escape (dual-review M5-primær).
@@ -699,7 +703,8 @@ export default function Folgesvend() {
                 </div>
               )
             )
-            : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
+            : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} nulstilToken={nulstilToken}
+              startFra={model ? <StartFra model={model} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} slug={slug} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estatesVist} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={estatesVist?.find((e) => e.id === estateId) ?? null} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}

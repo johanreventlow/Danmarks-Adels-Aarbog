@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+// »Start fra« (plan 2026-11-29-stamtrae-fokus, Task 5). Opdigtede personer.
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import { buildModel } from '@daa/core';
+import { StartFra } from '../StartFra';
+
+const P = (id: string, name: string) => ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false });
+const model = buildModel({ persons: [P('1', 'Ada Rod'), P('2', 'Bo Barn')], unions: [], parentChild: [{ child: '2', parent: '1', union: 'u1' }] });
+const vis = (o: Partial<Parameters<typeof StartFra>[0]> = {}) => {
+  const p = { model, focusId: '2', meId: null, senestSet: [], onVaelg: vi.fn(), onSoeg: vi.fn(), ...o };
+  return { ...render(<StartFra {...p} />), p };
+};
+
+test('viser personen i fokus og åbner valget', () => {
+  vis();
+  expect(screen.getByText('Bo Barn')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  expect(screen.getByText('▲ Slægtens stamfader')).toBeTruthy();
+});
+
+test('»★ Mig« kun når mig er sat', () => {
+  vis();
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  expect(screen.queryByText('★ Mig')).toBeNull();
+});
+
+test('valg af genvej kalder onVaelg og lukker', () => {
+  const { p } = vis({ meId: '1' });
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  fireEvent.click(screen.getByText('★ Mig'));
+  expect(p.onVaelg).toHaveBeenCalledWith('1');
+  expect(screen.queryByText('★ Mig')).toBeNull();
+});
+
+test('»Senest set« viser kun personer i modellen', () => {
+  vis({ senestSet: ['2', 'skjult'] });
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  expect(screen.getAllByRole('button', { name: /Bo Barn/ }).length).toBe(1);
+  expect(screen.queryByText(/skjult/)).toBeNull();
+});
+
+test('»Søg efter en person…« bruger stamtræets søgning', () => {
+  const { p } = vis();
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Søg efter en person…' }));
+  expect(p.onSoeg).toHaveBeenCalled();
+});
+
+test('Escape lukker kun valget (panelet er et overlay for Følgesvends Esc-lytter)', () => {
+  const { container } = vis();
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  expect(container.querySelector('[data-overlay]')).toBeTruthy();
+  fireEvent.keyDown(screen.getByText('▲ Slægtens stamfader'), { key: 'Escape' });
+  expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
+});
