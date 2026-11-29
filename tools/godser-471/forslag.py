@@ -387,6 +387,21 @@ def uden_stedhale(s: str) -> str:
     return _STEDHALE_RE.sub("", s).strip() or s
 
 
+def navn_grund(navn: str) -> tuple:
+    """(grundnavn, sted) til navnesammenfald: »Gottesgabe (Lolland)« → (»gottesgabe«, »lolland«); uden parentes er
+    stedet tomt. Samme foldning som navn_ens."""
+    grund = re.split(r"\s*\(", navn or "", maxsplit=1)[0]
+    m = re.search(r"\(([^()]*)\)", navn or "")
+    return navn_ens(grund), navn_ens(m.group(1)) if m else ""
+
+
+def navne_kolliderer(a: str, b: str) -> bool:
+    """To sider kolliderer, når grundnavnet er det samme, medmindre BEGGE har et sted i parentes, og stederne er
+    forskellige (projektejeren 29/11: »begge får et sted i parentes«)."""
+    (ga, sa), (gb, sb) = navn_grund(a), navn_grund(b)
+    return ga == gb and not (sa and sb and sa != sb)
+
+
 def kort_navn(n: Navn) -> str:
     """Godsets eget navn (projektejeren 27/11: »det skal bare være godset«): uden parentes, »til«, tilføjelse efter
     komma/tankestreg og stedtilføjelse (»ved …«, »i …«). For »X med Y« og »Grevskaberne X og Y« er det X; for en
@@ -1303,11 +1318,12 @@ def byg_forslag(data: dict) -> Forslag:
     for x in grupper:
         r = resultatnavn(x)
         if r:
-            navne_ud.setdefault((navn_ens(r), x.art), []).append(x)
+            navne_ud.setdefault((navn_grund(r)[0], x.art), []).append(x)
     for x in grupper:
         if not x.forvalg or not x.alternativer[x.forvalg].tekst.startswith(("Kort navn", "Ret skrivemåden")):
             continue
-        andre_g = [y for y in navne_ud.get((navn_ens(resultatnavn(x)), x.art), []) if y is not x]
+        andre_g = [y for y in navne_ud.get((navn_grund(resultatnavn(x))[0], x.art), [])
+                   if y is not x and navne_kolliderer(resultatnavn(x), resultatnavn(y))]
         if andre_g:
             x.forvalg = None
             x.kategori = "tvivl"
@@ -1679,6 +1695,15 @@ function navnEns(s) {
   return String(s || "").normalize("NFC").toLowerCase().replace(/[\u2010-\u2014-]/g, "-").replace(/\s+/g, " ").trim();
 }
 function har(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+// Ordret oversættelse af navn_grund() og navne_kolliderer() i forslag.py.
+function navnGrund(navn) {
+  var s = String(navn || ""), m = /\(([^()]*)\)/.exec(s);
+  return [navnEns(s.split(/\s*\(/)[0]), m ? navnEns(m[1]) : ""];
+}
+function navneKolliderer(a, b) {
+  var x = navnGrund(a), y = navnGrund(b);
+  return x[0] === y[0] && !(x[1] && y[1] && x[1] !== y[1]);
+}
 // Ordret oversættelse af del_alt() i forslag.py; testes mod Python med node.
 function delAlt(poster, pid, dele) {
   var x = poster[pid], ov = x.overlever, flyt = {}, saet = [], opret = [], sammen = [], kopier = [];
@@ -1790,7 +1815,7 @@ function konflikter(D, valg) {
   });
   var sider = {}, noegler = [];
   function tilfoej(navn, sl, hvem) {
-    var nk = navnEns(navn), k = nk + "\u0000" + (sl || "");
+    var nk = navnGrund(navn)[0], k = nk + "\u0000" + (sl || "");
     if (!har(sider, k)) { sider[k] = []; noegler.push([nk, sl || "", k]); }
     sider[k].push([navn, hvem]);
   }
@@ -1811,12 +1836,15 @@ function konflikter(D, valg) {
   noegler.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0); });
   var ud = [];
   noegler.forEach(function (n) {
-    var liste = sider[n[2]];
-    if (liste.length < 2) return;
+    var liste = sider[n[2]], kol = false;
+    for (var i = 0; i < liste.length; i++) for (var j = i + 1; j < liste.length; j++)
+      if (navneKolliderer(liste[i][0], liste[j][0])) kol = true;
+    if (liste.length < 2 || !kol) return;
     var hvem = liste.map(function (x) { return x[1]; }).filter(function (h, i, a) { return a.indexOf(h) === i; }).sort();
     var spm = (sAf[hvem[0]] || []).filter(function (q) {
       return hvem.every(function (h) { return (sAf[h] || []).indexOf(q) >= 0; }); }).sort();
-    ud.push({ navn: liste[0][0], slags: n[1] || null, antal: liste.length, hvem: hvem, spm: spm });
+    var navne = liste.map(function (x) { return x[0]; }).filter(function (h, i, a) { return a.indexOf(h) === i; }).sort();
+    ud.push({ navn: liste[0][0], slags: n[1] || null, antal: liste.length, hvem: hvem, spm: spm, navne: navne });
   });
   return ud;
 }
@@ -2144,7 +2172,17 @@ JS = r"""
         li.appendChild(lnk(h, navn(h)));
         var kort = document.getElementById(h); if (kort) kort.classList.add("konflikt");
       });
-      if (k.spm.length) {
+      if (k.navne && k.navne.length > 1 && k.hvem.length > 1) {
+        li.textContent = "";
+        li.appendChild(document.createTextNode(k.navne.map(function (n) { return "»" + n + "«"; }).join(" og ") + " ("));
+        k.hvem.forEach(function (h, i) {
+          if (i) li.appendChild(document.createTextNode(" og "));
+          li.appendChild(lnk(h, navn(h)));
+          var kk = document.getElementById(h); if (kk) kk.classList.add("konflikt");
+        });
+        li.appendChild(document.createTextNode(") — når to godser har samme navn, skal begge have et sted i parentes" +
+          (k.spm.length ? "; er det samme gods, så svar ja i " + k.spm.join(", ") : "")));
+      } else if (k.spm.length) {
         li.textContent = "";
         li.appendChild(document.createTextNode("Er det samme gods? Svar ja i "));
         k.spm.forEach(function (s, i) { if (i) li.appendChild(document.createTextNode(", ")); li.appendChild(lnk(s, s)); });
@@ -2156,7 +2194,8 @@ JS = r"""
         li.appendChild(document.createTextNode(" begge hedde »" + k.navn + "«; vælg i så fald et andet navn (eller " +
           "»uden kopier«) i en af grupperne"));
       } else if (k.hvem.length === 1) {
-        li.appendChild(document.createTextNode(": " + k.antal + " sider vil hedde »" + k.navn + "« — vælg »læg sammen«"));
+        li.appendChild(document.createTextNode(": " + k.antal + " sider vil hedde »" + (k.navne || [k.navn]).join("« / »") +
+          "« — vælg »læg sammen« eller »Fordel« (med sted i parentes på begge)"));
       } else {
         li.appendChild(document.createTextNode(" vil begge hedde »" + k.navn + "« — "));
         if (k.spm.length) {
@@ -2335,6 +2374,7 @@ JS = r"""
     t.getAttribute("data-hvem").split(",").forEach(function (gid) {
       var k = document.getElementById(gid), i = k && k.querySelector(".e-navn");
       if (!i || i.disabled) return;
+      if (/\([^()]+\)\s*$/.test(i.value) && !/\(\s*\)\s*$/.test(i.value)) return;  // har allerede et sted
       var r = sideRegion(gid);
       i.value = r ? navn + " (" + r + ")" : navn + " (";
       if (!r && !forst) forst = i;
@@ -2804,10 +2844,11 @@ def konflikter(d: dict, valg: dict) -> list:
         if e in fra or saet[e][1] == IKKE_GODS:
             continue
         navn, sl = saet[e]
-        sider.setdefault((navn_ens(navn), sl or ""), []).append((navn, g_af.get(e, str(e))))
+        sider.setdefault((navn_grund(navn)[0], sl or ""), []).append((navn, g_af.get(e, str(e))))
     for n in sorted(opret):
         navn, sl = opret[n]
-        sider.setdefault((navn_ens(navn), sl or ""), []).append((navn, n.split(":")[1] if n.count(":") == 2 else n))
+        sider.setdefault((navn_grund(navn)[0], sl or ""), []).append(
+            (navn, n.split(":")[1] if n.count(":") == 2 else n))
     s_af = {}
     for q, x in poster.items():
         if x["type"] in ("S", "N"):
@@ -2815,19 +2856,28 @@ def konflikter(d: dict, valg: dict) -> list:
                 s_af.setdefault(g, []).append(q)
     ud = []
     for (nv, sl), liste in sorted(sider.items()):
-        if len(liste) < 2:
+        if len(liste) < 2 or not any(navne_kolliderer(liste[i][0], liste[j][0])
+                                     for i in range(len(liste)) for j in range(i + 1, len(liste))):
             continue
         hvem = sorted({h for _, h in liste})
         spm = sorted(q for q in s_af.get(hvem[0], []) if all(q in s_af.get(h, []) for h in hvem))
-        ud.append({"navn": liste[0][0], "slags": sl or None, "antal": len(liste), "hvem": hvem, "spm": spm})
+        ud.append({"navn": liste[0][0], "slags": sl or None, "antal": len(liste), "hvem": hvem, "spm": spm,
+                   "navne": sorted({n for n, _ in liste})})
     return ud
 
 
 def konflikt_tekst(k: dict) -> str:
     sl = ART_ETIKET.get(k["slags"], k["slags"])
+    if len(k.get("navne", [])) > 1 and len(k["hvem"]) > 1:
+        return (f"{' og '.join(f'»{n}«' for n in k['navne'])} ({' og '.join(k['hvem'])}) — når to godser har samme "
+                f"navn, skal begge have et sted i parentes: " +
+                (f"svar ja i {', '.join(k['spm'])}, hvis det er samme gods, ellers " if k["spm"] else "") +
+                "giv begge et »Eget navn« med sted (»Brug stednavne« i arket)")
     if len(k["hvem"]) == 1:
-        return (f"{k['hvem'][0]}: rækkerne holdes adskilt, men {k['antal']} af dem ville vise »{k['navn']}« ({sl}) — "
-                f"to sider med samme navn kan læseren ikke skelne; vælg »læg sammen« i {k['hvem'][0]}")
+        return (f"{k['hvem'][0]}: {k['antal']} sider i gruppen ville hedde "
+                f"{' / '.join(f'»{n}«' for n in k.get('navne', [k['navn']]))} ({sl}) — to sider med samme navn kan "
+                f"læseren ikke skelne; vælg »læg sammen« eller »Fordel« (med sted i parentes på begge) i "
+                f"{k['hvem'][0]}")
     if k["spm"]:
         return (f"Er det samme gods? Svar ja i {', '.join(k['spm'])} — ellers vil {' og '.join(k['hvem'])} begge "
                 f"vise »{k['navn']}« ({sl}), og to sider med samme navn kan læseren ikke skelne; vælg i så fald et "

@@ -1437,3 +1437,29 @@ def test_arket_har_fordel_eget_navn_og_stednavne():
     assert steder["90"] == "Lolland" and steder["120"] == "Nordfrisland"
     g1 = gruppe_med(forslag.byg_forslag(data([(1, "Holm")])), 1)
     assert 'value="fordel"' not in forslag._valg_html("G1", g1, None, del_op=True, f=forslag.byg_forslag(data([(1, "Holm")])))
+
+
+# ---------- ved navnesammenfald skal begge have sted i parentes ----------
+
+def test_navne_kolliderer_paa_grundnavn():
+    k = forslag.navne_kolliderer
+    assert k("Gottesgabe", "Gottesgabe (Lolland)")
+    assert k("Gottesgabe", "gottesgabe")
+    assert k("Gottesgabe (Lolland)", "Gottesgabe (lolland)")
+    assert not k("Gottesgabe (Lolland)", "Gottesgabe (Nordfrisland)")
+    assert not k("Gottesgabe", "Gottesgave")
+
+
+def test_bart_navn_mod_navn_med_sted_er_konflikt_i_regel_og_fletning():
+    f = forslag.byg_forslag(_gottesgabe())
+    g115, g116 = gruppe_med(f, 90), gruppe_med(f, 322)
+    p = f.plan("db", KH)
+    fordel = {"svar": "fordel", "raekker": {"90": {"maal": "her"}, "334": {"maal": "her"}, "348": {"maal": "her"},
+                                            "120": {"maal": f"G{g116.nr}"}}}
+    v = {f"G{g115.nr}": fordel, f"G{g116.nr}": {"svar": _kode(g116, "Gottesgabe"), "navn": "Gottesgabe (Nordfrisland)"}}
+    ks = forslag.konflikter(forslag.konfliktdata(p), v)
+    assert ks and ks[0]["navne"] == ["Gottesgabe", "Gottesgabe (Nordfrisland)"]
+    with pytest.raises(forslag.FletFejl, match="skal begge have et sted i parentes"):
+        _flet(f, _alle_aabne(f, p, **v))
+    v[f"G{g115.nr}"] = dict(fordel, navn="Gottesgabe (Lolland)")
+    assert forslag.konflikter(forslag.konfliktdata(p), v) == []
