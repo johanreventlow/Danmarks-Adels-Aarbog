@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-11-29 — Titlen er taget ud af navnet
+
+104 personer havde en adelstitel inde i navnet (»Anna grevinde Holck«). Nu står navnet uden titel, og titlen og
+slægtsnavnet ved fødslen er egne, kildebundne oplysninger. Statuslinjen viser dem: en ingift kvinde står som
+»Rigsgrevinde von …, gift grevinde af Reventlow«, og en født Reventlow-kvinde gift med en ingift mand med titel får nu
+»gift rigsgrevinde von …«. En titel i navnet er personens egen; reglen om ægteskabstitler registreret som egne er væk.
+Stamtræet viser de ingiftes titel. Søgning på et titelord rammer ikke længere navnet. 35 navne med »til <gods>«, komma,
+fyrste- eller prinsetitler eller titlen først/sidst er ikke rørt og står på en redaktørliste. Web og mobil (PR #521); data
+i prod 2026-11-29 (`database-current-state.md` §60).
+
+## 2026-11-27 — Personsiden får én statuslinje, og skilsmisser vises
+
+Under navnet står nu én linje med personens stand og titel, fx »Kammerherre, greve af Reventlow« eller »Komtesse, gift
+lensgrevinde af Reventlow«. Den erstatter både titellinjen og »I Aarbogen«. Titlen gennem ægteskab er en regel (hustruen
+får mandens titel i feminin form); en kvinde født i slægten beholder sin egen titel. Stamtræet viser kun personens egen
+titel, så titlen følger det navn, der står på kortet. Fakta siger »Fornavne« i stedet for »Navn«. Skilsmisser vises nu,
+hvor ægteskabet vises (personside, stamtræ, præsensliste), og en skilt kvinde står aldrig som gift — heller ikke hvis
+opslaget fejler. Web og mobil. Samme dag i prod: 614 afdøde ingifte fik køn efter ægteskabsreglen, og 7 skilsmisser fik
+datoen fra biografien; resten står på redaktørlister (`database-current-state.md` §59, PR #514). Udtrækkene fra 2018-20
+med levende personer er taget ud af repoet (PR #517; historikken afgøres i #516).
+
+## 2026-11-27 — Billedernes filnavn og fingeraftryk er kun for redaktionen
+
+Medlemmer kunne teknisk læse det originale filnavn og fingeraftrykket (sha256) på alle billeder, fordi redaktionens
+medieliste og dublettjek hentede dem direkte. Nu henter redaktionen dem gennem to funktioner, der kun svarer en redaktør,
+og medlemmer ser de samme billedfelter som gæster. Ingen mærker forskel i dag (prod har 0 medlemmer). Samme ændring lader
+redaktøren flette billeder, der hænger på en familie eller et sted, ikke kun på godser, våben og linjer. I prod
+2026-11-26/27 (`database-current-state.md` §58, #397).
+
 ## 2026-11-26 — Redaktøren kan rette, om en person er levende
 
 Før kunne »levende« kun vælges, når en person blev oprettet. Nu har person-editoren knappen »Levende«: at markere en

@@ -98,6 +98,8 @@ export function buildAux(
         (ownersByEstate[String(r.objekt_id)] = ownersByEstate[String(r.objekt_id)] || []).push({
           personId: pid,
           period: per,
+          // Bogens periodetekst urørt: ejerrækken (byggEjerraekke i @daa/core) fjerner selv kun de ydre parenteser.
+          periodeRaw: r.periode_raw ?? '',
           _y: parseYear(r.periode_raw) || 9999,
         });
       }
@@ -114,6 +116,7 @@ export function buildAux(
         label,
         period: per,
         _y: parseYear(r.periode_raw) || 9999,
+        rolle: r.rolle ?? null,
       });
     }
   });
@@ -142,7 +145,7 @@ export function buildAux(
   });
   const navnFor = (id: string) => estById2[id]?.navn || 'Gods #' + id;
   const detalje = (eid: string): EstateDetalje => {
-    const e = estById2[eid] || { id: eid, navn: 'Gods #' + eid, slags: '' };
+    const e: Partial<RawEstate> = estById2[eid] || { id: eid, navn: 'Gods #' + eid, slags: '' };
     const slags = e.slags || '';
     const erMajorat = MAJORAT_SLAGS.has(slags as EstateSlags);
     const omfattede = erMajorat
@@ -150,25 +153,28 @@ export function buildAux(
         .filter((g, i, arr) => arr.findIndex((x) => x.id === g.id) === i)
       : [];
     const hoererUnder = erMajorat ? [] : hoererUnderRaa.filter((h) => h.gaard === eid).map((h) => ({ id: h.majorat, navn: navnFor(h.majorat), periode: h.periode }));
-    return { id: eid, navn: e.navn || 'Gods #' + eid, slags, art: estateArtEtiket(e.slags ?? null), hoererUnder, omfattede };
+    return { id: eid, navn: e.navn || 'Gods #' + eid, slags, stedId: e.sted_id != null ? String(e.sted_id) : null, art: estateArtEtiket(e.slags ?? null), hoererUnder, omfattede };
   };
 
-  // Gods-oversigt: kun godser med registrerede ejere (sammenlagte rækker er ikke selvstændige godser).
+  // Besiddelser: ALLE godser (som web's fetchEstates), også dem uden registrerede ejere. ejerIds er de kanoniske
+  // ejer-id'er; skærmen tæller dem om mod modellen (antalEjere i @daa/core), så ejere læseren ikke kan se, ikke tælles.
+  // Sammenlagte rækker er ikke selvstændige godser (#471): de står ikke i listen, men deres id slås op som den
+  // overlevende (nedenfor). Rækker markeret »ikke et gods« står heller ikke i listen, men kan åbnes direkte.
   const estateById: Aux['estateById'] = {};
-  const estateList: Aux['estateList'] = Object.keys(ownersByEstate)
-    .filter((eid) => !erSammenlagt(eid))
-    .flatMap((eid) => {
+  Object.values(ownersByEstate).forEach((arr) => arr.sort((a, b) => a._y - b._y));
+  const estateList: Aux['estateList'] = (estates || [])
+    .filter((e) => !erSammenlagt(String(e.id)))
+    .flatMap((e) => {
+      const eid = String(e.id);
       const d = detalje(eid);
       estateById[eid] = d;
-      ownersByEstate[eid].sort((a, b) => a._y - b._y);
-      // Rækker markeret »ikke et gods« står ikke i oversigten, men er i estateById (direkte link til /estate/<id>; #471).
-      return erIkkeGods(d.slags) ? [] : [{ id: eid, navn: d.navn, ownerCount: antalEjere(ownersByEstate[eid]) }];
+      if (erIkkeGods(d.slags)) return [];
+      const ejere = ownersByEstate[eid] || [];
+      return [{ id: eid, navn: d.navn, slags: d.slags, ownerCount: antalEjere(ejere), ejerIds: [...new Set(ejere.map((o) => o.personId))] }];
     })
     .sort((a, b) => compareDanish(a.navn, b.navn));
   // Gamle (sammenlagte) id'er viser den overlevende; ejere hentes på det kanoniske id (estate.id).
   Object.keys(estById2).filter(erSammenlagt).forEach((eid) => { estateById[eid] = estateById[kanon(eid)] ?? detalje(kanon(eid)); });
-  // Også en »ikke et gods«-række uden registrerede ejere kan åbnes direkte.
-  Object.keys(estById2).filter((eid) => erIkkeGods(estById2[eid].slags) && !estateById[eid]).forEach((eid) => { estateById[eid] = detalje(eid); });
 
   // Medier pr. person: relation person(subjekt) → media(objekt), rolle 'afbildet' (samme retning
   // som DB'ens afbildet-gating). media-rækken slås op på id. RLS har allerede skjult ikke-offentlige
@@ -190,6 +196,19 @@ export function buildAux(
   });
   Object.keys(mediaBy).forEach((pid) => {
     mediaBy[pid] = dedupPreferPrimaer(mediaBy[pid]);
+  });
+
+  // Objekt-billeder (media→gods/våben/linje, rolle 'afbildet'), nøglet »type:id« — samme retning som web's
+  // fetchObjectMedia. Både relationerne og media-rækkerne er allerede hentet ved opstart, så gods- og våbensiden
+  // slår billederne op her uden et nyt kald. Ét medie pr. objekt én gang, i relationernes rækkefølge.
+  const mediaByObjekt: Aux['mediaByObjekt'] = {};
+  (mediaRelations || []).forEach((r) => {
+    if (r.subjekt_type !== 'media' || (r.rolle || '') !== 'afbildet') return;
+    const m = mediaById[String(r.subjekt_id)];
+    if (!m) return;
+    const k = `${r.objekt_type}:${r.objekt_id}`;
+    const arr = (mediaByObjekt[k] = mediaByObjekt[k] || []);
+    if (!arr.some((x) => String(x.id) === String(m.id))) arr.push(m);
   });
 
   // Flade entitets-lister (2C-1, read-only browse). Rene mappings, dansk-sorteret.
@@ -257,6 +276,10 @@ export function buildAux(
   const vaabenListe = (arms || []).map((a) => ({
     id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
   })).sort((a, b) => compareDanish(a.blasonering, b.blasonering));
+  // Våbensiden: samme rækker i id-orden (som web's fetchArms) — det første er slægtens hovedvåben.
+  const vaaben = (arms || []).map((a) => ({
+    id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
+  })).sort((a, b) => Number(a.id) - Number(b.id));
 
   return {
     sourcesBy,
@@ -264,6 +287,7 @@ export function buildAux(
     officesBy,
     mediaBy,
     mediaById,
+    mediaByObjekt,
     ownersByEstate,
     estateList,
     estateById,
@@ -273,5 +297,6 @@ export function buildAux(
     medieKoeTaellere,
     godsListe,
     vaabenListe,
+    vaaben,
   };
 }

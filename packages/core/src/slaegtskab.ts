@@ -11,9 +11,14 @@ import type { Koen, Konfidens, Model } from './types';
 
 export type PersonForslag = { id: string; name: string; years: string; linje: string | null };
 
-// Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig.
+// Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig. Er personen stamfader til en
+// linje, vises dén (Conrad Reventlow: grevelige linje af 1673, ikke den mecklenborgske, han er født i; telefontest
+// 29/11) — samme stifterskab som personensAdelsnavn. Ellers personens første linje.
 export function linjeNavnFor(model: Model, id: string): string | null {
-  return (model.lineage?.byPerson[id] ?? []).filter((k) => !erTekniskLinje(k)).map((k) => model.lineage?.navn[k]).find(Boolean) ?? null;
+  const lin = model.lineage;
+  if (!lin) return null;
+  const stifter = lin.list.filter((l) => l.headId === id && !erTekniskLinje(l.linje)).map((l) => l.navn ?? lin.navn[l.linje]).find(Boolean);
+  return stifter ?? (lin.byPerson[id] ?? []).filter((k) => !erTekniskLinje(k)).map((k) => lin.navn[k]).find(Boolean) ?? null;
 }
 
 const ord = (s: string) => s.toLowerCase().split(/[\s,.()-]+/).filter(Boolean);

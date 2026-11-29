@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, TextInput, View } from 'react-native';
+import { listeBundMargen, useTastaturHoejde } from '../../hooks/useTastaturHoejde';
 import { InitialBadge } from '../InitialBadge';
 import { TopBar } from '../TopBar';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
@@ -10,6 +11,7 @@ import { useStore } from '../../store/useStore';
 import { Border, Colors, Radius } from '../../theme/tokens';
 
 export function RedPersonListe() {
+  const bundMargen = listeBundMargen(0, useTastaturHoejde());
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
   const [personer, setPersoner] = useState<RedPerson[]>([]);
@@ -90,6 +92,7 @@ export function RedPersonListe() {
       ) : (
         <SectionList
           style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: bundMargen }}
           sections={sections}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled

@@ -22,3 +22,26 @@ describe('slaegtskabsKontekst (core)', () => {
     expect(slaegtskabsKontekst(m, 'F', 'X')).toMatchObject({ art: 'gift', aegtefaelleId: 'B', ord: 'din søn' });
   });
 });
+
+describe('linjeNavnFor (core)', () => {
+  // C er født i den mecklenborgske linje og stamfader til den grevelige; D er kun medlem.
+  const lm = buildModel({ persons: [P('C', 'mand'), P('D', 'mand'), P('T', 'mand')], unions: [], parentChild: [] });
+  lm.lineage = {
+    byPerson: { C: ['mek', 'grev'], D: ['mek'], T: ['legacy-source:9'] },
+    list: [
+      { linje: 'grev', count: 2, headId: 'C', navn: 'Den grevelige linje af 1673' },
+      { linje: 'mek', count: 2, headId: 'X', navn: 'Den mecklenborgske linje' },
+      { linje: 'legacy-source:9', count: 1, headId: 'T', navn: 'Teknisk' },
+    ],
+    navn: { grev: 'Den grevelige linje af 1673', mek: 'Den mecklenborgske linje', 'legacy-source:9': 'Teknisk' },
+  };
+  it('stamfaderen vises ved den linje, han grundlagde; andre ved deres første linje', async () => {
+    const { linjeNavnFor } = await import('../slaegtskab');
+    expect(linjeNavnFor(lm, 'C')).toBe('Den grevelige linje af 1673');
+    expect(linjeNavnFor(lm, 'D')).toBe('Den mecklenborgske linje');
+  });
+  it('en teknisk nøgle vises aldrig, heller ikke for dens stamfader', async () => {
+    const { linjeNavnFor } = await import('../slaegtskab');
+    expect(linjeNavnFor(lm, 'T')).toBeNull();
+  });
+});
