@@ -27005,6 +27005,38 @@
    "godkendt": "projektejeren 2026-11-29"
   }
  ],
+ "faste_hoerer_under": [
+  {
+   "gaard": 368,
+   "gaard_ny": null,
+   "majorat": 170,
+   "periode": "1729-1924",
+   "kilde": "DAA 2018-20",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "godkendt": "projektejeren 2026-11-29"
+  },
+  {
+   "gaard": 367,
+   "gaard_ny": null,
+   "majorat": 170,
+   "periode": "1729-1924",
+   "kilde": "DAA 2018-20",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "godkendt": "projektejeren 2026-11-29"
+  },
+  {
+   "gaard": null,
+   "gaard_ny": "Aalstrup",
+   "majorat": 170,
+   "periode": "1729-1924",
+   "kilde": "DAA 2018-20",
+   "source": 1,
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "godkendt": "projektejeren 2026-11-29"
+  }
+ ],
  "kilder": {
   "DAA 1939": 3,
   "DAA 2018-20": 1

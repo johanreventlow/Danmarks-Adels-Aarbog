@@ -558,6 +558,7 @@ class Forslag:
     sprunget_over: list
     kilder: dict = field(default_factory=dict)
     faste: list = field(default_factory=list)
+    faste_hu: list = field(default_factory=list)
 
     def poster(self):
         return list(self.grupper) + list(self.hoerer) + list(self.sammenhaenge) + list(self.nye)
@@ -591,6 +592,7 @@ class Forslag:
                 "aabne": aabne, "forvalg": forvalg, "alternativer": alternativer, "poster": poster,
                 "snapshots": sorted(self.snapshots),
                 "faste_rettelser": self.faste,
+                "faste_hoerer_under": self.faste_hu,
                 "kilder": {k: v for k, v in sorted(self.kilder.items()) if k.startswith("DAA")}}
 
 
@@ -632,10 +634,21 @@ _STED_I_TEKST_RE = re.compile(r"([A-ZÆØÅÄÖÜ][\w\-]+ S\., [A-ZÆØÅÄÖÜ]
 
 def tjek_faste_fil(faste) -> list:
     """Formen på faste-rettelser.json (fail-closed)."""
-    if not isinstance(faste, dict) or set(faste) != {"version", "flyt"} or faste["version"] != 1 \
-            or not isinstance(faste["flyt"], list):
-        return ["faste-rettelser.json skal være {version: 1, flyt: [...]}"]
+    if not isinstance(faste, dict) or not {"version", "flyt"} <= set(faste) <= {"version", "flyt", "hoerer_under"} \
+            or faste["version"] != 1 or not isinstance(faste["flyt"], list) \
+            or not isinstance(faste.get("hoerer_under", []), list):
+        return ["faste-rettelser.json skal være {version: 1, flyt: [...][, hoerer_under: [...]]}"]
     fejl = []
+    tekster = ("periode", "kilde", "citat", "begrundelse", "godkendt")
+    for i, r in enumerate(faste.get("hoerer_under", []), start=1):
+        ok = isinstance(r, dict) and (set(r) == {"gaard", "majorat", *tekster} or set(r) == {"gaard_ny", "majorat", *tekster})
+        ok = ok and isinstance(r["majorat"], int) and not isinstance(r["majorat"], bool)
+        ok = ok and (isinstance(r.get("gaard"), int) and not isinstance(r.get("gaard"), bool) if "gaard" in r
+                     else isinstance(r.get("gaard_ny"), str) and r["gaard_ny"].strip())
+        ok = ok and all(isinstance(r[k], str) and r[k].strip() for k in tekster)
+        if not ok:
+            fejl.append(f"fast »hører under« {i}: skal have gaard (række) eller gaard_ny (navn), majorat (række), "
+                        f"periode, kilde, citat, begrundelse og godkendt")
     for i, r in enumerate(faste["flyt"], start=1):
         if not isinstance(r, dict) or set(r) != {"relation", "til_raekke", "begrundelse", "godkendt"} \
                 or not all(isinstance(r[k], int) and not isinstance(r[k], bool) for k in ("relation", "til_raekke")) \
@@ -667,7 +680,28 @@ def faste_til_plan(faste: dict, data: dict) -> list:
     return ud
 
 
-def byg_forslag(data: dict, faste: list | None = None) -> Forslag:
+def faste_hu_til_plan(faste: dict, data: dict) -> list:
+    """De faste »hører under« valideret mod data: rækkerne findes, kilden er en kendt udgave. Planens udgave har ikke
+    begrundelsen med."""
+    fejl = tjek_faste_fil(faste)
+    if fejl:
+        raise PlanFejl("; ".join(fejl))
+    estates = {e["id"]: e for e in data["estates"]}
+    kilder = data.get("kilder", {})
+    ud = []
+    for r in faste.get("hoerer_under", []):
+        for e in ([r["gaard"]] if "gaard" in r else []) + [r["majorat"]]:
+            if e not in estates:
+                raise PlanFejl(f"fast »hører under«: række {e} findes ikke")
+        if r["kilde"] not in kilder:
+            raise PlanFejl(f"fast »hører under«: ukendt kilde {r['kilde']!r} (kendte: {', '.join(sorted(kilder))})")
+        ud.append({"gaard": r.get("gaard"), "gaard_ny": r.get("gaard_ny"), "majorat": r["majorat"],
+                   "periode": r["periode"], "kilde": r["kilde"], "source": kilder[r["kilde"]], "citat": r["citat"],
+                   "godkendt": r["godkendt"]})
+    return ud
+
+
+def byg_forslag(data: dict, faste: list | None = None, faste_hu: list | None = None) -> Forslag:
     estates = {e["id"]: e for e in data["estates"]}
     snapshots = set(data.get("snapshots", []))
     andre = set(data.get("andre_koblinger", []))
@@ -1441,6 +1475,23 @@ def byg_forslag(data: dict, faste: list | None = None) -> Forslag:
         nye_q.append(q)
 
     faste = list(faste or [])
+    faste_hu = list(faste_hu or [])
+    for r in faste_hu:
+        mg = gruppe_af.get(r["majorat"])
+        mnavn = mg.navn if mg else f"række {r['majorat']}"
+        if r["gaard"] is not None:
+            gnavn = f"{kort_navn(navne[r['gaard']])} (række {r['gaard']})"
+            berort = [gruppe_af.get(r["gaard"]), mg]
+        else:
+            gnavn = f"den nye gård {r['gaard_ny']}"
+            berort = [mg] + [x for x in grupper if any(
+                o["navn"] == r["gaard_ny"] for a_ in x.alternativer.values() for o in a_.ops["opret"])
+                or any(kd["navn"] == r["gaard_ny"] for kd in x.kopidele)]
+        tekst = (f"Fast »hører under«: {gnavn} hørte under {mnavn} (række {r['majorat']}) {r['periode']} "
+                 f"({r['kilde']}) — {r['godkendt']}")
+        for x in berort:
+            if x is not None and tekst not in x.info:
+                x.info.insert(0, tekst)
     for r in faste:
         for e in {r["fra"], r["til_raekke"]}:
             x = gruppe_af.get(e)
@@ -1453,7 +1504,7 @@ def byg_forslag(data: dict, faste: list | None = None) -> Forslag:
 
     return Forslag(grupper=grupper, sammenhaenge=sammenhaenge, hoerer=hoerer, nye=nye_q, raekker=estates, navne=navne,
                    snapshots=snapshots, ejer_pr_gods=ejer_pr_gods, media_pr_gods=media_pr_gods,
-                   sprunget_over=sorted(sammenlagt_allerede), kilder=dict(data.get("kilder", {})), faste=faste)
+                   sprunget_over=sorted(sammenlagt_allerede), kilder=dict(data.get("kilder", {})), faste=faste, faste_hu=faste_hu)
 
 
 # ---------------------------------------------------------------- planens vagter
@@ -1884,7 +1935,7 @@ function sammeAlt(poster, pid, maal, kopierValg) {
 }
 // Ordret oversættelse af faste_advarsler() i forslag.py; testes mod Python med node.
 function fasteAdvarsler(D, valg) {
-  if (!D.faste || !D.faste.length) return [];
+  if ((!D.faste || !D.faste.length) && (!D.faste_hu || !D.faste_hu.length)) return [];
   var alt = D.alt, poster = D.poster, forvalg = D.forvalg, afg = afgjorte(D, valg);
   function kode(pid) {
     if (har(afg, pid)) return null;
@@ -1900,7 +1951,11 @@ function fasteAdvarsler(D, valg) {
       erstattet[g] = true;
     });
   });
-  var tilAf = {}, ikke = {};
+  var tilAf = {}, ikke = {}, slagsAf = {}, nye = {}, nyOm = {};
+  Object.keys(poster).forEach(function (pid) {
+    var x = poster[pid];
+    if (x.type === "N" && kode(pid) === "ja") Object.keys(x.noegler).forEach(function (k) { nyOm[x.noegler[k]] = x.faelles; });
+  });
   Object.keys(alt).forEach(function (pid) {
     var k = kode(pid), a;
     if (k === "del") a = delAlt(poster, pid, valg[pid].dele);
@@ -1910,12 +1965,27 @@ function fasteAdvarsler(D, valg) {
     else if (k === null || k === undefined || !har(alt[pid], k)) return;
     else a = alt[pid][k];
     if (!erstattet[pid]) a.sammen.forEach(function (p) { if (!har(tilAf, p[0])) tilAf[p[0]] = p[1]; });
-    a.saet.forEach(function (r) { if (r[2] === "ikke_gods" && !(erstattet[pid] && har(opsl, r[0]))) ikke[r[0]] = true; });
+    a.saet.forEach(function (r) {
+      if (r[2] === "ikke_gods" && !(erstattet[pid] && har(opsl, r[0]))) ikke[r[0]] = true;
+      if (!(erstattet[pid] && har(opsl, r[0]))) slagsAf[r[0]] = r[2];
+    });
+    a.opret.forEach(function (o) { var n = har(nyOm, o[0]) ? nyOm[o[0]] : o[0]; if (!har(nye, n)) nye[n] = [o[1], o[2]]; });
   });
   Object.keys(opsl).forEach(function (m) { if (!har(tilAf, m)) tilAf[m] = opsl[m]; });
   function side(e) { var t = har(tilAf, e) ? tilAf[e] : e; return har(opsl, t) ? opsl[t] : t; }
-  var ud = [];
-  D.faste.forEach(function (r) {
+  var ud = [], MAJ = ["grevskab", "baroni", "stamhus"];
+  (D.faste_hu || []).forEach(function (r, i) {
+    var ms = side(r.majorat);
+    if (MAJ.indexOf(har(slagsAf, ms) ? slagsAf[ms] : null) < 0) ud.push({ hoerer: i, fejl: "ikke_majorat", side: ms });
+    if (r.gaard !== null && r.gaard !== undefined) {
+      var gs = side(r.gaard);
+      if ((har(slagsAf, gs) ? slagsAf[gs] : null) !== "gård") ud.push({ hoerer: i, fejl: "ikke_gaard", side: gs });
+    } else {
+      var fund = Object.keys(nye).filter(function (n) { return navnEns(nye[n][0]) === navnEns(r.gaard_ny) && nye[n][1] === "gård"; });
+      if (fund.length !== 1) ud.push({ hoerer: i, fejl: fund.length ? "flere_ny" : "mangler_ny", side: null });
+    }
+  });
+  (D.faste || []).forEach(function (r) {
     var fs = side(r.fra), ts = side(r.til);
     if (fs === ts) ud.push({ relation: r.relation, fejl: "samme_side", side: ts });
     else if (har(ikke, ts)) ud.push({ relation: r.relation, fejl: "ikke", side: ts });
@@ -2400,6 +2470,24 @@ JS = r"""
     Array.prototype.forEach.call(document.querySelectorAll("[data-fast]"), function (el) { el.textContent = ""; });
     var adv = fasteAdvarsler(KD, sv);
     adv.forEach(function (a) {
+      if (a.hoerer !== undefined) {
+        var h = KD.faste_hu[a.hoerer], tt = a.fejl === "mangler_ny"
+          ? "Fast »hører under«: den nye gård »" + h.gaard_ny + "« skal høre under række " + h.majorat + ", men dine svar opretter den ikke. Opret den (fx svar ja i N-spørgsmålet om »" + h.gaard_ny + "«, eller vælg »ny gård« for kopien til den)."
+          : a.fejl === "flere_ny" ? "Fast »hører under«: flere nye gårde hedder »" + h.gaard_ny + "« — svar ja i N-spørgsmålet om den."
+          : a.fejl === "ikke_gaard" ? "Fast »hører under«: række " + h.gaard + " ender på en side, der ikke er en gård — vælg »gård« for den."
+          : "Fast »hører under«: række " + h.majorat + " ender på en side, der ikke er et majorat.";
+        var grp = [];
+        Object.keys(KD.poster).forEach(function (pid) {
+          var x = KD.poster[pid];
+          if (x.type === "gruppe" && (x.medlemmer.indexOf(h.majorat) >= 0 || (h.gaard !== null && x.medlemmer.indexOf(h.gaard) >= 0) ||
+              (h.gaard_ny && (x.kopidele || []).some(function (kd) { return kd.navn === h.gaard_ny; })))) grp.push(pid);
+        });
+        grp.forEach(function (g) {
+          var el = document.querySelector('#' + g + ' [data-fast]');
+          if (el && el.textContent.indexOf(tt) < 0) { if (el.textContent) el.appendChild(document.createElement("br")); el.appendChild(document.createTextNode(tt)); }
+        });
+        return;
+      }
       var r = (KD.faste || []).filter(function (x) { return x.relation === a.relation; })[0];
       var t = a.fejl === "samme_side"
         ? "Fast rettelse: ejerforhold " + a.relation + " skal flyttes fra række " + r.fra + " til række " + r.til +
@@ -2856,13 +2944,15 @@ def konfliktdata(plan: dict) -> dict:
         for a in plan["alternativer"][pid].values()))
     return {"alt": alt, "forvalg": plan["forvalg"], "poster": plan["poster"], "kun_navn": kun_navn,
             "faste": [{"relation": r["relation"], "fra": r["fra"], "til": r["til_raekke"]}
-                      for r in plan.get("faste_rettelser", [])]}
+                      for r in plan.get("faste_rettelser", [])],
+            "faste_hu": [{"gaard": r["gaard"], "gaard_ny": r["gaard_ny"], "majorat": r["majorat"]}
+                         for r in plan.get("faste_hoerer_under", [])]}
 
 
 def faste_advarsler(d: dict, valg: dict) -> list:
     """De faste rettelser mod svarene: lander målet på samme side som rækken, ejerforholdet står på, eller er målet
     markeret »ikke et gods«, giver det mening ikke. Samme opløsning som --flet. Ordret JS: fasteAdvarsler."""
-    if not d.get("faste"):
+    if not d.get("faste") and not d.get("faste_hu"):
         return []
     alt, poster, forvalg = d["alt"], d["poster"], d["forvalg"]
     afg = afgjorte(d, valg)
@@ -2881,7 +2971,9 @@ def faste_advarsler(d: dict, valg: dict) -> list:
             for m in x["flyttes"][g]:
                 opsl[m] = poster[gl[0]]["overlever"]
             erstattet.add(g)
-    til_af, ikke = {}, set()
+    til_af, ikke, slags_af, nye = {}, set(), {}, {}
+    ny_om = {n: x["faelles"] for pid, x in poster.items() if x["type"] == "N" and kode(pid) == "ja"
+             for n in x["noegler"].values()}
     for pid, alts in alt.items():
         k = kode(pid)
         if k == "del":
@@ -2902,6 +2994,10 @@ def faste_advarsler(d: dict, valg: dict) -> list:
         for e, _n, sl in a["saet"]:
             if sl == IKKE_GODS and not (pid in erstattet and e in opsl):
                 ikke.add(e)
+            if not (pid in erstattet and e in opsl):
+                slags_af[e] = sl
+        for n, navn, sl in a["opret"]:
+            nye.setdefault(ny_om.get(n, n), (navn, sl))
     for m, t in opsl.items():
         til_af.setdefault(m, t)
 
@@ -2909,7 +3005,19 @@ def faste_advarsler(d: dict, valg: dict) -> list:
         t = til_af.get(e, e)
         return opsl.get(t, t)
     ud = []
-    for r in d["faste"]:
+    for i, r in enumerate(d.get("faste_hu", [])):
+        ms = side(r["majorat"])
+        if slags_af.get(ms) not in MAJORAT:
+            ud.append({"hoerer": i, "fejl": "ikke_majorat", "side": ms})
+        if r["gaard"] is not None:
+            gs = side(r["gaard"])
+            if slags_af.get(gs) != "gård":
+                ud.append({"hoerer": i, "fejl": "ikke_gaard", "side": gs})
+        else:
+            fund = sorted(n for n, (navn, sl) in nye.items() if navn_ens(navn) == navn_ens(r["gaard_ny"]) and sl == "gård")
+            if len(fund) != 1:
+                ud.append({"hoerer": i, "fejl": "mangler_ny" if not fund else "flere_ny", "side": None})
+    for r in d.get("faste", []):
         fs, ts = side(r["fra"]), side(r["til"])
         if fs == ts:
             ud.append({"relation": r["relation"], "fejl": "samme_side", "side": ts})
@@ -3584,6 +3692,45 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
                                 f"række {r['til_raekke']} være sin egen side (fx »Fordel« → »sin egen nye side«).")
                     continue
                 ops["flyt"].append({"relation": r["relation"], "til": ts, "gruppe": "fast"})
+    plan_hu = forslag_plan.get("faste_hoerer_under", [])
+    if plan_hu or (faste is not None and faste.get("hoerer_under")):
+        if faste is None:
+            if "faste-rettelser.json mangler, men forslaget er lavet med faste rettelser" not in fejl:
+                fejl.append("faste-rettelser.json mangler, men forslaget er lavet med faste rettelser")
+        elif not tjek_faste_fil(faste):
+            nøgle = lambda r: (r.get("gaard"), r.get("gaard_ny"), r["majorat"], r["periode"], r["kilde"], r["citat"])
+            if sorted(map(nøgle, faste.get("hoerer_under", [])), key=str) != sorted(map(nøgle, plan_hu), key=str):
+                fejl.append("faste-rettelser.json (hoerer_under) passer ikke med forslaget — generér forslaget igen")
+        if not fejl:
+            slags_e = {o["estate"]: o["slags"] for o in ops["saet"]}
+            slags_e.update({o["noegle"]: o["slags"] for o in ops["opret"]})
+            for r in plan_hu:
+                m_side = set_fra.get(r["majorat"], r["majorat"])
+                if r["gaard"] is not None:
+                    g_side = set_fra.get(r["gaard"], r["gaard"])
+                    gtekst = f"række {r['gaard']}"
+                else:
+                    fund = [o["noegle"] for o in ops["opret"]
+                            if navn_ens(o["navn"]) == navn_ens(r["gaard_ny"]) and o["slags"] == "gård"]
+                    gtekst = f"den nye gård »{r['gaard_ny']}«"
+                    if len(fund) != 1:
+                        fejl.append(
+                            f"fast »hører under«: {gtekst} skal høre under række {r['majorat']}, men svarene "
+                            + ("opretter ikke den gård — opret den (fx svar ja i N-spørgsmålet om »"
+                               + r["gaard_ny"] + "«, eller vælg »ny gård« for kopien til den)" if not fund else
+                               "opretter flere gårde med det navn — svar ja i N-spørgsmålet om »" + r["gaard_ny"] + "«"))
+                        continue
+                    g_side = fund[0]
+                if slags_e.get(g_side) != "gård":
+                    fejl.append(f"fast »hører under«: {gtekst} ender på en side, der ikke er en gård "
+                                f"({ART_ETIKET.get(slags_e.get(g_side), slags_e.get(g_side))}) — vælg »gård« for den")
+                    continue
+                if slags_e.get(m_side) not in MAJORAT:
+                    fejl.append(f"fast »hører under«: række {r['majorat']} ender på en side, der ikke er et majorat — "
+                                f"vælg grevskab/baroni/stamhus for den")
+                    continue
+                ops["hoerer_under"].append({"gaard": g_side, "majorat": m_side, "periode": r["periode"],
+                                            "source": r["source"], "citat": r["citat"], "gruppe": "fast"})
     g_af_e = _gruppe_af_estate(poster)
     ikke_e = {o["estate"] for o in ops["saet"] if o["slags"] == IKKE_GODS}
 
@@ -3714,13 +3861,15 @@ def main(argv=None) -> int:
         ap.error("--db og --ark er påkrævet (eller --flet)")
     ark = tjek_ark_sti(Path(a.ark))
     data, kilde_hash = hent_data(a.db)
-    faste = []
+    faste, faste_hu = [], []
     if Path(a.faste).exists():
         try:
-            faste = faste_til_plan(json.loads(Path(a.faste).read_text(encoding="utf-8")), data)
+            fil = json.loads(Path(a.faste).read_text(encoding="utf-8"))
+            faste = faste_til_plan(fil, data)
+            faste_hu = faste_hu_til_plan(fil, data)
         except (ValueError, PlanFejl) as e:
             raise SystemExit(f"faste rettelser kan ikke bruges: {e}")
-    f = byg_forslag(data, faste)
+    f = byg_forslag(data, faste, faste_hu)
     plan = f.plan(a.db, kilde_hash)
     valider_plan(plan, f.snapshots)
     tekst = plan_tekst(plan)

@@ -214,6 +214,19 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
 - **Embeder og forleninger** (høvedsmand, lensmand, foged, forlenet, pant …) markeres »ikke et gods« i fase 1; fase 2
   laver ejerforholdene om til embeder/forleninger.
 
+### Faste »hører under«
+
+`faste-rettelser.json` kan også have listen `hoerer_under`, hver med `gaard` (række) eller `gaard_ny` (navnet på en ny
+gård), `majorat`, `periode`, `kilde` (udgave), `citat`, `begrundelse` og `godkendt`. I dag er der tre: Lungholm (368),
+Pederstrup (367) og den nye gård Aalstrup hørte under grevskabet Christianssæde (170) 1729-1924 (DAA 2018-20).
+Taastrup = gården Christianssæde dækkes af H2.
+
+- **Ved generering** valideres rækkerne og udgaven. Planen får `faste_hoerer_under` uden begrundelsen.
+- **I `--flet`** følger gård og majorat de sider, rækkerne ender på. For `gaard_ny` findes den nye gård med det navn,
+  som svarene opretter. Planen afvises, hvis gården ikke oprettes, oprettes flere gange, eller hvis gårdens side ikke
+  er en gård, eller majoratets side ikke er et majorat. Hver rettelse bliver en `hoerer_under` med `"gruppe": "fast"`.
+- **Arket** viser notaterne i de berørte kort og advarer live (`faste_advarsler`, JS = Python).
+
 ## Til Task 10 (R): planens form
 
 `plan.json` har altid alle seks lister (`opret`, `saet`, `sammenlaeg`, `kopier`, `hoerer_under`, `flyt`), også

@@ -1063,7 +1063,7 @@ def test_konfliktreglen_passer_med_den_faerdige_plan():
     """Hvor regel og plan er enige: ingen konflikt ⇒ planen har ingen to sider med samme navn og slags."""
     for p in _planer_til_test():
         # Navnereglen testes her uden de faste rettelser (de har deres egne tests).
-        p = {k: v for k, v in p.items() if k != "faste_rettelser"}
+        p = {k: v for k, v in p.items() if k not in ("faste_rettelser", "faste_hoerer_under")}
         sha = forslag.plan_sha(p)
         d = forslag.konfliktdata(p)
         godkendt = 0
@@ -1697,3 +1697,68 @@ def test_ny_gaard_fra_kopi_mod_eksisterende_side_peger_paa_gruppen():
     assert forslag.konflikt_tekst(k) == (f"Den nye gård »Dybvad« fra kopien i gruppe {g2.nr} hedder det samme som "
                                          f"gruppe {g67.nr}. Er det samme gård, så vælg »gruppe {g67.nr}« som mål for "
                                          f"kopien; ellers vælg »ingen kopi«.")
+
+
+# ---------- faste »hører under« (grevskabet Christianssæde) ----------
+
+CITAT_CS = ("grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), "
+            "Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))")
+_FAST_HU = {"majorat": 170, "periode": "1729-1924", "kilde": "DAA 2018-20", "citat": CITAT_CS,
+            "begrundelse": "DAA 2018-20 (person 515 og 395)", "godkendt": "projektejeren 2026-11-29"}
+FASTE_HU = {"version": 1, "flyt": [], "hoerer_under": [dict(_FAST_HU, gaard=368), dict(_FAST_HU, gaard=367),
+                                                       dict(_FAST_HU, gaard_ny="Aalstrup")]}
+
+
+def _cs():
+    d = data([(170, "grevskabet Christianssæde", 2), (171, "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"),
+              (367, "Pederstrup med Skjelstofte (1725)"), (368, "Lungholm (1727)"), (369, "Taastrup og Aalstrup (1728)")])
+    f = forslag.byg_forslag(d, forslag.faste_til_plan(FASTE_HU, d), forslag.faste_hu_til_plan(FASTE_HU, d))
+    return f
+
+
+def _cs_svar(f, p, **over):
+    g48, g271 = gruppe_med(f, 171), gruppe_med(f, 369)
+    n1 = next(q.nr for q in f.nye if "Aalstrup" in q.tekst)
+    return _alle_aabne(f, p, **{f"G{g48.nr}": "A", n1: "ja",
+                                f"G{g271.nr}": {"svar": "samme", "maal": f"G{g48.nr}", "kopier": [{"maal": "ny"}]},
+                                **over})
+
+
+def test_faste_hoerer_under_giver_tre_relationer_med_citat():
+    f = _cs()
+    p = f.plan("db", KH)
+    assert len(p["faste_hoerer_under"]) == 3 and "begrundelse" not in _json.dumps(p["faste_hoerer_under"])
+    svar = _cs_svar(f, p)
+    valg = {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}
+    assert forslag.faste_advarsler(forslag.konfliktdata(p), valg) == []
+    plan, _ = _flet_faste(f, svar, faste=FASTE_HU)
+    fast = [o for o in plan["hoerer_under"] if o["gruppe"] == "fast"]
+    assert sorted(map(str, (o["gaard"] for o in fast))) == ["367", "368", "ny:Aalstrup"]
+    assert all(o["majorat"] == 170 and o["periode"] == "1729-1924" and o["source"] == 1 and o["citat"] == CITAT_CS
+               for o in fast)
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert "Fast »hører under«: Lungholm (række 368) hørte under" in html
+
+
+def test_faste_hoerer_under_afvisninger():
+    f = _cs()
+    p = f.plan("db", KH)
+    d = forslag.konfliktdata(p)
+    g368, g171, g369 = f"G{gruppe_med(f, 368).nr}", gruppe_med(f, 171), f"G{gruppe_med(f, 369).nr}"
+    # Lungholm skjult → ikke en gård
+    svar = _cs_svar(f, p, **{g368: "ikke"})
+    assert any(a["fejl"] == "ikke_gaard" for a in forslag.faste_advarsler(
+        d, {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}))
+    with pytest.raises(forslag.FletFejl, match="ikke er en gård"):
+        _flet_faste(f, svar, faste=FASTE_HU)
+    # ingen ny Aalstrup
+    uden = _kode(g171, pred=lambda a: not any(o["navn"] == "Aalstrup" for o in a.ops["opret"]))
+    svar = _cs_svar(f, p, **{f"G{g171.nr}": uden, g369: {"svar": "samme", "maal": f"G{g171.nr}",
+                                                         "kopier": [{"maal": "ingen"}]}})
+    assert any(a["fejl"] == "mangler_ny" for a in forslag.faste_advarsler(
+        d, {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}))
+    with pytest.raises(forslag.FletFejl, match="opretter ikke den gård"):
+        _flet_faste(f, svar, faste=FASTE_HU)
+    # majoratet skjult
+    with pytest.raises(forslag.FletFejl, match="ikke er et majorat"):
+        _flet_faste(f, _cs_svar(f, p, **{f"G{gruppe_med(f, 170).nr}": "ikke"}), faste=FASTE_HU)
