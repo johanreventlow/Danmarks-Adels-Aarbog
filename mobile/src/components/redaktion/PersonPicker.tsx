@@ -4,6 +4,7 @@ import { fetchRedaktionPersoner, type RedPerson } from '../../data/redaktionRead
 import { searchPool } from '../../data/selectors';
 import { Colors } from '../../theme/tokens';
 import { Body, Mono, Serif } from '../Typography';
+import { TastaturRamme } from '../TastaturRamme';
 import { pickerSheetStyles } from './pickerSheetStyles';
 
 export function PersonPicker({ excludeId, onValg, onClose }: {
@@ -20,6 +21,7 @@ export function PersonPicker({ excludeId, onValg, onClose }: {
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <TastaturRamme>
       <Pressable style={pickerSheetStyles.backdrop} onPress={onClose} />
       <View style={pickerSheetStyles.sheet}>
         <Serif size={20} style={{ marginBottom: 10 }}>Vælg person</Serif>
@@ -36,6 +38,7 @@ export function PersonPicker({ excludeId, onValg, onClose }: {
           ))}
         </ScrollView>
       </View>
+      </TastaturRamme>
     </Modal>
   );
 }

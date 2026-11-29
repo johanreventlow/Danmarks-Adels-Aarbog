@@ -9,6 +9,7 @@ import { searchPool } from '../../data/selectors';
 import { makeToken } from '@daa/core';
 import { Colors } from '../../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
+import { TastaturRamme } from '../TastaturRamme';
 import { pickerSheetStyles } from './pickerSheetStyles';
 
 export function MentionPicker({ onVælg, onClose }: {
@@ -36,6 +37,7 @@ export function MentionPicker({ onVælg, onClose }: {
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <TastaturRamme>
       <Pressable style={pickerSheetStyles.backdrop} onPress={onClose} />
       <View style={pickerSheetStyles.sheet}>
         <Serif size={20} style={{ marginBottom: 10 }}>Indsæt link til person</Serif>
@@ -62,6 +64,7 @@ export function MentionPicker({ onVælg, onClose }: {
           ))}
         </ScrollView>
       </View>
+      </TastaturRamme>
     </Modal>
   );
 }
