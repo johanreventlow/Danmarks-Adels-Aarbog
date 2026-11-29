@@ -254,6 +254,9 @@ export default function Folgesvend() {
     const tf = traeFokusRef.current;
     return vaelgStartFokus([tf ? canon(tf) : null, meCanon, slaegtensStamfader(m)], (id) => !!m.byId[id]);
   };
+  // Path-syncen kører kun ved ny adresse/model; den seneste startkæde (mig kan skifte) læses via ref.
+  const traeStartRef = useRef(traeStart);
+  traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
   const bookmarks = useBookmarks(session?.userId ?? null, model?.canonicalIdById ?? EMPTY_CANONICAL_IDS);
@@ -495,7 +498,7 @@ export default function Folgesvend() {
       // /stamtrae bærer ikke selv et fokus-id. Split-skærm (§5): når man LUKKER detaljen navigeres hertil, og træet skal
       // blive stående på samme centrum. Startkæden (traeStart) begynder derfor med stamtræets eget seneste fokus — ikke
       // personsidens person — og falder til mig og slægtens stamfader (spec 2026-11-29-stamtrae-fokus).
-      const start = traeStart(model);
+      const start = traeStartRef.current(model);
       setFocusId(start);
       if (start) saetTraeFokus(start);
       return;
@@ -506,7 +509,7 @@ export default function Folgesvend() {
       saetTraeFokus(cid);
       if (cid !== urlId) navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT, cid), { replace: true, state: window.history.state }); // alias → kanonisk
     } else {
-      const start = traeStart(model);
+      const start = traeStartRef.current(model);
       setFocusId(start);
       if (start) saetTraeFokus(start);
       navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT), { replace: true }); // ugyldigt/slettet id — forkast til træet uden fokus frem for at foregive et gæt

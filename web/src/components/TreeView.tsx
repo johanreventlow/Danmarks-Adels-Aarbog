@@ -69,9 +69,13 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
       setUp([]); setDown([]);
     }
   }, [focusId]);
+  // Kun tokenet udløser nulstillingen; fokus læses via ref, så et almindeligt drill (ny focusId) ikke nulstiller.
+  const fokusRef = useRef(focusId);
+  fokusRef.current = focusId;
   useEffect(() => {
-    if (!nulstilToken || !focusId) return;
-    setAnchorId(focusId);
+    const id = fokusRef.current;
+    if (!nulstilToken || !id) return;
+    setAnchorId(id);
     setUp([]); setDown([]);
   }, [nulstilToken]);
   // »⌖ Centrér«: personen bliver midte med det samme; onMidte giver historikken og »Senest set«.
