@@ -106,17 +106,16 @@ type RawEstateGodsRel = { subjekt_id: number; objekt_id: number; rolle: string |
 
 // Kaster ved fejl (fase 7b): en fejlet hentning må ikke ligne »ingen besiddelser«. ownerCount er antal forskellige
 // ejere (personer), ikke ejer-relationer — samme person med to perioder er én ejer.
-// Gods→gods-relationerne (sammenlagt_i, hører_under) hentes i ÉT filtreret opslag (ikke pr. gods); uden dem er
-// resultatet som før (#471).
+// Gods→gods-relationerne (sammenlagt_i, hører_under) hentes i ÉT filtreret opslag (ikke pr. gods). En fejl dér kaster
+// som de andre opslag: uden dem stod de sammenlagte dublet-skaller som ekstra godser uden ejere (#471, projektejerens
+// afgørelse 29/11), så besiddelsessiderne siger fejlen og kan prøve igen.
 export async function fetchEstates(): Promise<EstatesData> {
   const [estates, rels, godsRels] = await Promise.all([
     getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags')),
     getAll<{ subjekt_id: number; objekt_id: number }>(() => supabase.from('relation').select('subjekt_id,objekt_id')
       .eq('objekt_type', 'estate').eq('subjekt_type', 'person').eq('rolle', 'ejer')),
-    // Pynt-lag: en fejl her må ikke lægge listen, besiddelsessiderne og feedet ned (som før #471: ingen skjulte/omdirigerede/»hører under«).
     getAll<RawEstateGodsRel>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
-      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under']))
-      .catch((e) => { console.warn('[fetchEstates] gods→gods-relationer utilgængelige:', e); return [] as RawEstateGodsRel[]; }),
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under'])),
   ]);
   const ejere: Record<string, Set<string>> = {};
   rels.forEach((r) => { (ejere[String(r.objekt_id)] ??= new Set()).add(String(r.subjekt_id)); });

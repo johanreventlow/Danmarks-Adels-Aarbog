@@ -55,13 +55,10 @@ describe('fetchEstates med sammenlagte godser (#471)', () => {
     const r = soeg(model, d.estates, { q: 'Christianssæde', type: 'alle', sort: 'navn', linje: null, fra: null, til: null, bm: false } as never);
     expect(r.godser.map((g) => g.id)).toEqual(['5']);
   });
-  it('en fejl i KUN gods→gods-opslaget lader listen stå som før (ingen skjulte, ingen hører under)', async () => {
+  it('en fejl i gods→gods-opslaget kaster, så siden siger fejlen i stedet for at vise dublet-skallerne (afgørelse 29/11)', async () => {
     fejlGodsRels.paa = true;
     try {
-      const d = await fetchEstates();
-      expect(d.estates.map((e) => e.id).sort()).toEqual(['405', '5', '7']);
-      expect(d.sammenlagt.size).toBe(0);
-      expect(d.hoererUnder).toEqual([]);
+      await expect(fetchEstates()).rejects.toBeTruthy();
     } finally { fejlGodsRels.paa = false; }
   });
 });

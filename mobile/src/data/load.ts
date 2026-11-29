@@ -275,12 +275,14 @@ export async function loadFromSupabase(opts?: {
   // Stories og pins starter parallelt; story-person-id'er kanoniseres først efter collapse.
   const storyRowsP = fetchStoryRows(sb);
   const feedPinsP = fetchFeedPins(sb);
-  // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. Pynt-lag: en fejl her må aldrig fælde
-  // godserne eller hele indlæsningen — uden dem er alt som før #471 (#471).
+  // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. En fejl fælder indlæsningen (som selve
+  // godsopslaget; LoadGate viser fejlen med »Prøv igen«): uden relationerne stod de sammenlagte dublet-skaller som
+  // ekstra godser uden ejere (#471, projektejerens afgørelse 29/11). Den tomme .catch forhindrer kun en advarsel om
+  // et ubehandlet afslag, før løftet afventes nedenfor; afslaget når stadig frem dér.
   const godsRelP = Promise.resolve()
     .then(() => getAll<RawRelation>(() => sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
-      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under']).order('id')))
-    .catch((e) => { console.warn('[loadFromSupabase] gods→gods-relationer utilgængelige:', e); return [] as RawRelation[]; });
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under']).order('id')));
+  godsRelP.catch(() => undefined);
 
   const [
     persons,

@@ -91,6 +91,9 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
   stamhuset Frisenvold). Planen: 179 sammenlægninger, 20 nye gårde, 46 kopier, 251 navn/slags, 12 »hører under»,
   4 flytninger; prøvekørt på en verificeret prod-kopi (ejerforhold 749 → 795, billeder 12 uændret, 0 relationer på
   sammenlagte rækker, alle 316 berørte ejerforhold med citat).
+- **Fejlet opslag af gods→gods-relationer (projektejeren 2026-11-29).** Kan appen ikke hente `sammenlagt_i`/`hører_under`,
+  vises en fejl med »Prøv igen« (web: besiddelsessiderne; mobil: indlæsningen), ikke listen »som før oprydningen«: efter
+  datakørslen ville de 179 tomme dublet-skaller ellers stå som ekstra godser. Kortet viser i så fald ingen godsnåle.
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte
