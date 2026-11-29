@@ -3,6 +3,7 @@
 Billedteksterne er kopieret fra `pdftotext -layout` af den publicerede særudgave (må læses, jf. CLAUDE.md).
 """
 import hashlib
+from pathlib import Path
 
 from PIL import Image
 
@@ -326,7 +327,8 @@ def test_runde3_kun_53_har_kurateret_titel():
 # --- Runde 4: godser + Hennekes våben (spec-afsnit »Runde 4«, projektejerens svar 24/11) --------------------------
 from billeder_2018_20 import KURATEREDE_RUNDE4  # noqa: E402
 
-_GODS_SVAR = {8: 5, 10: 169, 15: 172, 20: 170, 29: 119, 31: 145, 34: 185, 37: 165, 39: 196, 41: 367, 43: 182}
+# Efter godsernes fase 1 (#471): Brahetrolleborg og Christianssæde peger på gårdene (189, 171), ikke majoraterne.
+_GODS_SVAR = {8: 5, 10: 169, 15: 189, 20: 171, 29: 119, 31: 145, 34: 185, 37: 165, 39: 196, 41: 367, 43: 182}
 
 
 def test_runde4_har_11_godser_og_henneke():
@@ -358,3 +360,36 @@ def test_slags_er_motiv_og_teknik_kun_fra_billedteksten():
     """Spec 2026-11-25-media-slags-ordliste: slags = motiv; teknik kun når bogen siger »Malet af« / »Foto:«."""
     assert (parse_billedtekst("Greve X 1800-1850 (V, 1)")["slags"], parse_billedtekst("Greve X 1800-1850 (V, 1)")["teknik"]) == ("portræt", None)
     assert {p["slags"] for p in KURATEREDE + KURATEREDE_RUNDE3 + KURATEREDE_RUNDE4} <= {"portræt", "våben", "segl", "medalje", "gods", "dokument"}
+
+
+# --- Godsernes fase 1 (#471): manifestet må ikke pege på et gods, planen lægger sammen eller flytter billedet fra ---
+_PLAN_471 = Path(__file__).resolve().parents[4] / "tools" / "godser-471" / "plan.json"
+# Billedrelationerne (media → estate, rolle afbildet) for gods-siderne, som planens »flyt« rammer (prod, 29/11).
+_BILLEDRELATION_471 = {15: 3433, 20: 3434, 39: 3439}
+
+
+def _manifest_estate_ids():
+    return {(p["side"], p["objekt"]["id"]) for p in KURATEREDE_RUNDE3 + KURATEREDE_RUNDE4
+            if p.get("objekt") and p["objekt"]["type"] == "estate"}
+
+
+def test_manifestet_peger_ikke_paa_et_sammenlagt_gods():
+    import json
+    plan = json.loads(_PLAN_471.read_text(encoding="utf-8"))
+    sammenlagt = {s["fra"] for s in plan["sammenlaeg"]}
+    assert {(side, i) for side, i in _manifest_estate_ids() if i in sammenlagt} == set()
+
+
+def test_manifestet_foelger_planens_flyt_af_godsbillederne():
+    import json
+    plan = json.loads(_PLAN_471.read_text(encoding="utf-8"))
+    flyt = {f["relation"]: f["til"] for f in plan["flyt"]}
+    godser = {p["side"]: p["objekt"]["id"] for p in KURATEREDE_RUNDE4 if p["side"] != 3}
+    for side, relation in _BILLEDRELATION_471.items():
+        til = flyt[relation]
+        if isinstance(til, int):
+            assert godser[side] == til, (side, relation, til)
+        else:
+            # Ny gård (Vallø): id'et findes først efter prod-kørslen og indsættes da (plan Task 12).
+            assert (side, til, godser[side]) == (39, "ny:H4:Vallø", 196)
+
