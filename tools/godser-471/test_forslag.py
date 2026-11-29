@@ -1681,3 +1681,19 @@ def test_taastrup_samme_som_christianssaede_og_n1_samler_aalstrup():
     # uden N1 = ja: to nye »Aalstrup« er en navnekonflikt
     with pytest.raises(forslag.FletFejl, match="Aalstrup"):
         _flet(f, dict(svar, **{n1.nr: "nej"}))
+
+
+def test_ny_gaard_fra_kopi_mod_eksisterende_side_peger_paa_gruppen():
+    f = forslag.byg_forslag(data([(408, "Aakær og Dybvad (1802 Medejer)"), (162, "Dybvad"), (161, "Holm")]))
+    g2, g67 = gruppe_med(f, 408), gruppe_med(f, 162)
+    p = f.plan("db", KH)
+    kd = p["poster"][f"G{g2.nr}"]["kopidele"]
+    assert kd and kd[0]["del"] == "Dybvad"
+    # »Samme« ind i Holm med kopien til en ny gård »Dybvad« — den findes allerede som gruppe
+    v = {f"G{g2.nr}": {"svar": "samme", "maal": f"G{gruppe_med(f, 161).nr}", "kopier": [{"maal": "ny"}]}}
+    ks = forslag.konflikter(forslag.konfliktdata(p), v)
+    k = next(x for x in ks if x["navn"] == "Dybvad")
+    assert k["nye"] == [f"G{g2.nr}"] and k["eksisterende"] == [f"G{g67.nr}"]
+    assert forslag.konflikt_tekst(k) == (f"Den nye gård »Dybvad« fra kopien i gruppe {g2.nr} hedder det samme som "
+                                         f"gruppe {g67.nr}. Er det samme gård, så vælg »gruppe {g67.nr}« som mål for "
+                                         f"kopien; ellers vælg »ingen kopi«.")

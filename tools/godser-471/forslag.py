@@ -1982,18 +1982,18 @@ function konflikter(D, valg) {
     var x = poster[pid]; if (x.type === "gruppe") x.medlemmer.forEach(function (m) { gAf[m] = pid; });
   });
   var sider = {}, noegler = [];
-  function tilfoej(navn, sl, hvem) {
+  function tilfoej(navn, sl, hvem, ny) {
     var nk = navnGrund(navn)[0], k = nk + "\u0000" + (sl || "");
     if (!har(sider, k)) { sider[k] = []; noegler.push([nk, sl || "", k]); }
-    sider[k].push([navn, hvem]);
+    sider[k].push([navn, hvem, ny]);
   }
   Object.keys(saet).map(Number).sort(function (a, b) { return a - b; }).forEach(function (e) {
     if (har(fra, e) || saet[e][1] === "ikke_gods") return;
-    tilfoej(saet[e][0], saet[e][1], har(gAf, e) ? gAf[e] : String(e));
+    tilfoej(saet[e][0], saet[e][1], har(gAf, e) ? gAf[e] : String(e), false);
   });
   Object.keys(opret).sort().forEach(function (n) {
     var d = n.split(":");
-    tilfoej(opret[n][0], opret[n][1], d.length === 3 ? d[1] : n);
+    tilfoej(opret[n][0], opret[n][1], d.length === 3 ? d[1] : n, true);
   });
   var sAf = {};
   Object.keys(poster).forEach(function (q) {
@@ -2012,7 +2012,9 @@ function konflikter(D, valg) {
     var spm = (sAf[hvem[0]] || []).filter(function (q) {
       return hvem.every(function (h) { return (sAf[h] || []).indexOf(q) >= 0; }); }).sort();
     var navne = liste.map(function (x) { return x[0]; }).filter(function (h, i, a) { return a.indexOf(h) === i; }).sort();
-    ud.push({ navn: liste[0][0], slags: n[1] || null, antal: liste.length, hvem: hvem, spm: spm, navne: navne });
+    function unik(f) { return liste.filter(f).map(function (x) { return x[1]; }).filter(function (h, i, a) { return a.indexOf(h) === i; }).sort(); }
+    ud.push({ navn: liste[0][0], slags: n[1] || null, antal: liste.length, hvem: hvem, spm: spm, navne: navne,
+              nye: unik(function (x) { return x[2]; }), eksisterende: unik(function (x) { return !x[2]; }) });
   });
   return ud;
 }
@@ -2436,7 +2438,19 @@ JS = r"""
         li.appendChild(lnk(h, navn(h)));
         var kort = document.getElementById(h); if (kort) kort.classList.add("konflikt");
       });
-      if (k.navne && k.navne.length > 1 && k.hvem.length > 1) {
+      if (k.nye && k.nye.length && k.eksisterende && k.eksisterende.length) {
+        li.textContent = "";
+        k.nye.forEach(function (n, j) {
+          var m = k.eksisterende.filter(function (x) { return x !== n; })[0] || k.eksisterende[0];
+          if (j) li.appendChild(document.createTextNode(" "));
+          li.appendChild(document.createTextNode("Den nye gård »" + k.navn.split(" (")[0] + "« fra kopien i "));
+          li.appendChild(lnk(n, navn(n)));
+          li.appendChild(document.createTextNode(" hedder det samme som "));
+          li.appendChild(lnk(m, navn(m)));
+          li.appendChild(document.createTextNode(". Er det samme gård, så vælg »" + navn(m) + "« som mål for kopien; ellers vælg »ingen kopi«."));
+          [n, m].forEach(function (h) { var kk = document.getElementById(h); if (kk) kk.classList.add("konflikt"); });
+        });
+      } else if (k.navne && k.navne.length > 1 && k.hvem.length > 1) {
         li.textContent = "";
         li.appendChild(document.createTextNode(k.navne.map(function (n) { return "»" + n + "«"; }).join(" og ") + " ("));
         k.hvem.forEach(function (h, i) {
@@ -2469,7 +2483,8 @@ JS = r"""
         }
         li.appendChild(document.createTextNode("vælg et andet navn (eller »uden kopier«) i en af grupperne"));
       }
-      if (k.hvem.length > 1 && k.hvem.every(function (h) { return h.charAt(0) === "G"; })) {
+      if (k.hvem.length > 1 && k.hvem.every(function (h) { return h.charAt(0) === "G"; }) &&
+          !(k.nye && k.nye.length && k.eksisterende && k.eksisterende.length)) {
         var b = document.createElement("button"); b.type = "button"; b.className = "stednavne";
         b.textContent = "Brug stednavne"; b.setAttribute("data-hvem", k.hvem.join(","));
         b.setAttribute("data-navn", k.navn);
@@ -3230,11 +3245,11 @@ def konflikter(d: dict, valg: dict) -> list:
         if e in fra or saet[e][1] == IKKE_GODS:
             continue
         navn, sl = saet[e]
-        sider.setdefault((navn_grund(navn)[0], sl or ""), []).append((navn, g_af.get(e, str(e))))
+        sider.setdefault((navn_grund(navn)[0], sl or ""), []).append((navn, g_af.get(e, str(e)), False))
     for n in sorted(opret):
         navn, sl = opret[n]
         sider.setdefault((navn_grund(navn)[0], sl or ""), []).append(
-            (navn, n.split(":")[1] if n.count(":") == 2 else n))
+            (navn, n.split(":")[1] if n.count(":") == 2 else n, True))
     s_af = {}
     for q, x in poster.items():
         if x["type"] in ("S", "N"):
@@ -3245,15 +3260,23 @@ def konflikter(d: dict, valg: dict) -> list:
         if len(liste) < 2 or not any(navne_kolliderer(liste[i][0], liste[j][0])
                                      for i in range(len(liste)) for j in range(i + 1, len(liste))):
             continue
-        hvem = sorted({h for _, h in liste})
+        hvem = sorted({x[1] for x in liste})
         spm = sorted(q for q in s_af.get(hvem[0], []) if all(q in s_af.get(h, []) for h in hvem))
         ud.append({"navn": liste[0][0], "slags": sl or None, "antal": len(liste), "hvem": hvem, "spm": spm,
-                   "navne": sorted({n for n, _ in liste})})
+                   "navne": sorted({x[0] for x in liste}), "nye": sorted({x[1] for x in liste if x[2]}),
+                   "eksisterende": sorted({x[1] for x in liste if not x[2]})})
     return ud
 
 
 def konflikt_tekst(k: dict) -> str:
     sl = ART_ETIKET.get(k["slags"], k["slags"])
+    if k.get("nye") and k.get("eksisterende"):
+        # En ny gård fra et kopi-led kan ikke få sit eget navn: peg kopien på den eksisterende gruppe, eller undlad den.
+        return " ".join(
+            f"Den nye gård »{k['navn'].split(' (')[0]}« fra kopien i {_gr(n)} hedder det samme som "
+            f"{' og '.join(_gr(m) for m in k['eksisterende'] if m != n) or _gr(k['eksisterende'][0])}. Er det samme gård, "
+            f"så vælg »{_gr(next((m for m in k['eksisterende'] if m != n), k['eksisterende'][0]))}« som mål for kopien; "
+            f"ellers vælg »ingen kopi«." for n in k["nye"])
     if len(k.get("navne", [])) > 1 and len(k["hvem"]) > 1:
         return (f"{' og '.join(f'»{n}«' for n in k['navne'])} ({' og '.join(k['hvem'])}) — når to godser har samme "
                 f"navn, skal begge have et sted i parentes: " +
