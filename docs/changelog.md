@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-29 — Titlen er taget ud af navnet
+
+104 personer havde en adelstitel inde i navnet (»Anna grevinde Holck«). Nu står navnet uden titel, og titlen og
+slægtsnavnet ved fødslen er egne, kildebundne oplysninger. Statuslinjen viser dem: en ingift kvinde står som
+»Rigsgrevinde von …, gift grevinde af Reventlow«, og en født Reventlow-kvinde gift med en ingift mand med titel får nu
+»gift rigsgrevinde von …«. En titel i navnet er personens egen; reglen om ægteskabstitler registreret som egne er væk.
+Stamtræet viser de ingiftes titel. Søgning på et titelord rammer ikke længere navnet. 35 navne med »til <gods>«, komma,
+fyrste- eller prinsetitler eller titlen først/sidst er ikke rørt og står på en redaktørliste. Web og mobil (PR #521); data
+i prod 2026-11-29 (`database-current-state.md` §60).
+
 ## 2026-11-27 — Personsiden får én statuslinje, og skilsmisser vises
 
 Under navnet står nu én linje med personens stand og titel, fx »Kammerherre, greve af Reventlow« eller »Komtesse, gift

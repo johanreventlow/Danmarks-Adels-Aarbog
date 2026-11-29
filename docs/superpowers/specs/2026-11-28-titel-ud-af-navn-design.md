@@ -3,7 +3,7 @@
 **Dato:** 2026-11-28 · **Gren:** `feat/titel-ud-af-navn` · Bygger på #514 (statuslinjen, `docs/decisions.md` 2026-11-27)
 og gennemfører det åbne punkt i `decisions.md` 2026-10-03 (»titler er aldrig en del af navnet«; »oprydning af de 138
 navne-assertions med titelord er sin egen opgave«).
-**Status:** bygget (ikke kørt i prod); godkendt af projektejeren 2026-11-28.
+**Status:** bygget; data kørt i prod 2026-11-29 (ændringssæt 4866, `database-current-state.md` §60); godkendt af projektejeren 2026-11-28.
 
 ## Hvorfor
 139 personer har en adelstitel inde i navnet (»Magdalena Sibylla rigsgrevinde von Der Nath«, »Traugott Adelbert Ernst
