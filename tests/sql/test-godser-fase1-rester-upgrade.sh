@@ -82,8 +82,8 @@ unit() { local out
 # Blokkens spor: triggerfunktionen og de tre RPC'er med den nye krop (forhåndstjekket og låsene), og antal triggere.
 artefakter() { a "$1" "SELECT ((SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text = 'private.validate_estate_kobling()')
   + (SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text = 'red_sammenlaeg_estate(bigint,bigint)' AND prosrc LIKE '%ESTATE_HOERER_UNDER_INDBYRDES%')
-  + (SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text = 'red_kopier_ejerforhold(bigint,bigint,text)' AND prosrc LIKE '%p_til_estate) ORDER BY e.id FOR NO KEY UPDATE%')
-  + (SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text = 'red_hoerer_under(bigint,bigint,text,bigint,text)' AND prosrc LIKE '%p_majorat) ORDER BY e.id FOR NO KEY UPDATE%'))
+  + (SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text = 'red_kopier_ejerforhold(bigint,bigint,text)' AND prosrc LIKE '%daa-gods-kopi:%')
+  + (SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text = 'red_hoerer_under(bigint,bigint,text,bigint,text)' AND prosrc LIKE '%daa-gods-hoerer-under:%'))
   ||','||(SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_estate_kobling_vagt' AND NOT tgisinternal)"; }
 build_start() { createdb "$1"; q "$1" -f tests/sql/evidence-promotion-bootstrap.sql
   q "$1" -c 'CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions'; }

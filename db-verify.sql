@@ -14026,18 +14026,23 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- (3) RPC'erne: målet låses skrivende i sammenlægningen, godserne i kopi og »hører under«; forhåndstjekket findes.
+  -- (3) RPC'erne: målet låses skrivende i sammenlægningen; kopi og »hører under« tager låsen pr. kombination og kun
+  -- delte rækkelåse (en skrivende lås på en gård gav baglås mod sammenlægningens omskrivning); forhåndstjekket findes.
   v_def := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'));
   IF v_def IS NULL OR strpos(v_def, 'e.id = p_til FOR SHARE') > 0
      OR (length(v_def) - length(replace(v_def, 'e.id = p_til FOR NO KEY UPDATE', ''))) / length('e.id = p_til FOR NO KEY UPDATE') <> 2
      OR strpos(v_def, 'ESTATE_HOERER_UNDER_INDBYRDES') = 0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_sammenlaeg_estate låser ikke målet FOR NO KEY UPDATE i begge grene eller mangler ESTATE_HOERER_UNDER_INDBYRDES';
   END IF;
-  IF strpos(coalesce((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)')), ''),
-            'e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR NO KEY UPDATE') = 0
-     OR strpos(coalesce((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)')), ''),
-            'e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR NO KEY UPDATE') = 0 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_kopier_ejerforhold eller red_hoerer_under låser ikke godserne FOR NO KEY UPDATE';
+  v_def := coalesce((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)')), '');
+  IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-kopi:%s:%s''') = 0
+     OR strpos(v_def, 'e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_kopier_ejerforhold tager ikke låsen pr. kombination med delte rækkelåse';
+  END IF;
+  v_def := coalesce((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)')), '');
+  IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-hoerer-under:%s:%s''') = 0
+     OR strpos(v_def, 'e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR SHARE') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_hoerer_under tager ikke låsen pr. kombination med delte rækkelåse';
   END IF;
 
   -- (4) Adfærd: et faktum på en sammenlagt række afvises; på den overlevende lykkes det.
@@ -14055,7 +14060,7 @@ BEGIN
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';
 EXCEPTION WHEN OTHERS THEN
   IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
-    RAISE NOTICE 'OK: godser-fase1-rester — trg_estate_kobling_vagt på syv tabeller (0 koblinger til en sammenlagt række); sammenlægning, kopi og hører under låser skrivende';
+    RAISE NOTICE 'OK: godser-fase1-rester — trg_estate_kobling_vagt på syv tabeller (0 koblinger til en sammenlagt række); sammenlægningen låser målet skrivende, kopi og hører under låser pr. kombination';
   ELSE RAISE; END IF;
 END $verify_godser_fase1_rester$;
 -- END-VERIFY godser-fase1-rester

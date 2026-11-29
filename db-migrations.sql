@@ -51351,8 +51351,8 @@ GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text
 -- samme signaturer og ACL, ingen data ændres. Deploy: kun denne blok, i ÉN transaktion (-1).
 --   red_sammenlaeg_estate  låser også målet FOR NO KEY UPDATE fra start (ingen baglås ved to sammenlægninger ind i samme
 --                          gods) og afviser en hører_under mellem de to med ESTATE_HOERER_UNDER_INDBYRDES.
---   red_kopier_ejerforhold og red_hoerer_under låser godserne FOR NO KEY UPDATE, så to samtidige identiske kald giver
---                          én relation.
+--   red_kopier_ejerforhold og red_hoerer_under tager en transaktionslås pr. kombination (ejer og gods, gård og
+--                          majorat), så to samtidige identiske kald giver én relation; rækkelåsene er stadig delte.
 --   private.validate_estate_kobling + trg_estate_kobling_vagt på narrative, fact, note, entity_description,
 --                          text_mention, story og haendelse: ingen kobling til en sammenlagt række, heller ikke under en
 --                          igangværende sammenlægning (ESTATE_ER_SAMMENLAGT).
@@ -51462,7 +51462,7 @@ GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) TO authent
 CREATE OR REPLACE FUNCTION red_kopier_ejerforhold(p_relation_id bigint, p_til_estate bigint, p_citat text)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $kopier_ejerforhold$
 DECLARE v_citat text := nullif(btrim(p_citat), ''); v_fra bigint; v_r relation; v_id bigint; v_n int;
-        v_a assertion; v_c citation; v_ny bigint; v_ass bigint;
+        v_a assertion; v_c citation; v_ny bigint; v_ass bigint; v_ejer bigint;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
@@ -51478,11 +51478,14 @@ BEGIN
       p_relation_id, v_r.subjekt_type, v_r.objekt_type, v_r.rolle USING ERRCODE = '23514';
   END IF;
   v_fra := v_r.objekt_id;
-  -- Godsernes rækker først (i id-orden, skrivende lås: se ovenfor), så kilderelationen, som læses igen efter låsen.
-  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR NO KEY UPDATE;
+  -- Samme ejer til samme gods ad gangen (se ovenfor), så godsernes rækker (i id-orden), så kilderelationen, som læses
+  -- igen efter låsene.
+  PERFORM pg_advisory_xact_lock(hashtextextended(format('daa-gods-kopi:%s:%s', v_r.subjekt_id, p_til_estate), 0));
+  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE;
+  v_ejer := v_r.subjekt_id;
   SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR SHARE;
   IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_fra
-     OR v_r.rolle IS DISTINCT FROM 'ejer' OR v_r.subjekt_type IS DISTINCT FROM 'person' THEN
+     OR v_r.rolle IS DISTINCT FROM 'ejer' OR v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.subjekt_id IS DISTINCT FROM v_ejer THEN
     RAISE EXCEPTION 'ESTATE_FLYT_SAMTIDIG: relation % blev ændret undervejs; prøv igen', p_relation_id USING ERRCODE = '40001';
   END IF;
   IF p_til_estate IS NULL OR NOT EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate) THEN
@@ -51557,7 +51560,8 @@ BEGIN
   IF v_citat IS NULL THEN
     RAISE EXCEPTION 'ESTATE_CITAT_TOMT: »hører under« skal have bogens formulering som citat' USING ERRCODE = '22023';
   END IF;
-  PERFORM 1 FROM estate e WHERE e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR NO KEY UPDATE;
+  PERFORM pg_advisory_xact_lock(hashtextextended(format('daa-gods-hoerer-under:%s:%s', p_gaard, p_majorat), 0));
+  PERFORM 1 FROM estate e WHERE e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR SHARE;
   SELECT count(*) INTO v_fundet FROM estate e WHERE e.id IN (p_gaard, p_majorat);
   IF p_gaard IS NULL OR p_majorat IS NULL OR v_fundet <> (CASE WHEN p_gaard = p_majorat THEN 1 ELSE 2 END) THEN
     RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % eller gods % findes ikke', p_gaard, p_majorat USING ERRCODE = 'P0002';
