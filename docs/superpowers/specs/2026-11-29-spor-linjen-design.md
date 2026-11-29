@@ -20,7 +20,9 @@ gennem tiden, ofte for at se, hvordan man selv er i familie med en forfader. Tre
    første barn i bogen. Ingen linjefilter, så sporet fortsætter ind i en ny linje, hvor den begynder
    (projektejeren 29/11: søn går forud; ja til at fortsætte ind i ny linje).
 2. **Badgen tæller slægtled:** »▼ 4 slægtled · 1 til siden« (forælder→barn-kanter op til nærmeste fælles ane og ned til
-   mig; antal sidelæns stryg vises separat, så tallet ikke stiger, mens man følger pilen). »★ Du er her« uændret.
+   mig; antal sidelæns stryg vises separat). Tallet er afstanden i familien fra personen i fokus, så det kan stige ét
+   skridt undervejs: lander ned på en søskende til ens forfader (fx en bror), er der 2 slægtled fra ham mod 1 fra faren.
+   »· 1 til siden« viser, hvorfor. »★ Du er her« uændret.
 3. **Rød streg som faldlinje:** lodret langs sporet; hvor vejen til mig går gennem et andet barn end sporets, går
    stregen fra forælderen ned i mellemrummet, vandret over rækken og ned i det barn. Ude af skærmen: pil i stregens
    ende. ▾ under barnet, når vejen fortsætter uden for de viste rækker. Søskende-forbindelserne forbliver grå.
