@@ -9,7 +9,7 @@ import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import type { Model } from '../data/types';
 import { buildBidirectionalColumns } from '@daa/core';
-import { ViewHeader, Avatar, BookmarkFlag } from './primitives';
+import { ViewHeader, BookmarkFlag } from './primitives';
 import { FokusTrae } from './FokusTrae';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
@@ -145,7 +145,6 @@ export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggl
                       )}
                       {people.map((p) => (
                         <div key={p.id} onClick={() => onFocus(p.id)} style={{ background: '#faf1dc', border: `1.5px dashed ${T.gold}`, borderRadius: 12, padding: '11px 13px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(34,31,26,.04)', display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <Avatar n={p.name} size={34} />
                           <div style={{ minWidth: 0, flex: 1 }}>
                             {navnLink(p.id, p.name, { fontFamily: T.serif, fontSize: 17, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, () => onFocus(p.id))}
                             {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2 }}>{p.years}</div>}
@@ -173,7 +172,6 @@ export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggl
                 return (
                   <div key={p.id} onClick={onTap} style={{ background: sel ? T.bordeauxTint : T.surfaceRaised, border: `1.5px solid ${sel ? T.bordeaux : T.line}`, borderRadius: 12, padding: '11px 13px', cursor: col.kind === 'anchor' ? 'default' : 'pointer', boxShadow: sel ? '0 4px 14px rgba(136,26,51,.12)' : '0 1px 2px rgba(34,31,26,.04)', display: 'flex', alignItems: 'center', gap: 10 }}>
                     {canAnc && <span style={{ color: '#bcae93', fontSize: 17, flex: 'none' }}>‹</span>}
-                    <Avatar n={p.name} size={34} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       {navnLink(p.id, p.name, { fontFamily: T.serif, fontSize: 17, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, onTap)}
                       {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2 }}>{p.years}</div>}
@@ -191,7 +189,6 @@ export function TreeView({ model, focusId, onPick, onFocus, hasBookmark, onToggl
                       <div style={{ fontFamily: T.sans, fontSize: 11, color: T.inkMuted, padding: '0 2px', lineHeight: 1.3 }}>{group.note}</div>
                       {group.people.map(({ person, kilde }) => (
                         <div key={person.id} onClick={() => onFocus(person.id)} style={{ background: '#faf1dc', border: `1.5px dashed ${T.gold}`, borderRadius: 12, padding: '9px 11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 9 }}>
-                          <Avatar n={person.name} size={30} />
                           <div style={{ minWidth: 0, flex: 1 }}>
                             {navnLink(person.id, person.name, { fontFamily: T.serif, fontSize: 16, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, () => onFocus(person.id))}
                             {person.years && <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{person.years}</div>}

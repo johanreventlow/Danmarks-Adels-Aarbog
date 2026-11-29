@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel } from '@daa/core';
-import { boernIBogensOrden, childrenOf, parentsOf, routeToMe, sporLinje, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
+import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
 import type { Model, ModelPerson } from '../../data/types';
 import { selectMeId, useStore } from '../../store/useStore';
 import { Border, Colors, Fonts, Radius, Shadow } from '../../theme/tokens';
@@ -87,7 +87,6 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
       {view.parent ? (
         <>
           <Pressable style={styles.parentCard} onPress={() => setFocus(view.parent!.id)}>
-            <View style={styles.parentAvatar}><Serif size={18} color={Colors.bordeaux}>{initial(view.parent.name)}</Serif></View>
             <View>
               <Kicker size={8.5} color={Colors.goldInk} style={{ letterSpacing: 8.5 * 0.12 }}>Forælder ▲</Kicker>
               <Serif size={19} style={{ marginTop: 1, lineHeight: 20 }}>{view.parent.name}</Serif>
@@ -131,8 +130,7 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
                   const kunI = kunIAeldreTekst(model, c.id);
                   return (
                     <Pressable key={c.id} style={styles.childCard} onPress={() => setFocus(c.id)}>
-                      <View style={styles.childAvatar}><Serif size={17} color={Colors.bordeaux}>{initial(c.name)}</Serif></View>
-                      <Serif size={18} style={{ marginTop: 9, lineHeight: 19 }}>{c.name}</Serif>
+                      <Serif size={18} style={{ lineHeight: 19 }}>{c.name}</Serif>
                       {c.years ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 3 }}>{c.years}</Mono> : null}
                       {kunI ? <Mono size={8.5} color={Colors.goldInk} style={{ marginTop: 4, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI.maerke}</Mono> : null}
                     </Pressable>
@@ -219,7 +217,6 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                     {people.map((p) => (
                       <Pressable key={p.id} onPress={() => setFocus(p.id)} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <View style={styles.bAvatar}><Serif size={15} color={Colors.bordeaux}>{initial(p.name)}</Serif></View>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
                             {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
@@ -243,7 +240,6 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                 <Pressable key={p.id} onPress={onPress} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
-                    <View style={styles.bAvatar}><Serif size={15} color={Colors.bordeaux}>{initial(p.name)}</Serif></View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
                       {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
@@ -267,7 +263,6 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                     {group.people.map(({ person, kilde }) => (
                       <Pressable key={person.id} onPress={() => setFocus(person.id)} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <View style={styles.bAvatar}><Serif size={14} color={Colors.bordeaux}>{initial(person.name)}</Serif></View>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={15} style={{ lineHeight: 16 }} numberOfLines={2}>{person.name}</Serif>
                             {person.years ? <Mono size={8.5} color={Colors.inkMuted} style={{ marginTop: 1 }}>{person.years}</Mono> : null}
@@ -322,37 +317,13 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
     return out;
   }, [model, snapPath]);
 
-  // Rute til "mig" → hvilke mellemrum-segmenter farves røde. Følger gestus-planen fra fokus,
-  // men STOPPER hvor ruten forlader de synlige rækker (et lodret skridt EFTER et søskendeskift
-  // peger på en ikke-renderet gren). Resten kommunikeres af badgen "N spring til dig".
-  const route = useMemo(
-    () => (meId ? routeToMe(model, snapPath, snapDepth, meId) : null),
+  // Rød streg som faldlinje ud fra forælder→barn-kanterne (sporRute), ikke gestusserne. Lodret langs sporet;
+  // hvor vejen går til et andet barn end sporets, går stregen fra forælderen over rækken og ned i det barn.
+  const rute = useMemo(
+    () => (meId ? sporRute(model, snapPath, snapDepth, meId) : null),
     [meId, model, snapPath, snapDepth],
   );
-  const red = useMemo(() => {
-    const redV = new Set<number>(); // række d hvis bund-segment (gap d→d+1) er rødt
-    const redH = new Set<string>(); // `${d}:${gapIndex}` vandret gap rødt
-    let exit: { d: number; sib: number } | null = null; // hvor ruten forlader skærmen (off-screen ned)
-    if (!route || route.length === 0) return { redV, redH, exit };
-    let d = snapDepth;
-    let cursor: number | null = null;
-    let sawSibling = false;
-    for (const step of route) {
-      if (step === 'up' || step === 'down') {
-        if (sawSibling) { exit = { d, sib: cursor ?? rows[d]?.selIndex ?? 0 }; break; } // lodret efter søskendeskift → off-screen
-        if (step === 'up') { redV.add(d - 1); d -= 1; } else { redV.add(d); d += 1; }
-        cursor = null;
-      } else {
-        const row = rows[d];
-        if (!row) break;
-        if (cursor === null) cursor = row.selIndex;
-        if (step === 'right') { redH.add(`${d}:${cursor}`); cursor += 1; }
-        else { cursor -= 1; redH.add(`${d}:${cursor}`); }
-        sawSibling = true;
-      }
-    }
-    return { redV, redH, exit };
-  }, [route, rows, snapDepth]);
+  const redV = useMemo(() => new Set(rute?.lodret ?? []), [rute]);
 
   // Native nested snap-scroll: lodret ScrollView = generationer (snap pr. STEPY), hver række =
   // horisontal ScrollView med søskende (snap pr. HSTEP). Centrering bages ind i padding, så
@@ -403,7 +374,25 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
                 {/* Lodret rygrad-segment i mellemrummet UNDER kortet (kortet er top-justeret),
                     kun mellem kort der har en efterfølger → ingen gennemskin, intet dingl.
                     Rødt når det er på ruten til "mig". */}
-                {r.d < rows.length - 1 && <View pointerEvents="none" style={[styles.spineSeg, red.redV.has(r.d) && styles.routeSeg]} />}
+                {r.d < rows.length - 1 && <View pointerEvents="none" style={[styles.spineSeg, redV.has(r.d) && styles.routeSeg]} />}
+                {rute?.skraa && rute.skraa.gap === r.d && (() => {
+                  const midt = size.w / 2;
+                  const maal = midt + (rute.skraa.til - rute.skraa.fra) * HSTEP;
+                  const synlig = maal >= CARD_W / 4 && maal <= size.w - CARD_W / 4;
+                  const slut = Math.max(10, Math.min(size.w - 10, maal));
+                  const venstre = Math.min(midt, slut);
+                  return (
+                    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
+                      <View style={{ position: 'absolute', left: midt - 1, top: 0, width: 2, height: GAP_V / 2 + 1, backgroundColor: Colors.bordeaux }} />
+                      <View style={{ position: 'absolute', left: venstre, top: GAP_V / 2 - 1, width: Math.abs(slut - midt), height: 2, backgroundColor: Colors.bordeaux }} />
+                      {synlig ? (
+                        <View style={{ position: 'absolute', left: slut - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: Colors.bordeaux }} />
+                      ) : (
+                        <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: GAP_V / 2 - 9, left: slut < midt ? slut - 2 : slut - 10 }}>{slut < midt ? '◂' : '▸'}</Mono>
+                      )}
+                    </View>
+                  );
+                })()}
                 <ScrollView
                   ref={(el) => { hRefs.current[r.d] = el; }}
                   horizontal
@@ -417,12 +406,9 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
                 >
                   {/* Søskende-forbindelser: ét kort segment i HVERT mellemrum (kant-til-kant),
                       aldrig bag et kort → ingen gennemskin. Følger kortene ved scroll. */}
-                  {r.sibIds.slice(1).map((_, i) => {
-                    const onRoute = red.redH.has(`${r.d}:${i}`);
-                    return (
-                      <View key={`bus-${i}`} pointerEvents="none" style={{ position: 'absolute', top: CARD_H / 2 - (onRoute ? 1 : 0.75), left: hPad + i * HSTEP + CARD_W, width: CARD_GAP, height: onRoute ? 2 : 1.5, backgroundColor: onRoute ? Colors.bordeaux : 'rgba(34,31,26,0.13)' }} />
-                    );
-                  })}
+                  {r.sibIds.slice(1).map((_, i) => (
+                    <View key={`bus-${i}`} pointerEvents="none" style={{ position: 'absolute', top: CARD_H / 2 - 0.75, left: hPad + i * HSTEP + CARD_W, width: CARD_GAP, height: 1.5, backgroundColor: 'rgba(34,31,26,0.13)' }} />
+                  ))}
                   {r.sibIds.map((id, i) => {
                     const p = model.byId[id];
                     if (!p) return <View key={id} style={styles.snapSpacer} />;
@@ -432,9 +418,8 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
                       <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)} style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
                         {isMe && <Mono size={7.5} color={Colors.bordeaux} style={{ position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 }}>★ DIG</Mono>}
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-                          <View style={styles.snapAvatar}><Serif size={14} color={Colors.bordeaux}>{initial(p.name)}</Serif></View>
                           <View style={{ flex: 1, minWidth: 0 }}>
-                            <Serif size={17} style={{ lineHeight: 17 }} numberOfLines={1}>{p.name}</Serif>
+                            <Serif size={17} style={{ lineHeight: 18 }} numberOfLines={2}>{p.name}</Serif>
                             {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
                           </View>
                         </View>
@@ -443,8 +428,8 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
                     );
                   })}
                   {/* A: rute fortsætter off-screen ned fra dette søskende-kort */}
-                  {red.exit && red.exit.d === r.d && (
-                    <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: CARD_H - 17, left: hPad + red.exit.sib * HSTEP, width: CARD_W, textAlign: 'center' }}>▾</Mono>
+                  {rute?.fortsaetter && rute.fortsaetter.d === r.d && (
+                    <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: CARD_H - 17, left: hPad + rute.fortsaetter.idx * HSTEP, width: CARD_W, textAlign: 'center' }}>▾</Mono>
                   )}
                 </ScrollView>
               </View>
@@ -470,7 +455,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
       ) : way ? (
         <View style={styles.wayBadge} pointerEvents="none">
           <View style={styles.wayPill}>
-            <Mono size={10} color={Colors.bordeaux}>{ARROW[way.step]} {way.remaining} spring til dig</Mono>
+            <Mono size={10} color={Colors.bordeaux}>{ARROW[way.step]} {way.led} slægtled{way.side ? ` · ${way.side} til siden` : ''}</Mono>
           </View>
         </View>
       ) : null}
@@ -491,7 +476,6 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
 }
 
 // ── Delte små komponenter ────────────────────────────────────────────────────
-function initial(name: string) { return name?.[0]?.toUpperCase() ?? '?'; }
 
 function Segment({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
@@ -521,8 +505,7 @@ function SiblingCard({ person, childCount, kunI, titel, selected, onFocus, onOpe
   return (
     <Pressable onPress={onFocus} style={[styles.sibCard, selected ? styles.sibCardSelected : styles.sibCardIdle]}>
       {selected ? <Mono size={8} color={Colors.bordeaux} style={{ position: 'absolute', top: 11, right: 12, letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
-      <View style={styles.sibAvatar}><Serif size={26} color={Colors.bordeaux}>{initial(person.name)}</Serif></View>
-      <Serif size={23} style={{ marginTop: 12, lineHeight: 24 }}>{person.name}</Serif>
+      <Serif size={23} style={{ marginTop: 14, lineHeight: 24 }}>{person.name}</Serif>
       {person.years ? <Mono size={10.5} color={Colors.inkMuted} style={{ marginTop: 4 }}>{person.years}</Mono> : null}
       {titel ? <BtnLabel size={12} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
       {kunI ? <Mono size={9} color={Colors.goldInk} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI}</Mono> : null}
@@ -544,14 +527,11 @@ const styles = StyleSheet.create({
   connector: { width: 1, backgroundColor: 'rgba(34,31,26,0.22)', alignSelf: 'center', marginVertical: 5 },
   grandPill: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
   parentCard: { alignSelf: 'center', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 14, paddingVertical: 11, paddingLeft: 12, paddingRight: 16, ...Shadow.card },
-  parentAvatar: { width: 42, height: 42, borderRadius: Radius.round, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.faint, alignItems: 'center', justifyContent: 'center' },
   sibCard: { width: 178, borderRadius: 16, paddingVertical: 16, paddingHorizontal: 15, borderWidth: 1.5 },
   sibCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
   sibCardSelected: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux, ...Shadow.cardSelected },
-  sibAvatar: { width: 62, height: 62, borderRadius: Radius.round, backgroundColor: '#f4ece0', borderWidth: StyleSheet.hairlineWidth, borderColor: Border.faint, alignItems: 'center', justifyContent: 'center' },
   openBtn: { marginTop: 13, alignSelf: 'flex-start', backgroundColor: Colors.bordeaux, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 14 },
   childCard: { width: 138, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 13, padding: 13, ...Shadow.card },
-  childAvatar: { width: 40, height: 40, borderRadius: Radius.round, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.faint, alignItems: 'center', justifyContent: 'center' },
   // Variant B
   bCard: { borderRadius: 12, padding: 12, borderWidth: 1.5 },
   bCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
@@ -559,7 +539,6 @@ const styles = StyleSheet.create({
   // Fallback-ring (ubevist generations-nabo): dæmpet gul kant+baggrund, adskiller sig klart fra
   // bevist parentsOf-kæde (bCardIdle/bCardSelected) — spejler web (Folgesvend.tsx §Kolonner).
   bCardFallback: { borderRadius: 12, padding: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.gold, backgroundColor: '#faf1dc' },
-  bAvatar: { width: 34, height: 34, borderRadius: Radius.round, backgroundColor: '#f4ece0', borderWidth: StyleSheet.hairlineWidth, borderColor: Border.faint, alignItems: 'center', justifyContent: 'center' },
   bOpenBtn: { marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7, alignItems: 'center' },
   // Variant C
   snapContainer: { flex: 1, overflow: 'hidden', backgroundColor: Colors.surfaceGround },
@@ -570,7 +549,6 @@ const styles = StyleSheet.create({
   snapSpacer: { width: CARD_W, height: CARD_H },
   snapCard: { width: CARD_W, height: CARD_H, backgroundColor: Colors.surfaceRaised, borderWidth: 1.5, borderColor: Border.medium, borderRadius: 15, paddingHorizontal: 14, justifyContent: 'center', ...Shadow.card },
   snapCardMe: { borderColor: Colors.bordeaux, borderWidth: 2 }, // mig-kortet: rød ring
-  snapAvatar: { width: 34, height: 34, borderRadius: Radius.round, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.faint, alignItems: 'center', justifyContent: 'center' },
   // marginTop = -(højde/2) - FRAME_NUDGE; nudge løfter rammen op så det centrerede kort lander inni den.
   snapFrame: { position: 'absolute', left: '50%', top: '50%', width: 166, height: 118, marginLeft: -83 + FRAME_NUDGE_X, marginTop: -59 - FRAME_NUDGE, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
   // Tæt baggrund: kort og tekst, der ruller ind under, gjorde »Gen N · linje« ulæselig (telefontest 29/11).

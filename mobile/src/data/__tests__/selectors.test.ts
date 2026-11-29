@@ -181,26 +181,26 @@ const path1 = buildSnapPath(wayModel, '1', '1');    // { path:['1','2','4'], dep
 
 describe('wayToMe — vej til mig i Spor', () => {
   test('fokus == mig → arrived', () => {
-    expect(wayToMe(wayModel, path124.path, path124.depth, '4')).toEqual({ step: 'arrived', remaining: 0 });
+    expect(wayToMe(wayModel, path124.path, path124.depth, '4')).toMatchObject({ step: 'arrived', remaining: 0 });
   });
 
   test('mig er ane til fokus → up, antal generationer', () => {
-    expect(wayToMe(wayModel, path124.path, path124.depth, '1')).toEqual({ step: 'up', remaining: 2 });
+    expect(wayToMe(wayModel, path124.path, path124.depth, '1')).toMatchObject({ step: 'up', remaining: 2 });
   });
 
   test('mig er fætter (forgrening m. søskendeskift) → up først, 3 spring', () => {
     // fokus=4 (depth2), mig=5: op til depth1, skift 2→3 (right), ned til 5
-    expect(wayToMe(wayModel, path124.path, path124.depth, '5')).toEqual({ step: 'up', remaining: 3 });
+    expect(wayToMe(wayModel, path124.path, path124.depth, '5')).toMatchObject({ step: 'up', remaining: 3 });
   });
 
   test('mig er førstefødt-efterkommer på linjen → down', () => {
     // fokus=1 (depth0), mig=4: ned, ned
-    expect(wayToMe(wayModel, path1.path, path1.depth, '4')).toEqual({ step: 'down', remaining: 2 });
+    expect(wayToMe(wayModel, path1.path, path1.depth, '4')).toMatchObject({ step: 'down', remaining: 2 });
   });
 
   test('mig er efterkommer men ikke på førstefødt-hale → down først, søskende-trin tælles', () => {
     // fokus=1 (depth0), mig=7: ned (→2), ned (→førstefødt 4), right (4→7)
-    expect(wayToMe(wayModel, path1.path, path1.depth, '7')).toEqual({ step: 'down', remaining: 3 });
+    expect(wayToMe(wayModel, path1.path, path1.depth, '7')).toMatchObject({ step: 'down', remaining: 3 });
   });
 
   test('mig uden fælles ane → null', () => {
@@ -214,12 +214,12 @@ describe('wayToMe — vej til mig i Spor', () => {
   test('mig kræver søskendeskift mod tidligere-født → left', () => {
     // fokus=3 (depth1, snapPath [1,3,5]), mig=2: søskendeskift 3→2 (tidligere-født) = left
     const path3 = buildSnapPath(wayModel, '3', '1');
-    expect(wayToMe(wayModel, path3.path, path3.depth, '2')).toEqual({ step: 'left', remaining: 1 });
+    expect(wayToMe(wayModel, path3.path, path3.depth, '2')).toMatchObject({ step: 'left', remaining: 1 });
   });
 
   test('mig under ikke-førstefødt gren, dybere end synlig hale → down, 3', () => {
     // fokus=1 (depth0, hale [1,2,4]), mig=5 under søskende 3: ned, søskendeskift, ned
-    expect(wayToMe(wayModel, path1.path, path1.depth, '5')).toEqual({ step: 'down', remaining: 3 });
+    expect(wayToMe(wayModel, path1.path, path1.depth, '5')).toMatchObject({ step: 'down', remaining: 3 });
   });
 });
 

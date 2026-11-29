@@ -80,17 +80,65 @@ export function buildSnapPath(
     g++;
   }
   if (!up.length && fallbackRootId) up.push(fallbackRootId);
-  const path = up.slice();
-  let cur = path[path.length - 1];
-  let h = 0;
-  while (cur && h < 40) {
-    const kids = boernIBogensOrden(model, cur);
-    if (!kids.length) break;
-    cur = kids[0].id;
-    path.push(cur);
-    h++;
-  }
+  const path = up.concat(sporHale(model, up[up.length - 1]));
   return { path, depth: Math.max(0, up.length - 1) };
+}
+
+// Hvilket barn »ned« lander på i Spor: barnet, der fører slægten videre (spec 2026-11-29-spor-linjen). Kun børn med egne
+// børn; sønner før døtre; længst efterkommerkæde; lighed → først i bogen. Fører intet barn videre: først i bogen. Intet
+// linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath, storens moveSnapSib og planToMe, så
+// stryg, badge og rød streg ikke divergerer.
+const dybdeMemo = new WeakMap<Model, Map<string, number>>();
+// Længste efterkommerkæde inkl. personen selv (1 = ingen børn). Cyklus-sikker; kun fuldstændige resultater gemmes.
+function efterkommerDybde(model: Model, id: string): number {
+  let memo = dybdeMemo.get(model);
+  if (!memo) { memo = new Map(); dybdeMemo.set(model, memo); }
+  const paaStien = new Set<string>();
+  const visit = (pid: string): { d: number; helt: boolean } => {
+    const kendt = memo!.get(pid);
+    if (kendt != null) return { d: kendt, helt: true };
+    if (paaStien.has(pid) || paaStien.size > 60) return { d: 0, helt: false };
+    paaStien.add(pid);
+    let best = 0;
+    let helt = true;
+    for (const k of childrenOf(model, pid)) {
+      const r = visit(k.id);
+      if (r.d > best) best = r.d;
+      if (!r.helt) helt = false;
+    }
+    paaStien.delete(pid);
+    if (helt) memo!.set(pid, best + 1);
+    return { d: best + 1, helt };
+  };
+  return visit(id).d;
+}
+
+export function nedBarn(model: Model, parentId: string): string | null {
+  const kids = boernIBogensOrden(model, parentId);
+  if (!kids.length) return null;
+  const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id) })).filter((x) => x.d >= 2);
+  if (!fortsaetter.length) return kids[0].id;
+  const soenner = fortsaetter.filter((x) => x.k.koen === 'mand');
+  const pulje = soenner.length ? soenner : fortsaetter;
+  let best = pulje[0];
+  for (const x of pulje) if (x.d > best.d) best = x;
+  return best.k.id;
+}
+
+// Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led.
+export function sporHale(model: Model, fra: string | undefined): string[] {
+  const ud: string[] = [];
+  if (!fra) return ud;
+  const set = new Set([fra]);
+  let cur: string | null = fra;
+  while (cur && ud.length < 40) {
+    const n = nedBarn(model, cur);
+    if (!n || set.has(n)) break;
+    ud.push(n);
+    set.add(n);
+    cur = n;
+  }
+  return ud;
 }
 
 // Variant A "kort-fokus": bedsteforælder, forælder og denne generations søskende. Søskende står i Aarbogens
@@ -150,12 +198,17 @@ function planToMe(model: Model, snapPath: string[], snapDepth: number, meId: str
   };
 
   // Firstborn-nedstigning fra node M[d] ned til mig: per niveau ned + søskende-trin til rette barn.
-  const descendFrom = (d: number) => {
+  const descendFrom = (d: number): boolean => {
     for (let i = d; i < M.length - 1; i++) {
       plan.push('down');
-      const idx = childIndex(M[i], M[i + 1]);
-      for (let s = 0; s < idx; s++) plan.push('right');
+      const lander = nedBarn(model, M[i]);
+      const fra = lander ? childIndex(M[i], lander) : 0;
+      const til = childIndex(M[i], M[i + 1]);
+      if (fra < 0 || til < 0) return false;
+      const sib = til - fra;
+      for (let s = 0; s < Math.abs(sib); s++) plan.push(sib > 0 ? 'right' : 'left');
     }
+    return true;
   };
 
   if (commonLen === M.length) {
@@ -164,7 +217,7 @@ function planToMe(model: Model, snapPath: string[], snapDepth: number, meId: str
   } else if (commonLen >= snapPath.length) {
     // snapPath er præfiks af M; mig ligger dybere end snapPath-enden → ned til enden, så firstborn-nedstigning.
     vertical(snapPath.length - 1);
-    descendFrom(snapPath.length - 1);
+    if (!descendFrom(snapPath.length - 1)) return null;
   } else {
     // Sidelæns divergens ved commonLen: naviger til den dybde, skift søskende fra
     // snapPath[commonLen] til M[commonLen] (samme forælder), stig så ned (firstborn).
@@ -173,26 +226,31 @@ function planToMe(model: Model, snapPath: string[], snapDepth: number, meId: str
     const toIdx = childIndex(M[commonLen - 1], M[commonLen]);
     const sib = toIdx - fromIdx;
     for (let s = 0; s < Math.abs(sib); s++) plan.push(sib > 0 ? 'right' : 'left');
-    descendFrom(commonLen);
+    if (!descendFrom(commonLen)) return null;
   }
   return plan;
 }
 
-// Næste gestus + antal resterende spring fra fokus til mig i Spor-navigationen.
-// null = ingen fælles ane (ingen vej).
+// Næste gestus + afstand fra fokus til mig i Spor. `remaining` = antal stryg i alt; `led` = slægtled (forælder→barn-
+// kanter op til nærmeste fælles ane og ned til mig); `side` = stryg til siden undervejs. null = ingen fælles ane.
 export function wayToMe(
   model: Model,
   snapPath: string[],
   snapDepth: number,
   meId: string,
-): { step: WayStep; remaining: number } | null {
+): { step: WayStep; remaining: number; led: number; side: number } | null {
   const plan = planToMe(model, snapPath, snapDepth, meId);
   if (plan === null) return null;
-  if (plan.length === 0) return { step: 'arrived', remaining: 0 };
-  return { step: plan[0], remaining: plan.length };
+  if (plan.length === 0) return { step: 'arrived', remaining: 0, led: 0, side: 0 };
+  const M = ancestorsOf(model, meId);
+  const F = snapPath.slice(0, snapDepth + 1);
+  let k = 0;
+  while (k < F.length && k < M.length && F[k] === M[k]) k++;
+  const side = plan.filter((p) => p === 'left' || p === 'right').length;
+  return { step: plan[0], remaining: plan.length, led: F.length - k + (M.length - k), side };
 }
 
-// Hele gestus-planen fra fokus til mig — til rute-tegning i Spor.
+// Hele gestus-planen fra fokus til mig.
 // null = ingen vej; [] = du er der; ellers sekvensen af gestusser (up/down/left/right).
 export function routeToMe(
   model: Model,
@@ -201,6 +259,39 @@ export function routeToMe(
   meId: string,
 ): WayStep[] | null {
   return planToMe(model, snapPath, snapDepth, meId);
+}
+
+// Den røde streg som faldlinje ud fra de faktiske forælder→barn-kanter (ikke gestusserne).
+//  lodret: mellemrum g (række g → g+1), hvor stregen går lige ned langs sporet;
+//  skraa: mellemrum g, hvor stregen går fra forælderen (midt) over rækken til barnet på indeks `til` (sporets barn står
+//         på `fra`); fortsaetter: barnet, hvorunder vejen fortsætter uden for de viste rækker.
+export type SporRute = {
+  lodret: number[];
+  skraa: { gap: number; fra: number; til: number } | null;
+  fortsaetter: { d: number; idx: number } | null;
+};
+export function sporRute(model: Model, snapPath: string[], snapDepth: number, meId: string): SporRute | null {
+  const M = ancestorsOf(model, meId);
+  if (!M.length || snapPath[0] !== M[0]) return null;
+  const ud: SporRute = { lodret: [], skraa: null, fortsaetter: null };
+  if (snapPath[snapDepth] === meId) return ud;
+  let k = 0;
+  while (k <= snapDepth && k < M.length && snapPath[k] === M[k]) k++;
+  const A = k - 1;
+  for (let g = A; g < snapDepth; g++) ud.lodret.push(g);
+  let g = A;
+  while (g + 1 < M.length) {
+    if (snapPath[g + 1] === M[g + 1]) { if (g >= snapDepth) ud.lodret.push(g); g++; continue; }
+    if (snapPath[g + 1] == null) break;
+    const sibs = boernIBogensOrden(model, snapPath[g]).map((p) => p.id);
+    const fra = sibs.indexOf(snapPath[g + 1]);
+    const til = sibs.indexOf(M[g + 1]);
+    if (fra < 0 || til < 0) break;
+    ud.skraa = { gap: g, fra, til };
+    if (g + 2 < M.length) ud.fortsaetter = { d: g + 1, idx: til };
+    break;
+  }
+  return ud;
 }
 
 export type SearchItem = { id: string; name: string; years: string; born: number | null };

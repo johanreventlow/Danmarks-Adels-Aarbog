@@ -10,9 +10,8 @@ import { loadFromSupabase } from '../data/load';
 // hvilket gjorde logout-/login-forløbene utestbare (C8-generationsværnet).
 import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase } from '../lib/supabase';
-import { buildSnapPath } from '../data/selectors';
+import { boernIBogensOrden, buildSnapPath, sporHale } from '../data/selectors';
 import { SEED } from '../data/seed';
-import { boernIBogensOrden } from '../data/selectors';
 import { buildModel, EMPTY_GEO, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
@@ -478,17 +477,7 @@ export const useStore = create<State>((set, get) => ({
     if (idx === -1) return; // fokus ikke blandt de beregnede søskende → undgå spring til sibs[0]
     const i = Math.max(0, Math.min(idx + delta, sibs.length - 1));
     if (sibs[i] === snapPath[snapDepth]) return;
-    const np = snapPath.slice(0, snapDepth);
-    np[snapDepth] = sibs[i];
-    let cur = sibs[i];
-    let g = snapDepth;
-    while (g < 40) {
-      const kids = boernIBogensOrden(model, cur);
-      if (!kids.length) break;
-      cur = kids[0].id;
-      np[g + 1] = cur;
-      g++;
-    }
+    const np = snapPath.slice(0, snapDepth).concat(sibs[i], sporHale(model, sibs[i]));
     set({ snapPath: np, focusId: sibs[i] });
   },
 
