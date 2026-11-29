@@ -97,7 +97,7 @@ Hvor et kopimål er usikkert (ligner en eksisterende gruppe), er »eksisterende 
   (omdøbes), og `ikke` skjuler den.
 - Rækker med slettede ejerforhold kan ikke lægges sammen væk.
 
-**Kopier ved »Fordel« og »Samme«:** har gruppen »X med Y«-led (`poster.kopidele`), skal svaret have `kopier`, ét valg
+**Kopier ved »Fordel« og »Samme«:** har gruppen »X med Y«- eller »X og Y«-led (`poster.kopidele`), skal svaret have `kopier`, ét valg
 pr. led: `{"maal": "ingen" | "ny" | "G…"}`, hvor »G…« er et af leddets mulige mål.
 
 - Ved »Fordel« giver kun rækker, der bliver på gruppens side, kopier; ved »Samme« giver alle gruppens rækker kopier.
@@ -197,6 +197,11 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
   Hver rettelse bliver en `flyt` (`"gruppe": "fast"`) til den side, målrækken ender på efter svarene. Ender mål og
   kilde på samme side, afvises planen, og en flytning til en »ikke et gods«-række afvises også. Filens sha256 står
   i `grundlag.faste_rettelser_sha256`.
+
+## Noter til fase 3
+
+- **Christianssæde (gård)** har også heddet Taastrup/Tostrup og Christiansborg (projektejeren 2026-11-29). Gem dem som
+  tidligere navne i fase 3.
 
 ## Noter til fase 2
 

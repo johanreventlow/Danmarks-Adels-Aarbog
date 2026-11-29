@@ -15793,7 +15793,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 408,
+     "del": "Dybvad",
+     "navn": "Dybvad",
+     "slags": "gård",
+     "relationer": [
+      [
+       2655,
+       "Aakær og Dybvad (1802 Medejer, 1816-1836 Eneejer)"
+      ]
+     ],
+     "muligheder": [
+      "G67",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Aakær og Dybvad",
    "sideslags": "gård"
   },
@@ -16140,7 +16158,24 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 213,
+     "del": "Bøgskov",
+     "navn": "Bøgskov",
+     "slags": "gård",
+     "relationer": [
+      [
+       871,
+       "Ballegaard og Bøgskov"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Ballegaard",
    "sideslags": "gård"
   },
@@ -16164,7 +16199,24 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 393,
+     "del": "Bøgskov i Sundeved",
+     "navn": "Bøgskov",
+     "slags": "gård",
+     "relationer": [
+      [
+       2633,
+       "Ballegaard og Bøgskov i Sundeved"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Ballegaard",
    "sideslags": "gård"
   },
@@ -16735,7 +16787,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 331,
+     "del": "Wittmold",
+     "navn": "Wittmold",
+     "slags": "gård",
+     "relationer": [
+      [
+       2551,
+       "Borghorst og Wittmold (1716)"
+      ]
+     ],
+     "muligheder": [
+      "G307",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Borghorst og Wittmold",
    "sideslags": "gård"
   },
@@ -18162,7 +18232,42 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 338,
+     "del": "Astrup",
+     "navn": "Astrup",
+     "slags": "gård",
+     "relationer": [
+      [
+       2560,
+       "Eskær, Astrup og Skivehus i Nørre H. (1735-50)"
+      ]
+     ],
+     "muligheder": [
+      "G10",
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 338,
+     "del": "Skivehus i Nørre H.",
+     "navn": "Skivehus",
+     "slags": "gård",
+     "relationer": [
+      [
+       2560,
+       "Eskær, Astrup og Skivehus i Nørre H. (1735-50)"
+      ]
+     ],
+     "muligheder": [
+      "G253",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Eskær, Astrup og Skivehus i Nørre H.",
    "sideslags": "gård"
   },
@@ -18679,7 +18784,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 381,
+     "del": "Vänersnäs",
+     "navn": "Vänersnäs",
+     "slags": "gård",
+     "relationer": [
+      [
+       2618,
+       "Frugården og Vänersnäs (V. Vrams S.) (1845)"
+      ]
+     ],
+     "muligheder": [
+      "G295",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Frugården og Vänersnäs",
    "sideslags": "gård"
   },
@@ -18817,7 +18940,24 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 267,
+     "del": "Kaden",
+     "navn": "Kaden",
+     "slags": "gård",
+     "relationer": [
+      [
+       2432,
+       "Gaarz og Kaden (arvekrav 1528, trætte med Hr. Iven Reventlow)"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Gaarz og Kaden",
    "sideslags": "gård"
   },
@@ -19531,7 +19671,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 291,
+     "del": "Steensgaard",
+     "navn": "Steensgaard",
+     "slags": "gård",
+     "relationer": [
+      [
+       2468,
+       "Gram og Steensgaard (Steensgaard solgt 1493 til Otto Emmiksen; Gram forskrevet 1511 til hustruen)"
+      ]
+     ],
+     "muligheder": [
+      "G258",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Gram og Steensgaard",
    "sideslags": "gård"
   },
@@ -20222,7 +20380,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 328,
+     "del": "Oregaard",
+     "navn": "Oregaard",
+     "slags": "gård",
+     "relationer": [
+      [
+       2548,
+       "Hohenfelde og Oregaard (Skovby H.)"
+      ]
+     ],
+     "muligheder": [
+      "G208",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Hohenfelde og Oregaard",
    "sideslags": "gård"
   },
@@ -20325,7 +20501,24 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 235,
+     "del": "Barkau",
+     "navn": "Barkau",
+     "slags": "gård",
+     "relationer": [
+      [
+       2406,
+       "Honnigsee og Barkau (Barkau Sogn, holdt til tro Haand for Preetz Kloster fra 1445)"
+      ]
+     ],
+     "muligheder": [
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Honnigsee",
    "sideslags": "gård"
   },
@@ -20606,7 +20799,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 411,
+     "del": "Stegen ved Oldesloe",
+     "navn": "Stegen",
+     "slags": "gård",
+     "relationer": [
+      [
+       2661,
+       "Jersbek og Stegen ved Oldesloe (1840)"
+      ]
+     ],
+     "muligheder": [
+      "G260",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Jersbek og Stegen ved Oldesloe",
    "sideslags": "gård"
   },
@@ -22370,7 +22581,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 339,
+     "del": "Kluvensiek",
+     "navn": "Kluvensiek",
+     "slags": "gård",
+     "relationer": [
+      [
+       2561,
+       "Osterrade og Kluvensiek (1753)"
+      ]
+     ],
+     "muligheder": [
+      "G160",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Osterrade og Kluvensiek",
    "sideslags": "gård"
   },
@@ -22716,7 +22945,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 344,
+     "del": "Colmar",
+     "navn": "Colmar",
+     "slags": "gård",
+     "relationer": [
+      [
+       2567,
+       "Rantzau og Colmar (1732)"
+      ]
+     ],
+     "muligheder": [
+      "G51",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Rantzau og Colmar",
    "sideslags": "gård"
   },
@@ -22792,7 +23039,42 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 415,
+     "del": "Starzeddel",
+     "navn": "Starzeddel",
+     "slags": "gård",
+     "relationer": [
+      [
+       2665,
+       "Raubart, Starzeddel og Vettersfelde (1853-75)"
+      ]
+     ],
+     "muligheder": [
+      "G257",
+      "ny"
+     ],
+     "forslag": null
+    },
+    {
+     "raekke": 415,
+     "del": "Vettersfelde",
+     "navn": "Vettersfelde",
+     "slags": "gård",
+     "relationer": [
+      [
+       2665,
+       "Raubart, Starzeddel og Vettersfelde (1853-75)"
+      ]
+     ],
+     "muligheder": [
+      "G291",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Raubart, Starzeddel og Vettersfelde",
    "sideslags": "gård"
   },
@@ -23249,7 +23531,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 342,
+     "del": "Hohenfelde",
+     "navn": "Hohenfelde",
+     "slags": "gård",
+     "relationer": [
+      [
+       2564,
+       "Schmoel og Hohenfelde (1701)"
+      ]
+     ],
+     "muligheder": [
+      "G136",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Schmoel og Hohenfelde",
    "sideslags": "gård"
   },
@@ -24276,7 +24576,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 369,
+     "del": "Aalstrup",
+     "navn": "Aalstrup",
+     "slags": "gård",
+     "relationer": [
+      [
+       2595,
+       "Taastrup og Aalstrup (1728)"
+      ]
+     ],
+     "muligheder": [
+      "G10",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Taastrup",
    "sideslags": "gård"
   },
@@ -24615,7 +24933,25 @@
     ]
    ],
    "uden_ejer": [],
-   "kopidele": [],
+   "kopidele": [
+    {
+     "raekke": 379,
+     "del": "Ugerup",
+     "navn": "Ugerup",
+     "slags": "gård",
+     "relationer": [
+      [
+       2616,
+       "Trulstorp og Ugerup (Köpinge S.) (1865)"
+      ]
+     ],
+     "muligheder": [
+      "G288",
+      "ny"
+     ],
+     "forslag": null
+    }
+   ],
    "sidenavn": "Trulstorp og Ugerup",
    "sideslags": "gård"
   },

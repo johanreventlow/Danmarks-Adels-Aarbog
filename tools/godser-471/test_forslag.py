@@ -1656,3 +1656,28 @@ def test_fordel_siger_til_naar_med_kopien_udelades():
     html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
     assert re.search(r'class=frad data-r="64"[^>]*data-med="Tresdorf"', html)
     assert "laves kopien til " in forslag.JS
+
+
+def test_taastrup_samme_som_christianssaede_og_n1_samler_aalstrup():
+    f = forslag.byg_forslag(data([(171, "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"),
+                                  (367, "Pederstrup med Skjelstofte (1725)"), (369, "Taastrup og Aalstrup (1728)")]))
+    g48, g271 = gruppe_med(f, 171), gruppe_med(f, 369)
+    assert g48.forvalg == "A"
+    assert [kd["del"] for kd in g271.kopidele] == ["Aalstrup"] and "ny" in g271.kopidele[0]["muligheder"]
+    n1 = next(q for q in f.nye if "Aalstrup" in q.tekst)
+    p = f.plan("db", KH)
+    assert set(p["poster"][n1.nr]["noegler"].values()) == {f"ny:G{g48.nr}:Aalstrup", f"ny:G{g271.nr}:Aalstrup"}
+    svar = _alle_aabne(f, p, **{f"G{g271.nr}": {"svar": "samme", "maal": f"G{g48.nr}", "kopier": [{"maal": "ny"}]},
+                                n1.nr: "ja"})
+    valg = {k: (v if isinstance(v, dict) else {"svar": v}) for k, v in svar.items()}
+    assert forslag.konflikter(forslag.konfliktdata(p), valg) == []
+    plan, _ = _flet(f, svar)
+    assert {"fra": 369, "til": 171, "gruppe": g271.nr} in plan["sammenlaeg"]
+    aal = [o for o in plan["opret"] if o["navn"] == "Aalstrup"]
+    assert aal == [{"noegle": "ny:Aalstrup", "navn": "Aalstrup", "slags": "gård", "gruppe": g48.nr}]
+    kop = {(o["relation"], o["citat"]) for o in plan["kopier"] if o["til"] == "ny:Aalstrup"}
+    assert kop == {(17100, "Christianssæde med Pederstrup, Aalstrup og Frihedsminde"),
+                   (36900, "Taastrup og Aalstrup (1728)")}
+    # uden N1 = ja: to nye »Aalstrup« er en navnekonflikt
+    with pytest.raises(forslag.FletFejl, match="Aalstrup"):
+        _flet(f, dict(svar, **{n1.nr: "nej"}))

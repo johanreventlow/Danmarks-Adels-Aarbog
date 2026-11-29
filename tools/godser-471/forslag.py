@@ -1324,11 +1324,15 @@ def byg_forslag(data: dict, faste: list | None = None) -> Forslag:
         kd = []
         for m in g.medlemmer:
             n = navne[m]
-            if n.liste not in ("med", "flertal") or not n.dele:
+            if n.liste in ("med", "flertal") and n.dele:
+                led = n.dele
+            elif n.liste == "og" and all(_ligner_navn(d_) and not _IKKE_GAARD_RE.search(d_) for d_ in n.dele):
+                led = n.dele[1:]  # »X og Y«: rækken er X; Y får en kopi (som ved »Del op«)
+            else:
                 continue
             art = "gård" if n.liste == "med" else n.art
             rel = [[e["rid"], n.original] for e in ejer_pr_gods.get(m, []) if e.get("kopierbar", True)]
-            for d in n.dele:
+            for d in led:
                 maal, _b, tv, ny, kand = find_maal(d, art, g)
                 if maal is None or not rel:
                     continue
