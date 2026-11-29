@@ -70,6 +70,10 @@ export default function PersonScreen() {
   // lander på den samme, samlede person (samme_som-collapse).
   const personId = id ? canonicalId(String(id)) : null;
   const person = personId && model ? model.byId[personId] : null;
+  // »Senest set« (spec 2026-11-29-stamtrae-fokus): en vist profil tæller med; noterSet ignorerer ukendte personer.
+  const noterSet = useStore((s) => s.noterSet);
+  const vistId = person?.id ?? null;
+  useEffect(() => { if (vistId) noterSet(vistId); }, [vistId, noterSet]);
 
   useEffect(() => {
     let current = true;

@@ -12,11 +12,23 @@ import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { boernIBogensOrden, buildSnapPath, sporHale } from '../data/selectors';
 import { SEED } from '../data/seed';
-import { buildModel, EMPTY_GEO, type GenCoord, type ParentsUnknown } from '@daa/core';
+import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
 
 const ME_KEY = 'daa_me_id';
+// Stamtræets fokus (spec 2026-11-29-stamtrae-fokus): seneste fokus og »Senest set«, kun lokalt på enheden.
+const FOKUS_KEY = 'daa_trae_fokus';
+const SENEST_KEY = 'daa_senest_set';
+type FokusLager = { fokus: string | null; senest: string[]; mig: string | null };
+async function laesFokusLager(): Promise<FokusLager> {
+  try {
+    const [fokus, senest, mig] = await Promise.all([AsyncStorage.getItem(FOKUS_KEY), AsyncStorage.getItem(SENEST_KEY), AsyncStorage.getItem(ME_KEY)]);
+    return { fokus, senest: parseSenestSet(senest), mig };
+  } catch {
+    return { fokus: null, senest: [], mig: null };
+  }
+}
 
 // Lazy geo-kæde (review 27 P3): loadFromSupabase() vedhæfter en loadGeo-closure (kapslet
 // facts/estates/places/persons/unions/canonicalIdById) i stedet for at bygge Geo eagerly.
@@ -187,7 +199,10 @@ export type State = {
   selectAncestor: (depth: number, id: string) => void;
   selectDescendant: (depth: number, id: string) => void;
   moveSnapGen: (delta: number) => void;
-  moveSnapSib: (delta: number) => void;
+  // aktivt = korttryk (noteres i »Senest set«); stryg noteres ikke.
+  moveSnapSib: (delta: number, opts?: { aktivt?: boolean }) => void;
+  senestSet: string[];
+  noterSet: (id: string) => void;
   snapOpenId: () => string | null;
   pickLinje: (linje: string, headId: string | null) => void;
   clearLinje: () => void;
@@ -238,6 +253,7 @@ export const useStore = create<State>((set, get) => ({
   down: [],
   snapPath: [],
   snapDepth: 0,
+  senestSet: [],
   meId: null,
   relA: null,
   relB: null,
@@ -261,6 +277,7 @@ export const useStore = create<State>((set, get) => ({
     if (get().status === 'loading') return;
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
     set({ status: 'loading', error: null });
+    const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
     try {
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
       // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
@@ -272,6 +289,8 @@ export const useStore = create<State>((set, get) => ({
         return loadFromSupabase();
       });
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
+      const lager = await lagerP;
+      if (gen !== loadGeneration) return;
       // 6e-lagene (linjer pr. kanonisk linje, bogens kilder, udgaver) stemples på modellen som i web's loadModel —
       // og (batch 6) samme_som-afbildningen og bogens »forældre ukendt«, som familieblokkens rækker (byggFokusRaekker)
       // læser fra modellen ligesom på web.
@@ -283,7 +302,11 @@ export const useStore = create<State>((set, get) => ({
       for (const [canon, prov] of Object.entries(res.mergedFrom)) {
         if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
       }
-      const snap = buildSnapPath(model, res.focusId, res.rootId);
+      // Startkæden: seneste stamtræ-fokus → mig → slægtens stamfader; ukendte id'er (fx en levende efter log-ud) springes
+      // over. Gættet »flest børn« (res.focusId) bruges ikke længere. Fokus, anker og spor bygges fra samme person.
+      const kanon = (id: string | null) => (id ? res.canonicalIdById[id] ?? id : null);
+      const start = vaelgStartFokus([kanon(lager.fokus), kanon(get().meId ?? lager.mig), slaegtensStamfader(model), res.rootId], (id) => !!model.byId[id]) ?? res.rootId;
+      const snap = buildSnapPath(model, start, res.rootId);
       // Resolv et gemt (evt. alias-)meId til den kanoniske, så "mig" peger på den samlede person.
       const me = get().meId;
       // Lazy geo-kæde: res.geo er EMPTY_GEO her (loadFromSupabase henter ikke place+fact ved
@@ -307,8 +330,9 @@ export const useStore = create<State>((set, get) => ({
         storieBy: res.storieBy ?? {},
         feedPins: res.feedPins ?? [],
         rootId: res.rootId,
-        focusId: res.focusId,
-        anchorId: res.focusId,
+        focusId: start,
+        anchorId: start,
+        senestSet: lager.senest,
         up: [],
         down: [],
         snapPath: snap.path,
@@ -346,8 +370,12 @@ export const useStore = create<State>((set, get) => ({
     } catch (e) {
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
       // Offline-fallback: indlejret Reventlow-seed, så appen ikke står blank.
+      const lager = await lagerP;
+      if (gen !== loadGeneration) return;
       const model: Model = { ...buildModel(SEED.db), ...SEED.udgaveLag };
-      const snap = buildSnapPath(model, SEED.focusId, SEED.rootId);
+      // Samme startkæde mod eksempeldataene (falder i praksis til seed-roden); intet gemmes fra seed.
+      const start = vaelgStartFokus([lager.fokus, get().meId ?? lager.mig, SEED.rootId], (id) => !!model.byId[id]) ?? SEED.rootId;
+      const snap = buildSnapPath(model, start, SEED.rootId);
       // SEED.geo er allerede fuldt bygget (intet loadGeo() at kalde) — geoLoaded:true gør
       // loadGeo()-actionen til en no-op i offline-tilstand.
       stashedLoadGeo = null;
@@ -374,8 +402,8 @@ export const useStore = create<State>((set, get) => ({
         storieBy: {}, // SEED bærer ingen stories — historie-kort udelades
         feedPins: [], // SEED bærer ingen pins — feed'en vises ukurateret
         rootId: SEED.rootId,
-        focusId: SEED.focusId,
-        anchorId: SEED.focusId,
+        focusId: start,
+        anchorId: start,
         up: [],
         down: [],
         snapPath: snap.path,
@@ -441,6 +469,7 @@ export const useStore = create<State>((set, get) => ({
     const m = get().model;
     const snap = m ? buildSnapPath(m, id, get().rootId) : { path: [id], depth: 0 };
     set({ focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });
+    get().noterSet(id);
   },
 
   // Skift træ-variant. Ved C seedes snapPath fra fokus; ved B forankres på fokus + nulstil drill.
@@ -457,8 +486,18 @@ export const useStore = create<State>((set, get) => ({
   },
 
   // Variant B drill (historik-fri): fokus følger valget, men ANKERET bevares (up/down udvides).
-  selectAncestor: (depth, id) => set({ up: get().up.slice(0, depth - 1).concat(id), focusId: id }),
-  selectDescendant: (depth, id) => set({ down: get().down.slice(0, depth - 1).concat(id), focusId: id }),
+  selectAncestor: (depth, id) => { set({ up: get().up.slice(0, depth - 1).concat(id), focusId: id }); get().noterSet(id); },
+  selectDescendant: (depth, id) => { set({ down: get().down.slice(0, depth - 1).concat(id), focusId: id }); get().noterSet(id); },
+
+  // »Senest set«: kanonisk, kun personer i modellen, nyeste først; gemmes kun fra de rigtige data.
+  noterSet: (id) => {
+    const { model, canonicalIdById, senestSet, source } = get();
+    const cid = canonicalIdById[id] ?? id;
+    if (!model?.byId[cid]) return;
+    const ny = noterSenestSet(senestSet, cid);
+    set({ senestSet: ny });
+    if (source === 'live') AsyncStorage.setItem(SENEST_KEY, JSON.stringify(ny)).catch(() => undefined);
+  },
 
   // Variant C: skift generation (op=aner / ned=efterkommere) inden for snapPath.
   moveSnapGen: (delta) => {
@@ -468,7 +507,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   // Variant C: skift mellem søskende på nuværende dybde, genopbyg efterkommer-halen.
-  moveSnapSib: (delta) => {
+  moveSnapSib: (delta, opts) => {
     const { model, snapPath, snapDepth } = get();
     if (!model || snapDepth === 0) return;
     const sibs = boernIBogensOrden(model, snapPath[snapDepth - 1]).map((p) => p.id);
@@ -479,6 +518,7 @@ export const useStore = create<State>((set, get) => ({
     if (sibs[i] === snapPath[snapDepth]) return;
     const np = snapPath.slice(0, snapDepth).concat(sibs[i], sporHale(model, sibs[i]));
     set({ snapPath: np, focusId: sibs[i] });
+    if (opts?.aktivt) get().noterSet(sibs[i]);
   },
 
   snapOpenId: () => {
@@ -492,12 +532,18 @@ export const useStore = create<State>((set, get) => ({
     const m = get().model;
     const snap = m ? buildSnapPath(m, headId, headId) : { path: [headId], depth: 0 };
     set({ activeLinje: linje, focusId: headId, anchorId: headId, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });
+
+    get().noterSet(headId);
   },
+  // »Hele slægten« → slægtens startperson (den første linjes stamfader), ikke en tilfældig person uden forældre.
   clearLinje: () => {
-    const { model, rootId } = get();
+    const { model } = get();
+    const rootId = model ? slaegtensStamfader(model) ?? get().rootId : get().rootId;
     const target = rootId ?? '';
     const snap = model && rootId ? buildSnapPath(model, rootId, rootId) : { path: [target], depth: 0 };
     set({ activeLinje: null, focusId: rootId, anchorId: rootId, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });
+
+    if (rootId) get().noterSet(rootId);
   },
 
   setQuery: (q) => set({ query: q }),
@@ -645,5 +691,13 @@ export function lytPaaAuth(): () => void {
 // kanonisering i den ene kan derfor blive overskrevet af den anden med et rå alias-id.
 // Kanonisering ved LÆSNING gør resultatet rækkefølge-uafhængigt uanset hvornår racen afgøres.
 // Returnerer en primitiv, så `useStore(selectMeId)` ikke behøver shallow-compare.
+// Seneste stamtræ-fokus gemmes ved enhver fokusændring (også stryg i Spor), men kun fra de rigtige data — aldrig fra
+// eksempeldataene uden net, der ellers ville overskrive den gemte person.
+useStore.subscribe((st, prev) => {
+  if (st.focusId && st.focusId !== prev.focusId && st.source === 'live') {
+    AsyncStorage.setItem(FOKUS_KEY, st.focusId).catch(() => undefined);
+  }
+});
+
 export const selectMeId = (s: State): string | null =>
   s.meId ? (s.canonicalIdById[s.meId] ?? s.meId) : null;

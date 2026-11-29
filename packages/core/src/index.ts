@@ -109,3 +109,4 @@ export { hofTitel } from './titelAlgoritme';
 export * from './ejerraekke';
 // Søgningens match, levetid, filtre og stavemåder — flyttet fra web/src/data/soeg.ts (mobil-paritet, bid 9).
 export * from './soeg';
+export * from './stamtraeFokus';
