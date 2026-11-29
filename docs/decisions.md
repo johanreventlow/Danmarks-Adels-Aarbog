@@ -34,7 +34,9 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
   parenteser (år, hændelse, sogn, andet navn), »til …« og stedstilføjelser »ved …«/»i …« fjernes (»Aschau ved Altenhof«
   → »Aschau«, »Bøgskov i Sundeved« → »Bøgskov«); bogens fulde tekst står som citat ved ejerforholdene. Giver det to sider
   samme navn og slags, afviser fletningen planen, indtil projektejeren har afgjort, om det er samme gods. En række uden
-  ejerforhold beholder bogens navn (navnet kan ikke gemmes som citat).
+  ejerforhold beholder bogens navn (navnet kan ikke gemmes som citat). **Navnesammenfald (projektejeren 2026-11-29):** ville
+  to forskellige godser få samme navn, får begge et sted i parentes (»Gottesgabe (Lolland)«, »Gottesgabe (Nordfrisland)«);
+  ellers gælder »kun godset«.
 - **Ikke et gods (2026-11-28).** Nævner bogen intet gods (»Forlening af Preetz Kloster (1399)«, »Skænkede … bortgivet,
   ikke i eje«), får rækken `estate.slags = 'ikke_gods'` (femte kode i ordforrådet `estate_slags`, mærkat »Ikke et gods«).
   Rækken og ejerforholdene bliver i databasen til fase 2; læseren ser den ikke i liste, søgning, forside, kort eller på
