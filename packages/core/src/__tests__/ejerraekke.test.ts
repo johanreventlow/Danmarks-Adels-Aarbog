@@ -44,6 +44,11 @@ describe('byggEjerraekke', () => {
     expect(r.udenAar.map((x) => [x.navn, x.periode])).toEqual([['Eggert', 'Klein Kollmar S., Steinburg Kr.'], ['Detlef', '']]);
     expect(JSON.stringify(r)).not.toContain('skjult');
   });
+  it('en ejer med årstal står ikke også med en tom række under »uden årstal«; bogens tekst står altid', () => {
+    const r2 = byggEjerraekke([...rel, { personId: 'b', periode: '' }, { personId: 'a', periode: '(Bredenberg S.)' }], model);
+    expect(r2.udenAar.map((x) => [x.navn, x.periode])).toEqual([['Abel', 'Bredenberg S.'], ['Eggert', 'Klein Kollmar S., Steinburg Kr.'], ['Detlef', '']]);
+    expect(r2.raekker.filter((x) => x.navn === 'Bartram')).toHaveLength(1);
+  });
 });
 
 describe('samme person i flere udgaver (samme_som)', () => {
