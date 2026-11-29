@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ESTATE_SLAGS, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateKanonisk, godserPaaKortet } from '../estates';
+import { ESTATE_SLAGS, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateErSammenlagt, estateKanonisk, godserPaaKortet } from '../estates';
 
 describe('estates', () => {
   it('ESTATE_SLAGS er præcis de fem koder', () => {
@@ -28,10 +28,19 @@ describe('estates', () => {
     expect(estateKanonisk('5', m)).toBe('5');
     expect(estateKanonisk('9', new Map())).toBe('9');
   });
-  it('estateKanonisk hænger ikke på cyklus og stopper efter 10 skridt', () => {
-    expect(estateKanonisk('a', new Map([['a', 'b'], ['b', 'a']]))).toBe('b');
+  it('estateKanonisk: en kreds eller en for lang kæde er ingen sammenlægning (id er sit eget)', () => {
+    const kreds = new Map([['a', 'b'], ['b', 'a']]);
+    expect(estateKanonisk('a', kreds)).toBe('a');
+    expect(estateKanonisk('b', kreds)).toBe('b');
+    expect(estateErSammenlagt('a', kreds)).toBe(false);
+    // En række, der peger ind i en kreds, er heller ikke lagt sammen.
+    expect(estateKanonisk('d', new Map([['d', 'a'], ['a', 'b'], ['b', 'a']]))).toBe('d');
     const kaede = new Map(Array.from({ length: 30 }, (_, i) => [`k${i}`, `k${i + 1}`] as [string, string]));
-    expect(estateKanonisk('k0', kaede)).toBe('k10');
+    expect(estateKanonisk('k0', kaede)).toBe('k0');
+    // Ti skridt til en ende uden indgang er stadig en sammenlægning.
+    const ti = new Map(Array.from({ length: 10 }, (_, i) => [`t${i}`, `t${i + 1}`] as [string, string]));
+    expect(estateKanonisk('t0', ti)).toBe('t10');
+    expect(estateErSammenlagt('405', new Map([['405', '5']]))).toBe(true);
   });
   it('godserPaaKortet udelader »ikke et gods« og sammenlagte rækker (de beholder deres sted_id), ikke hører under', () => {
     const estates = [
@@ -46,5 +55,10 @@ describe('estates', () => {
     ];
     expect(godserPaaKortet(estates, rels).map((e) => e.id)).toEqual([5, 7]);
     expect(godserPaaKortet(estates, []).map((e) => e.id)).toEqual([5, 405, 7]);
+  });
+  it('godserPaaKortet: en kreds i sammenlagt_i skjuler ingen af rækkerne (som listerne)', () => {
+    const estates = [{ id: 5, slags: 'gård' }, { id: 405, slags: null }];
+    const kreds = [{ subjekt_id: 405, objekt_id: 5, rolle: 'sammenlagt_i' }, { subjekt_id: 5, objekt_id: 405, rolle: 'sammenlagt_i' }];
+    expect(godserPaaKortet(estates, kreds).map((e) => e.id)).toEqual([5, 405]);
   });
 });
