@@ -18857,9 +18857,11 @@ DECLARE
     'public.red_fjern_media(bigint)'::regprocedure,
     'public.red_fjern_samme_som(bigint)'::regprocedure,
     'public.red_flyt_barn(bigint,bigint,bigint,text)'::regprocedure,
+    to_regprocedure('public.red_flyt_estate_relation(bigint,bigint)'),  -- #471 godser-fase1, defineres sidst
     'public.red_fortryd_change_set(bigint,boolean)'::regprocedure,
     'public.red_fortryd_person_narrative_publication_event(uuid,text)'::regprocedure,
     'public.red_genopret_media(bigint)'::regprocedure,
+    to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)'),  -- #471 godser-fase1, defineres sidst
     'public.red_identity_candidate_input(bigint,jsonb)'::regprocedure,
     to_regprocedure('public.red_relation_persona_input(bigint)'),
     to_regprocedure('public.red_relation_person_create_input(bigint)'),
@@ -18877,6 +18879,7 @@ DECLARE
     to_regprocedure('public.red_identity_control_sample(uuid)'),
     'public.red_ikke_samme_som(bigint,bigint)'::regprocedure,
     'public.red_kasser_person_narrative_record(bigint,bigint,text,text)'::regprocedure,
+    to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)'),  -- #471 godser-fase1, defineres sidst
     'public.red_lock_1939_v50_name_completion(text)'::regprocedure,
     'public.red_lock_reimport_name_completion(text,bigint,text)'::regprocedure,
     'public.red_match_personer()'::regprocedure,
@@ -18926,8 +18929,10 @@ DECLARE
     'public.red_reverse_reimport(uuid,uuid)'::regprocedure,
     to_regprocedure('public.red_reverse_reimport_publication(uuid,uuid)'),
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
+    to_regprocedure('public.red_saet_estate(bigint,text,text)'),  -- #471 godser-fase1, defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_samme_som(bigint,bigint)'::regprocedure,
+    to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'),  -- #471 godser-fase1, defineres sidst
     to_regprocedure('public.red_seal_identity_control_run(uuid,text,text)'),
     'public.red_set_familie_konfidens(bigint,bigint,text,text)'::regprocedure,
     'public.red_set_familie_ordinal(bigint,bigint,text,integer)'::regprocedure,
@@ -50798,3 +50803,545 @@ BEGIN
 END
 $review37_c5b_media_kolonner$;
 -- END review37-c5b
+
+-- BEGIN godser-fase1
+-- Godsernes oprydning, fase 1 (#471). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
+
+-- Godsets art som kontrolleret ordliste (#471, decisions 2026-11-26; invariant 9): gård eller en af de tre
+-- majoratsformer, eller »ikke_gods« (en række, bogen ikke kalder et gods; skjules for læserne). Fem koder. Koderne skal være de samme som ESTATE_SLAGS i packages/core/src/estates.ts (db-verify låser listen).
+-- Ingen oversættelse af gamle værdier: estate.slags er NULL på alle rækker, og NULL er fortsat tilladt (art ukendt).
+INSERT INTO vocab (scheme, code, label) VALUES
+  ('estate_slags','gård',     'Gård'),
+  ('estate_slags','grevskab', 'Grevskab'),
+  ('estate_slags','baroni',   'Baroni'),
+  ('estate_slags','stamhus',  'Stamhus'),
+  ('estate_slags','ikke_gods','Ikke et gods')
+ON CONFLICT (scheme, code) DO NOTHING;
+
+-- Alle skriveveje til estate.slags går gennem denne trigger; en ikke-NULL værdi uden for ordlisten afvises med 23514.
+-- Klienterne matcher på ESTATE_SLAGS_UKENDT. En ændring af arten må heller ikke gøre en eksisterende hører_under ugyldig
+-- (trg_estate_relation_vagt ser kun relationen): en gård, der hører under et majorat, forbliver en gård, og et majorat
+-- med gårde under sig forbliver et grevskab, baroni eller stamhus (ESTATE_HOERER_UNDER_ART; samme liste som vagten).
+-- Kun ved UPDATE, der faktisk ændrer arten. Samtidighed: UPDATE'en holder rækkens lås, og vagten låser estate-enderne
+-- FOR SHARE, så en samtidig hører_under venter på den anden og ser dens resultat.
+CREATE OR REPLACE FUNCTION private.validate_estate_slags()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $estate_slags$
+BEGIN
+  IF NEW.slags IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'estate_slags' AND v.code = NEW.slags) THEN
+    RAISE EXCEPTION 'ESTATE_SLAGS_UKENDT: »%« er ikke en art af gods', NEW.slags USING ERRCODE = '23514';
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.slags IS DISTINCT FROM OLD.slags THEN
+    -- En række, der indgår i en sammenlægning (som den sammenlagte eller som den overlevende), kan ikke blive »ikke et gods«.
+    IF NEW.slags = 'ikke_gods'
+       AND EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle = 'sammenlagt_i'
+                      AND ((r.subjekt_type = 'estate' AND r.subjekt_id = NEW.id) OR (r.objekt_type = 'estate' AND r.objekt_id = NEW.id))) THEN
+      RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % indgår i en sammenlægning og kan ikke markeres »ikke et gods«', NEW.id USING ERRCODE = '23514';
+    END IF;
+    IF NEW.slags IS DISTINCT FROM 'gård'
+       AND EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = NEW.id
+                      AND r.rolle = 'hører_under') THEN
+      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: gods % hører under et majorat og skal forblive en gård (fik %)',
+        NEW.id, coalesce(NEW.slags,'ukendt') USING ERRCODE = '23514';
+    END IF;
+    IF (NEW.slags IS NULL OR NEW.slags NOT IN ('grevskab','baroni','stamhus'))
+       AND EXISTS (SELECT 1 FROM public.relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = NEW.id
+                      AND r.rolle = 'hører_under') THEN
+      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: gårde hører under gods %, så det skal forblive et grevskab, baroni eller stamhus (fik %)',
+        NEW.id, coalesce(NEW.slags,'ukendt') USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$estate_slags$;
+REVOKE ALL ON FUNCTION private.validate_estate_slags() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE TRIGGER trg_estate_slags BEFORE INSERT OR UPDATE OF slags ON public.estate
+  FOR EACH ROW EXECUTE FUNCTION private.validate_estate_slags();
+
+-- Relationerne mellem godser (#471, decisions 2026-11-26; invariant 2: nye roller, ingen nye tabeller):
+--   hører_under   gård → majorat (grevskab, baroni, stamhus), fx en gård under et grevskab i en periode;
+--   sammenlagt_i  dublet → overlevende række. Den sammenlagte række bliver liggende (gamle adresser kan sendes videre),
+--                 men har ingen andre koblinger: ejerforhold, billeder og hører_under er flyttet til den overlevende.
+-- Vagten fyrer på enhver INSERT/UPDATE med en estate-ende eller en af de to roller, så også generisk fortryd
+-- (_version_upsert_row) og billedindlæsning rammes. Den ser kun NEW: at flytte en kobling væk fra en sammenlagt række
+-- og at slette er altid tilladt. Fejl er 23514 med koden forrest i teksten (klienterne matcher på den):
+--   ESTATE_RELATION_ENDEPUNKT       hører_under/sammenlagt_i kræver to godser, der findes
+--   ESTATE_RELATION_SELV            et gods kan ikke høre under eller lægges sammen i sig selv
+--   ESTATE_ER_SAMMENLAGT            ingen ny kobling til en sammenlagt række (undtagen dens egen sammenlagt_i)
+--   ESTATE_HOERER_UNDER_ART         hører_under kræver slags 'gård' → slags i MAJORAT_SLAGS (packages/core/src/estates.ts)
+--   ESTATE_SAMMENLAGT_TO_GANGE      en række lægges højst sammen ét sted
+--   ESTATE_SAMMENLAGT_KAEDE         ingen kæde A → B → C: målet er ikke selv sammenlagt, og en række, der er mål for en
+--                                   sammenlægning, lægges ikke videre
+--   ESTATE_SAMMENLAGT_HAR_KOBLINGER rækken har stadig andre relationer (de flyttes først), så intet peger på en skjult række
+-- Samtidighed: en sammenlægning låser den sammenlagte række FOR NO KEY UPDATE og målet FOR SHARE (i id-orden); enhver
+-- anden kobling låser sine estate-ender FOR SHARE. Så venter en samtidig kobling eller sammenlægning på den anden, og
+-- opslagene efter låsen (nyt snapshot pr. sætning i READ COMMITTED) ser dens resultat; A → B og B → C kan ikke begge
+-- lykkes. Opslagene går gennem ix_relation_subjekt/ix_relation_objekt, én retning ad gangen.
+CREATE OR REPLACE FUNCTION private.validate_estate_relation()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $estate_relation$
+DECLARE v_sub_slags text; v_obj_slags text; v_fundet int := 0; v_ende bigint;
+BEGIN
+  IF NEW.rolle IN ('hører_under','sammenlagt_i') THEN
+    IF NEW.subjekt_type IS DISTINCT FROM 'estate' OR NEW.objekt_type IS DISTINCT FROM 'estate' THEN
+      RAISE EXCEPTION 'ESTATE_RELATION_ENDEPUNKT: % kræver to godser (fik % → %)', NEW.rolle, NEW.subjekt_type, NEW.objekt_type
+        USING ERRCODE = '23514';
+    END IF;
+    IF NEW.subjekt_id = NEW.objekt_id THEN
+      RAISE EXCEPTION 'ESTATE_RELATION_SELV: gods % kan ikke have % til sig selv', NEW.subjekt_id, NEW.rolle USING ERRCODE = '23514';
+    END IF;
+    -- Lås begge ender i id-orden (undgår baglås mellem to samtidige skrivninger) og læs arten.
+    IF NEW.subjekt_id < NEW.objekt_id THEN
+      IF NEW.rolle = 'sammenlagt_i' THEN
+        SELECT e.slags INTO v_sub_slags FROM public.estate e WHERE e.id = NEW.subjekt_id FOR NO KEY UPDATE;
+      ELSE
+        SELECT e.slags INTO v_sub_slags FROM public.estate e WHERE e.id = NEW.subjekt_id FOR SHARE;
+      END IF;
+      IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+      SELECT e.slags INTO v_obj_slags FROM public.estate e WHERE e.id = NEW.objekt_id FOR SHARE;
+      IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    ELSE
+      SELECT e.slags INTO v_obj_slags FROM public.estate e WHERE e.id = NEW.objekt_id FOR SHARE;
+      IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+      IF NEW.rolle = 'sammenlagt_i' THEN
+        SELECT e.slags INTO v_sub_slags FROM public.estate e WHERE e.id = NEW.subjekt_id FOR NO KEY UPDATE;
+      ELSE
+        SELECT e.slags INTO v_sub_slags FROM public.estate e WHERE e.id = NEW.subjekt_id FOR SHARE;
+      END IF;
+      IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    END IF;
+    IF v_fundet <> 2 THEN
+      RAISE EXCEPTION 'ESTATE_RELATION_ENDEPUNKT: % mellem gods % og gods %, men et af dem findes ikke',
+        NEW.rolle, NEW.subjekt_id, NEW.objekt_id USING ERRCODE = '23514';
+    END IF;
+    -- En række markeret »ikke et gods« (bogen nævner intet gods) kan hverken lægges sammen eller være mål for en sammenlægning.
+    IF NEW.rolle = 'sammenlagt_i' AND (v_sub_slags = 'ikke_gods' OR v_obj_slags = 'ikke_gods') THEN
+      RAISE EXCEPTION 'ESTATE_IKKE_GODS: sammenlagt_i mellem gods % og gods % afvist, fordi en af rækkerne er markeret »ikke et gods«',
+        NEW.subjekt_id, NEW.objekt_id USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    -- Andre roller: lås hver estate-ende FOR SHARE (findes den ikke, er det ikke denne vagts sag).
+    IF NEW.subjekt_type = 'estate' AND NEW.objekt_type = 'estate' AND NEW.objekt_id < NEW.subjekt_id THEN
+      PERFORM 1 FROM public.estate e WHERE e.id = NEW.objekt_id FOR SHARE;
+      PERFORM 1 FROM public.estate e WHERE e.id = NEW.subjekt_id FOR SHARE;
+    ELSE
+      IF NEW.subjekt_type = 'estate' THEN PERFORM 1 FROM public.estate e WHERE e.id = NEW.subjekt_id FOR SHARE; END IF;
+      IF NEW.objekt_type = 'estate' THEN PERFORM 1 FROM public.estate e WHERE e.id = NEW.objekt_id FOR SHARE; END IF;
+    END IF;
+  END IF;
+
+  IF NEW.rolle = 'sammenlagt_i' THEN
+    IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = NEW.subjekt_id
+                  AND r.rolle = 'sammenlagt_i' AND r.id <> NEW.id) THEN
+      RAISE EXCEPTION 'ESTATE_SAMMENLAGT_TO_GANGE: gods % er allerede lagt sammen med et andet gods', NEW.subjekt_id
+        USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = NEW.objekt_id
+                  AND r.rolle = 'sammenlagt_i' AND r.id <> NEW.id) THEN
+      RAISE EXCEPTION 'ESTATE_SAMMENLAGT_KAEDE: gods % er selv lagt sammen med et andet gods; læg sammen i det', NEW.objekt_id
+        USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = NEW.subjekt_id
+                  AND r.rolle = 'sammenlagt_i' AND r.id <> NEW.id) THEN
+      RAISE EXCEPTION 'ESTATE_SAMMENLAGT_KAEDE: andre godser er lagt sammen i gods %, så det kan ikke selv lægges sammen',
+        NEW.subjekt_id USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = NEW.subjekt_id AND r.id <> NEW.id)
+       OR EXISTS (SELECT 1 FROM public.relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = NEW.subjekt_id AND r.id <> NEW.id) THEN
+      RAISE EXCEPTION 'ESTATE_SAMMENLAGT_HAR_KOBLINGER: gods % har stadig andre relationer; flyt dem, før det lægges sammen',
+        NEW.subjekt_id USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    FOREACH v_ende IN ARRAY ARRAY[CASE WHEN NEW.subjekt_type = 'estate' THEN NEW.subjekt_id END,
+                                  CASE WHEN NEW.objekt_type = 'estate' THEN NEW.objekt_id END] LOOP
+      IF v_ende IS NOT NULL AND EXISTS (
+           SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = v_ende
+              AND r.rolle = 'sammenlagt_i' AND r.id <> NEW.id) THEN
+        RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; kobl til det i stedet', v_ende
+          USING ERRCODE = '23514';
+      END IF;
+    END LOOP;
+    IF NEW.rolle = 'hører_under'
+       AND (v_sub_slags IS DISTINCT FROM 'gård' OR v_obj_slags IS NULL OR v_obj_slags NOT IN ('grevskab','baroni','stamhus')) THEN
+      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: hører_under kræver en gård under et grevskab, baroni eller stamhus (fik % → %)',
+        coalesce(v_sub_slags,'ukendt'), coalesce(v_obj_slags,'ukendt') USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$estate_relation$;
+REVOKE ALL ON FUNCTION private.validate_estate_relation() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bredt WHEN (enhver estate-ende ELLER en af de to roller): så fanges også en hører_under/sammenlagt_i uden estate-ender.
+-- UPDATE uden kolonneliste: også en ændring af subjekt_type/objekt_type rammes. CREATE OR REPLACE (ikke DROP+CREATE).
+CREATE OR REPLACE TRIGGER trg_estate_relation_vagt BEFORE INSERT OR UPDATE ON public.relation
+  FOR EACH ROW
+  WHEN (NEW.subjekt_type = 'estate' OR NEW.objekt_type = 'estate' OR NEW.rolle IN ('hører_under','sammenlagt_i'))
+  EXECUTE FUNCTION private.validate_estate_relation();
+
+-- Omdøb et gods og flyt dets ejerforhold og billeder uden at miste bogens navneform (#471; invariant 1). Bogens fulde
+-- navneform (fx »Christianssæde med Pederstrup«) står i dag kun i estate.navn; før navnet ændres, eller et ejerforhold
+-- flyttes til et andet gods, lægges den som citat_tekst på citationerne til ejerforholdets påstande — kun hvor
+-- citat_tekst er NULL, så en citation med bogens egen ordlyd aldrig overskrives. Citationerne logges i ændringssættet,
+-- så fortryd giver NULL tilbage. Ejerforhold uden citation får intet citat (der er intet at lægge det på).
+-- Låse: fortryd/slet-låsen (delt, som slette-RPC'erne; fortrydelsen låser citation før estate, disse RPC'er estate før
+-- citation), derefter godsets række(r), derefter relation/citation; person/media låses sidst af relationstriggerne (D-8).
+-- Fejl: ESTATE_FINDES_IKKE / RELATION_FINDES_IKKE (P0002), ESTATE_NAVN_TOMT (22023), ESTATE_ER_SAMMENLAGT og
+-- ESTATE_FLYT_ROLLE (23514); arten valideres af trg_estate_slags (ESTATE_SLAGS_UKENDT, ESTATE_HOERER_UNDER_ART).
+-- red_saet_estate sætter BÅDE navn og art: p_slags NULL (eller tom) betyder »art ukendt«, ikke »uændret«.
+CREATE OR REPLACE FUNCTION red_saet_estate(p_estate_id bigint, p_navn text, p_slags text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $saet_estate$
+DECLARE v_navn text := btrim(p_navn); v_slags text := nullif(btrim(p_slags), ''); v_gammelt text; v_gammel_slags text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF nullif(v_navn, '') IS NULL THEN
+    RAISE EXCEPTION 'ESTATE_NAVN_TOMT: et gods skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  SELECT e.navn, e.slags INTO v_gammelt, v_gammel_slags FROM estate e WHERE e.id = p_estate_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Sammenlign og citér uden mellemrum i enderne: et gammelt navn med mellemrum til sidst er ingen omdøbning.
+  v_gammelt := btrim(v_gammelt);
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_estate_id
+                AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; ret det i stedet', p_estate_id
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_navn IS NOT DISTINCT FROM v_gammelt AND v_slags IS NOT DISTINCT FROM v_gammel_slags THEN
+    RETURN;  -- intet at ændre: intet ændringssæt
+  END IF;
+  PERFORM begin_change_set('red_saet_estate',
+    format('Rettede gods %s: »%s« (%s) → »%s« (%s)', p_estate_id, v_gammelt, coalesce(v_gammel_slags,'art ukendt'),
+           v_navn, coalesce(v_slags,'art ukendt')), 'estate', p_estate_id);
+  IF v_navn IS DISTINCT FROM v_gammelt AND nullif(v_gammelt, '') IS NOT NULL THEN
+    UPDATE citation c SET citat_tekst = v_gammelt
+      FROM relation r, assertion a
+     WHERE r.objekt_type = 'estate' AND r.objekt_id = p_estate_id AND r.rolle = 'ejer'
+       AND a.target_type = 'relation' AND a.target_id = r.id
+       AND c.assertion_id = a.id AND c.citat_tekst IS NULL;
+  END IF;
+  UPDATE estate SET navn = v_navn, slags = v_slags WHERE id = p_estate_id;
+END
+$saet_estate$;
+REVOKE ALL ON FUNCTION public.red_saet_estate(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_saet_estate(bigint,text,text) TO authenticated;
+
+-- Flyt et ejerforhold (person → gods) eller et billede (media → gods) til et andet gods. Relationens id ændres ikke, så
+-- påstande, konklusion, citationer og hændelser (haendelse.relation_id) følger med. For et ejerforhold lægges
+-- fra-godsets navn som citat først (se ovenfor). At flytte til en sammenlagt række afvises af trg_estate_relation_vagt
+-- (ESTATE_ER_SAMMENLAGT). Flyt til det gods, relationen allerede peger på, er en no-op uden ændringssæt.
+-- Genbruger et aktivt ændringssæt (red_sammenlaeg_estate kalder den for hver kobling).
+CREATE OR REPLACE FUNCTION red_flyt_estate_relation(p_relation_id bigint, p_til_estate bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $flyt_estate_relation$
+DECLARE v_rolle text; v_type text; v_fra bigint; v_fra_navn text; v_r relation;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT r.rolle, r.objekt_type, r.objekt_id INTO v_rolle, v_type, v_fra FROM relation r WHERE r.id = p_relation_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_type IS DISTINCT FROM 'estate' OR v_rolle IS NULL OR v_rolle NOT IN ('ejer','afbildet') THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_ROLLE: kun ejerforhold og billeder af et gods kan flyttes (relation % er % → %)',
+      p_relation_id, v_rolle, v_type USING ERRCODE = '23514';
+  END IF;
+  -- Godsernes rækker først (i id-orden), så relationen; relationstriggerne låser person/media til sidst.
+  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE;
+  IF p_til_estate IS NULL OR NOT EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate) THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_til_estate USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR NO KEY UPDATE;
+  IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_fra
+     OR v_r.rolle IS DISTINCT FROM v_rolle THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_SAMTIDIG: relation % blev ændret undervejs; prøv igen', p_relation_id
+      USING ERRCODE = '40001';
+  END IF;
+  IF v_fra = p_til_estate THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke modtage ejerforhold eller billeder', p_til_estate
+      USING ERRCODE = '23514';
+  END IF;
+  PERFORM begin_change_set('red_flyt_estate_relation',
+    format('Flyttede %s-relation %s fra gods %s til gods %s', v_rolle, p_relation_id, v_fra, p_til_estate),
+    'estate', p_til_estate);
+  IF v_rolle = 'ejer' THEN
+    SELECT btrim(e.navn) INTO v_fra_navn FROM estate e WHERE e.id = v_fra;
+    IF nullif(v_fra_navn, '') IS NOT NULL THEN
+      UPDATE citation c SET citat_tekst = v_fra_navn
+        FROM assertion a
+       WHERE a.target_type = 'relation' AND a.target_id = p_relation_id
+         AND c.assertion_id = a.id AND c.citat_tekst IS NULL;
+    END IF;
+  END IF;
+  UPDATE relation SET objekt_id = p_til_estate WHERE id = p_relation_id;
+END
+$flyt_estate_relation$;
+REVOKE ALL ON FUNCTION public.red_flyt_estate_relation(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_flyt_estate_relation(bigint,bigint) TO authenticated;
+
+-- Læg en dublet (p_fra) sammen i den overlevende række (p_til) (#471). Ejerforhold og billeder flyttes med
+-- red_flyt_estate_relation (samme id; bogens navneform som citat), hører_under omskrives i begge retninger (en gård
+-- under fra kommer under til, og fra's eget majorat bliver til's), og til sidst kobles fra til til med sammenlagt_i.
+-- Rækken bliver liggende, så gamle adresser kan sendes videre. Alt sker i ÉT ændringssæt ('estate', p_til), som
+-- red_fortryd_change_set kan fortryde: den spiller baglæns, så sammenlagt_i slettes først, og koblingerne derefter
+-- flyttes tilbage. Ejerforhold deduplikeres ikke: samme ejer på begge rækker bliver to ejerforhold (afgørelse 4A).
+-- Afvises, før noget flyttes: fra = til (ESTATE_RELATION_SELV), et gods der ikke findes (ESTATE_FINDES_IKKE, P0002),
+-- fra eller til er selv sammenlagt (ESTATE_ER_SAMMENLAGT), andre er lagt sammen i fra (ESTATE_SAMMENLAGT_KAEDE),
+-- fra har andre koblinger end ejerforhold, billeder og hører_under (ESTATE_HAR_ANDRE_KOBLINGER: narrativ, faktum,
+-- note, beskrivelse, tekstomtale, fortælling, hændelse eller en anden relation), samme billede er på begge rækker
+-- (ESTATE_BILLEDE_PAA_BEGGE, 23505; relation_afbildet_uidx). En hører_under med forkert art afvises af vagten.
+-- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden (fra FOR NO KEY UPDATE som vagten ved sammenlagt_i,
+-- til FOR SHARE), derefter relationerne. Kendt rest: vagten låser hører_under's tredje gods uden for id-orden.
+CREATE OR REPLACE FUNCTION red_sammenlaeg_estate(p_fra bigint, p_til bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $sammenlaeg_estate$
+DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel record;
+        v_ejer int := 0; v_afb int := 0; v_hu int := 0; v_n int;
+        v_fra_sted bigint; v_til_sted bigint; v_sted text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF p_fra = p_til THEN
+    RAISE EXCEPTION 'ESTATE_RELATION_SELV: gods % kan ikke lægges sammen i sig selv', p_fra USING ERRCODE = '23514';
+  END IF;
+  IF p_fra < p_til THEN
+    SELECT e.navn, e.sted_id INTO v_fra_navn, v_fra_sted FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR SHARE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+  ELSE
+    SELECT e.navn, e.sted_id INTO v_til_navn, v_til_sted FROM estate e WHERE e.id = p_til FOR SHARE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    SELECT e.navn, e.sted_id INTO v_fra_navn, v_fra_sted FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+  END IF;
+  IF v_fundet <> 2 THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % eller gods % findes ikke', p_fra, p_til USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id IN (p_fra, p_til) AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % eller gods % er markeret »ikke et gods« og kan ikke lægges sammen', p_fra, p_til
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_fra AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er allerede lagt sammen med et andet gods', p_fra USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_til AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; læg sammen i det', p_til
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = p_fra AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_SAMMENLAGT_KAEDE: andre godser er lagt sammen i gods %, så det kan ikke selv lægges sammen', p_fra
+      USING ERRCODE = '23514';
+  END IF;
+  -- Andre koblinger end dem, der flyttes (hver med sin typekolonne: et id alene kan være en anden entitets).
+  v_hvad := CASE
+    WHEN EXISTS (SELECT 1 FROM narrative x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'et narrativ'
+    WHEN EXISTS (SELECT 1 FROM fact x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'et faktum'
+    WHEN EXISTS (SELECT 1 FROM note x WHERE x.target_type = 'estate' AND x.target_id = p_fra) THEN 'en note'
+    WHEN EXISTS (SELECT 1 FROM entity_description x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en beskrivelse'
+    WHEN EXISTS (SELECT 1 FROM text_mention x WHERE x.maal_type = 'estate' AND x.maal_id = p_fra) THEN 'en tekstomtale'
+    WHEN EXISTS (SELECT 1 FROM story x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en fortælling'
+    WHEN EXISTS (SELECT 1 FROM haendelse x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en hændelse'
+    WHEN EXISTS (SELECT 1 FROM relation r
+                  WHERE ((r.subjekt_type = 'estate' AND r.subjekt_id = p_fra) OR (r.objekt_type = 'estate' AND r.objekt_id = p_fra))
+                    AND NOT (r.rolle = 'hører_under'
+                             OR (r.rolle IN ('ejer','afbildet') AND r.objekt_type = 'estate' AND r.objekt_id = p_fra
+                                 AND r.subjekt_type IS DISTINCT FROM 'estate'))) THEN 'en anden relation'
+  END;
+  IF v_hvad IS NOT NULL THEN
+    RAISE EXCEPTION 'ESTATE_HAR_ANDRE_KOBLINGER: gods % har %, som ikke kan flyttes ved en sammenlægning; flyt eller fjern den først',
+      p_fra, v_hvad USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation a JOIN relation b
+                ON b.subjekt_type = a.subjekt_type AND b.subjekt_id = a.subjekt_id
+               AND b.objekt_type = 'estate' AND b.objekt_id = p_til AND b.rolle = 'afbildet'
+              WHERE a.objekt_type = 'estate' AND a.objekt_id = p_fra AND a.rolle = 'afbildet') THEN
+    RAISE EXCEPTION 'ESTATE_BILLEDE_PAA_BEGGE: samme billede er på gods % og gods %; fjern det ene først', p_fra, p_til
+      USING ERRCODE = '23505';
+  END IF;
+
+  PERFORM begin_change_set('red_sammenlaeg_estate',
+    format('Lagde gods %s »%s« sammen i gods %s »%s«', p_fra, v_fra_navn, p_til, v_til_navn), 'estate', p_til);
+  FOR v_rel IN SELECT r.id, r.rolle FROM relation r
+                WHERE r.objekt_type = 'estate' AND r.objekt_id = p_fra AND r.rolle IN ('ejer','afbildet') ORDER BY r.id LOOP
+    PERFORM red_flyt_estate_relation(v_rel.id, p_til);
+    IF v_rel.rolle = 'ejer' THEN v_ejer := v_ejer + 1; ELSE v_afb := v_afb + 1; END IF;
+  END LOOP;
+  UPDATE relation SET subjekt_id = p_til WHERE subjekt_type = 'estate' AND subjekt_id = p_fra AND rolle = 'hører_under';
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_n;
+  UPDATE relation SET objekt_id = p_til WHERE objekt_type = 'estate' AND objekt_id = p_fra AND rolle = 'hører_under';
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_hu + v_n;
+  -- Stedet: det beholdte gods overtager det sammenlagtes sted, hvis det selv mangler et; ellers beholdes dets eget
+  -- (er de forskellige, meldes »konflikt«). Ændringen står i samme ændringssæt og fortrydes med det.
+  v_sted := CASE WHEN v_fra_sted IS NULL THEN CASE WHEN v_til_sted IS NULL THEN 'ingen' ELSE 'beholdt' END
+                 WHEN v_til_sted IS NULL THEN 'overtaget'
+                 WHEN v_til_sted = v_fra_sted THEN 'beholdt'
+                 ELSE 'konflikt' END;
+  IF v_sted = 'overtaget' THEN
+    UPDATE estate SET sted_id = v_fra_sted WHERE id = p_til;
+  END IF;
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES ('estate', p_fra, 'estate', p_til, 'sammenlagt_i');
+  RETURN jsonb_build_object('flyttet_ejer', v_ejer, 'flyttet_afbildet', v_afb, 'flyttet_hoerer_under', v_hu, 'sted', v_sted);
+END
+$sammenlaeg_estate$;
+REVOKE ALL ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) TO authenticated;
+
+-- Et ejerforhold til hver gård i en godsmasse (#471, decisions 2026-11-26): bogens »X med Y, Z« giver ét ejerforhold
+-- pr. gård. red_kopier_ejerforhold kopierer kildens ejerforhold (person → gods) til p_til_estate som en ny relation
+-- med samme ejer, periode og øvrige felter, med samme evidensmønster som importens ejerforhold: én uforanderlig påstand
+-- ('ejer', kildepåstandens datering), én afklaret konklusion med den valgt og én citation med kildecitationens
+-- source_id, kvalitet og side og p_citat (bogens fulde formulering) som citat_tekst. p_citat lægges også på kildens
+-- citation, hvis dens citat_tekst er NULL. Kilden skal være ét entydigt udsagn: præcis én påstand med præcis én
+-- citation, valgt af en afklaret konklusion; ellers EJERFORHOLD_KILDE_UKLAR i stedet for at gætte. Idempotent på (ejer,
+-- til, rolle, periode_raw; NULL = NULL) OG kildens source_id: findes et sådant ejerforhold med en citation fra samme
+-- kilde (også et importeret, eller kilden selv, når til er kildens eget gods), returneres dets id uden ændringssæt.
+-- Samme ejer fra to udgaver giver altså to ejerforhold, hver med sin kilde (afgørelse 4A).
+-- Låse: fortryd/slet-låsen (delt), begge godser i id-orden (FOR SHARE), så kilderelationen; relationstriggerne låser
+-- personen til sidst. Fejl: RELATION_FINDES_IKKE / ESTATE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023),
+-- EJERFORHOLD_KILDE_ROLLE og EJERFORHOLD_KILDE_UKLAR (23514), ESTATE_FLYT_SAMTIDIG (40001); kopi til en sammenlagt
+-- række afvises af trg_estate_relation_vagt (ESTATE_ER_SAMMENLAGT).
+CREATE OR REPLACE FUNCTION red_kopier_ejerforhold(p_relation_id bigint, p_til_estate bigint, p_citat text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $kopier_ejerforhold$
+DECLARE v_citat text := nullif(btrim(p_citat), ''); v_fra bigint; v_r relation; v_id bigint; v_n int;
+        v_a assertion; v_c citation; v_ny bigint; v_ass bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF v_citat IS NULL THEN
+    RAISE EXCEPTION 'ESTATE_CITAT_TOMT: et kopieret ejerforhold skal have bogens formulering som citat' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_r.rolle IS DISTINCT FROM 'ejer' OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.subjekt_type IS DISTINCT FROM 'person' THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_ROLLE: kun et ejerforhold person → gods kan kopieres (relation % er % → %, rolle %)',
+      p_relation_id, v_r.subjekt_type, v_r.objekt_type, v_r.rolle USING ERRCODE = '23514';
+  END IF;
+  v_fra := v_r.objekt_id;
+  -- Godsernes rækker først (i id-orden), så kilderelationen, som læses igen efter låsen.
+  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR SHARE;
+  IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_fra
+     OR v_r.rolle IS DISTINCT FROM 'ejer' OR v_r.subjekt_type IS DISTINCT FROM 'person' THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_SAMTIDIG: relation % blev ændret undervejs; prøv igen', p_relation_id USING ERRCODE = '40001';
+  END IF;
+  IF p_til_estate IS NULL OR NOT EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate) THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_til_estate USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke modtage ejerforhold eller billeder', p_til_estate
+      USING ERRCODE = '23514';
+  END IF;
+  -- Kilden skal være ét entydigt bogudsagn: præcis én påstand med præcis én citation, valgt af en afklaret konklusion.
+  SELECT count(*) INTO v_n FROM assertion a WHERE a.target_type = 'relation' AND a.target_id = p_relation_id;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: ejerforhold % har % påstande; kun et ejerforhold med præcis én kan kopieres',
+      p_relation_id, v_n USING ERRCODE = '23514';
+  END IF;
+  SELECT a.* INTO v_a FROM assertion a WHERE a.target_type = 'relation' AND a.target_id = p_relation_id;
+  SELECT count(*) INTO v_n FROM citation c WHERE c.assertion_id = v_a.id;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: ejerforhold % har % citationer; kun et ejerforhold med præcis én kan kopieres',
+      p_relation_id, v_n USING ERRCODE = '23514';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM conclusion k WHERE k.target_type = 'relation' AND k.target_id = p_relation_id
+                    AND k.status = 'afklaret' AND k.valgt_assertion_id = v_a.id) THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: ejerforhold % har ingen afklaret konklusion, der vælger dets påstand', p_relation_id
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT c.* INTO v_c FROM citation c WHERE c.assertion_id = v_a.id;
+  -- Idempotens: samme ejer, gård, rolle og periode OG samme kilde. Samme ejer fra to udgaver giver to ejerforhold,
+  -- så ingen udgaves evidens forsvinder lydløst.
+  SELECT r.id INTO v_id FROM relation r
+   WHERE r.subjekt_type = v_r.subjekt_type AND r.subjekt_id = v_r.subjekt_id
+     AND r.objekt_type = 'estate' AND r.objekt_id = p_til_estate AND r.rolle = 'ejer'
+     AND r.periode_raw IS NOT DISTINCT FROM v_r.periode_raw
+     AND EXISTS (SELECT 1 FROM assertion a JOIN citation c ON c.assertion_id = a.id
+                  WHERE a.target_type = 'relation' AND a.target_id = r.id
+                    AND c.source_id IS NOT DISTINCT FROM v_c.source_id)
+   ORDER BY r.id LIMIT 1;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;  -- findes allerede: intet ændringssæt
+
+  PERFORM begin_change_set('red_kopier_ejerforhold',
+    format('Kopierede ejerforhold %s fra gods %s til gods %s', p_relation_id, v_fra, p_til_estate), 'estate', p_til_estate);
+  -- Bogens fulde formulering også på kildens citation (kun hvor den er NULL; invariant 1, globale krav).
+  UPDATE citation SET citat_tekst = v_citat WHERE id = v_c.id AND citat_tekst IS NULL;
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, erhvervelsesmaade,
+                       start_min, start_max, end_min, end_max, period_type, periode_raw, konfidens, kvalifikator)
+    VALUES (v_r.subjekt_type, v_r.subjekt_id, 'estate', p_til_estate, 'ejer', v_r.erhvervelsesmaade,
+            v_r.start_min, v_r.start_max, v_r.end_min, v_r.end_max, v_r.period_type, v_r.periode_raw, v_r.konfidens,
+            v_r.kvalifikator)
+    RETURNING id INTO v_ny;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max, date_qualifier, date_certainty,
+                        date_raw, calendar, uforanderlig)
+    VALUES ('relation', v_ny, 'ejer', v_a.date_min, v_a.date_max, v_a.date_qualifier, v_a.date_certainty,
+            v_a.date_raw, v_a.calendar, true)
+    RETURNING id INTO v_ass;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('relation', v_ny, v_ass, 'afklaret', 'Redaktør (godsoprydning)', current_date);
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_ass, v_c.source_id, v_c.side, v_citat, v_c.kvalitet);
+  RETURN v_ny;
+END
+$kopier_ejerforhold$;
+REVOKE ALL ON FUNCTION public.red_kopier_ejerforhold(bigint,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_kopier_ejerforhold(bigint,bigint,text) TO authenticated;
+
+-- »Hører under« med kilde (#471): relationen gård → majorat (rolle 'hører_under', periode_raw), med én uforanderlig
+-- påstand ('hører_under', perioden som date_raw), én afklaret konklusion med den valgt og én primær citation med
+-- p_source_id og p_citat. Registreres kun, hvor bogen selv siger det, så kilde og citat er påkrævet. Perioden
+-- trimmes, og tom tekst er NULL. Idempotent på (gård, majorat, periode_raw; NULL = NULL) og kilden: findes relationen
+-- med en citation fra p_source_id, returneres dens id uden ændringssæt; en anden kildes udsagn bliver en ny relation. Arten (gård → grevskab/baroni/stamhus), en relation til sig selv og en sammenlagt række afvises af
+-- trg_estate_relation_vagt (ESTATE_HOERER_UNDER_ART, ESTATE_RELATION_SELV, ESTATE_ER_SAMMENLAGT).
+-- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden (FOR SHARE). Fejl: ESTATE_FINDES_IKKE og
+-- KILDE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023).
+CREATE OR REPLACE FUNCTION red_hoerer_under(p_gaard bigint, p_majorat bigint, p_periode_raw text, p_source_id bigint, p_citat text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $hoerer_under$
+DECLARE v_periode text := nullif(btrim(p_periode_raw), ''); v_citat text := nullif(btrim(p_citat), '');
+        v_fundet int; v_id bigint; v_ass bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF v_citat IS NULL THEN
+    RAISE EXCEPTION 'ESTATE_CITAT_TOMT: »hører under« skal have bogens formulering som citat' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM estate e WHERE e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR SHARE;
+  SELECT count(*) INTO v_fundet FROM estate e WHERE e.id IN (p_gaard, p_majorat);
+  IF p_gaard IS NULL OR p_majorat IS NULL OR v_fundet <> (CASE WHEN p_gaard = p_majorat THEN 1 ELSE 2 END) THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % eller gods % findes ikke', p_gaard, p_majorat USING ERRCODE = 'P0002';
+  END IF;
+  IF p_source_id IS NULL OR NOT EXISTS (SELECT 1 FROM source s WHERE s.id = p_source_id) THEN
+    RAISE EXCEPTION 'KILDE_FINDES_IKKE: kilde % findes ikke', p_source_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Idempotens: samme gård, majorat og periode OG samme kilde (to udgavers udsagn bliver to relationer).
+  SELECT r.id INTO v_id FROM relation r
+   WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_gaard AND r.objekt_type = 'estate' AND r.objekt_id = p_majorat
+     AND r.rolle = 'hører_under' AND r.periode_raw IS NOT DISTINCT FROM v_periode
+     AND EXISTS (SELECT 1 FROM assertion a JOIN citation c ON c.assertion_id = a.id
+                  WHERE a.target_type = 'relation' AND a.target_id = r.id AND c.source_id = p_source_id)
+   ORDER BY r.id LIMIT 1;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;  -- findes allerede: intet ændringssæt
+
+  PERFORM begin_change_set('red_hoerer_under',
+    format('Gods %s hører under gods %s (%s)', p_gaard, p_majorat, coalesce(v_periode, 'uden periode')), 'estate', p_gaard);
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw)
+    VALUES ('estate', p_gaard, 'estate', p_majorat, 'hører_under', v_periode)
+    RETURNING id INTO v_id;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, uforanderlig)
+    VALUES ('relation', v_id, 'hører_under', v_periode, true)
+    RETURNING id INTO v_ass;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('relation', v_id, v_ass, 'afklaret', 'Redaktør (godsoprydning)', current_date);
+  INSERT INTO citation(assertion_id, source_id, citat_tekst, kvalitet)
+    VALUES (v_ass, p_source_id, v_citat, 'primær');
+  RETURN v_id;
+END
+$hoerer_under$;
+REVOKE ALL ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) TO authenticated;
+
+-- END godser-fase1

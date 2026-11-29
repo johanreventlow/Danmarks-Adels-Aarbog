@@ -8,7 +8,7 @@ import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
 import {
   boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
-  mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, EMPTY_GEO,
+  mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
   byggLinjeAdelsnavne, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
   type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
@@ -275,6 +275,14 @@ export async function loadFromSupabase(opts?: {
   // Stories og pins starter parallelt; story-person-id'er kanoniseres først efter collapse.
   const storyRowsP = fetchStoryRows(sb);
   const feedPinsP = fetchFeedPins(sb);
+  // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. En fejl fælder indlæsningen (som selve
+  // godsopslaget; LoadGate viser fejlen med »Prøv igen«): uden relationerne stod de sammenlagte dublet-skaller som
+  // ekstra godser uden ejere (#471, projektejerens afgørelse 29/11). Den tomme .catch forhindrer kun en advarsel om
+  // et ubehandlet afslag, før løftet afventes nedenfor; afslaget når stadig frem dér.
+  const godsRelP = Promise.resolve()
+    .then(() => getAll<RawRelation>(() => sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under']).order('id')));
+  godsRelP.catch(() => undefined);
 
   const [
     persons,
@@ -463,8 +471,9 @@ export async function loadFromSupabase(opts?: {
   const [citationKilder, adelsnavne, skilsmisser, foedenavne] = await Promise.all([
     fetchNavnProveniens(sb), fetchLinjeAdelsnavne(sb), fetchSkilsmisser(sb), fetchFoedenavne(sb),
   ]);
+  const godsRelationer = await godsRelP;
   const aux = buildAux(
-    { bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, orgs, media: mediaEnriched, arms, citationKilder },
+    { bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, godsRelationer, orgs, media: mediaEnriched, arms, citationKilder },
     collapsed.canonicalIdById,
   );
 
@@ -486,7 +495,8 @@ export async function loadFromSupabase(opts?: {
     ]);
     // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som web.
     return buildGeo(
-      { facts, estates, places, persons: db.persons, unions: db.unions },
+      // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som web).
+      { facts, estates: godserPaaKortet(estates, await godsRelP), places, persons: db.persons, unions: db.unions },
       collapsed.canonicalIdById,
     );
   };

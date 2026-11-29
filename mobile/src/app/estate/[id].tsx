@@ -21,6 +21,7 @@ import { useObjektMedia } from '../../lib/media';
 import { supabase } from '../../lib/supabase';
 import { useStore } from '../../store/useStore';
 import { Colors, Fonts, Radius } from '../../theme/tokens';
+import { tilhoererLinje } from '../../data/estateTilhoerer';
 
 const INGEN_MEDIER: RawMedia[] = [];
 
@@ -34,13 +35,17 @@ export default function EstateScreen() {
   const [lightbox, setLightbox] = useState<number | null>(null);
 
   const estate = id && aux ? aux.estateById[id] ?? null : null;
-  const point = id ? geo.byEstate[id] : null;
+  // Alt hentes på det kanoniske id: et sammenlagt id viser den overlevende række, hvis ejere, billeder, kort og
+  // historie er flyttet dertil (#471).
+  const kanonId = estate?.id ?? id;
+  const point = kanonId ? geo.byEstate[kanonId] : null;
   const stedId = estate?.stedId ?? null;
-  const owners = id && aux ? aux.ownersByEstate[id] : undefined;
+  const owners = kanonId && aux ? aux.ownersByEstate[kanonId] : undefined;
   const raekke = useMemo(() => (model ? byggEjerraekke(ejerRelationer(owners ?? []), model) : null), [owners, model]);
-  const { items: billeder, lightboxItems } = useObjektMedia((id && aux?.mediaByObjekt[`estate:${id}`]) || INGEN_MEDIER);
+  const { items: billeder, lightboxItems } = useObjektMedia((kanonId && aux?.mediaByObjekt[`estate:${kanonId}`]) || INGEN_MEDIER);
+  const linje = estate ? tilhoererLinje(estate) : '';
 
-  const hent = useCallback(() => hentBesiddelseInfo(supabase, id ?? '', stedId), [id, stedId]);
+  const hent = useCallback(() => hentBesiddelseInfo(supabase, kanonId ?? '', stedId), [kanonId, stedId]);
   const info = useHentning(estate ? `${estate.id}|${stedId ?? ''}` : null, hent);
 
   // Lazy geo-kæde (review 27 P3): gods-detaljen viser et minikort for godsets sted — udløs
@@ -70,10 +75,13 @@ export default function EstateScreen() {
                 {['Besiddelse', info.data?.sted].filter(Boolean).join(' · ')}
               </Mono>
               <Serif size={32} style={{ lineHeight: 33 }}>{estate.navn}</Serif>
-              {estate.slags ? (
+              {estate.art || estate.slags ? (
                 <View style={styles.slagsBadge}>
-                  <BtnLabel size={11.5} color={Colors.bordeaux}>{estate.slags}</BtnLabel>
+                  <BtnLabel size={11.5} color={Colors.bordeaux}>{estate.art ?? estate.slags}</BtnLabel>
                 </View>
+              ) : null}
+              {linje ? (
+                <Body size={14} color={Colors.inkMuted} style={{ marginTop: 10, lineHeight: 14 * 1.5 }}>{linje}</Body>
               ) : null}
 
               {info.status === 'fejl' ? (

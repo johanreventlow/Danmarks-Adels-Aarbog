@@ -3111,9 +3111,11 @@ DECLARE
     'public.red_fjern_media(bigint)'::regprocedure,
     'public.red_fjern_samme_som(bigint)'::regprocedure,
     'public.red_flyt_barn(bigint,bigint,bigint,text)'::regprocedure,
+    'public.red_flyt_estate_relation(bigint,bigint)'::regprocedure,
     'public.red_fortryd_change_set(bigint,boolean)'::regprocedure,
     'public.red_fortryd_person_narrative_publication_event(uuid,text)'::regprocedure,
     'public.red_genopret_media(bigint)'::regprocedure,
+    'public.red_hoerer_under(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_identity_candidate_input(bigint,jsonb)'::regprocedure,
     'public.red_identity_control_sample(uuid)'::regprocedure,
     'public.red_register_identity_control_run(uuid,text)'::regprocedure,
@@ -3131,6 +3133,7 @@ DECLARE
     'public.red_relation_disposition_input(bigint)'::regprocedure,
     'public.red_ikke_samme_som(bigint,bigint)'::regprocedure,
     'public.red_kasser_person_narrative_record(bigint,bigint,text,text)'::regprocedure,
+    'public.red_kopier_ejerforhold(bigint,bigint,text)'::regprocedure,
     'public.red_lock_1939_v50_name_completion(text)'::regprocedure,
     'public.red_lock_reimport_name_completion(text,bigint,text)'::regprocedure,
     'public.red_match_personer()'::regprocedure,
@@ -3179,8 +3182,10 @@ DECLARE
     'public.red_reverse_reimport(uuid,uuid)'::regprocedure,
     'public.red_reverse_reimport_publication(uuid,uuid)'::regprocedure,
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
+    'public.red_saet_estate(bigint,text,text)'::regprocedure,
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_samme_som(bigint,bigint)'::regprocedure,
+    'public.red_sammenlaeg_estate(bigint,bigint)'::regprocedure,
     'public.red_seal_identity_control_run(uuid,text,text)'::regprocedure,
     'public.red_set_familie_konfidens(bigint,bigint,text,text)'::regprocedure,
     'public.red_set_familie_ordinal(bigint,bigint,text,integer)'::regprocedure,
@@ -13788,3 +13793,194 @@ EXCEPTION WHEN OTHERS THEN
   ELSE RAISE; END IF;
 END $verify_media_slags$;
 -- END-VERIFY media-slags
+
+-- BEGIN-VERIFY godser-fase1
+-- ===== Godsernes oprydning, fase 1 (#471): ordforrådet estate_slags =====
+-- Ordlisten er låst til en fast liste, som også står i ESTATE_SLAGS (packages/core/src/estates.ts). Et nyt gods-slags
+-- kræver en vocab-række, en linje dér og en linje her. Skriver kun i en transaktion, der rulles tilbage.
+DO $verify_godser_fase1$
+DECLARE v_fejl text; v_antal bigint; v_state text; v_msg text;
+  f regprocedure := to_regprocedure('private.validate_estate_slags()');
+BEGIN
+  -- (1) Præcis de fem koder med deres labels.
+  WITH forventet(code, label) AS (VALUES
+    ('gård','Gård'), ('grevskab','Grevskab'), ('baroni','Baroni'), ('stamhus','Stamhus'),
+    ('ikke_gods','Ikke et gods')),
+  faktisk AS (SELECT v.code, v.label FROM public.vocab v WHERE v.scheme = 'estate_slags')
+  SELECT coalesce(string_agg(CASE WHEN f2.code IS NULL THEN ' mangler:'||e.code||'='||e.label
+                                  ELSE ' uventet:'||f2.code||'='||coalesce(f2.label,'NULL') END, ''
+                             ORDER BY coalesce(e.code, f2.code)), '')
+    INTO v_fejl
+    FROM forventet e FULL JOIN faktisk f2 ON e.code = f2.code AND e.label IS NOT DISTINCT FROM f2.label
+   WHERE e.code IS NULL OR f2.code IS NULL;
+  IF v_fejl <> '' THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — vocab estate_slags ≠ den faste liste:%', v_fejl; END IF;
+
+  -- (2) Triggeren: BEFORE INSERT OR UPDATE OF slags, pr. række, aktiv, på den rigtige funktion.
+  IF f IS NULL OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger t
+        WHERE t.tgrelid = 'public.estate'::regclass AND t.tgname = 'trg_estate_slags' AND NOT t.tgisinternal
+          AND t.tgenabled = 'O' AND t.tgfoid = f::oid
+          AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
+          AND t.tgattr::text = (SELECT a.attnum::text FROM pg_attribute a
+                                 WHERE a.attrelid = 'public.estate'::regclass AND a.attname = 'slags')
+          AND t.tgqual IS NULL) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — trg_estate_slags mangler eller er ikke BEFORE INSERT OR UPDATE OF slags ON estate FOR EACH ROW → private.validate_estate_slags()';
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public, pg_temp']
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 WHERE p.oid = f AND a.grantee = 0)
+     OR has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE')
+     OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') AND has_function_privilege('service_role', f, 'EXECUTE')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — validate_estate_slags er ikke DEFINER med fast search_path eller kan kaldes af en klientrolle';
+  END IF;
+
+  -- (3) Data: ingen estate-række med en slags uden for ordlisten (NULL er tilladt).
+  SELECT count(*) INTO v_antal FROM public.estate e
+   WHERE e.slags IS NOT NULL AND e.slags NOT IN (SELECT v.code FROM public.vocab v WHERE v.scheme = 'estate_slags');
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % estate-rækker har en slags uden for ordlisten', v_antal; END IF;
+
+  -- (4) Adfærd: kendt og NULL lykkes, ukendt afvises med 23514 ESTATE_SLAGS_UKENDT.
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_fase1__', 'grevskab');
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_fase1__', NULL);
+  BEGIN
+    INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_fase1__', 'gods');
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF v_state IS NULL OR strpos(v_msg, 'ESTATE_SLAGS_UKENDT') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — INSERT med slags »gods« blev ikke afvist med 23514 ESTATE_SLAGS_UKENDT';
+  END IF;
+  RAISE EXCEPTION 'ROLLBACK_TEST_OK';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
+    RAISE NOTICE 'OK: godser-fase1 — estate_slags er de fem koder; trg_estate_slags afviser alt andet end NULL og ordlisten';
+  ELSE RAISE; END IF;
+END $verify_godser_fase1$;
+
+-- ===== Godsernes oprydning, fase 1 (#471): relationerne hører_under og sammenlagt_i =====
+-- Triggeren trg_estate_relation_vagt skal ligge med præcis denne form, og ingen relation må bryde reglerne (også ikke en,
+-- der er skrevet uden om triggeren). MAJORAT-listen er den samme som MAJORAT_SLAGS i packages/core/src/estates.ts.
+-- Skriver kun i en transaktion, der rulles tilbage.
+DO $verify_godser_fase1_relation$
+DECLARE v_antal bigint; v_state text; v_msg text; v_g bigint; v_m bigint; v_x bigint;
+  f regprocedure := to_regprocedure('private.validate_estate_relation()');
+BEGIN
+  -- (1) Triggeren: BEFORE INSERT OR UPDATE (uden kolonneliste), pr. række, aktiv, med det brede WHEN.
+  IF f IS NULL OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger t
+        WHERE t.tgrelid = 'public.relation'::regclass AND t.tgname = 'trg_estate_relation_vagt' AND NOT t.tgisinternal
+          AND t.tgenabled = 'O' AND t.tgfoid = f::oid
+          AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
+          AND t.tgattr::text = ''
+          AND t.tgqual IS NOT NULL
+          AND pg_get_triggerdef(t.oid) LIKE $w$% WHEN (((new.subjekt_type = 'estate'::text) OR (new.objekt_type = 'estate'::text) OR (new.rolle = ANY (ARRAY['hører_under'::text, 'sammenlagt_i'::text])))) %$w$) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — trg_estate_relation_vagt mangler eller er ikke BEFORE INSERT OR UPDATE ON relation FOR EACH ROW WHEN (estate-ende eller hører_under/sammenlagt_i) → private.validate_estate_relation()';
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public, pg_temp']
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 WHERE p.oid = f AND a.grantee = 0)
+     OR has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE')
+     OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') AND has_function_privilege('service_role', f, 'EXECUTE')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — validate_estate_relation er ikke DEFINER med fast search_path eller kan kaldes af en klientrolle';
+  END IF;
+
+  -- (2) Data: én optælling pr. regel.
+  SELECT count(*) INTO v_antal FROM public.relation r
+   WHERE r.rolle IN ('hører_under','sammenlagt_i')
+     AND (r.subjekt_type IS DISTINCT FROM 'estate' OR r.objekt_type IS DISTINCT FROM 'estate'
+          OR NOT EXISTS (SELECT 1 FROM public.estate e WHERE e.id = r.subjekt_id)
+          OR NOT EXISTS (SELECT 1 FROM public.estate e WHERE e.id = r.objekt_id));
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % hører_under/sammenlagt_i-relationer har en ende, der ikke er et eksisterende gods', v_antal; END IF;
+  SELECT count(*) INTO v_antal FROM public.relation r
+   WHERE r.rolle IN ('hører_under','sammenlagt_i') AND r.subjekt_type = r.objekt_type AND r.subjekt_id = r.objekt_id;
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % hører_under/sammenlagt_i-relationer peger på sig selv', v_antal; END IF;
+  SELECT count(*) INTO v_antal FROM public.relation r
+   WHERE r.rolle = 'sammenlagt_i'
+     AND EXISTS (SELECT 1 FROM public.estate e WHERE e.slags = 'ikke_gods'
+                    AND ((r.subjekt_type = 'estate' AND r.subjekt_id = e.id) OR (r.objekt_type = 'estate' AND r.objekt_id = e.id)));
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % sammenlagt_i-relationer har en ende, der er markeret »ikke et gods«', v_antal; END IF;
+  SELECT count(*) INTO v_antal FROM public.relation r
+    JOIN public.estate s ON r.subjekt_type = 'estate' AND s.id = r.subjekt_id
+    JOIN public.estate o ON r.objekt_type = 'estate' AND o.id = r.objekt_id
+   WHERE r.rolle = 'hører_under'
+     AND (s.slags IS DISTINCT FROM 'gård' OR o.slags IS NULL OR o.slags NOT IN ('grevskab','baroni','stamhus'));
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % hører_under-relationer er ikke gård → grevskab/baroni/stamhus', v_antal; END IF;
+  SELECT count(*) INTO v_antal FROM (
+    SELECT r.subjekt_id FROM public.relation r WHERE r.rolle = 'sammenlagt_i' AND r.subjekt_type = 'estate'
+     GROUP BY r.subjekt_id HAVING count(*) > 1) x;
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % godser er lagt sammen mere end ét sted', v_antal; END IF;
+  SELECT count(*) INTO v_antal FROM public.relation r
+   WHERE r.rolle = 'sammenlagt_i' AND r.objekt_type = 'estate'
+     AND EXISTS (SELECT 1 FROM public.relation r2 WHERE r2.rolle = 'sammenlagt_i' AND r2.subjekt_type = 'estate'
+                    AND r2.subjekt_id = r.objekt_id AND r2.id <> r.id);
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % sammenlagt_i-relationer danner en kæde (målet er selv sammenlagt)', v_antal; END IF;
+  -- En sammenlagt række har ingen andre relationer end sin egen sammenlagt_i (ingen ejerforhold, billeder, hører_under).
+  SELECT count(*) INTO v_antal FROM public.relation r
+   WHERE r.rolle <> 'sammenlagt_i'
+     AND (EXISTS (SELECT 1 FROM public.relation s WHERE s.rolle = 'sammenlagt_i' AND s.subjekt_type = 'estate'
+                     AND r.subjekt_type = 'estate' AND s.subjekt_id = r.subjekt_id)
+          OR EXISTS (SELECT 1 FROM public.relation s WHERE s.rolle = 'sammenlagt_i' AND s.subjekt_type = 'estate'
+                     AND r.objekt_type = 'estate' AND s.subjekt_id = r.objekt_id));
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % relationer peger på en sammenlagt række', v_antal; END IF;
+
+  -- (3) Adfærd: lovlig hører_under og sammenlagt_i lykkes; kæde og kobling til en sammenlagt række afvises.
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_fase1_g__','gård') RETURNING id INTO v_g;
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_fase1_m__','stamhus') RETURNING id INTO v_m;
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_fase1_x__',NULL) RETURNING id INTO v_x;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_g,'estate',v_m,'hører_under');
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_x,'estate',v_m,'sammenlagt_i');
+  BEGIN
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_m,'estate',v_g,'sammenlagt_i');
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF v_state IS NULL OR strpos(v_msg, 'ESTATE_SAMMENLAGT_KAEDE') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — sammenlagt_i af en række, der er mål for en sammenlægning, blev ikke afvist med ESTATE_SAMMENLAGT_KAEDE';
+  END IF;
+  v_state := NULL; v_msg := NULL;
+  BEGIN
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_g,'estate',v_x,'nabo_til');
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF v_state IS NULL OR strpos(v_msg, 'ESTATE_ER_SAMMENLAGT') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — en kobling til en sammenlagt række blev ikke afvist med ESTATE_ER_SAMMENLAGT';
+  END IF;
+  -- Arten kan ikke ændres, så en eksisterende hører_under bliver ugyldig (trg_estate_slags).
+  v_state := NULL; v_msg := NULL;
+  BEGIN
+    UPDATE public.estate SET slags = 'gård' WHERE id = v_m;
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF v_state IS NULL OR strpos(v_msg, 'ESTATE_HOERER_UNDER_ART') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — et majorat med en gård under sig kunne blive en gård (ESTATE_HOERER_UNDER_ART mangler i trg_estate_slags)';
+  END IF;
+  RAISE EXCEPTION 'ROLLBACK_TEST_OK';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
+    RAISE NOTICE 'OK: godser-fase1 — trg_estate_relation_vagt håndhæver hører_under (gård → majorat) og sammenlagt_i (ingen kæde, ingen kobling til en sammenlagt række); 0 relationer bryder reglerne';
+  ELSE RAISE; END IF;
+END $verify_godser_fase1_relation$;
+
+-- ===== Godsernes oprydning, fase 1 (#471): red_saet_estate, red_flyt_estate_relation, red_sammenlaeg_estate,
+-- red_kopier_ejerforhold og red_hoerer_under =====
+-- Alle fem er DEFINER med fast search_path. Adgangen (kun authenticated, rollegate redaktion) dækkes af red_*-vagten.
+DO $verify_godser_fase1_rpc$
+DECLARE f regprocedure;
+BEGIN
+  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_saet_estate(bigint,text,text)'),
+                           to_regprocedure('public.red_flyt_estate_relation(bigint,bigint)'),
+                           to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'),
+                           to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)'),
+                           to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)')] LOOP
+    IF f IS NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — red_saet_estate(bigint,text,text), red_flyt_estate_relation(bigint,bigint), red_sammenlaeg_estate(bigint,bigint), red_kopier_ejerforhold(bigint,bigint,text) eller red_hoerer_under(bigint,bigint,text,bigint,text) mangler';
+    END IF;
+    IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+       OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
+       OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: godser-fase1 — red_saet_estate, red_flyt_estate_relation, red_sammenlaeg_estate, red_kopier_ejerforhold og red_hoerer_under findes som DEFINER-RPC''er for authenticated';
+END $verify_godser_fase1_rpc$;
+-- END-VERIFY godser-fase1

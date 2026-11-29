@@ -130,6 +130,12 @@ export type EstateRef = { id: string; navn: string; period: string; personId: st
 export type OfficeRef = { label: string; period: string; _y: number; rolle: string | null };
 // period: perioden uden parenteser (stripParen); periodeRaw: bogens tekst, som ejerrækken (byggEjerraekke) tager.
 export type OwnerRef = { personId: string; period: string; periodeRaw: string; _y: number };
+export type EstateDetalje = {
+  id: string; navn: string; slags: string; stedId: string | null;
+  art: string | null; // Gård/Grevskab/Baroni/Stamhus (estateArtEtiket), null hvis ukendt
+  hoererUnder: { id: string; navn: string; periode: string }[]; // gård → majorat
+  omfattede: { id: string; navn: string }[]; // majorat → gårde
+};
 // ejerIds: kanoniske ejer-id'er; ownerCount: antal forskellige af dem (før skærmens omtælling mod modellen).
 export type EstateListEntry = { id: string; navn: string; slags: string; ownerCount: number; ejerIds: string[] };
 
@@ -144,7 +150,8 @@ export type Aux = {
   mediaByObjekt: Record<string, RawMedia[]>; // »estate:12« / »coat_of_arms:3« → billeder (media→objekt, 'afbildet')
   ownersByEstate: Record<string, OwnerRef[]>;
   estateList: EstateListEntry[];
-  estateById: Record<string, { id: string; navn: string; slags: string; stedId: string | null }>;
+  // Nøglet også på sammenlagte id'er (alias til den overlevende, hvis id står i `id`) — #471.
+  estateById: Record<string, EstateDetalje>;
   kildeListe: { id: string; titel: string; slags: string; udgave: string }[];
   orgListe: { id: string; navn: string; slags: string }[];
   medieListe: {
