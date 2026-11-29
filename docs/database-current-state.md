@@ -529,6 +529,19 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 61. Køn for de 22 levende ingifte — DATA i prod (2026-11-29)
+
+**Grundlag:** §59's redaktørliste (levende blev bevidst udeladt af ægteskabsreglen). Udløst af en levende ingift kvinde,
+hvis statuslinje manglede »gift …«, fordi gift-delen kræver `koen = 'kvinde'` (`packages/core/src/statuslinje.ts`).
+Projektejeren gennemså forslagslisten (privat, `~/.private/navnevisning/koen-levende-forslag.tsv`) og sagde ja. Alle 22
+entydige: én ægtefælle, som har køn.
+
+- **Backup:** `~/.private/navnevisning/daa-prod-pre-koen-levende-20261129204252.dump` (21 MB, 0 fejllinjer).
+- **Ændringssæt 4867** via `red_set_koen` (MCP, én transaktion med vagt: tomt køn, levende, reglen giver samme køn):
+  14 kvinde, 8 mand; 22 change_events. Tomt køn i alt nu 23 (21 uden ægtefælle, 2 med ægtefælle uden køn).
+- **Efter:** anon ser 0 levende.
+- **Fortryd:** `red_fortryd_change_set(4867)`.
+
 ## 60. Titel ud af navnet — DATA i prod (2026-11-29)
 
 **Grundlag:** PR #521, spec `docs/superpowers/specs/2026-11-28-titel-ud-af-navn-design.md`, `docs/decisions.md`
