@@ -21,7 +21,9 @@ export function PersonPicker({
   onPick: (id: string) => void;
   // Genveje over søgningen, mens feltet er tomt (stamtræets »Start fra«). Med forslag åbner tastaturet ikke af sig selv,
   // ellers dækker det genvejene.
-  forslag?: { id: string; etiket: string; undertekst?: string }[];
+  // `gruppe`: forslag i træk med samme gruppe står som én blok med gruppens navn én gang og valgene side om side
+  // (fx en linje: ▲ Stamfader · ▼ Yngste).
+  forslag?: { id: string; etiket: string; undertekst?: string; gruppe?: string }[];
 }) {
   const model = useStore((s) => s.model);
   const [query, setQuery] = useState('');
@@ -68,11 +70,18 @@ export function PersonPicker({
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={forslag?.length && !query.trim() ? (
               <View style={styles.forslag}>
-                {forslag.map((f) => (
-                  <Pressable key={`${f.etiket}:${f.id}`} style={styles.forslagRaekke} onPress={() => onPick(f.id)} accessibilityRole="button">
-                    <BtnLabel size={13} color={Colors.bordeaux}>{f.etiket}</BtnLabel>
-                    {f.undertekst ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 2 }}>{f.undertekst}</Mono> : null}
-                  </Pressable>
+                {grupperForslag(forslag).map((g, gi) => (
+                  <View key={`${g.gruppe ?? ''}:${gi}`} style={g.gruppe ? styles.forslagGruppe : undefined}>
+                    {g.gruppe ? <Mono size={9} color={Colors.goldInk} style={styles.forslagGruppeNavn}>{g.gruppe}</Mono> : null}
+                    <View style={g.gruppe ? styles.forslagValg : undefined}>
+                      {g.valg.map((f) => (
+                        <Pressable key={`${f.etiket}:${f.id}`} style={g.gruppe ? styles.forslagKort : styles.forslagRaekke} onPress={() => onPick(f.id)} accessibilityRole="button">
+                          <BtnLabel size={13} color={Colors.bordeaux}>{f.etiket}</BtnLabel>
+                          {f.undertekst ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 2 }} numberOfLines={2}>{f.undertekst}</Mono> : null}
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
                 ))}
               </View>
             ) : null}
@@ -100,6 +109,18 @@ export function PersonPicker({
   );
 }
 
+type Forslag = { id: string; etiket: string; undertekst?: string; gruppe?: string };
+// Forslag i træk med samme gruppe samles; uden gruppe står hvert forslag for sig.
+function grupperForslag(liste: Forslag[]): { gruppe?: string; valg: Forslag[] }[] {
+  const ud: { gruppe?: string; valg: Forslag[] }[] = [];
+  for (const f of liste) {
+    const sidste = ud[ud.length - 1];
+    if (f.gruppe && sidste?.gruppe === f.gruppe) sidste.valg.push(f);
+    else ud.push({ gruppe: f.gruppe, valg: [f] });
+  }
+  return ud;
+}
+
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(20,17,13,0.4)', justifyContent: 'flex-end' },
   sheet: {
@@ -113,6 +134,10 @@ const styles = StyleSheet.create({
   },
   forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
   forslagRaekke: { paddingVertical: 10 },
+  forslagGruppe: { marginBottom: 10 },
+  forslagGruppeNavn: { letterSpacing: 9 * 0.12, textTransform: 'uppercase', marginBottom: 5 },
+  forslagValg: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  forslagKort: { flexGrow: 1, flexBasis: '45%', backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.medium, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   input: {
     backgroundColor: Colors.surfaceRaised,

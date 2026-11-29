@@ -41,20 +41,20 @@ export default function TreeScreen() {
   const [skiftAaben, setSkiftAaben] = useState(false);
   const forslag = useMemo(() => {
     if (!model) return [];
-    const ud: { id: string; etiket: string; undertekst?: string }[] = [];
+    const ud: { id: string; etiket: string; undertekst?: string; gruppe?: string }[] = [];
     const navn = (id: string) => model.byId[id]?.name ?? '';
     // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
     // … og under hver: linjens yngste (senest fødte, man må se) — start i toppen eller bunden af linjen.
     const faedre = linjernesStamfaedre(model);
     const yngste = linjernesYngste(model);
     faedre.forEach((f) => {
-      ud.push({ id: f.id, etiket: `▲ ${f.linje}`, undertekst: navn(f.id) });
+      ud.push({ gruppe: f.linje, id: f.id, etiket: '▲ Stamfader', undertekst: navn(f.id) });
       const y = yngste[f.noegle];
-      if (y && y !== f.id) ud.push({ id: y, etiket: '▼ yngste i linjen', undertekst: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` });
+      if (y && y !== f.id) ud.push({ gruppe: f.linje, id: y, etiket: '▼ Yngste', undertekst: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` });
     });
     if (!faedre.length && rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
     if (meId && model.byId[meId]) ud.push({ id: meId, etiket: '★ Mig', undertekst: navn(meId) });
-    synligeSenestSet(senestSet, model).forEach((id) => ud.push({ id, etiket: `↺ ${navn(id)}`, undertekst: 'Senest set' }));
+    synligeSenestSet(senestSet, model).forEach((id) => ud.push({ gruppe: 'Senest set', id, etiket: navn(id), undertekst: model.byId[id]?.years || undefined }));
     return ud;
   }, [model, rootId, meId, senestSet]);
 
@@ -228,9 +228,6 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
 
   return (
     <View style={{ flex: 1, paddingTop: 8 }}>
-      <Mono size={9.5} color={Colors.inkMuted} style={{ paddingHorizontal: 16, paddingBottom: 4, letterSpacing: 9.5 * 0.12, textTransform: 'uppercase' }}>
-        ◂ aner · fokus · efterkommere ▸
-      </Mono>
       <ScrollView
         ref={scrollRef}
         horizontal

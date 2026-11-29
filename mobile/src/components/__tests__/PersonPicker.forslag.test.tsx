@@ -28,3 +28,14 @@ test('uden forslag åbner tastaturet straks som før; med forslag gør det ikke'
   const med = render(<PersonPicker visible title="Start fra" onClose={() => {}} onPick={() => {}} forslag={forslag} />);
   expect(med.getByPlaceholderText('Søg navn…').props.autoFocus).toBe(false);
 });
+
+test('forslag med samme gruppe står som én blok med gruppens navn én gang', () => {
+  const onPick = jest.fn();
+  const v = render(<PersonPicker visible title="Start fra" onClose={() => {}} onPick={onPick} forslag={[
+    { gruppe: 'Den holstenske linje', id: '1', etiket: '▲ Stamfader', undertekst: 'Anna Testesen' },
+    { gruppe: 'Den holstenske linje', id: '2', etiket: '▼ Yngste', undertekst: 'Bent Prøvesen' },
+  ]} />);
+  expect(v.getAllByText('Den holstenske linje')).toHaveLength(1);
+  fireEvent.press(v.getByText('▼ Yngste'));
+  expect(onPick).toHaveBeenCalledWith('2');
+});

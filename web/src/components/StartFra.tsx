@@ -28,14 +28,18 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
   }, [aaben]);
   const navn = (id: string) => model.byId[id]?.name ?? '';
   // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
-  // … og under hver: linjens yngste (senest fødte, man må se), så man kan starte i toppen eller bunden af linjen.
+  // … og i samme blok: linjens yngste (senest fødte, man må se), så man kan starte i toppen eller bunden af linjen.
   const yngste = linjernesYngste(model);
-  const genveje: { id: string; etiket: string; under: string }[] = linjernesStamfaedre(model).flatMap((f) => {
+  const aarTekst = (id: string) => (model.byId[id]?.years ? ` · ${model.byId[id].years}` : '');
+  const linjer = linjernesStamfaedre(model).map((f) => {
     const y = yngste[f.noegle];
-    const top = { id: f.id, etiket: `▲ ${f.linje}`, under: navn(f.id) };
-    return y && y !== f.id ? [top, { id: y, etiket: '▼ yngste i linjen', under: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` }] : [top];
+    return { linje: f.linje, valg: [
+      { id: f.id, etiket: '▲ Stamfader', under: navn(f.id) },
+      ...(y && y !== f.id ? [{ id: y, etiket: '▼ Yngste', under: `${navn(y)}${aarTekst(y)}` }] : []),
+    ] };
   });
-  const rod = genveje.length ? null : slaegtensStamfader(model);
+  const genveje: { id: string; etiket: string; under: string }[] = [];
+  const rod = linjer.length ? null : slaegtensStamfader(model);
   if (rod) genveje.push({ id: rod, etiket: '▲ Slægtens stamfader', under: navn(rod) });
   if (meId && model.byId[meId]) genveje.push({ id: meId, etiket: '★ Mig', under: navn(meId) });
   const senest = synligeSenestSet(senestSet, model);
@@ -50,8 +54,22 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
         style={{ background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Skift ▾</button>
       {aaben && (
         <div data-overlay role="dialog" aria-label="Start fra"
-          style={{ position: 'absolute', top: '100%', left: 0, zIndex: 30, width: 300, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, boxShadow: shadow.popover, padding: 10 }}>
+          style={{ position: 'absolute', top: '100%', left: 0, zIndex: 30, width: 340, maxHeight: '70vh', overflowY: 'auto', background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, boxShadow: shadow.popover, padding: 10 }}>
           <button type="button" style={{ ...knap, fontWeight: 600, color: T.bordeaux }} onClick={() => { setAaben(false); onSoeg(); }}>Søg efter en person…</button>
+          {linjer.map((l) => (
+            <div key={l.linje} role="group" aria-label={l.linje} style={{ padding: '6px 4px 8px' }}>
+              <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.1em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 5 }}>{l.linje}</div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {l.valg.map((v) => (
+                  <button key={v.etiket} type="button" onClick={() => vaelg(v.id)}
+                    style={{ ...knap, flex: 1, width: 'auto', padding: '7px 9px', border: `1px solid ${T.line}`, borderRadius: 8, background: T.surfaceGround }}>
+                    <span style={{ fontWeight: 600, color: T.bordeaux }}>{v.etiket}</span>
+                    <span style={{ display: 'block', fontSize: 12, color: T.inkMuted }}>{v.under}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
           {genveje.map((g) => (
             <button key={`${g.etiket}:${g.id}`} type="button" style={knap} onClick={() => vaelg(g.id)}>
               <span style={{ fontWeight: 600, color: T.bordeaux }}>{g.etiket}</span>

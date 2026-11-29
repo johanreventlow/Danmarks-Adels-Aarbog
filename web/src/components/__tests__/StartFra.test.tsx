@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // »Start fra« (plan 2026-11-29-stamtrae-fokus, Task 5). Opdigtede personer.
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 import { StartFra } from '../StartFra';
@@ -69,21 +69,22 @@ test('klik uden for valget lukker det', () => {
   expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
 });
 
-test('med linjer: én genvej pr. linjes stamfader, ingen fælles stamfar', () => {
+test('med linjer: én blok pr. linje med navnet én gang, ingen fælles stamfar', () => {
   const medLinjer = { ...model, lineage: { byPerson: {}, navn: {}, list: [{ linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId: '2', navn: 'Første linje' }] } };
   vis({ model: medLinjer as typeof model });
   fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
-  expect(screen.getByText('▲ Første linje')).toBeTruthy();
+  const blok = screen.getByRole('group', { name: 'Første linje' });
+  expect(within(blok).getByRole('button', { name: /▲ Stamfader/ }).textContent).toContain('Bo Barn');
   expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
 });
 
-test('linjens yngste står under linjens stamfader', () => {
+test('linjens yngste står i samme blok som linjens stamfader', () => {
   const L = 'slaegt:1:lineage:1:scheme:canonical';
   const m2 = buildModel({ persons: [{ ...P('1', 'Ada Rod'), born: 1500 }, { ...P('2', 'Bo Barn'), born: 1900 }], unions: [], parentChild: [{ child: '2', parent: '1', union: 'u1' }] });
-  vis({ model: { ...m2, lineage: { byPerson: { '1': [L], '2': [L] }, navn: {}, list: [{ linje: L, count: 2, headId: '1', navn: 'Første linje' }] } } as typeof model });
+  const { p } = vis({ model: { ...m2, lineage: { byPerson: { '1': [L], '2': [L] }, navn: {}, list: [{ linje: L, count: 2, headId: '1', navn: 'Første linje' }] } } as typeof model });
   fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
-  const knapper = screen.getAllByRole('button').map((b) => b.textContent ?? '');
-  const i = knapper.findIndex((t) => t.includes('▲ Første linje'));
-  expect(knapper[i + 1]).toContain('▼ yngste i linjen');
-  expect(knapper[i + 1]).toContain('Bo Barn');
+  const blok = screen.getByRole('group', { name: 'Første linje' });
+  expect(within(blok).getByRole('button', { name: /▲ Stamfader/ }).textContent).toContain('Ada Rod');
+  fireEvent.click(within(blok).getByRole('button', { name: /▼ Yngste/ }));
+  expect(p.onVaelg).toHaveBeenCalledWith('2');
 });
