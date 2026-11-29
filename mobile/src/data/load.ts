@@ -8,7 +8,7 @@ import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
 import {
   boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
-  mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, erIkkeGods, EMPTY_GEO,
+  mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
   byggLinjeAdelsnavne, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
   type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
@@ -493,7 +493,8 @@ export async function loadFromSupabase(opts?: {
     ]);
     // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som web.
     return buildGeo(
-      { facts, estates: estates.filter((e) => !erIkkeGods(e.slags)), places, persons: db.persons, unions: db.unions },
+      // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som web).
+      { facts, estates: godserPaaKortet(estates, await godsRelP), places, persons: db.persons, unions: db.unions },
       collapsed.canonicalIdById,
     );
   };

@@ -2,7 +2,7 @@
 // → buildModel. Lean udgave af mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder
 // behøver — ikke Aux/godser/våben). Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import { supabase } from '../supabase';
-import { aarSpaend, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, oploesRelativDato, parseYear, getAll, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, erIkkeGods } from '@daa/core';
+import { aarSpaend, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, oploesRelativDato, parseYear, getAll, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
 import { byggLinjeRaekker } from './linjeRaekker';
@@ -179,13 +179,19 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
       // fakta. Alt tolerant (tomt = ingen kortpunkter). place.not('lat',...) → 0 rækker/ét
       // round-trip før berigelse; .order('id') giver stabil paginering når place >1000 rækker
       // (tng_places ~6.788) efter berigelse.
-      const [places, facts] = await Promise.all([
+      const [places, facts, godsRelationer] = await Promise.all([
         getAll<RawPlace>(() => supabase.from('place').select('id,navn,lat,lon').not('lat', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
         getAll<RawFact>(() => supabase.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
+        // Sammenlagte godser (#471) får ingen nål; samme filtrerede opslag som fetchEstates. Pynt-lag: en fejl giver
+        // kun »ikke et gods« udeladt (som før #471), aldrig et tomt kort.
+        getAll<{ subjekt_id: number; rolle: string | null }>(() => supabase.from('relation').select('subjekt_id,rolle')
+          .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').eq('rolle', 'sammenlagt_i').order('id'))
+          .catch((e) => { console.warn('[loadModel] gods→gods-relationer utilgængelige — sammenlagte godser kan få en nål:', e); return [] as { subjekt_id: number; rolle: string | null }[]; }),
       ]);
       // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som mobile.
       return buildGeo(
-        { facts, estates: estates.filter((e) => !erIkkeGods(e.slags)), places, persons: collapsed.db.persons, unions: collapsed.db.unions },
+        // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som mobilen).
+        { facts, estates: godserPaaKortet(estates, godsRelationer), places, persons: collapsed.db.persons, unions: collapsed.db.unions },
         collapsed.canonicalIdById,
       );
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ESTATE_SLAGS, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateKanonisk } from '../estates';
+import { ESTATE_SLAGS, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateKanonisk, godserPaaKortet } from '../estates';
 
 describe('estates', () => {
   it('ESTATE_SLAGS er præcis de fem koder', () => {
@@ -32,5 +32,19 @@ describe('estates', () => {
     expect(estateKanonisk('a', new Map([['a', 'b'], ['b', 'a']]))).toBe('b');
     const kaede = new Map(Array.from({ length: 30 }, (_, i) => [`k${i}`, `k${i + 1}`] as [string, string]));
     expect(estateKanonisk('k0', kaede)).toBe('k10');
+  });
+  it('godserPaaKortet udelader »ikke et gods« og sammenlagte rækker (de beholder deres sted_id), ikke hører under', () => {
+    const estates = [
+      { id: 5, slags: 'gård', sted_id: 1 },
+      { id: 405, slags: null, sted_id: 1 }, // lagt sammen i 5
+      { id: 7, slags: 'grevskab', sted_id: 2 },
+      { id: 9, slags: 'ikke_gods', sted_id: 3 },
+    ];
+    const rels = [
+      { subjekt_id: 405, objekt_id: 5, rolle: 'sammenlagt_i' },
+      { subjekt_id: 5, objekt_id: 7, rolle: 'hører_under' },
+    ];
+    expect(godserPaaKortet(estates, rels).map((e) => e.id)).toEqual([5, 7]);
+    expect(godserPaaKortet(estates, []).map((e) => e.id)).toEqual([5, 405, 7]);
   });
 });

@@ -35,3 +35,14 @@ export function estateKanonisk(id: string, sammenlagt: ReadonlyMap<string, strin
   }
   return nu;
 }
+
+// Godserne, der får en nål på kortene (web + mobil): ikke »ikke et gods«, og ikke en sammenlagt række — den beholder
+// sit sted_id i databasen, men ejere og billeder er flyttet til den overlevende, så en nål ville vise en dublet (#471).
+// Uden gods→gods-relationerne (fejlet pynt-lag) udelades kun »ikke et gods«.
+export function godserPaaKortet<E extends { id: number | string; slags?: string | null }>(
+  estates: readonly E[],
+  godsRelationer: readonly { subjekt_id: number | string; rolle?: string | null }[],
+): E[] {
+  const sammenlagt = new Set(godsRelationer.filter((r) => r.rolle === 'sammenlagt_i').map((r) => String(r.subjekt_id)));
+  return estates.filter((e) => !erIkkeGods(e.slags) && !sammenlagt.has(String(e.id)));
+}
