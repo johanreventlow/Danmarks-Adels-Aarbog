@@ -29,7 +29,9 @@ export function antalEjere(ejerIds: readonly string[], model: Model): number {
 
 // Ejere, læseren ikke kan se (ikke i modellen: skjult af adgangsregler eller uden for de indlagte data), udelades
 // — et id eller et tal ville røbe, at de findes. Samme person med samme periodetekst er én række; samme person med
-// forskellige perioder er flere. Rækker uden årstal (ingen periode, eller en tekst uden år) står for sig til sidst.
+// forskellige perioder er flere. Rækker uden årstal (ingen periode, eller en tekst uden år) står for sig til sidst —
+// undtagen en TOM række for en ejer, der allerede står med årstal: den gentager blot en ejer, læseren har set (typisk
+// fra en anden udgave; telefontest 29/11). En udateret række med bogens tekst (»Bredenberg S.«) står altid.
 export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejerraekke {
   const set = new Set<string>();
   const alle: (EjerRaekke & { born: number | null })[] = [];
@@ -45,8 +47,9 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
   const efterFoedsel = (a: { born: number | null; navn: string }, b: { born: number | null; navn: string }) =>
     (a.born ?? 99999) - (b.born ?? 99999) || compareDanish(a.navn, b.navn);
   const ud = ({ born: _b, ...r }: EjerRaekke & { born: number | null }): EjerRaekke => r;
+  const medAar = new Set(alle.filter((r) => r.aar != null).map((r) => r.personId));
   return {
     raekker: alle.filter((r) => r.aar != null).sort((a, b) => a.aar! - b.aar! || efterFoedsel(a, b)).map(ud),
-    udenAar: alle.filter((r) => r.aar == null).sort(efterFoedsel).map(ud),
+    udenAar: alle.filter((r) => r.aar == null && !(r.periode === '' && medAar.has(r.personId))).sort(efterFoedsel).map(ud),
   };
 }
