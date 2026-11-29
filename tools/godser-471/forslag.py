@@ -1639,7 +1639,8 @@ def _fordel_html(f, g) -> str:
         n = f.raekker[m]["navn"] or ""
         raekker.append(
             f"<div class=frad data-r=\"{m}\" data-flyt=\"{1 if m in g.flytbare else 0}\" "
-            f"data-uden=\"{1 if not f.ejer_pr_gods.get(m) else 0}\" data-navn=\"{_e(n)}\">"
+            f"data-uden=\"{1 if not f.ejer_pr_gods.get(m) else 0}\" data-navn=\"{_e(n)}\" "
+            f"data-med=\"{_e(', '.join(kd['del'] for kd in g.kopidele if kd['raekke'] == m))}\">"
             f"<span>række {m} »{_e(n)}«{' (bliver stående)' if ov else ''}</span>"
             f"<select class=f-type{' disabled' if ov else ''} aria-label=\"Hvor hører rækken til\">"
             f"<option value=her>denne gruppes side</option><option value=anden>en anden gruppe</option>"
@@ -2518,7 +2519,12 @@ JS = r"""
             r.querySelector(".f-navn").classList.toggle("skjul", t !== "ny");
             r.querySelector(".f-slags").classList.toggle("skjul", t !== "ny");
             var mm = delMaal(r.querySelector(".f-maal").value);
-            r.querySelector(".f-info").textContent = t === "anden" && mm.charAt(0) === "G" && mm !== "?" ? "→ gruppe " + mm.slice(1) + " »" + GNAVN[mm] + "«" : "";
+            var info = t === "anden" && mm.charAt(0) === "G" && mm !== "?" ? "→ gruppe " + mm.slice(1) + " »" + GNAVN[mm] + "«" : "";
+            var med = r.getAttribute("data-med");
+            if (med && t !== "her") info += (info ? " · " : "") + "Række " + r.getAttribute("data-r") + " nævner »med " + med +
+              "« — når den sendes væk herfra, laves kopien til " + med + " ikke. Vil du have kopien, så lad rækken blive på " +
+              "gruppens side, eller giv den en kopi i den gruppe, den sendes til.";
+            r.querySelector(".f-info").textContent = info;
           });
           visFejl(ff.querySelector("[data-fordelfejl]"), fordelFejl(id));
         }

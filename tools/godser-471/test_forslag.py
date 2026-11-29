@@ -1649,3 +1649,10 @@ def test_fordel_raekke_sendt_vaek_giver_ingen_kopi():
     assert fa["kopier"] == [[7500, 316, "Lundsgaard med Filipsborg"]]
     html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
     assert "class=k-valg" in html and "— vælg —" in html
+
+
+def test_fordel_siger_til_naar_med_kopien_udelades():
+    f = forslag.byg_forslag(data([(5, "Wittenberg", 3), (64, "Wittenberg med Tresdorf"), (6, "Tresdorf")]))
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert re.search(r'class=frad data-r="64"[^>]*data-med="Tresdorf"', html)
+    assert "laves kopien til " in forslag.JS
