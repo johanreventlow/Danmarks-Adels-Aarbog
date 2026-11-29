@@ -202,6 +202,12 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
 
 - **G189 Lundsgaard:** 1939 skriver »forpagtet 1700«, mens 2018-20 har en ejer fra 1700. Forpagtning eller eje må
   afgøres ud fra bogens tekst, når parentesen flyttes til ejerforholdet.
+- **G188 Lundegaard (projektejeren 2026-11-29):** »Lundegaard« (Branderslev S., Lolland Sønder H.) er det rigtige
+  navn; 1939's »Lundsgaard (1736)« (række 346) er samme ejendom og lægges ind i Lundegaard. Gården blev senere omdøbt til
+  **Christiansdal** (Baroniet Christiansdal, oprettet 1743) — gem »Christiansdal« som senere navn (fase 3, navneformer)
+  og overvej »hører under« Baroniet Christiansdal fra 1743, når baroniet får en række.
+- **Embeder og forleninger** (høvedsmand, lensmand, foged, forlenet, pant …) markeres »ikke et gods« i fase 1; fase 2
+  laver ejerforholdene om til embeder/forleninger.
 
 ## Til Task 10 (R): planens form
 
@@ -213,7 +219,7 @@ tomme. Typerne er faste:
   `opret` (enten `"ny:G48:Aalstrup"` pr. gruppe, `"ny:H4:Vallø"` pr. H-spørgsmål eller `"ny:Aalstrup"`, når et
   N-spørgsmål er besvaret ja);
 - `gruppe` er et heltal (gruppenummer) eller en streng (`"S3"`, `"H2"`);
-- `slags` er en af `gård`, `grevskab`, `baroni`, `stamhus` eller `null`;
+- `slags` er en af `gård`, `grevskab`, `baroni`, `stamhus`, `ikke_gods` eller `null`;
 - `periode` er en streng eller `null`; `source` er et kilde-id.
 
 `grundlag` rummer sha256 af forslaget og af svarfilens bytes.
