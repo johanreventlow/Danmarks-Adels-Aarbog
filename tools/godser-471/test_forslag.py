@@ -1463,3 +1463,22 @@ def test_bart_navn_mod_navn_med_sted_er_konflikt_i_regel_og_fletning():
         _flet(f, _alle_aabne(f, p, **v))
     v[f"G{g115.nr}"] = dict(fordel, navn="Gottesgabe (Lolland)")
     assert forslag.konflikter(forslag.konfliktdata(p), v) == []
+
+
+def test_modstridende_svar_forklares_med_spoergsmaal_og_rettelse():
+    f = forslag.byg_forslag(_gottesgabe())
+    g115, g116 = gruppe_med(f, 90), gruppe_med(f, 322)
+    p = f.plan("db", KH)
+    s_id = next(pid for pid, x in p["poster"].items() if x["type"] == "S" and f"G{g116.nr}" in x["grupper"])
+    assert p["poster"][s_id]["grupper"][0] == f"G{g115.nr}"
+    fordel = {"svar": "fordel", "raekker": {"90": {"maal": "her"}, "334": {"maal": "her"}, "348": {"maal": "her"},
+                                            "120": {"maal": f"G{g116.nr}"}}}
+    with pytest.raises(forslag.FletFejl) as e:
+        _flet(f, _alle_aabne(f, p, **{s_id: "ja", f"G{g115.nr}": fordel}))
+    t = " ".join(e.value.fejl)
+    assert (f"{s_id} er besvaret »ja«, så gruppe {g116.nr} lægges ind i gruppe {g115.nr} — du kan ikke samtidig sende "
+            f"række 120 til gruppe {g116.nr}. Svar »nej« i {s_id}") in t
+    js = forslag.JS
+    assert "function afgjortTekst(" in js and "function sFejl(" in js and "function visFejl(" in js
+    html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
+    assert f'data-sfejl="{s_id}"' in html

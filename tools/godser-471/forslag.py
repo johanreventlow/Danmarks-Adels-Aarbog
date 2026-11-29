@@ -1666,7 +1666,8 @@ def _spoergsmaal_html(f, q, kilder: dict) -> str:
           f"data-soeg=\"{_e(soeg)}\" data-valghash=\"{valg_hash(q)}\"><h3><span class=nr>{_e(pid)}</span>{_e(q.tekst)} "
           f"<span class=vaelg>Du skal vælge</span></h3>",
           f"<p class=muted>Grupper: {', '.join(f'<a href=#G{n}>{n}</a>' for n in q.grupper)}</p>",
-          _raekker_html(f, q.medlemmer, None), _flag_html([], q.info), _valg_html(pid, q, None, "Dit svar")]
+          _raekker_html(f, q.medlemmer, None), _flag_html([], q.info), _valg_html(pid, q, None, "Dit svar"),
+          f"<div class=fejl data-sfejl=\"{_e(pid)}\"></div>"]
     if pid.startswith("H"):
         hu = (q.alternativer["ja"].ops["hoerer_under"] or [{}])[0]
         valgt_kilde = hu.get("source")
@@ -1909,16 +1910,17 @@ JS = r"""
     if (n) ud.navn = n;
     return ud;
   }
+  function raekkeListe(ms) { return ms.length === 1 ? "række " + ms[0] : "rækkerne " + ms.slice(0, -1).join(", ") + " og " + ms[ms.length - 1]; }
   function fordelFejl(id) {
-    var f = [], v = fordelSvar(id);
+    var f = [], v = fordelSvar(id), afgPr = {}, ikkePr = {};
     fordelRaekker(id).forEach(function (r) {
       var m = r.getAttribute("data-r"), o = v.raekker[m], ov = r.querySelector(".f-type").disabled;
       if (!ov && (o.maal === "her" || o.maal.charAt(0) === "G" || o.maal === "?") && r.getAttribute("data-flyt") !== "1")
         f.push("række " + m + " har slettede ejerforhold i historikken og kan ikke lægges sammen væk");
       if (o.maal === "?" || o.maal === "ny" && r.querySelector(".f-type").value === "anden") f.push("række " + m + ": vælg en gruppe");
       if (o.maal === id) f.push("række " + m + ": vælg »denne gruppes side« i stedet");
-      if (o.maal.charAt(0) === "G" && har(AFG, o.maal)) f.push("række " + m + ": " + o.maal + " lægges ind i " + AFG[o.maal][1]);
-      if (o.maal.charAt(0) === "G" && o.maal !== "?" && erIkke(o.maal)) f.push("række " + m + ": " + o.maal + " er markeret »ikke et gods«");
+      if (o.maal.charAt(0) === "G" && har(AFG, o.maal)) (afgPr[o.maal] = afgPr[o.maal] || []).push(m);
+      if (o.maal.charAt(0) === "G" && o.maal !== "?" && erIkke(o.maal)) (ikkePr[o.maal] = ikkePr[o.maal] || []).push(m);
       if (o.maal === "ny") {
         var nf = navnFejlJS(o.navn);
         if (nf) f.push("række " + m + ": " + nf);
@@ -1926,8 +1928,34 @@ JS = r"""
           f.push("række " + m + ": har ingen ejerforhold — behold navnet »" + r.getAttribute("data-navn") + "«");
       }
     });
+    Object.keys(afgPr).forEach(function (g) { f.push(afgjortTekst(g, raekkeListe(afgPr[g]))); });
+    Object.keys(ikkePr).forEach(function (g) { f.push(ikkeTekst(g, raekkeListe(ikkePr[g]))); });
     var ef = egetFejl(id); if (ef) f.push(ef);
     return f;
+  }
+  // Spejlbesked i S-kortet: »ja« her strider mod et svar i en af gruppernes kort.
+  function sFejl(sid) {
+    var v = valgt(sid), ud = [];
+    if (v !== "ja" && v !== "delvis") return ud;
+    var x = KD.poster[sid], gl = v === "ja" ? x.grupper : x.grupper.filter(function (g) { return delvisValgt(sid).indexOf(g) >= 0; });
+    gl.slice(1).forEach(function (g) {
+      var vg = valgt(g);
+      if (vg === "fordel") ud.push("»ja« her lægger " + gr(g) + " ind i " + gr(gl[0]) + ", men " + gr(g) + " har fået rækkerne fordelt (»Fordel«). Svar »nej« her, eller vælg et andet valg i " + gr(g) + ".");
+      if (vg === "ikke") ud.push("»ja« her siger, at " + gr(g) + " er samme gods, men " + gr(g) + " er markeret »ikke et gods«. Svar »nej« her, eller fjern »ikke et gods« i " + gr(g) + ".");
+      if (vg === "samme" && sammeMaal(g) !== gl[0]) ud.push("»ja« her lægger " + gr(g) + " ind i " + gr(gl[0]) + ", men " + gr(g) + " er valgt »Samme gods som " + gr(sammeMaal(g)) + "«. Svar »nej« her, eller ret »Samme gods« i " + gr(g) + ".");
+      // Andre kort, der sender rækker/dele til en gruppe, som »ja« her lægger væk.
+      beslut.forEach(function (k) {
+        var hv = valgt(k.id), ms = [];
+        if (k.id === g) return;
+        if (hv === "fordel") { var fs = fordelSvar(k.id); Object.keys(fs.raekker).forEach(function (m) { if (fs.raekker[m].maal === g) ms.push(m); }); }
+        if (hv === "samme" && sammeMaal(k.id) === g) ms.push("alle");
+        if (hv === "del") delListe(k.id).forEach(function (d, i) { if (d.maal === g) ms.push("del " + (i + 1)); });
+        if (ms.length) ud.push("»ja« her lægger " + gr(g) + " ind i " + gr(gl[0]) + ", men " + gr(k.id) + " sender " +
+          (ms[0] === "alle" ? "alle sine rækker" : /^del/.test(ms[0]) ? ms.join(" og ") : raekkeListe(ms)) + " til " + gr(g) +
+          ". Svar »nej« her, eller ret valget i " + gr(k.id) + ".");
+      });
+    });
+    return ud;
   }
   function sideRegion(gid) {
     var k = document.getElementById(gid), raekker = [];
@@ -1993,8 +2021,8 @@ JS = r"""
       else if (/[(),\[]|\s(ved|i|på)\s[A-ZÆØÅÄÖÜ]|^til\s/.test(x.navn)) f.push("del " + (i + 1) + ": kun godsets eget navn");
       if (x.maal === "?") f.push("del " + (i + 1) + ": ukendt gruppe");
       if (x.maal === id) f.push("del " + (i + 1) + ": kan ikke pege på gruppen selv");
-      if (x.maal !== "ny" && x.maal !== "?" && erIkke(x.maal)) f.push("del " + (i + 1) + ": " + x.maal + " er markeret »ikke et gods«");
-      if (x.maal !== "ny" && har(AFG, x.maal)) f.push("del " + (i + 1) + ": " + x.maal + " lægges ind i " + AFG[x.maal][1] + " — peg på den");
+      if (x.maal !== "ny" && x.maal !== "?" && erIkke(x.maal)) f.push(ikkeTekst(x.maal, "del " + (i + 1)));
+      if (x.maal !== "ny" && har(AFG, x.maal)) f.push(afgjortTekst(x.maal, "del " + (i + 1)));
     });
     var kk = document.getElementById(id), ue = kk && kk.getAttribute("data-uden-ejer");
     if (ue && d.length && d[0].maal === "ny" && d[0].navn && d[0].navn !== ue)
@@ -2005,14 +2033,39 @@ JS = r"""
   }
   function delGyldig(id) { return delFejl(id).length === 0; }
   function erIkke(gid) { return valgt(gid) === "ikke"; }
+  function gr(g) { return /^G\d+$/.test(g) ? "gruppe " + g.slice(1) : g; }
+  // Samme ordlyd som tekst_afgjort_maal() i forslag.py.
+  function afgjortTekst(maal, hvad) {
+    var a = AFG[maal];
+    return a[0] + " er besvaret »ja«, så " + gr(maal) + " lægges ind i " + gr(a[1]) + " — du kan ikke samtidig sende " +
+      hvad + " til " + gr(maal) + ". Svar »nej« i " + a[0] + ", eller peg på et andet mål (fx " + gr(a[1]) + ").";
+  }
+  function ikkeTekst(maal, hvad) {
+    return gr(maal) + " er markeret »ikke et gods«, så " + hvad + " kan ikke sendes dertil. Fjern »ikke et gods« i " +
+      gr(maal) + ", eller peg på et andet mål.";
+  }
+  // Fejltekster med links: »S20«, »gruppe 116« osv. bliver til hop.
+  function visFejl(el, liste) {
+    el.textContent = "";
+    liste.forEach(function (t, i) {
+      if (i) el.appendChild(document.createElement("br"));
+      String(t).split(/(\b[SHN]\d+\b|\bgruppe \d+\b)/).forEach(function (d) {
+        var m = /^([SHN]\d+)$/.exec(d) || /^gruppe (\d+)$/.exec(d);
+        if (m && d) {
+          var a = document.createElement("a");
+          a.href = "#" + (/^gruppe/.test(d) ? "G" + m[1] : m[1]); a.textContent = d; el.appendChild(a);
+        } else if (d) el.appendChild(document.createTextNode(d));
+      });
+    });
+  }
   function sammeMaal(id) { var k = document.getElementById(id), i = k && k.querySelector(".s-maal"); return delMaal(i ? i.value : ""); }
   function sammeFejl(id) {
     var m = sammeMaal(id);
     if (m === "ny" ) return ["vælg en gruppe"];
     if (m === "?") return ["ukendt gruppe"];
     if (m === id) return ["en gruppe kan ikke lægges ind i sig selv"];
-    if (har(AFG, m)) return [m + " lægges ind i " + AFG[m][1] + " — vælg den i stedet"];
-    if (erIkke(m)) return [m + " er markeret »ikke et gods«"];
+    if (har(AFG, m)) return [afgjortTekst(m, "rækkerne fra " + gr(id))];
+    if (erIkke(m)) return [ikkeTekst(m, "rækkerne fra " + gr(id))];
     return [];
   }
   function besvaret(k) {
@@ -2221,6 +2274,7 @@ JS = r"""
       (antalKonflikter > 1 ? "er" : "") + " — fletningen vil afvise dem. Gem alligevel?");
   }
   function opdater(uden_gem) {
+    visAfgjorte(sideValg());  // fejltekster nedenfor skal se de aktuelle afgørelser
     var skal = beslut.filter(function (k) { return k.getAttribute("data-skal") === "1"; });
     var n = 0;
     beslut.forEach(function (k) {
@@ -2244,7 +2298,7 @@ JS = r"""
               " → " + (mm === "ny" ? (i === 0 ? "siden får dette navn" : "ny side") :
                        mm === "?" ? "ukendt gruppe" : "gruppe " + mm.slice(1) + " »" + GNAVN[mm] + "«");
           });
-          df.querySelector("[data-delfejl]").textContent = delFejl(id).join(" · ");
+          visFejl(df.querySelector("[data-delfejl]"), delFejl(id));
         }
       }
       var ff = k.querySelector(".fordelfelt");
@@ -2260,11 +2314,13 @@ JS = r"""
             var mm = delMaal(r.querySelector(".f-maal").value);
             r.querySelector(".f-info").textContent = t === "anden" && mm.charAt(0) === "G" && mm !== "?" ? "→ gruppe " + mm.slice(1) + " »" + GNAVN[mm] + "«" : "";
           });
-          ff.querySelector("[data-fordelfejl]").textContent = fordelFejl(id).join(" · ");
+          visFejl(ff.querySelector("[data-fordelfejl]"), fordelFejl(id));
         }
       }
       var ef = k.querySelector("[data-egetfejl]");
       if (ef) ef.textContent = egetFejl(id);
+      var sfe = k.querySelector("[data-sfejl]");
+      if (sfe) visFejl(sfe, id.charAt(0) === "S" ? sFejl(id) : []);
       var sf = k.querySelector(".sammefelt");
       if (sf) {
         var erSamme = valgt(id) === "samme";
@@ -2272,7 +2328,7 @@ JS = r"""
         if (erSamme) {
           var sm = sammeMaal(id);
           sf.querySelector(".s-info").textContent = sm !== "ny" && sm !== "?" ? "→ gruppe " + sm.slice(1) + " »" + GNAVN[sm] + "«" : "";
-          sf.querySelector("[data-sammefejl]").textContent = sammeFejl(id).join(" · ");
+          visFejl(sf.querySelector("[data-sammefejl]"), sammeFejl(id));
         }
       }
       var dv = k.querySelector("[data-delvis]");
@@ -2886,6 +2942,20 @@ def konflikt_tekst(k: dict) -> str:
             f"ikke skelne: vælg et andet navn (eller »uden kopier«) i en af grupperne")
 
 
+def _gr(g) -> str:
+    """»G116« → »gruppe 116«; et tal → »gruppe N« (til beskeder i klart sprog)."""
+    g = str(g)
+    if g.isdigit():
+        return f"gruppe {g}"
+    return f"gruppe {g[1:]}" if g.startswith("G") and g[1:].isdigit() else g
+
+
+def tekst_afgjort_maal(spm: str, maal: str, hoved: str, hvad: str) -> str:
+    """Et mål, som et S-»ja« lægger ind i en anden gruppe. Samme ordlyd som arkets afgjortTekst()."""
+    return (f"{spm} er besvaret »ja«, så {_gr(maal)} lægges ind i {_gr(hoved)} — du kan ikke samtidig sende {hvad} til "
+            f"{_gr(maal)}. Svar »nej« i {spm}, eller peg på et andet mål (fx {_gr(hoved)}).")
+
+
 def _gruppe_af_estate(poster: dict) -> dict:
     return {m: pid for pid, x in poster.items() if x["type"] == "gruppe" for m in x["medlemmer"]}
 
@@ -2997,18 +3067,20 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
         til = poster[gl[0]]["overlever"]
         for g in gl:
             if kode(g) == "fordel" and g != gl[0]:
-                fejl.append(f"{g} har fået rækkerne fordelt, men {pid} lægger hele gruppen ind i {gl[0]} — vælg ét af "
-                            f"dem")
+                fejl.append(f"{pid} er besvaret »ja«, så {_gr(g)} lægges ind i {_gr(gl[0])} — men {_gr(g)} har fået "
+                            f"rækkerne fordelt (»Fordel«). Svar »nej« i {pid}, eller vælg et andet valg end »Fordel« i "
+                            f"{_gr(g)}.")
             if kode(g) == "ikke":
-                fejl.append(f"{g} er markeret »ikke et gods«, men {pid} siger, at {', '.join(gl)} er samme gods — "
-                            f"vælg ét af dem")
+                fejl.append(f"{pid} er besvaret »ja« (samme gods), men {_gr(g)} er markeret »ikke et gods«. Svar »nej« "
+                            f"i {pid}, eller fjern »ikke et gods« i {_gr(g)}.")
             if kode(g) not in (None, "del", "samme", "ikke", "fordel") and alt[g][kode(g)].get("adskilt") and len(poster[g]["medlemmer"]) > 1:
-                fejl.append(f"{pid} siger, at {', '.join(gl)} er samme gods, men {g} er valgt »behold rækkerne "
-                            f"adskilt« ({kode(g)}) — vælg ét af dem")
+                fejl.append(f"{pid} er besvaret »ja« (samme gods), men {_gr(g)} er valgt »behold rækkerne adskilt« "
+                            f"({kode(g)}). Svar »nej« i {pid}, eller vælg »læg sammen« i {_gr(g)}.")
         for g in gl[1:]:
             if kode(g) == "samme" and valg[g]["maal"] != gl[0]:
-                fejl.append(f"{g} er valgt »samme gods som {valg[g]['maal']}«, men {pid} lægger den ind i {gl[0]} — "
-                            f"vælg ét af dem")
+                fejl.append(f"{pid} er besvaret »ja«, så {_gr(g)} lægges ind i {_gr(gl[0])} — men {_gr(g)} er valgt "
+                            f"»Samme gods som {_gr(valg[g]['maal'])}«. Svar »nej« i {pid}, eller ret »Samme gods« i "
+                            f"{_gr(g)}.")
             for m in x["flyttes"][g]:
                 opsl[m] = til
                 s_ops.append({"fra": m, "til": til, "gruppe": pid})
@@ -3026,18 +3098,21 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
     aendret = []
     for pid, v in valg.items():
         if v["svar"] == "fordel":
+            pr_maal = {}
             for m, r in v["raekker"].items():
                 if r["maal"] in afg:
-                    fejl.append(f"{pid} række {m} peger på {r['maal']}, som {afg[r['maal']][0]} lægger ind i "
-                                f"{afg[r['maal']][1]} — peg på {afg[r['maal']][1]} i stedet")
+                    pr_maal.setdefault(r["maal"], []).append(m)
+            for maal, ms in pr_maal.items():
+                hvad = f"række {ms[0]}" if len(ms) == 1 else f"rækkerne {', '.join(ms[:-1])} og {ms[-1]}"
+                fejl.append(f"{_gr(pid)} »Fordel«: " + tekst_afgjort_maal(afg[maal][0], maal, afg[maal][1], hvad))
         if v["svar"] == "samme" and v["maal"] in afg:
-            fejl.append(f"{pid} peger på {v['maal']}, som {afg[v['maal']][0]} lægger ind i {afg[v['maal']][1]} — peg på "
-                        f"{afg[v['maal']][1]} i stedet")
+            fejl.append(f"{_gr(pid)} »Samme gods«: " + tekst_afgjort_maal(
+                afg[v["maal"]][0], v["maal"], afg[v["maal"]][1], f"rækkerne fra {_gr(pid)}"))
         if v["svar"] == "del":
             for i, d in enumerate(v["dele"], start=1):
                 if d["maal"] in afg:
-                    fejl.append(f"{pid} del {i} peger på {d['maal']}, som {afg[d['maal']][0]} lægger ind i "
-                                f"{afg[d['maal']][1]} — peg på {afg[d['maal']][1]} i stedet")
+                    fejl.append(f"{_gr(pid)} »Del«: " +
+                                tekst_afgjort_maal(afg[d["maal"]][0], d["maal"], afg[d["maal"]][1], f"del {i}"))
     if fejl:
         raise FletFejl(fejl)
     for pid in forslag_plan["alternativer"]:
@@ -3125,21 +3200,22 @@ def flet(forslag_plan: dict, forslag_sha: str, svar: dict, svar_bytes: bytes | N
     ikke_e = {o["estate"] for o in ops["saet"] if o["slags"] == IKKE_GODS}
 
     def hvis(e):
-        return f"{g_af_e.get(e, e)} (række {e})"
+        return f"{_gr(g_af_e.get(e, e))} (række {e})"
     for o in ops["sammenlaeg"]:
         if o["til"] in ikke_e or o["fra"] in ikke_e:
             e = o["til"] if o["til"] in ikke_e else o["fra"]
-            fejl.append(f"{hvis(e)} er markeret »ikke et gods«, men {o['gruppe']} lægger række {o['fra']} ind i "
-                        f"række {o['til']} — vælg ét af dem")
+            fejl.append(f"{hvis(e)} er markeret »ikke et gods«, men {_gr(o['gruppe'])} lægger række {o['fra']} ind i "
+                        f"række {o['til']}. Fjern »ikke et gods«, eller vælg et andet mål.")
     for o in ops["kopier"] + ops["flyt"]:
         if o["til"] in ikke_e:
-            fejl.append(f"{hvis(o['til'])} er markeret »ikke et gods«, men {o['gruppe']} vil lægge "
-                        f"{'en kopi af ' if 'citat' in o else ''}relation {o['relation']} på den — vælg ét af dem")
+            fejl.append(f"{hvis(o['til'])} er markeret »ikke et gods«, men {_gr(o['gruppe'])} vil lægge "
+                        f"{'en kopi af ' if 'citat' in o else ''}relation {o['relation']} på den. Fjern »ikke et gods«, "
+                        f"eller vælg et andet mål (fx »uden kopier«).")
     for o in ops["hoerer_under"]:
         for e in (o["gaard"], o["majorat"]):
             if e in ikke_e:
-                fejl.append(f"{hvis(e)} er markeret »ikke et gods«, men {o['gruppe']} vil lade den indgå i »hører "
-                            f"under« — vælg ét af dem")
+                fejl.append(f"{hvis(e)} er markeret »ikke et gods«, men {_gr(o['gruppe'])} vil lade den indgå i "
+                            f"»hører under«. Fjern »ikke et gods«, eller svar »nej« i {_gr(o['gruppe'])}.")
     navne_alle = {int(m): n for x in poster.values() if x["type"] == "gruppe" for m, n in x["navne"].items()}
     uden_alle = {m for x in poster.values() if x["type"] == "gruppe" for m in x.get("uden_ejer", [])}
     for o in ops["saet"]:
