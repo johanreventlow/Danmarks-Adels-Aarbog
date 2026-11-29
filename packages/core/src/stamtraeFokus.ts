@@ -1,6 +1,6 @@
 // Stamtræets fokus (spec docs/superpowers/specs/2026-11-29-stamtrae-fokus-design.md): hvem træet starter på, og
 // listen »Senest set«. Rene regler, så web og mobil vælger ens; lagringen (localStorage / AsyncStorage) bor i apps.
-import { synligeLinjer } from './lineage';
+import { kanoniskeLinjer, synligeLinjer } from './lineage';
 import type { Model } from './types';
 
 export const SENEST_SET_MAKS = 5;
@@ -42,14 +42,14 @@ export function synligeSenestSet(liste: readonly string[], model: Model): string
  * ingen fælles stamfar i data — linjerne hænger ikke sammen gennem en kendt ane — så »Skift« viser én genvej pr. linje
  * (projektejeren 29/11).
  */
-export function linjernesStamfaedre(model: Model): { id: string; linje: string }[] {
+export function linjernesStamfaedre(model: Model): { id: string; linje: string; noegle: string }[] {
   const lin = model.lineage;
   if (!lin) return [];
-  const ud: { id: string; linje: string }[] = [];
+  const ud: { id: string; linje: string; noegle: string }[] = [];
   for (const l of synligeLinjer(lin.list)) {
     const id = l.headId ? model.canonicalIdById?.[l.headId] ?? l.headId : null;
     if (!id || !model.byId[id] || ud.some((x) => x.id === id)) continue;
-    ud.push({ id, linje: l.navn ?? lin.navn[l.linje] ?? 'Linje' });
+    ud.push({ id, linje: l.navn ?? lin.navn[l.linje] ?? 'Linje', noegle: l.linje });
   }
   return ud;
 }
@@ -64,4 +64,24 @@ export function slaegtensStamfader(model: Model): string | null {
   if (foerste) return foerste.id;
   const rod = model.persons.find((p) => !(model.indexes.parentsByChild[p.id]?.length));
   return rod?.id ?? model.persons[0]?.id ?? null;
+}
+
+/**
+ * Linjens yngste: den senest fødte person i hver linje (kanonisk linjenøgle → person-id), blandt personerne i den
+ * aktuelle model — for en gæst altså uden levende. Personer uden fødselsår springes over; lighed → den først fundne.
+ */
+export function linjernesYngste(model: Model): Record<string, string> {
+  const lin = model.lineage;
+  const ud: Record<string, string> = {};
+  if (!lin) return ud;
+  const bedst: Record<string, number> = {};
+  for (const raa of Object.keys(lin.byPerson)) {
+    const id = model.canonicalIdById?.[raa] ?? raa;
+    const born = model.byId[id]?.born;
+    if (born == null) continue;
+    for (const k of kanoniskeLinjer(lin, raa)) {
+      if (bedst[k] == null || born > bedst[k]) { bedst[k] = born; ud[k] = id; }
+    }
+  }
+  return ud;
 }

@@ -3,7 +3,7 @@
 // fokuserer søgefeltet), så der kun findes én måde at søge på. data-overlay: Følgesvends Esc-lytter lader panelet lukke
 // sig selv uden også at lukke detaljepanelet.
 import { useEffect, useRef, useState } from 'react';
-import { linjernesStamfaedre, slaegtensStamfader, synligeSenestSet } from '@daa/core';
+import { linjernesStamfaedre, linjernesYngste, slaegtensStamfader, synligeSenestSet } from '@daa/core';
 import type { Model } from '../data/types';
 import { radius, shadow } from '@daa/theme';
 import { T } from '../theme';
@@ -28,7 +28,13 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
   }, [aaben]);
   const navn = (id: string) => model.byId[id]?.name ?? '';
   // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
-  const genveje: { id: string; etiket: string; under: string }[] = linjernesStamfaedre(model).map((f) => ({ id: f.id, etiket: `▲ ${f.linje}`, under: navn(f.id) }));
+  // … og under hver: linjens yngste (senest fødte, man må se), så man kan starte i toppen eller bunden af linjen.
+  const yngste = linjernesYngste(model);
+  const genveje: { id: string; etiket: string; under: string }[] = linjernesStamfaedre(model).flatMap((f) => {
+    const y = yngste[f.noegle];
+    const top = { id: f.id, etiket: `▲ ${f.linje}`, under: navn(f.id) };
+    return y && y !== f.id ? [top, { id: y, etiket: '▼ yngste i linjen', under: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` }] : [top];
+  });
   const rod = genveje.length ? null : slaegtensStamfader(model);
   if (rod) genveje.push({ id: rod, etiket: '▲ Slægtens stamfader', under: navn(rod) });
   if (meId && model.byId[meId]) genveje.push({ id: meId, etiket: '★ Mig', under: navn(meId) });

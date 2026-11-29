@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson, type Db } from '../index';
 import type { Model } from '../types';
-import { linjernesStamfaedre, noterSenestSet, parseSenestSet, slaegtensStamfader, synligeSenestSet, vaelgStartFokus } from '../stamtraeFokus';
+import { linjernesStamfaedre, linjernesYngste, noterSenestSet, parseSenestSet, slaegtensStamfader, synligeSenestSet, vaelgStartFokus } from '../stamtraeFokus';
 
 const P = (id: string, name: string): AppPerson =>
   ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false, koen: null });
@@ -60,8 +60,28 @@ describe('linjernes stamfædre (projektejeren 29/11: slægten har ingen fælles 
     },
   } as Model);
   it('én pr. synlig linje i listens orden, med navn; tekniske linjer og ukendte personer udelades', () =>
-    expect(linjernesStamfaedre(medLinjer())).toEqual([{ id: '2', linje: 'Første linje' }, { id: '1', linje: 'Anden linje' }]));
+    expect(linjernesStamfaedre(medLinjer())).toEqual([
+      { id: '2', linje: 'Første linje', noegle: 'slaegt:1:lineage:1:scheme:canonical' },
+      { id: '1', linje: 'Anden linje', noegle: 'slaegt:1:lineage:2:scheme:canonical' },
+    ]));
   it('slægtens startperson er den første linjes stamfader, ikke en tilfældig person uden forældre', () =>
     expect(slaegtensStamfader(medLinjer())).toBe('2'));
   it('uden linjer: første person uden forældre', () => expect(slaegtensStamfader(model(['2', '1'], [['2', '1']]))).toBe('1'));
+});
+
+describe('linjernes yngste', () => {
+  const P2 = (id: string, born: number | null) => ({ id, name: `Person ${id}`, born, died: null, years: '', title: '', bio: '', privat: false, koen: null });
+  const L1 = 'slaegt:1:lineage:1:scheme:canonical', L2 = 'slaegt:1:lineage:2:scheme:canonical';
+  const m = (): Model => ({
+    ...buildModel({ persons: [P2('1', 1500), P2('2', 1900), P2('3', 1950), P2('4', null), P2('5', 1700), P2('a6', 1980)], unions: [], parentChild: [] }),
+    canonicalIdById: { a6: '6' },
+    lineage: {
+      // per-udgave-nøgler peger på den kanoniske linje (som i data)
+      byPerson: { '1': [L1], '2': [L1], '3': [L1], '4': [L1], '5': [L2], a6: [L2] },
+      navn: {}, kanonisk: {},
+      list: [{ linje: L1, count: 4, headId: '1', navn: 'Første' }, { linje: L2, count: 2, headId: '5', navn: 'Anden' }],
+    },
+  } as unknown as Model);
+  it('senest fødte pr. linje blandt personer i modellen; uden fødselsår springes over', () =>
+    expect(linjernesYngste(m())).toEqual({ [L1]: '3', [L2]: '5' }));
 });

@@ -76,3 +76,14 @@ test('med linjer: én genvej pr. linjes stamfader, ingen fælles stamfar', () =>
   expect(screen.getByText('▲ Første linje')).toBeTruthy();
   expect(screen.queryByText('▲ Slægtens stamfader')).toBeNull();
 });
+
+test('linjens yngste står under linjens stamfader', () => {
+  const L = 'slaegt:1:lineage:1:scheme:canonical';
+  const m2 = buildModel({ persons: [{ ...P('1', 'Ada Rod'), born: 1500 }, { ...P('2', 'Bo Barn'), born: 1900 }], unions: [], parentChild: [{ child: '2', parent: '1', union: 'u1' }] });
+  vis({ model: { ...m2, lineage: { byPerson: { '1': [L], '2': [L] }, navn: {}, list: [{ linje: L, count: 2, headId: '1', navn: 'Første linje' }] } } as typeof model });
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  const knapper = screen.getAllByRole('button').map((b) => b.textContent ?? '');
+  const i = knapper.findIndex((t) => t.includes('▲ Første linje'));
+  expect(knapper[i + 1]).toContain('▼ yngste i linjen');
+  expect(knapper[i + 1]).toContain('Bo Barn');
+});

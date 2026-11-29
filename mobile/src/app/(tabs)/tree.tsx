@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, synligeLinjer, synligeSenestSet, traeTitel } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, linjernesYngste, synligeLinjer, synligeSenestSet, traeTitel } from '@daa/core';
 import { PersonPicker } from '../../components/PersonPicker';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
 import type { Model, ModelPerson } from '../../data/types';
@@ -44,9 +44,15 @@ export default function TreeScreen() {
     const ud: { id: string; etiket: string; undertekst?: string }[] = [];
     const navn = (id: string) => model.byId[id]?.name ?? '';
     // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
+    // … og under hver: linjens yngste (senest fødte, man må se) — start i toppen eller bunden af linjen.
     const faedre = linjernesStamfaedre(model);
-    if (faedre.length) faedre.forEach((f) => ud.push({ id: f.id, etiket: `▲ ${f.linje}`, undertekst: navn(f.id) }));
-    else if (rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
+    const yngste = linjernesYngste(model);
+    faedre.forEach((f) => {
+      ud.push({ id: f.id, etiket: `▲ ${f.linje}`, undertekst: navn(f.id) });
+      const y = yngste[f.noegle];
+      if (y && y !== f.id) ud.push({ id: y, etiket: '▼ yngste i linjen', undertekst: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` });
+    });
+    if (!faedre.length && rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
     if (meId && model.byId[meId]) ud.push({ id: meId, etiket: '★ Mig', undertekst: navn(meId) });
     synligeSenestSet(senestSet, model).forEach((id) => ud.push({ id, etiket: `↺ ${navn(id)}`, undertekst: 'Senest set' }));
     return ud;
