@@ -16,6 +16,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   resten ender på et partikelord (»Anna von«).
 - **Sammenligningen er udelt:** »✓ også i …«, »… skriver: …« og »Kun i …« sammenligner de hele navne som før;
   opdelingen er ren visning (`UdgaveFaktaLinje.fornavne`). Så kan den hverken give et falsk ✓ eller en ny uenighed.
+- **Fornavnene tages fra det rensede navn (preview-fund 30/11, projektejeren valgte B):** udgavevisningen viser
+  bogens egen påstand (»Anna komtesse Hansen«), også når redaktørens valgte navn er renset for titlen (#521,
+  »Anna Hansen«, uden udgavekilde). Hos 105 af de 108 med fødenavn ville en deling af bogens tekst lade titlen stå
+  (»Fornavne: Detlef lensgreve«). Derfor tages fornavnene fra det valgte navn, og bogens tekst står lige under
+  (»DAA 2018-20 skriver: Anna komtesse Hansen«, `UdgaveFaktaLinje.bogensNavn`), så bogens ord ikke forsvinder.
+  Sammenligningen bruger stadig bogens tekst. Er det valgte navn netop bogens fornavne (»Detlef« mod »Detlef de
+  Reventlou«), deles bogens tekst uden ekstra linje. Gælder også født i slægten, når en række har fødenavn.
 - **Udfyldning af manglende fødenavne** (108 af ca. 740 ingifte har ét, 30/11) er ikke en del af dette; den kræver
   bogen eller redaktøren (flerordede efternavne kan ikke udledes sikkert af navnet).
 

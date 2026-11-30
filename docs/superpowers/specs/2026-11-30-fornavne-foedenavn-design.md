@@ -34,6 +34,11 @@ udgaves oplysning, der forsvinder uden spor.
   En regel om »præcis ét fødenavn for hele personen« ville derfor spærre for dem; reglen gælder pr. visning (nedenfor).
 - Resten efter opdelingen (de 108): 0 ender på et partikelord (von/de/af …), 0 rummer tegn eller titelord.
 
+**Rettelse efter preview-fund 30/11:** målingen ovenfor er lavet på det *valgte* navn. Udgavevisningen viser
+derimod bogens egen påstand, og hos 105 af de 108 er det valgte navn #521's rensede navn uden udgavekilde, mens bogens
+tekst bærer titlen (»Anna komtesse Hansen«). En deling af den viste tekst gav »Fornavne: Anna komtesse«. Projektejeren
+valgte B: fornavnene tages fra det valgte navn, og bogens tekst står under (regel 3a).
+
 ## Tilgange
 
 1. **Opdeling i `@daa/core` før sammenligningen (valgt).** `fakta()` i `packages/core/src/editionFacts.ts`
@@ -58,6 +63,11 @@ værdier**. Opdelingen er ren tekstvisning af linjen.
 3. **Opdelingen** = `udenSlaegtsnavnTilSidst(navn, fødenavn)` (helt ord til sidst; står intet tilbage, bevares
    navnet). Værn: deles ikke, hvis resten ender på et partikelord med lille begyndelsesbogstav (von, van, de, du, da,
    di, af, zu, zum, vom, der, la, le, til) — 0 tilfælde i prod 30/11, men reglen må ikke give »Fornavne: Anna von«.
+3a. **Bogens tekst ≠ valgt navn** (preview-fund 30/11, projektejeren valgte B): viser udgavevisningen bogens egen
+   påstand i stedet for redaktørens valgte navn (vist ≠ valgt, fx #521's rensede navn uden kilde), deles det valgte
+   navn, og linjen får `bogensNavn = { udgave, vaerdi: bogens tekst }`, vist som »DAA 2018-20 skriver: …« under
+   fornavnene. Er det valgte navn netop bogens fornavne, deles bogens tekst uden `bogensNavn`. Ender det valgte navn
+   ikke på fødenavnet: udelt som før. `vaerdi` er stadig bogens tekst og det, der sammenlignes.
 4. **Sammenligning uændret:** `norm` i `linjerFor`, puljer, »✓ også i …«, »… skriver: …« og »Kun i …« bruger den
    udelte værdi (som i dag). Andre udgavers værdier i noter og »Kun i …« vises ordret og udelt (bogens ord, og den
    udgaves fødenavn står ikke nødvendigvis i visningen). Dermed ingen falsk ✓ (»Anna« vs. »Anna Hansen«) og ingen
