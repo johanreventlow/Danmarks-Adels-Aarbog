@@ -198,6 +198,16 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
   kilde på samme side, afvises planen, og en flytning til en »ikke et gods«-række afvises også. Filens sha256 står
   i `grundlag.faste_rettelser_sha256`.
 
+## Fase 2 i prod (2026-12-01, `docs/database-current-state.md` §64) — rester til fase 3
+
+- **Udgavemærke:** indtil det findes, viser gods- og personsiden samme ejerperiode fra to udgaver én gang
+  (`skjulteSammePeriode`, `packages/core/src/ejerraekke.ts`). 11 linjepar, hvor udgaverne er uenige (fx Glasau 1689 mod
+  1687-†, Wittenberg 1712–38 mod 1712-1744), vises som to umærkede linjer; udgavemærket løser dem.
+- **Sted og andet navn** i parentesen (»Strø S.«, »senere Ditlevslyst«) står kun i citatet (decisions 2026-11-30).
+- **Ikke rettet i arket:** »Fogderiet Tørning (i Pant, sammen med Hr. Hartvig)« (ejeren er staged) og de 15
+  `ikke_gods`-rækker (#393).
+- **Forpagtning og leje** (Lundsgaard, Philipsburg) er i data som `forpagter`; visning er et senere valg.
+
 ## Noter til fase 3
 
 - **Stamhuset Krenkerup** blev oprettet af Krenkerup, Rosenlund (Toreby S., Musse H.) og Nørregaard (Slemminge S.,

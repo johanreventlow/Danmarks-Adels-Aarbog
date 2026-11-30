@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-01 — Godsernes ejere fra 1939 får deres årstal
+
+1939-udgavens ejere havde årstal og ejerform gemt i en parentes i godsets navn (»Wittenberg (1712–38)«), så godssiden
+lagde dem under »Uden årstal i bogen«. Projektejeren har gennemgået 195 ejerforhold i et ark: 110 har fået deres periode,
+og 13 har fået deres ejerform (medejer 6, panthaver 5, forpagter 2). »Besiddelser« viser nu kun godser, personen har
+ejet, været medejer af eller haft i pant; forpagtning og leje bevares i data, men vises ikke. Web's personside viser
+perioderne som mobilen, og forsidens »nævnt« følger samme regel. Samme ejerperiode fra to udgaver vises én gang, indtil
+udgavemærket kommer; uenige år vises begge. Den hardkodede erhvervelsesmåde »født/arvet« er nulstillet. Web og mobil
+(#544, #471 fase 2; prod §64).
+
 ## 2026-11-30 — En ingifts pigenavn står for sig
 
 På personsiden stod en ingift kvindes navn som »Navn: Anna Hansen«, og pigenavnet blev skjult, fordi det allerede stod
