@@ -53,6 +53,11 @@ describe('besiddelser i web-data (#471 fase 2)', () => {
     const d = await fetchPersonDetail('1');
     expect(d.estates).toEqual([{ id: '3', navn: expect.any(String), personId: '1', period: '1712–38' }]);
   });
+  it('personsiden: perioden vises uden ydre parentes, som på mobilen, og »(1755–)« og »1755–« er samme periode', async () => {
+    rels = [rel({ periode_raw: '(1744-†, lagt under Frisenvold)' }), rel({ periode_raw: '(1755–)' }), rel({ periode_raw: '1755–' })];
+    const d = await fetchPersonDetail('1');
+    expect(d.estates.map((e) => e.period)).toEqual(['1744-†, lagt under Frisenvold', '1755–']);
+  });
   it('personsiden: to perioder på samme gods bevares begge (samme periode to gange er én)', async () => {
     rels = [rel({ periode_raw: '1712–38' }), rel({ periode_raw: '1755–' }), rel({ periode_raw: '1755–' })];
     const d = await fetchPersonDetail('1');
