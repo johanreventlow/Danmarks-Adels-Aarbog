@@ -388,7 +388,7 @@ describe('stamtræets fokus', () => {
     await waitFor(() => expect(traeFokus(container)).toBe('4'));
   });
 
-  test('»Centrér« bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
+  test('»Skift« til en anden person bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
     window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
     const { container } = render(<Folgesvend />);
     await waitFor(() => expect(traeFokus(container)).toBe('3'));
@@ -404,9 +404,21 @@ describe('stamtræets fokus', () => {
     await waitFor(() => expect(traeFokus(container)).toBe('3'));
     vi.mocked(navigate).mockClear();
     act(() => { mocks.onMidte!('3'); });
-    expect(navigate).not.toHaveBeenCalled();
+    // Kun replace (ingen ny historikpost); »Tilbage til …« (prevFocusId) bevares i tilstanden.
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=3', expect.objectContaining({ replace: true }));
     expect(traeFokus(container)).toBe('3');
     expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('3');
+  });
+
+  test('kold start uden ?fokus=: »Skift« til startpersonen giver adressen fokus uden ny historikpost (#532)', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    vi.mocked(navigate).mockClear();
+    act(() => { mocks.onMidte!('1'); });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=1', expect.objectContaining({ replace: true }));
   });
 
   test('fokus i adressen alene (fx søskendepilene) noteres ikke i »Senest set«', async () => {

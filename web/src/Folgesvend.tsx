@@ -418,10 +418,12 @@ export default function Folgesvend() {
     const cid = canon(id);
     if (mode === 'tree' && cid === focusId) {
       // Allerede i træet med personen i fokus (»Skift« eller »Centrér« på fokus): ingen ny historikpost og ingen
-      // nulstilling af »Tilbage til …«. Træet bygges stadig om personen, og valget noteres (#532).
+      // nulstilling af »Tilbage til …«. Træet bygges stadig om personen, og valget noteres (#532). Replace, så
+      // adressen får fokus med, hvis den mangler (kold start på /stamtrae uden ?fokus=), og forbliver delbar.
       noterSet(cid);
       setNulstilToken((t) => t + 1);
       clearSearch();
+      navigate(traePath(cid), { replace: true, state: { prevFocusId } });
       return;
     }
     const prev = focusId && focusId !== cid ? focusId : null;
