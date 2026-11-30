@@ -78,7 +78,8 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
     setAnchorId(id);
     setUp([]); setDown([]);
   }, [nulstilToken]);
-  // »⌖ Centrér«: personen bliver midte med det samme; onMidte giver historikken og »Senest set«.
+  // »⌖ Centrér«: personen bliver midte med det samme; onMidte noterer »Senest set«. Knappen sidder på personen i fokus,
+  // så navigateTree giver ingen ny historikpost (adressen er allerede personens; #532).
   const goerTilMidte = (id: string) => { setAnchorId(id); setUp([]); setDown([]); onMidte?.(id); };
 
   // Kompensér FØR paint når en ane-kolonne prepend'es, så ankeret ikke "hopper" (spec §5.5, fase 1).
