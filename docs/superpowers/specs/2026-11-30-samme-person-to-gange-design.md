@@ -48,8 +48,18 @@ holder:
    - **datotyper** (fødsel, dåb, død, begravelse): samme `date_min`, `date_max` og `date_qualifier` (tom = `exact`)
      og `date_certainty` (tom = `certain`). O's tekst skal enten være tom (kun dato) eller stå ordret i E's tekst
      (`staarITeksten`).
-   - **navn:** E's værdi står ordret i O's værdi med ordgrænse, uden forskel på store og små bogstaver. Omtalen er
-     så egen posts navn plus ægtefælle-formen.
+   - **navn:** E's værdi står ordret i O's værdi med ordgrænse, uden forskel på store og små bogstaver. **Hvert ord i
+     overskuddet** skal desuden være ét af disse (stramning 30/11, projektejeren):
+     - et ord med lille forbogstav (»komtesse«, »af«, »til«, »de«, »født«),
+     - en adelstitel efter `erAdelsTitel` (»Comtesse«, »Greve«),
+     - et ord lige efter »af«, »til«, »de«, »von« eller »zu« (»til Glasau«),
+     - et ord i personens slægtsnavn (`slaegtsnavn` i input, fra `model.slaegtsnavn`) eller i et fødenavn blandt
+       personens rækker.
+
+     Overskuddet er det, der står før og efter E i O. Omtalen er så egen posts navn plus ægtefælle-formen. Et ekstra
+     fornavn (»Anna« mod »Anna Marie komtesse af Lund«) dækkes ikke, og det samme gælder en rangtitel uden for
+     adelstitlerne (»Geheimekonferensraad«). Begge vises som i dag. Målt i hånden 30/11 på de 11 navne, hvor E står i
+     O: 10 dækkes, mens 1 med »Geheimekonferensraad« vises fortsat. Uden slægtsnavnet ville kun 6 dækkes.
    - **alle andre typer**, også titel og dekoration: `faktaVaerdierEns` (ens efter dagens regel).
 3. Der må ikke være en uopløst relativ dato i O eller E.
 4. Der er valgt en udgave. `valgt == null` er uændret.
@@ -77,7 +87,9 @@ Uden for reglen:
 - `godserIUdgave`,
 - H1, leveår og statuslinjen. Ifølge målingen viser de aldrig omtalen.
 
-Web og mobil ændres ikke, fordi de bruger core.
+Web og mobil ændres kun ét sted hver: de giver `slaegtsnavn: model.slaegtsnavn` med til `byggUdgaveFakta`
+(`web/src/components/personVisning.tsx`, `mobile/src/data/personUdgave.ts`). Feltet er valgfrit. Uden det gælder kun
+fødenavne som slægtsnavn.
 
 ## Tests
 
@@ -89,6 +101,10 @@ Fixtures er opdigtede.
   - samme titel → én linje,
   - anden dato → to linjer,
   - navnevariant (»Margrethe« / »Margarethe«) → to linjer,
+  - ekstra fornavn (»Anna« / »Anna Marie komtesse af Lund«) → to linjer,
+  - rangtitel uden for adelstitlerne foran navnet → to linjer,
+  - slægtsnavn alene (»Anna« / »Anna Lund«) → én linje med `slaegtsnavn`, to linjer uden,
+  - »til <gods>« efter slægtsnavnet → én linje,
   - omtale med en type, egen post mangler → vises,
   - egen posts faktum er et redaktørfaktum → omtalen vises,
   - omstridt → vises.

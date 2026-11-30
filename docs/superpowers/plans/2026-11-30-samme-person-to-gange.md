@@ -6,7 +6,8 @@
 hver oplysning én gang. Omtalens fakta, som egen post allerede siger, lægges ind under egen post.
 
 **Architecture:** Ét rent filter i `fakta()` i `packages/core/src/editionFacts.ts`. Det kører efter opløsningen af
-relative datoer og før `medFornavne`, `linjerFor`, `puljer` og »Kun i …«. Web og mobil bruger core og ændres ikke.
+relative datoer og før `medFornavne`, `linjerFor`, `puljer` og »Kun i …«. Web og mobil giver kun slægtens navn med
+(`slaegtsnavn: model.slaegtsnavn`) ét sted hver.
 
 **Tech Stack:** TypeScript, vitest (`npm run test -w @daa/core`).
 
@@ -27,7 +28,12 @@ worktree. Grenen bor derfor i worktree `fornavne-foedenavn-537`, og man skifter 
      - **datotyper** `fødsel`, `dåb`, `død`, `begravelse`: samme `date_min`, `date_max`, `date_qualifier ?? 'exact'`
        og `date_certainty ?? 'certain'`, og enten O har tom `vaerdi_tekst` (kun dato) eller `faktaVaerdierEns` /
        `staarITeksten(E.vaerdi, O.vaerdi)`.
-     - **navn**: E's værdi står ordret i O's værdi med ordgrænse. Store og små bogstaver skal være ens.
+     - **navn**: E's værdi står ordret i O's værdi med ordgrænse. Store og små bogstaver skal være ens. **Hvert ord i
+       overskuddet** (før og efter E, splittet på mellemrum, med `,;:.` fjernet i enderne) skal være ét af disse:
+       - lille forbogstav,
+       - `erAdelsTitel(ord)`,
+       - ordet før er et af `af`, `til`, `de`, `von`, `zu`,
+       - ordet er et af ordene i `input.slaegtsnavn` eller i et `fødenavn`-faktums værdi blandt `input.rows`.
      - **alle andre typer**: `faktaVaerdierEns(type, E.vaerdi, O.vaerdi)`.
   3. Ingen uopløst relativ dato (`uopløstRelativ`) i O eller E.
 - Alt andet fra omtalen vises som i dag.
@@ -39,9 +45,9 @@ worktree. Grenen bor derfor i worktree `fornavne-foedenavn-537`, og man skifter 
 
 ## Review Focus
 
-1. **Navn med et ekstra fornavn i omtalen** (E »Anna«, O »Anna Marie komtesse af Lund«): navnereglen dækker, så »Marie«
-   skjules. Specen godkender reglen, og målingen viser kun ægtefælleformer. Den er dog latent. Test fastholder den
-   nuværende adfærd, og den nævnes som kendt rest i PR'en.
+1. **Navn med et ekstra fornavn i omtalen** (E »Anna«, O »Anna Marie komtesse af Lund«): overskudsreglen skal afvise
+   det (»Marie« har stort forbogstav og er hverken titel, efter et småord eller slægtsnavn). Test i Task 1. Det samme
+   gælder et ekstra fornavn, der står FØR E (»Marie Anna …«).
 2. **Dato uden fortolket dato** (`date_min` og `date_max` begge `null`, O uden tekst): lighed på `null` må ikke dække
    alene. Genvejen »kun dato« kræver `date_min != null`. Ellers gælder tekstreglen.
 3. **To egne poster i U og omtale i den anden udgave**: U er uændret, og den anden udgave filtreres for sig.
@@ -65,9 +71,16 @@ worktree. Grenen bor derfor i worktree `fornavne-foedenavn-537`, og man skifter 
     Sættes i `faktaRaa` for faktummer med vist værdi, fra `vist.rows[0]`. Værdier: `kval = date_qualifier ?? 'exact'`,
     `sikkerhed = date_certainty ?? 'certain'`, `udenTekst = visDel(vaerdi_tekst) == null`.
   - `const DATOTYPER: ReadonlySet<string> = new Set(['fødsel', 'dåb', 'død', 'begravelse'])`
-  - `function navnStaarI(hel: string, del: string): boolean`: mellemrum klemmes sammen i begge; `del` findes i `hel`
-    med et tegn, der ikke er `[\p{L}\p{N}]`, eller kanten på begge sider. Der skelnes mellem store og små bogstaver.
-  - `function daekker(e: FaktumVisning, o: FaktumVisning): boolean`: regel 1-3 fra Global Constraints.
+  - `UdgaveFaktaInput.slaegtsnavn?: string | null` (nyt, valgfrit, eksporteret type). Dokumentationen: »slægtens navn
+    (model.slaegtsnavn) — kun til #541's navneregel«.
+  - `function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boolean`: mellemrum klemmes sammen i
+    begge. Find hver forekomst af `e` i `o` med et tegn, der ikke er `[\p{L}\p{N}]`, eller kanten på begge sider. Der
+    skelnes mellem store og små bogstaver. Sand, hvis én forekomsts overskud (før + efter) opfylder ordreglen i Global
+    Constraints.
+  - `slaegtsord` bygges én gang i `udenDaekkedeOmtaler`: ordene i `input.slaegtsnavn` og i alle `fødenavn`-faktummers
+    viste værdi i `fs`, med småordene (`af`, `til` …) fjernet.
+  - `function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<string>): boolean`: regel 1-3 fra
+    Global Constraints.
   - `function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): FaktumVisning[]`
 - `fakta()` bliver: `const vist = relativ ? faktaRaa(…) : raa; return medFornavne(udenUdgaver ? vist : udenDaekkedeOmtaler(vist, input), input.udgaver);`
 
@@ -105,7 +118,13 @@ describe('#541: omtale under egen post', () => {
   it('valgt null → uændret', …);                         // byggUdgaveFakta(…, null): begge navne-linjer
   it('date_min null og kun dato → ikke dækket', …);      // Review Focus 2: begge null, O uden tekst, anden date_raw
   it('uopløst relativ dåb → vises', …);                  // O dåb 's.d.' uden fødsel på omtalen
-  it('ekstra fornavn dækkes (kendt rest)', …);           // Review Focus 1: E 'Anna', O 'Anna Marie komtesse af Lund'
+  it('ekstra fornavn efter → to linjer', …);             // Review Focus 1: E 'Anna', O 'Anna Marie komtesse af Lund'
+  it('ekstra fornavn før → to linjer', …);               // E 'Anna', O 'Marie Anna Lund', slaegtsnavn 'Lund'
+  it('rangtitel foran (ikke adelstitel) → to linjer', …); // E 'Carl', O 'Etatsraad Carl Greve Lund', slaegtsnavn 'Lund'
+  it('1939-form: titel + slægtsnavn → én linje', …);      // E 'Marie Sophie', O 'Marie Sophie Comtesse Lund', slaegtsnavn 'Lund'
+  it('slægtsnavn alene: dækket med slaegtsnavn, ikke uden', …); // E 'Anna', O 'Anna Lund'; input med/uden slaegtsnavn: 'Lund'
+  it('slægtsnavn fra fødenavn-faktum', …);                // uden slaegtsnavn, fødenavn 'Lund' på omtalen → én linje
+  it('slægtsnavn + til <gods> → én linje', …);            // E 'Carl', O 'Carl Lund til Holmgaard', slaegtsnavn 'Lund'
 });
 ```
 
@@ -115,10 +134,10 @@ eller 2 (vises). Ved »vises«-tests skal begge værdier stå i `linje(v, type).
 - [ ] **Step 2: Kør og se dem fejle**
 
 Run: `npm run test -w @daa/core -- editionFacts -t "#541"`
-Expected: de »→ én linje«-tests og »ekstra fornavn« FEJLER (2 linjer). »→ uændret/vises«-tests består allerede.
+Expected: »→ én linje«-tests og »dækket med slaegtsnavn« FEJLER (2 linjer). »→ to linjer/uændret/vises« består allerede.
 
-- [ ] **Step 3: Implementér** `dato` på `FaktumVisning`, `DATOTYPER`, `navnStaarI`, `daekker`, `udenDaekkedeOmtaler` og
-  ændringen i `fakta()`.
+- [ ] **Step 3: Implementér** `slaegtsnavn` på `UdgaveFaktaInput`, `dato` på `FaktumVisning`, `DATOTYPER`,
+  `navnDaekker`, `daekker`, `udenDaekkedeOmtaler` og ændringen i `fakta()`.
 
 `udenDaekkedeOmtaler`: for hver udgave U med præcis én egen pid fjernes de O (omtale-rækker i U), som et E på egen pid
 med samme type dækker. Rækkefølgen af de øvrige bevares. Kommentaren over funktionen henviser til #541 og til
@@ -187,11 +206,38 @@ git add packages/core/src/__tests__/editionFacts.test.ts
 git commit -m "test(core): noter og invariant for omtale under egen post (#541)"
 ```
 
-### Task 3: Dokumentation
+### Task 3: Web og mobil giver slægtsnavnet med
 
 **Files:**
-- Modify: `docs/decisions.md`. Nyt punkt 30/11 under det seneste for #537: undtagelse fra trin 6e §5.2 og §5.3 med
-  spec-sti, reglen i tre linjer, kendt rest (Review Focus 1) og rodårsagen som separat genimport-spor.
+- Modify: `web/src/components/personVisning.tsx:41`: `byggUdgaveFakta({ ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null }, valgtUdgave)`
+- Modify: `mobile/src/data/personUdgave.ts:66`: samme med `model.slaegtsnavn`
+- Test: `web/src/components/__tests__/PersonSide.udgaver.test.tsx`, `mobile/src/data/__tests__/personUdgave.test.ts`
+
+**Interfaces:**
+- Consumes: `UdgaveFaktaInput.slaegtsnavn` fra Task 1.
+
+- [ ] **Step 1: Skriv de fejlende tests.** Hver test har en model med `slaegtsnavn: 'Lund'`, egen post (koordinat i
+  udgaven) med navn »Anna« og en omtale uden koordinat med navn »Anna Lund«. Forventet: én navnelinje, »Anna«. Web
+  renderer siden og tæller rækker med »Anna«. Mobil kalder `byggPersonUdgave` og tjekker `faktaVisning.linjer`.
+- [ ] **Step 2: Kør og se dem fejle** (to navnelinjer).
+  Run: `npm run test -w daa-folgesvend-web -- PersonSide.udgaver` og `npm test -w mobile -- personUdgave`
+- [ ] **Step 3: Implementér** de to kaldesteder.
+- [ ] **Step 4: Kør og se dem bestå.** Samme kommandoer giver PASS.
+- [ ] **Step 5: Commit**
+
+```bash
+git add web/src/components/personVisning.tsx web/src/components/__tests__/PersonSide.udgaver.test.tsx mobile/src/data/personUdgave.ts mobile/src/data/__tests__/personUdgave.test.ts
+git commit -m "feat(personside): slægtsnavnet med til navnereglen for omtaler (#541)"
+```
+
+### Task 4: Dokumentation
+
+**Files:**
+- Modify: `docs/decisions.md`. Nyt punkt 30/11 under det seneste for #537. Det indeholder:
+  - undtagelsen fra trin 6e §5.2 og §5.3, med spec-sti,
+  - reglen i tre linjer, også overskudsreglen for navne og projektejerens stramning 30/11,
+  - kendt rest: rangtitler uden for adelstitlerne dækkes ikke,
+  - rodårsagen som separat genimport-spor.
 - Modify: `docs/changelog.md`. Personsiden viser en person, der også omtales i ægtefællens post, én gang (#541).
 - Modify: `docs/database-current-state.md`. Ny `## 64.` over §63 om data i prod 30/11:
   - cs 5897: 824 og 1673 koblet til egen post 417, 9 hændelser, #542.
@@ -206,7 +252,7 @@ git add docs/decisions.md docs/changelog.md docs/database-current-state.md
 git commit -m "docs: omtale under egen post og datarettelser cs 5897/5899 (#541, #542)"
 ```
 
-### Task 4: Porte og prod-tjek (ingen commit)
+### Task 5: Porte og prod-tjek (ingen commit)
 
 - [ ] **Step 1: Porte.** Kør hver kommando som sit eget kald, med output omdirigeret til workspace-filer:
   - `npm run test -w @daa/core`
@@ -221,10 +267,11 @@ git commit -m "docs: omtale under egen post og datarettelser cs 5897/5899 (#541,
 - [ ] **Step 2: Prod-tjek lokalt.** Kør vite mod prod (URL og anon-nøgle som ved #539) og se /person/409 og /person/417
   i 2018-20 og 1939.
 
-  Expected: Fornavne, Født, Døbt og Død står én gang. 1939-noten er kortere. Varianterne fra målingen står stadig.
+  Expected: Fornavne, Født, Døbt og Død står én gang. 1939-noten er kortere. Varianterne fra målingen står stadig. Med
+  1939 valgt hos 1265 står navnet to gange (»Geheimekonferensraad« dækkes ikke).
 
 ## Efter planen
 
 Slutreview af hele grenen med Opus (diff fra `feat/537-fornavne-foedenavn`). Derefter push som separat kald og draft-PR
-mod `main` med `mobil: ikke relevant, fordi web og mobil bruger core uændret` og e2e-resultatet. Titlen skal have
+mod `main` med `mobil: følger med her (personUdgave.ts giver slægtsnavnet med)` og e2e-resultatet. Titlen skal have
 `[MERGE IKKE – #539 først]` forrest, fordi grenen bygger på #539.
