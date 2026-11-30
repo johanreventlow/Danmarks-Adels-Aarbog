@@ -839,6 +839,16 @@ describe('byggUdgaveFakta', () => {
     for (const u of [null, '1', '3']) {
       expect(byggUdgaveFakta(blandet, u).linjer.filter((l) => l.faktatype === 'navn').every((l) => l.fornavne === undefined)).toBe(true);
     }
+    // #521-mønstret (preview-fund 30/11): redaktørens rensede navn er valgt uden kilde, bogens navn med titel er
+    // udgavens egen påstand, fødenavnet uden kilde — så invarianterne dækker en linje med `bogensNavn`.
+    const navn521 = tekst({ person_id: 366, faktatype: 'navn', vaerdi_tekst: 'Marie komtesse Holm', source_id: 1,
+      source_label: 'DAA 2018-20', chosen: false });
+    fixture('ingift, #521: renset navn valgt uden kilde', input([
+      navn521,
+      tekst({ person_id: 366, fact_id: navn521.fact_id, faktatype: 'navn', vaerdi_tekst: 'Marie Holm', source_id: null, source_label: null }),
+      tekst({ person_id: 366, faktatype: 'fødenavn', vaerdi_tekst: 'Holm', source_id: null, source_label: null }),
+      tekst({ person_id: 367, faktatype: 'navn', vaerdi_tekst: 'Marie Holm', source_id: 3, source_label: 'DAA 1939' }),
+    ]), ['Holm@1']); // fødenavnet uden kilde er et redaktørfaktum → aldrig i den anden udgaves noter (§5.2)
   });
 
   it('egenskab: hvert ✓ bæres af den anden udgaves egne, ens viste værdier', () => {
@@ -1039,6 +1049,53 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
     expect(navne(v)[0].fornavne).toBe('Anna');
   });
 
+  // #521-mønstret (preview-fund 30/11, projektejeren valgte B): bogens navn bærer titlen (»Anna komtesse Hansen«,
+  // udgavens egen påstand), redaktørens rensede navn (»Anna Hansen«) er valgt uden kilde. Fornavnene tages fra det
+  // valgte navn; bogens tekst står ved siden af (`bogensNavn`) og er stadig det, der sammenlignes.
+  describe('#521: renset navn valgt uden kilde', () => {
+    const bog = () => n18('Anna komtesse Hansen');
+    const rows = (o: { foedenavn?: string; valgt?: string } = {}) => {
+      const b = { ...bog(), chosen: false };
+      return [
+        b,
+        tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: o.valgt ?? 'Anna Hansen', source_id: null, source_label: null }),
+        ...(o.foedenavn === '' ? [] : [fn(o.foedenavn ?? 'Hansen', { person_id: 2 })]),
+      ];
+    };
+    it('fornavne fra det valgte navn, bogens tekst ved siden af — aldrig »Anna komtesse«', () => {
+      const l = navne(byggUdgaveFakta(input(rows()), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna komtesse Hansen', fornavne: 'Anna', bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Hansen' } });
+    });
+    it('uden udgaver: det valgte navn med bogens tekst under »Andre udsagn« → udelt (som i dag)', () => {
+      const l = navne(byggUdgaveFakta(input(rows()), null))[0];
+      expect(l.vaerdi).toBe('Anna Hansen');
+      expect(l.andre.map((a) => a.value)).toEqual(['Anna komtesse Hansen']);
+      expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    it('uden fødenavn: uændret (bogens tekst, ingen deling)', () => {
+      const l = navne(byggUdgaveFakta(input(rows({ foedenavn: '' })), '1'))[0];
+      expect(l.vaerdi).toBe('Anna komtesse Hansen');
+      expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    it('valgt navn ender ikke på fødenavnet: uændret', () => {
+      const l = navne(byggUdgaveFakta(input(rows({ valgt: 'Anna Berg' })), '1'))[0];
+      expect(l.vaerdi).toBe('Anna komtesse Hansen');
+      expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    it('valgt navn = bogens fornavne (»Anna« mod »Anna Hansen«): delt uden bogensNavn', () => {
+      const b = { ...n18('Anna Hansen'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Anna', source_id: null, source_label: null }),
+        fn('Hansen', { person_id: 2 })];
+      const l = navne(byggUdgaveFakta(input(rs), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna Hansen', fornavne: 'Anna' });
+      expect('bogensNavn' in l).toBe(false);
+    });
+    it('den anden udgave ser stadig bogens tekst i noten', () => {
+      const v39 = byggUdgaveFakta(input([...rows(), n39('Anna Hansen')]), '3');
+      expect(navne(v39)[0].noter).toEqual([{ art: 'skriver', udgave: D18, vaerdier: ['Anna komtesse Hansen'] }]);
+    });
+  });
+
   it('udgave med kun fødenavn vises i udgaverMedFakta', () => {
     expect(udgaverMedFakta(input([n18('Anna Hansen'), f39('Hansen')]))).toEqual(['1', '3']);
   });
@@ -1052,7 +1109,12 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
           if (l.fornavne === undefined) continue;
           expect(l.faktatype).toBe('navn');
           expect(l.omstridt || l.andre.length > 0, `${fx.navn}: delt linje er omstridt eller har andre udsagn`).toBe(false);
-          expect(vis.linjer.some((m) => m.faktatype === 'fødenavn' && fornavneFoerFoedenavn(l.vaerdi, m.vaerdi) === l.fornavne),
+          // fornavnene kommer fra bogens tekst, eller — når bogensNavn står ved siden af — fra redaktørens valgte navn;
+          // i begge tilfælde står et fødenavn i samme visning, og bogens tekst forsvinder aldrig (= vaerdi)
+          if (l.bogensNavn) expect(l.bogensNavn.vaerdi).toBe(l.vaerdi);
+          expect(vis.linjer.some((m) => m.faktatype === 'fødenavn'
+            && (l.bogensNavn ? fornavneFoerFoedenavn(`${l.fornavne} ${m.vaerdi}`, m.vaerdi) === l.fornavne
+              : fornavneFoerFoedenavn(l.vaerdi, m.vaerdi) === l.fornavne)),
             `${fx.navn}: »${l.fornavne}« uden fødenavn i visningen ${valgt}`).toBe(true);
           tjekket++;
         }

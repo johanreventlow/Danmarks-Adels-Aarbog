@@ -19,7 +19,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -446,6 +446,7 @@ function FaktaListe({ visning, foedt = false }: { visning: UdgaveFaktaVisning; f
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
             {l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}</Body> : null}
+            {l.vaerdi !== '' && l.bogensNavn ? <Body size={12} color={Colors.inkMuted}>{bogensNavnTekst(l)}</Body> : null}
             {l.vaerdi !== '' ? l.noter.filter((n) => n.art !== 'enig').map((n) => (
               <Body key={`${n.art}:${n.udgave.sourceId}`} size={12} color={Colors.bordeaux}>{udgaveNoteTekst(n, l)}</Body>
             )) : null}

@@ -60,6 +60,16 @@ describe('PersonFakta', () => {
     ], kunI: [] }} error={false} />);
     expect(screen.getByText('DAA 1939 skriver: Anna (uden fødenavn)')).toBeTruthy();
   });
+  it('delte fornavne fra det rensede navn: bogens tekst står ved siden af (#521)', () => {
+    const D18: Udgave = { sourceId: '1', label: 'DAA 2018-20', aar: 2018 };
+    render(<PersonFakta visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna komtesse Hansen', fornavne: 'Anna',
+        bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Hansen' } }),
+    ], kunI: [] }} error={false} />);
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+    expect(screen.getByText('Anna')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Anna komtesse Hansen')).toBeTruthy();
+  });
   // 2026-11-19: kilden står ikke under hvert faktum; »Kilde i Aarbogen« nederst på personsiden er nok.
   it('viser overskrift og værdier uden kildelinje pr. faktum og uden arbejdsgangsmærker', () => {
     const { container } = render(<PersonFakta visning={visning} error={false} />);

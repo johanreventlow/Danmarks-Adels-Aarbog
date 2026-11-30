@@ -34,6 +34,13 @@ export function udgaveNoteTekst(note: UdgaveNote, linje?: Pick<UdgaveFaktaLinje,
   return `${note.udgave.label} skriver: ${vaerdier.join('; ')}`;
 }
 
+/**
+ * Bogens egen tekst ved siden af fornavne, der er taget fra redaktørens rensede navn (#537/#521: »Fornavne: Anna« +
+ * »DAA 2018-20 skriver: Anna komtesse Hansen«), så bogens ord aldrig forsvinder. null uden `bogensNavn`.
+ */
+export const bogensNavnTekst = (l: Pick<UdgaveFaktaLinje, 'bogensNavn'>): string | null =>
+  l.bogensNavn ? `${l.bogensNavn.udgave.label} skriver: ${l.bogensNavn.vaerdi}` : null;
+
 // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).
 export function grupperKunI(rows: readonly KunIUdgave[]): { udgave: KunIUdgave['udgave']; raekker: KunIUdgave[] }[] {
   const kunI: { udgave: KunIUdgave['udgave']; raekker: KunIUdgave[] }[] = [];

@@ -4,7 +4,7 @@
 // bogens post«/»fra den oprindelige import« er fjernet (decisions 2026-11-12): de beskrev vores arbejdsgang, ikke bogen.
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
-import { faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
 import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
@@ -63,6 +63,10 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
               {l.vaerdi !== '' && (
                 <div>
                   <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{faktaLinjeVaerdi(l)}</div>
+                  {/* #537/#521: fornavnene er taget fra det rensede navn — bogens egen tekst står under */}
+                  {l.bogensNavn && (
+                    <div style={{ fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 }}>{bogensNavnTekst(l)}</div>
+                  )}
                 </div>
               )}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}
