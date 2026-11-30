@@ -1,7 +1,7 @@
 // Personens fakta med kilde — de rene dele af web's PersonFakta-komponent (web/src/components/PersonFakta.tsx),
 // flyttet til core (mobil-paritet, batch 7), så web og mobil bruger samme faktanavne, samme notetekst og samme
 // gruppering af »Kun i …«. Selve visningen (byggUdgaveFakta) bor i editionFacts.ts.
-import type { KunIUdgave, UdgaveNote } from './editionFacts';
+import type { KunIUdgave, UdgaveFaktaLinje, UdgaveNote } from './editionFacts';
 
 const NAVN: Record<string, string> = {
   navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
@@ -9,11 +9,16 @@ const NAVN: Record<string, string> = {
   dødsårsag: 'Dødsårsag', begravelse: 'Begravet',
 };
 /**
- * Faktarækkens navn. Navne-faktummet hedder »Fornavne« kun for født i slægten (slægtsnavnet kommer fra linjen); for
- * ingifte rummer det også pigenavnet (»Anna Hansen«) og hedder »Navn« — også når det er ukendt (projektejeren 30/11).
+ * Faktarækkens navn. Navne-faktummet hedder »Fornavne« for født i slægten (slægtsnavnet kommer fra linjen) og for en
+ * ingift, hvis linje har udskilte fornavne (#537: fødenavnet står i sin egen række). Ellers rummer det også pigenavnet
+ * (»Anna Hansen«) og hedder »Navn« — også når det er ukendt (projektejeren 30/11).
  */
-export const faktaTypeNavn = (t: string, opts?: { foedtISlaegten?: boolean }): string =>
-  t === 'navn' && opts?.foedtISlaegten === true ? 'Fornavne' : NAVN[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
+export const faktaTypeNavn = (t: string, opts?: { foedtISlaegten?: boolean; fornavne?: boolean }): string =>
+  t === 'navn' && (opts?.foedtISlaegten === true || opts?.fornavne === true)
+    ? 'Fornavne' : NAVN[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
+
+/** Linjens viste tekst: de udskilte fornavne (#537), ellers værdien. */
+export const faktaLinjeVaerdi = (l: Pick<UdgaveFaktaLinje, 'vaerdi' | 'fornavne'>): string => l.fornavne ?? l.vaerdi;
 
 export function udgaveNoteTekst(note: UdgaveNote): string {
   return note.art === 'enig'

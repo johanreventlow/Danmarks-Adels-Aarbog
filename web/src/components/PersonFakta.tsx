@@ -4,7 +4,7 @@
 // bogens post«/»fra den oprindelige import« er fjernet (decisions 2026-11-12): de beskrev vores arbejdsgang, ikke bogen.
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
-import { faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
+import { faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
 import type { PersonFactSource, PersonFactStatement, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
@@ -31,7 +31,8 @@ function Note({ note }: { note: UdgaveNote }) {
 
 // 6e-1 (spec 2026-11-12 §5.2-5.3): den valgte udgaves fakta forrest; den anden udgave som note under linjen og
 // det, kun den anden udgave har, samlet til sidst under »Kun i <udgave>«.
-// `foedtISlaegten`: navne-rækken hedder »Fornavne« kun for født i slægten, ellers »Navn« (core faktaTypeNavn).
+// `foedtISlaegten`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
+// `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
 export function PersonFakta({ visning, error, foedtISlaegten = false }: {
   visning: UdgaveFaktaVisning | null; error: boolean; foedtISlaegten?: boolean;
 }) {
@@ -53,7 +54,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
         {visning.linjer.map((l) => (
           <div key={l.noegle} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid rgba(34,31,26,.07)' }}>
             <span style={{ flex: 'none', width: 104, fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted, paddingTop: 2 }}>
-              {typeNavn(l.faktatype, { foedtISlaegten })}
+              {typeNavn(l.faktatype, { foedtISlaegten, fornavne: l.fornavne != null })}
             </span>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {l.omstridt && (
@@ -61,7 +62,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
               )}
               {l.vaerdi !== '' && (
                 <div>
-                  <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{l.vaerdi}</div>
+                  <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{faktaLinjeVaerdi(l)}</div>
                 </div>
               )}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}

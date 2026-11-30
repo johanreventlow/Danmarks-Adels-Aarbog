@@ -40,6 +40,19 @@ describe('PersonFakta', () => {
     rerender(<PersonFakta visning={v} error={false} foedtISlaegten />);
     expect(screen.getByText('Fornavne')).toBeTruthy();
   });
+  // #537: ingift, hvis visning også viser fødenavnet — navnet står delt i to rækker (opdigtet navn).
+  it('ingift med fødenavn: »Fornavne: Anna« og »Fødenavn: Hansen«', () => {
+    render(<PersonFakta visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna Hansen', fornavne: 'Anna' }),
+      linje({ noegle: '2', faktatype: 'fødenavn', vaerdi: 'Hansen' }),
+    ], kunI: [] }} error={false} />);
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+    expect(screen.getByText('Anna')).toBeTruthy();
+    expect(screen.getByText('Fødenavn')).toBeTruthy();
+    expect(screen.getByText('Hansen')).toBeTruthy();
+    expect(screen.queryByText('Anna Hansen')).toBeNull();
+    expect(screen.queryByText('Navn')).toBeNull();
+  });
   // 2026-11-19: kilden står ikke under hvert faktum; »Kilde i Aarbogen« nederst på personsiden er nok.
   it('viser overskrift og værdier uden kildelinje pr. faktum og uden arbejdsgangsmærker', () => {
     const { container } = render(<PersonFakta visning={visning} error={false} />);

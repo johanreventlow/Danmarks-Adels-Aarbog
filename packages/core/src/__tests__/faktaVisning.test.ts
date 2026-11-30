@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faktaTypeNavn, grupperKunI, udgaveNoteTekst } from '../faktaVisning';
+import { faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst } from '../faktaVisning';
 
 const U20 = { sourceId: '20', label: 'DAA 2018-20', aar: 2018 };
 const U10 = { sourceId: '10', label: 'DAA 1939', aar: 1939 };
@@ -16,6 +16,14 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
     expect(faktaTypeNavn('navn', { foedtISlaegten: false })).toBe('Navn');
     expect(faktaTypeNavn('navn')).toBe('Navn');
     expect(faktaTypeNavn('fødsel', { foedtISlaegten: true })).toBe('Født');
+  });
+  // #537: en ingifts navne-linje med udskilte fornavne hedder også »Fornavne« og viser kun fornavnene (opdigtet navn).
+  it('navn hedder Fornavne, når linjen har udskilte fornavne; linjens tekst er da fornavnene', () => {
+    expect(faktaTypeNavn('navn', { fornavne: true })).toBe('Fornavne');
+    expect(faktaTypeNavn('navn', { fornavne: false })).toBe('Navn');
+    expect(faktaTypeNavn('fødenavn', { fornavne: true })).toBe('Fødenavn');
+    expect(faktaLinjeVaerdi({ vaerdi: 'Anna Hansen', fornavne: 'Anna' })).toBe('Anna');
+    expect(faktaLinjeVaerdi({ vaerdi: 'Anna Hansen' })).toBe('Anna Hansen');
   });
   it('notetekst for enighed og uenighed', () => {
     expect(udgaveNoteTekst({ art: 'enig', udgave: U10 })).toBe('✓ også i DAA 1939');

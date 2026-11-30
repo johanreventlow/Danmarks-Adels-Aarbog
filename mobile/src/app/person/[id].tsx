@@ -19,7 +19,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
+  byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -435,16 +435,17 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Fakta for den valgte udgave — port af web's PersonFakta (web/src/components/PersonFakta.tsx): faktanavn og værdi;
 // kun uenighed med en anden udgave vises (»… skriver: …«), enighed er støj; kilden står kun under »Andre udsagn«
 // (omstridte fakta), ellers nederst under »Kilde i Aarbogen«; det, kun en anden udgave har, samles under »Kun i …«.
-// `foedt`: navne-rækken hedder »Fornavne« kun for født i slægten, ellers »Navn« (core faktaTypeNavn).
+// `foedt`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
+// `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
 function FaktaListe({ visning, foedt = false }: { visning: UdgaveFaktaVisning; foedt?: boolean }) {
   return (
     <View>
       {visning.linjer.map((l) => (
         <View key={l.noegle} style={styles.faktaRaekke}>
-          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt })}</Mono>
+          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt, fornavne: l.fornavne != null })}</Mono>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
-            {l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{l.vaerdi}</Body> : null}
+            {l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}</Body> : null}
             {l.vaerdi !== '' ? l.noter.filter((n) => n.art !== 'enig').map((n) => (
               <Body key={`${n.art}:${n.udgave.sourceId}`} size={12} color={Colors.bordeaux}>{udgaveNoteTekst(n)}</Body>
             )) : null}
