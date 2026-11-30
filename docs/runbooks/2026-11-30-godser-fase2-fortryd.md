@@ -26,7 +26,7 @@ De præcise id'er står i kørslens log i `~/.private/godser-471/` (`fase2-skriv
 **Brug altid loggens liste, aldrig et interval.** Et andet ændringssæt kan være committet midt i kørslen og ligge
 imellem, og et hul i sekvensen ville få en løkke over et interval til at fejle halvvejs. Scriptet advarer højt efter
 COMMIT, hvis en slags sæt ikke er sammenhængende. Logfilen og antallet af sæt noteres efter prod-kørslen
-(`database-current-state.md` §62).
+(`database-current-state.md` §64).
 
 Fortrydelsen går den modsatte vej af kørslen, hvert sæt i sin egen transaktion som redaktør: **først rækkesættene
 baglæns, derefter nulstillingssættene baglæns**. Fortryd sammenligner hele relationsrækken med sættets efter-tilstand. Fortrydes et

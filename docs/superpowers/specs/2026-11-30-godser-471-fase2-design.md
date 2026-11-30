@@ -317,7 +317,7 @@ Hvert trin kræver sit eget ja:
    `get_advisors` og RLS som anon. PR-titlen mærkes »[MERGE IKKE – prod-DDL først]«.
 2. **Merge** af PR'en, efter DDL'en. Appens filter er bagudkompatibelt.
 3. **Data:** backup til `~/.private/godser-471/`, derefter `--proev-binding` og så `--jeg-mener-det`.
-4. **Dokumentation:** `docs/database-current-state.md` §62 og changelog.
+4. **Dokumentation:** `docs/database-current-state.md` §64 og changelog.
 
 ## Overladt til bygherren
 
