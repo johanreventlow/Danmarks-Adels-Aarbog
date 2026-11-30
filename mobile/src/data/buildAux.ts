@@ -1,7 +1,7 @@
 // Port af buildAux() fra design-HTML (linje 808-868). Bygger hjælpe-indekser pr. person:
 // kilder (bogreference + citations-faldback), embeder/godser (relation), medier. Linjerne bor siden 6e (batch 4) på
 // modellen (model.lineage, data/udgaveLag.ts): nøglet på den kanoniske linje, ikke på den trykte kode.
-import { buildProvenanceSources, compareDanish, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
+import { buildProvenanceSources, compareDanish, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
 import { findMedieDubletKandidatIds, klassificerMedie, type MedieKoe } from './redaktionRead';
 import { dedupPreferPrimaer } from '../lib/media';
 import type {
@@ -86,7 +86,8 @@ export function buildAux(
     const per = stripParen(r.periode_raw);
     if (r.objekt_type === 'estate') {
       // »Ikke et gods« (#471): rækken og ejerforholdet bevares, men personen får ikke en besiddelse at vise.
-      if (!erIkkeGods(estById2[String(r.objekt_id)]?.slags)) {
+      // Kun ejer, medejer og panthaver er besiddelser (erBesiddelse); en forpagter eller lejer er ikke.
+      if (erBesiddelse(r.rolle) && !erIkkeGods(estById2[String(r.objekt_id)]?.slags)) {
         (estatesBy[pid] = estatesBy[pid] || []).push({
           id: String(r.objekt_id),
           navn: estById[String(r.objekt_id)] || 'Gods #' + r.objekt_id,
@@ -94,7 +95,7 @@ export function buildAux(
           personId: String(r.subjekt_id),
         });
       }
-      if ((r.rolle || '').toLowerCase() === 'ejer') {
+      if (erBesiddelse(r.rolle)) {
         (ownersByEstate[String(r.objekt_id)] = ownersByEstate[String(r.objekt_id)] || []).push({
           personId: pid,
           period: per,
