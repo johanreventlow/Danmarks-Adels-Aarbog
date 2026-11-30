@@ -3,7 +3,7 @@
 // »… skriver: …«) eller samles under »Kun i …«. Projektets værste fejl er et falsk »✓ også« eller en udgaves
 // oplysning, der forsvinder uden spor — derfor: konservativ lighed, og alt fra en anden udgave, som ingen note
 // dækker, går til kunI.
-import { slutterPaaSlaegtsnavn } from './slaegtsnavn';
+import { fornavneFoerFoedenavn, sammeSlaegtsnavn } from './slaegtsnavn';
 import {
   FAKTA_UDELADT,
   datoVisesIForvejen,
@@ -37,6 +37,12 @@ export type UdgaveFaktaLinje = {
   omstridt: boolean;
   andre: PersonFactStatement[];
   noter: UdgaveNote[];
+  // #537: kun på en ingifts navne-linje, når visningen også viser fødenavnet — fornavnene alene (»Anna«), vist under
+  // »Fornavne«. `vaerdi` forbliver det hele navn og er det, der sammenlignes.
+  fornavne?: string;
+  // #537/#521: fornavnene er taget fra redaktørens valgte navn (fx titlen fjernet), fordi bogens tekst — udgavens egen
+  // påstand, som vises og sammenlignes — afviger. Bogens tekst står da ved siden af (»DAA 2018-20 skriver: …«).
+  bogensNavn?: { udgave: Udgave; vaerdi: string };
 };
 export type KunIUdgave = { udgave: Udgave; faktatype: string; vaerdier: string[] };
 export type UdgaveFaktaVisning = { linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[] };
@@ -61,6 +67,11 @@ type FaktumVisning = {
   kilder: PersonFactSource[];
   andre: PersonFactStatement[];
   usikre: string[];
+  fornavne?: string; // #537, sat af medFornavne
+  bogensNavn?: { udgave: Udgave; vaerdi: string }; // #537/#521, sat af medFornavne
+  // redaktørens valgte værdi uden udgavekilde, når udgavens egen påstand vises i stedet (vist ≠ valgt, og ikke ens);
+  // null = det valgte udsagn er en ANDEN udgaves (så deles navnet ikke). Kun til medFornavne.
+  valgtVaerdi?: string | null;
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -149,15 +160,38 @@ function fakta(input: UdgaveFaktaInput, udenUdgaver: boolean): FaktumVisning[] {
   const raa = faktaRaa(input, udenUdgaver, raaVaerdi);
   const relativ = raa.some((f) => RELATIV_REFERENCE[f.faktatype]
     && [f.vaerdi, ...f.andre.map((a) => a.value), ...f.usikre].some(erRelativDato));
-  return udenOverfloedigtFoedenavn(relativ ? faktaRaa(input, udenUdgaver, oploser(referencer(raa), { ikkeFoerReference: true })) : raa);
+  return medFornavne(relativ ? faktaRaa(input, udenUdgaver, oploser(referencer(raa), { ikkeFoerReference: true })) : raa,
+    input.udgaver);
 }
 
-// Projektejeren 20/11 (#401, løsning A): fødenavnet vises kun, når det tilføjer noget. Ender et vist navn på det, og er
-// der ingen anden påstand om fødenavnet, skjules linjen (oplysningen bliver i data; præsenslisten bruger den).
-function udenOverfloedigtFoedenavn(fs: FaktumVisning[]): FaktumVisning[] {
-  const navne = fs.filter((f) => f.faktatype === 'navn' && f.vaerdi !== '').map((f) => f.vaerdi);
-  return fs.filter((f) => !(f.faktatype === 'fødenavn' && f.vaerdi !== '' && !f.andre.length && !f.usikre.length
-    && navne.some((n) => slutterPaaSlaegtsnavn(n, f.vaerdi))));
+// #537 (projektejeren 30/11, variant B — afløser #401 løsning A, hvor fødenavn-linjen blev skjult): en ingifts navn
+// (»Anna Hansen«) vises som fornavne (»Anna«), når HVER visning, navnet står i, viser ét og samme fødenavn:
+//  - navn med udgave U står i U's visning sammen med U's og udgaveløse fødenavne → de skal alle være samme navn;
+//  - navn uden udgave står i alle visninger → der skal være et udgaveløst fødenavn, og ALLE fødenavne være samme navn.
+// Kræver et entydigt, ikke-omstridt navn og fødenavne. Kun visning: `vaerdi` forbliver hel, så lighed, noter og
+// »Kun i …« sammenligner som før (ingen falsk ✓, ingen ny uenighed). Sammenlægning: se linjerFor.
+const entydig = (f: FaktumVisning) => f.vaerdi !== '' && !f.omstridt && !f.andre.length && !f.usikre.length;
+// Preview-fund 30/11 (projektejeren valgte B): viser udgavevisningen bogens egen påstand (»Anna komtesse Hansen«), mens
+// redaktørens valgte navn er renset (#521: »Anna Hansen«, uden kilde), tages fornavnene fra det valgte navn, og bogens
+// tekst står ved siden af (`bogensNavn`) — ellers blev titlen hængende i »Fornavne«. `vaerdi` er uændret bogens tekst.
+function medFornavne(fs: FaktumVisning[], udgaver: Udgave[]): FaktumVisning[] {
+  const alleFoedenavne = fs.filter((g) => g.faktatype === 'fødenavn');
+  return fs.map(({ valgtVaerdi, ...f }) => {
+    if (f.faktatype !== 'navn' || !entydig(f) || valgtVaerdi === null) return f;
+    const foedenavne = f.udgave == null
+      ? (alleFoedenavne.some((g) => g.udgave == null) ? alleFoedenavne : [])
+      : alleFoedenavne.filter((g) => g.udgave === f.udgave || g.udgave == null);
+    if (!foedenavne.length || !foedenavne.every((g) => entydig(g) && sammeSlaegtsnavn(g.vaerdi, foedenavne[0].vaerdi))) return f;
+    const fraBogen = fornavneFoerFoedenavn(f.vaerdi, foedenavne[0].vaerdi);
+    // valgt = bogens fornavne (»Detlef« mod bogens »Detlef de Reventlou«): bogens tekst er netop fornavne + fødenavn
+    if (valgtVaerdi === undefined || (fraBogen != null && faktaVaerdierEns('navn', fraBogen, valgtVaerdi))) {
+      return fraBogen == null ? f : { ...f, fornavne: fraBogen };
+    }
+    const fornavne = fornavneFoerFoedenavn(valgtVaerdi, foedenavne[0].vaerdi);
+    const udgave = udgaver.find((u) => u.sourceId === f.udgave);
+    // valgtVaerdi sættes kun i en udgaves visning (vist ≠ valgt), så udgaven findes altid her
+    return fornavne == null || !udgave ? f : { ...f, fornavne, bogensNavn: { udgave, vaerdi: f.vaerdi } };
+  });
 }
 
 function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: VaerdiFor): FaktumVisning[] {
@@ -242,7 +276,12 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
       udenVaerdi(andre, egneVaerdier(oevrige));
       continue;
     }
-    ud.push({ ...base, art, vaerdi: vist.value, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre, usikre: [] });
+    ud.push({ ...base, art, vaerdi: vist.value, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre, usikre: [],
+      ...(vist !== valgt && !erTomFaktaVaerdi(valgt.value) && !faktaVaerdierEns(first.faktatype, valgt.value, vist.value)
+        // et valgt udsagn citeret til en anden DAA-udgave er den udgaves ord — det deles ikke ind i denne (Opus-review)
+        ? (valgt.rows.some((r) => r.source_id != null && udgaveMap.has(String(r.source_id)))
+          ? { valgtVaerdi: null } : { valgtVaerdi: valgt.value })
+        : {}) });
   }
   return ud;
 }
@@ -323,12 +362,21 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
       hit.andre = unikkeUdsagn([...hit.andre, ...f.andre]);
       hit.omstridt ||= f.omstridt;
       hit.egen ||= f.art === 'egen';
+      // #537: en sammenlagt linje står kun delt, når alle dens fakta var delt ens, og den hverken er omstridt eller
+      // har andre udsagn (slutreview I1) — ellers afhang visningen af fact_id-rækkefølgen
+      if (hit.fornavne !== f.fornavne || hit.omstridt || hit.andre.length) {
+        delete hit.fornavne;
+        delete hit.bogensNavn;
+      } else if (!f.bogensNavn) delete hit.bogensNavn; // to fakta med ens bogtekst: står én udelt, er den ikke afvigende
       ids.get(hit)!.push(f.factId);
       continue;
     }
     const l: Linje = {
       noegle: '', faktatype: f.faktatype, vaerdi: f.vaerdi, kilder: f.kilder, omstridt: f.omstridt,
       andre: unikkeUdsagn(f.andre), noter: [], egen: f.art === 'egen', norm,
+      // sammenlagte linjer har ens norm; den første fakta bestemmer fornavnene
+      ...(f.fornavne != null ? { fornavne: f.fornavne } : {}),
+      ...(f.bogensNavn != null ? { bogensNavn: f.bogensNavn } : {}),
     };
     linjer.push(l);
     ids.set(l, [f.factId]);
