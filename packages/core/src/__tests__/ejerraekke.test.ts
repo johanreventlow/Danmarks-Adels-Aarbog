@@ -79,7 +79,7 @@ describe('periodenøglen udvider kort slutår', () => {
   });
 });
 
-describe('samme ejer og samme startår fra to udgaver (fase 2, valg B)', () => {
+describe('samme ejerperiode fra to udgaver vises én gang (fase 2, valg B)', () => {
   const m = buildModel({ persons: [P('k', 'Christian Reventlow', 1650), P('j', 'Johan Reventlow', 1660)], unions: [], parentChild: [] }) as unknown as Model;
   const vist = (rel: { personId: string; periode: string }[]) => byggEjerraekke(rel, m).raekker.map((r) => `${r.personId}:${r.periode}`);
   it('kun den mest fuldstændige linje vises: senest slutår, så †, så længst tekst', () => {
@@ -116,6 +116,21 @@ describe('samme ejer og samme startår fra to udgaver (fase 2, valg B)', () => {
       expect([...samlePrStartaar(rel)].sort()).toEqual(['1628-1643', '1628-1700']);
       expect(vist(rel.map((periode) => ({ personId: 'k', periode }))).sort()).toEqual(['k:1628-1643', 'k:1628-1700']);
     }
+  });
+  it('en skjult linje skjuler ikke andre; uenige startår vises begge i alle rækkefølger', () => {
+    const perm = (xs: string[]): string[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perm([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r]));
+    for (const rel of perm(['1620-1643 eneejer', '–1643 solgt', '1628-1643'])) {
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1620-1643 eneejer', '1628-1643']);
+    }
+    for (const rel of perm(['1620-1643', '–1643 abcd', '1628-1643'])) {
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1620-1643', '1628-1643']);
+    }
+  });
+  it('en periode med startår slår et rent slutår med mere tekst', () => {
+    expect(samlePrStartaar(['–1643, købt af kronen', '1628-1643'])).toEqual(['1628-1643']);
+  });
+  it('usikre cifre læses som i resten af appen (»171(2?)« = 1712)', () => {
+    expect(samlePrStartaar(['171(2?)', '1712-1740'])).toEqual(['1712-1740']);
   });
   it('parentes om et rent slutår ændrer intet', () => {
     expect(samlePrStartaar(['(–1643)', '1628-1643'])).toEqual(['1628-1643']);

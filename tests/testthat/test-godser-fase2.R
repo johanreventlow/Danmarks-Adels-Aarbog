@@ -231,17 +231,28 @@ test_that("dobbeltlinjer: par (ejer, gods) med 2+ synlige linjer efter byggEjerr
   expect_identical(nrow(dobbeltlinje_par(d[0, ])), 0L)
 })
 
-test_that("dobbeltlinjer: samme ejer og samme startår er én synlig linje (appens samlePrStartaar, valg B)", {
+test_that("dobbeltlinjer: samme ejerperiode er én synlig linje (appens skjulteSammePeriode, valg B)", {
   p <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "9", "9"), c("1", "2", "3", "4"),
                             c("1712", "1712-1744", "1708", "1708-†")))
   expect_identical(nrow(p), 0L)
   # uenige slutår (Wittenberg) er to linjer; tre linjer: den åbne skjules, de to uenige står — som appen
   w <- dobbeltlinje_par(lin(c("1", "1"), c("5", "5"), c("20", "2503"), c("1712-1744", "1712–38")))
   expect_identical(w$linjer, 2L)
-  for (ord in list(c("1708", "1708-1750", "1708-1720"), c("1708-1720", "1708", "1708-1750"))) {
+  for (ord in list(c("1708", "1708-1750", "1708-1720"), c("1708-1720", "1708", "1708-1750"),
+                   c("1708-1750", "1708-1720", "1708"))) {
     t3 <- dobbeltlinje_par(lin(c("1", "1", "1"), c("9", "9", "9"), c("1", "2", "3"), ord))
     expect_identical(t3$linjer, 2L)
   }
+  # en skjult linje skjuler ikke andre: uenige startår vises begge i alle rækkefølger (som appen)
+  for (ord in list(c("1620-1643 eneejer", "–1643 solgt", "1628-1643"), c("–1643 solgt", "1628-1643", "1620-1643 eneejer"),
+                   c("1628-1643", "1620-1643", "–1643 abcd"), c("–1643 abcd", "1620-1643", "1628-1643"))) {
+    t4 <- dobbeltlinje_par(lin(c("1", "1", "1"), c("9", "9", "9"), c("1", "2", "3"), ord))
+    expect_identical(t4$linjer, 2L)
+  }
+  # rent slutår + enkelt årstal deler intet anker; parentes og usikre cifre som appen
+  expect_identical(dobbeltlinje_par(lin(c("1", "1"), c("9", "9"), c("1", "2"), c("–1643", "1643")))$linjer, 2L)
+  expect_identical(nrow(dobbeltlinje_par(lin(c("1", "1"), c("9", "9"), c("1", "2"), c("(–1643)", "1628-1643")))), 0L)
+  expect_identical(nrow(dobbeltlinje_par(lin(c("1", "1"), c("9", "9"), c("1", "2"), c("171(2?)", "1712-1740")))), 0L)
   q <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "9", "9"), c("1", "2", "3", "4"),
                             c("1628-1643", "–1643", "1628-†", "–1668")))
   expect_identical(q$par, "2|9")

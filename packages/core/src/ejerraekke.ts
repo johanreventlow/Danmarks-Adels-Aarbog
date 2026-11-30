@@ -27,33 +27,44 @@ export const periodeNoegle = (p: string) =>
 // udgavemærket (fase 3) — projektejeren 2026-11-30, #471 fase 2, valg B; begge står stadig i databasen.
 // To perioder er forenelige, når de deler et anker (samme startår eller samme slutår) og ingen af dem modsiger den
 // anden (et manglende start- eller slutår modsiger intet). Uenige slutår (Wittenberg »1712–38« mod »1712-1744«) er
-// IKKE forenelige og vises begge: bogens to bud skjules ikke (invariant 7). En periode skjules, når en forenelig
-// periode er mere fuldstændig (senest slutår, så »†«, så flest tegn); ved lighed skjules den senere.
+// IKKE forenelige og vises begge: bogens to bud skjules ikke (invariant 7). Linjerne gennemgås fra den mest
+// fuldstændige (senest slutår, så et startår, så »†«, så flest tegn; ved lighed den første); en linje skjules kun,
+// når den er forenelig med en linje, der allerede vises. Derfor skjuler en skjult linje aldrig andre, og en linje,
+// der modsiger alle viste, står altid.
 type Anker = { s: number | null; e: number | null };
 const kunSlut = (p: string) => /^[-\u2010-\u2015\u2212]\s*\d/.test(p);
+const aarstal = (n: string) => (n.replace(/(\d{3})\((\d)\?\)/g, '$1$2').match(/\d{3,4}/g) ?? []).map(Number);
 function anker(raw: string): Anker | null {
   const p = periodeTekst(raw);
-  const n = periodeNoegle(p); // udvider »1712–38« til 1712-1738
-  const spaend = aarSpaend(n);
-  if (!spaend) return null;
-  if (kunSlut(p)) return { s: null, e: spaend[1] };
-  return { s: spaend[0], e: (n.match(/\d{3,4}/g) ?? []).length >= 2 ? spaend[1] : null };
+  const aar = aarstal(periodeNoegle(p)); // nøglen udvider »1712–38« til 1712-1738
+  if (!aar.length) return null;
+  const s = Math.min(...aar), e = Math.max(...aar);
+  if (kunSlut(p)) return { s: null, e };
+  return { s, e: aar.length >= 2 ? e : null };
 }
 const forenelige = (a: Anker, b: Anker): boolean =>
   (a.s == null || b.s == null || a.s === b.s) && (a.e == null || b.e == null || a.e === b.e)
   && ((a.s != null && a.s === b.s) || (a.e != null && a.e === b.e));
-const fuldstaendighed = (p: string, a: Anker): [number, number, number] =>
-  [a.e ?? -1, p.includes('†') ? 1 : 0, p.replace(/[\s\-\u2010-\u2015\u2212]/g, '').length];
-const merFuldstaendig = (x: [number, number, number], y: [number, number, number]): boolean =>
-  x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
-// Hvilke af én ejers perioder på ét gods skjules (samme rækkefølge som input; uafhængigt af rækkefølgen bortset fra
-// lighed). Perioder uden årstal skjules aldrig her.
+const fuldstaendighed = (p: string, a: Anker): number[] =>
+  [a.e ?? -1, a.s == null ? 0 : 1, p.includes('†') ? 1 : 0, periodeTekst(p).replace(/[\s\-\u2010-\u2015\u2212]/g, '').length];
+const sammenlign = (x: number[], y: number[]): number => {
+  for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return y[k] - x[k];
+  return 0;
+};
+// Hvilke af én ejers perioder på ét gods skjules (samme rækkefølge som input). Perioder uden årstal skjules aldrig.
 export function skjulteSammePeriode(perioder: readonly string[]): boolean[] {
   const a = perioder.map(anker);
-  const f = perioder.map((p, i) => (a[i] ? fuldstaendighed(p, a[i]!) : null));
-  return perioder.map((_, i) => a[i] != null && perioder.some((_q, j) => j !== i && a[j] != null && forenelige(a[i]!, a[j]!)
-    && (merFuldstaendig(f[j]!, f[i]!) || (!merFuldstaendig(f[i]!, f[j]!) && j < i))));
+  const f = perioder.map((p, i) => (a[i] ? fuldstaendighed(p, a[i]!) : []));
+  const orden = perioder.map((_, i) => i).filter((i) => a[i] != null).sort((i, j) => sammenlign(f[i], f[j]) || i - j);
+  const vist: number[] = [];
+  const skjult = perioder.map(() => false);
+  for (const i of orden) {
+    if (vist.some((k) => forenelige(a[i]!, a[k]!))) skjult[i] = true;
+    else vist.push(i);
+  }
+  return skjult;
 }
+// Personsiden: behold perioderne, der ikke skjules (samme regel som godssiden; rækkefølgen bevares).
 export function samlePrStartaar(perioder: readonly string[]): string[] {
   const skjult = skjulteSammePeriode(perioder);
   return perioder.filter((_, i) => !skjult[i]);

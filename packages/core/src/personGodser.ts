@@ -22,6 +22,6 @@ export function godserTilVisning(
     if (e.period && !g.perioder.some((x) => periodeNoegle(x) === periodeNoegle(e.period))) g.perioder.push(e.period);
     ud.set(e.id, g);
   }
-  // Samme startår fra to udgaver (»1708-†« og »1708«) → kun den mest fuldstændige, som på godssiden.
+  // Samme ejerperiode fra to udgaver (»1708-†« og »1708«) → kun den mest fuldstændige, som på godssiden (skjulteSammePeriode).
   return [...ud].map(([id, g]) => ({ id, navn: g.navn, perioder: samlePrStartaar(g.perioder).join(', ') }));
 }

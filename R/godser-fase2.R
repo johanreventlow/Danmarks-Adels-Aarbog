@@ -352,11 +352,13 @@ dobbeltlinje_par <- function(d) {
   ud <- lapply(split(d, d$par), function(g) {
     noegler <- unique(g$noegle)
     if (any(har_aar(g$noegle))) noegler <- setdiff(noegler, "")
-    # Som appens skjulteSammePeriode (packages/core/src/ejerraekke.ts, valg B 2026-11-30): en linje skjules, når en
-    # forenelig linje (fælles start- eller slutår, ingen modsigelse) er mere fuldstændig (senest slutår, så »†«, så flest
-    # tegn; ved lighed skjules den senere). Uenige slutår vises begge; linjer uden årstal tæller hver for sig.
+    # Som appens skjulteSammePeriode (packages/core/src/ejerraekke.ts, valg B 2026-11-30): linjerne gennemgås fra den
+    # mest fuldstændige (senest slutår, så et startår, så »†«, så flest tegn; ved lighed den første); en linje skjules
+    # kun, når den er forenelig (fælles start- eller slutår, ingen modsigelse) med en linje, der allerede vises. Uenige
+    # år vises begge; linjer uden årstal tæller hver for sig. Usikre cifre (»171(2?)«) læses som appen (1712).
     anker <- function(k) {
-      y <- as.integer(regmatches(k, gregexpr("[0-9]{3,4}", k))[[1]])
+      y <- as.integer(regmatches(gsub("([0-9]{3})\\(([0-9])\\?\\)", "\\1\\2", k),
+                                 gregexpr("[0-9]{3,4}", gsub("([0-9]{3})\\(([0-9])\\?\\)", "\\1\\2", k)))[[1]])
       if (!length(y)) return(NULL)
       if (grepl("^-\\s*[0-9]", k)) return(list(s = NA_integer_, e = max(y)))
       list(s = min(y), e = if (length(y) >= 2L) max(y) else NA_integer_)
@@ -364,18 +366,19 @@ dobbeltlinje_par <- function(d) {
     lig <- function(x, y) !is.na(x) && !is.na(y) && x == y
     frit <- function(x, y) is.na(x) || is.na(y) || x == y
     forenelig <- function(a, b) frit(a$s, b$s) && frit(a$e, b$e) && (lig(a$s, b$s) || lig(a$e, b$e))
-    fuld <- function(k, a) c(if (is.na(a$e)) -1L else a$e, as.integer(grepl("\u2020", k)), nchar(gsub("[[:space:]-]", "", k)))
-    mer <- function(x, y) { d <- which(x != y); length(d) > 0L && x[d[1]] > y[d[1]] }
+    fuld <- function(k, a) c(if (is.na(a$e)) -1L else a$e, as.integer(!is.na(a$s)), as.integer(grepl("\u2020", k)),
+                             nchar(gsub("[[:space:]-]", "", k)))
     ank <- lapply(noegler, anker)
-    skjult <- vapply(seq_along(noegler), function(i) {
-      if (is.null(ank[[i]])) return(FALSE)
-      fi <- fuld(noegler[i], ank[[i]])
-      any(vapply(seq_along(noegler), function(j) {
-        if (j == i || is.null(ank[[j]]) || !forenelig(ank[[i]], ank[[j]])) return(FALSE)
-        fj <- fuld(noegler[j], ank[[j]])
-        mer(fj, fi) || (!mer(fi, fj) && j < i)
-      }, logical(1)))
-    }, logical(1))
+    med <- which(!vapply(ank, is.null, logical(1)))
+    if (length(med)) {
+      fm <- do.call(rbind, lapply(med, function(i) fuld(noegler[i], ank[[i]])))
+      orden <- med[order(-fm[, 1], -fm[, 2], -fm[, 3], -fm[, 4], med)]
+    } else orden <- integer()
+    vist <- integer(); skjult <- rep(FALSE, length(noegler))
+    for (i in orden) {
+      if (any(vapply(vist, function(k) forenelig(ank[[i]], ank[[k]]), logical(1)))) skjult[i] <- TRUE
+      else vist <- c(vist, i)
+    }
     noegler <- noegler[!skjult]
     if (length(noegler) < 2L) return(NULL)
     rel <- unique(as.character(g$relation))
