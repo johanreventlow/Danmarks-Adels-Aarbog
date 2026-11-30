@@ -124,11 +124,12 @@ select coalesce(json_agg(distinct x.id order by x.id), '[]') from (
   union select maal_id from text_mention where maal_type = 'estate') x
 """
 
-# Samme ejer på et andet gods: [ejerforhold, andet gods, andet ejerforhold, eksakt]. »Eksakt« = samme periode og
+# Samme ejer på et andet gods: [ejerforhold, andet gods, andet ejerforhold, eksakt]. »Eksakt« = samme rolle, periode og
 # samme kilde, dvs. red_kopier_ejerforhold ville returnere den eksisterende række (ingen ny). Ingen person-id'er.
 SQL_SAMME_EJER = """
 select coalesce(json_agg(json_build_array(r1.id, r2.objekt_id, r2.id,
-         r2.periode_raw is not distinct from r1.periode_raw
+         r2.rolle = r1.rolle
+         and r2.periode_raw is not distinct from r1.periode_raw
          and exists (select 1 from assertion a1 join citation c1 on c1.assertion_id = a1.id
                        join assertion a2 on a2.target_type = 'relation' and a2.target_id = r2.id
                        join citation c2 on c2.assertion_id = a2.id

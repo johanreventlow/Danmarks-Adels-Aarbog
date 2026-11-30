@@ -802,14 +802,17 @@ BEGIN
   INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('relation',r_null,'ejer',true) RETURNING id INTO a;
   INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',r_null,a,'afklaret');
   INSERT INTO public.citation(assertion_id,source_id,kvalitet) VALUES (a,src,'sekundær');
-  -- Uklar kilde: ingen citation; to citationer på én påstand; to påstande med hver sin citation.
+  -- Uklar kilde: ingen citation; to citationer på én påstand (begge med en afklaret konklusion, så de når
+  -- citationstjekket); to påstande uden konklusion (rammer konklusionstjekket).
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES ('person',p,'estate',ex,'ejer','1730')
     RETURNING id INTO r_ingen;
-  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',r_ingen,'ejer');
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',r_ingen,'ejer') RETURNING id INTO a;
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',r_ingen,a,'afklaret');
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES ('person',p,'estate',ex,'ejer','1740')
     RETURNING id INTO r_to;
   INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',r_to,'ejer') RETURNING id INTO a;
   INSERT INTO public.citation(assertion_id,source_id,kvalitet) VALUES (a,src,'primær'), (a,src2,'primær');
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',r_to,a,'afklaret');
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES ('person',p,'estate',ex,'ejer','1750')
     RETURNING id INTO r_to2;
   INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',r_to2,'ejer') RETURNING id INTO a;
@@ -935,10 +938,16 @@ BEGIN
   v_sets := v_sets + 1; v_rel := v_rel + 1; v_ass := v_ass + 1; v_kon := v_kon + 1; v_cit := v_cit + 1;
 
   -- (d) Afvisninger, før noget skrives.
-  FOREACH v_id IN ARRAY ARRAY[r_ingen, r_to, r_to2, r_status, r_valg, r_ukonkl] LOOP
+  -- Citationstjekket (den valgte påstand har ikke præcis én citation) og konklusionstjekket har hver sin tekst forrest.
+  FOREACH v_id IN ARRAY ARRAY[r_ingen, r_to] LOOP
     PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_kopier_ejerforhold(%s, %s, %L)', v_id, ey, 'c'),
-      '23514', 'EJERFORHOLD_KILDE_UKLAR', format('kopi af et uklart ejerforhold (%s)',
-        CASE v_id WHEN r_ingen THEN 'ingen citation' WHEN r_to THEN 'to citationer' WHEN r_to2 THEN 'to påstande med citation'
+      '23514', 'EJERFORHOLD_KILDE_UKLAR: den valgte påstand', CASE v_id WHEN r_ingen THEN 'kopi: valgt påstand uden citation'
+                                                                       ELSE 'kopi: valgt påstand med to citationer' END);
+  END LOOP;
+  FOREACH v_id IN ARRAY ARRAY[r_to2, r_status, r_valg, r_ukonkl] LOOP
+    PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_kopier_ejerforhold(%s, %s, %L)', v_id, ey, 'c'),
+      '23514', 'EJERFORHOLD_KILDE_UKLAR: ejerforhold', format('kopi af et uklart ejerforhold (%s)',
+        CASE v_id WHEN r_to2 THEN 'to påstande med citation, ingen konklusion'
                   WHEN r_status THEN 'tilbagetrukket konklusion'
                   WHEN r_valg THEN 'konklusionen vælger ikke påstanden' ELSE 'ingen konklusion' END));
   END LOOP;
