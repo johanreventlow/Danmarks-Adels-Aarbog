@@ -6,7 +6,12 @@
 # ændringssæt), SÅ red_ret_ejerforhold for hver ret-post (ét ændringssæt pr. række; app.change_set_id nulstilles mellem
 # kaldene, som i fase 1). Fortryd sammenligner hele relationsrækken med sættets efter-tilstand; derfor skal
 # erhvervelsesmåden være nulstillet, FØR rækkesættene logger rækken, ellers kan ét rækkesæt ikke fortrydes uden force.
-# Fortrydelse: rækkesættene baglæns, derefter nulstillingssættene baglæns (docs/runbooks/2026-11-30-godser-fase2-fortryd.md).
+# Fortrydelse: rækkesættene baglæns, derefter nulstillingssættene baglæns, med de præcise id'er fra loggen
+# (fortryd_raekkefoelge), aldrig et interval (docs/runbooks/2026-11-30-godser-fase2-fortryd.md). Er en slags sæt ikke
+# et sammenhængende interval (et fremmed sæt eller et sekvenshul imellem), advarer scriptet højt efter COMMIT.
+#
+# Dobbeltlinjer på godssiden (spec §7/§8) måles før og efter og udskrives/logges som nye og forsvundne par; det er
+# information til projektejeren og stopper ikke kørslen.
 #
 # Hele planen køres i ÉN transaktion; kontrollen køres i samme transaktion før COMMIT, og fejler én, rulles alt tilbage.
 #
@@ -30,8 +35,8 @@
 #   Rscript R/godser-fase2.R --db <g471f2_…> --proev-binding   # lokalt, men ROLLBACK
 #   Rscript R/godser-fase2.R --proev-binding   # prod: hele planen, kontrol, ROLLBACK (kræver PLAN_GODKENDT_SHA256)
 #   Rscript R/godser-fase2.R --jeg-mener-det   # prod: skriver (kræver PLAN_GODKENDT_SHA256)
-# Loggen (id'er og tal, ingen navne eller tekst) skrives ved prod-kørsler til ~/.private/godser-471/ (chmod 600),
-# lokalt kun med --log.
+# Loggen (id'er og tal, ingen navne; ved fejl også fejlbeskeden) skrives ved prod-kørsler til ~/.private/godser-471/,
+# lokalt kun med --log. Mappen tjekkes for skrivbarhed og filen oprettes tom med mode 600, FØR der forbindes.
 
 godser_f2_rod <- function() {
   for (k in c(getOption("godser.rod"), ".")) {
@@ -263,48 +268,117 @@ log_sti_f2 <- function(opt, stempel = format(Sys.time(), "%Y%m%dT%H%M%S")) {
   file.path(path.expand("~/.private/godser-471"), sprintf("fase2-%s-%s.json", opt$tilstand, stempel))
 }
 
-skriv_log_f2 <- function(sti, indhold) {
+# Loggen forberedes, FØR der forbindes: mappen skal være skrivbar, og filen oprettes tom med mode 600 (umask 177), før
+# der skrives indhold i den. En eksisterende fil overskrives ikke.
+forbered_log_f2 <- function(sti) {
   mappe <- dirname(sti)
-  if (!dir.exists(mappe)) dir.create(mappe, recursive = TRUE, mode = "0700")
-  jsonlite::write_json(indhold, sti, auto_unbox = TRUE, pretty = TRUE, na = "null")
-  Sys.chmod(sti, "600")
+  if (!dir.exists(mappe) && !dir.create(mappe, recursive = TRUE, mode = "0700")) {
+    godser_stop("LOG", "kan ikke oprette logmappen %s; intet skrevet", mappe)
+  }
+  if (file.access(mappe, 2L) != 0L) godser_stop("LOG", "logmappen %s er ikke skrivbar; intet skrevet", mappe)
+  if (file.exists(sti)) godser_stop("LOG", "logfilen %s findes allerede; vælg en anden", sti)
+  gl <- Sys.umask("177")
+  on.exit(Sys.umask(gl), add = TRUE)
+  if (!file.create(sti)) godser_stop("LOG", "kan ikke oprette logfilen %s; intet skrevet", sti)
+  Sys.chmod(sti, "600", use_umask = FALSE)
   invisible(sti)
+}
+
+# Skriver i den fil, forbered_log_f2 har oprettet (en eksisterende fil beholder sin mode 600).
+skriv_log_f2 <- function(sti, indhold) {
+  if (!file.exists(sti)) godser_stop("LOG", "logfilen %s er ikke forberedt", sti)
+  jsonlite::write_json(indhold, sti, auto_unbox = TRUE, pretty = TRUE, na = "null")
+  invisible(sti)
+}
+
+# Kørslens præcise ændringssæt i kaldenes rækkefølge, pr. slags, og fortrydelsens rækkefølge: rækkesættene baglæns,
+# derefter nulstillingssættene baglæns. Runbooken tager id'erne herfra, aldrig fra et interval.
+saet_fra_log <- function(log) {
+  ids <- function(op) { x <- log$change_set[log$op == op & !is.na(log$change_set)]; as.character(x) }
+  nul <- ids("nulstil"); ret <- ids("ret")
+  list(nulstil = nul, ret = ret, fortryd = c(rev(ret), rev(nul)),
+       array = paste0("{", paste(c(nul, ret), collapse = ","), "}"))
+}
+
+# TRUE, når id'erne er et sammenhængende interval (n = max − min + 1). Ellers er et fremmed sæt landet imellem, eller
+# sekvensen har et hul: så må fortrydelsen kun bruge loggens liste.
+saet_sammenhaengende <- function(ids) {
+  if (!length(ids)) return(TRUE)
+  x <- as.numeric(ids)
+  length(unique(x)) == max(x) - min(x) + 1
 }
 
 # ---------------------------------------------------------------------------------------------------------------
 # Kontrollens regler (ingen DB)
 # ---------------------------------------------------------------------------------------------------------------
 
-# Som periodeTekst/periodeNoegle i packages/core/src/ejerraekke.ts (JS' \s omfatter Unicodes mellemrum).
+# Som periodeTekst/periodeNoegle i packages/core/src/ejerraekke.ts. JS' trim() og \s omfatter Unicodes mellemrum (også
+# hårdt mellemrum, U+00A0, og U+FEFF); det gør JS_MELLEMRUM også. Tegnene bygges med intToUtf8, så kildeteksten er
+# ASCII, og mønstret er UTF-8 (PCRE kører i UTF-8-tilstand, også når teksten er ASCII). \b og \d er ASCII i både
+# PCRE (uden UCP) og JS. Kendte forskelle, der ikke påvirker gods-perioder i praksis: R's tolower er locale-styret
+# (JS' toLowerCase er Unicode), og aarSpaend's medUsikreCifre (»171?«) efterlignes ikke i har_aar.
+JS_MELLEMRUM <- paste0("[\\s", intToUtf8(c(0x00A0, 0x1680, 0x2000)), "-", intToUtf8(0x200A),
+                       intToUtf8(c(0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF)), "]+")
+JS_BINDESTREGER <- paste0("[", intToUtf8(0x2010), "-", intToUtf8(0x2015), intToUtf8(0x2212), "]")
+js_trim <- function(x) trimws(x, whitespace = JS_MELLEMRUM)
 periode_tekst <- function(raw) {
-  t <- trimws(raw)
-  ifelse(grepl("^\\([^()]*(\\([^()]*\\)[^()]*)*\\)$", t, perl = TRUE), trimws(substr(t, 2L, nchar(t) - 1L)), t)
+  t <- js_trim(enc2utf8(raw))
+  ifelse(grepl("^\\([^()]*(\\([^()]*\\)[^()]*)*\\)$", t, perl = TRUE), js_trim(substr(t, 2L, nchar(t) - 1L)), t)
 }
-# Tegnene står som \u-escapes (ikke \x{…}), så mønstret er UTF-8 og PCRE kører i UTF-8-tilstand, også når teksten er ASCII.
-JS_MELLEMRUM <- "[\\s   -     　﻿]+"
 periode_noegle <- function(p) {
-  x <- gsub("[‐-―−]", "-", enc2utf8(p), perl = TRUE)
-  x <- trimws(gsub(JS_MELLEMRUM, " ", x, perl = TRUE), whitespace = JS_MELLEMRUM)
+  x <- gsub(JS_BINDESTREGER, "-", enc2utf8(p), perl = TRUE)
+  x <- js_trim(gsub(JS_MELLEMRUM, " ", x, perl = TRUE))
   x <- tolower(x)
+  # Et 2-cifret slutår efter et 4-cifret startår udvides (»1712–38« ≡ »1712-1738«).
   gsub("\\b(\\d{2})(\\d{2})-(\\d{2})\\b(?!\\d)", "\\1\\2-\\1\\3", x, perl = TRUE)
 }
-
-# Synlige dobbeltlinjer på godssiden: samme kanoniske ejer og gods, perioder med samme årstal (efter nøglen), men
-# forskellig periodeNoegle, så byggEjerraekke viser dem som hver sin linje. Rækker uden årstal tælles ikke.
-# d: canon, estate, periode. Returnerer antallet af ekstra linjer.
-tael_dobbeltlinjer <- function(d) {
-  d <- d[!is.na(d$periode), , drop = FALSE]
-  if (!nrow(d)) return(0L)
-  n <- periode_noegle(periode_tekst(d$periode))
-  spaend <- vapply(n, function(x) {
-    a <- as.integer(regmatches(x, gregexpr("[0-9]{3,4}", x))[[1]])
-    if (length(a)) paste(min(a), max(a)) else NA_character_
-  }, character(1), USE.NAMES = FALSE)
-  u <- unique(data.frame(canon = d$canon, estate = d$estate, spaend = spaend, noegle = n, stringsAsFactors = FALSE)[!is.na(spaend), ])
-  as.integer(nrow(u) - nrow(unique(u[c("canon", "estate", "spaend")])))
-}
+# Linjens nøgle i byggEjerraekke: periodeNoegle(periodeTekst(r.periode ?? '')).
+ejerlinje_noegle <- function(periode) periode_noegle(periode_tekst(ifelse(is.na(periode), "", periode)))
 
 har_aar <- function(p) !is.na(p) & grepl("[0-9]{3,4}", p)
+
+# Par (kanonisk ejer, gods), der viser mindst to ejerlinjer på godssiden efter byggEjerraekke's regel: én linje pr.
+# forskellig nøgle; en TOM linje skjules, når samme ejer også har en linje med årstal (udenAar-filteret). »1755–« og
+# »1755-1780« er to linjer; »1712–38« og »1712-1738« er én.
+# d: canon, estate, relation, periode (kun synlige personer, besiddelser, ikke ikke_gods; se SQL_EJERLINJER).
+# Returnerer par (canon|estate), estate, relationer (id'er, kommasepareret) og antal linjer.
+dobbeltlinje_par <- function(d) {
+  tom <- data.frame(par = character(), estate = character(), relationer = character(), linjer = integer(),
+                    stringsAsFactors = FALSE)
+  if (!nrow(d)) return(tom)
+  d$noegle <- ejerlinje_noegle(d$periode)
+  d$par <- paste(d$canon, d$estate, sep = "|")
+  ud <- lapply(split(d, d$par), function(g) {
+    noegler <- unique(g$noegle)
+    if (any(har_aar(g$noegle))) noegler <- setdiff(noegler, "")
+    if (length(noegler) < 2L) return(NULL)
+    rel <- unique(as.character(g$relation))
+    data.frame(par = g$par[1], estate = as.character(g$estate[1]),
+               relationer = paste(rel[order(as.numeric(rel))], collapse = ","), linjer = length(noegler),
+               stringsAsFactors = FALSE)
+  })
+  ud <- Filter(Negate(is.null), ud)
+  if (!length(ud)) return(tom)
+  ud <- do.call(rbind, ud)
+  rownames(ud) <- NULL
+  ud[order(as.numeric(ud$estate), ud$par), , drop = FALSE]
+}
+
+# Mængdeforskellen på parrene: nye (efter ∖ før) og forsvundne (før ∖ efter). Kun gods- og relations-id'er ud.
+dobbeltlinje_forskel <- function(foer, efter) {
+  ud <- function(x) lapply(seq_len(nrow(x)), function(i) list(estate = x$estate[i], relationer = x$relationer[i]))
+  nye <- efter[!(efter$par %in% foer$par), , drop = FALSE]
+  forsvundne <- foer[!(foer$par %in% efter$par), , drop = FALSE]
+  list(foer = nrow(foer), efter = nrow(efter), nye_antal = nrow(nye), nye = ud(nye),
+       forsvundne_antal = nrow(forsvundne), forsvundne = ud(forsvundne))
+}
+
+skriv_dobbeltlinjer <- function(f) {
+  vis <- function(x) if (length(x)) paste(vapply(x, function(p) sprintf("gods %s (relationer %s)", p$estate, p$relationer),
+                                                 character(1)), collapse = "; ") else "ingen"
+  message(sprintf("Dobbeltlinjer (måling, stopper ikke): par med 2+ linjer %d → %d · nye %d: %s · forsvundne %d: %s",
+                  f$foer, f$efter, f$nye_antal, vis(f$nye), f$forsvundne_antal, vis(f$forsvundne)))
+}
 
 # foer: gods-relationerne før kørslen (id, rolle, periode). Planen anvendt pr. relation giver tallene efter.
 forventede_tal <- function(foer, plan) {
@@ -367,8 +441,9 @@ SQL_ERHVERV_IKKE_NULL <- paste("SELECT count(*)::int AS n FROM relation WHERE", 
 SQL_EJERLINJER <- sprintf("
 WITH RECURSIVE
 ejer AS (
-  SELECT r.subjekt_id AS pid, r.objekt_id AS estate, r.periode_raw
+  SELECT r.id AS rid, r.subjekt_id AS pid, r.objekt_id AS estate, r.periode_raw
     FROM relation r JOIN person p ON p.id = r.subjekt_id
+    JOIN estate es ON es.id = r.objekt_id AND es.slags IS DISTINCT FROM 'ikke_gods'
    WHERE r.subjekt_type = 'person' AND r.objekt_type = 'estate' AND r.rolle IN (%s)
      AND p.levende IS FALSE AND p.privat IS FALSE AND NOT coalesce(p.staged, false)
      AND NOT public.person_gruppe_skjult(p.id)
@@ -386,31 +461,58 @@ gruppe(start, pid) AS (
   SELECT g.start, k.b FROM gruppe g JOIN kant k ON k.a = g.pid
 )
 SELECT (SELECT min(g.pid) FROM gruppe g WHERE g.start = e.pid)::text AS canon, e.estate::text AS estate,
-       e.periode_raw AS periode
+       e.rid::text AS relation, e.periode_raw AS periode
   FROM ejer e", paste0("'", BESIDDELSER, "'", collapse = ","))
 
 taelle <- function(con, sql) DBI::dbGetQuery(con, sql)$n[[1]]
 antal <- function(con, tabel) DBI::dbGetQuery(con, sprintf("SELECT count(*)::int AS n FROM public.%s", tabel))$n[[1]]
 
-hent_foer_f2 <- function(con, plan) {
-  gods <- DBI::dbGetQuery(con, SQL_GODS)
-  nul <- vapply(plan$nulstil_erhverv, id_tekst, character(1))
+# Én måling af basen (før eller efter kaldene). Kun id'er, tal og periodetekster.
+maal_tilstand_f2 <- function(con) {
   list(
-    gods = gods,
-    forventet = forventede_tal(gods[c("id", "rolle", "periode")], plan),
-    pr_rolle = pr_rolle(gods$rolle),
-    uden_aar = sum(!har_aar(gods$periode)),
-    erhverv_i_plan = sum(gods$erhverv & gods$id %in% nul),
-    erhverv_uden_for_plan = sum(gods$erhverv & !(gods$id %in% nul)),
+    gods = DBI::dbGetQuery(con, SQL_GODS),
     afviger_paastand = taelle(con, SQL_AFVIGER_PAASTAND),
-    dobbelt = tael_dobbeltlinjer(DBI::dbGetQuery(con, SQL_EJERLINJER)),
+    haendelse_ikke_besiddelse = taelle(con, SQL_HAENDELSE_IKKE_BESIDDELSE),
+    erhverv_ikke_null = taelle(con, SQL_ERHVERV_IKKE_NULL),
+    dobbelt = dobbeltlinje_par(DBI::dbGetQuery(con, SQL_EJERLINJER)),
     change_sets = antal(con, "change_set"), assertion = antal(con, "assertion"), citation = antal(con, "citation")
   )
 }
 
-# Kontrollen (i transaktionen, før COMMIT). Returnerer tallene; stopper ved første brud.
-kontroller_f2 <- function(con, plan, foer, log) {
-  gods <- DBI::dbGetQuery(con, SQL_GODS)
+# Før-tilstanden: målingen plus det, planen skal give (ingen DB).
+foer_fra_maaling <- function(m, plan) {
+  gods <- m$gods
+  nul <- vapply(plan$nulstil_erhverv, id_tekst, character(1))
+  c(m, list(
+    forventet = forventede_tal(gods[c("id", "rolle", "periode")], plan),
+    pr_rolle = pr_rolle(gods$rolle),
+    uden_aar = sum(!har_aar(gods$periode)),
+    erhverv_i_plan = sum(gods$erhverv & gods$id %in% nul),
+    erhverv_uden_for_plan = sum(gods$erhverv & !(gods$id %in% nul))
+  ))
+}
+
+hent_foer_f2 <- function(con, plan) foer_fra_maaling(maal_tilstand_f2(con), plan)
+
+# Før der skrives: afviger en relation allerede fra sin valgte påstand, kan kontrollen efter ikke skelne kørslens
+# fejl fra gamle; så stoppes, før noget kald.
+tjek_foer_f2 <- function(foer) {
+  if (foer$afviger_paastand > 0L) {
+    godser_stop("KONTROL_PAASTAND", "%d ejerforhold afviger allerede FØR kørslen fra den valgte påstand; intet skrevet",
+                foer$afviger_paastand)
+  }
+  invisible(TRUE)
+}
+
+# Kontrollen (i transaktionen, før COMMIT/ROLLBACK): måler basen og vurderer.
+kontroller_f2 <- function(con, plan, foer, log) vurder_kontrol_f2(plan, foer, maal_tilstand_f2(con), log)
+
+# Vurderingen (ingen DB). Dobbeltlinjerne måles og udskrives først (i alle tilstande); de stopper ikke kørslen
+# (spec §7/§8: information til projektejeren). Resten stopper ved første brud.
+vurder_kontrol_f2 <- function(plan, foer, efter, log) {
+  dobbelt <- dobbeltlinje_forskel(foer$dobbelt, efter$dobbelt)
+  skriv_dobbeltlinjer(dobbelt)
+  gods <- efter$gods
   efter_rolle <- pr_rolle(gods$rolle)
   if (!identical(efter_rolle, foer$forventet$pr_rolle)) {
     godser_stop("KONTROL_ROLLER", "pr. rolle efter (%s) er ikke planens (%s)",
@@ -427,26 +529,23 @@ kontroller_f2 <- function(con, plan, foer, log) {
   forkert <- ret_ids[is.na(g$id) | g$rolle != f$rolle | !samme_periode]
   if (length(forkert)) godser_stop("KONTROL_RAEKKER", "%d rettede rækker har ikke planens rolle/periode (fx relation %s)",
                                    length(forkert), forkert[1])
-  afv <- taelle(con, SQL_AFVIGER_PAASTAND)
-  if (afv != 0L) godser_stop("KONTROL_PAASTAND", "%d ejerforhold, hvor rolle/periode ikke er den valgte påstands", afv)
+  if (efter$afviger_paastand != 0L) {
+    godser_stop("KONTROL_PAASTAND", "%d ejerforhold (før kørslen %d), hvor rolle/periode ikke er den valgte påstands",
+                efter$afviger_paastand, foer$afviger_paastand)
+  }
   uden_aar <- sum(!har_aar(gods$periode))
   if (uden_aar != foer$forventet$uden_aar) {
     godser_stop("KONTROL_UDEN_AAR", "gods-forhold uden årstal %d → %d, men planen giver %d", foer$uden_aar, uden_aar,
                 foer$forventet$uden_aar)
   }
-  hb <- taelle(con, SQL_HAENDELSE_IKKE_BESIDDELSE)
+  hb <- efter$haendelse_ikke_besiddelse
   if (hb != 0L) godser_stop("KONTROL_HAENDELSE", "%d hændelser peger på forpagter/lejer (en ikke-besiddelse)", hb)
-  erh <- taelle(con, SQL_ERHVERV_IKKE_NULL)
+  erh <- efter$erhverv_ikke_null
   if (erh != 0L) godser_stop("KONTROL_ERHVERV", "%d gods-forhold har stadig en erhvervelsesmåde", erh)
   nul <- log[log$op == "nulstil", , drop = FALSE]
   nulstillet <- sum(as.integer(nul$resultat))
   if (nulstillet != foer$erhverv_i_plan) {
     godser_stop("KONTROL_NULSTILLET", "%d erhvervelsesmåder nulstillet, men planens liste havde %d", nulstillet, foer$erhverv_i_plan)
-  }
-  dobbelt <- tael_dobbeltlinjer(DBI::dbGetQuery(con, SQL_EJERLINJER))
-  # Briefen: skal være 0 efter kørslen (også linjer, der fandtes før; tallet før vises, så de kan kendes fra nye).
-  if (dobbelt > 0L) {
-    godser_stop("KONTROL_DOBBELTLINJER", "synlige dobbeltlinjer %d → %d; skal være 0", foer$dobbelt, dobbelt)
   }
   # Ændringssættene: hvert ret-kald sit eget sæt, intet sæt delt, og basens antal nye sæt = kaldenes.
   ret <- log[log$op == "ret", , drop = FALSE]
@@ -457,22 +556,21 @@ kontroller_f2 <- function(con, plan, foer, log) {
   if (any(nul$resultat != "0" & is.na(nul$change_set)) || any(nul$resultat == "0" & !is.na(nul$change_set))) {
     godser_stop("KONTROL_AENDRINGSSAET", "en nulstillingsbid ændrede rækker uden ændringssæt (eller omvendt)")
   }
-  cs <- antal(con, "change_set")
-  if (cs - foer$change_sets != length(saet)) {
-    godser_stop("KONTROL_AENDRINGSSAET", "%d nye ændringssæt i basen, men kaldene meldte %d", cs - foer$change_sets, length(saet))
+  if (efter$change_sets - foer$change_sets != length(saet)) {
+    godser_stop("KONTROL_AENDRINGSSAET", "%d nye ændringssæt i basen, men kaldene meldte %d",
+                efter$change_sets - foer$change_sets, length(saet))
   }
-  na <- antal(con, "assertion"); nc <- antal(con, "citation")
-  if (na - foer$assertion != nrow(ret) || nc - foer$citation != nrow(ret)) {
-    godser_stop("KONTROL_PAASTANDE", "påstande +%d og citationer +%d, men %d rettelser", na - foer$assertion,
-                nc - foer$citation, nrow(ret))
+  na <- efter$assertion - foer$assertion; nc <- efter$citation - foer$citation
+  if (na != nrow(ret) || nc != nrow(ret)) {
+    godser_stop("KONTROL_PAASTANDE", "påstande +%d og citationer +%d, men %d rettelser", na, nc, nrow(ret))
   }
   list(pr_rolle_foer = foer$pr_rolle, pr_rolle_efter = efter_rolle, ret = nrow(ret),
        uden_aar_foer = foer$uden_aar, uden_aar_efter = uden_aar,
-       afviger_paastand_foer = foer$afviger_paastand, afviger_paastand_efter = afv,
+       afviger_paastand_foer = foer$afviger_paastand, afviger_paastand_efter = efter$afviger_paastand,
        haendelse_ikke_besiddelse = hb, erhverv_foer = foer$erhverv_i_plan + foer$erhverv_uden_for_plan,
        erhverv_efter = erh, nulstillet = nulstillet, nulstil_bidder = nrow(nul),
-       nulstil_saet = sum(!is.na(nul$change_set)), dobbelt_foer = foer$dobbelt, dobbelt_efter = dobbelt,
-       nye_aendringssaet = length(saet), nye_paastande = na - foer$assertion, nye_citationer = nc - foer$citation)
+       nulstil_saet = sum(!is.na(nul$change_set)), dobbeltlinjer = dobbelt,
+       nye_aendringssaet = length(saet), nye_paastande = na, nye_citationer = nc)
 }
 
 skriv_kontrol_f2 <- function(k) {
@@ -481,9 +579,9 @@ skriv_kontrol_f2 <- function(k) {
                   rl(k$pr_rolle_foer), rl(k$pr_rolle_efter), k$ret, k$uden_aar_foer, k$uden_aar_efter,
                   k$afviger_paastand_foer, k$afviger_paastand_efter))
   message(sprintf(paste("Kontrol: hændelser på forpagter/lejer %d · erhvervelsesmåde %d → %d (%d nulstillet i %d bidder,",
-                        "%d sæt) · dobbeltlinjer %d → %d · %d nye ændringssæt · +%d påstande · +%d citationer"),
+                        "%d sæt) · %d nye ændringssæt · +%d påstande · +%d citationer"),
                   k$haendelse_ikke_besiddelse, k$erhverv_foer, k$erhverv_efter, k$nulstillet, k$nulstil_bidder,
-                  k$nulstil_saet, k$dobbelt_foer, k$dobbelt_efter, k$nye_aendringssaet, k$nye_paastande, k$nye_citationer))
+                  k$nulstil_saet, k$nye_aendringssaet, k$nye_paastande, k$nye_citationer))
 }
 
 koer_transaktion_f2 <- function(con, plan, tilstand, hash_sql) {
@@ -518,6 +616,7 @@ koer_transaktion_indre_f2 <- function(con, plan, tilstand, hash_sql, pid_laas) {
   tjek_samme_session(pid_laas, DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]])
   tjek_kilde_hash(plan, hent_kilde_hash_f2(con, hash_sql))
   foer <- hent_foer_f2(con, plan)
+  tjek_foer_f2(foer)
   DBI::dbGetQuery(con, "SELECT set_config('request.jwt.claim.sub', $1, true)", params = list(GODSER_REDAKTOER_UUID))
   DBI::dbGetQuery(con, "SELECT set_config('app.change_set_id', '', true)")
   rolle <- DBI::dbGetQuery(con, "SELECT current_rolle() AS r")$r[[1]]
@@ -540,32 +639,54 @@ run_godser_fase2 <- function(args = commandArgs(trailingOnly = TRUE), godkendt =
   tjek_plan_godkendt(sha, if (lokal && !is.null(opt$plan_sha)) opt$plan_sha else godkendt, lokal)
   log_sti <- log_sti_f2(opt)
   if (is.null(hash_sql)) hash_sql <- hent_hash_sql_fase2()
+  # Loggen forberedes FØR forbindelsen: en ikke-skrivbar mappe stopper, før noget er rørt.
+  if (!is.null(log_sti)) forbered_log_f2(log_sti)
+  log_indhold <- list(plan_sha256 = sha, tilstand = opt$tilstand, base = NA_character_)
+  # En fejl efter forberedelsen står i loggen (intet skrevet), så filen aldrig efterlades tom.
+  fejl_i_log <- function(e) {
+    if (!is.null(log_sti)) skriv_log_f2(log_sti, c(log_indhold, list(skrevet = FALSE, fejl = conditionMessage(e))))
+    stop(e)
+  }
 
-  con <- forbind(opt$db)
+  con <- tryCatch(forbind(opt$db), error = fejl_i_log)
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  basen <- DBI::dbGetQuery(con, "SELECT current_database() AS d")$d[[1]]
-  if (lokal) tjek_lokal_navn(basen)
-  tjek_hash_rolle(hent_hash_rolle(con))
-  live <- hent_kilde_hash_f2(con, hash_sql)
-  tjek_kilde_hash(plan, live)
+  tryCatch({
+    basen <- DBI::dbGetQuery(con, "SELECT current_database() AS d")$d[[1]]
+    log_indhold$base <- basen
+    if (lokal) tjek_lokal_navn(basen)
+    tjek_hash_rolle(hent_hash_rolle(con))
+    live <- hent_kilde_hash_f2(con, hash_sql)
+    tjek_kilde_hash(plan, live)
+  }, error = fejl_i_log)
   message(sprintf("Base %s: kilde_hash passer (estate, relation, fase2).", basen))
 
-  res <- koer_transaktion_f2(con, plan, opt$tilstand, hash_sql)
+  res <- tryCatch(koer_transaktion_f2(con, plan, opt$tilstand, hash_sql), error = fejl_i_log)
   commit <- identical(transaktionens_slut_f2(opt$tilstand), "COMMIT")
   print(table(op = res$log$op, udfald = ifelse(is.na(res$log$change_set), "intet ændringssæt", "ændringssæt")))
   skriv_kontrol_f2(res$kontrol)
-  saet <- function(op) { s <- as.numeric(res$log$change_set[res$log$op == op & !is.na(res$log$change_set)])
-                         if (length(s)) sprintf("%s–%s (%d)", id_tekst(min(s)), id_tekst(max(s)), length(s)) else "ingen" }
-  message(sprintf("Ændringssæt: nulstil %s · ret %s", saet("nulstil"), saet("ret")))
+  s <- saet_fra_log(res$log)
+  vis <- function(ids) if (length(ids)) sprintf("%s (%d)", paste(ids, collapse = ","), length(ids)) else "ingen"
+  message(sprintf("Ændringssæt: nulstil %s · ret %s", vis(s$nulstil), vis(s$ret)))
   if (!is.null(log_sti)) {
-    skriv_log_f2(log_sti, list(plan_sha256 = sha, base = basen, tilstand = opt$tilstand, skrevet = commit,
-                               kald = res$log, kontrol = lapply(res$kontrol, function(x) if (length(x) > 1L) as.list(x) else x)))
+    kontrol <- lapply(res$kontrol, function(x) if (length(x) > 1L || !is.null(names(x))) as.list(x) else x)
+    skriv_log_f2(log_sti, c(log_indhold, list(skrevet = commit, saet = list(nulstil = s$nulstil, ret = s$ret),
+                                              fortryd_raekkefoelge = s$fortryd, saet_array = s$array,
+                                              kald = res$log, kontrol = kontrol)))
     message("Log: ", log_sti)
   }
   efter <- hent_kilde_hash_f2(con, hash_sql)
   if (commit) {
     message(sprintf("SKREVET til %s. Ny kilde_hash: estate %s · relation %s · fase2 %s", basen, efter$estate,
                     efter$relation, efter$fase2))
+    for (op in c("nulstil", "ret")) {
+      if (!saet_sammenhaengende(s[[op]])) {
+        warning(sprintf(paste("ADVARSEL: %s-sættene er IKKE et sammenhængende interval (%d sæt mellem %s og %s): et fremmed",
+                              "ændringssæt eller et hul i sekvensen ligger imellem. Fortryd KUN med loggens liste",
+                              "(fortryd_raekkefoelge), aldrig med et interval."),
+                        op, length(s[[op]]), s[[op]][1], s[[op]][length(s[[op]])]), call. = FALSE, immediate. = TRUE)
+      }
+    }
+    message("Fortryd i denne rækkefølge (rækkesæt baglæns, så nulstillingssæt baglæns): ", paste(s$fortryd, collapse = ","))
   } else {
     if (!identical(efter, live)) godser_stop("ROLLBACK_SPOR", "kilde_hash ændret efter ROLLBACK")
     message(sprintf("Prøvekørsel: alt rullet tilbage (kilde_hash uændret: %s).", basen))

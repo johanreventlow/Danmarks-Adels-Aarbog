@@ -12,52 +12,99 @@ liggende; den er harmløs uden data.
 
 ## Hvad der skal fortrydes
 
-Datakørslen (`Rscript R/godser-fase2.R --jeg-mener-det`) skriver to slags ændringssæt. Id'erne står i kørslens
-udskrift (»Ændringssæt: nulstil A–B · ret C–D«) og i loggen i `~/.private/godser-471/`. **Udfyldes efter
-prod-kørslen** (`database-current-state.md` §62):
+Datakørslen (`Rscript R/godser-fase2.R --jeg-mener-det`) skriver to slags ændringssæt:
 
-| operation | antal | id |
-|---|---|---|
-| `red_nulstil_erhvervelsesmaade` | (én pr. bid à højst 2000) | A–B |
-| `red_ret_ejerforhold` | (én pr. rettet række) | C–D |
+- `red_nulstil_erhvervelsesmaade`: ét pr. bid à højst 2000;
+- `red_ret_ejerforhold`: ét pr. rettet række.
 
-Nulstillingssættene kommer først, så rækkesættene. Fortrydelsen går den anden vej: **rækkesættene baglæns (D ned til
-C), derefter nulstillingssættene baglæns (B ned til A)**, hvert i sin egen transaktion som redaktør.
+De præcise id'er står i kørslens log i `~/.private/godser-471/` (`fase2-skriv-<stempel>.json`):
 
-Fortryd sammenligner hele relationsrækken med sættets efter-tilstand. Fortrydes et nulstillingssæt, mens et rækkesæt
-stadig står, afvises det med `FEJL: nyere ændring rører relation/{"id": …} — afvist (brug force)`. Brug **ikke**
-`force`; ret rækkefølgen.
+- `saet.nulstil` og `saet.ret`: kaldenes sæt i rækkefølge;
+- `fortryd_raekkefoelge`: rækkesættene baglæns og derefter nulstillingssættene baglæns;
+- `saet_array`: alle sæt som Postgres-array.
+
+**Brug altid loggens liste, aldrig et interval.** Et andet ændringssæt kan være committet midt i kørslen og ligge
+imellem, og et hul i sekvensen ville få en løkke over et interval til at fejle halvvejs. Scriptet advarer højt efter
+COMMIT, hvis en slags sæt ikke er sammenhængende. Logfilen og antallet af sæt noteres efter prod-kørslen
+(`database-current-state.md` §62).
+
+Fortrydelsen går den modsatte vej af kørslen, hvert sæt i sin egen transaktion som redaktør: **først rækkesættene
+baglæns, derefter nulstillingssættene baglæns**. Fortryd sammenligner hele relationsrækken med sættets efter-tilstand. Fortrydes et
+nulstillingssæt, mens et rækkesæt stadig står, afvises det med
+`FEJL: nyere ændring rører relation/{"id": …} — afvist (brug force)`. Brug **ikke** `force`; ret rækkefølgen.
+
+Id'erne hentes fra loggen (kun læsning af filen):
+
+```sh
+LOG=~/.private/godser-471/fase2-skriv-<stempel>.json
+Rscript -e 'l <- jsonlite::read_json(commandArgs(TRUE)[1]); cat(unlist(l$fortryd_raekkefoelge), sep = "\n")' "$LOG" \
+  > ~/.private/godser-471/fase2-fortryd-ids.txt
+IDS=$(Rscript -e 'cat(jsonlite::read_json(commandArgs(TRUE)[1])$saet_array)' "$LOG")   # fx {10,11,12,…}
+wc -l < ~/.private/godser-471/fase2-fortryd-ids.txt   # = antal nulstillingssæt + antal rækkesæt
+```
 
 ## Før
 
-1. **Senere ændringer, der rører de samme rækker.** Fortryd afviser et sæt, hvis rækken er ændret siden. Find dem
-   (kun læsning) og afgør dem først:
+1. **Sættene er netop kørslens.** Alle id'er i listen skal findes med en af de to operationer:
 
    ```sql
-   WITH g AS (SELECT DISTINCT tabel, row_pk FROM change_event WHERE change_set_id BETWEEN :A AND :D)
+   SELECT count(*) FROM change_set
+    WHERE id = ANY (:'ids'::bigint[]) AND operation IN ('red_ret_ejerforhold','red_nulstil_erhvervelsesmaade');
+   -- skal være lig antallet af linjer i fase2-fortryd-ids.txt
+   ```
+
+2. **Senere ændringer, der rører de samme rækker.** Fortryd afviser et sæt, hvis rækken er ændret siden. Find dem
+   (kun læsning) og afgør dem først. Kørslens egne sæt regnes ikke med:
+
+   ```sql
+   WITH vore AS (SELECT id FROM change_set
+                  WHERE id = ANY (:'ids'::bigint[])
+                    AND operation IN ('red_ret_ejerforhold','red_nulstil_erhvervelsesmaade')),
+        g AS (SELECT DISTINCT ce.tabel, ce.row_pk FROM change_event ce JOIN vore ON vore.id = ce.change_set_id)
    SELECT ce.change_set_id, cs.operation, ce.tabel, count(*)
      FROM change_event ce JOIN change_set cs ON cs.id = ce.change_set_id
      JOIN g ON g.tabel = ce.tabel AND g.row_pk = ce.row_pk
-    WHERE ce.change_set_id > :D
+    WHERE ce.change_set_id > (SELECT min(id) FROM vore)
+      AND NOT (ce.change_set_id = ANY (:'ids'::bigint[]))
     GROUP BY 1, 2, 3 ORDER BY 1;
    ```
 
-2. **Backup** (`pg_dump -Fc` til `~/.private/godser-471/`), og et vindue uden redigering.
+   (`psql -v ids="$IDS" …`.)
+
+3. **Backup** (`pg_dump -Fc` til `~/.private/godser-471/`), og et vindue uden redigering.
 
 ## Kørsel
 
-Én linje pr. sæt: D ned til C, så B ned til A. Aktøren slås op, så uuid'en aldrig står i teksten:
+Gem dette som `~/.private/godser-471/fortryd-et-saet.sql`. Aktøren slås op, så uuid'en aldrig står i teksten.
+Sættet fortrydes kun, hvis det er en af fase 2's to operationer. Det tjekkes som ejer-rollen, før `SET ROLE`, fordi
+`authenticated` ikke må læse `change_set`. Er det ikke fase 2's, fejler scriptet (exit 3), og løkken stopper:
 
 ```sql
+\set ON_ERROR_STOP on
+SELECT count(*) = 1 AS fase2 FROM change_set
+ WHERE id = :cs AND operation IN ('red_ret_ejerforhold','red_nulstil_erhvervelsesmaade') \gset
+\if :fase2
 BEGIN;
-SELECT set_config('request.jwt.claim.sub', (SELECT id::text FROM profiles WHERE rolle = 'redaktion' LIMIT 1), true);
+SELECT set_config('request.jwt.claim.sub', (SELECT id::text FROM profiles WHERE rolle = 'redaktion' LIMIT 1), true) \gset
 SET LOCAL ROLE authenticated;
-SELECT public.red_fortryd_change_set(:D);
+SELECT :cs AS saet, public.red_fortryd_change_set(:cs)::text AS svar;
 COMMIT;
--- … gentaget for D-1, …, C, og derefter B, …, A
+\else
+\echo 'STOP: sæt' :cs 'er ikke et af fase 2''s ændringssæt; intet fortrudt'
+SELECT 'IKKE_FASE2_SAET'::int;
+\endif
 ```
 
-Hvert kald skal returnere `"divergenser": 0`. Stop ved første afvisning.
+Kør det for hvert id i loggens rækkefølge (én transaktion pr. sæt):
+
+```sh
+while read cs; do
+  psql -XAtq -v ON_ERROR_STOP=1 -v cs="$cs" -f ~/.private/godser-471/fortryd-et-saet.sql || break
+done < ~/.private/godser-471/fase2-fortryd-ids.txt
+```
+
+Hver linje skal vise sættets id og `"divergenser": 0`. Løkken stopper ved første afvisning.
+
 
 ## Efter
 
@@ -87,3 +134,9 @@ hændelse på ét af dem og et `samme_som`-par. Ikke en prod-kopi; prod-id'erne 
    `"divergenser": 0`; relationen fik sin rolle og periode tilbage, erhvervelsesmåden forblev nulstillet, og
    naborækkerne var urørte. Et nulstillingssæt før rækkesættene blev afvist (»nyere ændring … brug force«), som
    ventet. Resten fortrudt baglæns gav igen række-identiske tabeller.
+4. **Igen efter rettelsen af runbooken** (loggens id'er i stedet for et interval): ny kørsel på a og b med `--log`.
+   - Id'erne kom fra loggen med R-linjerne ovenfor, og før-tjekket med `:'ids'` fandt 9 egne sæt og ingen senere
+     ændringer.
+   - Løkken med `fortryd-et-saet.sql` gav 9 af 9 med `"divergenser": 0` og række-identiske tabeller.
+   - På b blev ét rækkesæt fortrudt alene, uden `force`, før resten af loggens liste.
+   - Et sæt, der ikke var fase 2's, stoppede scriptet med exit 3, uden at noget blev fortrudt.

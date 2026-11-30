@@ -202,15 +202,131 @@ test_that("periodeTekst og periodeNoegle er som i packages/core (ejerraekke.ts)"
   expect_identical(periode_noegle("17123-38"), "17123-38") # kun et 4-cifret startår
 })
 
-test_that("dobbeltlinjer: samme kanoniske ejer og gods, samme årstal, men forskellig periodeNoegle", {
-  d <- data.frame(canon = c("1", "1", "1", "2", "2", "3", "3"),
-                  estate = c("9", "9", "9", "9", "9", "9", "8"),
-                  periode = c("1712–38", "1712-1738", "(1712-1738)", "1755", "1755–", "1600", "1600"),
-                  stringsAsFactors = FALSE)
-  # 1: én linje (nøglerne er ens) · 2: »1755« og »1755–« er to linjer for samme år · 3: hvert sit gods
-  expect_identical(tael_dobbeltlinjer(d), 1L)
-  expect_identical(tael_dobbeltlinjer(d[0, ]), 0L)
-  expect_identical(tael_dobbeltlinjer(data.frame(canon = "1", estate = "9", periode = NA_character_)), 0L)
+test_that("linjenøglen: periodeNoegle(periodeTekst(periode ?? '')), også med hårdt mellemrum og ydre parentes", {
+  nbsp <- intToUtf8(0x00A0)
+  expect_identical(ejerlinje_noegle(NA_character_), "")
+  expect_identical(ejerlinje_noegle(paste0(nbsp, "1712", intToUtf8(0x2013), "38", nbsp)), "1712-1738")
+  expect_identical(ejerlinje_noegle("(1712-1738)"), "1712-1738")
+  expect_identical(ejerlinje_noegle(paste0("(", nbsp, "1755", intToUtf8(0x2013), " )")), "1755-")
+  expect_identical(ejerlinje_noegle(paste0(nbsp, " ", nbsp)), "")
+})
+
+lin <- function(canon, estate, relation, periode) {
+  data.frame(canon = canon, estate = estate, relation = relation, periode = periode, stringsAsFactors = FALSE)
+}
+
+test_that("dobbeltlinjer: par (ejer, gods) med 2+ synlige linjer efter byggEjerraekke's regel", {
+  d <- lin(canon = c("1", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5"),
+           estate = c("9", "9", "9", "9", "9", "9", "8", "9", "9", "9", "9"),
+           relation = as.character(c(11, 12, 13, 21, 22, 31, 32, 41, 42, 51, 52)),
+           periode = c("1712–38", "1712-1738", "(1712-1738)", "1755–", "1755-1780", "1600", "1600",
+                       NA, "1650-60", NA, "Bredenberg S."))
+  p <- dobbeltlinje_par(d)
+  # 1: én linje (ens nøgler) · 2: »1755–« og »1755-1780« er to linjer · 3: hvert sit gods · 4: den tomme linje skjules
+  # ved siden af en dateret · 5: tom linje + udateret tekst er to linjer
+  expect_identical(p$par, c("2|9", "5|9"))
+  expect_identical(p$relationer, c("21,22", "51,52"))
+  expect_identical(p$linjer, c(2L, 2L))
+  expect_identical(nrow(dobbeltlinje_par(d[0, ])), 0L)
+})
+
+test_that("dobbeltlinjer: nye = efter ∖ før, forsvundne = før ∖ efter; kun gods- og relations-id'er", {
+  foer <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "8", "8"), c("1", "2", "3", "4"),
+                               c("1700", "1700-", "1600", "1601")))
+  efter <- dobbeltlinje_par(lin(c("1", "1", "2", "2", "3", "3"), c("9", "9", "8", "8", "7", "7"),
+                                c("1", "2", "3", "4", "5", "6"), c("1700", "1700", "1600", "1601", "1755–", "1755-1780")))
+  f <- dobbeltlinje_forskel(foer, efter)
+  expect_identical(c(f$foer, f$efter, f$nye_antal, f$forsvundne_antal), c(2L, 2L, 1L, 1L))
+  expect_identical(f$nye, list(list(estate = "7", relationer = "5,6")))
+  expect_identical(f$forsvundne, list(list(estate = "9", relationer = "1,2")))
+  expect_message(skriv_dobbeltlinjer(f), "stopper ikke.*2 → 2.*nye 1: gods 7 \\(relationer 5,6\\).*forsvundne 1: gods 9")
+})
+
+test_that("ændringssættene: loggens præcise id'er, fortryd baglæns, og advarsel om huller", {
+  log <- data.frame(op = c("nulstil", "nulstil", "ret", "ret", "ret"), noegle = c("1-2000", "2001-2110", "7", "8", "9"),
+                    resultat = c("2000", "110", "900", "901", "902"), change_set = c("10", "11", "12", "14", "15"),
+                    stringsAsFactors = FALSE)
+  s <- saet_fra_log(log)
+  expect_identical(s$nulstil, c("10", "11"))
+  expect_identical(s$ret, c("12", "14", "15"))
+  expect_identical(s$fortryd, c("15", "14", "12", "11", "10"))
+  expect_identical(s$array, "{10,11,12,14,15}")
+  expect_true(saet_sammenhaengende(s$nulstil))
+  expect_false(saet_sammenhaengende(s$ret)) # 13 er et fremmed sæt eller et hul
+  expect_true(saet_sammenhaengende(character()))
+  log$change_set[2] <- NA # en bid uden noget at nulstille
+  expect_identical(saet_fra_log(log)$nulstil, "10")
+})
+
+test_that("loggen forberedes før forbindelsen: mode 600, skrivbar mappe, ingen overskrivning", {
+  mappe <- file.path(tempfile("godser-log-"), "under")
+  sti <- file.path(mappe, "fase2.json")
+  forbered_log_f2(sti)
+  expect_true(file.exists(sti))
+  expect_identical(file.size(sti), 0)
+  expect_identical(format(file.mode(sti)), "600")
+  skriv_log_f2(sti, list(a = 1L))
+  expect_identical(format(file.mode(sti)), "600")
+  expect_identical(jsonlite::read_json(sti)$a, 1L)
+  expect_error(forbered_log_f2(sti), "LOG.*findes allerede")
+  laast <- tempfile("godser-laast-")
+  dir.create(laast, mode = "0500")
+  on.exit(Sys.chmod(laast, "0700"), add = TRUE)
+  expect_error(forbered_log_f2(file.path(laast, "x.json")), "LOG.*ikke skrivbar")
+  expect_error(skriv_log_f2(file.path(mappe, "uforberedt.json"), list()), "LOG.*ikke forberedt")
+})
+
+# Fakes til kontrollens vurdering (ingen DB): før-måling, efter-måling og kaldlog, der passer med mini_plan.
+kontrol_fakes <- function() {
+  p <- mini_plan()
+  gods <- data.frame(id = c("11", "12", "13", "14"), rolle = "ejer", periode = c("1802", NA, "1600-1610", NA),
+                     erhverv = c(TRUE, TRUE, TRUE, FALSE), stringsAsFactors = FALSE)
+  maal <- function(gods, afv = 0L, hb = 0L, erh = 3L, cs = 100L, a = 500L, c = 500L, dobbelt = dobbeltlinje_par(lin(character(), character(), character(), character()))) {
+    list(gods = gods, afviger_paastand = afv, haendelse_ikke_besiddelse = hb, erhverv_ikke_null = erh,
+         dobbelt = dobbelt, change_sets = cs, assertion = a, citation = c)
+  }
+  foer <- foer_fra_maaling(maal(gods), p)
+  ny <- gods
+  ny$rolle <- c("medejer", "forpagter", "ejer", "ejer"); ny$periode <- c("1802–1836", NA, "1600-1610", "1712–38")
+  ny$erhverv <- FALSE
+  efter <- maal(ny, erh = 0L, cs = 104L, a = 503L, c = 503L)
+  log <- data.frame(op = c("nulstil", "ret", "ret", "ret"), noegle = c("11-13", "11", "12", "14"),
+                    resultat = c("3", "900", "901", "902"), change_set = c("101", "102", "103", "104"),
+                    stringsAsFactors = FALSE)
+  list(plan = p, foer = foer, efter = efter, log = log, maal = maal)
+}
+
+test_that("kontrollen: grøn på en korrekt kørsel; dobbeltlinjer udskrives og stopper ikke", {
+  k <- kontrol_fakes()
+  r <- suppressMessages(vurder_kontrol_f2(k$plan, k$foer, k$efter, k$log))
+  expect_identical(r$pr_rolle_efter, c(ejer = 2L, forpagter = 1L, medejer = 1L))
+  expect_identical(c(r$uden_aar_foer, r$uden_aar_efter, r$nulstillet), c(2L, 1L, 3L))
+  # nye dobbeltlinjer stopper ikke, men står i resultatet og udskrives før vurderingen
+  k$efter$dobbelt <- dobbeltlinje_par(lin(c("1", "1"), c("9", "9"), c("14", "15"), c("1755–", "1755-1780")))
+  expect_message(r <- vurder_kontrol_f2(k$plan, k$foer, k$efter, k$log), "nye 1: gods 9 \\(relationer 14,15\\)")
+  expect_identical(r$dobbeltlinjer$nye_antal, 1L)
+})
+
+test_that("kontrollen stopper ved brud", {
+  k <- kontrol_fakes()
+  v <- function(f) suppressMessages(vurder_kontrol_f2(k$plan, k$foer, f(k$efter), k$log))
+  expect_error(v(function(e) { e$afviger_paastand <- 2L; e }), "KONTROL_PAASTAND: 2 ejerforhold \\(før kørslen 0\\)")
+  expect_error(v(function(e) { e$erhverv_ikke_null <- 1L; e }), "KONTROL_ERHVERV")
+  expect_error(v(function(e) { e$haendelse_ikke_besiddelse <- 1L; e }), "KONTROL_HAENDELSE")
+  expect_error(v(function(e) { e$change_sets <- 105L; e }), "KONTROL_AENDRINGSSAET.*5 nye")
+  expect_error(v(function(e) { e$gods$periode[4] <- "1712-1738"; e }), "KONTROL_RAEKKER.*14")
+  expect_error(v(function(e) { e$assertion <- 502L; e }), "KONTROL_PAASTANDE")
+  log <- k$log; log$change_set[3] <- NA
+  expect_error(suppressMessages(vurder_kontrol_f2(k$plan, k$foer, k$efter, log)), "KONTROL_AENDRINGSSAET")
+  log <- k$log; log$resultat[1] <- "2"
+  expect_error(suppressMessages(vurder_kontrol_f2(k$plan, k$foer, k$efter, log)), "KONTROL_NULSTILLET")
+})
+
+test_that("en relation, der allerede afviger fra sin valgte påstand, stopper FØR der skrives", {
+  k <- kontrol_fakes()
+  expect_true(tjek_foer_f2(k$foer))
+  k$foer$afviger_paastand <- 3L
+  expect_error(tjek_foer_f2(k$foer), "KONTROL_PAASTAND: 3 ejerforhold afviger allerede FØR kørslen.*intet skrevet")
 })
 
 test_that("de forventede tal efter planen regnes pr. relation fra før-tilstanden", {
