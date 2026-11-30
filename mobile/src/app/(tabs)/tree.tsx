@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, linjernesYngste, synligeLinjer, synligeSenestSet, traeTitel } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, linjernesYngste, synligeLinjer, synligeSenestSet, traeTitel, visCentrer } from '@daa/core';
 import { PersonPicker } from '../../components/PersonPicker';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
 import type { Model, ModelPerson } from '../../data/types';
@@ -307,7 +307,7 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                       <BtnLabel size={11.5} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel>
                     </Pressable>
                   ) : null}
-                  {sel && p.id !== anchorId ? (
+                  {visCentrer(p.id, focusId, anchorId) ? (
                     <Pressable onPress={() => nyMidte(p.id)} style={styles.bMidteBtn} accessibilityRole="button">
                       <BtnLabel size={11.5} color={Colors.bordeaux}>⌖ Centrér</BtnLabel>
                     </Pressable>

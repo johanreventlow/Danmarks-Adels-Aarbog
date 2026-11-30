@@ -99,6 +99,8 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
   beforeEach(() => { smal.v = true; vi.mocked(navigate).mockClear(); });
   afterEach(() => { smal.v = false; });
   const menu = () => screen.getByRole('button', { name: 'Menu' });
+  const KRYDS = 'M5 5l10 10M15 5 5 15'; const STREGER = 'M3 6h14M3 10h14M3 14h14';
+  const ikon = () => menu().querySelector('path')?.getAttribute('d');
 
   it('én række: forsiden, »Din plads« og menuknappen — hovedmenu og søgefelt først, når menuen åbnes', () => {
     render(<Opsat ekstra={<span>LC</span>} />);
@@ -153,10 +155,12 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
     expect(screen.getByLabelText('Find slægt')).toBeTruthy();
     expect(menu().getAttribute('aria-expanded')).toBe('true');
     expect(menu().getAttribute('aria-controls')).toBe('slaegter-menu');
+    expect(ikon()).toBe(KRYDS); // knappen lukker vælgeren, så den viser et kryds (#356)
     fireEvent.click(menu()); // lukker slægtsvælgeren, åbner ikke menuen
     expect(screen.queryByLabelText('Find slægt')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
     expect(menu().getAttribute('aria-expanded')).toBe('false');
+    expect(ikon()).toBe(STREGER);
   });
 
   it('åbning af menuen lukker en åben slægtsvælger (fx fra »Skift slægt«)', () => {

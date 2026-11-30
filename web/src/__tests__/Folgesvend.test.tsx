@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
@@ -297,6 +297,15 @@ test('fanens titel bærer personens navn på personsiden', async () => {
   await waitFor(() => expect(document.title).toBe('Testperson · Danmarks Adels Aarbog'));
 });
 
+test('forlades læsersiden (fx til /redaktion, som ikke sætter titel), viser fanen kun værkets navn (#356)', async () => {
+  mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
+  window.history.replaceState({}, '', '/person/1');
+  const { unmount } = render(<Folgesvend />);
+  await waitFor(() => expect(document.title).toBe('Testperson · Danmarks Adels Aarbog'));
+  unmount();
+  expect(document.title).toBe('Danmarks Adels Aarbog');
+});
+
 test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets navn — ikke navnet fra den gamle model', async () => {
   // Den gamle model beholdes ved fejl (Folgesvend loadData), så titlen må ikke bygges af den, mens fejlskærmen vises.
   mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
@@ -379,14 +388,37 @@ describe('stamtræets fokus', () => {
     await waitFor(() => expect(traeFokus(container)).toBe('4'));
   });
 
-  test('»Centrér« bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
+  test('»Skift« til en anden person bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
     window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
     const { container } = render(<Folgesvend />);
     await waitFor(() => expect(traeFokus(container)).toBe('3'));
     vi.mocked(navigate).mockClear();
-    mocks.onMidte!('3');
-    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=3', expect.anything());
-    expect(navigate).not.toHaveBeenCalledWith('/person/3', expect.anything());
+    mocks.onMidte!('4');
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=4', expect.anything());
+    expect(navigate).not.toHaveBeenCalledWith('/person/4', expect.anything());
+  });
+
+  test('»Skift«/»Centrér« til personen, der allerede er i fokus, giver ingen ny historikpost, men noteres (#532)', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    vi.mocked(navigate).mockClear();
+    act(() => { mocks.onMidte!('3'); });
+    // Kun replace (ingen ny historikpost); »Tilbage til …« (prevFocusId) bevares i tilstanden.
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=3', expect.objectContaining({ replace: true }));
+    expect(traeFokus(container)).toBe('3');
+    expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('3');
+  });
+
+  test('kold start uden ?fokus=: »Skift« til startpersonen giver adressen fokus uden ny historikpost (#532)', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    vi.mocked(navigate).mockClear();
+    act(() => { mocks.onMidte!('1'); });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=1', expect.objectContaining({ replace: true }));
   });
 
   test('fokus i adressen alene (fx søskendepilene) noteres ikke i »Senest set«', async () => {

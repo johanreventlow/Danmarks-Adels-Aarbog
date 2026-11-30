@@ -51,6 +51,33 @@ punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to 
   projektejerens valg.
 - Spec: `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`.
 
+## BESLUTTET: en ingifts navn står som »Fornavne« + »Fødenavn« på personsiden (#537, 2026-11-30)
+
+> Projektejeren 30/11 (variant B; afløser profil-delen af #401 løsning A nedenfor). Spec:
+> `docs/superpowers/specs/2026-11-30-fornavne-foedenavn-design.md`.
+
+- **Fødenavn-linjen skjules ikke længere.** Ender en ingifts navn på fødenavnet (»Anna Hansen« + »Hansen«), vises
+  navnet som »Fornavne: Anna« og fødenavnet i egen række. Data røres ikke; navne-påstanden forbliver hel (invariant 1).
+- **Kun i en visning, der også viser fødenavnet:** navnet deles kun, når hver visning, det står i, viser ét og samme
+  fødenavn (samme udgave plus fødenavne uden udgave; et navn uden udgave kræver et fødenavn uden udgave, og at alle
+  fødenavne er samme navn). En anden udgaves navn låner aldrig fødenavnet — ellers ville pigenavnet blive tilskrevet en udgave,
+  der ikke skriver det. Kræver entydigt, ikke-omstridt navn og fødenavne, der alle er samme navn; deles ikke, hvis
+  resten ender på et partikelord (»Anna von«).
+- **Sammenligningen er udelt:** »✓ også i …«, »… skriver: …« og »Kun i …« sammenligner de hele navne som før;
+  opdelingen er ren visning (`UdgaveFaktaLinje.fornavne`). Så kan den hverken give et falsk ✓ eller en ny uenighed.
+- **Fornavnene tages fra det rensede navn (preview-fund 30/11, projektejeren valgte B):** udgavevisningen viser
+  bogens egen påstand (»Anna komtesse Hansen«), også når redaktørens valgte navn er renset for titlen (#521,
+  »Anna Hansen«, uden udgavekilde). Hos 105 af de 108 med fødenavn ville en deling af bogens tekst lade titlen stå
+  (»Fornavne: Detlef lensgreve«). Derfor tages fornavnene fra det valgte navn, og bogens tekst står lige under
+  (»DAA 2018-20 skriver: Anna komtesse Hansen«, `UdgaveFaktaLinje.bogensNavn`), så bogens ord ikke forsvinder.
+  Sammenligningen bruger stadig bogens tekst. Er det valgte navn netop bogens fornavne (»Detlef« mod »Detlef de
+  Reventlou«), deles bogens tekst uden ekstra linje.
+- **Født i slægten (projektejeren 30/11, variant A):** ingen deling og ingen Fødenavn-række — slægtsnavnet kommer fra
+  linjen, aldrig fra et fødenavn. #521 gav 11 rækker født i slægten et fødenavn (178 fik »de Reventlou«, navnet han blev
+  adlet med; rettet i data). Konsekvens: deres navnelinje viser bogens tekst som i dag (titlen kan stå i »Fornavne«; eget issue).
+- **Udfyldning af manglende fødenavne** (108 af ca. 740 ingifte har ét, 30/11) er ikke en del af dette; den kræver
+  bogen eller redaktøren (flerordede efternavne kan ikke udledes sikkert af navnet).
+
 ## BESLUTTET: titlen tages ud af navnet (2026-11-28)
 
 **Projektejeren valgte** (28/11; spec `docs/superpowers/specs/2026-11-28-titel-ud-af-navn-design.md`) valg B: titel og
@@ -795,7 +822,7 @@ sammenfoldning ikke åbner hullet igen.
   slægtsnavn, fx de født-Reventlow-koner). `visning_efternavn` betyder fortsat kun »slægtsnavnet bag navnet«.
 - **Ingen dobbelt-visning:** ender navnet på slægtsnavnet i født-klausulen, fjernes det fra navnet i præsenslisten
   (helt ord, uden hensyn til store bogstaver og bindestregs-tegn). Data og personside uændrede.
-- **Profilen:** fødenavn-linjen vises kun, når den tilføjer noget — ender navnet på fødenavnet (og er der ingen anden
+- **Profilen (afløst 2026-11-30 af #537 øverst: navnet deles i stedet):** fødenavn-linjen vises kun, når den tilføjer noget — ender navnet på fødenavnet (og er der ingen anden
   påstand), skjules den (`byggUdgaveFakta`). Samme sammenligning som præsenslisten (`@daa/core` `slaegtsnavn.ts`).
 - **Målform, når flere slægter indlæses:** den trykte præsensliste 2004-06 viser under slægten Ahlefeldt »Beke
   Lensgrevinde Reventlow, født komtesse Ahlefeldt-Laurvig« — præsenslistens hovedrække-form (`formatAnkerNavn`). Den

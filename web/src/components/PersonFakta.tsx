@@ -4,8 +4,8 @@
 // bogens post«/»fra den oprindelige import« er fjernet (decisions 2026-11-12): de beskrev vores arbejdsgang, ikke bogen.
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
-import { faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
-import type { PersonFactSource, PersonFactStatement, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst, visningForFoedtISlaegten } from '@daa/core';
+import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
 
@@ -24,14 +24,15 @@ function Udsagn({ st }: { st: PersonFactStatement }) {
   );
 }
 
-function Note({ note }: { note: UdgaveNote }) {
-  const tekst = udgaveNoteTekst(note);
+function Note({ note, linje }: { note: UdgaveNote; linje: UdgaveFaktaLinje }) {
+  const tekst = udgaveNoteTekst(note, linje);
   return <div style={{ fontFamily: T.sans, fontSize: 12, color: note.art === 'enig' ? T.inkMuted : T.bordeaux, lineHeight: 1.35 }}>{tekst}</div>;
 }
 
 // 6e-1 (spec 2026-11-12 §5.2-5.3): den valgte udgaves fakta forrest; den anden udgave som note under linjen og
 // det, kun den anden udgave har, samlet til sidst under »Kun i <udgave>«.
-// `foedtISlaegten`: navne-rækken hedder »Fornavne« kun for født i slægten, ellers »Navn« (core faktaTypeNavn).
+// `foedtISlaegten`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
+// `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
 export function PersonFakta({ visning, error, foedtISlaegten = false }: {
   visning: UdgaveFaktaVisning | null; error: boolean; foedtISlaegten?: boolean;
 }) {
@@ -43,7 +44,10 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
       </>
     );
   }
-  if (!visning || (!visning.linjer.length && !visning.kunI.length)) return null;
+  if (!visning) return null;
+  // født i slægten: ingen Fødenavn-række og ingen deling (projektejeren 30/11, #537 variant A)
+  if (foedtISlaegten) visning = visningForFoedtISlaegten(visning);
+  if (!visning.linjer.length && !visning.kunI.length) return null;
   // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).
   const kunI = grupperKunI(visning.kunI);
   return (
@@ -53,7 +57,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
         {visning.linjer.map((l) => (
           <div key={l.noegle} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid rgba(34,31,26,.07)' }}>
             <span style={{ flex: 'none', width: 104, fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted, paddingTop: 2 }}>
-              {typeNavn(l.faktatype, { foedtISlaegten })}
+              {typeNavn(l.faktatype, { foedtISlaegten, fornavne: l.fornavne != null })}
             </span>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {l.omstridt && (
@@ -61,11 +65,15 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
               )}
               {l.vaerdi !== '' && (
                 <div>
-                  <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{l.vaerdi}</div>
+                  <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{faktaLinjeVaerdi(l)}</div>
+                  {/* #537/#521: fornavnene er taget fra det rensede navn — bogens egen tekst står under */}
+                  {l.bogensNavn && (
+                    <div style={{ fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 }}>{bogensNavnTekst(l)}</div>
+                  )}
                 </div>
               )}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}
-              {l.vaerdi !== '' && l.noter.filter((n) => n.art !== 'enig').map((n) => <Note key={`${n.art}:${n.udgave.sourceId}`} note={n} />)}
+              {l.vaerdi !== '' && l.noter.filter((n) => n.art !== 'enig').map((n) => <Note key={`${n.art}:${n.udgave.sourceId}`} note={n} linje={l} />)}
               {l.andre.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted }}>Andre udsagn</span>
