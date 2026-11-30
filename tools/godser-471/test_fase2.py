@@ -772,6 +772,14 @@ def test_nuvaerende_periode_uden_aarstal_faar_forslag_i_arket(f2):
     assert (po["kategori"], po["forvalg"]) == ("skal", False)
 
 
+@pytest.mark.parametrize("citat", ["Bjørnholm (Sønder Dyrs H.), sammen med broderen Ove",
+                                   "Koden (to der Koden/Köhn), indløst 1384 sammen med broderen Gotskalk"])
+def test_ejerformsord_uden_for_parentesen_skal_afgoeres(f2, citat):
+    po = _plan(f2, [_r(1, citat)])["poster"]["R1"]
+    assert (po["kategori"], po["forvalg"], po["forslag_rolle"]) == ("skal", False, "medejer")
+    assert "uden for parentesen" in po["grund_rolle"]
+
+
 def test_stort_forholdsord_forvaelges_ikke(f2):
     po = _plan(f2, [_r(1, "Testrup (solgt 1643 Til Kongen)")])["poster"]["R1"]
     assert (po["kategori"], po["forvalg"]) == ("skal", False)

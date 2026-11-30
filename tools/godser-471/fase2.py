@@ -266,6 +266,14 @@ def vurder(citat: str, nuvaerende_periode: str | None) -> dict:
                 "forvalg": False, "kategori": "skal", "grund_periode": "flere parenteser",
                 "grund_rolle": "flere parenteser", "grund": f"flere parenteser ({len(ps)}) — vælg selv: {led}"}
     p, r = fp[0], fr[0]
+    # Et ejerformsord uden for parentesen (»…), sammen med broderen Ove«) afgøres heller aldrig automatisk (spec §3).
+    udenfor = citat
+    for q in ps:
+        udenfor = udenfor.replace(f"({q})", " ")
+    if r.periode is None:
+        ru = _regler.foreslaa_rolle(udenfor)
+        if ru.periode is not None:
+            r = _regler.Forslag(ru.periode, False, f"{ru.grund} (uden for parentesen)")
     intet = p.periode is None and p.grund in ("intet årstal", "har allerede periode")
     if r.periode is None and intet:
         kategori = "enkle"
