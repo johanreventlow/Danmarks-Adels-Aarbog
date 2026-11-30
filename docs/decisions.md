@@ -32,6 +32,14 @@ punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to 
   tæller kun som omtale, når rollen er en besiddelse (ejer, medejer, panthaver); embeder (organisation) tæller som før.
   En person, hvis eneste godsforhold er forpagtning eller leje, tæller kun som nævnt, hvis personen har andre spor i
   bogen. Fravalgt: at lade forsiden tælle al omtale (A). Mobilen bygger ingen »nævnt«-kort.
+- **Planen godkendt af projektejeren 2026-11-30:** `tools/godser-471/plan_fase2.json` sha256
+  `c81695ac38fe37596b3a52e23613fd56b440431affc0c5dfc25f7e4f45b323af` (låst som `PLAN_GODKENDT_SHA256` i
+  `R/godser-fase2.R`), bygget af svarfilen `svar_fase2.json` (sha256 `a3b6d097…cd6768f`, 195 svar; Tovskov uden
+  periode efter projektejerens rettelse, »købt før 1476«) og forslaget `plan_fase2.forslag.json` (`c290e989…31dd11`),
+  genereret fra en læsekopi af prod 2026-11-30, hvis `kilde_hash` (estate, relation, fase2) var lig prods. Planen:
+  119 rettelser (111 med periode; ejer 106, medejer 6, panthaver 5, forpagter 2) og nulstilling af erhvervelsesmåden
+  på 795 ejerforhold. Carnin (»til leje«), Bibow (»pantegods«) og Holm (»forpagtet 1421«) forbliver ejer efter
+  projektejerens valg.
 - Spec: `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`.
 
 ## BESLUTTET: titlen tages ud af navnet (2026-11-28)

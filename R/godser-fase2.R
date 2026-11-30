@@ -57,9 +57,9 @@ invisible(list2env(mget(c("godser_stop", "laes_plan", "er_id", "id_tekst", "teks
                 "med_fortryd_laas", "frigiv_laas", "tjek_samme_session", "tjek_pooler_port", "forbind",
                 "GODSER_REDAKTOER_UUID"), envir = GODSER_F1), envir = environment()))
 
-# Projektejerens godkendte plan. IKKE SAT: planen findes først, når arket er besvaret. Sæt den til planfilens sha256
-# (står i planens udskrift), når projektejeren har godkendt netop den fil. Tom = kun --db mod en lokal base.
-PLAN_GODKENDT_SHA256 <- ""
+# Projektejerens godkendte plan (2026-11-30): tools/godser-471/plan_fase2.json, bygget af svar_fase2.json og
+# plan_fase2.forslag.json (shas i planens grundlag og i docs/decisions.md). Tom = kun --db mod en lokal base.
+PLAN_GODKENDT_SHA256 <- "c81695ac38fe37596b3a52e23613fd56b440431affc0c5dfc25f7e4f45b323af"
 
 FASE2_ROLLER <- c("ejer", "medejer", "panthaver", "forpagter", "lejer")
 BESIDDELSER <- c("ejer", "medejer", "panthaver")
