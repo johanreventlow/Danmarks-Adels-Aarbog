@@ -24,6 +24,10 @@ beslutningstabellen, og et filter på posten når ikke ned i den del:
 | `private.source_record_placement_current` (filter `source_record_id`) | ~1 ms | Sort + Unique over alle 1.110 beslutninger |
 | `private.source_persona_placement_current` ⋈ `source_record_placement_current` | 2-11 ms | to fulde sorteringer + løkke over 1.106 rækker |
 | `private.source_record_revision_current` (filter `predecessor OR successor`) | <0,1 ms | BitmapOr på to indekser |
+| `private.narrative_record_labels(record_id)` (læser anchor-viewet igen og kalder `narrative_record_wanted_labels_ex`, schema.sql ~16417) | ikke målt | — |
+
+Vej 1 rører kun de to placement-views. Anchor-opslaget og etiket-stien bliver tilbage, så gaten ender sandsynligvis
+over 1 ms pr. narrativ (builder-check 30/11: skøn 2-3 ms; ikke målt).
 
 Tidligere besluttet: biografilæserens optimering blev udskudt »til før projektets afslutning« (decisions 2026-11-10).
 Køreplanen har intet aktivt programmål (status.md 2026-11-22). Ændringen rører ikke kædens led eller semantik, kun hvor
@@ -103,7 +107,13 @@ oprettelsen; kolonnelisten skal derfor sammenlignes før/efter (se Bevis).
 - `db-verify.sql`: en ny verify-enhed (se Bevis), så semantikken er bevogtet fremover.
 - Ingen ændring af `db-rls.sql` (views'ene er `private` og har ingen grants til klienter).
 
-### Bevis (krav før merge)
+### Bevis
+
+**Merge-krav** er punkt 1-4 (samme svar, samme kolonner, upgrade-test grøn) og punkt 5's stopregel: ingen af de målte
+kald må blive langsommere ud over den almindelige variation mellem de tre gentagelser, og gaten pr. narrativ skal være
+målbart lavere end 5,9 ms. Måltallene i punkt 5 (fx ≤ 2 ms) er **ikke** merge-krav; de er grundlaget for
+beslutningen om vej 2 (afsnit »Vej 2«). *(Afgjort ud fra projektejerens valg af vej 3 2026-11-30: vej 1 sættes i
+drift, derefter måles.)*
 
 1. **Ækvivalens (verify-enhed i `db-verify.sql`):** for begge views er rækkemængden identisk med en reference-forespørgsel
    skrevet med den gamle `DISTINCT ON`-form — `EXCEPT` begge veje giver 0 rækker. Kører i CI på frisk schema med
@@ -150,8 +160,11 @@ Ikke relevant: ingen klientændring. Web og mobil kalder de samme RPC'er og får
 ## Vej 2 (betinget fortsættelse, ikke en del af denne leverance)
 
 Tages kun op, hvis målingen efter vej 1 viser én af: gaten > 2 ms pr. narrativ, biografikaldet med alle personer
-> 3 s, eller fortsatte `57014` på biografier/hændelser efter en uge. Så skrives en egen spec for en forudberegnet
-gate med disse krav:
+> 3 s, eller fortsatte `57014` på biografier/hændelser efter en uge.
+
+**Før vej 2 (min anbefaling, ikke besluttet):** se først på de resterende opslag i tilstanden (anchor-viewet og
+`narrative_record_labels`) som en ny, lille leverance i samme ånd som vej 1 — samme svar, intet at holde synkront.
+Først hvis heller ikke det er nok, skrives en egen spec for en forudberegnet gate med disse krav:
 
 - Live-delen bevares i læsningen: narrativ findes, ikke `privat`, `entitet_offentlig(person)` (GDPR, invariant 8).
 - Den dyre integritetsdel caches pr. narrativ og opdateres i samme transaktion af alle skriveveje, der ændrer
@@ -161,6 +174,10 @@ gate med disse krav:
 - Kræver beslutning i `docs/decisions.md` (ny permanent mekanisme).
 
 ## Overladt til den, der bygger
+
+- Vej 1 omfatter **kun** de to placement-views. Viser den lokale måling, at gaten stadig er høj, merges vej 1
+  alligevel (hvis merge-kravene holder), og fundet meldes tilbage — andre opslag omskrives ikke i samme leverance.
+- Stopreglens »almindelige variation«: forskellen skal ligge uden for spændet mellem de tre gentagelser.
 
 - Bloknavn, verify-enhedens navn og fixtures' detaljer.
 - Om ækvivalens-referencen skrives som CTE i verify-enheden eller som hjælpefunktion (ikke en ny public-funktion).
