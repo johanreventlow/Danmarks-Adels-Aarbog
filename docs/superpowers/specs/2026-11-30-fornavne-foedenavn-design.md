@@ -48,9 +48,10 @@ udgaves oplysning, der forsvinder uden spor.
 Grundprincip: **navnet deles kun i en visning, der også viser fødenavnet**, og **al sammenligning sker på de udelte
 værdier**. Opdelingen er ren tekstvisning af linjen.
 
-1. **Hvilket fødenavn:** et `navn`-faktum med udgave U deles med de `fødenavn`-fakta, der har samme udgave U; et
-   `navn`-faktum uden udgave (`udgave == null`, også hele `valgt == null`-stien) kun med `fødenavn`-fakta uden udgave.
-   Blandt dem skal der være **præcis én** distinkt viste værdi (lighed = `normBindestreg` + trim, eksporteres fra
+1. **Hvilket fødenavn** (præciseret efter slutreview 30/11, I2): alle fødenavne, der står i en visning sammen med
+   navnet. Et `navn`-faktum med udgave U: fødenavne med udgave U **og** uden udgave (de står også i U's visning). Et
+   `navn`-faktum uden udgave (står i alle visninger; også hele `valgt == null`-stien): kræver mindst ét fødenavn uden
+   udgave, og så tæller **alle** fødenavne. Blandt dem skal der være **præcis én** distinkt viste værdi (lighed = `normBindestreg` + trim, eksporteres fra
    `slaegtsnavn.ts`), og ingen af dem må være omstridt, uden vist værdi eller have `andre`/`usikre`.
 2. **Hvilke navne:** kun et `navn`-faktum med vist værdi og uden `andre`/`usikre` (samme betingelse, som #401 brugte
    på fødenavnet). Omstridte navne og navne med flere udsagn vises udelt som »Navn«.
@@ -69,7 +70,8 @@ værdier**. Opdelingen er ren tekstvisning af linjen.
    nu vise en udgave, hvis eneste faktum er fødenavnet (korrekt; test).
 7. **Placering:** efterbehandling i `fakta()` (dækker `valgt == null` og begge `faktaRaa`-kald ved relative datoer).
    `relativeDatoer` (parrer tre `faktaRaa`-kald på indeks) røres ikke. Sammenlagte linjer (`linjerFor`, efter udelt
-   `norm`): delt, hvis den første (viste) værdi var delt.
+   `norm`): kun delt, hvis alle sammenlagte fakta var delt ens, og linjen hverken er omstridt eller har andre udsagn
+   (slutreview I1).
 
 Kendt forskel: statuslinjen bruger `model.foedenavne` uden omstridt-/flertydighedstjek; faktalisten er strengere.
 Accepteret (statuslinjen viser kun fødenavnet ved egen adelstitel).

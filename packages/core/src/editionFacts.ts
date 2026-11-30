@@ -157,14 +157,19 @@ function fakta(input: UdgaveFaktaInput, udenUdgaver: boolean): FaktumVisning[] {
 }
 
 // #537 (projektejeren 30/11, variant B — afløser #401 løsning A, hvor fødenavn-linjen blev skjult): en ingifts navn
-// (»Anna Hansen«) vises som fornavne (»Anna«), når SAMME visning viser fødenavnet — dvs. fødenavn-fakta med samme
-// udgave (null kun med null). Kræver et entydigt, ikke-omstridt navn og fødenavne, der alle er samme navn. Kun visning:
-// `vaerdi` forbliver hel, så lighed, noter og »Kun i …« sammenligner som før (ingen falsk ✓, ingen ny uenighed).
+// (»Anna Hansen«) vises som fornavne (»Anna«), når HVER visning, navnet står i, viser ét og samme fødenavn:
+//  - navn med udgave U står i U's visning sammen med U's og udgaveløse fødenavne → de skal alle være samme navn;
+//  - navn uden udgave står i alle visninger → der skal være et udgaveløst fødenavn, og ALLE fødenavne være samme navn.
+// Kræver et entydigt, ikke-omstridt navn og fødenavne. Kun visning: `vaerdi` forbliver hel, så lighed, noter og
+// »Kun i …« sammenligner som før (ingen falsk ✓, ingen ny uenighed). Sammenlægning: se linjerFor.
 const entydig = (f: FaktumVisning) => f.vaerdi !== '' && !f.omstridt && !f.andre.length && !f.usikre.length;
 function medFornavne(fs: FaktumVisning[]): FaktumVisning[] {
+  const alleFoedenavne = fs.filter((g) => g.faktatype === 'fødenavn');
   return fs.map((f) => {
     if (f.faktatype !== 'navn' || !entydig(f)) return f;
-    const foedenavne = fs.filter((g) => g.faktatype === 'fødenavn' && g.udgave === f.udgave);
+    const foedenavne = f.udgave == null
+      ? (alleFoedenavne.some((g) => g.udgave == null) ? alleFoedenavne : [])
+      : alleFoedenavne.filter((g) => g.udgave === f.udgave || g.udgave == null);
     if (!foedenavne.length || !foedenavne.every((g) => entydig(g) && sammeSlaegtsnavn(g.vaerdi, foedenavne[0].vaerdi))) return f;
     const fornavne = fornavneFoerFoedenavn(f.vaerdi, foedenavne[0].vaerdi);
     return fornavne == null ? f : { ...f, fornavne };
@@ -334,6 +339,9 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
       hit.andre = unikkeUdsagn([...hit.andre, ...f.andre]);
       hit.omstridt ||= f.omstridt;
       hit.egen ||= f.art === 'egen';
+      // #537: en sammenlagt linje står kun delt, når alle dens fakta var delt ens, og den hverken er omstridt eller
+      // har andre udsagn (slutreview I1) — ellers afhang visningen af fact_id-rækkefølgen
+      if (hit.fornavne !== f.fornavne || hit.omstridt || hit.andre.length) delete hit.fornavne;
       ids.get(hit)!.push(f.factId);
       continue;
     }

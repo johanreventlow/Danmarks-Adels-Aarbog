@@ -9,8 +9,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Fødenavn-linjen skjules ikke længere.** Ender en ingifts navn på fødenavnet (»Anna Hansen« + »Hansen«), vises
   navnet som »Fornavne: Anna« og fødenavnet i egen række. Data røres ikke; navne-påstanden forbliver hel (invariant 1).
-- **Kun i en visning, der også viser fødenavnet:** navnet deles kun med fødenavne fra samme udgave (uden udgave kun med
-  uden udgave). En anden udgaves navn låner aldrig fødenavnet — ellers ville pigenavnet blive tilskrevet en udgave,
+- **Kun i en visning, der også viser fødenavnet:** navnet deles kun, når hver visning, det står i, viser ét og samme
+  fødenavn (samme udgave plus fødenavne uden udgave; et navn uden udgave kræver et fødenavn uden udgave, og at alle
+  fødenavne er samme navn). En anden udgaves navn låner aldrig fødenavnet — ellers ville pigenavnet blive tilskrevet en udgave,
   der ikke skriver det. Kræver entydigt, ikke-omstridt navn og fødenavne, der alle er samme navn; deles ikke, hvis
   resten ender på et partikelord (»Anna von«).
 - **Sammenligningen er udelt:** »✓ også i …«, »… skriver: …« og »Kun i …« sammenligner de hele navne som før;

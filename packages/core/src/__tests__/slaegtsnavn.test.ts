@@ -20,7 +20,7 @@ describe('fornavneFoerFoedenavn / sammeSlaegtsnavn (#537)', () => {
   it('deler navnet, når det ender på fødenavnet som helt ord', () => {
     expect(fornavneFoerFoedenavn('Anna Hansen', 'Hansen')).toBe('Anna');
     expect(fornavneFoerFoedenavn('Anna Marie Berg‑Holm', 'berg-holm')).toBe('Anna Marie');
-    expect(fornavneFoerFoedenavn('Anna de la Cour', 'de la Cour')).toBe('Anna');
+    expect(fornavneFoerFoedenavn('Anna de la Holm', 'de la Holm')).toBe('Anna');
     expect(fornavneFoerFoedenavn('Anna Von Hansen', 'Hansen')).toBe('Anna Von'); // kun lille begyndelsesbogstav spærrer
   });
   it('deler ikke, når resten ender på et partikelord', () => {
