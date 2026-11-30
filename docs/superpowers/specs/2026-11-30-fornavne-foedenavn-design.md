@@ -61,7 +61,9 @@ værdier**. Opdelingen er ren tekstvisning af linjen.
 4. **Sammenligning uændret:** `norm` i `linjerFor`, puljer, »✓ også i …«, »… skriver: …« og »Kun i …« bruger den
    udelte værdi (som i dag). Andre udgavers værdier i noter og »Kun i …« vises ordret og udelt (bogens ord, og den
    udgaves fødenavn står ikke nødvendigvis i visningen). Dermed ingen falsk ✓ (»Anna« vs. »Anna Hansen«) og ingen
-   falsk uenighed (»Anna« vs. »Anna Hansen.«).
+   falsk uenighed (»Anna« vs. »Anna Hansen.«). Under en delt linje får en »skriver«-værdi, der er lig fornavnene,
+   teksten »(uden fødenavn)« (`udgaveNoteTekst(note, linje)`; projektejeren 30/11 efter slutreview M1 — 6 personer i
+   prod), så »Fornavne: Anna« + »DAA 1939 skriver: Anna« ikke ligner en uenighed mellem ens tekster.
 5. **Etiket og tekst:** `UdgaveFaktaLinje.vaerdi` forbliver den udelte værdi (al sammenligning og eksisterende
    invarianter uændret); et nyt valgfrit felt `fornavne?: string` bærer den delte tekst. Er det sat, viser appen
    det under etiketten »Fornavne« (`faktaTypeNavn` får option `fornavne`; `faktaLinjeVaerdi(l)` = `l.fornavne ?? l.vaerdi`). »Kun i …« får intet flag (vises udelt → »Navn«). Ikke-delt navn hos

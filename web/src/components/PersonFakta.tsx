@@ -5,7 +5,7 @@
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
 import { faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
-import type { PersonFactSource, PersonFactStatement, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
+import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
 
@@ -24,8 +24,8 @@ function Udsagn({ st }: { st: PersonFactStatement }) {
   );
 }
 
-function Note({ note }: { note: UdgaveNote }) {
-  const tekst = udgaveNoteTekst(note);
+function Note({ note, linje }: { note: UdgaveNote; linje: UdgaveFaktaLinje }) {
+  const tekst = udgaveNoteTekst(note, linje);
   return <div style={{ fontFamily: T.sans, fontSize: 12, color: note.art === 'enig' ? T.inkMuted : T.bordeaux, lineHeight: 1.35 }}>{tekst}</div>;
 }
 
@@ -66,7 +66,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
                 </div>
               )}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}
-              {l.vaerdi !== '' && l.noter.filter((n) => n.art !== 'enig').map((n) => <Note key={`${n.art}:${n.udgave.sourceId}`} note={n} />)}
+              {l.vaerdi !== '' && l.noter.filter((n) => n.art !== 'enig').map((n) => <Note key={`${n.art}:${n.udgave.sourceId}`} note={n} linje={l} />)}
               {l.andre.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted }}>Andre udsagn</span>

@@ -53,6 +53,13 @@ describe('PersonFakta', () => {
     expect(screen.queryByText('Anna Hansen')).toBeNull();
     expect(screen.queryByText('Navn')).toBeNull();
   });
+  it('delt navn: en anden udgave, der kun skriver fornavnene, står »(uden fødenavn)«', () => {
+    render(<PersonFakta visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna Hansen', fornavne: 'Anna',
+        noter: [{ art: 'skriver', udgave: D39, vaerdier: ['Anna'] }] }),
+    ], kunI: [] }} error={false} />);
+    expect(screen.getByText('DAA 1939 skriver: Anna (uden fødenavn)')).toBeTruthy();
+  });
   // 2026-11-19: kilden står ikke under hvert faktum; »Kilde i Aarbogen« nederst på personsiden er nok.
   it('viser overskrift og værdier uden kildelinje pr. faktum og uden arbejdsgangsmærker', () => {
     const { container } = render(<PersonFakta visning={visning} error={false} />);

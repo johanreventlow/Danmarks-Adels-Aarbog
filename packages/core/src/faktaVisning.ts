@@ -2,6 +2,7 @@
 // flyttet til core (mobil-paritet, batch 7), så web og mobil bruger samme faktanavne, samme notetekst og samme
 // gruppering af »Kun i …«. Selve visningen (byggUdgaveFakta) bor i editionFacts.ts.
 import type { KunIUdgave, UdgaveFaktaLinje, UdgaveNote } from './editionFacts';
+import { faktaVaerdierEns } from './factEquality';
 
 const NAVN: Record<string, string> = {
   navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
@@ -20,10 +21,17 @@ export const faktaTypeNavn = (t: string, opts?: { foedtISlaegten?: boolean; forn
 /** Linjens viste tekst: de udskilte fornavne (#537), ellers værdien. */
 export const faktaLinjeVaerdi = (l: Pick<UdgaveFaktaLinje, 'vaerdi' | 'fornavne'>): string => l.fornavne ?? l.vaerdi;
 
-export function udgaveNoteTekst(note: UdgaveNote): string {
-  return note.art === 'enig'
-    ? `✓ også i ${note.udgave.label}`
-    : `${note.udgave.label} skriver: ${note.vaerdier.join('; ')}`;
+/**
+ * Notens tekst. Under en delt navne-linje (#537, `linje.fornavne`) får en anden udgaves værdi, der er lig fornavnene,
+ * »(uden fødenavn)« — ellers ligner »Fornavne: Anna« + »… skriver: Anna« en uenighed mellem ens tekster (projektejeren
+ * 30/11). Kun tekst: noten er stadig en uenighed om hele navnet.
+ */
+export function udgaveNoteTekst(note: UdgaveNote, linje?: Pick<UdgaveFaktaLinje, 'faktatype' | 'fornavne'>): string {
+  if (note.art === 'enig') return `✓ også i ${note.udgave.label}`;
+  const fornavne = linje?.fornavne;
+  const vaerdier = fornavne == null ? note.vaerdier
+    : note.vaerdier.map((v) => (faktaVaerdierEns(linje!.faktatype, v, fornavne) ? `${v} (uden fødenavn)` : v));
+  return `${note.udgave.label} skriver: ${vaerdier.join('; ')}`;
 }
 
 // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).

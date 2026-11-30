@@ -25,6 +25,16 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
     expect(faktaLinjeVaerdi({ vaerdi: 'Anna Hansen', fornavne: 'Anna' })).toBe('Anna');
     expect(faktaLinjeVaerdi({ vaerdi: 'Anna Hansen' })).toBe('Anna Hansen');
   });
+  // #537, projektejeren 30/11 (variant B af M1): under »Fornavne: Anna« må »DAA 1939 skriver: Anna« ikke ligne en
+  // uenighed mellem ens tekster — den anden udgave skriver fornavnene uden fødenavn (opdigtede navne).
+  it('notetekst under delt navn: en værdi lig fornavnene får »(uden fødenavn)«', () => {
+    const delt = { faktatype: 'navn', fornavne: 'Anna' };
+    expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['anna', 'Anna Sophie'] }, delt))
+      .toBe('DAA 1939 skriver: anna (uden fødenavn); Anna Sophie');
+    expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['Anna'] }, { faktatype: 'navn' }))
+      .toBe('DAA 1939 skriver: Anna');
+    expect(udgaveNoteTekst({ art: 'enig', udgave: U10 }, delt)).toBe('✓ også i DAA 1939');
+  });
   it('notetekst for enighed og uenighed', () => {
     expect(udgaveNoteTekst({ art: 'enig', udgave: U10 })).toBe('✓ også i DAA 1939');
     expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['1701', 'ca. 1700'] })).toBe('DAA 1939 skriver: 1701; ca. 1700');
