@@ -92,7 +92,7 @@ DECLARE
   src bigint; eg bigint; ex bigint; p bigint; r bigint; r2 bigint; r3 bigint; r4 bigint; r5 bigint; r6 bigint; r7 bigint;
   v_ny bigint; v_ny2 bigint; v_cs bigint; v_cs2 bigint; v_foer jsonb; v_gammel bigint; v_k text; v_n int;
   v_rel public.relation; v_ass public.assertion; v_cit public.citation; v_kon public.conclusion; v_sets bigint;
-  v_rel2 bigint; v_ass2 bigint; rd bigint; re bigint;
+  v_rel2 bigint; v_ass2 bigint; rd bigint; re bigint; v_e0 jsonb; v_e20 jsonb; v_seq bigint;
 BEGIN
   -- Vocab: de fire nye roller.
   SELECT count(*) INTO v_n FROM public.vocab v WHERE v.scheme = 'rolle' AND v.code IN ('medejer','panthaver','forpagter','lejer');
@@ -108,6 +108,7 @@ BEGIN
   r := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1431-1500', src, '41', '__f2_Egeholm (pantsat 1431)__');
   SELECT a.id INTO v_gammel FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = r;
   SELECT * INTO v_ass FROM public.assertion WHERE id = v_gammel;
+  v_e0 := pg_temp.g471_evidens(r);
   SELECT id, cs INTO v_ny, v_cs FROM pg_temp.g471_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', r, 'panthaver', '1431–'));
   IF v_ny IS NULL OR v_cs IS NULL THEN RAISE EXCEPTION 'GODSER_F2_T1: (a) ingen påstand/sæt (%, %)', v_ny, v_cs; END IF;
   SELECT * INTO v_rel FROM public.relation WHERE id = r;
@@ -159,6 +160,9 @@ BEGIN
      OR (SELECT count(*) FROM public.citation WHERE assertion_id = v_gammel) <> 1 THEN
     RAISE EXCEPTION 'GODSER_F2_T1: (e) fortryd af rettelsen gav %', pg_temp.g471_evidens(r);
   END IF;
+  IF pg_temp.g471_evidens(r) IS DISTINCT FROM v_e0 THEN
+    RAISE EXCEPTION 'GODSER_F2_T1: (e) rækken er ikke præcis som før (før %, efter %)', v_e0, pg_temp.g471_evidens(r);
+  END IF;
 
   -- ===== (d) To rettelser i træk; den anden kopierer fra den første rettelses citation =====
   rd := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1500-1520', src, '50', '__f2_d original__');
@@ -182,6 +186,7 @@ BEGIN
 
   -- ===== (e2) To rettelser fortrydes i omvendt rækkefølge, trin for trin =====
   re := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1600-1620', src, '60', '__f2_e2 original__');
+  v_e20 := pg_temp.g471_evidens(re);
   SELECT id, cs INTO v_ny, v_cs FROM pg_temp.g471_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', re, 'panthaver', '1600'));
   SELECT id, cs INTO v_ny2, v_cs2 FROM pg_temp.g471_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', re, 'lejer', '1600–1610'));
   PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs2));
@@ -197,10 +202,13 @@ BEGIN
      OR (SELECT count(*) FROM public.assertion WHERE target_type = 'relation' AND target_id = re) <> 1 THEN
     RAISE EXCEPTION 'GODSER_F2_T1: (e2) fortryd af den første rettelse gav %', pg_temp.g471_evidens(re);
   END IF;
+  IF pg_temp.g471_evidens(re) IS DISTINCT FROM v_e20 THEN
+    RAISE EXCEPTION 'GODSER_F2_T1: (e2) rækken er ikke præcis som før (før %, efter %)', v_e20, pg_temp.g471_evidens(re);
+  END IF;
 
   -- ===== (b) Hver fejlkode =====
   v_foer := pg_temp.g471_evidens(r);
-  SELECT count(*) INTO v_sets FROM public.change_set;
+  v_seq := coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set', 'id')::regclass), 0);
   -- 1: Kun redaktion (gæst: anon har ikke EXECUTE → 42501; øvrige: P0001).
   PERFORM pg_temp.g471_afvist_som('gaest', format('SELECT public.red_ret_ejerforhold(%s, %L, %L)', r, 'medejer', '1700'),
     '42501', NULL, 'red_ret_ejerforhold');
@@ -265,9 +273,13 @@ BEGIN
   IF pg_temp.g471_evidens(r) IS DISTINCT FROM v_foer THEN
     RAISE EXCEPTION 'GODSER_F2_T1: (b) afviste kald ændrede relationen';
   END IF;
-  -- Intet af de afviste kald åbnede et ændringssæt (de afviste test-hjælpere ovenfor kører i undertransaktioner).
-  IF (SELECT count(*) FROM public.change_set) <> v_sets THEN
-    RAISE EXCEPTION 'GODSER_F2_T1: (b) afviste kald efterlod ændringssæt';
+  -- Intet af de afviste kald nåede til begin_change_set: en sekvens rulles ikke tilbage, så et forbrugt id ville vise sig her
+  -- (tælling af change_set-rækker kan ikke, for de afviste kald kører i undertransaktioner, der rulles tilbage).
+  IF coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set', 'id')::regclass), 0) <> v_seq THEN
+    RAISE EXCEPTION 'GODSER_F2_T1: (b) afviste kald åbnede et ændringssæt';
+  END IF;
+  IF nullif(current_setting('app.change_set_id', true), '') IS NOT NULL THEN
+    RAISE EXCEPTION 'GODSER_F2_T1: (b) app.change_set_id blev efterladt sat';
   END IF;
 
   -- ===== (c) Rolleskift: gæst og medlem kan ikke kalde; fanget ovenfor med rolle OG uid =====
@@ -289,6 +301,154 @@ BEGIN
   END IF;
 END
 $t1$;
+
+
+-- ---------- 2. Konklusionen skal pege på en påstand, der hører til relationen ----------
+DO $t2$
+DECLARE src bigint; eg bigint; p bigint; r bigint; ra bigint; v_foer jsonb; v_andens bigint;
+BEGIN
+  INSERT INTO public.source(slags, titel) VALUES ('bog', '__f2b_kilde__') RETURNING id INTO src;
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2b_Gaard__', 'gård') RETURNING id INTO eg;
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  r  := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1500-1510', src, '1', '__f2b_r__');
+  ra := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1520-1530', src, '2', '__f2b_ra__');
+  SELECT valgt_assertion_id INTO v_andens FROM public.conclusion WHERE target_type = 'relation' AND target_id = ra;
+  -- Korrupt konklusion: r's konklusion vælger en påstand, der hører til en anden relation (med præcis én citation).
+  UPDATE public.conclusion SET valgt_assertion_id = v_andens WHERE target_type = 'relation' AND target_id = r;
+  v_foer := pg_temp.g471_evidens(r);
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_ret_ejerforhold(%s, %L, %L)', r, 'medejer', '1500'),
+    '23514', 'EJERFORHOLD_KILDE_UKLAR', 'konklusion peger på en anden relations påstand');
+  IF pg_temp.g471_evidens(r) IS DISTINCT FROM v_foer THEN
+    RAISE EXCEPTION 'GODSER_F2_T2: korrupt konklusion: afvist kald ændrede relationen';
+  END IF;
+END
+$t2$;
+
+-- ---------- 3. red_nulstil_erhvervelsesmaade ----------
+DO $t3$
+DECLARE
+  src bigint; eg bigint; eg2 bigint; p bigint; r1 bigint; r2 bigint; r3 bigint; rg bigint; rn bigint;
+  v_n int; v_cs bigint; v_cs2 bigint; v_sets bigint; v_kald bigint;
+  v_a bigint; v_b bigint; v_c bigint; s0 jsonb; sa jsonb; sb jsonb;
+  v_ret bigint;
+BEGIN
+  INSERT INTO public.source(slags, titel) VALUES ('bog', '__f2c_kilde__') RETURNING id INTO src;
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2c_Gaard__', 'gård') RETURNING id INTO eg;
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2c_Anden__', 'gård') RETURNING id INTO eg2;
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2c_Greve__', 'grevskab');
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  r1 := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1600-1610', src, '1', '__f2c_1__');
+  r2 := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1620-1630', src, '2', '__f2c_2__');
+  r3 := pg_temp.g471_ejerforhold(p, eg2, 'ejer', '1640-1650', src, '3', '__f2c_3__');
+  UPDATE public.relation SET erhvervelsesmaade = 'født/arvet' WHERE id IN (r1, r2, r3);
+
+  -- ===== (f) tre rækker nulstilles i ét sæt; andet kald ændrer intet og åbner intet sæt =====
+  SELECT id, cs INTO v_ret, v_cs FROM pg_temp.g471_kald(format('public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s,%s,%s]::bigint[])', r1, r2, r3, r1));
+  IF v_ret <> 3 THEN RAISE EXCEPTION 'GODSER_F2_T3: (f) returnerede % (ventede 3; dubletid tælles én gang)', v_ret; END IF;
+  IF v_cs IS NULL THEN RAISE EXCEPTION 'GODSER_F2_T3: (f) intet ændringssæt'; END IF;
+  IF (SELECT count(*) FROM public.relation WHERE id IN (r1, r2, r3) AND erhvervelsesmaade IS NOT NULL) <> 0 THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (f) ikke alle er NULL';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.change_set cs WHERE cs.id = v_cs AND cs.operation = 'red_nulstil_erhvervelsesmaade'
+                  AND cs.subjekt_type IS NULL AND cs.subjekt_id IS NULL) THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (f) ændringssættet er forkert';
+  END IF;
+  IF (SELECT count(*) FROM public.change_event ce WHERE ce.change_set_id = v_cs) <> 3 THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (f) ventede 3 hændelser i sættet';
+  END IF;
+  SELECT count(*) INTO v_sets FROM public.change_set;
+  SELECT id, cs INTO v_ret, v_cs2 FROM pg_temp.g471_kald(format('public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s,%s]::bigint[])', r1, r2, r3));
+  IF v_ret <> 0 OR v_cs2 IS NOT NULL OR (SELECT count(*) FROM public.change_set) <> v_sets THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (f) andet kald gav % / sæt % / % nye sæt', v_ret, v_cs2, (SELECT count(*) FROM public.change_set) - v_sets;
+  END IF;
+  -- Blandet: kun den ene har en værdi → 1.
+  UPDATE public.relation SET erhvervelsesmaade = 'købt' WHERE id = r2;
+  SELECT id INTO v_ret FROM pg_temp.g471_kald(format('public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s,%s]::bigint[])', r1, r2, r3));
+  IF v_ret <> 1 THEN RAISE EXCEPTION 'GODSER_F2_T3: (f) blandet gav %', v_ret; END IF;
+
+  -- ===== (g) Review Focus 1: nulstil (A), ret to rækker (B, C); fortryd C, B, A uden force =====
+  UPDATE public.relation SET erhvervelsesmaade = 'født/arvet' WHERE id IN (r1, r2, r3);
+  s0 := jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3));
+  SELECT cs INTO v_a FROM pg_temp.g471_kald(format('public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s,%s]::bigint[])', r1, r2, r3));
+  sa := jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3));
+  SELECT cs INTO v_b FROM pg_temp.g471_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', r1, 'panthaver', '1600'));
+  sb := jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3));
+  SELECT cs INTO v_c FROM pg_temp.g471_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', r2, 'medejer', '1620–'));
+  IF v_a IS NULL OR v_b IS NULL OR v_c IS NULL OR v_a >= v_b OR v_b >= v_c THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (g) sæt % % %', v_a, v_b, v_c;
+  END IF;
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_c));
+  IF jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3)) IS DISTINCT FROM sb THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (g) fortryd af C gav ikke tilstanden efter B';
+  END IF;
+  IF (pg_temp.g471_evidens(r2)) IS DISTINCT FROM sa->1 THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (g) række 2 er ikke som efter A (% mod %)', pg_temp.g471_evidens(r2), sa->1;
+  END IF;
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_b));
+  IF jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3)) IS DISTINCT FROM sa THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (g) fortryd af B gav ikke tilstanden efter A';
+  END IF;
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_a));
+  IF jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3)) IS DISTINCT FROM s0 THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (g) fortryd af A gav ikke udgangspunktet (før %, efter %)', s0,
+      jsonb_build_array(pg_temp.g471_evidens(r1), pg_temp.g471_evidens(r2), pg_temp.g471_evidens(r3));
+  END IF;
+
+  -- ===== (h) Fortryd af A før C afvises: rækkesættet rører den nulstillede række =====
+  SELECT cs INTO v_a FROM pg_temp.g471_kald(format('public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s]::bigint[])', r1, r2));
+  SELECT cs INTO v_c FROM pg_temp.g471_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', r1, 'lejer', '1601'));
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_a),
+    'P0001', 'FEJL: nyere ændring rører relation/', 'fortryd af A før C');
+  -- ... og rækkefølgen C, så A, lykkes.
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_c));
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_a));
+  IF (SELECT count(*) FROM public.relation WHERE id IN (r1, r2) AND erhvervelsesmaade = 'født/arvet') <> 2 THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (h) erhvervelsesmåden kom ikke tilbage';
+  END IF;
+
+  -- ===== (i) Afvisninger =====
+  v_n := (SELECT count(*) FROM public.relation WHERE erhvervelsesmaade IS NOT NULL);
+  v_kald := coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set', 'id')::regclass), 0);
+  PERFORM pg_temp.g471_afvist_som('redaktion', 'SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[]::bigint[])',
+    '22023', 'ERHVERV_ANTAL', 'tom liste');
+  PERFORM pg_temp.g471_afvist_som('redaktion', 'SELECT public.red_nulstil_erhvervelsesmaade(NULL)',
+    '22023', 'ERHVERV_ANTAL', 'NULL-liste');
+  PERFORM pg_temp.g471_afvist_som('redaktion',
+    'SELECT public.red_nulstil_erhvervelsesmaade(ARRAY(SELECT g FROM generate_series(1,2001) g)::bigint[])',
+    '22023', 'ERHVERV_ANTAL', '2001 id''er');
+  -- 2000 id'er (grænsen) er et gyldigt antal, men id'erne findes ikke → EJERFORHOLD_ROLLE, ikke ERHVERV_ANTAL.
+  PERFORM pg_temp.g471_afvist_som('redaktion',
+    'SELECT public.red_nulstil_erhvervelsesmaade(ARRAY(SELECT -g FROM generate_series(1,2000) g)::bigint[])',
+    '23514', 'EJERFORHOLD_ROLLE', '2000 ukendte id''er');
+  PERFORM pg_temp.g471_afvist_som('gaest', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s]::bigint[])', r1),
+    '42501', NULL, 'anon');
+  PERFORM pg_temp.g471_afvist_som('uden_profil', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s]::bigint[])', r1),
+    'P0001', 'Kun redaktion', 'uden profil');
+  PERFORM pg_temp.g471_afvist_som('medlem', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s]::bigint[])', r1),
+    'P0001', 'Kun redaktion', 'medlem');
+  -- Id'er, der ikke er person → gods med en gods-rolle: alt eller intet.
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,erhvervelsesmaade)
+    VALUES ('estate',eg,'estate',(SELECT id FROM public.estate WHERE navn = '__f2c_Greve__'),'hører_under','1600','født/arvet')
+    RETURNING id INTO rg;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,erhvervelsesmaade)
+    VALUES ('person',p,'estate',eg,'forlenet','1600','født/arvet') RETURNING id INTO rn;
+  v_n := v_n + 2;
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s]::bigint[])', r1, rg),
+    '23514', 'EJERFORHOLD_ROLLE', 'gods → gods iblandet');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s]::bigint[])', r1, rn),
+    '23514', 'EJERFORHOLD_ROLLE', 'rolle uden for de fem iblandet');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s,-987650002]::bigint[])', r1),
+    '23514', 'EJERFORHOLD_ROLLE', 'ukendt id iblandet');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[%s,NULL]::bigint[])', r1),
+    '23514', 'EJERFORHOLD_ROLLE', 'NULL-element iblandet');
+  IF (SELECT count(*) FROM public.relation WHERE erhvervelsesmaade IS NOT NULL) <> v_n THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (i) afviste kald ændrede erhvervelsesmåder';
+  END IF;
+  IF coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set', 'id')::regclass), 0) <> v_kald THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (i) afviste kald åbnede et ændringssæt';
+  END IF;
+END
+$t3$;
 
 -- NY AFSNIT TILFØJES HER (før OK-linjen).
 ROLLBACK;

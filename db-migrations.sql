@@ -18871,6 +18871,7 @@ DECLARE
     to_regprocedure('public.red_marriage_ordinal_correction_input(bigint)'),
     to_regprocedure('public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
+    to_regprocedure('public.red_nulstil_erhvervelsesmaade(bigint[])'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_preview_placement_memberships(bigint)'),
     to_regprocedure('public.red_promote_placement_memberships(bigint,text)'),
@@ -51417,10 +51418,16 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   -- Kilden: den afklarede konklusions valgte påstand skal have præcis én citation (ellers gætter vi ikke).
+  -- Konklusionen låses (FOR UPDATE), så en samtidig omvalg ikke kan slippe forbi mellem læsning og omstilling, og den valgte
+  -- påstand skal høre til netop denne relation (en korrupt konklusion må ikke give en andens citation).
   SELECT k.valgt_assertion_id INTO v_valgt FROM conclusion k
-   WHERE k.target_type = 'relation' AND k.target_id = p_relation_id AND k.status = 'afklaret';
+   WHERE k.target_type = 'relation' AND k.target_id = p_relation_id AND k.status = 'afklaret' FOR UPDATE;
   IF v_valgt IS NULL THEN
     RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: ejerforhold % har ingen afklaret konklusion med en valgt påstand', p_relation_id
+      USING ERRCODE = '23514';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM assertion a WHERE a.id = v_valgt AND a.target_type = 'relation' AND a.target_id = p_relation_id) THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: konklusionen for ejerforhold % vælger en påstand, der ikke hører til forholdet', p_relation_id
       USING ERRCODE = '23514';
   END IF;
   SELECT count(*) INTO v_n FROM citation c WHERE c.assertion_id = v_valgt;
@@ -51446,5 +51453,44 @@ END
 $ret_ejerforhold$;
 REVOKE ALL ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) TO authenticated;
+
+-- Nulstil erhvervelsesmåden (relation.erhvervelsesmaade) til ukendt på en liste ejerforhold (#471 fase 2, decisions
+-- 2026-11-30): værdien "født/arvet" var hardkodet på alle ejerforhold og er ikke et kildeudsagn. Kolonnen er en relationskolonne,
+-- ikke en påstand, og fortryd sammenligner hele relationsrækken med den loggede efter-tilstand; derfor nulstilles den i ÉT
+-- ændringssæt, der køres FØR rækkernes red_ret_ejerforhold-sæt (fase 2 fortrydes før fase 1; omvendt rækkefølge afvises af
+-- fortryds »nyere ændring«-kontrol). Antallet er 1-2000 (ERHVERV_ANTAL, 22023); id'erne tælles som mængde (dubletter tælles én gang;
+-- NULL afvises, for det er ikke et ejerforhold). Alle id'er skal være person → gods med en af de fem gods-roller, ellers
+-- EJERFORHOLD_ROLLE (23514) uden at noget ændres. Rækkerne låses i id-orden (FOR UPDATE). Ingen række at ændre → 0 og INTET
+-- ændringssæt. Returnerer antallet af ændrede rækker.
+CREATE OR REPLACE FUNCTION red_nulstil_erhvervelsesmaade(p_relation_ids bigint[])
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $nulstil_erhverv$
+DECLARE v_ids bigint[]; v_ok int; v_n int;
+        v_roller constant text[] := ARRAY['ejer','medejer','panthaver','forpagter','lejer'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF coalesce(cardinality(p_relation_ids), 0) NOT BETWEEN 1 AND 2000 THEN
+    RAISE EXCEPTION 'ERHVERV_ANTAL: 1-2000 ejerforhold ad gangen (fik %)', coalesce(cardinality(p_relation_ids), 0)
+      USING ERRCODE = '22023';
+  END IF;
+  SELECT array_agg(DISTINCT x) INTO v_ids FROM unnest(p_relation_ids) AS u(x);
+  PERFORM 1 FROM relation r WHERE r.id = ANY (v_ids) ORDER BY r.id FOR UPDATE;
+  SELECT count(*) INTO v_ok FROM relation r
+   WHERE r.id = ANY (v_ids) AND r.subjekt_type = 'person' AND r.objekt_type = 'estate' AND r.rolle = ANY (v_roller);
+  IF v_ok <> cardinality(v_ids) THEN
+    RAISE EXCEPTION 'EJERFORHOLD_ROLLE: kun forhold person → gods med en af rollerne ejer, medejer, panthaver, forpagter og lejer kan nulstilles (% af % id''er er det)',
+      v_ok, cardinality(v_ids) USING ERRCODE = '23514';
+  END IF;
+  SELECT count(*) INTO v_n FROM relation r WHERE r.id = ANY (v_ids) AND r.erhvervelsesmaade IS NOT NULL;
+  IF v_n = 0 THEN RETURN 0; END IF;
+  PERFORM begin_change_set('red_nulstil_erhvervelsesmaade',
+    format('Nulstillede erhvervelsesmåden på %s ejerforhold', v_n), NULL, NULL);
+  UPDATE relation SET erhvervelsesmaade = NULL WHERE id = ANY (v_ids) AND erhvervelsesmaade IS NOT NULL;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END
+$nulstil_erhverv$;
+REVOKE ALL ON FUNCTION public.red_nulstil_erhvervelsesmaade(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_nulstil_erhvervelsesmaade(bigint[]) TO authenticated;
 
 -- END godser-fase2

@@ -3127,6 +3127,7 @@ DECLARE
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
+    'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_preview_placement_memberships(bigint)'::regprocedure,
     'public.red_promote_placement_memberships(bigint,text)'::regprocedure,
@@ -14003,6 +14004,13 @@ BEGIN
      OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
   END IF;
-  RAISE NOTICE 'OK: godser-fase2 — rollerne medejer, panthaver, forpagter og lejer står i vocab; red_ret_ejerforhold er DEFINER-RPC for authenticated';
+  f := to_regprocedure('public.red_nulstil_erhvervelsesmaade(bigint[])');
+  IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — red_nulstil_erhvervelsesmaade(bigint[]) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
+     OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
+  END IF;
+  RAISE NOTICE 'OK: godser-fase2 — rollerne medejer, panthaver, forpagter og lejer står i vocab; red_ret_ejerforhold og red_nulstil_erhvervelsesmaade er DEFINER-RPC''er for authenticated';
 END $verify_godser_fase2_roller$;
 -- END-VERIFY godser-fase2
