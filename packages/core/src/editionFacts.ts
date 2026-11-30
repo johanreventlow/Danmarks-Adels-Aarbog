@@ -76,8 +76,8 @@ type FaktumVisning = {
   // redaktørens valgte værdi uden udgavekilde, når udgavens egen påstand vises i stedet (vist ≠ valgt, og ikke ens);
   // null = det valgte udsagn er en ANDEN udgaves (så deles navnet ikke). Kun til medFornavne.
   valgtVaerdi?: string | null;
-  // #541: den viste påstands dato (tom kvalifikator = exact, tom sikkerhed = certain) og om den er uden tekst
-  dato?: { min: string | null; max: string | null; kval: string; sikkerhed: string; udenTekst: boolean };
+  // #541: den viste påstands dato (tom kvalifikator = exact, tom sikkerhed = certain)
+  dato?: { min: string | null; max: string | null; kval: string; sikkerhed: string };
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -176,13 +176,16 @@ function fakta(input: UdgaveFaktaInput, udenUdgaver: boolean): FaktumVisning[] {
 // egen posts faktum af samme type dækker, ind under egen post: det vises ikke og indgår ikke i andre udgavers noter.
 // Alt andet fra omtalen (uenighed, redaktørfakta, omstridte, typer egen post mangler) vises som i dag.
 const DATOTYPER: ReadonlySet<string> = new Set(['fødsel', 'dåb', 'død', 'begravelse']);
-const SMAAORD: ReadonlySet<string> = new Set(['af', 'til', 'de', 'von', 'zu']);
+// Ægtefælle-formens småord (fast liste; slutreview 30/11: ikke »alt med lille forbogstav«, så tilnavne som »den yngre«
+// og OCR-fejl som »marie« ikke skjules).
+const PARTIKLER: ReadonlySet<string> = new Set(['af', 'til', 'de', 'von', 'zu', 'der', 'født']);
 const ord = (s: string) => s.split(/\s+/u).map((w) => w.replace(/^[,;:.]+|[,;:.]+$/gu, '')).filter((w) => w !== '');
 
 // Står egen posts navn `e` ordret (ordgrænse, ens versaler) i omtalens `o`, og er hvert ord i overskuddet ægtefælle-
-// formens tillæg — lille forbogstav (»komtesse«, »af«), adelstitel (»Comtesse«), ordet efter »af«/»til«/… (»til
-// Glasau«) eller slægtsnavnet? Et ekstra fornavn (»Anna« / »Anna Marie …«) eller en rangtitel dækkes ikke
-// (projektejerens stramning 30/11).
+// formens tillæg — et af småordene (»af«, »til«), en adelstitel (»komtesse«, »Comtesse«), godset efter »til« (»til
+// Glasau«) eller slægtsnavnet? Et ekstra fornavn (»Anna« / »Anna Marie …«), en rangtitel eller en fremmed slægt efter
+// »af«/»von« (»Marie von Holstein« — ellers et falsk ✓ i den anden udgave) dækkes ikke (projektejerens stramning og
+// slutreview 30/11).
 function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boolean {
   const ee = e.trim().replace(/\s+/gu, ' '), oo = o.trim().replace(/\s+/gu, ' ');
   if (!ee) return false;
@@ -190,8 +193,8 @@ function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boo
     const foer = oo[i - 1], efter = oo[i + ee.length];
     if ((foer != null && /[\p{L}\p{N}]/u.test(foer)) || (efter != null && /[\p{L}\p{N}]/u.test(efter))) continue;
     const overskud = [ord(oo.slice(0, i)), ord(oo.slice(i + ee.length))];
-    if (overskud.every((ws) => ws.every((w, j) => /^\p{Ll}/u.test(w) || erAdelsTitel(w)
-      || (j > 0 && SMAAORD.has(ws[j - 1])) || slaegtsord.has(w)))) return true;
+    if (overskud.every((ws) => ws.every((w, j) => PARTIKLER.has(w) || erAdelsTitel(w)
+      || (j > 0 && ws[j - 1] === 'til') || slaegtsord.has(w)))) return true;
   }
   return false;
 }
@@ -204,8 +207,9 @@ function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<str
   if (DATOTYPER.has(t)) {
     const de = e.dato, dO = o.dato;
     if (!de || !dO || de.min !== dO.min || de.max !== dO.max || de.kval !== dO.kval || de.sikkerhed !== dO.sikkerhed) return false;
-    // »kun dato« dækker kun, når datoen er fortolket — to tomme date_min er ikke samme dato
-    return (dO.udenTekst && dO.min != null) || faktaVaerdierEns(t, e.vaerdi, o.vaerdi) || staarITeksten(e.vaerdi, o.vaerdi);
+    // de strukturerede felter alene dækker aldrig: den viste (opløste) tekst skal også være ens eller stå i egen posts
+    // (slutreview I1 — ellers forsvandt en afvigende opløst »s.d.« eller et »omkr.«)
+    return faktaVaerdierEns(t, e.vaerdi, o.vaerdi) || staarITeksten(e.vaerdi, o.vaerdi);
   }
   if (t === 'navn') return navnDaekker(e.vaerdi, o.vaerdi, slaegtsord);
   return faktaVaerdierEns(t, e.vaerdi, o.vaerdi);
@@ -219,13 +223,18 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
     const u = input.udgaveForPersonRaekke[pid];
     if (u != null) egenPost.set(u, [...(egenPost.get(u) ?? []), pid]);
   }
-  const slaegtsord = new Set([input.slaegtsnavn ?? '', ...fs.filter((f) => f.faktatype === 'fødenavn').map((f) => f.vaerdi)]
-    .flatMap(ord).filter((w) => !SMAAORD.has(w)));
+  // Slægtsord: slægtens navn og efternavnet (sidste ord) i udgavens EGNE fødenavne — ikke en anden udgaves eller
+  // redaktørens, som kunne frigive et fornavn (slutreview M2).
+  const slaegtsord = (u: string) => new Set([
+    ...ord(input.slaegtsnavn ?? ''),
+    ...fs.filter((f) => f.faktatype === 'fødenavn' && f.art === 'egen' && f.udgave === u).flatMap((f) => ord(f.vaerdi).slice(-1)),
+  ].filter((w) => !PARTIKLER.has(w)));
   return fs.filter((o) => {
     if (o.udgave == null) return true;
     const egne = egenPost.get(o.udgave) ?? [];
     if (egne.length !== 1 || o.personId === egne[0]) return true;
-    return !fs.some((e) => e.personId === egne[0] && e.udgave === o.udgave && daekker(e, o, slaegtsord));
+    const so = slaegtsord(o.udgave);
+    return !fs.some((e) => e.personId === egne[0] && e.udgave === o.udgave && daekker(e, o, so));
   });
 }
 
@@ -343,8 +352,7 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
     }
     const vr = vist.rows[0];
     ud.push({ ...base, art, vaerdi: vist.value, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre, usikre: [],
-      dato: { min: vr.date_min, max: vr.date_max, kval: vr.date_qualifier ?? 'exact', sikkerhed: vr.date_certainty ?? 'certain',
-        udenTekst: visDel(vr.vaerdi_tekst) == null },
+      dato: { min: vr.date_min, max: vr.date_max, kval: vr.date_qualifier ?? 'exact', sikkerhed: vr.date_certainty ?? 'certain' },
       ...(vist !== valgt && !erTomFaktaVaerdi(valgt.value) && !faktaVaerdierEns(first.faktatype, valgt.value, vist.value)
         // et valgt udsagn citeret til en anden DAA-udgave er den udgaves ord — det deles ikke ind i denne (Opus-review)
         ? (valgt.rows.some((r) => r.source_id != null && udgaveMap.has(String(r.source_id)))
