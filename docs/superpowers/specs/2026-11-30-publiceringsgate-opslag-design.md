@@ -90,8 +90,15 @@ SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
 `source_persona_placement_decision`.
 
 **Hvorfor samme svar:** `DISTINCT ON (placement_id) … ORDER BY placement_id,version DESC` vælger pr. placement rækken
-med højeste version; `UNIQUE (placement_id, version)` gør den entydig, og `LATERAL … ORDER BY version DESC LIMIT 1`
-vælger den samme. Det indre `JOIN` blev til `JOIN LATERAL … ON true`: en placement uden beslutning falder ud i begge
+med højeste version; `placement_id` og `version` er `NOT NULL`, `UNIQUE (placement_id, version)` gør den entydig
+(schema.sql ~2275-2297), og `LATERAL … ORDER BY version DESC LIMIT 1` vælger den samme. Publiceringstilstandens
+`jsonb_agg` sorterer entydigt (`entry.sort_order,placement.id` og identiteterne til og med `persona_placement_id`,
+schema.sql ~16576-16621), så en anden fysisk rækkefølge ændrer hverken arrays eller sha256 (Codex 30/11).
+
+**Kendt undtagelse (uden for scope):** `red_source_persona_detail` (schema.sql ~12630) bygger sit `placements`-array
+med `jsonb_agg` **uden** `ORDER BY`. Rækkefølgen var heller ikke garanteret før; en ny plan kan ændre den for en
+persona med flere accepterede placements. Det berører kun redaktørens visning, ikke publiceringen. *(Min vurdering:
+dokumenteres her og som punkt i #424; ingen ændring af funktionen i denne leverance.)* Det indre `JOIN` blev til `JOIN LATERAL … ON true`: en placement uden beslutning falder ud i begge
 (LATERAL uden række giver ingen række ved `JOIN`). Backfill-vagten `$placement_backfill_verify$` kræver i øvrigt
 version 1 for hver placement.
 
@@ -116,7 +123,8 @@ beslutningen om vej 2 (afsnit »Vej 2«). *(Afgjort ud fra projektejerens valg a
 drift, derefter måles.)*
 
 1. **Ækvivalens (verify-enhed i `db-verify.sql`):** for begge views er rækkemængden identisk med en reference-forespørgsel
-   skrevet med den gamle `DISTINCT ON`-form — `EXCEPT` begge veje giver 0 rækker. Kører i CI på frisk schema med
+   skrevet med den gamle `DISTINCT ON`-form — `EXCEPT ALL` begge veje giver 0 rækker (`ALL`, så også en gentaget
+   identisk række fanges). Kører i CI på frisk schema med
    fixtures, der har en placement med flere beslutningsversioner (fx 1 `proposed`, 2 `accepted`, 3 `superseded`) og
    en placement med kun version 1.
 2. **Kolonneliste:** `pg_attribute` for begge views før og efter er ens (navn, type, rækkefølge); `reloptions`
@@ -131,16 +139,27 @@ drift, derefter måles.)*
    - `public_person_bio_source_versions_v2` med alle synlige personer: fra 7,7 s;
    - én bid à 50 personer med narrativ: fra 0,7-1,2 s;
    - `public_haendelse_feed` første side;
-   - `public_person_source_coordinates_samlet` og `public_person_facts` må ikke blive langsommere (fra 0,35-0,40 s).
-   Først på en lokal prod-kopi (før merge), derefter i prod efter DDL.
+   - `public_person_source_coordinates_samlet` og `public_person_facts` må ikke blive langsommere (fra 0,35-0,40 s);
+   - de interne brugere, der gennemløber hele viewet, må heller ikke: mindst `private.placement_membership_set(source_id)`
+     (medlemskabs-preview og promotion, schema.sql ~3001) og headerkontrollen (schema.sql ~2609) for begge DAA-kilder,
+     samt `red_source_persona_detail` for en persona med flere placements. Byggeren laver en dækningsliste over alle
+     direkte brugere af de to views (grep i schema.sql) og måler de tunge.
+   Gaten måles som ét kald over hele det faste narrativsæt i samme session (ikke enkeltopslag på viewet; dem kun som
+   diagnostik). Først på en lokal prod-kopi (før merge), derefter i prod efter DDL.
 6. **Efter en uge i prod:** antal `57014` på de to RPC'er i `edge_logs` sammenlignet med 70/24 t.
 
 ### Hvad rammer prod
 
-- **DDL:** to `CREATE OR REPLACE VIEW` i `private`. Ingen data ændres, ingen grants, ingen RLS. `CREATE OR REPLACE
-  VIEW` tager en kortvarig `ACCESS EXCLUSIVE` på de to views; de bruges inde i gaten, så læsere venter kortvarigt
-  under deploy (sekunder). Kun grenens blok køres, aldrig hele `db-rls.sql` (memory »hele db-rls i deploy låser
-  læsere«).
+- **DDL:** to `CREATE OR REPLACE VIEW` i `private`. Ingen data ændres, ingen grants, ingen RLS. Kun grenens blok
+  køres, aldrig hele `db-rls.sql` (memory »hele db-rls i deploy låser læsere«).
+- **Låse:** `CREATE OR REPLACE VIEW` tager `ACCESS EXCLUSIVE` på viewet og holder den til transaktionens slutning. En
+  igangværende læsetransaktion kan forsinke DDL'en, og mens den venter, køer nye læsere bag den. Derfor: begge views i
+  **én** transaktion med `SET LOCAL lock_timeout = '2s'` og `SET LOCAL statement_timeout` sat før første
+  `CREATE OR REPLACE`, og straks `COMMIT`. Ved timeout rulles hele forsøget tilbage, og det prøves igen senere.
+  Ventetiden er belastningsafhængig, ikke »sekunder« per definition (Codex 30/11).
+- **Forhåndstjek:** før blokken sammenlignes begge views' kolonneliste i prod (`pg_attribute`: navn, type, rækkefølge)
+  med den forventede (målt 30/11: tabellens kolonner + 7 beslutningskolonner). Afviger den, stoppes ceremonien. Et
+  ændret kolonnesæt ville give en DDL-fejl, ikke en tavs ændring, men tjekket gør fejlen forudsigelig.
 - **Rækkefølge:** prod-DDL før merge (memory »merge før prod-DDL lægger siden ned« gælder mindre her, fordi
   klienterne ikke ændres, men proceduren følges). Godsernes fase 2 (`feat/471-godser-fase2`, anden session) lægger
   også en blok i `db-migrations.sql`. Den, der merges sidst, placerer sin blok efter den andens og kører upgrade-testen
