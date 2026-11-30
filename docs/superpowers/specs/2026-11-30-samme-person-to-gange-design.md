@@ -46,15 +46,18 @@ holder:
    udsagn.
 2. E's værdi **dækker** O's værdi efter typens regel:
    - **datotyper** (fødsel, dåb, død, begravelse): samme `date_min`, `date_max` og `date_qualifier` (tom = `exact`)
-     og `date_certainty` (tom = `certain`). O's tekst skal enten være tom (kun dato) eller stå ordret i E's tekst
-     (`staarITeksten`).
-   - **navn:** E's værdi står ordret i O's værdi med ordgrænse, uden forskel på store og små bogstaver. **Hvert ord i
-     overskuddet** skal desuden være ét af disse (stramning 30/11, projektejeren):
-     - et ord med lille forbogstav (»komtesse«, »af«, »til«, »de«, »født«),
-     - en adelstitel efter `erAdelsTitel` (»Comtesse«, »Greve«),
-     - et ord lige efter »af«, »til«, »de«, »von« eller »zu« (»til Glasau«),
-     - et ord i personens slægtsnavn (`slaegtsnavn` i input, fra `model.slaegtsnavn`) eller i et fødenavn blandt
-       personens rækker.
+     og `date_certainty` (tom = `certain`). O's viste (opløste) tekst skal desuden være ens med E's eller stå ordret i
+     E's tekst (`staarITeksten`). Slutreview 30/11: genvejen »O uden tekst« er fjernet, for de strukturerede felter
+     kan afvige fra teksten (en opløst »s.d.«, et »omkr.« uden kvalifikator).
+   - **navn:** E's værdi står ordret i O's værdi med ordgrænse, og store og små bogstaver skal være ens. **Hvert ord
+     i overskuddet** skal desuden være ét af disse (stramning 30/11, projektejeren, skærpet efter slutreview):
+     - et af småordene »af«, »til«, »de«, »von«, »zu«, »der« og »født« (fast liste, så tilnavne som »den yngre« og
+       OCR-fejl ikke skjules),
+     - en adelstitel efter `erAdelsTitel` (»komtesse«, »Comtesse«, »Greve«),
+     - ordet lige efter »til« (godset: »til Glasau«). Efter »af«, »de« og »von« skal ordet være slægtsnavnet, for en
+       fremmed slægt (»Marie von Holstein«) ville ellers give et falsk »✓ også i« i den anden udgave,
+     - et ord i slægtens navn (`slaegtsnavn` i input, fra `model.slaegtsnavn`) eller efternavnet (sidste ord) i et
+       af udgavens egne fødenavne.
 
      Overskuddet er det, der står før og efter E i O. Omtalen er så egen posts navn plus ægtefælle-formen. Et ekstra
      fornavn (»Anna« mod »Anna Marie komtesse af Lund«) dækkes ikke, og det samme gælder en rangtitel uden for

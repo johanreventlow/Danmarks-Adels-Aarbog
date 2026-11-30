@@ -12,12 +12,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   `samme_som`. Personsiden viste derfor navn, fødsel og død to gange i samme udgave.
 - **Regel:** har personen præcis én egen post i udgaven (koordinat), vises et omtalefaktum ikke og indgår ikke i andre
   udgavers noter, når egen posts faktum af samme type dækker det. Begge skal være udgavens egne ord, ikke-tomme, ikke
-  omstridte, uden andre udsagn og uden uopløst relativ dato. Datoer kræver samme fortolkede dato, og omtalens tekst skal
-  stå i egen posts. Andre typer kræver ens værdi. Alt andet fra omtalen vises som i dag.
-- **Navne (stramning, projektejeren 30/11):** egen posts navn skal stå ordret i omtalens, og hvert ord i overskuddet
-  skal være ægtefælle-formens tillæg: et ord med lille forbogstav, en adelstitel, ordet efter »af«/»til«/»de«/»von«/
-  »zu«, eller slægtsnavnet (`model.slaegtsnavn` eller et fødenavn). Et ekstra fornavn dækkes ikke. Målt 30/11: 10 af
-  11 dækkes.
+  omstridte, uden andre udsagn og uden uopløst relativ dato. Datoer kræver samme fortolkede dato, og omtalens viste
+  tekst skal være ens med eller stå i egen posts. Andre typer kræver ens værdi. Alt andet fra omtalen vises som i dag.
+- **Navne (stramning, projektejeren 30/11, skærpet efter slutreview):** egen posts navn skal stå ordret i omtalens med
+  ens versaler. Hvert ord i overskuddet skal være ægtefælle-formens tillæg: et af småordene (af, til, de, von, zu, der,
+  født), en adelstitel, godset efter »til«, eller slægtsnavnet (`model.slaegtsnavn` eller efternavnet i udgavens egne
+  fødenavne). Et ekstra fornavn, et tilnavn og en fremmed slægt efter »af«/»von« dækkes ikke. Den sidste ville give
+  et falsk ✓. Målt 30/11 i prod: 10 af 11 dækkes.
 - **Kendt rest:** en rangtitel uden for adelstitlerne (»Geheimekonferensraad«) dækkes ikke, og navnet står da to gange
   som før. Omtalens kilde (ægtefællens post) falder bort fra en dækket linje. Det er acceptabelt, fordi teksten står i
   ægtefællens biografi.
