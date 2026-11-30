@@ -51679,4 +51679,7 @@ SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
      ORDER BY d.version DESC
      LIMIT 1
   ) decision ON true;
+-- Loftet gælder kun blokken: det, der kører efter den i samme transaktion (en senere blok, db-rls), får standarden.
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
 -- END publiceringsgate-opslag

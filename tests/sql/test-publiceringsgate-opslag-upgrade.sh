@@ -29,9 +29,10 @@ awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrat
 # Kun sætninger i kolonne 0: præcis to SET LOCAL og to CREATE OR REPLACE VIEW; intet andet.
 saetn=$(grep -E '^[A-Za-z]' "$tmp/deploy.sql" | grep -vE '^(SELECT|FROM|JOIN|WITH|  )' || true)
 [ "$(grep -cE '^SET LOCAL (lock_timeout|statement_timeout) = ' <<<"$saetn")" = 2 ] || fail "blokken skal sætte lock_timeout og statement_timeout"
+[ "$(grep -cE '^SET LOCAL (lock_timeout|statement_timeout) TO DEFAULT;$' <<<"$saetn")" = 2 ] || fail "blokken skal nulstille lock_timeout og statement_timeout til sidst"
 [ "$(grep -c '^CREATE OR REPLACE VIEW private\.source_\(record\|persona\)_placement_current$' <<<"$saetn")" = 2 ] \
   || fail "blokken skal rumme præcis de to CREATE OR REPLACE VIEW"
-[ "$(wc -l <<<"$saetn" | tr -d ' ')" = 4 ] || { echo "$saetn" >&2; fail "blokken må kun rumme SET LOCAL og de to views"; }
+[ "$(wc -l <<<"$saetn" | tr -d ' ')" = 6 ] || { echo "$saetn" >&2; fail "blokken må kun rumme SET LOCAL og de to views"; }
 deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/deploy.sql" 2>&1; }
 awk '$0=="-- BEGIN-VERIFY publiceringsgate-opslag" {p=1} p{print} $0=="-- END-VERIFY publiceringsgate-opslag" {p=0}' db-verify.sql > "$tmp/v-unit.sql"
 [ "$(head -1 "$tmp/v-unit.sql")" = "-- BEGIN-VERIFY publiceringsgate-opslag" ] || fail "verify-enheden publiceringsgate-opslag mangler i db-verify.sql"
@@ -105,6 +106,11 @@ kat "$dbp" "$tmp/kat-efter.txt"
 bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$tmp/kat-efter.txt" >/dev/null \
   || { bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$tmp/kat-efter.txt" || true; fail "kataloget efter blokken ≠ frisk schema.sql"; }
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
+# Blokkens SET LOCAL må ikke gælde for det, der kører efter den i samme transaktion (fx en senere blok eller db-rls).
+efter=$( { cat "$tmp/deploy.sql"; echo "SELECT current_setting('lock_timeout')||'|'||current_setting('statement_timeout');"; } \
+  | env -u PGOPTIONS psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1 | tail -1)
+standard=$(a "$dbp" "SELECT current_setting('lock_timeout')||'|'||current_setting('statement_timeout')")
+[ "$efter" = "$standard" ] || fail "blokkens lock_timeout/statement_timeout gælder efter blokken i samme transaktion ($efter ≠ $standard)"
 kat "$dbp" "$tmp/kat-efter2.txt"
 cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "blokken to gange ændrer kataloget"
 [ "$(data "$dbp")" = "$data_foer" ] || fail "blokken to gange ændrer data"
