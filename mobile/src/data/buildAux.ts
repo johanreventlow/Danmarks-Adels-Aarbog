@@ -1,7 +1,7 @@
 // Port af buildAux() fra design-HTML (linje 808-868). Bygger hjælpe-indekser pr. person:
 // kilder (bogreference + citations-faldback), embeder/godser (relation), medier. Linjerne bor siden 6e (batch 4) på
 // modellen (model.lineage, data/udgaveLag.ts): nøglet på den kanoniske linje, ikke på den trykte kode.
-import { buildProvenanceSources, compareDanish, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
+import { buildProvenanceSources, compareDanish, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
 import { findMedieDubletKandidatIds, klassificerMedie, type MedieKoe } from './redaktionRead';
 import { dedupPreferPrimaer } from '../lib/media';
 import type {
@@ -91,7 +91,8 @@ export function buildAux(
         (estatesBy[pid] = estatesBy[pid] || []).push({
           id: String(r.objekt_id),
           navn: estById[String(r.objekt_id)] || 'Gods #' + r.objekt_id,
-          period: per,
+          // Som godssiden og web: kun de ydre parenteser fjernes, så »1783-† (Strø S.)« står hel.
+          period: periodeTekst(r.periode_raw ?? ''),
           personId: String(r.subjekt_id),
         });
       }

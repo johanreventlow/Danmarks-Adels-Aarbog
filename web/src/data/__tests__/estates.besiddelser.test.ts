@@ -58,6 +58,11 @@ describe('besiddelser i web-data (#471 fase 2)', () => {
     const d = await fetchPersonDetail('1');
     expect(d.estates.map((e) => e.period)).toEqual(['1744-†, lagt under Frisenvold', '1755–']);
   });
+  it('personsiden: en parentes inde i perioden bevares, som på godssiden (periodeTekst)', async () => {
+    rels = [rel({ periode_raw: '1783-† (Strø S.)' })];
+    const d = await fetchPersonDetail('1');
+    expect(d.estates.map((e) => e.period)).toEqual(['1783-† (Strø S.)']);
+  });
   it('personsiden: to perioder på samme gods bevares begge (samme periode to gange er én)', async () => {
     rels = [rel({ periode_raw: '1712–38' }), rel({ periode_raw: '1755–' }), rel({ periode_raw: '1755–' })];
     const d = await fetchPersonDetail('1');
