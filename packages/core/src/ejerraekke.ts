@@ -97,7 +97,7 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
   // Samme ejerperiode fra to udgaver vises én gang (skjulteSammePeriode; samme regel som personsiden).
   const skjul = new Set<number>();
   for (const pid of new Set(alle.map((r) => r.personId))) {
-    const idx = alle.map((r, i) => i).filter((i) => alle[i].personId === pid && alle[i].aar != null);
+    const idx = alle.map((_r, i) => i).filter((i) => alle[i].personId === pid && alle[i].aar != null);
     skjulteSammePeriode(idx.map((i) => alle[i].periode)).forEach((s, k) => { if (s) skjul.add(idx[k]); });
   }
   for (let i = alle.length - 1; i >= 0; i--) if (skjul.has(i)) alle.splice(i, 1);
