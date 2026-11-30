@@ -297,6 +297,15 @@ test('fanens titel bærer personens navn på personsiden', async () => {
   await waitFor(() => expect(document.title).toBe('Testperson · Danmarks Adels Aarbog'));
 });
 
+test('forlades læsersiden (fx til /redaktion, som ikke sætter titel), viser fanen kun værkets navn (#356)', async () => {
+  mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
+  window.history.replaceState({}, '', '/person/1');
+  const { unmount } = render(<Folgesvend />);
+  await waitFor(() => expect(document.title).toBe('Testperson · Danmarks Adels Aarbog'));
+  unmount();
+  expect(document.title).toBe('Danmarks Adels Aarbog');
+});
+
 test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets navn — ikke navnet fra den gamle model', async () => {
   // Den gamle model beholdes ved fejl (Folgesvend loadData), så titlen må ikke bygges af den, mens fejlskærmen vises.
   mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
