@@ -31,7 +31,10 @@ function Note({ note }: { note: UdgaveNote }) {
 
 // 6e-1 (spec 2026-11-12 §5.2-5.3): den valgte udgaves fakta forrest; den anden udgave som note under linjen og
 // det, kun den anden udgave har, samlet til sidst under »Kun i <udgave>«.
-export function PersonFakta({ visning, error }: { visning: UdgaveFaktaVisning | null; error: boolean }) {
+// `foedtISlaegten`: navne-rækken hedder »Fornavne« kun for født i slægten, ellers »Navn« (core faktaTypeNavn).
+export function PersonFakta({ visning, error, foedtISlaegten = false }: {
+  visning: UdgaveFaktaVisning | null; error: boolean; foedtISlaegten?: boolean;
+}) {
   if (error) {
     return (
       <>
@@ -50,7 +53,7 @@ export function PersonFakta({ visning, error }: { visning: UdgaveFaktaVisning | 
         {visning.linjer.map((l) => (
           <div key={l.noegle} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid rgba(34,31,26,.07)' }}>
             <span style={{ flex: 'none', width: 104, fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted, paddingTop: 2 }}>
-              {typeNavn(l.faktatype)}
+              {typeNavn(l.faktatype, { foedtISlaegten })}
             </span>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {l.omstridt && (
@@ -76,7 +79,7 @@ export function PersonFakta({ visning, error }: { visning: UdgaveFaktaVisning | 
           <div key={g.udgave.sourceId} style={{ padding: '10px 0 2px', display: 'flex', flexDirection: 'column', gap: 3 }}>
             <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted }}>{`Kun i ${g.udgave.label}`}</span>
             {g.raekker.map((k) => (
-              <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>{`${typeNavn(k.faktatype)}: ${k.vaerdier.join('; ')}`}</div>
+              <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>{`${typeNavn(k.faktatype, { foedtISlaegten })}: ${k.vaerdier.join('; ')}`}</div>
             ))}
           </div>
         ))}

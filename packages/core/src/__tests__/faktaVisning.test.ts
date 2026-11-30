@@ -9,8 +9,13 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
     expect(['fødsel', 'dåb', 'død', 'begravelse', 'floruit', 'embede'].map(faktaTypeNavn))
       .toEqual(['Født', 'Døbt', 'Død', 'Begravet', 'Nævnt', 'Embede']);
   });
-  it('navn hedder Fornavne', () => {
-    expect(faktaTypeNavn('navn')).toBe('Fornavne');
+  // Projektejeren 30/11: for ingifte rummer navne-faktummet også pigenavnet (»Anna Hansen«), så »Fornavne« passer kun
+  // til dem, der er født i slægten (slægtsnavnet kommer fra linjen). Ukendt → »Navn«.
+  it('navn hedder Fornavne for født i slægten, ellers Navn', () => {
+    expect(faktaTypeNavn('navn', { foedtISlaegten: true })).toBe('Fornavne');
+    expect(faktaTypeNavn('navn', { foedtISlaegten: false })).toBe('Navn');
+    expect(faktaTypeNavn('navn')).toBe('Navn');
+    expect(faktaTypeNavn('fødsel', { foedtISlaegten: true })).toBe('Født');
   });
   it('notetekst for enighed og uenighed', () => {
     expect(udgaveNoteTekst({ art: 'enig', udgave: U10 })).toBe('✓ også i DAA 1939');

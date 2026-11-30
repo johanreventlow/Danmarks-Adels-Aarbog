@@ -15,8 +15,11 @@ function aegtefaelleIder(model: Model, id: string): string[] {
   return (model.indexes.spousesBy[id] ?? []).map((s) => s.id).filter((x): x is string => x != null);
 }
 
-/** Har personen en (ikke-teknisk) linje i slægten, dvs. er hun/han født ind i den? */
-function harSlaegtLinje(model: Model, id: string): boolean {
+/**
+ * Har personen en (ikke-teknisk) linje i slægten, dvs. er hun/han født ind i den? Bruges også af personsidens
+ * faktarække »Fornavne«/»Navn« (faktaTypeNavn): kun for født i slægten er navne-faktummet rene fornavne.
+ */
+export function foedtISlaegten(model: Model, id: string): boolean {
   return (model.lineage?.byPerson[id] ?? []).some((key) => !erTekniskLinje(key));
 }
 
@@ -44,7 +47,7 @@ function navnedel(model: Model, id: string, medSlaegtsnavn = true): string | nul
   if (fraLinje) return fraLinje;
   const slaegt = model.slaegtsnavn?.trim();
   // Født ind i slægten: aldrig fødenavn (en linje uden regel viser slægtsnavnet, eller intet).
-  if (harSlaegtLinje(model, id)) return medSlaegtsnavn && slaegt ? slaegt : null;
+  if (foedtISlaegten(model, id)) return medSlaegtsnavn && slaegt ? slaegt : null;
   return model.foedenavne?.[id]?.trim() || null;
 }
 
