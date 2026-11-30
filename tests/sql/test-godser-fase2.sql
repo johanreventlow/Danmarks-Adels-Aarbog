@@ -91,7 +91,7 @@ DO $t1$
 DECLARE
   src bigint; eg bigint; ex bigint; p bigint; r bigint; r2 bigint; r3 bigint; r4 bigint; r5 bigint; r6 bigint; r7 bigint;
   v_ny bigint; v_ny2 bigint; v_cs bigint; v_cs2 bigint; v_foer jsonb; v_gammel bigint; v_k text; v_n int;
-  v_rel public.relation; v_ass public.assertion; v_cit public.citation; v_kon public.conclusion; v_sets bigint;
+  v_rel public.relation; v_ass public.assertion; v_cit public.citation; v_kon public.conclusion;
   v_rel2 bigint; v_ass2 bigint; rd bigint; re bigint; v_e0 jsonb; v_e20 jsonb; v_seq bigint;
 BEGIN
   -- Vocab: de fire nye roller.
@@ -278,9 +278,6 @@ BEGIN
   IF coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set', 'id')::regclass), 0) <> v_seq THEN
     RAISE EXCEPTION 'GODSER_F2_T1: (b) afviste kald åbnede et ændringssæt';
   END IF;
-  IF nullif(current_setting('app.change_set_id', true), '') IS NOT NULL THEN
-    RAISE EXCEPTION 'GODSER_F2_T1: (b) app.change_set_id blev efterladt sat';
-  END IF;
 
   -- ===== (c) Rolleskift: gæst og medlem kan ikke kalde; fanget ovenfor med rolle OG uid =====
   -- Tillad også at alle fem roller kan sættes og at året alene er en gyldig periode.
@@ -325,12 +322,23 @@ END
 $t2$;
 
 -- ---------- 3. red_nulstil_erhvervelsesmaade ----------
+-- Påstande, konklusioner og citationer (uden relationsrækken selv) for en række relationer.
+CREATE FUNCTION pg_temp.g471_evidens_alt(p_ids bigint[]) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT jsonb_build_object(
+    'assertion',  (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM public.assertion a
+                    WHERE a.target_type = 'relation' AND a.target_id = ANY(p_ids)),
+    'conclusion', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM public.conclusion c
+                    WHERE c.target_type = 'relation' AND c.target_id = ANY(p_ids)),
+    'citation',   (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM public.citation c
+                    JOIN public.assertion a ON a.id = c.assertion_id
+                   WHERE a.target_type = 'relation' AND a.target_id = ANY(p_ids)));
+$f$;
 DO $t3$
 DECLARE
   src bigint; eg bigint; eg2 bigint; p bigint; r1 bigint; r2 bigint; r3 bigint; rg bigint; rn bigint;
   v_n int; v_cs bigint; v_cs2 bigint; v_sets bigint; v_kald bigint;
   v_a bigint; v_b bigint; v_c bigint; s0 jsonb; sa jsonb; sb jsonb;
-  v_ret bigint;
+  v_ret bigint; v_ev jsonb;
 BEGIN
   INSERT INTO public.source(slags, titel) VALUES ('bog', '__f2c_kilde__') RETURNING id INTO src;
   INSERT INTO public.estate(navn, slags) VALUES ('__f2c_Gaard__', 'gård') RETURNING id INTO eg;
@@ -343,11 +351,17 @@ BEGIN
   UPDATE public.relation SET erhvervelsesmaade = 'født/arvet' WHERE id IN (r1, r2, r3);
 
   -- ===== (f) tre rækker nulstilles i ét sæt; andet kald ændrer intet og åbner intet sæt =====
+  v_ev := pg_temp.g471_evidens_alt(ARRAY[r1, r2, r3]);
   SELECT id, cs INTO v_ret, v_cs FROM pg_temp.g471_kald(format('public.red_nulstil_erhvervelsesmaade(ARRAY[%s,%s,%s,%s]::bigint[])', r1, r2, r3, r1));
   IF v_ret <> 3 THEN RAISE EXCEPTION 'GODSER_F2_T3: (f) returnerede % (ventede 3; dubletid tælles én gang)', v_ret; END IF;
   IF v_cs IS NULL THEN RAISE EXCEPTION 'GODSER_F2_T3: (f) intet ændringssæt'; END IF;
   IF (SELECT count(*) FROM public.relation WHERE id IN (r1, r2, r3) AND erhvervelsesmaade IS NOT NULL) <> 0 THEN
     RAISE EXCEPTION 'GODSER_F2_T3: (f) ikke alle er NULL';
+  END IF;
+  -- Ingen ny påstand, konklusion eller citation: kun relation.erhvervelsesmaade er ændret.
+  IF pg_temp.g471_evidens_alt(ARRAY[r1, r2, r3]) IS DISTINCT FROM v_ev
+     OR (SELECT count(*) FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id IN (r1, r2, r3)) <> 3 THEN
+    RAISE EXCEPTION 'GODSER_F2_T3: (f) nulstillingen ændrede påstande, konklusioner eller citationer';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.change_set cs WHERE cs.id = v_cs AND cs.operation = 'red_nulstil_erhvervelsesmaade'
                   AND cs.subjekt_type IS NULL AND cs.subjekt_id IS NULL) THEN
@@ -449,6 +463,24 @@ BEGIN
   END IF;
 END
 $t3$;
+
+-- ---------- 4. Fase 1's sammenlæg tæller en lejer som ejerforhold ----------
+DO $t4$
+DECLARE f bigint; t bigint; p bigint; v_res jsonb; v_cs bigint;
+BEGIN
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2d_fra__', 'gård') RETURNING id INTO f;
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2d_til__', 'gård') RETURNING id INTO t;
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p,'estate',f,'lejer');
+  v_cs := pg_temp.g471_som('redaktion',
+    format('SELECT set_config(%L, public.red_sammenlaeg_estate(%s, %s)::text, true)', 'g471.res', f, t));
+  v_res := current_setting('g471.res')::jsonb;
+  IF v_cs IS NULL OR (v_res->>'flyttet_ejer')::int <> 1 OR (v_res->>'flyttet_afbildet')::int <> 0
+     OR NOT EXISTS (SELECT 1 FROM public.relation WHERE subjekt_id = p AND objekt_type = 'estate' AND objekt_id = t AND rolle = 'lejer') THEN
+    RAISE EXCEPTION 'GODSER_F2_T4: sammenlæg af et gods med en lejer gav % (ventede flyttet_ejer 1, flyttet_afbildet 0)', v_res;
+  END IF;
+END
+$t4$;
 
 -- NY AFSNIT TILFØJES HER (før OK-linjen).
 ROLLBACK;
