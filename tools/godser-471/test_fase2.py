@@ -63,6 +63,32 @@ PERIODE_CASES = [
     ("til leje", None, False),
     ("til", None, False),
     ("Strø S.", None, False),
+    # runde 1: pronomen overalt
+    ("købt 1700, solgt 1710 til ham", "1700–1710", False),
+    ("solgt ham 1643", "–1643", False),
+    ("arvet 1700 efter ham", "1700–", False),
+    ("arvet 1652 efter fasteren Dorothea", "1652–", True),
+    ("købt 1700, solgt 1710 af hendes søn", "1700–1710", False),
+    # runde 1: beløb og urealistiske tal er ikke år
+    ("købt for 3000 Rd.", None, False),
+    ("solgt for 1200 Sk.", None, False),
+    ("solgt for 1200 Specier", None, False),
+    ("købt for 3000 Rd. 1650", None, False),
+    ("solgt 1708 for 1500 Rbd.", "–1708", True),
+    ("nævnt 1050", None, False),
+    # runde 1: tankestreger
+    ("—1674", "—1674", True),
+    ("1735—50", "1735—50", True),
+    ("1735−50", "1735−50", True),
+    ("1735—30", "1735—30", False),
+    # runde 1: fra/siden kun når året slutter leddet
+    ("siden 1741 Christianssæde", None, False),
+    ("fra 1741 kaldet Christianssæde", None, False),
+    ("fra 1741 christianssæde", None, False),
+    ("siden 1741", "1741–", True),
+    # runde 1: særrækken er pinnet til de tre år
+    ("1803 Medejer, 1816-1836 Eneejer", None, False),
+    ("1802 Medejer, 1817-1836 Eneejer", None, False),
 ]
 
 
@@ -117,6 +143,11 @@ def test_foreslaa_rolle(parentes, rolle):
 def test_rolle_grunde():
     assert "pantsatte" in r.foreslaa_rolle("bortpantet 1490").grund
     assert r.foreslaa_rolle("forlenet 1397").grund == "forlenet — ejer eller ingen ændring"
+
+
+def test_saerraekke_er_pinnet():
+    assert r.foreslaa_rolle("1803 Medejer, 1816-1836 Eneejer").forvalg is False
+    assert r.foreslaa_rolle("1802 Medejer, 1816–1836 Eneejer").forvalg is True
 
 
 def test_saerraekke_aakaer_dybvad():

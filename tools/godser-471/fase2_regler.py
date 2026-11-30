@@ -10,9 +10,12 @@ Et citat med mere end én parentes må aldrig forvælges: kalderen (arket) tæll
 from __future__ import annotations
 
 import re
+from datetime import date
 from dataclasses import dataclass
 
 DASH = "–"
+D = "[-–—−]"  # bindestreg, en-/em-tankestreg og Unicode-minus
+MIN_AAR = 1100
 
 
 @dataclass
@@ -49,7 +52,7 @@ def parenteser(citat: str) -> list[str]:
 
 # Et tal med tusindtalspunktum eller en møntenhed efter sig er aldrig et årstal.
 _TAL = re.compile(
-    r"(?<![\d.])(\d{1,3}(?:\.\d{3})+|\d+)(?!\d)(\s*(?:Rdlr|Rigsdaler|Mark|Daler|Kr)\b\.?)?",
+    r"(?<![\d.])(\d{1,3}(?:\.\d{3})+|\d+)(?!\d)(\s*(?:Rdlr|Rd|Rbd|Rigsdaler|Rigsbankdaler|Rigsbankdlr|Mark|Daler|Specier|Courant|Sk|Skilling|Kr)\b\.?)?",
     re.IGNORECASE,
 )
 
@@ -60,15 +63,17 @@ def _aar(tekst: str) -> list[int]:
         tal, moent = m.group(1), m.group(2)
         if moent or "." in tal or len(tal) != 4:
             continue
+        if not MIN_AAR <= int(tal) <= date.today().year:
+            continue
         ud.append(int(tal))
     return ud
 
 
 # Kun årstal/spænd: »1728«, »1673–84«, »-1699«, »til 1780«.
-_RENT = re.compile(r"^(?:til\s+)?[-–]?\s*(\d{4})(?:\s*[-–]\s*(\d{2}|\d{4})?)?$")
+_RENT = re.compile(rf"^(?:til\s+)?{D}?\s*(\d{{4}})(?:\s*{D}\s*(\d{{2}}|\d{{4}})?)?$")
 # Projektejerens afgørelse 2026-11-30: netop denne række (Aakær og Dybvad).
 _SAERLIG = re.compile(
-    r"^\s*(\d{4})\s+Medejer\s*,\s*(\d{4})\s*[-–]\s*(\d{4})\s+Eneejer\s*$", re.IGNORECASE
+    rf"^\s*(1802)\s+Medejer\s*,\s*(1816)\s*{D}\s*(1836)\s+Eneejer\s*$", re.IGNORECASE
 )
 _EJERFORMSORD = re.compile(
     r"\bpant\w*|bortpantet|\budlagt\b|\bmedejer\b|\bhalvpart\b|\bandel af\b"
@@ -76,13 +81,20 @@ _EJERFORMSORD = re.compile(
     re.IGNORECASE,
 )
 
+# Årstallet skal stå tæt på verbet (højst 40 tegn uden cifre imellem).
 _START = re.compile(
-    r"\b(?:købt|arvet|tiltraadt|tilskødet|erhvervet)\b[^\d]*?(\d{4})\b"
-    r"|\b(?:fra|siden)\s+(\d{4})\b",
+    r"\b(?:købt|arvet|tiltraadt|tilskødet|erhvervet)\b[^\d]{0,40}(\d{4})\b"
+    r"|\b(?:fra|siden)\s+(\d{4})[.\s]*$",
     re.IGNORECASE,
 )
-_SLUT = re.compile(r"\b(?:solgt|afhændet|afstaaet)\b[^\d]*?(\d{4})\b", re.IGNORECASE)
-_NAVNESKIFT = re.compile(r"\bfra\s+\d{4}\s+[A-ZÆØÅ]")
+_SLUT = re.compile(r"\b(?:solgt|afhændet|afstaaet)\b[^\d]{0,40}(\d{4})\b", re.IGNORECASE)
+# »fra/siden <år> <noget>« er et navneskift, ikke en periode.
+_NAVNESKIFT = re.compile(r"\b(?:fra|siden)\s+\d{4}\s+\S", re.IGNORECASE)
+_PRONOMEN = re.compile(r"\b(?:ham|hende|hans|hendes)\b", re.IGNORECASE)
+
+
+def _led_aar(m: re.Match) -> int:
+    return int(m.group(1) or m.group(2) or 0) if m.re is _START else int(m.group(1))
 
 _SLAEGT = (
     "broderen|søsteren|svogeren|svigermoderen|fasteren|faderen|moderen"
@@ -137,9 +149,9 @@ def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
         if not aar:
             continue
         er_start, er_slut = _START.search(led), _SLUT.search(led)
-        if len(aar) == 1 and er_start and not er_slut:
+        if len(aar) == 1 and er_start and not er_slut and _led_aar(er_start) == aar[0]:
             starter.append((aar[0], led))
-        elif len(aar) == 1 and er_slut and not er_start:
+        elif len(aar) == 1 and er_slut and not er_start and _led_aar(er_slut) == aar[0]:
             slutter.append((aar[0], led))
         else:
             andet = True
@@ -161,6 +173,8 @@ def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
 
     if modpart:
         return Forslag(periode, False, f"{grund}, men modpart — vælg selv")
+    if _PRONOMEN.search(p):
+        return Forslag(periode, False, f"{grund}, men pronomen (ham/hende/hans/hendes) — vælg selv")
     if ejerform:
         return Forslag(periode, False, f"{grund}, men ejerformsord — vælg selv")
     return Forslag(periode, True, grund)
