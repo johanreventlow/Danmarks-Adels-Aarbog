@@ -7251,11 +7251,15 @@ GRANT EXECUTE ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) TO authen
 -- ændringssæt, der køres FØR rækkernes red_ret_ejerforhold-sæt (fase 2 fortrydes før fase 1; omvendt rækkefølge afvises af
 -- fortryds »nyere ændring«-kontrol). Antallet er 1-2000 (ERHVERV_ANTAL, 22023); id'erne tælles som mængde (dubletter tælles én gang;
 -- NULL afvises, for det er ikke et ejerforhold). Alle id'er skal være person → gods med en af de fem gods-roller, ellers
--- EJERFORHOLD_ROLLE (23514) uden at noget ændres. Rækkerne låses i id-orden (FOR UPDATE). Ingen række at ændre → 0 og INTET
--- ændringssæt. Returnerer antallet af ændrede rækker.
+-- EJERFORHOLD_ROLLE (23514) uden at noget ændres. Låse som de andre gods-RPC'er (red_ret_ejerforhold): fortryd/slet-låsen
+-- (delt), så godserne for de givne forhold i id-orden FOR SHARE, så forholdene i id-orden FOR UPDATE, som læses igen:
+-- står et forhold ikke længere som person → et af de låste godser med en gods-rolle (fx flyttet af en samtidig
+-- sammenlægning), afvises kaldet med ESTATE_FLYT_SAMTIDIG (40001) uden at noget ændres; prøv igen. Låste den relationen
+-- før godset (som relationsvagten låser ved UPDATE), kunne den give baglås med red_sammenlaeg_estate (gods → relation).
+-- Ingen række at ændre → 0 og INTET ændringssæt. Returnerer antallet af ændrede rækker.
 CREATE OR REPLACE FUNCTION red_nulstil_erhvervelsesmaade(p_relation_ids bigint[])
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $nulstil_erhverv$
-DECLARE v_ids bigint[]; v_ok int; v_n int;
+DECLARE v_ids bigint[]; v_est bigint[]; v_ok int; v_n int;
         v_roller constant text[] := ARRAY['ejer','medejer','panthaver','forpagter','lejer'];
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -7265,12 +7269,22 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   SELECT array_agg(DISTINCT x) INTO v_ids FROM unnest(p_relation_ids) AS u(x);
-  PERFORM 1 FROM relation r WHERE r.id = ANY (v_ids) ORDER BY r.id FOR UPDATE;
   SELECT count(*) INTO v_ok FROM relation r
    WHERE r.id = ANY (v_ids) AND r.subjekt_type = 'person' AND r.objekt_type = 'estate' AND r.rolle = ANY (v_roller);
   IF v_ok <> cardinality(v_ids) THEN
     RAISE EXCEPTION 'EJERFORHOLD_ROLLE: kun forhold person → gods med en af rollerne ejer, medejer, panthaver, forpagter og lejer kan nulstilles (% af % id''er er det)',
       v_ok, cardinality(v_ids) USING ERRCODE = '23514';
+  END IF;
+  -- Godsernes rækker først (i id-orden), så forholdene (i id-orden), som læses igen efter låsen.
+  SELECT array_agg(DISTINCT r.objekt_id ORDER BY r.objekt_id) INTO v_est FROM relation r WHERE r.id = ANY (v_ids);
+  PERFORM 1 FROM estate e WHERE e.id = ANY (v_est) ORDER BY e.id FOR SHARE;
+  PERFORM 1 FROM relation r WHERE r.id = ANY (v_ids) ORDER BY r.id FOR UPDATE;
+  SELECT count(*) INTO v_ok FROM relation r
+   WHERE r.id = ANY (v_ids) AND r.subjekt_type = 'person' AND r.objekt_type = 'estate' AND r.rolle = ANY (v_roller)
+     AND r.objekt_id = ANY (v_est);
+  IF v_ok <> cardinality(v_ids) THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_SAMTIDIG: % af % ejerforhold blev ændret undervejs; prøv igen', cardinality(v_ids) - v_ok,
+      cardinality(v_ids) USING ERRCODE = '40001';
   END IF;
   SELECT count(*) INTO v_n FROM relation r WHERE r.id = ANY (v_ids) AND r.erhvervelsesmaade IS NOT NULL;
   IF v_n = 0 THEN RETURN 0; END IF;
