@@ -125,6 +125,17 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
 - **Fase 1 i prod 2026-11-29** (`database-current-state.md` §61). Reviewets udskudte rester (samtidighed i
   redaktør-RPC'erne, forhåndstjek ved »hører under« mellem dublet og overlevende, kreds-paritet web/mobil, manglende
   dblink-test) står som tjekliste i #529. De ramte ikke prod-kørslen, som låste `estate` og `relation`.
+- **Koblingsvagt uden for `relation` (#529, projektejeren 2026-11-30).** Narrativ, faktum, note, beskrivelse,
+  tekstomtale, fortælling og hændelse på et gods går gennem `trg_estate_kobling_vagt`: den låser godset (FOR SHARE) og
+  afviser en kobling til en sammenlagt række (`ESTATE_ER_SAMMENLAGT`), så en samtidig kobling ikke kan ende på en skjult
+  række under en sammenlægning. Valgt frem for en kendt rest. Vagten rammer også fortryd og indlæsning. Undtagelse
+  (projektejeren 30/11): et link i en narrativ eller note til en sammenlagt række afvises ikke; tekstomtalen flyttes til
+  den overlevende, og teksten bevares ordret. Ellers kunne et ufarligt gammelt link spærre en hel biografi, og at blot
+  undtage tekstomtalerne ville tælle linket på den skjulte række. Samtidig: sammenlægningen låser
+  også målet skrivende (FOR NO KEY UPDATE); kopi af ejerforhold og »hører under« tager en transaktionslås pr.
+  kombination (`daa-gods-kopi:<ejer>:<gods>`, `daa-gods-hoerer-under:<gård>:<majorat>`) og beholder delte rækkelåse,
+  fordi en skrivende lås på en gård gav baglås mod sammenlægningens omskrivning af en hører_under. En kreds i
+  `sammenlagt_i` er ingen sammenlægning i både web og mobil (`estateKanonisk` i `@daa/core`).
 - **4 — Samme ejer fra begge udgaver** (ca. 89 i prod i dag, ca. 158 efter sammenlægning) vises som to linjer mærket
   med udgave; at folde dem kræver en ny lighedsregel med eget gennemgangsark og er fravalgt nu.
 - **5 — Dubletterne må ikke komme igen.** Et gods slås op på alle gemte navneformer, før et nyt oprettes; ukendte
@@ -1512,6 +1523,29 @@ sammenfoldning ikke åbner hullet igen.
 > **I prod 2026-11-11** (`database-current-state.md` §27): 69 bindinger for kilde 3 (68 ægteskaber + 1 forælder),
 > 42 `samme_som` (dobbelt 42 → 0), 1791 og 1795 private; kilde 1 uændret; browsertjek som anon OK.
 
+## NOTERET: Redaktion mangler et entydigt søge- og koblingsværktøj til `samme_som` — åben backlog (2026-11-12)
+
+> Fundet, da projektejeren skulle lave de 6 koblinger fra de omvendte D-kort i Redaktion (decisions 2026-11-11):
+>
+> - **Søgningen kan ikke finde personen entydigt.** Vælgeren under »+ Marker som samme person« filtrerer på
+>   personens korte visningsnavn og viser højst 40 træf (`web/src/Redaktion.tsx:2012-2013`). 1939's »Anna« (1036) og
+>   2018-20's »Anna Reventlow« (112) kan ingen af vejene findes, fordi begge vises som »Anna«. Der kan ikke søges på
+>   person-id, årstal, slægtsled eller udgave.
+> - **Advarslen i bekræftelsesdialogen er falsk for 1939-par.** Dialogen kalder `previewSammeSom(rawDb, [], …)`
+>   (`web/src/Redaktion.tsx:2256`) uden de eksisterende `samme_som`-kanter, så forældre, der allerede er koblet på tværs
+>   af udgaverne, ses som »konkurrerende forældre«. Med alle kanter folder alle 6 par (målt med core på stand-in
+>   `…_slut`). »Sammenlign udgaver« sender kanterne med (`SammenlignUdgaver.tsx:259`).
+>
+> **Projektejerens ønske:** et søge- og koblingsværktøj, hvor to personer kan matches entydigt (fx id, fulde navn,
+> leveår, forældre/ægtefælle, udgave, og direkte fra et kort). De 6 koblinger blev i stedet lavet af en privat runner
+> (`~/.private/5ab-overfoersel/37-omvendt-samme-som.sh`) med samme RPC (`red_samme_som`). Dialogrettelsen er lille
+> (send kanterne med); søgeværktøjet kræver en spec.
+>
+> **Status 2026-11-30:** dialogen er rettet (#317, 2026-11-12: den henter alle eksisterende kanter med
+> `fetchSammeSomPar`). Søgningen er stadig åben: vælgeren filtrerer fortsat kun på visningsnavn og viser højst 40 træf
+> (nu `web/src/Redaktion.tsx:2204`; linjehenvisningerne ovenfor er fra 2026-11-12). Noten kom først i main ved denne
+> dato (stod på en ikke-merget gren).
+
 ## NOTERET: 1939-hovedperson ukoblet mens ægtefællen er koblet — det omvendte af 6d-3's D-tilfælde, åben backlog (2026-11-11)
 
 > Fundet ved 6d-3's browsertjek: 612 (Mette von Rantzau) viser to ægtemænd, 2018-20's 75 (»Nicolaus von Reventlow«,
@@ -1523,8 +1557,12 @@ sammenfoldning ikke åbner hullet igen.
 > **Målt 2026-11-11** (stand-in `…_slut` = prod efter 6d-3; D's tvillingregel med rollerne byttet): 9 familier, heraf
 > 742/743 = 1791 (privat via O). **7 kandidater** (1939-familie: hovedperson → 2018-20-kandidat): 392: 955 → 75,
 > 395: 960 → 210, 438: 1036 → 112, 515: 1156 → 282, 638: 1376 → 312, 740: 1787 → 236, 748: 1803 → 290.
-> **Næste skridt:** projektejerens afgørelse pr. par, som redaktionel `samme_som` (955 → 75 tages af projektejeren) eller
-> en lille kortrunde. Hænger sammen med 1939-navnereglen (»til <gods>«)
+> **Udført 2026-11-12 (kortrunde):** projektejeren besvarede 7 kort (lokal HTML, manifest `1e1775da…`, flettet svar
+> `237ff7a2…`): 6 × S, V02 (960 → 210) = I. V03 (1036 → 112) har dødsår 1632 i 1939 mod † 1602 i 2018-20, men samme
+> person (Gram og Nybøl, g. m. Detlev von Buchwald, Flensborg); begge påstande står. 955 → 75 blev lavet i Redaktion;
+> de 5 andre af runneren `37-omvendt-samme-som.sh` (`red_samme_som`, én transaktion, relation 2809-2813, change_set
+> 3675-3679), prøvet på `…_slut` (apply, gentaget apply afvist, fortryd, skip af eksisterende). `verify` OK i prod. Core
+> på `…_slut`: de 6 ægtefæller går fra 2 til 1 ægtefælle, personer med 2+ ægtefæller 59 → 53, 0 nye karantæner. Hænger sammen med 1939-navnereglen (»til <gods>«)
 > og de 60 personer, der efter 6d-3 stadig har to eller flere ægtefæller (98 → 60).
 
 ## BESLUTTET: 6d-2b indsnævres til at trække forkert tilskrevne 1939-tekster tilbage; resten bliver kendte begrænsninger (2026-11-10)

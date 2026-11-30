@@ -529,6 +529,52 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
+
+**Grundlag:** samme regel og skrivevej som afsnit 60 (`docs/runbooks/2026-11-28-titel-ud-af-navn.sql`). Person 852 var
+ikke kandidat 29/11, fordi projektejerens manuelle rettelser fra 20/11 allerede havde fjernet titlen fra navnet. Efter
+projektejerens tilbagerulning 30/11 (ændringssæt 5883-5891; bogens påstand 4213 igen valgt, OCR-rettet bindestreg i
+5888, titel-faktum fortrudt i 5891) stod titlen igen i navnet, nu som den eneste entydige af de 29 tilbageværende.
+Kørt via Supabase-MCP efter projektejerens ja: prøve (DO-blok, der slutter med RAISE → rollback), derefter skrivning
+med vagt på, at intet nyt ændringssæt var kommet til siden prøven. Aktør = projektejerens redaktør-id fra ændringssæt
+5891. Ingen backup (én person, fortrydbar).
+
+- **Ændringssæt 5893** »Titel ud af navnet (1 person: 852)«, 11 hændelser, via `red_upsert_fakta` med fritekst-kilden
+  »Udskilt af navnet i bogen (titel ≠ navn, decisions 2026-10-03 og 2026-11-28)«: navn »Beke Ahlefeldt-Laurvig« (ny
+  påstand; bogens 4213 bevaret), titel »Komtesse«, fødenavn »Ahlefeldt-Laurvig«. 5892 blev brugt af prøven.
+- **Efter:** `visning_navn` uden titelord, `visning_titel` = Komtesse; alle tre fakta afklarede.
+- **Tilbage med titel i navnet:** 28 afdøde + 1 levende, alle på afsnit 60's redaktørliste (16 »til <gods>«, 7 komma,
+  5 titel først/sidst).
+- **Fortryd:** `red_fortryd_change_set(5893)`.
+
+## 62. Godsernes fase 1, reviewets rester (#529) — LIVE i prod (2026-11-30)
+
+**Grundlag:** PR #533, `docs/decisions.md` (#471, linjen »Koblingsvagt uden for `relation`«). Kørt efter
+projektejerens ja fra Mac'en med `~/.private/godser-529/prod.zsh` (Session pooler; Supabase-MCP's `apply_migration` blev
+afvist af klassifikatoren). Kun DDL, ingen data.
+
+- **Målt før (læsning, 30/11):**
+  - 0 rækker i de syv tabeller peger på en af de 179 sammenlagte godser (måling a).
+  - 0 links i narrativ- og notetekst til en sammenlagt række (måling b).
+  - Prods tre RPC'er havde præcis fase 1-kroppene (md5 = `946be96f`).
+- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage. Verify-enheden var grøn.
+- **Backup:** `~/.private/godser-529/daa-prod-20261130074734Z-foer-rester-ddl.dump` (pg_dump -Fc, 21 MB), taget før DDL'en.
+- **DDL:** kun blokken `godser-fase1-rester` (sha256 `ccb62e2a…28ed38`), i én transaktion med `lock_timeout` 10 s.
+  - `red_sammenlaeg_estate` låser målet `FOR NO KEY UPDATE` og har det nye forhåndstjek `ESTATE_HOERER_UNDER_INDBYRDES`.
+  - `red_kopier_ejerforhold` og `red_hoerer_under` tager en transaktionslås pr. kombination.
+  - `private.validate_estate_kobling()` med `trg_estate_kobling_vagt` på narrative, fact, note, entity_description,
+    text_mention, story og haendelse. En tekstomtale af en sammenlagt række flyttes til den overlevende.
+- **Efter:**
+  - md5 af de fire funktioner = grenens `schema.sql`.
+  - 7 aktive triggere.
+  - RPC'ernes ACL er uændret; triggerfunktionen har ingen klientret.
+  - Verify-enheden `godser-fase1-rester` er OK.
+  - `get_advisors(security)`: ingen nye fund. De tre RPC'er står som før under de tilsigtede
+    `authenticated_security_definer_function_executable`.
+  - Log: `~/.private/godser-529/anvend-20261130074734Z.log`.
+- **Rollback:** `~/.private/godser-529/rollback-godser-fase1-rester.sql` (prods kroppe fra 946be96f, fjerner triggerne
+  og funktionen; én transaktion). Ingen data at fortryde.
+
 ## 61. Godsernes oprydning, fase 1 (#471) — LIVE i prod (2026-11-29)
 
 **Grundlag:** PR #525 (merget `946be96f`), plan `docs/superpowers/plans/2026-11-26-godser-471-fase1.md`,

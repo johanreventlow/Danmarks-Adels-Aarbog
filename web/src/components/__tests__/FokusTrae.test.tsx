@@ -141,3 +141,12 @@ describe('FokusTrae: egen titel og skilsmisse', () => {
     expect(screen.getByText('Grevinde')).toBeTruthy();
   });
 });
+
+test('fokuskortet linker til personsiden; bogmærket navigerer ikke', () => {
+  const { p, container } = vis();
+  const kortLink = container.querySelector('a[data-fokuskort]') as HTMLAnchorElement;
+  expect(kortLink.getAttribute('href')).toBe('/person/I');
+  fireEvent.click(screen.getByRole('button', { name: 'Bogmærk denne person' }));
+  expect(p.onToggleBookmark).toHaveBeenCalledWith('I');
+  expect(p.onPick).not.toHaveBeenCalled();
+});

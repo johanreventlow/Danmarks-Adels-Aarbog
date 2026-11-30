@@ -56,7 +56,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
 
   const fokusKort = (
     <div ref={fokusRef} tabIndex={-1} aria-current="true"
-      style={{ flex: 'none', width: smal ? 'auto' : 220, background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, borderRadius: radius.card, padding: 14, boxShadow: '0 4px 14px rgba(136,26,51,.14)', display: 'flex', gap: 12, alignItems: smal ? 'center' : 'flex-start' }}>
+      style={{ position: 'relative', flex: 'none', width: smal ? 'auto' : 220, background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, borderRadius: radius.card, padding: 14, boxShadow: '0 4px 14px rgba(136,26,51,.14)', display: 'flex', gap: 12, alignItems: smal ? 'center' : 'flex-start' }}>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={{ ...etiketStil, color: T.bordeaux }}>I fokus{smal && linje ? ` · ${linje}` : ''}</span>
         <span style={{ fontFamily: T.serif, fontSize: smal ? 23 : 22, fontWeight: 600, lineHeight: 1.1, color: T.ink }}>{f.name}</span>
@@ -64,7 +64,10 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
         {egenTitel && <span style={{ fontSize: 13, color: T.bordeaux }}>{egenTitel}</span>}
         {!smal && <Link href={personPath(focusId)} style={{ marginTop: 4, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux }}>Åbn personsiden</Link>}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+      {/* Én tryk-regel (spec 2026-11-29-stamtrae-fokus): hele kortet i fokus åbner personsiden — et link over kortfladen;
+          bogmærket ligger over linket, så det kan betjenes uden at åbne profilen. */}
+      <Link data-fokuskort href={personPath(focusId)} aria-label={`Åbn personsiden for ${f.name}`} style={{ position: 'absolute', inset: 0, zIndex: 1, borderRadius: radius.card }}>{null}</Link>
+      <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
         <BookmarkFlag active={hasBookmark(focusId)} onClick={() => onToggleBookmark(focusId)} />
         {smal && (
           <Link href={personPath(focusId)} aria-label="Åbn personsiden"

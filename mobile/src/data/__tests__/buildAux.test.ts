@@ -240,7 +240,13 @@ describe('buildAux: sammenlagte godser og hører under (#471)', () => {
     ] as never,
     relations: [ejer(1, 5), ejer(2, 405), ejer(3, 7)] as never,
   };
-  const medRel = { ...input, godsRelationer: [gr(405, 5, 'sammenlagt_i'), gr(5, 7, 'hører_under', '1700-1800')] as never };
+  // Efter en sammenlægning har den sammenlagte række ingen ejerforhold (triggeren forbyder dem): ejeren fra 405 er
+  // flyttet til 5. `input` (ejer på 405) er derfor kun tilstanden FØR sammenlægningen (#529).
+  const medRel = {
+    ...input,
+    relations: [ejer(1, 5), ejer(2, 5), ejer(3, 7)] as never,
+    godsRelationer: [gr(405, 5, 'sammenlagt_i'), gr(5, 7, 'hører_under', '1700-1800')] as never,
+  };
 
   test('sammenlagt række skjules i lister og er alias til den overlevende', () => {
     const aux = buildAux(medRel);
@@ -248,6 +254,13 @@ describe('buildAux: sammenlagte godser og hører under (#471)', () => {
     expect(aux.godsListe.map((g) => g.id).sort()).toEqual(['5', '7']);
     expect(aux.estateById['405'].id).toBe('5');
     expect(aux.estateById['405'].navn).toBe('Gods fem');
+  });
+  test('den flyttede ejer og ejertallet står på den overlevende', () => {
+    const aux = buildAux(medRel);
+    const fem = aux.estateList.find((g) => g.id === '5');
+    expect(fem?.ownerCount).toBe(2);
+    expect([...(fem?.ejerIds ?? [])].sort()).toEqual(['1', '2']);
+    expect(aux.estateList.find((g) => g.id === '7')?.ejerIds).toEqual(['3']);
   });
   test('art, hører under og omfattede', () => {
     const aux = buildAux(medRel);

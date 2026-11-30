@@ -13987,6 +13987,92 @@ BEGIN
 END $verify_godser_fase1_rpc$;
 -- END-VERIFY godser-fase1
 
+-- BEGIN-VERIFY godser-fase1-rester
+-- ===== Godsernes fase 1, reviewets rester (#529): koblingsvagten og de skrivende låse =====
+-- trg_estate_kobling_vagt ligger på de syv tabeller med præcis denne form; ingen række i dem peger på en sammenlagt
+-- række; de tre RPC'er har de rettede låse og forhåndstjekket. Skriver kun i en transaktion, der rulles tilbage.
+-- Samtidigheden selv bevises med dblink i tests/sql/test-godser-samtidighed.sql.
+DO $verify_godser_fase1_rester$
+DECLARE v_antal bigint; v_state text; v_msg text; v_x bigint; v_y bigint; r record; v_def text;
+  f regprocedure := to_regprocedure('private.validate_estate_kobling()');
+BEGIN
+  IF f IS NULL OR NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public, pg_temp']
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 WHERE p.oid = f AND a.grantee = 0)
+     OR has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE')
+     OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') AND has_function_privilege('service_role', f, 'EXECUTE')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — private.validate_estate_kobling() mangler, er ikke DEFINER med fast search_path eller kan kaldes af en klientrolle';
+  END IF;
+
+  -- (1) Triggeren på hver af de syv tabeller: BEFORE INSERT OR UPDATE OF <type>, <id>, pr. række, aktiv, WHEN type = 'estate'.
+  FOR r IN SELECT * FROM (VALUES ('narrative','subjekt_type','subjekt_id'), ('fact','subjekt_type','subjekt_id'),
+                                 ('note','target_type','target_id'), ('entity_description','subjekt_type','subjekt_id'),
+                                 ('text_mention','maal_type','maal_id'), ('story','subjekt_type','subjekt_id'),
+                                 ('haendelse','subjekt_type','subjekt_id')) v(tabel, typekol, idkol) LOOP
+    SELECT pg_get_triggerdef(t.oid) INTO v_def FROM pg_trigger t
+     WHERE t.tgrelid = to_regclass('public.' || r.tabel) AND t.tgname = 'trg_estate_kobling_vagt' AND NOT t.tgisinternal
+       AND t.tgenabled = 'O' AND t.tgfoid = f::oid AND t.tgtype = (1 | 2 | 4 | 16);
+    -- Skemanavnene i teksten afhænger af search_path; funktionen er allerede bundet med tgfoid.
+    IF replace(replace(v_def, 'public.', ''), 'private.', '') IS DISTINCT FROM
+       format('CREATE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF %s, %s ON %s FOR EACH ROW WHEN ((new.%s = ''estate''::text)) EXECUTE FUNCTION validate_estate_kobling(''%s'')',
+              r.typekol, r.idkol, r.tabel, r.typekol, r.idkol) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — trg_estate_kobling_vagt på % mangler eller har en anden form (%)', r.tabel, coalesce(v_def, 'mangler');
+    END IF;
+    -- (2) Data: ingen række peger på en sammenlagt række.
+    EXECUTE format('SELECT count(*) FROM public.%I x WHERE x.%I = ''estate'' AND EXISTS (SELECT 1 FROM public.relation s
+                     WHERE s.rolle = ''sammenlagt_i'' AND s.subjekt_type = ''estate'' AND s.subjekt_id = x.%I)',
+                   r.tabel, r.typekol, r.idkol) INTO v_antal;
+    IF v_antal <> 0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — % rækker i % peger på en sammenlagt række', v_antal, r.tabel;
+    END IF;
+  END LOOP;
+
+  -- (3) RPC'erne: målet låses skrivende i sammenlægningen; kopi og »hører under« tager låsen pr. kombination og kun
+  -- delte rækkelåse (en skrivende lås på en gård gav baglås mod sammenlægningens omskrivning); forhåndstjekket findes.
+  v_def := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'));
+  IF v_def IS NULL OR strpos(v_def, 'e.id = p_til FOR SHARE') > 0
+     OR (length(v_def) - length(replace(v_def, 'e.id = p_til FOR NO KEY UPDATE', ''))) / length('e.id = p_til FOR NO KEY UPDATE') <> 2
+     OR strpos(v_def, 'ESTATE_HOERER_UNDER_INDBYRDES') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_sammenlaeg_estate låser ikke målet FOR NO KEY UPDATE i begge grene eller mangler ESTATE_HOERER_UNDER_INDBYRDES';
+  END IF;
+  v_def := coalesce((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)')), '');
+  IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-kopi:%s:%s''') = 0
+     OR strpos(v_def, 'e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_kopier_ejerforhold tager ikke låsen pr. kombination med delte rækkelåse';
+  END IF;
+  v_def := coalesce((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)')), '');
+  IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-hoerer-under:%s:%s''') = 0
+     OR strpos(v_def, 'e.id IN (p_gaard, p_majorat) ORDER BY e.id FOR SHARE') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_hoerer_under tager ikke låsen pr. kombination med delte rækkelåse';
+  END IF;
+
+  -- (4) Adfærd: et faktum på en sammenlagt række afvises, på den overlevende lykkes det; en tekstomtale af den
+  -- sammenlagte række flyttes til den overlevende.
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_rester_x__','gård') RETURNING id INTO v_x;
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_rester_y__','gård') RETURNING id INTO v_y;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_x,'estate',v_y,'sammenlagt_i');
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('estate',v_y,'opført');
+  BEGIN
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('estate',v_x,'opført');
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF v_state IS NULL OR strpos(v_msg, 'ESTATE_ER_SAMMENLAGT') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — et faktum på en sammenlagt række blev ikke afvist med ESTATE_ER_SAMMENLAGT';
+  END IF;
+  INSERT INTO public.text_mention(kilde_type,kilde_id,maal_type,maal_id) VALUES ('note',-1,'estate',v_x)
+    RETURNING maal_id INTO v_antal;
+  IF v_antal IS DISTINCT FROM v_y THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — en tekstomtale af en sammenlagt række blev ikke flyttet til den overlevende (fik %)', v_antal;
+  END IF;
+  RAISE EXCEPTION 'ROLLBACK_TEST_OK';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
+    RAISE NOTICE 'OK: godser-fase1-rester — trg_estate_kobling_vagt på syv tabeller (0 koblinger til en sammenlagt række); tekstomtaler flyttes til den overlevende; sammenlægningen låser målet skrivende, kopi og hører under låser pr. kombination';
+  ELSE RAISE; END IF;
+END $verify_godser_fase1_rester$;
+-- END-VERIFY godser-fase1-rester
+
 -- BEGIN-VERIFY godser-fase2
 -- ===== Godsernes oprydning, fase 2 (#471): rollerne i vocab og red_ret_ejerforhold =====
 DO $verify_godser_fase2_roller$

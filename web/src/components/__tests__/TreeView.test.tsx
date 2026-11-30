@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent } from '@testing-library/react';
-import { vi } from 'vitest';
+import { describe, vi } from 'vitest';
 import { TreeView } from '../TreeView';
 import { buildModel } from '@daa/core';
 import type { AppPerson, Db } from '../../data/types';
@@ -95,6 +95,14 @@ describe('TreeView', () => {
     // chevrons peger i drill-retningen
     expect(screen.getAllByText('‹').length).toBeGreaterThan(0); // Far har forældre
     expect(screen.getAllByText('›').length).toBeGreaterThan(0); // Bo har barn
+  });
+
+  it('drill-tryk i Kolonner er et aktivt valg: noteres i »Senest set«', () => {
+    const noteret: string[] = [];
+    render(<TreeView {...props} focusId="A" onNoter={(id) => noteret.push(id)} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Far'));
+    expect(noteret).toEqual(['F']);
   });
 
   it('ane-drill: vælg Far → Bedsteforældre-kolonne + onFocus (ikke onPick)', () => {
@@ -215,5 +223,41 @@ describe('TreeView — nedad-projektion (uforbundne i næste slægtled)', () => 
     fireEvent.click(screen.getByText('Kolonner'));
     fireEvent.click(screen.getByText('Wulf'));
     expect(focused).toBe('W');
+  });
+});
+
+describe('stamtræets fokus (Task 5)', () => {
+  it('klik på kortet i fokus i Kolonner åbner profilen; navnet linker til personsiden', () => {
+    const onOpen = vi.fn();
+    render(<TreeView {...props} focusId="A" onOpen={onOpen} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    const navn = screen.getAllByText('Anna').find((e) => e.closest('a'))!;
+    expect(navn.closest('a')!.getAttribute('href')).toBe('/person/A');
+    fireEvent.click(navn);
+    expect(onOpen).toHaveBeenCalledWith('A');
+  });
+
+  it('»⌖ Centrér« gør den valgte til ny midte', () => {
+    const onPick = vi.fn(), onMidte = vi.fn();
+    const { rerender } = render(<TreeView {...props} focusId="A" onPick={onPick} onMidte={onMidte} onOpen={() => {}} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Far'));
+    rerender(<TreeView {...props} focusId="F" onPick={onPick} onMidte={onMidte} onOpen={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Centrér/ }));
+    expect(onMidte).toHaveBeenCalledWith('F');
+    expect(onPick).not.toHaveBeenCalled();
+    // Ankeret er nu Far: hans forældre står som nærmeste ane-kolonne, og Anna er et barn (efterkommer).
+    expect(screen.getByText('Farfar')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Centrér/ })).toBeNull();
+  });
+
+  it('nulstilToken: samme fokus efter drill gør personen til midte', () => {
+    const { rerender } = render(<TreeView {...props} focusId="A" onOpen={() => {}} nulstilToken={0} />);
+    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Far'));
+    rerender(<TreeView {...props} focusId="F" onOpen={() => {}} nulstilToken={0} />);
+    expect(screen.getByRole('button', { name: /Centrér/ })).toBeTruthy();
+    rerender(<TreeView {...props} focusId="F" onOpen={() => {}} nulstilToken={1} />);
+    expect(screen.queryByRole('button', { name: /Centrér/ })).toBeNull();
   });
 });

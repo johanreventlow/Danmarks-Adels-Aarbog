@@ -19,7 +19,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, faktaTypeNavn, fmtSkilt, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
+  byggFokusRaekker, byggStatuslinje, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -70,6 +70,10 @@ export default function PersonScreen() {
   // lander på den samme, samlede person (samme_som-collapse).
   const personId = id ? canonicalId(String(id)) : null;
   const person = personId && model ? model.byId[personId] : null;
+  // »Senest set« (spec 2026-11-29-stamtrae-fokus): en vist profil tæller med; noterSet ignorerer ukendte personer.
+  const noterSet = useStore((s) => s.noterSet);
+  const vistId = person?.id ?? null;
+  useEffect(() => { if (vistId) noterSet(vistId); }, [vistId, noterSet]);
 
   useEffect(() => {
     let current = true;
@@ -147,6 +151,7 @@ export default function PersonScreen() {
       ].filter((x): x is string => !!x)
     : null;
   const statuslinje = byggStatuslinje(model, person.id, hofKilder);
+  const foedt = foedtISlaegten(model, person.id); // »Fornavne« kun for født i slægten, ellers »Navn«
   const skiltTekst = (spId: string) => { const sk = parSkilsmisse(model, person.id, spId); return sk ? fmtSkilt(sk, 'dag') : undefined; };
   const journey = lifeJourney(geo, person.id);
   const offices = aux?.officesBy[person.id] ?? [];
@@ -252,7 +257,7 @@ export default function PersonScreen() {
         {/* Fakta med kilde for den valgte udgave (6e-1/B11, som web's PersonFakta); en fejl siges med ord. */}
         {faktaFejl || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0)) ? (
           <Section title="Fakta">
-            {faktaFejl ? <Body size={13} color={Colors.inkMuted}>Fakta kunne ikke hentes</Body> : <FaktaListe visning={v.faktaVisning!} />}
+            {faktaFejl ? <Body size={13} color={Colors.inkMuted}>Fakta kunne ikke hentes</Body> : <FaktaListe visning={v.faktaVisning!} foedt={foedt} />}
           </Section>
         ) : null}
 
@@ -430,12 +435,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Fakta for den valgte udgave — port af web's PersonFakta (web/src/components/PersonFakta.tsx): faktanavn og værdi;
 // kun uenighed med en anden udgave vises (»… skriver: …«), enighed er støj; kilden står kun under »Andre udsagn«
 // (omstridte fakta), ellers nederst under »Kilde i Aarbogen«; det, kun en anden udgave har, samles under »Kun i …«.
-function FaktaListe({ visning }: { visning: UdgaveFaktaVisning }) {
+// `foedt`: navne-rækken hedder »Fornavne« kun for født i slægten, ellers »Navn« (core faktaTypeNavn).
+function FaktaListe({ visning, foedt = false }: { visning: UdgaveFaktaVisning; foedt?: boolean }) {
   return (
     <View>
       {visning.linjer.map((l) => (
         <View key={l.noegle} style={styles.faktaRaekke}>
-          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype)}</Mono>
+          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt })}</Mono>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
             {l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{l.vaerdi}</Body> : null}
@@ -460,7 +466,7 @@ function FaktaListe({ visning }: { visning: UdgaveFaktaVisning }) {
         <View key={g.udgave.sourceId} style={{ paddingTop: 10, gap: 3 }}>
           <Mono size={9.5} color={Colors.inkMuted} style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>{`Kun i ${g.udgave.label}`}</Mono>
           {g.raekker.map((k) => (
-            <Body key={k.faktatype} size={13} color={Colors.inkSecondary}>{`${faktaTypeNavn(k.faktatype)}: ${k.vaerdier.join('; ')}`}</Body>
+            <Body key={k.faktatype} size={13} color={Colors.inkSecondary}>{`${faktaTypeNavn(k.faktatype, { foedtISlaegten: foedt })}: ${k.vaerdier.join('; ')}`}</Body>
           ))}
         </View>
       ))}

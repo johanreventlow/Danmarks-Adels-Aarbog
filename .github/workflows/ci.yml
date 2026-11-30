@@ -753,8 +753,9 @@ jobs:
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
       - name: Opgradering fra prods skema (godser fase 2 · fire roller, red_ret_ejerforhold, red_nulstil_erhvervelsesmaade, fire erstattede red_*-RPC'er)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 946be96f = prods SQL (godser fase 1 i prod 29/11 §61); fase 1's test er pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-godser-fase2-upgrade.sh ci_godser_fase2_upgrade 946be96f
+        # 303025a1 = main efter merge af #533 (godsernes fase 1-rester, i prod 30/11 §62) — prods SQL. Fase 1's og
+        # fase 1-resternes tests er pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-godser-fase2-upgrade.sh ci_godser_fase2_upgrade 303025a1
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
@@ -937,6 +938,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
           grep -qx 'OK test-godser-fase2' <<<"$out"
+      - name: Godsernes samtidighed (dblink, #529)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-samtidighed.sql)
+          grep -qx 'OK test-godser-samtidighed' <<<"$out"
       - name: Nulstil til frisk DBI-racedatabase
         run: |
           dropdb --force narrative_record_152_ci
