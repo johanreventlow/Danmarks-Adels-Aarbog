@@ -1090,6 +1090,42 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
       expect(l).toMatchObject({ vaerdi: 'Anna Hansen', fornavne: 'Anna' });
       expect('bogensNavn' in l).toBe(false);
     });
+    // Opus-review 30/11, fund 1: valgt navn = bogens tekst (fx en dublet uden kilde) → ingen »skriver«-linje om ens tekst
+    it('valgt navn ens med bogens tekst: delt uden bogensNavn', () => {
+      const l = navne(byggUdgaveFakta(input(rows({ valgt: 'anna komtesse hansen ' })), '1'))[0];
+      expect('bogensNavn' in l).toBe(false);
+    });
+    it('valgt navn = bogens fornavne med andre versaler: delt uden bogensNavn', () => {
+      const b = { ...n18('Anna Hansen'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'anna', source_id: null, source_label: null }),
+        fn('Hansen', { person_id: 2 })];
+      const l = navne(byggUdgaveFakta(input(rs), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna Hansen', fornavne: 'Anna' });
+      expect('bogensNavn' in l).toBe(false);
+    });
+    // Opus-review 30/11, fund 2: et valgt navn citeret til en ANDEN udgave må ikke give fornavne i denne udgave
+    it('valgt navn fra en anden udgave: udelt (som før)', () => {
+      const b = { ...n18('Anna komtesse Hansen'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Anna Sophie Hansen', source_id: 3, source_label: 'DAA 1939' }),
+        fn('Hansen', { person_id: 2 })];
+      const l = navne(byggUdgaveFakta(input(rs, { udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
+      expect(l.vaerdi).toBe('Anna komtesse Hansen');
+      expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    // Opus-review 30/11, fund 3: sammenlægning af to rækker med samme bogtekst
+    it('sammenlægning: ens fornavne og bogensNavn bevares; forskellige fornavne → udelt', () => {
+      const raekke = (pid: number, valgt: string) => {
+        const b = tekst({ person_id: pid, faktatype: 'navn', vaerdi_tekst: 'Anna komtesse Hansen', source_id: 1, source_label: 'DAA 2018-20', chosen: false });
+        return [b, tekst({ person_id: pid, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: valgt, source_id: null, source_label: null }),
+          fn('Hansen', { person_id: pid })];
+      };
+      const ens = navne(byggUdgaveFakta(input([...raekke(2, 'Anna Hansen'), ...raekke(5, 'Anna Hansen')]), '1'));
+      expect(ens).toHaveLength(1);
+      expect(ens[0]).toMatchObject({ fornavne: 'Anna', bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Hansen' } });
+      const forskellige = navne(byggUdgaveFakta(input([...raekke(2, 'Anna Hansen'), ...raekke(5, 'Anna Sophie Hansen')]), '1'));
+      expect(forskellige).toHaveLength(1);
+      expect('fornavne' in forskellige[0] || 'bogensNavn' in forskellige[0]).toBe(false);
+    });
     it('den anden udgave ser stadig bogens tekst i noten', () => {
       const v39 = byggUdgaveFakta(input([...rows(), n39('Anna Hansen')]), '3');
       expect(navne(v39)[0].noter).toEqual([{ art: 'skriver', udgave: D18, vaerdier: ['Anna komtesse Hansen'] }]);

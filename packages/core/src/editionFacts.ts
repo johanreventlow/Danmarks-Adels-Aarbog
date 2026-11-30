@@ -69,8 +69,9 @@ type FaktumVisning = {
   usikre: string[];
   fornavne?: string; // #537, sat af medFornavne
   bogensNavn?: { udgave: Udgave; vaerdi: string }; // #537/#521, sat af medFornavne
-  // redaktørens valgte værdi, når udgavens egen påstand vises i stedet (vist ≠ valgt); kun til medFornavne
-  valgtVaerdi?: string;
+  // redaktørens valgte værdi uden udgavekilde, når udgavens egen påstand vises i stedet (vist ≠ valgt, og ikke ens);
+  // null = det valgte udsagn er en ANDEN udgaves (så deles navnet ikke). Kun til medFornavne.
+  valgtVaerdi?: string | null;
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -176,14 +177,16 @@ const entydig = (f: FaktumVisning) => f.vaerdi !== '' && !f.omstridt && !f.andre
 function medFornavne(fs: FaktumVisning[], udgaver: Udgave[]): FaktumVisning[] {
   const alleFoedenavne = fs.filter((g) => g.faktatype === 'fødenavn');
   return fs.map(({ valgtVaerdi, ...f }) => {
-    if (f.faktatype !== 'navn' || !entydig(f)) return f;
+    if (f.faktatype !== 'navn' || !entydig(f) || valgtVaerdi === null) return f;
     const foedenavne = f.udgave == null
       ? (alleFoedenavne.some((g) => g.udgave == null) ? alleFoedenavne : [])
       : alleFoedenavne.filter((g) => g.udgave === f.udgave || g.udgave == null);
     if (!foedenavne.length || !foedenavne.every((g) => entydig(g) && sammeSlaegtsnavn(g.vaerdi, foedenavne[0].vaerdi))) return f;
     const fraBogen = fornavneFoerFoedenavn(f.vaerdi, foedenavne[0].vaerdi);
     // valgt = bogens fornavne (»Detlef« mod bogens »Detlef de Reventlou«): bogens tekst er netop fornavne + fødenavn
-    if (valgtVaerdi == null || (fraBogen != null && fraBogen === valgtVaerdi.trim())) return fraBogen == null ? f : { ...f, fornavne: fraBogen };
+    if (valgtVaerdi === undefined || (fraBogen != null && faktaVaerdierEns('navn', fraBogen, valgtVaerdi))) {
+      return fraBogen == null ? f : { ...f, fornavne: fraBogen };
+    }
     const fornavne = fornavneFoerFoedenavn(valgtVaerdi, foedenavne[0].vaerdi);
     const udgave = udgaver.find((u) => u.sourceId === f.udgave);
     // valgtVaerdi sættes kun i en udgaves visning (vist ≠ valgt), så udgaven findes altid her
@@ -274,7 +277,11 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
       continue;
     }
     ud.push({ ...base, art, vaerdi: vist.value, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre, usikre: [],
-      ...(vist !== valgt && !erTomFaktaVaerdi(valgt.value) ? { valgtVaerdi: valgt.value } : {}) });
+      ...(vist !== valgt && !erTomFaktaVaerdi(valgt.value) && !faktaVaerdierEns(first.faktatype, valgt.value, vist.value)
+        // et valgt udsagn citeret til en anden DAA-udgave er den udgaves ord — det deles ikke ind i denne (Opus-review)
+        ? (valgt.rows.some((r) => r.source_id != null && udgaveMap.has(String(r.source_id)))
+          ? { valgtVaerdi: null } : { valgtVaerdi: valgt.value })
+        : {}) });
   }
   return ud;
 }
