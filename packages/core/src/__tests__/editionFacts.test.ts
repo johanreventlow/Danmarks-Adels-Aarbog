@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { PublicPersonFactRow } from '../personFacts';
+import { FAKTA_UDELADT, factValue, type PublicPersonFactRow } from '../personFacts';
 import { ENKELTVAERDI_TYPER, faktaVaerdierEns } from '../factEquality';
 import { erRelativDato } from '../relativeDates';
 import { fornavneFoerFoedenavn } from '../slaegtsnavn';
@@ -1258,5 +1258,77 @@ describe('byggUdgaveFakta: omtale under egen post (#541)', () => {
   it('store og små bogstaver skal være ens', () => {
     const v = vis([navn(E, 'anna'), navn(O, 'Anna komtesse af Lund')]);
     expect(linje(v, 'navn')).toHaveLength(2);
+  });
+
+  // ---- noter fra den anden udgave og invariant på rå rækker ----
+  const n39 = (pid: number, v: string) => r39({ person_id: pid, faktatype: 'navn', date_raw: null, vaerdi_tekst: v });
+  const begge = (navn39: string, omt39: string) => input([
+    navn(E, 'Marie Sophie'), navn(O, 'Marie Sophie komtesse af Lund'),
+    dato(E, 'fødsel', '3. maj 1801', '1801-05-03', '3. maj 1801 i Tønder'), dato(O, 'fødsel', '3. maj 1801', '1801-05-03'),
+    n39(600, navn39), n39(601, omt39),
+    r39({ person_id: 600, faktatype: 'fødsel', date_raw: '3 Maj 1801', date_min: '1801-05-03', date_max: '1801-05-03' }),
+    r39({ person_id: 601, faktatype: 'fødsel', date_raw: '3 Maj 1801', date_min: '1801-05-03', date_max: '1801-05-03' }),
+  ], { udgaveForPersonRaekke: { '500': '1', '600': '3' }, slaegtsnavn: 'Lund' });
+  // undækket navnevariant i 1939's omtale → indgår i invarianterne (✓-egenskab, »note eller kunI«, #541-invarianten)
+  const fx541 = fixture('#541: egen post + omtale i begge udgaver', begge('Marie Sophie', 'Marie Sophia Comtesse Lund'));
+  fixture('#541: dækket omtale i begge udgaver', begge('Marie Sophie', 'Marie Sophie Comtesse Lund'));
+
+  const navneNoter = (inp: UdgaveFaktaInput) => linje(byggUdgaveFakta(inp, '1'), 'navn').flatMap((l) => l.noter);
+  it('dækket omtale i den anden udgave giver ingen ekstra skriver-værdi', () => {
+    expect(navneNoter(begge('Marie Sophie', 'Marie Sophie Comtesse Lund'))).toEqual([{ art: 'enig', udgave: D39 }]);
+    expect(navneNoter(begge('Marie Sofie', 'Marie Sofie Comtesse Lund')))
+      .toEqual([{ art: 'skriver', udgave: D39, vaerdier: ['Marie Sofie'] }]);
+  });
+  it('udækket omtale i den anden udgave står i noten', () => {
+    const noter = navneNoter(fx541);
+    expect(noter).toHaveLength(1);
+    expect(noter[0]).toMatchObject({ art: 'skriver', vaerdier: ['Marie Sophie', 'Marie Sophia Comtesse Lund'] });
+  });
+  it('✓ kun ved ens hovedopslag', () => {
+    expect(navneNoter(begge('Marie Sophie', 'Marie Sophie Comtesse Lund'))[0].art).toBe('enig');
+    expect(navneNoter(begge('Marie Sofie', 'Marie Sophie Comtesse Lund'))[0].art).toBe('skriver');
+  });
+  it('fødslen står én gang og får ✓ fra 1939', () => {
+    const l = linje(byggUdgaveFakta(fx541, '1'), 'fødsel');
+    expect(l.map((x) => x.vaerdi)).toEqual(['3. maj 1801 i Tønder']);
+  });
+
+  // V1 (Opus-review 3): oraklet bygges af input-rækkerne, ikke af byggUdgaveFakta. Et omtalefaktum, der ikke står som
+  // linje, skal have hver af sine ikke-tomme værdier dækket af en række på egen post af samme type: ens, eller den ene
+  // står i den anden, og for datotyper samme date_min/date_max.
+  it('invariant #541: et skjult omtalefaktum er dækket af egen post (rå rækker)', () => {
+    let tjekket = 0;
+    for (const fx of FIXTURES) {
+      const raekkeUdgave = udgaveForRaekker(fx.input);
+      for (const u of fx.input.udgaver) {
+        const egne = Object.entries(fx.input.udgaveForPersonRaekke).filter(([, s]) => s === u.sourceId).map(([p]) => p);
+        if (egne.length !== 1) continue;
+        const viste = new Set(byggUdgaveFakta(fx.input, u.sourceId).linjer
+          .flatMap((l) => l.noegle.slice(l.noegle.indexOf(':') + 1).split('+')));
+        const omtaler = new Map<string, PublicPersonFactRow[]>();
+        for (const r of fx.input.rows) {
+          if (raekkeUdgave[String(r.person_id)] !== u.sourceId || String(r.person_id) === egne[0]) continue;
+          if (FAKTA_UDELADT.includes(r.faktatype)) continue;
+          omtaler.set(String(r.fact_id), [...(omtaler.get(String(r.fact_id)) ?? []), r]);
+        }
+        for (const [fid, rs] of omtaler) {
+          if (viste.has(fid)) continue;
+          for (const o of rs) {
+            const vo = factValue(o);
+            if (vo === '—') continue;
+            const daekket = fx.input.rows.some((e) => {
+              if (String(e.person_id) !== egne[0] || e.faktatype !== o.faktatype || e.conclusion_status === 'omstridt') return false;
+              const ve = factValue(e);
+              const tekst = faktaVaerdierEns(o.faktatype, ve, vo) || ve.includes(vo) || vo.includes(ve);
+              return tekst && (!['fødsel', 'dåb', 'død', 'begravelse'].includes(o.faktatype)
+                || (e.date_min === o.date_min && e.date_max === o.date_max));
+            });
+            expect(daekket, `${fx.navn}: skjult ${o.faktatype} »${vo}« i ${u.label}`).toBe(true);
+            tjekket++;
+          }
+        }
+      }
+    }
+    expect(tjekket).toBeGreaterThanOrEqual(4);
   });
 });
