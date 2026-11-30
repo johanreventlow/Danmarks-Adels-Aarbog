@@ -246,3 +246,50 @@ tomme. Typerne er faste:
 - `periode` er en streng eller `null`; `source` er et kilde-id.
 
 `grundlag` rummer sha256 af forslaget og af svarfilens bytes.
+
+# Fase 2: rolle og periode fra bogens parentes
+
+## Fase 2: kørsel
+
+```bash
+python3 -I tools/godser-471/fase2.py --db <prod-kopi> \
+  --ark <sti UDEN FOR repo'et>/471-fase2-ark.html --plan tools/godser-471/plan_fase2.forslag.json
+python3 -I tools/godser-471/fase2.py --flet <471-fase2-svar.json> --plan-ud tools/godser-471/plan_fase2.json
+```
+
+- Læser kun, som fase 1 (`default_transaction_read_only`, stop hvis `transaction_read_only` ≠ `on`); `--ark` i
+  repo'et afvises, før databasen læses. `kilde_hash` er fase 1's to md5-udtryk (estate + gods-relationer).
+- **Rækker:** person → gods-forhold med en gods-rolle (`ejer`, `medejer`, `panthaver`, `forpagter`, `lejer`), hvis
+  valgte påstand (afklaret konklusion) har præcis én citation, og citationen har en parentes. Godser med
+  `slags='ikke_gods'` er udenfor (#393).
+- **Persondata, fail-closed:** kun `SQL_RAEKKER` læser `person`, og kun som port: forholdet er med, når personen er
+  `levende IS FALSE`, `privat IS FALSE` og `NOT person_gruppe_skjult(...)`. Andre forhold tælles kun
+  (`udelukket_personfilter`): hverken navn, citat eller narrativ læses for dem. Person-id'et forlader aldrig
+  forespørgslen, og en test sikrer, at ingen anden forespørgsel rører `person`.
+- **Biografisætningen** kommer kun fra narrativer i personens egen `samme_som`-gruppe (sået fra de synlige forhold),
+  med `privat IS FALSE` og `person_daa_narrative_publication_allowed(n.id)` — samme port som anon-læsningen af
+  `narrative` (privat, offentlig person/gruppe, ikke staged, og i kontrakt v2 publiceringsloggen). Sætningen skal nævne
+  godset (bogens navneform før parentesen eller `estate.navn`); den med et af parentesens årstal og fra citatets
+  udgave foretrækkes. Ellers står der »ikke fundet«.
+- **Kort og kategorier** (`fase2_regler.py`): *Forslag* (entydig årsregel, ingen ejerformsord, forvalgt), *Enkle*
+  (intet årstal eller har allerede periode, intet ejerformsord: »ingen ændring« forvalgt) og *Skal afgøres* (alt
+  andet, intet forvalgt). Et citat med mere end én parentes er altid *Skal afgøres*.
+- **`nulstil_erhverv`** er alle person → gods-forhold med en gods-rolle og en erhvervelsesmåde — også uden for arket og
+  på `ikke_gods` (spec: »alle ejerforhold«). Kun id'er.
+- Udskriver optællingen: antal pr. kategori, periodegrund og foreslået rolle, udeladte (persondata, uden entydig
+  kilde, uden parentes) og `ikke_gods`.
+
+### Svar og fletning
+
+Svarfilen: `{"version":1,"kilde_hash":…,"plan_forslag_sha256":…,"svar":{"R123":{"periode":"1431–"|null|"uændret",
+"rolle":"panthaver"|"uændret"}}}`. Et kort med forvalg uden svar får forvalget. `--flet` skriver intet og afviser ved:
+forkert `kilde_hash` eller sha, ukendte poster, manglende svar på et kort uden forvalg, en rolle uden for de fem, en
+periode uden årstal eller med start efter slut (også med Unicode-minus og tocifret slutår), en tom periode (brug
+`null`), en `haendelse` på et forhold, der bliver `forpagter`/`lejer` (relationerne nævnes), og `--plan-ud` lig med
+forslags- eller svarfilen. En uændret periode tjekkes også, når rollen skiftes, for RPC'en tjekker den igen.
+
+`plan_fase2.json`: `version`, `kilde_db`, `kilde_hash`, `grundlag` (sha256 af forslaget og svarfilens bytes),
+`nulstil_erhverv` og `ret: [{relation, rolle, periode}]` — kun forhold, hvor rolle eller periode faktisk ændres
+(`red_ret_ejerforhold` afviser »uændret«); `periode` er den endelige tekst eller `null`.
+
+Tests (uden database): `/usr/bin/python3 -m pytest tools/godser-471/test_fase2.py`.
