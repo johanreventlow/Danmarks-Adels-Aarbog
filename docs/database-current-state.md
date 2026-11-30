@@ -529,6 +529,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 64. Samme person koblet til sin egen post (#542) og fødenavn rettet for 178 — DATA i prod (2026-11-30)
+
+**Grundlag:** projektejerens ja 30/11 efter prøve (DO-blok, der slutter med RAISE → rollback). Kørt via Supabase-MCP
+som redaktør: aktør = projektejerens redaktør-id fra ændringssæt 5893, `begin_change_set` med dækkende tekst. Ingen
+DDL, ingen backup (fortrydbart).
+
+- **Ændringssæt 5897** »Samlede Ludwig Ernst Adolph Detlev (V-121): 824 og 1673 koblet til egen post 417 (#542)«, 9
+  hændelser: `red_fjern_samme_som(1981)` (1673 → 824), `red_samme_som(824, 417)` og `red_samme_som(1673, 417)`.
+  Direkte kobling 824 → 417 afvises af invariant-triggeren (824 var kanonisk for 1673). Efter: 824, 1310 og 1673 →
+  417, én klynge med hans egen post som kanonisk. »Gift med« står én gang på prod-siden.
+- **Ændringssæt 5899** »Fødenavn rettet for 178: Reventlow …«, 3 hændelser: fact 12662 har nu valgt »Reventlow«. #521
+  havde givet ham »de Reventlou«, som er navnet, han blev adlet med (#537 variant A).
+- **Fortryd:** `red_fortryd_change_set(5897)` hhv. `red_fortryd_change_set(5899)`.
+- **Følge:** 417 har som 409 egen post og omtale i samme udgave. Visningen lægger omtalen ind under egen post (#541).
+
 ## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
 
 **Grundlag:** samme regel og skrivevej som afsnit 60 (`docs/runbooks/2026-11-28-titel-ud-af-navn.sql`). Person 852 var
