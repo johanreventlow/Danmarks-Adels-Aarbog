@@ -18,7 +18,7 @@ const model = {
 } as unknown as Model;
 const detail: PersonDetailData = {
   bio: 'Lang biografi, der ikke hører hjemme i panelet.', bioVersions: [], offices: [{ label: 'amtmand', period: '1530', rolle: 'amtmand' }],
-  estates: ['Rixdorf', 'Schönweide', 'Stocksee', 'Bramstedt', 'Neuhaus'].map((navn, i) => ({ id: `e${i}`, navn, personId: '60' })),
+  estates: ['Rixdorf', 'Schönweide', 'Stocksee', 'Bramstedt', 'Neuhaus'].map((navn, i) => ({ id: `e${i}`, navn, personId: '60', period: '' })),
   media: [], sources: [], facts: [], factsError: false, faktaInput: null,
 };
 const vis = (o: Partial<Parameters<typeof DetailPanel>[0]> = {}) => render(

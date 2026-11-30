@@ -753,6 +753,8 @@ BEGIN
     'public.red_relation_child_sheet_input(bigint)',
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
+    'public.red_ret_ejerforhold(bigint,text,text)',
+    'public.red_nulstil_erhvervelsesmaade(bigint[])',
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)',
     'public.red_preview_placement_memberships(bigint)',
     'public.red_promote_placement_memberships(bigint,text)',

@@ -54,3 +54,13 @@ export function godserPaaKortet<E extends { id: number | string; slags?: string 
   godsRelationer.forEach((r) => { if (r.rolle === 'sammenlagt_i') sammenlagt.set(String(r.subjekt_id), String(r.objekt_id)); });
   return estates.filter((e) => !erIkkeGods(e.slags) && !estateErSammenlagt(String(e.id), sammenlagt));
 }
+
+// Rollerne en person kan have over et gods (relation.rolle). Besiddelse = ejer, medejer og panthaver; forpagter og lejer
+// bruger blot godset og tæller ikke som besiddelse (#471 fase 2).
+export const GODS_ROLLER = ['ejer', 'medejer', 'panthaver', 'forpagter', 'lejer'] as const;
+export const BESIDDELSE_ROLLER: readonly string[] = ['ejer', 'medejer', 'panthaver'];
+
+// Besiddelsesreglen, fælles for web og mobil; ukendt rolle og NULL er ikke besiddelse.
+export function erBesiddelse(rolle: string | null | undefined): boolean {
+  return rolle != null && BESIDDELSE_ROLLER.includes(rolle.toLowerCase());
+}

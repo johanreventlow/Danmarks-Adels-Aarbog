@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — En ingifts pigenavn står for sig
+
+På personsiden stod en ingift kvindes navn som »Navn: Anna Hansen«, og pigenavnet blev skjult, fordi det allerede stod
+i navnet. Når bogen eller redaktøren har registreret fødenavnet, står der nu »Fornavne: Anna« og »Fødenavn: Hansen«.
+Står bogens navn med titel (»Anna komtesse Hansen«), tages fornavnene fra redaktørens rensede navn, og bogens tekst
+står lige under (»DAA 2018-20 skriver: Anna komtesse Hansen«).
+Navnet deles kun i den udgave, der selv har fødenavnet, og udgaverne sammenlignes stadig på hele navnet, så noterne
+»✓ også i …« og »… skriver: …« er uændrede. Uden registreret fødenavn er visningen som før. Ingen dataændring. Web og
+mobil (#537).
+
 ## 2026-11-29 — Godserne er ryddet op (fase 1)
 
 Slægtens besiddelser stod i 430 rækker, mange som dubletter af samme gods under forskellige stavemåder og med årstal i

@@ -71,6 +71,26 @@ describe('forside/kilder', () => {
     await expect(hentPersonerMedBilledeRaa(sb as never)).rejects.toBeTruthy();
   });
 
+  it('hentNaevntSubjekter: et gods tæller kun som besiddelse; embeder tæller som før (#471)', async () => {
+    const { hentNaevntSubjekter } = await import('../kilder');
+    const sb = klient({
+      relation: { data: [
+        { subjekt_id: 1, objekt_type: 'estate', rolle: 'forpagter' }, // kun forpagter: ikke nævnt
+        { subjekt_id: 2, objekt_type: 'estate', rolle: 'ejer' },
+        { subjekt_id: 3, objekt_type: 'organisation', rolle: 'Kammerherre' },
+        { subjekt_id: 4, objekt_type: 'estate', rolle: 'lejer' },
+        { subjekt_id: 5, objekt_type: 'estate', rolle: 'Panthaver' },
+        { subjekt_id: 6, objekt_type: 'estate', rolle: null },
+      ], error: null },
+      story: { data: [{ subjekt_id: 4 }], error: null },
+    });
+    const [rel, haend, story] = await hentNaevntSubjekter(sb as never, { rows: [{ subjekt_id: 1 }] } as never);
+    expect(rel.map((r) => r.subjekt_id)).toEqual([2, 3, 5]);
+    // en forpagter/lejer med andre spor (hændelse, historie) er stadig nævnt gennem dem
+    expect(haend.map((r) => r.subjekt_id)).toEqual([1]);
+    expect(story.map((r) => r.subjekt_id)).toEqual([4]);
+  });
+
   it('vaelgFeedBios udelader en kanonisk person med et fejlet alias', async () => {
     const { vaelgFeedBios } = await import('../vaelgBios');
     const row = (id: number, tekst: string) => ({ person_id: id, source_id: 1, source_year: 2018, record_order: 1, source_record_ref: 'r' + id, source_label: 'DAA', record_label: 'Post', narrative_text: tekst, citation_label: '', provenance_kind: 'source_record' });

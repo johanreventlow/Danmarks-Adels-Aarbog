@@ -3126,6 +3126,8 @@ DECLARE
     'public.red_relation_child_sheet_input(bigint)'::regprocedure,
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
+    'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
+    'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_preview_placement_memberships(bigint)'::regprocedure,
     'public.red_promote_placement_memberships(bigint,text)'::regprocedure,
@@ -14070,6 +14072,49 @@ EXCEPTION WHEN OTHERS THEN
   ELSE RAISE; END IF;
 END $verify_godser_fase1_rester$;
 -- END-VERIFY godser-fase1-rester
+
+-- BEGIN-VERIFY godser-fase2
+-- ===== Godsernes oprydning, fase 2 (#471): rollerne i vocab og red_ret_ejerforhold =====
+DO $verify_godser_fase2_roller$
+DECLARE v_fejl text := ''; k text; f regprocedure := to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)');
+BEGIN
+  FOREACH k IN ARRAY ARRAY['medejer','panthaver','forpagter','lejer'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'rolle' AND v.code = k) THEN
+      v_fejl := v_fejl || ' ' || k;
+    END IF;
+  END LOOP;
+  IF v_fejl <> '' THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — vocab rolle mangler:%', v_fejl; END IF;
+  IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — red_ret_ejerforhold(bigint,text,text) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
+     OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
+  END IF;
+  f := to_regprocedure('public.red_nulstil_erhvervelsesmaade(bigint[])');
+  IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — red_nulstil_erhvervelsesmaade(bigint[]) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
+     OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
+  END IF;
+  RAISE NOTICE 'OK: godser-fase2 — rollerne medejer, panthaver, forpagter og lejer står i vocab; red_ret_ejerforhold og red_nulstil_erhvervelsesmaade er DEFINER-RPC''er for authenticated';
+END $verify_godser_fase2_roller$;
+DO $verify_godser_fase2_paastand$
+DECLARE v_n bigint;
+BEGIN
+  -- Rolle og periode er en cache af den valgte påstand (invariant 4): en direkte ændring af relationen afslører sig her.
+  SELECT count(*) INTO v_n
+    FROM public.relation r
+    JOIN public.conclusion c ON c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'
+    JOIN public.assertion a ON a.id = c.valgt_assertion_id
+   WHERE r.subjekt_type = 'person' AND r.objekt_type = 'estate'
+     AND (r.rolle IS DISTINCT FROM a.vaerdi_tekst OR r.periode_raw IS DISTINCT FROM a.date_raw);
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % ejerforhold, hvor relationen ikke stemmer med den valgte påstand', v_n;
+  END IF;
+  RAISE NOTICE 'OK: godser-fase2 — rolle og periode på person → estate-relationer stemmer med den valgte påstand';
+END $verify_godser_fase2_paastand$;
+-- END-VERIFY godser-fase2
 -- BEGIN-VERIFY publiceringsgate-opslag
 -- ===== #422 vej 1: placement-viewene giver samme rækker som den gamle DISTINCT ON-form =====
 -- Referencen er den gamle definition ordret (db-migrations.sql, »CREATE OR REPLACE VIEW private.source_record_placement_current«

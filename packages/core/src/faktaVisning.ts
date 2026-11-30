@@ -1,7 +1,8 @@
 // Personens fakta med kilde — de rene dele af web's PersonFakta-komponent (web/src/components/PersonFakta.tsx),
 // flyttet til core (mobil-paritet, batch 7), så web og mobil bruger samme faktanavne, samme notetekst og samme
 // gruppering af »Kun i …«. Selve visningen (byggUdgaveFakta) bor i editionFacts.ts.
-import type { KunIUdgave, UdgaveNote } from './editionFacts';
+import type { KunIUdgave, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+import { faktaVaerdierEns } from './factEquality';
 
 const NAVN: Record<string, string> = {
   navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
@@ -9,16 +10,48 @@ const NAVN: Record<string, string> = {
   dødsårsag: 'Dødsårsag', begravelse: 'Begravet',
 };
 /**
- * Faktarækkens navn. Navne-faktummet hedder »Fornavne« kun for født i slægten (slægtsnavnet kommer fra linjen); for
- * ingifte rummer det også pigenavnet (»Anna Hansen«) og hedder »Navn« — også når det er ukendt (projektejeren 30/11).
+ * Faktarækkens navn. Navne-faktummet hedder »Fornavne« for født i slægten (slægtsnavnet kommer fra linjen) og for en
+ * ingift, hvis linje har udskilte fornavne (#537: fødenavnet står i sin egen række). Ellers rummer det også pigenavnet
+ * (»Anna Hansen«) og hedder »Navn« — også når det er ukendt (projektejeren 30/11).
  */
-export const faktaTypeNavn = (t: string, opts?: { foedtISlaegten?: boolean }): string =>
-  t === 'navn' && opts?.foedtISlaegten === true ? 'Fornavne' : NAVN[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
+export const faktaTypeNavn = (t: string, opts?: { foedtISlaegten?: boolean; fornavne?: boolean }): string =>
+  t === 'navn' && (opts?.foedtISlaegten === true || opts?.fornavne === true)
+    ? 'Fornavne' : NAVN[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
 
-export function udgaveNoteTekst(note: UdgaveNote): string {
-  return note.art === 'enig'
-    ? `✓ også i ${note.udgave.label}`
-    : `${note.udgave.label} skriver: ${note.vaerdier.join('; ')}`;
+/** Linjens viste tekst: de udskilte fornavne (#537), ellers værdien. */
+export const faktaLinjeVaerdi = (l: Pick<UdgaveFaktaLinje, 'vaerdi' | 'fornavne'>): string => l.fornavne ?? l.vaerdi;
+
+/**
+ * Notens tekst. Under en delt navne-linje (#537, `linje.fornavne`) får en anden udgaves værdi, der er lig fornavnene,
+ * »(uden fødenavn)« — ellers ligner »Fornavne: Anna« + »… skriver: Anna« en uenighed mellem ens tekster (projektejeren
+ * 30/11). Kun tekst: noten er stadig en uenighed om hele navnet.
+ */
+export function udgaveNoteTekst(note: UdgaveNote, linje?: Pick<UdgaveFaktaLinje, 'faktatype' | 'fornavne'>): string {
+  if (note.art === 'enig') return `✓ også i ${note.udgave.label}`;
+  const fornavne = linje?.fornavne;
+  const vaerdier = fornavne == null ? note.vaerdier
+    : note.vaerdier.map((v) => (faktaVaerdierEns(linje!.faktatype, v, fornavne) ? `${v} (uden fødenavn)` : v));
+  return `${note.udgave.label} skriver: ${vaerdier.join('; ')}`;
+}
+
+/**
+ * Bogens egen tekst ved siden af fornavne, der er taget fra redaktørens rensede navn (#537/#521: »Fornavne: Anna« +
+ * »DAA 2018-20 skriver: Anna komtesse Hansen«), så bogens ord aldrig forsvinder. null uden `bogensNavn`.
+ */
+export const bogensNavnTekst = (l: Pick<UdgaveFaktaLinje, 'bogensNavn'>): string | null =>
+  l.bogensNavn ? `${l.bogensNavn.udgave.label} skriver: ${l.bogensNavn.vaerdi}` : null;
+
+/**
+ * Født i slægten (projektejeren 30/11, #537 variant A): slægtsnavnet kommer fra linjen, aldrig fra et fødenavn. Derfor
+ * ingen Fødenavn-række (heller ikke under »Kun i …«) og ingen deling af navnet — #521 gav fejlagtigt 11 rækker født i
+ * slægten et fødenavn (fx navnet, en mand blev adlet med). Ren visning; returnerer en ny visning.
+ */
+export function visningForFoedtISlaegten(v: UdgaveFaktaVisning): UdgaveFaktaVisning {
+  return {
+    linjer: v.linjer.filter((l) => l.faktatype !== 'fødenavn')
+      .map(({ fornavne: _f, bogensNavn: _b, ...l }) => l),
+    kunI: v.kunI.filter((k) => k.faktatype !== 'fødenavn'),
+  };
 }
 
 // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).

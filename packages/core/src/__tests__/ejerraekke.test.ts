@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson } from '../index';
 import type { Model } from '../types';
-import { antalEjere, byggEjerraekke, periodeTekst } from '../ejerraekke';
+import { antalEjere, byggEjerraekke, periodeTekst, samlePrStartaar } from '../ejerraekke';
 
 const P = (id: string, name: string, born: number | null = null): AppPerson =>
   ({ id, name, born, died: null, years: born ? `* ${born}` : '', title: '', bio: '', privat: false, koen: null });
@@ -58,9 +58,81 @@ describe('samme person i flere udgaver (samme_som)', () => {
     const r = byggEjerraekke([
       { personId: 'k', periode: '(1783-†)' }, { personId: 'k', periode: '(1783‑†)' }, { personId: 'k', periode: '1783‑†' }, { personId: 'k', periode: '1783 -†' },
     ], m);
-    expect(r.raekker.map((x) => x.periode)).toEqual(['1783-†', '1783 -†']);
+    // »1783 -†« har en anden nøgle, men samme startår og samme indhold → én linje, den første (fase 2, valg B).
+    expect(r.raekker.map((x) => x.periode)).toEqual(['1783-†']);
   });
   it('antal ejere tæller kanoniske personer i modellen', () => {
     expect(antalEjere(['a1', 'a2', 'k', 'x', 'skjult'], m)).toBe(2);
+  });
+});
+
+describe('periodenøglen udvider kort slutår', () => {
+  const m = buildModel({ persons: [P('k', 'Christian Reventlow', 1650)], unions: [], parentChild: [] }) as unknown as Model;
+  it('»1712–38« og »1712-1738« er én række; visningen er den første', () => {
+    const r = byggEjerraekke([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1712-1738' }], m);
+    expect(r.raekker).toHaveLength(1);
+    expect(r.raekker[0].periode).toBe('1712–38');
+  });
+  it('»1712–38« og »1713-1738« er to rækker', () => {
+    const r = byggEjerraekke([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1713-1738' }], m);
+    expect(r.raekker).toHaveLength(2);
+  });
+});
+
+describe('samme ejerperiode fra to udgaver vises én gang (fase 2, valg B)', () => {
+  const m = buildModel({ persons: [P('k', 'Christian Reventlow', 1650), P('j', 'Johan Reventlow', 1660)], unions: [], parentChild: [] }) as unknown as Model;
+  const vist = (rel: { personId: string; periode: string }[]) => byggEjerraekke(rel, m).raekker.map((r) => `${r.personId}:${r.periode}`);
+  it('kun den mest fuldstændige linje vises: senest slutår, så †, så længst tekst', () => {
+    expect(vist([{ personId: 'k', periode: '1712-1744' }, { personId: 'k', periode: '1712' }])).toEqual(['k:1712-1744']);
+    expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'k', periode: '1708‑†' }])).toEqual(['k:1708‑†']);
+    expect(vist([{ personId: 'k', periode: '1755-†' }, { personId: 'k', periode: '1755–' }])).toEqual(['k:1755-†']);
+    expect(vist([{ personId: 'k', periode: '1802–1836' }, { personId: 'k', periode: '1802‑1811 medejer, 1816‑1836 eneejer' }]))
+      .toEqual(['k:1802‑1811 medejer, 1816‑1836 eneejer']);
+  });
+  it('et rent slutår lig den anden udgaves slutår er samme ejerperiode', () => {
+    expect(vist([{ personId: 'k', periode: '1628-1643' }, { personId: 'k', periode: '–1643' }])).toEqual(['k:1628-1643']);
+    expect(vist([{ personId: 'k', periode: '-1699' }, { personId: 'k', periode: '1694-1699' }])).toEqual(['k:1694-1699']);
+    expect(vist([{ personId: 'k', periode: '–1668' }, { personId: 'k', periode: '1628-†' }])).toHaveLength(2);
+  });
+  it('forskelligt startår eller forskellig ejer forbliver to linjer', () => {
+    expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'k', periode: '1815' }])).toHaveLength(2);
+    expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'j', periode: '1708-†' }])).toHaveLength(2);
+  });
+  it('samlePrStartaar bevarer perioder uden årstal og rækkefølgen', () => {
+    expect(samlePrStartaar(['1708', 'Strø S.', '1708-†', '1815'])).toEqual(['Strø S.', '1708-†', '1815']);
+  });
+  it('uenige slutår vises begge (Wittenberg: bogens to bud skjules ikke)', () => {
+    expect(vist([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1712-1744' }])).toEqual(['k:1712–38', 'k:1712-1744']);
+  });
+  it('et enkelt årstal og et rent slutår deler intet anker', () => {
+    expect(samlePrStartaar(['–1643', '1643'])).toEqual(['–1643', '1643']);
+  });
+  it('tre linjer: den åbne skjules, de to uenige vises — uanset rækkefølge, og ens på gods- og personsiden', () => {
+    for (const rel of [['1708', '1708-1750', '1708-1720'], ['1708-1720', '1708', '1708-1750'], ['1708-1750', '1708-1720', '1708']]) {
+      expect(vist(rel.map((periode) => ({ personId: 'k', periode }))).sort()).toEqual(['k:1708-1720', 'k:1708-1750']);
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1708-1720', '1708-1750']);
+    }
+    for (const rel of [['–1643', '1628-1643', '1628-1700'], ['1628-1700', '1628-1643', '–1643']]) {
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1628-1643', '1628-1700']);
+      expect(vist(rel.map((periode) => ({ personId: 'k', periode }))).sort()).toEqual(['k:1628-1643', 'k:1628-1700']);
+    }
+  });
+  it('en skjult linje skjuler ikke andre; uenige startår vises begge i alle rækkefølger', () => {
+    const perm = (xs: string[]): string[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perm([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r]));
+    for (const rel of perm(['1620-1643 eneejer', '–1643 solgt', '1628-1643'])) {
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1620-1643 eneejer', '1628-1643']);
+    }
+    for (const rel of perm(['1620-1643', '–1643 abcd', '1628-1643'])) {
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1620-1643', '1628-1643']);
+    }
+  });
+  it('en periode med startår slår et rent slutår med mere tekst', () => {
+    expect(samlePrStartaar(['–1643, købt af kronen', '1628-1643'])).toEqual(['1628-1643']);
+  });
+  it('usikre cifre læses som i resten af appen (»171(2?)« = 1712)', () => {
+    expect(samlePrStartaar(['171(2?)', '1712-1740'])).toEqual(['1712-1740']);
+  });
+  it('parentes om et rent slutår ændrer intet', () => {
+    expect(samlePrStartaar(['(–1643)', '1628-1643'])).toEqual(['1628-1643']);
   });
 });

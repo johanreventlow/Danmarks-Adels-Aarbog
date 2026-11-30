@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ESTATE_SLAGS, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateErSammenlagt, estateKanonisk, godserPaaKortet } from '../estates';
+import { BESIDDELSE_ROLLER, ESTATE_SLAGS, GODS_ROLLER, erBesiddelse, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateErSammenlagt, estateKanonisk, godserPaaKortet } from '../estates';
 
 describe('estates', () => {
   it('ESTATE_SLAGS er præcis de fem koder', () => {
@@ -60,5 +60,18 @@ describe('estates', () => {
     const estates = [{ id: 5, slags: 'gård' }, { id: 405, slags: null }];
     const kreds = [{ subjekt_id: 405, objekt_id: 5, rolle: 'sammenlagt_i' }, { subjekt_id: 5, objekt_id: 405, rolle: 'sammenlagt_i' }];
     expect(godserPaaKortet(estates, kreds).map((e) => e.id)).toEqual([5, 405]);
+  });
+});
+
+describe('besiddelsesreglen', () => {
+  it('GODS_ROLLER og BESIDDELSE_ROLLER har de aftalte værdier', () => {
+    expect([...GODS_ROLLER]).toEqual(['ejer', 'medejer', 'panthaver', 'forpagter', 'lejer']);
+    expect([...BESIDDELSE_ROLLER]).toEqual(['ejer', 'medejer', 'panthaver']);
+  });
+  it('ejer, medejer og panthaver er besiddelse (uanset versaler)', () => {
+    expect(erBesiddelse('ejer') && erBesiddelse('Medejer') && erBesiddelse('panthaver')).toBe(true);
+  });
+  it('forpagter, lejer, NULL og fremmede roller er det ikke', () => {
+    expect(erBesiddelse('forpagter') || erBesiddelse('lejer') || erBesiddelse(null) || erBesiddelse(undefined) || erBesiddelse('afbildet')).toBe(false);
   });
 });

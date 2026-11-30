@@ -79,7 +79,7 @@ export * from './b6Note';
 export * from './bogensOrden';
 export * from './kunIAeldreUdgave';
 export * from './personNavn';
-export { slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from './slaegtsnavn';
+export { fornavneFoerFoedenavn, sammeSlaegtsnavn, slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from './slaegtsnavn';
 export { ADELS_TITLER, ADELS_RANG, adelsRang, erAdelsTitel, feminiserTitel } from './adelsTitler';
 export { adelsnavnForLinjer, byggLinjeAdelsnavne, formelNavneform, lineageIdAfNoegle, personensAdelsnavn } from './adelsnavn';
 export type { LinjeAdelsnavne } from './adelsnavn';
@@ -107,6 +107,7 @@ export * from './statuslinje';
 export { hofTitel } from './titelAlgoritme';
 // Besiddelsens ejerrække og ejertal — flyttet fra web/src/data (mobil-paritet, bid 9).
 export * from './ejerraekke';
+export * from './personGodser';
 // Søgningens match, levetid, filtre og stavemåder — flyttet fra web/src/data/soeg.ts (mobil-paritet, bid 9).
 export * from './soeg';
 export * from './stamtraeFokus';

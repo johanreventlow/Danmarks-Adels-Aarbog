@@ -49,6 +49,28 @@ describe('ejerrækken fra opstartens relationer', () => {
   });
 });
 
+describe('besiddelsesreglen i buildAux (#471 fase 2)', () => {
+  const aux = buildAux({
+    sources: [], estates: [{ id: 1, navn: 'Ejergods', slags: null }, { id: 2, navn: 'Forpagtergods', slags: null }, { id: 3, navn: 'Pantegods', slags: null }] as never,
+    orgs: [], media: [], arms: [],
+    relations: [
+      { subjekt_type: 'person', subjekt_id: 'k', objekt_type: 'estate', objekt_id: 1, rolle: 'ejer', periode_raw: '(1600-1620)' },
+      { subjekt_type: 'person', subjekt_id: 'k', objekt_type: 'estate', objekt_id: 2, rolle: 'forpagter', periode_raw: '(1650-1660)' },
+      { subjekt_type: 'person', subjekt_id: 'k', objekt_type: 'estate', objekt_id: 3, rolle: 'Panthaver', periode_raw: null },
+      { subjekt_type: 'person', subjekt_id: 'k', objekt_type: 'estate', objekt_id: 3, rolle: null, periode_raw: null },
+    ] as never,
+  }, {});
+
+  test('kun ejer, medejer og panthaver er besiddelser; forpagter og NULL er ikke', () => {
+    expect(aux.estatesBy['k'].map((e) => e.id)).toEqual(['1', '3']);
+  });
+  test('ejerrækken tager samme roller; forpagtergodset har ingen ejere', () => {
+    expect(aux.ownersByEstate['2']).toBeUndefined();
+    expect(aux.ownersByEstate['3']).toHaveLength(1);
+    expect(ejerTekst((aux.ownersByEstate['2'] ?? []).length)).toBe('Ingen ejere registreret');
+  });
+});
+
 type Svar = { data: unknown; error: { message: string } | null };
 function falskKlient(narr: Svar, place: Svar) {
   const kald: string[] = [];

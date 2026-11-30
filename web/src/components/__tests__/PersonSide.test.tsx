@@ -83,10 +83,10 @@ const detalje = (o: Partial<PersonDetailData> = {}): PersonDetailData => ({
   bio: BIO_V1.narrativeText, offices: [], media: [], sources: [], facts: [], factsError: false,
   bioVersions: [BIO_III58, BIO_V1, BIO_1939],
   estates: [
-    { id: 'e1', navn: 'Clausholm', personId: '392' },
-    { id: 'e1', navn: 'Clausholm', personId: '255' },
-    { id: 'e2', navn: 'Frijsenborg', personId: '1198' },
-    { id: 'e3', navn: 'Uden fakta-række', personId: '777' },
+    { id: 'e1', navn: 'Clausholm', personId: '392', period: '1712–38' },
+    { id: 'e1', navn: 'Clausholm', personId: '255', period: '1755–' },
+    { id: 'e2', navn: 'Frijsenborg', personId: '1198', period: '' },
+    { id: 'e3', navn: 'Uden fakta-række', personId: '777', period: '' },
   ],
   faktaInput: faktaInput([...ROWS_18, ...ROWS_39]),
   ...o,
@@ -183,6 +183,12 @@ describe('PersonSide', () => {
     expect(screen.getByText(/Greve, f\. 21 April 1644/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Frijsenborg' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Clausholm' })).toBeNull();
+  });
+
+  it('besiddelser viser perioderne ved navnet, samlet pr. gods (to udgaver, to perioder)', () => {
+    render(<PersonSide {...props()} />);
+    // 2018-20: 392 og 255 er foldet; samme gods, to perioder → én linje med begge.
+    expect(screen.getByText('1712–38, 1755–')).toBeTruthy();
   });
 
   it('»Kilde i Aarbogen« viser to ens linjer (samme værk + ref) for en foldet person én gang (M-6)', () => {
