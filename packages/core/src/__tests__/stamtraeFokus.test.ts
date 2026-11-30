@@ -2,7 +2,16 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson, type Db } from '../index';
 import type { Model } from '../types';
-import { linjernesStamfaedre, linjernesYngste, noterSenestSet, parseSenestSet, slaegtensStamfader, synligeSenestSet, vaelgStartFokus } from '../stamtraeFokus';
+import { linjernesStamfaedre, linjernesYngste, noterSenestSet, parseSenestSet, slaegtensStamfader, synligeSenestSet, vaelgStartFokus, visCentrer } from '../stamtraeFokus';
+
+describe('visCentrer (#532: samme regel på web og mobil)', () => {
+  it('kun på kortet i fokus, og kun når det ikke allerede er midten', () => {
+    expect(visCentrer('a', 'a', 'm')).toBe(true);
+    expect(visCentrer('a', 'a', 'a')).toBe(false); // fokus er midten: intet at centrere
+    expect(visCentrer('b', 'a', 'm')).toBe(false); // valgt kort på stien, men ikke i fokus
+    expect(visCentrer('a', null, 'm')).toBe(false);
+  });
+});
 
 const P = (id: string, name: string): AppPerson =>
   ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false, koen: null });
