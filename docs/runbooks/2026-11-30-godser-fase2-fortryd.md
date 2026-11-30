@@ -43,6 +43,41 @@ IDS=$(Rscript -e 'cat(jsonlite::read_json(commandArgs(TRUE)[1])$saet_array)' "$L
 wc -l < ~/.private/godser-471/fase2-fortryd-ids.txt   # = antal nulstillingssæt + antal rækkesæt
 ```
 
+### Nødvej: loggen er tabt
+
+Brug kun denne vej, hvis logfilen er væk. Sættene kan så findes i `change_set` (kun læsning, som ejer-rollen), med
+kørslens konsoludskrift som facit. Konsollen viser:
+
+- `Ændringssæt: nulstil … · ret …`, altså id'erne;
+- `Fortryd i denne rækkefølge …`;
+- antallet af rettede rækker og nulstillingsbidder (»Kontrol: … rettet«, »… nulstillet i … bidder«).
+
+Hele kørslen er én transaktion, så alle dens sæt har samme `created_at` (transaktionens starttid). Tidsvinduet tages
+fra kørslens dato og klokkeslæt i `database-current-state.md` §64 eller i terminalen, med et par minutters luft:
+
+```sql
+SELECT cs.id, cs.operation, cs.created_at, cs.actor_navn, cs.summary
+  FROM change_set cs
+ WHERE cs.operation IN ('red_ret_ejerforhold','red_nulstil_erhvervelsesmaade')
+   AND cs.created_at BETWEEN :'fra'::timestamptz AND :'til'::timestamptz
+   AND cs.reverterer_id IS NULL
+   AND NOT EXISTS (SELECT 1 FROM change_set f WHERE f.reverterer_id = cs.id)   -- ikke allerede fortrudt
+ ORDER BY cs.id;
+```
+
+(`psql -v fra='…' -v til='…' …`.) Tjek resultatet, før noget fortrydes:
+
+- Alle sæt skal have **samme `created_at`**. Ellers er der kommet sæt med fra en anden transaktion i vinduet, typisk en
+  redaktørs rettelse. De skal ud af listen.
+- Antallet af `red_nulstil_erhvervelsesmaade` skal være konsollens antal bidder.
+- Antallet af `red_ret_ejerforhold` skal være konsollens antal rettede rækker, og antallet skal passe med `ret` i
+  `plan_fase2.json`.
+- Id'erne skal være konsollens, hvis udskriften findes.
+
+Passer noget ikke, så stop og spørg projektejeren; fortryd ikke på et gæt. Passer det, skrives listen i
+fortrydelsesrækkefølgen til `fase2-fortryd-ids.txt`: `red_ret_ejerforhold` med faldende id, derefter
+`red_nulstil_erhvervelsesmaade` med faldende id. `IDS` sættes som `{id,id,…}`, og resten af runbooken følges uændret.
+
 ## Før
 
 1. **Sættene er netop kørslens.** Alle id'er i listen skal findes med en af de to operationer:
