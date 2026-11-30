@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, erIkkeGods, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -94,7 +94,8 @@ type RawEstateRel = { subjekt_id: number; objekt_id: number; rolle: string | nul
 export type HoererUnder = { gaard: string; majorat: string; periode: string };
 export type EstatesData = {
   estates: EstateItem[];
-  // sammenlagt gods → det gods, det blev lagt ind i (alle id'er som tekst). Sammenlagte rækker står ikke i `estates`.
+  // sammenlagt gods → det gods, det blev lagt ind i (alle id'er som tekst). Sammenlagte rækker står ikke i `estates`;
+  // en kreds er ingen sammenlægning (estateKanonisk i @daa/core, samme regel som mobilen).
   sammenlagt: Map<string, string>;
   hoererUnder: HoererUnder[];
   // Rækker markeret »ikke et gods« (bogen nævner intet gods): skjult fra lister, søgning, feed og kort, men direkte
@@ -132,7 +133,7 @@ export async function fetchEstates(): Promise<EstatesData> {
     hoererUnder.push({ gaard, majorat, periode: r.periode_raw ?? '' });
   });
   const alle = estates
-    .filter((e) => !sammenlagt.has(String(e.id)))
+    .filter((e) => !estateErSammenlagt(String(e.id), sammenlagt))
     .map((e) => ({ id: String(e.id), navn: e.navn ?? '(uden navn)', slags: e.slags ?? '', ownerCount: ejere[String(e.id)]?.size ?? 0, ejerIds: [...(ejere[String(e.id)] ?? [])] }))
     .sort((a, b) => b.ownerCount - a.ownerCount || a.navn.localeCompare(b.navn, 'da'));
   return { estates: alle.filter((e) => !erIkkeGods(e.slags)), sammenlagt, hoererUnder, ikkeGods: alle.filter((e) => erIkkeGods(e.slags)) };

@@ -127,11 +127,8 @@ export function buildAux(
   (godsRelationer || []).forEach((r) => {
     if (r.rolle === 'sammenlagt_i' && r.subjekt_type === 'estate' && r.objekt_type === 'estate') sammenlagt.set(String(r.subjekt_id), String(r.objekt_id));
   });
-  // Som web: en sammenlægning, der danner kreds, er ingen sammenlægning — rækken forbliver sig selv.
-  const kanon = (id: string): string => {
-    const k = estateKanonisk(id, sammenlagt);
-    return sammenlagt.has(k) ? id : k;
-  };
+  // En sammenlægning, der danner kreds, er ingen sammenlægning — rækken forbliver sig selv (estateKanonisk, som web).
+  const kanon = (id: string): string => estateKanonisk(id, sammenlagt);
   const erSammenlagt = (id: string) => kanon(id) !== id;
   const hoererUnderRaa: { gaard: string; majorat: string; periode: string }[] = [];
   const set = new Set<string>();

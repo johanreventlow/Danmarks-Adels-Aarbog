@@ -661,8 +661,11 @@ BEGIN
   END IF;
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_sammenlaeg_estate(%s, %s)', mf, t2),
     '23514', 'ESTATE_HOERER_UNDER_ART', 'sammenlægning af et majorat med gårde ind i en gård');
+  -- En hører_under direkte mellem de to afvises før noget flyttes, med sin egen kode (#529), i begge retninger.
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_sammenlaeg_estate(%s, %s)', mf, g),
-    '23514', 'ESTATE_RELATION_SELV', 'sammenlægning af et majorat ind i en af sine egne gårde');
+    '23514', 'ESTATE_HOERER_UNDER_INDBYRDES', 'sammenlægning af et majorat ind i en af sine egne gårde');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_sammenlaeg_estate(%s, %s)', g, mf),
+    '23514', 'ESTATE_HOERER_UNDER_INDBYRDES', 'sammenlægning af en gård ind i sit eget majorat');
   IF pg_temp.g471_snap(ARRAY[mf,mt,g]) IS DISTINCT FROM v_foer THEN
     RAISE EXCEPTION 'GODSER_T4: en afvist sammenlægning (forkert art) efterlod ændringer';
   END IF;
@@ -1262,6 +1265,65 @@ BEGIN
   END IF;
 END
 $t4b$;
+
+-- ---------- 8. Koblingsvagten uden for relation (trg_estate_kobling_vagt, #529) ----------
+-- Narrativ, faktum, note, beskrivelse, fortælling og hændelse kan ikke kobles til en sammenlagt række (INSERT eller
+-- UPDATE af ende-kolonnerne); til den overlevende og væk fra den sammenlagte er tilladt. En tekstomtale (også fra et link
+-- i en narrativ eller note) flyttes til den overlevende. Samtidigheden bevises med dblink i test-godser-samtidighed.sql.
+DO $t8$
+DECLARE x bigint; y bigint; p bigint; nar bigint; nar_y bigint; fa bigint; nt bigint; v_maal bigint; k text;
+  v_red uuid := '11000000-0000-0000-0000-00000000ca03';
+BEGIN
+  INSERT INTO public.estate(navn, slags) VALUES ('__t8_dublet__', 'gård') RETURNING id INTO x;
+  INSERT INTO public.estate(navn, slags) VALUES ('__t8_overlevende__', 'gård') RETURNING id INTO y;
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('person',p,'__t8_bærer__') RETURNING id INTO nar;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',x,'estate',y,'sammenlagt_i');
+
+  FOREACH k IN ARRAY ARRAY['narrative','fact','note','entity_description','story','haendelse'] LOOP
+    PERFORM pg_temp.g471_afvist(CASE k
+      WHEN 'narrative' THEN format($s$INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('estate',%s,'__t8__')$s$, x)
+      WHEN 'fact' THEN format($s$INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('estate',%s,'opført')$s$, x)
+      WHEN 'note' THEN format($s$INSERT INTO public.note(target_type,target_id,indhold) VALUES ('estate',%s,'__t8__')$s$, x)
+      WHEN 'entity_description' THEN format($s$INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('estate',%s,'overview','__t8__')$s$, x)
+      WHEN 'story' THEN format($s$INSERT INTO public.story(subjekt_type,subjekt_id,tekst,skabt_af) VALUES ('estate',%s,'__t8__',%L)$s$, x, v_red)
+      WHEN 'haendelse' THEN format($s$INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul) VALUES ('estate',%s,%s,'__t8__','brændte')$s$, x, nar)
+    END, 'ESTATE_ER_SAMMENLAGT', 'en ny ' || k || ' på en sammenlagt række');
+  END LOOP;
+  -- En tekstomtale af den sammenlagte række flyttes til den overlevende (direkte indsat og fra et link i en narrativ og
+  -- en note). Teksten bevares ordret; to links til hhv. dublet og overlevende bliver én omtale.
+  INSERT INTO public.text_mention(kilde_type,kilde_id,maal_type,maal_id) VALUES ('narrative',nar,'estate',x) RETURNING maal_id INTO v_maal;
+  IF v_maal IS DISTINCT FROM y THEN RAISE EXCEPTION 'GODSER_T8: en indsat tekstomtale af dubletten pegede på % (forventet %)', v_maal, y; END IF;
+  DELETE FROM public.text_mention WHERE kilde_type = 'narrative' AND kilde_id = nar;
+  UPDATE public.narrative SET tekst = format('Se [[estate:%s|dubletten]] og [[estate:%s|den overlevende]].', x, y) WHERE id = nar;
+  IF (SELECT tekst FROM public.narrative WHERE id = nar) NOT LIKE format('%%[[estate:%s|dubletten]]%%', x)
+     OR (SELECT string_agg(maal_type || ':' || maal_id, ',') FROM public.text_mention WHERE kilde_type = 'narrative' AND kilde_id = nar)
+        IS DISTINCT FROM 'estate:' || y THEN
+    RAISE EXCEPTION 'GODSER_T8: linkene i narrativen gav ikke præcis én omtale af den overlevende (teksten uændret)';
+  END IF;
+  INSERT INTO public.note(target_type,target_id,indhold) VALUES ('person',p,format('[[estate:%s|godset]]', x)) RETURNING id INTO nt;
+  IF (SELECT string_agg(maal_type || ':' || maal_id, ',') FROM public.text_mention WHERE kilde_type = 'note' AND kilde_id = nt)
+     IS DISTINCT FROM 'estate:' || y THEN
+    RAISE EXCEPTION 'GODSER_T8: linket i noten blev ikke til en omtale af den overlevende';
+  END IF;
+  -- At flytte en omtale over på den sammenlagte række ender også på den overlevende.
+  UPDATE public.text_mention SET maal_id = x WHERE kilde_type = 'note' AND kilde_id = nt RETURNING maal_id INTO v_maal;
+  IF v_maal IS DISTINCT FROM y THEN RAISE EXCEPTION 'GODSER_T8: en omtale flyttet over på dubletten pegede på %', v_maal; END IF;
+
+  -- Den overlevende tager gerne imod alle syv.
+  INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('estate',y,'__t8__') RETURNING id INTO nar_y;
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('estate',y,'opført') RETURNING id INTO fa;
+  INSERT INTO public.note(target_type,target_id,indhold) VALUES ('estate',y,'__t8__');
+  INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('estate',y,'overview','__t8__');
+  INSERT INTO public.story(subjekt_type,subjekt_id,tekst,skabt_af) VALUES ('estate',y,'__t8__',v_red);
+  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul) VALUES ('estate',y,nar,'__t8__','brændte');
+
+  -- At flytte en kobling over på den sammenlagte række afvises; tilbage igen og andre kolonner er tilladt.
+  PERFORM pg_temp.g471_afvist(format('UPDATE public.fact SET subjekt_id = %s WHERE id = %s', x, fa),
+    'ESTATE_ER_SAMMENLAGT', 'et faktum flyttet over på en sammenlagt række');
+  UPDATE public.fact SET faktatype = 'nedrevet' WHERE id = fa;
+END
+$t8$;
 
 -- NY AFSNIT TILFØJES HER (før OK-linjen).
 ROLLBACK;
