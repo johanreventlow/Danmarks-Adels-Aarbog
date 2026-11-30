@@ -322,6 +322,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-review37-c5-kaldere.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-review37-y1-udsnit.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-person-source-coordinates.sql
+          # #422: placement-viewenes semantik og plan-form med testdata (verify-enheden ser kun en tom base her).
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-publiceringsgate-opslag.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-paastand-rettelse.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
           bash tests/sql/test-150-ceremoni.sh ci150_ceremoni
