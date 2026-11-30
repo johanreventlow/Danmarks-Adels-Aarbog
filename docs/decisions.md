@@ -22,6 +22,9 @@ punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to 
 - **Ændrer 2026-11-26, fase 2b »erhvervelsesmaade … sættes kun, hvor bogen siger det«:** den hardkodede »født/arvet«
   nulstilles til ukendt på alle ejerforhold og sættes ikke ud fra parentesen — hændelserne står i biografien, og ingen app
   viser feltet. Ingen evidens går tabt: værdien blev sat af importen, ikke af bogen.
+- **Ændrer 2026-11-26, fase 2 »… eller godset (sted, andet navn)«:** sted og andet navn i parentesen (»Strø S.«,
+  »senere Ditlevslyst«) flyttes til fase 3 sammen med navneformerne; indtil da står de kun i citatet.
+- Spec: `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`.
 
 ## BESLUTTET: titlen tages ud af navnet (2026-11-28)
 
