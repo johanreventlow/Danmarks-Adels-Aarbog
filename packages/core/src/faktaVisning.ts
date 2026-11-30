@@ -4,11 +4,16 @@
 import type { KunIUdgave, UdgaveNote } from './editionFacts';
 
 const NAVN: Record<string, string> = {
-  navn: 'Fornavne', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
+  navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
   adling: 'Adlet', floruit: 'Nævnt', klosterindgang: 'Klosterindgang', overhoved: 'Overhoved', død: 'Død',
   dødsårsag: 'Dødsårsag', begravelse: 'Begravet',
 };
-export const faktaTypeNavn = (t: string) => NAVN[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
+/**
+ * Faktarækkens navn. Navne-faktummet hedder »Fornavne« kun for født i slægten (slægtsnavnet kommer fra linjen); for
+ * ingifte rummer det også pigenavnet (»Anna Hansen«) og hedder »Navn« — også når det er ukendt (projektejeren 30/11).
+ */
+export const faktaTypeNavn = (t: string, opts?: { foedtISlaegten?: boolean }): string =>
+  t === 'navn' && opts?.foedtISlaegten === true ? 'Fornavne' : NAVN[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
 
 export function udgaveNoteTekst(note: UdgaveNote): string {
   return note.art === 'enig'

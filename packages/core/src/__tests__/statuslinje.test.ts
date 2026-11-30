@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel } from '../buildModel';
 import { lineageContextKey } from '../lineage';
-import { byggStatuslinje, egenAdelstitel, traeTitel } from '../statuslinje';
+import { byggStatuslinje, egenAdelstitel, foedtISlaegten, traeTitel } from '../statuslinje';
 import type { AppPerson, Koen, Lineage, Model } from '../types';
 
 const k = (lineageId: string) => lineageContextKey({ slaegtId: '1', lineageId });
@@ -84,6 +84,15 @@ const m: Model = {
   foedenavne: { rigsE: 'von Probstein', grevindeT: 'Testrup', rigsgreveP: 'von Probstein', fodtFriherreinde: 'Prøvehus' },
   skilsmisser: {},
 };
+
+describe('foedtISlaegten', () => {
+  it('sand for personer i en slægtslinje, falsk for ingifte og tekniske linjer', () => {
+    expect(foedtISlaegten(m, 'datter')).toBe(true);
+    expect(foedtISlaegten(m, 'grevindeT')).toBe(false);
+    expect(foedtISlaegten(m, 'mandUdenLinje')).toBe(false);
+    expect(foedtISlaegten(m, 'findesIkke')).toBe(false);
+  });
+});
 
 describe('byggStatuslinje', () => {
   it('hof-del + egen titel + linjens adelsnavn', () => {

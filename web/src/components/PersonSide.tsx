@@ -22,7 +22,7 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
-import { bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, lifeJourney, parSkilsmisse, vielsePraecision, type UdgaveChip } from '@daa/core';
+import { bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, vielsePraecision, type UdgaveChip } from '@daa/core';
 import { hentVielsesDatoer } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { PersonFakta } from './PersonFakta';
@@ -216,7 +216,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             <>
               {/* Fakta med kilde (6e-1) på medlemslagets fakta-plads. */}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
-                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} /></div>
+                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} /></div>
               )}
               <Sektion titel="Biografi" vis={henter || v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
                 {henter ? <Henter /> : v.bioText ? (

@@ -31,6 +31,15 @@ const visning: UdgaveFaktaVisning = {
 const tom: UdgaveFaktaVisning = { linjer: [], kunI: [] };
 
 describe('PersonFakta', () => {
+  // Projektejeren 30/11: en ingifts navn rummer også pigenavnet, så rækken hedder kun »Fornavne« for født i slægten.
+  it('navne-rækken hedder »Fornavne« for født i slægten, ellers »Navn«', () => {
+    const v: UdgaveFaktaVisning = { linjer: [linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna Hansen' })], kunI: [] };
+    const { rerender } = render(<PersonFakta visning={v} error={false} />);
+    expect(screen.getByText('Navn')).toBeTruthy();
+    expect(screen.queryByText('Fornavne')).toBeNull();
+    rerender(<PersonFakta visning={v} error={false} foedtISlaegten />);
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+  });
   // 2026-11-19: kilden står ikke under hvert faktum; »Kilde i Aarbogen« nederst på personsiden er nok.
   it('viser overskrift og værdier uden kildelinje pr. faktum og uden arbejdsgangsmærker', () => {
     const { container } = render(<PersonFakta visning={visning} error={false} />);
