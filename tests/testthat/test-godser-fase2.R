@@ -233,8 +233,15 @@ test_that("dobbeltlinjer: par (ejer, gods) med 2+ synlige linjer efter byggEjerr
 
 test_that("dobbeltlinjer: samme ejer og samme startår er én synlig linje (appens samlePrStartaar, valg B)", {
   p <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "9", "9"), c("1", "2", "3", "4"),
-                            c("1712–38", "1712-1744", "1708", "1708-†")))
+                            c("1712", "1712-1744", "1708", "1708-†")))
   expect_identical(nrow(p), 0L)
+  # uenige slutår (Wittenberg) er to linjer; tre linjer: den åbne skjules, de to uenige står — som appen
+  w <- dobbeltlinje_par(lin(c("1", "1"), c("5", "5"), c("20", "2503"), c("1712-1744", "1712–38")))
+  expect_identical(w$linjer, 2L)
+  for (ord in list(c("1708", "1708-1750", "1708-1720"), c("1708-1720", "1708", "1708-1750"))) {
+    t3 <- dobbeltlinje_par(lin(c("1", "1", "1"), c("9", "9", "9"), c("1", "2", "3"), ord))
+    expect_identical(t3$linjer, 2L)
+  }
   q <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "9", "9"), c("1", "2", "3", "4"),
                             c("1628-1643", "–1643", "1628-†", "–1668")))
   expect_identical(q$par, "2|9")

@@ -83,7 +83,7 @@ describe('samme ejer og samme startår fra to udgaver (fase 2, valg B)', () => {
   const m = buildModel({ persons: [P('k', 'Christian Reventlow', 1650), P('j', 'Johan Reventlow', 1660)], unions: [], parentChild: [] }) as unknown as Model;
   const vist = (rel: { personId: string; periode: string }[]) => byggEjerraekke(rel, m).raekker.map((r) => `${r.personId}:${r.periode}`);
   it('kun den mest fuldstændige linje vises: senest slutår, så †, så længst tekst', () => {
-    expect(vist([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1712-1744' }])).toEqual(['k:1712-1744']);
+    expect(vist([{ personId: 'k', periode: '1712-1744' }, { personId: 'k', periode: '1712' }])).toEqual(['k:1712-1744']);
     expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'k', periode: '1708‑†' }])).toEqual(['k:1708‑†']);
     expect(vist([{ personId: 'k', periode: '1755-†' }, { personId: 'k', periode: '1755–' }])).toEqual(['k:1755-†']);
     expect(vist([{ personId: 'k', periode: '1802–1836' }, { personId: 'k', periode: '1802‑1811 medejer, 1816‑1836 eneejer' }]))
@@ -99,6 +99,25 @@ describe('samme ejer og samme startår fra to udgaver (fase 2, valg B)', () => {
     expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'j', periode: '1708-†' }])).toHaveLength(2);
   });
   it('samlePrStartaar bevarer perioder uden årstal og rækkefølgen', () => {
-    expect(samlePrStartaar(['1708', 'Strø S.', '1708-†', '1815'])).toEqual(['1708-†', 'Strø S.', '1815']);
+    expect(samlePrStartaar(['1708', 'Strø S.', '1708-†', '1815'])).toEqual(['Strø S.', '1708-†', '1815']);
+  });
+  it('uenige slutår vises begge (Wittenberg: bogens to bud skjules ikke)', () => {
+    expect(vist([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1712-1744' }])).toEqual(['k:1712–38', 'k:1712-1744']);
+  });
+  it('et enkelt årstal og et rent slutår deler intet anker', () => {
+    expect(samlePrStartaar(['–1643', '1643'])).toEqual(['–1643', '1643']);
+  });
+  it('tre linjer: den åbne skjules, de to uenige vises — uanset rækkefølge, og ens på gods- og personsiden', () => {
+    for (const rel of [['1708', '1708-1750', '1708-1720'], ['1708-1720', '1708', '1708-1750'], ['1708-1750', '1708-1720', '1708']]) {
+      expect(vist(rel.map((periode) => ({ personId: 'k', periode }))).sort()).toEqual(['k:1708-1720', 'k:1708-1750']);
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1708-1720', '1708-1750']);
+    }
+    for (const rel of [['–1643', '1628-1643', '1628-1700'], ['1628-1700', '1628-1643', '–1643']]) {
+      expect([...samlePrStartaar(rel)].sort()).toEqual(['1628-1643', '1628-1700']);
+      expect(vist(rel.map((periode) => ({ personId: 'k', periode }))).sort()).toEqual(['k:1628-1643', 'k:1628-1700']);
+    }
+  });
+  it('parentes om et rent slutår ændrer intet', () => {
+    expect(samlePrStartaar(['(–1643)', '1628-1643'])).toEqual(['1628-1643']);
   });
 });

@@ -338,8 +338,9 @@ ejerlinje_noegle <- function(periode) periode_noegle(periode_tekst(ifelse(is.na(
 har_aar <- function(p) !is.na(p) & grepl("[0-9]{3,4}", p)
 
 # Par (kanonisk ejer, gods), der viser mindst to ejerlinjer på godssiden efter byggEjerraekke's regel: én linje pr.
-# forskellig nøgle; en TOM linje skjules, når samme ejer også har en linje med årstal (udenAar-filteret). »1755–« og
-# »1755-1780« er to linjer; »1712–38« og »1712-1738« er én.
+# forskellig nøgle; en TOM linje skjules, når samme ejer også har en linje med årstal (udenAar-filteret); og samme
+# ejerperiode fra to udgaver vises én gang (valg B, se nedenfor). »1755–« og »1755-1780« er én linje; »1712–38« og
+# »1712-1744« (uenige slutår) er to; »1712–38« og »1712-1738« er én.
 # d: canon, estate, relation, periode (kun synlige personer, besiddelser, ikke ikke_gods; se SQL_EJERLINJER).
 # Returnerer par (canon|estate), estate, relationer (id'er, kommasepareret) og antal linjer.
 dobbeltlinje_par <- function(d) {
@@ -351,19 +352,31 @@ dobbeltlinje_par <- function(d) {
   ud <- lapply(split(d, d$par), function(g) {
     noegler <- unique(g$noegle)
     if (any(har_aar(g$noegle))) noegler <- setdiff(noegler, "")
-    # Som appens sammeEjerperiode/samlePrStartaar (packages/core/src/ejerraekke.ts, valg B 2026-11-30): samme startår,
-    # eller et rent slutår (»-1643«) lig den andens slutår, er én synlig linje; linjer uden årstal tæller hver for sig.
-    aar <- function(k) as.integer(regmatches(k, gregexpr("[0-9]{3,4}", k))[[1]])
-    samme <- function(a, b) {
-      ya <- aar(a); yb <- aar(b)
-      if (!length(ya) || !length(yb)) return(FALSE)
-      sa <- grepl("^-\\s*[0-9]", a); sb <- grepl("^-\\s*[0-9]", b)
-      if (sa != sb) return(max(ya) == max(yb))
-      min(ya) == min(yb)
+    # Som appens skjulteSammePeriode (packages/core/src/ejerraekke.ts, valg B 2026-11-30): en linje skjules, når en
+    # forenelig linje (fælles start- eller slutår, ingen modsigelse) er mere fuldstændig (senest slutår, så »†«, så flest
+    # tegn; ved lighed skjules den senere). Uenige slutår vises begge; linjer uden årstal tæller hver for sig.
+    anker <- function(k) {
+      y <- as.integer(regmatches(k, gregexpr("[0-9]{3,4}", k))[[1]])
+      if (!length(y)) return(NULL)
+      if (grepl("^-\\s*[0-9]", k)) return(list(s = NA_integer_, e = max(y)))
+      list(s = min(y), e = if (length(y) >= 2L) max(y) else NA_integer_)
     }
-    beholdt <- character()
-    for (k in noegler) if (!any(vapply(beholdt, samme, logical(1), b = k))) beholdt <- c(beholdt, k)
-    noegler <- beholdt
+    lig <- function(x, y) !is.na(x) && !is.na(y) && x == y
+    frit <- function(x, y) is.na(x) || is.na(y) || x == y
+    forenelig <- function(a, b) frit(a$s, b$s) && frit(a$e, b$e) && (lig(a$s, b$s) || lig(a$e, b$e))
+    fuld <- function(k, a) c(if (is.na(a$e)) -1L else a$e, as.integer(grepl("\u2020", k)), nchar(gsub("[[:space:]-]", "", k)))
+    mer <- function(x, y) { d <- which(x != y); length(d) > 0L && x[d[1]] > y[d[1]] }
+    ank <- lapply(noegler, anker)
+    skjult <- vapply(seq_along(noegler), function(i) {
+      if (is.null(ank[[i]])) return(FALSE)
+      fi <- fuld(noegler[i], ank[[i]])
+      any(vapply(seq_along(noegler), function(j) {
+        if (j == i || is.null(ank[[j]]) || !forenelig(ank[[i]], ank[[j]])) return(FALSE)
+        fj <- fuld(noegler[j], ank[[j]])
+        mer(fj, fi) || (!mer(fi, fj) && j < i)
+      }, logical(1)))
+    }, logical(1))
+    noegler <- noegler[!skjult]
     if (length(noegler) < 2L) return(NULL)
     rel <- unique(as.character(g$relation))
     data.frame(par = g$par[1], estate = as.character(g$estate[1]),

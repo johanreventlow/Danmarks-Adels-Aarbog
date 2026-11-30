@@ -23,41 +23,40 @@ export const periodeNoegle = (p: string) =>
   p.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase()
     .replace(/\b(\d{2})(\d{2})-(\d{2})\b(?!\d)/g, '$1$2-$1$3');
 
-// Samme ejer med samme startår på samme gods er samme ejerperiode fra to udgaver (»1712-1744« i 2018-20, »1712–38« i
-// 1939; »1708-†« og »1708«). Indtil udgavemærket (fase 3) vises kun den mest fuldstændige linje (projektejeren
-// 2026-11-30, #471 fase 2, valg B); begge står stadig i databasen. Mest fuldstændig = senest slutår, så »†«, så længst
-// tekst; ved lighed vinder den første. Perioder uden årstal røres ikke.
-const fuldstaendighed = (p: string): [number, number, number] => {
-  const spaend = aarSpaend(periodeNoegle(p)); // nøglen udvider »1712–38« til 1712-1738
-  return [spaend?.[1] ?? -1, p.includes('†') ? 1 : 0, p.replace(/[\s\-‐-―−]/g, '').length];
-};
-const merFuldstaendig = (a: string, b: string): boolean => {
-  const x = fuldstaendighed(a), y = fuldstaendighed(b);
-  return x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
-};
-export function startaar(p: string): number | null {
-  return aarSpaend(p)?.[0] ?? null;
+// Samme ejerperiode fra to udgaver (»1708« i 1939, »1708-†« i 2018-20; »–1643« og »1628-1643«) vises én gang, indtil
+// udgavemærket (fase 3) — projektejeren 2026-11-30, #471 fase 2, valg B; begge står stadig i databasen.
+// To perioder er forenelige, når de deler et anker (samme startår eller samme slutår) og ingen af dem modsiger den
+// anden (et manglende start- eller slutår modsiger intet). Uenige slutår (Wittenberg »1712–38« mod »1712-1744«) er
+// IKKE forenelige og vises begge: bogens to bud skjules ikke (invariant 7). En periode skjules, når en forenelig
+// periode er mere fuldstændig (senest slutår, så »†«, så flest tegn); ved lighed skjules den senere.
+type Anker = { s: number | null; e: number | null };
+const kunSlut = (p: string) => /^[-\u2010-\u2015\u2212]\s*\d/.test(p);
+function anker(raw: string): Anker | null {
+  const p = periodeTekst(raw);
+  const n = periodeNoegle(p); // udvider »1712–38« til 1712-1738
+  const spaend = aarSpaend(n);
+  if (!spaend) return null;
+  if (kunSlut(p)) return { s: null, e: spaend[1] };
+  return { s: spaend[0], e: (n.match(/\d{3,4}/g) ?? []).length >= 2 ? spaend[1] : null };
 }
-// Kun et slutår (»–1643«, »-1699«): perioden begynder med en tankestreg.
-const kunSlut = (p: string) => /^[-‐-―−]\s*\d/.test(p.trim());
-const slutaar = (p: string) => aarSpaend(periodeNoegle(p))?.[1] ?? null;
-// Samme ejerperiode: samme startår, eller et rent slutår lig den andens slutår (»–1643« og »1628-1643«).
-export function sammeEjerperiode(a: string, b: string): boolean {
-  const sa = startaar(a), sb = startaar(b);
-  if (sa == null || sb == null) return false;
-  if (kunSlut(a) !== kunSlut(b)) return slutaar(a) === slutaar(b);
-  return sa === sb;
+const forenelige = (a: Anker, b: Anker): boolean =>
+  (a.s == null || b.s == null || a.s === b.s) && (a.e == null || b.e == null || a.e === b.e)
+  && ((a.s != null && a.s === b.s) || (a.e != null && a.e === b.e));
+const fuldstaendighed = (p: string, a: Anker): [number, number, number] =>
+  [a.e ?? -1, p.includes('†') ? 1 : 0, p.replace(/[\s\-\u2010-\u2015\u2212]/g, '').length];
+const merFuldstaendig = (x: [number, number, number], y: [number, number, number]): boolean =>
+  x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
+// Hvilke af én ejers perioder på ét gods skjules (samme rækkefølge som input; uafhængigt af rækkefølgen bortset fra
+// lighed). Perioder uden årstal skjules aldrig her.
+export function skjulteSammePeriode(perioder: readonly string[]): boolean[] {
+  const a = perioder.map(anker);
+  const f = perioder.map((p, i) => (a[i] ? fuldstaendighed(p, a[i]!) : null));
+  return perioder.map((_, i) => a[i] != null && perioder.some((_q, j) => j !== i && a[j] != null && forenelige(a[i]!, a[j]!)
+    && (merFuldstaendig(f[j]!, f[i]!) || (!merFuldstaendig(f[i]!, f[j]!) && j < i))));
 }
-// Behold pr. ejerperiode kun den mest fuldstændige (rækkefølgen følger den første forekomst).
 export function samlePrStartaar(perioder: readonly string[]): string[] {
-  const ud: string[] = [];
-  for (const p of perioder) {
-    const s = startaar(p);
-    const i = s == null ? -1 : ud.findIndex((q) => sammeEjerperiode(q, p));
-    if (i < 0) ud.push(p);
-    else if (merFuldstaendig(p, ud[i])) ud[i] = p;
-  }
-  return ud;
+  const skjult = skjulteSammePeriode(perioder);
+  return perioder.filter((_, i) => !skjult[i]);
 }
 
 // Antal forskellige ejere, læseren kan se: id'erne kanoniseres (samme person i flere udgaver er én ejer), og ejere
@@ -84,13 +83,13 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
     set.add(noegle);
     alle.push({ personId: p.id, navn: p.name, years: p.years, linje: linjeNavnFor(model, p.id), periode, aar: aarSpaend(periode)?.[0] ?? null, born: p.born });
   }
-  // Samme ejer + samme startår → kun den mest fuldstændige linje (se samlePrStartaar).
-  for (let i = alle.length - 1; i >= 0; i--) {
-    const r = alle[i];
-    if (r.aar == null) continue;
-    const j = alle.findIndex((q, k) => k !== i && q.personId === r.personId && q.aar != null && sammeEjerperiode(q.periode, r.periode));
-    if (j >= 0 && !merFuldstaendig(r.periode, alle[j].periode)) alle.splice(i, 1);
+  // Samme ejerperiode fra to udgaver vises én gang (skjulteSammePeriode; samme regel som personsiden).
+  const skjul = new Set<number>();
+  for (const pid of new Set(alle.map((r) => r.personId))) {
+    const idx = alle.map((r, i) => i).filter((i) => alle[i].personId === pid && alle[i].aar != null);
+    skjulteSammePeriode(idx.map((i) => alle[i].periode)).forEach((s, k) => { if (s) skjul.add(idx[k]); });
   }
+  for (let i = alle.length - 1; i >= 0; i--) if (skjul.has(i)) alle.splice(i, 1);
   const efterFoedsel = (a: { born: number | null; navn: string }, b: { born: number | null; navn: string }) =>
     (a.born ?? 99999) - (b.born ?? 99999) || compareDanish(a.navn, b.navn);
   const ud = ({ born: _b, ...r }: EjerRaekke & { born: number | null }): EjerRaekke => r;
