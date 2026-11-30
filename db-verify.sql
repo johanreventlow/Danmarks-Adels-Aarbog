@@ -14070,3 +14070,44 @@ EXCEPTION WHEN OTHERS THEN
   ELSE RAISE; END IF;
 END $verify_godser_fase1_rester$;
 -- END-VERIFY godser-fase1-rester
+-- BEGIN-VERIFY publiceringsgate-opslag
+-- ===== #422 vej 1: placement-viewene giver samme rækker som den gamle DISTINCT ON-form =====
+-- Referencen er den gamle definition ordret (db-migrations.sql, »CREATE OR REPLACE VIEW private.source_record_placement_current«
+-- ved #150 trin 5c-1). EXCEPT ALL begge veje, så også en gentaget identisk række fanges. Viewene skal fortsat være
+-- security_invoker. Kun læsning. Fejl: PUBLICERINGSGATE_OPSLAG_VIEW_AFVIGER: <view>.
+DO $verify_publiceringsgate_opslag$
+DECLARE v_n bigint;
+BEGIN
+  WITH ref AS (
+    SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
+           decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at
+      FROM private.source_record_placement placement JOIN
+           (SELECT DISTINCT ON(placement_id) * FROM private.source_record_placement_decision
+             ORDER BY placement_id,version DESC) decision ON decision.placement_id=placement.id)
+  SELECT (SELECT count(*) FROM (SELECT * FROM private.source_record_placement_current EXCEPT ALL SELECT * FROM ref) a)
+       + (SELECT count(*) FROM (SELECT * FROM ref EXCEPT ALL SELECT * FROM private.source_record_placement_current) b)
+    INTO v_n;
+  IF v_n<>0 THEN
+    RAISE EXCEPTION 'PUBLICERINGSGATE_OPSLAG_VIEW_AFVIGER: source_record_placement_current (% rækker)',v_n;
+  END IF;
+  WITH ref AS (
+    SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
+           decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at
+      FROM private.source_persona_placement placement JOIN
+           (SELECT DISTINCT ON(placement_id) * FROM private.source_persona_placement_decision
+             ORDER BY placement_id,version DESC) decision ON decision.placement_id=placement.id)
+  SELECT (SELECT count(*) FROM (SELECT * FROM private.source_persona_placement_current EXCEPT ALL SELECT * FROM ref) a)
+       + (SELECT count(*) FROM (SELECT * FROM ref EXCEPT ALL SELECT * FROM private.source_persona_placement_current) b)
+    INTO v_n;
+  IF v_n<>0 THEN
+    RAISE EXCEPTION 'PUBLICERINGSGATE_OPSLAG_VIEW_AFVIGER: source_persona_placement_current (% rækker)',v_n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c
+              WHERE c.oid IN ('private.source_record_placement_current'::regclass,
+                              'private.source_persona_placement_current'::regclass)
+                AND NOT coalesce(c.reloptions,'{}') @> ARRAY['security_invoker=true']) THEN
+    RAISE EXCEPTION 'PUBLICERINGSGATE_OPSLAG_VIEW_AFVIGER: placement-viewene skal være security_invoker';
+  END IF;
+  RAISE NOTICE 'OK: publiceringsgate-opslag — placement-viewene = DISTINCT ON-referencen (EXCEPT ALL begge veje), security_invoker';
+END $verify_publiceringsgate_opslag$;
+-- END-VERIFY publiceringsgate-opslag
