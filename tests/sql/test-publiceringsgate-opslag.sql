@@ -52,5 +52,22 @@ BEGIN
   END IF;
 END $t$;
 
+-- Plan-form (#422 vej 1): opslagene, som narrative_publication_state laver (record-placement pr. source_record_id,
+-- persona-placement pr. record_placement_id), skal bruge LATERAL … LIMIT 1 (en Limit-node) og ikke DISTINCT ON over
+-- hele beslutningstabellen (en Unique-node). Strukturelt, så resultatet ikke afhænger af tabellernes størrelse.
+-- (Et filter på id alene skelner ikke: Postgres gør DISTINCT ON med konstant nøgle til Limit.)
+DO $plan$
+DECLARE v_plan text; r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('private.source_record_placement_current','source_record_id','a7000000-0000-0000-0000-0000000000a1'),
+      ('private.source_persona_placement_current','record_placement_id','a7000000-0000-0000-0000-000000000001')) t(v,k,x) LOOP
+    EXECUTE format('EXPLAIN (FORMAT JSON) SELECT * FROM %s WHERE %I=%L', r.v, r.k, r.x) INTO v_plan;
+    IF v_plan NOT LIKE '%"Node Type": "Limit"%' OR v_plan LIKE '%"Node Type": "Unique"%' THEN
+      RAISE EXCEPTION 'FEJL plan for %: forventet Limit og ingen Unique', r.v;
+    END IF;
+  END LOOP;
+END $plan$;
+
 ROLLBACK;
 \echo OK test-publiceringsgate-opslag

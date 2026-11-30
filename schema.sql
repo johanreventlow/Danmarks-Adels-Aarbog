@@ -2298,25 +2298,34 @@ CREATE TABLE private.source_persona_placement_decision (
   CHECK (decision_origin<>'redaction' OR decided_by IS NOT NULL)
 );
 
+-- #422 vej 1: den seneste beslutning slås op pr. placement (LATERAL … LIMIT 1 via UNIQUE (placement_id,version))
+-- i stedet for DISTINCT ON over hele beslutningstabellen, som et filter på posten ikke nåede ned i. Samme rækker;
+-- verify-enheden publiceringsgate-opslag sammenligner med den gamle form.
 CREATE VIEW private.source_record_placement_current
 WITH (security_invoker=true) AS
 SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
        decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at
   FROM private.source_record_placement placement
-  JOIN (SELECT DISTINCT ON (placement_id) *
-          FROM private.source_record_placement_decision
-         ORDER BY placement_id,version DESC) decision
-    ON decision.placement_id=placement.id;
+  JOIN LATERAL (
+    SELECT d.version,d.decision_status,d.evidence,d.decision_origin,d.decided_by,d.decided_by_name,d.decided_at
+      FROM private.source_record_placement_decision d
+     WHERE d.placement_id=placement.id
+     ORDER BY d.version DESC
+     LIMIT 1
+  ) decision ON true;
 
 CREATE VIEW private.source_persona_placement_current
 WITH (security_invoker=true) AS
 SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
        decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at
   FROM private.source_persona_placement placement
-  JOIN (SELECT DISTINCT ON (placement_id) *
-          FROM private.source_persona_placement_decision
-         ORDER BY placement_id,version DESC) decision
-    ON decision.placement_id=placement.id;
+  JOIN LATERAL (
+    SELECT d.version,d.decision_status,d.evidence,d.decision_origin,d.decided_by,d.decided_by_name,d.decided_at
+      FROM private.source_persona_placement_decision d
+     WHERE d.placement_id=placement.id
+     ORDER BY d.version DESC
+     LIMIT 1
+  ) decision ON true;
 
 -- #150 trin 5c-1 (spec §4.1): to stier til en placement-header. (i) den oprindelige: kind 'header' i postens egen
 -- ankrede forekomst (1939/trin 6). (ii) 2018-20: overskrifterne står mellem posterne som uankrede strukturelle

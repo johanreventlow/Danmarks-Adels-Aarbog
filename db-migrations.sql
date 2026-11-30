@@ -51646,3 +51646,37 @@ CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF sub
 CREATE OR REPLACE TRIGGER trg_estate_kobling_vagt BEFORE INSERT OR UPDATE OF subjekt_type, subjekt_id ON public.haendelse
   FOR EACH ROW WHEN (NEW.subjekt_type = 'estate') EXECUTE FUNCTION private.validate_estate_kobling('subjekt_id');
 -- END godser-fase1-rester
+
+-- BEGIN publiceringsgate-opslag
+-- #422 vej 1 (spec docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md): placement-viewene slår den
+-- seneste beslutning op pr. placement (LATERAL … LIMIT 1 via UNIQUE (placement_id,version)) i stedet for DISTINCT ON
+-- over hele beslutningstabellen. Samme kolonner, samme rækker, security_invoker; ingen data, grants eller RLS.
+-- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på viewenes
+-- ACCESS EXCLUSIVE-lås (uden for en transaktion er de virkningsløse).
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+CREATE OR REPLACE VIEW private.source_record_placement_current
+WITH (security_invoker=true) AS
+SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
+       decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at
+  FROM private.source_record_placement placement
+  JOIN LATERAL (
+    SELECT d.version,d.decision_status,d.evidence,d.decision_origin,d.decided_by,d.decided_by_name,d.decided_at
+      FROM private.source_record_placement_decision d
+     WHERE d.placement_id=placement.id
+     ORDER BY d.version DESC
+     LIMIT 1
+  ) decision ON true;
+CREATE OR REPLACE VIEW private.source_persona_placement_current
+WITH (security_invoker=true) AS
+SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
+       decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at
+  FROM private.source_persona_placement placement
+  JOIN LATERAL (
+    SELECT d.version,d.decision_status,d.evidence,d.decision_origin,d.decided_by,d.decided_by_name,d.decided_at
+      FROM private.source_persona_placement_decision d
+     WHERE d.placement_id=placement.id
+     ORDER BY d.version DESC
+     LIMIT 1
+  ) decision ON true;
+-- END publiceringsgate-opslag
