@@ -6,7 +6,7 @@ const U10 = { sourceId: '10', label: 'DAA 1939', aar: 1939 };
 
 describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
   it('faktanavne på dansk; ukendte typer med stort begyndelsesbogstav', () => {
-    expect(['fødsel', 'dåb', 'død', 'begravelse', 'floruit', 'embede'].map(faktaTypeNavn))
+    expect(['fødsel', 'dåb', 'død', 'begravelse', 'floruit', 'embede'].map((t) => faktaTypeNavn(t)))
       .toEqual(['Født', 'Døbt', 'Død', 'Begravet', 'Nævnt', 'Embede']);
   });
   // Projektejeren 30/11: for ingifte rummer navne-faktummet også pigenavnet (»Anna Hansen«), så »Fornavne« passer kun
