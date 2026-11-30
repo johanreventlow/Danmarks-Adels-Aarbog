@@ -18,7 +18,8 @@ SQL_KILDE_HASH_FASE2), og kun til at udvælge forhold, hvis person er `levende I
 `staged` og ikke i en skjult `samme_som`-gruppe. Andre forhold tælles kun:
 hverken navn, citat eller narrativ læses for dem. Biografisætningen kommer kun fra narrativer i personens egen
 `samme_som`-gruppe, der er ikke-private og publicerede (`person_daa_narrative_publication_allowed`, samme port som
-anon-læsningen af `narrative`). Værktøjet læser aldrig personnavne.
+anon-læsningen af `narrative`), og kun når intet medlem af gruppen er staged (`_SQL_GRUPPE_UDEN_STAGED`, det eneste
+andet opslag i `person`, og det læser kun `staged`). Værktøjet læser aldrig personnavne.
 
 Brug:
     python3 -I tools/godser-471/fase2.py --db <prod-kopi> --ark <sti uden for repo>/471-fase2-ark.html \
@@ -117,6 +118,12 @@ _SQL_SYNLIGE = """synlige AS (
      AND NOT public.person_gruppe_skjult(p.id)
 )"""
 
+# Biografien hentes kun, når INGEN i personens samme_som-gruppe er staged (porten tester kun personen selv, og
+# person_gruppe_skjult tester ikke staged). Fail-closed: et medlem uden person-række eller med staged NULL lukker også.
+# Læser kun `staged`; intet fra person forlader forespørgslen.
+_SQL_GRUPPE_UDEN_STAGED = """NOT EXISTS (SELECT 1 FROM gruppe g2 LEFT JOIN person q ON q.id = g2.pid
+                     WHERE g2.rid = r.id AND (q.id IS NULL OR q.staged IS NOT FALSE))"""
+
 # Gruppen (samme_som, begge retninger, kæder) sås kun fra `synlige`, og narrativerne hentes kun for gruppens medlemmer.
 SQL_RAEKKER = f"""
 WITH RECURSIVE
@@ -155,6 +162,7 @@ SELECT json_build_object(
                    LEFT JOIN source ns ON ns.id = n.source_id
                   WHERE g.rid = r.id AND n.privat IS FALSE
                     AND public.person_daa_narrative_publication_allowed(n.id)
+                    AND {_SQL_GRUPPE_UDEN_STAGED}
                ) ELSE '[]' END
            ) ORDER BY r.id), '[]')
       FROM synlige v
@@ -340,9 +348,24 @@ def find_biografi(citat: str, estate: str | None, source_id, narrativer: list) -
     return bedst
 
 
+# Basens rene navn (current_database()). Planen committes i et offentligt repo: aldrig en URI/DSN med vært, bruger
+# eller kodeord.
+SQL_DB_NAVN = "SELECT current_database()"
+_DB_NAVN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*")
+
+
+def tjek_db_navn(navn: str) -> str:
+    if not isinstance(navn, str) or not _DB_NAVN.fullmatch(navn):
+        raise SystemExit("kilde_db skal være basens rene navn (fx fra current_database()), aldrig en URI/DSN; "
+                         "intet skrevet")
+    return navn
+
+
 def byg_plan(data: dict, kilde_db: str, kilde_hash: dict) -> tuple[dict, dict]:
     """(plan, visning). Planen (hashet og committet) rummer ingen narrativ-prosa: biografien er kun narrative_id,
-    udgave, side og sha256 af den viste sætning. `visning` ({R-id: sætning}) bruges kun til arket (uden for repo'et)."""
+    udgave, side og sha256 af den viste sætning. `visning` ({R-id: sætning}) bruges kun til arket (uden for repo'et).
+    `kilde_db` er basens rene navn (tjek_db_navn)."""
+    kilde_db = tjek_db_navn(kilde_db)
     poster, visning, uden_parentes, uden_kilde = {}, {}, 0, 0
     for r in data["raekker"]:
         if not r.get("afklaret") or r.get("citationer") != 1 or not r.get("citat"):
@@ -816,13 +839,14 @@ def main(argv=None) -> int:
         ap.error("--db og --ark er påkrævet (eller --flet)")
     ark = tjek_ark_sti(Path(a.ark))
     data, kilde_hash = hent_data(a.db)
-    plan, visning = byg_plan(data, a.db, kilde_hash)
+    kilde_db = _psql(a.db, SQL_DB_NAVN)  # --db kan være en URI/DSN; planen får kun basens navn
+    plan, visning = byg_plan(data, kilde_db, kilde_hash)
     tekst = plan_tekst(plan)
     Path(a.plan).write_text(tekst, encoding="utf-8")
     ark.parent.mkdir(parents=True, exist_ok=True)
     ark.write_text(render_html(plan, hashlib.sha256(tekst.encode("utf-8")).hexdigest(), visning),
                    encoding="utf-8")
-    print(json.dumps({"kilde_db": a.db, "kilde_hash": kilde_hash, **plan["optaelling"]}, ensure_ascii=False, indent=1))
+    print(json.dumps({"kilde_db": kilde_db, "kilde_hash": kilde_hash, **plan["optaelling"]}, ensure_ascii=False, indent=1))
     return 0
 
 

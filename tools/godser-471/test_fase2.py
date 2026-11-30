@@ -266,10 +266,15 @@ def test_ingen_anden_forespoergsel_laeser_person(f2):
     person = re.compile(r"\b(?:from|join)\s+(?:public\.)?person\b", re.IGNORECASE)
     laeser = sorted(k for k, v in _sql(f2).items() if person.search(v))
     assert laeser == ["SQL_KILDE_HASH_FASE2", "SQL_RAEKKER"]
-    # én gang hver, kun gennem den fælles port, og aldrig navne eller person-id i svaret
-    for k in laeser:
-        assert len(person.findall(getattr(f2, k))) == 1
-    assert len(person.findall(f2._SQL_SYNLIGE)) == 1
+    # kun gennem den fælles port (plus staged-vagten om biografien i SQL_RAEKKER), og aldrig navne eller person-id i svaret
+    assert len(person.findall(f2.SQL_KILDE_HASH_FASE2)) == 1
+    assert len(person.findall(f2.SQL_RAEKKER)) == 2
+    assert len(person.findall(f2._SQL_SYNLIGE)) == 1 and len(person.findall(f2._SQL_GRUPPE_UDEN_STAGED)) == 1
+    assert f2._SQL_SYNLIGE in f2.SQL_RAEKKER and f2._SQL_GRUPPE_UDEN_STAGED in f2.SQL_RAEKKER
+    # staged-vagten læser kun staged (og id'et til joinet) og returnerer intet fra person
+    vagt = f2._SQL_GRUPPE_UDEN_STAGED
+    assert vagt.startswith("NOT EXISTS (SELECT 1 ")
+    assert set(re.findall(r"\bq\.(\w+)", vagt)) == {"id", "staged"}
     assert f2.SQL_KILDE_HASH_FASE2.rstrip().splitlines()[-1].lstrip().startswith("SELECT md5(")
     for v in _sql(f2).values():
         assert "visning_" not in v
@@ -762,3 +767,49 @@ def test_hjaelpeteksten_naevner_rolleskift_uden_aarstal_og_fire_cifre(f2):
     _, _, h = _ark(f2)
     assert "nuværende periode ikke har et årstal" in h and "»Ingen periode«" in h
     assert "fire cifre" in h and "»1798–1802«" in h
+
+
+# --- slutreview (M6, M7) ---------------------------------------------------------
+
+def test_biografi_kun_naar_ingen_i_gruppen_er_staged(f2):
+    """Slutreview M6: et staged gruppemedlems narrativ må ikke nå arket (fail-closed på manglende række og NULL)."""
+    s = f2.SQL_RAEKKER
+    vagt = f2._SQL_GRUPPE_UDEN_STAGED
+    # vagten sidder i narrativ-forespørgslen (efter publiceringsporten), ikke i porten eller hash-udtrykket
+    narr = s[s.index("'narrativer'"):s.index("ELSE '[]' END")]
+    assert vagt in narr
+    assert vagt not in f2._SQL_SYNLIGE and vagt not in f2.SQL_KILDE_HASH_FASE2
+    assert "g2.rid = r.id" in vagt
+    assert "q.id IS NULL" in vagt and "q.staged IS NOT FALSE" in vagt
+    assert "FROM gruppe g2 LEFT JOIN person q ON q.id = g2.pid" in vagt
+
+
+@pytest.mark.parametrize("navn", ["postgresql://bruger:hemmeligt@vaert:5432/basen", "host=vaert dbname=basen",
+                                  "bruger@basen", "", "basen med mellemrum", None])
+def test_planen_afviser_uri_og_dsn_som_kilde_db(f2, navn):
+    with pytest.raises(SystemExit):
+        f2.byg_plan(_data([_r(1, "Testrup (1712–38)")]), navn, KH)
+
+
+def test_main_skriver_kun_basens_navn(f2, monkeypatch, tmp_path, capsys):
+    """Slutreview M7: --db kan være en URI med kodeord; planen, arket og konsollen får kun current_database()."""
+    uri = "postgresql://bruger:hemmeligt-kodeord@vaert.example:5432/g471f2_t9_x?sslmode=require"
+    data = _data([_r(1, "Testrup (1712–38)")])
+    kald = []
+
+    def falsk_psql(db, sql):
+        kald.append((db, sql))
+        assert sql == f2.SQL_DB_NAVN, sql
+        return "g471f2_t9_x"
+
+    monkeypatch.setattr(f2, "_psql", falsk_psql)
+    monkeypatch.setattr(f2, "hent_data", lambda db: (data, KH))
+    monkeypatch.setattr(f2, "tjek_ark_sti", lambda sti: Path(sti).resolve())
+    plan_sti, ark = tmp_path / "p.json", tmp_path / "ude" / "ark.html"
+    assert f2.main(["--db", uri, "--ark", str(ark), "--plan", str(plan_sti)]) == 0
+    plan = json.loads(plan_sti.read_text(encoding="utf-8"))
+    assert plan["kilde_db"] == "g471f2_t9_x"
+    ud = capsys.readouterr().out
+    for tekst in (plan_sti.read_text(encoding="utf-8"), ark.read_text(encoding="utf-8"), ud):
+        assert "hemmeligt" not in tekst and "vaert" not in tekst and "bruger" not in tekst
+    assert kald == [(uri, f2.SQL_DB_NAVN)]
