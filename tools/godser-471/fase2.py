@@ -6,13 +6,16 @@ Læser person → gods-forholdene fra en prod-kopi (kun læsning) og skriver
 * et interaktivt HTML-ark til projektejeren (UDEN FOR repo'et), ét kort pr. forhold, hvis valgte påstands citation har
   en parentes: bogens tekst med udgave og side, den nuværende rolle og periode, forslaget med begrundelse og
   biografisætningen, og
-* `plan_fase2.forslag.json` med kortenes data og listen over forhold, hvis erhvervelsesmåde nulstilles.
+* `plan_fase2.forslag.json` med kortenes data (ingen narrativ-prosa: biografien er kun id, udgave, side og sha256)
+  og listen over forhold, hvis erhvervelsesmåde nulstilles. `kilde_hash.fase2` (SQL_KILDE_HASH_FASE2) binder de viste
+  rækker; R-scriptet genberegner den.
 
 `--flet <svar.json>` gør projektejerens svar til `plan_fase2.json` (fail-closed), som `R/godser-fase2.R` kører
 gennem `red_nulstil_erhvervelsesmaade` og `red_ret_ejerforhold`.
 
-Persondata (invariant 8), fail-closed: ét SQL-udtryk (SQL_RAEKKER) læser `person`, og kun til at udvælge forhold,
-hvis person er `levende IS FALSE`, `privat IS FALSE` og ikke i en skjult `samme_som`-gruppe. Andre forhold tælles kun:
+Persondata (invariant 8), fail-closed: `person` læses kun gennem porten `_SQL_SYNLIGE` (i SQL_RAEKKER og
+SQL_KILDE_HASH_FASE2), og kun til at udvælge forhold, hvis person er `levende IS FALSE`, `privat IS FALSE`, ikke
+`staged` og ikke i en skjult `samme_som`-gruppe. Andre forhold tælles kun:
 hverken navn, citat eller narrativ læses for dem. Biografisætningen kommer kun fra narrativer i personens egen
 `samme_som`-gruppe, der er ikke-private og publicerede (`person_daa_narrative_publication_allowed`, samme port som
 anon-læsningen af `narrative`). Værktøjet læser aldrig personnavne.
@@ -29,6 +32,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -53,7 +57,25 @@ _psql = _forslag._psql
 _e = _forslag._e
 plan_tekst = _forslag.plan_tekst
 plan_sha = _forslag.plan_sha
-tjek_ark_sti = _forslag.tjek_ark_sti
+
+
+def hovedcheckout() -> Path:
+    """Hovedcheckout'ens rod (forælder til `git rev-parse --git-common-dir`), også når værktøjet køres fra en
+    worktree. Kan den ikke findes, skrives intet (fail-closed)."""
+    k = subprocess.run(["git", "-C", str(HER), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True)
+    if k.returncode != 0 or not k.stdout.strip():
+        raise SystemExit("kan ikke finde repo'ets hovedcheckout (git rev-parse --git-common-dir); intet skrevet")
+    return Path(k.stdout.strip()).resolve().parent
+
+
+def tjek_ark_sti(sti: Path) -> Path:
+    """Arket (bogens tekst) må hverken ligge i denne checkout eller i hovedcheckout'en."""
+    s = _forslag.tjek_ark_sti(sti)
+    h = hovedcheckout()
+    if s == h or h in s.parents:
+        raise SystemExit(f"arket må ikke ligge i repo'ets hovedcheckout ({h}); vælg en sti udenfor")
+    return s
 
 STANDARD_PLAN = HER / "plan_fase2.forslag.json"
 ROLLER = ("ejer", "medejer", "panthaver", "forpagter", "lejer")
@@ -69,7 +91,8 @@ class FletFejl(Exception):
 
 # ---------------------------------------------------------------- SQL (kun læsning)
 
-# kilde_hash: fase 1's udtryk uændret, så prod-sammenligningen og R-scriptet virker som i fase 1.
+# kilde_hash: fase 1's to udtryk uændret (estate, relation), så prod-sammenligningen virker som i fase 1, plus
+# `fase2` (SQL_KILDE_HASH_FASE2), der binder præcis det, projektejeren godkender.
 SQL_HASH_ESTATE = _forslag.SQL_HASH_ESTATE
 SQL_HASH_RELATION = _forslag.SQL_HASH_RELATION
 
@@ -79,20 +102,26 @@ _GODS = f"r.subjekt_type = 'person' AND r.objekt_type = 'estate' AND r.rolle IN 
 # Forhold, hvis person ikke klart kan vises: kun et antal (ingen citation, intet narrativ, intet navn).
 _SQL_UDELUKKET = "(SELECT count(*) FROM alle a WHERE NOT EXISTS (SELECT 1 FROM synlige v WHERE v.rid = a.id))"
 
-# Det ENESTE opslag i person. `synlige` er gaten; gruppen (samme_som, begge retninger, kæder) sås kun derfra, og
-# narrativerne hentes kun for gruppens medlemmer. Person-id'et forlader aldrig forespørgslen.
-SQL_RAEKKER = f"""
-WITH RECURSIVE
-alle AS (
+_SQL_ALLE = f"""alle AS (
   SELECT r.id, r.subjekt_id
     FROM relation r JOIN estate e ON e.id = r.objekt_id
    WHERE {_GODS} AND e.slags IS DISTINCT FROM 'ikke_gods'
-),
-synlige AS (
+)"""
+
+# Porten: det ENESTE opslag i person (bruges af SQL_RAEKKER og SQL_KILDE_HASH_FASE2). Fail-closed på NULL, privat,
+# staged (skjult for anon og ikke kurateret) og skjult samme_som-gruppe. Person-id'et forlader aldrig forespørgslen.
+_SQL_SYNLIGE = """synlige AS (
   SELECT a.id AS rid, a.subjekt_id AS pid
     FROM alle a JOIN person p ON p.id = a.subjekt_id
-   WHERE p.levende IS FALSE AND p.privat IS FALSE AND NOT public.person_gruppe_skjult(p.id)
-),
+   WHERE p.levende IS FALSE AND p.privat IS FALSE AND NOT coalesce(p.staged, false)
+     AND NOT public.person_gruppe_skjult(p.id)
+)"""
+
+# Gruppen (samme_som, begge retninger, kæder) sås kun fra `synlige`, og narrativerne hentes kun for gruppens medlemmer.
+SQL_RAEKKER = f"""
+WITH RECURSIVE
+{_SQL_ALLE},
+{_SQL_SYNLIGE},
 gruppe(rid, pid) AS (
   SELECT v.rid, v.pid FROM synlige v
   UNION
@@ -112,7 +141,7 @@ SELECT json_build_object(
   'raekker', (
     SELECT coalesce(json_agg(json_build_object(
              'rid', r.id, 'estate_id', e.id, 'estate', e.navn, 'rolle', r.rolle, 'periode', r.periode_raw,
-             'afklaret', k.id IS NOT NULL,
+             'afklaret', k.id IS NOT NULL, 'valgt', k.valgt_assertion_id,
              'citationer', (SELECT count(*) FROM citation c WHERE c.assertion_id = k.valgt_assertion_id),
              'citat', c1.citat_tekst, 'side', c1.side, 'source_id', c1.source_id,
              'udgave', coalesce(s.udgave, s.titel),
@@ -139,11 +168,56 @@ SELECT json_build_object(
 )
 """
 
-# Alle gods-forhold med en erhvervelsesmåde (også dem uden for arket og på ikke_gods): kun id'er, ingen person.
+# Alle gods-forhold med en erhvervelsesmåde (også dem uden for arket og på ikke_gods): kun id'er og måden, ingen person.
 SQL_NULSTIL = f"""
-SELECT coalesce(json_agg(r.id ORDER BY r.id), '[]') FROM relation r
+SELECT coalesce(json_agg(json_build_object('id', r.id, 'erhverv', r.erhvervelsesmaade) ORDER BY r.id), '[]')
+  FROM relation r
  WHERE {_GODS} AND r.erhvervelsesmaade IS NOT NULL
 """
+
+# kilde_hash.fase2 — KONTRAKT med R/godser-fase2.R (Task 10), der genberegner præcis denne værdi mod basen før
+# kørslen. md5 over (1) arkets rækker i id-orden: relation, valgt påstand, citattekst, rolle, periode_raw (∅ for NULL)
+# og antal hændelser, adskilt af '|' og '#', og (2) efter '##' alle forhold i nulstil_erhverv i id-orden med deres
+# erhvervelsesmåde. Rækkerne er netop dem, der bliver kort: porten, afklaret konklusion, præcis én citation og en
+# parentes i den. fase2_hash_tekst() er Python-spejlet; hent_data stopper, hvis de to er uenige.
+SQL_KILDE_HASH_FASE2 = f"""
+WITH {_SQL_ALLE},
+{_SQL_SYNLIGE},
+raekker AS (
+  SELECT r.id, k.valgt_assertion_id AS valgt, c1.citat_tekst, r.rolle, r.periode_raw,
+         (SELECT count(*) FROM haendelse h WHERE h.relation_id = r.id) AS haendelser
+    FROM synlige v
+    JOIN relation r ON r.id = v.rid
+    JOIN conclusion k ON k.target_type = 'relation' AND k.target_id = r.id AND k.status = 'afklaret'
+    JOIN LATERAL (SELECT c.citat_tekst FROM citation c
+                   WHERE c.assertion_id = k.valgt_assertion_id ORDER BY c.id LIMIT 1) c1 ON true
+   WHERE (SELECT count(*) FROM citation c WHERE c.assertion_id = k.valgt_assertion_id) = 1
+     AND position('(' IN c1.citat_tekst) > 0
+),
+nulstil AS (
+  SELECT r.id, r.erhvervelsesmaade FROM relation r WHERE {_GODS} AND r.erhvervelsesmaade IS NOT NULL
+)
+SELECT md5(coalesce((SELECT string_agg(id || '|' || valgt || '|' || citat_tekst || '|' || rolle || '|' || coalesce(periode_raw, '∅') || '|' || haendelser, '#' ORDER BY id) FROM raekker), '') || '##' || coalesce((SELECT string_agg(id || '|' || erhvervelsesmaade, '#' ORDER BY id) FROM nulstil), ''))
+"""
+
+
+def _er_kort(r: dict) -> bool:
+    """Rækken bliver et kort (samme udvælgelse som `raekker` i SQL_KILDE_HASH_FASE2)."""
+    return bool(r.get("afklaret") and r.get("citationer") == 1 and r.get("citat")
+                and _regler.parenteser(r["citat"]))
+
+
+def fase2_hash_tekst(data: dict) -> str:
+    """Python-spejlet af teksten, SQL_KILDE_HASH_FASE2 hasher."""
+    a = "#".join(f"{r['rid']}|{r['valgt']}|{r['citat']}|{r['rolle']}|"
+                 f"{'∅' if r.get('periode') is None else r['periode']}|{r['haendelser']}"
+                 for r in sorted(data["raekker"], key=lambda x: x["rid"]) if _er_kort(r))
+    b = "#".join(f"{n['id']}|{n['erhverv']}" for n in sorted(data["nulstil"], key=lambda x: x["id"]))
+    return f"{a}##{b}"
+
+
+def fase2_hash(data: dict) -> str:
+    return hashlib.md5(fase2_hash_tekst(data).encode("utf-8")).hexdigest()
 
 
 def hent_data(db: str) -> tuple[dict, dict]:
@@ -151,7 +225,12 @@ def hent_data(db: str) -> tuple[dict, dict]:
         raise SystemExit("forbindelsen er ikke skrivebeskyttet (transaction_read_only er ikke on)")
     kilde_hash = {"estate": _psql(db, SQL_HASH_ESTATE), "relation": _psql(db, SQL_HASH_RELATION)}
     data = json.loads(_psql(db, SQL_RAEKKER))
-    data["nulstil_erhverv"] = json.loads(_psql(db, SQL_NULSTIL))
+    data["nulstil"] = json.loads(_psql(db, SQL_NULSTIL))
+    fase2 = _psql(db, SQL_KILDE_HASH_FASE2)
+    if fase2 != fase2_hash(data):
+        raise SystemExit("kilde_hash.fase2 fra basen passer ikke med de læste rækker (basen ændret under læsningen, "
+                         "eller SQL og Python er uenige); intet skrevet")
+    kilde_hash["fase2"] = fase2
     return data, kilde_hash
 
 
@@ -258,13 +337,15 @@ def find_biografi(citat: str, estate: str | None, source_id, narrativer: list) -
     return bedst
 
 
-def byg_plan(data: dict, kilde_db: str, kilde_hash: dict) -> dict:
-    poster, uden_parentes, uden_kilde = {}, 0, 0
+def byg_plan(data: dict, kilde_db: str, kilde_hash: dict) -> tuple[dict, dict]:
+    """(plan, visning). Planen (hashet og committet) rummer ingen narrativ-prosa: biografien er kun narrative_id,
+    udgave, side og sha256 af den viste sætning. `visning` ({R-id: sætning}) bruges kun til arket (uden for repo'et)."""
+    poster, visning, uden_parentes, uden_kilde = {}, {}, 0, 0
     for r in data["raekker"]:
         if not r.get("afklaret") or r.get("citationer") != 1 or not r.get("citat"):
             uden_kilde += 1
             continue
-        if not _regler.parenteser(r["citat"]):
+        if not _er_kort(r):
             uden_parentes += 1
             continue
         nuv = {"rolle": r["rolle"], "periode": r.get("periode")}
@@ -273,14 +354,20 @@ def byg_plan(data: dict, kilde_db: str, kilde_hash: dict) -> dict:
         if v["forvalg"]:
             standard = {"periode": v["forslag_periode"] if v["forslag_periode"] else UAENDRET,
                         "rolle": v["forslag_rolle"] if v["forslag_rolle"] else UAENDRET}
-        poster[f"R{r['rid']}"] = {
+        pid = f"R{r['rid']}"
+        bio = find_biografi(r["citat"], r["estate"], r.get("source_id"), r.get("narrativer") or [])
+        if bio:
+            visning[pid] = bio["tekst"]
+            bio = {"narrative_id": bio["narrative_id"], "udgave": bio["udgave"], "side": bio["side"],
+                   "sha256": hashlib.sha256(bio["tekst"].encode("utf-8")).hexdigest()}
+        poster[pid] = {
             "relation": r["rid"], "estate_id": r["estate_id"], "estate": r["estate"],
             "citat": r["citat"], "udgave": r.get("udgave"), "side": r.get("side"),
             "parenteser": _regler.parenteser(r["citat"]), "nuvaerende": nuv,
             "forslag_periode": v["forslag_periode"], "forslag_rolle": v["forslag_rolle"],
             "forvalg": v["forvalg"], "kategori": v["kategori"], "standard": standard,
             "grund": v["grund"], "grund_periode": v["grund_periode"], "grund_rolle": v["grund_rolle"],
-            "biografi": find_biografi(r["citat"], r["estate"], r.get("source_id"), r.get("narrativer") or []),
+            "biografi": bio,
             "haendelser": r.get("haendelser", 0),
         }
 
@@ -299,10 +386,11 @@ def byg_plan(data: dict, kilde_db: str, kilde_hash: dict) -> dict:
         "pr_forslag_rolle": tael("forslag_rolle"),
         "med_biografi": sum(1 for p in poster.values() if p["biografi"]),
         "med_haendelse": sum(1 for p in poster.values() if p["haendelser"]),
-        "nulstil_erhverv": len(data["nulstil_erhverv"]),
+        "nulstil_erhverv": len(data["nulstil"]),
     }
-    return {"version": 1, "kilde_db": kilde_db, "kilde_hash": kilde_hash, "optaelling": optaelling,
-            "nulstil_erhverv": list(data["nulstil_erhverv"]), "poster": poster}
+    return ({"version": 1, "kilde_db": kilde_db, "kilde_hash": kilde_hash, "optaelling": optaelling,
+             "nulstil_erhverv": [n["id"] for n in sorted(data["nulstil"], key=lambda x: x["id"])],
+             "poster": poster}, visning)
 
 
 # ---------------------------------------------------------------- svar → plan (fail-closed)
@@ -417,7 +505,7 @@ def _kilde(udgave, side) -> str:
     return ", ".join(dele)
 
 
-def _kort_html(pid: str, p: dict) -> str:
+def _kort_html(pid: str, p: dict, bio_tekst: str | None) -> str:
     nuv = p["nuvaerende"]
     std = p["standard"] or {}
     klasse, etiket = KAT_ETIKET[p["kategori"]]
@@ -430,7 +518,8 @@ def _kort_html(pid: str, p: dict) -> str:
     forslag_txt = (f"periode »{_e(fp)}«" if fp else "ingen ny periode") + ", " + \
                   (f"rolle {_e(p['forslag_rolle'])}" if p["forslag_rolle"] else "rolle uændret")
     b = p["biografi"]
-    bio = (f"<div class=bio><b>Biografien</b> ({_kilde(b['udgave'], b['side'])}): »{_e(b['tekst'])}«</div>" if b
+    bio = (f"<div class=bio><b>Biografien</b> ({_kilde(b['udgave'], b['side'])}): »{_e(bio_tekst)}«</div>"
+           if b and bio_tekst
            else "<div class='bio muted'>Biografisætning: ikke fundet i personens egne publicerede narrativer.</div>")
     haend = (f"<div class=tvivl>{p['haendelser']} hændelse(r) peger på dette forhold: forpagter eller lejer "
              "afvises ved fletningen.</div>" if p["haendelser"] else "")
@@ -612,9 +701,11 @@ JS = r"""
 """
 
 
-def render_html(plan: dict, sha: str) -> str:
+def render_html(plan: dict, sha: str, visning: dict) -> str:
+    """Arket. `visning` er biografisætningerne fra byg_plan (kun i hukommelsen, aldrig i planen). Autosave-nøglen
+    binder både data (kilde_hash) og forslaget (sha), så et nyt ark aldrig genbruger svar fra et ældre."""
     kh = plan["kilde_hash"]
-    noegle = hashlib.sha256(json.dumps(kh, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    noegle = hashlib.sha256((json.dumps(kh, sort_keys=True) + sha).encode("utf-8")).hexdigest()[:16]
     meta = json.dumps({"kilde_hash": kh, "plan_sha": sha, "noegle": noegle}, ensure_ascii=False).replace("</", "<\\/")
     o = plan["optaelling"]
     poster = sorted(plan["poster"].items(), key=lambda kv: ({"skal": 0, "forslag": 1, "enkle": 2}[kv[1]["kategori"]],
@@ -657,7 +748,7 @@ def render_html(plan: dict, sha: str) -> str:
         f"kilde {_e(plan.get('kilde_db'))} · estate-md5 {_e(kh.get('estate'))} · relation-md5 "
         f"{_e(kh.get('relation'))} · forslag-sha256 {_e(sha[:12])}…</p>"
         "<textarea id=kopiboks readonly aria-label='Svar til kopiering'></textarea></div>",
-        *(_kort_html(pid, p) for pid, p in poster),
+        *(_kort_html(pid, p, visning.get(pid)) for pid, p in poster),
         f"</main><script>{JS}</script></body></html>",
     ]
     return "\n".join(dele)
@@ -708,11 +799,12 @@ def main(argv=None) -> int:
         ap.error("--db og --ark er påkrævet (eller --flet)")
     ark = tjek_ark_sti(Path(a.ark))
     data, kilde_hash = hent_data(a.db)
-    plan = byg_plan(data, a.db, kilde_hash)
+    plan, visning = byg_plan(data, a.db, kilde_hash)
     tekst = plan_tekst(plan)
     Path(a.plan).write_text(tekst, encoding="utf-8")
     ark.parent.mkdir(parents=True, exist_ok=True)
-    ark.write_text(render_html(plan, hashlib.sha256(tekst.encode("utf-8")).hexdigest()), encoding="utf-8")
+    ark.write_text(render_html(plan, hashlib.sha256(tekst.encode("utf-8")).hexdigest(), visning),
+                   encoding="utf-8")
     print(json.dumps({"kilde_db": a.db, "kilde_hash": kilde_hash, **plan["optaelling"]}, ensure_ascii=False, indent=1))
     return 0
 

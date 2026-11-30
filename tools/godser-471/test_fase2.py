@@ -201,20 +201,26 @@ def _sql(f2) -> dict:
     return {k: v for k, v in vars(f2).items() if k.startswith("SQL_") and isinstance(v, str)}
 
 
-def test_raekke_sql_har_persongardene(f2):
-    s = f2.SQL_RAEKKER
+@pytest.mark.parametrize("navn", ["SQL_RAEKKER", "SQL_KILDE_HASH_FASE2"])
+def test_raekke_sql_har_persongardene(f2, navn):
+    s = getattr(f2, navn)
     assert "p.levende IS FALSE" in s
     assert "p.privat IS FALSE" in s
+    assert "NOT coalesce(p.staged, false)" in s
     assert "NOT public.person_gruppe_skjult(p.id)" in s
     assert "e.slags IS DISTINCT FROM 'ikke_gods'" in s
+    assert f2._SQL_SYNLIGE in s
 
 
 def test_ingen_anden_forespoergsel_laeser_person(f2):
     person = re.compile(r"\b(?:from|join)\s+(?:public\.)?person\b", re.IGNORECASE)
-    laeser = [k for k, v in _sql(f2).items() if person.search(v)]
-    assert laeser == ["SQL_RAEKKER"]
-    # én gang, og aldrig navne eller person-id i svaret
-    assert len(person.findall(f2.SQL_RAEKKER)) == 1
+    laeser = sorted(k for k, v in _sql(f2).items() if person.search(v))
+    assert laeser == ["SQL_KILDE_HASH_FASE2", "SQL_RAEKKER"]
+    # én gang hver, kun gennem den fælles port, og aldrig navne eller person-id i svaret
+    for k in laeser:
+        assert len(person.findall(getattr(f2, k))) == 1
+    assert len(person.findall(f2._SQL_SYNLIGE)) == 1
+    assert f2.SQL_KILDE_HASH_FASE2.rstrip().splitlines()[-1].lstrip().startswith("SELECT md5(")
     for v in _sql(f2).values():
         assert "visning_" not in v
         assert "'pid'" not in v and "'subjekt_id'" not in v
@@ -256,20 +262,24 @@ def test_kilde_hash_er_fase_1s_udtryk(f2):
 
 def _r(rid, citat, periode=None, rolle="ejer", citationer=1, narrativer=(), haendelser=0, estate="Testrup"):
     return {"rid": rid, "estate_id": 900 + rid, "estate": estate, "rolle": rolle, "periode": periode,
-            "afklaret": True, "citationer": citationer, "citat": citat, "side": "12", "source_id": 7,
+            "afklaret": True, "valgt": 5000 + rid, "citationer": citationer, "citat": citat, "side": "12", "source_id": 7,
             "udgave": "DAA 1939", "haendelser": haendelser, "narrativer": list(narrativer)}
 
 
-KH = {"estate": "e" * 32, "relation": "r" * 32}
+KH = {"estate": "e" * 32, "relation": "r" * 32, "fase2": "f" * 32}
 
 
 def _data(raekker, nulstil=(1, 2, 3)):
     return {"gods_relationer": len(raekker) + 3, "udelukket": 2, "ikke_gods": 1, "raekker": raekker,
-            "nulstil_erhverv": list(nulstil)}
+            "nulstil": [{"id": i, "erhverv": "født/arvet"} for i in nulstil]}
+
+
+def _pv(f2, raekker, nulstil=(1, 2, 3)):
+    return f2.byg_plan(_data(raekker, nulstil), "g471f2_t9_x", KH)
 
 
 def _plan(f2, raekker, nulstil=(1, 2, 3)):
-    return f2.byg_plan(_data(raekker, nulstil), "g471f2_t9_x", KH)
+    return _pv(f2, raekker, nulstil)[0]
 
 
 def test_kategorier(f2):
@@ -325,30 +335,43 @@ NARR_UDEN_AAR = {"id": 52, "source_id": 8, "udgave": "DAA 2018-20", "side": "41"
 
 
 def test_biografisaetningen_naer_godsnavn_og_aarstal(f2):
-    po = _plan(f2, [_r(1, "Testrup (1712–38)", narrativer=[NARR_UDEN_AAR, NARR_EGEN]),
-                    _r(2, "Testrup (1712–38)", narrativer=[]),
-                    _r(3, "Testrup (1712–38)", narrativer=[NARR_UDEN_AAR])])["poster"]
+    plan, vis = _pv(f2, [_r(1, "Testrup (1712–38)", narrativer=[NARR_UDEN_AAR, NARR_EGEN]),
+                         _r(2, "Testrup (1712–38)", narrativer=[]),
+                         _r(3, "Testrup (1712–38)", narrativer=[NARR_UDEN_AAR])])
+    po = plan["poster"]
     b = po["R1"]["biografi"]
-    assert b["tekst"] == "Han købte 1712 Testrup og solgte den 1738 til en Nabo."
-    assert (b["udgave"], b["side"]) == ("DAA 1939", "300")
-    assert po["R2"]["biografi"] is None
-    assert po["R3"]["biografi"]["tekst"] == "Han nævnes paa Testrup."
+    assert vis["R1"] == "Han købte 1712 Testrup og solgte den 1738 til en Nabo."
+    assert (b["udgave"], b["side"], b["narrative_id"]) == ("DAA 1939", "300", 51)
+    assert po["R2"]["biografi"] is None and "R2" not in vis
+    assert vis["R3"] == "Han nævnes paa Testrup."
+
+
+def test_planen_rummer_ingen_biografiprosa(f2):
+    plan, vis = _pv(f2, [_r(1, "Testrup (1712–38)", narrativer=[NARR_UDEN_AAR, NARR_EGEN]),
+                         _r(3, "Testrup (1712–38)", narrativer=[NARR_UDEN_AAR])])
+    tekst = f2.plan_tekst(plan)
+    for n in (NARR_EGEN, NARR_UDEN_AAR):
+        for saetning in re.split(r"(?<=[.]) ", n["tekst"]):
+            assert saetning not in tekst, saetning
+    for pid in ("R1", "R3"):
+        b = plan["poster"][pid]["biografi"]
+        assert set(b) == {"narrative_id", "udgave", "side", "sha256"}
+        assert b["sha256"] == hashlib.sha256(vis[pid].encode("utf-8")).hexdigest()
 
 
 def test_biografi_kraever_hele_ord(f2):
     n = {"id": 1, "source_id": 7, "udgave": "DAA 1939", "side": "1", "tekst": "Han ejede Lundsgaard 1712. Gift."}
     assert _plan(f2, [_r(1, "Lund (1712)", estate="Lund", narrativer=[n])])["poster"]["R1"]["biografi"] is None
     n2 = dict(n, tekst="Han ejede Lundsgaard. Han købte 1712 Lund.")
-    b = _plan(f2, [_r(1, "Lund (1712)", estate="Lund", narrativer=[n2])])["poster"]["R1"]["biografi"]
-    assert b["tekst"] == "Han købte 1712 Lund."
+    assert _pv(f2, [_r(1, "Lund (1712)", estate="Lund", narrativer=[n2])])[1]["R1"] == "Han købte 1712 Lund."
 
 
 def test_biografi_klipper_ikke_ved_forkortelser(f2):
     n = {"id": 1, "source_id": 7, "udgave": "DAA 1939", "side": "1",
          "tekst": "Søn af Kapt. Hans T. Han blev f. 12. Maj 1690, cand. jur. og købte 1712 Testrup af R. af D. "
                   "for 300 Rd. Nr. 3 i Rækken. Gift."}
-    b = _plan(f2, [_r(1, "Testrup (1712–38)", narrativer=[n])])["poster"]["R1"]["biografi"]
-    assert "f. 12. Maj 1690" in b["tekst"] and "købte 1712 Testrup af R. af D." in b["tekst"]
+    b = _pv(f2, [_r(1, "Testrup (1712–38)", narrativer=[n])])[1]["R1"]
+    assert "f. 12. Maj 1690" in b and "købte 1712 Testrup af R. af D." in b
 
 
 def test_hent_data_koerer_kun_de_kendte_forespoergsler(f2, monkeypatch):
@@ -362,12 +385,20 @@ def test_hent_data_koerer_kun_de_kendte_forespoergsler(f2, monkeypatch):
             return '{"gods_relationer": 0, "ikke_gods": 0, "udelukket": 0, "raekker": []}'
         if sql == f2.SQL_NULSTIL:
             return "[]"
+        if sql == f2.SQL_KILDE_HASH_FASE2:
+            return fase2[0]
         return "0" * 32
 
+    fase2 = [f2.fase2_hash({"raekker": [], "nulstil": []})]
     monkeypatch.setattr(f2, "_psql", falsk)
-    f2.hent_data("g471f2_t9_x")
+    data, kh = f2.hent_data("g471f2_t9_x")
     assert kaldt == ["show transaction_read_only", f2.SQL_HASH_ESTATE, f2.SQL_HASH_RELATION, f2.SQL_RAEKKER,
-                     f2.SQL_NULSTIL]
+                     f2.SQL_NULSTIL, f2.SQL_KILDE_HASH_FASE2]
+    assert kh == {"estate": "0" * 32, "relation": "0" * 32, "fase2": fase2[0]}
+    # databasens fase2-hash skal være den, de læste rækker giver
+    fase2[0] = "1" * 32
+    with pytest.raises(SystemExit):
+        f2.hent_data("g471f2_t9_x")
     kaldt.clear()
     monkeypatch.setattr(f2, "_psql", lambda db, sql: kaldt.append(sql) or "off")
     with pytest.raises(SystemExit):
@@ -507,10 +538,10 @@ def test_standard_plan_er_fase_2s(f2):
 # --- arket -------------------------------------------------------------------
 
 def _ark(f2):
-    plan = _plan(f2, [_r(1, "Testrup (1712–38)", narrativer=[NARR_EGEN]), _r(2, "Testrup (til)"),
-                      _r(3, "Testrup <b> (i Pant fra 1431)", haendelser=1)])
+    plan, vis = _pv(f2, [_r(1, "Testrup (1712–38)", narrativer=[NARR_EGEN]), _r(2, "Testrup (til)"),
+                         _r(3, "Testrup <b> (i Pant fra 1431)", haendelser=1)])
     sha = f2.plan_sha(plan)
-    return plan, sha, f2.render_html(plan, sha)
+    return plan, sha, f2.render_html(plan, sha, vis)
 
 
 def test_ark_er_lokalt_og_interaktivt(f2):
@@ -540,3 +571,67 @@ def test_ark_forvaelger_kun_hvor_der_er_forvalg(f2):
     assert "data-kat=skal" in _kort(h, "R3")
     assert _kort(h, "R1").count(" checked") == 2
     assert _kort(h, "R2").count(" checked") == 2
+
+
+# --- fix-runde 1 -------------------------------------------------------------
+
+def test_fase2_hash_binder_de_viste_raekker(f2):
+    base = [_r(1, "Testrup (1712–38)", haendelser=1), _r(2, "Testrup uden parentes"),
+            _r(3, "Testrup (til)", citationer=2)]
+    h0 = f2.fase2_hash(_data(base))
+
+    def med(i, **kw):
+        rr = [dict(x) for x in base]
+        rr[i].update(kw)
+        return f2.fase2_hash(_data(rr))
+
+    assert med(0, citat="Testrup (1712–39)") != h0          # citattekst
+    assert med(0, valgt=4242) != h0                          # valgt påstand
+    assert med(0, haendelser=2) != h0                        # hændelse tilføjet
+    assert med(0, periode="1712–38") != h0 and med(0, rolle="medejer") != h0
+    assert f2.fase2_hash(_data(base, nulstil=(1, 2))) != h0  # nulstil-listen
+    d = _data(base)
+    d["nulstil"][0]["erhverv"] = "købt"
+    assert f2.fase2_hash(d) != h0                            # erhvervelsesmåden
+    # rækker, der ikke bliver kort, og narrativer påvirker den ikke
+    assert med(1, citat="Testrup ændret") == h0 and med(2, citat="Testrup (ændret)") == h0
+    assert med(0, narrativer=[NARR_EGEN]) == h0
+    # og teksten er præcis den, SQL'en hasher
+    assert f2.fase2_hash_tekst(_data(base)) == (
+        "1|5001|Testrup (1712–38)|ejer|∅|1##1|født/arvet#2|født/arvet#3|født/arvet")
+
+
+def test_kilde_hash_sql_fase2_bruger_samme_felter(f2):
+    s = f2.SQL_KILDE_HASH_FASE2
+    for led in ("k.valgt_assertion_id", "c1.citat_tekst", "FROM haendelse h", "r.erhvervelsesmaade IS NOT NULL",
+                "position('(' IN c1.citat_tekst) > 0", "k.status = 'afklaret'", "'##'"):
+        assert led in s, led
+    assert "narrative" not in s
+
+
+def test_autosave_noeglen_skifter_med_planen(f2):
+    plan, vis = _pv(f2, [_r(1, "Testrup (1712–38)")])
+
+    def noegle(h):
+        return json.loads(re.search(r"<script type=application/json id=meta>(.*?)</script>", h).group(1))["noegle"]
+
+    assert noegle(f2.render_html(plan, "a" * 64, vis)) != noegle(f2.render_html(plan, "b" * 64, vis))
+
+
+def test_ark_under_hovedcheckout_afvises(f2, monkeypatch, tmp_path):
+    hoved = tmp_path / "hoved"
+    monkeypatch.setattr(f2, "hovedcheckout", lambda: hoved)
+    with pytest.raises(SystemExit):
+        f2.tjek_ark_sti(hoved / "ark.html")
+    with pytest.raises(SystemExit):
+        f2.tjek_ark_sti(hoved / "a" / ".." / "b" / "ark.html")
+    assert f2.tjek_ark_sti(tmp_path / "ude" / "ark.html") == (tmp_path / "ude" / "ark.html").resolve()
+
+
+def test_hovedcheckout_er_git_common_dirs_foraelder(f2):
+    k = subprocess.run(["git", "-C", str(HER), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True, check=True)
+    hoved = Path(k.stdout.strip()).resolve().parent
+    assert f2.hovedcheckout() == hoved
+    with pytest.raises(SystemExit):
+        f2.tjek_ark_sti(hoved / "ark.html")

@@ -257,20 +257,25 @@ python3 -I tools/godser-471/fase2.py --db <prod-kopi> \
 python3 -I tools/godser-471/fase2.py --flet <471-fase2-svar.json> --plan-ud tools/godser-471/plan_fase2.json
 ```
 
-- Læser kun, som fase 1 (`default_transaction_read_only`, stop hvis `transaction_read_only` ≠ `on`); `--ark` i
-  repo'et afvises, før databasen læses. `kilde_hash` er fase 1's to md5-udtryk (estate + gods-relationer).
+- Læser kun, som fase 1 (`default_transaction_read_only`, stop hvis `transaction_read_only` ≠ `on`). `--ark` i
+  repo'et afvises, før databasen læses — også under hovedcheckout'en, når værktøjet køres fra en worktree (forælderen
+  til `git rev-parse --git-common-dir`).
 - **Rækker:** person → gods-forhold med en gods-rolle (`ejer`, `medejer`, `panthaver`, `forpagter`, `lejer`), hvis
   valgte påstand (afklaret konklusion) har præcis én citation, og citationen har en parentes. Godser med
   `slags='ikke_gods'` er udenfor (#393).
-- **Persondata, fail-closed:** kun `SQL_RAEKKER` læser `person`, og kun som port: forholdet er med, når personen er
-  `levende IS FALSE`, `privat IS FALSE` og `NOT person_gruppe_skjult(...)`. Andre forhold tælles kun
-  (`udelukket_personfilter`): hverken navn, citat eller narrativ læses for dem. Person-id'et forlader aldrig
-  forespørgslen, og en test sikrer, at ingen anden forespørgsel rører `person`.
+- **Persondata, fail-closed:** `person` læses kun gennem porten `_SQL_SYNLIGE` (i `SQL_RAEKKER` og
+  `SQL_KILDE_HASH_FASE2`): forholdet er med, når personen er `levende IS FALSE`, `privat IS FALSE`, ikke `staged`
+  (`NOT coalesce(p.staged, false)`: skjult for anon og ikke kurateret) og `NOT person_gruppe_skjult(...)`. Andre
+  forhold tælles kun (`udelukket_personfilter`): hverken navn, citat eller narrativ læses for dem. Person-id'et forlader
+  aldrig forespørgslen, og en test sikrer, at ingen anden forespørgsel rører `person`.
 - **Biografisætningen** kommer kun fra narrativer i personens egen `samme_som`-gruppe (sået fra de synlige forhold),
   med `privat IS FALSE` og `person_daa_narrative_publication_allowed(n.id)` — samme port som anon-læsningen af
   `narrative` (privat, offentlig person/gruppe, ikke staged, og i kontrakt v2 publiceringsloggen). Sætningen skal nævne
   godset (bogens navneform før parentesen eller `estate.navn`); den med et af parentesens årstal og fra citatets
   udgave foretrækkes. Ellers står der »ikke fundet«.
+  **Sætningen står kun i arket** (uden for repo'et). Planen, som hashes og committes, har ingen narrativ-prosa:
+  `biografi` er `{narrative_id, udgave, side, sha256}` (sha256 af den viste sætning). Bogens citat (godsnavnets form med
+  parentesen) står i planen som i fase 1.
 - **Kort og kategorier** (`fase2_regler.py`): *Forslag* (entydig årsregel, ingen ejerformsord, forvalgt), *Enkle*
   (intet årstal eller har allerede periode, intet ejerformsord: »ingen ændring« forvalgt) og *Skal afgøres* (alt
   andet, intet forvalgt). Et citat med mere end én parentes er altid *Skal afgøres*.
@@ -278,6 +283,23 @@ python3 -I tools/godser-471/fase2.py --flet <471-fase2-svar.json> --plan-ud tool
   på `ikke_gods` (spec: »alle ejerforhold«). Kun id'er.
 - Udskriver optællingen: antal pr. kategori, periodegrund og foreslået rolle, udeladte (persondata, uden entydig
   kilde, uden parentes) og `ikke_gods`.
+- Arkets autosave (localStorage) er nøglet på `kilde_hash` OG forslagets sha256, så et nyt ark aldrig genbruger svar
+  fra et ældre.
+
+### `kilde_hash` (kontrakt med `R/godser-fase2.R`)
+
+`kilde_hash` har tre nøgler: `estate` og `relation` (fase 1's udtryk, uændret) og `fase2`, som binder præcis det,
+projektejeren godkender. `fase2` er resultatet af **ét** SQL-udtryk, `SQL_KILDE_HASH_FASE2` i `fase2.py`; R-scriptet
+skal køre præcis det udtryk mod basen og sammenligne, før det skriver. Det er md5 over:
+
+1. arkets rækker i relations-id-orden (porten, afklaret konklusion, præcis én citation på den valgte påstand, `(` i
+   citatet): `id|valgt_assertion_id|citat_tekst|rolle|periode_raw (∅ for NULL)|antal haendelse`, adskilt af `#`;
+2. `##`;
+3. alle forhold i `nulstil_erhverv` i id-orden: `id|erhvervelsesmaade`, adskilt af `#`.
+
+Ændres citatteksten, den valgte påstand, en rolle eller periode, antallet af hændelser, listen over nulstillede eller
+en erhvervelsesmåde, skifter værdien. Narrativer indgår ikke. `fase2_hash_tekst()` er Python-spejlet; værktøjet stopper,
+hvis databasens værdi og spejlets er uenige (fx hvis basen ændres under læsningen).
 
 ### Svar og fletning
 
