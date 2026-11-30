@@ -3126,6 +3126,7 @@ DECLARE
     'public.red_relation_child_sheet_input(bigint)'::regprocedure,
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
+    'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_preview_placement_memberships(bigint)'::regprocedure,
     'public.red_promote_placement_memberships(bigint,text)'::regprocedure,
@@ -13984,3 +13985,24 @@ BEGIN
   RAISE NOTICE 'OK: godser-fase1 — red_saet_estate, red_flyt_estate_relation, red_sammenlaeg_estate, red_kopier_ejerforhold og red_hoerer_under findes som DEFINER-RPC''er for authenticated';
 END $verify_godser_fase1_rpc$;
 -- END-VERIFY godser-fase1
+
+-- BEGIN-VERIFY godser-fase2
+-- ===== Godsernes oprydning, fase 2 (#471): rollerne i vocab og red_ret_ejerforhold =====
+DO $verify_godser_fase2_roller$
+DECLARE v_fejl text := ''; k text; f regprocedure := to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)');
+BEGIN
+  FOREACH k IN ARRAY ARRAY['medejer','panthaver','forpagter','lejer'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'rolle' AND v.code = k) THEN
+      v_fejl := v_fejl || ' ' || k;
+    END IF;
+  END LOOP;
+  IF v_fejl <> '' THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — vocab rolle mangler:%', v_fejl; END IF;
+  IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — red_ret_ejerforhold(bigint,text,text) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
+     OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
+  END IF;
+  RAISE NOTICE 'OK: godser-fase2 — rollerne medejer, panthaver, forpagter og lejer står i vocab; red_ret_ejerforhold er DEFINER-RPC for authenticated';
+END $verify_godser_fase2_roller$;
+-- END-VERIFY godser-fase2

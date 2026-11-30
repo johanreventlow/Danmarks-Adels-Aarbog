@@ -18870,6 +18870,7 @@ DECLARE
     to_regprocedure('public.red_relation_child_sheet_input(bigint)'),
     to_regprocedure('public.red_marriage_ordinal_correction_input(bigint)'),
     to_regprocedure('public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'),
+    to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_preview_placement_memberships(bigint)'),
     to_regprocedure('public.red_promote_placement_memberships(bigint,text)'),
@@ -51345,3 +51346,105 @@ REVOKE ALL ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) F
 GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) TO authenticated;
 
 -- END godser-fase1
+
+-- BEGIN godser-fase2
+-- Godsernes oprydning, fase 2 (#471). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
+
+-- Gods-rollerne på person → estate (#471 fase 2, decisions 2026-11-30): ejerformen er rollen. ejer, medejer og panthaver
+-- er besiddelser; forpagter og lejer er ikke. Intet håndhæver relation.rolle mod vocab, så red_ret_ejerforhold hvidlister selv.
+INSERT INTO vocab (scheme, code, label) VALUES
+  ('rolle','medejer',  'medejer'),
+  ('rolle','panthaver','panthaver'),
+  ('rolle','forpagter','forpagter'),
+  ('rolle','lejer',    'lejer')
+ON CONFLICT DO NOTHING;
+
+-- Ret et ejerforholds rolle og periode fra bogens parentes (#471 fase 2, decisions 2026-11-30): ejerformen er rollen
+-- (ejer, medejer, panthaver, forpagter, lejer). Invariant 1: den gamle påstand og dens citation røres aldrig; rettelsen er
+-- en ny påstand (rolle som vaerdi_tekst, perioden som date_raw, uforanderlig=false) med præcis én citation (source_id,
+-- side, kvalitet og citat_tekst kopieret fra den NU valgte påstands citation), og konklusionen peges om på den nye.
+-- Relationens rolle og periode_raw følger med i samme transaktion. Kun tekst: start_*/end_*/period_type røres ikke.
+-- p_periode_raw: btrim, '' = NULL (ingen periode); ellers skal teksten indeholde et årstal (3-4 cifre); har den formen
+-- »A–B« (A 4 cifre, B 2 eller 4; bindestreg, en-dash eller em-dash) må A ikke være større end B (B med 2 cifre får A's
+-- århundrede). Låse: fortryd/slet-låsen (delt), godsets række FOR SHARE, så relationen FOR UPDATE (genlæst).
+-- Fejl: RELATION_FINDES_IKKE (P0002), EJERFORHOLD_ROLLE, ESTATE_IKKE_GODS, EJERFORHOLD_KILDE_UKLAR (23514),
+-- EJERFORHOLD_PERIODE, EJERFORHOLD_UAENDRET (22023), ESTATE_FLYT_SAMTIDIG (40001).
+CREATE OR REPLACE FUNCTION red_ret_ejerforhold(p_relation_id bigint, p_rolle text, p_periode_raw text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $ret_ejerforhold$
+DECLARE v_per text := nullif(btrim(p_periode_raw), ''); v_r relation; v_est bigint; v_m text[]; v_a int; v_b int;
+        v_valgt bigint; v_n int; v_c citation; v_ny bigint;
+        v_roller constant text[] := ARRAY['ejer','medejer','panthaver','forpagter','lejer'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.objekt_type IS DISTINCT FROM 'estate'
+     OR v_r.rolle IS NULL OR NOT (v_r.rolle = ANY (v_roller))
+     OR p_rolle IS NULL OR NOT (p_rolle = ANY (v_roller)) THEN
+    RAISE EXCEPTION 'EJERFORHOLD_ROLLE: kun et forhold person → gods med en af rollerne ejer, medejer, panthaver, forpagter og lejer kan rettes (relation % er % → %, rolle %; ny rolle %)',
+      p_relation_id, v_r.subjekt_type, v_r.objekt_type, v_r.rolle, p_rolle USING ERRCODE = '23514';
+  END IF;
+  v_est := v_r.objekt_id;
+  -- Godsets række først, så relationen, som læses igen efter låsen.
+  PERFORM 1 FROM estate e WHERE e.id = v_est FOR SHARE;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR UPDATE;
+  IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_est
+     OR v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.rolle IS NULL OR NOT (v_r.rolle = ANY (v_roller)) THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_SAMTIDIG: relation % blev ændret undervejs; prøv igen', p_relation_id USING ERRCODE = '40001';
+  END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = v_est AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke have ejerforhold rettet', v_est
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_per IS NOT NULL THEN
+    IF v_per !~ '\d{3,4}' THEN
+      RAISE EXCEPTION 'EJERFORHOLD_PERIODE: perioden »%« indeholder intet årstal', v_per USING ERRCODE = '22023';
+    END IF;
+    v_m := regexp_match(v_per, '^(\d{4})\s*[-–—]\s*(\d{2}|\d{4})$');
+    IF v_m IS NOT NULL THEN
+      v_a := v_m[1]::int;
+      v_b := CASE WHEN length(v_m[2]) = 2 THEN (v_a / 100) * 100 + v_m[2]::int ELSE v_m[2]::int END;
+      IF v_a > v_b THEN
+        RAISE EXCEPTION 'EJERFORHOLD_PERIODE: perioden »%« slutter før den starter', v_per USING ERRCODE = '22023';
+      END IF;
+    END IF;
+  END IF;
+  IF p_rolle = v_r.rolle AND v_per IS NOT DISTINCT FROM v_r.periode_raw THEN
+    RAISE EXCEPTION 'EJERFORHOLD_UAENDRET: relation % har allerede rollen % og perioden »%«', p_relation_id, p_rolle, v_per
+      USING ERRCODE = '22023';
+  END IF;
+  -- Kilden: den afklarede konklusions valgte påstand skal have præcis én citation (ellers gætter vi ikke).
+  SELECT k.valgt_assertion_id INTO v_valgt FROM conclusion k
+   WHERE k.target_type = 'relation' AND k.target_id = p_relation_id AND k.status = 'afklaret';
+  IF v_valgt IS NULL THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: ejerforhold % har ingen afklaret konklusion med en valgt påstand', p_relation_id
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT count(*) INTO v_n FROM citation c WHERE c.assertion_id = v_valgt;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'EJERFORHOLD_KILDE_UKLAR: den valgte påstand for ejerforhold % har % citationer; præcis én kræves',
+      p_relation_id, v_n USING ERRCODE = '23514';
+  END IF;
+  SELECT c.* INTO v_c FROM citation c WHERE c.assertion_id = v_valgt;
+
+  PERFORM begin_change_set('red_ret_ejerforhold',
+    format('Rettede ejerforhold %s til %s%s', p_relation_id, p_rolle, coalesce(' ' || v_per, '')), 'estate', v_est);
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, uforanderlig)
+    VALUES ('relation', p_relation_id, p_rolle, v_per, false)
+    RETURNING id INTO v_ny;
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_ny, v_c.source_id, v_c.side, v_c.citat_tekst, v_c.kvalitet);
+  UPDATE conclusion SET valgt_assertion_id = v_ny, status = 'afklaret',
+         blaastemplet_af = 'Redaktør (godsoprydning fase 2)', blaastemplet_naar = current_date
+   WHERE target_type = 'relation' AND target_id = p_relation_id;
+  UPDATE relation SET rolle = p_rolle, periode_raw = v_per WHERE id = p_relation_id;
+  RETURN v_ny;
+END
+$ret_ejerforhold$;
+REVOKE ALL ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) TO authenticated;
+
+-- END godser-fase2
