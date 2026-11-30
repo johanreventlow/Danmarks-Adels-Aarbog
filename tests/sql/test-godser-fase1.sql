@@ -321,16 +321,18 @@ BEGIN
   IF (SELECT citat_tekst FROM public.citation WHERE id = c1b) IS DISTINCT FROM 'bogens ordlyd' THEN
     RAISE EXCEPTION 'GODSER_T3: omdøbningen overskrev en citation, der allerede havde et citat';
   END IF;
-  IF (SELECT citat_tekst FROM public.citation WHERE id = c_fp) IS NOT NULL
-     OR (SELECT citat_tekst FROM public.citation WHERE id = c_lok) IS NOT NULL THEN
-    RAISE EXCEPTION 'GODSER_T3: omdøbningen rørte en citation, der ikke hører til et ejerforhold på godset';
+  IF (SELECT citat_tekst FROM public.citation WHERE id = c_fp) IS DISTINCT FROM '__t3_Christianssæde (med Pederstrup)__' THEN
+    RAISE EXCEPTION 'GODSER_T3: omdøbningen satte ikke det gamle navn som citat på en forpagters citation';
+  END IF;
+  IF (SELECT citat_tekst FROM public.citation WHERE id = c_lok) IS NOT NULL THEN
+    RAISE EXCEPTION 'GODSER_T3: omdøbningen rørte en citation, der ikke hører til et gods-forhold på godset';
   END IF;
   IF v_cs IS NULL OR NOT EXISTS (SELECT 1 FROM public.change_set cs WHERE cs.id = v_cs AND cs.operation = 'red_saet_estate'
                                     AND cs.subjekt_type = 'estate' AND cs.subjekt_id = e1) THEN
     RAISE EXCEPTION 'GODSER_T3: red_saet_estate åbnede ikke sit eget ændringssæt (estate, %)', e1;
   END IF;
   SELECT count(*) INTO v_antal FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.tabel = 'citation';
-  IF v_antal <> 2 THEN RAISE EXCEPTION 'GODSER_T3: forventede 2 citation-hændelser i sættet, fandt %', v_antal; END IF;
+  IF v_antal <> 3 THEN RAISE EXCEPTION 'GODSER_T3: forventede 3 citation-hændelser i sættet, fandt %', v_antal; END IF;
 
   -- (c) Fortryd af omdøbningen giver navn, art og citat_tekst NULL tilbage.
   PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
@@ -338,6 +340,7 @@ BEGIN
      OR (SELECT slags FROM public.estate WHERE id = e1) IS NOT NULL
      OR (SELECT citat_tekst FROM public.citation WHERE id = c1) IS NOT NULL
      OR (SELECT citat_tekst FROM public.citation WHERE id = c2) IS NOT NULL
+     OR (SELECT citat_tekst FROM public.citation WHERE id = c_fp) IS NOT NULL
      OR (SELECT citat_tekst FROM public.citation WHERE id = c1b) IS DISTINCT FROM 'bogens ordlyd' THEN
     RAISE EXCEPTION 'GODSER_T3: fortryd af omdøbningen gav ikke tilstanden før';
   END IF;
@@ -439,14 +442,24 @@ BEGIN
     RAISE EXCEPTION 'GODSER_T3: billedet % blev ikke flyttet til gods %', r_afb, e2;
   END IF;
 
+  -- (h2) Flyt en forpagter (fase 2): flyttes som ejerforhold, med fra-godsets navn som citat; fortryd giver NULL tilbage.
+  v_cs := pg_temp.g471_som('redaktion', format('SELECT public.red_flyt_estate_relation(%s, %s)', r_fp, e2));
+  IF NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.id = r_fp AND r.objekt_id = e2 AND r.rolle = 'forpagter')
+     OR (SELECT citat_tekst FROM public.citation WHERE id = c_fp) IS NULL THEN
+    RAISE EXCEPTION 'GODSER_T3: forpagterrelationen % blev ikke flyttet med citat', r_fp;
+  END IF;
+  PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  IF NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.id = r_fp AND r.objekt_id = e1)
+     OR (SELECT citat_tekst FROM public.citation WHERE id = c_fp) IS NOT NULL THEN
+    RAISE EXCEPTION 'GODSER_T3: fortryd af forpagterflytningen gav ikke tilstanden før';
+  END IF;
+
   -- (i) Afvisninger: anden rolle, ikke-estate-objekt, relation/gods der ikke findes, flyt til en sammenlagt række.
   INSERT INTO public.person DEFAULT VALUES RETURNING id INTO ex;
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
     VALUES ('person',ex,'person',p,'samme_som') RETURNING id INTO r_samme;
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_flyt_estate_relation(%s, %s)', r_samme, e2),
     '23514', 'ESTATE_FLYT_ROLLE', 'flyt af samme_som');
-  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_flyt_estate_relation(%s, %s)', r_fp, e2),
-    '23514', 'ESTATE_FLYT_ROLLE', 'flyt af forpagter');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_flyt_estate_relation(-987650001, %s)', e2),
     'P0002', 'RELATION_FINDES_IKKE', 'flyt af en relation, der ikke findes');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_flyt_estate_relation(%s, -987650001)', r_flyt),
@@ -616,7 +629,7 @@ BEGIN
 
   -- (e) Andre koblinger end ejer/afbildet/hører_under afvises, før noget flyttes (ESTATE_HAR_ANDRE_KOBLINGER).
   INSERT INTO public.estate(navn, slags) VALUES ('__t4_t2__', 'gård') RETURNING id INTO t2;
-  FOREACH k IN ARRAY ARRAY['narrative','fact','note','entity_description','text_mention','forpagter','ejer_som_subjekt','haendelse'] LOOP
+  FOREACH k IN ARRAY ARRAY['narrative','fact','note','entity_description','text_mention','ejer_som_subjekt','haendelse'] LOOP
     INSERT INTO public.estate(navn, slags) VALUES ('__t4_kobling_' || k || '__', 'gård') RETURNING id INTO x;
     INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p2,'estate',x,'ejer') RETURNING id INTO r_x;
     CASE k
@@ -628,8 +641,6 @@ BEGIN
       WHEN 'text_mention' THEN
         INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('person',p2,'__t4_nævner godset__') RETURNING id INTO nar;
         INSERT INTO public.text_mention(kilde_type,kilde_id,maal_type,maal_id) VALUES ('narrative',nar,'estate',x);
-      WHEN 'forpagter' THEN
-        INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p2,'estate',x,'forpagter');
       WHEN 'ejer_som_subjekt' THEN
         INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',x,'estate',t2,'ejer');
       WHEN 'haendelse' THEN
@@ -643,6 +654,17 @@ BEGIN
       RAISE EXCEPTION 'GODSER_T4: en afvist sammenlægning (%) flyttede noget', k;
     END IF;
   END LOOP;
+
+  -- (e2) Forpagter og medejer er ikke »andre koblinger« (fase 2): de flyttes og tælles som ejerforhold.
+  INSERT INTO public.estate(navn, slags) VALUES ('__t4_roller__', 'gård') RETURNING id INTO x;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p2,'estate',x,'forpagter');
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p2,'estate',x,'medejer');
+  SELECT res, cs INTO v_res, v_cs FROM pg_temp.g471_sammenlaeg(x, t2);
+  IF v_res IS DISTINCT FROM '{"flyttet_ejer": 2, "flyttet_afbildet": 0, "flyttet_hoerer_under": 0, "sted": "ingen"}'::jsonb
+     OR (SELECT count(*) FROM public.relation WHERE objekt_type = 'estate' AND objekt_id = t2
+                AND rolle IN ('forpagter','medejer') AND subjekt_id = p2) <> 2 THEN
+    RAISE EXCEPTION 'GODSER_T4: forpagter og medejer blev ikke sammenlagt som ejerforhold (%)', v_res;
+  END IF;
 
   -- (g) Majorat i majorat: gårde under fra kommer under til; fortryd giver dem tilbage. Forkert art afvises af vagten.
   INSERT INTO public.estate(navn, slags) VALUES ('__t4_mf__', 'grevskab') RETURNING id INTO mf;
@@ -745,7 +767,7 @@ DECLARE
   a bigint; f_lok bigint; a_lok bigint; v_k bigint; v_kn bigint; v_h bigint; v_hn bigint; v_id bigint; v_cs bigint; v_cs_k bigint;
   v_cs_h bigint; v_sets bigint; v_rel bigint; v_ass bigint; v_cit bigint; v_kon bigint; v_src_foer jsonb; v_rel_row public.relation;
   v_ny public.relation; k text; p3 bigint; r_ekstra bigint; r_status bigint; r_valg bigint; r_ukonkl bigint;
-  r_ed1 bigint; r_ed2 bigint; r_cit bigint; v_e1 bigint; v_e2 bigint; v_hs2 bigint; c_cit bigint; c_ed1 bigint;
+  r_ed1 bigint; r_ed2 bigint; r_ejn bigint; r_ret bigint; v_f bigint; r_cit bigint; v_e1 bigint; v_e2 bigint; v_hs2 bigint; c_cit bigint; c_ed1 bigint;
 BEGIN
   INSERT INTO public.source(slags, titel) VALUES ('bog', '__t5_kilde__') RETURNING id INTO src;
   INSERT INTO public.source(slags, titel) VALUES ('bog', '__t5_lokkekilde__') RETURNING id INTO src2;
@@ -797,8 +819,9 @@ BEGIN
   -- Forkerte kilder: en forpagter, et billede og et »ejerforhold« med et gods som ejer.
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p,'estate',ex,'forpagter')
     RETURNING id INTO r_fp;
-  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',r_fp,'forpagter') RETURNING id INTO a;
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('relation',r_fp,'forpagter',true) RETURNING id INTO a;
   INSERT INTO public.citation(assertion_id,source_id,kvalitet) VALUES (a,src,'primær');
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',r_fp,a,'afklaret');
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('media',md,'estate',ex,'afbildet')
     RETURNING id INTO r_afb;
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',ek,'estate',ex,'ejer')
@@ -912,14 +935,14 @@ BEGIN
   v_sets := v_sets + 1; v_rel := v_rel + 1; v_ass := v_ass + 1; v_kon := v_kon + 1; v_cit := v_cit + 1;
 
   -- (d) Afvisninger, før noget skrives.
-  FOREACH v_id IN ARRAY ARRAY[r_ingen, r_to, r_to2, r_ekstra, r_status, r_valg, r_ukonkl] LOOP
+  FOREACH v_id IN ARRAY ARRAY[r_ingen, r_to, r_to2, r_status, r_valg, r_ukonkl] LOOP
     PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_kopier_ejerforhold(%s, %s, %L)', v_id, ey, 'c'),
       '23514', 'EJERFORHOLD_KILDE_UKLAR', format('kopi af et uklart ejerforhold (%s)',
         CASE v_id WHEN r_ingen THEN 'ingen citation' WHEN r_to THEN 'to citationer' WHEN r_to2 THEN 'to påstande med citation'
-                  WHEN r_ekstra THEN 'ekstra påstand uden citation' WHEN r_status THEN 'tilbagetrukket konklusion'
+                  WHEN r_status THEN 'tilbagetrukket konklusion'
                   WHEN r_valg THEN 'konklusionen vælger ikke påstanden' ELSE 'ingen konklusion' END));
   END LOOP;
-  FOREACH v_id IN ARRAY ARRAY[r_fp, r_afb, r_estsub] LOOP
+  FOREACH v_id IN ARRAY ARRAY[r_afb, r_estsub] LOOP
     PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_kopier_ejerforhold(%s, %s, %L)', v_id, ey, 'c'),
       '23514', 'EJERFORHOLD_KILDE_ROLLE', 'kopi af en relation, der ikke er et ejerforhold person → gods');
   END LOOP;
@@ -990,6 +1013,57 @@ BEGIN
     RAISE EXCEPTION 'GODSER_T5: kopieringen overskrev kildens eksisterende citat';
   END IF;
   PERFORM pg_temp.g471_kraev_evidens(v_id, 'ejer', NULL, src, 'primær', NULL, '__t5_godsmassen__', 'kopien af et citeret ejerforhold');
+
+  -- (g) Nye roller og rettede forhold (fase 2). Kravet er en afklaret konklusion med en valgt påstand med præcis én
+  -- citation; en ekstra påstand uden citation (r_ekstra) hindrer ikke kopiering. Kopien får kildens rolle.
+  SELECT id INTO v_id FROM pg_temp.g471_kald(format('public.red_kopier_ejerforhold(%s, %s, %L)', r_ekstra, ey, '__t5_ekstra__'));
+  IF v_id IS NULL OR (SELECT count(*) FROM public.assertion WHERE target_type = 'relation' AND target_id = v_id) <> 1 THEN
+    RAISE EXCEPTION 'GODSER_T5: et forhold med en ekstra påstand uden citation blev ikke kopieret med én påstand';
+  END IF;
+  -- Rollen er med i idempotensen: ejer og forpagter med samme periode (NULL) og kilde er to forhold.
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p,'estate',ex,'ejer')
+    RETURNING id INTO r_ejn;
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('relation',r_ejn,'ejer',true) RETURNING id INTO a;
+  INSERT INTO public.citation(assertion_id,source_id,kvalitet) VALUES (a,src,'primær');
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',r_ejn,a,'afklaret');
+  SELECT id INTO v_e1 FROM pg_temp.g471_kald(format('public.red_kopier_ejerforhold(%s, %s, %L)', r_ejn, ez, '__t5_ejer__'));
+  SELECT id INTO v_e2 FROM pg_temp.g471_kald(format('public.red_kopier_ejerforhold(%s, %s, %L)', r_fp, ez, '__t5_forpagter__'));
+  IF v_e1 IS NULL OR v_e2 IS NULL OR v_e1 = v_e2
+     OR (SELECT rolle FROM public.relation WHERE id = v_e1) <> 'ejer'
+     OR (SELECT rolle FROM public.relation WHERE id = v_e2) <> 'forpagter' THEN
+    RAISE EXCEPTION 'GODSER_T5: ejer og forpagter blev ikke to forhold med hver sin rolle (% og %)', v_e1, v_e2;
+  END IF;
+  PERFORM pg_temp.g471_kraev_evidens(v_e2, 'forpagter', NULL, src, 'primær', NULL, '__t5_forpagter__', 'kopien af en forpagter');
+  SELECT id, cs INTO v_id, v_cs FROM pg_temp.g471_kald(format('public.red_kopier_ejerforhold(%s, %s, %L)', r_fp, ez, 'igen'));
+  IF v_id IS DISTINCT FROM v_e2 OR v_cs IS NOT NULL THEN
+    RAISE EXCEPTION 'GODSER_T5: gentaget kopi af en forpagter gav % og sæt %', v_id, v_cs;
+  END IF;
+  -- Et rettet forhold (to påstande; konklusionen vælger redaktørens): kopien får kun den valgte påstand, med dens
+  -- værdi, periodetekst og uforanderlig=false; kilden er urørt.
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw)
+    VALUES ('person',p,'estate',ex,'medejer','1712–1738') RETURNING id INTO r_ret;
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,uforanderlig) VALUES ('relation',r_ret,'ejer','1712-38',true)
+    RETURNING id INTO a;
+  INSERT INTO public.citation(assertion_id,source_id,side,kvalitet,citat_tekst) VALUES (a,src,'9','primær','__t5_bogens form__');
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,uforanderlig) VALUES ('relation',r_ret,'medejer','1712–1738',false)
+    RETURNING id INTO a;
+  INSERT INTO public.citation(assertion_id,source_id,side,kvalitet,citat_tekst) VALUES (a,src,'9','primær','__t5_bogens form__');
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',r_ret,a,'afklaret');
+  v_src_foer := pg_temp.g471_evidens(r_ret);
+  SELECT id INTO v_f FROM pg_temp.g471_kald(format('public.red_kopier_ejerforhold(%s, %s, %L)', r_ret, ey, '__t5_rettet__'));
+  IF v_f IS NULL OR (SELECT rolle FROM public.relation WHERE id = v_f) <> 'medejer'
+     OR (SELECT periode_raw FROM public.relation WHERE id = v_f) <> '1712–1738'
+     OR (SELECT count(*) FROM public.assertion WHERE target_type = 'relation' AND target_id = v_f) <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.assertion x WHERE x.target_type = 'relation' AND x.target_id = v_f
+                       AND x.vaerdi_tekst = 'medejer' AND x.date_raw = '1712–1738' AND x.uforanderlig = false)
+     OR NOT EXISTS (SELECT 1 FROM public.citation c JOIN public.assertion x ON x.id = c.assertion_id
+                     WHERE x.target_type = 'relation' AND x.target_id = v_f AND c.source_id = src AND c.side = '9'
+                       AND c.citat_tekst = '__t5_rettet__') THEN
+    RAISE EXCEPTION 'GODSER_T5: kopien af et rettet forhold er forkert: %', pg_temp.g471_evidens(v_f);
+  END IF;
+  IF pg_temp.g471_evidens(r_ret) IS DISTINCT FROM v_src_foer THEN
+    RAISE EXCEPTION 'GODSER_T5: kopieringen af et rettet forhold ændrede kilden';
+  END IF;
 
   -- ===== red_hoerer_under =====
   INSERT INTO public.estate(navn, slags) VALUES ('__t5_g1__', 'gård') RETURNING id INTO g1;

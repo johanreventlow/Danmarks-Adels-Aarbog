@@ -308,7 +308,7 @@ ids_param <- function(x) paste0("{", paste(unique(as.character(x)), collapse = "
 # Det, kontrollen skal sammenligne med, hentet før første kald.
 hent_foer <- function(con, plan) {
   q <- function(sql, ...) if (...length()) DBI::dbGetQuery(con, sql, params = list(...)) else DBI::dbGetQuery(con, sql)
-  ejer <- q("SELECT id::text AS id, objekt_id::text AS estate FROM relation WHERE objekt_type = 'estate' AND rolle = 'ejer'")
+  ejer <- q("SELECT id::text AS id, objekt_id::text AS estate FROM relation WHERE objekt_type = 'estate' AND rolle IN ('ejer','medejer','panthaver','forpagter','lejer')")
   saet <- if (length(plan$saet)) {
     data.frame(estate = vapply(plan$saet, function(s) id_tekst(s$estate), character(1)),
                navn = vapply(plan$saet, function(s) trimws(s$navn), character(1)), stringsAsFactors = FALSE)
@@ -337,7 +337,7 @@ hent_foer <- function(con, plan) {
 # Kontrollen (i transaktionen, før COMMIT). Returnerer en liste med tal; stopper ved første brud.
 kontroller <- function(con, plan, foer, log) {
   q <- function(sql, ...) if (...length()) DBI::dbGetQuery(con, sql, params = list(...)) else DBI::dbGetQuery(con, sql)
-  ejer_efter <- q("SELECT id::text AS id FROM relation WHERE objekt_type = 'estate' AND rolle = 'ejer'")$id
+  ejer_efter <- q("SELECT id::text AS id FROM relation WHERE objekt_type = 'estate' AND rolle IN ('ejer','medejer','panthaver','forpagter','lejer')")$id
   kop <- log[log$op == "kopier", , drop = FALSE]
   nye_kopier <- unique(setdiff(kop$resultat, foer$ejer_ids))
   if (length(ejer_efter) != length(foer$ejer_ids) + length(nye_kopier)) {
@@ -353,7 +353,7 @@ kontroller <- function(con, plan, foer, log) {
     s <- q("
       SELECT f.id::text AS fra,
              (SELECT count(*) FROM relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = f.id
-                 AND r.rolle IN ('ejer','afbildet'))::int AS ejer_afb,
+                 AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer','afbildet'))::int AS ejer_afb,
              (SELECT count(*) FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = f.id
                  AND r.rolle = 'sammenlagt_i')::int AS n_sammenlagt,
              (SELECT min(r.objekt_id)::text FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = f.id
