@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst } from '../faktaVisning';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, visningForFoedtISlaegten } from '../faktaVisning';
+import type { UdgaveFaktaLinje } from '../editionFacts';
 
 const U20 = { sourceId: '20', label: 'DAA 2018-20', aar: 2018 };
 const U10 = { sourceId: '10', label: 'DAA 1939', aar: 1939 };
@@ -40,6 +41,22 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
     expect(bogensNavnTekst({ bogensNavn: { udgave: U20, vaerdi: 'Anna komtesse Hansen' } }))
       .toBe('DAA 2018-20 skriver: Anna komtesse Hansen');
     expect(bogensNavnTekst({})).toBeNull();
+  });
+  // Projektejeren 30/11 (variant A for født i slægten): slægtsnavnet kommer fra linjen, aldrig fra et fødenavn → ingen
+  // deling og ingen Fødenavn-række (#521 gav fejlagtigt fødenavn til 11 rækker født i slægten; opdigtede navne).
+  it('født i slægten: fødenavn-rækker og deling fjernes; alt andet urørt', () => {
+    const l = (o: Partial<UdgaveFaktaLinje>): UdgaveFaktaLinje =>
+      ({ noegle: o.faktatype ?? '', faktatype: 'navn', vaerdi: '', kilder: [], omstridt: false, andre: [], noter: [], ...o });
+    const navn = l({ faktatype: 'navn', vaerdi: 'Anna komtesse Holm', fornavne: 'Anna',
+      bogensNavn: { udgave: U20, vaerdi: 'Anna komtesse Holm' }, noter: [{ art: 'skriver', udgave: U10, vaerdier: ['Anna'] }] });
+    const v = { linjer: [navn, l({ faktatype: 'fødenavn', vaerdi: 'Holm' }), l({ faktatype: 'fødsel', vaerdi: '1850' })],
+      kunI: [{ udgave: U10, faktatype: 'fødenavn', vaerdier: ['Holm'] }, { udgave: U10, faktatype: 'titel', vaerdier: ['Komtesse'] }] };
+    const ud = visningForFoedtISlaegten(v);
+    expect(ud.linjer.map((x) => x.faktatype)).toEqual(['navn', 'fødsel']);
+    expect(ud.linjer[0]).toEqual({ ...navn, fornavne: undefined, bogensNavn: undefined });
+    expect('fornavne' in ud.linjer[0] || 'bogensNavn' in ud.linjer[0]).toBe(false);
+    expect(ud.kunI).toEqual([{ udgave: U10, faktatype: 'titel', vaerdier: ['Komtesse'] }]);
+    expect(v.linjer).toHaveLength(3); // input urørt
   });
   it('notetekst for enighed og uenighed', () => {
     expect(udgaveNoteTekst({ art: 'enig', udgave: U10 })).toBe('✓ også i DAA 1939');

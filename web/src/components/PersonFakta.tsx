@@ -4,7 +4,7 @@
 // bogens post«/»fra den oprindelige import« er fjernet (decisions 2026-11-12): de beskrev vores arbejdsgang, ikke bogen.
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst } from '@daa/core';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst, visningForFoedtISlaegten } from '@daa/core';
 import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
@@ -44,7 +44,10 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
       </>
     );
   }
-  if (!visning || (!visning.linjer.length && !visning.kunI.length)) return null;
+  if (!visning) return null;
+  // født i slægten: ingen Fødenavn-række og ingen deling (projektejeren 30/11, #537 variant A)
+  if (foedtISlaegten) visning = visningForFoedtISlaegten(visning);
+  if (!visning.linjer.length && !visning.kunI.length) return null;
   // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).
   const kunI = grupperKunI(visning.kunI);
   return (

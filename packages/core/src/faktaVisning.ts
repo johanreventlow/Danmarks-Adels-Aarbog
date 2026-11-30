@@ -1,7 +1,7 @@
 // Personens fakta med kilde — de rene dele af web's PersonFakta-komponent (web/src/components/PersonFakta.tsx),
 // flyttet til core (mobil-paritet, batch 7), så web og mobil bruger samme faktanavne, samme notetekst og samme
 // gruppering af »Kun i …«. Selve visningen (byggUdgaveFakta) bor i editionFacts.ts.
-import type { KunIUdgave, UdgaveFaktaLinje, UdgaveNote } from './editionFacts';
+import type { KunIUdgave, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 import { faktaVaerdierEns } from './factEquality';
 
 const NAVN: Record<string, string> = {
@@ -40,6 +40,19 @@ export function udgaveNoteTekst(note: UdgaveNote, linje?: Pick<UdgaveFaktaLinje,
  */
 export const bogensNavnTekst = (l: Pick<UdgaveFaktaLinje, 'bogensNavn'>): string | null =>
   l.bogensNavn ? `${l.bogensNavn.udgave.label} skriver: ${l.bogensNavn.vaerdi}` : null;
+
+/**
+ * Født i slægten (projektejeren 30/11, #537 variant A): slægtsnavnet kommer fra linjen, aldrig fra et fødenavn. Derfor
+ * ingen Fødenavn-række (heller ikke under »Kun i …«) og ingen deling af navnet — #521 gav fejlagtigt 11 rækker født i
+ * slægten et fødenavn (fx navnet, en mand blev adlet med). Ren visning; returnerer en ny visning.
+ */
+export function visningForFoedtISlaegten(v: UdgaveFaktaVisning): UdgaveFaktaVisning {
+  return {
+    linjer: v.linjer.filter((l) => l.faktatype !== 'fødenavn')
+      .map(({ fornavne: _f, bogensNavn: _b, ...l }) => l),
+    kunI: v.kunI.filter((k) => k.faktatype !== 'fødenavn'),
+  };
+}
 
 // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).
 export function grupperKunI(rows: readonly KunIUdgave[]): { udgave: KunIUdgave['udgave']; raekker: KunIUdgave[] }[] {

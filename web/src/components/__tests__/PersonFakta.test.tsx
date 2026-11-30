@@ -70,6 +70,18 @@ describe('PersonFakta', () => {
     expect(screen.getByText('Anna')).toBeTruthy();
     expect(screen.getByText('DAA 2018-20 skriver: Anna komtesse Hansen')).toBeTruthy();
   });
+  it('født i slægten: ingen deling og ingen Fødenavn-række (projektejeren 30/11, variant A)', () => {
+    const D18: Udgave = { sourceId: '1', label: 'DAA 2018-20', aar: 2018 };
+    render(<PersonFakta foedtISlaegten visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna komtesse Holm', fornavne: 'Anna',
+        bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Holm' } }),
+      linje({ noegle: '2', faktatype: 'fødenavn', vaerdi: 'Holm' }),
+    ], kunI: [] }} error={false} />);
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+    expect(screen.getByText('Anna komtesse Holm')).toBeTruthy();
+    expect(screen.queryByText('Fødenavn')).toBeNull();
+    expect(screen.queryByText('DAA 2018-20 skriver: Anna komtesse Holm')).toBeNull();
+  });
   // 2026-11-19: kilden står ikke under hvert faktum; »Kilde i Aarbogen« nederst på personsiden er nok.
   it('viser overskrift og værdier uden kildelinje pr. faktum og uden arbejdsgangsmærker', () => {
     const { container } = render(<PersonFakta visning={visning} error={false} />);

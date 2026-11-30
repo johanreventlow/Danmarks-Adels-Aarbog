@@ -19,7 +19,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst, visningForFoedtISlaegten,
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -437,7 +437,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // (omstridte fakta), ellers nederst under »Kilde i Aarbogen«; det, kun en anden udgave har, samles under »Kun i …«.
 // `foedt`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
 // `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
-function FaktaListe({ visning, foedt = false }: { visning: UdgaveFaktaVisning; foedt?: boolean }) {
+function FaktaListe({ visning: raa, foedt = false }: { visning: UdgaveFaktaVisning; foedt?: boolean }) {
+  // født i slægten: ingen Fødenavn-række og ingen deling (projektejeren 30/11, #537 variant A)
+  const visning = foedt ? visningForFoedtISlaegten(raa) : raa;
   return (
     <View>
       {visning.linjer.map((l) => (
