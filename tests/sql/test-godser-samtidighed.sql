@@ -6,7 +6,7 @@ SET search_path = public, extensions;
 -- run-db-verify-disposable.sql). Fixturerne skrives og committes gennem en tredje forbindelse (dblink-sessionerne kan
 -- ikke se denne sessions ucommittede rækker) og fjernes igen til sidst, også ved fejl. Kun lokalt/CI.
 --
--- S1-S5 er røde på kroppene fra før #529 (prods 946be96f) og grønne efter; S6 er grøn på begge (den beviser
+-- S1-S5 (og S4b) er røde på kroppene fra før #529 (prods 946be96f) og grønne efter; S6 er grøn på begge (den beviser
 -- låseordens-påstanden i blokken godser-fase1, ikke en regression):
 --   S1 to sammenlægninger ind i samme gods uden sted: den anden venter i stedet for baglås (40P01).
 --   S1b en kopi/»hører under« af en gård, der står åben, blokerer ikke en sammenlægning, som omskriver gårdens
@@ -14,6 +14,7 @@ SET search_path = public, extensions;
 --   S2 to identiske red_kopier_ejerforhold: ét ejerforhold, det andet kald returnerer det første kalds id.
 --   S3 to identiske red_hoerer_under: én relation, samme id.
 --   S4 et faktum på dubletten under en igangværende sammenlægning venter og afvises (ESTATE_ER_SAMMENLAGT).
+--   S4b et link (tekstomtale) til dubletten under en igangværende sammenlægning venter og ender på den overlevende.
 --   S5 en sammenlægning under en igangværende kobling venter og afvises (ESTATE_HAR_ANDRE_KOBLINGER).
 --   S6 A → B og B → C samtidigt kan ikke begge lykkes, i begge rækkefølger (kommentaren i blokken godser-fase1).
 -- Barrieren er adfærd, ikke tid: B skal stå i pg_blocking_pids bag A, før A går videre. lock_timeout i
@@ -43,7 +44,7 @@ $f$;
 -- påstande og ændringssættene kan fjernes; rækkefølgen respekterer fremmednøglerne.
 CREATE FUNCTION pg_temp.g529_ryd_sql() RETURNS text LANGUAGE sql AS $f$ SELECT $r$
 DO $ryd$
-DECLARE e bigint[] := ARRAY[-952931,-952932,-952941,-952942,-952951,-952952,-952961,-952962,-952971,-952972,
+DECLARE e bigint[] := ARRAY[-952931,-952932,-952941,-952942,-952951,-952952,-952961,-952962,-952963,-952964,-952971,-952972,
                             -952981,-952982,-952983,-952984,-952985,-952986,-952991,-952992,-952993,-952994];
 BEGIN
   PERFORM set_config('session_replication_role', 'replica', true);
@@ -61,6 +62,8 @@ BEGIN
   DELETE FROM public.assertion WHERE id IN (SELECT id FROM g529_ass);
   DELETE FROM public.relation WHERE id IN (SELECT id FROM g529_rel);
   DELETE FROM public.fact WHERE subjekt_type = 'estate' AND subjekt_id = ANY(e);
+  DELETE FROM public.text_mention WHERE kilde_type = 'narrative' AND kilde_id = -952911;
+  DELETE FROM public.narrative WHERE id = -952911;
   DELETE FROM public.estate WHERE id = ANY(e);
   DELETE FROM public.place WHERE id IN (-952921, -952922);
   DELETE FROM public.person WHERE id IN (-952911);
@@ -153,11 +156,13 @@ BEGIN
       INSERT INTO public.source(id, slags, titel) VALUES (-952901, 'bog', '__g529_kilde__');
       INSERT INTO public.place(id, navn) VALUES (-952921, '__g529_sted_a__'), (-952922, '__g529_sted_b__');
       INSERT INTO public.person(id, levende) VALUES (-952911, false);
+      INSERT INTO public.narrative(id, subjekt_type, subjekt_id, tekst) VALUES (-952911, 'person', -952911, '__g529_bærer__');
       INSERT INTO public.estate(id, navn, slags, sted_id) VALUES
         (-952931, '__g529_s1_til__', 'gård', NULL), (-952932, '__g529_s1_fra__', 'gård', -952922),
         (-952941, '__g529_s2_kilde__', 'gård', NULL), (-952942, '__g529_s2_til__', 'gård', NULL),
         (-952951, '__g529_s3_gaard__', 'gård', NULL), (-952952, '__g529_s3_majorat__', 'grevskab', NULL),
         (-952961, '__g529_s4_fra__', 'gård', NULL), (-952962, '__g529_s4_til__', 'gård', NULL),
+        (-952963, '__g529_s4b_fra__', 'gård', NULL), (-952964, '__g529_s4b_til__', 'gård', NULL),
         (-952971, '__g529_s5_fra__', 'gård', NULL), (-952972, '__g529_s5_til__', 'gård', NULL),
         (-952981, '__g529_s6_a__', 'gård', NULL), (-952982, '__g529_s6_b__', 'gård', NULL), (-952983, '__g529_s6_c__', 'gård', NULL),
         (-952984, '__g529_s6r_a__', 'gård', NULL), (-952985, '__g529_s6r_b__', 'gård', NULL), (-952986, '__g529_s6r_c__', 'gård', NULL),
@@ -251,6 +256,14 @@ BEGIN
       RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S4 — et faktum under sammenlægningen gav % (% faktum på dubletten)', rb, v_n;
     END IF;
 
+    -- S4b: et link til dubletten, mens sammenlægningen står åben → venter og ender på den overlevende.
+    SELECT * INTO ra, rb FROM pg_temp.g529_par('S4b',
+      'SELECT public.red_sammenlaeg_estate(-952963, -952964)::text',
+      'INSERT INTO public.text_mention(kilde_type, kilde_id, maal_type, maal_id) VALUES (''narrative'', -952911, ''estate'', -952963) RETURNING maal_id::text', pa, pb);
+    IF rb IS DISTINCT FROM 'OK:-952964' THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S4b — et link under sammenlægningen gav % (forventet omtale af den overlevende)', rb;
+    END IF;
+
     -- S5: en sammenlægning, mens et faktum på dubletten står åbent → venter og afvises.
     SELECT * INTO ra, rb FROM pg_temp.g529_par('S5',
       'INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) VALUES (''estate'', -952971, ''opført'') RETURNING id::text',
@@ -309,6 +322,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM public.estate WHERE id BETWEEN -952994 AND -952931)
      OR EXISTS (SELECT 1 FROM public.person WHERE id = -952911)
+     OR EXISTS (SELECT 1 FROM public.narrative WHERE id = -952911)
      OR EXISTS (SELECT 1 FROM public.source WHERE id = -952901)
      OR EXISTS (SELECT 1 FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id BETWEEN -952994 AND -952931) THEN
     RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: fixturer stod tilbage efter oprydningen';
