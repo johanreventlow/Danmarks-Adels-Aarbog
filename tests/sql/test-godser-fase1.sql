@@ -1267,11 +1267,11 @@ END
 $t4b$;
 
 -- ---------- 8. Koblingsvagten uden for relation (trg_estate_kobling_vagt, #529) ----------
--- Narrativ, faktum, note, beskrivelse, tekstomtale, fortælling og hændelse kan ikke kobles til en sammenlagt række
--- (INSERT eller UPDATE af ende-kolonnerne); til den overlevende og væk fra den sammenlagte er tilladt. Samtidigheden
--- (koblingen venter på sammenlægningen) bevises med dblink i test-godser-samtidighed.sql.
+-- Narrativ, faktum, note, beskrivelse, fortælling og hændelse kan ikke kobles til en sammenlagt række (INSERT eller
+-- UPDATE af ende-kolonnerne); til den overlevende og væk fra den sammenlagte er tilladt. En tekstomtale (også fra et link
+-- i en narrativ eller note) flyttes til den overlevende. Samtidigheden bevises med dblink i test-godser-samtidighed.sql.
 DO $t8$
-DECLARE x bigint; y bigint; p bigint; nar bigint; nar_y bigint; fa bigint; k text;
+DECLARE x bigint; y bigint; p bigint; nar bigint; nar_y bigint; fa bigint; nt bigint; v_maal bigint; k text;
   v_red uuid := '11000000-0000-0000-0000-00000000ca03';
 BEGIN
   INSERT INTO public.estate(navn, slags) VALUES ('__t8_dublet__', 'gård') RETURNING id INTO x;
@@ -1280,32 +1280,43 @@ BEGIN
   INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('person',p,'__t8_bærer__') RETURNING id INTO nar;
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',x,'estate',y,'sammenlagt_i');
 
-  FOREACH k IN ARRAY ARRAY['narrative','fact','note','entity_description','text_mention','story','haendelse'] LOOP
+  FOREACH k IN ARRAY ARRAY['narrative','fact','note','entity_description','story','haendelse'] LOOP
     PERFORM pg_temp.g471_afvist(CASE k
       WHEN 'narrative' THEN format($s$INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('estate',%s,'__t8__')$s$, x)
       WHEN 'fact' THEN format($s$INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('estate',%s,'opført')$s$, x)
       WHEN 'note' THEN format($s$INSERT INTO public.note(target_type,target_id,indhold) VALUES ('estate',%s,'__t8__')$s$, x)
       WHEN 'entity_description' THEN format($s$INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('estate',%s,'overview','__t8__')$s$, x)
-      WHEN 'text_mention' THEN format($s$INSERT INTO public.text_mention(kilde_type,kilde_id,maal_type,maal_id) VALUES ('narrative',%s,'estate',%s)$s$, nar, x)
       WHEN 'story' THEN format($s$INSERT INTO public.story(subjekt_type,subjekt_id,tekst,skabt_af) VALUES ('estate',%s,'__t8__',%L)$s$, x, v_red)
       WHEN 'haendelse' THEN format($s$INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul) VALUES ('estate',%s,%s,'__t8__','brændte')$s$, x, nar)
     END, 'ESTATE_ER_SAMMENLAGT', 'en ny ' || k || ' på en sammenlagt række');
   END LOOP;
-  -- Et link i en narrativ til den sammenlagte række afvises, når tekstomtalerne regenereres.
-  PERFORM pg_temp.g471_afvist(format($s$UPDATE public.narrative SET tekst = '[[estate:%s|godset]]' WHERE id = %s$s$, x, nar),
-    'ESTATE_ER_SAMMENLAGT', 'et link til en sammenlagt række i en narrativ');
+  -- En tekstomtale af den sammenlagte række flyttes til den overlevende (direkte indsat og fra et link i en narrativ og
+  -- en note). Teksten bevares ordret; to links til hhv. dublet og overlevende bliver én omtale.
+  INSERT INTO public.text_mention(kilde_type,kilde_id,maal_type,maal_id) VALUES ('narrative',nar,'estate',x) RETURNING maal_id INTO v_maal;
+  IF v_maal IS DISTINCT FROM y THEN RAISE EXCEPTION 'GODSER_T8: en indsat tekstomtale af dubletten pegede på % (forventet %)', v_maal, y; END IF;
+  DELETE FROM public.text_mention WHERE kilde_type = 'narrative' AND kilde_id = nar;
+  UPDATE public.narrative SET tekst = format('Se [[estate:%s|dubletten]] og [[estate:%s|den overlevende]].', x, y) WHERE id = nar;
+  IF (SELECT tekst FROM public.narrative WHERE id = nar) NOT LIKE format('%%[[estate:%s|dubletten]]%%', x)
+     OR (SELECT string_agg(maal_type || ':' || maal_id, ',') FROM public.text_mention WHERE kilde_type = 'narrative' AND kilde_id = nar)
+        IS DISTINCT FROM 'estate:' || y THEN
+    RAISE EXCEPTION 'GODSER_T8: linkene i narrativen gav ikke præcis én omtale af den overlevende (teksten uændret)';
+  END IF;
+  INSERT INTO public.note(target_type,target_id,indhold) VALUES ('person',p,format('[[estate:%s|godset]]', x)) RETURNING id INTO nt;
+  IF (SELECT string_agg(maal_type || ':' || maal_id, ',') FROM public.text_mention WHERE kilde_type = 'note' AND kilde_id = nt)
+     IS DISTINCT FROM 'estate:' || y THEN
+    RAISE EXCEPTION 'GODSER_T8: linket i noten blev ikke til en omtale af den overlevende';
+  END IF;
+  -- At flytte en omtale over på den sammenlagte række ender også på den overlevende.
+  UPDATE public.text_mention SET maal_id = x WHERE kilde_type = 'note' AND kilde_id = nt RETURNING maal_id INTO v_maal;
+  IF v_maal IS DISTINCT FROM y THEN RAISE EXCEPTION 'GODSER_T8: en omtale flyttet over på dubletten pegede på %', v_maal; END IF;
 
   -- Den overlevende tager gerne imod alle syv.
   INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst) VALUES ('estate',y,'__t8__') RETURNING id INTO nar_y;
   INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('estate',y,'opført') RETURNING id INTO fa;
   INSERT INTO public.note(target_type,target_id,indhold) VALUES ('estate',y,'__t8__');
   INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('estate',y,'overview','__t8__');
-  UPDATE public.narrative SET tekst = format('[[estate:%s|godset]]', y) WHERE id = nar;
   INSERT INTO public.story(subjekt_type,subjekt_id,tekst,skabt_af) VALUES ('estate',y,'__t8__',v_red);
   INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul) VALUES ('estate',y,nar,'__t8__','brændte');
-  IF NOT EXISTS (SELECT 1 FROM public.text_mention WHERE kilde_type = 'narrative' AND kilde_id = nar AND maal_type = 'estate' AND maal_id = y) THEN
-    RAISE EXCEPTION 'GODSER_T8: linket til den overlevende gav ingen tekstomtale';
-  END IF;
 
   -- At flytte en kobling over på den sammenlagte række afvises; tilbage igen og andre kolonner er tilladt.
   PERFORM pg_temp.g471_afvist(format('UPDATE public.fact SET subjekt_id = %s WHERE id = %s', x, fa),

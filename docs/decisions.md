@@ -100,8 +100,10 @@ Anledning: 430 gods-rækker, hvor importen lavede en ny række for hver formuler
 - **Koblingsvagt uden for `relation` (#529, projektejeren 2026-11-30).** Narrativ, faktum, note, beskrivelse,
   tekstomtale, fortælling og hændelse på et gods går gennem `trg_estate_kobling_vagt`: den låser godset (FOR SHARE) og
   afviser en kobling til en sammenlagt række (`ESTATE_ER_SAMMENLAGT`), så en samtidig kobling ikke kan ende på en skjult
-  række under en sammenlægning. Valgt frem for en kendt rest. Vagten rammer også fortryd, indlæsning og en narrativ/note,
-  der gemmes med et link til en sammenlagt række (linket skal pege på den overlevende). Samtidig: sammenlægningen låser
+  række under en sammenlægning. Valgt frem for en kendt rest. Vagten rammer også fortryd og indlæsning. Undtagelse
+  (projektejeren 30/11): et link i en narrativ eller note til en sammenlagt række afvises ikke; tekstomtalen flyttes til
+  den overlevende, og teksten bevares ordret. Ellers kunne et ufarligt gammelt link spærre en hel biografi, og at blot
+  undtage tekstomtalerne ville tælle linket på den skjulte række. Samtidig: sammenlægningen låser
   også målet skrivende (FOR NO KEY UPDATE); kopi af ejerforhold og »hører under« tager en transaktionslås pr.
   kombination (`daa-gods-kopi:<ejer>:<gods>`, `daa-gods-hoerer-under:<gård>:<majorat>`) og beholder delte rækkelåse,
   fordi en skrivende lås på en gård gav baglås mod sammenlægningens omskrivning af en hører_under. En kreds i

@@ -14045,7 +14045,8 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — red_hoerer_under tager ikke låsen pr. kombination med delte rækkelåse';
   END IF;
 
-  -- (4) Adfærd: et faktum på en sammenlagt række afvises; på den overlevende lykkes det.
+  -- (4) Adfærd: et faktum på en sammenlagt række afvises, på den overlevende lykkes det; en tekstomtale af den
+  -- sammenlagte række flyttes til den overlevende.
   INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_rester_x__','gård') RETURNING id INTO v_x;
   INSERT INTO public.estate(navn, slags) VALUES ('__verify_godser_rester_y__','gård') RETURNING id INTO v_y;
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_x,'estate',v_y,'sammenlagt_i');
@@ -14057,10 +14058,15 @@ BEGIN
   IF v_state IS NULL OR strpos(v_msg, 'ESTATE_ER_SAMMENLAGT') <> 1 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — et faktum på en sammenlagt række blev ikke afvist med ESTATE_ER_SAMMENLAGT';
   END IF;
+  INSERT INTO public.text_mention(kilde_type,kilde_id,maal_type,maal_id) VALUES ('note',-1,'estate',v_x)
+    RETURNING maal_id INTO v_antal;
+  IF v_antal IS DISTINCT FROM v_y THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1-rester — en tekstomtale af en sammenlagt række blev ikke flyttet til den overlevende (fik %)', v_antal;
+  END IF;
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';
 EXCEPTION WHEN OTHERS THEN
   IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
-    RAISE NOTICE 'OK: godser-fase1-rester — trg_estate_kobling_vagt på syv tabeller (0 koblinger til en sammenlagt række); sammenlægningen låser målet skrivende, kopi og hører under låser pr. kombination';
+    RAISE NOTICE 'OK: godser-fase1-rester — trg_estate_kobling_vagt på syv tabeller (0 koblinger til en sammenlagt række); tekstomtaler flyttes til den overlevende; sammenlægningen låser målet skrivende, kopi og hører under låser pr. kombination';
   ELSE RAISE; END IF;
 END $verify_godser_fase1_rester$;
 -- END-VERIFY godser-fase1-rester

@@ -51355,7 +51355,8 @@ GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text
 --                          majorat), så to samtidige identiske kald giver én relation; rækkelåsene er stadig delte.
 --   private.validate_estate_kobling + trg_estate_kobling_vagt på narrative, fact, note, entity_description,
 --                          text_mention, story og haendelse: ingen kobling til en sammenlagt række, heller ikke under en
---                          igangværende sammenlægning (ESTATE_ER_SAMMENLAGT).
+--                          igangværende sammenlægning (ESTATE_ER_SAMMENLAGT); en tekstomtale flyttes i stedet til den
+--                          overlevende, så tekster med gamle links altid kan gemmes.
 -- CREATE OR REPLACE TRIGGER tager SHARE ROW EXCLUSIVE på de syv tabeller et øjeblik (læsere venter ikke; skrivere gør).
 
 CREATE OR REPLACE FUNCTION red_sammenlaeg_estate(p_fra bigint, p_til bigint)
@@ -51603,16 +51604,25 @@ GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text
 -- samtidig kobling kan ikke ende på en skjult række. Omvendt venter sammenlægningen på en igangværende kobling og afviser
 -- bagefter med ESTATE_HAR_ANDRE_KOBLINGER. FOR SHARE, ikke FOR KEY SHARE: kun den konflikter med FOR NO KEY UPDATE.
 -- Kun INSERT og UPDATE af ende-kolonnerne; at slette eller flytte en kobling væk er altid tilladt. Rammer også generisk
--- fortryd og indlæsning (som relationsvagten) og tekstomtalerne, når en narrativ eller note gemmes med et link til en
--- sammenlagt række. Findes godset ikke, er det ikke denne vagts sag. TG_ARGV[0] = id-kolonnen.
+-- fortryd og indlæsning (som relationsvagten). Undtagelse: en tekstomtale (text_mention) afvises ikke, men flyttes til
+-- den overlevende række (ét skridt ad sammenlagt_i; den overlevende kan ikke selv være lagt sammen). Så kan en narrativ
+-- eller note med et gammelt link til en sammenlagt række altid gemmes og fortrydes, teksten bevares ordret, og linket
+-- tælles på den overlevende (projektejeren 30/11). To links, der ender på samme gods, bliver én omtale
+-- (_regen_mentions_for indsætter med ON CONFLICT DO NOTHING; konfliktkontrollen ser den omskrevne række). Findes godset
+-- ikke, er det ikke denne vagts sag. TG_ARGV[0] = id-kolonnen.
 CREATE OR REPLACE FUNCTION private.validate_estate_kobling()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $estate_kobling$
-DECLARE v_id bigint;
+DECLARE v_id bigint; v_til bigint;
 BEGIN
   EXECUTE format('SELECT ($1).%I::bigint', TG_ARGV[0]) INTO v_id USING NEW;
   PERFORM 1 FROM public.estate e WHERE e.id = v_id FOR SHARE;
-  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = v_id
-                AND r.rolle = 'sammenlagt_i') THEN
+  SELECT r.objekt_id INTO v_til FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = v_id
+     AND r.rolle = 'sammenlagt_i' ORDER BY r.id LIMIT 1;
+  IF v_til IS NOT NULL THEN
+    IF TG_TABLE_NAME = 'text_mention' THEN
+      NEW.maal_id := v_til;
+      RETURN NEW;
+    END IF;
     RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; kobl % til det i stedet', v_id, TG_TABLE_NAME
       USING ERRCODE = '23514';
   END IF;
