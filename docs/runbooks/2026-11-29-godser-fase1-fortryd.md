@@ -1,5 +1,8 @@
 # Runbook: fortryd godsernes fase 1 (#471) i prod
 
+> **Er fase 2 kørt, så fortryd den FØRST** (`2026-11-30-godser-fase2-fortryd.md`). Fase 2's ændringssæt er nyere og
+> rører de samme ejerforhold, så fase 1's fortrydelse afvises ellers (»nyere ændring … brug force«).
+
 Kun hvis **hele** oprydningen skal rulles tilbage. Er én sammenlægning, kopi eller omdøbning forkert, så fortryd
 netop det ændringssæt med `red_fortryd_change_set(<id>)` (fx fra redaktionens historik). Det er afprøvet for hver
 slags handling i `tests/sql/test-godser-fase1.sql`.
