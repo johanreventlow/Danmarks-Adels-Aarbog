@@ -5,16 +5,16 @@ import { parSkilsmisse, type Model, type Skilsmisser } from '@daa/core';
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {
   person: [
-    { id: 1, visning_navn: 'Manden', visning_efternavn: 'Reventlow', koen: 'mand' },
+    { id: 1, visning_navn: 'Manden', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
     { id: 2, visning_navn: 'Anna Hansen', visning_efternavn: null, koen: 'kvinde' },
     // Par i to familier (2018-20 nr. 40 og 1939-kopien nr. 41, hvor manden står under sit 1939-alias 6).
-    { id: 4, visning_navn: 'Berta', visning_efternavn: null, koen: 'kvinde' },
-    { id: 5, visning_navn: 'Carl', visning_efternavn: 'Reventlow', koen: 'mand' },
-    { id: 6, visning_navn: 'Carl', visning_efternavn: 'Reventlow', koen: 'mand' },
+    { id: 4, visning_navn: 'Berta', visning_efternavn: 'Berg', koen: 'kvinde' },
+    { id: 5, visning_navn: 'Carl', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
+    { id: 6, visning_navn: 'Carl', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
     // Gengift: 7 er gift med 9 (nr. 50) og skilt fra 8 (nr. 51, sidst i family_id-orden).
-    { id: 7, visning_navn: 'Dora', visning_efternavn: null, koen: 'kvinde' },
-    { id: 8, visning_navn: 'Erik', visning_efternavn: 'Reventlow', koen: 'mand' },
-    { id: 9, visning_navn: 'Frits', visning_efternavn: 'Reventlow', koen: 'mand' },
+    { id: 7, visning_navn: 'Dora', visning_efternavn: 'Dahl', koen: 'kvinde' },
+    { id: 8, visning_navn: 'Erik', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
+    { id: 9, visning_navn: 'Frits', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
   ],
   family_member: [
     { family_id: 10, person_id: 1, rolle: 'partner' },
