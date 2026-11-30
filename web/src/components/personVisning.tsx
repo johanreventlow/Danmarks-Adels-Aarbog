@@ -38,7 +38,8 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   const aktivChip: UdgaveChip | null = vaelger.chips[valgtIdx] ?? null;
   // En chip fra en ukendt udgave (fx »label:…« uden udgaveoplysninger) filtrerer intet: alt vises som i dag.
   const valgtUdgave = aktivChip && udgaver.some((u) => u.sourceId === aktivChip.sourceId) ? aktivChip.sourceId : null;
-  const faktaVisning = faktaInput ? byggUdgaveFakta(faktaInput, valgtUdgave) : null;
+  // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
+  const faktaVisning = faktaInput ? byggUdgaveFakta({ ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null }, valgtUdgave) : null;
   const p = model.byId[focusId] ?? null;
   const parents = p ? parentsOf(model, focusId) : [];
   const spouses = p ? (model.indexes.spousesBy[focusId] ?? []) : [];

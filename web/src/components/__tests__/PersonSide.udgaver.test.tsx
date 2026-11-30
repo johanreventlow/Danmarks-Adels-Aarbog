@@ -270,4 +270,16 @@ describe('PersonSide — udgaver', () => {
     expect(screen.getByRole('note').textContent).toBe('Ikke udgivet — kun synlig for redaktionen. Kilde: DAA 2018-20.');
   });
 
+  // #541: omtalen i ægtefællens post (»Anna Lund«, person 900 uden koordinat) lægges ind under egen post (»Anna«), når
+  // slægtens navn (model.slaegtsnavn) gives med til faktavisningen. Opdigtede navne.
+  it('#541: omtale med slægtsnavnet lægges ind under egen post', () => {
+    const rows = [row({ faktatype: 'navn', vaerdi_tekst: 'Anna' }), row({ person_id: 900, faktatype: 'navn', vaerdi_tekst: 'Anna Lund' })];
+    const fi: UdgaveFaktaInput = { ...faktaInput(rows), udgaveForPersonRaekke: { '392': '1' } };
+    render(<PersonSide model={{ ...model, slaegtsnavn: 'Lund' } as Model} focusId="392" detail={detalje({ faktaInput: fi })}
+      detailError={null} onRetry={vi.fn()} onVisPerson={vi.fn()} onFindSlaegtskab={vi.fn()} onSlaegt={vi.fn()} loggetInd={false}
+      onLogin={vi.fn()} erBogmaerket={false} onToggleBogmaerke={vi.fn()} />);
+    expect(screen.getAllByText('Anna').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Anna Lund')).toBeNull();
+  });
+
 });

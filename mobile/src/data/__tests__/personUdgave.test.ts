@@ -105,3 +105,18 @@ test('uden skemaer (offline-seed o.l.): linjenavnene fra lineage, ingen noter', 
   expect(v.hovedLinjer).toEqual(['Den holstenske linje']);
   expect(v.linjeNoter).toEqual([]);
 });
+
+// #541: omtalen i ægtefællens post (»Anna Lund«, uden koordinat) lægges ind under egen post (»Anna«), når slægtens navn
+// (model.slaegtsnavn) gives med til faktavisningen. Opdigtede navne.
+test('#541: omtale med slægtsnavnet lægges ind under egen post', () => {
+  const r = (person_id: number, fact_id: number, vaerdi_tekst: string) => ({
+    person_id, fact_id, faktatype: 'navn', conclusion_status: 'afklaret', assertion_id: fact_id, chosen: true, vaerdi_tekst,
+    date_raw: null, date_min: null, date_max: null, date_qualifier: null, date_certainty: null, source_id: 2,
+    source_label: 'DAA 2018-20', side: null, record_ref: null, record_label: null, citation_label: null,
+  });
+  const faktaInput = { rows: [r(446, 1, 'Anna'), r(900, 2, 'Anna Lund')], udgaver: model.udgaver ?? [],
+    udgaveForPersonRaekke: { '446': '2' }, fritekstKilde: {} };
+  const v = byggPersonUdgave({ ...model, slaegtsnavn: 'Lund' }, '446', { ...basis, faktaInput });
+  expect(v.valgtUdgave).toBe('2');
+  expect(v.faktaVisning?.linjer.filter((l) => l.faktatype === 'navn').map((l) => l.vaerdi)).toEqual(['Anna']);
+});
