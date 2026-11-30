@@ -1501,6 +1501,11 @@ sammenfoldning ikke åbner hullet igen.
 > leveår, forældre/ægtefælle, udgave, og direkte fra et kort). De 6 koblinger blev i stedet lavet af en privat runner
 > (`~/.private/5ab-overfoersel/37-omvendt-samme-som.sh`) med samme RPC (`red_samme_som`). Dialogrettelsen er lille
 > (send kanterne med); søgeværktøjet kræver en spec.
+>
+> **Status 2026-11-30:** dialogen er rettet (#317, 2026-11-12: den henter alle eksisterende kanter med
+> `fetchSammeSomPar`). Søgningen er stadig åben: vælgeren filtrerer fortsat kun på visningsnavn og viser højst 40 træf
+> (nu `web/src/Redaktion.tsx:2204`; linjehenvisningerne ovenfor er fra 2026-11-12). Noten kom først i main ved denne
+> dato (stod på en ikke-merget gren).
 
 ## NOTERET: 1939-hovedperson ukoblet mens ægtefællen er koblet — det omvendte af 6d-3's D-tilfælde, åben backlog (2026-11-11)
 
