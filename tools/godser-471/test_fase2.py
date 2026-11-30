@@ -134,6 +134,19 @@ def test_nuvaerende_periode_uden_aarstal_undertrykker_ikke_forslaget(nuv):
     assert f.periode == "–1643" and f.grund != "har allerede periode"
 
 
+@pytest.mark.parametrize("nuv", ["engang", "før Reformationen"])
+def test_forslag_der_erstatter_tekst_uden_aarstal_forvaelges_aldrig(nuv):
+    """En ikke-tom periodetekst uden årstal erstattes aldrig automatisk; grunden gentager ikke teksten."""
+    f = r.foreslaa_periode("solgt 1643", nuv)
+    assert (f.periode, f.forvalg) == ("–1643", False)
+    assert nuv not in f.grund and "vælg selv" in f.grund
+
+
+def test_blank_nuvaerende_periode_beholder_forvalget():
+    assert r.foreslaa_periode("solgt 1643", "  ").forvalg is True
+    assert r.foreslaa_periode("solgt 1643", None).forvalg is True
+
+
 @pytest.mark.parametrize("nuv", ["1600–1643", "ca. 1600", "-1699", "1066"])
 def test_nuvaerende_periode_med_aarstal_giver_ingen_aendring(nuv):
     assert r.foreslaa_periode("solgt 1643", nuv).grund == "har allerede periode"
@@ -756,6 +769,7 @@ def test_alle_foreslaaede_perioder_kan_flettes(f2):
 def test_nuvaerende_periode_uden_aarstal_faar_forslag_i_arket(f2):
     po = _plan(f2, [_r(1, "Testrup (solgt 1643)", periode="engang")])["poster"]["R1"]
     assert po["forslag_periode"] == "–1643"
+    assert (po["kategori"], po["forvalg"]) == ("skal", False)
 
 
 def test_stort_forholdsord_forvaelges_ikke(f2):

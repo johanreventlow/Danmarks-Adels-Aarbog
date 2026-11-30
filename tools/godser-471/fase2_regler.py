@@ -127,6 +127,15 @@ _FOER_START = "slutår før startår ({}) — intet forslag; skriv selv perioden
 
 
 def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
+    """Periodeforslag for én parentes. Erstatter forslaget en eksisterende periodetekst uden årstal (»engang«), er det
+    aldrig forvalgt: tilfældet står ikke i årsreglen (spec §2), så projektejeren afgør det. Grunden nævner ikke teksten."""
+    f = _foreslaa_periode_kerne(parentes, nuvaerende_periode)
+    if f.periode and f.forvalg and (nuvaerende_periode or "").strip() and not _har_aarstal(nuvaerende_periode):
+        return Forslag(f.periode, False, f"{f.grund} — erstatter en periodetekst uden årstal, vælg selv")
+    return f
+
+
+def _foreslaa_periode_kerne(parentes: str, nuvaerende_periode: str | None) -> Forslag:
     # Kun en periode med et årstal er »allerede en periode«; en tekst uden årstal (»engang«) står ikke i vejen.
     if _har_aarstal(nuvaerende_periode):
         return Forslag(None, False, "har allerede periode")
