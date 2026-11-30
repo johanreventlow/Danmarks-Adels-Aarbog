@@ -28,6 +28,10 @@ punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to 
   rolle og periode er en ny påstand og en ny konklusion (invariant 1, som `red_edit_oplysning`). Den importerede påstand
   bevares. Begrundelse: bogen er ikke fejllæst, importen fortolkede den forkert (review 30/11). Ejerformen er selve
   rollen (`ejer`, `medejer`, `panthaver`, `forpagter`, `lejer`), så den er kildebundet i påstanden.
+- **Forsidens »nævnt i bogen« følger besiddelsesreglen (projektejeren 2026-11-30, valg B):** en persons godsforhold
+  tæller kun som omtale, når rollen er en besiddelse (ejer, medejer, panthaver); embeder (organisation) tæller som før.
+  En person, hvis eneste godsforhold er forpagtning eller leje, tæller kun som nævnt, hvis personen har andre spor i
+  bogen. Fravalgt: at lade forsiden tælle al omtale (A). Mobilen bygger ingen »nævnt«-kort.
 - Spec: `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`.
 
 ## BESLUTTET: titlen tages ud af navnet (2026-11-28)
