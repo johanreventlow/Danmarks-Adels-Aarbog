@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, erIkkeGods, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, erIkkeGods, erBesiddelse, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -82,7 +82,7 @@ function dedupBy<T>(arr: T[], key: (t: T) => string): T[] {
   });
 }
 
-// ejerIds: rå person-id'er med rollen »ejer« (før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
+// ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
 export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
 export type ArmsItem = { id: string; blasonering: string; note: string; media: MediaItem[] };
 export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
@@ -113,7 +113,7 @@ export async function fetchEstates(): Promise<EstatesData> {
   const [estates, rels, godsRels] = await Promise.all([
     getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags')),
     getAll<{ subjekt_id: number; objekt_id: number }>(() => supabase.from('relation').select('subjekt_id,objekt_id')
-      .eq('objekt_type', 'estate').eq('subjekt_type', 'person').eq('rolle', 'ejer')),
+      .eq('objekt_type', 'estate').eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER])),
     getAll<RawEstateGodsRel>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
       .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under'])),
   ]);
@@ -145,7 +145,7 @@ export async function fetchEstateOwners(estateId: string, model: Model | null): 
   const canon = (id: string) => model?.canonicalIdById?.[id] ?? id;
   const rows = await getAll<RawEstateRel>(() =>
     supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
-      .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').eq('rolle', 'ejer'));
+      .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER]));
   return rows.map((r) => ({ personId: canon(String(r.subjekt_id)), periode: r.periode_raw ?? '' }));
 }
 
@@ -206,7 +206,8 @@ export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]):
 
 // rolle: rå relation.rolle (titelalgoritmen læser den; label er kun visning)
 export type PersonOffice = { label: string; period: string; rolle: string | null };
-export type PersonEstate = { id: string; navn: string; personId: string };
+// period: bogens periodetekst for besiddelsen (tom, når bogen ingen angiver).
+export type PersonEstate = { id: string; navn: string; personId: string; period: string };
 // bioVersions: alle offentlige DAA-udgave-versioner af biografien, nyeste først (§7.18
 // versionsvælger). bio er altid = bioVersions[0]?.tekst (bagudkompatibel — mobile og øvrige
 // kaldere der kun læser .bio er upåvirkede).
@@ -438,10 +439,12 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       (o) => `${o.label}|${o.period}`,
     );
     const estates = dedupBy(
-      rels.filter((r) => r.objekt_type === 'estate' && !estateIkkeGods.has(String(r.objekt_id))).map((r) => ({
-        id: String(r.objekt_id), navn: estNavn.get(String(r.objekt_id)) || `#${r.objekt_id}`, personId: String(r.subjekt_id),
+      // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
+      // samme person + gods + periode er én række, men to perioder på samme gods bevares begge.
+      rels.filter((r) => r.objekt_type === 'estate' && erBesiddelse(r.rolle) && !estateIkkeGods.has(String(r.objekt_id))).map((r) => ({
+        id: String(r.objekt_id), navn: estNavn.get(String(r.objekt_id)) || `#${r.objekt_id}`, personId: String(r.subjekt_id), period: r.periode_raw ?? '',
       })),
-      (e) => `${e.personId}|${e.id}`,
+      (e) => `${e.personId}|${e.id}|${e.period}`,
     );
     const sources = hentKilder ? await fetchProveniens(numIds) : [];
     const facts = factRows ? buildPersonFacts(factRows) : []; // forældet i web — brug faktaInput/byggUdgaveFakta
