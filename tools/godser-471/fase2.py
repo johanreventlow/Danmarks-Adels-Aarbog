@@ -518,6 +518,8 @@ def _kort_html(pid: str, p: dict, bio_tekst: str | None) -> str:
 
     per_nu = f"»{_e(nuv['periode'])}«" if nuv["periode"] else "ingen"
     fp = p["forslag_periode"]
+    if fp and periode_fejl(fp):
+        fp = None  # forsvar i dybden: et forslag, --flet ville afvise, bliver hverken tekst eller radio
     forslag_txt = (f"periode »{_e(fp)}«" if fp else "ingen ny periode") + ", " + \
                   (f"rolle {_e(p['forslag_rolle'])}" if p["forslag_rolle"] else "rolle uændret")
     b = p["biografi"]
@@ -741,7 +743,11 @@ def render_html(plan: dict, sha: str, visning: dict) -> str:
         "godssiden eller personsiden). »Bortpantet« betyder, at personen pantsatte godset — personen er stadig "
         "ejer.</li>"
         "<li>En egen periode skrives som bogen: »1712–38«, »1755–« (fra), »–1643« (til). Den skal have et årstal, "
-        "og starten må ikke ligge efter slutningen.</li>"
+        "og starten må ikke ligge efter slutningen. Ved et århundredeskifte skrives slutåret med fire cifre "
+        "(»1798–1802«, ikke »1798–02«).</li>"
+        "<li>Skifter du rollen på et forhold, hvis nuværende periode ikke har et årstal, skal du også vælge "
+        "»Ingen periode« eller skrive en periode med årstal — ellers afvises svaret (både ved fletningen og i "
+        "databasen).</li>"
         "<li>Dine valg gemmes i browseren, mens du arbejder. Når du er færdig: tryk <b>Gem svar</b> (henter "
         "<code>471-fase2-svar.json</code>) eller <b>Kopiér svar</b>.</li>"
         "<li>Taster: <kbd>n</kbd> næste ubesvarede, <kbd>j</kbd>/<kbd>k</kbd> næste/forrige kort.</li>"

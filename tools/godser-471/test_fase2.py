@@ -52,9 +52,9 @@ PERIODE_CASES = [
     ("købt 1700, købt 1710", None, False),
     ("købt 1700, nævnt 1710", None, False),
     ("solgt 1672, købt 1660", "1660–1672", True),
-    ("købt 1700, solgt 1690", "1700–1690", False),
-    ("1700–1690", "1700–1690", False),
-    ("1790–60", "1790–60", False),
+    ("købt 1700, solgt 1690", None, False),
+    ("1700–1690", None, False),
+    ("1790–60", None, False),
     ("i Pant fra 1431", "1431–", False),
     ("forpagtet 1700", None, False),
     ("forlenet 1397", None, False),
@@ -80,7 +80,7 @@ PERIODE_CASES = [
     ("—1674", "—1674", True),
     ("1735—50", "1735—50", True),
     ("1735−50", "1735−50", True),
-    ("1735—30", "1735—30", False),
+    ("1735—30", None, False),
     # runde 1: fra/siden kun når året slutter leddet
     ("siden 1741 Christianssæde", None, False),
     ("fra 1741 kaldet Christianssæde", None, False),
@@ -89,6 +89,23 @@ PERIODE_CASES = [
     # runde 1: særrækken er pinnet til de tre år
     ("1803 Medejer, 1816-1836 Eneejer", None, False),
     ("1802 Medejer, 1817-1836 Eneejer", None, False),
+    # slutreview I1: ejerformsord i alle bøjninger slår forvalg fra
+    ("købt 1755 sammen med Broderen", "1755–", False),
+    ("købt 1755 Halvparten", "1755–", False),
+    ("købt 1755, Andelen", "1755–", False),
+    ("arvet 1755, medejere", "1755–", False),
+    ("bortpantede 1490", None, False),
+    ("forlenede 1397", None, False),
+    ("Forlening 1397", None, False),
+    ("købt 1755, bortpantede den", "1755–", False),
+    ("købt 1755, Forlening", "1755–", False),
+    # slutreview I3: et slutår før startåret tilbydes aldrig som forslag
+    ("1798-02", None, False),
+    ("købt 1755, solgt 1750", None, False),
+    # slutreview M3: forholdsordet med stort bogstav er stadig en modpart
+    ("solgt 1643 Til Kongen", "–1643", False),
+    ("købt 1755 Af Broderen", "1755–", False),
+    ("solgt 1643 Fra hende", "–1643", False),
 ]
 
 
@@ -110,6 +127,25 @@ def test_nuvaerende_periode_giver_ingen_aendring():
     assert (f.periode, f.forvalg, f.grund) == (None, False, "har allerede periode")
 
 
+@pytest.mark.parametrize("nuv", ["engang", "  ", "før Reformationen"])
+def test_nuvaerende_periode_uden_aarstal_undertrykker_ikke_forslaget(nuv):
+    """Slutreview I2: kun en periode med et årstal tæller som »har allerede periode«."""
+    f = r.foreslaa_periode("solgt 1643", nuv)
+    assert f.periode == "–1643" and f.grund != "har allerede periode"
+
+
+@pytest.mark.parametrize("nuv", ["1600–1643", "ca. 1600", "-1699", "1066"])
+def test_nuvaerende_periode_med_aarstal_giver_ingen_aendring(nuv):
+    assert r.foreslaa_periode("solgt 1643", nuv).grund == "har allerede periode"
+
+
+@pytest.mark.parametrize("parentes", ["1798-02", "købt 1755, solgt 1750", "1700–1690"])
+def test_slutaar_foer_startaar_siger_hvorfor(parentes):
+    f = r.foreslaa_periode(parentes, None)
+    assert f.periode is None and f.forvalg is False
+    assert "slutår før startår" in f.grund
+
+
 ROLLE_CASES = [
     ("i Pant fra 1431", "panthaver"),
     ("pant fra 1645", "panthaver"),
@@ -126,6 +162,17 @@ ROLLE_CASES = [
     ("forpagtet 1700", "forpagter"),
     ("til leje", "lejer"),
     ("forlenet 1397", "ejer"),
+    # slutreview I1
+    ("Halvparten", "medejer"),
+    ("sammen med Broderen", "medejer"),
+    ("købt 1755 sammen med Broderen", "medejer"),
+    ("Andelen", "medejer"),
+    ("andel", "medejer"),
+    ("medejere", "medejer"),
+    ("bortpantede 1490", "ejer"),
+    ("Forlening 1397", "ejer"),
+    ("forlenede 1397", "ejer"),
+    ("i Pant sammen med Broderen", "panthaver"),
     ("til", None),
     ("Strø S.", None),
     ("1712–38", None),
@@ -171,6 +218,9 @@ def test_parenteser():
 
 def test_modpart_detektor():
     assert r.har_modpart("solgt 1648 til Ditlev Reventlow")
+    assert r.har_modpart("solgt 1643 Til Kongen")
+    assert r.har_modpart("købt Af broderen 1755")
+    assert not r.har_modpart("solgt 1643 til ca. 1650")  # navnet skal stadig være stort
     assert r.har_modpart("købt af Broderen 1755")
     assert r.har_modpart("solgt til ham 1643")
     assert not r.har_modpart("solgt 1643")
@@ -645,3 +695,70 @@ def test_hovedcheckout_er_git_common_dirs_foraelder(f2):
     assert f2.hovedcheckout() == hoved
     with pytest.raises(SystemExit):
         f2.tjek_ark_sti(hoved / "ark.html")
+
+
+# --- slutreview (I1, I2, I3, M3, M5) -------------------------------------------
+
+@pytest.mark.parametrize("citat", [
+    "Testrup (Halvparten)",
+    "Testrup (sammen med Broderen)",
+    "Testrup (købt 1755 sammen med Broderen)",
+    "Testrup (Andelen)",
+    "Testrup (bortpantede 1490)",
+    "Testrup (Forlening 1397)",
+    "Testrup (forlenede 1397)",
+])
+def test_ejerformsord_landes_aldrig_forvalgt(f2, citat):
+    """Slutreview I1: et ejerformsord i enhver bøjning lander under »Skal afgøres« uden standard."""
+    po = _plan(f2, [_r(1, citat)])["poster"]["R1"]
+    assert (po["kategori"], po["forvalg"], po["standard"]) == ("skal", False, None), po["grund"]
+
+
+def test_sammen_med_foreslaar_medejer_og_med_pant_panthaver(f2):
+    po = _plan(f2, [_r(1, "Testrup (købt 1755 sammen med Broderen)"),
+                    _r(2, "Testrup (i Pant, sammen med Hr. Claus)")])["poster"]
+    assert (po["R1"]["forslag_periode"], po["R1"]["forslag_rolle"]) == ("1755–", "medejer")
+    assert po["R2"]["forslag_rolle"] == "panthaver"
+
+
+@pytest.mark.parametrize("citat", ["Testrup (1798-02)", "Testrup (købt 1755, solgt 1750)", "Testrup (1735—30)"])
+def test_slutaar_foer_startaar_giver_intet_klikbart_forslag(f2, citat):
+    """Slutreview I3: arket tilbyder aldrig et forslag, som --flet afviser."""
+    plan, vis = _pv(f2, [_r(1, citat)])
+    po = plan["poster"]["R1"]
+    assert (po["kategori"], po["forvalg"], po["standard"], po["forslag_periode"]) == ("skal", False, None, None)
+    assert "slutår før startår" in po["grund"]
+    k = _kort(f2.render_html(plan, "a" * 64, vis), "R1")
+    assert "value=forslag" not in k and "ingen ny periode" in k
+
+
+def test_ugyldigt_forslag_vises_aldrig_som_radio(f2):
+    """Forsvar i dybden: en forslagsperiode, periode_fejl afviser, bliver hverken radio eller forslagstekst."""
+    plan, vis = _pv(f2, [_r(1, "Testrup (1712–38)")])
+    plan["poster"]["R1"]["forslag_periode"] = "1798–02"
+    k = _kort(f2.render_html(plan, "a" * 64, vis), "R1")
+    assert "value=forslag" not in k and "1798–02" not in k
+
+
+def test_alle_foreslaaede_perioder_kan_flettes(f2):
+    """Hver periode, reglen foreslår, består --flets periodekontrol."""
+    for parentes, periode, _ in PERIODE_CASES:
+        f = r.foreslaa_periode(parentes, None)
+        if f.periode is not None:
+            assert f2.periode_fejl(f.periode) is None, (parentes, f.periode)
+
+
+def test_nuvaerende_periode_uden_aarstal_faar_forslag_i_arket(f2):
+    po = _plan(f2, [_r(1, "Testrup (solgt 1643)", periode="engang")])["poster"]["R1"]
+    assert po["forslag_periode"] == "–1643"
+
+
+def test_stort_forholdsord_forvaelges_ikke(f2):
+    po = _plan(f2, [_r(1, "Testrup (solgt 1643 Til Kongen)")])["poster"]["R1"]
+    assert (po["kategori"], po["forvalg"]) == ("skal", False)
+
+
+def test_hjaelpeteksten_naevner_rolleskift_uden_aarstal_og_fire_cifre(f2):
+    _, _, h = _ark(f2)
+    assert "nuværende periode ikke har et årstal" in h and "»Ingen periode«" in h
+    assert "fire cifre" in h and "»1798–1802«" in h

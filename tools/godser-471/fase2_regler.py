@@ -75,9 +75,11 @@ _RENT = re.compile(rf"^(?:til\s+)?{D}?\s*(\d{{4}})(?:\s*{D}\s*(\d{{2}}|\d{{4}})?
 _SAERLIG = re.compile(
     rf"^\s*(1802)\s+Medejer\s*,\s*(1816)\s*{D}\s*(1836)\s+Eneejer\s*$", re.IGNORECASE
 )
+# Ejerformsord i alle bøjninger (»Halvparten«, »medejere«, »Andelen«, »bortpantede«, »Forlening«): ét af dem slår
+# forvalget fra, så ejerformen aldrig afgøres automatisk (spec afsnit 3). Samme stammer som rollereglerne nedenfor.
 _EJERFORMSORD = re.compile(
-    r"\bpant\w*|bortpantet|\budlagt\b|\bmedejer\b|\bhalvpart\b|\bandel af\b"
-    r"|\bforpagt\w*|\btil leje\b|\bforlenet\b",
+    r"\bpant\w*|bortpant\w*|\budlagt\b|\bmedeje\w*|\bhalvpart\w*|\bandel\w*|\bsammen med\b"
+    r"|\bforpagt\w*|\btil leje\b|\bforlen\w*",
     re.IGNORECASE,
 )
 
@@ -101,7 +103,8 @@ _SLAEGT = (
     "|hustruen|ham|hende|hans|hendes"
 )
 # Navnet skal være stort; slægtsord må stå med både stort og småt.
-_MODPART_NAVN = re.compile(r"\b(?:til|af|fra)\s+[A-ZÆØÅ]")
+# Forholdsordet uanset store/små bogstaver (»Til Kongen«); navnet efter skal stadig være stort.
+_MODPART_NAVN = re.compile(r"\b(?i:til|af|fra)\s+[A-ZÆØÅ]")
 _MODPART_SLAEGT = re.compile(rf"\b(?:til|af|fra)\s+(?:{_SLAEGT})\b", re.IGNORECASE)
 
 
@@ -115,8 +118,17 @@ def _hel_aar(slut: str, start: int) -> int:
     return int(str(start)[:2] + slut) if len(slut) == 2 else int(slut)
 
 
+def _har_aarstal(tekst: str | None) -> bool:
+    """Samme årstalsregel som periode_fejl i fase2.py og red_ret_ejerforhold: tre eller fire cifre."""
+    return bool(tekst and re.search(r"\d{3,4}", tekst))
+
+
+_FOER_START = "slutår før startår ({}) — intet forslag; skriv selv perioden med fire cifre, fx »1798–1802«"
+
+
 def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
-    if nuvaerende_periode:
+    # Kun en periode med et årstal er »allerede en periode«; en tekst uden årstal (»engang«) står ikke i vejen.
+    if _har_aarstal(nuvaerende_periode):
         return Forslag(None, False, "har allerede periode")
     p = parentes.strip()
 
@@ -133,7 +145,8 @@ def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
         if m.group(2):
             a = int(m.group(1))
             if _hel_aar(m.group(2), a) < a:
-                return Forslag(p, False, "slutår før startår — vælg selv")
+                # »1798-02« læses som 1798–1702; --flet og RPC'en ville afvise et sådant forslag.
+                return Forslag(None, False, _FOER_START.format(p))
         return Forslag(p, True, "rent årstal")
 
     if not _aar(p):
@@ -163,7 +176,7 @@ def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
         periode, grund = f"{s}{DASH}{e}", "købt → solgt"
         modpart = har_modpart(start_led)  # kun startleddet (spec afsnit 2)
         if e < s:
-            return Forslag(periode, False, "slutår før startår — vælg selv")
+            return Forslag(None, False, _FOER_START.format(periode))
     elif starter:
         s, led = starter[0]
         periode, grund, modpart = f"{s}{DASH}", "købt/fra → startår", har_modpart(led)
@@ -182,12 +195,13 @@ def foreslaa_periode(parentes: str, nuvaerende_periode: str | None) -> Forslag:
 
 # --- ejerform -------------------------------------------------------------
 
-_PANTSATTE = re.compile(r"bortpantet|pantsat|\budlagt\b", re.IGNORECASE)
+_PANTSATTE = re.compile(r"bortpant\w*|pantsat|\budlagt\b", re.IGNORECASE)
 _PANT = re.compile(r"\bpant\w*", re.IGNORECASE)
-_MEDEJER = re.compile(r"\bmedejer\b|\bhalvpart\b|\bandel af\b", re.IGNORECASE)
+# Efter pant-reglerne: »i Pant, sammen med Hr. Claus« er medpanthaver, ikke medejer.
+_MEDEJER = re.compile(r"\bmedeje\w*|\bhalvpart\w*|\bandel\w*|\bsammen med\b", re.IGNORECASE)
 _FORPAGT = re.compile(r"\bforpagt\w*", re.IGNORECASE)
 _LEJE = re.compile(r"\btil leje\b", re.IGNORECASE)
-_FORLENET = re.compile(r"\bforlenet\b", re.IGNORECASE)
+_FORLENET = re.compile(r"\bforlen\w*", re.IGNORECASE)
 
 
 def foreslaa_rolle(parentes: str) -> Forslag:
@@ -200,7 +214,7 @@ def foreslaa_rolle(parentes: str) -> Forslag:
     if _PANT.search(p):
         return Forslag("panthaver", False, "pant — vælg selv")
     if _MEDEJER.search(p):
-        return Forslag("medejer", False, "medejer/halvpart/andel — vælg selv")
+        return Forslag("medejer", False, "medejer/halvpart/andel/sammen med — vælg selv")
     if _FORPAGT.search(p):
         return Forslag("forpagter", False, "forpagtet — kan være ejeren, der forpagtede ud")
     if _LEJE.search(p):
