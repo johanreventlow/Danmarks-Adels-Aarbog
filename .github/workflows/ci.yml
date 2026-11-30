@@ -215,7 +215,8 @@ jobs:
             --deselect=.claude/skills/daa-extract/scripts/test_convert_c3_decisions_1939_v50.py::test_c3_preview_scripts_only_writer_hit_is_the_read_only_preview_rpc
           )
           set -o pipefail
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
