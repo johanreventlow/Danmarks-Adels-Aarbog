@@ -3,7 +3,7 @@
 // »… skriver: …«) eller samles under »Kun i …«. Projektets værste fejl er et falsk »✓ også« eller en udgaves
 // oplysning, der forsvinder uden spor — derfor: konservativ lighed, og alt fra en anden udgave, som ingen note
 // dækker, går til kunI.
-import { slutterPaaSlaegtsnavn } from './slaegtsnavn';
+import { fornavneFoerFoedenavn, sammeSlaegtsnavn } from './slaegtsnavn';
 import {
   FAKTA_UDELADT,
   datoVisesIForvejen,
@@ -37,6 +37,9 @@ export type UdgaveFaktaLinje = {
   omstridt: boolean;
   andre: PersonFactStatement[];
   noter: UdgaveNote[];
+  // #537: kun på en ingifts navne-linje, når visningen også viser fødenavnet — fornavnene alene (»Anna«), vist under
+  // »Fornavne«. `vaerdi` forbliver det hele navn og er det, der sammenlignes.
+  fornavne?: string;
 };
 export type KunIUdgave = { udgave: Udgave; faktatype: string; vaerdier: string[] };
 export type UdgaveFaktaVisning = { linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[] };
@@ -61,6 +64,7 @@ type FaktumVisning = {
   kilder: PersonFactSource[];
   andre: PersonFactStatement[];
   usikre: string[];
+  fornavne?: string; // #537, sat af medFornavne
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -149,15 +153,22 @@ function fakta(input: UdgaveFaktaInput, udenUdgaver: boolean): FaktumVisning[] {
   const raa = faktaRaa(input, udenUdgaver, raaVaerdi);
   const relativ = raa.some((f) => RELATIV_REFERENCE[f.faktatype]
     && [f.vaerdi, ...f.andre.map((a) => a.value), ...f.usikre].some(erRelativDato));
-  return udenOverfloedigtFoedenavn(relativ ? faktaRaa(input, udenUdgaver, oploser(referencer(raa), { ikkeFoerReference: true })) : raa);
+  return medFornavne(relativ ? faktaRaa(input, udenUdgaver, oploser(referencer(raa), { ikkeFoerReference: true })) : raa);
 }
 
-// Projektejeren 20/11 (#401, løsning A): fødenavnet vises kun, når det tilføjer noget. Ender et vist navn på det, og er
-// der ingen anden påstand om fødenavnet, skjules linjen (oplysningen bliver i data; præsenslisten bruger den).
-function udenOverfloedigtFoedenavn(fs: FaktumVisning[]): FaktumVisning[] {
-  const navne = fs.filter((f) => f.faktatype === 'navn' && f.vaerdi !== '').map((f) => f.vaerdi);
-  return fs.filter((f) => !(f.faktatype === 'fødenavn' && f.vaerdi !== '' && !f.andre.length && !f.usikre.length
-    && navne.some((n) => slutterPaaSlaegtsnavn(n, f.vaerdi))));
+// #537 (projektejeren 30/11, variant B — afløser #401 løsning A, hvor fødenavn-linjen blev skjult): en ingifts navn
+// (»Anna Hansen«) vises som fornavne (»Anna«), når SAMME visning viser fødenavnet — dvs. fødenavn-fakta med samme
+// udgave (null kun med null). Kræver et entydigt, ikke-omstridt navn og fødenavne, der alle er samme navn. Kun visning:
+// `vaerdi` forbliver hel, så lighed, noter og »Kun i …« sammenligner som før (ingen falsk ✓, ingen ny uenighed).
+const entydig = (f: FaktumVisning) => f.vaerdi !== '' && !f.omstridt && !f.andre.length && !f.usikre.length;
+function medFornavne(fs: FaktumVisning[]): FaktumVisning[] {
+  return fs.map((f) => {
+    if (f.faktatype !== 'navn' || !entydig(f)) return f;
+    const foedenavne = fs.filter((g) => g.faktatype === 'fødenavn' && g.udgave === f.udgave);
+    if (!foedenavne.length || !foedenavne.every((g) => entydig(g) && sammeSlaegtsnavn(g.vaerdi, foedenavne[0].vaerdi))) return f;
+    const fornavne = fornavneFoerFoedenavn(f.vaerdi, foedenavne[0].vaerdi);
+    return fornavne == null ? f : { ...f, fornavne };
+  });
 }
 
 function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: VaerdiFor): FaktumVisning[] {
@@ -329,6 +340,8 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
     const l: Linje = {
       noegle: '', faktatype: f.faktatype, vaerdi: f.vaerdi, kilder: f.kilder, omstridt: f.omstridt,
       andre: unikkeUdsagn(f.andre), noter: [], egen: f.art === 'egen', norm,
+      // sammenlagte linjer har ens norm; den første fakta bestemmer fornavnene
+      ...(f.fornavne != null ? { fornavne: f.fornavne } : {}),
     };
     linjer.push(l);
     ids.set(l, [f.factId]);
