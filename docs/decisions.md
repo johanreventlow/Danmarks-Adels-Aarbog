@@ -22,7 +22,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (»Fornavne: Detlef lensgreve«). Derfor tages fornavnene fra det valgte navn, og bogens tekst står lige under
   (»DAA 2018-20 skriver: Anna komtesse Hansen«, `UdgaveFaktaLinje.bogensNavn`), så bogens ord ikke forsvinder.
   Sammenligningen bruger stadig bogens tekst. Er det valgte navn netop bogens fornavne (»Detlef« mod »Detlef de
-  Reventlou«), deles bogens tekst uden ekstra linje. Gælder også født i slægten, når en række har fødenavn.
+  Reventlou«), deles bogens tekst uden ekstra linje.
+- **Født i slægten (projektejeren 30/11, variant A):** ingen deling og ingen Fødenavn-række — slægtsnavnet kommer fra
+  linjen, aldrig fra et fødenavn. #521 gav 11 rækker født i slægten et fødenavn (178 fik »de Reventlou«, navnet han blev
+  adlet med; rettet i data). Konsekvens: deres navnelinje viser bogens tekst som i dag (titlen kan stå i »Fornavne«; eget issue).
 - **Udfyldning af manglende fødenavne** (108 af ca. 740 ingifte har ét, 30/11) er ikke en del af dette; den kræver
   bogen eller redaktøren (flerordede efternavne kan ikke udledes sikkert af navnet).
 

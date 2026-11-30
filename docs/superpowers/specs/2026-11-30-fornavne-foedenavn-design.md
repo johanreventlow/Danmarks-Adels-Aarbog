@@ -68,6 +68,8 @@ værdier**. Opdelingen er ren tekstvisning af linjen.
    navn, og linjen får `bogensNavn = { udgave, vaerdi: bogens tekst }`, vist som »DAA 2018-20 skriver: …« under
    fornavnene. Er det valgte navn netop bogens fornavne, deles bogens tekst uden `bogensNavn`. Ender det valgte navn
    ikke på fødenavnet: udelt som før. `vaerdi` er stadig bogens tekst og det, der sammenlignes.
+3b. **Født i slægten** (projektejeren 30/11, variant A): web og mobil fjerner fødenavn-rækker (også under »Kun i …«) og
+   delingen (`visningForFoedtISlaegten` i core). Slægtsnavnet kommer fra linjen.
 4. **Sammenligning uændret:** `norm` i `linjerFor`, puljer, »✓ også i …«, »… skriver: …« og »Kun i …« bruger den
    udelte værdi (som i dag). Andre udgavers værdier i noter og »Kun i …« vises ordret og udelt (bogens ord, og den
    udgaves fødenavn står ikke nødvendigvis i visningen). Dermed ingen falsk ✓ (»Anna« vs. »Anna Hansen«) og ingen
