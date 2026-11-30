@@ -52,8 +52,10 @@ kørslens konsoludskrift som facit. Konsollen viser:
 - `Fortryd i denne rækkefølge …`;
 - antallet af rettede rækker og nulstillingsbidder (»Kontrol: … rettet«, »… nulstillet i … bidder«).
 
-Hele kørslen er én transaktion, så alle dens sæt har samme `created_at` (transaktionens starttid). Tidsvinduet tages
-fra kørslens dato og klokkeslæt i `database-current-state.md` §64 eller i terminalen, med et par minutters luft:
+Hele kørslen er én transaktion, og `begin_change_set` lader `created_at` stå til standarden `now()`. Derfor har alle
+kørslens sæt samme `created_at`, nemlig transaktionens starttid. Tidsvinduet tages fra kørslens tidspunkt i terminalen
+med et par minutters luft. Står der kun en dato i `database-current-state.md` §64, kan vinduet være hele døgnet;
+optællingerne nedenfor afgør, hvilke sæt der er kørslens:
 
 ```sql
 SELECT cs.id, cs.operation, cs.created_at, cs.actor_navn, cs.summary

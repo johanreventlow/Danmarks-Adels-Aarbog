@@ -267,7 +267,9 @@ python3 -I tools/godser-471/fase2.py --flet <471-fase2-svar.json> --plan-ud tool
   `SQL_KILDE_HASH_FASE2`): forholdet er med, når personen er `levende IS FALSE`, `privat IS FALSE`, ikke `staged`
   (`NOT coalesce(p.staged, false)`: skjult for anon og ikke kurateret) og `NOT person_gruppe_skjult(...)`. Andre
   forhold tælles kun (`udelukket_personfilter`): hverken navn, citat eller narrativ læses for dem. Person-id'et forlader
-  aldrig forespørgslen, og en test sikrer, at ingen anden forespørgsel rører `person`.
+  aldrig forespørgslen, og en test sikrer, at ingen anden forespørgsel rører `person`. Den eneste anden læsning er
+  biografiens staged-vagt (`_SQL_GRUPPE_UDEN_STAGED`), der kun læser `staged`: biografien hentes kun, når intet medlem
+  af personens `samme_som`-gruppe er staged (fail-closed på manglende række og NULL).
 - **Biografisætningen** kommer kun fra narrativer i personens egen `samme_som`-gruppe (sået fra de synlige forhold),
   med `privat IS FALSE` og `person_daa_narrative_publication_allowed(n.id)` — samme port som anon-læsningen af
   `narrative` (privat, offentlig person/gruppe, ikke staged, og i kontrakt v2 publiceringsloggen). Sætningen skal nævne

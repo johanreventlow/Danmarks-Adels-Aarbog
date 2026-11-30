@@ -109,7 +109,8 @@ _SQL_ALLE = f"""alle AS (
    WHERE {_GODS} AND e.slags IS DISTINCT FROM 'ikke_gods'
 )"""
 
-# Porten: det ENESTE opslag i person (bruges af SQL_RAEKKER og SQL_KILDE_HASH_FASE2). Fail-closed på NULL, privat,
+# Porten: det ENESTE opslag i person, der udvælger forhold (bruges af SQL_RAEKKER og SQL_KILDE_HASH_FASE2; ud over den
+# læser kun biografiens staged-vagt _SQL_GRUPPE_UDEN_STAGED `staged`). Fail-closed på NULL, privat,
 # staged (skjult for anon og ikke kurateret) og skjult samme_som-gruppe. Person-id'et forlader aldrig forespørgslen.
 _SQL_SYNLIGE = """synlige AS (
   SELECT a.id AS rid, a.subjekt_id AS pid
