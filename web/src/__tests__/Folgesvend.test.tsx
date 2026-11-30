@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
@@ -393,9 +393,20 @@ describe('stamtræets fokus', () => {
     const { container } = render(<Folgesvend />);
     await waitFor(() => expect(traeFokus(container)).toBe('3'));
     vi.mocked(navigate).mockClear();
-    mocks.onMidte!('3');
-    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=3', expect.anything());
-    expect(navigate).not.toHaveBeenCalledWith('/person/3', expect.anything());
+    mocks.onMidte!('4');
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=4', expect.anything());
+    expect(navigate).not.toHaveBeenCalledWith('/person/4', expect.anything());
+  });
+
+  test('»Skift«/»Centrér« til personen, der allerede er i fokus, giver ingen ny historikpost, men noteres (#532)', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    vi.mocked(navigate).mockClear();
+    act(() => { mocks.onMidte!('3'); });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(traeFokus(container)).toBe('3');
+    expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('3');
   });
 
   test('fokus i adressen alene (fx søskendepilene) noteres ikke i »Senest set«', async () => {

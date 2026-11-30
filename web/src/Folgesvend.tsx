@@ -416,6 +416,14 @@ export default function Folgesvend() {
   };
   const navigateTree = (id: string) => {
     const cid = canon(id);
+    if (mode === 'tree' && cid === focusId) {
+      // Allerede i træet med personen i fokus (»Skift« eller »Centrér« på fokus): ingen ny historikpost og ingen
+      // nulstilling af »Tilbage til …«. Træet bygges stadig om personen, og valget noteres (#532).
+      noterSet(cid);
+      setNulstilToken((t) => t + 1);
+      clearSearch();
+      return;
+    }
     const prev = focusId && focusId !== cid ? focusId : null;
     setPrevFocusId(prev);
     setFocusId(cid);
