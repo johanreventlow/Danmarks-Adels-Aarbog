@@ -2,6 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en ingifts navn står som »Fornavne« + »Fødenavn« på personsiden (#537, 2026-11-30)
+
+> Projektejeren 30/11 (variant B; afløser profil-delen af #401 løsning A nedenfor). Spec:
+> `docs/superpowers/specs/2026-11-30-fornavne-foedenavn-design.md`.
+
+- **Fødenavn-linjen skjules ikke længere.** Ender en ingifts navn på fødenavnet (»Anna Hansen« + »Hansen«), vises
+  navnet som »Fornavne: Anna« og fødenavnet i egen række. Data røres ikke; navne-påstanden forbliver hel (invariant 1).
+- **Kun i en visning, der også viser fødenavnet:** navnet deles kun med fødenavne fra samme udgave (uden udgave kun med
+  uden udgave). En anden udgaves navn låner aldrig fødenavnet — ellers ville pigenavnet blive tilskrevet en udgave,
+  der ikke skriver det. Kræver entydigt, ikke-omstridt navn og fødenavne, der alle er samme navn; deles ikke, hvis
+  resten ender på et partikelord (»Anna von«).
+- **Sammenligningen er udelt:** »✓ også i …«, »… skriver: …« og »Kun i …« sammenligner de hele navne som før;
+  opdelingen er ren visning (`UdgaveFaktaLinje.fornavne`). Så kan den hverken give et falsk ✓ eller en ny uenighed.
+- **Udfyldning af manglende fødenavne** (108 af ca. 740 ingifte har ét, 30/11) er ikke en del af dette; den kræver
+  bogen eller redaktøren (flerordede efternavne kan ikke udledes sikkert af navnet).
+
 ## BESLUTTET: titlen tages ud af navnet (2026-11-28)
 
 **Projektejeren valgte** (28/11; spec `docs/superpowers/specs/2026-11-28-titel-ud-af-navn-design.md`) valg B: titel og
@@ -746,7 +762,7 @@ sammenfoldning ikke åbner hullet igen.
   slægtsnavn, fx de født-Reventlow-koner). `visning_efternavn` betyder fortsat kun »slægtsnavnet bag navnet«.
 - **Ingen dobbelt-visning:** ender navnet på slægtsnavnet i født-klausulen, fjernes det fra navnet i præsenslisten
   (helt ord, uden hensyn til store bogstaver og bindestregs-tegn). Data og personside uændrede.
-- **Profilen:** fødenavn-linjen vises kun, når den tilføjer noget — ender navnet på fødenavnet (og er der ingen anden
+- **Profilen (afløst 2026-11-30 af #537 øverst: navnet deles i stedet):** fødenavn-linjen vises kun, når den tilføjer noget — ender navnet på fødenavnet (og er der ingen anden
   påstand), skjules den (`byggUdgaveFakta`). Samme sammenligning som præsenslisten (`@daa/core` `slaegtsnavn.ts`).
 - **Målform, når flere slægter indlæses:** den trykte præsensliste 2004-06 viser under slægten Ahlefeldt »Beke
   Lensgrevinde Reventlow, født komtesse Ahlefeldt-Laurvig« — præsenslistens hovedrække-form (`formatAnkerNavn`). Den

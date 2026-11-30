@@ -1,6 +1,7 @@
 # Personside: ingiftes navn som »Fornavne« + »Fødenavn« (#537, variant B)
 
-Status: retning godkendt af projektejeren 30/11; regel revideret efter review samme dag (afventer godkendelse). Kort design.
+Status: godkendt af projektejeren 30/11 (revideret efter review); implementeret samme dag (plan
+`docs/superpowers/plans/2026-11-30-fornavne-foedenavn.md`). Kort design.
 
 ## Hvorfor
 
