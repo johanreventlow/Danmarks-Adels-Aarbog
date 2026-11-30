@@ -100,7 +100,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
             onClick={() => { if (menuAaben) setMenuAaben(false); else setMobilAaben((a) => !a); }}
             style={{ flex: 'none', width: 44, height: 44, borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: (mobilAaben || menuAaben) ? T.bordeauxTint : T.surfaceRaised, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke={T.ink} strokeWidth={1.6} strokeLinecap="round">
-              <path d={mobilAaben ? 'M5 5l10 10M15 5 5 15' : 'M3 6h14M3 10h14M3 14h14'} />
+              <path d={(mobilAaben || menuAaben) ? 'M5 5l10 10M15 5 5 15' : 'M3 6h14M3 10h14M3 14h14'} />
             </svg>
           </button>
         </div>
