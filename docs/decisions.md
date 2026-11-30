@@ -32,6 +32,13 @@ punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to 
   tæller kun som omtale, når rollen er en besiddelse (ejer, medejer, panthaver); embeder (organisation) tæller som før.
   En person, hvis eneste godsforhold er forpagtning eller leje, tæller kun som nævnt, hvis personen har andre spor i
   bogen. Fravalgt: at lade forsiden tælle al omtale (A). Mobilen bygger ingen »nævnt«-kort.
+- **Samme ejerperiode fra to udgaver vises én gang (projektejeren 2026-11-30, valg B).** Generalprøven viste 66 nye
+  synlige dobbeltlinjer på godssiderne, fordi 1939-linjer, der før var skjult uden årstal, får årstal (»1708« ved
+  siden af 2018-20's »1708-†«). Indtil fase 3's udgavemærke viser godssiden og personsiden kun den mest fuldstændige
+  linje, når samme ejer har to linjer med samme startår, eller et rent slutår lig den andens slutår (»–1643« og
+  »1628-1643«); begge står i databasen (`samlePrStartaar`/`sammeEjerperiode` i `packages/core/src/ejerraekke.ts`).
+  Tilbage er 10 linjepar, hvor udgaverne er uenige (fx Glasau 1689 mod 1687-†); de vises begge (invariant 7).
+  Fravalgt: at køre uden (A) og at vente på fase 3 (C).
 - **Planen godkendt af projektejeren 2026-11-30:** `tools/godser-471/plan_fase2.json` sha256
   `c81695ac38fe37596b3a52e23613fd56b440431affc0c5dfc25f7e4f45b323af` (låst som `PLAN_GODKENDT_SHA256` i
   `R/godser-fase2.R`), bygget af svarfilen `svar_fase2.json` (sha256 `a3b6d097…cd6768f`, 195 svar; Tovskov uden

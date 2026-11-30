@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson } from '../index';
 import type { Model } from '../types';
-import { antalEjere, byggEjerraekke, periodeTekst } from '../ejerraekke';
+import { antalEjere, byggEjerraekke, periodeTekst, samlePrStartaar } from '../ejerraekke';
 
 const P = (id: string, name: string, born: number | null = null): AppPerson =>
   ({ id, name, born, died: null, years: born ? `* ${born}` : '', title: '', bio: '', privat: false, koen: null });
@@ -58,7 +58,8 @@ describe('samme person i flere udgaver (samme_som)', () => {
     const r = byggEjerraekke([
       { personId: 'k', periode: '(1783-†)' }, { personId: 'k', periode: '(1783‑†)' }, { personId: 'k', periode: '1783‑†' }, { personId: 'k', periode: '1783 -†' },
     ], m);
-    expect(r.raekker.map((x) => x.periode)).toEqual(['1783-†', '1783 -†']);
+    // »1783 -†« har en anden nøgle, men samme startår og samme indhold → én linje, den første (fase 2, valg B).
+    expect(r.raekker.map((x) => x.periode)).toEqual(['1783-†']);
   });
   it('antal ejere tæller kanoniske personer i modellen', () => {
     expect(antalEjere(['a1', 'a2', 'k', 'x', 'skjult'], m)).toBe(2);
@@ -75,5 +76,29 @@ describe('periodenøglen udvider kort slutår', () => {
   it('»1712–38« og »1713-1738« er to rækker', () => {
     const r = byggEjerraekke([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1713-1738' }], m);
     expect(r.raekker).toHaveLength(2);
+  });
+});
+
+describe('samme ejer og samme startår fra to udgaver (fase 2, valg B)', () => {
+  const m = buildModel({ persons: [P('k', 'Christian Reventlow', 1650), P('j', 'Johan Reventlow', 1660)], unions: [], parentChild: [] }) as unknown as Model;
+  const vist = (rel: { personId: string; periode: string }[]) => byggEjerraekke(rel, m).raekker.map((r) => `${r.personId}:${r.periode}`);
+  it('kun den mest fuldstændige linje vises: senest slutår, så †, så længst tekst', () => {
+    expect(vist([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1712-1744' }])).toEqual(['k:1712-1744']);
+    expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'k', periode: '1708‑†' }])).toEqual(['k:1708‑†']);
+    expect(vist([{ personId: 'k', periode: '1755-†' }, { personId: 'k', periode: '1755–' }])).toEqual(['k:1755-†']);
+    expect(vist([{ personId: 'k', periode: '1802–1836' }, { personId: 'k', periode: '1802‑1811 medejer, 1816‑1836 eneejer' }]))
+      .toEqual(['k:1802‑1811 medejer, 1816‑1836 eneejer']);
+  });
+  it('et rent slutår lig den anden udgaves slutår er samme ejerperiode', () => {
+    expect(vist([{ personId: 'k', periode: '1628-1643' }, { personId: 'k', periode: '–1643' }])).toEqual(['k:1628-1643']);
+    expect(vist([{ personId: 'k', periode: '-1699' }, { personId: 'k', periode: '1694-1699' }])).toEqual(['k:1694-1699']);
+    expect(vist([{ personId: 'k', periode: '–1668' }, { personId: 'k', periode: '1628-†' }])).toHaveLength(2);
+  });
+  it('forskelligt startår eller forskellig ejer forbliver to linjer', () => {
+    expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'k', periode: '1815' }])).toHaveLength(2);
+    expect(vist([{ personId: 'k', periode: '1708' }, { personId: 'j', periode: '1708-†' }])).toHaveLength(2);
+  });
+  it('samlePrStartaar bevarer perioder uden årstal og rækkefølgen', () => {
+    expect(samlePrStartaar(['1708', 'Strø S.', '1708-†', '1815'])).toEqual(['1708-†', 'Strø S.', '1815']);
   });
 });

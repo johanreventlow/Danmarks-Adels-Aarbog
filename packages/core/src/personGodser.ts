@@ -3,7 +3,7 @@
 // samme_som-foldningen) samles til én tag med alle perioder i stedet for at stå to gange eller miste en periode.
 import { godserIUdgave } from './godserIUdgave';
 import type { UdgaveFaktaInput } from './editionFacts';
-import { periodeNoegle } from './ejerraekke';
+import { periodeNoegle, samlePrStartaar } from './ejerraekke';
 
 // Samme struktur som mobilens EstateRef (strukturelt kompatibel; core kender ikke mobil).
 export type GodsRef = { id: string; navn: string; period: string; personId: string };
@@ -22,5 +22,6 @@ export function godserTilVisning(
     if (e.period && !g.perioder.some((x) => periodeNoegle(x) === periodeNoegle(e.period))) g.perioder.push(e.period);
     ud.set(e.id, g);
   }
-  return [...ud].map(([id, g]) => ({ id, navn: g.navn, perioder: g.perioder.join(', ') }));
+  // Samme startår fra to udgaver (»1708-†« og »1708«) → kun den mest fuldstændige, som på godssiden.
+  return [...ud].map(([id, g]) => ({ id, navn: g.navn, perioder: samlePrStartaar(g.perioder).join(', ') }));
 }

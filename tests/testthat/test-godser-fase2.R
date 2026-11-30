@@ -219,10 +219,11 @@ test_that("dobbeltlinjer: par (ejer, gods) med 2+ synlige linjer efter byggEjerr
   d <- lin(canon = c("1", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5"),
            estate = c("9", "9", "9", "9", "9", "9", "8", "9", "9", "9", "9"),
            relation = as.character(c(11, 12, 13, 21, 22, 31, 32, 41, 42, 51, 52)),
-           periode = c("1712–38", "1712-1738", "(1712-1738)", "1755–", "1755-1780", "1600", "1600",
+           periode = c("1712–38", "1712-1738", "(1712-1738)", "1755–", "1760-1780", "1600", "1600",
                        NA, "1650-60", NA, "Bredenberg S."))
   p <- dobbeltlinje_par(d)
-  # 1: én linje (ens nøgler) · 2: »1755–« og »1755-1780« er to linjer · 3: hvert sit gods · 4: den tomme linje skjules
+  # 1: én linje (ens nøgler) · 2: »1755–« og »1760-1780« er to linjer (forskelligt startår; samme startår er én
+  # linje som appens samlePrStartaar, valg B) · 3: hvert sit gods · 4: den tomme linje skjules
   # ved siden af en dateret · 5: tom linje + udateret tekst er to linjer
   expect_identical(p$par, c("2|9", "5|9"))
   expect_identical(p$relationer, c("21,22", "51,52"))
@@ -230,11 +231,20 @@ test_that("dobbeltlinjer: par (ejer, gods) med 2+ synlige linjer efter byggEjerr
   expect_identical(nrow(dobbeltlinje_par(d[0, ])), 0L)
 })
 
+test_that("dobbeltlinjer: samme ejer og samme startår er én synlig linje (appens samlePrStartaar, valg B)", {
+  p <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "9", "9"), c("1", "2", "3", "4"),
+                            c("1712–38", "1712-1744", "1708", "1708-†")))
+  expect_identical(nrow(p), 0L)
+  q <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "9", "9"), c("1", "2", "3", "4"),
+                            c("1628-1643", "–1643", "1628-†", "–1668")))
+  expect_identical(q$par, "2|9")
+})
+
 test_that("dobbeltlinjer: nye = efter ∖ før, forsvundne = før ∖ efter; kun gods- og relations-id'er", {
   foer <- dobbeltlinje_par(lin(c("1", "1", "2", "2"), c("9", "9", "8", "8"), c("1", "2", "3", "4"),
-                               c("1700", "1700-", "1600", "1601")))
+                               c("1700", "1710-", "1600", "1601")))
   efter <- dobbeltlinje_par(lin(c("1", "1", "2", "2", "3", "3"), c("9", "9", "8", "8", "7", "7"),
-                                c("1", "2", "3", "4", "5", "6"), c("1700", "1700", "1600", "1601", "1755–", "1755-1780")))
+                                c("1", "2", "3", "4", "5", "6"), c("1700", "1700", "1600", "1601", "1755–", "1760-1780")))
   f <- dobbeltlinje_forskel(foer, efter)
   expect_identical(c(f$foer, f$efter, f$nye_antal, f$forsvundne_antal), c(2L, 2L, 1L, 1L))
   expect_identical(f$nye, list(list(estate = "7", relationer = "5,6")))
@@ -302,7 +312,7 @@ test_that("kontrollen: grøn på en korrekt kørsel; dobbeltlinjer udskrives og 
   expect_identical(r$pr_rolle_efter, c(ejer = 2L, forpagter = 1L, medejer = 1L))
   expect_identical(c(r$uden_aar_foer, r$uden_aar_efter, r$nulstillet), c(2L, 1L, 3L))
   # nye dobbeltlinjer stopper ikke, men står i resultatet og udskrives før vurderingen
-  k$efter$dobbelt <- dobbeltlinje_par(lin(c("1", "1"), c("9", "9"), c("14", "15"), c("1755–", "1755-1780")))
+  k$efter$dobbelt <- dobbeltlinje_par(lin(c("1", "1"), c("9", "9"), c("14", "15"), c("1755–", "1760-1780")))
   expect_message(r <- vurder_kontrol_f2(k$plan, k$foer, k$efter, k$log), "nye 1: gods 9 \\(relationer 14,15\\)")
   expect_identical(r$dobbeltlinjer$nye_antal, 1L)
 })

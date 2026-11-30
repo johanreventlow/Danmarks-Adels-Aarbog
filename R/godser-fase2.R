@@ -351,6 +351,19 @@ dobbeltlinje_par <- function(d) {
   ud <- lapply(split(d, d$par), function(g) {
     noegler <- unique(g$noegle)
     if (any(har_aar(g$noegle))) noegler <- setdiff(noegler, "")
+    # Som appens sammeEjerperiode/samlePrStartaar (packages/core/src/ejerraekke.ts, valg B 2026-11-30): samme startår,
+    # eller et rent slutår (»-1643«) lig den andens slutår, er én synlig linje; linjer uden årstal tæller hver for sig.
+    aar <- function(k) as.integer(regmatches(k, gregexpr("[0-9]{3,4}", k))[[1]])
+    samme <- function(a, b) {
+      ya <- aar(a); yb <- aar(b)
+      if (!length(ya) || !length(yb)) return(FALSE)
+      sa <- grepl("^-\\s*[0-9]", a); sb <- grepl("^-\\s*[0-9]", b)
+      if (sa != sb) return(max(ya) == max(yb))
+      min(ya) == min(yb)
+    }
+    beholdt <- character()
+    for (k in noegler) if (!any(vapply(beholdt, samme, logical(1), b = k))) beholdt <- c(beholdt, k)
+    noegler <- beholdt
     if (length(noegler) < 2L) return(NULL)
     rel <- unique(as.character(g$relation))
     data.frame(par = g$par[1], estate = as.character(g$estate[1]),

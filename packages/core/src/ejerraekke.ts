@@ -23,6 +23,43 @@ export const periodeNoegle = (p: string) =>
   p.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase()
     .replace(/\b(\d{2})(\d{2})-(\d{2})\b(?!\d)/g, '$1$2-$1$3');
 
+// Samme ejer med samme startår på samme gods er samme ejerperiode fra to udgaver (»1712-1744« i 2018-20, »1712–38« i
+// 1939; »1708-†« og »1708«). Indtil udgavemærket (fase 3) vises kun den mest fuldstændige linje (projektejeren
+// 2026-11-30, #471 fase 2, valg B); begge står stadig i databasen. Mest fuldstændig = senest slutår, så »†«, så længst
+// tekst; ved lighed vinder den første. Perioder uden årstal røres ikke.
+const fuldstaendighed = (p: string): [number, number, number] => {
+  const spaend = aarSpaend(periodeNoegle(p)); // nøglen udvider »1712–38« til 1712-1738
+  return [spaend?.[1] ?? -1, p.includes('†') ? 1 : 0, p.replace(/[\s\-‐-―−]/g, '').length];
+};
+const merFuldstaendig = (a: string, b: string): boolean => {
+  const x = fuldstaendighed(a), y = fuldstaendighed(b);
+  return x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
+};
+export function startaar(p: string): number | null {
+  return aarSpaend(p)?.[0] ?? null;
+}
+// Kun et slutår (»–1643«, »-1699«): perioden begynder med en tankestreg.
+const kunSlut = (p: string) => /^[-‐-―−]\s*\d/.test(p.trim());
+const slutaar = (p: string) => aarSpaend(periodeNoegle(p))?.[1] ?? null;
+// Samme ejerperiode: samme startår, eller et rent slutår lig den andens slutår (»–1643« og »1628-1643«).
+export function sammeEjerperiode(a: string, b: string): boolean {
+  const sa = startaar(a), sb = startaar(b);
+  if (sa == null || sb == null) return false;
+  if (kunSlut(a) !== kunSlut(b)) return slutaar(a) === slutaar(b);
+  return sa === sb;
+}
+// Behold pr. ejerperiode kun den mest fuldstændige (rækkefølgen følger den første forekomst).
+export function samlePrStartaar(perioder: readonly string[]): string[] {
+  const ud: string[] = [];
+  for (const p of perioder) {
+    const s = startaar(p);
+    const i = s == null ? -1 : ud.findIndex((q) => sammeEjerperiode(q, p));
+    if (i < 0) ud.push(p);
+    else if (merFuldstaendig(p, ud[i])) ud[i] = p;
+  }
+  return ud;
+}
+
 // Antal forskellige ejere, læseren kan se: id'erne kanoniseres (samme person i flere udgaver er én ejer), og ejere
 // uden for modellen tælles ikke.
 export function antalEjere(ejerIds: readonly string[], model: Model): number {
@@ -46,6 +83,13 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
     if (set.has(noegle)) continue;
     set.add(noegle);
     alle.push({ personId: p.id, navn: p.name, years: p.years, linje: linjeNavnFor(model, p.id), periode, aar: aarSpaend(periode)?.[0] ?? null, born: p.born });
+  }
+  // Samme ejer + samme startår → kun den mest fuldstændige linje (se samlePrStartaar).
+  for (let i = alle.length - 1; i >= 0; i--) {
+    const r = alle[i];
+    if (r.aar == null) continue;
+    const j = alle.findIndex((q, k) => k !== i && q.personId === r.personId && q.aar != null && sammeEjerperiode(q.periode, r.periode));
+    if (j >= 0 && !merFuldstaendig(r.periode, alle[j].periode)) alle.splice(i, 1);
   }
   const efterFoedsel = (a: { born: number | null; navn: string }, b: { born: number | null; navn: string }) =>
     (a.born ?? 99999) - (b.born ?? 99999) || compareDanish(a.navn, b.navn);
