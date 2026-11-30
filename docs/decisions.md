@@ -2,6 +2,55 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: godsernes fase 2 — en besiddelse er ejet, medejet eller i pant (#471, 2026-11-30)
+
+**Projektejeren valgte** (30/11, efter et uafhængigt review med Fable), hvad fase 2 skal gøre med parenteserne i 1939's
+ejerforhold (188 i prod 30/11; bogens fulde form står som citat på ejerforholdet siden fase 1). Beslutningen ændrer to
+punkter i »godserne ryddes op i to niveauer« (2026-11-26) — se de sidste to punkter.
+
+- **Læseren ser kun godsets navn og perioden.** Hændelser i parentesen (køb, salg, arv, pris, modpart, fx »solgt 1708
+  paa hans vegne af Broderen … for 11.333 Rdlr.«) bliver ikke strukturerede data. De står i biografien og i citatet.
+- **Årstal:** rene årstal (»1712–38«) bliver perioden. »købt/arvet/tiltraadt <år>« giver startåret og »solgt <år>«
+  slutåret. Andre årstal (»udskilt 1909 af …«, »bygget af ham 1688«) giver ingen periode. Forslaget godkendes pr. række i
+  et interaktivt ark som i fase 1.
+- **»Besiddelser« (personsiden og godssidens ejerrække) er godser, personen har ejet, været medejer af eller haft i
+  pant.** Pant tæller med: pantelen som Tønder og Tørning var reel rådighed i årtier. Forpagtning og leje er ikke
+  besiddelser; forholdene bevares i data med egen rolle, men vises ikke. »Forlenet« afgøres pr. række i arket (kan være
+  almindeligt adelsgods holdt som len).
+- **Ændrer 2026-11-26, fase 2b »forlening, pant og leje vises for læseren«:** pant vises som en almindelig besiddelse;
+  forpagtning og leje vises ikke nu.
+- **Ændrer 2026-11-26, fase 2b »erhvervelsesmaade … sættes kun, hvor bogen siger det«:** den hardkodede »født/arvet«
+  nulstilles til ukendt på alle ejerforhold og sættes ikke ud fra parentesen — hændelserne står i biografien, og ingen app
+  viser feltet. Ingen evidens går tabt: værdien blev sat af importen, ikke af bogen.
+- **Ændrer 2026-11-26, fase 2 »… eller godset (sted, andet navn)«:** sted og andet navn i parentesen (»Strø S.«,
+  »senere Ditlevslyst«) flyttes til fase 3 sammen med navneformerne; indtil da står de kun i citatet.
+- **Ændrer 2026-11-26, fase 2 »med originalen bevaret i rettelsesloggen (mønster B12)«:** rettelsen af et ejerforholds
+  rolle og periode er en ny påstand og en ny konklusion (invariant 1, som `red_edit_oplysning`). Den importerede påstand
+  bevares. Begrundelse: bogen er ikke fejllæst, importen fortolkede den forkert (review 30/11). Ejerformen er selve
+  rollen (`ejer`, `medejer`, `panthaver`, `forpagter`, `lejer`), så den er kildebundet i påstanden.
+- **Forsidens »nævnt i bogen« følger besiddelsesreglen (projektejeren 2026-11-30, valg B):** en persons godsforhold
+  tæller kun som omtale, når rollen er en besiddelse (ejer, medejer, panthaver); embeder (organisation) tæller som før.
+  En person, hvis eneste godsforhold er forpagtning eller leje, tæller kun som nævnt, hvis personen har andre spor i
+  bogen. Fravalgt: at lade forsiden tælle al omtale (A). Mobilen bygger ingen »nævnt«-kort.
+- **Samme ejerperiode fra to udgaver vises én gang (projektejeren 2026-11-30, valg B).** Generalprøven viste 66 nye
+  synlige dobbeltlinjer på godssiderne, fordi 1939-linjer, der før var skjult uden årstal, får årstal (»1708« ved
+  siden af 2018-20's »1708-†«). Indtil fase 3's udgavemærke viser godssiden og personsiden kun den mest fuldstændige
+  linje, når samme ejer har to forenelige linjer: et fælles startår eller slutår, og intet, der modsiger hinanden
+  (»1708« og »1708-†«; »–1643« og »1628-1643«). Uenige slutår vises begge (Wittenberg »1712–38« mod »1712-1744«:
+  bogens to bud skjules ikke, invariant 7). Begge står i databasen (`skjulteSammePeriode` i
+  `packages/core/src/ejerraekke.ts`; R-målingen spejler den). Tilbage efter generalprøven: 11 linjepar, hvor
+  udgaverne er uenige (fx Glasau 1689 mod 1687-†, Wittenberg); de vises begge.
+  Fravalgt: at køre uden (A) og at vente på fase 3 (C).
+- **Planen godkendt af projektejeren 2026-11-30:** `tools/godser-471/plan_fase2.json` sha256
+  `c81695ac38fe37596b3a52e23613fd56b440431affc0c5dfc25f7e4f45b323af` (låst som `PLAN_GODKENDT_SHA256` i
+  `R/godser-fase2.R`), bygget af svarfilen `svar_fase2.json` (sha256 `a3b6d097…cd6768f`, 195 svar; Tovskov uden
+  periode efter projektejerens rettelse, »købt før 1476«) og forslaget `plan_fase2.forslag.json` (`c290e989…31dd11`),
+  genereret fra en læsekopi af prod 2026-11-30, hvis `kilde_hash` (estate, relation, fase2) var lig prods. Planen:
+  119 rettelser (110 med periode, 9 kun rolle; ejer 106, medejer 6, panthaver 5, forpagter 2) og nulstilling af erhvervelsesmåden
+  på 795 ejerforhold. Carnin (»til leje«), Bibow (»pantegods«) og Holm (»forpagtet 1421«) forbliver ejer efter
+  projektejerens valg.
+- Spec: `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`.
+
 ## BESLUTTET: en ingifts navn står som »Fornavne« + »Fødenavn« på personsiden (#537, 2026-11-30)
 
 > Projektejeren 30/11 (variant B; afløser profil-delen af #401 løsning A nedenfor). Spec:

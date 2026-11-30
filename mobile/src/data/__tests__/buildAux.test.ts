@@ -229,6 +229,23 @@ test('buildAux: embeder bærer den rå rolle (statuslinjens hof-titler læser de
   expect(aux.officesBy['9'][0]).toMatchObject({ label: 'Hofjægermester, Hoffet', rolle: 'Hofjægermester' });
 });
 
+test('buildAux: personsidens godsperiode fjerner kun de ydre parenteser, som godssiden og web (periodeTekst)', () => {
+  const ejer = (gods: number, periode_raw: string) =>
+    ({ subjekt_type: 'person', subjekt_id: 9, objekt_type: 'estate', objekt_id: gods, rolle: 'ejer', periode_raw });
+  const aux = buildAux({ ...base,
+    estates: [{ id: 1, navn: 'A', slags: 'gods' }, { id: 2, navn: 'B', slags: 'gods' }] as never,
+    orgs: [{ id: 4, navn: 'Hoffet', slags: 'myndighed' }] as never,
+    relations: [
+      ejer(1, '(1744-†, lagt under Frisenvold)'),
+      ejer(2, '1783-† (Strø S.)'),
+      { subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 4, rolle: 'Kammerherre', periode_raw: '(1900)' },
+    ] as never,
+  });
+  expect(aux.estatesBy['9'].map((e) => e.period)).toEqual(['1744-†, lagt under Frisenvold', '1783-† (Strø S.)']);
+  // embederne røres ikke
+  expect(aux.officesBy['9'][0].period).toBe('1900');
+});
+
 describe('buildAux: sammenlagte godser og hører under (#471)', () => {
   const ejer = (id: number, gods: number) => ({ subjekt_type: 'person', subjekt_id: id, objekt_type: 'estate', objekt_id: gods, rolle: 'ejer', periode_raw: null });
   const gr = (s: number, o: number, rolle: string, periode: string | null = null) => ({ subjekt_type: 'estate', subjekt_id: s, objekt_type: 'estate', objekt_id: o, rolle, periode_raw: periode });

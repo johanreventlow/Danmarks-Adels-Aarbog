@@ -7,6 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 // getAll med relativ sti, ikke gennem pakken @daa/core: Vercels Edge-bygger kan ikke slå workspace-pakkerne op
 // (deploy 24/11: »referencing unsupported modules: … @daa/core«). Samme fil, stadig én kilde.
 import { getAll } from '../../../../packages/core/src/getAll';
+// Besiddelsesreglen (#471 fase 2) ad samme vej: estates.ts har ingen importer, så Edge-bundtet kan tage den.
+import { erBesiddelse } from '../../../../packages/core/src/estates';
 import type {
   LivsdatoAssertionRow,
   LivsdatoConclusionRow,
@@ -163,14 +165,20 @@ export type SubjektRow = { subjekt_id: number | string };
 
 // Personer med MERE end et navn: embeder/godser (relation), hændelser og publicerede historier. Hændelserne gives ind
 // (samme bladring som hændelseskortene), så korpusset ikke bladres to gange.
+// Et gods tæller kun som besiddelse (ejer, medejer, panthaver — erBesiddelse), som på personsiden: en forpagter eller
+// lejer er kun »nævnt« gennem andre spor (embede, hændelse, historie). Embederne tæller som før.
+type NaevntRelationRow = SubjektRow & { objekt_type: string; rolle: string | null };
 export async function hentNaevntSubjekter(
   sb: Sb,
   haendelser: HaendelseRowsResult | PromiseLike<HaendelseRowsResult>,
 ): Promise<SubjektRow[][]> {
   return Promise.all([
-    // Embeder (organisation) og godser (estate) — samme kilde som personsidens sektioner.
-    getAll<SubjektRow>(() => sb.from('relation').select('subjekt_id')
-      .eq('subjekt_type', 'person').in('objekt_type', ['organisation', 'estate']).order('id')),
+    // Embeder (organisation) og besiddede godser (estate) — samme kilde og regel som personsidens sektioner.
+    getAll<NaevntRelationRow>(() => sb.from('relation').select('subjekt_id,objekt_type,rolle')
+      .eq('subjekt_type', 'person').in('objekt_type', ['organisation', 'estate']).order('id'))
+      .then((rows): SubjektRow[] => rows
+        .filter((r) => r.objekt_type === 'organisation' || erBesiddelse(r.rolle))
+        .map((r) => ({ subjekt_id: r.subjekt_id }))),
     Promise.resolve(haendelser).then((h): SubjektRow[] => h.rows),
     getAll<SubjektRow>(() => sb.from('story').select('subjekt_id')
       .eq('subjekt_type', 'person').eq('status', 'publiceret').order('id')),

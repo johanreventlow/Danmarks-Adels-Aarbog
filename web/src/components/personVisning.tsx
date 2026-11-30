@@ -9,7 +9,7 @@ import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
-  byggUdgaveFakta, byggUdgaveVaelger, godserIUdgave,
+  byggUdgaveFakta, byggUdgaveVaelger, godserTilVisning,
   udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
   sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
 } from '@daa/core';
@@ -65,9 +65,8 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   const gallery = media.filter((m) => m.url && m.id !== portrait?.id);
   const lightboxItems = withUrl([portrait, ...gallery]);
   // Godser (spec §5.8) i den valgte udgave — reglen bor i @daa/core (godserIUdgave), som mobilens personskærm også bruger.
-  // Samme gods i flere rækker vises én gang.
-  const godser = godserIUdgave(detail?.estates ?? [], faktaInput, udgaver, valgtUdgave)
-    .filter((e, i, alle) => alle.findIndex((x) => x.id === e.id) === i);
+  // Samme gods i flere rækker (flere perioder, flere udgaver) vises én gang med alle perioder (godserTilVisning).
+  const godser = godserTilVisning(detail?.estates ?? [], faktaInput, udgaver, valgtUdgave);
   // »Tidligere udgave« kun når den aktive chips udgave er ældre end standardens (årstal); ukendt år → ingen etiket.
   const standardChip = vaelger.chips[vaelger.standard] ?? null;
   const chipAar = (c: UdgaveChip): number | null => udgaver.find((u) => u.sourceId === c.sourceId)?.aar
