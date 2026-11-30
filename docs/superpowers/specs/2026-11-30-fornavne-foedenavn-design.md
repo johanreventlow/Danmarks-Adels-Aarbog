@@ -60,8 +60,9 @@ værdier**. Opdelingen er ren tekstvisning af linjen.
    udelte værdi (som i dag). Andre udgavers værdier i noter og »Kun i …« vises ordret og udelt (bogens ord, og den
    udgaves fødenavn står ikke nødvendigvis i visningen). Dermed ingen falsk ✓ (»Anna« vs. »Anna Hansen«) og ingen
    falsk uenighed (»Anna« vs. »Anna Hansen.«).
-5. **Etiket:** core sætter et flag på `UdgaveFaktaLinje`, når linjens viste værdi blev delt → »Fornavne«
-   (`faktaTypeNavn` får flaget som option). »Kun i …« får intet flag (vises udelt → »Navn«). Ikke-delt navn hos
+5. **Etiket og tekst:** `UdgaveFaktaLinje.vaerdi` forbliver den udelte værdi (al sammenligning og eksisterende
+   invarianter uændret); et nyt valgfrit felt `fornavne?: string` bærer den delte tekst. Er det sat, viser appen
+   det under etiketten »Fornavne« (`faktaTypeNavn` får option `fornavne`; `faktaLinjeVaerdi(l)` = `l.fornavne ?? l.vaerdi`). »Kun i …« får intet flag (vises udelt → »Navn«). Ikke-delt navn hos
    ingift: »Navn« (som A). Født i slægten: »Fornavne« uanset.
 6. **Fødenavnsrækken** vises altid (#401-filteret `udenOverfloedigtFoedenavn` fjernes). Følge: `udgaverMedFakta` kan
    nu vise en udgave, hvis eneste faktum er fødenavnet (korrekt; test).
