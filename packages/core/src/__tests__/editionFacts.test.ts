@@ -1259,6 +1259,13 @@ describe('byggUdgaveFakta: omtale under egen post (#541)', () => {
     const v = vis([navn(E, 'anna'), navn(O, 'Anna komtesse af Lund')]);
     expect(linje(v, 'navn')).toHaveLength(2);
   });
+  // prod-tjek 30/11: web og mobil giver HELE modellens koordinatkort med (alle personer), ikke kun personens rækker —
+  // egen post tælles derfor kun blandt personens egne rækker
+  it('koordinatkortet rummer andre personer (hele modellen) → stadig dækket', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund')],
+      { udgaveForPersonRaekke: { '500': '1', '998': '1', '999': '1', '997': '3' } });
+    expect(vaerdier(v, 'navn')).toEqual(['Anna']);
+  });
 
   // ---- noter fra den anden udgave og invariant på rå rækker ----
   const n39 = (pid: number, v: string) => r39({ person_id: pid, faktatype: 'navn', date_raw: null, vaerdi_tekst: v });
@@ -1301,7 +1308,8 @@ describe('byggUdgaveFakta: omtale under egen post (#541)', () => {
     for (const fx of FIXTURES) {
       const raekkeUdgave = udgaveForRaekker(fx.input);
       for (const u of fx.input.udgaver) {
-        const egne = Object.entries(fx.input.udgaveForPersonRaekke).filter(([, s]) => s === u.sourceId).map(([p]) => p);
+        const egne = [...new Set(fx.input.rows.map((r) => String(r.person_id)))]
+          .filter((p) => fx.input.udgaveForPersonRaekke[p] === u.sourceId);
         if (egne.length !== 1) continue;
         const viste = new Set(byggUdgaveFakta(fx.input, u.sourceId).linjer
           .flatMap((l) => l.noegle.slice(l.noegle.indexOf(':') + 1).split('+')));

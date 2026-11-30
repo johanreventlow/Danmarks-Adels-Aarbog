@@ -212,8 +212,13 @@ function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<str
 }
 
 function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): FaktumVisning[] {
-  const egenPost = new Map<string, string[]>(); // udgave → pid'er med koordinat i udgaven
-  for (const [pid, u] of Object.entries(input.udgaveForPersonRaekke)) egenPost.set(u, [...(egenPost.get(u) ?? []), pid]);
+  // udgave → personens rækker (pid) med koordinat i udgaven. Kortet er hele modellens (web og mobil giver alle personers
+  // koordinater med), så kun pid'er blandt personens egne rækker tæller (prod-tjek 30/11).
+  const egenPost = new Map<string, string[]>();
+  for (const pid of new Set(input.rows.map((r) => String(r.person_id)))) {
+    const u = input.udgaveForPersonRaekke[pid];
+    if (u != null) egenPost.set(u, [...(egenPost.get(u) ?? []), pid]);
+  }
   const slaegtsord = new Set([input.slaegtsnavn ?? '', ...fs.filter((f) => f.faktatype === 'fødenavn').map((f) => f.vaerdi)]
     .flatMap(ord).filter((w) => !SMAAORD.has(w)));
   return fs.filter((o) => {
