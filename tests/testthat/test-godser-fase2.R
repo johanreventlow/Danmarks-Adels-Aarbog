@@ -222,8 +222,8 @@ test_that("dobbeltlinjer: par (ejer, gods) med 2+ synlige linjer efter byggEjerr
            periode = c("1712–38", "1712-1738", "(1712-1738)", "1755–", "1760-1780", "1600", "1600",
                        NA, "1650-60", NA, "Bredenberg S."))
   p <- dobbeltlinje_par(d)
-  # 1: én linje (ens nøgler) · 2: »1755–« og »1760-1780« er to linjer (forskelligt startår; samme startår er én
-  # linje som appens samlePrStartaar, valg B) · 3: hvert sit gods · 4: den tomme linje skjules
+  # 1: én linje (ens nøgler) · 2: »1755–« og »1760-1780« er to linjer (forskelligt startår, intet fælles anker;
+  # appens skjulteSammePeriode, valg B) · 3: hvert sit gods · 4: den tomme linje skjules
   # ved siden af en dateret · 5: tom linje + udateret tekst er to linjer
   expect_identical(p$par, c("2|9", "5|9"))
   expect_identical(p$relationer, c("21,22", "51,52"))

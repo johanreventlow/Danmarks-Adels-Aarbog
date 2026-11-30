@@ -38,6 +38,10 @@ describe('godserTilVisning', () => {
     ];
     expect(godserTilVisning(g, null, [], null)).toEqual([{ id: '9', navn: 'Lillegård', perioder: '1712–38, 1755–' }]);
   });
+  it('bogens ydre parentes giver ikke en ekstra periode', () => {
+    const g = [e('9', 'Lillegård', '1708-1750', '80'), e('9', 'Lillegård', '(1708-1750)', '81')];
+    expect(godserTilVisning(g, null, [], null)).toEqual([{ id: '9', navn: 'Lillegård', perioder: '1708-1750' }]);
+  });
   it('samme ejerperiode fra to udgaver vises én gang; uenige slutår begge (valg B, som godssiden)', () => {
     const g = [
       e('9', 'Lillegård', '1708', '81'), e('9', 'Lillegård', '1708-†', '80'),

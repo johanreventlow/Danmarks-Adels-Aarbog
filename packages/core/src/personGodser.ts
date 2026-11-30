@@ -3,7 +3,7 @@
 // samme_som-foldningen) samles til én tag med alle perioder i stedet for at stå to gange eller miste en periode.
 import { godserIUdgave } from './godserIUdgave';
 import type { UdgaveFaktaInput } from './editionFacts';
-import { periodeNoegle, samlePrStartaar } from './ejerraekke';
+import { periodeNoegle, periodeTekst, samlePrStartaar } from './ejerraekke';
 
 // Samme struktur som mobilens EstateRef (strukturelt kompatibel; core kender ikke mobil).
 export type GodsRef = { id: string; navn: string; period: string; personId: string };
@@ -19,7 +19,9 @@ export function godserTilVisning(
   for (const e of godserIUdgave(estates, faktaInput, udgaver, valgtUdgave)) {
     const g = ud.get(e.id) ?? { navn: e.navn, perioder: [] };
     // Samme periode i bogens korte og lange form (»1712–38«, »1712-1738«) er én periode; den første form vises.
-    if (e.period && !g.perioder.some((x) => periodeNoegle(x) === periodeNoegle(e.period))) g.perioder.push(e.period);
+    // Nøglen tager også bogens ydre parentes ud (»(1708-1750)« = »1708-1750«), som godssidens.
+    const n = (x: string) => periodeNoegle(periodeTekst(x));
+    if (e.period && !g.perioder.some((x) => n(x) === n(e.period))) g.perioder.push(e.period);
     ud.set(e.id, g);
   }
   // Samme ejerperiode fra to udgaver (»1708-†« og »1708«) → kun den mest fuldstændige, som på godssiden (skjulteSammePeriode).
