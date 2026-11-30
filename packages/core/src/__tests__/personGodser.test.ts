@@ -30,4 +30,12 @@ describe('godserTilVisning', () => {
       { id: '3', navn: 'Brahetrolleborg', perioder: '1730' },
     ]);
   });
+  it('samme periode i bogens korte og lange form samles (første form vises); forskellige perioder bevares', () => {
+    const g = [
+      e('9', 'Lillegård', '1712–38', '80'),
+      e('9', 'Lillegård', '1712-1738', '80'),
+      e('9', 'Lillegård', '1755–', '80'),
+    ];
+    expect(godserTilVisning(g, null, [], null)).toEqual([{ id: '9', navn: 'Lillegård', perioder: '1712–38, 1755–' }]);
+  });
 });

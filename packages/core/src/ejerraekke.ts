@@ -18,8 +18,8 @@ export function periodeTekst(raw: string): string {
 
 // Nøgle til sammenlægning: samme periode skrevet med forskellige bindestreger (»1783-†«, »1783‑†«) eller mellemrum er
 // samme periode. Kun nøglen foldes; visningen står, som bogen skriver den.
-// Et 2-cifret slut\u00e5r efter et 4-cifret start\u00e5r udvides, s\u00e5 \u00bb1712\u201338\u00ab og \u00bb1712-1738\u00ab er samme periode.
-const periodeNoegle = (p: string) =>
+// Et 2-cifret slutår efter et 4-cifret startår udvides, så »1712–38« og »1712-1738« er samme periode.
+export const periodeNoegle = (p: string) =>
   p.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase()
     .replace(/\b(\d{2})(\d{2})-(\d{2})\b(?!\d)/g, '$1$2-$1$3');
 

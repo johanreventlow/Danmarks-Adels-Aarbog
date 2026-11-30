@@ -3,6 +3,7 @@
 // samme_som-foldningen) samles til én tag med alle perioder i stedet for at stå to gange eller miste en periode.
 import { godserIUdgave } from './godserIUdgave';
 import type { UdgaveFaktaInput } from './editionFacts';
+import { periodeNoegle } from './ejerraekke';
 
 // Samme struktur som mobilens EstateRef (strukturelt kompatibel; core kender ikke mobil).
 export type GodsRef = { id: string; navn: string; period: string; personId: string };
@@ -17,7 +18,8 @@ export function godserTilVisning(
   const ud = new Map<string, { navn: string; perioder: string[] }>();
   for (const e of godserIUdgave(estates, faktaInput, udgaver, valgtUdgave)) {
     const g = ud.get(e.id) ?? { navn: e.navn, perioder: [] };
-    if (e.period && !g.perioder.includes(e.period)) g.perioder.push(e.period);
+    // Samme periode i bogens korte og lange form (»1712–38«, »1712-1738«) er én periode; den første form vises.
+    if (e.period && !g.perioder.some((x) => periodeNoegle(x) === periodeNoegle(e.period))) g.perioder.push(e.period);
     ud.set(e.id, g);
   }
   return [...ud].map(([id, g]) => ({ id, navn: g.navn, perioder: g.perioder.join(', ') }));
