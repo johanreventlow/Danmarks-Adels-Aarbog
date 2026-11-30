@@ -598,7 +598,17 @@ def test_fase2_hash_binder_de_viste_raekker(f2):
     assert med(0, narrativer=[NARR_EGEN]) == h0
     # og teksten er præcis den, SQL'en hasher
     assert f2.fase2_hash_tekst(_data(base)) == (
-        "1|5001|Testrup (1712–38)|ejer|∅|1##1|født/arvet#2|født/arvet#3|født/arvet")
+        "1|5001|Testrup (1712–38)|ejer|<NULL>|1##1|født/arvet#2|født/arvet#3|født/arvet")
+
+
+def test_hash_sql_er_ascii_og_har_een_kilde(f2):
+    """R/godser-fase2.R henter udtrykket med --print-hash-sql (ingen kopi i R), og det er ren ASCII."""
+    s = f2.SQL_KILDE_HASH_FASE2
+    assert s.isascii()
+    assert "coalesce(periode_raw, '<NULL>')" in s and f2.NULL_MARKOER == "<NULL>"
+    ud = _cli(["--print-hash-sql"])
+    assert ud.returncode == 0, ud.stderr
+    assert ud.stdout == s
 
 
 def test_kilde_hash_sql_fase2_bruger_samme_felter(f2):

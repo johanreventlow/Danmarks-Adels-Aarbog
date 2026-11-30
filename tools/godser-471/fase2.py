@@ -175,11 +175,14 @@ SELECT coalesce(json_agg(json_build_object('id', r.id, 'erhverv', r.erhvervelses
  WHERE {_GODS} AND r.erhvervelsesmaade IS NOT NULL
 """
 
-# kilde_hash.fase2 — KONTRAKT med R/godser-fase2.R (Task 10), der genberegner præcis denne værdi mod basen før
-# kørslen. md5 over (1) arkets rækker i id-orden: relation, valgt påstand, citattekst, rolle, periode_raw (∅ for NULL)
-# og antal hændelser, adskilt af '|' og '#', og (2) efter '##' alle forhold i nulstil_erhverv i id-orden med deres
+# kilde_hash.fase2 — KONTRAKT med R/godser-fase2.R, der genberegner præcis denne værdi mod basen før kørslen. md5 over
+# (1) arkets rækker i id-orden: relation, valgt påstand, citattekst, rolle, periode_raw (NULL_MARKOER for NULL) og
+# antal hændelser, adskilt af '|' og '#', og (2) efter '##' alle forhold i nulstil_erhverv i id-orden med deres
 # erhvervelsesmåde. Rækkerne er netop dem, der bliver kort: porten, afklaret konklusion, præcis én citation og en
 # parentes i den. fase2_hash_tekst() er Python-spejlet; hent_data stopper, hvis de to er uenige.
+# Én kilde: R holder ingen kopi af udtrykket, men henter det med `python3 -I tools/godser-471/fase2.py --print-hash-sql`.
+# Udtrykket er ren ASCII (testet), så ingen tegnkodning på vejen Python → R → server kan ændre md5'en lydløst.
+NULL_MARKOER = "<NULL>"
 SQL_KILDE_HASH_FASE2 = f"""
 WITH {_SQL_ALLE},
 {_SQL_SYNLIGE},
@@ -197,7 +200,7 @@ raekker AS (
 nulstil AS (
   SELECT r.id, r.erhvervelsesmaade FROM relation r WHERE {_GODS} AND r.erhvervelsesmaade IS NOT NULL
 )
-SELECT md5(coalesce((SELECT string_agg(id || '|' || valgt || '|' || citat_tekst || '|' || rolle || '|' || coalesce(periode_raw, '∅') || '|' || haendelser, '#' ORDER BY id) FROM raekker), '') || '##' || coalesce((SELECT string_agg(id || '|' || erhvervelsesmaade, '#' ORDER BY id) FROM nulstil), ''))
+SELECT md5(coalesce((SELECT string_agg(id || '|' || valgt || '|' || citat_tekst || '|' || rolle || '|' || coalesce(periode_raw, '{NULL_MARKOER}') || '|' || haendelser, '#' ORDER BY id) FROM raekker), '') || '##' || coalesce((SELECT string_agg(id || '|' || erhvervelsesmaade, '#' ORDER BY id) FROM nulstil), ''))
 """
 
 
@@ -210,7 +213,7 @@ def _er_kort(r: dict) -> bool:
 def fase2_hash_tekst(data: dict) -> str:
     """Python-spejlet af teksten, SQL_KILDE_HASH_FASE2 hasher."""
     a = "#".join(f"{r['rid']}|{r['valgt']}|{r['citat']}|{r['rolle']}|"
-                 f"{'∅' if r.get('periode') is None else r['periode']}|{r['haendelser']}"
+                 f"{NULL_MARKOER if r.get('periode') is None else r['periode']}|{r['haendelser']}"
                  for r in sorted(data["raekker"], key=lambda x: x["rid"]) if _er_kort(r))
     b = "#".join(f"{n['id']}|{n['erhverv']}" for n in sorted(data["nulstil"], key=lambda x: x["id"]))
     return f"{a}##{b}"
@@ -764,7 +767,15 @@ def main(argv=None) -> int:
                     help="plan_fase2.forslag.json (skrives ved generering, læses ved --flet)")
     ap.add_argument("--flet", help="svarfil fra arket: flet til den endelige plan")
     ap.add_argument("--plan-ud", help="den endelige plan (plan_fase2.json) ved --flet")
+    ap.add_argument("--print-hash-sql", action="store_true",
+                    help="skriv SQL_KILDE_HASH_FASE2 (ren ASCII) på stdout; R/godser-fase2.R henter udtrykket herfra")
     a = ap.parse_args(argv)
+    if a.print_hash_sql:
+        if not SQL_KILDE_HASH_FASE2.isascii():
+            print("FEJL: SQL_KILDE_HASH_FASE2 er ikke ren ASCII", file=sys.stderr)
+            return 1
+        sys.stdout.write(SQL_KILDE_HASH_FASE2)
+        return 0
     if a.flet:
         if not a.plan_ud:
             ap.error("--flet kræver --plan-ud")

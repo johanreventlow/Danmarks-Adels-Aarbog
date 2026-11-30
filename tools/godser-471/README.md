@@ -290,10 +290,13 @@ python3 -I tools/godser-471/fase2.py --flet <471-fase2-svar.json> --plan-ud tool
 
 `kilde_hash` har tre nøgler: `estate` og `relation` (fase 1's udtryk, uændret) og `fase2`, som binder præcis det,
 projektejeren godkender. `fase2` er resultatet af **ét** SQL-udtryk, `SQL_KILDE_HASH_FASE2` i `fase2.py`; R-scriptet
-skal køre præcis det udtryk mod basen og sammenligne, før det skriver. Det er md5 over:
+holder ingen kopi, men henter udtrykket med `python3 -I tools/godser-471/fase2.py --print-hash-sql`, kører det mod
+basen og sammenligner, før det skriver. Udtrykket er ren ASCII (testet), så en klient uden UTF-8 ikke lydløst kan ændre
+md5'en. Det kalder `person_gruppe_skjult` og læser tabeller med RLS, så det skal køres som ejer-rollen (som `psql`
+her); R-scriptet stopper, hvis rollen er underlagt RLS eller ikke må kalde funktionen. Det er md5 over:
 
 1. arkets rækker i relations-id-orden (porten, afklaret konklusion, præcis én citation på den valgte påstand, `(` i
-   citatet): `id|valgt_assertion_id|citat_tekst|rolle|periode_raw (∅ for NULL)|antal haendelse`, adskilt af `#`;
+   citatet): `id|valgt_assertion_id|citat_tekst|rolle|periode_raw (<NULL> for NULL)|antal haendelse`, adskilt af `#`;
 2. `##`;
 3. alle forhold i `nulstil_erhverv` i id-orden: `id|erhvervelsesmaade`, adskilt af `#`.
 
