@@ -14013,4 +14013,19 @@ BEGIN
   END IF;
   RAISE NOTICE 'OK: godser-fase2 — rollerne medejer, panthaver, forpagter og lejer står i vocab; red_ret_ejerforhold og red_nulstil_erhvervelsesmaade er DEFINER-RPC''er for authenticated';
 END $verify_godser_fase2_roller$;
+DO $verify_godser_fase2_paastand$
+DECLARE v_n bigint;
+BEGIN
+  -- Rolle og periode er en cache af den valgte påstand (invariant 4): en direkte ændring af relationen afslører sig her.
+  SELECT count(*) INTO v_n
+    FROM public.relation r
+    JOIN public.conclusion c ON c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'
+    JOIN public.assertion a ON a.id = c.valgt_assertion_id
+   WHERE r.subjekt_type = 'person' AND r.objekt_type = 'estate'
+     AND (r.rolle IS DISTINCT FROM a.vaerdi_tekst OR r.periode_raw IS DISTINCT FROM a.date_raw);
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: godser-fase2 — % ejerforhold, hvor relationen ikke stemmer med den valgte påstand', v_n;
+  END IF;
+  RAISE NOTICE 'OK: godser-fase2 — rolle og periode på person → estate-relationer stemmer med den valgte påstand';
+END $verify_godser_fase2_paastand$;
 -- END-VERIFY godser-fase2

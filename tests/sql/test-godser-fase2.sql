@@ -482,6 +482,54 @@ BEGIN
 END
 $t4$;
 
+-- ---------- 5. Verify-enhedens assert: relationens rolle og periode følger den valgte påstand ----------
+-- Enheden hentes fra db-verify.sql (kør fra repo-roden) og køres som tekst; en direkte UPDATE af rollen (som en
+-- ejer-rolle) skal få den til at fejle med den aftalte tekst.
+\set unit `awk '$0=="-- BEGIN-VERIFY godser-fase2" {p=1} p{print} $0=="-- END-VERIFY godser-fase2" {p=0}' db-verify.sql`
+CREATE FUNCTION pg_temp.g471_enhed(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    RETURN SQLERRM;
+  END;
+  RETURN NULL;
+END
+$f$;
+SELECT set_config('g471.unit', :'unit', true) IS NOT NULL AS enhed_hentet \gset
+DO $t5$
+DECLARE
+  unit text := current_setting('g471.unit'); src bigint; eg bigint; p bigint; r bigint; v_msg text; v_n0 bigint;
+BEGIN
+  IF unit NOT LIKE '-- BEGIN-VERIFY godser-fase2%' THEN RAISE EXCEPTION 'GODSER_F2_T5: verify-enheden blev ikke hentet'; END IF;
+  -- Afsnit 1-3 efterlader med vilje relationer, der afviger fra deres påstand (hostile fixtures): tæl dem som basislinje.
+  SELECT count(*) INTO v_n0 FROM public.relation r
+    JOIN public.conclusion c ON c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'
+    JOIN public.assertion a ON a.id = c.valgt_assertion_id
+   WHERE r.subjekt_type = 'person' AND r.objekt_type = 'estate'
+     AND (r.rolle IS DISTINCT FROM a.vaerdi_tekst OR r.periode_raw IS DISTINCT FROM a.date_raw);
+  INSERT INTO public.source(slags, titel) VALUES ('bog', '__f2e_kilde__') RETURNING id INTO src;
+  INSERT INTO public.estate(navn, slags) VALUES ('__f2e_gods__', 'gård') RETURNING id INTO eg;
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  r := pg_temp.g471_ejerforhold(p, eg, 'ejer', '1700-1720', src, '1', 'opdigtet citat');
+  v_msg := pg_temp.g471_enhed(unit);
+  IF v_msg IS DISTINCT FROM (CASE WHEN v_n0 = 0 THEN NULL::text
+       ELSE format('VERIFY_FAILED: godser-fase2 — %s ejerforhold, hvor relationen ikke stemmer med den valgte påstand', v_n0) END) THEN
+    RAISE EXCEPTION 'GODSER_F2_T5: et konsistent ejerforhold ændrede enhedens udfald (basislinje %): %', v_n0, v_msg;
+  END IF;
+  UPDATE public.relation SET rolle = 'lejer' WHERE id = r;
+  v_msg := pg_temp.g471_enhed(unit);
+  IF v_msg IS DISTINCT FROM format('VERIFY_FAILED: godser-fase2 — %s ejerforhold, hvor relationen ikke stemmer med den valgte påstand', v_n0 + 1) THEN
+    RAISE EXCEPTION 'GODSER_F2_T5: rolle ≠ påstand gav ikke den ventede fejl: %', v_msg;
+  END IF;
+  UPDATE public.relation SET rolle = 'ejer', periode_raw = '1700-1721' WHERE id = r;
+  v_msg := pg_temp.g471_enhed(unit);
+  IF v_msg IS DISTINCT FROM format('VERIFY_FAILED: godser-fase2 — %s ejerforhold, hvor relationen ikke stemmer med den valgte påstand', v_n0 + 1) THEN
+    RAISE EXCEPTION 'GODSER_F2_T5: periode ≠ påstand gav ikke den ventede fejl: %', v_msg;
+  END IF;
+END
+$t5$;
+
 -- NY AFSNIT TILFØJES HER (før OK-linjen).
 ROLLBACK;
 \echo OK test-godser-fase2
