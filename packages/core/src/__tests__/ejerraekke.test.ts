@@ -64,3 +64,16 @@ describe('samme person i flere udgaver (samme_som)', () => {
     expect(antalEjere(['a1', 'a2', 'k', 'x', 'skjult'], m)).toBe(2);
   });
 });
+
+describe('periodenøglen udvider kort slutår', () => {
+  const m = buildModel({ persons: [P('k', 'Christian Reventlow', 1650)], unions: [], parentChild: [] }) as unknown as Model;
+  it('»1712–38« og »1712-1738« er én række; visningen er den første', () => {
+    const r = byggEjerraekke([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1712-1738' }], m);
+    expect(r.raekker).toHaveLength(1);
+    expect(r.raekker[0].periode).toBe('1712–38');
+  });
+  it('»1712–38« og »1713-1738« er to rækker', () => {
+    const r = byggEjerraekke([{ personId: 'k', periode: '1712–38' }, { personId: 'k', periode: '1713-1738' }], m);
+    expect(r.raekker).toHaveLength(2);
+  });
+});

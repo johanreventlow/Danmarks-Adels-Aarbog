@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ESTATE_SLAGS, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateKanonisk, godserPaaKortet } from '../estates';
+import { BESIDDELSE_ROLLER, ESTATE_SLAGS, GODS_ROLLER, erBesiddelse, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateKanonisk, godserPaaKortet } from '../estates';
 
 describe('estates', () => {
   it('ESTATE_SLAGS er præcis de fem koder', () => {
@@ -46,5 +46,18 @@ describe('estates', () => {
     ];
     expect(godserPaaKortet(estates, rels).map((e) => e.id)).toEqual([5, 7]);
     expect(godserPaaKortet(estates, []).map((e) => e.id)).toEqual([5, 405, 7]);
+  });
+});
+
+describe('besiddelsesreglen', () => {
+  it('GODS_ROLLER og BESIDDELSE_ROLLER har de aftalte værdier', () => {
+    expect([...GODS_ROLLER]).toEqual(['ejer', 'medejer', 'panthaver', 'forpagter', 'lejer']);
+    expect([...BESIDDELSE_ROLLER]).toEqual(['ejer', 'medejer', 'panthaver']);
+  });
+  it('ejer, medejer og panthaver er besiddelse (uanset versaler)', () => {
+    expect(erBesiddelse('ejer') && erBesiddelse('Medejer') && erBesiddelse('panthaver')).toBe(true);
+  });
+  it('forpagter, lejer, NULL og fremmede roller er det ikke', () => {
+    expect(erBesiddelse('forpagter') || erBesiddelse('lejer') || erBesiddelse(null) || erBesiddelse(undefined) || erBesiddelse('afbildet')).toBe(false);
   });
 });
