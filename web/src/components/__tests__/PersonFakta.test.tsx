@@ -178,29 +178,52 @@ describe('PersonFakta — »jf. …« med ⓘ (#389)', () => {
     expect(screen.queryByRole('button', { name: VURDERING_INFO_NAVN })).toBeNull();
   });
 
-  it('forklaringen vises ved tastaturfokus og forsvinder ved blur', () => {
+  it('tastaturfokus åbner ikke forklaringen', () => {
     render(<PersonFakta visning={medVurdering} error={false} />);
     const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
     fireEvent.focus(knap);
-    expect(screen.getByRole('tooltip').textContent).toBe(FORKLARING);
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    expect(knap.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('Enter åbner og Enter lukker (browseren sender et klik uden pointerdown); læses op via aria-describedby', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.focus(knap);
+    fireEvent.keyDown(knap, { key: 'Enter' });
+    fireEvent.click(knap);
+    const tip = screen.getByRole('tooltip');
+    expect(tip.textContent).toBe(FORKLARING);
     expect(knap.getAttribute('aria-expanded')).toBe('true');
-    expect(knap.getAttribute('aria-controls')).toBe(screen.getByRole('tooltip').id);
+    expect(knap.getAttribute('aria-controls')).toBe(tip.id);
+    expect(knap.getAttribute('aria-describedby')).toBe(tip.id);
+    fireEvent.keyDown(knap, { key: 'Enter' });
+    fireEvent.click(knap);
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    expect(knap.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('Escape lukker forklaringen, og blur lukker den', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.click(knap);
+    expect(screen.getByText(FORKLARING)).toBeTruthy();
+    fireEvent.keyDown(knap, { key: 'Escape' });
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    fireEvent.click(knap);
     fireEvent.blur(knap);
     expect(screen.queryByText(FORKLARING)).toBeNull();
   });
 
-  it('klik/tryk skifter forklaringen; Escape lukker', () => {
+  it('et tryk (touch) skifter præcis én gang', () => {
     render(<PersonFakta visning={medVurdering} error={false} />);
     const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
-    fireEvent.pointerDown(knap);
+    fireEvent.pointerEnter(knap, { pointerType: 'touch' });
+    fireEvent.pointerDown(knap, { pointerType: 'touch' });
     fireEvent.focus(knap);
-    expect(screen.queryByText(FORKLARING)).toBeNull(); // fokus fra et tryk åbner ikke; klikket gør
     fireEvent.click(knap);
     expect(screen.getByText(FORKLARING)).toBeTruthy();
     fireEvent.click(knap);
-    expect(screen.queryByText(FORKLARING)).toBeNull();
-    fireEvent.click(knap);
-    fireEvent.keyDown(knap, { key: 'Escape' });
     expect(screen.queryByText(FORKLARING)).toBeNull();
   });
 

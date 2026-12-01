@@ -4,7 +4,7 @@
 // bogens post«/»fra den oprindelige import« er fjernet (decisions 2026-11-12): de beskrev vores arbejdsgang, ikke bogen.
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
 import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
@@ -13,24 +13,24 @@ import { Label } from './primitives';
 // Faktanavnene, noteteksten og »Kun i …«-grupperingen er flyttet til @daa/core (mobil-paritet, batch 7).
 
 // #389 (projektejeren 1/12): ⓘ efter »jf. …« forklarer, at værdien er redaktionens vurdering. Rigtig <button> (fokus og
-// tastatur), åbner ved mus-hover, ved tastaturfokus og ved klik/tryk (touch har ingen hover; `title` alene rækker ikke).
-// Klik skifter mellem åben og lukket; Escape og blur lukker. Hover regnes kun for mus, så et tryk ikke åbner+lukker.
+// tastatur). Klik skifter åben/lukket og dækker mus, touch (ingen hover; `title` alene rækker ikke) og Enter/Space
+// (browseren sender et klik). Mus-hover åbner; Escape og blur lukker. Fokus alene åbner IKKE: ellers ville Enter/Space
+// efter Tab lukke forklaringen igen (klik uden pointerdown). aria-describedby peger på forklaringen, mens den er åben,
+// så skærmlæsere læser den op (role="tooltip" alene refereres ikke).
 export const VURDERING_INFO_NAVN = 'Hvad betyder »jf.«?';
 function VurderingInfo() {
   const id = useId();
   const [hover, setHover] = useState(false);
   const [aaben, setAaben] = useState(false);
-  const viaPointer = useRef(false);
   const vist = hover || aaben;
   return (
     <span style={{ position: 'relative', display: 'inline-block', marginLeft: 4 }}>
       <button type="button" aria-label={VURDERING_INFO_NAVN} aria-expanded={vist} aria-controls={vist ? id : undefined}
+        aria-describedby={vist ? id : undefined}
         onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover(true); }}
         onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(false); }}
-        onPointerDown={() => { viaPointer.current = true; }}
-        onFocus={() => { if (!viaPointer.current) setAaben(true); }}
-        onBlur={() => { setAaben(false); viaPointer.current = false; }}
-        onClick={() => { viaPointer.current = false; setAaben((a) => !a); }}
+        onBlur={() => { setAaben(false); setHover(false); }}
+        onClick={() => setAaben((a) => !a)}
         onKeyDown={(e) => { if (e.key === 'Escape') { setAaben(false); setHover(false); } }}
         style={{ background: 'none', border: 'none', padding: '0 2px', cursor: 'pointer', font: 'inherit', color: T.inkMuted, lineHeight: 1 }}>
         ⓘ
