@@ -3535,6 +3535,7 @@ REVOKE ALL ON FUNCTION private.source_pdf_side(bigint,text) FROM PUBLIC,anon,aut
 -- bogens ord ('primær') eller sin vurdering ('sekundær'); en anden bundet kilde er altid 'sekundær'.
 CREATE OR REPLACE FUNCTION private.red_kildecitation(p_source_id bigint, p_side_trykt text, p_bogens_ord boolean,
   p_kilde_fritekst text, OUT source_id bigint, OUT side text, OUT citat_tekst text, OUT kvalitet text)
+RETURNS record
 LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = public, pg_catalog
 AS $$
