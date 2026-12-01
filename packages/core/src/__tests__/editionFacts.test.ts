@@ -1144,6 +1144,16 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
       expect(l.vaerdi).toBe('Anna komtesse Hansen');
       expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
     });
+    // #389 (review I5): et valgt navn gemt som »min vurdering« med henvisning til en udgave er ikke den udgaves ord —
+    // fornavnene tages stadig fra redaktørens valgte navn.
+    it('valgt navn som min vurdering med henvisning til en udgave: fornavne fra det valgte navn', () => {
+      const b = { ...n18('Anna komtesse Hansen'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Anna Sophie Hansen', source_id: 3,
+        source_label: 'DAA 1939', udgavens_ord: false }), fn('Hansen', { person_id: 2 })];
+      const l = navne(byggUdgaveFakta(input(rs, { udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna komtesse Hansen', fornavne: 'Anna Sophie',
+        bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Hansen' } });
+    });
     // Opus-review 30/11, fund 3: sammenlægning af to rækker med samme bogtekst
     it('sammenlægning: ens fornavne og bogensNavn bevares; forskellige fornavne → udelt', () => {
       const raekke = (pid: number, valgt: string) => {
