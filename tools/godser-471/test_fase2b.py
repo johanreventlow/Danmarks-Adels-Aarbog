@@ -52,7 +52,12 @@ REGLER = [
     (ACHIM, "Elmenhorst", "Overtog 1615 det Bülowske gods Elmenhorst ved Klütz for otte år", None, True, "enkle"),
     (TIELLUF, "Steensgaard", None, "mellem 1468 og 1476-†", False, "skal"),  # »…, X og Y (P)«
     (TIELLUF, "Gram", None, "ca. 1467-†", True, "forslag"),
-    ("Lorenz til Gnemern, Gischow og Grese (alle 1622-1629).", "Gnemern", None, "1622-1629", True, "forslag"),
+    ("Lorenz til Gnemern, Gischow og Grese (alle 1622-1629).", "Gnemern", None, "1622-1629", False, "skal"),
+    ("Lorenz til Gnemern, Gischow og Grese (alle 1622-1629).", "Grese", None, "1622-1629", True, "forslag"),
+    ("Detlef til Lammershagen med Selent, Bäslin og Bauersdorf (1667-1668) og Wittenberg med Tresdorf (1676-†).",
+     "Bäslin", None, "1667-1668", False, "skal"),                     # »X med Y, Z … (P)« står ikke i listen
+    ("Detlef til Lammershagen med Selent, Bäslin og Bauersdorf (1667-1668) og Wittenberg med Tresdorf (1676-†).",
+     "Wittenberg", None, "1676-†", True, "forslag"),
     ("Greve Johann Ludwig til baroniet Brahetrolleborg (1775‑†)", "Baroniet Brahe-Trolleborg", None, "1775‑†", True,
      "forslag"),
     ("Komtesse Testa til Ober- Ellguth (1801‑†).", "Ober‑Ellguth", None, "1801‑†", True, "forslag"),
@@ -487,3 +492,11 @@ def test_runbook_afviser_forkert_plan(f):
 
 def test_literal_escaper_apostrof(f):
     assert f._lit("O'Neill") == "'O''Neill'" and f._lit(None) == "NULL"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node findes ikke på maskinen")
+def test_arkets_js_kan_parses_af_node(f, tmp_path):
+    js = tmp_path / "ark.js"
+    js.write_text(f.JS, encoding="utf-8")
+    k = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
+    assert k.returncode == 0, k.stderr

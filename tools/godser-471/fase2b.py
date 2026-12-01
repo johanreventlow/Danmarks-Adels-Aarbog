@@ -397,16 +397,17 @@ def positioner(led: list[Led]) -> list[Pos]:
                 ud[i] = Pos(p, False, "ejerformsord ved godset — vælg selv")
             else:
                 ud[i] = Pos(p, True, "»X (P)«: X får P" + (" (»alle/begge« i parentesen)" if omfang else ""))
-    # »(alle P)« / »(begge P)«: gælder leddene tilbage til forrige led med en periode.
+    # »(alle P)« / »(begge P)«: gælder leddene tilbage til forrige led med en periode. Står ikke i designets liste, så
+    # aldrig forvalgt.
     for j, x in enumerate(led):
         if len(x.perioder) == 1 and x.perioder[0][2]:
             p, ren, _, _ = x.perioder[0]
             k = j - 1
             while k >= 0 and ud[k] is None and not led[k].perioder:
-                ok = ren and not _ejerform(led[k].kerne, p)
-                ud[k] = Pos(p, ok, "»alle/begge« i parentesen" + ("" if ok else " — vælg selv"))
+                ud[k] = Pos(p, False, "»alle/begge« i parentesen — vælg selv")
                 k -= 1
-    # »X med Y (P)«: X og alle led efter »med« frem til leddet med perioden er samme besiddelse.
+    # »X med Y (P)«: X og Y er samme besiddelse (forvalgt). Følger flere led efter »med« (»X med Y, Z og W (P)«), får
+    # de alle P, men uden forvalg: formen står ikke i designets liste.
     i = 0
     while i < n:
         if ud[i] is None and not led[i].perioder and i + 1 < n and led[i + 1].forbinder == "med":
@@ -416,10 +417,12 @@ def positioner(led: list[Led]) -> list[Pos]:
             gruppe = range(i, m)
             if m < n and len(led[m].perioder) == 1:
                 p, ren, _, _ = led[m].perioder[0]
+                simpel = m == i + 1
                 for k in gruppe:
                     if ud[k] is None:
-                        ok = ren and not _ejerform(led[k].kerne, p) and ud[m].forvalg
-                        ud[k] = Pos(p, ok, "»X med Y (P)«: samme besiddelse" + ("" if ok else " — vælg selv"))
+                        ok = simpel and ren and not _ejerform(led[k].kerne, p) and ud[m].forvalg
+                        ud[k] = Pos(p, ok, ("»X med Y (P)«: samme besiddelse" if simpel else
+                                            "»X med Y, Z … (P)«: samme besiddelse?") + ("" if ok else " — vælg selv"))
             i = m
         else:
             i += 1
