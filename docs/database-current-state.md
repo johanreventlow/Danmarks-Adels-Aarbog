@@ -529,6 +529,36 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 64. Godsernes fase 2 (#471): årstal og ejerform fra parentesen — LIVE i prod (2026-11-30/12-01)
+
+**Grundlag:** PR #544 (merget `9ec2082f`), spec `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`, plan
+`docs/superpowers/plans/2026-11-30-godser-471-fase2.md`, `docs/decisions.md` (#471, 2026-11-30). Godkendt plan
+`tools/godser-471/plan_fase2.json` (sha256 `c81695ac…23af`), bygget af projektejerens svar i forslagsarket.
+
+- **Generalprøve** på en læsekopi af prod (dump 2026-11-30, `kilde_hash` = prods): blokken alene i én transaktion,
+  verify grøn; planen 120 ændringssæt med grønne kontroller; hel fortryd baglæns gav alle tre hashes tilbage.
+- **DDL (2026-11-30):** blokken `godser-fase2` (sha256 `f7090a97…4423`) prøvet i prod i to dele med en
+  rollback-sentinel (funktions-md5 = generalprøvens), derefter `apply_migration godser_fase2`.
+  - Ordlisten `rolle` +4: `medejer`, `panthaver`, `forpagter`, `lejer`.
+  - Nye: `red_ret_ejerforhold(bigint,text,text)`, `red_nulstil_erhvervelsesmaade(bigint[])`.
+  - Genudstedt med de fem gods-roller oven på #533 (§62): `red_saet_estate`, `red_flyt_estate_relation`,
+    `red_sammenlaeg_estate`, `red_kopier_ejerforhold`.
+  - Efter: fingeraftryk af de seks funktioner + ordlisten `6a4c0a17…a75d` = generalprøvens; EXECUTE kun
+    `authenticated`; verify-enheden `godser-fase2` grøn; `get_advisors(security)`: kun den tilsigtede
+    `authenticated_security_definer_function_executable`.
+- **Merge** af #544 efter DDL'en (appens besiddelsesfilter er bagudkompatibelt).
+- **Backup før data:** `~/.private/godser-471/daa-prod-20261130230925-foer-fase2-data.dump` (sha256 `ca3d74b5…e378`).
+- **Data (2026-12-01):** `R/godser-fase2.R --proev-binding` (rullet tilbage) og `--jeg-mener-det`; 33,8 s.
+  - Ændringssæt **6020** (nulstilling af erhvervelsesmåden på 795 ejerforhold) og **6021–6139** (119 rettelser:
+    110 med periode, 9 kun rolle).
+  - Roller efter: ejer 782, medejer 6, panthaver 5, forpagter 2. Ejerforhold uden årstal 392 → 283.
+  - Kontroller grønne: 0 afvigelser mellem rolle/periode og valgt påstand, 0 hændelser på forpagter/lejer, +119
+    påstande, +119 citationer. Dobbeltlinjer (måling): 11 nye linjepar, hvor udgaverne er uenige (vises begge).
+  - Ny `kilde_hash`: estate `256608c9…`, relation `11297441…`, fase2 `aa8ba7d0…`.
+  - Log: `~/.private/godser-471/fase2-skriv-20261201T001235.json` (id'er og tal, mode 600).
+- **Fortryd:** `docs/runbooks/2026-11-30-godser-fase2-fortryd.md` med loggens id'er: 6139 ned til 6021, derefter 6020.
+  Fase 2 fortrydes før fase 1 (§61).
+
 ## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
 
 **Grundlag:** samme regel og skrivevej som afsnit 60 (`docs/runbooks/2026-11-28-titel-ud-af-navn.sql`). Person 852 var
