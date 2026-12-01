@@ -3554,7 +3554,8 @@ BEGIN
   END IF;
   source_id := p_source_id;
   side := private.source_pdf_side(p_source_id, p_side_trykt);
-  citat_tekst := p_kilde_fritekst;
+  -- En tom note (også kun mellemrum) på en bundet kilde gemmes som NULL; uden kilde er alt som i dag.
+  citat_tekst := CASE WHEN btrim(p_kilde_fritekst) = '' THEN NULL ELSE p_kilde_fritekst END;
   kvalitet := CASE WHEN v_slags IS NOT DISTINCT FROM 'DAA-udgave' AND p_bogens_ord THEN 'primær' ELSE 'sekundær' END;
 END $$;
 REVOKE ALL ON FUNCTION private.red_kildecitation(bigint,text,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
