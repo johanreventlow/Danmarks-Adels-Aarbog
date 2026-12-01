@@ -5,11 +5,12 @@
 
 ## Aktivt programmål
 
-**Intet aktivt programmål: beslutningspunktet efter trin 6 afventer projektejeren.** Trin 6's færdigbevis
-(a)-(c) er nået: 6a-6e er i prod 2026-10-30—2026-11-14, og det sidste punkt (tunge personsider som `anon`) er målt
-2026-11-22 ([færdigbevis](trin6-faerdigbevis.md); decisions 2026-11-22). Projektets mål slutter med trin 6 (decisions
-2026-10-28). Udfaldet (stop, fortsæt med 7a eller forelæg foreningen en fortsættelse) er ikke afgjort. Status, modenhed pr. led og gates:
-[status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
+**Trin 7b — første nye slægt: von Walstorp og von Muggele (DAA 2018-20, s. 370-384), fase: forundersøgelse.**
+Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
+importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
+oprettelse af en ny slægt, ikke »en tredje årbog«. Næste skridt: læse-kun forundersøgelse, derefter én spec med
+reviewbudget. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
+modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
 
 ## Styrende rækkefølge
 

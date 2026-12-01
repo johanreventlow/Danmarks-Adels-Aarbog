@@ -2,6 +2,43 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: beslutningspunktet efter trin 6 — fortsæt med 7b; von Walstorp og von Muggele er første nye slægt (2026-12-01)
+
+> Projektejerens valg 1/12: Walstorp og Muggele skal være »første bevis på, at metoden kan klare nye slægter, før
+> projektet fortsætter«, og de runder, Reventlow fik i separate omgange, skal samles til én importvej for fremtidige
+> nye slægter. Foreningens accept gives af projektejeren som projektejer.
+
+**Baggrund:** Beslutningspunktet efter trin 6 har stået åbent siden 2026-11-22 (stop, 7a eller forelæg foreningen).
+DAA 2018-20-særtrykket rummer ud over Reventlow to beslægtede, uddøde slægter: von Walstorp (bogens linje VI, den
+holstenske, s. 370-380, og VII, den danske, s. 381-382) og von Muggele (VIII, s. 383-384), i alt 66 nummererede
+poster. Alle personer er døde (senest 1671), så invariant 8 og B10's juristdel berøres ikke. Ingen af dem findes i
+prod; prods 2018-20-rendition dækker kun s. 93-247. Reventlows nuværende data er ikke kommet fra én import, men fra
+kæden (trin 1-6) plus flere senere runder med eget værktøj (godser #471, datoer #409, hændelser #130, billeder,
+floruit, navneform), hvoraf nogle kun virker for Reventlow.
+
+**Besluttet:**
+1. **Beslutningspunktet lukkes med »fortsæt med 7b«.** 7a er ikke valgt nu, men forbliver en mulig senere prøve.
+   Aktivt programmål i roadmap og status: trin 7b.
+2. **Kandidat:** von Walstorp og von Muggele fra DAA 2018-20 (source 1), s. 370-384, med de dele af indledning,
+   heraldik og noter, der angår dem. De oprettes som **to selvstændige slægter** (`slaegt`), ikke som linjer under
+   Reventlow; bogens fælles agnatiske oprindelse, som bogen selv siger ikke kan fastslås, må ikke blive til en
+   opdigtet fælles stamfar (præcis form afgøres i spec'en).
+3. **Foreningens accept** (2026-10-28 pkt. 3) er givet af projektejeren for denne kandidat. Foreningens samlede data
+   er ikke omfattet og kræver fortsat en særskilt beslutning og B10's juristdel.
+4. **B4's rækkefølge justeres:** opret-benet specificeres med Walstorp/Muggele som første rigtige prøve; 1939's 16
+   `[NY]`-records (#160) bliver anden prøve. *Justerer* B4 (2026-10-27) og 2026-10-28 pkt. 4 for opret-benet.
+5. **7b's leverance udvides til én samlet importvej for en ny slægt:** alle runder, Reventlow fik i separate omgange,
+   indgår som trin i samme vej. Runder med Reventlow- eller udgavespecifikt værktøj generaliseres eller erstattes;
+   nye permanente overflader må ikke være editions- eller slægtsnavngivne (vision, målarkitektur).
+6. **Hvad beviset dækker:** oprettelse af en ny slægt gennem kæden, i en udgave kæden allerede håndterer. Det beviser
+   **ikke** målarkitekturens »en tredje årbog uden nye permanente overflader«; det punkt står åbent.
+7. **Rækkefølge:** (a) forundersøgelse (læse-kun målinger: opret-benets faktiske stand, runde-inventar, kildegrundlag
+   for s. 370-384, appens klarhed til flere slægter, `ny-udgave-erfaringer.md` udfyldt for 6b-6e); (b) én spec for
+   den samlede importvej inkl. opret-benet, med reviewbudget i hovedet (roadmapkrav 7) og ceremoniernes vægt afgjort
+   ud fra, at data kun angår døde personer; (c) plan; (d) implementering og prod.
+8. **Ingen parallelle DB-spor under 7b's implementering:** igangværende databasearbejde (#541, #389, #422's måling)
+   afsluttes særskilt, før 7b's DDL og generalprøver begynder.
+
 ## BESLUTTET: redaktionens POC-afgrænsning og menu (#552, 2026-12-01)
 
 > Projektejeren 1/12 efter en gennemgang af `/redaktion` (analyse og status pr. menupunkt i #552).
