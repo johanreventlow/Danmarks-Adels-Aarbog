@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { bygKortNoegle, pinStatus } from '../FeedStyring';
+import { bygKortNoegle, kortEtiket, pinStatus } from '../FeedStyring';
+
+describe('kortEtiket (#552)', () => {
+  const navn = (id: string) => (id === '7' ? 'Test Testesen' : undefined);
+  const titel = (id: string) => (id === '9' ? 'En prøvehistorie' : undefined);
+  it('viser navn eller titel for kendte mål', () => {
+    expect(kortEtiket('portrait:7', navn, titel)).toBe('Portræt · Test Testesen');
+    expect(kortEtiket('story:9', navn, titel)).toBe('Historie · En prøvehistorie');
+  });
+  it('falder tilbage til den rå nøgle for ukendte mål og andre korttyper', () => {
+    expect(kortEtiket('portrait:8', navn, titel)).toBe('portrait:8');
+    expect(kortEtiket('story:10', navn, titel)).toBe('story:10');
+    expect(kortEtiket('arkiv:3', navn, titel)).toBe('arkiv:3');
+  });
+});
 
 describe('FeedStyring helpers', () => {
   it('bygger de tre kendte kortnøgler', () => {

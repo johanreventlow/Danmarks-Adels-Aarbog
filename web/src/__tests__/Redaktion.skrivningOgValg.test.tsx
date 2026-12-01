@@ -133,9 +133,9 @@ describe('W2 — historik på tværs af personer', () => {
     const b = udsat<ReturnType<typeof post>[]>();
     mocks.fetchHistorik.mockImplementation((id: string) => (id === '1' ? a.promise : b.promise));
     render(<Redaktion />);
-    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledWith('1'));
+    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledWith('1', 'person'));
     act(() => navigate('/redaktion/person/2'));
-    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledWith('2'));
+    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledWith('2', 'person'));
     await act(async () => { b.resolve([post('20', 'Hist-B')]); });
     expect(await screen.findByText('Hist-B')).toBeTruthy();
     await act(async () => { a.resolve([post('10', 'Hist-A')]); });

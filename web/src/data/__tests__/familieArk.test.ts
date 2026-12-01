@@ -1,0 +1,74 @@
+// #556: samling af familiearket, vielsesår og tvillinger (samme par i flere udgaver). Eksempeldata er opdigtede.
+import { describe, expect, it, vi } from 'vitest';
+import { aarAf, byggFamilieArk, tvillinger, vielsesDato } from '../familieArk';
+
+vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
+
+const raa = () => ({
+  families: [{ id: 1, type: 'vielse' }, { id: 2, type: 'vielse' }, { id: 3, type: null }],
+  members: [
+    { family_id: 1, person_id: 10, rolle: 'partner', ordinal: 1, konfidens: null },
+    { family_id: 1, person_id: 11, rolle: 'partner', ordinal: 1, konfidens: null },
+    { family_id: 1, person_id: 31, rolle: 'barn', ordinal: null, konfidens: 'sandsynlig' },
+    { family_id: 1, person_id: 30, rolle: 'barn', ordinal: 20, konfidens: null },
+    { family_id: 1, person_id: 32, rolle: 'barn', ordinal: 10, konfidens: null },
+    { family_id: 2, person_id: 20, rolle: 'partner', ordinal: null, konfidens: null },
+    { family_id: 2, person_id: 21, rolle: 'partner', ordinal: null, konfidens: null },
+    { family_id: 3, person_id: 40, rolle: 'partner', ordinal: null, konfidens: null },
+  ],
+  facts: [
+    { id: 100, subjekt_id: 1, faktatype: 'skilsmisse', place: null },
+    { id: 101, subjekt_id: 1, faktatype: 'vielse', place: { navn: 'Prøvested Kirke' } },
+  ],
+  assertions: [
+    { id: 500, target_id: 101, date_raw: '3.5.1801' },
+    { id: 501, target_id: 101, date_raw: '1802' },
+    { id: 502, target_id: 100, date_raw: '1810' },
+  ],
+  conclusions: [{ target_id: 101, valgt_assertion_id: 501 }],
+  citations: [{ assertion_id: 500, source_id: 3 }, { assertion_id: 501, source_id: 1 }],
+  externalIds: [{ person_id: 10, source_id: 3 }, { person_id: 11, source_id: 3 }, { person_id: 30, source_id: 1 }, { person_id: 20, source_id: 1 }],
+});
+
+describe('byggFamilieArk', () => {
+  const ark = byggFamilieArk(raa());
+  const f1 = ark.find((a) => a.familyId === '1')!;
+  it('deler parter og børn; børn efter rækkefølgenummer, uden nummer sidst', () => {
+    expect(f1.partnere.map((p) => p.personId)).toEqual(['10', '11']);
+    expect(f1.boern.map((b) => b.personId)).toEqual(['32', '30', '31']);
+    expect(f1.boern[2]).toMatchObject({ rolle: 'barn', konfidens: 'sandsynlig' });
+  });
+  it('vielse før skilsmisse, med sted, alle påstande og den valgte markeret', () => {
+    expect(f1.begivenheder.map((b) => b.faktatype)).toEqual(['vielse', 'skilsmisse']);
+    expect(f1.begivenheder[0]).toMatchObject({ sted: 'Prøvested Kirke' });
+    expect(f1.begivenheder[0].paastande).toEqual([
+      { assertionId: '500', dateRaw: '3.5.1801', valgt: false, sourceIds: [3] },
+      { assertionId: '501', dateRaw: '1802', valgt: true, sourceIds: [1] },
+    ]);
+    expect(vielsesDato(f1)).toBe('1802');
+  });
+  it('udgaver samles fra parter og børn', () => {
+    expect(f1.sourceIds).toEqual([1, 3]);
+    expect(ark.find((a) => a.familyId === '3')!.sourceIds).toEqual([]);
+  });
+});
+
+describe('aarAf', () => {
+  it('finder første årstal', () => {
+    expect(aarAf('3.5.1801')).toBe(1801);
+    expect(aarAf('ca. 1700-1705')).toBe(1700);
+    expect(aarAf(null)).toBeNull();
+  });
+});
+
+describe('tvillinger', () => {
+  it('samme par efter samme_som-foldning er tvillinger; en enlig part har ingen', () => {
+    const ark = byggFamilieArk(raa());
+    // 20 er alias for 10, 21 for 11 → familie 2 er samme par som familie 1.
+    const t = tvillinger(ark, [{ aId: '20', bId: '10' }, { aId: '21', bId: '11' }]);
+    expect(t.get('1')).toEqual(['2']);
+    expect(t.get('2')).toEqual(['1']);
+    expect(t.has('3')).toBe(false);
+    expect(tvillinger(ark, []).size).toBe(0);
+  });
+});

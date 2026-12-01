@@ -10,8 +10,11 @@ import { fetchHistorik, type HistPost } from '../data/historik';
 
 export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl';
 
-export function HistorikPanel({ personId, onFortryd }: {
+// subjektType (#555): godser har samme generiske ændringshistorik (hist_for_subjekt); kun personer har
+// derudover narrativ-publiceringshistorik. personId er subjektets id, uanset type (navnet er historisk).
+export function HistorikPanel({ personId, subjektType = 'person', onFortryd }: {
   personId: string;
+  subjektType?: 'person' | 'estate';
   onFortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
 }) {
   const [poster, setPoster] = useState<HistPost[]>([]);
@@ -31,10 +34,10 @@ export function HistorikPanel({ personId, onFortryd }: {
   const indlaes = useCallback(() => {
     const gen = ++genRef.current;
     setStatus('loading');
-    fetchHistorik(personId)
+    fetchHistorik(personId, subjektType)
       .then((hist) => { if (gen === genRef.current) { setPoster(hist); setStatus('ready'); } })
       .catch((e) => { if (gen === genRef.current) { setFejl(String((e as Error)?.message ?? e)); setStatus('error'); } });
-  }, [personId]);
+  }, [personId, subjektType]);
   useEffect(() => { setPoster([]); setKonfliktId(null); setBusyId(null); indlaes(); }, [indlaes]);
 
   const startFortryd = useCallback(async (post: HistPost, force: boolean) => {
