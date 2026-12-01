@@ -100,8 +100,8 @@ Rapporten fra PRØVE/SKRIV indeholder:
    `CREATE … TRIGGER`) tager `ACCESS EXCLUSIVE` på `relation`. Det spærrer alle læsere af `relation`, mens det står på.
    `lock_timeout` 2 s gør, at forsøget opgives i stedet for at stille læserne i kø.
    ```zsh
-   awk '/^-- BEGIN henvisningsposter$/,/^-- END henvisningsposter$/' db-migrations.sql > /tmp/hp-blok.sql   # 164 linjer
-   shasum -a 256 /tmp/hp-blok.sql    # 41e569d2…8254e ved commit af denne runbook; afviger den, så gennemgå diffen først
+   awk '/^-- BEGIN henvisningsposter$/,/^-- END henvisningsposter$/' db-migrations.sql > /tmp/hp-blok.sql   # 178 linjer
+   shasum -a 256 /tmp/hp-blok.sql    # f4deca95…a5fe2f ved commit af denne runbook; afviger den, så gennemgå diffen først
    psql "$DSN" -X -1 -v ON_ERROR_STOP=1 -c "SET LOCAL lock_timeout = '2s'" -f /tmp/hp-blok.sql
    awk '/^-- BEGIN-VERIFY henvisningsposter$/,/^-- END-VERIFY henvisningsposter$/' db-verify.sql > /tmp/hp-verify.sql
    psql "$DSN" -X -v ON_ERROR_STOP=1 -f /tmp/hp-verify.sql    # NOTICE 'OK: henvisningsposter — …'

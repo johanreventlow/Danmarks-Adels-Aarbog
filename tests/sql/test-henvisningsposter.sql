@@ -91,6 +91,32 @@ CREATE FUNCTION pg_temp.hp_evidens(p_rel bigint) RETURNS jsonb LANGUAGE sql AS $
                    WHERE a.target_type = 'relation' AND a.target_id = p_rel));
 $f$;
 
+-- Den direkte skrivevej (som ejeren, uden om writeren): relationen p_fra → p_til og, efter p_evidens, dens evidens.
+--   'ingen'     kun relationen (som red_relation)
+--   'fuld'      påstand + afklaret konklusion + citation (som red_marker_post)
+--   'uciteret'  påstand + afklaret konklusion, ingen citation
+--   'omstridt'  påstand + citation, men konklusionen er omstridt
+--   'fremmed'   konklusionen vælger en citeret påstand om en anden relation (p_fremmed)
+-- Returnerer relationens id.
+CREATE FUNCTION pg_temp.hp_direkte(p_fra bigint, p_til bigint, p_rolle text, p_evidens text, p_fremmed bigint DEFAULT NULL)
+RETURNS bigint LANGUAGE plpgsql AS $f$
+DECLARE v_r bigint; v_ass bigint; v_valgt bigint;
+BEGIN
+  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES ('person', p_fra, 'person', p_til, p_rolle) RETURNING id INTO v_r;
+  IF p_evidens = 'ingen' THEN RETURN v_r; END IF;
+  INSERT INTO public.assertion(target_type, target_id, vaerdi_tekst)
+    VALUES ('relation', CASE WHEN p_evidens = 'fremmed' THEN p_fremmed ELSE v_r END, p_rolle) RETURNING id INTO v_ass;
+  IF p_evidens <> 'uciteret' THEN
+    INSERT INTO public.citation(assertion_id, source_id, citat_tekst, kvalitet)
+      VALUES (v_ass, NULL, '__hp_direkte begrundelse__', 'sekundær');
+  END IF;
+  INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status)
+    VALUES ('relation', v_r, v_ass, CASE WHEN p_evidens = 'omstridt' THEN 'omstridt' ELSE 'afklaret' END);
+  RETURN v_r;
+END
+$f$;
+
 -- Fixturens id'er under navn.
 CREATE TEMP TABLE hp_id(navn text PRIMARY KEY, id bigint NOT NULL);
 CREATE FUNCTION pg_temp.hp(p_navn text) RETURNS bigint LANGUAGE sql STABLE AS $f$
@@ -318,8 +344,18 @@ BEGIN
   EXECUTE format(ins || ' RETURNING id', 'person', h, 'person', pg_temp.hp('E'), 'fejlpost_af') INTO v_r;
   DELETE FROM public.relation WHERE id = v_r;
   PERFORM pg_temp.hp_udskudt();
-  -- En gyldig direkte skrivning godtages; en UPDATE, der bryder reglerne, afvises.
-  EXECUTE format(ins || ' RETURNING id', 'person', h, 'person', i, 'fejlpost_af') INTO v_r;
+  -- KILDE: en markering, der ellers består vagterne, afvises af den udskudte vagt uden evidens (afklaret konklusion, hvis
+  -- valgte påstand gælder relationen og er citeret).
+  PERFORM pg_temp.hp_afvist(NULL, format('SELECT pg_temp.hp_direkte(%s, %s, %L, %L)', h, i, 'fejlpost_af', 'ingen'),
+    '22023', 'POSTMARKERING_KILDE', 'direkte fejlpost_af H → I uden evidens');
+  PERFORM pg_temp.hp_afvist(NULL, format('SELECT pg_temp.hp_direkte(%s, %s, %L, %L)', h, i, 'fejlpost_af', 'uciteret'),
+    '22023', 'POSTMARKERING_KILDE', 'direkte fejlpost_af H → I uden citation');
+  PERFORM pg_temp.hp_afvist(NULL, format('SELECT pg_temp.hp_direkte(%s, %s, %L, %L)', h, i, 'fejlpost_af', 'omstridt'),
+    '22023', 'POSTMARKERING_KILDE', 'direkte fejlpost_af H → I med omstridt konklusion');
+  PERFORM pg_temp.hp_afvist(NULL, format('SELECT pg_temp.hp_direkte(%s, %s, %L, %L, %s)', h, i, 'fejlpost_af', 'fremmed',
+    pg_temp.hp('R_CD')), '22023', 'POSTMARKERING_KILDE', 'direkte fejlpost_af H → I, hvis konklusion vælger en anden relations påstand');
+  -- En gyldig direkte skrivning (med evidens) godtages; en UPDATE, der bryder reglerne, afvises.
+  v_r := pg_temp.hp_direkte(h, i, 'fejlpost_af', 'fuld');
   PERFORM pg_temp.hp_udskudt();
   PERFORM pg_temp.hp_afvist(NULL, format('UPDATE public.relation SET objekt_id = %s WHERE id = %s', h, v_r),
     '23514', 'POSTMARKERING_ROLLE', 'direkte UPDATE til H → H');
@@ -327,8 +363,25 @@ BEGIN
     '23514', 'POSTMARKERING_KOMPONENT', 'direkte UPDATE til henviser_til H → I');
   PERFORM pg_temp.hp_afvist(NULL, format(ins, 'person', i, 'person', pg_temp.hp('D'), 'fejlpost_af'),
     '23514', 'POSTMARKERING_KAEDE', 'direkte fejlpost_af I → D, når H → I findes');
+  -- Evidensen i FK-orden (citation → konklusion → påstand), så relationen.
+  DELETE FROM public.citation WHERE assertion_id IN (SELECT id FROM public.assertion WHERE target_type = 'relation' AND target_id = v_r);
+  DELETE FROM public.conclusion WHERE target_type = 'relation' AND target_id = v_r;
+  DELETE FROM public.assertion WHERE target_type = 'relation' AND target_id = v_r;
   DELETE FROM public.relation WHERE id = v_r;
 END $t7$;
+
+-- ---------- 7b. Sidedøren red_relation: redaktionen kan skrive rollen, men ikke uden kilde ----------
+-- red_relation skriver relationen alene (ingen påstand, konklusion eller citation); klienterne folder på rollen, så den
+-- udskudte vagt afviser markeringen med POSTMARKERING_KILDE (H → I består ellers alle regler, jf. afsnit 7).
+DO $t7b$
+DECLARE v_n bigint;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.relation;
+  PERFORM pg_temp.hp_afvist('redaktion', format('SELECT public.red_relation(%L, %s, %L, %s, %L)',
+    'person', pg_temp.hp('H'), 'person', pg_temp.hp('I'), 'fejlpost_af'),
+    '22023', 'POSTMARKERING_KILDE', 'red_relation fejlpost_af H → I');
+  IF (SELECT count(*) FROM public.relation) <> v_n THEN RAISE EXCEPTION 'HENVISNINGSPOSTER_T7B: red_relation efterlod en markering'; END IF;
+END $t7b$;
 
 -- ---------- 8. Fortryd af A → B's ændringssæt fjerner relation, påstand, citation og konklusion (Review Focus 3) ----------
 DO $t8$
@@ -365,6 +418,7 @@ BEGIN
   END IF;
   -- Fortryd af sletningen går gennem vagten igen (som redaktion) og genskaber markeringen med al dens evidens.
   PERFORM pg_temp.hp_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  PERFORM pg_temp.hp_udskudt();  -- som ved COMMIT: evidensen er tilbage, så KILDE holder
   IF pg_temp.hp_evidens(v_r) IS DISTINCT FROM v_foer THEN
     RAISE EXCEPTION 'HENVISNINGSPOSTER_T8B: fortryd af sletningen gav % (før %)', pg_temp.hp_evidens(v_r), v_foer;
   END IF;

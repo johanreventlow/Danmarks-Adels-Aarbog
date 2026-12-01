@@ -7179,8 +7179,10 @@ GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text
 --   trg_postmarkering_udskudt (CONSTRAINT TRIGGER, DEFERRABLE INITIALLY DEFERRED; private.postmarkering_tjek):
 --     POSTMARKERING_KOMPONENT  henviser_til kræver samme samme_som-komponent
 --     POSTMARKERING_KOORDINAT  begge rækker har en koordinat i samme udgave
--- red_marker_post kalder private.postmarkering_tjek, før den skriver, så redaktøren får fejlen straks. Fejl er 23514 med
--- koden forrest i teksten (klienterne matcher på den). Fyrer på enhver INSERT/UPDATE, hvor den nye række har en af de to
+--     POSTMARKERING_KILDE      relationen har en afklaret konklusion, hvis valgte påstand gælder relationen og har mindst
+--                              én citation (invariant 1); lukker sidedøren red_relation, der skriver relationen alene
+-- red_marker_post kalder private.postmarkering_tjek, før den skriver, så redaktøren får fejlen straks. Fejl er 23514
+-- (KILDE: 22023, som i red_marker_post) med koden forrest i teksten (klienterne matcher på den). Fyrer på enhver INSERT/UPDATE, hvor den nye række har en af de to
 -- roller, så også en direkte skrivning rammes; at fjerne en markering er altid tilladt. Samtidighed: én transaktionslås for
 -- alle markeringer (de er sjældne), så to samtidige skrivninger ikke begge kan bestå DUBLET- og KAEDE-tjekket.
 CREATE OR REPLACE FUNCTION private.relation_postmarkering_guard()
@@ -7255,7 +7257,11 @@ $postmarkering_tjek$;
 REVOKE ALL ON FUNCTION private.postmarkering_tjek(text,bigint,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Den udskudte vagt: læser markeringen igen ved transaktionens slutning (eller SET CONSTRAINTS … IMMEDIATE) og springer
--- over, hvis rækken er væk eller ikke længere har en af de to roller.
+-- over, hvis rækken er væk eller ikke længere har en af de to roller. Efter KOMPONENT og KOORDINAT kræves evidensen
+-- (POSTMARKERING_KILDE): en afklaret konklusion på relationen, hvis valgte påstand er en påstand om netop relationen med
+-- mindst én citation. Klienterne folder på rollen alene, så en markering skrevet uden om red_marker_post (red_relation
+-- eller en direkte INSERT) må ikke bestå uden kilde. Først ved slutningen, så fortryd (omvendt rækkefølge) og
+-- red_marker_post (relationen før evidensen) når at skrive evidensen.
 CREATE OR REPLACE FUNCTION private.relation_postmarkering_udskudt()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $postmarkering_udskudt$
 DECLARE v public.relation;
@@ -7263,6 +7269,14 @@ BEGIN
   SELECT * INTO v FROM public.relation r WHERE r.id = NEW.id;
   IF NOT FOUND OR v.rolle NOT IN ('henviser_til','fejlpost_af') THEN RETURN NULL; END IF;
   PERFORM private.postmarkering_tjek(v.rolle, v.subjekt_id, v.objekt_id, NULL);
+  IF NOT EXISTS (SELECT 1 FROM public.conclusion c
+                   JOIN public.assertion a ON a.id = c.valgt_assertion_id
+                                          AND a.target_type = 'relation' AND a.target_id = v.id
+                  WHERE c.target_type = 'relation' AND c.target_id = v.id AND c.status = 'afklaret'
+                    AND EXISTS (SELECT 1 FROM public.citation i WHERE i.assertion_id = a.id)) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KILDE: markeringen % (person-række % → %) har ingen afklaret konklusion med en citeret påstand; brug red_marker_post',
+      v.id, v.subjekt_id, v.objekt_id USING ERRCODE = '22023';
+  END IF;
   RETURN NULL;
 END
 $postmarkering_udskudt$;

@@ -16,8 +16,10 @@
 # 3) Deploy-transaktionen: kataloget efter = frisk; funktionsretterne = frisk og præcis den ene nye ret; kun vocab ændres
 #    (+2), relationerne og deres evidens er uændrede; blokken to gange ændrer intet, og hele db-rls.sql oveni ændrer
 #    hverken politikker, ACL eller funktionsretter.
-# 4) Enheden er GRØN på den opgraderede base, og tests/sql/test-henvisningsposter.sql består på den (writer, vagt,
-#    fortryd, personsletning og gæstelæsning på en prod-formet base); fuld db-verify på en anden, ens opgraderet base.
+# 4) Enheden er GRØN på den opgraderede base og RØD, når en markering uden kilde står i en åben transaktion (som
+#    red_relation ville efterlade den, før den udskudte vagt afviser den ved COMMIT); tests/sql/test-henvisningsposter.sql
+#    består på den (writer, vagt, POSTMARKERING_KILDE, fortryd, personsletning og gæstelæsning på en prod-formet base);
+#    fuld db-verify på en anden, ens opgraderet base.
 # Kun lokalt/CI. Scriptet DROPPER INTET: de tre baser (<db>_f, _p, _v) står tilbage og ryddes af den, der kører det.
 set -euo pipefail
 name=${1:?database}; base=${2:?base-commit}
@@ -171,6 +173,14 @@ q "$dbp" -1 -f db-rls.sql
 
 # 4) Adfærd på den opgraderede base; fuld db-verify på en anden, ens opgraderet base.
 unit "$dbp" ""
+{ echo "INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',-954102,'person',-954103,'fejlpost_af');"
+  cat "$tmp/v-unit.sql"; } > "$tmp/v-unit-uden-kilde.sql"
+out=$(env -u PGOPTIONS psql -X -1 -v ON_ERROR_STOP=1 -d "$dbp" -f "$tmp/v-unit-uden-kilde.sql" 2>&1) \
+  && { echo "$out" >&2; fail "enheden er grøn med en markering uden kilde"; }
+grep -qF "VERIFY_FAILED: henvisningsposter — 1 markeringer mangler kilden" <<<"$out" \
+  || { echo "$out" >&2; fail "enheden afviste markeringen uden kilde af en anden grund"; }
+[ "$(a "$dbp" "SELECT count(*) FROM public.relation WHERE rolle IN ('henviser_til','fejlpost_af')")" = 0 ] \
+  || fail "markeringen uden kilde blev stående"
 out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f tests/sql/test-henvisningsposter.sql 2>&1) \
   || { echo "$out" | grep -E 'ERROR|FEJL' >&2; fail "test-henvisningsposter.sql fejlede på den opgraderede base"; }
 grep -qx 'OK test-henvisningsposter' <<<"$out" || fail "test-henvisningsposter.sql: OK-linjen mangler på den opgraderede base"
