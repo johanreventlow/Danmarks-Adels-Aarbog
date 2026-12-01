@@ -1,0 +1,187 @@
+// Godsredigering i redaktionen (#555, #554 trin 2). Bygger på #471-funktionerne i prod: ret navn og art
+// (red_saet_estate), læg et gods sammen i et andet (red_sammenlaeg_estate) og sæt en gård under et majorat med
+// periode og kilde (red_hoerer_under). Komponenten skriver aldrig selv: alle kald går gennem `run` (Redaktion's
+// submitChange-flow med dry-run/LIVE, skrivedialog og fejloversættelse).
+import { useEffect, useMemo, useState } from 'react';
+import { T } from '../theme';
+import type { Change } from '../data/redaktionWrite';
+import { MAJORAT_SLAGS, type EntityRecord, type SourceRow } from '../data/redaktionRead';
+
+// vocab 'estate_slags' (schema.sql). Tom = art ukendt.
+export const GODS_ARTER: { kode: string; label: string }[] = [
+  { kode: '', label: 'Art ukendt' },
+  { kode: 'gård', label: 'Gård' },
+  { kode: 'grevskab', label: 'Grevskab (majorat)' },
+  { kode: 'baroni', label: 'Baroni (majorat)' },
+  { kode: 'stamhus', label: 'Stamhus (majorat)' },
+  { kode: 'ikke_gods', label: 'Ikke et gods' },
+];
+export const erMajorat = (slags: string | null | undefined) => (MAJORAT_SLAGS as readonly string[]).includes(slags ?? '');
+
+type RunResultat = { dryRun: boolean } | undefined;
+
+export function GodsRedigering({ gods, side, godser, sources, run, onAendret, onSammenlagt }: {
+  gods: { id: string; navn: string; slags: string | null };
+  side: 'estate' | 'majorat';
+  godser: EntityRecord[] | undefined;      // alle ikke-sammenlagte godser (inkl. majorater); undefined = henter
+  sources: SourceRow[];
+  run: (change: Change, titel: string) => Promise<RunResultat>;
+  onAendret: () => void;                    // efter en LIVE-ændring: genindlæs lister og koblinger
+  onSammenlagt: (tilId: string) => void;    // efter en LIVE-sammenlægning: gå til det beholdte gods
+}) {
+  return (
+    <>
+      <NavnOgArt key={`na:${gods.id}`} gods={gods} run={run} onAendret={onAendret} />
+      <HoererUnderForm key={`hu:${gods.id}`} gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} />
+      <Sammenlaeg key={`sl:${gods.id}`} gods={gods} godser={godser} run={run} onSammenlagt={onSammenlagt} />
+    </>
+  );
+}
+
+const sektion = (titel: string) => (
+  <div style={{ marginTop: 24, fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 10 }}>{titel}</div>
+);
+const boks: React.CSSProperties = { background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' };
+const felt: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
+const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
+const knap = (aktiv: boolean): React.CSSProperties => ({ border: 0, fontSize: 13, fontWeight: 600, borderRadius: 7, padding: '8px 13px',
+  cursor: aktiv ? 'pointer' : 'default', color: T.onBordeaux, background: T.bordeaux, opacity: aktiv ? 1 : 0.45 });
+const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHeight: 1.5, marginTop: 6 };
+
+function NavnOgArt({ gods, run, onAendret }: { gods: { id: string; navn: string; slags: string | null };
+  run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void }) {
+  const [navn, setNavn] = useState(gods.navn);
+  const [slags, setSlags] = useState(gods.slags ?? '');
+  const aendret = navn.trim() !== gods.navn.trim() || slags !== (gods.slags ?? '');
+  const kanGemme = aendret && navn.trim() !== '';
+  const gem = async () => {
+    if (!kanGemme) return;
+    const res = await run({ art: 'saetEstate', subjektType: 'estate', subjektId: gods.id, payload: { navn, slags } }, 'Ret gods');
+    if (res && !res.dryRun) onAendret();
+  };
+  return (
+    <>
+      {sektion('Navn og art')}
+      <div style={boks}>
+        <label htmlFor={`gods-navn-${gods.id}`} style={lbl}>Navn</label>
+        <input id={`gods-navn-${gods.id}`} value={navn} onChange={(e) => setNavn(e.target.value)} style={felt} />
+        <label htmlFor={`gods-art-${gods.id}`} style={{ ...lbl, marginTop: 10 }}>Art</label>
+        <select id={`gods-art-${gods.id}`} value={slags} onChange={(e) => setSlags(e.target.value)} style={felt}>
+          {GODS_ARTER.map((a) => <option key={a.kode} value={a.kode}>{a.label}</option>)}
+        </select>
+        <div style={hjaelp}>
+          Et nyt navn rettes alle steder, godset nævnes. Bogens oprindelige navneform bevares som citat på ejerforholdene.
+          Grevskab, baroni og stamhus er majorater og står under »Majorater«.
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>Gem navn og art</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
+  gods: { id: string; navn: string; slags: string | null }; side: 'estate' | 'majorat';
+  godser: EntityRecord[] | undefined; sources: SourceRow[];
+  run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void;
+}) {
+  // På et majorat vælges en gård; på et gods vælges et majorat.
+  const valg = useMemo(() => (godser ?? []).filter((g) => g.id !== gods.id
+    && (side === 'majorat' ? !erMajorat(g.slags) && g.slags !== 'ikke_gods' : erMajorat(g.slags))), [godser, gods.id, side]);
+  const [modpart, setModpart] = useState('');
+  const [periode, setPeriode] = useState('');
+  const [sourceId, setSourceId] = useState('');
+  const [citat, setCitat] = useState('');
+  const kanGemme = modpart !== '' && sourceId !== '' && citat.trim() !== '';
+  const gem = async () => {
+    if (!kanGemme) return;
+    const payload = side === 'majorat'
+      ? { gaardId: modpart, majoratId: gods.id, periodeRaw: periode, sourceId: Number(sourceId), citat }
+      : { gaardId: gods.id, majoratId: modpart, periodeRaw: periode, sourceId: Number(sourceId), citat };
+    const res = await run({ art: 'hoererUnder', subjektType: 'estate', subjektId: payload.gaardId, payload }, 'Hører under');
+    if (res && !res.dryRun) { setModpart(''); setPeriode(''); setCitat(''); onAendret(); }
+  };
+  // Et gods, der ikke er en gård, kan ikke sættes under et majorat herfra (majorater og »ikke et gods«).
+  if (side === 'estate' && (erMajorat(gods.slags) || gods.slags === 'ikke_gods')) return null;
+  const id = (s: string) => `hu-${s}-${gods.id}`;
+  return (
+    <>
+      {sektion(side === 'majorat' ? 'Tilføj gård under majoratet' : 'Sæt under et majorat')}
+      <div style={boks}>
+        {godser === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter godser…</div> : (
+          <>
+            <label htmlFor={id('modpart')} style={lbl}>{side === 'majorat' ? 'Gård' : 'Majorat'}</label>
+            <select id={id('modpart')} value={modpart} onChange={(e) => setModpart(e.target.value)} style={felt}>
+              <option value="">Vælg …</option>
+              {valg.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            </select>
+            <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
+            <input id={id('periode')} value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
+            <label htmlFor={id('kilde')} style={{ ...lbl, marginTop: 10 }}>Kilde</label>
+            <select id={id('kilde')} value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
+              <option value="">Vælg kilde …</option>
+              {sources.map((s) => <option key={s.id} value={String(s.id)}>{s.udgave || s.titel || `Kilde ${s.id}`}</option>)}
+            </select>
+            <label htmlFor={id('citat')} style={{ ...lbl, marginTop: 10 }}>Bogens ordlyd</label>
+            <input id={id('citat')} value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om tilhøret" style={felt} />
+            <div style={hjaelp}>Kilde og bogens ordlyd er påkrævet, så koblingen kan efterprøves.</div>
+            <div style={{ marginTop: 10 }}>
+              <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>{side === 'majorat' ? 'Tilføj gård' : 'Sæt under majorat'}</button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Sammenlaeg({ gods, godser, run, onSammenlagt }: {
+  gods: { id: string; navn: string; slags: string | null }; godser: EntityRecord[] | undefined;
+  run: (c: Change, t: string) => Promise<RunResultat>; onSammenlagt: (tilId: string) => void;
+}) {
+  const [soeg, setSoeg] = useState('');
+  const [tilId, setTilId] = useState<string | null>(null);
+  useEffect(() => { setTilId(null); setSoeg(''); }, [gods.id]);
+  if (gods.slags === 'ikke_gods') return null;
+  const q = soeg.trim().toLocaleLowerCase('da');
+  const kandidater = q.length < 2 ? [] : (godser ?? [])
+    .filter((g) => g.id !== gods.id && g.slags !== 'ikke_gods' && g.label.toLocaleLowerCase('da').includes(q)).slice(0, 12);
+  const til = tilId ? (godser ?? []).find((g) => g.id === tilId) : undefined;
+  const laegSammen = async () => {
+    if (!til) return;
+    const res = await run({ art: 'sammenlaegEstate', subjektType: 'estate', subjektId: gods.id, payload: { tilId: til.id } }, 'Læg godser sammen');
+    if (res && !res.dryRun) onSammenlagt(til.id);
+  };
+  return (
+    <>
+      {sektion('Læg sammen med et andet gods')}
+      <div style={boks}>
+        <div style={{ ...hjaelp, marginTop: 0, marginBottom: 8 }}>Brug det, når to poster er samme gods (fx to stavemåder).</div>
+        <label htmlFor={`sl-soeg-${gods.id}`} style={lbl}>Find det gods, »{gods.navn}« skal lægges ind i</label>
+        <input id={`sl-soeg-${gods.id}`} value={soeg} onChange={(e) => { setSoeg(e.target.value); setTilId(null); }} placeholder="Skriv mindst to bogstaver" style={felt} />
+        {!til && kandidater.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {kandidater.map((g) => (
+              <button key={g.id} type="button" onClick={() => setTilId(g.id)}
+                style={{ border: `1px solid ${T.lineStrong}`, background: '#fff', borderRadius: 7, padding: '5px 9px', fontSize: 13, cursor: 'pointer' }}>
+                {g.label} <span style={{ color: T.inkMuted, fontSize: 11.5 }}>· {g.sub}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {til && (
+          <div role="alert" style={{ marginTop: 10, border: '1px solid rgba(136,26,51,.35)', background: T.bordeauxTint, borderRadius: 9, padding: '11px 13px', fontSize: 13.5, lineHeight: 1.5 }}>
+            <b>»{gods.navn}«</b> lægges ind i <b>»{til.label}«</b>. Ejere, billeder og »hører under«-koblinger flyttes til
+            »{til.label}«, og »{gods.navn}« forsvinder fra listen. Har »{gods.navn}« andre koblinger (fx en tekst), afviser
+            databasen sammenlægningen og siger hvorfor. Ændringen kan fortrydes i historikken på »{til.label}«.
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <button type="button" onClick={laegSammen} style={knap(true)}>Læg sammen</button>
+              <button type="button" onClick={() => setTilId(null)} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, cursor: 'pointer' }}>Fortryd valget</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
