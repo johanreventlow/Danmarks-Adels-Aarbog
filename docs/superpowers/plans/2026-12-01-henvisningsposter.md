@@ -44,7 +44,8 @@
 - Modify: `db-verify.sql` (forventet authenticated-liste ~linje 3118 + ny enhed `henvisningsposter` sidst)
 - Create: `tests/sql/test-henvisningsposter.sql` (slutter med `\echo 'OK test-henvisningsposter'`)
 - Create: `tests/sql/test-henvisningsposter-upgrade.sh` (efter mønstret i `tests/sql/test-godser-fase2-upgrade.sh`; base = prods commit `f94047bf`)
-- Modify: `.github/workflows/ci.yml` (to trin ved siden af »Godsernes oprydning fase 2« og upgrade-trinnene)
+- Modify: `.github/workflows/ci.yml` (to trin ved siden af »Godsernes oprydning fase 2« og upgrade-trinnene; trinnet for `test-publiceringsgate-opslag-upgrade.sh` fjernes, fordi den kræver sin blok sidst i filen, linje 28)
+- Modify: `tests/ikke-i-ci.txt` (pensionér `tests/sql/test-publiceringsgate-opslag-upgrade.sh` med grund, som fase 2 blev pensioneret)
 
 **Interfaces:**
 - Produces: rollerne `henviser_til`/`fejlpost_af` i `relation` med evidens; `red_marker_post(...)`; triggerfunktion `private.relation_postmarkering_guard()` på `public.relation` (BEFORE INSERT OR UPDATE, kun når `NEW.rolle IN ('henviser_til','fejlpost_af')`).
@@ -56,6 +57,7 @@
   - Direkte `INSERT INTO relation(... 'fejlpost_af' ...)` uden for writeren rammer samme trigger-regler.
   - `red_fortryd_change_set(<A→B-sættet>)` → relation, påstand, citation og konklusion er væk (Review Focus 3).
   - Personsletning af C (samme vej som `tests/sql/test-person-purge.sh` bruger) → relationen C→D og dens evidens er væk, ingen FK-fejl (Review Focus 2).
+  - **Læsning som gæst** (`fixtures/kalder-matrix.sql`, ikke `SET ROLE anon` alene — memory: redaktør-uid arves): `SELECT count(*) FROM relation WHERE rolle IN ('henviser_til','fejlpost_af')` = 2 som gæst; sæt D `levende=true` → C→D er usynlig for gæsten (alle tests i web/mobil mocker Supabase, så dette er det eneste bevis for, at klienten kan se rækkerne).
 - [ ] **Step 2: Kør og se den fejle** — `createdb hp_t && psql -d hp_t -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql && psql -X -v ON_ERROR_STOP=1 -d hp_t -f tests/sql/test-henvisningsposter.sql` → FAIL (`red_marker_post` findes ikke).
 - [ ] **Step 3: Implementér** i `schema.sql` og som identisk endelig krop i blokken i `db-migrations.sql`: vocab-rækker (`('rolle','henviser_til','henviser til')`, `('rolle','fejlpost_af','fejlpost af')`, `ON CONFLICT DO NOTHING`), triggerfunktionen (koordinatkravet via `public.public_person_source_coordinates()` filtreret på de to rækker; komponentkravet via samme_som-rekursion med afklaret konklusion som `private.overview_mention_narratives`), triggeren og `red_marker_post` efter `red_hoerer_under`'s mønster (begin_change_set → relation → assertion → conclusion → citation). REVOKE ALL fra PUBLIC/anon/authenticated/service_role, GRANT EXECUTE TO authenticated. De tre lister + verify-enheden (`OK: henvisningsposter — …`; RØD hvis writer, trigger eller vocab mangler).
 - [ ] **Step 4: Kør testen grøn** — samme kommando → sidste linje `OK test-henvisningsposter`.
@@ -63,7 +65,7 @@
 - [ ] **Step 6: Hele CI-PG-stien lokalt** (memory: tre lister) — bootstrap→schema→rls→migrations×2→rls→`tests/sql/run-db-verify-disposable.sql`, og schema→migrations×2→rls → begge exit 0, ingen `EVIDENCE_PUBLIC_RED_ACL_UNCLASSIFIED`, ingen `review37 c1 S9`.
 - [ ] **Step 7: Commit**
 ```bash
-git add schema.sql db-migrations.sql db-rls.sql db-verify.sql tests/sql/test-henvisningsposter.sql tests/sql/test-henvisningsposter-upgrade.sh .github/workflows/ci.yml
+git add schema.sql db-migrations.sql db-rls.sql db-verify.sql tests/sql/test-henvisningsposter.sql tests/sql/test-henvisningsposter-upgrade.sh .github/workflows/ci.yml tests/ikke-i-ci.txt
 git commit -m "feat(db): henvisnings- og fejlposter som relationsroller med kilde (#541)"
 ```
 
@@ -126,7 +128,8 @@ Regler (spec »Visning«):
 - [ ] **Step 2: Kør** `npm run test -w @daa/core -- editionFacts` → nye tests FAIL, gamle PASS.
 - [ ] **Step 3: Implementér** reglerne ovenfor; `offentlig()` bevarer `ogsaaSom`/`daempet`.
 - [ ] **Step 4: Kør** `npm run test -w @daa/core && npm run typecheck -w @daa/core` → alle PASS (også #537/#541-describe'erne og Conrad-fixturen).
-- [ ] **Step 5: Skriv decisions-posten** (se Files) og commit:
+- [ ] **Step 5: Kør reglen på de rigtige rækker (kun læsning, før prod-skrivning).** Et lille node-script i `tools/maal-541b/` (mønster: `tools/maal-6e1`) henter som anon `public_person_facts` og koordinaterne for klyngerne om 178, 255, 342, 1035 (»Efterslægt«-henvisningen) og de 12 oversigtsrækker, lægger de seks markeringer ind i hukommelsen og kører `byggUdgaveFakta` med og uden dem for hver udgave. Output: en før/efter-tabel (person, udgave, faktatype, linjer før → linjer efter, `ogsaaSom`/`daempet`), som vises til projektejeren. Tjek især #521-navne med flere påstande, `fødenavn`/`forældrefamilie` på henvisningsposten, datoer uden struktur, og at en `daempet` linje aldrig genopliver en type, der er skjult andetsteds (`FAKTA_UDELADT`). Reglen rettes, hvis tabellen viser noget, testene ikke fangede.
+- [ ] **Step 6: Skriv decisions-posten** (se Files) og commit:
 ```bash
 git add packages/core/src/editionFacts.ts packages/core/src/__tests__/editionFacts.test.ts docs/decisions.md
 git commit -m "feat(core): henvisnings- og fejlposter foldes under hovedopslaget (#541)"
@@ -202,10 +205,10 @@ git commit -m "feat(core): henvisnings- og fejlposter foldes under hovedopslaget
 - Consumes: `red_marker_post`, `red_samme_som` i prod (Task 1's blok deployet).
 
 Indhold:
-- **MÅL** (kun antal/id'er, ingen tekst): (a) de seks par og 58→137 findes, alle afdøde, koordinater som i specens tabel; (b) oversigt-accept: rækker med `legacy_external_id`-koordinat og præcis én placement-række i samme komponent+udgave = mængden fra `private.overview_mention_narratives` (12 id'er, sammenlignet som mængde); afvigelse → STOP.
+- **MÅL** (kun antal/id'er, ingen tekst): (a) de seks par og 58→137 findes, alle afdøde, koordinater som i specens tabel; (b) oversigt-accept: rækker med `legacy_external_id`-koordinat og præcis én placement-række i samme komponent+udgave = mængden fra `private.overview_mention_narratives` **begrænset til rækker med koordinat** (12 id'er, sammenlignet som mængde); afvigelse → STOP.
 - **PRØVE**: `red_samme_som(58, 137)` + seks `red_marker_post` (henvisninger med `p_source_id` = udgaven og `p_citat` = postens ordlyd hentet fra `narrative.tekst`; fejlposter med `p_source_id NULL` og begrundelsen »DAA 2018-20 kender kun den rigtige post; projektejeren 2026-12-01«), tæl change_sets/hændelser, slut med `RAISE EXCEPTION 'PRØVE OK …'`.
 - **SKRIV**: som PRØVE med COMMIT; rapport = én jsonb med change_set-id'er (fortryd: `red_fortryd_change_set(<id>)` pr. sæt).
 
 - [ ] **Step 1:** Skriv runbooken; MÅL og PRØVE køres mod en lokal frisk base med opdigtet fixtur → syntaks og fejlveje ok (`psql -X -v ON_ERROR_STOP=1`).
 - [ ] **Step 2: Commit** `docs(runbook): henvisnings- og fejlposter i prod (#541)`.
-- [ ] **Step 3 (gated, efter ja):** prod-DDL (blokken alene, `psql -1`), `get_advisors`, så MÅL → PRØVE → projektejerens ja → SKRIV → prod-tjek af /person/178, /person/255, /person/137, /person/342 og de to Christiane-sider i begge udgaver; derefter merge (DDL før merge) og note i `docs/database-current-state.md` + `docs/changelog.md`.
+- [ ] **Step 3 (gated, hvert skridt efter ja):** tjek `origin/main` for parallelle DB-ændringer → prod-DDL (blokken alene, `psql -1`) → `get_advisors` → MÅL → PRØVE → projektejerens ja → SKRIV → anon-tælling (`count(*)` af de to roller som anon = 6) → projektejeren tjekker Vercel-preview (/person/178, /person/255, /person/137, /person/342 og de to Christiane-sider, begge udgaver, træet) → »ja merge« → merge → prod-tjek → note i `docs/database-current-state.md` + `docs/changelog.md`. Den kode, der kører i prod mellem SKRIV og merge, tåler rækkerne: alle eksisterende `relation`-læsere i web og mobil filtrerer på rolle (gennemgået 2026-12-01: `redaktionRead.ts` 729/911/983/1124/1136/1556/1564, `model.ts`, `public.ts`, `presensLinjer.ts`, `sammeSomKanter.ts`, mobilens `load.ts:283` og `redaktionRead.ts`).
