@@ -85,7 +85,7 @@ Rapporten fra PRØVE/SKRIV indeholder:
 - `fortryd_nyeste_foerst`;
 - `oversigt_efter`: oplysning, ikke vagt. Klientreglen skal være uændret. Serverens mængde kan få 58 med, hvis 58 ingen
   gældende linjemedlemskab har i 2018-20 og 137 har. Det er i så fald korrekt (58 er en henvisningspost), men noteres
-  i §68.
+  i §69.
 
 ## Rækkefølge (hvert skridt kræver projektejerens ja)
 
@@ -101,7 +101,7 @@ Rapporten fra PRØVE/SKRIV indeholder:
 
    Ud over disse må diffen kun vise denne PR's blok. Blokken henvisningsposter afhænger ikke af `dato-409`, men
    `tests/sql/test-henvisningsposter-upgrade.sh` køres i CI fra 79a79c3d (main efter #560) og forudsætter dermed, at
-   `dato-409` er i prod først. **Tjek i `docs/database-current-state.md`, at #409's DDL er i prod;** er den ikke, så
+   `dato-409` er i prod først. **#409's DDL er i prod (`docs/database-current-state.md` §68; controllerens md5-tjek 1/12 af `red_ret_datolaesning` gav samme krop som grenen) — tjek igen med md5 af `pg_proc.prosrc`;** er den ikke, så
    deployes den først efter #409's egen runbook (blokkene i filens rækkefølge), eller testen køres fra prods faktiske
    commit, før denne blok deployes. Er der kommet endnu en DB-blok, skal blokken henvisningsposter stå sidst, og
    upgrade-testen køres igen fra prods commit. Tjek igen lige før prod-DDL (memory »parallel DB-ændring ugyldiggør
@@ -137,7 +137,7 @@ Rapporten fra PRØVE/SKRIV indeholder:
    sekvenserne, så SKRIV får andre id'er.
 6. **Projektejerens ja** til skrivningen.
 7. **SKRIV** (`-v trin=skriv`). Svaret er rapporten (sidste udsagn, efter `COMMIT`). Gem den; `change_sets` og
-   `fortryd_nyeste_foerst` skal i §68. Kør bagefter
+   `fortryd_nyeste_foerst` skal i §69. Kør bagefter
    verify-enheden igen (`/tmp/hp-verify.sql`): »0 markeringer bryder reglerne eller mangler kilden« gælder nu de 6.
    **Gik svaret tabt** (afbrudt forbindelse eller et MCP-kald uden svar efter `COMMIT`), så find sættene igen uden at
    køre SKRIV en gang til (en gentaget SKRIV stopper alligevel i forhåndsvagten). De 7 sæt er skrevet i én transaktion
@@ -159,7 +159,7 @@ Rapporten fra PRØVE/SKRIV indeholder:
    - træet omkring dem.
 10. **»ja merge«** → merge PR'en. Vercel deployer main ~3 min efter.
 11. **Prod-tjek** på `danmarks-adels-aarbog.vercel.app` af de samme sider (sekventielt, én browser ad gangen).
-12. **Noter:** `docs/database-current-state.md` **§68** (§67 er godsernes fase 2b, #548; har #409 taget §68, så næste
+12. **Noter:** `docs/database-current-state.md` **§69** (§67 er godsernes fase 2b, #548, og §68 er #409; er §69 taget, så næste
     ledige) med ændringssæt, relation-id'er,
     fortryd og evt. `oversigt_efter`. Derudover en post i `docs/changelog.md`.
 
