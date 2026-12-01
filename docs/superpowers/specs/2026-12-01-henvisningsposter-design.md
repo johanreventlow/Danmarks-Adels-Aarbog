@@ -1,6 +1,6 @@
 # Henvisningsposter og fejlposter: hovedopslaget markeres som data (#541, rest)
 
-Status: udkast 1, 2026-12-01. Bygger videre på #545 (spec `2026-11-30-samme-person-to-gange-design.md`), som løste
+Status: godkendt 2026-12-01 (projektejeren; også den dæmpede note for udækkede fakta). Bygger videre på #545 (spec `2026-11-30-samme-person-to-gange-design.md`), som løste
 gruppen »én egen post + omtale som ægtefælle«. Eksemplerne i regler og tests er opdigtede. Afsnittet »Data« nævner de
 virkelige rækker, fordi ceremonien skal ramme netop dem (alle afdøde, publicerede udgaver; ingen datoer gengives).
 
@@ -111,7 +111,7 @@ stopper bygningen og rapporteres, før reglen bruges.
 - **Markeret (henvisning eller fejlpost):** fakta, Y dækker, vises ikke. **Udækkede fakta vises som dæmpet note** under
   den tilsvarende linje (eller som egen dæmpet linje, hvis Y mangler typen): »DAA U nævner [ham/hende] også som
   <koordinat>: <værdi>«, ved fejlpost tilføjet »(formentlig fejl i bogen)«. De indgår ikke i U's pulje, så de
-  hverken giver ✓ eller »Kun i …« eller noter i andre udgavers visning. **Forslag, afventer projektejerens godkendelse.**
+  hverken giver ✓ eller »Kun i …« eller noter i andre udgavers visning. **Godkendt af projektejeren 2026-12-01.**
   Konsekvens at godkende: i 2018-20-visningen forsvinder »DAA 1939 skriver også: 1750« ved fødslen, og 1939's
   rigtige dato giver ✓. Værdien står stadig i 1939-visningen som dæmpet note. **Afvises forslaget:** udækkede fakta
   vises som almindelige linjer og indgår i puljen (som #545's omtaler); kun de dækkede forsvinder. Mål 2 holder i begge.
