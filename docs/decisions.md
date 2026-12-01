@@ -4,7 +4,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 
-> Projektejeren 1/12, også den dæmpede note for udækkede fakta. Spec:
+> Projektejeren 1/12, også den dæmpede note for udækkede fakta. Foldningen af oversigtsomtaler (punktet nedenfor) er
+> controllerens forslag 1/12 og afventer projektejerens ja i previewet. Spec:
 > `docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`. Bygger på posten »en omtale med henvisning lægges
 > ind under personens egen post« (#541, 2026-11-30) nedenfor og udvider dens undtagelse fra trin 6e §5.2 og §5.3.
 
@@ -15,7 +16,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   postens rå række-id til hovedopslagets. `henviser_til` er bogens udsagn: kilden er udgaven, og citatet er postens
   ordlyd. `fejlpost_af` er redaktionens vurdering: ingen udgave som kilde, men en påkrævet begrundelse. Begge skrives
   kun med `red_marker_post` (relation, påstand, citation og konklusion i ét change_set, som kan fortrydes). Påstanden
-  overskrives aldrig.
+  overskrives aldrig. Databasens udskudte vagt afviser ved COMMIT en markering uden afklaret konklusion med en citeret
+  påstand (`POSTMARKERING_KILDE`), så heller ikke `red_relation` eller en direkte skrivning kan markere en post uden kilde.
 - **Undtagelse fra §5.2/§5.3:** fakta fra en post, som bogen eller redaktionen har markeret som henvisning eller fejl
   til en anden post i samme udgave, er ikke selvstændige udsagn i udgavens visning. Det, hovedopslaget dækker, vises
   ikke. Dækningsreglen er den fra 30/11. For en dato, der mangler struktur på den ene side, dækker også ens viste tekst; en
@@ -24,7 +26,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   »skriver« eller »Kun i …« i en anden udgaves visning. Et omstridt faktum, et faktum med andre udsagn og et
   redaktørfaktum på posten vises som i dag. En markering til en række uden for personen, i en anden udgave eller i en
   kæde ignoreres.
-- **Oversigtsomtaler** (1939) markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
+- **Oversigtsomtaler** (1939) — *controllerens forslag 2026-12-01, afventer projektejerens ja i previewet* (runbookens
+  preview-trin før prod-DDL'en; siges der nej, ændres foldningen af oversigtsrækker før merge). Oversigtsomtaler
+  markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
   har præcis én `placement` i udgaven. Oversigtsrækken foldes under den placement på samme måde som en markeret post,
   men noten får ikke »(formentlig fejl i bogen)«. Den nævner bogens side (»på s. 9«) eller, uden side, »i oversigten«.
   Oversigtsrækkens nr er et internt id, som læseren ikke kan slå op. Grunden er målt i prod 1/12: oversigten skriver groft (et år mod
