@@ -10,7 +10,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   bevares kun redaktørens markering (`red_set_haendelse_status`), ikke teksten. En rettelse direkte på hændelsen ville
   blive overskrevet og ville stå uden kilde (invariant 1).
 - **Fejl i bogens tekst eller i en oplysning** (fx forkert årstal, OCR): ret den underliggende oplysning eller teksten
-  (»Ret læsefejl« / personens fakta). Hændelsen følger med ved næste genindlæsning.
+  (»Ret læsefejl« / personens fakta) **og skjul hændelsen straks**. Genindlæsningen sker ikke af sig selv: ingen trigger
+  genbygger hændelser (målt 2/12), det er et manuelt trin med en sprogmodel (`/daa-haendelser`). Hændelsen udtrækkes af
+  personens tekst, så kun en rettelse i teksten ændrer den ved genindlæsning; en rettet oplysning gør ikke. Efter
+  genindlæsning: se den nye hændelse og vis den igen, hvis den er rigtig.
 - **Bogen har ret, men udtrækket har misforstået den:** skjul hændelsen (status). Markeringen overlever genindlæsning.
 - **Ingen ny DB-skrivevej og ingen fritekst-redigering af hændelser.** Web får i stedet en »Ret i kilden«-henvisning
   ved hver hændelse: til faktummet (`haendelse.fact_id`, 436 af 3.932 i prod 2/12), ellers relationen (`relation_id`,
