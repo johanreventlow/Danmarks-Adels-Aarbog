@@ -3,7 +3,7 @@
 --   alle resterende:  psql -X -v ON_ERROR_STOP=1 -f 2026-12-01-dato-409-fortryd.sql
 --   ét sæt:           psql -X -v ON_ERROR_STOP=1 -v saet=6886 -f 2026-12-01-dato-409-fortryd.sql
 --   et id-interval:   psql -X -v ON_ERROR_STOP=1 -v fra=6204 -v til=6500 -f 2026-12-01-dato-409-fortryd.sql
---   prøve (rulles tilbage): tilføj -v proeve=1
+--   prøve (rulles tilbage): -f 2026-12-01-dato-409-fortryd-proeve.sql (sætter proeve og kører denne fil)
 -- Valg: change_set med operation 'red_ret_datolaesning' og summary 'datolaesning-v1: …', som endnu ikke er fortrudt (intet
 -- sæt har reverterer_id = sættet). Fortrydes nyeste først. Idempotent: en ny kørsel finder 0 sæt og lykkes. Kan en kørsel
 -- ikke nå det hele inden for loftet (110 s), er den rullet tilbage; kør igen med -v fra/til i mindre bidder.
