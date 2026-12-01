@@ -22,6 +22,8 @@ export type PublicPersonFactRow = {
   record_ref: string | null;
   record_label: string | null;
   citation_label: string | null;
+  // #389: sand = citationen er udgavens egne ord; falsk kun for redaktørens »min vurdering«. Manglende felt = sand.
+  udgavens_ord?: boolean | null;
 };
 
 export type PersonFactSource = { kind: 'bundet' | 'import' | 'ingen'; label: string; recordRef: string | null };

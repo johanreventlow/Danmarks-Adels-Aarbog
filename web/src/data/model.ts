@@ -212,7 +212,7 @@ type ParentsUnknownRows = {
   facts: { id: number | string; subjekt_id: number | string }[];
   conclusions: { target_id: number | string; valgt_assertion_id: number | string | null }[];
   assertions: { id: number | string; vaerdi_tekst: string | null }[];
-  citations: { assertion_id: number | string; citat_tekst: string | null }[];
+  citations: Parameters<typeof buildParentsUnknown>[3];
 };
 
 async function fetchParentsUnknownRows(): Promise<ParentsUnknownRows> {
@@ -232,7 +232,7 @@ async function fetchParentsUnknownRows(): Promise<ParentsUnknownRows> {
       getAll<ParentsUnknownRows['assertions'][number]>(() =>
         supabase.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id')),
       getAll<ParentsUnknownRows['citations'][number]>(() =>
-        supabase.from('citation').select('assertion_id,citat_tekst').in('assertion_id', assertionIds).order('id')),
+        supabase.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', assertionIds).order('id')),
     ]);
     return { facts, conclusions, assertions, citations };
   } catch (e) {
