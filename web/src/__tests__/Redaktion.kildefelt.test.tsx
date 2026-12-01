@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate } from '../router';
 import type { FeltEvidens, Oplysning, SourceRow } from '../data/redaktionRead';
-import { buildRpcCall, type Change } from '../data/redaktionWrite';
+import { buildRpcCall, planCall, type Change } from '../data/redaktionWrite';
 
 const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(),
@@ -220,6 +220,63 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
     await waitFor(() => expect(within(gruppe(form.navn)).queryByText(PROEVE)).toBeNull());
   });
+
+  // Andre afvisninger end kildefejl: fejlen står i det fælles panel, og formularen og indtastningen bliver stående.
+  test.each([
+    ['en anden fejl', 'permission denied for function red_opdigtet'],
+    ['en KILDE_-besked uden »: «', 'KILDE_UKENDT kilden findes ikke'],
+  ])('%s går til panelet; formularen og indtastningen bliver stående', async (_navn, besked) => {
+    mocks.submitChange.mockRejectedValueOnce(new Error(besked));
+    const g = await aabn(form);
+    vaelgBog(g); bogensOrd(g);
+    fireEvent.change(side(g), { target: { value: '56' } });
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '4 Maj 1801' } });
+    fireEvent.click(within(g).getByText(form.gem));
+    expect(await screen.findByText(besked)).toBeTruthy();
+    expect(screen.getByRole('group', { name: form.navn })).toBe(g);
+    expect(within(g).queryByRole('alert')).toBeNull();
+    expect(side(g).value).toBe('56');
+    expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('4 Maj 1801');
+  });
+});
+
+describe('Redaktion — medlemmer (forslag til staging) beholder fritekst-kilden', () => {
+  beforeEach(() => { mocks.currentSession.mockResolvedValue(session('medlem')); });
+
+  test('»Ret« på en bundet citation viser fritekst forudfyldt med kildeAf og sender den som p_kilde_fritekst', async () => {
+    const g = await aabn(FORMULARER[2]);
+    expect(within(g).queryByLabelText('Kilde')).toBeNull();
+    const felt = within(g).getByPlaceholderText('Kildeangivelse') as HTMLInputElement;
+    expect(felt.value).toBe('DAA 1939, s. 55');
+    const gem = within(g).getByText('Gem ændring');
+    expect(gem.getAttribute('aria-disabled')).toBe('false');
+    fireEvent.click(gem);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(sendt().kildeSourceId).toBeUndefined();
+    const call = planCall(sendt(), 'medlem');
+    expect(call.fn).toBe('red_suggest');
+    expect(call.args.p_kilde_fritekst).toBe('DAA 1939, s. 55');
+    expect(call.args).not.toHaveProperty('p_source_id');
+  });
+
+  test('tilføj oplysning viser fritekstfeltet som før', async () => {
+    const g = await aabn(FORMULARER[0]);
+    expect(within(g).queryByLabelText('Kilde')).toBeNull();
+    fireEvent.change(within(g).getByPlaceholderText('Kildeangivelse — kilde, side/linje/nr'), { target: { value: 'Opdigtet kirkebog' } });
+    fireEvent.click(within(g).getByText('Registrér oplysning'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(sendt()).toMatchObject({ art: 'tilfoejOplysning', kildeFritekst: 'Opdigtet kirkebog' });
+  });
+
+  test('»forældre ukendt« viser fritekstfeltet forudfyldt med markeringens tekst', async () => {
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: -77, assertionId: -78, grade: 'forælder ukendt',
+      kilde: 'Opdigtet kirkebog s. 3', kildeSourceId: null, kildeSideTrykt: null, kildeKvalitet: null });
+    render(<Redaktion />);
+    await screen.findByText('Opdatér');
+    const g = gruppe('Forældre ukendt');
+    expect(within(g).queryByLabelText('Kilde')).toBeNull();
+    expect((within(g).getByPlaceholderText('Kilde (fx DAA 1939 s.97)') as HTMLInputElement).value).toBe('Opdigtet kirkebog s. 3');
+  });
 });
 
 describe('Redaktion — »Ret« forudfylder kilden', () => {
@@ -264,12 +321,22 @@ describe('Redaktion — »Ret« forudfylder kilden', () => {
     expect(note(g).value).toBe('Opdigtet kirkebog, opslag 12');
   });
 
-  test('noten forudfyldes ikke fra en bundet citation', async () => {
+  test('noten forudfyldes ikke fra en importeret bundet citation (dens citat_tekst er bogens ordlyd)', async () => {
+    medFoedt(oplysning({ uforanderlig: true,
+      kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '55', citatTekst: 'Opdigtet ordlyd fra bogen', kvalitet: 'primær' }] }));
+    const g = await aabn(ret);
+    expect(bog(g).value).toBe(String(BOG));
+    expect(note(g).value).toBe('');
+  });
+
+  test('noten forudfyldes fra redaktørens egen bundne citation', async () => {
     medFoedt(oplysning({ uforanderlig: false,
       kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '55', citatTekst: 'nr. 5', kvalitet: 'primær' }] }));
     const g = await aabn(ret);
     expect(bog(g).value).toBe(String(BOG));
-    expect(note(g).value).toBe('');
+    expect(side(g).value).toBe('55');
+    expect(note(g).value).toBe('nr. 5');
+    expect((within(g).getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
   });
 
   test('bogen tages fra den første citation med source_id', async () => {

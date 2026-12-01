@@ -150,11 +150,25 @@ function kildeTilAendring(v: KildeValg): KildeAendring {
 }
 
 // #389: »Ret« forudfylder bog og trykt side fra påstandens første citation med source_id, men aldrig valget bogens ord /
-// min vurdering. Noten kun fra en fritekst-kilde (ingen bundet citation).
+// min vurdering. Noten fra en fritekst-kilde (ingen bundet citation) eller fra redaktørens egen bundne citation (samme
+// prøve som kildeAf: uforanderlig === false og kvalitet sat); en importeret citations citat_tekst er bogens ordlyd.
 function retKildeStart(o: Oplysning): KildeValg {
   const bundet = o.kilder.find((k) => k.sourceId != null);
-  if (bundet) return { ...TOM_KILDE, sourceId: bundet.sourceId, sideTrykt: bundet.sideTrykt ?? '' };
+  if (bundet) {
+    const egen = o.uforanderlig === false && bundet.kvalitet != null;
+    return { ...TOM_KILDE, sourceId: bundet.sourceId, sideTrykt: bundet.sideTrykt ?? '', note: egen ? bundet.citatTekst ?? '' : '' };
+  }
   return { ...TOM_KILDE, note: o.kilder[0]?.citatTekst ?? '' };
+}
+// Medlemmer (ikke-redaktør) sender forslag via red_suggest, som kun bærer fritekst (spec: forslagskøen røres ikke). De
+// beholder derfor fritekstfeltet fra før #389, og »Ret« forudfylder det med visningsstrengen som før.
+const retFritekstStart = (o: Oplysning): KildeValg => ({ ...TOM_KILDE, note: kildeAf(o) === 'ingen kilde' ? '' : kildeAf(o) });
+
+// Fritekst-kildefeltet fra før #389 (til medlemmer): kun noten bruges; uden bog sendes den som p_kilde_fritekst.
+function FritekstKilde({ vaerdi, onChange, placeholder, style }: {
+  vaerdi: KildeValg; onChange: (v: KildeValg) => void; placeholder: string; style: React.CSSProperties;
+}) {
+  return <input value={vaerdi.note} onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} placeholder={placeholder} aria-label="Kildeangivelse" style={style} />;
 }
 // Kunne den gemte side ikke omregnes (side_trykt mangler, PDF-siden findes), siges det ved feltet, så længe redaktøren
 // står på samme bog uden at have skrevet en trykt side — aldrig lydløst tab.
@@ -1404,7 +1418,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         </div>
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
-        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} sources={sources} dryRun={dryRun} />
+        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} sources={sources} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
 
         {showAnno && (
@@ -2011,8 +2025,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const open = !!expanded[ek];
     const addKey = 'add:' + f.factId;
     const nyKey = 'ny:' + pid + ':' + f.felt;
-    const addKlar = kildeValgKlar(kv(addKey), sources) && !gemmerKilde[addKey];
-    const nyKlar = kildeValgKlar(kv(nyKey), sources) && !gemmerKilde[nyKey];
+    // Kun redaktionen binder kilder (KildeFelt); medlemmer sender fritekst-forslag, som ikke spærres af kildeValgKlar.
+    const binder = role === 'redaktion';
+    const addKlar = (!binder || kildeValgKlar(kv(addKey), sources)) && !gemmerKilde[addKey];
+    const nyKlar = (!binder || kildeValgKlar(kv(nyKey), sources)) && !gemmerKilde[nyKey];
     return (
       <div key={ek} style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, marginBottom: 9, overflow: 'hidden' }}>
         <div onClick={() => setExpanded((s) => ({ ...s, [ek]: !s[ek] }))} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '12px 15px', cursor: 'pointer' }}>
@@ -2032,7 +2048,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('add:' + f.factId + ':v')} onChange={(e) => setSc('add:' + f.factId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-                <KildeFelt sources={sources} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                {binder
+                  ? <KildeFelt sources={sources} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                  : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   <div onClick={() => {
                     if (!addKlar) return;
@@ -2051,7 +2069,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('ny:' + pid + ':' + f.felt + ':v')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-                <KildeFelt sources={sources} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                {binder
+                  ? <KildeFelt sources={sources} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                  : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   <div onClick={() => {
                     if (!nyKlar) return;
@@ -2079,7 +2099,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const lfDato = DATE_FELT.has(f.felt) && lfVaerdi.trim() !== '' ? normaliserOcrDato(lfVaerdi.trim()) : null;
     const lfKald = laesefejl ? byggOcrPaastand(f, o, lfVaerdi, lfBekraeft) : null;
     const edKey = 'ed:' + o.assertionId;
-    const edKlar = kildeValgKlar(kv(edKey), sources) && !gemmerKilde[edKey];
+    const binder = role === 'redaktion'; // kun redaktionen binder kilder; medlemmer sender fritekst-forslag
+    const edKlar = (!binder || kildeValgKlar(kv(edKey), sources)) && !gemmerKilde[edKey];
     return (
       <div key={o.assertionId} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, background: o.erKonklusion ? T.successTint : T.surfaceRaised, border: `1px solid ${o.erKonklusion ? 'rgba(31,91,58,.32)' : T.line}`, borderRadius: 10, padding: '10px 12px', marginBottom: 7 }}>
         <span style={{ width: 11, height: 11, borderRadius: '50%', background: o.erKonklusion ? T.success : '#bcae93', marginTop: 4 }} />
@@ -2120,7 +2141,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               {!o.erKonklusion && <div onClick={() => run({ art: 'setKonklusion', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId) }, 'Konklusion')} style={{ fontSize: 12, fontWeight: 600, color: T.success, border: '1px solid rgba(31,91,58,.4)', borderRadius: 7, padding: '6px 9px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Gør til konklusion</div>}
               <div style={{ display: 'flex', gap: 4 }}>
                 {role === 'redaktion' && kanRetteLaesefejl(f, o) && <span onClick={() => { setLaesefejlAssert(o.assertionId); setEditingAssert(null); setAddingFact(null); setSc(lfKey + ':v', laesefejlStartvaerdi(f, o)); setSc(lfKey + ':ok', ''); }} title="Ret læsefejl" style={iconBtn}>Aa</span>}
-                <span onClick={() => { setLaesefejlAssert(null); setEditingAssert(o.assertionId); setAddingFact(null); setSc('ed:' + o.assertionId + ':v', o.vaerdi); aabnKilde(edKey, retKildeStart(o)); }} title="Redigér" style={iconBtn}>✎</span>
+                <span onClick={() => { setLaesefejlAssert(null); setEditingAssert(o.assertionId); setAddingFact(null); setSc('ed:' + o.assertionId + ':v', o.vaerdi); aabnKilde(edKey, binder ? retKildeStart(o) : retFritekstStart(o)); }} title="Redigér" style={iconBtn}>✎</span>
                 {/* Kun redaktørens egne oplysninger (uforanderlig eksplicit false) kan slettes; importerede kildepåstande er uforanderlige (review trin B, 1d.1-02). Fail-closed: mangler feltet, vises knappen ikke. */}
                 {o.uforanderlig === false && <span onClick={() => run({ art: 'sletOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId) }, 'Slet oplysning')} title="Slet" style={{ ...iconBtn, border: '1px solid rgba(138,43,43,.3)', color: T.danger }}>🗑</span>}
               </div>
@@ -2130,8 +2151,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <div role="group" aria-label="Redigér oplysning" style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-            <KildeFelt sources={sources} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
-              advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
+            {binder
+              ? <KildeFelt sources={sources} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
+                  advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
+              : <FritekstKilde vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
                 if (!edKlar) return;
@@ -2714,10 +2737,11 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
-function ForaeldreUkendtControl({ personId, run, sources, dryRun }: {
+function ForaeldreUkendtControl({ personId, run, sources, dryRun, binder }: {
   personId: string;
   run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<unknown>;
   sources: SourceRow[]; dryRun: boolean;
+  binder: boolean; // redaktionen binder kilden (KildeFelt); medlemmer sender fritekst-forslag som før #389
 }) {
   const [mk, setMk] = useState<ForaeldreUkendtMarkering | null | undefined>(undefined);
   const [grade, setGrade] = useState<string>(GRADE_FORAELDER_UKENDT);
@@ -2738,15 +2762,17 @@ function ForaeldreUkendtControl({ personId, run, sources, dryRun }: {
         setMk(m); setKildeFejl('');
         if (m) {
           setGrade(m.grade || GRADE_FORAELDER_UKENDT);
-          setKilde({ ...TOM_KILDE, sourceId: m.kildeSourceId ?? null, sideTrykt: m.kildeSideTrykt ?? '', note: m.kilde ?? '' });
+          setKilde(binder
+            ? { ...TOM_KILDE, sourceId: m.kildeSourceId ?? null, sideTrykt: m.kildeSideTrykt ?? '', note: m.kilde ?? '' }
+            : { ...TOM_KILDE, note: m.kilde ?? '' });
         }
       })
       .catch(() => { if (alive) setMk(null); });
     return () => { alive = false; };
-  }, [personId, reloadKey]);
+  }, [personId, reloadKey, binder]);
   // Genindlæs først når skrivningen er afsluttet (run afventes) — ingen gæt-timer på skrive-latens.
   const genindlaes = () => setReloadKey((k) => k + 1);
-  const klar = kildeValgKlar(kilde, sources) && !gemmer;
+  const klar = (!binder || kildeValgKlar(kilde, sources)) && !gemmer;
   const marker = async () => {
     if (!klar || gemmerRef.current) return;
     gemmerRef.current = true; setGemmer(true); setKildeFejl('');
@@ -2794,7 +2820,10 @@ function ForaeldreUkendtControl({ personId, run, sources, dryRun }: {
               <option value={GRADE_INGEN_FORBINDELSE}>Ingen forbindelse angivet</option>
             </select>
           </div>
-          <KildeFelt sources={sources} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
+          {binder
+            ? <KildeFelt sources={sources} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
+            : <FritekstKilde vaerdi={kilde} onChange={setKilde} placeholder="Kilde (fx DAA 1939 s.97)"
+                style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>
             <div onClick={() => { void marker(); }} aria-disabled={!klar} style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: T.bordeaux, borderRadius: 7, padding: '7px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>{mk ? 'Opdatér' : 'Markér'}</div>
             {mk && <div onClick={fjern} style={{ fontSize: 13, fontWeight: 600, color: T.danger, border: '1px solid rgba(138,43,43,.3)', borderRadius: 7, padding: '6px 12px', cursor: 'pointer' }}>Fjern</div>}
