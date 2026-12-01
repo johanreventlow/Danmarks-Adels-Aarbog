@@ -45,8 +45,8 @@ en ny kørsel kan bygge videre.
 **Mål**
 
 1. Alle 73 personer i s. 370-384 er gennem kæden oprettet, eller har fået en udtrykkelig afgørelse om ikke at blive
-   det. Det er de 68 nummererede poster og de 5 unummererede efter VI-43. Det samme gælder hver ægtefælle i et »Gift
-   med«.
+   det. Det er de 68 nummererede poster og de 5 unummererede efter VI-43. De 5 oprettes som slægtsmedlemmer uden plads
+   i stamtavlen (§5.5). Det samme gælder hver ægtefælle i et »Gift med«.
 2. Fuld paritet med Reventlows kategorier (decisions pkt. 10): navn, tilnavn, titel, fødenavn, fødsel, død, dåb,
    begravelse, dødsårsag, ægteskaber (inkl. skilsmisse og ægteskabsnummer), forældre og børn, køn, embeder og erhverv,
    dekorationer, adling, klosterindgang, floruit, godser og steder, linje, slægtled og nummer, adelsnavn, narrativ,
@@ -72,7 +72,11 @@ en ny kørsel kan bygge videre.
   på eksisterende, fx en Reventlow som partner i en ny vielsesfamilie eller en henvisning.
 - En ny loader i forklædning, dvs. direkte INSERTs uden om writerne, autorisationen og skrivelisten.
 - Permanente overflader (funktioner, tabeller, scripts, CI-jobs) med slægts- eller udgavenavn.
-- Noget bliver synligt for læsere før den samlede publicering.
+- Persondata (personer, fakta, familiemedlemmer, narrativer) eller noget i appen bliver synligt for læsere før den
+  samlede publicering. Strukturrækkerne (slægt, linjer, skema, nye godser, steder og organisationer, tomme familier)
+  kan læses via API'et fra prod-skrivningen. `db-rls.sql` giver dem `USING (true)`, og `entitet_offentlig` gør deres
+  fakta offentlige. **Mit valg:** det accepteres, fordi vinduet er kort (publiceringen følger samme dag, §6.5 L5), og
+  fordi rækkerne ikke afslører mere end den trykte bog. Nye RLS-gates bygges ikke.
 - Ukendte godsnavne oprettes automatisk, så #471's 179 dubletter gentager sig.
 - En fortrydelse, der efterlader halve personer, som `red_reverse_reimport` gør i dag (bilag B §3.2).
 
@@ -167,6 +171,18 @@ skrives til prod **én gang**, når hele vejen er grøn.
 data i prod giver næsten intet at se (anon og preview ser dem ikke). Fejl ville kræve en fortrydelse i prod i stedet
 for en ny kørsel på kopien.
 
+### 5.5 Henvisninger og unummererede: projektejerens valg (efter byggertjekket)
+
+- **De 19 henvisninger til Reventlow forbliver tekst.** De er medvirkende i dokumenter (»vidne ved ridderen Hartwich
+  von Reventlows salg«, »medlover for Hinrich von Reventlow«), ikke slægtskab og ikke samme person. `henviser_til`
+  (#541) betyder »samme person på to poster« og kræver samme `samme_som`-komponent (`POSTMARKERING_KOMPONENT`).
+  Henvisningerne står ordret i biografien, som Reventlow-biografiernes 16 omtaler af Walstorp og Muggele gør den anden
+  vej. Fravalgt: et klikbart link med en ny relationsrolle. Det er ny funktionalitet, som Reventlow ikke har, og det
+  kan blive en senere formidlingsopgave for begge veje (backlog).
+- **De 5 unummererede efter VI-43 oprettes som medlemmer af slægten uden plads i stamtavlen.** Bogen: »Endvidere
+  forekommer følgende medlemmer af slægten«. Det kræver en lille, generel udvidelse, »medlem uden koordinat« (S5).
+  Samme behov kommer igen ved næste slægt og ved 1939's oversigtslinjer. Fravalgt: at udskyde dem med en disposition.
+
 ## 6. Design
 
 ### 6.1 Importen som enhed
@@ -204,8 +220,10 @@ import, fordi de står i samme bog, i samme tekstudgave og på sammenhængende s
 **Fortrydelsen** er én auditeret handling for hele importen. Den kræver en preview-sha af skrivelisten og
 autoriseres som de øvrige writere.
 1. **Forudsætning:**
-   - Importen er ikke offentlig, dvs. aldrig publiceret eller skjult igen (§6.5).
+   - Importen er ikke offentlig, dvs. aldrig publiceret eller skjult igen (S11).
    - Ingen åben batch.
+   - S12's formidling er fjernet ad sine egne veje: hændelser for importens narrativer og billedkoblinger via
+     fortryd af deres change_sets. Den skrives efter publiceringen og står ikke på skrivelisten (S12).
    - Ingen række *uden for* skrivelisten peger på en række *i* den, fx en redaktionel rettelse på en skjult person.
      Findes en, stopper fortrydelsen med en liste til manuel disposition (målarkitekturen: »stopper systemet med en
      eksplicit recovery- eller manuel dispositionsopgave«).
@@ -276,8 +294,9 @@ anon-læser i dag viser `inactive`.
   - noterne s. 400-401.
 - **Records:**
   - kun stamtavlesiderne giver `person_post`-records (`VI-1` … `VIII-15`);
-  - de 5 unummererede efter VI-43 får hver deres record (**mit valg:** `VI-43-e1` … `VI-43-e5`, »endvidere
-    forekommer«) med en markering for, at bogen ikke nummererer dem;
+  - de 5 unummererede efter VI-43 får hver deres record efter den eksisterende konvention for poster uden bognøgle
+    (`record-<uuid>`, så nøglen ikke vises som citatetiket). De markeres som »endvidere forekommer«, fordi bogen ikke
+    nummererer dem;
   - billedteksterne på s. 379-380 er ikke poster;
   - de øvrige sider bliver tekst-occurrences, som S10 binder.
 - **Segmenteringsprofil i `segment.py`** (bilag C §2.4):
@@ -311,6 +330,10 @@ anon-læser i dag viser `inactive`.
   placements, afgrænset til importens records (`PLC_PRE_FASE`, `:201-205`).
 - Søsterscripts med samme mønster gennemgås: `etiket_ceremoni.sql:163`, `placement_eksport.sql:34`,
   `record_persona_ceremoni.sql:210`.
+- **Afgrænset til importen og på skrivelisten.** I dag skriver ceremonien nye ledger-versioner for alle personer med
+  eksternt id i kilden og revaliderer kildens publicerede biografier. For importen må den kun skrive for importens
+  records. Det, den skriver, kommer på skrivelisten. Den gøres derfor til en batch-writer under importen (L1), ikke
+  kun til et generaliseret psql-script. **Mit valg.** Kun sådan kan §10.3 og §10.4 bevises.
 - **Krav:** en tør kørsel på kilde 1 med Reventlow alene giver samme resultat som i dag.
 - Header-profil for r2 (slægtled, linje og nummer).
 - `kuld`-romertal (»Fjerde slægtled, I, nr. 9-11«) skal skelnes fra linjeromertal.
@@ -328,6 +351,11 @@ persona-placement, identitet (`person_create`) og narrativ-draft. Personen er `s
 - **Navn gennem S7's fakta-writer, ikke gennem navnefuldførelsen.** Cutover-kravet om præcis ét `name_completion`-barn
   (`red_activate_reimport_batch`, `:6052ff`) erstattes for importen af S11's aktivering. **Mit valg:** én fælles vej
   for alle fakta, så navn ikke er en særgren.
+- **Medlem uden koordinat** (projektejerens valg, §5.5): de 5 unummererede efter VI-43 oprettes med en
+  placement-rolle (arbejdsnavn `unplaced_member`). Den giver slægtsmedlemskab, men ingen linje, slægtled eller nummer,
+  og ingen persona-placement i stamtavlen. `person_create` accepterer rollen, når record-placementen er accepteret og
+  bærer kun slægt og eventuel linje. Spærringen `PLC_PRE_UNIK` (højst én unummereret pr. gruppe) gælder ikke for
+  rollen. Læseren ser dem under slægten, ikke i stamtræet. Generel; ingen literaler.
 - **VI-22 »NN«** er en nummereret, navnløs person. Den oprettes med navnet ordret som bogen skriver det. »Gift med
   NN« (12 i VI, 4 i VIII) skaber derimod ingen person (S6).
 
@@ -368,8 +396,10 @@ citat, og `conclusion`.
   og »Børn:«-listen med `kuld` samt `relation.child`/`relation.parent`.
 - Den opretter vielsesfamilier ud fra `relation.marriage` med ægteskabsnummer (`relation_marriage_ordinals`).
 - Familier kan pege på eksisterende Reventlow-personer. Medlemsrækken er ny, og Reventlow-personen ændres ikke.
-- **Medlemskab:** den eksisterende `red_promote_placement_memberships` (generel pr. kilde, produktionsverificeret). Den
-  skal kunne afgrænses til importens placements.
+- **Medlemskab:** den eksisterende `red_promote_placement_memberships` (generel pr. kilde, produktionsverificeret)
+  skriver i dag under eget `change_set` med `ON CONFLICT DO UPDATE` for hele kilden. For importen gøres den til en
+  batch-writer, der kun indsætter for importens placements og fører skrivelisten (som S4). Medlemmer uden koordinat
+  (S5) får kun `person_slaegt_membership`.
 
 **S9 — Godser, steder og organisationer.** En ny writer (arbejdsnavn `lookup_resolve`) følger #471-tjeklisten
 (`ny-udgave-erfaringer.md` »Krav til næste import«):
@@ -388,8 +418,12 @@ citat, og `conclusion`.
   `SLAEGT_SUBJEKT_ID=1`-sentinellen i Redaktionen og `fetchAbout` gøres slægtsbevidst (bilag D pkt. 4).
 - **Noterne s. 400-401 står pr. postnummer.** Bygherren afgør, om de bindes som note på personens narrativ eller som
   kildeoccurrences. Begge er inden for rammen.
-- **Henvisninger:** de 19 henvisninger til 12 Reventlow-personer (bilag C §3.1) bliver `henviser_til`-relationer fra
-  den nye person til Reventlow-personen. Relationstypen og writeren fra #541 skal være i main først, ellers venter S10.
+- **Henvisninger til Reventlow forbliver tekst** (projektejerens valg, §5.5). De 19 henvisninger til 12
+  Reventlow-personer (bilag C §3.1) står ordret i narrativet og bliver ingen relation.
+- **Henvisningsposter inden for de nye slægter:** er en post en henvisning til *samme* person på en anden post (»se nr.
+  N«), skriver importen `henviser_til` og `samme_som` til hovedopslaget i stedet for en ny, ukoblet person. Det er
+  #541's rodårsagsregel (decisions 2026-12-01, henvisnings- og fejlposter), og koden er i main. Antallet i s. 370-384
+  måles i S1; det kan være 0.
 - **De 16 omtaler af Walstorp/Muggele i Reventlow-narrativer** (E11) kobles ikke automatisk. De listes i
   gennemsynet.
 - **Tryk-afvigelserne registreres** som kendte afvigelser uden at ændre Reventlow-data: s. 97 »VI nr. 9«, s. 122
@@ -408,7 +442,10 @@ citat, og `conclusion`.
 3. **Skjul igen:** modstykket sætter `staged=true` og `slaegt.status='inactive'` og fortryder narrativ-publiceringen
    ad den dedikerede vej. Først derefter er fortrydelsen i §6.2 tilladt.
 
-**S12 — Formidling (efter publicering).**
+**S12 — Formidling (efter publicering).** **Mit valg:** S12 er et selvstændigt skridt efter publiceringen. Det har
+sine egne fortrydelser og står ikke på importens skriveliste. Hændelser afledes af publicerede narrativer, og billederne
+skrives med `change_set` pr. billede, som Redaktionen kan fortryde. Skal importen fortrydes, fjernes S12 først (§6.2).
+Begge prøves på kopien før L5 (§6.5) med en midlertidig publicering dér.
 - **Hændelser (E1):** `/daa-haendelser` kører på importens nye narrativer. Det skal efterprøves, at
   `load_haendelser.R` kan merge et delsæt uden at røre Reventlows markeringer. Det er kun påstået i SKILL.md.
 - **Billeder (E2):** `billeder_2018_20.py` og `R/billeder-2018-20-load.R` generaliseres:
@@ -418,6 +455,8 @@ citat, og `conclusion`.
   - personkobling via placement i stedet for `person_external_id (linje, nr)`.
   - Kandidater: segl s. 54 (VI-4, VIII-2), medaljen s. 379 og gravpladen s. 380. Det navngivne værktøj omdøbes eller
     erstattes, fordi permanente overflader ikke må have udgavenavn.
+  - De tre billeder, der allerede ligger skjult i prod (VI,4; VIII,2; VI,39; forundersøgelsen §2.3), genbruges. Der
+    kobles til de eksisterende `media`-rækker; der oprettes ikke nye.
 - Floruit- og visningscachen kører selv.
 
 **S13 — App.** Bilag D's syv punkter under »Skal ændres«:
@@ -458,7 +497,7 @@ er en plan og en eller flere PR'er. Hver har sit færdigbevis **på en frisk pro
 | L2 Fakta | S7 (alle ikke-strukturelle kategorier) | Hver accepteret fortolkning er promoveret eller har en navngiven grund |
 | L3 Godser og embeder | S9 + strukturelle promotioner | Redaktørkøen er tom og afgjort; ingen nye dubletter |
 | L4 Formidling og app | S10, S12, S13, samlet gennemsyn | Gennemsynet er godkendt (hash); appen viser hver slægt for sig |
-| L5 Prod | Én dataceremoni og publicering | §10 |
+| L5 Prod | Én dataceremoni og publicering; derefter S12 (hændelser, billeder) som eget skridt | §10 |
 
 **DDL undervejs.** Hver leverances DDL går til prod med den sædvanlige ceremoni og generalprøve, før dens PR
 merges (memory: merge før prod-DDL lægger siden ned).
@@ -466,9 +505,11 @@ merges (memory: merge før prod-DDL lægger siden ned).
 **Andre sessioner.** Når L0 når sin første DDL-generalprøve, får de øvrige sessioner besked (decisions pkt. 9).
 Igangværende DB-arbejde (#541, #389/#566, #422's måling) skal være afsluttet forinden.
 
-**Data på kopien.** Hver leverance køres på en ny restore af prods seneste dump. Kortene afgøres der. Afgørelserne
-gemmes som hash-bundne filer **i repoet**, hvis de ikke rummer persondata om levende. Her er alle døde og teksten
-publiceret, så de kan ligge i repoet. Ellers lægges de under `work_2018_saerudgave/`.
+**Data på kopien.** Hver leverance køres på en ny restore af prods seneste dump. Kortene afgøres der.
+- Kort og afgørelsesfiler med bogens tekst lægges i den gitignorerede arbejdsmappe (`work_2018_saerudgave/`), ikke i
+  repoet. Repoet er offentligt, og bogen er ophavsretligt beskyttet; at teksten er publiceret, giver ikke ret til at
+  genudgive den.
+- Kun hashes, tal og værktøjet kommer i repoet. **Mit valg.**
 
 **L5, den ene dataceremoni:**
 1. Dump med `age`-kopi.
@@ -506,7 +547,7 @@ genbruges ikke stiltiende (målarkitekturen, »Genkørsel, stale beslutninger«)
 
 | Område | Ændring |
 |---|---|
-| `schema.sql`, `db-migrations.sql`, `db-verify.sql`, `db-rls.sql` | Import-enhed og skriveliste; writerne `structure_create`, `fact_create`, `family_create` og `lookup_resolve`; udvidelse af `person_create` og `relation_person_create`; aktivering, skjul igen og fortrydelse; nye promotionsregler og prædikater som data; profilseeds. Nye `red_*` på de **tre lister** (memory). Ingen nye anon-grants forventes |
+| `schema.sql`, `db-migrations.sql`, `db-verify.sql`, `db-rls.sql` | Import-enhed og skriveliste; writerne `structure_create`, `fact_create`, `family_create` og `lookup_resolve`; udvidelse af `person_create` (inkl. `unplaced_member`) og `relation_person_create`; placement og medlemskab som importafgrænsede batch-writere; aktivering, skjul igen og fortrydelse; nye promotionsregler og prædikater. Reglerne er data, men CHECK'en på `interpretation_promotion_rule` låser i dag faktatyper og modes, så nye kategorier kræver også DDL; profilseeds. Nye `red_*` på de **tre lister** (memory). Ingen nye anon-grants forventes |
 | `.claude/skills/daa-extract/` | `segment.py`-profil, klausul-, fortolknings- og header-profiler, generel manifestbygger, tør-segmenteringstest |
 | `X/scripts/placement_ceremoni.sql` + søsterscripts | (slægt, kilde)-nøgle og import-afgrænsning |
 | `tools/` / `R/` | Generaliserede billeder; hændelser på delsæt; kortbyggere for de fire korttyper; gennemsynsside |
@@ -523,7 +564,8 @@ genbruges ikke stiltiende (målarkitekturen, »Genkørsel, stale beslutninger«)
   fortolkningens version.
 - **Læsertid.** Flere personer i fælles læsere (`public_person_facts`, koordinat-RPC, biografilæser) måles som anon før
   og efter L5.
-- **#541's kode er ikke i main** (draft-PR #563). S10's henvisninger venter på den.
+- **Placement-ceremonien og medlemskabspromotionen skal skrives om som batch-writere** (S4, S8). Det er større end
+  »generalisering« og hører til L1's risiko. De produktionsverificerede veje for Reventlow må ikke ændre adfærd.
 
 ## 9. Hvad den samlede vej erstatter
 
@@ -545,18 +587,25 @@ genbruges ikke stiltiende (målarkitekturen, »Genkørsel, stale beslutninger«)
 
 1. **I prod og publiceret:**
    - Alle 73 personer, og hver ægtefælle, er oprettet eller har en udtrykkelig disposition.
-   - De er synlige for anon med kildehenvisning (B11) og har linje, slægtled og nummer.
+   - De er synlige for anon med kildehenvisning (B11). De 68 nummererede har linje, slægtled og nummer; de 5
+     unummererede har slægtsmedlemskab uden koordinat.
    - Kategorierne i mål 2 er dækket, hvor bogen har dem.
 2. **Uden loader:**
    - Hver kanonisk række for importen står på skrivelisten og kan spores til batch, fortolkning og record.
    - 0 rækker er skrevet uden om.
-3. **Reventlow uberørt:** state-sha over Reventlows kanoniske rækker før og efter er ens. Undtaget er dokumenterede, nye
-   rækker, der peger ind (familiemedlemmer og henvisninger), plus visningscachen.
+3. **Reventlow uberørt:** state-sha før og efter er ens over Reventlows kanoniske rækker *og* over Reventlows
+   evidens-, ledger- og publiceringstilstand (placement-ledger, medlemskaber, narrativ-publicering). Undtaget er
+   dokumenterede, nye rækker, der peger ind (familiemedlemmer), plus visningscachen.
 4. **Fortrydelse bevist:**
-   - På en kopi af prod efter L5 giver skjul igen → fortryd den kanoniske state-sha fra før L5.
+   - På en kopi af prod efter L5 og S12 giver fjern S12 → skjul igen → fortryd den kanoniske state-sha fra før L5.
    - En genkørsel derefter genbruger personas og aktuelle afgørelser uden remint.
 5. **App:** en Walstorp-person viser »von Walstorp« og ikke »Reventlow« i etiket, brødkrumme og slægtsnavn. Forside,
-   register og startkæde er pr. slægt. Slægtskabssøgningen mellem en Walstorp og en Reventlow svarer som forventet.
+   register og startkæde er pr. slægt.
+   - Slægtskabssøgningen giver for et målt par uden forbindelse i data (en Walstorp og en Reventlow) »Aarbogen viser
+     ingen forbindelse«.
+   - For et par, der hænger sammen via et ingift ægteskab i data (findes et, måles det på kopien i L1), giver den den
+     forbindelse.
+   - De forventede svar fastlægges på kopien før L5 og står i færdigbeviset.
 6. **Læsertid** som anon er under 3 s på de målte læsere.
 7. **Gentagelighed:** `ny-udgave-erfaringer.md` har et 7b-afsnit (målt, profil, ny fælles kode, erfaring, tid og
    ceremonier). En tjekliste »ny slægt« nævner kun profiler, vokabular og afgørelser.
@@ -564,17 +613,23 @@ genbruges ikke stiltiende (målarkitekturen, »Genkørsel, stale beslutninger«)
 ## 11. Mine valg (til projektejerens tjek)
 
 1. Forløbet i §5.1 (givet af koden).
-2. `slaegt.status='inactive'` indtil publicering, derefter `historical` (S0).
-3. Record-nøgler `VI-43-e1` … `e5` for de 5 unummererede (S1).
+2. `slaegt.status='inactive'` indtil publicering, derefter `historical` (S0). Strukturrækker kan læses via API'et i
+   det korte vindue mellem skrivning og publicering (anti-mål, §2).
+3. De 5 unummererede får nøgler efter den eksisterende `record-<uuid>`-konvention (S1).
 4. Navn som almindeligt faktum gennem `fact_create`; cutover via navnefuldførelse erstattes af S11-aktiveringen (S5).
 5. Dødsgrundlag: kildebundet år ≤ profilens grænse (default 1906) pr. person (S5).
 6. VI-22 oprettes med navnet »NN« ordret; »Gift med NN« skaber ingen person (S5/S6).
 7. Vielsesfamilier oprettes af `family_create`, ikke af `relation_person_create` (S6).
 8. »Ny person« for en ægtefælle uden kandidat afgøres af en navngiven regel, ikke pr. kort (S6, inden for valg 5.3).
 9. Walstorp og Muggele er én import (§6.1).
-10. Afgørelsesfiler i repoet, fordi alle er døde og teksten er publiceret (§6.5).
+10. Kort og afgørelsesfiler med bogens tekst ligger i den gitignorerede arbejdsmappe; kun hashes og værktøj i repoet
+    (§6.5).
 11. Importens egne påstande må slettes ved fortrydelse før publicering (§6.2 pkt. 2). Det kræver en decisions-linje
     som undtagelse fra invariant 1.
+12. Placement-ceremonien og medlemskabspromotionen skrives om som importafgrænsede batch-writere (S4, S8).
+13. S12 (hændelser, billeder) er et eget skridt efter publiceringen med egne fortrydelser; de tre skjulte billeder
+    genbruges (S12).
+14. Forventede svar i slægtskabssøgningen fastlægges på kopien (§10.5).
 
 ## 12. Overladt til bygherren
 
