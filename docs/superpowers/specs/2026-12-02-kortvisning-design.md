@@ -6,8 +6,9 @@ markeret (PE); designerens egne valg er markeret (D) og kan rettes.
 ## Hvorfor
 
 Kortet på personsiden, godssiderne og »Slægtens kort« kører i dag på MapLibre med `demotiles.maplibre.org` — en
-demostil uden detaljer, der ikke ligner DAA. Review 37 C12 udskød skiftet til »PMTiles før lancering«
-(`docs/reviews/37-…`, memory helhedsreview-37). Samtidig er kortet næsten tomt: prod 2026-12-01 har **3 af 886 steder**
+demostil uden detaljer, der ikke ligner DAA. Review 37 noterede det som C12
+(`docs/reviews/37-helhedsreview-kodebase-2026-11-19.md:174`); i #397 blev C12 udskudt med begrundelsen »PMTiles før
+lancering« (projektejerens valg 27/11). Samtidig er kortet næsten tomt: prod 2026-12-01 har **3 af 886 steder**
 og **1 af 450 godser** med koordinater; 135 fakta kan vises, og 130 af dem er København.
 
 PE vil have kortet til at være **en vej ind i data**: læseren skal kunne se **slægtens geografiske udbredelse og hvordan
@@ -54,7 +55,11 @@ den flytter sig over tid** (formål A). Kortet skal have DAA's grafiske udtryk m
   - skov som **tætte små træer** (mønster) fra zoom 7;
   - regions- og landenavne i spærrede versaler, bynavne og vandnavne i skråskrift (serif);
   - **kartouche** (»Danmarks Adels Aarbog · Slægtens Kort · over Steder og Herregaarde«), **kompasrose**, **målestok**;
-  - **gods** = bordeaux prik med guldvimpel (PE; skjoldet var nr. 2); **kirke** = cirkel med kors (vises fra zoom ~7,5);
+  - **gods** = bordeaux prik med guldvimpel (PE; skjoldet var nr. 2). **Kirketegnet** (cirkel med kors) fra
+    prøverne udskydes (D): vi har ingen kirkedata (`place.type` er NULL), og OSM's kirker er moderne POI'er;
+  - **nærbillede** (runde 6, Svendborg zoom 11-14): byer som en svagt mørkere, blækindrammet flade fra zoom 10;
+    kommune-/regionsgrænser fjernet (kun landegrænsen); søomrids kun om søer (`kind_detail` lake/reservoir/pond) —
+    ellers tegnes havbugters kunstige polygonkanter som lige streger over vandet. Færgeruter bør skjules (D);
   - **livsbegivenheder i blæk med slægtstegn:** fødsel/dåb ✱, vielse ⚭, død †, begravelse/bisættelse † over en
     gravhøj; **ring** = flere slags på samme sted; **tal** ved stedet; nabosteder samles i en **talcirkel** ved udzoom.
 - **Lagvælger** pr. begivenhedstype + godser (PE). Småjusteringer af stilen undervejs er forventet (PE).
@@ -80,7 +85,7 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
   `@protomaps/basemaps` (`layers(...)` + DAA-flavor) og efterbehandler lagene som i prøverne (fjern-liste, vandlinjer,
   kyst, skovmønster, skrifter, filter på `landuse_park`). Farver fra `packages/theme`. Ét kald som
   `daaKortStil({ fliseKilde, glyphs, variant: 'fuld' | 'mini' })`.
-- **Signaturer** (gods, kirke, ✱, ⚭, †, grav, ring, træ) som filer (SVG → sprite eller `addImage`) i pakken. v1 må
+- **Signaturer** (gods, ✱, ⚭, †, grav, ring, træ) som filer (SVG → sprite eller `addImage`) i pakken. v1 må
   genbruge tegningerne fra prøverne; de kan senere skiftes til tegnede signaturer uden andre ændringer (D).
 - **Skrift** (D): kortskrift-filer (glyph-PBF) bygges af DAA's egen serif (Cormorant/EB Garamond) med
   `maplibre/font-maker` og serveres fra samme domæne (`web/public/…`) — ingen ny ekstern kilde. Prøverne brugte Libre
@@ -89,7 +94,10 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
   beskyttes af nøglens domæneliste). Kræver en Protomaps-konto (PE opretter).
 - **Web:** `web/src/components/GeoMap.tsx` skifter `DEMO_STYLE` ud. Kartouche, kompasrose og målestok kun på det store
   kort (»Slægtens kort«, lysboksen); minikortet på person-/godssiden får stilen uden pynt (D).
-- **Mobil:** `mobile/src/components/GeoMap.tsx` (WebView) bruger samme stil (stil-JSON bages ind i HTML'en som i dag).
+- **Mobil:** `mobile/src/components/GeoMap.tsx` (WebView) bruger i dag demostilens **URL**; den skifter til at få
+  stil-JSON'en fra pakken bagt ind i HTML'en (som punkterne bages ind i dag). WebView'et har ingen web-origin, så
+  skrift og signaturer hentes med **absolut URL fra prod-domænet** med CORS-header for netop de stier i
+  `web/vercel.json` (D; mobilen er dev-only, så afhængigheden af Vercel er acceptabel).
 - **CSP** (`web/vercel.json`): `api.protomaps.com` i `connect-src`; ingen andre nye kilder. `demotiles.maplibre.org`
   fjernes, når intet længere bruger den.
 - **Kildeangivelse:** »© OpenStreetMap · Protomaps« synlig.
@@ -99,12 +107,18 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
 
 - **Kilde:** `tng_places` (6.788 rækker: fritekst-hierarki `place`, `latitude`/`longitude`, `placelevel`) — besluttet
   2026-07-03 (memory tng-backlog-prioritering). DIGDAG fravalgt.
-- **Kobling:** TNG-stednavn ↔ `place.navn` (886 rækker; `place.type` er NULL på alle, så kobling er tvetydig). Et
-  script laver et **interaktivt afgørelsesark** (valg i arket, filter, gem/eksport — jf. memory
-  afgoerelsesark-skal-vaere-interaktivt) med sikre, tvivlsomme og umatchede; PE godkender; arket hash-bindes.
-- **Skrivning:** `place.lat/lon` (og evt. `type`) som **arbejdsværdi** med journal i et ændringssæt, der kan fortrydes —
-  ikke som påstand (D): koordinater er ikke et udsagn om en person, og `place` er ikke evidenslag i dag. TNG noteres som
-  proveniens i ændringssættet.
+- **Data:** `jr_tng_reventlow.sql` (gitignoreret MySQL-dump i repo-roden, samme som `R/tng-qa`).
+- **Udbyg `R/geo-enrich/` — byg ikke nyt (D).** Den findes som udkast og gør allerede koblingen: læser `tng_places`,
+  sorterer i auto/review/none (`data/geo-crosswalk.csv`), styrker med personbelæg (`04-person-corroboration.R`) og har
+  tests (`tests/testthat/test-geo-enrich.R`). Matcher og tests beholdes; to ting skiftes ud:
+  - **Gennemgangen:** CSV'en bliver et **interaktivt afgørelsesark** (valg i arket, filter, gem/eksport — jf. memory
+    afgoerelsesark-skal-vaere-interaktivt); PE godkender; arket hash-bindes.
+  - **Skrivevejen:** `--apply`'s rå `UPDATE place … WHERE lat IS NULL` erstattes af en skrivning i et **ændringssæt,
+    der kan fortrydes**, med TNG som proveniens.
+- **Nominatim-fallbacken** (`03-geocode.R`) bruges ikke i denne omgang (D): koordinater kommer kun fra TNG, så
+  proveniensen er én kilde. Steder uden TNG-match står som umatchede i arket.
+- **Skrivning:** `place.lat/lon` som **arbejdsværdi** — ikke som påstand (D): koordinater er ikke et udsagn om en
+  person, og `place` er ikke evidenslag i dag. `place.type` udfyldes ikke nu (kirketegnet er udskudt).
 - **Godser:** 450 godser peger via `estate.sted_id` på `place`. Byggeren måler, hvor mange der har `sted_id`; godser
   uden sted er en del af koblingen (TNG har ofte gårde som steder).
 
@@ -114,14 +128,24 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
   `start_*`/`end_*` er tomme på alle. Fase 2 (#471) udskød bevidst strukturerede perioder til »en egentlig
   periode-parser« — det er dette spor.
 - **Mønster:** som #409's `datolaesning-v1`: en **læsning af teksten** — ingen fortolkning — journalført i
-  ændringssæt, der kan fortrydes; projektionen (`relation.start_*`/`end_*`) følger konklusionen (invariant 4).
+  ændringssæt, der kan fortrydes.
+- **Stående læsning, ikke et engangsbillede (D).** I dag skriver intet `relation.start_*`/`end_*`, og
+  `red_ret_ejerforhold` rører dem bevidst ikke (»kun tekst«). En engangskørsel ville blive forældet ved næste rettelse.
+  Derfor: periode-læseren bliver **én databasefunktion**, som både engangskørslen over de 531 og skrivevejene
+  (`red_ret_ejerforhold`, ejer-writeren og andre, der sætter `periode_raw` på et ejerforhold) kalder, så de
+  strukturerede felter altid følger teksten (invariant 4). Det koster DDL i skrivevejene og en generalprøve mere.
 - **Kun læsning, ikke udledning** (som #409): »1865-†« bliver start 1865 og slut `until_event`; slutåret udledes ved
   visning fra ejerens dødsår i `@daa/core` (som `relativeDates.ts`). »1728« forbliver et enkelt årstal (fase 2's regel)
   og tæller i vinduet som »ejet i 1728«.
 - **Byggeren afgør** (kræver linje i `docs/decisions.md`): hvordan en periode med start og slut udtrykkes på
   påstanden (`assertion` har ét `date_min/date_max` + `date_qualifier`) og projiceres til relationens fire felter.
-- **Begivenheders årstal:** `buildGeo` sætter i dag kun år på fødsel og død (fra `person.born/died`). Alle typer —
-  dåb, vielse, begravelse, bisættelse — skal have år fra faktummets læste dato (efter #409 er langt flere udfyldt).
+- **Begivenheders årstal:** `buildGeo` sætter i dag år på fødsel og død (fra `person.born/died`) og vielse (fra
+  `union.year`); dåb, begravelse og bisættelse har `null`. Alle typer skal have år fra faktummets læste dato (efter
+  #409 er langt flere udfyldt).
+- **Læsevej for datoerne (D):** klienten læser i forvejen `fact`; datoerne hentes via de eksisterende anon-læsninger
+  (`fact` → `conclusion` → valgt `assertion`), ikke en ny RPC (`public_person_facts` har loft på 20 id'er og dækker kun
+  personfakta). Byggeren måler mod anon-loftet på 3 s; går det over, bliver det en ny afgrænset RPC efter CLAUDE.md's
+  regler. Ved `omstridt` konklusion bruges den valgte påstands dato, og punktet markeres usikkert (invariant 7).
 
 ### Spor 4 — Slægtens kort som indgang
 
@@ -171,5 +195,6 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
 
 ## Åbne punkter til projektejeren
 
-- **Hvor ligger TNG-dataene** (dump, database, eksport)? Sessionen kan ikke læse TNG-filerne.
-- **Protomaps-konto og nøgle** oprettes af projektejeren.
+- **Udaterede godser og begivenheder i et periodevindue** (251 af 782 ejerforhold uden periode; mange fakta uden
+  dato). `filterByYearRange` dropper i dag punkter uden år, så snart en grænse er sat. *Afventer PE.*
+- **Protomaps-konto og nøgle** oprettes af projektejeren (før spor 1).
