@@ -15,6 +15,7 @@ import {
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
+  fetchHoererUnder, sorterHoererUnder, type HoererUnder,
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
@@ -361,6 +362,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     fetchForaeldreKonfliktAntal().then((n) => { if (alive) setKonfliktAntal(n); }).catch(() => { if (alive) setKonfliktAntal(null); });
     return () => { alive = false; };
   }, [role, entity]);
+  // #554 trin 1: hører_under-koblinger for det valgte majorat (gårdene) eller den valgte gård (majoraterne).
+  // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
+  const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
+  useEffect(() => {
+    setHoererUnder(undefined);
+    if ((entity !== 'majorat' && entity !== 'estate') || !recordId) return;
+    let alive = true;
+    fetchHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard', recordId)
+      .then((rows) => { if (alive) setHoererUnder(rows); })
+      .catch(() => { if (alive) setHoererUnder('fejl'); });
+    return () => { alive = false; };
+  }, [entity, recordId]);
   const sc = (k: string, fb = '') => (scratch[k] !== undefined ? scratch[k] : fb);
   const setSc = (k: string, v: string) => setScratch((s) => ({ ...s, [k]: v }));
   const refreshMediaBibliotek = useCallback(() => {
@@ -2557,6 +2570,41 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     );
   }
 
+  // #554 trin 1: et majorats gårde over tid — eller, på et gods, de majorater det har hørt under.
+  // Kun visning; koblingerne rettes endnu uden for redaktionen (trin 2).
+  function renderHoererUnder(side: 'majorat' | 'gaard') {
+    const rows = hoererUnder;
+    // På et gods vises afsnittet kun, når der er noget at vise (et gods uden majorat er det normale).
+    if (side === 'gaard' && Array.isArray(rows) && rows.length === 0) return null;
+    const modpart = (r: HoererUnder) => (side === 'majorat'
+      ? { id: r.gaardId, navn: r.gaardNavn, entity: 'estate' } : { id: r.majoratId, navn: r.majoratNavn, entity: 'majorat' });
+    const kildeTekst = (r: HoererUnder) => r.kilder.map((k) => {
+      const s = sources.find((x) => x.id === k.sourceId);
+      return s ? (s.udgave || s.titel || `Kilde ${s.id}`) : (k.citat || null);
+    }).filter(Boolean).join(' · ');
+    return (
+      <>
+        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde under majoratet' : 'Hører under majorat'}</div>
+        <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '10px 15px' }}>
+          {rows === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter…</div>
+            : rows === 'fejl' ? <div style={{ fontSize: 13.5, color: T.danger }}>Kunne ikke hente koblingerne. (Det betyder ikke, at der ingen er.)</div>
+            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde er registreret under dette majorat.</div>
+            : sorterHoererUnder(rows, (r) => modpart(r).navn).map((r) => {
+              const m = modpart(r);
+              const kilde = kildeTekst(r);
+              return (
+                <div key={r.relationId} style={{ display: 'flex', alignItems: 'baseline', gap: 12, padding: '7px 0', borderTop: `1px solid ${T.line}` }}>
+                  <span style={{ fontFamily: T.mono, fontSize: 12, color: T.inkSecondary, minWidth: 82 }}>{r.periode || 'periode ukendt'}</span>
+                  <Link href={redaktionPath(m.entity, m.id)} onNavigate={() => openRecord(m.entity, m.id)} style={{ flex: 1, fontSize: 14.5, fontWeight: 600, color: T.bordeaux }}>{m.navn}</Link>
+                  {kilde && <span style={{ fontSize: 12, color: T.inkMuted }}>{kilde}</span>}
+                </div>
+              );
+            })}
+        </div>
+      </>
+    );
+  }
+
   function renderGenericEditor() {
     const ent = ENTITIES.find((e) => e.key === entity);
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
@@ -2589,6 +2637,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           {ent?.label ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
           redaktionen{HAR_OBJEKT_MATERIALE.has(entity) ? '; billeder kan dog tilføjes og fjernes nedenfor' : ''}.
         </div>
+        {(entity === 'majorat' || entity === 'estate') && renderHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard')}
         {/* Objekt-foto (Slice 0h): kun estate/arms har et materiale-galleri — øvrige generiske
             entiteter (kilder, organisationer, …) har endnu intet naturligt sted at hænge det op. */}
         {HAR_OBJEKT_MATERIALE.has(entity)
