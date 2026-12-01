@@ -312,10 +312,32 @@ BEGIN
     RAISE EXCEPTION 'HENVISNINGSPOSTER_T8: fortryd efterlod %', pg_temp.hp_evidens(v_r);
   END IF;
   -- Efter fortryd kan A igen markeres (ingen rest blokerer).
-  IF (SELECT id FROM pg_temp.hp_marker(pg_temp.hp('A'), pg_temp.hp('B'), 'henviser_til', pg_temp.hp('U1'), '__hp_A, se IV.__')) IS NULL THEN
+  SELECT id INTO v_r FROM pg_temp.hp_marker(pg_temp.hp('A'), pg_temp.hp('B'), 'henviser_til', pg_temp.hp('U1'), '__hp_A, se IV.__');
+  IF v_r IS NULL THEN
     RAISE EXCEPTION 'HENVISNINGSPOSTER_T8: A → B kunne ikke skrives igen efter fortryd';
   END IF;
+  INSERT INTO pg_temp.hp_id VALUES ('R_AB2', v_r);
 END $t8$;
+
+-- ---------- 8b. En markering fjernes med red_slet_relation (evidensen i FK-orden); fortryd af sletningen genskaber den ----------
+DO $t8b$
+DECLARE v_r bigint := pg_temp.hp('R_AB2'); v_ass bigint[]; v_foer jsonb := pg_temp.hp_evidens(pg_temp.hp('R_AB2')); v_cs bigint;
+BEGIN
+  SELECT array_agg(a.id) INTO v_ass FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = v_r;
+  v_cs := pg_temp.hp_som('redaktion', format('SELECT public.red_slet_relation(%s)', v_r));
+  IF v_cs IS NULL
+     OR EXISTS (SELECT 1 FROM public.relation WHERE id = v_r)
+     OR EXISTS (SELECT 1 FROM public.assertion WHERE target_type = 'relation' AND target_id = v_r)
+     OR EXISTS (SELECT 1 FROM public.conclusion WHERE target_type = 'relation' AND target_id = v_r)
+     OR EXISTS (SELECT 1 FROM public.citation WHERE assertion_id = ANY(v_ass)) THEN
+    RAISE EXCEPTION 'HENVISNINGSPOSTER_T8B: red_slet_relation efterlod % (sæt %)', pg_temp.hp_evidens(v_r), v_cs;
+  END IF;
+  -- Fortryd af sletningen går gennem vagten igen (som redaktion) og genskaber markeringen med al dens evidens.
+  PERFORM pg_temp.hp_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  IF pg_temp.hp_evidens(v_r) IS DISTINCT FROM v_foer THEN
+    RAISE EXCEPTION 'HENVISNINGSPOSTER_T8B: fortryd af sletningen gav % (før %)', pg_temp.hp_evidens(v_r), v_foer;
+  END IF;
+END $t8b$;
 
 -- ---------- 9. Personsletning af C fjerner C → D og dens evidens uden FK-fejl (Review Focus 2) ----------
 DO $t9$
