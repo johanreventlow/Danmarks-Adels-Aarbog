@@ -85,3 +85,62 @@ def test_parentes_og_og():
     assert "to_aarstal_og" in g("1801 og 1802")
     assert "to_aarstal_og" in g("1801 kar-\nog 1802")
     assert g("5 Mar. 1801") == []
+
+
+def test_parentes_praeciserende_er_maskinel():
+    assert g("1743 (5. Jan.)") == []
+    assert g("1749 (4 Marts)-1752 (26 Jan.)") == []
+
+
+def test_parentes_anden_laesning_er_usikker():
+    for raw in ("6 (5) Jan. 1885", "1 Apr. (Nov.) 1603", "4 April (e. a. 27) 1600", "6 (5 Jan.) 1885"):
+        assert "parentes" in g(raw), raw
+
+
+def test_parentes_anden_haendelse_er_usikker():
+    assert "parentes" in g("1652 (ægtepagt dat. Kiel 4 Okt. s.A.)")
+
+
+def test_ugyldig_dato_er_usikker():
+    assert "ugyldig_dato" in g("31 Feb. 1700", n=ny("1700-02-31", "1700-02-31"))
+    assert "ugyldig_dato" not in g("5 Mar. 1801")
+
+
+def test_familieport_kraever_family_offentlig():
+    assert "family_offentlig(" in maal.FAMILIE_OK
+
+
+def test_plan_sortering_og_hash_konstant():
+    assert "ORDER BY a.id" in maal.KILDE_HASH_SQL and "to_char(" in maal.KILDE_HASH_SQL
+    assert maal.KILDE_HASH_SQL.isascii()
+
+    def p(i, raw):
+        return {"id": i, "foer": {"date_raw": raw, "date_min": None, "date_max": "1801-12-31",
+                                  "date_qualifier": None, "date_certainty": None}}
+    t = maal.hash_tekst([p(9, "b"), p(2, "a")])
+    assert t == "2|a|~NULL~|1801-12-31|~NULL~|~NULL~#9|b|~NULL~|1801-12-31|~NULL~|~NULL~"
+
+
+def test_byg_plan_sorterer_og_filtrerer(monkeypatch):
+    def rk(i, subj, sid, ft, raw):
+        return {"id": i, "subjekt": subj, "subjekt_id": sid, "fact_id": i + 1000, "faktatype": ft, "vaerdi_tekst": "x",
+                "valgt": None, "kilder": [3], "raw": raw, "date_min": None, "date_max": None, "date_qualifier": None,
+                "date_certainty": None}
+    raekker = [rk(30, "person", 7, "fødsel", "5 Mar. 1801"), rk(10, "family", 4, "vielse", "1801"),
+               rk(20, "person", 2, "floruit", "1801"), rk(5, "person", 7, "død", "1802")]
+    ny = {"date_min": "1801-03-05", "date_max": "1801-03-05", "qualifier": None, "certainty": None, "calendar": None}
+    monkeypatch.setattr(maal, "_klassificer_omfang", lambda db: (
+        raekker, {r["id"]: "nye_graenser" for r in raekker}, {r["id"]: ny for r in raekker}, set(), {}))
+    svar = iter(['{"personer_fejl":0,"familier_fejl":0,"partnere_fejl":0,"familier_ikke_offentlige":0}'])
+    forventet = [{"id": i, "foer": {"date_raw": r, "date_min": None, "date_max": None, "date_qualifier": None,
+                                    "date_certainty": None}} for i, r in ((5, "1802"), (10, "1801"), (30, "5 Mar. 1801"))]
+
+    def falsk_psql(db, sql, **kw):
+        for x in svar:
+            return x
+        return maal.hashlib.md5(maal.hash_tekst(forventet).encode()).hexdigest()
+    monkeypatch.setattr(maal, "_psql", falsk_psql)
+    plan = maal.byg_plan("x")
+    assert plan["antal"] == 3  # floruit er uden for allow-listen
+    assert [(e["type"], e["id"]) for e in plan["emner"]] == [("family", 4), ("person", 7)]
+    assert [q["id"] for q in plan["emner"][1]["paastande"]] == [5, 30]

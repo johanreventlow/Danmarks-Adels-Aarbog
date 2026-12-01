@@ -14,12 +14,14 @@ hentes, er afdøde, ikke-private personers 1939-datotekst (publiceret).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 HER = Path(__file__).resolve().parent
@@ -29,6 +31,8 @@ GAMLE_MANUELLE = [11760, 11864, 11874, 12016, 12027, 12071, 12143, 12276, 12870,
                   13929, 13972, 14088, 14449]
 KLASSER = ("uaendret", "nye_graenser", "forfinelse", "kun_kvalifikator", "modstrid", "ikke_laest")
 MASKINELLE = ("nye_graenser", "forfinelse", "kun_kvalifikator")
+FAKTATYPER = ("fødsel", "død", "dåb", "begravelse", "vielse", "titel")  # allow-liste (ikke forældrefamilie)
+NULL_MARKOER = "~NULL~"
 
 
 def _indlaes_parser():
@@ -77,7 +81,9 @@ _RE_DAGSINTERVAL = re.compile(rf"\b\d{{1,2}}\.?\s*{_DASH}\s*\d{{1,2}}\.?\s*{_MAA
 _RE_FORKORTET_AAR = re.compile(rf"(?<!\d)\d{{4}}\s*{_DASH}\s*\d{{2}}(?!\d)")
 # Alternativ læsning: el., eller, skråstreg, spørgsmålstegn.
 _RE_ALTERNATIV = re.compile(r"(?<![A-Za-zæøå])el\.|\beller\b|/|\?", re.IGNORECASE)
-# Parentes (alternativ eller tilføjet læsning: »6 (5) Jan. 1885«, »(Nov.)«, »(e. a. 27)«) og to årstal med »og« imellem.
+# Parentes: kun en præcisering er maskinel (dag + måned lige efter et årstal: »1743 (5. Jan.)«). Alt andet med en
+# parentes er en anden læsning (»6 (5) Jan. 1885«, »(Nov.)«, »(e. a. 27)«) eller en anden dato/hændelse (»(ægtepagt …)«).
+_RE_PRAECISERING = re.compile(rf"(?<!\d)(\d{{4}})\s*\(\s*\d{{1,2}}\.?\s*{_MAANED}\s*\)")
 _RE_PARENTES = re.compile(r"\(")
 _RE_OG_AARSTAL = re.compile(r"\d{4}\D.*?\bog\b.*?\d{4}", re.DOTALL)
 _RE_KIRKEDAG = re.compile(
@@ -100,12 +106,20 @@ def usikker_grund(raw: str | None, klasse: str, ny: dict) -> list[str]:
         g.append("forkortet_aarsspand")
     if _RE_ALTERNATIV.search(r):
         g.append("alternativ_laesning")
-    if _RE_PARENTES.search(r):
+    if _RE_PARENTES.search(_RE_PRAECISERING.sub(r"\1", r)):
         g.append("parentes")
     if _RE_OG_AARSTAL.search(r):
         g.append("to_aarstal_og")
     if ny.get("calendar") is not None or _RE_KIRKEDAG.search(r):
         g.append("kirkedag")
+    for k in ("date_min", "date_max"):
+        v = ny.get(k)
+        if v is not None:
+            try:
+                date.fromisoformat(v)
+            except (ValueError, TypeError):
+                g.append("ugyldig_dato")
+                break
     return g
 
 
@@ -127,11 +141,13 @@ def _psql(db: str, sql: str, skriv: bool = False, stdin: str | None = None) -> s
 PORT = """p.levende IS FALSE AND p.privat IS FALSE AND NOT coalesce(p.staged, false)
          AND NOT public.person_gruppe_skjult(p.id)"""
 
-# Personer, der består porten; en familie består, når den har partnere og ALLE består (fail-closed).
+# Personer, der består porten; en familie består, når den har partnere, ALLE består og family_offentlig(id) er sand
+# (fail-closed).
 PERSON_OK = f"""person_ok AS (SELECT p.id FROM person p WHERE {PORT})"""
 FAMILIE_OK = """familie_ok AS (
   SELECT fm.family_id FROM family_member fm WHERE fm.rolle = 'partner'
    GROUP BY fm.family_id HAVING bool_and(fm.person_id IN (SELECT id FROM person_ok))
+      AND public.family_offentlig(fm.family_id)
 )"""
 FACT_PORT = """((f.subjekt_type = 'person' AND f.subjekt_id IN (SELECT id FROM person_ok))
                 OR (f.subjekt_type = 'family' AND f.subjekt_id IN (SELECT family_id FROM familie_ok)))"""
@@ -174,7 +190,11 @@ SELECT json_build_object(
 # pids = personerne, hvis visning kan blive berørt (personen selv, eller familiens partnere).
 SQL_OMFANG = f"""
 WITH {PERSON_OK}, {FAMILIE_OK}
-SELECT coalesce(json_agg(json_build_object('id', a.id, 'subjekt', f.subjekt_type, 'raw', a.date_raw,
+SELECT coalesce(json_agg(json_build_object('id', a.id, 'subjekt', f.subjekt_type, 'subjekt_id', f.subjekt_id,
+         'fact_id', f.id, 'faktatype', f.faktatype, 'vaerdi_tekst', a.vaerdi_tekst,
+         'valgt', (SELECT k.valgt_assertion_id FROM conclusion k WHERE k.target_type = 'fact' AND k.target_id = f.id),
+         'kilder', (SELECT json_agg(c.source_id ORDER BY c.source_id) FROM citation c WHERE c.assertion_id = a.id),
+         'raw', a.date_raw,
          'pids', CASE WHEN f.subjekt_type = 'person' THEN to_json(ARRAY[f.subjekt_id])
                       ELSE (SELECT to_json(array_agg(fm.person_id)) FROM family_member fm
                              WHERE fm.family_id = f.subjekt_id AND fm.rolle = 'partner') END,
@@ -260,27 +280,39 @@ ROLLBACK;
 
 # ---------------------------------------------------------------- måling
 
-def maal(db: str, med_proeve: bool = True) -> dict:
+def _klassificer_omfang(db: str):
+    """Læser omfanget og klassificerer hver række; fælles for måling og plan."""
     if _psql(db, "show transaction_read_only") != "on":
         raise SystemExit("forbindelsen er ikke skrivebeskyttet")
     derive = _indlaes_parser()
-    taelling = json.loads(_psql(db, SQL_TAELLING))
     raekker = json.loads(_psql(db, SQL_OMFANG))
-    ids_klasse: dict[str, list[int]] = {k: [] for k in KLASSER}
-    usikre: list[dict] = []
-    grund_taeller: dict[str, int] = {}
-    ny_af: dict[int, dict] = {}
     klasse_af: dict[int, str] = {}
+    ny_af: dict[int, dict] = {}
     usikker_ids: set[int] = set()
+    grunde_af: dict[int, list[str]] = {}
     for r in raekker:
         ny = derive(r["raw"])
         k = klassificer(r, ny)
-        ids_klasse[k].append(r["id"])
         klasse_af[r["id"]] = k
         ny_af[r["id"]] = ny
         g = usikker_grund(r["raw"], k, ny)
         if g:
             usikker_ids.add(r["id"])
+            grunde_af[r["id"]] = g
+    return raekker, klasse_af, ny_af, usikker_ids, grunde_af
+
+
+def maal(db: str, med_proeve: bool = True) -> dict:
+    taelling = json.loads(_psql(db, SQL_TAELLING))
+    raekker, klasse_af, ny_af, usikker_ids, grunde_af = _klassificer_omfang(db)
+    ids_klasse: dict[str, list[int]] = {k: [] for k in KLASSER}
+    usikre: list[dict] = []
+    grund_taeller: dict[str, int] = {}
+    for r in raekker:
+        k = klasse_af[r["id"]]
+        ids_klasse[k].append(r["id"])
+        g = grunde_af.get(r["id"])
+        if g:
             for x in g:
                 grund_taeller[x] = grund_taeller.get(x, 0) + 1
             if k != "uaendret":
@@ -321,6 +353,79 @@ def maal(db: str, med_proeve: bool = True) -> dict:
                "date_qualifier": ny_af[i]["qualifier"], "date_certainty": ny_af[i]["certainty"]} for i in maskinelt]
         ud["proeve"] = json.loads(_psql(db, "", skriv=True, stdin=proeve_sql(rk)).splitlines()[-1]) if rk else None
     return ud
+
+# ---------------------------------------------------------------- plan
+
+# kilde_hash: md5 over de planlagte påstandes id, date_raw og de fire datokolonner (datoer som tekst, så hashen ikke
+# afhænger af DateStyle), sorteret efter id. {ids} = komma-adskilte påstands-id'er. Ren ASCII.
+KILDE_HASH_SQL = f"""SELECT md5(coalesce(string_agg(
+  a.id || '|' || coalesce(a.date_raw, '{NULL_MARKOER}')
+  || '|' || coalesce(to_char(a.date_min, 'YYYY-MM-DD'), '{NULL_MARKOER}')
+  || '|' || coalesce(to_char(a.date_max, 'YYYY-MM-DD'), '{NULL_MARKOER}')
+  || '|' || coalesce(a.date_qualifier, '{NULL_MARKOER}')
+  || '|' || coalesce(a.date_certainty, '{NULL_MARKOER}'), '#' ORDER BY a.id), ''))
+  FROM assertion a WHERE a.id = ANY(ARRAY[{{ids}}]::bigint[])
+"""
+
+
+def hash_tekst(paastande: list[dict]) -> str:
+    """Python-spejlet af teksten, KILDE_HASH_SQL hasher."""
+    n = lambda x: NULL_MARKOER if x is None else str(x)  # noqa: E731
+    return "#".join(
+        f"{p['id']}|{n(p['foer']['date_raw'])}|{n(p['foer']['date_min'])}|{n(p['foer']['date_max'])}"
+        f"|{n(p['foer']['date_qualifier'])}|{n(p['foer']['date_certainty'])}"
+        for p in sorted(paastande, key=lambda x: x["id"]))
+
+
+def _ids_sql(ids) -> str:
+    return ",".join(str(int(i)) for i in sorted(ids)) or "0"
+
+
+# Porten for de planlagte emner, vurderet uafhængigt (fail-closed): antal personer/familier, der IKKE består.
+SQL_PLAN_PORT = f"""
+WITH {PERSON_OK}, {FAMILIE_OK}
+SELECT json_build_object(
+  'personer_fejl', (SELECT count(*) FROM unnest(ARRAY[{{pids}}]::bigint[]) x(id) WHERE x.id NOT IN (SELECT id FROM person_ok)),
+  'familier_fejl', (SELECT count(*) FROM unnest(ARRAY[{{fids}}]::bigint[]) x(id) WHERE x.id NOT IN (SELECT family_id FROM familie_ok)),
+  'partnere_fejl', (SELECT count(*) FROM family_member fm WHERE fm.family_id = ANY(ARRAY[{{fids}}]::bigint[])
+                     AND fm.rolle = 'partner' AND fm.person_id NOT IN (SELECT id FROM person_ok)),
+  'familier_ikke_offentlige', (SELECT count(*) FROM unnest(ARRAY[{{fids}}]::bigint[]) x(id) WHERE NOT public.family_offentlig(x.id))
+)
+"""
+
+
+def byg_plan(db: str) -> dict:
+    """Den maskinelle plan (sikre læsninger i allow-listens faktatyper), hash-bundet; stopper hvis porten ikke holder."""
+    raekker, klasse_af, ny_af, usikker_ids, _ = _klassificer_omfang(db)
+    emner: dict[tuple[str, int], list[dict]] = {}
+    for r in sorted(raekker, key=lambda x: x["id"]):
+        i = r["id"]
+        if klasse_af[i] not in MASKINELLE or i in usikker_ids or r["faktatype"] not in FAKTATYPER:
+            continue
+        ny = ny_af[i]
+        emner.setdefault((r["subjekt"], r["subjekt_id"]), []).append({
+            "id": i, "fact_id": r["fact_id"], "faktatype": r["faktatype"], "vaerdi_tekst": r["vaerdi_tekst"],
+            "valgt_assertion_id": r["valgt"], "citation_sources": r["kilder"],
+            "foer": {"date_raw": r["raw"], "date_min": r["date_min"], "date_max": r["date_max"],
+                     "date_qualifier": r["date_qualifier"], "date_certainty": r["date_certainty"]},
+            "ny": {"date_min": ny["date_min"], "date_max": ny["date_max"], "date_qualifier": ny["qualifier"],
+                   "date_certainty": ny["certainty"]}})
+    plan_emner = [{"type": t, "id": eid, "paastande": ps} for (t, eid), ps in sorted(emner.items(), key=lambda x: (x[0][0], x[0][1]))]
+    alle = [p for e in plan_emner for p in e["paastande"]]
+    fejl = [p["id"] for p in alle if p["citation_sources"] != [KILDE_1939]]
+    if fejl:
+        raise SystemExit(f"planen stoppet: påstande, der ikke kun er citeret af 1939 ({len(fejl)}): {fejl[:10]}")
+    pids = [e["id"] for e in plan_emner if e["type"] == "person"]
+    fids = [e["id"] for e in plan_emner if e["type"] == "family"]
+    port = json.loads(_psql(db, SQL_PLAN_PORT.format(pids=_ids_sql(pids), fids=_ids_sql(fids))))
+    if any(port.values()):
+        raise SystemExit(f"planen stoppet: planlagte emner består ikke porten: {port}")
+    ids = [p["id"] for p in alle]
+    h = _psql(db, KILDE_HASH_SQL.format(ids=_ids_sql(ids)))
+    if h != hashlib.md5(hash_tekst(alle).encode("utf-8")).hexdigest():
+        raise SystemExit("kilde_hash fra basen passer ikke med de læste rækker (basen ændret under læsningen, eller SQL og "
+                         "Python er uenige); intet skrevet")
+    return {"plan_version": 1, "kilde_db": db, "kilde_hash": h, "antal": len(alle), "emner": plan_emner}
 
 
 def markdown(m: dict) -> str:
@@ -368,17 +473,40 @@ def markdown(m: dict) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", required=True)
-    ap.add_argument("--json", required=True)
-    ap.add_argument("--md", required=True)
+    ap.add_argument("--db")
+    ap.add_argument("--json")
+    ap.add_argument("--md")
     ap.add_argument("--uden-proeve", action="store_true")
+    ap.add_argument("--plan", help="skriv den hash-bundne plan (plan.json) hertil")
+    ap.add_argument("--print-hash-sql", action="store_true",
+                    help="skriv KILDE_HASH_SQL for planens påstande (kræver --plan <eksisterende plan.json>)")
     a = ap.parse_args(argv)
-    for s in (a.json, a.md):
-        if Path(s).resolve().is_relative_to(REPO):
-            raise SystemExit("uddata skal ligge uden for repo'et")
-    m = maal(a.db, not a.uden_proeve)
-    Path(a.json).write_text(json.dumps(m, ensure_ascii=False, indent=1))
-    Path(a.md).write_text(markdown(m))
+    if a.print_hash_sql:
+        if not KILDE_HASH_SQL.isascii():
+            print("FEJL: KILDE_HASH_SQL er ikke ren ASCII", file=sys.stderr)
+            return 1
+        if not a.plan or not Path(a.plan).exists():
+            ap.error("--print-hash-sql kræver --plan <eksisterende plan.json>")
+        ids = [p["id"] for e in json.loads(Path(a.plan).read_text())["emner"] for p in e["paastande"]]
+        sys.stdout.write(KILDE_HASH_SQL.format(ids=_ids_sql(ids)))
+        return 0
+    if not a.db:
+        ap.error("--db er påkrævet")
+    if a.plan:
+        plan = byg_plan(a.db)
+        Path(a.plan).write_text(json.dumps(plan, ensure_ascii=False, indent=1) + "\n")
+        print(f"plan: {plan['antal']} påstande på {len(plan['emner'])} emner; kilde_hash {plan['kilde_hash']}")
+    if a.json or a.md:
+        if not (a.json and a.md):
+            ap.error("--json og --md hører sammen")
+        for sti in (a.json, a.md):
+            if Path(sti).resolve().is_relative_to(REPO):
+                raise SystemExit("uddata skal ligge uden for repo'et")
+        m = maal(a.db, not a.uden_proeve)
+        Path(a.json).write_text(json.dumps(m, ensure_ascii=False, indent=1))
+        Path(a.md).write_text(markdown(m))
+    elif not a.plan:
+        ap.error("angiv --plan eller --json/--md")
     return 0
 
 
