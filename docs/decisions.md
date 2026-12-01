@@ -2,6 +2,36 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
+
+> Projektejeren 1/12, også den dæmpede note for udækkede fakta. Spec:
+> `docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`. Bygger på #545-posten nedenfor og udvider dens
+> undtagelse fra trin 6e §5.2 og §5.3.
+
+- **Hvorfor:** samme person står nogle gange to gange i én udgave, og begge rækker har en koordinat dér. Det sker
+  ved en henvisningspost (»…, se IV.«), en oversigtsomtale i 1939 eller et barn, bogen har to gange. Siden kunne ikke
+  se, hvilken post der er hovedopslaget, og viste hvert faktum to gange.
+- **Data:** to nye relationsroller, `henviser_til` og `fejlpost_af`, er kontrolleret vokabular (`vocab`). De går fra
+  postens rå række-id til hovedopslagets. `henviser_til` er bogens udsagn: kilden er udgaven, og citatet er postens
+  ordlyd. `fejlpost_af` er redaktionens vurdering: ingen udgave som kilde, men en påkrævet begrundelse. Begge skrives
+  kun med `red_marker_post` (relation, påstand, citation og konklusion i ét change_set, som kan fortrydes). Påstanden
+  overskrives aldrig.
+- **Undtagelse fra §5.2/§5.3:** fakta fra en post, som bogen eller redaktionen har markeret som henvisning eller fejl
+  til en anden post i samme udgave, er ikke selvstændige udsagn i udgavens visning. Det, hovedopslaget dækker, vises
+  ikke. Dækningsreglen er #545's. For en dato, der mangler struktur på den ene side, dækker også ens viste tekst; en
+  afvigende tekst gør aldrig. Det, hovedopslaget ikke dækker, vises som dæmpet note: »DAA 1939 nævner hende også på
+  s. 76: …«. Ved en fejlpost tilføjes »(formentlig fejl i bogen)«. Noten indgår ikke i puljen, så den hverken giver ✓,
+  »skriver« eller »Kun i …« i en anden udgaves visning. Et omstridt faktum, et faktum med andre udsagn og et
+  redaktørfaktum på posten vises som i dag. En markering til en række uden for personen, i en anden udgave eller i en
+  kæde ignoreres.
+- **Oversigtsomtaler** (1939) markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
+  har præcis én `placement` i udgaven. Omtalen behandles som #545's omtale, og dækningsreglen er uændret.
+- **Databasens koordinattjek følger kalderens synlighed og fejler lukket:** en skrivning uden redaktør-uid for en
+  skjult person afvises.
+- **Rodårsag:** næste import skal selv skrive markeringen. Ved »se IV«, »se nr. N« eller »(se S. N)« skriver den
+  `henviser_til` og `samme_som` til hovedopslaget i stedet for en ny, ukoblet person. Det er et krav til næste udgaves
+  import under genimport-styringen og står i #424.
+
 ## BESLUTTET: en omtale med henvisning lægges ind under personens egen post (#541, 2026-11-30)
 
 > Projektejeren 30/11. Spec: `docs/superpowers/specs/2026-11-30-samme-person-to-gange-design.md`. Undtagelse fra trin
