@@ -142,7 +142,7 @@ ligeledes (runbookens opskrift).
 ## Parkeret
 
 Spor H og M, C1/C2, DNA, mediefase 5 og flersproget. 1939's 16 `[NY]`-records er ikke længere bare parkeret: de er
-første rigtige prøve af opret-benet (B4), efter trin 6.
+anden rigtige prøve af opret-benet (B4), efter Walstorp/Muggele (decisions 2026-12-01 pkt. 8).
 
 ## Bevisgrundlag
 

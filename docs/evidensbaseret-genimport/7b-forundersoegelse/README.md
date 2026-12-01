@@ -167,18 +167,9 @@ Projektet har reglen »hver trykt udgave er én `source`« (CLAUDE.md, faldgrube
 **Hvad den samlede vej ikke afprøver her:** levende personer, samtykke og præsenslister (`/daa-presens`). Walstorp og
 Muggele er uddøde, så en fremtidig slægt med nulevende medlemmer kræver et særskilt bevis for de dele (bilag A §7).
 
-## 4. Åbne spørgsmål til projektejeren
+## 4. Projektejerens svar (2026-12-01)
 
-Kun spørgsmål, hvis svar ændrer, hvad der bygges. Resten afgøres i spec'en.
-
-1. **Beslutningspostens tre forslag** (decisions 2026-12-01, »Foreslået, afventer projektejeren«) skal bekræftes eller
-   rettes:
-   - F1: to selvstændige slægter
-   - F2: Walstorp/Muggele før 1939's `[NY]`
-   - F3: ingen parallelle DB-spor under implementeringen
-2. **Omfang af første leverance:** fuld paritet med Reventlow (alle kategorier i §2.2, inkl. embeder, dekorationer og
-   godser) i ét forløb, eller først rygraden (personer, navne, datoer, familier, linjer, narrativ) og derefter
-   resten som trin i samme vej?
-3. **Fælles oprindelse:** bogen fastslår, at de tre slægter har fælles agnatisk oprindelse og samme våben, men at
-   stamrækken ikke kan opstilles (s. 21-22). Skal læseren kunne se forbindelsen? Hvis ja, hvor, og hvor tydeligt (fx
-   en note på slægtens side, eller i »er vi i familie?«)?
+Alle spørgsmål er besvaret og står i decisions 2026-12-01 pkt. 7-12: to selvstændige slægter (bogens nummerering
+VI-VIII bevares som kildekoder); forbindelsen til Reventlow modelleres ikke, men beskrives i tekst; 1939's `[NY]` efter
+Walstorp/Muggele; ingen parallelle DB-spor under implementeringen; fuld paritet med Reventlow, bygget i trin og
+publiceret samlet; reviewbudget efter saglig vurdering; dump og generalprøve før hver prod-skrivning.

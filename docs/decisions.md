@@ -33,16 +33,29 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
    for s. 370-384, appens klarhed til flere slægter, `ny-udgave-erfaringer.md` udfyldt for 6b-6e); (b) én spec for
    den samlede importvej inkl. opret-benet, med reviewbudget i hovedet (roadmapkrav 7) og ceremoniernes vægt afgjort
    ud fra, at data kun angår døde personer; (c) plan; (d) implementering og prod.
-
-**Foreslået, afventer projektejeren** (hovedsessionens forslag; ikke besluttet):
-- **F1 — to selvstændige slægter:** Walstorp og Muggele oprettes hver som `slaegt`, ikke som linjer under Reventlow.
-  Bogen fastslår fælles agnatisk oprindelse og samme våben for alle tre (s. 21-22), men også at en sammenhængende
-  stamrække ikke kan opstilles, og for Muggele at det ikke kan fastslås, om slægten er udgået af Reventlow eller
-  Walstorp. Forbindelsen må derfor ikke blive til en opdigtet fælles stamfar; den præcise form afgøres i spec'en.
-- **F2 — B4's rækkefølge:** opret-benet specificeres med Walstorp/Muggele som første rigtige prøve; 1939's 16
-  `[NY]`-records (#160, lukket 2026-11-30 uden oprettelse) bliver anden prøve. Ville justere B4 (2026-10-27).
-- **F3 — ingen parallelle DB-spor under 7b's implementering:** igangværende databasearbejde (#541, #389/#566,
-  #422's måling) afsluttes særskilt, før 7b's DDL og generalprøver begynder.
+7. **To selvstændige slægter** (projektejeren 1/12, efter forslag F1): Walstorp og Muggele oprettes hver som `slaegt`,
+   ikke som linjer under Reventlow. Bogen omtaler dem overvejende som egne slægter (»Stamtavle over slægterne …«;
+   »Slægten von Walstorp har fælles agnatisk oprindelse med slægten von Reventlow«; Reventlow »opdelt i fem linjer«,
+   VI-VIII »stam- og våbenbeslægtede linjer«, s. 4, 20-22), men medtager dem i samme stamtavle med fortløbende
+   nummerering og kalder dem ét sted »sidelinjer« (s. 22). Bogens nummerering VI, VII og VIII bevares som kilde 1's
+   koder i stamtavleskemaet, så kildevisningen stadig siger »DAA 2018-20, VI, nr. N«. Bogen fastslår fælles
+   agnatisk oprindelse og samme våben, men ingen sammenhængende stamrække (for Muggele heller ikke, om den er udgået
+   af Reventlow eller Walstorp). **Forbindelsen modelleres ikke** (ingen fælles stamfar, ingen slægt-til-slægt-
+   relation); den beskrives i slægtens tekst, fx bogens egen indledning s. 21-22.
+8. **B4's rækkefølge justeres** (efter forslag F2): opret-benet specificeres med Walstorp/Muggele som første rigtige
+   prøve; 1939's 16 `[NY]`-records (#160, lukket 2026-11-30 uden oprettelse; flere er oversigtslinjer) bliver anden
+   prøve. *Justerer* B4 (2026-10-27) og 2026-10-28 pkt. 4 for opret-benet.
+9. **Ingen parallelle DB-spor under 7b's implementering** (efter forslag F3): igangværende databasearbejde (#541,
+   #389/#566, #422's måling) afsluttes særskilt, før 7b's DDL og generalprøver begynder; web- og docs-arbejde må køre.
+   Når 7b når sin første DDL-generalprøve, giver hovedsessionen de øvrige sessioner besked.
+10. **Fuld paritet med Reventlow, bygget i trin:** importvejen leverer alle kategorier Reventlow har i dag (inkl.
+    dåb, begravelse, dekorationer, embeder, godser, floruit, adling, hændelser og billeder), med de senere runders
+    regler indbygget fra start. Én spec; implementering og afprøvning i trin (rygrad → fakta → godser og embeder →
+    formidling); Walstorp/Muggele skrives til prod skjult og publiceres samlet, når hele vejen er kørt.
+11. **Reviewbudget (roadmapkrav 7, B13):** for 7b intet fast loft. Hovedsessionen bruger de reviews (Codex, Opus,
+    Fable), den sagligt vurderer nødvendige, uden at spørge først; Fable bruges aldrig inde i en dynamisk workflow.
+12. **Ceremonier:** dump med ekstern `age`-kopi og generalprøve på en prod-ækvivalent kopi før hver prod-skrivning,
+    også selv om alle personer er døde. Det er prod-sikkerhed, ikke GDPR.
 
 ## BESLUTTET: redaktionens POC-afgrænsning og menu (#552, 2026-12-01)
 
