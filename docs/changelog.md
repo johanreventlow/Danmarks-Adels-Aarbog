@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-01 — 1939's datoer kan bruges som datoer
+
+1939-importen gemte kun bogens tekst for de fleste datoer (»17 Nov. 1773«) og læste dem aldrig som datoer. Derfor kom
+1939-personer aldrig med på forsidens »på denne dag«, og vielsesdatoerne kunne ikke sorteres. Nu har 1.055 datoer fra
+1939 fået deres læste dag, måned eller år; bogens tekst er uændret, og hver rettelse er journalført og kan fortrydes.
+Datoer, som ikke kan læses sikkert (fx »12-13 Jan. 1732«, »6 (5) Jan. 1885«), og relative datoer (»9 s. M.«) er ikke
+rørt. Kun databasen (#560, #409; prod `database-current-state.md` §68).
+
 ## 2026-12-01 — 2018-20's tabte ejerperioder og ejere uden periode i kronologien
 
 2018-20-importen havde mistet perioder i postens overskrift: »Otto til Wittenberg med Tresdorf (1667-†)« gav kun
