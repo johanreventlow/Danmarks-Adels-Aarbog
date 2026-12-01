@@ -42,7 +42,7 @@ export function OpretPersonDialog({ startNavn, kobling, onOpret, onLuk }: {
         </label>
         {v.levende && <div style={{ fontSize: 12.5, color: T.inkSecondary, lineHeight: 1.5 }}>Nulevende personer vises kun for redaktører (GDPR).</div>}
         <label htmlFor="op-foedt" style={lbl}>Født (som kilden skriver det)</label>
-        <input id="op-foedt" value={v.foedtRaw} onChange={(e) => saet('foedtRaw', e.target.value)} placeholder="fx 3.5.1801" style={felt} />
+        <input id="op-foedt" value={v.foedtRaw} onChange={(e) => saet('foedtRaw', e.target.value)} placeholder="fx 3. maj 1801" style={felt} />
         <label htmlFor="op-doed" style={lbl}>Død (som kilden skriver det)</label>
         <input id="op-doed" value={v.doedRaw} onChange={(e) => saet('doedRaw', e.target.value)} disabled={v.levende} style={{ ...felt, opacity: v.levende ? 0.5 : 1 }} />
         <label htmlFor="op-titel" style={lbl}>Titel/rang</label>
