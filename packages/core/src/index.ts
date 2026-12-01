@@ -90,6 +90,7 @@ export * from './mediaVisning';
 export * from './lineage';
 export * from './linjeRaekker';
 export * from './udgaver';
+export * from './postMarkeringer';
 export * from './stamtavleKilder';
 export * from './sources';
 export * from './kunIAeldre';

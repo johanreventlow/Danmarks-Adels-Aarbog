@@ -1,0 +1,38 @@
+import { describe, test, expect } from 'vitest';
+import { byggUdgaveModel } from '../udgaver';
+import { postSted, postFrase } from '../postMarkeringer';
+import type { RawExtId, RawSource } from '../types';
+
+const kilde = (id: number): RawSource => ({ id, slags: 'DAA-udgave', udgave: `U${id}`, titel: null, aar: 2000 + id, ekstern: null });
+
+describe('byggUdgaveModel: koordinatForPersonRaekke', () => {
+  const extIds: RawExtId[] = [
+    { person_id: 7, source_id: 3, linje: 'IV', nr: 1, nr_label: '1', provenance: 'placement' },
+    { person_id: 7, source_id: 1, linje: 'V', nr: 2, nr_label: '2', provenance: 'placement' },
+    { person_id: 8, source_id: 3, linje: '1939', nr: 94, nr_label: null, provenance: 'legacy_external_id', trykt_side: ' 15 ' },
+    { person_id: 9, source_id: 1, linje: 'III', nr: 104, nr_label: '104', provenance: 'placement', trykt_side: null },
+    { person_id: 10, source_id: 1, linje: null, nr: null, trykt_side: '' },
+    { person_id: 11, source_id: 99, linje: 'X', nr: 1 },
+  ];
+  const m = byggUdgaveModel([kilde(1), kilde(3)], extIds);
+
+  test('første række vinder, som udgaveForPersonRaekke', () => {
+    expect(m.koordinatForPersonRaekke['7']).toEqual({ sourceId: '3', nr: 'IV-1', side: null, provenance: 'placement' });
+    expect(m.udgaveForPersonRaekke['7']).toBe('3');
+  });
+  test('side fra trykt_side (trimmet), nr falder tilbage til nr', () => {
+    const k = m.koordinatForPersonRaekke['8'];
+    expect(k).toEqual({ sourceId: '3', nr: '1939-94', side: '15', provenance: 'legacy_external_id' });
+    expect(postSted(k)).toBe('s. 15');
+    expect(postFrase(k)).toBe('på s. 15');
+  });
+  test('uden side bruges nr', () => {
+    expect(postFrase(m.koordinatForPersonRaekke['9'])).toBe('som III-104');
+  });
+  test('tom side og manglende linje giver null', () => {
+    expect(m.koordinatForPersonRaekke['10']).toEqual({ sourceId: '1', nr: null, side: null, provenance: null });
+  });
+  test('ukendt udgave udelades', () => {
+    expect(m.koordinatForPersonRaekke['11']).toBeUndefined();
+  });
+});
