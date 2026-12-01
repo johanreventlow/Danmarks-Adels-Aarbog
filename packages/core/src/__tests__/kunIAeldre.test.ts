@@ -95,6 +95,18 @@ describe('fejlposter (#541)', () => {
     ]);
   });
 
+  it('to rækker af samme fejlpost giver én spejllinje (ingen dublet, ingen dobbelt React-nøgle)', () => {
+    const k = lav().koordinatForPersonRaekke!;
+    const m = lav({
+      canonicalIdById: { '700': '700', '702': '700', '701': '701' },
+      koordinatForPersonRaekke: { ...k, '702': { sourceId: '3', nr: null, side: '59', provenance: 'placement' } },
+      postMarkeringer: [{ fra: '700', til: '701', rolle: 'fejlpost_af' }, { fra: '702', til: '701', rolle: 'fejlpost_af' }],
+    });
+    const spejl = fejlpostSpejl(m, '701');
+    expect(spejl.map((s) => s.fejlId)).toEqual(['700']);
+    expect(spejl[0].tekst).toBe('DAA 1939 nævner også hende på s. 57 (født 1743); redaktionen vurderer, at den post er en fejl.');
+  });
+
   it('samme kanoniske id giver intet', () => {
     const m = lav({ canonicalIdById: { '700': '701', '701': '701' } });
     expect(kunIAeldreTekst(m, '700')).toBeNull();

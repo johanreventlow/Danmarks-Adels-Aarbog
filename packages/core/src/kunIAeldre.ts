@@ -67,10 +67,12 @@ function fejlTekst(model: Model, personId: string): KunIAeldreTekst | null {
 
 export function fejlpostSpejl(model: Model, personId: string): { tekst: string; fejlId: string }[] {
   const ud: { tekst: string; fejlId: string }[] = [];
+  const set = new Set<string>();  // én linje pr. fejlpost (to medlemsrækker gav ellers samme linje og React-nøgle to gange)
   for (const m of model.postMarkeringer ?? []) {
     if (m.rolle !== 'fejlpost_af') continue;
     const p = fejlPar(model, m.fra, m.til);
-    if (!p || p.y !== personId || p.x === personId || !model.byId[p.x]) continue;
+    if (!p || p.y !== personId || p.x === personId || !model.byId[p.x] || set.has(p.x)) continue;
+    set.add(p.x);
     const aarX = foedt(model, p.x);
     const tekst = `${p.label} nævner også ${pronomen(model, p.y)} ${p.frasX}${aarX != null ? ` (født ${aarX})` : ''}; redaktionen vurderer, at den post er en fejl.`;
     ud.push({ tekst, fejlId: p.x });
