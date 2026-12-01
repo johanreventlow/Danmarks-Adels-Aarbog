@@ -134,3 +134,14 @@ export function groupBlocks(segments: Segment[]): Block[] {
   flush();
   return blocks;
 }
+
+// Hvilken blok er en teksts uddrag (slægtssidens »Læs hele indledningen«)? Første afsnit med en hel sætning (slutter
+// en sætning med . ! ? eller …), så navneblok, forfatterlinje (»af …«) og løse titler springes over (projektejeren
+// 1/12, #444 §6). Uden et sådant: første afsnit; uden afsnit: første blok; tom tekst: -1.
+export function uddragsIndeks(blocks: readonly Block[]): number {
+  const tekst = (b: Block) => (b.kind === 'paragraph' ? b.segs.map((s) => (s.kind === 'text' ? s.text : s.label)).join('') : '');
+  const medSaetning = blocks.findIndex((b) => b.kind === 'paragraph' && /[.!?…](\s|$)/.test(tekst(b)));
+  if (medSaetning >= 0) return medSaetning;
+  const afsnit = blocks.findIndex((b) => b.kind === 'paragraph');
+  return afsnit >= 0 ? afsnit : blocks.length ? 0 : -1;
+}

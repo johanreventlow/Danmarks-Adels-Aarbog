@@ -33,11 +33,9 @@ const h2Stil = { margin: 0, fontFamily: T.serif, fontSize: 30, fontWeight: 600, 
 // »Kilde: DAA 2018-20« — bygget i @daa/core (omSlaegten.ts), samme tekst som mobilens »Om slægten«.
 export { indledningKilde };
 
-// Har indledningen mere end uddraget (første afsnit i rendererens egen blokopdeling)?
+// Har indledningen mere end uddraget (samme blok som rendererens kunFoersteAfsnit: uddragsIndeks)?
 export function indledningHarMere(tekst: string): boolean {
-  const blokke = groupBlocks(parseNarrativ(tekst));
-  const foerste = blokke.findIndex((b) => b.kind === 'paragraph');
-  return blokke.length > (foerste >= 0 ? 1 : Math.min(1, blokke.length));
+  return groupBlocks(parseNarrativ(tekst)).length > 1;
 }
 
 type FeedProps = Omit<ComponentProps<typeof FeedStreamView>, 'model' | 'feedPins'>;
