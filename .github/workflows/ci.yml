@@ -941,6 +941,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
           grep -qx 'OK test-godser-fase2' <<<"$out"
+      - name: Datolæsning af 1939 (#409)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
+          grep -qx 'OK test-dato-409' <<<"$out"
       - name: Godsernes samtidighed (dblink, #529)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-samtidighed.sql)
