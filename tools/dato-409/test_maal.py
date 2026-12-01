@@ -36,6 +36,14 @@ def test_kun_kvalifikator():
                             ny("1801-01-01", "1801-12-31", "about")) == "uaendret"
 
 
+def test_lige_graenser_men_anden_gammel_kvalifikator_er_modstrid():
+    g = gemt("1801-01-01", "1801-12-31", "about")
+    assert maal.klassificer(g, ny("1801-01-01", "1801-12-31", "before")) == "modstrid"
+    assert maal.klassificer(g, ny("1801-01-01", "1801-12-31")) == "modstrid"
+    assert maal.klassificer(gemt("1801-01-01", "1801-12-31"),
+                            ny("1801-01-01", "1801-12-31", "about")) == "kun_kvalifikator"
+
+
 def test_modstrid():
     assert maal.klassificer(gemt("1801-01-01", "1801-12-31"), ny("1802-03-05", "1802-03-05")) == "modstrid"
     assert maal.klassificer(gemt("1801-03-05", "1801-03-05"), ny("1801-01-01", "1801-12-31")) == "modstrid"
@@ -197,6 +205,9 @@ def test_runbook_slutkontrol_og_afslutning():
         assert "lock_timeout = '10s'" in sql and "statement_timeout = '110s'" in sql
         assert "LOCK TABLE public.assertion, public.conclusion, public.citation IN SHARE ROW EXCLUSIVE MODE" in sql
         assert "120 s" in sql and "R37B-6" in sql
+        assert "DATO409_PORT" in kontrol and "levende IS NOT FALSE OR p.privat IS NOT FALSE" in kontrol
+        assert "person_gruppe_skjult" in kontrol and "NOT public.family_offentlig" in kontrol
+        assert "facit" not in sql and "fortryd-proeve" in sql and "i ~/.private som bevis" in sql
 
 
 def test_runbook_er_deterministisk_og_plan_json_giver_ren_sql():

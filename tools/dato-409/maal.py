@@ -69,6 +69,9 @@ def klassificer(gemt: dict, ny: dict) -> str:
     if (n_min, n_max) == (g_min, g_max):
         if (ny.get("qualifier"), ny.get("certainty")) == (gemt.get("date_qualifier"), gemt.get("date_certainty")):
             return "uaendret"
+        gl = gemt.get("date_qualifier")
+        if gl is not None and gl != ny.get("qualifier"):
+            return "modstrid"  # RPC'en afviser (PAASTAND_DATO_MODSIGER)
         return "kun_kvalifikator"
     return "forfinelse" if _indeni(n_min, n_max, g_min, g_max) else "modstrid"
 
@@ -542,7 +545,8 @@ def runbook(plan: dict, sha: str, proeve: bool) -> str:
         f"{sum(1 for e in emner if e['type'] == 'family')} familier). Ét DO-statement og ét ændringssæt pr. emne; "
         "alle emnets påstande tjekkes mod planen, før den første skrives.",
         "-- Kør: psql -X -v ON_ERROR_STOP=1 -f <denne fil>. Fortryd: docs/runbooks/2026-12-01-dato-409-fortryd.md.",
-        "-- Gem udskriften sidst (nr | emne | ændringssæt): den er facit for en fortrydelse.",
+        f"-- Gem udskriften sidst (nr | emne | ændringssæt, {ant_e} rækker) i ~/.private som bevis. Fortryd = ...-fortryd.sql",
+        "-- (kør ...-fortryd-proeve.sql først); den finder selv sættene i databasen.",
         "-- Køres den med `!` i Claude Code, går en kørsel over 120 s i baggrunden. Den må IKKE startes igen: en ny kørsel",
         "-- stopper alligevel ved forudsætningerne (påstandene står allerede som »ny«), men to kørsler samtidig skaber støj.",
         "-- Låserækkefølge: samtidige redaktørskrivninger på de samme personer/familier kan give deadlock (40P01, #397",
@@ -601,6 +605,17 @@ def runbook(plan: dict, sha: str, proeve: bool) -> str:
           "  IF v_b0 IS DISTINCT FROM v_b1 THEN",
           "    RAISE EXCEPTION 'DATO409_KONTROL: gyldige bindinger % før, % efter', v_b0, v_b1;",
           "  END IF;",
+          "  -- Porten (levende/private/staged/skjult): skal være 0 for emnerne og alle medlemmer af emnefamilierne.",
+          "  SELECT count(*) INTO v_n FROM public.person p",
+          "   WHERE (p.id IN (SELECT emne_id FROM pg_temp.d409_saet WHERE emne_type = 'person')",
+          "          OR p.id IN (SELECT fm.person_id FROM public.family_member fm",
+          "                       WHERE fm.family_id IN (SELECT emne_id FROM pg_temp.d409_saet WHERE emne_type = 'family')))",
+          "     AND (p.levende IS NOT FALSE OR p.privat IS NOT FALSE OR coalesce(p.staged, false)",
+          "          OR public.person_gruppe_skjult(p.id));",
+          "  IF v_n <> 0 THEN RAISE EXCEPTION 'DATO409_PORT: % levende/private/staged/skjulte personer blandt emnerne eller deres familier', v_n; END IF;",
+          "  SELECT count(*) INTO v_n FROM pg_temp.d409_saet s",
+          "   WHERE s.emne_type = 'family' AND NOT public.family_offentlig(s.emne_id);",
+          "  IF v_n <> 0 THEN RAISE EXCEPTION 'DATO409_PORT: % emnefamilier er ikke offentlige', v_n; END IF;",
           f"END {q};",
           "",
           "-- Ændringssættene i kørselsrækkefølge (fortryd dem baglæns).",
