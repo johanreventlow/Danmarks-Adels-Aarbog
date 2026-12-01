@@ -3449,6 +3449,115 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.source_trykt_side(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.source_trykt_side(bigint,text) TO anon,authenticated;
+
+-- ---------- #389 kildevælgeren: trykt side -> PDF-side og citation-bygger til redaktørens writers ----------
+-- Den omvendte af source_trykt_side. Redaktøren skriver bogens trykte side; citation.side gemmer PDF-siden, når
+-- kilden har et sidekort. Siden normaliseres (mellemrum væk, – -> -, foranstillede nuller væk, N-N -> N) og skal
+-- derefter være en side eller et stigende interval, også for kilder uden sidekort. Gætter aldrig: en side uden for
+-- kortet eller en side, der står to steder i kortet, afvises. Ingen klient-EXECUTE; kun til writerne.
+CREATE OR REPLACE FUNCTION private.source_pdf_side(p_source_id bigint, p_trykt text)
+RETURNS text
+LANGUAGE plpgsql STABLE SECURITY INVOKER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_navn text;
+  v_kort jsonb;
+  v_norm text;
+  v_m text[];
+  v_a text;
+  v_b text;
+  v_ender bigint[];
+  v_pdf bigint[] := ARRAY[]::bigint[];
+  v_t bigint;
+  v_n bigint;
+  v_p bigint;
+BEGIN
+  IF p_trykt IS NULL THEN RETURN NULL; END IF;
+  v_norm := replace(regexp_replace(p_trykt, '[[:space:] ]', '', 'g'), '–', '-');
+  v_m := regexp_match(v_norm, '^([0-9]+)(?:-([0-9]+))?$');
+  IF v_m IS NOT NULL THEN
+    v_a := ltrim(v_m[1], '0');
+    v_b := ltrim(v_m[2], '0');
+    v_norm := CASE WHEN v_m[2] IS NULL OR v_a = v_b THEN v_a ELSE v_a || '-' || v_b END;
+  END IF;
+  SELECT coalesce(s.udgave, s.titel, s.id::text), s.sidekort INTO v_navn, v_kort
+    FROM public.source s WHERE s.id = p_source_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: kilden % findes ikke (side »%«)', coalesce(p_source_id::text, 'NULL'), p_trykt
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_m IS NULL OR v_norm !~ '^[1-9][0-9]{0,8}(-[1-9][0-9]{0,8})?$' THEN
+    RAISE EXCEPTION 'KILDE_SIDE_UGYLDIG: »%« er ikke en trykt side i % (skriv fx 55 eller 55-56)', p_trykt, v_navn
+      USING ERRCODE = '22023';
+  END IF;
+  v_m := regexp_match(v_norm, '^([0-9]+)(?:-([0-9]+))?$');
+  v_ender := ARRAY[v_m[1]::bigint] || CASE WHEN v_m[2] IS NULL THEN ARRAY[]::bigint[] ELSE ARRAY[v_m[2]::bigint] END;
+  IF cardinality(v_ender) = 2 AND v_ender[1] > v_ender[2] THEN
+    RAISE EXCEPTION 'KILDE_SIDE_UGYLDIG: intervallet »%« i % er omvendt', p_trykt, v_navn
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_kort IS NULL THEN RETURN v_norm; END IF;
+  FOREACH v_t IN ARRAY v_ender LOOP
+    SELECT count(*), min((e ->> 'pdf_fra')::bigint + v_t - (e ->> 'trykt_fra')::bigint) INTO v_n, v_p
+      FROM jsonb_array_elements(v_kort) e
+     WHERE v_t BETWEEN (e ->> 'trykt_fra')::bigint
+                   AND (e ->> 'trykt_fra')::bigint + (e ->> 'pdf_til')::bigint - (e ->> 'pdf_fra')::bigint;
+    IF v_n = 0 THEN
+      RAISE EXCEPTION 'KILDE_SIDE_UDEN_FOR_SIDEKORT: side % (af »%«) findes ikke i sidekortet for %', v_t, p_trykt, v_navn
+        USING ERRCODE = '22023';
+    ELSIF v_n > 1 THEN
+      RAISE EXCEPTION 'KILDE_SIDE_FLERTYDIG: side % (af »%«) står flere steder i sidekortet for %', v_t, p_trykt, v_navn
+        USING ERRCODE = '22023';
+    END IF;
+    v_pdf := v_pdf || v_p;
+  END LOOP;
+  IF cardinality(v_pdf) = 1 THEN RETURN v_pdf[1]::text; END IF;
+  RETURN v_pdf[1]::text || '-' || v_pdf[2]::text;
+END $$;
+REVOKE ALL ON FUNCTION private.source_pdf_side(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bygger (source_id, side, citat_tekst, kvalitet) til citationen fra kildevælgerens fire felter og kaster ved fejl.
+-- Uden kilde: som i dag (fritekst eller '(kilde mangler)', kvalitet NULL). Med en DAA-udgave skal redaktøren vælge
+-- bogens ord ('primær') eller sin vurdering ('sekundær'); en anden bundet kilde er altid 'sekundær'.
+CREATE OR REPLACE FUNCTION private.red_kildecitation(p_source_id bigint, p_side_trykt text, p_bogens_ord boolean,
+  p_kilde_fritekst text, OUT source_id bigint, OUT side text, OUT citat_tekst text, OUT kvalitet text)
+LANGUAGE plpgsql STABLE SECURITY INVOKER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_slags text;
+  v_navn text;
+BEGIN
+  IF p_source_id IS NULL THEN
+    IF p_side_trykt IS NOT NULL OR p_bogens_ord IS NOT NULL THEN
+      RAISE EXCEPTION 'KILDE_SIDE_UDEN_KILDE: side »%« eller bogens ord/vurdering er angivet uden en kilde',
+        coalesce(p_side_trykt, '')
+        USING ERRCODE = '22023';
+    END IF;
+    source_id := NULL;
+    side := NULL;
+    citat_tekst := coalesce(p_kilde_fritekst, '(kilde mangler)');
+    kvalitet := NULL;
+    RETURN;
+  END IF;
+  SELECT s.slags, coalesce(s.udgave, s.titel, s.id::text) INTO v_slags, v_navn
+    FROM public.source s WHERE s.id = p_source_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: kilden % findes ikke (side »%«)', p_source_id, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_slags IS NOT DISTINCT FROM 'DAA-udgave' AND p_bogens_ord IS NULL THEN
+    RAISE EXCEPTION 'KILDE_BOGENS_ORD_MANGLER: vælg, om det er bogens ord eller din vurdering (% side »%«)',
+      v_navn, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  source_id := p_source_id;
+  side := private.source_pdf_side(p_source_id, p_side_trykt);
+  citat_tekst := p_kilde_fritekst;
+  kvalitet := CASE WHEN v_slags IS NOT DISTINCT FROM 'DAA-udgave' AND p_bogens_ord THEN 'primær' ELSE 'sekundær' END;
+END $$;
+REVOKE ALL ON FUNCTION private.red_kildecitation(bigint,text,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
 -- Membership-promotionen slutter her.
 
 -- ---------- UDLEDT SLÆGTSNAVN: cyklus-sikre lineage-graf-walkers ----------
