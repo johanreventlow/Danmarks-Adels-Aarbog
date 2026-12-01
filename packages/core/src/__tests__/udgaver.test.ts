@@ -35,4 +35,14 @@ describe('byggUdgaveModel: koordinatForPersonRaekke', () => {
   test('ukendt udgave udelades', () => {
     expect(m.koordinatForPersonRaekke['11']).toBeUndefined();
   });
+  test('tom eller blank nr_label falder tilbage til nr', () => {
+    const t = byggUdgaveModel([kilde(1)], [
+      { person_id: 20, source_id: 1, linje: 'II', nr: 7, nr_label: '' },
+      { person_id: 21, source_id: 1, linje: 'II', nr: 8, nr_label: '  ' },
+      { person_id: 22, source_id: 1, linje: 'II', nr: null, nr_label: '' },
+    ]);
+    expect(t.koordinatForPersonRaekke['20'].nr).toBe('II-7');
+    expect(t.koordinatForPersonRaekke['21'].nr).toBe('II-8');
+    expect(t.koordinatForPersonRaekke['22'].nr).toBeNull();
+  });
 });

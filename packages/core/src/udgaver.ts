@@ -23,10 +23,11 @@ export function byggUdgaveModel(sources: RawSource[], extIds: RawExtId[]): {
     const sid = String(x.source_id);
     if (kendt.has(sid) && !(pid in udgaveForPersonRaekke)) {
       udgaveForPersonRaekke[pid] = sid;
-      const delnr = x.nr_label ?? x.nr;
+      // tom eller blank nr_label falder tilbage til nr (som null)
+      const delnr = x.nr_label?.trim() || (x.nr != null ? String(x.nr) : null);
       koordinatForPersonRaekke[pid] = {
         sourceId: sid,
-        nr: x.linje && delnr !== null && delnr !== '' ? `${x.linje}-${delnr}` : null,
+        nr: x.linje && delnr ? `${x.linje}-${delnr}` : null,
         side: x.trykt_side?.trim() || null,
         provenance: x.provenance ?? null,
       };
