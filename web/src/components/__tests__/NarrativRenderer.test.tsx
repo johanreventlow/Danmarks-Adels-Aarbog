@@ -85,6 +85,17 @@ describe('NarrativRenderer', () => {
     expect(screen.queryByText('Andet afsnit.')).toBeNull();
   });
 
+  it('slægtsindledningens »# navn«-blok: ingen rå »#«, og uddraget er prosaen, ikke navnene (#444 §6)', () => {
+    const tekst = '# von REVENTLOW\n# von WALSTORP (†)\n\nHolstensk uradel.\n\nMere tekst.';
+    const { container, unmount } = render(<NarrativRenderer tekst={tekst} onPickPerson={vi.fn()} {...COLORS} />);
+    expect(screen.getByText('von REVENTLOW')).toBeTruthy();
+    expect(container.textContent).not.toContain('#');
+    unmount();
+    render(<NarrativRenderer tekst={tekst} kunFoersteAfsnit onPickPerson={vi.fn()} {...COLORS} />);
+    expect(screen.getByText('Holstensk uradel.')).toBeTruthy();
+    expect(screen.queryByText('von REVENTLOW')).toBeNull();
+  });
+
   it('opløseligt media-token viser <img> (medium-url) og åbner lightbox ved klik', async () => {
     render(<NarrativRenderer tekst="[[media:5|Skjoldet]]" onPickPerson={vi.fn()} {...COLORS} />);
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());

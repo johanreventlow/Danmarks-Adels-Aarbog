@@ -79,13 +79,14 @@ export function insertAt(text: string, pos: number, insert: string): { text: str
 // på mobile — RN tillader ikke <Image> som barn af <Text>); andre mention-typer (fx person) forbliver
 // inline i det løbende afsnit, uændret adfærd.
 export type Block =
-  | { kind: 'heading'; level: 2 | 3; text: string }
+  | { kind: 'heading'; level: 1 | 2 | 3; text: string }
   | { kind: 'paragraph'; segs: Segment[] }
   | { kind: 'media'; maalId: number; label: string };
 
 // Overskrift SKAL stå alene på sin linje uden foranstillet whitespace (ingen indrykning-tolerance
-// — holder reglen simpel og entydig, jf. "minimal, ikke fuld markdown").
-const HEADING = /^(#{2,3})\s+(.+?)\s*$/;
+// — holder reglen simpel og entydig, jf. "minimal, ikke fuld markdown"). Enkelt-# (level 1) bruges af
+// slægtsindledningens navneblok (»# von REVENTLOW«), som ellers stod med rå »#« (#444 §6).
+const HEADING = /^(#{1,3})\s+(.+?)\s*$/;
 
 // Slår en ny tekst-linje sammen med bufferens sidste segment hvis det allerede er tekst (undgår at
 // et flerlinjet afsnit bliver til N separate tekst-segmenter — bevarer i stedet ÉT segment med
@@ -120,7 +121,7 @@ export function groupBlocks(segments: Segment[]): Block[] {
       const heading = HEADING.exec(line);
       if (heading) {
         flush();
-        blocks.push({ kind: 'heading', level: heading[1].length as 2 | 3, text: heading[2] });
+        blocks.push({ kind: 'heading', level: heading[1].length as 1 | 2 | 3, text: heading[2] });
         return;
       }
       if (line.trim() === '') { flush(); return; }

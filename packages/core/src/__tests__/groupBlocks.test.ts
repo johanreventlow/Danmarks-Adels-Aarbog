@@ -25,6 +25,20 @@ describe('groupBlocks', () => {
     ]);
   });
 
+  it('# bliver level 1 — slægtsindledningens navneblok viste ellers rå »#« (#444 §6)', () => {
+    expect(blocks('# von REVENTLOW\n# von WALSTORP (†)\n\nHolstensk uradel.')).toEqual([
+      { kind: 'heading', level: 1, text: 'von REVENTLOW' },
+      { kind: 'heading', level: 1, text: 'von WALSTORP (†)' },
+      { kind: 'paragraph', segs: [{ kind: 'text', text: 'Holstensk uradel.' }] },
+    ]);
+  });
+
+  it('#### er IKKE en overskrift', () => {
+    expect(blocks('#### fire')).toEqual([
+      { kind: 'paragraph', segs: [{ kind: 'text', text: '#### fire' }] },
+    ]);
+  });
+
   it('overskrift + blank linje + afsnit bliver to blokke', () => {
     expect(blocks('## Titel\n\nNæste afsnit.')).toEqual([
       { kind: 'heading', level: 2, text: 'Titel' },
