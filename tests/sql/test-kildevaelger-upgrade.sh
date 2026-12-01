@@ -12,6 +12,8 @@
 # 4) Hele den aktuelle db-migrations.sql to gange (+ db-rls.sql) oven på: stadig præcis én overload pr. navn (ældre
 #    blokke genskaber de gamle 9-/7-/4-argument-former og den gamle returtype; blokken sidst rydder op), kataloget = frisk.
 # 5) Fuld db-verify (via CI's runner) på en anden, ens opgraderet base.
+# Verify-enheden kildevaelger-389 (db-verify.sql) er rød på den prod-formede base, grøn på frisk base, efter blokken
+# (én og to gange) og efter hele migrationen; den fanger også prods red_ret_paastand uden vagten (rullet tilbage).
 # Sætningsvagten prøves selv: en ekstra sætning i kolonne 0, indrykket, som DROP eller efter en krops slutlinje skal
 # afvises. Kun lokalt/CI. Ved succes droppes de tre baser, scriptet selv oprettede (<db>_f, _p, _v); ved fejl står de
 # tilbage.
@@ -95,6 +97,14 @@ awk '/^CREATE OR REPLACE FUNCTION red_upsert_fakta\($/ && !s {s=1; print; print 
   "$tmp/deploy.sql" > "$tmp/deploy-ekstra.sql"
 ! vagt "$tmp/deploy-ekstra.sql" >/dev/null || fail "sætningsvagten afviste ikke et ';' i et funktionshoved"
 deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/deploy.sql" 2>&1; }
+# Verify-enheden kildevaelger-389 (prods prøve og efterkontrol): rød før blokken, grøn efter.
+awk '$0=="-- BEGIN-VERIFY kildevaelger-389" {p=1} p{print} $0=="-- END-VERIFY kildevaelger-389" {p=0}' db-verify.sql > "$tmp/v-unit.sql"
+[ "$(head -1 "$tmp/v-unit.sql")" = "-- BEGIN-VERIFY kildevaelger-389" ] && [ "$(tail -1 "$tmp/v-unit.sql")" = "-- END-VERIFY kildevaelger-389" ] \
+  || fail "verify-enheden kildevaelger-389 mangler i db-verify.sql"
+unit() { local out
+  if out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/v-unit.sql" 2>&1); then
+    [ "$(grep -c 'NOTICE:  OK: kildevaelger-389 — ' <<<"$out")" = 1 ] || { echo "$out" >&2; fail "kildevaelger-389: OK-linjen mangler på $1 ($2)"; }
+  else echo "$out" >&2; fail "verify-enheden kildevaelger-389 er rød på $1 ($2)"; fi; }
 
 kat() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f tests/sql/inspect-catalog-parity.sql > "$2"; }
 paritet() { bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$1" >/dev/null \
@@ -178,6 +188,7 @@ kat "$dbf" "$tmp/kat-fresh.txt"
 [ "$(overloads "$dbf")" = "$NYE" ] || fail "frisk base har ikke de nye signaturer: $(overloads "$dbf")"
 [ "$(udgavens_ord "$dbf")" = "udgavens_ord" ] || fail "frisk public_person_facts slutter ikke med udgavens_ord"
 acl_fresh=$(acl "$dbf")
+unit "$dbf" "frisk"
 
 # 2) Prod-formet base: de gamle signaturer, én pr. navn, ingen hjælpere.
 build_prod "$dbp"
@@ -186,6 +197,8 @@ build_prod "$dbp"
 [ "$(hjaelpere "$dbp")" = "false,false" ] || fail "basen $base har allerede hjælperne"
 acl_gammel=$(acl "$dbp")
 [ "$acl_gammel" = "$acl_fresh" ] || fail "forhåndstjek: prods ACL ($acl_gammel) ≠ frisk ($acl_fresh)"
+out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f "$tmp/v-unit.sql" 2>&1) && { echo "$out" >&2; fail "verify-enheden er grøn på basen uden blokken"; }
+grep -q 'VERIFY_FAILED: kildevaelger-389: ' <<<"$out" || { echo "$out" >&2; fail "verify-enheden fejlede uden sin egen fejlkode på basen uden blokken"; }
 
 # 3) Deploy-transaktionen, derefter én gang til.
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "deploy-transaktionen fejlede"; }
@@ -193,6 +206,14 @@ out=$(deploy "$dbp") || { echo "$out" >&2; fail "deploy-transaktionen fejlede"; 
 [ "$(udgavens_ord "$dbp")" = "udgavens_ord" ] || fail "blokken gav ikke public_person_facts med udgavens_ord"
 [ "$(hjaelpere "$dbp")" = "true,true" ] || fail "blokken oprettede ikke hjælperne"
 [ "$(acl "$dbp")" = "$acl_gammel" ] || fail "de nye signaturer har ikke de gamles ACL: $(acl "$dbp")"
+unit "$dbp" "efter blokken"
+# Enheden fanger red_ret_paastand uden vagten (prods krop fra $base), også når alt andet er på plads; rulles tilbage.
+awk '/^CREATE OR REPLACE FUNCTION red_ret_paastand\($/ {p=1} p{print} p && $0=="END $$;" {exit}' "$tmp/base-schema.sql" > "$tmp/gammel-rp.sql"
+[ "$(tail -1 "$tmp/gammel-rp.sql")" = 'END $$;' ] && ! grep -q 'PAASTAND_IKKE_KILDEPAASTAND' "$tmp/gammel-rp.sql" \
+  || fail "kunne ikke skære prods red_ret_paastand ud af $base"
+out=$( { echo "BEGIN;"; cat "$tmp/gammel-rp.sql"; cat "$tmp/v-unit.sql"; echo "ROLLBACK;"; } \
+  | env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1) && { echo "$out" >&2; fail "verify-enheden er grøn med prods red_ret_paastand"; }
+grep -q 'VERIFY_FAILED: kildevaelger-389: public.red_ret_paastand' <<<"$out" || { echo "$out" >&2; fail "verify-enheden fangede ikke prods red_ret_paastand"; }
 kat "$dbp" "$tmp/kat-efter.txt"
 paritet "$tmp/kat-efter.txt" "kataloget efter blokken ≠ frisk schema.sql"
 out=$(gamle_kald "$dbp") || { echo "$out" >&2; fail "gamle kald fejlede efter blokken"; }
@@ -205,6 +226,7 @@ standard=$(a "$dbp" "SELECT current_setting('lock_timeout')||'|'||current_settin
 [ "$efter" = "$standard" ] || fail "blokkens lock_timeout/statement_timeout gælder efter blokken i samme transaktion ($efter ≠ $standard)"
 kat "$dbp" "$tmp/kat-efter2.txt"
 cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "blokken to gange ændrer kataloget"
+unit "$dbp" "efter blokken to gange"
 [ "$(overloads "$dbp")" = "$NYE" ] || fail "efter blokken to gange ikke præcis én overload pr. navn: $(overloads "$dbp")"
 out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f tests/sql/test-kildevaelger.sql 2>&1) \
   || { echo "$out" >&2; fail "test-kildevaelger.sql fejlede på den opgraderede base"; }
@@ -216,6 +238,7 @@ for f in db-migrations.sql db-migrations.sql db-rls.sql; do
   [ "$(overloads "$dbp")" = "$NYE" ] || fail "efter $f ikke præcis én overload pr. navn: $(overloads "$dbp")"
 done
 [ "$(acl "$dbp")" = "$acl_gammel" ] || fail "ACL ændret efter hele migrationen: $(acl "$dbp")"
+unit "$dbp" "efter hele migrationen to gange"
 kat "$dbp" "$tmp/kat-efter3.txt"
 paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ frisk schema.sql"
 
@@ -225,6 +248,7 @@ out=$(deploy "$dbv") || { echo "$out" >&2; fail "deploy på verify-basen fejlede
 PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1 \
   || { tail -20 "$tmp/verify.log" >&2; fail "fuld db-verify fejlede på den opgraderede base"; }
 grep -q 'OK: full db-verify.sql completed' "$tmp/verify.log" || fail "fuld db-verify nåede ikke sin OK-linje"
+grep -q 'NOTICE:  OK: kildevaelger-389 — ' "$tmp/verify.log" || fail "fuld db-verify kørte ikke enheden kildevaelger-389"
 
 for d in "$dbf" "$dbp" "$dbv"; do dropdb "$d"; done
 echo KILDEVAELGER_UPGRADE_OK

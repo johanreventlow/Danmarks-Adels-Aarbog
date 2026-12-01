@@ -540,47 +540,52 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   signaturer). Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle DB-ændringer før deploy.
 - **Udgangspunkt:** prods SQL-base er `69004974` (prod efter §68). Opgraderingstesten køres mod den:
   `bash tests/sql/test-kildevaelger-upgrade.sh <ny-lokal-base> 69004974`.
-- **Blokken:** sha256 `6dc206ded0a7938d7453a8338db8b02a3167c5d4011ce4769e273a40522d8b74` (929 linjer), målt som
+- **Blokken:** sha256 `571972a9a6dddca135fddc21bcd54b1d0609ffbfa095ad5e743dd2cc3aaf0015` (1.173 linjer), målt som
   `awk '$0=="-- BEGIN kildevaelger-389"{p=1} p{print} $0=="-- END kildevaelger-389"{p=0}' db-migrations.sql | shasum -a 256`.
   Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
   `db-migrations.sql` eller `db-rls.sql`.
-- **Forhåndstjek:** katalog og ACL for de berørte funktioner mod forventningen (gamle 9-/7-/4-argument-signaturer til
-  stede; `private.source_pdf_side` og `private.red_kildecitation` findes ikke); intet nyt ændringssæt siden §68.
+- **Verify-enheden** `kildevaelger-389` (`db-verify.sql`, `-- BEGIN-VERIFY kildevaelger-389` … `-- END-VERIFY
+  kildevaelger-389`) er prøvens og efterkontrollens tjek. Den læser kun kataloget og kaster
+  `VERIFY_FAILED: kildevaelger-389: …` ved første afvigelse; grøn giver den præcis én linje
+  `NOTICE:  OK: kildevaelger-389 — …`. Udtræk:
+  `awk '$0=="-- BEGIN-VERIFY kildevaelger-389"{p=1} p{print} $0=="-- END-VERIFY kildevaelger-389"{p=0}' db-verify.sql`.
+  Den tjekker:
+  - de fire writers' nye signaturer findes, og de gamle 9-/7-/9-/4-argument-former er væk (præcis én overload pr. navn,
+    også af `public_person_facts`);
+  - writerne kan kun kaldes af `authenticated` (ikke PUBLIC, anon eller service_role) og bygger citationen med
+    `private.red_kildecitation`;
+  - `uforanderlig IS NOT FALSE` i `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og
+    `public_person_facts`, og vagten `PAASTAND_IKKE_KILDEPAASTAND` i `red_ret_paastand`;
+  - `udgavens_ord` er sidste OUT-kolonne i `public_person_facts`, som anon og authenticated kan kalde;
+  - hjælperne `private.source_pdf_side` og `private.red_kildecitation` findes uden klient-EXECUTE.
+  Opgraderingstesten viser, at enheden er rød på 69004974-basen og grøn på frisk base, efter blokken (én og to gange) og
+  efter hele migrationen. Den fanger også prods `red_ret_paastand` uden vagten, når alt andet er på plads. CI kører
+  enheden som en del af hele `db-verify.sql`.
+- **Forhåndstjek:** kør enheden alene i prod FØR blokken. Den skal være rød med
+  `VERIFY_FAILED: kildevaelger-389: public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean) mangler`.
+  På 69004974-basen er hvert af enhedens tjek rødt før blokken, undtagen anon/authenticated på `public_person_facts`:
+  0 af 4 nye signaturer, 4 af 4 gamle, ingen writer kalder `red_kildecitation`, ingen af de fem kroppe har
+  import-reglen, `public_person_facts` slutter med `citation_label`, og ingen hjælpere. Tjekket af læserens grants er
+  en regressionsvagt (sand før og efter). Tjek også, at intet nyt ændringssæt er kommet siden §68.
 - **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
-- **Verifikation:** blokken har INGEN egen verify-enhed i `db-verify.sql`; #389's assertions bor i
-  `tests/sql/test-kildevaelger.sql`, og opgraderingstesten kører hele `db-verify.sql`. I prod bruges i stedet disse
-  skrivebeskyttede katalogtjek (spejler `tests/sql/test-kildevaelger-upgrade.sh`; hver skal give `true`):
-  ```sql
-  -- 1) præcis én overload af hver af de fem (sig. efter blokken: de nye)
-  SELECT count(*) = 5 AND count(DISTINCT p.proname) = 5 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta',
-         'red_edit_oplysning','public_person_facts');
-  -- 2) udgavens_ord er sidste OUT-kolonne
-  SELECT proargnames[array_upper(proargnames,1)] = 'udgavens_ord' FROM pg_proc
-   WHERE oid = to_regprocedure('public.public_person_facts(bigint[])');
-  -- 3) anon og authenticated kan kalde public_person_facts
-  SELECT has_function_privilege('anon', 'public.public_person_facts(bigint[])', 'EXECUTE')
-     AND has_function_privilege('authenticated', 'public.public_person_facts(bigint[])', 'EXECUTE');
-  -- 4) hjælperne findes, men ingen klient har EXECUTE
-  SELECT to_regprocedure('private.source_pdf_side(bigint,text)') IS NOT NULL
-     AND to_regprocedure('private.red_kildecitation(bigint,text,boolean,text)') IS NOT NULL
-     AND NOT has_function_privilege('anon', 'private.red_kildecitation(bigint,text,boolean,text)', 'EXECUTE')
-     AND NOT has_function_privilege('authenticated', 'private.red_kildecitation(bigint,text,boolean,text)', 'EXECUTE')
-     AND NOT has_function_privilege('anon', 'private.source_pdf_side(bigint,text)', 'EXECUTE')
-     AND NOT has_function_privilege('authenticated', 'private.source_pdf_side(bigint,text)', 'EXECUTE');
-  ```
-- **Prøve:** blokken efterfulgt af de fire tjek i én transaktion i prod, så `ROLLBACK`; alle fire skal give `true`.
+- **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
+  transaktionen. Kør enheden alene bagefter: den skal være rød igen (prøven er rullet tilbage). Øvet lokalt på en
+  69004974-base: OK-linjen inde i transaktionen, rød igen efter `ROLLBACK`.
 - **Måling før:** `public_person_facts` som anon, `EXPLAIN ANALYZE`, 3 gentagelser (som #546), for fx 50 personer og for
   alle synlige personer. Gem log under `~/.private/…`.
 - **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken).
   Prod-skrivning køres af projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
 - **Efter:** `NOTIFY pgrst, 'reload schema'` (returtypen på en anon-RPC er ændret, så PostgREST skal genindlæse
-  skemacachen); de fire katalogtjek ovenfor igen (uden rollback); `get_advisors` (security og performance) uden nye fund (blokken opretter ingen
-  tabeller).
+  skemacachen); enheden igen (uden rollback) med OK-linjen; `get_advisors` (security og performance) uden nye fund
+  (blokken opretter ingen tabeller).
 - **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
-- **Fortrydelse:** de gamle funktionskroppe ligger i `git show 69004974:db-migrations.sql` (find de berørte
-  `red_upsert_fakta`/`red_opret_fakta`/`public_person_facts` m.fl. dér) — genskab dem og drop de nye signaturer; ingen
-  data skrives af blokken. Prøv fortrydelsen i prod (rullet tilbage) før selve DDL.
+- **Fortrydelse:** ingen fortrydelsesprøve. Gamle klienter virker efter blokken: de nye parametre står sidst med
+  standardværdi, og opgraderingstesten kalder writerne med de gamle navngivne og positionelle argumenter
+  (`GAMLE_KALD_OK: 7`). Den gamle web kan derfor køre videre, indtil den nye er merget. Sikkerhedsnettet er backup-dumpet.
+  Skal blokken alligevel rulles tilbage, ligger de gamle kroppe i `git show 69004974:db-migrations.sql`. Genskab
+  `red_upsert_fakta`, `red_tilfoej_oplysning`, `red_opret_fakta`, `red_edit_oplysning`, `red_person_grid_udsnit`,
+  `red_ret_ocr_felt`, `red_ret_ocr_paastand`, `red_ret_paastand` og `public_person_facts` dér fra med deres ACL. Drop
+  derefter de nye writer-signaturer og hjælperne. Blokken skriver ingen data.
 
 ## 68. 1939's datoer får læste grænser (#409) — LIVE i prod (2026-12-01)
 

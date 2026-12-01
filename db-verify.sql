@@ -14216,3 +14216,98 @@ BEGIN
   RAISE NOTICE 'OK: dato-409 — red_ret_datolaesning kun authenticated (definer, search_path), CHECK med datolaesning-v1, journalen indre sammenhængende';
 END $verify_dato_409$;
 -- END-VERIFY dato-409
+-- BEGIN-VERIFY kildevaelger-389
+-- #389 kildevælgeren (blok kildevaelger-389). Kun katalog; ingen data læses eller skrives.
+-- (1) De fire writers har de nye signaturer (tre parametre sidst), og de gamle 9-/7-/9-/4-argument-former er væk, så der
+--     er præcis én overload pr. navn (også af public_person_facts). (2) Writerne kan kun kaldes af authenticated (ikke PUBLIC, anon eller
+--     service_role). (3) Writerne bygger citationen med private.red_kildecitation. (4) Kun importerede påstande
+--     (uforanderlig ikke falsk) regnes som importens i kvalitetsarket, i de to OCR-rettelser og i læserens udgavens_ord,
+--     og red_ret_paastand afviser redaktionens egne (review I3). (5) public_person_facts slutter med udgavens_ord og kan
+--     kaldes af anon og authenticated. (6) Hjælperne findes uden klient-EXECUTE.
+-- Prod før blokken: rød (de nye signaturer mangler, og (4) mangler i alle fem kroppe).
+DO $verify_kildevaelger_389$
+DECLARE
+  v_nye text[] := ARRAY[
+    'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
+    'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)',
+    'public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)'];
+  v_gamle text[] := ARRAY[
+    'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)',
+    'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text)',
+    'public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text)',
+    'public.red_edit_oplysning(bigint,text,text,text)'];
+  v_import text[] := ARRAY[
+    'public.red_person_grid_udsnit(bigint,integer,bigint)',
+    'public.red_ret_ocr_felt(bigint,text,text,text,text,jsonb,text,text)',
+    'public.red_ret_ocr_paastand(bigint,jsonb,jsonb)',
+    'public.public_person_facts(bigint[])'];
+  v_hjaelpere text[] := ARRAY['private.source_pdf_side(bigint,text)',
+                              'private.red_kildecitation(bigint,text,boolean,text)'];
+  v_ppf text := 'public.public_person_facts(bigint[])';
+  v_rp text := 'public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)';
+  f text; v_n int;
+BEGIN
+  -- (1) signaturer
+  FOREACH f IN ARRAY v_nye LOOP
+    IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % mangler', f; END IF;
+  END LOOP;
+  FOREACH f IN ARRAY v_gamle LOOP
+    IF to_regprocedure(f) IS NOT NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: den gamle signatur % findes stadig', f;
+    END IF;
+  END LOOP;
+  SELECT count(*) INTO v_n FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='public'
+     AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta','red_edit_oplysning',
+                       'public_person_facts');
+  IF v_n<>5 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % overloads af de fire writers og public_person_facts (forventet 5)', v_n;
+  END IF;
+  -- (2) og (3) writernes ACL og citation-byggeren
+  FOREACH f IN ARRAY v_nye LOOP
+    IF NOT has_function_privilege('authenticated',f,'EXECUTE') OR has_function_privilege('anon',f,'EXECUTE')
+       OR has_function_privilege('service_role',f,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=to_regprocedure(f) AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % skal kun kunne kaldes af authenticated', f;
+    END IF;
+    IF position('private.red_kildecitation' IN (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure(f)))=0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % bygger ikke citationen med private.red_kildecitation', f;
+    END IF;
+  END LOOP;
+  -- (4) kun importerede påstande er importens; red_ret_paastand afviser redaktionens egne
+  FOREACH f IN ARRAY v_import LOOP
+    IF to_regprocedure(f) IS NULL
+       OR position('uforanderlig IS NOT FALSE' IN (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure(f)))=0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % regner ikke kun importerede påstande (uforanderlig IS NOT FALSE)', f;
+    END IF;
+  END LOOP;
+  IF to_regprocedure(v_rp) IS NULL
+     OR position('IF v_a.uforanderlig IS FALSE THEN' IN (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure(v_rp)))=0
+     OR position('PAASTAND_IKKE_KILDEPAASTAND' IN (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure(v_rp)))=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % mangler vagten mod redaktionens egne påstande', v_rp;
+  END IF;
+  -- (5) læseren
+  IF (SELECT p.proargnames[array_upper(p.proargnames,1)] FROM pg_proc p WHERE p.oid=to_regprocedure(v_ppf))
+       IS DISTINCT FROM 'udgavens_ord'
+     OR (SELECT p.proargmodes[array_upper(p.proargmodes,1)] FROM pg_proc p WHERE p.oid=to_regprocedure(v_ppf))
+       NOT IN ('o','t') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % slutter ikke med OUT-kolonnen udgavens_ord', v_ppf;
+  END IF;
+  IF NOT has_function_privilege('anon',v_ppf,'EXECUTE') OR NOT has_function_privilege('authenticated',v_ppf,'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: anon og authenticated skal kunne kalde %', v_ppf;
+  END IF;
+  -- (6) hjælperne
+  FOREACH f IN ARRAY v_hjaelpere LOOP
+    IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % mangler', f; END IF;
+    IF has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE')
+       OR has_function_privilege('service_role',f,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=to_regprocedure(f) AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kildevaelger-389: % må ikke kunne kaldes af klienter', f;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: kildevaelger-389 — fire writers med nye signaturer (gamle væk) kun for authenticated og med red_kildecitation; kun importerede påstande i ark, OCR, læser og red_ret_paastand; udgavens_ord sidst; hjælpere uden klient-EXECUTE';
+END $verify_kildevaelger_389$;
+-- END-VERIFY kildevaelger-389
