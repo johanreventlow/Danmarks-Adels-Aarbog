@@ -754,11 +754,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (publiceringsgatens opslag #422 · placement-viewene med LATERAL)
+      - name: Opgradering fra prods skema (1939's datoer får læste grænser #409 · red_ret_datolaesning)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 9ec2082f = main efter merge af #544 (godsernes fase 2, i prod 30/11) — prods SQL. Fase 2's upgrade-test er
-        # pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-publiceringsgate-opslag-upgrade.sh ci_pgate_upgrade 9ec2082f
+        # 58c571f5 = main efter merge af #548 (godsernes fase 2b, i prod 30/11 §65) — prods SQL. Publiceringsgatens
+        # upgrade-test er pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-dato-409-upgrade.sh ci_dato409_upgrade 58c571f5
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
