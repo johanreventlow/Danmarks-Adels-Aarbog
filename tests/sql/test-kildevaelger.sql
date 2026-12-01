@@ -178,4 +178,226 @@ BEGIN
 END $t$;
 ROLLBACK;
 
+-- ---------- writers: red_upsert_fakta, red_tilfoej_oplysning, red_opret_fakta, red_edit_oplysning ----------
+BEGIN;
+INSERT INTO public.source(id,slags,titel,udgave,aar,sidekort) VALUES
+  (-38901,'DAA-udgave','Test 1939','DAA T1939',1939,
+   '[{"pdf_fra":490,"pdf_til":545,"trykt_fra":1},{"pdf_fra":547,"pdf_til":548,"trykt_fra":57},{"pdf_fra":550,"pdf_til":555,"trykt_fra":59},{"pdf_fra":571,"pdf_til":598,"trykt_fra":65}]'),
+  (-38903,'genealogi-database','Test database',NULL,NULL,NULL);
+INSERT INTO auth.users(id,email) VALUES ('11000000-0000-0000-0000-000000038901','kv389-writers@example.invalid');
+INSERT INTO profiles(id,rolle,navn,email)
+  VALUES ('11000000-0000-0000-0000-000000038901','redaktion','kv389 writers','kv389-writers@example.invalid');
+INSERT INTO person(id,levende,privat) VALUES (-38911,false,false),(-38912,false,false);
+
+-- Kalder én writer med kildevælgerens fire felter og returnerer citationens id.
+CREATE FUNCTION pg_temp.kv_skriv(p_writer text, p_fact bigint, p_assert bigint,
+  p_src bigint, p_side text, p_bog boolean, p_note text) RETURNS bigint LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('app.change_set_id','',true);
+  RETURN (CASE p_writer
+    WHEN 'red_upsert_fakta' THEN red_upsert_fakta('person',-38911,'titel','X', p_kilde_fritekst=>p_note,
+      p_source_id=>p_src, p_side_trykt=>p_side, p_bogens_ord=>p_bog)
+    WHEN 'red_tilfoej_oplysning' THEN red_tilfoej_oplysning(p_fact,'X', p_kilde_fritekst=>p_note,
+      p_source_id=>p_src, p_side_trykt=>p_side, p_bogens_ord=>p_bog)
+    WHEN 'red_opret_fakta' THEN red_opret_fakta('person',-38911,'titel','X', p_kilde_fritekst=>p_note,
+      p_source_id=>p_src, p_side_trykt=>p_side, p_bogens_ord=>p_bog)
+    WHEN 'red_edit_oplysning' THEN red_edit_oplysning(p_assert,'X', p_kilde_fritekst=>p_note,
+      p_source_id=>p_src, p_side_trykt=>p_side, p_bogens_ord=>p_bog)
+  END ->> 'citation_id')::bigint;
+END $f$;
+-- standard-EXECUTE er fjernet i public (review 37 ceremoni 1); testhjælperen kaldes som authenticated
+GRANT EXECUTE ON FUNCTION pg_temp.kv_skriv(text,bigint,bigint,bigint,text,boolean,text) TO authenticated;
+
+DO $t$
+DECLARE
+  v_actor uuid := '11000000-0000-0000-0000-000000038901';
+  v_fact bigint; a_fact bigint; v_rel bigint; a_rel bigint;
+  w text; r record; c record; v_cit bigint; n int := 0; n_cs bigint; n_a bigint; n_c bigint; v_err text;
+BEGIN
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-38911,'titel') RETURNING id INTO v_fact;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('fact',v_fact,'gammel',true)
+    RETURNING id INTO a_fact;
+  INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+    VALUES ('person',-38911,'person',-38912,'bekendt_med') RETURNING id INTO v_rel;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('relation',v_rel,'bekendt',true)
+    RETURNING id INTO a_rel;
+  PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
+
+  -- (a) bundet, kun fritekst og uden kilde: citationen får hjælperens fire værdier, for alle fire writers
+  FOREACH w IN ARRAY ARRAY['red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta','red_edit_oplysning'] LOOP
+    FOR r IN SELECT * FROM (VALUES
+      (-38901::bigint,'55'::text,false,'nr. 5'::text,       -38901::bigint,'544'::text,'nr. 5'::text,'sekundær'::text),
+      (-38901,'55',true,NULL,                                -38901,'544',NULL,'primær'),
+      (-38901,'56-58',true,'  ',                             -38901,'545-548',NULL,'primær'),
+      (-38903,'7',NULL,NULL,                                 -38903,'7',NULL,'sekundær'),
+      (NULL,NULL,NULL,'DAA 1939 s. 3',                       NULL,NULL,'DAA 1939 s. 3',NULL),
+      (NULL,NULL,NULL,NULL,                                  NULL,NULL,'(kilde mangler)',NULL)
+    ) AS x(i_src,i_side,i_bog,i_note,o_src,o_side,o_tekst,o_kval) LOOP
+      SET LOCAL ROLE authenticated;
+      v_cit := pg_temp.kv_skriv(w, v_fact, a_fact, r.i_src, r.i_side, r.i_bog, r.i_note);
+      RESET ROLE;
+      SELECT * INTO c FROM citation WHERE id = v_cit;
+      IF c.id IS NULL OR c.source_id IS DISTINCT FROM r.o_src OR c.side IS DISTINCT FROM r.o_side
+         OR c.citat_tekst IS DISTINCT FROM r.o_tekst OR c.kvalitet IS DISTINCT FROM r.o_kval THEN
+        RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: %(%,%,%,%) gav citation (%,%,%,%) (forventet (%,%,%,%))',
+          w, r.i_src, r.i_side, r.i_bog, r.i_note, c.source_id, c.side, c.citat_tekst, c.kvalitet,
+          r.o_src, r.o_side, r.o_tekst, r.o_kval;
+      END IF;
+      n := n + 1;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'OK: % citationer fra de fire writers', n;
+
+  -- (b) gamle kald (positionelle, som runbooks, db-verify og gammel web): uændret
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  v_cit := (red_upsert_fakta('person',-38911,'navn','X',NULL,NULL,NULL,NULL,'DAA 1939 s. 3')->>'citation_id')::bigint;
+  RESET ROLE;
+  IF (SELECT (source_id,side,citat_tekst,kvalitet) FROM citation WHERE id=v_cit)
+     IS DISTINCT FROM (NULL::bigint,NULL::text,'DAA 1939 s. 3'::text,NULL::text) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: positionelt red_upsert_fakta-kald ændret';
+  END IF;
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  v_cit := (red_opret_fakta('person',-38911,'titel','X',NULL,NULL,NULL,NULL,NULL)->>'citation_id')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_tilfoej_oplysning(v_fact,'X',NULL,NULL,NULL,NULL,'k');
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_edit_oplysning(a_fact,'X',NULL,'k');
+  RESET ROLE;
+  IF (SELECT (source_id,side,citat_tekst,kvalitet) FROM citation WHERE id=v_cit)
+     IS DISTINCT FROM (NULL::bigint,NULL::text,'(kilde mangler)'::text,NULL::text) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: positionelt red_opret_fakta-kald uden kilde ændret';
+  END IF;
+  RAISE NOTICE 'OK: positionelle kald uændrede';
+
+  -- (c) afvist: intet ændringssæt, ingen påstand, ingen citation bliver tilbage
+  SELECT count(*) INTO n_cs FROM change_set;
+  SELECT count(*) INTO n_a FROM assertion;
+  SELECT count(*) INTO n_c FROM citation;
+  n := 0;
+  FOREACH w IN ARRAY ARRAY['red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta','red_edit_oplysning'] LOOP
+    FOR r IN SELECT * FROM (VALUES
+      (-38901::bigint,'55'::text,NULL::boolean,NULL::text,'KILDE_BOGENS_ORD_MANGLER'::text),
+      (-38901,'93',true,NULL,                             'KILDE_SIDE_UDEN_FOR_SIDEKORT'),
+      (-38901,'s. 5',false,NULL,                          'KILDE_SIDE_UGYLDIG'),
+      (NULL,'55',NULL,NULL,                               'KILDE_SIDE_UDEN_KILDE'),
+      (-99999,'55',true,NULL,                             'KILDE_UKENDT')
+    ) AS x(i_src,i_side,i_bog,i_note,kode) LOOP
+      SET LOCAL ROLE authenticated;
+      BEGIN
+        v_cit := pg_temp.kv_skriv(w, v_fact, a_fact, r.i_src, r.i_side, r.i_bog, r.i_note);
+        RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: %(%,%,%) kastede ikke %', w, r.i_src, r.i_side, r.i_bog, r.kode;
+      EXCEPTION WHEN invalid_parameter_value THEN
+        IF SQLERRM NOT LIKE r.kode || ':%' THEN
+          RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: %(%,%,%) kastede »%« (forventet %)', w, r.i_src, r.i_side, r.i_bog,
+            SQLERRM, r.kode;
+        END IF;
+        n := n + 1;
+      END;
+      RESET ROLE;
+    END LOOP;
+  END LOOP;
+  IF (SELECT count(*) FROM change_set) <> n_cs OR (SELECT count(*) FROM assertion) <> n_a
+     OR (SELECT count(*) FROM citation) <> n_c THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: en afvist skrivning efterlod spor';
+  END IF;
+  RAISE NOTICE 'OK: % afvisninger fra de fire writers uden spor', n;
+
+  -- (d) red_edit_oplysning på en relationspåstand: kilde afvises (også før bogens-ord-tjekket); uden kilde som i dag
+  FOR r IN SELECT * FROM (VALUES (-38903::bigint,NULL::boolean),(-38901,NULL),(-38901,true)) AS x(i_src,i_bog) LOOP
+    SET LOCAL ROLE authenticated;
+    BEGIN
+      PERFORM set_config('app.change_set_id','',true);
+      PERFORM red_edit_oplysning(a_rel,'X', p_source_id=>r.i_src, p_bogens_ord=>r.i_bog);
+      RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: relationspåstand fik kilde %', r.i_src;
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM NOT LIKE 'KILDE_KUN_FAKTA:%' THEN
+        RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: relationspåstand kastede »%« (forventet KILDE_KUN_FAKTA)', SQLERRM;
+      END IF;
+    END;
+    RESET ROLE;
+  END LOOP;
+  IF (SELECT count(*) FROM change_set) <> n_cs OR (SELECT count(*) FROM assertion) <> n_a THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: KILDE_KUN_FAKTA efterlod spor';
+  END IF;
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  v_cit := (red_edit_oplysning(a_rel,'kendt', p_kilde_fritekst=>'brev')->>'citation_id')::bigint;
+  RESET ROLE;
+  IF (SELECT (c2.source_id,c2.side,c2.citat_tekst,c2.kvalitet,a2.target_type,a2.target_id)
+        FROM citation c2 JOIN assertion a2 ON a2.id=c2.assertion_id WHERE c2.id=v_cit)
+     IS DISTINCT FROM (NULL::bigint,NULL::text,'brev'::text,NULL::text,'relation'::text,v_rel) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: red_edit_oplysning på relation uden kilde ændret';
+  END IF;
+  RAISE NOTICE 'OK: KILDE_KUN_FAKTA på relationspåstande';
+END $t$;
+
+-- red_set_media_rettigheder (navngivet p_kilde_fritekst gennem red_upsert_fakta) virker uændret
+DO $t$
+BEGIN
+  INSERT INTO media(id,slags,titel,storage_path,upload_status,maa_publiceres)
+    VALUES (-38921,'foto','kv389 medie','redaktor/kv/kv389.jpg','klar',false);
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-000000038901',true);
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_set_media_rettigheder(-38921,'afklaret',false, p_licens=>'CC BY 4.0', p_kilde_fritekst=>'x');
+  RESET ROLE;
+  IF (SELECT (c.source_id,c.side,c.citat_tekst,c.kvalitet,a.vaerdi_tekst)
+        FROM fact f JOIN assertion a ON a.target_type='fact' AND a.target_id=f.id JOIN citation c ON c.assertion_id=a.id
+       WHERE f.subjekt_type='media' AND f.subjekt_id=-38921 AND f.faktatype='licens')
+     IS DISTINCT FROM (NULL::bigint,NULL::text,'x'::text,NULL::text,'CC BY 4.0'::text) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: red_set_media_rettigheder skrev ikke licensen med fritekst-kilde';
+  END IF;
+  RAISE NOTICE 'OK: red_set_media_rettigheder uændret';
+END $t$;
+
+-- Fortryd: et bundet red_tilfoej_oplysning fortrydes helt (påstand og citation væk)
+DO $t$
+DECLARE v_fact bigint; r jsonb; v_cs bigint;
+BEGIN
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-38912,'titel') RETURNING id INTO v_fact;
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-000000038901',true);
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  r := red_tilfoej_oplysning(v_fact,'Kammerherre', p_source_id=>-38901, p_side_trykt=>'55', p_bogens_ord=>true);
+  v_cs := current_setting('app.change_set_id')::bigint;
+  RESET ROLE;
+  IF NOT EXISTS (SELECT 1 FROM citation WHERE id=(r->>'citation_id')::bigint AND source_id=-38901 AND side='544'
+                   AND kvalitet='primær') THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: bundet oplysning ikke skrevet: %', r;
+  END IF;
+  PERFORM set_config('app.change_set_id','',true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.red_fortryd_change_set(v_cs,false);
+  RESET ROLE;
+  PERFORM set_config('app.change_set_id','',true);
+  IF EXISTS (SELECT 1 FROM assertion WHERE id=(r->>'assertion_id')::bigint)
+     OR EXISTS (SELECT 1 FROM citation WHERE id=(r->>'citation_id')::bigint) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: fortryd efterlod påstand eller citation';
+  END IF;
+  RAISE NOTICE 'OK: fortryd af bundet oplysning';
+END $t$;
+
+-- præcis én overload pr. writer, og klientadgangen er som før (authenticated, ikke anon)
+DO $t$
+DECLARE w text; v_sig text;
+BEGIN
+  FOREACH w IN ARRAY ARRAY['red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta','red_edit_oplysning'] LOOP
+    IF (SELECT count(*) FROM pg_proc WHERE proname=w AND pronamespace='public'::regnamespace) <> 1 THEN
+      RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: % har ikke præcis én overload', w;
+    END IF;
+    SELECT oid::regprocedure::text INTO v_sig FROM pg_proc WHERE proname=w AND pronamespace='public'::regnamespace;
+    IF v_sig NOT LIKE '%,bigint,text,boolean)' THEN
+      RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: % mangler de tre nye parametre sidst (%)', w, v_sig;
+    END IF;
+    IF NOT has_function_privilege('authenticated', v_sig, 'EXECUTE') OR has_function_privilege('anon', v_sig, 'EXECUTE')
+       OR has_function_privilege('service_role', v_sig, 'EXECUTE') THEN
+      RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: forkert EXECUTE på %', v_sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: én overload pr. writer med kun authenticated-EXECUTE';
+END $t$;
+ROLLBACK;
+
 \echo OK test-kildevaelger
