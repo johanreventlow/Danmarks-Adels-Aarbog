@@ -2,6 +2,21 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: redaktionens mål, POC-afgrænsning og menu (#552, 2026-12-01)
+
+> Projektejeren 1/12 efter en gennemgang af `/redaktion` (analyse og status pr. menupunkt i #552).
+
+- **Mål:** redaktionen holder Aarbogens digitale udgave sand og læsbar — ret og supplér en person med kilde (A), afgør
+  tvivl importen har rejst (B), vedligehold fælles opslagsposter (C), styr synlighed og forside (D), spor og fortryd (E).
+- **POC-afgrænsning:** forslag fra medlemmer skal ultimativt kunne lade sig gøre, men ikke i POC (#128); UI må ikke love
+  »afventer godkendelse«. Én redaktør i POC (#397 R37B-6 før nummer to). Fælles opslagsposter skal ultimativt
+  redigeres i redaktionen, fordi fremtidige redaktører ikke kan arbejde med ark; i POC klares de med Claude + ark (#555).
+- **Majorat** er en ejerskabsform, der samler gårde med periode, ikke en slags gods (bekræfter #471-beslutningen
+  2026-11-26; den ældre 2C-1-note nedenfor er markeret forældet).
+- **Menu:** grupperet i Indhold / Arbejdskøer / Styring. »Embeder & hverv« fjernet (embeder rettes på personen).
+  »Narrativer« fjernet (rå bogtekst uden navn; tekster designes i #557, dybe links virker stadig). »Familier &
+  relationer« → »Familier«, som bliver et familieark (#556). Andre menupunkter fjernes ikke uden projektejerens ja.
+
 ## BESLUTTET: en omtale med henvisning lægges ind under personens egen post (#541, 2026-11-30)
 
 > Projektejeren 30/11. Spec: `docs/superpowers/specs/2026-11-30-samme-person-to-gange-design.md`. Undtagelse fra trin
@@ -5524,6 +5539,8 @@ read-only lister over de øvrige entiteter.
   → 2C-1 er nødvendigvis read-only; entitets-redigering kræver nye RPC'er (= 2C-3).
 - **Datakilde: udvidet `buildAux`, ikke separate fetches.** De fire lister (kilde/org/medie/gods)
   kommer fra de rå arrays buildAux allerede modtager → ingen ekstra fetch. Kun `coat_of_arms` er nyt.
+- *Forældet 2026-12-01 (#552): et majorat er en ejerskabsform, der samler gårde med periode — se »godserne ryddes
+  op i to niveauer« (#471, 2026-11-26). Kun lagringen i `estate` står ved magt.*
 - **`majorat` er ikke en entitet** — det er en `slags` af `estate` (len/stamhus/lensgrevskab) og er
   dermed i gods-listen. (estate.slags er desuden NULL på alle 229 rækker nu.) Promovering til egen
   entitet = fremtidigt model-arbejde (jf. lineage-promoveringen).
