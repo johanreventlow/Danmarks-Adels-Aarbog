@@ -529,6 +529,30 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 68. 1939's datoer får læste grænser (#409) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #560 (merget `79a79c3d`), beslutning `docs/decisions.md` 2026-12-01 (#409), spec
+`docs/superpowers/specs/2026-12-01-dato-409-design.md`, plan `docs/superpowers/plans/2026-12-01-dato-409.md`, hash-bundet
+`tools/dato-409/plan.json` (1.055 påstande, 683 personer/familier, `kilde_hash` `b4e40ba5…`).
+
+- **Læsekopi:** `~/.private/dato-409/daa-prod-20261201115412-laes-409-maaling.dump` (sha256 `15504a89…`); prod var
+  uændret (sidste ændringssæt 6203) til kørslen, så dumpet er også backup.
+- **DDL (via MCP):** rollback-prøve af den ordrette blok `dato-409` sammen med verify-enheden (md5 for funktion
+  `518da276…` og CHECK `ea11fc58…` = generalprøvens), derefter `apply_migration dato_409`.
+  - Ny: `red_ret_datolaesning(bigint,jsonb,jsonb)`, EXECUTE kun `authenticated`; `paastand_korrektion_grund_check` +
+    `datolaesning-v1`.
+  - Efter: verify-enheden `dato-409` grøn; `get_advisors(security)`: kun det tilsigtede nye
+    `authenticated_security_definer_function_executable` (185 → 186).
+- **Data:** projektejeren kørte `docs/runbooks/2026-12-01-dato-409-proeve.sql` (rullet tilbage, alle kontroller grønne)
+  og `…-dato-409.sql` (én transaktion, COMMIT) med `psql-prod.zsh` (`!`).
+  - Ændringssæt **6887–7569** (683, ét pr. person eller familie); 1.055 `datolaesning-v1`-journalrækker.
+  - Efter: 0 påstande afviger fra journalens `efter`; `date_raw` uændret; 0 levende/private personer berørt.
+    Eksempel: assertion 13833 »25 Marts 1578« → 1578-03-25.
+  - Generalprøven (samme plan) viste 536 gyldige bindinger før = efter og kun `visning_floruit` ændret (8 personer).
+- **Ikke rørt (valg B):** 18 usikre læsninger og 138 relative eller årsløse datoer (»9 s. M.«, »29 Juni«); i #409.
+- **Fortryd:** `docs/runbooks/2026-12-01-dato-409-fortryd-proeve.sql`, så `…-fortryd.sql` (finder selv de ufortrudte
+  sæt; idempotent). Journalrækkerne står som fortrudt.
+
 ## 67. Godsernes fase 2b (#471): 2018-20's tabte perioder og en udledt periode — DATA i prod (2026-12-01)
 
 **Grundlag:** spec `docs/superpowers/specs/2026-12-01-godser-471-fase2b-design.md`, projektejerens svar i forslagsarket
