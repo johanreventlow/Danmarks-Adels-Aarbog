@@ -1,6 +1,6 @@
 // Gods-detalje (README §5.8) — mobilens pendant til web's BesiddelseSide (EstatesView.tsx, fase 7b): »Besiddelse ·
 // sted« over navnet, godsets historie fra Aarbogen, billeder, minikort og ejerrækken (byggEjerraekke i @daa/core:
-// kronologisk efter periodens første årstal, ejere læseren ikke kan se udelades, rækker uden årstal for sig).
+// kronologisk efter periodens første årstal, ejere uden periode efter dødsår, ejere læseren ikke kan se udelades).
 // Historie og sted hentes pr. skærm (hentBesiddelseInfo) med en synlig fejl; billederne og ejerne er hentet ved opstart.
 import { byggEjerraekke, periodeVisning, type EjerRaekke } from '@daa/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -131,7 +131,7 @@ export default function EstateScreen() {
                 <>
                   <EjerListe raekker={raekke.raekker} onPick={visPerson} />
                   <Body size={12} color={Colors.inkMuted} style={{ lineHeight: 12 * 1.5 }}>
-                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal.
+                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; er perioden ikke angivet, efter dødsåret.
                     Perioderne står, som bogen skriver dem.
                   </Body>
                 </>

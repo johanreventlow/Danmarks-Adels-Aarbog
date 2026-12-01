@@ -148,7 +148,7 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
                 <>
                   <EjerListe raekker={ejere.raekke.raekker} smal={smal} onPickOwner={onPickOwner} />
                   <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: T.inkMuted, maxWidth: '52em' }}>
-                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal.
+                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; er perioden ikke angivet, efter dødsåret.
                     Perioderne står, som bogen skriver dem.
                   </p>
                 </>
