@@ -73,7 +73,7 @@ tekstlag (som 2018-20) vil sandsynligvis kunne nøjes med indstillinger; en ny O
 ## Godser og ejerforhold — fejl fundet i 1939- og 2018-20-importen (#471 fase 1-2b, 2026-11-26/12-01)
 
 Godserne står uden for genimport-kæden (trin 7a, `docs/decisions.md` 2026-11-26 punkt 5). Oprydningen i fase 1-2b
-(prod §61, §62, §64, §65) fandt disse fejl i den oprindelige import. **En ny udgave eller trin 7a skal undgå dem fra
+(prod §61, §62, §64, §67) fandt disse fejl i den oprindelige import. **En ny udgave eller trin 7a skal undgå dem fra
 start**, ellers skal oprydningen gentages.
 
 ### Målt

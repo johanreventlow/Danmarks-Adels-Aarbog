@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { PublicPersonFactRow } from '../personFacts';
+import { FAKTA_UDELADT, factValue, type PublicPersonFactRow } from '../personFacts';
 import { ENKELTVAERDI_TYPER, faktaVaerdierEns } from '../factEquality';
 import { erRelativDato } from '../relativeDates';
 import { fornavneFoerFoedenavn } from '../slaegtsnavn';
@@ -1157,5 +1157,256 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
       }
     }
     expect(tjekket).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// #541 (spec 2026-11-30-samme-person-to-gange-design.md): en person med egen post i udgaven OG en omtale i ægtefællens
+// post (»(se nr. N)«) — omtalens fakta, som egen post dækker, lægges ind under egen post. Opdigtede navne og datoer.
+describe('byggUdgaveFakta: omtale under egen post (#541)', () => {
+  const E = 500, O = 501;
+  const navn = (pid: number, v: string, o: Partial<PublicPersonFactRow> = {}) =>
+    r18({ person_id: pid, faktatype: 'navn', date_raw: null, vaerdi_tekst: v, ...o });
+  const dato = (pid: number, faktatype: string, raw: string | null, min: string | null, tekstV: string | null = null) =>
+    r18({ person_id: pid, faktatype, vaerdi_tekst: tekstV, date_raw: raw, date_min: min, date_max: min });
+  const KORT = { '500': '1' };
+  const vis = (rows: PublicPersonFactRow[], o: Partial<UdgaveFaktaInput> = {}) =>
+    byggUdgaveFakta(input(rows, { udgaveForPersonRaekke: KORT, ...o }), '1');
+  const vaerdier = (v: UdgaveFaktaVisning, t: string) => linje(v, t).map((l) => l.vaerdi);
+
+  it('navn i ægtefælle-form → én linje (egen posts)', () => {
+    expect(vaerdier(vis([navn(E, 'Marie Sophie'), navn(O, 'Marie Sophie komtesse af Lund')], { slaegtsnavn: 'Lund' }), 'navn'))
+      .toEqual(['Marie Sophie']);
+  });
+  it('dato uden sted i omtalen → én linje med stedet', () => {
+    const v = vis([dato(E, 'fødsel', '3. maj 1801', '1801-05-03', '3. maj 1801 i Tønder'), dato(O, 'fødsel', '3. maj 1801', '1801-05-03')]);
+    expect(vaerdier(v, 'fødsel')).toEqual(['3. maj 1801 i Tønder']);
+  });
+  it('samme titel → én linje', () => {
+    const t = (pid: number) => r18({ person_id: pid, faktatype: 'titel', date_raw: null, vaerdi_tekst: 'komtesse' });
+    expect(vaerdier(vis([t(E), t(O)]), 'titel')).toEqual(['komtesse']);
+  });
+  it('anden dato → to linjer', () => {
+    const v = vis([dato(E, 'fødsel', '3. maj 1801', '1801-05-03'), dato(O, 'fødsel', '3. maj 1802', '1802-05-03')]);
+    expect(vaerdier(v, 'fødsel')).toEqual(['3. maj 1801', '3. maj 1802']);
+  });
+  it('navnevariant (Margrethe/Margarethe) → to linjer', () => {
+    const v = vis([navn(E, 'Anna Margrethe'), navn(O, 'Anna Margarethe komtesse af Lund')]);
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('omtale med en type, egen post mangler → vises', () => {
+    const v = vis([navn(E, 'Anna'), dato(O, 'død', '9. juni 1870', '1870-06-09')]);
+    expect(vaerdier(v, 'død')).toEqual(['9. juni 1870']);
+  });
+  it('egen posts navn er et redaktørfaktum → omtalen vises', () => {
+    const v = vis([navn(E, 'Anna', { source_id: null, source_label: null }), navn(O, 'Anna komtesse af Lund')]);
+    expect(vaerdier(v, 'navn')).toEqual(['Anna', 'Anna komtesse af Lund']);
+  });
+  it('omstridt → vises', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund', { conclusion_status: 'omstridt' })]);
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('0 egne poster → uændret', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund')], { udgaveForPersonRaekke: {} });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('2 egne poster → uændret', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund'), dato(502, 'død', '9. juni 1870', '1870-06-09')],
+      { udgaveForPersonRaekke: { '500': '1', '502': '1' } });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('valgt null → uændret', () => {
+    const v = byggUdgaveFakta(input([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund')], { udgaveForPersonRaekke: KORT }), null);
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('date_min null og kun dato → ikke dækket', () => {
+    const v = vis([dato(E, 'fødsel', null, null, 'omkr. 1801 i Tønder'), dato(O, 'fødsel', 'omkr. 1802', null)]);
+    expect(linje(v, 'fødsel')).toHaveLength(2);
+  });
+  it('uopløst relativ dåb → vises', () => {
+    const v = vis([dato(E, 'fødsel', '3. maj 1801', '1801-05-03'), dato(E, 'dåb', '5. maj 1801', '1801-05-05'),
+      dato(O, 'dåb', 's.d.', null)]);
+    expect(linje(v, 'dåb')).toHaveLength(2);
+  });
+  it('ekstra fornavn efter → to linjer', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna Marie komtesse af Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('ekstra fornavn før → to linjer', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Marie Anna Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('rangtitel foran (ikke adelstitel) → to linjer', () => {
+    const v = vis([navn(E, 'Carl'), navn(O, 'Etatsraad Carl Greve Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('1939-form: titel + slægtsnavn → én linje', () => {
+    const v = vis([navn(E, 'Marie Sophie'), navn(O, 'Marie Sophie Comtesse Lund')], { slaegtsnavn: 'Lund' });
+    expect(vaerdier(v, 'navn')).toEqual(['Marie Sophie']);
+  });
+  it('slægtsnavn alene: dækket med slaegtsnavn, ikke uden', () => {
+    const rows = [navn(E, 'Anna'), navn(O, 'Anna Lund')];
+    expect(vaerdier(vis(rows, { slaegtsnavn: 'Lund' }), 'navn')).toEqual(['Anna']);
+    expect(linje(vis(rows), 'navn')).toHaveLength(2);
+  });
+  it('slægtsnavn fra fødenavn-faktum', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna Lund'), r18({ person_id: O, faktatype: 'fødenavn', date_raw: null, vaerdi_tekst: 'Lund' })]);
+    expect(vaerdier(v, 'navn')).toEqual(['Anna']);
+  });
+  it('slægtsnavn + til <gods> → én linje', () => {
+    const v = vis([navn(E, 'Carl'), navn(O, 'Carl Lund til Holmgaard')], { slaegtsnavn: 'Lund' });
+    expect(vaerdier(v, 'navn')).toEqual(['Carl']);
+  });
+  it('store og små bogstaver skal være ens', () => {
+    const v = vis([navn(E, 'anna'), navn(O, 'Anna komtesse af Lund')]);
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  // ---- slutreview 30/11 ----
+  it('I1: omtalens opløste dåb (s.d.) afviger fra egen posts → to linjer, selv med ens date_min', () => {
+    const v = vis([dato(E, 'fødsel', '3. maj 1801', '1801-05-03'), dato(E, 'dåb', '3. maj 1801', '1801-05-03'),
+      dato(O, 'fødsel', '4. maj 1801', '1801-05-04'), dato(O, 'dåb', 's.d.', '1801-05-03')]);
+    expect(linje(v, 'dåb')).toHaveLength(2);
+  });
+  it('I1: omtalens opløste dåb (s.d.) er ens med egen posts → én linje', () => {
+    const v = vis([dato(E, 'fødsel', '3. maj 1801', '1801-05-03'), dato(E, 'dåb', '3. maj 1801', '1801-05-03'),
+      dato(O, 'fødsel', '3. maj 1801', '1801-05-03'), dato(O, 'dåb', 's.d.', '1801-05-03')]);
+    expect(vaerdier(v, 'dåb')).toEqual(['3. maj 1801']);
+  });
+  it('I1: »omkr. 1801« mod »1801« med ens date_min → to linjer', () => {
+    const aar = (pid: number, raw: string) => r18({ person_id: pid, faktatype: 'fødsel', date_raw: raw, date_min: '1801-01-01', date_max: '1801-12-31' });
+    expect(linje(vis([aar(E, '1801'), aar(O, 'omkr. 1801')]), 'fødsel')).toHaveLength(2);
+  });
+  it('I2: fremmed slægt efter »von«/»af« → to linjer og intet falsk ✓ fra den anden udgave', () => {
+    for (const omt of ['Marie von Holstein', 'Marie Comtesse af Holstein']) {
+      const inp = input([navn(E, 'Marie'), navn(O, omt), r39({ person_id: 600, faktatype: 'navn', date_raw: null, vaerdi_tekst: 'Marie' })],
+        { udgaveForPersonRaekke: { '500': '1', '600': '3' }, slaegtsnavn: 'Lund' });
+      expect(linje(byggUdgaveFakta(inp, '1'), 'navn'), omt).toHaveLength(2);
+      expect(linje(byggUdgaveFakta(inp, '3'), 'navn')[0].noter.some((n) => n.art === 'enig'), omt).toBe(false);
+    }
+  });
+  it('M2: et fødenavn fra en anden udgave eller fra redaktøren frigiver intet fornavn', () => {
+    const f39 = r39({ person_id: 600, faktatype: 'fødenavn', date_raw: null, vaerdi_tekst: 'Marie Lund' });
+    expect(linje(vis([navn(E, 'Anna'), navn(O, 'Anna Marie Lund'), f39], { udgaveForPersonRaekke: { '500': '1', '600': '3' }, slaegtsnavn: 'Lund' }), 'navn'))
+      .toHaveLength(2);
+    const red = r18({ person_id: O, faktatype: 'fødenavn', date_raw: null, vaerdi_tekst: 'Bille', source_id: null, source_label: null });
+    expect(linje(vis([navn(E, 'Anna'), navn(O, 'Anna Bille Lund'), red], { slaegtsnavn: 'Lund' }), 'navn')).toHaveLength(2);
+  });
+  it('M3: tilnavn eller OCR-fejl med lille forbogstav → to linjer', () => {
+    for (const omt of ['Carl den yngre', 'Carl d. y.', 'Anna marie Lund']) {
+      const e = omt.startsWith('Carl') ? 'Carl' : 'Anna';
+      expect(linje(vis([navn(E, e), navn(O, omt)], { slaegtsnavn: 'Lund' }), 'navn'), omt).toHaveLength(2);
+    }
+  });
+  it('RF3: to egne poster i 2018-20, én i 1939 → kun 1939 filtreres', () => {
+    const inp = input([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund'), dato(502, 'død', '9. juni 1870', '1870-06-09'),
+      n39(600, 'Anna'), n39(601, 'Anna Comtesse Lund')], { udgaveForPersonRaekke: { '500': '1', '502': '1', '600': '3' }, slaegtsnavn: 'Lund' });
+    expect(linje(byggUdgaveFakta(inp, '1'), 'navn')).toHaveLength(2);
+    expect(vaerdier(byggUdgaveFakta(inp, '3'), 'navn')).toEqual(['Anna']);
+  });
+
+  // prod-tjek 30/11: web og mobil giver HELE modellens koordinatkort med (alle personer), ikke kun personens rækker —
+  // egen post tælles derfor kun blandt personens egne rækker
+  it('koordinatkortet rummer andre personer (hele modellen) → stadig dækket', () => {
+    const v = vis([navn(E, 'Anna'), navn(O, 'Anna komtesse af Lund')],
+      { udgaveForPersonRaekke: { '500': '1', '998': '1', '999': '1', '997': '3' }, slaegtsnavn: 'Lund' });
+    expect(vaerdier(v, 'navn')).toEqual(['Anna']);
+  });
+
+  // ---- noter fra den anden udgave og invariant på rå rækker ----
+  const n39 = (pid: number, v: string) => r39({ person_id: pid, faktatype: 'navn', date_raw: null, vaerdi_tekst: v });
+  const begge = (navn39: string, omt39: string) => input([
+    navn(E, 'Marie Sophie'), navn(O, 'Marie Sophie komtesse af Lund'),
+    dato(E, 'fødsel', '3. maj 1801', '1801-05-03', '3. maj 1801 i Tønder'), dato(O, 'fødsel', '3. maj 1801', '1801-05-03'),
+    n39(600, navn39), n39(601, omt39),
+    r39({ person_id: 600, faktatype: 'fødsel', date_raw: '3 Maj 1801', date_min: '1801-05-03', date_max: '1801-05-03' }),
+    r39({ person_id: 601, faktatype: 'fødsel', date_raw: '3 Maj 1801', date_min: '1801-05-03', date_max: '1801-05-03' }),
+  ], { udgaveForPersonRaekke: { '500': '1', '600': '3' }, slaegtsnavn: 'Lund' });
+  // undækket navnevariant i 1939's omtale → indgår i invarianterne (✓-egenskab, »note eller kunI«, #541-invarianten)
+  const fx541 = fixture('#541: egen post + omtale i begge udgaver', begge('Marie Sophie', 'Marie Sophia Comtesse Lund'));
+  fixture('#541: dækket omtale i begge udgaver', begge('Marie Sophie', 'Marie Sophie Comtesse Lund'));
+  // ekstra fornavn og fremmed slægt i omtalen — må aldrig skjules (oraklet fanger det, hvis reglen løsnes)
+  fixture('#541: ekstra fornavn og fremmed slægt i omtalen', begge('Marie', 'Marie Anna von Holstein'));
+
+  const navneNoter = (inp: UdgaveFaktaInput) => linje(byggUdgaveFakta(inp, '1'), 'navn').flatMap((l) => l.noter);
+  it('dækket omtale i den anden udgave giver ingen ekstra skriver-værdi', () => {
+    expect(navneNoter(begge('Marie Sophie', 'Marie Sophie Comtesse Lund'))).toEqual([{ art: 'enig', udgave: D39 }]);
+    expect(navneNoter(begge('Marie Sofie', 'Marie Sofie Comtesse Lund')))
+      .toEqual([{ art: 'skriver', udgave: D39, vaerdier: ['Marie Sofie'] }]);
+  });
+  it('udækket omtale i den anden udgave står i noten', () => {
+    const noter = navneNoter(fx541);
+    expect(noter).toHaveLength(1);
+    expect(noter[0]).toMatchObject({ art: 'skriver', vaerdier: ['Marie Sophie', 'Marie Sophia Comtesse Lund'] });
+  });
+  it('✓ kun ved ens hovedopslag', () => {
+    expect(navneNoter(begge('Marie Sophie', 'Marie Sophie Comtesse Lund'))[0].art).toBe('enig');
+    expect(navneNoter(begge('Marie Sofie', 'Marie Sophie Comtesse Lund'))[0].art).toBe('skriver');
+  });
+  it('fødslen står én gang og får ✓ fra 1939', () => {
+    const l = linje(byggUdgaveFakta(fx541, '1'), 'fødsel');
+    expect(l.map((x) => x.vaerdi)).toEqual(['3. maj 1801 i Tønder']);
+  });
+
+  // V1 (Opus-review 3): oraklet bygges af input-rækkerne, ikke af byggUdgaveFakta. Et omtalefaktum, der ikke står som
+  // linje, skal have hver af sine ikke-tomme værdier dækket af en række på egen post af samme type: ens, eller den ene
+  // står i den anden, og for datotyper samme date_min/date_max.
+  it('invariant #541: et skjult omtalefaktum er dækket af egen post (rå rækker)', () => {
+    let tjekket = 0;
+    for (const fx of FIXTURES) {
+      const raekkeUdgave = udgaveForRaekker(fx.input);
+      for (const u of fx.input.udgaver) {
+        const egne = [...new Set(fx.input.rows.map((r) => String(r.person_id)))]
+          .filter((p) => fx.input.udgaveForPersonRaekke[p] === u.sourceId);
+        if (egne.length !== 1) continue;
+        const viste = new Set(byggUdgaveFakta(fx.input, u.sourceId).linjer
+          .flatMap((l) => l.noegle.slice(l.noegle.indexOf(':') + 1).split('+')));
+        const omtaler = new Map<string, PublicPersonFactRow[]>();
+        for (const r of fx.input.rows) {
+          if (raekkeUdgave[String(r.person_id)] !== u.sourceId || String(r.person_id) === egne[0]) continue;
+          if (FAKTA_UDELADT.includes(r.faktatype)) continue;
+          omtaler.set(String(r.fact_id), [...(omtaler.get(String(r.fact_id)) ?? []), r]);
+        }
+        for (const [fid, rs] of omtaler) {
+          if (viste.has(fid)) continue;
+          for (const o of rs) {
+            const vo = factValue(o);
+            if (vo === '—') continue;
+            // O selv: ikke omstridt og ingen relativ dato — ellers må den aldrig skjules
+            const oOk = o.conclusion_status !== 'omstridt' && (RELATIV_FRI.includes(o.faktatype) || !erRelativDato(vo));
+            const daekket = oOk && fx.input.rows.some((e) => {
+              // E: udgavens egne ord på egen post (kilde i udgaven), ikke omstridt
+              if (String(e.person_id) !== egne[0] || e.faktatype !== o.faktatype || e.conclusion_status === 'omstridt'
+                || String(e.source_id) !== u.sourceId) return false;
+              const ve = factValue(e);
+              if (o.faktatype === 'navn') {
+                // groft, uafhængigt af koden: E står i O med ordgrænse og ens versaler, og hvert ekstra ord med stort
+                // forbogstav er en adelstitel eller et slægtsord (slægtens navn / sidste ord i et fødenavn i udgaven)
+                const i = vo.indexOf(ve);
+                if (i === -1 || /\p{L}/u.test(vo[i - 1] ?? '') || /\p{L}/u.test(vo[i + ve.length] ?? '')) return false;
+                const slaegt = new Set([...(fx.input.slaegtsnavn ?? '').split(' '), ...fx.input.rows
+                  .filter((r) => r.faktatype === 'fødenavn' && String(r.source_id) === u.sourceId)
+                  .map((r) => (r.vaerdi_tekst ?? '').split(' ').pop() ?? '')]);
+                const ekstra = (vo.slice(0, i) + ' ' + vo.slice(i + ve.length)).split(/\s+/u).filter((w) => /^\p{Lu}/u.test(w));
+                return ekstra.every((w) => ['greve', 'grevinde', 'komtesse', 'comtesse', 'baron', 'baronesse', 'lensgreve']
+                  .includes(w.toLowerCase()) || slaegt.has(w) || vo.includes(`til ${w}`));
+              }
+              if (['fødsel', 'dåb', 'død', 'begravelse'].includes(o.faktatype)) {
+                const ordret = (hel: string, del: string) => {
+                  const i = hel.indexOf(del);
+                  return i !== -1 && !/[\p{L}\p{N}]/u.test(hel[i - 1] ?? '') && !/[\p{L}\p{N}]/u.test(hel[i + del.length] ?? '');
+                };
+                return e.date_min != null && e.date_min === o.date_min && e.date_max === o.date_max
+                  && (e.date_qualifier ?? 'exact') === (o.date_qualifier ?? 'exact')
+                  && (e.date_certainty ?? 'certain') === (o.date_certainty ?? 'certain')
+                  && (faktaVaerdierEns(o.faktatype, ve, vo) || ordret(ve, vo));
+              }
+              return faktaVaerdierEns(o.faktatype, ve, vo);
+            });
+            expect(daekket, `${fx.navn}: skjult ${o.faktatype} »${vo}« i ${u.label}`).toBe(true);
+            tjekket++;
+          }
+        }
+      }
+    }
+    expect(tjekket).toBeGreaterThanOrEqual(4);
   });
 });

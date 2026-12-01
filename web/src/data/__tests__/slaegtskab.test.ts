@@ -168,6 +168,44 @@ describe('slaegtskabsKontekst — linjen over navnet set fra »Det er mig«', ()
     expect(slaegtskabsKontekst(ms, 'A', 'S')).toEqual({ art: 'ingen' });
   });
 
+  // #356 fase 8: to ægtefæller i samme samlede afstand afgøres som i finderen (balance, så stærkeste led), ikke af
+  // ægteskabernes rækkefølge.
+  const byg2 = (gifte: string[], konfA2: Konfidens = null) =>
+    buildModel({
+      persons: [P('G', 'G'), P('P1', 'P1'), P('A', 'A'), P('A2', 'A2', '', 'mand'), P('A3', 'A3', '', 'mand'), P('S', 'S')],
+      unions: [
+        { id: 'fG', p1: 'G', p2: null, p2_name: null, year: null },
+        { id: 'fP1', p1: 'P1', p2: null, p2_name: null, year: null },
+        ...gifte.map((g) => ({ id: `uS${g}`, p1: 'S', p2: g, p2_name: null, year: null })),
+      ],
+      parentChild: [
+        { child: 'P1', parent: 'G', union: 'fG' },
+        { child: 'A', parent: 'P1', union: 'fP1' },
+        { child: 'A2', parent: 'P1', union: 'fP1', konfidens: konfA2 },
+        { child: 'A3', parent: 'P1', union: 'fP1' },
+      ],
+    } as Db) as unknown as Model;
+
+  it('ægtefæller i samme afstand: stærkeste led vinder, også når det svage ægteskab står først (#356)', () => {
+    expect(slaegtskabsKontekst(byg2(['A2', 'A3'], 'formodet'), 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A3', sikkerhed: 'sikker' });
+  });
+
+  it('ægtefæller i samme afstand: den mest balancerede vinder (bror før bedstefar) (#356)', () => {
+    // G er A's bedstefar (2 led op, 0 ned), A2 er A's bror (1 op, 1 ned): begge 2 led, broderen er nærmest i finderen.
+    expect(slaegtskabsKontekst(byg2(['G', 'A2']), 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A2', ord: 'din bror' });
+  });
+
+  it('helt lige ægtefæller: ægteskabernes rækkefølge afgør', () => {
+    expect(slaegtskabsKontekst(byg2(['A3', 'A2']), 'A', 'S')).toMatchObject({ aegtefaelleId: 'A3' });
+    expect(slaegtskabsKontekst(byg2(['A2', 'A3']), 'A', 'S')).toMatchObject({ aegtefaelleId: 'A2' });
+  });
+
+  it('ægtefællens navn kommer fra personen selv, ikke fra ægteskabsposten (#356)', () => {
+    const ms = byg();
+    ms.indexes.spousesBy.S = ms.indexes.spousesBy.S.map((s) => (s.id === 'A2' ? { ...s, name: 'Navn fra ægteskabet' } : s));
+    expect(slaegtskabsKontekst(ms, 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A2', aegtefaelleNavn: 'A2' });
+  });
+
   it('indgiftet med usikkert led → sandsynligvis', () => {
     expect(slaegtskabsKontekst(byg({ 'A2|P1': 'formodet' }), 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A2', sikkerhed: 'sandsynligvis' });
   });

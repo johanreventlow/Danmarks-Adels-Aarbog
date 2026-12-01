@@ -529,7 +529,7 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
-## 65. Godsernes fase 2b (#471): 2018-20's tabte perioder og en udledt periode — DATA i prod (2026-12-01)
+## 67. Godsernes fase 2b (#471): 2018-20's tabte perioder og en udledt periode — DATA i prod (2026-12-01)
 
 **Grundlag:** spec `docs/superpowers/specs/2026-12-01-godser-471-fase2b-design.md`, projektejerens svar i forslagsarket
 (`tools/godser-471/svar_fase2b.json`), plan `tools/godser-471/plan_fase2b.json` (sha256 `e4e50c0a…7f85`), genereret
@@ -548,6 +548,46 @@ runbook `docs/runbooks/2026-12-01-godser-fase2b.sql`. Ingen DDL (skrivevejen `re
     fritekstkilden »Udledt af redaktionen: forgængerens død (†2002)« (ingen udgave). Ikke synlig for gæster.
 - **Efter:** 0 relationer, hvor rolle/periode afviger fra den valgte påstand.
 - **Fortryd:** `docs/runbooks/2026-12-01-godser-fase2b-fortryd.md`: 6203 ned til 6172; fase 2b før fase 2 (§64).
+
+## 66. Publiceringsgatens opslag (#422 vej 1) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #546, spec `docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md`, runbook
+`docs/runbooks/2026-11-30-publiceringsgate-opslag-prod.md`. Kørt efter projektejerens ja fra Mac'en med
+`~/.private/422-gate/prod.zsh` (Session pooler). Kun DDL på to views i `private`; ingen data, grants eller RLS.
+(§64 er godsernes fase 2, #544, og §65 #542/#545; begge kom i prod før denne blok.)
+
+- **Målt før (30/11, læsning):** 70 kald ramte gæsteloftet på 24 t (50 `public_person_bio_source_versions_v2`, 20
+  `public_haendelse_feed`); gaten ~5,9 ms pr. narrativ, heraf ~5,4 ms i `private.narrative_publication_state`.
+- **Forhåndstjek:** viewene havde DISTINCT ON-formen, de forventede kolonner og `security_invoker`.
+- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage. Verify-enheden var grøn.
+- **Backup:** `~/.private/422-gate/daa-prod-20261201064449Z-foer-gate-ddl.dump` (pg_dump -Fc, 21 MB).
+- **DDL:** kun blokken `publiceringsgate-opslag` (sha256 `62c10ae1…9dd263`), i én transaktion (`lock_timeout` 2 s,
+  `statement_timeout` 30 s, begge nulstillet til sidst i blokken). `private.source_record_placement_current` og
+  `private.source_persona_placement_current` slår nu den seneste beslutning op med `JOIN LATERAL … ORDER BY version
+  DESC LIMIT 1` (samme kolonner og rækker).
+- **Efter:** LATERAL-formen på begge, kolonner og `security_invoker` uændrede, verify-enheden `publiceringsgate-opslag`
+  OK. `get_advisors`: ingen fund om viewene og ingen nye typer fund (security og performance).
+- **Målt i prod efter (EXPLAIN ANALYZE, 3 gentagelser, læsning):** gaten over 1.094 publicerede narrativer 1,21 s
+  (før ~6,5 s); anon `bio_v2` med alle synlige personer 1,55-1,74 s (før 7,7 s); 50 personer med narrativ 0,36 s (før
+  0,7-1,2 s); hændelsesfeedets første side 0,30-0,33 s; koordinater 0,35-0,38 s (uændret); `person_facts` for 50
+  personer 0,13 s. Log: `~/.private/422-gate/prod-anvend-20261201064449Z.log`.
+- **Fortrydelse:** `~/.private/422-gate/fortryd.sql` (de to gamle views ordret; står også i runbooken). Ingen data.
+- **Opfølgning:** tæl `57014` på biografi- og hændelseskald efter en uge og afgør vej 2 (spec'ens tærskler).
+
+## 65. Samme person koblet til sin egen post (#542) og fødenavn rettet for 178 — DATA i prod (2026-11-30)
+
+**Grundlag:** projektejerens ja 30/11 efter prøve (DO-blok, der slutter med RAISE → rollback). Kørt via Supabase-MCP
+som redaktør: aktør = projektejerens redaktør-id fra ændringssæt 5893, `begin_change_set` med dækkende tekst. Ingen
+DDL, ingen backup (fortrydbart).
+
+- **Ændringssæt 5897** »Samlede Ludwig Ernst Adolph Detlev (V-121): 824 og 1673 koblet til egen post 417 (#542)«, 9
+  hændelser: `red_fjern_samme_som(1981)` (1673 → 824), `red_samme_som(824, 417)` og `red_samme_som(1673, 417)`.
+  Direkte kobling 824 → 417 afvises af invariant-triggeren (824 var kanonisk for 1673). Efter: 824, 1310 og 1673 →
+  417, én klynge med hans egen post som kanonisk. »Gift med« står én gang på prod-siden.
+- **Ændringssæt 5899** »Fødenavn rettet for 178: Reventlow …«, 3 hændelser: fact 12662 har nu valgt »Reventlow«. #521
+  havde givet ham »de Reventlou«, som er navnet, han blev adlet med (#537 variant A).
+- **Fortryd:** `red_fortryd_change_set(5897)` hhv. `red_fortryd_change_set(5899)`.
+- **Følge:** 417 har som 409 egen post og omtale i samme udgave. Visningen lægger omtalen ind under egen post (#541).
 
 ## 64. Godsernes fase 2 (#471): årstal og ejerform fra parentesen — LIVE i prod (2026-11-30/12-01)
 

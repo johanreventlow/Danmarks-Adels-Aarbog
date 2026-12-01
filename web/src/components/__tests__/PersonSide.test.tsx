@@ -518,6 +518,24 @@ describe('PersonSide', () => {
       } finally { smal.v = false; }
     });
 
+    it('indlogget: den primære handling først — bogmærket står efter Find slægtskab og Del (#356)', () => {
+      smal.v = true;
+      try {
+        render(<PersonSide {...props({ loggetInd: true, onToggleBogmaerke: vi.fn(), onToggleMig: vi.fn() })} />);
+        const stamtrae = screen.getByRole('link', { name: 'Vis i stamtræet' });
+        const del = screen.getByRole('button', { name: 'Del' });
+        const bogmaerke = screen.getByRole('button', { name: 'Gem i bogmærker' });
+        expect(foer(stamtrae, del)).toBe(true);
+        expect(foer(del, bogmaerke)).toBe(true);
+        expect(foer(bogmaerke, screen.getByRole('button', { name: 'Det er mig' }))).toBe(true);
+      } finally { smal.v = false; }
+    });
+
+    it('bred skærm: bogmærket står fortsat øverst i højre spalte', () => {
+      render(<PersonSide {...props({ loggetInd: true, onToggleBogmaerke: vi.fn() })} />);
+      expect(foer(screen.getByRole('button', { name: 'Gem i bogmærker' }), screen.getByRole('link', { name: 'Vis i stamtræet' }))).toBe(true);
+    });
+
     it('bred skærm uændret: handlingerne i højre spalte efter Familie, portrætboksen findes', () => {
       render(<PersonSide {...props()} />);
       const stamtrae = screen.getByRole('link', { name: 'Vis i stamtræet' });

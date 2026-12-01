@@ -323,6 +323,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-review37-c5-kaldere.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-review37-y1-udsnit.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-person-source-coordinates.sql
+          # #422: placement-viewenes semantik og plan-form med testdata (verify-enheden ser kun en tom base her).
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-publiceringsgate-opslag.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-paastand-rettelse.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
           bash tests/sql/test-150-ceremoni.sh ci150_ceremoni
@@ -752,11 +754,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (godser fase 2 · fire roller, red_ret_ejerforhold, red_nulstil_erhvervelsesmaade, fire erstattede red_*-RPC'er)
+      - name: Opgradering fra prods skema (publiceringsgatens opslag #422 · placement-viewene med LATERAL)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 303025a1 = main efter merge af #533 (godsernes fase 1-rester, i prod 30/11 §62) — prods SQL. Fase 1's og
-        # fase 1-resternes tests er pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-godser-fase2-upgrade.sh ci_godser_fase2_upgrade 303025a1
+        # 9ec2082f = main efter merge af #544 (godsernes fase 2, i prod 30/11) — prods SQL. Fase 2's upgrade-test er
+        # pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-publiceringsgate-opslag-upgrade.sh ci_pgate_upgrade 9ec2082f
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded

@@ -63,7 +63,8 @@ export function byggPersonUdgave(
   // En chip fra en ukendt udgave (fx »label:…«) filtrerer intet.
   const valgtUdgave = aktivChip && kendt.has(aktivChip.sourceId) ? aktivChip.sourceId : null;
 
-  const faktaVisning = faktaInput ? byggUdgaveFakta(faktaInput, valgtUdgave) : null;
+  // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post) — som web
+  const faktaVisning = faktaInput ? byggUdgaveFakta({ ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null }, valgtUdgave) : null;
 
   // Linjerne i hovedet (6e-2, spec §12.4) — samme regel som web.
   const linjer = (model.lineage?.byPerson[personId] ?? []).filter((lk) => !erTekniskLinje(lk));
