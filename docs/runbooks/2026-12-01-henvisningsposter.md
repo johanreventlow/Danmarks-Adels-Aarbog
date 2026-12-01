@@ -46,8 +46,6 @@ røres ikke.
       forskellige;
     - der findes ingen `henviser_til`/`fejlpost_af`;
     - de fire citatkilder findes præcis én gang, er ikke tomme og ikke private.
-
-    Opgaven nævnte 13 rækker; de seks par giver 12 forskellige id'er, og det er dem, der tjekkes.
   - **(b) Oversigt-accept (`HP_OVERSIGT_FEJL`):**
     - Klientens regel (koordinat `legacy_external_id` i K, og komponenten har præcis én `placement`-række i K) skal give
       samme mængde (person, kilde) som `private.overview_mention_narratives`, kaldt med alle rækker med koordinat og

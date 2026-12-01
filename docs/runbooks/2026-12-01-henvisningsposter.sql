@@ -99,6 +99,7 @@ $hp_komp$;
 -- oversigt, når koordinatens herkomst er legacy_external_id, og X's komponent har præcis én række med en placement-
 -- koordinat i K. Som klienten: markeringer (henviser_til/fejlpost_af), hvor begge ender er i komponenten med koordinat i
 -- K, udelukker deres ender, og er placement-rækken selv markeret (fra), foldes intet. Før ceremonien er der ingen.
+-- Komponenterne er som klientens (web/src/data/sammeSomKanter.ts og mobilens load.ts): samme_som med afklaret konklusion.
 CREATE OR REPLACE FUNCTION pg_temp.hp_oversigt_regel() RETURNS TABLE(person_id bigint, source_id bigint)
 LANGUAGE sql STABLE AS $hp_regel$
   WITH k AS (SELECT DISTINCT c.person_id, c.source_id, c.provenance_kind FROM public.public_person_source_coordinates() c),
