@@ -538,8 +538,8 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 
 - **Rækkefølge:** DDL i prod FØR web-PR'en merges (Vercel deployer main ~3 min efter merge; den nye web kalder de nye
   signaturer). Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle DB-ændringer før deploy.
-- **Udgangspunkt:** prods SQL-base er `69004974` (prod efter §68). Opgraderingstesten køres mod den:
-  `bash tests/sql/test-kildevaelger-upgrade.sh <ny-lokal-base> 69004974`.
+- **Udgangspunkt:** prods SQL-base er `e1f642ce` (prod efter §69). Opgraderingstesten køres mod den:
+  `bash tests/sql/test-kildevaelger-upgrade.sh <ny-lokal-base> e1f642ce`.
 - **Blokken:** sha256 `571972a9a6dddca135fddc21bcd54b1d0609ffbfa095ad5e743dd2cc3aaf0015` (1.173 linjer), målt som
   `awk '$0=="-- BEGIN kildevaelger-389"{p=1} p{print} $0=="-- END kildevaelger-389"{p=0}' db-migrations.sql | shasum -a 256`.
   Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
@@ -558,15 +558,15 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
     `public_person_facts`, og vagten `PAASTAND_IKKE_KILDEPAASTAND` i `red_ret_paastand`;
   - `udgavens_ord` er sidste OUT-kolonne i `public_person_facts`, som anon og authenticated kan kalde;
   - hjælperne `private.source_pdf_side` og `private.red_kildecitation` findes uden klient-EXECUTE.
-  Opgraderingstesten viser, at enheden er rød på 69004974-basen og grøn på frisk base, efter blokken (én og to gange) og
+  Opgraderingstesten viser, at enheden er rød på e1f642ce-basen og grøn på frisk base, efter blokken (én og to gange) og
   efter hele migrationen. Den fanger også prods `red_ret_paastand` uden vagten, når alt andet er på plads. CI kører
   enheden som en del af hele `db-verify.sql`.
 - **Forhåndstjek:** kør enheden alene i prod FØR blokken. Den skal være rød med
   `VERIFY_FAILED: kildevaelger-389: public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean) mangler`.
-  På 69004974-basen er hvert af enhedens tjek rødt før blokken, undtagen anon/authenticated på `public_person_facts`:
+  På e1f642ce-basen er hvert af enhedens tjek rødt før blokken, undtagen anon/authenticated på `public_person_facts`:
   0 af 4 nye signaturer, 4 af 4 gamle, ingen writer kalder `red_kildecitation`, ingen af de fem kroppe har
   import-reglen, `public_person_facts` slutter med `citation_label`, og ingen hjælpere. Tjekket af læserens grants er
-  en regressionsvagt (sand før og efter). Tjek også, at intet nyt ændringssæt er kommet siden §68.
+  en regressionsvagt (sand før og efter). Tjek også, at intet nyt ændringssæt er kommet siden §69.
   **Mål desuden ACL og funktions-md5 read-only i prod, FØR backup og prøve** — blokken ødelægger beviset (fortrydelsens
   ACL og kroppe sammenlignes med det):
   ```sql
@@ -598,7 +598,7 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
 - **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
   transaktionen. Kør enheden alene bagefter: den skal være rød igen (prøven er rullet tilbage). Øvet lokalt på en
-  69004974-base: OK-linjen inde i transaktionen, rød igen efter `ROLLBACK`.
+  e1f642ce-base: OK-linjen inde i transaktionen, rød igen efter `ROLLBACK`.
 - **Måling før:** `public_person_facts` som anon, `EXPLAIN ANALYZE`, 3 gentagelser (som #546), for fx 50 personer og for
   alle synlige personer. Gem log under `~/.private/…`.
 - **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken).
@@ -610,7 +610,7 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   (`execute_sql`, `list_migrations`, `get_advisors`), skrivning gennem `supabase-write` (ber om tilladelse pr. kald).
   `execute_sql` er read-only og kan derfor ikke køre prøven eller DDL'en. Rækkefølge:
   1. `git fetch` og tjek for parallelle DB-ændringer i `origin/main` (diff af `db-migrations.sql`, `schema.sql`,
-     `db-rls.sql`) og for nye ændringssæt i prod siden §68. Mål blokkens sha256 (se ovenfor).
+     `db-rls.sql`) og for nye ændringssæt i prod siden §69. Mål blokkens sha256 (se ovenfor).
   2. Forhåndstjek: md5/ACL-forespørgslen (tabellen ovenfor) og verify-enheden `kildevaelger-389` alene. Enheden SKAL
      være rød (`… red_upsert_fakta(…) mangler`). Enheden kan læses via `execute_sql` (den kun læser kataloget og
      kaster).
@@ -637,10 +637,10 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   11. Anon-måling af `public_person_facts` (se Måling efter) og stikprøve, at ingen levende lækkes.
 - **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
 - **Fortrydelse:** `docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, sha256
-  `e9b3dff00684438082879ab766392f8e18440041847b994b27f1a37280f06231` (1.041 linjer; mål igen med `shasum -a 256`).
-  Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> 69004974` (CI, writer-jobbet, efter opgraderingstesten).
+  `b30cafb60454fa766d7cfc6f3d836fb72e4c16070283b2999bee26e97f9a0ff5` (1.043 linjer; mål igen med `shasum -a 256`).
+  Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> e1f642ce` (CI, writer-jobbet, efter opgraderingstesten).
   - **Hvad den gør:** dropper de fire nye writer-signaturer og `public_person_facts(bigint[])` (returtypen er ændret),
-    genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra 69004974,
+    genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra e1f642ce,
     lægger de gamle kroppe på `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og `red_ret_paastand`
     (CREATE OR REPLACE, så prods egne rettigheder bevares — fx `service_role`'s EXECUTE på `red_ret_ocr_paastand`)
     og dropper til sidst hjælperne. Kroppene er trukket med `pg_get_functiondef` fra en base bygget som prod.
@@ -685,7 +685,7 @@ END $proeve_389$;
     ```
   - **Efter:** `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
   - **Sammenligning med prod:** fortrydelsens ACL og kroppe sammenlignes med tabellen under Forhåndstjek (målt før
-    blokken); samme forespørgsel på en 69004974-base. Kendt forskel: prod giver `service_role` EXECUTE på
+    blokken); samme forespørgsel på en e1f642ce-base. Kendt forskel: prod giver `service_role` EXECUTE på
     `red_ret_ocr_paastand`; den bevares af blok og fortryd.
   - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
     fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.

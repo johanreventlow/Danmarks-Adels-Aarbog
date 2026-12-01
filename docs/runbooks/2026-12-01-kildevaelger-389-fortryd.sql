@@ -1,5 +1,5 @@
 -- #389 kildevælgeren: FORTRYD blokken `kildevaelger-389` (db-migrations.sql). Genskaber prods funktioner, som de var før
--- blokken, dvs. ved SQL-basen 69004974 (prod efter §68). Afprøvet af tests/sql/test-kildevaelger-fortryd.sh (CI).
+-- blokken, dvs. ved SQL-basen e1f642ce (prod efter §69). Afprøvet af tests/sql/test-kildevaelger-fortryd.sh (CI).
 --
 -- Kørsel: ÉN transaktion, kun på projektejerens ja. Filen har ingen BEGIN/COMMIT:
 --   psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql
@@ -21,7 +21,7 @@
 --      En anden kørsel fejler derfor rent og ændrer intet (afprøvet).
 --   3. DROP de fire nye writer-signaturer (tre parametre sidst: p_source_id, p_side_trykt, p_bogens_ord) og
 --      public_person_facts(bigint[]) (returtypen er ændret, så CREATE OR REPLACE kan ikke bruges). Ingen CASCADE.
---   4. CREATE de gamle 9-/7-/9-/4-argument-writers og den gamle public_person_facts med ACL som i 69004974 (writerne
+--   4. CREATE de gamle 9-/7-/9-/4-argument-writers og den gamle public_person_facts med ACL som i e1f642ce (writerne
 --      kun authenticated; læseren anon og authenticated; PUBLIC og service_role intet).
 --   5. CREATE OR REPLACE de gamle kroppe af red_person_grid_udsnit, red_ret_ocr_felt, red_ret_ocr_paastand og
 --      red_ret_paastand (samme signaturer). CREATE OR REPLACE bevarer ACL'en, så prods egne rettigheder står urørt,
@@ -29,8 +29,10 @@
 --      ikke giver, og som blokken heller ikke rører.
 --   6. DROP hjælperne private.red_kildecitation og private.source_pdf_side, når intet længere kalder dem.
 -- Kroppene er trukket mekanisk med pg_get_functiondef fra en base bygget som prod (bootstrap + 69004974's schema.sql +
--- db-migrations.sql to gange + db-rls.sql), dvs. den sidste definition, prod fik. Testen viser, at kataloget efter
--- blok + fortryd er lig kataloget før blokken (inspect-catalog-parity.sql, ingen undtagelser).
+-- db-migrations.sql to gange + db-rls.sql), dvs. den sidste definition, prod fik. Ved e1f642ce (efter §69) er de ni
+-- funktioners pg_get_functiondef og ACL målt byte-ens med 69004974 (§69 rører dem ikke), så kroppene gælder uændret.
+-- Testen viser, at kataloget efter blok + fortryd er lig kataloget før blokken (inspect-catalog-parity.sql, ingen
+-- undtagelser).
 --
 -- Data skrevet efter blokken bliver stående: citationer med source_id, side og kvalitet, og redaktørens påstande
 -- (uforanderlig = false). De gamle funktioner ignorerer kvalitet, og de mangler reglen »kun importerede påstande«
@@ -63,7 +65,7 @@ DROP FUNCTION public.red_opret_fakta(text,bigint,text,text,date,date,text,text,t
 DROP FUNCTION public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean);
 DROP FUNCTION public.public_person_facts(bigint[]);
 
--- 69004974: public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)
+-- e1f642ce: public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)
 CREATE OR REPLACE FUNCTION public.red_upsert_fakta(p_subjekt_type text, p_subjekt_id bigint, p_faktatype text, p_vaerdi text, p_date_min date DEFAULT NULL::date, p_date_max date DEFAULT NULL::date, p_date_qualifier text DEFAULT NULL::text, p_date_raw text DEFAULT NULL::text, p_kilde_fritekst text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -117,7 +119,7 @@ END $function$
 REVOKE ALL ON FUNCTION public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text) TO authenticated;
 
--- 69004974: public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text)
+-- e1f642ce: public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text)
 CREATE OR REPLACE FUNCTION public.red_tilfoej_oplysning(p_fact_id bigint, p_vaerdi text, p_date_min date DEFAULT NULL::date, p_date_max date DEFAULT NULL::date, p_date_qualifier text DEFAULT NULL::text, p_date_raw text DEFAULT NULL::text, p_kilde_fritekst text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -152,7 +154,7 @@ END $function$
 REVOKE ALL ON FUNCTION public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text) TO authenticated;
 
--- 69004974: public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text)
+-- e1f642ce: public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text)
 CREATE OR REPLACE FUNCTION public.red_opret_fakta(p_subjekt_type text, p_subjekt_id bigint, p_faktatype text, p_vaerdi text, p_date_min date DEFAULT NULL::date, p_date_max date DEFAULT NULL::date, p_date_qualifier text DEFAULT NULL::text, p_date_raw text DEFAULT NULL::text, p_kilde_fritekst text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -190,7 +192,7 @@ END $function$
 REVOKE ALL ON FUNCTION public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text) TO authenticated;
 
--- 69004974: public.red_edit_oplysning(bigint,text,text,text)
+-- e1f642ce: public.red_edit_oplysning(bigint,text,text,text)
 CREATE OR REPLACE FUNCTION public.red_edit_oplysning(p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL::text, p_kilde_fritekst text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -243,7 +245,7 @@ END $function$
 REVOKE ALL ON FUNCTION public.red_edit_oplysning(bigint,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_edit_oplysning(bigint,text,text,text) TO authenticated;
 
--- 69004974: public.public_person_facts(bigint[]) (uden udgavens_ord)
+-- e1f642ce: public.public_person_facts(bigint[]) (uden udgavens_ord)
 CREATE OR REPLACE FUNCTION public.public_person_facts(p_person_ids bigint[])
  RETURNS TABLE(person_id bigint, fact_id bigint, faktatype text, conclusion_status text, assertion_id bigint, chosen boolean, vaerdi_tekst text, date_raw text, date_min date, date_max date, date_qualifier text, date_certainty text, source_id bigint, source_label text, side text, record_ref uuid, record_label text, citation_label text)
  LANGUAGE plpgsql
@@ -365,7 +367,7 @@ END $function$
 REVOKE ALL ON FUNCTION public.public_person_facts(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_person_facts(bigint[]) TO anon,authenticated;
 
--- 69004974: public.red_person_grid_udsnit (samme signatur; CREATE OR REPLACE bevarer prods ACL)
+-- e1f642ce: public.red_person_grid_udsnit (samme signatur; CREATE OR REPLACE bevarer prods ACL)
 CREATE OR REPLACE FUNCTION public.red_person_grid_udsnit(p_efter bigint DEFAULT NULL::bigint, p_antal integer DEFAULT NULL::integer, p_person_id bigint DEFAULT NULL::bigint)
  RETURNS TABLE(person_id bigint, import_key text, record_key text, source_id bigint, source_titel text, source_udgave text, linje text, nr integer, slaegtled integer, navn text, navn_assertion_id bigint, foedsel_raw text, foedsel_min date, foedsel_max date, foedsel_qualifier text, foedsel_assertion_id bigint, doed_raw text, doed_min date, doed_max date, doed_qualifier text, doed_assertion_id bigint, input_fingerprint jsonb, importeret jsonb, korrigeret jsonb, ocr_context jsonb, kilde_side jsonb, koen text, levende boolean, privat boolean, staged boolean, person_status text, kanonisk_person_id bigint, samme_som_status text, antal_titler integer, antal_familier integer, antal_relationer integer, antal_kilde_assertions integer, qa_koder text[], qa_alvor text, review_status jsonb, kan_rettes jsonb, blokarsager jsonb)
  LANGUAGE plpgsql
@@ -601,7 +603,7 @@ BEGIN
 END $function$
 ;
 
--- 69004974: public.red_ret_ocr_felt (samme signatur; CREATE OR REPLACE bevarer prods ACL)
+-- e1f642ce: public.red_ret_ocr_felt (samme signatur; CREATE OR REPLACE bevarer prods ACL)
 CREATE OR REPLACE FUNCTION public.red_ret_ocr_felt(p_person_id bigint, p_import_key text, p_record_key text, p_felt text, p_input_fingerprint text, p_korrigeret jsonb, p_status text DEFAULT 'rettet'::text, p_actor_navn text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -629,7 +631,7 @@ BEGIN
 END $function$
 ;
 
--- 69004974: public.red_ret_ocr_paastand (samme signatur; CREATE OR REPLACE bevarer prods ACL)
+-- e1f642ce: public.red_ret_ocr_paastand (samme signatur; CREATE OR REPLACE bevarer prods ACL)
 CREATE OR REPLACE FUNCTION public.red_ret_ocr_paastand(p_assertion_id bigint, p_forventet jsonb, p_ny jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -813,7 +815,7 @@ BEGIN
 END $function$
 ;
 
--- 69004974: public.red_ret_paastand (samme signatur; CREATE OR REPLACE bevarer prods ACL)
+-- e1f642ce: public.red_ret_paastand (samme signatur; CREATE OR REPLACE bevarer prods ACL)
 CREATE OR REPLACE FUNCTION public.red_ret_paastand(p_assertion_id bigint, p_forventet jsonb, p_grund text, p_interpretation_id uuid, p_dato jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql

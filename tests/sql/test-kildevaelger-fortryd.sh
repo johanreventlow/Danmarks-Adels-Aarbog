@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #389 kildevælgeren: fortryd-filen docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql mod en prod-formet base.
-# Brug: test-kildevaelger-fortryd.sh <database-præfiks> <base-commit>   (fx … kv389_x 69004974)
+# Brug: test-kildevaelger-fortryd.sh <database-præfiks> <base-commit>   (fx … kv389_x e1f642ce)
 # 1) Prod-formet base fra <base-commit> (bootstrap + schema.sql + db-migrations.sql to gange + db-rls.sql), som
 #    test-kildevaelger-upgrade.sh. Prods ekstra EXECUTE for service_role på red_ret_ocr_paastand (prod: postgres,
 #    service_role, authenticated; repo'et giver kun authenticated) efterlignes, så testen viser, at den bevares.
