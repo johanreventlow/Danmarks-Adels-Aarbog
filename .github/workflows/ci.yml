@@ -112,6 +112,12 @@ jobs:
       - name: theme · typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck -w @daa/theme
+      - name: map-style · vitest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test -w @daa/map-style
+      - name: map-style · typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck -w @daa/map-style
       - name: identity-candidates · vitest
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test -w @daa/identity-candidates
