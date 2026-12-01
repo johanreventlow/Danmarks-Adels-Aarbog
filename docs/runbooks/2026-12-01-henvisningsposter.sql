@@ -16,27 +16,32 @@
 --   SQL og givet direkte videre (writeren trimmer den). <begrundelse> = 'DAA 2018-20 kender kun den rigtige post;
 --   projektejeren 2026-12-01'. Ingen narrativtekst forlader basen: rapporterne har kun id'er, antal og md5.
 --
--- Trin (psql -v trin=…):
---   maal    MÅL     forhåndsvagt (a) + oversigt-accept (b); slutter med rapporten og ROLLBACK. Skriver intet.
+-- Trin (psql -v trin=…). Hvert trins SIDSTE udsagn bærer svaret, fordi MCP execute_sql kun returnerer det sidste
+-- resultat (og ingen NOTICE):
+--   maal    MÅL     forhåndsvagt (a) + oversigt-accept (b); slutter med RAISE EXCEPTION 'MÅL OK: {…}' (intet skrives).
 --   proeve  PRØVE   MÅL's vagter + ceremonien + SET CONSTRAINTS ALL IMMEDIATE + kontrol; slutter med
---                   RAISE EXCEPTION 'PRØVE OK: {…}', så alt rulles tilbage (psql afslutter med kode 3: forventet).
---   skriv   SKRIV   præcis samme tekst som PRØVE, men slutter med rapporten og COMMIT.
---   anon    ANON-TJEK (efter SKRIV) som anon uden uid: count(*) af de to roller = 6; ROLLBACK.
+--                   RAISE EXCEPTION 'PRØVE OK: {…}', så alt rulles tilbage.
+--   skriv   SKRIV   præcis samme tekst som PRØVE, men gemmer rapporten i en sessions-GUC, laver COMMIT og slutter med
+--                   SELECT af rapporten (efter COMMIT).
+--   anon    ANON-TJEK (efter SKRIV) som anon uden uid: count(*) af de to roller = 6; slutter med
+--                   RAISE EXCEPTION 'ANON OK: {…}'.
+--   Under psql afslutter MÅL, PRØVE og ANON derfor med kode 3 og »… OK:«; det er forventet. Kun SKRIV giver kode 0.
 --
--- Kørsel via psql (projektejerens shell; aktøren gives som variabel og står aldrig i filen):
---   psql "$DSN" -X -v trin=maal   -v redaktoer_uid=<uuid> -f docs/runbooks/2026-12-01-henvisningsposter.sql
---   psql "$DSN" -X -v trin=proeve -v redaktoer_uid=<uuid> -f docs/runbooks/2026-12-01-henvisningsposter.sql
---   psql "$DSN" -X -v trin=skriv  -v redaktoer_uid=<uuid> -f docs/runbooks/2026-12-01-henvisningsposter.sql
---   psql "$DSN" -X -v trin=anon                           -f docs/runbooks/2026-12-01-henvisningsposter.sql
--- Kørsel via Supabase MCP execute_sql (ét kald pr. trin; returnerer kun det sidste resultat, ingen NOTICE): sæt teksten
--- sammen af de markerede stykker i filens rækkefølge, uden psql-linjerne (de starter med »\«), og erstat AKTØRLINJE med
---   SELECT set_config('request.jwt.claim.sub', '<uuid>', true) IS NOT NULL AS aktoer_sat;
---   MÅL    = FÆLLES + MÅL-HALE
+-- Aktøren slås op i SQL (AKTØRLINJE: den eneste profil med rolle = 'redaktion'; ellers HP_AKTOER_FEJL), så dens uuid
+-- aldrig står i teksten, i en kommando eller i et svar. psql og MCP bruger samme tekst.
+-- Kørsel via psql (projektejerens shell):
+--   psql "$DSN" -X -v trin=maal   -f docs/runbooks/2026-12-01-henvisningsposter.sql
+--   psql "$DSN" -X -v trin=proeve -f docs/runbooks/2026-12-01-henvisningsposter.sql
+--   psql "$DSN" -X -v trin=skriv  -f docs/runbooks/2026-12-01-henvisningsposter.sql
+--   psql "$DSN" -X -v trin=anon   -f docs/runbooks/2026-12-01-henvisningsposter.sql
+-- Kørsel via Supabase MCP execute_sql (ét kald pr. trin): de markerede stykker i filens rækkefølge, uden psql-linjerne
+-- (de starter med »\«); intet skal erstattes:
+--   MÅL    = FÆLLES + MÅL-HALE                 (svaret er en fejl, der begynder med »MÅL OK:«)
 --   PRØVE  = FÆLLES + CEREMONI + PRØVE-HALE    (svaret er en fejl, der begynder med »PRØVE OK:«)
 --   SKRIV  = FÆLLES + CEREMONI + SKRIV-HALE    (svaret er rapporten)
---   ANON   = ANON-TJEK
--- Fejlkoder: HP_MAAL_FEJL (forhåndsvagt), HP_OVERSIGT_FEJL (oversigt-accept), HP_CEREMONI_FEJL, HP_KONTROL_FEJL,
--- HP_ANON_FEJL. Enhver af dem stopper trinnet; intet er skrevet.
+--   ANON   = ANON-TJEK                         (svaret er en fejl, der begynder med »ANON OK:«)
+-- Fejlkoder: HP_AKTOER_FEJL, HP_MAAL_FEJL (forhåndsvagt), HP_OVERSIGT_FEJL (oversigt-accept), HP_CEREMONI_FEJL,
+-- HP_KONTROL_FEJL, HP_ANON_FEJL. Enhver af dem stopper trinnet; intet er skrevet.
 \set ON_ERROR_STOP on
 \if :{?trin}
 \else
@@ -56,17 +61,18 @@ SELECT :'trin' IN ('maal','proeve','skriv','anon') AS hp_kendt,
   SELECT 1/0 AS ukendt_trin;
 \endif
 \if :hp_faelles
-  \if :{?redaktoer_uid}
-  \else
-    \echo 'HP_FEJL: angiv -v redaktoer_uid=<uuid>'
-    SELECT 1/0 AS mangler_redaktoer_uid;
-  \endif
-\endif
-
-\if :hp_faelles
 -- ===== BEGIN-MARKØR FÆLLES (MÅL, PRØVE og SKRIV; ren SQL herfra) =====
 BEGIN;
-SELECT set_config('request.jwt.claim.sub', :'redaktoer_uid', true) IS NOT NULL AS aktoer_sat;  -- AKTØRLINJE
+-- AKTØRLINJE: aktøren er den eneste redaktør-profil; uuid'en læses og sættes i SQL og vises aldrig.
+DO $hp_aktoer$
+DECLARE v_n int;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.profiles p WHERE p.rolle = 'redaktion';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'HP_AKTOER_FEJL: % profiler har rollen redaktion (forventet præcis 1)', v_n;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', (SELECT p.id::text FROM public.profiles p WHERE p.rolle = 'redaktion'), true);
+END $hp_aktoer$;
 SET LOCAL lock_timeout = '5s';
 
 -- Hjælpere (pg_temp; forsvinder med transaktionen ved ROLLBACK, ellers med forbindelsen).
@@ -246,8 +252,9 @@ END $hp_oversigt$;
 
 \if :hp_maal
 -- ===== BEGIN-MARKØR MÅL-HALE =====
-SELECT jsonb_pretty(current_setting('hp.maal')::jsonb || jsonb_build_object('trin', 'maal')) AS hp_maal_rapport;
-ROLLBACK;
+DO $hp_maal$ BEGIN
+  RAISE EXCEPTION 'MÅL OK: %', current_setting('hp.maal')::jsonb || jsonb_build_object('trin', 'maal');
+END $hp_maal$;
 -- ===== SLUT-MARKØR MÅL-HALE =====
 \endif
 
@@ -426,10 +433,11 @@ DO $hp_proeve$ BEGIN RAISE EXCEPTION 'PRØVE OK: %', current_setting('hp.rapport
 
 \if :hp_skriv
 -- ===== BEGIN-MARKØR SKRIV-HALE =====
-SELECT jsonb_pretty(current_setting('hp.rapport')::jsonb || jsonb_build_object('trin', 'skriv')) AS hp_rapport;
+-- Rapporten gemmes i en sessions-GUC (is_local = false), som overlever COMMIT, og vises som sidste udsagn.
+SELECT set_config('hp.rapport_ud', current_setting('hp.rapport'), false) IS NOT NULL AS rapport_gemt;
 COMMIT;
+SELECT current_setting('hp.rapport_ud')::jsonb || jsonb_build_object('trin', 'skriv', 'commit', true) AS hp_rapport;
 -- ===== SLUT-MARKØR SKRIV-HALE =====
-\echo 'HP: COMMIT'
 \endif
 
 \if :hp_anon
@@ -453,8 +461,7 @@ BEGIN
   IF current_setting('hp.anon_n')::int <> 6 THEN
     RAISE EXCEPTION 'HP_ANON_FEJL: anon ser % markeringer (forventet 6)', current_setting('hp.anon_n');
   END IF;
+  RAISE EXCEPTION 'ANON OK: %', jsonb_build_object('trin', 'anon', 'anon_markeringer', current_setting('hp.anon_n')::int);
 END $hp_anon$;
-SELECT jsonb_build_object('trin', 'anon', 'anon_markeringer', current_setting('hp.anon_n')::int) AS hp_anon_rapport;
-ROLLBACK;
 -- ===== SLUT-MARKØR ANON-TJEK =====
 \endif
