@@ -64,6 +64,7 @@ den flytter sig over tid** (formål A). Kortet skal have DAA's grafiske udtryk m
     gravhøj; **ring** = flere slags på samme sted; **tal** ved stedet; nabosteder samles i en **talcirkel** ved udzoom.
 - **Lagvælger** pr. begivenhedstype + godser (PE). Småjusteringer af stilen undervejs er forventet (PE).
 - **Vej 3** (PE), se Tilgange.
+- **Udaterede punkter vises dæmpet** med afkrydsning (PE, 2026-12-02), se spor 4.
 
 ## Tilgange
 
@@ -152,6 +153,11 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
 - Bygger videre på `web/src/components/OverviewMapView.tsx` og `packages/core/src/buildGeo.ts`/`geoSelectors.ts`.
 - **Lagvælger:** godser · fødsel/dåb · vielse · død · begravelse/bisættelse; antal pr. lag i det valgte vindue.
 - **Periodevælger:** fra/til (10-års trin) + århundrede-genveje; vindue = overlap (gods) / indenfor (begivenhed).
+  Standard = hele perioden (intet vindue).
+- **Uden årstal (PE, valg 1):** godser og begivenheder uden periode/dato **vises dæmpet** (grå udgave af tegnet,
+  mærket »uden årstal« i boksen ved klik), når et vindue er valgt. Panelet har afkrydsningen »Vis også dem uden
+  årstal« (til som standard) med antal. De tæller ikke med i lagenes vindues-tal. I dag dropper
+  `filterByYearRange` dem, så snart en grænse er sat — det ændres.
 - **Samling:** ét tegn pr. sted (type eller ring) + tal; klynger ved udzoom (MapLibre-klynger med sum).
 - **Filtre som komponenttilstand**, ikke i URL'en (robots, CLAUDE.md). Kortets position må gerne stå i `#hash` (D).
 - **Klik:** gods → godsside; sted → **stedside** `/sted/<id>` (ny, endelig URL pr. sted): hvem og hvad skete her, hvilke
@@ -195,6 +201,4 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
 
 ## Åbne punkter til projektejeren
 
-- **Udaterede godser og begivenheder i et periodevindue** (251 af 782 ejerforhold uden periode; mange fakta uden
-  dato). `filterByYearRange` dropper i dag punkter uden år, så snart en grænse er sat. *Afventer PE.*
 - **Protomaps-konto og nøgle** oprettes af projektejeren (før spor 1).
