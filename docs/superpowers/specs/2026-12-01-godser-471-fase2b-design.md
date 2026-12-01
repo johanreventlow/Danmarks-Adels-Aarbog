@@ -62,6 +62,10 @@ Projektejerens afgørelser 2026-12-01 er markeret (PE).
 - **Forslag:** »<forgængerens dødsår>– (udledt af forgængerens død)«, **uden forvalg** (ejeren kan have overtaget
   før dødsfaldet). Kortet viser godset, forgængerens navn (afdød), periode og dødsdato — ikke den levende ejers navn.
 - Den udledte tekst indeholder et årstal, så `red_ret_ejerforhold` godtager den.
+- **Kilden er redaktionen, ikke bogen.** `red_ret_ejerforhold` kopierer den valgte påstands citation (DAA 2018-20).
+  Runbooken retter derfor, i samme ændringssæt, den nye påstands citation til en fritekst-kilde uden udgave:
+  `citat_tekst = 'Udledt af redaktionen: forgængerens død (†<år>)'`, `source_id/side/kvalitet = NULL` (projektets
+  mønster for redaktørens egne oplysninger). Fortryd fjerner den med resten af ændringssættet.
 
 ### C. Kørsel
 
