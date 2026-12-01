@@ -1715,6 +1715,19 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     }
   });
 
+  // frasen kommer kun fra en koordinat i den viste udgave; en anden udgaves side eller nr ville pege forkert. (En
+  // oversigtsrække er pr. definition en legacy-koordinat i den viste udgave, så dens side er altid udgavens egen.)
+  it('markeret række med koordinat i en anden udgave → »et andet sted«', () => {
+    const rows = [d39(Y, 'fødsel', '1688', null), d39(X, 'fødsel', '1699', null)];
+    for (const kx of [kd('1', { side: '12' }), kd('1', { nr: 'II-14' })]) {
+      expect(ogsaa(byggUdgaveFakta(i39(rows, { koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kx } }), '3')))
+        .toEqual([{ udgave: D39, frase: 'et andet sted', vaerdi: '1699', fejl: true }]);
+    }
+    // kontrol: samme koordinat i den viste udgave giver siden
+    expect(ogsaa(byggUdgaveFakta(i39(rows, { koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kd('3', { side: '12' }) } }), '3')))
+      .toEqual([{ udgave: D39, frase: 'på s. 12', vaerdi: '1699', fejl: true }]);
+  });
+
   it('ogsaaSomTekst', () => {
     expect(ogsaaSomTekst({ udgave: D39, frase: 'på s. 12', vaerdi: '1699', fejl: true }, 'kvinde'))
       .toBe('DAA 1939 nævner hende også på s. 12: 1699 (formentlig fejl i bogen)');

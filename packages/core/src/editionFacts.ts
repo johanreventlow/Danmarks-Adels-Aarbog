@@ -262,8 +262,10 @@ function postKlasser(pids: string[], udgave: Udgave, input: UdgaveFaktaInput) {
   for (const m of ms) {
     const tvetydig = ms.some((n) => n !== m && (n.fra === m.fra || n.fra === m.til || n.til === m.fra));
     if (tvetydig) continue;
+    // frasen kun fra en koordinat i den viste udgave (en anden udgaves side/nr ville pege forkert)
     const k = koord[m.fra];
-    markeret.set(m.fra, { til: m.til, ogsaa: { udgave, frase: (k && postFrase(k)) ?? 'et andet sted', fejl: m.rolle === 'fejlpost_af' } });
+    const frase = (k?.sourceId === udgave.sourceId ? postFrase(k) : null) ?? 'et andet sted';
+    markeret.set(m.fra, { til: m.til, ogsaa: { udgave, frase, fejl: m.rolle === 'fejlpost_af' } });
   }
   const herkomst = (p: string) => (koord[p]?.sourceId === udgave.sourceId ? koord[p].provenance : null);
   const placements = pids.filter((p) => herkomst(p) === 'placement');
@@ -272,7 +274,8 @@ function postKlasser(pids: string[], udgave: Udgave, input: UdgaveFaktaInput) {
     for (const p of pids) {
       if (herkomst(p) !== 'legacy_external_id' || iMarkering(p)) continue;
       // oversigtsrækkens nr er et internt id (fx »1939-7«), som læseren ikke kan slå op → siden, ellers »i oversigten«
-      const side = koord[p].side;
+      const k = koord[p];
+      const side = k?.sourceId === udgave.sourceId ? k.side : null;
       markeret.set(p, { til: placements[0], ogsaa: { udgave, frase: side !== null ? `på s. ${side}` : 'i oversigten', fejl: false } });
     }
   }
