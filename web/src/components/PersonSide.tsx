@@ -314,6 +314,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                     {visteGodser.map((e) => (
                       <li key={e.id} style={{ padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <Link href={estatePath(e.id)} style={{ color: T.bordeaux }}>{e.navn}</Link>
+                        {e.perioder && <span style={{ color: T.inkMuted }}>{' '}{e.perioder}</span>}
                       </li>
                     ))}
                     {v.godser.length > FOERSTE_GODSER && (

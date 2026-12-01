@@ -1819,3 +1819,9 @@ def test_frisenvold_faste_og_identiske_h5_h6_samles():
     assert len(h) == 1 and h[0]["majorat"] == 201
     html = forslag.render_html(f, {"kilde_db": "db", "kilde_hash": KH})
     assert "Fast »hører under«: Kalø (række 167) hørte under Stamhuset Frisenvold" in html
+
+
+def test_samme_ejer_eksakt_kraever_samme_rolle():
+    # Serverens idempotens nøgles på rollen: en ejer-kopi til et gods, hvor personen er forpagter, er ikke »findes allerede«.
+    eksakt = forslag.SQL_SAMME_EJER.split("json_build_array(", 1)[1].split("order by", 1)[0]
+    assert re.search(r"\br2\.rolle\s*=\s*r1\.rolle\b", eksakt)

@@ -11,6 +11,11 @@ export function vaelgStartFokus(kandidater: readonly (string | null | undefined)
   return null;
 }
 
+/** »⌖ Centrér« vises kun på kortet i fokus og kun, når det ikke allerede er midten (ankeret). Delt af web og mobil (#532). */
+export function visCentrer(id: string, focusId: string | null, anchorId: string | null): boolean {
+  return id === focusId && id !== anchorId;
+}
+
 /** `id` forrest, uden gentagelser, højst `maks` lang. */
 export function noterSenestSet(liste: readonly string[], id: string, maks = SENEST_SET_MAKS): string[] {
   return [id, ...liste.filter((x) => x !== id)].slice(0, maks);

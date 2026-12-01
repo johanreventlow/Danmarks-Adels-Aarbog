@@ -77,7 +77,7 @@ select coalesce(json_agg(json_build_object(
                                where k.target_type = 'relation' and k.target_id = r.id and k.status = 'afklaret'))
        order by r.id), '[]')
   from relation r
- where r.objekt_type = 'estate' and r.rolle = 'ejer'
+ where r.objekt_type = 'estate' and r.rolle in ('ejer','medejer','panthaver','forpagter','lejer')
 """
 
 # Billeder. Titlen læses kun for gods-billeder (sidens overskrift i DAA 2018-20, ingen personer).
@@ -106,7 +106,7 @@ select coalesce(json_agg(json_build_object('rid', r.id, 'subjekt_type', r.subjek
                                            'objekt_type', r.objekt_type, 'objekt_id', r.objekt_id, 'rolle', r.rolle)
                          order by r.id), '[]')
   from relation r
- where (r.objekt_type = 'estate' or r.subjekt_type = 'estate') and r.rolle not in ('ejer', 'afbildet')
+ where (r.objekt_type = 'estate' or r.subjekt_type = 'estate') and r.rolle not in ('ejer','medejer','panthaver','forpagter','lejer','afbildet')
 """
 
 # Andre koblinger til godser (red_sammenlaeg_estate afviser at lægge sådan en række sammen væk).
@@ -124,11 +124,12 @@ select coalesce(json_agg(distinct x.id order by x.id), '[]') from (
   union select maal_id from text_mention where maal_type = 'estate') x
 """
 
-# Samme ejer på et andet gods: [ejerforhold, andet gods, andet ejerforhold, eksakt]. »Eksakt« = samme periode og
+# Samme ejer på et andet gods: [ejerforhold, andet gods, andet ejerforhold, eksakt]. »Eksakt« = samme rolle, periode og
 # samme kilde, dvs. red_kopier_ejerforhold ville returnere den eksisterende række (ingen ny). Ingen person-id'er.
 SQL_SAMME_EJER = """
 select coalesce(json_agg(json_build_array(r1.id, r2.objekt_id, r2.id,
-         r2.periode_raw is not distinct from r1.periode_raw
+         r2.rolle = r1.rolle
+         and r2.periode_raw is not distinct from r1.periode_raw
          and exists (select 1 from assertion a1 join citation c1 on c1.assertion_id = a1.id
                        join assertion a2 on a2.target_type = 'relation' and a2.target_id = r2.id
                        join citation c2 on c2.assertion_id = a2.id
@@ -137,15 +138,15 @@ select coalesce(json_agg(json_build_array(r1.id, r2.objekt_id, r2.id,
        order by r1.id, r2.id), '[]')
   from relation r1
   join relation r2 on r2.subjekt_type = r1.subjekt_type and r2.subjekt_id = r1.subjekt_id and r2.id <> r1.id
-                  and r2.objekt_type = 'estate' and r2.rolle = 'ejer' and r2.objekt_id <> r1.objekt_id
- where r1.objekt_type = 'estate' and r1.rolle = 'ejer'
+                  and r2.objekt_type = 'estate' and r2.rolle in ('ejer','medejer','panthaver','forpagter','lejer') and r2.objekt_id <> r1.objekt_id
+ where r1.objekt_type = 'estate' and r1.rolle in ('ejer','medejer','panthaver','forpagter','lejer')
 """
 
 # Det ENESTE opslag i person: hvilke godser har en levende ejer (kun gods-id'er, aldrig navne).
 SQL_LEVENDE_EJER = """
 select coalesce(json_agg(distinct r.objekt_id order by r.objekt_id), '[]')
   from relation r join person p on p.id = r.subjekt_id
- where r.subjekt_type = 'person' and r.objekt_type = 'estate' and r.rolle = 'ejer' and p.levende
+ where r.subjekt_type = 'person' and r.objekt_type = 'estate' and r.rolle in ('ejer','medejer','panthaver','forpagter','lejer') and p.levende is not false
 """
 
 SQL_KILDER = """

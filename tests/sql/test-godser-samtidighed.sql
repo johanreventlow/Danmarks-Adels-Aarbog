@@ -17,6 +17,9 @@ SET search_path = public, extensions;
 --   S4b et link (tekstomtale) til dubletten under en igangværende sammenlægning venter og ender på den overlevende.
 --   S5 en sammenlægning under en igangværende kobling venter og afvises (ESTATE_HAR_ANDRE_KOBLINGER).
 --   S6 A → B og B → C samtidigt kan ikke begge lykkes, i begge rækkefølger (kommentaren i blokken godser-fase1).
+--   S7 (#471 fase 2) en nulstilling af erhvervelsesmåden på et ejerforhold på dubletten under en igangværende
+--       sammenlægning venter på godset og afvises rent (ESTATE_FLYT_SAMTIDIG, 40001); et nyt forsøg lykkes. Rød (baglås,
+--       40P01) på kroppen fra før task 10c, der låste relationen før godset.
 -- Barrieren er adfærd, ikke tid: B skal stå i pg_blocking_pids bag A, før A går videre. lock_timeout i
 -- dblink-sessionerne gør en hængning til en fejl.
 
@@ -45,7 +48,7 @@ $f$;
 CREATE FUNCTION pg_temp.g529_ryd_sql() RETURNS text LANGUAGE sql AS $f$ SELECT $r$
 DO $ryd$
 DECLARE e bigint[] := ARRAY[-952931,-952932,-952941,-952942,-952951,-952952,-952961,-952962,-952963,-952964,-952971,-952972,
-                            -952981,-952982,-952983,-952984,-952985,-952986,-952991,-952992,-952993,-952994];
+                            -952981,-952982,-952983,-952984,-952985,-952986,-952991,-952992,-952993,-952994,-952995,-952996];
 BEGIN
   PERFORM set_config('session_replication_role', 'replica', true);
   CREATE TEMP TABLE g529_rel ON COMMIT DROP AS SELECT r.id FROM public.relation r
@@ -54,8 +57,14 @@ BEGIN
   CREATE TEMP TABLE g529_ass ON COMMIT DROP AS SELECT a.id FROM public.assertion a
    WHERE (a.target_type = 'relation' AND a.target_id IN (SELECT id FROM g529_rel))
       OR (a.target_type = 'fact' AND a.target_id IN (SELECT f.id FROM public.fact f WHERE f.subjekt_type = 'estate' AND f.subjekt_id = ANY(e)));
-  DELETE FROM public.change_event WHERE change_set_id IN (SELECT id FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id = ANY(e));
-  DELETE FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id = ANY(e);
+  -- Nulstillingens sæt har intet subjekt; det findes gennem sine hændelser på testens relationer.
+  CREATE TEMP TABLE g529_cs ON COMMIT DROP AS SELECT cs.id FROM public.change_set cs
+   WHERE (cs.subjekt_type = 'estate' AND cs.subjekt_id = ANY(e))
+      OR (cs.operation = 'red_nulstil_erhvervelsesmaade' AND EXISTS (
+            SELECT 1 FROM public.change_event ce WHERE ce.change_set_id = cs.id AND ce.tabel = 'relation'
+               AND (ce.row_pk->>'id')::bigint IN (SELECT id FROM g529_rel)));
+  DELETE FROM public.change_event WHERE change_set_id IN (SELECT id FROM g529_cs);
+  DELETE FROM public.change_set WHERE id IN (SELECT id FROM g529_cs);
   DELETE FROM public.citation WHERE assertion_id IN (SELECT id FROM g529_ass);
   DELETE FROM public.conclusion WHERE valgt_assertion_id IN (SELECT id FROM g529_ass)
      OR (target_type = 'relation' AND target_id IN (SELECT id FROM g529_rel));
@@ -167,10 +176,12 @@ BEGIN
         (-952981, '__g529_s6_a__', 'gård', NULL), (-952982, '__g529_s6_b__', 'gård', NULL), (-952983, '__g529_s6_c__', 'gård', NULL),
         (-952984, '__g529_s6r_a__', 'gård', NULL), (-952985, '__g529_s6r_b__', 'gård', NULL), (-952986, '__g529_s6r_c__', 'gård', NULL),
         (-952991, '__g529_s1b_gaard__', 'gård', NULL), (-952992, '__g529_s1b_fra__', 'grevskab', NULL),
-        (-952993, '__g529_s1b_til__', 'grevskab', NULL), (-952994, '__g529_s1b_andet__', 'baroni', NULL);
-      INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw)
-        VALUES (-952941, 'person', -952911, 'estate', -952941, 'ejer', '1700-1720'),
-               (-952991, 'estate', -952991, 'estate', -952992, 'hører_under', '1700-1750');
+        (-952993, '__g529_s1b_til__', 'grevskab', NULL), (-952994, '__g529_s1b_andet__', 'baroni', NULL),
+        (-952995, '__g529_s7_fra__', 'gård', NULL), (-952996, '__g529_s7_til__', 'gård', NULL);
+      INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, erhvervelsesmaade)
+        VALUES (-952941, 'person', -952911, 'estate', -952941, 'ejer', '1700-1720', NULL),
+               (-952991, 'estate', -952991, 'estate', -952992, 'hører_under', '1700-1750', NULL),
+               (-952995, 'person', -952911, 'estate', -952995, 'ejer', '1760-1780', 'født/arvet');
       INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, uforanderlig) VALUES (-952941, 'relation', -952941, 'ejer', true);
       INSERT INTO public.conclusion(id, target_type, target_id, valgt_assertion_id, status) VALUES (-952941, 'relation', -952941, -952941, 'afklaret');
       INSERT INTO public.citation(id, assertion_id, source_id, citat_tekst, kvalitet) VALUES (-952941, -952941, -952901, NULL, 'primær');
@@ -287,6 +298,41 @@ BEGIN
       RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S6r — A → B under B → C gav %', rb;
     END IF;
 
+    -- S7 (#471 fase 2): A har låst begge godser, som sammenlægningen gør først (FOR NO KEY UPDATE, id-orden), og B
+    -- nulstiller erhvervelsesmåden på et ejerforhold på dubletten. B skal vente på godset, FØR den låser relationen;
+    -- så flytter A's sammenlægning relationen uden at vente på B, og B afvises rent (40001), fordi relationen nu står på
+    -- et andet gods. Før task 10c låste B relationen først og ventede så på godset i relationsvagten, mens A ventede
+    -- på relationen: baglås (40P01).
+    PERFORM pg_temp.g529_begynd('g529_a');
+    ra := pg_temp.g529_q('g529_a',
+      'SELECT count(*)::text FROM (SELECT 1 FROM public.estate WHERE id IN (-952995, -952996) ORDER BY id FOR NO KEY UPDATE) s');
+    IF ra IS DISTINCT FROM 'OK:2' THEN RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S7 — A låste ikke godserne: %', ra; END IF;
+    PERFORM pg_temp.g529_begynd('g529_b');
+    PERFORM dblink_send_query('g529_b', format('SELECT pg_temp.proev(%L)', 'SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[-952995]::bigint[])::text'));
+    PERFORM pg_temp.g529_vent('S7', 'g529_b', pa, pb);
+    ra := pg_temp.g529_q('g529_a', 'SELECT public.red_sammenlaeg_estate(-952995, -952996)::text');
+    IF ra NOT LIKE 'OK:%' OR (substr(ra, 4)::jsonb)->>'flyttet_ejer' IS DISTINCT FROM '1' THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S7 — sammenlægningen under en ventende nulstilling gav % (baglås?)', ra;
+    END IF;
+    PERFORM dblink_exec('g529_a', 'COMMIT');
+    rb := pg_temp.g529_hent('S7', 'g529_b');
+    PERFORM dblink_exec('g529_b', 'COMMIT');
+    IF rb NOT LIKE 'ERR:40001:ESTATE_FLYT_SAMTIDIG%' THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S7 — nulstillingen under sammenlægningen gav % (forventet ESTATE_FLYT_SAMTIDIG, 40001)', rb;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.id = -952995 AND r.objekt_type = 'estate' AND r.objekt_id = -952996
+                     AND r.erhvervelsesmaade = 'født/arvet') THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S7 — ejerforholdet blev ikke flyttet urørt (erhvervelsesmåden skulle stå)';
+    END IF;
+    -- Et nyt forsøg efter afvisningen lykkes (relationen står nu på det overlevende gods).
+    PERFORM pg_temp.g529_begynd('g529_b');
+    rb := pg_temp.g529_q('g529_b', 'SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[-952995]::bigint[])::text');
+    PERFORM dblink_exec('g529_b', 'COMMIT');
+    IF rb IS DISTINCT FROM 'OK:1'
+       OR NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.id = -952995 AND r.erhvervelsesmaade IS NULL) THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S7 — nyt forsøg efter afvisningen gav %', rb;
+    END IF;
+
     PERFORM dblink_disconnect('g529_a');
     PERFORM dblink_disconnect('g529_b');
     PERFORM dblink_exec('g529_setup', pg_temp.g529_ryd_sql());
@@ -320,11 +366,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name LIKE 'g529\_%') THEN
     RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: en dblink-session stod tilbage efter 5 s';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.estate WHERE id BETWEEN -952994 AND -952931)
+  IF EXISTS (SELECT 1 FROM public.estate WHERE id BETWEEN -952996 AND -952931)
      OR EXISTS (SELECT 1 FROM public.person WHERE id = -952911)
      OR EXISTS (SELECT 1 FROM public.narrative WHERE id = -952911)
      OR EXISTS (SELECT 1 FROM public.source WHERE id = -952901)
-     OR EXISTS (SELECT 1 FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id BETWEEN -952994 AND -952931) THEN
+     OR EXISTS (SELECT 1 FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id BETWEEN -952996 AND -952931)
+     OR EXISTS (SELECT 1 FROM public.relation WHERE id = -952995) THEN
     RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: fixturer stod tilbage efter oprydningen';
   END IF;
 END

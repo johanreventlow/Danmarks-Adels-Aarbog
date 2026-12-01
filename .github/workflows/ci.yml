@@ -215,7 +215,8 @@ jobs:
             --deselect=.claude/skills/daa-extract/scripts/test_convert_c3_decisions_1939_v50.py::test_c3_preview_scripts_only_writer_hit_is_the_read_only_preview_rpc
           )
           set -o pipefail
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -751,11 +752,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (godser fase 1, reviewets rester #529 · skrivende låse, koblingsvagt på syv tabeller)
+      - name: Opgradering fra prods skema (godser fase 2 · fire roller, red_ret_ejerforhold, red_nulstil_erhvervelsesmaade, fire erstattede red_*-RPC'er)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 946be96f = main efter merge af #525 (godsernes fase 1, i prod 29/11 §61) — prods SQL. Fase 1's test er
-        # pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-godser-fase1-rester-upgrade.sh ci_godser_rester_upgrade 946be96f
+        # 303025a1 = main efter merge af #533 (godsernes fase 1-rester, i prod 30/11 §62) — prods SQL. Fase 1's og
+        # fase 1-resternes tests er pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-godser-fase2-upgrade.sh ci_godser_fase2_upgrade 303025a1
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
@@ -934,6 +935,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase1.sql)
           grep -qx 'OK test-godser-fase1' <<<"$out"
+      - name: Godsernes oprydning fase 2 (#471)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
+          grep -qx 'OK test-godser-fase2' <<<"$out"
       - name: Godsernes samtidighed (dblink, #529)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-samtidighed.sql)

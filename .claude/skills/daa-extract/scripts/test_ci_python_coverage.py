@@ -4,8 +4,8 @@ Den tidligere håndskrevne liste udelod 69 af 134 filer, uden at noget sagde fra
 Denne test læser det rigtige `.github/workflows/ci.yml` (ikke en kopi af listen) og
 fejler, hvis
 
-* en `test_*.py` under `.claude/skills/*/scripts/` hverken ligger i en mappe, CI-trinnet
-  giver pytest, eller står i trinnets udelukkelser (`--ignore=` / `--deselect=`);
+* en `test_*.py` under `.claude/skills/*/scripts/` eller `tools/*/` hverken ligger i en mappe,
+  CI-trinnet giver pytest, eller står i trinnets udelukkelser (`--ignore=` / `--deselect=`);
 * en skill-mappe med testfiler slet ikke er med i kommandoen;
 * en udelukkelse peger på en fil eller test, der ikke (længere) findes — en forældet
   udelukkelse skjuler ellers, at listen er gledet.
@@ -48,16 +48,16 @@ def _ci_command():
     assert tokens[i - 2:i] == ["python3", "-m"], tokens[i - 2:i + 1]
     # Positionelle stier er dem, der peger ind i repoet; `no:cacheprovider` (til `-p`) og
     # `${udeluk[@]}` er ikke stier.
-    paths = [t for t in tokens[i + 1:] if t.startswith(".claude/")]
+    paths = [t for t in tokens[i + 1:] if t.startswith((".claude/", "tools/"))]
     ignores = [t.split("=", 1)[1] for t in tokens if t.startswith("--ignore=")]
     deselects = [t.split("=", 1)[1] for t in tokens if t.startswith("--deselect=")]
     return paths, ignores, deselects
 
 
 def _test_files():
-    # Kun skill-mapperne og kun ét niveau: aldrig en rekursiv søgning, der kunne gå ned i
+    # Kun skill-mapperne og tools/<værktøj>/, og kun ét niveau: aldrig en rekursiv søgning, der kunne gå ned i
     # gitignorerede arbejdsmapper (invariant 8).
-    return sorted(p for p in REPO.glob(".claude/skills/*/scripts/test_*.py"))
+    return sorted([*REPO.glob(".claude/skills/*/scripts/test_*.py"), *REPO.glob("tools/*/test_*.py")])
 
 
 def test_the_ci_step_is_found_and_runs_whole_directories():
@@ -151,3 +151,11 @@ def test_local_only_python_tests_exist_and_state_their_gate():
         assert (REPO / f).is_file(), f"forældet KUN_LOKALT_PY: {f}"
         assert aarsag.strip(), f"KUN_LOKALT_PY uden årsag: {f}"
         assert "DAA_1939_V50_NAME_COMPLETION_SOURCE_MANIFEST" in (REPO / f).read_text(encoding="utf-8")
+
+
+def test_tools_testfiler_er_med():
+    """#471: godsernes værktøjstests (tools/godser-471) køres af python-jobbet."""
+    paths, _, _ = _ci_command()
+    assert "tools/godser-471" in paths
+    filer = {str(f.relative_to(REPO)) for f in _test_files()}
+    assert {"tools/godser-471/test_fase2.py", "tools/godser-471/test_forslag.py"} <= filer

@@ -8,7 +8,7 @@ import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperti
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import type { Model } from '../data/types';
-import { buildBidirectionalColumns } from '@daa/core';
+import { buildBidirectionalColumns, visCentrer } from '@daa/core';
 import { ViewHeader, BookmarkFlag } from './primitives';
 import { FokusTrae } from './FokusTrae';
 import { useSmalSkaerm } from '../useSmalSkaerm';
@@ -78,7 +78,8 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
     setAnchorId(id);
     setUp([]); setDown([]);
   }, [nulstilToken]);
-  // »⌖ Centrér«: personen bliver midte med det samme; onMidte giver historikken og »Senest set«.
+  // »⌖ Centrér«: personen bliver midte med det samme; onMidte noterer »Senest set«. Knappen sidder på personen i fokus,
+  // så navigateTree giver ingen ny historikpost (adressen er allerede personens; #532).
   const goerTilMidte = (id: string) => { setAnchorId(id); setUp([]); setDown([]); onMidte?.(id); };
 
   // Kompensér FØR paint når en ane-kolonne prepend'es, så ankeret ikke "hopper" (spec §5.5, fase 1).
@@ -201,7 +202,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
                     <div style={{ minWidth: 0, flex: 1 }}>
                       {navnLink(p.id, p.name, { fontFamily: T.serif, fontSize: 17, lineHeight: 1.02, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, onTap, iFokus ? personPath : undefined)}
                       {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2 }}>{p.years}</div>}
-                      {iFokus && p.id !== anchorId && (
+                      {visCentrer(p.id, focusId, anchorId) && (
                         <button type="button" onClick={(e) => { e.stopPropagation(); goerTilMidte(p.id); }}
                           style={{ marginTop: 6, padding: 0, background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.bordeaux }}>⌖ Centrér</button>
                       )}

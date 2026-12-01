@@ -27,6 +27,13 @@ describe('delLink', () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it('dobbelttryk: er delemenuen allerede åben (InvalidStateError), sker intet andet — ingen kopiering bag menuen', async () => {
+    const share = vi.fn().mockRejectedValue(new DOMException('deling i gang', 'InvalidStateError')); const writeText = vi.fn().mockResolvedValue(undefined);
+    saet(share, writeText);
+    expect(await delLink(URL_, 'Titel', true)).toBe('afbrudt');
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('fejler delingen af anden grund, kopieres linket i stedet', async () => {
     const share = vi.fn().mockRejectedValue(new DOMException('nej', 'NotAllowedError')); const writeText = vi.fn().mockResolvedValue(undefined);
     saet(share, writeText);

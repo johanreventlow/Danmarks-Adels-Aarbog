@@ -9,7 +9,7 @@ når egen post siger det samme. For navne gælder det, når forskellen kun er æ
 mobil (#541).
 
 Samme dag i data: Ludwig Ernst Adolph Detlev (V-121) blev koblet til sin egen post, så »Gift med« står én gang, og
-fødenavnet for person 178 blev rettet til »Reventlow« (`database-current-state.md` §64; #542).
+fødenavnet for person 178 blev rettet til »Reventlow« (`database-current-state.md` §65; #542).
 
 ## 2026-11-30 — En ingifts pigenavn står for sig
 

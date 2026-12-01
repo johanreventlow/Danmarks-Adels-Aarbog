@@ -19,6 +19,19 @@ function direktiver(v: string): Map<string, string[]> {
   );
 }
 
+// Virker kun for robotter, der henter siden. Robotter, der følger robots.txt (Disallow: /), ser den aldrig;
+// den dækker dem, der ignorerer robots.txt, og er klar, hvis Disallow ophæves (review 37 C10).
+describe('noindex for robotter, der henter siden trods robots.txt (#462 A2)', () => {
+  it('alle svar har X-Robots-Tag: noindex, nofollow', () => {
+    expect(alle.find((h) => h.key === 'X-Robots-Tag')?.value).toBe('noindex, nofollow');
+  });
+
+  it('index.html har meta robots noindex, nofollow', () => {
+    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    expect(html).toMatch(/<meta name="robots" content="noindex, nofollow"\s*\/?>/);
+  });
+});
+
 describe('vercel.json: CSP', () => {
   it('har præcis én CSP-header, og den håndhæves', () => {
     expect(csp.map((h) => h.key)).toEqual(['Content-Security-Policy']);
