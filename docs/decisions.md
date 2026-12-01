@@ -2,6 +2,32 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Kildevælger i Redaktion — »bogens ord / min vurdering« bor i `citation.kvalitet` (#389, 2026-12-01)
+
+> Projektejeren 1/12 (valg 1A og 2B). Spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`.
+> Redaktøren binder nu en rettelse til en bog (udgave) og en side i stedet for fritekst.
+
+- **Reglen:** `citation.kvalitet` er `'primær'` (bogens ord) eller `'sekundær'` (min vurdering). En bundet kilde, der ikke er
+  en DAA-udgave, får `'sekundær'`; en ubundet kilde har NULL. `public_person_facts.udgavens_ord` læser kvaliteten sammen med
+  `assertion.uforanderlig`: `uforanderlig IS NOT FALSE OR kvalitet IS DISTINCT FROM 'sekundær'`. Importerede påstande er
+  derfor altid bogens (NULL `uforanderlig` tæller som importeret).
+- **Læsesiden:** `erEgen`/`udgaveForRaekker` (core) tæller kun `udgavens_ord`-rækker som udgavens egen tekst. »Min vurdering«
+  vises under »Andre udsagn«.
+- **Noten** er offentlig, men vises kun i Redaktion (valg 1A). »Bogens ord / min vurdering« skal vælges eksplicit, uden
+  standard (valg 2B). Kun fremad: de gamle fritekst-citater kobles senere.
+- **OCR-rettelse** rammer kun importerede påstande (`uforanderlig IS NOT FALSE`). Adfærdsændring: står en bundet
+  redaktørpåstand for navn, fødsel eller død ved siden af importens, tilbyder OCR-arket igen importen (før #389 viste det
+  `flere_importerede_facts`), som for ubundne fakta før #389.
+- **Afgørelser under implementeringen:**
+  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget (`uforanderlig = false` og `kvalitet` sat).
+    Det afviger fra spec-teksten (note kun forudfyldt fra fritekst), men følger dens princip »aldrig lydløst tab«.
+    Importerede citater giver stadig tom note.
+  - (b) Genmarkering af »forældre ukendt« forudfylder også noten, fordi en markering altid er redaktørens egen.
+  - (c) Medlemmer (ikke-redaktører) beholder fritekst-kildefeltet fra før #389. Forslag (`red_suggest`, #128) tager endnu
+    ikke en bog.
+- **Parkeret / kendte rester:** mobilskærmen kommer i #551. Et ikke-monotont sidekort, hvis interval springer trykte sider
+  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424.
+
 ## BESLUTTET: 1939's datoer får deres læste grænser på samme påstand (#409, 2026-12-01)
 
 > Projektejeren 1/12. Afgør retningen fra NOTERET 2026-11-07 (»1939's datoer uden punktum efter dagen får

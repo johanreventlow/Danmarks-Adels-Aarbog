@@ -529,6 +529,37 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## Afventer deploy: kildevælgeren i Redaktion (#389) — blok `kildevaelger-389`, IKKE deployet endnu (ingen §-nummer)
+
+**Status:** ikke i prod. Runbook-til-være; §-nummer og tal udfyldes efter deploy. **Grundlag:** beslutning
+`docs/decisions.md` 2026-12-01 (#389), spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`, plan
+`docs/superpowers/plans/2026-12-01-kildevaelger-redaktion.md`. Blokken står sidst i `db-migrations.sql` mellem
+`-- BEGIN kildevaelger-389` og `-- END kildevaelger-389`; opgraderingstest `tests/sql/test-kildevaelger-upgrade.sh`.
+
+- **Rækkefølge:** DDL i prod FØR web-PR'en merges (Vercel deployer main ~3 min efter merge; den nye web kalder de nye
+  signaturer). Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle DB-ændringer før deploy.
+- **Udgangspunkt:** prods SQL-base er `69004974` (prod efter §68). Opgraderingstesten køres mod den:
+  `bash tests/sql/test-kildevaelger-upgrade.sh <ny-lokal-base> 69004974`.
+- **Blokken:** sha256 `6dc206ded0a7938d7453a8338db8b02a3167c5d4011ce4769e273a40522d8b74` (929 linjer), målt som
+  `awk '$0=="-- BEGIN kildevaelger-389"{p=1} p{print} $0=="-- END kildevaelger-389"{p=0}' db-migrations.sql | shasum -a 256`.
+  Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
+  `db-migrations.sql` eller `db-rls.sql`.
+- **Forhåndstjek:** katalog og ACL for de berørte funktioner mod forventningen (gamle 9-/7-/4-argument-signaturer til
+  stede; `private.source_pdf_side` og `private.red_kildecitation` findes ikke); intet nyt ændringssæt siden §68.
+- **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
+- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage; verify-enheden skal være grøn.
+- **Måling før:** `public_person_facts` som anon, `EXPLAIN ANALYZE`, 3 gentagelser (som #546), for fx 50 personer og for
+  alle synlige personer. Gem log under `~/.private/…`.
+- **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken).
+  Prod-skrivning køres af projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
+- **Efter:** `NOTIFY pgrst, 'reload schema'` (returtypen på en anon-RPC er ændret, så PostgREST skal genindlæse
+  skemacachen); verify-enheden `kildevaelger-389`; `get_advisors` (security og performance) uden nye typer fund — de 12
+  forventede `rls_enabled_no_policy` på de nye `private`-tabeller er tilsigtede.
+- **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
+- **Fortrydelse:** de gamle funktionskroppe ligger i `git show 69004974:db-migrations.sql` (find de berørte
+  `red_upsert_fakta`/`red_opret_fakta`/`public_person_facts` m.fl. dér) — genskab dem og drop de nye signaturer; ingen
+  data skrives af blokken. Prøv fortrydelsen i prod (rullet tilbage) før selve DDL.
+
 ## 68. 1939's datoer får læste grænser (#409) — LIVE i prod (2026-12-01)
 
 **Grundlag:** PR #560 (merget `79a79c3d`), beslutning `docs/decisions.md` 2026-12-01 (#409), spec
