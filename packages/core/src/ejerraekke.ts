@@ -97,7 +97,7 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
     const noegle = `${r.personId}|${periodeNoegle(periode)}`;
     if (set.has(noegle)) continue;
     set.add(noegle);
-    alle.push({ personId: p.id, navn: p.name, years: p.years, linje: linjeNavnFor(model, p.id), periode, aar: aarSpaend(periode)?.[0] ?? null, born: p.born, died: p.died ?? null });
+    alle.push({ personId: p.id, navn: p.name, years: p.years, linje: linjeNavnFor(model, p.id), periode, aar: aarSpaend(periode)?.[0] ?? null, born: p.born, died: p.died ?? aarSpaend(p.floruit ?? '')?.[1] ?? null });
   }
   // Samme ejerperiode fra to udgaver vises én gang (skjulteSammePeriode; samme regel som personsiden).
   const skjul = new Set<number>();
@@ -107,7 +107,8 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
   }
   const medAar = new Set(alle.filter((r) => r.aar != null).map((r) => r.personId));
   const synlige = alle.filter((r, i) => !skjul.has(i) && !(r.aar == null && r.periode === '' && medAar.has(r.personId)));
-  const plads = (r: Raekke) => r.aar ?? r.died ?? Infinity; // dateret: første årstal; udateret: dødsår; ellers sidst
+  // dateret: første årstal; udateret: dødsår, ellers det seneste år personen nævnes (floruit, fx »-1428-«); ellers sidst
+  const plads = (r: Raekke) => r.aar ?? r.died ?? Infinity;
   const sorteret = synlige.sort((a, b) => {
     const pa = plads(a), pb = plads(b);
     if (pa !== pb) return pa < pb ? -1 : 1;

@@ -131,7 +131,7 @@ export default function EstateScreen() {
                 <>
                   <EjerListe raekker={raekke.raekker} onPick={visPerson} />
                   <Body size={12} color={Colors.inkMuted} style={{ lineHeight: 12 * 1.5 }}>
-                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret, og sidst hvis det ikke kendes.
+                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret eller det seneste år, de nævnes, og sidst hvis ingen af dem kendes.
                     Perioderne står, som bogen skriver dem.
                   </Body>
                 </>

@@ -81,7 +81,7 @@ Projektejerens afgørelser 2026-12-01 er markeret (PE).
 
 - `byggEjerraekke` placerer en ejer uden årstal i perioden:
   - har samme person en dateret linje på godset: den udaterede tomme linje skjules (som i dag);
-  - ellers efter personens **dødsår**; ved samme år står den udaterede **før** den daterede (gav 37/47 rigtige mod 13/47
+  - ellers efter personens **dødsår**, og mangler det, det seneste år personen nævnes (floruit; PE 2026-12-01); ved samme år står den udaterede **før** den daterede (gav 37/47 rigtige mod 13/47
     omvendt, #471-kommentar 27/11);
   - uden dødsår: sidst i rækken.
 - Linjens periode vises som **»Periode ikke angivet«**, når der ingen periodetekst er; har linjen bogens tekst uden år

@@ -71,6 +71,15 @@ describe('ejere uden periode i kronologien (#471 fase 2b)', () => {
   it('uden dødsår sidst, efter fødeår', () => {
     expect(navne([{ personId: 'n', periode: '' }, { personId: 't', periode: '1690' }, { personId: 'a', periode: '' }])).toEqual(['Abel', 'Tage', 'Niels']);
   });
+  it('uden dødsår: det seneste år personen nævnes (floruit) placerer linjen; ingen af dem: sidst', () => {
+    const mf = buildModel({
+      persons: [P2('a', 'Abel', 1380, 1400), P2('f', 'Henneke', null, null), P2('b', 'Bent', 1500, 1560), P2('x', 'Xerxes', null, null)],
+      unions: [], parentChild: [],
+    }) as unknown as Model;
+    (mf.byId.f as AppPerson).floruit = '1419–1428';
+    const r = byggEjerraekke([{ personId: 'x', periode: '' }, { personId: 'b', periode: '1540-†' }, { personId: 'f', periode: '' }, { personId: 'a', periode: '1390' }], mf);
+    expect(r.raekker.map((x) => x.navn)).toEqual(['Abel', 'Henneke', 'Bent', 'Xerxes']);
+  });
   it('tvilling: tom udateret linje skjules, når personen har en dateret; ellers står den', () => {
     expect(navne([{ personId: 'a', periode: '1640-1650' }, { personId: 'a', periode: '' }])).toEqual(['Abel']);
     expect(navne([{ personId: 'a', periode: '' }])).toEqual(['Abel']);
