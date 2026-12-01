@@ -120,3 +120,33 @@ test('#541: omtale med slægtsnavnet lægges ind under egen post', () => {
   expect(v.valgtUdgave).toBe('2');
   expect(v.faktaVisning?.linjer.filter((l) => l.faktatype === 'navn').map((l) => l.vaerdi)).toEqual(['Anna']);
 });
+
+// #541: modellens markeringer, koordinater og personens køn når byggUdgaveFakta (fejlpost: den rigtige posts fødsel får en
+// dæmpet »formentlig fejl«-note fra fejlposten). Opdigtede navne, sider og år.
+test('#541: en fejlposts afvigende fødselsår står som dæmpet note under den rigtiges linje', () => {
+  const r = (person_id: number, fact_id: number, faktatype: string, date_raw: string, date_min: string | null) => ({
+    person_id, fact_id, faktatype, conclusion_status: 'afklaret', assertion_id: fact_id, chosen: true, vaerdi_tekst: null,
+    date_raw, date_min, date_max: date_min, date_qualifier: null, date_certainty: null, source_id: 1,
+    source_label: 'DAA 1939', side: null, record_ref: null, record_label: null, citation_label: null,
+  });
+  const faktaInput = {
+    rows: [r(701, 1, 'fødsel', '7. marts 1688', '1688-03-07'), r(700, 2, 'fødsel', '1699', null)],
+    udgaver: model.udgaver ?? [],
+    udgaveForPersonRaekke: { '700': '1', '701': '1' }, fritekstKilde: {},
+  };
+  const m: Model = {
+    ...model,
+    byId: { ...model.byId, '701': { ...model.byId['446'], id: '701', name: 'Sophie Rigtig', koen: 'kvinde' } },
+    postMarkeringer: [{ fra: '700', til: '701', rolle: 'fejlpost_af' }],
+    koordinatForPersonRaekke: {
+      '700': { sourceId: '1', nr: null, side: '12', provenance: 'placement' },
+      '701': { sourceId: '1', nr: null, side: '11', provenance: 'placement' },
+    },
+  };
+  const v = byggPersonUdgave(m, '701', { ...basis, faktaInput });
+  const foedsel = v.faktaVisning?.linjer.find((l) => l.faktatype === 'fødsel');
+  expect(foedsel?.ogsaaSom).toEqual([expect.objectContaining({ frase: 'på s. 12', vaerdi: '1699', fejl: true })]);
+  // uden markeringerne på modellen er der ingen note (modellen er kilden, ikke faktainputtet)
+  const uden = byggPersonUdgave({ ...m, postMarkeringer: undefined }, '701', { ...basis, faktaInput });
+  expect(uden.faktaVisning?.linjer.find((l) => l.faktatype === 'fødsel')?.ogsaaSom).toBeUndefined();
+});

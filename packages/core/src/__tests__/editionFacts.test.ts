@@ -3,8 +3,10 @@ import { FAKTA_UDELADT, factValue, type PublicPersonFactRow } from '../personFac
 import { ENKELTVAERDI_TYPER, faktaVaerdierEns } from '../factEquality';
 import { erRelativDato } from '../relativeDates';
 import { fornavneFoerFoedenavn } from '../slaegtsnavn';
+import type { Koordinat, PostMarkering } from '../postMarkeringer';
 import {
   byggUdgaveFakta,
+  ogsaaSomTekst,
   relativeDatoer,
   udgaveForRaekker,
   erUdgavensOrd,
@@ -896,7 +898,8 @@ describe('byggUdgaveFakta', () => {
             expect(anden.sourceId).not.toBe(valgt.sourceId);
             const egne = fx.input.rows.filter((r) => raekkeUdgave[String(r.person_id)] === anden.sourceId);
             const viste = byggUdgaveFakta({ ...fx.input, rows: egne }, anden.sourceId).linjer
-              .filter((m) => m.faktatype === l.faktatype)
+              // #541 rest: en dæmpet linje (markeret post) indgår bevidst ikke i puljen (spec 2026-12-01 »Visning«)
+              .filter((m) => m.faktatype === l.faktatype && !m.daempet)
               .flatMap((m) => (m.vaerdi === '' ? m.andre.map((a) => ({ v: a.value, kilder: [a.source] })) : [{ v: m.vaerdi, kilder: m.kilder }]))
               .filter((x) => !fx.undtaget?.includes(x.v) && !fx.undtaget?.includes(`${x.v}@${anden.sourceId}`));
             // en relativ dato på en dato-/titeltype kan aldrig bære et ✓ (spec §5.4a)
@@ -931,6 +934,7 @@ describe('byggUdgaveFakta', () => {
             const egne = inp.rows.filter((r) => raekkeUdgave[String(r.person_id)] === anden.sourceId);
             const egenVis = byggUdgaveFakta({ ...inp, rows: egne }, anden.sourceId);
             for (const l of egenVis.linjer) {
+              if (l.daempet) continue; // #541 rest: en markeret posts dæmpede linje indgår bevidst ikke i noter/kunI
               const vaerdier = l.vaerdi === '' ? l.andre.map((a) => a.value) : [l.vaerdi];
               for (const v of vaerdier) {
                 // undtaget: redaktørfakta o.l. (ikke udgavens ord); »værdi@sourceId« begrænser til én udgave
@@ -1450,5 +1454,415 @@ describe('byggUdgaveFakta: omtale under egen post (#541)', () => {
       }
     }
     expect(tjekket).toBeGreaterThanOrEqual(4);
+  });
+});
+
+// #541 rest (spec 2026-12-01-henvisningsposter-design.md »Visning«): bogens henvisningspost og redaktionens fejlpost er
+// markeret som data (postMarkeringer, rå række-id'er); 1939's oversigtsomtaler udledes af koordinatens herkomst. En
+// markeret posts fakta, som hovedopslaget dækker, vises ikke; de udækkede står som dæmpet note og indgår aldrig i
+// puljen. Opdigtede navne, datoer og numre.
+describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
+  const Y = 600, X = 601;
+  const kd = (sourceId: string, o: Partial<Koordinat> = {}): Koordinat =>
+    ({ sourceId, nr: null, side: null, provenance: 'placement', ...o });
+  const t18 = (pid: number, faktatype: string, v: string, o: Partial<PublicPersonFactRow> = {}) =>
+    r18({ person_id: pid, faktatype, date_raw: null, vaerdi_tekst: v, ...o });
+  const t39 = (pid: number, faktatype: string, v: string, o: Partial<PublicPersonFactRow> = {}) =>
+    r39({ person_id: pid, faktatype, date_raw: null, vaerdi_tekst: v, ...o });
+  const d18 = (pid: number, faktatype: string, raw: string, min: string | null) =>
+    r18({ person_id: pid, faktatype, date_raw: raw, date_min: min, date_max: min });
+  const d39 = (pid: number, faktatype: string, raw: string, min: string | null) =>
+    r39({ person_id: pid, faktatype, date_raw: raw, date_min: min, date_max: min });
+  const HENVIS: PostMarkering[] = [{ fra: '601', til: '600', rolle: 'henviser_til' }];
+  const FEJL: PostMarkering[] = [{ fra: '601', til: '600', rolle: 'fejlpost_af' }];
+  // henvisningspost i 2018-20: Y = II-13 (hovedopslaget), X = II-14 (henvisningen)
+  const i18 = (rows: PublicPersonFactRow[], o: Partial<UdgaveFaktaInput> = {}) => input(rows, {
+    udgaveForPersonRaekke: { '600': '1', '601': '1', '610': '3' },
+    koordinatForPersonRaekke: { '600': kd('1', { nr: 'II-13' }), '601': kd('1', { nr: 'II-14' }), '610': kd('3', { side: '40' }) },
+    postMarkeringer: HENVIS,
+    ...o,
+  });
+  // fejlpost i 1939: Y = s. 11 (den rigtige), X = s. 12 (fejlen); 602 = 2018-20's post
+  const i39 = (rows: PublicPersonFactRow[], o: Partial<UdgaveFaktaInput> = {}) => input(rows, {
+    udgaveForPersonRaekke: { '600': '3', '601': '3', '602': '1' },
+    koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kd('3', { side: '12' }), '602': kd('1', { nr: 'II-12' }) },
+    postMarkeringer: FEJL,
+    ...o,
+  });
+  const ogsaa = (v: UdgaveFaktaVisning) => v.linjer.flatMap((l) => l.ogsaaSom ?? []);
+
+  // ---- fixtures (på describe-niveau, så invarianterne i første describe også ser dem) ----
+  const fxHenvis = fixture('#541 rest: henvisningspost med navn i anden form', i18([
+    t18(Y, 'navn', 'Anna af Lund'), t18(X, 'navn', 'Anna komtesse af Lund'),
+    d18(Y, 'fødsel', '3. maj 1801', '1801-05-03'), d18(X, 'fødsel', '3. maj 1801', '1801-05-03'),
+    t39(610, 'navn', 'Anna af Lund'), d39(610, 'fødsel', '3 Maj 1801', '1801-05-03'),
+  ]));
+  const fxFejl = fixture('#541 rest: fejlpost med anden fødsel og samme død', i39([
+    d39(Y, 'fødsel', '7. marts 1688', '1688-03-07'), d39(Y, 'død', '12 juni 1742', '1742-06-12'),
+    d39(X, 'fødsel', '1699', null), d39(X, 'død', '12 Juni 1742', null),
+    d18(602, 'fødsel', '7. marts 1688', '1688-03-07'), d18(602, 'død', '12. juni 1742', '1742-06-12'),
+  ]));
+  const fxDaempet = fixture('#541 rest: hovedopslaget mangler typen', i18([
+    t18(Y, 'navn', 'Anna'), t18(X, 'navn', 'Anna'), t18(X, 'titel', 'kammerjunker'),
+    t18(X, 'forældrefamilie', 'Familie 12'),
+    t39(610, 'navn', 'Anna'), t39(610, 'titel', 'kammerjunker'),
+  ]));
+  const fxOversigt = fixture('#541 rest: oversigt (legacy) + én placement', input([
+    t39(Y, 'navn', 'Anna'), t39(X, 'navn', 'Anna Comtesse Lund'), d39(X, 'død', '9 Juni 1870', '1870-06-09'),
+    t18(602, 'navn', 'Anna'),
+  ], {
+    udgaveForPersonRaekke: { '600': '3', '601': '3', '602': '1' },
+    koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kd('3', { provenance: 'legacy_external_id' }), '602': kd('1') },
+    slaegtsnavn: 'Lund',
+  }));
+
+  it('henvisningspost med navn i anden form → én navnelinje + ogsaaSom; dato, hovedopslaget har → én linje', () => {
+    const v = byggUdgaveFakta(fxHenvis, '1');
+    expect(linje(v, 'navn').map((l) => l.vaerdi)).toEqual(['Anna af Lund']);
+    expect(linje(v, 'navn')[0].ogsaaSom).toEqual([{ udgave: D18, frase: 'som II-14', vaerdi: 'Anna komtesse af Lund', fejl: false }]);
+    expect(linje(v, 'fødsel').map((l) => [l.vaerdi, l.ogsaaSom])).toEqual([['3. maj 1801', undefined]]);
+    // 1939's navn er ens med hovedopslaget → ✓, og henvisningens form er ingen »skriver«-værdi
+    expect(linje(v, 'navn')[0].noter).toEqual([{ art: 'enig', udgave: D39 }]);
+    // set fra 1939: henvisningens navn står hverken i noten eller under »Kun i …«
+    const w = byggUdgaveFakta(fxHenvis, '3');
+    expect(linje(w, 'navn')[0].noter).toEqual([{ art: 'enig', udgave: D18 }]);
+    expect(w.kunI).toEqual([]);
+  });
+
+  it('fejlpost med anden fødsel og samme død', () => {
+    const v = byggUdgaveFakta(fxFejl, '3');
+    const f = linje(v, 'fødsel');
+    expect(f.map((l) => l.vaerdi)).toEqual(['7. marts 1688']);
+    expect(f[0].ogsaaSom).toEqual([{ udgave: D39, frase: 'på s. 12', vaerdi: '1699', fejl: true }]);
+    const d = linje(v, 'død');
+    expect(d.map((l) => l.vaerdi)).toEqual(['12 juni 1742']);
+    expect(d[0].ogsaaSom).toBeUndefined();
+    expect(v.linjer.some((l) => l.daempet)).toBe(false);
+  });
+
+  it('markeret værdi indgår ikke i anden udgaves note', () => {
+    const v = byggUdgaveFakta(fxFejl, '1');
+    expect(linje(v, 'fødsel').map((l) => l.noter)).toEqual([[{ art: 'enig', udgave: D39 }]]);
+    expect(linje(v, 'død').map((l) => l.noter)).toEqual([[{ art: 'enig', udgave: D39 }]]);
+    expect(v.kunI).toEqual([]);
+    expect(ogsaa(v)).toEqual([]);
+  });
+
+  it('hovedopslaget mangler typen → daempet linje (aldrig en udeladt type, aldrig ✓)', () => {
+    const v = byggUdgaveFakta(fxDaempet, '1');
+    const t = linje(v, 'titel');
+    expect(t).toHaveLength(1);
+    expect(t[0].daempet).toEqual({ udgave: D18, frase: 'som II-14', vaerdi: 'kammerjunker', fejl: false });
+    expect(t[0].vaerdi).toBe('kammerjunker');
+    expect(t[0].noter).toEqual([]);
+    // 1939's titel kan ikke parres med en dæmpet note → »Kun i DAA 1939«
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'titel', vaerdier: ['kammerjunker'] }]);
+    expect(linje(v, 'navn').map((l) => [l.vaerdi, l.ogsaaSom])).toEqual([['Anna', undefined]]);
+    expect(v.linjer.some((l) => l.faktatype === 'forældrefamilie')).toBe(false);
+    // set fra 1939: den markerede titel er ingen ✓-kilde og ingen »Kun i …«
+    const w = byggUdgaveFakta(fxDaempet, '3');
+    expect(linje(w, 'titel')[0].noter).toEqual([]);
+    expect(w.kunI).toEqual([]);
+  });
+
+  it('omstridt faktum, faktum uden valg og redaktørfaktum på markeret række vises som i dag', () => {
+    const rows = [
+      t18(Y, 'navn', 'Anna'),
+      t18(X, 'titel', 'kammerjunker', { fact_id: 6010, assertion_id: 60100, conclusion_status: 'omstridt' }),
+      t18(X, 'titel', 'kammerherre', { fact_id: 6010, assertion_id: 60101, conclusion_status: 'omstridt', chosen: false }),
+      d18(X, 'død', '9. juni 1870', '1870-06-09'),
+      { ...d18(X, 'død', '9. juni 1871', '1871-06-09'), chosen: false },
+      t18(X, 'dekoration', 'R.', { source_id: null, source_label: null }),
+    ];
+    // de to dødsudsagn på samme faktum, ingen valgt
+    rows[3] = { ...rows[3], chosen: false, conclusion_status: 'omstridt' };
+    rows[4] = { ...rows[4], fact_id: rows[3].fact_id, conclusion_status: 'omstridt' };
+    const v = byggUdgaveFakta(i18(rows), '1');
+    const t = linje(v, 'titel');
+    expect(t.map((l) => [l.vaerdi, l.omstridt, l.andre.map((a) => a.value), l.daempet])).toEqual([['kammerjunker', true, ['kammerherre'], undefined]]);
+    const d = linje(v, 'død');
+    expect(d.map((l) => [l.vaerdi, l.andre.map((a) => a.value).sort(), l.daempet])).toEqual([['', ['9. juni 1870', '9. juni 1871'], undefined]]);
+    expect(linje(v, 'dekoration').map((l) => [l.vaerdi, l.daempet])).toEqual([['R.', undefined]]);
+    expect(ogsaa(v)).toEqual([]);
+  });
+
+  // Kontrollerens afgørelse (fix-runde 1): en oversigtsrække foldes som en markeret post under den ene placement —
+  // dækket → væk, udækket → dæmpet note uden »(formentlig fejl i bogen)«. Opdigtede værdier.
+  it('oversigt (legacy) + én placement: dækket navn væk, udækket type som dæmpet linje', () => {
+    const v = byggUdgaveFakta(fxOversigt, '3');
+    expect(linje(v, 'navn').map((l) => [l.vaerdi, l.ogsaaSom])).toEqual([['Anna', undefined]]);
+    expect(linje(v, 'død').map((l) => [l.vaerdi, l.daempet])).toEqual([
+      ['9 Juni 1870', { udgave: D39, frase: 'i oversigten', vaerdi: '9 Juni 1870', fejl: false }],
+    ]);
+    expect(linje(byggUdgaveFakta(fxOversigt, '1'), 'navn')[0].noter).toEqual([{ art: 'enig', udgave: D39 }]);
+  });
+
+  const ov = (rows: PublicPersonFactRow[]) => byggUdgaveFakta(input(rows, {
+    udgaveForPersonRaekke: { '620': '3', '621': '3' },
+    koordinatForPersonRaekke: { '620': kd('3', { side: '8' }), '621': kd('3', { side: '9', provenance: 'legacy_external_id' }) },
+  }), '3');
+  // også i invarianterne (V1 udvidet dækker oversigtsrækker): grov dato, kortform af navnet, type hovedopslaget mangler
+  fixture('#541 rest: oversigt med grov dato og kortform', input([
+    t39(620, 'navn', 'Joachim'), d39(620, 'død', '3. maj 1650', '1650-05-03'),
+    t39(621, 'navn', 'Achim'), d39(621, 'død', '1650', '1650-01-01'), t39(621, 'titel', 'kammerjunker'),
+    t18(622, 'navn', 'Joachim'), d18(622, 'død', '3. maj 1650', '1650-05-03'),
+  ], {
+    udgaveForPersonRaekke: { '620': '3', '621': '3', '622': '1' },
+    koordinatForPersonRaekke: { '620': kd('3', { side: '8' }), '621': kd('3', { side: '9', provenance: 'legacy_external_id' }), '622': kd('1') },
+  }));
+  it('oversigt: grov dato under hovedopslagets → én linje + note', () => {
+    const v = ov([t39(620, 'navn', 'Joachim'), d39(620, 'død', '3. maj 1650', '1650-05-03'), d39(621, 'død', '1650', '1650-01-01')]);
+    const d = linje(v, 'død');
+    expect(d.map((l) => l.vaerdi)).toEqual(['3. maj 1650']);
+    expect(d[0].ogsaaSom).toEqual([{ udgave: D39, frase: 'på s. 9', vaerdi: '1650', fejl: false }]);
+    expect(ogsaaSomTekst(d[0].ogsaaSom![0], 'mand')).toBe('DAA 1939 nævner ham også på s. 9: 1650');
+  });
+  // kontrollerens afgørelse: en oversigtsrækkes nr er et internt id (fx »1939-7«), ikke noget læseren kan slå op →
+  // »på s. N« med trykt side, ellers »i oversigten«
+  it('oversigt: frasen er siden eller »i oversigten«, aldrig nr', () => {
+    for (const [k, tekst] of [
+      [{ nr: '1939-7', side: null }, 'DAA 1939 nævner ham også i oversigten: 1650'],
+      [{ nr: '1939-7', side: '9' }, 'DAA 1939 nævner ham også på s. 9: 1650'],
+    ] as [Partial<Koordinat>, string][]) {
+      const v = byggUdgaveFakta(input([t39(620, 'navn', 'Joachim'), d39(620, 'død', '3. maj 1650', '1650-05-03'),
+        d39(621, 'død', '1650', '1650-01-01')], {
+        udgaveForPersonRaekke: { '620': '3', '621': '3' },
+        koordinatForPersonRaekke: { '620': kd('3', { side: '8' }), '621': kd('3', { ...k, provenance: 'legacy_external_id' }) },
+      }), '3');
+      expect(ogsaa(v).map((o) => ogsaaSomTekst(o, 'mand'))).toEqual([tekst]);
+    }
+  });
+  it('oversigt: navneform (Achim / Joachim) → én navnelinje + note', () => {
+    const v = ov([t39(620, 'navn', 'Joachim'), t39(621, 'navn', 'Achim')]);
+    expect(linje(v, 'navn').map((l) => [l.vaerdi, l.ogsaaSom])).toEqual([
+      ['Joachim', [{ udgave: D39, frase: 'på s. 9', vaerdi: 'Achim', fejl: false }]],
+    ]);
+  });
+  it('oversigt: type hovedopslaget mangler → dæmpet linje; omstridt → almindelig linje', () => {
+    const v = ov([t39(620, 'navn', 'Joachim'), t39(621, 'titel', 'kammerjunker'),
+      t39(621, 'dekoration', 'R.', { fact_id: 6211, assertion_id: 62110, conclusion_status: 'omstridt' }),
+      t39(621, 'dekoration', 'K.', { fact_id: 6211, assertion_id: 62111, conclusion_status: 'omstridt', chosen: false })]);
+    expect(linje(v, 'titel').map((l) => l.daempet)).toEqual([{ udgave: D39, frase: 'på s. 9', vaerdi: 'kammerjunker', fejl: false }]);
+    expect(linje(v, 'dekoration').map((l) => [l.vaerdi, l.omstridt, l.daempet])).toEqual([['R.', true, undefined]]);
+  });
+  it('oversigt: person uden koordinater → uændret', () => {
+    const v = byggUdgaveFakta(input([t39(620, 'navn', 'Joachim'), t39(621, 'navn', 'Achim')],
+      { udgaveForPersonRaekke: { '620': '3', '621': '3' } }), '3');
+    expect(linje(v, 'navn').map((l) => l.vaerdi)).toEqual(['Joachim', 'Achim']);
+    expect(ogsaa(v)).toEqual([]);
+  });
+  it('oversigt: datoer uden struktur — ens tekst dækker; »?«, »omkr.« og andet år giver en note', () => {
+    const fx = (y: string, yMin: string | null, x: string) => byggUdgaveFakta({
+      ...fxOversigt, rows: [t39(Y, 'navn', 'Anna'), d39(Y, 'død', y, yMin), d39(X, 'død', x, null)],
+    }, '3');
+    for (const yMin of [null, '1870-06-09']) {
+      const v = fx('9 Juni 1870', yMin, '9. juni 1870');
+      expect(linje(v, 'død').map((l) => l.vaerdi)).toEqual(['9 Juni 1870']);
+      expect(ogsaa(v)).toEqual([]);
+    }
+    for (const [y, x] of [['1870', '1871'], ['1870', '1870?'], ['1870', 'omkr. 1870'], ['omkr. 1870', '1870']]) {
+      const v = fx(y, null, x);
+      expect(linje(v, 'død').map((l) => l.vaerdi), `${y} / ${x}`).toEqual([y]);
+      expect(ogsaa(v).map((o) => o.vaerdi), `${y} / ${x}`).toEqual([x]);
+    }
+  });
+
+  // Task-review (fix-runde 1): hovedopslagets faktum er ikke `klar` (andre udsagn), men den markerede værdi er ens med
+  // linjen → lagt sammen med linjen, ingen note, der gentager linjens værdi som »formentlig fejl«
+  const fxIkkeKlar = fixture('#541 rest: fejlpost med værdi ens med et ikke-klart hovedopslag', i39([
+    { ...d39(Y, 'død', '1742', null), fact_id: 6001, assertion_id: 60010 },
+    { ...d39(Y, 'død', '1743', null), fact_id: 6001, assertion_id: 60011, chosen: false },
+    d39(X, 'død', '1742', null),
+  ]));
+  it('markeret værdi ens med en ikke-klar linje → lagt sammen, ingen note', () => {
+    const v = byggUdgaveFakta(fxIkkeKlar, '3');
+    const d = linje(v, 'død');
+    expect(d.map((l) => [l.vaerdi, l.andre.map((a) => a.value), l.ogsaaSom])).toEqual([['1742', ['1743'], undefined]]);
+    expect(d[0].noegle.split(':')[1].split('+')).toHaveLength(2);
+    expect(ogsaa(v)).toEqual([]);
+  });
+
+  it('fødenavn alene på den markerede post deler ikke hovedopslagets navn (Fornavne)', () => {
+    const fn = (pid: number, v: string) => t18(pid, 'fødenavn', v);
+    // kun X har fødenavnet → dæmpet linje; navnet deles ikke på grundlag af en dæmpet note
+    const kunX = byggUdgaveFakta(i18([t18(Y, 'navn', 'Anna Lund'), fn(X, 'Lund')]), '1');
+    expect(linje(kunX, 'navn').map((l) => [l.vaerdi, l.fornavne])).toEqual([['Anna Lund', undefined]]);
+    expect(linje(kunX, 'fødenavn').map((l) => l.daempet?.vaerdi)).toEqual(['Lund']);
+    // Y har selv fødenavnet, X's ens fødenavn er dækket → deles som i dag
+    const begge = byggUdgaveFakta(i18([t18(Y, 'navn', 'Anna Lund'), fn(Y, 'Lund'), fn(X, 'Lund')]), '1');
+    expect(linje(begge, 'navn').map((l) => l.fornavne)).toEqual(['Anna']);
+    expect(ogsaa(begge)).toEqual([]);
+    // X's afvigende fødenavn står som note og spærrer delingen (konservativt)
+    const afv = byggUdgaveFakta(i18([t18(Y, 'navn', 'Anna Lund'), fn(Y, 'Lund'), fn(X, 'Holm')]), '1');
+    expect(linje(afv, 'navn').map((l) => l.fornavne)).toEqual([undefined]);
+    expect(ogsaa(afv).map((o) => o.vaerdi)).toEqual(['Holm']);
+  });
+
+  it('to placements uden markering → uændret (to linjer); oversigt ved to placements → uændret', () => {
+    const to = { ...fxOversigt, koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kd('3', { side: '18' }) } };
+    expect(linje(byggUdgaveFakta(to, '3'), 'navn')).toHaveLength(2);
+    const tre: UdgaveFaktaInput = {
+      ...fxOversigt,
+      rows: [...fxOversigt.rows, t39(603, 'navn', 'Anna Lund')],
+      udgaveForPersonRaekke: { ...fxOversigt.udgaveForPersonRaekke, '603': '3' },
+      koordinatForPersonRaekke: { ...fxOversigt.koordinatForPersonRaekke, '603': kd('3', { side: '90' }) },
+    };
+    expect(linje(byggUdgaveFakta(tre, '3'), 'navn')).toHaveLength(3);
+    // uden koordinatkort: som før (#545 tæller to egne poster → ingen foldning)
+    expect(linje(byggUdgaveFakta({ ...fxOversigt, koordinatForPersonRaekke: undefined }, '3'), 'navn')).toHaveLength(2);
+  });
+
+  it('henviser_til til række uden for personens rækker (eller i en anden udgave) → ignoreres', () => {
+    for (const m of [
+      [{ fra: '601', til: '999', rolle: 'henviser_til' }],
+      [{ fra: '601', til: '610', rolle: 'henviser_til' }], // 610 er personens række, men i 1939
+      [{ fra: '601', til: '600', rolle: 'henviser_til' }, { fra: '601', til: '603', rolle: 'henviser_til' }], // to mål
+      [{ fra: '601', til: '600', rolle: 'henviser_til' }, { fra: '600', til: '603', rolle: 'henviser_til' }], // kæde
+    ] as PostMarkering[][]) {
+      const inp = { ...fxHenvis, postMarkeringer: m,
+        rows: [...fxHenvis.rows, t18(603, 'død', '1850')],
+        udgaveForPersonRaekke: { ...fxHenvis.udgaveForPersonRaekke, '603': '1' } };
+      const v = byggUdgaveFakta(inp, '1');
+      expect(linje(v, 'navn').map((l) => l.vaerdi), JSON.stringify(m)).toEqual(['Anna af Lund', 'Anna komtesse af Lund']);
+      expect(ogsaa(v), JSON.stringify(m)).toEqual([]);
+    }
+  });
+
+  it('valgt == null → uændret', () => {
+    const v = byggUdgaveFakta(fxHenvis, null);
+    expect(linje(v, 'navn').map((l) => l.vaerdi)).toEqual(['Anna af Lund', 'Anna komtesse af Lund']);
+    expect(v.linjer.some((l) => l.ogsaaSom || l.daempet)).toBe(false);
+    expect(linje(byggUdgaveFakta(fxDaempet, null), 'titel').map((l) => l.daempet)).toEqual([undefined]);
+  });
+
+  it('datoer uden struktur: ens tekst dækker, afvigende tekst, »?« og »omkr.« gør ikke', () => {
+    const fx = (y: string, yMin: string | null, x: string) =>
+      byggUdgaveFakta(i39([d39(Y, 'fødsel', y, yMin), d39(X, 'fødsel', x, null)]), '3');
+    expect(ogsaa(fx('7. marts 1688', '1688-03-07', '7 Marts 1688'))).toEqual([]);
+    expect(linje(fx('7. marts 1688', '1688-03-07', '7 Marts 1688'), 'fødsel')).toHaveLength(1);
+    for (const [y, x] of [['1688', '1689'], ['1688', '1688?'], ['1688', 'omkr. 1688'], ['omkr. 1688', '1688'], ['1688?', '1688']]) {
+      for (const yMin of [null, '1688-01-01']) {
+        const v = fx(y, yMin, x);
+        expect(linje(v, 'fødsel').map((l) => l.vaerdi), `${y} / ${x}`).toEqual([y]);
+        expect(ogsaa(v).map((o) => o.vaerdi), `${y} / ${x}`).toEqual([x]);
+      }
+    }
+  });
+
+  it('manglende koordinat → »et andet sted«', () => {
+    const rows = [d39(Y, 'fødsel', '1688', null), d39(X, 'fødsel', '1699', null)];
+    for (const k of [{ '600': kd('3', { side: '11' }) }, { '600': kd('3', { side: '11' }), '601': kd('3') }] as Record<string, Koordinat>[]) {
+      expect(ogsaa(byggUdgaveFakta(i39(rows, { koordinatForPersonRaekke: k }), '3')))
+        .toEqual([{ udgave: D39, frase: 'et andet sted', vaerdi: '1699', fejl: true }]);
+    }
+  });
+
+  // frasen kommer kun fra en koordinat i den viste udgave; en anden udgaves side eller nr ville pege forkert. (En
+  // oversigtsrække er pr. definition en legacy-koordinat i den viste udgave, så dens side er altid udgavens egen.)
+  it('markeret række med koordinat i en anden udgave → »et andet sted«', () => {
+    const rows = [d39(Y, 'fødsel', '1688', null), d39(X, 'fødsel', '1699', null)];
+    for (const kx of [kd('1', { side: '12' }), kd('1', { nr: 'II-14' })]) {
+      expect(ogsaa(byggUdgaveFakta(i39(rows, { koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kx } }), '3')))
+        .toEqual([{ udgave: D39, frase: 'et andet sted', vaerdi: '1699', fejl: true }]);
+    }
+    // kontrol: samme koordinat i den viste udgave giver siden
+    expect(ogsaa(byggUdgaveFakta(i39(rows, { koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kd('3', { side: '12' }) } }), '3')))
+      .toEqual([{ udgave: D39, frase: 'på s. 12', vaerdi: '1699', fejl: true }]);
+  });
+
+  it('ogsaaSomTekst', () => {
+    expect(ogsaaSomTekst({ udgave: D39, frase: 'på s. 12', vaerdi: '1699', fejl: true }, 'kvinde'))
+      .toBe('DAA 1939 nævner hende også på s. 12: 1699 (formentlig fejl i bogen)');
+    expect(ogsaaSomTekst({ udgave: D18, frase: 'som II-14', vaerdi: 'X', fejl: false }, 'mand'))
+      .toBe('DAA 2018-20 nævner ham også som II-14: X');
+    for (const k of [null, undefined, 'ukendt']) {
+      expect(ogsaaSomTekst({ udgave: D18, frase: 'et andet sted', vaerdi: 'X', fejl: false }, k))
+        .toBe('DAA 2018-20 nævner personen også et andet sted: X');
+    }
+  });
+
+  // V1 udvidet (spec »Tests«): oraklet bygges af input-rækkerne, ikke af byggUdgaveFakta. Hvert faktum fra en entydigt
+  // markeret række X i U står enten som almindelig linje, er dækket af en række på Y (udgavens egne ord, samme type),
+  // eller står i en `ogsaaSom`/`daempet` med X's koordinat og markeringens rolle.
+  it('invariant (V1 udvidet): et markeret faktum er dækket af hovedopslaget eller står som dæmpet note', () => {
+    const ordret = (hel: string, del: string) => {
+      const i = hel.indexOf(del);
+      return i !== -1 && !/[\p{L}\p{N}]/u.test(hel[i - 1] ?? '') && !/[\p{L}\p{N}]/u.test(hel[i + del.length] ?? '');
+    };
+    let tjekket = 0;
+    for (const fx of FIXTURES) {
+      const ms = fx.input.postMarkeringer ?? [];
+      const pids = new Set(fx.input.rows.map((r) => String(r.person_id)));
+      for (const u of fx.input.udgaver) {
+        const iU = (p: string) => pids.has(p) && fx.input.udgaveForPersonRaekke[p] === u.sourceId;
+        const iUms = ms.filter((m) => iU(m.fra) && iU(m.til));
+        const folds = iUms
+          .filter((m) => iUms.filter((n) => n.fra === m.fra).length === 1 && !iUms.some((n) => n.fra === m.til))
+          .map((m) => ({ fra: m.fra, til: m.til, fejl: m.rolle === 'fejlpost_af', oversigt: false }));
+        // oversigt (kontrollerens afgørelse, fix-runde 1): legacy-række under udgavens eneste placement, uden »fejl»
+        const kort = fx.input.koordinatForPersonRaekke ?? {};
+        const iUpids = [...pids].filter(iU);
+        const pl = iUpids.filter((p) => kort[p]?.provenance === 'placement');
+        if (pl.length === 1 && !iUms.some((n) => n.fra === pl[0])) {
+          for (const p of iUpids) {
+            if (kort[p]?.provenance === 'legacy_external_id' && !iUms.some((n) => n.fra === p || n.til === p)) folds.push({ fra: p, til: pl[0], fejl: false, oversigt: true });
+          }
+        }
+        for (const m of folds) {
+          const vis = byggUdgaveFakta(fx.input, u.sourceId);
+          const viste = new Set(vis.linjer.filter((l) => !l.daempet).flatMap((l) => l.noegle.slice(l.noegle.indexOf(':') + 1).split('+')));
+          const noter = vis.linjer.flatMap((l) => [...(l.ogsaaSom ?? []), ...(l.daempet ? [l.daempet] : [])]);
+          const k = fx.input.koordinatForPersonRaekke?.[m.fra];
+          const frase = k?.side != null ? `på s. ${k.side}` : m.oversigt ? 'i oversigten' : k?.nr != null ? `som ${k.nr}` : 'et andet sted';
+          const xFakta = new Map<string, PublicPersonFactRow[]>();
+          for (const r of fx.input.rows) {
+            if (String(r.person_id) !== m.fra || FAKTA_UDELADT.includes(r.faktatype)) continue;
+            xFakta.set(String(r.fact_id), [...(xFakta.get(String(r.fact_id)) ?? []), r]);
+          }
+          for (const [fid, rs] of xFakta) {
+            if (viste.has(fid)) { tjekket++; continue; }
+            for (const o of rs) {
+              const vo = factValue(o);
+              if (vo === '—' || String(o.source_id) !== u.sourceId) continue; // kun udgavens egne ord
+              const iNote = noter.some((n) => n.udgave.sourceId === u.sourceId && n.frase === frase
+                && n.fejl === m.fejl && n.vaerdi === vo);
+              const oOk = o.conclusion_status !== 'omstridt' && (RELATIV_FRI.includes(o.faktatype) || !erRelativDato(vo));
+              const daekket = oOk && fx.input.rows.some((e) => {
+                if (String(e.person_id) !== m.til || e.faktatype !== o.faktatype || e.conclusion_status === 'omstridt'
+                  || String(e.source_id) !== u.sourceId) return false;
+                const ve = factValue(e);
+                if (o.faktatype === 'navn') {
+                  const i = vo.indexOf(ve);
+                  if (i === -1 || /\p{L}/u.test(vo[i - 1] ?? '') || /\p{L}/u.test(vo[i + ve.length] ?? '')) return false;
+                  const slaegt = new Set((fx.input.slaegtsnavn ?? '').split(' '));
+                  const ekstra = (vo.slice(0, i) + ' ' + vo.slice(i + ve.length)).split(/\s+/u).filter((w) => /^\p{Lu}/u.test(w));
+                  return ekstra.every((w) => ['greve', 'grevinde', 'komtesse', 'comtesse', 'baron', 'baronesse', 'lensgreve']
+                    .includes(w.toLowerCase()) || slaegt.has(w) || vo.includes(`til ${w}`));
+                }
+                if (['fødsel', 'dåb', 'død', 'begravelse'].includes(o.faktatype)) {
+                  // én side uden struktur: kun ens tekst; ellers samme struktur og ens eller ordret
+                  if ((e.date_min == null) !== (o.date_min == null)) return faktaVaerdierEns(o.faktatype, ve, vo);
+                  return e.date_min === o.date_min && e.date_max === o.date_max
+                    && (e.date_qualifier ?? 'exact') === (o.date_qualifier ?? 'exact')
+                    && (e.date_certainty ?? 'certain') === (o.date_certainty ?? 'certain')
+                    && (faktaVaerdierEns(o.faktatype, ve, vo) || ordret(ve, vo));
+                }
+                return faktaVaerdierEns(o.faktatype, ve, vo);
+              });
+              expect(iNote || daekket, `${fx.navn}: markeret ${o.faktatype} »${vo}« i ${u.label}`).toBe(true);
+              // en dæmpet note må ikke stå for en værdi, hovedopslaget dækker (ellers står den to gange)
+              if (daekket) expect(iNote, `${fx.navn}: dækket ${o.faktatype} »${vo}« også som note`).toBe(false);
+              tjekket++;
+            }
+          }
+          // og omvendt: hver note bærer en værdi fra en foldet række i udgaven
+          for (const n of noter) {
+            expect(fx.input.rows.some((r) => folds.some((f) => f.fra === String(r.person_id)) && factValue(r) === n.vaerdi),
+              `${fx.navn}: note »${n.vaerdi}«`).toBe(true);
+          }
+        }
+      }
+    }
+    expect(tjekket).toBeGreaterThanOrEqual(6);
   });
 });

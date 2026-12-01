@@ -758,13 +758,13 @@ jobs:
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
       - name: Opgradering fra prods skema (kildevælgeren #389 · writers med kilde, OCR-filter, udgavens_ord)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 69004974 = sidste DB-commit i main efter #560 (1939's datoer får læste grænser, i prod 1/12 §68) — prods
-        # SQL. #409's upgrade-test er pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-kildevaelger-upgrade.sh ci_kv389_upgrade 69004974
+        # e1f642ce = sidste DB-commit i main efter #563 (henvisnings- og fejlposter #541, i prod 1/12 §69) — prods
+        # SQL. #409's og #541's upgrade-test er pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-kildevaelger-upgrade.sh ci_kv389_upgrade e1f642ce
       - name: Fortryd af kildevælgeren (#389 · blok → fortryd = prods katalog før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Samme prod-base som opgraderingstesten; prøver docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql.
-        run: bash tests/sql/test-kildevaelger-fortryd.sh ci_kv389_fortryd 69004974
+        run: bash tests/sql/test-kildevaelger-fortryd.sh ci_kv389_fortryd e1f642ce
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
@@ -951,6 +951,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
           grep -qx 'OK test-dato-409' <<<"$out"
+      - name: Henvisnings- og fejlposter (#541)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)
+          grep -qx 'OK test-henvisningsposter' <<<"$out"
       - name: Godsernes samtidighed (dblink, #529)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-samtidighed.sql)

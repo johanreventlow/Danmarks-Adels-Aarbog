@@ -690,6 +690,31 @@ END $proeve_389$;
   - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
     fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
 
+## 69. Henvisnings- og fejlposter markeres som data (#541) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #563, beslutning `docs/decisions.md` 2026-12-01 (#541 rest), spec
+`docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`, plan `docs/superpowers/plans/2026-12-01-henvisningsposter.md`,
+runbook `docs/runbooks/2026-12-01-henvisningsposter.{sql,md}`. Projektejeren godkendte oversigtsfoldningen i preview før DDL.
+
+- **DDL (via MCP, efter projektejerens udtrykkelige ja):** blokken `henvisningsposter` alene i én transaktion
+  (`lock_timeout` 2 s; 178 linjer, sha256 `f4deca95…`).
+  - Ny: vocab-rollerne `henviser_til` og `fejlpost_af`; `red_marker_post(bigint,bigint,text,bigint,text)` (EXECUTE kun
+    `authenticated`); trigger `trg_postmarkering_vagt` (BEFORE: rolle, dublet, kæde) og constraint-trigger
+    `trg_postmarkering_udskudt` (DEFERRABLE INITIALLY DEFERRED: komponent, koordinat, kilde); `private.postmarkering_tjek`.
+  - Efter: verify-enheden `henvisningsposter` grøn; `get_advisors`: kun det tilsigtede
+    `authenticated_security_definer_function_executable` for `red_marker_post`, intet nyt i performance.
+- **MÅL:** alle forudsætninger grønne. Oversigtsmængden set som redaktør er 14 (de 12 offentlige + 967 og 1014, som er
+  staged), og klientreglen = `private.overview_mention_narratives`; runbookens forventning rettet (e5ec74ab).
+- **Data:** PRØVE (rullet tilbage) og SKRIV (COMMIT) via MCP efter projektejerens ja.
+  - Ændringssæt **7577** `red_samme_som(58, 137)` (relation 3937; Gottschalk I-29 → II-1, 137 får forældre) og
+    **7578–7583** `red_marker_post`: `henviser_til` 178→298, 255→392, 1772→1035, 58→137 (relationer 3938–3941, kilde =
+    udgaven + postens ordlyd) og `fejlpost_af` 1355→1359, 1235→1237 (3942–3943, redaktionens begrundelse).
+  - Efter: hver markering med én påstand, én afklaret konklusion og én citation (md5 = postteksten); 0 regelbrud, 0 uden
+    kilde; anon ser 6; oversigtsmængden uændret.
+- **Fortryd:** `red_fortryd_change_set(7583)` … `(7577)`, nyeste først (fortrydes samme_som 7577 før 7581, bliver
+  markeringen 58→137 stående uden komponent; klienten ignorerer den, men verify-reglen for komponent tjekkes kun ved
+  skrivning).
+
 ## 68. 1939's datoer får læste grænser (#409) — LIVE i prod (2026-12-01)
 
 **Grundlag:** PR #560 (merget `79a79c3d`), beslutning `docs/decisions.md` 2026-12-01 (#409), spec

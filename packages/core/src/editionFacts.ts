@@ -19,6 +19,7 @@ import {
 } from './personFacts';
 import { ENKELTVAERDI_TYPER, erTomFaktaVaerdi, faktaVaerdierEns, normaliserFaktaVaerdi } from './factEquality';
 import { erRelativDato, indeholderDato, oploesRelativDato, type OploesValg } from './relativeDates';
+import { postFrase, type Koordinat, type PostMarkering } from './postMarkeringer';
 
 export type Udgave = { sourceId: string; label: string; aar: number | null };
 export type UdgaveFaktaInput = {
@@ -29,7 +30,19 @@ export type UdgaveFaktaInput = {
   slukketEnighed?: ReadonlySet<string>; // faktatyper uden »✓ også« (spec §5.4)
   // slægtens navn (model.slaegtsnavn) — kun til #541's navneregel (overskuddet i en omtales navn må være slægtsnavnet)
   slaegtsnavn?: string | null;
+  // #541 rest (spec 2026-12-01-henvisningsposter-design.md): markeringer mellem poster (rå række-id'er; hele modellens —
+  // kun par blandt personens egne rækker tæller) og postens koordinat pr. rå række-id (sted + herkomst).
+  postMarkeringer?: PostMarkering[];
+  koordinatForPersonRaekke?: Record<string, Koordinat>;
+  koen?: string | null; // personens køn — til den dæmpede notes pronomen (`ogsaaSomTekst`)
 };
+// #541 rest: et faktum fra en markeret post (henvisning eller fejl), som hovedopslaget ikke dækker. `frase` er postens
+// sted (»på s. 12« / »som II-14«, ellers »et andet sted«); `fejl` = redaktionen vurderer posten som bogens fejl.
+export type OgsaaSom = { udgave: Udgave; frase: string; vaerdi: string; fejl: boolean };
+export function ogsaaSomTekst(o: OgsaaSom, koen: string | null | undefined): string {
+  const pron = koen === 'mand' ? 'ham' : koen === 'kvinde' ? 'hende' : 'personen';
+  return `${o.udgave.label} nævner ${pron} også ${o.frase}: ${o.vaerdi}${o.fejl ? ' (formentlig fejl i bogen)' : ''}`;
+}
 export type UdgaveNote =
   | { art: 'enig'; udgave: Udgave }
   | { art: 'skriver'; udgave: Udgave; vaerdier: string[] };
@@ -47,6 +60,11 @@ export type UdgaveFaktaLinje = {
   // #537/#521: fornavnene er taget fra redaktørens valgte navn (fx titlen fjernet), fordi bogens tekst — udgavens egen
   // påstand, som vises og sammenlignes — afviger. Bogens tekst står da ved siden af (»DAA 2018-20 skriver: …«).
   bogensNavn?: { udgave: Udgave; vaerdi: string };
+  // #541 rest: dæmpede noter under linjen — fakta fra en markeret post i udgaven, som hovedopslaget ikke dækker. De
+  // indgår aldrig i noter (✓/»skriver«) eller »Kun i …«.
+  ogsaaSom?: OgsaaSom[];
+  // #541 rest: hele linjen er en dæmpet note (hovedopslaget mangler typen); `vaerdi` = notens værdi, ingen noter.
+  daempet?: OgsaaSom;
 };
 export type KunIUdgave = { udgave: Udgave; faktatype: string; vaerdier: string[] };
 export type UdgaveFaktaVisning = { linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[] };
@@ -78,6 +96,8 @@ type FaktumVisning = {
   valgtVaerdi?: string | null;
   // #541: den viste påstands dato (tom kvalifikator = exact, tom sikkerhed = certain)
   dato?: { min: string | null; max: string | null; kval: string; sikkerhed: string };
+  // #541 rest: faktum fra en markeret post, som hovedopslaget ikke dækker → dæmpet note (`linjerFor`), aldrig i puljen
+  markeret?: OgsaaSom;
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -206,9 +226,10 @@ function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boo
   return false;
 }
 
+const klar = (f: FaktumVisning) => f.art === 'egen' && f.vaerdi !== '' && !f.omstridt && !f.andre.length
+  && !uopløstRelativ(f.faktatype, f.vaerdi);
+
 function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<string>): boolean {
-  const klar = (f: FaktumVisning) => f.art === 'egen' && f.vaerdi !== '' && !f.omstridt && !f.andre.length
-    && !uopløstRelativ(f.faktatype, f.vaerdi);
   if (e.faktatype !== o.faktatype || !klar(e) || !klar(o)) return false;
   const t = o.faktatype;
   if (DATOTYPER.has(t)) {
@@ -222,13 +243,64 @@ function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<str
   return faktaVaerdierEns(t, e.vaerdi, o.vaerdi);
 }
 
+// #541 rest (spec 2026-12-01-henvisningsposter-design.md »Visning«): en markeret post dækkes af hovedopslaget som ovenfor
+// — og for en dato, der mangler struktur (date_min) på den ene side, også når den viste tekst er ens efter lighedsreglen
+// (fejlpostens datoer har ofte ingen struktur). Aldrig ved afvigende tekst (»omkr.«, »?«, andet år).
+function daekkerMarkeret(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<string>): boolean {
+  if (daekker(e, o, slaegtsord)) return true;
+  return DATOTYPER.has(o.faktatype) && e.faktatype === o.faktatype && klar(e) && klar(o)
+    && (e.dato?.min == null || o.dato?.min == null) && faktaVaerdierEns(o.faktatype, e.vaerdi, o.vaerdi);
+}
+
+// #541 rest: personens rækker i én udgave, delt i markerede poster (X → hovedopslaget Y) og resten (`egne`, #545).
+//  - markeret: `postMarkeringer` har X → Y, og både X og Y er blandt personens rækker med koordinat i udgaven. En
+//    markering til en række uden for personen eller i en anden udgave (fx efter en fjernet samme_som, Review Focus 1)
+//    ignoreres, og det samme gør enhver tvetydig markering (flere mål fra X, eller en kæde) — de vises som i dag.
+//  - oversigt: koordinatens herkomst er `legacy_external_id`, og præcis én af personens rækker i udgaven har en
+//    `placement` (6d-2a's regel). Foldes som en markeret post under den placement, men uden »fejl« (kontrollerens
+//    afgørelse 1/12: oversigten skriver groft — år mod fuld dato, kortform af navnet — så #545's dækning foldede intet).
+//    Er oversigtsrækken eller placement-rækken selv med i en markering, foldes den ikke og vises som i dag.
+type Markeret = { til: string; ogsaa: Omit<OgsaaSom, 'vaerdi'> };
+function postKlasser(pids: string[], udgave: Udgave, input: UdgaveFaktaInput) {
+  const iU = new Set(pids);
+  const koord = input.koordinatForPersonRaekke ?? {};
+  const ms = (input.postMarkeringer ?? []).filter((m) => m.fra !== m.til && iU.has(m.fra) && iU.has(m.til));
+  const markeret = new Map<string, Markeret>();
+  for (const m of ms) {
+    const tvetydig = ms.some((n) => n !== m && (n.fra === m.fra || n.fra === m.til || n.til === m.fra));
+    if (tvetydig) continue;
+    // frasen kun fra en koordinat i den viste udgave (en anden udgaves side/nr ville pege forkert)
+    const k = koord[m.fra];
+    const frase = (k?.sourceId === udgave.sourceId ? postFrase(k) : null) ?? 'et andet sted';
+    markeret.set(m.fra, { til: m.til, ogsaa: { udgave, frase, fejl: m.rolle === 'fejlpost_af' } });
+  }
+  const herkomst = (p: string) => (koord[p]?.sourceId === udgave.sourceId ? koord[p].provenance : null);
+  const placements = pids.filter((p) => herkomst(p) === 'placement');
+  const iMarkering = (p: string) => ms.some((m) => m.fra === p || m.til === p);
+  if (placements.length === 1 && !ms.some((m) => m.fra === placements[0])) {
+    for (const p of pids) {
+      if (herkomst(p) !== 'legacy_external_id' || iMarkering(p)) continue;
+      // oversigtsrækkens nr er et internt id (fx »1939-7«), som læseren ikke kan slå op → siden, ellers »i oversigten«
+      const k = koord[p];
+      const side = k?.sourceId === udgave.sourceId ? k.side : null;
+      markeret.set(p, { til: placements[0], ogsaa: { udgave, frase: side !== null ? `på s. ${side}` : 'i oversigten', fejl: false } });
+    }
+  }
+  return { markeret, egne: pids.filter((p) => !markeret.has(p)) };
+}
+
 function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): FaktumVisning[] {
   // udgave → personens rækker (pid) med koordinat i udgaven. Kortet er hele modellens (web og mobil giver alle personers
   // koordinater med), så kun pid'er blandt personens egne rækker tæller (prod-tjek 30/11).
-  const egenPost = new Map<string, string[]>();
+  const iUdgave = new Map<string, string[]>();
   for (const pid of new Set(input.rows.map((r) => String(r.person_id)))) {
     const u = input.udgaveForPersonRaekke[pid];
-    if (u != null) egenPost.set(u, [...(egenPost.get(u) ?? []), pid]);
+    if (u != null) iUdgave.set(u, [...(iUdgave.get(u) ?? []), pid]);
+  }
+  const klasser = new Map<string, ReturnType<typeof postKlasser>>();
+  for (const u of input.udgaver) {
+    const pids = iUdgave.get(u.sourceId);
+    if (pids) klasser.set(u.sourceId, postKlasser(pids, u, input));
   }
   // Slægtsord: slægtens navn og efternavnet (sidste ord) i udgavens EGNE fødenavne — ikke en anden udgaves eller
   // redaktørens, som kunne frigive et fornavn (slutreview M2).
@@ -236,12 +308,21 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
     ...ord(input.slaegtsnavn ?? ''),
     ...fs.filter((f) => f.faktatype === 'fødenavn' && f.art === 'egen' && f.udgave === u).flatMap((f) => ord(f.vaerdi).slice(-1)),
   ].filter((w) => !PARTIKLER.has(w)));
-  return fs.filter((o) => {
-    if (o.udgave == null) return true;
-    const egne = egenPost.get(o.udgave) ?? [];
-    if (egne.length !== 1 || o.personId === egne[0]) return true;
-    const so = slaegtsord(o.udgave);
-    return !fs.some((e) => e.personId === egne[0] && e.udgave === o.udgave && daekker(e, o, so));
+  return fs.flatMap((o) => {
+    const k = o.udgave == null ? undefined : klasser.get(o.udgave);
+    if (!k) return [o];
+    const m = k.markeret.get(o.personId);
+    if (m) {
+      // markeret post: dækket af hovedopslaget → vises ikke; udækket udgaveeget, entydigt faktum → dæmpet note; alt andet
+      // (omstridt, andre udsagn, redaktørfaktum, uden valg) vises som i dag (Review Focus 4)
+      const so = slaegtsord(o.udgave!);
+      if (fs.some((e) => e.personId === m.til && e.udgave === o.udgave && daekkerMarkeret(e, o, so))) return [];
+      return [o.art === 'egen' && !o.omstridt && !o.andre.length ? { ...o, markeret: { ...m.ogsaa, vaerdi: o.vaerdi } } : o];
+    }
+    // #545: markerede rækker (også oversigtsrækker) tæller ikke som egen post
+    if (k.egne.length !== 1 || o.personId === k.egne[0]) return [o];
+    const so = slaegtsord(o.udgave!);
+    return fs.some((e) => e.personId === k.egne[0] && e.udgave === o.udgave && daekker(e, o, so)) ? [] : [o];
   });
 }
 
@@ -263,6 +344,9 @@ function medFornavne(fs: FaktumVisning[], udgaver: Udgave[]): FaktumVisning[] {
       ? (alleFoedenavne.some((g) => g.udgave == null) ? alleFoedenavne : [])
       : alleFoedenavne.filter((g) => g.udgave === f.udgave || g.udgave == null);
     if (!foedenavne.length || !foedenavne.every((g) => entydig(g) && sammeSlaegtsnavn(g.vaerdi, foedenavne[0].vaerdi))) return f;
+    // #541 rest: et fødenavn, der kun står som dæmpet note (markeret post), deler ikke navnet — så stod efternavnet kun i
+    // noten; et afvigende markeret fødenavn spærrer derimod som ovenfor (konservativt)
+    if (foedenavne.every((g) => g.markeret)) return f;
     const fraBogen = fornavneFoerFoedenavn(f.vaerdi, foedenavne[0].vaerdi);
     // valgt = bogens fornavne (»Detlef« mod bogens »Detlef de Reventlou«): bogens tekst er netop fornavne + fødenavn
     if (valgtVaerdi === undefined || (fraBogen != null && faktaVaerdierEns('navn', fraBogen, valgtVaerdi))) {
@@ -437,6 +521,7 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
   const linjer: Linje[] = [];
   const ids = new Map<Linje, string[]>();
   for (const f of fs) {
+    if (f.markeret) continue; // #541 rest: hægtes på nedenfor (en markeret post kan sortere før hovedopslaget)
     // tom linje og uopløst relativ dato sammenlægges aldrig (samme tekst kan betyde forskellige datoer)
     const norm = f.vaerdi === '' || uopløstRelativ(f.faktatype, f.vaerdi) ? null : normaliserFaktaVaerdi(f.faktatype, f.vaerdi);
     const hit = norm == null ? undefined : linjer.find((l) => l.faktatype === f.faktatype && l.norm === norm);
@@ -465,6 +550,40 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
     linjer.push(l);
     ids.set(l, [f.factId]);
   }
+  // #541 rest: en markeret posts udækkede faktum står som dæmpet note under første linje af samme type; mangler typen,
+  // som en dæmpet linje på typens plads. Ingen af delene er `egen`, så de får ingen noter og dækker intet i »Kun i …«.
+  const samme = (a: OgsaaSom, b: OgsaaSom, t: string) => a.udgave.sourceId === b.udgave.sourceId && a.frase === b.frase
+    && a.fejl === b.fejl && normaliserFaktaVaerdi(t, a.vaerdi) === normaliserFaktaVaerdi(t, b.vaerdi);
+  for (const f of fs) {
+    const o = f.markeret;
+    if (!o) continue;
+    // ens med en linje af typen (fx et hovedopslag, der ikke er `klar`, fordi det har andre udsagn) → lagt sammen med
+    // linjen som i første gennemløb; en note må ikke gentage linjens egen værdi (task-review 1/12)
+    const norm = uopløstRelativ(f.faktatype, o.vaerdi) ? null : normaliserFaktaVaerdi(f.faktatype, o.vaerdi);
+    const ensLinje = norm == null ? undefined : linjer.find((l) => l.faktatype === f.faktatype && !l.daempet && l.norm === norm);
+    if (ensLinje) {
+      ensLinje.kilder = unikkeEfterLabel([...ensLinje.kilder, ...f.kilder]);
+      ids.get(ensLinje)!.push(f.factId);
+      continue;
+    }
+    const vaert = linjer.find((l) => l.faktatype === f.faktatype && !l.daempet);
+    if (vaert) {
+      const noter = (vaert.ogsaaSom ??= []);
+      if (!noter.some((n) => samme(n, o, f.faktatype))) noter.push(o);
+      continue;
+    }
+    const ens = linjer.find((l) => l.faktatype === f.faktatype && l.daempet && samme(l.daempet, o, f.faktatype));
+    if (ens) {
+      ens.kilder = unikkeEfterLabel([...ens.kilder, ...f.kilder]);
+      ids.get(ens)!.push(f.factId);
+      continue;
+    }
+    const l: Linje = { noegle: '', faktatype: f.faktatype, vaerdi: o.vaerdi, kilder: f.kilder, omstridt: false, andre: [],
+      noter: [], egen: false, norm: null, daempet: o };
+    const efter = linjer.findIndex((m) => typeRank(m.faktatype) > typeRank(f.faktatype));
+    linjer.splice(efter === -1 ? linjer.length : efter, 0, l);
+    ids.set(l, [f.factId]);
+  }
   for (const l of linjer) l.noegle = `${l.faktatype}:${ids.get(l)!.join('+')}`;
   return linjer;
 }
@@ -479,6 +598,7 @@ function puljer(fs: FaktumVisning[], udgaveId: string): Map<string, Pulje> {
   const ud = new Map<string, Pulje>();
   for (const f of fs) {
     if (f.udgave !== udgaveId || f.art === 'som-i-dag') continue; // redaktørfakta indgår ikke i noter (§5.2)
+    if (f.markeret) continue; // #541 rest: en markeret posts dæmpede note giver hverken ✓, »skriver« eller »Kun i …«
     const p = ud.get(f.faktatype) ?? [];
     if (f.art === 'egen') p.push({ vaerdi: f.vaerdi, sikker: true });
     else for (const v of f.usikre) p.push({ vaerdi: v, sikker: false });

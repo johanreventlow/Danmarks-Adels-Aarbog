@@ -226,6 +226,10 @@ export type Model = {
   // (fra koordinatrækkerne). Valgfrit: mobilen sætter dem ikke.
   udgaver?: Udgave[];
   udgaveForPersonRaekke?: Record<string, string>;
+  // #541: personrækkens koordinat (trykt nr. + side) i dens udgave, til henvisnings-/fejlpostens sted.
+  koordinatForPersonRaekke?: Record<string, import('./postMarkeringer').Koordinat>;
+  // #541: henvisnings- og fejlposter (relationsrollerne henviser_til/fejlpost_af), id som strenge.
+  postMarkeringer?: import('./postMarkeringer').PostMarkering[];
   // 6e-2: personens linjerækker pr. kilde (hovedets linjer pr. udgave, B6-note); kun web sætter dem.
   linjeRaekkerBy?: Record<string, import('./b6Note').LinjeRaekke[]>;
   // Stamtavlenumre pr. kanonisk person (ét pr. udgave) til bogens rækkefølge af børn (bogensOrden.ts); kun web.

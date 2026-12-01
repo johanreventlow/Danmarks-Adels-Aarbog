@@ -5,7 +5,7 @@
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
 import { useId, useState } from 'react';
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, udgaveNoteTekst, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, ogsaaSomTekst, udgaveNoteTekst, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
 import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
@@ -63,6 +63,8 @@ function Udsagn({ st }: { st: PersonFactStatement }) {
   );
 }
 
+const DAEMPET = { fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 } as const;
+
 function Note({ note, linje }: { note: UdgaveNote; linje: UdgaveFaktaLinje }) {
   const tekst = udgaveNoteTekst(note, linje);
   return <div style={{ fontFamily: T.sans, fontSize: 12, color: note.art === 'enig' ? T.inkMuted : T.bordeaux, lineHeight: 1.35 }}>{tekst}</div>;
@@ -72,8 +74,8 @@ function Note({ note, linje }: { note: UdgaveNote; linje: UdgaveFaktaLinje }) {
 // det, kun den anden udgave har, samlet til sidst under »Kun i <udgave>«.
 // `foedtISlaegten`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
 // `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
-export function PersonFakta({ visning, error, foedtISlaegten = false }: {
-  visning: UdgaveFaktaVisning | null; error: boolean; foedtISlaegten?: boolean;
+export function PersonFakta({ visning, error, foedtISlaegten = false, koen = null }: {
+  visning: UdgaveFaktaVisning | null; error: boolean; foedtISlaegten?: boolean; koen?: string | null;
 }) {
   if (error) {
     return (
@@ -102,7 +104,9 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
               {l.omstridt && (
                 <span style={{ alignSelf: 'flex-start', fontFamily: T.mono, fontSize: 11, color: T.bordeaux, border: `1px solid ${T.bordeaux}`, borderRadius: 4, padding: '0 5px' }}>omstridt</span>
               )}
-              {l.vaerdi !== '' && (
+              {/* #541: hele linjen er en dæmpet note (hovedopslaget mangler typen) */}
+              {l.daempet && <div style={DAEMPET}>{ogsaaSomTekst(l.daempet, koen)}</div>}
+              {!l.daempet && l.vaerdi !== '' && (
                 <div>
                   <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{faktaLinjeVaerdi(l)}</div>
                   {/* #537/#521: fornavnene er taget fra det rensede navn — bogens egen tekst står under */}
@@ -111,6 +115,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false }: {
                   )}
                 </div>
               )}
+              {l.ogsaaSom?.map((o) => <div key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} style={DAEMPET}>{ogsaaSomTekst(o, koen)}</div>)}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}
               {l.vaerdi !== '' && l.noter.filter((n) => n.art !== 'enig').map((n) => <Note key={`${n.art}:${n.udgave.sourceId}`} note={n} linje={l} />)}
               {l.andre.length > 0 && (
