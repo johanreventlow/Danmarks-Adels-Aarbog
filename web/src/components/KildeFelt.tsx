@@ -1,0 +1,72 @@
+// #389: fælles kildefelt til Redaktions oplysningsformularer — bog, trykt side, »bogens ord / min vurdering« og note.
+// Ren komponent: kilderne kommer udefra (fetchSources), og intet gemmes her. Ingen forvalgt bog, og intet forvalg af
+// bogens ord / min vurdering — en DAA-udgave kan ikke gemmes, før redaktøren har valgt (kildeValgKlar).
+import type { CSSProperties } from 'react';
+import { T } from '../theme';
+import type { SourceRow } from '../data/redaktionRead';
+
+export type KildeValg = { sourceId: number | null; sideTrykt: string; bogensOrd: boolean | null; note: string };
+export const TOM_KILDE: KildeValg = { sourceId: null, sideTrykt: '', bogensOrd: null, note: '' };
+
+const erDaaUdgave = (sources: SourceRow[], id: number | null): boolean =>
+  id != null && sources.find((s) => s.id === id)?.slags === 'DAA-udgave';
+
+export function kildeValgKlar(v: KildeValg, sources: SourceRow[]): boolean {
+  return !(erDaaUdgave(sources, v.sourceId) && v.bogensOrd === null);
+}
+
+const inp: CSSProperties = { fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
+const lbl: CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
+
+export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }: {
+  sources: SourceRow[]; vaerdi: KildeValg; onChange: (v: KildeValg) => void;
+  fejl?: string | null; advarsel?: string | null; dryRun?: boolean;
+}) {
+  const harBog = vaerdi.sourceId != null;
+  const daa = erDaaUdgave(sources, vaerdi.sourceId);
+  // fetchSources leverer nyeste først; sorteringen her gør komponenten uafhængig af kaldeordenen (stabil sortering).
+  const sorteret = [...sources].sort((a, b) => (b.aar ?? -Infinity) - (a.aar ?? -Infinity));
+  const navn = (s: SourceRow) => s.udgave ?? s.titel ?? `Kilde #${s.id}`;
+  const radio = (v: boolean, tekst: string) => (
+    <label style={{ fontSize: 13, color: T.ink, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <input type="radio" name="kilde-bogens-ord" checked={vaerdi.bogensOrd === v}
+        onChange={() => onChange({ ...vaerdi, bogensOrd: v })} />
+      {tekst}
+    </label>
+  );
+  return (
+    <div style={{ marginTop: 7 }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div style={{ flex: '1 1 200px' }}>
+          <label htmlFor="kildefelt-bog" style={lbl}>Kilde</label>
+          <select id="kildefelt-bog" value={vaerdi.sourceId ?? ''} style={{ ...inp, width: '100%' }}
+            onChange={(e) => onChange({ ...vaerdi, sourceId: e.target.value ? Number(e.target.value) : null, bogensOrd: null })}>
+            <option value="">Vælg bog …</option>
+            {sorteret.map((s) => <option key={s.id} value={s.id}>{navn(s)}</option>)}
+          </select>
+        </div>
+        <div style={{ flex: '0 1 110px' }}>
+          <label htmlFor="kildefelt-side" style={lbl}>Trykt side</label>
+          <input id="kildefelt-side" value={vaerdi.sideTrykt} disabled={!harBog} placeholder="fx 55"
+            onChange={(e) => onChange({ ...vaerdi, sideTrykt: e.target.value })}
+            style={{ ...inp, width: '100%', opacity: harBog ? 1 : 0.55 }} />
+        </div>
+      </div>
+      {daa && (
+        <fieldset style={{ border: 'none', padding: 0, margin: '8px 0 0', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+          <legend style={{ ...lbl, padding: 0 }}>Hvis ord er det?</legend>
+          {radio(true, 'Bogen siger dette (rettet læsning)')}
+          {radio(false, 'Min vurdering, med henvisning til bogen')}
+        </fieldset>
+      )}
+      <div style={{ marginTop: 8 }}>
+        <label htmlFor="kildefelt-note" style={lbl}>Note (offentlig — ingen interne bemærkninger)</label>
+        <input id="kildefelt-note" value={vaerdi.note} placeholder="fx »nr. 5«"
+          onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} style={{ ...inp, width: '100%' }} />
+      </div>
+      {advarsel && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>{advarsel}</div>}
+      {dryRun && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Siden er ikke kontrolleret i prøvetilstand</div>}
+      {fejl && <div role="alert" style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>{fejl}</div>}
+    </div>
+  );
+}
