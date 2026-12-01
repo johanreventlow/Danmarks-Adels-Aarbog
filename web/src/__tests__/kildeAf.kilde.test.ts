@@ -25,6 +25,12 @@ describe('kildeAf — bundet kilde (#389)', () => {
       .toBe('Slægtsbog, s. 7');
   });
 
+  test('importeret primær citation med bogens tekst viser ingen note', () => {
+    const tekst = 'Bogens fulde ordlyd, opdigtet eksempel.';
+    expect(kildeAf(opl([{ ...daa, kvalitet: 'primær', citatTekst: tekst }], true))).toBe('DAA 1939, s. 55');
+    expect(kildeAf(opl([{ ...daa, kvalitet: 'primær', citatTekst: tekst }]))).toBe('DAA 1939, s. 55');
+  });
+
   test('fritekst-kilde uændret', () => {
     expect(kildeAf(opl([{ sourceId: null, citatTekst: 'Familiepapirer' }], false))).toBe('Familiepapirer');
   });

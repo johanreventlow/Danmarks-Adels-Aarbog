@@ -127,7 +127,7 @@ export const kildeAf = (o: Oplysning): string => {
   // #388: citation.side er PDF-siden; vis kun bogens trykte side (side_trykt), ellers kun værket — som læserfladen.
   const kilde = [k.sourceUdgave ?? k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ');
   // Noten (citat_tekst) vises kun på en citation med kvalitet, dvs. en redaktørbundet kilde; importerede citater uændret.
-  const note = k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
+  const note = o.uforanderlig === false && k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
   return (kilde ? `${kilde}${note}${vurdering ? ' (vurdering)' : ''}` : '') || k.citatTekst || 'ingen kilde';
 };
 
