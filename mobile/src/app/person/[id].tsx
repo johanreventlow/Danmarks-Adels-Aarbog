@@ -19,7 +19,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst, visningForFoedtISlaegten,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, visningForFoedtISlaegten,
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -230,8 +230,24 @@ export default function PersonScreen() {
               </View>
             ) : null}
             {kunI ? (
-              <Body size={11} color={Colors.inkMuted} style={styles.udgaveNote}>{kunI.linje}</Body>
+              // #541: en fejlpost står i danger-farve med link til den rigtige post
+              <Body size={11} color={kunI.fejl ? Colors.danger : Colors.inkMuted} style={styles.udgaveNote}>
+                {kunI.linje}
+                {kunI.fejl && kunI.rigtigId ? (
+                  <Body size={11} color={Colors.danger} accessibilityRole="link" onPress={() => router.push(`/person/${kunI.rigtigId}`)} style={{ textDecorationLine: 'underline' }}>
+                    {` ${model.byId[kunI.rigtigId]?.name ?? 'Se den rigtige post'}`}
+                  </Body>
+                ) : null}
+              </Body>
             ) : null}
+            {fejlpostSpejl(model, person.id).map((sp) => (
+              <Body key={sp.fejlId} size={11} color={Colors.inkMuted} style={styles.udgaveNote}>
+                {sp.tekst}
+                <Body size={11} color={Colors.inkMuted} accessibilityRole="link" onPress={() => router.push(`/person/${sp.fejlId}`)} style={{ textDecorationLine: 'underline' }}>
+                  {` ${model.byId[sp.fejlId]?.name ?? 'Se fejlposten'}`}
+                </Body>
+              </Body>
+            ))}
             {v.tidligereUdgave ? (
               <Body size={11} color={Colors.inkMuted} style={styles.udgaveNote}>Du ser en tidligere udgave.</Body>
             ) : null}
@@ -257,7 +273,7 @@ export default function PersonScreen() {
         {/* Fakta med kilde for den valgte udgave (6e-1/B11, som web's PersonFakta); en fejl siges med ord. */}
         {faktaFejl || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0)) ? (
           <Section title="Fakta">
-            {faktaFejl ? <Body size={13} color={Colors.inkMuted}>Fakta kunne ikke hentes</Body> : <FaktaListe visning={v.faktaVisning!} foedt={foedt} />}
+            {faktaFejl ? <Body size={13} color={Colors.inkMuted}>Fakta kunne ikke hentes</Body> : <FaktaListe visning={v.faktaVisning!} foedt={foedt} koen={person.koen ?? null} />}
           </Section>
         ) : null}
 
@@ -322,7 +338,7 @@ export default function PersonScreen() {
                   const aktiv = barnErAktivt(barnKunI, v.aktivChip, v.vaelger.chips);
                   return (
                     <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
-                      kunI={barnKunI?.maerke} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
+                      kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
                   );
                 })}
               </View>
@@ -437,7 +453,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // (omstridte fakta), ellers nederst under »Kilde i Aarbogen«; det, kun en anden udgave har, samles under »Kun i …«.
 // `foedt`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
 // `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
-function FaktaListe({ visning: raa, foedt = false }: { visning: UdgaveFaktaVisning; foedt?: boolean }) {
+function FaktaListe({ visning: raa, foedt = false, koen = null }: { visning: UdgaveFaktaVisning; foedt?: boolean; koen?: string | null }) {
   // født i slægten: ingen Fødenavn-række og ingen deling (projektejeren 30/11, #537 variant A)
   const visning = foedt ? visningForFoedtISlaegten(raa) : raa;
   return (
@@ -447,8 +463,11 @@ function FaktaListe({ visning: raa, foedt = false }: { visning: UdgaveFaktaVisni
           <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt, fornavne: l.fornavne != null })}</Mono>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
-            {l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}</Body> : null}
+            {/* #541: hele linjen er en dæmpet note (hovedopslaget mangler typen) */}
+            {l.daempet ? <Body size={12} color={Colors.inkMuted}>{ogsaaSomTekst(l.daempet, koen)}</Body> : null}
+            {!l.daempet && l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}</Body> : null}
             {l.vaerdi !== '' && l.bogensNavn ? <Body size={12} color={Colors.inkMuted}>{bogensNavnTekst(l)}</Body> : null}
+            {l.ogsaaSom?.map((o) => <Body key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} size={12} color={Colors.inkMuted}>{ogsaaSomTekst(o, koen)}</Body>)}
             {l.vaerdi !== '' ? l.noter.filter((n) => n.art !== 'enig').map((n) => (
               <Body key={`${n.art}:${n.udgave.sourceId}`} size={12} color={Colors.bordeaux}>{udgaveNoteTekst(n, l)}</Body>
             )) : null}
@@ -481,8 +500,8 @@ function FaktaListe({ visning: raa, foedt = false }: { visning: UdgaveFaktaVisni
 // Én person i familieblokken (som web's PersonLink): navnet som link (grå tekst uden link, når barnet kun står i en
 // anden udgave end den valgte), så år og ⚭-dato adskilt med komma — så vielsen ikke læses som ægtefællens livsdato —
 // og usikkert slægtskab med ordet (invariant 7) og »Kun i …«-mærket.
-function PersonRaekke({ navn, aar, vielse, skilt, konf, kunI, onPress }: {
-  navn: string; aar?: string; vielse?: string; skilt?: string; konf?: string; kunI?: string; onPress?: () => void;
+function PersonRaekke({ navn, aar, vielse, skilt, konf, kunI, kunIFejl, onPress }: {
+  navn: string; aar?: string; vielse?: string; skilt?: string; konf?: string; kunI?: string; kunIFejl?: boolean; onPress?: () => void;
 }) {
   const detaljer = [aar, vielse, skilt].filter(Boolean).join(', ');
   return (
@@ -490,7 +509,7 @@ function PersonRaekke({ navn, aar, vielse, skilt, konf, kunI, onPress }: {
       <Serif size={17} color={onPress ? Colors.bordeaux : Colors.inkMuted}>{navn}{onPress ? ' ›' : ''}</Serif>
       {detaljer ? <Mono size={10.5} color={Colors.inkMuted}>{detaljer}</Mono> : null}
       {konf ? <Mono size={9.5} color={Colors.danger} style={styles.maerke}>{konf}</Mono> : null}
-      {kunI ? <Mono size={9.5} color={Colors.goldInk} style={styles.maerke}>{kunI}</Mono> : null}
+      {kunI ? <Mono size={9.5} color={kunIFejl ? Colors.danger : Colors.goldInk} style={styles.maerke}>{kunI}</Mono> : null}
     </Pressable>
   );
 }

@@ -57,6 +57,45 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
 12. **Ceremonier:** dump med ekstern `age`-kopi og generalprøve på en prod-ækvivalent kopi før hver prod-skrivning,
     også selv om alle personer er døde. Det er prod-sikkerhed, ikke GDPR.
 
+## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
+
+> Projektejeren 1/12, også den dæmpede note for udækkede fakta. Foldningen af oversigtsomtaler (punktet nedenfor) er
+> controllerens forslag 1/12, godkendt af projektejeren i previewet samme dag. Spec:
+> `docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`. Bygger på posten »en omtale med henvisning lægges
+> ind under personens egen post« (#541, 2026-11-30) nedenfor og udvider dens undtagelse fra trin 6e §5.2 og §5.3.
+
+- **Hvorfor:** samme person står nogle gange to gange i én udgave, og begge rækker har en koordinat dér. Det sker
+  ved en henvisningspost (»…, se IV.«), en oversigtsomtale i 1939 eller et barn, bogen har to gange. Siden kunne ikke
+  se, hvilken post der er hovedopslaget, og viste hvert faktum to gange.
+- **Data:** to nye relationsroller, `henviser_til` og `fejlpost_af`, er kontrolleret vokabular (`vocab`). De går fra
+  postens rå række-id til hovedopslagets. `henviser_til` er bogens udsagn: kilden er udgaven, og citatet er postens
+  ordlyd. `fejlpost_af` er redaktionens vurdering: ingen udgave som kilde, men en påkrævet begrundelse. Begge skrives
+  kun med `red_marker_post` (relation, påstand, citation og konklusion i ét change_set, som kan fortrydes). Påstanden
+  overskrives aldrig. Databasens udskudte vagt afviser ved COMMIT en markering uden afklaret konklusion med en citeret
+  påstand (`POSTMARKERING_KILDE`), så heller ikke `red_relation` eller en direkte skrivning kan markere en post uden kilde.
+- **Undtagelse fra §5.2/§5.3:** fakta fra en post, som bogen eller redaktionen har markeret som henvisning eller fejl
+  til en anden post i samme udgave, er ikke selvstændige udsagn i udgavens visning. Det, hovedopslaget dækker, vises
+  ikke. Dækningsreglen er den fra 30/11. For en dato, der mangler struktur på den ene side, dækker også ens viste tekst; en
+  afvigende tekst gør aldrig. Det, hovedopslaget ikke dækker, vises som dæmpet note: »DAA 1939 nævner hende også på
+  s. 12: …«. Ved en fejlpost tilføjes »(formentlig fejl i bogen)«. Noten indgår ikke i puljen, så den hverken giver ✓,
+  »skriver« eller »Kun i …« i en anden udgaves visning. Et omstridt faktum, et faktum med andre udsagn og et
+  redaktørfaktum på posten vises som i dag. En markering til en række uden for personen, i en anden udgave eller i en
+  kæde ignoreres.
+- **Oversigtsomtaler** (1939) — *controllerens forslag 2026-12-01, godkendt af projektejeren i previewet samme dag*
+  (»den nye preview er bedre end prod-versionen«). Oversigtsomtaler
+  markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
+  har præcis én `placement` i udgaven. Oversigtsrækken foldes under den placement på samme måde som en markeret post,
+  men noten får ikke »(formentlig fejl i bogen)«. Den nævner bogens side (»på s. 9«) eller, uden side, »i oversigten«.
+  Oversigtsrækkens nr er et internt id, som læseren ikke kan slå op. Grunden er målt i prod 1/12: oversigten skriver groft (et år mod
+  den fulde dato, en kortform af navnet), så reglen fra 30/11 foldede ingen af de 12 grupper.
+- **En note gentager aldrig linjens værdi:** er den markerede værdi ens med en linje af samme type, lægges den sammen
+  med linjen i stedet for at blive en note. Det sker, når hovedopslagets faktum har andre udsagn og derfor ikke dækker.
+- **Databasens koordinattjek følger kalderens synlighed og fejler lukket:** en skrivning uden redaktør-uid for en
+  skjult person afvises.
+- **Rodårsag:** næste import skal selv skrive markeringen. Ved »se IV«, »se nr. N« eller »(se S. N)« skriver den
+  `henviser_til` og `samme_som` til hovedopslaget i stedet for en ny, ukoblet person. Det er et krav til næste udgaves
+  import under genimport-styringen og tilføjes #424 sammen med PR'en.
+
 ## BESLUTTET: redaktionens POC-afgrænsning og menu (#552, 2026-12-01)
 
 > Projektejeren 1/12 efter en gennemgang af `/redaktion` (analyse og status pr. menupunkt i #552).

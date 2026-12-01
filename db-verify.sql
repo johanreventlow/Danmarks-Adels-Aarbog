@@ -3128,6 +3128,7 @@ DECLARE
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
     'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
+    'public.red_marker_post(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_preview_placement_memberships(bigint)'::regprocedure,
     'public.red_promote_placement_memberships(bigint,text)'::regprocedure,
@@ -14216,3 +14217,92 @@ BEGIN
   RAISE NOTICE 'OK: dato-409 — red_ret_datolaesning kun authenticated (definer, search_path), CHECK med datolaesning-v1, journalen indre sammenhængende';
 END $verify_dato_409$;
 -- END-VERIFY dato-409
+
+-- BEGIN-VERIFY henvisningsposter
+-- ===== Henvisnings- og fejlposter (#541): rollerne, vagten og writeren =====
+-- Rød, hvis rollerne mangler i vocab, writeren red_marker_post ikke er en DEFINER-RPC kun for authenticated, eller de to
+-- vagter (trg_postmarkering_vagt straks, trg_postmarkering_udskudt udskudt) ikke ligger med præcis denne form, eller en af
+-- de tre private funktioner kan kaldes af en klientrolle, eller den udskudte vagt ikke kræver kilden (POSTMARKERING_KILDE);
+-- desuden må ingen markering bryde de billige regler (to forskellige person-rækker, højst én udgående pr. række, ingen
+-- kæde) eller mangle evidens (afklaret konklusion, hvis valgte påstand gælder relationen og er citeret), heller ikke en
+-- skrevet uden om vagten. Kun læsning.
+DO $verify_henvisningsposter$
+DECLARE v_fejl text := ''; k text; v_n bigint;
+  f regprocedure := to_regprocedure('public.red_marker_post(bigint,bigint,text,bigint,text)');
+  g regprocedure := to_regprocedure('private.relation_postmarkering_guard()');
+  u regprocedure := to_regprocedure('private.relation_postmarkering_udskudt()');
+  t regprocedure := to_regprocedure('private.postmarkering_tjek(text,bigint,bigint,bigint)');
+  p regprocedure;
+BEGIN
+  FOREACH k IN ARRAY ARRAY['henviser_til','fejlpost_af'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'rolle' AND v.code = k) THEN
+      v_fejl := v_fejl || ' ' || k;
+    END IF;
+  END LOOP;
+  IF v_fejl <> '' THEN RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — vocab rolle mangler:%', v_fejl; END IF;
+  IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — red_marker_post(bigint,bigint,text,bigint,text) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
+     OR has_function_privilege('anon', f, 'EXECUTE') OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') AND has_function_privilege('service_role', f, 'EXECUTE')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — % er ikke DEFINER med search_path=public, kun kaldbar af authenticated', f;
+  END IF;
+  -- Vagten: BEFORE INSERT OR UPDATE (uden kolonneliste), pr. række, aktiv, WHEN på de to roller.
+  IF g IS NULL OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger t
+        WHERE t.tgrelid = 'public.relation'::regclass AND t.tgname = 'trg_postmarkering_vagt' AND NOT t.tgisinternal
+          AND t.tgenabled = 'O' AND t.tgfoid = g::oid
+          AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
+          AND t.tgattr::text = ''
+          AND pg_get_triggerdef(t.oid) LIKE $w$% WHEN ((new.rolle = ANY (ARRAY['henviser_til'::text, 'fejlpost_af'::text]))) %$w$) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — trg_postmarkering_vagt mangler eller er ikke BEFORE INSERT OR UPDATE ON relation FOR EACH ROW WHEN (henviser_til/fejlpost_af) → private.relation_postmarkering_guard()';
+  END IF;
+  -- Den udskudte vagt: CONSTRAINT TRIGGER AFTER INSERT OR UPDATE, DEFERRABLE INITIALLY DEFERRED, pr. række, samme WHEN.
+  IF u IS NULL OR t IS NULL OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger tr
+        WHERE tr.tgrelid = 'public.relation'::regclass AND tr.tgname = 'trg_postmarkering_udskudt' AND NOT tr.tgisinternal
+          AND tr.tgenabled = 'O' AND tr.tgfoid = u::oid AND tr.tgconstraint <> 0
+          AND tr.tgdeferrable AND tr.tginitdeferred
+          AND tr.tgtype = (1 | 4 | 16)   -- ROW | INSERT | UPDATE (AFTER)
+          AND tr.tgattr::text = ''
+          AND pg_get_triggerdef(tr.oid) LIKE $w$% WHEN ((new.rolle = ANY (ARRAY['henviser_til'::text, 'fejlpost_af'::text]))) %$w$) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — trg_postmarkering_udskudt mangler eller er ikke CONSTRAINT TRIGGER AFTER INSERT OR UPDATE ON relation DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (henviser_til/fejlpost_af) → private.relation_postmarkering_udskudt(), eller private.postmarkering_tjek mangler';
+  END IF;
+  -- Den udskudte vagt kræver kilden (lukker sidedøren red_relation, der skriver relationen uden evidens).
+  IF (SELECT pr.prosrc FROM pg_proc pr WHERE pr.oid = u) NOT LIKE '%POSTMARKERING_KILDE%' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — private.relation_postmarkering_udskudt() kræver ikke kilden (POSTMARKERING_KILDE mangler)';
+  END IF;
+  FOREACH p IN ARRAY ARRAY[g, u, t] LOOP
+    IF (p IN (g, u) AND NOT (SELECT pr.prosecdef FROM pg_proc pr WHERE pr.oid = p))
+       OR (SELECT pr.proconfig FROM pg_proc pr WHERE pr.oid = p) IS DISTINCT FROM ARRAY['search_path=public, pg_temp']
+       OR EXISTS (SELECT 1 FROM pg_proc pr, aclexplode(coalesce(pr.proacl, acldefault('f', pr.proowner))) a
+                   WHERE pr.oid = p AND a.grantee = 0)
+       OR has_function_privilege('anon', p, 'EXECUTE') OR has_function_privilege('authenticated', p, 'EXECUTE')
+       OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') AND has_function_privilege('service_role', p, 'EXECUTE')) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — % er ikke (DEFINER) med fast search_path eller kan kaldes af en klientrolle', p;
+    END IF;
+  END LOOP;
+  -- Data: de billige regler (komponent og koordinat afhænger af samme_som og koordinaterne og tjekkes af vagten).
+  SELECT count(*) INTO v_n FROM public.relation r
+   WHERE r.rolle IN ('henviser_til','fejlpost_af')
+     AND (r.subjekt_type <> 'person' OR r.objekt_type <> 'person' OR r.subjekt_id = r.objekt_id
+          OR EXISTS (SELECT 1 FROM public.relation o WHERE o.rolle IN ('henviser_til','fejlpost_af') AND o.id <> r.id
+                       AND o.subjekt_type = 'person' AND o.subjekt_id = r.subjekt_id)
+          OR EXISTS (SELECT 1 FROM public.relation o WHERE o.rolle IN ('henviser_til','fejlpost_af')
+                       AND o.subjekt_type = 'person' AND o.subjekt_id = r.objekt_id));
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — % markeringer bryder reglerne (ender, dublet eller kæde)', v_n;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.relation r
+   WHERE r.rolle IN ('henviser_til','fejlpost_af')
+     AND NOT EXISTS (SELECT 1 FROM public.conclusion c
+                       JOIN public.assertion a ON a.id = c.valgt_assertion_id
+                                              AND a.target_type = 'relation' AND a.target_id = r.id
+                      WHERE c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'
+                        AND EXISTS (SELECT 1 FROM public.citation i WHERE i.assertion_id = a.id));
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: henvisningsposter — % markeringer mangler kilden (afklaret konklusion med en citeret påstand)', v_n;
+  END IF;
+  RAISE NOTICE 'OK: henvisningsposter — rollerne henviser_til og fejlpost_af står i vocab; red_marker_post er en DEFINER-RPC for authenticated; trg_postmarkering_vagt og trg_postmarkering_udskudt vogter relation; 0 markeringer bryder reglerne eller mangler kilden';
+END $verify_henvisningsposter$;
+-- END-VERIFY henvisningsposter
