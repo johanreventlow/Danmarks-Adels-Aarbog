@@ -33,10 +33,25 @@ function tekstDatoArgs(c: Change, medGraenser: boolean): Record<string, unknown>
   if (!c.felt || !TEKST_DATO_FELT.has(c.felt)) return {};
   const raw = typeof c.payload?.dateRaw === 'string' ? c.payload.dateRaw.trim() : '';
   if (!raw) return {};
-  const d = normaliserOcrDato(raw);
-  return medGraenser && d.understood
-    ? { p_date_raw: raw, p_date_min: d.min, p_date_max: d.max, p_date_qualifier: d.qualifier }
-    : { p_date_raw: raw };
+  return datoGraenseArgs(raw, c.felt, medGraenser);
+}
+
+// Dato-argumenter for et rent datofelt (DATE_FELT: fødsel, død, dåb …), hvor værdien selv er datoteksten. Før #564
+// sendtes kun p_date_raw, så 10 redaktør-datoer i prod (målt 1/12) stod uden grænser og faldt ud af »på denne dag«.
+function datoFeltArgs(c: Change, medGraenser: boolean): Record<string, unknown> {
+  if (!c.felt || !DATE_FELT.has(c.felt) || c.vaerdi == null) return {};
+  return datoGraenseArgs(c.vaerdi, c.felt, medGraenser);
+}
+
+// Fælles: rå tekst + grænser fra samme læser som »Ret læsefejl« (normaliserOcrDato = databasens derive_date_info).
+// En dato, læseren ikke forstår (fx »s.å.«, der kræver nabopostens år), får ingen grænser — hellere ingen end gætte.
+// floruit-fakta får kvalifikatoren 'floruit' som ved importen: et dokumenteret aktivt spænd, ikke en levetid (invariant 5).
+function datoGraenseArgs(raw: string, felt: string, medGraenser: boolean): Record<string, unknown> {
+  if (!medGraenser) return { p_date_raw: raw };
+  const d = normaliserOcrDato(raw.trim());
+  if (!d.understood) return { p_date_raw: raw };
+  return { p_date_raw: raw, p_date_min: d.min, p_date_max: d.max,
+    p_date_qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
 }
 
 // Medie-metadata (Task 3): kanoniske engelske date_qualifier-værdier (schema.sql:826, MM-07) —
@@ -377,7 +392,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const fid = c.factId != null ? Number(c.factId) : null;
     if (fid == null) return null;
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
-    if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
@@ -389,7 +404,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
-    if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
@@ -403,7 +418,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
-    if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
