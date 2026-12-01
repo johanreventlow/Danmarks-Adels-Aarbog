@@ -190,4 +190,17 @@ describe('buildPersonFacts', () => {
     // kun formen » side <tal>«
     expect(factSource(row({ source_label: 'Kirkebog, side B' })).label).toBe('Kirkebog, side B');
   });
+
+  // #389 (review I4): redaktionens »min vurdering« med henvisning til bogen er ikke bogens ord; læseren må ikke kunne
+  // læse etiketten som »bogen siger«.
+  it('kildeetiketten markerer redaktionens vurdering (udgavens_ord falsk) og kun den', () => {
+    const r = (udgavens_ord?: boolean | null) => row({ source_label: 'DAA 1939', side: '55', udgavens_ord });
+    expect(factSource(r(true)).label).toBe('DAA 1939, s. 55');
+    expect(factSource(r(undefined)).label).toBe('DAA 1939, s. 55');
+    expect(factSource(r(null)).label).toBe('DAA 1939, s. 55');
+    expect(factSource(r(false))).toEqual({ kind: 'import', label: 'DAA 1939, s. 55 (vurdering)', recordRef: null });
+    expect(factSource(row({ record_ref: 'r', record_label: 'I-32', citation_label: 'DAA 1939 side 7', udgavens_ord: false })).label)
+      .toBe('DAA 1939, s. 7 · I-32 (vurdering)');
+    expect(factSource(row({ source_label: null, udgavens_ord: false })).label).toBe('Kilde ikke registreret');
+  });
 });

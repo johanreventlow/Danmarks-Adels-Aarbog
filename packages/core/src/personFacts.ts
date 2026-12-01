@@ -121,14 +121,21 @@ export function postEtiketTekst(sourceLabel: string, citationLabel: string, reco
   return sourceLabel;
 }
 
+// #389: redaktionens »min vurdering« med henvisning til bogen (udgavens_ord falsk) er ikke bogens ord. Etiketten får
+// samme ord som i Redaktion, så læseren ikke læser den som »bogen siger«. Manglende felt tæller som bogens ord.
+const VURDERING_SUFFIKS = ' (vurdering)';
+const medVurdering = (r: PublicPersonFactRow, label: string): string =>
+  r.udgavens_ord === false ? label + VURDERING_SUFFIKS : label;
+
 export function factSource(r: PublicPersonFactRow): PersonFactSource {
   if (r.record_ref) {
     // citation_label bærer allerede udgave og side (»DAA 2018-20, s. 45«); record_label er posten (»I-32«).
     const label = [r.citation_label || r.source_label, visbarPostEtiket(r.record_label)].filter(Boolean).join(' · ');
-    return { kind: 'bundet', label: sideForm(label), recordRef: r.record_ref };
+    return { kind: 'bundet', label: medVurdering(r, sideForm(label)), recordRef: r.record_ref };
   }
   if (r.source_label) {
-    return { kind: 'import', label: sideForm(r.side ? `${r.source_label}, s. ${r.side}` : r.source_label), recordRef: null };
+    const label = sideForm(r.side ? `${r.source_label}, s. ${r.side}` : r.source_label);
+    return { kind: 'import', label: medVurdering(r, label), recordRef: null };
   }
   return { kind: 'ingen', label: 'Kilde ikke registreret', recordRef: null };
 }
