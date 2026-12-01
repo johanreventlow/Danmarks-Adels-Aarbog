@@ -529,6 +529,26 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 67. Godsernes fase 2b (#471): 2018-20's tabte perioder og en udledt periode — DATA i prod (2026-12-01)
+
+**Grundlag:** spec `docs/superpowers/specs/2026-12-01-godser-471-fase2b-design.md`, projektejerens svar i forslagsarket
+(`tools/godser-471/svar_fase2b.json`), plan `tools/godser-471/plan_fase2b.json` (sha256 `e4e50c0a…7f85`), genereret
+runbook `docs/runbooks/2026-12-01-godser-fase2b.sql`. Ingen DDL (skrivevejen `red_ret_ejerforhold` er fra §64).
+
+- **Læsekopi:** dump `~/.private/godser-471/daa-prod-20261201071631-laes-fase2b-ark.dump` (sha256 `df337d8a…`); samme
+  tilstand som prod før kørslen (intet ændringssæt efter 6139), så dumpet er også backup.
+- **Prøve** i prod (`…-fase2b-proeve.sql`, ender med en forventet fejl og ruller tilbage): alle 32 forudsætninger og
+  slutkontrollen bestod. Kørt af projektejeren fra Claude Code (`!`), da klassifikatoren afviser psql-skrivning fra
+  agentens shell.
+- **Kørsel** (`…-fase2b.sql`, én transaktion, COMMIT): ændringssæt **6172–6203**, ét pr. række.
+  - 31 rækker fra bogens overskrift (DAA 2018-20 som kilde): bl.a. Wittenberg og Tresdorf »1667-†« (Otto),
+    Gaarz »1496-†«, Ziesendorf »-1428-«, »-1419-1428-« og »-1494-1534-«; brødtekstperioder (»Solgte 1414«) erstattet
+    af overskriftens (»-1414«).
+  - 1 udledt periode (relation 800, Wittenbergs nulevende ejer): »2002– (udledt af forgængerens død)« med
+    fritekstkilden »Udledt af redaktionen: forgængerens død (†2002)« (ingen udgave). Ikke synlig for gæster.
+- **Efter:** 0 relationer, hvor rolle/periode afviger fra den valgte påstand.
+- **Fortryd:** `docs/runbooks/2026-12-01-godser-fase2b-fortryd.md`: 6203 ned til 6172; fase 2b før fase 2 (§64).
+
 ## 66. Publiceringsgatens opslag (#422 vej 1) — LIVE i prod (2026-12-01)
 
 **Grundlag:** PR #546, spec `docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md`, runbook
@@ -568,6 +588,36 @@ DDL, ingen backup (fortrydbart).
   havde givet ham »de Reventlou«, som er navnet, han blev adlet med (#537 variant A).
 - **Fortryd:** `red_fortryd_change_set(5897)` hhv. `red_fortryd_change_set(5899)`.
 - **Følge:** 417 har som 409 egen post og omtale i samme udgave. Visningen lægger omtalen ind under egen post (#541).
+
+## 64. Godsernes fase 2 (#471): årstal og ejerform fra parentesen — LIVE i prod (2026-11-30/12-01)
+
+**Grundlag:** PR #544 (merget `9ec2082f`), spec `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`, plan
+`docs/superpowers/plans/2026-11-30-godser-471-fase2.md`, `docs/decisions.md` (#471, 2026-11-30). Godkendt plan
+`tools/godser-471/plan_fase2.json` (sha256 `c81695ac…23af`), bygget af projektejerens svar i forslagsarket.
+
+- **Generalprøve** på en læsekopi af prod (dump 2026-11-30, `kilde_hash` = prods): blokken alene i én transaktion,
+  verify grøn; planen 120 ændringssæt med grønne kontroller; hel fortryd baglæns gav alle tre hashes tilbage.
+- **DDL (2026-11-30):** blokken `godser-fase2` (sha256 `f7090a97…4423`) prøvet i prod i to dele med en
+  rollback-sentinel (funktions-md5 = generalprøvens), derefter `apply_migration godser_fase2`.
+  - Ordlisten `rolle` +4: `medejer`, `panthaver`, `forpagter`, `lejer`.
+  - Nye: `red_ret_ejerforhold(bigint,text,text)`, `red_nulstil_erhvervelsesmaade(bigint[])`.
+  - Genudstedt med de fem gods-roller oven på #533 (§62): `red_saet_estate`, `red_flyt_estate_relation`,
+    `red_sammenlaeg_estate`, `red_kopier_ejerforhold`.
+  - Efter: fingeraftryk af de seks funktioner + ordlisten `6a4c0a17…a75d` = generalprøvens; EXECUTE kun
+    `authenticated`; verify-enheden `godser-fase2` grøn; `get_advisors(security)`: kun den tilsigtede
+    `authenticated_security_definer_function_executable`.
+- **Merge** af #544 efter DDL'en (appens besiddelsesfilter er bagudkompatibelt).
+- **Backup før data:** `~/.private/godser-471/daa-prod-20261130230925-foer-fase2-data.dump` (sha256 `ca3d74b5…e378`).
+- **Data (2026-12-01):** `R/godser-fase2.R --proev-binding` (rullet tilbage) og `--jeg-mener-det`; 33,8 s.
+  - Ændringssæt **6020** (nulstilling af erhvervelsesmåden på 795 ejerforhold) og **6021–6139** (119 rettelser:
+    110 med periode, 9 kun rolle).
+  - Roller efter: ejer 782, medejer 6, panthaver 5, forpagter 2. Ejerforhold uden årstal 392 → 283.
+  - Kontroller grønne: 0 afvigelser mellem rolle/periode og valgt påstand, 0 hændelser på forpagter/lejer, +119
+    påstande, +119 citationer. Dobbeltlinjer (måling): 11 nye linjepar, hvor udgaverne er uenige (vises begge).
+  - Ny `kilde_hash`: estate `256608c9…`, relation `11297441…`, fase2 `aa8ba7d0…`.
+  - Log: `~/.private/godser-471/fase2-skriv-20261201T001235.json` (id'er og tal, mode 600).
+- **Fortryd:** `docs/runbooks/2026-11-30-godser-fase2-fortryd.md` med loggens id'er: 6139 ned til 6021, derefter 6020.
+  Fase 2 fortrydes før fase 1 (§61).
 
 ## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
 

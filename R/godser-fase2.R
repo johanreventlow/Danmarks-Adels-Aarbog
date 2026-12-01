@@ -338,7 +338,7 @@ ejerlinje_noegle <- function(periode) periode_noegle(periode_tekst(ifelse(is.na(
 har_aar <- function(p) !is.na(p) & grepl("[0-9]{3,4}", p)
 
 # Par (kanonisk ejer, gods), der viser mindst to ejerlinjer på godssiden efter byggEjerraekke's regel: én linje pr.
-# forskellig nøgle; en TOM linje skjules, når samme ejer også har en linje med årstal (udenAar-filteret); og samme
+# forskellig nøgle; en TOM linje skjules, når samme ejer også har en linje med årstal (byggEjerraekke, tvillingereglen); og samme
 # ejerperiode fra to udgaver vises én gang (valg B, se nedenfor). »1755–« og »1755-1780« er én linje; »1712–38« og
 # »1712-1744« (uenige slutår) er to; »1712–38« og »1712-1738« er én.
 # d: canon, estate, relation, periode (kun synlige personer, besiddelser, ikke ikke_gods; se SQL_EJERLINJER).

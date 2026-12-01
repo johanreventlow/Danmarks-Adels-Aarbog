@@ -14121,9 +14121,26 @@ END $verify_godser_fase2_paastand$;
 -- Referencen er den gamle definition ordret (db-migrations.sql, »CREATE OR REPLACE VIEW private.source_record_placement_current«
 -- ved #150 trin 5c-1). EXCEPT ALL begge veje, så også en gentaget identisk række fanges. Viewene skal fortsat være
 -- security_invoker. Kun læsning. Fejl: PUBLICERINGSGATE_OPSLAG_VIEW_AFVIGER: <view>.
+-- Kolonnerne tjekkes først: får en placement-tabel en ny kolonne, fryser viewet sin gamle kolonneliste (placement.*
+-- udfoldes ved CREATE VIEW), og EXCEPT ville ellers kun sige »same number of columns« uden at nævne viewet.
 DO $verify_publiceringsgate_opslag$
-DECLARE v_n bigint;
+DECLARE v_n bigint; r record; v_view text[]; v_ref text[];
 BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('source_record_placement_current','source_record_placement'),
+      ('source_persona_placement_current','source_persona_placement')) t(v,tbl) LOOP
+    SELECT array_agg(attname::text ORDER BY attnum) INTO v_view
+      FROM pg_attribute WHERE attrelid=('private.'||r.v)::regclass AND attnum>0 AND NOT attisdropped;
+    SELECT array_agg(attname::text ORDER BY attnum)
+             || ARRAY['version','decision_status','evidence','decision_origin','decided_by','decided_by_name','decided_at']
+      INTO v_ref
+      FROM pg_attribute WHERE attrelid=('private.'||r.tbl)::regclass AND attnum>0 AND NOT attisdropped;
+    IF v_view IS DISTINCT FROM v_ref THEN
+      RAISE EXCEPTION 'PUBLICERINGSGATE_OPSLAG_VIEW_AFVIGER: % har kolonnerne % — forventet % (placement-tabel + beslutning)',
+        r.v, array_to_string(v_view,','), array_to_string(v_ref,',')
+        USING HINT = 'Placement-tabellen har ændret kolonner; genopret viewet, så placement.* udfoldes igen.';
+    END IF;
+  END LOOP;
   WITH ref AS (
     SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
            decision.decision_origin,decision.decided_by,decision.decided_by_name,decision.decided_at

@@ -8,7 +8,10 @@ import type { Model } from './types';
 
 export type EjerRelation = { personId: string; periode: string }; // personId kanonisk
 export type EjerRaekke = { personId: string; navn: string; years: string; linje: string | null; periode: string; aar: number | null };
-export type Ejerraekke = { raekker: EjerRaekke[]; udenAar: EjerRaekke[] };
+export type Ejerraekke = { raekker: EjerRaekke[] };
+
+// Periodens visning: bogens tekst, som den står; uden tekst står »Periode ikke angivet«. Web og mobil bruger samme tekst.
+export const periodeVisning = (r: Pick<EjerRaekke, 'periode'>): string => r.periode || 'Periode ikke angivet';
 
 // Kun de ydre parenteser fjernes: »(1744-†, lagt under Frisenvold)« → »1744-†, lagt under Frisenvold«.
 export function periodeTekst(raw: string): string {
@@ -79,12 +82,14 @@ export function antalEjere(ejerIds: readonly string[], model: Model): number {
 
 // Ejere, læseren ikke kan se (ikke i modellen: skjult af adgangsregler eller uden for de indlagte data), udelades
 // — et id eller et tal ville røbe, at de findes. Samme person med samme periodetekst er én række; samme person med
-// forskellige perioder er flere. Rækker uden årstal (ingen periode, eller en tekst uden år) står for sig til sidst —
-// undtagen en TOM række for en ejer, der allerede står med årstal: den gentager blot en ejer, læseren har set (typisk
-// fra en anden udgave; telefontest 29/11). En udateret række med bogens tekst (»Bredenberg S.«) står altid.
+// forskellige perioder er flere. Rækker uden årstal i perioden står i kronologien efter personens dødsår (projektejeren
+// 2026-12-01): ved samme år før en dateret række; uden dødsår sidst (efter fødeår, så navn). En TOM række for en ejer, der
+// allerede står med årstal, skjules: den gentager blot en ejer, læseren har set (typisk fra en anden udgave; telefontest
+// 29/11). En udateret række med bogens tekst (»Bredenberg S.«) står altid.
 export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejerraekke {
+  type Raekke = EjerRaekke & { born: number | null; died: number | null };
   const set = new Set<string>();
-  const alle: (EjerRaekke & { born: number | null })[] = [];
+  const alle: Raekke[] = [];
   for (const r of rel) {
     const p = model.byId[r.personId];
     if (!p) continue;
@@ -92,7 +97,7 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
     const noegle = `${r.personId}|${periodeNoegle(periode)}`;
     if (set.has(noegle)) continue;
     set.add(noegle);
-    alle.push({ personId: p.id, navn: p.name, years: p.years, linje: linjeNavnFor(model, p.id), periode, aar: aarSpaend(periode)?.[0] ?? null, born: p.born });
+    alle.push({ personId: p.id, navn: p.name, years: p.years, linje: linjeNavnFor(model, p.id), periode, aar: aarSpaend(periode)?.[0] ?? null, born: p.born, died: p.died ?? aarSpaend(p.floruit ?? '')?.[1] ?? null });
   }
   // Samme ejerperiode fra to udgaver vises én gang (skjulteSammePeriode; samme regel som personsiden).
   const skjul = new Set<number>();
@@ -100,13 +105,15 @@ export function byggEjerraekke(rel: readonly EjerRelation[], model: Model): Ejer
     const idx = alle.map((_r, i) => i).filter((i) => alle[i].personId === pid && alle[i].aar != null);
     skjulteSammePeriode(idx.map((i) => alle[i].periode)).forEach((s, k) => { if (s) skjul.add(idx[k]); });
   }
-  for (let i = alle.length - 1; i >= 0; i--) if (skjul.has(i)) alle.splice(i, 1);
-  const efterFoedsel = (a: { born: number | null; navn: string }, b: { born: number | null; navn: string }) =>
-    (a.born ?? 99999) - (b.born ?? 99999) || compareDanish(a.navn, b.navn);
-  const ud = ({ born: _b, ...r }: EjerRaekke & { born: number | null }): EjerRaekke => r;
   const medAar = new Set(alle.filter((r) => r.aar != null).map((r) => r.personId));
-  return {
-    raekker: alle.filter((r) => r.aar != null).sort((a, b) => a.aar! - b.aar! || efterFoedsel(a, b)).map(ud),
-    udenAar: alle.filter((r) => r.aar == null && !(r.periode === '' && medAar.has(r.personId))).sort(efterFoedsel).map(ud),
-  };
+  const synlige = alle.filter((r, i) => !skjul.has(i) && !(r.aar == null && r.periode === '' && medAar.has(r.personId)));
+  // dateret: første årstal; udateret: dødsår, ellers det seneste år personen nævnes (floruit, fx »-1428-«); ellers sidst
+  const plads = (r: Raekke) => r.aar ?? r.died ?? Infinity;
+  const sorteret = synlige.sort((a, b) => {
+    const pa = plads(a), pb = plads(b);
+    if (pa !== pb) return pa < pb ? -1 : 1;
+    if ((a.aar == null) !== (b.aar == null)) return a.aar == null ? -1 : 1; // samme år: udateret før dateret
+    return (a.born ?? 99999) - (b.born ?? 99999) || compareDanish(a.navn, b.navn);
+  });
+  return { raekker: sorteret.map(({ born: _b, died: _d, ...r }) => r) };
 }

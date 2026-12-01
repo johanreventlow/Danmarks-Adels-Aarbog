@@ -22,7 +22,7 @@ const HOERER = [{ gaard: '7', majorat: '5', periode: '(1700-1800)' }];
 
 function vis(id: string, info = { narrativ: '', sted: '', media: [] as never[] }, hoererUnder = HOERER) {
   return render(<EstatesView estates={ESTATES} hoererUnder={hoererUnder} estatesFejl={false} onRetryEstates={() => {}} estateId={id}
-    estate={ESTATES.find((e) => e.id === id) ?? null} info={info} ejere={{ status: 'ok', raekke: { raekker: [], udenAar: [] } }} onRetryEjere={() => {}}
+    estate={ESTATES.find((e) => e.id === id) ?? null} info={info} ejere={{ status: 'ok', raekke: { raekker: [] } }} onRetryEjere={() => {}}
     slaegt={{ slug: 'reventlow', navn: 'Reventlow' }} geoLoading={false} onOpen={() => {}} onPickOwner={() => {}} besiddelserHref="/b" onBesiddelser={() => {}} />);
 }
 

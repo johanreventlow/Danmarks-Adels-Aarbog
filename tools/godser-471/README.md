@@ -198,6 +198,16 @@ ejerforhold 487 flyttes til række 334 (Gottesgabe ved Egernførde), fordi impor
   kilde på samme side, afvises planen, og en flytning til en »ikke et gods«-række afvises også. Filens sha256 står
   i `grundlag.faste_rettelser_sha256`.
 
+## Fase 2 i prod (2026-12-01, `docs/database-current-state.md` §64) — rester til fase 3
+
+- **Udgavemærke:** indtil det findes, viser gods- og personsiden samme ejerperiode fra to udgaver én gang
+  (`skjulteSammePeriode`, `packages/core/src/ejerraekke.ts`). 11 linjepar, hvor udgaverne er uenige (fx Glasau 1689 mod
+  1687-†, Wittenberg 1712–38 mod 1712-1744), vises som to umærkede linjer; udgavemærket løser dem.
+- **Sted og andet navn** i parentesen (»Strø S.«, »senere Ditlevslyst«) står kun i citatet (decisions 2026-11-30).
+- **Ikke rettet i arket:** »Fogderiet Tørning (i Pant, sammen med Hr. Hartvig)« (ejeren er staged) og de 15
+  `ikke_gods`-rækker (#393).
+- **Forpagtning og leje** (Lundsgaard, Philipsburg) er i data som `forpagter`; visning er et senere valg.
+
 ## Noter til fase 3
 
 - **Stamhuset Krenkerup** blev oprettet af Krenkerup, Rosenlund (Toreby S., Musse H.) og Nørregaard (Slemminge S.,
@@ -320,3 +330,89 @@ forslags- eller svarfilen. En uændret periode tjekkes også, når rollen skifte
 (`red_ret_ejerforhold` afviser »uændret«); `periode` er den endelige tekst eller `null`.
 
 Tests (uden database): `/usr/bin/python3 -m pytest tools/godser-471/test_fase2.py`.
+
+# Fase 2b: 2018-20's tabte perioder og udledte perioder
+
+Design: `docs/superpowers/specs/2026-12-01-godser-471-fase2b-design.md` (§A–C). Ingen ny DDL og intet R-script:
+planen bliver til et SQL-runbook.
+
+```bash
+python3 -I tools/godser-471/fase2b.py --db <prod-kopi> \
+  --ark <sti UDEN FOR repo'et>/471-fase2b-ark.html --plan tools/godser-471/plan_fase2b.forslag.json
+python3 -I tools/godser-471/fase2b.py --flet <471-fase2b-svar.json> --plan-ud tools/godser-471/plan_fase2b.json
+python3 -I tools/godser-471/fase2b.py --runbook tools/godser-471/plan_fase2b.json \
+  --ud docs/runbooks/2026-12-01-godser-fase2b.sql      # skriver også …-fase2b-proeve.sql
+```
+
+- **Læser kun**, som fase 2. `--ark` i repo'et eller hovedcheckout'en afvises, før databasen læses.
+- **A (bogens overskrift):** person → gods-forhold med en besiddelsesrolle (`ejer`, `medejer`, `panthaver`) gennem
+  fase 2's port (`_SQL_SYNLIGE`: afdød, ikke privat, ikke staged, ikke i skjult gruppe). Den valgte påstand skal have
+  præcis én citation, og den skal være fra DAA 2018-20. Overskriften er personens **egen** publicerede narrativ fra den
+  kilde (præcis én, `privat IS FALSE` og `person_daa_narrative_publication_allowed`), til første » – «. Uden » – «
+  er der ingen overskrift, så brødteksten aldrig læses som overskrift. Kun overskriften læses
+  (`split_part(tekst, ' – ', 1)`).
+- **Reglerne** (`positioner` og `vurder_a` i `fase2b.py`) har to lag:
+  - *Positionen i overskriften* kan give forvalg:
+    - »X (P)« giver X perioden P;
+    - »X med Y (P)« giver X og Y perioden P, forvalgt; »X med Y, Z og W (P)« giver hele gruppen P, men uden forvalg
+      (formen står ikke i designets liste);
+    - »(alle P)« og »(begge P)« giver leddene tilbage til forrige periode P uden forvalg (leddet med parentesen er
+      »X (P)«);
+    - i »X og Y (P)« får Y P forvalgt, mens X får P som forslag uden forvalg;
+    - en parentes med mere end en ren periode (»1744‑†, lagt under Frisenvold«) giver den forreste rene periode uden
+      forvalg;
+    - ejerformsord ved godset (»medejer af«, »andel i«) giver intet forvalg;
+    - en stedsparentes uden årstal er ingen periode.
+  - *Rækken* kan kun fjerne forvalget:
+    - er der ingen periode nu, bevares forvalget;
+    - er den nuværende periode en afkortning af bogens (»1496« mod »1496-†«), bevares det også;
+    - er det en anden periode med årstal eller en tekst uden årstal, fjernes forvalget.
+  - En række, hvis periode allerede er bogens, er intet kort; streger og mellemrum tæller ikke som forskel.
+  - Står godset ikke i overskriften, eller står det der uden periode, er kortet *Enkel* med »ingen ændring«.
+  - Godsnavnet findes tolerant:
+    - store og små bogstaver, streger og bløde bindestreger tæller ikke (»Ober- Ellguth« = »Ober‑Ellguth«,
+      »Brahetrolleborg« = »Brahe-Trolleborg«);
+    - betegnelser som »grevskabet« og »stamhuset« springes over;
+    - én bogstavforskel godtages, men så uden forvalg;
+    - står godset i flere led, foretrækkes det, hvor godset er hovedordet.
+- **B (levende ejere):** `person` læses for de levende kun gennem `_SQL_LEVENDE`, og kun `levende`. Fra relationen
+  læses id, gods, rolle, `periode_raw` og den valgte påstand, aldrig navn, citat eller narrativ.
+  - Kun forhold uden periode er kandidater.
+  - Forgængeren er den seneste afdøde ejer på godset (porten), efter dødsår. Dødsåret er det strukturerede, når
+    `date_min` og `date_max` ligger i samme år; ellers det eneste årstal i dødsfaktaens tekst, og ellers i
+    `visning_doed`.
+  - Forgængerens periode skal ende på »†«, og ingen afdød ejer uden kendt dødsår må have en senere startperiode.
+  - Forslaget er »<år>– (udledt af forgængerens død)«, aldrig forvalgt. Kortet viser gods, forgængerens navn, periode,
+    dødsdato og overskrift, men intet om den levende ejer.
+- **Planen** har ingen narrativ-prosa. `overskrift` er `{narrative_id, udgave, side, sha256}`, og der står intet navn
+  på levende. `kilde_hash.fase2b` (`SQL_KILDE_HASH_FASE2B`, ren ASCII, `--print-hash-sql`) binder
+  `relation|valgt|rolle|periode_raw` for hele A-universet og B-universet. `fase2b_hash_tekst()` er Python-spejlet, og
+  værktøjet stopper, hvis de er uenige.
+- **Svar:** `{"R123": {"periode": "<tekst>"|"uændret", "rolle": "uændret"}}`. `--flet` afviser:
+  - forkert `kilde_hash` eller sha;
+  - ukendte eller manglende svar (kort uden forvalg);
+  - en rolle, der ikke er `uændret` eller den nuværende (fase 2b ændrer ikke roller);
+  - `null` eller en tom periode;
+  - en periode uden årstal eller med start efter slut;
+  - på en B-række alt andet end forslaget eller `uændret`.
+
+  En periode lig den nuværende springes over. `plan_fase2b.json` har
+  `ret: [{pid, art, relation, estate, rolle, valgt, periode_foer, periode, doedsaar (B)}]`.
+- **Runbook** (designets §C, deterministisk, ren SQL uden psql-metakommandoer). Det kører én transaktion:
+  1. Det sætter tidsgrænser og låser relation, conclusion, assertion og citation (SHARE ROW EXCLUSIVE).
+  2. Aktøren er den første `redaktion`-profil (ingen uuid i filen), og `current_rolle()` skal være `redaktion`.
+  3. Hver række er én `DO`-blok:
+     - som ejer-rollen tjekkes `rolle`, `periode_raw` og den afklarede konklusions `valgt_assertion_id` mod planen;
+     - `SET LOCAL ROLE authenticated` og `red_ret_ejerforhold`;
+     - `RESET ROLE`;
+     - kun B: den nye påstands citation får `source_id`, `side` og `kvalitet` sat til NULL og `citat_tekst`
+       »Udledt af redaktionen: forgængerens død (†<år>)«, i samme ændringssæt;
+     - sættets id noteres, og `app.change_set_id` nulstilles.
+  4. En kontrol tjekker ét sæt pr. række, at hver relation, påstand og citation står som planen siger, og at A
+     beholder sin kilde.
+  5. Sættene udskrives, og transaktionen afsluttes med `COMMIT`. Prøven (`-proeve.sql`) slutter i stedet med en
+     forventet fejl og `ROLLBACK`.
+
+  Fortryd: `docs/runbooks/2026-12-01-godser-fase2b-fortryd.md`.
+
+Tests (uden database): `/usr/bin/python3 -m pytest tools/godser-471/test_fase2b.py`.

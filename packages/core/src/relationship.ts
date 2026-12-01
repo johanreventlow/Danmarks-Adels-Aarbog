@@ -378,6 +378,15 @@ function mergeSameDistanceLines(lines: RelationLine[]): RelationLine[] {
   });
 }
 
+// Hvilken af to linjer er nærmest: mindste samlede afstand, så mest balancerede, så stærkeste led. Negativ = x først,
+// 0 = lige nære. Bruges også af personsidens slægtskabslinje til at vælge mellem ægtefæller (#356), så den vælger
+// som finderen.
+export function naermereLinje(x: RelationLine, y: RelationLine): number {
+  return x.d1 + x.d2 - (y.d1 + y.d2)
+    || Math.max(x.d1, x.d2) - Math.max(y.d1, y.d2)
+    || weakRank(y.weakestKonfidens) - weakRank(x.weakestKonfidens);
+}
+
 // Beregn slægtskab mellem to personer: alle distinkte linjer (etiket + trin-for-trin-kæde).
 export function computeRelationship(model: Model, aId: string, bId: string): RelationResult {
   const a = model.byId[aId];
@@ -426,14 +435,8 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     lines.push({ label, lcaId: rep, lcaName, coupleNames, half, d1, d2, steps, weakestKonfidens, usikker, multiplicitet: 1, aner: [coupleNames ?? lcaName], uafhaengige: sikkerSti(steps) ? 1 : 0 });
   }
 
-  // Nærmeste først: mindste samlede afstand, så mest balancerede, så stærkeste led, så id.
-  lines.sort(
-    (x, y) =>
-      x.d1 + x.d2 - (y.d1 + y.d2) ||
-      Math.max(x.d1, x.d2) - Math.max(y.d1, y.d2) ||
-      weakRank(y.weakestKonfidens) - weakRank(x.weakestKonfidens) ||
-      (x.lcaId < y.lcaId ? -1 : x.lcaId > y.lcaId ? 1 : 0),
-  );
+  // Nærmeste først (naermereLinje), så id.
+  lines.sort((x, y) => naermereLinje(x, y) || (x.lcaId < y.lcaId ? -1 : x.lcaId > y.lcaId ? 1 : 0));
 
   const merged = mergeSameDistanceLines(lines);
   const p = merged[0];

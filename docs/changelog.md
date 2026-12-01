@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-01 — 2018-20's tabte ejerperioder og ejere uden periode i kronologien
+
+2018-20-importen havde mistet perioder i postens overskrift: »Otto til Wittenberg med Tresdorf (1667-†)« gav kun
+Tresdorf et årstal, »(1496-†)« blev til »1496«, og perioder som »(-1419-1428-)« kom aldrig med. Projektejeren har
+godkendt 31 rettelser fra bogens overskrifter. Wittenbergs nuværende ejer har fået perioden »2002– (udledt af
+forgængerens død)« med redaktionen som kilde (kun synlig for redaktører). På godssiden står ejere uden periode nu i
+kronologien efter dødsår med »Periode ikke angivet«; blokken »Uden årstal i bogen« er væk. Web og mobil (#471 fase 2b;
+prod §67). Importfejlene er samlet som tjekliste i `docs/evidensbaseret-genimport/ny-udgave-erfaringer.md`.
+
+## 2026-12-01 — Godsernes ejere fra 1939 får deres årstal
+
+1939-udgavens ejere havde årstal og ejerform gemt i en parentes i godsets navn (»Wittenberg (1712–38)«), så godssiden
+lagde dem under »Uden årstal i bogen«. Projektejeren har gennemgået 195 ejerforhold i et ark: 110 har fået deres periode,
+og 13 har fået deres ejerform (medejer 6, panthaver 5, forpagter 2). »Besiddelser« viser nu kun godser, personen har
+ejet, været medejer af eller haft i pant; forpagtning og leje bevares i data, men vises ikke. Web's personside viser
+perioderne som mobilen, og forsidens »nævnt« følger samme regel. Samme ejerperiode fra to udgaver vises én gang, indtil
+udgavemærket kommer; uenige år vises begge. Den hardkodede erhvervelsesmåde »født/arvet« er nulstillet. Web og mobil
+(#544, #471 fase 2; prod §64).
+
 ## 2026-12-01 — Biografier og hændelser hentes hurtigere
 
 Gæster mistede biografier og hændelser uden fejlbesked, fordi kaldene ramte gæsteloftet på 3 sekunder (70 gange på et
