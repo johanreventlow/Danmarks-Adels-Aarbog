@@ -3513,6 +3513,12 @@ BEGIN
     v_pdf := v_pdf || v_p;
   END LOOP;
   IF cardinality(v_pdf) = 1 THEN RETURN v_pdf[1]::text; END IF;
+  -- Et sidekort, hvis trykt_fra ikke stiger, kan vende et stigende trykt interval om i PDF'en. Gættes ikke.
+  IF v_pdf[1] > v_pdf[2] THEN
+    RAISE EXCEPTION 'KILDE_SIDE_FLERTYDIG: intervallet »%« ligger omvendt i sidekortet for % (PDF % før %)',
+      p_trykt, v_navn, v_pdf[2], v_pdf[1]
+      USING ERRCODE = '22023';
+  END IF;
   RETURN v_pdf[1]::text || '-' || v_pdf[2]::text;
 END $$;
 REVOKE ALL ON FUNCTION private.source_pdf_side(bigint,text) FROM PUBLIC,anon,authenticated,service_role;

@@ -10,7 +10,10 @@ INSERT INTO public.source(id,slags,titel,udgave,aar,sidekort) VALUES
   (-38902,'DAA-udgave','Test uden kort','DAA T2000',2000,NULL),
   (-38903,'genealogi-database','Test database',NULL,NULL,NULL),
   (-38904,'DAA-udgave','Test flertydig','DAA T1900',1900,
-   '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":1},{"pdf_fra":30,"pdf_til":39,"trykt_fra":1}]');
+   '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":1},{"pdf_fra":30,"pdf_til":39,"trykt_fra":1}]'),
+  -- trykt_fra stiger ikke: trykte s. 20-29 ligger på PDF 10-19, trykte s. 1-10 på PDF 20-29
+  (-38905,'DAA-udgave','Test ikke-monoton','DAA T1800',1800,
+   '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":20},{"pdf_fra":20,"pdf_til":29,"trykt_fra":1}]');
 
 -- omregning trykt -> PDF
 DO $t$
@@ -20,6 +23,7 @@ BEGIN
     (-38901::bigint,'55','544'),(-38901,'90','596'),(-38901,' 5 5 ','544'),(-38901,'055','544'),
     (-38901,'55–56','544-545'),(-38901,'55-55','544'),(-38901,'56-58','545-548'),
     (-38901,'10','499'),(-38901,'055-056','544-545'),(-38901,'9-10','498-499'),(-38901,'1','490'),(-38901,'92','598'),
+    (-38905,'25','15'),(-38905,'5','24'),(-38905,'21-25','11-15'),
     (-38902,'0012','12'),(-38902,'12-14','12-14'),(-38902,'12 – 014','12-14'),
     (-38901,NULL,NULL),(-38902,NULL,NULL)
   ) AS x(src,inp,outp) LOOP
@@ -40,6 +44,8 @@ BEGIN
     (-38901::bigint,'93','KILDE_SIDE_UDEN_FOR_SIDEKORT'),
     (-38901,'92-93','KILDE_SIDE_UDEN_FOR_SIDEKORT'),
     (-38904,'5','KILDE_SIDE_FLERTYDIG'),
+    -- hver ende findes én gang, men 5 -> PDF 24 og 25 -> PDF 15: et omvendt PDF-interval gættes ikke
+    (-38905,'5-25','KILDE_SIDE_FLERTYDIG'),
     (-38901,'0','KILDE_SIDE_UGYLDIG'),(-38901,'xii','KILDE_SIDE_UGYLDIG'),(-38901,'56-55','KILDE_SIDE_UGYLDIG'),(-38901,'','KILDE_SIDE_UGYLDIG'),
     (-38902,'0','KILDE_SIDE_UGYLDIG'),(-38902,'xii','KILDE_SIDE_UGYLDIG'),(-38902,'56-55','KILDE_SIDE_UGYLDIG'),(-38902,'','KILDE_SIDE_UGYLDIG'),
     (-38902,'   ','KILDE_SIDE_UGYLDIG'),(-38902,'12-','KILDE_SIDE_UGYLDIG'),(-38902,'1234567890','KILDE_SIDE_UGYLDIG'),
