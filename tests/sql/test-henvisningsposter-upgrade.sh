@@ -39,23 +39,49 @@ awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrat
 [ "$(head -1 "$tmp/deploy.sql")" = "$FRA" ] && [ "$(tail -1 "$tmp/deploy.sql")" = "$TIL" ] \
   || fail "deploy-området $FRA … $TIL mangler i db-migrations.sql"
 [ "$(tail -1 db-migrations.sql)" = "$TIL" ] || fail "blokken henvisningsposter skal stå sidst i db-migrations.sql"
-# Kun sætninger i kolonne 0 (funktionskroppene er indrykket). Tilladt: CREATE OR REPLACE FUNCTION, INSERT i vocab, den ene
-# CREATE OR REPLACE TRIGGER, DROP TRIGGER IF EXISTS + CREATE CONSTRAINT TRIGGER for den udskudte vagt, REVOKE ALL på
-# blokkens fire funktioner og GRANT EXECUTE til authenticated på writeren — intet andet.
+# Blokkens sætninger (som #550 hærdede #422's vagt): hver sætning uden for kommentarer samles til én linje (blanktegn
+# slået sammen) og skal stå ordret på listen nedenfor — også indrykkede sætninger og SELECT i kolonne 0 tæller. En
+# funktions krop springes over fra »AS $tag$« til slutlinjen »$tag$;«; tagget andetsteds i kroppen afvises (så intet kan
+# stå efter slutlinjen på samme linje). Tilladt: INSERT i vocab, de fire funktioner, REVOKE ALL på dem, GRANT EXECUTE til
+# authenticated på writeren, den ene CREATE OR REPLACE TRIGGER og DROP TRIGGER IF EXISTS + CREATE CONSTRAINT TRIGGER for
+# den udskudte vagt — intet andet.
+saetninger() { awk '
+  function flush(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); print s }
+  infn { if ($0 == slut) infn = 0; else if (index($0, tag)) print "DOLLARTAG I KROP: " $0; next }
+  !buf && (/^--/ || /^[[:space:]]*$/) { next }
+  { buf = buf " " $0 }
+  match($0, / AS \$[a-z_]*\$$/) { tag = substr($0, RSTART + 4); slut = tag ";"; infn = 1; flush(buf " <KROP>"); buf = ""; next }
+  /;[[:space:]]*$/ { flush(buf); buf = "" }
+  END { if (buf) print "UAFSLUTTET: " buf; if (infn) print "KROP UDEN SLUTLINJE" }' "$1"; }
 tilladt="$tmp/tilladt.txt"
 cat > "$tilladt" <<'EOF'
+INSERT INTO vocab (scheme, code, label) VALUES ('rolle','henviser_til','henviser til'), ('rolle','fejlpost_af', 'fejlpost af') ON CONFLICT DO NOTHING;
+CREATE OR REPLACE FUNCTION private.relation_postmarkering_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $postmarkering$ <KROP>
 REVOKE ALL ON FUNCTION private.relation_postmarkering_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE TRIGGER trg_postmarkering_vagt BEFORE INSERT OR UPDATE ON public.relation FOR EACH ROW WHEN (NEW.rolle IN ('henviser_til','fejlpost_af')) EXECUTE FUNCTION private.relation_postmarkering_guard();
+CREATE OR REPLACE FUNCTION private.postmarkering_tjek(p_rolle text, p_fra bigint, p_til bigint, p_source_id bigint) RETURNS void LANGUAGE plpgsql SET search_path = public, pg_temp AS $postmarkering_tjek$ <KROP>
 REVOKE ALL ON FUNCTION private.postmarkering_tjek(text,bigint,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION private.relation_postmarkering_udskudt() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $postmarkering_udskudt$ <KROP>
 REVOKE ALL ON FUNCTION private.relation_postmarkering_udskudt() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_postmarkering_udskudt ON public.relation;
+CREATE CONSTRAINT TRIGGER trg_postmarkering_udskudt AFTER INSERT OR UPDATE ON public.relation DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.rolle IN ('henviser_til','fejlpost_af')) EXECUTE FUNCTION private.relation_postmarkering_udskudt();
+CREATE OR REPLACE FUNCTION red_marker_post(p_fra bigint, p_til bigint, p_rolle text, p_source_id bigint, p_citat text) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $marker_post$ <KROP>
 REVOKE ALL ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) TO authenticated;
-CREATE OR REPLACE TRIGGER trg_postmarkering_vagt BEFORE INSERT OR UPDATE ON public.relation
-DROP TRIGGER IF EXISTS trg_postmarkering_udskudt ON public.relation;
-CREATE CONSTRAINT TRIGGER trg_postmarkering_udskudt AFTER INSERT OR UPDATE ON public.relation
 EOF
-! grep -iE '^(drop|alter|grant|revoke|update |delete from|truncate|create (table|index|unique|policy|view|trigger|constraint|or replace view|or replace trigger))' "$tmp/deploy.sql" \
-  | grep -vxF -f "$tilladt" | grep -q . \
-  || fail "blokken må hverken droppe, ændre eller give andre retter end REVOKE/GRANT på sine egne funktioner"
+vagt() { local saetn; saetn=$(saetninger "$1")
+  diff <(printf '%s\n' "$saetn") "$tilladt" >/dev/null || { diff <(printf '%s\n' "$saetn") "$tilladt"; echo "blokken må kun rumme de tilladte sætninger (i den rækkefølge)"; return 1; }; }
+msg=$(vagt "$tmp/deploy.sql") || { echo "$msg" >&2; fail "sætningsvagten afviste blokken"; }
+# Vagten selv: en ekstra sætning efter en sætning eller en funktions slutlinje skal afvises — i kolonne 0, indrykket,
+# som SELECT eller som DROP — og det samme gælder en sætning efter en funktions slutlinje på samme linje.
+for ekstra in 'SELECT 1;' '  SELECT 1;' 'DROP TABLE IF EXISTS public.x;' '   UPDATE public.vocab SET label = label;'; do
+  for efter in 'GRANT EXECUTE ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) TO authenticated;' '$postmarkering$;'; do
+    awk -v e="$ekstra" -v a="$efter" '{print} $0==a && !s {s=1; print e}' "$tmp/deploy.sql" > "$tmp/deploy-ekstra.sql"
+    ! vagt "$tmp/deploy-ekstra.sql" >/dev/null || fail "sætningsvagten afviste ikke »$ekstra« efter »$efter«"
+  done
+done
+sed 's/^\$postmarkering\$;$/$postmarkering$; SELECT 1;/' "$tmp/deploy.sql" > "$tmp/deploy-ekstra.sql"
+! vagt "$tmp/deploy-ekstra.sql" >/dev/null || fail "sætningsvagten afviste ikke en sætning efter en funktions slutlinje"
 [ "$(grep -ciE '^(revoke|grant) ' "$tmp/deploy.sql")" = 5 ] || fail "blokken skal rumme præcis de 5 REVOKE/GRANT-linjer"
 [ "$(grep -ciE '^drop ' "$tmp/deploy.sql")" = 1 ] || fail "blokken skal rumme præcis én DROP (TRIGGER IF EXISTS trg_postmarkering_udskudt)"
 ! grep -iE '^insert into' "$tmp/deploy.sql" | grep -qviE '^insert into vocab ' || fail "blokken må kun indsætte i vocab"
