@@ -2,7 +2,7 @@
 // → buildModel. Lean udgave af mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder
 // behøver — ikke Aux/godser/våben). Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import { supabase } from '../supabase';
-import { aarSpaend, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, oploesRelativDato, parseYear, getAll, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet } from '@daa/core';
+import { byggPostMarkeringer, type RawPostMarkering, aarSpaend, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, oploesRelativDato, parseYear, getAll, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
 import { byggLinjeRaekker } from './linjeRaekker';
@@ -58,7 +58,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   const skilsmisserP = fetchSkilsmisser();
   // Fødenavne til statuslinjen (tolerant: tomt ved fejl) overlapper ligeledes hoved-batchen.
   const foedenavneP = fetchFoedenavne();
-  const [persons, members, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, sameAsEdges, estates] = await Promise.all([
+  const [persons, members, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, sameAsEdges, estates, postRows] = await Promise.all([
     getAll<RawPerson>(() => supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende').order('id')),
     getAll<RawMember>(() => supabase.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens').order('family_id').order('person_id').order('rolle')),
     // Linje/nr pr. person (grene) — tolerant: tabellen/kolonnerne kan mangle i ældre baser.
@@ -85,6 +85,10 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // hentes eager. place+fact (den tunge geo-kæde, ~6.788 place-rækker) er UDSKUDT (review 27
     // P3): de hentes først af loadGeo() nedenfor, ved første kort-brug, ikke ved cold-start.
     getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags,sted_id').order('id')).catch((e) => { console.warn('[loadModel] estate utilgængelig — ingen godskort:', e); return [] as RawEstate[]; }),
+    // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter; tolerant — fejler
+    // opslaget, vises personerne uden markeringer.
+    getAll<RawPostMarkering>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
+      .catch((e) => { console.warn('[loadModel] postmarkeringer utilgængelige — ingen foldning:', e); return [] as RawPostMarkering[]; }),
   ]);
 
   // Barn uden navn vises som »Unavngivet barn« (#388); erBarn ud fra family_member, ikke et fast id.
@@ -162,6 +166,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // Review 37 M11: redaktionens fold-prognose skal se det rå grundlag (ægteskaber + alle forældrekanter).
     ...(opts?.collapse === false ? { grundlagDb: rawDb } : {}),
     ...byggUdgaveModel(sources, extIds),
+    postMarkeringer: byggPostMarkeringer(postRows),
     // Geo-lag: starter TOMT (review 27 P3, "lazy geo-kæde") — place+fact hentes ikke ved
     // cold-start. loadGeo() henter dem + bygger den rigtige Geo, kaldt af web-laget ved
     // første kort-brug (Godser-kort, Slægtens kort, livsrejse-minikort).

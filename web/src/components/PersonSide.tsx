@@ -22,7 +22,7 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
-import { bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, vielsePraecision, type UdgaveChip } from '@daa/core';
+import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, vielsePraecision, type UdgaveChip } from '@daa/core';
 import { hentVielsesDatoer } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { PersonFakta } from './PersonFakta';
@@ -201,7 +201,20 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 </div>
               </div>
             ) : navneblok}
-            {kunI && <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>{kunI.linje}</p>}
+            {kunI && (kunI.fejl && kunI.rigtigId
+              ? (
+                <p style={{ margin: 0, fontSize: 13.5, color: T.danger }}>
+                  {kunI.linje}{' '}
+                  <Link href={personPath(kunI.rigtigId)} onNavigate={() => onVisPerson(kunI.rigtigId!)} style={{ color: T.danger, textDecoration: 'underline' }}>{model.byId[kunI.rigtigId]?.name ?? 'Se den rigtige post'}</Link>
+                </p>
+              )
+              : <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>{kunI.linje}</p>)}
+            {fejlpostSpejl(model, focusId).map((s) => (
+              <p key={s.fejlId} style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>
+                {s.tekst}{' '}
+                <Link href={personPath(s.fejlId)} onNavigate={() => onVisPerson(s.fejlId)} style={{ color: T.inkMuted, textDecoration: 'underline' }}>{model.byId[s.fejlId]?.name ?? 'Se fejlposten'}</Link>
+              </p>
+            ))}
             {v.tidligereUdgave && <p style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>Du ser en tidligere udgave.</p>}
             {v.linjeNoter.map((n) => <p key={n} style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{n}</p>)}
           </header>
@@ -216,7 +229,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             <>
               {/* Fakta med kilde (6e-1) på medlemslagets fakta-plads. */}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
-                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} /></div>
+                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null} /></div>
               )}
               <Sektion titel="Biografi" vis={henter || v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
                 {henter ? <Henter /> : v.bioText ? (
@@ -440,7 +453,7 @@ function PersonLink({ id, navn, aar, vielse, skilt, konf, kunI, aktiv = true, on
       {(aar || vielse || skilt) && <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[aar, vielse, skilt].filter(Boolean).join(', ')}</span>}
       {/* Usikkert slægtskab vises med ordet, aldrig skjult (invariant 7). */}
       {konf && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.danger }}>{konf}</span>}
-      {kunI && <span title={kunI.forklaring} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk }}>{kunI.maerke}</span>}
+      {kunI && <span title={kunI.forklaring} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
     </span>
   );
 }

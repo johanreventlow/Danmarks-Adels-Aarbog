@@ -151,4 +151,20 @@ describe('PersonFakta', () => {
     expect(render(<PersonFakta visning={tom} error={false} />).container.textContent).toBe('');
     expect(render(<PersonFakta visning={null} error={false} />).container.textContent).toBe('');
   });
+
+  // #541: ogsaaSom = dæmpede noter under linjen; daempet = hele linjen er en dæmpet note (opdigtede data).
+  it('viser ogsaaSom som dæmpet note under linjen og daempet som hel dæmpet linje', () => {
+    const o = { udgave: D39, frase: 'på s. 76', vaerdi: '1750', fejl: true };
+    const v: UdgaveFaktaVisning = { linjer: [
+      linje({ noegle: '1', faktatype: 'fødsel', vaerdi: '1749', ogsaaSom: [o] }),
+      linje({ noegle: '2', faktatype: 'død', vaerdi: '1800', daempet: { udgave: D39, frase: 'som IV-1', vaerdi: '1801', fejl: false } }),
+    ], kunI: [] };
+    render(<PersonFakta visning={v} error={false} koen="kvinde" />);
+    const note = screen.getByText('DAA 1939 nævner hende også på s. 76: 1750 (formentlig fejl i bogen)');
+    expect(note.style.color).toBe(screen.getByText('DAA 1939 nævner hende også som IV-1: 1801').style.color);
+    expect(note.style.color).not.toBe('');
+    expect(screen.getByText('DAA 1939 nævner hende også som IV-1: 1801')).toBeTruthy();
+    // den dæmpede linje har ingen værdi-celle ved siden af
+    expect(screen.queryByText('1801')).toBeNull();
+  });
 });

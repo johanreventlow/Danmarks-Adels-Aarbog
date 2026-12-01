@@ -606,4 +606,45 @@ describe('PersonSide', () => {
     rerender(<PersonSide {...props({ meId: '500' })} />);
     expect(screen.getByTestId('slaegtskab-kontekst').textContent).toMatch(/^Din forælder/);
   });
+
+  // #541: fejlposten og den rigtige post (opdigtede poster; markeringer og koordinater på modellen).
+  describe('henvisnings- og fejlposter', () => {
+    const fejlModel = (): Model => ({
+      ...model,
+      byId: { ...model.byId, '700': { ...model.byId['501'], id: '700', name: 'Sophie Fejl', born: 1743, koen: 'kvinde' }, '701': { ...model.byId['501'], id: '701', name: 'Sophie Rigtig', born: 1745, koen: 'kvinde' } },
+      udgaver: [D18, D39],
+      canonicalIdById: { '700': '700', '701': '701' },
+      koordinatForPersonRaekke: {
+        '700': { sourceId: '3', nr: null, side: '57', provenance: 'placement' },
+        '701': { sourceId: '3', nr: null, side: '58', provenance: 'placement' },
+      },
+      postMarkeringer: [{ fra: '700', til: '701', rolle: 'fejlpost_af' }],
+    } as unknown as Model);
+
+    it('fejlposten viser fejl-linjen i danger-farve med link til den rigtige post', () => {
+      render(<PersonSide {...props({ model: fejlModel(), focusId: '700', detail: null })} />);
+      const linje = screen.getByText(/nævner hende to gange: født 1743 \(s\. 57\) og født 1745 \(s\. 58\)/);
+      expect(linje.style.color).not.toBe('');
+      const link = within(linje).getByRole('link', { name: 'Sophie Rigtig' });
+      expect(link.getAttribute('href')).toBe('/person/701');
+    });
+
+    it('den rigtige post viser spejllinjen med link til fejlposten', () => {
+      render(<PersonSide {...props({ model: fejlModel(), focusId: '701', detail: null })} />);
+      const spejl = screen.getByText(/nævner også hende på s\. 57 \(født 1743\); redaktionen vurderer, at den post er en fejl\./);
+      expect(within(spejl).getByRole('link', { name: 'Sophie Fejl' }).getAttribute('href')).toBe('/person/700');
+    });
+
+    it('faktalisten viser en henvist posts afvigende værdi som dæmpet note (modellens markeringer når byggUdgaveFakta)', () => {
+      const m = { ...fejlModel(), postMarkeringer: [{ fra: '255', til: '392', rolle: 'henviser_til' }],
+        koordinatForPersonRaekke: { '392': { sourceId: '1', nr: null, side: '201', provenance: 'placement' }, '255': { sourceId: '1', nr: null, side: '137', provenance: 'placement' } },
+      } as unknown as Model;
+      const rows = [
+        row({ faktatype: 'fødsel', date_raw: '1644', date_min: '1644-01-01', date_max: '1644-12-31' }),
+        row({ person_id: 255, faktatype: 'fødsel', date_raw: '1650', date_min: '1650-01-01', date_max: '1650-12-31', record_ref: 'rec-iii58', record_label: 'III-58', citation_label: 'DAA 2018-20, s. 137' }),
+      ];
+      render(<PersonSide {...props({ model: m, detail: detalje({ faktaInput: faktaInput(rows) }) })} />);
+      expect(screen.getByText(/nævner .* også på s\. 137: .*1650/)).toBeTruthy();
+    });
+  });
 });

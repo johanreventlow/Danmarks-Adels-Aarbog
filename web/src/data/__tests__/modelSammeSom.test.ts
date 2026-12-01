@@ -63,7 +63,10 @@ describe('loadModel samme_som (review 37 Y2)', () => {
     relationFejler = true; // ville afvise, hvis den blev hentet
     const model = await loadModel({ collapse: false });
     expect(model.persons.map((p) => p.id).sort()).toEqual(['1', '2']);
-    expect(hentet).not.toContain('relation');
+    // #541: ét tolerant relation-opslag til postmarkeringerne er tilladt (ingen afvisning); collapse-kanterne
+    // (samme_som: relation + conclusion) hentes ikke.
+    expect(hentet.filter((t) => t === 'relation').length).toBeLessThanOrEqual(1);
+    expect(hentet).not.toContain('conclusion');
   });
 
   // Review 37 M11: redaktionens fold-prognose bygger på det rå grundlag; den offentlige model bærer det ikke.
