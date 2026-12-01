@@ -29,7 +29,8 @@ Alle syv kald sker i én transaktion som redaktør. Hvert kald får sit eget æn
 (runbooken rydder `app.change_set_id` før hvert kald; ellers ville `begin_change_set` samle dem i ét sæt).
 
 Ikke med: de 12 oversigtsrækker (942 944 948 974 977 978 991 992 1013 1017 1021 1802) markeres ikke; klienten udleder
-dem. MÅL bekræfter, at klientens regel og `private.overview_mention_narratives` giver netop de 12. 1804/937 (Gotskalk)
+dem. MÅL (som redaktør) bekræfter, at klientens regel og `private.overview_mention_narratives` giver samme mængde: de 12
+plus 967 og 1014, som er staged og kun ses af redaktionen (målt i prod 1/12; gæster ser de 12). 1804/937 (Gotskalk)
 røres ikke.
 
 ## Hvad trinene tjekker
@@ -56,7 +57,7 @@ teksten, i en kommando eller i et svar, og psql og MCP bruger samme tekst.
     - Klientens regel (koordinat `legacy_external_id` i K, og komponenten har præcis én `placement`-række i K) skal give
       samme mængde (person, kilde) som `private.overview_mention_narratives`, kaldt med alle rækker med koordinat og
       begrænset til (person, kilde) med koordinat.
-    - Personerne skal være netop de 12.
+    - Personerne skal være netop de 14 (de 12 offentlige + 967 og 1014, staged).
     - En afvigelse stopper med diffen (kun i reglen / kun i serveren / forventet / fik). Så må klientreglen rettes før
       merge; markeringerne skal ikke skrives for at få tallet til at passe.
 - **PRØVE**:

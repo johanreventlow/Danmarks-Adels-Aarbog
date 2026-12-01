@@ -226,7 +226,8 @@ END $hp_forhaand$;
 -- (b) Oversigt-accept: klientens regel = serverens oversigtsomtaler (som mængder af (person, kilde)) = de 12 kendte.
 DO $hp_oversigt$
 DECLARE
-  v_forv constant bigint[] := ARRAY[942,944,948,974,977,978,991,992,1013,1017,1021,1802];
+  -- Redaktørens øjne (aktøren er redaktion): 12 offentlige + 967 og 1014, som er staged (kun redaktionen ser dem; prod 1/12).
+  v_forv constant bigint[] := ARRAY[942,944,948,967,974,977,978,991,992,1013,1014,1017,1021,1802];
   v_kun_regel jsonb; v_kun_server jsonb; v_par jsonb; v_ids bigint[];
 BEGIN
   CREATE TEMP TABLE hp_ov_regel ON COMMIT DROP AS SELECT * FROM pg_temp.hp_oversigt_regel();
