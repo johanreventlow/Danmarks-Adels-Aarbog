@@ -15,7 +15,8 @@ import {
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
-  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
+  fetchHoererUnder, sorterHoererUnder, type HoererUnder,
+  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
@@ -24,6 +25,7 @@ import type { Model } from './data/types';
 import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, type Change } from './data/redaktionWrite';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
+import { GodsRedigering } from './components/GodsRedigering';
 import { LevendeKnap } from './components/LevendeKnap';
 import { PersonNarrativeRecordEditor } from './components/PersonNarrativeRecordEditor';
 import type { HistPost } from './data/historik';
@@ -75,24 +77,30 @@ const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'me
 const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
 
-const ENTITIES = [
-  { key: 'person', label: 'Personer', icon: '☗' },
-  { key: 'family', label: 'Familier & relationer', icon: '⚭' },
-  { key: 'slaegt', label: 'Slægten', icon: '⚘' },
-  { key: 'narrative', label: 'Narrativer', icon: '¶' },
-  { key: 'office', label: 'Embeder & hverv', icon: '❦' },
-  { key: 'estate', label: 'Godser', icon: '⌂' },
-  { key: 'majorat', label: 'Majorater', icon: '⚜' },
-  { key: 'org', label: 'Organisationer', icon: '◈' },
-  { key: 'source', label: 'Kilder', icon: '§' },
-  { key: 'arms', label: 'Våben', icon: '⛨' },
-  { key: 'media', label: 'Medier', icon: '▦' },
-  { key: 'feed', label: 'Feed-styring', icon: '⚑' },
-  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄' },
-  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠' },
-  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕' },
+// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen. »Narrativer«
+// er ude af menuen (rå bogtekst-rækker uden navn; teksterne redigeres på deres subjekt, #557), men
+// nøglen bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
+// Menuen grupperes efter redaktørens opgave (#552): Indhold (det man retter), Arbejdskøer (tvivl
+// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen her er menuens rækkefølge.
+type MenuGruppe = 'Indhold' | 'Arbejdskøer' | 'Styring';
+const MENU_GRUPPER: MenuGruppe[] = ['Indhold', 'Arbejdskøer', 'Styring'];
+const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; iMenu?: false }[] = [
+  { key: 'person', label: 'Personer', icon: '☗', gruppe: 'Indhold' },
+  { key: 'family', label: 'Familier', icon: '⚭', gruppe: 'Indhold' },
+  { key: 'slaegt', label: 'Slægten', icon: '⚘', gruppe: 'Indhold' },
+  { key: 'narrative', label: 'Narrativer', icon: '¶', gruppe: 'Indhold', iMenu: false },
+  { key: 'estate', label: 'Godser', icon: '⌂', gruppe: 'Indhold' },
+  { key: 'majorat', label: 'Majorater', icon: '⚜', gruppe: 'Indhold' },
+  { key: 'org', label: 'Organisationer', icon: '◈', gruppe: 'Indhold' },
+  { key: 'arms', label: 'Våben', icon: '⛨', gruppe: 'Indhold' },
+  { key: 'source', label: 'Kilder', icon: '§', gruppe: 'Indhold' },
+  { key: 'media', label: 'Medier', icon: '▦', gruppe: 'Indhold' },
+  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠', gruppe: 'Arbejdskøer' },
+  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕', gruppe: 'Arbejdskøer' },
+  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄', gruppe: 'Arbejdskøer' },
+  { key: 'feed', label: 'Feed-styring', icon: '⚑', gruppe: 'Styring' },
   // Review 37 P11: fortrydelige sletninger, også efter genindlæsning.
-  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺' },
+  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺', gruppe: 'Styring' },
 ];
 const FELT_DEFS: [string, string][] = [
   ['navn', 'Navn'], ['foedenavn', 'Fødenavn'], ['foedt', 'Født'], ['doed', 'Død'], ['titel', 'Titel/rang'],
@@ -108,7 +116,6 @@ const ENTITY_DB: Record<string, { type: string; felt: string }> = {
   arms: { type: 'coat_of_arms', felt: 'blasonering' },
   narrative: { type: 'narrative', felt: 'tekst' },
   family: { type: 'family', felt: 'type' },
-  office: { type: 'relation', felt: 'rolle' },
   majorat: { type: 'majorat', felt: 'navn' },
   media: { type: 'media', felt: 'titel' },
 };
@@ -347,6 +354,28 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [writeView, setWriteView] = useState<{ title: string; lines: string[]; error: string; done: boolean; dryRun: boolean; direkte: boolean } | null>(null);
 
   const role = session?.role;
+  // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
+  // har afgjort en konflikt. En fejl viser intet tal (aldrig »0«, som ville ligne en tom kø).
+  const [konfliktAntal, setKonfliktAntal] = useState<number | null>(null);
+  useEffect(() => {
+    if (role !== 'redaktion') { setKonfliktAntal(null); return; }
+    let alive = true;
+    fetchForaeldreKonfliktAntal().then((n) => { if (alive) setKonfliktAntal(n); }).catch(() => { if (alive) setKonfliktAntal(null); });
+    return () => { alive = false; };
+  }, [role, entity]);
+  // #554 trin 1: hører_under-koblinger for det valgte majorat (gårdene) eller den valgte gård (majoraterne).
+  // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
+  const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
+  const [godsRevision, setGodsRevision] = useState(0);
+  useEffect(() => {
+    setHoererUnder(undefined);
+    if ((entity !== 'majorat' && entity !== 'estate') || !recordId) return;
+    let alive = true;
+    fetchHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard', recordId)
+      .then((rows) => { if (alive) setHoererUnder(rows); })
+      .catch(() => { if (alive) setHoererUnder('fejl'); });
+    return () => { alive = false; };
+  }, [entity, recordId, godsRevision]);
   const sc = (k: string, fb = '') => (scratch[k] !== undefined ? scratch[k] : fb);
   const setSc = (k: string, v: string) => setScratch((s) => ({ ...s, [k]: v }));
   const refreshMediaBibliotek = useCallback(() => {
@@ -509,6 +538,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     fetchedRef.current.add(entity);
     fetchEntityRecords(entity).then((rs) => setRecCache((c) => ({ ...c, [entity]: rs }))).catch(() => fetchedRef.current.delete(entity));
   }, [entity, refreshMediaBibliotek]);
+  // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
+  useEffect(() => {
+    if ((entity !== 'majorat' && entity !== 'estate') || role !== 'redaktion' || fetchedRef.current.has('estate')) return;
+    fetchedRef.current.add('estate');
+    fetchEntityRecords('estate').then((rs) => setRecCache((c) => ({ ...c, estate: rs }))).catch(() => fetchedRef.current.delete('estate'));
+  }, [entity, role]);
 
   useEffect(() => {
     mediaDetaljeRef.current = mediaDetalje;
@@ -841,6 +876,23 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }
   }, [dryRun, role, entity, recordId, loadPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt]);
 
+  // #555: godsredigering. Efter en LIVE-ændring genindlæses gods- og majoratlisterne (et nyt navn, en ny art eller en
+  // sammenlægning flytter poster mellem dem) og koblingerne (godsRevision).
+  const refreshGodser = useCallback(() => {
+    for (const e of ['estate', 'majorat']) {
+      fetchedRef.current.add(e);
+      fetchEntityRecords(e).then((rs) => setRecCache((c) => ({ ...c, [e]: rs }))).catch(() => fetchedRef.current.delete(e));
+    }
+    setGodsRevision((v) => v + 1);
+  }, []);
+  const opretGods = async (navn: string) => {
+    const res = await run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods');
+    if (!res || res.dryRun) return;
+    refreshGodser();
+    const nyId = 'result' in res ? res.result : null;
+    if (nyId != null) { setQuery(''); openRecord('estate', String(nyId)); }
+  };
+
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
   // rå-fejl-klassifikation FØR oversaetFejl — B9-konflikten ("nyere ændring rører samme data")
   // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i writeView.
@@ -857,7 +909,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           eventId: post.id, expectedStateSha256,
         } };
       } else {
-        change = { art: 'fortryd', subjektType: 'person', subjektId: recordId ?? '',
+        change = { art: 'fortryd', subjektType: entity === 'person' ? 'person' : 'estate', subjektId: recordId ?? '',
           payload: { changeSetId: post.id, force } };
       }
       const res = await submitChange(change, { dryRun, role });
@@ -867,6 +919,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         loadPerson(recordId, { skipMedia: true });
         if (post.undoKind === 'publication_event') setPersonNarrativeRefresh((version) => version + 1);
       }
+      // #555: en fortrudt godsændring (navn, art, sammenlægning, hører under) flytter poster mellem listerne.
+      if (!dryRun && (entity === 'estate' || entity === 'majorat')) refreshGodser();
       return 'ok';
     } catch (e) {
       const raw = String((e as Error)?.message ?? e);
@@ -874,7 +928,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       setWriteView({ title: 'Fortryd fejlede', lines: [], error: oversaetFejl(raw), done: false, dryRun, direkte: false });
       return 'fejl';
     }
-  }, [dryRun, role, recordId, loadPerson, erValgt]);
+  }, [dryRun, role, recordId, loadPerson, erValgt, entity, refreshGodser]);
 
   const submitNarrativeRecordChange = useCallback(async (change: Change, title: string): Promise<boolean> => {
     try {
@@ -1056,7 +1110,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <span style={{ width: 26, height: 26, borderRadius: '50%', background: T.bordeaux, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 12, fontWeight: 600, color: T.onBordeaux }}>{(session.email || '?').slice(0, 2).toUpperCase()}</span>
           <div>
             <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, lineHeight: 1, maxWidth: 150, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{session.email}</div>
-            <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{session.role === 'redaktion' ? 'redaktion · skriver direkte' : `${session.role} · forslag til staging`}</div>
+            <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{session.role === 'redaktion' ? 'redaktion · skriver direkte' : `${session.role} · forslag (behandles ikke endnu)`}</div>
           </div>
           <span onClick={doLogout} style={{ fontSize: 11.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginLeft: 4 }}>Log ud</span>
         </div>
@@ -1068,17 +1122,26 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function renderSidebar() {
     return (
       <div data-scroll style={{ flex: 'none', width: 226, borderRight: `1px solid ${T.line}`, background: T.surfaceGround, overflowY: 'auto', padding: '14px 12px' }}>
-        <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>Entiteter</div>
-        {ENTITIES.map((e) => {
-          const active = e.key === entity;
-          return (
-            <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
-              <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
-              <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
-              <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '')}</span>
-            </div>
-          );
-        })}
+        {MENU_GRUPPER.map((gruppe, gi) => (
+          <nav key={gruppe} aria-label={gruppe} style={{ marginTop: gi === 0 ? 0 : 14 }}>
+            <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>{gruppe}</div>
+            {ENTITIES.filter((e) => e.gruppe === gruppe && e.iMenu !== false).map((e) => {
+              const active = e.key === entity;
+              // Arbejdskøer viser antal ventende som et markeret tal; indholdspunkter viser antal poster.
+              const koeAntal = e.key === 'foraeldre-konflikter' ? konfliktAntal : null;
+              const antal = e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '');
+              return (
+                <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
+                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
+                  {koeAntal != null && koeAntal > 0
+                    ? <span aria-label={`${koeAntal} venter`} style={{ fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 9, padding: '1px 7px' }}>{koeAntal}</span>
+                    : <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{antal}</span>}
+                </div>
+              );
+            })}
+          </nav>
+        ))}
         {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} />}
       </div>
     );
@@ -1171,6 +1234,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {renderPersonVisningToggle()}
           </div>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Søg…" style={{ width: '100%', fontSize: 14, color: T.ink, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.14)', borderRadius: 8, padding: '9px 11px', outline: 'none' }} />
+          {/* #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt. */}
+          {entity === 'estate' && role === 'redaktion' && (
+            <button type="button" disabled={!query.trim()} onClick={() => void opretGods(query)}
+              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: query.trim() ? 'pointer' : 'default', opacity: query.trim() ? 1 : 0.5 }}>
+              {query.trim() ? `+ Opret gods »${query.trim()}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
+            </button>
+          )}
         </div>
 
         {entity === 'media' ? (
@@ -2534,9 +2604,58 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     );
   }
 
+  // #554 trin 1: et majorats gårde over tid — eller, på et gods, de majorater det har hørt under.
+  // Kun visning; koblingerne rettes endnu uden for redaktionen (trin 2).
+  function renderHoererUnder(side: 'majorat' | 'gaard') {
+    const rows = hoererUnder;
+    // På et gods vises afsnittet kun, når der er noget at vise (et gods uden majorat er det normale).
+    if (side === 'gaard' && Array.isArray(rows) && rows.length === 0) return null;
+    const modpart = (r: HoererUnder) => (side === 'majorat'
+      ? { id: r.gaardId, navn: r.gaardNavn, entity: 'estate' } : { id: r.majoratId, navn: r.majoratNavn, entity: 'majorat' });
+    const kildeTekst = (r: HoererUnder) => r.kilder.map((k) => {
+      const s = sources.find((x) => x.id === k.sourceId);
+      return s ? (s.udgave || s.titel || `Kilde ${s.id}`) : (k.citat || null);
+    }).filter(Boolean).join(' · ');
+    return (
+      <>
+        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde under majoratet' : 'Hører under majorat'}</div>
+        <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '10px 15px' }}>
+          {rows === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter…</div>
+            : rows === 'fejl' ? <div style={{ fontSize: 13.5, color: T.danger }}>Kunne ikke hente koblingerne. (Det betyder ikke, at der ingen er.)</div>
+            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde er registreret under dette majorat.</div>
+            : sorterHoererUnder(rows, (r) => modpart(r).navn).map((r) => {
+              const m = modpart(r);
+              const kilde = kildeTekst(r);
+              return (
+                <div key={r.relationId} style={{ display: 'flex', alignItems: 'baseline', gap: 12, padding: '7px 0', borderTop: `1px solid ${T.line}` }}>
+                  <span style={{ fontFamily: T.mono, fontSize: 12, color: T.inkSecondary, minWidth: 82 }}>{r.periode || 'periode ukendt'}</span>
+                  <Link href={redaktionPath(m.entity, m.id)} onNavigate={() => openRecord(m.entity, m.id)} style={{ flex: 1, fontSize: 14.5, fontWeight: 600, color: T.bordeaux }}>{m.navn}</Link>
+                  {kilde && <span style={{ fontSize: 12, color: T.inkMuted }}>{kilde}</span>}
+                </div>
+              );
+            })}
+        </div>
+      </>
+    );
+  }
+
   function renderGenericEditor() {
     const ent = ENTITIES.find((e) => e.key === entity);
+    // Et majorat er også en estate-række, så begge sider får godsredigeringen (#555, #554 trin 2).
+    const erGodsSide = entity === 'estate' || entity === 'majorat';
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
+    // #552: familier har (endnu) ingen liste her — familiearket er #556. Indtil da forklarer siden,
+    // hvor familier redigeres, i stedet for at vise en tom liste uden forklaring.
+    if (entity === 'family') return (
+      <div style={{ padding: '24px 30px', maxWidth: 620, fontSize: 14.5, lineHeight: 1.55, color: T.inkSecondary }}>
+        <div style={{ fontFamily: T.serif, fontSize: 22, fontWeight: 600, color: T.ink, marginBottom: 8 }}>Familier</div>
+        Familier redigeres indtil videre inde på personen, under <b>Familie</b>: tilføj barn eller partner, flyt et barn,
+        ret rækkefølge og tillid. Et samlet familieark med begge parter, vielse og alle børn er på vej.
+        <div style={{ marginTop: 14 }}>
+          <Link href={redaktionPath('person', null)} onNavigate={() => goToEntity('person')} style={{ fontWeight: 600, color: T.bordeaux }}>Gå til Personer →</Link>
+        </div>
+      </div>
+    );
     if (!curRecord) return <div style={{ padding: 30, color: T.inkMuted }}>{records.length ? 'Vælg en post.' : 'Ingen liste-kilde for denne entitet endnu.'}</div>;
     return (
       <div style={{ padding: '24px 30px 60px', maxWidth: 760 }}>
@@ -2547,18 +2666,33 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.serif, fontSize: 28, fontWeight: 600, lineHeight: 1.05, marginTop: 2 }}>{curRecord.label}</div>
           </div>
         </div>
-        {showAnno && (
-          <div style={{ marginTop: 16, ...annoBox, fontSize: 13.5, lineHeight: 1.5, color: T.inkSecondary }}>
-            Generiske entiteter har endnu ingen direkte skrive-RPC. Ændringer sendes som <b>forslag til staging</b> (red_suggest) og afventer redaktionel godkendelse. Dedikerede red_*-RPC'er er en follow-up.
-          </div>
-        )}
-        <div style={{ marginTop: 18 }}>
-          <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 5 }}>Primær værdi · {db.felt}</label>
-          <input value={sc('gen:' + entity + ':' + curRecord.id, curRecord.label)} onChange={(e) => setSc('gen:' + entity + ':' + curRecord.id, e.target.value)} style={{ ...inp, background: '#fff' }} />
-          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-            <div onClick={() => run({ art: 'forslag', subjektType: db.type, subjektId: curRecord.id, felt: db.felt, vaerdi: sc('gen:' + entity + ':' + curRecord.id, curRecord.label) }, 'Forslag')} style={{ ...btnGreen, background: T.bordeaux }}>Foreslå ændring</div>
-          </div>
+        {/* #552: før stod her et felt + »Foreslå ændring«, der lovede »afventer redaktionel godkendelse«. Forslaget
+            endte i tabellen suggestion, som ingen skærm læser (forslag er uden for POC; #128). Siden siger nu ærligt,
+            at posten ikke kan rettes her endnu (#555), i stedet for at kvittere for en ændring, der aldrig sker. */}
+        {erGodsSide && role === 'redaktion' ? null : (
+        <div style={{ marginTop: 16, ...annoBox, fontSize: 13.5, lineHeight: 1.5, color: T.inkSecondary }}>
+          {ent?.label ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
+          redaktionen{HAR_OBJEKT_MATERIALE.has(entity) ? '; billeder kan dog tilføjes og fjernes nedenfor' : ''}.
         </div>
+        )}
+        {erGodsSide && renderHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard')}
+        {erGodsSide && role === 'redaktion' && (
+          <GodsRedigering
+            gods={{ id: curRecord.id, navn: curRecord.label, slags: curRecord.slags ?? null }}
+            side={entity === 'majorat' ? 'majorat' : 'estate'}
+            godser={recCache.estate}
+            sources={sources}
+            run={run}
+            onAendret={refreshGodser}
+            onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}
+          />
+        )}
+        {erGodsSide && role === 'redaktion' && (
+          <>
+            <div style={sectionHeader(24)}>Ændringshistorik</div>
+            <HistorikPanel key={`estate:${curRecord.id}:${godsRevision}`} personId={curRecord.id} subjektType="estate" onFortryd={fortrydChangeSet} />
+          </>
+        )}
         {/* Objekt-foto (Slice 0h): kun estate/arms har et materiale-galleri — øvrige generiske
             entiteter (kilder, organisationer, …) har endnu intet naturligt sted at hænge det op. */}
         {HAR_OBJEKT_MATERIALE.has(entity)
@@ -2580,7 +2714,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <span style={{ width: 9, height: 9, borderRadius: '50%', background: w.error ? '#ff6b6b' : (w.dryRun ? '#e7c98f' : '#1f8a5b') }} />
               <span style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{w.title}</span>
             </div>
-            <div style={{ fontSize: 13, color: T.inkMuted, marginTop: 5 }}>{w.direkte ? 'Direkte til evidens-/data-tabellerne (red_*-RPC).' : 'Forslag i staging (red_suggest) — afventer redaktionel godkendelse.'}</div>
+            <div style={{ fontSize: 13, color: T.inkMuted, marginTop: 5 }}>{w.direkte ? 'Direkte til evidens-/data-tabellerne (red_*-RPC).' : 'Gemt som forslag (red_suggest). Forslag behandles endnu ikke, så ændringen er ikke slået igennem.'}</div>
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '14px 22px' }}>
             {w.error && <div style={{ fontFamily: T.mono, fontSize: 13, lineHeight: 1.5, color: T.danger, whiteSpace: 'pre-wrap' }}>{w.error}</div>}

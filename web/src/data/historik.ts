@@ -86,11 +86,14 @@ export function mapNarrativePublicationHistoryRow(r: RawNarrativePublicationHist
   };
 }
 
-export async function fetchHistorik(personId: string): Promise<HistPost[]> {
+export async function fetchHistorik(personId: string, subjektType: 'person' | 'estate' = 'person'): Promise<HistPost[]> {
   const parsedPersonId = Number(personId);
+  // Kun personer har narrativ-publiceringshistorik; for et gods (#555) er den generiske historik det hele.
   const [genericResult, narrativeResult] = await Promise.all([
-    supabase.rpc('hist_for_subjekt', { p_type: 'person', p_id: parsedPersonId }),
-    supabase.rpc('red_person_narrative_publication_history', { p_person_id: parsedPersonId }),
+    supabase.rpc('hist_for_subjekt', { p_type: subjektType, p_id: parsedPersonId }),
+    subjektType === 'person'
+      ? supabase.rpc('red_person_narrative_publication_history', { p_person_id: parsedPersonId })
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (genericResult.error) throw new Error(genericResult.error.message);
   if (narrativeResult.error) throw new Error(narrativeResult.error.message);

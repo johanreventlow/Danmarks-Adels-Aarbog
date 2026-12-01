@@ -294,6 +294,13 @@ export async function fetchBarnFamilie(personId: string): Promise<BarnFamilie | 
 
 export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null };
 
+// Antal til menuens arbejdskø-tal (#552): kun en optælling (head), ingen rækker eller navne.
+export async function fetchForaeldreKonfliktAntal(): Promise<number> {
+  const { count, error } = await supabase.from('red_foraeldre_konflikt').select('person_id', { count: 'exact', head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
   // Kast fejl frem for tavst [] (review 30): dette er discovery-fladen — en brudt view/RLS må
   // IKKE maskeres som "ingen konflikter".
@@ -739,16 +746,95 @@ export async function fetchLineages(): Promise<LineageRow[]> {
 
 // --- Generiske entitets-lister (simple tabeller) til midter-panelet ---
 
-export type EntityRecord = { id: string; label: string; sub: string; badge: string };
+// slags: kun for godser/majorater (vocab 'estate_slags'); bruges af godsredigeringen (#555).
+export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null };
 
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
+// --- Majorater (#554 trin 1): gårde under et majorat over tid ---
+// Majorat-arterne i vocab 'estate_slags' (schema.sql). »gård« og »ikke_gods« er ikke majorater.
+export const MAJORAT_SLAGS = ['grevskab', 'baroni', 'stamhus'] as const;
+
+export type HoererUnder = {
+  relationId: number;
+  gaardId: string; gaardNavn: string;
+  majoratId: string; majoratNavn: string;
+  periode: string;            // relation.periode_raw, ordret (fx »1729-1924«, »1731-«)
+  fraAar: number | null;      // første årstal i perioden — kun til sortering
+  kilder: { sourceId: number | null; citat: string | null }[];
+};
+
+const foersteAar = (periode: string): number | null => {
+  const m = /\d{4}/.exec(periode);
+  return m ? Number(m[0]) : null;
+};
+
+// Sorteret kronologisk (ukendt periode sidst), derefter efter navn — så et majorats udvikling læses oppefra.
+export function sorterHoererUnder(rows: HoererUnder[], navn: (r: HoererUnder) => string): HoererUnder[] {
+  return [...rows].sort((a, b) => (a.fraAar ?? Infinity) - (b.fraAar ?? Infinity)
+    || navn(a).localeCompare(navn(b), 'da'));
+}
+
+// Henter hører_under-koblinger for et majorat (gårdene under det) eller for en gård (majoraterne over den).
+// Kilden står på påstanden bag koblingen (red_hoerer_under: assertion → citation).
+export async function fetchHoererUnder(side: 'majorat' | 'gaard', estateId: string): Promise<HoererUnder[]> {
+  const id = Number(estateId);
+  const rels = orThrow(await supabase.from('relation').select('id,subjekt_id,objekt_id,periode_raw')
+    .eq('rolle', 'hører_under').eq('subjekt_type', 'estate').eq('objekt_type', 'estate')
+    .eq(side === 'majorat' ? 'objekt_id' : 'subjekt_id', id), 'fetchHoererUnder/relation') as
+    { id: number; subjekt_id: number; objekt_id: number; periode_raw: string | null }[];
+  if (!rels.length) return [];
+  const estIds = [...new Set(rels.flatMap((r) => [r.subjekt_id, r.objekt_id]))];
+  const relIds = rels.map((r) => r.id);
+  const [ests, asserts] = await Promise.all([
+    supabase.from('estate').select('id,navn').in('id', estIds),
+    supabase.from('assertion').select('id,target_id').eq('target_type', 'relation').in('target_id', relIds),
+  ]);
+  const navnById = new Map((orThrow(ests, 'fetchHoererUnder/estate') as { id: number; navn: string | null }[])
+    .map((e) => [e.id, e.navn ?? `#${e.id}`]));
+  const assertRows = orThrow(asserts, 'fetchHoererUnder/assertion') as { id: number; target_id: number }[];
+  const cits = assertRows.length
+    ? orThrow(await supabase.from('citation').select('assertion_id,source_id,citat_tekst').in('assertion_id', assertRows.map((a) => a.id)),
+      'fetchHoererUnder/citation') as { assertion_id: number; source_id: number | null; citat_tekst: string | null }[]
+    : [];
+  const relByAssert = new Map(assertRows.map((a) => [a.id, a.target_id]));
+  const kilderByRel = new Map<number, HoererUnder['kilder']>();
+  for (const c of cits) {
+    const rid = relByAssert.get(c.assertion_id);
+    if (rid == null) continue;
+    kilderByRel.set(rid, [...(kilderByRel.get(rid) ?? []), { sourceId: c.source_id, citat: c.citat_tekst }]);
+  }
+  return rels.map((r) => {
+    const periode = r.periode_raw ?? '';
+    return {
+      relationId: r.id,
+      gaardId: String(r.subjekt_id), gaardNavn: navnById.get(r.subjekt_id) ?? `#${r.subjekt_id}`,
+      majoratId: String(r.objekt_id), majoratNavn: navnById.get(r.objekt_id) ?? `#${r.objekt_id}`,
+      periode, fraAar: foersteAar(periode), kilder: kilderByRel.get(r.id) ?? [],
+    };
+  });
+}
+
+// Sammenlagte godser: gods-id → id på det gods, det er lagt ind i (relation sammenlagt_i).
+export async function fetchSammenlagteGodser(): Promise<Map<string, string>> {
+  const rows = await getAll<{ subjekt_id: number; objekt_id: number }>(() =>
+    supabase.from('relation').select('subjekt_id,objekt_id').eq('rolle', 'sammenlagt_i')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').order('id') as never);
+  return new Map(rows.map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
+}
+
 export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]> {
   const sel = async <T>(table: string, cols: string): Promise<T[]> =>
     getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
   if (entity === 'estate') {
-    const rows = await sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags');
-    return rows.map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂' }));
+    // Sammenlagte dublet-skaller (relation sammenlagt_i, #471) står ikke i listen — som på læsersiden. Et dybt
+    // link til et sammenlagt gods virker stadig (Redaktion viser, hvor det er lagt ind).
+    const [rows, sammenlagt] = await Promise.all([
+      sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags'),
+      fetchSammenlagteGodser(),
+    ]);
+    return rows.filter((r) => !sammenlagt.has(String(r.id)))
+      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
   }
   if (entity === 'source') {
     const rows = await sel<{ id: number; titel: string | null; slags: string | null }>('source', 'id,titel,slags');
@@ -761,6 +847,15 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
   if (entity === 'arms') {
     const rows = await sel<{ id: number; blasonering: string | null }>('coat_of_arms', 'id,blasonering');
     return rows.map((r) => ({ id: String(r.id), label: (r.blasonering ?? '(uden blasonering)').slice(0, 48), sub: 'våben', badge: '⛨' }));
+  }
+  if (entity === 'majorat') {
+    // #554: et majorat er en ejerskabsform, der samler gårde (decisions 2026-11-26, #471). Lagret som
+    // estate-rækker med en majorat-art; gårdene hører under det via relationen hører_under.
+    const rows = await getAll<{ id: number; navn: string | null; slags: string | null }>(() =>
+      supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn') as never);
+    const sammenlagt = await fetchSammenlagteGodser();
+    return rows.filter((r) => !sammenlagt.has(String(r.id)))
+      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
   }
   if (entity === 'narrative') {
     const rows = await sel<{ id: number; subjekt_type: string | null; tekst: string | null; privat: boolean | null }>(
