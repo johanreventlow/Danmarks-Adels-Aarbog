@@ -3,7 +3,8 @@
 -- Plan sha256 d10e5ea8272aa19d2380df1add2c7724b87ff163b722f35dc6632a1855846225 · kilde_db d409_prodkopi_20261201115412 · kilde_hash b4e40ba5a8f76674cb2b64078b915ded
 -- 1055 påstande på 683 emner (510 personer, 173 familier). Ét DO-statement og ét ændringssæt pr. emne; alle emnets påstande tjekkes mod planen, før den første skrives.
 -- Kør: psql -X -v ON_ERROR_STOP=1 -f <denne fil>. Fortryd: docs/runbooks/2026-12-01-dato-409-fortryd.md.
--- Gem udskriften sidst (nr | emne | ændringssæt): den er facit for en fortrydelse.
+-- Gem udskriften sidst (nr | emne | ændringssæt, 683 rækker) i ~/.private som bevis. Fortryd = ...-fortryd.sql
+-- (kør ...-fortryd-proeve.sql først); den finder selv sættene i databasen.
 -- Køres den med `!` i Claude Code, går en kørsel over 120 s i baggrunden. Den må IKKE startes igen: en ny kørsel
 -- stopper alligevel ved forudsætningerne (påstandene står allerede som »ny«), men to kørsler samtidig skaber støj.
 -- Låserækkefølge: samtidige redaktørskrivninger på de samme personer/familier kan give deadlock (40P01, #397
@@ -29470,6 +29471,17 @@ BEGIN
   IF v_b0 IS DISTINCT FROM v_b1 THEN
     RAISE EXCEPTION 'DATO409_KONTROL: gyldige bindinger % før, % efter', v_b0, v_b1;
   END IF;
+  -- Porten (levende/private/staged/skjult): skal være 0 for emnerne og alle medlemmer af emnefamilierne.
+  SELECT count(*) INTO v_n FROM public.person p
+   WHERE (p.id IN (SELECT emne_id FROM pg_temp.d409_saet WHERE emne_type = 'person')
+          OR p.id IN (SELECT fm.person_id FROM public.family_member fm
+                       WHERE fm.family_id IN (SELECT emne_id FROM pg_temp.d409_saet WHERE emne_type = 'family')))
+     AND (p.levende IS NOT FALSE OR p.privat IS NOT FALSE OR coalesce(p.staged, false)
+          OR public.person_gruppe_skjult(p.id));
+  IF v_n <> 0 THEN RAISE EXCEPTION 'DATO409_PORT: % levende/private/staged/skjulte personer blandt emnerne eller deres familier', v_n; END IF;
+  SELECT count(*) INTO v_n FROM pg_temp.d409_saet s
+   WHERE s.emne_type = 'family' AND NOT public.family_offentlig(s.emne_id);
+  IF v_n <> 0 THEN RAISE EXCEPTION 'DATO409_PORT: % emnefamilier er ikke offentlige', v_n; END IF;
 END $d409$;
 
 -- Ændringssættene i kørselsrækkefølge (fortryd dem baglæns).
