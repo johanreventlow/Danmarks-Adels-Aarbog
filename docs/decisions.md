@@ -2,15 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: redaktionens mål, POC-afgrænsning og menu (#552, 2026-12-01)
+## BESLUTTET: redaktionens POC-afgrænsning og menu (#552, 2026-12-01)
 
 > Projektejeren 1/12 efter en gennemgang af `/redaktion` (analyse og status pr. menupunkt i #552).
 
-- **Mål:** redaktionen holder Aarbogens digitale udgave sand og læsbar — ret og supplér en person med kilde (A), afgør
-  tvivl importen har rejst (B), vedligehold fælles opslagsposter (C), styr synlighed og forside (D), spor og fortryd (E).
+- **Mål (forslag, afventer projektejerens bekræftelse):** redaktionen holder Aarbogens digitale udgave sand og læsbar —
+  ret og supplér en person med kilde (A), afgør tvivl importen har rejst (B), vedligehold fælles opslagsposter (C),
+  styr synlighed og forside (D), spor og fortryd (E).
 - **POC-afgrænsning:** forslag fra medlemmer skal ultimativt kunne lade sig gøre, men ikke i POC (#128); UI må ikke love
   »afventer godkendelse«. Én redaktør i POC (#397 R37B-6 før nummer to). Fælles opslagsposter skal ultimativt
   redigeres i redaktionen, fordi fremtidige redaktører ikke kan arbejde med ark; i POC klares de med Claude + ark (#555).
+  *Afventer genovervejelse:* valget blev truffet, mens det så ud til at kræve DDL; godsernes `red_*`-funktioner viste sig
+  at ligge i prod (#555), så godsredigering er kun web-arbejde.
 - **Majorat** er en ejerskabsform, der samler gårde med periode, ikke en slags gods (bekræfter #471-beslutningen
   2026-11-26; den ældre 2C-1-note nedenfor er markeret forældet).
 - **Menu:** grupperet i Indhold / Arbejdskøer / Styring. »Embeder & hverv« fjernet (embeder rettes på personen).
