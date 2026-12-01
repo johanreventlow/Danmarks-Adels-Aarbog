@@ -2,6 +2,33 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 1939's datoer får deres læste grænser på samme påstand (#409, 2026-12-01)
+
+> Projektejeren 1/12. Afgør retningen fra NOTERET 2026-11-07 (»1939's datoer uden punktum efter dagen får
+> årsgrænser«). Måling 2026-11-20 i #409: 1.076 af 1.291 `uforanderlig` datopåstande fra 1939 har ingen eller for grove
+> grænser, fordi 1939-importen aldrig kørte `derive_date_info`. Parserfejlene er rettet i #408 og #411.
+
+- **Placering:** der er intet aktivt programmål (status 2026-11-22). #409 er en selvstændig, afgrænset dataoprydning
+  uden for genimport-kæden, som godserne (#471), og ændrer ikke roadmappet. Adgangskravene:
+  1. Roadmapmål: intet. Oprydning efter projektejerens beslutning.
+  2. Værdikædeled: fortolkning af en eksisterende kildepåstand (bogens datotekst → datogrænser).
+  3. Midlertidig legacy-afvikling af 1939-importens mangel; ingen ny udgaveprofil.
+  4. Værdi: forsidens »på denne dag« og vielsesdatoerne bruger grænserne. En 1939-person uden grænser kommer aldrig
+     med; søgning og sortering på dag bliver mulig.
+  5. Færdigbevis: i prod har alle maskinelt læste påstande grænser lig parserens; én journalrække pr. påstand; 0
+     bindinger brudt; 0 levende eller private personer berørt.
+  6. Erstatter: ingen workflow; parseren er den samme, som nye udgaver allerede bruger.
+  7. Review-budget: 1 Opus-runde på spec og plan, 1 Opus-runde på diffen før prod.
+- **Skrivevej:** samme påstand; `date_raw` røres ikke; `date_min`, `date_max`, `date_qualifier` og `date_certainty`
+  sættes til `derive_date_info(date_raw)`; `calendar` røres ikke. Journal i `paastand_korrektion` med grund
+  `datolaesning-v1` og uden fortolkning, i ændringssæt, der kan fortrydes, som 6c-2's `linjeskift-v1`. Nye påstande
+  pr. dato er fravalgt: de ville flytte konklusionen væk fra påstande med en gyldig binding (536 målt 20/11). Den
+  eksisterende `red_ret_paastand` kræver en fortolkning, så skrivevejen kræver en ny `red_*`-funktion (DDL).
+- **Omfang:** `uforanderlig` påstande med `date_raw`, citeret af 1939 alene, på afdøde, ikke-private personer, hvor
+  parseren giver et sikkert resultat, der afviger fra det gemte.
+- **Usikre læsninger (valg B):** datoer, parseren ikke kan læse sikkert (dagsintervaller, forkortede årsspænd,
+  alternativ læsning, kirkedage; 18 målt 20/11), røres ikke. De beholder bogens tekst og samles i #409 til senere.
+
 ## BESLUTTET: en omtale med henvisning lægges ind under personens egen post (#541, 2026-11-30)
 
 > Projektejeren 30/11. Spec: `docs/superpowers/specs/2026-11-30-samme-person-to-gange-design.md`. Undtagelse fra trin
