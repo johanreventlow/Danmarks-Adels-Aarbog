@@ -2,9 +2,10 @@
 // #389: Redaktions fire kildefelter (tilføj oplysning, ny oplysning, ret oplysning, »forældre ukendt«) bruger KildeFelt —
 // bog, trykt side, »bogens ord / min vurdering« og note. Formularerne venter på run(), og en KILDE_-fejl fra databasen
 // står ved feltet, mens indtastningen bevares. Eksempeldata er opdigtede (negative id'er).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
+import { navigate } from '../router';
 import type { FeltEvidens, Oplysning, SourceRow } from '../data/redaktionRead';
 import { buildRpcCall, type Change } from '../data/redaktionWrite';
 
@@ -183,6 +184,7 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     vaelgBog(g); bogensOrd(g);
     fireEvent.change(side(g), { target: { value: '999' } });
     fireEvent.change(note(g), { target: { value: 'nr. 5' } });
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '4 Maj 1801' } });
     fireEvent.click(within(g).getByText(form.gem));
     const fejl = await within(g).findByRole('alert');
     expect(fejl.textContent).toBe('Side 999 findes ikke i sidekortet for DAA 1939.');
@@ -190,6 +192,7 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     expect(bog(g).value).toBe(String(BOG));
     expect(side(g).value).toBe('999');
     expect(note(g).value).toBe('nr. 5');
+    expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('4 Maj 1801');
     // Næste forsøg lykkes og lukker formularen.
     fireEvent.change(side(g), { target: { value: '56' } });
     fireEvent.click(within(g).getByText(form.gem));
@@ -320,6 +323,25 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect((await within(g).findByRole('alert')).textContent).toBe('Siden »x« i DAA 1939 er ikke en trykt side.');
     expect(side(g).value).toBe('x');
     expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(1);
+  });
+
+  test('et personskift tager ikke bog og bogens ord med til en umarkeret person', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([
+      { id: '-1559', navn: 'Opdigtet Person', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
+      { id: '-1560', navn: 'Anden Opdigtet', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
+    ]);
+    render(<Redaktion />);
+    await screen.findByText('Markér');
+    const g = gruppe('Forældre ukendt');
+    vaelgBog(g); bogensOrd(g);
+    fireEvent.change(side(g), { target: { value: '97' } });
+    act(() => navigate('/redaktion/person/-1560'));
+    await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledWith('-1560'));
+    await screen.findByText('Markér');
+    const h = gruppe('Forældre ukendt');
+    expect(bog(h).value).toBe('');
+    expect(side(h).value).toBe('');
+    expect(within(h).queryByLabelText('Bogen siger dette (rettet læsning)')).toBeNull();
   });
 
   test('prøvetilstand vises og forsvinder i LIVE (dryRun trådes igennem)', async () => {

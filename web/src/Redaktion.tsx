@@ -1403,7 +1403,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           </div>
         </div>
 
-        <ForaeldreUkendtControl personId={p.id} run={run} sources={sources} dryRun={dryRun} />
+        {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
+        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} sources={sources} dryRun={dryRun} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
 
         {showAnno && (
