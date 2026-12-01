@@ -1,7 +1,7 @@
 import { buildModel, type BogNr } from '../index';
 import { describe, expect, it } from 'vitest';
 import type { Model } from '../types';
-import { kunIAeldreTekst } from '../kunIAeldre';
+import { kunIAeldreTekst, fejlpostSpejl } from '../kunIAeldre';
 
 const N = (sourceId: string): BogNr => ({ sourceId, linje: 'V', nr: 1, nrLabel: null });
 const model: Model = {
@@ -59,5 +59,64 @@ describe('kunIAeldreTekst', () => {
 
   it('person uden forældre giver null', () => {
     expect(kunIAeldreTekst(model, 'F')).toBeNull();
+  });
+});
+
+describe('fejlposter (#541)', () => {
+  const pers = (id: string, born: number | null) => ({ id, name: id, born, died: null, years: '', title: '', bio: '', privat: false, koen: 'kvinde' as const });
+  const base = buildModel({ persons: [pers('700', 1743), pers('701', 1745)], unions: [], parentChild: [] });
+  const lav = (over: Partial<Model> = {}): Model => ({
+    ...base,
+    udgaver: [{ sourceId: '3', aar: 1939, label: 'DAA 1939' }],
+    canonicalIdById: { '700': '700', '701': '701' },
+    koordinatForPersonRaekke: {
+      '700': { sourceId: '3', nr: null, side: '57', provenance: 'placement' },
+      '701': { sourceId: '3', nr: null, side: '58', provenance: 'placement' },
+    },
+    postMarkeringer: [{ fra: '700', til: '701', rolle: 'fejlpost_af' }],
+    ...over,
+  });
+
+  it('fejlposten får mærke, forklaring og rigtigId', () => {
+    expect(kunIAeldreTekst(lav(), '700')).toMatchObject({
+      maerke: 'Formentlig fejl i DAA 1939', fejl: true, rigtigId: '701', kunISourceIds: ['3'],
+      forklaring: 'DAA 1939 nævner hende to gange: født 1743 (s. 57) og født 1745 (s. 58). Redaktionen vurderer, at den første er en fejl.',
+    });
+  });
+
+  it('uden fødselsår på fejlposten udelades »født …« for den', () => {
+    const m = lav({ byId: { ...base.byId, '700': { ...base.byId['700'], born: null } } });
+    expect(kunIAeldreTekst(m, '700')?.forklaring).toMatch(/^DAA 1939 nævner hende to gange: \(s\. 57\) og født 1745 \(s\. 58\)\./);
+  });
+
+  it('spejllinje på den rigtige post', () => {
+    expect(fejlpostSpejl(lav(), '701')).toEqual([
+      { tekst: 'DAA 1939 nævner også hende på s. 57 (født 1743); redaktionen vurderer, at den post er en fejl.', fejlId: '700' },
+    ]);
+  });
+
+  it('samme kanoniske id giver intet', () => {
+    const m = lav({ canonicalIdById: { '700': '701', '701': '701' } });
+    expect(kunIAeldreTekst(m, '700')).toBeNull();
+    expect(fejlpostSpejl(m, '701')).toEqual([]);
+  });
+
+  it('henviser_til giver aldrig fejl-variant', () => {
+    const m = lav({ postMarkeringer: [{ fra: '700', til: '701', rolle: 'henviser_til' }] });
+    expect(kunIAeldreTekst(m, '700')).toBeNull();
+    expect(fejlpostSpejl(m, '701')).toEqual([]);
+  });
+
+  it('fejlpost der ikke findes i byId giver ingen spejllinje', () => {
+    const { '700': _, ...rest } = base.byId;
+    expect(fejlpostSpejl(lav({ byId: rest }), '701')).toEqual([]);
+  });
+
+  it('manglende koordinat eller forskellig udgave giver intet', () => {
+    expect(kunIAeldreTekst(lav({ koordinatForPersonRaekke: {} }), '700')).toBeNull();
+    const k = lav().koordinatForPersonRaekke!;
+    const m = lav({ koordinatForPersonRaekke: { ...k, '701': { ...k['701'], sourceId: '9' } } });
+    expect(kunIAeldreTekst(m, '700')).toBeNull();
+    expect(fejlpostSpejl(m, '701')).toEqual([]);
   });
 });
