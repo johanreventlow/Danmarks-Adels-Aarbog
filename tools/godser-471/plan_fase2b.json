@@ -1,0 +1,337 @@
+{
+ "version": 1,
+ "fase": "2b",
+ "kilde_db": "g471f2b_prodkopi_20261201071631",
+ "kilde_hash": {
+  "estate": "256608c921a3a6ca69aa8797aa0445c4",
+  "relation": "11297441b4e0ea6dd3904c17b341e336",
+  "fase2b": "b6b44d7e623b4f3f7953752515ee1f4d"
+ },
+ "grundlag": {
+  "plan_forslag_sha256": "8a8904f92a1f4e3ec6c835bd7cdbd858624a9680b3c33136e298cb0395911364",
+  "svar_sha256": "a3a748a867cdc93cd3ac709577178d22a74687baf918ca29333b7a3067a36fba"
+ },
+ "ret": [
+  {
+   "pid": "R62",
+   "art": "A",
+   "relation": 62,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2678,
+   "periode_foer": "Solgte 1353 (23. april)",
+   "periode": "-1353"
+  },
+  {
+   "pid": "R63",
+   "art": "A",
+   "relation": 63,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2679,
+   "periode_foer": "(-1353)",
+   "periode": "-1353"
+  },
+  {
+   "pid": "R64",
+   "art": "A",
+   "relation": 64,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2680,
+   "periode_foer": "Solgte 1353 (23. april)",
+   "periode": "-1353"
+  },
+  {
+   "pid": "R65",
+   "art": "A",
+   "relation": 65,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2681,
+   "periode_foer": null,
+   "periode": "-1353"
+  },
+  {
+   "pid": "R70",
+   "art": "A",
+   "relation": 70,
+   "estate": "Schmoel",
+   "rolle": "ejer",
+   "valgt": 2688,
+   "periode_foer": null,
+   "periode": "-ca. 1400-"
+  },
+  {
+   "pid": "R73",
+   "art": "A",
+   "relation": 73,
+   "estate": "Schmoel",
+   "rolle": "ejer",
+   "valgt": 2693,
+   "periode_foer": "1433",
+   "periode": "-1433-1447/1448-"
+  },
+  {
+   "pid": "R78",
+   "art": "A",
+   "relation": 78,
+   "estate": "Bentfeld",
+   "rolle": "ejer",
+   "valgt": 2698,
+   "periode_foer": "solgte 1421",
+   "periode": "-1421"
+  },
+  {
+   "pid": "R79",
+   "art": "A",
+   "relation": 79,
+   "estate": "Bentfeld",
+   "rolle": "ejer",
+   "valgt": 2700,
+   "periode_foer": null,
+   "periode": "-1421"
+  },
+  {
+   "pid": "R80",
+   "art": "A",
+   "relation": 80,
+   "estate": "Bentfeld",
+   "rolle": "ejer",
+   "valgt": 2701,
+   "periode_foer": "solgte 1421",
+   "periode": "-1421"
+  },
+  {
+   "pid": "R87",
+   "art": "A",
+   "relation": 87,
+   "estate": "Gaarz",
+   "rolle": "ejer",
+   "valgt": 2712,
+   "periode_foer": "1496",
+   "periode": "1496-†"
+  },
+  {
+   "pid": "R92",
+   "art": "A",
+   "relation": 92,
+   "estate": "Steensgaard",
+   "rolle": "ejer",
+   "valgt": 2718,
+   "periode_foer": null,
+   "periode": "mellem 1468 og 1476-†"
+  },
+  {
+   "pid": "R98",
+   "art": "A",
+   "relation": 98,
+   "estate": "Gram",
+   "rolle": "ejer",
+   "valgt": 2729,
+   "periode_foer": "(-1490-†)",
+   "periode": "-1490-†"
+  },
+  {
+   "pid": "R148",
+   "art": "A",
+   "relation": 148,
+   "estate": "Gneningen",
+   "rolle": "ejer",
+   "valgt": 2799,
+   "periode_foer": "arvede Gneningen efter faderen",
+   "periode": "-1523-1569-"
+  },
+  {
+   "pid": "R158",
+   "art": "A",
+   "relation": 158,
+   "estate": "Drage",
+   "rolle": "ejer",
+   "valgt": 2823,
+   "periode_foer": "(-1576-)",
+   "periode": "-1576-"
+  },
+  {
+   "pid": "R159",
+   "art": "A",
+   "relation": 159,
+   "estate": "Wulfsborstel",
+   "rolle": "ejer",
+   "valgt": 2824,
+   "periode_foer": "(-1579-)",
+   "periode": "-1579-"
+  },
+  {
+   "pid": "R177",
+   "art": "A",
+   "relation": 177,
+   "estate": "Gneningen",
+   "rolle": "ejer",
+   "valgt": 2865,
+   "periode_foer": "(-1577-1580-)",
+   "periode": "-1577-1580-"
+  },
+  {
+   "pid": "R178",
+   "art": "A",
+   "relation": 178,
+   "estate": "Waschbuk",
+   "rolle": "ejer",
+   "valgt": 2866,
+   "periode_foer": "(-1587-)",
+   "periode": "-1587-"
+  },
+  {
+   "pid": "R204",
+   "art": "A",
+   "relation": 204,
+   "estate": "Wittenberg",
+   "rolle": "ejer",
+   "valgt": 2952,
+   "periode_foer": null,
+   "periode": "1667-†"
+  },
+  {
+   "pid": "R205",
+   "art": "A",
+   "relation": 205,
+   "estate": "Tresdorf",
+   "rolle": "ejer",
+   "valgt": 2953,
+   "periode_foer": "1667",
+   "periode": "1667-†"
+  },
+  {
+   "pid": "R262",
+   "art": "A",
+   "relation": 262,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3033,
+   "periode_foer": null,
+   "periode": "-1414"
+  },
+  {
+   "pid": "R263",
+   "art": "A",
+   "relation": 263,
+   "estate": "Wendisch Rambow",
+   "rolle": "ejer",
+   "valgt": 3034,
+   "periode_foer": "Solgte 1414",
+   "periode": "-1414"
+  },
+  {
+   "pid": "R279",
+   "art": "A",
+   "relation": 279,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3063,
+   "periode_foer": null,
+   "periode": "-1490-"
+  },
+  {
+   "pid": "R280",
+   "art": "A",
+   "relation": 280,
+   "estate": "Wendisch Zülow",
+   "rolle": "ejer",
+   "valgt": 3064,
+   "periode_foer": "Pantsatte 1490 landsbyen Wendisch Zülow med mark, skov og ager for seks år",
+   "periode": "-1490-"
+  },
+  {
+   "pid": "R291",
+   "art": "A",
+   "relation": 291,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3086,
+   "periode_foer": null,
+   "periode": "-1520"
+  },
+  {
+   "pid": "R323",
+   "art": "A",
+   "relation": 323,
+   "estate": "Harmstorf",
+   "rolle": "ejer",
+   "valgt": 3150,
+   "periode_foer": "Solgte 1378 (23. april)",
+   "periode": "-1378"
+  },
+  {
+   "pid": "R333",
+   "art": "A",
+   "relation": 333,
+   "estate": "Langen Jarchow",
+   "rolle": "ejer",
+   "valgt": 3167,
+   "periode_foer": "solgte 1398 (20. febr.)",
+   "periode": "-1398"
+  },
+  {
+   "pid": "R334",
+   "art": "A",
+   "relation": 334,
+   "estate": "Langen Jarchow",
+   "rolle": "ejer",
+   "valgt": 3168,
+   "periode_foer": null,
+   "periode": "-1398"
+  },
+  {
+   "pid": "R335",
+   "art": "A",
+   "relation": 335,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3169,
+   "periode_foer": null,
+   "periode": "-1428-"
+  },
+  {
+   "pid": "R339",
+   "art": "A",
+   "relation": 339,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3174,
+   "periode_foer": null,
+   "periode": "-1419-1428-"
+  },
+  {
+   "pid": "R341",
+   "art": "A",
+   "relation": 341,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3178,
+   "periode_foer": null,
+   "periode": "-1494-1534-"
+  },
+  {
+   "pid": "R474",
+   "art": "A",
+   "relation": 474,
+   "estate": "Borghorst",
+   "rolle": "ejer",
+   "valgt": 3420,
+   "periode_foer": null,
+   "periode": "1716-"
+  },
+  {
+   "pid": "R800",
+   "art": "B",
+   "relation": 800,
+   "estate": "Wittenberg",
+   "rolle": "ejer",
+   "valgt": 4257,
+   "periode_foer": null,
+   "periode": "2002– (udledt af forgængerens død)",
+   "doedsaar": 2002
+  }
+ ]
+}
