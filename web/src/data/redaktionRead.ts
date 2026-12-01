@@ -746,7 +746,8 @@ export async function fetchLineages(): Promise<LineageRow[]> {
 
 // --- Generiske entitets-lister (simple tabeller) til midter-panelet ---
 
-export type EntityRecord = { id: string; label: string; sub: string; badge: string };
+// slags: kun for godser/majorater (vocab 'estate_slags'); bruges af godsredigeringen (#555).
+export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null };
 
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
@@ -814,12 +815,26 @@ export async function fetchHoererUnder(side: 'majorat' | 'gaard', estateId: stri
   });
 }
 
+// Sammenlagte godser: gods-id → id på det gods, det er lagt ind i (relation sammenlagt_i).
+export async function fetchSammenlagteGodser(): Promise<Map<string, string>> {
+  const rows = await getAll<{ subjekt_id: number; objekt_id: number }>(() =>
+    supabase.from('relation').select('subjekt_id,objekt_id').eq('rolle', 'sammenlagt_i')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').order('id') as never);
+  return new Map(rows.map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
+}
+
 export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]> {
   const sel = async <T>(table: string, cols: string): Promise<T[]> =>
     getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
   if (entity === 'estate') {
-    const rows = await sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags');
-    return rows.map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂' }));
+    // Sammenlagte dublet-skaller (relation sammenlagt_i, #471) står ikke i listen — som på læsersiden. Et dybt
+    // link til et sammenlagt gods virker stadig (Redaktion viser, hvor det er lagt ind).
+    const [rows, sammenlagt] = await Promise.all([
+      sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags'),
+      fetchSammenlagteGodser(),
+    ]);
+    return rows.filter((r) => !sammenlagt.has(String(r.id)))
+      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
   }
   if (entity === 'source') {
     const rows = await sel<{ id: number; titel: string | null; slags: string | null }>('source', 'id,titel,slags');
@@ -838,7 +853,9 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
     // estate-rækker med en majorat-art; gårdene hører under det via relationen hører_under.
     const rows = await getAll<{ id: number; navn: string | null; slags: string | null }>(() =>
       supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn') as never);
-    return rows.map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'majorat', badge: '⚜' }));
+    const sammenlagt = await fetchSammenlagteGodser();
+    return rows.filter((r) => !sammenlagt.has(String(r.id)))
+      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
   }
   if (entity === 'narrative') {
     const rows = await sel<{ id: number; subjekt_type: string | null; tekst: string | null; privat: boolean | null }>(

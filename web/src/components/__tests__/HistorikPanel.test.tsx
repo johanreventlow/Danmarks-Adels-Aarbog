@@ -27,7 +27,7 @@ test('viser historik-poster med resume, aktør og tidspunkt', async () => {
   render(<HistorikPanel personId="7" onFortryd={vi.fn()} />);
   expect(await screen.findByText('Rettede fødselsdato')).toBeTruthy();
   expect(screen.getByText(/Johan/)).toBeTruthy();
-  expect(fetchHistorik).toHaveBeenCalledWith('7');
+  expect(fetchHistorik).toHaveBeenCalledWith('7', 'person');
 });
 
 test('tom historik viser ærlig tom-tilstand', async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #554 trin 1: Majorater viser gårdene under et majorat over tid (kronologisk, med periode og kilde), og et
 // gods viser de majorater, det har hørt under. Eksempeldata er opdigtede.
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { HoererUnder } from '../data/redaktionRead';
@@ -34,6 +34,10 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchRedObjectMedia: mocks.fetchRedObjectMedia,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+vi.mock('../data/historik', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/historik')>()),
+  fetchHistorik: vi.fn().mockResolvedValue([]),
+}));
 
 import Redaktion from '../Redaktion';
 import { sorterHoererUnder } from '../data/redaktionRead';
@@ -106,7 +110,8 @@ describe('Majorater i redaktionen', () => {
 
     mocks.fetchHoererUnder.mockResolvedValue([]);
     render(<Redaktion />);
-    await screen.findByText(/Godser kan endnu ikke rettes her/);
+    await screen.findByText('Navn og art');
+    await waitFor(() => expect(mocks.fetchHoererUnder).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('Hører under majorat')).toBeNull();
   });
 });
