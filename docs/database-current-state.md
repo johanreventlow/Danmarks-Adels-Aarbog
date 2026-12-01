@@ -579,13 +579,34 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   skemacachen); enheden igen (uden rollback) med OK-linjen; `get_advisors` (security og performance) uden nye fund
   (blokken opretter ingen tabeller).
 - **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
-- **Fortrydelse:** ingen fortrydelsesprøve. Gamle klienter virker efter blokken: de nye parametre står sidst med
-  standardværdi, og opgraderingstesten kalder writerne med de gamle navngivne og positionelle argumenter
-  (`GAMLE_KALD_OK: 7`). Den gamle web kan derfor køre videre, indtil den nye er merget. Sikkerhedsnettet er backup-dumpet.
-  Skal blokken alligevel rulles tilbage, ligger de gamle kroppe i `git show 69004974:db-migrations.sql`. Genskab
-  `red_upsert_fakta`, `red_tilfoej_oplysning`, `red_opret_fakta`, `red_edit_oplysning`, `red_person_grid_udsnit`,
-  `red_ret_ocr_felt`, `red_ret_ocr_paastand`, `red_ret_paastand` og `public_person_facts` dér fra med deres ACL. Drop
-  derefter de nye writer-signaturer og hjælperne. Blokken skriver ingen data.
+- **Fortrydelse:** `docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, sha256
+  `0b5137b870f92f732a642fbfcd7d2551081b5bac84c6bfddd5dd59dbc1faddc7` (1.034 linjer; mål igen med `shasum -a 256`).
+  Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> 69004974` (CI, writer-jobbet, efter opgraderingstesten).
+  - **Hvad den gør:** dropper de fire nye writer-signaturer og `public_person_facts(bigint[])` (returtypen er ændret),
+    genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra 69004974,
+    lægger de gamle kroppe på `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og `red_ret_paastand`
+    (CREATE OR REPLACE, så prods egne rettigheder bevares — fx `service_role`'s EXECUTE på `red_ret_ocr_paastand`)
+    og dropper til sidst hjælperne. Kroppene er trukket med `pg_get_functiondef` fra en base bygget som prod.
+  - **Testen viser:** kataloget efter blok + fortryd er lig kataloget før blokken (`check-catalog-parity.sh`, ingen
+    undtagelser; prods `service_role`-ret på `red_ret_ocr_paastand` efterlignes og bevares); verify-enheden er rød igen
+    med `… public.red_upsert_fakta(…,bigint,text,boolean) mangler`; gamle kald virker (`GAMLE_KALD_OK: 7`); den gamle
+    læser og en gammel writer håndterer en »min vurdering« skrevet efter blokken; blok → fortryd → blok giver samme
+    katalog som første blok.
+  - **Anden kørsel fejler rent:** en vagt øverst kaster `KILDEVAELGER_FORTRYD_IKKE_DEPLOYET` (SQLSTATE 55000), når
+    blokken ikke (helt) er i basen; transaktionen rulles tilbage, og kataloget er uændret (afprøvet).
+  - **Data efter blokken bliver stående** (citationer med `source_id`, `side` og `kvalitet`; redaktørens påstande med
+    `uforanderlig = false`). De gamle funktioner ignorerer `kvalitet` og mangler reglen `uforanderlig IS NOT FALSE`:
+    efter fortrydelsen læses en redaktørbundet »min vurdering« som bogens ord, og en redaktørpåstand kan igen vælges og
+    rettes som importens i OCR-arket, OCR-rettelserne og `red_ret_paastand`.
+  - **Web:** den nye web kalder de nye signaturer. Fortryd derfor kun før web-PR'en er merget, eller sammen med en
+    tilbagerulning af web på Vercel; ellers fejler Redaktions gem.
+  - **Kørsel (kun på projektejerens ja):** backup-dump først. Filen har ingen BEGIN/COMMIT og skal køre i én
+    transaktion: `psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, eller via
+    Supabase-MCP som `apply_migration` (én transaktion) eller `execute_sql` med `BEGIN;` + filens indhold + `COMMIT;`.
+    Prøve først: `BEGIN;` + filen + verify-enheden (skal fejle med `… mangler`, hvilket afbryder) + `ROLLBACK;`.
+    Efter: `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
+  - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
+    fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
 
 ## 68. 1939's datoer får læste grænser (#409) — LIVE i prod (2026-12-01)
 

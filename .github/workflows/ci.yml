@@ -761,6 +761,10 @@ jobs:
         # 69004974 = sidste DB-commit i main efter #560 (1939's datoer får læste grænser, i prod 1/12 §68) — prods
         # SQL. #409's upgrade-test er pensioneret (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-kildevaelger-upgrade.sh ci_kv389_upgrade 69004974
+      - name: Fortryd af kildevælgeren (#389 · blok → fortryd = prods katalog før blokken, og blokken igen)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Samme prod-base som opgraderingstesten; prøver docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql.
+        run: bash tests/sql/test-kildevaelger-fortryd.sh ci_kv389_fortryd 69004974
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
