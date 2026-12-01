@@ -324,6 +324,9 @@ function medFornavne(fs: FaktumVisning[], udgaver: Udgave[]): FaktumVisning[] {
       ? (alleFoedenavne.some((g) => g.udgave == null) ? alleFoedenavne : [])
       : alleFoedenavne.filter((g) => g.udgave === f.udgave || g.udgave == null);
     if (!foedenavne.length || !foedenavne.every((g) => entydig(g) && sammeSlaegtsnavn(g.vaerdi, foedenavne[0].vaerdi))) return f;
+    // #541 rest: et fødenavn, der kun står som dæmpet note (markeret post), deler ikke navnet — så stod efternavnet kun i
+    // noten; et afvigende markeret fødenavn spærrer derimod som ovenfor (konservativt)
+    if (foedenavne.every((g) => g.markeret)) return f;
     const fraBogen = fornavneFoerFoedenavn(f.vaerdi, foedenavne[0].vaerdi);
     // valgt = bogens fornavne (»Detlef« mod bogens »Detlef de Reventlou«): bogens tekst er netop fornavne + fødenavn
     if (valgtVaerdi === undefined || (fraBogen != null && faktaVaerdierEns('navn', fraBogen, valgtVaerdi))) {

@@ -1552,6 +1552,34 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     expect(linje(byggUdgaveFakta(fxOversigt, '1'), 'navn')[0].noter).toEqual([{ art: 'enig', udgave: D39 }]);
   });
 
+  it('oversigt: datoer uden struktur dækkes kun af ens tekst (#545-reglen, uændret)', () => {
+    const fx = (y: string, yMin: string | null, x: string) => linje(byggUdgaveFakta({
+      ...fxOversigt, rows: [t39(Y, 'navn', 'Anna'), d39(Y, 'død', y, yMin), d39(X, 'død', x, null)],
+    }, '3'), 'død').map((l) => l.vaerdi);
+    expect(fx('9 Juni 1870', null, '9. juni 1870')).toEqual(['9 Juni 1870']);
+    for (const [y, x] of [['1870', '1871'], ['1870', '1870?'], ['1870', 'omkr. 1870'], ['omkr. 1870', '1870']]) {
+      expect(fx(y, null, x), `${y} / ${x}`).toEqual([y, x]);
+    }
+    // ens tekst står under alle omstændigheder på én linje (sammenlægning, §5.2) — også med struktur på kun den ene side
+    expect(fx('9 Juni 1870', '1870-06-09', '9. juni 1870')).toEqual(['9 Juni 1870']);
+  });
+
+  it('fødenavn alene på den markerede post deler ikke hovedopslagets navn (Fornavne)', () => {
+    const fn = (pid: number, v: string) => t18(pid, 'fødenavn', v);
+    // kun X har fødenavnet → dæmpet linje; navnet deles ikke på grundlag af en dæmpet note
+    const kunX = byggUdgaveFakta(i18([t18(Y, 'navn', 'Anna Lund'), fn(X, 'Lund')]), '1');
+    expect(linje(kunX, 'navn').map((l) => [l.vaerdi, l.fornavne])).toEqual([['Anna Lund', undefined]]);
+    expect(linje(kunX, 'fødenavn').map((l) => l.daempet?.vaerdi)).toEqual(['Lund']);
+    // Y har selv fødenavnet, X's ens fødenavn er dækket → deles som i dag
+    const begge = byggUdgaveFakta(i18([t18(Y, 'navn', 'Anna Lund'), fn(Y, 'Lund'), fn(X, 'Lund')]), '1');
+    expect(linje(begge, 'navn').map((l) => l.fornavne)).toEqual(['Anna']);
+    expect(ogsaa(begge)).toEqual([]);
+    // X's afvigende fødenavn står som note og spærrer delingen (konservativt)
+    const afv = byggUdgaveFakta(i18([t18(Y, 'navn', 'Anna Lund'), fn(Y, 'Lund'), fn(X, 'Holm')]), '1');
+    expect(linje(afv, 'navn').map((l) => l.fornavne)).toEqual([undefined]);
+    expect(ogsaa(afv).map((o) => o.vaerdi)).toEqual(['Holm']);
+  });
+
   it('to placements uden markering → uændret (to linjer); oversigt ved to placements → uændret', () => {
     const to = { ...fxOversigt, koordinatForPersonRaekke: { '600': kd('3', { side: '75' }), '601': kd('3', { side: '80' }) } };
     expect(linje(byggUdgaveFakta(to, '3'), 'navn')).toHaveLength(2);

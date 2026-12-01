@@ -5,8 +5,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 
 > Projektejeren 1/12, også den dæmpede note for udækkede fakta. Spec:
-> `docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`. Bygger på #545-posten nedenfor og udvider dens
-> undtagelse fra trin 6e §5.2 og §5.3.
+> `docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`. Bygger på posten »en omtale med henvisning lægges
+> ind under personens egen post« (#541, 2026-11-30) nedenfor og udvider dens undtagelse fra trin 6e §5.2 og §5.3.
 
 - **Hvorfor:** samme person står nogle gange to gange i én udgave, og begge rækker har en koordinat dér. Det sker
   ved en henvisningspost (»…, se IV.«), en oversigtsomtale i 1939 eller et barn, bogen har to gange. Siden kunne ikke
@@ -18,14 +18,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   overskrives aldrig.
 - **Undtagelse fra §5.2/§5.3:** fakta fra en post, som bogen eller redaktionen har markeret som henvisning eller fejl
   til en anden post i samme udgave, er ikke selvstændige udsagn i udgavens visning. Det, hovedopslaget dækker, vises
-  ikke. Dækningsreglen er #545's. For en dato, der mangler struktur på den ene side, dækker også ens viste tekst; en
+  ikke. Dækningsreglen er den fra 30/11. For en dato, der mangler struktur på den ene side, dækker også ens viste tekst; en
   afvigende tekst gør aldrig. Det, hovedopslaget ikke dækker, vises som dæmpet note: »DAA 1939 nævner hende også på
   s. 76: …«. Ved en fejlpost tilføjes »(formentlig fejl i bogen)«. Noten indgår ikke i puljen, så den hverken giver ✓,
   »skriver« eller »Kun i …« i en anden udgaves visning. Et omstridt faktum, et faktum med andre udsagn og et
   redaktørfaktum på posten vises som i dag. En markering til en række uden for personen, i en anden udgave eller i en
   kæde ignoreres.
 - **Oversigtsomtaler** (1939) markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
-  har præcis én `placement` i udgaven. Omtalen behandles som #545's omtale, og dækningsreglen er uændret.
+  har præcis én `placement` i udgaven. Omtalen behandles som omtalen i posten fra 30/11, og dækningsreglen er uændret.
 - **Databasens koordinattjek følger kalderens synlighed og fejler lukket:** en skrivning uden redaktør-uid for en
   skjult person afvises.
 - **Rodårsag:** næste import skal selv skrive markeringen. Ved »se IV«, »se nr. N« eller »(se S. N)« skriver den
