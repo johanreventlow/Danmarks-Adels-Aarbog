@@ -567,6 +567,34 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   0 af 4 nye signaturer, 4 af 4 gamle, ingen writer kalder `red_kildecitation`, ingen af de fem kroppe har
   import-reglen, `public_person_facts` slutter med `citation_label`, og ingen hjælpere. Tjekket af læserens grants er
   en regressionsvagt (sand før og efter). Tjek også, at intet nyt ændringssæt er kommet siden §68.
+  **Mål desuden ACL og funktions-md5 read-only i prod, FØR backup og prøve** — blokken ødelægger beviset (fortrydelsens
+  ACL og kroppe sammenlignes med det):
+  ```sql
+  SELECT p.oid::regprocedure AS sig, p.proacl, md5(pg_get_functiondef(p.oid)) AS md5
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE (n.nspname = 'public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta',
+          'red_edit_oplysning','public_person_facts','red_person_grid_udsnit','red_ret_ocr_felt',
+          'red_ret_ocr_paastand','red_ret_paastand'))
+      OR (n.nspname = 'private' AND p.proname = 'red_kildecitation')
+   ORDER BY 1;
+  ```
+  **Målt i prod før blokken (1/12)** (read-only, koordinatoren; ingen `private.red_kildecitation`):
+
+  | Funktion | md5 af `pg_get_functiondef` | ACL |
+  |---|---|---|
+  | `public_person_facts(bigint[])` | `3b5e01943ac20b149c68d4582157f2f6` | postgres, anon, authenticated |
+  | `red_edit_oplysning(bigint,text,text,text)` | `2a629b5925258b3e4e7ad8017e06bfed` | postgres, authenticated |
+  | `red_opret_fakta(text,bigint,text,text,date,date,text,text,text)` | `7e1c00c667334c3d26a5ef148cf048d4` | postgres, authenticated |
+  | `red_person_grid_udsnit(bigint,integer,bigint)` | `2c5a6f151484353cd82f98c1031d28f3` | postgres, authenticated |
+  | `red_ret_ocr_felt(bigint,text,text,text,text,jsonb,text,text)` | `4c8f50f968a4ad72fcccbea988c645e7` | postgres, authenticated |
+  | `red_ret_ocr_paastand(bigint,jsonb,jsonb)` | `e4f44567d2cf3868edab8dbc7b315404` | postgres, **service_role**, authenticated |
+  | `red_ret_paastand(bigint,jsonb,text,uuid,jsonb)` | `174a4310386166e1c9c77f11a978d0c4` | postgres, authenticated |
+  | `red_tilfoej_oplysning(bigint,text,date,date,text,text,text)` | `f477c713af75efc73c6c29219249bfe6` | postgres, authenticated |
+  | `red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)` | `2a008e493379fba52a6d7a4915651fe8` | postgres, authenticated |
+
+  `service_role`-retten på `red_ret_ocr_paastand` kommer ikke fra repo'et; blokken og fortrydelsen bevarer den via
+  CREATE OR REPLACE. **Gentag målingen lige før DDL'en** (efter prøven, se MCP-vejen). Enhver forskel fra tabellen, eller
+  mellem målingen før og efter prøven, betyder: stop.
 - **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
 - **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
   transaktionen. Kør enheden alene bagefter: den skal være rød igen (prøven er rullet tilbage). Øvet lokalt på en
@@ -578,9 +606,38 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Efter:** `NOTIFY pgrst, 'reload schema'` (returtypen på en anon-RPC er ændret, så PostgREST skal genindlæse
   skemacachen); enheden igen (uden rollback) med OK-linjen; `get_advisors` (security og performance) uden nye fund
   (blokken opretter ingen tabeller).
+- **Vej via Supabase-MCP (projektejeren har godkendt):** læsning går gennem den read-only `supabase`-server
+  (`execute_sql`, `list_migrations`, `get_advisors`), skrivning gennem `supabase-write` (ber om tilladelse pr. kald).
+  `execute_sql` er read-only og kan derfor ikke køre prøven eller DDL'en. Rækkefølge:
+  1. `git fetch` og tjek for parallelle DB-ændringer i `origin/main` (diff af `db-migrations.sql`, `schema.sql`,
+     `db-rls.sql`) og for nye ændringssæt i prod siden §68. Mål blokkens sha256 (se ovenfor).
+  2. Forhåndstjek: md5/ACL-forespørgslen (tabellen ovenfor) og verify-enheden `kildevaelger-389` alene. Enheden SKAL
+     være rød (`… red_upsert_fakta(…) mangler`). Enheden kan læses via `execute_sql` (den kun læser kataloget og
+     kaster).
+  3. Backup: `pg_dump -Fc` fra projektejerens shell eller sessionens shell til `~/.private/kildevaelger-389/`
+     (chmod 600; noter sha256 her). MCP kan ikke tage et dump. Er ingen shell tilgængelig, er Supabases egen daglige
+     backup eneste net; det er svagere (op til et døgn gammel, ikke dateret til kørslen), og projektejeren skal vide det,
+     før DDL'en køres.
+  4. Prøve via `supabase-write` `apply_migration` (fx navn `kildevaelger_389_proeve`): blokken ordret, derefter
+     verify-enheden, derefter `RAISE EXCEPTION 'KILDEVAELGER_PROEVE_OK'` (fx `DO $$ BEGIN RAISE EXCEPTION
+     'KILDEVAELGER_PROEVE_OK'; END $$;`). Forventet udfald er netop den fejl; intet commit'es. Enhedens OK-linje
+     (NOTICE) ses ikke nødvendigvis gennem MCP; at sentinelen nås betyder, at enheden ikke kastede før den.
+  5. Efter prøven: `list_migrations` (ingen ny post) og md5/ACL-forespørgslen skal være uændrede i forhold til
+     forhåndstjekket; det beviser, at intet blev efterladt. Forskel = stop.
+  6. DDL: `supabase-write` `apply_migration` (navn `kildevaelger_389`) med blokken alene, byte-identisk med sha256'en.
+  7. `NOTIFY pgrst, 'reload schema'` (kan køres som `apply_migration` med kun den sætning).
+  8. Verify-enheden alene skal være grøn. `execute_sql` er read-only, men enheden kun læser kataloget, så den kan køres
+     dér; virker det ikke, køres den som `apply_migration`-DO-blok (som ikke ændrer noget). OK-linjen er en NOTICE, så
+     intet kast = grøn.
+  9. md5/ACL-forespørgslen igen: de ni funktioner skal have nye md5-værdier, og kun `authenticated` (plus
+     `postgres`, og `service_role` på `red_ret_ocr_paastand`) må have EXECUTE på writerne, anon+authenticated på
+     `public_person_facts`.
+  10. `get_advisors` security og performance: ingen nye fund ud over det tilsigtede (nye `private`-hjælpere uden
+      klient-EXECUTE giver ingen). Samme efter en eventuel fortrydelse.
+  11. Anon-måling af `public_person_facts` (se Måling efter) og stikprøve, at ingen levende lækkes.
 - **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
 - **Fortrydelse:** `docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, sha256
-  `8b600853103502c9c41b45b6c5fd54f93fff0f684d3be0da05624eaf6aadf0c5` (1.037 linjer; mål igen med `shasum -a 256`).
+  `e9b3dff00684438082879ab766392f8e18440041847b994b27f1a37280f06231` (1.041 linjer; mål igen med `shasum -a 256`).
   Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> 69004974` (CI, writer-jobbet, efter opgraderingstesten).
   - **Hvad den gør:** dropper de fire nye writer-signaturer og `public_person_facts(bigint[])` (returtypen er ændret),
     genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra 69004974,
@@ -602,11 +659,16 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
     tilbagerulning af web på Vercel; ellers fejler Redaktions gem.
   - **Kørsel (kun på projektejerens ja):** backup-dump først. Filen har ingen BEGIN/COMMIT og skal køre i én
     transaktion: `psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, eller via
-    Supabase-MCP som `apply_migration` med filens indhold (atomisk: et fejlet apply ruller alt tilbage, jf. changelog
-    2026-08-18; brugt ved §64 og §68). Ikke `execute_sql`, der kører i en read-only transaktion.
+    Supabase-MCP (`supabase-write`) som `apply_migration` med filens indhold. Ikke `execute_sql`, der kører i en
+    read-only transaktion. **Atomicitet:** at et fejlet `apply_migration` ruller alt tilbage, er set, ikke
+    dokumenteret: rollback-sentinel-prøverne i prod ved §64 og §68, og `docs/changelog.md`, entry »Mediehåndtering fase
+    1+2 + levende feed fase 2-3 + K2 selektiv publicering — LIVE i prod (2026-07-20)«, sidste afsnit (MCP-forbindelsen
+    faldt midt i et `apply_migration`; hele kaldet rullede tilbage). `apply_migration` er lukket kildekode, så en
+    ikke-atomisk worst case kan ikke udelukkes; værnet er `list_migrations` + md5/ACL før og efter prøven.
   - **Prøve først (rulles tilbage), ad samme vej:** filens indhold efterfulgt af sentinel-blokken nedenfor i ÉT
     `apply_migration` (eller `psql -1`). Den skal fejle med `KILDEVAELGER_FORTRYD_PROEVE_OK`; alt rulles tilbage, og
-    verify-enheden alene er bagefter stadig grøn. Testen skærer blokken ud herfra og kører præcis den form:
+    verify-enheden alene er bagefter stadig grøn. Samme værn som ved blokkens prøve: `list_migrations` og md5/ACL
+    (tabellen under Forhåndstjek) uændrede før og efter prøven; efter en rigtig fortrydelse også `get_advisors`. Testen skærer blokken ud herfra og kører præcis den form:
     ```sql
 DO $proeve_389$
 BEGIN
@@ -622,12 +684,9 @@ BEGIN
 END $proeve_389$;
     ```
   - **Efter:** `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
-  - **Før deploy af blokken** (så fortrydelsens ACL og kroppe kan sammenlignes med prod): mål read-only i prod
-    `SELECT p.oid::regprocedure, p.proacl, md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON
-    n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning',
-    'red_opret_fakta','red_edit_oplysning','public_person_facts','red_person_grid_udsnit','red_ret_ocr_felt',
-    'red_ret_ocr_paastand','red_ret_paastand') ORDER BY 1;` og sammenlign med samme forespørgsel på en 69004974-base.
-    Kendt forskel: prod giver `service_role` EXECUTE på `red_ret_ocr_paastand`; den bevares af blok og fortryd.
+  - **Sammenligning med prod:** fortrydelsens ACL og kroppe sammenlignes med tabellen under Forhåndstjek (målt før
+    blokken); samme forespørgsel på en 69004974-base. Kendt forskel: prod giver `service_role` EXECUTE på
+    `red_ret_ocr_paastand`; den bevares af blok og fortryd.
   - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
     fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
 

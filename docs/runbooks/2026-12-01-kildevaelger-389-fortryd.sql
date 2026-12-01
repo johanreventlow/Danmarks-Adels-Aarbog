@@ -3,8 +3,12 @@
 --
 -- Kørsel: ÉN transaktion, kun på projektejerens ja. Filen har ingen BEGIN/COMMIT:
 --   psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql
---   eller via Supabase-MCP `apply_migration` med filens indhold (atomisk: et fejlet apply ruller alt tilbage, jf.
---   changelog 2026-08-18; brugt ved §64 og §68). Ikke `execute_sql`: den kører i en read-only transaktion.
+--   eller via Supabase-MCP (`supabase-write`) `apply_migration` med filens indhold. Ikke `execute_sql`: den kører i en
+--   read-only transaktion. Atomiciteten af `apply_migration` er set, ikke dokumenteret: rollback-sentinel-prøverne i
+--   prod ved §64 og §68 (fejlen rullede alt tilbage) og changelog »Mediehåndtering fase 1+2 … (2026-07-20)«, hvor MCP-
+--   forbindelsen faldt midt i et apply, og alt rullede tilbage. `apply_migration` er lukket kildekode; værnet mod
+--   worst case er `list_migrations` + md5/ACL (docs/database-current-state.md, »Forhåndstjek«) før og efter prøven, og
+--   efter selve kørslen `get_advisors`.
 -- Prøve (rulles tilbage), samme vej: filen + sentinel-blokken fra docs/database-current-state.md (#389, »Fortrydelse«),
 -- der skal fejle med KILDEVAELGER_FORTRYD_PROEVE_OK; bagefter er verify-enheden stadig grøn (afprøvet i testen).
 -- Bagefter: NOTIFY pgrst, 'reload schema' (public_person_facts' returtype skifter tilbage), og verify-enheden
