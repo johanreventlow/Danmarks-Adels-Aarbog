@@ -1,0 +1,440 @@
+{
+  "udgaver": [
+    {
+      "sourceId": "1",
+      "label": "DAA 2018-20",
+      "aar": 2018
+    },
+    {
+      "sourceId": "3",
+      "label": "DAA 1939",
+      "aar": 1939
+    }
+  ],
+  "postMarkeringer": [
+    {
+      "fra": "9001",
+      "til": "9000",
+      "rolle": "henviser_til"
+    },
+    {
+      "fra": "9101",
+      "til": "9100",
+      "rolle": "fejlpost_af"
+    }
+  ],
+  "grupper": [
+    {
+      "navn": "Opdigtet henvisningspost (2018-20)",
+      "koen": "mand",
+      "slaegtsnavn": "Lund",
+      "fritekstKilde": {},
+      "udgaveForPersonRaekke": {
+        "9000": "1",
+        "9001": "1",
+        "9002": "3"
+      },
+      "koordinatForPersonRaekke": {
+        "9000": {
+          "sourceId": "1",
+          "nr": "IV-1",
+          "side": null,
+          "provenance": "placement"
+        },
+        "9001": {
+          "sourceId": "1",
+          "nr": "III-99",
+          "side": null,
+          "provenance": "placement"
+        },
+        "9002": {
+          "sourceId": "3",
+          "nr": null,
+          "side": "40",
+          "provenance": "placement"
+        }
+      },
+      "rows": [
+        {
+          "person_id": 9000,
+          "fact_id": 90001,
+          "faktatype": "navn",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900010,
+          "chosen": true,
+          "vaerdi_tekst": "Carl af Lund",
+          "date_raw": null,
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9000,
+          "fact_id": 90002,
+          "faktatype": "fødsel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900020,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "3. maj 1801",
+          "date_min": "1801-05-03",
+          "date_max": "1801-05-03",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9001,
+          "fact_id": 90011,
+          "faktatype": "navn",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900110,
+          "chosen": true,
+          "vaerdi_tekst": "Carl lensgreve af Lund",
+          "date_raw": null,
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9001,
+          "fact_id": 90012,
+          "faktatype": "fødsel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900120,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "3. maj 1801",
+          "date_min": "1801-05-03",
+          "date_max": "1801-05-03",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9001,
+          "fact_id": 90013,
+          "faktatype": "titel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900130,
+          "chosen": true,
+          "vaerdi_tekst": "kammerjunker",
+          "date_raw": null,
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9002,
+          "fact_id": 90021,
+          "faktatype": "navn",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900210,
+          "chosen": true,
+          "vaerdi_tekst": "Carl af Lund",
+          "date_raw": null,
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9002,
+          "fact_id": 90022,
+          "faktatype": "fødsel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 900220,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "3 Maj 1801",
+          "date_min": "1801-05-03",
+          "date_max": "1801-05-03",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        }
+      ]
+    },
+    {
+      "navn": "Opdigtet fejlpost og oversigt (1939)",
+      "koen": "kvinde",
+      "slaegtsnavn": "Lund",
+      "fritekstKilde": {},
+      "udgaveForPersonRaekke": {
+        "9100": "3",
+        "9101": "3",
+        "9102": "1"
+      },
+      "koordinatForPersonRaekke": {
+        "9100": {
+          "sourceId": "3",
+          "nr": null,
+          "side": "75",
+          "provenance": "placement"
+        },
+        "9101": {
+          "sourceId": "3",
+          "nr": null,
+          "side": "76",
+          "provenance": "placement"
+        },
+        "9102": {
+          "sourceId": "1",
+          "nr": "III-7",
+          "side": null,
+          "provenance": "placement"
+        }
+      },
+      "rows": [
+        {
+          "person_id": 9100,
+          "fact_id": 91001,
+          "faktatype": "fødsel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 910010,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "1. dec. 1760",
+          "date_min": "1760-12-01",
+          "date_max": "1760-12-01",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9100,
+          "fact_id": 91002,
+          "faktatype": "død",
+          "conclusion_status": "afklaret",
+          "assertion_id": 910020,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "4 april 1837",
+          "date_min": "1837-04-04",
+          "date_max": "1837-04-04",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9101,
+          "fact_id": 91011,
+          "faktatype": "fødsel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 910110,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "1750",
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9101,
+          "fact_id": 91012,
+          "faktatype": "død",
+          "conclusion_status": "afklaret",
+          "assertion_id": 910120,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "4 April 1837",
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9102,
+          "fact_id": 91021,
+          "faktatype": "fødsel",
+          "conclusion_status": "afklaret",
+          "assertion_id": 910210,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "1. dec. 1760",
+          "date_min": "1760-12-01",
+          "date_max": "1760-12-01",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9102,
+          "fact_id": 91022,
+          "faktatype": "død",
+          "conclusion_status": "afklaret",
+          "assertion_id": 910220,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "4. april 1837",
+          "date_min": "1837-04-04",
+          "date_max": "1837-04-04",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 1,
+          "source_label": "DAA 2018-20",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        }
+      ]
+    },
+    {
+      "navn": "Opdigtet oversigtsomtale (1939)",
+      "koen": null,
+      "slaegtsnavn": "Lund",
+      "fritekstKilde": {},
+      "udgaveForPersonRaekke": {
+        "9200": "3",
+        "9201": "3"
+      },
+      "koordinatForPersonRaekke": {
+        "9200": {
+          "sourceId": "3",
+          "nr": null,
+          "side": "80",
+          "provenance": "placement"
+        },
+        "9201": {
+          "sourceId": "3",
+          "nr": null,
+          "side": null,
+          "provenance": "legacy_external_id"
+        }
+      },
+      "rows": [
+        {
+          "person_id": 9200,
+          "fact_id": 92001,
+          "faktatype": "navn",
+          "conclusion_status": "afklaret",
+          "assertion_id": 920010,
+          "chosen": true,
+          "vaerdi_tekst": "Anna",
+          "date_raw": null,
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9201,
+          "fact_id": 92011,
+          "faktatype": "navn",
+          "conclusion_status": "afklaret",
+          "assertion_id": 920110,
+          "chosen": true,
+          "vaerdi_tekst": "Anna Comtesse Lund",
+          "date_raw": null,
+          "date_min": null,
+          "date_max": null,
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        },
+        {
+          "person_id": 9201,
+          "fact_id": 92012,
+          "faktatype": "død",
+          "conclusion_status": "afklaret",
+          "assertion_id": 920120,
+          "chosen": true,
+          "vaerdi_tekst": null,
+          "date_raw": "9 Juni 1870",
+          "date_min": "1870-06-09",
+          "date_max": "1870-06-09",
+          "date_qualifier": null,
+          "date_certainty": null,
+          "source_id": 3,
+          "source_label": "DAA 1939",
+          "side": null,
+          "record_ref": null,
+          "record_label": null,
+          "citation_label": null
+        }
+      ]
+    }
+  ]
+}
