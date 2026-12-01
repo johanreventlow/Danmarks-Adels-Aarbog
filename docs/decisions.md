@@ -39,7 +39,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   skjult person afvises.
 - **Rodårsag:** næste import skal selv skrive markeringen. Ved »se IV«, »se nr. N« eller »(se S. N)« skriver den
   `henviser_til` og `samme_som` til hovedopslaget i stedet for en ny, ukoblet person. Det er et krav til næste udgaves
-  import under genimport-styringen og står i #424.
+  import under genimport-styringen og tilføjes #424 sammen med PR'en.
 
 ## BESLUTTET: 1939's datoer får deres læste grænser på samme påstand (#409, 2026-12-01)
 
