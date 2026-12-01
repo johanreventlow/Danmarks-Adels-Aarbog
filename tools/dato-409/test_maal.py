@@ -144,3 +144,75 @@ def test_byg_plan_sorterer_og_filtrerer(monkeypatch):
     assert plan["antal"] == 3  # floruit er uden for allow-listen
     assert [(e["type"], e["id"]) for e in plan["emner"]] == [("family", 4), ("person", 7)]
     assert [q["id"] for q in plan["emner"][1]["paastande"]] == [5, 30]
+
+
+# ---------------------------------------------------------------- runbook (opdigtet plan; ingen database)
+
+import json
+import re
+
+
+def _plan():
+    def p(i, fact, ft, raw, mn, mx, q, ny_mn, ny_mx, ny_q, valgt=None, vt=None):
+        return {"id": i, "fact_id": fact, "faktatype": ft, "vaerdi_tekst": vt, "valgt_assertion_id": valgt or i,
+                "citation_sources": [3],
+                "foer": {"date_raw": raw, "date_min": mn, "date_max": mx, "date_qualifier": q, "date_certainty": None},
+                "ny": {"date_min": ny_mn, "date_max": ny_mx, "date_qualifier": ny_q, "date_certainty": None}}
+    return {"plan_version": 1, "kilde_db": "t", "kilde_hash": "h", "antal": 4, "emner": [
+        {"type": "family", "id": 7, "paastande": [p(101, 11, "vielse", "5 Jan. 1701", "1701-01-01", "1701-12-31", None,
+                                                   "1701-01-05", "1701-01-05", None)]},
+        {"type": "person", "id": 9, "paastande": [
+            p(201, 21, "fødsel", "o. 1650 (d'Arc)", None, None, None, "1650-01-01", "1650-12-31", "about"),
+            p(202, 22, "død", "før 1700", None, None, None, None, "1700-12-31", "before", vt="Tekst 'x'"),
+            p(203, 23, "titel", "1 Marts 1700", "1700-01-01", "1700-12-31", None, "1700-03-01", "1700-03-01", None)]}]}
+
+
+def test_runbook_en_do_pr_emne_og_forudsaetning_foer_skrivning():
+    sql = maal.runbook(_plan(), "sha", False)
+    blokke = re.findall(r"^DO \$d409\$\nDECLARE.*?^END \$d409\$;", sql, re.S | re.M)
+    blokke = [b for b in blokke if "begin_change_set" in b]
+    assert len(blokke) == 2
+    for b, n in zip(blokke, (1, 3)):
+        assert b.count("red_ret_datolaesning(") == n
+        assert b.count("SET LOCAL ROLE authenticated;") == n and b.count("RESET ROLE;") == n
+        # forudsætningen før første skrivning; begin_change_set uden for rollen (rollen har ikke EXECUTE på den)
+        assert b.index("DATO409_FORUDSAETNING") < b.index("begin_change_set") < b.index("SET LOCAL ROLE authenticated")
+        for kol in ("vaerdi_tekst", "valgt", "date_raw", "date_min", "date_certainty", "c.source_id"):
+            assert kol in b.split("DATO409_FORUDSAETNING")[0]
+        assert "set_config('app.change_set_id', '', true)" in b
+        assert "begin_change_set('red_ret_datolaesning', 'datolaesning-v1: " in b
+    assert "d''Arc" in sql and "Tekst ''x''" in sql and "d'Arc" not in sql
+    assert "\\" not in sql
+
+
+def test_runbook_slutkontrol_og_afslutning():
+    plan = _plan()
+    rigtig, proeve = maal.runbook(plan, "sha", False), maal.runbook(plan, "sha", True)
+    assert rigtig.rstrip().endswith("COMMIT;") and "ROLLBACK" not in rigtig and "DATO409_PROEVE" not in rigtig
+    assert proeve.rstrip().endswith("ROLLBACK;") and "RAISE EXCEPTION 'DATO409_PROEVE" in proeve and "COMMIT;" not in proeve
+    for sql in (rigtig, proeve):
+        kontrol = sql.split("-- Slutkontrol")[1]
+        assert "DATO409_KONTROL" in kontrol and "datolaesning-v1" in kontrol and "bindinger_gyldige" in kontrol
+        assert "ny_min" in kontrol and sql.count("BEGIN;") == 1
+        assert "lock_timeout = '10s'" in sql and "statement_timeout = '110s'" in sql
+        assert "LOCK TABLE public.assertion, public.conclusion, public.citation IN SHARE ROW EXCLUSIVE MODE" in sql
+        assert "120 s" in sql and "R37B-6" in sql
+
+
+def test_runbook_er_deterministisk_og_plan_json_giver_ren_sql():
+    plan = json.loads((maal.HER / "plan.json").read_text())
+    a, b = maal.runbook(plan, "s", False), maal.runbook(plan, "s", False)
+    assert a == b
+    assert a.count("\nDO $d409$") == len(plan["emner"]) + 2  # emner + aktørtjek + slutkontrol
+    assert "\\" not in a and "\\" not in maal.runbook(plan, "s", True)
+    assert a.count("red_ret_datolaesning(") == plan["antal"]
+
+
+def test_runbook_afviser_usikker_plan():
+    plan = _plan()
+    plan["emner"][1]["paastande"][0]["foer"]["date_raw"] = "a\\b"
+    try:
+        maal.runbook(plan, "s", False)
+    except SystemExit:
+        return
+    raise AssertionError("burde stoppe")

@@ -431,6 +431,193 @@ def byg_plan(db: str) -> dict:
     return {"plan_version": 1, "kilde_db": db, "kilde_hash": h, "antal": len(alle), "emner": plan_emner}
 
 
+# ---------------------------------------------------------------- runbook
+
+def _lit(x) -> str:
+    """SQL-literal for tekst/None (standard_conforming_strings: kun apostrof fordobles)."""
+    return "NULL" if x is None else "'" + str(x).replace("'", "''") + "'"
+
+
+def _dato(x) -> str:
+    return "NULL::date" if x is None else f"{_lit(x)}::date"
+
+
+def _txt(x) -> str:
+    return "NULL::text" if x is None else _lit(x)
+
+
+def tjek_plan_form(plan: dict) -> None:
+    """Stopper, hvis planen ikke kan skrives sikkert som SQL-literaler (psql-metakommando, dollar-citat)."""
+    if plan.get("plan_version") != 1 or not plan.get("emner"):
+        raise SystemExit("runbook: ukendt eller tom plan")
+    ids = [p["id"] for e in plan["emner"] for p in e["paastande"]]
+    if len(ids) != len(set(ids)) or len(ids) != plan["antal"]:
+        raise SystemExit("runbook: påstands-id'er er ikke unikke, eller antal passer ikke")
+    for e in plan["emner"]:
+        if e["type"] not in ("person", "family") or not e["paastande"]:
+            raise SystemExit(f"runbook: ugyldigt emne {e['type']} {e['id']}")
+        for p in e["paastande"]:
+            if p["citation_sources"] != [KILDE_1939] or p["faktatype"] not in FAKTATYPER:
+                raise SystemExit(f"runbook: påstand {p['id']} uden for omfanget")
+            for t in (p["foer"]["date_raw"], p["vaerdi_tekst"], p["faktatype"]):
+                if t is not None and ("\\" in t or "$d409$" in t or "\x00" in t):
+                    raise SystemExit(f"runbook: påstand {p['id']} har tegn, der ikke kan skrives sikkert")
+
+
+def _forventet(p: dict) -> str:
+    f = p["foer"]
+    return ("jsonb_build_object("
+            f"'fact_id', {int(p['fact_id'])}, 'faktatype', {_lit(p['faktatype'])}, 'vaerdi_tekst', {_txt(p['vaerdi_tekst'])}, "
+            f"'date_raw', {_txt(f['date_raw'])}, 'date_min', {_txt(f['date_min'])}, 'date_max', {_txt(f['date_max'])}, "
+            f"'date_qualifier', {_txt(f['date_qualifier'])}, 'date_certainty', {_txt(f['date_certainty'])}, "
+            f"'valgt_assertion_id', {int(p['valgt_assertion_id'])}, "
+            f"'citation_sources', jsonb_build_array({', '.join(str(int(x)) for x in p['citation_sources'])}))")
+
+
+def _ny(p: dict) -> str:
+    n = p["ny"]
+    return (f"jsonb_build_object('date_min', {_txt(n['date_min'])}, 'date_max', {_txt(n['date_max'])}, "
+            f"'date_qualifier', {_txt(n['date_qualifier'])}, 'date_certainty', {_txt(n['date_certainty'])})")
+
+
+def _emne_blok(nr: int, antal_emner: int, e: dict) -> list[str]:
+    """Ét DO-statement pr. emne: alle påstandes forudsætning FØR første skrivning, så ét ændringssæt og ét kald pr. påstand."""
+    q, t, eid, ps = "$d409$", e["type"], int(e["id"]), e["paastande"]
+    vaerdier = ",\n".join(
+        f"      ({int(p['id'])}, {int(p['fact_id'])}, {_lit(p['faktatype'])}, {_txt(p['vaerdi_tekst'])}, "
+        f"{_txt(p['foer']['date_raw'])}, {_dato(p['foer']['date_min'])}, {_dato(p['foer']['date_max'])}, "
+        f"{_txt(p['foer']['date_qualifier'])}, {_txt(p['foer']['date_certainty'])}, {int(p['valgt_assertion_id'])})"
+        for p in ps)
+    L = [f"-- {nr}/{antal_emner} {t} {eid}: {len(ps)} påstand{'e' if len(ps) != 1 else ''} "
+         f"({', '.join(str(p['id']) for p in ps)})",
+         f"DO {q}", "DECLARE v_cs text; v_slet bigint[]; v_r jsonb;", "BEGIN",
+         "  SELECT array_agg(p.id ORDER BY p.id) INTO v_slet FROM (VALUES", vaerdier,
+         "    ) AS p(id, fact_id, faktatype, vaerdi_tekst, date_raw, date_min, date_max, date_qualifier, date_certainty, valgt)",
+         "   WHERE NOT EXISTS (",
+         "     SELECT 1 FROM public.assertion a",
+         "       JOIN public.fact f ON f.id = a.target_id",
+         "       JOIN public.conclusion k ON k.target_type = 'fact' AND k.target_id = f.id AND k.valgt_assertion_id = p.valgt",
+         f"      WHERE a.id = p.id AND a.target_type = 'fact' AND f.id = p.fact_id AND f.subjekt_type = {_lit(t)}",
+         f"        AND f.subjekt_id = {eid} AND f.faktatype = p.faktatype AND a.uforanderlig IS TRUE",
+         "        AND a.vaerdi_tekst IS NOT DISTINCT FROM p.vaerdi_tekst AND a.date_raw IS NOT DISTINCT FROM p.date_raw",
+         "        AND a.date_min IS NOT DISTINCT FROM p.date_min AND a.date_max IS NOT DISTINCT FROM p.date_max",
+         "        AND a.date_qualifier IS NOT DISTINCT FROM p.date_qualifier",
+         "        AND a.date_certainty IS NOT DISTINCT FROM p.date_certainty",
+         "        AND NOT EXISTS (SELECT 1 FROM public.citation c WHERE c.assertion_id = a.id AND c.source_id IS NULL)",
+         "        AND ARRAY(SELECT DISTINCT c.source_id FROM public.citation c WHERE c.assertion_id = a.id ORDER BY 1)"
+         f" = ARRAY[{KILDE_1939}]::bigint[]);",
+         "  IF v_slet IS NOT NULL THEN",
+         f"    RAISE EXCEPTION 'DATO409_FORUDSAETNING: {t} {eid}: påstand(e) % står ikke som planen — intet skrevet', v_slet;",
+         "  END IF;",
+         "  IF coalesce(current_setting('app.change_set_id', true), '') <> '' THEN",
+         f"    RAISE EXCEPTION 'DATO409_SAET: et ændringssæt er allerede aktivt før {t} {eid}';",
+         "  END IF;",
+         f"  v_cs := public.begin_change_set('red_ret_datolaesning', 'datolaesning-v1: {t} {eid}', {_lit(t)}, {eid})::text;"]
+    for p in ps:
+        L += ["  SET LOCAL ROLE authenticated;",
+              f"  v_r := public.red_ret_datolaesning({int(p['id'])}, {_forventet(p)},",
+              f"    {_ny(p)});",
+              "  RESET ROLE;",
+              f"  IF v_r->>'change_set_id' IS DISTINCT FROM v_cs OR (v_r->>'assertion_id')::bigint <> {int(p['id'])} THEN",
+              f"    RAISE EXCEPTION 'DATO409_SAET: påstand {int(p['id'])} gav ikke emnets ændringssæt';",
+              "  END IF;"]
+    L += [f"  INSERT INTO pg_temp.d409_saet VALUES ({nr}, {_lit(t)}, {eid}, v_cs::bigint);",
+          "  PERFORM set_config('app.change_set_id', '', true);",
+          f"END {q};", ""]
+    return L
+
+
+def runbook(plan: dict, sha: str, proeve: bool) -> str:
+    """SQL-runbooket for planen (deterministisk: samme plan -> samme tekst). Én transaktion, ét DO-statement pr. emne.
+    Prøven ender med en fejl og ROLLBACK; den rigtige med slutkontrol og COMMIT."""
+    tjek_plan_form(plan)
+    emner, alle = plan["emner"], [(i, p) for i, e in enumerate(plan["emner"], 1) for p in e["paastande"]]
+    q = "$d409$"
+    ant_p, ant_e = len(alle), len(emner)
+    L = [
+        f"-- #409: 1939's datoer får deres læste grænser{' — PRØVE (ender med en fejl, alt rulles tilbage)' if proeve else ''}.",
+        "-- Genereret af tools/dato-409/maal.py --runbook; ret ikke i hånden (generér igen fra planen).",
+        f"-- Plan sha256 {sha} · kilde_db {plan.get('kilde_db')} · kilde_hash {plan.get('kilde_hash')}",
+        f"-- {ant_p} påstande på {ant_e} emner ({sum(1 for e in emner if e['type'] == 'person')} personer, "
+        f"{sum(1 for e in emner if e['type'] == 'family')} familier). Ét DO-statement og ét ændringssæt pr. emne; "
+        "alle emnets påstande tjekkes mod planen, før den første skrives.",
+        "-- Kør: psql -X -v ON_ERROR_STOP=1 -f <denne fil>. Fortryd: docs/runbooks/2026-12-01-dato-409-fortryd.md.",
+        "-- Gem udskriften sidst (nr | emne | ændringssæt): den er facit for en fortrydelse.",
+        "-- Køres den med `!` i Claude Code, går en kørsel over 120 s i baggrunden. Den må IKKE startes igen: en ny kørsel",
+        "-- stopper alligevel ved forudsætningerne (påstandene står allerede som »ny«), men to kørsler samtidig skaber støj.",
+        "-- Låserækkefølge: samtidige redaktørskrivninger på de samme personer/familier kan give deadlock (40P01, #397",
+        "-- R37B-6). Kør kun, når ingen anden redigerer.",
+        "",
+        "BEGIN;",
+        "SET LOCAL lock_timeout = '10s';",
+        "SET LOCAL statement_timeout = '110s';",
+        "LOCK TABLE public.assertion, public.conclusion, public.citation IN SHARE ROW EXCLUSIVE MODE;",
+        "SELECT set_config('request.jwt.claim.sub',",
+        "       (SELECT p.id::text FROM public.profiles p WHERE p.rolle = 'redaktion' ORDER BY p.id LIMIT 1), true) IS NOT NULL AS aktoer;",
+        "SELECT set_config('app.change_set_id', '', true) = '' AS nulstillet;",
+        f"DO {q} BEGIN",
+        "  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN",
+        "    RAISE EXCEPTION 'DATO409_AKTOER: aktøren er ikke redaktion — intet skrevet';",
+        "  END IF;",
+        f"END {q};",
+        "CREATE TEMP TABLE d409_saet (nr int PRIMARY KEY, emne_type text NOT NULL, emne_id bigint NOT NULL,",
+        "                             change_set bigint NOT NULL UNIQUE) ON COMMIT DROP;",
+        "CREATE TEMP TABLE d409_paastande (id bigint PRIMARY KEY, nr int NOT NULL, date_raw text, ny_min date, ny_max date,",
+        "                                 ny_qualifier text, ny_certainty text) ON COMMIT DROP;",
+        "INSERT INTO pg_temp.d409_paastande VALUES"]
+    rk = [f"  ({int(p['id'])}, {i}, {_txt(p['foer']['date_raw'])}, {_dato(p['ny']['date_min'])}, {_dato(p['ny']['date_max'])}, "
+          f"{_txt(p['ny']['date_qualifier'])}, {_txt(p['ny']['date_certainty'])})" for i, p in alle]
+    L += [",\n".join(rk) + ";",
+          "CREATE TEMP TABLE d409_start ON COMMIT DROP AS",
+          "  SELECT count(*) AS bindinger_gyldige FROM private.interpretation_promotion pr",
+          "   WHERE pr.target_type = 'assertion' AND pr.target_id IN (SELECT id FROM pg_temp.d409_paastande)",
+          "     AND private.assertion_binding_current(pr.id);",
+          ""]
+    for i, e in enumerate(emner, 1):
+        L += _emne_blok(i, ant_e, e)
+    L += ["-- Slutkontrol: alle påstande har den nye læsning, hver har præcis én datolaesning-v1-række i sit emnes sæt, og",
+          "-- antallet af gyldige bindinger er uændret.",
+          f"DO {q}",
+          "DECLARE v_n int; v_b0 int; v_b1 int;",
+          "BEGIN",
+          "  SELECT count(*) INTO v_n FROM pg_temp.d409_saet;",
+          f"  IF v_n <> {ant_e} THEN RAISE EXCEPTION 'DATO409_KONTROL: % ændringssæt, forventet {ant_e}', v_n; END IF;",
+          "  SELECT count(*) INTO v_n FROM pg_temp.d409_paastande p JOIN public.assertion a ON a.id = p.id",
+          "   WHERE a.date_raw IS NOT DISTINCT FROM p.date_raw AND a.date_min IS NOT DISTINCT FROM p.ny_min",
+          "     AND a.date_max IS NOT DISTINCT FROM p.ny_max AND a.date_qualifier IS NOT DISTINCT FROM p.ny_qualifier",
+          "     AND a.date_certainty IS NOT DISTINCT FROM p.ny_certainty;",
+          f"  IF v_n <> {ant_p} THEN RAISE EXCEPTION 'DATO409_KONTROL: % af {ant_p} påstande har den nye læsning', v_n; END IF;",
+          "  SELECT count(*) INTO v_n FROM pg_temp.d409_paastande p",
+          "   WHERE (SELECT count(*) FROM public.paastand_korrektion k JOIN pg_temp.d409_saet s ON s.change_set = k.change_set_id",
+          "           WHERE k.assertion_id = p.id AND k.grund = 'datolaesning-v1' AND s.nr = p.nr) = 1;",
+          f"  IF v_n <> {ant_p} THEN RAISE EXCEPTION 'DATO409_KONTROL: % af {ant_p} påstande har præcis én journalrække', v_n; END IF;",
+          "  SELECT count(*) INTO v_n FROM public.paastand_korrektion k JOIN pg_temp.d409_saet s ON s.change_set = k.change_set_id",
+          "   WHERE k.grund = 'datolaesning-v1';",
+          f"  IF v_n <> {ant_p} THEN RAISE EXCEPTION 'DATO409_KONTROL: % journalrækker i kørslens sæt, forventet {ant_p}', v_n; END IF;",
+          "  SELECT bindinger_gyldige INTO v_b0 FROM pg_temp.d409_start;",
+          "  SELECT count(*) INTO v_b1 FROM private.interpretation_promotion pr",
+          "   WHERE pr.target_type = 'assertion' AND pr.target_id IN (SELECT id FROM pg_temp.d409_paastande)",
+          "     AND private.assertion_binding_current(pr.id);",
+          "  IF v_b0 IS DISTINCT FROM v_b1 THEN",
+          "    RAISE EXCEPTION 'DATO409_KONTROL: gyldige bindinger % før, % efter', v_b0, v_b1;",
+          "  END IF;",
+          f"END {q};",
+          "",
+          "-- Ændringssættene i kørselsrækkefølge (fortryd dem baglæns).",
+          "SELECT nr, emne_type, emne_id, change_set FROM pg_temp.d409_saet ORDER BY nr;"]
+    if proeve:
+        L += [f"DO {q} BEGIN",
+              "  RAISE EXCEPTION 'DATO409_PROEVE: alle kontroller bestod — prøven rulles tilbage (forventet fejl)';",
+              f"END {q};", "ROLLBACK;"]
+    else:
+        L += ["COMMIT;"]
+    return "\n".join(L) + "\n"
+
+
+def proeve_sti(ud: Path) -> Path:
+    return ud.with_name(ud.stem + "-proeve" + ud.suffix)
+
+
 def markdown(m: dict) -> str:
     t, c, p = m["taelling"], m["klasser"], m.get("proeve") or {}
     ud = ["# #409 måling af 1939's datoer", "",
@@ -481,6 +668,8 @@ def main(argv=None) -> int:
     ap.add_argument("--md")
     ap.add_argument("--uden-proeve", action="store_true")
     ap.add_argument("--plan", help="skriv den hash-bundne plan (plan.json) hertil")
+    ap.add_argument("--runbook", help="skriv SQL-runbooket (og prøven) for denne plan.json til --ud")
+    ap.add_argument("--ud", help="runbookets sti (.sql); prøven skrives ved siden af som <navn>-proeve.sql")
     ap.add_argument("--print-hash-sql", action="store_true",
                     help="skriv KILDE_HASH_SQL for planens påstande (kræver --plan <eksisterende plan.json>)")
     a = ap.parse_args(argv)
@@ -492,6 +681,17 @@ def main(argv=None) -> int:
             ap.error("--print-hash-sql kræver --plan <eksisterende plan.json>")
         ids = [p["id"] for e in json.loads(Path(a.plan).read_text())["emner"] for p in e["paastande"]]
         sys.stdout.write(KILDE_HASH_SQL.format(ids=_ids_sql(ids)))
+        return 0
+    if a.runbook:
+        if not a.ud:
+            ap.error("--runbook kræver --ud")
+        raa = Path(a.runbook).read_bytes()
+        sha = hashlib.sha256(raa).hexdigest()
+        plan = json.loads(raa)
+        ud = Path(a.ud)
+        ud.write_text(runbook(plan, sha, False), encoding="utf-8")
+        proeve_sti(ud).write_text(runbook(plan, sha, True), encoding="utf-8")
+        print(f"runbook: {plan['antal']} påstande på {len(plan['emner'])} emner -> {ud} og {proeve_sti(ud)}")
         return 0
     if not a.db:
         ap.error("--db er påkrævet")
