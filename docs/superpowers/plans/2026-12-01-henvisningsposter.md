@@ -16,10 +16,10 @@
 - Writer: `public.red_marker_post(p_fra bigint, p_til bigint, p_rolle text, p_source_id bigint, p_citat text) RETURNS bigint`, SECURITY DEFINER, `search_path=public`, rolle-gate `redaktion`, fortryd/slet-låsen delt (`pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0))`), GRANT EXECUTE kun til `authenticated`.
 - Kilde: `henviser_til` kræver `p_source_id` = udgaven, hvor begge rækker har koordinat, og ikke-tomt `p_citat` (postens ordlyd), citation-kvalitet `primær`. `fejlpost_af` kræver `p_source_id IS NULL` og ikke-tomt `p_citat` (begrundelse), kvalitet `sekundær`. Konklusion `afklaret`, `blaastemplet_af = 'Redaktør (henvisningsposter)'`, `blaastemplet_naar = current_date`. Påstand `vaerdi_tekst` = rollen, `uforanderlig = true`.
 - Træmærke: `Formentlig fejl i ${label}` (label = `Udgave.label`, fx »DAA 1939«), rød konfidens-stil, **erstatter** »Kun i …« overalt, hvor `kunIAeldreTekst` bruges.
-- **Postens sted** (projektejeren 2026-12-01; i 1939 er linje-nr ikke entydigt): har koordinaten en trykt side → `s. ${side}` og frasen `på s. ${side}`; ellers postnummeret `${linje}-${nr_label ?? nr}` og frasen `som ${linje}-${nr}`. Fx 1939 `på s. 76`, 2018-20 `som III-104`.
+- **Postens sted** (projektejeren 2026-12-01; i 1939 er linje-nr ikke entydigt): har koordinaten en trykt side → `s. ${side}` og frasen `på s. ${side}`; ellers postnummeret `${linje}-${nr_label ?? nr}` og frasen `som ${linje}-${nr}`. Fx (opdigtede) `på s. 57`, `som III-9`.
 - Tooltip/personsidelinje for fejlposten X: `${label} nævner ${pron} to gange: født ${årX} (${stedX}) og født ${årY} (${stedY}). Redaktionen vurderer, at den første er en fejl.` Mangler et fødselsår, udelades `født ${år} ` for den post: `(${sted})`. Eksempel: `DAA 1939 nævner hende to gange: født 1743 (s. 57) og født 1745 (s. 58). Redaktionen vurderer, at den første er en fejl.`
 - Spejllinje på Y: `${label} nævner også ${pron} ${frase(X)}${årX ? ` (født ${årX})` : ''}; redaktionen vurderer, at den post er en fejl.` (link til X). Eksempel: `DAA 1939 nævner også hende på s. 57 (født 1743); redaktionen vurderer, at den post er en fejl.`
-- Dæmpet note (udækket faktum fra markeret række): `${label} nævner ${pron} også ${frase}: ${vaerdi}` og ved `fejlpost_af` tilføjet ` (formentlig fejl i bogen)`. Eksempler: `DAA 2018-20 nævner ham også som III-104: Detlef lensgreve de Reventlou`, `DAA 1939 nævner hende også på s. 76: 1750 (formentlig fejl i bogen)`.
+- Dæmpet note (udækket faktum fra markeret række): `${label} nævner ${pron} også ${frase}: ${vaerdi}` og ved `fejlpost_af` tilføjet ` (formentlig fejl i bogen)`. Eksempler: `DAA 2018-20 nævner hende også som III-9: Anna komtesse af Lund`, `DAA 1939 nævner hende også på s. 57: 1702 (formentlig fejl i bogen)`.
 - `${pron}`: `ham` når `koen === 'mand'`, `hende` når `koen === 'kvinde'`, ellers `personen`.
 - Fødselsår: første 3-4-cifrede år i personens viste fødsel i modellen (`visning_foedt`); intet år → udeladt.
 - `valgt == null`, H1, leveår, statuslinje og `relativeDatoer` er uændrede.
@@ -118,14 +118,14 @@ Regler (spec »Visning«):
 
 - [ ] **Step 1: Fejlende tests** (opdigtede id'er 600-605, udgave '1' og '3'):
   - `henvisningspost med navn i anden form → én navnelinje + ogsaaSom` : rækker Y=600 navn »Anna af Lund«, X=601 navn »Anna komtesse af Lund«; `postMarkeringer: [{fra:'601',til:'600',rolle:'henviser_til'}]`, begge koordinat i '1' (X: `nr 'III-9'`, ingen side) → `linje(v,'navn').map(l=>l.vaerdi)` = `['Anna af Lund']`, og dens `ogsaaSom` = `[{udgave: D18, frase: 'som III-9', vaerdi: 'Anna komtesse af Lund', fejl: false}]`.
-  - `fejlpost med anden fødsel og samme død` : Y fødsel `1. dec. 1760` (min 1760-12-01), død `4 april 1837`; X fødsel `1750` (min null), død `4 April 1837` (min null); `fejlpost_af` → én fødselslinje (`1. dec. 1760`) med `ogsaaSom[0].vaerdi === '1750'` og `fejl === true`; én dødslinje uden `ogsaaSom`.
-  - `markeret værdi indgår ikke i anden udgaves note` : samme fejlpost i '3' og en 2018-20-række med fødsel `1. dec. 1760`; `byggUdgaveFakta(..., '1')` → fødselslinjens noter `[{art:'enig', udgave: D39}]`, `kunI` tom.
+  - `fejlpost med anden fødsel og samme død` : Y fødsel `3. maj 1703` (min 1703-05-03), død `9 juni 1771`; X fødsel `1702` (min null), død `9 Juni 1771` (min null); `fejlpost_af` → én fødselslinje (`3. maj 1703`) med `ogsaaSom[0].vaerdi === '1702'` og `fejl === true`; én dødslinje uden `ogsaaSom`.
+  - `markeret værdi indgår ikke i anden udgaves note` : samme fejlpost i '3' og en 2018-20-række med fødsel `3. maj 1703`; `byggUdgaveFakta(..., '1')` → fødselslinjens noter `[{art:'enig', udgave: D39}]`, `kunI` tom.
   - `hovedopslaget mangler typen → daempet linje` : X har `titel` »kammerjunker«, Y ingen titel → en linje med `daempet.vaerdi === 'kammerjunker'`.
   - `omstridt faktum på markeret række vises som i dag` → almindelig linje.
   - `oversigt (legacy) + én placement → som #545` og `to placements uden markering → uændret (to linjer)`.
   - `henviser_til til række uden for personens rækker → ignoreres`.
   - `valgt == null → uændret`.
-  - `ogsaaSomTekst` : `({udgave: D39, frase: 'på s. 76', vaerdi: '1750', fejl: true}, 'kvinde')` → `'DAA 1939 nævner hende også på s. 76: 1750 (formentlig fejl i bogen)'`; `({udgave: D18, frase: 'som III-9', vaerdi: 'X', fejl: false}, 'mand')` → `'DAA 2018-20 nævner ham også som III-9: X'`.
+  - `ogsaaSomTekst` : `({udgave: D39, frase: 'på s. 57', vaerdi: '1702', fejl: true}, 'kvinde')` → `'DAA 1939 nævner hende også på s. 57: 1702 (formentlig fejl i bogen)'`; `({udgave: D18, frase: 'som III-9', vaerdi: 'X', fejl: false}, 'mand')` → `'DAA 2018-20 nævner ham også som III-9: X'`.
   - V1-invarianten fra #545 udvides: hvert faktum fra en markeret række er enten dækket (oraklet bygges af input-rækkerne) eller står i en `ogsaaSom`/`daempet`.
 - [ ] **Step 2: Kør** `npm run test -w @daa/core -- editionFacts` → nye tests FAIL, gamle PASS.
 - [ ] **Step 3: Implementér** reglerne ovenfor; `offentlig()` bevarer `ogsaaSom`/`daempet`.
@@ -175,7 +175,7 @@ git commit -m "feat(core): henvisnings- og fejlposter foldes under hovedopslaget
 **Interfaces:**
 - Consumes: Task 2-4's eksporter.
 
-- [ ] **Step 1: Fejlende tests:** FokusTrae viser `Formentlig fejl i DAA 1939` med danger-farve for et fejlpost-barn og ikke »Kun i …«; PersonSide viser fejl-linjen med link til `/person/<rigtigId>` og spejllinjen; faktalisten viser `DAA 1939 nævner hende også på s. 76: 1750 (formentlig fejl i bogen)` dæmpet; modelindlæsning tåler fejl i markeringsopslaget (tom liste, warn).
+- [ ] **Step 1: Fejlende tests:** FokusTrae viser `Formentlig fejl i DAA 1939` med danger-farve for et fejlpost-barn og ikke »Kun i …«; PersonSide viser fejl-linjen med link til `/person/<rigtigId>` og spejllinjen; faktalisten viser `DAA 1939 nævner hende også på s. 57: 1702 (formentlig fejl i bogen)` dæmpet; modelindlæsning tåler fejl i markeringsopslaget (tom liste, warn).
 - [ ] **Step 2: Kør** `npm run test -w web -- FokusTrae PersonSide` → FAIL.
 - [ ] **Step 3: Implementér.**
 - [ ] **Step 4: Kør** `npm run test -w web && npm run build -w web && npm run lint -w web -- --max-warnings 10 && npm --workspace web exec -- tsc --noEmit -p tsconfig.test.json` → PASS (kør enkeltfiler alene, hvis hele suiten giver timeouts under høj load).
