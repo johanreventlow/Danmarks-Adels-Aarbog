@@ -26,7 +26,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   kæde ignoreres.
 - **Oversigtsomtaler** (1939) markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
   har præcis én `placement` i udgaven. Oversigtsrækken foldes under den placement på samme måde som en markeret post,
-  men noten får ikke »(formentlig fejl i bogen)«. Grunden er målt i prod 1/12: oversigten skriver groft (et år mod
+  men noten får ikke »(formentlig fejl i bogen)«. Den nævner bogens side (»på s. 9«) eller, uden side, »i oversigten«.
+  Oversigtsrækkens nr er et internt id, som læseren ikke kan slå op. Grunden er målt i prod 1/12: oversigten skriver groft (et år mod
   den fulde dato, en kortform af navnet), så reglen fra 30/11 foldede ingen af de 12 grupper.
 - **En note gentager aldrig linjens værdi:** er den markerede værdi ens med en linje af samme type, lægges den sammen
   med linjen i stedet for at blive en note. Det sker, når hovedopslagets faktum har andre udsagn og derfor ikke dækker.

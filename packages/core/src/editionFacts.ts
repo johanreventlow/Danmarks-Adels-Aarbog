@@ -271,7 +271,9 @@ function postKlasser(pids: string[], udgave: Udgave, input: UdgaveFaktaInput) {
   if (placements.length === 1 && !ms.some((m) => m.fra === placements[0])) {
     for (const p of pids) {
       if (herkomst(p) !== 'legacy_external_id' || iMarkering(p)) continue;
-      markeret.set(p, { til: placements[0], ogsaa: { udgave, frase: postFrase(koord[p]) ?? 'et andet sted', fejl: false } });
+      // oversigtsrækkens nr er et internt id (fx »1939-7«), som læseren ikke kan slå op → siden, ellers »i oversigten«
+      const side = koord[p].side;
+      markeret.set(p, { til: placements[0], ogsaa: { udgave, frase: side !== null ? `på s. ${side}` : 'i oversigten', fejl: false } });
     }
   }
   return { markeret, egne: pids.filter((p) => !markeret.has(p)) };

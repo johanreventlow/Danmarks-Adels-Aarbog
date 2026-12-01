@@ -1550,7 +1550,7 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     const v = byggUdgaveFakta(fxOversigt, '3');
     expect(linje(v, 'navn').map((l) => [l.vaerdi, l.ogsaaSom])).toEqual([['Anna', undefined]]);
     expect(linje(v, 'død').map((l) => [l.vaerdi, l.daempet])).toEqual([
-      ['9 Juni 1870', { udgave: D39, frase: 'et andet sted', vaerdi: '9 Juni 1870', fejl: false }],
+      ['9 Juni 1870', { udgave: D39, frase: 'i oversigten', vaerdi: '9 Juni 1870', fejl: false }],
     ]);
     expect(linje(byggUdgaveFakta(fxOversigt, '1'), 'navn')[0].noter).toEqual([{ art: 'enig', udgave: D39 }]);
   });
@@ -1574,6 +1574,21 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     expect(d.map((l) => l.vaerdi)).toEqual(['3. maj 1650']);
     expect(d[0].ogsaaSom).toEqual([{ udgave: D39, frase: 'på s. 9', vaerdi: '1650', fejl: false }]);
     expect(ogsaaSomTekst(d[0].ogsaaSom![0], 'mand')).toBe('DAA 1939 nævner ham også på s. 9: 1650');
+  });
+  // kontrollerens afgørelse: en oversigtsrækkes nr er et internt id (fx »1939-7«), ikke noget læseren kan slå op →
+  // »på s. N« med trykt side, ellers »i oversigten«
+  it('oversigt: frasen er siden eller »i oversigten«, aldrig nr', () => {
+    for (const [k, tekst] of [
+      [{ nr: '1939-7', side: null }, 'DAA 1939 nævner ham også i oversigten: 1650'],
+      [{ nr: '1939-7', side: '9' }, 'DAA 1939 nævner ham også på s. 9: 1650'],
+    ] as [Partial<Koordinat>, string][]) {
+      const v = byggUdgaveFakta(input([t39(620, 'navn', 'Joachim'), d39(620, 'død', '3. maj 1650', '1650-05-03'),
+        d39(621, 'død', '1650', '1650-01-01')], {
+        udgaveForPersonRaekke: { '620': '3', '621': '3' },
+        koordinatForPersonRaekke: { '620': kd('3', { side: '8' }), '621': kd('3', { ...k, provenance: 'legacy_external_id' }) },
+      }), '3');
+      expect(ogsaa(v).map((o) => ogsaaSomTekst(o, 'mand'))).toEqual([tekst]);
+    }
   });
   it('oversigt: navneform (Achim / Joachim) → én navnelinje + note', () => {
     const v = ov([t39(620, 'navn', 'Joachim'), t39(621, 'navn', 'Achim')]);
@@ -1728,14 +1743,14 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
         const iUms = ms.filter((m) => iU(m.fra) && iU(m.til));
         const folds = iUms
           .filter((m) => iUms.filter((n) => n.fra === m.fra).length === 1 && !iUms.some((n) => n.fra === m.til))
-          .map((m) => ({ fra: m.fra, til: m.til, fejl: m.rolle === 'fejlpost_af' }));
+          .map((m) => ({ fra: m.fra, til: m.til, fejl: m.rolle === 'fejlpost_af', oversigt: false }));
         // oversigt (kontrollerens afgørelse, fix-runde 1): legacy-række under udgavens eneste placement, uden »fejl»
         const kort = fx.input.koordinatForPersonRaekke ?? {};
         const iUpids = [...pids].filter(iU);
         const pl = iUpids.filter((p) => kort[p]?.provenance === 'placement');
         if (pl.length === 1 && !iUms.some((n) => n.fra === pl[0])) {
           for (const p of iUpids) {
-            if (kort[p]?.provenance === 'legacy_external_id' && !iUms.some((n) => n.fra === p || n.til === p)) folds.push({ fra: p, til: pl[0], fejl: false });
+            if (kort[p]?.provenance === 'legacy_external_id' && !iUms.some((n) => n.fra === p || n.til === p)) folds.push({ fra: p, til: pl[0], fejl: false, oversigt: true });
           }
         }
         for (const m of folds) {
@@ -1743,7 +1758,7 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
           const viste = new Set(vis.linjer.filter((l) => !l.daempet).flatMap((l) => l.noegle.slice(l.noegle.indexOf(':') + 1).split('+')));
           const noter = vis.linjer.flatMap((l) => [...(l.ogsaaSom ?? []), ...(l.daempet ? [l.daempet] : [])]);
           const k = fx.input.koordinatForPersonRaekke?.[m.fra];
-          const frase = k?.side != null ? `på s. ${k.side}` : k?.nr != null ? `som ${k.nr}` : 'et andet sted';
+          const frase = k?.side != null ? `på s. ${k.side}` : m.oversigt ? 'i oversigten' : k?.nr != null ? `som ${k.nr}` : 'et andet sted';
           const xFakta = new Map<string, PublicPersonFactRow[]>();
           for (const r of fx.input.rows) {
             if (String(r.person_id) !== m.fra || FAKTA_UDELADT.includes(r.faktatype)) continue;
