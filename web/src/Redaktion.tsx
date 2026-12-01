@@ -75,12 +75,14 @@ const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'me
 const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
 
-const ENTITIES = [
+// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen. »Narrativer«
+// er ude af menuen (rå bogtekst-rækker uden navn; teksterne redigeres på deres subjekt, #557), men
+// nøglen bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
+const ENTITIES: { key: string; label: string; icon: string; iMenu?: false }[] = [
   { key: 'person', label: 'Personer', icon: '☗' },
-  { key: 'family', label: 'Familier & relationer', icon: '⚭' },
+  { key: 'family', label: 'Familier', icon: '⚭' },
   { key: 'slaegt', label: 'Slægten', icon: '⚘' },
-  { key: 'narrative', label: 'Narrativer', icon: '¶' },
-  { key: 'office', label: 'Embeder & hverv', icon: '❦' },
+  { key: 'narrative', label: 'Narrativer', icon: '¶', iMenu: false },
   { key: 'estate', label: 'Godser', icon: '⌂' },
   { key: 'majorat', label: 'Majorater', icon: '⚜' },
   { key: 'org', label: 'Organisationer', icon: '◈' },
@@ -108,7 +110,6 @@ const ENTITY_DB: Record<string, { type: string; felt: string }> = {
   arms: { type: 'coat_of_arms', felt: 'blasonering' },
   narrative: { type: 'narrative', felt: 'tekst' },
   family: { type: 'family', felt: 'type' },
-  office: { type: 'relation', felt: 'rolle' },
   majorat: { type: 'majorat', felt: 'navn' },
   media: { type: 'media', felt: 'titel' },
 };
@@ -1069,7 +1070,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     return (
       <div data-scroll style={{ flex: 'none', width: 226, borderRight: `1px solid ${T.line}`, background: T.surfaceGround, overflowY: 'auto', padding: '14px 12px' }}>
         <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>Entiteter</div>
-        {ENTITIES.map((e) => {
+        {ENTITIES.filter((e) => e.iMenu !== false).map((e) => {
           const active = e.key === entity;
           return (
             <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
@@ -2537,6 +2538,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function renderGenericEditor() {
     const ent = ENTITIES.find((e) => e.key === entity);
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
+    // #552: familier har (endnu) ingen liste her — familiearket er #556. Indtil da forklarer siden,
+    // hvor familier redigeres, i stedet for at vise en tom liste uden forklaring.
+    if (entity === 'family') return (
+      <div style={{ padding: '24px 30px', maxWidth: 620, fontSize: 14.5, lineHeight: 1.55, color: T.inkSecondary }}>
+        <div style={{ fontFamily: T.serif, fontSize: 22, fontWeight: 600, color: T.ink, marginBottom: 8 }}>Familier</div>
+        Familier redigeres indtil videre inde på personen, under <b>Familie</b>: tilføj barn eller partner, flyt et barn,
+        ret rækkefølge og tillid. Et samlet familieark med begge parter, vielse og alle børn er på vej.
+        <div style={{ marginTop: 14 }}>
+          <Link href={redaktionPath('person', null)} onNavigate={() => goToEntity('person')} style={{ fontWeight: 600, color: T.bordeaux }}>Gå til Personer →</Link>
+        </div>
+      </div>
+    );
     if (!curRecord) return <div style={{ padding: 30, color: T.inkMuted }}>{records.length ? 'Vælg en post.' : 'Ingen liste-kilde for denne entitet endnu.'}</div>;
     return (
       <div style={{ padding: '24px 30px 60px', maxWidth: 760 }}>
