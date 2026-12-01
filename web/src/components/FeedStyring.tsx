@@ -16,6 +16,15 @@ export function pinStatus(noegle: string, personIds: ReadonlySet<string>, storyI
   return 'ukendt';
 }
 
+// #552: menneskelæsbar etiket for et kurerings-kort, så redaktøren ser »Portræt · <navn>« frem for en rå
+// nøgle. Ukendte eller forsvundne mål falder tilbage til nøglen (som pinStatus også markerer).
+export function kortEtiket(noegle: string, personNavn: (id: string) => string | undefined,
+  storyTitel: (id: string) => string | undefined): string {
+  if (noegle.startsWith('portrait:')) { const n = personNavn(noegle.slice(9)); return n ? `Portræt · ${n}` : noegle; }
+  if (noegle.startsWith('story:')) { const t = storyTitel(noegle.slice(6)); return t ? `Historie · ${t}` : noegle; }
+  return noegle;
+}
+
 type PublicStory = StoryPost & { subjektId: number };
 
 export function FeedStyring({ role, model, run }: {
@@ -63,8 +72,11 @@ export function FeedStyring({ role, model, run }: {
     <div style={{ display: 'grid', gap: 7 }}>
       {pins.map((pin) => {
         const status = pinStatus(pin.kort_noegle, personIds, storyIds);
+        const etiket = kortEtiket(pin.kort_noegle, (id) => model?.byId[id]?.name,
+          (id) => { const s = stories.find((x) => String(x.id) === id); return s ? (s.titel || `Historie #${s.id}`) : undefined; });
         return <div key={pin.kort_noegle} style={{ ...box, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <code style={{ fontFamily: T.mono, fontSize: 12 }}>{pin.kort_noegle}</code>
+          <span style={{ fontSize: 14, fontWeight: 600 }}>{etiket}</span>
+          {etiket !== pin.kort_noegle && <code style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{pin.kort_noegle}</code>}
           <span style={{ ...pill(pin.handling === 'pin'), cursor: 'default' }}>{pin.handling}</span>
           <span style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{pin.oprettet_naar ?? 'tid ukendt'}</span>
           {status !== 'ok' && <span style={{ fontFamily: T.mono, fontSize: 10, color: status === 'dinglende' ? T.bordeaux : T.inkMuted }}>{status}</span>}
