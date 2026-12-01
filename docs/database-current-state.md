@@ -529,6 +529,26 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 65. Godsernes fase 2b (#471): 2018-20's tabte perioder og en udledt periode — DATA i prod (2026-12-01)
+
+**Grundlag:** spec `docs/superpowers/specs/2026-12-01-godser-471-fase2b-design.md`, projektejerens svar i forslagsarket
+(`tools/godser-471/svar_fase2b.json`), plan `tools/godser-471/plan_fase2b.json` (sha256 `e4e50c0a…7f85`), genereret
+runbook `docs/runbooks/2026-12-01-godser-fase2b.sql`. Ingen DDL (skrivevejen `red_ret_ejerforhold` er fra §64).
+
+- **Læsekopi:** dump `~/.private/godser-471/daa-prod-20261201071631-laes-fase2b-ark.dump` (sha256 `df337d8a…`); samme
+  tilstand som prod før kørslen (intet ændringssæt efter 6139), så dumpet er også backup.
+- **Prøve** i prod (`…-fase2b-proeve.sql`, ender med en forventet fejl og ruller tilbage): alle 32 forudsætninger og
+  slutkontrollen bestod. Kørt af projektejeren fra Claude Code (`!`), da klassifikatoren afviser psql-skrivning fra
+  agentens shell.
+- **Kørsel** (`…-fase2b.sql`, én transaktion, COMMIT): ændringssæt **6172–6203**, ét pr. række.
+  - 31 rækker fra bogens overskrift (DAA 2018-20 som kilde): bl.a. Wittenberg og Tresdorf »1667-†« (Otto),
+    Gaarz »1496-†«, Ziesendorf »-1428-«, »-1419-1428-« og »-1494-1534-«; brødtekstperioder (»Solgte 1414«) erstattet
+    af overskriftens (»-1414«).
+  - 1 udledt periode (relation 800, Wittenbergs nulevende ejer): »2002– (udledt af forgængerens død)« med
+    fritekstkilden »Udledt af redaktionen: forgængerens død (†2002)« (ingen udgave). Ikke synlig for gæster.
+- **Efter:** 0 relationer, hvor rolle/periode afviger fra den valgte påstand.
+- **Fortryd:** `docs/runbooks/2026-12-01-godser-fase2b-fortryd.md`: 6203 ned til 6172; fase 2b før fase 2 (§64).
+
 ## 64. Godsernes fase 2 (#471): årstal og ejerform fra parentesen — LIVE i prod (2026-11-30/12-01)
 
 **Grundlag:** PR #544 (merget `9ec2082f`), spec `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`, plan

@@ -70,6 +70,45 @@ tekstlag (som 2018-20) vil sandsynligvis kunne nøjes med indstillinger; en ny O
 
 ## 6c — (udfyldes efter 6c)
 
+## Godser og ejerforhold — fejl fundet i 1939- og 2018-20-importen (#471 fase 1-2b, 2026-11-26/12-01)
+
+Godserne står uden for genimport-kæden (trin 7a, `docs/decisions.md` 2026-11-26 punkt 5). Oprydningen i fase 1-2b
+(prod §61, §62, §64, §65) fandt disse fejl i den oprindelige import. **En ny udgave eller trin 7a skal undgå dem fra
+start**, ellers skal oprydningen gentages.
+
+### Målt
+
+- **Navne:** importen lavede ét gods pr. formulering (get-or-create på det præcise navn): 430 rækker, 179 dubletter,
+  9 Wittenberg-rækker. 1939 lagde ejerens årstal og hændelse i navnet (»Wittenberg (1712–38)«).
+- **Perioder i parentes:** 188 af 343 ejerforhold fra 1939 havde perioden og ejerformen (pant, forpagtning, leje,
+  medeje) i navnets parentes, ikke i perioden.
+- **2018-20's overskrifter:** »X med Y (P)« gav kun Y perioden; »(1496-†)« blev afkortet til »1496«; perioder som
+  »(-1353)« og »(-1419-1428-)« blev aldrig læst. 32 rækker rettet i fase 2b; nogle havde fået et årstal fra
+  brødteksten (»Solgte 1414«) i stedet for overskriftens »-1414«.
+- **Erhvervelsesmåde:** »født/arvet« var hardkodet på alle 795 ejerforhold.
+- **Citat:** 2018-20's ejerforhold fik ikke bogens navneform som citat, så den oprindelige formulering skulle findes
+  igen i biografien.
+
+### Krav til næste import (tjekliste)
+
+- Slå et gods op på alle gemte navneformer, før et nyt oprettes; ukendte former går i en redaktørkø (beslutning
+  2026-11-26 punkt 5).
+- Godsets navn er kun godsets eget navn; parentesens årstal, ejerform, sted og andet navn hører på ejerforholdet
+  (periode, rolle) eller på godset (sted, navneform).
+- Læs overskriftens perioder ordret, inkl. »-†«, »-1428-« og »ca.«; »X med Y (P)« giver begge P; »X og Y (P)« er
+  tvetydig og skal afgøres; tag aldrig et årstal fra brødteksten som ejerperiode.
+- Gem bogens fulde navneform som citat på hvert ejerforhold.
+- Sæt ingen erhvervelsesmåde, som bogen ikke selv angiver.
+- Ejerform (pant, forpagtning, leje, medeje) er rollen på ejerforholdet; afgøres aldrig automatisk (»bortpantet«
+  betyder, at personen ejede).
+
+### Erfaring
+
+- Et interaktivt ark med bogens ord og biografisætningen pr. række, hash-bundet til de viste data, var hurtigt for
+  projektejeren og fangede tvetydigheder, som regler ikke kunne afgøre.
+- Et genereret SQL-runbook med en forudsætningskontrol pr. række var nok til små rettelser (32 rækker) uden ny DDL
+  eller nyt kørselsscript; store kørsler (fase 1-2) fik et R-script med hash-binding og kontroller.
+
 ## Faste omkostninger pr. udgave (indtil videre)
 
 - **Én profilfil pr. formål** (kildeevidens, klausul-evidens, revision …) under

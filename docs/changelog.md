@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01 — 2018-20's tabte ejerperioder og ejere uden periode i kronologien
+
+2018-20-importen havde mistet perioder i postens overskrift: »Otto til Wittenberg med Tresdorf (1667-†)« gav kun
+Tresdorf et årstal, »(1496-†)« blev til »1496«, og perioder som »(-1419-1428-)« kom aldrig med. Projektejeren har
+godkendt 31 rettelser fra bogens overskrifter. Wittenbergs nuværende ejer har fået perioden »2002– (udledt af
+forgængerens død)« med redaktionen som kilde (kun synlig for redaktører). På godssiden står ejere uden periode nu i
+kronologien efter dødsår med »Periode ikke angivet«; blokken »Uden årstal i bogen« er væk. Web og mobil (#471 fase 2b;
+prod §65). Importfejlene er samlet som tjekliste i `docs/evidensbaseret-genimport/ny-udgave-erfaringer.md`.
+
 ## 2026-12-01 — Godsernes ejere fra 1939 får deres årstal
 
 1939-udgavens ejere havde årstal og ejerform gemt i en parentes i godsets navn (»Wittenberg (1712–38)«), så godssiden
