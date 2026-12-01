@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-30 — En person, der også omtales i ægtefællens post, står én gang
+
+Når to fra slægten gifter sig, gentager bogen hver ægtefælles data i den andens post med en henvisning (»(se nr. 114)«).
+Personsiden viste derfor fx navn, fødsel og død to gange. Nu lægges omtalens oplysninger ind under personens egen post,
+når egen post siger det samme. For navne gælder det, når forskellen kun er ægtefælle-formens titel, slægtsnavn eller
+»til <gods>«. En afvigende dato, en anden stavemåde eller et ekstra fornavn vises stadig. Ingen dataændring. Web og
+mobil (#541).
+
+Samme dag i data: Ludwig Ernst Adolph Detlev (V-121) blev koblet til sin egen post, så »Gift med« står én gang, og
+fødenavnet for person 178 blev rettet til »Reventlow« (`database-current-state.md` §65; #542).
+
 ## 2026-11-30 — En ingifts pigenavn står for sig
 
 På personsiden stod en ingift kvindes navn som »Navn: Anna Hansen«, og pigenavnet blev skjult, fordi det allerede stod

@@ -70,7 +70,8 @@ export const datoErDobbelt = (tekst: string, dato: string) => dato.trim() === te
 // et vilkårligt sted i `vaerdi_tekst` med ordgrænse på begge sider og er mere end et årstal — fx »25. april 1861 på
 // Pederstrup« + »25. april 1861«. Værnene fra afgørelse 13 består: et rent årstal kan være et tilfælde, og »?« eller
 // parenteser i datoen gør den forskellig fra teksten (kun mellemrum og . , ; : er skrivemåde i halen).
-const staarITeksten = (tekst: string, del: string) => {
+// Eksporteret til editionFacts.ts (#541: dækker egen posts dato omtalens?); bevidst ikke fra index.ts.
+export const staarITeksten = (tekst: string, del: string) => {
   const d = udenHale(del);
   if (!d || !/\p{L}/u.test(d)) return false;
   for (let i = tekst.indexOf(d); i !== -1; i = tekst.indexOf(d, i + 1)) {
