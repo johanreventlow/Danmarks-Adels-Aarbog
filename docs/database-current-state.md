@@ -580,7 +580,7 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   (blokken opretter ingen tabeller).
 - **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
 - **Fortrydelse:** `docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, sha256
-  `0b5137b870f92f732a642fbfcd7d2551081b5bac84c6bfddd5dd59dbc1faddc7` (1.034 linjer; mål igen med `shasum -a 256`).
+  `8b600853103502c9c41b45b6c5fd54f93fff0f684d3be0da05624eaf6aadf0c5` (1.037 linjer; mål igen med `shasum -a 256`).
   Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> 69004974` (CI, writer-jobbet, efter opgraderingstesten).
   - **Hvad den gør:** dropper de fire nye writer-signaturer og `public_person_facts(bigint[])` (returtypen er ændret),
     genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra 69004974,
@@ -602,9 +602,32 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
     tilbagerulning af web på Vercel; ellers fejler Redaktions gem.
   - **Kørsel (kun på projektejerens ja):** backup-dump først. Filen har ingen BEGIN/COMMIT og skal køre i én
     transaktion: `psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, eller via
-    Supabase-MCP som `apply_migration` (én transaktion) eller `execute_sql` med `BEGIN;` + filens indhold + `COMMIT;`.
-    Prøve først: `BEGIN;` + filen + verify-enheden (skal fejle med `… mangler`, hvilket afbryder) + `ROLLBACK;`.
-    Efter: `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
+    Supabase-MCP som `apply_migration` med filens indhold (atomisk: et fejlet apply ruller alt tilbage, jf. changelog
+    2026-08-18; brugt ved §64 og §68). Ikke `execute_sql`, der kører i en read-only transaktion.
+  - **Prøve først (rulles tilbage), ad samme vej:** filens indhold efterfulgt af sentinel-blokken nedenfor i ÉT
+    `apply_migration` (eller `psql -1`). Den skal fejle med `KILDEVAELGER_FORTRYD_PROEVE_OK`; alt rulles tilbage, og
+    verify-enheden alene er bagefter stadig grøn. Testen skærer blokken ud herfra og kører præcis den form:
+    ```sql
+DO $proeve_389$
+BEGIN
+  IF to_regprocedure('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_edit_oplysning(bigint,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)') IS NOT NULL
+     OR to_regprocedure('private.red_kildecitation(bigint,text,boolean,text)') IS NOT NULL
+     OR (SELECT p.proargnames[array_upper(p.proargnames,1)] FROM pg_proc p
+          WHERE p.oid = to_regprocedure('public.public_person_facts(bigint[])')) IS DISTINCT FROM 'citation_label' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_FORTRYD_PROEVE_FEJL: fortrydelsen gav ikke de gamle funktioner';
+  END IF;
+  RAISE EXCEPTION 'KILDEVAELGER_FORTRYD_PROEVE_OK: de gamle funktioner er tilbage (rulles tilbage)';
+END $proeve_389$;
+    ```
+  - **Efter:** `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
+  - **Før deploy af blokken** (så fortrydelsens ACL og kroppe kan sammenlignes med prod): mål read-only i prod
+    `SELECT p.oid::regprocedure, p.proacl, md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON
+    n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning',
+    'red_opret_fakta','red_edit_oplysning','public_person_facts','red_person_grid_udsnit','red_ret_ocr_felt',
+    'red_ret_ocr_paastand','red_ret_paastand') ORDER BY 1;` og sammenlign med samme forespørgsel på en 69004974-base.
+    Kendt forskel: prod giver `service_role` EXECUTE på `red_ret_ocr_paastand`; den bevares af blok og fortryd.
   - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
     fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
 

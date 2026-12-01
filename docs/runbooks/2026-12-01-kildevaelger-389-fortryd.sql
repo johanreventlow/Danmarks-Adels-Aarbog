@@ -3,7 +3,10 @@
 --
 -- Kørsel: ÉN transaktion, kun på projektejerens ja. Filen har ingen BEGIN/COMMIT:
 --   psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql
---   eller via Supabase-MCP: `apply_migration` (kører i én transaktion) eller `execute_sql` med BEGIN; … COMMIT; omkring.
+--   eller via Supabase-MCP `apply_migration` med filens indhold (atomisk: et fejlet apply ruller alt tilbage, jf.
+--   changelog 2026-08-18; brugt ved §64 og §68). Ikke `execute_sql`: den kører i en read-only transaktion.
+-- Prøve (rulles tilbage), samme vej: filen + sentinel-blokken fra docs/database-current-state.md (#389, »Fortrydelse«),
+-- der skal fejle med KILDEVAELGER_FORTRYD_PROEVE_OK; bagefter er verify-enheden stadig grøn (afprøvet i testen).
 -- Bagefter: NOTIFY pgrst, 'reload schema' (public_person_facts' returtype skifter tilbage), og verify-enheden
 -- `kildevaelger-389` skal være RØD igen med »VERIFY_FAILED: kildevaelger-389: public.red_upsert_fakta(…) mangler«.
 --
