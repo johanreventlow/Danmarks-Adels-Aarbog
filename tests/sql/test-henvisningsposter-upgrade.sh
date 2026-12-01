@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Henvisnings- og fejlposter (#541). Prods deploy-form: blokken `-- BEGIN henvisningsposter` … `-- END henvisningsposter`
 # sidst i db-migrations.sql alene, i ÉN psql-transaktion (-1). Blokken indsætter to roller i vocab (henviser_til,
-# fejlpost_af), skaber vagtfunktionen private.relation_postmarkering_guard() (REVOKE fra alle klientroller), triggeren
-# trg_postmarkering_vagt på public.relation og writeren red_marker_post (REVOKE + GRANT til authenticated; db-rls.sql's
-# allow-liste nævner den også, så hele db-rls.sql oveni ændrer intet; den køres ikke i prod-ceremonien, jf. ACCESS
-# EXCLUSIVE-låsene).
+# fejlpost_af), skaber tre private funktioner (vagten private.relation_postmarkering_guard(), reglerne
+# private.postmarkering_tjek(text,bigint,bigint,bigint) og den udskudte vagt private.relation_postmarkering_udskudt(); alle
+# REVOKE fra alle klientroller), to triggere på public.relation (trg_postmarkering_vagt BEFORE og CONSTRAINT TRIGGER
+# trg_postmarkering_udskudt DEFERRABLE INITIALLY DEFERRED, som kun kan gøres idempotent med DROP TRIGGER IF EXISTS +
+# CREATE) og writeren red_marker_post (REVOKE + GRANT til authenticated; db-rls.sql's allow-liste nævner den også, så
+# hele db-rls.sql oveni ændrer intet; den køres ikke i prod-ceremonien, jf. ACCESS EXCLUSIVE-låsene).
 # 1) Frisk reference (bootstrap + dblink + schema.sql + db-rls.sql): hele kataloget; verify-enheden er grøn.
 # 2) Prod-formet base (2. arg = prods SQL): basens skema + migrationer to gange + rls; postgres' globale standardret til
 #    PUBLIC fjernet som i prod (ceremoni 1), og på deploy-basen tilmed en standardret, der giver nye funktioner EXECUTE
-#    til klientrollerne (så blokkens REVOKE skal navngive dem, også på den private vagtfunktion). Et ejerforhold og en
+#    til klientrollerne (så blokkens REVOKE skal navngive dem, også på de tre private funktioner). Et ejerforhold og en
 #    samme_som mellem to personer med evidens som i prod. Rollerne, funktionerne og triggeren findes ikke på basen, og
 #    verify-enheden er RØD på den.
 # 3) Deploy-transaktionen: kataloget efter = frisk; funktionsretterne = frisk og præcis den ene nye ret; kun vocab ændres
@@ -20,10 +22,10 @@
 set -euo pipefail
 name=${1:?database}; base=${2:?base-commit}
 dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"
-FRA='-- BEGIN henvisningsposter'; TIL='-- END henvisningsposter'; N_FN=2; N_TRIG=1; N_VOCAB=2
+FRA='-- BEGIN henvisningsposter'; TIL='-- END henvisningsposter'; N_FN=4; N_TRIG=2; N_VOCAB=2
 # regprocedure::text uden public. (search_path), sorteret som facl() (COLLATE "C").
 NYE_RETTER='red_marker_post(bigint,bigint,text,bigint,text):authenticated'
-FUNKTIONER="'red_marker_post(bigint,bigint,text,bigint,text)','private.relation_postmarkering_guard()'"
+FUNKTIONER="'red_marker_post(bigint,bigint,text,bigint,text)','private.relation_postmarkering_guard()','private.postmarkering_tjek(text,bigint,bigint,bigint)','private.relation_postmarkering_udskudt()'"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for f in schema.sql db-rls.sql db-migrations.sql; do git show "$base:$f" > "$tmp/base-$f"; done
 q() { env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}" >/dev/null; }
@@ -36,21 +38,27 @@ awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrat
   || fail "deploy-området $FRA … $TIL mangler i db-migrations.sql"
 [ "$(tail -1 db-migrations.sql)" = "$TIL" ] || fail "blokken henvisningsposter skal stå sidst i db-migrations.sql"
 # Kun sætninger i kolonne 0 (funktionskroppene er indrykket). Tilladt: CREATE OR REPLACE FUNCTION, INSERT i vocab, den ene
-# CREATE OR REPLACE TRIGGER, REVOKE ALL på blokkens to funktioner og GRANT EXECUTE til authenticated på writeren — intet andet.
+# CREATE OR REPLACE TRIGGER, DROP TRIGGER IF EXISTS + CREATE CONSTRAINT TRIGGER for den udskudte vagt, REVOKE ALL på
+# blokkens fire funktioner og GRANT EXECUTE til authenticated på writeren — intet andet.
 tilladt="$tmp/tilladt.txt"
 cat > "$tilladt" <<'EOF'
 REVOKE ALL ON FUNCTION private.relation_postmarkering_guard() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.postmarkering_tjek(text,bigint,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.relation_postmarkering_udskudt() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) TO authenticated;
 CREATE OR REPLACE TRIGGER trg_postmarkering_vagt BEFORE INSERT OR UPDATE ON public.relation
+DROP TRIGGER IF EXISTS trg_postmarkering_udskudt ON public.relation;
+CREATE CONSTRAINT TRIGGER trg_postmarkering_udskudt AFTER INSERT OR UPDATE ON public.relation
 EOF
-! grep -iE '^(drop|alter|grant|revoke|update |delete from|truncate|create (table|index|unique|policy|view|trigger|or replace view|or replace trigger))' "$tmp/deploy.sql" \
+! grep -iE '^(drop|alter|grant|revoke|update |delete from|truncate|create (table|index|unique|policy|view|trigger|constraint|or replace view|or replace trigger))' "$tmp/deploy.sql" \
   | grep -vxF -f "$tilladt" | grep -q . \
   || fail "blokken må hverken droppe, ændre eller give andre retter end REVOKE/GRANT på sine egne funktioner"
-[ "$(grep -ciE '^(revoke|grant) ' "$tmp/deploy.sql")" = 3 ] || fail "blokken skal rumme præcis de 3 REVOKE/GRANT-linjer"
+[ "$(grep -ciE '^(revoke|grant) ' "$tmp/deploy.sql")" = 5 ] || fail "blokken skal rumme præcis de 5 REVOKE/GRANT-linjer"
+[ "$(grep -ciE '^drop ' "$tmp/deploy.sql")" = 1 ] || fail "blokken skal rumme præcis én DROP (TRIGGER IF EXISTS trg_postmarkering_udskudt)"
 ! grep -iE '^insert into' "$tmp/deploy.sql" | grep -qviE '^insert into vocab ' || fail "blokken må kun indsætte i vocab"
 [ "$(grep -c '^CREATE OR REPLACE FUNCTION' "$tmp/deploy.sql")" = "$N_FN" ] || fail "blokken skal rumme præcis $N_FN funktioner"
-[ "$(grep -ci 'create or replace trigger\|create trigger' "$tmp/deploy.sql" || true)" = "$N_TRIG" ] || fail "blokken skal rumme præcis $N_TRIG trigger"
+[ "$(grep -ci 'create or replace trigger\|create trigger\|create constraint trigger' "$tmp/deploy.sql" || true)" = "$N_TRIG" ] || fail "blokken skal rumme præcis $N_TRIG triggere"
 deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/deploy.sql" 2>&1; }
 awk '$0=="-- BEGIN-VERIFY henvisningsposter" {p=1} p{print} $0=="-- END-VERIFY henvisningsposter" {p=0}' db-verify.sql > "$tmp/v-unit.sql"
 [ "$(head -1 "$tmp/v-unit.sql")" = "-- BEGIN-VERIFY henvisningsposter" ] && [ "$(tail -1 "$tmp/v-unit.sql")" = "-- END-VERIFY henvisningsposter" ] \
@@ -91,7 +99,7 @@ unit() { local out
 # Vocab-roller, blokkens funktioner og triggeren.
 artefakter() { a "$1" "SELECT (SELECT count(*) FROM public.vocab WHERE scheme='rolle' AND code IN ('henviser_til','fejlpost_af'))||','||
   (SELECT count(*) FROM pg_proc WHERE oid::regprocedure::text IN ($FUNKTIONER))||','||
-  (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.relation'::regclass AND tgname='trg_postmarkering_vagt')"; }
+  (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.relation'::regclass AND tgname IN ('trg_postmarkering_vagt','trg_postmarkering_udskudt'))"; }
 build_start() { createdb "$1"; q "$1" -f tests/sql/evidence-promotion-bootstrap.sql
   q "$1" -c 'CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions'; }
 # Prods globale række for postgres er {postgres=X} (ceremoni 1); lokalt kører filerne som en anden superbruger, så den
@@ -119,8 +127,8 @@ kat "$dbf" "$tmp/kat-fresh.txt"
 facl_fresh=$(facl "$dbf")
 [ "$(artefakter "$dbf")" = "$N_VOCAB,$N_FN,$N_TRIG" ] || fail "schema.sql har ikke henvisningsposter: $(artefakter "$dbf")"
 for r in $NYE_RETTER; do grep -qxF "$r" <<<"$(tr ' ' '\n' <<<"$facl_fresh")" || fail "frisk base giver ikke $r"; done
-! tr ' ' '\n' <<<"$facl_fresh" | grep -E '^(red_marker_post\(.*:(anon|service_role)|private\.relation_postmarkering_guard\(\):.*)$' | grep -q . \
-  || fail "frisk base giver writeren til anon/service_role eller vagtfunktionen til en klientrolle"
+! tr ' ' '\n' <<<"$facl_fresh" | grep -E '^(red_marker_post\(.*:(anon|service_role)|private\.(relation_postmarkering_guard|postmarkering_tjek|relation_postmarkering_udskudt)\(.*:.*)$' | grep -q . \
+  || fail "frisk base giver writeren til anon/service_role eller en af de private funktioner til en klientrolle"
 unit "$dbf" ""
 
 # 2) Prod-formet base; rollerne, funktionerne og triggeren findes ikke, og enheden er rød på den.

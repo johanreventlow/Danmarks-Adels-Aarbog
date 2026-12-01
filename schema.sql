@@ -7169,19 +7169,20 @@ REVOKE ALL ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) F
 GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) TO authenticated;
 
 -- Vagten for henvisnings- og fejlposter (#541). Begge roller går mellem RÅ person-rækker (ikke kanoniske), fordi en
--- markering gælder én bestemt post. Fyrer på enhver INSERT/UPDATE, hvor den nye række har en af de to roller, så også en
--- direkte skrivning og generisk fortryd (_version_upsert_row) rammes; at fjerne en markering er altid tilladt. Vagten ser
--- ikke kilden (citationen skrives efter relationen); at kilden er en udgave med begge rækkers koordinat, kontrollerer
--- red_marker_post. Fejl er 23514 med koden forrest i teksten (klienterne matcher på den):
---   POSTMARKERING_ROLLE      subjekt og objekt er to forskellige person-rækker
---   POSTMARKERING_DUBLET     højst én udgående henviser_til/fejlpost_af pr. række
---   POSTMARKERING_KAEDE      ingen kæde: objektet er ikke selv markeret, og subjektet er ikke mål for en markering
---   POSTMARKERING_KOMPONENT  henviser_til kræver samme samme_som-komponent (kanter med afklaret konklusion, begge
---                            retninger, uanset synlighed); fejlpost_af kræver det ikke
---   POSTMARKERING_KOORDINAT  begge rækker har en koordinat i samme udgave (public_person_source_coordinates)
--- Koordinaterne læses med kalderens øjne: redaktionen ser alle personer, andre kun offentlige, så en direkte skrivning
--- uden redaktørens uid afvises for en skjult person (fail-closed). Samtidighed: én transaktionslås for alle markeringer
--- (de er sjældne), så to samtidige skrivninger ikke begge kan bestå DUBLET- og KAEDE-tjekket.
+-- markering gælder én bestemt post. Reglerne er delt i to, så generisk fortryd (_version_upsert_row), der genskaber rækker
+-- i omvendt rækkefølge, kan genskabe en markering, før den samme_som-konklusion eller de koordinater, den hviler på, er
+-- tilbage (fx fortryd af red_slet_person):
+--   trg_postmarkering_vagt (BEFORE, straks; afhænger kun af markeringerne selv):
+--     POSTMARKERING_ROLLE      subjekt og objekt er to forskellige person-rækker
+--     POSTMARKERING_DUBLET     højst én udgående henviser_til/fejlpost_af pr. række
+--     POSTMARKERING_KAEDE      ingen kæde: objektet er ikke selv markeret, og subjektet er ikke mål for en markering
+--   trg_postmarkering_udskudt (CONSTRAINT TRIGGER, DEFERRABLE INITIALLY DEFERRED; private.postmarkering_tjek):
+--     POSTMARKERING_KOMPONENT  henviser_til kræver samme samme_som-komponent
+--     POSTMARKERING_KOORDINAT  begge rækker har en koordinat i samme udgave
+-- red_marker_post kalder private.postmarkering_tjek, før den skriver, så redaktøren får fejlen straks. Fejl er 23514 med
+-- koden forrest i teksten (klienterne matcher på den). Fyrer på enhver INSERT/UPDATE, hvor den nye række har en af de to
+-- roller, så også en direkte skrivning rammes; at fjerne en markering er altid tilladt. Samtidighed: én transaktionslås for
+-- alle markeringer (de er sjældne), så to samtidige skrivninger ikke begge kan bestå DUBLET- og KAEDE-tjekket.
 CREATE OR REPLACE FUNCTION private.relation_postmarkering_guard()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $postmarkering$
 BEGIN
@@ -7206,29 +7207,6 @@ BEGIN
     RAISE EXCEPTION 'POSTMARKERING_KAEDE: andre poster peger på person-række %, så den kan ikke selv markeres',
       NEW.subjekt_id USING ERRCODE = '23514';
   END IF;
-  -- Komponenten: samme_som-kanter med afklaret konklusion, begge retninger (som private.overview_mention_narratives,
-  -- men uden synlighedsfilter på stien: reglen må ikke afhænge af, hvem der skriver). Opslagene går gennem de delvise
-  -- samme_som-indeks.
-  IF NEW.rolle = 'henviser_til' AND NOT EXISTS (
-       WITH RECURSIVE reach(pid) AS (
-         SELECT NEW.subjekt_id
-         UNION
-         SELECT CASE WHEN r.subjekt_id = reach.pid THEN r.objekt_id ELSE r.subjekt_id END
-           FROM reach
-           JOIN public.relation r ON r.rolle = 'samme_som' AND r.subjekt_type = 'person' AND r.objekt_type = 'person'
-                                 AND (r.subjekt_id = reach.pid OR r.objekt_id = reach.pid)
-          WHERE EXISTS (SELECT 1 FROM public.conclusion c
-                         WHERE c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'))
-       SELECT 1 FROM reach WHERE reach.pid = NEW.objekt_id) THEN
-    RAISE EXCEPTION 'POSTMARKERING_KOMPONENT: henviser_til kræver, at person-række % og % er samme person (samme_som)',
-      NEW.subjekt_id, NEW.objekt_id USING ERRCODE = '23514';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.public_person_source_coordinates() k
-                  WHERE k.person_id IN (NEW.subjekt_id, NEW.objekt_id)
-                  GROUP BY k.source_id HAVING count(DISTINCT k.person_id) = 2) THEN
-    RAISE EXCEPTION 'POSTMARKERING_KOORDINAT: person-række % og % har ingen koordinat i samme udgave',
-      NEW.subjekt_id, NEW.objekt_id USING ERRCODE = '23514';
-  END IF;
   RETURN NEW;
 END
 $postmarkering$;
@@ -7241,15 +7219,72 @@ CREATE OR REPLACE TRIGGER trg_postmarkering_vagt BEFORE INSERT OR UPDATE ON publ
   WHEN (NEW.rolle IN ('henviser_til','fejlpost_af'))
   EXECUTE FUNCTION private.relation_postmarkering_guard();
 
+-- KOMPONENT og KOORDINAT for én markering (fælles for red_marker_post og den udskudte vagt):
+--   POSTMARKERING_KOMPONENT  (kun henviser_til) samme_som-kanter med afklaret konklusion, begge retninger (som
+--                            private.overview_mention_narratives, men uden synlighedsfilter på stien: reglen må ikke
+--                            afhænge af, hvem der skriver); opslagene går gennem de delvise samme_som-indeks
+--   POSTMARKERING_KOORDINAT  begge rækker har en koordinat i udgaven p_source_id, eller (NULL) i en og samme udgave
+--                            (public_person_source_coordinates)
+-- Koordinaterne læses med kalderens øjne: redaktionen ser alle personer, andre kun offentlige, så en direkte skrivning
+-- uden redaktørens uid afvises for en skjult person (fail-closed). Kun til de to DEFINER-funktioner; ingen klientret.
+CREATE OR REPLACE FUNCTION private.postmarkering_tjek(p_rolle text, p_fra bigint, p_til bigint, p_source_id bigint)
+RETURNS void LANGUAGE plpgsql SET search_path = public, pg_temp AS $postmarkering_tjek$
+BEGIN
+  IF p_rolle = 'henviser_til' AND NOT EXISTS (
+       WITH RECURSIVE reach(pid) AS (
+         SELECT p_fra
+         UNION
+         SELECT CASE WHEN r.subjekt_id = reach.pid THEN r.objekt_id ELSE r.subjekt_id END
+           FROM reach
+           JOIN public.relation r ON r.rolle = 'samme_som' AND r.subjekt_type = 'person' AND r.objekt_type = 'person'
+                                 AND (r.subjekt_id = reach.pid OR r.objekt_id = reach.pid)
+          WHERE EXISTS (SELECT 1 FROM public.conclusion c
+                         WHERE c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'))
+       SELECT 1 FROM reach WHERE reach.pid = p_til) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KOMPONENT: henviser_til kræver, at person-række % og % er samme person (samme_som)',
+      p_fra, p_til USING ERRCODE = '23514';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.public_person_source_coordinates() k
+                  WHERE k.person_id IN (p_fra, p_til) AND (p_source_id IS NULL OR k.source_id = p_source_id)
+                  GROUP BY k.source_id HAVING count(DISTINCT k.person_id) = 2) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KOORDINAT: person-række % og % har ingen koordinat i samme udgave (kilde %)',
+      p_fra, p_til, coalesce(p_source_id::text, 'enhver') USING ERRCODE = '23514';
+  END IF;
+END
+$postmarkering_tjek$;
+REVOKE ALL ON FUNCTION private.postmarkering_tjek(text,bigint,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Den udskudte vagt: læser markeringen igen ved transaktionens slutning (eller SET CONSTRAINTS … IMMEDIATE) og springer
+-- over, hvis rækken er væk eller ikke længere har en af de to roller.
+CREATE OR REPLACE FUNCTION private.relation_postmarkering_udskudt()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $postmarkering_udskudt$
+DECLARE v public.relation;
+BEGIN
+  SELECT * INTO v FROM public.relation r WHERE r.id = NEW.id;
+  IF NOT FOUND OR v.rolle NOT IN ('henviser_til','fejlpost_af') THEN RETURN NULL; END IF;
+  PERFORM private.postmarkering_tjek(v.rolle, v.subjekt_id, v.objekt_id, NULL);
+  RETURN NULL;
+END
+$postmarkering_udskudt$;
+REVOKE ALL ON FUNCTION private.relation_postmarkering_udskudt() FROM PUBLIC,anon,authenticated,service_role;
+
+-- En CONSTRAINT TRIGGER kan ikke CREATE OR REPLACE'es; DROP IF EXISTS + CREATE gør blokken idempotent.
+DROP TRIGGER IF EXISTS trg_postmarkering_udskudt ON public.relation;
+CREATE CONSTRAINT TRIGGER trg_postmarkering_udskudt AFTER INSERT OR UPDATE ON public.relation
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  WHEN (NEW.rolle IN ('henviser_til','fejlpost_af'))
+  EXECUTE FUNCTION private.relation_postmarkering_udskudt();
+
 -- Markér en post som henvisning eller fejlpost (#541): i ét ændringssæt relationen p_fra → p_til (rå person-rækker), én
 -- uforanderlig påstand (vaerdi_tekst = rollen), én afklaret konklusion og én citation (invariant 1).
 --   henviser_til  bogens udsagn: p_source_id er påkrævet og skal være en udgave, hvor begge rækker har koordinat;
 --                 p_citat er henvisningspostens ordlyd; kvalitet primær.
 --   fejlpost_af   redaktionens vurdering: p_source_id skal være NULL; p_citat er begrundelsen; kvalitet sekundær.
--- Citatet trimmes, og tomt er intet citat. Resten (DUBLET, KAEDE, KOMPONENT, fælles udgave) håndhæver
--- trg_postmarkering_vagt; et gentaget kald afvises derfor som DUBLET. Sletning går gennem red_slet_relation (evidensen i
--- FK-orden), fortrydelse gennem red_fortryd_change_set. Fejl: POSTMARKERING_ROLLE og POSTMARKERING_KOORDINAT (23514),
--- POSTMARKERING_KILDE (22023).
+-- Citatet trimmes, og tomt er intet citat. KOMPONENT og KOORDINAT tjekkes her, før skrivningen (private.postmarkering_tjek,
+-- som den udskudte vagt også bruger); DUBLET og KAEDE af trg_postmarkering_vagt, så et gentaget kald afvises som DUBLET.
+-- Sletning går gennem red_slet_relation (evidensen i FK-orden), fortrydelse gennem red_fortryd_change_set. Fejl:
+-- POSTMARKERING_ROLLE, _KOMPONENT og _KOORDINAT (23514), POSTMARKERING_KILDE (22023).
 CREATE OR REPLACE FUNCTION red_marker_post(p_fra bigint, p_til bigint, p_rolle text, p_source_id bigint, p_citat text)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $marker_post$
 DECLARE v_citat text := nullif(btrim(p_citat), ''); v_id bigint; v_ass bigint;
@@ -7264,12 +7299,7 @@ BEGIN
     RAISE EXCEPTION 'POSTMARKERING_KILDE: henviser_til kræver udgaven og postens ordlyd; fejlpost_af kræver en begrundelse og ingen udgave'
       USING ERRCODE = '22023';
   END IF;
-  IF p_rolle = 'henviser_til'
-     AND (SELECT count(DISTINCT k.person_id) FROM public_person_source_coordinates() k
-           WHERE k.source_id = p_source_id AND k.person_id IN (p_fra, p_til)) <> 2 THEN
-    RAISE EXCEPTION 'POSTMARKERING_KOORDINAT: person-række % og % har ikke begge en koordinat i kilde %', p_fra, p_til, p_source_id
-      USING ERRCODE = '23514';
-  END IF;
+  PERFORM private.postmarkering_tjek(p_rolle, p_fra, p_til, p_source_id);
 
   PERFORM begin_change_set('red_marker_post',
     format('Person-række %s %s person-række %s', p_fra,

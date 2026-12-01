@@ -1,7 +1,8 @@
 \set ON_ERROR_STOP on
 
--- Henvisnings- og fejlposter (#541): rollerne henviser_til og fejlpost_af, vagten trg_postmarkering_vagt og writeren
--- red_marker_post. Kør på en frisk base efter schema.sql og db-rls.sql (eller den fulde migrationssti). Alt rulles
+-- Henvisnings- og fejlposter (#541): rollerne henviser_til og fejlpost_af, vagterne trg_postmarkering_vagt (straks) og
+-- trg_postmarkering_udskudt (udskudt) og writeren red_marker_post. Den udskudte vagt fyres i testen med
+-- pg_temp.hp_udskudt() (SET CONSTRAINTS … IMMEDIATE og tilbage til DEFERRED), som den ellers ville ved COMMIT. Kør på en frisk base efter schema.sql og db-rls.sql (eller den fulde migrationssti). Alt rulles
 -- tilbage. Eksempeldata er opdigtede (navne, numre og citater). Koordinaterne er legacy-rækker i person_external_id,
 -- som public_person_source_coordinates() giver én koordinat pr. (person, kilde) for; en placement-kæde er ikke nødvendig.
 
@@ -30,6 +31,14 @@ BEGIN
 END
 $f$;
 
+-- Fyr den udskudte vagts ventende tjek nu (som ved COMMIT) og gør den udskudt igen.
+CREATE FUNCTION pg_temp.hp_udskudt() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  SET CONSTRAINTS public.trg_postmarkering_udskudt IMMEDIATE;
+  SET CONSTRAINTS public.trg_postmarkering_udskudt DEFERRED;
+END
+$f$;
+
 -- Kræv en bestemt SQLSTATE og (valgfrit) en tekst forrest i fejlen, når p_sql køres som p_kalder (NULL = som ejeren,
 -- uden uid: den direkte skrivevej uden om writeren).
 CREATE FUNCTION pg_temp.hp_afvist(p_kalder text, p_sql text, p_state text, p_kode text, p_hvad text)
@@ -43,6 +52,8 @@ BEGIN
     ELSE
       PERFORM pg_temp.hp_som(p_kalder, p_sql);
     END IF;
+    -- Også den udskudte vagt skal have sagt sit (som ved COMMIT); en afvisning skal komme straks eller her.
+    PERFORM pg_temp.hp_udskudt();
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
   END;
@@ -63,6 +74,7 @@ BEGIN
   cs := pg_temp.hp_som('redaktion', format('SELECT set_config(%L, public.red_marker_post(%s, %s, %L, %s, %L)::text, true)',
                                            'hp.id', p_fra, p_til, p_rolle, coalesce(p_source::text, 'NULL'), p_citat));
   id := nullif(current_setting('hp.id'), '')::bigint;
+  PERFORM pg_temp.hp_udskudt();  -- den udskudte vagt godtager markeringen
 END
 $f$;
 
@@ -270,7 +282,8 @@ BEGIN
   IF (SELECT count(*) FROM public.relation) <> v_n THEN RAISE EXCEPTION 'HENVISNINGSPOSTER_T6: en afvisning skrev en relation'; END IF;
 END $t6$;
 
--- ---------- 7. Den direkte skrivevej (uden om writeren) rammer samme vagt ----------
+-- ---------- 7. Den direkte skrivevej (uden om writeren) rammer samme regler ----------
+-- ROLLE, DUBLET og KAEDE straks (trg_postmarkering_vagt); KOMPONENT og KOORDINAT først, når den udskudte vagt fyrer.
 DO $t7$
 DECLARE h bigint := pg_temp.hp('H'); i bigint := pg_temp.hp('I'); v_r bigint; v_est bigint;
   ins text := 'INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (%L, %s, %L, %s, %L)';
@@ -288,8 +301,26 @@ BEGIN
     '23514', 'POSTMARKERING_KAEDE', 'direkte fejlpost_af B → E');
   PERFORM pg_temp.hp_afvist(NULL, format(ins, 'person', pg_temp.hp('A'), 'person', pg_temp.hp('E'), 'fejlpost_af'),
     '23514', 'POSTMARKERING_DUBLET', 'direkte fejlpost_af A → E');
+  -- KOMPONENT kommer ikke ved sætningen, men når den udskudte vagt fyrer.
+  BEGIN
+    EXECUTE format(ins || ' RETURNING id', 'person', h, 'person', i, 'henviser_til') INTO v_r;
+    IF v_r IS NULL THEN RAISE EXCEPTION 'HENVISNINGSPOSTER_T7: den direkte henviser_til H → I blev ikke skrevet'; END IF;
+    BEGIN
+      PERFORM pg_temp.hp_udskudt();
+      RAISE EXCEPTION 'HENVISNINGSPOSTER_T7: den udskudte vagt godtog henviser_til H → I';
+    EXCEPTION WHEN check_violation THEN
+      IF strpos(SQLERRM, 'POSTMARKERING_KOMPONENT') <> 1 THEN RAISE; END IF;
+    END;
+    RAISE EXCEPTION USING ERRCODE = 'P0004', MESSAGE = 'hp_rul_tilbage';
+  EXCEPTION WHEN assert_failure THEN NULL;  -- rul den direkte skrivning tilbage
+  END;
+  -- En markering, der er fjernet igen, før vagten fyrer, springes over.
+  EXECUTE format(ins || ' RETURNING id', 'person', h, 'person', pg_temp.hp('E'), 'fejlpost_af') INTO v_r;
+  DELETE FROM public.relation WHERE id = v_r;
+  PERFORM pg_temp.hp_udskudt();
   -- En gyldig direkte skrivning godtages; en UPDATE, der bryder reglerne, afvises.
   EXECUTE format(ins || ' RETURNING id', 'person', h, 'person', i, 'fejlpost_af') INTO v_r;
+  PERFORM pg_temp.hp_udskudt();
   PERFORM pg_temp.hp_afvist(NULL, format('UPDATE public.relation SET objekt_id = %s WHERE id = %s', h, v_r),
     '23514', 'POSTMARKERING_ROLLE', 'direkte UPDATE til H → H');
   PERFORM pg_temp.hp_afvist(NULL, format('UPDATE public.relation SET rolle = %L WHERE id = %s', 'henviser_til', v_r),
@@ -338,6 +369,35 @@ BEGIN
     RAISE EXCEPTION 'HENVISNINGSPOSTER_T8B: fortryd af sletningen gav % (før %)', pg_temp.hp_evidens(v_r), v_foer;
   END IF;
 END $t8b$;
+
+-- ---------- 8c. Almindelig personsletning (red_slet_person) og fortryd af den, for hver ende af en henviser_til ----------
+-- red_slet_person sletter evidensen før relationerne, så fortryd (omvendt rækkefølge) genskaber markeringen, før
+-- samme_som-kantens afklarede konklusion og koordinaterne er tilbage; den udskudte vagt skal først se dem ved slutningen.
+DO $t8c$
+DECLARE v_r bigint := pg_temp.hp('R_AB2'); v_foer jsonb := pg_temp.hp_evidens(pg_temp.hp('R_AB2')); v_cs bigint; k text;
+  v_alle_foer jsonb; v_alle jsonb;
+BEGIN
+  v_alle_foer := (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.relation r
+                   WHERE r.subjekt_id IN (pg_temp.hp('A'), pg_temp.hp('B')) OR r.objekt_id IN (pg_temp.hp('A'), pg_temp.hp('B')));
+  FOREACH k IN ARRAY ARRAY['B','A'] LOOP
+    v_cs := pg_temp.hp_som('redaktion', format('SELECT public.red_slet_person(%s)', pg_temp.hp(k)));
+    IF v_cs IS NULL OR EXISTS (SELECT 1 FROM public.person WHERE id = pg_temp.hp(k))
+       OR EXISTS (SELECT 1 FROM public.relation WHERE id = v_r) THEN
+      RAISE EXCEPTION 'HENVISNINGSPOSTER_T8C: red_slet_person(%) fjernede ikke personen og markeringen', k;
+    END IF;
+    PERFORM pg_temp.hp_udskudt();
+    PERFORM pg_temp.hp_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+    PERFORM pg_temp.hp_udskudt();  -- som ved COMMIT: KOMPONENT og KOORDINAT holder igen
+    IF pg_temp.hp_evidens(v_r) IS DISTINCT FROM v_foer THEN
+      RAISE EXCEPTION 'HENVISNINGSPOSTER_T8C: fortryd af red_slet_person(%) gav % (før %)', k, pg_temp.hp_evidens(v_r), v_foer;
+    END IF;
+    v_alle := (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.relation r
+                WHERE r.subjekt_id IN (pg_temp.hp('A'), pg_temp.hp('B')) OR r.objekt_id IN (pg_temp.hp('A'), pg_temp.hp('B')));
+    IF v_alle IS DISTINCT FROM v_alle_foer THEN
+      RAISE EXCEPTION 'HENVISNINGSPOSTER_T8C: A''s og B''s relationer er ikke som før efter fortryd af %', k;
+    END IF;
+  END LOOP;
+END $t8c$;
 
 -- ---------- 9. Personsletning af C fjerner C → D og dens evidens uden FK-fejl (Review Focus 2) ----------
 DO $t9$
