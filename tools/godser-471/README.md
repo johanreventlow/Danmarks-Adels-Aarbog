@@ -344,8 +344,10 @@ python3 -I tools/godser-471/fase2b.py --runbook tools/godser-471/plan_fase2b.jso
 - **Reglerne** (`positioner` og `vurder_a` i `fase2b.py`) har to lag:
   - *Positionen i overskriften* kan give forvalg:
     - »X (P)« giver X perioden P;
-    - »X med Y[, Z og W] (P)« giver hele gruppen P;
-    - »(alle P)« og »(begge P)« gælder leddene tilbage til forrige periode;
+    - »X med Y (P)« giver X og Y perioden P, forvalgt; »X med Y, Z og W (P)« giver hele gruppen P, men uden forvalg
+      (formen står ikke i designets liste);
+    - »(alle P)« og »(begge P)« giver leddene tilbage til forrige periode P uden forvalg (leddet med parentesen er
+      »X (P)«);
     - i »X og Y (P)« får Y P forvalgt, mens X får P som forslag uden forvalg;
     - en parentes med mere end en ren periode (»1744‑†, lagt under Frisenvold«) giver den forreste rene periode uden
       forvalg;
