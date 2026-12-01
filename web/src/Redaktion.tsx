@@ -22,7 +22,7 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, type Change } from './data/redaktionWrite';
+import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, type Change } from './data/redaktionWrite';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
@@ -111,6 +111,13 @@ const FELT_DEFS: [string, string][] = [
   ['daab', 'Dåb'], ['begravelse', 'Begravelse'], ['floruit', 'Floruit'], ['naturalisering', 'Naturalisation'],
   ['overhoved', 'Overhoved (linje/gren)'],
 ];
+// #558: sjældnere oplysninger, som kun vises, når personen har dem (ingen tomme kort for alle), og som kan tilføjes
+// via »+ Tilføj anden oplysning«. Dekoration kan forekomme flere gange (én orden pr. faktum) → MANGE_FELT.
+const EKSTRA_FELT_DEFS: [string, string][] = [
+  ['dekoration', 'Orden/dekoration'], ['tilnavn', 'Tilnavn'], ['adling', 'Adling'],
+  ['klosterindgang', 'Klosterindgang'], ['doedsaarsag', 'Dødsårsag'],
+];
+const MANGE_FELT = new Set(['dekoration']);
 // UI-entitetsnøgle → DB subjekt_type + primær-felt (til forslag via red_suggest). Eksplicit
 // map, så UI-nøgler ('org','arms') ikke lækker rå til basen, der bruger fulde navne.
 const ENTITY_DB: Record<string, { type: string; felt: string }> = {
@@ -1564,6 +1571,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         <div style={sectionHeader(22)}>Kerne-fakta · konklusion ← oplysninger</div>
         {!evidence && <div style={{ color: T.inkMuted, fontSize: 13.5 }}>Henter evidens…</div>}
         {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
+        {evidence && renderEkstraFelter(p.id, evidence)}
 
         <div style={sectionHeader(22)}>Hændelser · tidslinje fra prosaen</div>
         {haendelseNotice && <div style={{ ...annoBox, color: T.bordeaux, fontSize: 12.5, marginBottom: 8 }}>{haendelseNotice}</div>}
@@ -2152,6 +2160,55 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     </>;
   }
 
+  // #558: ekstra-felterne. Et felt vises, når personen har det, eller når redaktøren er ved at tilføje det (så
+  // formularen har et kort at stå i). For MANGE_FELT (dekoration) kan der tilføjes endnu en ved siden af de eksisterende.
+  function renderEkstraFelter(pid: string, evidence: PersonEvidence) {
+    const tom = (felt: string) => ({ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens);
+    const tilfoejer = (felt: string) => addingNyFelt?.pid === pid && addingNyFelt.felt === felt;
+    const mangler = EKSTRA_FELT_DEFS.filter(([felt]) => !(evidence.felter[felt]?.length) && !tilfoejer(felt));
+    const start = (felt: string, label: string) => {
+      setAddingNyFelt({ pid, felt });
+      setExpanded((s) => ({ ...s, [pid + ':-1:' + label]: true }));
+    };
+    return (
+      <>
+        {EKSTRA_FELT_DEFS.flatMap(([felt, label]) => {
+          const findes = evidence.felter[felt] ?? [];
+          const kort = findes.map((f) => renderFactCard(pid, label, f));
+          if (tilfoejer(felt) && (findes.length === 0 || MANGE_FELT.has(felt))) kort.push(renderFactCard(pid, label, tom(felt)));
+          return kort;
+        })}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: '4px 2px 0' }}>
+          {(mangler.length > 0 || EKSTRA_FELT_DEFS.some(([felt]) => MANGE_FELT.has(felt))) && (
+            <span style={{ fontSize: 12.5, color: T.inkMuted }}>+ Tilføj anden oplysning:</span>
+          )}
+          {mangler.map(([felt, label]) => (
+            <button key={felt} type="button" onClick={() => start(felt, label)}
+              style={{ border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, color: T.bordeaux, cursor: 'pointer' }}>{label}</button>
+          ))}
+          {EKSTRA_FELT_DEFS.filter(([felt]) => MANGE_FELT.has(felt) && (evidence.felter[felt]?.length ?? 0) > 0 && !tilfoejer(felt)).map(([felt, label]) => (
+            <button key={'ny:' + felt} type="button" onClick={() => start(felt, label)}
+              style={{ border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, color: T.bordeaux, cursor: 'pointer' }}>Endnu en {label.toLowerCase()}</button>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  // #558: tekst-dato-felter viser datoen ved siden af teksten (fx ordenens navn · tildelingsår).
+  // Funktionsdeklarationer (ikke const): de står efter komponentens return og skal være hoistede.
+  function visVaerdi(felt: string, o: Oplysning | undefined) {
+    return !o ? '' : (TEKST_DATO_FELT.has(felt) && o.dateRaw && o.vaerdiTekst ? `${o.vaerdi} · ${o.dateRaw}` : o.vaerdi);
+  }
+  function datoFelt(key: string, felt: string, fallback = '') {
+    return TEKST_DATO_FELT.has(felt) ? (
+      <input value={sc(key, fallback)} onChange={(e) => setSc(key, e.target.value)} placeholder="Dato, som kilden skriver den (fx 1801 (3. maj)) — valgfri" style={{ ...inp, marginTop: 7 }} />
+    ) : null;
+  }
+  function datoPayload(key: string, felt: string, fallback = '') {
+    return TEKST_DATO_FELT.has(felt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
+  }
+
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
     const konk = konklusionAf(f);
     const ek = pid + ':' + f.factId + ':' + label;
@@ -2167,7 +2224,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         <div onClick={() => setExpanded((s) => ({ ...s, [ek]: !s[ek] }))} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '12px 15px', cursor: 'pointer' }}>
           <span style={{ flex: 'none', width: 78, fontFamily: T.mono, fontSize: 10.5, textTransform: 'uppercase', color: T.inkMuted }}>{label}</span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, lineHeight: 1.1 }}>{konk?.vaerdi || '—'}</div>
+            <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, lineHeight: 1.1 }}>{visVaerdi(f.felt, konk) || '—'}</div>
             <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>⮡ {konk ? kildeAf(konk) : 'ingen oplysninger'}</div>
           </div>
           {f.uenig && <span style={{ fontFamily: T.mono, fontSize: 9, textTransform: 'uppercase', color: T.danger, background: T.dangerTint, borderRadius: 5, padding: '3px 7px' }}>uenige kilder</span>}
@@ -2181,13 +2238,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('add:' + f.factId + ':v')} onChange={(e) => setSc('add:' + f.factId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
+                {datoFelt('add:' + f.factId + ':d', f.felt)}
                 {binder
                   ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   <div onClick={() => {
                     if (!addKlar) return;
-                    void gemOplysning(addKey, { art: 'tilfoejOplysning', subjektType: 'person', subjektId: pid, factId: String(f.factId), felt: f.felt, vaerdi: sc('add:' + f.factId + ':v'), ...kildeTilAendring(kv(addKey)) },
+                    void gemOplysning(addKey, { art: 'tilfoejOplysning', subjektType: 'person', subjektId: pid, factId: String(f.factId), felt: f.felt, vaerdi: sc('add:' + f.factId + ':v'), ...kildeTilAendring(kv(addKey)), ...datoPayload('add:' + f.factId + ':d', f.felt) },
                       'Tilføj oplysning', () => setAddingFact((cur) => (cur === f.factId ? null : cur)));
                   }} aria-disabled={!addKlar} style={{ ...btnGreen, opacity: addKlar ? 1 : 0.45, cursor: addKlar ? 'pointer' : 'not-allowed' }}>Registrér oplysning</div>
                   <div onClick={() => setAddingFact(null)} style={btnGhost}>Annullér</div>
@@ -2202,13 +2260,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('ny:' + pid + ':' + f.felt + ':v')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':v', e.target.value)} placeholder="Værdi" style={inp} />
+                {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {binder
                   ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
+                  {/* MANGE_FELT (dekoration): altid et nyt faktum (red_opret_fakta) — red_upsert_fakta ville overskrive den viste orden. */}
                   <div onClick={() => {
                     if (!nyKlar) return;
-                    void gemOplysning(nyKey, { art: 'fakta', subjektType: 'person', subjektId: pid, felt: f.felt, vaerdi: sc('ny:' + pid + ':' + f.felt + ':v'), ...kildeTilAendring(kv(nyKey)) },
+                    void gemOplysning(nyKey, { art: MANGE_FELT.has(f.felt) ? 'opretFakta' : 'fakta', subjektType: 'person', subjektId: pid, felt: f.felt, vaerdi: sc('ny:' + pid + ':' + f.felt + ':v'), ...kildeTilAendring(kv(nyKey)), ...datoPayload('ny:' + pid + ':' + f.felt + ':d', f.felt) },
                       'Opret fakta', () => setAddingNyFelt((cur) => (cur?.pid === pid && cur.felt === f.felt ? null : cur)));
                   }} aria-disabled={!nyKlar} style={{ ...btnGreen, opacity: nyKlar ? 1 : 0.45, cursor: nyKlar ? 'pointer' : 'not-allowed' }}>Registrér oplysning</div>
                   <div onClick={() => setAddingNyFelt(null)} style={btnGhost}>Annullér</div>
@@ -2265,7 +2325,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600 }}>{o.vaerdi || '—'}</span>
+                <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600 }}>{visVaerdi(f.felt, o) || '—'}</span>
                 <span style={{ fontFamily: T.mono, fontSize: 9, textTransform: 'uppercase', color: o.erKonklusion ? T.success : T.inkMuted }}>{o.erKonklusion ? 'konklusion' : 'oplysning'}</span>
               </div>
               <div style={{ fontSize: 13, color: T.inkMuted, marginTop: 3 }}>§ {kildeAf(o)}</div>
@@ -2284,6 +2344,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <div role="group" aria-label="Redigér oplysning" style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
+            {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '')}
             {binder
               ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
@@ -2291,7 +2352,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
                 if (!edKlar) return;
-                void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)) },
+                void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)), ...datoPayload('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '') },
                   'Redigér', () => setEditingAssert((cur) => (cur === o.assertionId ? null : cur)));
               }} aria-disabled={!edKlar} style={{ ...btnGreen, opacity: edKlar ? 1 : 0.45, cursor: edKlar ? 'pointer' : 'not-allowed' }}>Gem ændring</div>
               <div onClick={() => setEditingAssert(null)} style={btnGhost}>Annullér</div>

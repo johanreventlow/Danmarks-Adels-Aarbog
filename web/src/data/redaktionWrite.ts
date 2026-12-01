@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -18,8 +18,26 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   navn: 'navn', foedenavn: 'fødenavn', foedt: 'fødsel', doed: 'død', titel: 'titel', // fødenavn: #401
   daab: 'dåb', begravelse: 'begravelse', floruit: 'floruit', naturalisering: 'naturalisering',
   overhoved: 'overhoved', // præsensliste-anker: 'II linje, 1. gren' (spec 2026-07-22 §4)
+  // #558: lå i prod fra importen (dekoration 131, dødsårsag 21, klosterindgang 8, tilnavn 5, adling 4 målt 1/12),
+  // men blev kasseret af evidens-læsningen, fordi de manglede her.
+  dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
 };
 export const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
+// #558: felter, hvis værdi er en tekst (fx ordenens navn), og som KAN have en dato ved siden af (hvornår ordenen blev
+// givet). Teksten går i vaerdi_tekst, datoen i date_raw — modsat DATE_FELT, hvor værdien selv er datoen.
+export const TEKST_DATO_FELT = new Set(['dekoration', 'doedsaarsag', 'klosterindgang', 'adling']);
+
+// Dato-argumenter for et tekst-dato-felt (payload.dateRaw). medGraenser: opret/tilføj-kaldene tager datogrænser, så
+// de afledes med samme læser som »Ret læsefejl« — ellers tæller datoen ikke med i fx »på denne dag« (#564).
+function tekstDatoArgs(c: Change, medGraenser: boolean): Record<string, unknown> {
+  if (!c.felt || !TEKST_DATO_FELT.has(c.felt)) return {};
+  const raw = typeof c.payload?.dateRaw === 'string' ? c.payload.dateRaw.trim() : '';
+  if (!raw) return {};
+  const d = normaliserOcrDato(raw);
+  return medGraenser && d.understood
+    ? { p_date_raw: raw, p_date_min: d.min, p_date_max: d.max, p_date_qualifier: d.qualifier }
+    : { p_date_raw: raw };
+}
 
 // Medie-metadata (Task 3): kanoniske engelske date_qualifier-værdier (schema.sql:826, MM-07) —
 // afviser alt andet i stedet for at lade en fri tekststreng ramme kolonnen ukontrolleret.
@@ -314,6 +332,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     if (aid == null) return null;
     const args: Record<string, unknown> = { p_assertion_id: aid, p_vaerdi: c.vaerdi };
     if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, tekstDatoArgs(c, false)); // red_edit_oplysning tager ingen grænser (#564)
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_edit_oplysning', args };
@@ -359,6 +378,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     if (fid == null) return null;
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
     if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_tilfoej_oplysning', args };
@@ -370,6 +390,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
     if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_opret_fakta', args };
@@ -383,6 +404,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
     if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_upsert_fakta', args };
