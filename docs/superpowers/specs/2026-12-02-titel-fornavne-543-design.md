@@ -11,14 +11,17 @@ mens overskriften viser det rensede navn. For ingifte er det løst af #539; for 
 
 ## Omfang (prod 2/12, afdøde)
 
-15 navnerækker / 13 personer (samme_som-grupper), født i slægten (ikke-teknisk linje på et gruppemedlem), valgt navn
-uden udgavekilde ≠ bogens påstand:
+Rådata: 15 navnerækker / 13 personer (samme_som-grupper), født i slægten (ikke-teknisk linje på et gruppemedlem), valgt
+navn uden udgavekilde ≠ bogens påstand. Efter review (2/12, sporet gennem koden) er **9 rækker reelt synlige**:
 
-- titel står i linjen: 824/1673, 826, 1642, 1649, 1650, 1657, 1658, 1663, 1681
-- #541 har allerede foldet titlen væk, men linjen viser bogens »Detlef de Reventlou« / »Conrad de Reventlow«, mens det
-  valgte er »Detlef« / »Conrad«: gruppen 178/298/1354 og 255/392/1198
-- stavning: 1353 (bogen »Sven«, valgt »Iven«)
-- tom bogtekst: 1770 (bogens påstand uden tekst)
+- titel står i linjen (1939): 1642, 1649, 1650, 1657, 1658, 1663, 1681
+- linjen viser bogens »Detlef de Reventlou« / »Conrad de Reventlow«, mens det valgte er »Detlef« / »Conrad« (2018-20):
+  298 (gruppe 178/298/1354) og 392 (gruppe 255/392/1198). 178's »Detlef lensgreve de Reventlou« er ikke dækket af
+  298 (`navnDaekker`), men står som dæmpet `ogsaaSom`-note (#541).
+
+Ikke berørt: 824/1673 og 826 skjules allerede (gruppens egen post 417/1310/409 dækker dem, `udenDaekkedeOmtaler` →
+`navnDaekker`); 1353 er rettet i data siden målingen (begge navnepåstande »Iven …« med kilde DAA 1939); 1770's bogpåstand
+er tom (»—«), så vist = valgt allerede i dag (»Fornavne: Hartvig«) — kun en test, der fastholder det.
 
 1657's rensede navn rummer stadig embedstitlen (»Geheimekonferensraad …«) — datarest, redaktøren retter selv; ikke
 visningens opgave.
@@ -45,18 +48,41 @@ visningens opgave.
 
 - Core bærer redaktørens valgte navn videre på navnelinjen for født i slægten (i dag smides `valgtVaerdi` væk i
   `medFornavne`, og core kender ikke `foedtISlaegten`; `visningForFoedtISlaegten` er stedet, der ved det).
-- Linjen viser det valgte navn + `bogensNavn` (eksisterende `bogensNavnTekst`). Tom bogtekst → ingen »skriver«-linje.
-- »Rummer slægtsnavnet« (builderens kald, kan rettes): det valgte navns sidste ord = bogtekstens sidste ord (normaliseret
-  som `sammeSlaegtsnavn`). Robust mod stavevarianter (»de Reventlou«/»Reventlow«, »Reventlow-Wittenberg«, »Rowland«),
-  fordi der sammenlignes med bogens egen tekst. Eksempler: 1642 → »Navn: Hildeborg Sophie Reventlow«; 298 →
-  »Fornavne: Detlef« + »DAA 2018-20 skriver: Detlef de Reventlou«; 1770 → »Fornavne: Hartvig« uden note.
-- `faktaTypeNavn` får besked om etiketten fra linjen (web `PersonFakta.tsx`, mobil `person/[id].tsx`).
-- Tests i core (editionFacts/faktaVisning) med opdigtede navne; web- og mobil-komponenttest for etiket + note.
+- **Nyt felt**, ikke genbrug af `fornavne`: fx `valgtNavn: { vaerdi; udgave; medSlaegtsnavn: boolean }` på
+  `UdgaveFaktaLinje`. Genbrug af `fornavne` ville give »(uden fødenavn)« i `udgaveNoteTekst` (`faktaVisning.ts:33`) og
+  tvunget »Fornavne« i `faktaTypeNavn`.
+- Logikken skal ligge **uden for** fødenavn-tjekket i `medFornavne` (`editionFacts.ts:340` returnerer, når der ikke er
+  fødenavn — det gælder næsten alle født i slægten). De 11 født i slægten med fødenavn fra #521 må ikke tage #537-vejen
+  i stedet; `visningForFoedtISlaegten` (`faktaVisning.ts:52`) fjerner i dag `fornavne`/`bogensNavn` og skal i stedet
+  bruge `valgtNavn`.
+- `valgtNavn` sættes kun for et entydigt, ikke-omstridt navn i en udgaves visning, aldrig for et `markeret` faktum
+  (#541) og ikke i visningen uden udgaver. Sammenlægningen i `linjerFor` (`editionFacts.ts:528-531`) skal bære feltet
+  som `fornavne`/`bogensNavn` i dag.
+- Linjen viser `valgtNavn.vaerdi` og under den bogens tekst (»DAA 1939 skriver: …«, som `bogensNavnTekst`).
+- **»Rummer slægtsnavnet«** (revideret efter review): valgt og bog ender på samme ord, **og** det ord er et slægtsord
+  (`input.slaegtsnavn`, som `slaegtsord` i `udenDaekkedeOmtaler`) **eller** står i bogteksten efter en adelstitel
+  (`erAdelsTitel`) eller partikel (`PARTIKLER`). Rent »samme sidste ord« fejler for rene fornavne, hvor redaktøren kun
+  rettede noget foran (kaldenavn fjernet, stavning rettet), og for fornavne som »Rowland«. Alle 9 reelle rækker:
+  1939-rækkerne → »Navn: Hildeborg Sophie Reventlow« osv.; 298 → »Fornavne: Detlef« + »DAA 2018-20 skriver: Detlef de
+  Reventlou«; 392 tilsvarende.
+- `faktaTypeNavn` får etiketten fra linjen (web `PersonFakta.tsx:62`, mobil `person/[id].tsx:463`). »Kun i …« og
+  visningen uden udgaver er uændrede.
+- Tests: core (editionFacts/faktaVisning) med opdigtede navne, inkl. negativtilfældene ovenfor, markeret faktum, tom
+  bogtekst og født i slægten med #521-fødenavn; web-komponenttest for etiket + note. Mobilens faktavisning står inline
+  uden komponenttest → dækkes af core-test + `tsc` (ingen udtrækning i denne leverance).
+
+### Accepteret konsekvens
+
+- 298's række under 2018-20 får op til fire tekster: »Fornavne: Detlef«, »DAA 2018-20 skriver: Detlef de Reventlou«,
+  #541's dæmpede »… nævner ham også som III-104: Detlef lensgreve de Reventlou« og en anden udgaves »DAA 1939 skriver: …«.
+- Etiketten kan skifte mellem udgaverne for samme person (»Navn« under 1939, »Fornavne« under 2018-20, når 2018-20's
+  tekst er rene fornavne).
+- Kendt rest: skriver en anden udgave præcis det viste valgte navn, ligner »… skriver: X« en uenighed mellem ens tekster
+  (samme problem, #537 løste med »(uden fødenavn)«). Ingen af de 9 rækker rammer det i dag.
 
 ## Overladt til builderen
 
-Feltnavne, præcis placering af logikken mellem `medFornavne` og `visningForFoedtISlaegten`, og hvordan omstridte eller
-ikke-entydige navne holdes udenfor (som i dag: kun entydigt, ikke-omstridt navn).
+Feltnavne og præcis placering af logikken mellem `medFornavne` og `visningForFoedtISlaegten`.
 
 ## Opfølgning (ikke her)
 
