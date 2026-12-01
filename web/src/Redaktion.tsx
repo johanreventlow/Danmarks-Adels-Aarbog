@@ -15,7 +15,7 @@ import {
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
-  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
+  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
@@ -78,23 +78,27 @@ const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen. »Narrativer«
 // er ude af menuen (rå bogtekst-rækker uden navn; teksterne redigeres på deres subjekt, #557), men
 // nøglen bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
-const ENTITIES: { key: string; label: string; icon: string; iMenu?: false }[] = [
-  { key: 'person', label: 'Personer', icon: '☗' },
-  { key: 'family', label: 'Familier', icon: '⚭' },
-  { key: 'slaegt', label: 'Slægten', icon: '⚘' },
-  { key: 'narrative', label: 'Narrativer', icon: '¶', iMenu: false },
-  { key: 'estate', label: 'Godser', icon: '⌂' },
-  { key: 'majorat', label: 'Majorater', icon: '⚜' },
-  { key: 'org', label: 'Organisationer', icon: '◈' },
-  { key: 'source', label: 'Kilder', icon: '§' },
-  { key: 'arms', label: 'Våben', icon: '⛨' },
-  { key: 'media', label: 'Medier', icon: '▦' },
-  { key: 'feed', label: 'Feed-styring', icon: '⚑' },
-  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄' },
-  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠' },
-  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕' },
+// Menuen grupperes efter redaktørens opgave (#552): Indhold (det man retter), Arbejdskøer (tvivl
+// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen her er menuens rækkefølge.
+type MenuGruppe = 'Indhold' | 'Arbejdskøer' | 'Styring';
+const MENU_GRUPPER: MenuGruppe[] = ['Indhold', 'Arbejdskøer', 'Styring'];
+const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; iMenu?: false }[] = [
+  { key: 'person', label: 'Personer', icon: '☗', gruppe: 'Indhold' },
+  { key: 'family', label: 'Familier', icon: '⚭', gruppe: 'Indhold' },
+  { key: 'slaegt', label: 'Slægten', icon: '⚘', gruppe: 'Indhold' },
+  { key: 'narrative', label: 'Narrativer', icon: '¶', gruppe: 'Indhold', iMenu: false },
+  { key: 'estate', label: 'Godser', icon: '⌂', gruppe: 'Indhold' },
+  { key: 'majorat', label: 'Majorater', icon: '⚜', gruppe: 'Indhold' },
+  { key: 'org', label: 'Organisationer', icon: '◈', gruppe: 'Indhold' },
+  { key: 'arms', label: 'Våben', icon: '⛨', gruppe: 'Indhold' },
+  { key: 'source', label: 'Kilder', icon: '§', gruppe: 'Indhold' },
+  { key: 'media', label: 'Medier', icon: '▦', gruppe: 'Indhold' },
+  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠', gruppe: 'Arbejdskøer' },
+  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕', gruppe: 'Arbejdskøer' },
+  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄', gruppe: 'Arbejdskøer' },
+  { key: 'feed', label: 'Feed-styring', icon: '⚑', gruppe: 'Styring' },
   // Review 37 P11: fortrydelige sletninger, også efter genindlæsning.
-  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺' },
+  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺', gruppe: 'Styring' },
 ];
 const FELT_DEFS: [string, string][] = [
   ['navn', 'Navn'], ['foedenavn', 'Fødenavn'], ['foedt', 'Født'], ['doed', 'Død'], ['titel', 'Titel/rang'],
@@ -348,6 +352,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [writeView, setWriteView] = useState<{ title: string; lines: string[]; error: string; done: boolean; dryRun: boolean; direkte: boolean } | null>(null);
 
   const role = session?.role;
+  // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
+  // har afgjort en konflikt. En fejl viser intet tal (aldrig »0«, som ville ligne en tom kø).
+  const [konfliktAntal, setKonfliktAntal] = useState<number | null>(null);
+  useEffect(() => {
+    if (role !== 'redaktion') { setKonfliktAntal(null); return; }
+    let alive = true;
+    fetchForaeldreKonfliktAntal().then((n) => { if (alive) setKonfliktAntal(n); }).catch(() => { if (alive) setKonfliktAntal(null); });
+    return () => { alive = false; };
+  }, [role, entity]);
   const sc = (k: string, fb = '') => (scratch[k] !== undefined ? scratch[k] : fb);
   const setSc = (k: string, v: string) => setScratch((s) => ({ ...s, [k]: v }));
   const refreshMediaBibliotek = useCallback(() => {
@@ -1069,17 +1082,26 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function renderSidebar() {
     return (
       <div data-scroll style={{ flex: 'none', width: 226, borderRight: `1px solid ${T.line}`, background: T.surfaceGround, overflowY: 'auto', padding: '14px 12px' }}>
-        <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>Entiteter</div>
-        {ENTITIES.filter((e) => e.iMenu !== false).map((e) => {
-          const active = e.key === entity;
-          return (
-            <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
-              <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
-              <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
-              <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '')}</span>
-            </div>
-          );
-        })}
+        {MENU_GRUPPER.map((gruppe, gi) => (
+          <nav key={gruppe} aria-label={gruppe} style={{ marginTop: gi === 0 ? 0 : 14 }}>
+            <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>{gruppe}</div>
+            {ENTITIES.filter((e) => e.gruppe === gruppe && e.iMenu !== false).map((e) => {
+              const active = e.key === entity;
+              // Arbejdskøer viser antal ventende som et markeret tal; indholdspunkter viser antal poster.
+              const koeAntal = e.key === 'foraeldre-konflikter' ? konfliktAntal : null;
+              const antal = e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '');
+              return (
+                <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
+                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
+                  {koeAntal != null && koeAntal > 0
+                    ? <span aria-label={`${koeAntal} venter`} style={{ fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 9, padding: '1px 7px' }}>{koeAntal}</span>
+                    : <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{antal}</span>}
+                </div>
+              );
+            })}
+          </nav>
+        ))}
         {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} />}
       </div>
     );

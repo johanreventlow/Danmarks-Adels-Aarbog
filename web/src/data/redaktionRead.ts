@@ -294,6 +294,13 @@ export async function fetchBarnFamilie(personId: string): Promise<BarnFamilie | 
 
 export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null };
 
+// Antal til menuens arbejdskø-tal (#552): kun en optælling (head), ingen rækker eller navne.
+export async function fetchForaeldreKonfliktAntal(): Promise<number> {
+  const { count, error } = await supabase.from('red_foraeldre_konflikt').select('person_id', { count: 'exact', head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
   // Kast fejl frem for tavst [] (review 30): dette er discovery-fladen — en brudt view/RLS må
   // IKKE maskeres som "ingen konflikter".
