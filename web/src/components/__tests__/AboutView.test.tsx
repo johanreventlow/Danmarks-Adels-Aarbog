@@ -108,5 +108,7 @@ describe('indledningens hjælpere', () => {
     expect(indledningHarMere('Kun ét afsnit.')).toBe(false);
     expect(indledningHarMere('## Indledning\nFørste afsnit.')).toBe(true);
     expect(indledningHarMere('Første.\n\nAndet.')).toBe(true);
+    // Slægtsindledningens navneblok (»# von REVENTLOW«) er overskrifter; uddraget er prosaen, resten kan foldes ud.
+    expect(indledningHarMere('# von REVENTLOW\n\nHolstensk uradel.')).toBe(true);
   });
 });

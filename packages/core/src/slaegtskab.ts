@@ -5,7 +5,7 @@
 // web re-eksporterer fra den gamle sti.
 import { compareDanish } from './collation';
 import { foldToken } from './navnevarianter';
-import { computeRelationship, slaegtskabTilMig, type RelationLine } from './relationship';
+import { computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
 import type { Koen, Konfidens, Model } from './types';
 
@@ -118,14 +118,16 @@ export function slaegtskabsKontekst(model: Model, meId: string | null, focusId: 
   const blod = computeRelationship(model, meId, focusId);
   if (blod.found && blod.lines.length) return { art: 'blod', ...forbindelse(blod.lines, model.byId[focusId].koen) };
 
-  // Gift med en af mine blodslægtninge: den nærmeste (mindst d1+d2) vinder; ordet bruger ægtefællens køn.
+  // Gift med en af mine blodslægtninge: den nærmeste vinder efter finderens regel (afstand, balance, stærkeste led;
+  // #356); ved helt lige vinder det første ægteskab. Ordet bruger ægtefællens køn, navnet ægtefællens egen side
+  // (model.byId), ikke ægteskabspostens navn.
   let bedst: { id: string; navn: string; lines: RelationLine[] } | null = null;
   for (const s of model.indexes.spousesBy[focusId] ?? []) {
-    if (!s.id || s.id === focusId || !model.byId[s.id]) continue;
-    const r = computeRelationship(model, meId, s.id);
+    const person = s.id && s.id !== focusId ? model.byId[s.id] : undefined;
+    if (!person) continue;
+    const r = computeRelationship(model, meId, person.id);
     if (!r.found || !r.lines.length) continue;
-    const afst = r.lines[0].d1 + r.lines[0].d2;
-    if (!bedst || afst < bedst.lines[0].d1 + bedst.lines[0].d2) bedst = { id: s.id, navn: s.name, lines: r.lines };
+    if (!bedst || naermereLinje(r.lines[0], bedst.lines[0]) < 0) bedst = { id: person.id, navn: person.name, lines: r.lines };
   }
   if (bedst) {
     return { art: 'gift', aegtefaelleId: bedst.id, aegtefaelleNavn: bedst.navn, ...forbindelse(bedst.lines, model.byId[bedst.id].koen) };

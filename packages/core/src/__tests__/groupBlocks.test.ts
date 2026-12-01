@@ -1,4 +1,4 @@
-import { parseNarrativ, groupBlocks } from '../mentions';
+import { parseNarrativ, groupBlocks, uddragsIndeks } from '../mentions';
 
 const blocks = (tekst: string) => groupBlocks(parseNarrativ(tekst));
 
@@ -22,6 +22,20 @@ describe('groupBlocks', () => {
   it('### bliver level 3', () => {
     expect(blocks('### Under-overskrift')).toEqual([
       { kind: 'heading', level: 3, text: 'Under-overskrift' },
+    ]);
+  });
+
+  it('# bliver level 1 — slægtsindledningens navneblok viste ellers rå »#« (#444 §6)', () => {
+    expect(blocks('# von REVENTLOW\n# von WALSTORP (†)\n\nHolstensk uradel.')).toEqual([
+      { kind: 'heading', level: 1, text: 'von REVENTLOW' },
+      { kind: 'heading', level: 1, text: 'von WALSTORP (†)' },
+      { kind: 'paragraph', segs: [{ kind: 'text', text: 'Holstensk uradel.' }] },
+    ]);
+  });
+
+  it('#### er IKKE en overskrift', () => {
+    expect(blocks('#### fire')).toEqual([
+      { kind: 'paragraph', segs: [{ kind: 'text', text: '#### fire' }] },
     ]);
   });
 
@@ -88,5 +102,25 @@ describe('groupBlocks', () => {
         { kind: 'text', text: ' her.' },
       ] },
     ]);
+  });
+});
+
+describe('uddragsIndeks — uddragets afsnit (slægtssidens »Læs hele indledningen«)', () => {
+  it('springer navneblok, forfatterlinje og løs titel over til første afsnit med en hel sætning', () => {
+    const b = blocks('# von REVENTLOW\n\naf Ny Forfatter\n\nvon Reventlow\n\n## Oprindelse\nSlægten kom fra syd. Mere.\n\nNæste.');
+    expect(b[uddragsIndeks(b)]).toEqual({ kind: 'paragraph', segs: [{ kind: 'text', text: 'Slægten kom fra syd. Mere.' }] });
+  });
+
+  it('uden noget afsnit med en sætning: første afsnit', () => {
+    expect(uddragsIndeks(blocks('## Titel\nkort linje\n\nanden linje'))).toBe(1);
+  });
+
+  it('uden afsnit: første blok; tom tekst: -1', () => {
+    expect(uddragsIndeks(blocks('## Kun overskrift'))).toBe(0);
+    expect(uddragsIndeks(blocks(''))).toBe(-1);
+  });
+
+  it('en sætning, der slutter efter en personhenvisning, tæller', () => {
+    expect(uddragsIndeks(blocks('af X\n\nGift med [[person:7|Anna]].'))).toBe(1);
   });
 });

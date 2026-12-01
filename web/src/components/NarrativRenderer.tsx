@@ -5,7 +5,7 @@
 // bliver egne billed-blokke (klikbare til en lokal lightbox, planens §7.1e — navigerer KUN blandt
 // DENNE narrativs egne billeder, ikke subjektets fulde galleri); øvrige typer inaktiv tekst.
 import { useEffect, useMemo, useState } from 'react';
-import { parseNarrativ, groupBlocks, type Block, type Segment } from '@daa/core';
+import { parseNarrativ, groupBlocks, uddragsIndeks, type Block, type Segment } from '@daa/core';
 import { fetchMediaByIds, mediaCaption, type EmbeddedMedia } from '../data/media';
 import { Lightbox, type LightboxItem } from './Lightbox';
 import { Link } from '../Link';
@@ -49,8 +49,8 @@ export function NarrativRenderer(props: {
   const blocks = useMemo(() => {
     const alle = groupBlocks(parseNarrativ(tekst));
     if (!kunFoersteAfsnit) return alle;
-    const foerste = alle.find((b) => b.kind === 'paragraph');
-    return foerste ? [foerste] : alle.slice(0, 1);
+    const i = uddragsIndeks(alle);
+    return i >= 0 ? [alle[i]] : [];
   }, [tekst, kunFoersteAfsnit]);
   const mediaIds = useMemo(
     () => [...new Set(blocks.filter((b): b is Extract<Block, { kind: 'media' }> => b.kind === 'media').map((b) => b.maalId))],
