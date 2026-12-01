@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01 — Samme person to gange i én udgave: hver oplysning står nu én gang
+
+Bogen har nogle gange samme person i to poster i samme udgave: en henvisning (»Detlef lensgreve de Reventlou, se IV.«), en
+kort omtale i 1939's nedstigningsoversigt eller, i 1939, et barn opført to gange. Personsiden viste så hver oplysning to
+gange. Nu markeres henvisninger og bogens fejlposter som data (med kilde), og oversigtsomtaler udledes. Det, hovedopslaget
+siger, vises ikke igen; det, det ikke siger, står som en dæmpet note med side eller postnummer (»DAA 1939 nævner hende også
+på s. 76: 1750 (formentlig fejl i bogen)«). Gottschalk (I-29/II-1) er koblet sammen og har fået sine forældre. Et barn, som
+1939 har to gange, står i træet med det røde mærke »Formentlig fejl i DAA 1939«. Web og mobil (#563, #541; prod §69).
+
 ## 2026-12-01 — 1939's datoer kan bruges som datoer
 
 1939-importen gemte kun bogens tekst for de fleste datoer (»17 Nov. 1773«) og læste dem aldrig som datoer. Derfor kom

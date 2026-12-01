@@ -87,7 +87,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
       <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.15 }}>{rel.person.name}</span>
       {(ekstra || rel.person.years) && <span style={aarStil}>{[ekstra, rel.person.years].filter(Boolean).join(' · ')}</span>}
       {rel.konf && <span style={{ ...etiketStil, color: T.danger }}>{rel.konf}</span>}
-      {kunI && <span title={kunI.forklaring} style={{ ...etiketStil, color: T.goldInk }}>{kunI.maerke}</span>}
+      {kunI && <span title={kunI.forklaring} style={{ ...etiketStil, color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
     </Link>
     );
   };

@@ -10,8 +10,8 @@ import {
   boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggLinjeAdelsnavne, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
-  type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
+  byggLinjeAdelsnavne, byggPostMarkeringer, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
+  type RawPostMarkering, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
   buildHaendelserBy,
@@ -302,6 +302,7 @@ export async function loadFromSupabase(opts?: {
     schemeMappings,
     arms,
     sameAsEdges,
+    postRows,
   ] = await Promise.all([
       // Alle tabel-læsninger her sorteres på en ENTYDIG nøgle (PK / alle PK-kolonner): getAll
       // offset-paginerer, og uden fast rækkefølge kan rækker springes over/gentages mellem sider.
@@ -378,6 +379,10 @@ export async function loadFromSupabase(opts?: {
       // samme_som-kanter (relation + afklaret konklusion) i bidder med genforsøg; en fejl afviser hele load'en
       // (review 37 Y2, spejl af web). Redaktionen (collapse:false) henter dem slet ikke.
       opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(sb),
+      // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter, som web. Hentes også
+      // i redaktionens rå id-rum (collapse:false); tolerant — fejler opslaget, vises personerne uden markeringer.
+      getAll<RawPostMarkering>(() => sb.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
+        .catch((e) => { console.warn('[loadFromSupabase] postmarkeringer utilgængelige — ingen foldning:', e); return [] as RawPostMarkering[]; }),
       // place+fact (den tunge geo-kæde) er UDSKUDT (review 27 P3): de hentes først af loadGeo()
       // nedenfor, ved første kort-brug, ikke ved cold-start. Se loadGeo-closuren for de faktiske
       // queries (uændrede) + degradering.
@@ -545,7 +550,7 @@ export async function loadFromSupabase(opts?: {
     canonicalIdById: collapsed.canonicalIdById,
     mergedFrom: collapsed.mergedFrom,
     // Linjernes adelsnavn + slægtsrodens navn til bogens formelle navneform (plan 2026-11-26), lagt på modellen som web.
-    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage) },
+    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage), postMarkeringer: byggPostMarkeringer(postRows) },
     geo,
     loadGeo,
     loadBios,

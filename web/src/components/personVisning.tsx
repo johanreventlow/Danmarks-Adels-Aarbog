@@ -39,8 +39,14 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   // En chip fra en ukendt udgave (fx »label:…« uden udgaveoplysninger) filtrerer intet: alt vises som i dag.
   const valgtUdgave = aktivChip && udgaver.some((u) => u.sourceId === aktivChip.sourceId) ? aktivChip.sourceId : null;
   // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
-  const faktaVisning = faktaInput ? byggUdgaveFakta({ ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null }, valgtUdgave) : null;
+  // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
   const p = model.byId[focusId] ?? null;
+  const faktaVisning = faktaInput
+    ? byggUdgaveFakta({
+      ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
+      postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: p?.koen ?? null,
+    }, valgtUdgave)
+    : null;
   const parents = p ? parentsOf(model, focusId) : [];
   const spouses = p ? (model.indexes.spousesBy[focusId] ?? []) : [];
   const children = p ? childrenOf(model, focusId) : [];
