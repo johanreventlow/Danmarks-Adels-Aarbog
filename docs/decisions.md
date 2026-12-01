@@ -10,7 +10,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 **Baggrund:** Beslutningspunktet efter trin 6 har stået åbent siden 2026-11-22 (stop, 7a eller forelæg foreningen).
 DAA 2018-20-særtrykket rummer ud over Reventlow to beslægtede, uddøde slægter: von Walstorp (bogens linje VI, den
-holstenske, s. 370-380, og VII, den danske, s. 381-382) og von Muggele (VIII, s. 383-384), i alt 66 nummererede
+holstenske, s. 370-380, og VII, den danske, s. 381-382) og von Muggele (VIII, s. 383-384), i alt 68 nummererede
 poster. Alle personer er døde (senest 1671), så invariant 8 og B10's juristdel berøres ikke. Ingen af dem findes i
 prod; prods 2018-20-rendition dækker kun s. 93-247. Reventlows nuværende data er ikke kommet fra én import, men fra
 kæden (trin 1-6) plus flere senere runder med eget værktøj (godser #471, datoer #409, hændelser #130, billeder,
