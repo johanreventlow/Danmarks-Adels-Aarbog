@@ -3178,6 +3178,7 @@ DECLARE
     'public.red_ret_ocr_felt(bigint,text,text,text,text,jsonb,text,text)'::regprocedure,
     'public.red_ret_forslag(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'::regprocedure,
+    'public.red_ret_datolaesning(bigint,jsonb,jsonb)'::regprocedure,
     'public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)'::regprocedure,
     'public.red_revalider_person_narrative_record(bigint,bigint,text,text)'::regprocedure,
     'public.red_reverse_1939_v50_reimport(uuid,uuid)'::regprocedure,
@@ -14173,3 +14174,45 @@ BEGIN
   RAISE NOTICE 'OK: publiceringsgate-opslag — placement-viewene = DISTINCT ON-referencen (EXCEPT ALL begge veje), security_invoker';
 END $verify_publiceringsgate_opslag$;
 -- END-VERIFY publiceringsgate-opslag
+-- BEGIN-VERIFY dato-409
+-- #409: red_ret_datolaesning findes som SECURITY DEFINER med fast search_path og kan kun kaldes af authenticated;
+-- journalens CHECK tillader datolaesning-v1; og hver datolaesning-v1-række er indre sammenhængende: ingen fortolkning,
+-- foer og efter har præcis nøglerne date_raw/date_min/date_max/date_qualifier/date_certainty, samme date_raw (sat) og
+-- afviger kun i de fire datokolonner. Rækkerne sammenlignes aldrig med påstandens nuværende
+-- værdi, så en senere rettelse eller fortrydelse ikke gør enheden rød.
+DO $verify_dato_409$
+DECLARE f text := 'public.red_ret_datolaesning(bigint,jsonb,jsonb)'; v_daarlige bigint;
+BEGIN
+  IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: dato-409: % mangler',f; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid=to_regprocedure(f))
+     OR NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proconfig) c
+                     WHERE p.oid=to_regprocedure(f) AND c='search_path=pg_catalog, public, private') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: dato-409: % skal være SECURITY DEFINER med search_path=pg_catalog, public, private',f;
+  END IF;
+  IF has_function_privilege('anon',f,'EXECUTE') OR NOT has_function_privilege('authenticated',f,'EXECUTE')
+     OR has_function_privilege('service_role',f,'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: dato-409: % skal kun kunne kaldes af authenticated',f;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint c
+                  WHERE c.conrelid='public.paastand_korrektion'::regclass AND c.conname='paastand_korrektion_grund_check'
+                    AND pg_get_constraintdef(c.oid) LIKE '%''datolaesning-v1''%') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: dato-409: paastand_korrektion_grund_check tillader ikke datolaesning-v1';
+  END IF;
+  SELECT count(*) INTO v_daarlige FROM public.paastand_korrektion k
+   WHERE k.grund='datolaesning-v1'
+     AND (k.interpretation_id IS NOT NULL
+          OR NOT (k.foer ?& ARRAY['date_raw','date_min','date_max','date_qualifier','date_certainty'])
+          OR NOT (k.efter ?& ARRAY['date_raw','date_min','date_max','date_qualifier','date_certainty'])
+          OR (SELECT count(*) FROM jsonb_object_keys(k.foer))<>5
+          OR (SELECT count(*) FROM jsonb_object_keys(k.efter))<>5
+          OR jsonb_typeof(k.foer->'date_raw') IS DISTINCT FROM 'string'
+          OR (k.foer->'date_raw') IS DISTINCT FROM (k.efter->'date_raw')
+          OR (k.foer - ARRAY['date_min','date_max','date_qualifier','date_certainty'])
+               IS DISTINCT FROM (k.efter - ARRAY['date_min','date_max','date_qualifier','date_certainty']));
+  IF v_daarlige>0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: dato-409: % datolaesning-v1-rækker har en fortolkning, andre nøgler end de fem eller foer/efter, der afviger uden for de fire datokolonner',
+      v_daarlige;
+  END IF;
+  RAISE NOTICE 'OK: dato-409 — red_ret_datolaesning kun authenticated (definer, search_path), CHECK med datolaesning-v1, journalen indre sammenhængende';
+END $verify_dato_409$;
+-- END-VERIFY dato-409
