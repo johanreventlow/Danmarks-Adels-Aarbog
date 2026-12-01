@@ -74,7 +74,10 @@ def klassificer(gemt: dict, ny: dict) -> str:
 
 
 _DASH = r"[-–—]"
-_MAANED = r"[A-Za-zæøåÆØÅ]{3,}\.?"
+# Måneder som 1939 skriver dem (forkortet, med/uden punktum, store/små bogstaver): Jan., Febr., Mar./Marts, April, Maj, Juni,
+# Juli, Aug., Sept., Okt., Nov., Dec./Decbr.
+_MAANED = (r"(?i:jan(?:uar)?|febr?(?:uar)?|mar(?:ts?)?|apr(?:il)?|maj|juni?|juli?|aug(?:ust)?|sept?(?:ember)?|okt(?:ober)?"
+           r"|nov(?:ember)?|dec(?:br?|ember)?)\.?")
 # Dagsinterval: »12-13 Jan. 1732«, »12.-13. Jan. 1732«.
 _RE_DAGSINTERVAL = re.compile(rf"\b\d{{1,2}}\.?\s*{_DASH}\s*\d{{1,2}}\.?\s*{_MAANED}\s*\d{{3,4}}")
 # Forkortet årsspænd: »1718-19«, »1472—73« (andet led kun to cifre, ikke del af et længere tal).
