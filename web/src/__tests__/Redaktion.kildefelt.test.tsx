@@ -292,18 +292,29 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     return gruppe('Forældre ukendt');
   };
 
+  test('en bundet markering forudfylder bog, side og noten, men ikke bogens ord (markeringen er redaktørens egen citation)', async () => {
+    // fetchForaeldreUkendtMarkering oversætter citationens source_id/side_trykt/citat_tekst til disse felter.
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kildeSideTrykt: '55', kilde: 'nr. 5' }));
+    const g = await fu();
+    expect(bog(g).value).toBe(String(BOG));
+    expect(side(g).value).toBe('55');
+    expect(note(g).value).toBe('nr. 5');
+    expect((within(g).getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
+    expect((within(g).getByLabelText('Min vurdering, med henvisning til bogen') as HTMLInputElement).checked).toBe(false);
+  });
+
   test('genmarkering forudfylder bog og side fra markeringen, men ikke bogens ord', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kilde: 'nr. 5' }));
     const g = await fu();
     expect(bog(g).value).toBe(String(BOG));
     expect(side(g).value).toBe('97');
-    expect(note(g).value).toBe('');
+    expect(note(g).value).toBe('nr. 5');
     expect((within(g).getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
     expect(within(g).getByText('Opdatér').getAttribute('aria-disabled')).toBe('true');
     bogensOrd(g);
     fireEvent.click(within(g).getByText('Opdatér'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    expect(sendt()).toMatchObject({ art: 'markerForaeldreUkendt', kildeSourceId: BOG, kildeSideTrykt: '97', kildeBogensOrd: true });
+    expect(sendt()).toMatchObject({ art: 'markerForaeldreUkendt', kildeSourceId: BOG, kildeSideTrykt: '97', kildeBogensOrd: true, kildeFritekst: 'nr. 5' });
   });
 
   test('en fritekst-markering forudfylder noten', async () => {

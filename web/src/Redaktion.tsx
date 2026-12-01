@@ -2721,8 +2721,9 @@ function ForaeldreUkendtControl({ personId, run, sources, dryRun }: {
 }) {
   const [mk, setMk] = useState<ForaeldreUkendtMarkering | null | undefined>(undefined);
   const [grade, setGrade] = useState<string>(GRADE_FORAELDER_UKENDT);
-  // #389: kildefeltet. Ved genmarkering forudfyldes bog og trykt side fra markeringens citation (aldrig bogens ord /
-  // min vurdering); noten kun fra en fritekst-markering.
+  // #389: kildefeltet. Ved genmarkering forudfyldes bog, trykt side og noten fra markeringens citation (aldrig bogens
+  // ord / min vurdering). En markering er altid redaktørens egen citation, så citat_tekst ER noten — bundet eller ej
+  // (aldrig lydløst tab). Anderledes end »Ret oplysning«, hvor en importeret citations citat_tekst er bogens ordlyd.
   const [kilde, setKilde] = useState<KildeValg>(TOM_KILDE);
   const [kildeFejl, setKildeFejl] = useState('');
   const [gemmer, setGemmer] = useState(false);
@@ -2737,9 +2738,7 @@ function ForaeldreUkendtControl({ personId, run, sources, dryRun }: {
         setMk(m); setKildeFejl('');
         if (m) {
           setGrade(m.grade || GRADE_FORAELDER_UKENDT);
-          setKilde(m.kildeSourceId != null
-            ? { ...TOM_KILDE, sourceId: m.kildeSourceId, sideTrykt: m.kildeSideTrykt ?? '' }
-            : { ...TOM_KILDE, note: m.kilde ?? '' });
+          setKilde({ ...TOM_KILDE, sourceId: m.kildeSourceId ?? null, sideTrykt: m.kildeSideTrykt ?? '', note: m.kilde ?? '' });
         }
       })
       .catch(() => { if (alive) setMk(null); });
