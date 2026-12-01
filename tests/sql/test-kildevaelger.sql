@@ -212,7 +212,7 @@ DO $t$
 DECLARE
   v_actor uuid := '11000000-0000-0000-0000-000000038901';
   v_fact bigint; a_fact bigint; v_rel bigint; a_rel bigint;
-  w text; r record; c record; v_cit bigint; n int := 0; n_cs bigint; n_a bigint; n_c bigint; v_err text;
+  w text; r record; c record; v_cit bigint; n int := 0; n_cs bigint; n_a bigint; n_c bigint; v_err text; v_seq bigint;
 BEGIN
   INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-38911,'titel') RETURNING id INTO v_fact;
   INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('fact',v_fact,'gammel',true)
@@ -271,7 +271,10 @@ BEGIN
   END IF;
   RAISE NOTICE 'OK: positionelle kald uændrede';
 
-  -- (c) afvist: intet ændringssæt, ingen påstand, ingen citation bliver tilbage
+  -- (c) afvist: intet ændringssæt, ingen påstand, ingen citation bliver tilbage. Rækketællingen alene kan ikke fejle
+  -- (det afviste kald ruller sin delttransaktion tilbage); change_set-sekvensen rulles ikke tilbage, så den beviser,
+  -- at afvisningen sker, før begin_change_set åbner et sæt.
+  v_seq := coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set','id')::regclass), 0);
   SELECT count(*) INTO n_cs FROM change_set;
   SELECT count(*) INTO n_a FROM assertion;
   SELECT count(*) INTO n_c FROM citation;
@@ -302,6 +305,9 @@ BEGIN
      OR (SELECT count(*) FROM citation) <> n_c THEN
     RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: en afvist skrivning efterlod spor';
   END IF;
+  IF coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set','id')::regclass), 0) <> v_seq THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: en afvist skrivning åbnede et ændringssæt (change_set-sekvensen flyttede sig)';
+  END IF;
   RAISE NOTICE 'OK: % afvisninger fra de fire writers uden spor', n;
 
   -- (d) red_edit_oplysning på en relationspåstand: kilde afvises (også før bogens-ord-tjekket); uden kilde som i dag
@@ -320,6 +326,9 @@ BEGIN
   END LOOP;
   IF (SELECT count(*) FROM change_set) <> n_cs OR (SELECT count(*) FROM assertion) <> n_a THEN
     RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: KILDE_KUN_FAKTA efterlod spor';
+  END IF;
+  IF coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.change_set','id')::regclass), 0) <> v_seq THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: KILDE_KUN_FAKTA åbnede et ændringssæt (change_set-sekvensen flyttede sig)';
   END IF;
   SET LOCAL ROLE authenticated;
   PERFORM set_config('app.change_set_id','',true);
