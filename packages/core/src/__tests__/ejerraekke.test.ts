@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson } from '../index';
 import type { Model } from '../types';
-import { antalEjere, byggEjerraekke, periodeTekst, samlePrStartaar } from '../ejerraekke';
+import { antalEjere, byggEjerraekke, periodeTekst, periodeVisning, samlePrStartaar } from '../ejerraekke';
 
 const P = (id: string, name: string, born: number | null = null): AppPerson =>
   ({ id, name, born, died: null, years: born ? `* ${born}` : '', title: '', bio: '', privat: false, koen: null });
@@ -36,18 +36,48 @@ describe('byggEjerraekke', () => {
   const r = byggEjerraekke(rel, model);
 
   it('kronologisk efter første årstal; samme person med to perioder står to gange', () => {
-    expect(r.raekker.map((x) => [x.navn, x.periode])).toEqual([
+    expect(r.raekker.slice(0, 5).map((x) => [x.navn, x.periode])).toEqual([
       ['Bartram', '-1378'], ['Frands', '-1576-'], ['Abel', 'efter 1618-1642-'], ['Abel', 'alle 1622-1629'], ['Cai', '1744-†, lagt under Frisenvold'],
     ]);
   });
-  it('uden årstal til sidst efter fødeår; skjulte ejere nævnes ikke', () => {
-    expect(r.udenAar.map((x) => [x.navn, x.periode])).toEqual([['Eggert', 'Klein Kollmar S., Steinburg Kr.'], ['Detlef', '']]);
+  it('uden årstal og uden dødsår sidst efter fødeår; skjulte ejere nævnes ikke', () => {
+    expect(r.raekker.slice(5).map((x) => [x.navn, x.periode])).toEqual([['Eggert', 'Klein Kollmar S., Steinburg Kr.'], ['Detlef', '']]);
     expect(JSON.stringify(r)).not.toContain('skjult');
   });
-  it('en ejer med årstal står ikke også med en tom række under »uden årstal«; bogens tekst står altid', () => {
+  it('en ejer med årstal står ikke også med en tom række; bogens tekst står altid', () => {
     const r2 = byggEjerraekke([...rel, { personId: 'b', periode: '' }, { personId: 'a', periode: '(Bredenberg S.)' }], model);
-    expect(r2.udenAar.map((x) => [x.navn, x.periode])).toEqual([['Abel', 'Bredenberg S.'], ['Eggert', 'Klein Kollmar S., Steinburg Kr.'], ['Detlef', '']]);
+    expect(r2.raekker.slice(5).map((x) => [x.navn, x.periode])).toEqual([['Abel', 'Bredenberg S.'], ['Eggert', 'Klein Kollmar S., Steinburg Kr.'], ['Detlef', '']]);
     expect(r2.raekker.filter((x) => x.navn === 'Bartram')).toHaveLength(1);
+  });
+});
+
+describe('ejere uden periode i kronologien (#471 fase 2b)', () => {
+  const P2 = (id: string, name: string, born: number | null, died: number | null): AppPerson =>
+    ({ ...P(id, name, born), died });
+  const m = buildModel({
+    persons: [P2('a', 'Abel', 1600, 1650), P2('b', 'Bent', 1620, 1680), P2('u', 'Uffe', 1610, 1665), P2('s', 'Sven', 1630, 1680), P2('n', 'Niels', 1640, null), P2('t', 'Tage', 1590, 1700)],
+    unions: [], parentChild: [],
+  }) as unknown as Model;
+  const navne = (rel: { personId: string; periode: string }[]) => byggEjerraekke(rel, m).raekker.map((x) => x.navn);
+
+  it('udateret ejer står efter dødsår mellem daterede', () => {
+    expect(navne([{ personId: 'a', periode: '1640-1650' }, { personId: 'u', periode: '' }, { personId: 'b', periode: '1670-†' }])).toEqual(['Abel', 'Uffe', 'Bent']);
+  });
+  it('samme år: udateret før dateret', () => {
+    expect(navne([{ personId: 'b', periode: '1680' }, { personId: 'u', periode: '' }, { personId: 's', periode: '' }])).toEqual(['Uffe', 'Sven', 'Bent']);
+    // Bent (dateret 1680) mod Sven (udateret, død 1680): Sven før Bent
+    expect(navne([{ personId: 'b', periode: '1680' }, { personId: 's', periode: '' }])).toEqual(['Sven', 'Bent']);
+  });
+  it('uden dødsår sidst, efter fødeår', () => {
+    expect(navne([{ personId: 'n', periode: '' }, { personId: 't', periode: '1690' }, { personId: 'a', periode: '' }])).toEqual(['Abel', 'Tage', 'Niels']);
+  });
+  it('tvilling: tom udateret linje skjules, når personen har en dateret; ellers står den', () => {
+    expect(navne([{ personId: 'a', periode: '1640-1650' }, { personId: 'a', periode: '' }])).toEqual(['Abel']);
+    expect(navne([{ personId: 'a', periode: '' }])).toEqual(['Abel']);
+  });
+  it('periodeVisning: »Periode ikke angivet« uden tekst; bogens tekst uden år står', () => {
+    const r = byggEjerraekke([{ personId: 'a', periode: '' }, { personId: 'b', periode: '(Bredenberg S.)' }], m).raekker;
+    expect(r.map(periodeVisning)).toEqual(['Periode ikke angivet', 'Bredenberg S.']);
   });
 });
 

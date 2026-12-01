@@ -43,8 +43,7 @@ describe('ejerrækken fra opstartens relationer', () => {
   const r = byggEjerraekke(ejerRelationer(aux.ownersByEstate['1']), model);
 
   test('samme (foldede) person med to perioder står to gange, kronologisk; skjulte ejere udelades', () => {
-    expect(r.raekker.map((x) => [x.personId, x.periode])).toEqual([['k', '1600-1620'], ['k', '1640-1660']]);
-    expect(r.udenAar.map((x) => x.navn)).toEqual(['Anden']);
+    expect(r.raekker.map((x) => [x.personId, x.periode])).toEqual([['k', '1600-1620'], ['k', '1640-1660'], ['x', '']]);
     expect(JSON.stringify(r)).not.toContain('skjult');
   });
 });

@@ -2,7 +2,7 @@
 // sted« over navnet, godsets historie fra Aarbogen, billeder, minikort og ejerrækken (byggEjerraekke i @daa/core:
 // kronologisk efter periodens første årstal, ejere læseren ikke kan se udelades, rækker uden årstal for sig).
 // Historie og sted hentes pr. skærm (hentBesiddelseInfo) med en synlig fejl; billederne og ejerne er hentet ved opstart.
-import { byggEjerraekke, type EjerRaekke } from '@daa/core';
+import { byggEjerraekke, periodeVisning, type EjerRaekke } from '@daa/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -125,19 +125,11 @@ export default function EstateScreen() {
               <Kicker size={9.5} style={{ marginTop: 24, marginBottom: 12, letterSpacing: 9.5 * 0.14 }}>
                 Ejerrækken
               </Kicker>
-              {!raekke || raekke.raekker.length + raekke.udenAar.length === 0 ? (
+              {!raekke || raekke.raekker.length === 0 ? (
                 <Body size={13.5} color={Colors.inkSecondary}>Aarbogen nævner ingen ejere af {estate.navn}.</Body>
               ) : (
                 <>
                   <EjerListe raekker={raekke.raekker} onPick={visPerson} />
-                  {raekke.udenAar.length > 0 && (
-                    <>
-                      <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 8, marginBottom: 10, letterSpacing: 9.5 * 0.14, textTransform: 'uppercase' }}>
-                        Uden årstal i bogen
-                      </Mono>
-                      <EjerListe raekker={raekke.udenAar} onPick={visPerson} />
-                    </>
-                  )}
                   <Body size={12} color={Colors.inkMuted} style={{ lineHeight: 12 * 1.5 }}>
                     Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal.
                     Perioderne står, som bogen skriver dem.
@@ -176,7 +168,7 @@ function EjerListe({ raekker, onPick }: { raekker: EjerRaekke[]; onPick: (id: st
               {!last ? <View style={styles.line} /> : null}
             </View>
             <Pressable style={{ flex: 1, paddingBottom: 16 }} onPress={() => onPick(r.personId)} accessibilityRole="link">
-              <Mono size={10.5} color={Colors.inkMuted}>{r.periode || 'ingen periode'}</Mono>
+              <Mono size={10.5} color={Colors.inkMuted}>{periodeVisning(r)}</Mono>
               <Serif size={19} color={Colors.ink} style={{ marginTop: 1, lineHeight: 20, fontFamily: Fonts.serifSemi }}>
                 {r.navn} ›
               </Serif>

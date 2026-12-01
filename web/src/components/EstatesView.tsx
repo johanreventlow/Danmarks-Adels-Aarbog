@@ -8,7 +8,7 @@ import { withUrl } from '../data/media';
 import type { EstateInfo, EstateItem, HoererUnder } from '../data/public';
 import type { Ejerraekke, EjerRaekke } from '../data/ejerraekke';
 import type { Geo } from '../data/types';
-import { estatePoints, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
+import { estatePoints, periodeVisning, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
 import { NarrativRenderer } from './NarrativRenderer';
 import { Lightbox } from './Lightbox';
 import { ViewHeader, MediaThumb } from './primitives';
@@ -142,17 +142,11 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
                   <p style={{ margin: 0, fontSize: 14, color: T.inkSecondary }}>Forbindelsen til arkivet svigtede et øjeblik.</p>
                   <button type="button" onClick={onRetryEjere} style={tilstandSekundaer}>Prøv igen</button>
                 </div>
-              ) : ejere.raekke.raekker.length + ejere.raekke.udenAar.length === 0 ? (
+              ) : ejere.raekke.raekker.length === 0 ? (
                 <p style={{ margin: 0, fontSize: 15, color: T.inkSecondary }}>Aarbogen nævner ingen ejere af {estate.navn}.</p>
               ) : (
                 <>
-                  {ejere.raekke.raekker.length > 0 && <EjerListe raekker={ejere.raekke.raekker} smal={smal} onPickOwner={onPickOwner} />}
-                  {ejere.raekke.udenAar.length > 0 && (
-                    <>
-                      <h3 style={{ ...etiket, color: T.inkMuted, marginTop: 10 }}>Uden årstal i bogen</h3>
-                      <EjerListe raekker={ejere.raekke.udenAar} smal={smal} onPickOwner={onPickOwner} />
-                    </>
-                  )}
+                  <EjerListe raekker={ejere.raekke.raekker} smal={smal} onPickOwner={onPickOwner} />
                   <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: T.inkMuted, maxWidth: '52em' }}>
                     Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal.
                     Perioderne står, som bogen skriver dem.
@@ -213,7 +207,7 @@ function EjerListe({ raekker, smal, onPickOwner }: { raekker: EjerRaekke[]; smal
     <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${T.line}` }}>
       {raekker.map((r, i) => (
         <li key={`${r.personId}|${r.periode}|${i}`} style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : '170px minmax(0, 1fr)', gap: smal ? 2 : 20, padding: '14px 0', borderTop: `1px solid ${T.line}` }}>
-          <span style={{ fontFamily: T.mono, fontSize: 13, lineHeight: '22px', color: r.periode ? T.inkSecondary : T.inkMuted }}>{r.periode || 'ingen periode'}</span>
+          <span style={{ fontFamily: T.mono, fontSize: 13, lineHeight: '22px', color: r.periode ? T.inkSecondary : T.inkMuted }}>{periodeVisning(r)}</span>
           <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <Link href={personPath(r.personId)} onNavigate={() => onPickOwner(r.personId)} style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600, lineHeight: '26px', color: T.bordeaux }}>{r.navn}</Link>
             {(r.years || r.linje) && <span style={{ fontSize: 13.5, color: T.inkMuted }}>{[r.years, r.linje].filter(Boolean).join(' · ')}</span>}
