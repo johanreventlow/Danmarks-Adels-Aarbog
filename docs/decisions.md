@@ -6,7 +6,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 > Projektejeren 1/12 efter en gennemgang af `/redaktion` (analyse og status pr. menupunkt i #552).
 
-- **Mål (forslag, afventer projektejerens bekræftelse):** redaktionen holder Aarbogens digitale udgave sand og læsbar —
+- **Mål (godkendt af projektejeren 1/12):** redaktionen holder Aarbogens digitale udgave sand og læsbar —
   ret og supplér en person med kilde (A), afgør tvivl importen har rejst (B), vedligehold fælles opslagsposter (C),
   styr synlighed og forside (D), spor og fortryd (E).
 - **POC-afgrænsning:** forslag fra medlemmer skal ultimativt kunne lade sig gøre, men ikke i POC (#128); UI må ikke love
