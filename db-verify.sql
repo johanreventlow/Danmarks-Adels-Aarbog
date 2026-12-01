@@ -14176,8 +14176,9 @@ END $verify_publiceringsgate_opslag$;
 -- END-VERIFY publiceringsgate-opslag
 -- BEGIN-VERIFY dato-409
 -- #409: red_ret_datolaesning findes som SECURITY DEFINER med fast search_path og kan kun kaldes af authenticated;
--- journalens CHECK tillader datolaesning-v1; og hver datolaesning-v1-række er indre sammenhængende: foer og efter har
--- samme date_raw (sat) og afviger kun i de fire datokolonner. Rækkerne sammenlignes aldrig med påstandens nuværende
+-- journalens CHECK tillader datolaesning-v1; og hver datolaesning-v1-række er indre sammenhængende: ingen fortolkning,
+-- foer og efter har præcis nøglerne date_raw/date_min/date_max/date_qualifier/date_certainty, samme date_raw (sat) og
+-- afviger kun i de fire datokolonner. Rækkerne sammenlignes aldrig med påstandens nuværende
 -- værdi, så en senere rettelse eller fortrydelse ikke gør enheden rød.
 DO $verify_dato_409$
 DECLARE f text := 'public.red_ret_datolaesning(bigint,jsonb,jsonb)'; v_daarlige bigint;
@@ -14199,12 +14200,17 @@ BEGIN
   END IF;
   SELECT count(*) INTO v_daarlige FROM public.paastand_korrektion k
    WHERE k.grund='datolaesning-v1'
-     AND (jsonb_typeof(k.foer->'date_raw') IS DISTINCT FROM 'string'
+     AND (k.interpretation_id IS NOT NULL
+          OR NOT (k.foer ?& ARRAY['date_raw','date_min','date_max','date_qualifier','date_certainty'])
+          OR NOT (k.efter ?& ARRAY['date_raw','date_min','date_max','date_qualifier','date_certainty'])
+          OR (SELECT count(*) FROM jsonb_object_keys(k.foer))<>5
+          OR (SELECT count(*) FROM jsonb_object_keys(k.efter))<>5
+          OR jsonb_typeof(k.foer->'date_raw') IS DISTINCT FROM 'string'
           OR (k.foer->'date_raw') IS DISTINCT FROM (k.efter->'date_raw')
           OR (k.foer - ARRAY['date_min','date_max','date_qualifier','date_certainty'])
                IS DISTINCT FROM (k.efter - ARRAY['date_min','date_max','date_qualifier','date_certainty']));
   IF v_daarlige>0 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: dato-409: % datolaesning-v1-rækker har foer/efter, der afviger uden for de fire datokolonner',
+    RAISE EXCEPTION 'VERIFY_FAILED: dato-409: % datolaesning-v1-rækker har en fortolkning, andre nøgler end de fem eller foer/efter, der afviger uden for de fire datokolonner',
       v_daarlige;
   END IF;
   RAISE NOTICE 'OK: dato-409 — red_ret_datolaesning kun authenticated (definer, search_path), CHECK med datolaesning-v1, journalen indre sammenhængende';

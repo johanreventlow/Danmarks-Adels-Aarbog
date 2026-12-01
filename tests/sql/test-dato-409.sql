@@ -234,6 +234,21 @@ BEGIN
                             v_ok||'{"date_certainty":"certain"}');
   PERFORM pg_temp.d409_fejl('p_dato som array','PAASTAND_FAKTATYPE_UGYLDIG',NULL,'redaktion',a_foed,v_forv,'[]');
   PERFORM pg_temp.d409_fejl('p_dato NULL','PAASTAND_FAKTATYPE_UGYLDIG',NULL,'redaktion',a_foed,v_forv,NULL);
+  -- Kun strenge ISO-datoer: specialværdier og korte former afvises i p_dato (form) og i p_forventet (drift), også
+  -- når castet ville have givet en gyldig forfinelse ('1773-3-2') eller en dato ('epoch').
+  FOREACH nogle IN ARRAY ARRAY['infinity','-infinity','epoch','1773-3-2'] LOOP
+    PERFORM pg_temp.d409_fejl('p_dato.date_min '||nogle,'PAASTAND_FAKTATYPE_UGYLDIG',NULL,'redaktion',a_foed,v_forv,
+                              jsonb_build_object('date_min',nogle,'date_max','1773-03-12','date_qualifier',NULL));
+    PERFORM pg_temp.d409_fejl('p_dato.date_max '||nogle,'PAASTAND_FAKTATYPE_UGYLDIG',NULL,'redaktion',a_foed,v_forv,
+                              jsonb_build_object('date_min','1773-03-02','date_max',nogle,'date_qualifier',NULL));
+    PERFORM pg_temp.d409_fejl('p_forventet.date_min '||nogle,'PAASTAND_DRIFT','forventet','redaktion',a_foed,
+                              jsonb_set(v_forv,'{date_min}',to_jsonb(nogle)),v_ok);
+    PERFORM pg_temp.d409_fejl('p_forventet.date_max '||nogle,'PAASTAND_DRIFT','forventet','redaktion',a_foed,
+                              jsonb_set(v_forv,'{date_max}',to_jsonb(nogle)),v_ok);
+  END LOOP;
+  -- Samme dato i kort form i p_forventet er også drift (planen skriver altid ISO).
+  PERFORM pg_temp.d409_fejl('p_forventet kort form af samme dato','PAASTAND_DRIFT','forventet','redaktion',a_foed,
+                            jsonb_set(v_forv,'{date_min}','"1773-1-1"'),v_ok);
 
   -- 5) Uændret (alle fire kolonner ens, også med date_certainty udeladt = NULL).
   PERFORM pg_temp.d409_fejl('uændret','PAASTAND_VAERDI_UAENDRET',NULL,'redaktion',a_foed,v_forv,

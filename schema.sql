@@ -12114,7 +12114,10 @@ BEGIN
      OR (SELECT count(*) FROM jsonb_object_keys(p_forventet))<>10
      OR jsonb_typeof(p_forventet->'citation_sources')<>'array'
      OR jsonb_typeof(p_forventet->'date_min') NOT IN ('string','null')
-     OR jsonb_typeof(p_forventet->'date_max') NOT IN ('string','null') THEN
+     OR jsonb_typeof(p_forventet->'date_max') NOT IN ('string','null')
+     -- Strict ISO dates ('YYYY-MM-DD'); NULL passes (the regex gives NULL), the cast below handles the rest.
+     OR (p_forventet->>'date_min') !~ '^\d{4}-\d{2}-\d{2}$'
+     OR (p_forventet->>'date_max') !~ '^\d{4}-\d{2}-\d{2}$' THEN
     RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='forventet';
   END IF;
   BEGIN
@@ -12163,12 +12166,17 @@ BEGIN
           IS DISTINCT FROM ARRAY['date_max','date_min','date_qualifier'] THEN
     RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
   END IF;
+  -- Strict ISO dates ('YYYY-MM-DD'), so 'infinity', 'epoch' or '1773-3-2' never become a bound; NULL passes.
+  IF (p_dato->>'date_min') !~ '^\d{4}-\d{2}-\d{2}$' OR (p_dato->>'date_max') !~ '^\d{4}-\d{2}-\d{2}$' THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
   BEGIN
     v_new_min := (p_dato->>'date_min')::date;
     v_new_max := (p_dato->>'date_max')::date;
   EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN
     RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
   END;
+  IF NOT isfinite(v_new_min) OR NOT isfinite(v_new_max) THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
   IF (v_new_min IS NULL AND v_new_max IS NULL) OR v_new_min>v_new_max THEN
     RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
   END IF;
