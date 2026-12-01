@@ -504,7 +504,7 @@ BEGIN
   r1 := (red_edit_oplysning(a1,'Rettet',p_source_id=>-38901,p_side_trykt=>'3',p_bogens_ord=>true)
          ->>'ny_assertion_id')::bigint;
   PERFORM set_config('app.change_set_id','',true);
-  e2 := (red_opret_fakta('person',-38932,'navn','Frederik Reventlow',p_kilde_fritekst=>'nr. 5',
+  e2 := (red_opret_fakta('person',-38932,'navn','Fr. Reventlow',p_kilde_fritekst=>'nr. 5',
           p_source_id=>-38901,p_side_trykt=>'3',p_bogens_ord=>false)->>'assertion_id')::bigint;
   PERFORM set_config('app.change_set_id','',true);
   RESET ROLE;
@@ -570,7 +570,7 @@ BEGIN
   v_err := pg_temp.ko_felt(-38932,'kv389-ocr-2',g.fp,'Frederik Reventlow');
   RESET ROLE;
   IF v_err IS NOT NULL OR (SELECT vaerdi_tekst FROM assertion WHERE id=a2) <> 'Frederik Reventlow'
-     OR (SELECT vaerdi_tekst FROM assertion WHERE id=e2) <> 'Frederik Reventlow' THEN
+     OR (SELECT vaerdi_tekst FROM assertion WHERE id=e2) <> 'Fr. Reventlow' THEN
     RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (b) red_ret_ocr_felt rettede ikke importen (fejl: %)', v_err;
   END IF;
   RAISE NOTICE 'OK: ocr (b) bundet redaktørfaktum gør ikke importens navn flertydigt';
@@ -601,6 +601,79 @@ BEGIN
     END;
   END LOOP;
   RAISE NOTICE 'OK: ocr (c) kontroller uden redaktørpåstand uændrede';
+END $t$;
+ROLLBACK;
+
+-- ---------- læser: public_person_facts.udgavens_ord ----------
+BEGIN;
+INSERT INTO public.source(id,slags,titel,udgave,aar,sidekort) VALUES
+  (-38901,'DAA-udgave','Test 1939','DAA T1939',1939,'[{"pdf_fra":490,"pdf_til":545,"trykt_fra":1}]');
+INSERT INTO person(id,levende,privat) VALUES (-38941,false,false);
+-- læseren kræver kontrakt v2 (som test-6e2-sidekort.sql); omdefinitionen rulles tilbage med transaktionen.
+CREATE OR REPLACE FUNCTION public.narrative_record_contract_version() RETURNS integer LANGUAGE sql STABLE
+  SET search_path=pg_catalog AS $$ SELECT 2 $$;
+
+-- Fem navne-fakta på én afdød, offentlig person; (uforanderlig, kvalitet) er det eneste, der adskiller dem.
+CREATE FUNCTION pg_temp.kl_fakta(p_navn text, p_uforanderlig boolean, p_kvalitet text) RETURNS bigint
+LANGUAGE plpgsql AS $f$
+DECLARE v_fact bigint; v_a bigint;
+BEGIN
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-38941,'navn') RETURNING id INTO v_fact;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('fact',v_fact,p_navn,p_uforanderlig)
+    RETURNING id INTO v_a;
+  INSERT INTO citation(assertion_id,source_id,side,kvalitet) VALUES (v_a,-38901,'12',p_kvalitet);
+  INSERT INTO conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fact,v_a,'afklaret');
+  RETURN v_a;
+END $f$;
+
+DO $t$
+DECLARE
+  a_pri bigint; a_sek bigint; a_nul bigint; a_min bigint; a_flag bigint;
+  r record; n int := 0; v_err text;
+BEGIN
+  a_pri := pg_temp.kl_fakta('Import primær',true,'primær');
+  a_sek := pg_temp.kl_fakta('Import sekundær',true,'sekundær');
+  a_nul := pg_temp.kl_fakta('Redaktion NULL',false,NULL);
+  a_min := pg_temp.kl_fakta('Redaktion min vurdering',false,'sekundær');
+  -- importeret påstand med uforanderlig NULL (kolonnen er nullable): tæller som importeret
+  a_flag := pg_temp.kl_fakta('Import NULL-flag',NULL,'sekundær');
+
+  SET LOCAL ROLE anon;
+  FOR r IN SELECT * FROM public.public_person_facts(ARRAY[-38941::bigint]) LOOP
+    n := n + 1;
+    IF r.udgavens_ord IS NULL THEN
+      RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: udgavens_ord er NULL for %', r.assertion_id;
+    END IF;
+    IF r.udgavens_ord IS DISTINCT FROM (r.assertion_id <> a_min) THEN
+      RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: udgavens_ord % for assertion % (min vurdering = %)',
+        r.udgavens_ord, r.assertion_id, a_min;
+    END IF;
+  END LOOP;
+  RESET ROLE;
+  IF n <> 5 THEN RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: forventede 5 rækker, fik %', n; END IF;
+  RAISE NOTICE 'OK: læser udgavens_ord sand/sand/sand/falsk (+ NULL-flag som import)';
+
+  -- inputloftet er uændret: 21 id'er gennem REST afvises, 20 går igennem
+  PERFORM set_config('request.method','POST',true);
+  SET LOCAL ROLE anon;
+  BEGIN
+    PERFORM public.public_person_facts((SELECT array_agg(-39000-g) FROM generate_series(1,21) g));
+    v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  PERFORM public.public_person_facts((SELECT array_agg(-39000-g) FROM generate_series(1,20) g));
+  RESET ROLE;
+  PERFORM set_config('request.method','',true);
+  IF v_err IS DISTINCT FROM 'PUBLIC_PERSON_FACTS_FOR_MANGE_ID' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: 21 id''er gav %', v_err;
+  END IF;
+
+  IF NOT has_function_privilege('anon','public.public_person_facts(bigint[])','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.public_person_facts(bigint[])','EXECUTE')
+     OR has_function_privilege('service_role','public.public_person_facts(bigint[])','EXECUTE') THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: grants på public_person_facts';
+  END IF;
+  RAISE NOTICE 'OK: læser input-loft og grants';
 END $t$;
 ROLLBACK;
 

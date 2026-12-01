@@ -374,9 +374,10 @@ BEGIN
   ), missing_context AS (
     SELECT DISTINCT sa.grid_person_id FROM selected_assertions sa JOIN external_anchor ea ON ea.grid_person_id=sa.grid_person_id
     -- #389: en redaktørs note på en bundet citation er ikke OCR-kontekst; som før #389 tæller kun importens.
-    WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND NOT EXISTS (
-      SELECT 1 FROM citation c WHERE c.assertion_id=sa.assertion_id AND c.source_id=ea.source_id AND sa.er_import
-        AND nullif(btrim(c.citat_tekst),'') IS NOT NULL)
+    -- En redaktionel påstand (NOT er_import) tæller altid som manglende OCR-kontekst.
+    WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND (NOT sa.er_import OR NOT EXISTS (
+      SELECT 1 FROM citation c WHERE c.assertion_id=sa.assertion_id AND c.source_id=ea.source_id
+        AND nullif(btrim(c.citat_tekst),'') IS NOT NULL))
   ), qa_items AS (
     SELECT fs.grid_person_id,'mistænkeligt_ocr_tegn'::text AS kode,'advarsel'::text AS alvor FROM field_state fs
       WHERE coalesce(fs.ocr_context,'') ~ '[?�]'
@@ -23755,11 +23756,15 @@ REVOKE ALL ON FUNCTION private.write_text_revision_reconciliation(uuid,jsonb,jso
 -- binding_value_matches); interpretation_current læses én gang for de berørte nøgler, ikke én gang pr. binding.
 -- Resultatet er rækkeligt med definitionen før 6c-2a (tests/sql/fixtures/public_person_facts_reference.sql), bortset fra
 -- side: trin 6e-2 viser trykt side (public.source_trykt_side), som er uændret for kilder uden sidekort.
-CREATE OR REPLACE FUNCTION public.public_person_facts(p_person_ids bigint[])
+-- #389: udgavens_ord = udgavens egen læsning: en importeret påstand (uforanderlig sand eller NULL) tæller altid; en
+-- redaktionel kun, hvis den ikke er markeret »min vurdering« (citation.kvalitet 'sekundær'). Aldrig NULL.
+-- Returtypen ændres (ny sidste kolonne), så funktionen droppes og oprettes; grants sættes igen nedenfor.
+DROP FUNCTION IF EXISTS public.public_person_facts(bigint[]);
+CREATE FUNCTION public.public_person_facts(p_person_ids bigint[])
 RETURNS TABLE(person_id bigint, fact_id bigint, faktatype text, conclusion_status text, assertion_id bigint,
   chosen boolean, vaerdi_tekst text, date_raw text, date_min date, date_max date, date_qualifier text,
   date_certainty text, source_id bigint, source_label text, side text, record_ref uuid, record_label text,
-  citation_label text)
+  citation_label text, udgavens_ord boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
 DECLARE
@@ -23859,7 +23864,8 @@ BEGIN
          coalesce(a.id=f.valgt_assertion_id,false),
          a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.date_certainty,
          s.id,coalesce(s.udgave,s.titel),public.source_trykt_side(s.id,c.side),
-         lab.public_ref,lab.record_label,lab.citation_label
+         lab.public_ref,lab.record_label,lab.citation_label,
+         (a.uforanderlig IS NOT FALSE OR c.kvalitet IS DISTINCT FROM 'sekundær')
     FROM f
     JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
     JOIN bn ON bn.assertion_id=a.id
