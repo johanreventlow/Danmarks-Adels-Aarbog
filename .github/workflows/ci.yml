@@ -216,7 +216,7 @@ jobs:
           )
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -754,11 +754,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (publiceringsgatens opslag #422 · placement-viewene med LATERAL)
+      - name: Opgradering fra prods skema (1939's datoer får læste grænser #409 · red_ret_datolaesning)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 9ec2082f = main efter merge af #544 (godsernes fase 2, i prod 30/11) — prods SQL. Fase 2's upgrade-test er
-        # pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-publiceringsgate-opslag-upgrade.sh ci_pgate_upgrade 9ec2082f
+        # 58c571f5 = main efter merge af #548 (godsernes fase 2b, i prod 30/11 §65) — prods SQL. Publiceringsgatens
+        # upgrade-test er pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-dato-409-upgrade.sh ci_dato409_upgrade 58c571f5
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
@@ -941,6 +941,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
           grep -qx 'OK test-godser-fase2' <<<"$out"
+      - name: Datolæsning af 1939 (#409)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
+          grep -qx 'OK test-dato-409' <<<"$out"
       - name: Godsernes samtidighed (dblink, #529)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-samtidighed.sql)
