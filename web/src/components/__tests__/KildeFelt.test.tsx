@@ -130,3 +130,29 @@ test('ingen alert og ingen dry-run-tekst som standard', () => {
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByText('Siden er ikke kontrolleret i prøvetilstand')).toBeNull();
 });
+
+// #389 (review): en forudfyldt kilde, der ikke er i listen (fx fordi kildelisten ikke kunne hentes), vises som »Kilde #id«
+// i stedet for at falde tavst tilbage til »Vælg bog …«; værdien bevares.
+test('en forudfyldt kilde uden for listen vises som »Kilde #id« og bevares', () => {
+  vis({ sources: [], vaerdi: { ...TOM_KILDE, sourceId: -38901, sideTrykt: '55' } });
+  const sel = screen.getByLabelText('Kilde') as HTMLSelectElement;
+  expect(sel.value).toBe('-38901');
+  expect(sel.options[sel.selectedIndex].text).toBe('Kilde #-38901');
+  expect((screen.getByLabelText('Trykt side') as HTMLInputElement).value).toBe('55');
+});
+
+test('en kendt kilde giver ingen ekstra »Kilde #id«', () => {
+  vis({ vaerdi: { ...TOM_KILDE, sourceId: 2 } });
+  const tekster = Array.from((screen.getByLabelText('Kilde') as HTMLSelectElement).options).map((o) => o.text);
+  expect(tekster).toEqual(['Vælg bog …', 'DAA 2018', 'DAA 1939', 'Opdigtet slægtsside']);
+});
+
+test('kildelisten kunne ikke hentes: kort tekst ved feltet', () => {
+  vis({ sources: [], kildelisteFejl: true });
+  expect(screen.getByText('Kildelisten kunne ikke hentes.')).toBeTruthy();
+});
+
+test('uden fejl vises teksten om kildelisten ikke', () => {
+  vis();
+  expect(screen.queryByText('Kildelisten kunne ikke hentes.')).toBeNull();
+});

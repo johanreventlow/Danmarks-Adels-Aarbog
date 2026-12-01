@@ -137,8 +137,9 @@ export const kildeAf = (o: Oplysning): string => {
   const vurdering = k.kvalitet === 'sekundær' && o.uforanderlig === false && k.sourceSlags === 'DAA-udgave';
   // #388: citation.side er PDF-siden; vis kun bogens trykte side (side_trykt), ellers kun værket — som læserfladen.
   const kilde = [k.sourceUdgave ?? k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ');
-  // Noten (citat_tekst) vises kun på en citation med kvalitet, dvs. en redaktørbundet kilde; importerede citater uændret.
-  const note = o.uforanderlig === false && k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
+  // Noten (citat_tekst) vises kun på redaktørens egen påstand (uforanderlig === false); en importeret citations citat_tekst
+  // er bogens ordlyd. Ikke kvalitet: #388's scriptbundne rettelser har kilde, men kvalitet NULL.
+  const note = o.uforanderlig === false && k.citatTekst ? ` · ${k.citatTekst}` : '';
   return (kilde ? `${kilde}${note}${vurdering ? ' (vurdering)' : ''}` : '') || k.citatTekst || 'ingen kilde';
 };
 
@@ -161,11 +162,12 @@ function kildeTilAendring(v: KildeValg): KildeAendring {
 
 // #389: »Ret« forudfylder bog og trykt side fra påstandens første citation med source_id, men aldrig valget bogens ord /
 // min vurdering. Noten fra en fritekst-kilde (ingen bundet citation) eller fra redaktørens egen bundne citation (samme
-// prøve som kildeAf: uforanderlig === false og kvalitet sat); en importeret citations citat_tekst er bogens ordlyd.
+// prøve som kildeAf: uforanderlig === false, også med kvalitet NULL som #388's scriptbundne rettelser); en importeret
+// citations citat_tekst er bogens ordlyd.
 function retKildeStart(o: Oplysning): KildeValg {
   const bundet = o.kilder.find((k) => k.sourceId != null);
   if (bundet) {
-    const egen = o.uforanderlig === false && bundet.kvalitet != null;
+    const egen = o.uforanderlig === false;
     return { ...TOM_KILDE, sourceId: bundet.sourceId, sideTrykt: bundet.sideTrykt ?? '', note: egen ? bundet.citatTekst ?? '' : '' };
   }
   return { ...TOM_KILDE, note: o.kilder[0]?.citatTekst ?? '' };
@@ -323,6 +325,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const narrativSelPos = useRef(0);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [sources, setSources] = useState<SourceRow[]>([]);
+  // #389: kunne kildelisten ikke hentes, siger kildefeltet det (ellers ser en forudfyldt bog ud til at mangle).
+  const [kildelisteFejl, setKildelisteFejl] = useState(false);
   const [lineages, setLineages] = useState<LineageRow[]>([]);
   const [nyUdgave, setNyUdgave] = useState<{ titel: string; udgave: string; aar: string } | null>(null);
   const [model, setModel] = useState<Model | null>(null);
@@ -564,7 +568,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
   }, []);
   // Kilde-liste (udgave-picker) er person-uafhængig → hentes én gang. opretUdgave refresher selv.
-  useEffect(() => { fetchSources().then(setSources).catch(() => setSources([])); }, []);
+  useEffect(() => {
+    fetchSources().then((s) => { setSources(s); setKildelisteFejl(false); })
+      .catch(() => { setSources([]); setKildelisteFejl(true); });
+  }, []);
   // Linje-listen bruges KUN af 'slaegt'-entiteten — dovent hentet ved første besøg der (ikke ved
   // hver person-visning), refetches ikke når man forlader/genbesøger fanen (lineages.length>0).
   useEffect(() => {
@@ -795,6 +802,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       if (!res.dryRun && res.direkte && res.result != null) {
         const nyeSources = await fetchSources();
         setSources(nyeSources); // udgave-listen er global
+        setKildelisteFejl(false);
         if (gen !== narrativGenRef.current) return;
         setNyUdgave(null); setAktivSourceId(Number(res.result));
         setNarrativUdkast({ tekst: '', privat: false, side: '' });
@@ -1543,7 +1551,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         </div>
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
-        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} sources={sources} dryRun={dryRun} binder={role === 'redaktion'} />
+        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
 
         {showAnno && (
@@ -2174,7 +2182,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('add:' + f.factId + ':v')} onChange={(e) => setSc('add:' + f.factId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
                 {binder
-                  ? <KildeFelt sources={sources} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   <div onClick={() => {
@@ -2195,7 +2203,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('ny:' + pid + ':' + f.felt + ':v')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':v', e.target.value)} placeholder="Værdi" style={inp} />
                 {binder
-                  ? <KildeFelt sources={sources} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   <div onClick={() => {
@@ -2277,7 +2285,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
             {binder
-              ? <KildeFelt sources={sources} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
+              ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
               : <FritekstKilde vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
@@ -2975,10 +2983,10 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
-function ForaeldreUkendtControl({ personId, run, sources, dryRun, binder }: {
+function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun, binder }: {
   personId: string;
   run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<unknown>;
-  sources: SourceRow[]; dryRun: boolean;
+  sources: SourceRow[]; kildelisteFejl: boolean; dryRun: boolean;
   binder: boolean; // redaktionen binder kilden (KildeFelt); medlemmer sender fritekst-forslag som før #389
 }) {
   const [mk, setMk] = useState<ForaeldreUkendtMarkering | null | undefined>(undefined);
@@ -3059,7 +3067,7 @@ function ForaeldreUkendtControl({ personId, run, sources, dryRun, binder }: {
             </select>
           </div>
           {binder
-            ? <KildeFelt sources={sources} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
+            ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
             : <FritekstKilde vaerdi={kilde} onChange={setKilde} placeholder="Kilde (fx DAA 1939 s.97)"
                 style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>

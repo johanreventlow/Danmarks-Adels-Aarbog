@@ -31,6 +31,12 @@ describe('kildeAf — bundet kilde (#389)', () => {
     expect(kildeAf(opl([{ ...daa, kvalitet: 'primær', citatTekst: tekst }]))).toBe('DAA 1939, s. 55');
   });
 
+  // #388's scriptbundne rettelser har citation med kilde, men kvalitet NULL; påstanden er redaktørens egen.
+  test('redaktørens egen bundne citation uden kvalitet viser noten, men er ikke en vurdering', () => {
+    expect(kildeAf(opl([{ ...daa, kvalitet: null, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
+    expect(kildeAf(opl([{ ...daa, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
+  });
+
   test('fritekst-kilde uændret', () => {
     expect(kildeAf(opl([{ sourceId: null, citatTekst: 'Familiepapirer' }], false))).toBe('Familiepapirer');
   });

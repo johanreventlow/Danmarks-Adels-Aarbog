@@ -18,9 +18,10 @@ export function kildeValgKlar(v: KildeValg, sources: SourceRow[]): boolean {
 const inp: CSSProperties = { fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
 
-export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }: {
+export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, kildelisteFejl }: {
   sources: SourceRow[]; vaerdi: KildeValg; onChange: (v: KildeValg) => void;
   fejl?: string | null; advarsel?: string | null; dryRun?: boolean;
+  kildelisteFejl?: boolean; // fetchSources fejlede: listen er tom, og feltet siger det
 }) {
   const uid = useId(); // unikke id'er og radionavn pr. forekomst (komponenten bruges i flere formularer)
   const harBog = vaerdi.sourceId != null;
@@ -31,6 +32,9 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }:
     return b.aar - a.aar;
   });
   const navn = (s: SourceRow) => s.udgave ?? s.titel ?? `Kilde #${s.id}`;
+  // En forudfyldt kilde, der ikke står i listen (fx fordi listen ikke kunne hentes), vises med sit id, så valget viser
+  // den rigtige værdi og ikke falder tavst tilbage til »Vælg bog …«.
+  const ukendt = harBog && !sources.some((s) => s.id === vaerdi.sourceId) ? vaerdi.sourceId : null;
   const radio = (v: boolean, tekst: string) => (
     <label style={{ fontSize: 13, color: T.ink, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
       <input type="radio" name={`${uid}-bogens-ord`} checked={vaerdi.bogensOrd === v}
@@ -46,8 +50,10 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }:
           <select id={`${uid}-bog`} value={vaerdi.sourceId ?? ''} style={{ ...inp, width: '100%' }}
             onChange={(e) => onChange({ ...vaerdi, sourceId: e.target.value ? Number(e.target.value) : null, bogensOrd: null })}>
             <option value="">Vælg bog …</option>
+            {ukendt != null && <option value={ukendt}>{`Kilde #${ukendt}`}</option>}
             {sorteret.map((s) => <option key={s.id} value={s.id}>{navn(s)}</option>)}
           </select>
+          {kildelisteFejl && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 4 }}>Kildelisten kunne ikke hentes.</div>}
         </div>
         <div style={{ flex: '0 1 110px' }}>
           <label htmlFor={`${uid}-side`} style={lbl}>Trykt side</label>

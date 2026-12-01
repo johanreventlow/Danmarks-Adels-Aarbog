@@ -339,6 +339,23 @@ describe('Redaktion — »Ret« forudfylder kilden', () => {
     expect((within(g).getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
   });
 
+  // #388's scriptbundne rettelser: redaktørens egen påstand med en bundet citation, men kvalitet NULL.
+  test('noten forudfyldes fra redaktørens egen bundne citation uden kvalitet', async () => {
+    medFoedt(oplysning({ uforanderlig: false,
+      kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '55', citatTekst: 'nr. 7', kvalitet: null }] }));
+    const g = await aabn(ret);
+    expect(bog(g).value).toBe(String(BOG));
+    expect(note(g).value).toBe('nr. 7');
+  });
+
+  test('kildelisten kunne ikke hentes: den forudfyldte bog vises som »Kilde #id«, og feltet siger det', async () => {
+    mocks.fetchSources.mockRejectedValue(new Error('net'));
+    const g = await aabn(ret);
+    expect(bog(g).value).toBe(String(BOG));
+    expect(bog(g).options[bog(g).selectedIndex].text).toBe(`Kilde #${BOG}`);
+    expect(within(g).getByText('Kildelisten kunne ikke hentes.')).toBeTruthy();
+  });
+
   test('bogen tages fra den første citation med source_id', async () => {
     medFoedt(oplysning({ kilder: [{ sourceId: null, citatTekst: 'fritekst først' }, { sourceId: BOG, sideTrykt: '58' }] }));
     const g = await aabn(ret);

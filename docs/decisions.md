@@ -19,7 +19,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   redaktørpåstand for navn, fødsel eller død ved siden af importens, tilbyder OCR-arket igen importen (før #389 viste det
   `flere_importerede_facts`), som for ubundne fakta før #389.
 - **Afgørelser under implementeringen:**
-  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget (`uforanderlig = false` og `kvalitet` sat).
+  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget (`uforanderlig = false`;
+    også med `kvalitet` NULL som #388's scriptbundne rettelser). Noten vises efter samme regel i Redaktion.
     Det afviger fra spec-teksten (note kun forudfyldt fra fritekst), men følger dens princip »aldrig lydløst tab«.
     Importerede citater giver stadig tom note.
   - (b) Genmarkering af »forældre ukendt« forudfylder også noten, fordi en markering altid er redaktørens egen.
