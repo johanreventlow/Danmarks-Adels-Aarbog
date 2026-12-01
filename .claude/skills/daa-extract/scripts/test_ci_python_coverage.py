@@ -159,3 +159,11 @@ def test_tools_testfiler_er_med():
     assert "tools/godser-471" in paths
     filer = {str(f.relative_to(REPO)) for f in _test_files()}
     assert {"tools/godser-471/test_fase2.py", "tools/godser-471/test_forslag.py"} <= filer
+
+
+def test_dato_409_tests_er_med():
+    """#409: datoværktøjets tests (tools/dato-409) køres af python-jobbet."""
+    paths, _, _ = _ci_command()
+    assert "tools/dato-409" in paths
+    filer = {str(f.relative_to(REPO)) for f in _test_files()}
+    assert "tools/dato-409/test_maal.py" in filer
