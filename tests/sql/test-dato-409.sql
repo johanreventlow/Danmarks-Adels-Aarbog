@@ -399,5 +399,43 @@ BEGIN
 END
 $d409$;
 
+-- 13) Visningscachen: regen_person_floruit læser date_min/date_max (ikke fødsel/død; vielser i offentlige familier),
+--     så for personer uden livsdatoer flytter rettelsen visning_floruit, og fortrydelsen flytter den tilbage.
+INSERT INTO public.person(id,levende,privat,status) VALUES (-4093,false,false,'d409'),(-4094,false,false,'d409');
+INSERT INTO public.family(id,type) VALUES (-4092,'vielse');
+INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-4092,-4093,'partner'),(-4092,-4094,'partner');
+DO $d409_floruit$
+DECLARE a_titel bigint; a_vielse bigint; r jsonb; v_forv jsonb; v_cs bigint;
+BEGIN
+  a_titel := pg_temp.d409_fakta('person',-4093,'titel','1801','1801-01-01','1801-12-31',NULL,ARRAY[-4091::bigint],'Hofjunker');
+  a_vielse := pg_temp.d409_fakta('family',-4092,'vielse','3 Febr 1805',NULL,NULL,NULL,ARRAY[-4091::bigint]);
+  IF (SELECT visning_floruit FROM public.person WHERE id=-4093) IS DISTINCT FROM '1801'
+     OR (SELECT visning_floruit FROM public.person WHERE id=-4094) IS NOT NULL THEN
+    RAISE EXCEPTION 'D409_TEST_FLORUIT_FOER: % %',(SELECT visning_floruit FROM public.person WHERE id=-4093),
+      (SELECT visning_floruit FROM public.person WHERE id=-4094);
+  END IF;
+  r := pg_temp.d409_ret(a_vielse,pg_temp.d409_forventet(a_vielse),
+                        '{"date_min":"1805-02-03","date_max":"1805-02-03","date_qualifier":null}');
+  v_cs := (r->>'change_set_id')::bigint;
+  IF (SELECT visning_floruit FROM public.person WHERE id=-4093) IS DISTINCT FROM '1801–1805'
+     OR (SELECT visning_floruit FROM public.person WHERE id=-4094) IS DISTINCT FROM '1805' THEN
+    RAISE EXCEPTION 'D409_TEST_FLORUIT_EFTER: % %',(SELECT visning_floruit FROM public.person WHERE id=-4093),
+      (SELECT visning_floruit FROM public.person WHERE id=-4094);
+  END IF;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM set_config('request.jwt.claim.sub',pg_temp.d409_uid('redaktion'),true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.red_fortryd_change_set(v_cs);
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM set_config('app.change_set_id','',true);
+  IF (SELECT visning_floruit FROM public.person WHERE id=-4093) IS DISTINCT FROM '1801'
+     OR (SELECT visning_floruit FROM public.person WHERE id=-4094) IS NOT NULL THEN
+    RAISE EXCEPTION 'D409_TEST_FLORUIT_FORTRYD: % %',(SELECT visning_floruit FROM public.person WHERE id=-4093),
+      (SELECT visning_floruit FROM public.person WHERE id=-4094);
+  END IF;
+END
+$d409_floruit$;
+
 ROLLBACK;
 \echo 'OK test-dato-409'
