@@ -107,7 +107,7 @@ Rapporten fra PRØVE/SKRIV indeholder:
    upgrade-testen køres igen fra prods commit. Tjek igen lige før prod-DDL (memory »parallel DB-ændring ugyldiggør
    generalprøve«).
 1. **Preview af oversigtsforslaget, før prod-DDL** (decisions-posten: foldningen af 1939's oversigtsomtaler er
-   controllerens forslag, der afventer projektejerens ja). Foldningen sker kun i klienten og ses på PR'ens
+   controllerens forslag; **godkendt af projektejeren i previewet 2026-12-01**, trinnet er gennemført). Foldningen sker kun i klienten og ses på PR'ens
    Vercel-preview **uden** DDL og uden markeringer. Projektejeren åbner 2-3 oversigtssider i udgaven DAA 1939, fx
    `/person/25` (oversigtsrækken 1017), `/person/33` (1021) og `/person/551` (977), og ser, at oversigtens grove
    værdier står som dæmpede noter (»DAA 1939 nævner … også på s. N: …« eller »… i oversigten: …«, uden »formentlig

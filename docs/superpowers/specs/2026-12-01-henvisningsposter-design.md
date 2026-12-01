@@ -1,8 +1,8 @@
 # Henvisningsposter og fejlposter: hovedopslaget markeres som data (#541, rest)
 
 Status: godkendt 2026-12-01 (projektejeren; også den dæmpede note for udækkede fakta). Ændret under bygningen af
-controllerens afgørelser (se »Afgørelser under bygningen« sidst); foldningen af oversigtsomtaler derfra er et
-**forslag, der afventer projektejerens ja** i previewet. Bygger videre på #545 (spec `2026-11-30-samme-person-to-gange-design.md`), som løste
+controllerens afgørelser (se »Afgørelser under bygningen« sidst); foldningen af oversigtsomtaler derfra er
+**godkendt af projektejeren i previewet 2026-12-01**. Bygger videre på #545 (spec `2026-11-30-samme-person-to-gange-design.md`), som løste
 gruppen »én egen post + omtale som ægtefælle«. Eksemplerne i regler og tests er opdigtede. Afsnittet »Data« nævner de
 virkelige rækker, fordi ceremonien skal ramme netop dem (alle afdøde, publicerede udgaver; ingen datoer gengives).
 
@@ -108,7 +108,7 @@ personen har netop én række med en `placement`-koordinat i U (= 6d-2a's regel)
 klientreglen skal give præcis de 12 rækker, som `overview_mention_narratives` giver på prod-data; enhver afvigelse
 stopper bygningen og rapporteres, før reglen bruges.
 
-- **Oversigt** (ændret; *forslag, afventer projektejerens ja*, se »Afgørelser under bygningen«): foldes som en
+- **Oversigt** (ændret; *godkendt af projektejeren i previewet 2026-12-01*, se »Afgørelser under bygningen«): foldes som en
   markeret række (nedenfor), med placement-rækken som Y. Fakta, Y dækker, vises ikke; udækkede vises som dæmpet note,
   uden »(formentlig fejl i bogen)« (`fejl: false`), og indgår ikke i U's pulje. Oprindelig regel: som #545's omtale
   (udækkede som almindelige linjer i puljen).
@@ -194,11 +194,11 @@ Fejlkodernes navne, notens præcise placering i web/mobil, om vocab-binding find
 
 ## Afgørelser under bygningen (controlleren 2026-12-01)
 
-Bindende for koden på grenen (ledgerens »Ruling«-linjer). Punkt 1 er **et forslag, der afventer projektejerens ja** i
-previewet (runbookens trin før prod-DDL'en); de øvrige følger af den godkendte spec eller af projektejerens afgørelser
+Bindende for koden på grenen (ledgerens »Ruling«-linjer). Punkt 1 blev **godkendt af projektejeren i
+previewet 2026-12-01** (runbookens trin før prod-DDL'en); de øvrige følger af den godkendte spec eller af projektejerens afgørelser
 undervejs.
 
-1. **Oversigtsrækker foldes som markerede rækker** — *forslag, afventer projektejerens ja.* Målt i prod 1/12: 1939's
+1. **Oversigtsrækker foldes som markerede rækker** — *godkendt af projektejeren i previewet 2026-12-01.* Målt i prod 1/12: 1939's
    oversigt skriver groft (et år mod den fulde dato, en kortform af navnet, en »til <gods>«-hale), så #545's dækningsregel
    foldede ingen af de 12 grupper, og hvert faktum stod stadig to gange (mål 1 og 2 vejer tungere end mekanismen »som
    #545«). Derfor: det, placement-rækken dækker, vises ikke; det udækkede vises som dæmpet note med `fejl: false` (ingen

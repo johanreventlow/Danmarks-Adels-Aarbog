@@ -5,7 +5,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 
 > Projektejeren 1/12, også den dæmpede note for udækkede fakta. Foldningen af oversigtsomtaler (punktet nedenfor) er
-> controllerens forslag 1/12 og afventer projektejerens ja i previewet. Spec:
+> controllerens forslag 1/12, godkendt af projektejeren i previewet samme dag. Spec:
 > `docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`. Bygger på posten »en omtale med henvisning lægges
 > ind under personens egen post« (#541, 2026-11-30) nedenfor og udvider dens undtagelse fra trin 6e §5.2 og §5.3.
 
@@ -26,8 +26,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   »skriver« eller »Kun i …« i en anden udgaves visning. Et omstridt faktum, et faktum med andre udsagn og et
   redaktørfaktum på posten vises som i dag. En markering til en række uden for personen, i en anden udgave eller i en
   kæde ignoreres.
-- **Oversigtsomtaler** (1939) — *controllerens forslag 2026-12-01, afventer projektejerens ja i previewet* (runbookens
-  preview-trin før prod-DDL'en; siges der nej, ændres foldningen af oversigtsrækker før merge). Oversigtsomtaler
+- **Oversigtsomtaler** (1939) — *controllerens forslag 2026-12-01, godkendt af projektejeren i previewet samme dag*
+  (»den nye preview er bedre end prod-versionen«). Oversigtsomtaler
   markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
   har præcis én `placement` i udgaven. Oversigtsrækken foldes under den placement på samme måde som en markeret post,
   men noten får ikke »(formentlig fejl i bogen)«. Den nævner bogens side (»på s. 9«) eller, uden side, »i oversigten«.
