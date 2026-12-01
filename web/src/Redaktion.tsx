@@ -26,6 +26,7 @@ import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, 
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
+import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { LevendeKnap } from './components/LevendeKnap';
 import { PersonNarrativeRecordEditor } from './components/PersonNarrativeRecordEditor';
 import type { HistPost } from './data/historik';
@@ -313,6 +314,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // 'partner' opretter en NY union; 'unionPartner' tilføjer til en eksisterende (reparerer fx
   // 1939-loaderens mor-løse børne-familier uden at flytte børnene).
   const [picker, setPicker] = useState<{ kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods' | 'sammeSom'; familyId?: string } | null>(null);
+  // #553: opret person. kobling/derefter er sat, når oprettelsen starter fra »Vælg barn/partner«: den nye person kobles straks.
+  const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string) => void } | null>(null);
   const [pickQuery, setPickQuery] = useState('');
   // Flyt et barn til et af PERSONENS EGNE andre forhold (brugerfund 2026-07-02: forkert
   // mor/far-par). Ikke en fri søgning som `picker` ovenfor — bevidst begrænset til de forhold
@@ -893,6 +896,23 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (nyId != null) { setQuery(''); openRecord('estate', String(nyId)); }
   };
 
+  // #553: opret personen; ved LIVE genindlæses personlisten og modellen, og personen åbnes — eller kobles straks, når
+  // oprettelsen startede fra en vælger. I dry-run oprettes intet, så der er heller intet at koble.
+  const opretPersonFlow = async (input: OpretPersonInput) => {
+    const ctx = opretPerson;
+    const res = await run({ art: 'opretPerson', subjektType: 'person', subjektId: '', payload: {
+      navn: input.navn, koen: input.koen, levende: input.levende, foedtRaw: input.foedtRaw,
+      doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person');
+    if (!res) return; // fejlen står i skrivedialogen; oprettelsesdialogen bliver stående
+    setOpretPerson(null);
+    const nyId = !res.dryRun && 'result' in res && res.result != null ? String(res.result) : null;
+    if (!nyId) return;
+    try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+    loadModel({ collapse: false }).then(setModel).catch(() => {});
+    if (ctx?.derefter) ctx.derefter(nyId);
+    else { setQuery(''); openRecord('person', nyId); }
+  };
+
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
   // rå-fejl-klassifikation FØR oversaetFejl — B9-konflikten ("nyere ændring rører samme data")
   // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i writeView.
@@ -1071,6 +1091,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         }} />}
       {renderWriteModal()}
       {renderPicker()}
+      {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
+        onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
       {renderSammeSomConfirm()}
       {renderFlytBarnPicker()}
       {renderBekraeft()}
@@ -1234,6 +1256,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {renderPersonVisningToggle()}
           </div>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Søg…" style={{ width: '100%', fontSize: 14, color: T.ink, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.14)', borderRadius: 8, padding: '9px 11px', outline: 'none' }} />
+          {/* #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen. */}
+          {entity === 'person' && role === 'redaktion' && !visKvalitetsark && (
+            <button type="button" onClick={() => setOpretPerson({ navn: query.trim() })}
+              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>
+              {query.trim() ? `+ Opret person »${query.trim()}«` : '+ Opret person'}
+            </button>
+          )}
           {/* #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt. */}
           {entity === 'estate' && role === 'redaktion' && (
             <button type="button" disabled={!query.trim()} onClick={() => void opretGods(query)}
@@ -2266,6 +2295,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     );
   }
 
+  // Ændringen, der kobler en valgt (eller netop oprettet, #553) person/organisation/gods til den åbne person.
+  // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
+  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods', sid: string, familyId: string | undefined, id: string): Change {
+    const changes: Record<typeof kind, Change> = {
+      barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId, barnId: id, rolle: 'barn', konfidens: null } },
+      partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
+      unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId, personId: id, ordinal: null } },
+      hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
+      gods: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'estate', objektId: id, rolle: 'ejer', periodeRaw: null } },
+    };
+    return changes[kind];
+  }
+
   function renderPicker() {
     if (!picker) return null;
     const isPerson = picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner' || picker.kind === 'sammeSom';
@@ -2281,15 +2323,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setPicker(null); setPickQuery('');
         return;
       }
-      // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
-      const changes: Record<Exclude<typeof picker.kind, 'sammeSom'>, Change> = {
-        barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId: picker.familyId, barnId: id, rolle: 'barn', konfidens: null } },
-        partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
-        unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId: picker.familyId, personId: id, ordinal: null } },
-        hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
-        gods: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'estate', objektId: id, rolle: 'ejer', periodeRaw: null } },
-      };
-      run(changes[picker.kind], 'Tilføj');
+      run(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj');
+      setPicker(null); setPickQuery('');
+    };
+    // #553: findes personen ikke, kan den oprettes herfra og kobles straks (barn, partner, part i forholdet).
+    const kanOpretteHer = role === 'redaktion' && (picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner');
+    const opretHer = () => {
+      const kind = picker.kind as 'barn' | 'partner' | 'unionPartner';
+      const sid = recordId!; const familyId = picker.familyId;
+      const kobling = kind === 'barn' ? 'som barn i familien' : kind === 'partner' ? 'som partner' : 'som part i forholdet';
+      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id) => { void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj'); } });
       setPicker(null); setPickQuery('');
     };
     return (
@@ -2300,6 +2343,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <input autoFocus value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} placeholder="Søg…" style={{ ...inp, background: '#fff' }} />
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }}>
+            {kanOpretteHer && (
+              <button type="button" onClick={opretHer} style={{ display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'transparent', padding: '8px 9px', fontSize: 13.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>
+                {pickQuery.trim() ? `+ Findes ikke? Opret »${pickQuery.trim()}«` : '+ Findes ikke? Opret ny person'}
+              </button>
+            )}
             {items.map((it) => (
               <div key={it.id} onClick={() => onPick(it.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 9px', borderRadius: 9, cursor: 'pointer' }}>
                 <span style={{ width: 28, height: 28, borderRadius: isPerson ? '50%' : 7, background: T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', fontFamily: T.serif, fontSize: 12, fontWeight: 600, color: T.bordeaux }}>{isPerson ? initials(it.label) : '⌂'}</span>
