@@ -529,6 +529,31 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 65. Publiceringsgatens opslag (#422 vej 1) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #546, spec `docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md`, runbook
+`docs/runbooks/2026-11-30-publiceringsgate-opslag-prod.md`. Kørt efter projektejerens ja fra Mac'en med
+`~/.private/422-gate/prod.zsh` (Session pooler). Kun DDL på to views i `private`; ingen data, grants eller RLS.
+(§64 er holdt fri til godsernes fase 2, #544, som kom i prod før denne blok.)
+
+- **Målt før (30/11, læsning):** 70 kald ramte gæsteloftet på 24 t (50 `public_person_bio_source_versions_v2`, 20
+  `public_haendelse_feed`); gaten ~5,9 ms pr. narrativ, heraf ~5,4 ms i `private.narrative_publication_state`.
+- **Forhåndstjek:** viewene havde DISTINCT ON-formen, de forventede kolonner og `security_invoker`.
+- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage. Verify-enheden var grøn.
+- **Backup:** `~/.private/422-gate/daa-prod-20261201064449Z-foer-gate-ddl.dump` (pg_dump -Fc, 21 MB).
+- **DDL:** kun blokken `publiceringsgate-opslag` (sha256 `62c10ae1…9dd263`), i én transaktion (`lock_timeout` 2 s,
+  `statement_timeout` 30 s, begge nulstillet til sidst i blokken). `private.source_record_placement_current` og
+  `private.source_persona_placement_current` slår nu den seneste beslutning op med `JOIN LATERAL … ORDER BY version
+  DESC LIMIT 1` (samme kolonner og rækker).
+- **Efter:** LATERAL-formen på begge, kolonner og `security_invoker` uændrede, verify-enheden `publiceringsgate-opslag`
+  OK. `get_advisors`: ingen fund om viewene og ingen nye typer fund (security og performance).
+- **Målt i prod efter (EXPLAIN ANALYZE, 3 gentagelser, læsning):** gaten over 1.094 publicerede narrativer 1,21 s
+  (før ~6,5 s); anon `bio_v2` med alle synlige personer 1,55-1,74 s (før 7,7 s); 50 personer med narrativ 0,36 s (før
+  0,7-1,2 s); hændelsesfeedets første side 0,30-0,33 s; koordinater 0,35-0,38 s (uændret); `person_facts` for 50
+  personer 0,13 s. Log: `~/.private/422-gate/prod-anvend-20261201064449Z.log`.
+- **Fortrydelse:** `~/.private/422-gate/fortryd.sql` (de to gamle views ordret; står også i runbooken). Ingen data.
+- **Opfølgning:** tæl `57014` på biografi- og hændelseskald efter en uge og afgør vej 2 (spec'ens tærskler).
+
 ## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
 
 **Grundlag:** samme regel og skrivevej som afsnit 60 (`docs/runbooks/2026-11-28-titel-ud-af-navn.sql`). Person 852 var

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01 — Biografier og hændelser hentes hurtigere
+
+Gæster mistede biografier og hændelser uden fejlbesked, fordi kaldene ramte gæsteloftet på 3 sekunder (70 gange på et
+døgn, målt 30/11). Kontrollen af, om en biografi må vises, slog op i to oversigter over placeringer, som hver gang
+sorterede alle beslutninger. Nu slås den seneste beslutning op direkte. Svarene er de samme (kontrolleret for alle 1.166
+narrativer), men kontrollen er ca. fem gange hurtigere: biografierne for alle personer tager 1,6 s i stedet for 7,7 s,
+og hændelsesfeedet og fakta hentes også hurtigere. Kun databasen; ingen ændring i web eller mobil (PR #546, i prod
+2026-12-01, `database-current-state.md` §65).
+
 ## 2026-11-30 — En ingifts pigenavn står for sig
 
 På personsiden stod en ingift kvindes navn som »Navn: Anna Hansen«, og pigenavnet blev skjult, fordi det allerede stod
