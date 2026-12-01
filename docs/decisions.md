@@ -28,6 +28,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   parseren giver et sikkert resultat, der afviger fra det gemte.
 - **Usikre læsninger (valg B):** datoer, parseren ikke kan læse sikkert (dagsintervaller, forkortede årsspænd,
   alternativ læsning, kirkedage; 18 målt 20/11), røres ikke. De beholder bogens tekst og samles i #409 til senere.
+- **NOTERET (B13, 2026-12-01):** review-budgettet overskredet med én Opus-læsning: plan-opgave 2
+  (`red_ret_datolaesning`, prod-DDL) fik et Opus-opgavereview ud over budgettets runde på hele diffen. Begrundelse:
+  SECURITY DEFINER-skrivevej til prod; de øvrige opgavereviews kørte på Sonnet.
 
 ## BESLUTTET: en omtale med henvisning lægges ind under personens egen post (#541, 2026-11-30)
 
