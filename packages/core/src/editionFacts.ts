@@ -37,7 +37,7 @@ export type UdgaveFaktaInput = {
   koen?: string | null; // personens køn — til den dæmpede notes pronomen (`ogsaaSomTekst`)
 };
 // #541 rest: et faktum fra en markeret post (henvisning eller fejl), som hovedopslaget ikke dækker. `frase` er postens
-// sted (»på s. 76« / »som III-9«, ellers »et andet sted«); `fejl` = redaktionen vurderer posten som bogens fejl.
+// sted (»på s. 12« / »som II-14«, ellers »et andet sted«); `fejl` = redaktionen vurderer posten som bogens fejl.
 export type OgsaaSom = { udgave: Udgave; frase: string; vaerdi: string; fejl: boolean };
 export function ogsaaSomTekst(o: OgsaaSom, koen: string | null | undefined): string {
   const pron = koen === 'mand' ? 'ham' : koen === 'kvinde' ? 'hende' : 'personen';
@@ -245,12 +245,14 @@ function daekkerMarkeret(e: FaktumVisning, o: FaktumVisning, slaegtsord: Readonl
     && (e.dato?.min == null || o.dato?.min == null) && faktaVaerdierEns(o.faktatype, e.vaerdi, o.vaerdi);
 }
 
-// #541 rest: personens rækker i én udgave, delt i markerede poster (X → hovedopslaget Y), oversigtsomtaler og resten.
+// #541 rest: personens rækker i én udgave, delt i markerede poster (X → hovedopslaget Y) og resten (`egne`, #545).
 //  - markeret: `postMarkeringer` har X → Y, og både X og Y er blandt personens rækker med koordinat i udgaven. En
 //    markering til en række uden for personen eller i en anden udgave (fx efter en fjernet samme_som, Review Focus 1)
 //    ignoreres, og det samme gør enhver tvetydig markering (flere mål fra X, eller en kæde) — de vises som i dag.
 //  - oversigt: koordinatens herkomst er `legacy_external_id`, og præcis én af personens rækker i udgaven har en
-//    `placement` (6d-2a's regel). Behandles derefter som #545's omtale.
+//    `placement` (6d-2a's regel). Foldes som en markeret post under den placement, men uden »fejl« (kontrollerens
+//    afgørelse 1/12: oversigten skriver groft — år mod fuld dato, kortform af navnet — så #545's dækning foldede intet).
+//    Er oversigtsrækken eller placement-rækken selv med i en markering, foldes den ikke og vises som i dag.
 type Markeret = { til: string; ogsaa: Omit<OgsaaSom, 'vaerdi'> };
 function postKlasser(pids: string[], udgave: Udgave, input: UdgaveFaktaInput) {
   const iU = new Set(pids);
@@ -264,9 +266,15 @@ function postKlasser(pids: string[], udgave: Udgave, input: UdgaveFaktaInput) {
     markeret.set(m.fra, { til: m.til, ogsaa: { udgave, frase: (k && postFrase(k)) ?? 'et andet sted', fejl: m.rolle === 'fejlpost_af' } });
   }
   const herkomst = (p: string) => (koord[p]?.sourceId === udgave.sourceId ? koord[p].provenance : null);
-  const placements = pids.filter((p) => herkomst(p) === 'placement').length;
-  const oversigt = new Set(placements === 1 ? pids.filter((p) => herkomst(p) === 'legacy_external_id') : []);
-  return { markeret, egne: pids.filter((p) => !markeret.has(p) && !oversigt.has(p)) };
+  const placements = pids.filter((p) => herkomst(p) === 'placement');
+  const iMarkering = (p: string) => ms.some((m) => m.fra === p || m.til === p);
+  if (placements.length === 1 && !ms.some((m) => m.fra === placements[0])) {
+    for (const p of pids) {
+      if (herkomst(p) !== 'legacy_external_id' || iMarkering(p)) continue;
+      markeret.set(p, { til: placements[0], ogsaa: { udgave, frase: postFrase(koord[p]) ?? 'et andet sted', fejl: false } });
+    }
+  }
+  return { markeret, egne: pids.filter((p) => !markeret.has(p)) };
 }
 
 function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): FaktumVisning[] {
@@ -299,7 +307,7 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
       if (fs.some((e) => e.personId === m.til && e.udgave === o.udgave && daekkerMarkeret(e, o, so))) return [];
       return [o.art === 'egen' && !o.omstridt && !o.andre.length ? { ...o, markeret: { ...m.ogsaa, vaerdi: o.vaerdi } } : o];
     }
-    // #545: oversigts- og markerede rækker tæller ikke som egen post
+    // #545: markerede rækker (også oversigtsrækker) tæller ikke som egen post
     if (k.egne.length !== 1 || o.personId === k.egne[0]) return [o];
     const so = slaegtsord(o.udgave!);
     return fs.some((e) => e.personId === k.egne[0] && e.udgave === o.udgave && daekker(e, o, so)) ? [] : [o];
@@ -536,6 +544,15 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
   for (const f of fs) {
     const o = f.markeret;
     if (!o) continue;
+    // ens med en linje af typen (fx et hovedopslag, der ikke er `klar`, fordi det har andre udsagn) → lagt sammen med
+    // linjen som i første gennemløb; en note må ikke gentage linjens egen værdi (task-review 1/12)
+    const norm = uopløstRelativ(f.faktatype, o.vaerdi) ? null : normaliserFaktaVaerdi(f.faktatype, o.vaerdi);
+    const ensLinje = norm == null ? undefined : linjer.find((l) => l.faktatype === f.faktatype && !l.daempet && l.norm === norm);
+    if (ensLinje) {
+      ensLinje.kilder = unikkeEfterLabel([...ensLinje.kilder, ...f.kilder]);
+      ids.get(ensLinje)!.push(f.factId);
+      continue;
+    }
     const vaert = linjer.find((l) => l.faktatype === f.faktatype && !l.daempet);
     if (vaert) {
       const noter = (vaert.ogsaaSom ??= []);

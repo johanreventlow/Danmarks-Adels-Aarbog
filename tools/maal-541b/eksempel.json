@@ -37,13 +37,13 @@
       "koordinatForPersonRaekke": {
         "9000": {
           "sourceId": "1",
-          "nr": "IV-1",
+          "nr": "II-31",
           "side": null,
           "provenance": "placement"
         },
         "9001": {
           "sourceId": "1",
-          "nr": "III-99",
+          "nr": "II-32",
           "side": null,
           "provenance": "placement"
         },
@@ -102,7 +102,7 @@
           "conclusion_status": "afklaret",
           "assertion_id": 900110,
           "chosen": true,
-          "vaerdi_tekst": "Carl lensgreve af Lund",
+          "vaerdi_tekst": "Carl kammerherre af Lund",
           "date_raw": null,
           "date_min": null,
           "date_max": null,
@@ -211,18 +211,18 @@
         "9100": {
           "sourceId": "3",
           "nr": null,
-          "side": "75",
+          "side": "11",
           "provenance": "placement"
         },
         "9101": {
           "sourceId": "3",
           "nr": null,
-          "side": "76",
+          "side": "12",
           "provenance": "placement"
         },
         "9102": {
           "sourceId": "1",
-          "nr": "III-7",
+          "nr": "II-12",
           "side": null,
           "provenance": "placement"
         }
@@ -236,9 +236,9 @@
           "assertion_id": 910010,
           "chosen": true,
           "vaerdi_tekst": null,
-          "date_raw": "1. dec. 1760",
-          "date_min": "1760-12-01",
-          "date_max": "1760-12-01",
+          "date_raw": "7. marts 1688",
+          "date_min": "1688-03-07",
+          "date_max": "1688-03-07",
           "date_qualifier": null,
           "date_certainty": null,
           "source_id": 3,
@@ -256,9 +256,9 @@
           "assertion_id": 910020,
           "chosen": true,
           "vaerdi_tekst": null,
-          "date_raw": "4 april 1837",
-          "date_min": "1837-04-04",
-          "date_max": "1837-04-04",
+          "date_raw": "12 juni 1742",
+          "date_min": "1742-06-12",
+          "date_max": "1742-06-12",
           "date_qualifier": null,
           "date_certainty": null,
           "source_id": 3,
@@ -276,7 +276,7 @@
           "assertion_id": 910110,
           "chosen": true,
           "vaerdi_tekst": null,
-          "date_raw": "1750",
+          "date_raw": "1699",
           "date_min": null,
           "date_max": null,
           "date_qualifier": null,
@@ -296,7 +296,7 @@
           "assertion_id": 910120,
           "chosen": true,
           "vaerdi_tekst": null,
-          "date_raw": "4 April 1837",
+          "date_raw": "12 Juni 1742",
           "date_min": null,
           "date_max": null,
           "date_qualifier": null,
@@ -316,9 +316,9 @@
           "assertion_id": 910210,
           "chosen": true,
           "vaerdi_tekst": null,
-          "date_raw": "1. dec. 1760",
-          "date_min": "1760-12-01",
-          "date_max": "1760-12-01",
+          "date_raw": "7. marts 1688",
+          "date_min": "1688-03-07",
+          "date_max": "1688-03-07",
           "date_qualifier": null,
           "date_certainty": null,
           "source_id": 1,
@@ -336,9 +336,9 @@
           "assertion_id": 910220,
           "chosen": true,
           "vaerdi_tekst": null,
-          "date_raw": "4. april 1837",
-          "date_min": "1837-04-04",
-          "date_max": "1837-04-04",
+          "date_raw": "12. juni 1742",
+          "date_min": "1742-06-12",
+          "date_max": "1742-06-12",
           "date_qualifier": null,
           "date_certainty": null,
           "source_id": 1,
@@ -363,7 +363,7 @@
         "9200": {
           "sourceId": "3",
           "nr": null,
-          "side": "80",
+          "side": "18",
           "provenance": "placement"
         },
         "9201": {

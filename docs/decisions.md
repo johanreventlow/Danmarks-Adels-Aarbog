@@ -20,12 +20,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   til en anden post i samme udgave, er ikke selvstændige udsagn i udgavens visning. Det, hovedopslaget dækker, vises
   ikke. Dækningsreglen er den fra 30/11. For en dato, der mangler struktur på den ene side, dækker også ens viste tekst; en
   afvigende tekst gør aldrig. Det, hovedopslaget ikke dækker, vises som dæmpet note: »DAA 1939 nævner hende også på
-  s. 76: …«. Ved en fejlpost tilføjes »(formentlig fejl i bogen)«. Noten indgår ikke i puljen, så den hverken giver ✓,
+  s. 12: …«. Ved en fejlpost tilføjes »(formentlig fejl i bogen)«. Noten indgår ikke i puljen, så den hverken giver ✓,
   »skriver« eller »Kun i …« i en anden udgaves visning. Et omstridt faktum, et faktum med andre udsagn og et
   redaktørfaktum på posten vises som i dag. En markering til en række uden for personen, i en anden udgave eller i en
   kæde ignoreres.
 - **Oversigtsomtaler** (1939) markeres ikke, men udledes. Koordinatens herkomst er `legacy_external_id`, og personen
-  har præcis én `placement` i udgaven. Omtalen behandles som omtalen i posten fra 30/11, og dækningsreglen er uændret.
+  har præcis én `placement` i udgaven. Oversigtsrækken foldes under den placement på samme måde som en markeret post,
+  men noten får ikke »(formentlig fejl i bogen)«. Grunden er målt i prod 1/12: oversigten skriver groft (et år mod
+  den fulde dato, en kortform af navnet), så reglen fra 30/11 foldede ingen af de 12 grupper.
+- **En note gentager aldrig linjens værdi:** er den markerede værdi ens med en linje af samme type, lægges den sammen
+  med linjen i stedet for at blive en note. Det sker, når hovedopslagets faktum har andre udsagn og derfor ikke dækker.
 - **Databasens koordinattjek følger kalderens synlighed og fejler lukket:** en skrivning uden redaktør-uid for en
   skjult person afvises.
 - **Rodårsag:** næste import skal selv skrive markeringen. Ved »se IV«, »se nr. N« eller »(se S. N)« skriver den
