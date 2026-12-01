@@ -395,6 +395,17 @@ def test_linjeskift_kandidater_afgraensning(db):
     assert ids == [A["p8"]]
 
 
+def test_linjeskift_kandidater_kun_importerede(db):
+    # #389: redaktionens påstand (uforanderlig=false) er aldrig kandidat, heller ikke bundet til forslagets kilde
+    # (red_ret_paastand afviser den med PAASTAND_IKKE_KILDEPAASTAND)
+    _sql(db, f"UPDATE public.assertion SET uforanderlig=false WHERE id={A['p1']};")
+    try:
+        assert _lk_ok(db, SRC)[1] == []
+    finally:
+        _sql(db, f"UPDATE public.assertion SET uforanderlig=true WHERE id={A['p1']};")
+    assert _lk_ok(db, SRC)[1] == [A["p1"]]
+
+
 def test_linjeskift_par_og_forventet_sha(db):
     p1 = [(A["p1"], _u(69401))]
     # par: paastand og forslagets aktuelle version; grænserne udfyldt for P1, ikke for P8

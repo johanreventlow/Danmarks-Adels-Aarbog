@@ -41,6 +41,7 @@ WITH regel AS (
      AND a.date_raw IS DISTINCT FROM private.saml_blanktegn_v1(a.date_raw)      -- K4
      AND ARRAY(SELECT DISTINCT c.source_id FROM public.citation c WHERE c.assertion_id=a.id ORDER BY 1)
          = ARRAY[e.source_id]                                                   -- K5
+     AND a.uforanderlig IS NOT FALSE                                            -- K5: kun importerede (#389)
      AND NOT EXISTS (                                                           -- K2: ingen anden nøgle efter rettelsen
        SELECT 1 FROM maal o WHERE o.assertion_id=a.id AND o.samlet_lig AND o.interpretation_key<>e.interpretation_key)
      AND NOT EXISTS (                                                           -- K2: ét forslag retter én påstand

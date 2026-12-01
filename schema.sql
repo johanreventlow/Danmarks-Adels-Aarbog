@@ -11734,6 +11734,8 @@ REVOKE ALL ON TABLE paastand_korrektion FROM PUBLIC,anon,authenticated,service_r
 -- ({date_min, date_max, date_qualifier} og valgfrit date_certainty, beregnet af ceremoniens parser) ved bogen_har_ret;
 -- linjeskift-v1 og teksttyper tager ingen p_dato, og linjeskift-v1 rører ingen strukturerede datokolonner. Påstanden skal være citeret af præcis én kilde, og forslaget skal komme fra den. En gyldig binding
 -- på påstanden, som den nye værdi ville gøre ugyldig, afviser rettelsen. Visningscachen følger af trg_assertion_regen.
+-- #389: kun en importeret påstand (uforanderlig ikke falsk) kan rettes; redaktionens egen, også bundet til en udgave,
+-- afvises med PAASTAND_IKKE_KILDEPAASTAND.
 CREATE OR REPLACE FUNCTION red_ret_paastand(
   p_assertion_id bigint,
   p_forventet jsonb,
@@ -11820,6 +11822,13 @@ BEGIN
      OR v_forv_valgt IS DISTINCT FROM v_valgt
      OR v_forv_sources IS DISTINCT FROM v_sources THEN
     RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+
+  -- #389: only an imported source assertion (uforanderlig not false; NULL counts as imported). Bound to an edition,
+  -- the editor's own assertion is cited by exactly the proposal's source, so the source test below no longer catches it.
+  IF v_a.uforanderlig IS FALSE THEN
+    RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND: påstand % er redaktionens egen, ikke bogens; kun en importeret kildepåstand kan rettes som bogens læsning',
+      v_a.id USING ERRCODE='22023';
   END IF;
 
   -- Fact type: only types with an active assertion rule; the rule table gives the value kind.

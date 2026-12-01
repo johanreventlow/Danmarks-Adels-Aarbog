@@ -2,7 +2,8 @@
 # #389 kildevælgeren. Prods deploy-form: blokken `-- BEGIN kildevaelger-389` … `-- END kildevaelger-389` sidst i
 # db-migrations.sql alene, i ÉN psql-transaktion (-1). Blokken sætter lock_timeout/statement_timeout, opretter de to
 # hjælpere, dropper de gamle signaturer af de fire writers og opretter de nye (tre parametre sidst), skifter de tre
-# OCR-funktioners kroppe og dropper/opretter public_person_facts med kolonnen udgavens_ord. Ingen data.
+# OCR-funktioners kroppe, giver red_ret_paastand vagten mod redaktionens egne påstande (review I3) og
+# dropper/opretter public_person_facts med kolonnen udgavens_ord. Ingen data.
 # 1) Frisk reference (bootstrap + schema.sql + db-rls.sql): hele kataloget.
 # 2) Prod-formet base (2. arg = prods SQL, migrationer to gange): de gamle signaturer, én pr. navn; deres ACL gemmes.
 # 3) Deploy-transaktionen: præcis én overload pr. navn (de nye), samme ACL som de gamle, kataloget = frisk; gamle
@@ -69,6 +70,9 @@ GRANT EXECUTE ON FUNCTION public.red_edit_oplysning($E4$NY) TO authenticated;
 CREATE OR REPLACE FUNCTION red_person_grid_udsnit
 CREATE OR REPLACE FUNCTION red_ret_ocr_felt
 CREATE OR REPLACE FUNCTION red_ret_ocr_paastand
+CREATE OR REPLACE FUNCTION red_ret_paastand
+REVOKE ALL ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) TO authenticated;
 DROP FUNCTION IF EXISTS public.public_person_facts(bigint[]);
 CREATE FUNCTION public.public_person_facts
 REVOKE ALL ON FUNCTION public.public_person_facts(bigint[]) $ALLE

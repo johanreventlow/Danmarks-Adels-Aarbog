@@ -677,4 +677,91 @@ BEGIN
 END $t$;
 ROLLBACK;
 
+-- ---------- red_ret_paastand: kun importerede påstande (review I3) ----------
+-- Før #389 havde redaktørens påstand en citation uden kilde og faldt på PAASTAND_KILDE_DELT. Bundet til en udgave
+-- citeres den af præcis forslagets kilde; uden uforanderlig-vagten ville »bogen har ret« rette redaktørens påstand.
+BEGIN;
+\ir fixtures/relation-5b.sql
+\ir fixtures/relation-2a.sql
+DO $t$
+DECLARE
+  v_actor uuid := '11000000-0000-0000-0000-000000038951';
+  v_p bigint := -38951; v_s bigint := -38951;
+  m jsonb; v_post jsonb; v_fact bigint; a_imp bigint; a_egen bigint; i_titel uuid;
+  v_err text; v_state text; r jsonb;
+BEGIN
+  PERFORM pg_temp.f5b_actor(v_actor);
+  INSERT INTO person(id,levende,privat) VALUES (v_p,false,false);
+  m := pg_temp.f5b_source(v_s);
+  v_post := pg_temp.f5b_post(v_s,m,'P38951','Anna Alfa. Kammerherre.',ARRAY['Anna Alfa.','Kammerherre.'],v_p,v_actor);
+  PERFORM pg_temp.f2a_event_for_state((v_post->>'principal')::uuid);
+  -- importeret titel, citeret af kilden
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',v_p,'titel') RETURNING id INTO v_fact;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('fact',v_fact,'Kammerherre',true)
+    RETURNING id INTO a_imp;
+  INSERT INTO conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fact,a_imp,'afklaret');
+  INSERT INTO citation(assertion_id,source_id,citat_tekst,side) VALUES (a_imp,v_s,'kv389','3');
+  -- forslaget fra samme kilde (version 1, proposed)
+  i_titel := gen_random_uuid();
+  INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,
+    predicate,value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+    VALUES (i_titel,gen_random_uuid(),1,v_s,(v_post->>'principal')::uuid,'property','person.title',
+      to_jsonb('Overhofmarskal'::text),'1.0','source_statement',1,'proposed','fixture',(m->>'run')::uuid);
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+    VALUES (i_titel,(v_post->'clauses'->>0)::uuid,'supporting',1);
+
+  -- redaktørens egen titel, bundet til samme kilde som »bogens ord«
+  PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  a_egen := (red_opret_fakta('person',v_p,'titel','Kammerjunker',p_source_id=>v_s,p_side_trykt=>'3',
+              p_bogens_ord=>true)->>'assertion_id')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  RESET ROLE;
+  IF (SELECT uforanderlig FROM assertion WHERE id=a_egen) IS DISTINCT FROM false
+     OR ARRAY(SELECT DISTINCT source_id FROM citation WHERE assertion_id=a_egen) IS DISTINCT FROM ARRAY[v_s] THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: fixturen har ingen bundet redaktørpåstand';
+  END IF;
+
+  -- (a) redaktørens bundne påstand afvises
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM public.red_ret_paastand(a_egen,
+      (SELECT jsonb_build_object('fact_id',f.id,'faktatype',f.faktatype,'vaerdi_tekst',a.vaerdi_tekst,
+                'date_raw',a.date_raw,'valgt_assertion_id',c.valgt_assertion_id,
+                'citation_sources',jsonb_build_array(v_s))
+         FROM assertion a JOIN fact f ON f.id=a.target_id
+         JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id WHERE a.id=a_egen),
+      'bogen_har_ret',i_titel);
+    v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; v_state := SQLSTATE;
+  END;
+  RESET ROLE;
+  IF v_err IS NULL OR v_err NOT LIKE 'PAASTAND_IKKE_KILDEPAASTAND: %' OR v_state IS DISTINCT FROM '22023'
+     OR (SELECT vaerdi_tekst FROM assertion WHERE id=a_egen) IS DISTINCT FROM 'Kammerjunker' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: red_ret_paastand på redaktørens påstand gav % (%)', v_err, v_state;
+  END IF;
+  RAISE NOTICE 'OK: red_ret_paastand afviser redaktørens bundne påstand';
+
+  -- (b) den importerede påstand rettes stadig
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  r := public.red_ret_paastand(a_imp,
+    (SELECT jsonb_build_object('fact_id',f.id,'faktatype',f.faktatype,'vaerdi_tekst',a.vaerdi_tekst,
+              'date_raw',a.date_raw,'valgt_assertion_id',c.valgt_assertion_id,
+              'citation_sources',jsonb_build_array(v_s))
+       FROM assertion a JOIN fact f ON f.id=a.target_id
+       JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id WHERE a.id=a_imp),
+    'bogen_har_ret',i_titel);
+  PERFORM set_config('app.change_set_id','',true);
+  RESET ROLE;
+  IF (r->>'assertion_id')::bigint IS DISTINCT FROM a_imp
+     OR (SELECT vaerdi_tekst FROM assertion WHERE id=a_imp) IS DISTINCT FROM 'Overhofmarskal' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: red_ret_paastand på importen gav %', r;
+  END IF;
+  RAISE NOTICE 'OK: red_ret_paastand retter stadig den importerede påstand';
+END $t$;
+ROLLBACK;
+
 \echo OK test-kildevaelger
