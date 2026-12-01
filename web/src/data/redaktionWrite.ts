@@ -47,6 +47,7 @@ export type Change = {
      // Godsredigering (#555/#554 trin 2): funktionerne fra #471 (red_opret_estate, red_saet_estate,
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder'
+     | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
      | 'haendelseStatus'
      | 'opretStory' | 'redigerStory' | 'setStoryStatus' | 'sletStory' | 'setStoryKilder'
      | 'setFeedPin' | 'fjernFeedPin'
@@ -392,6 +393,20 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_privat: Boolean(c.payload?.privat),
       p_source_id: (c.payload?.sourceId as number | null | undefined) ?? null,
       p_side: (c.payload?.side as string | null | undefined) ?? null } };
+  }
+  if (c.art === 'opretPerson') {
+    // Samme argumentform som mobilens opretPerson (mobile/src/data/redaktionWrite.ts): kun udfyldte felter sendes.
+    const p = c.payload || {};
+    const navn = typeof p.navn === 'string' ? p.navn.trim() : '';
+    if (!navn) return null;
+    const args: Record<string, unknown> = { p_navn: navn };
+    if (p.koen != null && p.koen !== '') args.p_koen = p.koen;
+    if (p.levende != null) args.p_levende = Boolean(p.levende);
+    const tekst = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    if (tekst(p.foedtRaw)) args.p_foedt_raw = tekst(p.foedtRaw);
+    if (tekst(p.doedRaw)) args.p_doed_raw = tekst(p.doedRaw);
+    if (tekst(p.titelRaw)) args.p_titel_raw = tekst(p.titelRaw);
+    return { fn: 'red_opret_person', args };
   }
   if (c.art === 'opretEstate') {
     // Samme form som mobilens opretEstate (sted sættes ikke fra web endnu).
@@ -742,7 +757,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder']);
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
   const bygget = buildRpcCall(c);
@@ -784,6 +799,7 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering',
+    opretPerson: 'Oprettelse af person', // #553: et forslag ville kvittere, mens ingen person oprettes
   };
   const gateNavn = IKKE_DEGRADERBAR[c.art];
   if (gateNavn && !direkte) {
@@ -910,6 +926,8 @@ export function oversaetFejl(message: string): string {
   // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — vis forklaringen uden koden.
   const gods = /\b(?:ESTATE_[A-Z_]+|KILDE_FINDES_IKKE): ([^\n]+)/.exec(message);
   if (gods) return gods[1].charAt(0).toUpperCase() + gods[1].slice(1) + '.';
+  if (message.includes('Navn er påkrævet')) return 'Personen skal have et navn.';
+  if (/Ugyldigt køn/.test(message)) return 'Vælg køn blandt mand, kvinde eller ukendt.';
   if (/kun redaktion/i.test(message)) return 'Kræver redaktør-rettigheder.';
   if (/medie med samme indhold findes allerede/i.test(message)) return "Billedet findes allerede i biblioteket — brug 'Tilknyt eksisterende' i stedet.";
   if (/allerede tilknyttet dette subjekt/i.test(message)) return 'Mediet er allerede tilknyttet dette subjekt.';
