@@ -6611,6 +6611,14 @@ INSERT INTO vocab (scheme, code, label) VALUES
   ('rolle','lejer',    'lejer')
 ON CONFLICT DO NOTHING;
 
+-- Henvisnings- og fejlposter (#541, spec 2026-12-01; invariant 2: to nye roller, ingen nye tabeller), person-række →
+-- person-række: henviser_til (bogens henvisningspost → hovedopslaget) og fejlpost_af (redaktionens vurdering: fejlposten
+-- → den rigtige post). Intet håndhæver relation.rolle mod vocab; trg_postmarkering_vagt og red_marker_post gør.
+INSERT INTO vocab (scheme, code, label) VALUES
+  ('rolle','henviser_til','henviser til'),
+  ('rolle','fejlpost_af', 'fejlpost af')
+ON CONFLICT DO NOTHING;
+
 -- Alle skriveveje til estate.slags går gennem denne trigger; en ikke-NULL værdi uden for ordlisten afvises med 23514.
 -- Klienterne matcher på ESTATE_SLAGS_UKENDT. En ændring af arten må heller ikke gøre en eksisterende hører_under ugyldig
 -- (trg_estate_relation_vagt ser kun relationen): en gård, der hører under et majorat, forbliver en gård, og et majorat
@@ -7159,6 +7167,128 @@ END
 $hoerer_under$;
 REVOKE ALL ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_hoerer_under(bigint,bigint,text,bigint,text) TO authenticated;
+
+-- Vagten for henvisnings- og fejlposter (#541). Begge roller går mellem RÅ person-rækker (ikke kanoniske), fordi en
+-- markering gælder én bestemt post. Fyrer på enhver INSERT/UPDATE, hvor den nye række har en af de to roller, så også en
+-- direkte skrivning og generisk fortryd (_version_upsert_row) rammes; at fjerne en markering er altid tilladt. Vagten ser
+-- ikke kilden (citationen skrives efter relationen); at kilden er en udgave med begge rækkers koordinat, kontrollerer
+-- red_marker_post. Fejl er 23514 med koden forrest i teksten (klienterne matcher på den):
+--   POSTMARKERING_ROLLE      subjekt og objekt er to forskellige person-rækker
+--   POSTMARKERING_DUBLET     højst én udgående henviser_til/fejlpost_af pr. række
+--   POSTMARKERING_KAEDE      ingen kæde: objektet er ikke selv markeret, og subjektet er ikke mål for en markering
+--   POSTMARKERING_KOMPONENT  henviser_til kræver samme samme_som-komponent (kanter med afklaret konklusion, begge
+--                            retninger, uanset synlighed); fejlpost_af kræver det ikke
+--   POSTMARKERING_KOORDINAT  begge rækker har en koordinat i samme udgave (public_person_source_coordinates)
+-- Koordinaterne læses med kalderens øjne: redaktionen ser alle personer, andre kun offentlige, så en direkte skrivning
+-- uden redaktørens uid afvises for en skjult person (fail-closed). Samtidighed: én transaktionslås for alle markeringer
+-- (de er sjældne), så to samtidige skrivninger ikke begge kan bestå DUBLET- og KAEDE-tjekket.
+CREATE OR REPLACE FUNCTION private.relation_postmarkering_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $postmarkering$
+BEGIN
+  IF NEW.subjekt_type IS DISTINCT FROM 'person' OR NEW.objekt_type IS DISTINCT FROM 'person'
+     OR NEW.subjekt_id = NEW.objekt_id THEN
+    RAISE EXCEPTION 'POSTMARKERING_ROLLE: % kræver to forskellige person-rækker (fik % % → % %)',
+      NEW.rolle, NEW.subjekt_type, NEW.subjekt_id, NEW.objekt_type, NEW.objekt_id USING ERRCODE = '23514';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-postmarkering', 0));
+  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'person' AND r.subjekt_id = NEW.subjekt_id
+                AND r.rolle IN ('henviser_til','fejlpost_af') AND r.id <> NEW.id) THEN
+    RAISE EXCEPTION 'POSTMARKERING_DUBLET: person-række % er allerede markeret som henvisning eller fejlpost',
+      NEW.subjekt_id USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'person' AND r.subjekt_id = NEW.objekt_id
+                AND r.rolle IN ('henviser_til','fejlpost_af') AND r.id <> NEW.id) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KAEDE: person-række % er selv markeret; markér mod den post, den peger på',
+      NEW.objekt_id USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.objekt_type = 'person' AND r.objekt_id = NEW.subjekt_id
+                AND r.rolle IN ('henviser_til','fejlpost_af') AND r.id <> NEW.id) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KAEDE: andre poster peger på person-række %, så den kan ikke selv markeres',
+      NEW.subjekt_id USING ERRCODE = '23514';
+  END IF;
+  -- Komponenten: samme_som-kanter med afklaret konklusion, begge retninger (som private.overview_mention_narratives,
+  -- men uden synlighedsfilter på stien: reglen må ikke afhænge af, hvem der skriver). Opslagene går gennem de delvise
+  -- samme_som-indeks.
+  IF NEW.rolle = 'henviser_til' AND NOT EXISTS (
+       WITH RECURSIVE reach(pid) AS (
+         SELECT NEW.subjekt_id
+         UNION
+         SELECT CASE WHEN r.subjekt_id = reach.pid THEN r.objekt_id ELSE r.subjekt_id END
+           FROM reach
+           JOIN public.relation r ON r.rolle = 'samme_som' AND r.subjekt_type = 'person' AND r.objekt_type = 'person'
+                                 AND (r.subjekt_id = reach.pid OR r.objekt_id = reach.pid)
+          WHERE EXISTS (SELECT 1 FROM public.conclusion c
+                         WHERE c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret'))
+       SELECT 1 FROM reach WHERE reach.pid = NEW.objekt_id) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KOMPONENT: henviser_til kræver, at person-række % og % er samme person (samme_som)',
+      NEW.subjekt_id, NEW.objekt_id USING ERRCODE = '23514';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.public_person_source_coordinates() k
+                  WHERE k.person_id IN (NEW.subjekt_id, NEW.objekt_id)
+                  GROUP BY k.source_id HAVING count(DISTINCT k.person_id) = 2) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KOORDINAT: person-række % og % har ingen koordinat i samme udgave',
+      NEW.subjekt_id, NEW.objekt_id USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$postmarkering$;
+REVOKE ALL ON FUNCTION private.relation_postmarkering_guard() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Kun de to roller; UPDATE uden kolonneliste, så også en ændring af ender eller rolle til en af dem rammes. Navnet
+-- sorterer efter trg_polymorf_relation, så endepunkternes eksistens er tjekket først. CREATE OR REPLACE (ikke DROP+CREATE).
+CREATE OR REPLACE TRIGGER trg_postmarkering_vagt BEFORE INSERT OR UPDATE ON public.relation
+  FOR EACH ROW
+  WHEN (NEW.rolle IN ('henviser_til','fejlpost_af'))
+  EXECUTE FUNCTION private.relation_postmarkering_guard();
+
+-- Markér en post som henvisning eller fejlpost (#541): i ét ændringssæt relationen p_fra → p_til (rå person-rækker), én
+-- uforanderlig påstand (vaerdi_tekst = rollen), én afklaret konklusion og én citation (invariant 1).
+--   henviser_til  bogens udsagn: p_source_id er påkrævet og skal være en udgave, hvor begge rækker har koordinat;
+--                 p_citat er henvisningspostens ordlyd; kvalitet primær.
+--   fejlpost_af   redaktionens vurdering: p_source_id skal være NULL; p_citat er begrundelsen; kvalitet sekundær.
+-- Citatet trimmes, og tomt er intet citat. Resten (DUBLET, KAEDE, KOMPONENT, fælles udgave) håndhæver
+-- trg_postmarkering_vagt; et gentaget kald afvises derfor som DUBLET. Sletning går gennem red_slet_relation (evidensen i
+-- FK-orden), fortrydelse gennem red_fortryd_change_set. Fejl: POSTMARKERING_ROLLE og POSTMARKERING_KOORDINAT (23514),
+-- POSTMARKERING_KILDE (22023).
+CREATE OR REPLACE FUNCTION red_marker_post(p_fra bigint, p_til bigint, p_rolle text, p_source_id bigint, p_citat text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $marker_post$
+DECLARE v_citat text := nullif(btrim(p_citat), ''); v_id bigint; v_ass bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF p_rolle IS NULL OR p_rolle NOT IN ('henviser_til','fejlpost_af') OR p_fra IS NULL OR p_til IS NULL OR p_fra = p_til THEN
+    RAISE EXCEPTION 'POSTMARKERING_ROLLE: rollen skal være henviser_til eller fejlpost_af mellem to forskellige person-rækker (fik % % → %)',
+      p_rolle, p_fra, p_til USING ERRCODE = '23514';
+  END IF;
+  IF v_citat IS NULL OR (p_rolle = 'henviser_til') <> (p_source_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'POSTMARKERING_KILDE: henviser_til kræver udgaven og postens ordlyd; fejlpost_af kræver en begrundelse og ingen udgave'
+      USING ERRCODE = '22023';
+  END IF;
+  IF p_rolle = 'henviser_til'
+     AND (SELECT count(DISTINCT k.person_id) FROM public_person_source_coordinates() k
+           WHERE k.source_id = p_source_id AND k.person_id IN (p_fra, p_til)) <> 2 THEN
+    RAISE EXCEPTION 'POSTMARKERING_KOORDINAT: person-række % og % har ikke begge en koordinat i kilde %', p_fra, p_til, p_source_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  PERFORM begin_change_set('red_marker_post',
+    format('Person-række %s %s person-række %s', p_fra,
+           CASE p_rolle WHEN 'henviser_til' THEN 'henviser til' ELSE 'er fejlpost af' END, p_til), 'person', p_fra);
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES ('person', p_fra, 'person', p_til, p_rolle)
+    RETURNING id INTO v_id;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, uforanderlig)
+    VALUES ('relation', v_id, p_rolle, true)
+    RETURNING id INTO v_ass;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('relation', v_id, v_ass, 'afklaret', 'Redaktør (henvisningsposter)', current_date);
+  INSERT INTO citation(assertion_id, source_id, citat_tekst, kvalitet)
+    VALUES (v_ass, p_source_id, v_citat, CASE p_rolle WHEN 'henviser_til' THEN 'primær' ELSE 'sekundær' END);
+  RETURN v_id;
+END
+$marker_post$;
+REVOKE ALL ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text) TO authenticated;
 
 -- Ret et ejerforholds rolle og periode fra bogens parentes (#471 fase 2, decisions 2026-11-30): ejerformen er rollen
 -- (ejer, medejer, panthaver, forpagter, lejer). Invariant 1: den gamle påstand og dens citation røres aldrig; rettelsen er

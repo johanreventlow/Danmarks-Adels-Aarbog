@@ -755,6 +755,7 @@ BEGIN
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
     'public.red_nulstil_erhvervelsesmaade(bigint[])',
+    'public.red_marker_post(bigint,bigint,text,bigint,text)',
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)',
     'public.red_preview_placement_memberships(bigint)',
     'public.red_promote_placement_memberships(bigint,text)',
