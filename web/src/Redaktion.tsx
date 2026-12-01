@@ -27,6 +27,8 @@ import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
 import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
+import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
+import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
 import { PersonNarrativeRecordEditor } from './components/PersonNarrativeRecordEditor';
 import type { HistPost } from './data/historik';
@@ -370,6 +372,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
   const [godsRevision, setGodsRevision] = useState(0);
+  // #556: familiearket. Alle familier hentes samlet, første gang »Familier« åbnes (kun for redaktører), og
+  // genhentes efter en LIVE-ændring (familieRevision). 'fejl' vises som fejl, aldrig som »ingen familier«.
+  const [familieArk, setFamilieArk] = useState<FamilieArk[] | 'fejl' | undefined>(undefined);
+  const [familieTvillinger, setFamilieTvillinger] = useState<Map<string, string[]>>(new Map());
+  const [familieRevision, setFamilieRevision] = useState(0);
+  useEffect(() => {
+    if (entity !== 'family' || role !== 'redaktion') return;
+    let alive = true;
+    Promise.all([fetchFamilieArk(), fetchSammeSomPar()])
+      .then(([ark, par]) => { if (alive) { setFamilieArk(ark); setFamilieTvillinger(findTvillinger(ark, par)); } })
+      .catch(() => { if (alive) setFamilieArk('fejl'); });
+    return () => { alive = false; };
+  }, [entity, role, familieRevision]);
   useEffect(() => {
     setHoererUnder(undefined);
     if ((entity !== 'majorat' && entity !== 'estate') || !recordId) return;
@@ -523,8 +538,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (entity === 'person') {
       return persons.map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—', badge: initials(p.navn) }));
     }
+    if (entity === 'family') {
+      // #556: »A ⚭ B« med vielsesår og udgave, så samme par i to udgaver kan skelnes i listen.
+      if (!Array.isArray(familieArk)) return [];
+      const navnAf = (id: string) => persons.find((p) => p.id === id)?.navn ?? `#${id}`;
+      const kilde = (id: number) => { const s = sources.find((x) => x.id === id); return s ? (s.udgave || s.titel || `kilde ${id}`) : `kilde ${id}`; };
+      return familieArk.map((a) => {
+        const aar = aarAf(vielsesDato(a));
+        return { id: a.familyId, label: familieTitel(a, navnAf), badge: '⚭',
+          sub: [aar ? `⚭ ${aar}` : null, `${a.boern.length} børn`, a.sourceIds.map(kilde).join(', ') || null].filter(Boolean).join(' · ') };
+      }).sort((x, y) => x.label.localeCompare(y.label, 'da'));
+    }
     return recCache[entity] ?? [];
-  }, [entity, persons, recCache]);
+  }, [entity, persons, recCache, familieArk, sources]);
 
   // Lazy entitets-liste pr. type, kun ÉN gang (ref-dedup → effekten genkører ikke når cachen fyldes).
   const fetchedRef = useRef<Set<string>>(new Set());
@@ -2220,6 +2246,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                       )) : '(ukendt partner)'}
                     </span>
                     <span style={{ display: 'flex', gap: 12, flex: 'none' }}>
+                      {/* #556: familien som helhed — begge parter, vielse, alle børn og samme par i andre udgaver. */}
+                      <Link href={redaktionPath('family', u.familyId)} onNavigate={() => openRecord('family', u.familyId)} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Familieark →</Link>
                       {/* En union har to parter; læselaget projicerer kun p1/p2, så en tredje ville blive
                           forælder til børnene uden at kunne ses. DB'en afviser den — UI'et tilbyder den ikke. */}
                       {u.partnere.length < 2 && (
@@ -2313,7 +2341,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const isPerson = picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner' || picker.kind === 'sammeSom';
     const q = pickQuery.trim().toLowerCase();
     const items: { id: string; label: string; sub: string }[] = isPerson
-      ? persons.filter((p) => p.id !== recordId && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
+      ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
       : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
     const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods';
     const onPick = (id: string) => {
@@ -2323,7 +2351,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setPicker(null); setPickQuery('');
         return;
       }
-      run(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj');
+      void run(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj').then((r) => {
+        if (r && !r.dryRun && entity === 'family') setFamilieRevision((v) => v + 1); // #556: familiearket genhentes
+      });
       setPicker(null); setPickQuery('');
     };
     // #553: findes personen ikke, kan den oprettes herfra og kobles straks (barn, partner, part i forholdet).
@@ -2332,7 +2362,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       const kind = picker.kind as 'barn' | 'partner' | 'unionPartner';
       const sid = recordId!; const familyId = picker.familyId;
       const kobling = kind === 'barn' ? 'som barn i familien' : kind === 'partner' ? 'som partner' : 'som part i forholdet';
-      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id) => { void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj'); } });
+      const fraFamilie = entity === 'family';
+      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id) => {
+        void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj').then((r) => {
+          if (r && !r.dryRun && fraFamilie) setFamilieRevision((v) => v + 1);
+        });
+      } });
       setPicker(null); setPickQuery('');
     };
     return (
@@ -2694,6 +2729,27 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
     // #552: familier har (endnu) ingen liste her — familiearket er #556. Indtil da forklarer siden,
     // hvor familier redigeres, i stedet for at vise en tom liste uden forklaring.
+    if (entity === 'family' && role === 'redaktion') {
+      if (familieArk === 'fejl') return <div style={{ padding: 30, color: T.danger }}>Kunne ikke hente familierne. (Det betyder ikke, at der ingen er.)</div>;
+      if (familieArk === undefined) return <div style={{ padding: 30, color: T.inkMuted }}>Henter familier…</div>;
+      if (!recordId) return <div style={{ padding: 30, color: T.inkMuted }}>Vælg en familie i listen. Søg på en af parternes navne.</div>;
+      const ark = familieArk.find((a) => a.familyId === recordId);
+      if (!ark) return <div style={{ padding: 30, color: T.inkMuted }}>Familie #{recordId} findes ikke.</div>;
+      const info = (id: string) => { const p = persons.find((x) => x.id === id); return { navn: p?.navn ?? `#${id}`, aar: p?.aar ?? '' }; };
+      return (
+        <FamilieArkVisning
+          ark={ark}
+          tvillinger={(familieTvillinger.get(ark.familyId) ?? []).map((id) => familieArk.find((a) => a.familyId === id)).filter((a): a is FamilieArk => !!a)}
+          personInfo={info}
+          kildeNavn={(id) => { const s = sources.find((x) => x.id === id); return s ? (s.udgave || s.titel || `Kilde ${id}`) : `Kilde ${id}`; }}
+          link={(ent, id, tekst) => <Link href={redaktionPath(ent, id)} onNavigate={() => openRecord(ent, id)} style={{ color: T.bordeaux }}>{tekst}</Link>}
+          kanRedigere
+          run={run}
+          onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
+          onAendret={() => setFamilieRevision((v) => v + 1)}
+        />
+      );
+    }
     if (entity === 'family') return (
       <div style={{ padding: '24px 30px', maxWidth: 620, fontSize: 14.5, lineHeight: 1.55, color: T.inkSecondary }}>
         <div style={{ fontFamily: T.serif, fontSize: 22, fontWeight: 600, color: T.ink, marginBottom: 8 }}>Familier</div>

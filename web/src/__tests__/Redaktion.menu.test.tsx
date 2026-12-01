@@ -93,7 +93,8 @@ test('en organisation lover ikke længere et forslag, der aldrig behandles', asy
   expect(screen.queryByText(/afventer redaktionel godkendelse/)).toBeNull();
 });
 
-test('Familier forklarer, hvor familier redigeres, i stedet for en tom liste', async () => {
+test('Familier forklarer en ikke-redaktør, hvor familier redigeres, i stedet for en tom liste', async () => {
+  mocks.currentSession.mockResolvedValue(session('medlem'));
   render(<Redaktion />);
   expect(await screen.findByText(/Familier redigeres indtil videre inde på personen/)).toBeTruthy();
   expect(screen.queryByText('Ingen liste-kilde for denne entitet endnu.')).toBeNull();
