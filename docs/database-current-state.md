@@ -547,14 +547,36 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Forhåndstjek:** katalog og ACL for de berørte funktioner mod forventningen (gamle 9-/7-/4-argument-signaturer til
   stede; `private.source_pdf_side` og `private.red_kildecitation` findes ikke); intet nyt ændringssæt siden §68.
 - **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
-- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage; verify-enheden skal være grøn.
+- **Verifikation:** blokken har INGEN egen verify-enhed i `db-verify.sql`; #389's assertions bor i
+  `tests/sql/test-kildevaelger.sql`, og opgraderingstesten kører hele `db-verify.sql`. I prod bruges i stedet disse
+  skrivebeskyttede katalogtjek (spejler `tests/sql/test-kildevaelger-upgrade.sh`; hver skal give `true`):
+  ```sql
+  -- 1) præcis én overload af hver af de fem (sig. efter blokken: de nye)
+  SELECT count(*) = 5 AND count(DISTINCT p.proname) = 5 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta',
+         'red_edit_oplysning','public_person_facts');
+  -- 2) udgavens_ord er sidste OUT-kolonne
+  SELECT proargnames[array_upper(proargnames,1)] = 'udgavens_ord' FROM pg_proc
+   WHERE oid = to_regprocedure('public.public_person_facts(bigint[])');
+  -- 3) anon og authenticated kan kalde public_person_facts
+  SELECT has_function_privilege('anon', 'public.public_person_facts(bigint[])', 'EXECUTE')
+     AND has_function_privilege('authenticated', 'public.public_person_facts(bigint[])', 'EXECUTE');
+  -- 4) hjælperne findes, men ingen klient har EXECUTE
+  SELECT to_regprocedure('private.source_pdf_side(bigint,text)') IS NOT NULL
+     AND to_regprocedure('private.red_kildecitation(bigint,text,boolean,text)') IS NOT NULL
+     AND NOT has_function_privilege('anon', 'private.red_kildecitation(bigint,text,boolean,text)', 'EXECUTE')
+     AND NOT has_function_privilege('authenticated', 'private.red_kildecitation(bigint,text,boolean,text)', 'EXECUTE')
+     AND NOT has_function_privilege('anon', 'private.source_pdf_side(bigint,text)', 'EXECUTE')
+     AND NOT has_function_privilege('authenticated', 'private.source_pdf_side(bigint,text)', 'EXECUTE');
+  ```
+- **Prøve:** blokken efterfulgt af de fire tjek i én transaktion i prod, så `ROLLBACK`; alle fire skal give `true`.
 - **Måling før:** `public_person_facts` som anon, `EXPLAIN ANALYZE`, 3 gentagelser (som #546), for fx 50 personer og for
   alle synlige personer. Gem log under `~/.private/…`.
 - **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken).
   Prod-skrivning køres af projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
 - **Efter:** `NOTIFY pgrst, 'reload schema'` (returtypen på en anon-RPC er ændret, så PostgREST skal genindlæse
-  skemacachen); verify-enheden `kildevaelger-389`; `get_advisors` (security og performance) uden nye typer fund — de 12
-  forventede `rls_enabled_no_policy` på de nye `private`-tabeller er tilsigtede.
+  skemacachen); de fire katalogtjek ovenfor igen (uden rollback); `get_advisors` (security og performance) uden nye fund (blokken opretter ingen
+  tabeller).
 - **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
 - **Fortrydelse:** de gamle funktionskroppe ligger i `git show 69004974:db-migrations.sql` (find de berørte
   `red_upsert_fakta`/`red_opret_fakta`/`public_person_facts` m.fl. dér) — genskab dem og drop de nye signaturer; ingen
