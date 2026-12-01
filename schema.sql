@@ -243,7 +243,7 @@ BEGIN
     SELECT f.subjekt_id AS grid_person_id,
       CASE f.faktatype WHEN 'navn' THEN 'navn' WHEN 'fødsel' THEN 'foedsel' WHEN 'død' THEN 'doed' END AS felt,
       a.id AS assertion_id, a.vaerdi_tekst, a.date_raw, a.date_min, a.date_max, a.date_qualifier,
-      a.calendar, a.date_certainty
+      a.calendar, a.date_certainty, a.uforanderlig IS NOT FALSE AS er_import
     FROM fact f JOIN conclusion cn ON cn.target_type='fact' AND cn.target_id=f.id
       JOIN assertion a ON a.id=cn.valgt_assertion_id
     WHERE f.subjekt_type='person' AND f.faktatype IN ('navn','fødsel','død') AND cn.status='afklaret'
@@ -269,8 +269,11 @@ BEGIN
       (array_agg(c.side ORDER BY c.id))[1] AS kilde_side
     FROM selected_assertions sa LEFT JOIN citation c ON c.assertion_id=sa.assertion_id
     GROUP BY sa.grid_person_id,sa.felt,sa.assertion_id,sa.vaerdi_tekst,sa.date_raw,sa.date_min,sa.date_max,
-      sa.date_qualifier,sa.calendar,sa.date_certainty,c.source_id
+      sa.date_qualifier,sa.calendar,sa.date_certainty,sa.er_import,c.source_id
   ), field_candidates AS (
+    -- #389: kun en importeret påstand (uforanderlig ikke falsk) er importens og kan rettes her. En bundet
+    -- redaktørpåstand citerer udgaven ligesom importen, men vises fortsat via resolved_rollup og rettes ikke som OCR
+    -- (samme valg som red_ret_ocr_felt og red_ret_ocr_paastand).
     SELECT ca.grid_person_id,ca.felt,ca.assertion_id,ca.vaerdi_tekst,ca.date_raw,ca.date_min,ca.date_max,
       ca.date_qualifier,ca.ocr_context,ca.kilde_side,
       CASE WHEN ca.felt IN ('foedsel','doed') THEN jsonb_build_object(
@@ -279,7 +282,7 @@ BEGIN
       ELSE jsonb_build_object('value',ca.vaerdi_tekst) END AS current_importeret
     FROM cited_assertions ca JOIN external_anchor ea ON ea.grid_person_id=ca.grid_person_id
     WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND ca.source_id=ea.source_id
-      AND ca.citation_count > 0
+      AND ca.citation_count > 0 AND ca.er_import
   ), field_rollup AS (
     SELECT grid_person_id,felt,count(DISTINCT assertion_id)::integer AS candidate_count,
       CASE WHEN count(DISTINCT assertion_id)=1 THEN min(assertion_id) END AS assertion_id,
@@ -370,8 +373,9 @@ BEGIN
     FROM journal j
   ), missing_context AS (
     SELECT DISTINCT sa.grid_person_id FROM selected_assertions sa JOIN external_anchor ea ON ea.grid_person_id=sa.grid_person_id
+    -- #389: en redaktørs note på en bundet citation er ikke OCR-kontekst; som før #389 tæller kun importens.
     WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND NOT EXISTS (
-      SELECT 1 FROM citation c WHERE c.assertion_id=sa.assertion_id AND c.source_id=ea.source_id
+      SELECT 1 FROM citation c WHERE c.assertion_id=sa.assertion_id AND c.source_id=ea.source_id AND sa.er_import
         AND nullif(btrim(c.citat_tekst),'') IS NOT NULL)
   ), qa_items AS (
     SELECT fs.grid_person_id,'mistænkeligt_ocr_tegn'::text AS kode,'advarsel'::text AS alvor FROM field_state fs
@@ -2085,8 +2089,10 @@ BEGIN
  IF ac<>1 THEN RAISE EXCEPTION 'OCR_IMPORT_ANCHOR_AMBIGUOUS'; END IF; IF ap<>p_person_id THEN RAISE EXCEPTION 'OCR_PERSON_NOT_FOUND'; END IF;
  SELECT count(*) INTO pc FROM person_external_id pei JOIN source src ON src.id=pei.source_id WHERE pei.person_id=p_person_id AND src.import_key IS NOT NULL AND pei.record_key IS NOT NULL;
  IF pc<>1 THEN RAISE EXCEPTION 'OCR_IMPORT_ANCHOR_AMBIGUOUS'; END IF; PERFORM 1 FROM person WHERE id=p_person_id FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'OCR_PERSON_NOT_FOUND'; END IF;
+ -- #389: importens påstand er den valgte, afklarede, importerede (uforanderlig ikke falsk) påstand, som ankerets kilde
+ -- citerer; en bundet redaktørpåstand citerer kilden ligesom importen, men rettes aldrig her (samme valg som arket).
  IF p_felt='koen' THEN SELECT private.ocr_importeret('koen',koen,NULL,NULL,NULL,NULL,NULL,NULL) INTO observed FROM person WHERE id=p_person_id; ctx:=NULL;
- ELSE WITH c AS (SELECT DISTINCT a.id FROM fact f JOIN conclusion cn ON cn.target_type='fact' AND cn.target_id=f.id JOIN assertion a ON a.id=cn.valgt_assertion_id JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND cn.status='afklaret' AND f.faktatype=CASE p_felt WHEN 'navn' THEN 'navn' WHEN 'foedsel' THEN 'fødsel' ELSE 'død' END) SELECT count(*),min(id) INTO cc,aid FROM c; IF cc<>1 THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; SELECT private.ocr_importeret(p_felt,a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.calendar,a.date_certainty),ci.citat_tekst INTO observed,ctx FROM assertion a JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE a.id=aid ORDER BY ci.id LIMIT 1 FOR UPDATE OF a,ci; IF NOT FOUND THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; END IF;
+ ELSE WITH c AS (SELECT DISTINCT a.id FROM fact f JOIN conclusion cn ON cn.target_type='fact' AND cn.target_id=f.id JOIN assertion a ON a.id=cn.valgt_assertion_id JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND cn.status='afklaret' AND a.uforanderlig IS NOT FALSE AND f.faktatype=CASE p_felt WHEN 'navn' THEN 'navn' WHEN 'foedsel' THEN 'fødsel' ELSE 'død' END) SELECT count(*),min(id) INTO cc,aid FROM c; IF cc<>1 THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; SELECT private.ocr_importeret(p_felt,a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.calendar,a.date_certainty),ci.citat_tekst INTO observed,ctx FROM assertion a JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE a.id=aid ORDER BY ci.id LIMIT 1 FOR UPDATE OF a,ci; IF NOT FOUND THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(chr(31),p_import_key,p_record_key,p_felt),0)); SELECT * INTO j FROM import_korrektion WHERE import_key=p_import_key AND record_key=p_record_key AND felt=p_felt FOR UPDATE; imp:=coalesce(j.importeret,observed); fp:=private.ocr_fingerprint(p_import_key,p_record_key,p_felt,imp,ctx); IF j.id IS NOT NULL AND j.input_fingerprint IS DISTINCT FROM fp THEN RAISE EXCEPTION 'OCR_FINGERPRINT_STALE'; END IF; IF p_input_fingerprint IS DISTINCT FROM coalesce(j.input_fingerprint,fp) THEN RAISE EXCEPTION 'OCR_FINGERPRINT_STALE'; END IF;
  IF p_status='rettet' THEN IF jsonb_typeof(p_korrigeret)<>'object' THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; IF p_felt='navn' AND (jsonb_typeof(p_korrigeret->'value')<>'string' OR nullif(btrim(p_korrigeret->>'value'),'') IS NULL) THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; IF p_felt='koen' AND p_korrigeret->>'value' NOT IN ('mand','kvinde','ukendt') THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; IF p_felt IN ('foedsel','doed') THEN IF jsonb_typeof(p_korrigeret->'raw')<>'string' OR nullif(btrim(p_korrigeret->>'raw'),'') IS NULL THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; BEGIN dmin:=nullif(p_korrigeret->>'min','')::date; dmax:=nullif(p_korrigeret->>'max','')::date; EXCEPTION WHEN others THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END;
    -- Review 37 D5 (blok 3): omvendt interval/ukendt kvalifikator afvises før ændringssættet og før assertion-CHECK'erne.
@@ -12041,9 +12047,10 @@ BEGIN
   IF v_a.uforanderlig IS FALSE OR cardinality(v_sources)=0 THEN RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND'; END IF;
   IF cardinality(v_sources)<>1 OR v_null_source THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
   -- The quality sheet's reach: red_person_grid's external_anchor (exactly one anchor, and it is stable) and the
-  -- assertion red_ret_ocr_felt would pick (the only chosen, settled assertion of this type cited by the anchor's
-  -- source). Only that exact assertion is sent to the sheet; any other source assertion is corrected here, so an
-  -- editor is never sent to a sheet that cannot reach it.
+  -- assertion red_ret_ocr_felt would pick (the only chosen, settled, imported assertion of this type cited by the
+  -- anchor's source; #389: a bound editor assertion cites the source too but is never the import's). Only that exact
+  -- assertion is sent to the sheet; any other source assertion is corrected here, so an editor is never sent to a
+  -- sheet that cannot reach it.
   IF v_f.faktatype IN ('navn','fødsel','død') AND EXISTS (
        SELECT 1 FROM (
          SELECT count(*) AS n,
@@ -12057,7 +12064,8 @@ BEGIN
                    JOIN public.conclusion c2 ON c2.target_type='fact' AND c2.target_id=f2.id AND c2.status='afklaret'
                    JOIN public.assertion a2 ON a2.id=c2.valgt_assertion_id
                    JOIN public.citation ci2 ON ci2.assertion_id=a2.id AND ci2.source_id=v_sources[1]
-                  WHERE f2.subjekt_type='person' AND f2.subjekt_id=v_person AND f2.faktatype=v_f.faktatype) THEN
+                  WHERE f2.subjekt_type='person' AND f2.subjekt_id=v_person AND f2.faktatype=v_f.faktatype
+                    AND a2.uforanderlig IS NOT FALSE) THEN
     RAISE EXCEPTION 'PAASTAND_BRUG_KVALITETSARK';
   END IF;
 

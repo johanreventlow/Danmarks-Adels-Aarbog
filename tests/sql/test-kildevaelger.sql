@@ -409,4 +409,199 @@ BEGIN
 END $t$;
 ROLLBACK;
 
+-- ---------- ocr: OCR-rettelsen rammer kun importerede påstande ----------
+-- Tre steder vælger »importens påstand«: kvalitetsarket (red_person_grid_udsnit), »Ret læsefejl« (red_ret_ocr_felt) og
+-- red_ret_ocr_paastand's henvisning til arket. En bundet redaktørpåstand citerer udgaven ligesom importen; den skal
+-- opføre sig, som den samme påstand gjorde ubundet før #389 (kilde NULL), og de tre steder skal være enige.
+-- -38931: importens navn er rettet af redaktøren med bundet kilde (rettelsen er valgt).
+-- -38932: importens navn på ét faktum + et nyt, bundet redaktørfaktum 'navn' (begge valgt).
+-- -38933: kontrol, kun importen. -38934: kontrol, import med uforanderlig NULL (kolonnens default er sand).
+BEGIN;
+INSERT INTO public.source(id,slags,titel,udgave,aar,sidekort,import_key) VALUES
+  (-38901,'DAA-udgave','Test 1939','DAA T1939',1939,'[{"pdf_fra":10,"pdf_til":20,"trykt_fra":1}]','kv389:ocr');
+INSERT INTO auth.users(id,email) VALUES ('11000000-0000-0000-0000-000000038931','kv389-ocr@example.invalid');
+INSERT INTO profiles(id,rolle,navn,email)
+  VALUES ('11000000-0000-0000-0000-000000038931','redaktion','kv389 ocr','kv389-ocr@example.invalid');
+INSERT INTO person(id,levende,privat) VALUES (-38931,false,false),(-38932,false,false),(-38933,false,false),
+  (-38934,false,false);
+INSERT INTO person_external_id(person_id,source_id,record_key) VALUES
+  (-38931,-38901,'kv389-ocr-1'),(-38932,-38901,'kv389-ocr-2'),(-38933,-38901,'kv389-ocr-3'),(-38934,-38901,'kv389-ocr-4');
+
+-- Importeret, valgt navnepåstand citeret af udgaven (som loaderen skriver den).
+CREATE FUNCTION pg_temp.ko_import(p_person bigint, p_navn text, p_uforanderlig boolean DEFAULT true)
+RETURNS bigint LANGUAGE plpgsql AS $f$
+DECLARE v_fact bigint; v_a bigint;
+BEGIN
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',p_person,'navn') RETURNING id INTO v_fact;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('fact',v_fact,p_navn,p_uforanderlig)
+    RETURNING id INTO v_a;
+  INSERT INTO citation(assertion_id,source_id,side,citat_tekst,kvalitet) VALUES (v_a,-38901,'12',p_navn,'primær');
+  INSERT INTO conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fact,v_a,'afklaret');
+  RETURN v_a;
+END $f$;
+
+-- Det, redaktøren så (red_ret_ocr_paastand's driftvagt).
+CREATE FUNCTION pg_temp.ko_forventet(p_a bigint) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT jsonb_build_object('fact_id',f.id,'faktatype',f.faktatype,'vaerdi_tekst',a.vaerdi_tekst,'date_raw',a.date_raw,
+           'valgt_assertion_id',c.valgt_assertion_id,
+           'citation_sources',(SELECT coalesce(jsonb_agg(DISTINCT ci.source_id ORDER BY ci.source_id)
+                                                 FILTER (WHERE ci.source_id IS NOT NULL),'[]'::jsonb)
+                                 FROM citation ci WHERE ci.assertion_id=a.id))
+    FROM assertion a JOIN fact f ON f.id=a.target_id
+    LEFT JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
+   WHERE a.id=p_a
+$f$;
+
+-- Arkets navnefelt for én person.
+CREATE FUNCTION pg_temp.ko_ark(p_person bigint) RETURNS TABLE(navn text, navn_assertion_id bigint, fp text,
+  kan_rettes text, blokarsag text, ocr_context jsonb, qa_koder text[]) LANGUAGE sql AS $f$
+  SELECT g.navn, g.navn_assertion_id, g.input_fingerprint->>'navn', g.kan_rettes->>'navn', g.blokarsager->>'navn',
+         g.ocr_context->'navn', g.qa_koder
+    FROM public.red_person_grid_udsnit(NULL,NULL,p_person) g
+$f$;
+GRANT EXECUTE ON FUNCTION pg_temp.ko_ark(bigint) TO authenticated;
+
+-- »Ret læsefejl« på navnet; returnerer fejlkoden eller NULL ved succes.
+CREATE FUNCTION pg_temp.ko_felt(p_person bigint, p_record text, p_fp text, p_ny text) RETURNS text
+LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM public.red_ret_ocr_felt(p_person,'kv389:ocr',p_record,'navn',p_fp,jsonb_build_object('value',p_ny));
+  PERFORM set_config('app.change_set_id','',true);
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM set_config('app.change_set_id','',true);
+  RETURN SQLERRM;
+END $f$;
+GRANT EXECUTE ON FUNCTION pg_temp.ko_felt(bigint,text,text,text) TO authenticated;
+
+-- red_ret_ocr_paastand på navnet; returnerer fejlkoden eller NULL ved succes.
+CREATE FUNCTION pg_temp.ko_paastand(p_a bigint, p_forv jsonb, p_ny text) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM public.red_ret_ocr_paastand(p_a,p_forv,jsonb_build_object('vaerdi_tekst',p_ny));
+  PERFORM set_config('app.change_set_id','',true);
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM set_config('app.change_set_id','',true);
+  RETURN SQLERRM;
+END $f$;
+GRANT EXECUTE ON FUNCTION pg_temp.ko_paastand(bigint,jsonb,text) TO authenticated;
+
+DO $t$
+DECLARE
+  a1 bigint; r1 bigint; a2 bigint; e2 bigint; a3 bigint; a4 bigint;
+  g record; v_err text; v_forv jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-000000038931',true);
+  a1 := pg_temp.ko_import(-38931,'Sophie Reventlou');
+  a2 := pg_temp.ko_import(-38932,'Frederik Reventlou');
+  a3 := pg_temp.ko_import(-38933,'Christian Reventlou');
+  a4 := pg_temp.ko_import(-38934,'Anna Reventlou',NULL);
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('app.change_set_id','',true);
+  r1 := (red_edit_oplysning(a1,'Rettet',p_source_id=>-38901,p_side_trykt=>'3',p_bogens_ord=>true)
+         ->>'ny_assertion_id')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  e2 := (red_opret_fakta('person',-38932,'navn','Frederik Reventlow',p_kilde_fritekst=>'nr. 5',
+          p_source_id=>-38901,p_side_trykt=>'3',p_bogens_ord=>false)->>'assertion_id')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  RESET ROLE;
+  IF NOT EXISTS (SELECT 1 FROM conclusion c JOIN assertion a ON a.id=c.valgt_assertion_id JOIN citation ci
+                   ON ci.assertion_id=a.id AND ci.source_id=-38901
+                  WHERE a.id=r1 AND c.status='afklaret' AND a.uforanderlig IS FALSE)
+     OR NOT EXISTS (SELECT 1 FROM conclusion c JOIN citation ci ON ci.assertion_id=c.valgt_assertion_id
+                     AND ci.source_id=-38901 WHERE c.valgt_assertion_id=e2 AND c.status='afklaret') THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: ocr-fixturen har ikke valgte, bundne redaktørpåstande';
+  END IF;
+
+  -- (a) -38931: rettelsen er valgt og bundet. Arket viser stadig rettelsen, men tilbyder den ikke som rettelsesmål;
+  -- »Ret læsefejl« finder ingen importpåstand; red_ret_ocr_paastand afviser rettelsen og retter importen selv.
+  SET LOCAL ROLE authenticated;
+  SELECT * INTO g FROM pg_temp.ko_ark(-38931);
+  RESET ROLE;
+  IF g.navn IS DISTINCT FROM 'Rettet' OR g.navn_assertion_id IS NOT NULL OR g.fp IS NOT NULL
+     OR g.kan_rettes IS DISTINCT FROM 'false' OR g.blokarsag IS DISTINCT FROM 'ingen_kildebelagt_assertion'
+     OR g.ocr_context IS NOT NULL OR NOT (g.qa_koder @> ARRAY['ocr_kontekst_mangler']) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (a) arket tilbyder redaktørrettelsen som importens påstand: %', to_jsonb(g);
+  END IF;
+  SET LOCAL ROLE authenticated;
+  v_err := pg_temp.ko_felt(-38931,'kv389-ocr-1',g.fp,'Sophie Reventlow');
+  RESET ROLE;
+  IF v_err IS DISTINCT FROM 'OCR_ASSERTION_AMBIGUOUS' OR (SELECT vaerdi_tekst FROM assertion WHERE id=r1) <> 'Rettet' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (a) red_ret_ocr_felt ramte redaktørrettelsen (fejl: %)', v_err;
+  END IF;
+  v_forv := pg_temp.ko_forventet(r1);
+  SET LOCAL ROLE authenticated;
+  v_err := pg_temp.ko_paastand(r1,v_forv,'Sophie Reventlow');
+  RESET ROLE;
+  IF v_err IS DISTINCT FROM 'PAASTAND_IKKE_KILDEPAASTAND' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (a) red_ret_ocr_paastand på redaktørrettelsen gav %', v_err;
+  END IF;
+  v_forv := pg_temp.ko_forventet(a1);
+  SET LOCAL ROLE authenticated;
+  v_err := pg_temp.ko_paastand(a1,v_forv,'Sophie Reventlow');
+  RESET ROLE;
+  IF v_err IS NOT NULL OR (SELECT vaerdi_tekst FROM assertion WHERE id=a1) <> 'Sophie Reventlow' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (a) red_ret_ocr_paastand på importen gav %', v_err;
+  END IF;
+  RAISE NOTICE 'OK: ocr (a) valgt, bundet redaktørrettelse tages ikke for importens påstand';
+
+  -- (b) -38932: et bundet redaktørfaktum ved siden af importens. Som ubundet før #389: arket og »Ret læsefejl« rammer
+  -- importen (ikke flere_importerede_facts), og red_ret_ocr_paastand sender importen til arket.
+  SET LOCAL ROLE authenticated;
+  SELECT * INTO g FROM pg_temp.ko_ark(-38932);
+  RESET ROLE;
+  IF g.navn IS DISTINCT FROM 'Frederik Reventlou' OR g.navn_assertion_id IS DISTINCT FROM a2 OR g.fp IS NULL
+     OR g.kan_rettes IS DISTINCT FROM 'true' OR g.blokarsag IS NOT NULL
+     OR g.ocr_context IS DISTINCT FROM to_jsonb('Frederik Reventlou'::text)
+     OR g.qa_koder @> ARRAY['flere_importerede_facts'] OR NOT (g.qa_koder @> ARRAY['ocr_kontekst_mangler']) THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (b) arket regner det bundne redaktørfaktum som import: %', to_jsonb(g);
+  END IF;
+  v_forv := pg_temp.ko_forventet(a2);
+  SET LOCAL ROLE authenticated;
+  v_err := pg_temp.ko_paastand(a2,v_forv,'Frederik Reventlow');
+  RESET ROLE;
+  IF v_err IS DISTINCT FROM 'PAASTAND_BRUG_KVALITETSARK' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (b) red_ret_ocr_paastand sender ikke importen til arket (gav %)', v_err;
+  END IF;
+  SET LOCAL ROLE authenticated;
+  v_err := pg_temp.ko_felt(-38932,'kv389-ocr-2',g.fp,'Frederik Reventlow');
+  RESET ROLE;
+  IF v_err IS NOT NULL OR (SELECT vaerdi_tekst FROM assertion WHERE id=a2) <> 'Frederik Reventlow'
+     OR (SELECT vaerdi_tekst FROM assertion WHERE id=e2) <> 'Frederik Reventlow' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (b) red_ret_ocr_felt rettede ikke importen (fejl: %)', v_err;
+  END IF;
+  RAISE NOTICE 'OK: ocr (b) bundet redaktørfaktum gør ikke importens navn flertydigt';
+
+  -- (c) kontroller uden redaktørpåstand (uforanderlig sand og NULL): uændret — arket tilbyder importen,
+  -- red_ret_ocr_paastand henviser til arket, og »Ret læsefejl« retter den påstand, arket viste.
+  FOR g IN SELECT * FROM (VALUES (-38933::bigint,'kv389-ocr-3'::text,a3),(-38934,'kv389-ocr-4',a4)) x(p,rk,a) LOOP
+    DECLARE k record; BEGIN
+      SET LOCAL ROLE authenticated;
+      SELECT * INTO k FROM pg_temp.ko_ark(g.p);
+      RESET ROLE;
+      IF k.navn_assertion_id IS DISTINCT FROM g.a OR k.fp IS NULL OR k.kan_rettes IS DISTINCT FROM 'true' THEN
+        RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (c) arket tilbyder ikke importen for %: %', g.p, to_jsonb(k);
+      END IF;
+      v_forv := pg_temp.ko_forventet(g.a);
+      SET LOCAL ROLE authenticated;
+      v_err := pg_temp.ko_paastand(g.a,v_forv,'Rettet læsning');
+      RESET ROLE;
+      IF v_err IS DISTINCT FROM 'PAASTAND_BRUG_KVALITETSARK' THEN
+        RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (c) red_ret_ocr_paastand for % gav %', g.p, v_err;
+      END IF;
+      SET LOCAL ROLE authenticated;
+      v_err := pg_temp.ko_felt(g.p,g.rk,k.fp,'Rettet læsning');
+      RESET ROLE;
+      IF v_err IS NOT NULL OR (SELECT vaerdi_tekst FROM assertion WHERE id=g.a) <> 'Rettet læsning' THEN
+        RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: (c) red_ret_ocr_felt for % (fejl: %)', g.p, v_err;
+      END IF;
+    END;
+  END LOOP;
+  RAISE NOTICE 'OK: ocr (c) kontroller uden redaktørpåstand uændrede';
+END $t$;
+ROLLBACK;
+
 \echo OK test-kildevaelger
