@@ -35,7 +35,8 @@ export function buildParentsUnknown(
     citat_tekst: string | null;
     source_id?: number | string | null;
     side_trykt?: string | null;
-    source?: { udgave: string | null; titel: string | null } | null;
+    // PostgREST giver et objekt for til-én, men supabase-js' typer siger array: begge former accepteres.
+    source?: { udgave: string | null; titel: string | null } | { udgave: string | null; titel: string | null }[] | null;
   }[],
   canonicalIdById: Record<string, string>,
 ): Record<string, ParentsUnknown> {
@@ -49,7 +50,8 @@ export function buildParentsUnknown(
   for (const ct of citations) {
     if (kildeByAssertion.has(String(ct.assertion_id))) continue;
     // #389: redaktørbundet citation → »udgave, s. side« fra den bundne kilde; ellers den gamle fritekst.
-    const navn = ct.source_id != null ? (ct.source?.udgave ?? ct.source?.titel ?? null) : null;
+    const src = Array.isArray(ct.source) ? ct.source[0] ?? null : ct.source;
+    const navn = ct.source_id != null ? (src?.udgave ?? src?.titel ?? null) : null;
     const kilde = navn != null ? (ct.side_trykt ? `${navn}, s. ${ct.side_trykt}` : navn) : ct.citat_tekst;
     kildeByAssertion.set(String(ct.assertion_id), kilde);
   }

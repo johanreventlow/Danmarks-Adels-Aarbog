@@ -58,6 +58,7 @@ describe('buildParentsUnknown (marker-gated resolver)', () => {
     expect(kald([bundet])).toBe('DAA 1939, s. 55');
     expect(kald([{ ...bundet, side_trykt: null }])).toBe('DAA 1939');
     expect(kald([{ ...bundet, source: { udgave: null, titel: 'Stamtavle' } }])).toBe('Stamtavle, s. 55');
+    expect(kald([{ ...bundet, source: [{ udgave: 'DAA 1939', titel: null }] }])).toBe('DAA 1939, s. 55');
     expect(kald([{ assertion_id: 800, citat_tekst: 'DAA 1939 s.97' }])).toBe('DAA 1939 s.97');
   });
 
