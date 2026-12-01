@@ -18927,6 +18927,8 @@ DECLARE
     to_regprocedure('public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)'),
     -- OCR-rettelse af kildepåstand: findes først efter blokken sidst i filen.
     to_regprocedure('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'),
+    -- #409 datolæsning: defineres i blokken dato-409 sidst i filen.
+    to_regprocedure('public.red_ret_datolaesning(bigint,jsonb,jsonb)'),
     'public.red_revalider_person_narrative_record(bigint,bigint,text,text)'::regprocedure,
     'public.red_reverse_1939_v50_reimport(uuid,uuid)'::regprocedure,
     'public.red_reverse_reimport(uuid,uuid)'::regprocedure,
@@ -44194,8 +44196,10 @@ DO $$ BEGIN
   END IF;
 END $$;
 ALTER TABLE public.paastand_korrektion DROP CONSTRAINT IF EXISTS paastand_korrektion_grund_check;
+-- datolaesning-v1 (#409, blokken dato-409 sidst i filen) står også her, så en genafspilning på en base med
+-- datolaesning-v1-rækker ikke fejler i genindsnævringen.
 ALTER TABLE public.paastand_korrektion ADD CONSTRAINT paastand_korrektion_grund_check
-  CHECK (grund IN ('bogen_har_ret','linjeskift-v1','ocr'));
+  CHECK (grund IN ('bogen_har_ret','linjeskift-v1','ocr','datolaesning-v1'));
 -- OCR-rettelse af kildepåstand (decisions 2026-11-20): retter en importeret kildepåstand på samme id (B12's
 -- OCR-undtagelse) med redaktørens læsning af bogen, også for personer uden importanker, som kvalitetsarkets
 -- red_ret_ocr_felt ikke når. p_forventet er målet, som editoren viste det (samme nøgler som red_ret_paastand;
@@ -52180,6 +52184,244 @@ SELECT placement.*,decision.version,decision.decision_status,decision.evidence,
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END publiceringsgate-opslag
+
+-- BEGIN dato-409
+-- #409 (spec docs/superpowers/specs/2026-12-01-dato-409-design.md §B, plan docs/superpowers/plans/2026-12-01-dato-409.md):
+-- skrivevejen red_ret_datolaesning, der giver 1939's datopåstande deres læste grænser på samme påstand, og grunden
+-- datolaesning-v1 i paastand_korrektion. Idempotent; kræver 6c-2b's journal. Prod deployer blokken alene i én
+-- transaktion (psql -1); de to SET LOCAL begrænser ventetiden på CHECK-udskiftningens lås på paastand_korrektion
+-- (uden for en transaktion er de virkningsløse).
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+DO $dato409_kraever$ BEGIN
+  IF to_regclass('public.paastand_korrektion') IS NULL
+     OR to_regprocedure('public.begin_change_set(text,text,text,bigint)') IS NULL THEN
+    RAISE EXCEPTION 'MIGRATION_DATO_409_KRAEVER_6C2B';
+  END IF;
+END $dato409_kraever$;
+ALTER TABLE public.paastand_korrektion DROP CONSTRAINT IF EXISTS paastand_korrektion_grund_check;
+ALTER TABLE public.paastand_korrektion ADD CONSTRAINT paastand_korrektion_grund_check
+  CHECK (grund IN ('bogen_har_ret','linjeskift-v1','ocr','datolaesning-v1'));
+-- #409 (spec docs/superpowers/specs/2026-12-01-dato-409-design.md §B): sætter de læste grænser på en importeret
+-- datopåstand på samme id. Kun date_min, date_max, date_qualifier og date_certainty skrives; date_raw, vaerdi_tekst,
+-- calendar og konklusionen røres ikke. p_forventet er påstanden, som planen så den (præcis nøglerne fact_id,
+-- faktatype, vaerdi_tekst, date_raw, date_min, date_max, date_qualifier, date_certainty, valgt_assertion_id,
+-- citation_sources); enhver afvigelse, en citation uden kilde, flere kilder, en ikke-uforanderlig påstand eller en
+-- påstand uden date_raw giver PAASTAND_DRIFT (DETAIL siger hvilken). p_dato er præcis {date_min, date_max,
+-- date_qualifier} og valgfrit date_certainty (mangler den, bliver den NULL), valideret som i red_ret_paastand; begge
+-- grænser NULL afvises (PAASTAND_FAKTATYPE_UGYLDIG, som faktatyper uden for fødsel/død/dåb/begravelse/vielse/titel).
+-- Den nye læsning skal forfine den gamle: en sat grænse skal forblive sat og ligge inden for den gamle, og ved ens
+-- grænser skal den gamle kvalifikator være NULL eller lig den nye (ellers PAASTAND_DATO_MODSIGER). Ingen bindingsvagt:
+-- bindinger sammenligner kun vaerdi_tekst/date_raw, som efterkontrollen hævder er uændrede (PAASTAND_BINDING_BRYDES).
+-- Låse: fortryd/slet-låsen delt, personerne (personen eller familiens partnere) i id-orden, familien, påstanden, så
+-- faktaet delt. Journal: paastand_korrektion med grund 'datolaesning-v1', uden fortolkning; ændringssættet er
+-- re-entrant (begin_change_set genbruger et aktivt sæt). Visningscachen følger af trg_assertion_regen; rettelsen
+-- fortrydes med red_fortryd_change_set (journalrækken står og vises som fortrudt).
+CREATE OR REPLACE FUNCTION public.red_ret_datolaesning(
+  p_assertion_id bigint,
+  p_forventet jsonb,
+  p_dato jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_actor_navn text;
+  v_a public.assertion%ROWTYPE;
+  v_f public.fact%ROWTYPE;
+  v_emne_type text;
+  v_emne_id bigint;
+  v_personer bigint[];
+  v_valgt bigint;
+  v_sources bigint[];
+  v_null_source boolean;
+  v_forv_sources bigint[];
+  v_forv_fact bigint;
+  v_forv_valgt bigint;
+  v_forv_min date;
+  v_forv_max date;
+  v_new_min date;
+  v_new_max date;
+  v_new_qual text;
+  v_new_cert text;
+  v_foer jsonb;
+  v_efter jsonb;
+  v_cs bigint;
+  v_raw text;
+  v_vaerdi text;
+  v_calendar text;
+BEGIN
+  IF v_actor IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'PAASTAND_ROLLE_FORBUDT';
+  END IF;
+
+  -- Locks: the undo/delete lock shared (as the delete RPCs), then the persons in id order (the subject person, or the
+  -- family's partners, which regen_familie_partnere updates), then the family, then the assertion and the fact
+  -- (persons before family, as the promotion writer). The subject is found unlocked and re-checked once locked.
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT f.subjekt_type,f.subjekt_id INTO v_emne_type,v_emne_id
+    FROM public.assertion a JOIN public.fact f ON f.id=a.target_id
+   WHERE a.id=p_assertion_id AND a.target_type='fact';
+  IF v_emne_type IS NULL OR v_emne_type NOT IN ('person','family') OR v_emne_id IS NULL THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='maal';
+  END IF;
+  IF v_emne_type='person' THEN
+    v_personer := ARRAY[v_emne_id];
+  ELSE
+    v_personer := ARRAY(SELECT DISTINCT m.person_id FROM public.family_member m
+                         WHERE m.family_id=v_emne_id AND m.rolle='partner' AND m.person_id IS NOT NULL ORDER BY 1);
+  END IF;
+  PERFORM 1 FROM public.person p WHERE p.id=ANY(v_personer) ORDER BY p.id FOR UPDATE;
+  IF v_emne_type='person' THEN
+    IF NOT FOUND THEN RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='emne'; END IF;
+  ELSE
+    PERFORM 1 FROM public.family fa WHERE fa.id=v_emne_id FOR UPDATE;
+    IF NOT FOUND
+       OR ARRAY(SELECT DISTINCT m.person_id FROM public.family_member m
+                 WHERE m.family_id=v_emne_id AND m.rolle='partner' AND m.person_id IS NOT NULL ORDER BY 1)
+          IS DISTINCT FROM v_personer THEN
+      RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='emne';
+    END IF;
+  END IF;
+  SELECT * INTO v_a FROM public.assertion WHERE id=p_assertion_id FOR UPDATE;
+  IF v_a.id IS NULL OR v_a.target_type IS DISTINCT FROM 'fact' THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='maal';
+  END IF;
+  SELECT * INTO v_f FROM public.fact WHERE id=v_a.target_id FOR SHARE;
+  IF v_f.id IS NULL OR v_f.subjekt_type IS DISTINCT FROM v_emne_type OR v_f.subjekt_id IS DISTINCT FROM v_emne_id THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='emne';
+  END IF;
+
+  -- Drift: the assertion exactly as the plan saw it (exactly these ten keys).
+  SELECT c.valgt_assertion_id INTO v_valgt FROM public.conclusion c WHERE c.target_type='fact' AND c.target_id=v_f.id;
+  v_sources := ARRAY(SELECT DISTINCT c.source_id FROM public.citation c
+                      WHERE c.assertion_id=v_a.id AND c.source_id IS NOT NULL ORDER BY 1);
+  v_null_source := EXISTS (SELECT 1 FROM public.citation c WHERE c.assertion_id=v_a.id AND c.source_id IS NULL);
+  -- The type checks stand alone: Postgres does not guarantee OR order, and jsonb_object_keys fails on a scalar.
+  IF p_forventet IS NULL OR jsonb_typeof(p_forventet)<>'object' THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='forventet';
+  END IF;
+  IF NOT (p_forventet ?& ARRAY['fact_id','faktatype','vaerdi_tekst','date_raw','date_min','date_max','date_qualifier',
+                                'date_certainty','valgt_assertion_id','citation_sources'])
+     OR (SELECT count(*) FROM jsonb_object_keys(p_forventet))<>10
+     OR jsonb_typeof(p_forventet->'citation_sources')<>'array'
+     OR jsonb_typeof(p_forventet->'date_min') NOT IN ('string','null')
+     OR jsonb_typeof(p_forventet->'date_max') NOT IN ('string','null')
+     -- Strict ISO dates ('YYYY-MM-DD'); NULL passes (the regex gives NULL), the cast below handles the rest.
+     OR (p_forventet->>'date_min') !~ '^\d{4}-\d{2}-\d{2}$'
+     OR (p_forventet->>'date_max') !~ '^\d{4}-\d{2}-\d{2}$' THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='forventet';
+  END IF;
+  BEGIN
+    v_forv_fact := (p_forventet->>'fact_id')::bigint;
+    v_forv_valgt := (p_forventet->>'valgt_assertion_id')::bigint;
+    v_forv_min := (p_forventet->>'date_min')::date;
+    v_forv_max := (p_forventet->>'date_max')::date;
+    v_forv_sources := ARRAY(SELECT DISTINCT e::bigint
+                              FROM jsonb_array_elements_text(p_forventet->'citation_sources') e ORDER BY 1);
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format
+                 OR datetime_field_overflow THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='forventet';
+  END;
+  IF v_forv_fact IS DISTINCT FROM v_f.id
+     OR (p_forventet->>'faktatype') IS DISTINCT FROM v_f.faktatype
+     OR (p_forventet->>'vaerdi_tekst') IS DISTINCT FROM v_a.vaerdi_tekst
+     OR (p_forventet->>'date_raw') IS DISTINCT FROM v_a.date_raw
+     OR v_forv_min IS DISTINCT FROM v_a.date_min
+     OR v_forv_max IS DISTINCT FROM v_a.date_max
+     OR (p_forventet->>'date_qualifier') IS DISTINCT FROM v_a.date_qualifier
+     OR (p_forventet->>'date_certainty') IS DISTINCT FROM v_a.date_certainty
+     OR v_forv_valgt IS DISTINCT FROM v_valgt
+     OR v_forv_sources IS DISTINCT FROM v_sources THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='forventet';
+  END IF;
+  -- What can be read here: an imported date assertion cited by exactly one source.
+  IF v_a.uforanderlig IS NOT TRUE THEN RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='uforanderlig'; END IF;
+  IF v_null_source OR cardinality(v_sources)<>1 THEN RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='kilde'; END IF;
+  IF v_a.date_raw IS NULL THEN RAISE EXCEPTION 'PAASTAND_DRIFT' USING DETAIL='date_raw'; END IF;
+
+  -- Fact type: the six date types of the plan (not forældrefamilie).
+  IF v_f.faktatype IS NULL OR v_f.faktatype NOT IN ('fødsel','død','dåb','begravelse','vielse','titel') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+
+  -- The new reading, validated as red_ret_paastand's p_dato. date_certainty is optional; every other key is required,
+  -- and no other key is allowed. The typeof check on date_certainty only runs when the key is present:
+  -- jsonb_typeof(NULL) NOT IN (...) is NULL and would pass.
+  IF p_dato IS NULL OR jsonb_typeof(p_dato)<>'object' THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+  IF NOT (p_dato ?& ARRAY['date_min','date_max','date_qualifier'])
+     OR jsonb_typeof(p_dato->'date_qualifier') NOT IN ('string','null')
+     OR jsonb_typeof(p_dato->'date_min') NOT IN ('string','null')
+     OR jsonb_typeof(p_dato->'date_max') NOT IN ('string','null')
+     OR (p_dato ? 'date_certainty' AND jsonb_typeof(p_dato->'date_certainty') NOT IN ('string','null'))
+     OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(p_dato - 'date_certainty') k)
+          IS DISTINCT FROM ARRAY['date_max','date_min','date_qualifier'] THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  -- Strict ISO dates ('YYYY-MM-DD'), so 'infinity', 'epoch' or '1773-3-2' never become a bound; NULL passes.
+  IF (p_dato->>'date_min') !~ '^\d{4}-\d{2}-\d{2}$' OR (p_dato->>'date_max') !~ '^\d{4}-\d{2}-\d{2}$' THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  BEGIN
+    v_new_min := (p_dato->>'date_min')::date;
+    v_new_max := (p_dato->>'date_max')::date;
+  EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END;
+  IF NOT isfinite(v_new_min) OR NOT isfinite(v_new_max) THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+  IF (v_new_min IS NULL AND v_new_max IS NULL) OR v_new_min>v_new_max THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  v_new_qual := p_dato->>'date_qualifier';
+  -- The qualifiers validate.py:derive_date_info can produce (or none).
+  IF v_new_qual IS NOT NULL AND v_new_qual NOT IN ('before','after','between','about','floruit') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  -- The certainty validate.py:derive_date_info can produce: 'uncertain' or none.
+  v_new_cert := p_dato->>'date_certainty';
+  IF v_new_cert IS NOT NULL AND v_new_cert<>'uncertain' THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+
+  IF v_new_min IS NOT DISTINCT FROM v_a.date_min AND v_new_max IS NOT DISTINCT FROM v_a.date_max
+     AND v_new_qual IS NOT DISTINCT FROM v_a.date_qualifier AND v_new_cert IS NOT DISTINCT FROM v_a.date_certainty THEN
+    RAISE EXCEPTION 'PAASTAND_VAERDI_UAENDRET';
+  END IF;
+  -- Refinement, bound by bound: a bound that is set stays set and moves only inward; with the same bounds, the old
+  -- qualifier must be none or the new one.
+  IF (v_a.date_min IS NOT NULL AND (v_new_min IS NULL OR v_new_min<v_a.date_min))
+     OR (v_a.date_max IS NOT NULL AND (v_new_max IS NULL OR v_new_max>v_a.date_max))
+     OR (v_new_min IS NOT DISTINCT FROM v_a.date_min AND v_new_max IS NOT DISTINCT FROM v_a.date_max
+         AND v_a.date_qualifier IS NOT NULL AND v_a.date_qualifier IS DISTINCT FROM v_new_qual) THEN
+    RAISE EXCEPTION 'PAASTAND_DATO_MODSIGER';
+  END IF;
+
+  SELECT coalesce(pr.navn,pr.email,v_actor::text) INTO v_actor_navn FROM public.profiles pr WHERE pr.id=v_actor;
+  v_actor_navn := coalesce(v_actor_navn,'ukendt');
+  v_foer := jsonb_build_object('date_raw',v_a.date_raw,'date_min',v_a.date_min,'date_max',v_a.date_max,
+              'date_qualifier',v_a.date_qualifier,'date_certainty',v_a.date_certainty);
+  v_cs := public.begin_change_set('red_ret_datolaesning',format('Paastand %s: datolaesning-v1',v_a.id),
+                                  v_emne_type,v_emne_id);
+  UPDATE public.assertion SET date_min=v_new_min,date_max=v_new_max,date_qualifier=v_new_qual,date_certainty=v_new_cert
+   WHERE id=v_a.id;
+  SELECT a.date_raw,a.vaerdi_tekst,a.calendar,
+         jsonb_build_object('date_raw',a.date_raw,'date_min',a.date_min,'date_max',a.date_max,
+           'date_qualifier',a.date_qualifier,'date_certainty',a.date_certainty)
+    INTO v_raw,v_vaerdi,v_calendar,v_efter FROM public.assertion a WHERE a.id=v_a.id;
+  -- What bindings compare (vaerdi_tekst, date_raw) and the calendar must be exactly as before.
+  IF NOT FOUND OR v_raw IS DISTINCT FROM v_a.date_raw OR v_vaerdi IS DISTINCT FROM v_a.vaerdi_tekst
+     OR v_calendar IS DISTINCT FROM v_a.calendar THEN
+    RAISE EXCEPTION 'PAASTAND_BINDING_BRYDES' USING DETAIL='date_raw, vaerdi_tekst eller calendar ændret';
+  END IF;
+  INSERT INTO public.paastand_korrektion(assertion_id,interpretation_id,grund,foer,efter,change_set_id,actor_id,actor_navn)
+    VALUES (v_a.id,NULL,'datolaesning-v1',v_foer,v_efter,v_cs,v_actor,v_actor_navn);
+  RETURN jsonb_build_object('assertion_id',v_a.id,'change_set_id',v_cs);
+END $$;
+REVOKE ALL ON FUNCTION public.red_ret_datolaesning(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_datolaesning(bigint,jsonb,jsonb) TO authenticated;
+-- Loftet gælder kun blokken: det, der kører efter den i samme transaktion (en senere blok, db-rls), får standarden.
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END dato-409
 
 -- BEGIN henvisningsposter
 -- Henvisnings- og fejlposter (#541). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent. Prod
