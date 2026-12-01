@@ -60,8 +60,8 @@ teksten, i en kommando eller i et svar, og psql og MCP bruger samme tekst.
     - En afvigelse stopper med diffen (kun i reglen / kun i serveren / forventet / fik). Så må klientreglen rettes før
       merge; markeringerne skal ikke skrives for at få tallet til at passe.
 - **PRØVE**:
-  - De samme vagter, de syv kald og `SET CONSTRAINTS ALL IMMEDIATE`, så den udskudte vagt (KOMPONENT, KOORDINAT) også
-    prøves.
+  - De samme vagter, de syv kald og `SET CONSTRAINTS ALL IMMEDIATE`, så den udskudte vagt (KOMPONENT, KOORDINAT,
+    KILDE) også prøves.
   - **Kontrol (`HP_KONTROL_FEJL`):**
     - 7 forskellige ændringssæt (1 `red_samme_som` + 6 `red_marker_post`, alle `actor_rolle = redaktion`);
     - samme_som-relationen er præcis 58 → 137 med én påstand og afklaret konklusion;
@@ -85,51 +85,82 @@ Rapporten fra PRØVE/SKRIV indeholder:
 - `fortryd_nyeste_foerst`;
 - `oversigt_efter`: oplysning, ikke vagt. Klientreglen skal være uændret. Serverens mængde kan få 58 med, hvis 58 ingen
   gældende linjemedlemskab har i 2018-20 og 137 har. Det er i så fald korrekt (58 er en henvisningspost), men noteres
-  i §67.
+  i §68.
 
 ## Rækkefølge (hvert skridt kræver projektejerens ja)
 
 0. **Parallelle DB-ændringer.** Kør `git fetch` og
-   `git diff f94047bf origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql`. f94047bf er den seneste
-   DB-commit i prod (#546, §66). #550 (main 1/12) ændrede kun en verify-assert i `db-verify.sql`
-   (`verify_publiceringsgate_opslag`, ingen prod-DDL), og denne gren er forgrenet fra f94047bf. Ud over #550's assert
-   må diffen kun vise denne PR's blok. Er der kommet en
-   anden DB-blok, skal blokken stå sidst, og `tests/sql/test-henvisningsposter-upgrade.sh <base> <prods commit>` køres
-   igen. Tjek igen lige før prod-DDL (memory »parallel DB-ændring ugyldiggør generalprøve«).
-1. **Prod-DDL: blokken alene i ÉN transaktion, på et roligt tidspunkt.** Blokkens `DROP TRIGGER IF EXISTS` (og
+   `git diff f94047bf origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql`. f94047bf er grenens base
+   og den seneste DB-commit i prod, som denne runbook kender (#546, §66). Siden er tre PR'er merget i main og flettet
+   ind i grenen (målt på den flettede gren 2026-12-01, main = 79a79c3d):
+   - **#548** (godsernes fase 2b, §67): kun data, ingen ændring i de fire DB-filer;
+   - **#550** (#422's småting): kun en verify-assert i `db-verify.sql` (`verify_publiceringsgate_opslag`), ingen DDL;
+   - **#560** (#409, 1939's datolæsning): blokken `dato-409` i `db-migrations.sql` (skrivevejen
+     `red_ret_datolaesning` og `paastand_korrektion`'s grund-CHECK) med `schema.sql`, `db-rls.sql` og verify-enheden
+     `dato-409`. Den står **før** blokken henvisningsposter, som står sidst.
+
+   Ud over disse må diffen kun vise denne PR's blok. Blokken henvisningsposter afhænger ikke af `dato-409`, men
+   `tests/sql/test-henvisningsposter-upgrade.sh` køres i CI fra 79a79c3d (main efter #560) og forudsætter dermed, at
+   `dato-409` er i prod først. **Tjek i `docs/database-current-state.md`, at #409's DDL er i prod;** er den ikke, så
+   deployes den først efter #409's egen runbook (blokkene i filens rækkefølge), eller testen køres fra prods faktiske
+   commit, før denne blok deployes. Er der kommet endnu en DB-blok, skal blokken henvisningsposter stå sidst, og
+   upgrade-testen køres igen fra prods commit. Tjek igen lige før prod-DDL (memory »parallel DB-ændring ugyldiggør
+   generalprøve«).
+1. **Preview af oversigtsforslaget, før prod-DDL** (decisions-posten: foldningen af 1939's oversigtsomtaler er
+   controllerens forslag, der afventer projektejerens ja). Foldningen sker kun i klienten og ses på PR'ens
+   Vercel-preview **uden** DDL og uden markeringer. Projektejeren åbner 2-3 oversigtssider i udgaven DAA 1939, fx
+   `/person/25` (oversigtsrækken 1017), `/person/33` (1021) og `/person/551` (977), og ser, at oversigtens grove
+   værdier står som dæmpede noter (»DAA 1939 nævner … også på s. N: …« eller »… i oversigten: …«, uden »formentlig
+   fejl«) og ikke som egne linjer. **Ja** → fortsæt. **Nej** → stop; foldningen af oversigtsrækker ændres på grenen før
+   DDL og merge.
+2. **Prod-DDL: blokken alene i ÉN transaktion, på et roligt tidspunkt.** Blokkens `DROP TRIGGER IF EXISTS` (og
    `CREATE … TRIGGER`) tager `ACCESS EXCLUSIVE` på `relation`. Det spærrer alle læsere af `relation`, mens det står på.
    `lock_timeout` 2 s gør, at forsøget opgives i stedet for at stille læserne i kø.
    ```zsh
    awk '/^-- BEGIN henvisningsposter$/,/^-- END henvisningsposter$/' db-migrations.sql > /tmp/hp-blok.sql   # 178 linjer
    shasum -a 256 /tmp/hp-blok.sql    # f4deca95…a5fe2f ved commit af denne runbook; afviger den, så gennemgå diffen først
-   psql "$DSN" -X -1 -v ON_ERROR_STOP=1 -c "SET LOCAL lock_timeout = '2s'" -f /tmp/hp-blok.sql
+   psql "$DSN" -X -1 -v ON_ERROR_STOP=1 -v VERBOSITY=terse -c "SET LOCAL lock_timeout = '2s'" -f /tmp/hp-blok.sql
    awk '/^-- BEGIN-VERIFY henvisningsposter$/,/^-- END-VERIFY henvisningsposter$/' db-verify.sql > /tmp/hp-verify.sql
-   psql "$DSN" -X -v ON_ERROR_STOP=1 -f /tmp/hp-verify.sql    # NOTICE 'OK: henvisningsposter — …'
+   psql "$DSN" -X -v ON_ERROR_STOP=1 -v VERBOSITY=terse -f /tmp/hp-verify.sql    # NOTICE 'OK: henvisningsposter — …'
    ```
    Via MCP: ét `execute_sql`-kald med `BEGIN; SET LOCAL lock_timeout = '2s';` + blokken + `COMMIT;`, og derefter
    verify-enheden i et kald for sig. Fejler låsen, er alt rullet tilbage; prøv igen senere. Backup (`pg_dump -Fc` til
    `~/.private/…`, som §66) før DDL efter projektejerens valg.
    Klienten tåler både blokken og rækkerne (se nedenfor).
-2. **`get_advisors`** (security og performance): ingen nye fund om `relation`, de to triggere eller `red_marker_post`.
-3. **MÅL** (`-v trin=maal`). Svaret begynder med `MÅL OK:`. Gennemgå rapporten:
+3. **`get_advisors`** (security og performance): ingen nye fund om `relation`, de to triggere eller `red_marker_post`.
+4. **MÅL** (`-v trin=maal`). Svaret begynder med `MÅL OK:`. Gennemgå rapporten:
    - 12 personer, koordinater i de ventede udgaver;
    - `aliaser_for_137` = [937, 1804], de fire par samme komponent og 1235_1237 false;
    - fire citatkilder;
    - oversigten giver 12 og `regel_lig_server` true.
-4. **PRØVE** (`-v trin=proeve`): svaret begynder med `PRØVE OK:`. Prøven bruger ændringssæt- og relations-id'er fra
+5. **PRØVE** (`-v trin=proeve`): svaret begynder med `PRØVE OK:`. Prøven bruger ændringssæt- og relations-id'er fra
    sekvenserne, så SKRIV får andre id'er.
-5. **Projektejerens ja** til skrivningen.
-6. **SKRIV** (`-v trin=skriv`). Svaret er rapporten (sidste udsagn, efter `COMMIT`). Gem den; `change_sets` og
-   `fortryd_nyeste_foerst` skal i §67. Kør bagefter
-   verify-enheden igen (`/tmp/hp-verify.sql`): »0 markeringer bryder reglerne« gælder nu de 6.
-7. **ANON-TJEK** (`-v trin=anon`): `ANON OK: {"trin": "anon", "anon_markeringer": 6}`.
-8. **Projektejeren tjekker Vercel-previewet** (PR'ens preview-URL; begge udgaver i udgavevælgeren):
+6. **Projektejerens ja** til skrivningen.
+7. **SKRIV** (`-v trin=skriv`). Svaret er rapporten (sidste udsagn, efter `COMMIT`). Gem den; `change_sets` og
+   `fortryd_nyeste_foerst` skal i §68. Kør bagefter
+   verify-enheden igen (`/tmp/hp-verify.sql`): »0 markeringer bryder reglerne eller mangler kilden« gælder nu de 6.
+   **Gik svaret tabt** (afbrudt forbindelse eller et MCP-kald uden svar efter `COMMIT`), så find sættene igen uden at
+   køre SKRIV en gang til (en gentaget SKRIV stopper alligevel i forhåndsvagten). De 7 sæt er skrevet i én transaktion
+   og har derfor samme `created_at`:
+   ```sql
+   SELECT c.id, c.operation, c.subjekt_type, c.subjekt_id, c.actor_rolle, c.created_at
+     FROM public.change_set c
+    WHERE c.created_at = (SELECT max(x.created_at) FROM public.change_set x WHERE x.operation = 'red_marker_post')
+      AND c.operation IN ('red_samme_som','red_marker_post') AND c.reverterer_id IS NULL
+    ORDER BY c.id;   -- 7 rækker: 1 red_samme_som (subjekt 58) + 6 red_marker_post; fortryd i omvendt id-orden
+   SELECT r.id, r.subjekt_id, r.objekt_id, r.rolle FROM public.relation r
+    WHERE r.rolle IN ('henviser_til','fejlpost_af') ORDER BY r.id;   -- de 6 markeringer
+   ```
+   Giver den første forespørgsel ikke præcis 7 rækker, så stop og spørg; gæt ikke sættene.
+8. **ANON-TJEK** (`-v trin=anon`): `ANON OK: {"trin": "anon", "anon_markeringer": 6}`.
+9. **Projektejeren tjekker Vercel-previewet** (PR'ens preview-URL; begge udgaver i udgavevælgeren):
    - `/person/178`, `/person/255`, `/person/137` (nu med 58's forældre) og `/person/342`;
    - de to Christiane-sider `/person/1235` og `/person/1237` (mærket »Formentlig fejl i DAA 1939« og spejllinjen);
    - træet omkring dem.
-9. **»ja merge«** → merge PR'en. Vercel deployer main ~3 min efter.
-10. **Prod-tjek** på `danmarks-adels-aarbog.vercel.app` af de samme sider (sekventielt, én browser ad gangen).
-11. **Noter:** `docs/database-current-state.md` **§67** (§66 er publiceringsgaten) med ændringssæt, relation-id'er,
+10. **»ja merge«** → merge PR'en. Vercel deployer main ~3 min efter.
+11. **Prod-tjek** på `danmarks-adels-aarbog.vercel.app` af de samme sider (sekventielt, én browser ad gangen).
+12. **Noter:** `docs/database-current-state.md` **§68** (§67 er godsernes fase 2b, #548; har #409 taget §68, så næste
+    ledige) med ændringssæt, relation-id'er,
     fortryd og evt. `oversigt_efter`. Derudover en post i `docs/changelog.md`.
 
 **Mellem SKRIV og merge** kører prod den gamle klient mod de nye rækker. Det er ufarligt. Alle eksisterende læsere af
@@ -146,11 +177,14 @@ Den eneste synlige ændring før merge er `samme_som` 58 → 137: 137 får sine 
 **psql (projektejerens shell):**
 ```zsh
 R=docs/runbooks/2026-12-01-henvisningsposter.sql
-psql "$DSN" -X -v trin=maal   -f $R      # exit 3 med 'MÅL OK: …' er forventet
-psql "$DSN" -X -v trin=proeve -f $R      # exit 3 med 'PRØVE OK: …' er forventet
-psql "$DSN" -X -v trin=skriv  -f $R      # exit 0; sidste resultat er rapporten med "commit": true
-psql "$DSN" -X -v trin=anon   -f $R      # exit 3 med 'ANON OK: …' er forventet
+p() { psql "$DSN" -X -v VERBOSITY=terse "$@"; }   # terse: en constraint-fejl printer ikke rækkens indhold (citatet) med
+p -v trin=maal   -c '\timing on' -f $R      # exit 3 med 'MÅL OK: …' er forventet; \timing viser køretiden
+p -v trin=proeve -c '\timing on' -f $R      # exit 3 med 'PRØVE OK: …' er forventet
+p -v trin=skriv  -f $R                      # exit 0; sidste resultat er rapporten med "commit": true
+p -v trin=anon   -f $R                      # exit 3 med 'ANON OK: …' er forventet
 ```
+Køretiden er ikke målt i prod (kun lokalt). Prods `statement_timeout` er 2 min; nærmer MÅL eller PRØVE sig det, så stop
+før SKRIV og spørg. Via MCP er der ingen `\timing`: notér tiden mellem kald og svar.
 
 **Supabase MCP `execute_sql`:** ét kald pr. trin med de markerede stykker i filens rækkefølge. Intet skal erstattes:
 ```zsh
@@ -217,6 +251,11 @@ COMMIT;
 ```
 
 ## Øvelse (lokalt 2026-12-01, opdigtet fixtur)
+
+Øvelsen nedenfor er kørt før den udskudte vagts KILDE-krav (slutreviewet 1/12). Den er ikke kørt igen bagefter;
+`red_marker_post` skriver al evidensen i samme transaktion, og `tests/sql/test-henvisningsposter.sql` (også i
+upgrade-testen fra 79a79c3d) viser, at writeren, fortryd af `red_slet_person` og `red_slet_relation` + fortryd stadig
+består, mens `red_relation(… 'fejlpost_af')` afvises med `POSTMARKERING_KILDE`.
 
 Lokal klynge (port 5541) med en frisk base som CI: bootstrap → schema → rls → migrations ×2 → rls. Fixturen genbruger
 prods række-id'er med opfundne navne og tekster:
