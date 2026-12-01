@@ -84,6 +84,15 @@ test('køtallet hentes ikke for en bruger uden redaktørrolle', async () => {
   expect(mocks.fetchForaeldreKonfliktAntal).not.toHaveBeenCalled();
 });
 
+test('en organisation lover ikke længere et forslag, der aldrig behandles', async () => {
+  window.history.pushState(null, '', '/redaktion/org/5');
+  mocks.fetchEntityRecords.mockResolvedValue([{ id: '5', label: 'Testamt', sub: 'amt', badge: '◈' }]);
+  render(<Redaktion />);
+  expect(await screen.findByText(/Organisationer kan endnu ikke rettes her/)).toBeTruthy();
+  expect(screen.queryByText('Foreslå ændring')).toBeNull();
+  expect(screen.queryByText(/afventer redaktionel godkendelse/)).toBeNull();
+});
+
 test('Familier forklarer, hvor familier redigeres, i stedet for en tom liste', async () => {
   render(<Redaktion />);
   expect(await screen.findByText(/Familier redigeres indtil videre inde på personen/)).toBeTruthy();
