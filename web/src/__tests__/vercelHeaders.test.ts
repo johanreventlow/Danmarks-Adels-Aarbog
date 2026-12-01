@@ -32,6 +32,24 @@ describe('noindex for robotter, der henter siden trods robots.txt (#462 A2)', ()
   });
 });
 
+// /kortfiler/ rummer kortets statiske filer (glyphs m.m.). Vercel serverer eksisterende filer før rewrites;
+// udelukkelsen gør, at en manglende fil giver 404 i stedet for index.html (som MapLibre ikke kan læse).
+describe('vercel.json: /kortfiler', () => {
+  const rewrite = (cfg as unknown as { rewrites: { source: string }[] }).rewrites[0];
+  const rammer = (sti: string) => new RegExp(`^${rewrite.source}$`).test(sti);
+
+  it('rewrite til index.html rammer ikke /kortfiler/, men stadig app-ruter', () => {
+    expect(rammer('/kortfiler/glyphs-v1/eb_garamond_regular/0-255.pbf')).toBe(false);
+    expect(rammer('/person/42')).toBe(true);
+  });
+
+  it('header-blokken for /kortfiler/(.*) tillader CORS og cacher uforanderligt', () => {
+    const blok = cfg.headers.find((h) => h.source === '/kortfiler/(.*)')?.headers ?? [];
+    expect(blok.find((h) => h.key === 'Access-Control-Allow-Origin')?.value).toBe('*');
+    expect(blok.find((h) => h.key === 'Cache-Control')?.value).toBe('public, max-age=31536000, immutable');
+  });
+});
+
 describe('vercel.json: CSP', () => {
   it('har præcis én CSP-header, og den håndhæves', () => {
     expect(csp.map((h) => h.key)).toEqual(['Content-Security-Policy']);
