@@ -57,6 +57,23 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
 12. **Ceremonier:** dump med ekstern `age`-kopi og generalprøve på en prod-ækvivalent kopi før hver prod-skrivning,
     også selv om alle personer er døde. Det er prod-sikkerhed, ikke GDPR.
 
+## BESLUTTET: en fejl i en hændelse rettes i kilden, ikke på hændelsen (#558, 2026-12-02)
+
+> Projektejeren 2/12 fulgte anbefalingen i #558 (punktet »Hændelser«).
+
+- **Hvorfor:** hændelserne er en regenererbar projektion af bogens tekst (`/daa-haendelser`). Ved genindlæsning
+  bevares kun redaktørens markering (`red_set_haendelse_status`), ikke teksten. En rettelse direkte på hændelsen ville
+  blive overskrevet og ville stå uden kilde (invariant 1).
+- **Fejl i bogens tekst eller i en oplysning** (fx forkert årstal, OCR): ret den underliggende oplysning eller teksten
+  (»Ret læsefejl« / personens fakta) **og skjul hændelsen straks**. Genindlæsningen sker ikke af sig selv: ingen trigger
+  genbygger hændelser (målt 2/12), det er et manuelt trin med en sprogmodel (`/daa-haendelser`). Hændelsen udtrækkes af
+  personens tekst, så kun en rettelse i teksten ændrer den ved genindlæsning; en rettet oplysning gør ikke. Efter
+  genindlæsning: se den nye hændelse og vis den igen, hvis den er rigtig.
+- **Bogen har ret, men udtrækket har misforstået den:** skjul hændelsen (status). Markeringen overlever genindlæsning.
+- **Ingen ny DB-skrivevej og ingen fritekst-redigering af hændelser.** Web får i stedet en »Ret i kilden«-henvisning
+  ved hver hændelse: til faktummet (`haendelse.fact_id`, 436 af 3.932 i prod 2/12), ellers relationen (`relation_id`,
+  391), ellers personens tekst (`narrative_id`, alle). Laves i `Redaktion.tsx`, efter #389 (#566) er merget.
+
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 
 > Projektejeren 1/12, også den dæmpede note for udækkede fakta. Foldningen af oversigtsomtaler (punktet nedenfor) er
