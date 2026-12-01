@@ -529,12 +529,12 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
-## 65. Publiceringsgatens opslag (#422 vej 1) — LIVE i prod (2026-12-01)
+## 66. Publiceringsgatens opslag (#422 vej 1) — LIVE i prod (2026-12-01)
 
 **Grundlag:** PR #546, spec `docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md`, runbook
 `docs/runbooks/2026-11-30-publiceringsgate-opslag-prod.md`. Kørt efter projektejerens ja fra Mac'en med
 `~/.private/422-gate/prod.zsh` (Session pooler). Kun DDL på to views i `private`; ingen data, grants eller RLS.
-(§64 er holdt fri til godsernes fase 2, #544, som kom i prod før denne blok.)
+(§64 er godsernes fase 2, #544, og §65 #542/#545; begge kom i prod før denne blok.)
 
 - **Målt før (30/11, læsning):** 70 kald ramte gæsteloftet på 24 t (50 `public_person_bio_source_versions_v2`, 20
   `public_haendelse_feed`); gaten ~5,9 ms pr. narrativ, heraf ~5,4 ms i `private.narrative_publication_state`.
@@ -553,6 +553,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   personer 0,13 s. Log: `~/.private/422-gate/prod-anvend-20261201064449Z.log`.
 - **Fortrydelse:** `~/.private/422-gate/fortryd.sql` (de to gamle views ordret; står også i runbooken). Ingen data.
 - **Opfølgning:** tæl `57014` på biografi- og hændelseskald efter en uge og afgør vej 2 (spec'ens tærskler).
+
+## 65. Samme person koblet til sin egen post (#542) og fødenavn rettet for 178 — DATA i prod (2026-11-30)
+
+**Grundlag:** projektejerens ja 30/11 efter prøve (DO-blok, der slutter med RAISE → rollback). Kørt via Supabase-MCP
+som redaktør: aktør = projektejerens redaktør-id fra ændringssæt 5893, `begin_change_set` med dækkende tekst. Ingen
+DDL, ingen backup (fortrydbart).
+
+- **Ændringssæt 5897** »Samlede Ludwig Ernst Adolph Detlev (V-121): 824 og 1673 koblet til egen post 417 (#542)«, 9
+  hændelser: `red_fjern_samme_som(1981)` (1673 → 824), `red_samme_som(824, 417)` og `red_samme_som(1673, 417)`.
+  Direkte kobling 824 → 417 afvises af invariant-triggeren (824 var kanonisk for 1673). Efter: 824, 1310 og 1673 →
+  417, én klynge med hans egen post som kanonisk. »Gift med« står én gang på prod-siden.
+- **Ændringssæt 5899** »Fødenavn rettet for 178: Reventlow …«, 3 hændelser: fact 12662 har nu valgt »Reventlow«. #521
+  havde givet ham »de Reventlou«, som er navnet, han blev adlet med (#537 variant A).
+- **Fortryd:** `red_fortryd_change_set(5897)` hhv. `red_fortryd_change_set(5899)`.
+- **Følge:** 417 har som 409 egen post og omtale i samme udgave. Visningen lægger omtalen ind under egen post (#541).
 
 ## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
 

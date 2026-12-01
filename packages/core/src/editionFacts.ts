@@ -3,12 +3,14 @@
 // »… skriver: …«) eller samles under »Kun i …«. Projektets værste fejl er et falsk »✓ også« eller en udgaves
 // oplysning, der forsvinder uden spor — derfor: konservativ lighed, og alt fra en anden udgave, som ingen note
 // dækker, går til kunI.
+import { erAdelsTitel } from './adelsTitler';
 import { fornavneFoerFoedenavn, sammeSlaegtsnavn } from './slaegtsnavn';
 import {
   FAKTA_UDELADT,
   datoVisesIForvejen,
   factSource,
   factValue,
+  staarITeksten,
   typeRank,
   visDel,
   type PersonFactSource,
@@ -25,6 +27,8 @@ export type UdgaveFaktaInput = {
   udgaveForPersonRaekke: Record<string, string>; // person_id → sourceId fra ekstern nøgle
   fritekstKilde: Record<string, string[]>; // assertion_id → alle citat_tekst for citationer uden source_id
   slukketEnighed?: ReadonlySet<string>; // faktatyper uden »✓ også« (spec §5.4)
+  // slægtens navn (model.slaegtsnavn) — kun til #541's navneregel (overskuddet i en omtales navn må være slægtsnavnet)
+  slaegtsnavn?: string | null;
 };
 export type UdgaveNote =
   | { art: 'enig'; udgave: Udgave }
@@ -72,6 +76,8 @@ type FaktumVisning = {
   // redaktørens valgte værdi uden udgavekilde, når udgavens egen påstand vises i stedet (vist ≠ valgt, og ikke ens);
   // null = det valgte udsagn er en ANDEN udgaves (så deles navnet ikke). Kun til medFornavne.
   valgtVaerdi?: string | null;
+  // #541: den viste påstands dato (tom kvalifikator = exact, tom sikkerhed = certain)
+  dato?: { min: string | null; max: string | null; kval: string; sikkerhed: string };
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -160,8 +166,76 @@ function fakta(input: UdgaveFaktaInput, udenUdgaver: boolean): FaktumVisning[] {
   const raa = faktaRaa(input, udenUdgaver, raaVaerdi);
   const relativ = raa.some((f) => RELATIV_REFERENCE[f.faktatype]
     && [f.vaerdi, ...f.andre.map((a) => a.value), ...f.usikre].some(erRelativDato));
-  return medFornavne(relativ ? faktaRaa(input, udenUdgaver, oploser(referencer(raa), { ikkeFoerReference: true })) : raa,
-    input.udgaver);
+  const vist = relativ ? faktaRaa(input, udenUdgaver, oploser(referencer(raa), { ikkeFoerReference: true })) : raa;
+  return medFornavne(udenUdgaver ? vist : udenDaekkedeOmtaler(vist, input), input.udgaver);
+}
+
+// #541 (spec 2026-11-30-samme-person-to-gange-design.md; undtagelse fra trin 6e §5.2/§5.3 i docs/decisions.md): når to
+// fra slægten gifter sig, gentager hver post ægtefællens data med en henvisning (»(se nr. N)«, »(se S. N)«), og importen
+// oprettede en person for omtalen. Har personen PRÆCIS én egen post i udgaven (koordinat), lægges et omtalefaktum, som
+// egen posts faktum af samme type dækker, ind under egen post: det vises ikke og indgår ikke i andre udgavers noter.
+// Alt andet fra omtalen (uenighed, redaktørfakta, omstridte, typer egen post mangler) vises som i dag.
+const DATOTYPER: ReadonlySet<string> = new Set(['fødsel', 'dåb', 'død', 'begravelse']);
+// Ægtefælle-formens småord (fast liste; slutreview 30/11: ikke »alt med lille forbogstav«, så tilnavne som »den yngre«
+// og OCR-fejl som »marie« ikke skjules).
+const PARTIKLER: ReadonlySet<string> = new Set(['af', 'til', 'de', 'von', 'zu', 'der', 'født']);
+const ord = (s: string) => s.split(/\s+/u).map((w) => w.replace(/^[,;:.]+|[,;:.]+$/gu, '')).filter((w) => w !== '');
+
+// Står egen posts navn `e` ordret (ordgrænse, ens versaler) i omtalens `o`, og er hvert ord i overskuddet ægtefælle-
+// formens tillæg — et af småordene (»af«, »til«), en adelstitel (»komtesse«, »Comtesse«), godset efter »til« (»til
+// Glasau«) eller slægtsnavnet? Et ekstra fornavn (»Anna« / »Anna Marie …«), en rangtitel eller en fremmed slægt efter
+// »af«/»von« (»Marie von Holstein« — ellers et falsk ✓ i den anden udgave) dækkes ikke (projektejerens stramning og
+// slutreview 30/11).
+function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boolean {
+  const ee = e.trim().replace(/\s+/gu, ' '), oo = o.trim().replace(/\s+/gu, ' ');
+  if (!ee) return false;
+  for (let i = oo.indexOf(ee); i !== -1; i = oo.indexOf(ee, i + 1)) {
+    const foer = oo[i - 1], efter = oo[i + ee.length];
+    if ((foer != null && /[\p{L}\p{N}]/u.test(foer)) || (efter != null && /[\p{L}\p{N}]/u.test(efter))) continue;
+    const overskud = [ord(oo.slice(0, i)), ord(oo.slice(i + ee.length))];
+    if (overskud.every((ws) => ws.every((w, j) => PARTIKLER.has(w) || erAdelsTitel(w)
+      || (j > 0 && ws[j - 1] === 'til') || slaegtsord.has(w)))) return true;
+  }
+  return false;
+}
+
+function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<string>): boolean {
+  const klar = (f: FaktumVisning) => f.art === 'egen' && f.vaerdi !== '' && !f.omstridt && !f.andre.length
+    && !uopløstRelativ(f.faktatype, f.vaerdi);
+  if (e.faktatype !== o.faktatype || !klar(e) || !klar(o)) return false;
+  const t = o.faktatype;
+  if (DATOTYPER.has(t)) {
+    const de = e.dato, dO = o.dato;
+    if (!de || !dO || de.min !== dO.min || de.max !== dO.max || de.kval !== dO.kval || de.sikkerhed !== dO.sikkerhed) return false;
+    // de strukturerede felter alene dækker aldrig: den viste (opløste) tekst skal også være ens eller stå i egen posts
+    // (slutreview I1 — ellers forsvandt en afvigende opløst »s.d.« eller et »omkr.«)
+    return faktaVaerdierEns(t, e.vaerdi, o.vaerdi) || staarITeksten(e.vaerdi, o.vaerdi);
+  }
+  if (t === 'navn') return navnDaekker(e.vaerdi, o.vaerdi, slaegtsord);
+  return faktaVaerdierEns(t, e.vaerdi, o.vaerdi);
+}
+
+function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): FaktumVisning[] {
+  // udgave → personens rækker (pid) med koordinat i udgaven. Kortet er hele modellens (web og mobil giver alle personers
+  // koordinater med), så kun pid'er blandt personens egne rækker tæller (prod-tjek 30/11).
+  const egenPost = new Map<string, string[]>();
+  for (const pid of new Set(input.rows.map((r) => String(r.person_id)))) {
+    const u = input.udgaveForPersonRaekke[pid];
+    if (u != null) egenPost.set(u, [...(egenPost.get(u) ?? []), pid]);
+  }
+  // Slægtsord: slægtens navn og efternavnet (sidste ord) i udgavens EGNE fødenavne — ikke en anden udgaves eller
+  // redaktørens, som kunne frigive et fornavn (slutreview M2).
+  const slaegtsord = (u: string) => new Set([
+    ...ord(input.slaegtsnavn ?? ''),
+    ...fs.filter((f) => f.faktatype === 'fødenavn' && f.art === 'egen' && f.udgave === u).flatMap((f) => ord(f.vaerdi).slice(-1)),
+  ].filter((w) => !PARTIKLER.has(w)));
+  return fs.filter((o) => {
+    if (o.udgave == null) return true;
+    const egne = egenPost.get(o.udgave) ?? [];
+    if (egne.length !== 1 || o.personId === egne[0]) return true;
+    const so = slaegtsord(o.udgave);
+    return !fs.some((e) => e.personId === egne[0] && e.udgave === o.udgave && daekker(e, o, so));
+  });
 }
 
 // #537 (projektejeren 30/11, variant B — afløser #401 løsning A, hvor fødenavn-linjen blev skjult): en ingifts navn
@@ -276,7 +350,9 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
       udenVaerdi(andre, egneVaerdier(oevrige));
       continue;
     }
+    const vr = vist.rows[0];
     ud.push({ ...base, art, vaerdi: vist.value, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre, usikre: [],
+      dato: { min: vr.date_min, max: vr.date_max, kval: vr.date_qualifier ?? 'exact', sikkerhed: vr.date_certainty ?? 'certain' },
       ...(vist !== valgt && !erTomFaktaVaerdi(valgt.value) && !faktaVaerdierEns(first.faktatype, valgt.value, vist.value)
         // et valgt udsagn citeret til en anden DAA-udgave er den udgaves ord — det deles ikke ind i denne (Opus-review)
         ? (valgt.rows.some((r) => r.source_id != null && udgaveMap.has(String(r.source_id)))

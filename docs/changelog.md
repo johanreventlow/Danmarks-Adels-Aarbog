@@ -7,7 +7,18 @@ døgn, målt 30/11). Kontrollen af, om en biografi må vises, slog op i to overs
 sorterede alle beslutninger. Nu slås den seneste beslutning op direkte. Svarene er de samme (kontrolleret for alle 1.166
 narrativer), men kontrollen er ca. fem gange hurtigere: biografierne for alle personer tager 1,6 s i stedet for 7,7 s,
 og hændelsesfeedet og fakta hentes også hurtigere. Kun databasen; ingen ændring i web eller mobil (PR #546, i prod
-2026-12-01, `database-current-state.md` §65).
+2026-12-01, `database-current-state.md` §66).
+
+## 2026-11-30 — En person, der også omtales i ægtefællens post, står én gang
+
+Når to fra slægten gifter sig, gentager bogen hver ægtefælles data i den andens post med en henvisning (»(se nr. 114)«).
+Personsiden viste derfor fx navn, fødsel og død to gange. Nu lægges omtalens oplysninger ind under personens egen post,
+når egen post siger det samme. For navne gælder det, når forskellen kun er ægtefælle-formens titel, slægtsnavn eller
+»til <gods>«. En afvigende dato, en anden stavemåde eller et ekstra fornavn vises stadig. Ingen dataændring. Web og
+mobil (#541).
+
+Samme dag i data: Ludwig Ernst Adolph Detlev (V-121) blev koblet til sin egen post, så »Gift med« står én gang, og
+fødenavnet for person 178 blev rettet til »Reventlow« (`database-current-state.md` §65; #542).
 
 ## 2026-11-30 — En ingifts pigenavn står for sig
 

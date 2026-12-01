@@ -2,6 +2,28 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en omtale med henvisning lægges ind under personens egen post (#541, 2026-11-30)
+
+> Projektejeren 30/11. Spec: `docs/superpowers/specs/2026-11-30-samme-person-to-gange-design.md`. Undtagelse fra trin
+> 6e §5.2 og §5.3 (uens værdier og uenighed inden for samme udgave står som hver sin linje).
+
+- **Hvorfor:** når to fra slægten gifter sig, gentager hver post ægtefællens data med en henvisning (»(se nr. 114)«,
+  »(se S. 69)«). Importen fulgte ikke henvisningen og oprettede en person for omtalen, som senere blev koblet med
+  `samme_som`. Personsiden viste derfor navn, fødsel og død to gange i samme udgave.
+- **Regel:** har personen præcis én egen post i udgaven (koordinat), vises et omtalefaktum ikke og indgår ikke i andre
+  udgavers noter, når egen posts faktum af samme type dækker det. Begge skal være udgavens egne ord, ikke-tomme, ikke
+  omstridte, uden andre udsagn og uden uopløst relativ dato. Datoer kræver samme fortolkede dato, og omtalens viste
+  tekst skal være ens med eller stå i egen posts. Andre typer kræver ens værdi. Alt andet fra omtalen vises som i dag.
+- **Navne (stramning, projektejeren 30/11, skærpet efter slutreview):** egen posts navn skal stå ordret i omtalens med
+  ens versaler. Hvert ord i overskuddet skal være ægtefælle-formens tillæg: et af småordene (af, til, de, von, zu, der,
+  født), en adelstitel, godset efter »til«, eller slægtsnavnet (`model.slaegtsnavn` eller efternavnet i udgavens egne
+  fødenavne). Et ekstra fornavn, et tilnavn og en fremmed slægt efter »af«/»von« dækkes ikke. Den sidste ville give
+  et falsk ✓. Målt 30/11 i prod: 10 af 11 dækkes.
+- **Kendt rest:** en rangtitel uden for adelstitlerne (»Geheimekonferensraad«) dækkes ikke, og navnet står da to gange
+  som før. Omtalens kilde (ægtefællens post) falder bort fra en dækket linje. Det er acceptabelt, fordi teksten står i
+  ægtefællens biografi.
+- **Rodårsagen** (importen bør følge »(se nr. N)« og »(se S. N)«) er et separat genimport-spor (#541).
+
 ## BESLUTTET: godsernes fase 2 — en besiddelse er ejet, medejet eller i pant (#471, 2026-11-30)
 
 **Projektejeren valgte** (30/11, efter et uafhængigt review med Fable), hvad fase 2 skal gøre med parenteserne i 1939's
