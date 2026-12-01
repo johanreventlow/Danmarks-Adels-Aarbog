@@ -121,8 +121,14 @@ const konklusionAf = (f: FeltEvidens): Oplysning | undefined => f.oplysninger.fi
 export const kildeAf = (o: Oplysning): string => {
   const k = o.kilder[0];
   if (!k) return 'ingen kilde';
+  // #389: samme regel som databasens udgavens_ord — en citation er kun »vurdering«, når den er sekundær, påstanden
+  // er redaktørens egen (uforanderlig === false; mangler feltet, regnes den som importeret) og kilden er en DAA-udgave.
+  const vurdering = k.kvalitet === 'sekundær' && o.uforanderlig === false && k.sourceSlags === 'DAA-udgave';
   // #388: citation.side er PDF-siden; vis kun bogens trykte side (side_trykt), ellers kun værket — som læserfladen.
-  return [k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ') || k.citatTekst || 'ingen kilde';
+  const kilde = [k.sourceUdgave ?? k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ');
+  // Noten (citat_tekst) vises kun på en citation med kvalitet, dvs. en redaktørbundet kilde; importerede citater uændret.
+  const note = k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
+  return (kilde ? `${kilde}${note}${vurdering ? ' (vurdering)' : ''}` : '') || k.citatTekst || 'ingen kilde';
 };
 
 // URL-grammatik (matcher web/vercel.json's SPA-fallback + allerede etableret navngivning i

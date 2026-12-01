@@ -55,6 +55,9 @@ const FAKTATYPE_FELT: Record<string, string> = Object.fromEntries(
 export type Kilde = {
   sourceId: number | null;
   sourceTitel?: string;
+  sourceUdgave?: string;
+  sourceSlags?: string; // source.slags ('DAA-udgave' for en trykt udgave)
+  kvalitet?: string;    // citation.kvalitet: 'primær' (bogens ord) · 'sekundær' (vurdering/ikke-DAA-kilde) · mangler (ubundet)
   side?: string;       // citation.side: PDF-siden for importerede udgaver (rå; vis aldrig til redaktøren)
   sideTrykt?: string;  // side_trykt (sidekortet): bogens trykte side; mangler når siden ikke kan omregnes
   citatTekst?: string;
@@ -96,7 +99,8 @@ type RawConc = { target_id: number; valgt_assertion_id: number | null; status?: 
 const GAELDENDE_KONKLUSION = new Set(['afklaret', 'omstridt']);
 const erGaeldende = (c: RawConc) => c.status == null || GAELDENDE_KONKLUSION.has(c.status);
 type RawCit = { assertion_id: number; source_id: number | null; side: string | null; side_trykt?: string | null;
-  citat_tekst: string | null; citat_dato: string | null; source?: { titel?: string } | null };
+  citat_tekst: string | null; citat_dato: string | null; kvalitet?: string | null;
+  source?: { titel?: string | null; udgave?: string | null; slags?: string | null } | null };
 
 export function joinEvidence(rows: {
   facts: RawFact[]; assertions: RawAssert[]; conclusions: RawConc[]; citations: RawCit[]; koen: string | null;
@@ -107,6 +111,7 @@ export function joinEvidence(rows: {
     const list = citByAssert.get(c.assertion_id) ?? [];
     list.push({
       sourceId: c.source_id, sourceTitel: c.source?.titel ?? undefined,
+      sourceUdgave: c.source?.udgave ?? undefined, sourceSlags: c.source?.slags ?? undefined, kvalitet: c.kvalitet ?? undefined,
       side: c.side ?? undefined, sideTrykt: c.side_trykt ?? undefined, citatTekst: c.citat_tekst ?? undefined, citatDato: c.citat_dato ?? undefined,
     });
     citByAssert.set(c.assertion_id, list);
@@ -165,7 +170,7 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
   const assertIds = (assertions ?? []).map((a: RawAssert) => a.id);
   const citations = assertIds.length
     ? orThrow(await supabase.from('citation')
-        .select('assertion_id,source_id,side,side_trykt,citat_tekst,citat_dato,source(titel)')
+        .select('assertion_id,source_id,side,side_trykt,citat_tekst,citat_dato,kvalitet,source(titel,udgave,slags)')
         .in('assertion_id', assertIds), 'fetchPersonEvidence/citation')
     : [];
   return joinEvidence({
@@ -179,7 +184,8 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
 
 // --- "Forældre ukendt"-markering (docs/reviews/25): den aktuelle afklarede markering på en person ---
 // Returnerer null hvis personen IKKE er markeret. factId bruges til fjern (tilbagetræk hele fakta-slottet).
-export type ForaeldreUkendtMarkering = { factId: number; assertionId: number; grade: string; kilde: string | null };
+export type ForaeldreUkendtMarkering = { factId: number; assertionId: number; grade: string; kilde: string | null;
+  kildeSourceId?: number | null; kildeSideTrykt?: string | null; kildeKvalitet?: string | null };
 
 export async function fetchForaeldreUkendtMarkering(personId: string): Promise<ForaeldreUkendtMarkering | null> {
   if (!personId) return null;
@@ -198,9 +204,10 @@ export async function fetchForaeldreUkendtMarkering(personId: string): Promise<F
   if (aid == null || fid == null) return null;
   const [{ data: a }, { data: cit }] = await Promise.all([
     supabase.from('assertion').select('vaerdi_tekst').eq('id', aid).maybeSingle(),
-    supabase.from('citation').select('citat_tekst').eq('assertion_id', aid).limit(1).maybeSingle(),
+    supabase.from('citation').select('citat_tekst,source_id,side_trykt,kvalitet').eq('assertion_id', aid).limit(1).maybeSingle(),
   ]);
-  return { factId: Number(fid), assertionId: Number(aid), grade: a?.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null };
+  return { factId: Number(fid), assertionId: Number(aid), grade: a?.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null,
+    kildeSourceId: cit?.source_id ?? null, kildeSideTrykt: cit?.side_trykt ?? null, kildeKvalitet: cit?.kvalitet ?? null };
 }
 
 // --- Forældrefamilie-slot (Problem 2): konkurrerende forældre-påstande pr. barn ---
