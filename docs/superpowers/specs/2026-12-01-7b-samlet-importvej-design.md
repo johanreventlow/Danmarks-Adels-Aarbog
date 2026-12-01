@@ -1,6 +1,6 @@
 # Trin 7b — én samlet importvej for en ny slægt (von Walstorp og von Muggele)
 
-**Dato:** 2026-12-01, rettet 2026-12-02 efter byggertjek og Codex-review runde 1 (NO-GO, 12 fund, vejet af Opus) ·
+**Dato:** 2026-12-01, rettet 2026-12-02 efter byggertjek og Codex-review runde 1 (NO-GO, 12 fund, vejet af Opus) og runde 2 (10/12 løst, 4 nye fund rettet) ·
 **Status:** udkast til projektejerens godkendelse · **Grundlag:** decisions 2026-12-01 pkt. 1-12,
 [forundersøgelsen](../../evidensbaseret-genimport/7b-forundersoegelse/README.md) med bilag A-D, projektejerens valg i
 brainstormingen 2026-12-01 (§5).
@@ -244,10 +244,15 @@ import, fordi de står i samme bog, i samme tekstudgave og på sammenhængende s
   writere ændrer på importens egne rækker:
   - identitetens aktuelle række;
   - narrativbindingens status;
-  - `person.staged`;
-  - `slaegt.status`;
-  - narrativets `privat`.
-  - Listen er lukket. Et nyt felt kræver en spec-ændring.
+  - narrativets `privat` og `published_at` (sat af publiceringstriggeren, `schema.sql:3764`);
+  - `person.staged`, `person.levende`, `person.privat` (sat af ægtefællewriteren, `:23148`) og `person.koen` (S7);
+  - `slaegt.status`.
+
+  Listen er lukket, men **kataloget er facit**: den tabeldækkende sammenligning (nedenfor) skal finde præcis disse
+  felter ændret og intet andet. Et felt, en writer ændrer uden at stå på listen, gør kørslen rød. Listen udvides så
+  ved spec-ændring, ikke stiltiende.
+- **Administrative livscykluseffekter** (status på batch, autorisation, nonce og import; `:4240`, `:5499`) er klassen
+  `audit`. De bevares og fortrydes ikke; fortrydelsen sætter kun importens egen status til `fortrudt`.
 - **Midlertidige rækker**, der indsættes og slettes i samme transaktion (personoprettelseskvitteringen), klassificeres
   som midlertidige.
 - Visningscachen (`visning_*`) er projektion (invariant 4) og regenereres af triggerne.
@@ -304,8 +309,10 @@ autoriseres som de øvrige writere.
 
    `slaegt.status` står som `inactive`. Projektionerne sættes tilbage til deres førværdi.
 5. **Audit:**
-   - Hver slettet række gemmes som fuld kopi. De offentlige tabeller får kopien i `change_event.foer`, fordi
-     fortrydelsen kører under et `change_set`. De private tabeller kopieres til fortrydelsens egen audittabel.
+   - Hver slettet række gemmes som **komplet** kopi (`to_jsonb` af hele rækken) i fortrydelsens egen audittabel, for
+     både offentlige og private tabeller. `change_event.foer` er ikke nok: `log_change` fjerner registryets
+     `skip_cols`, for `person` alle visningsfelterne (`schema.sql:10663`, `:10894-10900`; Codex runde 2 fund 3).
+     Fortrydelsen kører desuden under et `change_set`, så Redaktionens historik viser den.
    - Fortrydelsesposten har skrivelistens sha før, antal pr. tabel og klasse og state-sha efter.
    - `reimport_event` bevares.
 6. **Genkørsel:**
@@ -379,7 +386,10 @@ genbruger den og opretter den ikke på ny.
     (`record-<uuid>`, så nøglen ikke vises som citatetiket). De markeres som »endvidere forekommer«, fordi bogen ikke
     nummererer dem;
   - billedteksterne på s. 379-380 er ikke poster;
-  - de øvrige sider bliver tekst-occurrences, som S10 binder.
+  - **indledningen om hver slægt** (s. 21-22) får én record pr. slægt af en ny, generel art (arbejdsnavn
+    `slaegt_tekst`) med helpost og mention. Den går gennem S2 og S3 med en fortolkningsprofil, der kun må foreslå
+    slægtsudsagn (`adelsnavn`), og er grundlaget for S7's adelsnavn og S10's slægtsnarrativ (Codex runde 2 fund 4);
+  - de øvrige sider (heraldik, tysk tekst, segl, noter) bliver tekst-occurrences, som S10 binder.
 - **Segmenteringsprofil i `segment.py`** (bilag C §2.4):
   - linjeoverskrifter med små bogstaver;
   - eksplicit VIII;
@@ -484,8 +494,8 @@ citat, og `conclusion`.
   klosterindgang, tilnavn, fødenavn og skilsmisse).
 - **Strukturelle kategorier** (embede → `organisation`, gods → `estate`, sted → `place`) promoveres til en relation til
   en opslagspost, som S9 har afgjort. `fact_create` slår aldrig selv op og opretter aldrig selv en opslagspost.
-- **Adelsnavn** (Codex fund 10): »von Walstorp« og »von Muggele« promoveres fra en fortolkning med citat i r2 (s. 21-22)
-  efter en ny promotionsregel. De lægges som `adelsnavn`-faktum på **hver ny linje** (VI, VII, VIII), som Reventlow har
+- **Adelsnavn** (Codex fund 10): »von Walstorp« og »von Muggele« promoveres fra S3's fortolkning af slægtens
+  `slaegt_tekst`-record (S1) med citat i r2 (s. 21-22) efter en ny promotionsregel. De lægges som `adelsnavn`-faktum på **hver ny linje** (VI, VII, VIII), som Reventlow har
   det på IV og V. Grunden er, at `personensAdelsnavn` læser personens egne linjer
   (`packages/core/src/adelsnavn.ts:80-85`). Hermed er E6-runbooken overflødig.
 - **Køn** (`person.koen`, arbejdsværdi) sættes af importen ud fra en navngiven regel: bogens »søn/datter«, ægteskabets
@@ -607,7 +617,7 @@ er en plan og en eller flere PR'er. Hver har sit færdigbevis **på en frisk pro
 
 | Leverance | Indhold | Færdig når (på kopi) |
 |---|---|---|
-| L0 Fundament | §6.1, §6.2 (skriveliste med klasser og indholds-sha, fortrydelse, tabeldækkende før/efter-sammenligning, katalogvagt), S11's aktivering og skjul igen, generel manifestbygger og runner | Syntetisk import → aktivér → skjul → fortryd giver state-sha'en fra før over alt uden for skelettet; genkørsel genbruger personas og placements og giver ny person med identitet v1; en ændret række på skrivelisten stopper fortrydelsen |
+| L0 Fundament | §6.1, §6.2 (skriveliste med klasser og indholds-sha, fortrydelse, tabeldækkende før/efter-sammenligning, katalogvagt), S11's aktivering og skjul igen, generel manifestbygger og runner | Syntetisk import → aktivér → skjul → fortryd giver state-sha'en fra før over den reversible datatilstand (alt undtagen skelet og audit, §10.4); genkørsel genbruger personas og placements og giver ny person med identitet v1; en ændret række på skrivelisten stopper fortrydelsen |
 | L1 Rygrad | S0-S2b, S3 (navn, fødsel, død, relationer), S4-S6, S8 | 73 personer (eller dispositioner), familier, medlemskaber og placering; dækningsgate grøn; antallet af udskudte rækker målt; Reventlows state-sha uændret bortset fra nye pegende rækker |
 | L2 Fakta | S7 (alle ikke-strukturelle kategorier) | Hver accepteret fortolkning er promoveret eller har en navngiven grund |
 | L3 Godser og embeder | S9 + strukturelle promotioner | Redaktørkøen er tom og afgjort; ingen nye dubletter |
@@ -718,7 +728,10 @@ genbruges ikke stiltiende (målarkitekturen, »Genkørsel, stale beslutninger«)
    dokumenterede, nye rækker, der peger ind (familiemedlemmer), plus visningscachen.
 4. **Fortrydelse bevist** på en kopi af prod efter L5 og S12:
    - Kæden er fjern S12 → skjul igen → fortryd.
-   - Resultatet er state-sha'en fra før L5 over alt uden for importens skelet.
+   - Resultatet er state-sha'en fra før L5 over den **reversible datatilstand**: alle tabeller undtagen skelettet og
+     klassen `audit`.
+   - Skelettet og auditten kontrolleres særskilt: skelettet er uændret bortset fra `slaegt.status='inactive'`, og
+     auditten indeholder importens og fortrydelsens poster (Codex runde 2 fund 2).
    - Skelettet står `inactive`.
    - Hver slettet række findes som fuld kopi i audit.
    - En genkørsel derefter genbruger skelettet (personas, placements, struktur) uden remint og giver nye personer med
