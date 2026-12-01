@@ -62,3 +62,18 @@ describe('oversaetFejl for godsfunktionerne', () => {
     expect(oversaetFejl('KILDE_FINDES_IKKE: kilde 99 findes ikke')).toBe('Kilde 99 findes ikke.');
   });
 });
+
+describe('opretPerson (#553)', () => {
+  it('sender kun udfyldte felter, som mobilen', () => {
+    expect(buildRpcCall(ch({ art: 'opretPerson', subjektType: 'person', payload: {
+      navn: ' Test Testesen ', koen: 'mand', levende: false, foedtRaw: ' 1.1.1800 ', doedRaw: '', titelRaw: ' ' } })))
+      .toEqual({ fn: 'red_opret_person', args: { p_navn: 'Test Testesen', p_koen: 'mand', p_levende: false, p_foedt_raw: '1.1.1800' } });
+    expect(buildRpcCall(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: 'Test', koen: '' } })))
+      .toEqual({ fn: 'red_opret_person', args: { p_navn: 'Test' } });
+  });
+  it('uden navn afvises den i stedet for at blive et forslag', async () => {
+    expect(() => planCall(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: '  ' } }), 'redaktion')).toThrow();
+    await expect(submitChange(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: 'Test' } }), { dryRun: true, role: 'medlem' }))
+      .rejects.toThrow(/Oprettelse af person kræver redaktør-rettigheder/);
+  });
+});
