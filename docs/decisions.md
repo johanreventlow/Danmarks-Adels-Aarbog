@@ -26,10 +26,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   redaktørpåstand for navn, fødsel eller død ved siden af importens, tilbyder OCR-arket igen importen (før #389 viste det
   `flere_importerede_facts`), som for ubundne fakta før #389.
 - **Afgørelser under implementeringen:**
-  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget (`uforanderlig = false`;
-    også med `kvalitet` NULL som #388's scriptbundne rettelser). Noten vises efter samme regel i Redaktion.
-    Det afviger fra spec-teksten (note kun forudfyldt fra fritekst), men følger dens princip »aldrig lydløst tab«.
-    Importerede citater giver stadig tom note.
+  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget og bundet gennem kildevælgeren
+    (`uforanderlig = false` **og** `kvalitet` sat). Noten vises efter samme regel i Redaktion. Det afviger fra
+    spec-teksten (note kun forudfyldt fra fritekst), men følger dens princip »aldrig lydløst tab«. Importerede citater
+    giver stadig tom note. **Projektejeren 1/12 (valg A):** kravet om `kvalitet` står fast, fordi #388's 22
+    scriptbundne rettelser i prod har `uforanderlig = false`, en DAA 1939-kilde, `kvalitet` NULL og en `citat_tekst`, der
+    gentager hele kildeangivelsen (fx »Dansk Adels Aarbog – DAA 1939, s. 53, nr. 2«). Uden kravet stod kilden dobbelt i
+    Redaktion, og »Ret« forudfyldte den lange streng som note.
   - (b) Genmarkering af »forældre ukendt« forudfylder også noten, fordi en markering altid er redaktørens egen.
   - (c) Medlemmer (ikke-redaktører) beholder fritekst-kildefeltet fra før #389. Forslag (`red_suggest`, #128) tager endnu
     ikke en bog.

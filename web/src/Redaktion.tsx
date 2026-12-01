@@ -144,9 +144,10 @@ export const kildeAf = (o: Oplysning): string => {
   const vurdering = k.kvalitet === 'sekundær' && o.uforanderlig === false && k.sourceSlags === 'DAA-udgave';
   // #388: citation.side er PDF-siden; vis kun bogens trykte side (side_trykt), ellers kun værket — som læserfladen.
   const kilde = [k.sourceUdgave ?? k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ');
-  // Noten (citat_tekst) vises kun på redaktørens egen påstand (uforanderlig === false); en importeret citations citat_tekst
-  // er bogens ordlyd. Ikke kvalitet: #388's scriptbundne rettelser har kilde, men kvalitet NULL.
-  const note = o.uforanderlig === false && k.citatTekst ? ` · ${k.citatTekst}` : '';
+  // Noten (citat_tekst) vises kun på redaktørens egen påstand (uforanderlig === false) med en citation, der har kvalitet,
+  // dvs. bundet gennem kildevælgeren. En importeret citations citat_tekst er bogens ordlyd, og #388's 22 scriptbundne
+  // rettelser (kvalitet NULL) har en citat_tekst, der gentager hele kildeangivelsen — den ville stå dobbelt (valg A 1/12).
+  const note = o.uforanderlig === false && k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
   return (kilde ? `${kilde}${note}${vurdering ? ' (vurdering)' : ''}` : '') || k.citatTekst || 'ingen kilde';
 };
 
@@ -169,12 +170,12 @@ function kildeTilAendring(v: KildeValg): KildeAendring {
 
 // #389: »Ret« forudfylder bog og trykt side fra påstandens første citation med source_id, men aldrig valget bogens ord /
 // min vurdering. Noten fra en fritekst-kilde (ingen bundet citation) eller fra redaktørens egen bundne citation (samme
-// prøve som kildeAf: uforanderlig === false, også med kvalitet NULL som #388's scriptbundne rettelser); en importeret
-// citations citat_tekst er bogens ordlyd.
+// prøve som kildeAf: uforanderlig === false og kvalitet sat). En importeret citations citat_tekst er bogens ordlyd, og
+// #388's scriptbundne rettelser (kvalitet NULL) gentager hele kildeangivelsen i citat_tekst — noten bliver tom (valg A).
 function retKildeStart(o: Oplysning): KildeValg {
   const bundet = o.kilder.find((k) => k.sourceId != null);
   if (bundet) {
-    const egen = o.uforanderlig === false;
+    const egen = o.uforanderlig === false && bundet.kvalitet != null;
     return { ...TOM_KILDE, sourceId: bundet.sourceId, sideTrykt: bundet.sideTrykt ?? '', note: egen ? bundet.citatTekst ?? '' : '' };
   }
   return { ...TOM_KILDE, note: o.kilder[0]?.citatTekst ?? '' };

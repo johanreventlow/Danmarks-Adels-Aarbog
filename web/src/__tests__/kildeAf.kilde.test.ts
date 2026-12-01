@@ -31,11 +31,18 @@ describe('kildeAf — bundet kilde (#389)', () => {
     expect(kildeAf(opl([{ ...daa, kvalitet: 'primær', citatTekst: tekst }]))).toBe('DAA 1939, s. 55');
   });
 
-  // #388's scriptbundne rettelser har citation med kilde, men kvalitet NULL; påstanden er redaktørens egen.
-  // Læselaget (redaktionRead) gør NULL til undefined, så Oplysning-typen kender kun undefined.
-  test('redaktørens egen bundne citation uden kvalitet viser noten, men er ikke en vurdering', () => {
-    expect(kildeAf(opl([{ ...daa, kvalitet: undefined, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
-    expect(kildeAf(opl([{ ...daa, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
+  // #388's 22 scriptbundne rettelser i prod: redaktørens egen påstand, bundet til DAA 1939, kvalitet NULL og en citat_tekst,
+  // der gentager hele kildeangivelsen. Noten kræver kvalitet (valg A 1/12), ellers stod kilden dobbelt. Læselaget
+  // (redaktionRead) gør NULL til undefined, så Oplysning-typen kender kun undefined.
+  test('#388-formen: bundet citation uden kvalitet viser ingen note og er ikke en vurdering', () => {
+    const gentaget = 'Dansk Adels Aarbog – DAA 1939, s. 53, nr. 2';
+    expect(kildeAf(opl([{ ...daa, sideTrykt: '53', kvalitet: undefined, citatTekst: gentaget }], false))).toBe('DAA 1939, s. 53');
+    expect(kildeAf(opl([{ ...daa, sideTrykt: '53', citatTekst: gentaget }], false))).toBe('DAA 1939, s. 53');
+  });
+
+  test('note kræver redaktørens egen påstand OG kvalitet', () => {
+    expect(kildeAf(opl([{ ...daa, kvalitet: 'sekundær', citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5 (vurdering)');
+    expect(kildeAf(opl([{ ...daa, kvalitet: 'primær', citatTekst: 'nr. 5' }], true))).toBe('DAA 1939, s. 55');
   });
 
   test('fritekst-kilde uændret', () => {

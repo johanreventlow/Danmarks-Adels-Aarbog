@@ -339,14 +339,16 @@ describe('Redaktion — »Ret« forudfylder kilden', () => {
     expect((within(g).getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
   });
 
-  // #388's scriptbundne rettelser: redaktørens egen påstand med en bundet citation, men kvalitet NULL
-  // (læselaget gør NULL til undefined).
-  test('noten forudfyldes fra redaktørens egen bundne citation uden kvalitet', async () => {
-    medFoedt(oplysning({ uforanderlig: false,
-      kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '55', citatTekst: 'nr. 7', kvalitet: undefined }] }));
+  // #388's 22 scriptbundne rettelser i prod: redaktørens egen påstand, bundet til DAA 1939, kvalitet NULL (læselaget gør
+  // NULL til undefined) og en citat_tekst, der gentager hele kildeangivelsen. »Ret« forudfylder bog og side, men noten
+  // forbliver tom (valg A 1/12) — ellers blev den lange kildestreng gemt igen som note.
+  test('#388-formen: kvalitet NULL og gentaget kildeangivelse giver tom note', async () => {
+    medFoedt(oplysning({ uforanderlig: false, kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '53',
+      citatTekst: 'Dansk Adels Aarbog – DAA 1939, s. 53, nr. 2', kvalitet: undefined }] }));
     const g = await aabn(ret);
     expect(bog(g).value).toBe(String(BOG));
-    expect(note(g).value).toBe('nr. 7');
+    expect(side(g).value).toBe('53');
+    expect(note(g).value).toBe('');
   });
 
   test('kildelisten kunne ikke hentes: den forudfyldte bog vises som »Kilde #id«, og feltet siger det', async () => {
