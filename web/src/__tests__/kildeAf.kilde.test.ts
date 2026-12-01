@@ -32,8 +32,9 @@ describe('kildeAf — bundet kilde (#389)', () => {
   });
 
   // #388's scriptbundne rettelser har citation med kilde, men kvalitet NULL; påstanden er redaktørens egen.
+  // Læselaget (redaktionRead) gør NULL til undefined, så Oplysning-typen kender kun undefined.
   test('redaktørens egen bundne citation uden kvalitet viser noten, men er ikke en vurdering', () => {
-    expect(kildeAf(opl([{ ...daa, kvalitet: null, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
+    expect(kildeAf(opl([{ ...daa, kvalitet: undefined, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
     expect(kildeAf(opl([{ ...daa, citatTekst: 'nr. 5' }], false))).toBe('DAA 1939, s. 55 · nr. 5');
   });
 

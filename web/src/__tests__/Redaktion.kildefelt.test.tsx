@@ -339,10 +339,11 @@ describe('Redaktion — »Ret« forudfylder kilden', () => {
     expect((within(g).getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
   });
 
-  // #388's scriptbundne rettelser: redaktørens egen påstand med en bundet citation, men kvalitet NULL.
+  // #388's scriptbundne rettelser: redaktørens egen påstand med en bundet citation, men kvalitet NULL
+  // (læselaget gør NULL til undefined).
   test('noten forudfyldes fra redaktørens egen bundne citation uden kvalitet', async () => {
     medFoedt(oplysning({ uforanderlig: false,
-      kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '55', citatTekst: 'nr. 7', kvalitet: null }] }));
+      kilder: [{ sourceId: BOG, sourceUdgave: 'DAA 1939', sideTrykt: '55', citatTekst: 'nr. 7', kvalitet: undefined }] }));
     const g = await aabn(ret);
     expect(bog(g).value).toBe(String(BOG));
     expect(note(g).value).toBe('nr. 7');
