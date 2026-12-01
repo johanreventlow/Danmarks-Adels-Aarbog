@@ -13,6 +13,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   derfor altid bogens (NULL `uforanderlig` tæller som importeret).
 - **Læsesiden:** `erEgen`/`udgaveForRaekker` (core) tæller kun `udgavens_ord`-rækker som udgavens egen tekst. »Min vurdering«
   vises under »Andre udsagn«.
+- **Ordlyden (projektejeren 1/12):** læseren (web og mobil) ser en vurdering som **»jf. <udgave ?? titel>, s. <side>«**, fx
+  »jf. DAA 1939, s. 55« — bogen understøtter værdien, men citeres ikke — med et **ⓘ**, der forklarer: »Redaktionens
+  vurdering med henvisning til bogen — bogen siger ikke dette ordret.« Det gælder alle rækker med `udgavens_ord` falsk,
+  også en bundet ikke-DAA-kilde. Core's `factSource` sætter `vurdering: true` og etiketten; UI'erne parser ikke teksten.
+  Web: en `<button>` med tilgængeligt navn, der viser forklaringen ved mus-hover, tastaturfokus og klik/tryk. Mobil: et
+  Pressable-ⓘ, der viser og skjuler forklaringen inline. **Redaktion** viser fortsat »(vurdering)« (`kildeAf`) — det er
+  redaktørens egen flade.
 - **Noten** er offentlig, men vises kun i Redaktion (valg 1A). »Bogens ord / min vurdering« skal vælges eksplicit, uden
   standard (valg 2B). Kun fremad: de gamle fritekst-citater kobles senere.
 - **OCR-rettelse** rammer kun importerede påstande (`uforanderlig IS NOT FALSE`). Adfærdsændring: står en bundet

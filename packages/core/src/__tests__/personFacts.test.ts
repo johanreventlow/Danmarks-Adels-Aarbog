@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPersonFacts, datoErDobbelt, datoVisesIForvejen, factSource, factValue, FAKTA_UDELADT, type PublicPersonFactRow } from '../personFacts';
+import { buildPersonFacts, datoErDobbelt, datoVisesIForvejen, factSource, factValue, FAKTA_UDELADT, VURDERING_FORKLARING, type PublicPersonFactRow } from '../personFacts';
 
 let next = 1;
 const row = (o: Partial<PublicPersonFactRow> = {}): PublicPersonFactRow => {
@@ -191,16 +191,37 @@ describe('buildPersonFacts', () => {
     expect(factSource(row({ source_label: 'Kirkebog, side B' })).label).toBe('Kirkebog, side B');
   });
 
-  // #389 (review I4): redaktionens »min vurdering« med henvisning til bogen er ikke bogens ord; læseren må ikke kunne
-  // læse etiketten som »bogen siger«.
-  it('kildeetiketten markerer redaktionens vurdering (udgavens_ord falsk) og kun den', () => {
+  // #389 (review I4; projektejeren 1/12): redaktionens »min vurdering« med henvisning til bogen er ikke bogens ord. Læseren
+  // ser »jf. …« og et ⓘ (UI'erne læser `vurdering`, ikke etiketten); bogens ord og manglende felt er uændrede.
+  it('kilden markerer redaktionens vurdering (udgavens_ord falsk) som »jf. …« med vurdering-flag, og kun den', () => {
     const r = (udgavens_ord?: boolean | null) => row({ source_label: 'DAA 1939', side: '55', udgavens_ord });
-    expect(factSource(r(true)).label).toBe('DAA 1939, s. 55');
+    expect(factSource(r(true))).toEqual({ kind: 'import', label: 'DAA 1939, s. 55', recordRef: null });
+    expect(factSource(r(true))).not.toHaveProperty('vurdering');
+    expect(factSource(r(undefined))).not.toHaveProperty('vurdering');
     expect(factSource(r(undefined)).label).toBe('DAA 1939, s. 55');
+    expect(factSource(r(null))).not.toHaveProperty('vurdering');
     expect(factSource(r(null)).label).toBe('DAA 1939, s. 55');
-    expect(factSource(r(false))).toEqual({ kind: 'import', label: 'DAA 1939, s. 55 (vurdering)', recordRef: null });
-    expect(factSource(row({ record_ref: 'r', record_label: 'I-32', citation_label: 'DAA 1939 side 7', udgavens_ord: false })).label)
-      .toBe('DAA 1939, s. 7 · I-32 (vurdering)');
-    expect(factSource(row({ source_label: null, udgavens_ord: false })).label).toBe('Kilde ikke registreret');
+    expect(factSource(r(false))).toEqual({ kind: 'import', label: 'jf. DAA 1939, s. 55', recordRef: null, vurdering: true });
+    // titel, når udgaven mangler (source_label = udgave ?? titel); en bundet ikke-DAA-kilde er også en vurdering
+    expect(factSource(row({ source_label: 'Slægtsbog', side: '7', udgavens_ord: false })).label).toBe('jf. Slægtsbog, s. 7');
+  });
+
+  it('bundet kilde: »jf. …« med posten, recordRef bevares', () => {
+    const bundet = (udgavens_ord?: boolean) =>
+      row({ record_ref: 'r', record_label: 'I-32', citation_label: 'DAA 1939 side 7', udgavens_ord });
+    expect(factSource(bundet(false))).toEqual({ kind: 'bundet', label: 'jf. DAA 1939, s. 7 · I-32', recordRef: 'r', vurdering: true });
+    expect(factSource(bundet(true))).toEqual({ kind: 'bundet', label: 'DAA 1939, s. 7 · I-32', recordRef: 'r' });
+    expect(factSource(bundet())).not.toHaveProperty('vurdering');
+  });
+
+  it('»Kilde ikke registreret« er aldrig en vurdering', () => {
+    for (const udgavens_ord of [false, true, null, undefined]) {
+      expect(factSource(row({ source_label: null, udgavens_ord }))).toEqual({ kind: 'ingen', label: 'Kilde ikke registreret', recordRef: null });
+      expect(factSource(row({ source_label: null, udgavens_ord }))).not.toHaveProperty('vurdering');
+    }
+  });
+
+  it('forklaringsteksten er fælles for web og mobil', () => {
+    expect(VURDERING_FORKLARING).toBe('Redaktionens vurdering med henvisning til bogen — bogen siger ikke dette ordret.');
   });
 });
