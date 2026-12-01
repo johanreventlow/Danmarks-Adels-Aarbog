@@ -84,6 +84,47 @@ test('fejl vises som alert, advarsel som tekst, dryRun med sin tekst', () => {
   expect(screen.getByText('Siden er ikke kontrolleret i prøvetilstand')).toBeTruthy();
 });
 
+test('to forekomster: hver label peger på sit eget felt, og radiogrupperne er adskilte', () => {
+  render(<>
+    <div data-testid="a"><KildeFelt sources={kilder} vaerdi={{ ...TOM_KILDE, sourceId: 2 }} onChange={vi.fn()} /></div>
+    <div data-testid="b"><KildeFelt sources={kilder} vaerdi={{ ...TOM_KILDE, sourceId: 2 }} onChange={vi.fn()} /></div>
+  </>);
+  for (const id of ['a', 'b']) {
+    const rod = screen.getByTestId(id);
+    for (const tekst of ['Kilde', 'Trykt side', 'Note (offentlig — ingen interne bemærkninger)']) {
+      const label = Array.from(rod.querySelectorAll('label')).find((l) => l.textContent === tekst)!;
+      const felt = (label as HTMLLabelElement).control;
+      expect(felt).not.toBeNull();
+      expect(rod.contains(felt)).toBe(true);
+    }
+  }
+  const navne = Array.from(document.querySelectorAll('input[type=radio]')).map((r) => (r as HTMLInputElement).name);
+  expect(new Set(navne).size).toBe(2);
+});
+
+test('radio er checked efter bogensOrd (true og false)', () => {
+  const { unmount } = render(<KildeFelt sources={kilder} vaerdi={{ ...TOM_KILDE, sourceId: 2, bogensOrd: true }} onChange={vi.fn()} />);
+  expect((screen.getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByLabelText('Min vurdering, med henvisning til bogen') as HTMLInputElement).checked).toBe(false);
+  unmount();
+  render(<KildeFelt sources={kilder} vaerdi={{ ...TOM_KILDE, sourceId: 2, bogensOrd: false }} onChange={vi.fn()} />);
+  expect((screen.getByLabelText('Bogen siger dette (rettet læsning)') as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByLabelText('Min vurdering, med henvisning til bogen') as HTMLInputElement).checked).toBe(true);
+});
+
+test('valg af »Bogen siger dette« melder bogensOrd: true', () => {
+  const onChange = vis({ vaerdi: { ...TOM_KILDE, sourceId: 2 } });
+  fireEvent.click(screen.getByLabelText('Bogen siger dette (rettet læsning)'));
+  expect(onChange).toHaveBeenCalledWith({ ...TOM_KILDE, sourceId: 2, bogensOrd: true });
+});
+
+test('kilder uden år sorteres sidst, stabilt', () => {
+  const uden = (id: number, udgave: string): SourceRow => ({ id, titel: null, udgave, slags: 'TNG', aar: null });
+  vis({ sources: [uden(5, 'U1'), { id: 6, titel: null, udgave: 'Y1900', slags: 'TNG', aar: 1900 }, uden(7, 'U2')] });
+  const tekster = Array.from((screen.getByLabelText('Kilde') as HTMLSelectElement).options).map((o) => o.text);
+  expect(tekster.slice(1)).toEqual(['Y1900', 'U1', 'U2']);
+});
+
 test('ingen alert og ingen dry-run-tekst som standard', () => {
   vis();
   expect(screen.queryByRole('alert')).toBeNull();

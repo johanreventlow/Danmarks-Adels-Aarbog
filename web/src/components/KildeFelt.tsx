@@ -1,7 +1,7 @@
 // #389: fælles kildefelt til Redaktions oplysningsformularer — bog, trykt side, »bogens ord / min vurdering« og note.
 // Ren komponent: kilderne kommer udefra (fetchSources), og intet gemmes her. Ingen forvalgt bog, og intet forvalg af
 // bogens ord / min vurdering — en DAA-udgave kan ikke gemmes, før redaktøren har valgt (kildeValgKlar).
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { T } from '../theme';
 import type { SourceRow } from '../data/redaktionRead';
 
@@ -22,14 +22,18 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }:
   sources: SourceRow[]; vaerdi: KildeValg; onChange: (v: KildeValg) => void;
   fejl?: string | null; advarsel?: string | null; dryRun?: boolean;
 }) {
+  const uid = useId(); // unikke id'er og radionavn pr. forekomst (komponenten bruges i flere formularer)
   const harBog = vaerdi.sourceId != null;
   const daa = erDaaUdgave(sources, vaerdi.sourceId);
   // fetchSources leverer nyeste først; sorteringen her gør komponenten uafhængig af kaldeordenen (stabil sortering).
-  const sorteret = [...sources].sort((a, b) => (b.aar ?? -Infinity) - (a.aar ?? -Infinity));
+  const sorteret = [...sources].sort((a, b) => {
+    if (a.aar == null || b.aar == null) return a.aar == null && b.aar == null ? 0 : a.aar == null ? 1 : -1;
+    return b.aar - a.aar;
+  });
   const navn = (s: SourceRow) => s.udgave ?? s.titel ?? `Kilde #${s.id}`;
   const radio = (v: boolean, tekst: string) => (
     <label style={{ fontSize: 13, color: T.ink, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <input type="radio" name="kilde-bogens-ord" checked={vaerdi.bogensOrd === v}
+      <input type="radio" name={`${uid}-bogens-ord`} checked={vaerdi.bogensOrd === v}
         onChange={() => onChange({ ...vaerdi, bogensOrd: v })} />
       {tekst}
     </label>
@@ -38,16 +42,16 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }:
     <div style={{ marginTop: 7 }}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div style={{ flex: '1 1 200px' }}>
-          <label htmlFor="kildefelt-bog" style={lbl}>Kilde</label>
-          <select id="kildefelt-bog" value={vaerdi.sourceId ?? ''} style={{ ...inp, width: '100%' }}
+          <label htmlFor={`${uid}-bog`} style={lbl}>Kilde</label>
+          <select id={`${uid}-bog`} value={vaerdi.sourceId ?? ''} style={{ ...inp, width: '100%' }}
             onChange={(e) => onChange({ ...vaerdi, sourceId: e.target.value ? Number(e.target.value) : null, bogensOrd: null })}>
             <option value="">Vælg bog …</option>
             {sorteret.map((s) => <option key={s.id} value={s.id}>{navn(s)}</option>)}
           </select>
         </div>
         <div style={{ flex: '0 1 110px' }}>
-          <label htmlFor="kildefelt-side" style={lbl}>Trykt side</label>
-          <input id="kildefelt-side" value={vaerdi.sideTrykt} disabled={!harBog} placeholder="fx 55"
+          <label htmlFor={`${uid}-side`} style={lbl}>Trykt side</label>
+          <input id={`${uid}-side`} value={vaerdi.sideTrykt} disabled={!harBog} placeholder="fx 55"
             onChange={(e) => onChange({ ...vaerdi, sideTrykt: e.target.value })}
             style={{ ...inp, width: '100%', opacity: harBog ? 1 : 0.55 }} />
         </div>
@@ -60,8 +64,8 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun }:
         </fieldset>
       )}
       <div style={{ marginTop: 8 }}>
-        <label htmlFor="kildefelt-note" style={lbl}>Note (offentlig — ingen interne bemærkninger)</label>
-        <input id="kildefelt-note" value={vaerdi.note} placeholder="fx »nr. 5«"
+        <label htmlFor={`${uid}-note`} style={lbl}>Note (offentlig — ingen interne bemærkninger)</label>
+        <input id={`${uid}-note`} value={vaerdi.note} placeholder="fx »nr. 5«"
           onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} style={{ ...inp, width: '100%' }} />
       </div>
       {advarsel && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>{advarsel}</div>}
