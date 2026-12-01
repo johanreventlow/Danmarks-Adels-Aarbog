@@ -76,18 +76,23 @@ til DAA 1939 med script). Det er forkert for en redaktør, der er uenig med boge
 - Bogens ord (rettet læsning) → `'primær'`, som importens citationer.
 - Min vurdering med henvisning til bogen → `'sekundær'`.
 - En bundet kilde, der ikke er en `DAA-udgave` (fx TNG-dumpet), → `'sekundær'`; valget vises ikke.
-- **Regel i læseren:** en citation tæller som udgavens egen, når den peger på udgaven **og** `kvalitet` ikke er
-  `'sekundær'`. Målt i prod 1/12: alle 8.652 importerede udgave-citationer er `'primær'`, #388's 22 bundne
+- **Regel (i databasen):** en citation tæller som udgavens egen, når den peger på udgaven **og** påstanden er
+  importeret (`uforanderlig`) **eller** `kvalitet` ikke er `'sekundær'`. En importeret påstand tæller altså altid som
+  bogens, uanset `kvalitet`: et senere script, der sætter `'sekundær'` på bogens egne citationer af en anden grund
+  (feltet stammer fra TNG's kildekvalitet), kan ikke få bogens tekst til at forsvinde fra udgavevisningen. Kun en
+  redaktionel påstand markeret »min vurdering« falder fra. *(Skærpet 1/12 efter et sidefund.)* Målt i prod 1/12: alle 8.652 importerede udgave-citationer er `'primær'`, #388's 22 bundne
   1939-rettelser har NULL (og forbliver udgavens egne, som tilsigtet), og den eneste `'sekundær'` på en udgave hører
   til en relation, ikke et faktum. Reglen ændrer altså intet i nuværende data.
 - Samme regel i `udgaveForRaekker` (`editionFacts.ts:136-142`), der placerer en person uden ekstern nøgle i den udgave,
   dens citationer peger på. Ellers kunne én »min vurdering«-binding flytte en redaktøroprettet person mellem
   udgavevisningerne. En »bogens ord«-binding flytter den bevidst: redaktøren har sagt, at bogen nævner det.
 
-**Læserens opslag:** `public_person_facts` får kolonnen `kvalitet` (citationens). Signaturen (RETURNS TABLE) ændres, så
-funktionen droppes og genskabes med samme grants og samme input-loft; ingen ny offentlig funktion. Referencefixturen
-(`tests/sql/fixtures/public_person_facts_reference.sql`) og web/mobils rækketype (`PublicPersonFactRow`) får feltet.
-Kolonnen er ikke ny information: `citation.kvalitet` kan allerede læses af anon (`db-rls.sql:579-583`).
+**Læserens opslag:** `public_person_facts` får kolonnen `udgavens_ord boolean` = `a.uforanderlig OR c.kvalitet IS
+DISTINCT FROM 'sekundær'` (pr. påstand og citation), så reglen står ét sted, i databasen, og klienterne kun læser
+flaget. Signaturen (RETURNS TABLE) ændres, så funktionen droppes og genskabes med samme grants og samme input-loft;
+ingen ny offentlig funktion. Referencefixturen (`tests/sql/fixtures/public_person_facts_reference.sql`) og
+web/mobils rækketype (`PublicPersonFactRow`) får feltet. Flaget er ikke ny information: `citation.kvalitet` og
+`assertion.uforanderlig` kan allerede læses af anon (`db-rls.sql:570-583`).
 
 ## Design
 
@@ -150,7 +155,7 @@ importen. Testes parvist med en bundet redaktørrettelse.
 
 **Prod:** én navngivet blok sidst i `db-migrations.sql` (hjælpere, DROP + CREATE af de fire writers og
 `public_person_facts`, OCR-betingelsen, ACL), deployet **før** web-merge. Gammel web sender kun `p_kilde_fritekst` og
-læser `public_person_facts` uden at bruge `kvalitet`, så rækkefølgen DDL → merge er sikker uden nedetid. Ingen data
+læser `public_person_facts` uden at bruge `udgavens_ord`, så rækkefølgen DDL → merge er sikker uden nedetid. Ingen data
 ændres. `public_person_facts` er læserens hovedopslag med anon-loft på 3 s: blokken måles før/efter som i #546.
 
 ### Web (Redaktion)
@@ -211,7 +216,8 @@ Kilde  [ DAA 1939 ▾ ]  s. [ 55 ]
   (uændret adfærd) og med afvist side; `red_edit_oplysning` på en relationspåstand med kilde (afvist); »Fortryd«
   fjerner citation og påstand.
 - SQL: OCR — de tre steder fejler lukket, når den valgte påstand er en bundet redaktørrettelse, og er enige.
-- SQL: `public_person_facts` returnerer `kvalitet`; referencefixturen opdateret; input-loftet uændret.
+- SQL: `public_person_facts` returnerer `udgavens_ord` (importeret med `'sekundær'` → sand; redaktionel
+  `'sekundær'` → falsk; NULL/`'primær'` → sand); referencefixturen opdateret; input-loftet uændret.
 - Opgraderingstest fra prods commit: præcis én overload pr. navn efter kørsel 1 og 2, de nye har samme ACL, gamle
   navngivne og positionelle kald virker, `$public_red_revoke$` grøn.
 - Kerne: `erEgen`/`udgaveForRaekker`/`buildParentsUnknown` med de nye regler.
@@ -231,4 +237,4 @@ Kilde  [ DAA 1939 ▾ ]  s. [ 55 ]
 - Komponentens præcise udseende inden for Redaktions eksisterende stil.
 - Navngivning af blokken og fejlbeskedernes ordlyd, inden for reglerne ovenfor.
 - Om `KildeFelt` husker sidste valgte bog i sessionen (bekvemmelighed; aldrig valget »bogens ord / min vurdering«).
-- En linje i `docs/decisions.md` om reglen »bogens ord / min vurdering« (`kvalitet`) og læserens `erEgen`.
+- En linje i `docs/decisions.md` om reglen »bogens ord / min vurdering« (`kvalitet` + `uforanderlig` → `udgavens_ord`) og læserens `erEgen`.
