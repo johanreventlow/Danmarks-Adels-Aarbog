@@ -8,7 +8,7 @@ punkt 7(a) »runde-inventar«). Kun læsning: kode i worktree `docs-7b-ny-slaegt
 
 - **[K]** verificeret i koden med `sed`/`grep` på den citerede linje (kodestier relative til worktree-roden, `X/` =
   `.claude/skills/daa-extract/`; de gitignorerede `work/…` og `work_2018_saerudgave/…` ligger under hoved-repoets rod
-  `/Users/johanreventlow/TypeScript/danmarksadelsaarbog/`, ikke i worktree'et). `§N` = afsnit i
+  (ikke i worktree'et). `§N` = afsnit i
   `docs/database-current-state.md`.
 - **[DB]** verificeret med en læse-forespørgsel mod prod 2026-12-01.
 - **[PDF]** målt på særudgavens PDF (`pdftotext`, kun sidehoveder/antal).

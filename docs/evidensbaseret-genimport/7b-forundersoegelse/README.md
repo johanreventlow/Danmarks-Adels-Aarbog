@@ -1,10 +1,13 @@
 # Trin 7b — forundersøgelse: første nye slægt (von Walstorp og von Muggele)
 
-**Dato:** 2026-12-01 · **Grundlag:** decisions 2026-12-01 pkt. 7(a) · **Art:** læse-kun måling; intet er skrevet i
-prod. Prod er kun læst med SELECT. Ingen tekst om levende personer er sendt til en model; alle 66+ personer i s. 370-384
-er døde (senest † 1671).
+**Dato:** 2026-12-01 · **Grundlag:** decisions 2026-12-01 pkt. 6(a) · **Art:** læse-kun måling; intet er skrevet i
+prod. Prod er kun læst med SELECT. Ingen tekst om levende personer er sendt til en model; alle 73 personer i de 68
+poster på s. 370-384 er døde (senest † 1671).
 
-Dette dokument samler fem målinger. Detaljer med fil:linje og bevisniveau står i bilagene:
+Dette dokument samler fem målinger. Detaljer med fil:linje og bevisniveau står i bilagene. Bilagene er
+underagenters rapporter, gengivet som de blev afleveret; hvor de er uenige, gælder dette dokument. **Bilag A's
+»ingen tør kørsel af `segment.py`« er overhalet af bilag C**, som har lavet kørslen. Den tørre kørsels mellemfiler
+lå kun i sessionens midlertidige mappe og er ikke bevaret; spec'ens første måling gentager den med et script i repoet.
 
 | Bilag | Indhold |
 |---|---|
@@ -116,10 +119,12 @@ gøres slægtsbevidst.
   - **Forside, register og startkæde** blander slægterne.
   - **`model.slaegtsnavn`** vælger laveste rod-id, altså altid Reventlow.
 - **Slægtskabssøgning:** Den er slægtsuafhængig. Uden fælles stamfar svarer den »Aarbogen viser ingen forbindelse«.
-  En *formodet* fælles oprindelse kan i dag hverken modelleres eller vises.
-- **Placement-ceremonien:** `placement_ceremoni.sql:201-205` (`PLC_PRE_FASE`) og `:285-287` (`PLC_PRE_SCHEME`, præcis
-  ét stamtavleskema pr. kilde) afviser to nye slægter i kilde 1. Den skal gøres slægtsbevidst, og det må ikke ændre
-  Reventlows resultat.
+  En fælles oprindelse uden kendt stamrække kan i dag hverken modelleres eller vises.
+- **Placement-ceremonien:** `placement_ceremoni.sql` er et engangsscript pr. kilde (trin 6d-1). Det kræver, at kilden
+  ikke har placements i forvejen (`:201-205`, `PLC_PRE_FASE`), og at kilden har præcis ét stamtavleskema (`:285-287`,
+  `PLC_PRE_SCHEME`). Reventlows data i prod berøres ikke, men scriptet kan ikke genbruges som det er på kilde 1 med
+  to nye slægter. Placementen af de nye records skal have en slægtsbevidst vej, der lader kilde 1's eksisterende
+  placements stå.
 
 ### 2.5 Pris (ny-udgave-erfaringer)
 
@@ -156,17 +161,24 @@ gøres slægtsbevidst.
 **Spec'ens første skridt (bilag B's anbefaling):** fastlæg forløbet persona → identitet → oprettelse og
 fortrydelsesmodellen først. De to afgør formen på resten.
 
+**Hovedsessionens valg (kan rettes):** Walstorp/Muggele-siderne kommer ind som en ny rendition (r2) af kilde 1.
+Projektet har reglen »hver trykt udgave er én `source`« (CLAUDE.md, faldgruber), og siderne står i samme trykte bog.
+
+**Hvad den samlede vej ikke afprøver her:** levende personer, samtykke og præsenslister (`/daa-presens`). Walstorp og
+Muggele er uddøde, så en fremtidig slægt med nulevende medlemmer kræver et særskilt bevis for de dele (bilag A §7).
+
 ## 4. Åbne spørgsmål til projektejeren
 
 Kun spørgsmål, hvis svar ændrer, hvad der bygges. Resten afgøres i spec'en.
 
-1. **Beslutningspostens tre foreslåede punkter** (decisions 2026-12-01 pkt. 2, 4 og 8) skal bekræftes eller rettes:
-   - to selvstændige slægter
-   - Walstorp/Muggele før 1939's `[NY]`
-   - ingen parallelle DB-spor under implementeringen
+1. **Beslutningspostens tre forslag** (decisions 2026-12-01, »Foreslået, afventer projektejeren«) skal bekræftes eller
+   rettes:
+   - F1: to selvstændige slægter
+   - F2: Walstorp/Muggele før 1939's `[NY]`
+   - F3: ingen parallelle DB-spor under implementeringen
 2. **Omfang af første leverance:** fuld paritet med Reventlow (alle kategorier i §2.2, inkl. embeder, dekorationer og
    godser) i ét forløb, eller først rygraden (personer, navne, datoer, familier, linjer, narrativ) og derefter
    resten som trin i samme vej?
-3. **Fælles oprindelse:** skal læseren kunne se den formodede fælles agnatiske oprindelse med Reventlow? Hvis ja,
-   hvor, og hvor tydeligt (fx en note på slægtens side, eller i »er vi i familie?«)?
-4. **Kildevej:** ny rendition r2 på kilde 1 (anbefalet), eller egen kilde for Walstorp/Muggele-delen?
+3. **Fælles oprindelse:** bogen fastslår, at de tre slægter har fælles agnatisk oprindelse og samme våben, men at
+   stamrækken ikke kan opstilles (s. 21-22). Skal læseren kunne se forbindelsen? Hvis ja, hvor, og hvor tydeligt (fx
+   en note på slægtens side, eller i »er vi i familie?«)?

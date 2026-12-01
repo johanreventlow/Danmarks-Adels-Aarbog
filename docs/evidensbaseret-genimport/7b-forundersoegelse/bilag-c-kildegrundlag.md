@@ -1,6 +1,6 @@
 # Trin 7b: kildegrundlag for von Walstorp (VI, VII) og von Muggele (VIII)
 
-Læse-kun forundersøgelse. Intet er skrevet i repoet, i `work*` eller i databasen (kun SELECT mod prod). Alle mellemfiler ligger i denne mappe (scratchpad). Kode er læst fra worktree'en `docs-7b-ny-slaegt` (stier nedenfor er relative til den).
+Læse-kun forundersøgelse. Intet er skrevet i repoet, i `work*` eller i databasen (kun SELECT mod prod). Mellemfilerne lå i sessionens midlertidige mappe og er ikke bevaret (se README). Kode er læst fra worktree'en `docs-7b-ny-slaegt` (stier nedenfor er relative til den).
 
 Kort fortalt: s. 370-384 kan komme ind uden at røre de 591 hash-pinnede 2018-20-poster, hvis de får **deres egen rendition-nøgle** og **egne profiler**. Den nuværende segmentering klarer posttællingen (68 nummererede poster), men ikke linje-kontekst, 5 unummererede personer eller billedtekster. Alle 12 krydshenvisninger til Reventlow-personer findes i prod. Ingen Walstorp-/Muggele-personer findes i prod i forvejen.
 
@@ -225,6 +225,6 @@ De trykte noter står pr. postnummer. Noterne dækker ikke alle poster (fx for V
 6. **Gods-rækker** (≈ 15 manglende) og **ingifte slægter** er downstream, ikke kilde.
 7. Alle personer er døde (senest 1671); teksten er publiceret. Ingen levende-lækage-problem (invariant 8) i s. 370-384.
 
-## Filer i scratchpad
+## Mellemfiler (ikke bevaret; lå i sessionens midlertidige mappe)
 - `raw_370_384.txt` (udtræk), `posts_370_384.json` (default-segment), `posts_v2.json` (v2-segment), `segment_*_stderr.txt`
 - `analyse.py`, `stats2.py`, `heads.py`, `xref.py`/`xrefs.json`, `revxref.py`, `spouses.py`, `pagegrep.sh`, `ctx.sh`, `heads_pages.sh` (alle læse-kun scripts)
