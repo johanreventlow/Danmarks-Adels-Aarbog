@@ -2,6 +2,38 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: et embede, der kun er belagt på datoen, vises som »nævnt som …« (#530, 2026-12-02)
+
+> Projektejeren 2/12 valgte »kvalifikator + gennemgang« og ordlyden »nævnt som … 1333«.
+
+- **Problemet:** bogens konvention »<dato> <embede>« betyder tiltrædelse. »var 1675 ritmester« og »1333 (7. aug.)
+  beseglede som landstingshører« siger kun, at personen havde embedet den dag (floruit, invariant 5). Alle 506 embeder i
+  prod har perioden kun som tekst (`periode_raw`, `date_raw`). Udtrækket tog ikke ordene »var« og »beseglede som« med,
+  så læseren ikke kan skelne de to.
+- **Data:** den eksisterende kvalifikator `floruit` bruges, så der kommer intet nyt vokabular. Pr. embede, som
+  projektejeren har markeret i afgørelsesarket, lægges en ny påstand med `date_qualifier = 'floruit'` og uændret
+  `date_raw`. Citationen kopieres, konklusionen flyttes, og den gamle påstand bevares (invariant 1). Visningsfeltet
+  `relation.period_type = 'floruit'` sættes i samme hug, som `red_ret_ejerforhold` opdaterer rolle og periode.
+  Det sker i én dataceremoni (`docs/runbooks/2026-12-02-embede-naevnt-som-530.sql`, ét ændringssæt, fortrydes med
+  `red_fortryd_change_set`). Der er ingen ny writer og ingen DDL. Arket omfatter 67 rækker af 452 embeder med periode
+  (kun afdøde og ikke-private): »var/nævnes« foran datoen, »beseglede/som …« efter den, eller perioden står ikke ordret
+  i teksten. Kandidaterne er fundet af en grov ordregel, og hver række er afgjort af projektejeren. Udfaldet er 27
+  »nævnt som«, 38 tiltrædelse og 2 »andet«. Seks svar blev rettet efter en gennemgang mod bogens ordlyd med
+  projektejerens ja: »var 1320«, »var mellem 1477 og 1482« og »var efter 1559« blev »nævnt som«; »s.å. (23. juni)
+  virkelig fændrik«, »s.å.- kansler« og »fik 1513 … kanonikat« blev tiltrædelse. Begge svar-sha'er står i runbookens
+  målblok. Den ene »andet« (relation 389, gehejmeråd) er en udtræksfejl i selve perioden: bogen siger
+  »1628 (14. juni)-1632«, data siger »1632-«. Den rettes med »Ret« og ikke her.
+- **Visning:** én regel i `@daa/core` (`embedeEtiket`), brugt af web og mobil: `period_type = 'floruit'` giver
+  »nævnt som <embede>« ved datoen. Anon har allerede select på `relation.period_type` (målt i prod), så der kommer ingen
+  ny anon-flade.
+- **Scope:** en redaktionel rettelse af eksisterende data som #388's navnerettelser, ikke en ny import-fortolkning.
+  Den hører derfor ikke under genimportprogrammets aktive mål (7b). Udtræksreglen »var/nævnes/beseglede som <embede>
+  <dato> = belæg, ikke periode« er noteret som krav til næste udgaves import i #424.
+- **Kendt rest:** retter en redaktør senere sådan et embede med »Ret« (`red_edit_oplysning` på relationen), bliver
+  `period_type` stående, og den nye påstand får ikke `floruit`. Med én redaktør og 1-2 dusin rækker er det en
+  driftsregel: tjek visningen efter en rettelse. En writer, der holder `period_type` i takt med den valgte påstand,
+  tages, når redaktionen får en egen embedsformular.
+
 ## BESLUTTET: sidebilleder fra DAA 1948, Bardenfleth-stamtavlen, må læses af en model (OCR-øvelse, 2026-12-02)
 
 > En øvelse i OCR-kvalitet: de fleste kommende udgaver er scannede og har kun et OCR-tekstlag (her ABBYY FineReader).

@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -219,7 +219,10 @@ export type PersonEstate = { id: string; navn: string; personId: string; period:
 // facts: forældet i web — brug faktaInput/byggUdgaveFakta (bevares for planens kompatibilitet).
 export type PersonDetailData = { bio: string; bioVersions: BioSourceVersion[]; offices: PersonOffice[]; estates: PersonEstate[]; media: MediaItem[]; sources: SourceRef[]; facts: PersonFactView[]; factsError: boolean; faktaInput: UdgaveFaktaInput | null };
 
-type RawPersonRel = { subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null };
+type RawPersonRel = {
+  subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null;
+  period_type?: string | null; // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«)
+};
 
 // Proveniens for personer UDEN bog-nummer (de 627 ægtefæller): fact → assertion → citation →
 // source. Tre flade opslag, fordi assertion.target_id er polymorf og derfor uden FK at neste på.
@@ -359,7 +362,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         : supabase.from('narrative').select('id,subjekt_id,tekst,source_id,source:source_id(slags,aar,udgave)')
           .eq('subjekt_type', 'person').in('subjekt_id', numIds)
           .eq('privat', false).order('id', { ascending: true }),
-      getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+      getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
         .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate'])),
       // Portræt/materiale: union over foldede medlems-id'er (afbildet person→media). RLS-gatet.
       fetchPersonMedia(numIds),
@@ -433,7 +436,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     // Dedup ved union over foldede medlemmer: samme embede/gods fra to medlems-poster → én.
     const offices = dedupBy(
       rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
-        label: embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))) || `#${r.objekt_id}`,
+        label: embedeEtiket(embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`,
         period: r.periode_raw ?? '',
         rolle: r.rolle ?? null,
       })),

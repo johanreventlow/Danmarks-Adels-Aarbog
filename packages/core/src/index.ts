@@ -86,6 +86,7 @@ export type { LinjeAdelsnavne } from './adelsnavn';
 export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';
+export * from './embedeEtiket';
 // 6e-projektionen (linjer, udgaver, kilder) — flyttet fra web/src/data (mobil-paritet, batch 3).
 export * from './lineage';
 export * from './linjeRaekker';

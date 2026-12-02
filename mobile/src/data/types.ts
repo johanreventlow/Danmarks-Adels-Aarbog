@@ -82,6 +82,8 @@ export type RawRelation = {
   rolle: string | null;
   periode_raw: string | null;
   kvalifikator?: { primaer?: boolean } | null;
+  // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«, embedeEtiket i @daa/core).
+  period_type?: string | null;
 };
 export type RawTextMention = {
   kilde_type: string;

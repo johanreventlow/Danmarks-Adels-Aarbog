@@ -229,6 +229,20 @@ test('buildAux: embeder bærer den rå rolle (statuslinjens hof-titler læser de
   expect(aux.officesBy['9'][0]).toMatchObject({ label: 'Hofjægermester, Hoffet', rolle: 'Hofjægermester' });
 });
 
+test('buildAux: #530 et embede med period_type floruit får »nævnt som …« foran etiketten', () => {
+  const aux = buildAux({ ...base,
+    orgs: [{ id: 4, navn: 'Hoffet', slags: 'myndighed' }] as never,
+    relations: [
+      { subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 4, rolle: 'Kammerjunker', periode_raw: '1671', period_type: 'floruit' },
+      { subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 4, rolle: 'Hofjægermester', periode_raw: '1900' },
+    ] as never,
+  });
+  expect(aux.officesBy['9'].map((o) => [o.label, o.period, o.rolle])).toEqual([
+    ['nævnt som Kammerjunker, Hoffet', '1671', 'Kammerjunker'],
+    ['Hofjægermester, Hoffet', '1900', 'Hofjægermester'],
+  ]);
+});
+
 test('buildAux: personsidens godsperiode fjerner kun de ydre parenteser, som godssiden og web (periodeTekst)', () => {
   const ejer = (gods: number, periode_raw: string) =>
     ({ subjekt_type: 'person', subjekt_id: 9, objekt_type: 'estate', objekt_id: gods, rolle: 'ejer', periode_raw });
