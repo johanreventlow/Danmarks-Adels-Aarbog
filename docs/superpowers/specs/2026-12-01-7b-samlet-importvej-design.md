@@ -287,7 +287,8 @@ L0.
   writere ændrer på importens egne rækker:
   - identitetens aktuelle række;
   - narrativbindingens status;
-  - narrativets `privat` og `published_at` (sat af publiceringstriggeren, `schema.sql:3764`);
+  - narrativets `privat` og bindingens `published_at` (`private.narrative_record_publication`, sat af dens
+    BEFORE-trigger ved publicering; `narrative` har ingen `published_at` — rettet efter L0-planens Codex-review);
   - `person.staged`, `person.levende`, `person.privat` (sat af ægtefællewriteren, `:23148`) og `person.koen` (S7);
   - `slaegt.status`.
 
