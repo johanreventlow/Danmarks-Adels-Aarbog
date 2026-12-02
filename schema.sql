@@ -24660,6 +24660,18 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.reimport_batch', ARRAY['status'], 'kontrolleret værdi'),
     ('private.reimport_batch', ARRAY['expected_counts','observed_counts'], 'tællinger pr. operation'),
     ('private.reimport_batch', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    -- 7b L0: importenheden. Importen er en kørsel (kilde + skriverprofiler + vindue), ikke en persons data; den
+    -- peger aldrig på en person (decisions 2026-12-02 pkt. 8).
+    ('private.creation_import', ARRAY['id'], 'egen nøgle'),
+    ('private.creation_import', ARRAY['import_key'], 'egen nøgle (importens navn); intet person-id'),
+    ('private.creation_import', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.creation_import', ARRAY['profiles'], 'skriverprofiler (profil-id + hash); intet person-id'),
+    ('private.creation_import', ARRAY['profiles_sha256'], 'hash'),
+    ('private.creation_import', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.creation_import', ARRAY['vindue_lukket_grund'], 'teknik: redaktørens grund til at lukke vinduet; beskriver importen, intet person-id'),
+    ('private.creation_import', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.creation_import_batch', ARRAY['batch_id'], 'egen nøgle/reference til reimport_batch (teknik)'),
+    ('private.creation_import_batch', ARRAY['import_id'], 'reference til creation_import (teknik)'),
     ('private.reimport_case_authorization', ARRAY['id','nonce'], 'egen nøgle'),
     ('private.reimport_case_authorization', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
     ('private.reimport_case_authorization', ARRAY['manifest_sha256','preview_sha256','approval_sha256','decisions_sha256','state_sha256','text_bundle_sha256'], 'hash'),
@@ -26938,3 +26950,104 @@ $haendelse_feed$;
 REVOKE ALL ON FUNCTION public.public_haendelse_feed(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_haendelse_feed(text,integer,integer) TO anon,authenticated;
 -- END review37-y3
+
+-- =====================================================================
+-- 7B L0: IMPORT-ENHED OG SKRIVELISTE
+-- Spec docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md §6.1-6.2; plan
+-- docs/superpowers/plans/2026-12-02-7b-l0-fundament.md. Sektionen står SIDST i filen, efter personsletningen og alle
+-- tabeller, den nævner, og spejles ord for ord i blokken creation-import-l0 sidst i db-migrations.sql. Senere tasks
+-- føjer deres stykker til BÅDE denne sektion og blokken (klassekatalog, fangst-trigger, finalize).
+-- =====================================================================
+
+-- ---------- L0 Task 1: import-enheden ----------
+-- En import er en enhed i databasen: private.creation_import (én række pr. import, med kilde, profilmængde og vindue) og
+-- koblingen batch -> import i private.creation_import_batch. Koblingen står i en egen tabel, ikke som kolonne på
+-- private.reimport_batch: en FK TIL reimport_batch tager kun SHARE ROW EXCLUSIVE på den, ingen læselås, og
+-- reimport_batch (og dermed red_begin_reimport/red_finalize_reimport) ændres slet ikke. En batch uden række her
+-- opfører sig som før.
+-- Profilmængden er en mængde: normaliseret form = ikke-tomt array af {profile_id, profile_sha256}, sorteret efter
+-- profile_id (COLLATE "C"), uden dubletter og uden andre nøgler. Rækkefølgen af input er derfor uden betydning, og
+-- profiles_sha256 (kanonisk json-hash af den normaliserede liste) er mængdens identitet. Normaliseringen er
+-- ÉN funktion, som både red_create_import og tabellens CHECK bruger. NULL = ugyldig.
+CREATE OR REPLACE FUNCTION private.creation_import_profiler_norm(p_profiles jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_e jsonb; v_n integer; v_out jsonb;
+BEGIN
+  IF p_profiles IS NULL OR jsonb_typeof(p_profiles)<>'array' OR jsonb_array_length(p_profiles)=0 THEN RETURN NULL; END IF;
+  FOR v_e IN SELECT value FROM jsonb_array_elements(p_profiles) LOOP
+    IF jsonb_typeof(v_e)<>'object' THEN RETURN NULL; END IF;
+    SELECT count(*) INTO v_n FROM jsonb_object_keys(v_e);
+    IF v_n<>2 OR NOT (v_e ?& ARRAY['profile_id','profile_sha256']) THEN RETURN NULL; END IF;
+    IF jsonb_typeof(v_e->'profile_id')<>'string' OR jsonb_typeof(v_e->'profile_sha256')<>'string' THEN RETURN NULL; END IF;
+    IF btrim(v_e->>'profile_id')='' OR (v_e->>'profile_sha256') !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
+  END LOOP;
+  SELECT jsonb_agg(e.value ORDER BY e.value->>'profile_id' COLLATE "C") INTO v_out FROM jsonb_array_elements(p_profiles) e;
+  IF (SELECT count(DISTINCT e.value->>'profile_id') FROM jsonb_array_elements(v_out) e)<>jsonb_array_length(v_out) THEN
+    RETURN NULL;
+  END IF;
+  RETURN v_out;
+END $$;
+
+CREATE TABLE IF NOT EXISTS private.creation_import (
+  id uuid NOT NULL DEFAULT gen_random_uuid() CONSTRAINT creation_import_pkey PRIMARY KEY,
+  import_key text NOT NULL CONSTRAINT creation_import_import_key_key UNIQUE
+    CONSTRAINT creation_import_import_key_check CHECK (btrim(import_key)<>''),
+  source_id bigint NOT NULL CONSTRAINT creation_import_source_id_fkey REFERENCES public.source(id),
+  profiles jsonb NOT NULL CONSTRAINT creation_import_profiles_check
+    CHECK (private.creation_import_profiler_norm(profiles) IS NOT DISTINCT FROM profiles),
+  profiles_sha256 text NOT NULL CONSTRAINT creation_import_profiles_sha256_check
+    CHECK (profiles_sha256=private.reimport_canonical_json_sha256(profiles)),
+  status text NOT NULL DEFAULT 'forberedt' CONSTRAINT creation_import_status_check
+    CHECK (status IN ('forberedt','delvist skrevet','skrevet','publiceret','skjult igen','fortrudt')),
+  vindue_lukket_at timestamptz,
+  vindue_lukket_grund text,
+  principal_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT creation_import_vindue_check CHECK ((vindue_lukket_at IS NULL)=(vindue_lukket_grund IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS private.creation_import_batch (
+  batch_id uuid NOT NULL CONSTRAINT creation_import_batch_pkey PRIMARY KEY
+    CONSTRAINT creation_import_batch_batch_id_fkey REFERENCES private.reimport_batch(id),
+  import_id uuid NOT NULL CONSTRAINT creation_import_batch_import_id_fkey REFERENCES private.creation_import(id),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS creation_import_batch_import_id_idx ON private.creation_import_batch(import_id);
+
+ALTER TABLE private.creation_import ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.creation_import_profiler_norm(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Opretter importen eller returnerer den eksisterende (idempotent pr. import_key). Hver profil skal findes i
+-- private.reimport_writer_profile for kilden med samme sha (IMPORT_PROFIL_UGYLDIG; tjekkes før nøglen). Samme nøgle
+-- med anden kilde eller anden profilmængde: IMPORT_NOEGLE_KONFLIKT. Aktøren er redaktøren fra
+-- require_reimport_writer_editor(). Den rækkefølge, profilerne står i, er uden betydning (se normaliseringen ovenfor).
+CREATE OR REPLACE FUNCTION public.red_create_import(p_import_key text,p_source_id bigint,p_profiles jsonb)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_actor uuid; v_norm jsonb; v_sha text; v_row private.creation_import%ROWTYPE; v_id uuid;
+BEGIN
+  v_actor:=private.require_reimport_writer_editor();
+  IF nullif(btrim(p_import_key),'') IS NULL THEN RAISE EXCEPTION 'IMPORT_NOEGLE_UGYLDIG'; END IF;
+  v_norm:=private.creation_import_profiler_norm(p_profiles);
+  IF v_norm IS NULL OR p_source_id IS NULL THEN RAISE EXCEPTION 'IMPORT_PROFIL_UGYLDIG'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_norm) e
+              WHERE NOT EXISTS (SELECT 1 FROM private.reimport_writer_profile w
+                                 WHERE w.source_id=p_source_id AND w.profile_id=e.value->>'profile_id'
+                                   AND w.profile_sha256=e.value->>'profile_sha256')) THEN
+    RAISE EXCEPTION 'IMPORT_PROFIL_UGYLDIG';
+  END IF;
+  v_sha:=private.reimport_canonical_json_sha256(v_norm);
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-creation-import:'||p_import_key,0));
+  SELECT * INTO v_row FROM private.creation_import WHERE import_key=p_import_key;
+  IF FOUND THEN
+    IF v_row.source_id=p_source_id AND v_row.profiles_sha256=v_sha THEN RETURN v_row.id; END IF;
+    RAISE EXCEPTION 'IMPORT_NOEGLE_KONFLIKT';
+  END IF;
+  INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,principal_id)
+  VALUES(p_import_key,p_source_id,v_norm,v_sha,v_actor) RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+REVOKE ALL ON FUNCTION public.red_create_import(text,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_create_import(text,bigint,jsonb) TO authenticated;

@@ -727,6 +727,7 @@ BEGIN
     'public.red_bekraeft_media_upload(bigint,bigint,text)',
     'public.red_classify_parent_card(uuid,uuid,integer,text,text,jsonb)',
     'public.red_corroborate_family_identities(uuid,text)',
+    'public.red_create_import(text,bigint,jsonb)',
     'public.red_decide_interpretation(uuid,integer,text,jsonb)',
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',
@@ -1388,6 +1389,15 @@ $narrative_contract_acl_if_complete$;
 ALTER TABLE private.reimport_writer_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_authorization ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_batch ENABLE ROW LEVEL SECURITY;
+-- 7b L0: importenheden (tabellerne oprettes i schema.sql/db-migrations.sql; er de der ikke endnu, springes over).
+DO $creation_import_acl$
+BEGIN
+  IF to_regclass('private.creation_import') IS NOT NULL AND to_regclass('private.creation_import_batch') IS NOT NULL THEN
+    ALTER TABLE private.creation_import ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_name_completion_result ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.reimport_writer_profile,private.reimport_authorization,

@@ -3095,6 +3095,7 @@ DECLARE
     'public.red_bekraeft_media_upload(bigint,bigint,text)'::regprocedure,
     'public.red_classify_parent_card(uuid,uuid,integer,text,text,jsonb)'::regprocedure,
     'public.red_corroborate_family_identities(uuid,text)'::regprocedure,
+    'public.red_create_import(text,bigint,jsonb)'::regprocedure,
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,
