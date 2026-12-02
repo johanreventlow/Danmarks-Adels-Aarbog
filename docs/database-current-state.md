@@ -534,12 +534,14 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 **Hvad:** `private.source_pdf_side` omregner redaktørens trykte side til PDF-siden i kildevælgeren. For et interval
 (fx »55-60«) brugte den kun enderne. I et gyldigt sidekort, hvis `trykt_fra` ikke stiger, kan midten ligge et andet
 sted i PDF'en, eller PDF-intervallet kan rumme andre trykte sider, og så gemtes en forkert PDF-side. Nu afvises det som
-`KILDE_SIDE_FLERTYDIG`. Prods eneste sidekort (DAA 1939) er monotont: omregningen er den samme før og efter (målt i
-opgraderingstesten for 1, 55, 55-58, 50-70, 56-60, 1-92, 64-65 og 92). Kun funktionens krop skifter; samme signatur og
-ACL (kun `postgres`), ingen data, ingen web-ændring. Web og DDL kan derfor tages i vilkårlig rækkefølge.
+`KILDE_SIDE_FLERTYDIG`. Prods eneste sidekort (DAA 1939) er strengt stigende, så ingen af de nye betingelser kan slå
+til, og omregningen er den samme før og efter for alle input (målt i opgraderingstesten for 1, 55, 55-58, 50-70,
+56-60, 1-92, 64-65 og 92). Kun funktionens krop skifter; samme signatur og ACL (kun `postgres`), ingen data, ingen
+web-ændring. Web og DDL kan derfor tages i vilkårlig rækkefølge. Verify-enheden er et deploy-fingeraftryk (den læser
+fejlteksten i kroppen); opførslen dækkes af `tests/sql/test-kildevaelger.sql` i CI.
 
 **Runbook:** blokken står sidst i `db-migrations.sql` mellem `-- BEGIN sidekort-424` og `-- END sidekort-424`
-(98 linjer, sha256 `d9428569bbcaab7a72cb4e9f2d95e01c55c634197589a19e4627ffe667b599a0` målt 2/12; mål igen på den
+(100 linjer, sha256 `8edfd08986d4bd65cbec532004a90933ab44af2e9779a8a61b2dbebebcc7cb3a` målt 2/12; mål igen på den
 merge-klare gren). Opgraderingstest fra prods SQL-base `65c97c27` (main efter #566, prod efter §70):
 `bash tests/sql/test-sidekort-424-upgrade.sh <ny-lokal-base> 65c97c27`.
 

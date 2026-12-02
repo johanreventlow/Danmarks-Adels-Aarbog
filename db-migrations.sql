@@ -53879,10 +53879,12 @@ BEGIN
       p_trykt, v_navn, v_pdf[2], v_pdf[1]
       USING ERRCODE = '22023';
   END IF;
-  -- #424: enderne alene er ikke nok. Hvert afsnit af kortet, der rører det trykte interval, skal ligge inden for
+  -- #424: enderne alene er ikke nok. Hvert afsnit i hele kortet, der rører det trykte interval, skal ligge inden for
   -- PDF-intervallet, og hvert afsnit, der rører PDF-intervallet, skal ligge inden for det trykte. Ellers ligger
-  -- nogle af de trykte sider et andet sted i PDF'en, eller PDF-intervallet rummer andre trykte sider. Huller i
-  -- kortet (fx tavler uden trykt side) er tilladt.
+  -- nogle af de trykte sider et andet sted i PDF'en, eller PDF-intervallet rummer andre trykte sider. Reglen er
+  -- mængde-lighed: huller i kortet (tavler uden trykt side) er tilladt, og det er en dublet, der ligger helt inde i
+  -- PDF-intervallet, også. En side i intervallet, der også findes i en anden paginering uden for PDF-intervallet,
+  -- afviser hele intervallet, selv om enderne er entydige; så må redaktøren skrive en entydig side.
   IF EXISTS (
     SELECT 1
       FROM jsonb_array_elements(v_kort) e

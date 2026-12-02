@@ -55,9 +55,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
     ikke en bog.
 - **Parkeret / kendte rester:** mobilskærmen kommer i #551. Et ikke-monotont sidekort, hvis interval springer trykte sider
   over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424. **Rettet 2/12 (#424):**
-  `source_pdf_side` tjekker nu hvert afsnit mellem enderne og afviser som `KILDE_SIDE_FLERTYDIG` (blok `sidekort-424`,
-  `docs/database-current-state.md` §71). Sidekortets CHECK strammes bevidst ikke til stigende `trykt_fra`: en hel
-  udgave kan have flere paginationer, der begynder forfra (1939's stamtavle starter på trykt s. 1 ved PDF 490).
+  `source_pdf_side` tjekker nu alle afsnit i kortet, der rører det trykte interval eller PDF-intervallet: de trykte
+  sider og PDF-siderne skal være den samme mængde, ellers `KILDE_SIDE_FLERTYDIG` (blok `sidekort-424`,
+  `docs/database-current-state.md` §71). Huller (tavler) og en dublet helt inde i PDF-intervallet tillades. Sidekortets
+  CHECK strammes bevidst ikke til stigende `trykt_fra`: en hel udgave kan have flere paginationer, der begynder forfra
+  (1939's stamtavle starter på trykt s. 1 ved PDF 490). Prisen: et interval, hvis midte også findes i en anden
+  paginering, afvises, selv om enderne er entydige; redaktøren skriver da en entydig side.
 
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 

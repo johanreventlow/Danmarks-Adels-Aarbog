@@ -20,7 +20,11 @@ INSERT INTO public.source(id,slags,titel,udgave,aar,sidekort) VALUES
    '[{"pdf_fra":50,"pdf_til":60,"trykt_fra":12},{"pdf_fra":100,"pdf_til":110,"trykt_fra":1},{"pdf_fra":120,"pdf_til":130,"trykt_fra":23}]'),
   -- trykte s. 1-22 er sammenhængende på PDF 100-110 og 120-130, men PDF 111-115 er trykte s. 50-54
   (-38907,'DAA-udgave','Test fremmed midte','DAA T1600',1600,
-   '[{"pdf_fra":100,"pdf_til":110,"trykt_fra":1},{"pdf_fra":111,"pdf_til":115,"trykt_fra":50},{"pdf_fra":120,"pdf_til":130,"trykt_fra":12}]');
+   '[{"pdf_fra":100,"pdf_til":110,"trykt_fra":1},{"pdf_fra":111,"pdf_til":115,"trykt_fra":50},{"pdf_fra":120,"pdf_til":130,"trykt_fra":12}]'),
+  -- ikke-monotont (trykte s. 50-59 først i PDF'en), men trykte s. 1-20 ligger i rækkefølge på PDF 100-109 og
+  -- 111-120 med en tavle (PDF 110) imellem: et interval over de to afsnit omregnes
+  (-38908,'DAA-udgave','Test krydser afsnit','DAA T1500',1500,
+   '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":50},{"pdf_fra":100,"pdf_til":109,"trykt_fra":1},{"pdf_fra":111,"pdf_til":120,"trykt_fra":11}]');
 
 -- omregning trykt -> PDF
 DO $t$
@@ -34,6 +38,7 @@ BEGIN
     -- #424: et interval inden for ét afsnit, eller over afsnit der ligger i rækkefølge, omregnes stadig
     (-38906,'5-11','104-110'),(-38906,'12-22','50-60'),(-38906,'23-25','120-122'),(-38906,'5','104'),
     (-38907,'50-54','111-115'),(-38907,'5-11','104-110'),(-38907,'12-15','120-123'),
+    (-38908,'5-15','104-115'),(-38908,'1-20','100-120'),(-38908,'50-59','10-19'),
     (-38901,'55-58','544-548'),(-38901,'50-70','539-576'),
     (-38902,'0012','12'),(-38902,'12-14','12-14'),(-38902,'12 – 014','12-14'),
     (-38901,NULL,NULL),(-38902,NULL,NULL)
@@ -57,8 +62,10 @@ BEGIN
     (-38904,'5','KILDE_SIDE_FLERTYDIG'),
     -- hver ende findes én gang, men 5 -> PDF 24 og 25 -> PDF 15: et omvendt PDF-interval gættes ikke
     (-38905,'5-25','KILDE_SIDE_FLERTYDIG'),
+    -- også omvendt: 11 -> PDF 110, 12 -> PDF 50 (den gamle regel, ikke #424's)
+    (-38906,'11-12','KILDE_SIDE_FLERTYDIG'),
     -- #424: 5 -> PDF 104 og 25 -> PDF 122 stiger, men trykte s. 12-22 ligger på PDF 50-60, uden for 104-122
-    (-38906,'5-25','KILDE_SIDE_FLERTYDIG'),(-38906,'11-12','KILDE_SIDE_FLERTYDIG'),
+    (-38906,'5-25','KILDE_SIDE_FLERTYDIG'),
     -- #424: 5-15 -> PDF 104-123 rummer PDF 111-115, som er trykte s. 50-54
     (-38907,'5-15','KILDE_SIDE_FLERTYDIG'),
     (-38901,'0','KILDE_SIDE_UGYLDIG'),(-38901,'xii','KILDE_SIDE_UGYLDIG'),(-38901,'56-55','KILDE_SIDE_UGYLDIG'),(-38901,'','KILDE_SIDE_UGYLDIG'),
