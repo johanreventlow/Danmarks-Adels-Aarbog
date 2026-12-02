@@ -16,6 +16,7 @@ SCHEMA_VERSION = "creation-import-decision-package-v1"
 ARTER = ("kort", "redaktoerkoe", "gennemsyn")
 NOEGLE_FELTER = ("record_key", "persona_key", "praedikat", "indhold_sha256")
 
+IDENTIFICERENDE_FELTER = ("record_key", "persona_key", "indhold_sha256")
 _UUID = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -45,9 +46,9 @@ def _sha(tekst: str) -> str:
     return hashlib.sha256(tekst.encode("utf-8")).hexdigest()
 
 
-def noegle_tekst(noegle: dict) -> str:
-    """Kanonisk tekst for et nøgleobjekt (nøglen i `aktuelle_input`)."""
-    return _kanonisk(noegle)
+def afgoerelse_noegle_tekst(art: str, noegle: dict) -> str:
+    """Kanonisk tekst for (art, nøgle): nøglen i `aktuelle_input` og sorteringsnøglen."""
+    return _kanonisk({"art": art, "noegle": noegle})
 
 
 def package_sha256(pkg: dict) -> str:
@@ -66,6 +67,15 @@ def _skema(betingelse: bool, besked: str) -> None:
 
 def _tjek_noegle(noegle, hvor: str) -> None:
     _skema(isinstance(noegle, dict) and bool(noegle), f"{hvor}: noegle skal være et ikke-tomt objekt")
+    if not any(f in noegle for f in IDENTIFICERENDE_FELTER):
+        # Tjekkes efter de enkelte felter, så _id-felter melder USTABIL først.
+        for felt in noegle:
+            if isinstance(felt, str) and felt.endswith("_id"):
+                raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: nøglefeltet {felt!r} er et id-felt")
+        raise PakkeFejl(
+            "PAKKE_SKEMA_UGYLDIG",
+            f"{hvor}: nøglen skal indeholde mindst ét af {', '.join(IDENTIFICERENDE_FELTER)}",
+        )
     for felt, vaerdi in noegle.items():
         if not isinstance(felt, str) or felt.endswith("_id"):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: nøglefeltet {felt!r} er et id-felt")
@@ -75,11 +85,11 @@ def _tjek_noegle(noegle, hvor: str) -> None:
         if isinstance(vaerdi, int):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} er et heltal")
         _skema(vaerdi != "", f"{hvor}: {felt} er tom")
-        if felt == "indhold_sha256" and _HEX64.match(vaerdi):
+        if felt == "indhold_sha256" and _HEX64.fullmatch(vaerdi):
             continue  # indholdshash er stabilt, også hvis det kun består af cifre
-        if _UUID.match(vaerdi):
+        if _UUID.fullmatch(vaerdi.strip()):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} er en uuid")
-        if _HELTAL.match(vaerdi.strip()):
+        if _HELTAL.fullmatch(vaerdi.strip()):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} er et rent heltal")
 
 
@@ -105,6 +115,8 @@ def validate_package(pkg: dict) -> None:
     for i, p in enumerate(pkg["profiles"]):
         _felter(p, ("profile_id", "profile_sha256"), f"profiles[{i}]")
         _tekst(p, ("profile_id", "profile_sha256"), f"profiles[{i}]")
+        if p["profile_id"] in profiler:
+            raise PakkeFejl("PAKKE_DUBLET", f"profiles[{i}]: profile_id {p['profile_id']!r} findes allerede")
         profiler.add(p["profile_id"])
 
     for i, r in enumerate(pkg["runner_output"]):
@@ -121,7 +133,7 @@ def validate_package(pkg: dict) -> None:
         _skema(a["art"] in ARTER, f"{hvor}: ukendt art {a['art']!r}")
         _skema(a["profile_id"] in profiler, f"{hvor}: profile_id findes ikke i profiles")
         _tjek_noegle(a["noegle"], hvor)
-        nøgle = (a["art"], noegle_tekst(a["noegle"]))
+        nøgle = afgoerelse_noegle_tekst(a["art"], a["noegle"])
         if nøgle in set_:
             raise PakkeFejl("PAKKE_DUBLET", f"{hvor}: nøglen findes allerede i arten {a['art']}")
         set_.add(nøgle)
@@ -133,7 +145,7 @@ def replay(pkg: dict, aktuelle_input: dict, aktuelle_profiler: dict) -> Afspilni
     profil_sha = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     gyldige, forældede = [], []
     for a in pkg["afgoerelser"]:
-        nt = noegle_tekst(a["noegle"])
+        nt = afgoerelse_noegle_tekst(a["art"], a["noegle"])
         ny_input = aktuelle_input.get(nt)
         ny_profil = aktuelle_profiler.get(a["profile_id"])
         input_ok = ny_input is not None and ny_input == a["input_sha256"]
@@ -152,7 +164,7 @@ def replay(pkg: dict, aktuelle_input: dict, aktuelle_profiler: dict) -> Afspilni
             })
 
     def sorteringsnoegle(d):
-        return (d["art"], noegle_tekst(d["noegle"]))
+        return afgoerelse_noegle_tekst(d["art"], d["noegle"])
 
     return Afspilning(
         gyldige=tuple(sorted(gyldige, key=sorteringsnoegle)),

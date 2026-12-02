@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[N] / "tools" / "afgoerelsespakke"))
 from afgoerelsespakke import (
-    validate_package, replay, package_sha256, input_sha256, noegle_tekst, PakkeFejl,
+    validate_package, replay, package_sha256, input_sha256, afgoerelse_noegle_tekst, PakkeFejl,
 )
 ```
 
@@ -28,7 +28,9 @@ from afgoerelsespakke import (
   - `profile_id` er den profil, afgørelsens input er dannet under.
 
 `noegle` er et objekt med en delmængde af `record_key`, `persona_key`,
-`praedikat`, `indhold_sha256`. Ukendt felt = `PAKKE_SKEMA_UGYLDIG`.
+`praedikat`, `indhold_sha256`, med mindst ét af `record_key`, `persona_key`,
+`indhold_sha256` (kun `praedikat` eller tom nøgle = `PAKKE_SKEMA_UGYLDIG`).
+Ukendt felt = `PAKKE_SKEMA_UGYLDIG`.
 
 ## Fejlkoder (`PakkeFejl.kode`, også forrest i beskeden)
 
@@ -36,15 +38,16 @@ from afgoerelsespakke import (
   streng, fx `"12"`), eller feltnavnet ender på `_id`. En `indhold_sha256` på 64
   hex-tegn er stabil, også hvis den kun består af cifre.
 - `PAKKE_SKEMA_UGYLDIG`: forkert form, ukendt art/felt, ukendt `profile_id`.
-- `PAKKE_DUBLET`: samme nøgle to gange i samme art.
+- `PAKKE_DUBLET`: samme nøgle to gange i samme art, eller samme `profile_id` to gange.
 
 ## Kanonisering
 
 Alle hash bruger kanonisk JSON: `sort_keys=True`, `separators=(",",":")`,
 `ensure_ascii=False`, UTF-8, sha256 som hex.
 
-- `noegle_tekst(noegle) -> str`: kanonisk JSON af nøgleobjektet. Det er nøglen i
-  `aktuelle_input`, og `gyldige`/`forældede` sorteres på `(art, noegle_tekst)`.
+- `afgoerelse_noegle_tekst(art, noegle) -> str`: kanonisk JSON af
+  `{"art": art, "noegle": noegle}`. Det er nøglen i `aktuelle_input` (samme nøgle kan
+  stå i to arter, hver med sin sha), og `gyldige`/`forældede` sorteres på den.
 - `input_sha256(art, grundlag) -> str`: sha256 af `{"art": art, "grundlag": grundlag}`.
   Pakken og kalderen bruger den samme formel.
 - `package_sha256(pkg) -> str`: sha256 af hele pakken.
@@ -53,7 +56,7 @@ Alle hash bruger kanonisk JSON: `sort_keys=True`, `separators=(",",":")`,
 
 `replay(pkg, aktuelle_input, aktuelle_profiler) -> Afspilning`
 
-- `aktuelle_input`: `noegle_tekst` -> aktuel input-sha (beregnet af kalderen).
+- `aktuelle_input`: `afgoerelse_noegle_tekst(art, noegle)` -> aktuel input-sha (beregnet af kalderen).
 - `aktuelle_profiler`: `profile_id` -> aktuel profil-sha.
 - En afgørelse er forældet, når dens input mangler eller har ændret sha, eller når
   dens profil mangler eller har ændret sha.

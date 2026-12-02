@@ -44,7 +44,8 @@ def _pakke():
 
 def _aktuelt(pkg):
     return {
-        ap.noegle_tekst(a["noegle"]): a["input_sha256"] for a in pkg["afgoerelser"]
+        ap.afgoerelse_noegle_tekst(a["art"], a["noegle"]): a["input_sha256"]
+        for a in pkg["afgoerelser"]
     }
 
 
@@ -76,10 +77,10 @@ def test_afspil_to_gange_ens():
 def test_foraeldet_bliver_kort():
     pkg = _pakke()
     akt = _aktuelt(pkg)
-    nøgle = ap.noegle_tekst(_noegle(2))
+    nøgle = ap.afgoerelse_noegle_tekst("kort", _noegle(2))
     akt[nøgle] = "ny" * 32
     r = ap.replay(pkg, akt, PROFILER)
-    assert [ap.noegle_tekst(a["noegle"]) for a in r.forældede] == [nøgle]
+    assert [ap.afgoerelse_noegle_tekst(a["art"], a["noegle"]) for a in r.forældede] == [nøgle]
     f = r.forældede[0]
     assert f["gammel_input_sha256"] == pkg["afgoerelser"][1]["input_sha256"]
     assert f["ny_input_sha256"] == "ny" * 32
@@ -89,7 +90,7 @@ def test_foraeldet_bliver_kort():
 def test_manglende_input_er_foraeldet():
     pkg = _pakke()
     akt = _aktuelt(pkg)
-    del akt[ap.noegle_tekst(_noegle(1))]
+    del akt[ap.afgoerelse_noegle_tekst("kort", _noegle(1))]
     r = ap.replay(pkg, akt, PROFILER)
     assert len(r.forældede) == 1
     assert r.forældede[0]["ny_input_sha256"] is None
@@ -114,7 +115,7 @@ def test_sortering_paa_art_og_noegle():
     pkg = _pakke()
     pkg["afgoerelser"].reverse()
     r = ap.replay(pkg, _aktuelt(pkg), PROFILER)
-    nøgler = [(a["art"], ap.noegle_tekst(a["noegle"])) for a in r.gyldige]
+    nøgler = [ap.afgoerelse_noegle_tekst(a["art"], a["noegle"]) for a in r.gyldige]
     assert nøgler == sorted(nøgler)
 
 
@@ -191,6 +192,47 @@ def test_skema_ugyldigt(aendring):
     pkg = _pakke()
     aendring(pkg)
     assert _kode(pkg) == "PAKKE_SKEMA_UGYLDIG"
+
+
+def test_samme_noegle_i_to_arter_hver_sin_sha():
+    pkg = _pakke()
+    d = copy.deepcopy(pkg["afgoerelser"][0])
+    d["art"] = "redaktoerkoe"
+    d["input_sha256"] = ap.input_sha256("redaktoerkoe", {"tekst": "andet"})
+    pkg["afgoerelser"].append(d)
+    akt = _aktuelt(pkg)
+    r = ap.replay(pkg, akt, PROFILER)
+    assert len(r.gyldige) == 4 and r.forældede == ()
+    akt[ap.afgoerelse_noegle_tekst("redaktoerkoe", d["noegle"])] = "ny" * 32
+    r = ap.replay(pkg, akt, PROFILER)
+    assert [(a["art"], a["noegle"]) for a in r.forældede] == [("redaktoerkoe", d["noegle"])]
+    assert len(r.gyldige) == 3
+
+
+def test_kun_praedikat_eller_tom_noegle_er_skemafejl():
+    for n in ({"praedikat": "p"}, {}):
+        pkg = _pakke()
+        pkg["afgoerelser"][0]["noegle"] = n
+        assert _kode(pkg) == "PAKKE_SKEMA_UGYLDIG"
+
+
+def test_praedikat_sammen_med_identificerende_felt_er_ok():
+    pkg = _pakke()
+    pkg["afgoerelser"][0]["noegle"] = {"record_key": "testslaegt-a:post-1", "praedikat": "foedt"}
+    ap.validate_package(pkg)
+
+
+def test_dublet_profile_id():
+    pkg = _pakke()
+    pkg["profiles"].append({"profile_id": "fortolkning", "profile_sha256": "andet"})
+    assert _kode(pkg) == "PAKKE_DUBLET"
+
+
+@pytest.mark.parametrize("vaerdi", ["12\n", "3f0c2b1a-5d6e-4f70-8a9b-0c1d2e3f4a5b\n"])
+def test_afsluttende_linjeskift_slipper_ikke_forbi(vaerdi):
+    pkg = _pakke()
+    pkg["afgoerelser"][0]["noegle"] = {"record_key": vaerdi}
+    assert _kode(pkg) == "PAKKE_NOEGLE_USTABIL"
 
 
 def test_input_sha256_er_stabil_og_art_afhaengig():
