@@ -33,32 +33,24 @@ describe('ejerperioder: fælles testliste', () => {
     }
   });
 
-  describe('kerne og database er enige på læste linjer — afvigelse kun med note', () => {
+  // Aftalen: kernens årstal er altid en delmængde af databasens; enhver forskel (manglende årstal eller byttede
+  // roller) kræver en »kernen:«-note, og en note uden forskel er forældet.
+  describe('læste linjer: samme årstal altid; rolleforskel kun med »kernen:«-note', () => {
     const laeste = linjer.filter((l) => l.tekst !== null && l.db.status === 'laest' && l.kerne !== null);
+    const saet = (a: (number | null)[]) => [...new Set(a.filter((x): x is number => x !== null))].sort((x, y) => x - y);
     for (const l of laeste) {
       it(`${navn(l)} (${l.klasse})`, () => {
         const k = l.kerne as Aar;
         const dbStart = aarAf(l.db.start_max);
         const dbSlut = aarAf(l.db.end_max);
-        const afvigelser: string[] = [];
-        if (dbSlut !== null && k.e !== null && k.e !== dbSlut) afvigelser.push(`slut: kerne ${k.e} mod db ${dbSlut}`);
-        if (dbStart !== null && k.s !== null && k.s !== dbStart) afvigelser.push(`start: kerne ${k.s} mod db ${dbStart}`);
-        if (afvigelser.length) {
-          expect(l.note, `afvigelse uden forklarende note: ${afvigelser.join('; ')}`).toMatch(/kernen:/);
-        }
+        // Kernen må læse færre årstal end databasen, aldrig et årstal databasen ikke nævner (ingen note kan dæmpe dette).
+        const dbAar = saet([dbStart, dbSlut]);
+        for (const y of saet([k.s, k.e])) expect(dbAar, `kernen læser årstallet ${y}, som databasen ikke nævner`).toContain(y);
+        const rolleforskel = k.s !== dbStart || k.e !== dbSlut;
+        const harNote = /kernen:/.test(l.note ?? '');
+        if (rolleforskel) expect(harNote, 'rolleforskel uden »kernen:«-note').toBe(true);
+        else expect(harNote, 'forældet »kernen:«-note uden rolleforskel').toBe(false);
       });
-    }
-  });
-
-  describe('betydningsforskelle står forklaret i en »kernen:«-note', () => {
-    for (const l of linjer.filter((x) => x.tekst !== null && x.kerne !== null)) {
-      const dbLaest = l.db.status === 'laest';
-      const kunSlutMedDbStart = dbLaest && (l.kerne as Aar).s === null && l.db.start_max !== null;
-      if (!dbLaest || kunSlutMedDbStart) {
-        it(`${navn(l)} (${l.klasse})`, () => {
-          expect(l.note).toMatch(/kernen:/);
-        });
-      }
     }
   });
 });
