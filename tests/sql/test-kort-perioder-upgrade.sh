@@ -19,14 +19,21 @@
 # 6) Hele den aktuelle db-migrations.sql to gange (+ db-rls.sql) oven på: kataloget = frisk, enheden grøn, felterne
 #    uændrede.
 # 7) Fuld db-verify (via CI's runner) på en anden, ens opgraderet base.
+# 8) Fortryd-runbooken docs/runbooks/2026-12-02-kort-spor3-perioder-fortryd.sql på en fjerde prod-formet base med samme
+#    fixtur og sæt: a) blok → fortryd: kataloget = basens før blokken (ingen undtagelser), red_ret_ejerforhold's md5 =
+#    basens, skip_cols tom, felterne NULL på alle relationer, enheden rød med »mangler«, relationerne og loggen som før
+#    blokken; fortryd igen fejler rent (KORT_PERIODER_FORTRYD_IKKE_DEPLOYET); filens SET LOCAL gælder ikke efter den.
+#    b) blok → et red_ret_ejerforhold-sæt, mens blokken står → fortryd → fortryd uden force af alle tre sæt, nyeste
+#    først, uden divergenser; relationerne er som før blokken. c) blokken igen: kataloget = frisk, enheden grøn.
 # Sætningsvagten prøves selv: en ekstra sætning i kolonne 0, indrykket, som DROP, efter en krops slutlinje eller i et
-# funktionshoved skal afvises. Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de tre baser, scriptet selv
-# oprettede (<præfiks>_f, _p, _v); ved fejl står de tilbage.
+# funktionshoved skal afvises. Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de fire baser, scriptet selv
+# oprettede (<præfiks>_f, _p, _v, _r); ved fejl står de tilbage.
 set -euo pipefail
 name=${1:?database}; base=${2:?base-commit}
-dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"
+dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"
 FRA='-- BEGIN kort-spor3-perioder'; TIL='-- END kort-spor3-perioder'
 ENHED=kort-spor3-perioder
+FORTRYD=docs/runbooks/2026-12-02-kort-spor3-perioder-fortryd.sql
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for f in schema.sql db-rls.sql db-migrations.sql; do git show "$base:$f" > "$tmp/base-$f"; done
 q() { env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}" >/dev/null; }
@@ -187,19 +194,23 @@ END
 $f$;
 COMMIT;
 SQL
-env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$dbp" -f "$tmp/fixtur.sql" >/dev/null 2>"$tmp/fixtur.err" \
-  || { cat "$tmp/fixtur.err" >&2; fail "fixturen fejlede"; }
-log0=$(log_antal "$dbp")
-out=$(som_red "$dbp" "SELECT public.red_ret_ejerforhold($R2, 'ejer', '1730-1740');") \
-  || { echo "$out" >&2; fail "red_ret_ejerforhold før blokken fejlede"; }
-out=$(som_red "$dbp" "SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[$RIDS]::bigint[]);") \
-  || { echo "$out" >&2; fail "red_nulstil_erhvervelsesmaade før blokken fejlede"; }
-[ "$out" = 3 ] || fail "red_nulstil_erhvervelsesmaade før blokken ændrede $out rækker, ventede 3"
-CS_RET=$(a "$dbp" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'red_ret_ejerforhold'")
-CS_NUL=$(a "$dbp" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'red_nulstil_erhvervelsesmaade'")
-[[ "$CS_RET" =~ ^[0-9]+$ && "$CS_NUL" =~ ^[0-9]+$ ]] || fail "ventede præcis ét sæt af hver slags (ret: $CS_RET, nulstil: $CS_NUL)"
+# Fixturen og de to sæt fra før blokken (med de rigtige writers som redaktør); sætter CS_RET og CS_NUL.
+forbered() { local d=$1 out log0
+  env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$d" -f "$tmp/fixtur.sql" >/dev/null 2>"$tmp/fixtur.err" \
+    || { cat "$tmp/fixtur.err" >&2; fail "fixturen fejlede på $d"; }
+  log0=$(log_antal "$d")
+  out=$(som_red "$d" "SELECT public.red_ret_ejerforhold($R2, 'ejer', '1730-1740');") \
+    || { echo "$out" >&2; fail "red_ret_ejerforhold før blokken fejlede på $d"; }
+  out=$(som_red "$d" "SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[$RIDS]::bigint[]);") \
+    || { echo "$out" >&2; fail "red_nulstil_erhvervelsesmaade før blokken fejlede på $d"; }
+  [ "$out" = 3 ] || fail "red_nulstil_erhvervelsesmaade før blokken ændrede $out rækker på $d, ventede 3"
+  [ "$(log_antal "$d")" != "$log0" ] || fail "writerne før blokken loggede intet på $d"
+  CS_RET=$(a "$d" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'red_ret_ejerforhold'")
+  CS_NUL=$(a "$d" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'red_nulstil_erhvervelsesmaade'")
+  [[ "$CS_RET" =~ ^[0-9]+$ && "$CS_NUL" =~ ^[0-9]+$ ]] || fail "ventede præcis ét sæt af hver slags på $d (ret: $CS_RET, nulstil: $CS_NUL)"
+  [ "$(felter "$d")" = "$FOER_BLOK" ] || fail "fixturen før blokken på $d: $(felter "$d") (ventede $FOER_BLOK)"; }
 FOER_BLOK="$R1|ejer|1700-1720|-|-|-|-|-|- $R2|ejer|1730-1740|-|-|-|-|-|- $R3|ejer|ca. 1750|-|-|-|-|-|-"
-[ "$(felter "$dbp")" = "$FOER_BLOK" ] || fail "fixturen før blokken: $(felter "$dbp") (ventede $FOER_BLOK)"
+forbered "$dbp"
 # Sættene har gammel form: deres relation-events bærer de fem felter (skip_cols var tom).
 GAMMEL_FORM=$(a "$dbp" "SELECT count(*) FILTER (WHERE change_set_id = $CS_RET) || '/' || count(*) FILTER (WHERE change_set_id = $CS_NUL)
   FROM public.change_event WHERE tabel = 'relation' AND op = 'UPDATE'
@@ -209,7 +220,6 @@ GAMMEL_FORM=$(a "$dbp" "SELECT count(*) FILTER (WHERE change_set_id = $CS_RET) |
 unit_roed "$dbp" "basen $base uden blokken" \
   "FEJL: $ENHED — private.laes_periode(text) eller private.relation_periode_laes() mangler"
 log1=$(log_antal "$dbp")
-[ "$log1" != "$log0" ] || fail "writerne før blokken loggede intet"
 
 # 3) Deploy-transaktionen, derefter én gang til.
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "deploy-transaktionen fejlede"; }
@@ -277,5 +287,75 @@ PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f tests/sql/run-d
 grep -q 'OK: full db-verify.sql completed' "$tmp/verify.log" || fail "fuld db-verify nåede ikke sin OK-linje"
 grep -q "NOTICE:  OK: $ENHED — " "$tmp/verify.log" || fail "fuld db-verify kørte ikke enheden $ENHED"
 
-for d in "$dbf" "$dbp" "$dbv"; do dropdb "$d"; done
+# 8) Fortryd-runbooken på en fjerde prod-formet base med samme fixtur og sæt.
+[ -f "$FORTRYD" ] || fail "$FORTRYD mangler"
+! grep -Eiq '^[[:space:]]*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)[[:space:]]*(TRANSACTION|WORK)?[[:space:]]*;' "$FORTRYD" \
+  || fail "fortryd-filen må ikke rumme BEGIN/COMMIT/ROLLBACK"
+! grep -q '^\\' "$FORTRYD" || fail "fortryd-filen må ikke rumme psql-metakommandoer"
+grep -q "^SET LOCAL lock_timeout = '2s';$" "$FORTRYD" && grep -q "^SET LOCAL statement_timeout = '30s';$" "$FORTRYD" \
+  && [ "$(tail -1 "$FORTRYD")" = "SET LOCAL statement_timeout TO DEFAULT;" ] || fail "fortryd-filens timeouts mangler"
+run1() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$2" 2>&1; }
+ret_md5() { a "$1" "SELECT md5(pg_get_functiondef('public.red_ret_ejerforhold(bigint,text,text)'::regprocedure))"; }
+rel_md5() { a "$1" "SELECT md5(coalesce(string_agg(to_jsonb(r)::text, '|' ORDER BY r.id),'')) FROM public.relation r"; }
+skip_rel() { a "$1" "SELECT coalesce(array_to_string(skip_cols, ','), 'NULL') FROM public.version_pk_registry WHERE tabel = 'relation'"; }
+felter_sat() { a "$1" "SELECT count(*) FROM public.relation WHERE start_min IS NOT NULL OR start_max IS NOT NULL
+  OR end_min IS NOT NULL OR end_max IS NOT NULL OR period_type IS NOT NULL"; }
+ROED_MANGLER="FEJL: $ENHED — private.laes_periode(text) eller private.relation_periode_laes() mangler"
+fortryd_tjek() { # $2 = hvornår; kataloget, kroppen, skip_cols og felterne som basen før blokken; enheden rød
+  kat "$dbr" "$tmp/kat-fortryd.txt"
+  bash tests/sql/check-catalog-parity.sh "$tmp/kat-base.txt" "$tmp/kat-fortryd.txt" >/dev/null \
+    || { bash tests/sql/check-catalog-parity.sh "$tmp/kat-base.txt" "$tmp/kat-fortryd.txt" || true; fail "kataloget $2 ≠ basen $base før blokken"; }
+  [ "$(ret_md5 "$dbr")" = "$md5_base" ] || fail "red_ret_ejerforhold $2 ≠ basens (md5 $(ret_md5 "$dbr"))"
+  [ "$(skip_rel "$dbr")" = "" ] || fail "skip_cols for relation $2: $(skip_rel "$dbr")"
+  [ "$(felter_sat "$dbr")" = 0 ] || fail "$(felter_sat "$dbr") relationer har periodefelter sat $2"
+  unit_roed "$dbr" "$2" "$ROED_MANGLER"; }
+build_prod "$dbr"; forbered "$dbr"
+kat "$dbr" "$tmp/kat-base.txt"; md5_base=$(ret_md5 "$dbr"); aftryk_base=$(data_aftryk "$dbr"); rel_base=$(rel_md5 "$dbr")
+[ "$(skip_rel "$dbr")" = "" ] || fail "basen $base har skip_cols for relation: $(skip_rel "$dbr")"
+# 8a) Blok → fortryd: kataloget, alle relationsrækker og loggen er som før blokken.
+out=$(deploy "$dbr") || { echo "$out" >&2; fail "deploy på fortryd-basen fejlede"; }
+unit "$dbr" "efter blokken (fortryd-basen)"
+[ "$(felter "$dbr")" = "$EFTER_BLOK" ] || fail "felterne efter blokken på fortryd-basen: $(felter "$dbr")"
+out=$(run1 "$dbr" "$FORTRYD") || { echo "$out" >&2; fail "fortryd-filen fejlede"; }
+fortryd_tjek "$dbr" "efter blok + fortryd"
+[ "$(data_aftryk "$dbr")" = "$aftryk_base" ] || fail "relationerne eller loggen efter blok + fortryd ≠ før blokken ($aftryk_base → $(data_aftryk "$dbr"))"
+# Fortryd-filen igen: fejler rent med vagtens kode og ændrer intet.
+out=$(run1 "$dbr" "$FORTRYD") && { echo "$out" >&2; fail "fortryd to gange lykkedes (vagten slog ikke til)"; }
+grep -q 'KORT_PERIODER_FORTRYD_IKKE_DEPLOYET' <<<"$out" || { echo "$out" >&2; fail "fortryd to gange fejlede uden vagtens kode"; }
+kat "$dbr" "$tmp/kat-fortryd2.txt"
+cmp -s "$tmp/kat-fortryd.txt" "$tmp/kat-fortryd2.txt" || fail "fortryd to gange ændrede kataloget"
+[ "$(data_aftryk "$dbr")" = "$aftryk_base" ] || fail "fortryd to gange ændrede data eller log"
+# Fortryd-filens SET LOCAL gælder ikke efter den i samme transaktion (prøvet på en blok + fortryd, der rulles tilbage).
+efter=$( { echo "BEGIN;"; cat "$tmp/deploy.sql" "$FORTRYD"; echo "SELECT current_setting('lock_timeout')||'|'||current_setting('statement_timeout');"; echo "ROLLBACK;"; } \
+  | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbr" -f - 2>&1 | tail -1)
+[ "$efter" = "$standard" ] || fail "fortryd-filens timeouts gælder efter den i samme transaktion ($efter ≠ $standard)"
+# 8b) Blok → et sæt skrevet, mens blokken står → fortryd → fortryd af alle tre sæt uden force, nyeste først.
+out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes igen efter fortryd"; }
+unit "$dbr" "blok efter fortryd"
+out=$(som_red "$dbr" "SELECT public.red_ret_ejerforhold($R1, 'ejer', '1700-1725');") \
+  || { echo "$out" >&2; fail "red_ret_ejerforhold, mens blokken står, fejlede"; }
+CS_BLOK=$(a "$dbr" "SELECT max(id) FROM public.change_set WHERE operation = 'red_ret_ejerforhold'")
+[ "$CS_BLOK" != "$CS_RET" ] || fail "sættet skrevet, mens blokken står, blev ikke fundet"
+log_blok=$(log_antal "$dbr")
+out=$(run1 "$dbr" "$FORTRYD") || { echo "$out" >&2; fail "fortryd-filen fejlede anden gang"; }
+fortryd_tjek "$dbr" "efter blok + sæt + fortryd"
+[ "$(log_antal "$dbr")" = "$log_blok" ] || fail "fortryd-filen loggede ($log_blok → $(log_antal "$dbr"))"
+for cs in "$CS_BLOK" "$CS_NUL" "$CS_RET"; do
+  out=$(som_red "$dbr" "SELECT public.red_fortryd_change_set($cs);") \
+    || { echo "$out" >&2; fail "fortryd af sæt $cs efter fortryd-filen uden force fejlede"; }
+  grep -q '"divergenser": 0[,}]' <<<"$out" || { echo "$out" >&2; fail "fortryd af sæt $cs efter fortryd-filen gav divergenser: $out"; }
+  echo "efter fortryd-filen: fortryd af sæt $cs: $out"
+  # Når sættet fra mens blokken stod er fortrudt, er alle relationsrækker som før blokken.
+  [ "$cs" != "$CS_BLOK" ] || [ "$(rel_md5 "$dbr")" = "$rel_base" ] || fail "relationerne efter fortryd af sæt $CS_BLOK ≠ før blokken"
+done
+FORTRUDT_UDEN="$R1|ejer|1700-1720|-|-|-|-|-|født/arvet $R2|ejer|1730-†|-|-|-|-|-|født/arvet $R3|ejer|ca. 1750|-|-|-|-|-|født/arvet"
+[ "$(felter "$dbr")" = "$FORTRUDT_UDEN" ] || fail "efter fortryd-filen og de tre fortrydelser: $(felter "$dbr") (ventede $FORTRUDT_UDEN)"
+# 8c) Blokken igen: kataloget = frisk, enheden grøn, felterne = læsningen.
+out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes efter fortrydelserne"; }
+unit "$dbr" "blok efter fortryd og fortrydelser"
+kat "$dbr" "$tmp/kat-igen.txt"
+paritet "$tmp/kat-igen.txt" "kataloget efter blok → fortryd → blok ≠ frisk schema.sql"
+[ "$(felter "$dbr")" = "$FORTRUDT" ] || fail "felterne efter blokken igen: $(felter "$dbr") (ventede $FORTRUDT)"
+
+for d in "$dbf" "$dbp" "$dbv" "$dbr"; do dropdb "$d"; done
 echo KORT_PERIODER_UPGRADE_OK
