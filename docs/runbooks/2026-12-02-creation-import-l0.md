@@ -53,10 +53,11 @@ git fetch origin
 git diff 65c97c27 origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
 git log --oneline 65c97c27..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
 ```
-Diffen må kun vise PR 1's egne ændringer, når grenen er flettet med main. Er der kommet en anden DB-blok, skal
-`creation-import-l0` stadig stå **sidst** i `db-migrations.sql`, opgraderingstesten køres igen fra prods faktiske commit, og
-**generalprøven gentages** (memory »parallel DB-ændring ugyldiggør generalprøve«). Tjek også i prod (MCP, læsning), at
-intet nyt ændringssæt eller migration er kommet siden §70.
+**Diffen og loggen SKAL være TOMME.** PR 1 når først main efter DDL'en (trin 10), så alt, der står i `origin/main` siden
+65c97c27 (prods SQL efter §70), er en fremmed DB-ændring: **stop**, vurdér den, og gentag opgraderingstesten fra prods
+faktiske commit og **generalprøven** (memory »parallel DB-ændring ugyldiggør generalprøve«); `creation-import-l0` skal stadig stå
+**sidst** i `db-migrations.sql`. (Grenens egne ændringer ses med `git diff origin/main -- …`, ikke her.) Tjek også i prod
+(MCP, læsning), at intet nyt ændringssæt eller migration er kommet siden §70.
 
 ### 3. Dump med `age`-kopi og hash
 
@@ -113,34 +114,51 @@ PGAPPNAME=l0_laasmaaling psql -X -1 -v ON_ERROR_STOP=1 -d l0_laas -c '\timing on
 (`pg_sleep(45)` er længere end blokkens køretid; justér, hvis blokken tager længere. `\timing` giver blokkens samlede
 køretid: tiden fra start til søvnen begynder = køretid.)
 
-**5b. Fra en ANDEN forbindelse**, mens søvnen kører, læses `pg_locks` for blokkens backend:
-```sql
--- backend: den med application_name 'l0_laasmaaling' og aktuel forespørgsel pg_sleep
-WITH b AS (SELECT pid FROM pg_stat_activity
-            WHERE application_name = 'l0_laasmaaling' AND query ILIKE '%pg_sleep%' AND state = 'active')
-SELECT l.mode, count(*) AS antal,
-       count(*) FILTER (WHERE c.relname LIKE 'creation\_import%' AND n.nspname = 'private') AS paa_nye_tabeller
-  FROM pg_locks l
-  JOIN b ON b.pid = l.pid
-  JOIN pg_class c ON c.oid = l.relation
-  JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE l.locktype = 'relation' AND l.granted
- GROUP BY l.mode ORDER BY l.mode;
--- Bestå-kriteriet: ingen AccessExclusiveLock på en EKSISTERENDE relation (tabel, view, indeks, sekvens).
--- De tre nye tabeller (og deres indeks) må godt have AccessExclusiveLock: de oprettes i samme transaktion og ses af ingen.
-SELECT n.nspname||'.'||c.relname AS relation, l.mode
-  FROM pg_locks l
-  JOIN pg_stat_activity a ON a.pid = l.pid AND a.application_name = 'l0_laasmaaling' AND a.query ILIKE '%pg_sleep%'
-  JOIN pg_class c ON c.oid = l.relation
-  JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE l.locktype = 'relation' AND l.granted AND l.mode = 'AccessExclusiveLock'
-   AND NOT (n.nspname = 'private' AND c.relname LIKE 'creation\_import%')
-   AND c.relname NOT LIKE 'pg\_%';
+**5b. Fra en ANDEN forbindelse til SAMME base (`l0_laas`)**, mens søvnen kører, tæller én forespørgsel selv bevis og fund. Først
+det forventede antal triggertabeller `N`, målt på generalprøvens base fra trin 4 (blokken er kørt og committet dér; en
+observatør ser ikke den ukommittede bloks triggere, så tallet kan ikke læses på `l0_laas`):
+```zsh
+N=$(psql -X -Atc "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_creation_import' AND NOT tgisinternal" -d l0_generalproeve)
+psql -X -v n=$N -d l0_laas -f laas.sql     # observatøren SKAL forbinde til l0_laas, ellers matcher pg_class-joinet intet
 ```
-**Består kun hvis** den sidste forespørgsel returnerer **0 rækker** (de relationer, der tæller, er de, der fandtes før blokken;
-en lås på blokkens egne nye tabeller eller på `pg_catalog`-relationer, som en backend altid rører, er ikke et fund).
-`ShareRowExclusiveLock` på de ca. 104 katalogtabeller er **forventet**; antallet noteres. Låsene holdes til `COMMIT`, så
-deres varighed er blokkens køretid.
+`laas.sql`:
+```sql
+-- Observatør: SKAL være forbundet til samme base som blokken (l0_laas). :n = antal tabeller med trg_creation_import.
+WITH b AS (SELECT pid FROM pg_stat_activity
+            WHERE application_name = 'l0_laasmaaling' AND datname = current_database()
+              AND state = 'active' AND query ILIKE '%pg_sleep%' AND pid <> pg_backend_pid()),
+     l AS (SELECT lk.mode, n.nspname, c.relname
+             FROM pg_locks lk
+             JOIN b ON b.pid = lk.pid
+             JOIN pg_class c ON c.oid = lk.relation
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE lk.locktype = 'relation' AND lk.granted
+              AND lk.database = (SELECT oid FROM pg_database WHERE datname = current_database()))
+SELECT (SELECT count(*) FROM b)                                              AS backends,
+       count(*) FILTER (WHERE mode = 'ShareRowExclusiveLock')                AS share_row_exclusive,
+       count(*) FILTER (WHERE mode = 'AccessExclusiveLock'
+                          AND NOT (nspname = 'private' AND relname LIKE 'creation\_import%')
+                          AND relname NOT LIKE 'pg\_%')                      AS access_exclusive_paa_eksisterende,
+       :n::int                                                               AS forventet_min_sre,
+       ((SELECT count(*) FROM b) = 1
+        AND count(*) FILTER (WHERE mode = 'ShareRowExclusiveLock') >= :n::int
+        AND count(*) FILTER (WHERE mode = 'AccessExclusiveLock'
+                               AND NOT (nspname = 'private' AND relname LIKE 'creation\_import%')
+                               AND relname NOT LIKE 'pg\_%') = 0)           AS bestaaet
+  FROM l;
+```
+**Består kun hvis `bestaaet` er `t`**, dvs. alle tre krav i SAMME kørsel:
+1. `backends = 1`: præcis ét aktivt backend med `application_name = 'l0_laasmaaling'` i `l0_laas` kører `pg_sleep`
+   (0 betyder, at søvnen er slut, `PGAPPNAME` ikke virkede, eller observatøren står på en anden base: start om);
+2. `share_row_exclusive >= N` (lokalt målt: N = 104, og 104 `ShareRowExclusiveLock` set), så målingen beviseligt har set
+   triggerloopets låse og ikke et tomt resultat;
+3. `access_exclusive_paa_eksisterende = 0`: ingen `AccessExclusiveLock` på en relation, der fandtes før blokken (de tre nye
+   tabeller og deres indeks, som kun blokken selv ser, og `pg_*`-relationer er undtaget).
+`l.database` er bundet til observatørens base, så en lås i en anden base aldrig tælles med. `ShareRowExclusiveLock` på de
+`N` tabeller er **forventet**; N og det målte antal noteres. Låsene holdes til `COMMIT`, så deres varighed er blokkens køretid.
+Lokalt øvet (prod-formet base fra 65c97c27): rigtig base `1 | 104 | 0 | t`; observatør på en anden base `0 | 0 | 0 | f`; efter
+commit `0 | 0 | 0 | f`; N sat for højt `f`; og en `ALTER TABLE public.source` i stedet for blokken giver
+`access_exclusive_paa_eksisterende = 1`, `f`.
 
 **5c. Køretid.** Notér blokkens samlede lokale køretid og `DO`-loopets (`\timing` pr. sætning, eller kør loopet alene i en
 transaktion). Skaler med faktor 25-40 for prod:
@@ -151,8 +169,8 @@ transaktion). Skaler med faktor 25-40 for prod:
   blokken, som så rulles tilbage uden skade; prøv igen senere, jf. §70).
 Resultatet (antal lås-typer, 0 `AccessExclusiveLock` på eksisterende tabeller, lokal køretid, skaleret køretid) noteres i §71.
 
-**5d. Fejlfinding:** er forespørgslen ovenfor tom, fordi backend'en ikke findes, er søvnen enten sluttet eller `application_name`
-ikke sat; start om. Rul aldrig 5a mod prod.
+**5d. Fejlfinding:** er `backends` ikke 1, er søvnen sluttet, `application_name` ikke sat eller observatøren forbundet til en
+anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en bestået måling). Kør aldrig 5a mod prod.
 
 ### 5e. Blokkens hash (noteres, og er bindende for prod-kørslen)
 
@@ -170,15 +188,29 @@ rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **mer
    Ingen af de nye objekter findes (`to_regclass('private.creation_import')` er NULL, og de tre `red_*` findes ikke). Mål ACL og
    md5 af `private.person_purge_undtagelser()` read-only, så de kan sammenlignes efter: den eneste eksisterende funktion, blokken
    ændrer (`CREATE OR REPLACE`; ACL uændret).
-2. **Prøve i prod:** `BEGIN;` + blok + verify-enhed + `ROLLBACK;` i én forbindelse. Enheden skal give sin OK-linje inde i
-   transaktionen. Kør enheden alene bagefter: den skal være rød igen; md5/ACL uændret.
-3. **DDL:** blokken alene i ÉN transaktion, med flaget:
-   ```zsh
-   psql-prod.zsh --jeg-mener-det -1 -X -v ON_ERROR_STOP=1 -v VERBOSITY=terse -f l0-blok.sql
-   ```
-   (scriptet kræver blokkens sha256 og præcis ét af `--proeve`/`--jeg-mener-det`, som ved §70). Blokken sætter og nulstiller
-   `lock_timeout`/`statement_timeout` selv. Fejler låsen, er alt rullet tilbage; prøv igen senere. Notér køretiden.
-4. `NOTIFY pgrst, 'reload schema'` (tre nye RPC'er skal ses af PostgREST).
+   **Prod-scriptet (kontrakt, som §70):** `psql-prod.zsh` tager ikke vilkårlige psql-argumenter og bruges derfor ikke her. I
+   stedet skrives et **engangsscript i jobbets tmp (ikke i repo'et)**, som projektejeren kører fra sin shell (forbindelse
+   fra `~/.Renviron`, aldrig i scriptet). Scriptet skal:
+   - selv udtrække blok og verify-enhed fra den merge-klare gren med awk-kommandoerne i trin 4 (ikke tage dem som argumenter);
+   - have blokkens sha256 (trin 5e) **hårdkodet** og **afbryde før enhver forbindelse til prod**, hvis den udtrukne bloks hash
+     afviger;
+   - kræve **præcis ét** af `--proeve` eller `--jeg-mener-det` (ellers eller begge: afbryd);
+   - køre i ÉN session med `ON_ERROR_STOP` og blokken i én transaktion: `--proeve` = `BEGIN;` + blok + verify-enhed +
+     `ROLLBACK;`; `--jeg-mener-det` = `BEGIN;` + blok + verify-enhed + `COMMIT;` (svarende til `psql -1`);
+   - sætte timeouts med `SET`/`SET LOCAL` **inde i sessionen** (blokken gør det selv), **ikke** med `PGOPTIONS` (pooleren
+     ignorerer den; memory »PGOPTIONS ignoreres af pooleren«);
+   - efter `COMMIT` (kun `--jeg-mener-det`) sende `NOTIFY pgrst, 'reload schema'` (tre nye RPC'er skal ses af PostgREST) og
+     udskrive køretiden.
+   Prøven og den rigtige kørsel er altså samme script og samme form, kun flaget skiller dem.
+2. **Prøve i prod** (`--proeve`): blok + verify-enhed + `ROLLBACK`. Enheden skal give sin OK-linje inde i transaktionen. Kør
+   enheden alene bagefter: den skal være rød igen; md5/ACL uændret. **Prøven har samme låseprofil som den rigtige kørsel**:
+   `ShareRowExclusiveLock` på de ca. 104 tabeller, så skrivere venter, mens den står (til `ROLLBACK`). Kør den derfor i et roligt
+   vindue, ikke »bare lige for at se«.
+3. **DDL** (`--jeg-mener-det`): samme script, blokken alene i ÉN transaktion. Notér køretiden.
+   - **Fejl og tilbagerulning:** fejler en lås (`lock_timeout` 2 s, SQLSTATE 55P03) **eller** rammer loopet `statement_timeout`
+     30 s (SQLSTATE 57014), rulles hele transaktionen tilbage, og intet er ændret (verify-enheden er rød som før). **Ingen blind
+     genkørsel:** vurdér først mod målingen i 5c (hvilken tabel ventede, hvor langt kom loopet, er prod langsommere end
+     skaleret?), og kør først igen, når årsagen er afklaret, i et roligt vindue og efter projektejerens nye ja.
 
 ### 7. Efterkontrol (verify-enheden)
 
@@ -214,5 +246,9 @@ Blokken har ingen data. Fortryd er kun relevant, hvis en trigger- eller katalogf
 - Funktioner og tabeller: `DROP FUNCTION` for de tre `red_*` og private hjælpere, derefter `DROP TABLE private.creation_import_write,
   private.creation_import_batch, private.creation_import`. `person_purge_undtagelser()` genskabes fra prods kropp, som målt
   i trin 6.1 (CREATE OR REPLACE).
+  **ADVARSEL om låse:** tabellerne har fremmednøgler til eksisterende tabeller (`public.source` og `private.reimport_batch`).
+  `DROP TABLE` fjerner dem og tager derfor `ACCESS EXCLUSIVE` på de **eksisterende** tabeller, også `public.source`, som sitet
+  læser. Det spærrer læserne, så længe det står (til `COMMIT`). Fortrydelsen skal derfor have sin **egen låsemåling** (som trin
+  5, på en restore) eller et **roligt vindue**, med `lock_timeout = '2s'`, og må ikke køres blindt.
 - Fortryd skal øves lokalt på restoren og godkendes af projektejeren, før den bruges. Intet i klienterne afhænger af de nye
   objekter, så fortryd kræver ingen web-tilbagerulning.
