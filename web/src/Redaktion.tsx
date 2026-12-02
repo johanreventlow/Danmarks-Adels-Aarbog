@@ -1575,6 +1575,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         {!evidence && <div style={{ color: T.inkMuted, fontSize: 13.5 }}>Henter evidens…</div>}
         {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
         {evidence && renderEkstraFelter(p.id, evidence)}
+        {evidence?.ukendte?.length ? renderUkendteFelter(evidence.ukendte) : null}
 
         <div style={sectionHeader(22)}>Hændelser · tidslinje fra prosaen</div>
         {haendelseNotice && <div style={{ ...annoBox, color: T.bordeaux, fontSize: 12.5, marginBottom: 8 }}>{haendelseNotice}</div>}
@@ -2222,6 +2223,28 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           ))}
         </div>
       </>
+    );
+  }
+
+  // Ukendte slags oplysninger (fx en ny slags fra en import): vises som læse-kort med alle påstande og kilder, så de
+  // ikke forsvinder, som de fem slags gjorde før #558. De kan ikke redigeres her, før de får et rigtigt felt.
+  function renderUkendteFelter(ukendte: FeltEvidens[]) {
+    return (
+      <div role="group" aria-label="Andre oplysninger" style={{ marginTop: 12 }}>
+        <div style={{ fontFamily: T.mono, fontSize: 10.5, textTransform: 'uppercase', color: T.inkMuted, margin: '0 2px 6px' }}>Andre oplysninger · kan endnu ikke rettes her</div>
+        {ukendte.map((f) => (
+          <div key={f.factId} style={{ background: T.surfaceGround, border: `1px dashed ${T.lineStrong}`, borderRadius: 12, marginBottom: 9, padding: '10px 15px' }}>
+            <div style={{ fontFamily: T.mono, fontSize: 10.5, color: T.inkMuted, marginBottom: 4 }}>{f.faktatype}</div>
+            {f.oplysninger.map((o) => (
+              <div key={o.assertionId} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 14, padding: '2px 0' }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: o.erKonklusion ? T.success : '#bcae93' }} title={o.erKonklusion ? 'Konklusion' : 'Påstand'} />
+                <span style={{ fontFamily: T.serif, fontSize: 16 }}>{[o.vaerdiTekst, o.dateRaw].filter(Boolean).join(' · ') || o.vaerdi || '—'}</span>
+                <span style={{ fontSize: 12, color: T.inkMuted }}>{o.kilder.map((k) => k.sourceUdgave || k.sourceTitel || k.citatTekst).filter(Boolean).join(' · ') || 'Kilde ikke registreret'}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     );
   }
 
