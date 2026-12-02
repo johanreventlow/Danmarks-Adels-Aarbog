@@ -14407,3 +14407,81 @@ BEGIN
   RAISE NOTICE 'OK: kildevaelger-389 — fire writers med nye signaturer (gamle væk) kun for authenticated og med red_kildecitation; kun importerede påstande i ark, OCR, læser og red_ret_paastand; udgavens_ord sidst; hjælpere uden klient-EXECUTE';
 END $verify_kildevaelger_389$;
 -- END-VERIFY kildevaelger-389
+
+-- BEGIN-VERIFY creation-import-l0
+-- 7b L0 (blok creation-import-l0): import-enheden og skrivelisten. Kun katalog; ingen data læses eller skrives.
+-- (1) De tre tabeller findes, og private.reimport_batch har ingen import-kolonne (koblingen står i
+--     creation_import_batch). (2) trg_creation_import står aktiv på hver tabel i private.creation_import_tabelklasse()
+--     og er kun betinget af app.creation_import_batch. (3) Katalogvagten private.creation_import_katalog_vagt()
+--     (genbrugt, ikke gentaget) finder ingen overtrædelse, dvs. 0 uklassificerede tabeller. (4) De tre red_*
+--     (red_create_import, red_begin_import_batch, red_finalize_import_batch) kan kun kaldes af authenticated; ingen anon-,
+--     PUBLIC- eller service_role-EXECUTE, og de står på red_*-listen (c1 undtager red_*, som den vagt dækker). De private
+--     hjælpere creation_import_* kan ikke kaldes af nogen klientrolle.
+-- Prod før blokken: rød (tabellerne mangler).
+DO $verify_creation_import_l0$
+DECLARE
+  v_tabeller text[] := ARRAY['private.creation_import','private.creation_import_batch','private.creation_import_write'];
+  v_red text[] := ARRAY['public.red_create_import(text,bigint,jsonb)',
+                        'public.red_begin_import_batch(uuid,uuid,text,text)',
+                        'public.red_finalize_import_batch(uuid)'];
+  f text; r record; v_n int; v_vagt text;
+BEGIN
+  -- (1) tabeller og reimport_batch uden ny kolonne
+  FOREACH f IN ARRAY v_tabeller LOOP
+    IF to_regclass(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: tabellen % mangler', f; END IF;
+  END LOOP;
+  SELECT count(*) INTO v_n FROM pg_attribute a
+   WHERE a.attrelid = 'private.reimport_batch'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname ~ 'import';
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.reimport_batch har % import-kolonner (koblingen skal stå i creation_import_batch)', v_n;
+  END IF;
+  -- (2) fangsttriggeren på hver katalogtabel
+  IF to_regprocedure('private.creation_import_tabelklasse()') IS NULL
+     OR to_regprocedure('private.creation_import_katalog_vagt()') IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: katalogfunktionerne mangler';
+  END IF;
+  v_n := 0;
+  FOR r IN SELECT k.tabel, to_regclass(CASE WHEN k.tabel LIKE 'private.%' THEN k.tabel ELSE 'public.'||k.tabel END) AS rel
+             FROM private.creation_import_tabelklasse() k ORDER BY k.tabel LOOP
+    IF r.rel IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: katalogtabellen % findes ikke', r.tabel; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = r.rel AND t.tgname = 'trg_creation_import'
+                      AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+                      AND position('app.creation_import_batch' IN pg_get_triggerdef(t.oid)) > 0) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: trg_creation_import mangler eller er slået fra på %', r.tabel;
+    END IF;
+    v_n := v_n + 1;
+  END LOOP;
+  IF v_n = 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: tabelkataloget er tomt'; END IF;
+  -- (3) katalogvagten
+  SELECT string_agg(g.vagt||':'||g.tabel||coalesce(':'||g.detalje,''), ', ' ORDER BY g.vagt, g.tabel) INTO v_vagt
+    FROM private.creation_import_katalog_vagt() g;
+  IF v_vagt IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: katalogvagten finder overtrædelser: %', v_vagt;
+  END IF;
+  -- (4) ACL: de tre red_* kun for authenticated; private hjælpere lukkede for alle klientroller
+  FOREACH f IN ARRAY v_red LOOP
+    IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: % mangler', f; END IF;
+    IF NOT has_function_privilege('authenticated', f, 'EXECUTE') OR has_function_privilege('anon', f, 'EXECUTE')
+       OR has_function_privilege('service_role', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   WHERE p.oid = to_regprocedure(f) AND a.grantee = 0 AND a.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: % skal kun kunne kaldes af authenticated', f;
+    END IF;
+  END LOOP;
+  FOR r IN SELECT p.oid, p.oid::regprocedure::text AS sig FROM pg_proc p
+            WHERE p.pronamespace = 'private'::regnamespace AND p.proname LIKE 'creation\_import%' ESCAPE '\' LOOP
+    IF has_function_privilege('anon', r.oid, 'EXECUTE') OR has_function_privilege('authenticated', r.oid, 'EXECUTE')
+       OR has_function_privilege('service_role', r.oid, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   WHERE p.oid = r.oid AND a.grantee = 0 AND a.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: % må ikke kunne kaldes af klienter', r.sig;
+    END IF;
+  END LOOP;
+  -- ingen anon-EXECUTE på nogen public-funktion, hvis navn rummer import-enhedens (de tre ovenfor er de eneste)
+  SELECT count(*) INTO v_n FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^red_(create_import|begin_import_batch|finalize_import_batch)$'
+     AND has_function_privilege('anon', p.oid, 'EXECUTE');
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: anon kan kalde % import-funktioner', v_n; END IF;
+  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller, reimport_batch uden import-kolonne; trg_creation_import aktiv på hver katalogtabel; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE';
+END $verify_creation_import_l0$;
+-- END-VERIFY creation-import-l0
