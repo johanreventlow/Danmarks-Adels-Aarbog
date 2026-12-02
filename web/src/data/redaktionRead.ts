@@ -87,7 +87,11 @@ export type FeltEvidens = {
 };
 // felter: en LISTE af facts pr. felt — en person kan have flere facts af samme type (fx 6 titler
 // gennem livet). uenig er PR. FACT (kilde-uenighed om samme forhold), ikke på tværs af distinkte facts.
-export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null };
+// ukendte: fakta af en slags, redaktionen endnu ikke har et felt til (fx en ny slags fra en import). De vises som
+// læse-kort i stedet for at forsvinde, som de fem slags gjorde før #558. Forældre-slottene har deres egne flader.
+export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null; ukendte?: FeltEvidens[] };
+// Faktatyper, der vises andre steder i redaktionen (familien og »Forældre ukendt«), og derfor ikke er »ukendte«.
+const EGEN_FLADE_FAKTATYPER = new Set(['forældrefamilie', 'forældre_ukendt']);
 
 type RawFact = { id: number; faktatype: string };
 type RawAssert = { id: number; target_id: number; vaerdi_tekst: string | null;
@@ -117,10 +121,13 @@ export function joinEvidence(rows: {
     citByAssert.set(c.assertion_id, list);
   }
   const felter: Record<string, FeltEvidens[]> = {};
+  const ukendte: FeltEvidens[] = [];
   const sortedFacts = [...rows.facts].sort((a, b) => a.id - b.id);
   for (const f of sortedFacts) {
-    const felt = FAKTATYPE_FELT[f.faktatype];
-    if (!felt) continue; // kun kerne-fakta (navn/foedt/doed/titel)
+    const kendt = FAKTATYPE_FELT[f.faktatype];
+    if (!kendt && EGEN_FLADE_FAKTATYPER.has(f.faktatype)) continue;
+    // Ukendt slags: feltnøglen er faktatypen selv; den bruges kun til visning (kortene er læse-kort).
+    const felt = kendt ?? f.faktatype;
     const valgt = concByFact.get(f.id) ?? null;
     const opl = rows.assertions
       .filter((a) => a.target_id === f.id)
@@ -138,12 +145,13 @@ export function joinEvidence(rows: {
     // uenig = >1 DISTINKT NON-TOM værdi inden for DETTE fact. Tomme værdier ekskluderes
     // (ellers ville en rigtig værdi + en tom assertion give falsk "uenig").
     const distinkte = new Set(opl.map((o) => o.vaerdi.trim()).filter(Boolean));
-    (felter[felt] ??= []).push({
+    const ev: FeltEvidens = {
       felt, faktatype: f.faktatype, factId: f.id,
       konklusionAssertionId: valgt, oplysninger: opl, uenig: distinkte.size > 1,
-    });
+    };
+    if (kendt) (felter[felt] ??= []).push(ev); else ukendte.push(ev);
   }
-  return { felter, koen: rows.koen };
+  return ukendte.length ? { felter, koen: rows.koen, ukendte } : { felter, koen: rows.koen };
 }
 
 export async function fetchPersonEvidence(personId: string): Promise<PersonEvidence> {

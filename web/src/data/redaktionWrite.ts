@@ -23,6 +23,15 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
 };
 export const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
+// #556: familiens datofakta. Konventionen i prod (476 vielser, 27 skilsmisser målt 2/12) er vaerdi_tekst NULL og datoen i
+// date_raw, så værdien sendes som p_date_raw med grænser og p_vaerdi som NULL — ellers ville datoen stå to steder.
+export const FAMILIE_DATO_FELT: Record<string, string> = { vielse: 'vielse', skilsmisse: 'skilsmisse' };
+const faktatypeAf = (felt: string | undefined) => (felt ? FELT_FAKTATYPE[felt] ?? FAMILIE_DATO_FELT[felt] : undefined);
+function familieDatoArgs(c: Change): Record<string, unknown> {
+  if (!c.felt || !FAMILIE_DATO_FELT[c.felt]) return {};
+  const raw = (c.vaerdi ?? '').trim();
+  return raw ? { p_vaerdi: null, ...datoGraenseArgs(raw, c.felt, true) } : { p_vaerdi: null };
+}
 // #558: felter, hvis værdi er en tekst (fx ordenens navn), og som KAN have en dato ved siden af (hvornår ordenen blev
 // givet). Teksten går i vaerdi_tekst, datoen i date_raw — modsat DATE_FELT, hvor værdien selv er datoen.
 export const TEKST_DATO_FELT = new Set(['dekoration', 'doedsaarsag', 'klosterindgang', 'adling']);
@@ -56,10 +65,17 @@ function datoFeltArgs(c: Change, medGraenser: boolean): Record<string, unknown> 
 // floruit-fakta får kvalifikatoren 'floruit' som ved importen: et dokumenteret aktivt spænd, ikke en levetid (invariant 5).
 function datoGraenseArgs(raw: string, felt: string, medGraenser: boolean): Record<string, unknown> {
   if (!medGraenser) return { p_date_raw: raw };
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return { p_date_raw: raw };
+  return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+}
+
+// De grænser, en datotekst sendes med (null = læseren forstår den ikke, så den gemmes uden grænser). Delt med
+// redaktionens »Forstået som …«, så det, redaktøren ser, er præcis det, der sendes.
+export function datoGraenserFor(raw: string, felt: string): { min: string | null; max: string | null; qualifier: string | null } | null {
   const d = normaliserOcrDato(raw.trim());
-  if (!d.understood) return { p_date_raw: raw };
-  return { p_date_raw: raw, p_date_min: d.min, p_date_max: d.max,
-    p_date_qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
+  if (!d.understood) return null;
+  return { min: d.min, max: d.max, qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
 }
 
 // »Opret person« (#564): fødslens/dødens datotekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne
@@ -372,6 +388,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     // datofelt, når formularen har et (en værdi med sted må ikke blive til datoteksten).
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
+    Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_edit_oplysning', args };
@@ -418,18 +435,20 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
+    Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_tilfoej_oplysning', args };
   }
   // Operation B: opret NYT distinkt fact (fx ny titel).
-  if (c.art === 'opretFakta' && c.felt && FELT_FAKTATYPE[c.felt]) {
+  if (c.art === 'opretFakta' && faktatypeAf(c.felt)) {
     const args: Record<string, unknown> = {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
-      p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
+      p_faktatype: faktatypeAf(c.felt), p_vaerdi: c.vaerdi,
     };
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
+    Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_opret_fakta', args };

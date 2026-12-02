@@ -6,7 +6,10 @@ import { getAll } from '@daa/core';
 import { supabase } from '../supabase';
 import { orThrow } from './orThrow';
 
-export type FamiliePaastand = { assertionId: string; dateRaw: string | null; valgt: boolean; sourceIds: number[] };
+// dateMin/dateMax: de gemte grænser (til »Forstået som …« ved redigering). sideTrykt: den trykte side på den første
+// bundne kilde, så »Ret« kan forudfylde bog og side som på personens fakta (#389).
+export type FamiliePaastand = { assertionId: string; dateRaw: string | null; dateMin: string | null; dateMax: string | null;
+  valgt: boolean; sourceIds: number[]; sideTrykt: string | null };
 export type FamilieBegivenhed = { factId: string; faktatype: 'vielse' | 'skilsmisse'; sted: string | null; paastande: FamiliePaastand[] };
 export type FamilieMedlem = { personId: string; rolle: string; ordinal: number | null; konfidens: string | null };
 export type FamilieArk = {
@@ -21,9 +24,9 @@ export type FamilieArk = {
 type RawFamily = { id: number; type: string | null };
 type RawMember = { family_id: number; person_id: number; rolle: string; ordinal: number | null; konfidens: string | null };
 type RawFact = { id: number; subjekt_id: number; faktatype: string; place: { navn: string | null } | null };
-type RawAssert = { id: number; target_id: number; date_raw: string | null };
+type RawAssert = { id: number; target_id: number; date_raw: string | null; date_min?: string | null; date_max?: string | null };
 type RawConc = { target_id: number; valgt_assertion_id: number | null };
-type RawCit = { assertion_id: number; source_id: number | null };
+type RawCit = { assertion_id: number; source_id: number | null; side_trykt?: string | null };
 type RawExt = { person_id: number; source_id: number | null };
 
 const BARN_ROLLER = new Set(['barn', 'adopteret_barn', 'plejebarn', 'stedbarn']);
@@ -40,9 +43,11 @@ export function byggFamilieArk(rows: {
     kilderAfPerson.get(e.person_id)!.add(e.source_id);
   }
   const kilderAfAssert = new Map<number, number[]>();
+  const sideAfAssert = new Map<number, string | null>();
   for (const c of rows.citations) {
     if (c.source_id == null) continue;
     kilderAfAssert.set(c.assertion_id, [...(kilderAfAssert.get(c.assertion_id) ?? []), c.source_id]);
+    if (!sideAfAssert.has(c.assertion_id)) sideAfAssert.set(c.assertion_id, c.side_trykt ?? null);
   }
   const valgtAfFact = new Map(rows.conclusions.map((c) => [c.target_id, c.valgt_assertion_id]));
   const paastandeAfFact = new Map<number, RawAssert[]>();
@@ -52,7 +57,8 @@ export function byggFamilieArk(rows: {
     if (f.faktatype !== 'vielse' && f.faktatype !== 'skilsmisse') continue;
     const valgt = valgtAfFact.get(f.id) ?? null;
     const paastande = (paastandeAfFact.get(f.id) ?? []).sort((a, b) => a.id - b.id).map((a) => ({
-      assertionId: String(a.id), dateRaw: a.date_raw, valgt: a.id === valgt, sourceIds: kilderAfAssert.get(a.id) ?? [],
+      assertionId: String(a.id), dateRaw: a.date_raw, dateMin: a.date_min ?? null, dateMax: a.date_max ?? null,
+      valgt: a.id === valgt, sourceIds: kilderAfAssert.get(a.id) ?? [], sideTrykt: sideAfAssert.get(a.id) ?? null,
     }));
     const liste = begivenhederAfFamilie.get(f.subjekt_id) ?? [];
     liste.push({ factId: String(f.id), faktatype: f.faktatype, sted: f.place?.navn ?? null, paastande });
@@ -126,13 +132,13 @@ export async function fetchFamilieArk(): Promise<FamilieArk[]> {
   ]);
   const factIds = facts.map((f) => f.id);
   const [assertions, conclusions] = factIds.length ? await Promise.all([
-    getAll<RawAssert>(() => supabase.from('assertion').select('id,target_id,date_raw')
+    getAll<RawAssert>(() => supabase.from('assertion').select('id,target_id,date_raw,date_min,date_max')
       .eq('target_type', 'fact').in('target_id', factIds).order('id') as never),
     getAll<RawConc>(() => supabase.from('conclusion').select('target_id,valgt_assertion_id')
       .eq('target_type', 'fact').in('target_id', factIds).order('target_id') as never),
   ]) : [[], []];
   const citations = assertions.length
-    ? orThrow(await supabase.from('citation').select('assertion_id,source_id').in('assertion_id', assertions.map((a) => a.id)),
+    ? orThrow(await supabase.from('citation').select('assertion_id,source_id,side_trykt').in('assertion_id', assertions.map((a) => a.id)),
       'fetchFamilieArk/citation') as RawCit[]
     : [];
   return byggFamilieArk({ families, members, facts, assertions, conclusions, citations, externalIds });
