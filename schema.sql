@@ -27064,8 +27064,9 @@ GRANT EXECUTE ON FUNCTION public.red_create_import(text,bigint,jsonb) TO authent
 --                                  tabellen; triggeren afviser med IMPORT_TABEL_FORBUDT). En tabel, der er tvivl om, er
 --                                  aldrig; den syntetiske kørsel (Task 5) viser, om en writer rører den.
 --   creation_import_projektion()   de navngivne mutable projektioner (spec §6.2 regel 1): art egen = felter, importens
---                                  writere ændrer på egne rækker; art cache = person.visning_*, som triggerne må ændre også
---                                  på fremmede rækker (invariant 4; samme liste som version_pk_registry.skip_cols).
+--                                  writere ændrer på egne rækker; art cache = afledte felter, som triggerne må ændre også
+--                                  på fremmede rækker (invariant 4): person.visning_* (samme liste som
+--                                  version_pk_registry.skip_cols) og slægtsnavnskarantænens upsert-kolonner.
 --   creation_import_polymorf()     polymorfe (type, id)-par, som fremmednøgler ikke vagter (Fable fund 6).
 --   creation_import_katalog_vagt() de rækker, der bryder katalogreglerne; tom = grøn. Den genbruges uændret af
 --                                  verify-enheden (Task 6) og testgruppen katalog.
@@ -27090,7 +27091,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('estate', 'slettes', 'nye godser, importen opretter'),
     ('organisation', 'slettes', 'nye organisationer, importen opretter'),
     ('text_mention', 'slettes', 'afledt linkindeks: narrativ-triggeren indsætter i den, når et importnarrativ har et link (Codex fund 10)'),
-    ('slaegtsnavn_karantaene', 'slettes', 'afledt af regen_person_visning (trigger) for importens personer med flere efternavne; FK til person, så den følger personen som text_mention'),
+    ('slaegtsnavn_karantaene', 'slettes', 'afledt cache-tabel (invariant 4), som regen_person_visning vedligeholder, ligesom text_mention; aldrig ville afvise hver importperson med mere end ét efternavn'),
     ('private.source_persona_identity', 'slettes', 'identitetens aktuelle række for importens personas (hele strømmen slettes)'),
     ('private.source_persona_identity_event', 'slettes', 'identitetens events for importens personas (hele strømmen slettes)'),
     ('private.narrative_record_publication', 'slettes', 'narrativbindingen for importens narrativer (hele strømmen slettes)'),
@@ -27167,7 +27168,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.narrative_legacy_publication', 'aldrig', 'ældre publiceringsform før kontrakt v2'),
     ('private.legacy_placement_disposition', 'aldrig', 'ældre placeringsafgørelser (1939-sporet)'),
     ('private.marriage_ordinal_correction', 'aldrig', 'redaktionel rettelse af ægteskabsnumre'),
-    ('private.text_revision_reconciliation', 'aldrig', 'redaktionel afstemning af tekstrevisioner'),
+    ('private.text_revision_reconciliation', 'aldrig', 'skrives af private.write_text_revision_reconciliation, tekstrevisions-writeren inde i en reimport-batch for en eksisterende udgave; ikke en del af oprettelsen'),
     ('private.relation_classification_event', 'aldrig', 'redaktionel relationsklassifikation'),
     ('private.relation_reopen', 'aldrig', 'redaktionel genåbning af relationer'),
     ('private.identity_control_parent_card', 'aldrig', 'forældrekort i identitetskontrollen; uden for bogtabel(); tvivl'),
@@ -27215,7 +27216,11 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('person', 'visning_titel', 'cache'),
     ('person', 'visning_efternavn', 'cache'),
     ('person', 'visning_fuldt_navn', 'cache'),
-    ('person', 'visning_floruit', 'cache')
+    ('person', 'visning_floruit', 'cache'),
+    -- cache: slægtsnavnskarantænen, som regen_person_visning upserter (ON CONFLICT (person_id) DO UPDATE SET n_distinct,
+    -- noteret_at), også for fremmede personer.
+    ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
+    ('slaegtsnavn_karantaene', 'noteret_at', 'cache')
   ) v(tabel, kolonne, art)
 $$;
 
@@ -27250,8 +27255,8 @@ $$;
 --   pk_mangler                klasse ≠ aldrig uden primærnøgle (detalje = klasse)
 --   projektion_kolonne_mangler, projektion_art_ugyldig, projektion_dublet
 --   projektion_klasse         projektionens tabel er uklassificeret eller aldrig
---   cache_afviger             kolonne i den symmetriske forskel mellem cache-listen, person.visning_* og
---                             version_pk_registry.skip_cols for person (eller cache på en anden tabel end person)
+--   cache_afviger             kolonne i den symmetriske forskel mellem personens cache-rækker, person.visning_* og
+--                             version_pk_registry.skip_cols for person (cache på andre tabeller er tilladt)
 --   polymorf_udaekket         polymorf_*-par fra person_purge_kandidatkolonner() uden katalogrække (detalje = type/id)
 --   polymorf_kolonne_mangler  katalogpar, hvis kolonner ikke findes (detalje = type/id)
 CREATE OR REPLACE FUNCTION private.creation_import_katalog_vagt()
@@ -27313,8 +27318,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, priva
     SELECT 'projektion_klasse', p.tabel, p.kolonne FROM proj p
      WHERE NOT EXISTS (SELECT 1 FROM kat k WHERE k.tabel=p.tabel AND k.relid IS NOT NULL
                           AND k.klasse IN ('slettes','skelet','audit','midlertidig'))
-    UNION ALL
-    SELECT 'cache_afviger', p.tabel, p.kolonne FROM proj p WHERE p.art='cache' AND p.tabel<>'person'
     UNION ALL
     SELECT 'cache_afviger', 'person', d.kolonne FROM (
       (SELECT kolonne FROM cache_kat EXCEPT SELECT kolonne FROM cache_attr)

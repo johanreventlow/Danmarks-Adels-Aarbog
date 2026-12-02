@@ -383,16 +383,38 @@ BEGIN
       (SELECT array_agg(tabel||'.'||kolonne ORDER BY tabel||'.'||kolonne) FROM private.creation_import_projektion()
         WHERE art='egen');
   END IF;
-  -- cache: præcis person.visning_* i kataloget.
+  -- cache: præcis person.visning_* for person, og ellers kun slægtsnavnskarantænens upsert-kolonner.
   IF (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
        WHERE art='cache' AND tabel='person')
      IS DISTINCT FROM (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_catalog.pg_attribute
                         WHERE attrelid='public.person'::regclass AND attname LIKE 'visning\_%' AND NOT attisdropped)
-     OR EXISTS (SELECT 1 FROM private.creation_import_projektion() WHERE art='cache' AND tabel<>'person') THEN
+     OR EXISTS (SELECT 1 FROM private.creation_import_projektion()
+                 WHERE art='cache' AND tabel NOT IN ('person','slaegtsnavn_karantaene')) THEN
     RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes (cache)';
   END IF;
 END $t$;
 \echo OK projektion_kolonner_findes
+
+-- karantaene_cache: slægtsnavnskarantænen er slettes (afledt cache-tabel), dens upsert-kolonner (regen_person_visning:
+-- ON CONFLICT (person_id) DO UPDATE SET n_distinct, noteret_at) står som cache, og cache_afviger er tom.
+DO $t$
+BEGIN
+  IF (SELECT klasse FROM private.creation_import_tabelklasse() WHERE tabel='slaegtsnavn_karantaene')
+     IS DISTINCT FROM 'slettes' THEN
+    RAISE EXCEPTION 'TEST_FAILED karantaene_cache (klasse)';
+  END IF;
+  IF (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
+       WHERE tabel='slaegtsnavn_karantaene' AND art='cache')
+     IS DISTINCT FROM ARRAY['n_distinct','noteret_at'] THEN
+    RAISE EXCEPTION 'TEST_FAILED karantaene_cache (kolonner): %',
+      (SELECT array_agg(kolonne||'/'||art ORDER BY kolonne) FROM private.creation_import_projektion()
+        WHERE tabel='slaegtsnavn_karantaene');
+  END IF;
+  IF pg_temp.vagt('cache_afviger') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED karantaene_cache (cache_afviger): %', pg_temp.vagt('cache_afviger');
+  END IF;
+END $t$;
+\echo OK karantaene_cache
 
 -- pk_findes: hver tabel med klasse ≠ aldrig har en primærnøgle.
 DO $t$
