@@ -29,8 +29,9 @@ køre mellem `foer` og importen ud over importen selv, og intet mellem `efter` o
 
 ```sh
 psql -X -d <kopi> -v navn=foer  -f tests/sql/import-kontrol/snapshot.sql
-#   … importen: red_create_import (før eller efter snapshottet), og pr. batch én transaktion
-#     red_authorize_reimport → red_begin_import_batch → writere → red_finalize_import_batch → COMMIT
+#   … importen: red_create_import (før eller efter snapshottet); pr. batch red_authorize_reimport (gatewayen kan
+#     udstede den i en tidligere transaktion, se M5 nedenfor) og én transaktion
+#     red_begin_import_batch → writere → red_finalize_import_batch → COMMIT
 psql -X -d <kopi> -v navn=efter -f tests/sql/import-kontrol/snapshot.sql
 psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> -f tests/sql/import-kontrol/sammenlign.sql
 ```
@@ -71,9 +72,10 @@ tabelklassekataloget). For audit sammenlignes kun (tabel, pk), ikke nettoeffekte
 `red_begin_import_batch` logger dens forbrug som en audit-UPDATE. Valget er **eksplicit audit-nøgle**: før-snapshottet
 **må tages før `red_authorize_reimport`** (anbefalet: før hele importen). Autorisationen står da i diffen som NY og på
 listen som en audit-UPDATE; da nøglen er audit, matches den på (tabel, pk), og dens indhold kontrolleres mod
-`after_sha256` (sat af finalize, for en replay af replay-logningen). Et før-snapshot taget efter autorisationen virker
-også (diffen siger da ÆNDRET). Testen `vindue_kun_egne_raekker` dækker valget: replayens autorisation udstedes og
-forbruges efter før-snapshottet.
+`after_sha256` (sat af finalize, for en replay af replay-logningen). Testen `vindue_kun_egne_raekker` dækker valget:
+replayens autorisation udstedes og forbruges efter før-snapshottet (og i `alt_fundet` gælder det samme for importens tre
+autorisationer). Et før-snapshot taget mellem en committet autorisation og batchen bør også virke (diffen siger da
+ÆNDRET, og audit-nøglen matcher stadig på (tabel, pk)), men den rækkefølge er ikke prøvet af testen.
 
 Følge for operatøren: en autorisation, der udstedes i vinduet, men **ikke** forbruges af en batch under importen (fx en
 kørsel, hvis batchtransaktion rullede tilbage efter en committet autorisation), er en skrivning uden listerække og giver

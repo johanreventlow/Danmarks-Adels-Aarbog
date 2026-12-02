@@ -208,10 +208,15 @@ SELECT (SELECT count(*) FROM ik_diff) AS n_diff,
        (SELECT count(*) FROM ik_liste) AS n_listenoegler,
        (SELECT count(*) FROM ik_liste WHERE netto='ingen') AS n_ingen,
        (SELECT count(*) FROM ik_kontroldiff) AS n_kontrol,
+       (SELECT count(*) FROM import_kontrol.snapshot WHERE navn=:'foer') AS n_snap_foer,
+       (SELECT count(DISTINCT tabel) FROM import_kontrol.snapshot WHERE navn=:'foer') AS n_rel_foer,
+       (SELECT count(*) FROM import_kontrol.snapshot WHERE navn=:'efter') AS n_snap_efter,
+       (SELECT count(DISTINCT tabel) FROM import_kontrol.snapshot WHERE navn=:'efter') AS n_rel_efter,
        (SELECT count(*) FROM ik_fund) AS n_fund,
        (SELECT count(*)>0 FROM ik_fund) AS har_fund,
        (SELECT coalesce(string_agg(f.kode||': '||f.tabel||' '||f.pk::text||' ('||f.detalje||')',E'\n'
                                    ORDER BY f.kode, f.tabel, f.pk::text),'') FROM ik_fund f) AS fund_tekst \gset
+\echo 'IMPORT_SAMMENLIGNING_OMFANG: snapshot foer: ':n_snap_foer 'rækker i ':n_rel_foer 'ikke-tomme relationer; snapshot efter: ':n_snap_efter 'rækker i ':n_rel_efter 'ikke-tomme relationer'
 \echo 'IMPORT_SAMMENLIGNING: vindue=(':g_foer',':g_efter'] diffnoegler=':n_diff '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') listeraekker=':n_listeraekker 'listenoegler=':n_listenoegler '(ingen=':n_ingen') kontroltabelraekker=':n_kontrol 'fund=':n_fund
 \if :har_fund
   \echo :fund_tekst
