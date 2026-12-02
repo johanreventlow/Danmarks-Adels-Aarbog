@@ -529,6 +529,32 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 75. Oplysninger, som 1939-importen hæftede på en forkert person, er fjernet (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/importfejl-2026-12-02/importfejl.zsh` (præcis ét flag; pinner
+kørslens sha256 `d20de9e3…c6bf` og fortryd-testens `d65577c3…8646`). Kørsel:
+`docs/runbooks/2026-12-02-importfejl-forkert-person.sql`; beslutning `docs/decisions.md` 2026-12-02. Ingen DDL.
+
+- **Fund:** 1939-efterudtrækket udtrak fakta af en forkert posts tekst (se beslutningen). Kontrolscript:
+  `tools/importfejl-2026-12-02/forkert_tekst.py` (udtrækstekst mod postens egen tekst i arbejdsfilerne).
+- **Rettet:**
+  - 6 datopåstande med faktum, konklusion og citation: 1070 Christian Albrecht (fødsel 1745, død »s. A.«, begravelse
+    24 Dec., fra 1079), 1808 Hr. Otto (død 12 Nov. 1587, begravelse 17 Dec., fra 1462), 1813 Carl von Carlstein
+    (død »kort før 1761«, fra 951).
+  - Familie 722 (kun 1109 Ditlev som part, fra Henning 960's tekst) fjernet; dens note 1557 (Dorothea von Lehstens
+    forældre) flyttet til familie 395 (Henning ⚭ Dorothea).
+  - Navnecitaterne 11174, 12679, 12686 sat til personens egen tekst.
+- **Backup:** `~/.private/importfejl-2026-12-02/daa-prod-20261202150854Z-foer-importfejl.dump` (sha256 `71bf0a22…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle fire sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; prod uændret bagefter.
+  Første prøve stoppede ved en for streng forudsætning (familie 395 har note 1454); rettet til at kræve netop den.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7693–7696** (1070, 1808, 1813, 1109). Efterkontrol (MCP, læs): påstande,
+  fakta og familie 722 væk; note 1557 på familie 395; citaterne rettet; `visning_foedt/doed` tomme for 1070, 1808 og
+  1813, Ditlevs `visning_doed` stadig 1547.
+- **Fortryd:** i personens historik, eller `importfejl.zsh --fortryd`. Fortrydes §68 i sin helhed, giver sæt 7119,
+  7562 og 7563 divergens (påstandene findes ikke): fortryd denne kørsel først.
+- **Samme dag i redaktionen:** 1300's fødsel (»186l« → 1861) og 1271's død (»3 Febr. 1873« → 8 Febr. 1878) rettet af
+  projektejeren i kvalitetsarket. Emekes og Claus' manglende 1939-tekster: #587.
+
 ## 74. 27 dødsdatoer uden eget år får en rettet læsning (#409) — dataceremoni — LIVE i prod (2026-12-02)
 
 **Kørt 2/12** fra projektejerens shell (`!`) med `tools/dato-409/haandrettelse/haand409.zsh` (præcis ét flag; pinner
