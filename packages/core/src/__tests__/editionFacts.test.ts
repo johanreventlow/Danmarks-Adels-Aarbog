@@ -3,6 +3,7 @@ import { FAKTA_UDELADT, factValue, type PublicPersonFactRow } from '../personFac
 import { ENKELTVAERDI_TYPER, faktaVaerdierEns } from '../factEquality';
 import { erRelativDato } from '../relativeDates';
 import { fornavneFoerFoedenavn } from '../slaegtsnavn';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, visningForFoedtISlaegten } from '../faktaVisning';
 import type { Koordinat, PostMarkering } from '../postMarkeringer';
 import {
   byggUdgaveFakta,
@@ -1193,6 +1194,18 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
       expect(l.vaerdi).toBe('Erik de Holm');
       expect('valgtNavn' in l).toBe(false);
     });
+    // final review I2: født i slægten med et fødenavn (#521 gav 11 sådanne) — #537-vejen sætter fornavne/bogensNavn,
+    // visningForFoedtISlaegten fjerner dem, og det rensede navn vises med bogens tekst under (ende til ende)
+    it('født i slægten med #521-fødenavn: renset navn vises efter visningForFoedtISlaegten', () => {
+      const rs = [...renset(n18('Anna Comtesse Holm'), 'Anna Holm'), fn('Holm', { person_id: 2 })];
+      const raa = byggUdgaveFakta(input(rs, FOEDT), '1');
+      expect(navne(raa)[0]).toMatchObject({ fornavne: 'Anna', valgtNavn: { vaerdi: 'Anna Holm', medSlaegtsnavn: true } });
+      const l = navne(visningForFoedtISlaegten(raa))[0];
+      expect(faktaLinjeVaerdi(l)).toBe('Anna Holm');
+      expect(bogensNavnTekst(l)).toBe('DAA 2018-20 skriver: Anna Comtesse Holm');
+      expect(faktaTypeNavn('navn', { foedtISlaegten: true, fornavne: l.fornavne != null, medSlaegtsnavn: l.valgtNavn?.medSlaegtsnavn }))
+        .toBe('Navn');
+    });
     it('sammenlagte fakta: ens valgt bevares, forskelligt eller manglende valgt → fjernes', () => {
       const raekke = (pid: number, valgt: string | null) => {
         const b = tekst({ person_id: pid, faktatype: 'navn', vaerdi_tekst: 'Erik de Holm', source_id: 1, source_label: 'DAA 2018-20', chosen: valgt == null });
@@ -1534,6 +1547,21 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     expect(ogsaa(med)).toHaveLength(1);
     expect(ogsaa(med)).toEqual(ogsaa(uden));
     expect(med.linjer.some((l) => 'valgtNavn' in l)).toBe(false);
+  });
+  // #543 final review I1 (prod-formen hos 298): hovedopslaget har selv et renset navn, og den markerede post står som
+  // dæmpet note — linjen bærer hovedopslagets `valgtNavn`, `vaerdi` er bogens tekst, og noten står én gang.
+  it('#543: hovedopslag med renset navn + markeret post → valgtNavn på linjen og én dæmpet note', () => {
+    const rows = () => {
+      const bogY = t18(Y, 'navn', 'Erik de Holm', { chosen: false });
+      return [bogY, t18(Y, 'navn', 'Erik', { fact_id: bogY.fact_id, source_id: null, source_label: null }),
+        t18(X, 'navn', 'Erik Christian lensgreve de Holm')];
+    };
+    const v = byggUdgaveFakta(i18(rows(), { foedtISlaegten: true, slaegtsnavn: 'Holm' }), '1');
+    const navnelinjer = v.linjer.filter((l) => l.faktatype === 'navn');
+    expect(navnelinjer).toHaveLength(1);
+    expect(navnelinjer[0]).toMatchObject({ vaerdi: 'Erik de Holm', valgtNavn: { vaerdi: 'Erik', medSlaegtsnavn: false } });
+    expect(ogsaa(v)).toHaveLength(1);
+    expect(ogsaa(v)[0].vaerdi).toBe('Erik Christian lensgreve de Holm');
   });
 
   // ---- fixtures (på describe-niveau, så invarianterne i første describe også ser dem) ----
