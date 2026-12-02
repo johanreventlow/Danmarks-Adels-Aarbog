@@ -57,6 +57,7 @@ export type {
   RawFact,
   Union,
   ParentChild,
+  UdgaveUenig,
   Koen,
   Konfidens,
   AppPerson,
@@ -99,6 +100,7 @@ export * from './kunIAeldre';
 export * from './modelTraversering';
 export * from './konfTekst';
 export * from './fokusTrae';
+export * from './udgaveUenig';
 export * from './faktaVisning';
 // Slægtskab som kontekst over navnet og »Er vi i familie?«-teksterne — flyttet fra web/src/data (mobil-paritet, batch 7).
 export * from './slaegtskab';

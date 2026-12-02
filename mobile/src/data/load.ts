@@ -10,7 +10,7 @@ import {
   boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggLinjeAdelsnavne, byggPostMarkeringer, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
+  byggLinjeAdelsnavne, byggPostMarkeringer, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
   type RawPostMarkering, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
@@ -446,7 +446,8 @@ export async function loadFromSupabase(opts?: {
   // ÉN kanonisk post (spec 2026-07-02). Kun afklarede identiteter foldes; konflikter karantæneres.
   const edges = sameAsEdges;
   const extMap = new Map((extIds || []).map((x) => [String(x.person_id), { linje: x.linje, nr: x.nr, nr_label: x.nr_label ?? null }]));
-  const collapsed = collapseSameAs(rawDb, edges, extMap);
+  // Udgaven pr. person-række (som web), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken forælder.
+  const collapsed = collapseSameAs(rawDb, edges, extMap, byggUdgaveModel(sources, extIds).udgaveForPersonRaekke);
   if (collapsed.quarantined.length) {
     console.warn('[samme_som] karantæne (foldes ikke):', collapsed.quarantined);
   }
