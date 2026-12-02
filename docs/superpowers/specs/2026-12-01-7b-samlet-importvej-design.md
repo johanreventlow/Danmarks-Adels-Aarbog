@@ -414,10 +414,23 @@ fra #153). Trinene har betegnelsen S0-S13 for ikke at forveksle dem med roadmapp
 S0 → S1 → S2 → S2b → S3 → S4 → S5 → **S7a** → S6 → (S6's ægtefæller) S7a → S8 → S9 → **S7b** → S10 → S11 →
 (efter publicering) S12.
 
-- **S7a (kerne):** navn, fødsel, død og køn, lige efter personerne er oprettet. Ægtefællernes kandidatsøgning og kort
-  har brug for navne. Familierne i S8 har brug for køn (Fable fund 4).
+- **S7a (kerne):** navn, fødsel, død og køn, lige efter personerne er oprettet, så rygraden har navne og familierne i
+  S8 har køn (Fable fund 4).
 - **S7b (resten):** de øvrige kategorier. Familier (S8) og opslagsposter (S9) ligger før, fordi et faktum kan pege på
   et sted (`sted_id`, `schema.sql:3628`) eller have en familie som subjekt (`:26194-26207`).
+- **Generel regel: et faktum skrives i det første trin, hvor alle dets mål findes** (Codex runde 4 fund 2).
+  - En fødsel eller død *med* sted kommer derfor i S7b, efter S9. Uden sted kommer den i S7a.
+  - Faktummet skrives ét sted og opdateres aldrig senere (den lukkede liste i §6.2).
+  - Promotionsreglen afgør trinnet ud fra faktummets mål, ikke ud fra kategorien.
+- **Kandidatsøgning inden for importen sammenligner personas, ikke personer** (Codex runde 4 fund 1).
+  - Kandidatgeneratoren læser navne fra kanoniske personer (`schema.sql:11364`). Importens egne personer har ikke
+    navn, før S7a har kørt, og ægtefællerne får først navn efter S6.
+  - Dubletter inden for importen findes derfor før oprettelsen, ved at sammenligne personas på S3's fortolkede navn og
+    årstal og på postens kontekst.
+  - Personas, der er samme person, samles i én klynge, og der oprettes én person pr. klynge. Usikre klynger går på
+    kort.
+  - Søgningen mod eksisterende prod-personer (Reventlow, ingifte) bruger generatoren som i dag.
+  - Så afhænger dedupliceringen ikke af rækkefølgen.
 - Leverancerne (§6.5) er udviklingsrækkefølgen. Kørselsrækkefølgen gælder hver fuld kørsel på kopien og i L5.
 
 **S0 — Slægt og struktur.** En ny writer (arbejdsnavn `structure_create`) opretter ud fra en profil:
@@ -512,7 +525,8 @@ genbruger den og opretter den ikke på ny.
   kan forvente version 0 (`:12559-12561`).
 - **Skriveliste og importid** (§6.2).
 - **Kandidatgate som for ægtefæller** (Fable fund 5). Før `person_create` kører kandidatgeneratoren for hver
-  hovedpersona.
+  hovedpersona mod eksisterende prod-personer. Klyngningen inden for importen (kørselsrækkefølgen) dækker hovedposter
+  og ægtefæller samlet, så en ægtefælle, der også har sin egen post, bliver én person.
   - Ingen kandidat giver regelafgørelsen »ny person« med regelversion i evidensen. Mindst én kandidat giver et kort.
   - Antagelsen »en ny slægt har ingen bestand« holder for Walstorp (0 navnetræf), men ikke for næste slægt.
     Rantzau har fx ca. 60 rækker i prod som ingifte.
@@ -543,9 +557,9 @@ genbruger den og opretter den ikke på ny.
    - Gaten tæller og stopper ved huller.
    - Det er her, de 97 Reventlow-huller ikke må gentage sig.
 3. **Identitet:**
-   - Kandidatgeneratoren kører mod hele prod, både Reventlow og ingifte slægter som Rantzau, Ahlefeldt og Sested,
-     **og mod importens egne, skjulte personer**. Den samme ægtefælle nævnt på flere poster (fx VI-9, VI-43, VII-4,
-     VII-6) må ikke blive flere personer (Fable fund 5).
+   - Kandidatgeneratoren kører mod hele prod, både Reventlow og ingifte slægter som Rantzau, Ahlefeldt og Sested.
+   - **Inden for importen klynges personas før oprettelsen** (kørselsrækkefølgen, regel om personas). Den samme
+     ægtefælle nævnt på flere poster (fx VI-9, VI-43, VII-4, VII-6) bliver én klynge og én person (Fable fund 5).
    - **Findes der en kandidat, går ægtefællen på kort.**
    - Findes der ingen, er afgørelsen »ny person« efter en navngiven regel med regelversion i evidensen (G7).
      Målarkitekturen kræver en eksplicit afgørelse, ikke fravær, og regelafgørelsen er eksplicit.
@@ -679,7 +693,7 @@ paritetsreglen: samme PR eller et issue på »mobil:«-linjen.
 | Situation | Kort |
 |---|---|
 | Segmentering afviger fra facit (68 + 5, fordeling pr. linje) | ja, før S2 |
-| Hovedperson eller ægtefælle med mindst én identitetskandidat (også blandt importens egne personer) | ja |
+| Hovedperson eller ægtefælle med mindst én identitetskandidat i prod, eller en usikker klynge af personas i importen | ja |
 | Godsets, stedets eller organisationens navneform er ukendt eller tvetydig | ja (redaktørkø) |
 | Fortolkning: modelforslag og regel er uenige om indhold (ikke kun form) | ja |
 | Køn eller dødsgrundlag kan ikke afgøres af reglen | ja |
@@ -697,7 +711,7 @@ er en plan og en eller flere PR'er. Hver har sit færdigbevis **på en frisk pro
 |---|---|---|
 | L0 Fundament | Import-enhed (§6.1), afgørelsespakke (§6.1b), skriveliste med klasser og indholds-sha, tabeldækkende før/efter-sammenligning, katalogvagter (tabelklasser, polymorfe referencer), generel manifestbygger og runner | Sammenligningen finder hver skrevet række på en syntetisk kørsel; vagterne er røde for en uklassificeret tabel; pakken afspilles to gange med samme resultat |
 | L1a Evidens | S0, S1 (inkl. tør segmentering i repoet), S2, S2b, S3, S4 som importafgrænset batch-writer | 68 + 5 records og personas; fortolkning for alle records; placements i de nye skemaer; tør kørsel på Reventlow alene giver dagens resultat; antal udskudte rækker målt |
-| L1b Rygrad | S5 (kandidatgate, genbrug af persona, dødsgrundlag, `unplaced_member`), S7a (navn, fødsel, død, køn), S6, S8 som batch-writer, S11's aktivering og skjul igen, **fortrydelsen** (§6.2) | 73 personer (eller dispositioner) med navn, familier, medlemskaber; dækningsgate grøn; rundturen (nedenfor) grøn |
+| L1b Rygrad | S5 (kandidatgate, genbrug af persona, dødsgrundlag, `unplaced_member`), S7a (navn, fødsel, død uden sted, køn), klyngning af personas, S6, S8 som batch-writer, S11's aktivering og skjul igen, **fortrydelsen** (§6.2) | 73 personer (eller dispositioner) med navn, familier, medlemskaber; dækningsgate grøn; rundturen (nedenfor) grøn |
 | L2 Fakta | S7b (alle ikke-strukturelle kategorier; dem, bogen ikke har, på opdigtede data) | Hver accepteret fortolkning er promoveret eller har en navngiven grund; rundturen grøn |
 | L3 Godser og embeder | S9 + strukturelle promotioner | Redaktørkøen er tom og afgjort; ingen nye dubletter; rundturen grøn |
 | L4 Formidling og app | S10, S12, S13, samlet gennemsyn | Gennemsynet er godkendt (hash); appen i prod viser hver slægt for sig og er prøvet mod en kopi i tre tilstande; rundturen grøn |
@@ -902,7 +916,7 @@ beslutninger«).
 19. Status `delvist skrevet`; fortrydelsen virker på enhver mængde finaliserede batches (§6.1).
 20. Rundturen skriv → aktivér → skjul → fortryd → genkør i hvert kopibevis fra L1b (§6.5).
 21. Kernefakta (navn, fødsel, død, køn) i L1b; én navnevej også for ægtefæller (S5, S6, S7a).
-22. Kandidatgate også for hovedpersoner og mod importens egne personer (S5, S6).
+22. Kandidatgate også for hovedpersoner; dubletter inden for importen findes ved klyngning af personas før oprettelsen (S5, S6, kørselsrækkefølgen).
 23. Sletning strengt efter skrivelistens nøgler med optælling; katalog over polymorfe referencer (§6.2).
 24. Visningscachen er kun undtaget for en opregnet liste (§10.3).
 25. Web med slægtsfilter i prod før L5, prøvet i tre tilstande (§6.5).
