@@ -35,8 +35,8 @@ db-rls i deploy låser læsere«).
 `DROP TRIGGER` på en eksisterende tabel (`ACCESS EXCLUSIVE`) ville derimod spærre **læserne** på det levende site på den
 tabel under hele triggerloopet. Blokken er skrevet, så den ikke gør det (loopet opretter kun manglende triggere og dropper
 aldrig), og det **måles** i generalprøven (trin 5). Blokken sætter `lock_timeout = '2s'` og `statement_timeout = '30s'`
-(nulstilles sidst). `statement_timeout` gælder hele `DO`-loopet som ÉN sætning: de ~104 `CREATE TRIGGER` skal altså nå
-igennem på under 30 s i prod. Prod er 25-40 gange langsommere end lokalt, og prods egen `statement_timeout` er 2 min.
+(nulstilles sidst). `statement_timeout` gælder hele `DO`-loopet som ÉN sætning: de ~208 `CREATE TRIGGER` (to pr. tabel,
+samme låsetype, så stadig én `ShareRowExclusiveLock` pr. tabel) skal altså nå igennem på under 30 s i prod. Prod er 25-40 gange langsommere end lokalt, og prods egen `statement_timeout` er 2 min.
 
 **Aldrig i denne runbook:** hemmeligheder, forbindelses-URL'er, adgangskoder. `$DSN` kommer fra projektejerens
 `~/.Renviron` (som ved §70). Dumps (med levende persondata) ligger uden for repo'et (`~/.private/creation-import-l0/`,
@@ -47,6 +47,9 @@ chmod 600).
 - PR 1 (`feat/7b-l0-fundament`) er grøn i CI (alle jobs) og har gennemgået Codex-, Opus- og Fable-runderne.
 - **Merge sker EFTER prod-DDL** (memory »merge før prod-DDL lægger siden ned«: Vercel deployer main ~3 min efter merge, og
   alt i main kommer med). Prod-ceremonien tager desuden alt i main med: trin 2 tjekker `origin/main`.
+- **Ingen redigering i Redaktionen under prøven og DDL'en** (trin 6.2-6.3). Begge holder `ShareRowExclusiveLock` på ca. 104
+  tabeller til `COMMIT`/`ROLLBACK`; en redaktørskrivning imens venter eller ender i en deadlock (40P01). Projektejeren er
+  eneste redaktør og holder Redaktionen lukket i vinduet.
 - Hvert prod-skridt kræver projektejerens **ja**. Prod-skrivning (prøve i prod, DDL) køres fra **projektejerens shell**
   med `psql-prod.zsh` og flaget `--jeg-mener-det`; sessionens shell skriver aldrig til prod. Læsninger går gennem den
   read-only `supabase`-MCP.
@@ -66,14 +69,14 @@ Frysning gælder kun vinduet fra generalprøvens start til DDL'en er kørt og ve
 
 ```zsh
 git fetch origin
-git diff 65c97c27 origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
-git log --oneline 65c97c27..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+git diff 5219475e origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+git log --oneline 5219475e..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
 ```
 **Diffen og loggen SKAL være TOMME.** PR 1 når først main efter DDL'en (trin 10), så alt, der står i `origin/main` siden
-65c97c27 (prods SQL efter §70), er en fremmed DB-ændring: **stop**, vurdér den, og gentag opgraderingstesten fra prods
+5219475e (prods SQL efter §72), er en fremmed DB-ændring: **stop**, vurdér den, og gentag opgraderingstesten fra prods
 faktiske commit og **generalprøven** (memory »parallel DB-ændring ugyldiggør generalprøve«); `creation-import-l0` skal stadig stå
 **sidst** i `db-migrations.sql`. (Grenens egne ændringer ses med `git diff origin/main -- …`, ikke her.) Tjek også i prod
-(MCP, læsning), at intet nyt ændringssæt eller migration er kommet siden §70.
+(MCP, læsning), at intet nyt ændringssæt eller migration er kommet siden §72.
 
 ### 3. Dump med `age`-kopi og hash
 
@@ -82,7 +85,7 @@ Fra projektejerens shell (MCP kan ikke tage et dump):
 mkdir -p ~/.private/creation-import-l0 && chmod 700 ~/.private/creation-import-l0
 D=~/.private/creation-import-l0/daa-prod-$(date -u +%Y%m%dT%H%M%SZ)-foer-creation-import-l0.dump
 pg_dump -Fc --no-owner "$DSN" -f "$D" && chmod 600 "$D"
-shasum -a 256 "$D"                           # noter sha256 i §71
+shasum -a 256 "$D"                           # noter sha256 i §73
 age -r "$AGE_MODTAGER" -o "$D.age" "$D"   # krypteret kopi; modtagerens offentlige nøgle som i tidligere ceremonier (§70-formen)
 shasum -a 256 "$D.age"
 ```
@@ -168,16 +171,19 @@ SELECT (SELECT count(*) FROM b)                                              AS 
 **Består kun hvis `bestaaet` er `t`**, dvs. alle tre krav i SAMME kørsel:
 1. `backends = 1`: præcis ét aktivt backend med `application_name = 'l0_laasmaaling'` i `l0_laas` kører `pg_sleep`
    (0 betyder, at søvnen er slut, `PGAPPNAME` ikke virkede, eller observatøren står på en anden base: start om);
-2. `share_row_exclusive >= N` (lokalt målt: N = 104, og 104 `ShareRowExclusiveLock` set, før den udskudte vagt kom til;
-   dens `CREATE CONSTRAINT TRIGGER` kan give én `ShareRowExclusiveLock` mere, på den nye `private.creation_import_batch`), så
-   målingen beviseligt har set triggerloopets låse og ikke et tomt resultat;
+2. `share_row_exclusive >= N` (lokalt målt: N = 104, og 104 `ShareRowExclusiveLock` set; de to triggere pr. tabel giver
+   samme låsetype på samme tabel og dermed én række i `pg_locks`; den udskudte vagts `CREATE CONSTRAINT TRIGGER` kan give én
+   `ShareRowExclusiveLock` mere, på den nye `private.creation_import_batch`), så målingen beviseligt har set triggerloopets
+   låse og ikke et tomt resultat;
 3. `access_exclusive_paa_eksisterende = 0`: ingen `AccessExclusiveLock` på en relation, der fandtes før blokken (de tre nye
    tabeller og deres indeks, som kun blokken selv ser, og `pg_*`-relationer er undtaget).
 `l.database` er bundet til observatørens base, så en lås i en anden base aldrig tælles med. `ShareRowExclusiveLock` på de
 `N` tabeller er **forventet**; N og det målte antal noteres. Låsene holdes til `COMMIT`, så deres varighed er blokkens køretid.
 Lokalt øvet (prod-formet base fra 65c97c27): rigtig base `1 | 104 | 0 | t`; observatør på en anden base `0 | 0 | 0 | f`; efter
 commit `0 | 0 | 0 | f`; N sat for højt `f`; og en `ALTER TABLE public.source` i stedet for blokken giver
-`access_exclusive_paa_eksisterende = 1`, `f`.
+`access_exclusive_paa_eksisterende = 1`, `f`. **Genmålt 2/12 efter slutreviewet** (blokken med TRUNCATE-triggeren, sha i 5e)
+på en prod-formet base fra 5219475e: N = 104 (og 104 `trg_creation_import_truncate`); rigtig base `1 | 104 | 0 | t`;
+observatør på en anden base `0 | 0 | 0 | f`; efter commit `0 | 0 | 0 | f`. `DO`-loopet tog 16,9 ms lokalt (× 40 ≈ 0,7 s).
 
 **5c. Køretid.** Notér blokkens samlede lokale køretid og `DO`-loopets (`\timing` pr. sætning, eller kør loopet alene i en
 transaktion). Skaler med faktor 25-40 for prod:
@@ -186,7 +192,7 @@ transaktion). Skaler med faktor 25-40 for prod:
 - samlet køretid × 40 skal ligge klart under prods `statement_timeout` på 2 min, og ventetiden på låse på skrivebelastede
   tabeller vurderes mod `lock_timeout = '2s'` (hver `CREATE TRIGGER` venter højst 2 s; én travl tabel kan altså vælte hele
   blokken, som så rulles tilbage uden skade; prøv igen senere, jf. §70).
-Resultatet (antal lås-typer, 0 `AccessExclusiveLock` på eksisterende tabeller, lokal køretid, skaleret køretid) noteres i §71.
+Resultatet (antal lås-typer, 0 `AccessExclusiveLock` på eksisterende tabeller, lokal køretid, skaleret køretid) noteres i §73.
 
 **5d. Fejlfinding:** er `backends` ikke 1, er søvnen sluttet, `application_name` ikke sat eller observatøren forbundet til en
 anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en bestået måling). Kør aldrig 5a mod prod.
@@ -196,11 +202,12 @@ anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en best
 ```zsh
 awk '$0=="-- BEGIN creation-import-l0"{p=1} p{print} $0=="-- END creation-import-l0"{p=0}' db-migrations.sql | shasum -a 256
 ```
-**Blokkens hash: `0657d1ba8211cb4a61d92025b3a98047170f28fa51eb167f0c77cefe8a79eafb`** målt efter Codex-rettelserne (Ruling 17:
-importbatchen bundet til sin transaktion, den udskudte finalize-vagt med markøren `import_finaliseret`; indholds-sha'en låser
-også extra_float_digits). Hver
+**Blokkens hash: `bd4f93dddaa94e170e0a5471ebd3b9b780cb771f37d233f9d843e855776284c0`** (1.111 linjer) målt 2/12 efter
+slutreviewets rettelser (TRUNCATE-afvisningen `trg_creation_import_truncate`; indholds-sha'en låser også IntervalStyle og
+bytea_output) og efter merge af `origin/main` (blokken står efter `datograenser-564` og `sidekort-424`). Forrige hash
+`0657d1ba…eafb` (efter Codex-rettelserne, Ruling 17) gælder ikke længere. Hver
 rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **merge-klare gren**, og skriv den endelige her og i
-§71, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
+§73, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
 
 ### 6. Prod: forhåndstjek, prøve og DDL (kun på projektejerens ja, fra projektejerens shell)
 
@@ -228,28 +235,47 @@ rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **mer
    `ShareRowExclusiveLock` på de ca. 104 tabeller, så skrivere venter, mens den står (til `ROLLBACK`). Kør den derfor i et roligt
    vindue, ikke »bare lige for at se«.
 3. **DDL** (`--jeg-mener-det`): samme script, blokken alene i ÉN transaktion. Notér køretiden.
-   - **Fejl og tilbagerulning:** fejler en lås (`lock_timeout` 2 s, SQLSTATE 55P03) **eller** rammer loopet `statement_timeout`
-     30 s (SQLSTATE 57014), rulles hele transaktionen tilbage, og intet er ændret (verify-enheden er rød som før). **Ingen blind
-     genkørsel:** vurdér først mod målingen i 5c (hvilken tabel ventede, hvor langt kom loopet, er prod langsommere end
+   - **Fejl og tilbagerulning:** fejler en lås (`lock_timeout` 2 s, SQLSTATE 55P03), rammer loopet `statement_timeout`
+     30 s (SQLSTATE 57014), **eller** afbryder PostgreSQL transaktionen som offer for en deadlock (SQLSTATE 40P01, fx mod en
+     samtidig skriver på en af katalogtabellerne), rulles hele transaktionen tilbage, og intet er ændret (verify-enheden er rød
+     som før). Det samme gælder prøven i trin 6.2. **Ingen blind genkørsel:** vurdér først mod målingen i 5c (hvilken tabel ventede, hvor langt kom loopet, er prod langsommere end
      skaleret?), og kør først igen, når årsagen er afklaret, i et roligt vindue og efter projektejerens nye ja.
 
 ### 7. Efterkontrol (verify-enheden)
 
 Verify-enheden alene (uden rollback): præcis én `NOTICE:  OK: creation-import-l0 — …`. Tjek desuden read-only:
 - de tre `red_*` kan kun kaldes af `authenticated` (ikke PUBLIC, anon eller service_role);
-- `trg_creation_import` findes på alle katalogtabeller;
+- `trg_creation_import` og `trg_creation_import_truncate` findes præcis én gang på hver katalogtabel (verify-enhedens punkt 2);
 - `trg_creation_import_batch_finaliseret` findes på `private.creation_import_batch` som `DEFERRABLE INITIALLY DEFERRED`, og
   `begin_xid` er `xid8 NOT NULL` og `import_finaliseret` `boolean NOT NULL` (verify-enhedens punkt 5);
 - ingen række i `creation_import`, `…_batch` eller `…_write` (ingen data);
 - en stikprøve som anon: 0 levende lækket, og et almindeligt læsekald er uændret i hastighed (fx `public_person_facts` for 50
   afdøde, 3 gentagelser, som i §70).
 
+**7b. Skrive-overhead (på generalprøvens restore, ikke i prod).** Triggerne rammer skrivninger, ikke læsninger, så
+læsekaldet ovenfor siger intet om deres pris. Mål derfor en repræsentativ masse-skrivning før og efter blokken på en
+restore af dumpet fra trin 3 (en ny `l0_skriv`, så »før« er uden blokken; prod skrives der aldrig til):
+```zsh
+createdb l0_skriv && pg_restore --no-owner -d l0_skriv "$D" && psql -X -d l0_skriv -c 'ANALYZE'
+# skriv.sql: regenererer visningscachen for alle personer (UPDATE af hver person-række gennem de eksisterende triggere),
+# rullet tilbage.
+#   \timing on
+#   BEGIN; SELECT count(regen_person_visning(id)) FROM person; ROLLBACK;
+psql -X -v ON_ERROR_STOP=1 -d l0_skriv -f skriv.sql     # 3 gange: før
+psql -X -1 -v ON_ERROR_STOP=1 -d l0_skriv -f l0-blok.sql
+psql -X -v ON_ERROR_STOP=1 -d l0_skriv -f skriv.sql     # 3 gange: efter
+```
+Uden `app.creation_import_batch` lægger WHEN-betingelsen ingen AFTER-hændelse i kø, så forskellen skal ligge inden for
+måleusikkerheden mellem gentagelserne. Er »efter« tydeligt langsommere (mere end ca. 10 % over »før«s spredning), så stop
+og spørg før trin 6. Medianerne noteres i §73. Fejler `regen_person_visning` på restoren, vælges en anden masse-skrivning
+på en katalogtabel med mange rækker (samme sætning før og efter, rullet tilbage), og valget noteres.
+
 ### 8. `get_advisors` (security og performance)
 
 Ingen nye fundtyper ud over det tilsigtede. De nye `private`-tabeller har RLS slået til og ingen politikker; ingen klient
 kan røre dem. Nye `red_*` kaldbare af `authenticated` følger de kendte kategorier.
 
-### 9. Ny § i `docs/database-current-state.md` (§71)
+### 9. Ny § i `docs/database-current-state.md` (§73; §71 og §72 er taget af #564 og #424)
 
 Kørselstidspunkt, hvem/hvordan (projektejerens shell, flag), dump-sha256 og `age`-sha256, blokkens sha256, forhåndstjekkets
 røde enhed, prøven, DDL-køretiden, lås-målingens resultat (trin 5b-5c), efterkontrollens OK-linje, `get_advisors`-udfald og
@@ -264,11 +290,13 @@ klientkode i PR 1 bruger de nye RPC'er endnu (værktøjet kommer i PR 2).
 ## Fortryd
 
 Blokken har ingen data. Fortryd er kun relevant, hvis en trigger- eller katalogfejl opdages efter DDL:
-- Triggerne: `DROP TRIGGER trg_creation_import ON <tabel>` tager `ACCESS EXCLUSIVE` pr. tabel og skal derfor tages i et roligt
-  vindue, tabel for tabel (hver i sin egen transaktion med `lock_timeout = '2s'`), aldrig som ét sammenhængende loop.
+- Triggerne: `DROP TRIGGER trg_creation_import ON <tabel>` og `DROP TRIGGER trg_creation_import_truncate ON <tabel>` tager
+  `ACCESS EXCLUSIVE` pr. tabel og skal derfor tages i et roligt vindue, tabel for tabel (begge en tabels triggere i samme
+  transaktion med `lock_timeout = '2s'`), aldrig som ét sammenhængende loop.
 - Funktioner og tabeller: `DROP TABLE private.creation_import_write, private.creation_import_batch, private.creation_import`
   (fjerner også den udskudte vagt på `creation_import_batch`), derefter `DROP FUNCTION` for de tre `red_*` og de private
-  hjælpere, også triggerfunktionen `private.creation_import_batch_finaliseret()`. `person_purge_undtagelser()` genskabes fra prods kropp, som målt
+  hjælpere, også triggerfunktionerne `private.creation_import_batch_finaliseret()` og
+  `private.creation_import_truncate_afvis()` (først når alle `trg_creation_import_truncate` er væk). `person_purge_undtagelser()` genskabes fra prods kropp, som målt
   i trin 6.1 (CREATE OR REPLACE).
   **ADVARSEL om låse:** tabellerne har fremmednøgler til eksisterende tabeller (`public.source` og `private.reimport_batch`).
   `DROP TABLE` fjerner dem og tager derfor `ACCESS EXCLUSIVE` på de **eksisterende** tabeller, også `public.source`, som sitet
