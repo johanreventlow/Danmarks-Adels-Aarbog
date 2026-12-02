@@ -15,19 +15,24 @@ som ligger statisk i `web/public/kortfiler/glyphs-v1/{fontstack}/{start}-{slut}.
   - Italic `d4ad1d0a9390d26d6d3f176117a1d121441edb8c8632bfca52cfad084b9059cb`
   - SemiBold `ebf827a102983972abb2a1a3964afd5a7b79ca04f2ddd9e53917ce623cefdf2c`
 - Licens: SIL Open Font License 1.1 (copyright The EB Garamond Project Authors). Glyph-filerne er afledte
-  værker af skriften; TTF'erne ligger ikke i repoet.
+  værker af skriften; TTF'erne ligger ikke i repoet. Licensteksten ligger ved siden af filerne i
+  `web/public/kortfiler/glyphs-v1/OFL.txt`.
 
 ## Sådan er filerne bygget
 
 Værktøj: npm-pakken `fontnik` (Mapbox/MapLibres egen glyph-generator; `cargo install build_pbf_glyphs` er et
-alternativ, men Rust var ikke installeret). Fra en scratch-mappe uden for repoet:
+alternativ, men Rust var ikke installeret). `fontnik` er bevidst ikke en afhængighed i nogen `package.json`; hent
+den fastlåst til version 0.7.7 i en scratch-mappe, og kør det indcheckede script én gang pr. TTF:
 
 ```
-npm install fontnik
-node bygg.js <mappe-med-ttf> web/public/kortfiler/glyphs-v1
+npm install --prefix <scratch> --no-save fontnik@0.7.7
+NODE_PATH=<scratch>/node_modules node web/scripts/byg-kortglyphs.cjs <ttf> <fontstack-navn> web/public/kortfiler/glyphs-v1
 ```
 
-`bygg.js` indlæser hver TTF med `fontnik.load`, finder de 256-ranges der rummer mindst ét tegn i fonten, og skriver
+(fx `EBGaramond-Regular.ttf eb_garamond_regular`). Byggetrinnet er verificeret reproducerbart: en genbygning af
+`eb_garamond_regular` fra TTF'en med SHA-256 ovenfor er byte-identisk med de indcheckede filer.
+
+`web/scripts/byg-kortglyphs.cjs` indlæser TTF'en med `fontnik.load`, finder de 256-ranges der rummer mindst ét tegn i fonten, og skriver
 `fontnik.range({ font, start, end })` til `<fontstack-navn>/<start>-<slut>.pbf` (kun ikke-tomme ranges; de to
 nødvendige, `0-255` og `8192-8447`, er altid med). Resultat: 29/28/29 ranges, ca. 2,7 MB i alt.
 Mappenavnet vælges af os; fontens interne navn (fx »EB Garamond SemiBold«) i filen bruges ikke af MapLibre.
