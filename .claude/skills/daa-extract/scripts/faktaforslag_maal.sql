@@ -4,6 +4,7 @@
 -- Ét JSON-dokument ud. Rummer påstandsværdier: skriv kun til en 0600-fil; læs aldrig, tæl.
 -- rettelse_maal beregnes som interpretation_control_rows.sql's (den identificerede persons påstand af regelens faktatype,
 -- citeret af præcis én kilde = forslagets egen; præcis ét kandidat-mål, ellers NULL), men uanset forslagets status.
+-- Kun importerede påstande (uforanderlig ikke falsk) er mål (#389: red_ret_paastand afviser redaktionens egne).
 --   value_kind              regelens value_kind (private.interpretation_predicate_promotable), som binding_value_matches bruger
 --   maal_bundet_af_anden    målet har en gyldig assertion-binding fra en interpretation med en ANDEN nøgle
 --   egen_binding            en assertion-promotion af netop dette interpretation-id (gyldig = assertion_binding_current;
@@ -42,7 +43,7 @@ maal0 AS (
     CROSS JOIN LATERAL (SELECT ARRAY(SELECT DISTINCT c.source_id FROM public.citation c
                                       WHERE c.assertion_id = a.id ORDER BY 1) AS src) cs
     LEFT JOIN public.conclusion co ON co.target_type = 'fact' AND co.target_id = ft.id
-   WHERE cs.src = ARRAY[f.source_id]),
+   WHERE cs.src = ARRAY[f.source_id] AND a.uforanderlig IS NOT FALSE),
 maal AS MATERIALIZED (
   SELECT interpretation_id, min(assertion_id) AS assertion_id, (array_agg(value_kind))[1] AS value_kind,
          (array_agg(forventet))[1] AS forventet, (array_agg(graenser))[1] AS graenser

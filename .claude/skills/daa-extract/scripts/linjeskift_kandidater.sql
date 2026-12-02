@@ -44,7 +44,8 @@
 --      aktuelle værdi, NULL, saml_blanktegn_v1(date_raw)) — samme lighed som red_ret_paastand og bindingsgyldigheden.
 --   K4 der er noget at rette: date_raw IS DISTINCT FROM saml_blanktegn_v1(date_raw).
 --   K5 »kun påstande, som alene forslagets egen kilde citerer«: mængden af citerende kilder er præcis {forslagets
---      source_id} (udgaveneutralt, fra data).
+--      source_id} (udgaveneutralt, fra data), og påstanden er importeret (uforanderlig ikke falsk; #389: en
+--      redaktørpåstand kan nu være bundet til kilden, og red_ret_paastand afviser den med PAASTAND_IKKE_KILDEPAASTAND).
 --   K6 »ingen eksisterende gyldig binding må blive ugyldig«: ingen gældende binding (assertion_binding_current) på
 --      påstanden, hvis værdi ikke matcher den samlede date_raw (red_ret_paastand's PAASTAND_BINDING_BRYDES).
 --

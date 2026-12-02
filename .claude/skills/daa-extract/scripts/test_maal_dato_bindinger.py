@@ -133,16 +133,18 @@ _SETUP = (
     + _interp(_u(79410), _u(79510), 1, SRC, _u(79110), "person.death", "† 10. maj 1770", RUN_S)
     + _interp(_u(79415), _u(79515), 1, OTHER, _u(79205), "person.birth", "4. maj 1763", RUN_O, status="accepted")
     + _promo(_u(79605), _u(79415), "person-birth-v1", A["p5"])
-    # stub for public_person_facts: samme signatur, raekker fra en fixturetabel
+    # stub for public_person_facts: samme signatur, raekker fra en fixturetabel. CREATE OR REPLACE (ikke DROP) er
+    # bevidst: aendres den rigtige funktions returtype, fejler setup her, og stubben skal foelge med (#389 tilfoejede
+    # udgavens_ord).
     + "CREATE TABLE public.t3_pff (person_id bigint, fact_id bigint, faktatype text, conclusion_status text, "
       "assertion_id bigint, chosen boolean, vaerdi_tekst text, date_raw text, date_min date, date_max date, "
       "date_qualifier text, date_certainty text, source_id bigint, source_label text, side text, record_ref uuid, "
-      "record_label text, citation_label text);\n"
+      "record_label text, citation_label text, udgavens_ord boolean);\n"
       "CREATE OR REPLACE FUNCTION public.public_person_facts(p_person_ids bigint[])\n"
       "RETURNS TABLE(person_id bigint, fact_id bigint, faktatype text, conclusion_status text, assertion_id bigint,\n"
       "  chosen boolean, vaerdi_tekst text, date_raw text, date_min date, date_max date, date_qualifier text,\n"
       "  date_certainty text, source_id bigint, source_label text, side text, record_ref uuid, record_label text,\n"
-      "  citation_label text) LANGUAGE sql STABLE AS $$ SELECT * FROM public.t3_pff t "
+      "  citation_label text, udgavens_ord boolean) LANGUAGE sql STABLE AS $$ SELECT * FROM public.t3_pff t "
       "WHERE t.person_id = ANY(p_person_ids) $$;\n"
 )
 

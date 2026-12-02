@@ -117,8 +117,22 @@ export type Change = {
   felt?: string;
   vaerdi?: string;
   kildeFritekst?: string;
+  // #389: bundet kilde (source.id), bogens trykte side og bogens ord (true) / min vurdering (false) → p_source_id,
+  // p_side_trykt, p_bogens_ord. Sendes kun når sat; tom/blank side sendes aldrig (hverken '' eller mellemrum).
+  kildeSourceId?: number;
+  kildeSideTrykt?: string;
+  kildeBogensOrd?: boolean;
   payload?: Record<string, unknown>;
 };
+
+// #389: de tre nye kildeargumenter (trailing, DEFAULT NULL i writerne). Kun satte værdier sendes; en tom side
+// (også kun mellemrum) udelades i stedet for at blive sendt som ''.
+function tilfoejKildeArgs(c: Change, args: Record<string, unknown>): void {
+  if (c.kildeSourceId != null) args.p_source_id = Number(c.kildeSourceId);
+  const side = typeof c.kildeSideTrykt === 'string' ? c.kildeSideTrykt.trim() : '';
+  if (side !== '') args.p_side_trykt = side;
+  if (c.kildeBogensOrd != null) args.p_bogens_ord = Boolean(c.kildeBogensOrd);
+}
 
 export type RpcCall = { fn: string; args: Record<string, unknown> };
 
@@ -335,6 +349,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
     Object.assign(args, tekstDatoArgs(c, false)); // red_edit_oplysning tager ingen grænser (#564)
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
+    tilfoejKildeArgs(c, args);
     return { fn: 'red_edit_oplysning', args };
   }
   if (c.art === 'retLaesefejl') {
@@ -380,6 +395,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
+    tilfoejKildeArgs(c, args);
     return { fn: 'red_tilfoej_oplysning', args };
   }
   // Operation B: opret NYT distinkt fact (fx ny titel).
@@ -391,6 +407,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
+    tilfoejKildeArgs(c, args);
     return { fn: 'red_opret_fakta', args };
   }
   if (c.art === 'fakta' && c.felt === 'koen') {
@@ -404,6 +421,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
+    tilfoejKildeArgs(c, args);
     return { fn: 'red_upsert_fakta', args };
   }
   // "Forældre ukendt"-markering (docs/reviews/25): find-or-create ét fact pr. person via
@@ -411,10 +429,12 @@ export function buildRpcCall(c: Change): RpcCall | null {
   // ('forælder ukendt' | 'ingen forbindelse angivet'); kilde = proveniens. Skriver ALDRIG en kant.
   if (c.art === 'markerForaeldreUkendt') {
     if (!c.vaerdi) return null;
-    return { fn: 'red_upsert_fakta', args: {
+    const args: Record<string, unknown> = {
       p_subjekt_type: 'person', p_subjekt_id: sid,
       p_faktatype: 'forældre_ukendt', p_vaerdi: c.vaerdi,
-      p_kilde_fritekst: c.kildeFritekst ?? null } };
+      p_kilde_fritekst: c.kildeFritekst ?? null };
+    tilfoejKildeArgs(c, args);
+    return { fn: 'red_upsert_fakta', args };
   }
   // FJERN markering: tilbagetræk fakta-slottets konklusion (status → 'tilbagetrukket'). IKKE
   // sletOplysning — den re-peger til ældste påstand og genopliver markeringen efter Opdatér (HIGH 2).
