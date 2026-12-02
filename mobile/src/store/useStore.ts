@@ -21,6 +21,9 @@ const ME_KEY = 'daa_me_id';
 const FOKUS_KEY = 'daa_trae_fokus';
 const SENEST_KEY = 'daa_senest_set';
 type FokusLager = { fokus: string | null; senest: string[]; mig: string | null };
+// Sand, mens indlæsningen sætter startkædens fokus. zustand kalder subscribe synkront inde i set(), så flaget dækker
+// netop den ændring og ikke senere aktive valg (#532).
+let startkaedeSaetter = false;
 async function laesFokusLager(): Promise<FokusLager> {
   try {
     const [fokus, senest, mig] = await Promise.all([AsyncStorage.getItem(FOKUS_KEY), AsyncStorage.getItem(SENEST_KEY), AsyncStorage.getItem(ME_KEY)]);
@@ -313,6 +316,10 @@ export const useStore = create<State>((set, get) => ({
       // cold-start) — closuren stashes til et senere loadGeo()-kald ved første kort-brug.
       stashedLoadGeo = res.loadGeo;
       geoGeneration++;
+      // Startkædens valg gemmes ikke (#532, som web): er det gemte fokus fx en levende person, der er skjult efter log-ud,
+      // falder kæden til mig/stamfaderen, og personen skal stadig huskes til næste login. Kun aktive valg gemmes.
+      startkaedeSaetter = true;
+      try {
       set({
         status: 'ready',
         source: 'live',
@@ -342,6 +349,9 @@ export const useStore = create<State>((set, get) => ({
         canonicalIdById: res.canonicalIdById,
         meId: me ? (res.canonicalIdById[me] ?? me) : me,
       });
+      } finally {
+        startkaedeSaetter = false;
+      }
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
       // på biosStatus. Stemples ind i en KOPI af modellen (spejl af web's withFeedBios), bundet til denne
       // models generation, så en reload imens ikke får gamle biografier.
@@ -693,7 +703,9 @@ export function lytPaaAuth(): () => void {
 // Returnerer en primitiv, så `useStore(selectMeId)` ikke behøver shallow-compare.
 // Seneste stamtræ-fokus gemmes ved enhver fokusændring (også stryg i Spor), men kun fra de rigtige data — aldrig fra
 // eksempeldataene uden net, der ellers ville overskrive den gemte person.
+// Startkædens eget valg ved indlæsning gemmes heller ikke (#532): se startkaedeSaetter.
 useStore.subscribe((st, prev) => {
+  if (startkaedeSaetter) return;
   if (st.focusId && st.focusId !== prev.focusId && st.source === 'live') {
     AsyncStorage.setItem(FOKUS_KEY, st.focusId).catch(() => undefined);
   }
