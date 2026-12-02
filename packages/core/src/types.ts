@@ -97,7 +97,11 @@ export type Union = {
   p2_name: string | null;
   year: number | null;
 };
-export type ParentChild = { child: string; parent: string; union: string; konfidens?: Konfidens };
+// Udgaverne er uenige om en forælder (sat af collapseSameAs): to udgavers poster for barnet deler mindst én forælder,
+// men nævner hver en anden forælder ved siden af (fx samme far, to forskellige mødre). Kun kanterne til de forældre,
+// der IKKE er fælles, bærer mærket; sourceIds = de udgaver (source-id), hvis post gav kanten.
+export type UdgaveUenig = { sourceIds: string[] };
+export type ParentChild = { child: string; parent: string; union: string; konfidens?: Konfidens; udgaveUenig?: UdgaveUenig };
 
 // Køn — normaliseret fra rådata ('mand'/'kvinde'/'ukendt'/null) til det slægtskabs-
 // finderen bruger til kønsbestemte etiketter. null = ukendt → kønsneutral fallback.
@@ -179,6 +183,9 @@ export type ModelIndexes = {
   // Konfidens pr. forælder→barn-kant, nøgle `${child}|${parent}`. Bruges af slægtskabs-
   // finderen til at finde det svageste led på en sti. Mangler kant = uangivet.
   konfByEdge: Record<string, Konfidens>;
+  // Udgave-uenige forælder→barn-kanter (ParentChild.udgaveUenig), nøgle `${child}|${parent}`: familierne (union-id)
+  // kanten står i, og udgaverne der hævder den. Valgfri: ældre/håndbyggede modeller mangler den = ingen uenighed.
+  udgaveUenigByEdge?: Record<string, { unions: string[]; sourceIds: string[] }>;
 };
 
 // Kanonisk Model = SUPERSET: kernen (persons/byId/indexes) som begge apps sætter,
