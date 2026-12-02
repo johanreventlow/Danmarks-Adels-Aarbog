@@ -529,6 +529,30 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 73. Embeder, der kun er belagt på datoen, er markeret »nævnt som« (#530) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (13:30 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script, der pinner
+runbookens sha256 (`f4981373…cc84`) og har præcis ét flag (`--proeve` / `--jeg-mener-det`). Runbook:
+`docs/runbooks/2026-12-02-embede-naevnt-som-530.sql`, beslutning `docs/decisions.md` 2026-12-02 (#530). Ingen DDL.
+
+- **Grundlag:** projektejerens afgørelsesark over 67 af 452 embeder med periode (kun afdøde og ikke-private), data-sha
+  `07a51c36…0398`. Svaret blev rettet i seks rækker efter gennemgang med projektejerens ja (svar-sha `e7624e41…e88b`,
+  oprindelig `74f1eda1…36d9`). Udfald: 27 »nævnt som«, 38 tiltrædelse, 2 »andet«.
+- **Forhåndstjek (MCP læsning, lige før prøven, efter frisk `git fetch`):** 27/27 mål passer på relation, valgt påstand,
+  rolle og `periode_raw`; ingen kvalifikator på de valgte påstande, præcis én citation hver; 0 relationer med
+  `period_type`; ingen DB-ændringer i `origin/main` siden grenen.
+- **Prøve (13:29 UTC):** rapport 27 mål, ROLLBACK; bagefter 0 `period_type`, 0 floruit-påstande, intet nyt ændringssæt.
+- **Backup:** `~/.private/embede-530/daa-prod-20261202133003Z-foer-embede-530.dump` (21,5 MB, mode 600, sha256
+  `e7ae0c41820b7eb8bf3bbb3ae0dee387b38fcea96da0d67cf3aa0fb2ed20741b`).
+- **Kørsel (13:30 UTC):** COMMIT i ændringssæt **7598** (`embede_naevnt_som_530`, 108 hændelser = 27 × påstand,
+  citation, konklusion og relation).
+- **Efter:** 27 relationer med `period_type = 'floruit'` og ingen andre typer; 27 valgte påstande med `floruit` og
+  `uforanderlig = false`; de 27 gamle påstande uændrede; relation 54 (person 41) `1333 (7. aug.) | floruit`. Som anon:
+  alle 27 rækker læsbare, inkl. person 41.
+- **Fortrydelse:** `SELECT red_fortryd_change_set(7598);` som redaktør (gendanner konklusioner og `period_type`, fjerner de
+  nye påstande og citationer; afprøvet i `tests/sql/test-embede-530-runbook.sh`).
+- **Visning:** web og mobil viser »nævnt som …«, når PR'en for #530 er merget (`embedeEtiket` i `@daa/core`).
+
 ## 72. Sidekortet tjekker hele det trykte interval (#424, rest fra #389) — blok `sidekort-424` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12 (09:28 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med job-scripts som ved §70
