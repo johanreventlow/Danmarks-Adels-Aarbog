@@ -347,7 +347,8 @@ beslutninger og fortrydelse«.
     `REIMPORT_WRITER_AUTHORIZATION_INVALID` (Codex runde 2, B1). Den:
     - **kontrollerer under lås på importrækken (`FOR UPDATE`), før batchen begynder**, at autorisationens
       `source_id` er lig importens. (`profile_id`, `profile_sha256`) skal stå i importens `profiles`. Ellers
-      `IMPORT_BATCH_GRUNDLAG_UGYLDIG` (Codex fund 6);
+      `IMPORT_BATCH_GRUNDLAG_UGYLDIG` (Codex fund 6). Under samme lås afvises importstatus `skrevet` eller senere
+      med `IMPORT_STATUS_UGYLDIG`;
     - kalder `public.red_begin_reimport`;
     - ved en ny, åben batch: indsætter rækken i `creation_import_batch`, logger autorisations- og batchrækken som
       `audit` med `creation_import_log` og sætter derefter `set_config('app.creation_import_batch', batch_id, true)`;
@@ -355,8 +356,7 @@ beslutninger og fortrydelse«.
       - samme import kræves via `creation_import_batch`;
       - den nye autorisation er forbrugt af `red_begin_reimport`. Den logges som `audit` under den finaliserede batch
         med `element_id='replay'`;
-      - ingen indstilling sættes, og intet andet skrives;
-    - afviser importstatus `skrevet` eller senere med `IMPORT_STATUS_UGYLDIG`.
+      - ingen indstilling sættes, og intet andet skrives.
   - Triggerens validering bruger `creation_import_batch` (batchen er koblet til en import og er `open`).
 
 - [ ] **Step 1: Skriv de fejlende tests i gruppe `fangst`** (opdigtede rækker skrevet direkte i en transaktion med
@@ -554,8 +554,11 @@ beslutninger og fortrydelse«.
     - bruger PK fra `pg_index`; uden PK er nøglen `{"_raekke_sha": sha}`;
     - beregner `sha = sha256(to_jsonb(r)::text)`;
     - **gemmer skrivelistens grænse** i `import_kontrol.snapshot_graense(navn text PK, max_write_id bigint)` =
-      `coalesce(max(id), 0)` fra `private.creation_import_write`. Snapshottet afvises, hvis en koblet batch står
-      `open`, så ingen uafsluttet transaktion kan have reserveret et lavere id (Codex runde 2, B2).
+      `coalesce(max(id), 0)` fra `private.creation_import_write`. Snapshot og grænse læses i samme transaktion.
+      **Forudsætning:** ingen import kører, mens et snapshot tages; scripts kører sekventielt på kopier og testbaser.
+      En import løber i én transaktion (begin → writere → finalize; indstillingen er transaktionslokal), så en
+      igangværende batch er usynlig for snapshottet. Vagten afviser kun en efterladt, committet `open` batch (Codex
+      runde 2, B2).
   - `sammenlign.sql` (variabler `foer`, `efter`, `import_id`):
     - **sammenligner kun listerækker i snapshotvinduet**: `id > grænse(foer) AND id <= grænse(efter)`. Et snapshot
       før importens første batch giver hele importens kumulative nettoeffekt. Et snapshot før en replay giver kun
@@ -574,7 +577,10 @@ beslutninger og fortrydelse«.
       nøgler, hvis nettoeffekt er »ingen« (`midlertidig`), og UPDATE'er, der endte på samme værdi;
     - **Indhold, ikke kun nøgle** (Codex fund 9). For hver diffnøgle med nettoeffekt NY eller ÆNDRET genberegnes
       rækkens aktuelle sha med samme formel som `after_sha256` (`private.reimport_canonical_json_sha256(to_jsonb(r) - <cache-kolonner>)`).
-      Den skal være lig listens `after_sha256` for nøglen, ellers `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`. Så opdages
+      Den skal være lig `after_sha256` på nøglens seneste listerække med `id <= grænse(efter)`, ellers
+      `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`. **Klassen `audit` er undtaget indholdskontrollen**: rammens egne rækker
+      (autorisation, batch) ændres af rammen selv, og replayens audit-række får ingen `after_sha256`, fordi intet
+      finalize kører. Den kontrolleres kun på nøglen, som ovenfor. Så opdages
       en fremmed UPDATE af en allerede logget nøgle efter finalize.
     - `private.creation_import`, `private.creation_import_batch` og `private.creation_import_write` indgår ikke i
       diffen. De kontrolleres separat: de må kun være vokset med importens egne rækker.
@@ -590,9 +596,11 @@ beslutninger og fortrydelse«.
     uden indstilling → `INDHOLD_AFVIGER`;
   - `midlertidig_kun_paa_listen`: kvitteringsrækkerne giver ingen fejl. En opdigtet listerække med klassen `slettes`
     uden diff giver `KUN_PAA_LISTEN`;
-  - `vindue_kun_egne_raekker`: efter `alt_fundet` tages et nyt snapshot. Derefter logges én opdigtet audit-række
-    (simuleret replay), og der tages et snapshot til. Sammenligningen af det sidste vindue giver exit 0 og ser kun den
-    ene række; de første INSERT-logninger tæller ikke med. Et snapshot, mens en koblet batch står `open`, afvises.
+  - `vindue_kun_egne_raekker`: efter `alt_fundet` tages et nyt snapshot. Derefter laves en ægte replay: ny
+    autorisation med `red_authorize_reimport` og `red_begin_import_batch` med samme manifest i én transaktion. Så tages
+    et snapshot til. Sammenligningen af det sidste vindue giver exit 0. Den ser kun autorisationens nøgle (audit, ingen
+    indholdskontrol); de første INSERT-logninger tæller ikke med. Sammenligningen fra snapshottet før `alt_fundet` til
+    det sidste er også grøn. Et snapshot, mens en efterladt koblet batch står `open`, afvises.
 - [ ] **Step 2: Kør og se det fejle** (scripts findes ikke). Run: `bash tests/sql/test-import-sammenligning.sh importcmp`. Expected: FAIL.
 - [ ] **Step 3: Implementér** de to psql-scripts.
 - [ ] **Step 4: Kør igen.** Expected: exit 0 og `OK` for de seks tilfælde. Tilføj scriptet til writer-jobbet i
