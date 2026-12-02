@@ -186,7 +186,8 @@ BEGIN
     VALUES ('estate',eb,'estate',ea,'panthaver','1700') RETURNING id INTO r_est;
   PERFORM pg_temp.kp_forvent(r_est, pg_temp.kp_fem('1700-01-01','1700-12-31','1700-01-01','1700-12-31','floruit'), '(1) gods → gods');
 
-  -- Andre relationer røres ikke: eksplicitte felter bliver stående (andre roller kan senere få egne perioder).
+  -- Triggeren skriver kun ejerforhold: eksplicitte felter på andre relationer bliver stående (verify-enheden kræver dem
+  -- NULL, se 1b; en ny rolle med perioder kræver først en designbeslutning).
   INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,
                               start_min,start_max,end_min,end_max,period_type)
     VALUES ('person',p,'estate',ea,'beboer','1700-1710','1690-01-01','1690-12-31','1720-01-01','1720-12-31','floruit')

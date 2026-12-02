@@ -7692,10 +7692,10 @@ REVOKE ALL ON FUNCTION private.laes_periode(text) FROM PUBLIC,anon,authenticated
 -- forpagter eller lejer; uanset subjekt) er start_min/start_max/end_min/end_max/period_type altid læsningen af
 -- periode_raw. Felterne er en afledt projektion som person.visning_*: et eksplicit skrevet felt overskrives, og de står
 -- som skip_cols i version_pk_registry, så log_change ikke logger dem, fortryd sammenligner uden dem, og en ren
--- genberegning ikke logges. Går en UPDATE fra ejerforhold til noget andet, nulstilles felterne; andre relationer røres
--- ikke (andre roller kan senere få egne perioder). Dækker alle skriveveje: writerne, fortrydelsens _version_upsert_row,
--- loaderne og 7b's promotion. skip_cols gælder hele relation; på andre relationer skal felterne derfor være NULL
--- (db-verify kort-spor3-perioder vogter det; afgør designet, før en ny rolle får perioder). SECURITY DEFINER: funktionen
+-- genberegning ikke logges. Går en UPDATE fra ejerforhold til noget andet, nulstilles felterne. Triggeren skriver kun
+-- ejerforhold, men skip_cols gælder hele relation: på alle andre relationer skal de fem felter være NULL (verify-enheden
+-- kort-spor3-perioder kræver det), og en ny rolle med perioder kræver først en designbeslutning. Dækker alle skriveveje:
+-- writerne, fortrydelsens _version_upsert_row, loaderne og 7b's promotion. SECURITY DEFINER: funktionen
 -- beregner kun ud fra NEW (ingen tabeladgang), så også en rolle uden adgang til skemaet private kan skrive relation.
 CREATE OR REPLACE FUNCTION private.relation_periode_laes()
 RETURNS trigger
@@ -7726,6 +7726,7 @@ REVOKE ALL ON FUNCTION private.relation_periode_laes() FROM PUBLIC,anon,authenti
 
 -- Uden WHEN og uden kolonneliste: funktionen skal se OLD (ejerforhold → andet) og fyre på enhver ændring.
 -- CREATE OR REPLACE (ikke DROP+CREATE): kun SHARE ROW EXCLUSIVE på relation.
+-- Navnet sorterer sidst blandt relations BEFORE-triggere (de fyrer i navneorden), så funktionen ser den endelige række.
 CREATE OR REPLACE TRIGGER trg_relation_periode BEFORE INSERT OR UPDATE ON public.relation
   FOR EACH ROW EXECUTE FUNCTION private.relation_periode_laes();
 

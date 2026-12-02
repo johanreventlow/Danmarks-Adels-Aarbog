@@ -92,7 +92,10 @@ Samme mekanisme som `person.visning_*` (invariant 4):
   i samme rækkefølge som før.
 - **Trigger `trg_relation_periode` (BEFORE INSERT OR UPDATE ON relation, FOR EACH ROW):** er rækken et ejerforhold,
   sættes de fem felter til `private.laes_periode(NEW.periode_raw)` — altid, så et eksplicit skrevet felt overskrives.
-  Var rækken et ejerforhold før en UPDATE og er det ikke længere, nulstilles felterne. Andre relationer røres ikke.
+  Var rækken et ejerforhold før en UPDATE og er det ikke længere, nulstilles felterne. Triggeren skriver kun
+  ejerforhold, men skip_cols gælder hele `relation`: på alle andre relationer skal de fem felter være NULL (vagten
+  nedenfor), og en ny rolle med perioder kræver først en designbeslutning. Navnet sorterer sidst blandt relations
+  BEFORE-triggere (navneorden), så triggeren ser den endelige række.
   Dækker alle writers automatisk, også `red_kopier_ejerforhold` (kopierer i dag felterne), `red_relation`,
   `red_tilfoej_relation`, fortrydelsens `_version_upsert_row` og 7b's promotion.
 - **`red_ret_ejerforhold`'s validering** bruger læseren i stedet for sin egen regex (der ikke kender U+2011):
@@ -102,7 +105,8 @@ Samme mekanisme som `person.visning_*` (invariant 4):
 - **`period_type`-vokabular:** CHECK `relation_period_type_chk`: `period_type IS NULL OR period_type IN ('closed',
   'open_start','open_end','ongoing','floruit','until_event')` (invariant 9; alle rækker er NULL i dag).
 - **Vagt i `db-verify.sql`:** på alle ejerforhold er de fem felter lig `private.laes_periode(periode_raw)`; trigger og
-  skip_cols findes. (Andre relationer kontrolleres ikke: andre roller kan senere få egne perioder.)
+  skip_cols findes; på alle andre relationer er de fem felter NULL (de er skip_cols på hele `relation` og ville ellers
+  ikke blive versioneret — en ny rolle med perioder kræver først en designbeslutning).
 
 ### C. Engangsberegningen (D)
 
