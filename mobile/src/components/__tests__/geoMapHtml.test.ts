@@ -40,6 +40,69 @@ describe('geoMapHtml', () => {
     expect(html).not.toContain('</script><script>y');
   });
 
+  describe('det indlejrede script køres mod en maplibre-stub', () => {
+    type Lag = { id: string; layout?: Record<string, unknown> };
+    function koer(mode: 'mini' | 'explorer', noegle: string | undefined) {
+      const html = geoMapHtml([punkt('A')], mode, noegle);
+      const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+        .filter((m) => !/src=/.test(m[0]))
+        .map((m) => m[1]);
+      expect(scripts).toHaveLength(1);
+      const lag: Lag[] = [];
+      const kilder: string[] = [];
+      const kontroller: unknown[] = [];
+      const handlers: Record<string, () => void> = {};
+      let fitBoundsKald = 0;
+      const deaktiverbar = { disable: () => {} };
+      class StubMap {
+        scrollZoom = deaktiverbar;
+        dragPan = deaktiverbar;
+        dragRotate = deaktiverbar;
+        doubleClickZoom = deaktiverbar;
+        touchZoomRotate = deaktiverbar;
+        constructor(public opts: unknown) {}
+        on(ev: string, a: unknown, b?: unknown) {
+          if (typeof a === 'function') handlers[ev] = a as () => void;
+          else void b;
+        }
+        addSource(id: string) { kilder.push(id); }
+        addLayer(l: Lag) { lag.push(l); }
+        addControl(c: unknown) { kontroller.push(c); }
+        fitBounds() { fitBoundsKald += 1; }
+        hasImage() { return false; }
+        addImage() {}
+        getSource() { return {}; }
+        easeTo() {}
+      }
+      const maplibregl = {
+        Map: StubMap,
+        NavigationControl: class {},
+        AttributionControl: class {},
+      };
+      class StubImage { onload?: () => void; onerror?: () => void; src = ''; }
+      const win = { ReactNativeWebView: { postMessage: () => {} } };
+      const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
+      expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
+      expect(() => handlers.load()).not.toThrow();
+      return { lag, kilder, kontroller, fitBoundsKald };
+    }
+
+    it.each([
+      ['mini', undefined],
+      ['mini', 'k'],
+      ['explorer', undefined],
+      ['explorer', 'k'],
+    ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer punktlagene', (mode, noegle) => {
+      const { lag, kilder, kontroller, fitBoundsKald } = koer(mode, noegle);
+      expect(kilder).toEqual(['geo-points']);
+      expect(lag.map((l) => l.id)).toEqual(['clusters', 'cluster-count', 'unclustered-point']);
+      expect(lag[1].layout?.['text-font']).toEqual(['eb_garamond_regular']);
+      expect(lag[1].layout?.['text-size']).toBe(11);
+      expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
+      expect(fitBoundsKald).toBe(1);
+    });
+  });
+
   it('indlæser træmønstret ved styleimagemissing', () => {
     const html = geoMapHtml([punkt('A')], 'explorer', 'k');
     expect(html).toContain('styleimagemissing');

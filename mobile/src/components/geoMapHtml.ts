@@ -71,7 +71,7 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
       paint: { 'circle-color': '${Colors.bordeaux}', 'circle-opacity': 0.85,
         'circle-radius': ['step', ['get','point_count'], 14, 5, 18, 20, 24] } });
     map.addLayer({ id: 'cluster-count', type: 'symbol', source: 'geo-points', filter: ['has','point_count'],
-      layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 12, 'text-font': ${indlejr(skrift)} },
+      layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ${indlejr(skrift)} },
       paint: { 'text-color': '#fff' } });
     map.addLayer({ id: 'unclustered-point', type: 'circle', source: 'geo-points', filter: ['!',['has','point_count']],
       paint: { 'circle-color': '${Colors.bordeaux}', 'circle-radius': 7,
