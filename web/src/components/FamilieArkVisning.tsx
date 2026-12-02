@@ -176,7 +176,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
         </>
       )}
 
-      <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af en familie står i historikken på den person, ændringen gjaldt.</div>
+      <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af børnene står i historikken på den person, ændringen gjaldt. Ændringer af vielse og skilsmisse har endnu ingen historik her.</div>
     </div>
   );
 }
@@ -191,7 +191,7 @@ function DatoForm({ formular, familyId, run, sources, kildelisteFejl, dryRun, on
   const gammel = formular.art === 'ret' ? formular.paastand : null;
   const [dato, setDato] = useState(gammel?.dateRaw ?? '');
   // »Ret« forudfylder bogen fra påstandens første kilde (aldrig bogens ord / min vurdering, som ved personens fakta).
-  const [kilde, setKilde] = useState<KildeValg>({ ...TOM_KILDE, sourceId: gammel?.sourceIds[0] ?? null });
+  const [kilde, setKilde] = useState<KildeValg>({ ...TOM_KILDE, sourceId: gammel?.sourceIds[0] ?? null, sideTrykt: gammel?.sideTrykt ?? '' });
   const [fejl, setFejl] = useState('');
   const [gemmer, setGemmer] = useState(false);
   const raw = dato.trim();
@@ -199,7 +199,7 @@ function DatoForm({ formular, familyId, run, sources, kildelisteFejl, dryRun, on
   const titel = formular.art === 'ret' ? `Ret ${formular.felt}` : formular.art === 'tilfoej' ? `Ny påstand om ${formular.felt}` : `Ny ${formular.felt}`;
   const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
   let hint: ReactNode = null;
-  if (raw && gammel && raw === (gammel.dateRaw ?? '').trim() && (gammel.dateMin || gammel.dateMax)) {
+  if (raw && gammel && raw === gammel.dateRaw && (gammel.dateMin || gammel.dateMax)) {
     hint = <div style={stil}>Forstået som {datoForstaaet(gammel.dateMin, gammel.dateMax)} (uændret)</div>;
   } else if (raw) {
     const g = datoGraenserFor(raw, formular.felt);

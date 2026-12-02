@@ -30,7 +30,7 @@ import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPers
 import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
-import { PersonNarrativeRecordEditor } from './components/PersonNarrativeRecordEditor';
+import { PersonNarrativeRecordEditor, type NarrativFokus } from './components/PersonNarrativeRecordEditor';
 import type { HistPost } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
@@ -312,6 +312,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [haendelseNotice, setHaendelseNotice] = useState('');
   // »Ret i kilden« (decisions 2026-12-02, #558): hvilken hændelse viser lige nu tilbuddet om at skjule den.
   const [retKildeHaendelse, setRetKildeHaendelse] = useState<number | null>(null);
+  const [narrativFokus, setNarrativFokus] = useState<NarrativFokus | null>(null);
   // Narrativ pr. udgave: liste (faner) + aktiv kilde + redigerbart udkast for den aktive fane.
   const [narrativer, setNarrativer] = useState<PersonNarrativ[]>([]);
   const [personNarrativeRefresh, setPersonNarrativeRefresh] = useState(0);
@@ -727,7 +728,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
     const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
     fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
@@ -902,27 +903,17 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     [haendelser, evidence],
   );
 
+  // Hop fra en hændelse til den tekst, den er bygget af. Personens biografi redigeres i kildepost-editoren
+  // (PersonNarrativeRecordEditor), ikke i slægtens tekstfelt, så hoppet sendes dertil som et fokus.
   const hopTilHaendelse = useCallback((post: (typeof tidslinje)[number]) => {
     if (post.narrativeId == null) return;
-    const n = narrativer.find((x) => x.id === post.narrativeId);
-    if (!n) { setHaendelseNotice('Kildenarrativet er ikke længere tilgængeligt.'); return; }
-    const tekst = n.sourceId === aktivSourceId ? narrativUdkast.tekst : n.tekst;
-    let start = post.spanStart ?? -1;
-    const length = post.spanLaengde ?? post.klausul.length;
-    if (start < 0 || tekst.slice(start, start + length) !== post.klausul) start = tekst.indexOf(post.klausul);
-    if (start < 0) {
-      setHaendelseNotice('Klausul ikke længere i narrativet — gen-kør hændelses-passet.');
-      return;
-    }
-    setHaendelseNotice(''); setAktivSourceId(n.sourceId); setNyUdgave(null);
-    setNarrativUdkast({ tekst, privat: n.privat, side: n.side ?? '' });
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = narrativTextareaRef.current;
-      if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.focus(); el.setSelectionRange(start, start + post.klausul.length);
-    }));
-  }, [tidslinje, narrativer, aktivSourceId, narrativUdkast.tekst]);
+    const narrativeId = post.narrativeId;
+    setHaendelseNotice('');
+    setNarrativFokus((f) => ({ sourceId: post.sourceId ?? null, narrativeId, klausul: post.klausul, noegle: (f?.noegle ?? 0) + 1 }));
+  }, []);
+  const vedNarrativFokus = useCallback((fundet: boolean) => {
+    if (!fundet) setHaendelseNotice('Klausulen står ikke længere i teksten. Er den allerede rettet, retter hændelsen sig, når hændelserne bygges igen.');
+  }, []);
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean }) => {
@@ -1608,9 +1599,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   Hændelsen er bygget af bogteksten og retter sig først, når hændelserne bygges igen. Ret fejlen i teksten,
                   og skjul hændelsen imens, så læserne ikke ser den forkerte. Når hændelserne er bygget igen, kan du vise den nye.
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-                    <button type="button" onClick={() => {
+                    <button type="button" onClick={async () => {
                       setRetKildeHaendelse(null);
-                      void run({ art: 'haendelseStatus', subjektType: 'person', subjektId: p.id, haendelseId: post.haendelseId, status: 'skjult' }, 'Feed-status');
+                      // Skjul først (run afventes, så en fejl vises, før teksten overtager skærmen), og gå så til teksten.
+                      await run({ art: 'haendelseStatus', subjektType: 'person', subjektId: p.id, haendelseId: post.haendelseId, status: 'skjult' }, 'Feed-status');
                       hopTilHaendelse(post);
                     }} style={{ ...btnGreen, border: 0 }}>Skjul og gå til teksten</button>
                     <button type="button" onClick={() => { setRetKildeHaendelse(null); hopTilHaendelse(post); }}
@@ -1728,7 +1720,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
         {renderFamilieRelationer(p.id)}
 
-        <PersonNarrativeRecordEditor key={`${p.id}:${personNarrativeRefresh}`} personId={Number(p.id)} onChange={submitNarrativeRecordChange} />
+        <PersonNarrativeRecordEditor key={`${p.id}:${personNarrativeRefresh}`} personId={Number(p.id)} onChange={submitNarrativeRecordChange}
+          fokus={narrativFokus} onFokus={vedNarrativFokus} />
 
         {renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })}
 
@@ -2264,14 +2257,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function datoHint(vKey: string, dKey: string, felt: string, opt: { vFallback?: string; dFallback?: string; skilt?: boolean; gammel?: Oplysning } = {}) {
     if (!DATE_FELT.has(felt) && !TEKST_DATO_FELT.has(felt)) return null;
     const egetFelt = harEgetDatofelt(felt, !!opt.skilt);
-    const raw = (egetFelt ? sc(dKey, opt.dFallback ?? '') : sc(vKey, opt.vFallback ?? '')).trim();
+    const sendt = egetFelt ? sc(dKey, opt.dFallback ?? '').trim() : sc(vKey, opt.vFallback ?? '');
+    const raw = sendt.trim();
     const g = opt.gammel;
     const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
     if (!raw) {
       return g?.dateRaw && egetFelt ? <div style={stil}>Tomt datofelt: den gamle dato ({g.dateRaw}) beholdes.</div> : null;
     }
     const gd = g?.dato;
-    if (g && gd && raw === (g.dateRaw ?? '').trim() && (gd.min || gd.max)) {
+    if (g && gd && sendt === g.dateRaw && (gd.min || gd.max)) {
       return <div style={stil}>Forstået som {datoForstaaet(gd.min, gd.max)} (uændret)</div>;
     }
     const nye = datoGraenserFor(raw, felt);

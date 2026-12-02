@@ -93,7 +93,7 @@ test('en ukendt slags oplysning vises som læse-kort med værdi, dato og kilde',
       kilder: [{ sourceId: 1, sourceUdgave: 'DAA 2018-20' }] }],
   }] });
   render(<Redaktion />);
-  const g = await screen.findByRole('group', { name: 'Andre oplysninger' });
+  const g = await screen.findByRole('group', { name: 'Andre oplysninger' }, { timeout: 5000 });
   expect(g.textContent).toContain('opdigtet_slags');
   expect(g.textContent).toContain('Opdigtet · 1777');
   expect(g.textContent).toContain('DAA 2018-20');

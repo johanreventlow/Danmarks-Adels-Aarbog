@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
   fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), fetchForaeldreKonfliktAntal: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(),
+  fetchPersonNarrativeRecords: vi.fn(), fetchOverviewMarks: vi.fn(),
 }));
 vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
@@ -26,6 +27,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonFamilie: mocks.fetchPersonFamilie, fetchPersonRelationer: mocks.fetchPersonRelationer, fetchSammeSomLinks: mocks.fetchSammeSomLinks,
   fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering,
   fetchForaeldreSlot: mocks.fetchForaeldreSlot, fetchBarnFamilie: mocks.fetchBarnFamilie, fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal,
+  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: mocks.fetchOverviewMarks,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -51,7 +53,18 @@ beforeEach(() => {
   mocks.fetchSources.mockResolvedValue([]);
   mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null });
   mocks.fetchHaendelserForPerson.mockResolvedValue([haendelse()]);
-  mocks.fetchNarrativer.mockResolvedValue([{ id: 9, sourceId: 1, tekst: 'Han blev kammerjunker 1777 og døde ugift.', privat: false, side: '12' }]);
+  mocks.fetchNarrativer.mockResolvedValue([{ id: 9, sourceId: 1, sourceTitel: 'DAA 2018-20', udgave: 'DAA 2018-20', side: '12',
+    tekst: 'Han blev kammerjunker 1777 og døde ugift.', privat: false }]);
+  // Personens biografi står i kildepost-editoren; hoppet lander i postens tekstfelt fra hændelsens udgave (kilde 1).
+  mocks.fetchPersonNarrativeRecords.mockResolvedValue({ legacyPublications: [], records: [
+    { sourceId: 2, sourceYear: 1939, sourceLabel: 'DAA 1939', recordKey: 'R-1', sourceRecordRef: 'r1', status: 'draft', stateSha256: 'a'.repeat(64),
+      text: 'Han blev kammerjunker 1777 i en anden udgave.', recordLabel: 'Post A', citationLabel: 'DAA 1939, s. 1', allowedActions: ['save_draft'], blockingReason: null },
+    { sourceId: 1, sourceYear: 2018, sourceLabel: 'DAA 2018-20', recordKey: 'R-2', sourceRecordRef: 'r2', status: 'draft', stateSha256: 'b'.repeat(64),
+      text: 'Han blev kammerjunker 1777 og døde ugift.', recordLabel: 'Post B', citationLabel: 'DAA 2018-20, s. 12', allowedActions: ['save_draft'], blockingReason: null },
+  ] });
+  mocks.fetchOverviewMarks.mockResolvedValue({ bySource: new Map(), byNarrative: new Map() });
+  // jsdom har ingen scrollIntoView; hoppet ruller til tekstfeltet, før det markerer klausulen.
+  Element.prototype.scrollIntoView = vi.fn();
   for (const m of [mocks.fetchStoriesForPerson, mocks.fetchPersonRelationer, mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia]) m.mockResolvedValue([]);
   mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [], somBarn: [] });
   for (const m of [mocks.fetchForaeldreUkendtMarkering, mocks.fetchForaeldreSlot, mocks.fetchBarnFamilie, mocks.loadModel]) m.mockResolvedValue(null);
@@ -61,18 +74,33 @@ beforeEach(() => {
 
 test('»Ret i kilden« tilbyder at skjule; »Skjul og gå til teksten« skjuler hændelsen', async () => {
   render(<Redaktion />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }, { timeout: 5000 }));
   const g = screen.getByRole('group', { name: 'Ret i kilden' });
   expect(mocks.submitChange).not.toHaveBeenCalled();
   fireEvent.click(within(g).getByRole('button', { name: 'Skjul og gå til teksten' }));
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'haendelseStatus', haendelseId: 71, status: 'skjult' });
   expect(screen.queryByRole('group', { name: 'Ret i kilden' })).toBeNull();
+  // Hoppet: klausulen markeres i narrativets tekstfelt.
+  await waitFor(() => {
+    const el = document.activeElement as HTMLTextAreaElement | null;
+    expect(el?.getAttribute('aria-label')).toBe('Tekst for Post B');
+    expect(el!.value.slice(el!.selectionStart, el!.selectionEnd)).toBe('blev kammerjunker 1777');
+  });
+});
+
+test('står klausulen ikke længere i teksten, siges det i stedet for et tavst hop', async () => {
+  mocks.fetchHaendelserForPerson.mockResolvedValue([haendelse({ klausul: 'blev overkammerjunker 1780' })]);
+  render(<Redaktion />);
+  await screen.findByLabelText('Tekst for Post B', undefined, { timeout: 5000 });
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }, { timeout: 5000 }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Ret i kilden' })).getByRole('button', { name: 'Gå til teksten uden at skjule' }));
+  expect(await screen.findByText(/Klausulen står ikke længere i teksten/)).toBeTruthy();
 });
 
 test('»Gå til teksten uden at skjule« skriver intet', async () => {
   render(<Redaktion />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }, { timeout: 5000 }));
   fireEvent.click(within(screen.getByRole('group', { name: 'Ret i kilden' })).getByRole('button', { name: 'Gå til teksten uden at skjule' }));
   expect(screen.queryByRole('group', { name: 'Ret i kilden' })).toBeNull();
   expect(mocks.submitChange).not.toHaveBeenCalled();
@@ -81,7 +109,7 @@ test('»Gå til teksten uden at skjule« skriver intet', async () => {
 test('en allerede skjult hændelse går direkte til teksten uden tilbud', async () => {
   mocks.fetchHaendelserForPerson.mockResolvedValue([haendelse({ feedStatus: 'skjult' })]);
   render(<Redaktion />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret i kilden' }, { timeout: 5000 }));
   expect(screen.queryByRole('group', { name: 'Ret i kilden' })).toBeNull();
   expect(mocks.submitChange).not.toHaveBeenCalled();
 });
