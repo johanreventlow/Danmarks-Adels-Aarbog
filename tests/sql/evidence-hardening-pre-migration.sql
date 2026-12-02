@@ -113,14 +113,15 @@ END $$;
 
 -- Reproduce the #154 failure mode: a later public red_* RPC has no explicit
 -- authenticated grant and is left publicly callable by legacy defaults.
+-- #389: the current schema has the 7-argument signature (kilde, trykt side, bogens ord last).
 GRANT EXECUTE ON FUNCTION public.red_edit_oplysning(
-  bigint,text,text,text
+  bigint,text,text,text,bigint,text,boolean
 ) TO PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.red_edit_oplysning(
-  bigint,text,text,text
+  bigint,text,text,text,bigint,text,boolean
 ) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.red_edit_oplysning(
-  bigint,text,text,text
+  bigint,text,text,text,bigint,text,boolean
 ) TO service_role;
 
 COMMIT;

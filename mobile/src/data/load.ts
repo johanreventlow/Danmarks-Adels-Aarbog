@@ -572,7 +572,7 @@ type ParentsUnknownRows = {
   facts: { id: number | string; subjekt_id: number | string }[];
   conclusions: { target_id: number | string; valgt_assertion_id: number | string | null }[];
   assertions: { id: number | string; vaerdi_tekst: string | null }[];
-  citations: { assertion_id: number | string; citat_tekst: string | null }[];
+  citations: Parameters<typeof buildParentsUnknown>[3];
 };
 
 // Proveniens til "Kilde i Aarbogen" for personer UDEN bog-nummer (de 627 ægtefæller). Kun
@@ -645,7 +645,7 @@ async function fetchParentsUnknownRows(sb: NonNullable<typeof supabase>): Promis
       getAll<ParentsUnknownRows['assertions'][number]>(() =>
         sb.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id')),
       getAll<ParentsUnknownRows['citations'][number]>(() =>
-        sb.from('citation').select('assertion_id,citat_tekst').in('assertion_id', assertionIds).order('id')),
+        sb.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', assertionIds).order('id')),
     ]);
     return { facts, conclusions, assertions, citations };
   } catch (e) {

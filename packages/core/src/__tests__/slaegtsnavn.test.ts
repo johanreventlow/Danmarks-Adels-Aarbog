@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fornavneFoerFoedenavn, sammeSlaegtsnavn, slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from '../slaegtsnavn';
+import { fornavneFoerFoedenavn, navnRummerSlaegtsnavn, sammeSlaegtsnavn, slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from '../slaegtsnavn';
 
 describe('slutterPaaSlaegtsnavn / udenSlaegtsnavnTilSidst (#401)', () => {
   it('helt ord til sidst, uden hensyn til store bogstaver og bindestregs-tegn', () => {
@@ -37,5 +37,30 @@ describe('fornavneFoerFoedenavn / sammeSlaegtsnavn (#537)', () => {
     expect(sammeSlaegtsnavn('Berg‑Holm', ' berg-holm ')).toBe(true);
     expect(sammeSlaegtsnavn('Berg', 'Holm')).toBe(false);
     expect(sammeSlaegtsnavn('', '')).toBe(false);
+  });
+});
+
+// #543: rummer redaktørens rensede navn slægtsnavnet? (etiketten »Navn« i stedet for »Fornavne« for født i slægten)
+// Opdigtede navne.
+describe('navnRummerSlaegtsnavn (#543)', () => {
+  it('samme sidste ord efter adelstitel i bogen → true', () => {
+    expect(navnRummerSlaegtsnavn('Anna Marie Holm', 'Anna Marie Comtesse Holm', null)).toBe(true);
+    expect(navnRummerSlaegtsnavn('Anna Holm-Lund', 'Anna komtesse Holm-Lund', null)).toBe(true);
+  });
+  it('samme sidste ord efter partikel i bogen → true', () => {
+    expect(navnRummerSlaegtsnavn('Erik de Holm', 'Erik lensgreve de Holm', null)).toBe(true);
+  });
+  it('sidste ord er slægtsnavnet (bindestreg/versaler normaliseret) → true', () => {
+    expect(navnRummerSlaegtsnavn('Anna Holm', 'Anna Holm', 'holm')).toBe(true);
+    expect(navnRummerSlaegtsnavn('Anna Holm‑Lund', 'Anna Holm-Lund', 'Holm-Lund')).toBe(true);
+  });
+  it('rene fornavne → false', () => {
+    expect(navnRummerSlaegtsnavn('Erik', 'Erik de Holm', 'Holm')).toBe(false); // sidste ord forskelligt
+    expect(navnRummerSlaegtsnavn('Hedda Sofie', 'Hedda (Hedi) Sofie', 'Holm')).toBe(false); // kaldenavn fjernet
+    expect(navnRummerSlaegtsnavn('Ivo Eskil Rolf', 'Ivar Eskil Rolf', 'Holm')).toBe(false); // fornavn sidst, rettet foran
+  });
+  it('tom tekst → false', () => {
+    expect(navnRummerSlaegtsnavn('', 'Anna Holm', 'Holm')).toBe(false);
+    expect(navnRummerSlaegtsnavn('Anna Holm', '', 'Holm')).toBe(false);
   });
 });

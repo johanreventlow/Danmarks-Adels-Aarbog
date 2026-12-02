@@ -279,6 +279,7 @@ jobs:
           python3 .claude/skills/daa-extract/scripts/check_interpretation_predicates.py
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-paastand-rettelse.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-kildevaelger.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-person-offentlig-gruppe.sql
           bash tests/sql/test-6c2b-kraever-6c2a.sh "$PGDATABASE"
           psql -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql
@@ -333,6 +334,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-publiceringsgate-opslag.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-paastand-rettelse.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-kildevaelger.sql
           bash tests/sql/test-150-ceremoni.sh ci150_ceremoni
           bash tests/sql/test-placement-ceremoni.sh ci6d1_ceremoni
           bash tests/sql/test-identitet-ceremoni.sh ci6d2a_ceremoni
@@ -760,11 +762,15 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (henvisnings- og fejlposter #541 · roller, vagt og red_marker_post)
+      - name: Opgradering fra prods skema (kildevælgeren #389 · writers med kilde, OCR-filter, udgavens_ord)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 79a79c3d = main efter merge af #560 (1939's datolæsning, #409; dens blok dato-409 deployes før denne) — prods
-        # SQL, når #409's DDL er i prod. #422's og #409's upgrade-test er pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-henvisningsposter-upgrade.sh ci_hp_upgrade 79a79c3d
+        # e1f642ce = sidste DB-commit i main efter #563 (henvisnings- og fejlposter #541, i prod 1/12 §69) — prods
+        # SQL. #409's og #541's upgrade-test er pensioneret (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-kildevaelger-upgrade.sh ci_kv389_upgrade e1f642ce
+      - name: Fortryd af kildevælgeren (#389 · blok → fortryd = prods katalog før blokken, og blokken igen)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Samme prod-base som opgraderingstesten; prøver docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql.
+        run: bash tests/sql/test-kildevaelger-fortryd.sh ci_kv389_fortryd e1f642ce
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded

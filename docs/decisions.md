@@ -22,13 +22,171 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   kalder ingen eksterne adresser. Mobilens WebView har `baseUrl` = produktions-URL'en, så nøglen får en rigtig origin.
 - **Ingen ny anon-grant:** ændringen rører ikke databasen. Kun CSP'ens `connect-src` får
   `https://api.protomaps.com`; `demotiles.maplibre.org` er fjernet.
-- **Kildeangivelse:** OpenStreetMap og Protomaps angives på kortet (minikortet og »Slægtens kort«), som
+- **Kildeangivelse:** OpenStreetMap og Protomaps angives på alle kort (kompakt på minikortet, fuldt på de store), som
   datalicensen kræver.
 - **Skrifter og versionering:** EB Garamond ligger som glyph-PBF'er i `web/public/kortfiler/glyphs-v1/` (byggenoter
   i `docs/kort-glyphs.md`). Filerne er `immutable`-cachet med CORS `*`, så en ny skriftbygning får en ny mappe
   (`glyphs-v2` …) og ændrer aldrig en eksisterende. `vercel.json`'s rewrite udelader `kortfiler/`.
 - **Miljøfiler:** `web/.env.local.example` og `mobile/.env.example` kunne ikke opdateres i spor 1 (adgang til
   `.env*` er spærret), så begge variabelnavne står her og i CLAUDE.md.
+
+## BESLUTTET: 7b's samlede importvej er godkendt; påstande kan slettes ved fortrydelse af en import (2026-12-02)
+
+> Projektejeren 2/12 godkendte spec'en `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` efter
+> byggertjek, Codex-review runde 1-5 (sidste: GO), Opus' dom over runde 1 og Fables designreview (»godkend med
+> ændringer«, indarbejdet). Valgene står i spec'ens §5, hovedsessionens valg i §11.
+
+**Besluttet:**
+1. **Spec'en er godkendt** og er grundlaget for planerne L0, L1a, L1b, L2, L3, L4 og L5.
+2. **Undtagelse fra invariant 1 (påstande overskrives aldrig):** fortrydelsen af en import sletter importens egne
+   påstande (og personer, fakta, familier, identitets- og publiceringsstrømme). Undtagelsen gælder kun når alle fire
+   betingelser er opfyldt:
+   - kun rækker, importen selv har skrevet (efter skrivelistens nøgler, med optælling);
+   - kun mens importen er skjult, eller inden for vinduet efter publicering. Vinduet lukker ved den første
+     redaktionelle ændring på en række i importen eller efter 14 dage;
+   - kun med indholdskontrol under lås;
+   - kun med en komplet kopi af hver slettet række i fortrydelsens audit, som ligger på personsletningens inventar uden
+     klientgrants.
+   Skelettet (slægt, linjer, skema, records, personas og placements) bliver stående og genbruges. Begrundelse: at
+   markere påstande som trukket tilbage ville efterlade skjulte personer og fakta (et faktum kræver sit subjekt) og
+   spærre en genkørsel (spec §5.6).
+3. **Pkt. 9 nedenfor justeres:** ingen parallelle DB-spor *i 7b's ceremonivinduer*, ikke i hele perioden.
+   - Et ceremonivindue løber fra generalprøven, til prod-ændringen er verificeret.
+   - Mellem vinduerne må andre sessioner lægge databaseændringer i prod, hvis de er i main, før 7b's næste
+     generalprøve.
+   - Hovedsessionen varsler før hvert vindue (spec §6.5).
+4. **Pkt. 11 nedenfor erstattes af et reviewloft pr. leverance:**
+   - én Codex-runde på planen og én på diffen, Opus afvejer;
+   - én ekstra runde kun ved et HØJ-fund;
+   - Fable kun på L0 og L1b, aldrig i en dynamisk workflow.
+   Overskridelse kræver én linje her (B13).
+5. **»Fuld paritet« (pkt. 10) præciseres som en generisk model:** alle kendte kategorier får promotionsregel og
+   writerform. Det, s. 370-384 har, bliver `integreret ende-til-ende`. Resten prøves på opdigtede data og er `isoleret
+   implementeret`, indtil en slægt har dem.
+6. **Henvisninger til Reventlow forbliver tekst**, og de 5 unummererede efter VI-43 bliver slægtsmedlemmer uden
+   koordinat (spec §5.5).
+7. **Skøn:** 4-6 ugers kalendertid i trin 6's arbejdsform, styret af ceremonier og projektejerens kort, ikke af koden.
+8. **L0-planen (projektejerens valg 2/12)**, `docs/superpowers/plans/2026-12-02-7b-l0-fundament.md`:
+   - skrivelisten fanges af én fælles trigger på alle tabeller (designvalg 1), ikke af logkald i hver writer;
+   - skrivelisten er en begrundet undtagelse i personsletningens katalog (designvalg 8);
+   - **overskridelse af reviewloftet (pkt. 4):** en tredje, smal Codex-runde på planen, kun på rettelsen af runde 2's
+     fund B2 (snapshotvinduet i sammenligningen). Grund: rettelsen er nyt design, der ellers først ville blive
+     efterprøvet i diffen;
+   - udførelse subagent-drevet.
+
+**Åben backlog (i #424):**
+- klikbare links fra Walstorp/Muggele-biografier til Reventlow og omvendt;
+- generalisering af billedværktøjet (2018-20-navngivet) ved første slægt med billedsektion;
+- mekanismen for udskudte rækker, der bliver synlige gennem en allerede offentlig person, når en måling kræver den.
+
+## BESLUTTET: beslutningspunktet efter trin 6 — fortsæt med 7b; von Walstorp og von Muggele er første nye slægt (2026-12-01)
+
+> Projektejerens valg 1/12: Walstorp og Muggele skal være »første bevis på, at metoden kan klare nye slægter, før
+> projektet fortsætter«, og de runder, Reventlow fik i separate omgange, skal samles til én importvej for fremtidige
+> nye slægter. Foreningens accept gives af projektejeren som projektejer.
+
+**Baggrund:** Beslutningspunktet efter trin 6 har stået åbent siden 2026-11-22 (stop, 7a eller forelæg foreningen).
+DAA 2018-20-særtrykket rummer ud over Reventlow to beslægtede, uddøde slægter: von Walstorp (bogens linje VI, den
+holstenske, s. 370-380, og VII, den danske, s. 381-382) og von Muggele (VIII, s. 383-384), i alt 68 nummererede
+poster. Alle personer er døde (senest 1671), så invariant 8 og B10's juristdel berøres ikke. Ingen af dem findes i
+prod; prods 2018-20-rendition dækker kun s. 93-247. Reventlows nuværende data er ikke kommet fra én import, men fra
+kæden (trin 1-6) plus flere senere runder med eget værktøj (godser #471, datoer #409, hændelser #130, billeder,
+floruit, navneform), hvoraf nogle kun virker for Reventlow.
+
+**Besluttet:**
+1. **Beslutningspunktet lukkes med »fortsæt med 7b«.** 7a er ikke valgt nu, men forbliver en mulig senere prøve.
+   Aktivt programmål i roadmap og status: trin 7b.
+2. **Kandidat:** von Walstorp og von Muggele fra DAA 2018-20 (source 1), s. 370-384, med de dele af indledning,
+   heraldik og noter, der angår dem.
+3. **Foreningens accept** (2026-10-28 pkt. 3) er givet af projektejeren for denne kandidat. Foreningens samlede data
+   er ikke omfattet og kræver fortsat en særskilt beslutning og B10's juristdel.
+4. **7b's leverance udvides til én samlet importvej for en ny slægt:** alle runder, Reventlow fik i separate omgange,
+   indgår som trin i samme vej. Runder med Reventlow- eller udgavespecifikt værktøj generaliseres eller erstattes;
+   nye permanente overflader må ikke være editions- eller slægtsnavngivne (vision, målarkitektur).
+5. **Hvad beviset dækker:** oprettelse af en ny, uddød slægt gennem kæden, i en udgave kæden allerede håndterer. Det
+   beviser **ikke** målarkitekturens »en tredje årbog uden nye permanente overflader«, og heller ikke levende personer
+   eller præsenslister (alle personer i s. 370-384 er døde); de punkter står åbne for fremtidige slægter.
+6. **Rækkefølge:** (a) forundersøgelse (læse-kun målinger: opret-benets faktiske stand, runde-inventar, kildegrundlag
+   for s. 370-384, appens klarhed til flere slægter, `ny-udgave-erfaringer.md` udfyldt for 6b-6e); (b) én spec for
+   den samlede importvej inkl. opret-benet, med reviewbudget i hovedet (roadmapkrav 7) og ceremoniernes vægt afgjort
+   ud fra, at data kun angår døde personer; (c) plan; (d) implementering og prod.
+7. **To selvstændige slægter** (projektejeren 1/12, efter forslag F1): Walstorp og Muggele oprettes hver som `slaegt`,
+   ikke som linjer under Reventlow. Bogen omtaler dem overvejende som egne slægter (»Stamtavle over slægterne …«;
+   »Slægten von Walstorp har fælles agnatisk oprindelse med slægten von Reventlow«; Reventlow »opdelt i fem linjer«,
+   VI-VIII »stam- og våbenbeslægtede linjer«, s. 4, 20-22), men medtager dem i samme stamtavle med fortløbende
+   nummerering og kalder dem ét sted »sidelinjer« (s. 22). Bogens nummerering VI, VII og VIII bevares som kilde 1's
+   koder i stamtavleskemaet, så kildevisningen stadig siger »DAA 2018-20, VI, nr. N«. Bogen fastslår fælles
+   agnatisk oprindelse og samme våben, men ingen sammenhængende stamrække (for Muggele heller ikke, om den er udgået
+   af Reventlow eller Walstorp). **Forbindelsen modelleres ikke** (ingen fælles stamfar, ingen slægt-til-slægt-
+   relation); den beskrives i slægtens tekst, fx bogens egen indledning s. 21-22.
+8. **B4's rækkefølge justeres** (efter forslag F2): opret-benet specificeres med Walstorp/Muggele som første rigtige
+   prøve; 1939's 16 `[NY]`-records (#160, lukket 2026-11-30 uden oprettelse; flere er oversigtslinjer) bliver anden
+   prøve. *Justerer* B4 (2026-10-27) og 2026-10-28 pkt. 4 for opret-benet.
+9. **Ingen parallelle DB-spor under 7b's implementering** (efter forslag F3): igangværende databasearbejde (#541,
+   #389/#566, #422's måling) afsluttes særskilt, før 7b's DDL og generalprøver begynder; web- og docs-arbejde må køre.
+   Når 7b når sin første DDL-generalprøve, giver hovedsessionen de øvrige sessioner besked.
+10. **Fuld paritet med Reventlow, bygget i trin:** importvejen leverer alle kategorier Reventlow har i dag (inkl.
+    dåb, begravelse, dekorationer, embeder, godser, floruit, adling, hændelser og billeder), med de senere runders
+    regler indbygget fra start. Én spec; implementering og afprøvning i trin (rygrad → fakta → godser og embeder →
+    formidling); Walstorp/Muggele skrives til prod skjult og publiceres samlet, når hele vejen er kørt.
+11. **Reviewbudget (roadmapkrav 7, B13):** for 7b intet fast loft. Hovedsessionen bruger de reviews (Codex, Opus,
+    Fable), den sagligt vurderer nødvendige, uden at spørge først; Fable bruges aldrig inde i en dynamisk workflow.
+12. **Ceremonier:** dump med ekstern `age`-kopi og generalprøve på en prod-ækvivalent kopi før hver prod-skrivning,
+    også selv om alle personer er døde. Det er prod-sikkerhed, ikke GDPR.
+
+## BESLUTTET: en fejl i en hændelse rettes i kilden, ikke på hændelsen (#558, 2026-12-02)
+
+> Projektejeren 2/12 fulgte anbefalingen i #558 (punktet »Hændelser«).
+
+- **Hvorfor:** hændelserne er en regenererbar projektion af bogens tekst (`/daa-haendelser`). Ved genindlæsning
+  bevares kun redaktørens markering (`red_set_haendelse_status`), ikke teksten. En rettelse direkte på hændelsen ville
+  blive overskrevet og ville stå uden kilde (invariant 1).
+- **Fejl i bogens tekst eller i en oplysning** (fx forkert årstal, OCR): ret den underliggende oplysning eller teksten
+  (»Ret læsefejl« / personens fakta) **og skjul hændelsen straks**. Genindlæsningen sker ikke af sig selv: ingen trigger
+  genbygger hændelser (målt 2/12), det er et manuelt trin med en sprogmodel (`/daa-haendelser`). Hændelsen udtrækkes af
+  personens tekst, så kun en rettelse i teksten ændrer den ved genindlæsning; en rettet oplysning gør ikke. Efter
+  genindlæsning: se den nye hændelse og vis den igen, hvis den er rigtig.
+- **Bogen har ret, men udtrækket har misforstået den:** skjul hændelsen (status). Markeringen overlever genindlæsning.
+- **Ingen ny DB-skrivevej og ingen fritekst-redigering af hændelser.** Web får i stedet en »Ret i kilden«-henvisning
+  ved hver hændelse: til faktummet (`haendelse.fact_id`, 436 af 3.932 i prod 2/12), ellers relationen (`relation_id`,
+  391), ellers personens tekst (`narrative_id`, alle). Laves i `Redaktion.tsx`, efter #389 (#566) er merget.
+
+## BESLUTTET: Kildevælger i Redaktion — »bogens ord / min vurdering« bor i `citation.kvalitet` (#389, 2026-12-01)
+
+> Projektejeren 1/12 (valg 1A og 2B). Spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`.
+> Redaktøren binder nu en rettelse til en bog (udgave) og en side i stedet for fritekst.
+
+- **Reglen:** `citation.kvalitet` er `'primær'` (bogens ord) eller `'sekundær'` (min vurdering). En bundet kilde, der ikke er
+  en DAA-udgave, får `'sekundær'`; en ubundet kilde har NULL. `public_person_facts.udgavens_ord` læser kvaliteten sammen med
+  `assertion.uforanderlig`: `uforanderlig IS NOT FALSE OR kvalitet IS DISTINCT FROM 'sekundær'`. Importerede påstande er
+  derfor altid bogens (NULL `uforanderlig` tæller som importeret).
+- **Læsesiden:** `erEgen`/`udgaveForRaekker` (core) tæller kun `udgavens_ord`-rækker som udgavens egen tekst. »Min vurdering«
+  vises under »Andre udsagn«.
+- **Ordlyden (projektejeren 1/12):** læseren (web og mobil) ser en vurdering som **»jf. <udgave ?? titel>, s. <side>«**, fx
+  »jf. DAA 1939, s. 55« — bogen understøtter værdien, men citeres ikke — med et **ⓘ**, der forklarer: »Redaktionens
+  vurdering med henvisning til bogen — bogen siger ikke dette ordret.« Det gælder alle rækker med `udgavens_ord` falsk,
+  også en bundet ikke-DAA-kilde. Core's `factSource` sætter `vurdering: true` og etiketten; UI'erne parser ikke teksten.
+  Web: en `<button>` med tilgængeligt navn, der viser forklaringen ved mus-hover, tastaturfokus og klik/tryk. Mobil: et
+  Pressable-ⓘ, der viser og skjuler forklaringen inline. **Redaktion** viser fortsat »(vurdering)« (`kildeAf`) — det er
+  redaktørens egen flade.
+- **Noten** er offentlig, men vises kun i Redaktion (valg 1A). »Bogens ord / min vurdering« skal vælges eksplicit, uden
+  standard (valg 2B). Kun fremad: de gamle fritekst-citater kobles senere.
+- **OCR-rettelse** rammer kun importerede påstande (`uforanderlig IS NOT FALSE`). Adfærdsændring: står en bundet
+  redaktørpåstand for navn, fødsel eller død ved siden af importens, tilbyder OCR-arket igen importen (før #389 viste det
+  `flere_importerede_facts`), som for ubundne fakta før #389.
+- **Afgørelser under implementeringen:**
+  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget og bundet gennem kildevælgeren
+    (`uforanderlig = false` **og** `kvalitet` sat). Noten vises efter samme regel i Redaktion. Det afviger fra
+    spec-teksten (note kun forudfyldt fra fritekst), men følger dens princip »aldrig lydløst tab«. Importerede citater
+    giver stadig tom note. **Projektejeren 1/12 (valg A):** kravet om `kvalitet` står fast, fordi #388's 22
+    scriptbundne rettelser i prod har `uforanderlig = false`, en DAA 1939-kilde, `kvalitet` NULL og en `citat_tekst`, der
+    gentager hele kildeangivelsen (fx »Dansk Adels Aarbog – DAA 1939, s. 53, nr. 2«). Uden kravet stod kilden dobbelt i
+    Redaktion, og »Ret« forudfyldte den lange streng som note.
+  - (b) Genmarkering af »forældre ukendt« forudfylder også noten, fordi en markering altid er redaktørens egen.
+  - (c) Medlemmer (ikke-redaktører) beholder fritekst-kildefeltet fra før #389. Forslag (`red_suggest`, #128) tager endnu
+    ikke en bog.
+- **Parkeret / kendte rester:** mobilskærmen kommer i #551. Et ikke-monotont sidekort, hvis interval springer trykte sider
+  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424.
 
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 

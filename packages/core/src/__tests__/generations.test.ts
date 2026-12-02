@@ -50,6 +50,18 @@ describe('buildParentsUnknown (marker-gated resolver)', () => {
     expect(out['10']).toEqual({ grade: GRADE_FORAELDER_UKENDT, kilde: 'DAA 1939 s.97' });
   });
 
+  it('#389: bundet citation giver udgave + side; ubundet giver citat_tekst', () => {
+    const kald = (ct: Parameters<typeof buildParentsUnknown>[3]) => buildParentsUnknown(
+      [{ id: 500, subjekt_id: 10 }], [{ target_id: 500, valgt_assertion_id: 800 }],
+      [{ id: 800, vaerdi_tekst: GRADE_FORAELDER_UKENDT }], ct, idmap)['10'].kilde;
+    const bundet = { assertion_id: 800, source_id: 3, side_trykt: '55', source: { udgave: 'DAA 1939', titel: 'Stamtavle' }, citat_tekst: null };
+    expect(kald([bundet])).toBe('DAA 1939, s. 55');
+    expect(kald([{ ...bundet, side_trykt: null }])).toBe('DAA 1939');
+    expect(kald([{ ...bundet, source: { udgave: null, titel: 'Stamtavle' } }])).toBe('Stamtavle, s. 55');
+    expect(kald([{ ...bundet, source: [{ udgave: 'DAA 1939', titel: null }] }])).toBe('DAA 1939, s. 55');
+    expect(kald([{ assertion_id: 800, citat_tekst: 'DAA 1939 s.97' }])).toBe('DAA 1939 s.97');
+  });
+
   it('fact UDEN afklaret konklusion → ikke en aktiv markering (ekskluderet)', () => {
     const out = buildParentsUnknown(
       [{ id: 500, subjekt_id: 10 }],

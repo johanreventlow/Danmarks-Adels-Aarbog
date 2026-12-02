@@ -10,6 +10,14 @@ Grundkortet kommer fra Protomaps' hostede tjeneste (beslutning 2/12; selvhosting
 punkterne. Mobilkortet tegnede desuden aldrig sine punkter, fordi farvenavne røg ind i WebView'en som rå tekst. Det er rettet.
 Skrifterne ligger under `/kortfiler/glyphs-v1/` (`docs/kort-glyphs.md`). Web og mobil.
 
+## 2026-12-02 — Renset navn for født i slægten: titlen står ikke længere i navnelinjen
+
+Når redaktøren har renset et navn (fx fjernet titlen), viste personsidens faktaliste for født i slægten stadig bogens egen
+tekst, så titlen blev stående (»Fornavne: Hildeborg Sophie Comtesse Reventlow«). Nu står redaktørens navn i linjen, og
+bogens tekst står under (»DAA 1939 skriver: …«). Rummer navnet slægtsnavnet, hedder rækken »Navn«, ellers »Fornavne«.
+Sammenligningen mellem udgaverne bruger stadig bogens tekst. Ni navnerækker berøres i dag. Web og mobil, kun visning
+(#543).
+
 ## 2026-12-01 — Samme person to gange i én udgave: hver oplysning står nu én gang
 
 Bogen har nogle gange samme person i to poster i samme udgave: en henvisning (»Detlef lensgreve de Reventlou, se IV.«), en

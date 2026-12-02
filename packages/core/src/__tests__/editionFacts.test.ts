@@ -3,12 +3,14 @@ import { FAKTA_UDELADT, factValue, type PublicPersonFactRow } from '../personFac
 import { ENKELTVAERDI_TYPER, faktaVaerdierEns } from '../factEquality';
 import { erRelativDato } from '../relativeDates';
 import { fornavneFoerFoedenavn } from '../slaegtsnavn';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, visningForFoedtISlaegten } from '../faktaVisning';
 import type { Koordinat, PostMarkering } from '../postMarkeringer';
 import {
   byggUdgaveFakta,
   ogsaaSomTekst,
   relativeDatoer,
   udgaveForRaekker,
+  erUdgavensOrd,
   udgaverMedFakta,
   type Udgave,
   type UdgaveFaktaInput,
@@ -299,6 +301,37 @@ describe('byggUdgaveFakta', () => {
     expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'død', vaerdier: ['1801'] }]);
     const w = byggUdgaveFakta(inp, '3');
     expect(w.linjer.map((l) => [l.faktatype, l.vaerdi])).toEqual([['navn', 'Anna Holck'], ['død', '1801'], ['begravelse', 'Roskilde']]);
+  });
+
+  it('#389: kun bogens ord er udgavens egen tekst (udgavens_ord)', () => {
+    const mk = (uo: boolean | undefined) => input([
+      row({ person_id: 90, faktatype: 'død', date_raw: '1850', source_id: 1, source_label: 'DAA 2018-20' }),
+      row({ person_id: 92, faktatype: 'død', date_raw: '1850', source_id: 3, source_label: 'DAA 1939',
+        ...(uo === undefined ? {} : { udgavens_ord: uo }) }),
+    ], { udgaveForPersonRaekke: { '90': '1', '92': '3' } });
+    const noterFor = (uo: boolean | undefined) => linje(byggUdgaveFakta(mk(uo), '1'), 'død').flatMap((l) => l.noter);
+    expect(noterFor(false)).toEqual([]);
+    expect(noterFor(true)).toEqual([{ art: 'enig', udgave: D39 }]);
+    expect(noterFor(undefined)).toEqual([{ art: 'enig', udgave: D39 }]);
+    expect(erUdgavensOrd({ udgavens_ord: false })).toBe(false);
+    expect(erUdgavensOrd({ udgavens_ord: null })).toBe(true);
+    expect(erUdgavensOrd({})).toBe(true);
+    // i 1939-visningen: redaktørens valg (1851) vs. 1939's udsagn (1850); kun bogens ord vises som udgavens egen
+    const vis = (uo: boolean) => linje(byggUdgaveFakta(input([
+      row({ person_id: 93, fact_id: 930, assertion_id: 931, faktatype: 'død', date_raw: '1851', source_id: null, source_label: null, chosen: true }),
+      row({ person_id: 93, fact_id: 930, assertion_id: 932, faktatype: 'død', date_raw: '1850', source_id: 3, source_label: 'DAA 1939', chosen: false, udgavens_ord: uo }),
+    ], { udgaveForPersonRaekke: { '93': '3' } }), '3'), 'død')[0];
+    expect(vis(true).vaerdi).toBe('1850');
+    expect(vis(false).vaerdi).toBe('1851');
+    expect(vis(false).andre.map((x) => x.value)).toContain('1850');
+  });
+
+  it('#389: person uden ekstern nøgle placeres ikke i udgaven af en »min vurdering«-række', () => {
+    const mk = (uo: boolean) => input([
+      row({ person_id: 91, faktatype: 'navn', vaerdi_tekst: 'Ib', date_raw: null, source_id: 3, source_label: 'DAA 1939', udgavens_ord: uo }),
+    ]);
+    expect(udgaveForRaekker(mk(false))).toEqual({ '91': null });
+    expect(udgaveForRaekker(mk(true))).toEqual({ '91': '3' });
   });
 
   it('række med citationer til to udgaver vises i alle og indgår ikke i noter', () => {
@@ -1116,6 +1149,16 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
       expect(l.vaerdi).toBe('Anna komtesse Hansen');
       expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
     });
+    // #389 (review I5): et valgt navn gemt som »min vurdering« med henvisning til en udgave er ikke den udgaves ord —
+    // fornavnene tages stadig fra redaktørens valgte navn.
+    it('valgt navn som min vurdering med henvisning til en udgave: fornavne fra det valgte navn', () => {
+      const b = { ...n18('Anna komtesse Hansen'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Anna Sophie Hansen', source_id: 3,
+        source_label: 'DAA 1939', udgavens_ord: false }), fn('Hansen', { person_id: 2 })];
+      const l = navne(byggUdgaveFakta(input(rs, { udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna komtesse Hansen', fornavne: 'Anna Sophie',
+        bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Hansen' } });
+    });
     // Opus-review 30/11, fund 3: sammenlægning af to rækker med samme bogtekst
     it('sammenlægning: ens fornavne og bogensNavn bevares; forskellige fornavne → udelt', () => {
       const raekke = (pid: number, valgt: string) => {
@@ -1133,6 +1176,91 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
     it('den anden udgave ser stadig bogens tekst i noten', () => {
       const v39 = byggUdgaveFakta(input([...rows(), n39('Anna Hansen')]), '3');
       expect(navne(v39)[0].noter).toEqual([{ art: 'skriver', udgave: D18, vaerdier: ['Anna komtesse Hansen'] }]);
+    });
+  });
+
+  // #543 (spec 2026-12-02-titel-fornavne-543-design.md): for født i slægten bæres redaktørens rensede navn (valgt, uden
+  // kilde) videre som `valgtNavn`, så linjen kan vise det med bogens tekst under. `vaerdi` forbliver bogens tekst.
+  // Opdigtede navne.
+  describe('#543: renset navn for født i slægten', () => {
+    const FOEDT = { foedtISlaegten: true, slaegtsnavn: 'Holm' };
+    // bogens påstand (ikke valgt) + redaktørens rensede navn (valgt, uden kilde) på samme faktum
+    const renset = (bog: PublicPersonFactRow, valgt: string, o: Partial<PublicPersonFactRow> = {}) => {
+      const b = { ...bog, chosen: false, ...o };
+      return [b, tekst({ person_id: b.person_id, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: valgt, source_id: null,
+        source_label: null, conclusion_status: b.conclusion_status })];
+    };
+    it('titel renset, slægtsnavn i navnet → valgtNavn med medSlaegtsnavn', () => {
+      const l = navne(byggUdgaveFakta(input(renset(n39('Anna Marie Comtesse Holm'), 'Anna Marie Holm'), FOEDT), '3'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna Marie Comtesse Holm',
+        valgtNavn: { vaerdi: 'Anna Marie Holm', udgave: D39, medSlaegtsnavn: true } });
+      expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    it('valgt = rene fornavne → medSlaegtsnavn false', () => {
+      const l = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik'), FOEDT), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Erik de Holm', valgtNavn: { vaerdi: 'Erik', udgave: D18, medSlaegtsnavn: false } });
+    });
+    it('noter og Kun i er uændrede', () => {
+      const rows = () => [...renset(n18('Erik de Holm'), 'Erik'), n39('Erik Holm')];
+      for (const valgt of ['1', '3']) {
+        const med = byggUdgaveFakta(input(rows(), FOEDT), valgt);
+        const uden = byggUdgaveFakta(input(rows(), { slaegtsnavn: 'Holm' }), valgt);
+        expect(navne(med).map((l) => l.noter)).toEqual(navne(uden).map((l) => l.noter));
+        expect(med.kunI).toEqual(uden.kunI);
+      }
+    });
+    it('ikke født i slægten eller uden udgaver → ingen valgtNavn', () => {
+      const ingift = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik'), { slaegtsnavn: 'Holm' }), '1'))[0];
+      expect('valgtNavn' in ingift).toBe(false);
+      const udenUdgaver = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik'), FOEDT), null))[0];
+      expect('valgtNavn' in udenUdgaver).toBe(false);
+    });
+    it('omstridt eller andre udsagn → ingen valgtNavn', () => {
+      const omstridt = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik', { conclusion_status: 'omstridt' }), FOEDT), '1'));
+      expect(omstridt.some((l) => 'valgtNavn' in l)).toBe(false);
+      const rs = renset(n18('Erik de Holm'), 'Erik');
+      const andet = tekst({ person_id: 2, fact_id: rs[0].fact_id, faktatype: 'navn', vaerdi_tekst: 'Erich de Holm', chosen: false,
+        source_id: 3, source_label: 'DAA 1939' });
+      const medAndet = navne(byggUdgaveFakta(input([...rs, andet], FOEDT), '1'));
+      expect(medAndet.some((l) => 'valgtNavn' in l)).toBe(false);
+    });
+    it('tom bogtekst → vist = valgt, ingen valgtNavn', () => {
+      const l = navne(byggUdgaveFakta(input(renset(n39(''), 'Erik', { vaerdi_tekst: null }), FOEDT), '3'))[0];
+      expect(l.vaerdi).toBe('Erik');
+      expect('valgtNavn' in l).toBe(false);
+    });
+    it('valgt citeret til anden udgave → ingen valgtNavn', () => {
+      const b = { ...n18('Erik de Holm'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Erik', source_id: 3, source_label: 'DAA 1939' })];
+      const l = navne(byggUdgaveFakta(input(rs, { ...FOEDT, udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
+      expect(l.vaerdi).toBe('Erik de Holm');
+      expect('valgtNavn' in l).toBe(false);
+    });
+    // final review I2: født i slægten med et fødenavn (#521 gav 11 sådanne) — #537-vejen sætter fornavne/bogensNavn,
+    // visningForFoedtISlaegten fjerner dem, og det rensede navn vises med bogens tekst under (ende til ende)
+    it('født i slægten med #521-fødenavn: renset navn vises efter visningForFoedtISlaegten', () => {
+      const rs = [...renset(n18('Anna Comtesse Holm'), 'Anna Holm'), fn('Holm', { person_id: 2 })];
+      const raa = byggUdgaveFakta(input(rs, FOEDT), '1');
+      expect(navne(raa)[0]).toMatchObject({ fornavne: 'Anna', valgtNavn: { vaerdi: 'Anna Holm', medSlaegtsnavn: true } });
+      const l = navne(visningForFoedtISlaegten(raa))[0];
+      expect(faktaLinjeVaerdi(l)).toBe('Anna Holm');
+      expect(bogensNavnTekst(l)).toBe('DAA 2018-20 skriver: Anna Comtesse Holm');
+      expect(faktaTypeNavn('navn', { foedtISlaegten: true, fornavne: l.fornavne != null, medSlaegtsnavn: l.valgtNavn?.medSlaegtsnavn }))
+        .toBe('Navn');
+    });
+    it('sammenlagte fakta: ens valgt bevares, forskelligt eller manglende valgt → fjernes', () => {
+      const raekke = (pid: number, valgt: string | null) => {
+        const b = tekst({ person_id: pid, faktatype: 'navn', vaerdi_tekst: 'Erik de Holm', source_id: 1, source_label: 'DAA 2018-20', chosen: valgt == null });
+        return valgt == null ? [b] : renset(b, valgt);
+      };
+      const ens = navne(byggUdgaveFakta(input([...raekke(2, 'Erik'), ...raekke(5, 'Erik')], FOEDT), '1'));
+      expect(ens).toHaveLength(1);
+      expect(ens[0].valgtNavn).toMatchObject({ vaerdi: 'Erik' });
+      for (const anden of ['Erich', null]) {
+        const v = navne(byggUdgaveFakta(input([...raekke(2, 'Erik'), ...raekke(5, anden)], FOEDT), '1'));
+        expect(v).toHaveLength(1);
+        expect('valgtNavn' in v[0]).toBe(false);
+      }
     });
   });
 
@@ -1448,6 +1576,35 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     ...o,
   });
   const ogsaa = (v: UdgaveFaktaVisning) => v.linjer.flatMap((l) => l.ogsaaSom ?? []);
+
+  // #543: en markeret posts rensede navn bliver aldrig `valgtNavn` — den dæmpede note er uændret
+  it('#543: markeret post med renset navn → ingen valgtNavn, samme dæmpede note', () => {
+    const rows = () => {
+      const bog = t18(X, 'navn', 'Erik Christian lensgreve de Holm', { chosen: false });
+      return [t18(Y, 'navn', 'Erik'), bog,
+        t18(X, 'navn', 'Erik Christian de Holm', { fact_id: bog.fact_id, source_id: null, source_label: null })];
+    };
+    const med = byggUdgaveFakta(i18(rows(), { foedtISlaegten: true, slaegtsnavn: 'Holm' }), '1');
+    const uden = byggUdgaveFakta(i18(rows(), { slaegtsnavn: 'Holm' }), '1');
+    expect(ogsaa(med)).toHaveLength(1);
+    expect(ogsaa(med)).toEqual(ogsaa(uden));
+    expect(med.linjer.some((l) => 'valgtNavn' in l)).toBe(false);
+  });
+  // #543 final review I1 (prod-formen hos 298): hovedopslaget har selv et renset navn, og den markerede post står som
+  // dæmpet note — linjen bærer hovedopslagets `valgtNavn`, `vaerdi` er bogens tekst, og noten står én gang.
+  it('#543: hovedopslag med renset navn + markeret post → valgtNavn på linjen og én dæmpet note', () => {
+    const rows = () => {
+      const bogY = t18(Y, 'navn', 'Erik de Holm', { chosen: false });
+      return [bogY, t18(Y, 'navn', 'Erik', { fact_id: bogY.fact_id, source_id: null, source_label: null }),
+        t18(X, 'navn', 'Erik Christian lensgreve de Holm')];
+    };
+    const v = byggUdgaveFakta(i18(rows(), { foedtISlaegten: true, slaegtsnavn: 'Holm' }), '1');
+    const navnelinjer = v.linjer.filter((l) => l.faktatype === 'navn');
+    expect(navnelinjer).toHaveLength(1);
+    expect(navnelinjer[0]).toMatchObject({ vaerdi: 'Erik de Holm', valgtNavn: { vaerdi: 'Erik', medSlaegtsnavn: false } });
+    expect(ogsaa(v)).toHaveLength(1);
+    expect(ogsaa(v)[0].vaerdi).toBe('Erik Christian lensgreve de Holm');
+  });
 
   // ---- fixtures (på describe-niveau, så invarianterne i første describe også ser dem) ----
   const fxHenvis = fixture('#541 rest: henvisningspost med navn i anden form', i18([

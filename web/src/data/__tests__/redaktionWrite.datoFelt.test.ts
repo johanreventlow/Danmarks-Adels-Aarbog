@@ -42,6 +42,13 @@ describe('#564 datogrænser på rene datofelter', () => {
     expect(args).toEqual({ p_assertion_id: 55, p_vaerdi: '1777', p_date_raw: '1777' });
   });
 
+  it('redigering med eget datofelt: datoteksten kommer fra feltet, ikke fra værdien; tomt felt sender ingen dato', () => {
+    const med = buildRpcCall(ch({ art: 'redigerOplysning', assertionId: '55', felt: 'foedt', vaerdi: '1777 på Opdigtetgaard', payload: { dateRaw: ' 1777 ' } }))?.args;
+    expect(med).toEqual({ p_assertion_id: 55, p_vaerdi: '1777 på Opdigtetgaard', p_date_raw: '1777' });
+    const tom = buildRpcCall(ch({ art: 'redigerOplysning', assertionId: '55', felt: 'foedt', vaerdi: 'Opdigtetgaard', payload: { dateRaw: '' } }))?.args;
+    expect(tom).toEqual({ p_assertion_id: 55, p_vaerdi: 'Opdigtetgaard' });
+  });
+
   it('ikke-datofelter får ingen datoargumenter', () => {
     const args = buildRpcCall(ch({ art: 'fakta', felt: 'titel', vaerdi: 'Kammerherre 1777' }))?.args;
     expect(args).not.toHaveProperty('p_date_raw');
