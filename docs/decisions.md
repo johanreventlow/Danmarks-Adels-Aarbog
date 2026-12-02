@@ -13,7 +13,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   begravelse) og 1813 Carl von Carlstein (Engelke Westphalen 951's død »kort før 1761«). Desuden står 1109 Ditlev som
   eneste part i et ægteskab (familie 722) fra Henning Reventlow 960's tekst; Hennings ægteskab med Dorothea von
   Lehsten står rigtigt som familie 395. Navnenes citater hos 1070, 1808 og 1813 gengiver også den forkerte tekst, men
-  navnene er rigtige; de er ikke rettet.
+  navnene er rigtige; citaterne sættes til personens egen tekst (projektejeren: »ret også citaterne«).
 - **Kontrollens rækkevidde:** alle 1939-poster med kobling til segmenteringen (udtrækstekst mod postens egen tekst,
   uanset datoer; 16 mistænkelige, gennemgået, ovenstående er de reelle) og alle 1939-datocitater mod personens egen
   tekst i databasen. 2018-20: 1.482 datopåstande sammenholdt med personens egen tekst (ord eller tal), ingen fra en
