@@ -16,7 +16,7 @@ export function skalAabnesEksternt(url: string): boolean {
   return /^https?:\/\//i.test(url);
 }
 
-const GLYPHS =KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
+const GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
 
 // Matcher web/package.json's maplibre-gl-version. SRI-hashes beregnet lokalt via
 // `curl -sL https://unpkg.com/maplibre-gl@X.Y.Z/dist/maplibre-gl.js | openssl dgst -sha384 -binary | openssl base64 -A`
