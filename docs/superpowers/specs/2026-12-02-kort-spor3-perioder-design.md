@@ -65,6 +65,20 @@ PE valg 1). En senere redaktørrettelse af teksten læses automatisk (se B).
   Tocifret slutår får startårets århundrede (»1712-38« → 1738), som `periodeNoegle` i `@daa/core`.
 - Fast testsæt (opdigtede/generiske tekster, ingen personnavne) med én linje pr. klasse og grænsetilfælde.
 
+### A2. Én testliste for begge læsere (D)
+
+`@daa/core` læser allerede perioder: `anker()` i `ejerraekke.ts` finder start- og slutår, så samme ejerperiode fra to
+udgaver vises én gang. Spor 3 giver en læser nummer to i databasen. For at de ikke glider fra hinanden:
+
+- **Én fælles testliste** `packages/core/src/__tests__/fixtures/ejerperioder.json` (tekst → databasens fem felter og
+  `@daa/core`'s anker). SQL-testen indlæser samme fil (`\set` + `jsonb_array_elements`), og en vitest-test kører
+  `anker()` på den. Begge skal give de forventede svar; en ny klasse kræver en linje i filen.
+- **Regel:** de to læsere skal være enige om **hvilke årstal teksten nævner** (første og sidste). De må være uenige om
+  betydningen: `anker()` læser »-1353-« som kun-slut til sammenlægning, databasen som »nævnt i 1353« (`floruit`). Hver
+  forskel står i filen med begrundelse.
+- **Ansvarsdeling:** kortet (spor 4) bruger **databasens felter**, ikke sin egen læsning. `anker()` bruges kun til
+  sammenlægning af dubletter på gods- og personsiden, hvor perioden vises som bogens tekst.
+
 ### B. Skrivevejene sætter felterne i samme sætning (D)
 
 Ingen trigger og ingen CHECK: fortryd genskaber `foer` med en almindelig `UPDATE` og sammenligner hele rækken, så en
