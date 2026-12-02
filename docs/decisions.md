@@ -2,6 +2,34 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: kortets grundkort er Protomaps' hostede tjeneste i POC'en (2026-12-02)
+
+> Spor 1 af kortvisningen. Design: `docs/superpowers/specs/2026-12-02-kortvisning-design.md`, plan:
+> `docs/superpowers/plans/2026-12-02-kortvisning-spor1.md`. Selvhosting er #397 C12.
+
+- **Hvorfor:** kortene skal ligne en gammel kobberstukken landkort-tegning i stedet for standardkort. Det klarer
+  vi med DAA-stilen i `@daa/map-style` (bygget på `@protomaps/basemaps`) oven på Protomaps' hostede fliser. Det er
+  det hurtigste i POC'en og kræver ingen egen kortserver.
+- **Vilkår:** Protomaps' gratis hostede API må kun bruges ikke-kommercielt. Det passer til POC'en (gratis for
+  foreningens medlemmer, ingen betaling). Før abonnement og lancering skal fliserne selvhostes (PMTiles på R2
+  eller tilsvarende), så vi hverken bryder vilkårene eller er afhængige af en tredjepart. Det punkt hører under
+  #397 C12 og skal være løst før lancering.
+- **Nøglen er offentlig og beskyttes af domænelisten:** `VITE_PROTOMAPS_KEY` (web, Vercel Production + Preview)
+  og `EXPO_PUBLIC_PROTOMAPS_KEY` (mobil, `mobile/.env`) ligger i klientbundtet, som alt andet i klienten. Beskyttelsen er
+  den tilladte-origins-liste, som nøglen oprettes med: produktionsdomænet, projektets egne preview-domæner og
+  `localhost`. **Ikke** `*.vercel.app`, for så kunne enhver Vercel-side bruge vores kvote. Vite bager nøglen ind
+  ved build, så en ny udrulning kræves, når den er sat. Uden nøgle viser kortet papirbaggrund med punkterne og
+  kalder ingen eksterne adresser. Mobilens WebView har `baseUrl` = produktions-URL'en, så nøglen får en rigtig origin.
+- **Ingen ny anon-grant:** ændringen rører ikke databasen. Kun CSP'ens `connect-src` får
+  `https://api.protomaps.com`; `demotiles.maplibre.org` er fjernet.
+- **Kildeangivelse:** OpenStreetMap og Protomaps angives på alle kort (kompakt på minikortet, fuldt på de store), som
+  datalicensen kræver.
+- **Skrifter og versionering:** EB Garamond ligger som glyph-PBF'er i `web/public/kortfiler/glyphs-v1/` (byggenoter
+  i `docs/kort-glyphs.md`). Filerne er `immutable`-cachet med CORS `*`, så en ny skriftbygning får en ny mappe
+  (`glyphs-v2` …) og ændrer aldrig en eksisterende. `vercel.json`'s rewrite udelader `kortfiler/`.
+- **Miljøfiler:** `web/.env.local.example` og `mobile/.env.example` kunne ikke opdateres i spor 1 (adgang til
+  `.env*` er spærret), så begge variabelnavne står her og i CLAUDE.md.
+
 ## BESLUTTET: 7b's samlede importvej er godkendt; påstande kan slettes ved fortrydelse af en import (2026-12-02)
 
 > Projektejeren 2/12 godkendte spec'en `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` efter
@@ -158,7 +186,13 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
   - (c) Medlemmer (ikke-redaktører) beholder fritekst-kildefeltet fra før #389. Forslag (`red_suggest`, #128) tager endnu
     ikke en bog.
 - **Parkeret / kendte rester:** mobilskærmen kommer i #551. Et ikke-monotont sidekort, hvis interval springer trykte sider
-  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424.
+  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424. **Rettet 2/12 (#424):**
+  `source_pdf_side` tjekker nu alle afsnit i kortet, der rører det trykte interval eller PDF-intervallet: de trykte
+  sider og PDF-siderne skal være den samme mængde, ellers `KILDE_SIDE_FLERTYDIG` (blok `sidekort-424`,
+  `docs/database-current-state.md` §72, i prod 2/12). Huller (tavler) og en dublet helt inde i PDF-intervallet tillades. Sidekortets
+  CHECK strammes bevidst ikke til stigende `trykt_fra`: en hel udgave kan have flere paginationer, der begynder forfra
+  (1939's stamtavle starter på trykt s. 1 ved PDF 490). Prisen: et interval, hvis midte også findes i en anden
+  paginering, afvises, selv om enderne er entydige; redaktøren skriver da en entydig side.
 
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 

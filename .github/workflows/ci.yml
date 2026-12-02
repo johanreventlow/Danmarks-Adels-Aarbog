@@ -112,6 +112,12 @@ jobs:
       - name: theme · typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck -w @daa/theme
+      - name: map-style · vitest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test -w @daa/map-style
+      - name: map-style · typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck -w @daa/map-style
       - name: identity-candidates · vitest
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test -w @daa/identity-candidates
@@ -768,17 +774,18 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      # #389's upgrade-test (test-kildevaelger-upgrade.sh) er pensioneret (tests/ikke-i-ci.txt): blokken
-      # kildevaelger-389 står ikke længere sidst i db-migrations.sql. 7b L0's upgrade-test afløser den nedenfor.
-      - name: Fortryd af kildevælgeren (#389 · blok → fortryd = prods katalog før blokken, og blokken igen)
+      # #424's upgrade-test (test-sidekort-424-upgrade.sh) er pensioneret (tests/ikke-i-ci.txt): blokken
+      # sidekort-424 står ikke længere sidst i db-migrations.sql. 7b L0's upgrade-test afløser den nedenfor.
+      - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Samme prod-base som opgraderingstesten; prøver docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql.
-        run: bash tests/sql/test-kildevaelger-fortryd.sh ci_kv389_fortryd e1f642ce
+        # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
+        run: bash tests/sql/test-datograenser-fortryd.sh ci_dg564_fortryd 65c97c27
       - name: Opgradering fra prods skema (7b L0 · import-enhed og skriveliste, blok creation-import-l0)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 65c97c27 = prods SQL efter §70 (kildevælgeren #389). Blokken alene i én transaktion, to gange; hele
-        # migrationen to gange; verify-enheden creation-import-l0 rød før og grøn efter; fuld db-verify.
-        run: bash tests/sql/test-creation-import-upgrade.sh ci_l0_upgrade 65c97c27
+        # 5219475e = sidste DB-commit i main efter #572 (sidekort #424, i prod 2/12 §72) — prods SQL før
+        # creation-import-l0. Blokken alene i én transaktion, to gange; hele migrationen to gange; verify-enheden
+        # creation-import-l0 rød før og grøn efter; fuld db-verify.
+        run: bash tests/sql/test-creation-import-upgrade.sh ci_l0_upgrade 5219475e
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded

@@ -82,6 +82,29 @@ describe('PersonFakta', () => {
     expect(screen.queryByText('Fødenavn')).toBeNull();
     expect(screen.queryByText('DAA 2018-20 skriver: Anna komtesse Holm')).toBeNull();
   });
+  // #543 (projektejeren 2/12): født i slægten med renset navn — det valgte navn vises, bogens tekst under; »Navn«, når
+  // navnet rummer slægtsnavnet, ellers »Fornavne« (opdigtede navne).
+  it('født i slægten med renset navn med slægtsnavn: »Navn« + bogens tekst under (#543)', () => {
+    const D18: Udgave = { sourceId: '1', label: 'DAA 2018-20', aar: 2018 };
+    render(<PersonFakta foedtISlaegten visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna Comtesse Holm',
+        valgtNavn: { vaerdi: 'Anna Holm', udgave: D18, medSlaegtsnavn: true } }),
+    ], kunI: [] }} error={false} />);
+    expect(screen.getByText('Navn')).toBeTruthy();
+    expect(screen.queryByText('Fornavne')).toBeNull();
+    expect(screen.getByText('Anna Holm')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Anna Comtesse Holm')).toBeTruthy();
+  });
+  it('født i slægten med renset navn uden slægtsnavn: »Fornavne« + bogens tekst under (#543)', () => {
+    const D18: Udgave = { sourceId: '1', label: 'DAA 2018-20', aar: 2018 };
+    render(<PersonFakta foedtISlaegten visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna de Holm',
+        valgtNavn: { vaerdi: 'Anna', udgave: D18, medSlaegtsnavn: false } }),
+    ], kunI: [] }} error={false} />);
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+    expect(screen.getByText('Anna')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Anna de Holm')).toBeTruthy();
+  });
   // 2026-11-19: kilden står ikke under hvert faktum; »Kilde i Aarbogen« nederst på personsiden er nok.
   it('viser overskrift og værdier uden kildelinje pr. faktum og uden arbejdsgangsmærker', () => {
     const { container } = render(<PersonFakta visning={visning} error={false} />);

@@ -94,7 +94,11 @@ describe('PersonSide — udgaver', () => {
       .toEqual(['DAA 2018-20', 'DAA 1939']);
     expect(screen.getByText(BIO_V1.narrativeText)).toBeTruthy();
     expect(screen.queryByText('Du ser en tidligere udgave.')).toBeNull();
-    expect(screen.getByText('Conrad de Reventlow')).toBeTruthy();
+    // #543: født i slægten — redaktørens rensede navn (»Conrad«) på linjen, bogens tekst under; noterne sammenligner
+    // stadig bogens tekst
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+    expect(screen.getByText('Conrad')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Conrad de Reventlow')).toBeTruthy();
     expect(screen.getByText('DAA 1939 skriver: Conrad Reventlow')).toBeTruthy();
     expect(screen.queryByText(/✓ også i/)).toBeNull(); // enighed vises ikke (2026-11-19)
     expect(screen.getByText('Kun i DAA 1939')).toBeTruthy();
@@ -143,8 +147,13 @@ describe('PersonSide — udgaver', () => {
     expect(screen.queryByText('Du ser en tidligere udgave.')).toBeNull();
     // udgaveskiftet står over fakta
     expect(chip('DAA 2018-20').compareDocumentPosition(screen.getByText('Fakta')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Conrad de Reventlow')).toBeTruthy();
+    // #543: 2018-20 viser det rensede »Conrad« med bogens tekst under
+    expect(screen.getByText('Conrad')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Conrad de Reventlow')).toBeTruthy();
     fireEvent.click(chip('DAA 1939'));
+    // efter skiftet: 1939's egen navnelinje (ikke det rensede navn); 2018-20's tekst står nu som den anden udgaves note
+    expect(screen.queryByText('Conrad')).toBeNull();
+    expect(screen.getAllByText('Conrad Reventlow').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('DAA 2018-20 skriver: Conrad de Reventlow')).toBeTruthy();
     expect(screen.queryByText('Ingen biografi fra denne udgave.')).toBeNull();
   });

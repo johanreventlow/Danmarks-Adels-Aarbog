@@ -9,7 +9,7 @@
 // foldet person uden biografi i hver udgave ingen vælger, mens fakta hentes (eller offline), og hovedet viste
 // linjerne fra begge udgaver side om side.
 import {
-  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, linjerForUdgave, sorterKilder, udgaverMedFakta,
+  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, sorterKilder, udgaverMedFakta,
   unikkeKildelinjer,
   type BioSourceVersion, type BioSourceVersionV2, type SourceRef, type UdgaveChip, type UdgaveFaktaInput,
   type UdgaveFaktaVisning, type UdgaveVaelger,
@@ -68,6 +68,8 @@ export function byggPersonUdgave(
     ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
     // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter) — som web
     postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: model.byId[personId]?.koen ?? null,
+    // #543: født i slægten → redaktørens rensede navn på navnelinjen — som web
+    foedtISlaegten: foedtISlaegten(model, personId),
   }, valgtUdgave) : null;
 
   // Linjerne i hovedet (6e-2, spec §12.4) — samme regel som web.

@@ -9,7 +9,7 @@ import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
-  byggUdgaveFakta, byggUdgaveVaelger, godserTilVisning,
+  byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
   udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
   sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
 } from '@daa/core';
@@ -45,6 +45,8 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
     ? byggUdgaveFakta({
       ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
       postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: p?.koen ?? null,
+      // #543: født i slægten → redaktørens rensede navn på navnelinjen
+      foedtISlaegten: foedtISlaegten(model, focusId),
     }, valgtUdgave)
     : null;
   const parents = p ? parentsOf(model, focusId) : [];

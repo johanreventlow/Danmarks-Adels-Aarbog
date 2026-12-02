@@ -23,6 +23,15 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
 };
 export const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
+// #556: familiens datofakta. Konventionen i prod (476 vielser, 27 skilsmisser målt 2/12) er vaerdi_tekst NULL og datoen i
+// date_raw, så værdien sendes som p_date_raw med grænser og p_vaerdi som NULL — ellers ville datoen stå to steder.
+export const FAMILIE_DATO_FELT: Record<string, string> = { vielse: 'vielse', skilsmisse: 'skilsmisse' };
+const faktatypeAf = (felt: string | undefined) => (felt ? FELT_FAKTATYPE[felt] ?? FAMILIE_DATO_FELT[felt] : undefined);
+function familieDatoArgs(c: Change): Record<string, unknown> {
+  if (!c.felt || !FAMILIE_DATO_FELT[c.felt]) return {};
+  const raw = (c.vaerdi ?? '').trim();
+  return raw ? { p_vaerdi: null, ...datoGraenseArgs(raw, c.felt, true) } : { p_vaerdi: null };
+}
 // #558: felter, hvis værdi er en tekst (fx ordenens navn), og som KAN have en dato ved siden af (hvornår ordenen blev
 // givet). Teksten går i vaerdi_tekst, datoen i date_raw — modsat DATE_FELT, hvor værdien selv er datoen.
 export const TEKST_DATO_FELT = new Set(['dekoration', 'doedsaarsag', 'klosterindgang', 'adling']);
@@ -56,10 +65,29 @@ function datoFeltArgs(c: Change, medGraenser: boolean): Record<string, unknown> 
 // floruit-fakta får kvalifikatoren 'floruit' som ved importen: et dokumenteret aktivt spænd, ikke en levetid (invariant 5).
 function datoGraenseArgs(raw: string, felt: string, medGraenser: boolean): Record<string, unknown> {
   if (!medGraenser) return { p_date_raw: raw };
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return { p_date_raw: raw };
+  return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+}
+
+// De grænser, en datotekst sendes med (null = læseren forstår den ikke, så den gemmes uden grænser). Delt med
+// redaktionens »Forstået som …«, så det, redaktøren ser, er præcis det, der sendes.
+export function datoGraenserFor(raw: string, felt: string): { min: string | null; max: string | null; qualifier: string | null } | null {
   const d = normaliserOcrDato(raw.trim());
-  if (!d.understood) return { p_date_raw: raw };
-  return { p_date_raw: raw, p_date_min: d.min, p_date_max: d.max,
-    p_date_qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
+  if (!d.understood) return null;
+  return { min: d.min, max: d.max, qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
+}
+
+// »Opret person« (#564): fødslens/dødens datotekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne
+// (p_foedt_date_min/_max/_qualifier hhv. p_doed_…) — samme læser som datoGraenseArgs. En tom tekst sender intet.
+function opretPersonDatoArgs(args: Record<string, unknown>, felt: 'foedt' | 'doed', raw: string): void {
+  if (!raw) return;
+  args[`p_${felt}_raw`] = raw;
+  const d = normaliserOcrDato(raw);
+  if (!d.understood) return;
+  args[`p_${felt}_date_min`] = d.min;
+  args[`p_${felt}_date_max`] = d.max;
+  args[`p_${felt}_date_qualifier`] = d.qualifier;
 }
 
 // Medie-metadata (Task 3): kanoniske engelske date_qualifier-værdier (schema.sql:826, MM-07) —
@@ -354,10 +382,13 @@ export function buildRpcCall(c: Change): RpcCall | null {
   if (c.art === 'redigerOplysning') {
     if (aid == null) return null;
     const args: Record<string, unknown> = { p_assertion_id: aid, p_vaerdi: c.vaerdi };
-    // red_edit_oplysning tager endnu ingen grænser (DB-delen af #564); datoteksten tages fra det separate datofelt,
-    // når formularen har et (en værdi med sted må ikke blive til datoteksten).
-    Object.assign(args, datoFeltArgs(c, false));
-    Object.assign(args, tekstDatoArgs(c, false));
+    // #564: red_edit_oplysning tager grænserne (p_date_min/_max/_qualifier). Databasen bruger dem, når datoteksten er
+    // ændret (også ingen grænser: så ved vi ikke bedre), eller når den gamle påstand ingen grænser har; ellers beholder
+    // den de gamle (importens grænser kan være udledt af konteksten, fx »s.å.«). Datoteksten tages fra det separate
+    // datofelt, når formularen har et (en værdi med sted må ikke blive til datoteksten).
+    Object.assign(args, datoFeltArgs(c, true));
+    Object.assign(args, tekstDatoArgs(c, true));
+    Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_edit_oplysning', args };
@@ -404,18 +435,20 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
+    Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_tilfoej_oplysning', args };
   }
   // Operation B: opret NYT distinkt fact (fx ny titel).
-  if (c.art === 'opretFakta' && c.felt && FELT_FAKTATYPE[c.felt]) {
+  if (c.art === 'opretFakta' && faktatypeAf(c.felt)) {
     const args: Record<string, unknown> = {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
-      p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
+      p_faktatype: faktatypeAf(c.felt), p_vaerdi: c.vaerdi,
     };
     Object.assign(args, datoFeltArgs(c, true));
     Object.assign(args, tekstDatoArgs(c, true));
+    Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_opret_fakta', args };
@@ -462,7 +495,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_side: (c.payload?.side as string | null | undefined) ?? null } };
   }
   if (c.art === 'opretPerson') {
-    // Samme argumentform som mobilens opretPerson (mobile/src/data/redaktionWrite.ts): kun udfyldte felter sendes.
+    // Argumentform som mobilens opretPerson (mobile/src/data/redaktionWrite.ts): kun udfyldte felter sendes. Web sender
+    // desuden fødslens og dødens grænser (#564), som mobilen endnu ikke gør.
     const p = c.payload || {};
     const navn = typeof p.navn === 'string' ? p.navn.trim() : '';
     if (!navn) return null;
@@ -470,8 +504,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
     if (p.koen != null && p.koen !== '') args.p_koen = p.koen;
     if (p.levende != null) args.p_levende = Boolean(p.levende);
     const tekst = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-    if (tekst(p.foedtRaw)) args.p_foedt_raw = tekst(p.foedtRaw);
-    if (tekst(p.doedRaw)) args.p_doed_raw = tekst(p.doedRaw);
+    opretPersonDatoArgs(args, 'foedt', tekst(p.foedtRaw));
+    opretPersonDatoArgs(args, 'doed', tekst(p.doedRaw));
     if (tekst(p.titelRaw)) args.p_titel_raw = tekst(p.titelRaw);
     return { fn: 'red_opret_person', args };
   }

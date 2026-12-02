@@ -58,6 +58,31 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
     expect(ud.kunI).toEqual([{ udgave: U10, faktatype: 'titel', vaerdier: ['Komtesse'] }]);
     expect(v.linjer).toHaveLength(3); // input urørt
   });
+  // #543 (spec 2026-12-02-titel-fornavne-543-design.md): født i slægten med renset navn — det valgte navn vises, bogens
+  // tekst står under, og etiketten er »Navn«, når navnet rummer slægtsnavnet (opdigtede navne).
+  describe('#543: renset navn for født i slægten', () => {
+    const med = { vaerdi: 'Anna Comtesse Holm', valgtNavn: { vaerdi: 'Anna Holm', udgave: U20, medSlaegtsnavn: true } };
+    const uden = { vaerdi: 'Erik de Holm', valgtNavn: { vaerdi: 'Erik', udgave: U20, medSlaegtsnavn: false } };
+    it('etiket: Navn når navnet rummer slægtsnavnet, ellers Fornavne; kun for navn', () => {
+      expect(faktaTypeNavn('navn', { foedtISlaegten: true, medSlaegtsnavn: true })).toBe('Navn');
+      expect(faktaTypeNavn('navn', { foedtISlaegten: true, medSlaegtsnavn: false })).toBe('Fornavne');
+      expect(faktaTypeNavn('titel', { medSlaegtsnavn: true })).toBe('Titel');
+    });
+    it('linjens tekst er det valgte navn; bogens tekst står under', () => {
+      expect(faktaLinjeVaerdi(uden)).toBe('Erik');
+      expect(faktaLinjeVaerdi(med)).toBe('Anna Holm');
+      expect(bogensNavnTekst(med)).toBe('DAA 2018-20 skriver: Anna Comtesse Holm');
+      expect(bogensNavnTekst({ vaerdi: '', valgtNavn: uden.valgtNavn })).toBeNull();
+    });
+    it('visningForFoedtISlaegten bevarer valgtNavn; note lig det valgte navn får ikke »(uden fødenavn)«', () => {
+      const linje: UdgaveFaktaLinje = { noegle: 'navn:1', faktatype: 'navn', kilder: [], omstridt: false, andre: [], noter: [],
+        ...med, fornavne: 'Anna', bogensNavn: { udgave: U20, vaerdi: 'Anna Comtesse Holm' } };
+      const ud = visningForFoedtISlaegten({ linjer: [linje], kunI: [] }).linjer[0];
+      expect(ud.valgtNavn).toEqual(med.valgtNavn);
+      expect('fornavne' in ud || 'bogensNavn' in ud).toBe(false);
+      expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['Anna Holm'] }, ud)).toBe('DAA 1939 skriver: Anna Holm');
+    });
+  });
   it('notetekst for enighed og uenighed', () => {
     expect(udgaveNoteTekst({ art: 'enig', udgave: U10 })).toBe('✓ også i DAA 1939');
     expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['1701', 'ca. 1700'] })).toBe('DAA 1939 skriver: 1701; ca. 1700');

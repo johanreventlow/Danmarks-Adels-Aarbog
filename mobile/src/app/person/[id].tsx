@@ -461,13 +461,14 @@ function FaktaListe({ visning: raa, foedt = false, koen = null }: { visning: Udg
     <View>
       {visning.linjer.map((l) => (
         <View key={l.noegle} style={styles.faktaRaekke}>
-          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt, fornavne: l.fornavne != null })}</Mono>
+          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt, fornavne: l.fornavne != null, medSlaegtsnavn: l.valgtNavn?.medSlaegtsnavn === true })}</Mono>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
             {/* #541: hele linjen er en dæmpet note (hovedopslaget mangler typen) */}
             {l.daempet ? <Body size={12} color={Colors.inkMuted}>{ogsaaSomTekst(l.daempet, koen)}</Body> : null}
             {!l.daempet && l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}</Body> : null}
-            {l.vaerdi !== '' && l.bogensNavn ? <Body size={12} color={Colors.inkMuted}>{bogensNavnTekst(l)}</Body> : null}
+            {/* #537/#521/#543: navnet er taget fra det rensede navn — bogens egen tekst står under (som web) */}
+            {!l.daempet && l.vaerdi !== '' && bogensNavnTekst(l) ? <Body size={12} color={Colors.inkMuted}>{bogensNavnTekst(l)}</Body> : null}
             {l.ogsaaSom?.map((o) => <Body key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} size={12} color={Colors.inkMuted}>{ogsaaSomTekst(o, koen)}</Body>)}
             {l.vaerdi !== '' ? l.noter.filter((n) => n.art !== 'enig').map((n) => (
               <Body key={`${n.art}:${n.udgave.sourceId}`} size={12} color={Colors.bordeaux}>{udgaveNoteTekst(n, l)}</Body>
