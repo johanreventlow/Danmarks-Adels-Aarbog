@@ -1136,6 +1136,79 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
     });
   });
 
+  // #543 (spec 2026-12-02-titel-fornavne-543-design.md): for født i slægten bæres redaktørens rensede navn (valgt, uden
+  // kilde) videre som `valgtNavn`, så linjen kan vise det med bogens tekst under. `vaerdi` forbliver bogens tekst.
+  // Opdigtede navne.
+  describe('#543: renset navn for født i slægten', () => {
+    const FOEDT = { foedtISlaegten: true, slaegtsnavn: 'Holm' };
+    // bogens påstand (ikke valgt) + redaktørens rensede navn (valgt, uden kilde) på samme faktum
+    const renset = (bog: PublicPersonFactRow, valgt: string, o: Partial<PublicPersonFactRow> = {}) => {
+      const b = { ...bog, chosen: false, ...o };
+      return [b, tekst({ person_id: b.person_id, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: valgt, source_id: null,
+        source_label: null, conclusion_status: b.conclusion_status })];
+    };
+    it('titel renset, slægtsnavn i navnet → valgtNavn med medSlaegtsnavn', () => {
+      const l = navne(byggUdgaveFakta(input(renset(n39('Anna Marie Comtesse Holm'), 'Anna Marie Holm'), FOEDT), '3'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna Marie Comtesse Holm',
+        valgtNavn: { vaerdi: 'Anna Marie Holm', udgave: D39, medSlaegtsnavn: true } });
+      expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    it('valgt = rene fornavne → medSlaegtsnavn false', () => {
+      const l = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik'), FOEDT), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Erik de Holm', valgtNavn: { vaerdi: 'Erik', udgave: D18, medSlaegtsnavn: false } });
+    });
+    it('noter og Kun i er uændrede', () => {
+      const rows = () => [...renset(n18('Erik de Holm'), 'Erik'), n39('Erik Holm')];
+      for (const valgt of ['1', '3']) {
+        const med = byggUdgaveFakta(input(rows(), FOEDT), valgt);
+        const uden = byggUdgaveFakta(input(rows(), { slaegtsnavn: 'Holm' }), valgt);
+        expect(navne(med).map((l) => l.noter)).toEqual(navne(uden).map((l) => l.noter));
+        expect(med.kunI).toEqual(uden.kunI);
+      }
+    });
+    it('ikke født i slægten eller uden udgaver → ingen valgtNavn', () => {
+      const ingift = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik'), { slaegtsnavn: 'Holm' }), '1'))[0];
+      expect('valgtNavn' in ingift).toBe(false);
+      const udenUdgaver = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik'), FOEDT), null))[0];
+      expect('valgtNavn' in udenUdgaver).toBe(false);
+    });
+    it('omstridt eller andre udsagn → ingen valgtNavn', () => {
+      const omstridt = navne(byggUdgaveFakta(input(renset(n18('Erik de Holm'), 'Erik', { conclusion_status: 'omstridt' }), FOEDT), '1'));
+      expect(omstridt.some((l) => 'valgtNavn' in l)).toBe(false);
+      const rs = renset(n18('Erik de Holm'), 'Erik');
+      const andet = tekst({ person_id: 2, fact_id: rs[0].fact_id, faktatype: 'navn', vaerdi_tekst: 'Erich de Holm', chosen: false,
+        source_id: 3, source_label: 'DAA 1939' });
+      const medAndet = navne(byggUdgaveFakta(input([...rs, andet], FOEDT), '1'));
+      expect(medAndet.some((l) => 'valgtNavn' in l)).toBe(false);
+    });
+    it('tom bogtekst → vist = valgt, ingen valgtNavn', () => {
+      const l = navne(byggUdgaveFakta(input(renset(n39(''), 'Erik', { vaerdi_tekst: null }), FOEDT), '3'))[0];
+      expect(l.vaerdi).toBe('Erik');
+      expect('valgtNavn' in l).toBe(false);
+    });
+    it('valgt citeret til anden udgave → ingen valgtNavn', () => {
+      const b = { ...n18('Erik de Holm'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Erik', source_id: 3, source_label: 'DAA 1939' })];
+      const l = navne(byggUdgaveFakta(input(rs, { ...FOEDT, udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
+      expect(l.vaerdi).toBe('Erik de Holm');
+      expect('valgtNavn' in l).toBe(false);
+    });
+    it('sammenlagte fakta: ens valgt bevares, forskelligt eller manglende valgt → fjernes', () => {
+      const raekke = (pid: number, valgt: string | null) => {
+        const b = tekst({ person_id: pid, faktatype: 'navn', vaerdi_tekst: 'Erik de Holm', source_id: 1, source_label: 'DAA 2018-20', chosen: valgt == null });
+        return valgt == null ? [b] : renset(b, valgt);
+      };
+      const ens = navne(byggUdgaveFakta(input([...raekke(2, 'Erik'), ...raekke(5, 'Erik')], FOEDT), '1'));
+      expect(ens).toHaveLength(1);
+      expect(ens[0].valgtNavn).toMatchObject({ vaerdi: 'Erik' });
+      for (const anden of ['Erich', null]) {
+        const v = navne(byggUdgaveFakta(input([...raekke(2, 'Erik'), ...raekke(5, anden)], FOEDT), '1'));
+        expect(v).toHaveLength(1);
+        expect('valgtNavn' in v[0]).toBe(false);
+      }
+    });
+  });
+
   it('udgave med kun fødenavn vises i udgaverMedFakta', () => {
     expect(udgaverMedFakta(input([n18('Anna Hansen'), f39('Hansen')]))).toEqual(['1', '3']);
   });
@@ -1448,6 +1521,20 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     ...o,
   });
   const ogsaa = (v: UdgaveFaktaVisning) => v.linjer.flatMap((l) => l.ogsaaSom ?? []);
+
+  // #543: en markeret posts rensede navn bliver aldrig `valgtNavn` — den dæmpede note er uændret
+  it('#543: markeret post med renset navn → ingen valgtNavn, samme dæmpede note', () => {
+    const rows = () => {
+      const bog = t18(X, 'navn', 'Erik Christian lensgreve de Holm', { chosen: false });
+      return [t18(Y, 'navn', 'Erik'), bog,
+        t18(X, 'navn', 'Erik Christian de Holm', { fact_id: bog.fact_id, source_id: null, source_label: null })];
+    };
+    const med = byggUdgaveFakta(i18(rows(), { foedtISlaegten: true, slaegtsnavn: 'Holm' }), '1');
+    const uden = byggUdgaveFakta(i18(rows(), { slaegtsnavn: 'Holm' }), '1');
+    expect(ogsaa(med)).toHaveLength(1);
+    expect(ogsaa(med)).toEqual(ogsaa(uden));
+    expect(med.linjer.some((l) => 'valgtNavn' in l)).toBe(false);
+  });
 
   // ---- fixtures (på describe-niveau, så invarianterne i første describe også ser dem) ----
   const fxHenvis = fixture('#541 rest: henvisningspost med navn i anden form', i18([
