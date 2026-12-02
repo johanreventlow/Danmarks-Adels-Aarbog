@@ -22,7 +22,7 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
-import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, vielsePraecision, type UdgaveChip } from '@daa/core';
+import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, udgaveUenighed, vielsePraecision, type UdgaveChip } from '@daa/core';
 import { hentVielsesDatoer } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { PersonFakta } from './PersonFakta';
@@ -99,6 +99,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const p = v.p;
   if (!p) return null;
   const kunI = kunIAeldreTekst(model, focusId);
+  // Udgaverne er uenige om en af forældrene (fx moderen): begge nævnes, hver med sin udgave, og mærket står én gang.
+  const foraeldreUenighed = udgaveUenighed(model, focusId);
   // Et barn, der kun står i en anden udgave, er et link, når den udgave er valgt i udgavevælgeren (projektejeren
   // 2026-11-23, valg A); ellers grå tekst med mærket. Kan siden slet ikke vælge barnets udgave (ingen vælger, eller
   // vælgeren har ikke den udgave), forbliver det et link, så barnet aldrig bliver uden adgang.
@@ -255,11 +257,16 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
               <dt style={dtStil}>Forældre</dt>
               <dd style={{ margin: 0 }}>
-                {v.parents.length ? v.parents.map((pa) => (
-                  <div key={pa.id}>
-                    <PersonLink id={pa.id} navn={pa.name} aar={pa.years} konf={konfOrd(focusId, pa.id)} onVis={onVisPerson} />
-                  </div>
-                )) : <Mangel>Ikke angivet i Aarbogen.</Mangel>}
+                {v.parents.length ? v.parents.map((pa) => {
+                  const uenig = foraeldreUenighed?.foraeldre.find((f) => f.id === pa.id);
+                  return (
+                    <div key={pa.id}>
+                      {/* En udgave-uenig forælder får udgaven i stedet for »omstridt«: mærket nedenfor siger hvorfor. */}
+                      <PersonLink id={pa.id} navn={pa.name} aar={pa.years} udgave={uenig ? `ifølge ${uenig.udgaver || 'én udgave'}` : undefined} konf={uenig ? undefined : konfOrd(focusId, pa.id)} onVis={onVisPerson} />
+                    </div>
+                  );
+                }) : <Mangel>Ikke angivet i Aarbogen.</Mangel>}
+                {foraeldreUenighed && <div><Maerke tekst={foraeldreUenighed.maerke} titel={foraeldreUenighed.linje} /></div>}
               </dd>
               {/* »Gift med« og »Børn« kun, når de har indhold (projektejeren 19/11): et barn, der døde ungt, skal ikke have
                   »Intet ægteskab angivet« eller »Ingen børn angivet«. En gift person uden børn får stadig »Ingen børn«.
@@ -288,9 +295,21 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                         )}
                         {!g.aegteskab && fam?.boerneNote && <Mangel>{fam.boerneNote}</Mangel>}
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                          {g.boern.map(({ person: c }) => {
+                          {g.boern.map(({ person: c, udgaveUenig }) => {
                             const barnKunI = kunIAeldreTekst(model, c.id);
-                            return <li key={c.id}><PersonLink id={c.id} navn={c.name} aar={c.years} konf={konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} /></li>;
+                            return (
+                              <li key={c.id}>
+                                {/* På en udgave-uenig mors egen side er kanten omstridt; mærket nedenfor siger hvorfor, så ordet udelades. */}
+                                <PersonLink id={c.id} navn={c.name} aar={c.years} konf={udgaveUenig ? undefined : konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
+                                {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger. */}
+                                {udgaveUenig && (
+                                  <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px', marginLeft: 10 }}>
+                                    <Maerke tekst={udgaveUenig.kortMaerke} titel={udgaveUenig.linje} />
+                                    <span style={{ fontSize: 13, color: T.inkMuted }}>{udgaveUenig.linje}</span>
+                                  </span>
+                                )}
+                              </li>
+                            );
                           })}
                         </ul>
                       </div>
@@ -445,7 +464,12 @@ function Henter() {
   return <p style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter …</p>;
 }
 
-function PersonLink({ id, navn, aar, vielse, skilt, konf, kunI, aktiv = true, onVis }: { id: string; navn: string; aar?: string; vielse?: string; skilt?: string; konf?: string; kunI?: KunIAeldreTekst | null; aktiv?: boolean; onVis: (id: string) => void }) {
+// Mærke i samme stil som konf/kunI i PersonLink (fx »Udgaverne er uenige«); titlen forklarer.
+function Maerke({ tekst, titel }: { tekst: string; titel?: string }) {
+  return <span title={titel} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk }}>{tekst}</span>;
+}
+
+function PersonLink({ id, navn, aar, vielse, skilt, udgave, konf, kunI, aktiv = true, onVis }: { id: string; navn: string; aar?: string; vielse?: string; skilt?: string; udgave?: string; konf?: string; kunI?: KunIAeldreTekst | null; aktiv?: boolean; onVis: (id: string) => void }) {
   return (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px' }}>
       {aktiv
@@ -453,7 +477,7 @@ function PersonLink({ id, navn, aar, vielse, skilt, konf, kunI, aktiv = true, on
         : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600, color: T.inkMuted }}>{navn}</span>}
       {/* Vielsen efter ægtefællens livsdatoer, adskilt med komma, så den ikke læses som hendes livsdato, og navnene
           holder linje (projektejeren 2026-11-24; »foran navnet« forskød navnene). */}
-      {(aar || vielse || skilt) && <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[aar, vielse, skilt].filter(Boolean).join(', ')}</span>}
+      {(aar || vielse || skilt || udgave) && <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[aar, vielse, skilt, udgave].filter(Boolean).join(', ')}</span>}
       {/* Usikkert slægtskab vises med ordet, aldrig skjult (invariant 7). */}
       {konf && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.danger }}>{konf}</span>}
       {kunI && <span title={kunI.forklaring} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}

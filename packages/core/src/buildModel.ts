@@ -63,13 +63,28 @@ export function buildModel(db: Db): Model {
   const parentsByChild: Record<string, string[]> = {};
   const firstUnionKey: Record<string, string> = {};
 
+  // Udgave-uenige kanter (collapseSameAs: udgaverne nævner hver sin anden forælder ved siden af en fælles). Barnets
+  // familier med en sådan kant tæller alle som fødselsfamilie, så begge udgavers forælder står i parentsByChild
+  // (personsiden viser dem begge, og slægtskabsfinderen går gennem dem som omstridte) — ikke kun den, der tilfældigvis
+  // blev indlæst først.
+  const udgaveUenigByEdge: NonNullable<ModelIndexes['udgaveUenigByEdge']> = {};
+  const uenigeFamilier: Record<string, Set<string>> = {};
+  parentChild.forEach((pc) => {
+    if (!pc.udgaveUenig) return;
+    const key = pc.union || '__none';
+    (uenigeFamilier[pc.child] = uenigeFamilier[pc.child] || new Set<string>()).add(key);
+    const e = (udgaveUenigByEdge[`${pc.child}|${pc.parent}`] ??= { unions: [], sourceIds: [] });
+    if (!e.unions.includes(key)) e.unions.push(key);
+    for (const sid of pc.udgaveUenig.sourceIds) if (!e.sourceIds.includes(sid)) e.sourceIds.push(sid);
+  });
+
   parentChild.forEach((pc) => {
     (childIdx[pc.parent] = childIdx[pc.parent] || new Set<string>()).add(pc.child);
   });
   parentChild.forEach((pc) => {
     const key = pc.union || '__none';
     if (!(pc.child in firstUnionKey)) firstUnionKey[pc.child] = key;
-    if (key !== firstUnionKey[pc.child]) return;
+    if (key !== firstUnionKey[pc.child] && !uenigeFamilier[pc.child]?.has(key)) return;
     if (!(pc.child in firstParent)) firstParent[pc.child] = pc.parent;
     const arr = (parentsByChild[pc.child] = parentsByChild[pc.child] || []);
     if (!arr.includes(pc.parent)) arr.push(pc.parent); // dedup (flere påstande pr. link)
@@ -122,6 +137,7 @@ export function buildModel(db: Db): Model {
     childrenByUnion,
     unionById,
     konfByEdge,
+    ...(Object.keys(udgaveUenigByEdge).length ? { udgaveUenigByEdge } : {}),
   };
 
   return { persons: modelPersons, byId, indexes };
