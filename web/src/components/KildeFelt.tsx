@@ -4,12 +4,41 @@
 import { useId, type CSSProperties } from 'react';
 import { T } from '../theme';
 import type { SourceRow } from '../data/redaktionRead';
+import type { Change } from '../data/redaktionWrite';
 
 export type KildeValg = { sourceId: number | null; sideTrykt: string; bogensOrd: boolean | null; note: string };
 export const TOM_KILDE: KildeValg = { sourceId: null, sideTrykt: '', bogensOrd: null, note: '' };
 
 const erDaaUdgave = (sources: SourceRow[], id: number | null): boolean =>
   id != null && sources.find((s) => s.id === id)?.slags === 'DAA-udgave';
+
+// Kildevalget som felter på en ændring (kildeFritekst/-SourceId/-SideTrykt/-BogensOrd). Delt af personens fakta og
+// familiearkets vielse/skilsmisse (#556).
+export type KildeAendring = Pick<Change, 'kildeFritekst' | 'kildeSourceId' | 'kildeSideTrykt' | 'kildeBogensOrd'>;
+export function kildeTilAendring(v: KildeValg): KildeAendring {
+  const out: KildeAendring = { kildeFritekst: v.note.trim() || undefined };
+  if (v.sourceId != null) {
+    out.kildeSourceId = v.sourceId;
+    out.kildeSideTrykt = v.sideTrykt;
+    if (v.bogensOrd != null) out.kildeBogensOrd = v.bogensOrd;
+  }
+  return out;
+}
+
+// En KILDE_-fejl fra databasen som tekst til feltet (uden koden); null for andre fejl.
+export const kildeFejlTekst = (msg: string): string | null => /^KILDE_[A-Z_]+: ([\s\S]*)$/.exec(msg)?.[1] ?? null;
+
+// »Forstået som …«: én dag som d.m.åååå, et helt år som »år åååå«, ellers et interval. Delt af personens fakta og
+// familiearket (#556).
+export function datoForstaaet(min: string | null, max: string | null): string {
+  const kort = (iso: string) => { const [y, m, d] = iso.split('-'); return `${Number(d)}.${Number(m)}.${y}`; };
+  if (min && max && min === max) return kort(min);
+  if (min && max && min.slice(0, 4) === max.slice(0, 4) && min.endsWith('-01-01') && max.endsWith('-12-31')) return `år ${min.slice(0, 4)}`;
+  if (min && max) return `${kort(min)} – ${kort(max)}`;
+  if (min) return `efter ${kort(min)}`;
+  if (max) return `før ${kort(max)}`;
+  return 'uden datogrænser';
+}
 
 export function kildeValgKlar(v: KildeValg, sources: SourceRow[]): boolean {
   return !(erDaaUdgave(sources, v.sourceId) && v.bogensOrd === null);

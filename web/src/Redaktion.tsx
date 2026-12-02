@@ -59,7 +59,7 @@ import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay } from './components/MediaDetaljeOverlay';
 import { KildepersonaKo } from './components/KildepersonaKo';
-import { KildeFelt, TOM_KILDE, kildeValgKlar, type KildeValg } from './components/KildeFelt';
+import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
@@ -153,20 +153,9 @@ export const kildeAf = (o: Oplysning): string => {
 
 // #389: databasens kildefejl (ERRCODE 22023) har formen »KILDE_<KODE>: <dansk tekst>«. Teksten (uden koden) vises ved
 // kildefeltet; null = ikke en kildefejl (den går som før til det fælles panel).
-const kildeFejlTekst = (msg: string): string | null => /^KILDE_[A-Z_]+: ([\s\S]*)$/.exec(msg)?.[1] ?? null;
 
 // #389: KildeFelt-valget → ændringens kildefelter. Noten går altid som p_kilde_fritekst (citat_tekst); bog, trykt side og
 // bogens ord / min vurdering kun med en valgt bog (data-laget udelader en tom side). Uden bog: fritekst som i dag.
-type KildeAendring = Pick<Change, 'kildeFritekst' | 'kildeSourceId' | 'kildeSideTrykt' | 'kildeBogensOrd'>;
-function kildeTilAendring(v: KildeValg): KildeAendring {
-  const out: KildeAendring = { kildeFritekst: v.note.trim() || undefined };
-  if (v.sourceId != null) {
-    out.kildeSourceId = v.sourceId;
-    out.kildeSideTrykt = v.sideTrykt;
-    if (v.bogensOrd != null) out.kildeBogensOrd = v.bogensOrd;
-  }
-  return out;
-}
 
 // #389: »Ret« forudfylder bog og trykt side fra påstandens første citation med source_id, men aldrig valget bogens ord /
 // min vurdering. Noten fra en fritekst-kilde (ingen bundet citation) eller fra redaktørens egen bundne citation (samme
@@ -3014,6 +3003,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           run={run}
           onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
           onAendret={() => setFamilieRevision((v) => v + 1)}
+          sources={sources}
+          kildelisteFejl={kildelisteFejl}
+          dryRun={dryRun}
         />
       );
     }
@@ -3106,16 +3098,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 }
 
 // --- delte små stilarter ---
-// »Forstået som …« under Ret læsefejl: én dag som d.m.åååå, et helt år som »år åååå«, ellers et interval.
-function datoForstaaet(min: string | null, max: string | null): string {
-  const kort = (iso: string) => { const [y, m, d] = iso.split('-'); return `${Number(d)}.${Number(m)}.${y}`; };
-  if (min && max && min === max) return kort(min);
-  if (min && max && min.slice(0, 4) === max.slice(0, 4) && min.endsWith('-01-01') && max.endsWith('-12-31')) return `år ${min.slice(0, 4)}`;
-  if (min && max) return `${kort(min)} – ${kort(max)}`;
-  if (min) return `efter ${kort(min)}`;
-  if (max) return `før ${kort(max)}`;
-  return 'uden datogrænser';
-}
 
 const inp: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
