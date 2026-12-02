@@ -547,6 +547,50 @@ def test_cli_som_script(tmp_path):
     assert not (tmp_path / "stop.json").exists()
 
 
+# --- tværsprogsfixturen (Codex HØJ1) -------------------------------------------------------------------------------
+#
+# tests/testthat/test-apply-reimport.R genberegner manifest_content_sha256 i R og kræver Pythons værdi. Fixturerne er
+# CLI'ens uddata for opdigtede input med æøå, citationstegn, backslash, linjeskift, tab, et heltal over 2^31-1 (R læser
+# det som double) og, i den tomme variant, operations = []. Testen her kræver, at de committede filer er byte-ens med
+# det, CLI'en bygger nu; så kan hverken R-siden eller Python-siden drive uden at én af dem går rød.
+
+TVAERSPROG_FIXTURE = HER.parents[3] / "tests" / "testthat" / "fixtures" / "import-manifest-python.json"
+TVAERSPROG_FIXTURE_TOM = HER.parents[3] / "tests" / "testthat" / "fixtures" / "import-manifest-python-tom.json"
+
+
+def tvaersprog_input(tom=False):
+    """(pakke, profil, preview) for tværsprogsfixturen; alt opdigtet."""
+    preview = _preview()
+    for e in preview["elementer"]:
+        g = e["grundlag"]
+        g["verbatim_text"] = g["verbatim_text"] + " – æøå ÆØÅ \"citat\" \\ </x\n\tny linje"
+        if e["dependency_class"] == "person_create":
+            g["name"] = "Opdigtet Østergård-Åkjær"
+            g["narrative"] = {"text": "Opdigtet \"Østergård\" \\ boede på Ærø.\nAnden linje."}
+    preview["elementer"][0]["grundlag"]["source_span"] = {"char_from": 2147483000, "char_to": 3000000000}
+    profil = _profil()
+    profil["source_id"] = 2147483647
+    valg = {e["noegle"]["record_key"]: "nej" for e in preview["elementer"]} if tom else None
+    return _pakke(preview, valg), profil, preview
+
+
+def byg_tvaersprog_fixture(mappe, tom=False):
+    """CLI'ens bytes for tværsprogsfixturen (bruges også til at genskabe de committede filer)."""
+    pkg, profil, preview = tvaersprog_input(tom)
+    return _cli(Path(mappe), "tom.json" if tom else "fuld.json", pkg, profil, preview)
+
+
+@pytest.mark.parametrize("tom,fil", [(False, TVAERSPROG_FIXTURE), (True, TVAERSPROG_FIXTURE_TOM)])
+def test_tvaersprogsfixturen_er_cli_ens_uddata(tmp_path, tom, fil):
+    bygget = byg_tvaersprog_fixture(tmp_path, tom)
+    assert fil.read_bytes() == bygget
+    m = json.loads(bygget)
+    assert (m["operations"] == []) is tom
+    if not tom:
+        assert m["operations"][0]["source_span"]["char_to"] > 2**31 - 1
+        assert "æøå" in bygget.decode("utf-8")
+
+
 # --- ingen udgave- eller slægtsliteraler -------------------------------------------------------------------------
 
 def test_ingen_literaler():

@@ -34,6 +34,10 @@ reimport_runner_felter <- c("element_id", "dependency_class", "element_key")
 # En JSON-streng som Pythons json.dumps(ensure_ascii=False): kun " \ og tegn under U+0020 escapes
 # (\b \t \n \f \r med kort form, resten som \u00XX); alt andet, også æøå, / og U+2028, skrives som det er.
 reimport_python_json_string <- function(value) {
+  value <- enc2utf8(value)
+  # Hurtig vej uden tegn under U+0020: kun \ og " escapes (samme resultat som tegn-for-tegn-vejen nedenfor).
+  if (!grepl("[\x01-\x1f]", value, useBytes = TRUE))
+    return(paste0("\"", gsub("\"", "\\\"", gsub("\\", "\\\\", value, fixed = TRUE), fixed = TRUE), "\""))
   kort <- c("8" = "\\b", "9" = "\\t", "10" = "\\n", "12" = "\\f", "13" = "\\r", "34" = "\\\"", "92" = "\\\\")
   tegn <- vapply(utf8ToInt(enc2utf8(value)), function(cp) {
     key <- as.character(cp)
@@ -51,6 +55,42 @@ reimport_element_key_text <- function(art, noegle) {
     paste0(vapply(felter, reimport_python_json_string, character(1)), ":",
            vapply(felter, function(felt) reimport_python_json_string(noegle[[felt]]), character(1)), collapse = ","),
     "}}"))
+}
+
+# Kanonisk JSON som build_import_manifest.py's _kanonisk: json.dumps(obj, ensure_ascii=False, sort_keys=True,
+# separators=(",", ":")), over en værdi læst med jsonlite::fromJSON(simplifyVector = FALSE). Et objekt er en liste med
+# names (også tom: {}), et array en liste uden (også tom: []). Nøglerne sorteres efter kodepunkt (radix = C-orden på
+# UTF-8-bytes, som Pythons str-orden). Heltal skrives som base-10-tokens: integer direkte, en double (jsonlite læser
+# heltal over 2^31-1 som double) kun hvis den er hel og inden for JSON-safe-intervallet. Alt, der ikke kan gengives
+# entydigt (ikke-hele tal, NA, dublerede nøgler, vektorer), giver REIMPORT_MANIFEST_SHA_AFVIGER: manifestet kan så ikke
+# bindes til sin sha, og runneren gætter ikke. Bemærk: et tal skrevet som 5.0 i filen læses som 5 og kanoniseres som 5;
+# sha'en binder den læste værdi, som er den, runneren sender videre.
+reimport_python_canonical_json <- function(value) {
+  if (is.null(value)) return("null")
+  if (is.list(value)) {
+    felter <- names(value)
+    if (is.null(felter))
+      return(paste0("[", paste(vapply(value, reimport_python_canonical_json, character(1)), collapse = ","), "]"))
+    if (!length(value)) return("{}")
+    if (anyNA(felter) || anyDuplicated(felter)) stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
+    orden <- order(enc2utf8(felter), method = "radix")
+    return(paste0("{", paste0(vapply(felter[orden], reimport_python_json_string, character(1)), ":",
+      vapply(value[orden], reimport_python_canonical_json, character(1)), collapse = ","), "}"))
+  }
+  if (length(value) != 1L || is.na(value)) stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
+  if (is.character(value)) return(reimport_python_json_string(value))
+  if (is.logical(value)) return(if (value) "true" else "false")
+  if (is.integer(value)) return(sprintf("%d", value))
+  if (is.double(value) && is.finite(value) && value == trunc(value) && abs(value) <= reimport_json_safe_max)
+    return(sprintf("%.0f", value))
+  stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
+}
+
+# manifest_content_sha256 som build_import_manifest.py beregner den: sha256 af den kanoniske JSON (UTF-8) over hele
+# manifestet uden feltet selv.
+reimport_manifest_content_sha256 <- function(manifest) {
+  manifest$manifest_content_sha256 <- NULL
+  digest::digest(charToRaw(enc2utf8(reimport_python_canonical_json(manifest))), algo = "sha256", serialize = FALSE)
 }
 
 # Er værdien en gyldig pakkenøgle? Samme regler som afgoerelsespakke._tjek_noegle (kun de fire felter med ikke-tomme
@@ -193,6 +233,12 @@ validate_reimport_manifest <- function(manifest) {
     keys <- lapply(manifest$operations, `[[`, "element_key")
     if (!all(vapply(keys, reimport_element_key_valid, logical(1))) || anyDuplicated(unlist(keys)))
       stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+    # Det indre felt genberegnes (Codex HØJ1): autorisationen og batchen binder manifest_content_sha256, så et manifest,
+    # hvor import.id, package_sha256, provenance eller en operation er ændret uden at feltet er fulgt med, må ikke
+    # kunne genbruge en autorisation. Før ethvert gatewaykald (validate_reimport_manifest kaldes først i
+    # execute_reimport). Manifester uden import (dagens byggere) kontrolleres ikke her; golden-testen er uændret.
+    if (!identical(reimport_manifest_content_sha256(manifest), manifest$manifest_content_sha256))
+      stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
   }
   for (operation in manifest$operations) {
     if (identical(operation$dependency_class, "interpretation_proposal") &&

@@ -576,6 +576,8 @@ import_manifest <- function() {
   manifest$operations[[1L]]$element_key <- noegle_tekst("gennemsyn", "fixture-1")
   manifest$operations[[2L]]$element_key <- noegle_tekst("kort", "fixture-2")
   manifest$import <- list(id = import_id, package_sha256 = sha("9"))
+  # Importstien genberegner manifest_content_sha256 (Codex HØJ1); hjælperen forsegler derfor manifestet som byggeren.
+  manifest$manifest_content_sha256 <- reimport_manifest_content_sha256(manifest)
   manifest
 }
 
@@ -699,6 +701,79 @@ test_that("element_key-kanoniseringen er byte-ens med afgoerelsespakkens Python-
   tekst <- reimport_element_key_text("gennemsyn", noegle)
   expect_identical(paste(as.character(charToRaw(tekst)), collapse = ""), facit_hex)
   expect_true(reimport_element_key_valid(tekst))
+})
+
+# --- Codex HØJ1: manifest_content_sha256 genberegnes på importstien --------------------------------------------------
+# Fixturerne er build_import_manifest.py's CLI-uddata (opdigtet; æøå, citationstegn, backslash, linjeskift, tab, et
+# heltal over 2^31-1 og en tom operations-liste). test_build_import_manifest.py kræver, at de er byte-ens med det, CLI'en
+# bygger nu, så denne test sammenligner R med Pythons aktuelle kanonisering.
+fixture_sti <- function(navn) file.path(root, "tests/testthat/fixtures", navn)
+laes_manifest <- function(sti) jsonlite::fromJSON(rawToChar(readBin(sti, "raw", n = file.info(sti)$size)),
+                                                  simplifyVector = FALSE)
+
+test_that("R's kanoniske JSON er Pythons json.dumps(sort_keys, (',',':'), ensure_ascii=False)", {
+  # Facit fra Python 3: json.dumps({...}, ensure_ascii=False, sort_keys=True, separators=(",", ":")) og dens sha256.
+  vaerdi <- jsonlite::fromJSON(paste0("{\"g\":[1,{\"Å\":\"x\",\"z\":1,\"y\":\"ø\",\"_\":\"u\"}],\"f\":null,",
+    "\"e\":true,\"d\":\"æ\\n\\\"\\\\\",\"c\":3000000000,\"b\":[],\"a\":{}}"), simplifyVector = FALSE)
+  tekst <- reimport_python_canonical_json(vaerdi)
+  expect_identical(tekst, enc2utf8(paste0("{\"a\":{},\"b\":[],\"c\":3000000000,\"d\":\"æ\\n\\\"\\\\\",\"e\":true,",
+    "\"f\":null,\"g\":[1,{\"_\":\"u\",\"y\":\"ø\",\"z\":1,\"Å\":\"x\"}]}")))
+  expect_identical(digest::digest(charToRaw(tekst), algo = "sha256", serialize = FALSE),
+                   "7a7dfe0ea602b6467c511da088ac5e5addfd818e866bf4015e434470c096528d")
+  # Det, der ikke kan gengives entydigt, afvises i stedet for at blive gættet.
+  for (ugyldig in list(list(x = 0.5), list(x = 2^60), list(x = NA), list(x = c(1L, 2L)),
+                       structure(list(1L, 2L), names = c("a", "a"))))
+    expect_error(reimport_python_canonical_json(ugyldig), "REIMPORT_MANIFEST_SHA_AFVIGER")
+})
+
+test_that("manifest_content_sha256 genberegnes byte-ens med Python-CLI'ens manifester", {
+  for (navn in c("import-manifest-python.json", "import-manifest-python-tom.json")) {
+    m <- laes_manifest(fixture_sti(navn))
+    expect_true(reimport_has_import(m))
+    expect_identical(reimport_manifest_content_sha256(m), m$manifest_content_sha256)
+    expect_no_error(validate_reimport_manifest(m))
+  }
+  fuld <- laes_manifest(fixture_sti("import-manifest-python.json"))
+  expect_identical(fuld$source$id, 2147483647L)
+  expect_true(is.double(fuld$operations[[1L]]$source_span$char_to))
+  expect_identical(laes_manifest(fixture_sti("import-manifest-python-tom.json"))$operations, list())
+})
+
+test_that("et ændret importmanifest uden opdateret indre sha afvises før ethvert gatewaykald", {
+  aendringer <- list(
+    import_id = function(m) { m$import$id <- "5555bbbb-5555-4555-8555-55555555bbbb"; m },
+    package_sha256 = function(m) { m$import$package_sha256 <- sha("8"); m },
+    provenance = function(m) { m$provenance$generator <- "opdigtet-generator:v9"; m },
+    operation = function(m) { m$operations[[1L]]$verbatim_text <- "opdigtet ændret kildetekst"; m },
+    source_id = function(m) { m$source$id <- 78L; m })
+  for (navn in names(aendringer)) {
+    m <- aendringer[[navn]](laes_manifest(fixture_sti("import-manifest-python.json")))
+    calls <- character()
+    gateway <- list(call = function(name, ...) { calls <<- c(calls, name); NULL })
+    expect_error(execute_reimport(m, sha("e"), "dry-run", gateway), "REIMPORT_MANIFEST_SHA_AFVIGER", info = navn)
+    expect_error(execute_reimport(m, sha("e"), "apply", gateway, list(id = "22222222-2222-4222-8222-222222222222")),
+                 "REIMPORT_MANIFEST_SHA_AFVIGER", info = navn)
+    expect_length(calls, 0L)
+  }
+  # Uden import kontrolleres feltet ikke (dagens manifester; golden er uændret).
+  expect_no_error(validate_reimport_manifest(golden_person_manifest()))
+})
+
+test_that("CLI: en ændret manifestfil med nyt ydre filhash stoppes af den indre sha før forbindelse", {
+  sti <- fixture_sti("import-manifest-python.json")
+  tekst <- rawToChar(readBin(sti, "raw", n = file.info(sti)$size))
+  fra <- laes_manifest(sti)$import$id
+  ny <- tempfile(fileext = ".json")
+  on.exit(unlink(ny), add = TRUE)
+  writeBin(charToRaw(sub(fra, "5555bbbb-5555-4555-8555-55555555bbbb", tekst, fixed = TRUE)), ny)
+  ydre <- digest::digest(file = ny, algo = "sha256")
+  ud <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c("--no-environ", shQuote(file.path(root, ".claude/skills/daa-extract/scripts/apply_reimport.R")),
+      "--manifest", shQuote(ny), "--manifest-sha256", ydre, "--preview-sha256", sha("e"), "--dry-run"),
+    stdout = TRUE, stderr = TRUE, env = c("PGHOST=/findes-ikke", "PGDATABASE=findes_ikke", "PGCONNECT_TIMEOUT=1")))
+  expect_false(is.null(attr(ud, "status")))
+  expect_true(any(grepl("REIMPORT_MANIFEST_SHA_AFVIGER", ud, fixed = TRUE)), info = paste(ud, collapse = "\n"))
+  expect_false(any(grepl("connection|findes-ikke|REIMPORT_MANIFEST_HASH_INVALID", ud)), info = paste(ud, collapse = "\n"))
 })
 
 # DBI-mock med svar pr. sætning, så den rigtige new_reimport_dbi_gateway kan køre hele importstien.

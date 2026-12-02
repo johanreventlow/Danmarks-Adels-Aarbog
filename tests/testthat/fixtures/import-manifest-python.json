@@ -1,0 +1,118 @@
+{
+  "source": {
+    "id": 2147483647,
+    "profile_id": "testslaegt-a-skriver-v1",
+    "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "expected_counts": {
+    "source_evidence": 2,
+    "person_creates": 2,
+    "canonical_delta": 0
+  },
+  "operations": [
+    {
+      "element_id": "source-evidence:testslaegt-a:post-1",
+      "dependency_class": "source_evidence",
+      "element_key": "{\"art\":\"gennemsyn\",\"noegle\":{\"record_key\":\"testslaegt-a:post-1\"}}",
+      "disposition": "retain_source_only",
+      "source_record_key": "testslaegt-a:post-1",
+      "source_span": {
+        "char_from": 2147483000,
+        "char_to": 3000000000
+      },
+      "page_evidence": {
+        "page_from": 1,
+        "page_to": 1
+      },
+      "verbatim_text": "testslaegt-a kildepost 1 – æøå ÆØÅ \"citat\" \\ </x\n\tny linje",
+      "rendition_content_sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "element_id": "source-evidence:testslaegt-a:post-2",
+      "dependency_class": "source_evidence",
+      "element_key": "{\"art\":\"gennemsyn\",\"noegle\":{\"record_key\":\"testslaegt-a:post-2\"}}",
+      "disposition": "retain_source_only",
+      "source_record_key": "testslaegt-a:post-2",
+      "source_span": {
+        "char_from": 20,
+        "char_to": 29
+      },
+      "page_evidence": {
+        "page_from": 2,
+        "page_to": 2
+      },
+      "verbatim_text": "testslaegt-a kildepost 2 – æøå ÆØÅ \"citat\" \\ </x\n\tny linje",
+      "rendition_content_sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "element_id": "person-create:testslaegt-a:post-3",
+      "dependency_class": "person_create",
+      "element_key": "{\"art\":\"kort\",\"noegle\":{\"persona_key\":\"testslaegt-a:persona-3\",\"record_key\":\"testslaegt-a:post-3\"}}",
+      "source_record_key": "testslaegt-a:post-3",
+      "source_span": {
+        "char_from": 30,
+        "char_to": 39
+      },
+      "page_evidence": {
+        "page_from": 3,
+        "page_to": 3
+      },
+      "verbatim_text": "testslaegt-a kildepost 3 – æøå ÆØÅ \"citat\" \\ </x\n\tny linje",
+      "rendition_content_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "source_id": 2147483647,
+      "source_persona_id": "a27d9ead-72ca-5867-b3d1-367aedb085f6",
+      "persona_key": "testslaegt-a:persona-3",
+      "source_record_placement_id": "00000000-0000-4000-8000-000000000003",
+      "placement_role": "principal_member",
+      "placement_basis_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "placement_review_sha256": "a1bf3dd53c51c0ad0f14396efd387ec1d83867b2ae45e11e8e506344ae48bd0a",
+      "placement_decision_sha256": "a7fe652c23c5f9b672c2b1f48b54ddb321ba53fe2063cd7a2a2d845ae2ea60b5",
+      "name": "Opdigtet Østergård-Åkjær",
+      "narrative": {
+        "text": "Opdigtet \"Østergård\" \\ boede på Ærø.\nAnden linje."
+      }
+    },
+    {
+      "element_id": "person-create:testslaegt-a:post-4",
+      "dependency_class": "person_create",
+      "element_key": "{\"art\":\"kort\",\"noegle\":{\"persona_key\":\"testslaegt-a:persona-4\",\"record_key\":\"testslaegt-a:post-4\"}}",
+      "source_record_key": "testslaegt-a:post-4",
+      "source_span": {
+        "char_from": 40,
+        "char_to": 49
+      },
+      "page_evidence": {
+        "page_from": 4,
+        "page_to": 4
+      },
+      "verbatim_text": "testslaegt-a kildepost 4 – æøå ÆØÅ \"citat\" \\ </x\n\tny linje",
+      "rendition_content_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "source_id": 2147483647,
+      "source_persona_id": "4c463046-6e79-5250-b41c-544cbf3784d9",
+      "persona_key": "testslaegt-a:persona-4",
+      "source_record_placement_id": "00000000-0000-4000-8000-000000000004",
+      "placement_role": "principal_member",
+      "placement_basis_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "placement_review_sha256": "0904e9a40799649f1c29fec4b1a0a329945a9e981e205c5b9466cc90c326c240",
+      "placement_decision_sha256": "5410b6689e189188f141b9a751025795a34688eb3c48a146fc77cf0423251367",
+      "name": "Opdigtet Østergård-Åkjær",
+      "narrative": {
+        "text": "Opdigtet \"Østergård\" \\ boede på Ærø.\nAnden linje."
+      }
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "88960637cd2d1c875b9d9a163f1439de263d202b06cdb4c5ad3155219ae3bd9e"
+  },
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "482283a5bb498ad67a81e9b725938eb49fada0eda6e9c7a47bf829bef23e6747",
+    "database_preview_sha256": "9b3f5dc7019535755d311e287dd3f13443ec5386ff23249f810538b80558ffbf",
+    "afgoerelser": {
+      "skrevet": 4,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "09df29d57f396d50fe2d4adb04787d1d757d343acf4c3fd214c691758730717e"
+}
