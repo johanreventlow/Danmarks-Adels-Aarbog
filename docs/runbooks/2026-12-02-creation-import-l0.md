@@ -215,7 +215,10 @@ rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **mer
 1. **Forhåndstjek (MCP læsning):** verify-enheden alene mod prod: SKAL være rød med `VERIFY_FAILED: creation-import-l0: …`.
    Ingen af de nye objekter findes (`to_regclass('private.creation_import')` er NULL, og de tre `red_*` findes ikke). Mål ACL og
    md5 af `private.person_purge_undtagelser()` read-only, så de kan sammenlignes efter: den eneste eksisterende funktion, blokken
-   ændrer (`CREATE OR REPLACE`; ACL uændret).
+   ændrer (`CREATE OR REPLACE`; ACL uændret). Læs også `private.reimport_batch`'s kolonnesæt read-only
+   (`string_agg(attname||':'||format_type(atttypid,atttypmod), ',' ORDER BY attname)` over `pg_attribute`, `attnum > 0`, ikke
+   droppede): det SKAL være præcis verify-enhedens `v_reimport_batch` (13 kolonner). Enheden stopper i prod før blokken ved de
+   manglende tabeller, så uden denne læsning ville kolonnetjekket først køre i prøven, under låsene.
    **Prod-scriptet (kontrakt, som §70):** `psql-prod.zsh` tager ikke vilkårlige psql-argumenter og bruges derfor ikke her. I
    stedet skrives et **engangsscript i jobbets tmp (ikke i repo'et)**, som projektejeren kører fra sin shell (forbindelse
    fra `~/.Renviron`, aldrig i scriptet). Scriptet skal:
