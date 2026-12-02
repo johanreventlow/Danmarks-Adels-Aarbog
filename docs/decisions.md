@@ -32,6 +32,24 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   godtages). `period_type` er en lukket liste (CHECK `relation_period_type_chk`, invariant 9). db-verify-enheden
   `kort-spor3-perioder` kræver, at alle ejerforhold har læsningen, og at ingen andre relationer har felterne sat.
 
+## BESLUTTET: sidebilleder fra DAA 1948, Bardenfleth-stamtavlen, må læses af en model (OCR-øvelse, 2026-12-02)
+
+> En øvelse i OCR-kvalitet: de fleste kommende udgaver er scannede og har kun et OCR-tekstlag (her ABBYY FineReader).
+> Lad en model læse sidebillederne, og sammenlign med tekstlaget. Ingen import, ingen databaseændring.
+
+- **Beslutning (projektejeren 2/12):** sidebillederne og tekstlaget for PDF-side 516-542 i `Årbøger/DAA 1948.pdf`
+  (Bardenfleth-stamtavlen: tekst og planchetekster) må sendes til en model.
+  PDF'en skal have sha256 `d0cf27148ae28a8fcf959e5348470783534e533c4131678f58e7bf10943abcc2`.
+- **Undtagelse fra invariant 8, fordi** stamtavlen nævner personer, der kan leve i dag (født op til 1920'erne). Det
+  er en trykt, offentligt tilgængelig udgave (Danskernes Historie Online). Læserne er Claude-subagenter
+  (Opus/Sonnet), og der bruges ingen andre leverandører. Undtagelsen gælder kun dette sideinterval; andre sider i
+  1948 og andre udgaver kræver hver deres beslutning.
+- **Håndhævelse:** `ocr_forbered.py` kender udgaven via allowlisten `MODEL_TILLADTE_SIDER` (sha256 + sideinterval) og
+  udtrækker ikke andre sider (fail-closed).
+- **Opbevaring:** transskription, læsninger, afgørelsesark og rapport ligger kun i den gitignorerede
+  `work_1948_bardenfleth/` (filer 0600). Repoet er offentligt, så committede scripts og tests indeholder ingen
+  bogtekst.
+
 ## BESLUTTET: kortets grundkort er Protomaps' hostede tjeneste i POC'en (2026-12-02)
 
 > Spor 1 af kortvisningen. Design: `docs/superpowers/specs/2026-12-02-kortvisning-design.md`, plan:

@@ -85,3 +85,17 @@ test('et tilnavn tilføjes som almindeligt faktum uden datofelt', async () => {
   expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'fakta', felt: 'tilnavn', vaerdi: 'den Lange' });
   expect(mocks.submitChange.mock.calls[0][0].payload).toBeUndefined();
 });
+
+test('en ukendt slags oplysning vises som læse-kort med værdi, dato og kilde', async () => {
+  mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null, ukendte: [{
+    felt: 'opdigtet_slags', faktatype: 'opdigtet_slags', factId: 9, konklusionAssertionId: 90, uenig: false,
+    oplysninger: [{ assertionId: 90, vaerdi: 'Opdigtet', vaerdiTekst: 'Opdigtet', dateRaw: '1777', erKonklusion: true, uforanderlig: true,
+      kilder: [{ sourceId: 1, sourceUdgave: 'DAA 2018-20' }] }],
+  }] });
+  render(<Redaktion />);
+  const g = await screen.findByRole('group', { name: 'Andre oplysninger' }, { timeout: 5000 });
+  expect(g.textContent).toContain('opdigtet_slags');
+  expect(g.textContent).toContain('Opdigtet · 1777');
+  expect(g.textContent).toContain('DAA 2018-20');
+  expect(g.querySelector('button')).toBeNull();
+});
