@@ -2,7 +2,8 @@
 // påstande (den valgte markeret), sted og kilde, børnene i rækkefølge og tvillingerne (samme par i en anden udgave).
 // Børnene kan ordnes, have tillid sat og fjernes, og der kan tilføjes et barn — med de samme skrivekald som
 // person-editoren. Vielse og skilsmisse kan rettes, have en påstand tilføjet, få valgt konklusion og oprettes, med
-// kildevælger og datogrænser som personens fakta (#564). Stedet kan endnu ikke rettes her.
+// kildevælger og datogrænser som personens fakta (#564). Redaktørens egne påstande kan slettes; importerede kan ikke.
+// Stedet kan endnu ikke rettes her: det står på selve faktummet, og ingen skrivefunktion sætter det.
 // Komponenten skriver aldrig selv; alle kald går gennem `run` (dry-run/LIVE, skrivedialog).
 import { useState, type ReactNode } from 'react';
 import { T } from '../theme';
@@ -97,6 +98,11 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
                     {kanRedigere && !aaben(ret) && (
                       <button type="button" aria-label={`Ret ${b.faktatype} ${p.dateRaw ?? ''}`.trim()} style={lilleKnap()}
                         onClick={() => setFormular(ret)}>Ret</button>
+                    )}
+                    {kanRedigere && !p.uforanderlig && (
+                      <button type="button" aria-label={`Slet ${b.faktatype} ${p.dateRaw ?? ''}`.trim()} title="Slet din egen påstand"
+                        style={{ ...lilleKnap(), color: T.danger }}
+                        onClick={() => void skriv({ art: 'sletOplysning', subjektType: 'family', subjektId: ark.familyId, assertionId: p.assertionId }, 'Slet påstand')}>Slet</button>
                     )}
                   </div>
                   {aaben(ret) && datoForm(ret)}

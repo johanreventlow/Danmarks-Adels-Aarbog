@@ -7,9 +7,10 @@ import { supabase } from '../supabase';
 import { orThrow } from './orThrow';
 
 // dateMin/dateMax: de gemte grænser (til »Forstået som …« ved redigering). sideTrykt: den trykte side på den første
-// bundne kilde, så »Ret« kan forudfylde bog og side som på personens fakta (#389).
+// bundne kilde, så »Ret« kan forudfylde bog og side som på personens fakta (#389). uforanderlig: importeret
+// kildepåstand; kun redaktørens egne (falsk) kan slettes (red_slet_oplysning afviser de andre).
 export type FamiliePaastand = { assertionId: string; dateRaw: string | null; dateMin: string | null; dateMax: string | null;
-  valgt: boolean; sourceIds: number[]; sideTrykt: string | null };
+  valgt: boolean; sourceIds: number[]; sideTrykt: string | null; uforanderlig: boolean };
 export type FamilieBegivenhed = { factId: string; faktatype: 'vielse' | 'skilsmisse'; sted: string | null; paastande: FamiliePaastand[] };
 export type FamilieMedlem = { personId: string; rolle: string; ordinal: number | null; konfidens: string | null };
 export type FamilieArk = {
@@ -24,7 +25,8 @@ export type FamilieArk = {
 type RawFamily = { id: number; type: string | null };
 type RawMember = { family_id: number; person_id: number; rolle: string; ordinal: number | null; konfidens: string | null };
 type RawFact = { id: number; subjekt_id: number; faktatype: string; place: { navn: string | null } | null };
-type RawAssert = { id: number; target_id: number; date_raw: string | null; date_min?: string | null; date_max?: string | null };
+type RawAssert = { id: number; target_id: number; date_raw: string | null; date_min?: string | null; date_max?: string | null;
+  uforanderlig?: boolean | null };
 type RawConc = { target_id: number; valgt_assertion_id: number | null };
 type RawCit = { assertion_id: number; source_id: number | null; side_trykt?: string | null };
 type RawExt = { person_id: number; source_id: number | null };
@@ -59,6 +61,8 @@ export function byggFamilieArk(rows: {
     const paastande = (paastandeAfFact.get(f.id) ?? []).sort((a, b) => a.id - b.id).map((a) => ({
       assertionId: String(a.id), dateRaw: a.date_raw, dateMin: a.date_min ?? null, dateMax: a.date_max ?? null,
       valgt: a.id === valgt, sourceIds: kilderAfAssert.get(a.id) ?? [], sideTrykt: sideAfAssert.get(a.id) ?? null,
+      // NULL behandles som kolonnens default (sand), som i red_slet_oplysning.
+      uforanderlig: a.uforanderlig !== false,
     }));
     const liste = begivenhederAfFamilie.get(f.subjekt_id) ?? [];
     liste.push({ factId: String(f.id), faktatype: f.faktatype, sted: f.place?.navn ?? null, paastande });
@@ -132,7 +136,7 @@ export async function fetchFamilieArk(): Promise<FamilieArk[]> {
   ]);
   const factIds = facts.map((f) => f.id);
   const [assertions, conclusions] = factIds.length ? await Promise.all([
-    getAll<RawAssert>(() => supabase.from('assertion').select('id,target_id,date_raw,date_min,date_max')
+    getAll<RawAssert>(() => supabase.from('assertion').select('id,target_id,date_raw,date_min,date_max,uforanderlig')
       .eq('target_type', 'fact').in('target_id', factIds).order('id') as never),
     getAll<RawConc>(() => supabase.from('conclusion').select('target_id,valgt_assertion_id')
       .eq('target_type', 'fact').in('target_id', factIds).order('target_id') as never),
