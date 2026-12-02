@@ -11,9 +11,9 @@ importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i 
 oprettelse af en ny slægt, ikke »en tredje årbog«. [Spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md)
 er godkendt (decisions 2026-12-02). L0 ([plan](../superpowers/plans/2026-12-02-7b-l0-fundament.md)) er færdig: import-enheden og
 skrivelisten er i prod (§76, PR #585); før/efter-sammenligningen, den id-frie indholdshash, afgørelsespakken, den
-generelle manifestbygger og runnerens importsti er bevist i CI og på en prod-kopi
-([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)). Næste skridt: L1a, som også skal gøre strukturtjekket konkret
-(planens designvalg 4), derefter L1b-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
+generelle manifestbygger og runnerens importsti er bevist lokalt (CI-trinene er tilføjet; PR-CI afventer) og på en
+prod-kopi ([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)). Næste skridt: L1a, som også skal gøre strukturtjekket
+konkret (planens designvalg 4 med PR 2's bindende videregivelser), derefter L1b-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
 modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
 
 ## Styrende rækkefølge
