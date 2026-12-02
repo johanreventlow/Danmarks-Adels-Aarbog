@@ -18,6 +18,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
+| `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
 opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f`, `_e`, `_e1`, `_e2`, `_s`, `_ha`, `_hb`,
@@ -125,7 +126,13 @@ payloadens felter også står i hashede kolonner), `private.source_record_anchor
 `private.source_persona_placement_decision.evidence`, `private.source_persona_identity.evidence`,
 `private.source_persona_identity_event.evidence` (batch- og placement-uuid'er) og
 `private.narrative_publication_event.before_state`/`after_state`/`before_state_sha256`/`after_state_sha256`
-(publiceringstilstanden med person-, narrativ- og bindings-id'er og sha'er over den).
+(publiceringstilstanden med person-, narrativ- og bindings-id'er og sha'er over den). Task 12 (Ruling 28):
+`private.extraction_run.run_key` og `.input_sha256`. `private.ensure_reimport_source_evidence` skriver batchens
+manifest-sha i begge (`run_key_prefix||manifest_sha256`), og manifestets sha er id-afledt: den dækker
+person_create-payloadens `source_record_placement_id` (databasens uuid) og `import.id` (se
+`build_import_manifest.py`'s docstring). Task 9's syntetiske import brugte samme opdigtede manifest-sha på begge baser
+og så det ikke; `test-import-ende-til-ende.sh` bygger manifestet pr. base med `build_import_manifest.py`, og
+`extraction_run` var den eneste afvigende linje, indtil de to kolonner kom på listen.
 
 SLETTET: rækken findes ikke længere, så `idfri_sha` er sha af `{"_slettet":true}`; linjen siger kun, at én række i
 tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`INDHOLDSHASH_RAEKKE_MANGLER`, se ovenfor).
@@ -169,3 +176,57 @@ Målingen tages på en prod-kopi (ikke i CI): restore af et prod-dump til en lok
 
 Både batchen og finalize skal ligge klart under prods `statement_timeout` på 2 min. Ligger de for tæt på, er det en
 planændring (fx flere batches), ikke en timeout-justering. Tal og batchstørrelse noteres i Task 13's kopibevis.
+
+Trin 1-3 kan også køres samlet med ende-til-ende-scriptets kopi-tilstand (nedenfor), som måler tiderne selv.
+
+## Ende-til-ende (Task 12)
+
+`bash tests/sql/test-import-ende-til-ende.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet) kører hele kæden
+med de rigtige værktøjer og writere: opdigtet afgørelsespakke (`e2e_pakke.py`) → `build_import_manifest.py` →
+`apply_reimport.R --apply` (importstien: `red_begin_import_batch`, `set_element` før hvert writerkald,
+`red_finalize_import_batch`) → snapshot/`sammenlign.sql` grøn → `indholdshash.sql` med samme TOTAL på to friske baser →
+replay. Den opretter og dropper kun `<præfiks>_a`, `_b` og `_k` og skriver `OK <trin>` og `TID …`-linjer:
+`pakke_uafhaengig_af_basen`, `manifest_pr_base` (manifestets sha er forskellig for A og B, så Ruling 28 prøves),
+`dry_run_ruller_tilbage`, `skrivning_groen_a`/`_b`, `samme_total_to_baser` (B's sekvenser rykket 1000 frem),
+`replay_already_applied`, `element_id_uden_navne` (M4) og `kopi_tilstand`.
+
+**Autorisation og replay.** `apply_reimport.R --apply` kræver `--authorization <fil med {"id": …}>` (den eksisterende
+CLI). `e2e_autoriser.R` udsteder den med runnerens egen gateway i dry-run-politikken (`authorize` →
+`red_authorize_reimport` med `reimport_authorized_payloads_json`) og committer, så den autoriserede payload kun har én
+implementering. Hver kørsel (første apply og replay) får sin egen autorisation, fordi `red_begin_reimport` forbruger
+den, også ved replay. Replayen giver `already_applied`, præcis én ny listerække (audit, `element_id='replay'`,
+autorisationen) og ingen forretningsrækker; vinduet før/efter replay ser kun autorisationen (NY), og før første kørsel
+→ efter replay er også grøn.
+
+**Miljøet.** Scriptet kører kun mod en lokal server: `PGHOST` skal være tom, en socket-mappe eller loopback (CI), og
+serverens `inet_server_addr()` kontrolleres. `PGHOST`/`PGPORT`/`PGUSER` sættes eksplicit, `PGSERVICE`, `PGOPTIONS` og
+`DAA_REIMPORT_ACTOR_ID` fjernes, og R startes med `--no-environ` (ingen `~/.Renviron`). På de friske baser er
+`DAA_REIMPORT_ACTOR_ID` ikke sat, så runnerens `resolve_import_actor` (den ene redaktør, ellers
+`REIMPORT_ACTOR_TVETYDIG`) prøves.
+
+**Kopi-tilstanden (I4, Task 13).** Med `E2E_KOPI_BASE=<base>` køres kæden mod en eksisterende lokal base, fx en
+restoret prod-kopi (`ANALYZE` først):
+
+```sh
+E2E_KOPI_BASE=<kopi> E2E_ANTAL=<n> [E2E_AKTOER=<redaktørens uuid>] bash tests/sql/test-import-ende-til-ende.sh kopi [logmappe]
+```
+
+- Kun unix-socket: `PGHOST` tom eller en socket-mappe, og `inet_server_addr()` skal være NULL. Ellers stopper scriptet.
+- Basen **oprettes og droppes aldrig**; intet andet end fixturen og importen skrives. Bootstrap (`e2e-bootstrap.sql`,
+  kontrakt v2) køres ikke: kopien har prods skema.
+- `e2e-fixture.sql` lægger kilde 990041, skriverprofilen `l0e2e-profil`, slægt -990041, `E2E_ANTAL` personposter med
+  hver én accepteret placering og importen `testslaegt-e2e-import`. Findes kilden eller importen, stopper fixturen med
+  `E2E_FIXTURE_FINDES`: én kørsel pr. restore.
+- Aktøren er `E2E_AKTOER` eller, hvis den ikke er sat, kopiens ene redaktør (flere giver en fejl, der beder om
+  `E2E_AKTOER`). Den gives eksplicit til runneren som `DAA_REIMPORT_ACTOR_ID`.
+- Trinene er de samme som på de friske baser, minus B (trin 6-7): snapshot før → apply → snapshot efter →
+  sammenlign → indholdshash (TOTAL udskrives) → replay → M4.
+- Tiderne: `TID <base> snapshot …`, `TID <base> apply … (Rscript, hele kørslen)` (vægur incl. R-opstart),
+  `TID <base> batchtransaktion … (begin → finalize i basen …)` (første til sidste listerække i batchen, altså
+  `red_begin_import_batch` → `red_finalize_import_batch`), `TID <base> sammenlign …` og `TID <base> indholdshash`.
+  Scriptet fejler, hvis batchtransaktionen tager 120 s eller mere (prods `statement_timeout`).
+- Slutlinjen er `IMPORT_E2E_KOPI_OK: <base> bevaret`.
+
+Selvtesten `kopi_tilstand` kører kopi-tilstanden mod `<præfiks>_k` (en frisk base, scriptet selv har bygget) og
+kræver exit 0, at basen findes bagefter, og at en anden kørsel mod samme base afvises med `E2E_FIXTURE_FINDES`. Den
+kører kun ved unix-socket; i CI (TCP til localhost) skriver scriptet `KOPI_TILSTAND_IKKE_PROEVET` i stedet.

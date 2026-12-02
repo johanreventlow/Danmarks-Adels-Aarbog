@@ -103,6 +103,15 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
   ('private.extraction_run', 'manifest',
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),
+  -- Task 12 (Ruling 28): fundet af test-import-ende-til-ende.sh's samme_total_to_baser (eneste afvigende linje).
+  ('private.extraction_run', 'run_key',
+   'run_key_prefix||manifest_sha256 (batchens manifest-sha) i schema.sql:private.ensure_reimport_source_evidence '
+   '(INSERT INTO private.extraction_run … VALUES(…,(v_profile.writer_config->>''run_key_prefix'')||v_batch.manifest_sha256,…)). '
+   'Manifestets sha er id-afledt: den dækker person_create-payloadens source_record_placement_id (databasens uuid) og '
+   'import.id (build_import_manifest.py, modulets docstring: »Manifestets sha er ikke ens mellem kopi og prod«)'),
+  ('private.extraction_run', 'input_sha256',
+   'batchens manifest_sha256 i schema.sql:private.ensure_reimport_source_evidence (samme INSERT som run_key); '
+   'id-afledt af samme grund (placeringens uuid og import.id i manifestet, build_import_manifest.py''s docstring)'),
   ('private.source_record_occurrence', 'structural_fingerprint',
    'sha256 af elementets payload::text i schema.sql:private.ensure_reimport_source_evidence, kaldt fra både '
    'public.red_apply_reimport_person_create og public.red_apply_reimport_source_evidence. Kolonnen fjernes for alle '

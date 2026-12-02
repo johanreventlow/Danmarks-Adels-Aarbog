@@ -510,6 +510,8 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp
+          # 7b L0 Task 12: ende-til-ende (pakke → manifest → apply_reimport.R → sammenligning → samme TOTAL på to baser → replay; egne baser e2e_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-ende-til-ende.sh e2e
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f db-rls.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-name-completion.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-1939-v50-production-writer.sql

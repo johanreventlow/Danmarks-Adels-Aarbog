@@ -17,12 +17,92 @@ reimport_named <- function(value, expected) {
   is.list(value) && identical(sort(names(value)), sort(expected))
 }
 
+# --- 7b L0 Task 12: importstien -------------------------------------------------------------------------------------
+# Et manifest med feltet import = {id, package_sha256} (build_import_manifest.py) udføres under en import-enhed:
+# red_begin_import_batch i stedet for red_begin_reimport, set_element før hvert writerkald og red_finalize_import_batch
+# i stedet for red_finalize_reimport. Et manifest uden import udføres præcis som før (golden-testen).
+# element_key er afgørelsespakkens nøgle for elementet: afgoerelse_noegle_tekst(art, noegle) i
+# tools/afgoerelsespakke/afgoerelsespakke.py, altså kanonisk JSON {"art":…,"noegle":{…}} med kun pakkens nøglefelter.
+# Den bliver app.creation_import_element og dermed creation_import_write.element_id. Skrivelisten må aldrig rumme navne,
+# datoer eller bogtekst (planens M4, designvalg 8), så runneren afviser alt andet end en gyldig pakkenøgle.
+reimport_pakke_arter <- c("kort", "redaktoerkoe", "gennemsyn")
+reimport_noegle_felter <- c("record_key", "persona_key", "praedikat", "indhold_sha256")
+reimport_noegle_identificerende <- c("record_key", "persona_key", "indhold_sha256")
+# Runnerens egne felter på en operation; de er ikke en del af writerens payload eller den autoriserede payload.
+reimport_runner_felter <- c("element_id", "dependency_class", "element_key")
+
+# En JSON-streng som Pythons json.dumps(ensure_ascii=False): kun " \ og tegn under U+0020 escapes
+# (\b \t \n \f \r med kort form, resten som \u00XX); alt andet, også æøå, / og U+2028, skrives som det er.
+reimport_python_json_string <- function(value) {
+  kort <- c("8" = "\\b", "9" = "\\t", "10" = "\\n", "12" = "\\f", "13" = "\\r", "34" = "\\\"", "92" = "\\\\")
+  tegn <- vapply(utf8ToInt(enc2utf8(value)), function(cp) {
+    key <- as.character(cp)
+    if (!is.na(kort[key])) return(kort[[key]])
+    if (cp < 32L) return(sprintf("\\u%04x", cp))
+    intToUtf8(cp)
+  }, character(1))
+  paste0("\"", paste(tegn, collapse = ""), "\"")
+}
+
+# afgoerelse_noegle_tekst(art, noegle): nøglerne sorteret (ASCII, som Pythons sort_keys), ingen mellemrum.
+reimport_element_key_text <- function(art, noegle) {
+  felter <- sort(names(noegle), method = "radix")
+  enc2utf8(paste0("{\"art\":", reimport_python_json_string(art), ",\"noegle\":{",
+    paste0(vapply(felter, reimport_python_json_string, character(1)), ":",
+           vapply(felter, function(felt) reimport_python_json_string(noegle[[felt]]), character(1)), collapse = ","),
+    "}}"))
+}
+
+# Er værdien en gyldig pakkenøgle? Samme regler som afgoerelsespakke._tjek_noegle (kun de fire felter med ikke-tomme
+# tekster, mindst ét identificerende felt, ingen uuid eller rent heltal, undtagen en indhold_sha256 på 64 hex-tegn),
+# og teksten skal være den kanoniske form (ellers kunne samme nøgle stå med to forskellige element-id'er).
+reimport_element_key_valid <- function(key) {
+  if (!is.character(key) || length(key) != 1L || is.na(key) || !nzchar(key) || !validUTF8(key)) return(FALSE)
+  # Kun en JSON-tekst parses: jsonlite::fromJSON læser ellers en streng, der ligner en sti eller en URL, som fil/URL.
+  if (!startsWith(key, "{\"art\":") || !isTRUE(jsonlite::validate(key))) return(FALSE)
+  parsed <- tryCatch(jsonlite::fromJSON(key, simplifyVector = FALSE), error = function(e) NULL)
+  if (!reimport_named(parsed, c("art", "noegle"))) return(FALSE)
+  art <- parsed$art
+  noegle <- parsed$noegle
+  if (!is.character(art) || length(art) != 1L || !art %in% reimport_pakke_arter) return(FALSE)
+  felter <- names(noegle)
+  if (!is.list(noegle) || !length(noegle) || is.null(felter) || anyDuplicated(felter) ||
+      !all(felter %in% reimport_noegle_felter) || !any(felter %in% reimport_noegle_identificerende)) return(FALSE)
+  for (felt in felter) {
+    vaerdi <- noegle[[felt]]
+    if (!is.character(vaerdi) || length(vaerdi) != 1L || is.na(vaerdi) || !nzchar(vaerdi)) return(FALSE)
+    if (identical(felt, "indhold_sha256") && grepl("^[0-9a-fA-F]{64}$", vaerdi)) next
+    if (grepl("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", trimws(vaerdi)) ||
+        grepl("^[+-]?[0-9]+$", trimws(vaerdi))) return(FALSE)
+  }
+  identical(reimport_element_key_text(art, noegle), enc2utf8(key))
+}
+
+# Writerens payload og den autoriserede payload: operationen uden runnerens felter. Begge steder bruger DENNE funktion,
+# så de altid er ens (ellers REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED).
+reimport_operation_payload <- function(operation) {
+  for (felt in reimport_runner_felter) operation[[felt]] <- NULL
+  operation
+}
+
+reimport_has_import <- function(manifest) "import" %in% names(manifest)
+
+# Aktøren, når DAA_REIMPORT_ACTOR_ID ikke er sat (kun importstien): den ene redaktør. Ingen eller flere giver
+# REIMPORT_ACTOR_TVETYDIG; runneren gætter aldrig.
+resolve_import_actor <- function(query) {
+  rows <- query("SELECT id::text AS id FROM public.profiles WHERE rolle='redaktion'")
+  if (!is.data.frame(rows) || nrow(rows) != 1L || !reimport_uuid(as.character(rows$id[[1L]])))
+    stop_reimport("REIMPORT_ACTOR_TVETYDIG")
+  as.character(rows$id[[1L]])
+}
+
 validate_reimport_manifest <- function(manifest) {
   required <- c("manifest_content_sha256", "source", "expected_counts", "operations")
   # "provenance" (#148 4.1c) er en ikke-autoriserende blok, der binder manifestet til
   # ledgerfilens og renditionens hashes. Den sendes aldrig til databasen; den gør det
   # muligt at se, hvilket artefakt et manifest er bygget af.
-  optional <- c("dispositions", "provenance")
+  # "import" (7b L0 Task 12) = {id, package_sha256} fra build_import_manifest.py: manifestet udføres under importen.
+  optional <- c("dispositions", "provenance", "import")
   if (!is.list(manifest) || !all(required %in% names(manifest)) ||
       !all(names(manifest) %in% c(required, optional)) || anyDuplicated(names(manifest)) ||
       !reimport_hash(manifest$manifest_content_sha256) ||
@@ -106,6 +186,14 @@ validate_reimport_manifest <- function(manifest) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
   if (!is.null(manifest$dispositions) && !is.list(manifest$dispositions))
     stop_reimport("REIMPORT_MANIFEST_DISPOSITIONS_INVALID")
+  if (reimport_has_import(manifest)) {
+    if (!reimport_named(manifest$import, c("id", "package_sha256")) || !reimport_uuid(manifest$import$id) ||
+        !reimport_hash(manifest$import$package_sha256))
+      stop_reimport("REIMPORT_MANIFEST_IMPORT_INVALID")
+    keys <- lapply(manifest$operations, `[[`, "element_key")
+    if (!all(vapply(keys, reimport_element_key_valid, logical(1))) || anyDuplicated(unlist(keys)))
+      stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+  }
   for (operation in manifest$operations) {
     if (identical(operation$dependency_class, "interpretation_proposal") &&
         (!is.list(operation$claims) || !all(vapply(operation$claims, reimport_proposal_claim_valid, logical(1)))))
@@ -174,11 +262,7 @@ reimport_authorized_payloads_json <- function(manifest) {
 
 reimport_authorized_payloads <- function(manifest) {
   validate_reimport_manifest(manifest)
-  payloads <- lapply(manifest$operations, function(operation) {
-    operation$element_id <- NULL
-    operation$dependency_class <- NULL
-    operation
-  })
+  payloads <- lapply(manifest$operations, reimport_operation_payload)
   names(payloads) <- vapply(manifest$operations, `[[`, "", "element_id")
   payloads
 }
@@ -278,21 +362,26 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
     validate_reimport_authorization_binding(
       call("preflight_authorization", resolved_authorization, manifest, preview_sha256),
       resolved_authorization, manifest, preview_sha256, server_preflight$database_identity)
-    batch_id <- call("begin_batch", resolved_authorization, manifest, preview_sha256)
+    # Importstien (manifest$import): red_begin_import_batch kobler batchen til importen og tænder fangsten; et replay
+    # (finaliseret batch) logges der som audit (element_id 'replay'). Uden import: præcis dagens kald.
+    import_path <- reimport_has_import(manifest)
+    import_result <- function(result) if (import_path) c(result, list(batch_id = batch_id)) else result
+    batch_id <- call(if (import_path) "begin_import_batch" else "begin_batch",
+      resolved_authorization, manifest, preview_sha256)
     if (!reimport_uuid(batch_id)) stop_reimport("REIMPORT_BATCH_RESULT_INVALID")
     batch_result <- call("batch_result", resolved_authorization, batch_id)
     validate_reimport_batch_result(batch_result, batch_id)
     if (identical(batch_result$status, "finalized")) {
       person_id_map <- batch_result$person_id_map
       if (identical(mode, "dry-run")) rollback_once() else call("commit")
-      return(list(mode = mode, status = "already_applied", person_id_map = person_id_map,
-        authorization = resolved_authorization, committed = identical(mode, "apply")))
+      return(import_result(list(mode = mode, status = "already_applied", person_id_map = person_id_map,
+        authorization = resolved_authorization, committed = identical(mode, "apply"))))
     }
     person_id_map <- list()
     for (operation in manifest$operations) {
-      payload <- operation
-      payload$element_id <- NULL
-      payload$dependency_class <- NULL
+      payload <- reimport_operation_payload(operation)
+      # Elementmærket (pakkenøglen, M4) før writerkaldet: fangsten skriver det i creation_import_write.element_id.
+      if (import_path) call("set_element", operation$element_key)
       if (identical(operation$dependency_class, "source_evidence")) {
         call("source_evidence", batch_id, operation$element_id, payload)
       } else if (identical(operation$dependency_class, "legacy_migration")) {
@@ -321,10 +410,13 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
       }
     }
-    final <- call("finalize", batch_id)
+    # Importstien finaliserer med red_finalize_import_batch (kontrol, after_sha256, markøren). Intet SET CONSTRAINTS
+    # før den (Ruling 18(c)): den udskudte vagt trg_creation_import_batch_finaliseret skal affyres ved COMMIT.
+    final <- call(if (import_path) "finalize_import_batch" else "finalize", batch_id)
     if (identical(mode, "dry-run")) rollback_once() else call("commit")
-    list(mode = mode, status = final$status, person_id_map = person_id_map,
+    result <- list(mode = mode, status = final$status, person_id_map = person_id_map,
       authorization = resolved_authorization, committed = identical(mode, "apply"))
+    if (import_path) c(result, list(batch_id = batch_id, skriveliste = final$skriveliste)) else result
   }, error = function(error) {
     rollback_once()
     stop(conditionMessage(error), call. = FALSE)
@@ -363,6 +455,8 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       preflight = {
         manifest <- args[[1L]]
         actor <- Sys.getenv("DAA_REIMPORT_ACTOR_ID")
+        # Importstien slår den ene redaktør op, når env ikke er sat; uden import er env påkrævet som før.
+        if (!nzchar(actor) && reimport_has_import(manifest)) actor <- resolve_import_actor(query)
         if (!reimport_uuid(actor)) stop_reimport("REIMPORT_ACTOR_REQUIRED")
         query("SELECT set_config('request.jwt.claim.sub',$1,true)", list(actor))
         state <- query("SELECT jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text AS database_identity, current_setting('request.jwt.claim.sub',true) AS actor_id, current_setting('transaction_read_only') AS transaction_read_only")
@@ -394,6 +488,17 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         query("SELECT public.red_begin_reimport($1,$2,$3) AS id", list(
           args[[1L]]$id, args[[2L]]$manifest_content_sha256, args[[3L]]))$id[[1L]]
       },
+      # Importstien (7b L0): batch under importen manifest$import$id, elementmærket og finalize med kontrol.
+      begin_import_batch = {
+        query("SELECT public.red_begin_import_batch($1,$2,$3,$4) AS id", list(
+          args[[2L]]$import$id, args[[1L]]$id, args[[2L]]$manifest_content_sha256, args[[3L]]))$id[[1L]]
+      },
+      set_element = {
+        query("SELECT set_config('app.creation_import_element',$1,true)", list(args[[1L]]))
+        invisible(NULL)
+      },
+      finalize_import_batch = jsonlite::fromJSON(query("SELECT public.red_finalize_import_batch($1)::text AS value",
+        list(args[[1L]]))$value[[1L]], simplifyVector = FALSE),
       batch_result = jsonlite::fromJSON(query("SELECT public.red_reimport_batch_result($1,$2)::text AS value", list(
         args[[1L]]$id, args[[2L]]))$value[[1L]], simplifyVector = FALSE),
       source_evidence = { execute("SELECT public.red_apply_reimport_source_evidence($1,$2,$3::jsonb)", list(
