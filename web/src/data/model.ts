@@ -149,7 +149,10 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   // ÉN kanonisk post (spec 2026-07-02). Kun afklarede identiteter foldes; konflikter karantæneres.
   const edges = sameAsEdges;
   const extMap = new Map((extIds || []).map((x) => [String(x.person_id), { linje: x.linje, nr: x.nr, nr_label: x.nr_label ?? null }]));
-  const collapsed = collapseSameAs(rawDb, edges, extMap);
+  // Udgaven pr. person-række (byggUdgaveModel), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken
+  // forælder, når udgaverne er uenige (collapseSameAs, udgaveUenig).
+  const udgaveModel = byggUdgaveModel(sources, extIds);
+  const collapsed = collapseSameAs(rawDb, edges, extMap, udgaveModel.udgaveForPersonRaekke);
   if (collapsed.quarantined.length) console.warn('[samme_som] karantæne (foldes ikke):', collapsed.quarantined);
 
   const puRows = await puRowsP;
@@ -165,7 +168,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     canonicalIdById: collapsed.canonicalIdById,
     // Review 37 M11: redaktionens fold-prognose skal se det rå grundlag (ægteskaber + alle forældrekanter).
     ...(opts?.collapse === false ? { grundlagDb: rawDb } : {}),
-    ...byggUdgaveModel(sources, extIds),
+    ...udgaveModel,
     postMarkeringer: byggPostMarkeringer(postRows),
     // Geo-lag: starter TOMT (review 27 P3, "lazy geo-kæde") — place+fact hentes ikke ved
     // cold-start. loadGeo() henter dem + bygger den rigtige Geo, kaldt af web-laget ved

@@ -382,7 +382,8 @@ END $t$;
 \echo OK klasser_gyldige
 
 -- projektion_kolonner_findes: hver (tabel, kolonne) findes i pg_attribute, arten er egen/cache, tabellen har en klasse
--- ≠ aldrig; egen-listen er præcis briefens, og cache-listen er præcis person.visning_* = registryets skip_cols.
+-- ≠ aldrig; egen-listen er præcis briefens, og cache-listen er præcis person.visning_* = registryets skip_cols,
+-- relation.ejerperiode_* (kort spor 3) og slægtsnavnskarantænens upsert-kolonner.
 DO $t$
 DECLARE v text;
 BEGIN
@@ -412,13 +413,19 @@ BEGIN
       (SELECT array_agg(tabel||'.'||kolonne ORDER BY tabel||'.'||kolonne) FROM private.creation_import_projektion()
         WHERE art='egen');
   END IF;
-  -- cache: præcis person.visning_* for person, og ellers kun slægtsnavnskarantænens upsert-kolonner.
+  -- cache: præcis person.visning_* for person, præcis relation.ejerperiode_* for relation (kort spor 3; afledt af
+  -- trg_relation_periode), og ellers kun slægtsnavnskarantænens upsert-kolonner.
   IF (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
        WHERE art='cache' AND tabel='person')
      IS DISTINCT FROM (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_catalog.pg_attribute
                         WHERE attrelid='public.person'::regclass AND attname LIKE 'visning\_%' AND NOT attisdropped)
+     OR (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
+          WHERE art='cache' AND tabel='relation')
+        IS DISTINCT FROM (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_catalog.pg_attribute
+                           WHERE attrelid='public.relation'::regclass AND attname LIKE 'ejerperiode\_%' AND NOT attisdropped)
+     OR (SELECT count(*) FROM private.creation_import_projektion() WHERE art='cache' AND tabel='relation') <> 5
      OR EXISTS (SELECT 1 FROM private.creation_import_projektion()
-                 WHERE art='cache' AND tabel NOT IN ('person','slaegtsnavn_karantaene')) THEN
+                 WHERE art='cache' AND tabel NOT IN ('person','relation','slaegtsnavn_karantaene')) THEN
     RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes (cache)';
   END IF;
 END $t$;

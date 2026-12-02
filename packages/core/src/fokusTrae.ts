@@ -10,6 +10,8 @@
 // - »Mor/Far ikke angivet i bogen« kun med præcis én forælder af kendt køn.
 // - Usikre slægtskaber (formodet/omstridt) bærer ordet; komponenten tegner kanten stiplet.
 // - Børn grupperes pr. ægteskab, når data knytter dem til ét af personens ægteskaber; ellers samlet med note.
+// - Er udgaverne uenige om barnets anden forælder (udgaveUenig.ts), står barnet under HVERT ægteskab, en udgave
+//   knytter det til, med uenigheden som mærke; ellers kun under det første.
 // - Børn står i Aarbogens rækkefølge (sorterBoernEfterBogen); søskende i dagens rækkefølge.
 //
 // Flyttet fra web/src/data/fokusTrae.ts (mobil-paritet, batch 6), så mobilens personskærm og fokus-stamtræ bruger
@@ -19,8 +21,10 @@ import { childrenOf, parentsOf } from './modelTraversering';
 import { konfTekst } from './konfTekst';
 import { sorterBoernEfterBogen } from './bogensOrden';
 import { parSkilsmisse } from './skilsmisse';
+import { udgaveUenighed, type UdgaveUenighed } from './udgaveUenig';
 
-export type FokusRelation = { person: ModelPerson; konf: string };
+// udgaveUenig: kun sat for et barn, som udgaverne er uenige om den anden forælder til.
+export type FokusRelation = { person: ModelPerson; konf: string; udgaveUenig?: UdgaveUenighed };
 export type FokusForaelder = FokusRelation & { rolle: 'Far' | 'Mor' | 'Forælder' };
 export type FokusSoeskende = FokusRelation & { halv: boolean; iFokus: boolean };
 export type FokusAegteskab = { unionId: string | null; aegtefaelleId: string | null; navn: string; skilt: boolean };
@@ -60,16 +64,19 @@ export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | 
     manglendeForaelder = model.parentsUnknownByPerson?.[focusId] ? 'Forældrene kendes ikke ifølge bogen' : 'Forældre ikke angivet i bogen';
   }
 
-  // Den anden forælder i barnets fødselsfamilie under `foraelder` (kanonisk), eller null hvis ukendt.
+  // Den anden forælder i barnets fødselsfamilie under `foraelder` (kanonisk), eller null hvis ukendt. Står barnet i
+  // flere familier med forskellige andre forældre (udgaverne er uenige om moderen), er den ukendt: ellers afgjorde
+  // familiernes rækkefølge, hvem der blev kaldt halvsøskende.
   const andenForaelder = (barn: string, foraelder: string): string | null => {
+    const andre = new Set<string>();
     for (const [k, boern] of Object.entries(model.indexes.childrenByUnion[foraelder] ?? {})) {
       if (k === INGEN_UNION || !boern.some((b) => canon(b) === barn)) continue;
       const u = model.indexes.unionById?.[k];
       if (!u) continue;
       const raa = canon(u.p1) === foraelder ? u.p2 : u.p1;
-      if (raa) return canon(raa);
+      if (raa) andre.add(canon(raa));
     }
-    return null;
+    return andre.size === 1 ? [...andre][0] : null;
   };
 
   // Søskende: hele flokken under alle viste forældre, hver forælders børn i Aarbogens rækkefølge (samme regel som
@@ -118,7 +125,11 @@ export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | 
   // Børn: grupperet pr. ægteskab, når der er flere ægteskaber og data knytter børnene til ét af dem.
   // I Aarbogens rækkefølge (stamtavlenummeret); grupperne nedenfor filtrerer boernP og arver den.
   const boernP = sorterBoernEfterBogen(childrenOf(model, focusId), focusId, model.bogNrBy, model.udgaver);
-  const boernRel = (b: ModelPerson): FokusRelation => ({ person: b, konf: konf(b.id, focusId) });
+  const uenighed = new Map(boernP.map((b) => [b.id, udgaveUenighed(model, b.id)]));
+  const boernRel = (b: ModelPerson): FokusRelation => {
+    const u = uenighed.get(b.id);
+    return u ? { person: b, konf: konf(b.id, focusId), udgaveUenig: u } : { person: b, konf: konf(b.id, focusId) };
+  };
   let boerneGrupper: FokusBoerneGruppe[] = [];
   let boerneNote: string | null = null;
   if (aegteskaber.length >= 2 && boernP.length > 0) {
@@ -132,7 +143,9 @@ export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | 
         return a.aegtefaelleId ? anden === a.aegtefaelleId : u.id === a.unionId;
       }).map((u) => u.id);
       const ider = new Set(keys.flatMap((k) => (cbu[k] ?? []).map(canon)));
-      const boern = boernP.filter((b) => ider.has(b.id) && !tildelt.has(b.id));
+      // Et barn, som udgaverne knytter til forskellige ægteskaber, står under hvert af dem (ikke kun det første).
+      const uenigHer = (b: ModelPerson) => !!uenighed.get(b.id)?.foraeldre.some((f) => f.unions.some((k) => keys.includes(k)));
+      const boern = boernP.filter((b) => ider.has(b.id) && (!tildelt.has(b.id) || uenigHer(b)));
       boern.forEach((b) => tildelt.add(b.id));
       if (boern.length) boerneGrupper.push({ aegteskab: a, boern: boern.map(boernRel) });
     }

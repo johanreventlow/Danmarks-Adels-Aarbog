@@ -2,6 +2,41 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: ejerforholdenes periode er en afledt projektion af periode_raw i fem egne kolonner, relation.ejerperiode_* (kort spor 3, 2026-12-02)
+
+> Projektejeren valgte »afledt felt« efter Opus-review af delspec'en 2026-12-02 og »egne felter« samme dag, da #530
+> (§73, ændringssæt 7598) havde sat `relation.period_type = 'floruit'` på 27 embeder som redaktionel markering. Spec:
+> `docs/superpowers/specs/2026-12-02-kort-spor3-perioder-design.md` (»Redesign«, §B-D). Blok `kort-spor3-perioder`.
+
+- **Hvad:** fem nye kolonner på `relation`: `ejerperiode_start_min`, `ejerperiode_start_max`, `ejerperiode_end_min`,
+  `ejerperiode_end_max` (date) og `ejerperiode_type` (text). På et ejerforhold (relation med `objekt_type = 'estate'` og
+  rollen ejer, medejer, panthaver, forpagter eller lejer; uanset subjekt) er de altid `private.laes_periode(periode_raw)`;
+  på alle andre relationer er de NULL. Triggeren `trg_relation_periode` sætter dem ved enhver INSERT og UPDATE og
+  overskriver eksplicit skrevne værdier. Teksten forbliver det eneste, der skrives og journalføres. Triggerfunktionen er
+  SECURITY DEFINER (den beregner kun ud fra rækken selv), så også en rolle uden adgang til skemaet `private` kan skrive
+  relationer.
+- **`start_min/start_max/end_min/end_max/period_type` forbliver redaktionelle felter:** triggeren rører dem aldrig, og de
+  versioneres som hidtil (#530's `period_type`, som web og mobil læser i `embedeEtiket.ts`). Første udgave lagde
+  læsningen i netop de felter og gjorde dem til `skip_cols` for hele `relation`; det ville have gjort #530's markering
+  uversioneret, og verify-vagten fangede det før prod-DDL.
+- **Hvorfor ikke på påstanden:** `assertion` har kun ét datointerval og kan ikke bære både start og slut, og den valgte
+  påstands `date_raw` er lig `periode_raw` på alle ejerforhold. Kolonnerne er derfor en projektion af teksten som
+  `person.visning_*` (invariant 4), ikke et nyt kildeudsagn: ingen ny `grund`, ingen undtagelse fra invariant 1 og ingen
+  journalrække i `paastand_korrektion`. Påstande og konklusioner røres ikke.
+- **Fortryd uberørt:** `skip_cols` for `relation` i `version_pk_registry` er præcis de fem `ejerperiode_*`. `log_change`
+  logger dem ikke, fortryd sammenligner uden dem, og en ren genberegning logges ikke. Ældre ændringssæt (uden
+  kolonnerne) fortrydes fortsat uden `force`, også #530's; triggeren genberegner kolonnerne fra den genskabte tekst.
+  Engangsberegningen i blokken er `UPDATE … SET periode_raw = periode_raw` på alle ejerforhold uden ændringssæt.
+- **Afvigelse fra det overordnede kortdesign:** det sagde »journalført i ændringssæt«. Det journalførte er teksten.
+- **Konsekvens for writere:** ingen writer skal huske kolonnerne (heller ikke 7b's promotion); en værdi skrevet som
+  kildeudsagn bliver overskrevet. `red_ret_ejerforhold` validerer perioden med læseren (omvendt periode afvises; »-†«
+  godtages). `period_type` og `ejerperiode_type` er lukkede lister (CHECK `relation_period_type_chk` og
+  `relation_ejerperiode_type_chk`, invariant 9), og `relation_ejerperiode_orden` er `relation_periode_orden` på de nye
+  kolonner. `ejerperiode_type` står i sletteinventarets undtagelser som kontrolleret værdi, og de fem står som `cache`
+  i 7b L0's `private.creation_import_projektion()` (afledte felter, som en import må lade triggeren ændre). db-verify-enheden
+  `kort-spor3-perioder` kræver, at alle ejerforhold har læsningen, at ingen andre relationer har `ejerperiode_*` sat, og
+  at `skip_cols` for `relation` er præcis de fem nye kolonner (aldrig `start_*/end_*/period_type`).
+
 ## BESLUTTET: en importeret påstand, som importen hæftede på den forkerte person, fjernes (#409, 2026-12-02)
 
 > Projektejeren 2/12: »forbered rettelserne som du foreslår«.

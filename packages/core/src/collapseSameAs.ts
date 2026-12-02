@@ -107,6 +107,42 @@ const canonMap = (groups: Map<string, string[]>): Map<string, string> => {
 };
 const cid = (m: Map<string, string>, id: string) => m.get(id) ?? id;
 
+// Forældre, som ikke alle medlemmer med et ikke-tomt forældresæt nævner. Tom = enighed (eller højst ét ikke-tomt sæt).
+function ikkeFaelles(parentSets: Set<string>[]): Set<string> {
+  const nonEmpty = parentSets.filter((s) => s.size > 0);
+  const ud = new Set<string>();
+  if (nonEmpty.length < 2) return ud;
+  for (const s of nonEmpty) for (const p of s) if (nonEmpty.some((t) => !t.has(p))) ud.add(p);
+  return ud;
+}
+
+// Forskellige ikke-tomme forældresæt UDEN en forælder, de alle deler → to forskellige personer (karantæne).
+function adskilteForaeldre(parentSets: Set<string>[]): boolean {
+  const nonEmpty = parentSets.filter((s) => s.size > 0);
+  if (nonEmpty.length < 2) return false;
+  return ![...nonEmpty[0]].some((p) => nonEmpty.every((s) => s.has(p)));
+}
+
+// Vital-belæg på tværs af uenigheden: for HVERT par af forskellige ikke-tomme forældresæt skal et medlem med det ene
+// sæt og et med det andet have samme kendte fødselsår eller samme kendte dødsår. Belæg mellem to medlemmer, der er
+// enige om forældrene, siger intet om den tredje post med en anden mor.
+function vitalBelaegPaaTvaers(ps: AppPerson[], parentSets: Set<string>[]): boolean {
+  const klasser = new Map<string, AppPerson[]>();
+  ps.forEach((p, i) => {
+    if (!parentSets[i]?.size) return;
+    const k = [...parentSets[i]].sort().join(',');
+    let arr = klasser.get(k);
+    if (!arr) klasser.set(k, (arr = []));
+    arr.push(p);
+  });
+  const ens = (a: number | null, b: number | null) => a != null && a === b;
+  const grupper = [...klasser.values()];
+  for (let i = 0; i < grupper.length; i++)
+    for (let j = i + 1; j < grupper.length; j++)
+      if (!grupper[i].some((a) => grupper[j].some((b) => ens(a.born, b.born) || ens(a.died, b.died)))) return false;
+  return true;
+}
+
 // Validér grupperne på den fuldt omskrevne, KOMBINEREDE forældre-graf FØR nogen kant droppes
 // (spec §6): en tavs self-edge-drop ville ellers skjule netop den konflikt vi skal fange, og to
 // grupper der er sikre hver for sig kan konflikte samlet. Fejlende grupper karantæneres (foldes
@@ -166,17 +202,23 @@ export function validateGroups(
         rej(canon, 'fødsler for langt fra hinanden (vital-konflikt)');
         continue;
       }
-      // Konkurrerende ikke-tomme forældre-sæt: forældre pr. medlem, kanoniseret med accepted-only cm.
+      // Konkurrerende ikke-tomme forældre-sæt: forældre pr. medlem, kanoniseret med accepted-only cm. Deler sættene
+      // mindst én forælder (fx samme far, men 1939 og 2018-20 nævner hver sin mor), er det samme person, som
+      // udgaverne er uenige om: gruppen foldes, og de ikke-fælles forældrekanter mærkes udgave-uenige i
+      // collapseSameAs (projektejeren 2026-12-02). Kun helt adskilte sæt karantæneres.
       const parentSets = ids.map(
         (id) => new Set((pcByChild.get(id) ?? []).map((pc) => cid(cm, pc.parent))),
       );
-      const nonEmpty = parentSets.filter((s) => s.size > 0);
-      if (nonEmpty.length > 1) {
-        const first = [...nonEmpty[0]].sort().join(',');
-        if (nonEmpty.some((s) => [...s].sort().join(',') !== first)) {
-          rej(canon, 'konkurrerende forældre (forskellige ikke-tomme sæt)');
-          continue;
-        }
+      const medlemmer = ids.map((id) => personById.get(id));
+      const medKendt = medlemmer.flatMap((p, i) => (p ? [{ p, s: parentSets[i] }] : []));
+      // Overlappende men forskellige sæt foldes desuden kun med et positivt vital-belæg: samme fødsels- eller dødsår på
+      // tværs af uenigheden (vitalBelaegPaaTvaers). Ellers kan det være halvsøskende med samme navn (et barn opkaldt
+      // efter en død søskende, med en ny mor) — de må aldrig foldes sammen, så de karantæneres som før.
+      const uden = ikkeFaelles(parentSets).size > 0
+        && !vitalBelaegPaaTvaers(medKendt.map((x) => x.p), medKendt.map((x) => x.s));
+      if (adskilteForaeldre(parentSets) || uden) {
+        rej(canon, 'konkurrerende forældre (forskellige ikke-tomme sæt)');
+        continue;
       }
     }
 
@@ -278,10 +320,14 @@ export function resolveSameAs(
 // Fuld projektion: gruppér (Task 1) → validér/karantænér (Task 2) → flet accepterede grupper til
 // deres kanoniske post og omskriv alle graf-kanter til kanoniske id'er. Reversibel: returnerer
 // alias-map + mergedFrom (proveniens) + karantæne. Motoren (buildModel/relationship) forbliver urørt.
+//
+// udgaveForRaekke (valgfri): person-række → udgavens source-id (byggUdgaveModel.udgaveForPersonRaekke). Bruges kun til
+// at sige, hvilken udgave der hævder en udgave-uenig forælderkant; uden den mærkes kanten stadig, blot uden udgaver.
 export function collapseSameAs(
   rawDb: Db,
   edges: SameAsEdge[],
   ext: Map<string, { linje: string | null; nr: number | null; nr_label?: string | null }>,
+  udgaveForRaekke?: Record<string, string>,
 ): CollapseResult {
   const { accepted, quarantined } = resolveSameAs(rawDb, edges);
 
@@ -342,12 +388,39 @@ export function collapseSameAs(
   // Ved kollision beholdes den STÆRKESTE konfidens (matcher buildModel.konfByEdge; first-wins ville
   // ellers kunne nedgradere en sikker påstand til en formodet — Codex D2).
   const konfRank = (k: Konfidens | undefined) => (k == null ? -1 : KONFIDENS_RANK[k]);
+
+  // Udgave-uenige forældre pr. foldet barn (kanonisk id → kanoniske forældre, som ikke alle medlemmer nævner).
+  // validateGroups har allerede afvist grupper uden en fælles forælder; her er der altid mindst én.
+  const pcByChild = new Map<string, ParentChild[]>();
+  for (const pc of rawDb.parentChild) {
+    let arr = pcByChild.get(pc.child);
+    if (!arr) pcByChild.set(pc.child, (arr = []));
+    arr.push(pc);
+  }
+  const uenigeForaeldre = new Map<string, Set<string>>();
+  for (const [canonId, ids] of accepted) {
+    const uenige = ikkeFaelles(ids.map((id) => new Set((pcByChild.get(id) ?? []).map((pc) => canon(pc.parent)))));
+    if (uenige.size) uenigeForaeldre.set(canonId, uenige);
+  }
+
   const pcByKey = new Map<string, ParentChild>();
+  const uenigeUdgaver = new Map<string, Set<string>>(); // kant-nøgle → udgaverne, hvis poster gav kanten
   for (const pc of rawDb.parentChild) {
     const rw = { ...pc, child: canon(pc.child), parent: canon(pc.parent) };
     const key = `${rw.parent}|${rw.child}|${rw.union}`;
+    if (uenigeForaeldre.get(rw.child)?.has(rw.parent)) {
+      let s = uenigeUdgaver.get(key);
+      if (!s) uenigeUdgaver.set(key, (s = new Set()));
+      const sid = udgaveForRaekke?.[pc.child];
+      if (sid != null) s.add(sid);
+    }
     const prev = pcByKey.get(key);
     if (!prev || konfRank(rw.konfidens) > konfRank(prev.konfidens)) pcByKey.set(key, rw);
+  }
+  // Mærket sættes EFTER stærkeste-vinder-dedup'en, så en kolliderende »sikker« påstand ikke visker det ud: en kant,
+  // som udgaverne er uenige om, er omstridt (slægtskabsfinderen og stamtræet viser den som usikker).
+  for (const [key, sids] of uenigeUdgaver) {
+    pcByKey.set(key, { ...pcByKey.get(key)!, konfidens: 'omstridt', udgaveUenig: { sourceIds: [...sids].sort() } });
   }
   const parentChild = [...pcByKey.values()];
 
