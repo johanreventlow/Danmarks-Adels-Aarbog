@@ -1035,6 +1035,35 @@ END $t$;
 \echo OK after_sha
 \echo OK after_sha_utc
 
+-- after_sha_float (Codex MELLEM): to_jsonb(double precision) skriver efter sessionens extra_float_digits, så hjælperen
+-- låser den (=1, PostgreSQL's standard: korteste eksakte form). En opdigtet place-række med en koordinat, der kræver 17
+-- cifre, giver samme sha under extra_float_digits 0 og 1, selv om den rå formel er forskellig; en koordinat, der kun
+-- afviger i 17. ciffer, giver en anden sha, også når sessionen står på 0.
+DO $t$
+DECLARE v_for text:=current_setting('extra_float_digits'); v_pl bigint; v_sha0 text; v_sha1 text; v_raa0 text; v_raa1 text;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  INSERT INTO public.place(navn,type,lat,lon) VALUES('testsogn-f','sogn',0.1::float8+0.2::float8,12.345678901234567::float8)
+    RETURNING id INTO v_pl;
+  PERFORM set_config('extra_float_digits','0',true);
+  v_sha0:=private.creation_import_after_sha('place',jsonb_build_object('id',v_pl));
+  SELECT private.reimport_canonical_json_sha256(to_jsonb(p)) INTO v_raa0 FROM public.place p WHERE p.id=v_pl;
+  PERFORM set_config('extra_float_digits','1',true);
+  v_sha1:=private.creation_import_after_sha('place',jsonb_build_object('id',v_pl));
+  SELECT private.reimport_canonical_json_sha256(to_jsonb(p)) INTO v_raa1 FROM public.place p WHERE p.id=v_pl;
+  PERFORM pg_temp.forvent('after_sha_float (rå formel afhænger af extra_float_digits)',(v_raa0 IS DISTINCT FROM v_raa1)::text,'true');
+  PERFORM pg_temp.forvent('after_sha_float (samme sha under 0 og 1)',v_sha0,v_sha1);
+  PERFORM pg_temp.forvent('after_sha_float (sha = formlen med korteste eksakte form)',v_sha1,v_raa1);
+  -- 0.3 og 0.1+0.2 er forskellige double precision-værdier, der kun skilles i 17. ciffer.
+  UPDATE public.place SET lat=0.3::float8 WHERE id=v_pl;
+  PERFORM set_config('extra_float_digits','0',true);
+  PERFORM pg_temp.forvent('after_sha_float (ændret koordinat, session på 0)',
+    (private.creation_import_after_sha('place',jsonb_build_object('id',v_pl)) IS DISTINCT FROM v_sha1)::text,'true');
+  PERFORM pg_temp.forvent('after_sha_float (sessionens indstilling urørt)',current_setting('extra_float_digits'),'0');
+  PERFORM set_config('extra_float_digits',v_for,true);
+END $t$;
+\echo OK after_sha_float
+
 -- forfalsket_indstilling: indstillingen peger på noget, der ikke er en åben, koblet batch → IMPORT_BATCH_UGYLDIG.
 -- (Den koblede batch finaliseres her med den eksisterende red_finalize_reimport efter nulstilling, ikke med Task 4.)
 DO $t$

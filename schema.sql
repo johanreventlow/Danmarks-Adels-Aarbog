@@ -27479,10 +27479,13 @@ END $$;
 -- reimport_canonical_json_sha256(to_jsonb(aktuel række) - tabellens projektion art cache). NULL, hvis rækken ikke
 -- findes længere. Rækken findes med dynamisk SQL over primærnøglen, hver kolonne castet til sin type.
 -- Tidszonen er låst til UTC (Ruling 8): to_jsonb(timestamptz) skriver sessionens offset, så den samme række ellers
--- ville give forskellig sha i to sessioner. Alt, der genberegner formlen (Task 4's finalize, Task 8's sammenligning,
--- L1b's låsekontrol), SKAL kalde denne hjælper og ikke skrive udtrykket selv.
+-- ville give forskellig sha i to sessioner. Af samme grund er extra_float_digits låst til 1 (PostgreSQL's standard,
+-- korteste eksakte form; Codex MELLEM): to_jsonb(double precision) skriver efter sessionens indstilling, og place.lat/lon
+-- er double precision. Alt, der genberegner formlen (Task 4's finalize, Task 8's sammenligning, L1b's låsekontrol), SKAL
+-- kalde denne hjælper og ikke skrive udtrykket selv.
 CREATE OR REPLACE FUNCTION private.creation_import_after_sha(p_tabel text, p_pk jsonb)
-RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET timezone='UTC' AS $$
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET timezone='UTC'
+  SET extra_float_digits=1 AS $$
 DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
   v_where text; v_row jsonb; v_cache text[];
 BEGIN

@@ -181,8 +181,8 @@ anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en best
 ```zsh
 awk '$0=="-- BEGIN creation-import-l0"{p=1} p{print} $0=="-- END creation-import-l0"{p=0}' db-migrations.sql | shasum -a 256
 ```
-**Blokkens hash: `070b65baa0ba921b353e1490f10ce342195414b557a4d4378a8cf38e9f53e017`** målt efter Codex-rettelsen (Ruling 17:
-importbatchen bundet til sin transaktion og den udskudte finalize-vagt). Hver
+**Blokkens hash: `fc70aa2570fd681d4dbd0b91df78d607249677a9461104b5831e29f77deaea2a`** målt efter Codex-rettelserne (Ruling 17:
+importbatchen bundet til sin transaktion og den udskudte finalize-vagt; indholds-sha'en låser også extra_float_digits). Hver
 rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **merge-klare gren**, og skriv den endelige her og i
 §71, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
 

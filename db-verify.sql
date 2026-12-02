@@ -14417,7 +14417,8 @@ END $verify_kildevaelger_389$;
 --     (red_create_import, red_begin_import_batch, red_finalize_import_batch) kan kun kaldes af authenticated; ingen anon-,
 --     PUBLIC- eller service_role-EXECUTE, og de står på red_*-listen (c1 undtager red_*, som den vagt dækker). De private
 --     hjælpere creation_import_* kan ikke kaldes af nogen klientrolle. (5) Koblingen har begin_xid (xid8 NOT NULL), og
---     den udskudte vagt trg_creation_import_batch_finaliseret står aktiv (Ruling 17).
+--     den udskudte vagt trg_creation_import_batch_finaliseret står aktiv (Ruling 17). (6) creation_import_after_sha låser
+--     TimeZone=UTC og extra_float_digits=1.
 -- Prod før blokken: rød (tabellerne mangler).
 DO $verify_creation_import_l0$
 DECLARE
@@ -14496,6 +14497,12 @@ BEGIN
                     AND t.tgfoid = to_regprocedure('private.creation_import_batch_finaliseret()')) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: den udskudte vagt trg_creation_import_batch_finaliseret mangler eller er ikke DEFERRABLE INITIALLY DEFERRED';
   END IF;
-  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller, reimport_batch uden import-kolonne; trg_creation_import aktiv på hver katalogtabel; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE; koblingen bundet til begyndertransaktionen og udskudt finalize-vagt';
+  -- (6) Indholds-sha'en er uafhængig af sessionen: creation_import_after_sha låser tidszonen (Ruling 8) og
+  --     extra_float_digits (Codex MELLEM).
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('private.creation_import_after_sha(text,jsonb)')
+                    AND p.proconfig @> ARRAY['TimeZone=UTC','extra_float_digits=1']) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.creation_import_after_sha låser ikke TimeZone=UTC og extra_float_digits=1';
+  END IF;
+  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller, reimport_batch uden import-kolonne; trg_creation_import aktiv på hver katalogtabel; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE; koblingen bundet til begyndertransaktionen og udskudt finalize-vagt; indholds-sha med låst tidszone og extra_float_digits';
 END $verify_creation_import_l0$;
 -- END-VERIFY creation-import-l0
