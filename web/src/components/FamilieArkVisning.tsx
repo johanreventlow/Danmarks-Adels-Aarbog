@@ -2,7 +2,9 @@
 // påstande (den valgte markeret), sted og kilde, børnene i rækkefølge og tvillingerne (samme par i en anden udgave).
 // Børnene kan ordnes, have tillid sat og fjernes, og der kan tilføjes et barn — med de samme skrivekald som
 // person-editoren. Vielse og skilsmisse kan rettes, have en påstand tilføjet, få valgt konklusion og oprettes, med
-// kildevælger og datogrænser som personens fakta (#564). Redaktørens egne påstande kan slettes; importerede kan ikke.
+// kildevælger og datogrænser som personens fakta (#564). Redaktørens egne påstande kan slettes; importerede kan ikke,
+// og heller ikke en begivenheds eneste påstand: red_slet_oplysning lader faktummet stå, og læseren regner en familie
+// med et skilsmisse-faktum som skilt, også uden påstand (fail-closed i @daa/core skilsmisse.ts).
 // Stedet kan endnu ikke rettes her: det står på selve faktummet, og ingen skrivefunktion sætter det.
 // Komponenten skriver aldrig selv; alle kald går gennem `run` (dry-run/LIVE, skrivedialog).
 import { useState, type ReactNode } from 'react';
@@ -99,7 +101,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
                       <button type="button" aria-label={`Ret ${b.faktatype} ${p.dateRaw ?? ''}`.trim()} style={lilleKnap()}
                         onClick={() => setFormular(ret)}>Ret</button>
                     )}
-                    {kanRedigere && !p.uforanderlig && (
+                    {kanRedigere && !p.uforanderlig && b.paastande.length > 1 && (
                       <button type="button" aria-label={`Slet ${b.faktatype} ${p.dateRaw ?? ''}`.trim()} title="Slet din egen påstand"
                         style={{ ...lilleKnap(), color: T.danger }}
                         onClick={() => void skriv({ art: 'sletOplysning', subjektType: 'family', subjektId: ark.familyId, assertionId: p.assertionId }, 'Slet påstand')}>Slet</button>

@@ -153,6 +153,15 @@ test('kun redaktørens egen påstand kan slettes; slet sender en familie-sletnin
   expect(buildRpcCall(c)).toEqual({ fn: 'red_slet_oplysning', args: { p_assertion_id: 92 } });
 });
 
+test('en begivenheds eneste påstand kan ikke slettes, heller ikke redaktørens egen', async () => {
+  const a = ark();
+  a[0].begivenheder[0].paastande = [a[0].begivenheder[0].paastande[1]];
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  expect(await screen.findByRole('button', { name: 'Ret vielse 1802' }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Slet vielse 1802' })).toBeNull();
+});
+
 test('vælg en anden påstand som konklusion', async () => {
   render(<Redaktion />);
   fireEvent.click(await screen.findByRole('button', { name: 'Vælg 1802 som vielse' }, { timeout: 5000 }));
