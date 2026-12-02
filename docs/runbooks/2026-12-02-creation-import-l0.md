@@ -13,7 +13,10 @@ fangsttrigger `trg_creation_import` på hver katalogtabel (omkring 104), den uds
 `trg_creation_import_batch_finaliseret` (constraint-trigger, `DEFERRABLE INITIALLY DEFERRED`) på den nye
 `private.creation_import_batch` og den endelige definition af `private.person_purge_undtagelser()`. Koblingen batch → import
 er bundet til den transaktion, der begyndte batchen (`begin_xid`), og vagten afviser en commit med en koblet batch, der
-ikke er finaliseret (Ruling 17). Ingen eksisterende signatur ændres; ingen data skrives; ingen anon-grants.
+ikke er finaliseret med `red_finalize_import_batch` (markøren `import_finaliseret`; Ruling 17). Fangsten værner mod en glemt
+eller fremmed batch, ikke mod en kalder, der med vilje tømmer eller skifter `app.creation_import_batch` midt i
+transaktionen; beviset mod uloggede skrivninger er den uafhængige før/efter-sammenligning (PR 2, Task 8). Ingen eksisterende
+signatur ændres; ingen data skrives; ingen anon-grants.
 `red_begin_reimport` og `red_finalize_reimport` er urørt. Uden en importkobling (`app.creation_import_batch`) gør
 triggeren ingenting (WHEN-betingelsen afviser rækken), så dagens skrivninger i prod er uændrede.
 
@@ -95,7 +98,9 @@ Kør i denne rækkefølge, hver med `ON_ERROR_STOP`:
 2. Blokken én gang: `psql -X -1 -v ON_ERROR_STOP=1 -d l0_generalproeve -f l0-blok.sql`.
 3. Verify-enheden: præcis én `NOTICE:  OK: creation-import-l0 — …`.
 4. Blokken en anden gang (idempotens), derefter verify-enheden igen.
-5. SQL-testgrupperne på restoren (de ruller selv tilbage):
+5. SQL-testgrupperne på restoren. De ruller selv tilbage, undtagen at `finalize` slutter med to rigtige transaktioner, som
+   den udskudte vagt skal afvise ved COMMIT (forventede psql-linjer `ERROR: IMPORT_BATCH_IKKE_FINALISERET`); afviser vagten
+   ikke, er gruppen rød, dens fixtur står i restoren, og restoren skal kasseres:
    `psql -X -v ON_ERROR_STOP=1 -v gruppe=<g> -d l0_generalproeve -f tests/sql/test-creation-import.sql` for
    `enhed`, `katalog`, `fangst`, `finalize` (og `syntetisk`, hvis basen har de v2-skriverprofiler, den indlæser; ellers
    noteres det, og gruppen er kørt i CI).
@@ -181,8 +186,9 @@ anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en best
 ```zsh
 awk '$0=="-- BEGIN creation-import-l0"{p=1} p{print} $0=="-- END creation-import-l0"{p=0}' db-migrations.sql | shasum -a 256
 ```
-**Blokkens hash: `fc70aa2570fd681d4dbd0b91df78d607249677a9461104b5831e29f77deaea2a`** målt efter Codex-rettelserne (Ruling 17:
-importbatchen bundet til sin transaktion og den udskudte finalize-vagt; indholds-sha'en låser også extra_float_digits). Hver
+**Blokkens hash: `0657d1ba8211cb4a61d92025b3a98047170f28fa51eb167f0c77cefe8a79eafb`** målt efter Codex-rettelserne (Ruling 17:
+importbatchen bundet til sin transaktion, den udskudte finalize-vagt med markøren `import_finaliseret`; indholds-sha'en låser
+også extra_float_digits). Hver
 rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **merge-klare gren**, og skriv den endelige her og i
 §71, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
 
@@ -223,7 +229,7 @@ Verify-enheden alene (uden rollback): præcis én `NOTICE:  OK: creation-import-
 - de tre `red_*` kan kun kaldes af `authenticated` (ikke PUBLIC, anon eller service_role);
 - `trg_creation_import` findes på alle katalogtabeller;
 - `trg_creation_import_batch_finaliseret` findes på `private.creation_import_batch` som `DEFERRABLE INITIALLY DEFERRED`, og
-  `begin_xid` er `xid8 NOT NULL` (verify-enhedens punkt 5);
+  `begin_xid` er `xid8 NOT NULL` og `import_finaliseret` `boolean NOT NULL` (verify-enhedens punkt 5);
 - ingen række i `creation_import`, `…_batch` eller `…_write` (ingen data);
 - en stikprøve som anon: 0 levende lækket, og et almindeligt læsekald er uændret i hastighed (fx `public_person_facts` for 50
   afdøde, 3 gentagelser, som i §70).

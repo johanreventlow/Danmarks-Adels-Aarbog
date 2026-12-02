@@ -14417,7 +14417,8 @@ END $verify_kildevaelger_389$;
 --     (red_create_import, red_begin_import_batch, red_finalize_import_batch) kan kun kaldes af authenticated; ingen anon-,
 --     PUBLIC- eller service_role-EXECUTE, og de står på red_*-listen (c1 undtager red_*, som den vagt dækker). De private
 --     hjælpere creation_import_* kan ikke kaldes af nogen klientrolle. (5) Koblingen har begin_xid (xid8 NOT NULL), og
---     den udskudte vagt trg_creation_import_batch_finaliseret står aktiv (Ruling 17). (6) creation_import_after_sha låser
+--     markøren import_finaliseret (boolean NOT NULL), og den udskudte vagt trg_creation_import_batch_finaliseret står
+--     aktiv (Ruling 17). (6) creation_import_after_sha låser
 --     TimeZone=UTC og extra_float_digits=1.
 -- Prod før blokken: rød (tabellerne mangler).
 DO $verify_creation_import_l0$
@@ -14490,6 +14491,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'private.creation_import_batch'::regclass
                     AND a.attname = 'begin_xid' AND NOT a.attisdropped AND a.attnotnull AND a.atttypid = 'xid8'::regtype) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.creation_import_batch.begin_xid (xid8 NOT NULL) mangler';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'private.creation_import_batch'::regclass
+                    AND a.attname = 'import_finaliseret' AND NOT a.attisdropped AND a.attnotnull
+                    AND a.atttypid = 'boolean'::regtype) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.creation_import_batch.import_finaliseret (boolean NOT NULL) mangler';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'private.creation_import_batch'::regclass
                     AND t.tgname = 'trg_creation_import_batch_finaliseret' AND NOT t.tgisinternal AND t.tgconstraint <> 0

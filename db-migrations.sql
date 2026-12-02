@@ -53829,8 +53829,9 @@ SET LOCAL statement_timeout = '30s';
 -- opfører sig som før.
 -- Koblingen er bundet til den transaktion, der begyndte batchen (begin_xid = pg_current_xact_id() i
 -- red_begin_import_batch; Ruling 17): fangsten og finalize godtager kun batchen i netop den transaktion, og den udskudte
--- vagt trg_creation_import_batch_finaliseret (Task 4) afviser en commit, hvor en koblet batch ikke er finaliseret. En
--- åben, koblet batch kan derfor hverken efterlades eller vælges af en anden transaktion.
+-- vagt trg_creation_import_batch_finaliseret (Task 4) afviser en commit, hvor en koblet batch ikke er finaliseret med
+-- red_finalize_import_batch (markøren import_finaliseret, som kun den sætter). En åben, koblet batch kan derfor hverken
+-- efterlades eller vælges af en anden transaktion, og den gamle red_finalize_reimport gør den ikke committbar.
 -- Profilmængden er en mængde: normaliseret form = ikke-tomt array af {profile_id, profile_sha256}, sorteret efter
 -- profile_id (COLLATE "C"), uden dubletter og uden andre nøgler. Rækkefølgen af input er derfor uden betydning, og
 -- profiles_sha256 (kanonisk json-hash af den normaliserede liste) er mængdens identitet. Normaliseringen er
@@ -53878,6 +53879,7 @@ CREATE TABLE IF NOT EXISTS private.creation_import_batch (
     CONSTRAINT creation_import_batch_batch_id_fkey REFERENCES private.reimport_batch(id),
   import_id uuid NOT NULL CONSTRAINT creation_import_batch_import_id_fkey REFERENCES private.creation_import(id),
   begin_xid xid8 NOT NULL,
+  import_finaliseret boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS creation_import_batch_import_id_idx ON private.creation_import_batch(import_id);
@@ -54286,6 +54288,9 @@ END $$;
 -- denne transaktion (begin_xid = pg_current_xact_id(); Ruling 17), ellers IMPORT_BATCH_UGYLDIG; tabellen har en klasse (IMPORT_TABEL_UKLASSIFICERET); klassen er ikke aldrig
 -- (IMPORT_TABEL_FORBUDT). Tabelnavnet står i fejlens DETAIL. En UPDATE logges med navnene på de kolonner, der
 -- ændrede sig, og pk for den nye række; før/efter-værdier kun for skeletprojektioner (Ruling 7).
+-- Trusselsmodel: fangsten værner mod en glemt eller fremmed batch, ikke mod en kalder, der med vilje tømmer eller skifter
+-- indstillingen midt i transaktionen; beviset mod uloggede skrivninger er den uafhængige før/efter-sammenligning (PR 2,
+-- Task 8).
 CREATE OR REPLACE FUNCTION private.creation_import_capture()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 DECLARE v_guc text:=current_setting('app.creation_import_batch',true); v_batch uuid; v_tabel text; v_klasse text;
@@ -54506,7 +54511,8 @@ END $$;
 --   5. Til sidst, når batchrækkens UPDATE er logget: after_sha256 på den seneste logrække (højeste seq) pr. (tabel, pk)
 --      i batchen, med creation_import_after_sha (NULL for en nøgle, hvis række er væk). Tidligere logrækker for samme
 --      nøgle forbliver NULL; efterbilledet hører til nøglen, ikke til hver mellemtilstand.
---   6. Importens status forberedt → delvist skrevet. Importrækken er en kontroltabel og fanges ikke.
+--   6. Importens status forberedt → delvist skrevet, og koblingens markør import_finaliseret sættes (det eneste sted,
+--      den sættes); den udskudte vagt kræver markøren ved commit. Begge er kontroltabeller og fanges ikke.
 -- Returværdien er red_finalize_reimport's resultat plus "skriveliste": {"<tabel>": {"<klasse>": n}} for batchen.
 CREATE OR REPLACE FUNCTION public.red_finalize_import_batch(p_batch_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
@@ -54540,9 +54546,10 @@ BEGIN
      SET after_sha256=private.creation_import_after_sha(w.tabel,w.pk)
    WHERE w.id IN (SELECT DISTINCT ON (x.tabel,x.pk) x.id FROM private.creation_import_write x
                    WHERE x.batch_id=p_batch_id ORDER BY x.tabel,x.pk,x.seq DESC);
-  -- 6. Importens status.
+  -- 6. Importens status og koblingens markør.
   UPDATE private.creation_import SET status='delvist skrevet', updated_at=clock_timestamp()
    WHERE id=v_import AND status='forberedt';
+  UPDATE private.creation_import_batch SET import_finaliseret=true WHERE batch_id=p_batch_id;
   SELECT coalesce(jsonb_object_agg(t.tabel,t.klasser),'{}'::jsonb) INTO v_liste
     FROM (SELECT x.tabel, jsonb_object_agg(x.klasse,x.n) AS klasser
             FROM (SELECT w.tabel, w.klasse, count(*) AS n FROM private.creation_import_write w
@@ -54553,13 +54560,16 @@ END $$;
 
 -- Den udskudte vagt (Ruling 17): constraint-triggeren trg_creation_import_batch_finaliseret (DEFERRABLE INITIALLY
 -- DEFERRED, AFTER INSERT på private.creation_import_batch; oprettes sidst i blokken) affyres ved commit for hver kobling,
--- transaktionen har indsat, og afviser commit med IMPORT_BATCH_IKKE_FINALISERET, hvis batchen ikke er finalized. En
--- koblet batch kan derfor aldrig committes åben. Replay indsætter ingen kobling og berøres ikke. SECURITY DEFINER: ved
--- commit kører funktionen som klientrollen (authenticated), der ikke kan læse private.
+-- transaktionen har indsat, og afviser commit med IMPORT_BATCH_IKKE_FINALISERET, medmindre batchen er finalized OG
+-- koblingens markør import_finaliseret er sat (kun red_finalize_import_batch sætter den; den gamle red_finalize_reimport
+-- gør altså ikke en koblet batch committbar). Koblingen læses ved affyringen, ikke fra NEW, som er rækken ved INSERT.
+-- En koblet batch kan derfor aldrig committes åben. Replay indsætter ingen kobling og berøres ikke. SECURITY DEFINER:
+-- ved commit kører funktionen som klientrollen (authenticated), der ikke kan læse private.
 CREATE OR REPLACE FUNCTION private.creation_import_batch_finaliseret()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM private.reimport_batch b WHERE b.id=NEW.batch_id AND b.status='finalized') THEN
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+                  WHERE c.batch_id=NEW.batch_id AND c.import_finaliseret AND b.status='finalized') THEN
     RAISE EXCEPTION 'IMPORT_BATCH_IKKE_FINALISERET' USING DETAIL=format('batch=%s',NEW.batch_id);
   END IF;
   RETURN NULL;

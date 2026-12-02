@@ -7,7 +7,9 @@
 -- indlæser derfor selv reimport-writer-v2-bootstrap.sql i deres transaktion (no-op på en base, der allerede er v2), så
 -- de også kan køre på CI's baser uden v2 (Task 5).
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
--- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base.
+-- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base. Undtagelse: gruppe finalize slutter med to RIGTIGE
+-- transaktioner, der skal afvises ved COMMIT af den udskudte vagt (Ruling 17). Afviser vagten ikke, committes deres
+-- fixtur, testen er rød, og basen skal bygges på ny, før gruppen kan køres igen.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?gruppe}
@@ -278,6 +280,11 @@ BEGIN
     (SELECT format_type(a.atttypid,a.atttypmod)||'|'||a.attnotnull::text FROM pg_attribute a
       WHERE a.attrelid='private.creation_import_batch'::regclass AND a.attname='begin_xid' AND NOT a.attisdropped),
     'xid8|true');
+  PERFORM pg_temp.fejl('kobling (import_finaliseret er boolean NOT NULL, false fra start)',
+    (SELECT format_type(a.atttypid,a.atttypmod)||'|'||a.attnotnull::text FROM pg_attribute a
+      WHERE a.attrelid='private.creation_import_batch'::regclass AND a.attname='import_finaliseret' AND NOT a.attisdropped)
+    ||'|'||(SELECT import_finaliseret::text FROM private.creation_import_batch WHERE batch_id=v_batch),
+    'boolean|true|false');
   -- Den udskudte vagt (Ruling 17): en constraint-trigger AFTER INSERT, DEFERRABLE INITIALLY DEFERRED, slået til.
   PERFORM pg_temp.fejl('kobling (udskudt finalize-vagt)',
     (SELECT string_agg(concat_ws('|',t.tgname,(t.tgconstraint<>0)::text,t.tgdeferrable::text,t.tginitdeferred::text,
@@ -1194,8 +1201,8 @@ ROLLBACK;
 -- =====================================================================================================================
 -- Gruppe finalize (Task 4): private.creation_import_kontroller (regel 1), private.creation_import_afledt_tabel og
 -- public.red_finalize_import_batch (kontrol, nulstilling, red_finalize_reimport, batchens audit-UPDATE, indholds-sha,
--- importstatus). Kræver kontrakt v2. Alt sker i én transaktion, der rulles tilbage, som ejer med redaktørens uid (som
--- gruppe fangst). En afvisningstest lægger den ulovlige skrivning og finalize i samme deltransaktion
+-- importstatus). Kræver kontrakt v2. Testene sker i én transaktion, der rulles tilbage, som ejer med redaktørens uid (som
+-- gruppe fangst); til sidst følger to rigtige transaktioner, hvis COMMIT den udskudte vagt skal afvise (se filens hoved). En afvisningstest lægger den ulovlige skrivning og finalize i samme deltransaktion
 -- (pg_temp.fejlkode_par), så listens række rulles tilbage med den; bagefter er batchen stadig open, og indstillingen
 -- peger stadig på den.
 -- =====================================================================================================================
@@ -1415,6 +1422,9 @@ BEGIN
   PERFORM pg_temp.forvent('udskudt_vagt_finaliseret (kun batch A koblet)',
     (SELECT string_agg(batch_id::text,',') FROM private.creation_import_batch
       WHERE import_id IN (current_setting('l0.impA')::uuid,current_setting('l0.impB')::uuid)),current_setting('l0.batchA'));
+  PERFORM pg_temp.forvent('udskudt_vagt_finaliseret (markøren sat af import-finalize)',
+    (SELECT import_finaliseret::text FROM private.creation_import_batch WHERE batch_id=current_setting('l0.batchA')::uuid),
+    'true');
   PERFORM pg_temp.forvent('udskudt_vagt_finaliseret',
     pg_temp.fejlkode('SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE'),'OK');
   SET CONSTRAINTS private.trg_creation_import_batch_finaliseret DEFERRED;
@@ -1758,6 +1768,66 @@ SELECT (SELECT count(*) FROM private.creation_import WHERE import_key='testslaeg
   SELECT 1/0 AS commit_efterlod_raekker;
 \endif
 \echo OK commit_uden_finalize_afvist
+
+-- commit_gammel_finalize_afvist (Ruling 17, markøren): en koblet batch finaliseret med den GAMLE red_finalize_reimport
+-- (indstillingen tømt først, ellers ville fangsten afvise batchrækkens UPDATE) står som finalized, men uden
+-- import_finaliseret, og COMMIT afvises med IMPORT_BATCH_IKKE_FINALISERET; intet består. Som testen ovenfor: rigtig
+-- transaktion, egen fixtur (kilde -990042), begin, finalize og COMMIT som authenticated.
+-- psql-fejllinjen »ERROR: IMPORT_BATCH_IKKE_FINALISERET« nedenfor er forventet.
+BEGIN;
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+DO $t$
+DECLARE v_cfg jsonb:=jsonb_build_object('run_key_prefix','l0g-a:','schema_version','fixture-v1','extractor_version','fixture-v1',
+    'rendition_key','l0g-a','rendition_kind','ocr_text','rendition_metadata','{}'::jsonb,
+    'observation_extraction_method','fixture','citation_label_template','L0G side {page_from}');
+  v_sha text; v_import uuid; v_auth uuid; v_batch uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+  INSERT INTO public.source(id,titel,udgave,slags) VALUES (-990042,'testslaegt-g udgave 1','fixture','DAA-udgave');
+  v_sha:=private.reimport_canonical_json_sha256(v_cfg);
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  VALUES(-990042,'l0g-profil-a','fixture-v1',v_sha,v_cfg);
+  v_import:=public.red_create_import('testslaegt-g-commit',-990042,
+    jsonb_build_array(jsonb_build_object('profile_id','l0g-profil-a','profile_sha256',v_sha)));
+  v_auth:=public.red_authorize_reimport(repeat('c',64),repeat('d',64),
+    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    -990042,'l0g-profil-a',v_sha,'{"person_creates":0,"source_evidence":0}'::jsonb,'{}'::jsonb,
+    gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  SET LOCAL ROLE authenticated;
+  v_batch:=public.red_begin_import_batch(v_import,v_auth,repeat('c',64),repeat('d',64));
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+  IF public.red_finalize_reimport(v_batch)->>'status' IS DISTINCT FROM 'finalized' THEN
+    RAISE EXCEPTION 'TEST_FAILED: commit_gammel_finalize_afvist — den gamle finalize finaliserede ikke batchen';
+  END IF;
+  RESET ROLE;
+  IF (SELECT import_finaliseret FROM private.creation_import_batch WHERE batch_id=v_batch) THEN
+    RAISE EXCEPTION 'TEST_FAILED: commit_gammel_finalize_afvist — den gamle finalize satte markøren';
+  END IF;
+  SET LOCAL ROLE authenticated;
+END $t$;
+\set ON_ERROR_STOP off
+COMMIT;
+\set ON_ERROR_STOP on
+SELECT :'ERROR'='true' AND :'LAST_ERROR_MESSAGE'='IMPORT_BATCH_IKKE_FINALISERET' AS commit_afvist,
+       :'LAST_ERROR_MESSAGE' AS commit_fejl \gset
+\if :commit_afvist
+\else
+  \echo 'TEST_FAILED: commit_gammel_finalize_afvist — COMMIT gav' :'commit_fejl'
+  SELECT 1/0 AS commit_ikke_afvist;
+\endif
+SELECT (SELECT count(*) FROM private.creation_import WHERE import_key='testslaegt-g-commit')
+     + (SELECT count(*) FROM private.reimport_authorization WHERE source_id=-990042)
+     + (SELECT count(*) FROM private.reimport_batch WHERE source_id=-990042)
+     + (SELECT count(*) FROM public.source WHERE id=-990042) = 0 AS intet_bestaar \gset
+\if :intet_bestaar
+\else
+  \echo 'TEST_FAILED: commit_gammel_finalize_afvist — rækker bestod efter den afviste COMMIT'
+  SELECT 1/0 AS commit_efterlod_raekker;
+\endif
+\echo OK commit_gammel_finalize_afvist
 \endif
 
 -- =====================================================================================================================

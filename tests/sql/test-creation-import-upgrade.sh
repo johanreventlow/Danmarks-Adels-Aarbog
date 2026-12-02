@@ -130,7 +130,8 @@ nye() { a "$1" "SELECT (SELECT count(*) FROM pg_class c WHERE c.relnamespace='pr
   (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
     AND p.proname IN ('red_create_import','red_begin_import_batch','red_finalize_import_batch'))||','||
   (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname LIKE 'creation\_import%')"; }
-# SQL-testgrupperne (rulles selv tilbage) på en opgraderet base.
+# SQL-testgrupperne på en opgraderet base. De rulles selv tilbage; finalize slutter med to rigtige transaktioner, som den
+# udskudte vagt skal afvise ved COMMIT (afviser den ikke, er gruppen rød, og dens fixtur står i basen).
 grupper() { local g out
   for g in enhed katalog fangst finalize; do
     out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v gruppe="$g" -d "$1" -f tests/sql/test-creation-import.sql 2>&1) \
