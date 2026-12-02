@@ -5,6 +5,6 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "test": "vitest run", "typecheck": "tsc --noEmit" },
-  "dependencies": { "@daa/theme": "*", "@protomaps/basemaps": "^5.7.2" },
-  "devDependencies": { "@maplibre/maplibre-gl-style-spec": "^24.8.1", "vitest": "^3.0.0", "typescript": "^5.5.3" }
+  "dependencies": { "@daa/theme": "*", "@maplibre/maplibre-gl-style-spec": "^24.8.1", "@protomaps/basemaps": "^5.7.2" },
+  "devDependencies": { "vitest": "^3.0.0", "typescript": "^5.5.3" }
 }
