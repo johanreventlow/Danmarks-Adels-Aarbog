@@ -169,14 +169,26 @@ udgaver vises én gang.
 
 ## Hvad rammer prod
 
-- **DDL (én navngivet blok sidst i `db-migrations.sql`):** fem nye kolonner på `relation`, `private.laes_periode`,
-  trigger, skip_cols for de nye kolonner, CHECK'er, ny krop af `red_ret_ejerforhold`, engangsberegningen. Ingen nye
-  tabeller eller grants; anon kan læse de nye kolonner via den eksisterende tabel-SELECT.
+- **DDL (én navngivet blok sidst i `db-migrations.sql`, efter 7b L0's `creation-import-l0`):** en vagt
+  (`KORT_PERIODER_DRIFT`), fem nye kolonner på `relation`, `private.laes_periode`, trigger, skip_cols for de nye
+  kolonner, CHECK'er, ny krop af `private.person_purge_undtagelser()` (7b L0's krop + `relation.ejerperiode_type` som
+  kontrolleret værdi), ny krop af `private.creation_import_projektion()` (7b L0's krop + de fem `ejerperiode_*` som
+  `cache`), ny krop af `red_ret_ejerforhold`, engangsberegningen. Ingen nye tabeller eller grants; anon kan læse de nye
+  kolonner via den eksisterende tabel-SELECT. Blokken erstatter tre hele funktioner; vagten afviser den, før noget
+  ændres, hvis en af dem har en anden krop end fd944934's eller blokkens egen.
+- **Efter blokken:** `NOTIFY pgrst, 'reload schema'` (relation har fem nye kolonner; ingen app læser dem før spor 4,
+  men PostgREST's skemacache skal kende dem).
 - **Data:** 503 relationer får fem `ejerperiode_*`; #530's 27 `period_type` røres ikke; ingen tekst, påstand eller konklusion ændres. Web/mobil læser ikke felterne
   endnu, så intet synligt ændrer sig før spor 4.
-- **Rækkefølge:** tjek `origin/main` for parallelle ændringer af `red_ret_ejerforhold` og `version_pk_registry` →
-  generalprøve på prod-kopi (blok + fortryd af et ældre fase 2-sæt uden force + db-verify) → blokken i prod →
-  db-verify → merge.
+- **Rækkefølge:** tjek `origin/main` for parallelle ændringer af `red_ret_ejerforhold`, `person_purge_undtagelser`,
+  `creation_import_projektion` og `version_pk_registry` → mål de tre kroppe i prod (læseadgang):
+  `SELECT p.oid::regprocedure, md5(p.prosrc) FROM pg_proc p WHERE p.oid IN
+  ('private.person_purge_undtagelser()'::regprocedure, 'private.creation_import_projektion()'::regprocedure,
+  'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure)`; de skal være fd944934's
+  (`4a04003a2f90ce15de07709c8971224c`, `268693e2a5a1697d8534ec89bf12f353`, `b2dd62e70b97dc2bad4936b288cecef9`), som
+  blokkens vagt kender; ellers bygges blokken om oven på prods krop → generalprøve på prod-kopi (blok + fortryd af et
+  ældre fase 2-sæt uden force + db-verify) → blokken i prod → `NOTIFY pgrst, 'reload schema'` → db-verify → merge.
 - **7b:** promotion af ejerforhold er dækket af triggeren; 7b-sessionen varsles om, at felterne er afledte og ikke må
-  skrives som kildeudsagn.
+  skrives som kildeudsagn. De fem står som `cache` i `private.creation_import_projektion()` (CLAUDE.md, Faldgruber), så
+  importens kontrol tillader triggerens ændringer, og efterbilledets sha udelader dem.
 - **mobil:** ikke relevant — ingen klientændring.

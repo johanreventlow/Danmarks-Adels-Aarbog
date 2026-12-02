@@ -32,7 +32,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   kildeudsagn bliver overskrevet. `red_ret_ejerforhold` validerer perioden med læseren (omvendt periode afvises; »-†«
   godtages). `period_type` og `ejerperiode_type` er lukkede lister (CHECK `relation_period_type_chk` og
   `relation_ejerperiode_type_chk`, invariant 9), og `relation_ejerperiode_orden` er `relation_periode_orden` på de nye
-  kolonner. `ejerperiode_type` står i sletteinventarets undtagelser som kontrolleret værdi. db-verify-enheden
+  kolonner. `ejerperiode_type` står i sletteinventarets undtagelser som kontrolleret værdi, og de fem står som `cache`
+  i 7b L0's `private.creation_import_projektion()` (afledte felter, som en import må lade triggeren ændre). db-verify-enheden
   `kort-spor3-perioder` kræver, at alle ejerforhold har læsningen, at ingen andre relationer har `ejerperiode_*` sat, og
   at `skip_cols` for `relation` er præcis de fem nye kolonner (aldrig `start_*/end_*/period_type`).
 
