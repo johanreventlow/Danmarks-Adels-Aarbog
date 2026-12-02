@@ -473,3 +473,96 @@ test_that("proposal-claimværdier uden for JSON-safe-heltal afvises før ethvert
     expect_length(calls, 0L)
   }
 })
+
+# --- 7b L0 Task 12: golden for manifester uden import ----------------------------------------------------------------
+# Kaldsekvensen (navn; for writerkald også element_id og payloadens feltnavne) og den autoriserede payload-JSON for hvert
+# testmanifest i denne fil, i begge modes. Konstanten GOLDEN_KALDSEKVENS er optaget med koden FØR importstien (commit
+# »test(extract): golden …«) og må ikke ændres: importstien skal efterlade manifester uden import præcis som før.
+# Ud over filens fire manifester: et manifest uden import med source_evidence + person_create (de to L0-klasser).
+golden_person_manifest <- function() {
+  manifest <- reimport_manifest()
+  manifest$expected_counts <- list(source_evidence = 1L, person_creates = 1L, canonical_delta = 0L)
+  manifest$operations[[2L]] <- list(element_id = "person-create:fixture-2", dependency_class = "person_create",
+    source_record_key = "fixture-2", name = "opdigtet testperson", narrative = list(text = "opdigtet tekst"))
+  manifest
+}
+
+golden_manifester <- function() list(
+  reimport = reimport_manifest(), proposal = proposal_manifest(),
+  revision = revision_manifest(), text_revision = text_revision_manifest(), person = golden_person_manifest())
+
+golden_writere <- c("source_evidence", "person_create", "legacy_migration", "clause_evidence", "clause_revision",
+                    "source_text_revision", "interpretation_proposal")
+
+golden_trace <- function(manifest, mode) {
+  trace <- character()
+  inner <- reimport_gateway(manifest, list(database_identity = "reimport-test:system-1",
+    actor_id = "11111111-1111-4111-8111-111111111111", transaction_read_only = "off", source = manifest$source,
+    locked_payload_count = length(manifest$operations)))$gateway$call
+  gateway <- list(call = function(name, ...) {
+    args <- list(...)
+    trace <<- c(trace, if (name %in% golden_writere)
+      paste(name, args[[2L]], paste(sort(names(args[[3L]])), collapse = ","), sep = "|") else name)
+    if (identical(name, "interpretation_proposal"))
+      return(list(interpretations_written = length(args[[3L]]$claims)))
+    if (identical(name, "source_text_revision"))
+      return(list(clauses_written = length(args[[3L]]$clauses), superseded_keys = args[[3L]]$expected_superseded_keys))
+    inner(name, ...)
+  })
+  result <- execute_reimport(manifest, sha("e"), mode, gateway,
+    if (identical(mode, "apply")) list(id = "22222222-2222-4222-8222-222222222222"))
+  c(trace, paste0("status=", result$status))
+}
+
+golden_optag <- function() {
+  out <- list()
+  for (navn in names(golden_manifester())) {
+    manifest <- golden_manifester()[[navn]]
+    out[[navn]] <- list(dry_run = golden_trace(manifest, "dry-run"), apply = golden_trace(manifest, "apply"),
+      authorized_json = as.character(reimport_authorized_payloads_json(manifest)))
+  }
+  out
+}
+
+# Optaget med dput(golden_optag()) på koden før importstien (HEAD c1a30d94); ikke håndskrevet.
+GOLDEN_KALDSEKVENS <- list(reimport = list(dry_run = c("connect", "begin", "advisory_lock",
+"preflight", "authorize", "preflight_authorization", "begin_batch",
+"batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+"finalize", "rollback", "status=finalized"), apply = c("connect",
+"begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+"begin_batch", "batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+"finalize", "commit", "status=finalized"), authorized_json = "{\"source-evidence:fixture-1\":{\"source_record_key\":\"fixture-1\",\"payload_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}"),
+    proposal = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "interpretation_proposal|interpretation-proposal:fixture-1|claims,model_version,prompt_version,runner_manifest_sha256,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "interpretation_proposal|interpretation-proposal:fixture-1|claims,model_version,prompt_version,runner_manifest_sha256,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"interpretation-proposal:fixture-1\":{\"source_record_key\":\"fixture-1\",\"runner_manifest_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"model_version\":\"test-model\",\"prompt_version\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"claims\":[{\"claim_id\":\"c1\"},{\"claim_id\":\"c2\"}]}}"),
+    revision = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "clause_revision|clause-revision:fixture-1|replaces_clause_set_seq,replaces_clause_set_sha256,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "clause_revision|clause-revision:fixture-1|replaces_clause_set_seq,replaces_clause_set_sha256,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"clause-revision:fixture-1\":{\"source_record_key\":\"fixture-1\",\"replaces_clause_set_seq\":1,\"replaces_clause_set_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}"),
+    text_revision = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "source_text_revision|source-text-revision:fixture-1|clauses,expected_binding_loss,expected_superseded_keys,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "source_text_revision|source-text-revision:fixture-1|clauses,expected_binding_loss,expected_superseded_keys,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"source-text-revision:fixture-1\":{\"source_record_key\":\"fixture-1\",\"clauses\":[{\"ordinal\":1},{\"ordinal\":2}],\"expected_superseded_keys\":[\"0b000000-0000-4000-8000-000000000001\"],\"expected_binding_loss\":[{\"promotion_id\":\"2c000000-0000-4000-8000-000000000001\",\"target_type\":\"assertion\"}]}}"),
+    person = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+    "person_create|person-create:fixture-2|name,narrative,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+    "person_create|person-create:fixture-2|name,narrative,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"source-evidence:fixture-1\":{\"source_record_key\":\"fixture-1\",\"payload_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"person-create:fixture-2\":{\"source_record_key\":\"fixture-2\",\"name\":\"opdigtet testperson\",\"narrative\":{\"text\":\"opdigtet tekst\"}}}"))
+
+test_that("golden: manifester uden import giver uændret kaldsekvens", {
+  expect_identical(golden_optag(), GOLDEN_KALDSEKVENS)
+})
