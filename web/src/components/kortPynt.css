@@ -1,0 +1,12 @@
+/* Kortpynt (kartouche, kompasrose, målestok) i 1700-tals-stil. Importeres af GeoMap, så filen ligger i lazy-chunken. */
+.kartouche { position: absolute; left: 14px; top: 14px; z-index: 3; background: #f8f3e6; border: 1.5px solid #221f1a; padding: 3px; pointer-events: none; }
+.k-indre { border: 0.6px solid #3d382f; padding: 7px 18px 8px; text-align: center; font-family: 'Cormorant Garamond', serif; }
+.k-titel { font-size: 23px; font-weight: 600; font-style: italic; line-height: 1.1; margin: 2px 0; }
+.k-lille { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #3d382f; }
+.kompas { position: absolute; left: 16px; bottom: 34px; z-index: 3; pointer-events: none; opacity: 0.9; }
+/* Kildeangivelsen (OSM-licens) forbliver synlig, men i kortets papir og blæk i stedet for en hvid boks (PE 2/12). */
+.maplibregl-ctrl.maplibregl-ctrl-attrib { background: rgba(248, 243, 230, 0.82); color: #3d382f; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 11.5px; line-height: 1.4; padding: 0 6px; }
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact { min-height: 18px; padding: 1px 24px 1px 6px; }
+.maplibregl-ctrl-attrib a { color: #3d382f; }
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button { background-color: transparent; width: 18px; height: 18px; }
+.maplibregl-ctrl-scale { background: transparent; border: 1.2px solid #221f1a; border-top: none; color: #221f1a; font-family: 'Cormorant Garamond', serif; font-size: 12px; font-style: italic; }

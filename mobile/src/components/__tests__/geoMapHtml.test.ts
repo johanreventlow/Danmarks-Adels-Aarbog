@@ -1,0 +1,129 @@
+import { geoMapHtml, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
+import type { GeoPoint } from '../../data/types';
+
+const punkt = (navn: string): GeoPoint =>
+  ({ id: 'p1', navn, lat: 55.5, lon: 10.5 }) as unknown as GeoPoint;
+
+describe('skalAabnesEksternt', () => {
+  it('lader den første indlæsning være (about:blank, data:, kortets egen origin)', () => {
+    expect(skalAabnesEksternt('about:blank')).toBe(false);
+    expect(skalAabnesEksternt('data:text/html,x')).toBe(false);
+    expect(skalAabnesEksternt(KORT_ORIGIN + '/')).toBe(false);
+  });
+  it('sender kildeangivelsens http(s)-links ud af kortet', () => {
+    expect(skalAabnesEksternt('https://www.openstreetmap.org/copyright')).toBe(true);
+    expect(skalAabnesEksternt('http://protomaps.com')).toBe(true);
+  });
+  it('lader et domæne, der blot starter som kortets origin, gå ud', () => {
+    expect(skalAabnesEksternt(KORT_ORIGIN + '.evil.example/')).toBe(true);
+  });
+});
+
+describe('geoMapHtml', () => {
+  it('bruger ikke demotiles', () => {
+    expect(geoMapHtml([punkt('A')], 'explorer')).not.toContain('demotiles.maplibre.org');
+  });
+
+  it('har ingen rå Colors.-referencer i den indlejrede JS (punktfejlen)', () => {
+    expect(geoMapHtml([punkt('A')], 'explorer', 'k')).not.toMatch(/Colors\./);
+  });
+
+  it('med nøgle: Protomaps-kilde og glyph-URL', () => {
+    const html = geoMapHtml([punkt('A')], 'explorer', 'k');
+    expect(html).toContain('api.protomaps.com/tiles/v4.json?key=k');
+    expect(html).toContain(KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf');
+  });
+
+  it('mini: kompakt attribution, ikke slået fra', () => {
+    const html = geoMapHtml([punkt('A')], 'mini', 'k');
+    expect(html).toContain('attributionControl:{compact:true}');
+    expect(html).not.toContain('attributionControl: false');
+  });
+
+  it('explorer: kildeangivelsen er ikke kompakt (klapper ikke sammen)', () => {
+    const html = geoMapHtml([punkt('A')], 'explorer', 'k');
+    expect(html).toContain('attributionControl:{compact:false}');
+  });
+
+  it('klyngetallet bruger DAA-skriften', () => {
+    expect(geoMapHtml([punkt('A')], 'explorer', 'k')).toContain('eb_garamond_regular');
+  });
+
+  it('escaper </script> i punkter og stil', () => {
+    const html = geoMapHtml([punkt('</script><script>x')], 'explorer', 'k</script><script>y');
+    expect(html).not.toContain('</script><script>x');
+    expect(html).not.toContain('</script><script>y');
+  });
+
+  describe('det indlejrede script køres mod en maplibre-stub', () => {
+    type Lag = { id: string; layout?: Record<string, unknown> };
+    function koer(mode: 'mini' | 'explorer', noegle: string | undefined) {
+      const html = geoMapHtml([punkt('A')], mode, noegle);
+      const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+        .filter((m) => !/src=/.test(m[0]))
+        .map((m) => m[1]);
+      expect(scripts).toHaveLength(1);
+      const lag: Lag[] = [];
+      const kilder: string[] = [];
+      const kontroller: unknown[] = [];
+      const handlers: Record<string, () => void> = {};
+      let fitBoundsKald = 0;
+      let fitBoundsMaxZoom: unknown;
+      const deaktiverbar = { disable: () => {} };
+      class StubMap {
+        scrollZoom = deaktiverbar;
+        dragPan = deaktiverbar;
+        dragRotate = deaktiverbar;
+        doubleClickZoom = deaktiverbar;
+        touchZoomRotate = deaktiverbar;
+        constructor(public opts: unknown) {}
+        on(ev: string, a: unknown, b?: unknown) {
+          if (typeof a === 'function') handlers[ev] = a as () => void;
+          else void b;
+        }
+        addSource(id: string) { kilder.push(id); }
+        addLayer(l: Lag) { lag.push(l); }
+        addControl(c: unknown) { kontroller.push(c); }
+        fitBounds(_b: unknown, o: { maxZoom?: number }) { fitBoundsKald += 1; fitBoundsMaxZoom = o.maxZoom; }
+        hasImage() { return false; }
+        addImage() {}
+        getSource() { return {}; }
+        easeTo() {}
+      }
+      const maplibregl = {
+        Map: StubMap,
+        NavigationControl: class {},
+        AttributionControl: class {},
+      };
+      class StubImage { onload?: () => void; onerror?: () => void; src = ''; }
+      const win = { ReactNativeWebView: { postMessage: () => {} } };
+      const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
+      expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
+      expect(() => handlers.load()).not.toThrow();
+      return { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom };
+    }
+
+    it.each([
+      ['mini', undefined],
+      ['mini', 'k'],
+      ['explorer', undefined],
+      ['explorer', 'k'],
+    ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer punktlagene', (mode, noegle) => {
+      const { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom } = koer(mode, noegle);
+      expect(fitBoundsMaxZoom).toBe(mode === 'mini' ? 10.5 : 15);
+      expect(kilder).toEqual(['geo-points']);
+      expect(lag.map((l) => l.id)).toEqual(['clusters', 'cluster-count', 'unclustered-point']);
+      expect(lag[1].layout?.['text-font']).toEqual(['eb_garamond_regular']);
+      expect(lag[1].layout?.['text-size']).toBe(11);
+      expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
+      expect(fitBoundsKald).toBe(1);
+    });
+  });
+
+  it('indlæser træmønstret ved styleimagemissing', () => {
+    const html = geoMapHtml([punkt('A')], 'explorer', 'k');
+    expect(html).toContain('styleimagemissing');
+    expect(html).toContain('traer');
+    expect(html).toContain('hasImage');
+  });
+});
