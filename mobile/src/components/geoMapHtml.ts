@@ -2,7 +2,7 @@
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
 import { boundsOf } from '@daa/core';
-import { daaKortStil, protomapsKilde, TRAE_MOENSTER, KORT_SKRIFTER } from '@daa/map-style';
+import { daaKortStil, protomapsKilde, TRAE_MOENSTER, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
 
@@ -43,7 +43,11 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>
 <link href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous" rel="stylesheet" />
-<style>html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.surfaceGround}}</style>
+<style>html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.surfaceGround}}
+.maplibregl-ctrl.maplibregl-ctrl-attrib{background:rgba(248,243,230,0.82);color:#3d382f;font-family:Georgia,serif;font-size:11px;line-height:1.4;padding:0 6px}
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact{min-height:18px;padding:1px 24px 1px 6px}
+.maplibregl-ctrl-attrib a{color:#3d382f}
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button{background-color:transparent;width:18px;height:18px}</style>
 </head><body><div id="map"></div><script>
   const POINTS = ${indlejr(points)};
   const STYLE = ${indlejr(style)};
@@ -94,7 +98,7 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
       const raw = e.features[0]?.properties?.pointJson;
       if (raw && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(raw);
     });
-    ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${mode === 'mini' ? 12 : 15}, duration: 0 });` : ''}
+    ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${mode === 'mini' ? MINI_MAX_ZOOM : 15}, duration: 0 });` : ''}
   });
   ${mode === 'mini' ? 'map.scrollZoom.disable(); map.dragPan.disable(); map.dragRotate.disable(); map.doubleClickZoom.disable(); map.touchZoomRotate.disable();' : ''}
 </script></body></html>`;

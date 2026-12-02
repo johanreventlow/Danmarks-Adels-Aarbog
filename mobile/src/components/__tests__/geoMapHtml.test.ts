@@ -68,6 +68,7 @@ describe('geoMapHtml', () => {
       const kontroller: unknown[] = [];
       const handlers: Record<string, () => void> = {};
       let fitBoundsKald = 0;
+      let fitBoundsMaxZoom: unknown;
       const deaktiverbar = { disable: () => {} };
       class StubMap {
         scrollZoom = deaktiverbar;
@@ -83,7 +84,7 @@ describe('geoMapHtml', () => {
         addSource(id: string) { kilder.push(id); }
         addLayer(l: Lag) { lag.push(l); }
         addControl(c: unknown) { kontroller.push(c); }
-        fitBounds() { fitBoundsKald += 1; }
+        fitBounds(_b: unknown, o: { maxZoom?: number }) { fitBoundsKald += 1; fitBoundsMaxZoom = o.maxZoom; }
         hasImage() { return false; }
         addImage() {}
         getSource() { return {}; }
@@ -99,7 +100,7 @@ describe('geoMapHtml', () => {
       const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
       expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
       expect(() => handlers.load()).not.toThrow();
-      return { lag, kilder, kontroller, fitBoundsKald };
+      return { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom };
     }
 
     it.each([
@@ -108,7 +109,8 @@ describe('geoMapHtml', () => {
       ['explorer', undefined],
       ['explorer', 'k'],
     ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer punktlagene', (mode, noegle) => {
-      const { lag, kilder, kontroller, fitBoundsKald } = koer(mode, noegle);
+      const { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom } = koer(mode, noegle);
+      expect(fitBoundsMaxZoom).toBe(mode === 'mini' ? 10.5 : 15);
       expect(kilder).toEqual(['geo-points']);
       expect(lag.map((l) => l.id)).toEqual(['clusters', 'cluster-count', 'unclustered-point']);
       expect(lag[1].layout?.['text-font']).toEqual(['eb_garamond_regular']);

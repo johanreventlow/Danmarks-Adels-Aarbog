@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import type { FillLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { FillLayerSpecification, LineLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { daaKortStil, protomapsKilde, KORT_SKRIFTER, TRAE_MOENSTER, PAPIR } from '../index';
 
 const stil = daaKortStil({ kilde: protomapsKilde('k'), glyphs: 'https://x/kortfiler/glyphs-v1/{fontstack}/{range}.pbf' });
@@ -55,8 +55,18 @@ describe('daaKortStil', () => {
     vl.forEach((i) => expect(ids.indexOf(i)).toBeLessThan(ids.indexOf('earth')));
   });
   it('søomrids kun om søer', () => expect(JSON.stringify(lag('kyst_soe').filter)).toMatch(/lake.*reservoir.*pond/));
-  it('skov som mønster fra zoom 7; byflade fra zoom 10', () => {
-    expect(lag('skov_traer').minzoom).toBe(7);
+  it('veje er tynde streger: ingen kantlinjer, og højst 3,5 px selv på gadeniveau', () => {
+    expect(ids.some((i) => /^roads_.*casing/.test(i))).toBe(false);
+    const veje = stil.layers.filter((l) => /^roads_(bridges_)?(highway|major|minor|link|rail)$/.test(l.id));
+    expect(veje.length).toBeGreaterThanOrEqual(5);
+    for (const l of veje) {
+      const w = (l as LineLayerSpecification).paint?.['line-width'] as unknown[];
+      const tal = w.slice(3).filter((_, i) => i % 2 === 1) as number[];
+      expect(Math.max(...tal)).toBeLessThanOrEqual(3.5);
+    }
+  });
+  it('skov som mønster fra zoom 8; byflade fra zoom 10', () => {
+    expect(lag('skov_traer').minzoom).toBe(8);
     expect(lag('skov_traer').paint?.['fill-pattern']).toBe(TRAE_MOENSTER.navn);
     expect(lag('byflade').minzoom).toBe(10);
   });

@@ -6,7 +6,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'react';
 import { boundsOf } from '@daa/core';
-import { KORT_SKRIFTER } from '@daa/map-style';
+import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
@@ -126,7 +126,8 @@ export function GeoMap({
       if (bounds) {
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
-          { padding: mode === 'mini' ? 24 : 60, maxZoom: mode === 'mini' ? 12 : 15, duration: 0 },
+          // Minikortet stopper ved byniveau, så kobberstikket ses med omegn frem for gader (PE 2/12).
+          { padding: mode === 'mini' ? 24 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
         );
       }
     };

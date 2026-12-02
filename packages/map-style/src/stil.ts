@@ -16,6 +16,16 @@ const linje = (id: string, kildelag: string, paint: Record<string, unknown>, fil
 
 const TILLADTE = new Set<string>(Object.values(KORT_SKRIFTER).flat());
 
+// Vejbredder i px pr. zoom (broer bruger samme klasse). Smalle streger, også på gadeniveau.
+const bredde = (...stop: number[]) => ['interpolate', ['exponential', 1.6], ['zoom'], ...stop];
+const VEJBREDDE: Record<string, unknown[]> = {
+  roads_highway: bredde(3, 0, 6, 0.9, 12, 1.4, 15, 2.2, 18, 3.5),
+  roads_major: bredde(6, 0, 12, 1.1, 15, 1.8, 18, 2.8),
+  roads_minor: bredde(11, 0, 12.5, 0.4, 15, 0.9, 18, 1.6),
+  roads_link: bredde(13, 0, 13.5, 0.5, 18, 1.4),
+  roads_rail: bredde(3, 0, 6, 0.15, 18, 2),
+};
+
 // Basemaps hardkoder »Noto Sans Devanagari Regular v1« i format-sektionernes text-font (et
 // case-udtryk med literal-arrays). Alle skriftnavne, der ikke er DAA-skrifter, bliver den
 // almindelige DAA-skrift; alt andet i udtrykket (også andre `text-font`-ord) rører vi ikke.
@@ -68,6 +78,14 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
   // Moderne kommune-/regionsgrænser tegnes ikke.
   L = L.filter((l) => l.id !== 'boundaries');
 
+  // Veje som tynde streger, som på gamle kort: kantlinjerne (casing) gør dem til brede bånd tæt på, så de
+  // fjernes, og bredden lægges fast pr. vejklasse (PE 2/12 efter preview: »brede beige bånd« på gadeniveau).
+  L = L.filter((l) => !/^roads_.*casing/.test(l.id));
+  L = L.map((l) => {
+    const bredde = VEJBREDDE[l.id.replace(/^roads_bridges_/, 'roads_')];
+    return bredde && l.type === 'line' ? ({ ...l, paint: { ...l.paint, 'line-width': bredde } } as LayerSpecification) : l;
+  });
+
   // Byer som en svagt mørkere, blækindrammet flade fra zoom 10.
   const pi = L.findIndex((l) => l.id === 'landuse_park');
   L.splice(pi, 0, {
@@ -104,7 +122,7 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
     {
       id: 'skov_traer',
       type: 'fill',
-      minzoom: 7,
+      minzoom: 8,
       source: KILDE,
       'source-layer': 'landuse',
       filter: ['in', ['get', 'kind'], ['literal', ['forest', 'wood']]],
