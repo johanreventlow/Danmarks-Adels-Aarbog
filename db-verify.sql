@@ -14660,7 +14660,9 @@ END $verify_creation_import_l0$;
 -- (3) version_pk_registry for relation har præcis de fem ejerperiode_*-kolonner som skip_cols; står start_*/end_*/
 -- period_type der, er de redaktionelle felter uversionerede (#530's period_type). (4) CHECK'erne relation_period_type_chk,
 -- relation_ejerperiode_type_chk og relation_ejerperiode_orden findes med præcis deres definition og er validerede.
--- (5) red_ret_ejerforhold validerer med læseren. (6) Data: på ALLE ejerforhold (objekt_type 'estate', rolle
+-- (5) red_ret_ejerforhold validerer med læseren. (5b) relation.ejerperiode_type står i
+-- private.person_purge_undtagelser(), og de fem står som cache (og kun dér) i private.creation_import_projektion()
+-- (7b L0). (6) Data: på ALLE ejerforhold (objekt_type 'estate', rolle
 -- ejer/medejer/panthaver/forpagter/lejer, uanset subjekt) er ejerperiode_* læsningen af periode_raw. (7) Data: på alle
 -- ANDRE relationer er ejerperiode_* NULL. Kun læsning.
 DO $verify_kort_spor3_perioder$
@@ -14736,6 +14738,18 @@ BEGIN
   IF f_ret IS NULL OR position('private.laes_periode(v_per)' IN (SELECT p.prosrc FROM pg_proc p WHERE p.oid = f_ret)) = 0 THEN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — red_ret_ejerforhold validerer ikke perioden med private.laes_periode';
   END IF;
+  -- (5b) sletteinventarets undtagelser og importens projektioner (7b L0): fanger, at en senere blok overskriver
+  -- funktionerne uden blokkens linjer.
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_undtagelser() u
+                  WHERE u.tabel = 'relation' AND u.kolonne = 'ejerperiode_type') THEN
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — relation.ejerperiode_type står ikke i private.person_purge_undtagelser()';
+  END IF;
+  IF (SELECT string_agg(p.kolonne || ':' || p.art, ',' ORDER BY p.kolonne)
+        FROM private.creation_import_projektion() p
+       WHERE p.tabel = 'relation' AND p.kolonne LIKE 'ejerperiode\_%')
+     IS DISTINCT FROM 'ejerperiode_end_max:cache,ejerperiode_end_min:cache,ejerperiode_start_max:cache,ejerperiode_start_min:cache,ejerperiode_type:cache' THEN
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — private.creation_import_projektion() har ikke præcis de fem relation.ejerperiode_* som cache';
+  END IF;
   -- (6) data på ejerforhold
   SELECT count(*), min(r.id) INTO v_n, v_id
     FROM public.relation r CROSS JOIN LATERAL private.laes_periode(r.periode_raw) l
@@ -14754,6 +14768,6 @@ BEGIN
   IF v_n > 0 THEN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % relationer uden for ejerforhold har ejerperiode_* sat (fx relation %)', v_n, v_id;
   END IF;
-  RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; de fem ejerperiode_*-kolonner; trg_relation_periode aktiv; skip_cols for relation er præcis ejerperiode_*; tre CHECK''er; red_ret_ejerforhold bruger læseren; alle ejerforhold har læsningen af periode_raw; ingen andre relationer har ejerperiode_* sat';
+  RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; de fem ejerperiode_*-kolonner; trg_relation_periode aktiv; skip_cols for relation er præcis ejerperiode_*; tre CHECK''er; red_ret_ejerforhold bruger læseren; ejerperiode_type i sletteinventarets undtagelser og de fem som cache i importens projektioner; alle ejerforhold har læsningen af periode_raw; ingen andre relationer har ejerperiode_* sat';
 END $verify_kort_spor3_perioder$;
 -- END-VERIFY kort-spor3-perioder

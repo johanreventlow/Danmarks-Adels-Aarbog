@@ -27301,7 +27301,8 @@ GRANT EXECUTE ON FUNCTION public.red_create_import(text,bigint,jsonb) TO authent
 --   creation_import_projektion()   de navngivne mutable projektioner (spec §6.2 regel 1): art egen = felter, importens
 --                                  writere ændrer på egne rækker; art cache = afledte felter, som triggerne må ændre også
 --                                  på fremmede rækker (invariant 4): person.visning_* (samme liste som
---                                  version_pk_registry.skip_cols) og slægtsnavnskarantænens upsert-kolonner.
+--                                  version_pk_registry.skip_cols), slægtsnavnskarantænens upsert-kolonner og
+--                                  relation.ejerperiode_* (kort spor 3; trg_relation_periode).
 --   creation_import_polymorf()     polymorfe (type, id)-par, som fremmednøgler ikke vagter (Fable fund 6).
 --   creation_import_katalog_vagt() de rækker, der bryder katalogreglerne; tom = grøn. Den genbruges uændret af
 --                                  verify-enheden (Task 6) og testgruppen katalog.
@@ -27423,7 +27424,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION private.creation_import_projektion()
 RETURNS TABLE(tabel text, kolonne text, art text)
-LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $creation_import_projektion$
   SELECT * FROM (VALUES
     -- egen: person.staged/levende/privat (ægtefællewriteren) og koen (S7).
     ('person', 'staged', 'egen'),
@@ -27455,9 +27456,16 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     -- cache: slægtsnavnskarantænen, som regen_person_visning upserter (ON CONFLICT (person_id) DO UPDATE SET n_distinct,
     -- noteret_at), også for fremmede personer.
     ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
-    ('slaegtsnavn_karantaene', 'noteret_at', 'cache')
+    ('slaegtsnavn_karantaene', 'noteret_at', 'cache'),
+    -- cache: ejerperioden (kort spor 3, invariant 4) = version_pk_registry.skip_cols for relation; trg_relation_periode
+    -- skriver dem ved hver skrivning af relationen, også på fremmede rækker.
+    ('relation', 'ejerperiode_start_min', 'cache'),
+    ('relation', 'ejerperiode_start_max', 'cache'),
+    ('relation', 'ejerperiode_end_min', 'cache'),
+    ('relation', 'ejerperiode_end_max', 'cache'),
+    ('relation', 'ejerperiode_type', 'cache')
   ) v(tabel, kolonne, art)
-$$;
+$creation_import_projektion$;
 
 CREATE OR REPLACE FUNCTION private.creation_import_polymorf()
 RETURNS TABLE(tabel text, type_kolonne text, id_kolonne text)
