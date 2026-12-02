@@ -2,6 +2,30 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: ejerforholdenes start_*/end_*/period_type er en afledt projektion af periode_raw (kort spor 3, 2026-12-02)
+
+> Projektejeren valgte »afledt felt« efter Opus-review af delspec'en 2026-12-02. Spec:
+> `docs/superpowers/specs/2026-12-02-kort-spor3-perioder-design.md` (§B-D). Blok `kort-spor3-perioder`.
+
+- **Hvad:** på et ejerforhold (relation med `objekt_type = 'estate'` og rollen ejer, medejer, panthaver, forpagter eller
+  lejer; uanset subjekt) er `start_min`, `start_max`, `end_min`, `end_max` og `period_type` altid
+  `private.laes_periode(periode_raw)`. Triggeren `trg_relation_periode` sætter dem ved enhver INSERT og UPDATE og
+  overskriver eksplicit skrevne værdier; går en række fra ejerforhold til noget andet, nulstilles de. Andre relationer
+  røres ikke. Teksten forbliver det eneste, der skrives og journalføres.
+- **Hvorfor ikke på påstanden:** `assertion` har kun ét datointerval og kan ikke bære både start og slut, og den valgte
+  påstands `date_raw` er lig `periode_raw` på alle ejerforhold. Felterne er derfor en projektion af teksten som
+  `person.visning_*` (invariant 4), ikke et nyt kildeudsagn: ingen ny `grund`, ingen undtagelse fra invariant 1 og ingen
+  journalrække i `paastand_korrektion`. Påstande og konklusioner røres ikke.
+- **Fortryd uberørt:** de fem felter er `skip_cols` for `relation` i `version_pk_registry`. `log_change` logger dem ikke,
+  fortryd sammenligner uden dem, og en ren genberegning logges ikke. Ældre ændringssæt (hvis snapshots bærer felterne
+  som NULL) fortrydes fortsat uden `force`; triggeren genberegner felterne fra den genskabte tekst. Engangsberegningen i
+  blokken er `UPDATE … SET periode_raw = periode_raw` på alle ejerforhold uden ændringssæt.
+- **Afvigelse fra det overordnede kortdesign:** det sagde »journalført i ændringssæt«. Det journalførte er teksten.
+- **Konsekvens for writere:** ingen writer skal huske felterne (heller ikke 7b's promotion); et felt skrevet som
+  kildeudsagn bliver overskrevet. `red_ret_ejerforhold` validerer perioden med læseren (omvendt periode afvises; »-†«
+  godtages). `period_type` er en lukket liste (CHECK `relation_period_type_chk`, invariant 9). db-verify-enheden
+  `kort-spor3-perioder` kræver, at alle ejerforhold har læsningen.
+
 ## BESLUTTET: kortets grundkort er Protomaps' hostede tjeneste i POC'en (2026-12-02)
 
 > Spor 1 af kortvisningen. Design: `docs/superpowers/specs/2026-12-02-kortvisning-design.md`, plan:
