@@ -10,9 +10,11 @@
 --     TOTAL|<sha256>
 --   hvor sha256 tages af linjerne (uden TOTAL) samlet med ét linjeskift (U+000A) imellem og intet efter den sidste,
 --   kodet som UTF-8 (»ÆNDRET« er ikke ASCII), hex med små bogstaver. Ingen linjer → sha256 af den tomme streng.
---   Til sidst opsummeringen »INDHOLDSHASH: …« og »INDHOLDSHASH_OK: …«. Med -v vis=1 skrives desuden før listen én linje
+--   Rækkefølgen er: [RAEKKE-linjer], listens linjer, opsummeringen »INDHOLDSHASH: …«, »INDHOLDSHASH_OK: …« og til
+--   sidst TOTAL-linjen (briefen: »til sidst TOTAL«). Med -v vis=1 skrives først én linje
 --   »RAEKKE|<tabel>|<nettoeffekt>|<id-fri kanonisk json>« pr. linje (til fejlfinding, når TOTAL afviger).
 --   <tabel> har skrivelistens form: »person« for public, »private.xxx« for private.
+--   Ved et fund (se fejlkoderne nederst) skrives ingen TOTAL, og exit ≠ 0.
 --
 -- Nettoeffekten er samme regel som sammenlign.sql (nettoeffekt.sql), over hele importen (alle batches, inkl. replays).
 -- Nettoeffekt »ingen« (fx kvitteringerne) indgår ikke.
@@ -35,14 +37,29 @@
 -- IntervalStyle postgres, bytea_output hex), så resultatet ikke afhænger af sessionen.
 --
 -- SLETTET: rækken findes ikke længere, så idfri_sha = reimport_canonical_json_sha256('{"_slettet":true}'); linjen siger
--- altså kun »én række i <tabel> (klasse) er slettet«, ikke hvilken. Findes en NY/ÆNDRET-række ikke (slettet uden om
--- listen), bruges '{"_mangler":true}', og den tælles som mangler= i opsummeringen (TOTAL bliver da forskellig).
+-- altså kun »én række i <tabel> (klasse) er slettet«, ikke hvilken.
+-- Findes rækken bag en NY/ÆNDRET-nøgle (uden for audit) ikke, er det en fejl, ikke en lovlig tilstand: rækken er
+-- slettet uden om listen (fx af en anden session efter importen), eller listen nævner en række, der aldrig blev skrevet.
+-- Det er netop en afvigelse, som sammenlign.sql skal fange; hashen må ikke tavst blive ens, så værktøjet giver
+-- INDHOLDSHASH_RAEKKE_MANGLER og ingen TOTAL. Det samme gælder en listerække, hvis tabel ikke kan opløses til en relation
+-- i public/private med primærnøgle (INDHOLDSHASH_TABEL_UKENDT, alle klasser).
 --
--- Kendt grænse (planens designvalg 4): grafstrukturen (hvilket faktum der hænger på hvilken person) sammenlignes ikke
--- af den id-fri hash. FK-, uuid- og polymorfe id-kolonner fjernes, så to imports, der giver samme rækker, men hænger
--- dem på forskellige personer, giver samme TOTAL. L0's bevis dækker kun indhold, ikke tilhørsforhold (L1a's opgave).
--- Tilsvarende indgår SLETTET-rækkers indhold og audit-rækkernes indhold ikke.
--- Fejlkoder: INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT (exit ≠ 0 via SELECT 1/0).
+-- Kendte grænser — videregives til L1a:
+--   1. Grafstrukturen (planens designvalg 4): hvilket faktum der hænger på hvilken person, sammenlignes ikke af den
+--      id-fri hash. FK-, uuid- og polymorfe id-kolonner fjernes, så to imports, der giver samme rækker, men hænger dem
+--      på forskellige personer, giver samme TOTAL. L0's bevis dækker kun indhold, ikke tilhørsforhold.
+--   2. Id-frit indhold INDE I de undtagne kolonner er usynligt for hashen, fordi hele kolonnen fjernes. Konkret i dag:
+--      payloadens name (person_create gemmer det ellers kun i audit-hændelsen reimport_event.payload og i de undtagne
+--      sha'er structural_fingerprint og authorized_payload_sha256; visning_* er cache); placement_basis_sha256,
+--      placement_review_sha256 og placement_decision_sha256 (kun i source_persona_placement_decision.evidence og audit);
+--      profile_sha256 (i extraction_run.manifest og identitetens evidence); og evidensen fra den menneskelige
+--      identitetsafgørelse (fx {"basis":"human_sheet","note":…} i source_persona_identity[_event].evidence). To imports,
+--      der kun adskiller sig i personernes navne, giver derfor i dag samme TOTAL. Navnet bliver først synligt, når L1a
+--      gemmer det som faktum eller påstand (eller undtagelserne erstattes af en uuid-stripper inde i jsonb).
+--   3. SLETTET-rækkers indhold og audit-rækkernes indhold indgår ikke.
+-- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund
+-- »<KODE>: <tabel> <pk> (<detalje>)« efterfulgt af »INDHOLDSHASH_FEJL: <n> fund«: INDHOLDSHASH_TABEL_UKENDT,
+-- INDHOLDSHASH_RAEKKE_MANGLER.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?import_id}
@@ -87,8 +104,15 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),
   ('private.source_record_occurrence', 'structural_fingerprint',
-   'sha256 af elementets payload::text i schema.sql:private.ensure_reimport_source_evidence; person_create-payloaden '
-   'rummer source_record_placement_id (uuid på en række i basen) og source_persona_id'),
+   'sha256 af elementets payload::text i schema.sql:private.ensure_reimport_source_evidence, kaldt fra både '
+   'public.red_apply_reimport_person_create og public.red_apply_reimport_source_evidence. Kolonnen fjernes for alle '
+   'rækker. person_create-payloaden rummer source_record_placement_id (uuid på en række i basen) og source_persona_id, '
+   'så sha''en er id-afledt. source_evidence-payloaden (disposition, source_record_key, source_span, page_evidence, '
+   'verbatim_text, rendition_content_sha256) har ingen uuid, men fjernelsen er tabsfri i dag: felterne står i hashede '
+   'kolonner (occurrence: char_from/to, page_from/to, verbatim_text, occurrence_key; source_record.record_key; '
+   'source_rendition.content_sha256; source_observation, også category → observation_kind), og disposition er tvunget '
+   'til retain_source_only (red_apply_reimport_source_evidence). Payloaden har ingen nøgle-whitelist: en nøgle ud over '
+   'disse ville kun stå i audit og i denne sha og er usynlig for hashen'),
   ('private.source_record_anchor_event', 'evidence',
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''element_id'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),
@@ -143,6 +167,7 @@ UNION ALL
 SELECT u.tabel, u.kolonne, 'undtagelse' FROM ih_undtagelse u;
 
 -- Den aktuelle række med nøglen p_pk som jsonb (som creation_import_after_sha finder den); NULL, hvis den ikke findes.
+-- Kaldes kun for en relation med primærnøgle (ih_noegle.tabel_ok); ellers rejser den.
 CREATE FUNCTION pg_temp.ih_raekke(p_tabel text, p_pk jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
   v_where text; v_j jsonb;
@@ -151,30 +176,62 @@ BEGIN
     INTO v_where
     FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
    WHERE i.indrelid=v_rel AND i.indisprimary;
-  IF v_rel IS NULL OR v_where IS NULL THEN RETURN NULL; END IF;
+  IF v_rel IS NULL OR v_where IS NULL THEN RAISE EXCEPTION 'INDHOLDSHASH_TABEL_UKENDT' USING DETAIL=p_tabel; END IF;
   EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',v_rel,v_where) INTO v_j USING p_pk;
   RETURN v_j;
 END $$;
 
--- Nøglerne med klasse og id-fri række.
+-- Nøglerne med klasse, tabelstatus og aktuel række (kun NY/ÆNDRET i en opløselig tabel).
 CREATE TEMP TABLE ih_noegle ON COMMIT DROP AS
-SELECT l.tabel, l.netto,
-       CASE WHEN l.audit THEN 'audit' ELSE coalesce(k.klasse,'ukendt') END AS klasse,
-       CASE WHEN l.netto IN ('NY','ÆNDRET') THEN pg_temp.ih_raekke(l.tabel,l.pk) END AS raekke
-  FROM ik_liste l LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=l.tabel
- WHERE l.netto<>'ingen';
+SELECT x.*,
+       CASE WHEN x.tabel_ok AND x.netto IN ('NY','ÆNDRET') THEN pg_temp.ih_raekke(x.tabel,x.pk) END AS raekke
+  FROM (SELECT l.tabel, l.pk, l.netto,
+               CASE WHEN l.audit THEN 'audit' ELSE coalesce(k.klasse,'ukendt') END AS klasse,
+               CASE WHEN r.relid IS NULL THEN 'relationen findes ikke i public/private'
+                    WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid=r.relid AND i.indisprimary)
+                      THEN 'relationen har ingen primærnøgle' END AS tabel_fejl,
+               r.relid IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid=r.relid AND i.indisprimary) AS tabel_ok
+          FROM ik_liste l
+          LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=l.tabel
+          LEFT JOIN ih_rel r ON r.tabel=l.tabel
+         WHERE l.netto<>'ingen') x;
+
+-- Fund: en listerække, hvis tabel ikke kan opløses (alle klasser), og en NY/ÆNDRET-nøgle uden for audit, hvis række
+-- ikke findes. Begge giver exit ≠ 0 og ingen TOTAL.
+CREATE TEMP TABLE ih_fund ON COMMIT DROP AS
+SELECT 'INDHOLDSHASH_TABEL_UKENDT'::text AS kode, n.tabel, n.pk, n.tabel_fejl AS detalje
+  FROM ih_noegle n WHERE NOT n.tabel_ok
+UNION ALL
+SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', n.tabel, n.pk,
+       format('nettoeffekt %s, men rækken findes ikke (slettet uden om listen?)', n.netto)
+  FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL;
+
 CREATE TEMP TABLE ih_linje ON COMMIT DROP AS
-SELECT n.tabel, n.klasse, n.netto, j.idfri,
-       n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL AS mangler,
-       private.reimport_canonical_json_sha256(j.idfri) AS idfri_sha
+SELECT n.tabel, n.klasse, n.netto, j.idfri, private.reimport_canonical_json_sha256(j.idfri) AS idfri_sha
   FROM ih_noegle n
  CROSS JOIN LATERAL (SELECT CASE WHEN n.netto='SLETTET' THEN '{"_slettet":true}'::jsonb
-                                 WHEN n.raekke IS NULL THEN '{"_mangler":true}'::jsonb
                                  ELSE n.raekke - coalesce((SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f
                                                             WHERE f.tabel=n.tabel),'{}'::text[]) END AS idfri) j
- WHERE n.klasse<>'audit';
+ WHERE n.klasse<>'audit' AND n.tabel_ok AND (n.netto='SLETTET' OR n.raekke IS NOT NULL);
 ALTER TABLE ih_linje ADD COLUMN linje text;
 UPDATE ih_linje SET linje=tabel||'|'||klasse||'|'||netto||'|'||idfri_sha;
+
+SELECT (SELECT count(*) FROM ih_linje) AS n_linjer,
+       (SELECT count(*) FROM ih_linje WHERE netto='NY') AS n_ny,
+       (SELECT count(*) FROM ih_linje WHERE netto='ÆNDRET') AS n_aendret,
+       (SELECT count(*) FROM ih_linje WHERE netto='SLETTET') AS n_slettet,
+       (SELECT count(*) FROM ih_fund WHERE kode='INDHOLDSHASH_RAEKKE_MANGLER') AS n_mangler,
+       (SELECT count(*) FROM ih_fund WHERE kode='INDHOLDSHASH_TABEL_UKENDT') AS n_tabel_ukendt,
+       (SELECT count(*) FROM ih_noegle WHERE klasse='audit') AS n_audit,
+       (SELECT count(*) FROM ik_liste WHERE netto='ingen') AS n_ingen,
+       (SELECT count(*) FROM ih_undtagelse) AS n_undtagelse,
+       (SELECT count(*) FROM ih_fund) AS n_fund,
+       (SELECT count(*)>0 FROM ih_fund) AS har_fund,
+       (SELECT coalesce(string_agg(f.kode||': '||f.tabel||' '||f.pk::text||' ('||f.detalje||')',E'\n'
+                                   ORDER BY f.kode, f.tabel, f.pk::text),'') FROM ih_fund f) AS fund_tekst,
+       (SELECT encode(sha256(convert_to(coalesce(string_agg(linje,E'\n' ORDER BY linje COLLATE "C"),''),'UTF8')),'hex')
+          FROM ih_linje) AS total \gset
 
 \pset tuples_only on
 \pset format unaligned
@@ -183,18 +240,14 @@ SELECT 'RAEKKE|'||tabel||'|'||netto||'|'||private.reimport_canonical_json_text(i
  ORDER BY linje COLLATE "C", private.reimport_canonical_json_text(idfri) COLLATE "C";
 \endif
 SELECT linje FROM ih_linje ORDER BY linje COLLATE "C";
-SELECT 'TOTAL|'||encode(sha256(convert_to(coalesce(string_agg(linje,E'\n' ORDER BY linje COLLATE "C"),''),'UTF8')),'hex')
-  FROM ih_linje;
 \pset tuples_only off
 \pset format aligned
-SELECT (SELECT count(*) FROM ih_linje) AS n_linjer,
-       (SELECT count(*) FROM ih_linje WHERE netto='NY') AS n_ny,
-       (SELECT count(*) FROM ih_linje WHERE netto='ÆNDRET') AS n_aendret,
-       (SELECT count(*) FROM ih_linje WHERE netto='SLETTET') AS n_slettet,
-       (SELECT count(*) FROM ih_linje WHERE mangler) AS n_mangler,
-       (SELECT count(*) FROM ih_noegle WHERE klasse='audit') AS n_audit,
-       (SELECT count(*) FROM ik_liste WHERE netto='ingen') AS n_ingen,
-       (SELECT count(*) FROM ih_undtagelse) AS n_undtagelse \gset
-\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'audit=':n_audit 'ingen=':n_ingen 'undtagelser=':n_undtagelse
+\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'tabel_ukendt=':n_tabel_ukendt 'audit=':n_audit 'ingen=':n_ingen 'undtagelser=':n_undtagelse 'fund=':n_fund
+\if :har_fund
+  \echo :fund_tekst
+  \echo 'INDHOLDSHASH_FEJL: ':n_fund 'fund (ingen TOTAL)'
+  SELECT 1/0 AS indholdshash_fejlede;
+\endif
 ROLLBACK;
 \echo 'INDHOLDSHASH_OK: import=':import_id
+\echo 'TOTAL|':total

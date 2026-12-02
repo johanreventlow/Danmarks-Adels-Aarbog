@@ -37,9 +37,14 @@
 #                                    nettoeffekt; importens bigint-nøgler i _ha og _hb er disjunkte (mindst én).
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
-#                                    linje (person) afviger. Derefter tre opdigtede listerækker (UPDATE på en
-#                                    eksisterende række, DELETE og INSERT på nøgler, der ikke findes) → én ÆNDRET-linje,
-#                                    én SLETTET-linje med sha af {"_slettet":true} og en NY-linje med {"_mangler":true}.
+#                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
+#                                    eksisterende række, DELETE på en nøgle, der ikke findes) → én ÆNDRET-linje og én
+#                                    SLETTET-linje med sha af {"_slettet":true}.
+#   manglende_raekke_fejler          (Task 9, fix-runde 1) på _hc: importens person_external_id for person 2 slettes uden
+#                                    om listen → INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL; en opdigtet
+#                                    listerække i en ukendt tabel → også INDHOLDSHASH_TABEL_UKENDT.
+#   Hver indholdshash-kørsel, der skal være grøn, kræver exit 0, mangler=0, tabel_ukendt=0, fund=0 og TOTAL som sidste
+#   linje.
 # En negativ sammenligning tæller kun, hvis exit ≠ 0 kommer fra værktøjets egen fejl (linjen IMPORT_SAMMENLIGNING_FEJL
 # og »division by zero« fra SELECT 1/0) og den forventede kode med den forventede nøgle står i udskriften.
 set -euo pipefail
@@ -82,12 +87,21 @@ felt() { sed -n "s/^IMPORT_SAMMENLIGNING: .*[ (]$2=\([0-9]*\).*/\1/p" "$1"; }
 # Task 9. frisk <db>: en frisk base (schema.sql + db-rls.sql + committet fixture), ikke en klon af skabelonen.
 frisk() { createdb "$1"; for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$1" -f "$f"; done
   koer "$1" "$D/test-fixture.sql"; }
-# idhash <db> <logfil>: kør indholdshash.sql (exit 0 og OK-linjen kræves) og skriv TOTAL-værdien.
+# idhash <db> <logfil>: kør indholdshash.sql (exit 0, OK-linjen, mangler=0, fund=0 og præcis én TOTAL-linje, som er
+# udskriftens SIDSTE linje, kræves) og skriv TOTAL-værdien.
 idhash() { local rc=0
   env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v import_id="$(imp "$1")" -d "$1" -f "$D/indholdshash.sql" > "$2" 2>&1 || rc=$?
-  [ "$rc" = 0 ] && grep -q '^INDHOLDSHASH_OK: ' "$2" && [ "$(grep -c '^TOTAL|' "$2")" = 1 ] \
-    || { cat "$2" >&2; fail "indholdshash på $1 fejlede (exit $rc)"; }
-  sed -n 's/^TOTAL|\([0-9a-f]\{64\}\)$/\1/p' "$2"; }
+  [ "$rc" = 0 ] && grep -q '^INDHOLDSHASH_OK: ' "$2" && grep -q '^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* fund=0$' "$2" \
+    && [ "$(grep -c '^TOTAL|' "$2")" = 1 ] && tail -n 1 "$2" | grep -q '^TOTAL|[0-9a-f]\{64\}$' \
+    || { cat "$2" >&2; fail "indholdshash på $1 fejlede eller sluttede ikke med TOTAL (exit $rc)"; }
+  tail -n 1 "$2" | sed -n 's/^TOTAL|\([0-9a-f]\{64\}\)$/\1/p'; }
+# idhash_roed <db> <logfil> <kode> <nøgle>: exit ≠ 0 fra værktøjets egen fejl (INDHOLDSHASH_FEJL + division by zero),
+# »<kode>: <nøgle> (« står der, og ingen TOTAL-linje.
+idhash_roed() { local rc=0
+  env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v import_id="$(imp "$1")" -d "$1" -f "$D/indholdshash.sql" > "$2" 2>&1 || rc=$?
+  [ "$rc" != 0 ] && grep -q '^INDHOLDSHASH_FEJL: ' "$2" && grep -q 'division by zero' "$2" && grep -qF "$3: $4 (" "$2" \
+    && ! grep -q '^TOTAL|' "$2" && ! grep -q '^INDHOLDSHASH_OK: ' "$2" \
+    || { cat "$2" >&2; fail "indholdshash på $1: forventede $3 for $4, exit ≠ 0 og ingen TOTAL (exit $rc)"; }; }
 # idlinjer <logfil>: listens linjer »tabel|klasse|nettoeffekt|idfri_sha«, bytevis sorteret.
 idlinjer() { grep -E '^[a-z_.]+\|[a-z]+\|(NY|ÆNDRET|SLETTET)\|[0-9a-f]{64}$' "$1" | LC_ALL=C sort; }
 # bigintnoegler <db>: importens ikke-audit-nøgler på listen, hvis pk kun har tal (bigint-id'er), bytevis sorteret.
@@ -298,26 +312,43 @@ LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hc.linjer" > "$tmp/kun-hc.linjer"
 [ "$(wc -l < "$tmp/kun-ha.linjer" | tr -d ' ')" = 1 ] && [ "$(wc -l < "$tmp/kun-hc.linjer" | tr -d ' ')" = 1 ] \
   && grep -q '^person|slettes|NY|' "$tmp/kun-ha.linjer" && grep -q '^person|slettes|NY|' "$tmp/kun-hc.linjer" \
   || { cat "$tmp/kun-ha.linjer" "$tmp/kun-hc.linjer" >&2; fail "aendring_opdages: forventede præcis én afvigende person-linje"; }
-# Del 2: grenene ÆNDRET, SLETTET og mangler (den syntetiske import giver kun NY). Tre opdigtede listerækker indsat som
-# ejer i importens seneste batch (som opdigt i midlertidig_kun_paa_listen): en UPDATE på fixturens linkperson (rækken
-# findes → ÆNDRET), en DELETE på en nøgle, der ikke findes (→ SLETTET med {"_slettet":true}) og en INSERT på en nøgle,
-# der ikke findes (→ NY med {"_mangler":true}, mangler=1).
+# Del 2: grenene ÆNDRET og SLETTET (den syntetiske import giver kun NY). To opdigtede listerækker indsat som ejer i
+# importens seneste batch (som opdigt i midlertidig_kun_paa_listen): en UPDATE på fixturens linkperson (rækken findes →
+# ÆNDRET) og en DELETE på en nøgle, der ikke findes (→ SLETTET med {"_slettet":true}). Linjeantallet udledes af _hc's.
+n_c=$(wc -l < "$tmp/hc.linjer" | tr -d ' '); n_c_ny=$(grep -c '|NY|' "$tmp/hc.linjer")
 IMPC=$(imp "$HC"); hc_batch=$(a "$HC" "SELECT batch_id FROM private.creation_import_write WHERE import_id='$IMPC' ORDER BY id DESC LIMIT 1")
 link=$(indst "$HC" l0s.link)
-a "$HC" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner)
-  SELECT '$IMPC','$hc_batch','opdigtet',(SELECT max(seq) FROM private.creation_import_write WHERE batch_id='$hc_batch')+v.n,
-         'person',v.pk::jsonb,v.op,v.klasse,v.op='INSERT',CASE WHEN v.op='UPDATE' THEN ARRAY['koen'] END
-    FROM (VALUES (1,'{\"id\":$link}','UPDATE','projektion'),(2,'{\"id\":-990077}','DELETE','slettes'),
-                 (3,'{\"id\":-990078}','INSERT','slettes')) v(n,pk,op,klasse)" >/dev/null
+opdigt_hc() { a "$HC" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner)
+  SELECT '$IMPC','$hc_batch','opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id='$hc_batch'),
+         '$1','$2'::jsonb,'$3','$4','$3'='INSERT',CASE WHEN '$3'='UPDATE' THEN ARRAY['koen'] END" >/dev/null; }
+opdigt_hc person "{\"id\":$link}" UPDATE projektion
+opdigt_hc person '{"id":-990077}' DELETE slettes
 idhash "$HC" "$tmp/hc2.log" >/dev/null
 sha_slettet=$(a "$HC" "SELECT private.reimport_canonical_json_sha256('{\"_slettet\":true}')")
-sha_mangler=$(a "$HC" "SELECT private.reimport_canonical_json_sha256('{\"_mangler\":true}')")
 [ "$(grep -c '|ÆNDRET|' "$tmp/hc2.log")" = 1 ] && grep -q '^person|slettes|ÆNDRET|[0-9a-f]\{64\}$' "$tmp/hc2.log" \
   && [ "$(grep -c '|SLETTET|' "$tmp/hc2.log")" = 1 ] && grep -qxF "person|slettes|SLETTET|$sha_slettet" "$tmp/hc2.log" \
-  && grep -qxF "person|slettes|NY|$sha_mangler" "$tmp/hc2.log" \
-  && grep -q '^INDHOLDSHASH: linjer=50 (NY=48 ÆNDRET=1 SLETTET=1) mangler=1 ' "$tmp/hc2.log" \
-  || { cat "$tmp/hc2.log" >&2; fail "aendring_opdages: grenene ÆNDRET/SLETTET/mangler gav ikke de dokumenterede linjer"; }
-echo "OK aendring_opdages (TOTAL $tot_c ≠ $tot_a; én person-linje afviger; ÆNDRET, SLETTET og mangler som dokumenteret)"
+  && grep -q "^INDHOLDSHASH: linjer=$((n_c+2)) (NY=$n_c_ny ÆNDRET=1 SLETTET=1) mangler=0 " "$tmp/hc2.log" \
+  || { cat "$tmp/hc2.log" >&2; fail "aendring_opdages: grenene ÆNDRET/SLETTET gav ikke de dokumenterede linjer"; }
+echo "OK aendring_opdages (TOTAL $tot_c ≠ $tot_a; én person-linje afviger; ÆNDRET og SLETTET som dokumenteret)"
+
+# ---------- manglende_raekke_fejler (Task 9, fix-runde 1, I3) ----------
+# En NY-nøgle, hvis række er slettet bagefter uden om listen (en anden session sletter importens person_external_id for
+# person 2, uden indstilling), må ikke give en tavs TOTAL: INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL. Derefter
+# også en opdigtet listerække i en tabel, der ikke findes → INDHOLDSHASH_TABEL_UKENDT (begge fund i samme kørsel).
+peid=$(a "$HC" "DELETE FROM public.person_external_id WHERE record_key='testslaegt-s-p2' AND source_id=-990031 RETURNING person_id" | head -1)
+[ -n "$peid" ] || fail "manglende_raekke_fejler: person_external_id for testslaegt-s-p2 fandtes ikke"
+pe_pk=$(a "$HC" "SELECT DISTINCT pk::text FROM private.creation_import_write WHERE import_id='$IMPC' AND tabel='person_external_id'
+  AND pk->>'person_id'='$peid'")
+[ -n "$pe_pk" ] || fail "manglende_raekke_fejler: person_external_id $peid står ikke på listen"
+idhash_roed "$HC" "$tmp/hc3.log" INDHOLDSHASH_RAEKKE_MANGLER "person_external_id $pe_pk"
+grep -q "^INDHOLDSHASH: .* mangler=1 tabel_ukendt=0 .* fund=1$" "$tmp/hc3.log" \
+  || { cat "$tmp/hc3.log" >&2; fail "manglende_raekke_fejler: forventede præcis ét fund (mangler=1)"; }
+opdigt_hc private.findes_ikke '{"id":-990079}' INSERT slettes
+idhash_roed "$HC" "$tmp/hc4.log" INDHOLDSHASH_TABEL_UKENDT 'private.findes_ikke {"id": -990079}'
+grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: person_external_id $pe_pk (" "$tmp/hc4.log" \
+  && grep -q "^INDHOLDSHASH: .* mangler=1 tabel_ukendt=1 .* fund=2$" "$tmp/hc4.log" \
+  || { cat "$tmp/hc4.log" >&2; fail "manglende_raekke_fejler: forventede begge fund (mangler=1, tabel_ukendt=1)"; }
+echo "OK manglende_raekke_fejler (INDHOLDSHASH_RAEKKE_MANGLER og INDHOLDSHASH_TABEL_UKENDT, exit ≠ 0, ingen TOTAL)"
 
 for d in "${BASER[@]}"; do dropdb "$d"; done
 echo IMPORT_SAMMENLIGNING_TEST_OK
