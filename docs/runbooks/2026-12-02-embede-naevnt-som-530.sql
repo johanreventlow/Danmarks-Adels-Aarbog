@@ -53,7 +53,37 @@ CREATE TEMP TABLE embede530_maal (
   periode_raw text NOT NULL
 ) ON COMMIT DROP;
 -- MAAL-START (genereret fra svarfilen; rediger ikke i hånden)
--- data_sha256: (ikke genereret endnu)  svar_sha256: (ikke genereret endnu)
+-- data_sha256: 07a51c36344af307e7acf31cdf63c3929f506304b978fafc4c0cc8c6cd320398  svar_sha256: e7624e410a8919a56b28ec16a2cbf735e8537553683329661a6a954e05f2e88b
+-- 27 af 67 rækker i arket er markeret »nævnt som«.
+-- Rettet efter gennemgang med projektejerens ja (noterne i svarfilen); oprindelig svar_sha256: 74f1eda1ce85fa6ef309aa4f6850b4290beb5df174fb726bad450e63662336d9
+INSERT INTO embede530_maal(relation_id, valgt_assertion_id, rolle, periode_raw) VALUES
+  (14, 2604, 'høvedsmand', '1320'),
+  (24, 2623, 'landråd', '1733'),
+  (66, 2682, 'abbed', '1366 (24. sept.)'),
+  (69, 2685, 'evig vikar', '1395 (14. nov.)'),
+  (96, 2722, 'lensmand', '1471'),
+  (114, 2749, 'klosterprovst', 'mellem 1477 og 1482'),
+  (115, 2750, 'klosterprovst', '1482 og 1484'),
+  (122, 2757, 'statholder', '1531'),
+  (141, 2787, 'statholder', '1551'),
+  (142, 2788, 'amtmand', 'efter 1559'),
+  (206, 2954, 'ritmester', '1657'),
+  (207, 2955, 'ritmester', '1675 (juni)'),
+  (221, 2976, 'kaptajn', '1677 (11. febr.)'),
+  (237, 3004, 'fændrik', '1677 (12. nov.)'),
+  (281, 3070, 'page', '1743'),
+  (338, 3172, 'domherre', '1423'),
+  (413, 3300, 'page', '1643'),
+  (414, 3301, 'kaptajn', '1676 (okt.)'),
+  (416, 3310, 'ritmester', '1676'),
+  (441, 3360, 'kammerjunker', 'vist 1671 (16. nov.)'),
+  (443, 3362, 'major', '1676 (23. okt.)'),
+  (444, 3363, 'oberstløjtnant', '1677 (1. aug.)'),
+  (667, 3854, 'preussisk sekondløjtnant', '1893'),
+  (695, 3941, 'fændrik', '1937'),
+  (54, 2669, 'landstingshører', '1333 (7. aug.)'),
+  (495, 3456, 'væbner', '1323 (19. juli)'),
+  (86, 2711, 'holstensk råd', '1469 (10. dec.)');
 -- MAAL-SLUT
 
 DO $skriv$

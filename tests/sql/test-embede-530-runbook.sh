@@ -35,12 +35,13 @@ INSERT INTO citation(assertion_id,source_id,side,citat_tekst) VALUES (95311,-953
 INSERT INTO conclusion(target_type,target_id,valgt_assertion_id,status) VALUES
   ('relation',95301,95311,'afklaret'),('relation',95302,95312,'afklaret');
 SQL
-maal() { # $1 = periode i målblokken; skriver en kopi af runbooken med den syntetiske målblok
+maal() { # $1 = periode i målblokken (tom = ingen rækker); skriver en kopi af runbooken med den syntetiske målblok
   python3 - "$RB" "$tmpd/rb.sql" "$1" <<'PY'
 import sys
 rb = open(sys.argv[1], encoding="utf-8").read()
 a, b = rb.index("-- MAAL-START"), rb.index("-- MAAL-SLUT") + len("-- MAAL-SLUT")
-blok = ("-- MAAL-START\nINSERT INTO embede530_maal(relation_id, valgt_assertion_id, rolle, periode_raw) VALUES\n"
+blok = "-- MAAL-START\n-- MAAL-SLUT" if not sys.argv[3] else (
+        "-- MAAL-START\nINSERT INTO embede530_maal(relation_id, valgt_assertion_id, rolle, periode_raw) VALUES\n"
         f"  (95301, 95311, 'ritmester', '{sys.argv[3]}');\n-- MAAL-SLUT")
 open(sys.argv[2], "w", encoding="utf-8").write(rb[:a] + blok + rb[b:])
 PY
@@ -51,8 +52,13 @@ snap() { a "SELECT string_agg(r.id||':'||coalesce(r.period_type,'-')||':'||k.val
   FROM relation r JOIN conclusion k ON k.target_type='relation' AND k.target_id=r.id WHERE r.id IN (95301,95302)"; }
 run() { env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$db" -v redaktoer_uid=$uid "$@"; }
 fore=$(snap)
-# Den indcheckede runbook uden genereret målblok stopper (tom målblok) og ændrer intet.
-if run -v skriv=1 -f "$RB" > $tmpd/tom 2>&1; then fail "tom målblok skulle stoppe"; fi
+# Den indcheckede runbook (prods 27 mål) mod denne base: drift-vagten afviser, intet skrives.
+if run -v skriv=1 -f "$RB" > $tmpd/prodmaal 2>&1; then fail "prods mål skulle afvises på en base uden dem"; fi
+grep -q 'EMBEDE530_DRIFT' $tmpd/prodmaal || { cat $tmpd/prodmaal; fail "prods mål: forkert fejl"; }
+[ "$(snap)" = "$fore" ] || fail "prods mål efterlod spor"
+# En runbook uden målrækker stopper (tom målblok) og ændrer intet.
+maal ''
+if run -v skriv=1 -f "$tmpd/rb.sql" > $tmpd/tom 2>&1; then fail "tom målblok skulle stoppe"; fi
 grep -q 'EMBEDE530_FEJL: målblokken er tom' $tmpd/tom || { cat $tmpd/tom; fail "tom målblok: forkert fejl"; }
 [ "$(snap)" = "$fore" ] || fail "tom målblok ændrede data"
 maal '1675 (juni)'

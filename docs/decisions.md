@@ -17,7 +17,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Det sker i én dataceremoni (`docs/runbooks/2026-12-02-embede-naevnt-som-530.sql`, ét ændringssæt, fortrydes med
   `red_fortryd_change_set`). Der er ingen ny writer og ingen DDL. Arket omfatter 67 rækker af 452 embeder med periode
   (kun afdøde og ikke-private): »var/nævnes« foran datoen, »beseglede/som …« efter den, eller perioden står ikke ordret
-  i teksten. Kandidaterne er fundet af en grov ordregel, og hver række er afgjort af projektejeren.
+  i teksten. Kandidaterne er fundet af en grov ordregel, og hver række er afgjort af projektejeren. Udfaldet er 27
+  »nævnt som«, 38 tiltrædelse og 2 »andet«. Seks svar blev rettet efter en gennemgang mod bogens ordlyd med
+  projektejerens ja: »var 1320«, »var mellem 1477 og 1482« og »var efter 1559« blev »nævnt som«; »s.å. (23. juni)
+  virkelig fændrik«, »s.å.- kansler« og »fik 1513 … kanonikat« blev tiltrædelse. Begge svar-sha'er står i runbookens
+  målblok. Den ene »andet« (relation 389, gehejmeråd) er en udtræksfejl i selve perioden: bogen siger
+  »1628 (14. juni)-1632«, data siger »1632-«. Den rettes med »Ret« og ikke her.
 - **Visning:** én regel i `@daa/core` (`embedeEtiket`), brugt af web og mobil: `period_type = 'floruit'` giver
   »nævnt som <embede>« ved datoen. Anon har allerede select på `relation.period_type` (målt i prod), så der kommer ingen
   ny anon-flade.
