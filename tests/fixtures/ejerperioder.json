@@ -10,7 +10,10 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1650,
+   "e": null
+  },
   "note": "klasse A"
  },
  {
@@ -24,7 +27,10 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 950,
+   "e": null
+  },
   "note": "klasse A, 3-cifret år"
  },
  {
@@ -38,7 +44,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1612,
+   "e": 1655
+  },
   "note": "klasse B"
  },
  {
@@ -52,7 +61,10 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1676,
+   "e": null
+  },
   "note": "klasse C"
  },
  {
@@ -66,7 +78,10 @@
    "period_type": "open_start",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": null,
+   "e": 1353
+  },
   "note": "klasse D"
  },
  {
@@ -80,7 +95,10 @@
    "period_type": "open_end",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": null
+  },
   "note": "klasse E"
  },
  {
@@ -94,8 +112,11 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
-  "note": "klasse F"
+  "kerne": {
+   "s": null,
+   "e": 1353
+  },
+  "note": "klasse F; kernen: kun slut (intet startår), databasen læser også startåret"
  },
  {
   "tekst": "-1600-1650-",
@@ -108,8 +129,11 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
-  "note": "klasse G"
+  "kerne": {
+   "s": null,
+   "e": 1650
+  },
+  "note": "klasse G; kernen: kun slut (intet startår), databasen læser også startåret"
  },
  {
   "tekst": "-1600-1650",
@@ -122,8 +146,11 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
-  "note": "klasse H"
+  "kerne": {
+   "s": null,
+   "e": 1650
+  },
+  "note": "klasse H; kernen: kun slut (intet startår), databasen læser også startåret"
  },
  {
   "tekst": "-1600-†",
@@ -136,8 +163,11 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
-  "note": "klasse I"
+  "kerne": {
+   "s": null,
+   "e": 1600
+  },
+  "note": "klasse I; kernen: kun slut (intet startår), databasen læser også startåret"
  },
  {
   "tekst": "-†",
@@ -178,7 +208,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": 1720
+  },
   "note": "en-dash"
  },
  {
@@ -192,7 +225,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": 1720
+  },
   "note": "em-dash"
  },
  {
@@ -206,7 +242,10 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": null
+  },
   "note": "U+2011 (ikke-brydende bindestreg)"
  },
  {
@@ -220,7 +259,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": 1720
+  },
   "note": "U+2212 (minus)"
  },
  {
@@ -234,7 +276,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": 1720
+  },
   "note": "U+2010 (hyphen)"
  },
  {
@@ -248,7 +293,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1650,
+   "e": 1690
+  },
   "note": "ydre parentes"
  },
  {
@@ -262,7 +310,10 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1650,
+   "e": null
+  },
   "note": "ydre parentes om klasse C"
  },
  {
@@ -276,7 +327,10 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1331,
+   "e": null
+  },
   "note": "parentes med dag og måned"
  },
  {
@@ -290,7 +344,10 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": null
+  },
   "note": "parentes med dag og måned, store bogstaver"
  },
  {
@@ -304,7 +361,10 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": null
+  },
   "note": "parentes med dag og måned, uden punktum efter dag"
  },
  {
@@ -318,7 +378,10 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1685,
+   "e": null
+  },
   "note": "dag og måned som præfiks"
  },
  {
@@ -332,7 +395,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1700,
+   "e": 1710
+  },
   "note": "dag og måned som præfiks, januar"
  },
  {
@@ -346,7 +412,10 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1680,
+   "e": null
+  },
   "note": "dag og måned som præfiks, hel måned"
  },
  {
@@ -360,7 +429,10 @@
    "period_type": "open_start",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1780,
+   "e": null
+  },
   "note": "til Y -> -Y"
  },
  {
@@ -374,7 +446,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
   "note": "mellemrum efter bindestreg"
  },
  {
@@ -388,7 +463,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
   "note": "mellemrum om bindestreg"
  },
  {
@@ -402,7 +480,10 @@
    "period_type": "until_event",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": null
+  },
   "note": "mellemrum efter bindestreg før kors"
  },
  {
@@ -416,7 +497,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
   "note": "ydre mellemrum"
  },
  {
@@ -430,7 +514,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
   "note": "tab og flere mellemrum"
  },
  {
@@ -444,7 +531,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
   "note": "flere mellemrum"
  },
  {
@@ -458,7 +548,10 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
+  "kerne": {
+   "s": 1712,
+   "e": 1738
+  },
   "note": "2-cifret slutår udvides med startens århundrede"
  },
  {
@@ -472,8 +565,11 @@
    "period_type": "floruit",
    "status": "laest"
   },
-  "kerne": null,
-  "note": "2-cifret slutår i klasse G"
+  "kerne": {
+   "s": null,
+   "e": 1738
+  },
+  "note": "2-cifret slutår i klasse G; kernen: kun slut (intet startår), databasen læser også startåret"
  },
  {
   "tekst": "-1712-38",
@@ -486,8 +582,11 @@
    "period_type": "closed",
    "status": "laest"
   },
-  "kerne": null,
-  "note": "2-cifret slutår i klasse H"
+  "kerne": {
+   "s": null,
+   "e": 1738
+  },
+  "note": "2-cifret slutår i klasse H; kernen: kun slut (intet startår), databasen læser også startåret"
  },
  {
   "tekst": "1745-1712",
@@ -500,8 +599,11 @@
    "period_type": null,
    "status": "omvendt"
   },
-  "kerne": null,
-  "note": "start efter slut"
+  "kerne": {
+   "s": 1712,
+   "e": 1745
+  },
+  "note": "start efter slut; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": "-1750-1700-",
@@ -514,8 +616,11 @@
    "period_type": null,
    "status": "omvendt"
   },
-  "kerne": null,
-  "note": "start efter slut"
+  "kerne": {
+   "s": null,
+   "e": 1750
+  },
+  "note": "start efter slut; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": "-1750-1700",
@@ -528,8 +633,11 @@
    "period_type": null,
    "status": "omvendt"
   },
-  "kerne": null,
-  "note": "start efter slut"
+  "kerne": {
+   "s": null,
+   "e": 1750
+  },
+  "note": "start efter slut; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": "1795-05",
@@ -542,8 +650,11 @@
    "period_type": null,
    "status": "omvendt"
   },
-  "kerne": null,
-  "note": "1705 < 1795"
+  "kerne": {
+   "s": 1705,
+   "e": 1795
+  },
+  "note": "1705 < 1795; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": null,
@@ -598,8 +709,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "to perioder"
+  "kerne": {
+   "s": 1690,
+   "e": 1744
+  },
+  "note": "to perioder; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "ca. 1475-1496",
@@ -612,8 +726,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "ca."
+  "kerne": {
+   "s": 1475,
+   "e": 1496
+  },
+  "note": "ca.; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "før 1378",
@@ -626,8 +743,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "før"
+  "kerne": {
+   "s": 1378,
+   "e": null
+  },
+  "note": "før; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "efter 1500",
@@ -640,8 +760,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "efter"
+  "kerne": {
+   "s": 1500,
+   "e": null
+  },
+  "note": "efter; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "1447/1448",
@@ -654,8 +777,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "skråstreg"
+  "kerne": {
+   "s": 1447,
+   "e": 1448
+  },
+  "note": "skråstreg; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "s.å.",
@@ -682,8 +808,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "parentes med andet end dag og måned"
+  "kerne": {
+   "s": 1745,
+   "e": null
+  },
+  "note": "parentes med andet end dag og måned; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "1745 (5. foo)",
@@ -696,8 +825,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "måned uden for listen"
+  "kerne": {
+   "s": 1745,
+   "e": null
+  },
+  "note": "måned uden for listen; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "123-45",
@@ -710,8 +842,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "2-cifret slutår efter 3-cifret start udvides ikke"
+  "kerne": {
+   "s": 123,
+   "e": null
+  },
+  "note": "2-cifret slutår efter 3-cifret start udvides ikke; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "12",
@@ -738,8 +873,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "start og slut med slut-streg"
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
+  "note": "start og slut med slut-streg; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "medejer 1700",
@@ -752,8 +890,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "prosa"
+  "kerne": {
+   "s": 1700,
+   "e": null
+  },
+  "note": "prosa; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "(5. marts)",
@@ -780,8 +921,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "år 0 er ulæst"
+  "kerne": {
+   "s": 0,
+   "e": null
+  },
+  "note": "år 0 er ulæst; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "000",
@@ -794,8 +938,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "år 0, 3 cifre"
+  "kerne": {
+   "s": 0,
+   "e": null
+  },
+  "note": "år 0, 3 cifre; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "0000-†",
@@ -808,8 +955,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "år 0 i klasse C"
+  "kerne": {
+   "s": 0,
+   "e": null
+  },
+  "note": "år 0 i klasse C; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "-000",
@@ -822,8 +972,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "år 0 i klasse D"
+  "kerne": {
+   "s": null,
+   "e": 0
+  },
+  "note": "år 0 i klasse D; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "-000-",
@@ -836,8 +989,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "år 0 i klasse F"
+  "kerne": {
+   "s": null,
+   "e": 0
+  },
+  "note": "år 0 i klasse F; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "000-1712",
@@ -850,8 +1006,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "år 0 som start i klasse B"
+  "kerne": {
+   "s": 0,
+   "e": 1712
+  },
+  "note": "år 0 som start i klasse B; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "0050-00",
@@ -864,8 +1023,11 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "slutår 0 efter århundredeudvidelse"
+  "kerne": {
+   "s": 0,
+   "e": 50
+  },
+  "note": "slutår 0 efter århundredeudvidelse; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  },
  {
   "tekst": "١٧٤٥",
@@ -892,7 +1054,10 @@
    "period_type": null,
    "status": "ulaest"
   },
-  "kerne": null,
-  "note": "U+00A0 er ikke mellemrum (kun ASCII-whitespace foldes) -> ulæst"
+  "kerne": {
+   "s": 1745,
+   "e": 1750
+  },
+  "note": "U+00A0 er ikke mellemrum (kun ASCII-whitespace foldes) -> ulæst; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
  }
 ]

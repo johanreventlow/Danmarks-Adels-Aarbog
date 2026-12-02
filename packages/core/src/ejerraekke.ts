@@ -45,6 +45,8 @@ function anker(raw: string): Anker | null {
   if (kunSlut(p)) return { s: null, e };
   return { s, e: aar.length >= 2 ? e : null };
 }
+// Kortets spor 3: samme læsning som databasens periodelæser afprøves mod på den fælles testliste.
+export const periodeAnker = anker;
 const forenelige = (a: Anker, b: Anker): boolean =>
   (a.s == null || b.s == null || a.s === b.s) && (a.e == null || b.e == null || a.e === b.e)
   && ((a.s != null && a.s === b.s) || (a.e != null && a.e === b.e));
