@@ -2,7 +2,8 @@
 -- Kør én gruppe ad gangen på en frisk base (bootstrap + schema.sql + db-rls.sql, samt reimport-writer-v2-bootstrap.sql,
 -- fordi red_begin_reimport kræver kontrakt v2):
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
--- Grupper: enhed (Task 1). Senere tasks tilføjer katalog, fangst, finalize og syntetisk.
+-- Grupper: enhed (Task 1), katalog (Task 2). Senere tasks tilføjer fangst, finalize og syntetisk. Gruppen katalog
+-- kræver ikke kontrakt v2 og kan køres på enhver frisk eller migreret base.
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base.
 \set ON_ERROR_STOP on
@@ -12,8 +13,8 @@
   \echo 'CREATION_IMPORT_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('enhed') AS gruppe_kendt,
-       :'gruppe'='enhed' AS g_enhed \gset
+SELECT :'gruppe' IN ('enhed','katalog') AS gruppe_kendt,
+       :'gruppe'='enhed' AS g_enhed, :'gruppe'='katalog' AS g_katalog \gset
 \if :gruppe_kendt
 \else
   \echo 'CREATION_IMPORT_TEST_FEJL: ukendt gruppe'
@@ -266,4 +267,241 @@ BEGIN
              AND indexdef LIKE '%(import_id)%'))::text,'true');
 END $t$;
 ROLLBACK;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe katalog (Task 2): klassekataloget for skrivelisten (creation_import_tabelklasse/_projektion/_polymorf) og
+-- katalogvagten private.creation_import_katalog_vagt(). Vagten er den genbrugelige forespørgsel (Task 6's verify-enhed
+-- kalder den uændret); testene her kræver, at den er tom på basen, at den fanger en ny tabel og et nyt polymorft par,
+-- og krydstjekker kataloget uafhængigt af vagten mod pg_catalog.
+-- =====================================================================================================================
+\if :g_katalog
+-- Første sætning kalder kataloget direkte (RED før Task 2: funktionen findes ikke).
+SELECT count(*) AS katalog_antal FROM private.creation_import_tabelklasse() \gset
+
+-- Basistabeller i public/private (relkind r/p) i katalogets navneform, uden de tre kontroltabeller. Uafhængig af vagten.
+CREATE FUNCTION pg_temp.basistabeller() RETURNS TABLE(tabel text, relid oid) LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN n.nspname='public' THEN c.relname::text ELSE n.nspname||'.'||c.relname END, c.oid
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p')
+     AND NOT (n.nspname='private' AND c.relname IN ('creation_import','creation_import_batch','creation_import_write'))
+$$;
+CREATE FUNCTION pg_temp.relid(p_tabel text) RETURNS oid LANGUAGE sql STABLE AS $$
+  SELECT to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END)::oid
+$$;
+CREATE FUNCTION pg_temp.vagt(p_vagt text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT string_agg(tabel||coalesce(':'||detalje,''),', ' ORDER BY tabel,detalje)
+    FROM private.creation_import_katalog_vagt() WHERE vagt=p_vagt
+$$;
+
+-- alle_tabeller_klassificeret: vagten er tom for uklassificerede, forældede og dobbelte rækker, og kataloget er
+-- præcis mængden af basistabeller (uafhængigt krydstjek).
+DO $t$
+DECLARE v_mangler text; v_ekstra text; v_dublet text;
+BEGIN
+  IF pg_temp.vagt('uklassificeret') IS NOT NULL OR pg_temp.vagt('foraeldet') IS NOT NULL
+     OR pg_temp.vagt('dublet') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED alle_tabeller_klassificeret (vagt): uklassificeret [%], forældet [%], dublet [%]',
+      pg_temp.vagt('uklassificeret'), pg_temp.vagt('foraeldet'), pg_temp.vagt('dublet');
+  END IF;
+  SELECT string_agg(b.tabel,', ' ORDER BY b.tabel) INTO v_mangler FROM pg_temp.basistabeller() b
+   WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=b.tabel);
+  SELECT string_agg(k.tabel,', ' ORDER BY k.tabel) INTO v_ekstra FROM private.creation_import_tabelklasse() k
+   WHERE NOT EXISTS (SELECT 1 FROM pg_temp.basistabeller() b WHERE b.tabel=k.tabel);
+  SELECT string_agg(tabel,', ') INTO v_dublet FROM (SELECT tabel FROM private.creation_import_tabelklasse()
+                                                      GROUP BY tabel HAVING count(*)>1) d;
+  IF v_mangler IS NOT NULL OR v_ekstra IS NOT NULL OR v_dublet IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED alle_tabeller_klassificeret: mangler [%], ekstra [%], dublet [%]',
+      v_mangler, v_ekstra, v_dublet;
+  END IF;
+  IF (SELECT count(*) FROM pg_temp.basistabeller()) < 100 THEN
+    RAISE EXCEPTION 'TEST_FAILED alle_tabeller_klassificeret: mistænkeligt få basistabeller';
+  END IF;
+END $t$;
+\echo OK alle_tabeller_klassificeret
+
+-- klasser_gyldige: hver klasse i den lukkede mængde og hver række med en begrundelse; stikprøver fra briefens regel.
+DO $t$
+DECLARE v text;
+BEGIN
+  IF pg_temp.vagt('klasse_ugyldig') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED klasser_gyldige (vagt): %', pg_temp.vagt('klasse_ugyldig');
+  END IF;
+  SELECT string_agg(tabel,', ') INTO v FROM private.creation_import_tabelklasse()
+   WHERE klasse IS NULL OR klasse NOT IN ('slettes','skelet','audit','midlertidig','aldrig')
+      OR nullif(btrim(begrundelse),'') IS NULL;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED klasser_gyldige: %', v; END IF;
+  SELECT string_agg(format('%s=%s (forventet %s)',f.tabel,k.klasse,f.klasse),', ') INTO v
+    FROM (VALUES ('person','slettes'),('fact','slettes'),('family_member','slettes'),('text_mention','slettes'),
+                 ('narrative','slettes'),('private.source_persona_identity','slettes'),
+                 ('private.source_persona_identity_event','slettes'),('private.interpretation_promotion','slettes'),
+                 ('private.narrative_record_publication','slettes'),('private.narrative_publication_event','slettes'),
+                 ('slaegt','skelet'),('lineage','skelet'),('lineage_scheme_entry_lineage','skelet'),
+                 ('private.source_record','skelet'),('private.source_persona','skelet'),
+                 ('private.source_persona_placement_decision','skelet'),('private.clause_disposition','skelet'),
+                 ('private.reimport_batch','audit'),('private.reimport_authorization','audit'),
+                 ('private.reimport_event','audit'),('change_set','audit'),('change_event','audit'),
+                 ('private.interpretation_promotion_batch','audit'),
+                 ('private.person_create_receipt','midlertidig'),
+                 ('profiles','aldrig'),('story','aldrig'),('feed_pin','aldrig'),('media','aldrig'),('haendelse','aldrig'),
+                 ('version_pk_registry','aldrig'),('private.person_purge_manifest','aldrig'),
+                 ('private.person_purge_udbakke','aldrig')) f(tabel,klasse)
+    LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=f.tabel
+   WHERE k.klasse IS DISTINCT FROM f.klasse;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED klasser_gyldige (stikprøver): %', v; END IF;
+END $t$;
+\echo OK klasser_gyldige
+
+-- projektion_kolonner_findes: hver (tabel, kolonne) findes i pg_attribute, arten er egen/cache, tabellen har en klasse
+-- ≠ aldrig; egen-listen er præcis briefens, og cache-listen er præcis person.visning_* = registryets skip_cols.
+DO $t$
+DECLARE v text;
+BEGIN
+  IF pg_temp.vagt('projektion_kolonne_mangler') IS NOT NULL OR pg_temp.vagt('projektion_art_ugyldig') IS NOT NULL
+     OR pg_temp.vagt('projektion_klasse') IS NOT NULL OR pg_temp.vagt('projektion_dublet') IS NOT NULL
+     OR pg_temp.vagt('cache_afviger') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes (vagt): mangler [%], art [%], klasse [%], dublet [%], cache [%]',
+      pg_temp.vagt('projektion_kolonne_mangler'), pg_temp.vagt('projektion_art_ugyldig'),
+      pg_temp.vagt('projektion_klasse'), pg_temp.vagt('projektion_dublet'), pg_temp.vagt('cache_afviger');
+  END IF;
+  SELECT string_agg(p.tabel||'.'||p.kolonne,', ') INTO v FROM private.creation_import_projektion() p
+   WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=pg_temp.relid(p.tabel)
+                        AND a.attname=p.kolonne AND a.attnum>0 AND NOT a.attisdropped);
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes: %', v; END IF;
+  -- egen: præcis briefens liste (identitetens kolonner = decide_source_persona_identity's ON CONFLICT ... DO UPDATE SET).
+  IF (SELECT array_agg(tabel||'.'||kolonne ORDER BY tabel||'.'||kolonne)
+        FROM private.creation_import_projektion() WHERE art='egen')
+     IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(ARRAY[
+       'narrative.privat','person.koen','person.levende','person.privat','person.staged',
+       'private.narrative_record_publication.published_at','private.narrative_record_publication.status',
+       'private.source_persona_identity.canonical_person_id','private.source_persona_identity.decided_at',
+       'private.source_persona_identity.decided_by','private.source_persona_identity.decided_by_name',
+       'private.source_persona_identity.decision_status','private.source_persona_identity.evidence',
+       'private.source_persona_identity.updated_at','private.source_persona_identity.version',
+       'slaegt.status']) x) THEN
+    RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes (egen): %',
+      (SELECT array_agg(tabel||'.'||kolonne ORDER BY tabel||'.'||kolonne) FROM private.creation_import_projektion()
+        WHERE art='egen');
+  END IF;
+  -- cache: præcis person.visning_* i kataloget.
+  IF (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
+       WHERE art='cache' AND tabel='person')
+     IS DISTINCT FROM (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_catalog.pg_attribute
+                        WHERE attrelid='public.person'::regclass AND attname LIKE 'visning\_%' AND NOT attisdropped)
+     OR EXISTS (SELECT 1 FROM private.creation_import_projektion() WHERE art='cache' AND tabel<>'person') THEN
+    RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes (cache)';
+  END IF;
+END $t$;
+\echo OK projektion_kolonner_findes
+
+-- pk_findes: hver tabel med klasse ≠ aldrig har en primærnøgle.
+DO $t$
+DECLARE v text;
+BEGIN
+  IF pg_temp.vagt('pk_mangler') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED pk_findes (vagt): %', pg_temp.vagt('pk_mangler');
+  END IF;
+  SELECT string_agg(k.tabel,', ') INTO v FROM private.creation_import_tabelklasse() k
+   WHERE k.klasse<>'aldrig'
+     AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_temp.relid(k.tabel) AND c.contype='p');
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED pk_findes: %', v; END IF;
+END $t$;
+\echo OK pk_findes
+
+-- polymorf_daekker_kandidater: hvert polymorf_*-par fra person_purge_kandidatkolonner() står i creation_import_polymorf(),
+-- og hvert katalogpar findes som to kolonner på tabellen.
+DO $t$
+DECLARE v text;
+BEGIN
+  IF pg_temp.vagt('polymorf_udaekket') IS NOT NULL OR pg_temp.vagt('polymorf_kolonne_mangler') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED polymorf_daekker_kandidater (vagt): udækket [%], mangler [%]',
+      pg_temp.vagt('polymorf_udaekket'), pg_temp.vagt('polymorf_kolonne_mangler');
+  END IF;
+  SELECT string_agg(k.tabel||'.'||k.kolonne,', ') INTO v FROM private.person_purge_kandidatkolonner() k
+   WHERE k.art IN ('polymorf_id','polymorf_type')
+     AND NOT EXISTS (SELECT 1 FROM private.creation_import_polymorf() p
+                      WHERE p.tabel=k.tabel AND k.kolonne IN (p.type_kolonne,p.id_kolonne));
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED polymorf_daekker_kandidater: %', v; END IF;
+  SELECT string_agg(f.t||'.'||f.k,', ') INTO v
+    FROM (VALUES ('relation','objekt_type'),('relation','subjekt_type'),('assertion','objekt_type'),
+                 ('note','target_type')) f(t,k)
+   WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_polymorf() p WHERE p.tabel=f.t AND p.type_kolonne=f.k
+                        AND p.id_kolonne=regexp_replace(f.k,'_type$','_id'));
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED polymorf_daekker_kandidater (navngivne par): %', v; END IF;
+END $t$;
+\echo OK polymorf_daekker_kandidater
+
+-- vagt_ny_tabel: en ny tabel uden klassifikation fælder vagten — og kun den.
+BEGIN;
+CREATE TABLE public.tmp_import_vagt(id bigint PRIMARY KEY);
+DO $t$
+DECLARE v text[];
+BEGIN
+  SELECT array_agg(vagt||':'||tabel ORDER BY vagt,tabel) INTO v FROM private.creation_import_katalog_vagt();
+  IF v IS DISTINCT FROM ARRAY['uklassificeret:tmp_import_vagt'] THEN
+    RAISE EXCEPTION 'TEST_FAILED vagt_ny_tabel: forventet {uklassificeret:tmp_import_vagt}, fik %', v;
+  END IF;
+END $t$;
+ROLLBACK;
+\echo OK vagt_ny_tabel
+
+-- vagt_ny_polymorf: en ny tabel med x_type text, x_id bigint giver præcis ét udækket polymorft par.
+BEGIN;
+CREATE TABLE public.tmp_import_vagt(id bigint PRIMARY KEY, x_type text, x_id bigint);
+DO $t$
+DECLARE v text[];
+BEGIN
+  SELECT array_agg(tabel||':'||detalje ORDER BY tabel,detalje) INTO v FROM private.creation_import_katalog_vagt()
+   WHERE vagt='polymorf_udaekket';
+  IF v IS DISTINCT FROM ARRAY['tmp_import_vagt:x_type/x_id'] THEN
+    RAISE EXCEPTION 'TEST_FAILED vagt_ny_polymorf: forventet {tmp_import_vagt:x_type/x_id}, fik %', v;
+  END IF;
+END $t$;
+ROLLBACK;
+\echo OK vagt_ny_polymorf
+
+-- vagt_foraeldet: en klassificeret tabel, der ikke findes længere (her omdøbt), er rød som forældet, og det nye navn
+-- som uklassificeret.
+BEGIN;
+ALTER TABLE public.feed_pin RENAME TO tmp_import_vagt_omdoebt;
+DO $t$
+DECLARE v text[];
+BEGIN
+  SELECT array_agg(vagt||':'||tabel ORDER BY vagt,tabel) INTO v FROM private.creation_import_katalog_vagt();
+  IF v IS DISTINCT FROM ARRAY['foraeldet:feed_pin','uklassificeret:tmp_import_vagt_omdoebt'] THEN
+    RAISE EXCEPTION 'TEST_FAILED vagt_foraeldet: fik %', v;
+  END IF;
+END $t$;
+ROLLBACK;
+\echo OK vagt_foraeldet
+
+-- Midlertidige objekter er væk igen.
+DO $t$
+BEGIN
+  IF to_regclass('public.tmp_import_vagt') IS NOT NULL OR to_regclass('public.tmp_import_vagt_omdoebt') IS NOT NULL
+     OR to_regclass('public.feed_pin') IS NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED vagt_oprydning: midlertidigt objekt står tilbage';
+  END IF;
+END $t$;
+
+-- kataloget er lukket for klientrollerne (REVOKE ALL fra PUBLIC, anon, authenticated, service_role).
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT string_agg(format('%s/%s',f,r),', ') INTO v
+    FROM unnest(ARRAY['private.creation_import_tabelklasse()','private.creation_import_projektion()',
+                      'private.creation_import_polymorf()','private.creation_import_katalog_vagt()']) f
+    CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) r
+   WHERE has_function_privilege(r,f,'EXECUTE');
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED katalog_lukket: %', v; END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+              WHERE p.oid IN ('private.creation_import_tabelklasse()'::regprocedure,
+                              'private.creation_import_projektion()'::regprocedure,
+                              'private.creation_import_polymorf()'::regprocedure,
+                              'private.creation_import_katalog_vagt()'::regprocedure)
+                AND a.grantee=0) THEN
+    RAISE EXCEPTION 'TEST_FAILED katalog_lukket: PUBLIC har EXECUTE';
+  END IF;
+END $t$;
+\echo OK katalog_lukket
 \endif

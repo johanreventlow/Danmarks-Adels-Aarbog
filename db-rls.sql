@@ -1397,6 +1397,14 @@ BEGIN
     ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
     REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
   END IF;
+  -- Task 2: klassekataloget og katalogvagten er lukkede for alle klientroller.
+  IF to_regprocedure('private.creation_import_tabelklasse()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_projektion()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_polymorf()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_katalog_vagt()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_import_projektion(),
+      private.creation_import_polymorf(), private.creation_import_katalog_vagt() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
 END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_name_completion_result ENABLE ROW LEVEL SECURITY;

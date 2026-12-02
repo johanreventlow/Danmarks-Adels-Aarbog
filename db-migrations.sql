@@ -53923,6 +53923,289 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.red_create_import(text,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_create_import(text,bigint,jsonb) TO authenticated;
+
+-- ---------- L0 Task 2: klassekatalog og katalogvagt ----------
+-- Skrivelistens katalog (spec §6.2 regel 2; planens designvalg 3). Tre VALUES-funktioner, som fangst-triggeren (Task 3)
+-- og finalize (Task 4) læser, og én vagt, der sammenholder dem med pg_catalog. Tabelnavne i samme form som
+-- personsletningens katalog: public-tabeller uden skema, private-tabeller med `private.`.
+--   creation_import_tabelklasse()  én række pr. basistabel (relkind r/p) i public/private undtagen de tre kontroltabeller
+--                                  (private.creation_import, private.creation_import_batch, private.creation_import_write):
+--                                  slettes (importens kanoniske rækker og deres identitets- og publiceringsstrømme),
+--                                  skelet (bliver stående ved fortrydelse, §5.6), audit (bevares altid), midlertidig
+--                                  (indsat og slettet i samme transaktion) eller aldrig (en importwriter må ikke røre
+--                                  tabellen; triggeren afviser med IMPORT_TABEL_FORBUDT). En tabel, der er tvivl om, er
+--                                  aldrig; den syntetiske kørsel (Task 5) viser, om en writer rører den.
+--   creation_import_projektion()   de navngivne mutable projektioner (spec §6.2 regel 1): art egen = felter, importens
+--                                  writere ændrer på egne rækker; art cache = person.visning_*, som triggerne må ændre også
+--                                  på fremmede rækker (invariant 4; samme liste som version_pk_registry.skip_cols).
+--   creation_import_polymorf()     polymorfe (type, id)-par, som fremmednøgler ikke vagter (Fable fund 6).
+--   creation_import_katalog_vagt() de rækker, der bryder katalogreglerne; tom = grøn. Den genbruges uændret af
+--                                  verify-enheden (Task 6) og testgruppen katalog.
+CREATE OR REPLACE FUNCTION private.creation_import_tabelklasse()
+RETURNS TABLE(tabel text, klasse text, begrundelse text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    -- slettes: importens kanoniske rækker og hele identitets- og narrativpubliceringsstrømmen (spec §6.2 pkt. 3).
+    ('person', 'slettes', 'importens personer'),
+    ('person_external_id', 'slettes', 'eksterne id''er for importens personer'),
+    ('fact', 'slettes', 'importens fakta'),
+    ('assertion', 'slettes', 'importens påstande (undtagelsen fra invariant 1, afgrænset i spec §6.2 pkt. 3)'),
+    ('citation', 'slettes', 'importens citationer'),
+    ('conclusion', 'slettes', 'importens konklusioner'),
+    ('relation', 'slettes', 'importens relationer'),
+    ('family', 'slettes', 'importens familier'),
+    ('family_member', 'slettes', 'importens familiemedlemskaber'),
+    ('person_slaegt_membership', 'slettes', 'slægtsmedlemskaber for importens personer'),
+    ('person_lineage_membership', 'slettes', 'linjemedlemskaber for importens personer'),
+    ('narrative', 'slettes', 'importens personnarrativer'),
+    ('place', 'slettes', 'nye steder, importen opretter'),
+    ('estate', 'slettes', 'nye godser, importen opretter'),
+    ('organisation', 'slettes', 'nye organisationer, importen opretter'),
+    ('text_mention', 'slettes', 'afledt linkindeks: narrativ-triggeren indsætter i den, når et importnarrativ har et link (Codex fund 10)'),
+    ('slaegtsnavn_karantaene', 'slettes', 'afledt af regen_person_visning (trigger) for importens personer med flere efternavne; FK til person, så den følger personen som text_mention'),
+    ('private.source_persona_identity', 'slettes', 'identitetens aktuelle række for importens personas (hele strømmen slettes)'),
+    ('private.source_persona_identity_event', 'slettes', 'identitetens events for importens personas (hele strømmen slettes)'),
+    ('private.narrative_record_publication', 'slettes', 'narrativbindingen for importens narrativer (hele strømmen slettes)'),
+    ('private.narrative_publication_event', 'slettes', 'publiceringsevents for importens narrativer (hele strømmen slettes)'),
+    ('private.interpretation_promotion', 'slettes', 'promotionsrækker til slettede mål; ellers afvises en genkørsel som allerede promoveret'),
+    -- skelet: bliver stående ved fortrydelse og genbruges ved næste kørsel (spec §5.6, §6.2 pkt. 4).
+    ('slaegt', 'skelet', 'slægten; står som inactive efter fortrydelse'),
+    ('lineage', 'skelet', 'slægtens linjer'),
+    ('lineage_scheme', 'skelet', 'stamtavleskema'),
+    ('lineage_scheme_entry', 'skelet', 'stamtavleskemaets entries'),
+    ('lineage_scheme_entry_lineage', 'skelet', 'entries'' kobling til linjer'),
+    ('private.source_rendition', 'skelet', 'bogens lag: rendition'),
+    ('private.extraction_run', 'skelet', 'bogens lag: udtrækskørsel'),
+    ('private.source_record', 'skelet', 'bogens lag: records'),
+    ('private.source_record_occurrence', 'skelet', 'bogens lag: records'' forekomster'),
+    ('private.source_record_anchor_event', 'skelet', 'bogens lag: records'' ankerhændelser'),
+    ('private.source_record_revision_event', 'skelet', 'bogens lag: records'' revisionshændelser'),
+    ('private.source_record_placement', 'skelet', 'bogens lag: record-placements'),
+    ('private.source_record_placement_decision', 'skelet', 'bogens lag: record-placements'' afgørelser'),
+    ('private.source_observation', 'skelet', 'bogens lag: observationer'),
+    ('private.source_observation_text', 'skelet', 'bogens lag: observationernes tekst'),
+    ('private.clause_disposition', 'skelet', 'bogens lag: klausuler (slettegraf §3.2)'),
+    ('private.source_mention', 'skelet', 'bogens lag: mentions'),
+    ('private.interpretation', 'skelet', 'bogens lag: fortolkninger'),
+    ('private.interpretation_observation', 'skelet', 'bogens lag: fortolkningernes observationer'),
+    ('private.interpretation_party', 'skelet', 'bogens lag: fortolkningernes parter'),
+    ('private.source_persona', 'skelet', 'bogens lag: personas'),
+    ('private.source_persona_mention', 'skelet', 'bogens lag: personas'' mentions'),
+    ('private.source_persona_placement', 'skelet', 'bogens lag: persona-placements'),
+    ('private.source_persona_placement_decision', 'skelet', 'bogens lag: persona-placements'' afgørelser'),
+    ('private.identity_control_run', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrolkørsel'),
+    ('private.identity_control_sample', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrollens stikprøve'),
+    ('private.identity_control_event', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrollens hændelser'),
+    ('private.identity_control_exclusion', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrollens udelukkelser'),
+    ('private.reimport_writer_profile', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): skriverprofiler (data)'),
+    ('private.narrative_record_cutover_receipt', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): narrativkontraktens cutover-kvittering'),
+    -- audit: administrative livscykluseffekter; bevares og fortrydes ikke (spec §6.2 regel 1).
+    ('private.reimport_authorization', 'audit', 'autorisation og nonce; bevares'),
+    ('private.reimport_batch', 'audit', 'batchens status; bevares'),
+    ('private.reimport_event', 'audit', 'writerens hændelseslog; bevares'),
+    ('change_set', 'audit', 'Redaktionens historik; bevares'),
+    ('change_event', 'audit', 'Redaktionens historik; bevares'),
+    ('private.interpretation_promotion_batch', 'audit', 'promotionsbatchens livscyklus; bevares'),
+    -- midlertidig: indsat og slettet i samme transaktion.
+    ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
+    -- aldrig: en importwriter må ikke røre tabellen (redaktionelt indhold, formidling, konfiguration, andre writeres spor).
+    ('profiles', 'aldrig', 'brugerprofiler'),
+    ('bookmark', 'aldrig', 'brugernes bogmærker'),
+    ('story', 'aldrig', 'redaktionel formidling'),
+    ('story_kilde', 'aldrig', 'redaktionel formidling'),
+    ('feed_pin', 'aldrig', 'redaktionel formidling'),
+    ('haendelse', 'aldrig', 'formidlingslaget (S12) skrives efter publiceringen og står uden for skrivelisten'),
+    ('media', 'aldrig', 'billeder og billedkoblinger (S12) står uden for skrivelisten'),
+    ('media_variant', 'aldrig', 'billedvarianter står uden for skrivelisten'),
+    ('note', 'aldrig', 'redaktionelle noter'),
+    ('suggestion', 'aldrig', 'brugerforslag'),
+    ('import_korrektion', 'aldrig', 'redaktionel OCR-rettelse (B12)'),
+    ('paastand_korrektion', 'aldrig', 'redaktionel rettelse af påstande'),
+    ('historical_event', 'aldrig', 'redaktionelle historiske begivenheder'),
+    ('coat_of_arms', 'aldrig', 'våben; tvivl: oprettes ikke af importwriterne i dag'),
+    ('entity_description', 'aldrig', 'redaktionelle beskrivelser af entiteter; tvivl'),
+    ('repository', 'aldrig', 'arkiver; tvivl: oprettes ikke af importwriterne i dag'),
+    ('source', 'aldrig', 'kilden findes før importen (creation_import.source_id er NOT NULL)'),
+    ('vocab', 'aldrig', 'kontrolleret vokabular; ændres ved migration, ikke af en import'),
+    ('version_pk_registry', 'aldrig', 'historikkens nøgleregister; konfiguration'),
+    ('private.vocab', 'aldrig', 'kontrolleret vokabular; ændres ved migration, ikke af en import'),
+    ('private.entity_description_source', 'aldrig', 'kilder til redaktionelle beskrivelser; tvivl'),
+    ('private.feed_cursor_noegle', 'aldrig', 'feedets cursornøgle; formidling'),
+    ('private.interpretation_predicate', 'aldrig', 'prædikatkatalog; konfiguration'),
+    ('private.interpretation_promotion_rule', 'aldrig', 'promotionsregler; konfiguration'),
+    ('private.interpretation_promotion_rule_line', 'aldrig', 'promotionsregler; konfiguration'),
+    ('private.relation_persona_profile', 'aldrig', 'relationspersona-writerens profiler; data fra migration'),
+    ('private.narrative_record_contract', 'aldrig', 'narrativkontraktens version; ændres ved cutover, ikke af en import'),
+    ('private.narrative_legacy_publication', 'aldrig', 'ældre publiceringsform før kontrakt v2'),
+    ('private.legacy_placement_disposition', 'aldrig', 'ældre placeringsafgørelser (1939-sporet)'),
+    ('private.marriage_ordinal_correction', 'aldrig', 'redaktionel rettelse af ægteskabsnumre'),
+    ('private.text_revision_reconciliation', 'aldrig', 'redaktionel afstemning af tekstrevisioner'),
+    ('private.relation_classification_event', 'aldrig', 'redaktionel relationsklassifikation'),
+    ('private.relation_reopen', 'aldrig', 'redaktionel genåbning af relationer'),
+    ('private.identity_control_parent_card', 'aldrig', 'forældrekort i identitetskontrollen; uden for bogtabel(); tvivl'),
+    ('private.identity_control_parent_event', 'aldrig', 'forældrekortenes hændelser; uden for bogtabel(); tvivl'),
+    ('private.source_persona_identity_candidate_run', 'aldrig', 'kandidatkørsel; skrives af red_record_identity_candidates i egen transaktion, ikke under en importbatch; tvivl'),
+    ('private.source_persona_identity_candidate', 'aldrig', 'kandidater; skrives af red_record_identity_candidates i egen transaktion, ikke under en importbatch; tvivl'),
+    ('private.identity_mutation_generation', 'aldrig', 'singleton, som samme_som-mutationer opdaterer; holder kun, så længe en import ikke skriver samme_som/ikke_samme_som'),
+    ('private.identity_relation_update_prelock', 'aldrig', 'transaktionsbundet bevis for samme_som-relationsopdatering; holder kun, så længe en import ikke opdaterer identitetsrelationer'),
+    ('private.reimport_name_completion_result', 'aldrig', 'navnekomplettering af eksisterende personer (red_apply_reimport_name_completion); ikke en del af en ny slægts oprettelse; tvivl'),
+    ('private.reimport_case_authorization', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.reimport_case_batch', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.reimport_case_event', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.person_purge_manifest', 'aldrig', 'personsletningens manifest'),
+    ('private.person_purge_udbakke', 'aldrig', 'personsletningens udbakke')
+  ) v(tabel, klasse, begrundelse)
+$$;
+
+CREATE OR REPLACE FUNCTION private.creation_import_projektion()
+RETURNS TABLE(tabel text, kolonne text, art text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    -- egen: person.staged/levende/privat (ægtefællewriteren) og koen (S7).
+    ('person', 'staged', 'egen'),
+    ('person', 'levende', 'egen'),
+    ('person', 'privat', 'egen'),
+    ('person', 'koen', 'egen'),
+    ('slaegt', 'status', 'egen'),
+    ('narrative', 'privat', 'egen'),
+    -- narrative har ingen published_at; bindingens BEFORE-trigger sætter den ved publicering (Codex fund 1).
+    ('private.narrative_record_publication', 'status', 'egen'),
+    ('private.narrative_record_publication', 'published_at', 'egen'),
+    -- Præcis SET-listen i decide_source_persona_identity's ON CONFLICT (source_persona_id) DO UPDATE.
+    ('private.source_persona_identity', 'canonical_person_id', 'egen'),
+    ('private.source_persona_identity', 'decision_status', 'egen'),
+    ('private.source_persona_identity', 'version', 'egen'),
+    ('private.source_persona_identity', 'evidence', 'egen'),
+    ('private.source_persona_identity', 'decided_by', 'egen'),
+    ('private.source_persona_identity', 'decided_by_name', 'egen'),
+    ('private.source_persona_identity', 'decided_at', 'egen'),
+    ('private.source_persona_identity', 'updated_at', 'egen'),
+    -- cache: visningscachen (invariant 4) = version_pk_registry.skip_cols for person.
+    ('person', 'visning_navn', 'cache'),
+    ('person', 'visning_foedt', 'cache'),
+    ('person', 'visning_doed', 'cache'),
+    ('person', 'visning_titel', 'cache'),
+    ('person', 'visning_efternavn', 'cache'),
+    ('person', 'visning_fuldt_navn', 'cache'),
+    ('person', 'visning_floruit', 'cache')
+  ) v(tabel, kolonne, art)
+$$;
+
+CREATE OR REPLACE FUNCTION private.creation_import_polymorf()
+RETURNS TABLE(tabel text, type_kolonne text, id_kolonne text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    ('assertion', 'objekt_type', 'objekt_id'),
+    ('assertion', 'target_type', 'target_id'),
+    ('change_set', 'subjekt_type', 'subjekt_id'),
+    ('conclusion', 'target_type', 'target_id'),
+    ('entity_description', 'subjekt_type', 'subjekt_id'),
+    ('fact', 'subjekt_type', 'subjekt_id'),
+    ('haendelse', 'subjekt_type', 'subjekt_id'),
+    ('narrative', 'subjekt_type', 'subjekt_id'),
+    ('note', 'target_type', 'target_id'),
+    ('relation', 'subjekt_type', 'subjekt_id'),
+    ('relation', 'objekt_type', 'objekt_id'),
+    ('story', 'subjekt_type', 'subjekt_id'),
+    ('suggestion', 'subjekt_type', 'subjekt_id'),
+    ('text_mention', 'kilde_type', 'kilde_id'),
+    ('text_mention', 'maal_type', 'maal_id'),
+    ('private.interpretation_promotion', 'target_type', 'target_id')
+  ) v(tabel, type_kolonne, id_kolonne)
+$$;
+
+-- Katalogvagten. Én række pr. brud (vagt, tabel, detalje); tom = grøn.
+--   uklassificeret            basistabel uden række i tabelklasse() (detalje NULL)
+--   foraeldet                 katalogrække uden basistabel, også en kontroltabel i kataloget
+--   dublet                    tabel med mere end én række (detalje = antal)
+--   klasse_ugyldig            klasse uden for mængden eller tom begrundelse (detalje = klasse)
+--   pk_mangler                klasse ≠ aldrig uden primærnøgle (detalje = klasse)
+--   projektion_kolonne_mangler, projektion_art_ugyldig, projektion_dublet
+--   projektion_klasse         projektionens tabel er uklassificeret eller aldrig
+--   cache_afviger             kolonne i den symmetriske forskel mellem cache-listen, person.visning_* og
+--                             version_pk_registry.skip_cols for person (eller cache på en anden tabel end person)
+--   polymorf_udaekket         polymorf_*-par fra person_purge_kandidatkolonner() uden katalogrække (detalje = type/id)
+--   polymorf_kolonne_mangler  katalogpar, hvis kolonner ikke findes (detalje = type/id)
+CREATE OR REPLACE FUNCTION private.creation_import_katalog_vagt()
+RETURNS TABLE(vagt text, tabel text, detalje text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  WITH basis AS (
+    SELECT CASE WHEN n.nspname='public' THEN c.relname::text ELSE n.nspname||'.'||c.relname END AS tabel, c.oid AS relid
+      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p')
+       AND NOT (n.nspname='private' AND c.relname IN ('creation_import','creation_import_batch','creation_import_write'))
+  ), kat AS (
+    SELECT k.tabel, k.klasse, k.begrundelse, b.relid
+      FROM private.creation_import_tabelklasse() k LEFT JOIN basis b ON b.tabel=k.tabel
+  ), proj AS (
+    SELECT p.tabel, p.kolonne, p.art,
+           to_regclass(CASE WHEN p.tabel LIKE 'private.%' THEN p.tabel ELSE 'public.'||p.tabel END)::oid AS relid
+      FROM private.creation_import_projektion() p
+  ), poly AS (
+    SELECT p.tabel, p.type_kolonne, p.id_kolonne,
+           to_regclass(CASE WHEN p.tabel LIKE 'private.%' THEN p.tabel ELSE 'public.'||p.tabel END)::oid AS relid
+      FROM private.creation_import_polymorf() p
+  ), kandidatpar AS (
+    SELECT DISTINCT k.tabel,
+           CASE WHEN k.art='polymorf_type' THEN k.kolonne ELSE regexp_replace(k.kolonne,'_id$','_type') END AS type_kolonne,
+           CASE WHEN k.art='polymorf_id' THEN k.kolonne ELSE regexp_replace(k.kolonne,'_type$','_id') END AS id_kolonne
+      FROM private.person_purge_kandidatkolonner() k
+     WHERE k.art IN ('polymorf_id','polymorf_type')
+  ), cache_kat AS (
+    SELECT kolonne FROM proj WHERE art='cache' AND tabel='person'
+  ), cache_attr AS (
+    SELECT a.attname::text AS kolonne FROM pg_catalog.pg_attribute a
+     WHERE a.attrelid=to_regclass('public.person') AND a.attname LIKE 'visning\_%' AND a.attnum>0 AND NOT a.attisdropped
+  ), cache_reg AS (
+    SELECT unnest(r.skip_cols) AS kolonne FROM public.version_pk_registry r WHERE r.tabel='person'
+  )
+  SELECT * FROM (
+    SELECT 'uklassificeret'::text, b.tabel, NULL::text FROM basis b WHERE NOT EXISTS (SELECT 1 FROM kat k WHERE k.tabel=b.tabel)
+    UNION ALL
+    SELECT 'foraeldet', k.tabel, NULL FROM kat k WHERE k.relid IS NULL
+    UNION ALL
+    SELECT 'dublet', k.tabel, count(*)::text FROM kat k GROUP BY k.tabel HAVING count(*)>1
+    UNION ALL
+    SELECT 'klasse_ugyldig', k.tabel, k.klasse FROM kat k
+     WHERE k.klasse IS NULL OR k.klasse NOT IN ('slettes','skelet','audit','midlertidig','aldrig')
+        OR nullif(btrim(k.begrundelse),'') IS NULL
+    UNION ALL
+    SELECT 'pk_mangler', k.tabel, k.klasse FROM kat k
+     WHERE k.relid IS NOT NULL AND k.klasse IS DISTINCT FROM 'aldrig'
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=k.relid AND c.contype='p')
+    UNION ALL
+    SELECT 'projektion_kolonne_mangler', p.tabel, p.kolonne FROM proj p
+     WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                        WHERE a.attrelid=p.relid AND a.attname=p.kolonne AND a.attnum>0 AND NOT a.attisdropped)
+    UNION ALL
+    SELECT 'projektion_art_ugyldig', p.tabel, p.kolonne FROM proj p WHERE p.art IS NULL OR p.art NOT IN ('egen','cache')
+    UNION ALL
+    SELECT 'projektion_dublet', p.tabel, p.kolonne FROM proj p GROUP BY p.tabel, p.kolonne HAVING count(*)>1
+    UNION ALL
+    SELECT 'projektion_klasse', p.tabel, p.kolonne FROM proj p
+     WHERE NOT EXISTS (SELECT 1 FROM kat k WHERE k.tabel=p.tabel AND k.relid IS NOT NULL
+                          AND k.klasse IN ('slettes','skelet','audit','midlertidig'))
+    UNION ALL
+    SELECT 'cache_afviger', p.tabel, p.kolonne FROM proj p WHERE p.art='cache' AND p.tabel<>'person'
+    UNION ALL
+    SELECT 'cache_afviger', 'person', d.kolonne FROM (
+      (SELECT kolonne FROM cache_kat EXCEPT SELECT kolonne FROM cache_attr)
+      UNION (SELECT kolonne FROM cache_attr EXCEPT SELECT kolonne FROM cache_kat)
+      UNION (SELECT kolonne FROM cache_kat EXCEPT SELECT kolonne FROM cache_reg)
+      UNION (SELECT kolonne FROM cache_reg EXCEPT SELECT kolonne FROM cache_kat)) d
+    UNION ALL
+    SELECT 'polymorf_udaekket', q.tabel, q.type_kolonne||'/'||q.id_kolonne FROM kandidatpar q
+     WHERE NOT EXISTS (SELECT 1 FROM poly p WHERE p.tabel=q.tabel AND p.type_kolonne=q.type_kolonne
+                          AND p.id_kolonne=q.id_kolonne)
+    UNION ALL
+    SELECT 'polymorf_kolonne_mangler', p.tabel, p.type_kolonne||'/'||p.id_kolonne FROM poly p
+     WHERE (SELECT count(*) FROM pg_catalog.pg_attribute a WHERE a.attrelid=p.relid
+               AND a.attname IN (p.type_kolonne,p.id_kolonne) AND a.attnum>0 AND NOT a.attisdropped)<>2
+  ) v(vagt, tabel, detalje)
+  ORDER BY 1, 2, 3
+$$;
+REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_import_projektion(),
+  private.creation_import_polymorf(), private.creation_import_katalog_vagt() FROM PUBLIC,anon,authenticated,service_role;
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END creation-import-l0
