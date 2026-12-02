@@ -189,7 +189,9 @@ beslutninger og fortrydelse«.
 ### Task 1: Import-enheden
 
 **Files:**
-- Modify: `schema.sql` (ny sektion sidst; `private.reimport_batch` får kolonnen ved sin `CREATE TABLE`)
+- Modify: `schema.sql` (ny sektion sidst). `private.reimport_batch.import_id` tilføjes i sektionen sidst med
+  `ALTER TABLE … ADD COLUMN IF NOT EXISTS` + FK, ikke i tabellens `CREATE TABLE`. `creation_import` står sidst i filen,
+  og kolonnerækkefølgen skal være den samme som på migrationsstien (katalogpariteten).
 - Modify: `db-migrations.sql` (blok `creation-import-l0`), `db-rls.sql`
 - Modify: `schema.sql` `person_purge_undtagelser()` (rettes, hvor den står)
 - Create: `tests/sql/test-creation-import.sql` (grupper via `-v gruppe=…`, mønster `test-person-purge.sql`)
@@ -320,7 +322,12 @@ beslutninger og fortrydelse«.
     - gemmer kun `kolonner`/`foer`/`efter` for UPDATE, og kun de kolonner, der faktisk ændrede sig;
     - logger ikke en UPDATE uden ændring.
   - Triggeren `trg_creation_import` sættes på via et idempotent `DO`-loop over `creation_import_tabelklasse()` i både
-    `schema.sql` og blokken (mønster `log_change`'s loop). Den skal stå efter alle tabeller i begge katalogrækkefølger.
+    `schema.sql` og blokken. Den skal stå efter alle tabeller i begge katalogrækkefølger.
+    - **Loopet opretter kun, når triggeren mangler i `pg_trigger`, og dropper aldrig.** `log_change`'s loop er ikke
+      mønstret her: dens `DROP TRIGGER IF EXISTS` tager ACCESS EXCLUSIVE og blokerer læserne på det levende site
+      (samme fælde som »hele db-rls i deploy låser læsere«).
+    - `CREATE TRIGGER` tager SHARE ROW EXCLUSIVE. Den blokerer skrivere kortvarigt, men ikke læsere.
+    - En ændret triggerdefinition kræver en egen beslutning om låsning, ikke en stille DROP i loopet.
   - `public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text) RETURNS uuid`. Den:
     - kalder `public.red_begin_reimport`;
     - ved en ny, åben batch: sætter `import_id`, logger autorisations- og batchrækken som `audit` med
@@ -364,14 +371,20 @@ beslutninger og fortrydelse«.
     - `IMPORT_KONTROL_UOPLISTET_FELT`, når en UPDATE med `egen=true` har `kolonner` uden for `projektion` (art `egen`
       eller `cache`);
     - `IMPORT_KONTROL_FREMMED_SLETNING`, når en DELETE har `egen=false`.
-  - `public.red_finalize_import_batch(p_batch_id uuid) RETURNS jsonb`. Den:
-    - kræver `import_id`;
-    - kalder `public.red_finalize_reimport`;
-    - sætter `after_sha256 = private.reimport_canonical_json_sha256(to_jsonb(<aktuel række>))` på den seneste
-      logrække pr. (tabel, pk), der stadig findes (dynamisk SQL pr. tabel);
-    - kører `creation_import_kontroller`;
-    - sætter importstatus `forberedt` → `delvist skrevet`;
-    - nulstiller `app.creation_import_batch` og `app.creation_import_element`.
+  - `public.red_finalize_import_batch(p_batch_id uuid) RETURNS jsonb`. Den kræver `import_id` og gør følgende **i
+    denne rækkefølge**:
+    1. Mens batchen stadig er `open`: sætter `after_sha256` på den seneste logrække pr. (tabel, pk), der stadig
+       findes (dynamisk SQL pr. tabel). Værdien er `private.reimport_canonical_json_sha256(to_jsonb(<aktuel række>) - <projektion art cache for tabellen>)`.
+       `visning_*` holdes ude, fordi cachen regenereres af triggere (invariant 4) og ellers ville stoppe L1b's
+       låsekontrol uden grund.
+    2. Kører `creation_import_kontroller`.
+    3. Nulstiller `app.creation_import_batch` og `app.creation_import_element`.
+    4. Kalder `public.red_finalize_reimport`. Den sætter batchen til `finalized`, og den UPDATE fanges ikke, fordi
+       indstillingen er nulstillet. Ellers ville triggeren se en batch, der ikke længere er `open`, og rejse
+       `IMPORT_BATCH_UGYLDIG`.
+    5. Logger batchrækkens UPDATE eksplicit med `creation_import_log` som `audit`, som begin gør.
+    6. Sætter importstatus `forberedt` → `delvist skrevet`.
+  - `creation_import_kontroller`'s regler 1-3 gælder ikke for tabeller i klassen `audit`.
   - Returværdien er `red_finalize_reimport`'s resultat plus `"skriveliste": {"<tabel>": {"<klasse>": n}}`.
 
 - [ ] **Step 1: Skriv de fejlende tests i gruppe `finalize`:**
@@ -458,7 +471,9 @@ beslutninger og fortrydelse«.
   3. Dump med `age`-kopi og hash.
   4. Generalprøve på en restore af samme dump: blokken én og to gange, verify-enheden og gruppen `finalize`.
   5. **Måling** af blokkens køretid og ventetid på låse ved `CREATE TRIGGER` på alle tabeller (prod er 25-40 gange
-     langsommere).
+     langsommere). **Lås-art kontrolleres, ikke kun tid.** Under generalprøven læses `pg_locks` for blokkens
+     backend fra en anden forbindelse. Ingen `AccessExclusiveLock` på en tabel må forekomme. En kopi uden læsere
+     viser ellers ikke, at læserne ville blive blokeret.
   6. **Prod-kørsel** efter projektejerens ja, med `--jeg-mener-det`.
   7. Efterkontrol (verify-enheden).
   8. `get_advisors`.
@@ -491,18 +506,24 @@ beslutninger og fortrydelse«.
     - beregner `sha = sha256(to_jsonb(r)::text)`.
   - `sammenlign.sql` (variabler `foer`, `efter`, `import_id`):
     - udskriver `NY|ÆNDRET|SLETTET` pr. diffrække;
-    - fejler med `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` for en diffrække uden en matchende listerække (samme tabel og
-      pk, op svarer til). For klassen `audit` matches kun på (tabel, pk), fordi en autorisation kan være oprettet før
-      eller i samme transaktion som batchen;
-    - fejler med `IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN` for en listerække uden diff, medmindre klassen er
-      `midlertidig`, eller rækken er en UPDATE, der blev rullet tilbage til samme værdi i batchen;
+    - **Enheden er nettoeffekten pr. (tabel, pk), ikke pr. listerække.** Én række kan have flere listerækker
+      (`person_create` indsætter og opdaterer samme identitetsrække). Listens nettoeffekt er:
+      - første op INSERT og rækken findes til sidst → NY;
+      - INSERT … DELETE → ingen;
+      - kun UPDATE → ÆNDRET;
+      - sidste op DELETE på en række, der fandtes før → SLETTET.
+      For klassen `audit` sammenlignes kun (tabel, pk), fordi en autorisation kan være oprettet før eller i samme
+      transaktion som batchen.
+    - fejler med `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` for en diffnøgle uden samme nettoeffekt på listen;
+    - fejler med `IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN` for en nettoeffekt på listen uden diffnøgle. Undtaget er
+      nøgler, hvis nettoeffekt er »ingen« (`midlertidig`), og UPDATE'er, der endte på samme værdi;
     - `private.creation_import` og `private.creation_import_write` indgår ikke i diffen. De kontrolleres separat: de
       må kun være vokset med importens egne rækker.
     - Exit-kode ≠ 0 ved fejl (`\if` + `SELECT 1/0`-mønstret, ikke `\quit`).
 
 - [ ] **Step 1: Skriv testscriptet** (frisk base + fixture + gruppen `syntetisk`'s opsætning). Tilfældene er:
   - `alt_fundet`: snapshot før → syntetisk import → snapshot efter → `sammenlign.sql` exit 0, og antallet af
-    diffrækker er lig antallet af listerækker uden `midlertidig`;
+    diffnøgler er lig antallet af distinkte (tabel, pk) på listen med en anden nettoeffekt end »ingen«;
   - `uden_om_opdages`: i importens transaktion skrives én række med `SET LOCAL session_replication_role = replica`, så
     triggeren ikke fyrer → exit ≠ 0 med `IKKE_PAA_LISTEN`;
   - `fremmed_session_opdages`: en anden forbindelse indsætter en `note` mellem de to snapshots → `IKKE_PAA_LISTEN`;
@@ -522,13 +543,20 @@ beslutninger og fortrydelse«.
 
 **Interfaces:**
 - Produces: `indholdshash.sql` (variabel `import_id`, læser kun).
-  - Udskriver en sorteret liste `tabel|klasse|op|idfri_sha` og til sidst `TOTAL|<sha256 af listen>`.
+  - Udskriver en sorteret liste `tabel|klasse|nettoeffekt|idfri_sha` pr. (tabel, pk) og til sidst
+    `TOTAL|<sha256 af listen>`.
+  - **Klassen `audit` indgår ikke i TOTAL.** Den bærer nonce, `expires_at` og `database_identity` (med basens navn),
+    som altid er forskellige mellem to kørsler. Audit-rækkerne tælles kun.
   - Id-fri række: `to_jsonb(r)`, hvor følgende kolonner fjernes:
     - PK-kolonner med default (identity eller `gen_random_uuid()`);
     - alle FK-kolonner;
     - `_id`-kolonnen i hvert par fra `creation_import_polymorf()`;
-    - timestamptz-kolonner med default;
-    - kolonner, der hedder `principal_id`, `actor_id` eller `*_by`.
+    - **alle** timestamptz-kolonner, også dem uden default, som sættes i kode;
+    - kolonner, der hedder `principal_id`, `actor_id` eller `*_by`;
+    - projektion art `cache` (`visning_*`);
+    - kolonnerne i en **navngiven undtagelsesliste i filen**, hver med begrundelse. Listen er til jsonb-kolonner, der
+      indlejrer id'er eller state-sha'er, fx identitetsevents' `evidence`. Den starter tom og udvides kun med en
+      begrundelseslinje pr. kolonne. Står en kolonne der uden begrundelse, er det et reviewfund.
   - Kolonnelisten beregnes fra `pg_catalog`.
 
 - [ ] **Step 1: Skriv testen `samme_resultat_to_baser`.** To friske baser (`<db>_a`, `<db>_b`) får samme fixture og
@@ -677,6 +705,13 @@ beslutninger og fortrydelse«.
 ---
 
 ## Åbne spørgsmål (til projektejeren før Task 1)
+
+0. **Designvalg 1: én fælles trigger på alle ca. 105 tabeller** i stedet for et logkald i hver writer.
+   - Uden for en import gør triggeren intet, men den kører ved hver skrivning, også Redaktionens. Omkostningen svarer
+     til `log_change`'s.
+   - Ved prod-ceremonien får hver tabel en kort skrivelås (ikke læselås), mens triggeren sættes på.
+   - Alternativet er eksplicitte logkald i hver writer. Det rører ingen fremmede tabeller, men en ny writer kan glemme
+     et kald. Sammenligningen på kopien ville fange det, men først i et kopibevis, ikke i CI-testen af writeren.
 
 1. **Designvalg 8.** Skrivelisten kommer som undtagelse i personsletningens katalog, ikke på inventaret. Den rummer
    person-id'er og projektionsværdier, men ingen navne eller tekst. En sletning af en importperson gør listen stale,
