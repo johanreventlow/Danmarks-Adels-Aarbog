@@ -8,7 +8,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 > læserne ser forkert (fund fra #409's gennemgang); slut = runde 1's kørsel i prod; retur = 7b's PR 2.
 
 - **»Ikke et gods« frem for sletning:** et godsnavn, der ikke er et gods (»o.s.v.«, en hel sætning om en skænkning),
-  markeres `ikke_gods` (#471's ordning). Ejerforholdet og påstanden bliver, men skjules for læserne.
+  markeres `ikke_gods` (#471's ordning). Ejerforholdet og påstanden bliver, men skjules for læserne. De to fund (estate
+  284 og 230) var allerede markeret af #471 og er ikke med i kørslen.
 - **Fejllæst godsnavn lægges sammen:** »Kain« er bogens »Kalø (1690)«; `red_sammenlaeg_estate` flytter ejerforholdet til
   Kalø og bevarer citatet.
 - **Omtaleår læst som begivenhed trækkes tilbage:** »Peter von Ahlefeldt, der nævnes 1456« gav både en vielse og en

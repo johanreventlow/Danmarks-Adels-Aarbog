@@ -1,4 +1,4 @@
--- Fortryd-test (kun i prøven): alle 7 ændringssæt fortrydes baglæns med red_fortryd_change_set. Bagefter står alle
+-- Fortryd-test (kun i prøven): alle 5 ændringssæt fortrydes baglæns med red_fortryd_change_set. Bagefter står alle
 -- berørte rækker præcis som før, og sammenlægningen 360 → 167 er væk.
 DO $f$
 DECLARE v_cs bigint; v_n int;
