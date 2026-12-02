@@ -273,6 +273,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-rls.sql
+          # 7b L0: import-enhed og skriveliste (grupperne indlæser selv v2-bootstrap og ruller tilbage).
+          psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-family-id-identity.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-evidence-promotion.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-predicate.sql
@@ -298,6 +303,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-rls.sql
+          # 7b L0: import-enhed og skriveliste (grupperne indlæser selv v2-bootstrap og ruller tilbage).
+          psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-evidence-promotion.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-promotion-targets.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-control-classification.sql
@@ -496,6 +506,8 @@ jobs:
           # Katalogparitet (review 36 D1): udtræk FØR testene, som ændrer grants og tilføjer hjælpefunktioner.
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-catalog-parity.sql > catalog-upgraded.txt
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-writer.sql
+          # 7b L0: syntetisk import med de rigtige writere gennem skrivelisten (indlæser selv v2-bootstrap; ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f db-rls.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-name-completion.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-1939-v50-production-writer.sql
@@ -768,10 +780,18 @@ jobs:
         # #424's upgrade-test er pensioneret (tests/ikke-i-ci.txt); testen fortryder også tre sæt skrevet før blokken
         # (et af dem #530-formet: period_type 'floruit' på et embede) og prøver fortryd-runbooken.
         run: bash tests/sql/test-kort-perioder-upgrade.sh ci_kortper_upgrade 8863284f
+      # #424's upgrade-test (test-sidekort-424-upgrade.sh) er pensioneret (tests/ikke-i-ci.txt): blokken
+      # sidekort-424 står ikke længere sidst i db-migrations.sql. 7b L0's upgrade-test afløser den nedenfor.
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
         run: bash tests/sql/test-datograenser-fortryd.sh ci_dg564_fortryd 65c97c27
+      - name: Opgradering fra prods skema (7b L0 · import-enhed og skriveliste, blok creation-import-l0)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # 5219475e = sidste DB-commit i main efter #572 (sidekort #424, i prod 2/12 §72) — prods SQL før
+        # creation-import-l0. Blokken alene i én transaktion, to gange; hele migrationen to gange; verify-enheden
+        # creation-import-l0 rød før og grøn efter; fuld db-verify.
+        run: bash tests/sql/test-creation-import-upgrade.sh ci_l0_upgrade 5219475e
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded

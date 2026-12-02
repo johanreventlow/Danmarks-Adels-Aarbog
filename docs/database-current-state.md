@@ -529,6 +529,136 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 76. Importen som enhed og skrivelisten (7b L0) — blok `creation-import-l0` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
+udtrækker blok og verify-enhed fra grenen `feat/7b-l0-fundament`, kræver blok-sha
+`bd4f93dddaa94e170e0a5471ebd3b9b780cb771f37d233f9d843e855776284c0` (1.111 linjer) før enhver forbindelse og præcis ét
+flag (`--backup` / `--restore` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). Prøve
+og kørsel er samme form i ÉN session (`BEGIN;` + blok + verify-enhed + `ROLLBACK;`/`COMMIT;`). Scriptet blev øvet mod
+lokale kopier af restoren, også at en låsekonflikt giver `lock timeout`, fuld tilbagerulning og intet efterladt.
+Runbook: `docs/runbooks/2026-12-02-creation-import-l0.md`. PR #585. Plan `docs/superpowers/plans/2026-12-02-7b-l0-fundament.md`.
+
+- **Forhåndstjek (MCP, læs):** 104 tabeller i public/private; `private.creation_import` fandtes ikke;
+  `private.reimport_batch`' kolonnesæt = verify-enhedens 13 kolonner; `private.person_purge_undtagelser()` md5
+  `e693db9a…` ACL `{postgres=X/postgres}`; `origin/main` uden DB-commits siden prods SQL-base `5219475e`.
+- **Backup:** `~/.private/creation-import-l0/daa-prod-20261202T153045Z-foer-creation-import-l0.dump` (pg_dump -Fc
+  --no-owner, 21,5 MB, mode 600, sha256 `55fd6d339a144dfc2c9c257aa664d1ea687c856e34f1a27d20ca6d389cbb44cc`). Ingen
+  `age`-kopi (som §71-§72).
+- **Generalprøve** på kopier af en lokal restore af dumpet (katalogtal, funktionskroppe og -ACL og rækketal = prod;
+  tabel-ACL kun NULL lokalt mod `{postgres=arwdDxtm/postgres}` i prod, semantisk ens): verify-enheden rød før
+  blokken (`tabellen private.creation_import mangler`); blokken 2× + enheden grøn; testgrupperne enhed, katalog,
+  fangst, finalize og syntetisk og personsletningens `inventar` grønne; fuld db-verify grøn (200 OK) efter at to kendte
+  miljøforhold er efterlignet i kopien (prods `service_role`-ret på `red_ret_ocr_paastand` og `postgres`' globale
+  `REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, jf. 6e-2's stand-in-artefakt). Med prods default privileges for
+  funktionsskaberen får de tre nye `red_*` kun `postgres` + `authenticated`.
+  - **Låse:** `1 | 104 | 0 | t` (ét backend, 104 `ShareRowExclusiveLock`, 0 `AccessExclusiveLock` på eksisterende
+    tabeller); observatør på anden base og efter commit `f`. N = 104 (+ 104 TRUNCATE-vagter).
+  - **Køretid lokalt:** 98 ms i alt, største sætning 33 ms.
+  - **Skrive-overhead:** `UPDATE public.fact SET faktatype = faktatype` (7.655 rækker, `UPDATE 7655` i alle seks)
+    før 110/96/162 ms, efter 96/96/112 ms: ingen målbar forskel uden import.
+- **Prøve i prod:** `PROEVE_OK`, 3,81 s til `ROLLBACK`; enheden OK i transaktionen og rød igen bagefter;
+  personsletningens md5/ACL uændret, 0 triggere, intet nyt ændringssæt.
+- **DDL:** `DEPLOY_OK`, 2,70 s til `COMMIT`; `NOTIFY pgrst`; `NOTICE:  OK: creation-import-l0`.
+- **Efter (MCP, læs):** 107 tabeller (de tre nye); `trg_creation_import` og `trg_creation_import_truncate` på hver af de
+  104 katalogtabeller; den udskudte vagt `trg_creation_import_batch_finaliseret` DEFERRABLE INITIALLY DEFERRED;
+  `begin_xid xid8` og `import_finaliseret boolean` NOT NULL; 0/0/0 rækker i de tre kontroltabeller; de tre `red_*`
+  `{postgres=X/postgres,authenticated=X/postgres}`, ingen anon-EXECUTE, ingen klienttabelret på skrivelisten;
+  `person_purge_undtagelser()` md5 `e4dc6889…` (= lokal efter blokken), ACL uændret; 87 RLS-politikker i public
+  som før.
+- **Advisors:** ingen nye fundtyper. Security: `rls_enabled_no_policy` (INFO) på de tre nye private tabeller (med
+  vilje) og `authenticated_security_definer_function_executable` på de tre `red_*` (redaktørvagten står i
+  funktionerne, som de øvrige `red_*`). Performance: `creation_import_source_id_fkey` uden indeks (INFO) og to
+  ubrugte nye indeks (tomme tabeller).
+
+**Hvad:** en import bliver en enhed i databasen. `private.creation_import` (importen), `private.creation_import_batch`
+(kobling batch → import, bundet til begin-transaktionen; `private.reimport_batch` er uændret) og
+`private.creation_import_write` (skrivelisten). Klassekatalog for alle 104 tabeller med katalogvagt. Én AFTER
+ROW-trigger og én BEFORE TRUNCATE-vagt pr. katalogtabel, begge med en WHEN-betingelse på `app.creation_import_batch`:
+uden for en import lægges ingen trigger-hændelse i kø, og dagens skrivninger er uændrede. `red_create_import`,
+`red_begin_import_batch` og `red_finalize_import_batch` (kun `authenticated`, redaktørvagt). Skrivelisten gemmer
+værdier kun for skelet-projektioner (i dag `slaegt.status`), ellers kun kolonnenavne. Ingen web-ændring.
+
+**Ny regel for alt DB-arbejde efter L0:** en ny tabel i public/private skal klassificeres i
+`private.creation_import_tabelklasse()` og have begge triggere (samme loop som blokken), og en ny afledt kolonne skal
+stå som `cache` i `private.creation_import_projektion()`. Ellers bliver katalogvagten og verify-enheden
+`creation-import-l0` røde. Opgraderingstests bygger fra prods SQL efter denne blok.
+
+**Fortryd:** runbookens afsnit »Fortryd« (bemærk: DROP af triggerne tager ACCESS EXCLUSIVE på hver tabel).
+
+## 75. Oplysninger, som 1939-importen hæftede på en forkert person, er fjernet (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/importfejl-2026-12-02/importfejl.zsh` (præcis ét flag; pinner
+kørslens sha256 `d20de9e3…c6bf` og fortryd-testens `d65577c3…8646`). Kørsel:
+`docs/runbooks/2026-12-02-importfejl-forkert-person.sql`; beslutning `docs/decisions.md` 2026-12-02. Ingen DDL.
+
+- **Fund:** 1939-efterudtrækket udtrak fakta af en forkert posts tekst (se beslutningen). Kontrolscript:
+  `tools/importfejl-2026-12-02/forkert_tekst.py` (udtrækstekst mod postens egen tekst i arbejdsfilerne).
+- **Rettet:**
+  - 6 datopåstande med faktum, konklusion og citation: 1070 Christian Albrecht (fødsel 1745, død »s. A.«, begravelse
+    24 Dec., fra 1079), 1808 Hr. Otto (død 12 Nov. 1587, begravelse 17 Dec., fra 1462), 1813 Carl von Carlstein
+    (død »kort før 1761«, fra 951).
+  - Familie 722 (kun 1109 Ditlev som part, fra Henning 960's tekst) fjernet; dens note 1557 (Dorothea von Lehstens
+    forældre) flyttet til familie 395 (Henning ⚭ Dorothea).
+  - Navnecitaterne 11174, 12679, 12686 sat til personens egen tekst.
+- **Backup:** `~/.private/importfejl-2026-12-02/daa-prod-20261202150854Z-foer-importfejl.dump` (sha256 `71bf0a22…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle fire sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; prod uændret bagefter.
+  Første prøve stoppede ved en for streng forudsætning (familie 395 har note 1454); rettet til at kræve netop den.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7693–7696** (1070, 1808, 1813, 1109). Efterkontrol (MCP, læs): påstande,
+  fakta og familie 722 væk; note 1557 på familie 395; citaterne rettet; `visning_foedt/doed` tomme for 1070, 1808 og
+  1813, Ditlevs `visning_doed` stadig 1547.
+- **Fortryd:** i personens historik, eller `importfejl.zsh --fortryd`. Fortrydes §68 i sin helhed, giver sæt 7119,
+  7562 og 7563 divergens (påstandene findes ikke): fortryd denne kørsel først.
+- **Samme dag i redaktionen:** 1300's fødsel (»186l« → 1861) og 1271's død (»3 Febr. 1873« → 8 Febr. 1878) rettet af
+  projektejeren i kvalitetsarket. Emekes og Claus' manglende 1939-tekster: #587.
+
+## 74. 27 dødsdatoer uden eget år får en rettet læsning (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/dato-409/haandrettelse/haand409.zsh` (præcis ét flag; pinner
+kørslens sha256 `31c392a9…d9e2` og fortryd-testens `f4058f9b…8403`). Kørsel: `docs/runbooks/2026-12-02-haandrettelse-409.sql`,
+genereret af `tools/dato-409/haandrettelse/runbook.py`. Ingen DDL.
+
+- **Grundlag:** projektejerens gennemgang i et lokalt HTML-ark (`ark.tpl.html` + `rows.json`, sha `c35662d2…`; 30 fødsels-
+  og dødsdatoer på afdøde, ikke-private personer, hvor bogen skriver »s. A.«, »s.m.«, »s.d.« o.l.). Svar (`svar.json`,
+  sha `37c8d6e9…`): 28 »brug buddet«, 2 »ret ikke« (77 »147(5?)«, 1070 uden ankerdato). Buddene er læst af bogens
+  tekst; kæden fødsel → dåb → død gav forkerte bud hos voksne (»s. A.« henviser til seneste dato i teksten).
+  1300 (»25 April 186l«, læsefejl) er taget ud og rettes med »Ret læsefejl«. Tre 2018-20-værdier med sted fik dato +
+  sted (projektejeren: »dato + sted«), fx »† s.d. på Pederstrup« → »† 29. juni 1869 på Pederstrup«.
+- **Hvorfor kun fødsel/død:** ingen læser bruger grænser for dåb og begravelse (feed, »på denne dag« og jubilæer læser
+  kun fødsel/død), så de ~290 relative dåbs-/begravelsesdatoer er parkeret i #409.
+- **Skrivevej:** `red_edit_oplysning` som redaktionen (ny egen påstand med bogens ord, samme kilde og side; konklusionen
+  flyttes), ét ændringssæt pr. person med summary `haandrettelse-409: …`. Bogens påstand er uændret.
+- **Backup:** `~/.private/haand-409/daa-prod-20261202141251Z-foer-haand-409.dump` (sha256 `af7614b0…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 27 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; bagefter 0 sæt og 0 nye påstande i prod.
+- **Kørsel:** `DEPLOY_OK`, nye påstande **16916–16942**, ændringssæt **7656–7682**; udskrift i `~/.private/haand-409/`.
+  Efterkontrol (MCP, læs): 27/27 valgt og `afklaret` med grænser (18 dagpræcise, 9 kun år: »maj 1813« og »febr. 1643«
+  kan ikke gemmes med måned); de 27 gamle påstande uændrede.
+- **Fortryd:** i personens historik, eller `haand409.zsh --fortryd` (fortryder alle `haandrettelse-409:`-sæt baglæns).
+
+## 73. Embeder, der kun er belagt på datoen, er markeret »nævnt som« (#530) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (13:30 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script, der pinner
+runbookens sha256 (`f4981373…cc84`) og har præcis ét flag (`--proeve` / `--jeg-mener-det`). Runbook:
+`docs/runbooks/2026-12-02-embede-naevnt-som-530.sql`, beslutning `docs/decisions.md` 2026-12-02 (#530). Ingen DDL.
+
+- **Grundlag:** projektejerens afgørelsesark over 67 af 452 embeder med periode (kun afdøde og ikke-private), data-sha
+  `07a51c36…0398`. Svaret blev rettet i seks rækker efter gennemgang med projektejerens ja (svar-sha `e7624e41…e88b`,
+  oprindelig `74f1eda1…36d9`). Udfald: 27 »nævnt som«, 38 tiltrædelse, 2 »andet«.
+- **Forhåndstjek (MCP læsning, lige før prøven, efter frisk `git fetch`):** 27/27 mål passer på relation, valgt påstand,
+  rolle og `periode_raw`; ingen kvalifikator på de valgte påstande, præcis én citation hver; 0 relationer med
+  `period_type`; ingen DB-ændringer i `origin/main` siden grenen.
+- **Prøve (13:29 UTC):** rapport 27 mål, ROLLBACK; bagefter 0 `period_type`, 0 floruit-påstande, intet nyt ændringssæt.
+- **Backup:** `~/.private/embede-530/daa-prod-20261202133003Z-foer-embede-530.dump` (21,5 MB, mode 600, sha256
+  `e7ae0c41820b7eb8bf3bbb3ae0dee387b38fcea96da0d67cf3aa0fb2ed20741b`).
+- **Kørsel (13:30 UTC):** COMMIT i ændringssæt **7598** (`embede_naevnt_som_530`, 108 hændelser = 27 × påstand,
+  citation, konklusion og relation).
+- **Efter:** 27 relationer med `period_type = 'floruit'` og ingen andre typer; 27 valgte påstande med `floruit` og
+  `uforanderlig = false`; de 27 gamle påstande uændrede; relation 54 (person 41) `1333 (7. aug.) | floruit`. Som anon:
+  alle 27 rækker læsbare, inkl. person 41.
+- **Fortrydelse:** `SELECT red_fortryd_change_set(7598);` som redaktør (gendanner konklusioner og `period_type`, fjerner de
+  nye påstande og citationer; afprøvet i `tests/sql/test-embede-530-runbook.sh`).
+- **Visning:** web og mobil viser »nævnt som …«, når PR'en for #530 er merget (`embedeEtiket` i `@daa/core`).
+
 ## 72. Sidekortet tjekker hele det trykte interval (#424, rest fra #389) — blok `sidekort-424` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12 (09:28 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med job-scripts som ved §70

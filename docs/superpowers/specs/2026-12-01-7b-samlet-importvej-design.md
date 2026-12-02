@@ -308,7 +308,9 @@ L0.
 - Klasserne er:
   - `slettes` (importens kanoniske rækker og deres identitets- og publiceringsstrømme);
   - `skelet` (bliver stående, §5.6);
-  - `projektion` (med før/efter);
+  - `projektion` (med navnene på de ændrede kolonner; før- og efterværdier gemmes kun for skeletprojektioner, dvs.
+    projektion art `egen` på en tabel i klassen `skelet`, i dag kun `slaegt.status`. Andre UPDATEs har ingen værdier på
+    listen, så den rummer ingen navne, tekst eller personfelter; Ruling 7, L0-planens designvalg 8);
   - `audit` (bevares altid: `reimport_event`, `change_set`/`change_event`, fortrydelsens egen post);
   - `midlertidig`.
 

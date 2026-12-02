@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-02 — Scannede sider læses af tre vidner (OCR-øvelse, DAA 1948)
+
+De fleste kommende udgaver findes kun som scanninger med et OCR-lag. Hvor godt teksten kan komme korrekt ud, er nu
+målt på én stamtavle i DAA 1948 (PDF 516-542, 27 sider).
+
+- **Tre vidner:** PDF'ens eget OCR-lag, Opus og Sonnet. Modellerne ser kun sidebilledet.
+- **Afgørelsesark:** et menneske afgør kun de steder, hvor læsningerne er uenige eller tvivlsomme, i et ark med udsnit
+  af scanningen.
+- **Målte fejlrater pr. tegn:**
+
+  | Vidne | Fejlrate |
+  |---|---|
+  | OCR-laget | 0,78 % |
+  | Sonnet | 0,066 % |
+  | Opus | 0,026 % |
+
+- **Fælles modelfejl:** tre steder tog begge modeller fejl på samme måde. Det blev kun fanget af OCR-laget.
+- **Stikprøve:** ingen fejl i en tilfældig stikprøve på 100 af de automatisk accepterede linjer, dvs. under ca. 3 %.
+- **Leverance:**
+  - scripts i `.claude/skills/daa-extract/scripts/ocr_*.py`
+  - beslutningen om modellæsning i `decisions.md`, 2026-12-02
+  - erfaringsnote i `ny-udgave-erfaringer.md`
+- **Ikke leveret:**
+  - Den verificerede tekst ligger kun lokalt (gitignoreret). Import til Supabase kommer senere.
+  - Ingen ændring i database, web eller mobil (PR #579).
+
 ## 2026-12-02 — Kortene i kobberstikstil (spor 1)
 
 Kortene på personsiden, godssiden og »Slægtens kort« har fået en gammel landkort-tegning som udseende: papirfarve,

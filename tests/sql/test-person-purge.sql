@@ -1377,6 +1377,8 @@ BEGIN
   FOR r IN SELECT n.nspname||'.'||c.relname AS tabel
     FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='private' AND NOT t.tgisinternal AND (t.tgtype::int & 32)=32
+      -- 7b L0's trg_creation_import_truncate (betinget af app.creation_import_batch) er ikke en evidensvagt.
+      AND t.tgname<>'trg_creation_import_truncate'
       AND c.relname IN ('source_persona_identity_event','source_persona_identity_candidate','interpretation_promotion',
         'legacy_placement_disposition','identity_control_parent_card','identity_control_parent_event',
         'relation_reopen','text_revision_reconciliation') ORDER BY c.relname LOOP

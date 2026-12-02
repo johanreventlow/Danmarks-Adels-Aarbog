@@ -71,6 +71,17 @@ describe('fetchPersonDetail udgaveoplysninger', () => {
     expect(d.faktaInput?.fritekstKilde).toEqual({});
     expect(d.faktaInput?.rows).toHaveLength(1);
   });
+  it('#530: et embede med period_type floruit vises som »nævnt som …«; perioden står urørt', async () => {
+    rel.data = [
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Greve', periode_raw: '1333 (7. aug.)', period_type: 'floruit' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 8, rolle: 'Kammerherre', periode_raw: '1700', period_type: null },
+    ];
+    const d = await fetchPersonDetail('1');
+    expect(d.offices.map((o) => [o.label, o.period])).toEqual([
+      ['nævnt som Greve', '1333 (7. aug.)'],
+      ['Kammerherre', '1700'],
+    ]);
+  });
   it('embede uden organisationsnavn ud over rollen vises kun som rollen', async () => {
     rel.data = [{ subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Greve', periode_raw: null }];
     const d = await fetchPersonDetail('1');

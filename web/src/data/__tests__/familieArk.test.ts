@@ -22,7 +22,7 @@ const raa = () => ({
   ],
   assertions: [
     { id: 500, target_id: 101, date_raw: '3.5.1801', date_min: '1801-05-03', date_max: '1801-05-03' },
-    { id: 501, target_id: 101, date_raw: '1802' },
+    { id: 501, target_id: 101, date_raw: '1802', uforanderlig: false },
     { id: 502, target_id: 100, date_raw: '1810' },
   ],
   conclusions: [{ target_id: 101, valgt_assertion_id: 501 }],
@@ -42,8 +42,8 @@ describe('byggFamilieArk', () => {
     expect(f1.begivenheder.map((b) => b.faktatype)).toEqual(['vielse', 'skilsmisse']);
     expect(f1.begivenheder[0]).toMatchObject({ sted: 'Prøvested Kirke' });
     expect(f1.begivenheder[0].paastande).toEqual([
-      { assertionId: '500', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: false, sourceIds: [3], sideTrykt: null },
-      { assertionId: '501', dateRaw: '1802', dateMin: null, dateMax: null, valgt: true, sourceIds: [1], sideTrykt: null },
+      { assertionId: '500', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: false, sourceIds: [3], sideTrykt: null, uforanderlig: true },
+      { assertionId: '501', dateRaw: '1802', dateMin: null, dateMax: null, valgt: true, sourceIds: [1], sideTrykt: null, uforanderlig: false },
     ]);
     expect(vielsesDato(f1)).toBe('1802');
   });
