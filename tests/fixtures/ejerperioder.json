@@ -1,0 +1,772 @@
+[
+ {
+  "tekst": "1650",
+  "klasse": "A",
+  "db": {
+   "start_min": "1650-01-01",
+   "start_max": "1650-12-31",
+   "end_min": "1650-01-01",
+   "end_max": "1650-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse A"
+ },
+ {
+  "tekst": "950",
+  "klasse": "A",
+  "db": {
+   "start_min": "0950-01-01",
+   "start_max": "0950-12-31",
+   "end_min": "0950-01-01",
+   "end_max": "0950-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse A, 3-cifret år"
+ },
+ {
+  "tekst": "1612-1655",
+  "klasse": "B",
+  "db": {
+   "start_min": "1612-01-01",
+   "start_max": "1612-12-31",
+   "end_min": "1655-01-01",
+   "end_max": "1655-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse B"
+ },
+ {
+  "tekst": "1676-†",
+  "klasse": "C",
+  "db": {
+   "start_min": "1676-01-01",
+   "start_max": "1676-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse C"
+ },
+ {
+  "tekst": "-1353",
+  "klasse": "D",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": "1353-01-01",
+   "end_max": "1353-12-31",
+   "period_type": "open_start",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse D"
+ },
+ {
+  "tekst": "1745-",
+  "klasse": "E",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "open_end",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse E"
+ },
+ {
+  "tekst": "-1353-",
+  "klasse": "F",
+  "db": {
+   "start_min": "1353-01-01",
+   "start_max": "1353-12-31",
+   "end_min": "1353-01-01",
+   "end_max": "1353-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse F"
+ },
+ {
+  "tekst": "-1600-1650-",
+  "klasse": "G",
+  "db": {
+   "start_min": "1600-01-01",
+   "start_max": "1600-12-31",
+   "end_min": "1650-01-01",
+   "end_max": "1650-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse G"
+ },
+ {
+  "tekst": "-1600-1650",
+  "klasse": "H",
+  "db": {
+   "start_min": null,
+   "start_max": "1600-12-31",
+   "end_min": "1650-01-01",
+   "end_max": "1650-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse H"
+ },
+ {
+  "tekst": "-1600-†",
+  "klasse": "I",
+  "db": {
+   "start_min": null,
+   "start_max": "1600-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse I"
+ },
+ {
+  "tekst": "-†",
+  "klasse": "J",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse J"
+ },
+ {
+  "tekst": "†",
+  "klasse": "J",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "klasse J, kun kors"
+ },
+ {
+  "tekst": "1700–1720",
+  "klasse": "B",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1720-01-01",
+   "end_max": "1720-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "en-dash"
+ },
+ {
+  "tekst": "1700—1720",
+  "klasse": "B",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1720-01-01",
+   "end_max": "1720-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "em-dash"
+ },
+ {
+  "tekst": "1745‑†",
+  "klasse": "C",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "U+2011 (ikke-brydende bindestreg)"
+ },
+ {
+  "tekst": "1700−1720",
+  "klasse": "B",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1720-01-01",
+   "end_max": "1720-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "U+2212 (minus)"
+ },
+ {
+  "tekst": "1700‐1720",
+  "klasse": "B",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1720-01-01",
+   "end_max": "1720-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "U+2010 (hyphen)"
+ },
+ {
+  "tekst": "(1650-1690)",
+  "klasse": "B",
+  "db": {
+   "start_min": "1650-01-01",
+   "start_max": "1650-12-31",
+   "end_min": "1690-01-01",
+   "end_max": "1690-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "ydre parentes"
+ },
+ {
+  "tekst": "(1650-†)",
+  "klasse": "C",
+  "db": {
+   "start_min": "1650-01-01",
+   "start_max": "1650-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "ydre parentes om klasse C"
+ },
+ {
+  "tekst": "1331 (25. marts)",
+  "klasse": "A",
+  "db": {
+   "start_min": "1331-01-01",
+   "start_max": "1331-12-31",
+   "end_min": "1331-01-01",
+   "end_max": "1331-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "parentes med dag og måned"
+ },
+ {
+  "tekst": "1700 (3. OKT.)",
+  "klasse": "A",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1700-01-01",
+   "end_max": "1700-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "parentes med dag og måned, store bogstaver"
+ },
+ {
+  "tekst": "1700 (3 dec.)",
+  "klasse": "A",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1700-01-01",
+   "end_max": "1700-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "parentes med dag og måned, uden punktum efter dag"
+ },
+ {
+  "tekst": "3. okt. 1685-†",
+  "klasse": "C",
+  "db": {
+   "start_min": "1685-01-01",
+   "start_max": "1685-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "dag og måned som præfiks"
+ },
+ {
+  "tekst": "5. jan. 1700-1710",
+  "klasse": "B",
+  "db": {
+   "start_min": "1700-01-01",
+   "start_max": "1700-12-31",
+   "end_min": "1710-01-01",
+   "end_max": "1710-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "dag og måned som præfiks, januar"
+ },
+ {
+  "tekst": "12. september 1680-†",
+  "klasse": "C",
+  "db": {
+   "start_min": "1680-01-01",
+   "start_max": "1680-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "dag og måned som præfiks, hel måned"
+ },
+ {
+  "tekst": "til 1780",
+  "klasse": "D",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": "1780-01-01",
+   "end_max": "1780-12-31",
+   "period_type": "open_start",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "til Y -> -Y"
+ },
+ {
+  "tekst": "1745- 1750",
+  "klasse": "B",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": "1750-01-01",
+   "end_max": "1750-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "mellemrum efter bindestreg"
+ },
+ {
+  "tekst": "1745 - 1750",
+  "klasse": "B",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": "1750-01-01",
+   "end_max": "1750-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "mellemrum om bindestreg"
+ },
+ {
+  "tekst": "1745- †",
+  "klasse": "C",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": null,
+   "end_max": null,
+   "period_type": "until_event",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "mellemrum efter bindestreg før kors"
+ },
+ {
+  "tekst": "  1745-1750  ",
+  "klasse": "B",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": "1750-01-01",
+   "end_max": "1750-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "ydre mellemrum"
+ },
+ {
+  "tekst": "1745 \t -  1750",
+  "klasse": "B",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": "1750-01-01",
+   "end_max": "1750-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "tab og flere mellemrum"
+ },
+ {
+  "tekst": "1745-  1750",
+  "klasse": "B",
+  "db": {
+   "start_min": "1745-01-01",
+   "start_max": "1745-12-31",
+   "end_min": "1750-01-01",
+   "end_max": "1750-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "flere mellemrum"
+ },
+ {
+  "tekst": "1712-38",
+  "klasse": "B",
+  "db": {
+   "start_min": "1712-01-01",
+   "start_max": "1712-12-31",
+   "end_min": "1738-01-01",
+   "end_max": "1738-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "2-cifret slutår udvides med startens århundrede"
+ },
+ {
+  "tekst": "-1712-38-",
+  "klasse": "G",
+  "db": {
+   "start_min": "1712-01-01",
+   "start_max": "1712-12-31",
+   "end_min": "1738-01-01",
+   "end_max": "1738-12-31",
+   "period_type": "floruit",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "2-cifret slutår i klasse G"
+ },
+ {
+  "tekst": "-1712-38",
+  "klasse": "H",
+  "db": {
+   "start_min": null,
+   "start_max": "1712-12-31",
+   "end_min": "1738-01-01",
+   "end_max": "1738-12-31",
+   "period_type": "closed",
+   "status": "laest"
+  },
+  "kerne": null,
+  "note": "2-cifret slutår i klasse H"
+ },
+ {
+  "tekst": "1745-1712",
+  "klasse": "B",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "omvendt"
+  },
+  "kerne": null,
+  "note": "start efter slut"
+ },
+ {
+  "tekst": "-1750-1700-",
+  "klasse": "G",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "omvendt"
+  },
+  "kerne": null,
+  "note": "start efter slut"
+ },
+ {
+  "tekst": "-1750-1700",
+  "klasse": "H",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "omvendt"
+  },
+  "kerne": null,
+  "note": "start efter slut"
+ },
+ {
+  "tekst": "1795-05",
+  "klasse": "B",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "omvendt"
+  },
+  "kerne": null,
+  "note": "1705 < 1795"
+ },
+ {
+  "tekst": null,
+  "klasse": "tom",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "tom"
+  },
+  "kerne": null,
+  "note": "NULL"
+ },
+ {
+  "tekst": "  ",
+  "klasse": "tom",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "tom"
+  },
+  "kerne": null,
+  "note": "kun mellemrum"
+ },
+ {
+  "tekst": "",
+  "klasse": "tom",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "tom"
+  },
+  "kerne": null,
+  "note": "tom tekst"
+ },
+ {
+  "tekst": "1690-1712 og 1744-†",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "to perioder"
+ },
+ {
+  "tekst": "ca. 1475-1496",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "ca."
+ },
+ {
+  "tekst": "før 1378",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "før"
+ },
+ {
+  "tekst": "efter 1500",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "efter"
+ },
+ {
+  "tekst": "1447/1448",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "skråstreg"
+ },
+ {
+  "tekst": "s.å.",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "samme år"
+ },
+ {
+  "tekst": "1745- (udledt af noget)",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "parentes med andet end dag og måned"
+ },
+ {
+  "tekst": "1745 (5. foo)",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "måned uden for listen"
+ },
+ {
+  "tekst": "123-45",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "2-cifret slutår efter 3-cifret start udvides ikke"
+ },
+ {
+  "tekst": "12",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "2-cifret år"
+ },
+ {
+  "tekst": "1745-1750-",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "start og slut med slut-streg"
+ },
+ {
+  "tekst": "medejer 1700",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "prosa"
+ },
+ {
+  "tekst": "(5. marts)",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "kun dag og måned"
+ }
+]

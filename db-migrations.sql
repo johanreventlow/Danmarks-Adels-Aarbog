@@ -53926,3 +53926,96 @@ GRANT EXECUTE ON FUNCTION public.red_opret_person(text,text,boolean,text,text,te
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END datograenser-564
+
+-- BEGIN kort-spor3-perioder
+-- Kortvisning spor 3: ejerperioder som årstal. Foreløbig kun læseren private.laes_periode (senere opgaver tilføjer trigger,
+-- skip_cols, CHECK og engangsberegning i samme blok). Definitionen er kopieret fra schema.sql og er den endelige. Idempotent.
+-- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og nulstilles sidst.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- Kortets ejerperioder (spor 3): bogens periodetekst (relation.periode_raw) læst til årstalsgrænser. Ren funktion, ingen
+-- tabeladgang; kun til triggeren og db-verify (ingen klient-EXECUTE). Grammatik og normalisering: spec
+-- docs/superpowers/specs/2026-12-02-kort-spor3-perioder-design.md (»Måling« og »Normalisering før klassifikation«).
+-- status: tom (NULL/blank) · laest (klasse A-J) · ulaest (alt andet) · omvendt (B/G/H med start > slut). Kun laest giver felter.
+CREATE OR REPLACE FUNCTION private.laes_periode(p_tekst text)
+RETURNS TABLE(start_min date, start_max date, end_min date, end_max date, period_type text, status text)
+LANGUAGE plpgsql IMMUTABLE
+SET search_path = pg_catalog
+AS $laes_periode$
+DECLARE
+  c_mdr constant text := '(jan(uar)?|feb(r(uar)?)?|mar(ts)?|apr(il)?|maj|juni?|juli?|aug(ust)?|sep(t(ember)?)?|okt(ober)?|nov(ember)?|dec(ember)?)';
+  t text;
+  m text[];
+  y int;
+  z int;
+BEGIN
+  IF p_tekst IS NULL OR p_tekst ~ '^\s*$' THEN
+    RETURN QUERY SELECT NULL::date, NULL::date, NULL::date, NULL::date, NULL::text, 'tom'::text;
+    RETURN;
+  END IF;
+
+  -- 1. bindestreger, mellemrum
+  t := regexp_replace(p_tekst, E'[‐-―−]', '-', 'g');
+  t := btrim(regexp_replace(t, '\s+', ' ', 'g'));
+  -- 2. ydre parentes om hele teksten
+  IF t ~ '^\([^()]*(\([^()]*\)[^()]*)*\)$' THEN
+    t := btrim(substr(t, 2, length(t) - 2));
+  END IF;
+  -- 3. parentes med kun dag og måned
+  t := regexp_replace(t, '\(\d{1,2}\.?\s*' || c_mdr || '\.?\)', '', 'gi');
+  -- 4. dag og måned foran et årstal
+  t := regexp_replace(t, '\d{1,2}\.\s*' || c_mdr || '\.?\s+(?=\d{4})', '', 'gi');
+  -- 5. »til Y« -> »-Y«; mellemrum omkring bindestreg fjernes
+  t := regexp_replace(t, '\mtil\s+(?=\d)', '-', 'gi');
+  t := btrim(regexp_replace(t, '\s*-\s*', '-', 'g'));
+
+  IF t ~ '^\d{3,4}$' THEN                                        -- A: Y
+    y := t::int;
+    RETURN QUERY SELECT make_date(y,1,1), make_date(y,12,31), make_date(y,1,1), make_date(y,12,31), 'floruit'::text, 'laest'::text;
+  ELSIF t ~ '^(-?)(\d{3,4})-(\d{2,4})(-?)$' THEN                  -- B, G, H (og ulæst: Y-Z-)
+    m := regexp_match(t, '^(-?)(\d{3,4})-(\d{2,4})(-?)$');
+    IF length(m[3]) = 2 AND length(m[2]) <> 4 THEN
+      RETURN QUERY SELECT NULL::date, NULL::date, NULL::date, NULL::date, NULL::text, 'ulaest'::text;
+      RETURN;
+    END IF;
+    y := m[2]::int;
+    z := CASE WHEN length(m[3]) = 2 THEN (y / 100) * 100 + m[3]::int ELSE m[3]::int END;
+    IF m[1] = '' AND m[4] = '-' THEN                              -- »Y-Z-« hører ikke til grammatikken
+      RETURN QUERY SELECT NULL::date, NULL::date, NULL::date, NULL::date, NULL::text, 'ulaest'::text;
+    ELSIF y > z THEN
+      RETURN QUERY SELECT NULL::date, NULL::date, NULL::date, NULL::date, NULL::text, 'omvendt'::text;
+    ELSIF m[1] = '' THEN                                          -- B
+      RETURN QUERY SELECT make_date(y,1,1), make_date(y,12,31), make_date(z,1,1), make_date(z,12,31), 'closed'::text, 'laest'::text;
+    ELSIF m[4] = '-' THEN                                         -- G
+      RETURN QUERY SELECT make_date(y,1,1), make_date(y,12,31), make_date(z,1,1), make_date(z,12,31), 'floruit'::text, 'laest'::text;
+    ELSE                                                          -- H
+      RETURN QUERY SELECT NULL::date, make_date(y,12,31), make_date(z,1,1), make_date(z,12,31), 'closed'::text, 'laest'::text;
+    END IF;
+  ELSIF t ~ '^\d{3,4}-†$' THEN                                    -- C: Y-†
+    y := substr(t, 1, length(t) - 2)::int;
+    RETURN QUERY SELECT make_date(y,1,1), make_date(y,12,31), NULL::date, NULL::date, 'until_event'::text, 'laest'::text;
+  ELSIF t ~ '^-\d{3,4}$' THEN                                     -- D: -Z
+    z := substr(t, 2)::int;
+    RETURN QUERY SELECT NULL::date, NULL::date, make_date(z,1,1), make_date(z,12,31), 'open_start'::text, 'laest'::text;
+  ELSIF t ~ '^\d{3,4}-$' THEN                                     -- E: Y-
+    y := substr(t, 1, length(t) - 1)::int;
+    RETURN QUERY SELECT make_date(y,1,1), make_date(y,12,31), NULL::date, NULL::date, 'open_end'::text, 'laest'::text;
+  ELSIF t ~ '^-\d{3,4}-$' THEN                                    -- F: -Y-
+    y := substr(t, 2, length(t) - 2)::int;
+    RETURN QUERY SELECT make_date(y,1,1), make_date(y,12,31), make_date(y,1,1), make_date(y,12,31), 'floruit'::text, 'laest'::text;
+  ELSIF t ~ '^-\d{3,4}-†$' THEN                                   -- I: -Y-†
+    y := substr(t, 2, length(t) - 3)::int;
+    RETURN QUERY SELECT NULL::date, make_date(y,12,31), NULL::date, NULL::date, 'until_event'::text, 'laest'::text;
+  ELSIF t ~ '^-?†$' THEN                                          -- J: -† eller †
+    RETURN QUERY SELECT NULL::date, NULL::date, NULL::date, NULL::date, 'until_event'::text, 'laest'::text;
+  ELSE                                                            -- X
+    RETURN QUERY SELECT NULL::date, NULL::date, NULL::date, NULL::date, NULL::text, 'ulaest'::text;
+  END IF;
+END
+$laes_periode$;
+REVOKE ALL ON FUNCTION private.laes_periode(text) FROM PUBLIC,anon,authenticated,service_role;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END kort-spor3-perioder

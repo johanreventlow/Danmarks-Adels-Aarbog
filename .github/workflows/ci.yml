@@ -957,6 +957,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
           grep -qx 'OK test-dato-409' <<<"$out"
+      - name: Kortets ejerperioder · læseren (spor 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-perioder-laeser.sql)
+          grep -qx 'OK test-kort-perioder-laeser' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)
