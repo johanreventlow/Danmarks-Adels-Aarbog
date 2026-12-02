@@ -1,7 +1,8 @@
 -- Kortvisning spor 3: FORTRYD blokken `kort-spor3-perioder` (db-migrations.sql). Genskaber prods tilstand før blokken,
--- dvs. ved SQL-basen 8863284f (prod efter §72, sidekort-424): ingen trigger, ingen læser, ingen ejerperiode_*-kolonner,
--- skip_cols for relation tom, ingen CHECK på period_type, sletteinventarets undtagelser og red_ret_ejerforhold med sin
--- gamle validering (regex). Afprøvet af tests/sql/test-kort-perioder-upgrade.sh (trin 8).
+-- dvs. ved SQL-basen fd944934 (main efter 7b L0, prod efter §76): ingen trigger, ingen læser, ingen ejerperiode_*-kolonner,
+-- skip_cols for relation tom, ingen CHECK på period_type, sletteinventarets undtagelser og importens projektioner som i
+-- 7b L0, og red_ret_ejerforhold med sin gamle validering (regex). Afprøvet af tests/sql/test-kort-perioder-upgrade.sh
+-- (trin 8).
 --
 -- Kørsel: ÉN transaktion, kun på projektejerens ja. Filen har ingen BEGIN/COMMIT:
 --   psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-02-kort-spor3-perioder-fortryd.sql
@@ -16,16 +17,22 @@
 --   1. lock_timeout 2 s og statement_timeout 30 s (SET LOCAL; nulstilles sidst, så intet efter filen arver dem).
 --   2. Vagt: triggeren trg_relation_periode skal findes. Ellers KORT_PERIODER_FORTRYD_IKKE_DEPLOYET (SQLSTATE 55000),
 --      og hele transaktionen rulles tilbage. En anden kørsel fejler derfor rent og ændrer intet.
---   3. DROP TRIGGER trg_relation_periode.
---   4. skip_cols for relation tilbage til '{}' (som før blokken).
---   5. DROP CONSTRAINT relation_ejerperiode_orden, relation_ejerperiode_type_chk og relation_period_type_chk (den sidste
+--   3. Vagt: de tre funktioner, filen erstatter (person_purge_undtagelser, creation_import_projektion,
+--      red_ret_ejerforhold), skal have præcis blokkens krop (md5 af pg_proc.prosrc). Ellers har en senere ændring rørt
+--      dem, og filen ville skrive fd944934's kroppe hen over den: KORT_PERIODER_FORTRYD_DRIFT (SQLSTATE 55000), intet
+--      ændret. Byg i så fald fortrydelsen oven på den nye krop.
+--   4. DROP TRIGGER trg_relation_periode.
+--   5. skip_cols for relation tilbage til '{}' (som før blokken).
+--   6. DROP CONSTRAINT relation_ejerperiode_orden, relation_ejerperiode_type_chk og relation_period_type_chk (den sidste
 --      tilføjede blokken; #530's 'floruit'-værdier bliver stående).
---   6. DROP COLUMN de fem ejerperiode_*-kolonner (læsningen forsvinder med dem; den kan altid genberegnes fra teksten).
---   7. private.person_purge_undtagelser() som ved 8863284f (sidste definition i db-migrations.sql, linje 46371, ordret):
---      uden ejerperiode_type, som ellers ville nævne en kolonne, der ikke findes.
---   8. red_ret_ejerforhold som ved 8863284f (sidste definition i db-migrations.sql, linje 51713, ordret), med REVOKE/GRANT
---      som dér.
---   9. DROP private.relation_periode_laes() og private.laes_periode(text). Ingen CASCADE.
+--   7. private.creation_import_projektion() som ved fd944934 (sidste definition i db-migrations.sql, linje 54280,
+--      ordret, 7b L0): uden de fem ejerperiode_*, som ellers ville nævne kolonner, der ikke findes.
+--   8. DROP COLUMN de fem ejerperiode_*-kolonner (læsningen forsvinder med dem; den kan altid genberegnes fra teksten).
+--   9. private.person_purge_undtagelser() som ved fd944934 (sidste definition i db-migrations.sql, linje 54858,
+--      ordret, 7b L0): uden ejerperiode_type.
+--  10. red_ret_ejerforhold som ved fd944934 (sidste definition i db-migrations.sql, linje 51716, ordret), med
+--      REVOKE/GRANT som dér.
+--  11. DROP private.relation_periode_laes() og private.laes_periode(text). Ingen CASCADE.
 -- Testen viser, at kataloget efter blok + fortryd er lig basens katalog før blokken (inspect-catalog-parity.sql, ingen
 -- undtagelser), at alle relationsrækker og loggen er som før blokken, og at ældre ændringssæt fra før blokken (også et
 -- #530-formet sæt, der satte period_type) og et sæt skrevet, mens blokken stod, stadig fortrydes uden force. Blokken kan
@@ -35,7 +42,8 @@
 -- står). Data skrevet efter blokken bliver stående: tekstrettelser af ejerforhold (periode_raw) og deres påstande. Web og
 -- mobil læser ikke ejerperiode_* endnu (kortet læser periode_raw i packages/core/src/ejerraekke.ts) og skal ikke rulles
 -- tilbage; læser en senere app-version kolonnerne, skal den rulles tilbage først. Den gamle validering afviser igen en
--- periode uden årstal (»-†«, »†«) og kender ikke U+2011 som bindestreg.
+-- periode uden årstal (»-†«, »†«) og kender ikke U+2011 som bindestreg. En import (7b), der har skrevet relationer, mens
+-- blokken stod, har efterbilleder uden ejerperiode_* (cache); de passer også efter fortrydelsen.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 DO $fortryd_kort_spor3_vagt$
@@ -45,11 +53,68 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 END $fortryd_kort_spor3_vagt$;
+DO $fortryd_kort_spor3_drift$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT x.sig, x.vores,
+           (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(x.sig)) AS nu
+      FROM (VALUES ('private.person_purge_undtagelser()', 'ce7453c539d3e3fb98706bfc61bf4222'),
+                   ('private.creation_import_projektion()', 'ee151c3922bd4b786f806a1983678853'),
+                   ('public.red_ret_ejerforhold(bigint,text,text)', 'ac31b0ac18f362eb55690b98b3861df2'))
+           x(sig, vores)
+  LOOP
+    IF r.nu IS DISTINCT FROM r.vores THEN
+      RAISE EXCEPTION 'KORT_PERIODER_FORTRYD_DRIFT: % har ikke blokkens krop (md5 %, ventede %) — intet fortrudt',
+        r.sig, coalesce(r.nu, 'mangler'), r.vores USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+END $fortryd_kort_spor3_drift$;
 DROP TRIGGER trg_relation_periode ON public.relation;
 UPDATE public.version_pk_registry SET skip_cols = '{}' WHERE tabel = 'relation';
 ALTER TABLE public.relation DROP CONSTRAINT relation_ejerperiode_orden;
 ALTER TABLE public.relation DROP CONSTRAINT relation_ejerperiode_type_chk;
 ALTER TABLE public.relation DROP CONSTRAINT relation_period_type_chk;
+
+-- fd944934: private.creation_import_projektion (sidste definition i db-migrations.sql, ordret).
+CREATE OR REPLACE FUNCTION private.creation_import_projektion()
+RETURNS TABLE(tabel text, kolonne text, art text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    -- egen: person.staged/levende/privat (ægtefællewriteren) og koen (S7).
+    ('person', 'staged', 'egen'),
+    ('person', 'levende', 'egen'),
+    ('person', 'privat', 'egen'),
+    ('person', 'koen', 'egen'),
+    ('slaegt', 'status', 'egen'),
+    ('narrative', 'privat', 'egen'),
+    -- narrative har ingen published_at; bindingens BEFORE-trigger sætter den ved publicering (Codex fund 1).
+    ('private.narrative_record_publication', 'status', 'egen'),
+    ('private.narrative_record_publication', 'published_at', 'egen'),
+    -- Præcis SET-listen i decide_source_persona_identity's ON CONFLICT (source_persona_id) DO UPDATE.
+    ('private.source_persona_identity', 'canonical_person_id', 'egen'),
+    ('private.source_persona_identity', 'decision_status', 'egen'),
+    ('private.source_persona_identity', 'version', 'egen'),
+    ('private.source_persona_identity', 'evidence', 'egen'),
+    ('private.source_persona_identity', 'decided_by', 'egen'),
+    ('private.source_persona_identity', 'decided_by_name', 'egen'),
+    ('private.source_persona_identity', 'decided_at', 'egen'),
+    ('private.source_persona_identity', 'updated_at', 'egen'),
+    -- cache: visningscachen (invariant 4) = version_pk_registry.skip_cols for person.
+    ('person', 'visning_navn', 'cache'),
+    ('person', 'visning_foedt', 'cache'),
+    ('person', 'visning_doed', 'cache'),
+    ('person', 'visning_titel', 'cache'),
+    ('person', 'visning_efternavn', 'cache'),
+    ('person', 'visning_fuldt_navn', 'cache'),
+    ('person', 'visning_floruit', 'cache'),
+    -- cache: slægtsnavnskarantænen, som regen_person_visning upserter (ON CONFLICT (person_id) DO UPDATE SET n_distinct,
+    -- noteret_at), også for fremmede personer.
+    ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
+    ('slaegtsnavn_karantaene', 'noteret_at', 'cache')
+  ) v(tabel, kolonne, art)
+$$;
+
 ALTER TABLE public.relation
   DROP COLUMN ejerperiode_start_min,
   DROP COLUMN ejerperiode_start_max,
@@ -57,7 +122,7 @@ ALTER TABLE public.relation
   DROP COLUMN ejerperiode_end_max,
   DROP COLUMN ejerperiode_type;
 
--- 8863284f: private.person_purge_undtagelser (sidste definition i db-migrations.sql, ordret).
+-- fd944934: private.person_purge_undtagelser (sidste definition i db-migrations.sql, ordret).
 CREATE OR REPLACE FUNCTION private.person_purge_undtagelser()
 RETURNS TABLE(tabel text, kolonne text, begrundelse text)
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
@@ -260,6 +325,27 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.reimport_batch', ARRAY['status'], 'kontrolleret værdi'),
     ('private.reimport_batch', ARRAY['expected_counts','observed_counts'], 'tællinger pr. operation'),
     ('private.reimport_batch', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    -- 7b L0: importenheden. Importen er en kørsel (kilde + skriverprofiler + vindue), ikke en persons data; den
+    -- peger aldrig på en person (decisions 2026-12-02 pkt. 8).
+    ('private.creation_import', ARRAY['id'], 'egen nøgle'),
+    ('private.creation_import', ARRAY['import_key'], 'egen nøgle (importens navn); intet person-id'),
+    ('private.creation_import', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.creation_import', ARRAY['profiles'], 'skriverprofiler (profil-id + hash); intet person-id'),
+    ('private.creation_import', ARRAY['profiles_sha256'], 'hash'),
+    ('private.creation_import', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.creation_import', ARRAY['vindue_lukket_grund'], 'teknik: redaktørens grund til at lukke vinduet; beskriver importen, intet person-id'),
+    ('private.creation_import', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.creation_import_batch', ARRAY['batch_id'], 'egen nøgle/reference til reimport_batch (teknik)'),
+    ('private.creation_import_batch', ARRAY['import_id'], 'reference til creation_import (teknik)'),
+    -- Skrivelisten (designvalg 8, decisions 2026-12-02 pkt. 8): undtagelse med begrundelse, ikke på inventaret.
+    ('private.creation_import_write', ARRAY['id'], 'egen nøgle'),
+    ('private.creation_import_write', ARRAY['import_id','batch_id'], 'reference til creation_import/reimport_batch (teknik)'),
+    ('private.creation_import_write', ARRAY['element_id'], 'teknik: afgørelsespakkens element-nøgle; intet person-id'),
+    ('private.creation_import_write', ARRAY['seq'], 'egen rækkefølge'),
+    ('private.creation_import_write', ARRAY['tabel','op','klasse'], 'kontrolleret værdi'),
+    ('private.creation_import_write', ARRAY['after_sha256'], 'hash'),
+    ('private.creation_import_write', ARRAY['pk','kolonner','foer','efter'],
+      'skrivelisten (designvalg 8): primærnøgler (herunder person-id''er), navne på ændrede kolonner og før/efter-værdier kun for skeletprojektioner (slaegt.status); ingen navne eller tekst; purge af en importperson gør rækkerne stale, og L1b''s fortrydelse stopper med manuel disposition (spec §6.2 pkt. 2)'),
     ('private.reimport_case_authorization', ARRAY['id','nonce'], 'egen nøgle'),
     ('private.reimport_case_authorization', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
     ('private.reimport_case_authorization', ARRAY['manifest_sha256','preview_sha256','approval_sha256','decisions_sha256','state_sha256','text_bundle_sha256'], 'hash'),
@@ -322,7 +408,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     CROSS JOIN LATERAL unnest(u.kolonner) AS k(kolonne)
 $$;
 
--- 8863284f: red_ret_ejerforhold (sidste definition i db-migrations.sql, ordret).
+-- fd944934: red_ret_ejerforhold (sidste definition i db-migrations.sql, ordret).
 CREATE OR REPLACE FUNCTION red_ret_ejerforhold(p_relation_id bigint, p_rolle text, p_periode_raw text)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $ret_ejerforhold$
 DECLARE v_per text := nullif(btrim(p_periode_raw), ''); v_r relation; v_est bigint; v_m text[]; v_a int; v_b int;
