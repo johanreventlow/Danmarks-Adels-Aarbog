@@ -5,11 +5,12 @@
 
 ## Aktivt programmål
 
-**Trin 7b — første nye slægt: von Walstorp og von Muggele (DAA 2018-20, s. 370-384), fase: forundersøgelse.**
+**Trin 7b — første nye slægt: von Walstorp og von Muggele (DAA 2018-20, s. 370-384), fase: spec godkendt; plan for L0.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
-oprettelse af en ny slægt, ikke »en tredje årbog«. Næste skridt: læse-kun forundersøgelse, derefter én spec med
-reviewbudget. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
+oprettelse af en ny slægt, ikke »en tredje årbog«. Forundersøgelsen er færdig, og
+[spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) er godkendt (decisions 2026-12-02). Næste
+skridt: plan for L0 (import-enhed, afgørelsespakke, skriveliste, sammenligning og vagter), derefter L1a-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
 modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
 
 ## Styrende rækkefølge

@@ -1,6 +1,6 @@
 # Evidensbaseret genimport — aktuel status
 
-**Snapshot 2026-12-01** (kun »Aktivt programmål« og 7b-rækken ændret: beslutningspunktet lukket, decisions
+**Snapshot 2026-12-02** (kun »Aktivt programmål« ændret: 7b-spec godkendt, decisions 2026-12-02; forrige: beslutningspunktet lukket, decisions
 2026-12-01); senest fuldt overskrevet 2026-11-22, efter review 37's blok 1-4, S3, S5, S8 og P11 i prod 2026-11-21/22 (redaktionens RPC'er,
 synlighed og sletning hærdet; ingen ændring af genimportkædens led, `database-current-state.md` §41-§46), første
 hændelses-load (#130, §40), #415 (synlighed pr. `samme_som`-gruppe, §38), #401 (`fødenavn`, §35), #396 og
@@ -12,11 +12,12 @@ prod-ændring; der skrives ikke tillæg (opdateringsreglen nederst). Det gamle d
 
 ## Aktivt programmål
 
-**Trin 7b — første nye slægt: von Walstorp og von Muggele (DAA 2018-20, s. 370-384), fase: forundersøgelse.**
+**Trin 7b — første nye slægt: von Walstorp og von Muggele (DAA 2018-20, s. 370-384), fase: spec godkendt; plan for L0.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
-oprettelse af en ny slægt, ikke »en tredje årbog«. Næste skridt: læse-kun forundersøgelse, derefter én spec med
-reviewbudget. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)).
+oprettelse af en ny slægt, ikke »en tredje årbog«. Forundersøgelsen er færdig, og
+[spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) er godkendt (decisions 2026-12-02). Næste
+skridt: plan for L0 (import-enhed, afgørelsespakke, skriveliste, sammenligning og vagter), derefter L1a-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)).
 
 ## Trin 6 — forløb (afsluttet)
 
