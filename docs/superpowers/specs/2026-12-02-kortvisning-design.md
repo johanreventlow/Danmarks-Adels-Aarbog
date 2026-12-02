@@ -140,7 +140,7 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
   og tæller i vinduet som »ejet i 1728«.
 - **Byggeren afgør** (kræver linje i `docs/decisions.md`): hvordan en periode med start og slut udtrykkes på
   påstanden (`assertion` har ét `date_min/date_max` + `date_qualifier`) og projiceres til relationens fire felter.
-- **Begivenheders årstal:** `buildGeo` sætter i dag år på fødsel og død (fra `person.born/died`) og vielse (fra
+- **Begivenheders årstal (flyttet til spor 4, PE 2026-12-02):** `buildGeo` sætter i dag år på fødsel og død (fra `person.born/died`) og vielse (fra
   `union.year`); dåb, begravelse og bisættelse har `null`. Alle typer skal have år fra faktummets læste dato (efter
   #409 er langt flere udfyldt).
 - **Læsevej for datoerne (D):** klienten læser i forvejen `fact`; datoerne hentes via de eksisterende anon-læsninger

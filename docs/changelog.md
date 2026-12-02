@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-02 — Ejerperioderne læses til årstal (kortvisning spor 3)
+
+Godsernes ejerperioder stod kun som bogens tekst (»1676-†«, »-1353-«). Databasen læser dem nu selv til årstal, så
+kortets periodevælger (spor 4) kan spørge »ejede slægten godset i 1700–1750?«.
+
+- **I prod (§78):** 503 af 535 ejerperioder er læst; de 32 andre (fx to perioder i én tekst, »ca.«) vises senere som
+  »uden årstal«.
+- **Altid i takt:** årstallene står i fem egne kolonner, som databasen regner ud ved hver gemning. Fortryd virker som
+  før.
+- **#530 urørt:** embedernes »nævnt som«-markering (`period_type`) er stadig redaktionel og versioneret. Første udgave
+  ville have gjort den uversioneret; det blev fanget før prod og løst med egne kolonner.
+- **Redaktøren** kan ikke længere gemme en baglæns periode (»1745-1712«), men kan gemme »-†«.
+- **Ingen synlig ændring** før spor 4 (PR #580).
+
 ## 2026-12-02 — Scannede sider læses af tre vidner (OCR-øvelse, DAA 1948)
 
 De fleste kommende udgaver findes kun som scanninger med et OCR-lag. Hvor godt teksten kan komme korrekt ud, er nu
