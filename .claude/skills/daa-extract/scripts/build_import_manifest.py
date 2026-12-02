@@ -33,8 +33,9 @@ Gangen i ``build_manifest``:
    også når valget er »nej«) og en nøgle med kun de tilladte nøglefelter.
 2. ``aktuelle_input`` = {afgoerelse_noegle_tekst(art, noegle): input_sha256(art,
    grundlag)} for alle previewelementer. ``replay`` kaldes altid med profilens
-   sha'er. Forældede afgørelser, og pakkeprofiler som afviger fra profilen
-   (også når ingen afgørelse bruger dem), stopper bygningen med
+   sha'er. Forældede afgørelser, pakkeprofiler som afviger fra profilen
+   (også når ingen afgørelse bruger dem), og en skriverprofil, som ikke står
+   i pakken med samme sha, stopper bygningen med
    ``MANIFEST_FORAELDEDE_AFGOERELSER``. Undtagelsen bærer kortene
    (``foraeldede``, ``profilafvigelser``); kalderen skriver dem.
 3. Et previewelement uden afgørelse stopper med ``MANIFEST_ELEMENT_UAFGJORT``.
@@ -58,10 +59,24 @@ Gangen i ``build_manifest``:
 8. Manifestet har validate_reimport_manifest's nøgler plus ``provenance`` og
    ``import`` = {"id": import_id, "package_sha256": …}. Aktøren står ikke i
    manifestet; runneren slår den op. ``manifest_content_sha256`` beregnes
-   sidst, kanonisk, over alt andet.
+   sidst, kanonisk, over alt andet. Previewets elementer og profilens
+   ``profiles`` sorteres, før noget hashes, så inputrækkefølgen ikke påvirker
+   manifestet.
+
+Manifestets sha er ikke ens mellem kopi og prod. Den afhænger af
+placeringens uuid i person_create-payloaden (databasegenereret) og af
+``import.id``. Writeren skriver sha'en i ``extraction_run.run_key`` og
+``input_sha256``; en sammenligning kopi→prod må derfor ikke regne med den
+(løses i Task 12).
+
+Placeringens uuid ligger uden for grundlaget. At placeringen er den samme i
+prod som på kopien, sikres kun, hvis den, der laver previewet, lægger en id-fri
+hash af placeringens indhold i ``grundlag.placement_basis_sha256``.
 
 L1 tilføjer klasser ved at registrere en payloadbygger, et element-id-præfiks,
-en tælling og en plads i rækkefølgen.
+en tælling og en plads i rækkefølgen. Element-id'et er i L0 præfiks +
+``record_key`` for begge klasser; en klasse uden ``record_key`` i nøglen skal
+have sin egen element-id-funktion.
 """
 from __future__ import annotations
 
@@ -308,16 +323,26 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     aktuelle_profiler = _valider_profil(profil)
     validate_package(pkg)
-    elementer = _valider_preview(database_preview)
+    # Inputrækkefølgen må ikke påvirke noget, der hashes eller skrives (review Minor 1).
+    elementer = sorted(_valider_preview(database_preview),
+                       key=lambda e: afgoerelse_noegle_tekst(e["art"], e["noegle"]))
+    profil_normaliseret = dict(profil)
+    if "profiles" in profil:
+        profil_normaliseret["profiles"] = sorted(profil["profiles"], key=lambda p: p["profile_id"])
+    preview_normaliseret = {"schema_version": database_preview["schema_version"], "elementer": elementer}
 
     aktuelle_input = {afgoerelse_noegle_tekst(e["art"], e["noegle"]): input_sha256(e["art"], e["grundlag"])
                       for e in elementer}
     afspilning = replay(pkg, aktuelle_input, aktuelle_profiler)
+    pakke_profiler = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
+    afvigende = {pid for pid, sha in pakke_profiler.items() if aktuelle_profiler.get(pid) != sha}
+    # Skriverprofilen bliver manifestets source; pakken skal være truffet under præcis den (review Important 1).
+    if pakke_profiler.get(profil["profile_id"]) != profil["profile_sha256"]:
+        afvigende.add(profil["profile_id"])
     profilafvigelser = [
-        {"profile_id": p["profile_id"], "pakke_profile_sha256": p["profile_sha256"],
-         "aktuel_profile_sha256": aktuelle_profiler.get(p["profile_id"])}
-        for p in sorted(pkg["profiles"], key=lambda p: p["profile_id"])
-        if aktuelle_profiler.get(p["profile_id"]) != p["profile_sha256"]
+        {"profile_id": pid, "pakke_profile_sha256": pakke_profiler.get(pid),
+         "aktuel_profile_sha256": aktuelle_profiler.get(pid)}
+        for pid in sorted(afvigende)
     ]
     if afspilning.forældede or profilafvigelser:
         raise ManifestFejl(
@@ -366,8 +391,8 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         "import": {"id": import_id, "package_sha256": package_sha256(pkg)},
         "provenance": {
             "generator": GENERATOR,
-            "profil_sha256": _sha(profil),
-            "database_preview_sha256": _sha(database_preview),
+            "profil_sha256": _sha(profil_normaliseret),
+            "database_preview_sha256": _sha(preview_normaliseret),
             "afgoerelser": {"skrevet": len(operationer), "sprunget_over": sprunget},
         },
     }

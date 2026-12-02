@@ -248,8 +248,10 @@ PERSON_CREATE_KONTRAKT = {
     # red_apply_reimport_person_create: red_upsert_person_narrative_record(…, p_payload->'narrative'->>'text', …).
     "narrative.text",
 }
-# Forbudt i person_create: 'category'. Writeren sender p_payload||'{"category":"person"}' videre, og
+# Forbudt i person_create: 'category' (konservativt). Writeren sender p_payload||'{"category":"person"}' videre, og
 # ensure_reimport_source_evidence sammenligner den autoriserede payload med p_payload eller p_payload-'category'.
+# En category ≠ 'person' fejler derfor med REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED; 'person' ville gå igennem, men
+# writeren sætter den selv, så byggeren udelader den altid. 'disposition' hører kun til source_evidence.
 PERSON_CREATE_FORBUDT = {"category", "disposition"}
 
 
@@ -359,6 +361,57 @@ def test_profilaendring_uden_afgoerelse_stopper():
     assert fejl.kode == "MANIFEST_FORAELDEDE_AFGOERELSER"
     assert fejl.profilafvigelser == [{"profile_id": "testslaegt-a-ubrugt-v1",
                                       "pakke_profile_sha256": "d" * 64, "aktuel_profile_sha256": None}]
+
+
+def test_skriverprofil_mangler_i_pakken_stopper():
+    """Review Important 1, probe A: skriverprofilen (manifestets source) skal stå i pakken med samme sha."""
+    preview = _preview()
+    pkg = _pakke(preview)
+    for a in pkg["afgoerelser"]:
+        a["profile_id"] = FORTOLKNING
+    pkg["profiles"] = [p for p in pkg["profiles"] if p["profile_id"] != SKRIVER]
+    profil = _profil()
+    profil["profile_sha256"] = "e" * 64
+    fejl = _kode(lambda: _byg(pkg, profil, preview))
+    assert fejl.kode == "MANIFEST_FORAELDEDE_AFGOERELSER"
+    assert fejl.foraeldede == []
+    assert fejl.profilafvigelser == [{"profile_id": SKRIVER, "pakke_profile_sha256": None,
+                                      "aktuel_profile_sha256": "e" * 64}]
+
+
+def test_skriverprofil_aendret_sha_stopper():
+    preview = _preview()
+    pkg = _pakke(preview)
+    for a in pkg["afgoerelser"]:
+        a["profile_id"] = FORTOLKNING  # ingen afgørelse bruger skriverprofilen, så kun profiltjekket kan fange det
+    profil = _profil()
+    profil["profile_sha256"] = "e" * 64
+    fejl = _kode(lambda: _byg(pkg, profil, preview))
+    assert fejl.kode == "MANIFEST_FORAELDEDE_AFGOERELSER"
+    assert fejl.profilafvigelser == [{"profile_id": SKRIVER, "pakke_profile_sha256": "a" * 64,
+                                      "aktuel_profile_sha256": "e" * 64}]
+
+
+def test_ekstra_profil_kun_i_profilen_er_tilladt():
+    """Review probe B: en ikke-skriverprofil, som pakken ikke nævner, er harmløs."""
+    profil = _profil()
+    profil["profiles"].append({"profile_id": "testslaegt-a-ekstra-v1", "profile_sha256": "f" * 64})
+    assert _byg(profil=profil)["source"]["profile_id"] == SKRIVER
+
+
+def test_inputraekkefoelge_giver_byte_ens_manifest(tmp_path):
+    """Review Minor 1: manifestet er en ren funktion af indholdet, ikke af preview- og profilrækkefølgen."""
+    preview = _preview()
+    pkg = _pakke(preview)
+    profil = _profil()
+    profil["profiles"].append({"profile_id": "testslaegt-a-ekstra-v1", "profile_sha256": "f" * 64})
+    omvendt_preview = copy.deepcopy(preview)
+    omvendt_preview["elementer"].reverse()
+    omvendt_profil = copy.deepcopy(profil)
+    omvendt_profil["profiles"].reverse()
+    a = _cli(tmp_path, "a.json", pkg, profil, preview)
+    b = _cli(tmp_path, "b.json", pkg, omvendt_profil, omvendt_preview)
+    assert a == b
 
 
 def test_ukendt_klasse():
