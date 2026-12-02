@@ -2,6 +2,31 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 1939-importfejl i #587 rettes med redaktionens skriveveje, uden at miste bogens udsagn (runde 1, 2026-12-02)
+
+> Projektejeren 2/12: »ja, start runde 1«. Kontrolleret afbrydelse af 7b (roadmap, B13): grund = 1939-data, som
+> læserne ser forkert (fund fra #409's gennemgang); slut = runde 1's kørsel i prod; retur = 7b's PR 2.
+
+- **»Ikke et gods« frem for sletning:** et godsnavn, der ikke er et gods (»o.s.v.«, en hel sætning om en skænkning),
+  markeres `ikke_gods` (#471's ordning). Ejerforholdet og påstanden bliver, men skjules for læserne.
+- **Fejllæst godsnavn lægges sammen:** »Kain« er bogens »Kalø (1690)«; `red_sammenlaeg_estate` flytter ejerforholdet til
+  Kalø og bevarer citatet.
+- **Omtaleår læst som begivenhed trækkes tilbage:** »Peter von Ahlefeldt, der nævnes 1456« gav både en vielse og en
+  fødsel i 1456. Konklusionerne får status `tilbagetrukket` (`red_tilbagetraek_fakta`); påstandene bevares (invariant 1).
+  Til forskel fra »forkert person« ovenfor er påstanden bogens tekst, blot fejlklassificeret. Læserne (web, mobil,
+  `public_person_facts`) viser kun afklarede og omstridte konklusioner; Redaktionens familieark ignorerer status og
+  viser fortsat vielsen (rest i #587).
+- **Dobbelt relation fjernes:** når samme kilde giver samme person samme gods to gange (Kaltenhof på 1183), fjernes den
+  række, der intet tilføjer (ingen periode, intet citat), med `red_slet_relation`. Udsagnet står fortsat på den anden.
+- **Note på forkert ægteskab flyttes** til det ægteskab, bogens sætning handler om (note 1454 → familie 752).
+- **Bevidst ikke rørt:** tomme familier (714, 717-721, 723-731): 717-731 er mål for importens uforanderlige
+  forældrepåstande, og 714 er Henrik 927's eneste familie, hvor bogens »Sønner: VI« mangler. Hemmelmark (1692-97) står i
+  bogen hos både 1137 og 1148. Armgard 1203 (f. 1679, moderen † 1678) er bogens egen modsigelse; 2018-20 giver også
+  † 1678. »Hoick« er et rigtigt navn. Iven 1013's og Ditlev 1802's 1939-fragmenter vises allerede ikke for læserne
+  (oversigtsreglen, målt som anon 2/12), og 1802 er via `samme_som` et alias for 172 ligesom 986 (link, ikke merge);
+  begge bliver. »Billow« (1822, Calamari: »Bülow«) rettes i kvalitetsarket. Kørsel:
+  `docs/runbooks/2026-12-02-587-runde1.sql` (+ `-fortryd-test.sql`).
+
 ## BESLUTTET: ejerforholdenes periode er en afledt projektion af periode_raw i fem egne kolonner, relation.ejerperiode_* (kort spor 3, 2026-12-02)
 
 > Projektejeren valgte »afledt felt« efter Opus-review af delspec'en 2026-12-02 og »egne felter« samme dag, da #530
