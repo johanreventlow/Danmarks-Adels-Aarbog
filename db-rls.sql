@@ -1399,6 +1399,10 @@ BEGIN
     ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
     REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
   END IF;
+  -- Task 1: profilnormaliseringen (tabellens CHECK og red_create_import) er lukket for alle klientroller.
+  IF to_regprocedure('private.creation_import_profiler_norm(jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_profiler_norm(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
   -- Task 2: klassekataloget og katalogvagten er lukkede for alle klientroller.
   IF to_regprocedure('private.creation_import_tabelklasse()') IS NOT NULL
      AND to_regprocedure('private.creation_import_projektion()') IS NOT NULL
@@ -1428,6 +1432,10 @@ BEGIN
      AND to_regprocedure('private.creation_import_batch_finaliseret()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
       private.creation_import_batch_finaliseret() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Slutreview I2: TRUNCATE-afvisningens triggerfunktion er lukket for alle klientroller.
+  IF to_regprocedure('private.creation_import_truncate_afvis()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_truncate_afvis() FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;

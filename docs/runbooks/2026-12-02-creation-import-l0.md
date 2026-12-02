@@ -5,20 +5,30 @@ Grundlag: spec `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md`
 2026-12-02 (pkt. 8: skrivelistens kolonner er undtagelser med begrundelse i personsletningens katalog).
 DDL: blokken `-- BEGIN creation-import-l0` … `-- END creation-import-l0` sidst i `db-migrations.sql`. Verify-enhed:
 `-- BEGIN-VERIFY creation-import-l0` … `-- END-VERIFY creation-import-l0` i `db-verify.sql`. Opgraderingstest:
-`tests/sql/test-creation-import-upgrade.sh <præfiks> 65c97c27` (65c97c27 = prods SQL efter §70, #389).
+`tests/sql/test-creation-import-upgrade.sh <præfiks> 5219475e` (5219475e = sidste DB-commit i main efter #572, dvs. prods
+SQL efter §72, sidekort #424; dens fire SQL-filer er identiske med `origin/main`s 2/12, og blokkene `datograenser-564` og
+`sidekort-424` har de sha256, §71 og §72 noterer som kørt i prod).
 
 **Hvad blokken gør (og ikke gør):** opretter tre tabeller (`private.creation_import`, `…_batch`, `…_write`), hjælpere og
-tre nye `red_*` (`red_create_import`, `red_begin_import_batch`, `red_finalize_import_batch`, kun `authenticated`), en
-fangsttrigger `trg_creation_import` på hver katalogtabel (omkring 104), den udskudte vagt
+tre nye `red_*` (`red_create_import`, `red_begin_import_batch`, `red_finalize_import_batch`, kun `authenticated`), to
+triggere på hver katalogtabel (omkring 104): fangsten `trg_creation_import` (AFTER INSERT OR UPDATE OR DELETE, pr. række) og
+TRUNCATE-afvisningen `trg_creation_import_truncate` (BEFORE TRUNCATE, pr. sætning; afviser TRUNCATE under en batch med
+`IMPORT_TRUNCATE_FORBUDT`, fordi TRUNCATE ikke affyrer rækketriggere og ellers ville slippe uden om skrivelisten), den
+udskudte vagt
 `trg_creation_import_batch_finaliseret` (constraint-trigger, `DEFERRABLE INITIALLY DEFERRED`) på den nye
 `private.creation_import_batch` og den endelige definition af `private.person_purge_undtagelser()`. Koblingen batch → import
 er bundet til den transaktion, der begyndte batchen (`begin_xid`), og vagten afviser en commit med en koblet batch, der
 ikke er finaliseret med `red_finalize_import_batch` (markøren `import_finaliseret`; Ruling 17). Fangsten værner mod en glemt
 eller fremmed batch, ikke mod en kalder, der med vilje tømmer eller skifter `app.creation_import_batch` midt i
-transaktionen; beviset mod uloggede skrivninger er den uafhængige før/efter-sammenligning (PR 2, Task 8). Ingen eksisterende
-signatur ændres; ingen data skrives; ingen anon-grants.
+transaktionen; beviset mod uloggede skrivninger er den uafhængige før/efter-sammenligning (PR 2, Task 8). TRUNCATE under en
+batch afvises (se ovenfor). Ingen eksisterende signatur ændres; ingen data skrives; ingen anon-grants.
 `red_begin_reimport` og `red_finalize_reimport` er urørt. Uden en importkobling (`app.creation_import_batch`) gør
-triggeren ingenting (WHEN-betingelsen afviser rækken), så dagens skrivninger i prod er uændrede.
+triggerne ingenting (WHEN-betingelsen afviser rækken hhv. sætningen), så dagens skrivninger og TRUNCATE i prod er uændrede.
+
+**`db-rls.sql` køres ikke i prod-ceremonien.** Blokken har selv sine `REVOKE`/`GRANT` (tabellerne, de private hjælpere og
+de tre `red_*`). `db-rls.sql`s L0-del (`DO $creation_import_acl$`, omkring l. 1395) er en betinget kopi af samme rettigheder
+til frisk-/CI-stien og gør intet nyt i prod; hele `db-rls.sql` i en deploy ville desuden tage låse på læserne (memory »hele
+db-rls i deploy låser læsere«).
 
 **Hvorfor låsene er hele risikoen.** Blokken kører i ÉN transaktion (`psql -1`), og låse holdes til `COMMIT`.
 `CREATE TRIGGER` tager `SHARE ROW EXCLUSIVE` på tabellen: det blokerer skrivere, ikke læsere. En enkelt `ALTER TABLE` eller

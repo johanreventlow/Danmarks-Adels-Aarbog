@@ -27482,7 +27482,8 @@ END $$;
 -- ændrede sig, og pk for den nye række; før/efter-værdier kun for skeletprojektioner (Ruling 7).
 -- Trusselsmodel: fangsten værner mod en glemt eller fremmed batch, ikke mod en kalder, der med vilje tømmer eller skifter
 -- indstillingen midt i transaktionen; beviset mod uloggede skrivninger er den uafhængige før/efter-sammenligning (PR 2,
--- Task 8).
+-- Task 8). TRUNCATE affyrer ingen rækketrigger og ville slippe uden om listen; den afvises derfor under en batch af
+-- trg_creation_import_truncate (IMPORT_TRUNCATE_FORBUDT, se creation_import_truncate_afvis nedenfor).
 CREATE OR REPLACE FUNCTION private.creation_import_capture()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 DECLARE v_guc text:=current_setting('app.creation_import_batch',true); v_batch uuid; v_tabel text; v_klasse text;
@@ -27531,11 +27532,12 @@ END $$;
 -- Tidszonen er låst til UTC (Ruling 8): to_jsonb(timestamptz) skriver sessionens offset, så den samme række ellers
 -- ville give forskellig sha i to sessioner. Af samme grund er extra_float_digits låst til 1 (PostgreSQL's standard,
 -- korteste eksakte form; Codex MELLEM): to_jsonb(double precision) skriver efter sessionens indstilling, og place.lat/lon
--- er double precision. Alt, der genberegner formlen (Task 4's finalize, Task 8's sammenligning, L1b's låsekontrol), SKAL
--- kalde denne hjælper og ikke skrive udtrykket selv.
+-- er double precision. IntervalStyle og bytea_output er låst af samme grund (slutreview M7): to_jsonb(interval) og
+-- to_jsonb(bytea) skriver efter sessionens indstilling. Alt, der genberegner formlen (Task 4's finalize, Task 8's
+-- sammenligning, L1b's låsekontrol), SKAL kalde denne hjælper og ikke skrive udtrykket selv.
 CREATE OR REPLACE FUNCTION private.creation_import_after_sha(p_tabel text, p_pk jsonb)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET timezone='UTC'
-  SET extra_float_digits=1 AS $$
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
 DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
   v_where text; v_row jsonb; v_cache text[];
 BEGIN
@@ -27771,10 +27773,23 @@ REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creat
 REVOKE ALL ON FUNCTION public.red_finalize_import_batch(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_finalize_import_batch(uuid) TO authenticated;
 
--- Triggeren sættes på hver tabel i kataloget. Loopet står sidst, efter alle tabeller i begge katalogrækkefølger, og
+-- TRUNCATE under en batch (slutreview I2): TRUNCATE affyrer ingen rækketrigger, så trg_creation_import ser den ikke, og
+-- rækkerne ville forsvinde uden at stå på skrivelisten. Statement-triggeren trg_creation_import_truncate (BEFORE
+-- TRUNCATE, samme WHEN-betingelse som fangsten; oprettes i loopet nedenfor) kalder denne funktion, som afviser med
+-- IMPORT_TRUNCATE_FORBUDT og tabelnavnet i DETAIL. Uden indstillingen affyres den ikke, og TRUNCATE virker som før.
+CREATE OR REPLACE FUNCTION private.creation_import_truncate_afvis()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  RAISE EXCEPTION 'IMPORT_TRUNCATE_FORBUDT' USING DETAIL=TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME;
+END $$;
+REVOKE ALL ON FUNCTION private.creation_import_truncate_afvis() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Triggerne sættes på hver tabel i kataloget. Loopet står sidst, efter alle tabeller i begge katalogrækkefølger, og
 -- opretter KUN en manglende trigger; det dropper aldrig (log_change's DROP TRIGGER IF EXISTS tager ACCESS EXCLUSIVE og
 -- blokerer læserne på det levende site). CREATE TRIGGER tager SHARE ROW EXCLUSIVE: kortvarigt mod skrivere, ikke
 -- læsere. En ændret triggerdefinition kræver en egen beslutning om låsning, ikke en stille DROP her.
+-- Pr. tabel to triggere, hver oprettet for sig, hvis den mangler: fangsten trg_creation_import (AFTER INSERT OR UPDATE
+-- OR DELETE, FOR EACH ROW) og TRUNCATE-afvisningen trg_creation_import_truncate (BEFORE TRUNCATE, FOR EACH STATEMENT).
 -- WHEN-betingelsen (Ruling 10) evalueres, når rækken skrives: uden app.creation_import_batch lægges ingen
 -- AFTER-hændelse i kø, så almindelige skrivninger i prod ikke betaler for triggeren. Funktionens tidlige RETURN er et
 -- ekstra værn.
@@ -27790,6 +27805,12 @@ BEGIN
       EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
                      'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
                      'EXECUTE FUNCTION private.creation_import_capture()', r.rel);
+    END IF;
+    IF r.rel IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+                                          WHERE t.tgrelid=r.rel AND t.tgname='trg_creation_import_truncate') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_truncate_afvis()', r.rel);
     END IF;
   END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid='private.creation_import_batch'::regclass

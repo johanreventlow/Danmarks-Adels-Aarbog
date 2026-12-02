@@ -445,6 +445,23 @@ BEGIN
 END $t$;
 \echo OK karantaene_cache
 
+-- skelet_vaerdier_kun_slaegt_status (slutreview M3, Ruling 7): fangsten gemmer foer/efter-værdier kun for en
+-- projektion art egen på en tabel i klassen skelet. Den mængde er præcis {(slaegt, status)}; en ny egen-projektion på en
+-- skelettabel (eller en tabel, der skifter til skelet) ville lægge værdier på skrivelisten og skal være en bevidst
+-- beslutning (designvalg 8: ingen navne eller tekst på listen).
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT string_agg(p.tabel||'.'||p.kolonne,', ' ORDER BY p.tabel,p.kolonne) INTO v
+    FROM private.creation_import_projektion() p
+    JOIN private.creation_import_tabelklasse() k ON k.tabel=p.tabel
+   WHERE p.art='egen' AND k.klasse='skelet';
+  IF v IS DISTINCT FROM 'slaegt.status' THEN
+    RAISE EXCEPTION 'TEST_FAILED skelet_vaerdier_kun_slaegt_status: %', coalesce(v,'∅');
+  END IF;
+END $t$;
+\echo OK skelet_vaerdier_kun_slaegt_status
+
 -- pk_findes: hver tabel med klasse ≠ aldrig har en primærnøgle.
 DO $t$
 DECLARE v text;
@@ -684,6 +701,21 @@ BEGIN
   PERFORM pg_temp.forvent('trigger_paa_alle (ingen ekstra)',
     (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname='trg_creation_import')::text,
     (SELECT count(*) FROM private.creation_import_tabelklasse())::text);
+  -- truncate_paa_alle (slutreview I2): hver katalogtabel har også præcis én trg_creation_import_truncate (BEFORE
+  -- TRUNCATE, FOR EACH STATEMENT, samme WHEN-betingelse, private.creation_import_truncate_afvis()), og der er ingen andre.
+  SELECT string_agg(k.tabel||':'||coalesce(t.antal,0),', ' ORDER BY k.tabel) INTO v
+    FROM private.creation_import_tabelklasse() k
+    LEFT JOIN LATERAL (SELECT count(*) AS antal FROM pg_catalog.pg_trigger g
+                        WHERE g.tgrelid=to_regclass(CASE WHEN k.tabel LIKE 'private.%' THEN k.tabel ELSE 'public.'||k.tabel END)
+                          AND g.tgname='trg_creation_import_truncate'
+                          AND g.tgfoid='private.creation_import_truncate_afvis()'::regprocedure
+                          AND g.tgenabled='O' AND g.tgtype=34
+                          AND pg_get_triggerdef(g.oid) LIKE '%BEFORE TRUNCATE ON % FOR EACH STATEMENT WHEN ((COALESCE(current_setting(''app.creation\_import\_batch''::text, true), ''''::text) <> ''''::text)) EXECUTE FUNCTION private.creation_import_truncate_afvis()') t ON true
+   WHERE coalesce(t.antal,0)<>1;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED truncate_paa_alle: %', v; END IF;
+  PERFORM pg_temp.forvent('truncate_paa_alle (ingen ekstra)',
+    (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname='trg_creation_import_truncate')::text,
+    (SELECT count(*) FROM private.creation_import_tabelklasse())::text);
   -- Kontroltabellerne fanges ikke; den eneste trigger på dem er den udskudte finalize-vagt på koblingen (Ruling 17).
   PERFORM pg_temp.forvent('trigger_paa_alle (kontroltabeller)',
     (SELECT string_agg(tgrelid::regclass::text||':'||tgname,', ') FROM pg_catalog.pg_trigger
@@ -694,6 +726,7 @@ BEGIN
 END $t$;
 \echo OK trigger_paa_alle
 \echo OK trigger_when
+\echo OK truncate_paa_alle
 
 -- skriveliste_lukket: tabellen og de private hjælpere er lukkede for klientrollerne; red_begin_import_batch kan kun
 -- kaldes af authenticated (og kræver redaktør).
@@ -997,6 +1030,29 @@ BEGIN
 END $t$;
 DROP TABLE public.tmp_import_fangst;
 \echo OK uklassificeret_afvist
+
+-- truncate_afvist (slutreview I2): TRUNCATE affyrer ingen rækketriggere og ville derfor slippe uden om skrivelisten.
+-- Med en åben batch i indstillingen afvises TRUNCATE på en katalogtabel (her note, uden indgående fremmednøgler) med
+-- IMPORT_TRUNCATE_FORBUDT, også med CASCADE; uden indstilling virker TRUNCATE som før. Den vellykkede TRUNCATE rulles
+-- tilbage med en bevidst fejl i en deltransaktion, så tabellen er urørt for de følgende test.
+DO $t$
+DECLARE v_err text;
+BEGIN
+  PERFORM pg_temp.forvent('truncate_afvist (åben batch i indstillingen)',
+    current_setting('app.creation_import_batch',true),current_setting('l0.batch1'));
+  PERFORM pg_temp.forvent('truncate_afvist (med batch)',pg_temp.fejlkode('TRUNCATE public.note'),'IMPORT_TRUNCATE_FORBUDT');
+  PERFORM pg_temp.forvent('truncate_afvist (med batch, CASCADE)',
+    pg_temp.fejlkode('TRUNCATE public.note CASCADE'),'IMPORT_TRUNCATE_FORBUDT');
+  PERFORM pg_temp.nulstil();
+  BEGIN
+    TRUNCATE public.note;
+    RAISE EXCEPTION 'TRUNCATE_GENNEMFOERT';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('truncate_afvist (uden indstilling virker TRUNCATE)',v_err,'TRUNCATE_GENNEMFOERT');
+  PERFORM set_config('app.creation_import_batch',current_setting('l0.batch1'),true);
+END $t$;
+\echo OK truncate_afvist
 
 -- creation_import_after_sha: sha over den aktuelle række uden projektionens cache-kolonner; NULL for en række, der
 -- ikke findes. Gælder også sammensat nøgle og en private-tabel.

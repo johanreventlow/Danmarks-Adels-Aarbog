@@ -2491,6 +2491,9 @@ BEGIN
         WHERE t.tgrelid=format('private.%I',required_name)::regclass
           AND NOT t.tgisinternal AND t.tgenabled<>'D'
           AND (t.tgtype & 1)=0 AND (t.tgtype & 2)<>0 AND (t.tgtype & 32)<>0
+          -- Ubetinget: 7b L0's trg_creation_import_truncate er også BEFORE TRUNCATE FOR EACH STATEMENT, men har en
+          -- WHEN-betingelse og må ikke tælle som evidenstabellens egen vagt.
+          AND t.tgqual IS NULL
      )
   ) THEN
     RAISE EXCEPTION 'EVIDENCE_APPEND_ONLY_TRIGGER_CONTRACT_DRIFT';
@@ -14503,16 +14506,21 @@ END $verify_sidekort_424$;
 
 -- BEGIN-VERIFY creation-import-l0
 -- 7b L0 (blok creation-import-l0): import-enheden og skrivelisten. Kun katalog; ingen data læses eller skrives.
--- (1) De tre tabeller findes, og private.reimport_batch har ingen import-kolonne (koblingen står i
---     creation_import_batch). (2) trg_creation_import står aktiv på hver tabel i private.creation_import_tabelklasse()
---     og er kun betinget af app.creation_import_batch. (3) Katalogvagten private.creation_import_katalog_vagt()
---     (genbrugt, ikke gentaget) finder ingen overtrædelse, dvs. 0 uklassificerede tabeller. (4) De tre red_*
---     (red_create_import, red_begin_import_batch, red_finalize_import_batch) kan kun kaldes af authenticated; ingen anon-,
---     PUBLIC- eller service_role-EXECUTE, og de står på red_*-listen (c1 undtager red_*, som den vagt dækker). De private
---     hjælpere creation_import_* kan ikke kaldes af nogen klientrolle. (5) Koblingen har begin_xid (xid8 NOT NULL), og
---     markøren import_finaliseret (boolean NOT NULL), og den udskudte vagt trg_creation_import_batch_finaliseret står
---     aktiv (Ruling 17). (6) creation_import_after_sha låser
---     TimeZone=UTC og extra_float_digits=1.
+-- (1) De tre tabeller findes, ingen klientrolle (PUBLIC, anon, authenticated, service_role) har tabelret på dem, og
+--     private.reimport_batch har præcis prods kolonnesæt (navn og type; koblingen står i creation_import_batch, ikke som
+--     ny kolonne). (2) Hver tabel i private.creation_import_tabelklasse() har præcis én trg_creation_import (AFTER INSERT
+--     OR UPDATE OR DELETE, FOR EACH ROW, private.creation_import_capture()) og præcis én trg_creation_import_truncate
+--     (BEFORE TRUNCATE, FOR EACH STATEMENT, private.creation_import_truncate_afvis(); slutreview I2), begge slået til
+--     (tgenabled 'O'), uden argumenter og kolonneliste og med præcis WHEN-betingelsen på app.creation_import_batch; der
+--     findes ingen af dem uden for kataloget. Kontrollen bruger tgfoid/tgtype og WHEN-teksten, ikke tabel- og
+--     funktionsnavne i pg_get_triggerdef, som afhænger af search_path. (3) Katalogvagten
+--     private.creation_import_katalog_vagt() (genbrugt, ikke gentaget) finder ingen overtrædelse, dvs. 0 uklassificerede
+--     tabeller. (4) De tre red_* (red_create_import, red_begin_import_batch, red_finalize_import_batch) kan kun kaldes af
+--     authenticated; ingen anon-, PUBLIC- eller service_role-EXECUTE, og de står på red_*-listen (c1 undtager red_*, som
+--     den vagt dækker). De private hjælpere creation_import_* kan ikke kaldes af nogen klientrolle. (5) Koblingen har
+--     begin_xid (xid8 NOT NULL), og markøren import_finaliseret (boolean NOT NULL), og den udskudte vagt
+--     trg_creation_import_batch_finaliseret står aktiv (Ruling 17). (6) creation_import_after_sha låser TimeZone=UTC,
+--     extra_float_digits=1, IntervalStyle=postgres og bytea_output=hex.
 -- Prod før blokken: rød (tabellerne mangler).
 DO $verify_creation_import_l0$
 DECLARE
@@ -14520,34 +14528,70 @@ DECLARE
   v_red text[] := ARRAY['public.red_create_import(text,bigint,jsonb)',
                         'public.red_begin_import_batch(uuid,uuid,text,text)',
                         'public.red_finalize_import_batch(uuid)'];
-  f text; r record; v_n int; v_vagt text;
+  -- private.reimport_batch i prods base (5219475e) og i schema.sql: navn og type, sorteret efter navn.
+  v_reimport_batch text := 'authorization_id:uuid,created_at:timestamp with time zone,expected_counts:jsonb,'
+    'finalized_at:timestamp with time zone,id:uuid,manifest_sha256:text,observed_counts:jsonb,preview_sha256:text,'
+    'principal_id:uuid,profile_id:text,profile_sha256:text,source_id:bigint,status:text';
+  v_when text := '(COALESCE(current_setting(''app.creation_import_batch''::text, true), ''''::text) <> ''''::text)';
+  v_capture regprocedure := to_regprocedure('private.creation_import_capture()');
+  v_truncate regprocedure := to_regprocedure('private.creation_import_truncate_afvis()');
+  f text; r record; v_n int; v_katalog int; v_vagt text;
 BEGIN
-  -- (1) tabeller og reimport_batch uden ny kolonne
+  -- (1) tabeller, ingen klient-tabelret, reimport_batch med prods kolonnesæt
   FOREACH f IN ARRAY v_tabeller LOOP
     IF to_regclass(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: tabellen % mangler', f; END IF;
   END LOOP;
-  SELECT count(*) INTO v_n FROM pg_attribute a
-   WHERE a.attrelid = 'private.reimport_batch'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname ~ 'import';
-  IF v_n <> 0 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.reimport_batch har % import-kolonner (koblingen skal stå i creation_import_batch)', v_n;
+  SELECT string_agg(format('%s/%s', t, rolle), ', ') INTO v_vagt
+    FROM unnest(v_tabeller) t CROSS JOIN unnest(ARRAY['public','anon','authenticated','service_role']) rolle
+   WHERE has_table_privilege(rolle, t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE');
+  IF v_vagt IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: klientroller har tabelret på kontroltabellerne: %', v_vagt;
   END IF;
-  -- (2) fangsttriggeren på hver katalogtabel
+  SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attname) INTO v_vagt
+    FROM pg_attribute a
+   WHERE a.attrelid = 'private.reimport_batch'::regclass AND a.attnum > 0 AND NOT a.attisdropped;
+  IF v_vagt IS DISTINCT FROM v_reimport_batch THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.reimport_batch har ikke prods kolonnesæt (koblingen skal stå i creation_import_batch): %', v_vagt;
+  END IF;
+  -- (2) fangsttriggeren og TRUNCATE-afvisningen på hver katalogtabel, præcis som blokken opretter dem
   IF to_regprocedure('private.creation_import_tabelklasse()') IS NULL
      OR to_regprocedure('private.creation_import_katalog_vagt()') IS NULL THEN
     RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: katalogfunktionerne mangler';
   END IF;
-  v_n := 0;
+  IF v_capture IS NULL OR v_truncate IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: triggerfunktionerne creation_import_capture/creation_import_truncate_afvis mangler';
+  END IF;
+  v_katalog := 0;
   FOR r IN SELECT k.tabel, to_regclass(CASE WHEN k.tabel LIKE 'private.%' THEN k.tabel ELSE 'public.'||k.tabel END) AS rel
              FROM private.creation_import_tabelklasse() k ORDER BY k.tabel LOOP
     IF r.rel IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: katalogtabellen % findes ikke', r.tabel; END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = r.rel AND t.tgname = 'trg_creation_import'
-                      AND NOT t.tgisinternal AND t.tgenabled <> 'D'
-                      AND position('app.creation_import_batch' IN pg_get_triggerdef(t.oid)) > 0) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: trg_creation_import mangler eller er slået fra på %', r.tabel;
+    SELECT count(*) INTO v_n FROM pg_trigger t
+     WHERE t.tgrelid = r.rel AND t.tgname = 'trg_creation_import' AND NOT t.tgisinternal
+       AND t.tgfoid = v_capture AND t.tgenabled = 'O' AND t.tgtype = 29 AND t.tgnargs = 0
+       AND cardinality(t.tgattr::int2[]) = 0 AND t.tgqual IS NOT NULL
+       AND substring(pg_get_triggerdef(t.oid) FROM ' WHEN \((.*)\) EXECUTE FUNCTION ') = v_when;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: trg_creation_import mangler, er slået fra eller afviger fra blokkens definition på %', r.tabel;
     END IF;
-    v_n := v_n + 1;
+    SELECT count(*) INTO v_n FROM pg_trigger t
+     WHERE t.tgrelid = r.rel AND t.tgname = 'trg_creation_import_truncate' AND NOT t.tgisinternal
+       AND t.tgfoid = v_truncate AND t.tgenabled = 'O' AND t.tgtype = 34 AND t.tgnargs = 0
+       AND cardinality(t.tgattr::int2[]) = 0 AND t.tgqual IS NOT NULL
+       AND substring(pg_get_triggerdef(t.oid) FROM ' WHEN \((.*)\) EXECUTE FUNCTION ') = v_when;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: trg_creation_import_truncate mangler, er slået fra eller afviger fra blokkens definition på %', r.tabel;
+    END IF;
+    v_katalog := v_katalog + 1;
   END LOOP;
-  IF v_n = 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: tabelkataloget er tomt'; END IF;
+  IF v_katalog = 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: tabelkataloget er tomt'; END IF;
+  SELECT count(*) INTO v_n FROM pg_trigger t WHERE t.tgname = 'trg_creation_import';
+  IF v_n <> v_katalog THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: % triggere trg_creation_import, men % katalogtabeller', v_n, v_katalog;
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_trigger t WHERE t.tgname = 'trg_creation_import_truncate';
+  IF v_n <> v_katalog THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: % triggere trg_creation_import_truncate, men % katalogtabeller', v_n, v_katalog;
+  END IF;
   -- (3) katalogvagten
   SELECT string_agg(g.vagt||':'||g.tabel||coalesce(':'||g.detalje,''), ', ' ORDER BY g.vagt, g.tabel) INTO v_vagt
     FROM private.creation_import_katalog_vagt() g;
@@ -14596,12 +14640,13 @@ BEGIN
                     AND t.tgfoid = to_regprocedure('private.creation_import_batch_finaliseret()')) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: den udskudte vagt trg_creation_import_batch_finaliseret mangler eller er ikke DEFERRABLE INITIALLY DEFERRED';
   END IF;
-  -- (6) Indholds-sha'en er uafhængig af sessionen: creation_import_after_sha låser tidszonen (Ruling 8) og
-  --     extra_float_digits (Codex MELLEM).
+  -- (6) Indholds-sha'en er uafhængig af sessionen: creation_import_after_sha låser tidszonen (Ruling 8),
+  --     extra_float_digits (Codex MELLEM), IntervalStyle og bytea_output (slutreview M7).
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('private.creation_import_after_sha(text,jsonb)')
-                    AND p.proconfig @> ARRAY['TimeZone=UTC','extra_float_digits=1']) THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.creation_import_after_sha låser ikke TimeZone=UTC og extra_float_digits=1';
+                    AND p.proconfig @> ARRAY['TimeZone=UTC','extra_float_digits=1','IntervalStyle=postgres',
+                                             'bytea_output=hex']) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.creation_import_after_sha låser ikke TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres og bytea_output=hex';
   END IF;
-  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller, reimport_batch uden import-kolonne; trg_creation_import aktiv på hver katalogtabel; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE; koblingen bundet til begyndertransaktionen og udskudt finalize-vagt; indholds-sha med låst tidszone og extra_float_digits';
+  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller uden klient-tabelret, reimport_batch med prods kolonnesæt; trg_creation_import og trg_creation_import_truncate præcis én gang på hver katalogtabel og ingen andre steder; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE; koblingen bundet til begyndertransaktionen og udskudt finalize-vagt; indholds-sha med låst tidszone, extra_float_digits, IntervalStyle og bytea_output';
 END $verify_creation_import_l0$;
 -- END-VERIFY creation-import-l0
