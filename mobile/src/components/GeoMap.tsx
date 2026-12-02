@@ -8,11 +8,11 @@
 // tilstrækkeligt for nu. Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en
 // statisk HTML-streng kan ikke importere web's TS-modul) — en fælles kerne er en senere /simplify.
 import { useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Colors, Radius } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
-import { geoMapHtml, KORT_ORIGIN } from './geoMapHtml';
+import { geoMapHtml, KORT_ORIGIN, skalAabnesEksternt } from './geoMapHtml';
 
 export function GeoMap({
   points, mode = 'explorer', onPointPress, height,
@@ -44,6 +44,11 @@ export function GeoMap({
         originWhitelist={['*']}
         source={{ html, baseUrl: KORT_ORIGIN }}
         onMessage={handleMessage}
+        onShouldStartLoadWithRequest={(req) => {
+          if (!skalAabnesEksternt(req.url)) return true;
+          void Linking.openURL(req.url);
+          return false;
+        }}
         scrollEnabled={false}
         style={{ backgroundColor: Colors.surfaceGround }}
       />

@@ -8,7 +8,15 @@ import type { GeoPoint } from '../data/types';
 
 // Giver WebView'et en rigtig origin (nøglens domæneliste hos Protomaps) og gør skriften same-origin.
 export const KORT_ORIGIN = 'https://danmarks-adels-aarbog.vercel.app';
-const GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
+
+/** Navigation i WebView'et: kun den første indlæsning må ske i kortet; alle andre http(s)-links
+ *  (kildeangivelsen) åbnes i systemets browser. */
+export function skalAabnesEksternt(url: string): boolean {
+  if (url === KORT_ORIGIN || url.startsWith(KORT_ORIGIN + '/')) return false;
+  return /^https?:\/\//i.test(url);
+}
+
+const GLYPHS =KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
 
 // Matcher web/package.json's maplibre-gl-version. SRI-hashes beregnet lokalt via
 // `curl -sL https://unpkg.com/maplibre-gl@X.Y.Z/dist/maplibre-gl.js | openssl dgst -sha384 -binary | openssl base64 -A`

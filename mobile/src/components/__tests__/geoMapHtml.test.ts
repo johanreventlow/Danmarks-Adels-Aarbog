@@ -1,8 +1,23 @@
-import { geoMapHtml, KORT_ORIGIN } from '../geoMapHtml';
+import { geoMapHtml, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
 import type { GeoPoint } from '../../data/types';
 
 const punkt = (navn: string): GeoPoint =>
   ({ id: 'p1', navn, lat: 55.5, lon: 10.5 }) as unknown as GeoPoint;
+
+describe('skalAabnesEksternt', () => {
+  it('lader den første indlæsning være (about:blank, data:, kortets egen origin)', () => {
+    expect(skalAabnesEksternt('about:blank')).toBe(false);
+    expect(skalAabnesEksternt('data:text/html,x')).toBe(false);
+    expect(skalAabnesEksternt(KORT_ORIGIN + '/')).toBe(false);
+  });
+  it('sender kildeangivelsens http(s)-links ud af kortet', () => {
+    expect(skalAabnesEksternt('https://www.openstreetmap.org/copyright')).toBe(true);
+    expect(skalAabnesEksternt('http://protomaps.com')).toBe(true);
+  });
+  it('lader et domæne, der blot starter som kortets origin, gå ud', () => {
+    expect(skalAabnesEksternt(KORT_ORIGIN + '.evil.example/')).toBe(true);
+  });
+});
 
 describe('geoMapHtml', () => {
   it('bruger ikke demotiles', () => {
