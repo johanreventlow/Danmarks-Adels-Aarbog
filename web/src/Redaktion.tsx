@@ -2201,13 +2201,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function visVaerdi(felt: string, o: Oplysning | undefined) {
     return !o ? '' : (TEKST_DATO_FELT.has(felt) && o.dateRaw && o.vaerdiTekst ? `${o.vaerdi} · ${o.dateRaw}` : o.vaerdi);
   }
-  function datoFelt(key: string, felt: string, fallback = '') {
-    return TEKST_DATO_FELT.has(felt) ? (
-      <input value={sc(key, fallback)} onChange={(e) => setSc(key, e.target.value)} placeholder="Dato, som kilden skriver den (fx 1801 (3. maj)) — valgfri" style={{ ...inp, marginTop: 7 }} />
+  // skilt (#564): et rent datofelt (fødsel, død …), hvis viste værdi er mere end datoen (»21. nov. 1943 i Tegernsee«,
+  // »Altenhof«), får ved redigering et eget datofelt, så værdien ikke bliver til datoteksten.
+  function harEgetDatofelt(felt: string, skilt: boolean) {
+    return TEKST_DATO_FELT.has(felt) || (skilt && DATE_FELT.has(felt));
+  }
+  function datoFelt(key: string, felt: string, fallback = '', skilt = false) {
+    return harEgetDatofelt(felt, skilt) ? (
+      <input value={sc(key, fallback)} onChange={(e) => setSc(key, e.target.value)}
+        placeholder={TEKST_DATO_FELT.has(felt) ? 'Dato, som kilden skriver den (fx 1801 (3. maj)) — valgfri' : 'Dato, som kilden skriver den (fx 1801 (3. maj))'}
+        aria-label="Dato" style={{ ...inp, marginTop: 7 }} />
     ) : null;
   }
-  function datoPayload(key: string, felt: string, fallback = '') {
-    return TEKST_DATO_FELT.has(felt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
+  function datoPayload(key: string, felt: string, fallback = '', skilt = false) {
+    return harEgetDatofelt(felt, skilt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
   }
 
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
@@ -2345,7 +2352,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <div role="group" aria-label="Redigér oplysning" style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-            {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '')}
+            {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? ''))}
             {binder
               ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
@@ -2353,7 +2360,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
                 if (!edKlar) return;
-                void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)), ...datoPayload('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '') },
+                void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)), ...datoPayload('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? '')) },
                   'Redigér', () => setEditingAssert((cur) => (cur === o.assertionId ? null : cur)));
               }} aria-disabled={!edKlar} style={{ ...btnGreen, opacity: edKlar ? 1 : 0.45, cursor: edKlar ? 'pointer' : 'not-allowed' }}>Gem ændring</div>
               <div onClick={() => setEditingAssert(null)} style={btnGhost}>Annullér</div>
