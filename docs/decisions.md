@@ -2,6 +2,29 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en importeret påstand, som importen hæftede på den forkerte person, fjernes (#409, 2026-12-02)
+
+> Projektejeren 2/12: »forbered rettelserne som du foreslår«.
+
+- **Problemet:** 1939-efterudtrækket koblede Calamari-teksten på den forkerte post (samme løbenummer i et andet
+  slægtled, eller en uplaceret post), og fakta blev udtrukket af den. Personens egen tekst blev senere rettet, men
+  fakta blev ikke udtrukket igen. Tre personer har seks datopåstande fra en andens tekst: 1070 Christian Albrecht
+  (Magdalene Sophie 1079's fødsel 1745, død »s. A.« og begravelse), 1808 Hr. Otto (Anne til Søbo 1462's død 1587 og
+  begravelse) og 1813 Carl von Carlstein (Engelke Westphalen 951's død »kort før 1761«). Navnenes citater gengiver også
+  den forkerte tekst, men navnene er rigtige. Kontrollen dækkede alle 1939-poster (udtrækstekst mod egen tekst) og
+  alle datocitater i 2018-20 (ingen fund).
+- **Afgørelse:** sådan en påstand er ikke bogens udsagn om personen, så invariant 1 (påstande overskrives aldrig)
+  beskytter den ikke. Den fjernes med faktum, konklusion og citation, når faktummet ikke har andre påstande, og
+  citatet beviseligt står i donorens tekst og ikke i personens egen. Et forkert citat på en ellers rigtig påstand
+  rettes til personens egen tekst. Ét ændringssæt pr. person (`importfejl-forkert-person: …`), fortrydeligt med
+  `red_fortryd_change_set`. Kørsel: `docs/runbooks/2026-12-02-importfejl-forkert-person.sql`.
+- **Ikke her:** læsefejl i en rigtig påstand (fx 1271 »3 Febr. 1873« for 8 Febr. 1878) rettes i kvalitetsarket, og
+  manglende 1939-tekster (Emeke 933, Claus 935, som kun har et fremmed tekststykke) hører til biografiteksternes
+  kildeposter og har sit eget issue.
+- **Følge:** tre af påstandene (11937, 13442, 13449) fik grænser ved #409's `datolaesning-v1` (§68, sæt 7119, 7562,
+  7563). Deres journalrækker bliver stående. Skal §68 fortrydes i sin helhed, giver de tre sæt divergens (påstandene
+  findes ikke), og fortryd-scriptet stopper: fortryd så denne kørsel først, eller fortryd §68 uden de tre sæt.
+
 ## BESLUTTET: et embede, der kun er belagt på datoen, vises som »nævnt som …« (#530, 2026-12-02)
 
 > Projektejeren 2/12 valgte »kvalifikator + gennemgang« og ordlyden »nævnt som … 1333«.
