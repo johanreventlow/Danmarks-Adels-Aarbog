@@ -529,6 +529,129 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 71. Datogrænser ved redigering og »Opret person« (#564) — blok `datograenser-564` — KLAR, ikke kørt
+
+**Hvad det retter:** retter redaktøren en dato i Redaktion, beholder den nye påstand i dag den gamle datos
+grænser (`date_min`/`date_max`/`date_qualifier`) — fx bliver »1777« rettet til »1778« stående med 1777's grænser og
+tæller forkert i »på denne dag« og sortering. »Opret person« gemmer fødsel og død helt uden grænser. Efter blokken
+bruger `red_edit_oplysning` de grænser, web sender (afledt af teksten med samme læser som importen,
+`normaliserOcrDato`), når datoteksten ændres; `red_opret_person` sender fødslens og dødens grænser videre.
+
+**Grundlag:** issue #564; web-delen af grænserne for opret/tilføj er i main (#568), datofeltet ved redigering i PR #570.
+Blokken står sidst i `db-migrations.sql` mellem `-- BEGIN datograenser-564` og `-- END datograenser-564`;
+opgraderingstest `tests/sql/test-datograenser-upgrade.sh`, fortrydelsestest `tests/sql/test-datograenser-fortryd.sh`
+(begge i CI, writer-jobbet, base `65c97c27`).
+
+- **Grænsereglen i `red_edit_oplysning`** (10 argumenter; `p_date_min`, `p_date_max`, `p_date_qualifier` sidst med
+  standardværdi, så gamle kald virker uændret):
+  1. datoteksten er ændret (`p_date_raw` sat og forskellig fra den gamle): de medsendte grænser bruges, også NULL (web
+     forstod ikke teksten); de gamle kopieres aldrig;
+  2. datoteksten er uændret (eller `p_date_raw` NULL), den gamle påstand har hverken `date_min` eller `date_max`, og der
+     er medsendt mindst én grænse: de medsendte udfylder (fx en redaktørdato uden grænser, der gemmes igen);
+  3. ellers beholdes de gamle grænser og kvalifikator — det beskytter importens grænser udledt af konteksten (fx
+     »22. febr. s.å.«), som web ikke kan genskabe.
+  De medsendte grænser valideres altid før ændringssættet med `private.kraev_gyldig_datering` (omvendt interval og ukendt
+  kvalifikator afvises med SQLSTATE 22023, som `red_upsert_fakta`/`red_opret_fakta`). `date_certainty` arves som før kun
+  ved uændret datotekst.
+- **`red_opret_person`** (12 argumenter; `p_foedt_date_min/_max/_qualifier`, `p_doed_date_min/_max/_qualifier` sidst):
+  sender grænserne videre til `red_upsert_fakta`, som validerer dem. Ellers uændret.
+- **Ingen data ændres.** Eksisterende påstande uden grænser (13 redaktør-datopåstande i prod, målt 2/12, heraf 1 læsbar:
+  assertion 8498) får først grænser, når de gemmes igen (regel 2).
+- **Mobil:** mobilen sender stadig kun `p_date_raw` ved redigering. Efter blokken får en ændret dato fra mobilen derfor
+  NULL-grænser i stedet for den gamle datos grænser (regel 1) — tilsigtet: forkerte grænser er værre end ingen.
+
+**Runbook:**
+
+- **Rækkefølge:** DDL i prod FØR web-PR'en merges (Vercel deployer main ~3 min efter merge; den nye web sender de nye
+  parametre, som PostgREST ellers ikke kender, så gem af en dato og »Opret person« med en dato ville fejle). Den gamle
+  web virker også mod de nye signaturer. Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle
+  DB-ændringer før deploy.
+- **Udgangspunkt:** prods SQL-base er `65c97c27` (prod efter §70). Opgraderingstesten køres mod den:
+  `bash tests/sql/test-datograenser-upgrade.sh <ny-lokal-base> 65c97c27`.
+- **Blokken:** sha256 `6232d9daed34173d76701e74ec89c682571069c752c81968eb6b7848d8bd5944` (116 linjer), målt som
+  `awk '$0=="-- BEGIN datograenser-564"{p=1} p{print} $0=="-- END datograenser-564"{p=0}' db-migrations.sql | shasum -a 256`.
+  Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
+  `db-migrations.sql` eller `db-rls.sql`.
+- **Verify-enheden** `datograenser-564` (`db-verify.sql`, `-- BEGIN-VERIFY datograenser-564` … `-- END-VERIFY
+  datograenser-564`) er prøvens og efterkontrollens tjek. Den læser kun kataloget og kaster
+  `VERIFY_FAILED: datograenser-564: …` ved første afvigelse; grøn giver den præcis én linje
+  `NOTICE:  OK: datograenser-564 — …`. Udtræk:
+  `awk '$0=="-- BEGIN-VERIFY datograenser-564"{p=1} p{print} $0=="-- END-VERIFY datograenser-564"{p=0}' db-verify.sql`.
+  Den tjekker: de to nye signaturer findes, og de ældre (`red_edit_oplysning` med 4 og 7 argumenter, `red_opret_person`
+  med 6) er væk (præcis én overload pr. navn); kun `authenticated` (og ejeren) har EXECUTE; kroppene har reglen
+  (`private.kraev_gyldig_datering` på de medsendte grænser, valg via `v_graenser_fra_kald`, ingen ubetinget kopi af
+  `v_old.date_min`, og `red_opret_person` sender begge sæt grænser videre). Opgraderingstesten viser, at enheden er rød
+  på 65c97c27-basen, grøn på frisk base, efter blokken (én og to gange) og efter hele migrationen, og at den fanger
+  prods kroppe lagt under de nye signaturer.
+  Enheden `kildevaelger-389` (§70's efterkontrol) godtager nu både den 7- og den 10-argument-form af
+  `red_edit_oplysning`, så den er grøn i prod både før og efter blokken.
+- **Forhåndstjek:** kør enheden alene i prod FØR blokken. Den skal være rød med
+  `VERIFY_FAILED: datograenser-564: public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) mangler`.
+  **Mål desuden ACL og funktions-md5 read-only i prod, FØR backup og prøve** (fortrydelsen sammenlignes med det):
+  ```sql
+  SELECT p.oid::regprocedure AS sig, p.proacl, md5(pg_get_functiondef(p.oid)) AS md5
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname IN ('red_edit_oplysning','red_opret_person')
+   ORDER BY 1;
+  ```
+  **Målt i prod før blokken (2/12)** (read-only; kun én overload pr. navn). Samme md5 er målt på en lokal base bygget
+  som prod fra `65c97c27`, og fortrydelsestesten kræver dem:
+
+  | Funktion | md5 af `pg_get_functiondef` | ACL |
+  |---|---|---|
+  | `red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)` | `c34f54d8833afe93301d637eaeef4f45` | postgres, authenticated |
+  | `red_opret_person(text,text,boolean,text,text,text)` | `066a949ace252dcb7ff86d5cd015d5a4` | postgres, authenticated |
+
+  **Gentag målingen lige før DDL'en** (efter prøven). Enhver forskel fra tabellen betyder: stop.
+- **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
+- **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
+  transaktionen; alene bagefter skal den være rød igen. Via Supabase-MCP (`supabase-write` `apply_migration`, fx navn
+  `datograenser_564_proeve`): blokken ordret, verify-enheden, derefter `DO $$ BEGIN RAISE EXCEPTION
+  'DATOGRAENSER_PROEVE_OK'; END $$;` — forventet udfald er netop den fejl; bagefter `list_migrations` (ingen ny post) og
+  md5/ACL uændret.
+- **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken),
+  eller `apply_migration` (navn `datograenser_564`) med blokken byte-identisk med sha256'en. Prod-skrivning køres af
+  projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
+- **Efter:** `NOTIFY pgrst, 'reload schema'` (signaturerne er ændret, så PostgREST skal genindlæse skemacachen);
+  enheden igen (uden rollback) med OK-linjen; md5/ACL-forespørgslen: kun de nye signaturer, kun `authenticated` +
+  `postgres`; `get_advisors` (security og performance) uden nye fundtyper (blokken opretter ingen tabeller; de nye
+  signaturer står i den kendte kategori SECURITY DEFINER-RPC'er kaldbare af authenticated, som før).
+- **Fortrydelse:** `docs/runbooks/2026-12-02-datograenser-564-fortryd.sql`, sha256
+  `f9bb0414921da29081c845dda3b7cc170a257d143912a0d7c6e7728a9f5e70c2` (135 linjer; mål igen med `shasum -a 256`).
+  Afprøvet af `tests/sql/test-datograenser-fortryd.sh <base> 65c97c27` (CI, writer-jobbet, efter opgraderingstesten).
+  - **Hvad den gør:** en vagt (`DATOGRAENSER_FORTRYD_IKKE_DEPLOYET`, SQLSTATE 55000, når blokken ikke er i basen);
+    DROP af de to nye signaturer; genskaber `red_edit_oplysning` (7 argumenter) og `red_opret_person` (6) med kroppe
+    trukket med `pg_get_functiondef` fra en base bygget som prod, og ACL som i 65c97c27 (kun `authenticated`).
+  - **Testen viser:** kataloget efter blok + fortryd er lig kataloget før blokken (`check-catalog-parity.sh`, ingen
+    undtagelser); md5 og ACL er de målte prod-værdier i tabellen ovenfor; enheden rød igen med `… mangler`; gamle kald
+    virker (`GAMLE_KALD_OK: 4`); den gamle writer håndterer en rettelse med grænser skrevet efter blokken; en anden
+    kørsel fejler rent; blok → fortryd → blok giver samme katalog som første blok.
+  - **Data efter blokken bliver stående** (påstande med grænser fra web). Efter fortrydelsen kopierer
+    `red_edit_oplysning` igen de gamle grænser ved ændret tekst, og »Opret person« gemmer igen uden grænser.
+  - **Web:** den nye web sender de nye parametre. Fortryd derfor kun før web-PR'en er merget, eller sammen med en
+    tilbagerulning af web på Vercel; ellers fejler gem af en dato og »Opret person« med en dato.
+  - **Kørsel (kun på projektejerens ja):** backup-dump først; `psql -X -1 -v ON_ERROR_STOP=1 -f
+    docs/runbooks/2026-12-02-datograenser-564-fortryd.sql`, eller `apply_migration` med filens indhold (ikke
+    `execute_sql`, der er read-only). Bagefter `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med
+    `… mangler`.
+  - **Prøve først (rulles tilbage), ad samme vej:** filens indhold efterfulgt af sentinel-blokken nedenfor i ÉT
+    `apply_migration` (eller `psql -1`). Den skal fejle med `DATOGRAENSER_FORTRYD_PROEVE_OK`; alt rulles tilbage, og
+    verify-enheden alene er bagefter stadig grøn. Testen skærer blokken ud herfra og kører præcis den form:
+    ```sql
+DO $proeve_564$
+BEGIN
+  IF to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)') IS NULL
+     OR to_regprocedure('public.red_opret_person(text,text,boolean,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)') IS NOT NULL
+     OR to_regprocedure('public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'DATOGRAENSER_FORTRYD_PROEVE_FEJL: fortrydelsen gav ikke de gamle funktioner';
+  END IF;
+  RAISE EXCEPTION 'DATOGRAENSER_FORTRYD_PROEVE_OK: de gamle funktioner er tilbage (rulles tilbage)';
+END $proeve_564$;
+    ```
+  - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi), så fortrydelse er kun
+    nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
+
 ## 70. Kildevælgeren i Redaktion (#389) — blok `kildevaelger-389` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12 (00:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`): Supabase-MCP-skrivning var ikke
