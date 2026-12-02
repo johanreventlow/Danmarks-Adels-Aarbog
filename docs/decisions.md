@@ -420,8 +420,10 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
   (»Marie (Mimi) Sophie«, »Hinrich (Henrik) Carl«), dækker det også omtalens navn uden parentesen, enten uden
   kaldenavnet eller med kaldenavnet i stedet for ordet foran. Formerne udledes kun af egen posts navn, så en omtale med
   et kaldenavn, et ekstra fornavn eller en anden stavemåde, som egen post ikke har, vises stadig. Højst tre parenteser.
-  Restmålingen 2/12 (personsidens kode som anon mod prod) fandt 8 af 771 sammenlagte personer med to navnelinjer i
-  samme udgave, alle i 1939-visningen. Reglen samler 2. Tre skyldes OCR-læsefejlen »Dillev« (rettes med OCR-rettelsen,
+  Restmålingen 2/12 (`tools/maal-541-rest/maal.ts`, personsidens kode som anon mod prod) fandt 8 af 772 sammenlagte
+  personer med to navnelinjer i samme udgave, alle i 1939-visningen; ingen andre enkeltværdi-typer står dobbelt på
+  grund af to poster (4 viser hjemmedåb og fremstilling og 1 to floruit-spænd fra én post: to begivenheder, ikke en
+  dublet). Reglen samler 2 og ændrer intet andet (hele visningen sammenlignet med main for alle 772). Tre skyldes OCR-læsefejlen »Dillev« (rettes med OCR-rettelsen,
   runbook `docs/runbooks/2026-12-02-ocr-ditlev-541.sql`). Bevidst tilbage: 1 med en anden stavemåde, 1 med en
   rangtitel og 1 med kun omtaler.
 - **Rodårsagen** (importen bør følge »(se nr. N)« og »(se S. N)«) er et separat genimport-spor (#541).
