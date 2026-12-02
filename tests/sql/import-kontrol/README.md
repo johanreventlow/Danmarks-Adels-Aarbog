@@ -18,6 +18,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
+| `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som begge testscripts sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
@@ -209,11 +210,20 @@ autorisationen) og ingen forretningsrækker; vinduet før/efter replay ser kun a
 **Miljøet.** Præfikset og `E2E_KOPI_BASE` skal være rene basenavne (`^[a-z][a-z0-9_]*$`), ellers
 `IMPORT_E2E_NAVN_UGYLDIG` før enhver forbindelse (Ruling 29: en værdi med `=` eller mellemrum ville blive læst som en
 forbindelsesstreng); `test-import-sammenligning.sh`'s præfiks tjekkes på samme måde (`IMPORT_SAMMENLIGNING_NAVN_UGYLDIG`).
-Scriptet kører kun mod en lokal server: `PGHOST` skal være tom, en socket-mappe eller loopback (CI), og
-serverens `inet_server_addr()` kontrolleres. `PGHOST`/`PGPORT`/`PGUSER` sættes eksplicit, `PGSERVICE`, `PGOPTIONS` og
-`DAA_REIMPORT_ACTOR_ID` fjernes, og R startes med `--no-environ` (ingen `~/.Renviron`). På de friske baser er
-`DAA_REIMPORT_ACTOR_ID` ikke sat, så runnerens `resolve_import_actor` (den ene redaktør, ellers
-`REIMPORT_ACTOR_TVETYDIG`) prøves.
+Begge testscripts (`test-import-sammenligning.sh` og `test-import-ende-til-ende.sh`) sourcer den fælles fail-closed
+vagt `lokal-forbindelse.sh` før første `psql`/`createdb`/`dropdb`/`Rscript`: `PGSERVICE`, `PGSERVICEFILE` og
+`PGHOSTADDR` afvises (de kan føre libpq uden om `PGHOST`), `PGOPTIONS` og `PGDATABASE` fjernes, og `PGHOST` skal være
+tom, én socket-mappe (absolut sti, intet komma) eller `localhost`/`127.0.0.1` (CI's TCP); alt andet giver
+`IMPORT_MILJOE_IKKE_LOKAL` uden forbindelsesforsøg. Efter forbindelsen kræves unix-socket på serversiden
+(`inet_server_addr()` NULL), når `PGHOST` er tom eller en sti; kopi-tilstanden kræver unix-socket. E2e-trinnet
+`miljoe_valideres` prøver afvisningen i begge scripts. **Kendt, accepteret rest:** over `localhost`/`127.0.0.1` kan en
+loopback-tunnel eller proxy til en fjern server ikke skelnes fra en lokal server. Scriptene køres kun af udviklere
+lokalt (unix-socket) og i CI (TCP til jobbets egen PostgreSQL-service).
+`test-import-ende-til-ende.sh` sætter desuden `PGHOST`/`PGPORT`/`PGUSER` eksplicit, fjerner `DAA_REIMPORT_ACTOR_ID`, og
+R startes med `--no-environ` (ingen `~/.Renviron`). På de friske baser er `DAA_REIMPORT_ACTOR_ID` ikke sat, så
+runnerens `resolve_import_actor` (den ene redaktør, ellers `REIMPORT_ACTOR_TVETYDIG`) prøves. Begge scripts dropper
+med `dropdb --if-exists` en eksisterende base med et af deres egne navne uden at spørge; vælg et præfiks, ingen anden
+base bruger.
 
 **Kopi-tilstanden (I4, Task 13).** Med `E2E_KOPI_BASE=<base>` køres kæden mod en eksisterende lokal base, fx en
 restoret prod-kopi (`ANALYZE` først):

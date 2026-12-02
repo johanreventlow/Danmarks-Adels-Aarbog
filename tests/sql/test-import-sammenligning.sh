@@ -3,8 +3,13 @@
 # sammenlign.sql) mod en COMMITTET syntetisk import med de rigtige writere (samme import som test-creation-import.sql's
 # gruppe syntetisk, men committet; tests/sql/import-kontrol/test-*.sql). Kun lokalt/CI; aldrig mod prod.
 # Brug (fra repo-roden): bash tests/sql/test-import-sammenligning.sh <db-præfiks>     (fx importcmp)
-# Forbindelsen tages fra PG*-miljøet (lokalt: unix-socket; CI: PGHOST/PGUSER/PGPASSWORD). Rollen skal være superbruger
-# (snapshot.sql kræver det, og uden_om_opdages bruger session_replication_role).
+# Forbindelsen tages fra PG*-miljøet (lokalt: unix-socket; CI: PGHOST=localhost/PGUSER/PGPASSWORD), men kun til en
+# LOKAL server: den fælles vagt tests/sql/import-kontrol/lokal-forbindelse.sh afviser PGSERVICE/PGSERVICEFILE/PGHOSTADDR
+# og enhver anden PGHOST end tom, en socket-mappe, localhost eller 127.0.0.1 (IMPORT_MILJOE_IKKE_LOKAL), før første
+# psql/createdb/dropdb, og kræver unix-socket på serversiden, når PGHOST er tom eller en sti. Rollen skal være
+# superbruger (snapshot.sql kræver det, og uden_om_opdages bruger session_replication_role).
+# dropdb --if-exists: en eksisterende base med et af scriptets egne navne (præfiks + endelse nedenfor) droppes uden at
+# spørge. Vælg et præfiks, ingen anden base bruger.
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
 # klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2 og _s og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
 # bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige). Ved succes droppes de alle;
@@ -52,7 +57,13 @@ p=${1:?database-praefiks}
 # Ruling 29: præfikset skal være et rent basenavn; med »=« eller mellemrum læser psql -d det som en forbindelsesstreng.
 [[ "$p" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_SAMMENLIGNING_NAVN_UGYLDIG: præfiks='$p' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }
 D=tests/sql/import-kontrol
-[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql mangler i $D (kør fra repo-roden)" >&2; exit 1; }
+[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] && [ -f "$D/lokal-forbindelse.sh" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql/lokal-forbindelse.sh mangler i $D (kør fra repo-roden)" >&2; exit 1; }
+# Miljøet: kun en lokal server (fælles fail-closed vagt; IMPORT_MILJOE_IKKE_LOKAL før enhver forbindelse, se filen).
+# shellcheck source=import-kontrol/lokal-forbindelse.sh
+. "$D/lokal-forbindelse.sh"
+lokal_miljoe
+lokal_server postgres
+echo "IMPORT_SAMMENLIGNING_MILJOE: PGHOST=${PGHOST:-} server=${LOKAL_SERVER:-unix-socket}"
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
 E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC")

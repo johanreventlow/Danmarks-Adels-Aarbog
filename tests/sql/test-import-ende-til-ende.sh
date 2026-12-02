@@ -9,12 +9,14 @@
 #   E2E_KOPI_BASE=<base> [E2E_ANTAL=n] [E2E_AKTOER=<uuid>] bash tests/sql/test-import-ende-til-ende.sh <præfiks>
 #                                                                                  (en eksisterende lokal base, fx en
 #                                                                                  restoret prod-kopi; se README.md)
-# Forbindelse: PG*-miljøet, men kun til en LOKAL server. PGHOST skal være tom, en socket-mappe (absolut sti) eller
-# loopback (localhost/127.0.0.1/::1; CI). Over en socket-mappe kontrolleres også serveren: inet_server_addr() skal være
-# NULL (unix-socket). Med E2E_KOPI_BASE kræves unix-socket (PGHOST tom eller en sti, inet_server_addr() NULL). Scriptet
-# sætter PGHOST/PGPORT/PGUSER eksplicit og fjerner PGSERVICE, PGSERVICEFILE, PGOPTIONS, PGHOSTADDR og DAA_REIMPORT_ACTOR_ID, og
-# R startes med --no-environ, så ~/.Renviron (som kan pege på prod) aldrig læses. Rollen skal være superbruger
-# (snapshot.sql kræver det).
+# Forbindelse: PG*-miljøet, men kun til en LOKAL server (fælles vagt tests/sql/import-kontrol/lokal-forbindelse.sh, før
+# første psql/createdb/dropdb/Rscript). PGSERVICE, PGSERVICEFILE og PGHOSTADDR afvises (IMPORT_MILJOE_IKKE_LOKAL);
+# PGHOST skal være tom, en socket-mappe (absolut sti) eller localhost/127.0.0.1 (CI). Over en socket-mappe kontrolleres
+# også serveren: inet_server_addr() skal være NULL (unix-socket). Med E2E_KOPI_BASE kræves unix-socket (PGHOST tom eller
+# en sti, inet_server_addr() NULL). Scriptet sætter PGHOST/PGPORT/PGUSER eksplicit og fjerner PGOPTIONS, PGDATABASE og
+# DAA_REIMPORT_ACTOR_ID, og R startes med --no-environ, så ~/.Renviron (som kan pege på prod) aldrig læses. Rollen skal
+# være superbruger (snapshot.sql kræver det). dropdb --if-exists: en eksisterende base med et af scriptets egne navne
+# (<præfiks>_a/_b/_k) droppes uden at spørge; vælg et præfiks, ingen anden base bruger.
 # Databaser: uden E2E_KOPI_BASE opretter og dropper scriptet KUN <præfiks>_a og <præfiks>_b (friske, schema.sql +
 # db-rls.sql + e2e-bootstrap.sql + e2e-fixture.sql) og <præfiks>_k (selvtesten af kopi-tilstanden). Ved succes droppes
 # de; ved fejl står de tilbage til fejlfinding. Med E2E_KOPI_BASE oprettes og droppes INTET; basen bevares.
@@ -34,6 +36,10 @@
 #                                  listen indeholder dem; element_id'erne er præcis manifestets element_key'er (+ replay).
 #      navn_valideres              (Ruling 29) præfiks/E2E_KOPI_BASE med »host=x« afvises med *_NAVN_UGYLDIG før
 #                                  enhver forbindelse (her og i test-import-sammenligning.sh).
+#      miljoe_valideres            (Codex HØJ4 = Fable I1) PGHOST=fjern.example, PGHOST med to værter, PGHOSTADDR,
+#                                  PGSERVICE og PGSERVICEFILE afvises med IMPORT_MILJOE_IKKE_LOKAL uden forbindelses-
+#                                  forsøg i begge scripts (PGCONNECT_TIMEOUT=1; koden skal stå der, ingen libpq-fejl);
+#                                  her også E2E_KOPI_BASE over localhost.
 #      kopi_tilstand               (kun ved unix-socket) scriptet køres med E2E_KOPI_BASE mod <præfiks>_k: exit 0, basen
 #                                  bevaret; anden kørsel mod samme base afvises (E2E_FIXTURE_FINDES), basen bevaret.
 set -euo pipefail
@@ -50,19 +56,19 @@ basenavn() { [[ "$1" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_E2E_NAVN_UGYLDIG:
 basenavn "$p" præfiks
 [ -z "$KOPI" ] || basenavn "$KOPI" E2E_KOPI_BASE
 for f in "$D/snapshot.sql" "$D/sammenlign.sql" "$D/indholdshash.sql" "$D/e2e-fixture.sql" "$D/e2e-bootstrap.sql" \
-         "$D/e2e_pakke.py" "$D/e2e_autoriser.R" "$S/apply_reimport.R" "$S/build_import_manifest.py"; do
+         "$D/e2e_pakke.py" "$D/e2e_autoriser.R" "$D/lokal-forbindelse.sh" "$S/apply_reimport.R" "$S/build_import_manifest.py"; do
   [ -f "$f" ] || fail "$f mangler (kør fra repo-roden)"
 done
 case "$ANTAL" in ''|*[!0-9]*) fail "E2E_ANTAL=$ANTAL er ikke et positivt heltal";; esac
 [ "$ANTAL" -ge 1 ] || fail "E2E_ANTAL skal være mindst 1"
 
-# ---------- miljøet: kun en lokal server ----------
-unset PGSERVICE PGSERVICEFILE PGOPTIONS PGDATABASE PGHOSTADDR DAA_REIMPORT_ACTOR_ID
-case "${PGHOST:-}" in
-  ''|/*) ;;
-  localhost|127.0.0.1|::1) [ -z "$KOPI" ] || fail "E2E_KOPI_BASE kræver unix-socket (PGHOST tom eller en socket-mappe), ikke PGHOST=$PGHOST" ;;
-  *) fail "PGHOST=$PGHOST er hverken en lokal socket-mappe eller loopback; scriptet kører kun mod en lokal server" ;;
-esac
+# ---------- miljøet: kun en lokal server (fælles fail-closed vagt, lokal-forbindelse.sh) ----------
+# Før enhver forbindelse: PGSERVICE/PGSERVICEFILE/PGHOSTADDR afvises, PGOPTIONS/PGDATABASE fjernes, og PGHOST skal være
+# tom, en socket-mappe eller localhost/127.0.0.1; kopi-tilstanden kræver unix-socket (IMPORT_MILJOE_IKKE_LOKAL).
+# shellcheck source=import-kontrol/lokal-forbindelse.sh
+. "$D/lokal-forbindelse.sh"
+lokal_miljoe "${KOPI:+socket}"
+unset DAA_REIMPORT_ACTOR_ID
 start_db=${KOPI:-postgres}
 a0() { psql -X -At -v ON_ERROR_STOP=1 -d "$start_db" -c "$1"; }
 if [ -z "${PGHOST:-}" ]; then PGHOST=$(a0 "SHOW unix_socket_directories" | cut -d, -f1 | tr -d ' '); fi
@@ -70,12 +76,14 @@ if [ -z "${PGHOST:-}" ]; then PGHOST=$(a0 "SHOW unix_socket_directories" | cut -
 [ -n "${PGUSER:-}" ] || PGUSER=$(a0 "SELECT current_user")
 export PGHOST PGPORT PGUSER
 case "$PGHOST" in /*) unset PGPASSWORD ;; esac
-# Serverens side: over en socket-mappe skal forbindelsen være unix-socket (inet_server_addr() NULL). Over loopback
-# (kun friske baser, CI) er adressen serverens egen (i CI en docker-adresse bag localhost:5432), så dér er PGHOST's
-# loopback-kontrol ovenfor værnet.
-server=$(a0 "SELECT coalesce(host(inet_server_addr()),'')")
+# Serverens side (lokal_server): over en socket-mappe skal forbindelsen være unix-socket (inet_server_addr() NULL). Over
+# localhost/127.0.0.1 (kun friske baser, CI) er adressen serverens egen (i CI en docker-adresse bag localhost:5432); en
+# loopback-tunnel til en fjern server kan dér ikke skelnes (kendt rest, se lokal-forbindelse.sh og README.md).
+lokal_miljoe "${KOPI:+socket}"
+lokal_server "$start_db"
+server=$LOKAL_SERVER
 case "$PGHOST" in
-  /*) [ -z "$server" ] || fail "PGHOST=$PGHOST, men serveren svarer over TCP ($server)" ;;
+  /*) ;;
   *) [ -z "$KOPI" ] && [ -n "$server" ] || fail "uventet forbindelse: PGHOST=$PGHOST server=${server:-unix-socket}" ;;
 esac
 [ "$(a0 "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = t ] || fail "rollen $PGUSER er ikke superbruger"
@@ -257,6 +265,23 @@ navn_afvist PGHOST=/findes-ikke bash "$0" 'e2e host=x'
 navn_afvist PGHOST=/findes-ikke E2E_KOPI_BASE='kopi host=x' bash "$0" e2e
 navn_afvist PGHOST=/findes-ikke bash tests/sql/test-import-sammenligning.sh 'importcmp host=x'
 echo "OK navn_valideres (præfiks og E2E_KOPI_BASE med »host=x« afvist før forbindelse, også i test-import-sammenligning.sh)"
+
+# Codex HØJ4 = Fable I1: et miljø, der kan føre libpq til en anden server, afvises af den fælles vagt, før der forbindes.
+# PGCONNECT_TIMEOUT=1 begrænser et eventuelt forsøg; testen kræver koden og ingen psql/createdb/dropdb/libpq-udskrift
+# (og ikke scriptets E2E_MILJOE-linje, som først skrives efter forbindelsen). Præfikset er et engangsnavn.
+miljoe_afvist() { local rc=0 out; out=$(env PGCONNECT_TIMEOUT=1 "$@" 2>&1) || rc=$?
+  [ "$rc" != 0 ] && grep -q '^IMPORT_MILJOE_IKKE_LOKAL: ' <<<"$out" \
+    && ! grep -qi 'psql:\|createdb:\|dropdb:\|could not\|kunne ikke\|E2E_MILJOE:\|IMPORT_SAMMENLIGNING_MILJOE:\|NOTICE' <<<"$out" \
+    || { echo "$out" >&2; fail "miljoe_valideres: $* blev ikke afvist med IMPORT_MILJOE_IKKE_LOKAL før forbindelse (exit $rc)"; }; }
+for script in "$0" tests/sql/test-import-sammenligning.sh; do
+  miljoe_afvist PGHOST=fjern.example bash "$script" "${p}_mv"
+  miljoe_afvist PGHOST=/tmp,fjern.example bash "$script" "${p}_mv"
+  miljoe_afvist PGHOSTADDR=10.0.0.1 bash "$script" "${p}_mv"
+  miljoe_afvist PGSERVICE=x bash "$script" "${p}_mv"
+  miljoe_afvist PGSERVICEFILE=/findes-ikke/pg_service.conf bash "$script" "${p}_mv"
+done
+miljoe_afvist PGHOST=localhost E2E_KOPI_BASE="${p}_mvk" bash "$0" "${p}_mv"
+echo "OK miljoe_valideres (fjern PGHOST, to værter, PGHOSTADDR, PGSERVICE, PGSERVICEFILE og kopi over localhost afvist før forbindelse i begge scripts)"
 
 A="${p}_a"; B="${p}_b"; K="${p}_k"
 for d in "$A" "$B" "$K"; do dropdb --if-exists "$d"; done
