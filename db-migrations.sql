@@ -18849,6 +18849,9 @@ DECLARE
     -- #389: de nye signaturer oprettes i blokken kildevaelger-389 sidst i filen; de gamle genskabes af ældre blokke ved
     -- hver kørsel og droppes i den blok.
     to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)'),
+    -- #564: datogrænserne (tre parametre sidst) oprettes i blokken datograenser-564 sidst i filen, som dropper de
+    -- ældre former; ved en ny kørsel af filen findes den nye form allerede her.
+    to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)'),
     'public.red_erstat_media_fil(bigint,text,text,bigint,integer,integer,text,text,jsonb)'::regprocedure,
     to_regprocedure('public.red_evaluate_identity_control_run(uuid)'),
     'public.red_finalize_1939_v50_name_completion(uuid)'::regprocedure,
@@ -18900,6 +18903,7 @@ DECLARE
     'public.red_opret_media(text,text,text,text,text,text,text,bigint,integer,integer,text,text,text,boolean)'::regprocedure,
     'public.red_opret_organisation(text,text)'::regprocedure,
     'public.red_opret_person(text,text,boolean,text,text,text)'::regprocedure,
+    to_regprocedure('public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)'),  -- #564
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)'::regprocedure,
     'public.red_opret_union(bigint,bigint,text,integer)'::regprocedure,
     -- 6c-2b: findes først efter blokken sidst i filen; to_regprocedure som red_normaliser_forslag.
@@ -53805,3 +53809,120 @@ GRANT EXECUTE ON FUNCTION public.public_person_facts(bigint[]) TO anon,authentic
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END kildevaelger-389
+
+-- BEGIN datograenser-564
+-- #564 datogrænser ved redigering og »Opret person«. red_edit_oplysning får p_date_min, p_date_max og p_date_qualifier
+-- sidst (10 argumenter) og kopierer ikke længere de gamle grænser, når datoteksten ændres; red_opret_person får fødslens
+-- og dødens grænser sidst (12 argumenter) og sender dem videre til red_upsert_fakta. Reglen står ved red_edit_oplysning.
+-- Definitionerne er kopieret fra schema.sql og er de endelige. Ingen data ændres. Idempotent.
+-- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene (DROP/CREATE
+-- tager funktionernes låse; uden for en transaktion er de virkningsløse) og nulstilles sidst i blokken.
+-- Ældre blokke i filen genskaber de gamle signaturer (red_edit_oplysning med 4 og 7 argumenter, red_opret_person med 6)
+-- ved hver kørsel af hele filen; derfor dropper blokken dem hver gang, og den skal stå sidst. To overloads ville gøre
+-- PostgREST-kald og positionelle kald flertydige. DROP fjerner ACL'en, så den sættes igen efter hver funktion.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+DROP FUNCTION IF EXISTS public.red_edit_oplysning(bigint,text,text,text);
+DROP FUNCTION IF EXISTS public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean);
+DROP FUNCTION IF EXISTS public.red_opret_person(text,text,boolean,text,text,text);
+
+-- Append-baseret redigering med datogrænser (#564); reglen står i kommentaren ved funktionen i schema.sql.
+CREATE OR REPLACE FUNCTION red_edit_oplysning(
+  p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
+  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
+  v_datotekst_aendret boolean; v_graenser_fra_kald boolean;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
+    RAISE EXCEPTION 'Forældrefamilie-slottets påstande redigeres ikke (uforanderlige) — brug red_tilfoej_foraeldre_paastand';
+  END IF;
+  SELECT * INTO v_old FROM assertion WHERE id=p_assertion_id;
+  IF v_old.id IS NULL THEN RAISE EXCEPTION 'Ukendt assertion %', p_assertion_id; END IF;
+  -- #389: en kilde bindes kun til fakta-påstande (kildevælgeren findes kun dér); afvises før kildetjekket og
+  -- ændringssættet, så også en ufuldstændig DAA-kilde på en relation melder KILDE_KUN_FAKTA.
+  IF v_old.target_type <> 'fact' AND p_source_id IS NOT NULL THEN
+    RAISE EXCEPTION 'KILDE_KUN_FAKTA: kilden % kan kun bindes til en oplysning på et faktum, ikke til %-påstand % (side »%«)',
+      p_source_id, v_old.target_type, p_assertion_id, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
+  -- #564 / review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (samme
+  -- regel som tabel-CHECK'erne og søskendefunktionerne).
+  PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);
+  PERFORM begin_change_set('red_edit_oplysning', format('Rettede oplysning %s', p_assertion_id), NULL, NULL);
+
+  -- #564: grænsereglen (se kommentaren over funktionen).
+  v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;
+  v_graenser_fra_kald := v_datotekst_aendret
+    OR (v_old.date_min IS NULL AND v_old.date_max IS NULL AND (p_date_min IS NOT NULL OR p_date_max IS NOT NULL));
+  -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
+  -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves).
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max,
+                        date_qualifier, date_raw, calendar, date_certainty, uforanderlig)
+    VALUES (v_old.target_type, v_old.target_id, p_vaerdi,
+            CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
+            CASE WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
+            CASE WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
+            coalesce(p_date_raw, v_old.date_raw), v_old.calendar,
+            CASE WHEN NOT v_datotekst_aendret THEN v_old.date_certainty END,
+            false)
+    RETURNING id INTO v_new;
+
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_new, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
+    RETURNING id INTO v_cit;
+
+  -- intern re-peg (ikke RPC): kun hvis den gamle påstand var den valgte
+  UPDATE conclusion SET valgt_assertion_id=v_new, blaastemplet_naar=current_date
+    WHERE target_type=v_old.target_type AND target_id=v_old.target_id
+      AND valgt_assertion_id=p_assertion_id;
+  -- Review trin B (1d.1-03): kun et faktum uden konklusion får én; en konklusion på en anden oplysning bliver stående.
+  IF NOT FOUND THEN
+    INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+      VALUES (v_old.target_type, v_old.target_id,
+              v_new, 'afklaret', 'Redaktør', current_date)
+    ON CONFLICT (target_type, target_id) DO NOTHING;
+  END IF;
+
+  RETURN jsonb_build_object('ny_assertion_id', v_new, 'citation_id', v_cit);
+END $$;
+REVOKE ALL ON FUNCTION public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) TO authenticated;
+
+-- Opret person med fødslens og dødens grænser (#564); red_upsert_fakta validerer dem.
+CREATE OR REPLACE FUNCTION red_opret_person(
+  p_navn text, p_koen text DEFAULT NULL, p_levende boolean DEFAULT false,
+  p_foedt_raw text DEFAULT NULL, p_doed_raw text DEFAULT NULL, p_titel_raw text DEFAULT NULL,
+  p_foedt_date_min date DEFAULT NULL, p_foedt_date_max date DEFAULT NULL, p_foedt_date_qualifier text DEFAULT NULL,
+  p_doed_date_min date DEFAULT NULL, p_doed_date_max date DEFAULT NULL, p_doed_date_qualifier text DEFAULT NULL
+) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_id bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM begin_change_set('red_opret_person', format('Oprettede person %s', p_navn), NULL, NULL);
+  IF nullif(btrim(p_navn),'') IS NULL THEN RAISE EXCEPTION 'Navn er påkrævet'; END IF;
+  IF p_koen IS NOT NULL AND p_koen NOT IN ('mand','kvinde','ukendt')
+    THEN RAISE EXCEPTION 'Ugyldigt køn %', p_koen; END IF;
+    INSERT INTO person(levende, privat, koen) VALUES (p_levende, true, p_koen) RETURNING id INTO v_id;
+  PERFORM red_upsert_fakta('person', v_id, 'navn', p_navn);
+  IF nullif(btrim(p_foedt_raw),'') IS NOT NULL THEN
+    PERFORM red_upsert_fakta('person', v_id, 'fødsel', p_foedt_raw, p_date_raw => p_foedt_raw,
+      p_date_min => p_foedt_date_min, p_date_max => p_foedt_date_max, p_date_qualifier => p_foedt_date_qualifier);
+  END IF;
+  IF nullif(btrim(p_doed_raw),'') IS NOT NULL THEN
+    PERFORM red_upsert_fakta('person', v_id, 'død', p_doed_raw, p_date_raw => p_doed_raw,
+      p_date_min => p_doed_date_min, p_date_max => p_doed_date_max, p_date_qualifier => p_doed_date_qualifier);
+  END IF;
+  IF nullif(btrim(p_titel_raw),'') IS NOT NULL THEN
+    PERFORM red_upsert_fakta('person', v_id, 'titel', p_titel_raw);
+  END IF;
+  RETURN v_id;
+END $$;
+REVOKE ALL ON FUNCTION public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text) TO authenticated;
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END datograenser-564

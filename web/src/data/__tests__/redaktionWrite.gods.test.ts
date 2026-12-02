@@ -64,12 +64,19 @@ describe('oversaetFejl for godsfunktionerne', () => {
 });
 
 describe('opretPerson (#553)', () => {
-  it('sender kun udfyldte felter, som mobilen', () => {
+  it('sender kun udfyldte felter, som mobilen, og fødslens grænser, når datoen kan læses (#564)', () => {
     expect(buildRpcCall(ch({ art: 'opretPerson', subjektType: 'person', payload: {
-      navn: ' Test Testesen ', koen: 'mand', levende: false, foedtRaw: ' 1.1.1800 ', doedRaw: '', titelRaw: ' ' } })))
-      .toEqual({ fn: 'red_opret_person', args: { p_navn: 'Test Testesen', p_koen: 'mand', p_levende: false, p_foedt_raw: '1.1.1800' } });
+      navn: ' Test Testesen ', koen: 'mand', levende: false, foedtRaw: ' 1777 (9. okt.) ', doedRaw: '', titelRaw: ' ' } })))
+      .toEqual({ fn: 'red_opret_person', args: { p_navn: 'Test Testesen', p_koen: 'mand', p_levende: false,
+        p_foedt_raw: '1777 (9. okt.)', p_foedt_date_min: '1777-10-09', p_foedt_date_max: '1777-10-09', p_foedt_date_qualifier: null } });
     expect(buildRpcCall(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: 'Test', koen: '' } })))
       .toEqual({ fn: 'red_opret_person', args: { p_navn: 'Test' } });
+  });
+  it('dødens grænser følger med; en dato, læseren ikke forstår, sendes kun som tekst (#564)', () => {
+    expect(buildRpcCall(ch({ art: 'opretPerson', subjektType: 'person', payload: {
+      navn: 'Test', foedtRaw: '3. maj s.å.', doedRaw: ' 1850 ' } })))
+      .toEqual({ fn: 'red_opret_person', args: { p_navn: 'Test', p_foedt_raw: '3. maj s.å.',
+        p_doed_raw: '1850', p_doed_date_min: '1850-01-01', p_doed_date_max: '1850-12-31', p_doed_date_qualifier: null } });
   });
   it('uden navn afvises den i stedet for at blive et forslag', async () => {
     expect(() => planCall(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: '  ' } }), 'redaktion')).toThrow();

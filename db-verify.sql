@@ -3099,7 +3099,7 @@ DECLARE
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_source_record_placement(uuid,integer,text,jsonb)'::regprocedure,
-    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)'::regprocedure,
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)'::regprocedure,
     'public.red_erstat_media_fil(bigint,text,text,bigint,integer,integer,text,text,jsonb)'::regprocedure,
     'public.red_evaluate_identity_control_run(uuid)'::regprocedure,
     'public.red_finalize_1939_v50_name_completion(uuid)'::regprocedure,
@@ -3148,7 +3148,7 @@ DECLARE
     'public.red_opret_kilde(text,text,text,boolean,smallint)'::regprocedure,
     'public.red_opret_media(text,text,text,text,text,text,text,bigint,integer,integer,text,text,text,boolean)'::regprocedure,
     'public.red_opret_organisation(text,text)'::regprocedure,
-    'public.red_opret_person(text,text,boolean,text,text,text)'::regprocedure,
+    'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)'::regprocedure,
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)'::regprocedure,
     'public.red_opret_union(bigint,bigint,text,integer)'::regprocedure,
     'public.red_paastand_historik(bigint)'::regprocedure,
@@ -14316,13 +14316,18 @@ END $verify_henvisningsposter$;
 --     og red_ret_paastand afviser redaktionens egne (review I3). (5) public_person_facts slutter med udgavens_ord og kan
 --     kaldes af anon og authenticated. (6) Hjælperne findes uden klient-EXECUTE.
 -- Prod før blokken: rød (de nye signaturer mangler, og (4) mangler i alle fem kroppe).
+-- #564: red_edit_oplysning har siden fået tre datoparametre sidst (blok datograenser-564, 10 argumenter). Enheden godtager
+-- begge former (7 før og 10 efter datograenser-564), så den er grøn i prod både før og efter den blok; at kun den nye
+-- form står, og at de ældre er væk, tjekker enheden datograenser-564.
 DO $verify_kildevaelger_389$
 DECLARE
   v_nye text[] := ARRAY[
     'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
-    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)'];
+    CASE WHEN to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)') IS NOT NULL
+         THEN 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)'
+         ELSE 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)' END];
   v_gamle text[] := ARRAY[
     'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)',
     'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text)',
@@ -14402,3 +14407,70 @@ BEGIN
   RAISE NOTICE 'OK: kildevaelger-389 — fire writers med nye signaturer (gamle væk) kun for authenticated og med red_kildecitation; kun importerede påstande i ark, OCR, læser og red_ret_paastand; udgavens_ord sidst; hjælpere uden klient-EXECUTE';
 END $verify_kildevaelger_389$;
 -- END-VERIFY kildevaelger-389
+
+-- BEGIN-VERIFY datograenser-564
+-- #564 datogrænser ved redigering og »Opret person« (blok datograenser-564). Kun katalog; ingen data læses eller skrives.
+-- (1) red_edit_oplysning har 10 argumenter (p_date_min, p_date_max, p_date_qualifier sidst) og red_opret_person 12
+--     (fødslens og dødens grænser sidst); de ældre former (4/7 hhv. 6 argumenter) er væk, så der er præcis én overload
+--     pr. navn. (2) Kun authenticated (og ejeren) kan kalde dem; ikke PUBLIC, anon eller service_role. (3) Kroppene har
+--     den nye regel: red_edit_oplysning validerer de medsendte grænser og vælger grænser efter v_graenser_fra_kald (de
+--     gamle grænser kopieres ikke længere ubetinget); red_opret_person sender fødslens og dødens grænser videre.
+-- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) mangler«.
+DO $verify_datograenser_564$
+DECLARE
+  v_edit text := 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)';
+  v_opret text := 'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)';
+  v_gamle text[] := ARRAY[
+    'public.red_edit_oplysning(bigint,text,text,text)',
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)',
+    'public.red_opret_person(text,text,boolean,text,text,text)'];
+  v_markoerer text[][] := ARRAY[
+    ['public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+     'PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);'],
+    ['public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+     'CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END'],
+    ['public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+     'v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;'],
+    ['public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
+     'p_date_min => p_foedt_date_min, p_date_max => p_foedt_date_max, p_date_qualifier => p_foedt_date_qualifier'],
+    ['public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
+     'p_date_min => p_doed_date_min, p_date_max => p_doed_date_max, p_date_qualifier => p_doed_date_qualifier']];
+  f text; v_n int; v_src text;
+BEGIN
+  -- (1) signaturer
+  FOREACH f IN ARRAY ARRAY[v_edit, v_opret] LOOP
+    IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: % mangler', f; END IF;
+  END LOOP;
+  FOREACH f IN ARRAY v_gamle LOOP
+    IF to_regprocedure(f) IS NOT NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: den gamle signatur % findes stadig', f;
+    END IF;
+  END LOOP;
+  SELECT count(*) INTO v_n FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='public' AND p.proname IN ('red_edit_oplysning','red_opret_person');
+  IF v_n<>2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: % overloads af red_edit_oplysning og red_opret_person (forventet 2)', v_n;
+  END IF;
+  -- (2) kun authenticated (og ejeren)
+  FOREACH f IN ARRAY ARRAY[v_edit, v_opret] LOOP
+    IF NOT has_function_privilege('authenticated',f,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=to_regprocedure(f) AND a.privilege_type='EXECUTE'
+                     AND a.grantee<>p.proowner AND a.grantee<>'authenticated'::regrole::oid) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: % skal kun kunne kaldes af authenticated', f;
+    END IF;
+  END LOOP;
+  -- (3) grænsereglen i kroppene
+  FOR i IN 1..array_length(v_markoerer,1) LOOP
+    SELECT prosrc INTO v_src FROM pg_proc WHERE oid=to_regprocedure(v_markoerer[i][1]);
+    IF position(v_markoerer[i][2] IN v_src)=0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: % mangler grænsereglen (»%«)', v_markoerer[i][1], v_markoerer[i][2];
+    END IF;
+  END LOOP;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid=to_regprocedure(v_edit);
+  IF position('p_vaerdi, v_old.date_min, v_old.date_max' IN v_src)>0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: % kopierer stadig de gamle grænser ubetinget', v_edit;
+  END IF;
+  RAISE NOTICE 'OK: datograenser-564 — red_edit_oplysning (10 argumenter) og red_opret_person (12) med datogrænser, gamle former væk, kun for authenticated; grænsereglen i kroppene';
+END $verify_datograenser_564$;
+-- END-VERIFY datograenser-564
