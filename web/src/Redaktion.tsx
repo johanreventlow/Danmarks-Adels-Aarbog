@@ -22,7 +22,7 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, type Change } from './data/redaktionWrite';
+import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change } from './data/redaktionWrite';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
@@ -2216,6 +2216,28 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function datoPayload(key: string, felt: string, fallback = '', skilt = false) {
     return harEgetDatofelt(felt, skilt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
   }
+  // »Forstået som …« under datoen i tilføj/ny/redigér: viser de grænser, der faktisk gemmes (samme datoGraenserFor som
+  // skrivningen). Datoteksten står i det separate datofelt, når formularen har et, ellers i værdifeltet.
+  // Ved redigering (gammel) beholder databasen de gamle grænser, når datoteksten er uændret og de findes (fx importens
+  // udledte grænser for »s.å.«), og et tomt datofelt beholder den gamle dato — så det vises i stedet for læserens bud.
+  function datoHint(vKey: string, dKey: string, felt: string, opt: { vFallback?: string; dFallback?: string; skilt?: boolean; gammel?: Oplysning } = {}) {
+    if (!DATE_FELT.has(felt) && !TEKST_DATO_FELT.has(felt)) return null;
+    const egetFelt = harEgetDatofelt(felt, !!opt.skilt);
+    const raw = (egetFelt ? sc(dKey, opt.dFallback ?? '') : sc(vKey, opt.vFallback ?? '')).trim();
+    const g = opt.gammel;
+    const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
+    if (!raw) {
+      return g?.dateRaw && egetFelt ? <div style={stil}>Tomt datofelt: den gamle dato ({g.dateRaw}) beholdes.</div> : null;
+    }
+    const gd = g?.dato;
+    if (g && gd && raw === (g.dateRaw ?? '').trim() && (gd.min || gd.max)) {
+      return <div style={stil}>Forstået som {datoForstaaet(gd.min, gd.max)} (uændret)</div>;
+    }
+    const nye = datoGraenserFor(raw, felt);
+    return nye
+      ? <div style={stil}>Forstået som {datoForstaaet(nye.min, nye.max)}</div>
+      : <div style={{ ...stil, color: T.danger }}>Kan ikke læses som dato. Den gemmes uden datogrænser og tæller derfor ikke med i fx »på denne dag«.</div>;
+  }
 
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
     const konk = konklusionAf(f);
@@ -2247,6 +2269,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('add:' + f.factId + ':v')} onChange={(e) => setSc('add:' + f.factId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
                 {datoFelt('add:' + f.factId + ':d', f.felt)}
+                {datoHint('add:' + f.factId + ':v', 'add:' + f.factId + ':d', f.felt)}
                 {binder
                   ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
@@ -2269,6 +2292,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('ny:' + pid + ':' + f.felt + ':v')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':v', e.target.value)} placeholder="Værdi" style={inp} />
                 {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
+                {datoHint('ny:' + pid + ':' + f.felt + ':v', 'ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {binder
                   ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
@@ -2353,6 +2377,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
             {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? ''))}
+            {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
+              { vFallback: o.vaerdi, dFallback: o.dateRaw ?? '', skilt: o.vaerdi !== (o.dateRaw ?? ''), gammel: o })}
             {binder
               ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />

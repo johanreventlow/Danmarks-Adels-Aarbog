@@ -56,10 +56,17 @@ function datoFeltArgs(c: Change, medGraenser: boolean): Record<string, unknown> 
 // floruit-fakta får kvalifikatoren 'floruit' som ved importen: et dokumenteret aktivt spænd, ikke en levetid (invariant 5).
 function datoGraenseArgs(raw: string, felt: string, medGraenser: boolean): Record<string, unknown> {
   if (!medGraenser) return { p_date_raw: raw };
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return { p_date_raw: raw };
+  return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+}
+
+// De grænser, en datotekst sendes med (null = læseren forstår den ikke, så den gemmes uden grænser). Delt med
+// redaktionens »Forstået som …«, så det, redaktøren ser, er præcis det, der sendes.
+export function datoGraenserFor(raw: string, felt: string): { min: string | null; max: string | null; qualifier: string | null } | null {
   const d = normaliserOcrDato(raw.trim());
-  if (!d.understood) return { p_date_raw: raw };
-  return { p_date_raw: raw, p_date_min: d.min, p_date_max: d.max,
-    p_date_qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
+  if (!d.understood) return null;
+  return { min: d.min, max: d.max, qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
 }
 
 // »Opret person« (#564): fødslens/dødens datotekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne
