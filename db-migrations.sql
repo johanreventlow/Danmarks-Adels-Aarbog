@@ -53825,7 +53825,9 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- på en skriveliste. Blokken spejler sektionen »7B L0: IMPORT-ENHED OG SKRIVELISTE« sidst i schema.sql ord for ord og
 -- skal stå sidst i filen. Ingen eksisterende signatur ændres, og ingen data ændres. Idempotent (CREATE ... IF NOT
 -- EXISTS / CREATE OR REPLACE). Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser
--- ventetiden på låsene og nulstilles sidst i transaktionen. Senere L0-tasks tilføjer deres stykker nedenfor.
+-- ventetiden på låsene og nulstilles med de to SET LOCAL ... TO DEFAULT sidst i blokken, så alt efter blokken i samme
+-- transaktion (en senere blok, db-rls) får standardgrænserne. Senere L0-tasks tilføjer deres stykker FØR de to
+-- nulstillinger; de skal blive stående sidst i blokken.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 
@@ -53921,4 +53923,6 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.red_create_import(text,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_create_import(text,bigint,jsonb) TO authenticated;
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
 -- END creation-import-l0
