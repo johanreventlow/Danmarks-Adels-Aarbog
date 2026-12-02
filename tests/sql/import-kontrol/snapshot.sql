@@ -12,7 +12,8 @@
 --          SET LOCAL til de værdier, private.creation_import_after_sha bruger, så to snapshots af uændrede rækker altid
 --          er ens uanset sessionens indstillinger.
 -- Skrivelistens grænse gemmes i import_kontrol.snapshot_graense(navn, max_write_id) = coalesce(max(id), 0) fra
--- private.creation_import_write. Snapshot og grænse læses i SAMME transaktion (REPEATABLE READ: ét MVCC-billede for
+-- private.creation_import_write. Kontroltabellen private.creation_import gemmes desuden med hele rækken som jsonb i
+-- import_kontrol.snapshot_kontrolraekke(navn, tabel, pk, raekke), så sammenlign.sql kan se, hvilke kolonner der ændrede sig. Snapshot og grænse læses i SAMME transaktion (REPEATABLE READ: ét MVCC-billede for
 -- alle sætninger), så grænsen passer præcis til rækkerne.
 -- Forudsætning: ingen import kører, mens snapshottet tages. En import løber i én transaktion (begin → writere →
 -- finalize), så en igangværende batch er usynlig her; en efterladt, committet koblet batch med status open afvises
@@ -76,9 +77,19 @@ CREATE TABLE IF NOT EXISTS import_kontrol.snapshot_graense (
   navn text PRIMARY KEY,
   max_write_id bigint NOT NULL
 );
+-- Kolonnebilledet af kontroltabellen private.creation_import (få rækker): sammenlign.sql kræver, at importens egen række
+-- kun har ændret status (forberedt → delvist skrevet) og updated_at (Codex MELLEM1).
+CREATE TABLE IF NOT EXISTS import_kontrol.snapshot_kontrolraekke (
+  navn text NOT NULL,
+  tabel text NOT NULL,
+  pk jsonb NOT NULL,
+  raekke jsonb NOT NULL,
+  PRIMARY KEY (navn, tabel, pk)
+);
 
 SELECT EXISTS (SELECT 1 FROM import_kontrol.snapshot_graense WHERE navn=:'navn')
-    OR EXISTS (SELECT 1 FROM import_kontrol.snapshot WHERE navn=:'navn') AS navn_findes \gset
+    OR EXISTS (SELECT 1 FROM import_kontrol.snapshot WHERE navn=:'navn')
+    OR EXISTS (SELECT 1 FROM import_kontrol.snapshot_kontrolraekke WHERE navn=:'navn') AS navn_findes \gset
 \if :navn_findes
   \echo 'IMPORT_SNAPSHOT_NAVN_FINDES:' :navn
   SELECT 1/0 AS navn_findes;
@@ -112,6 +123,11 @@ SELECT format('INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha) SELECT %L,
           FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
          WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition) rel
  ORDER BY rel.tabel \gexec
+
+-- Kontrolrækkernes kolonnebillede (samme MVCC-billede; nøglen som i snapshottet).
+INSERT INTO import_kontrol.snapshot_kontrolraekke(navn,tabel,pk,raekke)
+SELECT :'navn', 'private.creation_import', jsonb_build_object('id',to_jsonb(i)->'id'), to_jsonb(i)
+  FROM private.creation_import i;
 
 SELECT (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
          WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition) AS relationer,

@@ -11,7 +11,7 @@
 # dropdb --if-exists: en eksisterende base med et af scriptets egne navne (præfiks + endelse nedenfor) droppes uden at
 # spørge. Vælg et præfiks, ingen anden base bruger.
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
-# klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2 og _s og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
+# klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2, _s og _kr og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
 # bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige). Ved succes droppes de alle;
 # ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
@@ -45,6 +45,9 @@
 #                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
 #                                    eksisterende række, DELETE på en nøgle, der ikke findes) → én ÆNDRET-linje og én
 #                                    SLETTET-linje med sha af {"_slettet":true}.
+#   kontrolraekke_aendret            (Codex MELLEM1) klon _kr: importen alene er grøn (importens creation_import-række
+#                                    går forberedt → delvist skrevet); derefter ændrer en anden forbindelse import_key og
+#                                    (på et nyt snapshot) source_id → IMPORT_SAMMENLIGNING_KONTROLTABEL med kolonnen.
 #   manglende_raekke_fejler          (Task 9, fix-runde 1) på _hc: importens person_external_id for person 2 slettes uden
 #                                    om listen → INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL; en opdigtet
 #                                    listerække i en ukendt tabel → også INDHOLDSHASH_TABEL_UKENDT.
@@ -65,8 +68,10 @@ lokal_miljoe
 lokal_server postgres
 echo "IMPORT_SAMMENLIGNING_MILJOE: PGHOST=${PGHOST:-} server=${LOKAL_SERVER:-unix-socket}"
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
-E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"
-BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC")
+E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"; KR="${p}_kr"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR")
+# sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
+IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
 logmappe=${2:-}
 tmp=$(mktemp -d); trap '[ -n "$logmappe" ] && mkdir -p "$logmappe" && cp "$tmp"/*.log "$logmappe"/ 2>/dev/null; rm -rf "$tmp"' EXIT
@@ -83,7 +88,7 @@ snap() { local out
   grep -q "^IMPORT_SNAPSHOT_OK: navn=$2 " <<<"$out" || { echo "$out" >&2; fail "snapshot $2 på $1: OK-linjen mangler"; }; }
 # sammenlign <db> <foer> <efter> <logfil>: kør værktøjet, gem udskrift og exit-kode.
 sammenlign() { local rc=0
-  env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v foer="$2" -v efter="$3" -v import_id="$(imp "$1")" -d "$1" \
+  env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v foer="$2" -v efter="$3" -v import_id="${IMP_FAST:-$(imp "$1")}" -d "$1" \
     -f "$D/sammenlign.sql" > "$4" 2>&1 || rc=$?
   echo "$rc"; }
 groen() { local rc; rc=$(sammenlign "$@")
@@ -262,6 +267,36 @@ snap "$S" efter_null
 roed "$S" foer_aendret efter_null "$tmp/s.log" IMPORT_SAMMENLIGNING_SHA_MANGLER "private.source_persona_identity $eident"
 [ "$(felt "$tmp/s.log" fund)" = 1 ] || { cat "$tmp/s.log" >&2; fail "aendret_slettet_audit: forventede ét fund (SHA_MANGLER)"; }
 echo "OK aendret_slettet_audit"
+
+# ---------- kontrolraekke_aendret (Codex MELLEM1) ----------
+# Importens egen creation_import-række må kun ændre status forberedt → delvist skrevet og updated_at (finalize, trin 6):
+# importen alene er grøn (positiv); en fremmed ændring af import_key og derefter af source_id mellem snapshots giver
+# hver IMPORT_SAMMENLIGNING_KONTROLTABEL for rækken med kolonnen i detaljen.
+createdb -T "$T" "$KR"
+IMPKR=$(imp "$KR")
+[ -n "$IMPKR" ] || fail "kontrolraekke_aendret: importen findes ikke i skabelonen"
+snap "$KR" foer
+koer "$KR" "$D/test-import.sql"
+snap "$KR" efter
+groen "$KR" foer efter "$tmp/kr.log"
+# Positiv: importen ændrede faktisk rækken (status forberedt → delvist skrevet), og sammenligningen var grøn.
+[ "$(a "$KR" "SELECT string_agg(navn||'='||(raekke->>'status'),',' ORDER BY navn DESC) FROM import_kontrol.snapshot_kontrolraekke
+  WHERE navn IN ('foer','efter') AND pk->>'id'='$IMPKR'")" = 'foer=forberedt,efter=delvist skrevet' ] \
+  || fail "kontrolraekke_aendret: kolonnebilledet viser ikke forberedt → delvist skrevet for importens række"
+a "$KR" "UPDATE private.creation_import SET import_key=import_key||'-fremmed' WHERE id='$IMPKR'" >/dev/null
+snap "$KR" efter_noegle
+IMP_FAST=$IMPKR
+roed "$KR" foer efter_noegle "$tmp/kr1.log" IMPORT_SAMMENLIGNING_KONTROLTABEL "private.creation_import {\"id\": \"$IMPKR\"}"
+grep -qF 'ændrede kolonner {import_key,status,updated_at}' "$tmp/kr1.log" && [ "$(felt "$tmp/kr1.log" fund)" = 1 ] \
+  || { cat "$tmp/kr1.log" >&2; fail "kontrolraekke_aendret: import_key skulle stå som ændret kolonne (præcis ét fund)"; }
+a "$KR" "UPDATE private.creation_import i SET import_key='testslaegt-s-import',
+  source_id=(SELECT min(s.id) FROM public.source s WHERE s.id<>i.source_id) WHERE i.id='$IMPKR'" >/dev/null
+snap "$KR" efter_kilde
+roed "$KR" foer efter_kilde "$tmp/kr2.log" IMPORT_SAMMENLIGNING_KONTROLTABEL "private.creation_import {\"id\": \"$IMPKR\"}"
+grep -qF 'ændrede kolonner {source_id,status,updated_at}' "$tmp/kr2.log" && [ "$(felt "$tmp/kr2.log" fund)" = 1 ] \
+  || { cat "$tmp/kr2.log" >&2; fail "kontrolraekke_aendret: source_id skulle stå som ændret kolonne (præcis ét fund)"; }
+IMP_FAST=
+echo "OK kontrolraekke_aendret (importen alene grøn; fremmed import_key og source_id → IMPORT_SAMMENLIGNING_KONTROLTABEL)"
 
 # ---------- uden_om_opdages ----------
 createdb -T "$T" "$R"

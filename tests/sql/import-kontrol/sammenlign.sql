@@ -33,7 +33,10 @@
 --   IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT  rækken er ændret siden efter-snapshottet (indholdskontrollen læser den
 --                                            aktuelle række, så intet må skrive mellem snapshot efter og sammenligningen);
 --   IMPORT_SAMMENLIGNING_KONTROLTABEL        en kontroltabel er vokset med andet end importens egne rækker, eller en
---                                            eksisterende række er ændret (undtagen importens egen creation_import-række);
+--                                            eksisterende række er ændret eller slettet (importens egen
+--                                            creation_import-række må kun ændre status forberedt → delvist skrevet og
+--                                            updated_at, som red_finalize_import_batch gør; kolonnerne læses af
+--                                            snapshottenes kolonnebillede, og mangler det, er det også et fund);
 -- og for kaldet selv: IMPORT_SAMMENLIGNING_VARIABEL_MANGLER, IMPORT_SAMMENLIGNING_SNAPSHOT_MANGLER (eller grænserne i
 -- forkert orden), IMPORT_SAMMENLIGNING_IMPORT_UKENDT.
 -- Grøn: »IMPORT_SAMMENLIGNING_OK: …«, exit 0.
@@ -160,11 +163,37 @@ SELECT 'IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT', i.tabel, i.pk, 'rækken er
 --   creation_import_write: ingen eksisterende række ændret eller slettet; hver ny række er importens og ligger i vinduet,
 --     og vinduet rummer ikke andre rækker end de nye (ingen fremmed import, intet sent committet id);
 --   creation_import_batch: ingen eksisterende række ændret; nye koblinger er importens;
---   creation_import: kun importens egen række må være ny eller ændret (status, updated_at).
+--   creation_import: kun importens egen række må være ny eller ændret, og ændret kun som red_finalize_import_batch gør
+--     det (trin 6: status forberedt → delvist skrevet og updated_at; Codex MELLEM1). Hvilke kolonner der ændrede sig,
+--     læses af snapshottenes kolonnebillede (import_kontrol.snapshot_kontrolraekke); mangler det, er det et fund.
 INSERT INTO ik_fund
 SELECT 'IMPORT_SAMMENLIGNING_KONTROLTABEL', k.tabel, k.pk, format('eksisterende række %s', lower(k.effekt))
   FROM ik_kontroldiff k
- WHERE k.effekt<>'NY' AND NOT (k.tabel='private.creation_import' AND k.pk->>'id'=:'import_id');
+ WHERE k.effekt<>'NY' AND NOT (k.tabel='private.creation_import' AND k.pk->>'id'=:'import_id' AND k.effekt='ÆNDRET');
+-- Kolonnebillederne (tom, hvis snapshottene er taget med en ældre snapshot.sql uden tabellen: så er det et fund).
+CREATE TEMP TABLE ik_kontrolbillede(navn text, tabel text, pk jsonb, raekke jsonb) ON COMMIT DROP;
+SELECT to_regclass('import_kontrol.snapshot_kontrolraekke') IS NOT NULL AS ik_kontrolbillede_findes \gset
+\if :ik_kontrolbillede_findes
+  INSERT INTO ik_kontrolbillede
+  SELECT navn, tabel, pk, raekke FROM import_kontrol.snapshot_kontrolraekke WHERE navn IN (:'foer', :'efter');
+\endif
+INSERT INTO ik_fund
+SELECT 'IMPORT_SAMMENLIGNING_KONTROLTABEL', k.tabel, k.pk,
+       CASE WHEN f.raekke IS NULL OR e.raekke IS NULL
+              THEN 'importens række er ændret, men kolonnebilledet mangler i snapshot '||
+                   CASE WHEN f.raekke IS NULL THEN :'foer' ELSE :'efter' END||' (tag begge snapshots med denne snapshot.sql)'
+            ELSE format('importens række: ændrede kolonner {%s}, status %s → %s; kun status forberedt → delvist skrevet og updated_at er lovlige',
+                        d.kol, f.raekke->>'status', e.raekke->>'status') END
+  FROM ik_kontroldiff k
+  LEFT JOIN ik_kontrolbillede f ON f.navn=:'foer' AND f.tabel=k.tabel AND f.pk=k.pk
+  LEFT JOIN ik_kontrolbillede e ON e.navn=:'efter' AND e.tabel=k.tabel AND e.pk=k.pk
+  LEFT JOIN LATERAL (SELECT string_agg(n, ',' ORDER BY n COLLATE "C") AS kol,
+                            coalesce(bool_and(n IN ('status','updated_at')),true) AS kun_lovlige
+                       FROM jsonb_object_keys(f.raekke||e.raekke) n
+                      WHERE f.raekke->n IS DISTINCT FROM e.raekke->n) d ON true
+ WHERE k.tabel='private.creation_import' AND k.pk->>'id'=:'import_id' AND k.effekt='ÆNDRET'
+   AND (f.raekke IS NULL OR e.raekke IS NULL OR NOT d.kun_lovlige
+        OR f.raekke->>'status' IS DISTINCT FROM 'forberedt' OR e.raekke->>'status' IS DISTINCT FROM 'delvist skrevet');
 INSERT INTO ik_fund
 SELECT 'IMPORT_SAMMENLIGNING_KONTROLTABEL', k.tabel, k.pk,
        CASE WHEN w.id IS NULL THEN 'ny listerække findes ikke længere'
