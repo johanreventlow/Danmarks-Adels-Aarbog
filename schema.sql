@@ -8220,11 +8220,22 @@ END $$;
 -- Append-baseret edit: bevarer den gamle påstand (invariant #1), opretter ny + re-peger
 -- konklusion via INTERN logik (ikke red_set_konklusion-RPC → undgår nested change_set, B7).
 -- void → jsonb: kræver DROP FUNCTION før CREATE i db-migrations.sql.
+-- Datogrænser (#564): p_date_min/p_date_max/p_date_qualifier står sidst med standardværdi, så gamle kald virker uændret.
+-- Web afleder dem af datoteksten med samme læser som importen (normaliserOcrDato). Reglen for den nye påstands grænser:
+--   1. Datoteksten er ændret (p_date_raw sat og forskellig fra den gamle): de medsendte grænser bruges, også NULL (web
+--      forstod ikke teksten). De gamle kopieres aldrig: de hører til en anden tekst.
+--   2. Datoteksten er uændret (eller p_date_raw NULL), den gamle påstand har hverken date_min eller date_max, og der er
+--      medsendt mindst én grænse: de medsendte bruges (udfylder grænser, der aldrig blev sat).
+--   3. Ellers beholdes de gamle grænser og kvalifikator. Det beskytter importens grænser, der er udledt af konteksten
+--      (fx »22. febr. s.å.«), og som web ikke kan genskabe af teksten alene.
+-- De medsendte grænser valideres altid før ændringssættet (private.kraev_gyldig_datering, som søskendefunktionerne).
 CREATE OR REPLACE FUNCTION red_edit_oplysning(
   p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
-  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL)
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
+  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
+  v_datotekst_aendret boolean; v_graenser_fra_kald boolean;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
@@ -8240,18 +8251,25 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
+  -- #564 / review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (samme
+  -- regel som tabel-CHECK'erne og søskendefunktionerne).
+  PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);
   PERFORM begin_change_set('red_edit_oplysning', format('Rettede oplysning %s', p_assertion_id), NULL, NULL);
 
+  -- #564: grænsereglen (se kommentaren over funktionen).
+  v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;
+  v_graenser_fra_kald := v_datotekst_aendret
+    OR (v_old.date_min IS NULL AND v_old.date_max IS NULL AND (p_date_min IS NOT NULL OR p_date_max IS NOT NULL));
   -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
-  -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves). Kendt begrænsning: date_min/max
-  -- kopieres også, når p_date_raw ændres (NULL betyder »åben« og kan ikke bruges som nulstilling; kræver parsede
-  -- grænser fra web).
+  -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves).
   INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max,
                         date_qualifier, date_raw, calendar, date_certainty, uforanderlig)
-    VALUES (v_old.target_type, v_old.target_id,
-            p_vaerdi, v_old.date_min, v_old.date_max, v_old.date_qualifier,
+    VALUES (v_old.target_type, v_old.target_id, p_vaerdi,
+            CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
+            CASE WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
+            CASE WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
             coalesce(p_date_raw, v_old.date_raw), v_old.calendar,
-            CASE WHEN p_date_raw IS NULL OR p_date_raw IS NOT DISTINCT FROM v_old.date_raw THEN v_old.date_certainty END,
+            CASE WHEN NOT v_datotekst_aendret THEN v_old.date_certainty END,
             false)
     RETURNING id INTO v_new;
 
@@ -10274,9 +10292,13 @@ GRANT EXECUTE ON FUNCTION public.red_slettede_personer(integer) TO authenticated
 
 -- ============ OPRET-NY-ENTITET (2026-06-29) ============
 -- Komposite SECURITY DEFINER opret-RPC'er. id=max+1 (husstil). privat=true default (privatliv).
+-- Datogrænser (#564): web sender fødslens og dødens grænser (p_foedt_date_* / p_doed_date_*), afledt af datoteksten med
+-- samme læser som importen; de står sidst med standardværdi, så gamle kald virker uændret. red_upsert_fakta validerer dem.
 CREATE OR REPLACE FUNCTION red_opret_person(
   p_navn text, p_koen text DEFAULT NULL, p_levende boolean DEFAULT false,
-  p_foedt_raw text DEFAULT NULL, p_doed_raw text DEFAULT NULL, p_titel_raw text DEFAULT NULL
+  p_foedt_raw text DEFAULT NULL, p_doed_raw text DEFAULT NULL, p_titel_raw text DEFAULT NULL,
+  p_foedt_date_min date DEFAULT NULL, p_foedt_date_max date DEFAULT NULL, p_foedt_date_qualifier text DEFAULT NULL,
+  p_doed_date_min date DEFAULT NULL, p_doed_date_max date DEFAULT NULL, p_doed_date_qualifier text DEFAULT NULL
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_id bigint;
 BEGIN
@@ -10288,10 +10310,12 @@ BEGIN
     INSERT INTO person(levende, privat, koen) VALUES (p_levende, true, p_koen) RETURNING id INTO v_id;
   PERFORM red_upsert_fakta('person', v_id, 'navn', p_navn);
   IF nullif(btrim(p_foedt_raw),'') IS NOT NULL THEN
-    PERFORM red_upsert_fakta('person', v_id, 'fødsel', p_foedt_raw, p_date_raw => p_foedt_raw);
+    PERFORM red_upsert_fakta('person', v_id, 'fødsel', p_foedt_raw, p_date_raw => p_foedt_raw,
+      p_date_min => p_foedt_date_min, p_date_max => p_foedt_date_max, p_date_qualifier => p_foedt_date_qualifier);
   END IF;
   IF nullif(btrim(p_doed_raw),'') IS NOT NULL THEN
-    PERFORM red_upsert_fakta('person', v_id, 'død', p_doed_raw, p_date_raw => p_doed_raw);
+    PERFORM red_upsert_fakta('person', v_id, 'død', p_doed_raw, p_date_raw => p_doed_raw,
+      p_date_min => p_doed_date_min, p_date_max => p_doed_date_max, p_date_qualifier => p_doed_date_qualifier);
   END IF;
   IF nullif(btrim(p_titel_raw),'') IS NOT NULL THEN
     PERFORM red_upsert_fakta('person', v_id, 'titel', p_titel_raw);
