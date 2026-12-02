@@ -39,8 +39,8 @@ const medlem = (personId: string, rolle = 'barn', ordinal: number | null = null)
 const ark = (): FamilieArk[] => [
   { familyId: '5', type: 'vielse', partnere: [medlem('1', 'partner'), medlem('2', 'partner')], boern: [medlem('3', 'barn', 10), medlem('4', 'barn', 20)],
     begivenheder: [{ factId: '90', faktatype: 'vielse', sted: 'Prøvested Kirke', paastande: [
-      { assertionId: '91', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: true, sourceIds: [3], sideTrykt: '55' },
-      { assertionId: '92', dateRaw: '1802', dateMin: '1802-01-01', dateMax: '1802-12-31', valgt: false, sourceIds: [1], sideTrykt: null }] }],
+      { assertionId: '91', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: true, sourceIds: [3], sideTrykt: '55', uforanderlig: true },
+      { assertionId: '92', dateRaw: '1802', dateMin: '1802-01-01', dateMax: '1802-12-31', valgt: false, sourceIds: [1], sideTrykt: null, uforanderlig: false }] }],
     sourceIds: [3] },
   { familyId: '6', type: 'vielse', partnere: [medlem('11', 'partner'), medlem('12', 'partner')], boern: [], begivenheder: [], sourceIds: [1] },
 ];
@@ -141,6 +141,25 @@ test('ret vielse: datoen forudfyldes med de gemte grænser; gem sender en famili
   expect(c).toMatchObject({ art: 'redigerOplysning', subjektType: 'family', subjektId: '5', felt: 'vielse', vaerdi: '1803', assertionId: '91',
     kildeSourceId: 3, kildeSideTrykt: '55' });
   expect(buildRpcCall(c)?.args).toMatchObject({ p_assertion_id: 91, p_vaerdi: null, p_date_raw: '1803', p_date_min: '1803-01-01', p_date_max: '1803-12-31' });
+});
+
+test('kun redaktørens egen påstand kan slettes; slet sender en familie-sletning af den påstand', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Slet vielse 1802' }, { timeout: 5000 }));
+  expect(screen.queryByRole('button', { name: 'Slet vielse 3.5.1801' })).toBeNull();
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  const c = mocks.submitChange.mock.calls[0][0] as Change;
+  expect(c).toMatchObject({ art: 'sletOplysning', subjektType: 'family', subjektId: '5', assertionId: '92' });
+  expect(buildRpcCall(c)).toEqual({ fn: 'red_slet_oplysning', args: { p_assertion_id: 92 } });
+});
+
+test('en begivenheds eneste påstand kan ikke slettes, heller ikke redaktørens egen', async () => {
+  const a = ark();
+  a[0].begivenheder[0].paastande = [a[0].begivenheder[0].paastande[1]];
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  expect(await screen.findByRole('button', { name: 'Ret vielse 1802' }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Slet vielse 1802' })).toBeNull();
 });
 
 test('vælg en anden påstand som konklusion', async () => {

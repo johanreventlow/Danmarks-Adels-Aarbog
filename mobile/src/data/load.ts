@@ -325,7 +325,7 @@ export async function loadFromSupabase(opts?: {
       getAll<RawRelation>(() =>
         sb
           .from('relation')
-          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
+          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type')
           .eq('subjekt_type', 'person')
           .order('id'),
       ).catch((e) => {
