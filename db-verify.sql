@@ -3096,6 +3096,7 @@ DECLARE
     'public.red_classify_parent_card(uuid,uuid,integer,text,text,jsonb)'::regprocedure,
     'public.red_corroborate_family_identities(uuid,text)'::regprocedure,
     'public.red_create_import(text,bigint,jsonb)'::regprocedure,
+    'public.red_begin_import_batch(uuid,uuid,text,text)'::regprocedure,
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,
@@ -13525,7 +13526,9 @@ BEGIN
         ('public.red_afgoer_relation_interpretation(uuid,integer,text,bigint,text,jsonb)','version'),
         ('private.append_control_event(uuid,text,text,text,text)','seq'),
         ('private.append_parent_card_event(uuid,text,text,jsonb)','seq'),
-        ('private.append_relation_classification(uuid,text,jsonb)','seq')
+        ('private.append_relation_classification(uuid,text,jsonb)','seq'),
+        -- 7b L0: skrivelistens rækkefølge pr. batch (unikt indeks (batch_id, seq)); id kommer fra identity.
+        ('private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb)','seq')
       ) x(funktion,kolonne) WHERE r.oid=to_regprocedure(x.funktion) AND v_col=x.kolonne) THEN CONTINUE; END IF;
       RAISE EXCEPTION 'ID_MAX_PLUS_ONE_ALLOCATOR: %',r.oid::regprocedure;
     END LOOP;
