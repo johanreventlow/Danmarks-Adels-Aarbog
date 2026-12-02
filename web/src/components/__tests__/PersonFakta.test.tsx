@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // B11 (spec 2026-10-29 §4.4) + 6e-1 (spec 2026-11-12 §5.2-5.3): fakta-sektionen i persondetaljen med kildetekster
 // (uden arbejdsgangsmærker, decisions 2026-11-12) og noter om den anden udgave.
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { Udgave, UdgaveFaktaLinje, UdgaveFaktaVisning } from '@daa/core';
 import { describe, expect, it } from 'vitest';
-import { PersonFakta } from '../PersonFakta';
+import { PersonFakta, VURDERING_INFO_NAVN } from '../PersonFakta';
 
 const D39: Udgave = { sourceId: '3', label: 'DAA 1939', aar: 1939 };
 
@@ -189,5 +189,91 @@ describe('PersonFakta', () => {
     expect(screen.getByText('DAA 1939 nævner hende også som IV-1: 1801')).toBeTruthy();
     // den dæmpede linje har ingen værdi-celle ved siden af
     expect(screen.queryByText('1801')).toBeNull();
+  });
+});
+
+// #389 (projektejeren 1/12): redaktionens vurdering vises som »jf. …« med et ⓘ, der forklarer den (opdigtede værdier).
+describe('PersonFakta — »jf. …« med ⓘ (#389)', () => {
+  const FORKLARING = 'Redaktionens vurdering med henvisning til bogen — bogen siger ikke dette ordret.';
+  const medVurdering: UdgaveFaktaVisning = { kunI: [], linjer: [
+    linje({ noegle: '9', faktatype: 'død', vaerdi: '', omstridt: true, andre: [
+      { assertionId: '91', value: '1790', source: { kind: 'import', label: 'jf. DAA 1939, s. 55', recordRef: null, vurdering: true } },
+      { assertionId: '92', value: '1791', source: { kind: 'import', label: 'DAA 1939, s. 56', recordRef: null } },
+    ] }),
+  ] };
+
+  it('ⓘ står kun ved vurderingsrækken og har et tilgængeligt navn', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    expect(screen.getByText('jf. DAA 1939, s. 55')).toBeTruthy();
+    const knapper = screen.getAllByRole('button', { name: VURDERING_INFO_NAVN });
+    expect(knapper).toHaveLength(1);
+    expect(knapper[0].closest('div')?.textContent).toContain('jf. DAA 1939, s. 55');
+    expect(screen.getByText('DAA 1939, s. 56').querySelector('button')).toBeNull();
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+  });
+
+  it('ingen ⓘ uden vurdering', () => {
+    render(<PersonFakta visning={visning} error={false} />);
+    expect(screen.queryByRole('button', { name: VURDERING_INFO_NAVN })).toBeNull();
+  });
+
+  it('tastaturfokus åbner ikke forklaringen', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.focus(knap);
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    expect(knap.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('Enter åbner og Enter lukker (browseren sender et klik uden pointerdown); læses op via aria-describedby', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.focus(knap);
+    fireEvent.keyDown(knap, { key: 'Enter' });
+    fireEvent.click(knap);
+    const tip = screen.getByRole('tooltip');
+    expect(tip.textContent).toBe(FORKLARING);
+    expect(knap.getAttribute('aria-expanded')).toBe('true');
+    expect(knap.getAttribute('aria-controls')).toBe(tip.id);
+    expect(knap.getAttribute('aria-describedby')).toBe(tip.id);
+    fireEvent.keyDown(knap, { key: 'Enter' });
+    fireEvent.click(knap);
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    expect(knap.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('Escape lukker forklaringen, og blur lukker den', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.click(knap);
+    expect(screen.getByText(FORKLARING)).toBeTruthy();
+    fireEvent.keyDown(knap, { key: 'Escape' });
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    fireEvent.click(knap);
+    fireEvent.blur(knap);
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+  });
+
+  it('et tryk (touch) skifter præcis én gang', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.pointerEnter(knap, { pointerType: 'touch' });
+    fireEvent.pointerDown(knap, { pointerType: 'touch' });
+    fireEvent.focus(knap);
+    fireEvent.click(knap);
+    expect(screen.getByText(FORKLARING)).toBeTruthy();
+    fireEvent.click(knap);
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+  });
+
+  it('mus-hover viser forklaringen; et tryk (touch) gør ikke', () => {
+    render(<PersonFakta visning={medVurdering} error={false} />);
+    const knap = screen.getByRole('button', { name: VURDERING_INFO_NAVN });
+    fireEvent.pointerEnter(knap, { pointerType: 'touch' });
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    fireEvent.pointerEnter(knap, { pointerType: 'mouse' });
+    expect(screen.getByText(FORKLARING)).toBeTruthy();
+    fireEvent.pointerLeave(knap, { pointerType: 'mouse' });
+    expect(screen.queryByText(FORKLARING)).toBeNull();
   });
 });

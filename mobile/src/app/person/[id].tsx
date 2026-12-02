@@ -12,6 +12,7 @@ import { SignedImage } from '../../components/SignedImage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { FaktaKilde } from '../../components/FaktaKilde';
 import { GeoMap } from '../../components/GeoMap';
 import { Lightbox } from '../../components/Lightbox';
 import { NarrativRenderer } from '../../components/NarrativRenderer';
@@ -478,7 +479,7 @@ function FaktaListe({ visning: raa, foedt = false, koen = null }: { visning: Udg
                 {l.andre.map((o, i) => (
                   <View key={`${o.assertionId}:${i}`}>
                     <Body size={13.5} color={Colors.inkSecondary}>{o.value}</Body>
-                    <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>{o.source.label}</Mono>
+                    <FaktaKilde source={o.source} />
                   </View>
                 ))}
               </View>

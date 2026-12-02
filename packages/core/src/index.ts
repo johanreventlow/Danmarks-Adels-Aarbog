@@ -8,7 +8,7 @@ export * from './bioVersions';
 export * from './relationship';
 export * from './collapseSameAs';
 export * from './placementCoordinates';
-export { FAKTA_UDELADT, buildPersonFacts } from './personFacts';
+export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
 export { byggUdgaveFakta, ogsaaSomTekst, udgaveForRaekker, udgaverMedFakta } from './editionFacts';
 export type { KunIUdgave, OgsaaSom, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';

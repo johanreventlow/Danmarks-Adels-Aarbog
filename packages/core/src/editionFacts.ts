@@ -156,13 +156,18 @@ const distinkte = (faktatype: string, vaerdier: string[]) => {
   return ud;
 };
 
+// #389: falsk kun for en redaktørs »min vurdering« (udgavens_ord === false); manglende felt = sand (gammel DB-form).
+export function erUdgavensOrd(r: { udgavens_ord?: boolean | null }): boolean {
+  return r.udgavens_ord !== false;
+}
+
 export function udgaveForRaekker(input: UdgaveFaktaInput): Record<string, string | null> {
   const kendte = new Set(input.udgaver.map((u) => u.sourceId));
   const citerede = new Map<string, Set<string>>();
   for (const r of input.rows) {
     const pid = String(r.person_id);
     const s = citerede.get(pid) ?? new Set<string>();
-    if (r.source_id != null && kendte.has(String(r.source_id))) s.add(String(r.source_id));
+    if (erUdgavensOrd(r) && r.source_id != null && kendte.has(String(r.source_id))) s.add(String(r.source_id));
     citerede.set(pid, s);
   }
   const ud: Record<string, string | null> = {};
@@ -177,7 +182,9 @@ export function udgaveForRaekker(input: UdgaveFaktaInput): Record<string, string
 // Er påstanden udgavens egen (§5.2)? Bundet til udgavens post, citation til udgaven, eller en fritekstkilde,
 // hvor ALLE tekster nævner netop denne udgave og ingen anden (tom liste eller modstrid → nej).
 // En binding til en ANDEN udgaves post tæller ikke: så ville den udgave bekræfte sig selv (§5.1).
-function erEgen(p: Paastand, udgave: Udgave, input: UdgaveFaktaInput): boolean {
+function erEgen(p0: Paastand, udgave: Udgave, input: UdgaveFaktaInput): boolean {
+  // #389: kun rækker, hvor citationen er udgavens egne ord, kan gøre påstanden til udgavens egen.
+  const p = { ...p0, rows: p0.rows.filter(erUdgavensOrd) };
   const andenUdgave = (r: PublicPersonFactRow) =>
     r.source_id != null && String(r.source_id) !== udgave.sourceId && input.udgaver.some((u) => u.sourceId === String(r.source_id));
   if (p.rows.some((r) => r.record_ref && !andenUdgave(r))) return true;
@@ -455,8 +462,9 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
     ud.push({ ...base, art, vaerdi: vist.value, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre, usikre: [],
       dato: { min: vr.date_min, max: vr.date_max, kval: vr.date_qualifier ?? 'exact', sikkerhed: vr.date_certainty ?? 'certain' },
       ...(vist !== valgt && !erTomFaktaVaerdi(valgt.value) && !faktaVaerdierEns(first.faktatype, valgt.value, vist.value)
-        // et valgt udsagn citeret til en anden DAA-udgave er den udgaves ord — det deles ikke ind i denne (Opus-review)
-        ? (valgt.rows.some((r) => r.source_id != null && udgaveMap.has(String(r.source_id)))
+        // et valgt udsagn citeret til en anden DAA-udgave er den udgaves ord — det deles ikke ind i denne (Opus-review);
+        // en »min vurdering« med henvisning til udgaven (#389, udgavens_ord falsk) er ikke udgavens ord
+        ? (valgt.rows.some((r) => erUdgavensOrd(r) && r.source_id != null && udgaveMap.has(String(r.source_id)))
           ? { valgtVaerdi: null } : { valgtVaerdi: valgt.value })
         : {}) });
   }

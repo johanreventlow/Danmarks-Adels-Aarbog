@@ -243,7 +243,7 @@ BEGIN
     SELECT f.subjekt_id AS grid_person_id,
       CASE f.faktatype WHEN 'navn' THEN 'navn' WHEN 'fødsel' THEN 'foedsel' WHEN 'død' THEN 'doed' END AS felt,
       a.id AS assertion_id, a.vaerdi_tekst, a.date_raw, a.date_min, a.date_max, a.date_qualifier,
-      a.calendar, a.date_certainty
+      a.calendar, a.date_certainty, a.uforanderlig IS NOT FALSE AS er_import
     FROM fact f JOIN conclusion cn ON cn.target_type='fact' AND cn.target_id=f.id
       JOIN assertion a ON a.id=cn.valgt_assertion_id
     WHERE f.subjekt_type='person' AND f.faktatype IN ('navn','fødsel','død') AND cn.status='afklaret'
@@ -269,8 +269,11 @@ BEGIN
       (array_agg(c.side ORDER BY c.id))[1] AS kilde_side
     FROM selected_assertions sa LEFT JOIN citation c ON c.assertion_id=sa.assertion_id
     GROUP BY sa.grid_person_id,sa.felt,sa.assertion_id,sa.vaerdi_tekst,sa.date_raw,sa.date_min,sa.date_max,
-      sa.date_qualifier,sa.calendar,sa.date_certainty,c.source_id
+      sa.date_qualifier,sa.calendar,sa.date_certainty,sa.er_import,c.source_id
   ), field_candidates AS (
+    -- #389: kun en importeret påstand (uforanderlig ikke falsk) er importens og kan rettes her. En bundet
+    -- redaktørpåstand citerer udgaven ligesom importen, men vises fortsat via resolved_rollup og rettes ikke som OCR
+    -- (samme valg som red_ret_ocr_felt og red_ret_ocr_paastand).
     SELECT ca.grid_person_id,ca.felt,ca.assertion_id,ca.vaerdi_tekst,ca.date_raw,ca.date_min,ca.date_max,
       ca.date_qualifier,ca.ocr_context,ca.kilde_side,
       CASE WHEN ca.felt IN ('foedsel','doed') THEN jsonb_build_object(
@@ -279,7 +282,7 @@ BEGIN
       ELSE jsonb_build_object('value',ca.vaerdi_tekst) END AS current_importeret
     FROM cited_assertions ca JOIN external_anchor ea ON ea.grid_person_id=ca.grid_person_id
     WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND ca.source_id=ea.source_id
-      AND ca.citation_count > 0
+      AND ca.citation_count > 0 AND ca.er_import
   ), field_rollup AS (
     SELECT grid_person_id,felt,count(DISTINCT assertion_id)::integer AS candidate_count,
       CASE WHEN count(DISTINCT assertion_id)=1 THEN min(assertion_id) END AS assertion_id,
@@ -370,9 +373,11 @@ BEGIN
     FROM journal j
   ), missing_context AS (
     SELECT DISTINCT sa.grid_person_id FROM selected_assertions sa JOIN external_anchor ea ON ea.grid_person_id=sa.grid_person_id
-    WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND NOT EXISTS (
+    -- #389: en redaktørs note på en bundet citation er ikke OCR-kontekst; som før #389 tæller kun importens.
+    -- En redaktionel påstand (NOT er_import) tæller altid som manglende OCR-kontekst.
+    WHERE ea.anchor_count=1 AND ea.stable_anchor_count=1 AND (NOT sa.er_import OR NOT EXISTS (
       SELECT 1 FROM citation c WHERE c.assertion_id=sa.assertion_id AND c.source_id=ea.source_id
-        AND nullif(btrim(c.citat_tekst),'') IS NOT NULL)
+        AND nullif(btrim(c.citat_tekst),'') IS NOT NULL))
   ), qa_items AS (
     SELECT fs.grid_person_id,'mistænkeligt_ocr_tegn'::text AS kode,'advarsel'::text AS alvor FROM field_state fs
       WHERE coalesce(fs.ocr_context,'') ~ '[?�]'
@@ -2085,8 +2090,10 @@ BEGIN
  IF ac<>1 THEN RAISE EXCEPTION 'OCR_IMPORT_ANCHOR_AMBIGUOUS'; END IF; IF ap<>p_person_id THEN RAISE EXCEPTION 'OCR_PERSON_NOT_FOUND'; END IF;
  SELECT count(*) INTO pc FROM person_external_id pei JOIN source src ON src.id=pei.source_id WHERE pei.person_id=p_person_id AND src.import_key IS NOT NULL AND pei.record_key IS NOT NULL;
  IF pc<>1 THEN RAISE EXCEPTION 'OCR_IMPORT_ANCHOR_AMBIGUOUS'; END IF; PERFORM 1 FROM person WHERE id=p_person_id FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'OCR_PERSON_NOT_FOUND'; END IF;
+ -- #389: importens påstand er den valgte, afklarede, importerede (uforanderlig ikke falsk) påstand, som ankerets kilde
+ -- citerer; en bundet redaktørpåstand citerer kilden ligesom importen, men rettes aldrig her (samme valg som arket).
  IF p_felt='koen' THEN SELECT private.ocr_importeret('koen',koen,NULL,NULL,NULL,NULL,NULL,NULL) INTO observed FROM person WHERE id=p_person_id; ctx:=NULL;
- ELSE WITH c AS (SELECT DISTINCT a.id FROM fact f JOIN conclusion cn ON cn.target_type='fact' AND cn.target_id=f.id JOIN assertion a ON a.id=cn.valgt_assertion_id JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND cn.status='afklaret' AND f.faktatype=CASE p_felt WHEN 'navn' THEN 'navn' WHEN 'foedsel' THEN 'fødsel' ELSE 'død' END) SELECT count(*),min(id) INTO cc,aid FROM c; IF cc<>1 THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; SELECT private.ocr_importeret(p_felt,a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.calendar,a.date_certainty),ci.citat_tekst INTO observed,ctx FROM assertion a JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE a.id=aid ORDER BY ci.id LIMIT 1 FOR UPDATE OF a,ci; IF NOT FOUND THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; END IF;
+ ELSE WITH c AS (SELECT DISTINCT a.id FROM fact f JOIN conclusion cn ON cn.target_type='fact' AND cn.target_id=f.id JOIN assertion a ON a.id=cn.valgt_assertion_id JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND cn.status='afklaret' AND a.uforanderlig IS NOT FALSE AND f.faktatype=CASE p_felt WHEN 'navn' THEN 'navn' WHEN 'foedsel' THEN 'fødsel' ELSE 'død' END) SELECT count(*),min(id) INTO cc,aid FROM c; IF cc<>1 THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; SELECT private.ocr_importeret(p_felt,a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.calendar,a.date_certainty),ci.citat_tekst INTO observed,ctx FROM assertion a JOIN citation ci ON ci.assertion_id=a.id AND ci.source_id=s WHERE a.id=aid ORDER BY ci.id LIMIT 1 FOR UPDATE OF a,ci; IF NOT FOUND THEN RAISE EXCEPTION 'OCR_ASSERTION_AMBIGUOUS'; END IF; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(chr(31),p_import_key,p_record_key,p_felt),0)); SELECT * INTO j FROM import_korrektion WHERE import_key=p_import_key AND record_key=p_record_key AND felt=p_felt FOR UPDATE; imp:=coalesce(j.importeret,observed); fp:=private.ocr_fingerprint(p_import_key,p_record_key,p_felt,imp,ctx); IF j.id IS NOT NULL AND j.input_fingerprint IS DISTINCT FROM fp THEN RAISE EXCEPTION 'OCR_FINGERPRINT_STALE'; END IF; IF p_input_fingerprint IS DISTINCT FROM coalesce(j.input_fingerprint,fp) THEN RAISE EXCEPTION 'OCR_FINGERPRINT_STALE'; END IF;
  IF p_status='rettet' THEN IF jsonb_typeof(p_korrigeret)<>'object' THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; IF p_felt='navn' AND (jsonb_typeof(p_korrigeret->'value')<>'string' OR nullif(btrim(p_korrigeret->>'value'),'') IS NULL) THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; IF p_felt='koen' AND p_korrigeret->>'value' NOT IN ('mand','kvinde','ukendt') THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; IF p_felt IN ('foedsel','doed') THEN IF jsonb_typeof(p_korrigeret->'raw')<>'string' OR nullif(btrim(p_korrigeret->>'raw'),'') IS NULL THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END IF; BEGIN dmin:=nullif(p_korrigeret->>'min','')::date; dmax:=nullif(p_korrigeret->>'max','')::date; EXCEPTION WHEN others THEN RAISE EXCEPTION 'OCR_VALUE_INVALID'; END;
    -- Review 37 D5 (blok 3): omvendt interval/ukendt kvalifikator afvises før ændringssættet og før assertion-CHECK'erne.
@@ -3449,6 +3456,123 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.source_trykt_side(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.source_trykt_side(bigint,text) TO anon,authenticated;
+
+-- ---------- #389 kildevælgeren: trykt side -> PDF-side og citation-bygger til redaktørens writers ----------
+-- Den omvendte af source_trykt_side. Redaktøren skriver bogens trykte side; citation.side gemmer PDF-siden, når
+-- kilden har et sidekort. Siden normaliseres (mellemrum væk, – -> -, foranstillede nuller væk, N-N -> N) og skal
+-- derefter være en side eller et stigende interval, også for kilder uden sidekort. Gætter aldrig: en side uden for
+-- kortet eller en side, der står to steder i kortet, afvises. Ingen klient-EXECUTE; kun til writerne.
+CREATE OR REPLACE FUNCTION private.source_pdf_side(p_source_id bigint, p_trykt text)
+RETURNS text
+LANGUAGE plpgsql STABLE SECURITY INVOKER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_navn text;
+  v_kort jsonb;
+  v_norm text;
+  v_m text[];
+  v_a text;
+  v_b text;
+  v_ender bigint[];
+  v_pdf bigint[] := ARRAY[]::bigint[];
+  v_t bigint;
+  v_n bigint;
+  v_p bigint;
+BEGIN
+  IF p_trykt IS NULL THEN RETURN NULL; END IF;
+  v_norm := replace(regexp_replace(p_trykt, '[[:space:] ]', '', 'g'), '–', '-');
+  v_m := regexp_match(v_norm, '^([0-9]+)(?:-([0-9]+))?$');
+  IF v_m IS NOT NULL THEN
+    v_a := ltrim(v_m[1], '0');
+    v_b := ltrim(v_m[2], '0');
+    v_norm := CASE WHEN v_m[2] IS NULL OR v_a = v_b THEN v_a ELSE v_a || '-' || v_b END;
+  END IF;
+  SELECT coalesce(s.udgave, s.titel, s.id::text), s.sidekort INTO v_navn, v_kort
+    FROM public.source s WHERE s.id = p_source_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: kilden % findes ikke (side »%«)', coalesce(p_source_id::text, 'NULL'), p_trykt
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_m IS NULL OR v_norm !~ '^[1-9][0-9]{0,8}(-[1-9][0-9]{0,8})?$' THEN
+    RAISE EXCEPTION 'KILDE_SIDE_UGYLDIG: »%« er ikke en trykt side i % (skriv fx 55 eller 55-56)', p_trykt, v_navn
+      USING ERRCODE = '22023';
+  END IF;
+  v_m := regexp_match(v_norm, '^([0-9]+)(?:-([0-9]+))?$');
+  v_ender := ARRAY[v_m[1]::bigint] || CASE WHEN v_m[2] IS NULL THEN ARRAY[]::bigint[] ELSE ARRAY[v_m[2]::bigint] END;
+  IF cardinality(v_ender) = 2 AND v_ender[1] > v_ender[2] THEN
+    RAISE EXCEPTION 'KILDE_SIDE_UGYLDIG: intervallet »%« i % er omvendt', p_trykt, v_navn
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_kort IS NULL THEN RETURN v_norm; END IF;
+  FOREACH v_t IN ARRAY v_ender LOOP
+    SELECT count(*), min((e ->> 'pdf_fra')::bigint + v_t - (e ->> 'trykt_fra')::bigint) INTO v_n, v_p
+      FROM jsonb_array_elements(v_kort) e
+     WHERE v_t BETWEEN (e ->> 'trykt_fra')::bigint
+                   AND (e ->> 'trykt_fra')::bigint + (e ->> 'pdf_til')::bigint - (e ->> 'pdf_fra')::bigint;
+    IF v_n = 0 THEN
+      RAISE EXCEPTION 'KILDE_SIDE_UDEN_FOR_SIDEKORT: side % (af »%«) findes ikke i sidekortet for %', v_t, p_trykt, v_navn
+        USING ERRCODE = '22023';
+    ELSIF v_n > 1 THEN
+      RAISE EXCEPTION 'KILDE_SIDE_FLERTYDIG: side % (af »%«) står flere steder i sidekortet for %', v_t, p_trykt, v_navn
+        USING ERRCODE = '22023';
+    END IF;
+    v_pdf := v_pdf || v_p;
+  END LOOP;
+  IF cardinality(v_pdf) = 1 THEN RETURN v_pdf[1]::text; END IF;
+  -- Et sidekort, hvis trykt_fra ikke stiger, kan vende et stigende trykt interval om i PDF'en. Gættes ikke.
+  IF v_pdf[1] > v_pdf[2] THEN
+    RAISE EXCEPTION 'KILDE_SIDE_FLERTYDIG: intervallet »%« ligger omvendt i sidekortet for % (PDF % før %)',
+      p_trykt, v_navn, v_pdf[2], v_pdf[1]
+      USING ERRCODE = '22023';
+  END IF;
+  RETURN v_pdf[1]::text || '-' || v_pdf[2]::text;
+END $$;
+REVOKE ALL ON FUNCTION private.source_pdf_side(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bygger (source_id, side, citat_tekst, kvalitet) til citationen fra kildevælgerens fire felter og kaster ved fejl.
+-- Uden kilde: som i dag (fritekst eller '(kilde mangler)', kvalitet NULL). Med en DAA-udgave skal redaktøren vælge
+-- bogens ord ('primær') eller sin vurdering ('sekundær'); en anden bundet kilde er altid 'sekundær'.
+CREATE OR REPLACE FUNCTION private.red_kildecitation(p_source_id bigint, p_side_trykt text, p_bogens_ord boolean,
+  p_kilde_fritekst text, OUT source_id bigint, OUT side text, OUT citat_tekst text, OUT kvalitet text)
+RETURNS record
+LANGUAGE plpgsql STABLE SECURITY INVOKER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_slags text;
+  v_navn text;
+BEGIN
+  IF p_source_id IS NULL THEN
+    IF p_side_trykt IS NOT NULL OR p_bogens_ord IS NOT NULL THEN
+      RAISE EXCEPTION 'KILDE_SIDE_UDEN_KILDE: side »%« eller bogens ord/vurdering er angivet uden en kilde',
+        coalesce(p_side_trykt, '')
+        USING ERRCODE = '22023';
+    END IF;
+    source_id := NULL;
+    side := NULL;
+    citat_tekst := coalesce(p_kilde_fritekst, '(kilde mangler)');
+    kvalitet := NULL;
+    RETURN;
+  END IF;
+  SELECT s.slags, coalesce(s.udgave, s.titel, s.id::text) INTO v_slags, v_navn
+    FROM public.source s WHERE s.id = p_source_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: kilden % findes ikke (side »%«)', p_source_id, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_slags IS NOT DISTINCT FROM 'DAA-udgave' AND p_bogens_ord IS NULL THEN
+    RAISE EXCEPTION 'KILDE_BOGENS_ORD_MANGLER: vælg, om det er bogens ord eller din vurdering (% side »%«)',
+      v_navn, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  source_id := p_source_id;
+  side := private.source_pdf_side(p_source_id, p_side_trykt);
+  -- En tom note (også kun mellemrum) på en bundet kilde gemmes som NULL; uden kilde er alt som i dag.
+  citat_tekst := CASE WHEN btrim(p_kilde_fritekst) = '' THEN NULL ELSE p_kilde_fritekst END;
+  kvalitet := CASE WHEN v_slags IS NOT DISTINCT FROM 'DAA-udgave' AND p_bogens_ord THEN 'primær' ELSE 'sekundær' END;
+END $$;
+REVOKE ALL ON FUNCTION private.red_kildecitation(bigint,text,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
 -- Membership-promotionen slutter her.
 
 -- ---------- UDLEDT SLÆGTSNAVN: cyklus-sikre lineage-graf-walkers ----------
@@ -7933,7 +8057,10 @@ REVOKE ALL ON FUNCTION private.kraev_gyldig_datering(date,date,text) FROM PUBLIC
 
 -- Tilføj/opdater en oplysning på et fact-slot. Find-or-create fact → assertion →
 -- citation → upsert conclusion (peg på den nye assertion). Atomisk (én funktion = én txn).
--- PoC: kilde er fritekst (source_id null, teksten i citat_tekst). Proper source-link senere.
+-- Kilde (#389): redaktøren kan binde en kilde (p_source_id), en trykt side (p_side_trykt; gemmes som PDF-side, når
+-- kilden har et sidekort) og for en DAA-udgave bogens ord/min vurdering (p_bogens_ord -> kvalitet primær/sekundær).
+-- Citationen bygges af private.red_kildecitation før ændringssættet; uden kilde er alt som før (fritekst i citat_tekst
+-- eller '(kilde mangler)'). De tre parametre står sidst med standardværdi, så gamle kald virker uændret.
 -- ID-kontrakt: relation/assertion/conclusion bruger GENERATED BY DEFAULT AS IDENTITY
 -- både på clean-slate- og migrationsstien. BY DEFAULT bevarer loaderens mulighed for at
 -- sætte eksplicitte id'er; loaderen synkroniserer sekvenserne før commit. Redaktionelle
@@ -7942,9 +8069,10 @@ CREATE OR REPLACE FUNCTION red_upsert_fakta(
   p_subjekt_type text, p_subjekt_id bigint, p_faktatype text, p_vaerdi text,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL,
   p_date_qualifier text DEFAULT NULL, p_date_raw text DEFAULT NULL,
-  p_kilde_fritekst text DEFAULT NULL
+  p_kilde_fritekst text DEFAULT NULL,
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_fact bigint; v_assert bigint; v_cit bigint; v_concl bigint;
+DECLARE v_fact bigint; v_assert bigint; v_cit bigint; v_concl bigint; v_k record;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN
     RAISE EXCEPTION 'Kun redaktion må skrive fakta (din rolle: %)', current_rolle();
@@ -7952,6 +8080,8 @@ BEGIN
   IF p_faktatype = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Brug red_tilfoej_foraeldre_paastand / red_vaelg_foraeldre til forældrefamilie';
   END IF;
+  -- #389: kilde, trykt side og bogens ord valideres, før et ændringssæt åbnes.
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
   -- Review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (blok 3:
   -- samme regel som tabel-CHECK'erne, i private.kraev_gyldig_datering).
   PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);
@@ -7974,9 +8104,8 @@ BEGIN
     VALUES ('fact', v_fact, p_vaerdi,
             p_date_min, p_date_max, p_date_qualifier, p_date_raw, false)
     RETURNING id INTO v_assert;
-  INSERT INTO citation(assertion_id, source_id, citat_tekst)
-    VALUES (v_assert, NULL,
-            coalesce(p_kilde_fritekst,'(kilde mangler)'))
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_assert, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
     RETURNING id INTO v_cit;
   INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
     VALUES ('fact', v_fact, v_assert,
@@ -7995,14 +8124,17 @@ CREATE OR REPLACE FUNCTION red_tilfoej_oplysning(
   p_fact_id bigint, p_vaerdi text,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL,
   p_date_qualifier text DEFAULT NULL, p_date_raw text DEFAULT NULL,
-  p_kilde_fritekst text DEFAULT NULL
+  p_kilde_fritekst text DEFAULT NULL,
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_assert bigint; v_cit bigint;
+DECLARE v_assert bigint; v_cit bigint; v_k record;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF (SELECT faktatype FROM fact WHERE id=p_fact_id) = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Brug red_tilfoej_foraeldre_paastand til forældrefamilie-slottet';
   END IF;
+  -- #389: kilde, trykt side og bogens ord valideres, før et ændringssæt åbnes.
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
   -- Review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (blok 3:
   -- samme regel som tabel-CHECK'erne, i private.kraev_gyldig_datering).
   PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);
@@ -8015,9 +8147,8 @@ BEGIN
     VALUES ('fact', p_fact_id, p_vaerdi,
             p_date_min, p_date_max, p_date_qualifier, p_date_raw, false)
     RETURNING id INTO v_assert;
-  INSERT INTO citation(assertion_id, source_id, citat_tekst)
-    VALUES (v_assert, NULL,
-            coalesce(p_kilde_fritekst,'(kilde mangler)'))
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_assert, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
     RETURNING id INTO v_cit;
   RETURN jsonb_build_object('assertion_id', v_assert, 'citation_id', v_cit);
 END $$;
@@ -8028,14 +8159,17 @@ CREATE OR REPLACE FUNCTION red_opret_fakta(
   p_subjekt_type text, p_subjekt_id bigint, p_faktatype text, p_vaerdi text,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL,
   p_date_qualifier text DEFAULT NULL, p_date_raw text DEFAULT NULL,
-  p_kilde_fritekst text DEFAULT NULL
+  p_kilde_fritekst text DEFAULT NULL,
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_fact bigint; v_assert bigint; v_cit bigint;
+DECLARE v_fact bigint; v_assert bigint; v_cit bigint; v_k record;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF p_faktatype = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Brug red_tilfoej_foraeldre_paastand / red_vaelg_foraeldre til forældrefamilie';
   END IF;
+  -- #389: kilde, trykt side og bogens ord valideres, før et ændringssæt åbnes.
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
   -- Review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (blok 3:
   -- samme regel som tabel-CHECK'erne, i private.kraev_gyldig_datering).
   PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);
@@ -8048,9 +8182,8 @@ BEGIN
     VALUES ('fact', v_fact, p_vaerdi,
             p_date_min, p_date_max, p_date_qualifier, p_date_raw, false)
     RETURNING id INTO v_assert;
-  INSERT INTO citation(assertion_id, source_id, citat_tekst)
-    VALUES (v_assert, NULL,
-            coalesce(p_kilde_fritekst,'(kilde mangler)'))
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_assert, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
     RETURNING id INTO v_cit;
   INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
     VALUES ('fact', v_fact, v_assert,
@@ -8088,17 +8221,26 @@ END $$;
 -- konklusion via INTERN logik (ikke red_set_konklusion-RPC → undgår nested change_set, B7).
 -- void → jsonb: kræver DROP FUNCTION før CREATE i db-migrations.sql.
 CREATE OR REPLACE FUNCTION red_edit_oplysning(
-  p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL)
+  p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_old assertion; v_new bigint; v_cit bigint;
+DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Forældrefamilie-slottets påstande redigeres ikke (uforanderlige) — brug red_tilfoej_foraeldre_paastand';
   END IF;
-  PERFORM begin_change_set('red_edit_oplysning', format('Rettede oplysning %s', p_assertion_id), NULL, NULL);
   SELECT * INTO v_old FROM assertion WHERE id=p_assertion_id;
   IF v_old.id IS NULL THEN RAISE EXCEPTION 'Ukendt assertion %', p_assertion_id; END IF;
+  -- #389: en kilde bindes kun til fakta-påstande (kildevælgeren findes kun dér); afvises før kildetjekket og
+  -- ændringssættet, så også en ufuldstændig DAA-kilde på en relation melder KILDE_KUN_FAKTA.
+  IF v_old.target_type <> 'fact' AND p_source_id IS NOT NULL THEN
+    RAISE EXCEPTION 'KILDE_KUN_FAKTA: kilden % kan kun bindes til en oplysning på et faktum, ikke til %-påstand % (side »%«)',
+      p_source_id, v_old.target_type, p_assertion_id, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
+  PERFORM begin_change_set('red_edit_oplysning', format('Rettede oplysning %s', p_assertion_id), NULL, NULL);
 
   -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
   -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves). Kendt begrænsning: date_min/max
@@ -8113,9 +8255,8 @@ BEGIN
             false)
     RETURNING id INTO v_new;
 
-  INSERT INTO citation(assertion_id, source_id, citat_tekst)
-    VALUES (v_new, NULL,
-            coalesce(p_kilde_fritekst, '(kilde mangler)'))
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_new, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
     RETURNING id INTO v_cit;
 
   -- intern re-peg (ikke RPC): kun hvis den gamle påstand var den valgte
@@ -11767,6 +11908,8 @@ REVOKE ALL ON TABLE paastand_korrektion FROM PUBLIC,anon,authenticated,service_r
 -- ({date_min, date_max, date_qualifier} og valgfrit date_certainty, beregnet af ceremoniens parser) ved bogen_har_ret;
 -- linjeskift-v1 og teksttyper tager ingen p_dato, og linjeskift-v1 rører ingen strukturerede datokolonner. Påstanden skal være citeret af præcis én kilde, og forslaget skal komme fra den. En gyldig binding
 -- på påstanden, som den nye værdi ville gøre ugyldig, afviser rettelsen. Visningscachen følger af trg_assertion_regen.
+-- #389: kun en importeret påstand (uforanderlig ikke falsk) kan rettes; redaktionens egen, også bundet til en udgave,
+-- afvises med PAASTAND_IKKE_KILDEPAASTAND.
 CREATE OR REPLACE FUNCTION red_ret_paastand(
   p_assertion_id bigint,
   p_forventet jsonb,
@@ -11853,6 +11996,13 @@ BEGIN
      OR v_forv_valgt IS DISTINCT FROM v_valgt
      OR v_forv_sources IS DISTINCT FROM v_sources THEN
     RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+
+  -- #389: only an imported source assertion (uforanderlig not false; NULL counts as imported). Bound to an edition,
+  -- the editor's own assertion is cited by exactly the proposal's source, so the source test below no longer catches it.
+  IF v_a.uforanderlig IS FALSE THEN
+    RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND: påstand % er redaktionens egen, ikke bogens; kun en importeret kildepåstand kan rettes som bogens læsning',
+      v_a.id USING ERRCODE='22023';
   END IF;
 
   -- Fact type: only types with an active assertion rule; the rule table gives the value kind.
@@ -12082,9 +12232,10 @@ BEGIN
   IF v_a.uforanderlig IS FALSE OR cardinality(v_sources)=0 THEN RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND'; END IF;
   IF cardinality(v_sources)<>1 OR v_null_source THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
   -- The quality sheet's reach: red_person_grid's external_anchor (exactly one anchor, and it is stable) and the
-  -- assertion red_ret_ocr_felt would pick (the only chosen, settled assertion of this type cited by the anchor's
-  -- source). Only that exact assertion is sent to the sheet; any other source assertion is corrected here, so an
-  -- editor is never sent to a sheet that cannot reach it.
+  -- assertion red_ret_ocr_felt would pick (the only chosen, settled, imported assertion of this type cited by the
+  -- anchor's source; #389: a bound editor assertion cites the source too but is never the import's). Only that exact
+  -- assertion is sent to the sheet; any other source assertion is corrected here, so an editor is never sent to a
+  -- sheet that cannot reach it.
   IF v_f.faktatype IN ('navn','fødsel','død') AND EXISTS (
        SELECT 1 FROM (
          SELECT count(*) AS n,
@@ -12098,7 +12249,8 @@ BEGIN
                    JOIN public.conclusion c2 ON c2.target_type='fact' AND c2.target_id=f2.id AND c2.status='afklaret'
                    JOIN public.assertion a2 ON a2.id=c2.valgt_assertion_id
                    JOIN public.citation ci2 ON ci2.assertion_id=a2.id AND ci2.source_id=v_sources[1]
-                  WHERE f2.subjekt_type='person' AND f2.subjekt_id=v_person AND f2.faktatype=v_f.faktatype) THEN
+                  WHERE f2.subjekt_type='person' AND f2.subjekt_id=v_person AND f2.faktatype=v_f.faktatype
+                    AND a2.uforanderlig IS NOT FALSE) THEN
     RAISE EXCEPTION 'PAASTAND_BRUG_KVALITETSARK';
   END IF;
 
@@ -24005,11 +24157,15 @@ REVOKE ALL ON FUNCTION private.write_text_revision_reconciliation(uuid,jsonb,jso
 -- binding_value_matches); interpretation_current læses én gang for de berørte nøgler, ikke én gang pr. binding.
 -- Resultatet er rækkeligt med definitionen før 6c-2a (tests/sql/fixtures/public_person_facts_reference.sql), bortset fra
 -- side: trin 6e-2 viser trykt side (public.source_trykt_side), som er uændret for kilder uden sidekort.
-CREATE OR REPLACE FUNCTION public.public_person_facts(p_person_ids bigint[])
+-- #389: udgavens_ord = udgavens egen læsning: en importeret påstand (uforanderlig sand eller NULL) tæller altid; en
+-- redaktionel kun, hvis den ikke er markeret »min vurdering« (citation.kvalitet 'sekundær'). Aldrig NULL.
+-- Returtypen ændres (ny sidste kolonne), så funktionen droppes og oprettes; grants sættes igen nedenfor.
+DROP FUNCTION IF EXISTS public.public_person_facts(bigint[]);
+CREATE FUNCTION public.public_person_facts(p_person_ids bigint[])
 RETURNS TABLE(person_id bigint, fact_id bigint, faktatype text, conclusion_status text, assertion_id bigint,
   chosen boolean, vaerdi_tekst text, date_raw text, date_min date, date_max date, date_qualifier text,
   date_certainty text, source_id bigint, source_label text, side text, record_ref uuid, record_label text,
-  citation_label text)
+  citation_label text, udgavens_ord boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
 DECLARE
@@ -24109,7 +24265,8 @@ BEGIN
          coalesce(a.id=f.valgt_assertion_id,false),
          a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.date_certainty,
          s.id,coalesce(s.udgave,s.titel),public.source_trykt_side(s.id,c.side),
-         lab.public_ref,lab.record_label,lab.citation_label
+         lab.public_ref,lab.record_label,lab.citation_label,
+         (a.uforanderlig IS NOT FALSE OR c.kvalitet IS DISTINCT FROM 'sekundær')
     FROM f
     JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
     JOIN bn ON bn.assertion_id=a.id

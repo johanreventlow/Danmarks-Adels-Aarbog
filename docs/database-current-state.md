@@ -529,6 +529,191 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 70. Kildevælgeren i Redaktion (#389) — blok `kildevaelger-389` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (00:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`): Supabase-MCP-skrivning var ikke
+tilgængelig i sessionen (`supabase-write` ikke indlæst; claude.ai-connectoren hører til en anden organisation). Læsninger
+via den read-only `supabase`-MCP. Script (job-tmp, ikke i repo): udtrækker blok og verify-enhed fra grenen, kræver
+blok-sha `571972a9…0015` og præcis ét flag (`--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron`.
+
+- **CI:** grøn i alle 8 jobs på `1cfdebff` (inkl. opgraderings- og fortrydelsestesten fra `e1f642ce`).
+- **Forhåndstjek (2/12, MCP læsning):** ingen DB-drift i `origin/main`; md5/ACL for de ni funktioner = tabellen nedenfor
+  præcis; ingen hjælpere; verify-enheden rød med `… red_upsert_fakta(…,bigint,text,boolean) mangler`.
+- **Backup:** `~/.private/kildevaelger-389/daa-prod-20261201230455Z-foer-kildevaelger-389.dump` (pg_dump -Fc, 21,5 MB,
+  mode 600, sha256 `89b1a05a9f155f66cf231f116d45bff6c9850b202e0dcaaea1457f3dbd65fc43`).
+- **Prøve (00:04 UTC):** `BEGIN;` + blok + verify-enhed + `ROLLBACK;` → `OK: kildevaelger-389` inde i transaktionen;
+  enheden alene bagefter rød igen; md5/ACL uændret efter prøven.
+- **DDL (00:05 UTC):** blokken alene med `psql -1` → `DDL OK`; `NOTIFY pgrst, 'reload schema'`; verify-enheden grøn
+  (`OK: kildevaelger-389 — …`).
+- **Efter (MCP læsning):** de fire writers har kun de nye signaturer (kun `authenticated` + `postgres`);
+  `public_person_facts` anon+authenticated; `private.source_pdf_side` og `private.red_kildecitation` kun `postgres`;
+  `red_ret_ocr_paastand` beholder prods `service_role`-ret. `get_advisors`: ingen nye fundtyper — de nye signaturer står
+  i de kendte kategorier (SECURITY DEFINER-RPC'er kaldbare af anon/authenticated, som før blokken); hjælperne giver ingen
+  fund; performance uændret.
+- **Målt som anon** (`public_person_facts`, 50 afdøde personer, 3 gentagelser): før 1310 (koldt) / 129 / 128 ms, 215
+  rækker; efter 237 / 139 / 134 ms, 215 rækker, 0 uden `udgavens_ord` (ingen redaktør-vurderinger endnu). 20 levende
+  id'er som anon: 0 rækker.
+- **Web:** PR #566 må merges nu (DDL'en er i prod; den gamle web virker også mod de nye signaturer).
+
+**Runbook (som brugt):** **Grundlag:** beslutning
+`docs/decisions.md` 2026-12-01 (#389), spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`, plan
+`docs/superpowers/plans/2026-12-01-kildevaelger-redaktion.md`. Blokken står sidst i `db-migrations.sql` mellem
+`-- BEGIN kildevaelger-389` og `-- END kildevaelger-389`; opgraderingstest `tests/sql/test-kildevaelger-upgrade.sh`.
+
+- **Rækkefølge:** DDL i prod FØR web-PR'en merges (Vercel deployer main ~3 min efter merge; den nye web kalder de nye
+  signaturer). Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle DB-ændringer før deploy.
+- **Udgangspunkt:** prods SQL-base er `e1f642ce` (prod efter §69). Opgraderingstesten køres mod den:
+  `bash tests/sql/test-kildevaelger-upgrade.sh <ny-lokal-base> e1f642ce`.
+- **Blokken:** sha256 `571972a9a6dddca135fddc21bcd54b1d0609ffbfa095ad5e743dd2cc3aaf0015` (1.173 linjer), målt som
+  `awk '$0=="-- BEGIN kildevaelger-389"{p=1} p{print} $0=="-- END kildevaelger-389"{p=0}' db-migrations.sql | shasum -a 256`.
+  Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
+  `db-migrations.sql` eller `db-rls.sql`.
+- **Verify-enheden** `kildevaelger-389` (`db-verify.sql`, `-- BEGIN-VERIFY kildevaelger-389` … `-- END-VERIFY
+  kildevaelger-389`) er prøvens og efterkontrollens tjek. Den læser kun kataloget og kaster
+  `VERIFY_FAILED: kildevaelger-389: …` ved første afvigelse; grøn giver den præcis én linje
+  `NOTICE:  OK: kildevaelger-389 — …`. Udtræk:
+  `awk '$0=="-- BEGIN-VERIFY kildevaelger-389"{p=1} p{print} $0=="-- END-VERIFY kildevaelger-389"{p=0}' db-verify.sql`.
+  Den tjekker:
+  - de fire writers' nye signaturer findes, og de gamle 9-/7-/9-/4-argument-former er væk (præcis én overload pr. navn,
+    også af `public_person_facts`);
+  - writerne kan kun kaldes af `authenticated` (ikke PUBLIC, anon eller service_role) og bygger citationen med
+    `private.red_kildecitation`;
+  - `uforanderlig IS NOT FALSE` i `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og
+    `public_person_facts`, og vagten `PAASTAND_IKKE_KILDEPAASTAND` i `red_ret_paastand`;
+  - `udgavens_ord` er sidste OUT-kolonne i `public_person_facts`, som anon og authenticated kan kalde;
+  - hjælperne `private.source_pdf_side` og `private.red_kildecitation` findes uden klient-EXECUTE.
+  Opgraderingstesten viser, at enheden er rød på e1f642ce-basen og grøn på frisk base, efter blokken (én og to gange) og
+  efter hele migrationen. Den fanger også prods `red_ret_paastand` uden vagten, når alt andet er på plads. CI kører
+  enheden som en del af hele `db-verify.sql`.
+- **Forhåndstjek:** kør enheden alene i prod FØR blokken. Den skal være rød med
+  `VERIFY_FAILED: kildevaelger-389: public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean) mangler`.
+  På e1f642ce-basen er hvert af enhedens tjek rødt før blokken, undtagen anon/authenticated på `public_person_facts`:
+  0 af 4 nye signaturer, 4 af 4 gamle, ingen writer kalder `red_kildecitation`, ingen af de fem kroppe har
+  import-reglen, `public_person_facts` slutter med `citation_label`, og ingen hjælpere. Tjekket af læserens grants er
+  en regressionsvagt (sand før og efter). Tjek også, at intet nyt ændringssæt er kommet siden §69.
+  **Mål desuden ACL og funktions-md5 read-only i prod, FØR backup og prøve** — blokken ødelægger beviset (fortrydelsens
+  ACL og kroppe sammenlignes med det):
+  ```sql
+  SELECT p.oid::regprocedure AS sig, p.proacl, md5(pg_get_functiondef(p.oid)) AS md5
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE (n.nspname = 'public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta',
+          'red_edit_oplysning','public_person_facts','red_person_grid_udsnit','red_ret_ocr_felt',
+          'red_ret_ocr_paastand','red_ret_paastand'))
+      OR (n.nspname = 'private' AND p.proname = 'red_kildecitation')
+   ORDER BY 1;
+  ```
+  **Målt i prod før blokken (1/12)** (read-only, koordinatoren; ingen `private.red_kildecitation`):
+
+  | Funktion | md5 af `pg_get_functiondef` | ACL |
+  |---|---|---|
+  | `public_person_facts(bigint[])` | `3b5e01943ac20b149c68d4582157f2f6` | postgres, anon, authenticated |
+  | `red_edit_oplysning(bigint,text,text,text)` | `2a629b5925258b3e4e7ad8017e06bfed` | postgres, authenticated |
+  | `red_opret_fakta(text,bigint,text,text,date,date,text,text,text)` | `7e1c00c667334c3d26a5ef148cf048d4` | postgres, authenticated |
+  | `red_person_grid_udsnit(bigint,integer,bigint)` | `2c5a6f151484353cd82f98c1031d28f3` | postgres, authenticated |
+  | `red_ret_ocr_felt(bigint,text,text,text,text,jsonb,text,text)` | `4c8f50f968a4ad72fcccbea988c645e7` | postgres, authenticated |
+  | `red_ret_ocr_paastand(bigint,jsonb,jsonb)` | `e4f44567d2cf3868edab8dbc7b315404` | postgres, **service_role**, authenticated |
+  | `red_ret_paastand(bigint,jsonb,text,uuid,jsonb)` | `174a4310386166e1c9c77f11a978d0c4` | postgres, authenticated |
+  | `red_tilfoej_oplysning(bigint,text,date,date,text,text,text)` | `f477c713af75efc73c6c29219249bfe6` | postgres, authenticated |
+  | `red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)` | `2a008e493379fba52a6d7a4915651fe8` | postgres, authenticated |
+
+  `service_role`-retten på `red_ret_ocr_paastand` kommer ikke fra repo'et; blokken og fortrydelsen bevarer den via
+  CREATE OR REPLACE. **Gentag målingen lige før DDL'en** (efter prøven, se MCP-vejen). Enhver forskel fra tabellen, eller
+  mellem målingen før og efter prøven, betyder: stop.
+- **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
+- **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
+  transaktionen. Kør enheden alene bagefter: den skal være rød igen (prøven er rullet tilbage). Øvet lokalt på en
+  e1f642ce-base: OK-linjen inde i transaktionen, rød igen efter `ROLLBACK`.
+- **Måling før:** `public_person_facts` som anon, `EXPLAIN ANALYZE`, 3 gentagelser (som #546), for fx 50 personer og for
+  alle synlige personer. Gem log under `~/.private/…`.
+- **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken).
+  Prod-skrivning køres af projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
+- **Efter:** `NOTIFY pgrst, 'reload schema'` (returtypen på en anon-RPC er ændret, så PostgREST skal genindlæse
+  skemacachen); enheden igen (uden rollback) med OK-linjen; `get_advisors` (security og performance) uden nye fund
+  (blokken opretter ingen tabeller).
+- **Vej via Supabase-MCP (projektejeren har godkendt):** læsning går gennem den read-only `supabase`-server
+  (`execute_sql`, `list_migrations`, `get_advisors`), skrivning gennem `supabase-write` (ber om tilladelse pr. kald).
+  `execute_sql` er read-only og kan derfor ikke køre prøven eller DDL'en. Rækkefølge:
+  1. `git fetch` og tjek for parallelle DB-ændringer i `origin/main` (diff af `db-migrations.sql`, `schema.sql`,
+     `db-rls.sql`) og for nye ændringssæt i prod siden §69. Mål blokkens sha256 (se ovenfor).
+  2. Forhåndstjek: md5/ACL-forespørgslen (tabellen ovenfor) og verify-enheden `kildevaelger-389` alene. Enheden SKAL
+     være rød (`… red_upsert_fakta(…) mangler`). Enheden kan læses via `execute_sql` (den kun læser kataloget og
+     kaster).
+  3. Backup: `pg_dump -Fc` fra projektejerens shell eller sessionens shell til `~/.private/kildevaelger-389/`
+     (chmod 600; noter sha256 her). MCP kan ikke tage et dump. Er ingen shell tilgængelig, er Supabases egen daglige
+     backup eneste net; det er svagere (op til et døgn gammel, ikke dateret til kørslen), og projektejeren skal vide det,
+     før DDL'en køres.
+  4. Prøve via `supabase-write` `apply_migration` (fx navn `kildevaelger_389_proeve`): blokken ordret, derefter
+     verify-enheden, derefter `RAISE EXCEPTION 'KILDEVAELGER_PROEVE_OK'` (fx `DO $$ BEGIN RAISE EXCEPTION
+     'KILDEVAELGER_PROEVE_OK'; END $$;`). Forventet udfald er netop den fejl; intet commit'es. Enhedens OK-linje
+     (NOTICE) ses ikke nødvendigvis gennem MCP; at sentinelen nås betyder, at enheden ikke kastede før den.
+  5. Efter prøven: `list_migrations` (ingen ny post) og md5/ACL-forespørgslen skal være uændrede i forhold til
+     forhåndstjekket; det beviser, at intet blev efterladt. Forskel = stop.
+  6. DDL: `supabase-write` `apply_migration` (navn `kildevaelger_389`) med blokken alene, byte-identisk med sha256'en.
+  7. `NOTIFY pgrst, 'reload schema'` (kan køres som `apply_migration` med kun den sætning).
+  8. Verify-enheden alene skal være grøn. `execute_sql` er read-only, men enheden kun læser kataloget, så den kan køres
+     dér; virker det ikke, køres den som `apply_migration`-DO-blok (som ikke ændrer noget). OK-linjen er en NOTICE, så
+     intet kast = grøn.
+  9. md5/ACL-forespørgslen igen: de ni funktioner skal have nye md5-værdier, og kun `authenticated` (plus
+     `postgres`, og `service_role` på `red_ret_ocr_paastand`) må have EXECUTE på writerne, anon+authenticated på
+     `public_person_facts`.
+  10. `get_advisors` security og performance: ingen nye fund ud over det tilsigtede (nye `private`-hjælpere uden
+      klient-EXECUTE giver ingen). Samme efter en eventuel fortrydelse.
+  11. Anon-måling af `public_person_facts` (se Måling efter) og stikprøve, at ingen levende lækkes.
+- **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
+- **Fortrydelse:** `docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, sha256
+  `b30cafb60454fa766d7cfc6f3d836fb72e4c16070283b2999bee26e97f9a0ff5` (1.043 linjer; mål igen med `shasum -a 256`).
+  Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> e1f642ce` (CI, writer-jobbet, efter opgraderingstesten).
+  - **Hvad den gør:** dropper de fire nye writer-signaturer og `public_person_facts(bigint[])` (returtypen er ændret),
+    genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra e1f642ce,
+    lægger de gamle kroppe på `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og `red_ret_paastand`
+    (CREATE OR REPLACE, så prods egne rettigheder bevares — fx `service_role`'s EXECUTE på `red_ret_ocr_paastand`)
+    og dropper til sidst hjælperne. Kroppene er trukket med `pg_get_functiondef` fra en base bygget som prod.
+  - **Testen viser:** kataloget efter blok + fortryd er lig kataloget før blokken (`check-catalog-parity.sh`, ingen
+    undtagelser; prods `service_role`-ret på `red_ret_ocr_paastand` efterlignes og bevares); verify-enheden er rød igen
+    med `… public.red_upsert_fakta(…,bigint,text,boolean) mangler`; gamle kald virker (`GAMLE_KALD_OK: 7`); den gamle
+    læser og en gammel writer håndterer en »min vurdering« skrevet efter blokken; blok → fortryd → blok giver samme
+    katalog som første blok.
+  - **Anden kørsel fejler rent:** en vagt øverst kaster `KILDEVAELGER_FORTRYD_IKKE_DEPLOYET` (SQLSTATE 55000), når
+    blokken ikke (helt) er i basen; transaktionen rulles tilbage, og kataloget er uændret (afprøvet).
+  - **Data efter blokken bliver stående** (citationer med `source_id`, `side` og `kvalitet`; redaktørens påstande med
+    `uforanderlig = false`). De gamle funktioner ignorerer `kvalitet` og mangler reglen `uforanderlig IS NOT FALSE`:
+    efter fortrydelsen læses en redaktørbundet »min vurdering« som bogens ord, og en redaktørpåstand kan igen vælges og
+    rettes som importens i OCR-arket, OCR-rettelserne og `red_ret_paastand`.
+  - **Web:** den nye web kalder de nye signaturer. Fortryd derfor kun før web-PR'en er merget, eller sammen med en
+    tilbagerulning af web på Vercel; ellers fejler Redaktions gem.
+  - **Kørsel (kun på projektejerens ja):** backup-dump først. Filen har ingen BEGIN/COMMIT og skal køre i én
+    transaktion: `psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, eller via
+    Supabase-MCP (`supabase-write`) som `apply_migration` med filens indhold. Ikke `execute_sql`, der kører i en
+    read-only transaktion. **Atomicitet:** at et fejlet `apply_migration` ruller alt tilbage, er set, ikke
+    dokumenteret: rollback-sentinel-prøverne i prod ved §64 og §68, og `docs/changelog.md`, entry »Mediehåndtering fase
+    1+2 + levende feed fase 2-3 + K2 selektiv publicering — LIVE i prod (2026-07-20)«, sidste afsnit (MCP-forbindelsen
+    faldt midt i et `apply_migration`; hele kaldet rullede tilbage). `apply_migration` er lukket kildekode, så en
+    ikke-atomisk worst case kan ikke udelukkes; værnet er `list_migrations` + md5/ACL før og efter prøven.
+  - **Prøve først (rulles tilbage), ad samme vej:** filens indhold efterfulgt af sentinel-blokken nedenfor i ÉT
+    `apply_migration` (eller `psql -1`). Den skal fejle med `KILDEVAELGER_FORTRYD_PROEVE_OK`; alt rulles tilbage, og
+    verify-enheden alene er bagefter stadig grøn. Samme værn som ved blokkens prøve: `list_migrations` og md5/ACL
+    (tabellen under Forhåndstjek) uændrede før og efter prøven; efter en rigtig fortrydelse også `get_advisors`. Testen skærer blokken ud herfra og kører præcis den form:
+    ```sql
+DO $proeve_389$
+BEGIN
+  IF to_regprocedure('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_edit_oplysning(bigint,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)') IS NOT NULL
+     OR to_regprocedure('private.red_kildecitation(bigint,text,boolean,text)') IS NOT NULL
+     OR (SELECT p.proargnames[array_upper(p.proargnames,1)] FROM pg_proc p
+          WHERE p.oid = to_regprocedure('public.public_person_facts(bigint[])')) IS DISTINCT FROM 'citation_label' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_FORTRYD_PROEVE_FEJL: fortrydelsen gav ikke de gamle funktioner';
+  END IF;
+  RAISE EXCEPTION 'KILDEVAELGER_FORTRYD_PROEVE_OK: de gamle funktioner er tilbage (rulles tilbage)';
+END $proeve_389$;
+    ```
+  - **Efter:** `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
+  - **Sammenligning med prod:** fortrydelsens ACL og kroppe sammenlignes med tabellen under Forhåndstjek (målt før
+    blokken); samme forespørgsel på en e1f642ce-base. Kendt forskel: prod giver `service_role` EXECUTE på
+    `red_ret_ocr_paastand`; den bevares af blok og fortryd.
+  - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
+    fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
+
 ## 69. Henvisnings- og fejlposter markeres som data (#541) — LIVE i prod (2026-12-01)
 
 **Grundlag:** PR #563, beslutning `docs/decisions.md` 2026-12-01 (#541 rest), spec
