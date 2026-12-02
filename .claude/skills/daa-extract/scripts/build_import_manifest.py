@@ -50,9 +50,12 @@ Gangen i ``build_manifest``:
    ``element_id`` er klassens præfiks + nøglens record_key (præfikserne kræves af
    validate_reimport_authorization_payload). ``element_key`` er
    ``afgoerelse_noegle_tekst(art, noegle)``: kun pakkens stabile nøglefelter,
-   aldrig navne, datoer eller bogtekst (planens M4); Task 12's ``set_element``
-   bruger den. Runneren fjerner kun element_id og dependency_class, så
-   element_key følger med i payloaden og i den autoriserede payload.
+   aldrig navne, datoer eller bogtekst (planens M4); runnerens ``set_element``
+   sætter den som elementmærke før writerkaldet. Runneren fjerner alle tre
+   runnerfelter (element_id, dependency_class og element_key;
+   ``reimport_runner_felter`` / ``reimport_operation_payload`` i
+   apply_reimport_helpers.R), så hverken writerens payload eller den
+   autoriserede payload indeholder element_key.
 7. Rækkefølgen er deterministisk: klasserne i ``KLASSE_RAEKKEFOELGE``
    (source_evidence før person_create), inden for en klasse sorteret på
    ``element_key``.
@@ -66,8 +69,11 @@ Gangen i ``build_manifest``:
 Manifestets sha er ikke ens mellem kopi og prod. Den afhænger af
 placeringens uuid i person_create-payloaden (databasegenereret) og af
 ``import.id``. Writeren skriver sha'en i ``extraction_run.run_key`` og
-``input_sha256``; en sammenligning kopi→prod må derfor ikke regne med den
-(løses i Task 12).
+``input_sha256``; en sammenligning kopi→prod må derfor ikke regne med den.
+indholdshash.sql undtager de to kolonner (Ruling 28), og
+test-import-ende-til-ende.sh beviser samme TOTAL med forskellig manifest-sha.
+Runneren (apply_reimport_helpers.R) genberegner ``manifest_content_sha256`` for
+manifester med ``import`` med samme kanonisering og afviser ulighed.
 
 Placeringens uuid ligger uden for grundlaget. At placeringen er den samme i
 prod som på kopien, sikres kun, hvis den, der laver previewet, lægger en id-fri

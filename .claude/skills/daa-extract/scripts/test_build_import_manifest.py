@@ -191,12 +191,13 @@ def test_element_key_uden_navne():
 #
 # Udledt af hele writerkæden i schema.sql (Codex fund 2). Testen kontrollerer formen; at kontrakten er rigtig, bevises
 # af det faktiske writerkald i Task 12's ende-til-ende-test. Facit for formen: tests/sql/import-kontrol/syntetisk-import.sql.
-# Runneren (apply_reimport_helpers.R, execute_reimport) fjerner element_id og dependency_class; resten er payloaden.
+# Runneren (apply_reimport_helpers.R, reimport_operation_payload) fjerner de tre runnerfelter (OPERATION_NOEGLER); resten
+# er payloaden, både til writeren og i den autoriserede payload.
 
 OPERATION_NOEGLER = {
     "element_id",        # validate_reimport_manifest: entydig; validate_reimport_authorization_payload: præfiks pr. klasse
     "dependency_class",  # validate_reimport_manifest: lukket klasseliste
-    "element_key",       # ingen writer læser den; Task 12's set_element (planens M4). Sendes med i payloaden.
+    "element_key",       # ingen writer læser den; runnerens set_element (planens M4). Fjernes fra payloaden.
 }
 
 SOURCE_EVIDENCE_KONTRAKT = {
@@ -267,7 +268,8 @@ def _stier(obj, praefiks=""):
 
 
 def _payload(o):
-    return {k: v for k, v in o.items() if k not in ("element_id", "dependency_class")}
+    """Som runnerens reimport_operation_payload: operationen uden de tre runnerfelter."""
+    return {k: v for k, v in o.items() if k not in OPERATION_NOEGLER}
 
 
 def test_payload_kontrakt():
@@ -277,14 +279,14 @@ def test_payload_kontrakt():
     assert se and pc
     for o in se:
         p = _payload(o)
-        stier = _stier(p) - {"element_key"}
+        stier = _stier(p)
         assert SOURCE_EVIDENCE_KONTRAKT <= stier
         assert stier - SOURCE_EVIDENCE_KONTRAKT <= SOURCE_EVIDENCE_VALGFRI
         assert p["disposition"] == "retain_source_only"
         assert o["element_id"].startswith("source-evidence:")
     for o in pc:
         p = _payload(o)
-        stier = _stier(p) - {"element_key"}
+        stier = _stier(p)
         assert stier == PERSON_CREATE_KONTRAKT
         assert not (PERSON_CREATE_FORBUDT & set(p))
         assert o["element_id"].startswith("person-create:")
@@ -298,7 +300,8 @@ def test_payload_kontrakt():
         assert p["name"].strip()
     for o in se + pc:
         p = _payload(o)
-        assert set(o) - set(p) == {"element_id", "dependency_class"}
+        assert set(o) - set(p) == OPERATION_NOEGLER
+        assert "element_key" not in p
         assert p["source_record_key"].strip()
         assert p["verbatim_text"]
         assert HEX_RE.fullmatch(p["rendition_content_sha256"])

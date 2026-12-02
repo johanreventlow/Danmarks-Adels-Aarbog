@@ -63,6 +63,10 @@ Alle hash bruger kanonisk JSON: `sort_keys=True`, `separators=(",",":")`,
 - `Afspilning.gyldige` er pakkens afgørelser; `Afspilning.forældede` er nye kort med
   `noegle`, `art`, `profile_id`, `gammel_input_sha256`, `ny_input_sha256`
   (`None` hvis input mangler) samt profil-sha'erne.
+- **`runner_output` afspilles ikke og forældelsestjekkes ikke i L0.** `replay` ser kun
+  på `afgoerelser`; et `runner_output`-element med forældet `input_sha256` giver hverken
+  et kort eller en fejl. Feltet valideres kun for formen og indgår i `package_sha256`.
+  Adfærden afgøres i L1a, når runner-output første gang bruges.
 
 ## Test
 
