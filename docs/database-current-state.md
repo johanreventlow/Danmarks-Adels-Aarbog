@@ -529,6 +529,41 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 78. Ejerperioder som årstal (kortvisning spor 3) — blok `kort-spor3-perioder` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo) som
+§76: udtrækker blok og verify-enhed fra commit `e7b555ad` (gren `feat/kort-spor3-perioder`, PR #580), kræver blok-sha
+`01a38c9e6bad6147ff8192d0f52024b1d45cc4ef76c3e4521d0034b2e0d99e5f` (660 linjer) og enhed-sha `b98d2fe1…` før enhver
+forbindelse og præcis ét flag (`--backup` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig).
+Prøve og kørsel i ÉN session (`BEGIN;` + blok + verify-enhed + tal + `ROLLBACK;`/`COMMIT;`, derefter `NOTIFY pgrst,
+'reload schema'`). Spec `docs/superpowers/specs/2026-12-02-kort-spor3-perioder-design.md`; fortryd
+`docs/runbooks/2026-12-02-kort-spor3-perioder-fortryd.sql` (kun med `-1`).
+
+- **Hvad:** fem nye kolonner `relation.ejerperiode_start_min/_start_max/_end_min/_end_max/_type` — en afledt projektion
+  af `periode_raw` på ejerforhold (invariant 4), skrevet af triggeren `trg_relation_periode` og `skip_cols` for
+  `relation`. Læseren `private.laes_periode(text)`. `red_ret_ejerforhold` validerer med læseren. CHECK'erne
+  `relation_period_type_chk`, `relation_ejerperiode_type_chk`, `relation_ejerperiode_orden`. 7b L0:
+  `relation.ejerperiode_type` i `private.person_purge_undtagelser()`, de fem som `cache` i
+  `private.creation_import_projektion()`. `start_*/end_*/period_type` er uændrede (redaktionelle; #530 bruger
+  `period_type`). Ingen ny tabel, ingen nye grants.
+- **Forhåndstjek (MCP, læs):** md5(prosrc) `person_purge_undtagelser` `4a04003a…`, `creation_import_projektion`
+  `268693e2…`, `red_ret_ejerforhold` `b2dd62e7…` (= fd944934, blokkens `KORT_PERIODER_DRIFT`-vagt); `period_type` i
+  `change_event` for relation: 4.310 NULL / 27 floruit; ingen kolonner, trigger eller læser i forvejen.
+- **Backup:** `~/.private/kort-spor3-perioder/daa-prod-20261202T195748Z-foer-kort-spor3-perioder.dump` (pg_dump -Fc
+  --no-owner, 21 MB, mode 600, sha256 `0a61e4c24a4fd284ef2b284cbf932f04147196f1a2a52e8e6d959f2c00400cb6`).
+- **Generalprøve:** lokalt — `tests/sql/test-kort-perioder-upgrade.sh <db> fd944934` (`KORT_PERIODER_UPGRADE_OK`; fortryd
+  uden force med 0 divergenser, også et #530-formet sæt; fortryd-runbook → katalog = fd944934) og fuld db-verify på
+  frisk base, migrationssti og legacy-sti; CI grøn (run 46948582920).
+- **Prøve i prod:** `PROEVE_OK`, 2 s til `ROLLBACK`; enheden OK i transaktionen; tal 503 / 27 / skip = de fem. Efter
+  rollback: ingen kolonner, ingen trigger, skip `{}`, `red_ret_ejerforhold` uændret.
+- **DDL:** `DEPLOY_OK`, 3 s (`COMMIT` + `NOTIFY pgrst`); enheden OK; `UPDATE 795` (engangsberegning over ejerforhold).
+- **Efterkontrol (MCP, læs):** md5 `person_purge_undtagelser` `ce7453c5…`, `creation_import_projektion` `ee151c39…`,
+  `red_ret_ejerforhold` `ac31b0ac…` (= blokkens), ACL uændret; `laes_periode` kun `postgres` (INVOKER),
+  `relation_periode_laes` kun `postgres` (DEFINER); 503 af 795 ejerforhold læst (closed 125, floruit 110, open_end 29,
+  open_start 47, until_event 192), 32 med ulæst tekst, 0 andre relationer med `ejerperiode_*`, 27 `period_type`
+  floruit urørte. Security-advisors 275 → 275 (samme fund).
+- **Synligt:** intet før spor 4 (web/mobil læser ikke kolonnerne endnu).
+
 ## 77. Godser og børn hos den forkerte person eller i det forkerte ægteskab (#409) — dataceremoni — LIVE i prod (2026-12-02)
 
 **Kørt 2/12** efter 7b-vinduet (§76) fra projektejerens shell (`!`) med `tools/importfejl2-2026-12-02/importfejl2.zsh`
