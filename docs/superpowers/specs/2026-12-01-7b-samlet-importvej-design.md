@@ -102,7 +102,7 @@ en ny kørsel kan bygge videre.
   - to selvstændige `slaegt`;
   - VI, VII og VIII bevares som kilde 1's koder;
   - ny rendition r2 på kilde 1;
-  - ingen parallelle DB-spor under implementeringen;
+  - ingen parallelle DB-spor i 7b's ceremonivinduer (pkt. 9, justeret 2026-12-02, §6.5);
   - dump med ekstern `age`-kopi og generalprøve før hver prod-skrivning.
 - **Anon-fladen** (CLAUDE.md, »Robotter og misbrug«):
   - nye anon-grants skal begrundes i decisions;
@@ -732,8 +732,15 @@ kodeomfang, men med færre dataceremonier. Største overskridelsesrisiko:
 **DDL undervejs.** Hver leverances DDL går til prod med den sædvanlige ceremoni og generalprøve, før dens PR
 merges (memory: merge før prod-DDL lægger siden ned).
 
-**Andre sessioner.** Når L0 når sin første DDL-generalprøve, får de øvrige sessioner besked (decisions pkt. 9).
-Igangværende DB-arbejde (#541, #389/#566, #422's måling) skal være afsluttet forinden.
+**Andre sessioner: frysning kun i ceremonivinduer** (projektejeren 2026-12-02; justerer decisions 2026-12-01 pkt. 9).
+- **Frysningen gælder kun ceremonivinduerne:** fra 7b's generalprøve, til prod-ændringen er lagt og verificeret, ved
+  hver DDL-ceremoni (ca. 5-6) og ved L5's dataceremoni. Typisk 1-2 dage ad gangen.
+- **Mellem vinduerne** må andre sessioner lægge databaseændringer i prod, men de skal være i main, før 7b's næste
+  generalprøve starter. 7b fletter main ind og tjekker origin/main før push og før prod-DDL (memory: parallel
+  DB-ændring ugyldiggør generalprøve). Lander en ændring lige før en planlagt generalprøve, flyttes 7b's generalprøve.
+- **Varsling:** hovedsessionen giver de øvrige sessioner besked før hvert vindue, første gang ved L0's første
+  DDL-generalprøve.
+- Igangværende DB-arbejde (#389/#566, #422's måling) bør i prod før L0's første vindue. Det er ikke et krav.
 
 **Data på kopien.** Hver leverance køres på en ny restore af prods seneste dump. Kortene afgøres der.
 - Kort og afgørelsesfiler med bogens tekst lægges i den gitignorerede arbejdsmappe (`work_2018_saerudgave/`), ikke i
