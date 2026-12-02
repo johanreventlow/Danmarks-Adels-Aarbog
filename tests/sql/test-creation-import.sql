@@ -1,10 +1,11 @@
 -- tests/sql/test-creation-import.sql — SQL-testene for 7b L0 (import-enhed og skriveliste), grupperet pr. task.
--- Kør én gruppe ad gangen på en frisk base (bootstrap + schema.sql + db-rls.sql, samt reimport-writer-v2-bootstrap.sql,
--- fordi red_begin_reimport kræver kontrakt v2):
+-- Kør én gruppe ad gangen på en frisk eller migreret base (bootstrap + schema.sql + db-rls.sql, eventuelt med
+-- migrationerne):
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
--- Grupper: enhed (Task 1), katalog (Task 2), fangst (Task 3), finalize (Task 4). Senere tasks tilføjer syntetisk.
--- Gruppen katalog kræver ikke kontrakt v2 og kan køres på enhver frisk eller migreret base; enhed, fangst og finalize
--- kræver v2.
+-- Grupper: enhed (Task 1), katalog (Task 2), fangst (Task 3), finalize (Task 4), syntetisk (Task 5).
+-- Gruppen katalog kræver ikke kontrakt v2. enhed, fangst, finalize og syntetisk kræver v2 (red_begin_reimport) og
+-- indlæser derfor selv reimport-writer-v2-bootstrap.sql i deres transaktion (no-op på en base, der allerede er v2), så
+-- de også kan køre på CI's baser uden v2 (Task 5).
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base.
 \set ON_ERROR_STOP on
@@ -14,9 +15,9 @@
   \echo 'CREATION_IMPORT_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('enhed','katalog','fangst','finalize') AS gruppe_kendt,
+SELECT :'gruppe' IN ('enhed','katalog','fangst','finalize','syntetisk') AS gruppe_kendt,
        :'gruppe'='enhed' AS g_enhed, :'gruppe'='katalog' AS g_katalog, :'gruppe'='fangst' AS g_fangst,
-       :'gruppe'='finalize' AS g_finalize \gset
+       :'gruppe'='finalize' AS g_finalize, :'gruppe'='syntetisk' AS g_syntetisk \gset
 \if :gruppe_kendt
 \else
   \echo 'CREATION_IMPORT_TEST_FEJL: ukendt gruppe'
@@ -28,6 +29,7 @@ SELECT :'gruppe' IN ('enhed','katalog','fangst','finalize') AS gruppe_kendt,
 -- =====================================================================================================================
 \if :g_enhed
 BEGIN;
+\ir reimport-writer-v2-bootstrap.sql
 \ir fixtures/kalder-matrix.sql
 SELECT pg_temp.km_kaldere();
 
@@ -543,6 +545,7 @@ END $t$;
 BEGIN;
 -- Første sætning rører skrivelisten (RED før Task 3: tabellen findes ikke).
 SELECT count(*) AS skriveliste_start FROM private.creation_import_write \gset
+\ir reimport-writer-v2-bootstrap.sql
 \ir fixtures/kalder-matrix.sql
 SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
 SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
@@ -1123,6 +1126,7 @@ ROLLBACK;
 BEGIN;
 -- Første sætning kræver finalize (RED før Task 4: funktionen findes ikke).
 SELECT 'public.red_finalize_import_batch(uuid)'::regprocedure IS NOT NULL AS finalize_findes \gset
+\ir reimport-writer-v2-bootstrap.sql
 \ir fixtures/kalder-matrix.sql
 SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
 SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
@@ -1557,5 +1561,443 @@ BEGIN
   PERFORM pg_temp.nulstil();
 END $t$;
 \echo OK finalize_anden_indstilling_afvist
+ROLLBACK;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe syntetisk (Task 5): en syntetisk import med de RIGTIGE writere gennem red_begin_import_batch → writer →
+-- red_finalize_import_batch. Beviset for, at skrivelisten fanger de eksisterende writeres sideeffekter, og at katalogets
+-- klasser og projektioner holder mod dem. Tre batches under én import:
+--   1. kilde:     to source_evidence-elementer (red_apply_reimport_source_evidence);
+--   2. personer:  to person_create-elementer (red_apply_reimport_person_create) i samme transaktion; det ene narrativ
+--                 har et gyldigt narrativlink, så text_mention-triggeren prøves (Codex fund 10). Mellem kaldene
+--                 nulstilles app.change_set_id, præcis som gatewayen (apply_reimport_helpers.R, gren person_create;
+--                 Codex fund 3);
+--   3. identitet: ét særskilt kald af private.decide_source_persona_identity på en af importens egne personas, så
+--                 identitetens upsert-gren (UPDATE) prøves (Codex fund 12; Ruling 14).
+-- Gruppen indlæser selv reimport-writer-v2-bootstrap.sql i sin transaktion (no-op, hvis basen allerede er v2), så den
+-- kan køre på den base, test-reimport-writer.sql bruger. Gruppens fixture (kilde, profil, slægt, accepterede
+-- record-placements og en fremmed linkmålsperson) skrives uden indstilling og er derfor ikke importens. Alt er opdigtet
+-- og rulles tilbage. Writerne kaldes som ejer med redaktørens uid (som de øvrige grupper); app.creation_import_element
+-- sættes pr. element, som en gateway ville gøre.
+-- =====================================================================================================================
+\if :g_syntetisk
+BEGIN;
+SELECT 'public.red_finalize_import_batch(uuid)'::regprocedure IS NOT NULL AS finalize_findes \gset
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
+DO $t$
+BEGIN
+  IF public.narrative_record_contract_version()<>2 THEN
+    RAISE EXCEPTION 'TEST_FAILED: gruppe syntetisk fik ikke kontrakt v2 af reimport-writer-v2-bootstrap.sql';
+  END IF;
+END $t$;
+
+CREATE FUNCTION pg_temp.forvent(p_navn text,p_faktisk text,p_forventet text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_faktisk IS DISTINCT FROM p_forventet THEN
+    RAISE EXCEPTION 'TEST_FAILED: % — fik %, forventede %',p_navn,p_faktisk,p_forventet;
+  END IF;
+END $$;
+CREATE FUNCTION pg_temp.cfg(n text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('run_key_prefix','l0s-'||n||':','schema_version','fixture-v1','extractor_version','fixture-v1',
+    'rendition_key','l0s-'||n,'rendition_kind','ocr_text','rendition_metadata','{}'::jsonb,
+    'observation_extraction_method','fixture','citation_label_template','L0S side {page_from}')
+$$;
+CREATE FUNCTION pg_temp.sha(p text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT profile_sha256 FROM private.reimport_writer_profile WHERE profile_id=p
+$$;
+CREATE FUNCTION pg_temp.hex(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT encode(sha256(convert_to(p,'UTF8')),'hex')
+$$;
+CREATE FUNCTION pg_temp.nulstil() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+END $$;
+-- Autorisation og batch under importen. Manifest og preview afledes af p_navn. Autorisationen skrives uden indstilling.
+CREATE FUNCTION pg_temp.ny_batch(p_navn text,p_counts jsonb,p_elements jsonb) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_auth uuid;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_auth:=public.red_authorize_reimport(pg_temp.hex('m:'||p_navn),pg_temp.hex('p:'||p_navn),
+    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    -990031,'l0s-profil-a',pg_temp.sha('l0s-profil-a'),p_counts,p_elements,gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  RETURN public.red_begin_import_batch(current_setting('l0s.import')::uuid,v_auth,pg_temp.hex('m:'||p_navn),
+                                       pg_temp.hex('p:'||p_navn));
+END $$;
+-- Kører en writer-sætning; en IMPORT_TABEL_*-fejl (en writer rørte en uklassificeret eller forbudt tabel) bliver til
+-- TEST_FAILED writere_kun_klassificerede med tabellen fra DETAIL. Andre fejl går uændret videre.
+CREATE FUNCTION pg_temp.writer(p_element text,p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_res text; v_detail text;
+BEGIN
+  PERFORM set_config('app.creation_import_element',p_element,true);
+  BEGIN
+    EXECUTE p_sql INTO v_res;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'IMPORT_TABEL_%' THEN
+      GET STACKED DIAGNOSTICS v_detail=PG_EXCEPTION_DETAIL;
+      RAISE EXCEPTION 'TEST_FAILED: writere_kun_klassificerede — % på % (element %)',SQLERRM,v_detail,p_element;
+    END IF;
+    RAISE;
+  END;
+  RETURN v_res;
+END $$;
+
+-- Fixture uden indstilling: kilde, profil, slægt og stamtavleskema; for hver af de to personposter en record med en
+-- accepteret record-placement (person_create kræver præcis én; mønster fra fixtures/person-purge-reimport.sql); og en
+-- fremmed person, som det ene narrativ linker til.
+INSERT INTO public.source(id,titel,udgave,slags) VALUES (-990031,'testslaegt-s udgave 1','fixture','DAA-udgave');
+INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+SELECT -990031,'l0s-profil-a','fixture-v1',private.reimport_canonical_json_sha256(pg_temp.cfg('l0s-profil-a')),
+       pg_temp.cfg('l0s-profil-a');
+DO $t$
+DECLARE v_key text; v_run uuid; v_rendition uuid; v_record uuid; v_occurrence uuid; v_observation uuid; v_placement uuid;
+  v_link bigint;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  INSERT INTO public.slaegt(id,navn,sorteringsnavn,slug) VALUES(-990031,'testslaegt-s','testslaegt-s','testslaegt-s');
+  INSERT INTO public.lineage_scheme(id,slaegt_id,source_id,kind,label) VALUES(-990031,-990031,-990031,'stamtavle','testslaegt-s');
+  INSERT INTO public.lineage_scheme_entry(id,scheme_id,slaegt_id,code,label,sort_order)
+  VALUES(-990031,-990031,-990031,'A','testslaegt-s',1);
+  FOREACH v_key IN ARRAY ARRAY['testslaegt-s-p1','testslaegt-s-p2'] LOOP
+    INSERT INTO private.extraction_run(source_id,run_key,schema_version,extractor_version,profile_version,input_sha256,manifest)
+    VALUES(-990031,'l0s-placering-'||v_key,'fixture','fixture','fixture',repeat('d',64),'{}') RETURNING id INTO v_run;
+    INSERT INTO private.source_rendition(source_id,rendition_key,rendition_kind,content_sha256,metadata)
+    VALUES(-990031,'l0s-placering-'||v_key,'ocr_text',repeat('d',64),'{}') RETURNING id INTO v_rendition;
+    INSERT INTO private.source_record(source_id,record_key,record_kind,created_run_id)
+    VALUES(-990031,v_key,'person',v_run) RETURNING id INTO v_record;
+    INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,
+      verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
+    VALUES(v_rendition,'l0s-placering-'||v_key,1,1,0,15,v_key,repeat('d',64),repeat('e',64),v_run) RETURNING id INTO v_occurrence;
+    INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,
+      decided_by_name)
+    VALUES(v_occurrence,v_record,'accepted',jsonb_build_object('fixture','l0s'),1,'11000000-0000-0000-0000-00000000ca03','l0s fixture');
+    INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,
+      quality_status,extraction_method,extraction_run_id)
+    VALUES(v_occurrence,'header',1,1,0,15,v_key,'clear','fixture',v_run) RETURNING id INTO v_observation;
+    v_placement:=private.propose_source_record_placement(v_record,-990031,v_observation,jsonb_build_object('fixture','l0s'),
+                                                         'l0s fixture');
+    PERFORM public.red_decide_source_record_placement(v_placement,1,'accepted',jsonb_build_object('fixture','l0s'));
+    PERFORM set_config('l0s.placering_'||replace(v_key,'-','_'),v_placement::text,true);
+  END LOOP;
+  INSERT INTO public.person(staged) VALUES(false) RETURNING id INTO v_link;
+  PERFORM set_config('l0s.link',v_link::text,true);
+  PERFORM set_config('l0s.import',public.red_create_import('testslaegt-s-import',-990031,
+    jsonb_build_array(jsonb_build_object('profile_id','l0s-profil-a','profile_sha256',pg_temp.sha('l0s-profil-a'))))::text,true);
+  -- Fixturen er ikke importens: intet er logget endnu.
+  PERFORM pg_temp.forvent('fixture (ingen listerækker)',
+    (SELECT count(*) FROM private.creation_import_write WHERE import_id=current_setting('l0s.import')::uuid)::text,'0');
+END $t$;
+
+-- Batch 1 (kilde): to source_evidence-elementer.
+DO $t$
+DECLARE v_b uuid; v_el jsonb; v_key text; v_res jsonb;
+BEGIN
+  SELECT jsonb_object_agg('source-evidence:'||k,jsonb_build_object('disposition','retain_source_only','source_record_key',k,
+           'source_span',jsonb_build_object('char_from',0,'char_to',20),'page_evidence',jsonb_build_object('page_from',p,'page_to',p),
+           'verbatim_text','testslaegt-s kildepost '||p,'rendition_content_sha256',repeat('5',64)))
+    INTO v_el FROM (VALUES ('testslaegt-s-k1',1),('testslaegt-s-k2',2)) v(k,p);
+  v_b:=pg_temp.ny_batch('s-kilde','{"person_creates":0,"source_evidence":2}'::jsonb,v_el);
+  PERFORM set_config('l0s.b1',v_b::text,true);
+  FOR v_key IN SELECT key FROM jsonb_object_keys(v_el) key ORDER BY key LOOP
+    PERFORM pg_temp.writer(v_key,format('SELECT public.red_apply_reimport_source_evidence(%L,%L,%L::jsonb)::text',
+                                        v_b,v_key,v_el->v_key));
+  END LOOP;
+  v_res:=public.red_finalize_import_batch(v_b);
+  PERFORM set_config('l0s.res1',v_res::text,true);
+END $t$;
+
+-- Batch 2 (personer): to person_create-elementer i samme transaktion. Person 1's narrativ linker til den fremmede
+-- person ([[person:<id>|…]], parse_mentions' grammatik).
+DO $t$
+DECLARE v_b uuid; v_el jsonb:='{}'::jsonb; v_key text; v_n integer; v_payload jsonb; v_p bigint; v_res jsonb; v_tekst text;
+BEGIN
+  FOR v_n IN 1..2 LOOP
+    v_key:='testslaegt-s-p'||v_n;
+    v_tekst:=CASE v_n WHEN 1 THEN format('testslaegt-s person 1 er nævnt sammen med [[person:%s|en testperson]].',
+                                         current_setting('l0s.link'))
+                      ELSE 'testslaegt-s person 2 uden link.' END;
+    v_payload:=jsonb_build_object('source_record_key',v_key,'source_id',-990031,
+      'source_span',jsonb_build_object('char_from',0,'char_to',15),'page_evidence',jsonb_build_object('page_from',1,'page_to',1),
+      'verbatim_text',v_key,'rendition_content_sha256',repeat('5',64),
+      'source_persona_id',gen_random_uuid(),'persona_key','l0s:'||v_key,
+      'source_record_placement_id',current_setting('l0s.placering_'||replace(v_key,'-','_'))::uuid,'placement_role','principal_member',
+      'placement_basis_sha256',repeat('2',64),'placement_review_sha256',repeat('3',64),'placement_decision_sha256',repeat('4',64),
+      'name','testperson s'||v_n,'narrative',jsonb_build_object('text',v_tekst));
+    v_el:=v_el||jsonb_build_object('person-create:'||v_key,v_payload);
+    PERFORM set_config('l0s.persona'||v_n,v_payload->>'source_persona_id',true);
+  END LOOP;
+  v_b:=pg_temp.ny_batch('s-personer','{"person_creates":2,"source_evidence":0}'::jsonb,v_el);
+  PERFORM set_config('l0s.b2',v_b::text,true);
+  FOR v_n IN 1..2 LOOP
+    v_key:='person-create:testslaegt-s-p'||v_n;
+    v_p:=pg_temp.writer(v_key,format('SELECT public.red_apply_reimport_person_create(%L,%L,%L::jsonb)::text',
+                                     v_b,v_key,v_el->v_key))::bigint;
+    PERFORM set_config('l0s.person'||v_n,v_p::text,true);
+    -- Som gatewayen efter person_create (Codex fund 3).
+    PERFORM set_config('app.change_set_id','',true);
+  END LOOP;
+  v_res:=public.red_finalize_import_batch(v_b);
+  PERFORM set_config('l0s.res2',v_res::text,true);
+END $t$;
+
+-- Batch 3 (identitet): et særskilt menneskeligt afgørelseskald på person 1's persona (version 1 → 2, samme person).
+DO $t$
+DECLARE v_b uuid; v_res jsonb;
+BEGIN
+  -- Batch 2's seneste listerække for identitetsnøglen og dens efterbillede, før batch 3 (Ruling 14).
+  PERFORM set_config('l0s.sha_b2',(SELECT w.after_sha256 FROM private.creation_import_write w
+     WHERE w.batch_id=current_setting('l0s.b2')::uuid AND w.tabel='private.source_persona_identity'
+       AND w.pk=jsonb_build_object('source_persona_id',current_setting('l0s.persona1')) ORDER BY w.seq DESC LIMIT 1),true);
+  v_b:=pg_temp.ny_batch('s-identitet','{"person_creates":0,"source_evidence":0}'::jsonb,'{}'::jsonb);
+  PERFORM set_config('l0s.b3',v_b::text,true);
+  PERFORM pg_temp.writer('identitet:testslaegt-s-p1',format(
+    $q$SELECT private.decide_source_persona_identity(%L,%s,1,'accepted','{"basis":"human_sheet","note":"l0s"}'::jsonb,'human')::text$q$,
+    current_setting('l0s.persona1'),current_setting('l0s.person1')));
+  v_res:=public.red_finalize_import_batch(v_b);
+  PERFORM set_config('l0s.res3',v_res::text,true);
+END $t$;
+
+-- writere_kun_klassificerede: ingen writer rørte en uklassificeret eller forbudt tabel (pg_temp.writer ovenfor), alle
+-- tre batches er finaliseret (regel 1-3 bestået i hver finalize), og hver listerække står på en tabel med en klasse
+-- uden for aldrig. Kontrollen køres igen på de finaliserede batches som ekstra bevis.
+DO $t$
+DECLARE v_n integer; v_b uuid;
+BEGIN
+  FOR v_n IN 1..3 LOOP
+    PERFORM pg_temp.forvent('writere_kun_klassificerede (batch '||v_n||' finaliseret)',
+      current_setting('l0s.res'||v_n)::jsonb->>'status','finalized');
+    v_b:=current_setting('l0s.b'||v_n)::uuid;
+    PERFORM private.creation_import_kontroller(v_b);
+  END LOOP;
+  PERFORM pg_temp.forvent('writere_kun_klassificerede (kun klassificerede tabeller)',
+    (SELECT string_agg(DISTINCT w.tabel,',') FROM private.creation_import_write w
+      LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=w.tabel
+     WHERE w.import_id=current_setting('l0s.import')::uuid AND (k.klasse IS NULL OR k.klasse='aldrig')),NULL);
+  PERFORM pg_temp.forvent('writere_kun_klassificerede (importstatus)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('l0s.import')::uuid),'delvist skrevet');
+END $t$;
+\echo OK writere_kun_klassificerede
+
+-- kvittering_midlertidig: insert_person_with_receipt indsætter kvitteringen, og decide_source_persona_identity
+-- (oprindelse person_create) sletter den igen i samme transaktion. Pr. nøgle præcis én INSERT og én DELETE, klasse
+-- midlertidig og egen; efterbilledet er NULL (rækken er væk), og tabellen har ingen af nøglerne.
+DO $t$
+DECLARE v_b uuid:=current_setting('l0s.b2')::uuid;
+BEGIN
+  PERFORM pg_temp.forvent('kvittering_midlertidig (nøgler × INSERT+DELETE)',
+    (SELECT string_agg(x.ops,';' ORDER BY x.ops) FROM (
+       SELECT string_agg(w.op||'/'||w.klasse||'/'||w.egen,',' ORDER BY w.seq) AS ops
+         FROM private.creation_import_write w
+        WHERE w.batch_id=v_b AND w.tabel='private.person_create_receipt' GROUP BY w.pk) x),
+    'INSERT/midlertidig/true,DELETE/midlertidig/true;INSERT/midlertidig/true,DELETE/midlertidig/true');
+  PERFORM pg_temp.forvent('kvittering_midlertidig (personerne)',
+    (SELECT string_agg(DISTINCT (w.pk->>'person_id'),',' ORDER BY (w.pk->>'person_id')) FROM private.creation_import_write w
+      WHERE w.batch_id=v_b AND w.tabel='private.person_create_receipt'),
+    (SELECT string_agg(p,',' ORDER BY p) FROM unnest(ARRAY[current_setting('l0s.person1'),current_setting('l0s.person2')]) p));
+  PERFORM pg_temp.forvent('kvittering_midlertidig (efterbillede NULL)',
+    (SELECT count(*) FROM private.creation_import_write w
+      WHERE w.batch_id=v_b AND w.tabel='private.person_create_receipt' AND w.after_sha256 IS NOT NULL)::text,'0');
+  PERFORM pg_temp.forvent('kvittering_midlertidig (rækkerne er væk)',
+    (SELECT count(*) FROM private.creation_import_write w
+      WHERE w.batch_id=v_b AND w.tabel='private.person_create_receipt'
+        AND private.creation_import_after_sha(w.tabel,w.pk) IS NOT NULL)::text,'0');
+END $t$;
+\echo OK kvittering_midlertidig
+
+-- identitet_insert_ved_oprettelse: person_create's decide_source_persona_identity (version 0 → 1) indsætter
+-- identitetens current-række uden ON CONFLICT-grenen: to INSERT (klasse slettes) under hver sit element og ingen UPDATE
+-- i batch 2; hændelsesstrømmen får én INSERT pr. persona.
+DO $t$
+DECLARE v_b uuid:=current_setting('l0s.b2')::uuid;
+BEGIN
+  PERFORM pg_temp.forvent('identitet_insert_ved_oprettelse',
+    (SELECT string_agg(w.element_id||'='||w.op||'/'||w.klasse||'/'||(w.pk->>'source_persona_id'),';' ORDER BY w.seq)
+       FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.tabel='private.source_persona_identity'),
+    format('person-create:testslaegt-s-p1=INSERT/slettes/%s;person-create:testslaegt-s-p2=INSERT/slettes/%s',
+           current_setting('l0s.persona1'),current_setting('l0s.persona2')));
+  PERFORM pg_temp.forvent('identitet_insert_ved_oprettelse (hændelser)',
+    (SELECT count(*) FROM private.creation_import_write w
+      WHERE w.batch_id=v_b AND w.tabel='private.source_persona_identity_event' AND w.op='INSERT')::text,'2');
+END $t$;
+\echo OK identitet_insert_ved_oprettelse
+
+-- identitet_update_projektion (Codex fund 12; Ruling 14): det særskilte afgørelseskald i batch 3 udløser upserten.
+-- Listen har præcis én UPDATE på identiteten, klasse projektion, egen=true (importens INSERT står i batch 2), og
+-- kolonnerne ⊆ katalogets egen-projektion for tabellen; finalize bestod regel 1-3. Kontrakten på tværs af batches
+-- (Task 8): batch 2's seneste række for nøglen beholder sit efterbillede, og batch 3's seneste række får et nyt, som er
+-- creation_import_after_sha af den aktuelle række.
+DO $t$
+DECLARE v_b2 uuid:=current_setting('l0s.b2')::uuid; v_b3 uuid:=current_setting('l0s.b3')::uuid;
+  v_pk jsonb:=jsonb_build_object('source_persona_id',current_setting('l0s.persona1')); r record; v_sha_b2 text;
+BEGIN
+  PERFORM pg_temp.forvent('identitet_update_projektion (én række)',
+    (SELECT count(*) FROM private.creation_import_write w
+      WHERE w.batch_id=v_b3 AND w.tabel='private.source_persona_identity')::text,'1');
+  SELECT * INTO r FROM private.creation_import_write w WHERE w.batch_id=v_b3 AND w.tabel='private.source_persona_identity';
+  PERFORM pg_temp.forvent('identitet_update_projektion (op/klasse/egen/nøgle)',
+    format('%s/%s/%s/%s',r.op,r.klasse,r.egen::text,r.pk),format('UPDATE/projektion/true/%s',v_pk));
+  PERFORM pg_temp.forvent('identitet_update_projektion (kolonner ⊆ egen-projektion)',
+    (coalesce(cardinality(r.kolonner),0)>0 AND r.kolonner<@(SELECT array_agg(p.kolonne) FROM private.creation_import_projektion() p
+        WHERE p.tabel='private.source_persona_identity' AND p.art='egen'))::text,'true');
+  PERFORM pg_temp.forvent('identitet_update_projektion (versionen)',
+    (SELECT version FROM private.source_persona_identity WHERE source_persona_id=(v_pk->>'source_persona_id')::uuid)::text,'2');
+  v_sha_b2:=nullif(current_setting('l0s.sha_b2'),'');
+  PERFORM pg_temp.forvent('identitet_update_projektion (batch 2 havde et efterbillede)',(v_sha_b2 IS NOT NULL)::text,'true');
+  PERFORM pg_temp.forvent('identitet_update_projektion (batch 2 beholder sit efterbillede)',
+    (SELECT w.after_sha256 FROM private.creation_import_write w WHERE w.batch_id=v_b2 AND w.tabel='private.source_persona_identity'
+        AND w.pk=v_pk ORDER BY w.seq DESC LIMIT 1),v_sha_b2);
+  PERFORM pg_temp.forvent('identitet_update_projektion (batch 3 har det aktuelle efterbillede)',
+    r.after_sha256,private.creation_import_after_sha('private.source_persona_identity',v_pk));
+  PERFORM pg_temp.forvent('identitet_update_projektion (nyt efterbillede)',(r.after_sha256<>v_sha_b2)::text,'true');
+END $t$;
+\echo OK identitet_update_projektion
+
+-- to_personer_samme_transaktion: begge personer er skrevet (person, person_external_id, narrativ) i samme transaktion,
+-- og hver persons rækker står under sit eget change_set: præcis to sæt i batch 2, hvert med sin person som subjekt og
+-- under sit eget element, og hver change_event og narrative_publication_event under sæt N peger kun på person N's
+-- narrativ.
+DO $t$
+DECLARE v_b uuid:=current_setting('l0s.b2')::uuid; v_n integer; v_p bigint; v_cs bigint; v_narr bigint;
+BEGIN
+  PERFORM pg_temp.forvent('to_personer_samme_transaktion (to forskellige personer)',
+    (current_setting('l0s.person1')<>current_setting('l0s.person2'))::text,'true');
+  PERFORM pg_temp.forvent('to_personer_samme_transaktion (to sæt)',
+    (SELECT count(*) FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.tabel='change_set' AND w.op='INSERT')::text,'2');
+  FOR v_n IN 1..2 LOOP
+    v_p:=current_setting('l0s.person'||v_n)::bigint;
+    PERFORM pg_temp.forvent('to_personer_samme_transaktion (person '||v_n||' skrevet)',
+      (SELECT count(*) FROM public.person_external_id x JOIN public.person p ON p.id=x.person_id
+        WHERE x.person_id=v_p AND x.source_id=-990031 AND x.record_key='testslaegt-s-p'||v_n)::text,'1');
+    SELECT (w.pk->>'id')::bigint INTO v_cs FROM private.creation_import_write w
+     WHERE w.batch_id=v_b AND w.tabel='change_set' AND w.op='INSERT' AND w.element_id='person-create:testslaegt-s-p'||v_n;
+    SELECT id INTO v_narr FROM public.narrative WHERE subjekt_type='person' AND subjekt_id=v_p AND source_id=-990031;
+    PERFORM pg_temp.forvent('to_personer_samme_transaktion (sæt '||v_n||' har sin person som subjekt)',
+      (SELECT subjekt_type||':'||subjekt_id FROM public.change_set WHERE id=v_cs),'person:'||v_p);
+    PERFORM pg_temp.forvent('to_personer_samme_transaktion (sæt '||v_n||' har hændelser)',
+      (SELECT count(*)>0 FROM public.change_event WHERE change_set_id=v_cs)::text,'true');
+    PERFORM pg_temp.forvent('to_personer_samme_transaktion (sæt '||v_n||' rører kun sin persons narrativ)',
+      (SELECT count(*) FROM public.change_event e WHERE e.change_set_id=v_cs
+        AND NOT (e.tabel='narrative' AND (e.row_pk->>'id')::bigint=v_narr
+                 AND (coalesce(e.efter,e.foer)->>'subjekt_id')::bigint=v_p))::text,'0');
+    PERFORM pg_temp.forvent('to_personer_samme_transaktion (publiceringshændelser under sæt '||v_n||')',
+      (SELECT string_agg(DISTINCT ev.narrative_id::text,',') FROM private.narrative_publication_event ev
+        WHERE ev.change_set_id=v_cs),v_narr::text);
+  END LOOP;
+END $t$;
+\echo OK to_personer_samme_transaktion
+
+-- skriveliste_taelling: antal pr. (tabel, klasse) pr. batch, både som finalize returnerer det og talt i listen.
+-- Facit er skrevet efter første grønne kørsel og begrundet linje for linje ud fra writerne:
+--  Alle tre batches (rammen):
+--   private.reimport_authorization audit 1  red_begin_import_batch logger autorisationens forbrug (UPDATE status,
+--                                           consumed_at, som red_begin_reimport sætter).
+--   private.reimport_batch         audit 2  red_begin_import_batch logger batchens INSERT; red_finalize_import_batch
+--                                           logger red_finalize_reimport's UPDATE (status, finalized_at, observed_counts).
+--  Batch 1 (kilde; private.ensure_reimport_source_evidence pr. element, derefter reimport_event):
+--   private.extraction_run          skelet 1  run_key = profilens prefix||manifest: én pr. batch (element 2: ON CONFLICT).
+--   private.source_rendition        skelet 1  profilens rendition_key: én pr. kilde (element 2: ON CONFLICT).
+--   private.source_record           skelet 2  én pr. record_key (k1, k2).
+--   private.source_record_occurrence skelet 2 én pr. element (occurrence_key = element_id).
+--   private.source_record_anchor_event skelet 2 én accepteret ankerhændelse pr. forekomst.
+--   private.source_observation      skelet 2  én pr. forekomst.
+--   private.source_mention          skelet 2  én pr. observation.
+--   private.reimport_event          audit 2   red_apply_reimport_source_evidence: én hændelse pr. element.
+--  Batch 2 (personer; red_apply_reimport_person_create pr. element):
+--   private.extraction_run          skelet 1  ny manifest → ny kørsel (p2: ON CONFLICT). Ingen source_rendition: den
+--                                             findes fra batch 1 (samme rendition_content_sha256, ellers
+--                                             REIMPORT_WRITER_RENDITION_DRIFT). Ingen source_record: fixturen har dem
+--                                             (de accepterede record-placements kræver dem før oprettelsen).
+--   private.source_record_occurrence / _anchor_event / source_observation / source_mention skelet 2 hver:
+--                                             ensure_reimport_source_evidence pr. element, som i batch 1.
+--   person                          slettes 2 insert_person_with_receipt(true,NULL). Ingen UPDATE: personen får
+--                                             ingen navnefakta her, så regen_person_visning ændrer ingen cache.
+--   private.person_create_receipt   midlertidig 4 INSERT (insert_person_with_receipt) + DELETE (decide_source_persona_
+--                                             identity, oprindelse person_create) pr. person.
+--   person_external_id              slettes 2 én pr. person.
+--   private.source_persona          skelet 2  én pr. person.
+--   private.source_persona_mention  skelet 2  primary-mention pr. persona.
+--   private.source_persona_placement skelet 2 propose_source_persona_placement.
+--   private.source_persona_placement_decision skelet 4 propose (version 1, proposed) + red_decide_source_persona_
+--                                             placement (version 2, accepted) pr. persona.
+--   private.source_persona_identity_event slettes 2 decide_source_persona_identity: én hændelse pr. persona.
+--   private.source_persona_identity slettes 2 current-rækken (version 0 → 1, INSERT-grenen).
+--   change_set                      audit 2   mutate_person_narrative_record ('upsert', draft_created): begin_change_set
+--                                             pr. person (app.change_set_id nulstilles imellem).
+--   narrative                       slettes 2 draft_created: INSERT af narrativet.
+--   change_event                    audit 2   log_change fanger narrativets INSERT under sættet (personen er indsat
+--                                             før sættet og logges ikke).
+--   text_mention                    slettes 1 trg_mentions_narrative → _regen_mentions_for: p1's ene link; p2 har intet.
+--   private.narrative_record_publication slettes 2 bindingen (status draft) pr. narrativ.
+--   private.narrative_publication_event slettes 2 draft_created-hændelsen pr. binding.
+--   private.reimport_event          audit 2   person_create-hændelsen pr. element.
+--  Batch 3 (identitet; ét kald af private.decide_source_persona_identity, oprindelse human):
+--   private.source_persona_identity_event slettes 1 hændelsen for version 2.
+--   private.source_persona_identity projektion 1 ON CONFLICT DO UPDATE (version, evidence, decided_at, updated_at).
+DO $t$
+DECLARE v_n integer; v_facit jsonb;
+BEGIN
+  FOR v_n IN 1..3 LOOP
+    v_facit:=CASE v_n
+      WHEN 1 THEN '{"private.reimport_authorization": {"audit": 1}, "private.reimport_batch": {"audit": 2},
+                    "private.extraction_run": {"skelet": 1}, "private.source_rendition": {"skelet": 1},
+                    "private.source_record": {"skelet": 2}, "private.source_record_occurrence": {"skelet": 2},
+                    "private.source_record_anchor_event": {"skelet": 2}, "private.source_observation": {"skelet": 2},
+                    "private.source_mention": {"skelet": 2}, "private.reimport_event": {"audit": 2}}'
+      WHEN 2 THEN '{"private.reimport_authorization": {"audit": 1}, "private.reimport_batch": {"audit": 2},
+                    "private.extraction_run": {"skelet": 1}, "private.source_record_occurrence": {"skelet": 2},
+                    "private.source_record_anchor_event": {"skelet": 2}, "private.source_observation": {"skelet": 2},
+                    "private.source_mention": {"skelet": 2}, "person": {"slettes": 2},
+                    "private.person_create_receipt": {"midlertidig": 4}, "person_external_id": {"slettes": 2},
+                    "private.source_persona": {"skelet": 2}, "private.source_persona_mention": {"skelet": 2},
+                    "private.source_persona_placement": {"skelet": 2},
+                    "private.source_persona_placement_decision": {"skelet": 4},
+                    "private.source_persona_identity_event": {"slettes": 2},
+                    "private.source_persona_identity": {"slettes": 2}, "change_set": {"audit": 2},
+                    "narrative": {"slettes": 2}, "change_event": {"audit": 2}, "text_mention": {"slettes": 1},
+                    "private.narrative_record_publication": {"slettes": 2},
+                    "private.narrative_publication_event": {"slettes": 2}, "private.reimport_event": {"audit": 2}}'
+      ELSE '{"private.reimport_authorization": {"audit": 1}, "private.reimport_batch": {"audit": 2},
+             "private.source_persona_identity_event": {"slettes": 1},
+             "private.source_persona_identity": {"projektion": 1}}' END::jsonb;
+    PERFORM pg_temp.forvent('skriveliste_taelling (batch '||v_n||', finalize)',
+      (current_setting('l0s.res'||v_n)::jsonb->'skriveliste')::text,v_facit::text);
+    PERFORM pg_temp.forvent('skriveliste_taelling (batch '||v_n||', listen)',
+      (SELECT jsonb_object_agg(t.tabel,t.klasser) FROM (
+         SELECT x.tabel, jsonb_object_agg(x.klasse,x.n) AS klasser FROM (
+           SELECT w.tabel, w.klasse, count(*) AS n FROM private.creation_import_write w
+            WHERE w.batch_id=current_setting('l0s.b'||v_n)::uuid GROUP BY w.tabel, w.klasse) x GROUP BY x.tabel) t)::text,
+      v_facit::text);
+  END LOOP;
+  -- text_mention-rækken er p1-narrativets link til den fremmede person (Codex fund 10).
+  PERFORM pg_temp.forvent('skriveliste_taelling (narrativlinket)',
+    (SELECT w.pk->>'maal_type'||':'||(w.pk->>'maal_id') FROM private.creation_import_write w
+      WHERE w.batch_id=current_setting('l0s.b2')::uuid AND w.tabel='text_mention'),'person:'||current_setting('l0s.link'));
+END $t$;
+\echo OK skriveliste_taelling
+
+-- ingen_fremmed: 0 rækker med egen=false uden for audit og cache. Klassen tages fra tabelklasse() og cache-kolonnerne
+-- fra projektion() (en fanget UPDATE har altid rækkeklassen projektion); en DELETE i en afledt tabel er cache. De
+-- eneste fremmede rækker er de tre autorisationsforbrug (audit).
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('ingen_fremmed',
+    (SELECT count(*) FROM private.creation_import_write w
+       LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=w.tabel
+      WHERE w.import_id=current_setting('l0s.import')::uuid AND NOT w.egen AND k.klasse IS DISTINCT FROM 'audit'
+        AND NOT (w.op='UPDATE' AND coalesce(w.kolonner<@(SELECT array_agg(p.kolonne) FROM private.creation_import_projektion() p
+                                                          WHERE p.tabel=w.tabel AND p.art='cache'),false))
+        AND NOT (w.op='DELETE' AND private.creation_import_afledt_tabel(w.tabel)))::text,'0');
+  PERFORM pg_temp.forvent('ingen_fremmed (de fremmede rækker)',
+    (SELECT string_agg(w.tabel||'/'||w.op,',') FROM (SELECT DISTINCT tabel, op FROM private.creation_import_write
+      WHERE import_id=current_setting('l0s.import')::uuid AND NOT egen) w),'private.reimport_authorization/UPDATE');
+  PERFORM pg_temp.forvent('ingen_fremmed (antal)',
+    (SELECT count(*) FROM private.creation_import_write
+      WHERE import_id=current_setting('l0s.import')::uuid AND NOT egen)::text,'3');
+END $t$;
+\echo OK ingen_fremmed
 ROLLBACK;
 \endif

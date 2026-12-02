@@ -267,6 +267,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-rls.sql
+          # 7b L0: import-enhed og skriveliste (grupperne indlæser selv v2-bootstrap og ruller tilbage).
+          psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-family-id-identity.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-evidence-promotion.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-predicate.sql
@@ -292,6 +297,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-rls.sql
+          # 7b L0: import-enhed og skriveliste (grupperne indlæser selv v2-bootstrap og ruller tilbage).
+          psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-evidence-promotion.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-promotion-targets.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-control-classification.sql
@@ -490,6 +500,8 @@ jobs:
           # Katalogparitet (review 36 D1): udtræk FØR testene, som ændrer grants og tilføjer hjælpefunktioner.
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-catalog-parity.sql > catalog-upgraded.txt
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-writer.sql
+          # 7b L0: syntetisk import med de rigtige writere gennem skrivelisten (indlæser selv v2-bootstrap; ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f db-rls.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-name-completion.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-1939-v50-production-writer.sql
