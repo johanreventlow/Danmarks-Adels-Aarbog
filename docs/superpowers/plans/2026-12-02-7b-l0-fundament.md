@@ -362,7 +362,9 @@ beslutninger og fortrydelse«.
     - ved replay (batchen er `finalized`) gælder:
       - samme import kræves via `creation_import_batch`;
       - den nye autorisation er forbrugt af `red_begin_reimport`. Den logges som `audit` under den finaliserede batch
-        med `element_id='replay'`;
+        med `element_id='replay'`. Da intet finalize kører, sætter replay-grenen selv `after_sha256` på den
+        logrække med samme formel som finalize's trin 5 (Task 4), efter at `red_begin_reimport` har sat
+        autorisationen til `consumed`;
       - ingen indstilling sættes, og intet andet skrives.
   - Triggerens validering bruger `creation_import_batch` (batchen er koblet til en import og er `open`).
 
@@ -380,7 +382,7 @@ beslutninger og fortrydelse«.
   - `forfalsket_indstilling`: `set_config` med en finaliseret batch eller en batch uden import →
     `IMPORT_BATCH_UGYLDIG`;
   - `replay_kun_audit`: replay med en ny autorisation giver netop én ny listerække (autorisationen, `audit`,
-    `element_id='replay'`) og ingen andre;
+    `element_id='replay'`, `after_sha256` sat) og ingen andre;
   - `grundlag_fremmed_kilde_afvist` / `grundlag_fremmed_profil_afvist`: en autorisation for en anden kilde eller en
     profil uden for importens sæt → `IMPORT_BATCH_GRUNDLAG_UGYLDIG`, og der oprettes ingen batch;
   - `trigger_paa_alle`: hver tabel i `tabelklasse()` har præcis én trigger `trg_creation_import`.
@@ -585,9 +587,10 @@ beslutninger og fortrydelse«.
     - **Indhold, ikke kun nøgle** (Codex fund 9). For hver diffnøgle med nettoeffekt NY eller ÆNDRET genberegnes
       rækkens aktuelle sha med samme formel som `after_sha256` (`private.reimport_canonical_json_sha256(to_jsonb(r) - <cache-kolonner>)`).
       Den skal være lig `after_sha256` på nøglens seneste listerække med `id <= grænse(efter)`, ellers
-      `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`. **Klassen `audit` er undtaget indholdskontrollen**: rammens egne rækker
-      (autorisation, batch) ændres af rammen selv, og replayens audit-række får ingen `after_sha256`, fordi intet
-      finalize kører. Den kontrolleres kun på nøglen, som ovenfor. Så opdages
+      `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`. **Det gælder alle klasser, også `audit`** (`change_event` er audit, og
+      historikken har ingen append-only-vagt). En listerække med NULL `after_sha256` som nøglens seneste i vinduet
+      er selv en fejl (`IMPORT_SAMMENLIGNING_SHA_MANGLER`); replay-logningen sætter sin egen (Task 3). Codex runde 3.
+      Så opdages
       en fremmed UPDATE af en allerede logget nøgle efter finalize.
     - `private.creation_import`, `private.creation_import_batch` og `private.creation_import_write` indgår ikke i
       diffen. De kontrolleres separat: de må kun være vokset med importens egne rækker.
@@ -600,13 +603,14 @@ beslutninger og fortrydelse«.
     triggeren ikke fyrer → exit ≠ 0 med `IKKE_PAA_LISTEN`;
   - `fremmed_session_opdages`: en anden forbindelse indsætter en `note` mellem de to snapshots → `IKKE_PAA_LISTEN`;
   - `fremmed_update_af_logget_noegle`: efter importens COMMIT ændrer en anden forbindelse `koen` på en importperson
-    uden indstilling → `INDHOLD_AFVIGER`;
+    uden indstilling → `INDHOLD_AFVIGER`. Samme for en `change_event`-række fra importen, hvis `efter` ændres (audit
+    er ikke undtaget);
   - `midlertidig_kun_paa_listen`: kvitteringsrækkerne giver ingen fejl. En opdigtet listerække med klassen `slettes`
     uden diff giver `KUN_PAA_LISTEN`;
   - `vindue_kun_egne_raekker`: efter `alt_fundet` tages et nyt snapshot. Derefter laves en ægte replay: ny
     autorisation med `red_authorize_reimport` og `red_begin_import_batch` med samme manifest i én transaktion. Så tages
-    et snapshot til. Sammenligningen af det sidste vindue giver exit 0. Den ser kun autorisationens nøgle (audit, ingen
-    indholdskontrol); de første INSERT-logninger tæller ikke med. Sammenligningen fra snapshottet før `alt_fundet` til
+    et snapshot til. Sammenligningen af det sidste vindue giver exit 0. Den ser kun autorisationens nøgle, og dens indhold
+    stemmer med replay-logningens `after_sha256`; de første INSERT-logninger tæller ikke med. Sammenligningen fra snapshottet før `alt_fundet` til
     det sidste er også grøn. Et snapshot, mens en efterladt koblet batch står `open`, afvises.
 - [ ] **Step 2: Kør og se det fejle** (scripts findes ikke). Run: `bash tests/sql/test-import-sammenligning.sh importcmp`. Expected: FAIL.
 - [ ] **Step 3: Implementér** de to psql-scripts.
