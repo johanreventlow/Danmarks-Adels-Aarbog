@@ -18838,6 +18838,9 @@ DECLARE
     'public.red_bekraeft_media_upload(bigint,bigint,text)'::regprocedure,
     to_regprocedure('public.red_classify_parent_card(uuid,uuid,integer,text,text,jsonb)'),
     to_regprocedure('public.red_corroborate_family_identities(uuid,text)'),
+    to_regprocedure('public.red_create_import(text,bigint,jsonb)'),  -- 7b L0; oprettes i blokken creation-import-l0 sidst i filen
+    to_regprocedure('public.red_begin_import_batch(uuid,uuid,text,text)'),  -- 7b L0; oprettes i blokken creation-import-l0 sidst i filen
+    to_regprocedure('public.red_finalize_import_batch(uuid)'),  -- 7b L0; oprettes i blokken creation-import-l0 sidst i filen
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     to_regprocedure('public.red_decide_relation_interpretations(bigint,text)'),
     to_regprocedure('public.red_preview_relation_decisions(bigint)'),
@@ -54027,3 +54030,1115 @@ REVOKE ALL ON FUNCTION private.source_pdf_side(bigint,text) FROM PUBLIC,anon,aut
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END sidekort-424
+
+-- BEGIN creation-import-l0
+-- 7b L0 (spec docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md §6.1-6.2): en import bliver en enhed i
+-- databasen (private.creation_import + koblingen private.creation_import_batch) og hver række, en import skriver, fanges
+-- på en skriveliste. Blokken spejler sektionen »7B L0: IMPORT-ENHED OG SKRIVELISTE« sidst i schema.sql ord for ord og
+-- skal stå sidst i filen. Ingen eksisterende signatur ændres, og ingen data ændres. Idempotent (CREATE ... IF NOT
+-- EXISTS / CREATE OR REPLACE). Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser
+-- ventetiden på låsene og nulstilles med de to SET LOCAL ... TO DEFAULT sidst i blokken, så alt efter blokken i samme
+-- transaktion (en senere blok, db-rls) får standardgrænserne. Senere L0-tasks tilføjer deres stykker FØR de to
+-- nulstillinger; de skal blive stående sidst i blokken.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- ---------- L0 Task 1: import-enheden ----------
+-- En import er en enhed i databasen: private.creation_import (én række pr. import, med kilde, profilmængde og vindue) og
+-- koblingen batch -> import i private.creation_import_batch. Koblingen står i en egen tabel, ikke som kolonne på
+-- private.reimport_batch: en FK TIL reimport_batch tager kun SHARE ROW EXCLUSIVE på den, ingen læselås, og
+-- reimport_batch (og dermed red_begin_reimport/red_finalize_reimport) ændres slet ikke. En batch uden række her
+-- opfører sig som før.
+-- Koblingen er bundet til den transaktion, der begyndte batchen (begin_xid = pg_current_xact_id() i
+-- red_begin_import_batch; Ruling 17): fangsten og finalize godtager kun batchen i netop den transaktion, og den udskudte
+-- vagt trg_creation_import_batch_finaliseret (Task 4) afviser en commit, hvor en koblet batch ikke er finaliseret med
+-- red_finalize_import_batch (markøren import_finaliseret, som kun den sætter). En åben, koblet batch kan derfor hverken
+-- efterlades eller vælges af en anden transaktion, og den gamle red_finalize_reimport gør den ikke committbar.
+-- Profilmængden er en mængde: normaliseret form = ikke-tomt array af {profile_id, profile_sha256}, sorteret efter
+-- profile_id (COLLATE "C"), uden dubletter og uden andre nøgler. Rækkefølgen af input er derfor uden betydning, og
+-- profiles_sha256 (kanonisk json-hash af den normaliserede liste) er mængdens identitet. Normaliseringen er
+-- ÉN funktion, som både red_create_import og tabellens CHECK bruger. NULL = ugyldig.
+CREATE OR REPLACE FUNCTION private.creation_import_profiler_norm(p_profiles jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_e jsonb; v_n integer; v_out jsonb;
+BEGIN
+  IF p_profiles IS NULL OR jsonb_typeof(p_profiles)<>'array' OR jsonb_array_length(p_profiles)=0 THEN RETURN NULL; END IF;
+  FOR v_e IN SELECT value FROM jsonb_array_elements(p_profiles) LOOP
+    IF jsonb_typeof(v_e)<>'object' THEN RETURN NULL; END IF;
+    SELECT count(*) INTO v_n FROM jsonb_object_keys(v_e);
+    IF v_n<>2 OR NOT (v_e ?& ARRAY['profile_id','profile_sha256']) THEN RETURN NULL; END IF;
+    IF jsonb_typeof(v_e->'profile_id')<>'string' OR jsonb_typeof(v_e->'profile_sha256')<>'string' THEN RETURN NULL; END IF;
+    IF btrim(v_e->>'profile_id')='' OR (v_e->>'profile_sha256') !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
+  END LOOP;
+  SELECT jsonb_agg(e.value ORDER BY e.value->>'profile_id' COLLATE "C") INTO v_out FROM jsonb_array_elements(p_profiles) e;
+  IF (SELECT count(DISTINCT e.value->>'profile_id') FROM jsonb_array_elements(v_out) e)<>jsonb_array_length(v_out) THEN
+    RETURN NULL;
+  END IF;
+  RETURN v_out;
+END $$;
+
+CREATE TABLE IF NOT EXISTS private.creation_import (
+  id uuid NOT NULL DEFAULT gen_random_uuid() CONSTRAINT creation_import_pkey PRIMARY KEY,
+  import_key text NOT NULL CONSTRAINT creation_import_import_key_key UNIQUE
+    CONSTRAINT creation_import_import_key_check CHECK (btrim(import_key)<>''),
+  source_id bigint NOT NULL CONSTRAINT creation_import_source_id_fkey REFERENCES public.source(id),
+  profiles jsonb NOT NULL CONSTRAINT creation_import_profiles_check
+    CHECK (private.creation_import_profiler_norm(profiles) IS NOT DISTINCT FROM profiles),
+  profiles_sha256 text NOT NULL CONSTRAINT creation_import_profiles_sha256_check
+    CHECK (profiles_sha256=private.reimport_canonical_json_sha256(profiles)),
+  status text NOT NULL DEFAULT 'forberedt' CONSTRAINT creation_import_status_check
+    CHECK (status IN ('forberedt','delvist skrevet','skrevet','publiceret','skjult igen','fortrudt')),
+  vindue_lukket_at timestamptz,
+  vindue_lukket_grund text,
+  principal_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT creation_import_vindue_check CHECK ((vindue_lukket_at IS NULL)=(vindue_lukket_grund IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS private.creation_import_batch (
+  batch_id uuid NOT NULL CONSTRAINT creation_import_batch_pkey PRIMARY KEY
+    CONSTRAINT creation_import_batch_batch_id_fkey REFERENCES private.reimport_batch(id),
+  import_id uuid NOT NULL CONSTRAINT creation_import_batch_import_id_fkey REFERENCES private.creation_import(id),
+  begin_xid xid8 NOT NULL,
+  import_finaliseret boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS creation_import_batch_import_id_idx ON private.creation_import_batch(import_id);
+
+ALTER TABLE private.creation_import ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.creation_import_profiler_norm(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Opretter importen eller returnerer den eksisterende (idempotent pr. import_key). Hver profil skal findes i
+-- private.reimport_writer_profile for kilden med samme sha (IMPORT_PROFIL_UGYLDIG; tjekkes før nøglen). Samme nøgle
+-- med anden kilde eller anden profilmængde: IMPORT_NOEGLE_KONFLIKT. Aktøren er redaktøren fra
+-- require_reimport_writer_editor(). Den rækkefølge, profilerne står i, er uden betydning (se normaliseringen ovenfor).
+CREATE OR REPLACE FUNCTION public.red_create_import(p_import_key text,p_source_id bigint,p_profiles jsonb)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_actor uuid; v_norm jsonb; v_sha text; v_row private.creation_import%ROWTYPE; v_id uuid;
+BEGIN
+  v_actor:=private.require_reimport_writer_editor();
+  IF nullif(btrim(p_import_key),'') IS NULL THEN RAISE EXCEPTION 'IMPORT_NOEGLE_UGYLDIG'; END IF;
+  v_norm:=private.creation_import_profiler_norm(p_profiles);
+  IF v_norm IS NULL OR p_source_id IS NULL THEN RAISE EXCEPTION 'IMPORT_PROFIL_UGYLDIG'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_norm) e
+              WHERE NOT EXISTS (SELECT 1 FROM private.reimport_writer_profile w
+                                 WHERE w.source_id=p_source_id AND w.profile_id=e.value->>'profile_id'
+                                   AND w.profile_sha256=e.value->>'profile_sha256')) THEN
+    RAISE EXCEPTION 'IMPORT_PROFIL_UGYLDIG';
+  END IF;
+  v_sha:=private.reimport_canonical_json_sha256(v_norm);
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-creation-import:'||p_import_key,0));
+  SELECT * INTO v_row FROM private.creation_import WHERE import_key=p_import_key;
+  IF FOUND THEN
+    IF v_row.source_id=p_source_id AND v_row.profiles_sha256=v_sha THEN RETURN v_row.id; END IF;
+    RAISE EXCEPTION 'IMPORT_NOEGLE_KONFLIKT';
+  END IF;
+  INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,principal_id)
+  VALUES(p_import_key,p_source_id,v_norm,v_sha,v_actor) RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+REVOKE ALL ON FUNCTION public.red_create_import(text,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_create_import(text,bigint,jsonb) TO authenticated;
+
+-- ---------- L0 Task 2: klassekatalog og katalogvagt ----------
+-- Skrivelistens katalog (spec §6.2 regel 2; planens designvalg 3). Tre VALUES-funktioner, som fangst-triggeren (Task 3)
+-- og finalize (Task 4) læser, og én vagt, der sammenholder dem med pg_catalog. Tabelnavne i samme form som
+-- personsletningens katalog: public-tabeller uden skema, private-tabeller med `private.`.
+--   creation_import_tabelklasse()  én række pr. basistabel (relkind r/p) i public/private undtagen de tre kontroltabeller
+--                                  (private.creation_import, private.creation_import_batch, private.creation_import_write):
+--                                  slettes (importens kanoniske rækker og deres identitets- og publiceringsstrømme),
+--                                  skelet (bliver stående ved fortrydelse, §5.6), audit (bevares altid), midlertidig
+--                                  (indsat og slettet i samme transaktion) eller aldrig (en importwriter må ikke røre
+--                                  tabellen; triggeren afviser med IMPORT_TABEL_FORBUDT). En tabel, der er tvivl om, er
+--                                  aldrig; den syntetiske kørsel (Task 5) viser, om en writer rører den.
+--   creation_import_projektion()   de navngivne mutable projektioner (spec §6.2 regel 1): art egen = felter, importens
+--                                  writere ændrer på egne rækker; art cache = afledte felter, som triggerne må ændre også
+--                                  på fremmede rækker (invariant 4): person.visning_* (samme liste som
+--                                  version_pk_registry.skip_cols) og slægtsnavnskarantænens upsert-kolonner.
+--   creation_import_polymorf()     polymorfe (type, id)-par, som fremmednøgler ikke vagter (Fable fund 6).
+--   creation_import_katalog_vagt() de rækker, der bryder katalogreglerne; tom = grøn. Den genbruges uændret af
+--                                  verify-enheden (Task 6) og testgruppen katalog.
+CREATE OR REPLACE FUNCTION private.creation_import_tabelklasse()
+RETURNS TABLE(tabel text, klasse text, begrundelse text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    -- slettes: importens kanoniske rækker og hele identitets- og narrativpubliceringsstrømmen (spec §6.2 pkt. 3).
+    ('person', 'slettes', 'importens personer'),
+    ('person_external_id', 'slettes', 'eksterne id''er for importens personer'),
+    ('fact', 'slettes', 'importens fakta'),
+    ('assertion', 'slettes', 'importens påstande (undtagelsen fra invariant 1, afgrænset i spec §6.2 pkt. 3)'),
+    ('citation', 'slettes', 'importens citationer'),
+    ('conclusion', 'slettes', 'importens konklusioner'),
+    ('relation', 'slettes', 'importens relationer'),
+    ('family', 'slettes', 'importens familier'),
+    ('family_member', 'slettes', 'importens familiemedlemskaber'),
+    ('person_slaegt_membership', 'slettes', 'slægtsmedlemskaber for importens personer'),
+    ('person_lineage_membership', 'slettes', 'linjemedlemskaber for importens personer'),
+    ('narrative', 'slettes', 'importens personnarrativer'),
+    ('place', 'slettes', 'nye steder, importen opretter'),
+    ('estate', 'slettes', 'nye godser, importen opretter'),
+    ('organisation', 'slettes', 'nye organisationer, importen opretter'),
+    ('text_mention', 'slettes', 'afledt linkindeks: narrativ-triggeren indsætter i den, når et importnarrativ har et link (Codex fund 10)'),
+    ('slaegtsnavn_karantaene', 'slettes', 'afledt cache-tabel (invariant 4), som regen_person_visning vedligeholder, ligesom text_mention; aldrig ville afvise hver importperson med mere end ét efternavn'),
+    ('private.source_persona_identity', 'slettes', 'identitetens aktuelle række for importens personas (hele strømmen slettes)'),
+    ('private.source_persona_identity_event', 'slettes', 'identitetens events for importens personas (hele strømmen slettes)'),
+    ('private.narrative_record_publication', 'slettes', 'narrativbindingen for importens narrativer (hele strømmen slettes)'),
+    ('private.narrative_publication_event', 'slettes', 'publiceringsevents for importens narrativer (hele strømmen slettes)'),
+    ('private.interpretation_promotion', 'slettes', 'promotionsrækker til slettede mål; ellers afvises en genkørsel som allerede promoveret'),
+    -- skelet: bliver stående ved fortrydelse og genbruges ved næste kørsel (spec §5.6, §6.2 pkt. 4).
+    ('slaegt', 'skelet', 'slægten; står som inactive efter fortrydelse'),
+    ('lineage', 'skelet', 'slægtens linjer'),
+    ('lineage_scheme', 'skelet', 'stamtavleskema'),
+    ('lineage_scheme_entry', 'skelet', 'stamtavleskemaets entries'),
+    ('lineage_scheme_entry_lineage', 'skelet', 'entries'' kobling til linjer'),
+    ('private.source_rendition', 'skelet', 'bogens lag: rendition'),
+    ('private.extraction_run', 'skelet', 'bogens lag: udtrækskørsel'),
+    ('private.source_record', 'skelet', 'bogens lag: records'),
+    ('private.source_record_occurrence', 'skelet', 'bogens lag: records'' forekomster'),
+    ('private.source_record_anchor_event', 'skelet', 'bogens lag: records'' ankerhændelser'),
+    ('private.source_record_revision_event', 'skelet', 'bogens lag: records'' revisionshændelser'),
+    ('private.source_record_placement', 'skelet', 'bogens lag: record-placements'),
+    ('private.source_record_placement_decision', 'skelet', 'bogens lag: record-placements'' afgørelser'),
+    ('private.source_observation', 'skelet', 'bogens lag: observationer'),
+    ('private.source_observation_text', 'skelet', 'bogens lag: observationernes tekst'),
+    ('private.clause_disposition', 'skelet', 'bogens lag: klausuler (slettegraf §3.2)'),
+    ('private.source_mention', 'skelet', 'bogens lag: mentions'),
+    ('private.interpretation', 'skelet', 'bogens lag: fortolkninger'),
+    ('private.interpretation_observation', 'skelet', 'bogens lag: fortolkningernes observationer'),
+    ('private.interpretation_party', 'skelet', 'bogens lag: fortolkningernes parter'),
+    ('private.source_persona', 'skelet', 'bogens lag: personas'),
+    ('private.source_persona_mention', 'skelet', 'bogens lag: personas'' mentions'),
+    ('private.source_persona_placement', 'skelet', 'bogens lag: persona-placements'),
+    ('private.source_persona_placement_decision', 'skelet', 'bogens lag: persona-placements'' afgørelser'),
+    ('private.identity_control_run', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrolkørsel'),
+    ('private.identity_control_sample', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrollens stikprøve'),
+    ('private.identity_control_event', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrollens hændelser'),
+    ('private.identity_control_exclusion', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): identitetskontrollens udelukkelser'),
+    ('private.reimport_writer_profile', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): skriverprofiler (data)'),
+    ('private.narrative_record_cutover_receipt', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): narrativkontraktens cutover-kvittering'),
+    -- audit: administrative livscykluseffekter; bevares og fortrydes ikke (spec §6.2 regel 1).
+    ('private.reimport_authorization', 'audit', 'autorisation og nonce; bevares'),
+    ('private.reimport_batch', 'audit', 'batchens status; bevares'),
+    ('private.reimport_event', 'audit', 'writerens hændelseslog; bevares'),
+    ('change_set', 'audit', 'Redaktionens historik; bevares'),
+    ('change_event', 'audit', 'Redaktionens historik; bevares'),
+    ('private.interpretation_promotion_batch', 'audit', 'promotionsbatchens livscyklus; bevares'),
+    -- midlertidig: indsat og slettet i samme transaktion.
+    ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
+    -- aldrig: en importwriter må ikke røre tabellen (redaktionelt indhold, formidling, konfiguration, andre writeres spor).
+    ('profiles', 'aldrig', 'brugerprofiler'),
+    ('bookmark', 'aldrig', 'brugernes bogmærker'),
+    ('story', 'aldrig', 'redaktionel formidling'),
+    ('story_kilde', 'aldrig', 'redaktionel formidling'),
+    ('feed_pin', 'aldrig', 'redaktionel formidling'),
+    ('haendelse', 'aldrig', 'formidlingslaget (S12) skrives efter publiceringen og står uden for skrivelisten'),
+    ('media', 'aldrig', 'billeder og billedkoblinger (S12) står uden for skrivelisten'),
+    ('media_variant', 'aldrig', 'billedvarianter står uden for skrivelisten'),
+    ('note', 'aldrig', 'redaktionelle noter'),
+    ('suggestion', 'aldrig', 'brugerforslag'),
+    ('import_korrektion', 'aldrig', 'redaktionel OCR-rettelse (B12)'),
+    ('paastand_korrektion', 'aldrig', 'redaktionel rettelse af påstande'),
+    ('historical_event', 'aldrig', 'redaktionelle historiske begivenheder'),
+    ('coat_of_arms', 'aldrig', 'våben; tvivl: oprettes ikke af importwriterne i dag'),
+    ('entity_description', 'aldrig', 'redaktionelle beskrivelser af entiteter; tvivl'),
+    ('repository', 'aldrig', 'arkiver; tvivl: oprettes ikke af importwriterne i dag'),
+    ('source', 'aldrig', 'kilden findes før importen (creation_import.source_id er NOT NULL)'),
+    ('vocab', 'aldrig', 'kontrolleret vokabular; ændres ved migration, ikke af en import'),
+    ('version_pk_registry', 'aldrig', 'historikkens nøgleregister; konfiguration'),
+    ('private.vocab', 'aldrig', 'kontrolleret vokabular; ændres ved migration, ikke af en import'),
+    ('private.entity_description_source', 'aldrig', 'kilder til redaktionelle beskrivelser; tvivl'),
+    ('private.feed_cursor_noegle', 'aldrig', 'feedets cursornøgle; formidling'),
+    ('private.interpretation_predicate', 'aldrig', 'prædikatkatalog; konfiguration'),
+    ('private.interpretation_promotion_rule', 'aldrig', 'promotionsregler; konfiguration'),
+    ('private.interpretation_promotion_rule_line', 'aldrig', 'promotionsregler; konfiguration'),
+    ('private.relation_persona_profile', 'aldrig', 'relationspersona-writerens profiler; data fra migration'),
+    ('private.narrative_record_contract', 'aldrig', 'narrativkontraktens version; ændres ved cutover, ikke af en import'),
+    ('private.narrative_legacy_publication', 'aldrig', 'ældre publiceringsform før kontrakt v2'),
+    ('private.legacy_placement_disposition', 'aldrig', 'ældre placeringsafgørelser (1939-sporet)'),
+    ('private.marriage_ordinal_correction', 'aldrig', 'redaktionel rettelse af ægteskabsnumre'),
+    ('private.text_revision_reconciliation', 'aldrig', 'skrives af private.write_text_revision_reconciliation, tekstrevisions-writeren inde i en reimport-batch for en eksisterende udgave; ikke en del af oprettelsen'),
+    ('private.relation_classification_event', 'aldrig', 'redaktionel relationsklassifikation'),
+    ('private.relation_reopen', 'aldrig', 'redaktionel genåbning af relationer'),
+    ('private.identity_control_parent_card', 'aldrig', 'forældrekort i identitetskontrollen; uden for bogtabel(); tvivl'),
+    ('private.identity_control_parent_event', 'aldrig', 'forældrekortenes hændelser; uden for bogtabel(); tvivl'),
+    ('private.source_persona_identity_candidate_run', 'aldrig', 'kandidatkørsel; skrives af red_record_identity_candidates i egen transaktion, ikke under en importbatch; tvivl'),
+    ('private.source_persona_identity_candidate', 'aldrig', 'kandidater; skrives af red_record_identity_candidates i egen transaktion, ikke under en importbatch; tvivl'),
+    ('private.identity_mutation_generation', 'aldrig', 'singleton, som samme_som-mutationer opdaterer; holder kun, så længe en import ikke skriver samme_som/ikke_samme_som'),
+    ('private.identity_relation_update_prelock', 'aldrig', 'transaktionsbundet bevis for samme_som-relationsopdatering; holder kun, så længe en import ikke opdaterer identitetsrelationer'),
+    ('private.reimport_name_completion_result', 'aldrig', 'navnekomplettering af eksisterende personer (red_apply_reimport_name_completion); ikke en del af en ny slægts oprettelse; tvivl'),
+    ('private.reimport_case_authorization', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.reimport_case_batch', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.reimport_case_event', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.person_purge_manifest', 'aldrig', 'personsletningens manifest'),
+    ('private.person_purge_udbakke', 'aldrig', 'personsletningens udbakke')
+  ) v(tabel, klasse, begrundelse)
+$$;
+
+CREATE OR REPLACE FUNCTION private.creation_import_projektion()
+RETURNS TABLE(tabel text, kolonne text, art text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    -- egen: person.staged/levende/privat (ægtefællewriteren) og koen (S7).
+    ('person', 'staged', 'egen'),
+    ('person', 'levende', 'egen'),
+    ('person', 'privat', 'egen'),
+    ('person', 'koen', 'egen'),
+    ('slaegt', 'status', 'egen'),
+    ('narrative', 'privat', 'egen'),
+    -- narrative har ingen published_at; bindingens BEFORE-trigger sætter den ved publicering (Codex fund 1).
+    ('private.narrative_record_publication', 'status', 'egen'),
+    ('private.narrative_record_publication', 'published_at', 'egen'),
+    -- Præcis SET-listen i decide_source_persona_identity's ON CONFLICT (source_persona_id) DO UPDATE.
+    ('private.source_persona_identity', 'canonical_person_id', 'egen'),
+    ('private.source_persona_identity', 'decision_status', 'egen'),
+    ('private.source_persona_identity', 'version', 'egen'),
+    ('private.source_persona_identity', 'evidence', 'egen'),
+    ('private.source_persona_identity', 'decided_by', 'egen'),
+    ('private.source_persona_identity', 'decided_by_name', 'egen'),
+    ('private.source_persona_identity', 'decided_at', 'egen'),
+    ('private.source_persona_identity', 'updated_at', 'egen'),
+    -- cache: visningscachen (invariant 4) = version_pk_registry.skip_cols for person.
+    ('person', 'visning_navn', 'cache'),
+    ('person', 'visning_foedt', 'cache'),
+    ('person', 'visning_doed', 'cache'),
+    ('person', 'visning_titel', 'cache'),
+    ('person', 'visning_efternavn', 'cache'),
+    ('person', 'visning_fuldt_navn', 'cache'),
+    ('person', 'visning_floruit', 'cache'),
+    -- cache: slægtsnavnskarantænen, som regen_person_visning upserter (ON CONFLICT (person_id) DO UPDATE SET n_distinct,
+    -- noteret_at), også for fremmede personer.
+    ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
+    ('slaegtsnavn_karantaene', 'noteret_at', 'cache')
+  ) v(tabel, kolonne, art)
+$$;
+
+CREATE OR REPLACE FUNCTION private.creation_import_polymorf()
+RETURNS TABLE(tabel text, type_kolonne text, id_kolonne text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    ('assertion', 'objekt_type', 'objekt_id'),
+    ('assertion', 'target_type', 'target_id'),
+    ('change_set', 'subjekt_type', 'subjekt_id'),
+    ('conclusion', 'target_type', 'target_id'),
+    ('entity_description', 'subjekt_type', 'subjekt_id'),
+    ('fact', 'subjekt_type', 'subjekt_id'),
+    ('haendelse', 'subjekt_type', 'subjekt_id'),
+    ('narrative', 'subjekt_type', 'subjekt_id'),
+    ('note', 'target_type', 'target_id'),
+    ('relation', 'subjekt_type', 'subjekt_id'),
+    ('relation', 'objekt_type', 'objekt_id'),
+    ('story', 'subjekt_type', 'subjekt_id'),
+    ('suggestion', 'subjekt_type', 'subjekt_id'),
+    ('text_mention', 'kilde_type', 'kilde_id'),
+    ('text_mention', 'maal_type', 'maal_id'),
+    ('private.interpretation_promotion', 'target_type', 'target_id')
+  ) v(tabel, type_kolonne, id_kolonne)
+$$;
+
+-- Katalogvagten. Én række pr. brud (vagt, tabel, detalje); tom = grøn.
+--   uklassificeret            basistabel uden række i tabelklasse() (detalje NULL)
+--   foraeldet                 katalogrække uden basistabel, også en kontroltabel i kataloget
+--   dublet                    tabel med mere end én række (detalje = antal)
+--   klasse_ugyldig            klasse uden for mængden eller tom begrundelse (detalje = klasse)
+--   pk_mangler                klasse ≠ aldrig uden primærnøgle (detalje = klasse)
+--   projektion_kolonne_mangler, projektion_art_ugyldig, projektion_dublet
+--   projektion_klasse         projektionens tabel er uklassificeret eller aldrig
+--   cache_afviger             kolonne i den symmetriske forskel mellem personens cache-rækker, person.visning_* og
+--                             version_pk_registry.skip_cols for person (cache på andre tabeller er tilladt)
+--   polymorf_udaekket         polymorf_*-par fra person_purge_kandidatkolonner() uden katalogrække (detalje = type/id)
+--   polymorf_kolonne_mangler  katalogpar, hvis kolonner ikke findes (detalje = type/id)
+CREATE OR REPLACE FUNCTION private.creation_import_katalog_vagt()
+RETURNS TABLE(vagt text, tabel text, detalje text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  WITH basis AS (
+    SELECT CASE WHEN n.nspname='public' THEN c.relname::text ELSE n.nspname||'.'||c.relname END AS tabel, c.oid AS relid
+      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p')
+       AND NOT (n.nspname='private' AND c.relname IN ('creation_import','creation_import_batch','creation_import_write'))
+  ), kat AS (
+    SELECT k.tabel, k.klasse, k.begrundelse, b.relid
+      FROM private.creation_import_tabelklasse() k LEFT JOIN basis b ON b.tabel=k.tabel
+  ), proj AS (
+    SELECT p.tabel, p.kolonne, p.art,
+           to_regclass(CASE WHEN p.tabel LIKE 'private.%' THEN p.tabel ELSE 'public.'||p.tabel END)::oid AS relid
+      FROM private.creation_import_projektion() p
+  ), poly AS (
+    SELECT p.tabel, p.type_kolonne, p.id_kolonne,
+           to_regclass(CASE WHEN p.tabel LIKE 'private.%' THEN p.tabel ELSE 'public.'||p.tabel END)::oid AS relid
+      FROM private.creation_import_polymorf() p
+  ), kandidatpar AS (
+    SELECT DISTINCT k.tabel,
+           CASE WHEN k.art='polymorf_type' THEN k.kolonne ELSE regexp_replace(k.kolonne,'_id$','_type') END AS type_kolonne,
+           CASE WHEN k.art='polymorf_id' THEN k.kolonne ELSE regexp_replace(k.kolonne,'_type$','_id') END AS id_kolonne
+      FROM private.person_purge_kandidatkolonner() k
+     WHERE k.art IN ('polymorf_id','polymorf_type')
+  ), cache_kat AS (
+    SELECT kolonne FROM proj WHERE art='cache' AND tabel='person'
+  ), cache_attr AS (
+    SELECT a.attname::text AS kolonne FROM pg_catalog.pg_attribute a
+     WHERE a.attrelid=to_regclass('public.person') AND a.attname LIKE 'visning\_%' AND a.attnum>0 AND NOT a.attisdropped
+  ), cache_reg AS (
+    SELECT unnest(r.skip_cols) AS kolonne FROM public.version_pk_registry r WHERE r.tabel='person'
+  )
+  SELECT * FROM (
+    SELECT 'uklassificeret'::text, b.tabel, NULL::text FROM basis b WHERE NOT EXISTS (SELECT 1 FROM kat k WHERE k.tabel=b.tabel)
+    UNION ALL
+    SELECT 'foraeldet', k.tabel, NULL FROM kat k WHERE k.relid IS NULL
+    UNION ALL
+    SELECT 'dublet', k.tabel, count(*)::text FROM kat k GROUP BY k.tabel HAVING count(*)>1
+    UNION ALL
+    SELECT 'klasse_ugyldig', k.tabel, k.klasse FROM kat k
+     WHERE k.klasse IS NULL OR k.klasse NOT IN ('slettes','skelet','audit','midlertidig','aldrig')
+        OR nullif(btrim(k.begrundelse),'') IS NULL
+    UNION ALL
+    SELECT 'pk_mangler', k.tabel, k.klasse FROM kat k
+     WHERE k.relid IS NOT NULL AND k.klasse IS DISTINCT FROM 'aldrig'
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=k.relid AND c.contype='p')
+    UNION ALL
+    SELECT 'projektion_kolonne_mangler', p.tabel, p.kolonne FROM proj p
+     WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                        WHERE a.attrelid=p.relid AND a.attname=p.kolonne AND a.attnum>0 AND NOT a.attisdropped)
+    UNION ALL
+    SELECT 'projektion_art_ugyldig', p.tabel, p.kolonne FROM proj p WHERE p.art IS NULL OR p.art NOT IN ('egen','cache')
+    UNION ALL
+    SELECT 'projektion_dublet', p.tabel, p.kolonne FROM proj p GROUP BY p.tabel, p.kolonne HAVING count(*)>1
+    UNION ALL
+    SELECT 'projektion_klasse', p.tabel, p.kolonne FROM proj p
+     WHERE NOT EXISTS (SELECT 1 FROM kat k WHERE k.tabel=p.tabel AND k.relid IS NOT NULL
+                          AND k.klasse IN ('slettes','skelet','audit','midlertidig'))
+    UNION ALL
+    SELECT 'cache_afviger', 'person', d.kolonne FROM (
+      (SELECT kolonne FROM cache_kat EXCEPT SELECT kolonne FROM cache_attr)
+      UNION (SELECT kolonne FROM cache_attr EXCEPT SELECT kolonne FROM cache_kat)
+      UNION (SELECT kolonne FROM cache_kat EXCEPT SELECT kolonne FROM cache_reg)
+      UNION (SELECT kolonne FROM cache_reg EXCEPT SELECT kolonne FROM cache_kat)) d
+    UNION ALL
+    SELECT 'polymorf_udaekket', q.tabel, q.type_kolonne||'/'||q.id_kolonne FROM kandidatpar q
+     WHERE NOT EXISTS (SELECT 1 FROM poly p WHERE p.tabel=q.tabel AND p.type_kolonne=q.type_kolonne
+                          AND p.id_kolonne=q.id_kolonne)
+    UNION ALL
+    SELECT 'polymorf_kolonne_mangler', p.tabel, p.type_kolonne||'/'||p.id_kolonne FROM poly p
+     WHERE (SELECT count(*) FROM pg_catalog.pg_attribute a WHERE a.attrelid=p.relid
+               AND a.attname IN (p.type_kolonne,p.id_kolonne) AND a.attnum>0 AND NOT a.attisdropped)<>2
+  ) v(vagt, tabel, detalje)
+  ORDER BY 1, 2, 3
+$$;
+REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_import_projektion(),
+  private.creation_import_polymorf(), private.creation_import_katalog_vagt() FROM PUBLIC,anon,authenticated,service_role;
+
+-- ---------- L0 Task 3: skrivelisten og fangsten ----------
+-- Skrivelisten (spec §6.2 regel 2; planens designvalg 1 og 3): hver række, en writer indsætter, opdaterer eller sletter
+-- under en importbatch, logges med sin klasse. Fangsten er én trigger, trg_creation_import, på hver tabel i
+-- creation_import_tabelklasse() (ikke et kald i hver writer, så en ny writer ikke kan glemme det). Uden indstillingen
+-- app.creation_import_batch gør triggeren intet (dagens adfærd). Indstillingen sættes kun af red_begin_import_batch,
+-- nulstilles af red_finalize_import_batch og er transaktionslokal.
+--   seq         stigende heltal pr. batch: creation_import_log tager max(seq)+1 for batchen. Det unikke indeks
+--               (batch_id, seq) gør opslaget billigt og en fejl i mekanismen til en hård fejl. Kun én transaktion
+--               skriver i en batch: en åben batch er ucommittet i runnerens transaktion, og writerne låser den.
+--   egen        INSERT: true. UPDATE og DELETE: true, hvis samme import (ikke kun batch) har en INSERT-række for
+--               (tabel, pk); indekset (import_id, tabel, pk) bærer opslaget.
+--   kolonner    kun for UPDATE: navnene på de kolonner, hvis værdi ændrede sig. En UPDATE uden ændring logges ikke.
+--   foer/efter  værdierne, men KUN for skeletprojektioner: projektion art egen på en tabel i klassen skelet (i dag
+--               slaegt.status; Ruling 7). Alle andre UPDATEs har foer/efter NULL. Værdierne bruges kun af L1b's
+--               fortrydelse, som sletter importens egne slettes-rækker helt, og fremmede rækker må kun ændre cache, der
+--               regenereres. Derfor rummer listen ingen navne eller tekst (designvalg 8).
+--   klasse      INSERT og DELETE får tabellens klasse, en fanget UPDATE får projektion (designvalg 3);
+--               red_begin_import_batch logger autorisationens forbrug og batchrækken eksplicit som audit.
+--   pk          primærnøglens kolonner (pg_index.indisprimary) som jsonb, bygget af creation_import_pk ét sted, så
+--               egen-opslaget og efterbilledet altid ser samme form.
+--   after_sha256  sættes af finalize (Task 4) og af replay-grenen i red_begin_import_batch, begge med
+--               creation_import_after_sha.
+CREATE TABLE IF NOT EXISTS private.creation_import_write (
+  id bigint GENERATED BY DEFAULT AS IDENTITY CONSTRAINT creation_import_write_pkey PRIMARY KEY,
+  import_id uuid NOT NULL CONSTRAINT creation_import_write_import_id_fkey REFERENCES private.creation_import(id),
+  batch_id uuid NOT NULL CONSTRAINT creation_import_write_batch_id_fkey REFERENCES private.reimport_batch(id),
+  element_id text,
+  seq integer NOT NULL CONSTRAINT creation_import_write_seq_check CHECK (seq>0),
+  tabel text NOT NULL,
+  pk jsonb NOT NULL CONSTRAINT creation_import_write_pk_check CHECK (jsonb_typeof(pk)='object'),
+  op text NOT NULL CONSTRAINT creation_import_write_op_check CHECK (op IN ('INSERT','UPDATE','DELETE')),
+  klasse text NOT NULL CONSTRAINT creation_import_write_klasse_check
+    CHECK (klasse IN ('slettes','skelet','audit','midlertidig','projektion')),
+  egen boolean NOT NULL,
+  kolonner text[],
+  foer jsonb,
+  efter jsonb,
+  after_sha256 text CONSTRAINT creation_import_write_after_sha256_check CHECK (after_sha256 ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT creation_import_write_update_check
+    CHECK (op='UPDATE' OR (kolonner IS NULL AND foer IS NULL AND efter IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS creation_import_write_batch_seq_key ON private.creation_import_write(batch_id,seq);
+CREATE INDEX IF NOT EXISTS creation_import_write_import_tabel_pk_idx ON private.creation_import_write(import_id,tabel,pk);
+ALTER TABLE private.creation_import_write ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.creation_import_write FROM PUBLIC,anon,authenticated,service_role;
+
+-- Primærnøglen af en række (to_jsonb af rækken) som jsonb {kolonne: værdi}. NULL, hvis tabellen ikke har en.
+CREATE OR REPLACE FUNCTION private.creation_import_pk(p_tabel text, p_row jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT jsonb_object_agg(a.attname::text, p_row->(a.attname::text))
+    FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+   WHERE i.indrelid=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END)
+     AND i.indisprimary
+$$;
+
+-- Én logrække. Batchen skal være koblet til en import (ellers IMPORT_BATCH_UGYLDIG); status kontrolleres af
+-- kalderen (triggeren kræver open; replay og finalize logger under en finaliseret batch). element_id kommer fra
+-- app.creation_import_element.
+CREATE OR REPLACE FUNCTION private.creation_import_log(p_batch_id uuid, p_tabel text, p_pk jsonb, p_op text,
+  p_klasse text, p_kolonner text[], p_foer jsonb, p_efter jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_import uuid; v_seq integer; v_egen boolean;
+BEGIN
+  SELECT import_id INTO v_import FROM private.creation_import_batch WHERE batch_id=p_batch_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  SELECT coalesce(max(seq),0)+1 INTO v_seq FROM private.creation_import_write WHERE batch_id=p_batch_id;
+  v_egen:=p_op='INSERT' OR EXISTS (SELECT 1 FROM private.creation_import_write
+                                     WHERE import_id=v_import AND tabel=p_tabel AND pk=p_pk AND op='INSERT');
+  INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner,foer,efter)
+  VALUES (v_import,p_batch_id,nullif(current_setting('app.creation_import_element',true),''),v_seq,p_tabel,p_pk,p_op,
+          p_klasse,v_egen,p_kolonner,p_foer,p_efter);
+END $$;
+
+-- Fangst-triggeren. Uden indstilling affyres den slet ikke (triggerens WHEN-betingelse, Ruling 10); skulle den alligevel
+-- affyres, returnerer den straks uden katalogopslag. Med
+-- indstilling valideres i rækkefølge (designvalg 1): batchen findes, er open, er koblet til en import og blev begyndt i
+-- denne transaktion (begin_xid = pg_current_xact_id(); Ruling 17), ellers IMPORT_BATCH_UGYLDIG; tabellen har en klasse (IMPORT_TABEL_UKLASSIFICERET); klassen er ikke aldrig
+-- (IMPORT_TABEL_FORBUDT). Tabelnavnet står i fejlens DETAIL. En UPDATE logges med navnene på de kolonner, der
+-- ændrede sig, og pk for den nye række; før/efter-værdier kun for skeletprojektioner (Ruling 7).
+-- Trusselsmodel: fangsten værner mod en glemt eller fremmed batch, ikke mod en kalder, der med vilje tømmer eller skifter
+-- indstillingen midt i transaktionen; beviset mod uloggede skrivninger er den uafhængige før/efter-sammenligning (PR 2,
+-- Task 8). TRUNCATE affyrer ingen rækketrigger og ville slippe uden om listen; den afvises derfor under en batch af
+-- trg_creation_import_truncate (IMPORT_TRUNCATE_FORBUDT, se creation_import_truncate_afvis nedenfor).
+CREATE OR REPLACE FUNCTION private.creation_import_capture()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_guc text:=current_setting('app.creation_import_batch',true); v_batch uuid; v_tabel text; v_klasse text;
+  v_old jsonb; v_new jsonb; v_pk jsonb; v_kolonner text[]; v_foer jsonb; v_efter jsonb; v_vaerdier text[];
+BEGIN
+  IF v_guc IS NULL OR v_guc='' THEN RETURN NULL; END IF;
+  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
+  v_batch:=v_guc::uuid;
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+                  WHERE c.batch_id=v_batch AND b.status='open' AND c.begin_xid=pg_current_xact_id()) THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
+  v_tabel:=CASE WHEN TG_TABLE_SCHEMA='public' THEN TG_TABLE_NAME::text ELSE TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME END;
+  SELECT k.klasse INTO v_klasse FROM private.creation_import_tabelklasse() k WHERE k.tabel=v_tabel;
+  IF v_klasse IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_UKLASSIFICERET' USING DETAIL=v_tabel; END IF;
+  IF v_klasse='aldrig' THEN RAISE EXCEPTION 'IMPORT_TABEL_FORBUDT' USING DETAIL=v_tabel; END IF;
+  IF TG_OP='INSERT' THEN
+    v_new:=to_jsonb(NEW);
+  ELSIF TG_OP='DELETE' THEN
+    v_old:=to_jsonb(OLD);
+  ELSE
+    v_old:=to_jsonb(OLD); v_new:=to_jsonb(NEW);
+    IF v_klasse='skelet' THEN
+      SELECT array_agg(p.kolonne) INTO v_vaerdier FROM private.creation_import_projektion() p
+       WHERE p.tabel=v_tabel AND p.art='egen';
+    END IF;
+    SELECT array_agg(n.key ORDER BY n.key COLLATE "C"),
+           jsonb_object_agg(n.key,v_old->n.key) FILTER (WHERE n.key=ANY(v_vaerdier)),
+           jsonb_object_agg(n.key,n.value) FILTER (WHERE n.key=ANY(v_vaerdier))
+      INTO v_kolonner, v_foer, v_efter
+      FROM jsonb_each(v_new) n WHERE n.value IS DISTINCT FROM v_old->n.key;
+    IF v_kolonner IS NULL THEN RETURN NULL; END IF;
+  END IF;
+  v_pk:=private.creation_import_pk(v_tabel,coalesce(v_new,v_old));
+  IF v_pk IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=v_tabel; END IF;
+  PERFORM private.creation_import_log(v_batch,v_tabel,v_pk,TG_OP,
+    CASE WHEN TG_OP='UPDATE' THEN 'projektion' ELSE v_klasse END,v_kolonner,v_foer,v_efter);
+  RETURN NULL;
+END $$;
+
+-- Efterbilledets sha (Ruling 1; Task 4's finalize trin 5 bruger samme funktion):
+-- reimport_canonical_json_sha256(to_jsonb(aktuel række) - tabellens projektion art cache). NULL, hvis rækken ikke
+-- findes længere. Rækken findes med dynamisk SQL over primærnøglen, hver kolonne castet til sin type.
+-- Tidszonen er låst til UTC (Ruling 8): to_jsonb(timestamptz) skriver sessionens offset, så den samme række ellers
+-- ville give forskellig sha i to sessioner. Af samme grund er extra_float_digits låst til 1 (PostgreSQL's standard,
+-- korteste eksakte form; Codex MELLEM): to_jsonb(double precision) skriver efter sessionens indstilling, og place.lat/lon
+-- er double precision. IntervalStyle og bytea_output er låst af samme grund (slutreview M7): to_jsonb(interval) og
+-- to_jsonb(bytea) skriver efter sessionens indstilling. Alt, der genberegner formlen (Task 4's finalize, Task 8's
+-- sammenligning, L1b's låsekontrol), SKAL kalde denne hjælper og ikke skrive udtrykket selv.
+CREATE OR REPLACE FUNCTION private.creation_import_after_sha(p_tabel text, p_pk jsonb)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET timezone='UTC'
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
+DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
+  v_where text; v_row jsonb; v_cache text[];
+BEGIN
+  IF v_rel IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_UKLASSIFICERET' USING DETAIL=p_tabel; END IF;
+  SELECT string_agg(format('t.%I=($1->>%L)::%s',a.attname,a.attname,format_type(a.atttypid,a.atttypmod)),' AND ')
+    INTO v_where
+    FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+   WHERE i.indrelid=v_rel AND i.indisprimary;
+  IF v_where IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=p_tabel; END IF;
+  EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',v_rel,v_where) INTO v_row USING p_pk;
+  IF v_row IS NULL THEN RETURN NULL; END IF;
+  SELECT coalesce(array_agg(p.kolonne),'{}') INTO v_cache
+    FROM private.creation_import_projektion() p WHERE p.tabel=p_tabel AND p.art='cache';
+  RETURN private.reimport_canonical_json_sha256(v_row - v_cache);
+END $$;
+REVOKE ALL ON FUNCTION private.creation_import_pk(text,jsonb),
+  private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb), private.creation_import_capture(),
+  private.creation_import_after_sha(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Begynder en batch under en import. Rækkefølgen er entydig: grundlagskontrol under lås på importrækken → præcis ét
+-- red_begin_reimport → kobling og audit (ny batch) eller replay-audit (finaliseret batch).
+--   * Indstillingen må ikke allerede pege på en batch (IMPORT_BATCH_UGYLDIG): ellers ville red_begin_reimport's egne
+--     skrivninger fanges under den gamle batch. app.creation_import_element nulstilles, før audit-rækkerne logges.
+--   * Under FOR UPDATE på importen: ukendt import → IMPORT_BATCH_GRUNDLAG_UGYLDIG; status skrevet eller senere →
+--     IMPORT_STATUS_UGYLDIG; autorisationens kilde skal være importens, og (profile_id, profile_sha256) skal stå i
+--     importens profiles (IMPORT_BATCH_GRUNDLAG_UGYLDIG). En ukendt autorisation → REIMPORT_WRITER_AUTHORIZATION_INVALID.
+--   * Ny, åben batch: kobling i creation_import_batch med begin_xid = denne transaktion (Ruling 17), autorisationens
+--     forbrug (UPDATE) og batchrækken (INSERT) logges som audit, og først derefter sættes app.creation_import_batch
+--     (transaktionslokalt). Koblingen lægger den udskudte vagt i kø: transaktionen kan kun committes, når batchen er
+--     finaliseret.
+--   * Replay (red_begin_reimport gav en finaliseret batch tilbage og forbrugte den nye autorisation): batchen skal være
+--     koblet til samme import (ellers IMPORT_BATCH_UGYLDIG). Autorisationens forbrug logges som audit under den
+--     finaliserede batch med element_id='replay' og after_sha256 (creation_import_after_sha); ingen indstilling sættes,
+--     og intet andet skrives.
+CREATE OR REPLACE FUNCTION public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid,
+  p_manifest_sha256 text, p_preview_sha256 text)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_foer jsonb; v_efter jsonb; v_auth_source bigint;
+  v_auth_profil text; v_auth_sha text; v_batch uuid; v_status text; v_pk jsonb; v_kolonner text[];
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  IF coalesce(current_setting('app.creation_import_batch',true),'')<>'' THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
+  IF v_import.status NOT IN ('forberedt','delvist skrevet') THEN RAISE EXCEPTION 'IMPORT_STATUS_UGYLDIG'; END IF;
+  SELECT to_jsonb(a), a.source_id, a.profile_id, a.profile_sha256 INTO v_foer, v_auth_source, v_auth_profil, v_auth_sha
+    FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID'; END IF;
+  IF v_auth_source IS DISTINCT FROM v_import.source_id
+     OR NOT v_import.profiles @> jsonb_build_array(jsonb_build_object('profile_id',v_auth_profil,'profile_sha256',v_auth_sha)) THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
+  END IF;
+  v_batch:=public.red_begin_reimport(p_authorization_id,p_manifest_sha256,p_preview_sha256);
+  SELECT to_jsonb(a) INTO v_efter FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
+  -- Kun kolonnenavnene; reimport_authorization er audit, ikke skelet, så ingen værdier (Ruling 7).
+  SELECT array_agg(n.key ORDER BY n.key COLLATE "C") INTO v_kolonner
+    FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
+  v_pk:=private.creation_import_pk('private.reimport_authorization',v_efter);
+  SELECT status INTO v_status FROM private.reimport_batch WHERE id=v_batch;
+  -- Et forældet elementmærke fra før begin må ikke mærke begins audit-rækker (Ruling 11).
+  PERFORM set_config('app.creation_import_element','',true);
+  IF v_status='open' THEN
+    INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid) VALUES(v_batch,p_import_id,pg_current_xact_id());
+    PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
+      v_kolonner,NULL,NULL);
+    PERFORM private.creation_import_log(v_batch,'private.reimport_batch',
+      private.creation_import_pk('private.reimport_batch',(SELECT to_jsonb(b) FROM private.reimport_batch b WHERE b.id=v_batch)),
+      'INSERT','audit',NULL,NULL,NULL);
+    PERFORM set_config('app.creation_import_batch',v_batch::text,true);
+  ELSIF v_status='finalized' THEN
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch WHERE batch_id=v_batch AND import_id=p_import_id) THEN
+      RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+    END IF;
+    PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
+      v_kolonner,NULL,NULL);
+    UPDATE private.creation_import_write
+       SET element_id='replay',
+           after_sha256=private.creation_import_after_sha('private.reimport_authorization',v_pk)
+     WHERE batch_id=v_batch AND seq=(SELECT max(seq) FROM private.creation_import_write WHERE batch_id=v_batch);
+  ELSE
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
+  RETURN v_batch;
+END $$;
+REVOKE ALL ON FUNCTION public.red_begin_import_batch(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_begin_import_batch(uuid,uuid,text,text) TO authenticated;
+
+-- ---------- L0 Task 4: finalize med kontrol (regel 1) og indholds-sha ----------
+-- Afledt tabel (Ruling 12): en tabel med mindst én kolonne uden for primærnøglen, hvor hver sådan kolonne er
+-- projektion art cache for tabellen. Rækkerne er da en ren projektion af andre rækker (invariant 4), og en trigger må
+-- slette en fremmed række i dem (regen_person_visning sletter fra slaegtsnavn_karantaene, også for fremmede personer).
+-- Betingelsen er generisk og læser pg_catalog og projektion(); intet tabelnavn står her. Mindst én kolonne kræves, så en
+-- tabel med kun primærnøgle ikke bliver afledt af tomhed. En ukendt tabel er ikke afledt.
+CREATE OR REPLACE FUNCTION private.creation_import_afledt_tabel(p_tabel text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  WITH rel AS (
+    SELECT to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END)::oid AS oid
+  ), kol AS (
+    SELECT a.attname::text AS kolonne
+      FROM rel JOIN pg_catalog.pg_attribute a ON a.attrelid=rel.oid
+     WHERE a.attnum>0 AND NOT a.attisdropped
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+                        WHERE i.indrelid=rel.oid AND i.indisprimary AND a.attnum=ANY(i.indkey))
+  )
+  SELECT EXISTS (SELECT 1 FROM kol)
+     AND NOT EXISTS (SELECT 1 FROM kol
+                      WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_projektion() p
+                                         WHERE p.tabel=p_tabel AND p.kolonne=kol.kolonne AND p.art='cache'))
+$$;
+
+-- Regel 1 (spec §6.2): en import ændrer kun sine egne rækker, og en fremmed række må kun ændre cache. Kontrollen læser
+-- batchens listerækker (kun kolonnenavne, aldrig værdier) og rejser for den første i seq-orden, der bryder en regel;
+-- tabel, pk og kolonner står i DETAIL, så SQLERRM er koden alene.
+--   IMPORT_KONTROL_FREMMED_RAEKKE    UPDATE med egen=false og kolonner uden for projektion art cache for tabellen;
+--   IMPORT_KONTROL_UOPLISTET_FELT    UPDATE med egen=true og kolonner uden for projektion (egen eller cache);
+--   IMPORT_KONTROL_FREMMED_SLETNING  DELETE med egen=false, undtagen i en afledt tabel (creation_import_afledt_tabel).
+-- Reglerne gælder ikke for tabeller i klassen audit (autorisationen, batchen, historikken). Klassen tages fra
+-- tabelklasse(), ikke fra rækkens klasse: en fanget UPDATE er altid projektion (designvalg 3), også på en audit-tabel.
+CREATE OR REPLACE FUNCTION private.creation_import_kontroller(p_batch_id uuid)
+RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE r record;
+BEGIN
+  WITH tab AS (
+    SELECT t.tabel, k.klasse,
+           (SELECT coalesce(array_agg(p.kolonne) FILTER (WHERE p.art='cache'),'{}') FROM private.creation_import_projektion() p
+             WHERE p.tabel=t.tabel) AS cache,
+           (SELECT coalesce(array_agg(p.kolonne),'{}') FROM private.creation_import_projektion() p
+             WHERE p.tabel=t.tabel) AS projektion,
+           private.creation_import_afledt_tabel(t.tabel) AS afledt
+      FROM (SELECT DISTINCT w.tabel FROM private.creation_import_write w WHERE w.batch_id=p_batch_id) t
+      LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=t.tabel
+  ), brud AS (
+    SELECT w.seq, w.tabel, w.pk, w.kolonner,
+           CASE WHEN w.op='UPDATE' AND NOT w.egen AND NOT coalesce(w.kolonner<@tab.cache,false)
+                  THEN 'IMPORT_KONTROL_FREMMED_RAEKKE'
+                WHEN w.op='UPDATE' AND w.egen AND NOT coalesce(w.kolonner<@tab.projektion,false)
+                  THEN 'IMPORT_KONTROL_UOPLISTET_FELT'
+                WHEN w.op='DELETE' AND NOT w.egen AND NOT tab.afledt
+                  THEN 'IMPORT_KONTROL_FREMMED_SLETNING' END AS kode
+      FROM private.creation_import_write w JOIN tab ON tab.tabel=w.tabel
+     WHERE w.batch_id=p_batch_id AND tab.klasse IS DISTINCT FROM 'audit'
+  )
+  SELECT * INTO r FROM brud WHERE kode IS NOT NULL ORDER BY seq LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '%', r.kode
+      USING DETAIL=format('tabel=%s pk=%s kolonner=%s seq=%s',r.tabel,r.pk,coalesce(r.kolonner::text,'∅'),r.seq);
+  END IF;
+END $$;
+
+-- Afslutter en batch under en import. Kræver redaktør og en række i creation_import_batch (ellers
+-- IMPORT_BATCH_UGYLDIG). Indstillingen skal pege på netop denne batch, og batchen skal være begyndt i denne transaktion
+-- (begin_xid = pg_current_xact_id()); ellers IMPORT_BATCH_UGYLDIG (Ruling 17, afløser Ruling 13's tomme indstilling).
+-- Så kan en batch kun finaliseres i den transaktion, hvis skrivninger fangsten har set, og nulstillingen i trin 2 kan
+-- ikke tavst stoppe fangsten for en anden åben batch. Importrækken låses FOR UPDATE før batchen
+-- (samme låseorden som red_begin_import_batch), og batchen skal være åben og redaktørens (require_reimport_open_batch).
+-- Derefter, i denne rækkefølge:
+--   1. creation_import_kontroller, mens batchen stadig er open.
+--   2. app.creation_import_batch og app.creation_import_element nulstilles (transaktionslokalt). Triggerens
+--      WHEN-betingelse lægger derefter ingen hændelse i kø, og funktionen ville også selv returnere straks.
+--   3. red_finalize_reimport sætter batchen til finalized; den UPDATE fanges ikke (ellers ville triggeren se en batch,
+--      der ikke længere er open, og rejse IMPORT_BATCH_UGYLDIG).
+--   4. Batchrækkens UPDATE logges eksplicit som audit med creation_import_log (som begin gør), med kolonnenavnene og
+--      uden værdier (Ruling 7) og uden element.
+--   5. Til sidst, når batchrækkens UPDATE er logget: after_sha256 på den seneste logrække (højeste seq) pr. (tabel, pk)
+--      i batchen, med creation_import_after_sha (NULL for en nøgle, hvis række er væk). Tidligere logrækker for samme
+--      nøgle forbliver NULL; efterbilledet hører til nøglen, ikke til hver mellemtilstand.
+--   6. Importens status forberedt → delvist skrevet, og koblingens markør import_finaliseret sættes (det eneste sted,
+--      den sættes); den udskudte vagt kræver markøren ved commit. Begge er kontroltabeller og fanges ikke.
+-- Returværdien er red_finalize_reimport's resultat plus "skriveliste": {"<tabel>": {"<klasse>": n}} for batchen.
+CREATE OR REPLACE FUNCTION public.red_finalize_import_batch(p_batch_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import uuid; v_begin_xid xid8; v_foer jsonb; v_efter jsonb; v_kolonner text[]; v_res jsonb; v_liste jsonb;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  SELECT import_id, begin_xid INTO v_import, v_begin_xid FROM private.creation_import_batch WHERE batch_id=p_batch_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  IF coalesce(current_setting('app.creation_import_batch',true),'')<>p_batch_id::text
+     OR v_begin_xid<>pg_current_xact_id() THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
+  PERFORM 1 FROM private.creation_import WHERE id=v_import FOR UPDATE;
+  PERFORM private.require_reimport_open_batch(p_batch_id);
+  -- 1. Regel 1, mens batchen er åben.
+  PERFORM private.creation_import_kontroller(p_batch_id);
+  -- 2. Nulstil indstillingerne.
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+  -- 3. Den eksisterende ramme finaliserer batchen.
+  SELECT to_jsonb(b) INTO v_foer FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  v_res:=public.red_finalize_reimport(p_batch_id);
+  SELECT to_jsonb(b) INTO v_efter FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  -- 4. Batchrækkens UPDATE som audit (kun kolonnenavnene).
+  SELECT array_agg(n.key ORDER BY n.key COLLATE "C") INTO v_kolonner
+    FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
+  PERFORM private.creation_import_log(p_batch_id,'private.reimport_batch',
+    private.creation_import_pk('private.reimport_batch',v_efter),'UPDATE','audit',v_kolonner,NULL,NULL);
+  -- 5. Indholds-sha på den seneste logrække pr. nøgle.
+  UPDATE private.creation_import_write w
+     SET after_sha256=private.creation_import_after_sha(w.tabel,w.pk)
+   WHERE w.id IN (SELECT DISTINCT ON (x.tabel,x.pk) x.id FROM private.creation_import_write x
+                   WHERE x.batch_id=p_batch_id ORDER BY x.tabel,x.pk,x.seq DESC);
+  -- 6. Importens status og koblingens markør.
+  UPDATE private.creation_import SET status='delvist skrevet', updated_at=clock_timestamp()
+   WHERE id=v_import AND status='forberedt';
+  UPDATE private.creation_import_batch SET import_finaliseret=true WHERE batch_id=p_batch_id;
+  SELECT coalesce(jsonb_object_agg(t.tabel,t.klasser),'{}'::jsonb) INTO v_liste
+    FROM (SELECT x.tabel, jsonb_object_agg(x.klasse,x.n) AS klasser
+            FROM (SELECT w.tabel, w.klasse, count(*) AS n FROM private.creation_import_write w
+                   WHERE w.batch_id=p_batch_id GROUP BY w.tabel, w.klasse) x
+           GROUP BY x.tabel) t;
+  RETURN v_res||jsonb_build_object('skriveliste',v_liste);
+END $$;
+
+-- Den udskudte vagt (Ruling 17): constraint-triggeren trg_creation_import_batch_finaliseret (DEFERRABLE INITIALLY
+-- DEFERRED, AFTER INSERT på private.creation_import_batch; oprettes sidst i blokken) affyres ved commit for hver kobling,
+-- transaktionen har indsat, og afviser commit med IMPORT_BATCH_IKKE_FINALISERET, medmindre batchen er finalized OG
+-- koblingens markør import_finaliseret er sat (kun red_finalize_import_batch sætter den; den gamle red_finalize_reimport
+-- gør altså ikke en koblet batch committbar). Koblingen læses ved affyringen, ikke fra NEW, som er rækken ved INSERT.
+-- En koblet batch kan derfor aldrig committes åben. Replay indsætter ingen kobling og berøres ikke. SECURITY DEFINER:
+-- ved commit kører funktionen som klientrollen (authenticated), der ikke kan læse private.
+CREATE OR REPLACE FUNCTION private.creation_import_batch_finaliseret()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+                  WHERE c.batch_id=NEW.batch_id AND c.import_finaliseret AND b.status='finalized') THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_IKKE_FINALISERET' USING DETAIL=format('batch=%s',NEW.batch_id);
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
+  private.creation_import_batch_finaliseret() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.red_finalize_import_batch(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_finalize_import_batch(uuid) TO authenticated;
+
+-- TRUNCATE under en batch (slutreview I2): TRUNCATE affyrer ingen rækketrigger, så trg_creation_import ser den ikke, og
+-- rækkerne ville forsvinde uden at stå på skrivelisten. Statement-triggeren trg_creation_import_truncate (BEFORE
+-- TRUNCATE, samme WHEN-betingelse som fangsten; oprettes i loopet nedenfor) kalder denne funktion, som afviser med
+-- IMPORT_TRUNCATE_FORBUDT og tabelnavnet i DETAIL. Uden indstillingen affyres den ikke, og TRUNCATE virker som før.
+CREATE OR REPLACE FUNCTION private.creation_import_truncate_afvis()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  RAISE EXCEPTION 'IMPORT_TRUNCATE_FORBUDT' USING DETAIL=TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME;
+END $$;
+REVOKE ALL ON FUNCTION private.creation_import_truncate_afvis() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Triggerne sættes på hver tabel i kataloget. Loopet står sidst, efter alle tabeller i begge katalogrækkefølger, og
+-- opretter KUN en manglende trigger; det dropper aldrig (log_change's DROP TRIGGER IF EXISTS tager ACCESS EXCLUSIVE og
+-- blokerer læserne på det levende site). CREATE TRIGGER tager SHARE ROW EXCLUSIVE: kortvarigt mod skrivere, ikke
+-- læsere. En ændret triggerdefinition kræver en egen beslutning om låsning, ikke en stille DROP her.
+-- Pr. tabel to triggere, hver oprettet for sig, hvis den mangler: fangsten trg_creation_import (AFTER INSERT OR UPDATE
+-- OR DELETE, FOR EACH ROW) og TRUNCATE-afvisningen trg_creation_import_truncate (BEFORE TRUNCATE, FOR EACH STATEMENT).
+-- WHEN-betingelsen (Ruling 10) evalueres, når rækken skrives: uden app.creation_import_batch lægges ingen
+-- AFTER-hændelse i kø, så almindelige skrivninger i prod ikke betaler for triggeren. Funktionens tidlige RETURN er et
+-- ekstra værn.
+-- Samme blok opretter den udskudte vagt trg_creation_import_batch_finaliseret på koblingen (Ruling 17), også kun hvis
+-- den mangler: CREATE CONSTRAINT TRIGGER har hverken IF NOT EXISTS eller OR REPLACE. Tabellen er ny i denne blok og tom.
+DO $creation_import_trigger$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT k.tabel, to_regclass(CASE WHEN k.tabel LIKE 'private.%' THEN k.tabel ELSE 'public.'||k.tabel END) AS rel
+             FROM private.creation_import_tabelklasse() k ORDER BY k.tabel LOOP
+    IF r.rel IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+                                          WHERE t.tgrelid=r.rel AND t.tgname='trg_creation_import') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_capture()', r.rel);
+    END IF;
+    IF r.rel IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+                                          WHERE t.tgrelid=r.rel AND t.tgname='trg_creation_import_truncate') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_truncate_afvis()', r.rel);
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid='private.creation_import_batch'::regclass
+                    AND t.tgname='trg_creation_import_batch_finaliseret') THEN
+    CREATE CONSTRAINT TRIGGER trg_creation_import_batch_finaliseret AFTER INSERT ON private.creation_import_batch
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.creation_import_batch_finaliseret();
+  END IF;
+END $creation_import_trigger$;
+
+-- ---------- L0: katalogvagtens undtagelser for importens nye kolonner ----------
+-- private.person_purge_undtagelser() er en eksisterende funktion, der rettes, hvor den står (schema.sql). Prod
+-- deployer denne blok ALENE, så den endelige definition (kopieret fra schema.sql, med importens og skrivelistens
+-- kolonner som undtagelser med begrundelse) skal stå her, ellers svarer prods katalog ikke til schema.sql. Ingen
+-- signatur ændres; ACL står uændret (CREATE OR REPLACE).
+CREATE OR REPLACE FUNCTION private.person_purge_undtagelser()
+RETURNS TABLE(tabel text, kolonne text, begrundelse text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT u.tabel, k.kolonne, u.begrundelse
+    FROM (VALUES
+    -- Hele tabeller (kolonne '*'): kun bogens lag og rene opslagstabeller uden P-sti.
+    -- Bogens lag (Global Constraints; slettes aldrig). P's spor her er bogtekst og bevares; de steder, der læser dem
+    -- (S46, S50, S58, NY-C), står i inventaret.
+    ('private.source_record', ARRAY['*'], 'bogens lag'),
+    ('private.source_record_occurrence', ARRAY['*'], 'bogens lag'),
+    ('private.source_record_anchor_event', ARRAY['*'], 'bogens lag (underordnet source_record)'),
+    ('private.source_record_placement', ARRAY['*'], 'bogens lag (underordnet source_record)'),
+    ('private.source_record_placement_decision', ARRAY['*'], 'bogens lag (underordnet source_record); evidence er S58'),
+    ('private.source_record_revision_event', ARRAY['*'], 'bogens lag (underordnet source_record)'),
+    ('private.source_observation', ARRAY['*'], 'bogens lag'),
+    ('private.source_observation_text', ARRAY['*'], 'bogens lag (underordnet source_observation)'),
+    ('private.source_mention', ARRAY['*'], 'bogens lag'),
+    ('private.source_rendition', ARRAY['*'], 'bogens lag'),
+    ('private.extraction_run', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona_mention', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona_placement', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona_placement_decision', ARRAY['*'], 'bogens lag; evidence er S58'),
+    ('private.interpretation', ARRAY['*'], 'bogens lag; value/decision_evidence er S58'),
+    ('private.interpretation_observation', ARRAY['*'], 'bogens lag'),
+    ('private.interpretation_party', ARRAY['*'], 'bogens lag'),
+    ('private.identity_control_run', ARRAY['*'], 'bogens lag'),
+    ('private.identity_control_sample', ARRAY['*'], 'bogens lag; mapping/expected er S46'),
+    ('private.identity_control_event', ARRAY['*'], 'bogens lag'),
+    ('private.identity_control_exclusion', ARRAY['*'], 'bogens lag; source_persona_id er NY-C'),
+    ('private.reimport_writer_profile', ARRAY['*'], 'bogens lag (skriverprofil)'),
+    ('private.narrative_record_cutover_receipt', ARRAY['*'], 'bogens lag; result er S50'),
+    ('private.clause_disposition', ARRAY['*'], 'bogens lag (slettegraf §3.2: vocab/clause_disposition, schema l. 1125-1135)'),
+    -- Opslagstabeller uden P-sti (slettegraf §2.3 »øvrige«).
+    ('source', ARRAY['*'], 'opslag: kilder/udgaver; ingen P-sti (slettegraf §2.3)'),
+    ('place', ARRAY['*'], 'opslag: steder; ingen P-sti (slettegraf §2.3)'),
+    ('estate', ARRAY['*'], 'opslag: ejendomme; ingen P-sti (slettegraf §2.3)'),
+    ('organisation', ARRAY['*'], 'opslag: organisationer; ingen P-sti (slettegraf §2.3)'),
+    ('lineage', ARRAY['*'], 'opslag: linjer; ingen P-sti (slettegraf §2.3)'),
+    ('slaegt', ARRAY['*'], 'opslag: slægter; ingen P-sti (slettegraf §2.3)'),
+    ('vocab', ARRAY['*'], 'opslag: kontrolleret vokabular (slettegraf §2.3)'),
+    ('private.vocab', ARRAY['*'], 'opslag: kontrolleret vokabular for bogens lag (slettegraf §2.3, §3.2)'),
+
+    -- Kolonne for kolonne. Faste begrundelser: egen nøgle · FK/reference til en ikke-person-tabel · kontrolleret
+    -- værdi/status · hash/tælling · aktør (redaktør/bruger; brugerkonti er uden for scope, R15) · mål/teknik ·
+    -- beskriver kun rækkens egen person/genstand (findes via inventarkolonnen og følger dens sted).
+    -- public
+    ('assertion', ARRAY['id'], 'egen nøgle; P''s påstande findes via target (S15)'),
+    ('assertion', ARRAY['date_qualifier','date_certainty','calendar'], 'kontrolleret værdi'),
+    ('bookmark', ARRAY['id'], 'egen nøgle'),
+    ('bookmark', ARRAY['user_id'], 'aktør: brugerkonto (auth.users), uden for scope (R15)'),
+    ('change_event', ARRAY['id','seq'], 'egen nøgle/rækkefølge'),
+    ('change_event', ARRAY['change_set_id'], 'reference til change_set; sættet afgøres af S52-S55 (§2.4)'),
+    ('change_event', ARRAY['op'], 'kontrolleret værdi'),
+    ('change_set', ARRAY['id'], 'egen nøgle'),
+    ('change_set', ARRAY['actor_id','actor_navn','actor_rolle'], 'aktør: redaktør, uden for scope (R15)'),
+    ('change_set', ARRAY['operation','subjekt_synlighed'], 'kontrolleret værdi'),
+    ('citation', ARRAY['id'], 'egen nøgle'),
+    ('citation', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('citation', ARRAY['side','citat_dato'], 'kildens side/rå dato; beskriver kun citatet, intet person-id'),
+    ('citation', ARRAY['kvalitet'], 'kontrolleret værdi'),
+    ('coat_of_arms', ARRAY['id'], 'egen nøgle'),
+    ('coat_of_arms', ARRAY['blasonering','note'], 'opslag: våbnets egen beskrivelse; ingen P-sti (våben er en entitet som place/estate, §2.3); ikke i §4.1''s scanliste'),
+    ('conclusion', ARRAY['id'], 'egen nøgle'),
+    ('conclusion', ARRAY['status'], 'kontrolleret værdi'),
+    ('conclusion', ARRAY['blaastemplet_af'], 'proveniens (udgave eller ''Redaktør''), intet person-id'),
+    ('entity_description', ARRAY['id','version'], 'egen nøgle/version'),
+    ('entity_description', ARRAY['kind','language_code','status'], 'kontrolleret værdi'),
+    ('entity_description', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('fact', ARRAY['id'], 'egen nøgle; P''s fakta findes via subjekt (S13)'),
+    ('fact', ARRAY['faktatype'], 'kontrolleret værdi (vocab)'),
+    ('fact', ARRAY['sted_id'], 'reference til opslag (place)'),
+    ('family', ARRAY['type'], 'kontrolleret værdi'),
+    ('family_member', ARRAY['rolle','ordinal','konfidens'], 'beskriver kun rækkens eget medlemskab (S3)'),
+    ('feed_pin', ARRAY['id'], 'egen nøgle'),
+    ('feed_pin', ARRAY['handling'], 'kontrolleret værdi'),
+    ('feed_pin', ARRAY['oprettet_af'], 'aktør: redaktør, uden for scope (R15)'),
+    ('haendelse', ARRAY['id'], 'egen nøgle'),
+    ('haendelse', ARRAY['noegle','span_start','span_laengde'], 'position i rækkens eget narrativ (S25)'),
+    ('haendelse', ARRAY['kategori','date_qualifier','feed_status'], 'kontrolleret værdi'),
+    ('haendelse', ARRAY['date_raw'], 'rå dato fra rækkens egen klausul; intet person-id'),
+    ('haendelse', ARRAY['pass_version'], 'udtræksversion (teknik)'),
+    ('historical_event', ARRAY['id'], 'egen nøgle'),
+    ('historical_event', ARRAY['navn'], 'opslag: historisk begivenhed; ingen P-sti'),
+    ('import_korrektion', ARRAY['id'], 'egen nøgle'),
+    ('import_korrektion', ARRAY['felt','status'], 'kontrolleret værdi'),
+    ('import_korrektion', ARRAY['input_fingerprint'], 'hash'),
+    ('import_korrektion', ARRAY['actor_id','actor_navn'], 'aktør: redaktør, uden for scope (R15)'),
+    ('lineage_scheme', ARRAY['id'], 'egen nøgle'),
+    ('lineage_scheme', ARRAY['slaegt_id','source_id'], 'reference til opslag (slaegt/source)'),
+    ('lineage_scheme', ARRAY['kind','label'], 'opslag: bogens linjeskema; ingen P-sti'),
+    ('lineage_scheme_entry', ARRAY['id','sort_order'], 'egen nøgle/rækkefølge'),
+    ('lineage_scheme_entry', ARRAY['scheme_id','slaegt_id'], 'reference til opslag (lineage_scheme/slaegt)'),
+    ('lineage_scheme_entry', ARRAY['code','label'], 'opslag: bogens linjeskema; ingen P-sti'),
+    ('lineage_scheme_entry_lineage', ARRAY['entry_id','lineage_id','slaegt_id'], 'reference til opslag (linjeskema/lineage/slaegt)'),
+    ('lineage_scheme_entry_lineage', ARRAY['relation_kind'], 'kontrolleret værdi'),
+    ('media', ARRAY['slags','upload_status','rettigheder_status','mime_type'], 'kontrolleret værdi'),
+    ('media', ARRAY['bucket'], 'lagerspand (teknik); stien er S37'),
+    ('media', ARRAY['datering'], 'mediets rå dato; intet person-id'),
+    ('media', ARRAY['byte_size','bredde','hoejde'], 'mål'),
+    ('media', ARRAY['sha256'], 'hash'),
+    ('media_variant', ARRAY['id'], 'egen nøgle'),
+    ('media_variant', ARRAY['tier','mime_type'], 'kontrolleret værdi'),
+    ('media_variant', ARRAY['byte_size','bredde','hoejde'], 'mål'),
+    ('narrative', ARRAY['id'], 'egen nøgle; P''s narrativer findes via subjekt (S21)'),
+    ('narrative', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('narrative', ARRAY['side'], 'kildens side'),
+    ('note', ARRAY['id'], 'egen nøgle'),
+    ('paastand_korrektion', ARRAY['id'], 'egen nøgle'),
+    ('paastand_korrektion', ARRAY['grund'], 'kontrolleret værdi (bogen_har_ret, linjeskift-v1)'),
+    ('paastand_korrektion', ARRAY['interpretation_id'], 'reference til bogens lag (interpretation)'),
+    ('paastand_korrektion', ARRAY['actor_id','actor_navn'], 'aktør: redaktør, uden for scope (R15)'),
+    ('person_external_id', ARRAY['linje','nr','slaegtled_lokal','slaegtled_gennem','kuld'], 'beskriver kun rækkens egen person (S2)'),
+    ('person_lineage_membership', ARRAY['lineage_id'], 'reference til opslag (lineage)'),
+    ('person_lineage_membership', ARRAY['role'], 'kontrolleret værdi'),
+    ('person_lineage_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S8)'),
+    ('person_slaegt_membership', ARRAY['slaegt_id'], 'reference til opslag (slaegt)'),
+    ('person_slaegt_membership', ARRAY['membership_kind'], 'kontrolleret værdi'),
+    ('person_slaegt_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S7)'),
+    ('profiles', ARRAY['id','rolle','email','navn'], 'brugerkonto, uden for scope (R15; spec §3)'),
+    ('relation', ARRAY['id'], 'egen nøgle; P''s relationer findes via enderne (S14/S19)'),
+    ('relation', ARRAY['rolle','erhvervelsesmaade','period_type','konfidens'], 'kontrolleret værdi'),
+    ('relation', ARRAY['periode_raw'], 'rå periodetekst for rækkens egen relation; intet person-id'),
+    ('relation', ARRAY['kvalifikator'], 'rollekvalifikation (fx primaer, bbox); intet person-id'),
+    ('repository', ARRAY['id'], 'egen nøgle'),
+    ('repository', ARRAY['navn','adresse'], 'opslag: arkiv; ingen P-sti'),
+    ('slaegtsnavn_karantaene', ARRAY['n_distinct'], 'tælling'),
+    ('story', ARRAY['id'], 'egen nøgle'),
+    ('story', ARRAY['historical_event_id'], 'reference til opslag (historical_event)'),
+    ('story', ARRAY['date_qualifier','status','oprindelse'], 'kontrolleret værdi'),
+    ('story', ARRAY['date_raw'], 'rå dato for rækkens egen historie; intet person-id'),
+    ('story', ARRAY['llm_model','llm_promptversion'], 'teknik'),
+    ('story', ARRAY['skabt_af','godkendt_af'], 'aktør: redaktør, uden for scope (R15)'),
+    ('story_kilde', ARRAY['id'], 'egen nøgle'),
+    ('story_kilde', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('story_kilde', ARRAY['side'], 'kildens side'),
+    ('suggestion', ARRAY['id'], 'egen nøgle'),
+    ('suggestion', ARRAY['status','art','felt'], 'kontrolleret værdi'),
+    ('suggestion', ARRAY['forslagsstiller'], 'aktør: bruger, uden for scope (R15)'),
+    ('suggestion', ARRAY['kilde_source_id'], 'reference til opslag (source)'),
+    ('version_pk_registry', ARRAY['tabel','pk_cols','skip_cols'], 'metadata om versionerede tabeller; ingen rækkedata'),
+    -- private
+    ('private.person_purge_udbakke', ARRAY['bucket','sti'],
+      'indholdsadresseret Storage-udbakke; ingen personreference eller klientadgang (Task 8a)'),
+    ('private.person_purge_manifest', ARRAY['xid','backend_pid','person_id','tabel','pk','grund','forrige_version'],
+      'internt transaktionsmanifest; tømmes af sletningen, ingen klientadgang (Task 5)'),
+    ('private.entity_description_source', ARRAY['source_record_id'], 'reference til bogens lag'),
+    ('private.feed_cursor_noegle', ARRAY['noegle'], 'teknik: feedets krypteringsnøgle til bladremærker (review 37 Y3); ingen P-sti'),
+    ('private.identity_control_parent_card', ARRAY['id','interpretation_key','interpretation_version'], 'egen nøgle/fortolkningsnøgle'),
+    ('private.identity_control_parent_card', ARRAY['control_run_id','counterpart_persona_id'], 'reference til bogens lag'),
+    ('private.identity_control_parent_event', ARRAY['seq','line'], 'egen rækkefølge/arklinje'),
+    ('private.identity_control_parent_event', ARRAY['outcome'], 'kontrolleret værdi'),
+    ('private.identity_control_parent_event', ARRAY['sheet_sha256','rows_sha256'], 'hash'),
+    ('private.identity_control_parent_event', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.identity_mutation_generation', ARRAY['generation','guard_backend_pid'], 'teknik: generationstæller og backend'),
+    ('private.identity_relation_update_prelock', ARRAY['backend_pid'], 'teknik: backend (transient, S51)'),
+    ('private.interpretation_predicate', ARRAY['predicate','interpretation_kind','category','value_kind','status','introduced_in'], 'opslag: prædikatkatalog; ingen P-sti'),
+    ('private.interpretation_promotion', ARRAY['id'], 'egen nøgle'),
+    ('private.interpretation_promotion', ARRAY['rule_key','rule_version','batch_id'], 'reference til regelkatalog/batch'),
+    ('private.interpretation_promotion', ARRAY['promoted_by','promoted_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.interpretation_promotion_batch', ARRAY['id'], 'egen nøgle'),
+    ('private.interpretation_promotion_batch', ARRAY['rule_profile_hash','preview_hash','items_sha256'], 'hash'),
+    ('private.interpretation_promotion_batch', ARRAY['requested_count'], 'tælling'),
+    ('private.interpretation_promotion_batch', ARRAY['promoted_by','promoted_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.interpretation_promotion_rule', ARRAY['rule_key','rule_version','predicate','interpretation_kind','target_type','expected_fact_type','value_kind','status','rule_mode'], 'opslag: regelkatalog; ingen P-sti'),
+    ('private.interpretation_promotion_rule_line', ARRAY['rule_key','predicate'], 'opslag: regelkatalog; ingen P-sti'),
+    ('private.legacy_placement_disposition', ARRAY['source_id','placement_id'], 'reference til opslag/bogens lag'),
+    ('private.legacy_placement_disposition', ARRAY['version'], 'egen version'),
+    ('private.legacy_placement_disposition', ARRAY['disposition'], 'kontrolleret værdi'),
+    ('private.legacy_placement_disposition', ARRAY['legacy_sha256'], 'hash'),
+    ('private.legacy_placement_disposition', ARRAY['decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.marriage_ordinal_correction', ARRAY['id','interpretation_key'], 'egen nøgle/fortolkningsnøgle'),
+    ('private.marriage_ordinal_correction', ARRAY['interpretation_id'], 'reference til bogens lag'),
+    ('private.marriage_ordinal_correction', ARRAY['party_version_from','party_version_to','ordinal_from','ordinal_to'], 'versions- og ordenstal'),
+    ('private.marriage_ordinal_correction', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.narrative_legacy_publication', ARRAY['legacy_publication_ref'], 'egen nøgle'),
+    ('private.narrative_legacy_publication', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.narrative_legacy_publication', ARRAY['baseline_sha256'], 'hash'),
+    ('private.narrative_legacy_publication', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.narrative_publication_event', ARRAY['id','stream_ref','stream_version'], 'egen nøgle/strøm'),
+    ('private.narrative_publication_event', ARRAY['binding_id','legacy_publication_ref','reversed_event_id','source_record_id','source_id'], 'reference til publiceringstilstand/bogens lag/opslag; P''s rækker findes via narrative_id (S23)'),
+    ('private.narrative_publication_event', ARRAY['event_type'], 'kontrolleret værdi'),
+    ('private.narrative_publication_event', ARRAY['before_state_sha256','after_state_sha256'], 'hash'),
+    ('private.narrative_publication_event', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.narrative_record_contract', ARRAY['version'], 'kontraktversion (teknik)'),
+    ('private.narrative_record_publication', ARRAY['id','record_ref'], 'egen nøgle/reference'),
+    ('private.narrative_record_publication', ARRAY['source_record_id'], 'reference til bogens lag'),
+    ('private.narrative_record_publication', ARRAY['record_label','citation_label'], 'bogens etiketter for posten; intet person-id'),
+    ('private.narrative_record_publication', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.reimport_authorization', ARRAY['id','nonce'], 'egen nøgle'),
+    ('private.reimport_authorization', ARRAY['operation','status'], 'kontrolleret værdi'),
+    ('private.reimport_authorization', ARRAY['manifest_sha256','preview_sha256','profile_sha256'], 'hash'),
+    ('private.reimport_authorization', ARRAY['database_identity'], 'teknik: databaseidentitet'),
+    ('private.reimport_authorization', ARRAY['source_id','profile_id'], 'reference til opslag/skriverprofil'),
+    ('private.reimport_authorization', ARRAY['expected_counts'], 'tællinger pr. operation'),
+    ('private.reimport_authorization', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_batch', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_batch', ARRAY['authorization_id','source_id','profile_id'], 'reference til autorisation/opslag/skriverprofil'),
+    ('private.reimport_batch', ARRAY['manifest_sha256','preview_sha256','profile_sha256'], 'hash'),
+    ('private.reimport_batch', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.reimport_batch', ARRAY['expected_counts','observed_counts'], 'tællinger pr. operation'),
+    ('private.reimport_batch', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    -- 7b L0: importenheden. Importen er en kørsel (kilde + skriverprofiler + vindue), ikke en persons data; den
+    -- peger aldrig på en person (decisions 2026-12-02 pkt. 8).
+    ('private.creation_import', ARRAY['id'], 'egen nøgle'),
+    ('private.creation_import', ARRAY['import_key'], 'egen nøgle (importens navn); intet person-id'),
+    ('private.creation_import', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.creation_import', ARRAY['profiles'], 'skriverprofiler (profil-id + hash); intet person-id'),
+    ('private.creation_import', ARRAY['profiles_sha256'], 'hash'),
+    ('private.creation_import', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.creation_import', ARRAY['vindue_lukket_grund'], 'teknik: redaktørens grund til at lukke vinduet; beskriver importen, intet person-id'),
+    ('private.creation_import', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.creation_import_batch', ARRAY['batch_id'], 'egen nøgle/reference til reimport_batch (teknik)'),
+    ('private.creation_import_batch', ARRAY['import_id'], 'reference til creation_import (teknik)'),
+    -- Skrivelisten (designvalg 8, decisions 2026-12-02 pkt. 8): undtagelse med begrundelse, ikke på inventaret.
+    ('private.creation_import_write', ARRAY['id'], 'egen nøgle'),
+    ('private.creation_import_write', ARRAY['import_id','batch_id'], 'reference til creation_import/reimport_batch (teknik)'),
+    ('private.creation_import_write', ARRAY['element_id'], 'teknik: afgørelsespakkens element-nøgle; intet person-id'),
+    ('private.creation_import_write', ARRAY['seq'], 'egen rækkefølge'),
+    ('private.creation_import_write', ARRAY['tabel','op','klasse'], 'kontrolleret værdi'),
+    ('private.creation_import_write', ARRAY['after_sha256'], 'hash'),
+    ('private.creation_import_write', ARRAY['pk','kolonner','foer','efter'],
+      'skrivelisten (designvalg 8): primærnøgler (herunder person-id''er), navne på ændrede kolonner og før/efter-værdier kun for skeletprojektioner (slaegt.status); ingen navne eller tekst; purge af en importperson gør rækkerne stale, og L1b''s fortrydelse stopper med manuel disposition (spec §6.2 pkt. 2)'),
+    ('private.reimport_case_authorization', ARRAY['id','nonce'], 'egen nøgle'),
+    ('private.reimport_case_authorization', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
+    ('private.reimport_case_authorization', ARRAY['manifest_sha256','preview_sha256','approval_sha256','decisions_sha256','state_sha256','text_bundle_sha256'], 'hash'),
+    ('private.reimport_case_authorization', ARRAY['database_name','system_identifier'], 'teknik: databaseidentitet'),
+    ('private.reimport_case_authorization', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.reimport_case_authorization', ARRAY['expected_counts'], 'tællinger pr. operation'),
+    ('private.reimport_case_authorization', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_case_batch', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_case_batch', ARRAY['authorization_id','reversal_batch_id','source_id'], 'reference til autorisation/batch/opslag'),
+    ('private.reimport_case_batch', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
+    ('private.reimport_case_batch', ARRAY['manifest_sha256','preview_sha256'], 'hash'),
+    ('private.reimport_case_batch', ARRAY['expected_counts','observed_counts'], 'tællinger pr. operation'),
+    ('private.reimport_case_batch', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_case_event', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_case_event', ARRAY['batch_id','source_id'], 'reference til batch/opslag'),
+    ('private.reimport_case_event', ARRAY['phase','payload_schema_version'], 'kontrolleret værdi'),
+    ('private.reimport_case_event', ARRAY['element_id'], 'elementnøgle afledt af bogens record-nøgle; intet person-id'),
+    ('private.reimport_case_event', ARRAY['before_sha256','after_sha256'], 'hash'),
+    ('private.reimport_event', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_event', ARRAY['batch_id'], 'reference til batch'),
+    ('private.reimport_event', ARRAY['operation'], 'kontrolleret værdi'),
+    ('private.reimport_event', ARRAY['element_id','source_record_key'], 'elementnøgle/record-nøgle fra bogens lag; intet person-id'),
+    ('private.reimport_event', ARRAY['before_sha256','after_sha256'], 'hash'),
+    ('private.reimport_name_completion_result', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_name_completion_result', ARRAY['batch_id','source_batch_id'], 'reference til batch'),
+    ('private.reimport_name_completion_result', ARRAY['element_id'], 'elementnøgle fra bogens lag; intet person-id'),
+    ('private.reimport_name_completion_result', ARRAY['source_record_id','source_persona_id'], 'reference til bogens lag'),
+    ('private.reimport_name_completion_result', ARRAY['payload_sha256','result_sha256'], 'hash'),
+    ('private.relation_classification_event', ARRAY['interpretation_key','seq','interpretation_version'], 'fortolkningsnøgle/rækkefølge'),
+    ('private.relation_classification_event', ARRAY['interpretation_id'], 'reference til bogens lag'),
+    ('private.relation_classification_event', ARRAY['classification'], 'kontrolleret værdi'),
+    ('private.relation_classification_event', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.relation_reopen', ARRAY['interpretation_key'], 'fortolkningsnøgle'),
+    ('private.relation_reopen', ARRAY['to_interpretation_id','from_interpretation_id','spouse_source_persona_id'], 'reference til bogens lag'),
+    ('private.relation_reopen', ARRAY['spouse_identity_version'], 'versionstal'),
+    ('private.relation_reopen', ARRAY['reopened_by','reopened_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.source_persona_identity', ARRAY['decision_status'], 'kontrolleret værdi'),
+    ('private.source_persona_identity', ARRAY['version'], 'versionstal (Q7)'),
+    ('private.source_persona_identity', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.source_persona_identity_candidate', ARRAY['id'], 'egen nøgle (kandidat-uuid; S46 refererer den)'),
+    ('private.source_persona_identity_candidate', ARRAY['run_id','source_persona_id'], 'reference til kandidatkørsel/bogens lag'),
+    ('private.source_persona_identity_candidate', ARRAY['rank','tier'], 'rang/kontrolleret værdi'),
+    ('private.source_persona_identity_candidate_run', ARRAY['id','run_seq'], 'egen nøgle'),
+    ('private.source_persona_identity_candidate_run', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.source_persona_identity_candidate_run', ARRAY['generator_version'], 'teknik'),
+    ('private.source_persona_identity_candidate_run', ARRAY['config'], 'generatorindstillinger (fx topK); kildeniveau, intet person-id'),
+    ('private.source_persona_identity_candidate_run', ARRAY['input_spec'], 'input-spec (mode, persona-uuid''er fra bogens lag; identity_candidate_input); intet person-id'),
+    ('private.source_persona_identity_candidate_run', ARRAY['config_sha256','input_sha256','candidates_sha256'], 'hash (bliver forældet, M2; slettegraf §3.5)'),
+    ('private.source_persona_identity_candidate_run', ARRAY['persona_count','candidate_count'], 'tælling'),
+    ('private.source_persona_identity_candidate_run', ARRAY['created_by','created_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.source_persona_identity_event', ARRAY['id'], 'egen nøgle (indholdsafledt af persona og version, Q7)'),
+    ('private.source_persona_identity_event', ARRAY['decision_status'], 'kontrolleret værdi'),
+    ('private.source_persona_identity_event', ARRAY['version'], 'versionstal (Q7)'),
+    ('private.source_persona_identity_event', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.text_revision_reconciliation', ARRAY['id'], 'egen nøgle'),
+    ('private.text_revision_reconciliation', ARRAY['old_interpretation_key','new_interpretation_key'], 'fortolkningsnøgle'),
+    ('private.text_revision_reconciliation', ARRAY['outcome'], 'kontrolleret værdi'),
+    ('private.text_revision_reconciliation', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)')
+    ) u(tabel, kolonner, begrundelse)
+    CROSS JOIN LATERAL unnest(u.kolonner) AS k(kolonne)
+$$;
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END creation-import-l0

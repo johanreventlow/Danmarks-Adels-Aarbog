@@ -727,6 +727,9 @@ BEGIN
     'public.red_bekraeft_media_upload(bigint,bigint,text)',
     'public.red_classify_parent_card(uuid,uuid,integer,text,text,jsonb)',
     'public.red_corroborate_family_identities(uuid,text)',
+    'public.red_create_import(text,bigint,jsonb)',
+    'public.red_begin_import_batch(uuid,uuid,text,text)',
+    'public.red_finalize_import_batch(uuid)',
     'public.red_decide_interpretation(uuid,integer,text,jsonb)',
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',
@@ -1388,6 +1391,53 @@ $narrative_contract_acl_if_complete$;
 ALTER TABLE private.reimport_writer_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_authorization ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_batch ENABLE ROW LEVEL SECURITY;
+-- 7b L0: importenheden (tabellerne oprettes i schema.sql/db-migrations.sql; er de der ikke endnu, springes over).
+DO $creation_import_acl$
+BEGIN
+  IF to_regclass('private.creation_import') IS NOT NULL AND to_regclass('private.creation_import_batch') IS NOT NULL THEN
+    ALTER TABLE private.creation_import ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 1: profilnormaliseringen (tabellens CHECK og red_create_import) er lukket for alle klientroller.
+  IF to_regprocedure('private.creation_import_profiler_norm(jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_profiler_norm(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 2: klassekataloget og katalogvagten er lukkede for alle klientroller.
+  IF to_regprocedure('private.creation_import_tabelklasse()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_projektion()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_polymorf()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_katalog_vagt()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_import_projektion(),
+      private.creation_import_polymorf(), private.creation_import_katalog_vagt() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 3: skrivelisten og fangstens hjælpere er lukkede for alle klientroller (red_begin_import_batch står på
+  -- red_*-listen ovenfor).
+  IF to_regclass('private.creation_import_write') IS NOT NULL THEN
+    ALTER TABLE private.creation_import_write ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON private.creation_import_write FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.creation_import_pk(text,jsonb)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_capture()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_after_sha(text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_pk(text,jsonb),
+      private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb), private.creation_import_capture(),
+      private.creation_import_after_sha(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 4: kontrollen, den afledte-tabel-test og den udskudte finalize-vagts triggerfunktion (Ruling 17) er lukkede for
+  -- alle klientroller (red_finalize_import_batch står på red_*-listen ovenfor).
+  IF to_regprocedure('private.creation_import_afledt_tabel(text)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_kontroller(uuid)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_batch_finaliseret()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
+      private.creation_import_batch_finaliseret() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Slutreview I2: TRUNCATE-afvisningens triggerfunktion er lukket for alle klientroller.
+  IF to_regprocedure('private.creation_import_truncate_afvis()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_truncate_afvis() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_name_completion_result ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.reimport_writer_profile,private.reimport_authorization,

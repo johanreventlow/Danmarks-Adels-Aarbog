@@ -83,7 +83,8 @@ beslutninger og fortrydelse«.
   - `tests/testthat/test-reimport-writer-source-inventory.R`.
 - **Signatur- og upgrade-regel.**
   - Ingen eksisterende signatur ændres.
-  - Upgrade-testen køres alligevel fra prods commit. I dag er det `65c97c27` (main efter §70). Tjek
+  - Upgrade-testen køres alligevel fra prods commit. I dag er det `5219475e` (sidste DB-commit i main efter #572, prod
+    efter §72; oprindelig `65c97c27`, prod efter §70, før main fik `datograenser-564` og `sidekort-424`). Tjek
     `docs/database-current-state.md`'s seneste § før push og før generalprøven.
 - **Ingen ny `reimport_event.operation`.** L0 bruger kun eksisterende operationer. Kommer der én til, går den gennem
   `private.ensure_reimport_operations`.
@@ -122,8 +123,8 @@ beslutninger og fortrydelse«.
    - **Pr. tabel:** `slettes`, `skelet`, `audit`, `midlertidig` eller `aldrig`.
    - **Pr. kolonne, til projektioner:** art `egen` for felter, importens writere ændrer på egne rækker, og `cache` for
      `visning_*`, som triggere må ændre også på fremmede rækker (§10.3's opregnede liste opstår af skrivelisten).
-   - **Pr. logrække:** INSERT og DELETE får tabellens klasse. UPDATE får `projektion` med før og efter for de ændrede
-     kolonner.
+   - **Pr. logrække:** INSERT og DELETE får tabellens klasse. UPDATE får `projektion` med navnene på de ændrede
+     kolonner; før- og efterværdier kun for skeletprojektioner (designvalg 8, Ruling 7).
    - Primærnøglen gemmes som jsonb, så sammensatte nøgler som `family_member` er dækket.
 4. **To hashes.**
    - `after_sha256` er en sha over hele rækken med id'er, beregnet ved finalize. L1b bruger den til låsekontrollen.
@@ -155,8 +156,11 @@ beslutninger og fortrydelse«.
    betyder: mindst én finaliseret batch, og importen er endnu ikke markeret `skrevet`. Overgangen til `skrevet` og
    videre hører til L1b.
 8. **Personsletningens katalog.**
-   - `creation_import_write.pk`/`foer`/`efter` kan indeholde person-id'er og projektionsværdier
-     (`staged`/`levende`/`privat`/`koen`), men ingen navne eller tekst.
+   - `creation_import_write.pk` kan indeholde person-id'er. Værdier i `foer`/`efter` gemmes **kun for
+     skeletprojektioner** (projektion art `egen` på en tabel i klassen `skelet`; i dag kun `slaegt.status`, Ruling 7);
+     alle andre UPDATEs har `foer`/`efter` NULL og logger kun kolonnenavnene. Listen rummer altså ingen navne eller tekst
+     og heller ikke personens `staged`/`levende`/`privat`/`koen`. Testen `skelet_vaerdier_kun_slaegt_status` (gruppe
+     katalog) gør en ny skeletprojektion til en bevidst beslutning.
    - De klassificeres som **undtagelser med begrundelse** i `person_purge_undtagelser()`. Begrundelse: purge af en
      importperson gør rækkerne stale, og L1b's fortrydelse stopper med manuel disposition (§6.2 pkt. 2).
    - Audittabellen med fulde kopier (L1b) kommer på inventaret.
@@ -510,7 +514,7 @@ beslutninger og fortrydelse«.
   - ingen anon-EXECUTE på de nye funktioner;
   - de tre `red_*` er på c1-listen.
   - Den skal være rød på den prod-formede base og grøn efter blokken.
-- [ ] **Step 3: Kør begge lokalt.** Run: `bash tests/sql/test-creation-import-upgrade.sh l0up 65c97c27`. Expected: exit 0. Kør også katalogpariteten i begge rækkefølger: forskel 0, ingen ubrugte undtagelser.
+- [ ] **Step 3: Kør begge lokalt.** Run: `bash tests/sql/test-creation-import-upgrade.sh l0up 5219475e` (prods commit; oprindelig `65c97c27`). Expected: exit 0. Kør også katalogpariteten i begge rækkefølger: forskel 0, ingen ubrugte undtagelser.
 - [ ] **Step 4: Commit** `test(db): upgrade-test og verify-enhed for creation-import-l0`.
 
 ### Task 7: Runbook og PR 1
@@ -595,6 +599,18 @@ beslutninger og fortrydelse«.
     - `private.creation_import`, `private.creation_import_batch` og `private.creation_import_write` indgår ikke i
       diffen. De kontrolleres separat: de må kun være vokset med importens egne rækker.
     - Exit-kode ≠ 0 ved fejl (`\if` + `SELECT 1/0`-mønstret, ikke `\quit`).
+
+**Bindende punkter fra PR 1's slutreview** (skal være opfyldt, før Task 8 er færdig):
+- **I4 — mål tiden ved realistisk batchstørrelse.** Fangstens pris (en logrække pr. skrevet række, `max(seq)+1` og
+  egen-opslaget pr. række) og finalize (`creation_import_after_sha` pr. listerække) måles på en prod-kopi (restore af et
+  prod-dump, `ANALYZE`) med en batch af den størrelse, L1a/L1b faktisk skriver (de 73 personer med fakta, familier og
+  medlemskaber, ikke CI-fixturens få rækker). Både en batch og finalize skal ligge klart under prods
+  `statement_timeout` på 2 min (memory »prods statement_timeout 2 min«); tal og batchstørrelse noteres i Task 13's
+  kopibevis. Ligger de for tæt på, er det en planændring (fx flere batches), ikke en timeout-justering.
+- **M5 — før-snapshottet og autorisationen.** `red_authorize_reimport` skriver autorisationsrækken, før batchen
+  begynder, og den rækkes forbrug logges som `audit` af `red_begin_import_batch`. Før-snapshottet tages derfor **efter**
+  `red_authorize_reimport` (så rækken er med i »før«), eller sammenligningen håndterer autorisationsrækken eksplicit
+  (som audit-nøgle uden indholdskrav). Testen `vindue_kun_egne_raekker` dækker valget.
 
 - [ ] **Step 1: Skriv testscriptet** (frisk base + fixture + gruppen `syntetisk`'s opsætning). Tilfældene er:
   - `alt_fundet`: snapshot før → syntetisk import → snapshot efter → `sammenlign.sql` exit 0, og antallet af
@@ -766,6 +782,22 @@ beslutninger og fortrydelse«.
   - `execute_reimport` vælger dem, når `manifest$import` findes. Ellers foretager den præcis de samme kald som i dag.
   - `resolve_import_actor(query) -> uuid`: `SELECT id FROM profiles WHERE rolle='redaktion'`. Præcis én række, ellers
     `REIMPORT_ACTOR_TVETYDIG`. Bruges, når `DAA_REIMPORT_ACTOR_ID` ikke er sat.
+
+**Bindende punkter fra PR 1's slutreview** (skal være opfyldt, før Task 12 er færdig):
+- **I4 — tid ved realistisk batchstørrelse** (se Task 8): ende-til-ende-kørslen måles også på en prod-kopi med en
+  realistisk batch; hver batchtransaktion (begin → writere → finalize) skal ligge klart under prods
+  `statement_timeout` på 2 min.
+- **M4 — `element_id` må aldrig indeholde navne.** `set_element(element_id)` får kun afgørelsespakkens stabile nøgle
+  (fx `record_key`/`persona_key` eller en indholds-sha), aldrig et navn, en dato eller bogtekst: skrivelisten er en
+  undtagelse i personsletningens katalog netop fordi den ikke rummer navne (designvalg 8). Test:
+  `element_id_uden_navne` (opdigtede navne i pakken optræder ikke i nogen `element_id`), og runneren afviser et
+  element-id, der ikke er en pakkenøgle.
+- **Ruling 18(c) — ingen `SET CONSTRAINTS ALL IMMEDIATE` med åben batch.** Den udskudte vagt
+  `trg_creation_import_batch_finaliseret` skal affyres ved COMMIT, efter finalize. `SET CONSTRAINTS ALL IMMEDIATE`
+  midt i transaktionen affyrer den straks og afviser den åbne batch (`IMPORT_BATCH_IKKE_FINALISERET`). Runnerens importsti må derfor ikke sætte den, mens en importbatch er åben;
+  `transfer_pack.py:297` gør det i dag (`RESET ROLE; SET CONSTRAINTS ALL IMMEDIATE;`), så den sti skal enten ikke bruges
+  til importer eller flyttes til efter `red_finalize_import_batch`. Test: importstien udsender ikke sætningen før
+  finalize.
 
 - [ ] **Step 1: Skriv de fejlende testthat-tests:**
   - `golden: manifester uden import giver uændret kaldsekvens`: optag gatewaykaldene for hvert eksisterende testmanifest

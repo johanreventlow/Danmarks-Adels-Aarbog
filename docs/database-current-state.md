@@ -529,6 +529,63 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 76. Importen som enhed og skrivelisten (7b L0) — blok `creation-import-l0` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
+udtrækker blok og verify-enhed fra grenen `feat/7b-l0-fundament`, kræver blok-sha
+`bd4f93dddaa94e170e0a5471ebd3b9b780cb771f37d233f9d843e855776284c0` (1.111 linjer) før enhver forbindelse og præcis ét
+flag (`--backup` / `--restore` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). Prøve
+og kørsel er samme form i ÉN session (`BEGIN;` + blok + verify-enhed + `ROLLBACK;`/`COMMIT;`). Scriptet blev øvet mod
+lokale kopier af restoren, også at en låsekonflikt giver `lock timeout`, fuld tilbagerulning og intet efterladt.
+Runbook: `docs/runbooks/2026-12-02-creation-import-l0.md`. PR #585. Plan `docs/superpowers/plans/2026-12-02-7b-l0-fundament.md`.
+
+- **Forhåndstjek (MCP, læs):** 104 tabeller i public/private; `private.creation_import` fandtes ikke;
+  `private.reimport_batch`' kolonnesæt = verify-enhedens 13 kolonner; `private.person_purge_undtagelser()` md5
+  `e693db9a…` ACL `{postgres=X/postgres}`; `origin/main` uden DB-commits siden prods SQL-base `5219475e`.
+- **Backup:** `~/.private/creation-import-l0/daa-prod-20261202T153045Z-foer-creation-import-l0.dump` (pg_dump -Fc
+  --no-owner, 21,5 MB, mode 600, sha256 `55fd6d339a144dfc2c9c257aa664d1ea687c856e34f1a27d20ca6d389cbb44cc`). Ingen
+  `age`-kopi (som §71-§72).
+- **Generalprøve** på kopier af en lokal restore af dumpet (katalogtal, funktionskroppe og -ACL og rækketal = prod;
+  tabel-ACL kun NULL lokalt mod `{postgres=arwdDxtm/postgres}` i prod, semantisk ens): verify-enheden rød før
+  blokken (`tabellen private.creation_import mangler`); blokken 2× + enheden grøn; testgrupperne enhed, katalog,
+  fangst, finalize og syntetisk og personsletningens `inventar` grønne; fuld db-verify grøn (200 OK) efter at to kendte
+  miljøforhold er efterlignet i kopien (prods `service_role`-ret på `red_ret_ocr_paastand` og `postgres`' globale
+  `REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, jf. 6e-2's stand-in-artefakt). Med prods default privileges for
+  funktionsskaberen får de tre nye `red_*` kun `postgres` + `authenticated`.
+  - **Låse:** `1 | 104 | 0 | t` (ét backend, 104 `ShareRowExclusiveLock`, 0 `AccessExclusiveLock` på eksisterende
+    tabeller); observatør på anden base og efter commit `f`. N = 104 (+ 104 TRUNCATE-vagter).
+  - **Køretid lokalt:** 98 ms i alt, største sætning 33 ms.
+  - **Skrive-overhead:** `UPDATE public.fact SET faktatype = faktatype` (7.655 rækker, `UPDATE 7655` i alle seks)
+    før 110/96/162 ms, efter 96/96/112 ms: ingen målbar forskel uden import.
+- **Prøve i prod:** `PROEVE_OK`, 3,81 s til `ROLLBACK`; enheden OK i transaktionen og rød igen bagefter;
+  personsletningens md5/ACL uændret, 0 triggere, intet nyt ændringssæt.
+- **DDL:** `DEPLOY_OK`, 2,70 s til `COMMIT`; `NOTIFY pgrst`; `NOTICE:  OK: creation-import-l0`.
+- **Efter (MCP, læs):** 107 tabeller (de tre nye); `trg_creation_import` og `trg_creation_import_truncate` på hver af de
+  104 katalogtabeller; den udskudte vagt `trg_creation_import_batch_finaliseret` DEFERRABLE INITIALLY DEFERRED;
+  `begin_xid xid8` og `import_finaliseret boolean` NOT NULL; 0/0/0 rækker i de tre kontroltabeller; de tre `red_*`
+  `{postgres=X/postgres,authenticated=X/postgres}`, ingen anon-EXECUTE, ingen klienttabelret på skrivelisten;
+  `person_purge_undtagelser()` md5 `e4dc6889…` (= lokal efter blokken), ACL uændret; 87 RLS-politikker i public
+  som før.
+- **Advisors:** ingen nye fundtyper. Security: `rls_enabled_no_policy` (INFO) på de tre nye private tabeller (med
+  vilje) og `authenticated_security_definer_function_executable` på de tre `red_*` (redaktørvagten står i
+  funktionerne, som de øvrige `red_*`). Performance: `creation_import_source_id_fkey` uden indeks (INFO) og to
+  ubrugte nye indeks (tomme tabeller).
+
+**Hvad:** en import bliver en enhed i databasen. `private.creation_import` (importen), `private.creation_import_batch`
+(kobling batch → import, bundet til begin-transaktionen; `private.reimport_batch` er uændret) og
+`private.creation_import_write` (skrivelisten). Klassekatalog for alle 104 tabeller med katalogvagt. Én AFTER
+ROW-trigger og én BEFORE TRUNCATE-vagt pr. katalogtabel, begge med en WHEN-betingelse på `app.creation_import_batch`:
+uden for en import lægges ingen trigger-hændelse i kø, og dagens skrivninger er uændrede. `red_create_import`,
+`red_begin_import_batch` og `red_finalize_import_batch` (kun `authenticated`, redaktørvagt). Skrivelisten gemmer
+værdier kun for skelet-projektioner (i dag `slaegt.status`), ellers kun kolonnenavne. Ingen web-ændring.
+
+**Ny regel for alt DB-arbejde efter L0:** en ny tabel i public/private skal klassificeres i
+`private.creation_import_tabelklasse()` og have begge triggere (samme loop som blokken), og en ny afledt kolonne skal
+stå som `cache` i `private.creation_import_projektion()`. Ellers bliver katalogvagten og verify-enheden
+`creation-import-l0` røde. Opgraderingstests bygger fra prods SQL efter denne blok.
+
+**Fortryd:** runbookens afsnit »Fortryd« (bemærk: DROP af triggerne tager ACCESS EXCLUSIVE på hver tabel).
+
 ## 75. Oplysninger, som 1939-importen hæftede på en forkert person, er fjernet (#409) — dataceremoni — LIVE i prod (2026-12-02)
 
 **Kørt 2/12** fra projektejerens shell (`!`) med `tools/importfejl-2026-12-02/importfejl.zsh` (præcis ét flag; pinner
