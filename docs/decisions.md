@@ -38,6 +38,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 6. **Henvisninger til Reventlow forbliver tekst**, og de 5 unummererede efter VI-43 bliver slægtsmedlemmer uden
    koordinat (spec §5.5).
 7. **Skøn:** 4-6 ugers kalendertid i trin 6's arbejdsform, styret af ceremonier og projektejerens kort, ikke af koden.
+8. **L0-planen (projektejerens valg 2/12)**, `docs/superpowers/plans/2026-12-02-7b-l0-fundament.md`:
+   - skrivelisten fanges af én fælles trigger på alle tabeller (designvalg 1), ikke af logkald i hver writer;
+   - skrivelisten er en begrundet undtagelse i personsletningens katalog (designvalg 8);
+   - **overskridelse af reviewloftet (pkt. 4):** en tredje, smal Codex-runde på planen, kun på rettelsen af runde 2's
+     fund B2 (snapshotvinduet i sammenligningen). Grund: rettelsen er nyt design, der ellers først ville blive
+     efterprøvet i diffen;
+   - udførelse subagent-drevet.
 
 **Åben backlog (i #424):**
 - klikbare links fra Walstorp/Muggele-biografier til Reventlow og omvendt;

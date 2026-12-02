@@ -803,6 +803,9 @@ beslutninger og fortrydelse«.
 
 ## Åbne spørgsmål (til projektejeren før Task 1)
 
+**Afgjort 2/12** (decisions 2026-12-02 pkt. 8): spørgsmål 0 = trigger på alle tabeller, som designvalg 1;
+spørgsmål 1 = undtagelse med begrundelse, som designvalg 8. Udførelse subagent-drevet.
+
 0. **Designvalg 1: én fælles trigger på alle ca. 105 tabeller** i stedet for et logkald i hver writer.
    - Uden for en import gør triggeren intet, men den kører ved hver skrivning, også Redaktionens. Omkostningen svarer
      til `log_change`'s.
