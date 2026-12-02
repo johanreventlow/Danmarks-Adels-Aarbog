@@ -1,0 +1,93 @@
+// HTML til GeoMap's WebView (ren funktion, ingen RN-import — kan testes i node).
+// Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
+// kan ikke importere web's TS-modul).
+import { boundsOf } from '@daa/core';
+import { daaKortStil, protomapsKilde, TRAE_MOENSTER, KORT_SKRIFTER } from '@daa/map-style';
+import { Colors } from '../theme/tokens';
+import type { GeoPoint } from '../data/types';
+
+// Giver WebView'et en rigtig origin (nøglens domæneliste hos Protomaps) og gør skriften same-origin.
+export const KORT_ORIGIN = 'https://danmarks-adels-aarbog.vercel.app';
+const GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
+
+// Matcher web/package.json's maplibre-gl-version. SRI-hashes beregnet lokalt via
+// `curl -sL https://unpkg.com/maplibre-gl@X.Y.Z/dist/maplibre-gl.js | openssl dgst -sha384 -binary | openssl base64 -A`
+// (samme for .css) — genberegn begge ved enhver version-bump, ellers fejler CDN-loadet stille.
+const MAPLIBRE_VERSION = '5.24.0';
+const MAPLIBRE_JS_SRI = 'sha384-5+cfbwT0iiub6VsQAdn6yz16nr6sDiQoHx6tm4O8OVYXHYOxcffFmCJBL0dgdvGp';
+const MAPLIBRE_CSS_SRI = 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK';
+
+// Escape </script>-breakout + linjeseparatorer i WebView-HTML (review 27 S1).
+// Escape-sekvenser (ikke literale tegn) i regex'en: U+2028/2029 i TS-kilde giver TS-fejl.
+const indlejr = (v: unknown): string =>
+  JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle?: string): string {
+  const bounds = boundsOf(points);
+  const fitBounds = bounds
+    ? `[[${bounds.minLon},${bounds.minLat}],[${bounds.maxLon},${bounds.maxLat}]]`
+    : null;
+  const interactive = mode === 'explorer';
+  const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: GLYPHS });
+  const skrift = [...KORT_SKRIFTER.normal];
+  // Pinned nøjagtig samme version som web's npm-installerede maplibre-gl (package.json) +
+  // Subresource Integrity — undgår at et kompromitteret CDN kan injicere kode (sikkerhedsreview).
+  return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>
+<link href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous" rel="stylesheet" />
+<style>html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.surfaceGround}}</style>
+</head><body><div id="map"></div><script>
+  const POINTS = ${indlejr(points)};
+  const STYLE = ${indlejr(style)};
+  const TRAE = ${indlejr({ navn: TRAE_MOENSTER.navn, svg: TRAE_MOENSTER.svg, pixelRatio: TRAE_MOENSTER.pixelRatio })};
+  const map = new maplibregl.Map({
+    container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
+    interactive: ${interactive}, attributionControl:{compact:true},
+  });
+  // Træmønstret til skovene indlæses første gang stilen beder om det (som web/traeMoenster.ts).
+  let traeImg = null;
+  map.on('styleimagemissing', (e) => {
+    if (e.id !== TRAE.navn || traeImg || map.hasImage(TRAE.navn)) return;
+    const img = new Image();
+    traeImg = img;
+    img.onload = () => {
+      traeImg = null;
+      if (!map.hasImage(TRAE.navn)) map.addImage(TRAE.navn, img, { pixelRatio: TRAE.pixelRatio });
+    };
+    img.onerror = () => { traeImg = null; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE.svg);
+  });
+  ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
+  map.on('load', () => {
+    map.addSource('geo-points', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: POINTS.map(p => ({
+        type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+        properties: { pointJson: JSON.stringify(p) },
+      })) },
+      cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+    });
+    map.addLayer({ id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has','point_count'],
+      paint: { 'circle-color': '${Colors.bordeaux}', 'circle-opacity': 0.85,
+        'circle-radius': ['step', ['get','point_count'], 14, 5, 18, 20, 24] } });
+    map.addLayer({ id: 'cluster-count', type: 'symbol', source: 'geo-points', filter: ['has','point_count'],
+      layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 12, 'text-font': ${indlejr(skrift)} },
+      paint: { 'text-color': '#fff' } });
+    map.addLayer({ id: 'unclustered-point', type: 'circle', source: 'geo-points', filter: ['!',['has','point_count']],
+      paint: { 'circle-color': '${Colors.bordeaux}', 'circle-radius': 7,
+        'circle-stroke-width': 2, 'circle-stroke-color': '${Colors.surfaceGround}' } });
+    map.on('click', 'clusters', (e) => {
+      const f = e.features[0]; const id = f.properties.cluster_id;
+      map.getSource('geo-points').getClusterExpansionZoom(id).then((zoom) => {
+        map.easeTo({ center: f.geometry.coordinates, zoom });
+      });
+    });
+    map.on('click', 'unclustered-point', (e) => {
+      const raw = e.features[0]?.properties?.pointJson;
+      if (raw && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(raw);
+    });
+    ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${mode === 'mini' ? 12 : 15}, duration: 0 });` : ''}
+  });
+  ${mode === 'mini' ? 'map.scrollZoom.disable(); map.dragPan.disable(); map.dragRotate.disable(); map.doubleClickZoom.disable(); map.touchZoomRotate.disable();' : ''}
+</script></body></html>`;
+}
