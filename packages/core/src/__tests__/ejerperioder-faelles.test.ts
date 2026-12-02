@@ -33,6 +33,14 @@ describe('ejerperioder: fælles testliste', () => {
     }
   });
 
+  describe('ulæste linjer, som kernen alligevel læser, har en »kernen:«-note', () => {
+    for (const l of linjer.filter((x) => x.tekst !== null && x.db.status !== 'laest' && x.kerne !== null)) {
+      it(`${navn(l)} (${l.klasse})`, () => {
+        expect(l.note ?? '').toMatch(/kernen:/);
+      });
+    }
+  });
+
   // Aftalen: kernens årstal er altid en delmængde af databasens; enhver forskel (manglende årstal eller byttede
   // roller) kræver en »kernen:«-note, og en note uden forskel er forældet.
   describe('læste linjer: samme årstal altid; rolleforskel kun med »kernen:«-note', () => {

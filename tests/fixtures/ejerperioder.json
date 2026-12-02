@@ -603,7 +603,7 @@
    "s": 1712,
    "e": 1745
   },
-  "note": "start efter slut; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
+  "note": "start efter slut; kernen: læser start 1712 og slut 1745 uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": "-1750-1700-",
@@ -620,7 +620,7 @@
    "s": null,
    "e": 1750
   },
-  "note": "start efter slut; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
+  "note": "start efter slut; kernen: læser start tom og slut 1750 uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": "-1750-1700",
@@ -637,7 +637,7 @@
    "s": null,
    "e": 1750
   },
-  "note": "start efter slut; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
+  "note": "start efter slut; kernen: læser start tom og slut 1750 uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": "1795-05",
@@ -654,7 +654,7 @@
    "s": 1705,
    "e": 1795
   },
-  "note": "1705 < 1795; kernen: læser det ydre spænd uden at vurdere rækkefølgen, databasen afviser som omvendt"
+  "note": "1705 < 1795; kernen: læser start 1705 og slut 1795 uden at vurdere rækkefølgen, databasen afviser som omvendt"
  },
  {
   "tekst": null,
@@ -713,7 +713,7 @@
    "s": 1690,
    "e": 1744
   },
-  "note": "to perioder; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "to perioder; kernen: læser start 1690 og slut 1744, databasen kalder teksten ulæst"
  },
  {
   "tekst": "ca. 1475-1496",
@@ -730,7 +730,7 @@
    "s": 1475,
    "e": 1496
   },
-  "note": "ca.; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "ca.; kernen: læser start 1475 og slut 1496, databasen kalder teksten ulæst"
  },
  {
   "tekst": "før 1378",
@@ -747,7 +747,7 @@
    "s": 1378,
    "e": null
   },
-  "note": "før; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "før; kernen: læser start 1378 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "efter 1500",
@@ -764,7 +764,7 @@
    "s": 1500,
    "e": null
   },
-  "note": "efter; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "efter; kernen: læser start 1500 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "1447/1448",
@@ -781,7 +781,7 @@
    "s": 1447,
    "e": 1448
   },
-  "note": "skråstreg; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "skråstreg; kernen: læser start 1447 og slut 1448, databasen kalder teksten ulæst"
  },
  {
   "tekst": "s.å.",
@@ -812,7 +812,7 @@
    "s": 1745,
    "e": null
   },
-  "note": "parentes med andet end dag og måned; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "parentes med andet end dag og måned; kernen: læser start 1745 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "1745 (5. foo)",
@@ -829,7 +829,7 @@
    "s": 1745,
    "e": null
   },
-  "note": "måned uden for listen; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "måned uden for listen; kernen: læser start 1745 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "123-45",
@@ -846,7 +846,7 @@
    "s": 123,
    "e": null
   },
-  "note": "2-cifret slutår efter 3-cifret start udvides ikke; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "2-cifret slutår efter 3-cifret start udvides ikke; kernen: særhed, ikke tilsigtet — kernen læser start 123 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "12",
@@ -877,7 +877,7 @@
    "s": 1745,
    "e": 1750
   },
-  "note": "start og slut med slut-streg; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "start og slut med slut-streg; kernen: læser start 1745 og slut 1750, databasen kalder teksten ulæst"
  },
  {
   "tekst": "medejer 1700",
@@ -894,7 +894,7 @@
    "s": 1700,
    "e": null
   },
-  "note": "prosa; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "prosa; kernen: læser start 1700 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "(5. marts)",
@@ -925,7 +925,7 @@
    "s": 0,
    "e": null
   },
-  "note": "år 0 er ulæst; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "år 0 er ulæst; kernen: særhed, ikke tilsigtet — kernen læser start 0 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "000",
@@ -942,7 +942,7 @@
    "s": 0,
    "e": null
   },
-  "note": "år 0, 3 cifre; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "år 0, 3 cifre; kernen: særhed, ikke tilsigtet — kernen læser start 0 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "0000-†",
@@ -959,7 +959,7 @@
    "s": 0,
    "e": null
   },
-  "note": "år 0 i klasse C; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "år 0 i klasse C; kernen: særhed, ikke tilsigtet — kernen læser start 0 og slut tom, databasen kalder teksten ulæst"
  },
  {
   "tekst": "-000",
@@ -976,7 +976,7 @@
    "s": null,
    "e": 0
   },
-  "note": "år 0 i klasse D; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "år 0 i klasse D; kernen: særhed, ikke tilsigtet — kernen læser start tom og slut 0, databasen kalder teksten ulæst"
  },
  {
   "tekst": "-000-",
@@ -993,7 +993,7 @@
    "s": null,
    "e": 0
   },
-  "note": "år 0 i klasse F; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "år 0 i klasse F; kernen: særhed, ikke tilsigtet — kernen læser start tom og slut 0, databasen kalder teksten ulæst"
  },
  {
   "tekst": "000-1712",
@@ -1010,7 +1010,7 @@
    "s": 0,
    "e": 1712
   },
-  "note": "år 0 som start i klasse B; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "år 0 som start i klasse B; kernen: særhed, ikke tilsigtet — kernen læser start 0 og slut 1712, databasen kalder teksten ulæst"
  },
  {
   "tekst": "0050-00",
@@ -1027,7 +1027,7 @@
    "s": 0,
    "e": 50
   },
-  "note": "slutår 0 efter århundredeudvidelse; kernen: kvirk, ikke tilsigtet — kernen læser årstallet/-ene som start/slut, databasen kalder teksten ulæst"
+  "note": "slutår 0 efter århundredeudvidelse; kernen: særhed, ikke tilsigtet — kernen læser start 0 og slut 50, databasen kalder teksten ulæst"
  },
  {
   "tekst": "١٧٤٥",
@@ -1058,6 +1058,6 @@
    "s": 1745,
    "e": 1750
   },
-  "note": "U+00A0 er ikke mellemrum (kun ASCII-whitespace foldes) -> ulæst; kernen: læser årstallene som ydre spænd, databasen kalder teksten ulæst"
+  "note": "U+00A0 er ikke mellemrum (kun ASCII-whitespace foldes) -> ulæst; kernen: læser start 1745 og slut 1750, databasen kalder teksten ulæst"
  }
 ]
