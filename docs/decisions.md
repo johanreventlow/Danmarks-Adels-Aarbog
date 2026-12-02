@@ -2,6 +2,48 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 7b's samlede importvej er godkendt; påstande kan slettes ved fortrydelse af en import (2026-12-02)
+
+> Projektejeren 2/12 godkendte spec'en `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` efter
+> byggertjek, Codex-review runde 1-5 (sidste: GO), Opus' dom over runde 1 og Fables designreview (»godkend med
+> ændringer«, indarbejdet). Valgene står i spec'ens §5, hovedsessionens valg i §11.
+
+**Besluttet:**
+1. **Spec'en er godkendt** og er grundlaget for planerne L0, L1a, L1b, L2, L3, L4 og L5.
+2. **Undtagelse fra invariant 1 (påstande overskrives aldrig):** fortrydelsen af en import sletter importens egne
+   påstande (og personer, fakta, familier, identitets- og publiceringsstrømme). Undtagelsen gælder kun når alle fire
+   betingelser er opfyldt:
+   - kun rækker, importen selv har skrevet (efter skrivelistens nøgler, med optælling);
+   - kun mens importen er skjult, eller inden for vinduet efter publicering. Vinduet lukker ved den første
+     redaktionelle ændring på en række i importen eller efter 14 dage;
+   - kun med indholdskontrol under lås;
+   - kun med en komplet kopi af hver slettet række i fortrydelsens audit, som ligger på personsletningens inventar uden
+     klientgrants.
+   Skelettet (slægt, linjer, skema, records, personas og placements) bliver stående og genbruges. Begrundelse: at
+   markere påstande som trukket tilbage ville efterlade skjulte personer og fakta (et faktum kræver sit subjekt) og
+   spærre en genkørsel (spec §5.6).
+3. **Pkt. 9 nedenfor justeres:** ingen parallelle DB-spor *i 7b's ceremonivinduer*, ikke i hele perioden.
+   - Et ceremonivindue løber fra generalprøven, til prod-ændringen er verificeret.
+   - Mellem vinduerne må andre sessioner lægge databaseændringer i prod, hvis de er i main, før 7b's næste
+     generalprøve.
+   - Hovedsessionen varsler før hvert vindue (spec §6.5).
+4. **Pkt. 11 nedenfor erstattes af et reviewloft pr. leverance:**
+   - én Codex-runde på planen og én på diffen, Opus afvejer;
+   - én ekstra runde kun ved et HØJ-fund;
+   - Fable kun på L0 og L1b, aldrig i en dynamisk workflow.
+   Overskridelse kræver én linje her (B13).
+5. **»Fuld paritet« (pkt. 10) præciseres som en generisk model:** alle kendte kategorier får promotionsregel og
+   writerform. Det, s. 370-384 har, bliver `integreret ende-til-ende`. Resten prøves på opdigtede data og er `isoleret
+   implementeret`, indtil en slægt har dem.
+6. **Henvisninger til Reventlow forbliver tekst**, og de 5 unummererede efter VI-43 bliver slægtsmedlemmer uden
+   koordinat (spec §5.5).
+7. **Skøn:** 4-6 ugers kalendertid i trin 6's arbejdsform, styret af ceremonier og projektejerens kort, ikke af koden.
+
+**Åben backlog (i #424):**
+- klikbare links fra Walstorp/Muggele-biografier til Reventlow og omvendt;
+- generalisering af billedværktøjet (2018-20-navngivet) ved første slægt med billedsektion;
+- mekanismen for udskudte rækker, der bliver synlige gennem en allerede offentlig person, når en måling kræver den.
+
 ## BESLUTTET: beslutningspunktet efter trin 6 — fortsæt med 7b; von Walstorp og von Muggele er første nye slægt (2026-12-01)
 
 > Projektejerens valg 1/12: Walstorp og Muggele skal være »første bevis på, at metoden kan klare nye slægter, før
