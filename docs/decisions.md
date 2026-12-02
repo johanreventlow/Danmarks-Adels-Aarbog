@@ -54,7 +54,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   - (c) Medlemmer (ikke-redaktører) beholder fritekst-kildefeltet fra før #389. Forslag (`red_suggest`, #128) tager endnu
     ikke en bog.
 - **Parkeret / kendte rester:** mobilskærmen kommer i #551. Et ikke-monotont sidekort, hvis interval springer trykte sider
-  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424.
+  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424. **Rettet 2/12 (#424):**
+  `source_pdf_side` tjekker nu hvert afsnit mellem enderne og afviser som `KILDE_SIDE_FLERTYDIG` (blok `sidekort-424`,
+  `docs/database-current-state.md` §71). Sidekortets CHECK strammes bevidst ikke til stigende `trykt_fra`: en hel
+  udgave kan have flere paginationer, der begynder forfra (1939's stamtavle starter på trykt s. 1 ved PDF 490).
 
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 

@@ -14402,3 +14402,24 @@ BEGIN
   RAISE NOTICE 'OK: kildevaelger-389 — fire writers med nye signaturer (gamle væk) kun for authenticated og med red_kildecitation; kun importerede påstande i ark, OCR, læser og red_ret_paastand; udgavens_ord sidst; hjælpere uden klient-EXECUTE';
 END $verify_kildevaelger_389$;
 -- END-VERIFY kildevaelger-389
+-- BEGIN-VERIFY sidekort-424
+-- #424 (rest fra #389, blok sidekort-424). Kun katalog; ingen data læses eller skrives. private.source_pdf_side
+-- afviser et trykt interval, hvis afsnit ligger uden for PDF-intervallet (eller omvendt), og kan stadig ikke kaldes af
+-- klienter. Prod før blokken: rød (kroppen tjekker kun enderne).
+DO $verify_sidekort_424$
+DECLARE
+  f text := 'private.source_pdf_side(bigint,text)';
+BEGIN
+  IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: sidekort-424: % mangler', f; END IF;
+  IF position('dækker ikke de samme sider i sidekortet' IN (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure(f)))=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: sidekort-424: % tjekker kun intervallets ender, ikke afsnittene imellem', f;
+  END IF;
+  IF has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE')
+     OR has_function_privilege('service_role',f,'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=to_regprocedure(f) AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: sidekort-424: % må ikke kunne kaldes af klienter', f;
+  END IF;
+  RAISE NOTICE 'OK: sidekort-424 — source_pdf_side afviser intervaller, hvis afsnit ligger uden for hinanden; ingen klient-EXECUTE';
+END $verify_sidekort_424$;
+-- END-VERIFY sidekort-424

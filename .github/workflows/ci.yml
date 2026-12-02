@@ -756,14 +756,15 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (kildevælgeren #389 · writers med kilde, OCR-filter, udgavens_ord)
+      - name: Opgradering fra prods skema (sidekort #424 · trykt interval tjekkes på hele kortet, fortryd)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # e1f642ce = sidste DB-commit i main efter #563 (henvisnings- og fejlposter #541, i prod 1/12 §69) — prods
-        # SQL. #409's og #541's upgrade-test er pensioneret (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-kildevaelger-upgrade.sh ci_kv389_upgrade e1f642ce
+        # 65c97c27 = main efter #566 (kildevælgeren #389, i prod 2/12 §70) — prods SQL. #389's upgrade-test er
+        # pensioneret (tests/ikke-i-ci.txt); testen prøver også docs/runbooks/2026-12-02-sidekort-424-fortryd.sql.
+        run: bash tests/sql/test-sidekort-424-upgrade.sh ci_sk424_upgrade 65c97c27
       - name: Fortryd af kildevælgeren (#389 · blok → fortryd = prods katalog før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Samme prod-base som opgraderingstesten; prøver docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql.
+        # e1f642ce = prods SQL før #389; prøver docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql, som også
+        # dropper sidekort-424's source_pdf_side.
         run: bash tests/sql/test-kildevaelger-fortryd.sh ci_kv389_fortryd e1f642ce
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}

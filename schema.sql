@@ -3526,6 +3526,25 @@ BEGIN
       p_trykt, v_navn, v_pdf[2], v_pdf[1]
       USING ERRCODE = '22023';
   END IF;
+  -- #424: enderne alene er ikke nok. Hvert afsnit af kortet, der rører det trykte interval, skal ligge inden for
+  -- PDF-intervallet, og hvert afsnit, der rører PDF-intervallet, skal ligge inden for det trykte. Ellers ligger
+  -- nogle af de trykte sider et andet sted i PDF'en, eller PDF-intervallet rummer andre trykte sider. Huller i
+  -- kortet (fx tavler uden trykt side) er tilladt.
+  IF EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(v_kort) e
+     CROSS JOIN LATERAL (SELECT (e ->> 'pdf_fra')::bigint AS pf, (e ->> 'pdf_til')::bigint AS pt,
+                                (e ->> 'trykt_fra')::bigint AS tf) s
+     WHERE (greatest(v_ender[1], s.tf) <= least(v_ender[2], s.tf + s.pt - s.pf)
+            AND (s.pf + greatest(v_ender[1], s.tf) - s.tf < v_pdf[1]
+                 OR s.pf + least(v_ender[2], s.tf + s.pt - s.pf) - s.tf > v_pdf[2]))
+        OR (greatest(v_pdf[1], s.pf) <= least(v_pdf[2], s.pt)
+            AND (s.tf + greatest(v_pdf[1], s.pf) - s.pf < v_ender[1]
+                 OR s.tf + least(v_pdf[2], s.pt) - s.pf > v_ender[2]))) THEN
+    RAISE EXCEPTION 'KILDE_SIDE_FLERTYDIG: intervallet »%« og PDF %-% dækker ikke de samme sider i sidekortet for %',
+      p_trykt, v_pdf[1], v_pdf[2], v_navn
+      USING ERRCODE = '22023';
+  END IF;
   RETURN v_pdf[1]::text || '-' || v_pdf[2]::text;
 END $$;
 REVOKE ALL ON FUNCTION private.source_pdf_side(bigint,text) FROM PUBLIC,anon,authenticated,service_role;

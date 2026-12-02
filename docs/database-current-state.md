@@ -529,6 +529,31 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 71. Sidekortet tjekker hele det trykte interval (#424, rest fra #389) — blok `sidekort-424` — AFVENTER DEPLOY
+
+**Hvad:** `private.source_pdf_side` omregner redaktørens trykte side til PDF-siden i kildevælgeren. For et interval
+(fx »55-60«) brugte den kun enderne. I et gyldigt sidekort, hvis `trykt_fra` ikke stiger, kan midten ligge et andet
+sted i PDF'en, eller PDF-intervallet kan rumme andre trykte sider, og så gemtes en forkert PDF-side. Nu afvises det som
+`KILDE_SIDE_FLERTYDIG`. Prods eneste sidekort (DAA 1939) er monotont: omregningen er den samme før og efter (målt i
+opgraderingstesten for 1, 55, 55-58, 50-70, 56-60, 1-92, 64-65 og 92). Kun funktionens krop skifter; samme signatur og
+ACL (kun `postgres`), ingen data, ingen web-ændring. Web og DDL kan derfor tages i vilkårlig rækkefølge.
+
+**Runbook:** blokken står sidst i `db-migrations.sql` mellem `-- BEGIN sidekort-424` og `-- END sidekort-424`
+(98 linjer, sha256 `d9428569bbcaab7a72cb4e9f2d95e01c55c634197589a19e4627ffe667b599a0` målt 2/12; mål igen på den
+merge-klare gren). Opgraderingstest fra prods SQL-base `65c97c27` (main efter #566, prod efter §70):
+`bash tests/sql/test-sidekort-424-upgrade.sh <ny-lokal-base> 65c97c27`.
+
+- **Forhåndstjek (read-only):** verify-enheden `sidekort-424` (`db-verify.sql`) alene i prod skal være rød med
+  `VERIFY_FAILED: sidekort-424: private.source_pdf_side(bigint,text) tjekker kun intervallets ender, …`. Mål
+  `md5(pg_get_functiondef(…))` og `proacl` for `private.source_pdf_side(bigint,text)`; tjek `origin/main` for
+  parallelle DB-ændringer.
+- **Backup** (pg_dump -Fc til `~/.private/`, mode 600, sha256), derefter **prøve:** `BEGIN;` + blok + enhed + `ROLLBACK;`.
+- **DDL:** blokken alene med `psql -1 -v ON_ERROR_STOP=1`; ingen `NOTIFY pgrst` nødvendig (privat funktion, samme
+  signatur). Efterkontrol: enheden grøn (`NOTICE:  OK: sidekort-424 — …`), ACL uændret, `get_advisors` uden nye fund.
+- **Fortrydelse:** `docs/runbooks/2026-12-02-sidekort-424-fortryd.sql` (sha256 `111f57f9…6fc6`) genskaber prods krop
+  fra `65c97c27`; afprøvet i opgraderingstesten (blok → fortryd = prods katalog, og blokken igen = frisk).
+  #389's fortrydelse (`2026-12-01-kildevaelger-389-fortryd.sql`) dropper funktionen uanset krop og virker fortsat.
+
 ## 70. Kildevælgeren i Redaktion (#389) — blok `kildevaelger-389` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12 (00:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`): Supabase-MCP-skrivning var ikke

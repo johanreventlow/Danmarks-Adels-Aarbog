@@ -13,7 +13,14 @@ INSERT INTO public.source(id,slags,titel,udgave,aar,sidekort) VALUES
    '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":1},{"pdf_fra":30,"pdf_til":39,"trykt_fra":1}]'),
   -- trykt_fra stiger ikke: trykte s. 20-29 ligger på PDF 10-19, trykte s. 1-10 på PDF 20-29
   (-38905,'DAA-udgave','Test ikke-monoton','DAA T1800',1800,
-   '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":20},{"pdf_fra":20,"pdf_til":29,"trykt_fra":1}]');
+   '[{"pdf_fra":10,"pdf_til":19,"trykt_fra":20},{"pdf_fra":20,"pdf_til":29,"trykt_fra":1}]'),
+  -- #424 (gyldige kort: sorteret efter PDF uden overlap, men trykt_fra stiger ikke):
+  -- begge ender stiger, men midten ligger et andet sted: trykte s. 12-22 på PDF 50-60, før PDF 100-130
+  (-38906,'DAA-udgave','Test midte andetsteds','DAA T1700',1700,
+   '[{"pdf_fra":50,"pdf_til":60,"trykt_fra":12},{"pdf_fra":100,"pdf_til":110,"trykt_fra":1},{"pdf_fra":120,"pdf_til":130,"trykt_fra":23}]'),
+  -- trykte s. 1-22 er sammenhængende på PDF 100-110 og 120-130, men PDF 111-115 er trykte s. 50-54
+  (-38907,'DAA-udgave','Test fremmed midte','DAA T1600',1600,
+   '[{"pdf_fra":100,"pdf_til":110,"trykt_fra":1},{"pdf_fra":111,"pdf_til":115,"trykt_fra":50},{"pdf_fra":120,"pdf_til":130,"trykt_fra":12}]');
 
 -- omregning trykt -> PDF
 DO $t$
@@ -24,6 +31,10 @@ BEGIN
     (-38901,'55–56','544-545'),(-38901,'55-55','544'),(-38901,'56-58','545-548'),
     (-38901,'10','499'),(-38901,'055-056','544-545'),(-38901,'9-10','498-499'),(-38901,'1','490'),(-38901,'92','598'),
     (-38905,'25','15'),(-38905,'5','24'),(-38905,'21-25','11-15'),
+    -- #424: et interval inden for ét afsnit, eller over afsnit der ligger i rækkefølge, omregnes stadig
+    (-38906,'5-11','104-110'),(-38906,'12-22','50-60'),(-38906,'23-25','120-122'),(-38906,'5','104'),
+    (-38907,'50-54','111-115'),(-38907,'5-11','104-110'),(-38907,'12-15','120-123'),
+    (-38901,'55-58','544-548'),(-38901,'50-70','539-576'),
     (-38902,'0012','12'),(-38902,'12-14','12-14'),(-38902,'12 – 014','12-14'),
     (-38901,NULL,NULL),(-38902,NULL,NULL)
   ) AS x(src,inp,outp) LOOP
@@ -46,6 +57,10 @@ BEGIN
     (-38904,'5','KILDE_SIDE_FLERTYDIG'),
     -- hver ende findes én gang, men 5 -> PDF 24 og 25 -> PDF 15: et omvendt PDF-interval gættes ikke
     (-38905,'5-25','KILDE_SIDE_FLERTYDIG'),
+    -- #424: 5 -> PDF 104 og 25 -> PDF 122 stiger, men trykte s. 12-22 ligger på PDF 50-60, uden for 104-122
+    (-38906,'5-25','KILDE_SIDE_FLERTYDIG'),(-38906,'11-12','KILDE_SIDE_FLERTYDIG'),
+    -- #424: 5-15 -> PDF 104-123 rummer PDF 111-115, som er trykte s. 50-54
+    (-38907,'5-15','KILDE_SIDE_FLERTYDIG'),
     (-38901,'0','KILDE_SIDE_UGYLDIG'),(-38901,'xii','KILDE_SIDE_UGYLDIG'),(-38901,'56-55','KILDE_SIDE_UGYLDIG'),(-38901,'','KILDE_SIDE_UGYLDIG'),
     (-38902,'0','KILDE_SIDE_UGYLDIG'),(-38902,'xii','KILDE_SIDE_UGYLDIG'),(-38902,'56-55','KILDE_SIDE_UGYLDIG'),(-38902,'','KILDE_SIDE_UGYLDIG'),
     (-38902,'   ','KILDE_SIDE_UGYLDIG'),(-38902,'12-','KILDE_SIDE_UGYLDIG'),(-38902,'1234567890','KILDE_SIDE_UGYLDIG'),
