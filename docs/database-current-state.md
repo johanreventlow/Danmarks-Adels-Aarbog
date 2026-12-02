@@ -529,9 +529,33 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
-## Afventer deploy: kildevælgeren i Redaktion (#389) — blok `kildevaelger-389`, IKKE deployet endnu (ingen §-nummer)
+## 70. Kildevælgeren i Redaktion (#389) — blok `kildevaelger-389` — LIVE i prod (2026-12-02)
 
-**Status:** ikke i prod. Runbook-til-være; §-nummer og tal udfyldes efter deploy. **Grundlag:** beslutning
+**Kørt 2/12 (00:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`): Supabase-MCP-skrivning var ikke
+tilgængelig i sessionen (`supabase-write` ikke indlæst; claude.ai-connectoren hører til en anden organisation). Læsninger
+via den read-only `supabase`-MCP. Script (job-tmp, ikke i repo): udtrækker blok og verify-enhed fra grenen, kræver
+blok-sha `571972a9…0015` og præcis ét flag (`--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron`.
+
+- **CI:** grøn i alle 8 jobs på `1cfdebff` (inkl. opgraderings- og fortrydelsestesten fra `e1f642ce`).
+- **Forhåndstjek (2/12, MCP læsning):** ingen DB-drift i `origin/main`; md5/ACL for de ni funktioner = tabellen nedenfor
+  præcis; ingen hjælpere; verify-enheden rød med `… red_upsert_fakta(…,bigint,text,boolean) mangler`.
+- **Backup:** `~/.private/kildevaelger-389/daa-prod-20261201230455Z-foer-kildevaelger-389.dump` (pg_dump -Fc, 21,5 MB,
+  mode 600, sha256 `89b1a05a9f155f66cf231f116d45bff6c9850b202e0dcaaea1457f3dbd65fc43`).
+- **Prøve (00:04 UTC):** `BEGIN;` + blok + verify-enhed + `ROLLBACK;` → `OK: kildevaelger-389` inde i transaktionen;
+  enheden alene bagefter rød igen; md5/ACL uændret efter prøven.
+- **DDL (00:05 UTC):** blokken alene med `psql -1` → `DDL OK`; `NOTIFY pgrst, 'reload schema'`; verify-enheden grøn
+  (`OK: kildevaelger-389 — …`).
+- **Efter (MCP læsning):** de fire writers har kun de nye signaturer (kun `authenticated` + `postgres`);
+  `public_person_facts` anon+authenticated; `private.source_pdf_side` og `private.red_kildecitation` kun `postgres`;
+  `red_ret_ocr_paastand` beholder prods `service_role`-ret. `get_advisors`: ingen nye fundtyper — de nye signaturer står
+  i de kendte kategorier (SECURITY DEFINER-RPC'er kaldbare af anon/authenticated, som før blokken); hjælperne giver ingen
+  fund; performance uændret.
+- **Målt som anon** (`public_person_facts`, 50 afdøde personer, 3 gentagelser): før 1310 (koldt) / 129 / 128 ms, 215
+  rækker; efter 237 / 139 / 134 ms, 215 rækker, 0 uden `udgavens_ord` (ingen redaktør-vurderinger endnu). 20 levende
+  id'er som anon: 0 rækker.
+- **Web:** PR #566 må merges nu (DDL'en er i prod; den gamle web virker også mod de nye signaturer).
+
+**Runbook (som brugt):** **Grundlag:** beslutning
 `docs/decisions.md` 2026-12-01 (#389), spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`, plan
 `docs/superpowers/plans/2026-12-01-kildevaelger-redaktion.md`. Blokken står sidst i `db-migrations.sql` mellem
 `-- BEGIN kildevaelger-389` og `-- END kildevaelger-389`; opgraderingstest `tests/sql/test-kildevaelger-upgrade.sh`.
