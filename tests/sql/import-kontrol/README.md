@@ -221,10 +221,13 @@ E2E_KOPI_BASE=<kopi> E2E_ANTAL=<n> [E2E_AKTOER=<redaktørens uuid>] bash tests/s
   `E2E_AKTOER`). Den gives eksplicit til runneren som `DAA_REIMPORT_ACTOR_ID`.
 - Trinene er de samme som på de friske baser, minus B (trin 6-7): snapshot før → apply → snapshot efter →
   sammenlign → indholdshash (TOTAL udskrives) → replay → M4.
-- Tiderne: `TID <base> snapshot …`, `TID <base> apply … (Rscript, hele kørslen)` (vægur incl. R-opstart),
-  `TID <base> batchtransaktion … (begin → finalize i basen …)` (første til sidste listerække i batchen, altså
-  `red_begin_import_batch` → `red_finalize_import_batch`), `TID <base> sammenlign …` og `TID <base> indholdshash`.
-  Scriptet fejler, hvis batchtransaktionen tager 120 s eller mere (prods `statement_timeout`).
+- Tiderne: `TID <base> snapshot …`, `TID <base> apply … (Rscript, hele kørslen)` (vægur incl. R-opstart og COMMIT; den
+  øvre grænse), `TID <base> batchtransaktion …` med tre tal målt i basen med `clock_timestamp()`: `writere` (første til
+  sidste listerække i batchen: `red_begin_import_batch` → finalize's logning af batchrækken), `finalize-hale` (sidste
+  listerække → `creation_import.updated_at`: finalize's `after_sha256` pr. listerække og importens status) og
+  `i alt begin → finalize` (uden COMMIT); desuden `TID <base> sammenlign …` og `TID <base> indholdshash`. Scriptet
+  fejler, hvis `i alt` er 120 s eller mere (prods `statement_timeout`). `finalize-hale` kan kun måles i importens første
+  batch (`updated_at` sættes ved `forberedt` → `delvist skrevet`), og det er den, scriptet skriver.
 - Slutlinjen er `IMPORT_E2E_KOPI_OK: <base> bevaret`.
 
 Selvtesten `kopi_tilstand` kører kopi-tilstanden mod `<præfiks>_k` (en frisk base, scriptet selv har bygget) og

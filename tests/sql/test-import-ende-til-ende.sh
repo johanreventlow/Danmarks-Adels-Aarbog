@@ -12,7 +12,7 @@
 # Forbindelse: PG*-miljøet, men kun til en LOKAL server. PGHOST skal være tom, en socket-mappe (absolut sti) eller
 # loopback (localhost/127.0.0.1/::1; CI). Over en socket-mappe kontrolleres også serveren: inet_server_addr() skal være
 # NULL (unix-socket). Med E2E_KOPI_BASE kræves unix-socket (PGHOST tom eller en sti, inet_server_addr() NULL). Scriptet
-# sætter PGHOST/PGPORT/PGUSER eksplicit og fjerner PGSERVICE, PGSERVICEFILE, PGOPTIONS og DAA_REIMPORT_ACTOR_ID, og
+# sætter PGHOST/PGPORT/PGUSER eksplicit og fjerner PGSERVICE, PGSERVICEFILE, PGOPTIONS, PGHOSTADDR og DAA_REIMPORT_ACTOR_ID, og
 # R startes med --no-environ, så ~/.Renviron (som kan pege på prod) aldrig læses. Rollen skal være superbruger
 # (snapshot.sql kræver det).
 # Databaser: uden E2E_KOPI_BASE opretter og dropper scriptet KUN <præfiks>_a og <præfiks>_b (friske, schema.sql +
@@ -50,7 +50,7 @@ case "$ANTAL" in ''|*[!0-9]*) fail "E2E_ANTAL=$ANTAL er ikke et positivt heltal"
 [ "$ANTAL" -ge 1 ] || fail "E2E_ANTAL skal være mindst 1"
 
 # ---------- miljøet: kun en lokal server ----------
-unset PGSERVICE PGSERVICEFILE PGOPTIONS PGDATABASE DAA_REIMPORT_ACTOR_ID
+unset PGSERVICE PGSERVICEFILE PGOPTIONS PGDATABASE PGHOSTADDR DAA_REIMPORT_ACTOR_ID
 case "${PGHOST:-}" in
   ''|/*) ;;
   localhost|127.0.0.1|::1) [ -z "$KOPI" ] || fail "E2E_KOPI_BASE kræver unix-socket (PGHOST tom eller en socket-mappe), ikke PGHOST=$PGHOST" ;;
@@ -151,9 +151,18 @@ apply() { local db=$1 tag=$2 k=$3 t0 t1 man="$tmp/manifest_$2.json"
     > "$tmp/$k.json" 2> "$tmp/$k.log" || { cat "$tmp/$k.log" >&2; fail "apply_reimport.R --apply ($k) på $db fejlede"; }
   t1=$(nu); echo "TID $db apply $k (Rscript, hele kørslen): $(dt "$t0" "$t1") s"; }
 
-# batchtid <db> <batch>: transaktionens spand i basen (første til sidste listerække i batchen, begin → finalize).
-batchtid() { a "$1" "SELECT round(extract(epoch FROM max(created_at)-min(created_at))::numeric,2) FROM private.creation_import_write
-  WHERE batch_id='$2'"; }
+# batchtid <db> <batch>: »writere|finalize-hale|i alt« i sekunder, målt i basen med clock_timestamp():
+#   writere      første til sidste listerække i batchen (red_begin_import_batch's audit → finalize's logning af batchen,
+#                trin 4);
+#   finalize-hale sidste listerække → creation_import.updated_at (finalize trin 5-6: after_sha256 pr. listerække og
+#                importens status; sættes kun ved forberedt → delvist skrevet, altså importens første batch);
+#   i alt        begin → slutningen af red_finalize_import_batch. COMMIT (den udskudte vagt) er ikke med; Rscript-vægurets
+#                tid er den øvre grænse.
+batchtid() { a "$1" "SELECT round(extract(epoch FROM max(w.created_at)-min(w.created_at))::numeric,2)||'|'||
+    round(extract(epoch FROM i.updated_at-max(w.created_at))::numeric,2)||'|'||
+    round(extract(epoch FROM i.updated_at-min(w.created_at))::numeric,2)
+  FROM private.creation_import_write w JOIN private.creation_import i ON i.id=w.import_id
+  WHERE w.batch_id='$2' GROUP BY i.updated_at"; }
 
 # skriv <db> <tag> <kørsel>: trin 3-5 (snapshot før → apply → snapshot efter → sammenlign grøn).
 skriv() { local db=$1 tag=$2 k=$3 batch span
@@ -163,9 +172,10 @@ skriv() { local db=$1 tag=$2 k=$3 batch span
     || { cat "$tmp/$k.json" >&2; fail "$k på $db: forventede status finalized og committed"; }
   batch=$(jfelt "$tmp/$k.json" batch_id)
   span=$(batchtid "$db" "$batch")
-  echo "TID $db batchtransaktion $k (begin → finalize i basen, $ANTAL person_create + $ANTAL source_evidence): $span s"
-  "$PY" -c 'import sys; sys.exit(0 if float(sys.argv[1]) < 120 else 1)' "$span" \
-    || fail "batchtransaktionen tog $span s ≥ prods statement_timeout (120 s)"
+  [ -n "$span" ] && [ "${span%%|*}" != "$span" ] || fail "$k på $db: batchtiden kunne ikke måles"
+  echo "TID $db batchtransaktion $k ($ANTAL person_create + $ANTAL source_evidence; i basen): writere=$(echo "$span" | cut -d'|' -f1) s, finalize-hale=$(echo "$span" | cut -d'|' -f2) s, i alt begin → finalize=$(echo "$span" | cut -d'|' -f3) s (uden COMMIT; øvre grænse er Rscript-tiden ovenfor)"
+  "$PY" -c 'import sys; sys.exit(0 if 0 <= float(sys.argv[1]) < 120 else 1)' "$(echo "$span" | cut -d'|' -f3)" \
+    || fail "batchtransaktionen tog $(echo "$span" | cut -d'|' -f3) s (≥ prods statement_timeout på 120 s eller negativ)"
   [ "$(a "$db" "SELECT count(DISTINCT element_id) FROM private.creation_import_write WHERE batch_id='$batch' AND element_id IS NOT NULL")" = $((2*ANTAL)) ] \
     || fail "$k på $db: forventede $((2*ANTAL)) elementmærker på listen"
   [ "$(a "$db" "SELECT status FROM private.creation_import WHERE import_key='testslaegt-e2e-import'")" = 'delvist skrevet' ] \
