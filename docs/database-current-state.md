@@ -529,6 +529,31 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 77. Godser og børn hos den forkerte person eller i det forkerte ægteskab (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter 7b-vinduet (§76) fra projektejerens shell (`!`) med `tools/importfejl2-2026-12-02/importfejl2.zsh`
+(præcis ét flag; pinner kørslens sha256 `f7a3d75c…64f3` og fortryd-testens `6510daf8…d656`). Kørsel:
+`docs/runbooks/2026-12-02-importfejl2-godser-boern.sql`; beslutning `docs/decisions.md` 2026-12-02 (importeret påstand
+hæftet på forkert person). Ingen DDL.
+
+- **Fund:** uafhængig gennemgang (Fable, kun læsning) af ægteskaber, børn og godser i 1939, efterprøvet mod databasen og
+  begge udgavers tekst. Ændringssæt 858 (1/8, `flyt_boern_moerloes_familie`) er holdt op mod 1939-bogens overskrifter for
+  alle 64 afdøde børn (`tools/importfejl2-2026-12-02/tjek858.py`): 58 rigtige, 3 allerede rettet senere, 3 forkerte.
+- **Rettet:**
+  - Relation 2402-2406 og 3885 (Tønder Slot, Holm, Schmoel, Bentfeld, Honnigsee, Barkau) flyttet fra 925 Hr. Hartvig
+    (ridder 1257) til 1766 Hartvig (nævnt 1410); alle seks navne står i 1766's tekst og ingen i 925's. Påstande og
+    citater uændrede.
+  - Med `red_flyt_barn` (flytter også forældrefamilie-slottet): 1939 1005 Magdalene 411 → 410 (1939: »af første
+    Ægteskab m. Anna Rantzau«; 2018-20-personen 120 står fortsat under andet ægteskab, som 2018-20 siger — hver udgave
+    sin egen mor); 1939 1047 Margrethe og 1048 Bertram 444 → 443 og 2018-20 133 og 134 99 → 98 (begge udgaver: Ivens
+    børn med Anna Pogwisch; Dorothea Pogwisch er født 1609 og gift 1625).
+- **Backup:** `~/.private/importfejl2-2026-12-02/daa-prod-20261202175853Z-foer-importfejl2.dump` (sha256 `71763510…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle seks sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; prod uændret bagefter.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7710–7715**. Efterkontrol (MCP, læs): de seks relationer på 1766; børnene i
+  familie 410, 443, 443, 98, 98 med forældreslot på samme familie.
+- **Fortryd:** i personens historik, eller `importfejl2.zsh --fortryd`.
+- **Ikke rettet (#587):** dobbeltpersonen 986/1802, tomme familieskaller, mistanker om fejllæste årstal og godsnavne.
+
 ## 76. Importen som enhed og skrivelisten (7b L0) — blok `creation-import-l0` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
