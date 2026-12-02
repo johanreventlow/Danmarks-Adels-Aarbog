@@ -2,6 +2,103 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 7b's samlede importvej er godkendt; påstande kan slettes ved fortrydelse af en import (2026-12-02)
+
+> Projektejeren 2/12 godkendte spec'en `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` efter
+> byggertjek, Codex-review runde 1-5 (sidste: GO), Opus' dom over runde 1 og Fables designreview (»godkend med
+> ændringer«, indarbejdet). Valgene står i spec'ens §5, hovedsessionens valg i §11.
+
+**Besluttet:**
+1. **Spec'en er godkendt** og er grundlaget for planerne L0, L1a, L1b, L2, L3, L4 og L5.
+2. **Undtagelse fra invariant 1 (påstande overskrives aldrig):** fortrydelsen af en import sletter importens egne
+   påstande (og personer, fakta, familier, identitets- og publiceringsstrømme). Undtagelsen gælder kun når alle fire
+   betingelser er opfyldt:
+   - kun rækker, importen selv har skrevet (efter skrivelistens nøgler, med optælling);
+   - kun mens importen er skjult, eller inden for vinduet efter publicering. Vinduet lukker ved den første
+     redaktionelle ændring på en række i importen eller efter 14 dage;
+   - kun med indholdskontrol under lås;
+   - kun med en komplet kopi af hver slettet række i fortrydelsens audit, som ligger på personsletningens inventar uden
+     klientgrants.
+   Skelettet (slægt, linjer, skema, records, personas og placements) bliver stående og genbruges. Begrundelse: at
+   markere påstande som trukket tilbage ville efterlade skjulte personer og fakta (et faktum kræver sit subjekt) og
+   spærre en genkørsel (spec §5.6).
+3. **Pkt. 9 nedenfor justeres:** ingen parallelle DB-spor *i 7b's ceremonivinduer*, ikke i hele perioden.
+   - Et ceremonivindue løber fra generalprøven, til prod-ændringen er verificeret.
+   - Mellem vinduerne må andre sessioner lægge databaseændringer i prod, hvis de er i main, før 7b's næste
+     generalprøve.
+   - Hovedsessionen varsler før hvert vindue (spec §6.5).
+4. **Pkt. 11 nedenfor erstattes af et reviewloft pr. leverance:**
+   - én Codex-runde på planen og én på diffen, Opus afvejer;
+   - én ekstra runde kun ved et HØJ-fund;
+   - Fable kun på L0 og L1b, aldrig i en dynamisk workflow.
+   Overskridelse kræver én linje her (B13).
+5. **»Fuld paritet« (pkt. 10) præciseres som en generisk model:** alle kendte kategorier får promotionsregel og
+   writerform. Det, s. 370-384 har, bliver `integreret ende-til-ende`. Resten prøves på opdigtede data og er `isoleret
+   implementeret`, indtil en slægt har dem.
+6. **Henvisninger til Reventlow forbliver tekst**, og de 5 unummererede efter VI-43 bliver slægtsmedlemmer uden
+   koordinat (spec §5.5).
+7. **Skøn:** 4-6 ugers kalendertid i trin 6's arbejdsform, styret af ceremonier og projektejerens kort, ikke af koden.
+
+**Åben backlog (i #424):**
+- klikbare links fra Walstorp/Muggele-biografier til Reventlow og omvendt;
+- generalisering af billedværktøjet (2018-20-navngivet) ved første slægt med billedsektion;
+- mekanismen for udskudte rækker, der bliver synlige gennem en allerede offentlig person, når en måling kræver den.
+
+## BESLUTTET: beslutningspunktet efter trin 6 — fortsæt med 7b; von Walstorp og von Muggele er første nye slægt (2026-12-01)
+
+> Projektejerens valg 1/12: Walstorp og Muggele skal være »første bevis på, at metoden kan klare nye slægter, før
+> projektet fortsætter«, og de runder, Reventlow fik i separate omgange, skal samles til én importvej for fremtidige
+> nye slægter. Foreningens accept gives af projektejeren som projektejer.
+
+**Baggrund:** Beslutningspunktet efter trin 6 har stået åbent siden 2026-11-22 (stop, 7a eller forelæg foreningen).
+DAA 2018-20-særtrykket rummer ud over Reventlow to beslægtede, uddøde slægter: von Walstorp (bogens linje VI, den
+holstenske, s. 370-380, og VII, den danske, s. 381-382) og von Muggele (VIII, s. 383-384), i alt 68 nummererede
+poster. Alle personer er døde (senest 1671), så invariant 8 og B10's juristdel berøres ikke. Ingen af dem findes i
+prod; prods 2018-20-rendition dækker kun s. 93-247. Reventlows nuværende data er ikke kommet fra én import, men fra
+kæden (trin 1-6) plus flere senere runder med eget værktøj (godser #471, datoer #409, hændelser #130, billeder,
+floruit, navneform), hvoraf nogle kun virker for Reventlow.
+
+**Besluttet:**
+1. **Beslutningspunktet lukkes med »fortsæt med 7b«.** 7a er ikke valgt nu, men forbliver en mulig senere prøve.
+   Aktivt programmål i roadmap og status: trin 7b.
+2. **Kandidat:** von Walstorp og von Muggele fra DAA 2018-20 (source 1), s. 370-384, med de dele af indledning,
+   heraldik og noter, der angår dem.
+3. **Foreningens accept** (2026-10-28 pkt. 3) er givet af projektejeren for denne kandidat. Foreningens samlede data
+   er ikke omfattet og kræver fortsat en særskilt beslutning og B10's juristdel.
+4. **7b's leverance udvides til én samlet importvej for en ny slægt:** alle runder, Reventlow fik i separate omgange,
+   indgår som trin i samme vej. Runder med Reventlow- eller udgavespecifikt værktøj generaliseres eller erstattes;
+   nye permanente overflader må ikke være editions- eller slægtsnavngivne (vision, målarkitektur).
+5. **Hvad beviset dækker:** oprettelse af en ny, uddød slægt gennem kæden, i en udgave kæden allerede håndterer. Det
+   beviser **ikke** målarkitekturens »en tredje årbog uden nye permanente overflader«, og heller ikke levende personer
+   eller præsenslister (alle personer i s. 370-384 er døde); de punkter står åbne for fremtidige slægter.
+6. **Rækkefølge:** (a) forundersøgelse (læse-kun målinger: opret-benets faktiske stand, runde-inventar, kildegrundlag
+   for s. 370-384, appens klarhed til flere slægter, `ny-udgave-erfaringer.md` udfyldt for 6b-6e); (b) én spec for
+   den samlede importvej inkl. opret-benet, med reviewbudget i hovedet (roadmapkrav 7) og ceremoniernes vægt afgjort
+   ud fra, at data kun angår døde personer; (c) plan; (d) implementering og prod.
+7. **To selvstændige slægter** (projektejeren 1/12, efter forslag F1): Walstorp og Muggele oprettes hver som `slaegt`,
+   ikke som linjer under Reventlow. Bogen omtaler dem overvejende som egne slægter (»Stamtavle over slægterne …«;
+   »Slægten von Walstorp har fælles agnatisk oprindelse med slægten von Reventlow«; Reventlow »opdelt i fem linjer«,
+   VI-VIII »stam- og våbenbeslægtede linjer«, s. 4, 20-22), men medtager dem i samme stamtavle med fortløbende
+   nummerering og kalder dem ét sted »sidelinjer« (s. 22). Bogens nummerering VI, VII og VIII bevares som kilde 1's
+   koder i stamtavleskemaet, så kildevisningen stadig siger »DAA 2018-20, VI, nr. N«. Bogen fastslår fælles
+   agnatisk oprindelse og samme våben, men ingen sammenhængende stamrække (for Muggele heller ikke, om den er udgået
+   af Reventlow eller Walstorp). **Forbindelsen modelleres ikke** (ingen fælles stamfar, ingen slægt-til-slægt-
+   relation); den beskrives i slægtens tekst, fx bogens egen indledning s. 21-22.
+8. **B4's rækkefølge justeres** (efter forslag F2): opret-benet specificeres med Walstorp/Muggele som første rigtige
+   prøve; 1939's 16 `[NY]`-records (#160, lukket 2026-11-30 uden oprettelse; flere er oversigtslinjer) bliver anden
+   prøve. *Justerer* B4 (2026-10-27) og 2026-10-28 pkt. 4 for opret-benet.
+9. **Ingen parallelle DB-spor under 7b's implementering** (efter forslag F3): igangværende databasearbejde (#541,
+   #389/#566, #422's måling) afsluttes særskilt, før 7b's DDL og generalprøver begynder; web- og docs-arbejde må køre.
+   Når 7b når sin første DDL-generalprøve, giver hovedsessionen de øvrige sessioner besked.
+10. **Fuld paritet med Reventlow, bygget i trin:** importvejen leverer alle kategorier Reventlow har i dag (inkl.
+    dåb, begravelse, dekorationer, embeder, godser, floruit, adling, hændelser og billeder), med de senere runders
+    regler indbygget fra start. Én spec; implementering og afprøvning i trin (rygrad → fakta → godser og embeder →
+    formidling); Walstorp/Muggele skrives til prod skjult og publiceres samlet, når hele vejen er kørt.
+11. **Reviewbudget (roadmapkrav 7, B13):** for 7b intet fast loft. Hovedsessionen bruger de reviews (Codex, Opus,
+    Fable), den sagligt vurderer nødvendige, uden at spørge først; Fable bruges aldrig inde i en dynamisk workflow.
+12. **Ceremonier:** dump med ekstern `age`-kopi og generalprøve på en prod-ækvivalent kopi før hver prod-skrivning,
+    også selv om alle personer er døde. Det er prod-sikkerhed, ikke GDPR.
+
 ## BESLUTTET: en fejl i en hændelse rettes i kilden, ikke på hændelsen (#558, 2026-12-02)
 
 > Projektejeren 2/12 fulgte anbefalingen i #558 (punktet »Hændelser«).
