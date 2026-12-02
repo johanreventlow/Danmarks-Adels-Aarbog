@@ -8,9 +8,15 @@ import {
   type PersonNarrativeRecordRead,
 } from '../data/redaktionRead';
 
+// Et hop fra en hændelse (»Ret i kilden« eller klik på klausulen): find den tekst fra hændelsens udgave, der
+// indeholder klausulen, og markér den. noegle skifter ved hvert hop, så samme hændelse kan hoppes til igen.
+export type NarrativFokus = { sourceId: number | null; narrativeId: number; klausul: string; noegle: number };
+
 type Props = {
   personId: number;
   onChange: (change: Change, title: string) => Promise<boolean>;
+  fokus?: NarrativFokus | null;
+  onFokus?: (fundet: boolean) => void;
 };
 
 type Conflict = {
@@ -70,7 +76,7 @@ function changeForRecord(
   };
 }
 
-export function PersonNarrativeRecordEditor({ personId, onChange }: Props) {
+export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus }: Props) {
   const [read, setRead] = useState<PersonNarrativeRecordRead | null>(null);
   const [readPersonId, setReadPersonId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +136,28 @@ export function PersonNarrativeRecordEditor({ personId, onChange }: Props) {
   }, [personId]);
 
   const records = useMemo(() => sortRecords(read?.records ?? []), [read]);
+  // Elementerne, et hop kan lande på: tekstfeltet (eller teksten) pr. kildepost og overgangsbiografierne.
+  const fokusMaal = useRef(new Map<string, HTMLElement>());
+  const fokusRef = (noegle: string) => (el: HTMLElement | null) => {
+    if (el) fokusMaal.current.set(noegle, el); else fokusMaal.current.delete(noegle);
+  };
+  const behandletFokus = useRef<number | null>(null);
+  useEffect(() => {
+    if (!fokus || !read || readPersonId !== personId || behandletFokus.current === fokus.noegle) return;
+    behandletFokus.current = fokus.noegle;
+    const post = records.find((r) => (fokus.sourceId == null || r.sourceId === fokus.sourceId)
+      && (texts[recordId(r)] ?? r.text).includes(fokus.klausul));
+    const legacy = post ? null : read.legacyPublications.find((l) => l.narrativeId === fokus.narrativeId && l.text.includes(fokus.klausul));
+    const el = post ? fokusMaal.current.get(`post:${recordId(post)}`) : legacy ? fokusMaal.current.get(`legacy:${legacy.legacyPublicationRef}`) : undefined;
+    if (!el) { onFokus?.(false); return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (el instanceof HTMLTextAreaElement) {
+      const start = el.value.indexOf(fokus.klausul);
+      el.focus();
+      if (start >= 0) el.setSelectionRange(start, start + fokus.klausul.length);
+    }
+    onFokus?.(true);
+  }, [fokus, read, readPersonId, personId, records, texts, onFokus]);
 
   const submitRecord = useCallback(async (
     record: PersonNarrativeRecord,
@@ -239,11 +267,12 @@ export function PersonNarrativeRecordEditor({ personId, onChange }: Props) {
             {record.blockingReason ? <div role="status">{record.blockingReason}</div> : null}
             {editable ? (
               <textarea
+                ref={fokusRef(`post:${id}`)}
                 aria-label={`Tekst for ${record.recordLabel || record.citationLabel}`}
                 value={text}
                 onChange={(event) => setTexts((current) => ({ ...current, [id]: event.target.value }))}
               />
-            ) : record.text ? <p>{record.text}</p> : null}
+            ) : record.text ? <p ref={fokusRef(`post:${id}`)}>{record.text}</p> : null}
             {record.status === 'published' && record.allowedActions.includes('publish_revision') && text !== record.text ? <section aria-label="Publiceringskonsekvens">
               <div>Før publicering</div>
               <pre>{record.text}</pre>
@@ -267,7 +296,7 @@ export function PersonNarrativeRecordEditor({ personId, onChange }: Props) {
         <h3>Overgangsdata — kildepost ikke fastlagt</h3>
         {read.legacyPublications.map((legacy) => (
           <article key={legacy.legacyPublicationRef} aria-label="Overgangsbiografi">
-            <p>{legacy.text}</p>
+            <p ref={fokusRef(`legacy:${legacy.legacyPublicationRef}`)}>{legacy.text}</p>
             {overviewNote(overviewNarratives.get(legacy.narrativeId))}
             <div>{legacy.status === 'legacy_active' ? 'Aktiv overgangsbiografi' : 'Tilbagetrukket overgangsbiografi'}</div>
             {legacy.blockingReason ? <div role="status">{legacy.blockingReason}</div> : null}

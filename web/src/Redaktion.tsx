@@ -22,7 +22,7 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, type Change } from './data/redaktionWrite';
+import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change } from './data/redaktionWrite';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
@@ -30,7 +30,7 @@ import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPers
 import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
-import { PersonNarrativeRecordEditor } from './components/PersonNarrativeRecordEditor';
+import { PersonNarrativeRecordEditor, type NarrativFokus } from './components/PersonNarrativeRecordEditor';
 import type { HistPost } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
@@ -59,7 +59,7 @@ import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay } from './components/MediaDetaljeOverlay';
 import { KildepersonaKo } from './components/KildepersonaKo';
-import { KildeFelt, TOM_KILDE, kildeValgKlar, type KildeValg } from './components/KildeFelt';
+import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
@@ -153,20 +153,9 @@ export const kildeAf = (o: Oplysning): string => {
 
 // #389: databasens kildefejl (ERRCODE 22023) har formen »KILDE_<KODE>: <dansk tekst>«. Teksten (uden koden) vises ved
 // kildefeltet; null = ikke en kildefejl (den går som før til det fælles panel).
-const kildeFejlTekst = (msg: string): string | null => /^KILDE_[A-Z_]+: ([\s\S]*)$/.exec(msg)?.[1] ?? null;
 
 // #389: KildeFelt-valget → ændringens kildefelter. Noten går altid som p_kilde_fritekst (citat_tekst); bog, trykt side og
 // bogens ord / min vurdering kun med en valgt bog (data-laget udelader en tom side). Uden bog: fritekst som i dag.
-type KildeAendring = Pick<Change, 'kildeFritekst' | 'kildeSourceId' | 'kildeSideTrykt' | 'kildeBogensOrd'>;
-function kildeTilAendring(v: KildeValg): KildeAendring {
-  const out: KildeAendring = { kildeFritekst: v.note.trim() || undefined };
-  if (v.sourceId != null) {
-    out.kildeSourceId = v.sourceId;
-    out.kildeSideTrykt = v.sideTrykt;
-    if (v.bogensOrd != null) out.kildeBogensOrd = v.bogensOrd;
-  }
-  return out;
-}
 
 // #389: »Ret« forudfylder bog og trykt side fra påstandens første citation med source_id, men aldrig valget bogens ord /
 // min vurdering. Noten fra en fritekst-kilde (ingen bundet citation) eller fra redaktørens egen bundne citation (samme
@@ -321,6 +310,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [storySaving, setStorySaving] = useState(false);
   const storySaveGuardRef = useRef(createStorySaveGuard());
   const [haendelseNotice, setHaendelseNotice] = useState('');
+  // »Ret i kilden« (decisions 2026-12-02, #558): hvilken hændelse viser lige nu tilbuddet om at skjule den.
+  const [retKildeHaendelse, setRetKildeHaendelse] = useState<number | null>(null);
+  const [narrativFokus, setNarrativFokus] = useState<NarrativFokus | null>(null);
   // Narrativ pr. udgave: liste (faner) + aktiv kilde + redigerbart udkast for den aktive fane.
   const [narrativer, setNarrativer] = useState<PersonNarrativ[]>([]);
   const [personNarrativeRefresh, setPersonNarrativeRefresh] = useState(0);
@@ -736,7 +728,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
     const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
     fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
@@ -911,27 +903,17 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     [haendelser, evidence],
   );
 
+  // Hop fra en hændelse til den tekst, den er bygget af. Personens biografi redigeres i kildepost-editoren
+  // (PersonNarrativeRecordEditor), ikke i slægtens tekstfelt, så hoppet sendes dertil som et fokus.
   const hopTilHaendelse = useCallback((post: (typeof tidslinje)[number]) => {
     if (post.narrativeId == null) return;
-    const n = narrativer.find((x) => x.id === post.narrativeId);
-    if (!n) { setHaendelseNotice('Kildenarrativet er ikke længere tilgængeligt.'); return; }
-    const tekst = n.sourceId === aktivSourceId ? narrativUdkast.tekst : n.tekst;
-    let start = post.spanStart ?? -1;
-    const length = post.spanLaengde ?? post.klausul.length;
-    if (start < 0 || tekst.slice(start, start + length) !== post.klausul) start = tekst.indexOf(post.klausul);
-    if (start < 0) {
-      setHaendelseNotice('Klausul ikke længere i narrativet — gen-kør hændelses-passet.');
-      return;
-    }
-    setHaendelseNotice(''); setAktivSourceId(n.sourceId); setNyUdgave(null);
-    setNarrativUdkast({ tekst, privat: n.privat, side: n.side ?? '' });
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = narrativTextareaRef.current;
-      if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.focus(); el.setSelectionRange(start, start + post.klausul.length);
-    }));
-  }, [tidslinje, narrativer, aktivSourceId, narrativUdkast.tekst]);
+    const narrativeId = post.narrativeId;
+    setHaendelseNotice('');
+    setNarrativFokus((f) => ({ sourceId: post.sourceId ?? null, narrativeId, klausul: post.klausul, noegle: (f?.noegle ?? 0) + 1 }));
+  }, []);
+  const vedNarrativFokus = useCallback((fundet: boolean) => {
+    if (!fundet) setHaendelseNotice('Klausulen står ikke længere i teksten. Er den allerede rettet, retter hændelsen sig, når hændelserne bygges igen.');
+  }, []);
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean }) => {
@@ -1573,6 +1555,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         {!evidence && <div style={{ color: T.inkMuted, fontSize: 13.5 }}>Henter evidens…</div>}
         {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
         {evidence && renderEkstraFelter(p.id, evidence)}
+        {evidence?.ukendte?.length ? renderUkendteFelter(evidence.ukendte) : null}
 
         <div style={sectionHeader(22)}>Hændelser · tidslinje fra prosaen</div>
         {haendelseNotice && <div style={{ ...annoBox, color: T.bordeaux, fontSize: 12.5, marginBottom: 8 }}>{haendelseNotice}</div>}
@@ -1599,7 +1582,35 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 </span>}
               </div>
               <div onClick={() => hopTilHaendelse(post)} style={{ fontFamily: T.serif, fontSize: 17, fontStyle: 'italic', lineHeight: 1.35, cursor: post.narrativeId != null ? 'pointer' : 'default' }}>“{post.klausul}”</div>
-              <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 4 }}>{[post.sourceTitel, post.side ? `s. ${post.side}` : null].filter(Boolean).join(', ') || 'kilde mangler'}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <span style={{ flex: 1, fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted }}>{[post.sourceTitel, post.side ? `s. ${post.side}` : null].filter(Boolean).join(', ') || 'kilde mangler'}</span>
+                {post.art === 'haendelse' && post.haendelseId != null && post.narrativeId != null && retKildeHaendelse !== post.haendelseId && (
+                  <button type="button" onClick={() => {
+                    // Allerede skjult: intet at tilbyde — gå direkte til teksten.
+                    if (post.feedStatus === 'skjult') hopTilHaendelse(post); else setRetKildeHaendelse(post.haendelseId ?? null);
+                  }}
+                    style={{ border: 0, background: 'none', padding: 0, color: T.bordeaux, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                    Ret i kilden
+                  </button>
+                )}
+              </div>
+              {post.art === 'haendelse' && post.haendelseId != null && retKildeHaendelse === post.haendelseId && (
+                <div role="group" aria-label="Ret i kilden" style={{ ...annoBox, marginTop: 8, fontSize: 12.5, lineHeight: 1.45 }}>
+                  Hændelsen er bygget af bogteksten og retter sig først, når hændelserne bygges igen. Ret fejlen i teksten,
+                  og skjul hændelsen imens, så læserne ikke ser den forkerte. Når hændelserne er bygget igen, kan du vise den nye.
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    <button type="button" onClick={async () => {
+                      setRetKildeHaendelse(null);
+                      // Skjul først (run afventes, så en fejl vises, før teksten overtager skærmen), og gå så til teksten.
+                      await run({ art: 'haendelseStatus', subjektType: 'person', subjektId: p.id, haendelseId: post.haendelseId, status: 'skjult' }, 'Feed-status');
+                      hopTilHaendelse(post);
+                    }} style={{ ...btnGreen, border: 0 }}>Skjul og gå til teksten</button>
+                    <button type="button" onClick={() => { setRetKildeHaendelse(null); hopTilHaendelse(post); }}
+                      style={{ ...btnGhost, border: 0, background: 'none' }}>Gå til teksten uden at skjule</button>
+                    <button type="button" onClick={() => setRetKildeHaendelse(null)} style={{ ...btnGhost, border: 0, background: 'none' }}>Annullér</button>
+                  </div>
+                </div>
+              )}
             </div>;
           })}
           {!tidslinje.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen daterede poster endnu.</div>}
@@ -1709,7 +1720,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
         {renderFamilieRelationer(p.id)}
 
-        <PersonNarrativeRecordEditor key={`${p.id}:${personNarrativeRefresh}`} personId={Number(p.id)} onChange={submitNarrativeRecordChange} />
+        <PersonNarrativeRecordEditor key={`${p.id}:${personNarrativeRefresh}`} personId={Number(p.id)} onChange={submitNarrativeRecordChange}
+          fokus={narrativFokus} onFokus={vedNarrativFokus} />
 
         {renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })}
 
@@ -2196,6 +2208,28 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     );
   }
 
+  // Ukendte slags oplysninger (fx en ny slags fra en import): vises som læse-kort med alle påstande og kilder, så de
+  // ikke forsvinder, som de fem slags gjorde før #558. De kan ikke redigeres her, før de får et rigtigt felt.
+  function renderUkendteFelter(ukendte: FeltEvidens[]) {
+    return (
+      <div role="group" aria-label="Andre oplysninger" style={{ marginTop: 12 }}>
+        <div style={{ fontFamily: T.mono, fontSize: 10.5, textTransform: 'uppercase', color: T.inkMuted, margin: '0 2px 6px' }}>Andre oplysninger · kan endnu ikke rettes her</div>
+        {ukendte.map((f) => (
+          <div key={f.factId} style={{ background: T.surfaceGround, border: `1px dashed ${T.lineStrong}`, borderRadius: 12, marginBottom: 9, padding: '10px 15px' }}>
+            <div style={{ fontFamily: T.mono, fontSize: 10.5, color: T.inkMuted, marginBottom: 4 }}>{f.faktatype}</div>
+            {f.oplysninger.map((o) => (
+              <div key={o.assertionId} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 14, padding: '2px 0' }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: o.erKonklusion ? T.success : '#bcae93' }} title={o.erKonklusion ? 'Konklusion' : 'Påstand'} />
+                <span style={{ fontFamily: T.serif, fontSize: 16 }}>{[o.vaerdiTekst, o.dateRaw].filter(Boolean).join(' · ') || o.vaerdi || '—'}</span>
+                <span style={{ fontSize: 12, color: T.inkMuted }}>{o.kilder.map((k) => k.sourceUdgave || k.sourceTitel || k.citatTekst).filter(Boolean).join(' · ') || 'Kilde ikke registreret'}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   // #558: tekst-dato-felter viser datoen ved siden af teksten (fx ordenens navn · tildelingsår).
   // Funktionsdeklarationer (ikke const): de står efter komponentens return og skal være hoistede.
   function visVaerdi(felt: string, o: Oplysning | undefined) {
@@ -2215,6 +2249,29 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }
   function datoPayload(key: string, felt: string, fallback = '', skilt = false) {
     return harEgetDatofelt(felt, skilt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
+  }
+  // »Forstået som …« under datoen i tilføj/ny/redigér: viser de grænser, der faktisk gemmes (samme datoGraenserFor som
+  // skrivningen). Datoteksten står i det separate datofelt, når formularen har et, ellers i værdifeltet.
+  // Ved redigering (gammel) beholder databasen de gamle grænser, når datoteksten er uændret og de findes (fx importens
+  // udledte grænser for »s.å.«), og et tomt datofelt beholder den gamle dato — så det vises i stedet for læserens bud.
+  function datoHint(vKey: string, dKey: string, felt: string, opt: { vFallback?: string; dFallback?: string; skilt?: boolean; gammel?: Oplysning } = {}) {
+    if (!DATE_FELT.has(felt) && !TEKST_DATO_FELT.has(felt)) return null;
+    const egetFelt = harEgetDatofelt(felt, !!opt.skilt);
+    const sendt = egetFelt ? sc(dKey, opt.dFallback ?? '').trim() : sc(vKey, opt.vFallback ?? '');
+    const raw = sendt.trim();
+    const g = opt.gammel;
+    const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
+    if (!raw) {
+      return g?.dateRaw && egetFelt ? <div style={stil}>Tomt datofelt: den gamle dato ({g.dateRaw}) beholdes.</div> : null;
+    }
+    const gd = g?.dato;
+    if (g && gd && sendt === g.dateRaw && (gd.min || gd.max)) {
+      return <div style={stil}>Forstået som {datoForstaaet(gd.min, gd.max)} (uændret)</div>;
+    }
+    const nye = datoGraenserFor(raw, felt);
+    return nye
+      ? <div style={stil}>Forstået som {datoForstaaet(nye.min, nye.max)}</div>
+      : <div style={{ ...stil, color: T.danger }}>Kan ikke læses som dato. Den gemmes uden datogrænser og tæller derfor ikke med i fx »på denne dag«.</div>;
   }
 
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
@@ -2247,6 +2304,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('add:' + f.factId + ':v')} onChange={(e) => setSc('add:' + f.factId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
                 {datoFelt('add:' + f.factId + ':d', f.felt)}
+                {datoHint('add:' + f.factId + ':v', 'add:' + f.factId + ':d', f.felt)}
                 {binder
                   ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
@@ -2269,6 +2327,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
                 <input value={sc('ny:' + pid + ':' + f.felt + ':v')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':v', e.target.value)} placeholder="Værdi" style={inp} />
                 {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
+                {datoHint('ny:' + pid + ':' + f.felt + ':v', 'ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {binder
                   ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
@@ -2353,6 +2412,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
             {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? ''))}
+            {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
+              { vFallback: o.vaerdi, dFallback: o.dateRaw ?? '', skilt: o.vaerdi !== (o.dateRaw ?? ''), gammel: o })}
             {binder
               ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
@@ -2936,6 +2997,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           run={run}
           onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
           onAendret={() => setFamilieRevision((v) => v + 1)}
+          sources={sources}
+          kildelisteFejl={kildelisteFejl}
+          dryRun={dryRun}
         />
       );
     }
@@ -3028,16 +3092,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 }
 
 // --- delte små stilarter ---
-// »Forstået som …« under Ret læsefejl: én dag som d.m.åååå, et helt år som »år åååå«, ellers et interval.
-function datoForstaaet(min: string | null, max: string | null): string {
-  const kort = (iso: string) => { const [y, m, d] = iso.split('-'); return `${Number(d)}.${Number(m)}.${y}`; };
-  if (min && max && min === max) return kort(min);
-  if (min && max && min.slice(0, 4) === max.slice(0, 4) && min.endsWith('-01-01') && max.endsWith('-12-31')) return `år ${min.slice(0, 4)}`;
-  if (min && max) return `${kort(min)} – ${kort(max)}`;
-  if (min) return `efter ${kort(min)}`;
-  if (max) return `før ${kort(max)}`;
-  return 'uden datogrænser';
-}
 
 const inp: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };

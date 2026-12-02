@@ -529,6 +529,58 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 72. Sidekortet tjekker hele det trykte interval (#424, rest fra #389) — blok `sidekort-424` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (09:28 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med job-scripts som ved §70
+(forbindelse fra `~/.Renviron`, blok-sha pinnet, præcis ét flag `--proeve` / `--jeg-mener-det`).
+
+- **CI:** grøn i alle 8 jobs på `01a58cf0` (PR #572).
+- **Forhåndstjek (MCP læsning):** `source_pdf_side` md5 `476dd66599c40593dba525193101037a` = lokal base fra `65c97c27`,
+  ACL `{postgres=X/postgres}`; verify-enheden rød (»tjekker kun intervallets ender«). **Afvigelse:** tjekket af
+  `origin/main` byggede på en fetch fra før #571, så det overså, at `datograenser-564` (§71) var kørt i prod ca. 07:05
+  UTC. Uden betydning for resultatet: #564's blok rører ikke `source_pdf_side` (md5 målt i prod lige før), og
+  opgraderingstesten er bagefter kørt grøn fra prods SQL efter §71 (`2512f048`). Lærdom: fetch `origin/main` igen
+  umiddelbart før prøven.
+- **Backup:** `~/.private/sidekort-424/daa-prod-20261202092547Z-foer-sidekort-424.dump` (pg_dump -Fc, 21,5 MB, mode 600,
+  sha256 `3e67c38098fe4cfba59373af7b40e04840b177f41eda4d6fab73d51460db84de`).
+- **Prøve (09:27 UTC):** `BEGIN;` + blok + enhed + `ROLLBACK;` → `OK: sidekort-424` i transaktionen; enheden alene
+  bagefter rød igen; md5/ACL uændret.
+- **DDL (09:28 UTC):** blokken alene med `psql -1` → `DDL OK`; enheden grøn; md5 `7946280bee1b1cc4f9e51a156e166792`
+  (= lokal base efter blokken), ACL `{postgres=X/postgres}` uændret.
+- **Efter (MCP læsning):** 1939-kortet (kilde 3) omregner 1, 55, 55-58, 50-70, 56-60, 1-92, 64-65 og 92 præcis som
+  før (`490 544 544-548 539-576 545-551 490-598 555-571 598`). Security-advisors: kun de kendte fundtyper, ingen om
+  `source_pdf_side`.
+
+**Hvad:** `private.source_pdf_side` omregner redaktørens trykte side til PDF-siden i kildevælgeren. For et interval
+(fx »55-60«) brugte den kun enderne. I et gyldigt sidekort, hvis `trykt_fra` ikke stiger, kan midten ligge et andet
+sted i PDF'en, eller PDF-intervallet kan rumme andre trykte sider, og så gemtes en forkert PDF-side. Nu afvises det som
+`KILDE_SIDE_FLERTYDIG`. Prods eneste sidekort (DAA 1939) er strengt stigende, så ingen af de nye betingelser kan slå
+til, og omregningen er den samme før og efter for alle input (målt i opgraderingstesten for 1, 55, 55-58, 50-70,
+56-60, 1-92, 64-65 og 92). Kun funktionens krop skifter; samme signatur og ACL (kun `postgres`), ingen data, ingen
+web-ændring. Web og DDL kan derfor tages i vilkårlig rækkefølge. Verify-enheden er et deploy-fingeraftryk (den læser
+fejlteksten i kroppen); opførslen dækkes af `tests/sql/test-kildevaelger.sql` i CI.
+
+**Runbook:** blokken står sidst i `db-migrations.sql` mellem `-- BEGIN sidekort-424` og `-- END sidekort-424`
+(100 linjer, sha256 `8edfd08986d4bd65cbec532004a90933ab44af2e9779a8a61b2dbebebcc7cb3a` målt 2/12; mål igen på den
+merge-klare gren). Opgraderingstest fra prods SQL-base før blokken, `2512f048` (main efter #571, prod efter §71):
+`bash tests/sql/test-sidekort-424-upgrade.sh <ny-lokal-base> 2512f048`. Blokken står efter `datograenser-564`, som i
+prod.
+
+- **Forhåndstjek (read-only):** verify-enheden `sidekort-424` (`db-verify.sql`) alene i prod skal være rød med
+  `VERIFY_FAILED: sidekort-424: private.source_pdf_side(bigint,text) tjekker kun intervallets ender, …`. Mål
+  `md5(pg_get_functiondef(…))` og `proacl` for `private.source_pdf_side(bigint,text)`; tjek `origin/main` for
+  parallelle DB-ændringer.
+- **Backup** (pg_dump -Fc til `~/.private/`, mode 600, sha256), derefter **prøve:** `BEGIN;` + blok + enhed + `ROLLBACK;`.
+- **DDL:** blokken alene med `psql -1 -v ON_ERROR_STOP=1`; ingen `NOTIFY pgrst` nødvendig (privat funktion, samme
+  signatur). Efterkontrol: enheden grøn (`NOTICE:  OK: sidekort-424 — …`), ACL uændret, `get_advisors` uden nye fund.
+- **Fortrydelse:** `docs/runbooks/2026-12-02-sidekort-424-fortryd.sql` (sha256 `111f57f9…6fc6`) genskaber prods krop
+  fra `65c97c27` (uændret i `2512f048`); afprøvet i opgraderingstesten (blok → fortryd = prods katalog, og blokken
+  igen = frisk). Den er uafhængig af de andre blokke.
+  **De tidligere blokke:** fortryd i omvendt prod-rækkefølge, `datograenser-564` (§71) før `kildevaelger-389` (§70);
+  #389's vagt afviser prod, så længe #564 er i. Sidekort-424 skal IKKE fortrydes først: #389's fil dropper
+  `source_pdf_side` uanset krop. Opgraderingstesten viser, at kæden #564 → #389 giver præcis samme katalog med og uden
+  blokken (rullede-tilbage transaktioner).
+
 ## 71. Datogrænser ved redigering og »Opret person« (#564) — blok `datograenser-564` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12 (ca. 07:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script (scratchpad, ikke i
