@@ -101,6 +101,23 @@ describe('sammenfoldning, når udgaverne er uenige om moderen', () => {
     expect(r.db.parentChild.find((pc) => pc.child === 'barn18' && pc.parent === 'ingeborg')?.udgaveUenig).toEqual({ sourceIds: ['3'] });
   });
 
+  it('tre poster: belæg mellem to, der er enige om moderen, rækker ikke til den tredje med en anden mor', () => {
+    const d: Db = {
+      persons: [P('a', 'a', null, 1700), P('b', 'b', null, 1700), P('c', 'c'), P('f', 'f'), P('m1', 'm1'), P('m2', 'm2')],
+      unions: [],
+      parentChild: [
+        { child: 'a', parent: 'f', union: 'u1' }, { child: 'a', parent: 'm1', union: 'u1' },
+        { child: 'b', parent: 'f', union: 'u1' }, { child: 'b', parent: 'm1', union: 'u1' },
+        { child: 'c', parent: 'f', union: 'u2' }, { child: 'c', parent: 'm2', union: 'u2' },
+      ],
+    };
+    const g = new Map([['c', ['a', 'b', 'c']]]);
+    expect(validateGroups(g, d).quarantined[0].reason).toMatch(/konkurrerende forældre/);
+    // Samme fødselsår mellem c og en af de andre → foldes.
+    const medBelaeg: Db = { ...d, persons: d.persons.map((p) => (p.id === 'c' ? { ...p, born: 1700 } : p)) };
+    expect(validateGroups(g, medBelaeg).accepted.has('c')).toBe(true);
+  });
+
   it('validateGroups: delt forælder accepteres, helt adskilte sæt afvises', () => {
     const d: Db = {
       persons: [P('a', 'a', null, 1700), P('b', 'b', null, 1700), P('f', 'f'), P('m1', 'm1'), P('m2', 'm2')],

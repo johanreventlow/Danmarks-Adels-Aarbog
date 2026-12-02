@@ -123,13 +123,24 @@ function adskilteForaeldre(parentSets: Set<string>[]): boolean {
   return ![...nonEmpty[0]].some((p) => nonEmpty.every((s) => s.has(p)));
 }
 
-// Mindst to medlemmer med samme kendte fødselsår eller samme kendte dødsår.
-function fællesVitalBelæg(ps: AppPerson[]): boolean {
-  const ens = (vals: (number | null)[]) => {
-    const kendte = vals.filter((v): v is number => v != null);
-    return new Set(kendte).size < kendte.length;
-  };
-  return ens(ps.map((p) => p.born)) || ens(ps.map((p) => p.died));
+// Vital-belæg på tværs af uenigheden: for HVERT par af forskellige ikke-tomme forældresæt skal et medlem med det ene
+// sæt og et med det andet have samme kendte fødselsår eller samme kendte dødsår. Belæg mellem to medlemmer, der er
+// enige om forældrene, siger intet om den tredje post med en anden mor.
+function vitalBelaegPaaTvaers(ps: AppPerson[], parentSets: Set<string>[]): boolean {
+  const klasser = new Map<string, AppPerson[]>();
+  ps.forEach((p, i) => {
+    if (!parentSets[i]?.size) return;
+    const k = [...parentSets[i]].sort().join(',');
+    let arr = klasser.get(k);
+    if (!arr) klasser.set(k, (arr = []));
+    arr.push(p);
+  });
+  const ens = (a: number | null, b: number | null) => a != null && a === b;
+  const grupper = [...klasser.values()];
+  for (let i = 0; i < grupper.length; i++)
+    for (let j = i + 1; j < grupper.length; j++)
+      if (!grupper[i].some((a) => grupper[j].some((b) => ens(a.born, b.born) || ens(a.died, b.died)))) return false;
+  return true;
 }
 
 // Validér grupperne på den fuldt omskrevne, KOMBINEREDE forældre-graf FØR nogen kant droppes
@@ -198,10 +209,14 @@ export function validateGroups(
       const parentSets = ids.map(
         (id) => new Set((pcByChild.get(id) ?? []).map((pc) => cid(cm, pc.parent))),
       );
-      // Overlappende men forskellige sæt foldes desuden kun med et positivt vital-belæg: mindst to medlemmer med samme
-      // fødsels- eller dødsår. Ellers kan det være halvsøskende med samme navn (et barn opkaldt efter en død søskende,
-      // med en ny mor) — de må aldrig foldes sammen, så de karantæneres som før.
-      if (adskilteForaeldre(parentSets) || (ikkeFaelles(parentSets).size > 0 && !fællesVitalBelæg(ps))) {
+      const medlemmer = ids.map((id) => personById.get(id));
+      const medKendt = medlemmer.flatMap((p, i) => (p ? [{ p, s: parentSets[i] }] : []));
+      // Overlappende men forskellige sæt foldes desuden kun med et positivt vital-belæg: samme fødsels- eller dødsår på
+      // tværs af uenigheden (vitalBelaegPaaTvaers). Ellers kan det være halvsøskende med samme navn (et barn opkaldt
+      // efter en død søskende, med en ny mor) — de må aldrig foldes sammen, så de karantæneres som før.
+      const uden = ikkeFaelles(parentSets).size > 0
+        && !vitalBelaegPaaTvaers(medKendt.map((x) => x.p), medKendt.map((x) => x.s));
+      if (adskilteForaeldre(parentSets) || uden) {
         rej(canon, 'konkurrerende forældre (forskellige ikke-tomme sæt)');
         continue;
       }
