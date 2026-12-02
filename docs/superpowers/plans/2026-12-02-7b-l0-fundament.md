@@ -341,8 +341,10 @@ beslutninger og fortrydelse«.
       (samme fælde som »hele db-rls i deploy låser læsere«).
     - `CREATE TRIGGER` tager SHARE ROW EXCLUSIVE. Den blokerer skrivere kortvarigt, men ikke læsere.
     - En ændret triggerdefinition kræver en egen beslutning om låsning, ikke en stille DROP i loopet.
-  - `public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text) RETURNS uuid`. Den:
-    - kalder `public.red_begin_reimport`;
+  - `public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text) RETURNS uuid`.
+    Rækkefølgen er entydig: grundlagskontrol under lås → **præcis ét** `red_begin_reimport` → kobling og audit, eller
+    replay-audit. `red_begin_reimport` sætter autorisationen til `consumed`, så et andet kald i samme transaktion afviser den med
+    `REIMPORT_WRITER_AUTHORIZATION_INVALID` (Codex runde 2, B1). Den:
     - **kontrollerer under lås på importrækken (`FOR UPDATE`), før batchen begynder**, at autorisationens
       `source_id` er lig importens. (`profile_id`, `profile_sha256`) skal stå i importens `profiles`. Ellers
       `IMPORT_BATCH_GRUNDLAG_UGYLDIG` (Codex fund 6);
@@ -550,8 +552,14 @@ beslutninger og fortrydelse«.
     - fylder `import_kontrol.snapshot(navn text, tabel text, pk jsonb, sha text)` for hver relation fra `pg_catalog`
       (relkind `r`/`p`, `public`/`private`), undtagen skemaet `import_kontrol` selv;
     - bruger PK fra `pg_index`; uden PK er nøglen `{"_raekke_sha": sha}`;
-    - beregner `sha = sha256(to_jsonb(r)::text)`.
+    - beregner `sha = sha256(to_jsonb(r)::text)`;
+    - **gemmer skrivelistens grænse** i `import_kontrol.snapshot_graense(navn text PK, max_write_id bigint)` =
+      `coalesce(max(id), 0)` fra `private.creation_import_write`. Snapshottet afvises, hvis en koblet batch står
+      `open`, så ingen uafsluttet transaktion kan have reserveret et lavere id (Codex runde 2, B2).
   - `sammenlign.sql` (variabler `foer`, `efter`, `import_id`):
+    - **sammenligner kun listerækker i snapshotvinduet**: `id > grænse(foer) AND id <= grænse(efter)`. Et snapshot
+      før importens første batch giver hele importens kumulative nettoeffekt. Et snapshot før en replay giver kun
+      replayens egne rækker, og de oprindelige INSERT-logninger tæller ikke med (Codex runde 2, B2);
     - udskriver `NY|ÆNDRET|SLETTET` pr. diffrække;
     - **Enheden er nettoeffekten pr. (tabel, pk), ikke pr. listerække.** Én række kan have flere listerækker
       (`person_create` indsætter og opdaterer samme identitetsrække). Listens nettoeffekt er:
@@ -581,10 +589,13 @@ beslutninger og fortrydelse«.
   - `fremmed_update_af_logget_noegle`: efter importens COMMIT ændrer en anden forbindelse `koen` på en importperson
     uden indstilling → `INDHOLD_AFVIGER`;
   - `midlertidig_kun_paa_listen`: kvitteringsrækkerne giver ingen fejl. En opdigtet listerække med klassen `slettes`
-    uden diff giver `KUN_PAA_LISTEN`.
+    uden diff giver `KUN_PAA_LISTEN`;
+  - `vindue_kun_egne_raekker`: efter `alt_fundet` tages et nyt snapshot. Derefter logges én opdigtet audit-række
+    (simuleret replay), og der tages et snapshot til. Sammenligningen af det sidste vindue giver exit 0 og ser kun den
+    ene række; de første INSERT-logninger tæller ikke med. Et snapshot, mens en koblet batch står `open`, afvises.
 - [ ] **Step 2: Kør og se det fejle** (scripts findes ikke). Run: `bash tests/sql/test-import-sammenligning.sh importcmp`. Expected: FAIL.
 - [ ] **Step 3: Implementér** de to psql-scripts.
-- [ ] **Step 4: Kør igen.** Expected: exit 0 og `OK` for de fem tilfælde. Tilføj scriptet til writer-jobbet i
+- [ ] **Step 4: Kør igen.** Expected: exit 0 og `OK` for de seks tilfælde. Tilføj scriptet til writer-jobbet i
   `ci.yml`.
 - [ ] **Step 5: Commit** `feat(test): tabeldækkende før/efter-sammenligning af en import`.
 
@@ -757,7 +768,8 @@ beslutninger og fortrydelse«.
      én også ved replay. Runneren udsteder den i `dry-run`-politikken, eller den gives med `--authorization` ved
      `--apply`. Resultatet er `already_applied`. Listen får netop én ny `audit`-række (autorisationen,
      `element_id='replay'`) og ingen forretningsrækker. Sammenligningen før/efter tredje kørsel er grøn og viser kun
-     den autorisation.
+     den autorisation, fordi den kun ser listerækkerne i sit eget snapshotvindue (Task 8). Sammenligningen fra snapshot
+     før første kørsel til efter tredje er også grøn (kumulativ nettoeffekt).
 - [ ] **Step 5: Kør.** Run: `Rscript run-tests.R` og `bash tests/sql/test-import-ende-til-ende.sh e2e`. Expected: exit 0.
 - [ ] **Step 6: Commit** `feat(extract): runnerens importsti og ende-til-ende-bevis for L0`.
 
