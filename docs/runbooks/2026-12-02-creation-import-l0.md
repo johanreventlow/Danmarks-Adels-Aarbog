@@ -260,18 +260,24 @@ læsekaldet ovenfor siger intet om deres pris. Mål derfor en repræsentativ mas
 restore af dumpet fra trin 3 (en ny `l0_skriv`, så »før« er uden blokken; prod skrives der aldrig til):
 ```zsh
 createdb l0_skriv && pg_restore --no-owner -d l0_skriv "$D" && psql -X -d l0_skriv -c 'ANALYZE'
-# skriv.sql: regenererer visningscachen for alle personer (UPDATE af hver person-række gennem de eksisterende triggere),
-# rullet tilbage.
+# skriv.sql: opdaterer HVER række i public.fact (katalogtabel med mange rækker) ubetinget, rullet tilbage. faktatype
+# sættes til sig selv: ingen trigger omskriver den, og fact har ingen BEFORE UPDATE-trigger på den kolonne (de to
+# BEFORE-vagter, trg_polymorf_fact og trg_estate_kobling_vagt, er kun UPDATE OF subjekt_type, subjekt_id). Hver række
+# skrives som ny tupelversion og passerer alle AFTER UPDATE-rækketriggere (trg_log_fact og efter blokken
+# trg_creation_import med sin WHEN-betingelse).
 #   \timing on
-#   BEGIN; SELECT count(regen_person_visning(id)) FROM person; ROLLBACK;
+#   SELECT count(*) AS fact_raekker FROM public.fact;
+#   BEGIN; UPDATE public.fact SET faktatype = faktatype; ROLLBACK;
 psql -X -v ON_ERROR_STOP=1 -d l0_skriv -f skriv.sql     # 3 gange: før
 psql -X -1 -v ON_ERROR_STOP=1 -d l0_skriv -f l0-blok.sql
 psql -X -v ON_ERROR_STOP=1 -d l0_skriv -f skriv.sql     # 3 gange: efter
 ```
-Uden `app.creation_import_batch` lægger WHEN-betingelsen ingen AFTER-hændelse i kø, så forskellen skal ligge inden for
-måleusikkerheden mellem gentagelserne. Er »efter« tydeligt langsommere (mere end ca. 10 % over »før«s spredning), så stop
-og spørg før trin 6. Medianerne noteres i §73. Fejler `regen_person_visning` på restoren, vælges en anden masse-skrivning
-på en katalogtabel med mange rækker (samme sætning før og efter, rullet tilbage), og valget noteres.
+**Gyldig kun hvis** `UPDATE n` i hver kørsel har n > 0 og n = `fact_raekker` (ellers har sætningen ikke skrevet hele
+tabellen, og målingen beviser intet). Uden `app.creation_import_batch` lægger WHEN-betingelsen ingen AFTER-hændelse i kø,
+så forskellen skal ligge inden for måleusikkerheden mellem gentagelserne. Er »efter« tydeligt langsommere (mere end ca.
+10 % over »før«s spredning), så stop og spørg før trin 6. n og medianerne for `UPDATE`-sætningen noteres i §73. (Ikke
+`regen_person_visning`: den skriver kun, når cachen afviger, dvs. næsten ingen rækker på en frisk restore.)
+Røgtestet lokalt 2/12 på personsletningens fixturskabelon (med blokken): `fact_raekker` 21, `UPDATE 21`, ROLLBACK.
 
 ### 8. `get_advisors` (security og performance)
 
