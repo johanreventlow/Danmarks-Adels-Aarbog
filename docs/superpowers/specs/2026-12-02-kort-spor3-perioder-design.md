@@ -3,11 +3,18 @@
 Dato 2026-12-02 · overordnet design `2026-12-02-kortvisning-design.md` (spor 3, godkendt af PE) · projektejerens
 afgørelser er markeret (PE), byggerens valg (D). Review: 1 Opus-runde på delspec'en (KLAR MED RETTELSER, indarbejdet).
 
+**Redesign 2026-12-02 (PE: »egne felter«).** #530 (§73, ændringssæt 7598) satte samme dag `relation.period_type =
+'floruit'` på 27 embede-relationer som redaktionel markering, som web og mobil læser. Første udgave gjorde de
+eksisterende fem felter til `skip_cols` for hele `relation` og ville have gjort #530's felt uversioneret (vagten fangede
+det før prod-DDL). Læsningen skrives derfor nu i **fem egne kolonner**; de eksisterende `start_*/end_*/period_type`
+røres ikke.
+
 ## Hvorfor
 
 Periodevælgeren i spor 4 skal kunne spørge »ejede slægten dette gods i 1700–1750?«. I dag står ejerperioden kun som
 bogens tekst (`relation.periode_raw`: »1676-†«, »-1353-«, »1712–38«); de strukturerede felter
-`start_min/start_max/end_min/end_max/period_type` er tomme på alle 2.823 relationer. Designet valgte vej 3 (PE):
+`start_min/start_max/end_min/end_max` er tomme på alle 2.823 relationer, og `period_type` bruges kun af #530's 27
+embede-markeringer. Designet valgte vej 3 (PE):
 perioden læses **i databasen**, så læsningen bor ved data og ikke i hver app.
 
 ## Måling (prod 2026-12-02, læseadgang; efterprøvet af review)
@@ -50,7 +57,7 @@ april, maj, jun, juni, jul, juli, aug, august, sep, sept, september, okt, oktobe
 
 ## Mål
 
-1. På ethvert ejerforhold er de fem felter **altid læsningen af `periode_raw`** — efter import, rettelse, kopi,
+1. På ethvert ejerforhold er de fem afledte felter (`ejerperiode_*`) **altid læsningen af `periode_raw`** — efter import, rettelse, kopi,
    sammenlægning, fortrydelse og 7b's promotion — uden at nogen writer skal huske det.
 2. De 503 læsbare tekster i prod får felterne udfyldt; de 32 ulæste og de 260 uden tekst har fem NULL.
 
@@ -81,20 +88,24 @@ april, maj, jun, juni, jul, juli, aug, august, sep, sept, september, okt, oktobe
   fem NULL.
 - Grammatik og felter = tabellen og normaliseringen ovenfor — ikke andet.
 
-### B. Felterne er en afledt projektion (PE: »afledt felt«)
+### B. Felterne er en afledt projektion i egne kolonner (PE: »afledt felt«, redesign PE: »egne felter«)
 
 Samme mekanisme som `person.visning_*` (invariant 4):
 
-- **`version_pk_registry`:** `relation` får `skip_cols = {start_min, start_max, end_min, end_max, period_type}`. Så
+- **Fem nye kolonner på `relation`** (alle NULL-bare, ingen default): `ejerperiode_start_min date`,
+  `ejerperiode_start_max date`, `ejerperiode_end_min date`, `ejerperiode_end_max date`, `ejerperiode_type text`.
+  De eksisterende `start_min/start_max/end_min/end_max/period_type` røres ikke af denne ændring — de forbliver
+  redaktionelle felter (#530 bruger `period_type`) og versioneres som hidtil.
+- **`version_pk_registry`:** `relation` får `skip_cols = {ejerperiode_start_min, ejerperiode_start_max,
+  ejerperiode_end_min, ejerperiode_end_max, ejerperiode_type}` — kun de nye kolonner. Så
   logger `log_change` dem ikke, fortryd sammenligner uden dem (`_version_current_row`), og en ren genberegning logges
   ikke (»no-op-skip«). Ældre ændringssæt (i prod: 151 `red_ret_ejerforhold`, 179 `red_sammenlaeg_estate`, 46
   `red_kopier_ejerforhold`, 1 `red_flyt_estate_relation`, 1 `red_nulstil_erhvervelsesmaade`) kan fortsat fortrydes
   i samme rækkefølge som før.
 - **Trigger `trg_relation_periode` (BEFORE INSERT OR UPDATE ON relation, FOR EACH ROW):** er rækken et ejerforhold,
-  sættes de fem felter til `private.laes_periode(NEW.periode_raw)` — altid, så et eksplicit skrevet felt overskrives.
-  Var rækken et ejerforhold før en UPDATE og er det ikke længere, nulstilles felterne. Triggeren skriver kun
-  ejerforhold, men skip_cols gælder hele `relation`: på alle andre relationer skal de fem felter være NULL (vagten
-  nedenfor), og en ny rolle med perioder kræver først en designbeslutning. Navnet sorterer sidst blandt relations
+  sættes de fem `ejerperiode_*` til `private.laes_periode(NEW.periode_raw)` — altid, så et eksplicit skrevet felt
+  overskrives. Er rækken ikke et ejerforhold, sættes de fem til NULL (også ved INSERT). Triggeren skriver aldrig
+  `start_*/end_*/period_type`. Navnet sorterer sidst blandt relations
   BEFORE-triggere (navneorden), så triggeren ser den endelige række.
   Dækker alle writers automatisk, også `red_kopier_ejerforhold` (kopierer i dag felterne), `red_relation`,
   `red_tilfoej_relation`, fortrydelsens `_version_upsert_row` og 7b's promotion.
@@ -102,16 +113,20 @@ Samme mekanisme som `person.visning_*` (invariant 4):
   `omvendt` afvises med `EJERFORHOLD_PERIODE` (»slutter før den starter«); en tekst uden årstal afvises som i dag,
   **undtagen** når læseren siger `laest` (klasse J, »-†«); `ulaest` accepteres som bogens tekst. Ingen andre writers
   ændres.
-- **`period_type`-vokabular:** CHECK `relation_period_type_chk`: `period_type IS NULL OR period_type IN ('closed',
-  'open_start','open_end','ongoing','floruit','until_event')` (invariant 9; alle rækker er NULL i dag).
-- **Vagt i `db-verify.sql`:** på alle ejerforhold er de fem felter lig `private.laes_periode(periode_raw)`; trigger og
-  skip_cols findes; på alle andre relationer er de fem felter NULL (de er skip_cols på hele `relation` og ville ellers
-  ikke blive versioneret — en ny rolle med perioder kræver først en designbeslutning).
+- **Vokabular (invariant 9):** CHECK `relation_period_type_chk` på `period_type` og CHECK
+  `relation_ejerperiode_type_chk` på `ejerperiode_type`, begge `IS NULL OR IN ('closed','open_start','open_end',
+  'ongoing','floruit','until_event')` (prod: `period_type` er NULL eller 'floruit'; alle change_event-snapshots målt
+  før deploy). CHECK `relation_ejerperiode_orden`: samme ordensregel som `relation_periode_orden` på de nye kolonner.
+- **Vagt i `db-verify.sql`:** på alle ejerforhold er `ejerperiode_*` lig `private.laes_periode(periode_raw)`; trigger
+  og skip_cols findes, og skip_cols for `relation` er **præcis** de fem nye kolonner (aldrig `period_type` eller
+  `start_*/end_*`); på alle andre relationer er `ejerperiode_*` NULL.
+- **Grants:** ingen nye. `anon` har tabel-SELECT på `relation`, så kolonnerne kan læses af spor 4 under den
+  eksisterende RLS; de afledes af `periode_raw`, som allerede er læsbar, så intet nyt eksponeres.
 
 ### C. Engangsberegningen (D)
 
 - I samme navngivne DDL-blok, efter triggeren: `UPDATE relation SET periode_raw = periode_raw WHERE <ejerforhold>`
-  uden ændringssæt (bulk-sti; felterne er skip_cols og logges ikke). Triggeren beregner. Ingen ny `red_*`-funktion,
+  uden ændringssæt (bulk-sti; de nye kolonner er skip_cols og logges ikke). Triggeren beregner. Ingen ny `red_*`-funktion,
   ingen grants.
 - Den skal ikke fortrydes: felterne følger teksten, og teksten er uændret. Fortryder man senere en tekstrettelse,
   genberegner triggeren felterne fra den genskabte tekst.
@@ -119,7 +134,7 @@ Samme mekanisme som `person.visning_*` (invariant 4):
 ### D. Repræsentation (D, linje i `docs/decisions.md`)
 
 Påstandene røres ikke. `assertion` har kun ét datointerval og kan ikke bære start og slut; `date_raw` = `periode_raw`
-på alle. Relationens fem felter er en **projektion af teksten** (invariant 4) og ikke et nyt kildeudsagn — derfor
+på alle. Relationens fem `ejerperiode_*` er en **projektion af teksten** (invariant 4) og ikke et nyt kildeudsagn — derfor
 ingen ny `grund`, ingen undtagelse fra invariant 1 og ingen journalrække i `paastand_korrektion`. Det afviger fra det
 overordnede designs »journalført i ændringssæt« (PE valgte afledt felt efter review): det journalførte er teksten.
 
@@ -136,7 +151,7 @@ udgaver vises én gang.
 - De to læsere må være uenige om betydning — `anker()` læser »-1353-« som kun-slut og et ydre spænd på X-tekster,
   fordi den kun bruges til at slå dubletter sammen; begge forventninger står i filen pr. linje. En ny periodeform
   kræver en linje i filen.
-- **Ansvarsdeling:** kortet (spor 4) bruger databasens felter; `anker()` bruges kun til sammenlægning af dubletter på
+- **Ansvarsdeling:** kortet (spor 4) bruger databasens `ejerperiode_*`; `anker()` bruges kun til sammenlægning af dubletter på
   gods- og personsiden, hvor perioden vises som bogens tekst.
 
 ### F. Tests
@@ -147,14 +162,17 @@ udgaver vises én gang.
 - Fortryd: en `red_ret_ejerforhold`- og en `red_nulstil_erhvervelsesmaade`-ændring skrevet **før** blokken →
   blokken (skip_cols + trigger + engangsberegning) → fortryd begge **uden force**; felterne følger den genskabte
   tekst; db-verify grøn.
+- **#530-formet fixtur:** en organisation-relation med `period_type = 'floruit'`, sat i et ændringssæt før blokken →
+  blokken går på, db-verify grøn, værdien overlever, sættet fortrydes uden `force` (period_type tilbage til NULL), og
+  en senere ændring af `period_type` står i `change_event`.
 - Opgraderingstest fra prods commit (signatur uændret for `red_ret_ejerforhold`).
 
 ## Hvad rammer prod
 
-- **DDL (én navngivet blok sidst i `db-migrations.sql`):** `private.laes_periode`, trigger, skip_cols for
-  `relation`, CHECK på `period_type`, ny krop af `red_ret_ejerforhold`, engangsberegningen. Ingen nye tabeller,
-  kolonner eller grants; anon-fladen er uændret.
-- **Data:** 503 relationer får fem felter; ingen tekst, påstand eller konklusion ændres. Web/mobil læser ikke felterne
+- **DDL (én navngivet blok sidst i `db-migrations.sql`):** fem nye kolonner på `relation`, `private.laes_periode`,
+  trigger, skip_cols for de nye kolonner, CHECK'er, ny krop af `red_ret_ejerforhold`, engangsberegningen. Ingen nye
+  tabeller eller grants; anon kan læse de nye kolonner via den eksisterende tabel-SELECT.
+- **Data:** 503 relationer får fem `ejerperiode_*`; #530's 27 `period_type` røres ikke; ingen tekst, påstand eller konklusion ændres. Web/mobil læser ikke felterne
   endnu, så intet synligt ændrer sig før spor 4.
 - **Rækkefølge:** tjek `origin/main` for parallelle ændringer af `red_ret_ejerforhold` og `version_pk_registry` →
   generalprøve på prod-kopi (blok + fortryd af et ældre fase 2-sæt uden force + db-verify) → blokken i prod →
