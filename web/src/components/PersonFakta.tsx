@@ -59,7 +59,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
         {visning.linjer.map((l) => (
           <div key={l.noegle} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid rgba(34,31,26,.07)' }}>
             <span style={{ flex: 'none', width: 104, fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted, paddingTop: 2 }}>
-              {typeNavn(l.faktatype, { foedtISlaegten, fornavne: l.fornavne != null })}
+              {typeNavn(l.faktatype, { foedtISlaegten, fornavne: l.fornavne != null, medSlaegtsnavn: l.valgtNavn?.medSlaegtsnavn === true })}
             </span>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {l.omstridt && (
@@ -70,8 +70,8 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
               {!l.daempet && l.vaerdi !== '' && (
                 <div>
                   <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{faktaLinjeVaerdi(l)}</div>
-                  {/* #537/#521: fornavnene er taget fra det rensede navn — bogens egen tekst står under */}
-                  {l.bogensNavn && (
+                  {/* #537/#521/#543: navnet er taget fra det rensede navn — bogens egen tekst står under */}
+                  {bogensNavnTekst(l) && (
                     <div style={{ fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 }}>{bogensNavnTekst(l)}</div>
                   )}
                 </div>
