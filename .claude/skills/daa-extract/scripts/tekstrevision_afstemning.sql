@@ -139,7 +139,8 @@ WITH prm AS (
         FROM private.relation_structural_candidates(ny.key) c WHERE ic.predicate='relation.parent') sc ON true
     LEFT JOIN LATERAL (
       -- Rettelsesmålet efter interpretation_control_rows.sql (maal0/maal): den identificerede persons påstand af
-      -- regelens faktatype, citeret af præcis forslagets egen kilde; præcis én → målet.
+      -- regelens faktatype, citeret af præcis forslagets egen kilde og importeret (uforanderlig ikke falsk; #389:
+      -- red_ret_paastand afviser redaktionens egne); præcis én → målet.
       SELECT CASE WHEN count(*)=1 THEN min(a.id) END AS assertion_id
         FROM private.interpretation_promotion_rule_current pr
         JOIN private.source_persona_identity i
@@ -150,7 +151,8 @@ WITH prm AS (
        WHERE pr.predicate=ic.predicate AND pr.interpretation_kind=ic.interpretation_kind
          AND pr.target_type='assertion' AND pr.status='active'
          AND ARRAY(SELECT DISTINCT c.source_id FROM public.citation c WHERE c.assertion_id=a.id ORDER BY 1)
-             =ARRAY[ic.source_id]) rm ON true
+             =ARRAY[ic.source_id]
+         AND a.uforanderlig IS NOT FALSE) rm ON true
 ), par AS (
   SELECT g.key AS gammel,n.key AS ny,
     (CASE g.art
