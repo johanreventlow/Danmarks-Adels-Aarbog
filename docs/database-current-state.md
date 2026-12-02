@@ -554,7 +554,10 @@ merge-klare gren). Opgraderingstest fra prods SQL-base `65c97c27` (main efter #5
   signatur). Efterkontrol: enheden grøn (`NOTICE:  OK: sidekort-424 — …`), ACL uændret, `get_advisors` uden nye fund.
 - **Fortrydelse:** `docs/runbooks/2026-12-02-sidekort-424-fortryd.sql` (sha256 `111f57f9…6fc6`) genskaber prods krop
   fra `65c97c27`; afprøvet i opgraderingstesten (blok → fortryd = prods katalog, og blokken igen = frisk).
-  #389's fortrydelse (`2026-12-01-kildevaelger-389-fortryd.sql`) dropper funktionen uanset krop og virker fortsat.
+  #389's fortrydelse (`2026-12-01-kildevaelger-389-fortryd.sql`) virker fortsat alene, også med sidekort-424 i prod:
+  den dropper `source_pdf_side` uanset krop, så sidekort-424 skal IKKE fortrydes først. Opgraderingstesten viser, at
+  #389's fortrydelse giver præcis samme katalog med og uden blokken (begge i rullede-tilbage transaktioner), og
+  `test-kildevaelger-fortryd.sh` (stadig i CI) viser, at det katalog er prods før #389.
 
 ## 70. Kildevælgeren i Redaktion (#389) — blok `kildevaelger-389` — LIVE i prod (2026-12-02)
 

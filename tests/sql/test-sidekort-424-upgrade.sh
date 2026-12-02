@@ -77,6 +77,10 @@ unit_roed() { local out
   grep -q 'VERIFY_FAILED: sidekort-424: ' <<<"$out" || { echo "$out" >&2; fail "verify-enheden fejlede uden sin egen fejlkode på $1 ($2)"; }; }
 
 kat() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f tests/sql/inspect-catalog-parity.sql > "$2"; }
+# Kataloget efter #389's fortrydelse, i en transaktion der rulles tilbage (basen er uændret bagefter).
+FORTRYD_389=docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql
+kat_efter_389_fortryd() { { echo "BEGIN;"; cat "$FORTRYD_389"; cat tests/sql/inspect-catalog-parity.sql; echo "ROLLBACK;"; } \
+  | env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f - > "$2"; }
 paritet() { bash tests/sql/check-catalog-parity.sh "$1" "$2" >/dev/null \
   || { bash tests/sql/check-catalog-parity.sh "$1" "$2" || true; fail "$3"; }; }
 build_start() { createdb "$1"; q "$1" -f tests/sql/evidence-promotion-bootstrap.sql
@@ -93,6 +97,9 @@ unit "$dbf" "frisk"
 build_prod "$dbp"
 kat "$dbp" "$tmp/kat-prod.txt"
 unit_roed "$dbp" "basen $base uden blokken"
+kat_efter_389_fortryd "$dbp" "$tmp/kat-389-fortrudt-uden.txt"
+kat "$dbp" "$tmp/kat-prod-igen.txt"
+cmp -s "$tmp/kat-prod.txt" "$tmp/kat-prod-igen.txt" || fail "prøven af #389's fortrydelse blev ikke rullet tilbage"
 # Prods eneste sidekort (DAA 1939) giver samme omregning før og efter: målt på basen og efter blokken nedenfor.
 OMREGNING="SELECT string_agg(coalesce(private.source_pdf_side(-42401, t),'NULL'), ' ' ORDER BY t)
   FROM unnest(ARRAY['1','55','55-58','50-70','56-60','1-92','64-65','92']) t"
@@ -108,6 +115,13 @@ kat "$dbp" "$tmp/kat-efter.txt"
 paritet "$tmp/kat-fresh.txt" "$tmp/kat-efter.txt" "kataloget efter blokken ≠ frisk schema.sql"
 efter=$(omregn "$dbp")
 [ "$foer" = "$efter" ] || fail "prods sidekort omregnes anderledes efter blokken ($foer → $efter)"
+# #389's fortrydelse virker også med sidekort-424 i basen (den dropper source_pdf_side uanset krop) og giver præcis
+# samme katalog som uden blokken. Den er selv afprøvet mod prod før #389 af test-kildevaelger-fortryd.sh.
+kat_efter_389_fortryd "$dbp" "$tmp/kat-389-fortrudt-med.txt"
+paritet "$tmp/kat-389-fortrudt-uden.txt" "$tmp/kat-389-fortrudt-med.txt" \
+  "#389's fortrydelse giver et andet katalog, når sidekort-424 er i basen"
+kat "$dbp" "$tmp/kat-efter-igen.txt"
+cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter-igen.txt" || fail "prøven af #389's fortrydelse blev ikke rullet tilbage"
 out=$(koer "$dbp" "$tmp/deploy.sql") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-efter2.txt"
 cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "blokken to gange ændrer kataloget"
