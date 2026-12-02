@@ -45,8 +45,9 @@ beslutninger og fortrydelse«.
 
 **Hvad rammer prod:**
 - **PR 1 (DDL):**
-  - to nye tabeller (`private.creation_import`, `private.creation_import_write`);
-  - én nullable kolonne (`private.reimport_batch.import_id`);
+  - tre nye tabeller (`private.creation_import`, `private.creation_import_batch`, `private.creation_import_write`);
+  - **ingen ALTER af eksisterende tabeller.** En ny kolonne på `reimport_batch` ville tage ACCESS EXCLUSIVE og holde
+    den til blokkens COMMIT (Codex plan-review fund 8). Koblingen batch → import ligger derfor i en ny tabel;
   - tre katalogfunktioner, triggerfunktion og hjælpere;
   - tre `red_*`;
   - én trigger på hver tabel i `public`/`private`.
@@ -64,7 +65,7 @@ beslutninger og fortrydelse«.
     `kildevaelger-389`.
 - **Eksisterende funktioner rettes, hvor de står.** Der må aldrig komme en ekstra definition i `schema.sql`.
   `red_begin_reimport` og `red_finalize_reimport` **ændres ikke**. De nye import-funktioner kalder dem.
-- **NULL betyder dagens adfærd.** En batch med `import_id IS NULL` og en session uden `app.creation_import_batch` må
+- **Ingen kobling betyder dagens adfærd.** En batch uden række i `creation_import_batch` og en session uden `app.creation_import_batch` må
   ikke ændre noget. De eksisterende writer-suiter er regressionsbeviset (`test-reimport-writer.sql`,
   `test-1939-v50-production-writer.sql`, `test-reimport-name-completion.sql`, `run-db-verify-disposable.sql`).
 - **Nye `red_*` på de tre lister:**
@@ -104,11 +105,11 @@ beslutninger og fortrydelse«.
 
 1. **Fangst med trigger, ikke med kald i hver writer.**
    - `private.creation_import_capture()` sidder AFTER INSERT/UPDATE/DELETE FOR EACH ROW på hver basistabel i
-     `public`/`private`. Undtaget er de to kontroltabeller `private.creation_import` og
-     `private.creation_import_write`.
+     `public`/`private`. Undtaget er de tre kontroltabeller `private.creation_import`,
+     `private.creation_import_batch` og `private.creation_import_write`.
    - Triggeren gør intet, når `current_setting('app.creation_import_batch', true)` er tom eller NULL.
    - Er indstillingen sat, gælder:
-     - batchen findes, er `open` og har `import_id`; ellers `IMPORT_BATCH_UGYLDIG`;
+     - batchen findes, er `open` og står i `creation_import_batch`; ellers `IMPORT_BATCH_UGYLDIG`;
      - tabellen har en klasse i kataloget; ellers `IMPORT_TABEL_UKLASSIFICERET`;
      - klassen er ikke `aldrig`; ellers `IMPORT_TABEL_FORBUDT`.
    - Grunden er spec §6.2 regel 2, »hver writer logger hver række«. Det sikres strukturelt, så en ny writer i L1 ikke
@@ -166,10 +167,14 @@ beslutninger og fortrydelse«.
    en eksisterende person, får visningscache-triggerne til at opdatere den fremmede person.
    - Forventet: UPDATE'en fanges som `projektion`, `egen=false`, kun `visning_*`.
    - Ændres andet, er finalize rød. Test: `fremmed_cache_tilladt` / `fremmed_felt_afvist` (Task 4).
-2. **Replay af en finaliseret batch.** `red_begin_reimport` returnerer den eksisterende finaliserede batch.
-   - Forventet: `red_begin_import_batch` sætter ingen indstilling og logger intet ved replay, og runneren returnerer
-     `already_applied`.
-   - Test: `replay_logger_intet` (Task 3).
+2. **Replay af en finaliseret batch.** `red_begin_reimport` returnerer den eksisterende finaliserede batch, men
+   kræver og forbruger en ny `issued` autorisation (`schema.sql`, `red_begin_reimport`'s replay-gren).
+   - Forventet:
+     - `red_begin_import_batch` sætter ingen indstilling og skriver ingen forretningsrækker;
+     - den nye autorisations oprettelse og forbrug logges som `audit` under den finaliserede batch med
+       `element_id = 'replay'`;
+     - runneren returnerer `already_applied`.
+   - Test: `replay_kun_audit` (Task 3) og ende-til-ende-trin 8 (Task 12).
 3. **Indstillingen lækker til næste batch eller til en anden writer i samme forbindelse.**
    - Forventet: `set_config(..., true)` er transaktionslokal. Finalize nulstiller den, og en rollback fjerner den.
    - Test: `indstilling_nulstilles` (Task 4).
@@ -189,9 +194,7 @@ beslutninger og fortrydelse«.
 ### Task 1: Import-enheden
 
 **Files:**
-- Modify: `schema.sql` (ny sektion sidst). `private.reimport_batch.import_id` tilføjes i sektionen sidst med
-  `ALTER TABLE … ADD COLUMN IF NOT EXISTS` + FK, ikke i tabellens `CREATE TABLE`. `creation_import` står sidst i filen,
-  og kolonnerækkefølgen skal være den samme som på migrationsstien (katalogpariteten).
+- Modify: `schema.sql` (ny sektion sidst). Ingen ALTER af `private.reimport_batch`.
 - Modify: `db-migrations.sql` (blok `creation-import-l0`), `db-rls.sql`
 - Modify: `schema.sql` `person_purge_undtagelser()` (rettes, hvor den står)
 - Create: `tests/sql/test-creation-import.sql` (grupper via `-v gruppe=…`, mønster `test-person-purge.sql`)
@@ -208,27 +211,33 @@ beslutninger og fortrydelse«.
     - `vindue_lukket_at timestamptz`, `vindue_lukket_grund text`; CHECK: begge NULL eller begge sat;
     - `principal_id uuid NOT NULL`;
     - `created_at`, `updated_at timestamptz NOT NULL DEFAULT clock_timestamp()`.
-  - `private.reimport_batch.import_id uuid NULL REFERENCES private.creation_import(id)` + index.
+  - `private.creation_import_batch` med kolonnerne:
+    - `batch_id uuid PRIMARY KEY REFERENCES private.reimport_batch(id)`;
+    - `import_id uuid NOT NULL REFERENCES private.creation_import(id)`;
+    - `created_at`.
+    - Index på `import_id`.
+    - Det er koblingen batch → import. Der er ingen kolonne på `reimport_batch`. En FK *til* `reimport_batch` tager
+      kun SHARE ROW EXCLUSIVE på den, ingen læselås.
   - `public.red_create_import(p_import_key text, p_source_id bigint, p_profiles jsonb) RETURNS uuid`:
     - hver profil skal findes i `private.reimport_writer_profile` for kilden med samme sha
       (`IMPORT_PROFIL_UGYLDIG`);
     - aktøren fra `require_reimport_writer_editor()`;
-    - samme nøgle med samme profiler returnerer eksisterende id (idempotent); anden profilmængde giver
-      `IMPORT_NOEGLE_KONFLIKT`.
+    - samme nøgle med samme kilde og profiler returnerer eksisterende id (idempotent). Anden kilde eller anden
+      profilmængde under samme nøgle giver `IMPORT_NOEGLE_KONFLIKT`.
 
 - [ ] **Step 1: Skriv de fejlende tests i gruppe `enhed`.** Testene er:
   - `opret_import`: returnerer uuid, status `forberedt`, profiles_sha korrekt;
   - `opret_idempotent`: samme kald to gange giver samme id;
-  - `opret_konflikt`: anden profil-sha giver `IMPORT_PROFIL_UGYLDIG`, anden profilmængde under samme nøgle giver
-    `IMPORT_NOEGLE_KONFLIKT`;
+  - `opret_konflikt`: anden profil-sha giver `IMPORT_PROFIL_UGYLDIG`. Anden profilmængde eller anden kilde under samme
+    nøgle giver `IMPORT_NOEGLE_KONFLIKT`;
   - `kun_redaktion`: som anon og som ikke-redaktør afvises kaldet;
-  - `batch_uden_import`: eksisterende `red_begin_reimport` giver `import_id IS NULL`.
+  - `batch_uden_import`: eksisterende `red_begin_reimport` giver ingen række i `creation_import_batch`.
   - Brug `fixtures/kalder-matrix.sql` til rollerne (memory: redaktør-uid arves).
 - [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql` på en frisk base (bootstrap + schema + rls). Expected: FAIL (`relation "private.creation_import" does not exist`).
-- [ ] **Step 3: Implementér** tabellen, kolonnen, `red_create_import`, grants og migrationsblokken. Tilføj de nye
+- [ ] **Step 3: Implementér** de to tabeller, `red_create_import`, grants og migrationsblokken. Tilføj de nye
   uuid/jsonb/text-kolonner til `person_purge_undtagelser()` med begrundelse (designvalg 8).
 - [ ] **Step 4: Kør gruppen `enhed` og `test-person-purge.sql -v gruppe=inventar`.** Expected: `OK …` for alle; ingen `TEST_FAILED`.
-- [ ] **Step 5: Commit** `feat(db): import-enhed for 7b (creation_import + reimport_batch.import_id)`.
+- [ ] **Step 5: Commit** `feat(db): import-enhed for 7b (creation_import + creation_import_batch)`.
 
 ### Task 2: Klassekatalog og katalogvagter
 
@@ -251,6 +260,8 @@ beslutninger og fortrydelse«.
     - `person`, `person_external_id`, `fact`, `assertion`, `citation`, `conclusion`, `relation`, `family`,
       `family_member`, `person_slaegt_membership`, `person_lineage_membership`, `narrative`, `place`, `estate`,
       `organisation`;
+    - `text_mention`, det afledte linkindeks: narrativ-triggeren indsætter i den, når et importnarrativ har et link
+      (Codex fund 10);
     - `private.source_persona_identity` og `_event`, `private.narrative_record_publication`,
       `private.narrative_publication_event`, `private.interpretation_promotion`.
   - **audit:** `private.reimport_authorization`, `private.reimport_batch`, `private.reimport_event`, `change_set`,
@@ -264,8 +275,10 @@ beslutninger og fortrydelse«.
   - **egen:**
     - `person`: `staged`, `levende`, `privat`, `koen`;
     - `slaegt.status`;
-    - `narrative`: `privat`, `published_at`;
-    - bindingsstatus i `private.narrative_record_publication`;
+    - `narrative.privat`;
+    - `private.narrative_record_publication`: `status` og `published_at`. `narrative` har ingen `published_at`;
+      bindingens BEFORE-trigger sætter den ved publicering. Spec §6.2 nævner fejlagtigt `narrativets published_at`
+      (Codex fund 1); rettet i spec'en i samme commit;
     - de kolonner i `private.source_persona_identity`, som `decide_source_persona_identity`'s upsert sætter (læs dens
       `ON CONFLICT … DO UPDATE SET`-liste og skriv præcis den).
   - **cache:** alle `person.visning_*` (samme liste som `version_pk_registry.skip_cols` for `person`).
@@ -275,7 +288,7 @@ beslutninger og fortrydelse«.
     og `note.target_type`/`target_id`, hvis navnereglen ikke fanger dem.
 
 - [ ] **Step 1: Skriv de fejlende tests i gruppe `katalog`:**
-  - `alle_tabeller_klassificeret`: hver basistabel i `public`/`private` (relkind `r`/`p`), undtagen de to
+  - `alle_tabeller_klassificeret`: hver basistabel i `public`/`private` (relkind `r`/`p`), undtagen de tre
     kontroltabeller, står i `tabelklasse()` præcis én gang, og ingen klassificeret tabel mangler i kataloget
     (forældede rækker er også røde);
   - `klasser_gyldige`;
@@ -330,10 +343,19 @@ beslutninger og fortrydelse«.
     - En ændret triggerdefinition kræver en egen beslutning om låsning, ikke en stille DROP i loopet.
   - `public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text) RETURNS uuid`. Den:
     - kalder `public.red_begin_reimport`;
-    - ved en ny, åben batch: sætter `import_id`, logger autorisations- og batchrækken som `audit` med
-      `creation_import_log` og sætter derefter `set_config('app.creation_import_batch', batch_id, true)`;
-    - ved replay (batchen er `finalized`): kræver samme `import_id` og gør ellers intet;
+    - **kontrollerer under lås på importrækken (`FOR UPDATE`), før batchen begynder**, at autorisationens
+      `source_id` er lig importens. (`profile_id`, `profile_sha256`) skal stå i importens `profiles`. Ellers
+      `IMPORT_BATCH_GRUNDLAG_UGYLDIG` (Codex fund 6);
+    - kalder `public.red_begin_reimport`;
+    - ved en ny, åben batch: indsætter rækken i `creation_import_batch`, logger autorisations- og batchrækken som
+      `audit` med `creation_import_log` og sætter derefter `set_config('app.creation_import_batch', batch_id, true)`;
+    - ved replay (batchen er `finalized`) gælder:
+      - samme import kræves via `creation_import_batch`;
+      - den nye autorisation er forbrugt af `red_begin_reimport`. Den logges som `audit` under den finaliserede batch
+        med `element_id='replay'`;
+      - ingen indstilling sættes, og intet andet skrives;
     - afviser importstatus `skrevet` eller senere med `IMPORT_STATUS_UGYLDIG`.
+  - Triggerens validering bruger `creation_import_batch` (batchen er koblet til en import og er `open`).
 
 - [ ] **Step 1: Skriv de fejlende tests i gruppe `fangst`** (opdigtede rækker skrevet direkte i en transaktion med
   indstillingen sat af `red_begin_import_batch`):
@@ -348,7 +370,10 @@ beslutninger og fortrydelse«.
   - `aldrig_afvist`: INSERT i `story` → `IMPORT_TABEL_FORBUDT`;
   - `forfalsket_indstilling`: `set_config` med en finaliseret batch eller en batch uden import →
     `IMPORT_BATCH_UGYLDIG`;
-  - `replay_logger_intet`;
+  - `replay_kun_audit`: replay med en ny autorisation giver netop én ny listerække (autorisationen, `audit`,
+    `element_id='replay'`) og ingen andre;
+  - `grundlag_fremmed_kilde_afvist` / `grundlag_fremmed_profil_afvist`: en autorisation for en anden kilde eller en
+    profil uden for importens sæt → `IMPORT_BATCH_GRUNDLAG_UGYLDIG`, og der oprettes ingen batch;
   - `trigger_paa_alle`: hver tabel i `tabelklasse()` har præcis én trigger `trg_creation_import`.
 - [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql`. Expected: FAIL.
 - [ ] **Step 3: Implementér** tabel, hjælpere, triggerfunktion, loop og `red_begin_import_batch`. Klassificér
@@ -371,25 +396,28 @@ beslutninger og fortrydelse«.
     - `IMPORT_KONTROL_UOPLISTET_FELT`, når en UPDATE med `egen=true` har `kolonner` uden for `projektion` (art `egen`
       eller `cache`);
     - `IMPORT_KONTROL_FREMMED_SLETNING`, når en DELETE har `egen=false`.
-  - `public.red_finalize_import_batch(p_batch_id uuid) RETURNS jsonb`. Den kræver `import_id` og gør følgende **i
-    denne rækkefølge**:
-    1. Mens batchen stadig er `open`: sætter `after_sha256` på den seneste logrække pr. (tabel, pk), der stadig
-       findes (dynamisk SQL pr. tabel). Værdien er `private.reimport_canonical_json_sha256(to_jsonb(<aktuel række>) - <projektion art cache for tabellen>)`.
-       `visning_*` holdes ude, fordi cachen regenereres af triggere (invariant 4) og ellers ville stoppe L1b's
-       låsekontrol uden grund.
-    2. Kører `creation_import_kontroller`.
-    3. Nulstiller `app.creation_import_batch` og `app.creation_import_element`.
-    4. Kalder `public.red_finalize_reimport`. Den sætter batchen til `finalized`, og den UPDATE fanges ikke, fordi
+  - `public.red_finalize_import_batch(p_batch_id uuid) RETURNS jsonb`. Den kræver en række i
+    `creation_import_batch` og gør følgende **i denne rækkefølge**:
+    1. Kører `creation_import_kontroller`, mens batchen stadig er `open`.
+    2. Nulstiller `app.creation_import_batch` og `app.creation_import_element`.
+    3. Kalder `public.red_finalize_reimport`. Den sætter batchen til `finalized`, og den UPDATE fanges ikke, fordi
        indstillingen er nulstillet. Ellers ville triggeren se en batch, der ikke længere er `open`, og rejse
        `IMPORT_BATCH_UGYLDIG`.
-    5. Logger batchrækkens UPDATE eksplicit med `creation_import_log` som `audit`, som begin gør.
-    6. Sætter importstatus `forberedt` → `delvist skrevet`.
+    4. Logger batchrækkens UPDATE eksplicit med `creation_import_log` som `audit`, som begin gør.
+    5. **Til sidst**, når batchens egen UPDATE er logget (Codex fund 4): sætter `after_sha256` på **den seneste
+       logrække pr. (tabel, pk)**, der stadig findes (dynamisk SQL pr. tabel). Tidligere logrækker for samme nøgle
+       har NULL; efterbilledet hører til nøglen, ikke til hver mellemtilstand. Værdien er
+       `private.reimport_canonical_json_sha256(to_jsonb(<aktuel række>) - <projektion art cache for tabellen>)`.
+       `visning_*` holdes ude, fordi cachen regenereres af triggere (invariant 4) og ellers ville stoppe L1b's
+       låsekontrol uden grund.
+    6. Sætter importstatus `forberedt` → `delvist skrevet`. Importrækken er en kontroltabel og fanges ikke.
   - `creation_import_kontroller`'s regler 1-3 gælder ikke for tabeller i klassen `audit`.
   - Returværdien er `red_finalize_reimport`'s resultat plus `"skriveliste": {"<tabel>": {"<klasse>": n}}`.
 
 - [ ] **Step 1: Skriv de fejlende tests i gruppe `finalize`:**
-  - `after_sha_sat`: hver INSERT- og UPDATE-række for en eksisterende række har en sha, der svarer til en
-    genberegning, og DELETE har NULL;
+  - `after_sha_sat`: for hver (tabel, pk), der stadig findes, har netop den seneste logrække en sha, der svarer til en
+    genberegning. Det gælder også batchrækkens egen `finalized`-UPDATE. Tidligere logrækker og nøgler, der er slettet,
+    har NULL;
   - `fremmed_cache_tilladt`: en UPDATE af en eksisterende (fremmed) persons `visning_navn` under importen kan
     finaliseres;
   - `fremmed_felt_afvist`: en UPDATE af en fremmed persons `staged` → `IMPORT_KONTROL_FREMMED_RAEKKE`, og batchen er
@@ -399,7 +427,7 @@ beslutninger og fortrydelse«.
   - `status_delvist_skrevet`;
   - `indstilling_nulstilles`: efter finalize er `current_setting('app.creation_import_batch', true)` tom, og en
     efterfølgende INSERT logges ikke;
-  - `finalize_uden_import_afvist`: en batch med `import_id IS NULL` → `IMPORT_BATCH_UGYLDIG`.
+  - `finalize_uden_import_afvist`: en batch uden række i `creation_import_batch` → `IMPORT_BATCH_UGYLDIG`.
 - [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql`. Expected: FAIL.
 - [ ] **Step 3: Implementér** `creation_import_kontroller` og `red_finalize_import_batch`.
 - [ ] **Step 4: Kør alle grupper i `test-creation-import.sql`.** Expected: alle `OK`.
@@ -418,12 +446,27 @@ beslutninger og fortrydelse«.
 - Consumes: Task 1-4, og de eksisterende `red_authorize_reimport`, `red_apply_reimport_source_evidence` og
   `red_apply_reimport_person_create` med fixture-opsætningen fra `tests/sql/test-reimport-writer.sql`.
 
-- [ ] **Step 1: Skriv gruppen `syntetisk`.** Den opretter en import på fixturens kilde og profil og kører én batch med
-  to `source_evidence`-elementer og én med to `person_create`-elementer (opdigtede records) gennem
-  `red_begin_import_batch` / writer / `red_finalize_import_batch`. Kontrollerne er:
+- [ ] **Step 1: Skriv gruppen `syntetisk`.** Den opretter en import på fixturens kilde og profil og kører gennem
+  `red_begin_import_batch` / writer / `red_finalize_import_batch`:
+  - én batch med to `source_evidence`-elementer;
+  - én batch med to `person_create`-elementer (opdigtede records). Mindst ét narrativ skal indeholde et gyldigt
+    narrativlink, så `text_mention`-triggeren faktisk prøves (Codex fund 10).
+  - **Mellem to writerkald i samme transaktion** nulstilles `app.change_set_id` med
+    `SELECT set_config('app.change_set_id','',true)`, præcis som gatewayen gør efter `person_create`
+    (`apply_reimport_helpers.R`, gren `person_create`). Ellers afviser næste narrativmutation med
+    `NARRATIVE_RECORD_FOREIGN_CHANGE_SET` (Codex fund 3).
+  - **Identitetens UPDATE-projektion prøves særskilt:** `person_create` indsætter identitetens current-række (version
+    0 → 1; ingen `ON CONFLICT`-gren). Efter batchen kaldes `decide_source_persona_identity` én gang til på en af
+    importens egne personas i en tredje batch under importen. Det udløser upserten. (Codex fund 12.)
+
+  Kontrollerne er:
   - `writere_kun_klassificerede`: ingen `IMPORT_TABEL_*`;
   - `kvittering_midlertidig`;
-  - `identitet_projektion_egen`;
+  - `identitet_insert_ved_oprettelse`: `person_create` giver op `INSERT` på `private.source_persona_identity`;
+  - `identitet_update_projektion`: det særskilte afgørelseskald giver `UPDATE`, `egen=true`, og `kolonner` ⊆
+    projektionslisten;
+  - `to_personer_samme_transaktion`: begge personer er skrevet, og hver persons rækker står under sit eget
+    `change_set` (ingen rækker fra person 2 under person 1's sæt);
   - `skriveliste_taelling`: antal pr. (tabel, klasse) som forventet. Facit skrives i testen efter første grønne
     kørsel og begrundes linje for linje ud fra writerens kode;
   - `ingen_fremmed`: 0 rækker med `egen=false` uden for `audit`/`cache`.
@@ -450,7 +493,7 @@ beslutninger og fortrydelse«.
   4. Hele `db-migrations.sql` to gange + `db-rls.sql`. Kataloget skal stadig svare til frisk.
   - Sætningsvagten skal genbruges, så kun forventede sætningstyper står i blokken.
 - [ ] **Step 2: Skriv verify-enheden `creation-import-l0`:**
-  - tabellerne og kolonnen findes;
+  - de tre tabeller findes, og `private.reimport_batch` har ingen ny kolonne;
   - `trg_creation_import` står på hver tabel i kataloget;
   - katalogvagten finder 0 uklassificerede tabeller;
   - ingen anon-EXECUTE på de nye funktioner;
@@ -470,10 +513,14 @@ beslutninger og fortrydelse«.
   2. `origin/main` tjekkes for nye DB-ændringer.
   3. Dump med `age`-kopi og hash.
   4. Generalprøve på en restore af samme dump: blokken én og to gange, verify-enheden og gruppen `finalize`.
-  5. **Måling** af blokkens køretid og ventetid på låse ved `CREATE TRIGGER` på alle tabeller (prod er 25-40 gange
-     langsommere). **Lås-art kontrolleres, ikke kun tid.** Under generalprøven læses `pg_locks` for blokkens
-     backend fra en anden forbindelse. Ingen `AccessExclusiveLock` på en tabel må forekomme. En kopi uden læsere
-     viser ellers ikke, at læserne ville blive blokeret.
+  5. **Måling** af blokkens køretid og ventetid på låse (prod er 25-40 gange langsommere). **Lås-art kontrolleres for
+     hele blokken, ikke kun for `CREATE TRIGGER` og ikke kun tid.**
+     - Lige før blokkens `COMMIT` (en `SELECT pg_sleep` i generalprøvens kopi af blokken, ikke i repoets blok) læses
+       `pg_locks` for blokkens backend fra en anden forbindelse.
+     - Ingen `AccessExclusiveLock` på en eksisterende tabel må forekomme. Låsene holdes til COMMIT, så én ALTER et sted
+       i blokken ville blokere læserne under hele triggerloopet (Codex fund 8).
+     - Skrivelåse (SHARE ROW EXCLUSIVE) på alle tabeller er forventede. Deres varighed er blokkens køretid og måles.
+     - En kopi uden læsere viser ellers ikke, at læserne ville blive blokeret.
   6. **Prod-kørsel** efter projektejerens ja, med `--jeg-mener-det`.
   7. Efterkontrol (verify-enheden).
   8. `get_advisors`.
@@ -517,8 +564,12 @@ beslutninger og fortrydelse«.
     - fejler med `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` for en diffnøgle uden samme nettoeffekt på listen;
     - fejler med `IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN` for en nettoeffekt på listen uden diffnøgle. Undtaget er
       nøgler, hvis nettoeffekt er »ingen« (`midlertidig`), og UPDATE'er, der endte på samme værdi;
-    - `private.creation_import` og `private.creation_import_write` indgår ikke i diffen. De kontrolleres separat: de
-      må kun være vokset med importens egne rækker.
+    - **Indhold, ikke kun nøgle** (Codex fund 9). For hver diffnøgle med nettoeffekt NY eller ÆNDRET genberegnes
+      rækkens aktuelle sha med samme formel som `after_sha256` (`private.reimport_canonical_json_sha256(to_jsonb(r) - <cache-kolonner>)`).
+      Den skal være lig listens `after_sha256` for nøglen, ellers `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`. Så opdages
+      en fremmed UPDATE af en allerede logget nøgle efter finalize.
+    - `private.creation_import`, `private.creation_import_batch` og `private.creation_import_write` indgår ikke i
+      diffen. De kontrolleres separat: de må kun være vokset med importens egne rækker.
     - Exit-kode ≠ 0 ved fejl (`\if` + `SELECT 1/0`-mønstret, ikke `\quit`).
 
 - [ ] **Step 1: Skriv testscriptet** (frisk base + fixture + gruppen `syntetisk`'s opsætning). Tilfældene er:
@@ -527,11 +578,13 @@ beslutninger og fortrydelse«.
   - `uden_om_opdages`: i importens transaktion skrives én række med `SET LOCAL session_replication_role = replica`, så
     triggeren ikke fyrer → exit ≠ 0 med `IKKE_PAA_LISTEN`;
   - `fremmed_session_opdages`: en anden forbindelse indsætter en `note` mellem de to snapshots → `IKKE_PAA_LISTEN`;
+  - `fremmed_update_af_logget_noegle`: efter importens COMMIT ændrer en anden forbindelse `koen` på en importperson
+    uden indstilling → `INDHOLD_AFVIGER`;
   - `midlertidig_kun_paa_listen`: kvitteringsrækkerne giver ingen fejl. En opdigtet listerække med klassen `slettes`
     uden diff giver `KUN_PAA_LISTEN`.
 - [ ] **Step 2: Kør og se det fejle** (scripts findes ikke). Run: `bash tests/sql/test-import-sammenligning.sh importcmp`. Expected: FAIL.
 - [ ] **Step 3: Implementér** de to psql-scripts.
-- [ ] **Step 4: Kør igen.** Expected: exit 0 og `OK` for de fire tilfælde. Tilføj scriptet til writer-jobbet i
+- [ ] **Step 4: Kør igen.** Expected: exit 0 og `OK` for de fem tilfælde. Tilføj scriptet til writer-jobbet i
   `ci.yml`.
 - [ ] **Step 5: Commit** `feat(test): tabeldækkende før/efter-sammenligning af en import`.
 
@@ -549,18 +602,24 @@ beslutninger og fortrydelse«.
     som altid er forskellige mellem to kørsler. Audit-rækkerne tælles kun.
   - Id-fri række: `to_jsonb(r)`, hvor følgende kolonner fjernes:
     - PK-kolonner med default (identity eller `gen_random_uuid()`);
+    - **alle kolonner af typen `uuid`**, også UNIQUE-referencer med default som `source_record.public_ref` og
+      bindingens `record_ref`, og referencer uden default som `narrative_publication_event.stream_ref` (Codex fund 7);
     - alle FK-kolonner;
     - `_id`-kolonnen i hvert par fra `creation_import_polymorf()`;
     - **alle** timestamptz-kolonner, også dem uden default, som sættes i kode;
     - kolonner, der hedder `principal_id`, `actor_id` eller `*_by`;
     - projektion art `cache` (`visning_*`);
-    - kolonnerne i en **navngiven undtagelsesliste i filen**, hver med begrundelse. Listen er til jsonb-kolonner, der
-      indlejrer id'er eller state-sha'er, fx identitetsevents' `evidence`. Den starter tom og udvides kun med en
-      begrundelseslinje pr. kolonne. Står en kolonne der uden begrundelse, er det et reviewfund.
+    - kolonnerne i en **navngiven undtagelsesliste i filen, af enhver type**, hver med begrundelse. Listen er til
+      kolonner, der indlejrer eller er afledt af id'er: jsonb med id'er (fx identitetsevents' `evidence`) og skalære
+      hashes over id-holdig tilstand (fx `before_state_sha256`/`after_state_sha256`, når deres grundlag rummer id'er).
+      Den starter tom og udvides kun med en begrundelseslinje pr. kolonne, der peger på den kode, der beregner værdien.
+      Står en kolonne der uden begrundelse, er det et reviewfund.
   - Kolonnelisten beregnes fra `pg_catalog`.
 
 - [ ] **Step 1: Skriv testen `samme_resultat_to_baser`.** To friske baser (`<db>_a`, `<db>_b`) får samme fixture og
-  samme syntetiske import. `TOTAL` skal være ens. Ændres én opdigtet værdi i den ene, er `TOTAL` forskellig.
+  samme syntetiske import. **Før importen i base B rykkes alle sekvenser i `public`/`private` frem med 1000**
+  (`setval`), så bigint-id'erne er forskellige; ellers kunne to friske baser give samme id'er ved et tilfælde.
+  `TOTAL` skal være ens. Ændres én opdigtet værdi (fx et navn) i den ene, er `TOTAL` forskellig (`aendring_opdages`).
 - [ ] **Step 2: Kør og se det fejle.** Expected: FAIL (fil mangler).
 - [ ] **Step 3: Implementér `indholdshash.sql`.**
 - [ ] **Step 4: Kør.** Expected: `OK samme_resultat_to_baser`, `OK aendring_opdages`.
@@ -578,7 +637,8 @@ beslutninger og fortrydelse«.
     - `import_key`;
     - `profiles: [{profile_id, profile_sha256}]`;
     - `runner_output: [{noegle, model, forslag, input_sha256}]`;
-    - `afgoerelser: [{noegle, art, valg, input_sha256, begrundelse}]`.
+    - `afgoerelser: [{noegle, art, valg, input_sha256, profile_id, begrundelse}]`. `profile_id` er den profil,
+      afgørelsens input er dannet under (fx fortolkningsprofilen).
   - `noegle` er et objekt med en delmængde af {`record_key`, `persona_key`, `praedikat`, `indhold_sha256`}, og
     `art` ∈ {`kort`, `redaktoerkoe`, `gennemsyn`}.
   - `validate_package(pkg: dict) -> None` rejser `PakkeFejl` med koden:
@@ -586,8 +646,13 @@ beslutninger og fortrydelse«.
     - `PAKKE_SKEMA_UGYLDIG`;
     - `PAKKE_DUBLET`: samme nøgle to gange i samme art.
   - `package_sha256(pkg: dict) -> str`: kanonisk JSON (`sort_keys`, `separators=(",",":")`, `ensure_ascii=False`).
-  - `replay(pkg: dict, aktuelle_input: dict[str, str]) -> Afspilning`:
-    - `aktuelle_input` mapper den kanoniske nøgletekst til den aktuelle input-sha;
+  - `replay(pkg: dict, aktuelle_input: dict[str, str], aktuelle_profiler: dict[str, str]) -> Afspilning`:
+    - `aktuelle_input` mapper den kanoniske nøgletekst til den aktuelle input-sha. Kalderen beregner den fra databasen
+      (record-tekst, persona, kandidatgrundlag) med samme formel som ved pakkens dannelse. Formlen pr. `art` står i
+      modulet som én funktion `input_sha256(art, grundlag: dict) -> str`, og pakken bruger den samme;
+    - `aktuelle_profiler` mapper `profile_id` til den aktuelle sha. **En afgørelse er forældet, når enten dens
+      input-sha eller dens profils sha afviger fra pakkens** (spec §6.1b, målarkitekturens stale-regel; Codex fund
+      11). En profil, der mangler i `aktuelle_profiler`, gør dens afgørelser forældede;
     - `Afspilning` er en frozen dataclass med `gyldige: tuple[dict, ...]` og `forældede: tuple[dict, ...]`
       (nye kort med nøgle, gammel og ny input-sha);
     - begge er sorteret på nøgle; ingen tilfældighed og ingen I/O.
@@ -598,6 +663,8 @@ beslutninger og fortrydelse«.
     stabil;
   - `test_foraeldet_bliver_kort`: én ændret input-sha flytter netop den afgørelse til `forældede`;
   - `test_manglende_input_er_foraeldet`;
+  - `test_profilaendring_alene_er_foraeldet`: alle input-sha'er er uændrede, men én profils sha er ændret. Netop
+    afgørelserne under den profil er forældede, de øvrige gyldige;
   - `test_uuid_noegle_afvist`: `{"record_key": "3f0c…-uuid"}` → `PAKKE_NOEGLE_USTABIL`;
   - `test_heltal_noegle_afvist`;
   - `test_id_felt_afvist`: `{"person_id": "12"}` → `PAKKE_NOEGLE_USTABIL`;
@@ -623,6 +690,8 @@ beslutninger og fortrydelse«.
   - `PAYLOAD_BYGGERE: dict[str, Callable[[dict, dict, dict], dict]]` med `source_evidence` og `person_create` i L0.
     Ukendt `dependency_class` → `MANIFEST_KLASSE_UKENDT`.
   - Fejlregler:
+    - byggeren kalder altid `replay` med `profil`'s sha'er som `aktuelle_profiler`. En profil i `profil`, der afviger
+      fra pakkens `profiles`, er en forældelse, ikke en advarsel;
     - forældede afgørelser i `replay` → `MANIFEST_FORAELDEDE_AFGOERELSER` (bygningen stopper, kortene skrives af
       kalderen);
     - aktøren angives ikke i manifestet (slås op af runneren, Task 12);
@@ -632,10 +701,14 @@ beslutninger og fortrydelse«.
 
 - [ ] **Step 1: Skriv de fejlende tests:**
   - `test_samme_pakke_samme_bytes`: to bygninger giver byte-ens fil;
-  - `test_payload_svarer_til_gammel_form`: for et opdigtet `person_create`-element har payloaden præcis de nøgler, som
-    `red_apply_reimport_person_create` læser (`grep "p_payload->>'" schema.sql` i writerens krop; listen står i
-    testen);
+  - `test_payload_kontrakt`: payload-kontrakten for `source_evidence` og `person_create` er udledt af **hele
+    kaldkæden** (Codex fund 2): writerens direkte `p_payload->>'…'`-opslag, `ensure_reimport_source_evidence`'s krav
+    (bl.a. `source_span`, `page_evidence`, `verbatim_text`, `rendition_content_sha256`) og indlejrede felter som
+    `narrative.text`. Kontrakten står i testen som en eksplicit nøgle- og stiliste med en kommentar, der peger på
+    funktionen bag hver nøgle. Testen kontrollerer kun formen. At kontrakten er rigtig, bevises af det faktiske
+    writerkald i Task 12's ende-til-ende-test, som ellers fejler;
   - `test_foraeldet_stopper`;
+  - `test_profilaendring_stopper`: samme pakke, men en ændret profil-sha → `MANIFEST_FORAELDEDE_AFGOERELSER`;
   - `test_ukendt_klasse`;
   - `test_ingen_literaler`: kildeteksten indeholder ikke `1939`, `2018`, `Reventlow`, `record-` eller `source_id = `
     med et tal.
@@ -680,7 +753,11 @@ beslutninger og fortrydelse«.
   5. snapshot efter → `sammenlign.sql` exit 0;
   6. det samme mod base B;
   7. `indholdshash.sql`'s `TOTAL` er ens for A og B;
-  8. en tredje kørsel mod A med samme manifest giver `already_applied` og ingen nye listerækker.
+  8. en tredje kørsel mod A med samme manifest. Den kræver en ny autorisation, fordi `red_begin_reimport` forbruger
+     én også ved replay. Runneren udsteder den i `dry-run`-politikken, eller den gives med `--authorization` ved
+     `--apply`. Resultatet er `already_applied`. Listen får netop én ny `audit`-række (autorisationen,
+     `element_id='replay'`) og ingen forretningsrækker. Sammenligningen før/efter tredje kørsel er grøn og viser kun
+     den autorisation.
 - [ ] **Step 5: Kør.** Run: `Rscript run-tests.R` og `bash tests/sql/test-import-ende-til-ende.sh e2e`. Expected: exit 0.
 - [ ] **Step 6: Commit** `feat(extract): runnerens importsti og ende-til-ende-bevis for L0`.
 
