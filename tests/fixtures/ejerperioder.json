@@ -768,5 +768,131 @@
   },
   "kerne": null,
   "note": "kun dag og måned"
+ },
+ {
+  "tekst": "0000",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "år 0 er ulæst"
+ },
+ {
+  "tekst": "000",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "år 0, 3 cifre"
+ },
+ {
+  "tekst": "0000-†",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "år 0 i klasse C"
+ },
+ {
+  "tekst": "-000",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "år 0 i klasse D"
+ },
+ {
+  "tekst": "-000-",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "år 0 i klasse F"
+ },
+ {
+  "tekst": "000-1712",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "år 0 som start i klasse B"
+ },
+ {
+  "tekst": "0050-00",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "slutår 0 efter århundredeudvidelse"
+ },
+ {
+  "tekst": "١٧٤٥",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "arabisk-indiske cifre er ikke årstal"
+ },
+ {
+  "tekst": "1745 - 1750",
+  "klasse": "X",
+  "db": {
+   "start_min": null,
+   "start_max": null,
+   "end_min": null,
+   "end_max": null,
+   "period_type": null,
+   "status": "ulaest"
+  },
+  "kerne": null,
+  "note": "U+00A0 er ikke mellemrum (kun ASCII-whitespace foldes) -> ulæst"
  }
 ]
