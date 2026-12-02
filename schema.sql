@@ -3792,7 +3792,13 @@ CREATE TABLE relation (
   period_type TEXT,                      -- 'closed','open_start','open_end','ongoing','floruit','until_event'
   periode_raw TEXT,
   konfidens   TEXT,
-  kvalifikator jsonb                     -- fase 4: rolle-kvalifikation, fx {"primaer":true} (portræt-valg, M10); generisk pr. plan Slice 3 — deles med fremtidig region-tagging (bbox) uden ny DDL
+  kvalifikator jsonb,                    -- fase 4: rolle-kvalifikation, fx {"primaer":true} (portræt-valg, M10); generisk pr. plan Slice 3 — deles med fremtidig region-tagging (bbox) uden ny DDL
+  -- Kort spor 3 (decisions 2026-12-02): ejerforholdets periode læst fra periode_raw af trg_relation_periode (afledt
+  -- projektion, invariant 4; skip_cols). NULL på alle andre relationer. Skriv aldrig direkte. start_*/end_*/period_type
+  -- ovenfor er redaktionelle felter (#530) og røres ikke af læsningen.
+  ejerperiode_start_min DATE, ejerperiode_start_max DATE,
+  ejerperiode_end_min   DATE, ejerperiode_end_max   DATE,
+  ejerperiode_type      TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS relation_afbildet_uidx
   ON relation (subjekt_type, subjekt_id, objekt_type, objekt_id)
@@ -6631,11 +6637,21 @@ BEGIN
 END
 $review37_b3_checks$;
 
--- Kort spor 3 (invariant 9): relation.period_type er en lukket liste, de seks værdier, private.laes_periode giver
--- (ikke alle bruges af læseren). NULL er tilladt. Samme definition i blokken kort-spor3-perioder i db-migrations.sql.
+-- Kort spor 3 (invariant 9): relation.period_type (redaktionel, #530) og relation.ejerperiode_type (afledt) er lukkede
+-- lister, de seks værdier, private.laes_periode giver (ikke alle bruges af læseren). NULL er tilladt.
+-- relation_ejerperiode_orden er relation_periode_orden (review 37 D5a) på ejerperiode_*-kolonnerne. Samme definitioner i
+-- blokken kort-spor3-perioder i db-migrations.sql.
 ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_period_type_chk;
 ALTER TABLE public.relation ADD CONSTRAINT relation_period_type_chk
   CHECK (period_type IS NULL OR period_type IN ('closed','open_start','open_end','ongoing','floruit','until_event'));
+ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_ejerperiode_type_chk;
+ALTER TABLE public.relation ADD CONSTRAINT relation_ejerperiode_type_chk
+  CHECK (ejerperiode_type IS NULL OR ejerperiode_type IN ('closed','open_start','open_end','ongoing','floruit','until_event'));
+ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_ejerperiode_orden;
+ALTER TABLE public.relation ADD CONSTRAINT relation_ejerperiode_orden
+  CHECK ((ejerperiode_start_min IS NULL OR ejerperiode_start_max IS NULL OR ejerperiode_start_min <= ejerperiode_start_max)
+     AND (ejerperiode_end_min IS NULL OR ejerperiode_end_max IS NULL OR ejerperiode_end_min <= ejerperiode_end_max)
+     AND (ejerperiode_start_min IS NULL OR ejerperiode_end_max IS NULL OR ejerperiode_start_min <= ejerperiode_end_max));
 
 -- Historien viser altid sine kilder (koncept §3.2 — "transparens er tonen").
 CREATE TABLE IF NOT EXISTS story_kilde (
@@ -7489,8 +7505,8 @@ GRANT EXECUTE ON FUNCTION public.red_marker_post(bigint,bigint,text,bigint,text)
 -- (ejer, medejer, panthaver, forpagter, lejer). Invariant 1: den gamle påstand og dens citation røres aldrig; rettelsen er
 -- en ny påstand (rolle som vaerdi_tekst, perioden som date_raw, uforanderlig=false) med præcis én citation (source_id,
 -- side, kvalitet og citat_tekst kopieret fra den NU valgte påstands citation), og konklusionen peges om på den nye.
--- Relationens rolle og periode_raw følger med i samme transaktion. Funktionen skriver kun teksten; start_*/end_*/
--- period_type sættes af trg_relation_periode som læsningen af periode_raw (kort spor 3, afledt felt).
+-- Relationens rolle og periode_raw følger med i samme transaktion. Funktionen skriver kun teksten; ejerperiode_* sættes
+-- af trg_relation_periode som læsningen af periode_raw (kort spor 3, afledt felt).
 -- p_periode_raw: btrim, '' = NULL (ingen periode); ellers valideres teksten med private.laes_periode (kort spor 3):
 -- status 'omvendt' (start efter slut, fx »1745-1712« eller »1738-12«; alle bindestreger) afvises; en tekst uden årstal
 -- (3-4 cifre) afvises, medmindre læseren læser den ('laest': »-†«, »†«); en ulæst tekst med årstal er bogens tekst og
@@ -7688,15 +7704,15 @@ END
 $laes_periode$;
 REVOKE ALL ON FUNCTION private.laes_periode(text) FROM PUBLIC,anon,authenticated,service_role;
 
--- Kort spor 3 (decisions 2026-12-02, invariant 4): på et ejerforhold (objekt_type 'estate', rolle ejer, medejer, panthaver,
--- forpagter eller lejer; uanset subjekt) er start_min/start_max/end_min/end_max/period_type altid læsningen af
--- periode_raw. Felterne er en afledt projektion som person.visning_*: et eksplicit skrevet felt overskrives, og de står
--- som skip_cols i version_pk_registry, så log_change ikke logger dem, fortryd sammenligner uden dem, og en ren
--- genberegning ikke logges. Går en UPDATE fra ejerforhold til noget andet, nulstilles felterne. Triggeren skriver kun
--- ejerforhold, men skip_cols gælder hele relation: på alle andre relationer skal de fem felter være NULL (verify-enheden
--- kort-spor3-perioder kræver det), og en ny rolle med perioder kræver først en designbeslutning. Dækker alle skriveveje:
--- writerne, fortrydelsens _version_upsert_row, loaderne og 7b's promotion. SECURITY DEFINER: funktionen
--- beregner kun ud fra NEW (ingen tabeladgang), så også en rolle uden adgang til skemaet private kan skrive relation.
+-- Kort spor 3 (decisions 2026-12-02, invariant 4): relation.ejerperiode_start_min/_start_max/_end_min/_end_max/_type er
+-- en afledt projektion af periode_raw, som person.visning_*. På et ejerforhold (objekt_type 'estate', rolle ejer,
+-- medejer, panthaver, forpagter eller lejer; uanset subjekt) er de fem altid læsningen; på alle andre relationer er de
+-- NULL (også ved INSERT). Et eksplicit skrevet felt overskrives. De fem står som skip_cols i version_pk_registry, så
+-- log_change ikke logger dem, fortryd sammenligner uden dem, og en ren genberegning ikke logges. Triggeren skriver
+-- ALDRIG start_min/start_max/end_min/end_max/period_type: de er redaktionelle felter (#530 bruger period_type) og
+-- versioneres som hidtil. Dækker alle skriveveje: writerne, fortrydelsens _version_upsert_row, loaderne og 7b's
+-- promotion. SECURITY DEFINER: funktionen beregner kun ud fra NEW (ingen tabeladgang), så også en rolle uden adgang til
+-- skemaet private kan skrive relation.
 CREATE OR REPLACE FUNCTION private.relation_periode_laes()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -7706,26 +7722,25 @@ DECLARE l record;
 BEGIN
   IF NEW.objekt_type = 'estate' AND NEW.rolle IN ('ejer','medejer','panthaver','forpagter','lejer') THEN
     SELECT * INTO l FROM private.laes_periode(NEW.periode_raw);
-    NEW.start_min   := l.start_min;
-    NEW.start_max   := l.start_max;
-    NEW.end_min     := l.end_min;
-    NEW.end_max     := l.end_max;
-    NEW.period_type := l.period_type;
-  ELSIF TG_OP = 'UPDATE' AND OLD.objekt_type = 'estate'
-        AND OLD.rolle IN ('ejer','medejer','panthaver','forpagter','lejer') THEN
-    NEW.start_min   := NULL;
-    NEW.start_max   := NULL;
-    NEW.end_min     := NULL;
-    NEW.end_max     := NULL;
-    NEW.period_type := NULL;
+    NEW.ejerperiode_start_min := l.start_min;
+    NEW.ejerperiode_start_max := l.start_max;
+    NEW.ejerperiode_end_min   := l.end_min;
+    NEW.ejerperiode_end_max   := l.end_max;
+    NEW.ejerperiode_type      := l.period_type;
+  ELSE
+    NEW.ejerperiode_start_min := NULL;
+    NEW.ejerperiode_start_max := NULL;
+    NEW.ejerperiode_end_min   := NULL;
+    NEW.ejerperiode_end_max   := NULL;
+    NEW.ejerperiode_type      := NULL;
   END IF;
   RETURN NEW;
 END
 $relation_periode_laes$;
 REVOKE ALL ON FUNCTION private.relation_periode_laes() FROM PUBLIC,anon,authenticated,service_role;
 
--- Uden WHEN og uden kolonneliste: funktionen skal se OLD (ejerforhold → andet) og fyre på enhver ændring.
--- CREATE OR REPLACE (ikke DROP+CREATE): kun SHARE ROW EXCLUSIVE på relation.
+-- Uden WHEN og uden kolonneliste: funktionen fyrer på enhver ændring (også rolle- og objektskift ind i og ud af et
+-- ejerforhold). CREATE OR REPLACE (ikke DROP+CREATE): kun SHARE ROW EXCLUSIVE på relation.
 -- Navnet sorterer sidst blandt relations BEFORE-triggere (de fyrer i navneorden), så funktionen ser den endelige række.
 CREATE OR REPLACE TRIGGER trg_relation_periode BEFORE INSERT OR UPDATE ON public.relation
   FOR EACH ROW EXECUTE FUNCTION private.relation_periode_laes();
@@ -11009,8 +11024,9 @@ INSERT INTO version_pk_registry (tabel, pk_cols, skip_cols) VALUES
   ('family',             ARRAY['id'], '{}'),
   ('family_member',      ARRAY['family_id','person_id','rolle'], '{}'),
   ('fact',               ARRAY['id'], '{}'),
-  -- Kort spor 3: ejerforholdenes fem periodefelter er en afledt projektion af periode_raw (trg_relation_periode).
-  ('relation',           ARRAY['id'], ARRAY['start_min','start_max','end_min','end_max','period_type']),
+  -- Kort spor 3: ejerforholdenes fem ejerperiode_* er en afledt projektion af periode_raw (trg_relation_periode);
+  -- start_*/end_*/period_type er redaktionelle og versioneres.
+  ('relation',           ARRAY['id'], ARRAY['ejerperiode_start_min','ejerperiode_start_max','ejerperiode_end_min','ejerperiode_end_max','ejerperiode_type']),
   ('assertion',          ARRAY['id'], '{}'),
   ('conclusion',         ARRAY['id'], '{}'),
   ('citation',           ARRAY['id'], '{}'),
@@ -24663,7 +24679,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
 $$;
 CREATE OR REPLACE FUNCTION private.person_purge_undtagelser()
 RETURNS TABLE(tabel text, kolonne text, begrundelse text)
-LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_undtagelser$
   SELECT u.tabel, k.kolonne, u.begrundelse
     FROM (VALUES
     -- Hele tabeller (kolonne '*'): kun bogens lag og rene opslagstabeller uden P-sti.
@@ -24782,7 +24798,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('person_slaegt_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S7)'),
     ('profiles', ARRAY['id','rolle','email','navn'], 'brugerkonto, uden for scope (R15; spec §3)'),
     ('relation', ARRAY['id'], 'egen nøgle; P''s relationer findes via enderne (S14/S19)'),
-    ('relation', ARRAY['rolle','erhvervelsesmaade','period_type','konfidens'], 'kontrolleret værdi'),
+    ('relation', ARRAY['rolle','erhvervelsesmaade','period_type','konfidens','ejerperiode_type'], 'kontrolleret værdi'),
     ('relation', ARRAY['periode_raw'], 'rå periodetekst for rækkens egen relation; intet person-id'),
     ('relation', ARRAY['kvalifikator'], 'rollekvalifikation (fx primaer, bbox); intet person-id'),
     ('repository', ARRAY['id'], 'egen nøgle'),
@@ -24923,7 +24939,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.text_revision_reconciliation', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)')
     ) u(tabel, kolonner, begrundelse)
     CROSS JOIN LATERAL unnest(u.kolonner) AS k(kolonne)
-$$;
+$purge_undtagelser$;
 CREATE OR REPLACE FUNCTION private.person_purge_kandidatkolonner()
 RETURNS TABLE(tabel text, kolonne text, art text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$

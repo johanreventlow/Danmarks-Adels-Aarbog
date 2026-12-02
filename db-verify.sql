@@ -9559,8 +9559,6 @@ END $$;
 -- Tabel-CHECK'erne *_dato_orden og relation_periode_orden afviser date_min > date_max, start_min > start_max,
 -- end_min > end_max og start_min > end_max; NULL-grænser og start_min > end_min (løse grænser) er tilladt.
 -- red_opret_story, red_rediger_story og red_ret_ocr_felt afviser med DATO_INTERVAL_OMVENDT før ændringssættet.
--- Relationerne har rollen 'beboer', ikke 'ejer': på et ejerforhold sætter trg_relation_periode felterne fra periode_raw
--- (kort spor 3), så CHECK'en ville aldrig se de skrevne grænser.
 DO $$
 DECLARE v_t text; v_ok boolean; v_state text; v_msg text; v_story bigint; v_n_cs bigint; v_fp text;
 BEGIN
@@ -9585,13 +9583,13 @@ BEGIN
         INSERT INTO story(subjekt_type,subjekt_id,tekst,date_min,date_max) VALUES ('person',-937801,'x','1851-12-31','1851-01-01');
       ELSIF v_t = 'relation_start' THEN
         INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,start_min,start_max)
-          VALUES ('person',-937801,'estate',-937831,'beboer','1851-12-31','1851-01-01');
+          VALUES ('person',-937801,'estate',-937831,'ejer','1851-12-31','1851-01-01');
       ELSIF v_t = 'relation_slut' THEN
         INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,end_min,end_max)
-          VALUES ('person',-937801,'estate',-937831,'beboer','1851-12-31','1851-01-01');
+          VALUES ('person',-937801,'estate',-937831,'ejer','1851-12-31','1851-01-01');
       ELSE
         INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,start_min,end_max)
-          VALUES ('person',-937801,'estate',-937831,'beboer','1860-01-01','1850-12-31');
+          VALUES ('person',-937801,'estate',-937831,'ejer','1860-01-01','1850-12-31');
       END IF;
     EXCEPTION WHEN check_violation THEN v_ok := true;
     END;
@@ -9601,7 +9599,7 @@ BEGIN
   INSERT INTO assertion(target_type,target_id,date_min,date_max) VALUES ('fact',-937811,'1851-01-01','1851-01-01'),
     ('fact',-937811,NULL,'1851-01-01'),('fact',-937811,'1851-01-01',NULL);
   INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,start_min,start_max,end_min,end_max)
-    VALUES ('person',-937801,'estate',-937831,'beboer','1850-01-01','1855-12-31','1840-01-01','1870-12-31');
+    VALUES ('person',-937801,'estate',-937831,'ejer','1850-01-01','1855-12-31','1840-01-01','1870-12-31');
   -- Story- og OCR-writerne.
   v_story := red_opret_story('person',-937801,'Syntetisk historie');
   PERFORM set_config('app.change_set_id','',true);
@@ -14499,23 +14497,25 @@ END $verify_sidekort_424$;
 -- END-VERIFY sidekort-424
 
 -- BEGIN-VERIFY kort-spor3-perioder
--- Kortets ejerperioder, spor 3 (blok kort-spor3-perioder; decisions 2026-12-02: felterne er en afledt projektion af
--- periode_raw). (1) private.laes_periode (IMMUTABLE, search_path=pg_catalog) og triggerfunktionen
--- private.relation_periode_laes (DEFINER, search_path=pg_catalog, public, private) findes uden klient-EXECUTE.
+-- Kortets ejerperioder, spor 3 (blok kort-spor3-perioder; decisions 2026-12-02: ejerperioden er en afledt projektion af
+-- periode_raw i fem egne kolonner, relation.ejerperiode_*; start_*/end_*/period_type er redaktionelle, #530).
+-- (1) private.laes_periode (IMMUTABLE, search_path=pg_catalog) og triggerfunktionen private.relation_periode_laes
+-- (DEFINER, search_path=pg_catalog, public, private) findes uden klient-EXECUTE; de fem kolonner findes (4 × date, text).
 -- (2) trg_relation_periode er BEFORE INSERT OR UPDATE ON relation FOR EACH ROW uden WHEN og kolonneliste, aktiv ('O').
--- (3) version_pk_registry for relation har præcis de fem felter som skip_cols. (4) CHECK relation_period_type_chk findes
--- med de seks værdier og er valideret. (5) red_ret_ejerforhold validerer med læseren. (6) Data: på ALLE ejerforhold
--- (objekt_type 'estate', rolle ejer/medejer/panthaver/forpagter/lejer, uanset subjekt) er de fem felter læsningen af
--- periode_raw. (7) Data: på alle ANDRE relationer er de fem felter NULL; skip_cols gælder hele relation, så felter dér ville
--- ikke blive versioneret (afgør designet, før en ny rolle får perioder). Kun læsning.
+-- (3) version_pk_registry for relation har præcis de fem ejerperiode_*-kolonner som skip_cols; står start_*/end_*/
+-- period_type der, er de redaktionelle felter uversionerede (#530's period_type). (4) CHECK'erne relation_period_type_chk,
+-- relation_ejerperiode_type_chk og relation_ejerperiode_orden findes med præcis deres definition og er validerede.
+-- (5) red_ret_ejerforhold validerer med læseren. (6) Data: på ALLE ejerforhold (objekt_type 'estate', rolle
+-- ejer/medejer/panthaver/forpagter/lejer, uanset subjekt) er ejerperiode_* læsningen af periode_raw. (7) Data: på alle
+-- ANDRE relationer er ejerperiode_* NULL. Kun læsning.
 DO $verify_kort_spor3_perioder$
 DECLARE
   f_laes regprocedure := to_regprocedure('private.laes_periode(text)');
   f_trig regprocedure := to_regprocedure('private.relation_periode_laes()');
   f_ret regprocedure := to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)');
-  f regprocedure; v_n bigint; v_id bigint;
+  f regprocedure; v_n bigint; v_id bigint; v_skip text[]; v_navn text; v_def text;
 BEGIN
-  -- (1) funktionerne
+  -- (1) funktionerne og kolonnerne
   IF f_laes IS NULL OR f_trig IS NULL THEN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — private.laes_periode(text) eller private.relation_periode_laes() mangler';
   END IF;
@@ -14536,6 +14536,13 @@ BEGIN
       RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % kan kaldes af PUBLIC eller en klientrolle', f;
     END IF;
   END LOOP;
+  IF (SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attname)
+        FROM pg_attribute a
+       WHERE a.attrelid = 'public.relation'::regclass AND a.attname LIKE 'ejerperiode\_%' AND a.attnum > 0
+         AND NOT a.attisdropped)
+     IS DISTINCT FROM 'ejerperiode_end_max:date,ejerperiode_end_min:date,ejerperiode_start_max:date,ejerperiode_start_min:date,ejerperiode_type:text' THEN
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — relation har ikke præcis kolonnerne ejerperiode_start_min/_start_max/_end_min/_end_max (date) og ejerperiode_type (text)';
+  END IF;
   -- (2) triggeren
   IF NOT EXISTS (
        SELECT 1 FROM pg_trigger t
@@ -14546,41 +14553,52 @@ BEGIN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — trg_relation_periode mangler, er slået fra eller er ikke BEFORE INSERT OR UPDATE ON relation FOR EACH ROW → private.relation_periode_laes()';
   END IF;
   -- (3) skip_cols
-  IF (SELECT ARRAY(SELECT unnest(r.skip_cols) ORDER BY 1) FROM public.version_pk_registry r WHERE r.tabel = 'relation')
-     IS DISTINCT FROM ARRAY['end_max','end_min','period_type','start_max','start_min'] THEN
-    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — version_pk_registry for relation har skip_cols % (forventet de fem periodefelter)',
-      (SELECT r.skip_cols FROM public.version_pk_registry r WHERE r.tabel = 'relation');
+  SELECT r.skip_cols INTO v_skip FROM public.version_pk_registry r WHERE r.tabel = 'relation';
+  IF v_skip && ARRAY['start_min','start_max','end_min','end_max','period_type'] THEN
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — skip_cols for relation (%) nævner de redaktionelle felter start_*/end_*/period_type; de skal versioneres (#530)', v_skip;
   END IF;
-  -- (4) CHECK'en
-  IF NOT EXISTS (
-       SELECT 1 FROM pg_constraint c
-        WHERE c.conrelid = 'public.relation'::regclass AND c.conname = 'relation_period_type_chk' AND c.contype = 'c'
-          AND c.convalidated
-          AND pg_get_constraintdef(c.oid) = $c$CHECK (((period_type IS NULL) OR (period_type = ANY (ARRAY['closed'::text, 'open_start'::text, 'open_end'::text, 'ongoing'::text, 'floruit'::text, 'until_event'::text]))))$c$) THEN
-    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — CHECK relation_period_type_chk mangler, er ikke valideret eller har en anden definition';
+  IF (SELECT ARRAY(SELECT unnest(v_skip) ORDER BY 1))
+     IS DISTINCT FROM ARRAY['ejerperiode_end_max','ejerperiode_end_min','ejerperiode_start_max','ejerperiode_start_min','ejerperiode_type'] THEN
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — version_pk_registry for relation har skip_cols % (forventet præcis de fem ejerperiode_*-kolonner)', v_skip;
   END IF;
+  -- (4) CHECK'erne
+  FOR v_navn, v_def IN SELECT * FROM (VALUES
+      ('relation_period_type_chk',
+       $c$CHECK (((period_type IS NULL) OR (period_type = ANY (ARRAY['closed'::text, 'open_start'::text, 'open_end'::text, 'ongoing'::text, 'floruit'::text, 'until_event'::text]))))$c$),
+      ('relation_ejerperiode_type_chk',
+       $c$CHECK (((ejerperiode_type IS NULL) OR (ejerperiode_type = ANY (ARRAY['closed'::text, 'open_start'::text, 'open_end'::text, 'ongoing'::text, 'floruit'::text, 'until_event'::text]))))$c$),
+      ('relation_ejerperiode_orden',
+       $c$CHECK ((((ejerperiode_start_min IS NULL) OR (ejerperiode_start_max IS NULL) OR (ejerperiode_start_min <= ejerperiode_start_max)) AND ((ejerperiode_end_min IS NULL) OR (ejerperiode_end_max IS NULL) OR (ejerperiode_end_min <= ejerperiode_end_max)) AND ((ejerperiode_start_min IS NULL) OR (ejerperiode_end_max IS NULL) OR (ejerperiode_start_min <= ejerperiode_end_max))))$c$)
+    ) x(navn, def) LOOP
+    IF NOT EXISTS (
+         SELECT 1 FROM pg_constraint c
+          WHERE c.conrelid = 'public.relation'::regclass AND c.conname = v_navn AND c.contype = 'c'
+            AND c.convalidated AND pg_get_constraintdef(c.oid) = v_def) THEN
+      RAISE EXCEPTION 'FEJL: kort-spor3-perioder — CHECK % mangler, er ikke valideret eller har en anden definition', v_navn;
+    END IF;
+  END LOOP;
   -- (5) red_ret_ejerforhold
   IF f_ret IS NULL OR position('private.laes_periode(v_per)' IN (SELECT p.prosrc FROM pg_proc p WHERE p.oid = f_ret)) = 0 THEN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — red_ret_ejerforhold validerer ikke perioden med private.laes_periode';
   END IF;
-  -- (6) data
+  -- (6) data på ejerforhold
   SELECT count(*), min(r.id) INTO v_n, v_id
     FROM public.relation r CROSS JOIN LATERAL private.laes_periode(r.periode_raw) l
    WHERE r.objekt_type = 'estate' AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer')
-     AND (r.start_min, r.start_max, r.end_min, r.end_max, r.period_type)
+     AND (r.ejerperiode_start_min, r.ejerperiode_start_max, r.ejerperiode_end_min, r.ejerperiode_end_max, r.ejerperiode_type)
          IS DISTINCT FROM (l.start_min, l.start_max, l.end_min, l.end_max, l.period_type);
   IF v_n > 0 THEN
-    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % ejerforhold har felter, der ikke er læsningen af periode_raw (fx relation %)', v_n, v_id;
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % ejerforhold har ejerperiode_*, der ikke er læsningen af periode_raw (fx relation %)', v_n, v_id;
   END IF;
   -- (7) data uden for ejerforhold
   SELECT count(*), min(r.id) INTO v_n, v_id
     FROM public.relation r
    WHERE NOT (r.objekt_type = 'estate' AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer'))
-     AND (r.start_min IS NOT NULL OR r.start_max IS NOT NULL OR r.end_min IS NOT NULL OR r.end_max IS NOT NULL
-          OR r.period_type IS NOT NULL);
+     AND (r.ejerperiode_start_min IS NOT NULL OR r.ejerperiode_start_max IS NOT NULL OR r.ejerperiode_end_min IS NOT NULL
+          OR r.ejerperiode_end_max IS NOT NULL OR r.ejerperiode_type IS NOT NULL);
   IF v_n > 0 THEN
-    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % relationer uden for ejerforhold har start_*/end_*/period_type sat (fx relation %); felterne er skip_cols på hele relation og ville ikke blive versioneret — afgør designet før en ny rolle får perioder', v_n, v_id;
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % relationer uden for ejerforhold har ejerperiode_* sat (fx relation %)', v_n, v_id;
   END IF;
-  RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; trg_relation_periode aktiv; skip_cols for relation er de fem felter; relation_period_type_chk; red_ret_ejerforhold bruger læseren; alle ejerforhold har læsningen af periode_raw; ingen andre relationer har felterne sat';
+  RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; de fem ejerperiode_*-kolonner; trg_relation_periode aktiv; skip_cols for relation er præcis ejerperiode_*; tre CHECK''er; red_ret_ejerforhold bruger læseren; alle ejerforhold har læsningen af periode_raw; ingen andre relationer har ejerperiode_* sat';
 END $verify_kort_spor3_perioder$;
 -- END-VERIFY kort-spor3-perioder

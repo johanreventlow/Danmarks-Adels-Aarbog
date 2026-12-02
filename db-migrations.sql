@@ -54029,13 +54029,24 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- END sidekort-424
 
 -- BEGIN kort-spor3-perioder
--- Kortvisning spor 3: ejerperioder som årstal (decisions 2026-12-02: felterne er en afledt projektion af periode_raw).
--- Rækkefølge: læseren private.laes_periode → triggerfunktionen og trg_relation_periode → skip_cols for relation → CHECK
--- relation_period_type_chk → red_ret_ejerforhold (validering med læseren) → engangsberegningen. Definitionerne er
--- kopieret fra schema.sql og er de endelige. Idempotent.
+-- Kortvisning spor 3: ejerperioder som årstal (decisions 2026-12-02: ejerperioden er en afledt projektion af periode_raw
+-- i fem egne kolonner, relation.ejerperiode_*; start_*/end_*/period_type forbliver redaktionelle felter, #530).
+-- Rækkefølge: de fem kolonner → læseren private.laes_periode → triggerfunktionen og trg_relation_periode → skip_cols for
+-- relation (kun de fem nye kolonner) → CHECK'erne relation_period_type_chk, relation_ejerperiode_type_chk og
+-- relation_ejerperiode_orden → sletteinventarets undtagelser (ejerperiode_type) → red_ret_ejerforhold (validering med
+-- læseren) → engangsberegningen. Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
 -- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og nulstilles sidst.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
+
+-- De fem kolonner (NULL-bare, ingen default: kun katalogændring, ingen omskrivning af tabellen). Samme kolonner sidst i
+-- CREATE TABLE relation i schema.sql.
+ALTER TABLE public.relation
+  ADD COLUMN IF NOT EXISTS ejerperiode_start_min date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_start_max date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_end_min date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_end_max date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_type text;
 
 -- Kortets ejerperioder (spor 3): bogens periodetekst (relation.periode_raw) læst til årstalsgrænser. Ren funktion, ingen
 -- tabeladgang; kun til triggeren og db-verify (ingen klient-EXECUTE). Grammatik og normalisering: spec
@@ -54148,15 +54159,15 @@ END
 $laes_periode$;
 REVOKE ALL ON FUNCTION private.laes_periode(text) FROM PUBLIC,anon,authenticated,service_role;
 
--- Kort spor 3 (decisions 2026-12-02, invariant 4): på et ejerforhold (objekt_type 'estate', rolle ejer, medejer, panthaver,
--- forpagter eller lejer; uanset subjekt) er start_min/start_max/end_min/end_max/period_type altid læsningen af
--- periode_raw. Felterne er en afledt projektion som person.visning_*: et eksplicit skrevet felt overskrives, og de står
--- som skip_cols i version_pk_registry, så log_change ikke logger dem, fortryd sammenligner uden dem, og en ren
--- genberegning ikke logges. Går en UPDATE fra ejerforhold til noget andet, nulstilles felterne. Triggeren skriver kun
--- ejerforhold, men skip_cols gælder hele relation: på alle andre relationer skal de fem felter være NULL (verify-enheden
--- kort-spor3-perioder kræver det), og en ny rolle med perioder kræver først en designbeslutning. Dækker alle skriveveje:
--- writerne, fortrydelsens _version_upsert_row, loaderne og 7b's promotion. SECURITY DEFINER: funktionen
--- beregner kun ud fra NEW (ingen tabeladgang), så også en rolle uden adgang til skemaet private kan skrive relation.
+-- Kort spor 3 (decisions 2026-12-02, invariant 4): relation.ejerperiode_start_min/_start_max/_end_min/_end_max/_type er
+-- en afledt projektion af periode_raw, som person.visning_*. På et ejerforhold (objekt_type 'estate', rolle ejer,
+-- medejer, panthaver, forpagter eller lejer; uanset subjekt) er de fem altid læsningen; på alle andre relationer er de
+-- NULL (også ved INSERT). Et eksplicit skrevet felt overskrives. De fem står som skip_cols i version_pk_registry, så
+-- log_change ikke logger dem, fortryd sammenligner uden dem, og en ren genberegning ikke logges. Triggeren skriver
+-- ALDRIG start_min/start_max/end_min/end_max/period_type: de er redaktionelle felter (#530 bruger period_type) og
+-- versioneres som hidtil. Dækker alle skriveveje: writerne, fortrydelsens _version_upsert_row, loaderne og 7b's
+-- promotion. SECURITY DEFINER: funktionen beregner kun ud fra NEW (ingen tabeladgang), så også en rolle uden adgang til
+-- skemaet private kan skrive relation.
 CREATE OR REPLACE FUNCTION private.relation_periode_laes()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -54166,49 +54177,325 @@ DECLARE l record;
 BEGIN
   IF NEW.objekt_type = 'estate' AND NEW.rolle IN ('ejer','medejer','panthaver','forpagter','lejer') THEN
     SELECT * INTO l FROM private.laes_periode(NEW.periode_raw);
-    NEW.start_min   := l.start_min;
-    NEW.start_max   := l.start_max;
-    NEW.end_min     := l.end_min;
-    NEW.end_max     := l.end_max;
-    NEW.period_type := l.period_type;
-  ELSIF TG_OP = 'UPDATE' AND OLD.objekt_type = 'estate'
-        AND OLD.rolle IN ('ejer','medejer','panthaver','forpagter','lejer') THEN
-    NEW.start_min   := NULL;
-    NEW.start_max   := NULL;
-    NEW.end_min     := NULL;
-    NEW.end_max     := NULL;
-    NEW.period_type := NULL;
+    NEW.ejerperiode_start_min := l.start_min;
+    NEW.ejerperiode_start_max := l.start_max;
+    NEW.ejerperiode_end_min   := l.end_min;
+    NEW.ejerperiode_end_max   := l.end_max;
+    NEW.ejerperiode_type      := l.period_type;
+  ELSE
+    NEW.ejerperiode_start_min := NULL;
+    NEW.ejerperiode_start_max := NULL;
+    NEW.ejerperiode_end_min   := NULL;
+    NEW.ejerperiode_end_max   := NULL;
+    NEW.ejerperiode_type      := NULL;
   END IF;
   RETURN NEW;
 END
 $relation_periode_laes$;
 REVOKE ALL ON FUNCTION private.relation_periode_laes() FROM PUBLIC,anon,authenticated,service_role;
 
--- Uden WHEN og uden kolonneliste: funktionen skal se OLD (ejerforhold → andet) og fyre på enhver ændring.
--- CREATE OR REPLACE (ikke DROP+CREATE): kun SHARE ROW EXCLUSIVE på relation.
+-- Uden WHEN og uden kolonneliste: funktionen fyrer på enhver ændring (også rolle- og objektskift ind i og ud af et
+-- ejerforhold). CREATE OR REPLACE (ikke DROP+CREATE): kun SHARE ROW EXCLUSIVE på relation.
 -- Navnet sorterer sidst blandt relations BEFORE-triggere (de fyrer i navneorden), så funktionen ser den endelige række.
 CREATE OR REPLACE TRIGGER trg_relation_periode BEFORE INSERT OR UPDATE ON public.relation
   FOR EACH ROW EXECUTE FUNCTION private.relation_periode_laes();
 
--- skip_cols for relation (decisions 2026-12-02): de fem felter er afledte. Eksplicit UPDATE her, fordi tidligere dele af
--- denne fil genindsætter registry-rækken med skip_cols '{}' (ON CONFLICT DO UPDATE); blokken står sidst, så en fuld
--- genkørsel ender rigtigt. Nøglerne i ældre change_events (med felterne) ignoreres af fortryd (fælles nøgler sammenlignes).
+-- skip_cols for relation (decisions 2026-12-02): præcis de fem ejerperiode_*-kolonner (afledte); start_*/end_*/period_type
+-- versioneres. Eksplicit UPDATE her, fordi tidligere dele af denne fil genindsætter registry-rækken med skip_cols '{}'
+-- (ON CONFLICT DO UPDATE); blokken står sidst, så en fuld genkørsel ender rigtigt. Ældre change_events har ikke
+-- kolonnerne; fortryd sammenligner kun fælles nøgler uden skip_cols.
 UPDATE public.version_pk_registry
-   SET skip_cols = ARRAY['start_min','start_max','end_min','end_max','period_type']
+   SET skip_cols = ARRAY['ejerperiode_start_min','ejerperiode_start_max','ejerperiode_end_min','ejerperiode_end_max','ejerperiode_type']
  WHERE tabel = 'relation';
 
--- Kort spor 3 (invariant 9): relation.period_type er en lukket liste, de seks værdier, private.laes_periode giver
--- (ikke alle bruges af læseren). NULL er tilladt. Samme definition i schema.sql.
+-- Kort spor 3 (invariant 9): relation.period_type (redaktionel, #530) og relation.ejerperiode_type (afledt) er lukkede
+-- lister, de seks værdier, private.laes_periode giver (ikke alle bruges af læseren). NULL er tilladt.
+-- relation_ejerperiode_orden er relation_periode_orden (review 37 D5a) på ejerperiode_*-kolonnerne. Samme definitioner i
+-- schema.sql.
 ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_period_type_chk;
 ALTER TABLE public.relation ADD CONSTRAINT relation_period_type_chk
   CHECK (period_type IS NULL OR period_type IN ('closed','open_start','open_end','ongoing','floruit','until_event'));
+ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_ejerperiode_type_chk;
+ALTER TABLE public.relation ADD CONSTRAINT relation_ejerperiode_type_chk
+  CHECK (ejerperiode_type IS NULL OR ejerperiode_type IN ('closed','open_start','open_end','ongoing','floruit','until_event'));
+ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_ejerperiode_orden;
+ALTER TABLE public.relation ADD CONSTRAINT relation_ejerperiode_orden
+  CHECK ((ejerperiode_start_min IS NULL OR ejerperiode_start_max IS NULL OR ejerperiode_start_min <= ejerperiode_start_max)
+     AND (ejerperiode_end_min IS NULL OR ejerperiode_end_max IS NULL OR ejerperiode_end_min <= ejerperiode_end_max)
+     AND (ejerperiode_start_min IS NULL OR ejerperiode_end_max IS NULL OR ejerperiode_start_min <= ejerperiode_end_max));
+
+-- Sletteinventarets undtagelser med relation.ejerperiode_type (text, dermed kandidatkolonne for katalogvagten i
+-- tests/sql/test-person-purge.sql) som kontrolleret værdi. Endelig definition, kopieret fra schema.sql; ACL uændret.
+CREATE OR REPLACE FUNCTION private.person_purge_undtagelser()
+RETURNS TABLE(tabel text, kolonne text, begrundelse text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_undtagelser$
+  SELECT u.tabel, k.kolonne, u.begrundelse
+    FROM (VALUES
+    -- Hele tabeller (kolonne '*'): kun bogens lag og rene opslagstabeller uden P-sti.
+    -- Bogens lag (Global Constraints; slettes aldrig). P's spor her er bogtekst og bevares; de steder, der læser dem
+    -- (S46, S50, S58, NY-C), står i inventaret.
+    ('private.source_record', ARRAY['*'], 'bogens lag'),
+    ('private.source_record_occurrence', ARRAY['*'], 'bogens lag'),
+    ('private.source_record_anchor_event', ARRAY['*'], 'bogens lag (underordnet source_record)'),
+    ('private.source_record_placement', ARRAY['*'], 'bogens lag (underordnet source_record)'),
+    ('private.source_record_placement_decision', ARRAY['*'], 'bogens lag (underordnet source_record); evidence er S58'),
+    ('private.source_record_revision_event', ARRAY['*'], 'bogens lag (underordnet source_record)'),
+    ('private.source_observation', ARRAY['*'], 'bogens lag'),
+    ('private.source_observation_text', ARRAY['*'], 'bogens lag (underordnet source_observation)'),
+    ('private.source_mention', ARRAY['*'], 'bogens lag'),
+    ('private.source_rendition', ARRAY['*'], 'bogens lag'),
+    ('private.extraction_run', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona_mention', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona_placement', ARRAY['*'], 'bogens lag'),
+    ('private.source_persona_placement_decision', ARRAY['*'], 'bogens lag; evidence er S58'),
+    ('private.interpretation', ARRAY['*'], 'bogens lag; value/decision_evidence er S58'),
+    ('private.interpretation_observation', ARRAY['*'], 'bogens lag'),
+    ('private.interpretation_party', ARRAY['*'], 'bogens lag'),
+    ('private.identity_control_run', ARRAY['*'], 'bogens lag'),
+    ('private.identity_control_sample', ARRAY['*'], 'bogens lag; mapping/expected er S46'),
+    ('private.identity_control_event', ARRAY['*'], 'bogens lag'),
+    ('private.identity_control_exclusion', ARRAY['*'], 'bogens lag; source_persona_id er NY-C'),
+    ('private.reimport_writer_profile', ARRAY['*'], 'bogens lag (skriverprofil)'),
+    ('private.narrative_record_cutover_receipt', ARRAY['*'], 'bogens lag; result er S50'),
+    ('private.clause_disposition', ARRAY['*'], 'bogens lag (slettegraf §3.2: vocab/clause_disposition, schema l. 1125-1135)'),
+    -- Opslagstabeller uden P-sti (slettegraf §2.3 »øvrige«).
+    ('source', ARRAY['*'], 'opslag: kilder/udgaver; ingen P-sti (slettegraf §2.3)'),
+    ('place', ARRAY['*'], 'opslag: steder; ingen P-sti (slettegraf §2.3)'),
+    ('estate', ARRAY['*'], 'opslag: ejendomme; ingen P-sti (slettegraf §2.3)'),
+    ('organisation', ARRAY['*'], 'opslag: organisationer; ingen P-sti (slettegraf §2.3)'),
+    ('lineage', ARRAY['*'], 'opslag: linjer; ingen P-sti (slettegraf §2.3)'),
+    ('slaegt', ARRAY['*'], 'opslag: slægter; ingen P-sti (slettegraf §2.3)'),
+    ('vocab', ARRAY['*'], 'opslag: kontrolleret vokabular (slettegraf §2.3)'),
+    ('private.vocab', ARRAY['*'], 'opslag: kontrolleret vokabular for bogens lag (slettegraf §2.3, §3.2)'),
+
+    -- Kolonne for kolonne. Faste begrundelser: egen nøgle · FK/reference til en ikke-person-tabel · kontrolleret
+    -- værdi/status · hash/tælling · aktør (redaktør/bruger; brugerkonti er uden for scope, R15) · mål/teknik ·
+    -- beskriver kun rækkens egen person/genstand (findes via inventarkolonnen og følger dens sted).
+    -- public
+    ('assertion', ARRAY['id'], 'egen nøgle; P''s påstande findes via target (S15)'),
+    ('assertion', ARRAY['date_qualifier','date_certainty','calendar'], 'kontrolleret værdi'),
+    ('bookmark', ARRAY['id'], 'egen nøgle'),
+    ('bookmark', ARRAY['user_id'], 'aktør: brugerkonto (auth.users), uden for scope (R15)'),
+    ('change_event', ARRAY['id','seq'], 'egen nøgle/rækkefølge'),
+    ('change_event', ARRAY['change_set_id'], 'reference til change_set; sættet afgøres af S52-S55 (§2.4)'),
+    ('change_event', ARRAY['op'], 'kontrolleret værdi'),
+    ('change_set', ARRAY['id'], 'egen nøgle'),
+    ('change_set', ARRAY['actor_id','actor_navn','actor_rolle'], 'aktør: redaktør, uden for scope (R15)'),
+    ('change_set', ARRAY['operation','subjekt_synlighed'], 'kontrolleret værdi'),
+    ('citation', ARRAY['id'], 'egen nøgle'),
+    ('citation', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('citation', ARRAY['side','citat_dato'], 'kildens side/rå dato; beskriver kun citatet, intet person-id'),
+    ('citation', ARRAY['kvalitet'], 'kontrolleret værdi'),
+    ('coat_of_arms', ARRAY['id'], 'egen nøgle'),
+    ('coat_of_arms', ARRAY['blasonering','note'], 'opslag: våbnets egen beskrivelse; ingen P-sti (våben er en entitet som place/estate, §2.3); ikke i §4.1''s scanliste'),
+    ('conclusion', ARRAY['id'], 'egen nøgle'),
+    ('conclusion', ARRAY['status'], 'kontrolleret værdi'),
+    ('conclusion', ARRAY['blaastemplet_af'], 'proveniens (udgave eller ''Redaktør''), intet person-id'),
+    ('entity_description', ARRAY['id','version'], 'egen nøgle/version'),
+    ('entity_description', ARRAY['kind','language_code','status'], 'kontrolleret værdi'),
+    ('entity_description', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('fact', ARRAY['id'], 'egen nøgle; P''s fakta findes via subjekt (S13)'),
+    ('fact', ARRAY['faktatype'], 'kontrolleret værdi (vocab)'),
+    ('fact', ARRAY['sted_id'], 'reference til opslag (place)'),
+    ('family', ARRAY['type'], 'kontrolleret værdi'),
+    ('family_member', ARRAY['rolle','ordinal','konfidens'], 'beskriver kun rækkens eget medlemskab (S3)'),
+    ('feed_pin', ARRAY['id'], 'egen nøgle'),
+    ('feed_pin', ARRAY['handling'], 'kontrolleret værdi'),
+    ('feed_pin', ARRAY['oprettet_af'], 'aktør: redaktør, uden for scope (R15)'),
+    ('haendelse', ARRAY['id'], 'egen nøgle'),
+    ('haendelse', ARRAY['noegle','span_start','span_laengde'], 'position i rækkens eget narrativ (S25)'),
+    ('haendelse', ARRAY['kategori','date_qualifier','feed_status'], 'kontrolleret værdi'),
+    ('haendelse', ARRAY['date_raw'], 'rå dato fra rækkens egen klausul; intet person-id'),
+    ('haendelse', ARRAY['pass_version'], 'udtræksversion (teknik)'),
+    ('historical_event', ARRAY['id'], 'egen nøgle'),
+    ('historical_event', ARRAY['navn'], 'opslag: historisk begivenhed; ingen P-sti'),
+    ('import_korrektion', ARRAY['id'], 'egen nøgle'),
+    ('import_korrektion', ARRAY['felt','status'], 'kontrolleret værdi'),
+    ('import_korrektion', ARRAY['input_fingerprint'], 'hash'),
+    ('import_korrektion', ARRAY['actor_id','actor_navn'], 'aktør: redaktør, uden for scope (R15)'),
+    ('lineage_scheme', ARRAY['id'], 'egen nøgle'),
+    ('lineage_scheme', ARRAY['slaegt_id','source_id'], 'reference til opslag (slaegt/source)'),
+    ('lineage_scheme', ARRAY['kind','label'], 'opslag: bogens linjeskema; ingen P-sti'),
+    ('lineage_scheme_entry', ARRAY['id','sort_order'], 'egen nøgle/rækkefølge'),
+    ('lineage_scheme_entry', ARRAY['scheme_id','slaegt_id'], 'reference til opslag (lineage_scheme/slaegt)'),
+    ('lineage_scheme_entry', ARRAY['code','label'], 'opslag: bogens linjeskema; ingen P-sti'),
+    ('lineage_scheme_entry_lineage', ARRAY['entry_id','lineage_id','slaegt_id'], 'reference til opslag (linjeskema/lineage/slaegt)'),
+    ('lineage_scheme_entry_lineage', ARRAY['relation_kind'], 'kontrolleret værdi'),
+    ('media', ARRAY['slags','upload_status','rettigheder_status','mime_type'], 'kontrolleret værdi'),
+    ('media', ARRAY['bucket'], 'lagerspand (teknik); stien er S37'),
+    ('media', ARRAY['datering'], 'mediets rå dato; intet person-id'),
+    ('media', ARRAY['byte_size','bredde','hoejde'], 'mål'),
+    ('media', ARRAY['sha256'], 'hash'),
+    ('media_variant', ARRAY['id'], 'egen nøgle'),
+    ('media_variant', ARRAY['tier','mime_type'], 'kontrolleret værdi'),
+    ('media_variant', ARRAY['byte_size','bredde','hoejde'], 'mål'),
+    ('narrative', ARRAY['id'], 'egen nøgle; P''s narrativer findes via subjekt (S21)'),
+    ('narrative', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('narrative', ARRAY['side'], 'kildens side'),
+    ('note', ARRAY['id'], 'egen nøgle'),
+    ('paastand_korrektion', ARRAY['id'], 'egen nøgle'),
+    ('paastand_korrektion', ARRAY['grund'], 'kontrolleret værdi (bogen_har_ret, linjeskift-v1)'),
+    ('paastand_korrektion', ARRAY['interpretation_id'], 'reference til bogens lag (interpretation)'),
+    ('paastand_korrektion', ARRAY['actor_id','actor_navn'], 'aktør: redaktør, uden for scope (R15)'),
+    ('person_external_id', ARRAY['linje','nr','slaegtled_lokal','slaegtled_gennem','kuld'], 'beskriver kun rækkens egen person (S2)'),
+    ('person_lineage_membership', ARRAY['lineage_id'], 'reference til opslag (lineage)'),
+    ('person_lineage_membership', ARRAY['role'], 'kontrolleret værdi'),
+    ('person_lineage_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S8)'),
+    ('person_slaegt_membership', ARRAY['slaegt_id'], 'reference til opslag (slaegt)'),
+    ('person_slaegt_membership', ARRAY['membership_kind'], 'kontrolleret værdi'),
+    ('person_slaegt_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S7)'),
+    ('profiles', ARRAY['id','rolle','email','navn'], 'brugerkonto, uden for scope (R15; spec §3)'),
+    ('relation', ARRAY['id'], 'egen nøgle; P''s relationer findes via enderne (S14/S19)'),
+    ('relation', ARRAY['rolle','erhvervelsesmaade','period_type','konfidens','ejerperiode_type'], 'kontrolleret værdi'),
+    ('relation', ARRAY['periode_raw'], 'rå periodetekst for rækkens egen relation; intet person-id'),
+    ('relation', ARRAY['kvalifikator'], 'rollekvalifikation (fx primaer, bbox); intet person-id'),
+    ('repository', ARRAY['id'], 'egen nøgle'),
+    ('repository', ARRAY['navn','adresse'], 'opslag: arkiv; ingen P-sti'),
+    ('slaegtsnavn_karantaene', ARRAY['n_distinct'], 'tælling'),
+    ('story', ARRAY['id'], 'egen nøgle'),
+    ('story', ARRAY['historical_event_id'], 'reference til opslag (historical_event)'),
+    ('story', ARRAY['date_qualifier','status','oprindelse'], 'kontrolleret værdi'),
+    ('story', ARRAY['date_raw'], 'rå dato for rækkens egen historie; intet person-id'),
+    ('story', ARRAY['llm_model','llm_promptversion'], 'teknik'),
+    ('story', ARRAY['skabt_af','godkendt_af'], 'aktør: redaktør, uden for scope (R15)'),
+    ('story_kilde', ARRAY['id'], 'egen nøgle'),
+    ('story_kilde', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('story_kilde', ARRAY['side'], 'kildens side'),
+    ('suggestion', ARRAY['id'], 'egen nøgle'),
+    ('suggestion', ARRAY['status','art','felt'], 'kontrolleret værdi'),
+    ('suggestion', ARRAY['forslagsstiller'], 'aktør: bruger, uden for scope (R15)'),
+    ('suggestion', ARRAY['kilde_source_id'], 'reference til opslag (source)'),
+    ('version_pk_registry', ARRAY['tabel','pk_cols','skip_cols'], 'metadata om versionerede tabeller; ingen rækkedata'),
+    -- private
+    ('private.person_purge_udbakke', ARRAY['bucket','sti'],
+      'indholdsadresseret Storage-udbakke; ingen personreference eller klientadgang (Task 8a)'),
+    ('private.person_purge_manifest', ARRAY['xid','backend_pid','person_id','tabel','pk','grund','forrige_version'],
+      'internt transaktionsmanifest; tømmes af sletningen, ingen klientadgang (Task 5)'),
+    ('private.entity_description_source', ARRAY['source_record_id'], 'reference til bogens lag'),
+    ('private.feed_cursor_noegle', ARRAY['noegle'], 'teknik: feedets krypteringsnøgle til bladremærker (review 37 Y3); ingen P-sti'),
+    ('private.identity_control_parent_card', ARRAY['id','interpretation_key','interpretation_version'], 'egen nøgle/fortolkningsnøgle'),
+    ('private.identity_control_parent_card', ARRAY['control_run_id','counterpart_persona_id'], 'reference til bogens lag'),
+    ('private.identity_control_parent_event', ARRAY['seq','line'], 'egen rækkefølge/arklinje'),
+    ('private.identity_control_parent_event', ARRAY['outcome'], 'kontrolleret værdi'),
+    ('private.identity_control_parent_event', ARRAY['sheet_sha256','rows_sha256'], 'hash'),
+    ('private.identity_control_parent_event', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.identity_mutation_generation', ARRAY['generation','guard_backend_pid'], 'teknik: generationstæller og backend'),
+    ('private.identity_relation_update_prelock', ARRAY['backend_pid'], 'teknik: backend (transient, S51)'),
+    ('private.interpretation_predicate', ARRAY['predicate','interpretation_kind','category','value_kind','status','introduced_in'], 'opslag: prædikatkatalog; ingen P-sti'),
+    ('private.interpretation_promotion', ARRAY['id'], 'egen nøgle'),
+    ('private.interpretation_promotion', ARRAY['rule_key','rule_version','batch_id'], 'reference til regelkatalog/batch'),
+    ('private.interpretation_promotion', ARRAY['promoted_by','promoted_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.interpretation_promotion_batch', ARRAY['id'], 'egen nøgle'),
+    ('private.interpretation_promotion_batch', ARRAY['rule_profile_hash','preview_hash','items_sha256'], 'hash'),
+    ('private.interpretation_promotion_batch', ARRAY['requested_count'], 'tælling'),
+    ('private.interpretation_promotion_batch', ARRAY['promoted_by','promoted_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.interpretation_promotion_rule', ARRAY['rule_key','rule_version','predicate','interpretation_kind','target_type','expected_fact_type','value_kind','status','rule_mode'], 'opslag: regelkatalog; ingen P-sti'),
+    ('private.interpretation_promotion_rule_line', ARRAY['rule_key','predicate'], 'opslag: regelkatalog; ingen P-sti'),
+    ('private.legacy_placement_disposition', ARRAY['source_id','placement_id'], 'reference til opslag/bogens lag'),
+    ('private.legacy_placement_disposition', ARRAY['version'], 'egen version'),
+    ('private.legacy_placement_disposition', ARRAY['disposition'], 'kontrolleret værdi'),
+    ('private.legacy_placement_disposition', ARRAY['legacy_sha256'], 'hash'),
+    ('private.legacy_placement_disposition', ARRAY['decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.marriage_ordinal_correction', ARRAY['id','interpretation_key'], 'egen nøgle/fortolkningsnøgle'),
+    ('private.marriage_ordinal_correction', ARRAY['interpretation_id'], 'reference til bogens lag'),
+    ('private.marriage_ordinal_correction', ARRAY['party_version_from','party_version_to','ordinal_from','ordinal_to'], 'versions- og ordenstal'),
+    ('private.marriage_ordinal_correction', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.narrative_legacy_publication', ARRAY['legacy_publication_ref'], 'egen nøgle'),
+    ('private.narrative_legacy_publication', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.narrative_legacy_publication', ARRAY['baseline_sha256'], 'hash'),
+    ('private.narrative_legacy_publication', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.narrative_publication_event', ARRAY['id','stream_ref','stream_version'], 'egen nøgle/strøm'),
+    ('private.narrative_publication_event', ARRAY['binding_id','legacy_publication_ref','reversed_event_id','source_record_id','source_id'], 'reference til publiceringstilstand/bogens lag/opslag; P''s rækker findes via narrative_id (S23)'),
+    ('private.narrative_publication_event', ARRAY['event_type'], 'kontrolleret værdi'),
+    ('private.narrative_publication_event', ARRAY['before_state_sha256','after_state_sha256'], 'hash'),
+    ('private.narrative_publication_event', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.narrative_record_contract', ARRAY['version'], 'kontraktversion (teknik)'),
+    ('private.narrative_record_publication', ARRAY['id','record_ref'], 'egen nøgle/reference'),
+    ('private.narrative_record_publication', ARRAY['source_record_id'], 'reference til bogens lag'),
+    ('private.narrative_record_publication', ARRAY['record_label','citation_label'], 'bogens etiketter for posten; intet person-id'),
+    ('private.narrative_record_publication', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.reimport_authorization', ARRAY['id','nonce'], 'egen nøgle'),
+    ('private.reimport_authorization', ARRAY['operation','status'], 'kontrolleret værdi'),
+    ('private.reimport_authorization', ARRAY['manifest_sha256','preview_sha256','profile_sha256'], 'hash'),
+    ('private.reimport_authorization', ARRAY['database_identity'], 'teknik: databaseidentitet'),
+    ('private.reimport_authorization', ARRAY['source_id','profile_id'], 'reference til opslag/skriverprofil'),
+    ('private.reimport_authorization', ARRAY['expected_counts'], 'tællinger pr. operation'),
+    ('private.reimport_authorization', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_batch', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_batch', ARRAY['authorization_id','source_id','profile_id'], 'reference til autorisation/opslag/skriverprofil'),
+    ('private.reimport_batch', ARRAY['manifest_sha256','preview_sha256','profile_sha256'], 'hash'),
+    ('private.reimport_batch', ARRAY['status'], 'kontrolleret værdi'),
+    ('private.reimport_batch', ARRAY['expected_counts','observed_counts'], 'tællinger pr. operation'),
+    ('private.reimport_batch', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_case_authorization', ARRAY['id','nonce'], 'egen nøgle'),
+    ('private.reimport_case_authorization', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
+    ('private.reimport_case_authorization', ARRAY['manifest_sha256','preview_sha256','approval_sha256','decisions_sha256','state_sha256','text_bundle_sha256'], 'hash'),
+    ('private.reimport_case_authorization', ARRAY['database_name','system_identifier'], 'teknik: databaseidentitet'),
+    ('private.reimport_case_authorization', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.reimport_case_authorization', ARRAY['expected_counts'], 'tællinger pr. operation'),
+    ('private.reimport_case_authorization', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_case_batch', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_case_batch', ARRAY['authorization_id','reversal_batch_id','source_id'], 'reference til autorisation/batch/opslag'),
+    ('private.reimport_case_batch', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
+    ('private.reimport_case_batch', ARRAY['manifest_sha256','preview_sha256'], 'hash'),
+    ('private.reimport_case_batch', ARRAY['expected_counts','observed_counts'], 'tællinger pr. operation'),
+    ('private.reimport_case_batch', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.reimport_case_event', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_case_event', ARRAY['batch_id','source_id'], 'reference til batch/opslag'),
+    ('private.reimport_case_event', ARRAY['phase','payload_schema_version'], 'kontrolleret værdi'),
+    ('private.reimport_case_event', ARRAY['element_id'], 'elementnøgle afledt af bogens record-nøgle; intet person-id'),
+    ('private.reimport_case_event', ARRAY['before_sha256','after_sha256'], 'hash'),
+    ('private.reimport_event', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_event', ARRAY['batch_id'], 'reference til batch'),
+    ('private.reimport_event', ARRAY['operation'], 'kontrolleret værdi'),
+    ('private.reimport_event', ARRAY['element_id','source_record_key'], 'elementnøgle/record-nøgle fra bogens lag; intet person-id'),
+    ('private.reimport_event', ARRAY['before_sha256','after_sha256'], 'hash'),
+    ('private.reimport_name_completion_result', ARRAY['id'], 'egen nøgle'),
+    ('private.reimport_name_completion_result', ARRAY['batch_id','source_batch_id'], 'reference til batch'),
+    ('private.reimport_name_completion_result', ARRAY['element_id'], 'elementnøgle fra bogens lag; intet person-id'),
+    ('private.reimport_name_completion_result', ARRAY['source_record_id','source_persona_id'], 'reference til bogens lag'),
+    ('private.reimport_name_completion_result', ARRAY['payload_sha256','result_sha256'], 'hash'),
+    ('private.relation_classification_event', ARRAY['interpretation_key','seq','interpretation_version'], 'fortolkningsnøgle/rækkefølge'),
+    ('private.relation_classification_event', ARRAY['interpretation_id'], 'reference til bogens lag'),
+    ('private.relation_classification_event', ARRAY['classification'], 'kontrolleret værdi'),
+    ('private.relation_classification_event', ARRAY['created_by'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.relation_reopen', ARRAY['interpretation_key'], 'fortolkningsnøgle'),
+    ('private.relation_reopen', ARRAY['to_interpretation_id','from_interpretation_id','spouse_source_persona_id'], 'reference til bogens lag'),
+    ('private.relation_reopen', ARRAY['spouse_identity_version'], 'versionstal'),
+    ('private.relation_reopen', ARRAY['reopened_by','reopened_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.source_persona_identity', ARRAY['decision_status'], 'kontrolleret værdi'),
+    ('private.source_persona_identity', ARRAY['version'], 'versionstal (Q7)'),
+    ('private.source_persona_identity', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.source_persona_identity_candidate', ARRAY['id'], 'egen nøgle (kandidat-uuid; S46 refererer den)'),
+    ('private.source_persona_identity_candidate', ARRAY['run_id','source_persona_id'], 'reference til kandidatkørsel/bogens lag'),
+    ('private.source_persona_identity_candidate', ARRAY['rank','tier'], 'rang/kontrolleret værdi'),
+    ('private.source_persona_identity_candidate_run', ARRAY['id','run_seq'], 'egen nøgle'),
+    ('private.source_persona_identity_candidate_run', ARRAY['source_id'], 'reference til opslag (source)'),
+    ('private.source_persona_identity_candidate_run', ARRAY['generator_version'], 'teknik'),
+    ('private.source_persona_identity_candidate_run', ARRAY['config'], 'generatorindstillinger (fx topK); kildeniveau, intet person-id'),
+    ('private.source_persona_identity_candidate_run', ARRAY['input_spec'], 'input-spec (mode, persona-uuid''er fra bogens lag; identity_candidate_input); intet person-id'),
+    ('private.source_persona_identity_candidate_run', ARRAY['config_sha256','input_sha256','candidates_sha256'], 'hash (bliver forældet, M2; slettegraf §3.5)'),
+    ('private.source_persona_identity_candidate_run', ARRAY['persona_count','candidate_count'], 'tælling'),
+    ('private.source_persona_identity_candidate_run', ARRAY['created_by','created_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.source_persona_identity_event', ARRAY['id'], 'egen nøgle (indholdsafledt af persona og version, Q7)'),
+    ('private.source_persona_identity_event', ARRAY['decision_status'], 'kontrolleret værdi'),
+    ('private.source_persona_identity_event', ARRAY['version'], 'versionstal (Q7)'),
+    ('private.source_persona_identity_event', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.text_revision_reconciliation', ARRAY['id'], 'egen nøgle'),
+    ('private.text_revision_reconciliation', ARRAY['old_interpretation_key','new_interpretation_key'], 'fortolkningsnøgle'),
+    ('private.text_revision_reconciliation', ARRAY['outcome'], 'kontrolleret værdi'),
+    ('private.text_revision_reconciliation', ARRAY['decided_by','decided_by_name'], 'aktør: redaktør, uden for scope (R15)')
+    ) u(tabel, kolonner, begrundelse)
+    CROSS JOIN LATERAL unnest(u.kolonner) AS k(kolonne)
+$purge_undtagelser$;
 
 -- Ret et ejerforholds rolle og periode fra bogens parentes (#471 fase 2, decisions 2026-11-30): ejerformen er rollen
 -- (ejer, medejer, panthaver, forpagter, lejer). Invariant 1: den gamle påstand og dens citation røres aldrig; rettelsen er
 -- en ny påstand (rolle som vaerdi_tekst, perioden som date_raw, uforanderlig=false) med præcis én citation (source_id,
 -- side, kvalitet og citat_tekst kopieret fra den NU valgte påstands citation), og konklusionen peges om på den nye.
--- Relationens rolle og periode_raw følger med i samme transaktion. Funktionen skriver kun teksten; start_*/end_*/
--- period_type sættes af trg_relation_periode som læsningen af periode_raw (kort spor 3, afledt felt).
+-- Relationens rolle og periode_raw følger med i samme transaktion. Funktionen skriver kun teksten; ejerperiode_* sættes
+-- af trg_relation_periode som læsningen af periode_raw (kort spor 3, afledt felt).
 -- p_periode_raw: btrim, '' = NULL (ingen periode); ellers valideres teksten med private.laes_periode (kort spor 3):
 -- status 'omvendt' (start efter slut, fx »1745-1712« eller »1738-12«; alle bindestreger) afvises; en tekst uden årstal
 -- (3-4 cifre) afvises, medmindre læseren læser den ('laest': »-†«, »†«); en ulæst tekst med årstal er bogens tekst og
@@ -54295,9 +54582,10 @@ $ret_ejerforhold$;
 REVOKE ALL ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) TO authenticated;
 
--- Engangsberegningen: triggeren læser periode_raw på alle ejerforhold. Uden ændringssæt (bulk-sti); felterne er skip_cols,
--- så intet logges, og teksten er uændret, så intet skal fortrydes. Fyrer også trg_estate_relation_vagt (gyldige data
--- passerer; et ejerforhold på en sammenlagt række ville afvise blokken). Idempotent.
+-- Engangsberegningen: triggeren læser periode_raw på alle ejerforhold. Uden ændringssæt (bulk-sti); ejerperiode_* er
+-- skip_cols, så intet logges, og teksten er uændret, så intet skal fortrydes. start_*/end_*/period_type røres ikke. Fyrer
+-- også trg_estate_relation_vagt (gyldige data passerer; et ejerforhold på en sammenlagt række ville afvise blokken).
+-- Andre relationer får ejerperiode_* NULL ved deres næste skrivning; kolonnerne er nye og allerede NULL. Idempotent.
 UPDATE public.relation SET periode_raw = periode_raw
  WHERE objekt_type = 'estate' AND rolle IN ('ejer','medejer','panthaver','forpagter','lejer');
 
