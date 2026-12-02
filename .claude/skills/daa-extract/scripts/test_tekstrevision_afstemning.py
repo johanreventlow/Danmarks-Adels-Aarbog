@@ -791,3 +791,16 @@ def test_parter_logisk_hasher_aarene(tmp_path):
     assert "1850" not in json.dumps(lg) and "birth_raw" not in json.dumps(lg)
     e1 = next(e for e in lg["elementer"] if e["interpretation_key"] == key(1))
     assert re.fullmatch(r"[0-9a-f]{64}", e1["birth_sha256"]) and e1["death_sha256"] is None
+
+
+def test_rettelsesmaal_kun_importerede_paastande_som_control_rows():
+    # #389/#424: rettelsesmålet følger interpretation_control_rows.sql (og faktaforslag_maal.sql): kun importerede
+    # påstande (uforanderlig ikke falsk). Uden filteret tæller en bundet redaktørpåstand på samme kilde med, og
+    # »præcis én« giver NULL i stedet for importens påstand.
+    here = Path(__file__).resolve().parent
+    blok = (here / "tekstrevision_afstemning.sql").read_text(encoding="utf-8").split(
+        "-- Rettelsesmålet efter interpretation_control_rows.sql", 1)[1].split(") rm ON true", 1)[0]
+    assert "=ARRAY[ic.source_id]" in blok.replace(" ", "")
+    assert "AND a.uforanderlig IS NOT FALSE" in blok
+    for f in ("interpretation_control_rows.sql", "faktaforslag_maal.sql"):
+        assert "a.uforanderlig IS NOT FALSE" in (here / f).read_text(encoding="utf-8"), f
