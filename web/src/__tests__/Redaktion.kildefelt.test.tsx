@@ -487,3 +487,34 @@ describe('Redaktion — »Ret« på en dato med sted', () => {
     expect(buildRpcCall(sendt())?.args).toMatchObject({ p_vaerdi: '4 Maj 1801', p_date_raw: '4 Maj 1801' });
   });
 });
+
+// »Forstået som …« (#564-opfølgning): viser de grænser, der faktisk gemmes. Datoerne er opdigtede.
+describe('Redaktion — »Forstået som …« under datoen', () => {
+  test('tilføj: en læsbar dato viser grænserne', async () => {
+    const g = await aabn(FORMULARER[0]);
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '1801' } });
+    expect(within(g).getByText('Forstået som år 1801')).toBeTruthy();
+  });
+
+  test('tilføj: en ulæselig dato advarer om, at den gemmes uden grænser', async () => {
+    const g = await aabn(FORMULARER[0]);
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '3. maj s.å.' } });
+    expect(within(g).getByText(/Kan ikke læses som dato/)).toBeTruthy();
+  });
+
+  test('redigér med uændret tekst: viser de gemte grænser, også når læseren ikke selv forstår teksten', async () => {
+    medFoedt(oplysning({ vaerdi: '3. maj s.å.', dateRaw: '3. maj s.å.',
+      dato: { min: '1801-05-03', max: '1801-05-03', qualifier: null, raw: '3. maj s.å.' } }));
+    const g = await aabn(FORMULARER[2]);
+    expect(within(g).getByText('Forstået som 3.5.1801 (uændret)')).toBeTruthy();
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '1802' } });
+    expect(within(g).getByText('Forstået som år 1802')).toBeTruthy();
+  });
+
+  test('redigér med eget datofelt: et tomt datofelt beholder den gamle dato', async () => {
+    medFoedt(oplysning({ vaerdi: 'Opdigtetgaard', vaerdiTekst: 'Opdigtetgaard', dateRaw: '3 Maj 1801' }));
+    const g = await aabn(FORMULARER[2]);
+    fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '' } });
+    expect(within(g).getByText('Tomt datofelt: den gamle dato (3 Maj 1801) beholdes.')).toBeTruthy();
+  });
+});

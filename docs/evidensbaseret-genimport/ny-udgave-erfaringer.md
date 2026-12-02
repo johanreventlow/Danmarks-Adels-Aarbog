@@ -519,6 +519,77 @@ start**, ellers skal oprydningen gentages.
 - Et genereret SQL-runbook med en forudsætningskontrol pr. række var nok til små rettelser (32 rækker) uden ny DDL
   eller nyt kørselsscript; store kørsler (fase 1-2) fik et R-script med hash-binding og kontroller.
 
+## Scannet udgave: kildetekst fra sidebilleder (OCR-øvelse DAA 1948, 2026-12-02)
+
+En forundersøgelse uden import. Den besvarer 6a's åbne punkt (»en ny OCR-kilde … vil kræve ny kode. Det sidste er ikke
+målt.«) for **kildeteksten**. Den segmenterer ikke og udtrækker ikke fakta. Modellæsningen bygger på beslutningen i
+`docs/decisions.md` 2026-12-02. Scripts: `.claude/skills/daa-extract/scripts/ocr_*.py`.
+
+### Målt
+
+Én stamtavle i DAA 1948: 27 PDF-sider (20 tekstsider + 7 plancher), 901 linjer og ca. 34.000 tegn. Den har tre vidner
+linje for linje:
+
+- PDF'ens eget OCR-lag (ABBYY FineReader)
+- Opus, som kun læser sidebilledet
+- Sonnet, som kun læser sidebilledet
+
+Fejlene er målt mod en tekst, som et menneske har verificeret:
+
+| Vidne | Tegnfejlrate | Linjer med fejl |
+|---|---|---|
+| OCR-laget | 0,78 % | ca. 21 % |
+| Sonnet | 0,07 % | ca. 2 % |
+| Opus | 0,03 % | ca. 1 % |
+
+- **OCR-lagets fejl er systematiske:**
+  - `†` læses som `t` eller `+` (116 linjer)
+  - `:` læses som `;`, og `I.` som `i.`
+  - forvekslede bogstaver og cifre (70 linjer)
+  - spatierede linjer deles i flere tekstbokse uden for læserækkefølgen
+- **Modellernes fejl ser rigtige ud:**
+  - moderniseret stavning (`Linie`/`Linje`, `Mai`/`Maj`)
+  - en af bogens egne trykfejl blev »rettet«
+  - fine glyfskel som `ö`/`ø` og `â`/`à`
+  - et forkert kaldenavn
+  - bogbinderens arksignatur blev skrevet med i sidefoden
+
+  Ingen af modellerne tabte eller dublerede linjer.
+- **Fælles modelfejl:** tre steder tog begge modeller fejl på samme måde. Det blev kun opdaget, fordi OCR-laget
+  læste anderledes.
+- **Hel side mod halvdele:** at give en model halve sider gav 0 tegns forskel ved 300 dpi.
+- **Menneskets arbejde:**
+  - 96 afgørelseskort og 40 vægtede guld-linjer for 27 sider, dvs. ca. 5 kort pr. side
+  - derefter en uvægtet stikprøve: 100 tilfældige af de 765 accepterede linjer (ca. 15-20 minutter). Den gav 0 fejl,
+    altså under ca. 3 % forkerte accepterede linjer med 95 % sikkerhed. Den vægtede stikprøve (0 i 40) kunne kun
+    udelukke 7,5 %.
+
+### Indstilling (pr. udgave)
+
+- PDF'ens sha256 og sideinterval skal godkendes, før en model må læse.
+- Projektejeren skal beslutte om nulevende (invariant 8). Fail-closed allowlist i `ocr_forbered.py`.
+- Linje-bboxe skal omregnes fra PDF-punkter til billedpixel.
+
+### Ny fælles kode (genbrugelig)
+
+- Linjejustering af tre vidner på en normaliseret nøgle (uden markeringer og mellemrum, så spatiering mødes).
+- Triage: kendte OCR-lagsfejl (`†`, tegnsætning), som begge modeller er enige om, accepteres automatisk. Alt andet
+  bliver et kort med et scanningsudsnit.
+- Fornuftstjek: post-numre, romertal, død før født.
+- Et ark uden forudfyldning og med blinde læsninger, hvor eksporten er bundet til arkets hash.
+- Verifikation, der bygger tekst og fejlrater ud fra afgørelserne.
+
+### Erfaring
+
+- To modeller alene er ikke nok, og OCR-laget alene er ikke nok. **Tre vidner** fanger begge slags fejl.
+- Automatisk accept af de systematiske OCR-lagsfejl halverede antallet af kort.
+- En vægtet guld-stikprøve finder fejl, men giver ingen fejlrate. Det gør en **uvægtet** stikprøve på ca. 100 linjer
+  pr. udgave (`ocr_ark.py --kun-guld --uvaegtet --udelad <tidligere nøgle>`). Her gav den et loft på ca. 3 %.
+- Læserbriefen skal kræve:
+  - bevaret gammel stavning og bogens trykfejl
+  - at arksignaturer udelades
+  - at kaldenavnet er det kursivt spatierede
+
 ## Faste omkostninger pr. udgave (indtil videre)
 
 - **Én profilfil pr. formål** (kildeevidens, klausul-evidens, revision …) under

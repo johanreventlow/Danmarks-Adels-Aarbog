@@ -62,6 +62,19 @@ describe('#564 datogrænser på rene datofelter', () => {
     expect(args).toMatchObject({ p_date_min: '1601-01-01', p_date_max: '1609-12-31', p_date_qualifier: 'floruit' });
   });
 
+  it('vielse/skilsmisse (#556): datoen i p_date_raw med grænser, p_vaerdi NULL som i prod, og subjektet er familien', () => {
+    const fam = (c: Partial<Change> & Pick<Change, 'art'>) => ({ subjektType: 'family', subjektId: '12', ...c }) as Change;
+    const opret = buildRpcCall(fam({ art: 'opretFakta', felt: 'vielse', vaerdi: '1777' }));
+    expect(opret?.fn).toBe('red_opret_fakta');
+    expect(opret?.args).toMatchObject({ p_subjekt_type: 'family', p_subjekt_id: 12, p_faktatype: 'vielse', p_vaerdi: null,
+      p_date_raw: '1777', p_date_min: '1777-01-01', p_date_max: '1777-12-31' });
+    const tilfoej = buildRpcCall(fam({ art: 'tilfoejOplysning', factId: '31', felt: 'skilsmisse', vaerdi: '1777 (9. okt.)' }));
+    expect(tilfoej?.fn).toBe('red_tilfoej_oplysning');
+    expect(tilfoej?.args).toMatchObject({ p_fact_id: 31, p_vaerdi: null, p_date_raw: '1777 (9. okt.)', p_date_min: '1777-10-09' });
+    const ret = buildRpcCall(fam({ art: 'redigerOplysning', assertionId: '55', felt: 'vielse', vaerdi: '3. maj s.å.' }))?.args;
+    expect(ret).toEqual({ p_assertion_id: 55, p_vaerdi: null, p_date_raw: '3. maj s.å.' });
+  });
+
   it('ikke-datofelter får ingen datoargumenter', () => {
     const args = buildRpcCall(ch({ art: 'fakta', felt: 'titel', vaerdi: 'Kammerherre 1777' }))?.args;
     expect(args).not.toHaveProperty('p_date_raw');

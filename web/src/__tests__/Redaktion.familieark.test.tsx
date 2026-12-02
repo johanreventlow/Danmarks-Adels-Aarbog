@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-// #556: familiearket — liste med navne, vielsesår og udgave; arket med parter, vielse (kun visning), børn og
+// #556: familiearket — liste med navne, vielsesår og udgave; arket med parter, vielse og skilsmisse, børn og
 // tvillinger; børn kan ordnes, have tillid og tilføjes, og arket genhentes efter en LIVE-ændring. Opdigtede data.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { FamilieArk } from '../data/familieArk';
+import { buildRpcCall, type Change } from '../data/redaktionWrite';
 
 const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchSammeSomPar: vi.fn(),
@@ -38,7 +39,8 @@ const medlem = (personId: string, rolle = 'barn', ordinal: number | null = null)
 const ark = (): FamilieArk[] => [
   { familyId: '5', type: 'vielse', partnere: [medlem('1', 'partner'), medlem('2', 'partner')], boern: [medlem('3', 'barn', 10), medlem('4', 'barn', 20)],
     begivenheder: [{ factId: '90', faktatype: 'vielse', sted: 'Prøvested Kirke', paastande: [
-      { assertionId: '91', dateRaw: '3.5.1801', valgt: true, sourceIds: [3] }, { assertionId: '92', dateRaw: '1802', valgt: false, sourceIds: [1] }] }],
+      { assertionId: '91', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: true, sourceIds: [3], sideTrykt: '55' },
+      { assertionId: '92', dateRaw: '1802', dateMin: '1802-01-01', dateMax: '1802-12-31', valgt: false, sourceIds: [1], sideTrykt: null }] }],
     sourceIds: [3] },
   { familyId: '6', type: 'vielse', partnere: [medlem('11', 'partner'), medlem('12', 'partner')], boern: [], begivenheder: [], sourceIds: [1] },
 ];
@@ -69,7 +71,7 @@ test('arket viser parter, vielse med alle påstande og sted, børn i rækkefølg
   expect(screen.getByText('3.5.1801')).toBeTruthy();
   expect(screen.getByText('1802')).toBeTruthy();
   expect(screen.getByText(/forskellige datoer/)).toBeTruthy();
-  expect(screen.getByText('Vielse og skilsmisse kan endnu ikke rettes her.')).toBeTruthy();
+  expect(screen.getByText('Stedet kan endnu ikke rettes her.')).toBeTruthy();
   const boern = screen.getAllByRole('link').map((a) => a.textContent).filter((x) => x?.startsWith('Barn'));
   expect(boern).toEqual(['Barn Et', 'Barn To']);
   expect(screen.getByRole('link', { name: 'Familie #6' }).getAttribute('href')).toBe('/redaktion/family/6');
@@ -122,4 +124,59 @@ test('dry-run ændrer intet og genhenter ikke', async () => {
   expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
   expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(1);
   expect(within(document.body).queryByText('Familie #6')).toBeTruthy();
+});
+
+test('ret vielse: datoen forudfyldes med de gemte grænser; gem sender en familie-redigering med ny dato og kilde', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret vielse 3.5.1801' }, { timeout: 5000 }));
+  const g = screen.getByRole('group', { name: 'Ret vielse' });
+  expect((within(g).getByLabelText('Dato') as HTMLInputElement).value).toBe('3.5.1801');
+  expect(within(g).getByText('Forstået som 3.5.1801 (uændret)')).toBeTruthy();
+  fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1803' } });
+  expect(within(g).getByText('Forstået som år 1803')).toBeTruthy();
+  fireEvent.click(within(g).getByLabelText('Bogen siger dette (rettet læsning)'));
+  fireEvent.click(within(g).getByRole('button', { name: 'Gem ændring' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  const c = mocks.submitChange.mock.calls[0][0] as Change;
+  expect(c).toMatchObject({ art: 'redigerOplysning', subjektType: 'family', subjektId: '5', felt: 'vielse', vaerdi: '1803', assertionId: '91',
+    kildeSourceId: 3, kildeSideTrykt: '55' });
+  expect(buildRpcCall(c)?.args).toMatchObject({ p_assertion_id: 91, p_vaerdi: null, p_date_raw: '1803', p_date_min: '1803-01-01', p_date_max: '1803-12-31' });
+});
+
+test('vælg en anden påstand som konklusion', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Vælg 1802 som vielse' }, { timeout: 5000 }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setKonklusion', subjektType: 'family', assertionId: '92' });
+});
+
+test('en familie uden vielse kan få en oprettet; skilsmisse tilbydes også', async () => {
+  window.history.pushState(null, '', '/redaktion/family/6');
+  render(<Redaktion />);
+  expect(await screen.findByRole('button', { name: '+ Tilføj skilsmisse' }, { timeout: 5000 })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '+ Tilføj vielse' }));
+  const g = screen.getByRole('group', { name: 'Ny vielse' });
+  expect((within(g).getByRole('button', { name: 'Registrér' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '3. maj s.å.' } });
+  expect(within(g).getByText(/Kan ikke læses som dato/)).toBeTruthy();
+  fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1777' } });
+  fireEvent.click(within(g).getByRole('button', { name: 'Registrér' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  const c = mocks.submitChange.mock.calls[0][0] as Change;
+  expect(c).toMatchObject({ art: 'opretFakta', subjektType: 'family', subjektId: '6', felt: 'vielse', vaerdi: '1777' });
+  expect(buildRpcCall(c)?.fn).toBe('red_opret_fakta');
+});
+
+test('LIVE: en gemt vielse lukker formularen og genhenter arket', async () => {
+  render(<Redaktion />);
+  await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
+  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Ret vielse 1802' }));
+  const g = screen.getByRole('group', { name: 'Ret vielse' });
+  fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1804' } });
+  fireEvent.click(within(g).getByLabelText('Bogen siger dette (rettet læsning)'));
+  fireEvent.click(within(g).getByRole('button', { name: 'Gem ændring' }));
+  await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
+  expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: false });
+  expect(screen.queryByRole('group', { name: 'Ret vielse' })).toBeNull();
 });

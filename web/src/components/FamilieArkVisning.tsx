@@ -1,13 +1,24 @@
 // #556: familiearket — familien som egen indgang i redaktionen. Viser begge parter, vielse og skilsmisse med alle
 // påstande (den valgte markeret), sted og kilde, børnene i rækkefølge og tvillingerne (samme par i en anden udgave).
 // Børnene kan ordnes, have tillid sat og fjernes, og der kan tilføjes et barn — med de samme skrivekald som
-// person-editoren. Vielse og skilsmisse er kun visning: web-redigering af datoer gemmer endnu ingen datogrænser.
+// person-editoren. Vielse og skilsmisse kan rettes, have en påstand tilføjet, få valgt konklusion og oprettes, med
+// kildevælger og datogrænser som personens fakta (#564). Stedet kan endnu ikke rettes her.
 // Komponenten skriver aldrig selv; alle kald går gennem `run` (dry-run/LIVE, skrivedialog).
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { T } from '../theme';
-import type { Change } from '../data/redaktionWrite';
-import { nudgeOrdinal } from '../data/redaktionRead';
-import type { FamilieArk } from '../data/familieArk';
+import { datoGraenserFor, type Change } from '../data/redaktionWrite';
+import { nudgeOrdinal, type SourceRow } from '../data/redaktionRead';
+import type { FamilieArk, FamiliePaastand } from '../data/familieArk';
+import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './KildeFelt';
+
+type Run = (c: Change, titel: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
+type Begivenhed = 'vielse' | 'skilsmisse';
+const BEGIVENHED_TEKST: Record<Begivenhed, string> = { vielse: 'Vielse', skilsmisse: 'Skilsmisse' };
+// Den åbne formular: ret en påstand, tilføj en påstand til en begivenhed, eller opret en ny begivenhed.
+type Formular = { art: 'ret'; paastand: FamiliePaastand; felt: Begivenhed }
+  | { art: 'tilfoej'; factId: string; felt: Begivenhed }
+  | { art: 'opret'; felt: Begivenhed };
+const formularNoegle = (f: Formular) => (f.art === 'ret' ? `ret:${f.paastand.assertionId}` : f.art === 'tilfoej' ? `tilfoej:${f.factId}` : `opret:${f.felt}`);
 
 const KONFIDENSER = ['sikker', 'sandsynlig', 'formodet', 'omstridt'] as const;
 const ROLLE_TEKST: Record<string, string> = { barn: 'barn', adopteret_barn: 'adopteret', plejebarn: 'plejebarn', stedbarn: 'stedbarn' };
@@ -18,19 +29,27 @@ export function familieTitel(ark: FamilieArk, navn: (id: string) => string): str
   return ark.partnere.map((p) => navn(p.personId)).join(' ⚭ ');
 }
 
-export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, onTilfoejBarn, onAendret }: {
+export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, onTilfoejBarn, onAendret,
+  sources = [], kildelisteFejl = false, dryRun = false }: {
   ark: FamilieArk;
   tvillinger: FamilieArk[];
   personInfo: (id: string) => { navn: string; aar: string };
   kildeNavn: (sourceId: number) => string;
   link: (entity: 'person' | 'family', id: string, tekst: string) => ReactNode;
   kanRedigere: boolean;
-  run: (c: Change, titel: string) => Promise<{ dryRun: boolean } | undefined>;
+  run: Run;
   onTilfoejBarn: (familyId: string) => void;
   onAendret: () => void;
+  sources?: SourceRow[]; kildelisteFejl?: boolean; dryRun?: boolean;
 }) {
   const navn = (id: string) => personInfo(id).navn;
   const skriv = async (c: Change, titel: string) => { const r = await run(c, titel); if (r && !r.dryRun) onAendret(); };
+  const [formular, setFormular] = useState<Formular | null>(null);
+  const aaben = (f: Formular) => formular != null && formularNoegle(formular) === formularNoegle(f);
+  const datoForm = (f: Formular) => (
+    <DatoForm key={formularNoegle(f)} formular={f} familyId={ark.familyId} run={run} sources={sources} kildelisteFejl={kildelisteFejl}
+      dryRun={dryRun} onFaerdig={(gemt) => { setFormular(null); if (gemt) onAendret(); }} />
+  );
   const sektion = (titel: string, mt = 24) => (
     <div style={{ marginTop: mt, fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 10 }}>{titel}</div>
   );
@@ -62,18 +81,42 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
         {ark.begivenheder.length === 0 && <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen vielse eller skilsmisse registreret.</div>}
         {ark.begivenheder.map((b) => (
           <div key={b.factId} style={{ padding: '6px 0', borderTop: `1px solid ${T.line}` }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{b.faktatype === 'vielse' ? 'Vielse' : 'Skilsmisse'}{b.sted ? ` · ${b.sted}` : ''}</div>
-            {b.paastande.map((p) => (
-              <div key={p.assertionId} style={{ display: 'flex', gap: 10, fontSize: 13.5, padding: '3px 0 0 10px', color: p.valgt ? T.ink : T.inkMuted }}>
-                <span style={{ minWidth: 110, fontFamily: T.mono, fontSize: 12.5 }}>{p.dateRaw || 'uden dato'}</span>
-                <span style={{ flex: 1 }}>{p.sourceIds.length ? p.sourceIds.map(kildeNavn).join(' · ') : 'Kilde ikke registreret'}</span>
-                {p.valgt && <span style={{ fontFamily: T.mono, fontSize: 10, color: T.bordeaux }}>VALGT</span>}
-              </div>
-            ))}
+            <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{BEGIVENHED_TEKST[b.faktatype]}{b.sted ? ` · ${b.sted}` : ''}</div>
+            {b.paastande.map((p) => {
+              const ret: Formular = { art: 'ret', paastand: p, felt: b.faktatype };
+              return (
+                <div key={p.assertionId}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 13.5, padding: '3px 0 0 10px', color: p.valgt ? T.ink : T.inkMuted }}>
+                    <span style={{ minWidth: 110, fontFamily: T.mono, fontSize: 12.5 }}>{p.dateRaw || 'uden dato'}</span>
+                    <span style={{ flex: 1 }}>{p.sourceIds.length ? p.sourceIds.map(kildeNavn).join(' · ') : 'Kilde ikke registreret'}</span>
+                    {p.valgt && <span style={{ fontFamily: T.mono, fontSize: 10, color: T.bordeaux }}>VALGT</span>}
+                    {kanRedigere && !p.valgt && (
+                      <button type="button" aria-label={`Vælg ${p.dateRaw || 'påstanden'} som ${b.faktatype}`} style={lilleKnap()}
+                        onClick={() => void skriv({ art: 'setKonklusion', subjektType: 'family', subjektId: ark.familyId, assertionId: p.assertionId }, 'Vælg konklusion')}>Vælg</button>
+                    )}
+                    {kanRedigere && !aaben(ret) && (
+                      <button type="button" aria-label={`Ret ${b.faktatype} ${p.dateRaw ?? ''}`.trim()} style={lilleKnap()}
+                        onClick={() => setFormular(ret)}>Ret</button>
+                    )}
+                  </div>
+                  {aaben(ret) && datoForm(ret)}
+                </div>
+              );
+            })}
             {b.paastande.length > 1 && <div style={{ fontSize: 12, color: T.inkMuted, padding: '4px 0 0 10px' }}>Udgaverne angiver forskellige datoer; den valgte vises for læseren.</div>}
+            {kanRedigere && (aaben({ art: 'tilfoej', factId: b.factId, felt: b.faktatype })
+              ? datoForm({ art: 'tilfoej', factId: b.factId, felt: b.faktatype })
+              : <button type="button" style={{ ...lilleKnap(), fontSize: 12.5, fontWeight: 600, padding: '4px 0 0 10px' }}
+                  onClick={() => setFormular({ art: 'tilfoej', factId: b.factId, felt: b.faktatype })}>+ Tilføj påstand</button>)}
           </div>
         ))}
-        <div style={{ fontSize: 12, color: T.inkMuted, paddingTop: 6 }}>Vielse og skilsmisse kan endnu ikke rettes her.</div>
+        {kanRedigere && (['vielse', 'skilsmisse'] as const).filter((felt) => !ark.begivenheder.some((b) => b.faktatype === felt)).map((felt) => (
+          aaben({ art: 'opret', felt })
+            ? <div key={felt} style={{ borderTop: `1px solid ${T.line}`, paddingTop: 6 }}>{datoForm({ art: 'opret', felt })}</div>
+            : <button key={felt} type="button" style={{ ...lilleKnap(), fontSize: 12.5, fontWeight: 600, padding: '6px 10px 0 0' }}
+                onClick={() => setFormular({ art: 'opret', felt })}>+ Tilføj {felt}</button>
+        ))}
+        {kanRedigere && <div style={{ fontSize: 12, color: T.inkMuted, paddingTop: 6 }}>Stedet kan endnu ikke rettes her.</div>}
       </div>
 
       <div style={{ display: 'flex', alignItems: 'baseline' }}>
@@ -133,7 +176,67 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
         </>
       )}
 
-      <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af en familie står i historikken på den person, ændringen gjaldt.</div>
+      <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af børnene står i historikken på den person, ændringen gjaldt. Ændringer af vielse og skilsmisse har endnu ingen historik her.</div>
+    </div>
+  );
+}
+
+// Formular til én vielses-/skilsmissedato med kilde (#556). Datoen gemmes som datotekst med grænser (FAMILIE_DATO_FELT i
+// redaktionWrite); »Forstået som …« viser de grænser, der gemmes. Ved »Ret« beholder databasen de gamle grænser, når
+// teksten er uændret og de findes — så de vises i stedet for læserens bud.
+function DatoForm({ formular, familyId, run, sources, kildelisteFejl, dryRun, onFaerdig }: {
+  formular: Formular; familyId: string; run: Run; sources: SourceRow[]; kildelisteFejl: boolean; dryRun: boolean;
+  onFaerdig: (gemtLive: boolean) => void;
+}) {
+  const gammel = formular.art === 'ret' ? formular.paastand : null;
+  const [dato, setDato] = useState(gammel?.dateRaw ?? '');
+  // »Ret« forudfylder bogen fra påstandens første kilde (aldrig bogens ord / min vurdering, som ved personens fakta).
+  const [kilde, setKilde] = useState<KildeValg>({ ...TOM_KILDE, sourceId: gammel?.sourceIds[0] ?? null, sideTrykt: gammel?.sideTrykt ?? '' });
+  const [fejl, setFejl] = useState('');
+  const [gemmer, setGemmer] = useState(false);
+  const raw = dato.trim();
+  const klar = raw !== '' && kildeValgKlar(kilde, sources) && !gemmer;
+  const titel = formular.art === 'ret' ? `Ret ${formular.felt}` : formular.art === 'tilfoej' ? `Ny påstand om ${formular.felt}` : `Ny ${formular.felt}`;
+  const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
+  let hint: ReactNode = null;
+  if (raw && gammel && raw === gammel.dateRaw && (gammel.dateMin || gammel.dateMax)) {
+    hint = <div style={stil}>Forstået som {datoForstaaet(gammel.dateMin, gammel.dateMax)} (uændret)</div>;
+  } else if (raw) {
+    const g = datoGraenserFor(raw, formular.felt);
+    hint = g ? <div style={stil}>Forstået som {datoForstaaet(g.min, g.max)}</div>
+      : <div style={{ ...stil, color: T.danger }}>Kan ikke læses som dato. Den gemmes uden datogrænser og tæller derfor ikke med i fx »på denne dag«.</div>;
+  }
+  const gem = async () => {
+    if (!klar) return;
+    setGemmer(true); setFejl('');
+    const faelles = { subjektType: 'family', subjektId: familyId, felt: formular.felt, vaerdi: raw, ...kildeTilAendring(kilde) } as const;
+    const c: Change = formular.art === 'ret' ? { art: 'redigerOplysning', ...faelles, assertionId: formular.paastand.assertionId }
+      : formular.art === 'tilfoej' ? { art: 'tilfoejOplysning', ...faelles, factId: formular.factId }
+      : { art: 'opretFakta', ...faelles };
+    try {
+      const r = await run(c, titel, { kastKildeFejl: true });
+      // En fejlet skrivning (undefined) lukker ikke formularen: det, redaktøren har skrevet, bevares.
+      if (r !== undefined) onFaerdig(!r.dryRun);
+    } catch (e) {
+      setFejl(kildeFejlTekst(String((e as Error)?.message ?? e)) ?? '');
+    } finally {
+      setGemmer(false);
+    }
+  };
+  return (
+    <div role="group" aria-label={titel} style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, margin: '6px 0 4px 10px' }}>
+      <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>{titel}</div>
+      <input value={dato} onChange={(e) => setDato(e.target.value)} aria-label="Dato" placeholder="Dato, som kilden skriver den (fx 1801 (3. maj))"
+        style={{ width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' }} />
+      {hint}
+      <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={fejl || null} dryRun={dryRun} />
+      <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
+        <button type="button" disabled={!klar} onClick={() => void gem()}
+          style={{ border: 0, fontSize: 13, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 7, padding: '8px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>
+          {formular.art === 'ret' ? 'Gem ændring' : 'Registrér'}
+        </button>
+        <button type="button" onClick={() => onFaerdig(false)} style={{ border: 0, background: 'none', fontSize: 13, fontWeight: 600, color: T.inkMuted, padding: '8px 10px', cursor: 'pointer' }}>Annullér</button>
+      </div>
     </div>
   );
 }

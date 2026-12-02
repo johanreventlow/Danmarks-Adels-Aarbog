@@ -104,6 +104,29 @@ describe('joinEvidence: trykt side (#388)', () => {
   });
 });
 
+describe('joinEvidence: ukendte slags oplysninger', () => {
+  it('samler en ukendt slags i ukendte i stedet for at kassere den; forældre-slottene og kendte felter berøres ikke', () => {
+    const a = (id: number, target: number, tekst: string | null, raw: string | null = null) => ({ id, target_id: target,
+      vaerdi_tekst: tekst, date_min: null, date_max: null, date_qualifier: null, date_raw: raw, uforanderlig: true });
+    const ev = joinEvidence({
+      facts: [{ id: 7, faktatype: 'titel' }, { id: 8, faktatype: 'opdigtet_slags' }, { id: 9, faktatype: 'forældrefamilie' }, { id: 10, faktatype: 'forældre_ukendt' }],
+      assertions: [a(1, 7, 'Greve'), a(2, 8, 'Opdigtet værdi', '1777'), a(3, 9, null), a(4, 10, null)],
+      conclusions: [{ target_id: 8, valgt_assertion_id: 2 }],
+      citations: [],
+      koen: null,
+    });
+    expect(Object.keys(ev.felter)).toEqual(['titel']);
+    expect(ev.ukendte).toHaveLength(1);
+    expect(ev.ukendte?.[0]).toMatchObject({ felt: 'opdigtet_slags', faktatype: 'opdigtet_slags', factId: 8, konklusionAssertionId: 2 });
+    expect(ev.ukendte?.[0].oplysninger[0]).toMatchObject({ vaerdiTekst: 'Opdigtet værdi', dateRaw: '1777', erKonklusion: true });
+  });
+
+  it('uden ukendte slags har resultatet intet ukendte-felt', () => {
+    const ev = joinEvidence({ facts: [{ id: 7, faktatype: 'titel' }], assertions: [], conclusions: [], citations: [], koen: null });
+    expect(ev).not.toHaveProperty('ukendte');
+  });
+});
+
 describe('hændelses-tidslinje', () => {
   it('mapper også skjulte og fletter fact-kobling uden dublet, NULL sidst', () => {
     const hs = mapHaendelser([

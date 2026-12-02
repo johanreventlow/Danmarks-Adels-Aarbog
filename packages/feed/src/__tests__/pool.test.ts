@@ -21,6 +21,8 @@ const LONG_BIO =
 function person(id: string, over: Partial<{
   name: string; born: number | null; died: number | null; years: string;
   title: string; bio: string; privat: boolean;
+  foedtTekst: string | null; doedTekst: string | null;
+  foedtSpaend: [number, number] | null; doedSpaend: [number, number] | null;
 }> = {}) {
   return {
     id, name: 'Person ' + id, born: null, died: null, years: '', title: '', bio: '',
@@ -225,6 +227,33 @@ describe('buildJubilaeer', () => {
     const livsdatoBy = { j1: { foedt: { min: '1926-01-01', max: '1926-12-31', qualifier: 'exact' } } };
     const jub = kinds(buildJubilaeer(mkModel(persons), 2026, livsdatoBy, '2026-01-01'), 'jubilaeum') as Array<{ paaDagen?: boolean }>;
     expect(jub[0].paaDagen).toBeUndefined();
+  });
+  // #476: et år med bogens forbehold er ikke et jubilæum (»† efter 1576« er ikke »450 år siden … døde«).
+  it('usikre år (forbehold, spænd, tvivl) giver intet kort; sikre år med dag og måned gør', () => {
+    const ids = (persons: ReturnType<typeof person>[]) =>
+      kinds(buildJubilaeer(mkModel(persons), 2026), 'jubilaeum').map((c) => (c as { personId: string }).personId);
+    expect(ids([
+      person('efter', { died: 1576, doedTekst: '† efter 1576' }),
+      person('ca', { born: 1476, foedtTekst: '* ca. 1476' }),
+      person('omkr', { born: 1476, foedtTekst: '* o. 1476' }),
+      person('senest', { died: 1576, doedTekst: 'var † 1576' }),
+      person('tvivl', { born: 1926, foedtTekst: '* 1926 (?)' }),
+      person('mellem', { died: 1576, doedTekst: '† mellem 1576 og 1580' }),
+      person('skraa', { died: 1576, doedTekst: '† 1576/80' }),
+      person('spaend', { born: 1476, foedtSpaend: [1476, 1478] }),
+    ])).toEqual([]);
+    expect(ids([
+      person('dag', { born: 1926, foedtTekst: '* 18. juli 1926' }),
+      person('aar', { died: 1576, doedTekst: '† 1576' }),
+      person('udenTekst', { born: 1926 }),
+      person('punktSpaend', { born: 1476, foedtSpaend: [1476, 1476] }),
+    ]).sort()).toEqual(['aar', 'dag', 'punktSpaend', 'udenTekst']);
+  });
+  it('forbeholdet gælder kun sin egen side: et sikkert fødselsår giver stadig kort ved usikker død', () => {
+    const jub = kinds(buildJubilaeer(mkModel([
+      person('p', { born: 1926, foedtTekst: '* 1926', died: 1576, doedTekst: '† efter 1576' }),
+    ]), 2026), 'jubilaeum') as Array<{ sub: string }>;
+    expect(jub.map((c) => c.sub)).toEqual(['100 år siden Person p blev født']);
   });
 });
 
