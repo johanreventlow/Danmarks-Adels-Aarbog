@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-02 — Kortene i kobberstikstil (spor 1)
+
+Kortene på personsiden, godssiden og »Slægtens kort« har fået en gammel landkort-tegning som udseende: papirfarve,
+EB Garamond som skrift, skov og vand i kobberstikkens streger. Kartouche, kompas og målestok vises kun på »Slægtens
+kort« og i det store billede. Stilen ligger i den nye pakke `@daa/map-style` og bruges af både web og mobil.
+Grundkortet kommer fra Protomaps' hostede tjeneste (beslutning 2/12; selvhosting er #397 C12). Nøglen hedder
+`VITE_PROTOMAPS_KEY` (web, Vercel) og `EXPO_PUBLIC_PROTOMAPS_KEY` (mobil); uden den vises papirbaggrund med
+punkterne. Mobilkortet tegnede desuden aldrig sine punkter, fordi farvenavne røg ind i WebView'en som rå tekst. Det er rettet.
+Skrifterne ligger under `/kortfiler/glyphs-v1/` (`docs/kort-glyphs.md`). Web og mobil.
+
 ## 2026-12-02 — Renset navn for født i slægten: titlen står ikke længere i navnelinjen
 
 Når redaktøren har renset et navn (fx fjernet titlen), viste personsidens faktaliste for født i slægten stadig bogens egen

@@ -1,23 +1,34 @@
-// GeoMap — delt kort-komponent (godskort v1). MapLibre GL JS + gratis demo-vektorstil
-// ("let løsning først" — se claude.md kort-plan; opgraderes senere til selvhostet Protomaps).
+// GeoMap — delt kort-komponent (godskort v1). MapLibre GL JS med DAA-kortstilen (@daa/map-style)
+// på hostede Protomaps-fliser (nøgle: VITE_PROTOMAPS_KEY) og egen EB Garamond-skrift.
 // mode='mini': lille, statisk (ingen zoom/pan) forhåndsvisning — til gods-/person-detaljer.
 // mode='explorer': fuld interaktiv, klynget oversigt — til gods-/overbliks-lister.
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'react';
 import { boundsOf } from '@daa/core';
+import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
+import { KortPynt } from './KortPynt';
+import { kortValg } from './kortValg';
+import { registrerTraeMoenster } from './traeMoenster';
 
-const DEMO_STYLE = 'https://demotiles.maplibre.org/style.json';
+let advaretOmNoegle = false;
+function advarHvisNoegleMangler(noegle: string | undefined): void {
+  if (!import.meta.env.PROD || advaretOmNoegle || (noegle ?? '').trim() !== '') return;
+  advaretOmNoegle = true;
+  console.warn('VITE_PROTOMAPS_KEY mangler i dette build: kortene viser kun papirfladen uden kortdata.');
+}
 
 export function GeoMap({
-  points, mode = 'explorer', onPointPress, height,
+  points, mode = 'explorer', onPointPress, height, pynt,
 }: {
   points: GeoPoint[];
   mode?: 'mini' | 'explorer';
   onPointPress?: (point: GeoPoint) => void;
   height?: number | string;
+  /** Kortpynt (målestok, kompasrose, evt. kartouche). Ingen pynt uden prop. */
+  pynt?: { kartouche?: string };
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -28,16 +39,17 @@ export function GeoMap({
   // Kort oprettes ÉN gang pr. mount — points-opdateringer sker via separat effect (data-kilde).
   useEffect(() => {
     if (!containerRef.current) return;
+    advarHvisNoegleMangler(import.meta.env.VITE_PROTOMAPS_KEY);
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: DEMO_STYLE,
+      ...kortValg(mode, import.meta.env.VITE_PROTOMAPS_KEY, location.origin),
       center: [10, 55.5], // Danmark/Holsten — slægtens kerneområde
       zoom: 5,
-      interactive: mode === 'explorer',
-      attributionControl: mode === 'explorer' ? undefined : false,
     });
     mapRef.current = map;
+    const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     map.on('load', () => {
       map.addSource('geo-points', {
@@ -55,7 +67,7 @@ export function GeoMap({
       });
       map.addLayer({
         id: 'cluster-count', type: 'symbol', source: 'geo-points', filter: ['has', 'point_count'],
-        layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11 },
+        layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': [...KORT_SKRIFTER.normal] },
         paint: { 'text-color': '#fff' },
       });
       map.addLayer({
@@ -91,7 +103,7 @@ export function GeoMap({
       map.doubleClickZoom.disable(); map.touchZoomRotate.disable();
     }
 
-    return () => { map.remove(); mapRef.current = null; };
+    return () => { ryddTrae(); map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kortet genskabes bevidst ikke ved mode-skift
   }, []);
 
@@ -114,7 +126,8 @@ export function GeoMap({
       if (bounds) {
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
-          { padding: mode === 'mini' ? 24 : 60, maxZoom: mode === 'mini' ? 12 : 15, duration: 0 },
+          // Minikortet stopper ved byniveau, så kobberstikket ses med omegn frem for gader (PE 2/12).
+          { padding: mode === 'mini' ? 24 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
         );
       }
     };
@@ -123,14 +136,17 @@ export function GeoMap({
 
   return (
     <div
-      ref={containerRef}
       style={{
+        position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
         width: '100%',
         borderRadius: 14,
         overflow: 'hidden',
         border: `1px solid ${T.line}`,
       }}
-    />
+    >
+      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+      {pynt && <KortPynt kartouche={pynt.kartouche} />}
+    </div>
   );
 }

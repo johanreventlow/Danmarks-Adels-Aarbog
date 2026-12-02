@@ -48,7 +48,7 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
         onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(1100px, 92vw)', height: '82vh', borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
-        <GeoMap points={points} mode="explorer" height="100%" />
+        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} />
       </div>
       <div onClick={(e) => e.stopPropagation()}
         style={{ marginTop: 12, fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', color: T.inkMutedOnInverse }}>
@@ -77,7 +77,7 @@ export function ExpandableMiniMap({ points }: { points: GeoPoint[] }) {
         style={{
           ...knapNulstil, padding: 8, width: '100%', height: '100%',
           position: 'absolute', inset: 0, cursor: 'pointer',
-          display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end',
+          display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end',
         }}
       >
         <span style={{

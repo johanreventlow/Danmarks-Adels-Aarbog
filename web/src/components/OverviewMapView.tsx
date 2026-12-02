@@ -45,6 +45,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
             <GeoMap
               points={points}
               mode="explorer"
+              pynt={{ kartouche: 'Slægtens Kort' }}
               onPointPress={(p) => { if (p.personId) onPickPerson(p.personId); else if (p.estateId) onPickEstate(p.estateId); }}
             />
           </Suspense>
