@@ -9,7 +9,7 @@ Design
 - **Afgørelsespakken** (tools/afgoerelsespakke) bærer afgørelser, ikke indhold.
 - **Profilen** er et lukket objekt::
 
-      {"source_id": <int > 0>,
+      {"source_id": <int, 1 ≤ source_id ≤ 2147483647 (runnerens R-integer)>,
        "profile_id": <skriverprofil>, "profile_sha256": <hex64>,
        "profiles": [{"profile_id", "profile_sha256"}, …]}   # valgfri, øvrige profiler
 
@@ -113,6 +113,9 @@ UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 PLACEMENT_ROLLER = ("principal_member", "co_principal")
 PERSONA_NAVNERUM = "daa:source-persona"
 
+#: apply_reimport_helpers.R (validate_reimport_manifest) kræver, at manifestets source.id er et R-integer; jsonlite læser
+#: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
+SOURCE_ID_MAKS = 2_147_483_647
 PROFIL_NOEGLER = {"source_id", "profile_id", "profile_sha256"}
 PROFIL_VALGFRI = {"profiles"}
 ELEMENT_NOEGLER = {"noegle", "art", "dependency_class", "grundlag"}
@@ -271,6 +274,8 @@ def _valider_profil(profil: Any) -> dict[str, str]:
         fejl("profilen skal have source_id, profile_id, profile_sha256 og eventuelt profiles")
     if not _heltal(profil["source_id"]) or profil["source_id"] <= 0:
         fejl("source_id skal være et positivt heltal")
+    if profil["source_id"] > SOURCE_ID_MAKS:
+        fejl(f"source_id skal være højst {SOURCE_ID_MAKS} (runnerens heltalsgrænse)")
     if not isinstance(profil.get("profiles", []), list):
         fejl("profiles skal være en liste")
     aktuelle: dict[str, str] = {}

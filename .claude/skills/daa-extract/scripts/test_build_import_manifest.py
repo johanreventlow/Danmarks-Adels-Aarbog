@@ -516,6 +516,19 @@ def test_profil_ugyldig(aendring):
     assert _kode(lambda: _byg(profil=profil)).kode == "MANIFEST_PROFIL_UGYLDIG"
 
 
+def test_source_id_graense():
+    """Codex MELLEM2: R kræver et integer (højst 2^31-1); byggeren afviser derfor større source_id selv."""
+    profil = _profil()
+    profil["source_id"] = 2147483647
+    m = _byg(profil=profil)
+    assert m["source"]["id"] == 2147483647
+    assert {o["source_id"] for o in m["operations"] if o["dependency_class"] == "person_create"} == {2147483647}
+    profil["source_id"] = 2147483648
+    fejl = _kode(lambda: _byg(profil=profil))
+    assert fejl.kode == "MANIFEST_PROFIL_UGYLDIG"
+    assert "2147483647" in str(fejl)
+
+
 def test_cli_naegter_at_overskrive(tmp_path):
     preview = _preview()
     _cli(tmp_path, "m.json", _pakke(preview), _profil(), preview)
