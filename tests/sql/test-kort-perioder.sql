@@ -461,6 +461,43 @@ BEGIN
 END
 $t7$;
 
+-- ---------- 7c. Et slettet ejerforhold (red_slet_relation) fortrydes uden force; rækken får læsningen igen ----------
+-- Sletningens relation-event bærer ikke felterne (skip_cols); fortrydelsen genindsætter rækken, og triggeren læser
+-- periode_raw igen.
+DO $t7c$
+DECLARE src bigint; p bigint; e bigint; rs bigint; v_cs bigint; v_n int; v_rel public.relation;
+BEGIN
+  INSERT INTO public.source(slags, titel) VALUES ('bog', '__kp_kilde7c__') RETURNING id INTO src;
+  INSERT INTO public.estate(navn, slags) VALUES ('__kp_gaard_s__', 'gård') RETURNING id INTO e;
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  rs := pg_temp.kp_ejerforhold(p, e, 'ejer', '1745-1760', src);
+  PERFORM pg_temp.kp_forvent(rs, pg_temp.kp_fem('1745-01-01','1745-12-31','1760-01-01','1760-12-31','closed'), '(7c) før sletningen');
+
+  v_cs := pg_temp.kp_som(format('SELECT public.red_slet_relation(%s)', rs));
+  IF v_cs IS NULL THEN RAISE EXCEPTION 'KORT_PERIODER: (7c) red_slet_relation gav intet ændringssæt'; END IF;
+  IF EXISTS (SELECT 1 FROM public.relation WHERE id = rs) THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (7c) relation % findes stadig efter red_slet_relation', rs;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.change_event ce
+   WHERE ce.change_set_id = v_cs AND ce.tabel = 'relation' AND ce.op = 'DELETE'
+     AND ce.foer->>'periode_raw' = '1745-1760'
+     AND NOT (ce.foer ?| ARRAY['start_min','start_max','end_min','end_max','period_type']);
+  IF v_n <> 1 THEN RAISE EXCEPTION 'KORT_PERIODER: (7c) sletningens relation-event uden de fem felter: %, ventede 1', v_n; END IF;
+
+  PERFORM pg_temp.kp_kald(format('(public.red_fortryd_change_set(%s)->>%L)::bigint', v_cs, 'divergenser'));
+  IF current_setting('kp.id') <> '0' THEN RAISE EXCEPTION 'KORT_PERIODER: (7c) fortryd af sletningen gav % divergenser', current_setting('kp.id'); END IF;
+  SELECT * INTO v_rel FROM public.relation WHERE id = rs;
+  IF NOT FOUND OR v_rel.periode_raw IS DISTINCT FROM '1745-1760' OR v_rel.rolle IS DISTINCT FROM 'ejer' THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (7c) fortryd af sletningen gav ikke ejerforholdet tilbage (%/%)', v_rel.rolle, v_rel.periode_raw;
+  END IF;
+  PERFORM pg_temp.kp_forvent(rs, pg_temp.kp_laest('1745-1760'), '(7c) efter fortryd af sletningen');
+  PERFORM pg_temp.kp_forvent(rs, pg_temp.kp_fem('1745-01-01','1745-12-31','1760-01-01','1760-12-31','closed'), '(7c) efter fortryd af sletningen');
+  IF NOT EXISTS (SELECT 1 FROM public.conclusion WHERE target_type = 'relation' AND target_id = rs AND status = 'afklaret') THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (7c) fortryd af sletningen gav ikke konklusionen tilbage';
+  END IF;
+END
+$t7c$;
+
 -- ---------- 8. CHECK relation_period_type_chk ----------
 DO $t8$
 DECLARE p bigint; o bigint; v_state text; v_con text;
