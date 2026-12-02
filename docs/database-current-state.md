@@ -529,7 +529,30 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
-## 71. Datogrænser ved redigering og »Opret person« (#564) — blok `datograenser-564` — KLAR, ikke kørt
+## 71. Datogrænser ved redigering og »Opret person« (#564) — blok `datograenser-564` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (ca. 07:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script (scratchpad, ikke i
+repo): udtrækker blok og verify-enhed fra grenen `feat/564-datograenser-ddl`, kræver blok-sha `6232d9da…5944` og præcis ét
+flag (`--forhaand` / `--backup` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). Scriptet
+blev øvet mod en lokal prod-formet base (`65c97c27`) før brug, også at et nyt forhåndstjek efter DDL stopper. Læsninger via
+den read-only `supabase`-MCP.
+
+- **CI:** grøn i alle 8 jobs på `80de62cf` (writer-jobbet: `DATOGRAENSER_UPGRADE_OK`, `DATOGRAENSER_FORTRYD_OK`; første
+  kørsel fejlede i `changes`-jobbet på en GitHub-API-timeout og blev genkørt). Ingen DB-ændringer i `origin/main` siden
+  `65c97c27` (kun #570 og 7b-docs).
+- **Forhåndstjek:** md5/ACL = tabellen nedenfor præcis; verify-enheden rød med den forventede `… mangler`-tekst
+  (`FORHAAND_OK`).
+- **Backup:** `~/.private/datograenser-564/daa-prod-20261202065835Z-foer-datograenser-564.dump` (pg_dump -Fc, 21,5 MB,
+  mode 600, sha256 `429d3c8187e12af32b13512998a0bc56dba94c49d2ca44380476a4df951dd5ea`).
+- **Prøve:** `BEGIN;` + blok + verify-enhed + `ROLLBACK;` → `OK: datograenser-564` inde i transaktionen; md5/ACL uændret
+  bagefter (`PROEVE_OK`).
+- **DDL:** blokken alene med `psql -1` → `DDL OK`; `NOTIFY pgrst, 'reload schema'`; verify-enheden grøn (`DEPLOY_OK`).
+  Efter: `red_edit_oplysning(…,date,date,text)` md5 `ed55a4a4b709e426d5969813c6f327af`,
+  `red_opret_person(…,date,date,text,date,date,text)` md5 `5def1b235db527ded58f0351e9f80a6b` (= den lokale øvelse), begge
+  ACL `postgres=X/postgres,authenticated=X/postgres`; anon og service_role uden EXECUTE (målt med `has_function_privilege`).
+- **`get_advisors` (security):** ingen nye fundtyper; de to funktioner står kun i den kendte kategori
+  `authenticated_security_definer_function_executable` (som alle `red_*`), ikke i anon-kategorien.
+- **Web:** PR #571 må merges nu (DDL'en er i prod; den gamle web virker også mod de nye signaturer).
 
 **Hvad det retter:** retter redaktøren en dato i Redaktion, beholder den nye påstand i dag den gamle datos
 grænser (`date_min`/`date_max`/`date_qualifier`) — fx bliver »1777« rettet til »1778« stående med 1777's grænser og
