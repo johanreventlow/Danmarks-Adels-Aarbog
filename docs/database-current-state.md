@@ -626,6 +626,10 @@ opgraderingstest `tests/sql/test-datograenser-upgrade.sh`, fortrydelsestest `tes
     undtagelser); md5 og ACL er de målte prod-værdier i tabellen ovenfor; enheden rød igen med `… mangler`; gamle kald
     virker (`GAMLE_KALD_OK: 4`); den gamle writer håndterer en rettelse med grænser skrevet efter blokken; en anden
     kørsel fejler rent; blok → fortryd → blok giver samme katalog som første blok.
+  - **Rækkefølge med §70:** begge blokke ændrer `red_edit_oplysning`. Efter denne blok stopper kildevælgerens
+    fortrydelse (`docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`) sig selv med
+    `KILDEVAELGER_FORTRYD_IKKE_DEPLOYET`, fordi prod ikke længere har §70's 7-argument-form. Skal kildevælgeren rulles
+    tilbage, fortrydes **først denne blok, derefter §70** (omvendt rækkefølge af deploy).
   - **Data efter blokken bliver stående** (påstande med grænser fra web). Efter fortrydelsen kopierer
     `red_edit_oplysning` igen de gamle grænser ved ændret tekst, og »Opret person« gemmer igen uden grænser.
   - **Web:** den nye web sender de nye parametre. Fortryd derfor kun før web-PR'en er merget, eller sammen med en
