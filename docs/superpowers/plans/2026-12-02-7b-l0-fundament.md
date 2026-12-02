@@ -133,7 +133,14 @@ beslutninger og fortrydelse«.
      - rækkens tabel og klasse bevares.
    - »Samme resultat« i L0 betyder samme multisæt af (tabel, klasse, op, id-fri hash).
    - **Kendt grænse:** grafstrukturen (hvilket faktum der hænger på hvilken person) sammenlignes ikke af den id-fri
-     hash. Den bindes af stabile nøgler (`source_record_key`) fra L1a. Står i Review Focus.
+     hash. To personers byttede fødselsdatoer giver samme TOTAL. L0's bevis dækker derfor kun indhold, ikke
+     tilhørsforhold. Ingen L0-test dækker det; det videregives til L1a herunder.
+   - **Krav til L1a-planen (bindende videregivelse):** L1a skal gøre strukturtjekket konkret, før beviset må bruges
+     som dækkende. Retningen er, at hver FK- og polymorf id-værdi i hashen erstattes af den refererede rækkes stabile
+     nøgle: afgørelsespakkens element-nøgle eller `source_record_key` for importens egne rækker, og en indholdsnøgle
+     for forudeksisterende rækker. Så ændrer et faktum på den forkerte person TOTAL. L1a's færdigbevis skal have en
+     negativtest med byttede tilhørsforhold, der giver forskellig TOTAL. **L5's kopibevis (prod = prøvet på kopien)
+     regner ikke den id-fri hash som dækkende, før det tjek findes.**
 5. **Syntetisk kørsel** med de eksisterende writere `source_evidence` og `person_create` på CI-fixturen under en
    import. Ingen testwriter, fordi beviset skal ramme rigtige writeres bivirkninger: kvittering, change_set,
    visningscache og identitetens upsert.
