@@ -1392,6 +1392,31 @@ describe('byggUdgaveFakta: omtale under egen post (#541)', () => {
     const v = vis([navn(E, 'anna'), navn(O, 'Anna komtesse af Lund')]);
     expect(linje(v, 'navn')).toHaveLength(2);
   });
+  // ---- #541 restmåling 2/12: kaldenavn i parentes i egen post (opdigtede navne) ----
+  it('kaldenavn i parentes i egen post, omtalen uden → én linje (egen posts)', () => {
+    const v = vis([navn(E, 'Marie (Mimi) Sophie'), navn(O, 'Marie Sophie Comtesse Lund')], { slaegtsnavn: 'Lund' });
+    expect(vaerdier(v, 'navn')).toEqual(['Marie (Mimi) Sophie']);
+  });
+  it('omtalen bruger kaldenavnet i stedet for navnet foran parentesen → én linje', () => {
+    const v = vis([navn(E, 'Hinrich (Henrik) Carl'), navn(O, 'Henrik Carl Greve Lund')], { slaegtsnavn: 'Lund' });
+    expect(vaerdier(v, 'navn')).toEqual(['Hinrich (Henrik) Carl']);
+  });
+  it('kaldenavnet står kun i omtalen → to linjer (omtalen siger noget nyt)', () => {
+    const v = vis([navn(E, 'Marie Sophie'), navn(O, 'Marie (Mimi) Sophie Comtesse Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('parentes i egen post, men omtalen har et andet ekstra fornavn → to linjer', () => {
+    const v = vis([navn(E, 'Marie (Mimi) Sophie'), navn(O, 'Marie Sophie Louise Comtesse Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('parentes i egen post og stavevariant i omtalen → to linjer', () => {
+    const v = vis([navn(E, 'Anna (Lilli) Margrethe'), navn(O, 'Anna Margarethe Comtesse Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
+  it('kaldenavn i stedet for et ord, der ikke står foran parentesen → to linjer', () => {
+    const v = vis([navn(E, 'Hinrich (Henrik) Carl'), navn(O, 'Hinrich Henrik Greve Lund')], { slaegtsnavn: 'Lund' });
+    expect(linje(v, 'navn')).toHaveLength(2);
+  });
   // ---- slutreview 30/11 ----
   it('I1: omtalens opløste dåb (s.d.) afviger fra egen posts → to linjer, selv med ens date_min', () => {
     const v = vis([dato(E, 'fødsel', '3. maj 1801', '1801-05-03'), dato(E, 'dåb', '3. maj 1801', '1801-05-03'),
