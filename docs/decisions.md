@@ -10,8 +10,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hvad:** på et ejerforhold (relation med `objekt_type = 'estate'` og rollen ejer, medejer, panthaver, forpagter eller
   lejer; uanset subjekt) er `start_min`, `start_max`, `end_min`, `end_max` og `period_type` altid
   `private.laes_periode(periode_raw)`. Triggeren `trg_relation_periode` sætter dem ved enhver INSERT og UPDATE og
-  overskriver eksplicit skrevne værdier; går en række fra ejerforhold til noget andet, nulstilles de. Andre relationer
-  røres ikke. Teksten forbliver det eneste, der skrives og journalføres.
+  overskriver eksplicit skrevne værdier; går en række fra ejerforhold til noget andet, nulstilles de. Triggeren rører
+  ikke andre relationer. Teksten forbliver det eneste, der skrives og journalføres. Triggerfunktionen er SECURITY DEFINER
+  (den beregner kun ud fra rækken selv), så også en rolle uden adgang til skemaet `private` kan skrive relationer.
 - **Hvorfor ikke på påstanden:** `assertion` har kun ét datointerval og kan ikke bære både start og slut, og den valgte
   påstands `date_raw` er lig `periode_raw` på alle ejerforhold. Felterne er derfor en projektion af teksten som
   `person.visning_*` (invariant 4), ikke et nyt kildeudsagn: ingen ny `grund`, ingen undtagelse fra invariant 1 og ingen
@@ -20,11 +21,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   fortryd sammenligner uden dem, og en ren genberegning logges ikke. Ældre ændringssæt (hvis snapshots bærer felterne
   som NULL) fortrydes fortsat uden `force`; triggeren genberegner felterne fra den genskabte tekst. Engangsberegningen i
   blokken er `UPDATE … SET periode_raw = periode_raw` på alle ejerforhold uden ændringssæt.
+- **skip_cols gælder hele `relation`, ikke kun ejerforhold:** registret kan kun angive skip-kolonner pr. tabel. Får en
+  anden relation felterne sat, ville de hverken blive logget eller kunne fortrydes (en sletning genskabes uden dem, og et
+  rolleskifte til ejerforhold overskriver dem). I dag er felterne NULL på alle andre relationer, og verify-enheden
+  `kort-spor3-perioder` vogter det: den er rød, hvis en relation uden for ejerforhold har et af de fem felter sat.
+  **Afgør designet (fx et versioneret sted til felterne), før en ny rolle får perioder.**
 - **Afvigelse fra det overordnede kortdesign:** det sagde »journalført i ændringssæt«. Det journalførte er teksten.
 - **Konsekvens for writere:** ingen writer skal huske felterne (heller ikke 7b's promotion); et felt skrevet som
   kildeudsagn bliver overskrevet. `red_ret_ejerforhold` validerer perioden med læseren (omvendt periode afvises; »-†«
   godtages). `period_type` er en lukket liste (CHECK `relation_period_type_chk`, invariant 9). db-verify-enheden
-  `kort-spor3-perioder` kræver, at alle ejerforhold har læsningen.
+  `kort-spor3-perioder` kræver, at alle ejerforhold har læsningen, og at ingen andre relationer har felterne sat.
 
 ## BESLUTTET: kortets grundkort er Protomaps' hostede tjeneste i POC'en (2026-12-02)
 

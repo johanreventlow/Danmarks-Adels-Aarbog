@@ -14501,12 +14501,13 @@ END $verify_sidekort_424$;
 -- BEGIN-VERIFY kort-spor3-perioder
 -- Kortets ejerperioder, spor 3 (blok kort-spor3-perioder; decisions 2026-12-02: felterne er en afledt projektion af
 -- periode_raw). (1) private.laes_periode (IMMUTABLE, search_path=pg_catalog) og triggerfunktionen
--- private.relation_periode_laes (INVOKER, search_path=pg_catalog, public, private) findes uden klient-EXECUTE.
+-- private.relation_periode_laes (DEFINER, search_path=pg_catalog, public, private) findes uden klient-EXECUTE.
 -- (2) trg_relation_periode er BEFORE INSERT OR UPDATE ON relation FOR EACH ROW uden WHEN og kolonneliste, aktiv ('O').
 -- (3) version_pk_registry for relation har præcis de fem felter som skip_cols. (4) CHECK relation_period_type_chk findes
 -- med de seks værdier og er valideret. (5) red_ret_ejerforhold validerer med læseren. (6) Data: på ALLE ejerforhold
 -- (objekt_type 'estate', rolle ejer/medejer/panthaver/forpagter/lejer, uanset subjekt) er de fem felter læsningen af
--- periode_raw. Andre relationer kontrolleres ikke. Kun læsning.
+-- periode_raw. (7) Data: på alle ANDRE relationer er de fem felter NULL; skip_cols gælder hele relation, så felter dér ville
+-- ikke blive versioneret (afgør designet, før en ny rolle får perioder). Kun læsning.
 DO $verify_kort_spor3_perioder$
 DECLARE
   f_laes regprocedure := to_regprocedure('private.laes_periode(text)');
@@ -14523,9 +14524,9 @@ BEGIN
      OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f_laes) IS DISTINCT FROM ARRAY['search_path=pg_catalog'] THEN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — private.laes_periode er ikke IMMUTABLE INVOKER med search_path=pg_catalog';
   END IF;
-  IF (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f_trig)
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f_trig)
      OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f_trig) IS DISTINCT FROM ARRAY['search_path=pg_catalog, public, private'] THEN
-    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — private.relation_periode_laes er ikke INVOKER med search_path=pg_catalog, public, private';
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — private.relation_periode_laes er ikke DEFINER med search_path=pg_catalog, public, private';
   END IF;
   FOREACH f IN ARRAY ARRAY[f_laes, f_trig] LOOP
     IF EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -14571,6 +14572,15 @@ BEGIN
   IF v_n > 0 THEN
     RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % ejerforhold har felter, der ikke er læsningen af periode_raw (fx relation %)', v_n, v_id;
   END IF;
-  RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; trg_relation_periode aktiv; skip_cols for relation er de fem felter; relation_period_type_chk; red_ret_ejerforhold bruger læseren; alle ejerforhold har læsningen af periode_raw';
+  -- (7) data uden for ejerforhold
+  SELECT count(*), min(r.id) INTO v_n, v_id
+    FROM public.relation r
+   WHERE NOT (r.objekt_type = 'estate' AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer'))
+     AND (r.start_min IS NOT NULL OR r.start_max IS NOT NULL OR r.end_min IS NOT NULL OR r.end_max IS NOT NULL
+          OR r.period_type IS NOT NULL);
+  IF v_n > 0 THEN
+    RAISE EXCEPTION 'FEJL: kort-spor3-perioder — % relationer uden for ejerforhold har start_*/end_*/period_type sat (fx relation %); felterne er skip_cols på hele relation og ville ikke blive versioneret — afgør designet før en ny rolle får perioder', v_n, v_id;
+  END IF;
+  RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; trg_relation_periode aktiv; skip_cols for relation er de fem felter; relation_period_type_chk; red_ret_ejerforhold bruger læseren; alle ejerforhold har læsningen af periode_raw; ingen andre relationer har felterne sat';
 END $verify_kort_spor3_perioder$;
 -- END-VERIFY kort-spor3-perioder

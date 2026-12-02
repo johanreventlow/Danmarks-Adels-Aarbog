@@ -7694,10 +7694,12 @@ REVOKE ALL ON FUNCTION private.laes_periode(text) FROM PUBLIC,anon,authenticated
 -- som skip_cols i version_pk_registry, så log_change ikke logger dem, fortryd sammenligner uden dem, og en ren
 -- genberegning ikke logges. Går en UPDATE fra ejerforhold til noget andet, nulstilles felterne; andre relationer røres
 -- ikke (andre roller kan senere få egne perioder). Dækker alle skriveveje: writerne, fortrydelsens _version_upsert_row,
--- loaderne og 7b's promotion. SECURITY INVOKER: alle, der skriver relation, er DEFINER-funktioner ejet af postgres.
+-- loaderne og 7b's promotion. skip_cols gælder hele relation; på andre relationer skal felterne derfor være NULL
+-- (db-verify kort-spor3-perioder vogter det; afgør designet, før en ny rolle får perioder). SECURITY DEFINER: funktionen
+-- beregner kun ud fra NEW (ingen tabeladgang), så også en rolle uden adgang til skemaet private kan skrive relation.
 CREATE OR REPLACE FUNCTION private.relation_periode_laes()
 RETURNS trigger
-LANGUAGE plpgsql SECURITY INVOKER
+LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, private
 AS $relation_periode_laes$
 DECLARE l record;

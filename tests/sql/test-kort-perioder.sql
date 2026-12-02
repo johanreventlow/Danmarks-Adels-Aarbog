@@ -114,6 +114,36 @@ BEGIN
 END
 $f$;
 
+-- Verify-enheden kort-spor3-perioder, læst ordret fra db-verify.sql (kør fra repo-roden). kp_enhed() kører den og giver
+-- fejlteksten tilbage (NULL = grøn).
+\set enhed `sed -n '/^-- BEGIN-VERIFY kort-spor3-perioder$/,/^-- END-VERIFY kort-spor3-perioder$/p' db-verify.sql`
+CREATE TEMP TABLE kp_enhed AS SELECT :'enhed'::text AS sql_tekst;
+CREATE FUNCTION pg_temp.kp_enhed() RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_sql text := (SELECT regexp_replace(sql_tekst, ';\s*-- END-VERIFY kort-spor3-perioder\s*$', '') FROM kp_enhed);
+        v_msg text;
+BEGIN
+  IF position('DO $verify_kort_spor3_perioder$' IN coalesce(v_sql, '')) = 0 THEN
+    RAISE EXCEPTION 'KORT_PERIODER: verify-enheden kort-spor3-perioder blev ikke fundet i db-verify.sql';
+  END IF;
+  BEGIN
+    EXECUTE v_sql;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    RETURN v_msg;
+  END;
+  RETURN NULL;
+END
+$f$;
+
+-- ---------- 0. Verify-enheden er grøn på basen, før testen skriver ----------
+DO $t0$
+BEGIN
+  IF pg_temp.kp_enhed() IS NOT NULL THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (0) verify-enheden er rød før testen: %', pg_temp.kp_enhed();
+  END IF;
+END
+$t0$;
+
 -- ---------- 1. Direkte skrivning (som ejer); rolle ud af de fem ----------
 DO $t1$
 DECLARE p bigint; ea bigint; eb bigint; o bigint; r bigint; r_est bigint; r_beboer bigint; r_org bigint;
@@ -169,6 +199,30 @@ BEGIN
   PERFORM pg_temp.kp_forvent(r_org, pg_temp.kp_fem('1690-01-01',NULL,NULL,NULL,'open_end'), '(1) organisation urørt');
 END
 $t1$;
+
+-- ---------- 1b. Verify-enheden vogter felterne uden for ejerforhold ----------
+-- Afsnit 1 skrev felter direkte på to relationer uden for ejerforhold (beboer → gods, ejer → organisation). skip_cols
+-- gælder hele relation, så enheden skal være rød. Rydder man felterne, er den grøn igen; en enkelt start_min gør den rød.
+DO $t1b$
+DECLARE v_msg text; v_id bigint;
+BEGIN
+  v_msg := pg_temp.kp_enhed();
+  IF v_msg IS NULL OR v_msg NOT LIKE 'FEJL: kort-spor3-perioder — 2 relationer uden for ejerforhold har start\_*/end\_*/period\_type sat (fx relation %); felterne er skip\_cols på hele relation og ville ikke blive versioneret — afgør designet før en ny rolle får perioder' THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (1b) verify-enheden var ikke rød for felter uden for ejerforhold (fik %)', v_msg;
+  END IF;
+  UPDATE public.relation SET start_min = NULL, start_max = NULL, end_min = NULL, end_max = NULL, period_type = NULL
+   WHERE NOT (objekt_type = 'estate' AND rolle IN ('ejer','medejer','panthaver','forpagter','lejer'));
+  v_msg := pg_temp.kp_enhed();
+  IF v_msg IS NOT NULL THEN RAISE EXCEPTION 'KORT_PERIODER: (1b) verify-enheden er rød efter oprydning: %', v_msg; END IF;
+  SELECT min(id) INTO v_id FROM public.relation WHERE rolle = 'beboer';
+  UPDATE public.relation SET start_min = '1700-01-01' WHERE id = v_id;
+  v_msg := pg_temp.kp_enhed();
+  IF v_msg IS DISTINCT FROM format('FEJL: kort-spor3-perioder — 1 relationer uden for ejerforhold har start_*/end_*/period_type sat (fx relation %s); felterne er skip_cols på hele relation og ville ikke blive versioneret — afgør designet før en ny rolle får perioder', v_id) THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (1b) en direkte start_min på relation % gav ikke enhedens fejl (fik %)', v_id, v_msg;
+  END IF;
+  UPDATE public.relation SET start_min = NULL WHERE id = v_id;
+END
+$t1b$;
 
 -- ---------- 2. red_relation og red_tilfoej_relation ----------
 DO $t2$
@@ -424,6 +478,30 @@ BEGIN
   END IF;
 END
 $t8$;
+
+-- ---------- 9. En rolle uden adgang til skemaet private kan skrive et ejerforhold (triggeren er DEFINER) ----------
+-- En midlertidig rolle (rulles tilbage) med kun INSERT/SELECT på relation og BYPASSRLS (som service_role); ingen USAGE
+-- på private og ingen EXECUTE på læseren.
+CREATE ROLE kp_uden_private NOLOGIN BYPASSRLS;
+GRANT USAGE ON SCHEMA public TO kp_uden_private;
+GRANT INSERT, SELECT ON public.relation TO kp_uden_private;
+DO $t9$
+DECLARE p bigint; e bigint; r bigint;
+BEGIN
+  IF has_schema_privilege('kp_uden_private', 'private', 'USAGE')
+     OR has_function_privilege('kp_uden_private', 'private.laes_periode(text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'KORT_PERIODER: (9) forudsætning — kp_uden_private har adgang til private';
+  END IF;
+  INSERT INTO public.estate(navn, slags) VALUES ('__kp_gaard_o__', 'gård') RETURNING id INTO e;
+  INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
+  PERFORM set_config('app.change_set_id', '', true);
+  SET LOCAL ROLE kp_uden_private;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw)
+    VALUES ('person',p,'estate',e,'ejer','1712-38') RETURNING id INTO r;
+  RESET ROLE;
+  PERFORM pg_temp.kp_forvent(r, pg_temp.kp_fem('1712-01-01','1712-12-31','1738-01-01','1738-12-31','closed'), '(9) rolle uden private');
+END
+$t9$;
 
 ROLLBACK;
 \echo 'OK test-kort-perioder'
