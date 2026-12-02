@@ -450,3 +450,40 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     await waitFor(() => expect(within(gruppe('Forældre ukendt')).queryByText(PROEVE)).toBeNull());
   });
 });
+
+// #564: en dato, hvis viste værdi er mere end datoen (sted, »Altenhof«), får sit eget datofelt ved redigering, så værdien
+// ikke bliver til datoteksten — heller ikke når kun kilden bindes. Opdigtede data.
+describe('Redaktion — »Ret« på en dato med sted', () => {
+  const ret = FORMULARER[2];
+
+  test('værdi med sted: eget datofelt forudfyldt med datoen; gem sender datoen, ikke værdien, som p_date_raw', async () => {
+    medFoedt(oplysning({ vaerdi: '3 Maj 1801 på Opdigtetgaard', vaerdiTekst: '3 Maj 1801 på Opdigtetgaard', dateRaw: '3 Maj 1801' }));
+    const g = await aabn(ret);
+    expect((within(g).getByLabelText('Dato') as HTMLInputElement).value).toBe('3 Maj 1801');
+    bogensOrd(g);
+    fireEvent.click(within(g).getByText('Gem ændring'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    const call = buildRpcCall(sendt());
+    expect(call?.fn).toBe('red_edit_oplysning');
+    expect(call?.args).toMatchObject({ p_vaerdi: '3 Maj 1801 på Opdigtetgaard', p_date_raw: '3 Maj 1801' });
+  });
+
+  test('kun et stednavn som værdi: datoteksten bevares', async () => {
+    medFoedt(oplysning({ vaerdi: 'Opdigtetgaard', vaerdiTekst: 'Opdigtetgaard', dateRaw: '3 Maj 1801' }));
+    const g = await aabn(ret);
+    bogensOrd(g);
+    fireEvent.click(within(g).getByText('Gem ændring'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(buildRpcCall(sendt())?.args).toMatchObject({ p_vaerdi: 'Opdigtetgaard', p_date_raw: '3 Maj 1801' });
+  });
+
+  test('værdi = dato: intet ekstra datofelt, værdien er datoteksten som før', async () => {
+    const g = await aabn(ret);
+    expect(within(g).queryByLabelText('Dato')).toBeNull();
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '4 Maj 1801' } });
+    bogensOrd(g);
+    fireEvent.click(within(g).getByText('Gem ændring'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(buildRpcCall(sendt())?.args).toMatchObject({ p_vaerdi: '4 Maj 1801', p_date_raw: '4 Maj 1801' });
+  });
+});

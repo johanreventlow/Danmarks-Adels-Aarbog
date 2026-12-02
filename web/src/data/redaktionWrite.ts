@@ -38,8 +38,16 @@ function tekstDatoArgs(c: Change, medGraenser: boolean): Record<string, unknown>
 
 // Dato-argumenter for et rent datofelt (DATE_FELT: fødsel, død, dåb …), hvor værdien selv er datoteksten. Før #564
 // sendtes kun p_date_raw, så 10 redaktør-datoer i prod (målt 1/12) stod uden grænser og faldt ud af »på denne dag«.
+// Ved redigering kan datoen stå i sit eget felt (payload.dateRaw): 166 importerede datopåstande i prod (målt 2/12) har en
+// værdi, der er mere end datoen (»21. nov. 1943 i Tegernsee«, »Altenhof«), og værdien må ikke blive til datoteksten.
+// Et tomt datofelt sender intet, så databasen beholder den gamle dato og dens grænser.
 function datoFeltArgs(c: Change, medGraenser: boolean): Record<string, unknown> {
-  if (!c.felt || !DATE_FELT.has(c.felt) || c.vaerdi == null) return {};
+  if (!c.felt || !DATE_FELT.has(c.felt)) return {};
+  if (typeof c.payload?.dateRaw === 'string') {
+    const raw = c.payload.dateRaw.trim();
+    return raw ? datoGraenseArgs(raw, c.felt, medGraenser) : {};
+  }
+  if (c.vaerdi == null) return {};
   return datoGraenseArgs(c.vaerdi, c.felt, medGraenser);
 }
 
@@ -346,8 +354,10 @@ export function buildRpcCall(c: Change): RpcCall | null {
   if (c.art === 'redigerOplysning') {
     if (aid == null) return null;
     const args: Record<string, unknown> = { p_assertion_id: aid, p_vaerdi: c.vaerdi };
-    if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
-    Object.assign(args, tekstDatoArgs(c, false)); // red_edit_oplysning tager ingen grænser (#564)
+    // red_edit_oplysning tager endnu ingen grænser (DB-delen af #564); datoteksten tages fra det separate datofelt,
+    // når formularen har et (en værdi med sted må ikke blive til datoteksten).
+    Object.assign(args, datoFeltArgs(c, false));
+    Object.assign(args, tekstDatoArgs(c, false));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
     return { fn: 'red_edit_oplysning', args };
