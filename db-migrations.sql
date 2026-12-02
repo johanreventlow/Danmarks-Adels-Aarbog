@@ -46588,7 +46588,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.creation_import_write', ARRAY['tabel','op','klasse'], 'kontrolleret værdi'),
     ('private.creation_import_write', ARRAY['after_sha256'], 'hash'),
     ('private.creation_import_write', ARRAY['pk','kolonner','foer','efter'],
-      'skrivelisten (designvalg 8): nøgler og ændrede værdier for importens rækker, herunder person-id''er, projektioner (staged/levende/privat/koen) og visningscachen; purge af en importperson gør rækkerne stale, og L1b''s fortrydelse stopper med manuel disposition (spec §6.2 pkt. 2)'),
+      'skrivelisten (designvalg 8): primærnøgler (herunder person-id''er), navne på ændrede kolonner og før/efter-værdier kun for skeletprojektioner (slaegt.status); ingen navne eller tekst; purge af en importperson gør rækkerne stale, og L1b''s fortrydelse stopper med manuel disposition (spec §6.2 pkt. 2)'),
     ('private.reimport_case_authorization', ARRAY['id','nonce'], 'egen nøgle'),
     ('private.reimport_case_authorization', ARRAY['phase','operation','status'], 'kontrolleret værdi'),
     ('private.reimport_case_authorization', ARRAY['manifest_sha256','preview_sha256','approval_sha256','decisions_sha256','state_sha256','text_bundle_sha256'], 'hash'),
@@ -54231,7 +54231,11 @@ REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_i
 --               skriver i en batch: en åben batch er ucommittet i runnerens transaktion, og writerne låser den.
 --   egen        INSERT: true. UPDATE og DELETE: true, hvis samme import (ikke kun batch) har en INSERT-række for
 --               (tabel, pk); indekset (import_id, tabel, pk) bærer opslaget.
---   kolonner/foer/efter  kun for UPDATE og kun de kolonner, hvis værdi ændrede sig. En UPDATE uden ændring logges ikke.
+--   kolonner    kun for UPDATE: navnene på de kolonner, hvis værdi ændrede sig. En UPDATE uden ændring logges ikke.
+--   foer/efter  værdierne, men KUN for skeletprojektioner: projektion art egen på en tabel i klassen skelet (i dag
+--               slaegt.status; Ruling 7). Alle andre UPDATEs har foer/efter NULL. Værdierne bruges kun af L1b's
+--               fortrydelse, som sletter importens egne slettes-rækker helt, og fremmede rækker må kun ændre cache, der
+--               regenereres. Derfor rummer listen ingen navne eller tekst (designvalg 8).
 --   klasse      INSERT og DELETE får tabellens klasse, en fanget UPDATE får projektion (designvalg 3);
 --               red_begin_import_batch logger autorisationens forbrug og batchrækken eksplicit som audit.
 --   pk          primærnøglens kolonner (pg_index.indisprimary) som jsonb, bygget af creation_import_pk ét sted, så
@@ -54294,12 +54298,12 @@ END $$;
 -- Fangst-triggeren. Uden indstilling: RETURN straks, uden katalogopslag (den affyres ved hver skrivning i prod). Med
 -- indstilling valideres i rækkefølge (designvalg 1): batchen findes, er open og koblet til en import
 -- (IMPORT_BATCH_UGYLDIG); tabellen har en klasse (IMPORT_TABEL_UKLASSIFICERET); klassen er ikke aldrig
--- (IMPORT_TABEL_FORBUDT). Tabelnavnet står i fejlens DETAIL. En UPDATE logges med de kolonner, der ændrede sig,
--- og pk for den nye række.
+-- (IMPORT_TABEL_FORBUDT). Tabelnavnet står i fejlens DETAIL. En UPDATE logges med navnene på de kolonner, der
+-- ændrede sig, og pk for den nye række; før/efter-værdier kun for skeletprojektioner (Ruling 7).
 CREATE OR REPLACE FUNCTION private.creation_import_capture()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 DECLARE v_guc text:=current_setting('app.creation_import_batch',true); v_batch uuid; v_tabel text; v_klasse text;
-  v_old jsonb; v_new jsonb; v_pk jsonb; v_kolonner text[]; v_foer jsonb; v_efter jsonb;
+  v_old jsonb; v_new jsonb; v_pk jsonb; v_kolonner text[]; v_foer jsonb; v_efter jsonb; v_vaerdier text[];
 BEGIN
   IF v_guc IS NULL OR v_guc='' THEN RETURN NULL; END IF;
   IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
@@ -54320,7 +54324,13 @@ BEGIN
     v_old:=to_jsonb(OLD);
   ELSE
     v_old:=to_jsonb(OLD); v_new:=to_jsonb(NEW);
-    SELECT array_agg(n.key ORDER BY n.key COLLATE "C"), jsonb_object_agg(n.key,v_old->n.key), jsonb_object_agg(n.key,n.value)
+    IF v_klasse='skelet' THEN
+      SELECT array_agg(p.kolonne) INTO v_vaerdier FROM private.creation_import_projektion() p
+       WHERE p.tabel=v_tabel AND p.art='egen';
+    END IF;
+    SELECT array_agg(n.key ORDER BY n.key COLLATE "C"),
+           jsonb_object_agg(n.key,v_old->n.key) FILTER (WHERE n.key=ANY(v_vaerdier)),
+           jsonb_object_agg(n.key,n.value) FILTER (WHERE n.key=ANY(v_vaerdier))
       INTO v_kolonner, v_foer, v_efter
       FROM jsonb_each(v_new) n WHERE n.value IS DISTINCT FROM v_old->n.key;
     IF v_kolonner IS NULL THEN RETURN NULL; END IF;
@@ -54335,8 +54345,11 @@ END $$;
 -- Efterbilledets sha (Ruling 1; Task 4's finalize trin 5 bruger samme funktion):
 -- reimport_canonical_json_sha256(to_jsonb(aktuel række) - tabellens projektion art cache). NULL, hvis rækken ikke
 -- findes længere. Rækken findes med dynamisk SQL over primærnøglen, hver kolonne castet til sin type.
+-- Tidszonen er låst til UTC (Ruling 8): to_jsonb(timestamptz) skriver sessionens offset, så den samme række ellers
+-- ville give forskellig sha i to sessioner. Alt, der genberegner formlen (Task 4's finalize, Task 8's sammenligning,
+-- L1b's låsekontrol), SKAL kalde denne hjælper og ikke skrive udtrykket selv.
 CREATE OR REPLACE FUNCTION private.creation_import_after_sha(p_tabel text, p_pk jsonb)
-RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET timezone='UTC' AS $$
 DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
   v_where text; v_row jsonb; v_cache text[];
 BEGIN
@@ -54374,8 +54387,7 @@ CREATE OR REPLACE FUNCTION public.red_begin_import_batch(p_import_id uuid, p_aut
   p_manifest_sha256 text, p_preview_sha256 text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_import private.creation_import%ROWTYPE; v_foer jsonb; v_efter jsonb; v_auth_source bigint;
-  v_auth_profil text; v_auth_sha text; v_batch uuid; v_status text; v_pk jsonb; v_kolonner text[]; v_kfoer jsonb;
-  v_kefter jsonb;
+  v_auth_profil text; v_auth_sha text; v_batch uuid; v_status text; v_pk jsonb; v_kolonner text[];
 BEGIN
   PERFORM private.require_reimport_writer_editor();
   IF coalesce(current_setting('app.creation_import_batch',true),'')<>'' THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
@@ -54391,15 +54403,15 @@ BEGIN
   END IF;
   v_batch:=public.red_begin_reimport(p_authorization_id,p_manifest_sha256,p_preview_sha256);
   SELECT to_jsonb(a) INTO v_efter FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
-  SELECT array_agg(n.key ORDER BY n.key COLLATE "C"), jsonb_object_agg(n.key,v_foer->n.key), jsonb_object_agg(n.key,n.value)
-    INTO v_kolonner, v_kfoer, v_kefter
+  -- Kun kolonnenavnene; reimport_authorization er audit, ikke skelet, så ingen værdier (Ruling 7).
+  SELECT array_agg(n.key ORDER BY n.key COLLATE "C") INTO v_kolonner
     FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
   v_pk:=private.creation_import_pk('private.reimport_authorization',v_efter);
   SELECT status INTO v_status FROM private.reimport_batch WHERE id=v_batch;
   IF v_status='open' THEN
     INSERT INTO private.creation_import_batch(batch_id,import_id) VALUES(v_batch,p_import_id);
     PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
-      v_kolonner,v_kfoer,v_kefter);
+      v_kolonner,NULL,NULL);
     PERFORM private.creation_import_log(v_batch,'private.reimport_batch',
       private.creation_import_pk('private.reimport_batch',(SELECT to_jsonb(b) FROM private.reimport_batch b WHERE b.id=v_batch)),
       'INSERT','audit',NULL,NULL,NULL);
@@ -54409,7 +54421,7 @@ BEGIN
       RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
     END IF;
     PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
-      v_kolonner,v_kfoer,v_kefter);
+      v_kolonner,NULL,NULL);
     UPDATE private.creation_import_write
        SET element_id='replay',
            after_sha256=private.creation_import_after_sha('private.reimport_authorization',v_pk)

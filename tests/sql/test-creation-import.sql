@@ -774,10 +774,10 @@ BEGIN
   SELECT * INTO r1 FROM private.creation_import_write WHERE batch_id=v_batch AND seq=1;
   SELECT * INTO r2 FROM private.creation_import_write WHERE batch_id=v_batch AND seq=2;
   PERFORM pg_temp.forvent('begin_kobling (autorisation)',
-    concat_ws('|',r1.tabel,r1.op,r1.klasse,r1.egen::text,r1.pk::text,r1.kolonner::text,r1.foer->>'status',r1.efter->>'status',
-              r1.import_id::text,coalesce(r1.element_id,'∅'),coalesce(r1.after_sha256,'∅')),
+    concat_ws('|',r1.tabel,r1.op,r1.klasse,r1.egen::text,r1.pk::text,r1.kolonner::text,coalesce(r1.foer::text,'∅'),
+              coalesce(r1.efter::text,'∅'),r1.import_id::text,coalesce(r1.element_id,'∅'),coalesce(r1.after_sha256,'∅')),
     concat_ws('|','private.reimport_authorization','UPDATE','audit','false',jsonb_build_object('id',v_auth)::text,
-              '{consumed_at,status}','issued','consumed',current_setting('l0.imp1'),'∅','∅'));
+              '{consumed_at,status}','∅','∅',current_setting('l0.imp1'),'∅','∅'));
   PERFORM pg_temp.forvent('begin_kobling (batchrække)',
     concat_ws('|',r2.tabel,r2.op,r2.klasse,r2.egen::text,r2.pk::text,coalesce(r2.kolonner::text,'∅'),coalesce(r2.foer::text,'∅'),
               coalesce(r2.efter::text,'∅'),coalesce(r2.element_id,'∅')),
@@ -840,16 +840,18 @@ BEGIN
 END $t$;
 \echo OK sammensat_pk
 
--- update_egen: UPDATE af person.staged på en egen række giver projektion med kun den ændrede kolonne og dens før/efter.
+-- update_egen: UPDATE af person.staged på en egen række giver projektion med kun den ændrede kolonnes navn; person er
+-- slettes, ikke skelet, så foer/efter er NULL (Ruling 7: ingen værdier uden for skeletprojektionerne).
 DO $t$
 DECLARE v_batch uuid:=current_setting('l0.batch1')::uuid; v_p bigint:=current_setting('l0.egen')::bigint;
 BEGIN
   UPDATE public.person SET staged=true WHERE id=v_p;
   PERFORM pg_temp.forvent('update_egen',
-    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,kolonner::text,foer::text,efter::text),', ')
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,kolonner::text,coalesce(foer::text,'∅'),
+                                 coalesce(efter::text,'∅')),', ')
        FROM private.creation_import_write WHERE batch_id=v_batch AND tabel='person' AND op='UPDATE'
         AND pk=jsonb_build_object('id',v_p)),
-    'UPDATE|projektion|true|{staged}|{"staged": false}|{"staged": true}');
+    'UPDATE|projektion|true|{staged}|∅|∅');
 END $t$;
 \echo OK update_egen
 
@@ -870,11 +872,31 @@ DECLARE v_batch uuid:=current_setting('l0.batch1')::uuid; v_p bigint:=current_se
 BEGIN
   UPDATE public.person SET koen='kvinde' WHERE id=v_p;
   PERFORM pg_temp.forvent('update_fremmed',
-    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,kolonner::text,foer::text,efter::text),', ')
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,kolonner::text,coalesce(foer::text,'∅'),
+                                 coalesce(efter::text,'∅')),', ')
        FROM private.creation_import_write WHERE batch_id=v_batch AND tabel='person' AND pk=jsonb_build_object('id',v_p)),
-    'UPDATE|projektion|false|{koen}|{"koen": null}|{"koen": "kvinde"}');
+    'UPDATE|projektion|false|{koen}|∅|∅');
 END $t$;
 \echo OK update_fremmed
+
+-- update_skelet_vaerdier: på en skelet-tabel gemmes før/efter for projektion art egen (slaegt.status), og kun for den;
+-- en samtidig ændring af navn står i kolonner, men dens værdi gemmes ikke (ingen navne på listen).
+DO $t$
+DECLARE v_batch uuid:=current_setting('l0.batch1')::uuid; v_s bigint;
+BEGIN
+  INSERT INTO public.slaegt(navn,sorteringsnavn,slug) VALUES('Testslaegt F','testslaegt f','testslaegt-f')
+    RETURNING id INTO v_s;
+  UPDATE public.slaegt SET status='inactive', navn='Testslaegt F anden' WHERE id=v_s;
+  UPDATE public.slaegt SET navn='Testslaegt F tredje' WHERE id=v_s;
+  PERFORM pg_temp.forvent('update_skelet_vaerdier',
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,coalesce(kolonner::text,'∅'),coalesce(foer::text,'∅'),
+                                 coalesce(efter::text,'∅')),', ' ORDER BY seq)
+       FROM private.creation_import_write WHERE batch_id=v_batch AND tabel='slaegt' AND pk=jsonb_build_object('id',v_s)),
+    'INSERT|skelet|true|∅|∅|∅, '
+    'UPDATE|projektion|true|{navn,status}|{"status": "active"}|{"status": "inactive"}, '
+    'UPDATE|projektion|true|{navn}|∅|∅');
+END $t$;
+\echo OK update_skelet_vaerdier
 
 -- seq_flere_raekker: én INSERT med 50 rækker giver 50 rækker med fortløbende seq; hele batchens seq er 1..n.
 DO $t$
@@ -949,9 +971,21 @@ BEGIN
     private.creation_import_after_sha('family_member',jsonb_build_object('family_id',v_fam,'person_id',v_p,'rolle','barn')),
     (SELECT private.reimport_canonical_json_sha256(to_jsonb(m)) FROM public.family_member m
       WHERE m.family_id=v_fam AND m.person_id=v_p AND m.rolle='barn'));
+  -- private-tabel med timestamptz-kolonner; den manuelle genberegning i UTC (hjælperen er låst til UTC, Ruling 8).
+  PERFORM set_config('timezone','UTC',true);
   PERFORM pg_temp.forvent('after_sha (private-tabel)',
     private.creation_import_after_sha('private.reimport_authorization',jsonb_build_object('id',v_auth)),
     (SELECT private.reimport_canonical_json_sha256(to_jsonb(a)) FROM private.reimport_authorization a WHERE a.id=v_auth));
+  -- after_sha_utc: samme sha under Europe/Copenhagen og UTC, selv om den rå formel afhænger af sessionens tidszone.
+  v_sha:=private.creation_import_after_sha('private.reimport_authorization',jsonb_build_object('id',v_auth));
+  PERFORM set_config('timezone','Europe/Copenhagen',true);
+  PERFORM pg_temp.forvent('after_sha_utc (samme sha i Europe/Copenhagen)',
+    private.creation_import_after_sha('private.reimport_authorization',jsonb_build_object('id',v_auth)),v_sha);
+  PERFORM pg_temp.forvent('after_sha_utc (rå formel afhænger af tidszonen)',
+    ((SELECT private.reimport_canonical_json_sha256(to_jsonb(a)) FROM private.reimport_authorization a
+       WHERE a.id=v_auth) IS DISTINCT FROM v_sha)::text,'true');
+  PERFORM pg_temp.forvent('after_sha_utc (sessionens tidszone urørt)',current_setting('timezone'),'Europe/Copenhagen');
+  PERFORM set_config('timezone','UTC',true);
   PERFORM pg_temp.forvent('after_sha (mangler)',
     coalesce(private.creation_import_after_sha('person',jsonb_build_object('id',-1)),'∅'),'∅');
   PERFORM pg_temp.forvent('after_sha (sammensat nøgle mangler)',
@@ -959,6 +993,7 @@ BEGIN
       jsonb_build_object('family_id',v_fam,'person_id',v_p,'rolle','partner')),'∅'),'∅');
 END $t$;
 \echo OK after_sha
+\echo OK after_sha_utc
 
 -- forfalsket_indstilling: indstillingen peger på noget, der ikke er en åben, koblet batch → IMPORT_BATCH_UGYLDIG.
 -- (Den koblede batch finaliseres her med den eksisterende red_finalize_reimport efter nulstilling, ikke med Task 4.)
@@ -1033,10 +1068,14 @@ BEGIN
     (SELECT count(*) FROM private.creation_import_write)::text,(v_alle+1)::text);
   SELECT * INTO r FROM private.creation_import_write WHERE batch_id=v_b1 AND seq=v_for+1;
   PERFORM pg_temp.forvent('replay_gren (rækken)',
-    concat_ws('|',r.tabel,r.op,r.klasse,r.egen::text,r.pk::text,r.element_id,r.kolonner::text,r.efter->>'status'),
+    concat_ws('|',r.tabel,r.op,r.klasse,r.egen::text,r.pk::text,r.element_id,r.kolonner::text,coalesce(r.foer::text,'∅'),
+              coalesce(r.efter::text,'∅')),
     concat_ws('|','private.reimport_authorization','UPDATE','audit','false',jsonb_build_object('id',v_auth)::text,'replay',
-              '{consumed_at,status}','consumed'));
+              '{consumed_at,status}','∅','∅'));
   PERFORM pg_temp.forvent('replay_gren (after_sha256)',r.after_sha256,
+    private.creation_import_after_sha('private.reimport_authorization',jsonb_build_object('id',v_auth)));
+  PERFORM set_config('timezone','UTC',true);
+  PERFORM pg_temp.forvent('replay_gren (after_sha256 = formlen i UTC)',r.after_sha256,
     (SELECT private.reimport_canonical_json_sha256(to_jsonb(a)) FROM private.reimport_authorization a WHERE a.id=v_auth));
   PERFORM pg_temp.forvent('replay_gren (autorisation forbrugt)',
     (SELECT status FROM private.reimport_authorization WHERE id=v_auth),'consumed');
