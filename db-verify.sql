@@ -3097,6 +3097,7 @@ DECLARE
     'public.red_corroborate_family_identities(uuid,text)'::regprocedure,
     'public.red_create_import(text,bigint,jsonb)'::regprocedure,
     'public.red_begin_import_batch(uuid,uuid,text,text)'::regprocedure,
+    'public.red_finalize_import_batch(uuid)'::regprocedure,
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,

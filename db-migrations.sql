@@ -18840,6 +18840,7 @@ DECLARE
     to_regprocedure('public.red_corroborate_family_identities(uuid,text)'),
     to_regprocedure('public.red_create_import(text,bigint,jsonb)'),  -- 7b L0; oprettes i blokken creation-import-l0 sidst i filen
     to_regprocedure('public.red_begin_import_batch(uuid,uuid,text,text)'),  -- 7b L0; oprettes i blokken creation-import-l0 sidst i filen
+    to_regprocedure('public.red_finalize_import_batch(uuid)'),  -- 7b L0; oprettes i blokken creation-import-l0 sidst i filen
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     to_regprocedure('public.red_decide_relation_interpretations(bigint,text)'),
     to_regprocedure('public.red_preview_relation_decisions(bigint)'),
@@ -54224,8 +54225,8 @@ REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_i
 -- Skrivelisten (spec §6.2 regel 2; planens designvalg 1 og 3): hver række, en writer indsætter, opdaterer eller sletter
 -- under en importbatch, logges med sin klasse. Fangsten er én trigger, trg_creation_import, på hver tabel i
 -- creation_import_tabelklasse() (ikke et kald i hver writer, så en ny writer ikke kan glemme det). Uden indstillingen
--- app.creation_import_batch gør triggeren intet (dagens adfærd). Indstillingen sættes kun af red_begin_import_batch
--- og er transaktionslokal.
+-- app.creation_import_batch gør triggeren intet (dagens adfærd). Indstillingen sættes kun af red_begin_import_batch,
+-- nulstilles af red_finalize_import_batch og er transaktionslokal.
 --   seq         stigende heltal pr. batch: creation_import_log tager max(seq)+1 for batchen. Det unikke indeks
 --               (batch_id, seq) gør opslaget billigt og en fejl i mekanismen til en hård fejl. Kun én transaktion
 --               skriver i en batch: en åben batch er ucommittet i runnerens transaktion, og writerne låser den.
@@ -54295,7 +54296,8 @@ BEGIN
           p_klasse,v_egen,p_kolonner,p_foer,p_efter);
 END $$;
 
--- Fangst-triggeren. Uden indstilling: RETURN straks, uden katalogopslag (den affyres ved hver skrivning i prod). Med
+-- Fangst-triggeren. Uden indstilling affyres den slet ikke (triggerens WHEN-betingelse, Ruling 10); skulle den alligevel
+-- affyres, returnerer den straks uden katalogopslag. Med
 -- indstilling valideres i rækkefølge (designvalg 1): batchen findes, er open og koblet til en import
 -- (IMPORT_BATCH_UGYLDIG); tabellen har en klasse (IMPORT_TABEL_UKLASSIFICERET); klassen er ikke aldrig
 -- (IMPORT_TABEL_FORBUDT). Tabelnavnet står i fejlens DETAIL. En UPDATE logges med navnene på de kolonner, der
@@ -54373,7 +54375,7 @@ REVOKE ALL ON FUNCTION private.creation_import_pk(text,jsonb),
 -- Begynder en batch under en import. Rækkefølgen er entydig: grundlagskontrol under lås på importrækken → præcis ét
 -- red_begin_reimport → kobling og audit (ny batch) eller replay-audit (finaliseret batch).
 --   * Indstillingen må ikke allerede pege på en batch (IMPORT_BATCH_UGYLDIG): ellers ville red_begin_reimport's egne
---     skrivninger fanges under den gamle batch.
+--     skrivninger fanges under den gamle batch. app.creation_import_element nulstilles, før audit-rækkerne logges.
 --   * Under FOR UPDATE på importen: ukendt import → IMPORT_BATCH_GRUNDLAG_UGYLDIG; status skrevet eller senere →
 --     IMPORT_STATUS_UGYLDIG; autorisationens kilde skal være importens, og (profile_id, profile_sha256) skal stå i
 --     importens profiles (IMPORT_BATCH_GRUNDLAG_UGYLDIG). En ukendt autorisation → REIMPORT_WRITER_AUTHORIZATION_INVALID.
@@ -54408,6 +54410,8 @@ BEGIN
     FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
   v_pk:=private.creation_import_pk('private.reimport_authorization',v_efter);
   SELECT status INTO v_status FROM private.reimport_batch WHERE id=v_batch;
+  -- Et forældet elementmærke fra før begin må ikke mærke begins audit-rækker (Ruling 11).
+  PERFORM set_config('app.creation_import_element','',true);
   IF v_status='open' THEN
     INSERT INTO private.creation_import_batch(batch_id,import_id) VALUES(v_batch,p_import_id);
     PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
@@ -54434,10 +54438,137 @@ END $$;
 REVOKE ALL ON FUNCTION public.red_begin_import_batch(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_begin_import_batch(uuid,uuid,text,text) TO authenticated;
 
+-- ---------- L0 Task 4: finalize med kontrol (regel 1) og indholds-sha ----------
+-- Afledt tabel (Ruling 12): en tabel med mindst én kolonne uden for primærnøglen, hvor hver sådan kolonne er
+-- projektion art cache for tabellen. Rækkerne er da en ren projektion af andre rækker (invariant 4), og en trigger må
+-- slette en fremmed række i dem (regen_person_visning sletter fra slaegtsnavn_karantaene, også for fremmede personer).
+-- Betingelsen er generisk og læser pg_catalog og projektion(); intet tabelnavn står her. Mindst én kolonne kræves, så en
+-- tabel med kun primærnøgle ikke bliver afledt af tomhed. En ukendt tabel er ikke afledt.
+CREATE OR REPLACE FUNCTION private.creation_import_afledt_tabel(p_tabel text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  WITH rel AS (
+    SELECT to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END)::oid AS oid
+  ), kol AS (
+    SELECT a.attname::text AS kolonne
+      FROM rel JOIN pg_catalog.pg_attribute a ON a.attrelid=rel.oid
+     WHERE a.attnum>0 AND NOT a.attisdropped
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+                        WHERE i.indrelid=rel.oid AND i.indisprimary AND a.attnum=ANY(i.indkey))
+  )
+  SELECT EXISTS (SELECT 1 FROM kol)
+     AND NOT EXISTS (SELECT 1 FROM kol
+                      WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_projektion() p
+                                         WHERE p.tabel=p_tabel AND p.kolonne=kol.kolonne AND p.art='cache'))
+$$;
+
+-- Regel 1 (spec §6.2): en import ændrer kun sine egne rækker, og en fremmed række må kun ændre cache. Kontrollen læser
+-- batchens listerækker (kun kolonnenavne, aldrig værdier) og rejser for den første i seq-orden, der bryder en regel;
+-- tabel, pk og kolonner står i DETAIL, så SQLERRM er koden alene.
+--   IMPORT_KONTROL_FREMMED_RAEKKE    UPDATE med egen=false og kolonner uden for projektion art cache for tabellen;
+--   IMPORT_KONTROL_UOPLISTET_FELT    UPDATE med egen=true og kolonner uden for projektion (egen eller cache);
+--   IMPORT_KONTROL_FREMMED_SLETNING  DELETE med egen=false, undtagen i en afledt tabel (creation_import_afledt_tabel).
+-- Reglerne gælder ikke for tabeller i klassen audit (autorisationen, batchen, historikken). Klassen tages fra
+-- tabelklasse(), ikke fra rækkens klasse: en fanget UPDATE er altid projektion (designvalg 3), også på en audit-tabel.
+CREATE OR REPLACE FUNCTION private.creation_import_kontroller(p_batch_id uuid)
+RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE r record;
+BEGIN
+  WITH tab AS (
+    SELECT t.tabel, k.klasse,
+           (SELECT coalesce(array_agg(p.kolonne) FILTER (WHERE p.art='cache'),'{}') FROM private.creation_import_projektion() p
+             WHERE p.tabel=t.tabel) AS cache,
+           (SELECT coalesce(array_agg(p.kolonne),'{}') FROM private.creation_import_projektion() p
+             WHERE p.tabel=t.tabel) AS projektion,
+           private.creation_import_afledt_tabel(t.tabel) AS afledt
+      FROM (SELECT DISTINCT w.tabel FROM private.creation_import_write w WHERE w.batch_id=p_batch_id) t
+      LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=t.tabel
+  ), brud AS (
+    SELECT w.seq, w.tabel, w.pk, w.kolonner,
+           CASE WHEN w.op='UPDATE' AND NOT w.egen AND NOT coalesce(w.kolonner<@tab.cache,false)
+                  THEN 'IMPORT_KONTROL_FREMMED_RAEKKE'
+                WHEN w.op='UPDATE' AND w.egen AND NOT coalesce(w.kolonner<@tab.projektion,false)
+                  THEN 'IMPORT_KONTROL_UOPLISTET_FELT'
+                WHEN w.op='DELETE' AND NOT w.egen AND NOT tab.afledt
+                  THEN 'IMPORT_KONTROL_FREMMED_SLETNING' END AS kode
+      FROM private.creation_import_write w JOIN tab ON tab.tabel=w.tabel
+     WHERE w.batch_id=p_batch_id AND tab.klasse IS DISTINCT FROM 'audit'
+  )
+  SELECT * INTO r FROM brud WHERE kode IS NOT NULL ORDER BY seq LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '%', r.kode
+      USING DETAIL=format('tabel=%s pk=%s kolonner=%s seq=%s',r.tabel,r.pk,coalesce(r.kolonner::text,'∅'),r.seq);
+  END IF;
+END $$;
+
+-- Afslutter en batch under en import. Kræver redaktør og en række i creation_import_batch (ellers
+-- IMPORT_BATCH_UGYLDIG). Indstillingen skal være tom eller pege på netop denne batch (IMPORT_BATCH_UGYLDIG): ellers
+-- ville nulstillingen i trin 2 tavst stoppe fangsten for en anden åben batch. Importrækken låses FOR UPDATE før batchen
+-- (samme låseorden som red_begin_import_batch), og batchen skal være åben og redaktørens (require_reimport_open_batch).
+-- Derefter, i denne rækkefølge:
+--   1. creation_import_kontroller, mens batchen stadig er open.
+--   2. app.creation_import_batch og app.creation_import_element nulstilles (transaktionslokalt). Triggerens
+--      WHEN-betingelse lægger derefter ingen hændelse i kø, og funktionen ville også selv returnere straks.
+--   3. red_finalize_reimport sætter batchen til finalized; den UPDATE fanges ikke (ellers ville triggeren se en batch,
+--      der ikke længere er open, og rejse IMPORT_BATCH_UGYLDIG).
+--   4. Batchrækkens UPDATE logges eksplicit som audit med creation_import_log (som begin gør), med kolonnenavnene og
+--      uden værdier (Ruling 7) og uden element.
+--   5. Til sidst, når batchrækkens UPDATE er logget: after_sha256 på den seneste logrække (højeste seq) pr. (tabel, pk)
+--      i batchen, med creation_import_after_sha (NULL for en nøgle, hvis række er væk). Tidligere logrækker for samme
+--      nøgle forbliver NULL; efterbilledet hører til nøglen, ikke til hver mellemtilstand.
+--   6. Importens status forberedt → delvist skrevet. Importrækken er en kontroltabel og fanges ikke.
+-- Returværdien er red_finalize_reimport's resultat plus "skriveliste": {"<tabel>": {"<klasse>": n}} for batchen.
+CREATE OR REPLACE FUNCTION public.red_finalize_import_batch(p_batch_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import uuid; v_guc text; v_foer jsonb; v_efter jsonb; v_kolonner text[]; v_res jsonb; v_liste jsonb;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  SELECT import_id INTO v_import FROM private.creation_import_batch WHERE batch_id=p_batch_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  v_guc:=coalesce(current_setting('app.creation_import_batch',true),'');
+  IF v_guc<>'' AND v_guc<>p_batch_id::text THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  PERFORM 1 FROM private.creation_import WHERE id=v_import FOR UPDATE;
+  PERFORM private.require_reimport_open_batch(p_batch_id);
+  -- 1. Regel 1, mens batchen er åben.
+  PERFORM private.creation_import_kontroller(p_batch_id);
+  -- 2. Nulstil indstillingerne.
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+  -- 3. Den eksisterende ramme finaliserer batchen.
+  SELECT to_jsonb(b) INTO v_foer FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  v_res:=public.red_finalize_reimport(p_batch_id);
+  SELECT to_jsonb(b) INTO v_efter FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  -- 4. Batchrækkens UPDATE som audit (kun kolonnenavnene).
+  SELECT array_agg(n.key ORDER BY n.key COLLATE "C") INTO v_kolonner
+    FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
+  PERFORM private.creation_import_log(p_batch_id,'private.reimport_batch',
+    private.creation_import_pk('private.reimport_batch',v_efter),'UPDATE','audit',v_kolonner,NULL,NULL);
+  -- 5. Indholds-sha på den seneste logrække pr. nøgle.
+  UPDATE private.creation_import_write w
+     SET after_sha256=private.creation_import_after_sha(w.tabel,w.pk)
+   WHERE w.id IN (SELECT DISTINCT ON (x.tabel,x.pk) x.id FROM private.creation_import_write x
+                   WHERE x.batch_id=p_batch_id ORDER BY x.tabel,x.pk,x.seq DESC);
+  -- 6. Importens status.
+  UPDATE private.creation_import SET status='delvist skrevet', updated_at=clock_timestamp()
+   WHERE id=v_import AND status='forberedt';
+  SELECT coalesce(jsonb_object_agg(t.tabel,t.klasser),'{}'::jsonb) INTO v_liste
+    FROM (SELECT x.tabel, jsonb_object_agg(x.klasse,x.n) AS klasser
+            FROM (SELECT w.tabel, w.klasse, count(*) AS n FROM private.creation_import_write w
+                   WHERE w.batch_id=p_batch_id GROUP BY w.tabel, w.klasse) x
+           GROUP BY x.tabel) t;
+  RETURN v_res||jsonb_build_object('skriveliste',v_liste);
+END $$;
+REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.red_finalize_import_batch(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_finalize_import_batch(uuid) TO authenticated;
+
 -- Triggeren sættes på hver tabel i kataloget. Loopet står sidst, efter alle tabeller i begge katalogrækkefølger, og
 -- opretter KUN en manglende trigger; det dropper aldrig (log_change's DROP TRIGGER IF EXISTS tager ACCESS EXCLUSIVE og
 -- blokerer læserne på det levende site). CREATE TRIGGER tager SHARE ROW EXCLUSIVE: kortvarigt mod skrivere, ikke
 -- læsere. En ændret triggerdefinition kræver en egen beslutning om låsning, ikke en stille DROP her.
+-- WHEN-betingelsen (Ruling 10) evalueres, når rækken skrives: uden app.creation_import_batch lægges ingen
+-- AFTER-hændelse i kø, så almindelige skrivninger i prod ikke betaler for triggeren. Funktionens tidlige RETURN er et
+-- ekstra værn.
 DO $creation_import_trigger$
 DECLARE r record;
 BEGIN
@@ -54445,8 +54576,9 @@ BEGIN
              FROM private.creation_import_tabelklasse() k ORDER BY k.tabel LOOP
     IF r.rel IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
                                           WHERE t.tgrelid=r.rel AND t.tgname='trg_creation_import') THEN
-      EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s '
-                     'FOR EACH ROW EXECUTE FUNCTION private.creation_import_capture()', r.rel);
+      EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_capture()', r.rel);
     END IF;
   END LOOP;
 END $creation_import_trigger$;

@@ -729,6 +729,7 @@ BEGIN
     'public.red_corroborate_family_identities(uuid,text)',
     'public.red_create_import(text,bigint,jsonb)',
     'public.red_begin_import_batch(uuid,uuid,text,text)',
+    'public.red_finalize_import_batch(uuid)',
     'public.red_decide_interpretation(uuid,integer,text,jsonb)',
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',
@@ -1419,6 +1420,13 @@ BEGIN
     REVOKE ALL ON FUNCTION private.creation_import_pk(text,jsonb),
       private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb), private.creation_import_capture(),
       private.creation_import_after_sha(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 4: kontrollen og den afledte-tabel-test er lukkede for alle klientroller (red_finalize_import_batch står på
+  -- red_*-listen ovenfor).
+  IF to_regprocedure('private.creation_import_afledt_tabel(text)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_kontroller(uuid)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid)
+      FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;

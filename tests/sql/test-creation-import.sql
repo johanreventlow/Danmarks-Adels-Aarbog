@@ -2,8 +2,9 @@
 -- Kør én gruppe ad gangen på en frisk base (bootstrap + schema.sql + db-rls.sql, samt reimport-writer-v2-bootstrap.sql,
 -- fordi red_begin_reimport kræver kontrakt v2):
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
--- Grupper: enhed (Task 1), katalog (Task 2), fangst (Task 3). Senere tasks tilføjer finalize og syntetisk. Gruppen
--- katalog kræver ikke kontrakt v2 og kan køres på enhver frisk eller migreret base; enhed og fangst kræver v2.
+-- Grupper: enhed (Task 1), katalog (Task 2), fangst (Task 3), finalize (Task 4). Senere tasks tilføjer syntetisk.
+-- Gruppen katalog kræver ikke kontrakt v2 og kan køres på enhver frisk eller migreret base; enhed, fangst og finalize
+-- kræver v2.
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base.
 \set ON_ERROR_STOP on
@@ -13,8 +14,9 @@
   \echo 'CREATION_IMPORT_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('enhed','katalog','fangst') AS gruppe_kendt,
-       :'gruppe'='enhed' AS g_enhed, :'gruppe'='katalog' AS g_katalog, :'gruppe'='fangst' AS g_fangst \gset
+SELECT :'gruppe' IN ('enhed','katalog','fangst','finalize') AS gruppe_kendt,
+       :'gruppe'='enhed' AS g_enhed, :'gruppe'='katalog' AS g_katalog, :'gruppe'='fangst' AS g_fangst,
+       :'gruppe'='finalize' AS g_finalize \gset
 \if :gruppe_kendt
 \else
   \echo 'CREATION_IMPORT_TEST_FEJL: ukendt gruppe'
@@ -533,9 +535,9 @@ END $t$;
 -- private.creation_import_after_sha og public.red_begin_import_batch. Kræver kontrakt v2 (red_begin_reimport).
 -- Alt sker i én transaktion, der rulles tilbage. Testene kører som ejer med redaktørens uid (som writerne gør, når
 -- de affyres af ejerens SECURITY DEFINER-funktioner); indstillingen nulstilles eksplicit, hvor en test ikke må arve
--- den forriges batch. En finaliseret batch laves her med den eksisterende red_finalize_reimport efter nulstilling
--- (Task 4's red_finalize_import_batch findes ikke endnu); testene replay_kun_audit og den koblede variant af
--- forfalsket_indstilling med Task 4's finalize hører til gruppe finalize.
+-- den forriges batch. En finaliseret batch laves her med den eksisterende red_finalize_reimport efter nulstilling, så
+-- gruppen tester fangsten uafhængigt af Task 4; testene replay_kun_audit og den koblede variant af
+-- forfalsket_indstilling med Task 4's red_finalize_import_batch står i gruppe finalize.
 -- =====================================================================================================================
 \if :g_fangst
 BEGIN;
@@ -627,6 +629,8 @@ SELECT set_config('l0.imp3',public.red_create_import('testslaegt-f-3',-990011,pg
 
 -- trigger_paa_alle: hver tabel i tabelklasse() har præcis én trigger trg_creation_import (AFTER INSERT OR UPDATE OR
 -- DELETE, FOR EACH ROW, private.creation_import_capture()); kontroltabellerne har ingen, og der er ingen andre.
+-- trigger_when (Ruling 10): hver af dem har WHEN-betingelsen på indstillingen, så en skrivning uden import ikke lægger
+-- en AFTER-hændelse i kø.
 DO $t$
 DECLARE v text;
 BEGIN
@@ -637,9 +641,18 @@ BEGIN
                           AND g.tgname='trg_creation_import'
                           AND g.tgfoid='private.creation_import_capture()'::regprocedure
                           AND g.tgenabled='O'
-                          AND pg_get_triggerdef(g.oid) LIKE '%AFTER INSERT OR DELETE OR UPDATE ON % FOR EACH ROW EXECUTE FUNCTION private.creation_import_capture()') t ON true
+                          AND pg_get_triggerdef(g.oid) LIKE '%AFTER INSERT OR DELETE OR UPDATE ON % FOR EACH ROW WHEN % EXECUTE FUNCTION private.creation_import_capture()') t ON true
    WHERE coalesce(t.antal,0)<>1;
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED trigger_paa_alle: %', v; END IF;
+  SELECT string_agg(k.tabel,', ' ORDER BY k.tabel) INTO v
+    FROM private.creation_import_tabelklasse() k
+    JOIN pg_catalog.pg_trigger g
+      ON g.tgrelid=to_regclass(CASE WHEN k.tabel LIKE 'private.%' THEN k.tabel ELSE 'public.'||k.tabel END)
+     AND g.tgname='trg_creation_import'
+   WHERE g.tgqual IS NULL
+      OR pg_get_triggerdef(g.oid) NOT LIKE
+         '% WHEN ((COALESCE(current_setting(''app.creation\_import\_batch''::text, true), ''''::text) <> ''''::text)) EXECUTE %';
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED trigger_when: %', v; END IF;
   PERFORM pg_temp.forvent('trigger_paa_alle (ingen ekstra)',
     (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname='trg_creation_import')::text,
     (SELECT count(*) FROM private.creation_import_tabelklasse())::text);
@@ -650,6 +663,7 @@ BEGIN
                         'private.creation_import_write'::regclass))::text,'0');
 END $t$;
 \echo OK trigger_paa_alle
+\echo OK trigger_when
 
 -- skriveliste_lukket: tabellen og de private hjælpere er lukkede for klientrollerne; red_begin_import_batch kan kun
 -- kaldes af authenticated (og kræver redaktør).
@@ -1094,5 +1108,454 @@ BEGIN
     (SELECT count(*) FROM private.creation_import_write)::text,v_alle::text);
 END $t$;
 \echo OK replay_gren
+ROLLBACK;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe finalize (Task 4): private.creation_import_kontroller (regel 1), private.creation_import_afledt_tabel og
+-- public.red_finalize_import_batch (kontrol, nulstilling, red_finalize_reimport, batchens audit-UPDATE, indholds-sha,
+-- importstatus). Kræver kontrakt v2. Alt sker i én transaktion, der rulles tilbage, som ejer med redaktørens uid (som
+-- gruppe fangst). En afvisningstest lægger den ulovlige skrivning og finalize i samme deltransaktion
+-- (pg_temp.fejlkode_par), så listens række rulles tilbage med den; bagefter er batchen stadig open, og indstillingen
+-- peger stadig på den.
+-- =====================================================================================================================
+\if :g_finalize
+BEGIN;
+-- Første sætning kræver finalize (RED før Task 4: funktionen findes ikke).
+SELECT 'public.red_finalize_import_batch(uuid)'::regprocedure IS NOT NULL AS finalize_findes \gset
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
+DO $t$
+BEGIN
+  IF public.narrative_record_contract_version()<>2 THEN
+    RAISE EXCEPTION 'TEST_FAILED: gruppe finalize kræver kontrakt v2 (kør reimport-writer-v2-bootstrap.sql på basen)';
+  END IF;
+END $t$;
+
+CREATE FUNCTION pg_temp.forvent(p_navn text,p_faktisk text,p_forventet text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_faktisk IS DISTINCT FROM p_forventet THEN
+    RAISE EXCEPTION 'TEST_FAILED: % — fik %, forventede %',p_navn,p_faktisk,p_forventet;
+  END IF;
+END $$;
+CREATE FUNCTION pg_temp.fejlkode(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN EXECUTE p_sql; RETURN 'OK'; EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $$;
+-- To sætninger i samme deltransaktion: en fejl i den anden ruller også den første tilbage.
+CREATE FUNCTION pg_temp.fejlkode_par(p_sql1 text,p_sql2 text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN EXECUTE p_sql1; EXECUTE p_sql2; RETURN 'OK'; EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $$;
+CREATE FUNCTION pg_temp.som(p_kalder text,p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v_err text:='OK';
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',CASE p_kalder WHEN 'gaest' THEN ''
+    WHEN 'medlem' THEN '11000000-0000-0000-0000-00000000ca02'
+    WHEN 'redaktion' THEN '11000000-0000-0000-0000-00000000ca03' END,true);
+  EXECUTE format('SET LOCAL ROLE %I',CASE WHEN p_kalder='gaest' THEN 'anon' ELSE 'authenticated' END);
+  BEGIN EXECUTE p_sql; EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub',v_for,true);
+  RETURN v_err;
+END $$;
+CREATE FUNCTION pg_temp.cfg(n text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('run_key_prefix','l0z-'||n||':','schema_version','fixture-v1','extractor_version','fixture-v1',
+    'rendition_key','l0z-'||n,'rendition_kind','ocr_text','rendition_metadata','{}'::jsonb,
+    'observation_extraction_method','fixture','citation_label_template','L0Z side {page_from}')
+$$;
+CREATE FUNCTION pg_temp.sha(p text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT profile_sha256 FROM private.reimport_writer_profile WHERE profile_id=p
+$$;
+CREATE FUNCTION pg_temp.profiler(p_ids text[]) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_agg(jsonb_build_object('profile_id',x,'profile_sha256',pg_temp.sha(x))) FROM unnest(p_ids) x
+$$;
+CREATE FUNCTION pg_temp.hex(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT encode(sha256(convert_to(p,'UTF8')),'hex')
+$$;
+CREATE FUNCTION pg_temp.auth(p_navn text,p_profil text DEFAULT 'l0z-profil-a',p_kilde bigint DEFAULT -990021)
+RETURNS uuid LANGUAGE sql AS $$
+  SELECT public.red_authorize_reimport(pg_temp.hex('m:'||p_navn),pg_temp.hex('p:'||p_navn),
+    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    p_kilde,p_profil,pg_temp.sha(p_profil),'{"person_creates":0,"source_evidence":0}'::jsonb,'{}'::jsonb,
+    gen_random_uuid(),clock_timestamp()+interval '5 minutes')
+$$;
+-- Ny batch under en import: nulstiller indstillingen først (begin afviser en sat indstilling), og autorisationen
+-- oprettes derfor uden for enhver batch.
+CREATE FUNCTION pg_temp.ny_batch(p_import uuid,p_navn text) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_auth uuid;
+BEGIN
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+  v_auth:=pg_temp.auth(p_navn);
+  RETURN public.red_begin_import_batch(p_import,v_auth,pg_temp.hex('m:'||p_navn),pg_temp.hex('p:'||p_navn));
+END $$;
+CREATE FUNCTION pg_temp.finalize_sql(p_batch uuid) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT format('SELECT public.red_finalize_import_batch(%L)',p_batch)
+$$;
+CREATE FUNCTION pg_temp.nulstil() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+END $$;
+CREATE FUNCTION pg_temp.antal(p_batch uuid) RETURNS bigint LANGUAGE sql STABLE AS $$
+  SELECT count(*) FROM private.creation_import_write WHERE batch_id=p_batch
+$$;
+
+INSERT INTO public.source(id,titel,udgave,slags) VALUES (-990021,'testslaegt-z udgave 1','fixture','DAA-udgave');
+INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+SELECT -990021,'l0z-profil-a','fixture-v1',private.reimport_canonical_json_sha256(pg_temp.cfg('l0z-profil-a')),
+       pg_temp.cfg('l0z-profil-a');
+-- Import A: den lykkelige sti. Import B: afvisningerne (status forbliver forberedt, fordi intet når at finalisere).
+SELECT set_config('l0.impA',public.red_create_import('testslaegt-z-a',-990021,pg_temp.profiler(ARRAY['l0z-profil-a']))::text,true)
+       IS NOT NULL AS impA \gset
+SELECT set_config('l0.impB',public.red_create_import('testslaegt-z-b',-990021,pg_temp.profiler(ARRAY['l0z-profil-a']))::text,true)
+       IS NOT NULL AS impB \gset
+
+-- Fremmede rækker (uden indstilling, så ingen import ejer dem): en person med et faktum og en person i
+-- slægtsnavnskarantænen.
+DO $t$
+DECLARE v_p bigint; v_f bigint; v_k bigint;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  INSERT INTO public.person(staged) VALUES(false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES('person',v_p,'erhverv') RETURNING id INTO v_f;
+  INSERT INTO public.person(staged) VALUES(false) RETURNING id INTO v_k;
+  INSERT INTO public.slaegtsnavn_karantaene(person_id,n_distinct) VALUES(v_k,2);
+  PERFORM set_config('l0.fremmed',v_p::text,true);
+  PERFORM set_config('l0.fremmed_fact',v_f::text,true);
+  PERFORM set_config('l0.karantaene',v_k::text,true);
+END $t$;
+
+-- finalize_lukket: finalize kan kun kaldes af authenticated (og kræver redaktør); kontrollen og den afledte-tabel-test
+-- er lukkede for alle klientroller.
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT string_agg(format('%s/%s',f,r),', ') INTO v
+    FROM unnest(ARRAY['private.creation_import_kontroller(uuid)','private.creation_import_afledt_tabel(text)']) f
+    CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) r
+   WHERE has_function_privilege(r,f,'EXECUTE');
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED finalize_lukket (hjælpere): %', v; END IF;
+  PERFORM pg_temp.forvent('finalize_lukket (authenticated)',
+    has_function_privilege('authenticated','public.red_finalize_import_batch(uuid)','EXECUTE')::text,'true');
+  PERFORM pg_temp.forvent('finalize_lukket (anon)',
+    has_function_privilege('anon','public.red_finalize_import_batch(uuid)','EXECUTE')::text,'false');
+  PERFORM pg_temp.forvent('finalize_lukket (service_role)',
+    has_function_privilege('service_role','public.red_finalize_import_batch(uuid)','EXECUTE')::text,'false');
+END $t$;
+\echo OK finalize_lukket
+
+-- finalize_uden_import_afvist: en batch uden række i creation_import_batch (den eksisterende red_begin_reimport) og en
+-- ukendt batch → IMPORT_BATCH_UGYLDIG; den ukoblede batch er stadig open. finalize_kun_redaktion: anon og et medlem
+-- afvises, før noget andet sker.
+DO $t$
+DECLARE v_auth uuid; v_ukoblet uuid;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_auth:=pg_temp.auth('z-ukoblet');
+  v_ukoblet:=public.red_begin_reimport(v_auth,pg_temp.hex('m:z-ukoblet'),pg_temp.hex('p:z-ukoblet'));
+  PERFORM pg_temp.forvent('finalize_uden_import_afvist',pg_temp.fejlkode(pg_temp.finalize_sql(v_ukoblet)),
+    'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.forvent('finalize_uden_import_afvist (stadig open)',
+    (SELECT status FROM private.reimport_batch WHERE id=v_ukoblet),'open');
+  PERFORM pg_temp.forvent('finalize_uden_import_afvist (ukendt batch)',
+    pg_temp.fejlkode(pg_temp.finalize_sql(gen_random_uuid())),'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.forvent('finalize_kun_redaktion (anon)',pg_temp.som('gaest',pg_temp.finalize_sql(v_ukoblet)),
+    'permission denied for function red_finalize_import_batch');
+  PERFORM pg_temp.forvent('finalize_kun_redaktion (medlem)',pg_temp.som('medlem',pg_temp.finalize_sql(v_ukoblet)),
+    'REIMPORT_WRITER_ROLE_FORBIDDEN');
+END $t$;
+\echo OK finalize_uden_import_afvist
+\echo OK finalize_kun_redaktion
+
+-- begin_nulstiller_element (Ruling 11): et forældet app.creation_import_element fra før begin mærker ikke begins
+-- audit-rækker, og indstillingen er tom bagefter.
+DO $t$
+DECLARE v_a uuid; v_auth uuid;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_auth:=pg_temp.auth('z-a');
+  PERFORM set_config('app.creation_import_element','forældet-element',true);
+  v_a:=public.red_begin_import_batch(current_setting('l0.impA')::uuid,v_auth,pg_temp.hex('m:z-a'),pg_temp.hex('p:z-a'));
+  PERFORM set_config('l0.batchA',v_a::text,true);
+  PERFORM pg_temp.forvent('begin_nulstiller_element (rækkerne)',
+    (SELECT string_agg(concat_ws('|',tabel,coalesce(element_id,'∅')),', ' ORDER BY seq) FROM private.creation_import_write
+      WHERE batch_id=v_a),
+    'private.reimport_authorization|∅, private.reimport_batch|∅');
+  PERFORM pg_temp.forvent('begin_nulstiller_element (indstillingen)',
+    coalesce(current_setting('app.creation_import_element',true),''),'');
+END $t$;
+\echo OK begin_nulstiller_element
+
+-- Batch A's skrivninger: en egen person med faktum, to UPDATEs af egne projektioner, en midlertidig række, en fremmed
+-- persons visningscache og en fremmed række i den afledte slægtsnavnskarantæne (Ruling 12).
+DO $t$
+DECLARE v_a uuid:=current_setting('l0.batchA')::uuid; v_p bigint; v_f bigint;
+BEGIN
+  PERFORM set_config('app.creation_import_element','z-element-1',true);
+  INSERT INTO public.person(staged) VALUES(false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES('person',v_p,'erhverv') RETURNING id INTO v_f;
+  UPDATE public.person SET staged=true WHERE id=v_p;
+  UPDATE public.person SET koen='kvinde' WHERE id=v_p;
+  INSERT INTO private.person_create_receipt(person_id,xact_id) VALUES(v_p,pg_current_xact_id());
+  DELETE FROM private.person_create_receipt WHERE person_id=v_p;
+  UPDATE public.person SET visning_navn='opdigtet visning z' WHERE id=current_setting('l0.fremmed')::bigint;
+  DELETE FROM public.slaegtsnavn_karantaene WHERE person_id=current_setting('l0.karantaene')::bigint;
+  PERFORM set_config('l0.egenA',v_p::text,true);
+  PERFORM set_config('l0.factA',v_f::text,true);
+  PERFORM pg_temp.forvent('batch A (fremmed cache logget)',
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,kolonner::text),', ') FROM private.creation_import_write
+      WHERE batch_id=v_a AND tabel='person' AND pk=jsonb_build_object('id',current_setting('l0.fremmed')::bigint)),
+    'UPDATE|projektion|false|{visning_navn}');
+  PERFORM pg_temp.forvent('batch A (fremmed afledt sletning logget)',
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text),', ') FROM private.creation_import_write
+      WHERE batch_id=v_a AND tabel='slaegtsnavn_karantaene'),'DELETE|slettes|false');
+  PERFORM set_config('l0.foer_finalize',pg_temp.antal(v_a)::text,true);
+END $t$;
+
+-- Finalize af batch A. fremmed_cache_tilladt: batchen med den fremmede visning_navn-UPDATE finaliseres.
+-- fremmed_sletning_afledt_tilladt: den fremmede sletning i slaegtsnavn_karantaene stopper den heller ikke.
+DO $t$
+DECLARE v_a uuid:=current_setting('l0.batchA')::uuid; v_res jsonb;
+BEGIN
+  v_res:=public.red_finalize_import_batch(v_a);
+  PERFORM set_config('l0.resA',v_res::text,true);
+  PERFORM pg_temp.forvent('finalize (resultat)',concat_ws('|',v_res->>'batch_id',v_res->>'status',(v_res->'counts')::text),
+    concat_ws('|',v_a::text,'finalized','{"person_creates": 0, "source_evidence": 0}'));
+  PERFORM pg_temp.forvent('finalize (batch finalized)',(SELECT status FROM private.reimport_batch WHERE id=v_a),'finalized');
+  PERFORM pg_temp.forvent('finalize (én ny listerække: batchens UPDATE)',pg_temp.antal(v_a)::text,
+    (current_setting('l0.foer_finalize')::bigint+1)::text);
+END $t$;
+\echo OK fremmed_cache_tilladt
+\echo OK fremmed_sletning_afledt_tilladt
+
+-- after_sha_sat: for hver (tabel, pk) har netop den seneste logrække en sha, og den er hjælperens genberegning (NULL for
+-- en nøgle, hvis række er væk); tidligere logrækker har NULL. Batchens egen finalized-UPDATE er logget én gang, som
+-- audit, uden element og med sha. Egen person genberegnes også uafhængigt med formlen i UTC.
+DO $t$
+DECLARE v_a uuid:=current_setting('l0.batchA')::uuid; v_p bigint:=current_setting('l0.egenA')::bigint; v text;
+BEGIN
+  PERFORM pg_temp.forvent('after_sha_sat (batchrækken)',
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,coalesce(kolonner::text,'∅'),coalesce(foer::text,'∅'),
+                                 coalesce(efter::text,'∅'),coalesce(element_id,'∅'),(after_sha256 IS NOT NULL)::text),
+                       ', ' ORDER BY seq)
+       FROM private.creation_import_write WHERE batch_id=v_a AND tabel='private.reimport_batch'),
+    'INSERT|audit|true|∅|∅|∅|∅|false, UPDATE|audit|true|{finalized_at,observed_counts,status}|∅|∅|∅|true');
+  PERFORM pg_temp.forvent('after_sha_sat (batchrækken er seneste seq)',
+    (SELECT (max(seq)=max(seq) FILTER (WHERE tabel='private.reimport_batch'))::text FROM private.creation_import_write
+      WHERE batch_id=v_a),'true');
+  WITH s AS (
+    SELECT w.*, row_number() OVER (PARTITION BY w.tabel,w.pk ORDER BY w.seq DESC) AS rn
+      FROM private.creation_import_write w WHERE w.batch_id=v_a)
+  SELECT concat_ws('|',
+           count(*) FILTER (WHERE rn=1 AND after_sha256 IS DISTINCT FROM private.creation_import_after_sha(tabel,pk)),
+           count(*) FILTER (WHERE rn>1 AND after_sha256 IS NOT NULL),
+           (count(*) FILTER (WHERE rn>1)>0)::text,
+           (count(*) FILTER (WHERE rn=1 AND after_sha256 IS NULL)>0)::text,
+           (count(*) FILTER (WHERE rn=1 AND after_sha256 IS NOT NULL)>0)::text)
+    INTO v FROM s;
+  PERFORM pg_temp.forvent('after_sha_sat (seneste = genberegning, tidligere NULL)',v,'0|0|true|true|true');
+  -- Egen person: mindst tre logrækker (INSERT, staged, koen); netop én har sha, den seneste, og den er formlen i UTC.
+  PERFORM set_config('timezone','UTC',true);
+  PERFORM pg_temp.forvent('after_sha_sat (egen person)',
+    (SELECT concat_ws('|',count(*) FILTER (WHERE after_sha256 IS NOT NULL),
+                      (max(seq) FILTER (WHERE after_sha256 IS NOT NULL)=max(seq))::text,max(after_sha256),
+                      (count(*)>=3)::text)
+       FROM private.creation_import_write WHERE batch_id=v_a AND tabel='person' AND pk=jsonb_build_object('id',v_p)),
+    (SELECT concat_ws('|','1','true',private.reimport_canonical_json_sha256(to_jsonb(p)-ARRAY[
+       'visning_navn','visning_foedt','visning_doed','visning_titel','visning_efternavn','visning_fuldt_navn',
+       'visning_floruit']),'true') FROM public.person p WHERE p.id=v_p));
+  -- Nøgler, der er væk: den midlertidige kvittering og den fremmede karantænerække.
+  PERFORM pg_temp.forvent('after_sha_sat (slettede nøgler NULL)',
+    (SELECT count(*) FROM private.creation_import_write
+      WHERE batch_id=v_a AND tabel IN ('private.person_create_receipt','slaegtsnavn_karantaene')
+        AND after_sha256 IS NOT NULL)::text,'0');
+  -- Autorisationen fra begin (seq 1) og batchens finalized-UPDATE: sha = hjælperen.
+  PERFORM pg_temp.forvent('after_sha_sat (autorisation og batch)',
+    (SELECT string_agg((after_sha256=private.creation_import_after_sha(tabel,pk))::text,',' ORDER BY seq)
+       FROM private.creation_import_write WHERE batch_id=v_a AND klasse='audit' AND op='UPDATE'),'true,true');
+  -- Returværdiens skriveliste = antal pr. (tabel, klasse) på listen.
+  PERFORM pg_temp.forvent('after_sha_sat (skriveliste i returværdien)',
+    (current_setting('l0.resA')::jsonb->'skriveliste')::text,
+    (SELECT jsonb_object_agg(t.tabel,t.k)::text FROM (
+       SELECT x.tabel, jsonb_object_agg(x.klasse,x.n) AS k FROM (
+         SELECT tabel, klasse, count(*) AS n FROM private.creation_import_write WHERE batch_id=v_a GROUP BY tabel, klasse) x
+       GROUP BY x.tabel) t));
+  PERFORM pg_temp.forvent('after_sha_sat (skriveliste: batchrækken)',
+    (current_setting('l0.resA')::jsonb->'skriveliste'->'private.reimport_batch')::text,'{"audit": 2}');
+END $t$;
+\echo OK after_sha_sat
+
+-- indstilling_nulstilles: efter finalize er begge indstillinger tomme, og en efterfølgende INSERT logges ikke.
+DO $t$
+DECLARE v_alle bigint;
+BEGIN
+  PERFORM pg_temp.forvent('indstilling_nulstilles (batch)',coalesce(current_setting('app.creation_import_batch',true),''),'');
+  PERFORM pg_temp.forvent('indstilling_nulstilles (element)',
+    coalesce(current_setting('app.creation_import_element',true),''),'');
+  SELECT count(*) INTO v_alle FROM private.creation_import_write;
+  INSERT INTO public.person(staged) VALUES(false);
+  PERFORM pg_temp.forvent('indstilling_nulstilles (INSERT logges ikke)',
+    (SELECT count(*) FROM private.creation_import_write)::text,v_alle::text);
+END $t$;
+\echo OK indstilling_nulstilles
+
+-- status_delvist_skrevet: import A er gået fra forberedt til delvist skrevet; en anden batch under A (finaliseret af
+-- redaktøren som authenticated) lader den stå; import B er urørt.
+DO $t$
+DECLARE v_a2 uuid;
+BEGIN
+  PERFORM pg_temp.forvent('status_delvist_skrevet (A)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('l0.impA')::uuid),'delvist skrevet');
+  v_a2:=pg_temp.ny_batch(current_setting('l0.impA')::uuid,'z-a2');
+  INSERT INTO public.person(staged) VALUES(false);
+  PERFORM pg_temp.forvent('status_delvist_skrevet (anden batch som authenticated)',
+    pg_temp.som('redaktion',pg_temp.finalize_sql(v_a2)),'OK');
+  PERFORM pg_temp.forvent('status_delvist_skrevet (anden batch finalized)',
+    (SELECT status FROM private.reimport_batch WHERE id=v_a2),'finalized');
+  PERFORM pg_temp.forvent('status_delvist_skrevet (A igen)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('l0.impA')::uuid),'delvist skrevet');
+  PERFORM pg_temp.forvent('status_delvist_skrevet (B urørt)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('l0.impB')::uuid),'forberedt');
+END $t$;
+\echo OK status_delvist_skrevet
+
+-- replay_kun_audit (Ruling 1, flyttet fra fangst): efter den finaliserede, koblede batch A giver en ny autorisation med
+-- samme manifest netop én ny listerække: autorisationen, audit, element_id='replay', after_sha256 = hjælperen.
+DO $t$
+DECLARE v_a uuid:=current_setting('l0.batchA')::uuid; v_auth uuid; v_res uuid; v_alle bigint; v_for bigint;
+  r private.creation_import_write%ROWTYPE;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_auth:=pg_temp.auth('z-a');
+  SELECT count(*) INTO v_alle FROM private.creation_import_write;
+  v_for:=pg_temp.antal(v_a);
+  v_res:=public.red_begin_import_batch(current_setting('l0.impA')::uuid,v_auth,pg_temp.hex('m:z-a'),pg_temp.hex('p:z-a'));
+  PERFORM pg_temp.forvent('replay_kun_audit (samme batch)',v_res::text,v_a::text);
+  PERFORM pg_temp.forvent('replay_kun_audit (én ny række i alt)',
+    (SELECT count(*) FROM private.creation_import_write)::text,(v_alle+1)::text);
+  SELECT * INTO r FROM private.creation_import_write WHERE batch_id=v_a AND seq=v_for+1;
+  PERFORM pg_temp.forvent('replay_kun_audit (rækken)',
+    concat_ws('|',r.tabel,r.op,r.klasse,r.egen::text,r.pk::text,r.element_id,(r.after_sha256 IS NOT NULL)::text),
+    concat_ws('|','private.reimport_authorization','UPDATE','audit','false',jsonb_build_object('id',v_auth)::text,'replay',
+              'true'));
+  PERFORM pg_temp.forvent('replay_kun_audit (after_sha256)',r.after_sha256,
+    private.creation_import_after_sha('private.reimport_authorization',jsonb_build_object('id',v_auth)));
+  PERFORM pg_temp.forvent('replay_kun_audit (ingen indstilling)',
+    coalesce(current_setting('app.creation_import_batch',true),''),'');
+END $t$;
+\echo OK replay_kun_audit
+
+-- forfalsket_indstilling_finaliseret (Ruling 1, flyttet fra fangst): indstillingen sat til den finaliserede, koblede
+-- batch A og en skrivning → IMPORT_BATCH_UGYLDIG.
+DO $t$
+BEGIN
+  PERFORM set_config('app.creation_import_batch',current_setting('l0.batchA'),true);
+  PERFORM pg_temp.forvent('forfalsket_indstilling_finaliseret',
+    pg_temp.fejlkode(format($q$INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES('person',%s,'erhverv')$q$,
+      current_setting('l0.egenA'))),'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.nulstil();
+END $t$;
+\echo OK forfalsket_indstilling_finaliseret
+
+-- audit_undtaget: en fanget UPDATE af en fremmed række i en audit-tabel (en autorisation oprettet før batchen) er
+-- logget som projektion, egen=false; regel 1 gælder ikke for tabellens klasse audit, så batchen finaliseres. Testen
+-- skelner tabellens klasse fra rækkens (som altid er projektion for en fanget UPDATE).
+DO $t$
+DECLARE v_fremmed uuid; v_b uuid;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_fremmed:=pg_temp.auth('z-audit-fremmed');
+  v_b:=pg_temp.ny_batch(current_setting('l0.impA')::uuid,'z-audit');
+  UPDATE private.reimport_authorization SET status='expired' WHERE id=v_fremmed;
+  PERFORM pg_temp.forvent('audit_undtaget (logget)',
+    (SELECT string_agg(concat_ws('|',op,klasse,egen::text,kolonner::text),', ') FROM private.creation_import_write
+      WHERE batch_id=v_b AND tabel='private.reimport_authorization' AND pk=jsonb_build_object('id',v_fremmed)),
+    'UPDATE|projektion|false|{status}');
+  PERFORM pg_temp.forvent('audit_undtaget',pg_temp.fejlkode(pg_temp.finalize_sql(v_b)),'OK');
+  PERFORM pg_temp.forvent('audit_undtaget (finalized)',(SELECT status FROM private.reimport_batch WHERE id=v_b),'finalized');
+END $t$;
+\echo OK audit_undtaget
+
+-- fremmed_felt_afvist: en UPDATE af en fremmed persons staged → IMPORT_KONTROL_FREMMED_RAEKKE; efter tilbagerulningen er
+-- batchen open, indstillingen peger på den, listen og personen er uændrede, og import B er stadig forberedt.
+DO $t$
+DECLARE v_b uuid; v_for bigint;
+BEGIN
+  v_b:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-fremmed-felt');
+  v_for:=pg_temp.antal(v_b);
+  PERFORM pg_temp.forvent('fremmed_felt_afvist',
+    pg_temp.fejlkode_par(format('UPDATE public.person SET staged=true WHERE id=%s',current_setting('l0.fremmed')),
+                         pg_temp.finalize_sql(v_b)),
+    'IMPORT_KONTROL_FREMMED_RAEKKE');
+  PERFORM pg_temp.forvent('fremmed_felt_afvist (batch open)',(SELECT status FROM private.reimport_batch WHERE id=v_b),'open');
+  PERFORM pg_temp.forvent('fremmed_felt_afvist (indstilling)',current_setting('app.creation_import_batch',true),v_b::text);
+  PERFORM pg_temp.forvent('fremmed_felt_afvist (liste uændret)',pg_temp.antal(v_b)::text,v_for::text);
+  PERFORM pg_temp.forvent('fremmed_felt_afvist (person uændret)',
+    (SELECT staged::text FROM public.person WHERE id=current_setting('l0.fremmed')::bigint),'false');
+  PERFORM pg_temp.forvent('fremmed_felt_afvist (import B forberedt)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('l0.impB')::uuid),'forberedt');
+END $t$;
+\echo OK fremmed_felt_afvist
+
+-- uoplistet_felt_afvist: en UPDATE af en egen fact i en kolonne uden for projektionen → IMPORT_KONTROL_UOPLISTET_FELT.
+DO $t$
+DECLARE v_b uuid; v_p bigint; v_f bigint;
+BEGIN
+  v_b:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-uoplistet');
+  INSERT INTO public.person(staged) VALUES(false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES('person',v_p,'erhverv') RETURNING id INTO v_f;
+  PERFORM pg_temp.forvent('uoplistet_felt_afvist',
+    pg_temp.fejlkode_par(format($q$UPDATE public.fact SET faktatype='titel' WHERE id=%s$q$,v_f),pg_temp.finalize_sql(v_b)),
+    'IMPORT_KONTROL_UOPLISTET_FELT');
+  PERFORM pg_temp.forvent('uoplistet_felt_afvist (batch open)',(SELECT status FROM private.reimport_batch WHERE id=v_b),'open');
+  -- Uden den ulovlige UPDATE kan samme batch finaliseres.
+  PERFORM pg_temp.forvent('uoplistet_felt_afvist (uden UPDATE: OK)',pg_temp.fejlkode(pg_temp.finalize_sql(v_b)),'OK');
+END $t$;
+\echo OK uoplistet_felt_afvist
+
+-- fremmed_sletning_afvist: en DELETE af en fremmed fact → IMPORT_KONTROL_FREMMED_SLETNING. Undtagelsen for afledte
+-- tabeller (Ruling 12) er generisk: i kataloget gælder den netop slaegtsnavn_karantaene; en tabel med kun
+-- primærnøgle eller med en kolonne uden for projektionen er ikke afledt.
+DO $t$
+DECLARE v_b uuid;
+BEGIN
+  v_b:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-fremmed-sletning');
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist',
+    pg_temp.fejlkode_par(format('DELETE FROM public.fact WHERE id=%s',current_setting('l0.fremmed_fact')),
+                         pg_temp.finalize_sql(v_b)),
+    'IMPORT_KONTROL_FREMMED_SLETNING');
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist (fact findes)',
+    (SELECT count(*) FROM public.fact WHERE id=current_setting('l0.fremmed_fact')::bigint)::text,'1');
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist (batch open)',(SELECT status FROM private.reimport_batch WHERE id=v_b),'open');
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist (afledte tabeller i kataloget)',
+    (SELECT string_agg(k.tabel,',' ORDER BY k.tabel) FROM private.creation_import_tabelklasse() k
+      WHERE private.creation_import_afledt_tabel(k.tabel)),'slaegtsnavn_karantaene');
+  PERFORM pg_temp.nulstil();
+  CREATE TABLE public.tmp_kun_pk(id bigint PRIMARY KEY);
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist (kun primærnøgle er ikke afledt)',
+    private.creation_import_afledt_tabel('tmp_kun_pk')::text,'false');
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist (person er ikke afledt)',
+    private.creation_import_afledt_tabel('person')::text,'false');
+  PERFORM pg_temp.forvent('fremmed_sletning_afvist (ukendt tabel er ikke afledt)',
+    private.creation_import_afledt_tabel('findes_ikke')::text,'false');
+  DROP TABLE public.tmp_kun_pk;
+END $t$;
+\echo OK fremmed_sletning_afvist
+
+-- finalize_anden_indstilling_afvist: peger indstillingen på en anden batch, afvises finalize (IMPORT_BATCH_UGYLDIG), så
+-- nulstillingen ikke tavst stopper fangsten for den anden batch.
+DO $t$
+DECLARE v_b1 uuid; v_b2 uuid;
+BEGIN
+  v_b1:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-anden-1');
+  v_b2:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-anden-2');
+  PERFORM pg_temp.forvent('finalize_anden_indstilling_afvist',pg_temp.fejlkode(pg_temp.finalize_sql(v_b1)),
+    'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.forvent('finalize_anden_indstilling_afvist (indstilling)',
+    current_setting('app.creation_import_batch',true),v_b2::text);
+  PERFORM pg_temp.forvent('finalize_anden_indstilling_afvist (b1 open)',
+    (SELECT status FROM private.reimport_batch WHERE id=v_b1),'open');
+  PERFORM pg_temp.nulstil();
+END $t$;
+\echo OK finalize_anden_indstilling_afvist
 ROLLBACK;
 \endif
