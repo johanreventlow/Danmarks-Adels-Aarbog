@@ -321,6 +321,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [storySaving, setStorySaving] = useState(false);
   const storySaveGuardRef = useRef(createStorySaveGuard());
   const [haendelseNotice, setHaendelseNotice] = useState('');
+  // »Ret i kilden« (decisions 2026-12-02, #558): hvilken hændelse viser lige nu tilbuddet om at skjule den.
+  const [retKildeHaendelse, setRetKildeHaendelse] = useState<number | null>(null);
   // Narrativ pr. udgave: liste (faner) + aktiv kilde + redigerbart udkast for den aktive fane.
   const [narrativer, setNarrativer] = useState<PersonNarrativ[]>([]);
   const [personNarrativeRefresh, setPersonNarrativeRefresh] = useState(0);
@@ -736,7 +738,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
     const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
     fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
@@ -1599,7 +1601,34 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 </span>}
               </div>
               <div onClick={() => hopTilHaendelse(post)} style={{ fontFamily: T.serif, fontSize: 17, fontStyle: 'italic', lineHeight: 1.35, cursor: post.narrativeId != null ? 'pointer' : 'default' }}>“{post.klausul}”</div>
-              <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 4 }}>{[post.sourceTitel, post.side ? `s. ${post.side}` : null].filter(Boolean).join(', ') || 'kilde mangler'}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <span style={{ flex: 1, fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted }}>{[post.sourceTitel, post.side ? `s. ${post.side}` : null].filter(Boolean).join(', ') || 'kilde mangler'}</span>
+                {post.art === 'haendelse' && post.haendelseId != null && post.narrativeId != null && retKildeHaendelse !== post.haendelseId && (
+                  <button type="button" onClick={() => {
+                    // Allerede skjult: intet at tilbyde — gå direkte til teksten.
+                    if (post.feedStatus === 'skjult') hopTilHaendelse(post); else setRetKildeHaendelse(post.haendelseId ?? null);
+                  }}
+                    style={{ border: 0, background: 'none', padding: 0, color: T.bordeaux, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                    Ret i kilden
+                  </button>
+                )}
+              </div>
+              {post.art === 'haendelse' && post.haendelseId != null && retKildeHaendelse === post.haendelseId && (
+                <div role="group" aria-label="Ret i kilden" style={{ ...annoBox, marginTop: 8, fontSize: 12.5, lineHeight: 1.45 }}>
+                  Hændelsen er bygget af bogteksten og retter sig først, når hændelserne bygges igen. Ret fejlen i teksten,
+                  og skjul hændelsen imens, så læserne ikke ser den forkerte. Når hændelserne er bygget igen, kan du vise den nye.
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    <button type="button" onClick={() => {
+                      setRetKildeHaendelse(null);
+                      void run({ art: 'haendelseStatus', subjektType: 'person', subjektId: p.id, haendelseId: post.haendelseId, status: 'skjult' }, 'Feed-status');
+                      hopTilHaendelse(post);
+                    }} style={{ ...btnGreen, border: 0 }}>Skjul og gå til teksten</button>
+                    <button type="button" onClick={() => { setRetKildeHaendelse(null); hopTilHaendelse(post); }}
+                      style={{ ...btnGhost, border: 0, background: 'none' }}>Gå til teksten uden at skjule</button>
+                    <button type="button" onClick={() => setRetKildeHaendelse(null)} style={{ ...btnGhost, border: 0, background: 'none' }}>Annullér</button>
+                  </div>
+                </div>
+              )}
             </div>;
           })}
           {!tidslinje.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen daterede poster endnu.</div>}
