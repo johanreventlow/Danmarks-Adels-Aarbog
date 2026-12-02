@@ -19,6 +19,43 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   ved hver hændelse: til faktummet (`haendelse.fact_id`, 436 af 3.932 i prod 2/12), ellers relationen (`relation_id`,
   391), ellers personens tekst (`narrative_id`, alle). Laves i `Redaktion.tsx`, efter #389 (#566) er merget.
 
+## BESLUTTET: Kildevælger i Redaktion — »bogens ord / min vurdering« bor i `citation.kvalitet` (#389, 2026-12-01)
+
+> Projektejeren 1/12 (valg 1A og 2B). Spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`.
+> Redaktøren binder nu en rettelse til en bog (udgave) og en side i stedet for fritekst.
+
+- **Reglen:** `citation.kvalitet` er `'primær'` (bogens ord) eller `'sekundær'` (min vurdering). En bundet kilde, der ikke er
+  en DAA-udgave, får `'sekundær'`; en ubundet kilde har NULL. `public_person_facts.udgavens_ord` læser kvaliteten sammen med
+  `assertion.uforanderlig`: `uforanderlig IS NOT FALSE OR kvalitet IS DISTINCT FROM 'sekundær'`. Importerede påstande er
+  derfor altid bogens (NULL `uforanderlig` tæller som importeret).
+- **Læsesiden:** `erEgen`/`udgaveForRaekker` (core) tæller kun `udgavens_ord`-rækker som udgavens egen tekst. »Min vurdering«
+  vises under »Andre udsagn«.
+- **Ordlyden (projektejeren 1/12):** læseren (web og mobil) ser en vurdering som **»jf. <udgave ?? titel>, s. <side>«**, fx
+  »jf. DAA 1939, s. 55« — bogen understøtter værdien, men citeres ikke — med et **ⓘ**, der forklarer: »Redaktionens
+  vurdering med henvisning til bogen — bogen siger ikke dette ordret.« Det gælder alle rækker med `udgavens_ord` falsk,
+  også en bundet ikke-DAA-kilde. Core's `factSource` sætter `vurdering: true` og etiketten; UI'erne parser ikke teksten.
+  Web: en `<button>` med tilgængeligt navn, der viser forklaringen ved mus-hover, tastaturfokus og klik/tryk. Mobil: et
+  Pressable-ⓘ, der viser og skjuler forklaringen inline. **Redaktion** viser fortsat »(vurdering)« (`kildeAf`) — det er
+  redaktørens egen flade.
+- **Noten** er offentlig, men vises kun i Redaktion (valg 1A). »Bogens ord / min vurdering« skal vælges eksplicit, uden
+  standard (valg 2B). Kun fremad: de gamle fritekst-citater kobles senere.
+- **OCR-rettelse** rammer kun importerede påstande (`uforanderlig IS NOT FALSE`). Adfærdsændring: står en bundet
+  redaktørpåstand for navn, fødsel eller død ved siden af importens, tilbyder OCR-arket igen importen (før #389 viste det
+  `flere_importerede_facts`), som for ubundne fakta før #389.
+- **Afgørelser under implementeringen:**
+  - (a) »Ret oplysning« forudfylder noten også, når citatet er redaktørens eget og bundet gennem kildevælgeren
+    (`uforanderlig = false` **og** `kvalitet` sat). Noten vises efter samme regel i Redaktion. Det afviger fra
+    spec-teksten (note kun forudfyldt fra fritekst), men følger dens princip »aldrig lydløst tab«. Importerede citater
+    giver stadig tom note. **Projektejeren 1/12 (valg A):** kravet om `kvalitet` står fast, fordi #388's 22
+    scriptbundne rettelser i prod har `uforanderlig = false`, en DAA 1939-kilde, `kvalitet` NULL og en `citat_tekst`, der
+    gentager hele kildeangivelsen (fx »Dansk Adels Aarbog – DAA 1939, s. 53, nr. 2«). Uden kravet stod kilden dobbelt i
+    Redaktion, og »Ret« forudfyldte den lange streng som note.
+  - (b) Genmarkering af »forældre ukendt« forudfylder også noten, fordi en markering altid er redaktørens egen.
+  - (c) Medlemmer (ikke-redaktører) beholder fritekst-kildefeltet fra før #389. Forslag (`red_suggest`, #128) tager endnu
+    ikke en bog.
+- **Parkeret / kendte rester:** mobilskærmen kommer i #551. Et ikke-monotont sidekort, hvis interval springer trykte sider
+  over, kan give en forkert side; prod har ét monotont sidekort. Noteret til #424.
+
 ## BESLUTTET: henvisnings- og fejlposter markeres som data og foldes under hovedopslaget (#541 rest, 2026-12-01)
 
 > Projektejeren 1/12, også den dæmpede note for udækkede fakta. Foldningen af oversigtsomtaler (punktet nedenfor) er

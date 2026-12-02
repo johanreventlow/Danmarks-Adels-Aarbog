@@ -9,6 +9,7 @@ import {
   ogsaaSomTekst,
   relativeDatoer,
   udgaveForRaekker,
+  erUdgavensOrd,
   udgaverMedFakta,
   type Udgave,
   type UdgaveFaktaInput,
@@ -299,6 +300,37 @@ describe('byggUdgaveFakta', () => {
     expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'død', vaerdier: ['1801'] }]);
     const w = byggUdgaveFakta(inp, '3');
     expect(w.linjer.map((l) => [l.faktatype, l.vaerdi])).toEqual([['navn', 'Anna Holck'], ['død', '1801'], ['begravelse', 'Roskilde']]);
+  });
+
+  it('#389: kun bogens ord er udgavens egen tekst (udgavens_ord)', () => {
+    const mk = (uo: boolean | undefined) => input([
+      row({ person_id: 90, faktatype: 'død', date_raw: '1850', source_id: 1, source_label: 'DAA 2018-20' }),
+      row({ person_id: 92, faktatype: 'død', date_raw: '1850', source_id: 3, source_label: 'DAA 1939',
+        ...(uo === undefined ? {} : { udgavens_ord: uo }) }),
+    ], { udgaveForPersonRaekke: { '90': '1', '92': '3' } });
+    const noterFor = (uo: boolean | undefined) => linje(byggUdgaveFakta(mk(uo), '1'), 'død').flatMap((l) => l.noter);
+    expect(noterFor(false)).toEqual([]);
+    expect(noterFor(true)).toEqual([{ art: 'enig', udgave: D39 }]);
+    expect(noterFor(undefined)).toEqual([{ art: 'enig', udgave: D39 }]);
+    expect(erUdgavensOrd({ udgavens_ord: false })).toBe(false);
+    expect(erUdgavensOrd({ udgavens_ord: null })).toBe(true);
+    expect(erUdgavensOrd({})).toBe(true);
+    // i 1939-visningen: redaktørens valg (1851) vs. 1939's udsagn (1850); kun bogens ord vises som udgavens egen
+    const vis = (uo: boolean) => linje(byggUdgaveFakta(input([
+      row({ person_id: 93, fact_id: 930, assertion_id: 931, faktatype: 'død', date_raw: '1851', source_id: null, source_label: null, chosen: true }),
+      row({ person_id: 93, fact_id: 930, assertion_id: 932, faktatype: 'død', date_raw: '1850', source_id: 3, source_label: 'DAA 1939', chosen: false, udgavens_ord: uo }),
+    ], { udgaveForPersonRaekke: { '93': '3' } }), '3'), 'død')[0];
+    expect(vis(true).vaerdi).toBe('1850');
+    expect(vis(false).vaerdi).toBe('1851');
+    expect(vis(false).andre.map((x) => x.value)).toContain('1850');
+  });
+
+  it('#389: person uden ekstern nøgle placeres ikke i udgaven af en »min vurdering«-række', () => {
+    const mk = (uo: boolean) => input([
+      row({ person_id: 91, faktatype: 'navn', vaerdi_tekst: 'Ib', date_raw: null, source_id: 3, source_label: 'DAA 1939', udgavens_ord: uo }),
+    ]);
+    expect(udgaveForRaekker(mk(false))).toEqual({ '91': null });
+    expect(udgaveForRaekker(mk(true))).toEqual({ '91': '3' });
   });
 
   it('række med citationer til to udgaver vises i alle og indgår ikke i noter', () => {
@@ -1115,6 +1147,16 @@ describe('byggUdgaveFakta: ingiftes navn deles i Fornavne + Fødenavn (#537)', (
       const l = navne(byggUdgaveFakta(input(rs, { udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
       expect(l.vaerdi).toBe('Anna komtesse Hansen');
       expect('fornavne' in l || 'bogensNavn' in l).toBe(false);
+    });
+    // #389 (review I5): et valgt navn gemt som »min vurdering« med henvisning til en udgave er ikke den udgaves ord —
+    // fornavnene tages stadig fra redaktørens valgte navn.
+    it('valgt navn som min vurdering med henvisning til en udgave: fornavne fra det valgte navn', () => {
+      const b = { ...n18('Anna komtesse Hansen'), chosen: false };
+      const rs = [b, tekst({ person_id: 2, fact_id: b.fact_id, faktatype: 'navn', vaerdi_tekst: 'Anna Sophie Hansen', source_id: 3,
+        source_label: 'DAA 1939', udgavens_ord: false }), fn('Hansen', { person_id: 2 })];
+      const l = navne(byggUdgaveFakta(input(rs, { udgaveForPersonRaekke: { 2: '1' } }), '1'))[0];
+      expect(l).toMatchObject({ vaerdi: 'Anna komtesse Hansen', fornavne: 'Anna Sophie',
+        bogensNavn: { udgave: D18, vaerdi: 'Anna komtesse Hansen' } });
     });
     // Opus-review 30/11, fund 3: sammenlægning af to rækker med samme bogtekst
     it('sammenlægning: ens fornavne og bogensNavn bevares; forskellige fornavne → udelt', () => {

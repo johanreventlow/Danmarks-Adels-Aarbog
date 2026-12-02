@@ -22,9 +22,13 @@ export type PublicPersonFactRow = {
   record_ref: string | null;
   record_label: string | null;
   citation_label: string | null;
+  // #389: sand = citationen er udgavens egne ord; falsk kun for redaktørens »min vurdering«. Manglende felt = sand.
+  udgavens_ord?: boolean | null;
 };
 
-export type PersonFactSource = { kind: 'bundet' | 'import' | 'ingen'; label: string; recordRef: string | null };
+// `vurdering` (#389): kun sat (true) for redaktionens »min vurdering« med henvisning til bogen (udgavens_ord falsk). UI'erne
+// viser da `label` (»jf. DAA 1939, s. 55«) med et ⓘ, der åbner VURDERING_FORKLARING; de parser aldrig etiketten.
+export type PersonFactSource = { kind: 'bundet' | 'import' | 'ingen'; label: string; recordRef: string | null; vurdering?: true };
 export type PersonFactStatement = { assertionId: string; value: string; source: PersonFactSource };
 export type PersonFactView = {
   factId: string;
@@ -119,14 +123,24 @@ export function postEtiketTekst(sourceLabel: string, citationLabel: string, reco
   return sourceLabel;
 }
 
+// #389 (projektejeren 1/12): redaktionens »min vurdering« med henvisning til bogen (udgavens_ord falsk) er ikke bogens
+// ord. Læseren ser »jf. <udgave ?? titel>, s. <side>« — bogen understøtter værdien, men citeres ikke — og et ⓘ med
+// forklaringen nedenfor. Redaktion viser fortsat sit eget »(vurdering)« (web kildeAf). Manglende felt = bogens ord.
+export const VURDERING_FORKLARING = 'Redaktionens vurdering med henvisning til bogen — bogen siger ikke dette ordret.';
+const kildeMedVurdering = (r: PublicPersonFactRow, kind: 'bundet' | 'import', label: string, recordRef: string | null)
+  : PersonFactSource => (r.udgavens_ord === false
+  ? { kind, label: `jf. ${label}`, recordRef, vurdering: true }
+  : { kind, label, recordRef });
+
 export function factSource(r: PublicPersonFactRow): PersonFactSource {
   if (r.record_ref) {
     // citation_label bærer allerede udgave og side (»DAA 2018-20, s. 45«); record_label er posten (»I-32«).
     const label = [r.citation_label || r.source_label, visbarPostEtiket(r.record_label)].filter(Boolean).join(' · ');
-    return { kind: 'bundet', label: sideForm(label), recordRef: r.record_ref };
+    return kildeMedVurdering(r, 'bundet', sideForm(label), r.record_ref);
   }
   if (r.source_label) {
-    return { kind: 'import', label: sideForm(r.side ? `${r.source_label}, s. ${r.side}` : r.source_label), recordRef: null };
+    const label = sideForm(r.side ? `${r.source_label}, s. ${r.side}` : r.source_label);
+    return kildeMedVurdering(r, 'import', label, null);
   }
   return { kind: 'ingen', label: 'Kilde ikke registreret', recordRef: null };
 }
