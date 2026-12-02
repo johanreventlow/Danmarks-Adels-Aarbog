@@ -1,7 +1,7 @@
 # Kortvisning spor 3: ejerperioder som årstal — delspec
 
 Dato 2026-12-02 · overordnet design `2026-12-02-kortvisning-design.md` (spor 3, godkendt af PE) · projektejerens
-afgørelser er markeret (PE), byggerens valg (D).
+afgørelser er markeret (PE), byggerens valg (D). Review: 1 Opus-runde på delspec'en (KLAR MED RETTELSER, indarbejdet).
 
 ## Hvorfor
 
@@ -10,111 +10,151 @@ bogens tekst (`relation.periode_raw`: »1676-†«, »-1353-«, »1712–38«); 
 `start_min/start_max/end_min/end_max/period_type` er tomme på alle 2.823 relationer. Designet valgte vej 3 (PE):
 perioden læses **i databasen**, så læsningen bor ved data og ikke i hver app.
 
-## Måling (prod 2026-12-02, læseadgang)
+## Måling (prod 2026-12-02, læseadgang; efterprøvet af review)
 
-535 ejerforhold (roller ejer, medejer, panthaver, forpagter, lejer → gods) har en periodetekst; 251 ejer-relationer
-har ingen. Den valgte påstands `date_raw` er lig `periode_raw` på alle 535, og ingen påstand på en relation har
-`date_min`. Klasser efter normalisering (bindestreg/en-dash/em-dash/U+2011 → »-«; dag og måned fjernes: »1331 (25.
-marts)« → 1331, »3. okt. 1685-†« → 1685-†):
+**Ejerforhold** = relation med `objekt_type = 'estate'` og `rolle` ∈ {ejer, medejer, panthaver, forpagter, lejer}
+(795 rækker, alle med en person som subjekt). 535 har en periodetekst, 260 ingen. Den valgte påstands `date_raw` er
+lig `periode_raw` på alle 535, og ingen påstand på en relation har `date_min`. Ingen tekst har start > slut eller er
+pakket i en ydre parentes.
 
-| Klasse | Form | Antal | Læses som |
-|---|---|---|---|
-| A | `1728` | 82 | nævnt som ejer i året (`floruit`, 1728–1728) — ikke en lukket periode (fase 2's regel) |
-| B | `1667-1668`, `1712-38` | 123 | lukket (`closed`) |
-| C | `1676-†` | 184 | fra året til ejerens død (`until_event`, slut tom) |
-| D | `-1358`, `til 1780` | 47 | kun slut (`open_start`) |
-| E | `1731-` | 29 | kun start (`open_end`) |
-| F | `-1353-` | 17 | nævnt i året (`floruit`) |
-| G | `-1357-1376-` | 11 | nævnt i spændet (`floruit`) |
-| H | `-1472-1479` | 2 | senest fra start, slut kendt (`closed`, `start_min` tom) |
-| I | `-1490-†` | 2 | senest fra start, til død (`until_event`, `start_min` tom) |
-| J | `-†` | 6 | til død, intet årstal (`until_event`, alle datoer tomme) |
-| X | resten | 32 | **ikke læst** (alle felter tomme) |
+| Klasse | Form (efter normalisering) | Antal | `period_type` | start_min | start_max | end_min | end_max |
+|---|---|---|---|---|---|---|---|
+| A | `Y` | 82 | floruit | Y₀ | Y₁ | Y₀ | Y₁ |
+| B | `Y-Z` | 123 | closed | Y₀ | Y₁ | Z₀ | Z₁ |
+| C | `Y-†` | 184 | until_event | Y₀ | Y₁ | – | – |
+| D | `-Z` | 47 | open_start | – | – | Z₀ | Z₁ |
+| E | `Y-` | 29 | open_end | Y₀ | Y₁ | – | – |
+| F | `-Y-` | 17 | floruit | Y₀ | Y₁ | Y₀ | Y₁ |
+| G | `-Y-Z-` | 11 | floruit | Y₀ | Y₁ | Z₀ | Z₁ |
+| H | `-Y-Z` | 2 | closed | – | Y₁ | Z₀ | Z₁ |
+| I | `-Y-†` | 2 | until_event | – | Y₁ | – | – |
+| J | `-†` eller `†` | 6 | until_event | – | – | – | – |
+| X | alt andet | 32 | – | – | – | – | – |
+
+Y₀ = 1. januar, Y₁ = 31. december i året Y; »–« = NULL. Y og Z er 3-4 cifre; Z med 2 cifre efter et Y med 4 får Y's
+århundrede (»1712-38« → 1738). Alle rækker opfylder den eksisterende CHECK `relation_periode_orden`.
 
 **Læst: 503 af 535 (94 %).** De 32 ulæste er to perioder i én tekst (»1690-1712 og 1744-†«, »medejer …, eneejer …«),
-»ca.«, »før/efter/senest«, »1447/1448«, »s.å.«, »afløst …« og prosa. De vises på kortet som »uden årstal« (dæmpet,
-PE valg 1). En senere redaktørrettelse af teksten læses automatisk (se B).
+»ca.«, »før/efter/senest«, »1447/1448«, »s.å.«, parenteser med andet end dag og måned (»… (udledt af forgængerens
+død)«) og prosa. De vises på kortet som »uden årstal« (dæmpet, PE valg 1).
+
+**Normalisering før klassifikation** (i denne rækkefølge):
+1. Bindestreger U+2010–U+2015 (inkl. U+2011) og U+2212 → `-`; mellemrum foldes; `btrim`.
+2. En ydre parentes om hele teksten fjernes (som `periodeTekst` i `@daa/core`).
+3. En parentes, der **kun** rummer dag og måned, fjernes: `\(\d{1,2}\.?\s*<måned>\.?\)` (»1331 (25. marts)« → 1331).
+4. Dag og måned foran et årstal fjernes: `\d{1,2}\.\s*<måned>\.?\s+` før 4 cifre (»3. okt. 1685-†« → 1685-†).
+5. `til Y` → `-Y`. Mellemrum omkring `-` fjernes (»1745- 1750«, »1745- †«).
+
+`<måned>` er en lukket liste (store/små bogstaver ligegyldige): jan, januar, feb, febr, februar, mar, marts, apr,
+april, maj, jun, juni, jul, juli, aug, august, sep, sept, september, okt, oktober, nov, november, dec, december.
 
 ## Mål
 
-1. `relation.start_min/start_max/end_min/end_max/period_type` på ejerforhold er altid **læsningen af `periode_raw`**,
-   også efter en rettelse, kopi eller ny relation.
-2. De 535 eksisterende læses i prod i ændringssæt, der kan fortrydes.
+1. På ethvert ejerforhold er de fem felter **altid læsningen af `periode_raw`** — efter import, rettelse, kopi,
+   sammenlægning, fortrydelse og 7b's promotion — uden at nogen writer skal huske det.
+2. De 503 læsbare tekster i prod får felterne udfyldt; de 32 ulæste og de 260 uden tekst har fem NULL.
 
 ## Ikke-mål
 
 - **Udledning:** »†« får ikke et slutår her; slutåret findes ved visning fra ejerens dødsår i `@daa/core` (spor 4), som
   `relativeDates.ts` gør for »s. M.«.
-- Dag og måned (perioder læses på årsniveau; kortet har 10-års trin). Ulæste klasser (X). `hører_under` (gård → majorat,
-  12) og andre roller. Begivenhedernes årstal på kortet flytter til spor 4, hvor `GeoPoint` alligevel udvides (D).
+- Dag og måned (perioder læses på årsniveau; kortet har 10-års trin). Ulæste klasser (X). `hører_under` (gård →
+  majorat, 12) og andre roller.
+- **Begivenhedernes årstal på kortet flytter til spor 4 (PE)**, hvor `GeoPoint` alligevel udvides; spor 3 er ren
+  database.
 - Ændringer i web/mobil.
 
 ## Anti-mål
 
-- En læsning, der ligner bogen mere præcist, end bogen er (»1728« som 1728–1728 lukket; ydre spænd over to perioder).
-- En påstand eller konklusion, der ændres. Bogens tekst forbliver uændret.
-- En fortrydelse, der ikke kan gennemføres uden `force`.
+- En læsning, der ligner bogen mere præcist, end bogen er (»1728« som lukket 1728–1728; ydre spænd over to perioder).
+- En påstand, konklusion eller periodetekst, der ændres.
+- En fortrydelse, der efter denne ændring kræver `force`, hvor den ikke gjorde før.
+- Felter, der kan komme ud af takt med teksten.
 
 ## Design
 
 ### A. Læseren — `private.laes_periode(text)` (D)
 
-- `IMMUTABLE`, ren SQL/plpgsql i skemaet `private` (ingen klient-EXECUTE, uden for `c1`-listen). Returnerer
-  `(start_min, start_max, end_min, end_max, period_type)`; årsgrænser som `1. jan.`/`31. dec.`.
-- Grammatik = tabellens klasser A–J; alt andet giver fem NULL. Start > slut giver også NULL (ulæst, ikke fejl).
-  Tocifret slutår får startårets århundrede (»1712-38« → 1738), som `periodeNoegle` i `@daa/core`.
-- Fast testsæt (opdigtede/generiske tekster, ingen personnavne) med én linje pr. klasse og grænsetilfælde.
+- `IMMUTABLE`, plpgsql i skemaet `private` (ingen klient-EXECUTE; uden for `c1`-listen). Returnerer
+  `(start_min, start_max, end_min, end_max, period_type, status)`, hvor `status` ∈ `tom` (NULL/tom tekst), `laest`
+  (klasse A–J), `ulaest` (X) og `omvendt` (B, G eller H med start > slut). Kun `laest` giver felter; de andre giver
+  fem NULL.
+- Grammatik og felter = tabellen og normaliseringen ovenfor — ikke andet.
 
-### A2. Én testliste for begge læsere (D)
+### B. Felterne er en afledt projektion (PE: »afledt felt«)
 
-`@daa/core` læser allerede perioder: `anker()` i `ejerraekke.ts` finder start- og slutår, så samme ejerperiode fra to
-udgaver vises én gang. Spor 3 giver en læser nummer to i databasen. For at de ikke glider fra hinanden:
+Samme mekanisme som `person.visning_*` (invariant 4):
 
-- **Én fælles testliste** `packages/core/src/__tests__/fixtures/ejerperioder.json` (tekst → databasens fem felter og
-  `@daa/core`'s anker). SQL-testen indlæser samme fil (`\set` + `jsonb_array_elements`), og en vitest-test kører
-  `anker()` på den. Begge skal give de forventede svar; en ny klasse kræver en linje i filen.
-- **Regel:** de to læsere skal være enige om **hvilke årstal teksten nævner** (første og sidste). De må være uenige om
-  betydningen: `anker()` læser »-1353-« som kun-slut til sammenlægning, databasen som »nævnt i 1353« (`floruit`). Hver
-  forskel står i filen med begrundelse.
-- **Ansvarsdeling:** kortet (spor 4) bruger **databasens felter**, ikke sin egen læsning. `anker()` bruges kun til
-  sammenlægning af dubletter på gods- og personsiden, hvor perioden vises som bogens tekst.
+- **`version_pk_registry`:** `relation` får `skip_cols = {start_min, start_max, end_min, end_max, period_type}`. Så
+  logger `log_change` dem ikke, fortryd sammenligner uden dem (`_version_current_row`), og en ren genberegning logges
+  ikke (»no-op-skip«). Ældre ændringssæt (i prod: 151 `red_ret_ejerforhold`, 179 `red_sammenlaeg_estate`, 46
+  `red_kopier_ejerforhold`, 1 `red_flyt_estate_relation`, 1 `red_nulstil_erhvervelsesmaade`) kan fortsat fortrydes
+  i samme rækkefølge som før.
+- **Trigger `trg_relation_periode` (BEFORE INSERT OR UPDATE ON relation, FOR EACH ROW):** er rækken et ejerforhold,
+  sættes de fem felter til `private.laes_periode(NEW.periode_raw)` — altid, så et eksplicit skrevet felt overskrives.
+  Var rækken et ejerforhold før en UPDATE og er det ikke længere, nulstilles felterne. Andre relationer røres ikke.
+  Dækker alle writers automatisk, også `red_kopier_ejerforhold` (kopierer i dag felterne), `red_relation`,
+  `red_tilfoej_relation`, fortrydelsens `_version_upsert_row` og 7b's promotion.
+- **`red_ret_ejerforhold`'s validering** bruger læseren i stedet for sin egen regex (der ikke kender U+2011):
+  `omvendt` afvises med `EJERFORHOLD_PERIODE` (»slutter før den starter«); en tekst uden årstal afvises som i dag,
+  **undtagen** når læseren siger `laest` (klasse J, »-†«); `ulaest` accepteres som bogens tekst. Ingen andre writers
+  ændres.
+- **`period_type`-vokabular:** CHECK `relation_period_type_chk`: `period_type IS NULL OR period_type IN ('closed',
+  'open_start','open_end','ongoing','floruit','until_event')` (invariant 9; alle rækker er NULL i dag).
+- **Vagt i `db-verify.sql`:** på alle ejerforhold er de fem felter lig `private.laes_periode(periode_raw)`; trigger og
+  skip_cols findes. (Andre relationer kontrolleres ikke: andre roller kan senere få egne perioder.)
 
-### B. Skrivevejene sætter felterne i samme sætning (D)
+### C. Engangsberegningen (D)
 
-Ingen trigger og ingen CHECK: fortryd genskaber `foer` med en almindelig `UPDATE` og sammenligner hele rækken, så en
-beregnende trigger ville omskrive den genskabte række, og en CHECK ville afvise snapshots fra før i dag. Derfor sætter
-hver writer, der skriver `periode_raw` på et ejerforhold, de fem felter fra `private.laes_periode` i **samme**
-`INSERT`/`UPDATE`; `change_event.efter` fanger dem, og fortryd er ordret.
-
-- `red_ret_ejerforhold`: `UPDATE … SET rolle, periode_raw, (fem felter)`. Dens egen periodevalidering
-  (`EJERFORHOLD_PERIODE`, start > slut) bruger læseren, så der kun er én grammatik (den nuværende regex kender ikke
-  U+2011).
-- `red_kopier_ejerforhold`: kopierer i dag felterne fra kilden — læser i stedet teksten (samme resultat efter
-  backfill, robust før).
-- `red_relation`, `red_tilfoej_relation`: sætter felterne, når objektet er et gods og rollen en af de fem.
-- **Vagt i `db-verify.sql`:** for alle ejerforhold er de fem felter lig læsningen af `periode_raw`; for alle andre
-  relationer er de tomme. Fanger en writer, der glemmer det (fx 7b's promotion, hvis den skriver ejerforhold).
-
-### C. Engangskørslen (D)
-
-- **Ét ændringssæt pr. gods** (som #409 pr. person/familie), via en `red_*`-funktion med loft på antal (1–2000 id'er,
-  `22023`) eller en ceremoni-blok; kun rækker, hvor felterne afviger fra læsningen.
-- **Fortryd-prøve (planens første opgave; fejler den, går spec'en tilbage til PE):** gammel
-  `red_ret_ejerforhold`-ændring → backfill → fortryd backfill → fortryd den gamle, **uden force**, lokalt.
-- Generalprøve på en prod-kopi; tal før/efter i runbooken; backup af de berørte rækker i `~/.private`.
+- I samme navngivne DDL-blok, efter triggeren: `UPDATE relation SET periode_raw = periode_raw WHERE <ejerforhold>`
+  uden ændringssæt (bulk-sti; felterne er skip_cols og logges ikke). Triggeren beregner. Ingen ny `red_*`-funktion,
+  ingen grants.
+- Den skal ikke fortrydes: felterne følger teksten, og teksten er uændret. Fortryder man senere en tekstrettelse,
+  genberegner triggeren felterne fra den genskabte tekst.
 
 ### D. Repræsentation (D, linje i `docs/decisions.md`)
 
 Påstandene røres ikke. `assertion` har kun ét datointerval og kan ikke bære start og slut; `date_raw` = `periode_raw`
-på alle. Relationens fem felter er en **projektion af teksten** (invariant 4's mønster: afledt, aldrig redigeret
-direkte) og ikke et nyt kildeudsagn — derfor ingen ny `grund`, ingen undtagelse fra invariant 1 og ingen journalrække
-i `paastand_korrektion`.
+på alle. Relationens fem felter er en **projektion af teksten** (invariant 4) og ikke et nyt kildeudsagn — derfor
+ingen ny `grund`, ingen undtagelse fra invariant 1 og ingen journalrække i `paastand_korrektion`. Det afviger fra det
+overordnede designs »journalført i ændringssæt« (PE valgte afledt felt efter review): det journalførte er teksten.
+
+### E. Én testliste for databasen og `@daa/core` (D)
+
+`@daa/core` læser allerede perioder: `anker()` i `ejerraekke.ts` finder start- og slutår, så samme ejerperiode fra to
+udgaver vises én gang.
+
+- **Fælles fil** `tests/fixtures/ejerperioder.json` (uden for `packages/`, så CI's PostgreSQL-jobs kører, når den
+  ændres). Hver linje: tekst (opdigtede/generiske årstal, ingen navne), klasse, databasens forventede seks felter og
+  kernens forventede anker `{s, e}`.
+- SQL-testen indlæser filen (`\set` + `jsonb_array_elements`) og kører læseren; en vitest-test i `@daa/core` kører
+  `anker()` (eksporteres som `periodeAnker`) på samme fil.
+- De to læsere må være uenige om betydning — `anker()` læser »-1353-« som kun-slut og et ydre spænd på X-tekster,
+  fordi den kun bruges til at slå dubletter sammen; begge forventninger står i filen pr. linje. En ny periodeform
+  kræver en linje i filen.
+- **Ansvarsdeling:** kortet (spor 4) bruger databasens felter; `anker()` bruges kun til sammenlægning af dubletter på
+  gods- og personsiden, hvor perioden vises som bogens tekst.
+
+### F. Tests
+
+- Læseren: hver klasse, hver normaliseringsregel, `omvendt`, århundredeudvidelse, NULL/tom tekst, X-eksempler; output
+  opfylder `relation_periode_orden`.
+- Trigger: INSERT og UPDATE via de fire writers; rolle ud af de fem nulstiller; eksplicit forkerte felter overskrives.
+- Fortryd: en `red_ret_ejerforhold`- og en `red_nulstil_erhvervelsesmaade`-ændring skrevet **før** blokken →
+  blokken (skip_cols + trigger + engangsberegning) → fortryd begge **uden force**; felterne følger den genskabte
+  tekst; db-verify grøn.
+- Opgraderingstest fra prods commit (signatur uændret for `red_ret_ejerforhold`).
 
 ## Hvad rammer prod
 
-- **DDL:** én ny funktion i `private`, fire writer-kroppe, én verify-enhed. Ingen nye tabeller, kolonner eller grants;
-  anon-fladen er uændret.
-- **Data:** 503 relationer får fem felter udfyldt i ~ét ændringssæt pr. gods; ingen tekst, påstand eller konklusion
-  ændres. Læseren (web/mobil) læser ikke felterne endnu, så intet synligt ændrer sig før spor 4.
-- **Rækkefølge:** DDL → generalprøve → backfill → merge (CLAUDE.md: DDL før merge).
+- **DDL (én navngivet blok sidst i `db-migrations.sql`):** `private.laes_periode`, trigger, skip_cols for
+  `relation`, CHECK på `period_type`, ny krop af `red_ret_ejerforhold`, engangsberegningen. Ingen nye tabeller,
+  kolonner eller grants; anon-fladen er uændret.
+- **Data:** 503 relationer får fem felter; ingen tekst, påstand eller konklusion ændres. Web/mobil læser ikke felterne
+  endnu, så intet synligt ændrer sig før spor 4.
+- **Rækkefølge:** tjek `origin/main` for parallelle ændringer af `red_ret_ejerforhold` og `version_pk_registry` →
+  generalprøve på prod-kopi (blok + fortryd af et ældre fase 2-sæt uden force + db-verify) → blokken i prod →
+  db-verify → merge.
+- **7b:** promotion af ejerforhold er dækket af triggeren; 7b-sessionen varsles om, at felterne er afledte og ikke må
+  skrives som kildeudsagn.
 - **mobil:** ikke relevant — ingen klientændring.
