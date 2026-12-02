@@ -529,6 +529,29 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 74. 27 dødsdatoer uden eget år får en rettet læsning (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/dato-409/haandrettelse/haand409.zsh` (præcis ét flag; pinner
+kørslens sha256 `31c392a9…d9e2` og fortryd-testens `f4058f9b…8403`). Kørsel: `docs/runbooks/2026-12-02-haandrettelse-409.sql`,
+genereret af `tools/dato-409/haandrettelse/runbook.py`. Ingen DDL.
+
+- **Grundlag:** projektejerens gennemgang i et lokalt HTML-ark (`ark.tpl.html` + `rows.json`, sha `c35662d2…`; 30 fødsels-
+  og dødsdatoer på afdøde, ikke-private personer, hvor bogen skriver »s. A.«, »s.m.«, »s.d.« o.l.). Svar (`svar.json`,
+  sha `37c8d6e9…`): 28 »brug buddet«, 2 »ret ikke« (77 »147(5?)«, 1070 uden ankerdato). Buddene er læst af bogens
+  tekst; kæden fødsel → dåb → død gav forkerte bud hos voksne (»s. A.« henviser til seneste dato i teksten).
+  1300 (»25 April 186l«, læsefejl) er taget ud og rettes med »Ret læsefejl«. Tre 2018-20-værdier med sted fik dato +
+  sted (projektejeren: »dato + sted«), fx »† s.d. på Pederstrup« → »† 29. juni 1869 på Pederstrup«.
+- **Hvorfor kun fødsel/død:** ingen læser bruger grænser for dåb og begravelse (feed, »på denne dag« og jubilæer læser
+  kun fødsel/død), så de ~290 relative dåbs-/begravelsesdatoer er parkeret i #409.
+- **Skrivevej:** `red_edit_oplysning` som redaktionen (ny egen påstand med bogens ord, samme kilde og side; konklusionen
+  flyttes), ét ændringssæt pr. person med summary `haandrettelse-409: …`. Bogens påstand er uændret.
+- **Backup:** `~/.private/haand-409/daa-prod-20261202141251Z-foer-haand-409.dump` (sha256 `af7614b0…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 27 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; bagefter 0 sæt og 0 nye påstande i prod.
+- **Kørsel:** `DEPLOY_OK`, nye påstande **16916–16942**, ændringssæt **7656–7682**; udskrift i `~/.private/haand-409/`.
+  Efterkontrol (MCP, læs): 27/27 valgt og `afklaret` med grænser (18 dagpræcise, 9 kun år: »maj 1813« og »febr. 1643«
+  kan ikke gemmes med måned); de 27 gamle påstande uændrede.
+- **Fortryd:** i personens historik, eller `haand409.zsh --fortryd` (fortryder alle `haandrettelse-409:`-sæt baglæns).
+
 ## 73. Embeder, der kun er belagt på datoen, er markeret »nævnt som« (#530) — dataceremoni — LIVE i prod (2026-12-02)
 
 **Kørt 2/12 (13:30 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script, der pinner
