@@ -49,6 +49,8 @@
 # og »division by zero« fra SELECT 1/0) og den forventede kode med den forventede nøgle står i udskriften.
 set -euo pipefail
 p=${1:?database-praefiks}
+# Ruling 29: præfikset skal være et rent basenavn; med »=« eller mellemrum læser psql -d det som en forbindelsesstreng.
+[[ "$p" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_SAMMENLIGNING_NAVN_UGYLDIG: præfiks='$p' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }
 D=tests/sql/import-kontrol
 [ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql mangler i $D (kør fra repo-roden)" >&2; exit 1; }
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"

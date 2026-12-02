@@ -57,6 +57,10 @@
 --      der kun adskiller sig i personernes navne, giver derfor i dag samme TOTAL. Navnet bliver først synligt, når L1a
 --      gemmer det som faktum eller påstand (eller undtagelserne erstattes af en uuid-stripper inde i jsonb).
 --   3. SLETTET-rækkers indhold og audit-rækkernes indhold indgår ikke.
+--   4. Undtagelsen for private.extraction_run.run_key/input_sha256 fjerner hele kolonnen, men kun L0's klasser er
+--      id-afledte; write_interpretation_proposal, write_header_evidence og write_relation_persona skriver id-frit indhold
+--      dér. L1 skal indsnævre (kun en manifest-sha) eller erstatte undtagelsen, før de klasser føres gennem en import,
+--      ellers kan to imports med forskelligt indhold give samme TOTAL (se undtagelseslisten og README.md).
 -- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund
 -- »<KODE>: <tabel> <pk> (<detalje>)« efterfulgt af »INDHOLDSHASH_FEJL: <n> fund«: INDHOLDSHASH_TABEL_UKENDT,
 -- INDHOLDSHASH_RAEKKE_MANGLER.
@@ -104,14 +108,32 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),
   -- Task 12 (Ruling 28): fundet af test-import-ende-til-ende.sh's samme_total_to_baser (eneste afvigende linje).
+  -- Undtagelsen fjerner HELE kolonnen for alle rækker, men kun L0's to klasser er id-afledte i dag. Otte funktioner i
+  -- schema.sql skriver private.extraction_run (fix-runde 1, I1; bekræftet med grep »INSERT INTO private.extraction_run«):
+  --   id-afledt (L0, prøvet i e2e'en): private.ensure_reimport_source_evidence (source_evidence + person_create):
+  --     run_key = run_key_prefix||manifest_sha256, input_sha256 = manifest_sha256;
+  --   samme form (prefix||manifest_sha256 / manifest_sha256), id-afledt kun hvis klassens manifest bærer id'er; ikke i
+  --     L0's importvej i dag: private.migrate_legacy_narrative_record, private.clause_write_prepare,
+  --     private.write_publication_persona, private.write_record_persona;
+  --   id-FRIT indhold, som undtagelsen ville skjule, hvis klassen kom gennem en import:
+  --     private.write_interpretation_proposal (run_key 'interpretation-proposal:'||runner_manifest_sha256, input_sha256 =
+  --     payloadens runner_manifest_sha256), private.write_header_evidence (run_key og input_sha256 fra kalderens p_run) og
+  --     private.write_relation_persona (run_key med payloadens profilnavn: 'relation-persona:'||profile||':'||manifest-sha;
+  --     input_sha256 = manifest-sha).
+  -- L1 skal indsnævre eller erstatte undtagelsen, før de klasser føres gennem en import (README, »Kendte grænser« 4).
   ('private.extraction_run', 'run_key',
-   'run_key_prefix||manifest_sha256 (batchens manifest-sha) i schema.sql:private.ensure_reimport_source_evidence '
-   '(INSERT INTO private.extraction_run … VALUES(…,(v_profile.writer_config->>''run_key_prefix'')||v_batch.manifest_sha256,…)). '
-   'Manifestets sha er id-afledt: den dækker person_create-payloadens source_record_placement_id (databasens uuid) og '
-   'import.id (build_import_manifest.py, modulets docstring: »Manifestets sha er ikke ens mellem kopi og prod«)'),
+   'id-afledt i L0: run_key_prefix||manifest_sha256 i schema.sql:private.ensure_reimport_source_evidence. Manifestets '
+   'sha dækker person_create-payloadens source_record_placement_id (databasens uuid) og import.id '
+   '(build_import_manifest.py, docstring: »Manifestets sha er ikke ens mellem kopi og prod«). Andre skrivere af kolonnen: '
+   'migrate_legacy_narrative_record, clause_write_prepare, write_publication_persona, write_record_persona (samme '
+   'prefix||manifest-sha-form) og write_interpretation_proposal, write_header_evidence, write_relation_persona (id-frit '
+   'indhold: runner_manifest_sha256, kalderens run_key, profilnavn), som undtagelsen ville skjule; se kommentaren ovenfor'),
   ('private.extraction_run', 'input_sha256',
-   'batchens manifest_sha256 i schema.sql:private.ensure_reimport_source_evidence (samme INSERT som run_key); '
-   'id-afledt af samme grund (placeringens uuid og import.id i manifestet, build_import_manifest.py''s docstring)'),
+   'id-afledt i L0: batchens manifest_sha256 i schema.sql:private.ensure_reimport_source_evidence (samme INSERT som run_key; '
+   'placeringens uuid og import.id i manifestet, build_import_manifest.py''s docstring). Andre skrivere: samme fire med '
+   'manifest-sha og write_relation_persona (manifest-sha); write_interpretation_proposal (payloadens '
+   'runner_manifest_sha256) og write_header_evidence (kalderens p_run->>input_sha256) er id-frit indhold, som '
+   'undtagelsen ville skjule; se kommentaren ovenfor'),
   ('private.source_record_occurrence', 'structural_fingerprint',
    'sha256 af elementets payload::text i schema.sql:private.ensure_reimport_source_evidence, kaldt fra både '
    'public.red_apply_reimport_person_create og public.red_apply_reimport_source_evidence. Kolonnen fjernes for alle '

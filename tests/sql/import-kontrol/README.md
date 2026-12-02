@@ -150,6 +150,14 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    giver derfor i dag samme TOTAL.** Navnet bliver først synligt, når L1a gemmer det som faktum eller påstand (eller
    undtagelserne erstattes af en uuid-stripper inde i jsonb).
 3. Slettede rækkers indhold og audit-rækkernes indhold indgår ikke.
+4. **Undtagelsen for `private.extraction_run.run_key`/`input_sha256` (Task 12, Ruling 28) er for bred til L1.** Den
+   fjerner hele kolonnen, men kun L0's klasser (`ensure_reimport_source_evidence`: `run_key_prefix||manifest-sha`) er
+   id-afledte i dag. Otte funktioner skriver tabellen: `migrate_legacy_narrative_record`, `clause_write_prepare`,
+   `write_publication_persona` og `write_record_persona` har samme manifest-sha-form; `write_interpretation_proposal`
+   (`runner_manifest_sha256`), `write_header_evidence` (kalderens `run_key`/`input_sha256`) og `write_relation_persona`
+   (profilnavnet i `run_key`) skriver id-frit indhold. **Når L1 fører disse klasser gennem en import, skal undtagelsen
+   indsnævres (fx kun fjerne værdien, når den er batchens manifest-sha, eventuelt med præfiks) eller erstattes;
+   ellers kan to imports med forskelligt indhold give samme TOTAL.**
 
 Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kloner, så også fixturens uuid'er er
 forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
@@ -198,7 +206,10 @@ den, også ved replay. Replayen giver `already_applied`, præcis én ny listeræ
 autorisationen) og ingen forretningsrækker; vinduet før/efter replay ser kun autorisationen (NY), og før første kørsel
 → efter replay er også grøn.
 
-**Miljøet.** Scriptet kører kun mod en lokal server: `PGHOST` skal være tom, en socket-mappe eller loopback (CI), og
+**Miljøet.** Præfikset og `E2E_KOPI_BASE` skal være rene basenavne (`^[a-z][a-z0-9_]*$`), ellers
+`IMPORT_E2E_NAVN_UGYLDIG` før enhver forbindelse (Ruling 29: en værdi med `=` eller mellemrum ville blive læst som en
+forbindelsesstreng); `test-import-sammenligning.sh`'s præfiks tjekkes på samme måde (`IMPORT_SAMMENLIGNING_NAVN_UGYLDIG`).
+Scriptet kører kun mod en lokal server: `PGHOST` skal være tom, en socket-mappe eller loopback (CI), og
 serverens `inet_server_addr()` kontrolleres. `PGHOST`/`PGPORT`/`PGUSER` sættes eksplicit, `PGSERVICE`, `PGOPTIONS` og
 `DAA_REIMPORT_ACTOR_ID` fjernes, og R startes med `--no-environ` (ingen `~/.Renviron`). På de friske baser er
 `DAA_REIMPORT_ACTOR_ID` ikke sat, så runnerens `resolve_import_actor` (den ene redaktør, ellers

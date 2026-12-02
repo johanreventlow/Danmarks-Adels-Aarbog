@@ -32,6 +32,8 @@
 #                                  efter replay er også grøn.
 #      element_id_uden_navne       (M4) de opdigtede navne findes i basen (narrativerne), men ingen element_id på
 #                                  listen indeholder dem; element_id'erne er præcis manifestets element_key'er (+ replay).
+#      navn_valideres              (Ruling 29) præfiks/E2E_KOPI_BASE med »host=x« afvises med *_NAVN_UGYLDIG før
+#                                  enhver forbindelse (her og i test-import-sammenligning.sh).
 #      kopi_tilstand               (kun ved unix-socket) scriptet køres med E2E_KOPI_BASE mod <præfiks>_k: exit 0, basen
 #                                  bevaret; anden kørsel mod samme base afvises (E2E_FIXTURE_FINDES), basen bevaret.
 set -euo pipefail
@@ -42,6 +44,11 @@ PY=${PYTHON:-python3}
 ANTAL=${E2E_ANTAL:-2}
 KOPI=${E2E_KOPI_BASE:-}
 fail() { echo "IMPORT_E2E_TEST_FEJL: $1" >&2; exit 1; }
+# Ruling 29: præfikset og E2E_KOPI_BASE skal være rene basenavne. En værdi med »=« eller mellemrum læses ellers af
+# psql/createdb/R som en forbindelsesstreng (fx »e2e host=x«) og går uden om PGHOST-vagten nedenfor.
+basenavn() { [[ "$1" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_E2E_NAVN_UGYLDIG: $2='$1' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }; }
+basenavn "$p" præfiks
+[ -z "$KOPI" ] || basenavn "$KOPI" E2E_KOPI_BASE
 for f in "$D/snapshot.sql" "$D/sammenlign.sql" "$D/indholdshash.sql" "$D/e2e-fixture.sql" "$D/e2e-bootstrap.sql" \
          "$D/e2e_pakke.py" "$D/e2e_autoriser.R" "$S/apply_reimport.R" "$S/build_import_manifest.py"; do
   [ -f "$f" ] || fail "$f mangler (kør fra repo-roden)"
@@ -241,6 +248,16 @@ if [ -n "$KOPI" ]; then
 fi
 
 # ---------- friske baser ----------
+# Ruling 29: et præfiks/E2E_KOPI_BASE med en forbindelsesstreng afvises, før der forbindes. PGHOST peger på en mappe, der
+# ikke findes, så enhver forbindelse ville give en anden fejl end navnekoden. Det samme for test-import-sammenligning.sh.
+navn_afvist() { local rc=0 out; out=$(env "$@" 2>&1) || rc=$?
+  [ "$rc" != 0 ] && grep -q '_NAVN_UGYLDIG: ' <<<"$out" && ! grep -qi 'connection\|forbind\|psql:' <<<"$out" \
+    || { echo "$out" >&2; fail "navn_valideres: $* blev ikke afvist med _NAVN_UGYLDIG før forbindelse (exit $rc)"; }; }
+navn_afvist PGHOST=/findes-ikke bash "$0" 'e2e host=x'
+navn_afvist PGHOST=/findes-ikke E2E_KOPI_BASE='kopi host=x' bash "$0" e2e
+navn_afvist PGHOST=/findes-ikke bash tests/sql/test-import-sammenligning.sh 'importcmp host=x'
+echo "OK navn_valideres (præfiks og E2E_KOPI_BASE med »host=x« afvist før forbindelse, også i test-import-sammenligning.sh)"
+
 A="${p}_a"; B="${p}_b"; K="${p}_k"
 for d in "$A" "$B" "$K"; do dropdb --if-exists "$d"; done
 frisk() { createdb "$1"; for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$1" -f "$f"; done
