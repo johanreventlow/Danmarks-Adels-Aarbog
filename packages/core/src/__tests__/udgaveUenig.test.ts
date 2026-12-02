@@ -83,9 +83,27 @@ describe('sammenfoldning, når udgaverne er uenige om moderen', () => {
     expect(r.db.parentChild.some((pc) => pc.udgaveUenig)).toBe(false);
   });
 
+  it('fælles far, forskellige mødre, men intet fælles vital-belæg → karantæne (kan være halvsøskende med samme navn)', () => {
+    const medAar = (b39: number | null, b18: number | null, d39: number | null = null, d18: number | null = null): Db => ({
+      ...raa,
+      persons: raa.persons.map((p) =>
+        p.id === 'barn39' ? { ...p, born: b39, died: d39 } : p.id === 'barn18' ? { ...p, born: b18, died: d18 } : p),
+    });
+    for (const d of [medAar(1630, 1633), medAar(null, null), medAar(1630, null, 1650, 1652)]) {
+      const r = collapseSameAs(d, kanter, new Map(), udgaveForRaekke);
+      expect(r.quarantined.map((q) => q.reason)).toEqual(['konkurrerende forældre (forskellige ikke-tomme sæt)']);
+      expect(r.canonicalIdById.barn39).toBeUndefined();
+      expect(r.db.parentChild.some((pc) => pc.udgaveUenig)).toBe(false);
+    }
+    // Samme dødsår (fødselsår mangler i den ene udgave) er belæg nok: foldes med udgavemærket.
+    const r = collapseSameAs(medAar(null, 1630, 1652, 1652), kanter, new Map(), udgaveForRaekke);
+    expect(r.quarantined).toEqual([]);
+    expect(r.db.parentChild.find((pc) => pc.child === 'barn18' && pc.parent === 'ingeborg')?.udgaveUenig).toEqual({ sourceIds: ['3'] });
+  });
+
   it('validateGroups: delt forælder accepteres, helt adskilte sæt afvises', () => {
     const d: Db = {
-      persons: [P('a', 'a'), P('b', 'b'), P('f', 'f'), P('m1', 'm1'), P('m2', 'm2')],
+      persons: [P('a', 'a', null, 1700), P('b', 'b', null, 1700), P('f', 'f'), P('m1', 'm1'), P('m2', 'm2')],
       unions: [],
       parentChild: [
         { child: 'a', parent: 'f', union: 'u1' }, { child: 'a', parent: 'm1', union: 'u1' },

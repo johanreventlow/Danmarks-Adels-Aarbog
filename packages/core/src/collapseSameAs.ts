@@ -123,6 +123,15 @@ function adskilteForaeldre(parentSets: Set<string>[]): boolean {
   return ![...nonEmpty[0]].some((p) => nonEmpty.every((s) => s.has(p)));
 }
 
+// Mindst to medlemmer med samme kendte fødselsår eller samme kendte dødsår.
+function fællesVitalBelæg(ps: AppPerson[]): boolean {
+  const ens = (vals: (number | null)[]) => {
+    const kendte = vals.filter((v): v is number => v != null);
+    return new Set(kendte).size < kendte.length;
+  };
+  return ens(ps.map((p) => p.born)) || ens(ps.map((p) => p.died));
+}
+
 // Validér grupperne på den fuldt omskrevne, KOMBINEREDE forældre-graf FØR nogen kant droppes
 // (spec §6): en tavs self-edge-drop ville ellers skjule netop den konflikt vi skal fange, og to
 // grupper der er sikre hver for sig kan konflikte samlet. Fejlende grupper karantæneres (foldes
@@ -189,7 +198,10 @@ export function validateGroups(
       const parentSets = ids.map(
         (id) => new Set((pcByChild.get(id) ?? []).map((pc) => cid(cm, pc.parent))),
       );
-      if (adskilteForaeldre(parentSets)) {
+      // Overlappende men forskellige sæt foldes desuden kun med et positivt vital-belæg: mindst to medlemmer med samme
+      // fødsels- eller dødsår. Ellers kan det være halvsøskende med samme navn (et barn opkaldt efter en død søskende,
+      // med en ny mor) — de må aldrig foldes sammen, så de karantæneres som før.
+      if (adskilteForaeldre(parentSets) || (ikkeFaelles(parentSets).size > 0 && !fællesVitalBelæg(ps))) {
         rej(canon, 'konkurrerende forældre (forskellige ikke-tomme sæt)');
         continue;
       }
