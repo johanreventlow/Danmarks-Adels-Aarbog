@@ -1421,12 +1421,13 @@ BEGIN
       private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb), private.creation_import_capture(),
       private.creation_import_after_sha(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
   END IF;
-  -- Task 4: kontrollen og den afledte-tabel-test er lukkede for alle klientroller (red_finalize_import_batch står på
-  -- red_*-listen ovenfor).
+  -- Task 4: kontrollen, den afledte-tabel-test og den udskudte finalize-vagts triggerfunktion (Ruling 17) er lukkede for
+  -- alle klientroller (red_finalize_import_batch står på red_*-listen ovenfor).
   IF to_regprocedure('private.creation_import_afledt_tabel(text)') IS NOT NULL
-     AND to_regprocedure('private.creation_import_kontroller(uuid)') IS NOT NULL THEN
-    REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid)
-      FROM PUBLIC,anon,authenticated,service_role;
+     AND to_regprocedure('private.creation_import_kontroller(uuid)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_batch_finaliseret()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
+      private.creation_import_batch_finaliseret() FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;

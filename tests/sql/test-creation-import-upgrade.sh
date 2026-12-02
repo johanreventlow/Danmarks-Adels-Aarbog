@@ -2,9 +2,9 @@
 # 7b L0 (import-enhed og skriveliste). Prods deploy-form: blokken `-- BEGIN creation-import-l0` …
 # `-- END creation-import-l0` sidst i db-migrations.sql alene, i ÉN psql-transaktion (-1). Blokken sætter
 # lock_timeout/statement_timeout, opretter de tre tabeller (private.creation_import, …_batch, …_write), hjælperne og de
-# tre red_* (red_create_import, red_begin_import_batch, red_finalize_import_batch), fangsttriggeren på hver katalogtabel
-# og private.person_purge_undtagelser() (endelig definition; ellers afviger prods katalog fra schema.sql) og nulstiller
-# de to SET LOCAL sidst. Ingen eksisterende signatur ændres; ingen data.
+# tre red_* (red_create_import, red_begin_import_batch, red_finalize_import_batch), fangsttriggeren på hver katalogtabel,
+# den udskudte finalize-vagt på koblingen (Ruling 17) og private.person_purge_undtagelser() (endelig definition; ellers
+# afviger prods katalog fra schema.sql) og nulstiller de to SET LOCAL sidst. Ingen eksisterende signatur ændres; ingen data.
 # Brug: bash tests/sql/test-creation-import-upgrade.sh <db-præfiks> <prods-commit>   (fx l0t_up 65c97c27)
 # 1) Frisk reference (bootstrap + schema.sql + db-rls.sql): hele kataloget; verify-enheden er grøn.
 # 2) Prod-formet base (2. arg = prods SQL, migrationer to gange): ingen af de nye objekter; verify-enheden er RØD
@@ -88,7 +88,8 @@ GRANT EXECUTE ON FUNCTION public.red_begin_import_batch(uuid,uuid,text,text) TO 
 CREATE OR REPLACE FUNCTION private.creation_import_afledt_tabel
 CREATE OR REPLACE FUNCTION private.creation_import_kontroller
 CREATE OR REPLACE FUNCTION public.red_finalize_import_batch
-REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid)
+CREATE OR REPLACE FUNCTION private.creation_import_batch_finaliseret
+REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
 REVOKE ALL ON FUNCTION public.red_finalize_import_batch(uuid) $ALLE
 GRANT EXECUTE ON FUNCTION public.red_finalize_import_batch(uuid) TO authenticated;
 DO \$creation_import_trigger\$

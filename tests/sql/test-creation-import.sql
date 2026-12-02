@@ -258,17 +258,35 @@ BEGIN
         VALUES('testslaegt-a-t3',-999999,v_p,private.reimport_canonical_json_sha256(v_p),gen_random_uuid()); v_err:='ingen fejl';
   EXCEPTION WHEN foreign_key_violation THEN v_err:='fk'; END;
   PERFORM pg_temp.fejl('tabel (FK source)',v_err,'fk');
-  -- Koblingen batch -> import: én import pr. batch, FK'er begge veje.
-  INSERT INTO private.creation_import_batch(batch_id,import_id) VALUES(v_batch,v_id);
+  -- Koblingen batch -> import: én import pr. batch, FK'er begge veje, og begyndertransaktionen er påkrævet (Ruling 17).
   BEGIN INSERT INTO private.creation_import_batch(batch_id,import_id) VALUES(v_batch,v_id); v_err:='ingen fejl';
+  EXCEPTION WHEN not_null_violation THEN v_err:='not null'; END;
+  PERFORM pg_temp.fejl('kobling (begin_xid påkrævet)',v_err,'not null');
+  INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid) VALUES(v_batch,v_id,pg_current_xact_id());
+  BEGIN INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid) VALUES(v_batch,v_id,pg_current_xact_id());
+    v_err:='ingen fejl';
   EXCEPTION WHEN unique_violation THEN v_err:='unik'; END;
   PERFORM pg_temp.fejl('kobling (én import pr. batch)',v_err,'unik');
-  BEGIN INSERT INTO private.creation_import_batch(batch_id,import_id) VALUES(gen_random_uuid(),v_id); v_err:='ingen fejl';
+  BEGIN INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid) VALUES(gen_random_uuid(),v_id,pg_current_xact_id());
+    v_err:='ingen fejl';
   EXCEPTION WHEN foreign_key_violation THEN v_err:='fk'; END;
   PERFORM pg_temp.fejl('kobling (FK batch)',v_err,'fk');
   PERFORM pg_temp.fejl('kobling (indeks på import_id)',
     (EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='private' AND tablename='creation_import_batch'
              AND indexdef LIKE '%(import_id)%'))::text,'true');
+  PERFORM pg_temp.fejl('kobling (begin_xid er xid8 NOT NULL)',
+    (SELECT format_type(a.atttypid,a.atttypmod)||'|'||a.attnotnull::text FROM pg_attribute a
+      WHERE a.attrelid='private.creation_import_batch'::regclass AND a.attname='begin_xid' AND NOT a.attisdropped),
+    'xid8|true');
+  -- Den udskudte vagt (Ruling 17): en constraint-trigger AFTER INSERT, DEFERRABLE INITIALLY DEFERRED, slået til.
+  PERFORM pg_temp.fejl('kobling (udskudt finalize-vagt)',
+    (SELECT string_agg(concat_ws('|',t.tgname,(t.tgconstraint<>0)::text,t.tgdeferrable::text,t.tginitdeferred::text,
+                                 t.tgenabled,t.tgfoid::regprocedure::text),', ')
+       FROM pg_trigger t WHERE t.tgrelid='private.creation_import_batch'::regclass AND NOT t.tgisinternal),
+    'trg_creation_import_batch_finaliseret|true|true|true|O|private.creation_import_batch_finaliseret()');
+  PERFORM pg_temp.fejl('kobling (vagten kun AFTER INSERT pr. række)',
+    (SELECT pg_get_triggerdef(t.oid) LIKE 'CREATE CONSTRAINT TRIGGER trg_creation_import_batch_finaliseret AFTER INSERT ON private.creation_import_batch DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.creation_import_batch_finaliseret()'
+       FROM pg_trigger t WHERE t.tgrelid='private.creation_import_batch'::regclass AND NOT t.tgisinternal)::text,'true');
 END $t$;
 ROLLBACK;
 \endif
@@ -659,11 +677,13 @@ BEGIN
   PERFORM pg_temp.forvent('trigger_paa_alle (ingen ekstra)',
     (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname='trg_creation_import')::text,
     (SELECT count(*) FROM private.creation_import_tabelklasse())::text);
+  -- Kontroltabellerne fanges ikke; den eneste trigger på dem er den udskudte finalize-vagt på koblingen (Ruling 17).
   PERFORM pg_temp.forvent('trigger_paa_alle (kontroltabeller)',
-    (SELECT count(*) FROM pg_catalog.pg_trigger
+    (SELECT string_agg(tgrelid::regclass::text||':'||tgname,', ') FROM pg_catalog.pg_trigger
       WHERE NOT tgisinternal
         AND tgrelid IN ('private.creation_import'::regclass,'private.creation_import_batch'::regclass,
-                        'private.creation_import_write'::regclass))::text,'0');
+                        'private.creation_import_write'::regclass)),
+    'private.creation_import_batch:trg_creation_import_batch_finaliseret');
 END $t$;
 \echo OK trigger_paa_alle
 \echo OK trigger_when
@@ -679,7 +699,8 @@ BEGIN
   SELECT string_agg(format('%s/%s',f,r),', ') INTO v
     FROM unnest(ARRAY['private.creation_import_pk(text,jsonb)',
                       'private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb)',
-                      'private.creation_import_capture()','private.creation_import_after_sha(text,jsonb)']) f
+                      'private.creation_import_capture()','private.creation_import_after_sha(text,jsonb)',
+                      'private.creation_import_batch_finaliseret()']) f
     CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) r
    WHERE has_function_privilege(r,f,'EXECUTE');
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED skriveliste_lukket (hjælpere): %', v; END IF;
@@ -786,6 +807,8 @@ BEGIN
   PERFORM pg_temp.forvent('begin_kobling (indstilling)',current_setting('app.creation_import_batch',true),v_batch::text);
   PERFORM pg_temp.forvent('begin_kobling (kobling)',
     (SELECT import_id::text FROM private.creation_import_batch WHERE batch_id=v_batch),current_setting('l0.imp1'));
+  PERFORM pg_temp.forvent('begin_kobling (bundet til denne transaktion)',
+    (SELECT (begin_xid=pg_current_xact_id())::text FROM private.creation_import_batch WHERE batch_id=v_batch),'true');
   PERFORM pg_temp.forvent('begin_kobling (batch åben)',(SELECT status FROM private.reimport_batch WHERE id=v_batch),'open');
   PERFORM pg_temp.forvent('begin_kobling (to rækker)',pg_temp.antal(v_batch)::text,'2');
   SELECT * INTO r1 FROM private.creation_import_write WHERE batch_id=v_batch AND seq=1;
@@ -1066,6 +1089,31 @@ BEGIN
 END $t$;
 \echo OK egen_paa_tvaers_af_batch
 
+-- fremmed_transaktion_afvist (Ruling 17): en åben, koblet batch, som en ANDEN transaktion begyndte (en efterladt batch
+-- eller en anden sessions), kan ikke vælges med indstillingen. En testtransaktion kan ikke skifte xid, så koblingen
+-- laves her som ejer med en opdigtet begin_xid (den forrige transaktions); samme batch med denne transaktions xid
+-- fanges (kontrol: xid'en er det eneste, der skiller).
+DO $t$
+DECLARE v_auth uuid; v_b uuid; v_for bigint; v_sql text:=format(
+  $q$INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES('person',%s,'erhverv')$q$,current_setting('l0.egen'));
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_auth:=pg_temp.auth('t-fremmed-xact');
+  v_b:=public.red_begin_reimport(v_auth,pg_temp.hex('m:t-fremmed-xact'),pg_temp.hex('p:t-fremmed-xact'));
+  INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid)
+  VALUES(v_b,current_setting('l0.imp3')::uuid,(pg_current_xact_id()::text::bigint-1)::text::xid8);
+  v_for:=pg_temp.antal(v_b);
+  PERFORM set_config('app.creation_import_batch',v_b::text,true);
+  PERFORM pg_temp.forvent('fremmed_transaktion_afvist',pg_temp.fejlkode(v_sql),'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.forvent('fremmed_transaktion_afvist (intet logget)',pg_temp.antal(v_b)::text,v_for::text);
+  UPDATE private.creation_import_batch SET begin_xid=pg_current_xact_id() WHERE batch_id=v_b;
+  PERFORM pg_temp.forvent('fremmed_transaktion_afvist (kontrol: egen xid fanges)',pg_temp.fejlkode(v_sql),'OK');
+  PERFORM pg_temp.forvent('fremmed_transaktion_afvist (kontrol: logget)',pg_temp.antal(v_b)::text,(v_for+1)::text);
+  PERFORM pg_temp.nulstil();
+  PERFORM public.red_finalize_reimport(v_b);
+END $t$;
+\echo OK fremmed_transaktion_afvist
+
 -- replay_gren (Task 3's replay-gren med en batch finaliseret af den eksisterende ramme; Task 4's replay_kun_audit
 -- gentager den med red_finalize_import_batch): en ny autorisation med samme manifest giver den finaliserede batch
 -- tilbage, logger netop autorisationen som audit med element_id='replay' og after_sha256, og sætter ingen indstilling.
@@ -1331,6 +1379,19 @@ END $t$;
 \echo OK fremmed_cache_tilladt
 \echo OK fremmed_sletning_afledt_tilladt
 
+-- udskudt_vagt_finaliseret (Ruling 17): den udskudte vagt, som ellers først affyres ved commit, affyres nu for batch A
+-- (gruppens eneste kobling indtil nu) og godkender den finaliserede batch. Derefter udskudt igen.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('udskudt_vagt_finaliseret (kun batch A koblet)',
+    (SELECT string_agg(batch_id::text,',') FROM private.creation_import_batch
+      WHERE import_id IN (current_setting('l0.impA')::uuid,current_setting('l0.impB')::uuid)),current_setting('l0.batchA'));
+  PERFORM pg_temp.forvent('udskudt_vagt_finaliseret',
+    pg_temp.fejlkode('SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE'),'OK');
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret DEFERRED;
+END $t$;
+\echo OK udskudt_vagt_finaliseret
+
 -- after_sha_sat: for hver (tabel, pk) har netop den seneste logrække en sha, og den er hjælperens genberegning (NULL for
 -- en nøgle, hvis række er væk); tidligere logrækker har NULL. Batchens egen finalized-UPDATE er logget én gang, som
 -- audit, uden element og med sha. Egen person genberegnes også uafhængigt med formlen i UTC.
@@ -1426,14 +1487,22 @@ END $t$;
 -- samme manifest netop én ny listerække: autorisationen, audit, element_id='replay', after_sha256 = hjælperen.
 DO $t$
 DECLARE v_a uuid:=current_setting('l0.batchA')::uuid; v_auth uuid; v_res uuid; v_alle bigint; v_for bigint;
-  r private.creation_import_write%ROWTYPE;
+  r private.creation_import_write%ROWTYPE; v_kobling bigint;
 BEGIN
   PERFORM pg_temp.nulstil();
   v_auth:=pg_temp.auth('z-a');
   SELECT count(*) INTO v_alle FROM private.creation_import_write;
+  SELECT count(*) INTO v_kobling FROM private.creation_import_batch;
   v_for:=pg_temp.antal(v_a);
   v_res:=public.red_begin_import_batch(current_setting('l0.impA')::uuid,v_auth,pg_temp.hex('m:z-a'),pg_temp.hex('p:z-a'));
   PERFORM pg_temp.forvent('replay_kun_audit (samme batch)',v_res::text,v_a::text);
+  -- Replay indsætter ingen kobling, så den udskudte vagt (Ruling 17) berøres ikke; de to koblinger i transaktionen indtil
+  -- nu (batch A og a2) er finaliserede, og vagten godkender dem.
+  PERFORM pg_temp.forvent('replay_kun_audit (ingen ny kobling)',
+    (SELECT count(*) FROM private.creation_import_batch)::text,v_kobling::text);
+  PERFORM pg_temp.forvent('replay_kun_audit (udskudt vagt godkender)',
+    pg_temp.fejlkode('SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE'),'OK');
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret DEFERRED;
   PERFORM pg_temp.forvent('replay_kun_audit (én ny række i alt)',
     (SELECT count(*) FROM private.creation_import_write)::text,(v_alle+1)::text);
   SELECT * INTO r FROM private.creation_import_write WHERE batch_id=v_a AND seq=v_for+1;
@@ -1561,7 +1630,105 @@ BEGIN
   PERFORM pg_temp.nulstil();
 END $t$;
 \echo OK finalize_anden_indstilling_afvist
+
+-- finalize_tom_indstilling_afvist (Ruling 17, afløser Ruling 13): uden indstilling afvises finalize (IMPORT_BATCH_UGYLDIG),
+-- og batchen er stadig open; med indstillingen tilbage kan samme batch finaliseres.
+DO $t$
+DECLARE v_b uuid;
+BEGIN
+  v_b:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-tom-indstilling');
+  PERFORM pg_temp.nulstil();
+  PERFORM pg_temp.forvent('finalize_tom_indstilling_afvist',pg_temp.fejlkode(pg_temp.finalize_sql(v_b)),'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.forvent('finalize_tom_indstilling_afvist (open)',(SELECT status FROM private.reimport_batch WHERE id=v_b),'open');
+  PERFORM set_config('app.creation_import_batch',v_b::text,true);
+  PERFORM pg_temp.forvent('finalize_tom_indstilling_afvist (med indstilling: OK)',pg_temp.fejlkode(pg_temp.finalize_sql(v_b)),'OK');
+END $t$;
+\echo OK finalize_tom_indstilling_afvist
+
+-- finalize_fremmed_transaktion_afvist (Ruling 17): en batch, som en anden transaktion begyndte, kan ikke finaliseres,
+-- heller ikke med indstillingen sat til den (opdigtet begin_xid som i fangst/fremmed_transaktion_afvist); med denne
+-- transaktions xid kan den.
+DO $t$
+DECLARE v_b uuid;
+BEGIN
+  v_b:=pg_temp.ny_batch(current_setting('l0.impB')::uuid,'z-fremmed-xact');
+  UPDATE private.creation_import_batch SET begin_xid=(pg_current_xact_id()::text::bigint-1)::text::xid8 WHERE batch_id=v_b;
+  PERFORM pg_temp.forvent('finalize_fremmed_transaktion_afvist',pg_temp.fejlkode(pg_temp.finalize_sql(v_b)),
+    'IMPORT_BATCH_UGYLDIG');
+  PERFORM pg_temp.forvent('finalize_fremmed_transaktion_afvist (open)',
+    (SELECT status FROM private.reimport_batch WHERE id=v_b),'open');
+  UPDATE private.creation_import_batch SET begin_xid=pg_current_xact_id() WHERE batch_id=v_b;
+  PERFORM pg_temp.forvent('finalize_fremmed_transaktion_afvist (egen xid: OK)',pg_temp.fejlkode(pg_temp.finalize_sql(v_b)),'OK');
+END $t$;
+\echo OK finalize_fremmed_transaktion_afvist
+
+-- udskudt_vagt_aaben (Ruling 17): med åbne, koblede batches i transaktionen (fremmed_felt_afvist, fremmed_sletning_afvist,
+-- finalize_anden_indstilling_afvist) afviser den udskudte vagt med IMPORT_BATCH_IKKE_FINALISERET, når den affyres.
+-- Selve commit-stien prøves med en rigtig COMMIT efter gruppens ROLLBACK nedenfor.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('udskudt_vagt_aaben',
+    pg_temp.fejlkode('SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE'),'IMPORT_BATCH_IKKE_FINALISERET');
+END $t$;
+\echo OK udskudt_vagt_aaben
 ROLLBACK;
+
+-- commit_uden_finalize_afvist (Ruling 17, test a): en RIGTIG transaktion, der begynder en batch under en import og
+-- committer uden finalize, afvises ved COMMIT med IMPORT_BATCH_IKKE_FINALISERET, og intet af den består (import,
+-- autorisation, batch, kobling, liste, kilde). begin og COMMIT sker som authenticated med redaktørens uid, som en
+-- runner gør, så den udskudte vagt affyres under klientrollen. Fixturen er gruppens egen og står i transaktionen.
+-- psql-fejllinjen »ERROR: IMPORT_BATCH_IKKE_FINALISERET« nedenfor er forventet.
+BEGIN;
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+DO $t$
+DECLARE v_cfg jsonb:=jsonb_build_object('run_key_prefix','l0c-a:','schema_version','fixture-v1','extractor_version','fixture-v1',
+    'rendition_key','l0c-a','rendition_kind','ocr_text','rendition_metadata','{}'::jsonb,
+    'observation_extraction_method','fixture','citation_label_template','L0C side {page_from}');
+  v_sha text; v_import uuid; v_auth uuid; v_batch uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+  INSERT INTO public.source(id,titel,udgave,slags) VALUES (-990041,'testslaegt-c udgave 1','fixture','DAA-udgave');
+  v_sha:=private.reimport_canonical_json_sha256(v_cfg);
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  VALUES(-990041,'l0c-profil-a','fixture-v1',v_sha,v_cfg);
+  v_import:=public.red_create_import('testslaegt-c-commit',-990041,
+    jsonb_build_array(jsonb_build_object('profile_id','l0c-profil-a','profile_sha256',v_sha)));
+  v_auth:=public.red_authorize_reimport(repeat('c',64),repeat('d',64),
+    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    -990041,'l0c-profil-a',v_sha,'{"person_creates":0,"source_evidence":0}'::jsonb,'{}'::jsonb,
+    gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  SET LOCAL ROLE authenticated;
+  v_batch:=public.red_begin_import_batch(v_import,v_auth,repeat('c',64),repeat('d',64));
+  IF current_setting('app.creation_import_batch',true) IS DISTINCT FROM v_batch::text THEN
+    RAISE EXCEPTION 'TEST_FAILED: commit_uden_finalize_afvist — begin satte ikke indstillingen';
+  END IF;
+END $t$;
+\set ON_ERROR_STOP off
+COMMIT;
+\set ON_ERROR_STOP on
+SELECT :'ERROR'='true' AND :'LAST_ERROR_MESSAGE'='IMPORT_BATCH_IKKE_FINALISERET' AS commit_afvist,
+       :'LAST_ERROR_MESSAGE' AS commit_fejl \gset
+\if :commit_afvist
+\else
+  \echo 'TEST_FAILED: commit_uden_finalize_afvist — COMMIT gav' :'commit_fejl'
+  SELECT 1/0 AS commit_ikke_afvist;
+\endif
+SELECT (SELECT count(*) FROM private.creation_import WHERE import_key='testslaegt-c-commit')
+     + (SELECT count(*) FROM private.reimport_authorization WHERE source_id=-990041)
+     + (SELECT count(*) FROM private.reimport_batch WHERE source_id=-990041)
+     + (SELECT count(*) FROM private.creation_import_batch b JOIN private.creation_import i ON i.id=b.import_id
+         WHERE i.source_id=-990041)
+     + (SELECT count(*) FROM private.creation_import_write w JOIN private.creation_import i ON i.id=w.import_id
+         WHERE i.source_id=-990041)
+     + (SELECT count(*) FROM public.source WHERE id=-990041) = 0 AS intet_bestaar \gset
+\if :intet_bestaar
+\else
+  \echo 'TEST_FAILED: commit_uden_finalize_afvist — rækker bestod efter den afviste COMMIT'
+  SELECT 1/0 AS commit_efterlod_raekker;
+\endif
+\echo OK commit_uden_finalize_afvist
 \endif
 
 -- =====================================================================================================================
@@ -1779,6 +1946,11 @@ BEGIN
      WHERE w.import_id=current_setting('l0s.import')::uuid AND (k.klasse IS NULL OR k.klasse='aldrig')),NULL);
   PERFORM pg_temp.forvent('writere_kun_klassificerede (importstatus)',
     (SELECT status FROM private.creation_import WHERE id=current_setting('l0s.import')::uuid),'delvist skrevet');
+  -- Ruling 17: de tre koblede batches er finaliserede, så den udskudte vagt godkender, at transaktionen committes.
+  PERFORM pg_temp.forvent('writere_kun_klassificerede (udskudt vagt godkender commit)',
+    (SELECT count(*) FROM private.creation_import_batch WHERE import_id=current_setting('l0s.import')::uuid)::text,'3');
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE;
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret DEFERRED;
 END $t$;
 \echo OK writere_kun_klassificerede
 

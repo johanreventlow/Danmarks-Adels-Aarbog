@@ -14416,7 +14416,8 @@ END $verify_kildevaelger_389$;
 --     (genbrugt, ikke gentaget) finder ingen overtrædelse, dvs. 0 uklassificerede tabeller. (4) De tre red_*
 --     (red_create_import, red_begin_import_batch, red_finalize_import_batch) kan kun kaldes af authenticated; ingen anon-,
 --     PUBLIC- eller service_role-EXECUTE, og de står på red_*-listen (c1 undtager red_*, som den vagt dækker). De private
---     hjælpere creation_import_* kan ikke kaldes af nogen klientrolle.
+--     hjælpere creation_import_* kan ikke kaldes af nogen klientrolle. (5) Koblingen har begin_xid (xid8 NOT NULL), og
+--     den udskudte vagt trg_creation_import_batch_finaliseret står aktiv (Ruling 17).
 -- Prod før blokken: rød (tabellerne mangler).
 DO $verify_creation_import_l0$
 DECLARE
@@ -14482,6 +14483,19 @@ BEGIN
    WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^red_(create_import|begin_import_batch|finalize_import_batch)$'
      AND has_function_privilege('anon', p.oid, 'EXECUTE');
   IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: anon kan kalde % import-funktioner', v_n; END IF;
-  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller, reimport_batch uden import-kolonne; trg_creation_import aktiv på hver katalogtabel; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE';
+  -- (5) Ruling 17: koblingen er bundet til begyndertransaktionen (begin_xid xid8 NOT NULL), og den udskudte vagt
+  --     trg_creation_import_batch_finaliseret står aktiv som DEFERRABLE INITIALLY DEFERRED constraint-trigger. CREATE TABLE
+  --     IF NOT EXISTS ville tavst beholde en ældre form af tabellen; denne kontrol gør den rød.
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'private.creation_import_batch'::regclass
+                    AND a.attname = 'begin_xid' AND NOT a.attisdropped AND a.attnotnull AND a.atttypid = 'xid8'::regtype) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: private.creation_import_batch.begin_xid (xid8 NOT NULL) mangler';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'private.creation_import_batch'::regclass
+                    AND t.tgname = 'trg_creation_import_batch_finaliseret' AND NOT t.tgisinternal AND t.tgconstraint <> 0
+                    AND t.tgdeferrable AND t.tginitdeferred AND t.tgenabled = 'O'
+                    AND t.tgfoid = to_regprocedure('private.creation_import_batch_finaliseret()')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: creation-import-l0: den udskudte vagt trg_creation_import_batch_finaliseret mangler eller er ikke DEFERRABLE INITIALLY DEFERRED';
+  END IF;
+  RAISE NOTICE 'OK: creation-import-l0 — tre tabeller, reimport_batch uden import-kolonne; trg_creation_import aktiv på hver katalogtabel; katalogvagten uden overtrædelser; de tre red_* kun for authenticated; private hjælpere uden klient-EXECUTE; koblingen bundet til begyndertransaktionen og udskudt finalize-vagt';
 END $verify_creation_import_l0$;
 -- END-VERIFY creation-import-l0

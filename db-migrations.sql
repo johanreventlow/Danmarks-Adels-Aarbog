@@ -53827,6 +53827,10 @@ SET LOCAL statement_timeout = '30s';
 -- private.reimport_batch: en FK TIL reimport_batch tager kun SHARE ROW EXCLUSIVE på den, ingen læselås, og
 -- reimport_batch (og dermed red_begin_reimport/red_finalize_reimport) ændres slet ikke. En batch uden række her
 -- opfører sig som før.
+-- Koblingen er bundet til den transaktion, der begyndte batchen (begin_xid = pg_current_xact_id() i
+-- red_begin_import_batch; Ruling 17): fangsten og finalize godtager kun batchen i netop den transaktion, og den udskudte
+-- vagt trg_creation_import_batch_finaliseret (Task 4) afviser en commit, hvor en koblet batch ikke er finaliseret. En
+-- åben, koblet batch kan derfor hverken efterlades eller vælges af en anden transaktion.
 -- Profilmængden er en mængde: normaliseret form = ikke-tomt array af {profile_id, profile_sha256}, sorteret efter
 -- profile_id (COLLATE "C"), uden dubletter og uden andre nøgler. Rækkefølgen af input er derfor uden betydning, og
 -- profiles_sha256 (kanonisk json-hash af den normaliserede liste) er mængdens identitet. Normaliseringen er
@@ -53873,6 +53877,7 @@ CREATE TABLE IF NOT EXISTS private.creation_import_batch (
   batch_id uuid NOT NULL CONSTRAINT creation_import_batch_pkey PRIMARY KEY
     CONSTRAINT creation_import_batch_batch_id_fkey REFERENCES private.reimport_batch(id),
   import_id uuid NOT NULL CONSTRAINT creation_import_batch_import_id_fkey REFERENCES private.creation_import(id),
+  begin_xid xid8 NOT NULL,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS creation_import_batch_import_id_idx ON private.creation_import_batch(import_id);
@@ -54277,8 +54282,8 @@ END $$;
 
 -- Fangst-triggeren. Uden indstilling affyres den slet ikke (triggerens WHEN-betingelse, Ruling 10); skulle den alligevel
 -- affyres, returnerer den straks uden katalogopslag. Med
--- indstilling valideres i rækkefølge (designvalg 1): batchen findes, er open og koblet til en import
--- (IMPORT_BATCH_UGYLDIG); tabellen har en klasse (IMPORT_TABEL_UKLASSIFICERET); klassen er ikke aldrig
+-- indstilling valideres i rækkefølge (designvalg 1): batchen findes, er open, er koblet til en import og blev begyndt i
+-- denne transaktion (begin_xid = pg_current_xact_id(); Ruling 17), ellers IMPORT_BATCH_UGYLDIG; tabellen har en klasse (IMPORT_TABEL_UKLASSIFICERET); klassen er ikke aldrig
 -- (IMPORT_TABEL_FORBUDT). Tabelnavnet står i fejlens DETAIL. En UPDATE logges med navnene på de kolonner, der
 -- ændrede sig, og pk for den nye række; før/efter-værdier kun for skeletprojektioner (Ruling 7).
 CREATE OR REPLACE FUNCTION private.creation_import_capture()
@@ -54292,7 +54297,7 @@ BEGIN
   END IF;
   v_batch:=v_guc::uuid;
   IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
-                  WHERE c.batch_id=v_batch AND b.status='open') THEN
+                  WHERE c.batch_id=v_batch AND b.status='open' AND c.begin_xid=pg_current_xact_id()) THEN
     RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
   END IF;
   v_tabel:=CASE WHEN TG_TABLE_SCHEMA='public' THEN TG_TABLE_NAME::text ELSE TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME END;
@@ -54358,8 +54363,10 @@ REVOKE ALL ON FUNCTION private.creation_import_pk(text,jsonb),
 --   * Under FOR UPDATE på importen: ukendt import → IMPORT_BATCH_GRUNDLAG_UGYLDIG; status skrevet eller senere →
 --     IMPORT_STATUS_UGYLDIG; autorisationens kilde skal være importens, og (profile_id, profile_sha256) skal stå i
 --     importens profiles (IMPORT_BATCH_GRUNDLAG_UGYLDIG). En ukendt autorisation → REIMPORT_WRITER_AUTHORIZATION_INVALID.
---   * Ny, åben batch: kobling i creation_import_batch, autorisationens forbrug (UPDATE) og batchrækken (INSERT) logges
---     som audit, og først derefter sættes app.creation_import_batch (transaktionslokalt).
+--   * Ny, åben batch: kobling i creation_import_batch med begin_xid = denne transaktion (Ruling 17), autorisationens
+--     forbrug (UPDATE) og batchrækken (INSERT) logges som audit, og først derefter sættes app.creation_import_batch
+--     (transaktionslokalt). Koblingen lægger den udskudte vagt i kø: transaktionen kan kun committes, når batchen er
+--     finaliseret.
 --   * Replay (red_begin_reimport gav en finaliseret batch tilbage og forbrugte den nye autorisation): batchen skal være
 --     koblet til samme import (ellers IMPORT_BATCH_UGYLDIG). Autorisationens forbrug logges som audit under den
 --     finaliserede batch med element_id='replay' og after_sha256 (creation_import_after_sha); ingen indstilling sættes,
@@ -54392,7 +54399,7 @@ BEGIN
   -- Et forældet elementmærke fra før begin må ikke mærke begins audit-rækker (Ruling 11).
   PERFORM set_config('app.creation_import_element','',true);
   IF v_status='open' THEN
-    INSERT INTO private.creation_import_batch(batch_id,import_id) VALUES(v_batch,p_import_id);
+    INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid) VALUES(v_batch,p_import_id,pg_current_xact_id());
     PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
       v_kolonner,NULL,NULL);
     PERFORM private.creation_import_log(v_batch,'private.reimport_batch',
@@ -54480,8 +54487,10 @@ BEGIN
 END $$;
 
 -- Afslutter en batch under en import. Kræver redaktør og en række i creation_import_batch (ellers
--- IMPORT_BATCH_UGYLDIG). Indstillingen skal være tom eller pege på netop denne batch (IMPORT_BATCH_UGYLDIG): ellers
--- ville nulstillingen i trin 2 tavst stoppe fangsten for en anden åben batch. Importrækken låses FOR UPDATE før batchen
+-- IMPORT_BATCH_UGYLDIG). Indstillingen skal pege på netop denne batch, og batchen skal være begyndt i denne transaktion
+-- (begin_xid = pg_current_xact_id()); ellers IMPORT_BATCH_UGYLDIG (Ruling 17, afløser Ruling 13's tomme indstilling).
+-- Så kan en batch kun finaliseres i den transaktion, hvis skrivninger fangsten har set, og nulstillingen i trin 2 kan
+-- ikke tavst stoppe fangsten for en anden åben batch. Importrækken låses FOR UPDATE før batchen
 -- (samme låseorden som red_begin_import_batch), og batchen skal være åben og redaktørens (require_reimport_open_batch).
 -- Derefter, i denne rækkefølge:
 --   1. creation_import_kontroller, mens batchen stadig er open.
@@ -54498,13 +54507,15 @@ END $$;
 -- Returværdien er red_finalize_reimport's resultat plus "skriveliste": {"<tabel>": {"<klasse>": n}} for batchen.
 CREATE OR REPLACE FUNCTION public.red_finalize_import_batch(p_batch_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
-DECLARE v_import uuid; v_guc text; v_foer jsonb; v_efter jsonb; v_kolonner text[]; v_res jsonb; v_liste jsonb;
+DECLARE v_import uuid; v_begin_xid xid8; v_foer jsonb; v_efter jsonb; v_kolonner text[]; v_res jsonb; v_liste jsonb;
 BEGIN
   PERFORM private.require_reimport_writer_editor();
-  SELECT import_id INTO v_import FROM private.creation_import_batch WHERE batch_id=p_batch_id;
+  SELECT import_id, begin_xid INTO v_import, v_begin_xid FROM private.creation_import_batch WHERE batch_id=p_batch_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
-  v_guc:=coalesce(current_setting('app.creation_import_batch',true),'');
-  IF v_guc<>'' AND v_guc<>p_batch_id::text THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  IF coalesce(current_setting('app.creation_import_batch',true),'')<>p_batch_id::text
+     OR v_begin_xid<>pg_current_xact_id() THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
   PERFORM 1 FROM private.creation_import WHERE id=v_import FOR UPDATE;
   PERFORM private.require_reimport_open_batch(p_batch_id);
   -- 1. Regel 1, mens batchen er åben.
@@ -54536,8 +54547,22 @@ BEGIN
            GROUP BY x.tabel) t;
   RETURN v_res||jsonb_build_object('skriveliste',v_liste);
 END $$;
-REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid)
-  FROM PUBLIC,anon,authenticated,service_role;
+
+-- Den udskudte vagt (Ruling 17): constraint-triggeren trg_creation_import_batch_finaliseret (DEFERRABLE INITIALLY
+-- DEFERRED, AFTER INSERT på private.creation_import_batch; oprettes sidst i blokken) affyres ved commit for hver kobling,
+-- transaktionen har indsat, og afviser commit med IMPORT_BATCH_IKKE_FINALISERET, hvis batchen ikke er finalized. En
+-- koblet batch kan derfor aldrig committes åben. Replay indsætter ingen kobling og berøres ikke. SECURITY DEFINER: ved
+-- commit kører funktionen som klientrollen (authenticated), der ikke kan læse private.
+CREATE OR REPLACE FUNCTION private.creation_import_batch_finaliseret()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM private.reimport_batch b WHERE b.id=NEW.batch_id AND b.status='finalized') THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_IKKE_FINALISERET' USING DETAIL=format('batch=%s',NEW.batch_id);
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
+  private.creation_import_batch_finaliseret() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_finalize_import_batch(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_finalize_import_batch(uuid) TO authenticated;
 
@@ -54548,6 +54573,8 @@ GRANT EXECUTE ON FUNCTION public.red_finalize_import_batch(uuid) TO authenticate
 -- WHEN-betingelsen (Ruling 10) evalueres, når rækken skrives: uden app.creation_import_batch lægges ingen
 -- AFTER-hændelse i kø, så almindelige skrivninger i prod ikke betaler for triggeren. Funktionens tidlige RETURN er et
 -- ekstra værn.
+-- Samme blok opretter den udskudte vagt trg_creation_import_batch_finaliseret på koblingen (Ruling 17), også kun hvis
+-- den mangler: CREATE CONSTRAINT TRIGGER har hverken IF NOT EXISTS eller OR REPLACE. Tabellen er ny i denne blok og tom.
 DO $creation_import_trigger$
 DECLARE r record;
 BEGIN
@@ -54560,6 +54587,11 @@ BEGIN
                      'EXECUTE FUNCTION private.creation_import_capture()', r.rel);
     END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid='private.creation_import_batch'::regclass
+                    AND t.tgname='trg_creation_import_batch_finaliseret') THEN
+    CREATE CONSTRAINT TRIGGER trg_creation_import_batch_finaliseret AFTER INSERT ON private.creation_import_batch
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.creation_import_batch_finaliseret();
+  END IF;
 END $creation_import_trigger$;
 
 -- ---------- L0: katalogvagtens undtagelser for importens nye kolonner ----------

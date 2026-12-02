@@ -9,8 +9,11 @@ DDL: blokken `-- BEGIN creation-import-l0` … `-- END creation-import-l0` sidst
 
 **Hvad blokken gør (og ikke gør):** opretter tre tabeller (`private.creation_import`, `…_batch`, `…_write`), hjælpere og
 tre nye `red_*` (`red_create_import`, `red_begin_import_batch`, `red_finalize_import_batch`, kun `authenticated`), en
-fangsttrigger `trg_creation_import` på hver katalogtabel (omkring 104) og den endelige definition af
-`private.person_purge_undtagelser()`. Ingen eksisterende signatur ændres; ingen data skrives; ingen anon-grants.
+fangsttrigger `trg_creation_import` på hver katalogtabel (omkring 104), den udskudte vagt
+`trg_creation_import_batch_finaliseret` (constraint-trigger, `DEFERRABLE INITIALLY DEFERRED`) på den nye
+`private.creation_import_batch` og den endelige definition af `private.person_purge_undtagelser()`. Koblingen batch → import
+er bundet til den transaktion, der begyndte batchen (`begin_xid`), og vagten afviser en commit med en koblet batch, der
+ikke er finaliseret (Ruling 17). Ingen eksisterende signatur ændres; ingen data skrives; ingen anon-grants.
 `red_begin_reimport` og `red_finalize_reimport` er urørt. Uden en importkobling (`app.creation_import_batch`) gør
 triggeren ingenting (WHEN-betingelsen afviser rækken), så dagens skrivninger i prod er uændrede.
 
@@ -150,8 +153,9 @@ SELECT (SELECT count(*) FROM b)                                              AS 
 **Består kun hvis `bestaaet` er `t`**, dvs. alle tre krav i SAMME kørsel:
 1. `backends = 1`: præcis ét aktivt backend med `application_name = 'l0_laasmaaling'` i `l0_laas` kører `pg_sleep`
    (0 betyder, at søvnen er slut, `PGAPPNAME` ikke virkede, eller observatøren står på en anden base: start om);
-2. `share_row_exclusive >= N` (lokalt målt: N = 104, og 104 `ShareRowExclusiveLock` set), så målingen beviseligt har set
-   triggerloopets låse og ikke et tomt resultat;
+2. `share_row_exclusive >= N` (lokalt målt: N = 104, og 104 `ShareRowExclusiveLock` set, før den udskudte vagt kom til;
+   dens `CREATE CONSTRAINT TRIGGER` kan give én `ShareRowExclusiveLock` mere, på den nye `private.creation_import_batch`), så
+   målingen beviseligt har set triggerloopets låse og ikke et tomt resultat;
 3. `access_exclusive_paa_eksisterende = 0`: ingen `AccessExclusiveLock` på en relation, der fandtes før blokken (de tre nye
    tabeller og deres indeks, som kun blokken selv ser, og `pg_*`-relationer er undtaget).
 `l.database` er bundet til observatørens base, så en lås i en anden base aldrig tælles med. `ShareRowExclusiveLock` på de
@@ -177,7 +181,8 @@ anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en best
 ```zsh
 awk '$0=="-- BEGIN creation-import-l0"{p=1} p{print} $0=="-- END creation-import-l0"{p=0}' db-migrations.sql | shasum -a 256
 ```
-**Blokkens hash: `81569c3120ba4c42037fee8dba8bf66a4c8ad8262f7f9ed99ba48f55164c4bd4`** målt ved commit af denne runbook. Hver
+**Blokkens hash: `070b65baa0ba921b353e1490f10ce342195414b557a4d4378a8cf38e9f53e017`** målt efter Codex-rettelsen (Ruling 17:
+importbatchen bundet til sin transaktion og den udskudte finalize-vagt). Hver
 rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **merge-klare gren**, og skriv den endelige her og i
 §71, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
 
@@ -217,6 +222,8 @@ rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **mer
 Verify-enheden alene (uden rollback): præcis én `NOTICE:  OK: creation-import-l0 — …`. Tjek desuden read-only:
 - de tre `red_*` kan kun kaldes af `authenticated` (ikke PUBLIC, anon eller service_role);
 - `trg_creation_import` findes på alle katalogtabeller;
+- `trg_creation_import_batch_finaliseret` findes på `private.creation_import_batch` som `DEFERRABLE INITIALLY DEFERRED`, og
+  `begin_xid` er `xid8 NOT NULL` (verify-enhedens punkt 5);
 - ingen række i `creation_import`, `…_batch` eller `…_write` (ingen data);
 - en stikprøve som anon: 0 levende lækket, og et almindeligt læsekald er uændret i hastighed (fx `public_person_facts` for 50
   afdøde, 3 gentagelser, som i §70).
@@ -243,8 +250,9 @@ klientkode i PR 1 bruger de nye RPC'er endnu (værktøjet kommer i PR 2).
 Blokken har ingen data. Fortryd er kun relevant, hvis en trigger- eller katalogfejl opdages efter DDL:
 - Triggerne: `DROP TRIGGER trg_creation_import ON <tabel>` tager `ACCESS EXCLUSIVE` pr. tabel og skal derfor tages i et roligt
   vindue, tabel for tabel (hver i sin egen transaktion med `lock_timeout = '2s'`), aldrig som ét sammenhængende loop.
-- Funktioner og tabeller: `DROP FUNCTION` for de tre `red_*` og private hjælpere, derefter `DROP TABLE private.creation_import_write,
-  private.creation_import_batch, private.creation_import`. `person_purge_undtagelser()` genskabes fra prods kropp, som målt
+- Funktioner og tabeller: `DROP TABLE private.creation_import_write, private.creation_import_batch, private.creation_import`
+  (fjerner også den udskudte vagt på `creation_import_batch`), derefter `DROP FUNCTION` for de tre `red_*` og de private
+  hjælpere, også triggerfunktionen `private.creation_import_batch_finaliseret()`. `person_purge_undtagelser()` genskabes fra prods kropp, som målt
   i trin 6.1 (CREATE OR REPLACE).
   **ADVARSEL om låse:** tabellerne har fremmednøgler til eksisterende tabeller (`public.source` og `private.reimport_batch`).
   `DROP TABLE` fjerner dem og tager derfor `ACCESS EXCLUSIVE` på de **eksisterende** tabeller, også `public.source`, som sitet
