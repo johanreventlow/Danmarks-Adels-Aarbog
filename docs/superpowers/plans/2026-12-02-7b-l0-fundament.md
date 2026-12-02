@@ -1,0 +1,683 @@
+# Trin 7b, L0 Fundament — implementeringsplan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Gør en import til en enhed i databasen. Hver række, enheden skriver, skal havne på en skriveliste med klasse og
+indholds-sha. En uafhængig sammenligning skal kunne bevise, at listen er fuldstændig, og en afgørelsespakke skal kunne
+afspilles uden model gennem en generel manifestbygger og runner.
+
+**Architecture:**
+- **Fangst.** Skrivelisten fanges af én generel trigger på alle tabeller i `public` og `private`. Den er styret af en
+  transaktionslokal indstilling, ligesom `log_change`, men står adskilt fra `change_event`. Triggeren validerer batchen
+  og afviser tabeller uden klasse.
+- **Kontrol ved finalize.** Kontrollen beregner indholds-sha'erne og håndhæver regel 1 (kun egne rækker; fremmede kun
+  i cache-kolonner).
+- **Uafhængig sammenligning.** Sammenligningen er et psql-værktøj, der læser `pg_catalog` direkte. Den bruger hverken
+  triggerne eller klassekataloget, så de to ikke deler blinde vinkler.
+- **Ingen ny writer.** L0 bygger ingen nye writere. Den syntetiske kørsel bruger de eksisterende
+  `source_evidence` og `person_create` under en import.
+
+**Tech Stack:** PostgreSQL 17 (Supabase), plpgsql, psql-testscripts i CI, R (DBI/RPostgres, testthat), Python 3
+(pytest).
+
+**Spec:** `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md`, især §6.1, §6.1b, §6.2, §6.5 (L0-rækken)
+og §10.4. Læs også `docs/evidensbaseret-genimport/teknisk-maalarkitektur.md`, »Gater« (gate 8) og »Genkørsel, stale
+beslutninger og fortrydelse«.
+
+**Roadmap (adgangskrav, `roadmap.md`):**
+1. **Mål:** trin 7b, første nye slægt (aktivt programmål).
+2. **Led:** apply/reversal-gaten (gate 8): batchaudit med write-set og stale-afgørelser. Det er fundamentet for
+   opret-benet.
+3. **Leverance:** generel. Ingen slægts- eller udgavenavne i funktioner, tabeller, scripts eller CI-jobs.
+4. **Værdi:** redaktøren får en import, der kan måles og senere fortrydes som én enhed, og en afgørelse, der overlever
+   kopi → prod uden at blive truffet igen.
+5. **Bevis:** spec §6.5, L0-rækken:
+   - sammenligningen finder hver skrevet række på en syntetisk kørsel;
+   - vagterne er røde for en uklassificeret tabel;
+   - pakken afspilles to gange med samme resultat.
+   - Beviset køres i CI og én gang på en frisk prod-kopi (Task 12).
+6. **Erstatter:** `build_production_write_manifest_1939_v50.py` og `build_name_completion_manifest_1939_v50.py` *som
+   vej for nye imports*. De bliver liggende urørt, fordi de dokumenterer gennemførte 1939-ceremonier. Erstatter også
+   den manuelle »tæl før/efter« i runbooks.
+7. **Reviewbudget:** én Codex-runde på planen og én på hver PR's diff, Opus afvejer. Én ekstra runde kun ved et
+   HØJ-fund. Fable på L0 (DDL-tung) uden at spørge (decisions 2026-12-02 pkt. 4). Overskridelse kræver én linje i
+   decisions.
+
+**Hvad rammer prod:**
+- **PR 1 (DDL):**
+  - to nye tabeller (`private.creation_import`, `private.creation_import_write`);
+  - én nullable kolonne (`private.reimport_batch.import_id`);
+  - tre katalogfunktioner, triggerfunktion og hjælpere;
+  - tre `red_*`;
+  - én trigger på hver tabel i `public`/`private`.
+- **Ingen data.** Uden indstillingen gør triggeren intet, så eksisterende writere og Redaktionen opfører sig som før.
+- **PR 2:** værktøj uden DDL.
+
+## Global Constraints
+
+- **Source of truth.**
+  - `schema.sql` er source of truth. Ny sektion `-- 7B L0: IMPORT-ENHED OG SKRIVELISTE` lægges **sidst** i filen,
+    efter personsletningen og alle tabeller, den nævner.
+  - Spejles idempotent i en navngiven blok sidst i `db-migrations.sql`: `-- BEGIN creation-import-l0` …
+    `-- END creation-import-l0`, som skal stå sidst. Grants står i `db-rls.sql`.
+  - Blokken kan køres to gange. Den sætter `SET LOCAL lock_timeout = '2s'` og `statement_timeout` som
+    `kildevaelger-389`.
+- **Eksisterende funktioner rettes, hvor de står.** Der må aldrig komme en ekstra definition i `schema.sql`.
+  `red_begin_reimport` og `red_finalize_reimport` **ændres ikke**. De nye import-funktioner kalder dem.
+- **NULL betyder dagens adfærd.** En batch med `import_id IS NULL` og en session uden `app.creation_import_batch` må
+  ikke ændre noget. De eksisterende writer-suiter er regressionsbeviset (`test-reimport-writer.sql`,
+  `test-1939-v50-production-writer.sql`, `test-reimport-name-completion.sql`, `run-db-verify-disposable.sql`).
+- **Nye `red_*` på de tre lister:**
+  - `db-rls.sql`: REVOKE fra PUBLIC, anon, authenticated og service_role; GRANT EXECUTE til `authenticated`;
+  - `db-verify.sql`: den eksisterende red_*-vagt og c1;
+  - ACL-blokken i `db-migrations.sql`.
+  - Alle kræver `private.require_reimport_writer_editor()`. **Ingen anon-grants.** Private hjælpere REVOKE ALL fra
+    alle klientroller.
+- **Katalogvagter, der allerede findes, skal forblive grønne:**
+  - `tests/sql/test-person-purge.sql` gruppe `inventar`: nye kolonner klassificeres i `person_purge_undtagelser()` i
+    samme task, som opretter dem;
+  - katalogpariteten (`tests/sql/inspect-catalog-parity.sql` + `check-catalog-parity.sh`) mellem frisk schema-sti og
+    migrationssti;
+  - begge katalogrækkefølger (`schema-rls-migrations` og `schema-migrations-rls`);
+  - `tests/testthat/test-reimport-writer-source-inventory.R`.
+- **Signatur- og upgrade-regel.**
+  - Ingen eksisterende signatur ændres.
+  - Upgrade-testen køres alligevel fra prods commit. I dag er det `65c97c27` (main efter §70). Tjek
+    `docs/database-current-state.md`'s seneste § før push og før generalprøven.
+- **Ingen ny `reimport_event.operation`.** L0 bruger kun eksisterende operationer. Kommer der én til, går den gennem
+  `private.ensure_reimport_operations`.
+- **Testdata er opdigtede.** Ingen virkelige personer, datoer eller slægtsnavne i tests, fixtures eller eksempler. Det
+  gælder også »Walstorp« og »Muggele«; brug fx `testslaegt-a`.
+- **Bogtekst kommer aldrig i repoet.** Afgørelsespakker med bogtekst ligger i gitignorerede arbejdsmapper. Kun
+  værktøj, hashes og tal kommer i repoet.
+- **Worktree-kommandoform** (CLAUDE.md): én enkel kommando pr. Bash-kald, ingen `cd`/`$VAR`/heredocs, filer skrives med
+  Write/Edit.
+- **Commits:** én pr. task, Conventional Commits på dansk, fx `feat(db): …` og `test(db): …`. Ingen
+  Claude-attribution.
+- **PR'er:**
+  - PR 1 får titlen `[MERGE IKKE – prod-DDL først] feat(db): 7b L0 import-enhed og skriveliste`.
+  - PR 2 er stablet på PR 1 og merges efter den.
+  - Begge følger `docs/pull_request_template.md` med linjen »mobil: ikke relevant, fordi L0 ikke rører læser- eller
+    redaktørflade«.
+
+## Designvalg (låst af planen)
+
+1. **Fangst med trigger, ikke med kald i hver writer.**
+   - `private.creation_import_capture()` sidder AFTER INSERT/UPDATE/DELETE FOR EACH ROW på hver basistabel i
+     `public`/`private`. Undtaget er de to kontroltabeller `private.creation_import` og
+     `private.creation_import_write`.
+   - Triggeren gør intet, når `current_setting('app.creation_import_batch', true)` er tom eller NULL.
+   - Er indstillingen sat, gælder:
+     - batchen findes, er `open` og har `import_id`; ellers `IMPORT_BATCH_UGYLDIG`;
+     - tabellen har en klasse i kataloget; ellers `IMPORT_TABEL_UKLASSIFICERET`;
+     - klassen er ikke `aldrig`; ellers `IMPORT_TABEL_FORBUDT`.
+   - Grunden er spec §6.2 regel 2, »hver writer logger hver række«. Det sikres strukturelt, så en ny writer i L1 ikke
+     kan glemme det.
+2. **Sammenligningen er uafhængig af fangsten.** Øjebliksbilledet tages over alle relationer fra `pg_catalog` (relkind
+   `r`/`p` i `public`/`private`) som PK → sha256 af rækken. Kravene er:
+   - diff ⊆ skrivelisten;
+   - rækker, der kun står på listen, er kun lovlige for klassen `midlertidig` (indsat og slettet i samme batch).
+3. **Klasser.**
+   - **Pr. tabel:** `slettes`, `skelet`, `audit`, `midlertidig` eller `aldrig`.
+   - **Pr. kolonne, til projektioner:** art `egen` for felter, importens writere ændrer på egne rækker, og `cache` for
+     `visning_*`, som triggere må ændre også på fremmede rækker (§10.3's opregnede liste opstår af skrivelisten).
+   - **Pr. logrække:** INSERT og DELETE får tabellens klasse. UPDATE får `projektion` med før og efter for de ændrede
+     kolonner.
+   - Primærnøglen gemmes som jsonb, så sammensatte nøgler som `family_member` er dækket.
+4. **To hashes.**
+   - `after_sha256` er en sha over hele rækken med id'er, beregnet ved finalize. L1b bruger den til låsekontrollen.
+   - Den id-fri indholdshash beregnes af værktøjet i Task 9:
+     - kolonner fjernes, når de er PK med default, FK, polymorft `_id`, timestamptz med default eller
+       `principal_id`/`actor`;
+     - rækkens tabel og klasse bevares.
+   - »Samme resultat« i L0 betyder samme multisæt af (tabel, klasse, op, id-fri hash).
+   - **Kendt grænse:** grafstrukturen (hvilket faktum der hænger på hvilken person) sammenlignes ikke af den id-fri
+     hash. Den bindes af stabile nøgler (`source_record_key`) fra L1a. Står i Review Focus.
+5. **Syntetisk kørsel** med de eksisterende writere `source_evidence` og `person_create` på CI-fixturen under en
+   import. Ingen testwriter, fordi beviset skal ramme rigtige writeres bivirkninger: kvittering, change_set,
+   visningscache og identitetens upsert.
+6. **Runneren udvides, den omskrives ikke.**
+   - `execute_reimport` får en importsti. Den bruges, når manifestet har det valgfri felt `import`.
+   - Den eksisterende if-kæde og `validate_reimport_manifest`'s lukkede tællingssæt bevares.
+   - Golden-test: alle eksisterende testthat-manifester giver præcis de samme gateway-kald som før.
+   - Den generelle manifestbygger (Python) har et register `dependency_class → payloadbygger`. L1 tilføjer klasser ved
+     at registrere dem.
+7. **`delvist skrevet` kræver ingen afbrydelses-DDL.** Runneren kører én transaktion pr. batch
+   (`execute_reimport`: begin … finalize → commit, ellers rollback), så en åben batch kan ikke blive committet. Status
+   betyder: mindst én finaliseret batch, og importen er endnu ikke markeret `skrevet`. Overgangen til `skrevet` og
+   videre hører til L1b.
+8. **Personsletningens katalog.**
+   - `creation_import_write.pk`/`foer`/`efter` kan indeholde person-id'er og projektionsværdier
+     (`staged`/`levende`/`privat`/`koen`), men ingen navne eller tekst.
+   - De klassificeres som **undtagelser med begrundelse** i `person_purge_undtagelser()`. Begrundelse: purge af en
+     importperson gør rækkerne stale, og L1b's fortrydelse stopper med manuel disposition (§6.2 pkt. 2).
+   - Audittabellen med fulde kopier (L1b) kommer på inventaret.
+   - **Til projektejerens tjek** (se »Åbne spørgsmål«).
+9. **Importens slægter** (spec §6.1) får ingen kolonne. De udledes af skrivelisten (`tabel='slaegt'`, `op='INSERT'`),
+   så de to ikke kan komme ud af trit. Navnet `creation_import` er spec'ens arbejdsnavn og beholdes, så planer og spec
+   taler om det samme.
+10. **Ikke i L0:**
+   - fortrydelsen, audittabellen, aktivering og »skjul igen«, statusovergange efter `delvist skrevet` (L1b);
+   - nye writere (L1a og frem).
+
+## Review Focus
+
+1. **Bivirkninger fra triggere på fremmede rækker.** En importwriter, der indsætter en familie- eller medlemsrække til
+   en eksisterende person, får visningscache-triggerne til at opdatere den fremmede person.
+   - Forventet: UPDATE'en fanges som `projektion`, `egen=false`, kun `visning_*`.
+   - Ændres andet, er finalize rød. Test: `fremmed_cache_tilladt` / `fremmed_felt_afvist` (Task 4).
+2. **Replay af en finaliseret batch.** `red_begin_reimport` returnerer den eksisterende finaliserede batch.
+   - Forventet: `red_begin_import_batch` sætter ingen indstilling og logger intet ved replay, og runneren returnerer
+     `already_applied`.
+   - Test: `replay_logger_intet` (Task 3).
+3. **Indstillingen lækker til næste batch eller til en anden writer i samme forbindelse.**
+   - Forventet: `set_config(..., true)` er transaktionslokal. Finalize nulstiller den, og en rollback fjerner den.
+   - Test: `indstilling_nulstilles` (Task 4).
+4. **Samtidig fremmed skrivning under importen** (en anden session skriver i samme tabel).
+   - Forventet: den fanges ikke, fordi indstillingen er sessionslokal. Sammenligningen på kopien melder den som »ikke
+     på listen«, og kørslen er rød.
+   - Test: `fremmed_session_opdages` (Task 8).
+5. **Rækker indsat og slettet i samme batch** (`person_create_receipt`).
+   - Forventet: logget som INSERT + DELETE med klassen `midlertidig`. Den mangler i diffen, og det er lovligt.
+   - En `slettes`-række, der kun står på listen, er rød.
+   - Test: `midlertidig_kun_paa_listen` (Task 8).
+
+---
+
+## PR 1 — DDL (gren `feat/7b-l0-fundament` fra main)
+
+### Task 1: Import-enheden
+
+**Files:**
+- Modify: `schema.sql` (ny sektion sidst; `private.reimport_batch` får kolonnen ved sin `CREATE TABLE`)
+- Modify: `db-migrations.sql` (blok `creation-import-l0`), `db-rls.sql`
+- Modify: `schema.sql` `person_purge_undtagelser()` (rettes, hvor den står)
+- Create: `tests/sql/test-creation-import.sql` (grupper via `-v gruppe=…`, mønster `test-person-purge.sql`)
+
+**Interfaces:**
+- Produces:
+  - `private.creation_import` med kolonnerne:
+    - `id uuid PK default gen_random_uuid()`;
+    - `import_key text UNIQUE NOT NULL CHECK (btrim<>'')`;
+    - `source_id bigint NOT NULL REFERENCES public.source`;
+    - `profiles jsonb NOT NULL`, et ikke-tomt array af `{"profile_id","profile_sha256"}`;
+    - `profiles_sha256 text NOT NULL`, som er lig `private.reimport_canonical_json_sha256(profiles)`;
+    - `status text NOT NULL DEFAULT 'forberedt' CHECK IN ('forberedt','delvist skrevet','skrevet','publiceret','skjult igen','fortrudt')`;
+    - `vindue_lukket_at timestamptz`, `vindue_lukket_grund text`; CHECK: begge NULL eller begge sat;
+    - `principal_id uuid NOT NULL`;
+    - `created_at`, `updated_at timestamptz NOT NULL DEFAULT clock_timestamp()`.
+  - `private.reimport_batch.import_id uuid NULL REFERENCES private.creation_import(id)` + index.
+  - `public.red_create_import(p_import_key text, p_source_id bigint, p_profiles jsonb) RETURNS uuid`:
+    - hver profil skal findes i `private.reimport_writer_profile` for kilden med samme sha
+      (`IMPORT_PROFIL_UGYLDIG`);
+    - aktøren fra `require_reimport_writer_editor()`;
+    - samme nøgle med samme profiler returnerer eksisterende id (idempotent); anden profilmængde giver
+      `IMPORT_NOEGLE_KONFLIKT`.
+
+- [ ] **Step 1: Skriv de fejlende tests i gruppe `enhed`.** Testene er:
+  - `opret_import`: returnerer uuid, status `forberedt`, profiles_sha korrekt;
+  - `opret_idempotent`: samme kald to gange giver samme id;
+  - `opret_konflikt`: anden profil-sha giver `IMPORT_PROFIL_UGYLDIG`, anden profilmængde under samme nøgle giver
+    `IMPORT_NOEGLE_KONFLIKT`;
+  - `kun_redaktion`: som anon og som ikke-redaktør afvises kaldet;
+  - `batch_uden_import`: eksisterende `red_begin_reimport` giver `import_id IS NULL`.
+  - Brug `fixtures/kalder-matrix.sql` til rollerne (memory: redaktør-uid arves).
+- [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql` på en frisk base (bootstrap + schema + rls). Expected: FAIL (`relation "private.creation_import" does not exist`).
+- [ ] **Step 3: Implementér** tabellen, kolonnen, `red_create_import`, grants og migrationsblokken. Tilføj de nye
+  uuid/jsonb/text-kolonner til `person_purge_undtagelser()` med begrundelse (designvalg 8).
+- [ ] **Step 4: Kør gruppen `enhed` og `test-person-purge.sql -v gruppe=inventar`.** Expected: `OK …` for alle; ingen `TEST_FAILED`.
+- [ ] **Step 5: Commit** `feat(db): import-enhed for 7b (creation_import + reimport_batch.import_id)`.
+
+### Task 2: Klassekatalog og katalogvagter
+
+**Files:**
+- Modify: `schema.sql` (sektionen fra Task 1), `db-migrations.sql`, `db-rls.sql`
+- Test: `tests/sql/test-creation-import.sql` gruppe `katalog`
+
+**Interfaces:**
+- Produces (VALUES-funktioner, `LANGUAGE sql IMMUTABLE`, REVOKE ALL fra klientroller):
+  - `private.creation_import_tabelklasse() RETURNS TABLE(tabel text, klasse text, begrundelse text)`:
+    - tabelnavne i samme form som purge-kataloget (public uden skema, private med `private.`);
+    - `klasse` ∈ {`slettes`,`skelet`,`audit`,`midlertidig`,`aldrig`}.
+  - `private.creation_import_projektion() RETURNS TABLE(tabel text, kolonne text, art text)`, art ∈ {`egen`,`cache`}.
+  - `private.creation_import_polymorf() RETURNS TABLE(tabel text, type_kolonne text, id_kolonne text)`.
+- Klassificeringsregel (begrundelsen står pr. række):
+  - **skelet:** `slaegt`, `lineage`, `lineage_scheme` og dens entries/`entry_lineage`, samt alle tabeller, som
+    `pg_temp.bogtabel()` i `test-person-purge.sql` regner som bogens lag (rendition, records, observationer, klausuler,
+    fortolkninger, personas, mentions, record-/persona-placements og deres afgørelser).
+  - **slettes:**
+    - `person`, `person_external_id`, `fact`, `assertion`, `citation`, `conclusion`, `relation`, `family`,
+      `family_member`, `person_slaegt_membership`, `person_lineage_membership`, `narrative`, `place`, `estate`,
+      `organisation`;
+    - `private.source_persona_identity` og `_event`, `private.narrative_record_publication`,
+      `private.narrative_publication_event`, `private.interpretation_promotion`.
+  - **audit:** `private.reimport_authorization`, `private.reimport_batch`, `private.reimport_event`, `change_set`,
+    `change_event`, `private.interpretation_promotion_batch`.
+  - **midlertidig:** `private.person_create_receipt`.
+  - **aldrig:** alt andet, fx `profiles`, `story`, `feed_pin`, `media`, `haendelse` (S12 står uden for skrivelisten),
+    personsletningens tabeller og `version_pk_registry`.
+  - En tabel, implementeren er i tvivl om, sættes til `aldrig`. Den syntetiske kørsel (Task 5) viser, om en writer
+    rører den.
+- Projektioner:
+  - **egen:**
+    - `person`: `staged`, `levende`, `privat`, `koen`;
+    - `slaegt.status`;
+    - `narrative`: `privat`, `published_at`;
+    - bindingsstatus i `private.narrative_record_publication`;
+    - de kolonner i `private.source_persona_identity`, som `decide_source_persona_identity`'s upsert sætter (læs dens
+      `ON CONFLICT … DO UPDATE SET`-liste og skriv præcis den).
+  - **cache:** alle `person.visning_*` (samme liste som `version_pk_registry.skip_cols` for `person`).
+- Polymorf:
+  - alle par, `person_purge_kandidatkolonner()` giver art `polymorf_id`/`polymorf_type`;
+  - dertil `relation`s `objekt_type`/`objekt_id` og `subjekt_type`/`subjekt_id`, `assertion.objekt_type`/`objekt_id`
+    og `note.target_type`/`target_id`, hvis navnereglen ikke fanger dem.
+
+- [ ] **Step 1: Skriv de fejlende tests i gruppe `katalog`:**
+  - `alle_tabeller_klassificeret`: hver basistabel i `public`/`private` (relkind `r`/`p`), undtagen de to
+    kontroltabeller, står i `tabelklasse()` præcis én gang, og ingen klassificeret tabel mangler i kataloget
+    (forældede rækker er også røde);
+  - `klasser_gyldige`;
+  - `projektion_kolonner_findes`: hver (tabel, kolonne) findes i `pg_attribute`;
+  - `pk_findes`: hver tabel med klasse ≠ `aldrig` har en primærnøgle;
+  - `polymorf_daekker_kandidater`: hvert `polymorf_*`-par fra `person_purge_kandidatkolonner()` står i
+    `creation_import_polymorf()`;
+  - `vagt_ny_tabel`: `BEGIN; CREATE TABLE public.tmp_import_vagt(id bigint primary key);` → vagten lister præcis
+    `tmp_import_vagt`; `ROLLBACK`;
+  - `vagt_ny_polymorf`: en ny tabel med `x_type text, x_id bigint` → `polymorf_daekker_kandidater` lister præcis den.
+- [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql`. Expected: FAIL (`function private.creation_import_tabelklasse() does not exist`).
+- [ ] **Step 3: Implementér** de tre funktioner efter reglen ovenfor.
+- [ ] **Step 4: Kør gruppen `katalog`.** Expected: alle `OK`.
+- [ ] **Step 5: Commit** `feat(db): klassekatalog og vagter for importens skriveliste`.
+
+### Task 3: Skrivelisten og fangsten
+
+**Files:**
+- Modify: `schema.sql` (sektionen), `db-migrations.sql`, `db-rls.sql`
+- Test: `tests/sql/test-creation-import.sql` gruppe `fangst`
+
+**Interfaces:**
+- Consumes: `private.creation_import`, `creation_import_tabelklasse()`, `creation_import_projektion()` (Task 1-2).
+- Produces:
+  - `private.creation_import_write` med kolonnerne:
+    - `id bigint GENERATED BY DEFAULT AS IDENTITY PK`;
+    - `import_id uuid NOT NULL REFERENCES private.creation_import`;
+    - `batch_id uuid NOT NULL REFERENCES private.reimport_batch`;
+    - `element_id text` (fra `app.creation_import_element`, NULL for rammens egne rækker);
+    - `seq integer NOT NULL`, `tabel text NOT NULL`, `pk jsonb NOT NULL`;
+    - `op text CHECK IN ('INSERT','UPDATE','DELETE')`;
+    - `klasse text CHECK IN ('slettes','skelet','audit','midlertidig','projektion')`;
+    - `egen boolean NOT NULL` (rækken er indsat af samme import);
+    - `kolonner text[]` (kun UPDATE: de ændrede kolonner);
+    - `foer jsonb`, `efter jsonb` (kun UPDATE: de ændrede kolonner);
+    - `after_sha256 text` (sættes af Task 4);
+    - `created_at`.
+    - Index `(import_id, tabel, pk)`.
+  - `private.creation_import_pk(p_tabel text, p_row jsonb) RETURNS jsonb`: PK-kolonnerne fra `pg_index.indisprimary`.
+  - `private.creation_import_log(p_batch_id uuid, p_tabel text, p_pk jsonb, p_op text, p_klasse text, p_kolonner text[], p_foer jsonb, p_efter jsonb) RETURNS void`.
+  - `private.creation_import_capture() RETURNS trigger`, der:
+    - validerer som i designvalg 1;
+    - beregner `egen` ved opslag af en INSERT-række for samme (import, tabel, pk);
+    - gemmer kun `kolonner`/`foer`/`efter` for UPDATE, og kun de kolonner, der faktisk ændrede sig;
+    - logger ikke en UPDATE uden ændring.
+  - Triggeren `trg_creation_import` sættes på via et idempotent `DO`-loop over `creation_import_tabelklasse()` i både
+    `schema.sql` og blokken (mønster `log_change`'s loop). Den skal stå efter alle tabeller i begge katalogrækkefølger.
+  - `public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text) RETURNS uuid`. Den:
+    - kalder `public.red_begin_reimport`;
+    - ved en ny, åben batch: sætter `import_id`, logger autorisations- og batchrækken som `audit` med
+      `creation_import_log` og sætter derefter `set_config('app.creation_import_batch', batch_id, true)`;
+    - ved replay (batchen er `finalized`): kræver samme `import_id` og gør ellers intet;
+    - afviser importstatus `skrevet` eller senere med `IMPORT_STATUS_UGYLDIG`.
+
+- [ ] **Step 1: Skriv de fejlende tests i gruppe `fangst`** (opdigtede rækker skrevet direkte i en transaktion med
+  indstillingen sat af `red_begin_import_batch`):
+  - `uden_indstilling_intet`: INSERT i `fact` uden indstilling giver 0 rækker på listen;
+  - `insert_fanget`: INSERT i `fact` giver én række, op `INSERT`, klasse `slettes`, `egen=true`, `pk={"id":…}`;
+  - `sammensat_pk`: INSERT i `family_member` giver `pk` med `family_id`, `person_id` og `rolle`;
+  - `update_egen`: UPDATE af `person.staged` på egen række giver klasse `projektion`, `kolonner={staged}` og
+    før/efter-værdierne;
+  - `update_uden_aendring_logges_ikke`;
+  - `delete_egen_midlertidig`: INSERT + DELETE i `private.person_create_receipt` giver to rækker, klasse `midlertidig`;
+  - `uklassificeret_afvist`: en tmp-tabel med triggeren påsat → `IMPORT_TABEL_UKLASSIFICERET`;
+  - `aldrig_afvist`: INSERT i `story` → `IMPORT_TABEL_FORBUDT`;
+  - `forfalsket_indstilling`: `set_config` med en finaliseret batch eller en batch uden import →
+    `IMPORT_BATCH_UGYLDIG`;
+  - `replay_logger_intet`;
+  - `trigger_paa_alle`: hver tabel i `tabelklasse()` har præcis én trigger `trg_creation_import`.
+- [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql`. Expected: FAIL.
+- [ ] **Step 3: Implementér** tabel, hjælpere, triggerfunktion, loop og `red_begin_import_batch`. Klassificér
+  `creation_import_write`'s kolonner i `person_purge_undtagelser()`.
+- [ ] **Step 4: Kør `fangst`, `enhed`, `katalog` og purge-`inventar`.** Expected: alle `OK`.
+- [ ] **Step 5: Commit** `feat(db): skriveliste fanget af trigger under en import-batch`.
+
+### Task 4: Finalize med indholds-sha og regel 1
+
+**Files:**
+- Modify: `schema.sql`, `db-migrations.sql`, `db-rls.sql`
+- Test: `tests/sql/test-creation-import.sql` gruppe `finalize`
+
+**Interfaces:**
+- Consumes: Task 3.
+- Produces:
+  - `private.creation_import_kontroller(p_batch_id uuid) RETURNS void`. Den rejser:
+    - `IMPORT_KONTROL_FREMMED_RAEKKE`, når en UPDATE med `egen=false` i en tabel uden klassen `audit` har `kolonner`
+      uden for `projektion` art `cache`;
+    - `IMPORT_KONTROL_UOPLISTET_FELT`, når en UPDATE med `egen=true` har `kolonner` uden for `projektion` (art `egen`
+      eller `cache`);
+    - `IMPORT_KONTROL_FREMMED_SLETNING`, når en DELETE har `egen=false`.
+  - `public.red_finalize_import_batch(p_batch_id uuid) RETURNS jsonb`. Den:
+    - kræver `import_id`;
+    - kalder `public.red_finalize_reimport`;
+    - sætter `after_sha256 = private.reimport_canonical_json_sha256(to_jsonb(<aktuel række>))` på den seneste
+      logrække pr. (tabel, pk), der stadig findes (dynamisk SQL pr. tabel);
+    - kører `creation_import_kontroller`;
+    - sætter importstatus `forberedt` → `delvist skrevet`;
+    - nulstiller `app.creation_import_batch` og `app.creation_import_element`.
+  - Returværdien er `red_finalize_reimport`'s resultat plus `"skriveliste": {"<tabel>": {"<klasse>": n}}`.
+
+- [ ] **Step 1: Skriv de fejlende tests i gruppe `finalize`:**
+  - `after_sha_sat`: hver INSERT- og UPDATE-række for en eksisterende række har en sha, der svarer til en
+    genberegning, og DELETE har NULL;
+  - `fremmed_cache_tilladt`: en UPDATE af en eksisterende (fremmed) persons `visning_navn` under importen kan
+    finaliseres;
+  - `fremmed_felt_afvist`: en UPDATE af en fremmed persons `staged` → `IMPORT_KONTROL_FREMMED_RAEKKE`, og batchen er
+    stadig `open` efter rollback;
+  - `uoplistet_felt_afvist`: en UPDATE af egen `fact` i en kolonne uden for listen → `IMPORT_KONTROL_UOPLISTET_FELT`;
+  - `fremmed_sletning_afvist`;
+  - `status_delvist_skrevet`;
+  - `indstilling_nulstilles`: efter finalize er `current_setting('app.creation_import_batch', true)` tom, og en
+    efterfølgende INSERT logges ikke;
+  - `finalize_uden_import_afvist`: en batch med `import_id IS NULL` → `IMPORT_BATCH_UGYLDIG`.
+- [ ] **Step 2: Kør og se dem fejle.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql`. Expected: FAIL.
+- [ ] **Step 3: Implementér** `creation_import_kontroller` og `red_finalize_import_batch`.
+- [ ] **Step 4: Kør alle grupper i `test-creation-import.sql`.** Expected: alle `OK`.
+- [ ] **Step 5: Commit** `feat(db): finalize af import-batch med indholds-sha og regel 1`.
+
+### Task 5: Syntetisk kørsel med rigtige writere og regression
+
+**Files:**
+- Test: `tests/sql/test-creation-import.sql` gruppe `syntetisk`
+- Modify: `.github/workflows/ci.yml`. Grupperne `enhed`, `katalog`, `fangst` og `finalize` køres i
+  `evidence-promotion-db` på både den friske schema-sti og migrationsstien. Gruppen `syntetisk` køres i jobbet
+  `DAA 1939 v50 writer` på den base, `test-reimport-writer.sql` bruger.
+- Modify (kun hvis kørslen viser det): klasser/projektioner i Task 2's katalog
+
+**Interfaces:**
+- Consumes: Task 1-4, og de eksisterende `red_authorize_reimport`, `red_apply_reimport_source_evidence` og
+  `red_apply_reimport_person_create` med fixture-opsætningen fra `tests/sql/test-reimport-writer.sql`.
+
+- [ ] **Step 1: Skriv gruppen `syntetisk`.** Den opretter en import på fixturens kilde og profil og kører én batch med
+  to `source_evidence`-elementer og én med to `person_create`-elementer (opdigtede records) gennem
+  `red_begin_import_batch` / writer / `red_finalize_import_batch`. Kontrollerne er:
+  - `writere_kun_klassificerede`: ingen `IMPORT_TABEL_*`;
+  - `kvittering_midlertidig`;
+  - `identitet_projektion_egen`;
+  - `skriveliste_taelling`: antal pr. (tabel, klasse) som forventet. Facit skrives i testen efter første grønne
+    kørsel og begrundes linje for linje ud fra writerens kode;
+  - `ingen_fremmed`: 0 rækker med `egen=false` uden for `audit`/`cache`.
+- [ ] **Step 2: Kør og ret katalogets klasser, til gruppen er grøn.** Run: `psql -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql`. Expected: alle `OK`. Hver katalogændring får en begrundelse.
+- [ ] **Step 3: Kør regressionssuiterne uændret:** `test-reimport-writer.sql`, `test-1939-v50-production-writer.sql`,
+  `test-reimport-name-completion.sql`, `run-db-verify-disposable.sql` og `Rscript run-tests.R`. Expected: grønne som på
+  main.
+- [ ] **Step 4: Commit** `test(db): syntetisk import med source_evidence og person_create`.
+
+### Task 6: Migrationsblok, upgrade-test, verify-enhed og katalogparitet
+
+**Files:**
+- Create: `tests/sql/test-creation-import-upgrade.sh` (mønster `test-kildevaelger-upgrade.sh`, uden overload-delen)
+- Modify: `db-verify.sql` (enhed `creation-import-l0`), `.github/workflows/ci.yml`
+
+**Interfaces:**
+- Consumes: blokken `creation-import-l0` (Task 1-4).
+
+- [ ] **Step 1: Skriv upgrade-testen:**
+  1. Frisk reference (bootstrap + `schema.sql` + `db-rls.sql`).
+  2. Prod-formet base fra `$2` (= prods commit), migrationerne to gange.
+  3. Kun blokken i én `psql -1` to gange. Kataloget skal svare til frisk; blokkens `SET LOCAL` gælder ikke bagefter;
+     gruppen `finalize` er grøn.
+  4. Hele `db-migrations.sql` to gange + `db-rls.sql`. Kataloget skal stadig svare til frisk.
+  - Sætningsvagten skal genbruges, så kun forventede sætningstyper står i blokken.
+- [ ] **Step 2: Skriv verify-enheden `creation-import-l0`:**
+  - tabellerne og kolonnen findes;
+  - `trg_creation_import` står på hver tabel i kataloget;
+  - katalogvagten finder 0 uklassificerede tabeller;
+  - ingen anon-EXECUTE på de nye funktioner;
+  - de tre `red_*` er på c1-listen.
+  - Den skal være rød på den prod-formede base og grøn efter blokken.
+- [ ] **Step 3: Kør begge lokalt.** Run: `bash tests/sql/test-creation-import-upgrade.sh l0up 65c97c27`. Expected: exit 0. Kør også katalogpariteten i begge rækkefølger: forskel 0, ingen ubrugte undtagelser.
+- [ ] **Step 4: Commit** `test(db): upgrade-test og verify-enhed for creation-import-l0`.
+
+### Task 7: Runbook og PR 1
+
+**Files:**
+- Create: `docs/runbooks/2026-12-02-creation-import-l0.md`
+- Modify: `docs/decisions.md` (én linje om undtagelsen i personsletningens katalog, designvalg 8, efter projektejerens svar)
+
+- [ ] **Step 1: Skriv runbooken.** Rækkefølgen er:
+  1. **Varsling** af øvrige sessioner med ListAgents/SendMessage før generalprøven. Frysningen gælder kun vinduet.
+  2. `origin/main` tjekkes for nye DB-ændringer.
+  3. Dump med `age`-kopi og hash.
+  4. Generalprøve på en restore af samme dump: blokken én og to gange, verify-enheden og gruppen `finalize`.
+  5. **Måling** af blokkens køretid og ventetid på låse ved `CREATE TRIGGER` på alle tabeller (prod er 25-40 gange
+     langsommere).
+  6. **Prod-kørsel** efter projektejerens ja, med `--jeg-mener-det`.
+  7. Efterkontrol (verify-enheden).
+  8. `get_advisors`.
+  9. Ny § i `docs/database-current-state.md`.
+- [ ] **Step 2: Kør hele CI-jobbene lokalt,** som `ci.yml` kører dem: `evidence-promotion-db`, writer-jobbet, `r` og
+  `python`. Expected: exit 0 for hvert.
+- [ ] **Step 3: Commit runbooken.** Push grenen (stående ja for feature-gren). Opret PR 1 som `--draft` med titlen
+  fra Global Constraints og skabelonens felter.
+- [ ] **Step 4:** Codex-runde på diffen, Opus afvejer, Fable-review (L0 er DDL-tung). Ret og commit pr. fund.
+- [ ] **Step 5: Prod-ceremoni efter runbooken** (gated: projektejerens ja). Merge først derefter (memory: merge før
+  prod-DDL lægger siden ned).
+
+---
+
+## PR 2 — Værktøj (gren `feat/7b-l0-vaerktoej`, stablet på PR 1)
+
+### Task 8: Tabeldækkende før/efter-sammenligning
+
+**Files:**
+- Create: `tests/sql/import-kontrol/snapshot.sql`, `tests/sql/import-kontrol/sammenlign.sql`, `tests/sql/import-kontrol/README.md`
+- Test: `tests/sql/test-import-sammenligning.sh`
+
+**Interfaces:**
+- Produces:
+  - `snapshot.sql` (psql-variabel `navn`):
+    - opretter ved behov skemaet `import_kontrol` (kun på kopier og testbaser, aldrig i `schema.sql`);
+    - fylder `import_kontrol.snapshot(navn text, tabel text, pk jsonb, sha text)` for hver relation fra `pg_catalog`
+      (relkind `r`/`p`, `public`/`private`), undtagen skemaet `import_kontrol` selv;
+    - bruger PK fra `pg_index`; uden PK er nøglen `{"_raekke_sha": sha}`;
+    - beregner `sha = sha256(to_jsonb(r)::text)`.
+  - `sammenlign.sql` (variabler `foer`, `efter`, `import_id`):
+    - udskriver `NY|ÆNDRET|SLETTET` pr. diffrække;
+    - fejler med `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` for en diffrække uden en matchende listerække (samme tabel og
+      pk, op svarer til). For klassen `audit` matches kun på (tabel, pk), fordi en autorisation kan være oprettet før
+      eller i samme transaktion som batchen;
+    - fejler med `IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN` for en listerække uden diff, medmindre klassen er
+      `midlertidig`, eller rækken er en UPDATE, der blev rullet tilbage til samme værdi i batchen;
+    - `private.creation_import` og `private.creation_import_write` indgår ikke i diffen. De kontrolleres separat: de
+      må kun være vokset med importens egne rækker.
+    - Exit-kode ≠ 0 ved fejl (`\if` + `SELECT 1/0`-mønstret, ikke `\quit`).
+
+- [ ] **Step 1: Skriv testscriptet** (frisk base + fixture + gruppen `syntetisk`'s opsætning). Tilfældene er:
+  - `alt_fundet`: snapshot før → syntetisk import → snapshot efter → `sammenlign.sql` exit 0, og antallet af
+    diffrækker er lig antallet af listerækker uden `midlertidig`;
+  - `uden_om_opdages`: i importens transaktion skrives én række med `SET LOCAL session_replication_role = replica`, så
+    triggeren ikke fyrer → exit ≠ 0 med `IKKE_PAA_LISTEN`;
+  - `fremmed_session_opdages`: en anden forbindelse indsætter en `note` mellem de to snapshots → `IKKE_PAA_LISTEN`;
+  - `midlertidig_kun_paa_listen`: kvitteringsrækkerne giver ingen fejl. En opdigtet listerække med klassen `slettes`
+    uden diff giver `KUN_PAA_LISTEN`.
+- [ ] **Step 2: Kør og se det fejle** (scripts findes ikke). Run: `bash tests/sql/test-import-sammenligning.sh importcmp`. Expected: FAIL.
+- [ ] **Step 3: Implementér** de to psql-scripts.
+- [ ] **Step 4: Kør igen.** Expected: exit 0 og `OK` for de fire tilfælde. Tilføj scriptet til writer-jobbet i
+  `ci.yml`.
+- [ ] **Step 5: Commit** `feat(test): tabeldækkende før/efter-sammenligning af en import`.
+
+### Task 9: Id-fri indholdshash
+
+**Files:**
+- Create: `tests/sql/import-kontrol/indholdshash.sql`
+- Test: udvid `tests/sql/test-import-sammenligning.sh`
+
+**Interfaces:**
+- Produces: `indholdshash.sql` (variabel `import_id`, læser kun).
+  - Udskriver en sorteret liste `tabel|klasse|op|idfri_sha` og til sidst `TOTAL|<sha256 af listen>`.
+  - Id-fri række: `to_jsonb(r)`, hvor følgende kolonner fjernes:
+    - PK-kolonner med default (identity eller `gen_random_uuid()`);
+    - alle FK-kolonner;
+    - `_id`-kolonnen i hvert par fra `creation_import_polymorf()`;
+    - timestamptz-kolonner med default;
+    - kolonner, der hedder `principal_id`, `actor_id` eller `*_by`.
+  - Kolonnelisten beregnes fra `pg_catalog`.
+
+- [ ] **Step 1: Skriv testen `samme_resultat_to_baser`.** To friske baser (`<db>_a`, `<db>_b`) får samme fixture og
+  samme syntetiske import. `TOTAL` skal være ens. Ændres én opdigtet værdi i den ene, er `TOTAL` forskellig.
+- [ ] **Step 2: Kør og se det fejle.** Expected: FAIL (fil mangler).
+- [ ] **Step 3: Implementér `indholdshash.sql`.**
+- [ ] **Step 4: Kør.** Expected: `OK samme_resultat_to_baser`, `OK aendring_opdages`.
+- [ ] **Step 5: Commit** `feat(test): id-fri indholdshash for importens skriveliste`.
+
+### Task 10: Afgørelsespakken
+
+**Files:**
+- Create: `tools/afgoerelsespakke/afgoerelsespakke.py`, `tools/afgoerelsespakke/test_afgoerelsespakke.py`, `tools/afgoerelsespakke/README.md`
+- Modify: `.github/workflows/ci.yml` (føj `tools/afgoerelsespakke` til pytest-listen)
+
+**Interfaces:**
+- Produces:
+  - Pakkeformat `schema_version = "creation-import-decision-package-v1"` med felterne:
+    - `import_key`;
+    - `profiles: [{profile_id, profile_sha256}]`;
+    - `runner_output: [{noegle, model, forslag, input_sha256}]`;
+    - `afgoerelser: [{noegle, art, valg, input_sha256, begrundelse}]`.
+  - `noegle` er et objekt med en delmængde af {`record_key`, `persona_key`, `praedikat`, `indhold_sha256`}, og
+    `art` ∈ {`kort`, `redaktoerkoe`, `gennemsyn`}.
+  - `validate_package(pkg: dict) -> None` rejser `PakkeFejl` med koden:
+    - `PAKKE_NOEGLE_USTABIL`: en nøgleværdi er en uuid, et rent heltal eller et felt, der ender på `_id`;
+    - `PAKKE_SKEMA_UGYLDIG`;
+    - `PAKKE_DUBLET`: samme nøgle to gange i samme art.
+  - `package_sha256(pkg: dict) -> str`: kanonisk JSON (`sort_keys`, `separators=(",",":")`, `ensure_ascii=False`).
+  - `replay(pkg: dict, aktuelle_input: dict[str, str]) -> Afspilning`:
+    - `aktuelle_input` mapper den kanoniske nøgletekst til den aktuelle input-sha;
+    - `Afspilning` er en frozen dataclass med `gyldige: tuple[dict, ...]` og `forældede: tuple[dict, ...]`
+      (nye kort med nøgle, gammel og ny input-sha);
+    - begge er sorteret på nøgle; ingen tilfældighed og ingen I/O.
+  - Modulet importerer ingen modelklient.
+
+- [ ] **Step 1: Skriv de fejlende tests:**
+  - `test_afspil_to_gange_ens`: `replay` to gange på samme input giver `==`-ens resultat, og `package_sha256` er
+    stabil;
+  - `test_foraeldet_bliver_kort`: én ændret input-sha flytter netop den afgørelse til `forældede`;
+  - `test_manglende_input_er_foraeldet`;
+  - `test_uuid_noegle_afvist`: `{"record_key": "3f0c…-uuid"}` → `PAKKE_NOEGLE_USTABIL`;
+  - `test_heltal_noegle_afvist`;
+  - `test_id_felt_afvist`: `{"person_id": "12"}` → `PAKKE_NOEGLE_USTABIL`;
+  - `test_ingen_modelimport`: `afgoerelsespakke`'s `sys.modules`-fodaftryk indeholder hverken `evidence_runner`,
+    `openai` eller `anthropic`.
+  - Alle data er opdigtede.
+- [ ] **Step 2: Kør og se dem fejle.** Run: `python3 -m pytest tools/afgoerelsespakke -q`. Expected: FAIL (`ModuleNotFoundError`).
+- [ ] **Step 3: Implementér modulet.**
+- [ ] **Step 4: Kør.** Expected: alle PASS.
+- [ ] **Step 5: Commit** `feat(tools): afgørelsespakke med stabile nøgler og afspilning uden model`.
+
+### Task 11: Generel manifestbygger
+
+**Files:**
+- Create: `.claude/skills/daa-extract/scripts/build_import_manifest.py`, `.claude/skills/daa-extract/scripts/test_build_import_manifest.py`
+
+**Interfaces:**
+- Consumes: `tools/afgoerelsespakke/afgoerelsespakke.py` (`validate_package`, `replay`, `package_sha256`).
+- Produces:
+  - `build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str) -> dict`. Manifestet har
+    `validate_reimport_manifest`'s nøgler plus `"import": {"id": import_id, "package_sha256": …}`. Dertil kommer
+    `provenance`.
+  - `PAYLOAD_BYGGERE: dict[str, Callable[[dict, dict, dict], dict]]` med `source_evidence` og `person_create` i L0.
+    Ukendt `dependency_class` → `MANIFEST_KLASSE_UKENDT`.
+  - Fejlregler:
+    - forældede afgørelser i `replay` → `MANIFEST_FORAELDEDE_AFGOERELSER` (bygningen stopper, kortene skrives af
+      kalderen);
+    - aktøren angives ikke i manifestet (slås op af runneren, Task 12);
+    - ingen literal record-nøgler, navne eller kilde-id'er i modulet.
+  - CLI: `--pakke`, `--profil`, `--database-preview`, `--import-id`, `--ud`. Uddata er `json.dumps(indent=2)` + `\n`,
+    samme form som `artifact_sha` i de gamle byggere.
+
+- [ ] **Step 1: Skriv de fejlende tests:**
+  - `test_samme_pakke_samme_bytes`: to bygninger giver byte-ens fil;
+  - `test_payload_svarer_til_gammel_form`: for et opdigtet `person_create`-element har payloaden præcis de nøgler, som
+    `red_apply_reimport_person_create` læser (`grep "p_payload->>'" schema.sql` i writerens krop; listen står i
+    testen);
+  - `test_foraeldet_stopper`;
+  - `test_ukendt_klasse`;
+  - `test_ingen_literaler`: kildeteksten indeholder ikke `1939`, `2018`, `Reventlow`, `record-` eller `source_id = `
+    med et tal.
+- [ ] **Step 2: Kør og se dem fejle.** Run: `python3 -m pytest .claude/skills/daa-extract/scripts/test_build_import_manifest.py -q`. Expected: FAIL.
+- [ ] **Step 3: Implementér byggeren.**
+- [ ] **Step 4: Kør.** Expected: PASS.
+- [ ] **Step 5: Commit** `feat(extract): generel manifestbygger for en import`.
+
+### Task 12: Runnerens importsti og ende-til-ende-bevis
+
+**Files:**
+- Modify: `.claude/skills/daa-extract/scripts/apply_reimport_helpers.R` (`validate_reimport_manifest`,
+  `execute_reimport`, `new_reimport_dbi_gateway`)
+- Test: `tests/testthat/test-apply-reimport.R` (nye tests + golden), `tests/sql/test-import-ende-til-ende.sh`
+- Modify: `.github/workflows/ci.yml` (writer-jobbet kører `test-import-ende-til-ende.sh`)
+
+**Interfaces:**
+- Consumes: `red_begin_import_batch` og `red_finalize_import_batch` (Task 3-4); manifestets `import`-felt (Task 11).
+- Produces:
+  - `validate_reimport_manifest` accepterer det valgfri `import = list(id = <uuid>, package_sha256 = <hash>)`.
+  - Gatewayen får tre nye kald:
+    - `begin_import_batch` (kalder `red_begin_import_batch`);
+    - `finalize_import_batch` (kalder `red_finalize_import_batch`);
+    - `set_element(element_id)` (`set_config('app.creation_import_element', $1, true)` før hvert writerkald).
+  - `execute_reimport` vælger dem, når `manifest$import` findes. Ellers foretager den præcis de samme kald som i dag.
+  - `resolve_import_actor(query) -> uuid`: `SELECT id FROM profiles WHERE rolle='redaktion'`. Præcis én række, ellers
+    `REIMPORT_ACTOR_TVETYDIG`. Bruges, når `DAA_REIMPORT_ACTOR_ID` ikke er sat.
+
+- [ ] **Step 1: Skriv de fejlende testthat-tests:**
+  - `golden: manifester uden import giver uændret kaldsekvens`: optag gatewaykaldene for hvert eksisterende testmanifest
+    i filen og sammenlign med en sekvens, der er optaget på main før ændringen og lagt i testen;
+  - `import-manifest bruger begin_import_batch og finalize_import_batch`;
+  - `set_element kaldes før hvert writerkald med element_id`;
+  - `aktør slås op når env mangler`, og `to redaktører → REIMPORT_ACTOR_TVETYDIG`.
+- [ ] **Step 2: Kør og se dem fejle.** Run: `Rscript run-tests.R`. Expected: de nye tests FAIL, golden PASS.
+- [ ] **Step 3: Implementér** importstien.
+- [ ] **Step 4: Skriv `test-import-ende-til-ende.sh`.** Scriptet kører på to friske baser med fixturen:
+  1. byg en opdigtet afgørelsespakke;
+  2. `build_import_manifest.py`;
+  3. snapshot før;
+  4. `apply_reimport.R --apply` mod base A;
+  5. snapshot efter → `sammenlign.sql` exit 0;
+  6. det samme mod base B;
+  7. `indholdshash.sql`'s `TOTAL` er ens for A og B;
+  8. en tredje kørsel mod A med samme manifest giver `already_applied` og ingen nye listerækker.
+- [ ] **Step 5: Kør.** Run: `Rscript run-tests.R` og `bash tests/sql/test-import-ende-til-ende.sh e2e`. Expected: exit 0.
+- [ ] **Step 6: Commit** `feat(extract): runnerens importsti og ende-til-ende-bevis for L0`.
+
+### Task 13: Kopibevis, dokumentation og PR 2
+
+**Files:**
+- Modify: `docs/evidensbaseret-genimport/status.md` og `roadmap.md` (»Aktivt programmål«: fase L0 færdig; næste L1a),
+  `docs/evidensbaseret-genimport/ny-udgave-erfaringer.md` (7b-afsnit påbegyndt: L0's målinger)
+- Create: `docs/superpowers/plans/7b-l0/kopibevis.md` (kun tal og hashes)
+
+- [ ] **Step 1: Kør `test-import-ende-til-ende.sh` mod en frisk restore af prods seneste dump** (efter PR 1 er i prod).
+  Brug ingen bogtekst; de syntetiske records er opdigtede og skrives kun på kopien. Notér:
+  - antal rækker pr. (tabel, klasse);
+  - køretid for snapshot og sammenligning;
+  - `TOTAL`-hashen;
+  - at sammenligningen er grøn på et prod-stort katalog.
+- [ ] **Step 2: Skriv `kopibevis.md`** og opdatér status og roadmap. Fasen er »L0 færdig«, modenhed `isoleret
+  implementeret`; `integreret ende-til-ende` først med L1b's rundtur.
+- [ ] **Step 3: Commit** `docs(7b): L0's kopibevis og status`.
+- [ ] **Step 4: Push og opret PR 2 som `--draft`.** Codex-runde på diffen, Opus afvejer. Merge efter PR 1.
+
+---
+
+## Åbne spørgsmål (til projektejeren før Task 1)
+
+1. **Designvalg 8.** Skrivelisten kommer som undtagelse i personsletningens katalog, ikke på inventaret. Den rummer
+   person-id'er og projektionsværdier, men ingen navne eller tekst. En sletning af en importperson gør listen stale,
+   og L1b's fortrydelse stopper dér. Audittabellen med fulde kopier kommer på inventaret i L1b.
