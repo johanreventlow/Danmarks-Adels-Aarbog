@@ -159,6 +159,29 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    (profilnavnet i `run_key`) skriver id-frit indhold. **Når L1 fører disse klasser gennem en import, skal undtagelsen
    indsnævres (fx kun fjerne værdien, når den er batchens manifest-sha, eventuelt med præfiks) eller erstattes;
    ellers kan to imports med forskelligt indhold give samme TOTAL.**
+5. **Navnet er ikke bevist synligt (Codex HØJ2).** Task 9's brief krævede, at en ændret værdi, »fx et navn«, ændrer
+   TOTAL; testen `aendring_opdages` beviser det med `koen`, ikke med navnet, og et navn, der kun står i
+   audit-payloaden eller i undtagne kolonner (grænse 2), giver samme TOTAL. **Bindende for L1a:** strukturtjekket
+   (planens designvalg 4) skal også gøre navne og fakta synlige i TOTAL, og en negativtest, hvor kun navnet er ændret,
+   skal give forskellig TOTAL.
+6. **Ulogget kolonneændring på en række med en lovlig listerække (Codex HØJ3 = Fable I2).** `snapshot.sql` gemmer
+   kun rækkens sha, og `sammenlign.sql` godkender en ÆNDRET/NY-nøgle, når nøglen står på listen, og den aktuelle række
+   passer til `after_sha256` (som finalize selv beregner af den aktuelle række, og som udelader cache-kolonner).
+   Hvilke kolonner der ændrede sig, sammenlignes ikke med listerækkens `kolonner`. En ulogget ændring (fx en
+   cache-kolonne, eller en kolonne ved siden af en logget projektion, skrevet uden om fangsten eller af en anden
+   session) på en række, der også har en lovlig listerække, er derfor usynlig. L0 har ingen writer, der rører
+   fremmede rækker. **Bindende for L1a, før den første writer rører en fremmed række:** snapshottet skal gemme rækken
+   kolonnevis (sha pr. kolonne eller helrækkebillede, også cache), og sammenligningen skal kræve, at de ændrede
+   kolonner for hver ÆNDRET-nøgle er en delmængde af listens `kolonner` i vinduet (ny kode, fx
+   `IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN`), med en negativtest: en fremmed session ændrer kun en cache-kolonne
+   på en importeret eller logget person mellem finalize og efter-snapshottet.
+7. **Kolonnereglerne i den id-fri hash (Fable I3):** FK-reglen fjerner også indholdsbærende tekstkolonner, målt på
+   en frisk base: `private.interpretation.predicate`, `private.interpretation.interpretation_kind` og
+   `private.interpretation_promotion.rule_key` (to imports med forskellige prædikater giver i dag samme TOTAL;
+   fortolkninger er L1a's stof). Narrativtekst kan rumme id'er: `[[person:<id>|…]]` i `narrative.tekst` hashes med
+   id'et, så et importnarrativ, der linker til en importperson, giver forskellig TOTAL på kopi og prod (falsk rød).
+   `place.parent_id` (bigint-id uden FK) slipper igennem reglerne og hashes med id'et, og `decided_by_name` hashes,
+   så kopi og prod skal køres af samme redaktør. L1a retter reglerne, før fortolkninger, steder og links går gennem en import.
 
 Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kloner, så også fixturens uuid'er er
 forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
