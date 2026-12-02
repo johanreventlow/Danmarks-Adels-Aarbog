@@ -5,9 +5,10 @@
 # Brug (fra repo-roden): bash tests/sql/test-import-sammenligning.sh <db-præfiks>     (fx importcmp)
 # Forbindelsen tages fra PG*-miljøet (lokalt: unix-socket; CI: PGHOST/PGUSER/PGPASSWORD). Rollen skal være superbruger
 # (snapshot.sql kræver det, og uden_om_opdages bruger session_replication_role).
-# Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture)
-# og klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2 og _s. Ved succes droppes de alle; ved fejl står de tilbage
-# til fejlfinding.
+# Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
+# klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2 og _s og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
+# bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige). Ved succes droppes de alle;
+# ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
 #                                    (tabel, pk) på listen med anden nettoeffekt end »ingen«.
@@ -29,15 +30,25 @@
 #   vindue_kun_egne_raekker          efter alt_fundet: snapshot → ægte replay → snapshot; vinduet ser kun autorisationens
 #                                    nøgle (indholdet stemmer med replay-logningens after_sha256); før→sidste er også
 #                                    grøn; et snapshot, mens en efterladt koblet batch står open, afvises.
+#   samme_resultat_to_baser          (Task 9, indholdshash.sql) to friske baser _ha og _hb med samme fixture og samme
+#                                    import; i _hb rykkes alle sekvenser i public/private 1000 frem efter fixturen og før
+#                                    importen. TOTAL er ens; hashen er deterministisk (to kørsler på _ha); antallet af
+#                                    udskrevne linjer > 0 og = en uafhængig optælling af listens ikke-audit-nøgler med
+#                                    nettoeffekt; importens bigint-nøgler i _ha og _hb er disjunkte (mindst én).
+#   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
+#                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
+#                                    linje (person) afviger. Derefter tre opdigtede listerækker (UPDATE på en
+#                                    eksisterende række, DELETE og INSERT på nøgler, der ikke findes) → én ÆNDRET-linje,
+#                                    én SLETTET-linje med sha af {"_slettet":true} og en NY-linje med {"_mangler":true}.
 # En negativ sammenligning tæller kun, hvis exit ≠ 0 kommer fra værktøjets egen fejl (linjen IMPORT_SAMMENLIGNING_FEJL
 # og »division by zero« fra SELECT 1/0) og den forventede kode med den forventede nøgle står i udskriften.
 set -euo pipefail
 p=${1:?database-praefiks}
 D=tests/sql/import-kontrol
-[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql mangler i $D (kør fra repo-roden)" >&2; exit 1; }
+[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql mangler i $D (kør fra repo-roden)" >&2; exit 1; }
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
-E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"
-BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S")
+E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC")
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
 logmappe=${2:-}
 tmp=$(mktemp -d); trap '[ -n "$logmappe" ] && mkdir -p "$logmappe" && cp "$tmp"/*.log "$logmappe"/ 2>/dev/null; rm -rf "$tmp"' EXIT
@@ -68,6 +79,21 @@ roed() { local rc; rc=$(sammenlign "$1" "$2" "$3" "$4")
 imp() { a "$1" "SELECT id FROM private.creation_import WHERE import_key='testslaegt-s-import'"; }
 indst() { a "$1" "SELECT vaerdi FROM import_kontrol_test.indstilling WHERE navn='$2'"; }
 felt() { sed -n "s/^IMPORT_SAMMENLIGNING: .*[ (]$2=\([0-9]*\).*/\1/p" "$1"; }
+# Task 9. frisk <db>: en frisk base (schema.sql + db-rls.sql + committet fixture), ikke en klon af skabelonen.
+frisk() { createdb "$1"; for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$1" -f "$f"; done
+  koer "$1" "$D/test-fixture.sql"; }
+# idhash <db> <logfil>: kør indholdshash.sql (exit 0 og OK-linjen kræves) og skriv TOTAL-værdien.
+idhash() { local rc=0
+  env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v import_id="$(imp "$1")" -d "$1" -f "$D/indholdshash.sql" > "$2" 2>&1 || rc=$?
+  [ "$rc" = 0 ] && grep -q '^INDHOLDSHASH_OK: ' "$2" && [ "$(grep -c '^TOTAL|' "$2")" = 1 ] \
+    || { cat "$2" >&2; fail "indholdshash på $1 fejlede (exit $rc)"; }
+  sed -n 's/^TOTAL|\([0-9a-f]\{64\}\)$/\1/p' "$2"; }
+# idlinjer <logfil>: listens linjer »tabel|klasse|nettoeffekt|idfri_sha«, bytevis sorteret.
+idlinjer() { grep -E '^[a-z_.]+\|[a-z]+\|(NY|ÆNDRET|SLETTET)\|[0-9a-f]{64}$' "$1" | LC_ALL=C sort; }
+# bigintnoegler <db>: importens ikke-audit-nøgler på listen, hvis pk kun har tal (bigint-id'er), bytevis sorteret.
+bigintnoegler() { a "$1" "SELECT DISTINCT tabel||' '||pk::text FROM private.creation_import_write
+  WHERE import_id='$(imp "$1")' AND klasse<>'audit'
+    AND NOT EXISTS (SELECT 1 FROM jsonb_each(pk) e WHERE jsonb_typeof(e.value)<>'number')" | LC_ALL=C sort; }
 
 # Kun scriptets egne baser (præfikset) genoprettes.
 for d in "${BASER[@]}"; do dropdb --if-exists "$d"; done
@@ -227,6 +253,71 @@ koer "$F" "$D/test-import.sql"
 snap "$F" efter
 roed "$F" foer efter "$tmp/f.log" IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN "note {\"id\": $note}"
 echo "OK fremmed_session_opdages"
+
+# ---------- samme_resultat_to_baser (Task 9) ----------
+# To friske baser med samme fixture og samme import; i _hb rykkes ALLE sekvenser i public/private (også identity-
+# sekvenser) 1000 frem efter fixturen og før importen, så importens bigint-id'er er forskellige fra _ha's.
+frisk "$HA"; frisk "$HB"
+n_seq=$(a "$HB" "SELECT count(setval(format('%I.%I',schemaname,sequencename)::regclass,coalesce(last_value,start_value)+1000,true))
+  FROM pg_sequences WHERE schemaname IN ('public','private')")
+[ "$n_seq" -gt 0 ] || fail "samme_resultat_to_baser: ingen sekvenser rykket i $HB"
+koer "$HA" "$D/test-import.sql"
+koer "$HB" "$D/test-import.sql"
+tot_a=$(idhash "$HA" "$tmp/ha.log"); tot_a2=$(idhash "$HA" "$tmp/ha2.log"); tot_b=$(idhash "$HB" "$tmp/hb.log")
+[ -n "$tot_a" ] && [ "$tot_a" = "$tot_a2" ] || fail "samme_resultat_to_baser: TOTAL er ikke deterministisk på $HA ($tot_a / $tot_a2)"
+# Ikke tom: linjerne > 0 og = en uafhængig optælling (SQL her) af listens nøgler med nettoeffekt uden for audit.
+idlinjer "$tmp/ha.log" > "$tmp/ha.linjer"; idlinjer "$tmp/hb.log" > "$tmp/hb.linjer"
+n_lin=$(wc -l < "$tmp/ha.linjer" | tr -d ' ')
+n_uafh=$(a "$HA" "SELECT count(*) FROM (SELECT w.tabel, (array_agg(w.op ORDER BY w.id))[1] AS f,
+    (array_agg(w.op ORDER BY w.id DESC))[1] AS s, bool_or(w.klasse='audit') AS au
+    FROM private.creation_import_write w WHERE w.import_id='$(imp "$HA")' GROUP BY w.tabel, w.pk) x
+  LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=x.tabel
+  WHERE NOT (x.f='INSERT' AND x.s='DELETE') AND NOT x.au AND k.klasse IS DISTINCT FROM 'audit'")
+[ "$n_lin" -gt 0 ] && [ "$n_lin" = "$n_uafh" ] \
+  || { cat "$tmp/ha.log" >&2; fail "samme_resultat_to_baser: $n_lin linjer ≠ $n_uafh ikke-audit-nøgler med nettoeffekt"; }
+# Id'erne er faktisk forskellige: importens bigint-nøgler i _ha og _hb er disjunkte, og der er mindst én.
+bigintnoegler "$HA" > "$tmp/ha.noegler"; bigintnoegler "$HB" > "$tmp/hb.noegler"
+n_big_a=$(wc -l < "$tmp/ha.noegler" | tr -d ' '); n_big_b=$(wc -l < "$tmp/hb.noegler" | tr -d ' ')
+n_faelles=$(LC_ALL=C comm -12 "$tmp/ha.noegler" "$tmp/hb.noegler" | wc -l | tr -d ' ')
+[ "$n_big_b" -gt 0 ] && [ "$n_big_a" = "$n_big_b" ] && [ "$n_faelles" = 0 ] \
+  || fail "samme_resultat_to_baser: bigint-nøgler A=$n_big_a B=$n_big_b fælles=$n_faelles (forventede >0, ens antal, 0 fælles)"
+[ "$tot_a" = "$tot_b" ] \
+  || { diff "$tmp/ha.linjer" "$tmp/hb.linjer" >&2 || true; fail "samme_resultat_to_baser: TOTAL $tot_a ($HA) ≠ $tot_b ($HB)"; }
+echo "OK samme_resultat_to_baser (TOTAL $tot_a; $n_lin linjer; $n_big_b bigint-nøgler, alle med andet id i $HB; $n_seq sekvenser rykket)"
+
+# ---------- aendring_opdages (Task 9) ----------
+# Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
+# afvige fra _ha's, og præcis én linje (person) må være forskellig (audit-rækkerne fra den ekstra batch tæller ikke).
+frisk "$HC"
+koer "$HC" "$D/test-import.sql" -v aendring=1
+tot_c=$(idhash "$HC" "$tmp/hc.log")
+idlinjer "$tmp/hc.log" > "$tmp/hc.linjer"
+LC_ALL=C comm -23 "$tmp/ha.linjer" "$tmp/hc.linjer" > "$tmp/kun-ha.linjer"
+LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hc.linjer" > "$tmp/kun-hc.linjer"
+[ -n "$tot_c" ] && [ "$tot_c" != "$tot_a" ] || { cat "$tmp/hc.log" >&2; fail "aendring_opdages: TOTAL er uændret ($tot_c)"; }
+[ "$(wc -l < "$tmp/kun-ha.linjer" | tr -d ' ')" = 1 ] && [ "$(wc -l < "$tmp/kun-hc.linjer" | tr -d ' ')" = 1 ] \
+  && grep -q '^person|slettes|NY|' "$tmp/kun-ha.linjer" && grep -q '^person|slettes|NY|' "$tmp/kun-hc.linjer" \
+  || { cat "$tmp/kun-ha.linjer" "$tmp/kun-hc.linjer" >&2; fail "aendring_opdages: forventede præcis én afvigende person-linje"; }
+# Del 2: grenene ÆNDRET, SLETTET og mangler (den syntetiske import giver kun NY). Tre opdigtede listerækker indsat som
+# ejer i importens seneste batch (som opdigt i midlertidig_kun_paa_listen): en UPDATE på fixturens linkperson (rækken
+# findes → ÆNDRET), en DELETE på en nøgle, der ikke findes (→ SLETTET med {"_slettet":true}) og en INSERT på en nøgle,
+# der ikke findes (→ NY med {"_mangler":true}, mangler=1).
+IMPC=$(imp "$HC"); hc_batch=$(a "$HC" "SELECT batch_id FROM private.creation_import_write WHERE import_id='$IMPC' ORDER BY id DESC LIMIT 1")
+link=$(indst "$HC" l0s.link)
+a "$HC" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner)
+  SELECT '$IMPC','$hc_batch','opdigtet',(SELECT max(seq) FROM private.creation_import_write WHERE batch_id='$hc_batch')+v.n,
+         'person',v.pk::jsonb,v.op,v.klasse,v.op='INSERT',CASE WHEN v.op='UPDATE' THEN ARRAY['koen'] END
+    FROM (VALUES (1,'{\"id\":$link}','UPDATE','projektion'),(2,'{\"id\":-990077}','DELETE','slettes'),
+                 (3,'{\"id\":-990078}','INSERT','slettes')) v(n,pk,op,klasse)" >/dev/null
+idhash "$HC" "$tmp/hc2.log" >/dev/null
+sha_slettet=$(a "$HC" "SELECT private.reimport_canonical_json_sha256('{\"_slettet\":true}')")
+sha_mangler=$(a "$HC" "SELECT private.reimport_canonical_json_sha256('{\"_mangler\":true}')")
+[ "$(grep -c '|ÆNDRET|' "$tmp/hc2.log")" = 1 ] && grep -q '^person|slettes|ÆNDRET|[0-9a-f]\{64\}$' "$tmp/hc2.log" \
+  && [ "$(grep -c '|SLETTET|' "$tmp/hc2.log")" = 1 ] && grep -qxF "person|slettes|SLETTET|$sha_slettet" "$tmp/hc2.log" \
+  && grep -qxF "person|slettes|NY|$sha_mangler" "$tmp/hc2.log" \
+  && grep -q '^INDHOLDSHASH: linjer=50 (NY=48 ÆNDRET=1 SLETTET=1) mangler=1 ' "$tmp/hc2.log" \
+  || { cat "$tmp/hc2.log" >&2; fail "aendring_opdages: grenene ÆNDRET/SLETTET/mangler gav ikke de dokumenterede linjer"; }
+echo "OK aendring_opdages (TOTAL $tot_c ≠ $tot_a; én person-linje afviger; ÆNDRET, SLETTET og mangler som dokumenteret)"
 
 for d in "${BASER[@]}"; do dropdb "$d"; done
 echo IMPORT_SAMMENLIGNING_TEST_OK

@@ -14,15 +14,18 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 |---|---|
 | `snapshot.sql` | Øjebliksbillede `import_kontrol.snapshot(navn, tabel, pk, sha)` af alle relationer (relkind r/p) i `public`/`private` og skrivelistens grænse `import_kontrol.snapshot_graense(navn, max_write_id)`. Variabel: `navn`. |
 | `sammenlign.sql` | Sammenligner to snapshots med importens listerækker i vinduet. Variabler: `foer`, `efter`, `import_id`. |
+| `nettoeffekt.sql` | Nettoeffekten pr. (tabel, pk) på listen (`ik_liste`), delt af `sammenlign.sql` og `indholdshash.sql` med `\ir`. |
+| `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
-opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f`, `_e`, `_e1`, `_e2`, `_s` og skriver
-`OK <tilfælde>` for syv tilfælde. Hver gren køres mindst én gang: NY (alt_fundet), ÆNDRET med en rigtig writer på en
-række fra før vinduet, SLETTET (testkonstruktion: importens egen række fra en tidligere batch slettes under
-indstillingen), ÆNDRET uden diff (frem og tilbage), audit NY og audit ÆNDRET, nettoeffekt »ingen« lovlig og ulovlig,
-samt alle indholds-, liste- og snapshotkoder (`aendret_slettet_audit`, `midlertidig_kun_paa_listen` m.fl.).
+opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f`, `_e`, `_e1`, `_e2`, `_s`, `_ha`, `_hb`,
+`_hc` og skriver `OK <tilfælde>` for ni tilfælde. Hver gren køres mindst én gang: NY (alt_fundet), ÆNDRET med en
+rigtig writer på en række fra før vinduet, SLETTET (testkonstruktion: importens egen række fra en tidligere batch
+slettes under indstillingen), ÆNDRET uden diff (frem og tilbage), audit NY og audit ÆNDRET, nettoeffekt »ingen« lovlig
+og ulovlig, samt alle indholds-, liste- og snapshotkoder (`aendret_slettet_audit`, `midlertidig_kun_paa_listen` m.fl.).
+Den id-fri hash dækkes af `samme_resultat_to_baser` og `aendring_opdages` (se nedenfor).
 
 ## Operatørens fremgangsmåde på en kopi
 
@@ -87,6 +90,48 @@ Følge for operatøren: en autorisation, der udstedes i vinduet, men **ikke** fo
 kørsel, hvis batchtransaktion rullede tilbage efter en committet autorisation), er en skrivning uden listerække og giver
 `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` for `private.reimport_authorization`. Det er korrekt (rækken er ikke importens),
 men skal forklares i kopibeviset eller undgås ved at tage et nyt før-snapshot.
+
+## Id-fri indholdshash: »samme resultat to gange« (Task 9)
+
+`indholdshash.sql` beviser, at samme import på to forskellige baser giver samme indhold, selvom id'erne er forskellige:
+
+```sh
+psql -X -d <base> -v import_id=<uuid> -f tests/sql/import-kontrol/indholdshash.sql            # [-v vis=1]
+```
+
+Udskrift: én linje `tabel|klasse|nettoeffekt|idfri_sha` pr. (tabel, pk) på importens skriveliste med nettoeffekt NY,
+ÆNDRET eller SLETTET (samme regel som `sammenlign.sql`, over hele importen; »ingen« indgår ikke), bytevis sorteret
+(dubletter bevares), derefter `TOTAL|<sha256>` af linjerne samlet med `\n` (UTF-8, intet efter den sidste) og
+opsummeringen `INDHOLDSHASH: …`. Klassen er tabellens klasse fra `creation_import_tabelklasse()`. **Klassen audit indgår
+ikke i TOTAL** (nonce, `expires_at`, `database_identity` med basens navn); audit-nøglerne tælles kun. Med `vis=1`
+skrives desuden den id-fri kanoniske json pr. linje (`RAEKKE|…`), så en afvigende kolonne kan findes.
+
+Id-fri række = `to_jsonb(r)` uden: PK-kolonner med default; alle `uuid`-kolonner; alle FK-kolonner; `_id`-kolonnen i
+hvert par fra `creation_import_polymorf()`; alle `timestamptz`-kolonner; `principal_id`, `actor_id`, `*_by`; projektion
+art `cache`; og undtagelseslisten i filen (`ih_undtagelse`, af enhver type, hver med begrundelse og den kode, der beregner
+værdien). Kolonnelisten beregnes fra `pg_catalog`; sessionsindstillingerne låses som i `creation_import_after_sha`.
+
+Undtagelseslisten (fundet ved at sammenligne to friske baser med `vis=1`; kun id-afledte kolonner):
+`private.extraction_run.manifest` (batchens uuid), `private.source_record_occurrence.structural_fingerprint` (sha af
+payloaden, som rummer uuid'er), `private.source_record_anchor_event.evidence`,
+`private.source_persona_placement_decision.evidence`, `private.source_persona_identity.evidence`,
+`private.source_persona_identity_event.evidence` (batch- og placement-uuid'er) og
+`private.narrative_publication_event.before_state`/`after_state`/`before_state_sha256`/`after_state_sha256`
+(publiceringstilstanden med person-, narrativ- og bindings-id'er og sha'er over den).
+
+SLETTET: rækken findes ikke længere, så `idfri_sha` er sha af `{"_slettet":true}`; linjen siger kun, at én række i
+tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, får `{"_mangler":true}` og tælles som `mangler=`.
+
+**Kendt grænse (planens designvalg 4):** grafstrukturen (hvilket faktum der hænger på hvilken person) sammenlignes ikke
+af den id-fri hash, fordi FK-, uuid- og polymorfe id-kolonner fjernes. L0's bevis dækker kun indhold, ikke
+tilhørsforhold (L1a's opgave). Heller ikke slettede rækkers indhold og audit-rækkernes indhold indgår.
+
+Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kloner, så også fixturens uuid'er er
+forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
+deterministisk hash, linjeantal = en uafhængig optælling og disjunkte bigint-nøgler. `aendring_opdages` sætter i `_hc`
+én importpersons `koen` i en fjerde batch (`test-import.sql -v aendring=1`) og kræver en anden TOTAL med præcis én
+afvigende person-linje; tre opdigtede listerækker dækker derefter grenene ÆNDRET, SLETTET (`{"_slettet":true}`) og
+mangler (`{"_mangler":true}`), som den syntetiske import ikke giver.
 
 ## I4: tid ved realistisk batchstørrelse
 

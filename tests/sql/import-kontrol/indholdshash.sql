@@ -1,0 +1,200 @@
+-- tests/sql/import-kontrol/indholdshash.sql — id-fri indholdshash af en imports skriveliste (7b L0 Task 9; spec §6.2).
+-- Beviser »samme resultat to gange«: samme import på to forskellige baser giver samme TOTAL, selvom alle id'er er
+-- forskellige. KUN på kopier og testbaser. Læser kun; skriver intet uden for midlertidige objekter (rulles tilbage).
+-- Brug: psql -X -v import_id=<uuid> [-v vis=1] -d <base> -f .../indholdshash.sql
+--
+-- Udskrift (tuples, unaligned):
+--   én linje pr. (tabel, pk) på importens skriveliste med nettoeffekt NY, ÆNDRET eller SLETTET og en klasse ≠ audit:
+--     <tabel>|<klasse>|<nettoeffekt>|<idfri_sha>
+--   sorteret bytevis (COLLATE "C") på hele linjen; dubletter (to rækker med samme id-frie indhold) bevares. Derefter
+--     TOTAL|<sha256>
+--   hvor sha256 tages af linjerne (uden TOTAL) samlet med ét linjeskift (U+000A) imellem og intet efter den sidste,
+--   kodet som UTF-8 (»ÆNDRET« er ikke ASCII), hex med små bogstaver. Ingen linjer → sha256 af den tomme streng.
+--   Til sidst opsummeringen »INDHOLDSHASH: …« og »INDHOLDSHASH_OK: …«. Med -v vis=1 skrives desuden før listen én linje
+--   »RAEKKE|<tabel>|<nettoeffekt>|<id-fri kanonisk json>« pr. linje (til fejlfinding, når TOTAL afviger).
+--   <tabel> har skrivelistens form: »person« for public, »private.xxx« for private.
+--
+-- Nettoeffekten er samme regel som sammenlign.sql (nettoeffekt.sql), over hele importen (alle batches, inkl. replays).
+-- Nettoeffekt »ingen« (fx kvitteringerne) indgår ikke.
+-- Klassen er tabellens klasse fra private.creation_import_tabelklasse() (ikke listerækkens: en fanget UPDATE logges som
+-- projektion); en nøgle med en listerække i klassen audit regnes også som audit. Klassen audit indgår IKKE i TOTAL: den
+-- bærer nonce, expires_at og database_identity (med basens navn), som altid er forskellige mellem to kørsler.
+-- Audit-nøglerne tælles kun (audit= i opsummeringen).
+--
+-- idfri_sha = private.reimport_canonical_json_sha256(to_jsonb(rækken) minus de fjernede kolonner) for den aktuelle række
+-- (NY og ÆNDRET). Fjernede kolonner, beregnet fra pg_catalog pr. tabel:
+--   pk_default   PK-kolonner med default (identity eller fx gen_random_uuid());
+--   uuid         alle kolonner af typen uuid (også UNIQUE-referencer med default og referencer uden default);
+--   fk           alle kolonner i en fremmednøgle (pg_constraint contype 'f');
+--   polymorf     _id-kolonnen i hvert par fra private.creation_import_polymorf();
+--   timestamptz  alle kolonner af typen timestamptz, også dem uden default, som sættes i kode;
+--   aktoer       kolonner, der hedder principal_id eller actor_id eller ender på _by;
+--   cache        projektion art cache fra private.creation_import_projektion() (visning_* m.fl.);
+--   undtagelse   den navngivne undtagelsesliste nedenfor (ih_undtagelse), af enhver type, hver med begrundelse.
+-- Sessionsindstillingerne låses som i private.creation_import_after_sha (timezone UTC, extra_float_digits 1,
+-- IntervalStyle postgres, bytea_output hex), så resultatet ikke afhænger af sessionen.
+--
+-- SLETTET: rækken findes ikke længere, så idfri_sha = reimport_canonical_json_sha256('{"_slettet":true}'); linjen siger
+-- altså kun »én række i <tabel> (klasse) er slettet«, ikke hvilken. Findes en NY/ÆNDRET-række ikke (slettet uden om
+-- listen), bruges '{"_mangler":true}', og den tælles som mangler= i opsummeringen (TOTAL bliver da forskellig).
+--
+-- Kendt grænse (planens designvalg 4): grafstrukturen (hvilket faktum der hænger på hvilken person) sammenlignes ikke
+-- af den id-fri hash. FK-, uuid- og polymorfe id-kolonner fjernes, så to imports, der giver samme rækker, men hænger
+-- dem på forskellige personer, giver samme TOTAL. L0's bevis dækker kun indhold, ikke tilhørsforhold (L1a's opgave).
+-- Tilsvarende indgår SLETTET-rækkers indhold og audit-rækkernes indhold ikke.
+-- Fejlkoder: INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT (exit ≠ 0 via SELECT 1/0).
+\set ON_ERROR_STOP on
+\set QUIET on
+\if :{?import_id}
+\else
+  \echo 'INDHOLDSHASH_VARIABEL_MANGLER: angiv -v import_id=<uuid>'
+  SELECT 1/0 AS import_id_mangler;
+\endif
+\if :{?vis}
+\else
+  \set vis 0
+\endif
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL client_min_messages = warning;
+SET LOCAL timezone = 'UTC';
+SET LOCAL extra_float_digits = 1;
+SET LOCAL IntervalStyle = 'postgres';
+SET LOCAL bytea_output = 'hex';
+
+SELECT :'import_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       AND EXISTS (SELECT 1 FROM private.creation_import i
+                    WHERE :'import_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                      AND i.id::text=:'import_id') AS import_kendt \gset
+\if :import_kendt
+\else
+  \echo 'INDHOLDSHASH_IMPORT_UKENDT:' :import_id
+  SELECT 1/0 AS import_ukendt;
+\endif
+
+-- Hele importen: vinduet (-1, max(id)].
+SELECT -1 AS g_foer, coalesce(max(id),-1) AS g_efter FROM private.creation_import_write \gset
+\ir nettoeffekt.sql
+
+-- Undtagelseslisten: kolonner, der indlejrer eller er afledt af id'er (jsonb med id'er, skalære hashes over id-holdig
+-- tilstand), af enhver type. Hver række SKAL have en begrundelse, der peger på den kode, der beregner værdien
+-- (fil:funktion). En række uden begrundelse er et reviewfund. Listen startede tom; hver række nedenfor er tilføjet,
+-- fordi TOTAL afveg mellem to friske baser med samme import (testen samme_resultat_to_baser), og kun pga. id'er.
+CREATE TEMP TABLE ih_undtagelse(tabel text, kolonne text, begrundelse text NOT NULL CHECK (btrim(begrundelse)<>''),
+                                PRIMARY KEY (tabel, kolonne)) ON COMMIT DROP;
+INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
+  ('private.extraction_run', 'manifest',
+   'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
+   'schema.sql:private.ensure_reimport_source_evidence'),
+  ('private.source_record_occurrence', 'structural_fingerprint',
+   'sha256 af elementets payload::text i schema.sql:private.ensure_reimport_source_evidence; person_create-payloaden '
+   'rummer source_record_placement_id (uuid på en række i basen) og source_persona_id'),
+  ('private.source_record_anchor_event', 'evidence',
+   'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''element_id'',…) i '
+   'schema.sql:private.ensure_reimport_source_evidence'),
+  ('private.source_persona_placement_decision', 'evidence',
+   'jsonb med batchens uuid og authorized_payload_sha256 (reimport_canonical_json_sha256 af payloaden med uuid''er): '
+   'propose_source_persona_placement- og red_decide_source_persona_placement-kaldene i '
+   'schema.sql:public.red_apply_reimport_person_create'),
+  ('private.source_persona_identity', 'evidence',
+   'jsonb med batchens og persona-placementens uuid (batch_id, placement_id): decide_source_persona_identity-kaldet i '
+   'schema.sql:public.red_apply_reimport_person_create; samme kolonne som identitetsevents'''),
+  ('private.source_persona_identity_event', 'evidence',
+   'jsonb med batch_id og placement_id (uuid''er): decide_source_persona_identity-kaldet i '
+   'schema.sql:public.red_apply_reimport_person_create, skrevet af schema.sql:private.decide_source_persona_identity'),
+  ('private.narrative_publication_event', 'before_state',
+   'jsonb fra schema.sql:private.narrative_publication_state (person_id, narrative_id, binding_id, source_record_id, '
+   'placement- og anker-uuid''er), skrevet af schema.sql:private.mutate_person_narrative_record'),
+  ('private.narrative_publication_event', 'after_state',
+   'som before_state: schema.sql:private.narrative_publication_state via private.mutate_person_narrative_record'),
+  ('private.narrative_publication_event', 'before_state_sha256',
+   'sha256 af den id-holdige publiceringstilstand (narrative_publication_state::text): publication_state_sha256 fra '
+   'schema.sql:private.narrative_record_state, skrevet af schema.sql:private.mutate_person_narrative_record'),
+  ('private.narrative_publication_event', 'after_state_sha256',
+   'sha256 af after_state::text (id-holdig) i schema.sql:private.mutate_person_narrative_record (v_after_hash)');
+
+-- Relationerne (relkind r/p) i public/private med skrivelistens tabelnavneform.
+CREATE TEMP TABLE ih_rel ON COMMIT DROP AS
+SELECT CASE WHEN n.nspname='public' THEN c.relname::text ELSE n.nspname||'.'||c.relname END AS tabel, c.oid AS relid
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p');
+
+-- De fjernede kolonner pr. tabel og reglen (en kolonne kan rammes af flere regler).
+CREATE TEMP TABLE ih_fjern ON COMMIT DROP AS
+SELECT r.tabel, a.attname::text AS kolonne, v.regel
+  FROM ih_rel r
+  JOIN pg_catalog.pg_attribute a ON a.attrelid=r.relid AND a.attnum>0 AND NOT a.attisdropped
+ CROSS JOIN LATERAL (VALUES
+   ('pk_default', (a.attidentity<>'' OR a.atthasdef)
+                  AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid=r.relid AND i.indisprimary
+                                                                    AND a.attnum=ANY(i.indkey))),
+   ('uuid', a.atttypid='pg_catalog.uuid'::regtype),
+   ('fk', EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k WHERE k.conrelid=r.relid AND k.contype='f'
+                                                             AND a.attnum=ANY(k.conkey))),
+   ('timestamptz', a.atttypid='pg_catalog.timestamptz'::regtype),
+   ('aktoer', a.attname IN ('principal_id','actor_id') OR a.attname LIKE '%\_by')
+ ) v(regel, gaelder)
+ WHERE v.gaelder
+UNION ALL
+SELECT p.tabel, p.id_kolonne, 'polymorf' FROM private.creation_import_polymorf() p
+UNION ALL
+SELECT p.tabel, p.kolonne, 'cache' FROM private.creation_import_projektion() p WHERE p.art='cache'
+UNION ALL
+SELECT u.tabel, u.kolonne, 'undtagelse' FROM ih_undtagelse u;
+
+-- Den aktuelle række med nøglen p_pk som jsonb (som creation_import_after_sha finder den); NULL, hvis den ikke findes.
+CREATE FUNCTION pg_temp.ih_raekke(p_tabel text, p_pk jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
+  v_where text; v_j jsonb;
+BEGIN
+  SELECT string_agg(format('t.%I=($1->>%L)::%s',a.attname,a.attname,format_type(a.atttypid,a.atttypmod)),' AND ')
+    INTO v_where
+    FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+   WHERE i.indrelid=v_rel AND i.indisprimary;
+  IF v_rel IS NULL OR v_where IS NULL THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',v_rel,v_where) INTO v_j USING p_pk;
+  RETURN v_j;
+END $$;
+
+-- Nøglerne med klasse og id-fri række.
+CREATE TEMP TABLE ih_noegle ON COMMIT DROP AS
+SELECT l.tabel, l.netto,
+       CASE WHEN l.audit THEN 'audit' ELSE coalesce(k.klasse,'ukendt') END AS klasse,
+       CASE WHEN l.netto IN ('NY','ÆNDRET') THEN pg_temp.ih_raekke(l.tabel,l.pk) END AS raekke
+  FROM ik_liste l LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=l.tabel
+ WHERE l.netto<>'ingen';
+CREATE TEMP TABLE ih_linje ON COMMIT DROP AS
+SELECT n.tabel, n.klasse, n.netto, j.idfri,
+       n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL AS mangler,
+       private.reimport_canonical_json_sha256(j.idfri) AS idfri_sha
+  FROM ih_noegle n
+ CROSS JOIN LATERAL (SELECT CASE WHEN n.netto='SLETTET' THEN '{"_slettet":true}'::jsonb
+                                 WHEN n.raekke IS NULL THEN '{"_mangler":true}'::jsonb
+                                 ELSE n.raekke - coalesce((SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f
+                                                            WHERE f.tabel=n.tabel),'{}'::text[]) END AS idfri) j
+ WHERE n.klasse<>'audit';
+ALTER TABLE ih_linje ADD COLUMN linje text;
+UPDATE ih_linje SET linje=tabel||'|'||klasse||'|'||netto||'|'||idfri_sha;
+
+\pset tuples_only on
+\pset format unaligned
+\if :vis
+SELECT 'RAEKKE|'||tabel||'|'||netto||'|'||private.reimport_canonical_json_text(idfri) FROM ih_linje
+ ORDER BY linje COLLATE "C", private.reimport_canonical_json_text(idfri) COLLATE "C";
+\endif
+SELECT linje FROM ih_linje ORDER BY linje COLLATE "C";
+SELECT 'TOTAL|'||encode(sha256(convert_to(coalesce(string_agg(linje,E'\n' ORDER BY linje COLLATE "C"),''),'UTF8')),'hex')
+  FROM ih_linje;
+\pset tuples_only off
+\pset format aligned
+SELECT (SELECT count(*) FROM ih_linje) AS n_linjer,
+       (SELECT count(*) FROM ih_linje WHERE netto='NY') AS n_ny,
+       (SELECT count(*) FROM ih_linje WHERE netto='ÆNDRET') AS n_aendret,
+       (SELECT count(*) FROM ih_linje WHERE netto='SLETTET') AS n_slettet,
+       (SELECT count(*) FROM ih_linje WHERE mangler) AS n_mangler,
+       (SELECT count(*) FROM ih_noegle WHERE klasse='audit') AS n_audit,
+       (SELECT count(*) FROM ik_liste WHERE netto='ingen') AS n_ingen,
+       (SELECT count(*) FROM ih_undtagelse) AS n_undtagelse \gset
+\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'audit=':n_audit 'ingen=':n_ingen 'undtagelser=':n_undtagelse
+ROLLBACK;
+\echo 'INDHOLDSHASH_OK: import=':import_id
