@@ -16,8 +16,10 @@ på kopien. Ingen bogtekst.
 
 ## Importen
 
-Én import, én batch: 200 `source_evidence` + 200 `person_create` (400 elementer). Det er over L1a/L1b's forventede
-størrelse for de to slægter (73 personer). Skrivelisten fik 5.406 rækker:
+Én import, én batch: 200 `source_evidence` + 200 `person_create` (400 elementer). I antal elementer er det over
+L1a/L1b's forventede størrelse for de to slægter (73 personer), men kun med L0's to klasser (se I4 nedenfor).
+Skrivelisten fik 5.406 rækker i alt: 5.405 fra batchtransaktionen og 1 fra replayen (autorisationens audit-UPDATE;
+tabellens »2 (inkl. replay)«):
 
 | Tabel | Klasse | Op | Rækker |
 |---|---|---|---:|
@@ -73,6 +75,11 @@ Den længste enkeltsætning er under 8,3 s, langt under prods `statement_timeout
 opdeling i flere batches ved denne størrelse. Tiderne er fra en lokal maskine; prod kan være langsommere, men
 marginen er over 14×.
 
+**Planens I4 er kun delvist opfyldt.** I4 kræver en batch af den størrelse, L1a/L1b faktisk skriver (de 73 personer
+med fakta, familier og medlemskaber). Målingen her dækker kun L0's to klasser, `source_evidence` og `person_create`;
+fakta-, familie- og medlemswriterne findes ikke endnu, så deres pris pr. række (også visningscache-triggere på
+fremmede rækker) er ikke målt. Målingen gentages i L1a og L1b med de rigtige writere.
+
 ## Hvad beviset ikke dækker
 
 - Tilhørsforhold (hvilket faktum hænger på hvilken person) og id-frit indhold inde i undtagne kolonner, fx et navn,
@@ -80,3 +87,6 @@ marginen er over 14×.
   og planens designvalg 4. L5's kopibevis må ikke regne TOTAL som dækkende, før L1a's strukturtjek findes.
 - Kun L0's to klasser (`source_evidence`, `person_create`) er kørt. `extraction_run`-undtagelsen skal indsnævres, før
   L1 fører flere klasser gennem en import.
+- Tiden for fakta, familier og medlemskaber (I4 ovenfor): måles igen i L1a/L1b.
+- En ulogget kolonneændring på en række, der også har en lovlig listerække, ses ikke af sammenligningen, og hashens
+  kolonneregler har kendte huller (README'ens »Kendte grænser«, punkt 5-7; planens bindende videregivelser til L1a).

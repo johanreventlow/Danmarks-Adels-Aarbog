@@ -599,8 +599,10 @@ Fejlene er målt mod en tekst, som et menneske har verificeret:
 - Prod-ceremonien: blokken `creation-import-l0` lagde trigger og TRUNCATE-vagt på alle 104 tabeller i 2,70 s (prøve
   3,81 s); ingen målbar ekstra pris på almindelige skrivninger uden import (7.655 `fact`-rækker opdateret før og efter).
 - Kopibevis på en prod-kopi ([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)): én batch med 400 elementer
-  (200 `source_evidence` + 200 `person_create`) gav 5.406 listerækker; writere 7,0 s, finalize 1,3 s, hele batchen
-  8,3 s. Snapshot af hele kataloget ca. 5 s, sammenligningen ca. 6 s, indholdshashen ca. 1,3 s.
+  (200 `source_evidence` + 200 `person_create`) gav 5.405 listerækker i batchtransaktionen (5.406 med replayens audit-række); writere 7,0 s,
+  finalize 1,3 s, hele batchen 8,3 s. Snapshot af hele kataloget ca. 5 s, sammenligningen ca. 6 s, indholdshashen ca.
+  1,3 s. Målingen dækker kun L0's to klasser, ikke fakta, familier og medlemskaber (planens I4 er derfor kun delvist
+  opfyldt); den gentages i L1a/L1b med de rigtige writere.
 
 #### Ny fælles kode
 
