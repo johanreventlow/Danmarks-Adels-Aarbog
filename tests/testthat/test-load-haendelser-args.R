@@ -29,3 +29,10 @@ test_that("ukendte flag og forkert antal positionelle argumenter afvises", {
   expect_error(parse_load_haendelser_args(c("--dry-run")), "brug:")
   expect_error(parse_load_haendelser_args(c("a.json", "b.json", "--dry-run")), "brug:")
 })
+
+test_that("rygradsankre bruger ikke relationens afledte perioder (kort spor 3)", {
+  root <- normalizePath(file.path(getwd(), "..", ".."))
+  src <- paste(readLines(file.path(root, ".claude/skills/daa-haendelser/scripts/load_haendelser.R"),
+                         encoding = "UTF-8"), collapse = "\n")
+  expect_false(grepl("r\\.(start_min|start_max|end_min|end_max|period_type)", src))
+})

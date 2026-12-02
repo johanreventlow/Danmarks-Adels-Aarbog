@@ -72,9 +72,11 @@ tryCatch({
       "FROM fact f JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id ",
       "AND c.status='afklaret' JOIN assertion a ON a.id=c.valgt_assertion_id ",
       "WHERE f.subjekt_type='person' AND f.subjekt_id IN (%s)"), id_sql(subject_ids)))
+    # Kun påstandens datoer: relationens start_*/end_* var altid NULL før kort spor 3 og er nu en afledt projektion af
+    # periode_raw; at ejerperioder bliver rygradsankre (og fjerner hændelser fra feedet) er en senere, bevidst beslutning.
     relations <- dbGetQuery(con, sprintf(paste0(
-      "SELECT r.id,r.subjekt_id,coalesce(a.date_min,r.start_min)::text AS date_min,",
-      "coalesce(a.date_max,r.end_max,r.start_max)::text AS date_max,",
+      "SELECT r.id,r.subjekt_id,a.date_min::text AS date_min,",
+      "a.date_max::text AS date_max,",
       "coalesce(a.date_raw,r.periode_raw) AS date_raw ",
       "FROM relation r JOIN conclusion c ON c.target_type='relation' AND c.target_id=r.id ",
       "AND c.status='afklaret' JOIN assertion a ON a.id=c.valgt_assertion_id ",
