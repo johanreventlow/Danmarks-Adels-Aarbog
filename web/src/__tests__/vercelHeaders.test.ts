@@ -74,4 +74,11 @@ describe('vercel.json: CSP', () => {
     expect(d.get('connect-src')).toEqual(expect.arrayContaining(['https://*.supabase.co']));
     expect(d.get('img-src')).toEqual(expect.arrayContaining(['https://*.supabase.co', 'blob:', 'data:']));
   });
+
+  it('tillader Protomaps-fliser og har droppet demotiles', () => {
+    const d = direktiver(csp[0].value);
+    expect(d.get('connect-src')).toEqual(expect.arrayContaining(['https://api.protomaps.com']));
+    expect(d.get('img-src')).not.toContain('https://demotiles.maplibre.org');
+    expect(d.get('connect-src')).not.toContain('https://demotiles.maplibre.org');
+  });
 });

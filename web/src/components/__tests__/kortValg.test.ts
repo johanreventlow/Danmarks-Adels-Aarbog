@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import { kortValg } from '../kortValg';
+
+describe('kortValg', () => {
+  it('mini uden nøgle: ikke interaktiv, kompakt kildeangivelse, tom papirflade', () => {
+    const v = kortValg('mini', undefined, 'https://a');
+    expect(v.interactive).toBe(false);
+    expect(v.attributionControl).toEqual({ compact: true });
+    expect(v.style.sources).toEqual({});
+  });
+
+  it('explorer med nøgle: Protomaps-kilde og glyphs fra egen origin', () => {
+    const v = kortValg('explorer', 'k', 'https://a');
+    expect(v.interactive).toBe(true);
+    const kilde = v.style.sources.protomaps as { url: string };
+    expect(kilde.url).toContain('api.protomaps.com');
+    expect(v.style.glyphs).toBe('https://a/kortfiler/glyphs-v1/{fontstack}/{range}.pbf');
+  });
+});

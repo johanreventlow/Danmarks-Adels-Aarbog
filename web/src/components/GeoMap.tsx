@@ -6,18 +6,22 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'react';
 import { boundsOf } from '@daa/core';
+import { KORT_SKRIFTER } from '@daa/map-style';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
-
-const DEMO_STYLE = 'https://demotiles.maplibre.org/style.json';
+import { KortPynt } from './KortPynt';
+import { kortValg } from './kortValg';
+import { registrerTraeMoenster } from './traeMoenster';
 
 export function GeoMap({
-  points, mode = 'explorer', onPointPress, height,
+  points, mode = 'explorer', onPointPress, height, pynt,
 }: {
   points: GeoPoint[];
   mode?: 'mini' | 'explorer';
   onPointPress?: (point: GeoPoint) => void;
   height?: number | string;
+  /** Kortpynt (målestok, kompasrose, evt. kartouche). Ingen pynt uden prop. */
+  pynt?: { kartouche?: string };
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -30,14 +34,14 @@ export function GeoMap({
     if (!containerRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: DEMO_STYLE,
+      ...kortValg(mode, import.meta.env.VITE_PROTOMAPS_KEY, location.origin),
       center: [10, 55.5], // Danmark/Holsten — slægtens kerneområde
       zoom: 5,
-      interactive: mode === 'explorer',
-      attributionControl: mode === 'explorer' ? undefined : false,
     });
     mapRef.current = map;
+    const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     map.on('load', () => {
       map.addSource('geo-points', {
@@ -55,7 +59,7 @@ export function GeoMap({
       });
       map.addLayer({
         id: 'cluster-count', type: 'symbol', source: 'geo-points', filter: ['has', 'point_count'],
-        layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11 },
+        layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': [...KORT_SKRIFTER.normal] },
         paint: { 'text-color': '#fff' },
       });
       map.addLayer({
@@ -91,7 +95,7 @@ export function GeoMap({
       map.doubleClickZoom.disable(); map.touchZoomRotate.disable();
     }
 
-    return () => { map.remove(); mapRef.current = null; };
+    return () => { ryddTrae(); map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kortet genskabes bevidst ikke ved mode-skift
   }, []);
 
@@ -123,14 +127,17 @@ export function GeoMap({
 
   return (
     <div
-      ref={containerRef}
       style={{
+        position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
         width: '100%',
         borderRadius: 14,
         overflow: 'hidden',
         border: `1px solid ${T.line}`,
       }}
-    />
+    >
+      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+      {pynt && <KortPynt kartouche={pynt.kartouche} />}
+    </div>
   );
 }

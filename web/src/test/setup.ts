@@ -13,6 +13,10 @@ vi.mock('maplibre-gl', () => {
     addLayer() {}
     addControl() {}
     removeControl() {}
+    addImage() {}
+    hasImage() {
+      return false;
+    }
     getSource() {
       return { setData() {}, getClusterExpansionZoom: () => Promise.resolve(0) };
     }
@@ -32,5 +36,6 @@ vi.mock('maplibre-gl', () => {
     touchZoomRotate = { disable() {} };
   }
   class FakeNavigationControl {}
-  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl } };
+  class FakeScaleControl {}
+  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl } };
 });

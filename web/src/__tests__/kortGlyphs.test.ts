@@ -1,10 +1,10 @@
 // Kortskrift: EB Garamond som MapLibre-glyphs under /kortfiler/glyphs-v1 (se docs/kort-glyphs.md).
-// Mappenavnene er de tre fontstack-navne fra KORT_SKRIFTER i @daa/map-style (web har ikke pakken som
-// afhængighed endnu, så navnene står her; hold dem ens).
+// Mappenavnene er de tre fontstack-navne fra KORT_SKRIFTER i @daa/map-style.
 import { describe, expect, it } from 'vitest';
 import { existsSync, statSync } from 'node:fs';
+import { KORT_SKRIFTER } from '@daa/map-style';
 
-const SKRIFTER = ['eb_garamond_regular', 'eb_garamond_italic', 'eb_garamond_semibold'];
+const SKRIFTER = Object.values(KORT_SKRIFTER).flat() as string[];
 const RANGES = ['0-255.pbf', '8192-8447.pbf'];
 
 describe('kortskrift: glyph-filer', () => {
