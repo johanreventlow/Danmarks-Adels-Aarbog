@@ -299,7 +299,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                             const barnKunI = kunIAeldreTekst(model, c.id);
                             return (
                               <li key={c.id}>
-                                <PersonLink id={c.id} navn={c.name} aar={c.years} konf={konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
+                                {/* På en udgave-uenig mors egen side er kanten omstridt; mærket nedenfor siger hvorfor, så ordet udelades. */}
+                                <PersonLink id={c.id} navn={c.name} aar={c.years} konf={udgaveUenig ? undefined : konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
                                 {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger. */}
                                 {udgaveUenig && (
                                   <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px', marginLeft: 10 }}>

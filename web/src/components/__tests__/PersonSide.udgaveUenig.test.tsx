@@ -90,4 +90,11 @@ describe('PersonSide: udgaverne er uenige om moderen', () => {
     expect(screen.queryByText(/Kun i DAA 1939/)).toBeNull();
     expect(screen.queryByText(/Nævnes kun i/)).toBeNull();
   });
+
+  it('en udgave-uenig mors side: barnet med mærket, uden »omstridt« ved siden af', () => {
+    render(<PersonSide {...props('11')} />);
+    const li = within(dd('Børn')).getByRole('link', { name: 'Margrethe Opdigt' }).closest('li')!;
+    expect(within(li).getByText('Udgaverne er uenige')).toBeTruthy();
+    expect(within(li).queryByText('omstridt')).toBeNull();
+  });
 });
