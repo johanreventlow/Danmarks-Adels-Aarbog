@@ -762,10 +762,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (kort spor 3 · ejerperioder som afledt felt, fortryd af ældre sæt uden force)
+      - name: Opgradering fra prods skema (kort spor 3 · ejerperioden i egne kolonner, fortryd af ældre sæt uden force)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 8863284f = main efter #572 (sidekort-424, i prod 2/12 §72) — prods SQL før kort-spor3-perioder.
-        # #424's upgrade-test er pensioneret (tests/ikke-i-ci.txt); testen fortryder også to sæt skrevet før blokken.
+        # #424's upgrade-test er pensioneret (tests/ikke-i-ci.txt); testen fortryder også tre sæt skrevet før blokken
+        # (et af dem #530-formet: period_type 'floruit' på et embede) og prøver fortryd-runbooken.
         run: bash tests/sql/test-kort-perioder-upgrade.sh ci_kortper_upgrade 8863284f
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}

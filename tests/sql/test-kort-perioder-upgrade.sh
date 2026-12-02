@@ -1,30 +1,40 @@
 #!/usr/bin/env bash
 # Kortvisning spor 3: blokken `-- BEGIN kort-spor3-perioder` … `-- END kort-spor3-perioder` sidst i db-migrations.sql
-# (læseren private.laes_periode, triggeren trg_relation_periode, skip_cols for relation, CHECK relation_period_type_chk,
-# red_ret_ejerforhold med læseren og engangsberegningen). Prods deploy-form: blokken alene i ÉN psql-transaktion (-1).
+# (fem nye kolonner relation.ejerperiode_*, læseren private.laes_periode, triggeren trg_relation_periode, skip_cols for
+# relation = de fem nye kolonner, CHECK'erne relation_period_type_chk/relation_ejerperiode_type_chk/
+# relation_ejerperiode_orden, sletteinventarets undtagelser, red_ret_ejerforhold med læseren og engangsberegningen).
+# start_*/end_*/period_type er redaktionelle felter (#530) og røres ikke. Prods deploy-form: blokken alene i ÉN
+# psql-transaktion (-1).
 # Brug: test-kort-perioder-upgrade.sh <database-præfiks> <base-commit>   (fx … kortper_x 8863284f)
 # 1) Frisk reference (bootstrap + schema.sql + db-rls.sql): hele kataloget; verify-enheden kort-spor3-perioder grøn.
-# 2) Prod-formet base (2. arg = prods SQL, migrationer to gange). Fixtur: én person, to godser, tre importerede
-#    ejerforhold (»1700-1720«, »1730-†«, en ulæst tekst) med erhvervelsesmåde; så, FØR blokken, to sæt med de rigtige
-#    writers som redaktør: red_ret_ejerforhold (»1730-†« → »1730-1740«) og red_nulstil_erhvervelsesmaade over alle tre.
-#    Forudsætninger: ingen trigger, skip_cols for relation uden felterne, felterne NULL, sættenes relation-events bærer
-#    felterne (gammel form). Verify-enheden er rød med sin »mangler«-tekst.
-# 3) Deploy-transaktionen: kataloget = frisk; enheden grøn; felterne = læsningen på alle tre; engangsberegningen logger
-#    intet. Blokken to gange ændrer hverken katalog, data eller log; dens SET LOCAL gælder ikke efter den.
-#    tests/sql/test-kort-perioder.sql er grøn på den opgraderede base.
-# 4) Fortryd uden force af de to gamle sæt i omvendt rækkefølge (nulstillingen, så rettelsen): begge lykkes uden
-#    divergenser; teksten er »1730-†« igen, felterne until_event med start 1730, erhvervelsesmåden genskabt; enheden grøn.
-# 5) Mutationer (hver i en transaktion, der rulles tilbage): forkert start_min på ét ejerforhold (trigger slået fra og
-#    til igen) og en relation uden for ejerforhold med felterne sat → enheden rød med sin præcise FEJL-tekst.
+# 2) Prod-formet base (2. arg = prods SQL, migrationer to gange). Fixtur: én person, to godser, én organisation, tre
+#    importerede ejerforhold (»1700-1720«, »1730-†«, en ulæst tekst) med erhvervelsesmåde og ét importeret embede
+#    (person → organisation); så, FØR blokken, tre sæt: red_ret_ejerforhold (»1730-†« → »1730-1740«) og
+#    red_nulstil_erhvervelsesmaade over de tre ejerforhold (rigtige writers som redaktør), og et #530-formet sæt
+#    (docs/runbooks/2026-12-02-embede-naevnt-som-530.sql på main: ny floruit-påstand, citation, konklusion og
+#    relation.period_type = 'floruit' i ét ændringssæt 'embede_naevnt_som_530'). Forudsætninger: ingen trigger, ingen
+#    ejerperiode_*-kolonner, skip_cols for relation tom; sættenes relation-events bærer period_type og ikke ejerperiode_*.
+#    Verify-enheden er rød med sin »mangler«-tekst.
+# 3) Deploy-transaktionen: kataloget = frisk; enheden grøn; ejerperiode_* = læsningen på de tre ejerforhold; embedets
+#    period_type står ('floruit'), dets ejerperiode_* er NULL; engangsberegningen logger intet. Blokken to gange ændrer
+#    hverken katalog, data eller log; dens SET LOCAL gælder ikke efter den. tests/sql/test-kort-perioder.sql er grøn på
+#    den opgraderede base.
+# 4) Fortryd uden force af de tre gamle sæt, nyeste først (#530-sættet, nulstillingen, rettelsen): alle lykkes uden
+#    divergenser; embedets period_type er NULL, og en senere ændring af det står i change_event; teksten er »1730-†« igen,
+#    ejerperiode_* until_event med start 1730, erhvervelsesmåden genskabt; enheden grøn.
+# 5) Mutationer (hver i en transaktion, der rulles tilbage): forkert ejerperiode_start_min på ét ejerforhold, ejerperiode_*
+#    på en relation uden for ejerforhold (begge uden om triggeren) og period_type i skip_cols → enheden rød med sin
+#    præcise FEJL-tekst; et redaktionelt start_min på en relation uden for ejerforhold → enheden grøn.
 # 6) Hele den aktuelle db-migrations.sql to gange (+ db-rls.sql) oven på: kataloget = frisk, enheden grøn, felterne
 #    uændrede.
 # 7) Fuld db-verify (via CI's runner) på en anden, ens opgraderet base.
 # 8) Fortryd-runbooken docs/runbooks/2026-12-02-kort-spor3-perioder-fortryd.sql på en fjerde prod-formet base med samme
-#    fixtur og sæt: a) blok → fortryd: kataloget = basens før blokken (ingen undtagelser), red_ret_ejerforhold's md5 =
-#    basens, skip_cols tom, felterne NULL på alle relationer, enheden rød med »mangler«, relationerne og loggen som før
-#    blokken; fortryd igen fejler rent (KORT_PERIODER_FORTRYD_IKKE_DEPLOYET); filens SET LOCAL gælder ikke efter den.
-#    b) blok → et red_ret_ejerforhold-sæt, mens blokken står → fortryd → fortryd uden force af alle tre sæt, nyeste
-#    først, uden divergenser; relationerne er som før blokken. c) blokken igen: kataloget = frisk, enheden grøn.
+#    fixtur og sæt: a) blok → fortryd: kataloget = basens før blokken (ingen undtagelser; kolonnerne er væk),
+#    red_ret_ejerforhold's md5 = basens, skip_cols tom, embedets period_type står, enheden rød med »mangler«,
+#    relationerne og loggen som før blokken; fortryd igen fejler rent (KORT_PERIODER_FORTRYD_IKKE_DEPLOYET); filens
+#    SET LOCAL gælder ikke efter den. b) blok → et red_ret_ejerforhold-sæt, mens blokken står → fortryd → fortryd uden
+#    force af alle fire sæt, nyeste først, uden divergenser; relationerne er som før blokken. c) blokken igen: kataloget
+#    = frisk, enheden grøn.
 # Sætningsvagten prøves selv: en ekstra sætning i kolonne 0, indrykket, som DROP, efter en krops slutlinje eller i et
 # funktionshoved skal afvises. Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de fire baser, scriptet selv
 # oprettede (<præfiks>_f, _p, _v, _r); ved fejl står de tilbage.
@@ -66,8 +76,15 @@ saetninger() { awk '
   END { if (infn || inhead) print "FUNKTION UDEN SLUTLINJE" }' "$1"; }
 ALLE='FROM PUBLIC,anon,authenticated,service_role;'
 EJERROLLER="('ejer','medejer','panthaver','forpagter','lejer')"
+TYPER="('closed','open_start','open_end','ongoing','floruit','until_event')"
 FORVENTET_SAETNINGER="SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
+ALTER TABLE public.relation
+  ADD COLUMN IF NOT EXISTS ejerperiode_start_min date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_start_max date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_end_min date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_end_max date,
+  ADD COLUMN IF NOT EXISTS ejerperiode_type text;
 CREATE OR REPLACE FUNCTION private.laes_periode
 REVOKE ALL ON FUNCTION private.laes_periode(text) $ALLE
 CREATE OR REPLACE FUNCTION private.relation_periode_laes
@@ -75,11 +92,20 @@ REVOKE ALL ON FUNCTION private.relation_periode_laes() $ALLE
 CREATE OR REPLACE TRIGGER trg_relation_periode BEFORE INSERT OR UPDATE ON public.relation
   FOR EACH ROW EXECUTE FUNCTION private.relation_periode_laes();
 UPDATE public.version_pk_registry
-   SET skip_cols = ARRAY['start_min','start_max','end_min','end_max','period_type']
+   SET skip_cols = ARRAY['ejerperiode_start_min','ejerperiode_start_max','ejerperiode_end_min','ejerperiode_end_max','ejerperiode_type']
  WHERE tabel = 'relation';
 ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_period_type_chk;
 ALTER TABLE public.relation ADD CONSTRAINT relation_period_type_chk
-  CHECK (period_type IS NULL OR period_type IN ('closed','open_start','open_end','ongoing','floruit','until_event'));
+  CHECK (period_type IS NULL OR period_type IN $TYPER);
+ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_ejerperiode_type_chk;
+ALTER TABLE public.relation ADD CONSTRAINT relation_ejerperiode_type_chk
+  CHECK (ejerperiode_type IS NULL OR ejerperiode_type IN $TYPER);
+ALTER TABLE public.relation DROP CONSTRAINT IF EXISTS relation_ejerperiode_orden;
+ALTER TABLE public.relation ADD CONSTRAINT relation_ejerperiode_orden
+  CHECK ((ejerperiode_start_min IS NULL OR ejerperiode_start_max IS NULL OR ejerperiode_start_min <= ejerperiode_start_max)
+     AND (ejerperiode_end_min IS NULL OR ejerperiode_end_max IS NULL OR ejerperiode_end_min <= ejerperiode_end_max)
+     AND (ejerperiode_start_min IS NULL OR ejerperiode_end_max IS NULL OR ejerperiode_start_min <= ejerperiode_end_max));
+CREATE OR REPLACE FUNCTION private.person_purge_undtagelser
 CREATE OR REPLACE FUNCTION red_ret_ejerforhold
 REVOKE ALL ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) $ALLE
 GRANT EXECUTE ON FUNCTION public.red_ret_ejerforhold(bigint,text,text) TO authenticated;
@@ -105,10 +131,11 @@ awk '/^CREATE OR REPLACE FUNCTION red_ret_ejerforhold\(/ && !n {n=1; print; prin
 awk '/^CREATE OR REPLACE FUNCTION private.laes_periode\(/ && !n {n=1; print "CREATE OR REPLACE FUNCTION private.laes_periode(p_tekst text); SELECT 1; --"; next} {print}' \
   "$tmp/deploy.sql" > "$tmp/deploy-ekstra.sql"
 ! vagt "$tmp/deploy-ekstra.sql" >/dev/null || fail "sætningsvagten afviste ikke et ';' i et funktionshoveds første linje"
-# Blokkens tre funktioner (hoved og krop) er schema.sql's, ordret.
+# Blokkens fire funktioner (hoved og krop) er schema.sql's, ordret.
 defn() { awk -v start="$2" -v slut="$3" 'index($0, start)==1 {p=1} p{print} p && $0==slut {exit}' "$1"; }
 for spec in 'CREATE OR REPLACE FUNCTION private.laes_periode(|$laes_periode$;' \
             'CREATE OR REPLACE FUNCTION private.relation_periode_laes(|$relation_periode_laes$;' \
+            'CREATE OR REPLACE FUNCTION private.person_purge_undtagelser(|$purge_undtagelser$;' \
             'CREATE OR REPLACE FUNCTION red_ret_ejerforhold(|$ret_ejerforhold$;'; do
   d_blok=$(defn "$tmp/deploy.sql" "${spec%%|*}" "${spec#*|}"); d_schema=$(defn schema.sql "${spec%%|*}" "${spec#*|}")
   [ -n "$d_blok" ] && [ "$(tail -1 <<<"$d_blok")" = "${spec#*|}" ] || fail "kunne ikke skære ${spec%%|*} ud af blokken"
@@ -129,6 +156,11 @@ unit_roed() { local out
   out=$( { echo "BEGIN;"; echo "${4:-}"; cat "$tmp/v-unit.sql"; echo "ROLLBACK;"; } \
     | env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f - 2>&1) && { echo "$out" >&2; fail "verify-enheden er grøn på $1 ($2)"; }
   [ "$(grep -cF "ERROR:  $3" <<<"$out")" = 1 ] || { echo "$out" >&2; fail "verify-enheden fejlede ikke med »$3« på $1 ($2)"; }; }
+# Enheden grøn efter psql-input $3 i samme transaktion (rulles tilbage).
+unit_groen_med() { local out
+  out=$( { echo "BEGIN;"; echo "$3"; cat "$tmp/v-unit.sql"; echo "ROLLBACK;"; } \
+    | env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f - 2>&1) || { echo "$out" >&2; fail "verify-enheden er rød på $1 ($2)"; }
+  [ "$(grep -c "NOTICE:  OK: $ENHED — " <<<"$out")" = 1 ] || { echo "$out" >&2; fail "$ENHED: OK-linjen mangler på $1 ($2)"; }; }
 
 kat() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f tests/sql/inspect-catalog-parity.sql > "$2"; }
 paritet() { bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$1" >/dev/null \
@@ -144,11 +176,25 @@ som_red() { { echo "BEGIN;"
     echo "DO \$s\$ BEGIN PERFORM set_config('app.change_set_id', '', true); PERFORM set_config('request.jwt.claim.sub', '$RED_UID', true); END \$s\$;"
     echo "SET LOCAL ROLE authenticated;"; echo "$2"; echo "COMMIT;"; } \
   | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$1" -f - 2>&1; }
-# Fixturens ejerforhold (opdigtede): id, periode, de fem felter (- = NULL), rolle og erhvervelsesmåde.
-R1=-57701; R2=-57702; R3=-57703; RIDS="$R3,$R2,$R1"
-felter() { a "$1" "SELECT string_agg(concat_ws('|', r.id, r.rolle, coalesce(r.periode_raw,'-'), coalesce(r.start_min::text,'-'),
-    coalesce(r.start_max::text,'-'), coalesce(r.end_min::text,'-'), coalesce(r.end_max::text,'-'), coalesce(r.period_type,'-'),
-    coalesce(r.erhvervelsesmaade,'-')), ' ' ORDER BY r.id DESC) FROM public.relation r WHERE r.id IN ($RIDS)"; }
+# Som #530's runbook: sessionens egen rolle med redaktørens uid som aktør (ingen SET ROLE), én transaktion, der committes.
+som_runbook() { { echo "BEGIN;"
+    echo "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL AS aktoer_sat;"
+    echo "SELECT set_config('app.change_set_id', '', true) IS NOT NULL;"
+    cat "$2"; echo "COMMIT;"; } \
+  | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$1" -f - 2>&1; }
+# Fixturens ejerforhold (opdigtede): id, rolle, periode, de fem ejerperiode_* (- = NULL; også når kolonnerne ikke findes)
+# og erhvervelsesmåde.
+R1=-57701; R2=-57702; R3=-57703; RIDS="$R3,$R2,$R1"; R4=-57704
+EJERP="ARRAY['ejerperiode_start_min','ejerperiode_start_max','ejerperiode_end_min','ejerperiode_end_max','ejerperiode_type']"
+felter() { a "$1" "SELECT string_agg(concat_ws('|', r.id, r.rolle, coalesce(r.periode_raw,'-'),
+    coalesce(to_jsonb(r)->>'ejerperiode_start_min','-'), coalesce(to_jsonb(r)->>'ejerperiode_start_max','-'),
+    coalesce(to_jsonb(r)->>'ejerperiode_end_min','-'), coalesce(to_jsonb(r)->>'ejerperiode_end_max','-'),
+    coalesce(to_jsonb(r)->>'ejerperiode_type','-'), coalesce(r.erhvervelsesmaade,'-')), ' ' ORDER BY r.id DESC)
+  FROM public.relation r WHERE r.id IN ($RIDS)"; }
+# Embedet (#530-formet): rolle, period_type (redaktionelt) og om et af ejerperiode_* er sat (0/1; 0 når de ikke findes).
+embede() { a "$1" "SELECT concat_ws('|', r.id, r.rolle, coalesce(r.period_type,'-'),
+    CASE WHEN to_jsonb(r) ?| $EJERP AND jsonb_strip_nulls(to_jsonb(r)) ?| $EJERP THEN 1 ELSE 0 END)
+  FROM public.relation r WHERE r.id = $R4"; }
 # Data og log som ét fingeraftryk: alle relationer (hele rækken), antal ændringssæt og -events.
 data_aftryk() { a "$1" "SELECT md5(coalesce(string_agg(to_jsonb(r)::text, '|' ORDER BY r.id),''))
     || ' sæt=' || (SELECT count(*) FROM public.change_set) || ' events=' || (SELECT count(*) FROM public.change_event)
@@ -162,10 +208,12 @@ unit "$dbf" "frisk"
 # Fixturens ulæste tekst er ulæst ifølge læseren (ellers prøver testen ikke klasse X).
 [ "$(a "$dbf" "SELECT status FROM private.laes_periode('ca. 1750')")" = "ulaest" ] || fail "»ca. 1750« er ikke ulæst"
 
-# 2) Prod-formet base med fixtur og to sæt fra før blokken.
+# 2) Prod-formet base med fixtur og tre sæt fra før blokken.
 build_prod "$dbp"
 [ "$(a "$dbp" "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_relation_periode'")" = 0 ] \
   || fail "basen $base har allerede trg_relation_periode"
+[ "$(a "$dbp" "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.relation'::regclass AND attname LIKE 'ejerperiode%' AND NOT attisdropped")" = 0 ] \
+  || fail "basen $base har allerede ejerperiode_*-kolonner"
 [ "$(a "$dbp" "SELECT coalesce(array_to_string(skip_cols, ','), 'NULL') FROM public.version_pk_registry WHERE tabel = 'relation'")" = "" ] \
   || fail "basen $base har skip_cols for relation: $(a "$dbp" "SELECT skip_cols FROM public.version_pk_registry WHERE tabel = 'relation'")"
 cat > "$tmp/fixtur.sql" <<'SQL'
@@ -174,17 +222,22 @@ BEGIN;
 SELECT pg_temp.km_kaldere();
 INSERT INTO public.source(id, slags, titel) VALUES (-57701, 'bog', '__t4kp_kilde__');
 INSERT INTO public.estate(id, navn, slags) VALUES (-57701, '__t4kp_gaard_a__', 'gård'), (-57702, '__t4kp_gaard_b__', 'gård');
+INSERT INTO public.organisation(id, navn) VALUES (-57701, '__t4kp_org__');
 INSERT INTO public.person(id) VALUES (-57701);
--- Importerede ejerforhold (som loaderen: relation, én uforanderlig påstand, én citation, én afklaret konklusion).
+-- Importerede ejerforhold og ét importeret embede (som loaderen: relation, én uforanderlig påstand, én citation, én
+-- afklaret konklusion).
 DO $f$
 DECLARE r record; v_ass bigint;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES (-57701::bigint, -57701::bigint, '1700-1720'), (-57702, -57702, '1730-†'),
-                                 (-57703, -57701, 'ca. 1750')) v(rel, est, per) LOOP
+  FOR r IN SELECT * FROM (VALUES (-57701::bigint, 'estate', -57701::bigint, 'ejer', '1700-1720', 'født/arvet'),
+                                 (-57702, 'estate', -57702, 'ejer', '1730-†', 'født/arvet'),
+                                 (-57703, 'estate', -57701, 'ejer', 'ca. 1750', 'født/arvet'),
+                                 (-57704, 'organisation', -57701, 'kaptajn', '1677 (11. febr.)', NULL))
+                  v(rel, otype, oid_, rolle, per, erhv) LOOP
     INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, erhvervelsesmaade)
-      VALUES (r.rel, 'person', -57701, 'estate', r.est, 'ejer', r.per, 'født/arvet');
+      VALUES (r.rel, 'person', -57701, r.otype, r.oid_, r.rolle, r.per, r.erhv);
     INSERT INTO public.assertion(target_type, target_id, vaerdi_tekst, date_raw, uforanderlig)
-      VALUES ('relation', r.rel, 'ejer', r.per, true) RETURNING id INTO v_ass;
+      VALUES ('relation', r.rel, r.rolle, r.per, true) RETURNING id INTO v_ass;
     INSERT INTO public.citation(assertion_id, source_id, side, citat_tekst, kvalitet)
       VALUES (v_ass, -57701, '7', '__t4kp_citat__', 'primær');
     INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
@@ -194,7 +247,36 @@ END
 $f$;
 COMMIT;
 SQL
-# Fixturen og de to sæt fra før blokken (med de rigtige writers som redaktør); sætter CS_RET og CS_NUL.
+# #530-formet sæt (samme skrivevej som docs/runbooks/2026-12-02-embede-naevnt-som-530.sql på main, for én række):
+# ny floruit-påstand med kopieret citation, konklusionen peget om og relation.period_type = 'floruit' i ét ændringssæt.
+cat > "$tmp/embede530.sql" <<'SQL'
+DO $skriv$
+DECLARE v_r relation; v_a assertion; v_c citation; v_valgt bigint; v_ny bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'EMBEDE530_FEJL: aktøren har ikke rollen redaktion'; END IF;
+  PERFORM begin_change_set('embede_naevnt_som_530', 'Embeder kun belagt på datoen markeret »nævnt som« (1 embede, testfixtur)', NULL, NULL);
+  SELECT * INTO v_r FROM relation WHERE id = -57704 FOR UPDATE;
+  SELECT k.valgt_assertion_id INTO v_valgt FROM conclusion k
+   WHERE k.target_type = 'relation' AND k.target_id = -57704 AND k.status = 'afklaret' FOR UPDATE;
+  SELECT * INTO v_a FROM assertion WHERE id = v_valgt;
+  IF v_r.objekt_type <> 'organisation' OR v_r.period_type IS NOT NULL OR v_a.date_qualifier IS NOT NULL THEN
+    RAISE EXCEPTION 'EMBEDE530_DRIFT: fixturens embede afviger';
+  END IF;
+  SELECT * INTO v_c FROM citation WHERE assertion_id = v_valgt;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, date_min, date_max, date_qualifier,
+                        calendar, date_certainty, uforanderlig)
+    VALUES ('relation', -57704, v_a.vaerdi_tekst, v_a.date_raw, v_a.date_min, v_a.date_max, 'floruit',
+            coalesce(v_a.calendar, 'gregoriansk'), v_a.date_certainty, false)
+    RETURNING id INTO v_ny;
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_ny, v_c.source_id, v_c.side, v_c.citat_tekst, v_c.kvalitet);
+  UPDATE conclusion SET valgt_assertion_id = v_ny, status = 'afklaret',
+         blaastemplet_af = 'Redaktør (#530 nævnt som)', blaastemplet_naar = current_date
+   WHERE target_type = 'relation' AND target_id = -57704;
+  UPDATE relation SET period_type = 'floruit' WHERE id = -57704;
+END $skriv$;
+SQL
+# Fixturen og de tre sæt fra før blokken; sætter CS_RET, CS_NUL og CS_530.
 forbered() { local d=$1 out log0
   env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$d" -f "$tmp/fixtur.sql" >/dev/null 2>"$tmp/fixtur.err" \
     || { cat "$tmp/fixtur.err" >&2; fail "fixturen fejlede på $d"; }
@@ -204,19 +286,28 @@ forbered() { local d=$1 out log0
   out=$(som_red "$d" "SELECT public.red_nulstil_erhvervelsesmaade(ARRAY[$RIDS]::bigint[]);") \
     || { echo "$out" >&2; fail "red_nulstil_erhvervelsesmaade før blokken fejlede på $d"; }
   [ "$out" = 3 ] || fail "red_nulstil_erhvervelsesmaade før blokken ændrede $out rækker på $d, ventede 3"
+  out=$(som_runbook "$d" "$tmp/embede530.sql") || { echo "$out" >&2; fail "det #530-formede sæt før blokken fejlede på $d"; }
   [ "$(log_antal "$d")" != "$log0" ] || fail "writerne før blokken loggede intet på $d"
   CS_RET=$(a "$d" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'red_ret_ejerforhold'")
   CS_NUL=$(a "$d" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'red_nulstil_erhvervelsesmaade'")
-  [[ "$CS_RET" =~ ^[0-9]+$ && "$CS_NUL" =~ ^[0-9]+$ ]] || fail "ventede præcis ét sæt af hver slags på $d (ret: $CS_RET, nulstil: $CS_NUL)"
-  [ "$(felter "$d")" = "$FOER_BLOK" ] || fail "fixturen før blokken på $d: $(felter "$d") (ventede $FOER_BLOK)"; }
+  CS_530=$(a "$d" "SELECT string_agg(id::text, ',') FROM public.change_set WHERE operation = 'embede_naevnt_som_530'")
+  [[ "$CS_RET" =~ ^[0-9]+$ && "$CS_NUL" =~ ^[0-9]+$ && "$CS_530" =~ ^[0-9]+$ ]] \
+    || fail "ventede præcis ét sæt af hver slags på $d (ret: $CS_RET, nulstil: $CS_NUL, 530: $CS_530)"
+  [ "$(felter "$d")" = "$FOER_BLOK" ] || fail "fixturen før blokken på $d: $(felter "$d") (ventede $FOER_BLOK)"
+  [ "$(embede "$d")" = "$EMBEDE_FLORUIT" ] || fail "embedet før blokken på $d: $(embede "$d") (ventede $EMBEDE_FLORUIT)"; }
 FOER_BLOK="$R1|ejer|1700-1720|-|-|-|-|-|- $R2|ejer|1730-1740|-|-|-|-|-|- $R3|ejer|ca. 1750|-|-|-|-|-|-"
+EMBEDE_FLORUIT="$R4|kaptajn|floruit|0"
+EMBEDE_TOM="$R4|kaptajn|-|0"
 forbered "$dbp"
-# Sættene har gammel form: deres relation-events bærer de fem felter (skip_cols var tom).
-GAMMEL_FORM=$(a "$dbp" "SELECT count(*) FILTER (WHERE change_set_id = $CS_RET) || '/' || count(*) FILTER (WHERE change_set_id = $CS_NUL)
+# Sættene har prods form: relation-events med period_type (versioneret) og uden ejerperiode_* (kolonnerne fandtes ikke).
+FORM=$(a "$dbp" "SELECT count(*) FILTER (WHERE change_set_id = $CS_RET) || '/' || count(*) FILTER (WHERE change_set_id = $CS_NUL)
+    || '/' || count(*) FILTER (WHERE change_set_id = $CS_530)
   FROM public.change_event WHERE tabel = 'relation' AND op = 'UPDATE'
-   AND foer ?& ARRAY['start_min','start_max','end_min','end_max','period_type']
-   AND efter ?& ARRAY['start_min','start_max','end_min','end_max','period_type']")
-[ "$GAMMEL_FORM" = "1/3" ] || fail "sættene fra før blokken har ikke gammel form (relation-events med felterne: $GAMMEL_FORM, ventede 1/3)"
+   AND foer ? 'period_type' AND efter ? 'period_type' AND NOT (foer ?| $EJERP) AND NOT (efter ?| $EJERP)")
+[ "$FORM" = "1/3/1" ] || fail "sættene fra før blokken har ikke prods form (relation-events: $FORM, ventede 1/3/1)"
+[ "$(a "$dbp" "SELECT count(*) FROM public.change_event WHERE change_set_id = $CS_530 AND tabel = 'relation'
+   AND foer->'period_type' = 'null'::jsonb AND efter->>'period_type' = 'floruit'")" = 1 ] \
+  || fail "#530-sættet loggede ikke period_type NULL → floruit"
 unit_roed "$dbp" "basen $base uden blokken" \
   "FEJL: $ENHED — private.laes_periode(text) eller private.relation_periode_laes() mangler"
 log1=$(log_antal "$dbp")
@@ -228,6 +319,7 @@ kat "$dbp" "$tmp/kat-efter.txt"
 paritet "$tmp/kat-efter.txt" "kataloget efter blokken ≠ frisk schema.sql"
 EFTER_BLOK="$R1|ejer|1700-1720|1700-01-01|1700-12-31|1720-01-01|1720-12-31|closed|- $R2|ejer|1730-1740|1730-01-01|1730-12-31|1740-01-01|1740-12-31|closed|- $R3|ejer|ca. 1750|-|-|-|-|-|-"
 [ "$(felter "$dbp")" = "$EFTER_BLOK" ] || fail "felterne efter blokken: $(felter "$dbp") (ventede $EFTER_BLOK)"
+[ "$(embede "$dbp")" = "$EMBEDE_FLORUIT" ] || fail "embedet efter blokken: $(embede "$dbp") (ventede $EMBEDE_FLORUIT)"
 [ "$(log_antal "$dbp")" = "$log1" ] || fail "engangsberegningen loggede ($log1 → $(log_antal "$dbp"))"
 aftryk1=$(data_aftryk "$dbp")
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
@@ -245,25 +337,47 @@ out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f tests/sql/test-ko
 grep -q '^OK test-kort-perioder$' <<<"$out" || { echo "$out" >&2; fail "test-kort-perioder.sql nåede ikke sin OK-linje"; }
 [ "$(data_aftryk "$dbp")" = "$aftryk1" ] || fail "test-kort-perioder.sql efterlod data ($aftryk1 → $(data_aftryk "$dbp"))"
 
-# 4) Fortryd uden force af de to sæt fra før blokken, i omvendt rækkefølge.
-for cs in "$CS_NUL" "$CS_RET"; do
+# 4) Fortryd uden force af de tre sæt fra før blokken, nyeste først.
+for cs in "$CS_530" "$CS_NUL" "$CS_RET"; do
   out=$(som_red "$dbp" "SELECT public.red_fortryd_change_set($cs);") \
     || { echo "$out" >&2; fail "fortryd af sæt $cs (fra før blokken) uden force fejlede"; }
   grep -q '"divergenser": 0[,}]' <<<"$out" || { echo "$out" >&2; fail "fortryd af sæt $cs gav divergenser: $out"; }
   echo "fortryd af sæt $cs: $out"
+  if [ "$cs" = "$CS_530" ]; then
+    [ "$(embede "$dbp")" = "$EMBEDE_TOM" ] || fail "embedet efter fortryd af #530-sættet: $(embede "$dbp") (ventede $EMBEDE_TOM)"
+    # En senere ændring af period_type står i change_event (feltet er versioneret); i en transaktion, der rulles tilbage.
+    senere=$( { echo "BEGIN;"
+        echo "SELECT public.begin_change_set('kp_test', 'senere period_type', NULL, NULL) IS NOT NULL;"
+        echo "UPDATE public.relation SET period_type = 'floruit' WHERE id = $R4;"
+        echo "SELECT 'senere=' || count(*) FROM public.change_event WHERE change_set_id = current_setting('app.change_set_id')::bigint
+                AND tabel = 'relation' AND row_pk->>'id' = '$R4' AND foer->'period_type' = 'null'::jsonb
+                AND efter->>'period_type' = 'floruit' AND NOT (efter ?| $EJERP);"
+        echo "ROLLBACK;"; } | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1) \
+      || { echo "$senere" >&2; fail "en senere ændring af period_type kunne ikke skrives"; }
+    grep -qx 'senere=1' <<<"$senere" || { echo "$senere" >&2; fail "en senere ændring af period_type står ikke i change_event"; }
+    [ "$(embede "$dbp")" = "$EMBEDE_TOM" ] || fail "den senere ændring af period_type blev ikke rullet tilbage"
+  fi
 done
 FORTRUDT="$R1|ejer|1700-1720|1700-01-01|1700-12-31|1720-01-01|1720-12-31|closed|født/arvet $R2|ejer|1730-†|1730-01-01|1730-12-31|-|-|until_event|født/arvet $R3|ejer|ca. 1750|-|-|-|-|-|født/arvet"
 [ "$(felter "$dbp")" = "$FORTRUDT" ] || fail "efter fortrydelserne: $(felter "$dbp") (ventede $FORTRUDT)"
 unit "$dbp" "efter fortrydelserne"
 
-# 5) Mutationer, rullet tilbage: enheden rød med sine præcise tekster, grøn bagefter.
-unit_roed "$dbp" "forkert start_min på et ejerforhold" \
-  "FEJL: $ENHED — 1 ejerforhold har felter, der ikke er læsningen af periode_raw (fx relation $R1)" \
+# 5) Mutationer, rullet tilbage: enheden rød med sine præcise tekster (grøn for redaktionelle felter), grøn bagefter.
+unit_roed "$dbp" "forkert ejerperiode_start_min på et ejerforhold" \
+  "FEJL: $ENHED — 1 ejerforhold har ejerperiode_*, der ikke er læsningen af periode_raw (fx relation $R1)" \
   "ALTER TABLE public.relation DISABLE TRIGGER trg_relation_periode;
-   UPDATE public.relation SET start_min = '1699-01-01' WHERE id = $R1;
+   UPDATE public.relation SET ejerperiode_start_min = '1699-01-01' WHERE id = $R1;
    ALTER TABLE public.relation ENABLE TRIGGER trg_relation_periode;"
-unit_roed "$dbp" "felter på en relation uden for ejerforhold" \
-  "FEJL: $ENHED — 1 relationer uden for ejerforhold har start_*/end_*/period_type sat (fx relation -57799); felterne er skip_cols på hele relation og ville ikke blive versioneret — afgør designet før en ny rolle får perioder" \
+unit_roed "$dbp" "ejerperiode_* på en relation uden for ejerforhold" \
+  "FEJL: $ENHED — 1 relationer uden for ejerforhold har ejerperiode_* sat (fx relation -57799)" \
+  "ALTER TABLE public.relation DISABLE TRIGGER trg_relation_periode;
+   INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, ejerperiode_start_min, ejerperiode_type)
+     VALUES (-57799, 'person', -57701, 'estate', -57701, 'beboer', '1700', '1700-01-01', 'floruit');
+   ALTER TABLE public.relation ENABLE TRIGGER trg_relation_periode;"
+unit_roed "$dbp" "period_type i skip_cols" \
+  "FEJL: $ENHED — skip_cols for relation ({ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,ejerperiode_end_max,ejerperiode_type,period_type}) nævner de redaktionelle felter start_*/end_*/period_type; de skal versioneres (#530)" \
+  "UPDATE public.version_pk_registry SET skip_cols = skip_cols || ARRAY['period_type'] WHERE tabel = 'relation';"
+unit_groen_med "$dbp" "redaktionelle felter på en relation uden for ejerforhold" \
   "INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, start_min, period_type)
      VALUES (-57799, 'person', -57701, 'estate', -57701, 'beboer', '1700', '1700-01-01', 'floruit');"
 unit "$dbp" "efter mutationerne (rullet tilbage)"
@@ -278,6 +392,7 @@ unit "$dbp" "efter hele migrationen to gange"
 kat "$dbp" "$tmp/kat-efter3.txt"
 paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ frisk schema.sql"
 [ "$(felter "$dbp")" = "$FORTRUDT" ] || fail "felterne efter hele migrationen: $(felter "$dbp") (ventede $FORTRUDT)"
+[ "$(embede "$dbp")" = "$EMBEDE_TOM" ] || fail "embedet efter hele migrationen: $(embede "$dbp") (ventede $EMBEDE_TOM)"
 
 # 7) Fuld db-verify på en ens opgraderet base.
 build_prod "$dbv"
@@ -296,28 +411,31 @@ grep -q "^SET LOCAL lock_timeout = '2s';$" "$FORTRYD" && grep -q "^SET LOCAL sta
   && [ "$(tail -1 "$FORTRYD")" = "SET LOCAL statement_timeout TO DEFAULT;" ] || fail "fortryd-filens timeouts mangler"
 run1() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$2" 2>&1; }
 ret_md5() { a "$1" "SELECT md5(pg_get_functiondef('public.red_ret_ejerforhold(bigint,text,text)'::regprocedure))"; }
+purge_md5() { a "$1" "SELECT md5(pg_get_functiondef('private.person_purge_undtagelser()'::regprocedure))"; }
 rel_md5() { a "$1" "SELECT md5(coalesce(string_agg(to_jsonb(r)::text, '|' ORDER BY r.id),'')) FROM public.relation r"; }
 skip_rel() { a "$1" "SELECT coalesce(array_to_string(skip_cols, ','), 'NULL') FROM public.version_pk_registry WHERE tabel = 'relation'"; }
-felter_sat() { a "$1" "SELECT count(*) FROM public.relation WHERE start_min IS NOT NULL OR start_max IS NOT NULL
-  OR end_min IS NOT NULL OR end_max IS NOT NULL OR period_type IS NOT NULL"; }
+kolonner() { a "$1" "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.relation'::regclass AND attname LIKE 'ejerperiode%' AND NOT attisdropped"; }
 ROED_MANGLER="FEJL: $ENHED — private.laes_periode(text) eller private.relation_periode_laes() mangler"
-fortryd_tjek() { # $2 = hvornår; kataloget, kroppen, skip_cols og felterne som basen før blokken; enheden rød
+fortryd_tjek() { # $2 = hvornår; kataloget, kroppene, skip_cols og kolonnerne som basen før blokken; enheden rød
   kat "$dbr" "$tmp/kat-fortryd.txt"
   bash tests/sql/check-catalog-parity.sh "$tmp/kat-base.txt" "$tmp/kat-fortryd.txt" >/dev/null \
     || { bash tests/sql/check-catalog-parity.sh "$tmp/kat-base.txt" "$tmp/kat-fortryd.txt" || true; fail "kataloget $2 ≠ basen $base før blokken"; }
   [ "$(ret_md5 "$dbr")" = "$md5_base" ] || fail "red_ret_ejerforhold $2 ≠ basens (md5 $(ret_md5 "$dbr"))"
+  [ "$(purge_md5 "$dbr")" = "$purge_md5_base" ] || fail "person_purge_undtagelser $2 ≠ basens (md5 $(purge_md5 "$dbr"))"
   [ "$(skip_rel "$dbr")" = "" ] || fail "skip_cols for relation $2: $(skip_rel "$dbr")"
-  [ "$(felter_sat "$dbr")" = 0 ] || fail "$(felter_sat "$dbr") relationer har periodefelter sat $2"
+  [ "$(kolonner "$dbr")" = 0 ] || fail "relation har stadig $(kolonner "$dbr") ejerperiode_*-kolonner $2"
   unit_roed "$dbr" "$2" "$ROED_MANGLER"; }
 build_prod "$dbr"; forbered "$dbr"
-kat "$dbr" "$tmp/kat-base.txt"; md5_base=$(ret_md5 "$dbr"); aftryk_base=$(data_aftryk "$dbr"); rel_base=$(rel_md5 "$dbr")
+kat "$dbr" "$tmp/kat-base.txt"; md5_base=$(ret_md5 "$dbr"); purge_md5_base=$(purge_md5 "$dbr")
+aftryk_base=$(data_aftryk "$dbr"); rel_base=$(rel_md5 "$dbr")
 [ "$(skip_rel "$dbr")" = "" ] || fail "basen $base har skip_cols for relation: $(skip_rel "$dbr")"
-# 8a) Blok → fortryd: kataloget, alle relationsrækker og loggen er som før blokken.
+# 8a) Blok → fortryd: kataloget, alle relationsrækker og loggen er som før blokken; #530's period_type står.
 out=$(deploy "$dbr") || { echo "$out" >&2; fail "deploy på fortryd-basen fejlede"; }
 unit "$dbr" "efter blokken (fortryd-basen)"
 [ "$(felter "$dbr")" = "$EFTER_BLOK" ] || fail "felterne efter blokken på fortryd-basen: $(felter "$dbr")"
 out=$(run1 "$dbr" "$FORTRYD") || { echo "$out" >&2; fail "fortryd-filen fejlede"; }
 fortryd_tjek "$dbr" "efter blok + fortryd"
+[ "$(embede "$dbr")" = "$EMBEDE_FLORUIT" ] || fail "embedet efter blok + fortryd: $(embede "$dbr") (ventede $EMBEDE_FLORUIT)"
 [ "$(data_aftryk "$dbr")" = "$aftryk_base" ] || fail "relationerne eller loggen efter blok + fortryd ≠ før blokken ($aftryk_base → $(data_aftryk "$dbr"))"
 # Fortryd-filen igen: fejler rent med vagtens kode og ændrer intet.
 out=$(run1 "$dbr" "$FORTRYD") && { echo "$out" >&2; fail "fortryd to gange lykkedes (vagten slog ikke til)"; }
@@ -329,7 +447,7 @@ cmp -s "$tmp/kat-fortryd.txt" "$tmp/kat-fortryd2.txt" || fail "fortryd to gange 
 efter=$( { echo "BEGIN;"; cat "$tmp/deploy.sql" "$FORTRYD"; echo "SELECT current_setting('lock_timeout')||'|'||current_setting('statement_timeout');"; echo "ROLLBACK;"; } \
   | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbr" -f - 2>&1 | tail -1)
 [ "$efter" = "$standard" ] || fail "fortryd-filens timeouts gælder efter den i samme transaktion ($efter ≠ $standard)"
-# 8b) Blok → et sæt skrevet, mens blokken står → fortryd → fortryd af alle tre sæt uden force, nyeste først.
+# 8b) Blok → et sæt skrevet, mens blokken står → fortryd → fortryd af alle fire sæt uden force, nyeste først.
 out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes igen efter fortryd"; }
 unit "$dbr" "blok efter fortryd"
 out=$(som_red "$dbr" "SELECT public.red_ret_ejerforhold($R1, 'ejer', '1700-1725');") \
@@ -340,7 +458,7 @@ log_blok=$(log_antal "$dbr")
 out=$(run1 "$dbr" "$FORTRYD") || { echo "$out" >&2; fail "fortryd-filen fejlede anden gang"; }
 fortryd_tjek "$dbr" "efter blok + sæt + fortryd"
 [ "$(log_antal "$dbr")" = "$log_blok" ] || fail "fortryd-filen loggede ($log_blok → $(log_antal "$dbr"))"
-for cs in "$CS_BLOK" "$CS_NUL" "$CS_RET"; do
+for cs in "$CS_BLOK" "$CS_530" "$CS_NUL" "$CS_RET"; do
   out=$(som_red "$dbr" "SELECT public.red_fortryd_change_set($cs);") \
     || { echo "$out" >&2; fail "fortryd af sæt $cs efter fortryd-filen uden force fejlede"; }
   grep -q '"divergenser": 0[,}]' <<<"$out" || { echo "$out" >&2; fail "fortryd af sæt $cs efter fortryd-filen gav divergenser: $out"; }
@@ -349,7 +467,8 @@ for cs in "$CS_BLOK" "$CS_NUL" "$CS_RET"; do
   [ "$cs" != "$CS_BLOK" ] || [ "$(rel_md5 "$dbr")" = "$rel_base" ] || fail "relationerne efter fortryd af sæt $CS_BLOK ≠ før blokken"
 done
 FORTRUDT_UDEN="$R1|ejer|1700-1720|-|-|-|-|-|født/arvet $R2|ejer|1730-†|-|-|-|-|-|født/arvet $R3|ejer|ca. 1750|-|-|-|-|-|født/arvet"
-[ "$(felter "$dbr")" = "$FORTRUDT_UDEN" ] || fail "efter fortryd-filen og de tre fortrydelser: $(felter "$dbr") (ventede $FORTRUDT_UDEN)"
+[ "$(felter "$dbr")" = "$FORTRUDT_UDEN" ] || fail "efter fortryd-filen og de fire fortrydelser: $(felter "$dbr") (ventede $FORTRUDT_UDEN)"
+[ "$(embede "$dbr")" = "$EMBEDE_TOM" ] || fail "embedet efter fortryd-filen og fortrydelserne: $(embede "$dbr") (ventede $EMBEDE_TOM)"
 # 8c) Blokken igen: kataloget = frisk, enheden grøn, felterne = læsningen.
 out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes efter fortrydelserne"; }
 unit "$dbr" "blok efter fortryd og fortrydelser"
