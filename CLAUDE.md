@@ -60,6 +60,7 @@ der kan være ændret siden statussnapshotet.
 
 - **Supabase:** brug *Session pooler* (IPv4), `sslmode=require`, EU-region. Free-tier pauser efter 7 dages inaktivitet (hold varm før live-demo) og har ingen backup — hold et dump **uden for** repo'et (`~/.private`, chmod 600; dumps rummer levende-persondata og er gitignoreret).
 - **Hver trykt DAA-udgave er en selvstændig `source`** — så modstridende udgaver håndteres indfødt.
+- **Ny tabel eller afledt kolonne efter 7b L0** (i prod 2/12, `docs/database-current-state.md` §76): en ny tabel i public/private skal klassificeres i `private.creation_import_tabelklasse()` og have importtriggeren `trg_creation_import` + TRUNCATE-vagten (samme loop som blokken `creation-import-l0`); en ny afledt kolonne skal stå som `cache` i `private.creation_import_projektion()`. Ellers bliver katalogvagten og verify-enheden `creation-import-l0` røde, og importen fanger ikke skrivninger i tabellen.
 - **Arbejdsmapper (gitignoreret) — commit dem aldrig:** `work/` (2018-20), `work_2018_saerudgave/` og `work_1939_stamtavle/` er udtræk af trykte, publicerede udgaver og **må læses af en model** (projektejerens beslutning 2026-11-21/22). `work_presens*/` (præsenslister over nulevende) må **aldrig** sendes til en model (invariant 8); det håndhæves af `.claude/settings.json`.
 
 ## Robotter og misbrug (anon-fladen)

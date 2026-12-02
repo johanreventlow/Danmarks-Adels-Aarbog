@@ -85,7 +85,7 @@ Fra projektejerens shell (MCP kan ikke tage et dump):
 mkdir -p ~/.private/creation-import-l0 && chmod 700 ~/.private/creation-import-l0
 D=~/.private/creation-import-l0/daa-prod-$(date -u +%Y%m%dT%H%M%SZ)-foer-creation-import-l0.dump
 pg_dump -Fc --no-owner "$DSN" -f "$D" && chmod 600 "$D"
-shasum -a 256 "$D"                           # noter sha256 i §73
+shasum -a 256 "$D"                           # noter sha256 i §76
 age -r "$AGE_MODTAGER" -o "$D.age" "$D"   # krypteret kopi; modtagerens offentlige nøgle som i tidligere ceremonier (§70-formen)
 shasum -a 256 "$D.age"
 ```
@@ -192,7 +192,7 @@ transaktion). Skaler med faktor 25-40 for prod:
 - samlet køretid × 40 skal ligge klart under prods `statement_timeout` på 2 min, og ventetiden på låse på skrivebelastede
   tabeller vurderes mod `lock_timeout = '2s'` (hver `CREATE TRIGGER` venter højst 2 s; én travl tabel kan altså vælte hele
   blokken, som så rulles tilbage uden skade; prøv igen senere, jf. §70).
-Resultatet (antal lås-typer, 0 `AccessExclusiveLock` på eksisterende tabeller, lokal køretid, skaleret køretid) noteres i §73.
+Resultatet (antal lås-typer, 0 `AccessExclusiveLock` på eksisterende tabeller, lokal køretid, skaleret køretid) noteres i §76.
 
 **5d. Fejlfinding:** er `backends` ikke 1, er søvnen sluttet, `application_name` ikke sat eller observatøren forbundet til en
 anden base; start om (en tom eller »0 rækker«-agtig måling er aldrig en bestået måling). Kør aldrig 5a mod prod.
@@ -207,7 +207,7 @@ slutreviewets rettelser (TRUNCATE-afvisningen `trg_creation_import_truncate`; in
 bytea_output) og efter merge af `origin/main` (blokken står efter `datograenser-564` og `sidekort-424`). Forrige hash
 `0657d1ba…eafb` (efter Codex-rettelserne, Ruling 17) gælder ikke længere. Hver
 rettelse efter Codex-/Fable-runderne ændrer hashen: mål den igen på den **merge-klare gren**, og skriv den endelige her og i
-§73, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
+§76, før prod. Afviger hashen fra den, der blev prøvet i trin 4-5, er blokken ændret siden prøven; gentag generalprøven.
 
 ### 6. Prod: forhåndstjek, prøve og DDL (kun på projektejerens ja, fra projektejerens shell)
 
@@ -275,7 +275,7 @@ psql -X -v ON_ERROR_STOP=1 -d l0_skriv -f skriv.sql     # 3 gange: efter
 **Gyldig kun hvis** `UPDATE n` i hver kørsel har n > 0 og n = `fact_raekker` (ellers har sætningen ikke skrevet hele
 tabellen, og målingen beviser intet). Uden `app.creation_import_batch` lægger WHEN-betingelsen ingen AFTER-hændelse i kø,
 så forskellen skal ligge inden for måleusikkerheden mellem gentagelserne. Er »efter« tydeligt langsommere (mere end ca.
-10 % over »før«s spredning), så stop og spørg før trin 6. n og medianerne for `UPDATE`-sætningen noteres i §73. (Ikke
+10 % over »før«s spredning), så stop og spørg før trin 6. n og medianerne for `UPDATE`-sætningen noteres i §76. (Ikke
 `regen_person_visning`: den skriver kun, når cachen afviger, dvs. næsten ingen rækker på en frisk restore.)
 Røgtestet lokalt 2/12 på personsletningens fixturskabelon (med blokken): `fact_raekker` 21, `UPDATE 21`, ROLLBACK.
 
@@ -284,7 +284,7 @@ Røgtestet lokalt 2/12 på personsletningens fixturskabelon (med blokken): `fact
 Ingen nye fundtyper ud over det tilsigtede. De nye `private`-tabeller har RLS slået til og ingen politikker; ingen klient
 kan røre dem. Nye `red_*` kaldbare af `authenticated` følger de kendte kategorier.
 
-### 9. Ny § i `docs/database-current-state.md` (§73; §71 og §72 er taget af #564 og #424)
+### 9. Ny § i `docs/database-current-state.md` (§76; §71-§75 er taget af #564, #424, #530 og #409)
 
 Kørselstidspunkt, hvem/hvordan (projektejerens shell, flag), dump-sha256 og `age`-sha256, blokkens sha256, forhåndstjekkets
 røde enhed, prøven, DDL-køretiden, lås-målingens resultat (trin 5b-5c), efterkontrollens OK-linje, `get_advisors`-udfald og
