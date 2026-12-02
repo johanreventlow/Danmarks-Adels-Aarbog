@@ -12,7 +12,7 @@
 -- importens første batch giver hele importens kumulative nettoeffekt; et snapshot før en replay giver kun replayens
 -- egne rækker (de oprindelige INSERT-logninger ligger før vinduet).
 -- Nettoeffekten pr. (tabel, pk) på listen, rækkerne ordnet efter id (seq starter forfra pr. batch):
---   første op INSERT, sidste op DELETE                → ingen (fx kvitteringerne, klasse midlertidig);
+--   første op INSERT, sidste op DELETE                → ingen (kun lovlig for klassen midlertidig i én batch, fx kvitteringerne);
 --   første op INSERT, ellers                          → NY;
 --   første op UPDATE/DELETE, sidste op DELETE         → SLETTET (rækken fandtes før);
 --   ellers (kun UPDATE, eller DELETE … INSERT)        → ÆNDRET.
@@ -21,8 +21,11 @@
 -- ikke nettoeffekten: en autorisation kan være oprettet før vinduet eller i samme transaktion som batchen (M5).
 -- Fejlkoder (én linje pr. fund: »<KODE>: <tabel> <pk> (<detalje>)«; alle fund skrives, så SELECT 1/0 → exit ≠ 0):
 --   IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN     en diffnøgle uden samme nettoeffekt på listen (audit: uden listerække);
---   IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN      nettoeffekt NY eller SLETTET på listen uden diffnøgle. Undtaget: nettoeffekt
---                                            »ingen« og ÆNDRET uden diff (en UPDATE, der endte på samme værdi);
+--   IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN      nettoeffekt NY eller SLETTET på listen uden diffnøgle, eller nettoeffekt
+--                                            »ingen«, medmindre alle nøglens listerækker har klassen midlertidig og
+--                                            ligger i samme batch (planens designvalg 2, Ruling 23). Undtaget er altså
+--                                            kun midlertidig i én batch og ÆNDRET uden diff (en UPDATE, der endte på
+--                                            samme værdi);
 --   IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER     diffnøgle med nettoeffekt NY/ÆNDRET (alle klasser, også audit): rækkens
 --                                            aktuelle private.creation_import_after_sha ≠ after_sha256 på nøglens seneste
 --                                            listerække i vinduet (fx en fremmed UPDATE efter finalize);
@@ -123,6 +126,8 @@ SELECT x.*, CASE WHEN x.foerste='INSERT' AND x.sidste='DELETE' THEN 'ingen'
                (array_agg(w.after_sha256 ORDER BY w.id DESC))[1] AS after_sha,
                max(w.id) AS sidste_id,
                bool_or(w.klasse='audit') AS audit,
+               bool_and(w.klasse='midlertidig') AS kun_midlertidig,
+               count(DISTINCT w.batch_id)=1 AS en_batch,
                count(*) AS n
           FROM private.creation_import_write w
          WHERE w.id>:g_foer AND w.id<=:g_efter AND w.import_id=:'import_id'::uuid
@@ -135,11 +140,19 @@ SELECT 'IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN', d.tabel, d.pk,
        format('diff=%s liste=%s', d.effekt, coalesce(l.netto||CASE WHEN l.audit THEN '/audit' ELSE '' END,'∅'))
   FROM ik_diff d LEFT JOIN ik_liste l ON l.tabel=d.tabel AND l.pk=d.pk
  WHERE l.tabel IS NULL OR (NOT l.audit AND l.netto<>d.effekt);
--- Nettoeffekt NY/SLETTET på listen uden diffnøgle.
+-- Nettoeffekt NY/SLETTET på listen uden diffnøgle, og nettoeffekt »ingen« uden for klassen midlertidig i én batch
+-- (planens designvalg 2, Ruling 23: rækker, der kun står på listen, er kun lovlige for midlertidig, indsat og slettet
+-- i samme batch).
 INSERT INTO ik_fund
-SELECT 'IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN', l.tabel, l.pk, format('liste=%s diff=∅ listerække=%s', l.netto, l.sidste_id)
+SELECT 'IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN', l.tabel, l.pk,
+       format('liste=%s%s diff=∅ listerække=%s', l.netto,
+              CASE WHEN l.netto<>'ingen' THEN ''
+                   WHEN NOT l.kun_midlertidig THEN ' uden for klassen midlertidig'
+                   ELSE ' på tværs af batches' END,
+              l.sidste_id)
   FROM ik_liste l LEFT JOIN ik_diff d ON d.tabel=l.tabel AND d.pk=l.pk
- WHERE d.tabel IS NULL AND l.netto IN ('NY','SLETTET');
+ WHERE d.tabel IS NULL
+   AND (l.netto IN ('NY','SLETTET') OR (l.netto='ingen' AND NOT (l.kun_midlertidig AND l.en_batch)));
 -- Indhold (alle klasser, også audit): den aktuelle række mod after_sha256 på nøglens seneste listerække i vinduet, og
 -- den aktuelle række mod efter-snapshottet.
 CREATE TEMP TABLE ik_indhold ON COMMIT DROP AS

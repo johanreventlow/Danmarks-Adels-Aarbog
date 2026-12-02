@@ -15,10 +15,14 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `snapshot.sql` | Øjebliksbillede `import_kontrol.snapshot(navn, tabel, pk, sha)` af alle relationer (relkind r/p) i `public`/`private` og skrivelistens grænse `import_kontrol.snapshot_graense(navn, max_write_id)`. Variabel: `navn`. |
 | `sammenlign.sql` | Sammenligner to snapshots med importens listerækker i vinduet. Variabler: `foer`, `efter`, `import_id`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
-| `test-*.sql` | Testens egne trin (committet fixture, import, replay, efterladt batch). Kun på testscriptets engangsbaser. |
+| `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
-opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f` og skriver `OK <tilfælde>` for de seks tilfælde.
+opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f`, `_e`, `_e1`, `_e2`, `_s` og skriver
+`OK <tilfælde>` for syv tilfælde. Hver gren køres mindst én gang: NY (alt_fundet), ÆNDRET med en rigtig writer på en
+række fra før vinduet, SLETTET (testkonstruktion: importens egen række fra en tidligere batch slettes under
+indstillingen), ÆNDRET uden diff (frem og tilbage), audit NY og audit ÆNDRET, nettoeffekt »ingen« lovlig og ulovlig,
+samt alle indholds-, liste- og snapshotkoder (`aendret_slettet_audit`, `midlertidig_kun_paa_listen` m.fl.).
 
 ## Operatørens fremgangsmåde på en kopi
 
@@ -55,7 +59,7 @@ før) eller ÆNDRET (forskellig sha).
 | Kode | Betydning |
 |---|---|
 | `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` | Diffnøgle uden samme nettoeffekt på listen (en skrivning uden om fangsten, en fremmed session). |
-| `IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN` | Listen siger NY/SLETTET, men diffen har intet. Undtaget: nettoeffekt »ingen« (fx kvitteringer, klasse `midlertidig`) og ÆNDRET uden diff (en UPDATE, der endte på samme værdi). |
+| `IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN` | Listen siger NY/SLETTET, men diffen har intet; eller nettoeffekten er »ingen« uden at alle nøglens listerækker har klassen `midlertidig` og ligger i samme batch (planens designvalg 2, Ruling 23). Undtaget: `midlertidig` indsat og slettet i én batch (kvitteringerne) og ÆNDRET uden diff (en UPDATE, der endte på samme værdi). |
 | `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER` | Diffnøgle med nettoeffekt NY/ÆNDRET, hvor `private.creation_import_after_sha` af den aktuelle række ≠ `after_sha256` på nøglens seneste listerække i vinduet. Gælder alle klasser, også audit (fx en fremmed UPDATE efter finalize). |
 | `IMPORT_SAMMENLIGNING_SHA_MANGLER` | Nøglens seneste listerække i vinduet har `after_sha256` NULL. |
 | `IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT` | Rækken er ændret mellem `efter` og sammenligningen. |
@@ -72,10 +76,12 @@ tabelklassekataloget). For audit sammenlignes kun (tabel, pk), ikke nettoeffekte
 `red_begin_import_batch` logger dens forbrug som en audit-UPDATE. Valget er **eksplicit audit-nøgle**: før-snapshottet
 **må tages før `red_authorize_reimport`** (anbefalet: før hele importen). Autorisationen står da i diffen som NY og på
 listen som en audit-UPDATE; da nøglen er audit, matches den på (tabel, pk), og dens indhold kontrolleres mod
-`after_sha256` (sat af finalize, for en replay af replay-logningen). Testen `vindue_kun_egne_raekker` dækker valget:
-replayens autorisation udstedes og forbruges efter før-snapshottet (og i `alt_fundet` gælder det samme for importens tre
-autorisationer). Et før-snapshot taget mellem en committet autorisation og batchen bør også virke (diffen siger da
-ÆNDRET, og audit-nøglen matcher stadig på (tabel, pk)), men den rækkefølge er ikke prøvet af testen.
+`after_sha256` (sat af finalize, for en replay af replay-logningen). Et før-snapshot taget **mellem en committet
+autorisation og batchen** (gatewayens apply-tilstand) virker også: diffen siger da ÆNDRET, og audit-nøglen matcher på
+(tabel, pk) med samme indholdskrav. Testene dækker begge rækkefølger: `vindue_kun_egne_raekker` (replayens autorisation
+udstedes og forbruges efter før-snapshottet; i `alt_fundet` det samme for importens tre autorisationer) og
+`aendret_slettet_audit` (autorisationen committet før før-snapshottet → grøn med ÆNDRET; en fremmed UPDATE af
+autorisationen bagefter → `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`).
 
 Følge for operatøren: en autorisation, der udstedes i vinduet, men **ikke** forbruges af en batch under importen (fx en
 kørsel, hvis batchtransaktion rullede tilbage efter en committet autorisation), er en skrivning uden listerække og giver

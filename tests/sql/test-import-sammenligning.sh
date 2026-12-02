@@ -6,7 +6,8 @@
 # Forbindelsen tages fra PG*-miljøet (lokalt: unix-socket; CI: PGHOST/PGUSER/PGPASSWORD). Rollen skal være superbruger
 # (snapshot.sql kræver det, og uden_om_opdages bruger session_replication_role).
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture)
-# og klonerne <præfiks>_a, _u, _c, _m, _r og _f. Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
+# og klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2 og _s. Ved succes droppes de alle; ved fejl står de tilbage
+# til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
 #                                    (tabel, pk) på listen med anden nettoeffekt end »ingen«.
@@ -15,8 +16,16 @@
 #   fremmed_session_opdages          en anden forbindelse indsætter en note mellem de to snapshots → IKKE_PAA_LISTEN.
 #   fremmed_update_af_logget_noegle  efter importens COMMIT ændrer en anden forbindelse koen på en importperson (og, på en
 #                                    anden klon, efter på en change_event fra importen) → INDHOLD_AFVIGER.
-#   midlertidig_kun_paa_listen       kvitteringerne (INSERT+DELETE) giver ingen fejl; en opdigtet listerække med klassen
-#                                    slettes uden diff giver præcis ét fund, IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN.
+#   midlertidig_kun_paa_listen       kvitteringerne (INSERT+DELETE, midlertidig, samme batch) giver ingen fejl; tre opdigtede
+#                                    listenøgler uden diff giver hver IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN: en enlig INSERT
+#                                    (slettes), et INSERT+DELETE-par med klassen slettes i samme batch og et
+#                                    INSERT+DELETE-par med klassen midlertidig på tværs af to batches (Ruling 23).
+#   aendret_slettet_audit            (fix-runde 1, I2) før-snapshot MELLEM en committet red_authorize_reimport og batchen;
+#                                    batchen ændrer en række fra før vinduet (identitet, rigtig writer), sletter en
+#                                    importrække fra en tidligere batch og ændrer en person frem og tilbage → grøn med
+#                                    ÆNDRET (identitet + autorisationen som audit), SLETTET og ingen diff for personen.
+#                                    Fremmede UPDATEs bagefter → INDHOLD_AFVIGER for identiteten (ÆNDRET) og for
+#                                    autorisationen (audit-ÆNDRET); after_sha256 sat til NULL → SHA_MANGLER.
 #   vindue_kun_egne_raekker          efter alt_fundet: snapshot → ægte replay → snapshot; vinduet ser kun autorisationens
 #                                    nøgle (indholdet stemmer med replay-logningens after_sha256); før→sidste er også
 #                                    grøn; et snapshot, mens en efterladt koblet batch står open, afvises.
@@ -27,6 +36,8 @@ p=${1:?database-praefiks}
 D=tests/sql/import-kontrol
 [ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql mangler i $D (kør fra repo-roden)" >&2; exit 1; }
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
+E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S")
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
 logmappe=${2:-}
 tmp=$(mktemp -d); trap '[ -n "$logmappe" ] && mkdir -p "$logmappe" && cp "$tmp"/*.log "$logmappe"/ 2>/dev/null; rm -rf "$tmp"' EXIT
@@ -59,7 +70,7 @@ indst() { a "$1" "SELECT vaerdi FROM import_kontrol_test.indstilling WHERE navn=
 felt() { sed -n "s/^IMPORT_SAMMENLIGNING: .*[ (]$2=\([0-9]*\).*/\1/p" "$1"; }
 
 # Kun scriptets egne baser (præfikset) genoprettes.
-for d in "$T" "$A" "$U" "$C" "$M" "$R" "$F"; do dropdb --if-exists "$d"; done
+for d in "${BASER[@]}"; do dropdb --if-exists "$d"; done
 
 # Skabelonen: frisk schema.sql + db-rls.sql og den committede fixture (ingen import endnu).
 createdb "$T"
@@ -110,7 +121,7 @@ auth=$(a "$A" "SELECT pk::text FROM private.creation_import_write WHERE element_
 groen "$A" foer efter_replay "$tmp/hele.log"
 
 # Klonerne til de negative tilfælde tages nu, før den efterladte batch.
-createdb -T "$A" "$U"; createdb -T "$A" "$C"; createdb -T "$A" "$M"
+createdb -T "$A" "$U"; createdb -T "$A" "$C"; createdb -T "$A" "$M"; createdb -T "$A" "$E"
 
 koer "$A" "$D/test-efterladt-batch.sql"
 rc=0; env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v navn=efterladt -d "$A" -f "$D/snapshot.sql" > "$tmp/efterladt.log" 2>&1 || rc=$?
@@ -134,15 +145,70 @@ snap "$C" efter_fremmed
 roed "$C" foer efter_fremmed "$tmp/c.log" IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER "change_event $event"
 echo "OK fremmed_update_af_logget_noegle"
 
-# ---------- midlertidig_kun_paa_listen, del 2: en opdigtet slettes-række uden diff ----------
-a "$M" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
-  SELECT w.import_id,w.batch_id,'opdigtet',max(w.seq)+1,'person','{\"id\":-990099}'::jsonb,'INSERT','slettes',true
-    FROM private.creation_import_write w WHERE w.import_id='$(imp "$M")'
-   GROUP BY w.import_id,w.batch_id ORDER BY max(w.id) DESC LIMIT 1" >/dev/null
+# ---------- midlertidig_kun_paa_listen, del 2: opdigtede listenøgler uden diff ----------
+# Indsat som ejer direkte i listen (efter importen, før snapshottet efter_opdigtet, altså i vinduet):
+#   person -990099                    enlig INSERT, slettes, i den seneste batch         → netto NY uden diff;
+#   person -990098                    INSERT+DELETE, slettes, i den seneste batch        → netto ingen uden for midlertidig;
+#   person_create_receipt -990097     INSERT i den første batch, DELETE i den seneste, midlertidig → ingen på tværs af batches.
+# Kvitteringerne (midlertidig, INSERT+DELETE i samme batch) står også i vinduet og må ikke give fund.
+IMPM=$(imp "$M")
+forste_batch=$(a "$M" "SELECT batch_id FROM private.creation_import_write WHERE import_id='$IMPM' ORDER BY id LIMIT 1")
+sidste_batch=$(a "$M" "SELECT batch_id FROM private.creation_import_write WHERE import_id='$IMPM' ORDER BY id DESC LIMIT 1")
+opdigt() { a "$M" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
+  SELECT '$IMPM','$1','opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id='$1'),'$2','$3'::jsonb,'$4','$5',true" >/dev/null; }
+opdigt "$sidste_batch" person '{"id":-990099}' INSERT slettes
+opdigt "$sidste_batch" person '{"id":-990098}' INSERT slettes
+opdigt "$sidste_batch" person '{"id":-990098}' DELETE slettes
+opdigt "$forste_batch" private.person_create_receipt '{"person_id":-990097}' INSERT midlertidig
+opdigt "$sidste_batch" private.person_create_receipt '{"person_id":-990097}' DELETE midlertidig
 snap "$M" efter_opdigtet
 roed "$M" foer efter_opdigtet "$tmp/m.log" IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN 'person {"id": -990099}'
-[ "$(felt "$tmp/m.log" fund)" = 1 ] || { cat "$tmp/m.log" >&2; fail "midlertidig_kun_paa_listen: forventede præcis ét fund (kvitteringerne må ikke give fejl)"; }
+grep -qF 'IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN: person {"id": -990098} (liste=ingen uden for klassen midlertidig' "$tmp/m.log" \
+  && grep -qF 'IMPORT_SAMMENLIGNING_KUN_PAA_LISTEN: private.person_create_receipt {"person_id": -990097} (liste=ingen på tværs af batches' "$tmp/m.log" \
+  || { cat "$tmp/m.log" >&2; fail "midlertidig_kun_paa_listen: nettoeffekt ingen uden for midlertidig/samme batch blev ikke fundet"; }
+[ "$(felt "$tmp/m.log" fund)" = 3 ] || { cat "$tmp/m.log" >&2; fail "midlertidig_kun_paa_listen: forventede præcis tre fund (kvitteringerne må ikke give fejl)"; }
 echo "OK midlertidig_kun_paa_listen"
+
+# ---------- aendret_slettet_audit (fix-runde 1, I2) ----------
+# På _e (klon af _a efter replayen): autorisationen committes FØR før-snapshottet, batchen efter (gatewayens
+# apply-tilstand). Grøn med ÆNDRET for identiteten (række fra før vinduet, rigtig writer) og for autorisationen (audit,
+# fandtes før vinduet), SLETTET for importens text_mention fra batch 2, og ingen diff for personen, hvis koen blev ændret
+# frem og tilbage (listen: to UPDATE'er, netto ÆNDRET uden diff, undtaget).
+koer "$E" "$D/test-batch-aendret.sql" -v trin=autoriser
+snap "$E" foer_aendret
+koer "$E" "$D/test-batch-aendret.sql" -v trin=batch
+snap "$E" efter_aendret
+groen "$E" foer_aendret efter_aendret "$tmp/aendret.log"
+eauth=$(a "$E" "SELECT jsonb_build_object('id',vaerdi)::text FROM import_kontrol_test.indstilling WHERE navn='aendret_auth'")
+eident=$(indst "$E" aendret_identitet); eslet=$(indst "$E" aendret_slettet); euden=$(indst "$E" aendret_uden_diff)
+grep -qxF "ÆNDRET private.reimport_authorization $eauth" "$tmp/aendret.log" \
+  && grep -qxF "ÆNDRET private.source_persona_identity $eident" "$tmp/aendret.log" \
+  && grep -qxF "SLETTET text_mention $eslet" "$tmp/aendret.log" \
+  && ! grep -qF " person $euden" "$tmp/aendret.log" \
+  || { cat "$tmp/aendret.log" >&2; fail "aendret_slettet_audit: forventede ÆNDRET (audit + identitet), SLETTET og ingen diff for $euden"; }
+[ "$(a "$E" "SELECT count(*) FROM private.creation_import_write WHERE batch_id='$(indst "$E" aendret_batch)' AND tabel='person'
+  AND pk='$euden'::jsonb AND op='UPDATE'")" = 2 ] || fail "aendret_slettet_audit: personen har ikke to UPDATE'er på listen"
+[ "$(felt "$tmp/aendret.log" fund)" = 0 ] || fail "aendret_slettet_audit: grøn kørsel med fund"
+# Rød: fremmede UPDATEs efter COMMIT på en ÆNDRET-nøgle og på audit-nøglen; after_sha256 NULL som seneste listerække.
+createdb -T "$E" "$E1"; createdb -T "$E" "$E2"; createdb -T "$E" "$S"
+# updated_at (identitetens vagt identity_state_has_event kræver, at evidence m.fl. stemmer med hændelsen).
+a "$E1" "UPDATE private.source_persona_identity SET updated_at=updated_at+interval '1 second'
+  WHERE source_persona_id=('$eident'::jsonb->>'source_persona_id')::uuid" >/dev/null
+snap "$E1" efter_fremmed
+roed "$E1" foer_aendret efter_fremmed "$tmp/e1.log" IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER "private.source_persona_identity $eident"
+[ "$(felt "$tmp/e1.log" fund)" = 1 ] || { cat "$tmp/e1.log" >&2; fail "aendret_slettet_audit: forventede ét fund (identitet)"; }
+a "$E2" "UPDATE private.reimport_authorization SET expires_at=expires_at+interval '1 minute'
+  WHERE id=('$eauth'::jsonb->>'id')::uuid" >/dev/null
+snap "$E2" efter_fremmed
+roed "$E2" foer_aendret efter_fremmed "$tmp/e2.log" IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER "private.reimport_authorization $eauth"
+[ "$(felt "$tmp/e2.log" fund)" = 1 ] || { cat "$tmp/e2.log" >&2; fail "aendret_slettet_audit: forventede ét fund (autorisation)"; }
+# SHA_MANGLER: finalize sætter altid after_sha256, så den nulstilles som ejer på identitetens seneste listerække.
+a "$S" "UPDATE private.creation_import_write SET after_sha256=NULL WHERE id=(SELECT max(id) FROM private.creation_import_write
+  WHERE tabel='private.source_persona_identity' AND pk='$eident'::jsonb)" >/dev/null
+snap "$S" efter_null
+roed "$S" foer_aendret efter_null "$tmp/s.log" IMPORT_SAMMENLIGNING_SHA_MANGLER "private.source_persona_identity $eident"
+[ "$(felt "$tmp/s.log" fund)" = 1 ] || { cat "$tmp/s.log" >&2; fail "aendret_slettet_audit: forventede ét fund (SHA_MANGLER)"; }
+echo "OK aendret_slettet_audit"
 
 # ---------- uden_om_opdages ----------
 createdb -T "$T" "$R"
@@ -162,5 +228,5 @@ snap "$F" efter
 roed "$F" foer efter "$tmp/f.log" IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN "note {\"id\": $note}"
 echo "OK fremmed_session_opdages"
 
-for d in "$T" "$A" "$U" "$C" "$M" "$R" "$F"; do dropdb "$d"; done
+for d in "${BASER[@]}"; do dropdb "$d"; done
 echo IMPORT_SAMMENLIGNING_TEST_OK
