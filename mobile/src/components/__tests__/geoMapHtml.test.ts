@@ -25,6 +25,11 @@ describe('geoMapHtml', () => {
     expect(html).not.toContain('attributionControl: false');
   });
 
+  it('explorer: kildeangivelsen er ikke kompakt (klapper ikke sammen)', () => {
+    const html = geoMapHtml([punkt('A')], 'explorer', 'k');
+    expect(html).toContain('attributionControl:{compact:false}');
+  });
+
   it('klyngetallet bruger DAA-skriften', () => {
     expect(geoMapHtml([punkt('A')], 'explorer', 'k')).toContain('eb_garamond_regular');
   });

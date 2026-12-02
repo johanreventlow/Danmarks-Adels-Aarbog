@@ -1,5 +1,5 @@
-// GeoMap — delt kort-komponent (godskort v1). MapLibre GL JS + gratis demo-vektorstil
-// ("let løsning først" — se claude.md kort-plan; opgraderes senere til selvhostet Protomaps).
+// GeoMap — delt kort-komponent (godskort v1). MapLibre GL JS med DAA-kortstilen (@daa/map-style)
+// på hostede Protomaps-fliser (nøgle: VITE_PROTOMAPS_KEY) og egen EB Garamond-skrift.
 // mode='mini': lille, statisk (ingen zoom/pan) forhåndsvisning — til gods-/person-detaljer.
 // mode='explorer': fuld interaktiv, klynget oversigt — til gods-/overbliks-lister.
 import maplibregl from 'maplibre-gl';
@@ -12,6 +12,13 @@ import { T } from '../theme';
 import { KortPynt } from './KortPynt';
 import { kortValg } from './kortValg';
 import { registrerTraeMoenster } from './traeMoenster';
+
+let advaretOmNoegle = false;
+function advarHvisNoegleMangler(noegle: string | undefined): void {
+  if (!import.meta.env.PROD || advaretOmNoegle || (noegle ?? '').trim() !== '') return;
+  advaretOmNoegle = true;
+  console.warn('VITE_PROTOMAPS_KEY mangler i dette build: kortene viser kun papirfladen uden kortdata.');
+}
 
 export function GeoMap({
   points, mode = 'explorer', onPointPress, height, pynt,
@@ -32,6 +39,7 @@ export function GeoMap({
   // Kort oprettes ÉN gang pr. mount — points-opdateringer sker via separat effect (data-kilde).
   useEffect(() => {
     if (!containerRef.current) return;
+    advarHvisNoegleMangler(import.meta.env.VITE_PROTOMAPS_KEY);
     const map = new maplibregl.Map({
       container: containerRef.current,
       ...kortValg(mode, import.meta.env.VITE_PROTOMAPS_KEY, location.origin),

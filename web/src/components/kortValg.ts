@@ -7,13 +7,14 @@ export function kortValg(
   mode: 'mini' | 'explorer',
   noegle: string | undefined,
   origin: string,
-): { style: StyleSpecification; interactive: boolean; attributionControl: { compact: true } } {
+): { style: StyleSpecification; interactive: boolean; attributionControl: { compact: boolean } } {
   return {
     style: daaKortStil({
       kilde: protomapsKilde(noegle),
       glyphs: origin + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf',
     }),
     interactive: mode === 'explorer',
-    attributionControl: { compact: true },
+    // Store kort: kildeangivelsen skal blive synlig (compact klapper sammen ved første træk).
+    attributionControl: { compact: mode === 'mini' },
   };
 }

@@ -42,7 +42,7 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   const TRAE = ${indlejr({ navn: TRAE_MOENSTER.navn, svg: TRAE_MOENSTER.svg, pixelRatio: TRAE_MOENSTER.pixelRatio })};
   const map = new maplibregl.Map({
     container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
-    interactive: ${interactive}, attributionControl:{compact:true},
+    interactive: ${interactive}, attributionControl:{compact:${mode === 'mini'}},
   });
   // Træmønstret til skovene indlæses første gang stilen beder om det (som web/traeMoenster.ts).
   let traeImg = null;
