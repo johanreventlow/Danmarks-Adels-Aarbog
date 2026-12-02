@@ -45,6 +45,22 @@ test('gemt fokus ukendt i modellen → mig', async () => {
   expect(s().focusId).toBe('2');
 });
 
+test('startkædens nødløsning overskriver ikke det gemte fokus (#532)', async () => {
+  // Fx en levende person, der er skjult efter log-ud: træet starter på mig, men personen huskes til næste login.
+  useStore.setState({ focusId: null }); // ellers arves fokus fra forrige test, og indlæsningen ændrer intet
+  await AsyncStorage.setItem('daa_trae_fokus', 'skjult');
+  await AsyncStorage.setItem('daa_me_id', '2');
+  mockLoad.mockResolvedValueOnce(svar());
+  await s().load();
+  await flush();
+  expect(s().focusId).toBe('2');
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('skjult');
+  // Et aktivt valg bagefter gemmes som før.
+  s().setFocus('4');
+  await flush();
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('4');
+});
+
 test('intet gemt → slægtens stamfader (rootId), ikke gættet', async () => {
   mockLoad.mockResolvedValueOnce(svar());
   await s().load();
