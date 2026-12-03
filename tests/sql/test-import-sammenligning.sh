@@ -18,7 +18,7 @@
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
 # klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
 # _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb)
-# og (PR 2, N1/N2 og Codex' smalle runde) de friske baser _tr1, _tr2, _tr3, _tr4, _ru1, _ru2, _ru3, _ke1, _ke2 og _ke3
+# og (Task 6) _hpc1, _hpc3 (af _ha) og _hpc2 (af _hb) og (PR 2, N1/N2 og Codex' smalle runde) de friske baser _tr1, _tr2, _tr3, _tr4, _ru1, _ru2, _ru3, _ke1, _ke2 og _ke3
 # (schema.sql + db-rls.sql uden test-fixture.sql).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
@@ -189,6 +189,12 @@
 #   struktur_writer_samme_total      _hsw1 og _hsw2 (forskudte id'er): sammenlign.sql grøn, uberoert.sql UBEROERT_OK 0
 #   struktur_writer_byttet_opdages   (et afvist forsøg med fixturpersonens linjekode IX), samme TOTAL; _hsw3 med linje II
 #                                    under linje I (struktur-byttet.sql): TOTAL afviger, én lineage-linje.
+#   persona_under_import_groen       (L1a PR 2, Task 6) S1 (source_evidence) og S2b (record_persona_create) med de
+#   persona_ingen_fremmed_aendring   rigtige writere under importen testslaegt-pc-import (persona-fixture.sql,
+#   persona_writer_samme_total       persona-import.sql -v afvist=1) på _hpc1 og _hpc2 (forskudte id'er): sammenlign.sql
+#   persona_writer_byttet_opdages    grøn, uberoert.sql UBEROERT_OK 0 (et afvist forsøg; den fremmede persona uberørt),
+#                                    samme TOTAL med en record-<uuid>-nøgle; _hpc3 med byttede personanøgler
+#                                    (persona-byttet.sql): TOTAL afviger i personaernes mentionlinjer.
 #   Hver indholdshash-kørsel, der skal være grøn, kræver exit 0, mangler=0, tabel_ukendt=0, fund=0 og TOTAL som sidste
 #   linje.
 # En negativ sammenligning tæller kun, hvis exit ≠ 0 kommer fra værktøjets egen fejl (linjen IMPORT_SAMMENLIGNING_FEJL
@@ -214,12 +220,12 @@ HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HP
 EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
-HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"
+HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"; HPC1="${p}_hpc1"; HPC2="${p}_hpc2"; HPC3="${p}_hpc3"
 TR1="${p}_tr1"; TR2="${p}_tr2"; TR3="${p}_tr3"; TR4="${p}_tr4"; RU1="${p}_ru1"; RU2="${p}_ru2"; RU3="${p}_ru3"; KE1="${p}_ke1"; KE2="${p}_ke2"; KE3="${p}_ke3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
        "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS"
-       "$HSW1" "$HSW2" "$HSW3" "$TR1" "$TR2" "$TR3" "$TR4" "$RU1" "$RU2" "$RU3" "$KE1" "$KE2" "$KE3")
+       "$HSW1" "$HSW2" "$HSW3" "$HPC1" "$HPC2" "$HPC3" "$TR1" "$TR2" "$TR3" "$TR4" "$RU1" "$RU2" "$RU3" "$KE1" "$KE2" "$KE3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -1358,6 +1364,67 @@ idlinjer "$tmp/hsw3.log" > "$tmp/hsw3.linjer"
   || { diff "$tmp/hsw1.linjer" "$tmp/hsw3.linjer" >&2 || true
        fail "struktur_writer_byttet_opdages: TOTAL $tot_sw3 ($HSW3) skulle afvige fra $tot_sw1 i præcis én lineage-linje"; }
 echo "OK struktur_writer_byttet_opdages (linje II under linje I: TOTAL $tot_sw3 ≠ $tot_sw1, én lineage-linje afviger)"
+IMP_NOEGLE=
+
+# ---------- L1a Task 6: record_persona_create med den rigtige writer (udførelsens Ruling 16) ----------
+# _hpc1 (klon af _ha) og _hpc2 (klon af _hb: sekvenserne rykket 1000 frem, så kildens id er et andet, og personaernes
+# uuid'er, der afledes af kilden, også er det): persona-fixture.sql committes (kilde med sekvens-id, profilerne, importen
+# testslaegt-pc-import og en fremmed kildepost med persona), derefter foer → persona-import.sql -v afvist=1 (S1 med
+# source_evidence; et afvist S2b-forsøg med forkert tekst-sha; S2b for personpost 1 og den unummererede post
+# record-<uuid>, committet) → efter.
+#   persona_under_import_groen        sammenlign.sql grøn på begge baser.
+#   persona_ingen_fremmed_aendring    uberoert.sql: exit 0 og UBEROERT_OK 0; den fremmede persona er i før-snapshottet, og
+#                                     det afviste forsøg efterlod ingen persona.
+#   persona_writer_samme_total        indholdshash.sql på writernes output: samme TOTAL på _hpc1 og _hpc2 med forskellige
+#                                     kilde-id'er og persona-uuid'er; S2b's to persona- og to mentionlinjer og to
+#                                     AUDITPAYLOAD-linjer for record_persona_create (den ene med record-<uuid>) står der.
+#   persona_writer_byttet_opdages     _hpc3 (klon af _ha) med samme kørsel, hvorefter de to personaers nøgler byttes
+#                                     (persona-byttet.sql): TOTAL afviger, og kun source_persona_mention-linjer afviger.
+for f in persona-hjaelpere.sql persona-fixture.sql persona-import.sql persona-byttet.sql; do
+  [ -f "$D/$f" ] || fail "persona: $D/$f mangler"
+done
+IMP_NOEGLE=testslaegt-pc-import
+createdb -T "$HA" "$HPC1"; createdb -T "$HB" "$HPC2"; createdb -T "$HA" "$HPC3"
+for d in "$HPC1" "$HPC2"; do
+  koer "$d" "$D/persona-fixture.sql"
+  snap "$d" pc_foer
+  koer "$d" "$D/persona-import.sql" -v afvist=1
+  snap "$d" pc_efter
+  groen "$d" pc_foer pc_efter "$tmp/$d.sammenlign.log"
+  ub_groen "$d" pc_foer pc_efter "$tmp/$d.uberoert.log" 0
+  [ "$(a "$d" "SELECT count(*) FROM import_kontrol.snapshot WHERE navn='pc_foer' AND tabel='private.source_persona'
+               AND pk=jsonb_build_object('id','$(indst "$d" pc.fremmed_persona)')")" = 1 ] \
+    || fail "persona_ingen_fremmed_aendring: den fremmede persona står ikke i før-snapshottet på $d"
+  [ "$(a "$d" "SELECT count(*) FROM private.source_persona WHERE persona_key='pc:testslaegt-pc-p2'")" = 0 ] \
+    || fail "persona_ingen_fremmed_aendring: det afviste forsøg efterlod en persona på $d"
+done
+echo "OK persona_under_import_groen (sammenlign.sql grøn på $HPC1 og $HPC2)"
+echo "OK persona_ingen_fremmed_aendring (UBEROERT_OK 0 på begge baser; det afviste forsøg efterlod intet)"
+pc_ids() { a "$1" "SELECT format('%s/%s',$(indst "$1" pc.source),(SELECT string_agg(id::text,',' ORDER BY persona_key COLLATE \"C\")
+  FROM private.source_persona WHERE source_id=$(indst "$1" pc.source) AND persona_key LIKE 'pc:%'))"; }
+pc1=$(pc_ids "$HPC1"); pc2=$(pc_ids "$HPC2")
+[ "$(cut -d/ -f1 <<<"$pc1")" != "$(cut -d/ -f1 <<<"$pc2")" ] && [ "$(cut -d/ -f2 <<<"$pc1")" != "$(cut -d/ -f2 <<<"$pc2")" ] \
+  || fail "persona_writer_samme_total: kilde-id eller persona-uuid'er er ens på $HPC1 ($pc1) og $HPC2 ($pc2)"
+tot_pc1=$(idhash "$HPC1" "$tmp/hpc1.log"); tot_pc2=$(idhash "$HPC2" "$tmp/hpc2.log")
+idlinjer "$tmp/hpc1.log" > "$tmp/hpc1.linjer"; idlinjer "$tmp/hpc2.log" > "$tmp/hpc2.linjer"
+cut -d'|' -f1 "$tmp/hpc1.linjer" | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hpc1.tabeller"
+[ "$tot_pc1" = "$tot_pc2" ] \
+  && [ "$(cat "$tmp/hpc1.tabeller")" = ' 2 private.extraction_run; 4 private.source_mention; 4 private.source_observation; 2 private.source_persona; 2 private.source_persona_mention; 4 private.source_record; 4 private.source_record_anchor_event; 4 private.source_record_occurrence; 1 private.source_rendition;' ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|record_persona_create|record-persona-create:[^|]*|[0-9a-f]\{64\}$' "$tmp/hpc1.log")" = 2 ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|record_persona_create|record-persona-create:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706|[0-9a-f]\{64\}$' "$tmp/hpc1.log")" = 1 ] \
+  || { cat "$tmp/hpc1.tabeller" >&2; diff "$tmp/hpc1.linjer" "$tmp/hpc2.linjer" >&2 || true
+       grep '^AUDITPAYLOAD' "$tmp/hpc1.log" "$tmp/hpc2.log" >&2 || true
+       fail "persona_writer_samme_total: TOTAL $tot_pc1 ($HPC1) / $tot_pc2 ($HPC2)"; }
+echo "OK persona_writer_samme_total (TOTAL $tot_pc1 ens på to baser med forskudte id'er: $pc1 / $pc2; tabeller $(cat "$tmp/hpc1.tabeller"))"
+koer "$HPC3" "$D/persona-fixture.sql"
+koer "$HPC3" "$D/persona-import.sql"
+koer "$HPC3" "$D/persona-byttet.sql"
+tot_pc3=$(idhash "$HPC3" "$tmp/hpc3.log")
+idlinjer "$tmp/hpc3.log" > "$tmp/hpc3.linjer"
+[ "$tot_pc3" != "$tot_pc1" ] && [ "$(afvigende "$tmp/hpc1.linjer" "$tmp/hpc3.linjer")" = 'private.source_persona_mention ' ] \
+  || { diff "$tmp/hpc1.linjer" "$tmp/hpc3.linjer" >&2 || true
+       fail "persona_writer_byttet_opdages: TOTAL $tot_pc3 ($HPC3) skulle afvige fra $tot_pc1 i source_persona_mention-linjerne"; }
+echo "OK persona_writer_byttet_opdages (byttede personanøgler: TOTAL $tot_pc3 ≠ $tot_pc1, $(LC_ALL=C comm -3 "$tmp/hpc1.linjer" "$tmp/hpc3.linjer" | wc -l | tr -d ' ') source_persona_mention-linjer afviger)"
 IMP_NOEGLE=
 
 for d in "${BASER[@]}"; do dropdb "$d"; done

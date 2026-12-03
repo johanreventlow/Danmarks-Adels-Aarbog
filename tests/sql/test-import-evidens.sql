@@ -2,8 +2,8 @@
 -- Kør én gruppe ad gangen FRA REPO-RODEN (gruppe register læser filer i repoet) på en frisk eller migreret base
 -- (bootstrap + schema.sql + db-rls.sql, eventuelt med migrationerne):
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
--- Grupper: register (operationsregistret, Task 5-7), struktur (Task 5: structure_create). Task 6 og 7 tilføjer persona og
--- placering.
+-- Grupper: register (operationsregistret, Task 5-7), struktur (Task 5: structure_create), persona (Task 6:
+-- record_persona_create, slaegt_tekst og de seks prædikater). Task 7 tilføjer placering.
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base. Gruppen struktur indlæser selv
 -- reimport-writer-v2-bootstrap.sql i sin transaktion (no-op på en base, der allerede er v2).
@@ -16,8 +16,8 @@
   \echo 'IMPORT_EVIDENS_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','struktur') AS gruppe_kendt,
-       :'gruppe'='register' AS g_register, :'gruppe'='struktur' AS g_struktur \gset
+SELECT :'gruppe' IN ('register','struktur','persona') AS gruppe_kendt,
+       :'gruppe'='register' AS g_register, :'gruppe'='struktur' AS g_struktur, :'gruppe'='persona' AS g_persona \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_EVIDENS_TEST_FEJL: ukendt gruppe'
@@ -56,7 +56,8 @@ BEGIN;
 CREATE TEMP TABLE register(operation text PRIMARY KEY, praefiks text NOT NULL, taellenoegle text NOT NULL,
                            writer text NOT NULL) ON COMMIT DROP;
 INSERT INTO register VALUES
-  ('structure_create','structure-create:','structure_create','red_apply_reimport_structure_create');
+  ('structure_create','structure-create:','structure_create','red_apply_reimport_structure_create'),
+  ('record_persona_create','record-persona-create:','record_persona_create','red_apply_reimport_record_persona_create');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
 -- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
@@ -467,6 +468,359 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca02',true);
   BEGIN
     PERFORM public.red_apply_reimport_structure_create(gen_random_uuid(),'structure-create:x','{}'::jsonb);
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+  PERFORM pg_temp.forvent('rolle_afvist (medlem)',v_err,'REIMPORT_WRITER_ROLE_FORBIDDEN');
+END $t$;
+\echo OK rolle_afvist
+ROLLBACK;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe persona (Task 6, S2b): record_persona_create skriver under en import en source_persona uden identitet på
+-- helpostens ene mention (fra S1), og blokken import-evidens-l1a lægger vocab-rækken slaegt_tekst og de seks nye
+-- prædikater. Fixture (import-kontrol/persona-hjaelpere.sql): kilde med sekvens-id, profilerne pc-profil (S1 og S2b) og
+-- pc-uden-prefix, importen testslaegt-pc-import og en fremmed kildepost med persona. S1 kører med den rigtige
+-- source_evidence-writer. Writerne kaldes som ejer med redaktørens uid; app.creation_import_element sættes pr. element.
+-- De committede tilfælde (sammenlign.sql grøn, uberoert.sql UBEROERT_OK 0, samme TOTAL på to baser og byttet
+-- tilhørsforhold) står i test-import-sammenligning.sh (persona_*). praedikat_drift_afvises kører blokkens prædikat- og
+-- vocab-del, som den står i db-migrations.sql (læst med sed; kør fra repo-roden).
+-- =====================================================================================================================
+\if :g_persona
+\set seed `sed -n '/^DO \$import_evidens_l1a_seed\$$/,/^END \$import_evidens_l1a_seed\$;$/p' db-migrations.sql`
+BEGIN;
+CREATE TEMP TABLE pc_seed(tekst text NOT NULL) ON COMMIT DROP;
+INSERT INTO pc_seed VALUES (:'seed');
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
+\ir import-kontrol/syntetisk-hjaelpere.sql
+\ir import-kontrol/persona-hjaelpere.sql
+SELECT pg_temp.pc_fixture() IS NULL AS pc_klar \gset
+CREATE TEMP TABLE pc_foer ON COMMIT DROP AS
+SELECT 'source_persona' AS tabel, to_jsonb(p) AS raekke FROM private.source_persona p
+ WHERE p.id=current_setting('pc.fremmed_persona')::uuid
+UNION ALL SELECT 'source_persona_mention', to_jsonb(pm) FROM private.source_persona_mention pm
+ WHERE pm.persona_id=current_setting('pc.fremmed_persona')::uuid
+UNION ALL SELECT 'source_mention', to_jsonb(m) FROM private.source_mention m WHERE m.id=current_setting('pc.fremmed_mention')::uuid;
+-- S1: fire personposter (heraf én unummereret med record-<uuid>) og slægtsteksten, med den rigtige writer.
+SELECT pg_temp.pc_s1('s1',ARRAY['testslaegt-pc-p1','testslaegt-pc-p2','testslaegt-pc-p3',pg_temp.pc_unummereret(),
+                                'testslaegt-pc-tekst']) IS NOT NULL AS s1_klar \gset
+CREATE TEMP TABLE pc_taelling ON COMMIT DROP AS
+SELECT (SELECT count(*) FROM private.source_record) AS records,
+       (SELECT count(*) FROM private.source_record_occurrence) AS occurrences,
+       (SELECT count(*) FROM private.source_observation) AS observations,
+       (SELECT count(*) FROM private.source_mention) AS mentions,
+       (SELECT count(*) FROM public.person) AS personer,
+       (SELECT count(*) FROM public.person_external_id) AS eksterne_id,
+       (SELECT count(*) FROM private.source_persona_identity) AS identiteter,
+       (SELECT count(*) FROM private.source_persona_identity_event) AS identitetsafgoerelser;
+
+-- slaegt_tekst_vocab_findes: vocab-rækken findes med sin etiket, og S1 kan skrive en slaegt_tekst-record (record_kind,
+-- observation_kind og mention_kind slaegt_tekst; uden vocab-rækken afviser validate_clause_observation den med
+-- EVIDENCE_OBSERVATION_KIND_UNKNOWN).
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('slaegt_tekst_vocab_findes (vocab)',
+    (SELECT label FROM private.vocab WHERE scheme='observation_kind' AND code='slaegt_tekst'),
+    'Slægtstekst: slægtens indledende tekst før stamtavlen (7b L1a; én record pr. slægt, ingen persona)');
+  PERFORM pg_temp.forvent('slaegt_tekst_vocab_findes (record)',
+    (SELECT format('%s|%s|%s',r.record_kind,o.observation_kind,m.mention_kind)
+       FROM private.source_record r JOIN private.source_mention m
+         ON m.id=(current_setting('pc.s1')::jsonb->'testslaegt-pc-tekst'->>'mention_id')::uuid
+       JOIN private.source_observation o ON o.id=m.observation_id
+      WHERE r.source_id=current_setting('pc.source')::bigint AND r.record_key='testslaegt-pc-tekst'),
+    'slaegt_tekst|slaegt_tekst|slaegt_tekst');
+END $t$;
+\echo OK slaegt_tekst_vocab_findes
+
+-- persona_uden_person: én batch (b1) med p1 og den unummererede post. Hver får en source_persona med nøglen
+-- profilens prefix || record-nøgle, bundet til helpostens ene mention (primary, 1); ingen person, intet eksternt id og ingen
+-- identitet (hverken række eller afgørelse); hændelsen har operationen record_persona_create, ingen canonical_person_id og
+-- payloaden ordret; kvitteringen siger oprettet.
+DO $t$
+DECLARE v_p1 jsonb:=pg_temp.pc_payload('testslaegt-pc-p1'); v_pu jsonb:=pg_temp.pc_payload(pg_temp.pc_unummereret());
+  v_res jsonb; v_t pc_taelling%ROWTYPE;
+BEGIN
+  v_res:=pg_temp.pc_koer('b1',ARRAY[v_p1,v_pu]);
+  PERFORM set_config('pc.b1',current_setting('pc.batch'),true);
+  PERFORM set_config('pc.res_b1',v_res::text,true);
+  PERFORM pg_temp.forvent('persona_uden_person (kvitteringer)',
+    (SELECT string_agg(r.value->>'status',',' ORDER BY r.key) FROM jsonb_each(v_res) r),'oprettet,oprettet');
+  PERFORM pg_temp.forvent('persona_uden_person (personas)',
+    (SELECT string_agg(format('%s|%s|%s|%s',p.persona_key,pm.mention_role,pm.ordinal,pm.mention_id=m.id),';'
+                       ORDER BY p.persona_key COLLATE "C")
+       FROM private.source_persona p JOIN private.source_persona_mention pm ON pm.persona_id=p.id
+       JOIN private.source_record r ON r.source_id=p.source_id AND 'pc:'||r.record_key=p.persona_key
+       JOIN private.source_mention m ON m.observation_id=private.record_helpost_observation(r.id,'person')
+      WHERE p.source_id=current_setting('pc.source')::bigint AND p.persona_key LIKE 'pc:%'),
+    'pc:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706|primary|1|t;pc:testslaegt-pc-p1|primary|1|t');
+  PERFORM pg_temp.forvent('persona_uden_person (kvitteringens persona)',
+    (v_res->pg_temp.pc_element(v_p1)->>'source_persona_id'),
+    (SELECT id::text FROM private.source_persona WHERE source_id=current_setting('pc.source')::bigint
+        AND persona_key='pc:testslaegt-pc-p1'));
+  SELECT * INTO v_t FROM pc_taelling;
+  PERFORM pg_temp.forvent('persona_uden_person (ingen person, eksternt id eller identitet)',
+    format('%s|%s|%s|%s',(SELECT count(*) FROM public.person),(SELECT count(*) FROM public.person_external_id),
+           (SELECT count(*) FROM private.source_persona_identity),(SELECT count(*) FROM private.source_persona_identity_event)),
+    format('%s|%s|%s|%s',v_t.personer,v_t.eksterne_id,v_t.identiteter,v_t.identitetsafgoerelser));
+  PERFORM pg_temp.forvent('persona_uden_person (hændelserne)',
+    (SELECT string_agg(format('%s|%s|%s|%s|%s',e.operation,e.element_id,e.source_record_key,
+                              coalesce(e.canonical_person_id::text,'∅'),
+                              (e.payload-'result_receipt')=CASE e.source_record_key WHEN 'testslaegt-pc-p1' THEN v_p1 ELSE v_pu END),
+                       ';' ORDER BY e.element_id COLLATE "C")
+       FROM private.reimport_event e WHERE e.batch_id=current_setting('pc.b1')::uuid),
+    'record_persona_create|record-persona-create:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706|record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706|∅|t;'
+    'record_persona_create|record-persona-create:testslaegt-pc-p1|testslaegt-pc-p1|∅|t');
+  PERFORM pg_temp.forvent('persona_uden_person (finalize)',
+    (current_setting('pc.finalize')::jsonb->'counts')::text,
+    '{"person_creates": 0, "source_evidence": 0, "record_persona_create": 2}');
+END $t$;
+\echo OK persona_uden_person
+
+-- genbruger_s1_mention: S2b opretter ingen kildepost, forekomst, observation eller mention; personaens mention er
+-- præcis den, S1's source_evidence-writer skrev (kvitteringens mention_id).
+DO $t$
+DECLARE v_t pc_taelling%ROWTYPE;
+BEGIN
+  SELECT * INTO v_t FROM pc_taelling;
+  PERFORM pg_temp.forvent('genbruger_s1_mention (tællinger)',
+    format('%s|%s|%s|%s',(SELECT count(*) FROM private.source_record),(SELECT count(*) FROM private.source_record_occurrence),
+           (SELECT count(*) FROM private.source_observation),(SELECT count(*) FROM private.source_mention)),
+    format('%s|%s|%s|%s',v_t.records,v_t.occurrences,v_t.observations,v_t.mentions));
+  PERFORM pg_temp.forvent('genbruger_s1_mention (S1''s mention)',
+    (SELECT string_agg(pm.mention_id::text,',' ORDER BY p.persona_key COLLATE "C")
+       FROM private.source_persona p JOIN private.source_persona_mention pm ON pm.persona_id=p.id
+      WHERE p.source_id=current_setting('pc.source')::bigint AND p.persona_key LIKE 'pc:%'),
+    (current_setting('pc.s1')::jsonb->pg_temp.pc_unummereret()->>'mention_id')||','
+      ||(current_setting('pc.s1')::jsonb->'testslaegt-pc-p1'->>'mention_id'));
+  PERFORM pg_temp.forvent('genbruger_s1_mention (kvitteringen)',
+    current_setting('pc.res_b1')::jsonb->'record-persona-create:testslaegt-pc-p1'->>'mention_id',
+    current_setting('pc.s1')::jsonb->'testslaegt-pc-p1'->>'mention_id');
+END $t$;
+\echo OK genbruger_s1_mention
+
+-- genkoersel_genbruger: samme payload i en ny batch: kvitteringen siger genbrugt med samme persona og mention, intet
+-- skrives ud over hændelsen (batchens liste har kun audit-rækker; ingen ny kørsel), og finalize er grøn.
+DO $t$
+DECLARE v_p1 jsonb:=pg_temp.pc_payload('testslaegt-pc-p1'); v_res jsonb; v_foer jsonb;
+BEGIN
+  v_foer:=current_setting('pc.res_b1')::jsonb->pg_temp.pc_element(v_p1);
+  v_res:=pg_temp.pc_koer('b2',ARRAY[v_p1])->pg_temp.pc_element(v_p1);
+  PERFORM pg_temp.forvent('genkoersel_genbruger (kvittering)',v_res->>'status','genbrugt');
+  PERFORM pg_temp.forvent('genkoersel_genbruger (samme persona og mention)',(v_res-'status')::text,(v_foer-'status')::text);
+  PERFORM pg_temp.forvent('genkoersel_genbruger (kun audit på listen)',
+    (SELECT string_agg(DISTINCT w.klasse,',') FROM private.creation_import_write w
+      WHERE w.batch_id=current_setting('pc.batch')::uuid),'audit');
+  PERFORM pg_temp.forvent('genkoersel_genbruger (finalize)',current_setting('pc.finalize')::jsonb->>'status','finalized');
+END $t$;
+\echo OK genkoersel_genbruger
+
+-- mention_drift_afvises: en anden mention_id eller tekst-sha end helpostens → RECORD_PERSONA_MENTION_DRIFT; intet skrevet.
+DO $t$
+DECLARE v_p jsonb:=pg_temp.pc_payload('testslaegt-pc-p2');
+BEGIN
+  PERFORM pg_temp.forvent('mention_drift_afvises (tekst-sha)',
+    pg_temp.pc_fejl('m1',jsonb_set(v_p,'{mention_text_sha256}',to_jsonb(repeat('0',64)))),'RECORD_PERSONA_MENTION_DRIFT');
+  PERFORM pg_temp.forvent('mention_drift_afvises (mention)',
+    pg_temp.pc_fejl('m2',jsonb_set(v_p,'{mention_id}',to_jsonb(current_setting('pc.fremmed_mention')))),
+    'RECORD_PERSONA_MENTION_DRIFT');
+  PERFORM pg_temp.forvent('mention_drift_afvises (intet skrevet)',
+    (SELECT count(*) FROM private.source_persona WHERE persona_key='pc:testslaegt-pc-p2')::text,'0');
+END $t$;
+\echo OK mention_drift_afvises
+
+-- persona_findes_afvises (Review Focus 3): en helpost, der allerede har en persona, får ikke en til.
+--   (a) en anden persona står allerede på p2's mention (fx fra en tidligere kørsel med andet prefix);
+--   (b) personanøglen pc:p3 findes allerede uden mention;
+--   (c) genkørsel af p1, når en anden persona også står på p1's mention: ikke længere en ren genkørsel.
+-- Alle tre giver RECORD_PERSONA_EXISTS, og intet skrives. Personaerne indsættes direkte (uden for importen).
+DO $t$
+DECLARE v_persona uuid; v_run uuid:=current_setting('pc.fremmed_run')::uuid; v_src bigint:=current_setting('pc.source')::bigint;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  INSERT INTO private.source_persona(source_id,persona_key,created_run_id) VALUES (v_src,'anden:p2',v_run) RETURNING id INTO v_persona;
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  VALUES (v_persona,(pg_temp.pc_payload('testslaegt-pc-p2')->>'mention_id')::uuid,'primary',1);
+  INSERT INTO private.source_persona(source_id,persona_key,created_run_id) VALUES (v_src,'pc:testslaegt-pc-p3',v_run);
+  INSERT INTO private.source_persona(source_id,persona_key,created_run_id) VALUES (v_src,'anden:p1',v_run) RETURNING id INTO v_persona;
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  VALUES (v_persona,(pg_temp.pc_payload('testslaegt-pc-p1')->>'mention_id')::uuid,'primary',1);
+  PERFORM pg_temp.forvent('persona_findes_afvises (anden persona på mentionen)',
+    pg_temp.pc_fejl('e1',pg_temp.pc_payload('testslaegt-pc-p2')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (nøglen findes)',
+    pg_temp.pc_fejl('e2',pg_temp.pc_payload('testslaegt-pc-p3')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (genkørsel med en persona mere på mentionen)',
+    pg_temp.pc_fejl('e3',pg_temp.pc_payload('testslaegt-pc-p1')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (intet skrevet)',
+    (SELECT count(*) FROM private.source_persona WHERE persona_key IN ('pc:testslaegt-pc-p2'))::text
+    ||(SELECT count(*) FROM private.source_persona_mention pm JOIN private.source_persona p ON p.id=pm.persona_id
+        WHERE p.persona_key='pc:testslaegt-pc-p3')::text,'00');
+END $t$;
+\echo OK persona_findes_afvises
+
+-- payload_lukket: lukket nøglesæt (ingen person_id, source_id, sheet), elementnøglen record-persona-create:<record-nøgle>,
+-- profil med persona_key_prefix, recorden findes, og den kaldte payload er den autoriserede; afvist før noget skrives.
+DO $t$
+DECLARE v_p jsonb:=pg_temp.pc_payload('testslaegt-pc-p3'); v_n bigint;
+BEGIN
+  SELECT count(*) INTO v_n FROM private.source_persona;
+  PERFORM pg_temp.forvent('payload_lukket (person_id)',pg_temp.pc_fejl('v1',v_p||'{"person_id":1}'),
+    'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (source_id)',
+    pg_temp.pc_fejl('v2',v_p||jsonb_build_object('source_id',current_setting('pc.source')::bigint)),
+    'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (sheet_sha256)',pg_temp.pc_fejl('v3',v_p||jsonb_build_object('sheet_sha256',repeat('1',64))),
+    'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (manglende sha)',pg_temp.pc_fejl('v4',v_p-'mention_text_sha256'),
+    'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (mention_id ikke uuid)',pg_temp.pc_fejl('v5',jsonb_set(v_p,'{mention_id}','"x"')),
+    'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (elementnøgle)',
+    pg_temp.pc_fejl('v6',v_p,'record-persona-create:testslaegt-pc-p1'),'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (profil uden persona_key_prefix)',pg_temp.pc_fejl('v7',v_p,NULL,'pc-uden-prefix'),
+    'RECORD_PERSONA_CREATE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (record findes ikke)',
+    pg_temp.pc_fejl('v8',jsonb_set(v_p,'{source_record_key}','"testslaegt-pc-findes-ikke"')),
+    'RECORD_PERSONA_CREATE_RECORD_MISSING');
+  PERFORM pg_temp.forvent('ikke_autoriseret',
+    pg_temp.pc_fejl('v9',v_p,NULL,'pc-profil',jsonb_set(v_p,'{mention_text_sha256}',to_jsonb(repeat('0',64)))),
+    'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED');
+  PERFORM pg_temp.forvent('payload_lukket (intet skrevet)',(SELECT count(*) FROM private.source_persona)::text,v_n::text);
+END $t$;
+\echo OK payload_lukket
+
+-- nye_praedikater_aktive (designvalg 7): de seks rækker med præcis kind/value_kind/kategori (kategorien som
+-- referenceprædikatets), status active og introduced_in trin7b-l1a; ingen er promoverbare (ingen regel, ikke i viewet).
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('nye_praedikater_aktive (rækkerne)',
+    (SELECT string_agg(format('%s|%s|%s|%s|%s',p.predicate,p.interpretation_kind,coalesce(p.category,'∅'),p.value_kind,p.status),
+                       ';' ORDER BY p.predicate COLLATE "C")
+       FROM private.interpretation_predicate p WHERE p.introduced_in='trin7b-l1a'),
+    'event.divorce|event|∅|event|active;lineage.adelsnavn|property|∅|name|active;'
+    'person.cause_of_death|property|∅|text|active;person.convent_entry|event|embede|event|active;'
+    'person.ennoblement|event|titel|event|active;person.floruit|property|∅|date_raw|active');
+  PERFORM pg_temp.forvent('nye_praedikater_aktive (kategori som referencen)',
+    (SELECT string_agg(format('%s=%s',n.predicate,(n.category IS NOT DISTINCT FROM r.category)),',' ORDER BY n.predicate COLLATE "C")
+       FROM (VALUES ('person.floruit','person.birth'),('person.cause_of_death','person.death'),
+                    ('person.ennoblement','person.title'),('person.convent_entry','person.office'),
+                    ('event.divorce','event.marriage'),('lineage.adelsnavn','lineage.introduction')) x(ny,ref)
+       JOIN private.interpretation_predicate n ON n.predicate=x.ny JOIN private.interpretation_predicate r ON r.predicate=x.ref),
+    'event.divorce=t,lineage.adelsnavn=t,person.cause_of_death=t,person.convent_entry=t,'
+    'person.ennoblement=t,person.floruit=t');
+  PERFORM pg_temp.forvent('nye_praedikater_aktive (ikke promoverbare)',
+    ((SELECT count(*) FROM private.interpretation_predicate_promotable v
+       JOIN private.interpretation_predicate p ON p.predicate=v.predicate WHERE p.introduced_in='trin7b-l1a')
+     +(SELECT count(*) FROM private.interpretation_promotion_rule_line l
+       JOIN private.interpretation_predicate p ON p.predicate=l.predicate WHERE p.introduced_in='trin7b-l1a'))::text,'0');
+  PERFORM pg_temp.forvent('nye_praedikater_aktive (i alt)',
+    (SELECT count(*) FROM private.interpretation_predicate WHERE status='active' AND introduced_in<>'db-verify-fixture')::text,'48');
+END $t$;
+\echo OK nye_praedikater_aktive
+
+-- praedikat_drift_afvises (Codex M3): blokkens prædikat- og vocab-del (som den står i db-migrations.sql) er idempotent
+-- på en base, hvor rækkerne er som de skal være, og fejler med feltet, hvis en eksisterende række afviger (her:
+-- person.ennoblement med kategorien embede, skrevet forbi uforanderlighedstriggeren med session_replication_role =
+-- replica; og vocab-rækken med en anden etiket, ligeså forbi append-only-triggeren). Alt rulles tilbage i
+-- subtransaktionerne.
+DO $t$
+DECLARE v_seed text:=(SELECT tekst FROM pc_seed); v_err text;
+BEGIN
+  IF v_seed !~ '^DO \$import_evidens_l1a_seed\$' OR v_seed !~ 'END \$import_evidens_l1a_seed\$;$' THEN
+    RAISE EXCEPTION 'TEST_FAILED: praedikat_drift_afvises — blokkens seed-del blev ikke fundet i db-migrations.sql (%)',left(v_seed,80);
+  END IF;
+  EXECUTE v_seed;
+  PERFORM pg_temp.forvent('praedikat_drift_afvises (idempotent)',
+    (SELECT count(*) FROM private.interpretation_predicate WHERE introduced_in='trin7b-l1a')::text,'6');
+  BEGIN
+    PERFORM set_config('session_replication_role','replica',true);
+    UPDATE private.interpretation_predicate SET category='embede' WHERE predicate='person.ennoblement';
+    PERFORM set_config('session_replication_role','origin',true);
+    EXECUTE v_seed;
+    RAISE EXCEPTION 'PC_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('praedikat_drift_afvises (kategori)',v_err,'IMPORT_EVIDENS_PRAEDIKAT_DRIFT: person.ennoblement');
+  BEGIN
+    PERFORM set_config('session_replication_role','replica',true);
+    UPDATE private.vocab SET label='anden etiket' WHERE scheme='observation_kind' AND code='slaegt_tekst';
+    PERFORM set_config('session_replication_role','origin',true);
+    EXECUTE v_seed;
+    RAISE EXCEPTION 'PC_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('praedikat_drift_afvises (vocab)',v_err,'IMPORT_EVIDENS_VOCAB_DRIFT: observation_kind.slaegt_tekst');
+  PERFORM pg_temp.forvent('praedikat_drift_afvises (tilbagerullet)',
+    (SELECT category FROM private.interpretation_predicate WHERE predicate='person.ennoblement'),'titel');
+END $t$;
+\echo OK praedikat_drift_afvises
+
+-- under_import_groen: batch b1's liste (begin → writer → finalize): én kørsel, to personas og to personamentions med
+-- klassen skelet, batch og to hændelser som audit; elementmærket på hver persona og personamention; en efterbilled-sha på
+-- hver nøgle; kontrollen grøn og importens status delvist skrevet. (sammenlign.sql grøn på en committet import:
+-- test-import-sammenligning.sh, persona_under_import_groen.)
+DO $t$
+DECLARE v_b uuid:=current_setting('pc.b1')::uuid;
+BEGIN
+  PERFORM pg_temp.forvent('under_import_groen (skrivelisten)',
+    (SELECT string_agg(format('%s:%s:%s',x.tabel,x.klasse,x.n),',' ORDER BY x.tabel COLLATE "C") FROM
+      (SELECT w.tabel,w.klasse,count(*) n FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.op='INSERT'
+        GROUP BY w.tabel,w.klasse) x),
+    'private.extraction_run:skelet:1,private.reimport_batch:audit:1,private.reimport_event:audit:2,'
+    'private.source_persona:skelet:2,private.source_persona_mention:skelet:2');
+  PERFORM pg_temp.forvent('under_import_groen (elementmærket)',
+    (SELECT string_agg(x.m,',' ORDER BY x.m COLLATE "C") FROM (SELECT DISTINCT w.tabel||'='||w.element_id AS m
+       FROM private.creation_import_write w
+      WHERE w.batch_id=v_b AND w.tabel IN ('private.source_persona','private.source_persona_mention')) x),
+    'private.source_persona=record-persona-create:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706,'
+    'private.source_persona=record-persona-create:testslaegt-pc-p1,'
+    'private.source_persona_mention=record-persona-create:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706,'
+    'private.source_persona_mention=record-persona-create:testslaegt-pc-p1');
+  PERFORM pg_temp.forvent('under_import_groen (efterbilleder)',
+    (SELECT count(*) FROM (SELECT DISTINCT ON (w.tabel,w.pk) w.after_sha256 FROM private.creation_import_write w
+       WHERE w.batch_id=v_b ORDER BY w.tabel,w.pk,w.seq DESC) x WHERE x.after_sha256 IS NULL)::text,'0');
+  PERFORM private.creation_import_kontroller(v_b);
+  PERFORM pg_temp.forvent('under_import_groen (importstatus)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('pc.import')::uuid),'delvist skrevet');
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE;
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret DEFERRED;
+END $t$;
+\echo OK under_import_groen
+
+-- ingen_fremmed_aendring: den fremmede persona, dens personamention og mention er uændrede; importens liste har ingen
+-- række med egen=false uden for audit og ingen UPDATE eller DELETE uden for audit. (Den committede version med
+-- uberoert.sql og UBEROERT_OK 0: test-import-sammenligning.sh, persona_ingen_fremmed_aendring.)
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('ingen_fremmed_aendring (fremmede rækker)',
+    (WITH efter AS (
+       SELECT 'source_persona' AS tabel, to_jsonb(p) AS raekke FROM private.source_persona p
+        WHERE p.id=current_setting('pc.fremmed_persona')::uuid
+       UNION ALL SELECT 'source_persona_mention', to_jsonb(pm) FROM private.source_persona_mention pm
+        WHERE pm.persona_id=current_setting('pc.fremmed_persona')::uuid
+       UNION ALL SELECT 'source_mention', to_jsonb(m) FROM private.source_mention m
+        WHERE m.id=current_setting('pc.fremmed_mention')::uuid)
+     SELECT count(*) FROM ((SELECT * FROM pc_foer EXCEPT ALL SELECT * FROM efter)
+                           UNION ALL (SELECT * FROM efter EXCEPT ALL SELECT * FROM pc_foer)) x)::text,'0');
+  PERFORM pg_temp.forvent('ingen_fremmed_aendring (fixturen findes)',(SELECT count(*) FROM pc_foer)::text,'3');
+  PERFORM pg_temp.forvent('ingen_fremmed_aendring (listen)',
+    (SELECT count(*) FROM private.creation_import_write w
+      LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=w.tabel
+     WHERE w.import_id=current_setting('pc.import')::uuid AND k.klasse IS DISTINCT FROM 'audit'
+       AND (NOT w.egen OR w.op<>'INSERT'))::text,'0');
+END $t$;
+\echo OK ingen_fremmed_aendring
+
+-- rolle_afvist: en ikke-redaktør afvises af wrapperen (REIMPORT_WRITER_ROLE_FORBIDDEN), før batchen slås op.
+DO $t$
+DECLARE v_err text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca02',true);
+  BEGIN
+    PERFORM public.red_apply_reimport_record_persona_create(gen_random_uuid(),'record-persona-create:x','{}'::jsonb);
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
   END;
   PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);

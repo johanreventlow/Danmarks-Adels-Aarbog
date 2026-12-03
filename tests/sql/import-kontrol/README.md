@@ -20,6 +20,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `struktur-hjaelpere.sql`, `struktur-fixture.sql`, `struktur-import.sql`, `struktur-byttet.sql` | L1a Task 5: `structure_create` med den rigtige writer. Hjælperne (fixture med sekvens-id'er, payload, batch) deles af `tests/sql/test-import-evidens.sql` (gruppe struktur, ruller tilbage) og testen her (committer; se »structure_create med den rigtige writer« nedenfor). |
+| `persona-hjaelpere.sql`, `persona-fixture.sql`, `persona-import.sql`, `persona-byttet.sql` | L1a Task 6: S1 (`source_evidence`) og S2b (`record_persona_create`) med de rigtige writere. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe persona, ruller tilbage) og testen her (committer; se »record_persona_create med den rigtige writer« nedenfor). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
 | `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som begge testscripts sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
@@ -633,6 +634,29 @@ Værktøjet behøvede ingen ny regel: lineage og brotabellen havde nøgleregler 
 og kvittering har ingen `*sha256`-nøgle; kvitteringens heltals-id'er står kun under nøgler på `_id`/`_ids`
 (`slaegt_id`, `rod_lineage_id`, `lineage_ids`, `scheme_id`, `entry_ids`), som payload-projektionen fjerner, og `status`
 (`oprettet`/`genbrugt`) beholdes.
+
+### record_persona_create med den rigtige writer (L1a PR 2, Task 6; udførelsens Ruling 16)
+
+`test-import-sammenligning.sh` kører S1 (`red_apply_reimport_source_evidence`) og S2b
+(`red_apply_reimport_record_persona_create`) under importen `testslaegt-pc-import` (egen kilde med id fra sekvensen;
+`IMP_NOEGLE` vælger importen) på en klon af `_ha` og en af `_hb`. S1 skriver to personposter, den unummererede post med
+record-nøglen `record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706` (designvalg 8; en fast, opdigtet værdi, ens på begge baser)
+og en `slaegt_tekst`-record; S2b skriver personas for personpost 1 og den unummererede post. Fixturen har en fremmed
+kildepost med helpost, mention og persona (som en tidligere slægts), skrevet før importen.
+
+| Tilfælde | Krav |
+|---|---|
+| `persona_under_import_groen` | `sammenlign.sql` grøn mellem `pc_foer` (efter den committede fixture, før første autorisation) og `pc_efter`. |
+| `persona_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`; den fremmede persona står i før-snapshottet, og et afvist S2b-forsøg (`RECORD_PERSONA_MENTION_DRIFT`) efterlod ingen persona. |
+| `persona_writer_samme_total` | Samme TOTAL på de to baser med forskellige kilde-id'er og persona-uuid'er (de afledes af kilden); listens linjer (2 kørsler, 1 rendition, 4 records, 4 forekomster, 4 ankre, 4 observationer, 4 mentions, 2 personas, 2 personamentions) og to `AUDITPAYLOAD`-linjer for `record_persona_create`, den ene med elementnøglen `record-persona-create:record-<uuid>`. |
+| `persona_writer_byttet_opdages` | Samme kørsel på en tredje klon, hvorefter de to personaers nøgler byttes (`persona-byttet.sql`, replica; primærnøglerne er uændrede), så personaen `pc:testslaegt-pc-p1` står på den unummererede posts mention: anden TOTAL, og kun `source_persona_mention`-linjer afviger (personaernes egne linjer er ens som mængde, fordi de kun adskiller sig ved nøglen). |
+
+Værktøjet behøvede ingen ny regel. Writerens tabeller (`extraction_run`, `source_persona`, `source_persona_mention`)
+havde nøgleregler; `source_persona_mention`'s linje bærer personaens stabile nøgle (kilde, `persona_key`) og mentionens
+(observation, art, tegnspænd, tekst), så et byttet tilhørsforhold ændrer linjen. Payloaden `{source_record_key,
+mention_id, mention_text_sha256}`: `mention_text_sha256` havde allerede reglen `behold`, `mention_id` fjernes (`_id`).
+Kvitteringen `{status, source_persona_id, mention_id, persona_key}` har uuid'er kun under nøgler på `_id`; `status` og
+`persona_key` (som rummer record-nøglen, også `record-<uuid>`, der bevares af `uuid_pladsholder`) beholdes.
 
 ## Kanonisering og kollation (L1a Task 1)
 

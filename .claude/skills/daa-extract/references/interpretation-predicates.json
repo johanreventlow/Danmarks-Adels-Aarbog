@@ -24,6 +24,13 @@
     {
       "category": null,
       "interpretation_kind": "event",
+      "predicate": "event.divorce",
+      "promotable": false,
+      "value_kind": "event"
+    },
+    {
+      "category": null,
+      "interpretation_kind": "event",
       "predicate": "event.marriage",
       "promotable": false,
       "value_kind": "event"
@@ -62,6 +69,13 @@
       "predicate": "image.caption",
       "promotable": false,
       "value_kind": "text"
+    },
+    {
+      "category": null,
+      "interpretation_kind": "property",
+      "predicate": "lineage.adelsnavn",
+      "promotable": false,
+      "value_kind": "name"
     },
     {
       "category": null,
@@ -127,6 +141,20 @@
       "value_kind": "text"
     },
     {
+      "category": null,
+      "interpretation_kind": "property",
+      "predicate": "person.cause_of_death",
+      "promotable": false,
+      "value_kind": "text"
+    },
+    {
+      "category": "embede",
+      "interpretation_kind": "event",
+      "predicate": "person.convent_entry",
+      "promotable": false,
+      "value_kind": "event"
+    },
+    {
       "category": "hofstilling",
       "interpretation_kind": "property",
       "predicate": "person.court_office",
@@ -155,11 +183,25 @@
       "value_kind": "text"
     },
     {
+      "category": "titel",
+      "interpretation_kind": "event",
+      "predicate": "person.ennoblement",
+      "promotable": false,
+      "value_kind": "event"
+    },
+    {
       "category": null,
       "interpretation_kind": "property",
       "predicate": "person.estate",
       "promotable": false,
       "value_kind": "text"
+    },
+    {
+      "category": null,
+      "interpretation_kind": "property",
+      "predicate": "person.floruit",
+      "promotable": false,
+      "value_kind": "date_raw"
     },
     {
       "category": null,

@@ -3024,7 +3024,7 @@ BEGIN
   END IF;
   SELECT count(*) INTO v_count FROM private.interpretation_predicate
    WHERE status='active' AND introduced_in<>'db-verify-fixture';
-  IF v_count<42 THEN RAISE EXCEPTION 'PREDICATE_SEED_INCOMPLETE: %', v_count; END IF;
+  IF v_count<48 THEN RAISE EXCEPTION 'PREDICATE_SEED_INCOMPLETE: %', v_count; END IF;
   SELECT count(*) INTO v_count FROM private.interpretation_predicate
    WHERE introduced_in='db-verify-fixture';
   IF v_count<>8 THEN RAISE EXCEPTION 'PREDICATE_FIXTURE_SEED_COUNT: %', v_count; END IF;
@@ -3087,6 +3087,7 @@ DECLARE
     'public.red_apply_reimport_publication_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_structure_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_disposition(uuid,text,jsonb)'::regprocedure,
