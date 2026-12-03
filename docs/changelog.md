@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-03 — Seks døtre fra DAA 1939 har fået deres forældre (#536)
+
+Seks kvinder, som bogen nævner som døtre, stod uden forældre, fordi importen kun havde oprettet dem som hustruer. Nu
+står de i forældrenes familie med bogen som kilde (side og ordlyd), og de vises i forældrenes børneflok (§82):
+Anna (Henrik Jensen og Ingeborg), Kirsten og Margrethe (Knud Joachimsen og Margrethe Urne), Mette (Jakob Knudsen og
+Elsebe Ulfeldt), Magdalene (Anders Jakobsen og Sidsel) og Hedevig Maria (Bertram og Anna Margarethe von der Lieth).
+Magdalenes mand hedder nu »Henrik Holck« som i bogen (OCR havde læst »Hoick«).
+
+- **Målt og ladt stå:** Anna Sophie (faderen »Wolf R.« er ingen person i bogen), Engelke (ingen forældre nævnt),
+  Anna Catharine Reventlow (bogen skriver netop det), Henrik Jensen og Ingeborg (stamfar) og Hartvig ⚭ Abel (korrekt).
+- **Tilbage (#609):** i den fynske linje står seks børn i en familie med kun faderen, så moderen vises ikke. De seks
+  døtre står desuden sidst i børnelisten i stedet for på bogens plads.
+
 ## 2026-12-03 — Claus (935) får sin egen tekst fra DAA 1939 (#587, runde 2)
 
 Claus' post på s. 499 var ikke knyttet til ham, så han havde ingen 1939-tekst. Med `record_persona`, samme ceremoni

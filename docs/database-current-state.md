@@ -529,6 +529,33 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 82. Seks 1939-døtre koblet til forældrefamilien + »Hoick« → »Holck« (#536) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/536-barn-koblinger/536.zsh` (præcis ét flag; pinner kørslens
+sha256 `5f701b6c…e355` og fortryd-testens `478c52e0…4a4a`). Kørsel: `docs/runbooks/2026-12-03-barn-koblinger-536.sql`;
+beslutning `docs/decisions.md` 2026-12-03 (#536, kontrolleret afbrydelse af 7b). Ingen DDL. 7b-sessionen varslet.
+
+- **Grundlag:** gifte døtre i 1939, som importen havde oprettet som hustruer uden barn-række i forældrenes familie,
+  mens deres søstre havde den (fx 682: nr. 1-3, 5 og 7 koblet, nr. 4 Kirsten og 6 Margrethe ikke). Bogen nævner hver
+  af dem som datter. De fynske døtre havde allerede placement og linjemedlemskab (linje 7).
+- **Skrivevej:** pr. datter `red_tilfoej_foraeldre_paastand` (kilde 3, PDF-siden hvor bogens linje står, bogens ordlyd
+  som citat, `primær`) og `red_vaelg_foraeldre` (vælger påstanden og lægger barnet i familien). Ingen
+  »(kilde mangler)«-påstand. 1828's navnepåstand 14787 rettet med `red_ret_ocr_paastand` (intet importanker);
+  originalen står i `paastand_korrektion` (grund `ocr`). Ét ændringssæt pr. person med summary `536: …`.
+- **De seks:** 1797 Anna → 672 (s. 593), 1798 Kirsten og 1799 Margrethe → 682 (s. 595), 1800 Mette → 687 (2.
+  ægteskab, s. 596), 1801 Magdalene → 692 (s. 596), 947 Hedevig Maria → 385 (s. 598; bogens »kan ikke anvises Plads«,
+  så ingen linje).
+- **Backup:** `~/.private/536-barn-koblinger/daa-prod-20261203114524Z-foer-536.dump` (21,7 MB, sha256 `839fb28e…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 7 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; slutkontrollen kørte også
+  som anon (barn-rækkerne synlige, »Henrik Holck« vist).
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7784–7790**; udskrift i `~/.private/536-barn-koblinger/`.
+- **Læserbevis (anon, 3/12):** `tools/maal-536/maal.ts` (læserens `loadModel` med collapse): før havde alle seks 0
+  forældre og 0 søskende; efter har hver to forældre og forældrenes børneflok, og 1828 vises som »Henrik Holck«.
+- **Kendt rest:** døtrene har legacy-koordinater (`person_external_id.linje = '1939'`, nr 578-582), søstrene `VI`, så de
+  står sidst i forælderens børneliste i stedet for på bogens plads. Noteret i #609.
+- **Fortryd:** i personens historik, eller `536.zsh --fortryd` (fortryder alle `536:`-sæt baglæns). En genkørsel
+  bagefter kræver et nyt summary-præfiks.
+
 ## 81. Claus (935) får sin egen 1939-tekst med record_persona (#587 runde 2) — dataceremoni — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** fra projektejerens shell (`!`) med `tools/587r2-2026-12-03/587r2.zsh` (præcis ét flag: `--manifest`,
