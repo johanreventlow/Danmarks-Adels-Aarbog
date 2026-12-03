@@ -82,7 +82,7 @@ describe('fetchPersonDetail udgaveoplysninger', () => {
       ['Kammerherre', '1700'],
     ]);
   });
-  it('#444: embederne står kronologisk efter periodens første år; uden år til sidst i den hentede rækkefølge', async () => {
+  it('#444: embederne står kronologisk efter periodens første år; uden periode står efter embedet lige før i samme post', async () => {
     // To medlemsposter (1939 og 2018-20) giver rækkerne i blandet orden; gæsten så kammerherre 1774 før kammerjunker 1766.
     rel.data = [
       { subjekt_id: 2, objekt_type: 'organisation', objekt_id: 7, rolle: 'Kammerherre', periode_raw: '1774' },
@@ -92,7 +92,21 @@ describe('fetchPersonDetail udgaveoplysninger', () => {
       { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Page', periode_raw: null },
     ];
     const d = await fetchPersonDetail('1');
-    expect(d.offices.map((o) => o.rolle)).toEqual(['Kammerjunker', 'Kammerherre', 'Gehejmeråd', 'Hofmarskal', 'Page']);
+    expect(d.offices.map((o) => o.rolle)).toEqual(['Kammerjunker', 'Kammerherre', 'Hofmarskal', 'Gehejmeråd', 'Page']);
+  });
+  it('#444: »s.å.« og tom periode arver årstallet fra embedet lige før i samme post; »s.å.-1847« står ikke ved 1847', async () => {
+    rel.data = [
+      { subjekt_id: 2, objekt_type: 'organisation', objekt_id: 7, rolle: 'Amtmand', periode_raw: '1840' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Amtmand', periode_raw: '1762 (17. maj)-1768' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Gehejmeråd', periode_raw: 's.å. (14. dec.)' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Kaptajn', periode_raw: null },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: '2. råd', periode_raw: '1833 (19. marts)' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Klosterprovst', periode_raw: 's.å.-1847' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Landråd', periode_raw: '1835' },
+    ];
+    const d = await fetchPersonDetail('1');
+    expect(d.offices.map((o) => o.rolle)).toEqual(['Amtmand', 'Gehejmeråd', 'Kaptajn', '2. råd', 'Klosterprovst', 'Landråd', 'Amtmand']);
+    expect(d.offices[0]).toEqual({ label: 'Amtmand · greve', period: '1762 (17. maj)-1768', rolle: 'Amtmand' });
   });
   it('embede uden organisationsnavn ud over rollen vises kun som rollen', async () => {
     rel.data = [{ subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Greve', periode_raw: null }];
