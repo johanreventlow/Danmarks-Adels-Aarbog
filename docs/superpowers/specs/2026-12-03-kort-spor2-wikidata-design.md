@@ -111,6 +111,7 @@ findes også som selvstændige steder, som fakta peger på (»død på Clausholm
 - **Fallback til det overordnede steds punkt gælder alle steder**, og typerne `bygning`, `bydel`, `gade` tilføjes (PE
   3/12).
 - **Ingen fulde afgørelsesark** (PE's stående linje): stikprøve + undtagelser.
+- **Stikprøve: 30 kort i fire lag med streng stopregel** (PE 3/12, efter review; ~70 kort i alt med arket).
 
 ## Tilgange
 
@@ -272,15 +273,15 @@ Fejlede kald er `fejl`, aldrig »ingen match«.
 **Én lokal HTML** (`file://`, ingen CDN, aldrig publiceret) med to dele (memory »afgørelsesark skal være interaktivt«,
 »kort kræver kontekst«):
 
-1. **Lagdelt stikprøve**, tilfældig inden for hvert lag:
-   - 15 sikre steder;
-   - 10 sikre godser;
-   - 10 omtrentlige;
-   - 10 søgefund uden for kernen.
+1. **Lagdelt stikprøve på 30 kort** (PE 3/12), tilfældig inden for hvert lag:
+   - 10 sikre steder;
+   - 8 sikre godser;
+   - 6 omtrentlige;
+   - 6 søgefund uden for kernen.
 
    Pr. kort: godkend / forkert sted (identitet) / rigtigt sted, men for upræcist.
-   - **Stopregel:** én identitetsfejl blandt de sikre, eller mere end én i et af de andre lag, stopper importen. Reglerne
-     rettes, og der tages en ny stikprøve.
+   - **Stopregel (PE: streng):** én identitetsfejl blandt de sikre (steder eller godser), eller mere end én i et af de
+     to andre lag, stopper importen. Reglerne rettes, og der tages en ny stikprøve.
    - »For upræcist« stopper ikke, men rækken flyttes til `omtrentlig`.
 2. **Ark:** de ~40 mest brugte steder på niveau 3 efter antal offentlige fakta. Valg pr. række: vælg kandidat / »ingen
    af dem« / spring over.
