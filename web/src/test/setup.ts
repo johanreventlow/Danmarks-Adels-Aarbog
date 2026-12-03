@@ -37,5 +37,20 @@ vi.mock('maplibre-gl', () => {
   }
   class FakeNavigationControl {}
   class FakeScaleControl {}
-  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl } };
+  // Hover-teksten på kortpunkter (kort spor 2).
+  class FakePopup {
+    setLngLat() {
+      return this;
+    }
+    setText() {
+      return this;
+    }
+    addTo() {
+      return this;
+    }
+    remove() {
+      return this;
+    }
+  }
+  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl, Popup: FakePopup } };
 });

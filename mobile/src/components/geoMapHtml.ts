@@ -70,14 +70,17 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE.svg);
   });
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
+  // Kort spor 2: usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule, og kildelinjen
+  // nævner Wikidata. Mobilen har ingen hover; det hule punkt bærer usikkerheden.
   map.on('load', () => {
     map.addSource('geo-points', {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: POINTS.map(p => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-        properties: { pointJson: JSON.stringify(p) },
+        properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
       })) },
       cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+      attribution: 'Koordinater: Wikidata',
     });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has','point_count'],
       paint: { 'circle-color': '${Colors.bordeaux}', 'circle-opacity': 0.85,
@@ -86,8 +89,8 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
       layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ${indlejr(skrift)} },
       paint: { 'text-color': '#fff' } });
     map.addLayer({ id: 'unclustered-point', type: 'circle', source: 'geo-points', filter: ['!',['has','point_count']],
-      paint: { 'circle-color': '${Colors.bordeaux}', 'circle-radius': 7,
-        'circle-stroke-width': 2, 'circle-stroke-color': '${Colors.surfaceGround}' } });
+      paint: { 'circle-color': ['case', ['get','omtrentlig'], 'rgba(0,0,0,0)', '${Colors.bordeaux}'], 'circle-radius': 7,
+        'circle-stroke-width': 2, 'circle-stroke-color': ['case', ['get','omtrentlig'], '${Colors.bordeaux}', '${Colors.surfaceGround}'] } });
     map.on('click', 'clusters', (e) => {
       const f = e.features[0]; const id = f.properties.cluster_id;
       map.getSource('geo-points').getClusterExpansionZoom(id).then((zoom) => {

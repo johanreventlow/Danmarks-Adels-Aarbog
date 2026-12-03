@@ -84,7 +84,8 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // estate (godser m. sted) er lille og bruges også af den ikke-geo gods-liste/tæller —
     // hentes eager. place+fact (den tunge geo-kæde, ~6.788 place-rækker) er UDSKUDT (review 27
     // P3): de hentes først af loadGeo() nedenfor, ved første kort-brug, ikke ved cold-start.
-    getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags,sted_id').order('id')).catch((e) => { console.warn('[loadModel] estate utilgængelig — ingen godskort:', e); return [] as RawEstate[]; }),
+    // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id), mærket omtrentlig.
+    getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')).catch((e) => { console.warn('[loadModel] estate utilgængelig — ingen godskort:', e); return [] as RawEstate[]; }),
     // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter; tolerant — fejler
     // opslaget, vises personerne uden markeringer.
     getAll<RawPostMarkering>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
@@ -183,12 +184,12 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     skilsmisser: await skilsmisserP,
     foedenavne: kanoniskeFoedenavne(await foedenavneP, collapsed.canonicalIdById),
     loadGeo: async (): Promise<Geo> => {
-      // Geo-lag: godser m. sted (allerede hentet ovenfor), steder m. koordinater, geo-bærende
-      // fakta. Alt tolerant (tomt = ingen kortpunkter). place.not('lat',...) → 0 rækker/ét
-      // round-trip før berigelse; .order('id') giver stabil paginering når place >1000 rækker
-      // (tng_places ~6.788) efter berigelse.
+      // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. Alt tolerant
+      // (tomt = ingen kortpunkter). Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
+      // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
+      // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som mobilen.
       const [places, facts, godsRelationer] = await Promise.all([
-        getAll<RawPlace>(() => supabase.from('place').select('id,navn,lat,lon').not('lat', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
+        getAll<RawPlace>(() => supabase.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id')).catch((e) => { console.warn('[loadModel] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
         getAll<RawFact>(() => supabase.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
         // Sammenlagte godser (#471) får ingen nål; samme filtrerede opslag som fetchEstates. Fejler det, får ingen godser
         // en nål (personernes steder vises stadig), så kortet aldrig viser dublet-skallerne (afgørelse 29/11).
