@@ -75,6 +75,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   forekommer. Det er ikke observeret: den forskel i TOTAL mellem CI og lokalt, der fik mistanken frem, skyldtes, at to
   versioner af kontrolværktøjet blev sammenlignet (rettet 3/12 efter L1a Task 1's diagnose). Gemte hashes afhænger af
   funktionen, så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"` som hærdning.
+- **Overskridelse af reviewloftet (2026-12-01 pkt. 4, B13):** én smal Codex-runde ud over PR 1's 1+1, kun på
+  rettelsen af runde 2's to fund i `source_text_revision`'s projektioner (evidens og kvitteringens parter/personas),
+  lavet på PR 2-grenen. Grund: fund 2 var falsk grønt, og udskydelsen til PR 3 skyldtes loftet, ikke sagen.
 
 ## BESLUTTET: enkeltposter rettes i data; en visningsregel, der kompenserer for et dataproblem, er midlertidig (2026-12-03)
 
