@@ -243,6 +243,23 @@ test('buildAux: #530 et embede med period_type floruit får »nævnt som …« f
   ]);
 });
 
+test('buildAux: #444 »s.å.« og tom periode arver årstallet fra embedet lige før i samme post', () => {
+  const emb = (rolle: string, periode_raw: string | null) =>
+    ({ subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 4, rolle, periode_raw });
+  const aux = buildAux({ ...base,
+    orgs: [{ id: 4, navn: 'Hoffet', slags: 'myndighed' }] as never,
+    relations: [
+      emb('Amtmand', '1762 (17. maj)-1768'),
+      emb('Gehejmeråd', 's.å. (14. dec.)'),
+      emb('Kaptajn', null),
+      emb('2. råd', '1833 (19. marts)'),
+      emb('Klosterprovst', 's.å.-1847'),
+      emb('Landråd', '1835'),
+    ] as never,
+  });
+  expect(aux.officesBy['9'].map((o) => o.rolle)).toEqual(['Amtmand', 'Gehejmeråd', 'Kaptajn', '2. råd', 'Klosterprovst', 'Landråd']);
+});
+
 test('buildAux: personsidens godsperiode fjerner kun de ydre parenteser, som godssiden og web (periodeTekst)', () => {
   const ejer = (gods: number, periode_raw: string) =>
     ({ subjekt_type: 'person', subjekt_id: 9, objekt_type: 'estate', objekt_id: gods, rolle: 'ejer', periode_raw });
