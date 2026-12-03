@@ -1,5 +1,5 @@
 import { buildModel } from '../buildModel';
-import { computeRelationship, mrcaIdsForTest, multiplicitetForled, relationshipLabel, slaegtskabTilMig } from '../relationship';
+import { computeRelationship, erBeskrivelse, mrcaIdsForTest, multiplicitetForled, relationshipLabel, slaegtskabTilMig } from '../relationship';
 import type { Db } from '../types';
 
 const mk = (id: string, name: string) => ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false });
@@ -33,12 +33,13 @@ describe('relationshipLabel — danske etiketter', () => {
   test('søskende / onkel / fætter-grader', () => {
     expect(relationshipLabel(1, 1)).toBe('Søskende');
     expect(relationshipLabel(2, 1)).toBe('Onkel/tante & niece/nevø');
-    expect(relationshipLabel(2, 2)).toBe('1. grads fætter/kusine');
-    expect(relationshipLabel(3, 3)).toBe('2. grads fætter/kusine');
+    expect(relationshipLabel(2, 2)).toBe('Fætter/kusine');
+    expect(relationshipLabel(3, 3)).toBe('Halvfætter/-kusine'); // næstsøskendebørn (#444)
+    expect(relationshipLabel(4, 4)).toBe('Den førstes oldeforælder og den andens oldeforælder var søskende');
   });
-  test('forskudt fætterskab', () => {
-    expect(relationshipLabel(3, 2)).toBe('1. grads fætter/kusine · 1 gang forskudt');
-    expect(relationshipLabel(4, 2)).toBe('1. grads fætter/kusine · 2 gange forskudt');
+  test('»forskudt« er afløst af en beskrivelse gennem den fælles anes børn (#444)', () => {
+    expect(relationshipLabel(3, 2)).toBe('Den førstes bedsteforælder og den andens forælder var søskende');
+    expect(relationshipLabel(4, 2, { koenAneA: 'mand', koenAneB: 'kvinde' })).toBe('Den førstes oldefar og den andens mor var bror og søster');
   });
 });
 
@@ -46,7 +47,7 @@ describe('computeRelationship — over et konkret træ', () => {
   test('A og B = 1. grads fætter/kusine, fælles ane G', () => {
     const r = computeRelationship(model, 'A', 'B');
     expect(r.found).toBe(true);
-    expect(r.label).toBe('1. grads fætter/kusine');
+    expect(r.label).toBe('Fætter/kusine');
     expect(r.lcaId).toBe('G');
     expect(r.lcaName).toBe('G');
   });
@@ -103,7 +104,7 @@ describe('bilineal — slægtskab via mor-linjen', () => {
   test('C1 & C2 = 1. grads fætter/kusine via fælles morfar Mf', () => {
     const r = computeRelationship(m2, 'C1', 'C2');
     expect(r.found).toBe(true);
-    expect(r.label).toBe('1. grads fætter/kusine');
+    expect(r.label).toBe('Fætter/kusine');
     expect(r.lcaId).toBe('Mf');
   });
   test('stien går gennem mødrene: C1 → Mor_C1 → Mf → Mor_C2 → C2', () => {
@@ -228,7 +229,7 @@ describe('multi-linje — dobbelt fætterskab', () => {
     const r = computeRelationship(m5, 'A', 'B');
     expect(r.lines).toHaveLength(1);
     expect(r.lines[0].multiplicitet).toBe(2);
-    expect(r.label).toBe('Dobbelt 1. grads fætter/kusine');
+    expect(r.label).toBe('Dobbelt fætter/kusine');
   });
   test('begge anepar listes på den sammenslåede linje', () => {
     const r = computeRelationship(m5, 'A', 'B');
@@ -322,9 +323,9 @@ describe('konfidens på stien — svageste led', () => {
 // Kønsbestemte moderne etiketter (relationshipLabel med koen-opts).
 describe('kønsbestemte etiketter', () => {
   test('fætter/kusine efter køn', () => {
-    expect(relationshipLabel(2, 2, { koenA: 'mand', koenB: 'mand' })).toBe('1. grads fætre');
-    expect(relationshipLabel(2, 2, { koenA: 'kvinde', koenB: 'kvinde' })).toBe('1. grads kusiner');
-    expect(relationshipLabel(2, 2, { koenA: 'mand', koenB: 'kvinde' })).toBe('1. grads fætter & kusine');
+    expect(relationshipLabel(2, 2, { koenA: 'mand', koenB: 'mand' })).toBe('Fætre');
+    expect(relationshipLabel(2, 2, { koenA: 'kvinde', koenB: 'kvinde' })).toBe('Kusiner');
+    expect(relationshipLabel(2, 2, { koenA: 'mand', koenB: 'kvinde' })).toBe('Fætter & kusine');
   });
   test('onkel & niece efter køn (ældre = mindst afstand)', () => {
     expect(relationshipLabel(1, 2, { koenA: 'mand', koenB: 'kvinde' })).toBe('Onkel & niece');
@@ -335,7 +336,7 @@ describe('kønsbestemte etiketter', () => {
     expect(relationshipLabel(1, 0, { koenA: 'mand', koenB: 'kvinde' })).toBe('Mor & søn');
   });
   test('ukendt køn falder tilbage til neutrale strenge', () => {
-    expect(relationshipLabel(2, 2)).toBe('1. grads fætter/kusine');
+    expect(relationshipLabel(2, 2)).toBe('Fætter/kusine');
     expect(relationshipLabel(1, 2)).toBe('Onkel/tante & niece/nevø');
   });
 });
@@ -346,7 +347,9 @@ describe('relationshipLabel — dybe & kønnede direkte linjer', () => {
   test('olde/tipolde/efterkommer (neutral)', () => {
     expect(relationshipLabel(0, 3)).toBe('Oldeforælder & oldebarn');
     expect(relationshipLabel(4, 0)).toBe('Tipoldeforælder & tipoldebarn');
-    expect(relationshipLabel(0, 5)).toBe('Tip-tipoldeforælder & efterkommer');
+    expect(relationshipLabel(0, 5)).toBe('Tiptipoldeforælder & tiptipoldebarn');
+    expect(relationshipLabel(0, 6)).toBe('3×tipoldeforælder & 3×tipoldebarn');
+    expect(relationshipLabel(7, 0, { koenB: 'mand' })).toBe('4×tipoldefar & 4×tipoldebarn');
   });
   test('køn på anen (anen = afstand 0)', () => {
     expect(relationshipLabel(0, 1, { koenA: 'mand' })).toBe('Far & barn');
@@ -369,9 +372,9 @@ describe('relationshipLabel — grandonkel & halv-suffiks', () => {
     expect(relationshipLabel(3, 1, { koenA: 'kvinde', koenB: 'mand' })).toBe('Grandonkel & grandniece');
   });
   test('halv-suffiks på onkel og fætter', () => {
-    expect(relationshipLabel(1, 2, { half: true })).toBe('Onkel/tante & niece/nevø (halv)');
-    expect(relationshipLabel(2, 2, { half: true })).toBe('1. grads fætter/kusine (halv)');
-    expect(relationshipLabel(1, 3, { half: true })).toBe('Grandonkel/-tante & grandniece/-nevø (halv)');
+    expect(relationshipLabel(1, 2, { half: true })).toBe('Onkel/tante & niece/nevø · gennem halvsøskende');
+    expect(relationshipLabel(2, 2, { half: true })).toBe('Fætter/kusine · gennem halvsøskende');
+    expect(relationshipLabel(1, 3, { half: true })).toBe('Grandonkel/-tante & grandniece/-nevø · gennem halvsøskende');
   });
 });
 
@@ -408,10 +411,10 @@ describe('alternativSolidLinje — fjernere solid linje bekræfter', () => {
 
   test('nærmeste linje usikker, fjernere solid → alternativSolidLinje=true', () => {
     const r = computeRelationship(m7, 'A', 'B');
-    expect(r.lines[0].label).toBe('1. grads fætter/kusine');
+    expect(r.lines[0].label).toBe('Fætter/kusine');
     expect(r.lines[0].usikker).toBe(true);
     expect(r.alternativSolidLinje).toBe(true);
-    expect(r.lines.some((l) => !l.usikker && l.label === '2. grads fætter/kusine')).toBe(true);
+    expect(r.lines.some((l) => !l.usikker && l.label === 'Halvfætter/-kusine')).toBe(true);
   });
 });
 
@@ -462,13 +465,13 @@ describe('slaegtskabTilMig — ordet set fra mig', () => {
     expect(slaegtskabTilMig(2, 0, m)).toBe('din bedstefar');
     expect(slaegtskabTilMig(3, 0, k)).toBe('din oldemor');
     expect(slaegtskabTilMig(4, 0, m)).toBe('din tipoldefar');
-    expect(slaegtskabTilMig(6, 0, m)).toBe('din ane, 6 slægtled tilbage');
+    expect(slaegtskabTilMig(6, 0, m)).toBe('din 3×tipoldefar');
     expect(slaegtskabTilMig(0, 1, m)).toBe('din søn');
     expect(slaegtskabTilMig(0, 1)).toBe('dit barn');
     expect(slaegtskabTilMig(0, 2, k)).toBe('dit barnebarn');
     expect(slaegtskabTilMig(0, 3)).toBe('dit oldebarn');
     expect(slaegtskabTilMig(0, 4)).toBe('dit tipoldebarn');
-    expect(slaegtskabTilMig(0, 5)).toBe('din efterkommer, 5 slægtled frem');
+    expect(slaegtskabTilMig(0, 5)).toBe('dit tiptipoldebarn');
     expect(slaegtskabTilMig(1, 1, m)).toBe('din bror');
     expect(slaegtskabTilMig(1, 1, k)).toBe('din søster');
     expect(slaegtskabTilMig(1, 1)).toBe('din søskende');
@@ -480,24 +483,24 @@ describe('slaegtskabTilMig — ordet set fra mig', () => {
     expect(slaegtskabTilMig(1, 3)).toBe('din grandniece/-nevø');
     expect(slaegtskabTilMig(3, 1, k)).toBe('din grandtante');
     expect(slaegtskabTilMig(1, 3, m)).toBe('din grandnevø');
-    expect(slaegtskabTilMig(2, 1, { koen: 'mand', half: true })).toBe('din onkel (halv)');
-    expect(slaegtskabTilMig(2, 2, m)).toBe('din 1. grads fætter');
-    expect(slaegtskabTilMig(2, 2, k)).toBe('din 1. grads kusine');
-    expect(slaegtskabTilMig(2, 2)).toBe('din 1. grads fætter/kusine');
-    expect(slaegtskabTilMig(3, 2, m)).toBe('din 1. grads fætter · 1 gang forskudt');
-    expect(slaegtskabTilMig(4, 2, k)).toBe('din 1. grads kusine · 2 gange forskudt');
-    expect(slaegtskabTilMig(3, 3, { koen: 'mand', half: true })).toBe('din 2. grads fætter (halv)');
+    expect(slaegtskabTilMig(2, 1, { koen: 'mand', half: true })).toBe('din onkel · gennem halvsøskende');
+    expect(slaegtskabTilMig(2, 2, m)).toBe('din fætter');
+    expect(slaegtskabTilMig(2, 2, k)).toBe('din kusine');
+    expect(slaegtskabTilMig(2, 2)).toBe('din fætter/kusine');
+    expect(slaegtskabTilMig(3, 2, m)).toBe('din bedsteforælder og hans forælder var søskende');
+    expect(slaegtskabTilMig(4, 2, k)).toBe('din oldeforælder og hendes forælder var søskende');
+    expect(slaegtskabTilMig(3, 3, { koen: 'mand', half: true })).toBe('din halvfætter · gennem halvsøskende');
     expect(slaegtskabTilMig(0, 0)).toBe('');
   });
 
   test('holder retning, store forskydninger og neutrale halvformer', () => {
-    expect(slaegtskabTilMig(4, 1, m)).toBe('din grandonkel'); // forskydning 3 → stadig grand- (valg 8)
-    expect(slaegtskabTilMig(1, 4)).toBe('din grandniece/-nevø');
-    expect(slaegtskabTilMig(5, 2, k)).toBe('din 1. grads kusine · 3 gange forskudt');
-    expect(slaegtskabTilMig(2, 5, m)).toBe('din 1. grads fætter · 3 gange forskudt');
+    expect(slaegtskabTilMig(4, 1, m)).toBe('bror til din oldeforælder'); // grand- kun til forskydning 2 (#444, 3/12)
+    expect(slaegtskabTilMig(1, 4)).toBe('oldebarn af din søskende');
+    expect(slaegtskabTilMig(5, 2, k)).toBe('din tipoldeforælder og hendes forælder var søskende');
+    expect(slaegtskabTilMig(2, 5, m)).toBe('din forælder og hans tipoldeforælder var søskende');
     expect(slaegtskabTilMig(1, 1, { half: true })).toBe('din halvsøskende');
-    expect(slaegtskabTilMig(2, 2, { half: true })).toBe('din 1. grads fætter/kusine (halv)');
-    expect(slaegtskabTilMig(1, 2, { half: true })).toBe('din niece/nevø (halv)');
+    expect(slaegtskabTilMig(2, 2, { half: true })).toBe('din fætter/kusine · gennem halvsøskende');
+    expect(slaegtskabTilMig(1, 2, { half: true })).toBe('din niece/nevø · gennem halvsøskende');
   });
 
   test('er ikke-tom og har samme grad som relationshipLabel (krydstest)', () => {
@@ -508,9 +511,9 @@ describe('slaegtskabTilMig — ordet set fra mig', () => {
         const mig = slaegtskabTilMig(d1, d2);
         expect(par).not.toBe('');
         expect(mig).not.toBe('');
-        if (Math.min(d1, d2) >= 2) {
-          expect(mig.match(/(\d+)\. grads/)?.[1]).toBe(par.match(/(\d+)\. grads/)?.[1]);
-        }
+        // Begge er en beskrivelse, eller ingen af dem er (samme konvention, #444).
+        expect(/ var | til | af /.test(mig)).toBe(erBeskrivelse(d1, d2));
+        expect(/ var | til /.test(par)).toBe(erBeskrivelse(d1, d2));
       }
     }
   });
@@ -545,7 +548,7 @@ describe('computeRelationship — anepar i ulige afstand (review 37 M12)', () =>
     const r = computeRelationship(m, 'A', 'B');
     expect(r.found).toBe(true);
     expect(r.lines[0]).toMatchObject({ lcaId: 'W', d1: 2, d2: 2, half: true });
-    expect(r.label).toBe('1. grads fætter/kusine (halv)');
+    expect(r.label).toBe('Fætter/kusine · gennem halvsøskende');
     expect(r.lines.map((l) => [l.lcaId, l.d1, l.d2])).toContainEqual(['G', 2, 3]);
   });
 
@@ -615,5 +618,26 @@ describe('MRCA i én gennemgang = den gamle kvadratiske metode (review 37 M12)',
         }
       }
     }
+  });
+});
+
+describe('ordkonventionen 3/12 (#444): korte ord så langt de er almindelige, derefter en beskrivelse', () => {
+  test('søster til en fjern ane er ikke »grandtante«', () => {
+    // Søster til min tiptiptiptipoldefar (7 led op): mig → hendes forælder = 8 led, hun → forælder = 1.
+    expect(slaegtskabTilMig(8, 1, { koen: 'kvinde', koenMinAne: 'mand' })).toBe('søster til din 4×tipoldefar');
+    expect(slaegtskabTilMig(3, 1, { koen: 'kvinde' })).toBe('din grandtante');
+    expect(slaegtskabTilMig(1, 5, { koen: 'mand', koenFokusAne: 'kvinde' })).toBe('tipoldebarn af din søster');
+    expect(slaegtskabTilMig(4, 1, { koen: 'mand', half: true, koenMinAne: 'kvinde' })).toBe('halvbror til din oldemor');
+    expect(relationshipLabel(1, 4, { koenA: 'kvinde', koenAneB: 'mand' })).toBe('Søster til den andens oldefar');
+    expect(relationshipLabel(5, 1, { koenB: 'mand', koenAneA: 'kvinde' })).toBe('Bror til den førstes tipoldemor');
+  });
+  test('fjerne fætre beskrives gennem den fælles anes børn', () => {
+    expect(slaegtskabTilMig(3, 4, { koen: 'kvinde', koenMinAne: 'mand', koenFokusAne: 'kvinde' })).toBe('din bedstefar og hendes oldemor var bror og søster');
+    expect(slaegtskabTilMig(4, 4, { koen: 'mand', koenMinAne: 'mand', koenFokusAne: 'mand' })).toBe('din oldefar og hans oldefar var brødre');
+    expect(slaegtskabTilMig(3, 3, { koen: 'kvinde' })).toBe('din halvkusine');
+    expect(slaegtskabTilMig(4, 3, { koenMinAne: 'kvinde', koenFokusAne: 'kvinde', half: true })).toBe('din oldemor og vedkommendes bedstemor var halvsøstre');
+  });
+  test('erBeskrivelse', () => {
+    expect([[1, 3], [1, 4], [2, 2], [3, 3], [3, 2], [4, 4], [0, 9]].map(([a, b]) => erBeskrivelse(a, b))).toEqual([false, true, false, false, true, true, false]);
   });
 });
