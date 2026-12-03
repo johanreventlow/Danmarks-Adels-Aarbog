@@ -139,6 +139,19 @@ def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple
 
 
 
+def _genbrugsmaal_faar_godsets_type(nye: list[dict]):
+    """Spec B.4 (som match.py): et sted, der stadig er genbrugsmål for en godshandling, får godshandlingens type
+    (gods/region) — også efter et omtrentligt valg eller »ingen«, hvor stedet ellers ville få en type ud fra navnet eller
+    ingen. Uden dette kunne et fælles valg på et genbrugspar aldrig blive enigt om type (slutreview, re-review)."""
+    sted = {r["id"]: r for r in nye if r["art"] == "sted"}
+    for r in nye:
+        if r["art"] != "gods":
+            continue
+        g = (r.get("godshandling") or {}).get("genbrug_place_id")
+        if g is not None and g in sted:
+            sted[g]["type"] = r["type"]
+
+
 def _afvis_koblede_uenigheder(nye: list[dict]):
     """Slutreview M2: afviser straks (mens arket stadig er åbent) de to uenigheder, som runbook.py ellers først afviser i
     Task 7: (1) et genbrugt sted og dets gods uenige om niveau/QID/koordinat/sikkerhed/type (fx et arkvalg på kun det
@@ -163,7 +176,8 @@ def _afvis_koblede_uenigheder(nye: list[dict]):
         for f in ("niveau", "qid", "lat", "lon", "sikkerhed", "type"):
             if linje.get(f) != rep.get(f):
                 _fejl(f"sted {g} er genbrugt af godserne {list(noegle)}, men stedets egen linje er uenig med godslinjen "
-                      f"om {f} — vælg det samme på begge kort (stedet og godset), eller spring begge over")
+                      f"om {f} — vælg samme kandidat og samme præcision (eller »ingen af dem«) på begge kort "
+                      "(stedet og godset), eller spring begge over")
 
 
 def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
@@ -307,6 +321,7 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
         else:
             r["type"] = c["type"]
     _split_grupper(nye, ændrede, grupper)
+    _genbrugsmaal_faar_godsets_type(nye)
     _afvis_koblede_uenigheder(nye)
     tekst = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in nye)
     sha = hashlib.sha256(tekst.encode("utf-8")).hexdigest()

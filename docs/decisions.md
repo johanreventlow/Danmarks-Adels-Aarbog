@@ -158,8 +158,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   rækken, så kolonner lagt til efter en finalisering ville ugyldiggøre dens fortrydelse. Linjen står også i
   `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` §6.5.
 - **Forklaring af hule punkter (PE 3/12):** projektejeren valgte (c) en fast tekstlinje »Hult punkt = omtrentlig
-  placering« ved kortet (web og mobil; vises kun med mindst ét omtrentligt punkt og ikke i minikortet) i stedet for
-  spec F's klikboks. Et tryk, der viser forklaringen før navigation (b), kan komme senere. Kildelinjen »Koordinater:
+  placering« ved kortet (web og mobil; vises kun med mindst ét omtrentligt punkt) i stedet for spec F's klikboks. At
+  linjen ikke vises i minikortene, er en implementeringsbeslutning, ikke projektejerens; på mobil er minikortet den
+  eneste kortvisning på godssiden og i »Livsrejse«, så touch-læsere dér ser kun det hule punkt. Et tryk, der viser forklaringen før navigation (b), kan komme senere. Kildelinjen »Koordinater:
   Wikidata« er uændret.
 - **Prod-rækkefølge (slutreview M4):** DDL → data → merge af PR'en. Datablokken kræver kun DDL'en, og ellers ser læserne
   hule godspunkter og en kildelinje uden data. Merge før DDL lægger godslisten ned.

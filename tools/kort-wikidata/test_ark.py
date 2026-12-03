@@ -842,7 +842,32 @@ def _genbrugspar(sted_typ="gods"):
     g["godshandling"] = {"estate_ids": [802], "genbrug_place_id": 801, "parent_id": None}
     for r in (s, g):
         r["kandidater"][0]["type"] = sted_typ
+        r["type"] = "gods"  # som match.py: genbrugsmålet og godset står begge som gods (spec B.4)
     return s, g, s["kandidater"][0]["qid"]
+
+
+def test_flet_godtager_omtrentligt_faelles_valg_paa_genbrugspar(tmp_path):
+    s, g, q = _genbrugspar()
+    g["kandidater"][0] = dict(s["kandidater"][0])
+    v = {"valg": "kandidat", "qid": q, "praecision": "omtrentlig"}
+    ud = _flet_raekker(tmp_path, [s, g], {"gods:802": v, "sted:801": v})
+    assert ud["sted:801"]["type"] == ud["gods:802"]["type"] == "gods"
+    assert ud["sted:801"]["niveau"] == ud["gods:802"]["niveau"] == 2
+
+
+def test_flet_godtager_ingen_paa_begge_kort_af_genbrugspar(tmp_path):
+    s, g, _ = _genbrugspar()
+    ud = _flet_raekker(tmp_path, [s, g], {"gods:802": {"valg": "ingen"}, "sted:801": {"valg": "ingen"}})
+    assert ud["sted:801"]["niveau"] == ud["gods:802"]["niveau"] == 4
+    assert ud["sted:801"]["type"] == ud["gods:802"]["type"] == "gods"
+
+
+def test_flet_godtager_praecist_faelles_valg_af_ikke_gods_kandidat(tmp_path):
+    s, g, q = _genbrugspar(sted_typ="by")
+    g["kandidater"][0] = dict(s["kandidater"][0])
+    v = {"valg": "kandidat", "qid": q, "praecision": "praecis"}
+    ud = _flet_raekker(tmp_path, [s, g], {"gods:802": v, "sted:801": v})
+    assert ud["sted:801"]["type"] == ud["gods:802"]["type"] == "gods"
 
 
 def test_flet_afviser_arkvalg_paa_kun_det_ene_af_genbrugt_sted_og_gods(tmp_path):
