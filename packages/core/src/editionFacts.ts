@@ -359,6 +359,7 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
     if (k.egne.length !== 1 || o.personId === k.egne[0]) return [o];
     const so = slaegtsord(o.udgave!);
     if (fs.some((e) => e.personId === k.egne[0] && e.udgave === o.udgave && daekker(e, o, so))) return [];
+    // MIDLERTIDIG (#603: fjernes, når genimporten følger henvisninger; ligesom #545-grenen ovenfor og kaldenavnsformer).
     // #541 rest (projektejeren 3/12): et udækket NAVN fra en omtale uden koordinat i udgaven (ægtefælleomtale, 1939's
     // oversigter) står som dæmpet note under egen posts navn — samme mekanisme som de markerede poster: intet tabes,
     // men omtalens navnevariant er ikke et ligeværdigt andet navn. Den tæller stadig i andre udgavers sammenligning

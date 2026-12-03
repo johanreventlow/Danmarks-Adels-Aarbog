@@ -2,6 +2,27 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: enkeltposter rettes i data; en visningsregel, der kompenserer for et dataproblem, er midlertidig (2026-12-03)
+
+> Projektejeren 3/12, efter #541's fjerde visningslag (#598): »behold 598, lav oprydnings-issue og skriv
+> tommelfingerreglen«. Oprydningen er #603.
+
+- **Hvorfor:** #545, #563, #591 og #598 løste i visningen (`packages/core/src/editionFacts.ts`) et problem, der opstod i
+  importen: en omtale blev oprettet som en ny person i stedet for at følge bogens henvisning. Hvert lag var generelt og
+  målt, men tilsammen gør de visningskoden sværere at ændre og øger risikoen for et falsk ✓.
+- **Tommelfingerregel:**
+  1. **En enkeltpost rettes i data** gennem evidenskæden: OCR-rettelse, »Ret«, markering (`red_marker_post`),
+     record_persona-ceremoni eller et ark. Eksempler: »Dillev« → »Ditlev« (§80), Claus 935's tekst (§81).
+  2. **En visningsregel kun for en skrivemåde, bogen bruger generelt** (fx kaldenavn i parentes, »til <gods>«), aldrig
+     for at ramme bestemte poster. **Aldrig person-, post- eller fakta-id'er i app-koden.**
+  3. **En regel, der kompenserer for et dataproblem, er midlertidig.** Den mærkes `MIDLERTIDIG (#NNN)` i koden og peger
+     på det issue, der fjerner den, når dataene er rettet ved kilden. Den skal måles mod prod (hele visningen
+     sammenlignet før og efter), før den merges.
+  4. **Hellere data-markering end udledning:** kan en afgørelse gemmes som data med kilde (som #563's
+     `henviser_til`/`fejlpost_af`), foretrækkes det frem for en regel, der gætter ud fra rækkernes form.
+- **Konsekvens:** #598 beholdes som midlertidig og fjernes sammen med de udledte dele af #545, #563 og #591 i #603,
+  når genimporten (7b, #424) skriver omtaler som henvisninger.
+
 ## BESLUTTET: 1939-importfejl i #587 rettes med redaktionens skriveveje, uden at miste bogens udsagn (runde 1, 2026-12-02)
 
 > Projektejeren 2/12: »ja, start runde 1«. Kontrolleret afbrydelse af 7b (roadmap, B13): grund = 1939-data, som
