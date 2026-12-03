@@ -13,18 +13,24 @@
 --                to UPDATE'er, men rækken er uændret;
 --              derefter red_finalize_import_batch. Nøglerne gemmes som aendret_identitet, aendret_slettet og
 --              aendret_uden_diff (pk-tekst som på listen).
+--   roert      (PR 1's fix-bølge, A3; testkonstruktion) koen på fixturens linkperson (en eksisterende række, importen
+--              ikke har oprettet) ændres og sættes tilbage, og de to UPDATE'er føres som opdigtede listerækker (klasse
+--              projektion, egen false, kolonnen koen, element test-roert-fremmed) i importens seneste batch: listen
+--              rører rækken, men den er uændret. En rigtig batch kan ikke gøre det (finalize afviser en UPDATE af en
+--              fremmed række: IMPORT_KONTROL_FREMMED_RAEKKE), så uberoert.sql's regel prøves med opdigtede rækker som
+--              uberoert_genindsat_foer_foer.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_FAILED: angiv -v trin=autoriser|batch'
+  \echo 'TEST_FAILED: angiv -v trin=autoriser|batch|roert'
   SELECT 1/0 AS trin_mangler;
 \endif
 \ir syntetisk-hjaelpere.sql
 BEGIN;
 SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
 SELECT count(set_config(navn,vaerdi,true)) AS n_indstillinger FROM import_kontrol_test.indstilling WHERE navn LIKE 'l0s.%' \gset
-SELECT :'trin'='autoriser' AS t_autoriser, :'trin'='batch' AS t_batch \gset
+SELECT :'trin'='autoriser' AS t_autoriser, :'trin'='batch' AS t_batch, :'trin'='roert' AS t_roert \gset
 \if :t_autoriser
 DO $t$
 DECLARE v_auth uuid;
@@ -73,6 +79,24 @@ BEGIN
     ('aendret_identitet',jsonb_build_object('source_persona_id',v_persona)::text),
     ('aendret_slettet',v_tm::text),
     ('aendret_uden_diff',v_p::text);
+END $t$;
+\elif :t_roert
+DO $t$
+DECLARE v_import uuid:=current_setting('l0s.import')::uuid; v_b uuid; v_link bigint:=current_setting('l0s.link')::bigint;
+  v_koen text; v_n integer;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  SELECT batch_id INTO v_b FROM private.creation_import_write WHERE import_id=v_import ORDER BY id DESC LIMIT 1;
+  SELECT koen INTO v_koen FROM public.person WHERE id=v_link;
+  UPDATE public.person SET koen=CASE WHEN koen IS NOT DISTINCT FROM 'ukendt' THEN 'mand' ELSE 'ukendt' END WHERE id=v_link;
+  UPDATE public.person SET koen=v_koen WHERE id=v_link;
+  FOR v_n IN 1..2 LOOP
+    INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner,after_sha256)
+    SELECT v_import,v_b,'test-roert-fremmed',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id=v_b),
+           'person',jsonb_build_object('id',v_link),'UPDATE','projektion',false,ARRAY['koen'],
+           private.creation_import_after_sha('person',jsonb_build_object('id',v_link));
+  END LOOP;
+  INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('roert_person',jsonb_build_object('id',v_link)::text);
 END $t$;
 \else
   \echo 'TEST_FAILED: ukendt trin' :trin
