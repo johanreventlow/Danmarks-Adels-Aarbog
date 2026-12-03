@@ -781,11 +781,11 @@ jobs:
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
       - name: Opgradering fra prods skema (kort spor 2 · koordinat-proveniens og godssted, fortryd af ældre sæt uden force)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # c482e3c2 = main efter #580 (kort spor 3, i prod 2/12 §78) — prods SQL før kort-spor2-koordinater.
-        # Kort spor 3's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        # 61719a09 = sidste DB-commit i main efter #619 (oversigt-sti-422, i prod 3/12 §84) — prods SQL før
+        # kort-spor2-koordinater. #422's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
         # Testen fortryder to sæt skrevet før blokken (red_saet_estate, red_sammenlaeg_estate) efter opret_godssted,
         # prøver driftvagten (KORT_SPOR2_DRIFT), forudsætnings-SQL'en og DDL-fortryd-runbooken (KORT_SPOR2_DATA_FINDES).
-        run: bash tests/sql/test-kort-spor2-upgrade.sh ci_kortsp2_upgrade c482e3c2
+        run: bash tests/sql/test-kort-spor2-upgrade.sh ci_kortsp2_upgrade 61719a09
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

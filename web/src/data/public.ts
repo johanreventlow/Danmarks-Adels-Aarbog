@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -326,6 +326,38 @@ async function fetchRedaktionKladder(numIds: number[]): Promise<BioSourceVersion
   }
 }
 
+// »Kilde i Aarbogen« for en person uden bogens nummer, hentet for sig (#607 pkt 3c: personsidens cache henter detaljen,
+// før modellen afgør, om kilderne behøves, og lægger dem til bagefter). Samme opslag som fetchPersonDetail(…, true).
+export function hentPersonKilder(memberIds: string[]): Promise<SourceRef[]> {
+  return fetchProveniens(memberIds.map(Number).filter((n) => !Number.isNaN(n)));
+}
+
+// Narrativ-kontraktens version (#607 pkt 3b): én gang pr. side-indlæsning, ikke én ekstra rundtur før hver persons
+// biografi. Versionen skifter kun ved en deploy af databasen, og så indlæses siden alligevel igen ved næste besøg.
+// Kun et gyldigt svar gemmes; en fejl prøves igen ved næste person.
+let kontraktVersion: Promise<number> | null = null;
+function hentKontraktVersion(rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>): Promise<number> {
+  if (!kontraktVersion) {
+    const loefte = (async () => {
+      let svar: { data: unknown; error: unknown };
+      try {
+        svar = await rpc('narrative_record_contract_version', {});
+      } catch {
+        throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+      }
+      if (svar.error || typeof svar.data !== 'number' || !Number.isInteger(svar.data)) {
+        throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+      }
+      return svar.data;
+    })();
+    kontraktVersion = loefte;
+    loefte.catch(() => { if (kontraktVersion === loefte) kontraktVersion = null; });
+  }
+  return kontraktVersion;
+}
+// Kun til tests: hver test styrer selv kontraktens svar.
+export function nulstilKontraktVersion(): void { kontraktVersion = null; }
+
 // memberIds: for en samme_som-foldet person, alle medlems-id'er i gruppen — narrativ + relationer
 // unioneres over dem (spec §8). Uden memberIds (ikke-foldet) = kun personens eget id.
 // hentKilder: kun sandt når personen mangler bog-nummer, så de ~1129 hovedposter ikke betaler for
@@ -343,16 +375,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     if (!hasRpc) {
       throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
     }
-    let versionResult: { data: unknown; error: unknown };
-    try {
-      versionResult = await rpcClient.rpc!('narrative_record_contract_version', {});
-    } catch {
-      throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
-    }
-    if (versionResult.error || typeof versionResult.data !== 'number' || !Number.isInteger(versionResult.data)) {
-      throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
-    }
-    const contractVersion = versionResult.data;
+    const contractVersion = await hentKontraktVersion(rpcClient.rpc!.bind(rpcClient));
     const usesV2 = contractVersion >= 2;
     const [narr, rels, media, rpcVersions, factRows, kladder] = await Promise.all([
       // V1 keeps its existing fallback query.  At contract v2 this query is
@@ -363,7 +386,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
           .eq('subjekt_type', 'person').in('subjekt_id', numIds)
           .eq('privat', false).order('id', { ascending: true }),
       getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
-        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate'])),
+        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id')),
       // Portræt/materiale: union over foldede medlems-id'er (afbildet person→media). RLS-gatet.
       fetchPersonMedia(numIds),
       // The contract version, not an RPC error, selects the reader.  A v2
@@ -434,14 +457,22 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       factRows ? fetchFritekstKilde(factRows) : Promise.resolve({} as Record<string, string[]>),
     ]);
     // Dedup ved union over foldede medlemmer: samme embede/gods fra to medlems-poster → én.
+    // Kronologisk (#444): med to medlemsposter (1939 og 2018-20) kom rækkerne i blandet orden, så kammerherre 1774 stod
+    // før kammerjunker 1766. Sorteringsåret er periodens startår; »s.å. …« og tom periode arver fra embedet lige før i
+    // samme post (rels er i id-orden = bogens orden). Ukendt år til sidst; sorteringen er stabil. Samme regel som mobilen.
+    const UDEN_AAR = 99999;
+    const embedeAar = embedeAarTaeller();
     const offices = dedupBy(
       rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
-        label: embedeEtiket(embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`,
-        period: r.periode_raw ?? '',
-        rolle: r.rolle ?? null,
+        aar: embedeAar(String(r.subjekt_id), r.periode_raw),
+        office: {
+          label: embedeEtiket(embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`,
+          period: r.periode_raw ?? '',
+          rolle: r.rolle ?? null,
+        },
       })),
-      (o) => `${o.label}|${o.period}`,
-    );
+      (x) => `${x.office.label}|${x.office.period}`,
+    ).sort((a, b) => (a.aar ?? UDEN_AAR) - (b.aar ?? UDEN_AAR)).map((x) => x.office);
     const estates = dedupBy(
       // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
       // samme person + gods + periode er én række, men to perioder på samme gods bevares begge.

@@ -45,3 +45,24 @@ describe('linjeNavnFor (core)', () => {
     expect(linjeNavnFor(lm, 'T')).toBeNull();
   });
 });
+
+describe('trinLed: forbindelsen mellem to trin i ord (#444 §2)', () => {
+  // Fælles ane G (mand) med sønnen F og datteren T; F har datteren A, T har barnet B (ukendt køn), B har sønnen C.
+  const tm = buildModel({
+    persons: [P('G', 'mand'), P('F', 'mand'), P('T', 'kvinde'), P('A', 'kvinde'), P('B'), P('C', 'mand')],
+    unions: [],
+    parentChild: [
+      { child: 'F', parent: 'G', union: 'u1' }, { child: 'T', parent: 'G', union: 'u1' },
+      { child: 'A', parent: 'F', union: 'u2' }, { child: 'B', parent: 'T', union: 'u3' }, { child: 'C', parent: 'B', union: 'u4' },
+    ],
+  });
+  it('op mod den fælles ane: far/mor til forrige; ned: søn/datter af forrige; ukendt køn: forælder/barn', async () => {
+    const { computeRelationship } = await import('../relationship');
+    const { vejTrin } = await import('../slaegtskab');
+    const t = vejTrin(computeRelationship(tm, 'A', 'C').lines[0]);
+    expect(t.map((x) => x.id)).toEqual(['A', 'F', 'G', 'T', 'B', 'C']);
+    expect(t.map((x) => x.led)).toEqual([null, 'far til A', 'far til F', 'datter af G', 'barn af T', 'søn af B']);
+    const op = vejTrin(computeRelationship(tm, 'C', 'G').lines[0]);
+    expect(op.map((x) => x.led)).toEqual([null, 'forælder til C', 'mor til B', 'far til T']);
+  });
+});

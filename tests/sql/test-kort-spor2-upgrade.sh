@@ -5,8 +5,8 @@
 # CHECK'er; trg_place_domaene og trg_estate_godssted; indekset estate_godssted_id_idx; kernen private.saet_stedkoordinat og
 # private.opret_godssted; inventaret private.place_henvisninger/place_henvisning_par). Prods deploy-form: blokken alene i
 # ÉN psql-transaktion (-1).
-# Brug: test-kort-spor2-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_kortsp2_upgrade c482e3c2)
-# Base = prods SQL før blokken: c482e3c2 (main efter #580, kort spor 3; prod efter §78).
+# Brug: test-kort-spor2-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_kortsp2_upgrade 61719a09)
+# Base = prods SQL før blokken: 61719a09 (sidste DB-commit i main efter #619, oversigt-sti-422; prod efter §84).
 # 0) Deploy-området skæres som prod-runneren: blokken skal stå sidst; den må kun rumme de forventede sætninger i den
 #    forventede rækkefølge (sætningsvagten prøves selv med ekstra sætninger), og dens seks funktioner er schema.sql's, ordret.
 # 1) Frisk reference (bootstrap + schema.sql + db-rls.sql): hele kataloget; verify-enheden kort-spor2-koordinater grøn.

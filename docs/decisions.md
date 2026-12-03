@@ -2,6 +2,134 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: hastighedsarbejdet i POC'en stopper; forside-filen hentes færdig i baggrunden; plan før produktion i #622 (#607, #422, 2026-12-03)
+
+> Projektejeren 3/12: »vi stopper her med POC« (efter #608, #613, #615, #618 og #619). Spørgsmålet om produktion
+> er samlet i #622.
+
+- **Forside-filen (afløser »Tilbagefald« og »Rutine før fremvisning« i afgørelsen 2026-11-24 nedenfor):** browseren
+  lader hentningen af `/api/forside-data` køre færdig i baggrunden, selv om forsiden går videre efter 2 s, og bruger
+  filen, hvis den kommer, før browserens egen hentning er færdig (#608). *Hvorfor:* et afbrudt kald fylder ikke Vercels
+  CDN-cache (målt 3/12), så filen blev aldrig gemt efter en deploy. Hentningen starter i `main.tsx` på forsiden og
+  slægtens side, ikke på andre sider. *Fravalgt:* opvarmning fra GitHub Actions — Vercel gemmer pr. region, og danske
+  besøgende rammer `arn1`, mens Actions kører i USA. *Kendt rest:* den første besøgende efter en deploy bygger stadig
+  filen (~7 s), og samtidige besøg bygger hver deres (Vercel samler dem ikke); et job, der bygger filen, er #622 pkt 3.
+- **Forside-filtret (#613):** biografier og livsdatoer hentes kun for personer, der kan opfylde forsidekravet (navn,
+  voksen, død for mindst 25 år siden — med et års margen); hele samme_som-gruppen tages med, hvis ét medlem består, og
+  kan grupperne ikke hentes, tages alle med. Browseren og serveren bruger samme datoregel og samme krav (delt kode, ikke
+  en kopi i SQL).
+- **Personsidens cache (#615, #618):** detaljer huskes i 5 minutter pr. sideindlæsning (højst 30 personer), og
+  kontraktversionen hentes én gang pr. sideindlæsning. Cachen og forhåndshentningen venter, til sessionen er slået op,
+  og glemmes ved brugerskift — ellers kunne en redaktørs svar blive vist for en gæst. For en redaktør fornyes en gemt
+  detalje over 10 s gammel i baggrunden (en rettelse i en anden fane ses). Biografier hentes i bidder à 100 med 2
+  samtidige kald (målt bedst efter #422 vej 1).
+- **Hvorfor stoppe:** personsiden er ~1,5 s for en gæst; tre kæder (koordinat-kaldet, relationer → konklusioner,
+  familiemedlemmer side for side) slutter inden for ~0,2 s af hinanden, så ingen enkelt rettelse giver mere end
+  ~0,1 s. Næste skridt er en ombygning (hver side henter kun sine egne data), og den hører til produktion, ikke POC'en.
+
+## BESLUTTET: børn, som importen parkerede hos faderen alene, flyttes til det ægteskab, bogen nævner (#609, 2026-12-03)
+
+> Projektejeren 3/12: børnerækkefølgen flyttes til #604; de tømte familier (kun faderen) bliver stående.
+> Kontrolleret afbrydelse af 7b (roadmap, B13): grund = 1939-data, som læserne ser forkert (børn uden mor, selv om
+> bogen nævner hende); slut = kørslen i prod; retur = 7b L1a.
+
+- **Årsag:** `load_daa.R` (frosset) parkerer bevidst børn på en union med kun forælderen, når forælderen har to
+  eller flere ægteskaber, og barnets `aegteskab_kontekst` ikke kunne matches (review 11: ingen tavse fejl-links).
+  Det ramte 4 familier i 1939 (732-735). De 8 andre familier med én part og børn (alle kilde 1) er ikke
+  parkeringer: forælderen har ingen andre ægteskaber, så den anden forælder er blot ukendt.
+- **Flyttes (bogen siger ægteskabet, PDF-side 594-595):** 1441 Henrik og 1442 Ove Tagesen → 673 (Elsif
+  Kerkendorp), 1443 Knud Joachimsen → 676 (Alhed Moltke), 1444 Ingeborg → 677 (Cathrine Frille), 1453 Anders
+  Jakobsen og 1454 Agathe → 686 (Anne Flemming). **Bliver:** Ove Tagesens børn (734): bogen nævner ikke ægteskabet.
+- **Vejen:** `red_tilfoej_foraeldre_paastand` (kilde 3, side, bogens ordlyd) → konflikt med importens påstand;
+  `red_vaelg_foraeldre` vælger den nye og flytter barnet (`red_flyt_barn`); `red_set_familie_konfidens(…, NULL)`
+  nulstiller den »omstridt«, som `red_flyt_barn` tager med fra den gamle række, så barnet står som søskendene.
+  Importens påstand bevares som ikke-valgt (invariant 1); slottet står derfor i redaktionens »Forældre-konflikter«
+  som afklaret, som 73 andre.
+- **De tømte familier 732, 733 og 735** bliver stående med kun faderen. Læseren viser dem ikke (en union uden anden
+  part og uden børn giver hverken ægtefælle eller børnegruppe), importens påstande peger på dem, og der findes ingen
+  skrivevej, der sletter en familie.
+- **Børnerækkefølgen er ikke med (→ #604):** læseren bruger legacy-koordinater for hele kilde 3 (565 af 565 rækker),
+  fordi kildegaten i `public_person_source_coordinates` falder, når to placements deler (entry, slægtled, kuld, nr.).
+  Det gør præcis ét par: 934 Henrik og 935 Claus (Stamme-holstenske, 3. slægtled, uden nummer). Døtrene fra #536 har
+  bogens placering (fx Kirsten VI 4), men den bruges ikke. At rette parret skifter hele 1939 til placement på én gang.
+- **Kørslen:** `docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`, ét ændringssæt pr. barn (summary
+  »609: …«), fortrydes med `red_fortryd_change_set`. Wrapper `tools/609-boern-rette-aegteskab/609.zsh`. I prod som
+  §85.
+
+## BESLUTTET: slægtskabsord — korte ord så langt de er almindelige, derefter en beskrivelse gennem den fælles ane (#444, 2026-12-03)
+
+> Projektejeren 3/12: søskende til en fjern ane stod som »grandtante«, og »1. grads fætter · 6 gange forskudt« var
+> svært at forstå. Svar på de fire spørgsmål: 1) efter tiptipoldefar kommer 3×tipoldefar, 4×tipoldefar …;
+> grandonkel er fint; 2) halvfætter; 3) beskrivelse gennem fælles ane; 4) »forskudt« udgår.
+
+- **Direkte linje:** far, bedstefar, oldefar, tipoldefar, tiptipoldefar, derefter 3×tipoldefar, 4×tipoldefar …
+  (og tilsvarende barnebarn … tiptipoldebarn, 3×tipoldebarn). Gælder både »Er vi i familie?« og personsiden.
+- **Søskende til en ane / søskendes efterkommere:** onkel/tante og grandonkel/grandtante (nevø/niece,
+  grandnevø/grandniece). Længere ude: »søster til din 4×tipoldefar«, »oldebarn af din bror«.
+- **Fætre:** fætter/kusine; næstsøskendebørn hedder halvfætter/halvkusine. Længere ude og ved forskydning beskrives
+  slægtskabet gennem den fælles anes to børn: »din bedstefar og hendes oldemor var bror og søster«. »N. grads« og
+  »forskudt« bruges ikke.
+- **Halv:** kun på søskende (halvbror, halvsøster, også i beskrivelserne). På onkel/fætter-ord står »· gennem
+  halvsøskende«, fordi »halvfætter« på dansk betyder næstsøskendebarn.
+- **Ét sted:** reglerne bor i `packages/core/src/relationship.ts` (`relationshipLabel` til parret,
+  `slaegtskabTilMig` til personsiden), så web og mobil siger det samme. I parret er A »den første« og B »den anden«,
+  som i »Er vi i familie?«. Sammenlægning af veje i samme afstand grupperer beskrivelser på afstanden, ikke ordlyden
+  (anernes køn indgår i ordlyden), og skriver »Dobbelt slægtskab: …« foran.
+
+## BESLUTTET: 1939-døtre uden barn-kobling får en kildebundet forældre-påstand (#536, 2026-12-03)
+
+> Projektejeren 3/12: »kun 6 sikre«, Hedevig Maria med, Holck i samme kørsel; flytningerne i #609. Kontrolleret
+> afbrydelse af 7b (roadmap, B13): grund = 1939-data, som læserne ser forkert (gifte døtre uden forældre);
+> slut = kørslen i prod; retur = 7b L1a.
+
+- **Vejen:** `red_tilfoej_foraeldre_paastand` (kilde 3, PDF-siden hvor bogens linje står, bogens ordlyd som citat)
+  og derefter `red_vaelg_foraeldre`. Ikke `red_tilfoej_barn` alene: den skriver en forældre-påstand »(kilde mangler)«,
+  mens søskendene har kildebundne påstande (kilde 3, primær). Der er ingen åbne `relation.child`-fortolkninger for
+  personerne (de 4 `proposed` i kilde 3 er andre poster), så fortolkningskæden har intet at fremme.
+- **De seks:** 1797 Anna → 672, 1798 Kirsten og 1799 Margrethe → 682, 1801 Magdalene → 692, 1800 Mette → 687
+  (2. ægteskab) og 947 Hedevig Maria → 385. De fynske døtre har allerede placement og linjemedlemskab som søstrene;
+  kun familiekoblingen manglede. 947 står i bogens afsnit »kan ikke anvises Plads« og får forældre, men ingen linje.
+- **OCR:** 1828 »Henrik Hoick« → »Henrik Holck« med `red_ret_ocr_paastand` (personen har intet importanker, så
+  `red_ret_ocr_felt` kan ikke bruges).
+- **Ingen handling (data svarer til bogen):** 950 Anna Sophie (faderen »Wolf R. † 1735« er ingen person i bogen),
+  951 Engelke (ingen forældre nævnt; kun navnespørgsmålet står åbent), 1549 Anna Catharine Reventlow (bogen skriver
+  netop det, s. 0030; von Both er Lorenz' hustru på en anden linje), 1437/1740 (stamfar, ingen forældre i bogen) og
+  748 Hartvig ⚭ Abel (korrekt par fra PAGE 0011-12; Hartvig »angives at være Søn af Hr. Henrik«, ikke koblet).
+- **Kørslen:** `docs/runbooks/2026-12-03-barn-koblinger-536.sql`, ét ændringssæt pr. person (summary »536: …«),
+  fortrydes med `red_fortryd_change_set`. Wrapper `tools/536-barn-koblinger/536.zsh`. I prod som §83.
+
+## BESLUTTET: bløde orddelinger rettes i data kun ad de eksisterende skriveveje; A2-låsen brydes ikke (#600, 2026-12-03)
+
+> Projektejeren 3/12: »Delvis nu« (af: smal A2-undtagelse nu / delvis nu / udskyd alt). Kørt som §82.
+
+- **Rettet nu:** det, de almindelige redaktørskrivere kan uden DDL: de 2 publicerede tekster uden hændelser, de 2
+  kladder og navnet på person 1819 (OCR-rettelse). Ny tekst = `rensOrddeling(gammel)`, samme regel som visningen.
+- **Ikke nu:** de 14 tekster med hændelser. Tekstrevision under hændelser afvises (review 37 A2), og en rå `UPDATE`
+  ville gøre de publicerede tekster forældede (`revalidate` afviser tekstdrift). Kandidat til senere: en smal undtagelse
+  fra A2, der kun tillader revisionen, når ny tekst = `rensOrddeling(gammel)`, og som flytter `span_start`/`klausul`/
+  `noegle` i samme transaktion. Det kræver sin egen beslutning her. Slægtsintroen 592 (ingen record-binding) venter
+  også.
+- **Røres ikke:** kildeobservationer og andre evidensrækker (uforanderlige) samt citaterne (alle har en kilde, så appen
+  viser kildenavnet, ikke citatteksten).
+
+## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
+
+> Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
+
+- **S4 er en ny writer; `placement_ceremoni.sql` røres ikke.** Ceremonien virker på hele kilden og har sin egen
+  COMMIT. Writeren placerer kun importens records under importen. Spec'ens »tør kørsel på Reventlow giver dagens
+  resultat« bevises ved, at writerens forhåndsvisning af Reventlows records på en prod-kopi er lig de nuværende
+  placeringer. Afvigelse fra spec'ens ordlyd (»generaliseres«), samme bevis.
+- **Valgregel for S3:** hver post køres to gange med `gpt-5.6-terra`. Er svarene enige om indholdet, gælder det
+  første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
+  6c-3).
+- **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Fund (backlog, latent, ikke rettet):** `private.reimport_canonical_json_text` sorterer nøgler med `ORDER BY 1` uden
+  `COLLATE "C"`, så samme indhold *kan* give forskellig sha på baser med forskellig kollation, når nøgler som `B`/`a`
+  forekommer. Det er ikke observeret: den forskel i TOTAL mellem CI og lokalt, der fik mistanken frem, skyldtes, at to
+  versioner af kontrolværktøjet blev sammenlignet (rettet 3/12 efter L1a Task 1's diagnose). Gemte hashes afhænger af
+  funktionen, så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"` som hærdning.
+
 ## BESLUTTET: stedernes koordinater kommer fra Wikidata med proveniens, og godset får sit sted i estate.godssted_id (kort spor 2, 2026-12-03)
 
 > Projektejeren 2-3/12 (brainstorm og efter dual review). Spec: `docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md`

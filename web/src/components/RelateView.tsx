@@ -194,7 +194,10 @@ function Resultat({ lines, found, aNavn, bNavn, delSti, slug, smal }: {
                   {i > 0 && (
                     <div style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', gap: 16, alignItems: 'center' }}>
                       <span aria-hidden="true" style={{ justifySelf: 'center', height: 22, borderLeft: `2px ${t.usikkertLed ? 'dashed' : 'solid'} ${t.usikkertLed ? T.danger : T.lineStrong}` }} />
-                      {t.usikkertLed && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: T.danger }}>{t.usikkertLed === 'sandsynlig' ? 'sandsynligt' : t.usikkertLed} led</span>}
+                      <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', alignItems: 'baseline' }}>
+                        {t.led && <span style={{ fontSize: 13, lineHeight: '18px', color: T.inkSecondary }}>{t.led}</span>}
+                        {t.usikkertLed && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: T.danger }}>{t.usikkertLed === 'sandsynlig' ? 'sandsynligt' : t.usikkertLed} led</span>}
+                      </span>
                     </div>
                   )}
                   <div style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', gap: 16, alignItems: 'center' }}>

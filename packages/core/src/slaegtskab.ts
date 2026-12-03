@@ -5,7 +5,7 @@
 // web re-eksporterer fra den gamle sti.
 import { compareDanish } from './collation';
 import { foldToken } from './navnevarianter';
-import { computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
+import { aneKoen, computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
 import type { Koen, Konfidens, Model } from './types';
 
@@ -52,9 +52,26 @@ export type VejTrin = {
   foerste: boolean; anden: boolean; faellesAne: boolean;
   // Leddet op til dette trin, når bogen kalder det sandsynligt, formodet eller omstridt.
   usikkertLed: 'sandsynlig' | 'formodet' | 'omstridt' | null;
+  // Forbindelsen til forrige trin i ord, fx »far til Otto« eller »datter af Conrad« (null på første trin).
+  led: string | null;
 };
 
 const usikker = (k: Konfidens | undefined): VejTrin['usikkertLed'] => (k === 'sandsynlig' || k === 'formodet' || k === 'omstridt' ? k : null);
+
+type LedTrin = { name: string; isLca: boolean; koen?: Koen };
+
+// Uden ord mellem trinene kunne kæden læses, som om første person var stamfar til resten (#444 §2). Stien går fra
+// første person op til den fælles ane og ned til den anden, så retningen følger af pladsen: til og med den fælles
+// ane er hvert trin forælder til det forrige, efter den er det barn af det forrige.
+export function trinLed(steps: readonly LedTrin[], i: number): string | null {
+  if (i <= 0 || i >= steps.length) return null;
+  const lca = steps.findIndex((s) => s.isLca);
+  const forrige = steps[i - 1].name;
+  const k = steps[i].koen;
+  return i <= lca
+    ? `${k === 'mand' ? 'far' : k === 'kvinde' ? 'mor' : 'forælder'} til ${forrige}`
+    : `${k === 'mand' ? 'søn' : k === 'kvinde' ? 'datter' : 'barn'} af ${forrige}`;
+}
 
 export function vejTrin(line: RelationLine): VejTrin[] {
   const sidste = line.steps.length - 1;
@@ -62,6 +79,7 @@ export function vejTrin(line: RelationLine): VejTrin[] {
     id: s.id, name: s.name, years: s.years,
     foerste: i === 0, anden: i === sidste, faellesAne: s.isLca,
     usikkertLed: i > 0 ? usikker(s.edgeKonfidens) : null,
+    led: trinLed(line.steps, i),
   }));
 }
 
@@ -105,8 +123,10 @@ export type SlaegtskabsKontekst =
 function forbindelse(lines: RelationLine[], koen: Koen | undefined): Forbindelse {
   const l = lines[0];
   const sikkerhed: Sikkerhed = l.weakestKonfidens === 'omstridt' ? 'omstridt' : l.usikker ? 'sandsynligvis' : 'sikker';
+  // computeRelationship(model, mig, fokus): A-siden er min, B-siden fokuspersonens.
+  const { koenAneA, koenAneB } = aneKoen(l.steps);
   return {
-    ord: slaegtskabTilMig(l.d1, l.d2, { koen, half: l.half }),
+    ord: slaegtskabTilMig(l.d1, l.d2, { koen, half: l.half, koenMinAne: koenAneA, koenFokusAne: koenAneB }),
     sikkerhed,
     // Samme regel som »Er vi i familie?«: en usikker vej bekræftes af en anden, sikker vej.
     bekraeftetAndenVej: l.usikker && lines.some((x) => x.uafhaengige > 0),

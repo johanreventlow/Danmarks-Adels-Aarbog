@@ -42,6 +42,7 @@ const cmpFallback = (a: Barn, b: Barn) => {
   return a.name.localeCompare(b.name, 'da');
 };
 
+// MIDLERTIDIG (#604): flertalsvalget kompenserer for 1939-rækker uden placering (legacy-koden »1939«).
 // Børnenes numre i én udgave, kun i én gyldig linje: den linje flest børn står i (lige: forælderens linje, så
 // alfabetisk). Flertallet og ikke forælderens linje afgør, fordi koordinat-RPC'en kan blande proveniens i én udgave
 // (1939: Conrad og enkelte børn under legacy-koden »1939«, søskende under skemakoden IV; review I1). Et sammenfoldet

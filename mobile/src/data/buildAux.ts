@@ -1,7 +1,7 @@
 // Port af buildAux() fra design-HTML (linje 808-868). Bygger hjælpe-indekser pr. person:
 // kilder (bogreference + citations-faldback), embeder/godser (relation), medier. Linjerne bor siden 6e (batch 4) på
 // modellen (model.lineage, data/udgaveLag.ts): nøglet på den kanoniske linje, ikke på den trykte kode.
-import { buildProvenanceSources, compareDanish, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
+import { buildProvenanceSources, compareDanish, embedeAarTaeller, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
 import { findMedieDubletKandidatIds, klassificerMedie, type MedieKoe } from './redaktionRead';
 import { dedupPreferPrimaer } from '../lib/media';
 import type {
@@ -80,6 +80,9 @@ export function buildAux(
     estById2[String(e.id)] = e;
   });
   const ownersByEstate: Aux['ownersByEstate'] = {};
+  // Embedernes sorteringsår (#444): »s.å. …« og tom periode arver fra embedet lige før i samme udgavepost (rå
+  // subjekt_id, ikke det foldede pid); relationerne kommer i id-orden = bogens orden. Samme regel som web.
+  const embedeAar = embedeAarTaeller();
 
   (relations || []).forEach((r) => {
     const pid = cid(String(r.subjekt_id));
@@ -117,7 +120,7 @@ export function buildAux(
       (officesBy[pid] = officesBy[pid] || []).push({
         label: embedeEtiket(label, r.period_type),
         period: per,
-        _y: parseYear(r.periode_raw) || 9999,
+        _y: embedeAar(String(r.subjekt_id), r.periode_raw) ?? 9999,
         rolle: r.rolle ?? null,
       });
     }

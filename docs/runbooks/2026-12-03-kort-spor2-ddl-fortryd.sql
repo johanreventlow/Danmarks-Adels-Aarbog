@@ -1,5 +1,5 @@
 -- Kortvisning spor 2: FORTRYD DDL-blokken `kort-spor2-koordinater` (db-migrations.sql), FØR der er skrevet data med den.
--- Genskaber prods katalog før blokken, dvs. ved SQL-basen c482e3c2 (main efter #580, prod efter §78): ingen
+-- Genskaber prods katalog før blokken, dvs. ved SQL-basen 61719a09 (main efter #619, prod efter §84): ingen
 -- koord_kilde/wikidata_qid/koord_sikkerhed på place, ingen godssted_id på estate, ingen CHECK'er, triggere, indeks eller
 -- private funktioner fra blokken og ingen vocab-rækker i place_type/koord_kilde/koord_sikkerhed. Afprøvet af
 -- tests/sql/test-kort-spor2-upgrade.sh (trin 8).
@@ -37,7 +37,7 @@
 --      place_ikke_egen_foraelder.
 --   8. DROP COLUMN estate.godssted_id (fremmednøglen estate_godssted_id_fkey følger med) og place.koord_kilde,
 --      wikidata_qid og koord_sikkerhed.
---   9. Vokabularets tre schemes (place_type, koord_kilde, koord_sikkerhed) slettes; c482e3c2 har ingen af dem. Uden
+--   9. Vokabularets tre schemes (place_type, koord_kilde, koord_sikkerhed) slettes; 61719a09 har ingen af dem. Uden
 --      ændringssæt (som blokkens INSERT), så intet logges.
 -- place.type bliver stående (kolonnen fandtes før blokken); værdierne i den røres ikke. Ændringssæt skrevet, mens blokken
 -- stod, fortrydes fortsat uden force: fortryd skriver kun snapshottets kolonner, der findes (testen fortryder et

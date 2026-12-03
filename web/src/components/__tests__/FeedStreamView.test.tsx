@@ -16,6 +16,7 @@ const seenMocks = vi.hoisted(() => ({ markSeen: vi.fn(), weights: {} as Record<s
 // Den færdigpakkede fil: standard null (→ direkte hentning), så de øvrige tests uddeler som før.
 const forsideMocks = vi.hoisted(() => ({ hentForsideData: vi.fn(), udpakForsideData: vi.fn() }));
 const billedMocks = vi.hoisted(() => ({ hentPersonerMedBillede: vi.fn() }));
+const livsdatoMocks = vi.hoisted(() => ({ loadLivsdatoBy: vi.fn() }));
 
 vi.mock('../../data/feedMedia', () => mediaMocks);
 vi.mock('../../data/forside/klient', () => ({ hentForsideData: forsideMocks.hentForsideData }));
@@ -24,10 +25,11 @@ vi.mock('../../data/forside/udpak', () => ({ udpakForsideData: forsideMocks.udpa
 vi.mock('../../data/feedAux', () => ({
   buildWebFeedAux: () => ({ godsListe: [], vaabenListe: [], officesBy: {} }),
   withFeedBios: (model: unknown) => model,
+  buildFeedBioSubjectIds: (_canon: unknown, ids: readonly string[]) => [...ids],
 }));
 vi.mock('../../data/feedBios', () => ({ hentFeedBios: feedAuxMocks.hentFeedBios }));
 vi.mock('../../data/feedGrundlag', () => grundlagMocks);
-vi.mock('../../data/livsdato', () => ({ loadLivsdatoBy: () => Promise.resolve({}) }));
+vi.mock('../../data/livsdato', () => livsdatoMocks);
 vi.mock('../../data/haendelseFeed', () => loaderMocks);
 vi.mock('../../data/story', () => ({ loadStorieBy: () => Promise.resolve({}) }));
 vi.mock('../../data/seenCards', () => ({
@@ -56,7 +58,8 @@ const portraet = (id: string): Extract<FeedCard, { kind: 'portrait' }> => ({
   title: null, bio: '', kicker: 'Portræt',
 });
 const SYV = Array.from({ length: 7 }, (_, i) => portraet(String(i + 1)));
-const model = { persons: SYV.map((c) => ({ id: c.personId })), byId: {}, indexes: {} } as any;
+// Forsideværdige ud fra navn og livsdatoer (krav 1-3), så den direkte hentning henter for dem alle.
+const model = { persons: SYV.map((c) => ({ id: c.personId, name: c.name, born: 1700, died: 1760 })), byId: {}, indexes: {} } as any;
 
 function listStream(cards: FeedCard[]) {
   let i = 0;
@@ -85,6 +88,7 @@ beforeEach(() => {
   forsideMocks.hentForsideData.mockReset().mockResolvedValue(null);
   forsideMocks.udpakForsideData.mockReset();
   billedMocks.hentPersonerMedBillede.mockReset().mockResolvedValue(null);
+  livsdatoMocks.loadLivsdatoBy.mockReset().mockResolvedValue({});
   grundlagMocks.fetchNaevntGrundlag.mockReset().mockResolvedValue({ personerMedMereEndNavn: new Set() });
   loaderMocks.loadHaendelserBy.mockReset().mockResolvedValue({});
   seenMocks.markSeen.mockReset();
@@ -170,6 +174,62 @@ describe('FeedStreamView — færdigpakket forside-data', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // #607 pkt 1b: første besøg efter en deploy — filen kommer efter fristen, mens den direkte hentning stadig kører.
+  it('sen fil under den direkte hentning: filens data bruges, og de direkte svar ignoreres bagefter', async () => {
+    let naarSent: ((fd: unknown) => void) | undefined;
+    forsideMocks.hentForsideData.mockImplementation(async (o: { naarSent?: (fd: unknown) => void }) => { naarSent = o.naarSent; return null; });
+    const bios = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
+    const haendelser = deferred<Record<string, unknown>>();
+    feedAuxMocks.hentFeedBios.mockReturnValue(bios.promise);
+    loaderMocks.loadHaendelserBy.mockReturnValue(haendelser.promise);
+    const fraFil = { personerMedMereEndNavn: new Set(['fil']) };
+    forsideMocks.udpakForsideData.mockReturnValue({
+      bios: { bioBy: { '1': 'Fra filen.' }, komplet: true }, livsdatoBy: {}, haendelserBy: {}, storieBy: {},
+      naevntGrundlag: fraFil, personerMedBillede: new Set(['2']),
+    });
+    render(<FeedStreamView {...feedProps(null)} />);
+    await waitFor(() => expect(feedAuxMocks.hentFeedBios).toHaveBeenCalledTimes(1));
+    expect(naarSent).toBeTypeOf('function');
+    expect(streamMocks.createFeedStream).not.toHaveBeenCalled();
+
+    await act(async () => { naarSent!({ version: 2 }); });
+    await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
+    const inputs = streamMocks.createFeedStream.mock.calls.at(-1)![2] as FeedInputs;
+    expect(inputs.naevntGrundlag).toBe(fraFil);
+
+    // De direkte svar kommer bagefter: de må ikke overskrive filens data.
+    const kaldFoer = streamMocks.createFeedStream.mock.calls.length;
+    await act(async () => { haendelser.resolve({}); bios.resolve({ bioBy: {}, komplet: false }); });
+    const efter = streamMocks.createFeedStream.mock.calls.slice(kaldFoer);
+    for (const k of efter) expect((k[2] as FeedInputs).naevntGrundlag).toBe(fraFil);
+  });
+
+  it('sen fil efter at den direkte hentning er færdig: ignoreres', async () => {
+    let naarSent: ((fd: unknown) => void) | undefined;
+    forsideMocks.hentForsideData.mockImplementation(async (o: { naarSent?: (fd: unknown) => void }) => { naarSent = o.naarSent; return null; });
+    render(<FeedStreamView {...feedProps(null)} />);
+    await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { naarSent!({ version: 2 }); });
+    expect(forsideMocks.udpakForsideData).not.toHaveBeenCalled();
+  });
+
+  it('sen fil, der ikke kan pakkes ud: den direkte hentning fortsætter', async () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let naarSent: ((fd: unknown) => void) | undefined;
+    forsideMocks.hentForsideData.mockImplementation(async (o: { naarSent?: (fd: unknown) => void }) => { naarSent = o.naarSent; return null; });
+    const haendelser = deferred<Record<string, unknown>>();
+    loaderMocks.loadHaendelserBy.mockReturnValue(haendelser.promise);
+    forsideMocks.udpakForsideData.mockImplementation(() => { throw new Error('ugyldig'); });
+    render(<FeedStreamView {...feedProps(null)} />);
+    await waitFor(() => expect(loaderMocks.loadHaendelserBy).toHaveBeenCalledTimes(1));
+    await act(async () => { naarSent!({ version: 2 }); });
+    expect(streamMocks.createFeedStream).not.toHaveBeenCalled();
+    await act(async () => { haendelser.resolve({}); });
+    await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
+    spy.mockRestore();
   });
 
   it('uden fil (null): direkte hentning som i dag', async () => {
@@ -491,5 +551,24 @@ describe('hrefForCard', () => {
       kind: 'samle', id: 'samle:1', count: 3, tail: 'mere', kicker: 'Saml',
     };
     expect(hrefForCard(samle)).toBeNull();
+  });
+});
+
+// #607 pkt 1c: feedet bygger kun kort om forsideværdige personer, så den direkte hentning henter kun biografier og
+// livsdatoer for dem, der kan blive det (navn og livsdatoer; indholdet afgøres bagefter).
+describe('FeedStreamView — direkte hentning kun for mulige forsidepersoner', () => {
+  it('springer personer over, der døde som børn, døde for nylig eller mangler et rigtigt navn', async () => {
+    const m = { ...model, persons: [
+      ...model.persons,
+      { id: '8', name: 'Person 8', born: 1700, died: 1701 },
+      { id: '9', name: 'Person 9', born: 1950, died: 2010 },
+      { id: '10', name: '(Søn) Reventlow', born: 1700, died: 1760 },
+    ] };
+    render(<FeedStreamView {...feedProps(null)} model={m} />);
+    await waitFor(() => expect(feedAuxMocks.hentFeedBios).toHaveBeenCalledTimes(1));
+    const forventet = ['1', '2', '3', '4', '5', '6', '7'];
+    expect(feedAuxMocks.hentFeedBios.mock.calls[0][1]).toEqual(forventet);
+    await waitFor(() => expect(livsdatoMocks.loadLivsdatoBy).toHaveBeenCalledTimes(1));
+    expect([...livsdatoMocks.loadLivsdatoBy.mock.calls[0][1] as Set<string>]).toEqual(forventet);
   });
 });

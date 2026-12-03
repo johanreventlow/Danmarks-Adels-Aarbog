@@ -3135,13 +3135,15 @@ BEGIN
      WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
   ), u AS MATERIALIZED (
     SELECT e.a,e.b FROM e UNION SELECT e.b,e.a FROM e
-  ), reach(nid,k,p,pid) AS (
-    SELECT pn.nid,pn.k,pn.p,pn.p FROM pn WHERE EXISTS (SELECT 1 FROM u WHERE u.a=pn.p)
+  ), reach(nid,k,p,pid,ok) AS (
+    -- #422: offentligheden beregnes i SELECT-listen for de nåede kanter (ok) og følges kun videre fra ok-rækker. Som
+    -- WHERE-filter skubbede planneren person_offentlig ned på hele u (alle samme_som-kanter, pr. rekursionstrin).
+    SELECT pn.nid,pn.k,pn.p,pn.p,true FROM pn WHERE EXISTS (SELECT 1 FROM u WHERE u.a=pn.p)
     UNION
-    SELECT reach.nid,reach.k,reach.p,u.b FROM reach JOIN u ON u.a=reach.pid WHERE public.person_offentlig(u.b)
+    SELECT reach.nid,reach.k,reach.p,u.b,public.person_offentlig(u.b) FROM reach JOIN u ON u.a=reach.pid WHERE reach.ok
   ), pairs AS (
     SELECT DISTINCT reach.nid,reach.k,reach.p,reach.pid AS q FROM reach
-     WHERE reach.pid<>reach.p
+     WHERE reach.ok AND reach.pid<>reach.p
        AND EXISTS (SELECT 1 FROM public.person_lineage_membership krow
                     WHERE krow.person_id=reach.pid AND (krow.source_basis->>'source_id')::bigint=reach.k
                       AND krow.source_basis ? 'persona_placement_id')

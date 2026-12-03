@@ -98,7 +98,7 @@ describe('slaegtskabsKontekst — linjen over navnet set fra »Det er mig«', ()
   });
 
   it('blodslægtning: ordet fra den nærmeste linje, sikker', () => {
-    expect(slaegtskabsKontekst(m, 'A2', 'B')).toEqual({ art: 'blod', ord: 'din 1. grads fætter', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false });
+    expect(slaegtskabsKontekst(m, 'A2', 'B')).toEqual({ art: 'blod', ord: 'din fætter', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false });
   });
 
   it.each(['sandsynlig', 'formodet'] as const)('%s led → sandsynligvis; omstridt led → omstridt', (k) => {
@@ -131,7 +131,7 @@ describe('slaegtskabsKontekst — linjen over navnet set fra »Det er mig«', ()
           { child: 'Rb', parent: 'K', union: 'uRb', konfidens: 'sikker' },
         ],
       } as Db) as unknown as Model;
-    expect(slaegtskabsKontekst(byg7('omstridt'), 'A', 'B')).toEqual({ art: 'blod', ord: 'din 1. grads fætter/kusine', sikkerhed: 'omstridt', veje: 2, bekraeftetAndenVej: true });
+    expect(slaegtskabsKontekst(byg7('omstridt'), 'A', 'B')).toEqual({ art: 'blod', ord: 'din fætter/kusine', sikkerhed: 'omstridt', veje: 2, bekraeftetAndenVej: true });
     expect(slaegtskabsKontekst(byg7(null), 'A', 'B')).toMatchObject({ art: 'blod', sikkerhed: 'sikker', veje: 2, bekraeftetAndenVej: false });
   });
 

@@ -12,16 +12,20 @@ import { hentLivsdatoRaekker, type LivsdatoRows } from './forside/kilder';
 export type { LivsdatoRows } from './forside/kilder';
 
 // Tolerant: en fejl giver tomme rækker (tidslige feed-kort degraderer til års-niveau).
-export async function fetchLivsdatoRows(): Promise<LivsdatoRows> {
+// kunPersoner: rå person-id'er (alias-rækker medregnet); uden den alle (#607 pkt 1c, se hentLivsdatoRaekker).
+export async function fetchLivsdatoRows(kunPersoner?: ReadonlySet<string>): Promise<LivsdatoRows> {
   try {
-    return await hentLivsdatoRaekker(supabase);
+    return await hentLivsdatoRaekker(supabase, kunPersoner);
   } catch (e) {
     console.warn('[livsdato] utilgængelig — tidslige feed-kort degraderer til års-niveau:', e);
     return { facts: [], conclusions: [], assertions: [] };
   }
 }
 
-export async function loadLivsdatoBy(canonicalIdById: Record<string, string>): Promise<LivsdatoBy> {
-  const rows = await fetchLivsdatoRows();
+export async function loadLivsdatoBy(
+  canonicalIdById: Record<string, string>,
+  kunPersoner?: ReadonlySet<string>,
+): Promise<LivsdatoBy> {
+  const rows = await fetchLivsdatoRows(kunPersoner);
   return buildLivsdatoBy(rows.facts, rows.conclusions, rows.assertions, canonicalIdById);
 }

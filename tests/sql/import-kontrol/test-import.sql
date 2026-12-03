@@ -7,12 +7,23 @@
 -- import_kontrol_test.indstilling (uden_om_person).
 -- Med -v aendring=1 (Task 9, aendring_opdages) følger en fjerde batch, der under fangsten sætter person 2's koen
 -- (NULL → 'mand'); indholdshash.sql skal da give en anden TOTAL end den uændrede import.
+-- Med -v navn=<tekst> (L1a Task 3, kun_navn_aendret_opdages) får de to personer navnene '<tekst>1'/'<tekst>2' i
+-- person_create-payloaden i stedet for 'testperson s1'/'s2'; alt andet er uændret. Med -v basis=<64 hex> (fix-runde 1)
+-- får begge payloads den placement_basis_sha256 i stedet for '2'×64.
 \set ON_ERROR_STOP on
 \set QUIET on
 \ir syntetisk-hjaelpere.sql
 BEGIN;
 SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
 SELECT count(set_config(navn,vaerdi,true)) AS n_indstillinger FROM import_kontrol_test.indstilling WHERE navn LIKE 'l0s.%' \gset
+\if :{?navn}
+-- L1a Task 3 (kun_navn_aendret_opdages): personernes navne i person_create-payloaden bliver '<navn>1'/'<navn>2'.
+SELECT set_config('l0s.navn',:'navn',true) IS NOT NULL AS navn_sat \gset
+\endif
+\if :{?basis}
+-- Task 3 fix-runde 1 (kun_basis_aendret_opdages): person_create-payloadens placement_basis_sha256.
+SELECT set_config('l0s.basis',:'basis',true) IS NOT NULL AS basis_sat \gset
+\endif
 \ir syntetisk-import.sql
 \if :{?aendring}
 -- Task 9, aendring_opdages: en fjerde batch under samme import ændrer én opdigtet værdi i importens indhold under

@@ -2,7 +2,7 @@
 -- (7b L0 Task 8; spec §6.2). KUN på kopier og testbaser, aldrig i prod; skemaet import_kontrol står ikke i schema.sql.
 -- Brug: psql -X -v navn=<snapshotnavn> -d <kopibase> -f tests/sql/import-kontrol/snapshot.sql   (se README.md)
 --
--- Fylder import_kontrol.snapshot(navn, tabel, pk, sha) med én række pr. række i hver relation fra pg_catalog (relkind
+-- Fylder import_kontrol.snapshot(navn, tabel, pk, sha, kolonner) med én række pr. række i hver relation fra pg_catalog (relkind
 -- r/p i public og private; partitioner tælles under deres forælder; skemaet import_kontrol selv er ikke med):
 --   tabel  tabelnavnet uden præfiks for public (fx person) og med »private.« for private, som på skrivelisten;
 --   pk     primærnøglens kolonner (pg_index.indisprimary) som jsonb, taget fra to_jsonb(r) præcis som
@@ -11,6 +11,10 @@
 --   sha    sha256(to_jsonb(r)::text) som hex. timezone, extra_float_digits, IntervalStyle og bytea_output låses med
 --          SET LOCAL til de værdier, private.creation_import_after_sha bruger, så to snapshots af uændrede rækker altid
 --          er ens uanset sessionens indstillinger.
+--   kolonner  (L1a Task 4) kolonnebilledet: {kolonnenavn: import_kontrol.kanonisk_sha(værdien)} for hver kolonne i
+--          to_jsonb(r), også NULL-værdier (sha af json null). sammenlign.sql og uberoert.sql læser heraf, hvilke kolonner
+--          en ÆNDRET række har ændret. Skalarer har kanonisk_tekst = jsonb::text, så udtrykket regner dem direkte (samme
+--          værdi som kanonisk_sha, uden funktionskald); objekter og arrays går gennem kanonisk_sha.
 -- Skrivelistens grænse gemmes i import_kontrol.snapshot_graense(navn, max_write_id) = coalesce(max(id), 0) fra
 -- private.creation_import_write. Kontroltabellen private.creation_import gemmes desuden med hele rækken som jsonb i
 -- import_kontrol.snapshot_kontrolraekke(navn, tabel, pk, raekke), så sammenlign.sql kan se, hvilke kolonner der ændrede sig. Snapshot og grænse læses i SAMME transaktion (REPEATABLE READ: ét MVCC-billede for
@@ -66,12 +70,19 @@ SELECT current_database()='postgres' AS forbudt_base,
 \endif
 
 CREATE SCHEMA IF NOT EXISTS import_kontrol;
+-- Fælles hjælpere (kanonisk_tekst/kanonisk_sha; idempotent). Rækkens sha nedenfor bruger dem bevidst ikke: den
+-- sammenlignes kun inden for samme base, og jsonb::text er allerede uafhængig af kollation (L1a Task 1). Kolonnebilledet
+-- (L1a Task 4) bruger kanonisk_sha.
+\ir hjaelpere.sql
 CREATE TABLE IF NOT EXISTS import_kontrol.snapshot (
   navn text NOT NULL,
   tabel text NOT NULL,
   pk jsonb NOT NULL,
   sha text NOT NULL
 );
+-- L1a Task 4: kolonnebilledet. ADD COLUMN, så en base med snapshots fra en ældre snapshot.sql får kolonnen; de gamle
+-- snapshots står med NULL, og sammenlign.sql/uberoert.sql melder et manglende kolonnebillede som fund.
+ALTER TABLE import_kontrol.snapshot ADD COLUMN IF NOT EXISTS kolonner jsonb;
 CREATE INDEX IF NOT EXISTS snapshot_navn_tabel_pk_idx ON import_kontrol.snapshot(navn,tabel,pk);
 CREATE TABLE IF NOT EXISTS import_kontrol.snapshot_graense (
   navn text PRIMARY KEY,
@@ -108,8 +119,13 @@ INSERT INTO import_kontrol.snapshot_graense(navn,max_write_id)
 SELECT :'navn', coalesce(max(w.id),0) FROM private.creation_import_write w;
 
 -- Én INSERT pr. relation (\gexec). Nøglen bygges af billedet j=to_jsonb(r) med j->'kolonne', som creation_import_pk.
-SELECT format('INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha) SELECT %L, %L, %s, x.sha FROM '
-              '(SELECT y.j, encode(sha256(convert_to(y.j::text,''UTF8'')),''hex'') AS sha '
+-- Kolonnebilledet: kanonisk_sha pr. kolonneværdi (skalarer direkte som sha256(jsonb::text), se hovedet).
+SELECT format('INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha,kolonner) SELECT %L, %L, %s, x.sha, x.kolonner FROM '
+              '(SELECT y.j, encode(sha256(convert_to(y.j::text,''UTF8'')),''hex'') AS sha, '
+              '(SELECT jsonb_object_agg(e.key, CASE WHEN jsonb_typeof(e.value) IN (''object'',''array'') '
+              'THEN import_kontrol.kanonisk_sha(e.value) '
+              'ELSE encode(sha256(convert_to(e.value::text,''UTF8'')),''hex'') END) '
+              'FROM jsonb_each(y.j) e) AS kolonner '
               'FROM (SELECT to_jsonb(r) AS j FROM %s r) y) x',
               :'navn', rel.tabel,
               coalesce(rel.pk_udtryk,'jsonb_build_object(''_raekke_sha'',x.sha)'),

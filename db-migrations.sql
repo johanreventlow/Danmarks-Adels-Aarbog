@@ -55804,12 +55804,75 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END kort-spor3-perioder
 
+-- BEGIN oversigt-sti-422
+-- #422 (efter vej 1, spec docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md »Før vej 2«): oversigts-
+-- reglen kaldte person_offentlig for hver samme_som-kant i hele basen pr. rekursionstrin (prod 3/12: 1.634 kanter × 2
+-- trin ≈ 145 ms for én person; det meste af bio_v2's faste pris). Nu beregnes offentligheden kun for de nåede kanter.
+-- Samme svar (verificeret mod prod skrivebeskyttet); samme signatur, sikkerhed og ACL. Prod deployer blokken alene i
+-- én transaktion (psql -1); de to SET LOCAL begrænser ventetiden (uden for en transaktion er de virkningsløse).
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+CREATE OR REPLACE FUNCTION private.overview_mention_narratives(p_person_ids bigint[])
+RETURNS TABLE(narrative_id bigint, person_id bigint, source_id bigint, detail_person_id bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+  RETURN QUERY
+  WITH RECURSIVE pn AS (
+    SELECT n.id AS nid,n.subjekt_id AS p,n.source_id AS k
+      FROM public.narrative n
+      JOIN public.source s ON s.id=n.source_id AND s.slags='DAA-udgave'
+     WHERE n.subjekt_type='person' AND n.subjekt_id=ANY(p_person_ids)
+  ), e AS (
+    SELECT r.subjekt_id AS a,r.objekt_id AS b
+      FROM public.relation r
+      JOIN public.conclusion c ON c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret'
+     WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+  ), u AS MATERIALIZED (
+    SELECT e.a,e.b FROM e UNION SELECT e.b,e.a FROM e
+  ), reach(nid,k,p,pid,ok) AS (
+    -- #422: offentligheden beregnes i SELECT-listen for de nåede kanter (ok) og følges kun videre fra ok-rækker. Som
+    -- WHERE-filter skubbede planneren person_offentlig ned på hele u (alle samme_som-kanter, pr. rekursionstrin).
+    SELECT pn.nid,pn.k,pn.p,pn.p,true FROM pn WHERE EXISTS (SELECT 1 FROM u WHERE u.a=pn.p)
+    UNION
+    SELECT reach.nid,reach.k,reach.p,u.b,public.person_offentlig(u.b) FROM reach JOIN u ON u.a=reach.pid WHERE reach.ok
+  ), pairs AS (
+    SELECT DISTINCT reach.nid,reach.k,reach.p,reach.pid AS q FROM reach
+     WHERE reach.ok AND reach.pid<>reach.p
+       AND EXISTS (SELECT 1 FROM public.person_lineage_membership krow
+                    WHERE krow.person_id=reach.pid AND (krow.source_basis->>'source_id')::bigint=reach.k
+                      AND krow.source_basis ? 'persona_placement_id')
+       AND EXISTS (SELECT 1 FROM public.narrative qn
+                    WHERE qn.subjekt_type='person' AND qn.subjekt_id=reach.pid AND qn.source_id=reach.k)
+  ), hits AS (
+    SELECT pairs.nid,pairs.p,pairs.k,pairs.q FROM pairs
+     WHERE NOT EXISTS (SELECT 1 FROM public.person_lineage_membership krow
+                        WHERE krow.person_id=pairs.p AND (krow.source_basis->>'source_id')::bigint=pairs.k
+                          AND krow.source_basis ? 'persona_placement_id'
+                          AND private.membership_is_current(krow.person_id,krow.lineage_id))
+       AND public.person_offentlig(pairs.q)
+       AND EXISTS (SELECT 1 FROM public.person_lineage_membership krow
+                    WHERE krow.person_id=pairs.q AND (krow.source_basis->>'source_id')::bigint=pairs.k
+                      AND krow.source_basis ? 'persona_placement_id'
+                      AND private.membership_is_current(krow.person_id,krow.lineage_id))
+       AND EXISTS (SELECT 1 FROM public.narrative qn
+                    WHERE qn.subjekt_type='person' AND qn.subjekt_id=pairs.q AND qn.source_id=pairs.k
+                      AND public.person_daa_narrative_publication_allowed(qn.id))
+  )
+  SELECT hits.nid,hits.p,hits.k,min(hits.q) FROM hits GROUP BY hits.nid,hits.p,hits.k;
+END $$;
+REVOKE ALL ON FUNCTION private.overview_mention_narratives(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+-- Loftet gælder kun blokken: det, der kører efter den i samme transaktion (en senere blok, db-rls), får standarden.
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END oversigt-sti-422
+
 -- BEGIN kort-spor2-koordinater
 -- Kortvisning spor 2 (Wikidata): stedernes koordinat-proveniens, stedtyper som vokabular, CHECK'er og domænetriggere
 -- (task 1) samt kernefunktionerne private.saet_stedkoordinat og private.opret_godssted (task 2)
 -- og henvisningsinventaret private.place_henvisninger/place_henvisning_par (task 3)
--- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C, G.4). Bygget oven på c482e3c2 (main efter #580,
--- prods SQL efter §78); blokken står efter kort-spor3-perioder.
+-- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C, G.4). Bygget oven på 61719a09 (main efter #619,
+-- prods SQL efter §84); blokken står efter oversigt-sti-422.
 -- Rækkefølge: driftvagt (KORT_SPOR2_DRIFT) → kolonnerne (place: koord_kilde, wikidata_qid, koord_sikkerhed; estate:
 -- godssted_id) → vokabular → backfill af eksisterende koordinater → CHECK'er → domænetrigger og godssted-trigger →
 -- indeks → kernefunktionerne (kun ejeren kan kalde dem; skriver kun i et aktivt ændringssæt) → henvisningsinventaret
