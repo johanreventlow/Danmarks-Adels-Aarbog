@@ -1,8 +1,8 @@
 -- tests/sql/import-kontrol/hjaelpere.sql — fælles hjælpere for import-kontrolværktøjet (7b L1a Task 1). Indlæses med \ir
 -- af snapshot.sql, sammenlign.sql, indholdshash.sql og uberoert.sql (L1a Task 4), så hvert script kan køre
 -- alene. Idempotent: CREATE SCHEMA IF NOT EXISTS og CREATE OR REPLACE. KUN på kopier og testbaser; skemaet
--- import_kontrol står ikke i schema.sql. Kaldes inde i scriptets transaktion: i sammenlign.sql og indholdshash.sql
--- rulles den tilbage (de skriver intet), i snapshot.sql committes den sammen med snapshottet.
+-- import_kontrol står ikke i schema.sql. Kaldes inde i scriptets transaktion: i sammenlign.sql, indholdshash.sql og
+-- uberoert.sql rulles den tilbage (de skriver intet), i snapshot.sql committes den sammen med snapshottet.
 --
 -- import_kontrol.kanonisk_tekst(jsonb) -> text: kanonisk json-tekst, uafhængig af basens kollation.
 --   objekt  {"nøgle":værdi,…} uden mellemrum, nøglerne sorteret ORDER BY nøgle COLLATE "C" (bytevis i UTF-8);

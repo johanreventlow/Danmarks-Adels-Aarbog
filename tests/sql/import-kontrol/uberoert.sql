@@ -4,9 +4,9 @@
 -- Brug: psql -X -v foer=<snapshot> -v efter=<snapshot> -v import_id=<uuid> [-v tillad=<fil>] -d <kopibase> -f .../uberoert.sql
 --
 -- Fremmede rækker: (tabel, pk) i snapshot foer, som er ÆNDRET (anden sha i efter) eller SLETTET (mangler i efter), og som
--- importen ikke har oprettet FØR foer (ingen INSERT på skrivelisten for importen med id ≤ grænse(foer); rækker, importen
--- oprettede i en tidligere batch før foer, er dens egne, men en række fra foer, som importen sletter og indsætter igen i
--- vinduet, er stadig fremmed). De tre kontroltabeller (private.creation_import,
+-- importen ikke har oprettet: importens FØRSTE listerække for nøglen blandt id ≤ grænse(foer) er ikke en INSERT (eller
+-- der er ingen). Rækker, importen skabte i en tidligere batch før foer, er dens egne; en række fra før importen, som
+-- importen har slettet og indsat igen (før foer eller i vinduet), er stadig fremmed. De tre kontroltabeller (private.creation_import,
 -- _batch og _write) er ikke med; dem kontrollerer sammenlign.sql. Nye rækker (kun i efter) er ikke med: dem dækker
 -- sammenlign.sql's IKKE_PAA_LISTEN. Hvilke kolonner der ændrede sig, læses af snapshottenes kolonnebillede
 -- (import_kontrol.snapshot.kolonner; et manglende billede er et fund).
@@ -120,17 +120,19 @@ CREATE TEMP TABLE iu_tillad(linje int, tabel text, pk jsonb, kolonne text, grund
   \endif
 \endif
 
--- Eksisterende rækker i foer uden for kontroltabellerne, som importen ikke har oprettet. Kun en INSERT FØR foer
--- (id ≤ grænse(foer)) gør rækken til importens egen: en række, der stod i foer, og som importen sletter og indsætter
--- igen i vinduet (DELETE … INSERT), er stadig fremmed.
+-- Eksisterende rækker i foer uden for kontroltabellerne, som importen ikke har oprettet. Rækken er importens egen,
+-- kun når importens FØRSTE listerække for nøglen (blandt id ≤ grænse(foer)) er en INSERT: importen skabte den. Er den
+-- første en DELETE eller UPDATE, fandtes rækken før importen (importens sletninger og ændringer logges altid), også
+-- når en senere batch har indsat den igen (DELETE … INSERT før foer, fx slaegtsnavn_karantaene via
+-- regen_person_visning). En DELETE … INSERT i vinduet ændrer intet ved dette (listerækkerne ligger efter foer).
 CREATE TEMP TABLE iu_eksisterende ON COMMIT DROP AS
 SELECT f.tabel, f.pk, f.sha, f.kolonner
   FROM import_kontrol.snapshot f
  WHERE f.navn=:'foer'
    AND f.tabel NOT IN ('private.creation_import','private.creation_import_batch','private.creation_import_write')
-   AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w
-                    WHERE w.import_id=:'import_id'::uuid AND w.tabel=f.tabel AND w.pk=f.pk AND w.op='INSERT'
-                      AND w.id<=:g_foer);
+   AND (SELECT (array_agg(w.op ORDER BY w.id))[1] FROM private.creation_import_write w
+         WHERE w.import_id=:'import_id'::uuid AND w.tabel=f.tabel AND w.pk=f.pk AND w.id<=:g_foer)
+       IS DISTINCT FROM 'INSERT';
 -- De fremmede: ÆNDRET eller SLETTET mellem foer og efter, med de ændrede kolonner (NULL = kolonnebilledet mangler).
 CREATE TEMP TABLE iu_fremmed ON COMMIT DROP AS
 SELECT x.tabel, x.pk, CASE WHEN e.tabel IS NULL THEN 'SLETTET' ELSE 'ÆNDRET' END AS effekt,

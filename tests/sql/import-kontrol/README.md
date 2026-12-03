@@ -138,10 +138,14 @@ psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> [-v tillad=<fi
 ```
 
 **Fremmede rækker** er (tabel, pk) i snapshot `foer`, som er ÆNDRET (anden sha i `efter`) eller SLETTET (mangler i
-`efter`), og som importen ikke har oprettet før `foer`: der er ingen INSERT for nøglen på importens liste med id ≤
-grænse(`foer`). Rækker fra en tidligere batch, der lå før `foer`, er importens egne; en række fra `foer`, som importen
-sletter og indsætter igen i vinduet (DELETE … INSERT, fx `slaegtsnavn_karantaene` via `regen_person_visning`), er
-stadig fremmed og står med sit element. De tre kontroltabeller er ikke med (dem
+`efter`), og som importen ikke har skabt: importens **første** listerække for nøglen blandt id ≤ grænse(`foer`) er ikke
+en INSERT (eller der er ingen). Importens sletninger og ændringer logges altid, så en række, hvis første listerække er
+en DELETE eller UPDATE, fandtes før importen. Rækker, importen skabte i en tidligere batch før `foer`, er dens egne. En
+række fra før importen, som importen har slettet og indsat igen (DELETE … INSERT, fx `slaegtsnavn_karantaene` via
+`regen_person_visning`), er stadig fremmed, uanset om det skete før `foer` eller i vinduet, og står med sit element
+(Task 4 fix-runde 1, C1; `uberoert_genindsat_foer_foer`). `sammenlign.sql` har ingen tilsvarende regel: den prøver
+listens fuldstændighed i vinduet, og en logget ændring af en fremmed række er dér korrekt grøn. Det er `uberoert.sql`,
+der opregner den. De tre kontroltabeller er ikke med (dem
 kontrollerer `sammenlign.sql`), og nye rækker heller ikke (en fremmed NY-række er `sammenlign.sql`'s
 `IKKE_PAA_LISTEN`). Kolonnerne læses af kolonnebilledet.
 
@@ -197,6 +201,25 @@ vinduet), `uberoert_cache_afvist_uden_tilladelse` og `uberoert_tilladelsesliste`
 `visning_navn` på fixturens linkperson; uden fil → `AFVIGER`; opregnet med grund → `UBEROERT_OK 1`; en fil, der kun
 opregner `visning_foedt` → `AFVIGER` med `TILLAD_UBRUGT`; en linje uden grund og en linje med `koen` →
 `TILLAD_UGYLDIG`; opdigtede DELETE+INSERT-listerækker for linkpersonen i vinduet → stadig `AFVIGER` med elementet).
+Fix-runde 1 tilføjer:
+- `uberoert_tillad_formatfejl`: en fil, der ikke findes, fem felter, og pk som array eller ikke-json → `TILLAD_UGYLDIG`;
+- `uberoert_genindsat_foer_foer`: DELETE+INSERT før et nyt `foer` og en logget ændring i vinduet → `sammenlign.sql`
+  grøn, `uberoert.sql` `AFVIGER`;
+- `kolonnebillede_mangler`: `kolonner` sat til NULL i `foer` → begge scripts melder »kolonnebilledet mangler«;
+- `uberoert_slettet_fremmed`: en fremmed `slaegtsnavn_karantaene`-række slettet → `AFVIGER` med `{*}`, også med en
+  gyldig tilladelse.
+
+Hver af de fail-closed-grene er vist rød ved en mutation af værktøjet (rapporten for Task 4).
+
+**Kendt rest (efterfølgende fremmed ændring af en tilladt eller logget cache-kolonne):**
+- Ændrer importen selv en cache-kolonne på en ÆNDRET-nøgle, og ændrer en anden session den igen bagefter, ser ingen af
+  værktøjerne det. Kolonnen står på listen, så ⊆-tjekket er opfyldt, og `after_sha256` udelader cache.
+- Det samme gælder i `uberoert.sql` for en tilladt kolonne.
+- Det kan ikke lukkes uden DDL, fordi listen ikke gemmer cache-værdier. Det er ⚠️ til L1b.
+
+**Til L1b:** `regen_person_visning` sletter karantænerækker for fremmede personer, og det giver en SLETTET fremmed række,
+som `tillad` aldrig kan tillade. L1b skal derfor have en tilladelsesform for sletning i afledte tabeller
+(`private.creation_import_afledt_tabel`). Den mangler i L1a, men det er bevidst.
 
 ## Id-fri indholdshash: »samme resultat to gange« (Task 9)
 

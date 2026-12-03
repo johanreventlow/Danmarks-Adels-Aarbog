@@ -51,6 +51,17 @@
 #                                    en linje uden grund og en linje med en kolonne, der ikke er cache →
 #                                    IMPORT_UBEROERT_TILLAD_UGYLDIG; opdigtede DELETE+INSERT-listerækker for linkpersonen i
 #                                    vinduet gør den ikke til importens egen (stadig AFVIGER, med elementet).
+#   uberoert_tillad_formatfejl       (Task 4 fix-runde 1, I1) en tilladelsesfil, der ikke findes, en linje med fem felter
+#                                    og pk som array/ikke-json → IMPORT_UBEROERT_TILLAD_UGYLDIG med forklaringen.
+#   uberoert_genindsat_foer_foer     (fix-runde 1, C1) _ub: ub6's DELETE+INSERT ligger før et nyt foer; visning_navn ændret
+#                                    i vinduet og logget med en opdigtet UPDATE-listerække → sammenlign.sql grøn,
+#                                    uberoert.sql AFVIGER for linkpersonen (den er ikke importens, kun fordi en INSERT
+#                                    står før foer; importens første listerække for den er en DELETE).
+#   kolonnebillede_mangler           (fix-runde 1, I1) foer_ub3's kolonnebillede for linkpersonen sat til NULL →
+#                                    sammenlign.sql KOLONNE_IKKE_PAA_LISTEN og uberoert.sql AFVIGER, begge »kolonnebilledet
+#                                    mangler«.
+#   uberoert_slettet_fremmed         (fix-runde 1, I1) en fremmed slaegtsnavn_karantaene-række slettet i vinduet → AFVIGER
+#                                    med {*}, også med en gyldig tilladelse for dens cache-kolonne (står som ubrugt).
 #   vindue_kun_egne_raekker          efter alt_fundet: snapshot → ægte replay → snapshot; vinduet ser kun autorisationens
 #                                    nøgle (indholdet stemmer med replay-logningens after_sha256); før→sidste er også
 #                                    grøn; et snapshot, mens en efterladt koblet batch står open, afvises.
@@ -353,6 +364,78 @@ ub_roed "$UB" foer efter_ub2 "$tmp/ub6.log" IMPORT_UBEROERT_AFVIGER "person $lpk
 grep -qxF "FREMMED|ÆNDRET|person|$lpk|{visning_navn}|opdigtet|afvist" "$tmp/ub6.log" \
   || { cat "$tmp/ub6.log" >&2; fail "uberoert_tilladelsesliste: linkpersonen med DELETE+INSERT i vinduet står ikke som fremmed med elementet"; }
 echo "OK uberoert_tilladelsesliste (opregnet med grund → UBEROERT_OK 1; anden kolonne → AFVIGER; uden grund og ikke-cache → TILLAD_UGYLDIG; DELETE+INSERT i vinduet er stadig fremmed)"
+
+# ---------- uberoert_tillad_formatfejl (Task 4 fix-runde 1, I1) ----------
+# Tilladelsesfilen fail-closed: en fil, der ikke findes, en linje med fem felter (ellers gyldig: uden antalskontrollen
+# blev den accepteret) og pk, der ikke er et json-objekt (et array og ikke-json) → hver IMPORT_UBEROERT_TILLAD_UGYLDIG.
+ub_roed "$UB" foer efter_ub "$tmp/ub7.log" IMPORT_UBEROERT_TILLAD_UGYLDIG "fil $tmp/findes-ikke.tsv" "$tmp/findes-ikke.tsv"
+grep -qF "IMPORT_UBEROERT_TILLAD_UGYLDIG: fil $tmp/findes-ikke.tsv (filen findes ikke eller kan ikke læses)" "$tmp/ub7.log" \
+  || { cat "$tmp/ub7.log" >&2; fail "uberoert_tillad_formatfejl: forventede »filen findes ikke eller kan ikke læses«"; }
+printf 'person\t{"id":%s}\tvisning_navn\tL1b-test\tekstra felt\n' "$link" > "$tmp/tillad-fem.tsv"
+ub_roed "$UB" foer efter_ub "$tmp/ub8.log" IMPORT_UBEROERT_TILLAD_UGYLDIG "linje 1" "$tmp/tillad-fem.tsv"
+grep -qF 'IMPORT_UBEROERT_TILLAD_UGYLDIG: linje 1 (forventede 4 tab-adskilte felter (tabel, pk, kolonne, grund), fandt 5)' "$tmp/ub8.log" \
+  || { cat "$tmp/ub8.log" >&2; fail "uberoert_tillad_formatfejl: forventede afvisning af fem felter"; }
+printf 'person\t[%s]\tvisning_navn\tL1b-test: pk som array\nperson\tikke-json\tvisning_navn\tL1b-test: pk ikke json\n' "$link" > "$tmp/tillad-pk.tsv"
+ub_roed "$UB" foer efter_ub "$tmp/ub9.log" IMPORT_UBEROERT_TILLAD_UGYLDIG "linje 1" "$tmp/tillad-pk.tsv"
+grep -qF 'IMPORT_UBEROERT_TILLAD_UGYLDIG: linje 1 (pk er ikke et json-objekt)' "$tmp/ub9.log" \
+  && grep -qF 'IMPORT_UBEROERT_TILLAD_UGYLDIG: linje 2 (pk er ikke et json-objekt)' "$tmp/ub9.log" \
+  || { cat "$tmp/ub9.log" >&2; fail "uberoert_tillad_formatfejl: forventede afvisning af pk som array og som ikke-json"; }
+echo "OK uberoert_tillad_formatfejl (fil findes ikke, fem felter, pk som array og ikke-json → TILLAD_UGYLDIG)"
+
+# ---------- uberoert_genindsat_foer_foer (Task 4 fix-runde 1, C1) ----------
+# ub6's opdigtede DELETE+INSERT for linkpersonen ligger nu FØR et nyt foer-snapshot. Rækken fandtes før importen (dens
+# første listerække er DELETE), så den er ikke importens egen. En anden forbindelse ændrer visning_navn i vinduet, og en
+# opdigtet UPDATE-listerække med korrekt after_sha256 logger det (som en L1b-writers regen): sammenlign.sql er grøn
+# (listen er fuldstændig), men uberoert.sql skal opregne personen → AFVIGER med elementet.
+snap "$UB" foer_ub3
+a "$UB" "UPDATE public.person SET visning_navn=visning_navn||' (igen)' WHERE id=$link" >/dev/null
+a "$UB" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner,after_sha256)
+  SELECT '$IMPUB','$ub_batch','opdigtet-regen',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id='$ub_batch'),
+         'person',jsonb_build_object('id',$link::bigint),'UPDATE','projektion',false,ARRAY['visning_navn'],
+         private.creation_import_after_sha('person',jsonb_build_object('id',$link::bigint))" >/dev/null
+snap "$UB" efter_ub3
+groen "$UB" foer_ub3 efter_ub3 "$tmp/ub10s.log"
+ub_roed "$UB" foer_ub3 efter_ub3 "$tmp/ub10.log" IMPORT_UBEROERT_AFVIGER "person $lpk"
+grep -qxF "FREMMED|ÆNDRET|person|$lpk|{visning_navn}|opdigtet-regen|afvist" "$tmp/ub10.log" \
+  || { cat "$tmp/ub10.log" >&2; fail "uberoert_genindsat_foer_foer: linkpersonen står ikke som fremmed med elementet"; }
+echo "OK uberoert_genindsat_foer_foer (DELETE+INSERT før foer gør ikke en ældre række til importens; sammenlign grøn, uberoert AFVIGER)"
+
+# ---------- kolonnebillede_mangler (Task 4 fix-runde 1, I1) ----------
+# Kolonnebilledet fjernes som ejer fra foer_ub3's række for linkpersonen (som et snapshot taget med en ældre
+# snapshot.sql): sammenlign.sql → KOLONNE_IKKE_PAA_LISTEN med »kolonnebilledet mangler«, uberoert.sql → AFVIGER med
+# samme forklaring.
+a "$UB" "UPDATE import_kontrol.snapshot SET kolonner=NULL WHERE navn='foer_ub3' AND tabel='person' AND pk=jsonb_build_object('id',$link::bigint)" >/dev/null
+roed "$UB" foer_ub3 efter_ub3 "$tmp/ub11s.log" IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN "person $lpk"
+grep -qF "IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN: person $lpk (kolonnebilledet mangler i snapshot foer_ub3" "$tmp/ub11s.log" \
+  && [ "$(felt "$tmp/ub11s.log" fund)" = 1 ] \
+  || { cat "$tmp/ub11s.log" >&2; fail "kolonnebillede_mangler: sammenlign.sql meldte ikke det manglende kolonnebillede (præcis ét fund)"; }
+ub_roed "$UB" foer_ub3 efter_ub3 "$tmp/ub11.log" IMPORT_UBEROERT_AFVIGER "person $lpk"
+grep -qF "IMPORT_UBEROERT_AFVIGER: person $lpk (kolonnebilledet mangler i snapshot foer_ub3 eller efter_ub3" "$tmp/ub11.log" \
+  && grep -qxF "FREMMED|ÆNDRET|person|$lpk|{?}|opdigtet-regen|afvist" "$tmp/ub11.log" \
+  || { cat "$tmp/ub11.log" >&2; fail "kolonnebillede_mangler: uberoert.sql meldte ikke det manglende kolonnebillede"; }
+echo "OK kolonnebillede_mangler (sammenlign.sql og uberoert.sql melder et manglende kolonnebillede)"
+
+# ---------- uberoert_slettet_fremmed (Task 4 fix-runde 1, I1) ----------
+# En fremmed række i en afledt cache-tabel (slaegtsnavn_karantaene for linkpersonen, opdigtet) indsættes før foer_ub4 og
+# slettes af en anden forbindelse i vinduet → AFVIGER med {*}; også med en gyldig tilladelse for rækkens cache-kolonne
+# (en SLETTET række kan aldrig tillades), og tilladelsen står som ubrugt.
+[ "$(a "$UB" "SELECT count(*) FROM public.slaegtsnavn_karantaene WHERE person_id=$link")" = 0 ] \
+  || fail "uberoert_slettet_fremmed: linkpersonen har allerede en karantænerække"
+a "$UB" "INSERT INTO public.slaegtsnavn_karantaene(person_id,n_distinct) VALUES ($link,2)" >/dev/null
+snap "$UB" foer_ub4
+a "$UB" "DELETE FROM public.slaegtsnavn_karantaene WHERE person_id=$link" >/dev/null
+snap "$UB" efter_ub4
+kpk="{\"person_id\": $link}"
+ub_roed "$UB" foer_ub4 efter_ub4 "$tmp/ub12.log" IMPORT_UBEROERT_AFVIGER "slaegtsnavn_karantaene $kpk"
+grep -qF "IMPORT_UBEROERT_AFVIGER: slaegtsnavn_karantaene $kpk (kolonner {*}; rækken er slettet og kan ikke tillades" "$tmp/ub12.log" \
+  && grep -qxF "FREMMED|SLETTET|slaegtsnavn_karantaene|$kpk|{*}|∅|afvist" "$tmp/ub12.log" \
+  || { cat "$tmp/ub12.log" >&2; fail "uberoert_slettet_fremmed: den slettede fremmede række står ikke som SLETTET og afvist"; }
+printf 'slaegtsnavn_karantaene\t{"person_id":%s}\tn_distinct\tL1b-test: regen sletter karantænen\n' "$link" > "$tmp/tillad-slettet.tsv"
+ub_roed "$UB" foer_ub4 efter_ub4 "$tmp/ub13.log" IMPORT_UBEROERT_AFVIGER "slaegtsnavn_karantaene $kpk" "$tmp/tillad-slettet.tsv"
+grep -qxF "TILLAD_UBRUGT|linje 1|slaegtsnavn_karantaene|$kpk|n_distinct" "$tmp/ub13.log" \
+  && ! grep -q 'IMPORT_UBEROERT_TILLAD_UGYLDIG' "$tmp/ub13.log" \
+  || { cat "$tmp/ub13.log" >&2; fail "uberoert_slettet_fremmed: tilladelsen skulle være gyldig, men ubrugt"; }
+echo "OK uberoert_slettet_fremmed (SLETTET fremmed række → AFVIGER {*}, også med en gyldig tilladelse)"
 
 # ---------- midlertidig_kun_paa_listen, del 2: opdigtede listenøgler uden diff ----------
 # Indsat som ejer direkte i listen (efter importen, før snapshottet efter_opdigtet, altså i vinduet):
