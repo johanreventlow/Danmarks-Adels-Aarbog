@@ -42,6 +42,9 @@ PAGE_MAPS = {'CALAMARI_R6_TO_PDF_V1': CALAMARI_R6_TO_PDF_V1}
 STAMME_BOGSTAV_1939_RE = re.compile(r'^\s{10,}([IVXLivxl]{1,6})\s+([A-D])\.?\s*$')
 
 HEADER_RULE_VERSION = 'header-2018-20-v1'
+# Grammatik -> regelversion. '2018-20' er den oprindelige; '2018-20-r2' læser overskrifterne med
+# segment.stamtavle_forloeb (den generelle stamtavleprofil).
+HEADER_RULE_VERSIONS = {'2018-20': HEADER_RULE_VERSION, '2018-20-r2': 'header-2018-20-r2-v1'}
 LEVELS = ('linje', 'slaegtled', 'kuld', 'aegteskab')
 LEGACY_FIELDS = ('linje', 'nr', 'slaegtled_lokal', 'slaegtled_gennem', 'kuld')
 ROMAN_VALUES = {'I': 1, 'V': 5, 'X': 10}
@@ -157,6 +160,83 @@ def _scan(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[d
     return headers, posts, ranges
 
 
+def _scan_generel(text: str, gp: dict[str, Any]
+                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Som _scan, men overskrifterne læses af segment.stamtavle_forloeb (samme afgørelser som den
+    generelle segmenter): linjens romertal kun via linjeoverskrift eller sidehoved; øvrige
+    romertal er kuld, også i én-linjes-formen »<ordinal> slægtled, <romertal>, nr. a-b«, som giver
+    en slægtleds- og en kuldoverskrift med hvert sit spænd. En ulæst overskrift annullerer kuld og
+    ægteskab, og posterne efter den (til næste linje, slægtled eller kuld) får årsagen
+    ulaest_overskrift."""
+    lines = text.split('\n')
+    bases, pages, cursor, page = [], [], 0, None
+    for line in lines:
+        bases.append(cursor)
+        cursor += len(line) + 1
+        m = segment.PAGE_RE.match(line)
+        if m:
+            page = int(m.group(1))
+        pages.append(page)
+
+    headers: list[dict[str, Any]] = []
+    posts: list[dict[str, Any]] = []
+    ranges: list[dict[str, Any]] = []
+    active: dict[str, dict[str, Any]] = {}
+    ulaest = False
+
+    def activate(level: str, header: dict[str, Any]) -> None:
+        nonlocal ulaest
+        for lower in LEVELS[LEVELS.index(level):]:
+            active.pop(lower, None)
+        active[level] = header
+        headers.append(header)
+        if level != 'aegteskab':
+            ulaest = False
+
+    for i, art, data in segment.stamtavle_forloeb(lines, gp):
+        line = lines[i]
+        if art == 'linje':
+            char_from, char_to = _span(line, bases[i])
+            last = data['til']
+            if data['via'] == 'overskrift':
+                char_to = _span(lines[last], bases[last])[1]
+            activate('linje', _header('header_linje', text, char_from, char_to, pages[i], pages[last],
+                                      {'roman': data['roman'], 'found_via': data['via']}))
+        elif art == 'kuld':
+            char_from, char_to = _span(line, bases[i])
+            activate('kuld', _header('header_kuld', text, char_from, char_to, pages[i], pages[i],
+                                     {'kuld': data['roman']}))
+        elif art == 'slaegtled':
+            char_from, char_to = _span(line, bases[i])
+            activate('slaegtled', _header('header_slaegtled', text, char_from, char_to, pages[i], pages[i], {
+                'ordinal': ordinal_to_int(data.group(1)), 'label_raw': data.group(1),
+                'gennem': ordinal_to_int(data.group(2)) if data.group(2) else None}))
+        elif art == 'slaegtled_kuld':
+            slg_to = line.index('slægtled', data.end(1)) + len('slægtled')
+            activate('slaegtled', _header('header_slaegtled', text, bases[i] + data.start(1), bases[i] + slg_to,
+                                          pages[i], pages[i], {'ordinal': ordinal_to_int(data.group(1)),
+                                                               'label_raw': data.group(1), 'gennem': None}))
+            activate('kuld', _header('header_kuld', text, bases[i] + data.start(2), bases[i] + data.end(2),
+                                     pages[i], pages[i], {'kuld': data.group(2), 'nr_fra': int(data.group(3)),
+                                                          'nr_til': int(data.group(4))}))
+        elif art == 'aegteskab':
+            char_from, char_to = _span(line, bases[i])
+            activate('aegteskab', _header('header_aegteskab', text, char_from, char_to, pages[i], pages[i], {}))
+        elif art == 'ulaest':
+            active.pop('kuld', None)
+            active.pop('aegteskab', None)
+            ulaest = True
+        elif art == 'post':
+            posts.append({'nr': int(data.group(2)), 'nr_label': data.group(2) + data.group(3),
+                          'page': pages[i], 'active': dict(active), 'ulaest': ulaest})
+        elif art in ('tekst', 'kontekst'):
+            m = RANGE_RE.match(line)
+            if m and 'linje' in active:
+                ranges.append({'lo': int(m.group(1)), 'hi': int(m.group(2)),
+                               'linje': active['linje']['element_id'], 'after_posts': len(posts)})
+    return headers, posts, ranges
+
+
 def _numbers_consecutive(seq: list[tuple[int, int]]) -> bool:
     """seq = (fra, til) i dokumentorden: en post er (nr, nr), et interval (lo, hi). Start i 1;
     en post må gentage forrige nr (15a/15b); et interval skal begynde lige efter forrige nr."""
@@ -210,13 +290,17 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
     """parents: 5b-bundne forælder-barn-par som {child, parent} record_keys. Barn og forælder i samme linje
     skal stå præcis ét slægtled fra hinanden; ellers unresolved (et skift uden overskrift midt i et slægtled
     ses ikke af legacy, der er samme læsning af teksten)."""
-    if profile.get('grammar', '2018-20') != '2018-20':
+    grammar = profile.get('grammar', '2018-20')
+    if grammar not in HEADER_RULE_VERSIONS:
         raise HeaderManifestError('HEADER_GRAMMAR_NEEDS_GUIDE')   # 1939: build_manifest_by_offset
     expected_sha = profile.get('raw_text_sha256')
     if expected_sha is not None and hashlib.sha256(rendition_bytes).hexdigest() != expected_sha:
         raise HeaderManifestError('HEADER_RENDITION_SHA_MISMATCH')
     entry_codes = list(profile['entry_codes'])
-    headers, posts, ranges = _scan(rendition_bytes.decode('utf-8'))
+    if grammar == '2018-20':
+        headers, posts, ranges = _scan(rendition_bytes.decode('utf-8'))
+    else:
+        headers, posts, ranges = _scan_generel(rendition_bytes.decode('utf-8'), segment.UDGAVE_PROFILER[grammar])
     legacy_by_key = {row['record_key']: row for row in legacy}
 
     placements = []
@@ -234,6 +318,8 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
             reasons.append('mangler_linje')
         if slaegtled is None:
             reasons.append('umarkeret_slaegtled')
+        if post.get('ulaest'):
+            reasons.append('ulaest_overskrift')
         values = {
             'linje': post['entry_code'], 'nr': post['nr'],
             'slaegtled_lokal': slaegtled['parsed']['ordinal'] if slaegtled else None,
@@ -286,7 +372,7 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
         disagreements.append({'record_key': key, 'field': 'mangler_i_rendition'})
 
     return {
-        'header_rule_version': profile.get('header_rule_version', HEADER_RULE_VERSION),
+        'header_rule_version': profile.get('header_rule_version', HEADER_RULE_VERSIONS[grammar]),
         'headers': headers,
         'placements': placements,
         'invariants': _invariants(headers, posts, ranges, entry_codes),
@@ -1243,13 +1329,14 @@ def main(argv: list[str] | None = None) -> int:
     if profile.get('guide_text_sha256') is not None and not args.guide_text:
         raise HeaderManifestError('HEADER_GUIDE_TEXT_REQUIRED')
     # Renditionen er sha-bundet af profilen; kun manifestet og eksporten er private.
-    if grammar == '2018-20':
+    if grammar in HEADER_RULE_VERSIONS:
         if not args.legacy_json:
             raise HeaderManifestError('HEADER_LEGACY_JSON_REQUIRED')
         legacy = json.loads(_private_path(args.legacy_json).read_text(encoding='utf-8'))
         manifest = build_manifest(rendition, {
+            'grammar': grammar,
             'raw_text_sha256': profile['raw_text_sha256'], 'entry_codes': legacy['entries'],
-            'header_rule_version': profile.get('header_rule_version', HEADER_RULE_VERSION)},
+            'header_rule_version': profile.get('header_rule_version', HEADER_RULE_VERSIONS[grammar])},
             legacy['rows'], legacy.get('parents'))
     else:
         if not args.records_json:

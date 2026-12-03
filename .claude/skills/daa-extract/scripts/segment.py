@@ -926,6 +926,344 @@ def _segment_1939(lines, profile):
     return posts
 
 
+# ---------------------------------------------------------------------------------------------
+# Generel stamtavleprofil (7b L1a). Én segmenter for stamtavleafsnit, hvis layout ligner
+# 2018-20's, men hvor linjens romertal ikke kan læses af LINJE_NAME (små bogstaver, en linje
+# helt uden overskrift). Al udgaveviden bor i profilen; koden kender ingen slægt.
+#
+#   * Et romertal er en LINJE, når profilens `linje_romertal_kontekst` siger det: 'overskrift'
+#     (næste betydende linje er en linjeoverskrift, `linje_overskrift_re`) eller 'sidehoved'
+#     (sidens sidehoved nævner »<romertal> linje«; en side uden sidehoved, som en linjes
+#     første side, bruger det næste sidehoved). Et romertal lig den aktive linje er aldrig en ny
+#     linje. Alle andre romertal er KULD.
+#   * Én-linjes-overskriften »<ordinal> slægtled, <romertal>, nr. a-b« giver slægtled og kuld;
+#     den gælder kun fritstående (ikke en ombrudt henvisning i prosa).
+#   * Et højere niveau annullerer de lavere (linje > slægtled > kuld > ægteskab), som i
+#     build_header_manifest.
+#   * `efterskrift_re` afslutter forrige post; derefter er hvert afsnit, der begynder med
+#     `unummereret_post_re`, en unummereret post (afsnittet slutter ved en tom linje).
+#     Øvrig tekst i efterskriften (billedtekst) placeres ikke, men tælles.
+#   * En overskrift, grammatikken ikke kan læse, placeres aldrig stille: en linjeoverskrift uden
+#     romertal, eller en kolon-afsluttet linje efter en post (som ellers klæbede til posten og
+#     lod næste post arve forrige kontekst). Den lukker posten, annullerer kuld og ægteskab og
+#     tælles i rapporten; afvigelser_fra_facit kræver 0.
+# ---------------------------------------------------------------------------------------------
+LINJE_OVERSKRIFT_GENEREL_RE = re.compile(
+    r'^\s*(?:Den\s+\w+(?:\s+\w+){0,3}\s+linje(?:\s+af\s+\d{4})?|Linjen\s+\w+(?:\s+\w+){0,3})\s*$',
+    re.I)
+SIDEHOVED_LINJE_RE = re.compile(r'\b([IVXL]{1,6})\s+linje\s*$', re.I)
+SLAEGTLED_KULD_RE = re.compile(
+    r'^\s*(\w+)\s+slægtled,\s*([IVXL]{1,6}),\s*nr\.\s*(\d{1,4})\s*[-–]\s*(\d{1,4})\.?\s*$')
+EFTERSKRIFT_RE = re.compile(r'^\s*Endvidere\s+forekommer\b.*:\s*$', re.I)
+UNUMMERERET_POST_RE = re.compile(r'^\s*[A-ZÆØÅ]\w*(?:\s+\w+){1,4}\s+[–-]\s+\S')
+
+
+def _naeste_betydende(lines, k, profile):
+    """Første linje fra k, der ikke er tom, sidemarkør eller støj efter profilens regel."""
+    while k < len(lines):
+        if not (profile['page_re'].match(lines[k]) or not lines[k].strip()
+                or is_noise(lines, k, profile['noise_rule'])):
+            return k
+        k += 1
+    return None
+
+
+def _sidehoved_romertal(lines, profile):
+    """(linjeindeks, side, romertal|None) for hvert sidehoved (støj efter profilens regel)."""
+    out = []
+    side = None
+    for i, line in enumerate(lines):
+        m = profile['page_re'].match(line)
+        if m:
+            side = int(m.group(1))
+            continue
+        if line.strip() and is_noise(lines, i, profile['noise_rule']):
+            naevnt = profile['sidehoved_linje_re'].search(line)
+            out.append((i, side, naevnt.group(1).upper() if naevnt else None))
+    return out
+
+
+def _romertal_som_linje(lines, i, roman, profile, sidehoveder, side, aktiv_linje):
+    """('overskrift', sidste overskriftsindeks) | ('sidehoved', i) | (None, i)."""
+    kontekster = profile['linje_romertal_kontekst']
+    if 'overskrift' in kontekster:
+        j = _naeste_betydende(lines, i + 1, profile)
+        if j is not None and profile['linje_overskrift_re'].match(lines[j]):
+            return 'overskrift', j
+    if 'sidehoved' in kontekster and roman != aktiv_linje:
+        egne = [r for _k, s, r in sidehoveder if s == side]
+        senere = [r for k, _s, r in sidehoveder if k > i]
+        naevnt = egne[0] if egne else (senere[0] if senere else None)
+        if naevnt == roman:
+            return 'sidehoved', i
+    return None, i
+
+
+def _fritstaaende(lines, i, profile):
+    """Står linjen alene: forrige linje er tom, en sidemarkør eller støj (ikke ombrudt prosa)."""
+    if i == 0:
+        return True
+    forrige = lines[i - 1]
+    return (not forrige.strip() or bool(profile['page_re'].match(forrige))
+            or is_noise(lines, i - 1, profile['noise_rule']))
+
+
+def stamtavle_forloeb(lines, profile):
+    """Klassificér hver linje efter den generelle stamtavleprofil: [(indeks, art, data)].
+
+    Fælles for segmenteren og overskriftsmanifestet (build_header_manifest), så de læser
+    overskrifterne ens. Arter: side, linje, kuld, slaegtled, slaegtled_kuld, aegteskab,
+    efterskrift, post, unummereret, afsnit_slut, ulaest, tekst, kontekst, uplaceret.
+    """
+    sidehoveder = _sidehoved_romertal(lines, profile)
+    out = []
+    side = linje = None
+    post_aaben = efterskrift = afsnit_aabent = False
+    forbrugt = set()
+    for i, line in enumerate(lines):
+        m = profile['page_re'].match(line)
+        if m:
+            side = int(m.group(1))
+            out.append((i, 'side', side))
+            continue
+        if i in forbrugt:
+            continue
+        if not line.strip():
+            if afsnit_aabent:
+                afsnit_aabent = False
+                out.append((i, 'afsnit_slut', None))
+            continue
+        if is_noise(lines, i, profile['noise_rule']):
+            continue
+        m = profile['romertal_re'].match(line)
+        if m:
+            roman = m.group(1)
+            via, slut = _romertal_som_linje(lines, i, roman, profile, sidehoveder, side, linje)
+            post_aaben = efterskrift = afsnit_aabent = False
+            if via:
+                linje = roman
+                forbrugt.update(range(i + 1, slut + 1))
+                out.append((i, 'linje', {'roman': roman, 'via': via, 'til': slut}))
+            else:
+                out.append((i, 'kuld', {'roman': roman}))
+            continue
+        if profile['linje_overskrift_re'].match(line):
+            post_aaben = efterskrift = afsnit_aabent = False
+            out.append((i, 'ulaest', None))
+            continue
+        m = profile['slaegtled_kuld_re'].match(line)
+        if m and ordinal_to_int(m.group(1)) is not None and _fritstaaende(lines, i, profile):
+            post_aaben = efterskrift = afsnit_aabent = False
+            out.append((i, 'slaegtled_kuld', m))
+            continue
+        for art, noegle in (('slaegtled', 'slaegtled_re'), ('aegteskab', 'aegteskab_re')):
+            m = profile[noegle].match(line)
+            if m:
+                break
+        if m:
+            post_aaben = efterskrift = afsnit_aabent = False
+            out.append((i, art, m))
+            continue
+        if profile['efterskrift_re'].match(line):
+            post_aaben = afsnit_aabent = False
+            efterskrift = True
+            out.append((i, 'efterskrift', None))
+            continue
+        m = profile['post_re'].match(line)
+        if m:
+            efterskrift = afsnit_aabent = False
+            post_aaben = True
+            out.append((i, 'post', m))
+            continue
+        if efterskrift and profile['unummereret_post_re'].match(line):
+            afsnit_aabent = True
+            out.append((i, 'unummereret', None))
+            continue
+        if (post_aaben or efterskrift) and line.rstrip().endswith(':'):
+            post_aaben = efterskrift = afsnit_aabent = False
+            out.append((i, 'ulaest', None))
+            continue
+        if post_aaben or afsnit_aabent:
+            out.append((i, 'tekst', None))
+        elif efterskrift:
+            out.append((i, 'uplaceret', None))
+        else:
+            out.append((i, 'kontekst', None))
+    return out
+
+
+def _flush_generel(posts, cur):
+    if not cur or not cur.get('_lines'):
+        return
+    sider = cur.pop('_pages')
+    cur['sider'] = str(sider[0]) if sider[0] == sider[-1] else f'{sider[0]}-{sider[-1]}'
+    # Unummererede poster har ingen trykt adresse; deres nøgle dannes nedstrøms af navnefrie
+    # værdier (efter_lokal_id + unummereret_nr), aldrig af en optælling her.
+    cur['lokal_id'] = (f"{cur['linje']}.{cur['nr_label']}"
+                       if cur['postklasse'] == 'nummereret' and cur.get('linje') else None)
+    cur['raw_text'] = norm(' '.join(cur.pop('_lines')))
+    cur['linjer'] = {'fra': cur.pop('_linje_fra'), 'til': cur.pop('_linje_til')}
+    posts.append(cur)
+
+
+def _rapport_generel(posts, linje_via, ulaeste, kontekst, uplaceret):
+    """Kun tal, romertal og lokal_id'er — aldrig posttekst."""
+    nummererede = [p for p in posts if p['postklasse'] == 'nummereret']
+    pr_linje, dubletter, huller, fald = {}, {}, {}, 0
+    by_linje = {}
+    for p in nummererede:
+        if p['linje']:
+            by_linje.setdefault(p['linje'], []).append(p)
+    for lin, ps in by_linje.items():
+        pr_linje[lin] = len(ps)
+        labels = [p['nr_label'] for p in ps]
+        d = sorted({l for l in labels if labels.count(l) > 1})
+        if d:
+            dubletter[lin] = d
+        base = sorted({p['nr'] for p in ps})
+        h = [n for n in range(base[0], base[-1] + 1) if n not in set(base)]
+        if h:
+            huller[lin] = h
+        forrige = None
+        for p in ps:
+            if p['slaegtled_lokal'] is None:
+                continue
+            if forrige is not None and p['slaegtled_lokal'] < forrige:
+                fald += 1
+            forrige = p['slaegtled_lokal']
+    return {
+        'poster': len(nummererede),
+        'unummererede': len(posts) - len(nummererede),
+        'pr_linje': dict(sorted(pr_linje.items())),
+        'linje_via': linje_via,
+        'poster_uden_linje': sum(1 for p in nummererede if not p['linje']),
+        'poster_uden_slaegtled': sum(1 for p in nummererede if p['slaegtled'] is None),
+        'ulaeste_overskrifter': ulaeste,
+        'kontekstlinjer': kontekst,
+        'uplacerede_linjer': uplaceret,
+        'dubletter': dubletter,
+        'huller': huller,
+        'slaegtled_fald': fald,
+    }
+
+
+def segmenter_stamtavle_generel(lines, profile):
+    """(poster, rapport) for den generelle stamtavleprofil; rapporten har kun tal."""
+    posts = []
+    linje = slaegtled = kuld = marr = None
+    slaegtled_lokal = slaegtled_gennem = None
+    side = cur = efter = None
+    unummereret_nr = 0
+    linje_via = {}
+    ulaeste = []
+    kontekst = uplaceret = 0
+
+    def luk():
+        nonlocal cur
+        _flush_generel(posts, cur)
+        cur = None
+
+    for i, art, data in stamtavle_forloeb(lines, profile):
+        if art == 'side':
+            side = data
+            continue
+        if art == 'tekst':
+            cur['_lines'].append(lines[i].strip())
+            cur['_linje_til'] = i + 1
+            if cur['_pages'][-1] != side:
+                cur['_pages'].append(side)
+            continue
+        if art == 'kontekst':
+            kontekst += 1
+            continue
+        if art == 'uplaceret':
+            uplaceret += 1
+            continue
+        luk()
+        if art == 'linje':
+            linje = data['roman']
+            linje_via[linje] = data['via']
+            slaegtled = kuld = marr = slaegtled_lokal = slaegtled_gennem = None
+        elif art == 'kuld':
+            kuld, marr = data['roman'], None
+        elif art in ('slaegtled', 'slaegtled_kuld'):
+            slaegtled = data.group(1)
+            slaegtled_lokal = ordinal_to_int(data.group(1))
+            slaegtled_gennem = (ordinal_to_int(data.group(2))
+                                if art == 'slaegtled' and data.group(2) else None)
+            kuld = data.group(2) if art == 'slaegtled_kuld' else None
+            marr = None
+        elif art == 'aegteskab':
+            marr = norm(data.group(1))
+        elif art == 'efterskrift':
+            nummererede = [p for p in posts if p['postklasse'] == 'nummereret']
+            efter = nummererede[-1]['lokal_id'] if nummererede else None
+            unummereret_nr = 0
+        elif art == 'ulaest':
+            ulaeste.append(i + 1)
+            kuld = marr = None
+        elif art == 'post':
+            cur = {'linje': linje, 'nr': int(data.group(2)), 'nr_label': data.group(2) + data.group(3),
+                   'usikker': bool(data.group(1)), 'kuld': kuld, 'slaegtled': slaegtled,
+                   'slaegtled_lokal': slaegtled_lokal, 'slaegtled_gennem': slaegtled_gennem,
+                   'aegteskab_kontekst': marr, 'postklasse': 'nummereret',
+                   '_lines': [data.group(4)], '_pages': [side], '_linje_fra': i, '_linje_til': i + 1}
+        elif art == 'unummereret':
+            unummereret_nr += 1
+            cur = {'linje': linje, 'nr': None, 'nr_label': None, 'usikker': False, 'kuld': None,
+                   'slaegtled': None, 'slaegtled_lokal': None, 'slaegtled_gennem': None,
+                   'aegteskab_kontekst': None, 'postklasse': 'unummereret',
+                   'efter_lokal_id': efter, 'unummereret_nr': unummereret_nr,
+                   '_lines': [lines[i].strip()], '_pages': [side], '_linje_fra': i, '_linje_til': i + 1}
+    luk()
+    return posts, _rapport_generel(posts, linje_via, ulaeste, kontekst, uplaceret)
+
+
+FACIT_TOTALER = ('poster', 'unummererede')
+STRUKTUR_SKAL_VAERE_NUL = ('poster_uden_linje', 'poster_uden_slaegtled', 'ulaeste_overskrifter',
+                           'slaegtled_fald', 'dubletter', 'huller')
+
+
+def afvigelser_fra_facit(rapport, facit):
+    """Afvigelser mellem en tør segmentering og facit ({totaler + antal pr. linje}).
+
+    Ud over facits tal kræves 0 i strukturtællingerne: en ulæst overskrift, en post uden linje
+    eller slægtled, et slægtledsfald, en dublet eller et hul er altid en afvigelse — tallene alene
+    kan ikke se en post, der er placeret forkert inden for den rigtige linje."""
+    afv = []
+
+    def tjek(felt, forventet, faktisk):
+        if forventet != faktisk:
+            afv.append({'felt': felt, 'forventet': forventet, 'faktisk': faktisk})
+
+    for felt in FACIT_TOTALER:
+        if felt in facit:
+            tjek(felt, facit[felt], rapport[felt])
+    linjer = {k: v for k, v in facit.items() if k not in FACIT_TOTALER}
+    for lin in sorted(set(linjer) | set(rapport['pr_linje'])):
+        tjek(lin, linjer.get(lin, 0), rapport['pr_linje'].get(lin, 0))
+    for felt in STRUKTUR_SKAL_VAERE_NUL:
+        v = rapport[felt]
+        antal = v if isinstance(v, int) else (sum(len(x) for x in v.values()) if isinstance(v, dict)
+                                              else len(v))
+        tjek(felt, 0, antal)
+    return afv
+
+
+def _segment_stamtavle_generel(lines, profile):
+    posts, rapport = segmenter_stamtavle_generel(lines, profile)
+    json.dump(posts, sys.stdout, ensure_ascii=False, indent=2)
+    sys.stdout.write('\n')
+    print(f"[segment-generel] {rapport['poster']} nummererede poster, "
+          f"{rapport['unummererede']} unummererede", file=sys.stderr)
+    for lin, antal in rapport['pr_linje'].items():
+        print(f"[segment-generel] linje {lin} ({rapport['linje_via'].get(lin)}): {antal} poster",
+              file=sys.stderr)
+    for felt in STRUKTUR_SKAL_VAERE_NUL + ('kontekstlinjer', 'uplacerede_linjer'):
+        print(f'[segment-generel] {felt}: {rapport[felt]}', file=sys.stderr)
+    return posts
+
+
 # Profilen er den eneste udgave-dispatch. Regexer og adfærdsforskelle er
 # deklareret her, så nye boglayout ikke sniger sig ind som spredte årstals-if'er.
 UDGAVE_PROFILER = {
@@ -989,6 +1327,29 @@ UDGAVE_PROFILER['1939-v2'] = {
 UDGAVE_PROFILER['2018-20-v2'] = {
     **UDGAVE_PROFILER['2018-20'],
     'noise_rule': 'page_header',
+}
+
+# 2018-20-r2 (7b L1a): udgavens nyere stamtavleafsnit gennem den generelle segmenter. Linjens
+# romertal læses af linje_overskrift_re eller sidehovedet (aldrig af LINJE_NAME); støjreglen er
+# v2's. De eksisterende profiler og deres segmentere er uændrede.
+UDGAVE_PROFILER['2018-20-r2'] = {
+    'segmenter': _segment_stamtavle_generel,
+    'page_re': PAGE_RE,
+    'post_re': POST_RE,
+    'slaegtled_re': SLGT_RE,
+    'romertal_re': ROMAN_RE,
+    'aegteskab_re': MARR_RE,
+    'noise_rule': 'page_header',
+    'linje_overskrift_re': LINJE_OVERSKRIFT_GENEREL_RE,
+    'linje_romertal_kontekst': ('overskrift', 'sidehoved'),
+    'sidehoved_linje_re': SIDEHOVED_LINJE_RE,
+    'slaegtled_kuld_re': SLAEGTLED_KULD_RE,
+    'efterskrift_re': EFTERSKRIFT_RE,
+    'unummereret_post_re': UNUMMERERET_POST_RE,
+    'filter_page_noise': False,
+    'post_requires_spaerret_navn': False,
+    'lokal_id_dele': ('linje', 'nr_label'),
+    'lokal_id_dele_unummereret': ('efter_lokal_id', 'unummereret_nr'),
 }
 
 
@@ -1079,8 +1440,8 @@ if __name__ == '__main__':
           and sys.argv[4] == '--emit-evidence-ledger'):
         main(sys.argv[1], udgave=sys.argv[3], emit_evidence_ledger=sys.argv[5])
     elif (len(sys.argv) == 4 and sys.argv[2] == '--udgave'
-          and sys.argv[3] in ('1939', '1939-v2', '2018-20-v2')):
+          and sys.argv[3] in ('1939', '1939-v2', '2018-20-v2', '2018-20-r2')):
         main(sys.argv[1], udgave=sys.argv[3])
     else:
-        sys.exit('brug: segment.py raw.txt [--udgave 1939|1939-v2|2018-20-v2] '
+        sys.exit('brug: segment.py raw.txt [--udgave 1939|1939-v2|2018-20-v2|2018-20-r2] '
                  '[--emit-evidence-ledger ledger.json] > posts.json')
