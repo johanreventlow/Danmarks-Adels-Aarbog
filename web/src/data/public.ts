@@ -326,6 +326,38 @@ async function fetchRedaktionKladder(numIds: number[]): Promise<BioSourceVersion
   }
 }
 
+// »Kilde i Aarbogen« for en person uden bogens nummer, hentet for sig (#607 pkt 3c: personsidens cache henter detaljen,
+// før modellen afgør, om kilderne behøves, og lægger dem til bagefter). Samme opslag som fetchPersonDetail(…, true).
+export function hentPersonKilder(memberIds: string[]): Promise<SourceRef[]> {
+  return fetchProveniens(memberIds.map(Number).filter((n) => !Number.isNaN(n)));
+}
+
+// Narrativ-kontraktens version (#607 pkt 3b): én gang pr. side-indlæsning, ikke én ekstra rundtur før hver persons
+// biografi. Versionen skifter kun ved en deploy af databasen, og så indlæses siden alligevel igen ved næste besøg.
+// Kun et gyldigt svar gemmes; en fejl prøves igen ved næste person.
+let kontraktVersion: Promise<number> | null = null;
+function hentKontraktVersion(rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>): Promise<number> {
+  if (!kontraktVersion) {
+    const loefte = (async () => {
+      let svar: { data: unknown; error: unknown };
+      try {
+        svar = await rpc('narrative_record_contract_version', {});
+      } catch {
+        throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+      }
+      if (svar.error || typeof svar.data !== 'number' || !Number.isInteger(svar.data)) {
+        throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+      }
+      return svar.data;
+    })();
+    kontraktVersion = loefte;
+    loefte.catch(() => { if (kontraktVersion === loefte) kontraktVersion = null; });
+  }
+  return kontraktVersion;
+}
+// Kun til tests: hver test styrer selv kontraktens svar.
+export function nulstilKontraktVersion(): void { kontraktVersion = null; }
+
 // memberIds: for en samme_som-foldet person, alle medlems-id'er i gruppen — narrativ + relationer
 // unioneres over dem (spec §8). Uden memberIds (ikke-foldet) = kun personens eget id.
 // hentKilder: kun sandt når personen mangler bog-nummer, så de ~1129 hovedposter ikke betaler for
@@ -343,16 +375,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     if (!hasRpc) {
       throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
     }
-    let versionResult: { data: unknown; error: unknown };
-    try {
-      versionResult = await rpcClient.rpc!('narrative_record_contract_version', {});
-    } catch {
-      throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
-    }
-    if (versionResult.error || typeof versionResult.data !== 'number' || !Number.isInteger(versionResult.data)) {
-      throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
-    }
-    const contractVersion = versionResult.data;
+    const contractVersion = await hentKontraktVersion(rpcClient.rpc!.bind(rpcClient));
     const usesV2 = contractVersion >= 2;
     const [narr, rels, media, rpcVersions, factRows, kladder] = await Promise.all([
       // V1 keeps its existing fallback query.  At contract v2 this query is

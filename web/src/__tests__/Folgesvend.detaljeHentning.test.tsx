@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Review 36 P1: persondetaljen (og en besiddelses ejerrække) hentes ÉN gang ved et dybt link — ikke før modellen
 // findes, når den lander og igen, når den lazy geo-kæde laver et nyt model-objekt.
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   fetchEstateInfo: vi.fn(),
   fetchEstateOwners: vi.fn(),
   currentSession: vi.fn(),
+  hentSammeSomNaboer: vi.fn(),
+  authLytter: null as null | ((event: string, userId: string | null) => void),
 }));
 
 vi.mock('../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
@@ -31,6 +33,8 @@ vi.mock('../router', () => ({
   },
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+// #607 pkt 3c: personens samme_som-naboer til forhåndshentningen. Standard: opslaget fejler (ingen forhåndshentning).
+vi.mock('../data/sammeSomKanter', () => ({ hentSammeSomNaboer: mocks.hentSammeSomNaboer }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchPersonDetail: mocks.fetchPersonDetail,
@@ -42,7 +46,7 @@ vi.mock('../data/public', async (importOriginal) => ({
 }));
 vi.mock('../data/auth', () => ({
   currentSession: mocks.currentSession,
-  signIn: vi.fn(), onAuthChange: () => () => {},
+  signIn: vi.fn(), onAuthChange: (f: (event: string, userId: string | null) => void) => { mocks.authLytter = f; return () => {}; },
   loginFejlTekst: () => 'Login lykkedes ikke.',
   signOut: vi.fn(),
 }));
@@ -93,6 +97,7 @@ beforeEach(() => {
   locCache.v = null;
   mocks.currentSession.mockResolvedValue(null);
   mocks.fetchPersonDetail.mockResolvedValue(DETALJE);
+  mocks.hentSammeSomNaboer.mockRejectedValue(new Error('ingen forbindelse'));
   mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchArms.mockResolvedValue([]);
   mocks.fetchAbout.mockResolvedValue([]);
@@ -107,7 +112,7 @@ test('dybt link /person/<id>: detaljen hentes præcis én gang gennem model=null
   mocks.loadModel.mockReturnValue(modelSvar.promise);
   render(<Folgesvend />);
 
-  // Før modellen findes, hentes intet (medlems-id'er og bog-nummer kendes ikke endnu).
+  // Før modellen findes, hentes intet, når naboopslaget fejler (medlems-id'erne kendes ikke).
   await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
   expect(mocks.fetchPersonDetail).not.toHaveBeenCalled();
 
@@ -126,19 +131,21 @@ test('dybt link /person/<id>: detaljen hentes præcis én gang gennem model=null
   expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
 });
 
-test('et rolleskift (gendannet redaktør-session) henter detaljen igen — med kladder', async () => {
+// #607 pkt 3c: detaljen venter på den gendannede session (før hentede siden én gang som gæst med redaktørens login og
+// igen som redaktør). Nu: én hentning, som redaktør — med kladder.
+test('gendannet redaktør-session: detaljen hentes først, når rollen kendes — én gang, med kladder', async () => {
   window.history.replaceState({}, '', '/person/1');
   const sessionSvar = udskudt<unknown>();
   mocks.currentSession.mockReturnValue(sessionSvar.promise);
   mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
   render(<Folgesvend />);
-  await screen.findByText(/Personside 1: Hentet/);
-  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
-  expect(mocks.fetchPersonDetail.mock.calls[0][4]).toBe(false);
+  await screen.findByText(/Personside 1: henter/);
+  expect(mocks.fetchPersonDetail).not.toHaveBeenCalled();
 
   sessionSvar.resolve({ email: 'r@x', role: 'redaktion', userId: 'u1' });
-  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2));
-  expect(mocks.fetchPersonDetail.mock.calls[1][4]).toBe(true);
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
+  expect(mocks.fetchPersonDetail.mock.calls[0][4]).toBe(true);
 });
 
 test('dybt link /besiddelse/<id>: ejerrækken hentes præcis én gang gennem model=null → model lander → geo lander', async () => {
@@ -181,4 +188,87 @@ test('personskift: den forrige persons detalje når aldrig den nye persons side 
   await screen.findByText(/Personside 2: henter/);
   const forkerte = personSideRenders.filter((r) => r.focusId === '2' && r.bio !== null);
   expect(forkerte).toEqual([]);
+});
+
+// #607 pkt 3c: mens modellen hentes, begynder siden på detaljen med personens samme_som-naboer som medlemmer.
+test('3c: detaljen hentes, mens modellen hentes, og genbruges, når medlemmerne passer', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.hentSammeSomNaboer.mockResolvedValue(['7']);
+  const modelSvar = udskudt<unknown>();
+  mocks.loadModel.mockReturnValue(modelSvar.promise);
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
+  expect(mocks.fetchPersonDetail.mock.calls[0].slice(0, 3)).toEqual(['1', ['1', '7'], false]);
+
+  modelSvar.resolve({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
+});
+
+test('3c: passer modellens medlemmer ikke med gættet, hentes detaljen igen med modellens', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.hentSammeSomNaboer.mockResolvedValue([]);
+  const modelSvar = udskudt<unknown>();
+  mocks.loadModel.mockReturnValue(modelSvar.promise);
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
+  modelSvar.resolve({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2);
+  expect(mocks.fetchPersonDetail.mock.calls[1][1]).toEqual(['1', '7']);
+});
+
+// #607 pkt 3d: tilbage til en person, der lige er vist, viser detaljen straks og henter den ikke igen.
+test('3d: tilbage til en person viser detaljen straks fra cachen', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  const base = buildModel({
+    persons: [
+      { id: '1', name: 'Testperson', born: null, died: 1900, years: '', title: '', bio: '', privat: false },
+      { id: '2', name: 'Anden person', born: null, died: 1900, years: '', title: '', bio: '', privat: false },
+    ],
+    unions: [],
+    parentChild: [],
+  });
+  mocks.loadModel.mockResolvedValue({ ...base, sourcesBy: { '1': [{ ref: 'I-1', work: 'DAA 1939' }], '2': [{ ref: 'I-2', work: 'DAA 1939' }] }, loadGeo: () => new Promise(() => {}) });
+  const { rerender } = render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  mocks.fetchPersonDetail.mockResolvedValue({ ...DETALJE, bio: 'Anden' });
+  window.history.replaceState({}, '', '/person/2');
+  rerender(<Folgesvend />);
+  await screen.findByText(/Personside 2: Anden/);
+  personSideRenders.length = 0;
+  window.history.replaceState({}, '', '/person/1');
+  rerender(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2);
+  expect(personSideRenders.filter((r) => r.focusId === '1' && r.bio === null)).toEqual([]);
+});
+
+// Log ud (også i en anden fane) henter modellen forfra; detaljer hentet med det gamle login må ikke vises bagefter.
+test('3d: efter log ud hentes detaljen igen — intet fra det gamle login genbruges', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.loadModel.mockImplementation(async () => ({ ...lavModel(), loadGeo: () => new Promise(() => {}) }));
+  render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
+  mocks.fetchPersonDetail.mockResolvedValue({ ...DETALJE, bio: 'Som gæst' });
+  act(() => mocks.authLytter!('SIGNED_OUT', null));
+  await screen.findByText(/Personside 1: Som gæst/);
+  expect(mocks.loadModel).toHaveBeenCalledTimes(2);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2);
+});
+
+// Før den gemte session er slået op, kan Supabase-klienten sende redaktørens login, mens siden tror, læseren er gæst.
+test('3c: forhåndshentningen venter, til sessionen er slået op', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.hentSammeSomNaboer.mockResolvedValue(['7']);
+  const sessionSvar = udskudt<unknown>();
+  mocks.currentSession.mockReturnValue(sessionSvar.promise);
+  mocks.loadModel.mockReturnValue(new Promise(() => {}));
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(mocks.fetchPersonDetail).not.toHaveBeenCalled();
+  sessionSvar.resolve(null);
+  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
 });
