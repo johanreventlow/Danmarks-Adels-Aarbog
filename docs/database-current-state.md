@@ -529,6 +529,37 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 79. 1939-importfejl, runde 1: Kain → Kalø, Kaltenhof-dublet, omtaleåret 1456, note 1454 (#587) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/587r1-2026-12-02/587r1.zsh` (præcis ét flag; pinner kørslens
+sha256 `3c60525c…6367` og fortryd-testens `6c556f1a…da6a`). Kørsel: `docs/runbooks/2026-12-02-587-runde1.sql`;
+beslutning `docs/decisions.md` 2026-12-02 (#587 runde 1, kontrolleret afbrydelse af 7b). Ingen DDL. Ingen åben
+7b-import i prod (`private.creation_import*` 0 rækker).
+
+- **Rettet (ét ændringssæt pr. emne, redaktionens skriveveje):**
+  - Gods 360 »Kain« (Conrad 1198, 1690) er bogens »Kalø (1690)«: lagt sammen i 167 »Kalø« (`red_sammenlaeg_estate`);
+    relation 2586 peger på 167, citatet »Kain (1690)« er bevaret.
+  - Heinrich 1183: Kaltenhof to gange; relation 2576 (importeret, uden periode og citat) fjernet med `red_slet_relation`;
+    2577 »til 1780« bliver.
+  - Familie 398 (Ghese 988 ⚭ Peter von Ahlefeldt 1479): bogens »der nævnes 1456« var blevet vielse (faktum 11079) og
+    Peters fødsel (11077). Konklusionerne er `tilbagetrukket` (`red_tilbagetraek_fakta`); påstandene står.
+  - Note 1454 »gift efter en Anetavle (kilde-usikker)« flyttet fra familie 395 (Henning 960) til 752 (Henning 1849 ⚭
+    Ilsabe von Axekow), som bogens sætning handler om (s. 507-508).
+- **Backup:** `~/.private/587r1-2026-12-02/daa-prod-20261202215152Z-foer-587r1.dump` (21,7 MB, sha256 `93e38840…`).
+- **Første prøve stoppede** (`R587_FORUDSAETNING: Kain/Kalø`): vagten krævede `estate.slags IS NULL`, men #471 har sat
+  360 til `gård`. Målt samtidig: 284 »o.s.v.« og 230 (skænkningssætning) var allerede `ikke_gods`, så de udgik. Prod
+  uændret.
+- **Prøve** (rullet tilbage, inkl. fortryd af alle fem sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7728–7732**. Efterkontrol (MCP, læs): 2586 → 167, `sammenlagt_i` 360 → 167,
+  2576 væk, 2577 står, 11077/11079 `tilbagetrukket`, 1479 `visning_foedt` NULL og død 1483, note 1454 på 752. Som anon
+  (`public_person_facts` for 1479, 988, 1183, 1198): ingen 1456-fakta; Peter har navn og død.
+- **Kendt rest:** Redaktionens familieark (`web/src/data/familieArk.ts`) ignorerer `conclusion.status` og viser fortsat
+  vielsen »nævnes 1456«.
+- **Fortryd:** i historikken eller `587r1.zsh --fortryd`.
+- **Ikke rettet (målt, bevidst):** tomme familier 714/717-731 (717-731 er mål for importens uforanderlige
+  forældrepåstande; 714 er 927's eneste familie, og »Sønner: VI« mangler), 1013's og 1802's fragmenter (allerede
+  skjult af oversigtsreglen), Hemmelmark på 1137 og 1148 og Armgard 1203 (står sådan i bogen). Resten står i #587.
+
 ## 78. Ejerperioder som årstal (kortvisning spor 3) — blok `kort-spor3-perioder` — LIVE i prod (2026-12-02)
 
 **Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo) som

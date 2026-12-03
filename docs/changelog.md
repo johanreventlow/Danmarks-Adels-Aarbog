@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02 — Fem 1939-importfejl rettet (#587, runde 1)
+
+Fund fra gennemgangen af 1939-dataene, rettet med redaktionens egne skriveveje; intet af bogens tekst er slettet.
+
+- **I prod (§79):** godset »Kain« hos Conrad (1690) er lagt sammen med Kalø, som bogen skriver; Kaltenhof står kun én
+  gang hos Heinrich; »Peter von Ahlefeldt, der nævnes 1456« giver ikke længere en vielse og en fødsel i 1456; noten
+  »gift efter en Anetavle« står nu på det ægteskab, bogen taler om (den ældre Henning og Ilsabe von Axekow).
+- **Målt og ladt stå:** tomme familier, som importens forældrepåstande peger på; to tekstfragmenter, læserne allerede
+  ikke ser; Hemmelmark og Armgards årstal, der står sådan i bogen.
+- **Rest i #587:** Claus' og Emekes egne tekster, Redaktionens familieark viser stadig vielsen fra 1456, »Billow« →
+  »Bülow« i kvalitetsarket.
+
 ## 2026-12-02 — Ejerperioderne læses til årstal (kortvisning spor 3)
 
 Godsernes ejerperioder stod kun som bogens tekst (»1676-†«, »-1353-«). Databasen læser dem nu selv til årstal, så
