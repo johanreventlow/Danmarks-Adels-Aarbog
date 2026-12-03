@@ -13,8 +13,9 @@
 # 2) Prod-formet base (2. arg = prods SQL, migrationer to gange). Fixtur (opdigtet): tre steder (et med koordinat), tre
 #    godser; FØR blokken to sæt med rigtige writers som redaktør: red_saet_estate (omdøbning af gods A) og
 #    red_sammenlaeg_estate (B ind i C; C overtager B's sted, så sættet har en estate-UPDATE). Sættenes estate-events har
-#    ingen godssted_id-nøgle. Forudsætnings-SQL'en (docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql) giver 0/0 på
-#    basen og de forventede tal på syntetiske place-events, der bryder reglerne (rulles tilbage). Enheden er rød med
+#    ingen godssted_id-nøgle. Forudsætnings-SQL'en (docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql) giver 0/0/0 på
+#    basen og præcis de forventede tal på konstruerede place-events og levende rækker, der bryder hver regel for sig, og
+#    på rigtige place-events samlet (alt rulles tilbage). Enheden er rød med
 #    sin »mangler«-tekst. Driftvagten: en af de nye kolonner med en anden type afviser blokken (KORT_SPOR2_DRIFT).
 # 3) Deploy-transaktionen: kataloget = frisk; enheden grøn; backfill af stedet med koordinat ('ukendt'/'sikker'), stedet
 #    uden røres ikke; intet logget. Blokken to gange ændrer hverken katalog, data eller log; dens SET LOCAL gælder ikke efter
@@ -297,13 +298,53 @@ FORM=$(a "$dbp" "SELECT count(*) FILTER (WHERE change_set_id = $CS_OMD) || '/' |
     || '/' || count(*) FILTER (WHERE foer ? 'godssted_id' OR efter ? 'godssted_id')
   FROM public.change_event WHERE tabel = 'estate' AND change_set_id IN ($CS_OMD, $CS_SAML)")
 [ "$FORM" = "1/1/0" ] || fail "sættene fra før blokken har ikke prods form (estate-events omdøb/sammenlæg/med godssted_id: $FORM, ventede 1/1/0)"
-# Forudsætnings-SQL'en: én linje, 0/0 på basen (ingen place-events).
-[ "$(forud "$dbp")" = "KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0" ] \
-  || fail "forudsætningen på basen: $(forud "$dbp") (ventede brud=0 koordinatændringer=0)"
-# … og de forventede tal på syntetiske place-events (Ruling 2: begin_change_set + rå DML), i en transaktion, der rulles
+# Forudsætnings-SQL'en: én linje, 0/0/0 på basen (ingen place-events, ingen brudte rækker).
+FORUD_NUL="KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0"
+[ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "forudsætningen på basen: $(forud "$dbp") (ventede $FORUD_NUL)"
+# Hver regel for sig (hver i sin transaktion, der rulles tilbage; præcis én linje, præcis de forventede tal):
+# a) snapshot-reglerne: ét konstrueret place-event (UPDATE fra et rent snapshot med alle nøgler) i et ændringssæt, hvis
+#    efter-snapshot har proveniensnøglerne og kun bryder den ene regel. Cyklussen: snapshot -58290 → -58291, og -58291
+#    står nu under -58290 (ingen levende cyklus). Kontrol: et fuldt gyldigt Wikidata-snapshot = intet brud.
+forud_i_tx() { local out
+  out=$( { echo "BEGIN;"; echo "$2"; cat "$FORUD"; echo "ROLLBACK;"; } \
+    | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1) || { echo "$out" >&2; fail "forudsætningen ($1) fejlede"; }
+  [ "$(grep -c '^KORT_SPOR2_FORUDSAETNING' <<<"$out")" = 1 ] && grep -qx "KORT_SPOR2_FORUDSAETNING $3" <<<"$out" \
+    || { echo "$out" >&2; fail "forudsætningen ($1) gav ikke $3"; }; }
+RENT='{"id":-58290,"navn":"__t4k2_snap__","type":null,"parent_id":null,"lat":null,"lon":null,"koord_kilde":null,"wikidata_qid":null,"koord_sikkerhed":null}'
+for spec in 'latlon-par|{"lat":55.1,"koord_kilde":"wikidata","koord_sikkerhed":"sikker","wikidata_qid":"Q5"}|brud=1 koordinatændringer=1 live_brud=0' \
+            'proveniens|{"lat":55.1,"lon":10.1,"koord_kilde":"wikidata","koord_sikkerhed":null,"wikidata_qid":"Q5"}|brud=1 koordinatændringer=1 live_brud=0' \
+            'region-med-koordinat|{"type":"region","lat":55.1,"lon":10.1,"koord_kilde":"wikidata","koord_sikkerhed":"sikker","wikidata_qid":"Q5"}|brud=1 koordinatændringer=1 live_brud=0' \
+            'qid-form|{"wikidata_qid":"X12"}|brud=1 koordinatændringer=0 live_brud=0' \
+            'ukendt-kilde|{"koord_kilde":"gaet"}|brud=1 koordinatændringer=0 live_brud=0' \
+            'ukendt-sikkerhed|{"koord_sikkerhed":"maaske"}|brud=1 koordinatændringer=0 live_brud=0' \
+            'ukendt-type|{"type":"slot"}|brud=1 koordinatændringer=0 live_brud=0' \
+            'egen-foraelder|{"parent_id":-58290}|brud=1 koordinatændringer=0 live_brud=0' \
+            'cyklus|{"parent_id":-58291}|brud=1 koordinatændringer=0 live_brud=0' \
+            'gyldig-kontrol|{"type":"kirke","lat":55.1,"lon":10.1,"koord_kilde":"wikidata","koord_sikkerhed":"omtrentlig","wikidata_qid":"Q7"}|brud=0 koordinatændringer=1 live_brud=0'; do
+  IFS='|' read -r regel efter forventet <<<"$spec"
+  forud_i_tx "snapshot $regel" "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+    INSERT INTO public.place(id, navn, parent_id) VALUES (-58291, '__t4k2_snap_barn__', -58290);
+    SELECT public.begin_change_set('kort_spor2_forud_regel', 'konstrueret place-event', 'place', NULL) IS NOT NULL;
+    INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)
+      VALUES (current_setting('app.change_set_id')::bigint, 1, 'place', '{\"id\":-58290}', 'UPDATE',
+              '$RENT'::jsonb, '$RENT'::jsonb || '$efter'::jsonb);" "$forventet"
+done
+# b) live-reglerne: én eller to place-rækker, som de står nu, uden ændringssæt (intet logges).
+for spec in "type|INSERT INTO public.place(id, navn, type) VALUES (-58292, '__t4k2_live__', 'slot');|1" \
+            "latlon-par|INSERT INTO public.place(id, navn, lat) VALUES (-58292, '__t4k2_live__', 55.1);|1" \
+            "region-med-koordinat|INSERT INTO public.place(id, navn, type, lat, lon) VALUES (-58292, '__t4k2_live__', 'region', 55.1, 10.1);|1" \
+            "egen-foraelder|INSERT INTO public.place(id, navn, parent_id) VALUES (-58292, '__t4k2_live__', -58292);|1" \
+            "cyklus|INSERT INTO public.place(id, navn, parent_id) VALUES (-58292, '__t4k2_live_a__', -58293), (-58293, '__t4k2_live_b__', -58292);|2" \
+            "gyldig-kontrol|INSERT INTO public.place(id, navn, type, lat, lon, parent_id) VALUES (-58292, '__t4k2_live__', 'kirke', 55.1, 10.1, $P_SOGN);|0"; do
+  IFS='|' read -r regel sql antal <<<"$spec"
+  forud_i_tx "live $regel" "$sql" "brud=0 koordinatændringer=0 live_brud=$antal"
+done
+[ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "de konstruerede events og rækker blev ikke rullet tilbage"
+# c) rigtige place-events (Ruling 2: begin_change_set + rå DML) samlet, i en transaktion, der rulles
 # tilbage: e0 nyt sted uden koordinat (intet brud), e1 nyt sted med koordinat (brud: ingen proveniens; koordinatændring),
 # e2 type 'slot' (domæne), e3 omdøbning af stedet med koordinat (snapshot med lat uden proveniensnøgler), e4 parent_id-
-# cyklus (sognet under et sted, der står under sognet; -58204 indsat før sættet og derfor ikke logget).
+# cyklus (sognet under et sted, der står under sognet; -58204 indsat før sættet og derfor ikke logget). Live: stedet med
+# type 'slot' og de to steder på cyklussen = 3.
 forud_syn=$( { echo "BEGIN;"
     echo "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;"
     echo "INSERT INTO public.place(id, navn, parent_id) VALUES (-58204, '__t4k2_under_sogn__', $P_SOGN);"
@@ -320,9 +361,9 @@ forud_syn=$( { echo "BEGIN;"
   || { echo "$forud_syn" >&2; fail "forudsætningen på syntetiske events fejlede"; }
 grep -qx 'events=5' <<<"$forud_syn" || { echo "$forud_syn" >&2; fail "de syntetiske place-events blev ikke logget (ventede 5)"; }
 [ "$(grep -c '^KORT_SPOR2_FORUDSAETNING' <<<"$forud_syn")" = 1 ] \
-  && grep -qx 'KORT_SPOR2_FORUDSAETNING brud=4 koordinatændringer=1' <<<"$forud_syn" \
-  || { echo "$forud_syn" >&2; fail "forudsætningen på syntetiske events gav ikke brud=4 koordinatændringer=1"; }
-[ "$(forud "$dbp")" = "KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0" ] || fail "de syntetiske events blev ikke rullet tilbage"
+  && grep -qx 'KORT_SPOR2_FORUDSAETNING brud=4 koordinatændringer=1 live_brud=3' <<<"$forud_syn" \
+  || { echo "$forud_syn" >&2; fail "forudsætningen på syntetiske events gav ikke brud=4 koordinatændringer=1 live_brud=3"; }
+[ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "de syntetiske events blev ikke rullet tilbage"
 ROED_MANGLER="FEJL: $ENHED — place.koord_kilde/wikidata_qid/koord_sikkerhed (text) og estate.godssted_id (bigint) mangler eller er ikke NULL-bare uden default"
 unit_roed "$dbp" "basen $base uden blokken" "$ROED_MANGLER"
 # Driftvagten: en af de nye kolonner findes allerede med en anden type → blokken afvises, før noget er ændret.
@@ -346,7 +387,7 @@ paritet "$tmp/kat-efter.txt" "kataloget efter blokken ≠ frisk schema.sql"
 [ "$(steder "$dbp")" = "$STEDER_BLOK" ] || fail "stederne efter blokken: $(steder "$dbp") (ventede $STEDER_BLOK)"
 [ "$(godser "$dbp")" = "$FOER_BLOK" ] || fail "godserne efter blokken: $(godser "$dbp") (ventede $FOER_BLOK)"
 [ "$(log_antal "$dbp")" = "$log1" ] || fail "blokken loggede ($log1 → $(log_antal "$dbp"))"
-[ "$(forud "$dbp")" = "KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0" ] || fail "forudsætningen efter blokken: $(forud "$dbp")"
+[ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "forudsætningen efter blokken: $(forud "$dbp")"
 aftryk1=$(data_aftryk "$dbp")
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-efter2.txt"
@@ -443,6 +484,25 @@ unit_roed "$dbp" "entity_description tager imod place" \
   "FEJL: $ENHED — undtagelsen entity_description(subjekt_type,subjekt_id) hviler på, at trg_entity_description_subject afviser place som subjekt; det gør den ikke længere" \
   "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.validate_entity_description_subject()'::regprocedure),
      'ELSIF NEW.subjekt_type=''estate''', 'ELSIF NEW.subjekt_type=''place'' THEN PERFORM 1 FROM public.place WHERE id=NEW.subjekt_id; ELSIF NEW.subjekt_type=''estate'''); END \$m\$;"
+ROED_ED="FEJL: $ENHED — undtagelsen entity_description(subjekt_type,subjekt_id) hviler på, at trg_entity_description_subject afviser place som subjekt; det gør den ikke længere"
+unit_roed "$dbp" "trg_entity_description_subject kun ved INSERT" "$ROED_ED" \
+  "DROP TRIGGER trg_entity_description_subject ON public.entity_description;
+   CREATE TRIGGER trg_entity_description_subject BEFORE INSERT ON public.entity_description
+     FOR EACH ROW EXECUTE FUNCTION public.validate_entity_description_subject();"
+unit_roed "$dbp" "trg_entity_description_subject kun ved UPDATE OF subjekt_id" "$ROED_ED" \
+  "DROP TRIGGER trg_entity_description_subject ON public.entity_description;
+   CREATE TRIGGER trg_entity_description_subject BEFORE INSERT OR UPDATE OF subjekt_id ON public.entity_description
+     FOR EACH ROW EXECUTE FUNCTION public.validate_entity_description_subject();"
+unit_roed "$dbp" "trg_entity_description_subject slået fra" "$ROED_ED" \
+  "ALTER TABLE public.entity_description DISABLE TRIGGER trg_entity_description_subject;"
+unit_roed "$dbp" "en beskrivelse med et sted som subjekt uden om triggeren" "$ROED_ED" \
+  "ALTER TABLE public.entity_description DISABLE TRIGGER trg_entity_description_subject;
+   INSERT INTO public.entity_description(subjekt_type, subjekt_id, kind, tekst) VALUES ('place', $P_BY, 'overview', '__t4k2_beskrivelse__');
+   ALTER TABLE public.entity_description ENABLE TRIGGER trg_entity_description_subject;"
+unit_groen_med "$dbp" "trg_entity_description_subject ved UPDATE på alle kolonner" \
+  "DROP TRIGGER trg_entity_description_subject ON public.entity_description;
+   CREATE TRIGGER trg_entity_description_subject BEFORE INSERT OR UPDATE ON public.entity_description
+     FOR EACH ROW EXECUTE FUNCTION public.validate_entity_description_subject();"
 unit_groen_med "$dbp" "et gyldigt sted med Wikidata-koordinat" \
   "INSERT INTO public.place(id, navn, type, lat, lon, koord_kilde, wikidata_qid, koord_sikkerhed)
      VALUES (-58299, '__t4k2_kirke__', 'kirke', 55.1, 11.2, 'wikidata', 'Q123', 'omtrentlig');"
@@ -480,6 +540,10 @@ grep -q "^SET LOCAL lock_timeout = '2s';$" "$FORTRYD" && grep -q "^SET LOCAL sta
   || fail "forudsætnings-SQL'en må kun læse (ingen DML, DDL, SET eller DO uden for kommentarer)"
 ! grep -q '^\\' "$FORUD" || fail "forudsætnings-SQL'en må ikke rumme psql-metakommandoer"
 [ "$(grep -v '^--' "$FORUD" | grep -c ';')" = 1 ] || fail "forudsætnings-SQL'en skal være præcis én sætning"
+# Datavagten står under tabellåsen (lock_timeout 2 s), og låsen efter ikke-deployet-vagten.
+[ "$(grep -nE '^(DO \$fortryd_kort_spor2_vagt\$|LOCK TABLE public\.place, public\.estate IN SHARE ROW EXCLUSIVE MODE;|DO \$fortryd_kort_spor2_data\$)$' "$FORTRYD" \
+     | cut -d: -f2- | tr '\n' '|')" = 'DO $fortryd_kort_spor2_vagt$|LOCK TABLE public.place, public.estate IN SHARE ROW EXCLUSIVE MODE;|DO $fortryd_kort_spor2_data$|' ] \
+  || fail "fortryd-filen skal låse place og estate efter ikke-deployet-vagten og før datavagten"
 run1() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$2" 2>&1; }
 build_prod "$dbr"; forbered "$dbr"
 kat "$dbr" "$tmp/kat-base.txt"

@@ -14788,7 +14788,8 @@ END $verify_kort_spor3_perioder$;
 -- tests/sql/test-kort-spor2-henvisninger.sql): ethvert polymorft (X_type, X_id)-par i public står i
 -- private.place_henvisning_par() eller på den lukkede undtagelsesliste, og hver fremmednøgle til place er en af de tre
 -- kendte. (11) Undtagelsen for entity_description hviler på, at trg_entity_description_subject afviser 'place' (i
--- kataloget: triggeren er aktiv og BEFORE INSERT, funktionen har ingen gren for 'place' og afviser alt andet), og ingen
+-- kataloget: triggeren er aktiv og BEFORE INSERT OR UPDATE (OF subjekt_type, subjekt_id eller alle kolonner), funktionen
+-- har ingen gren for 'place' og afviser alt andet), og ingen
 -- beskrivelse har et sted som subjekt.
 DO $verify_kort_spor2_koordinater$
 DECLARE
@@ -14976,7 +14977,13 @@ BEGIN
           SELECT 1 FROM pg_trigger t
            WHERE t.tgrelid = to_regclass('public.entity_description') AND t.tgname = 'trg_entity_description_subject'
              AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = f_ed
-             AND (t.tgtype & (1 | 2 | 4)) = (1 | 2 | 4) AND t.tgqual IS NULL)   -- ROW | BEFORE | INSERT
+             AND (t.tgtype & (1 | 2 | 4 | 16)) = (1 | 2 | 4 | 16) AND t.tgqual IS NULL   -- ROW | BEFORE | INSERT | UPDATE
+             -- UPDATE på alle kolonner, eller UPDATE OF mindst subjekt_type og subjekt_id (en omskrivning af subjektet
+             -- til et sted skal også afvises).
+             AND (t.tgattr::text = ''
+                  OR (SELECT count(*) FROM pg_attribute a
+                       WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)
+                         AND a.attname IN ('subjekt_type', 'subjekt_id')) = 2))
      OR (SELECT position('''place''' IN p.prosrc) > 0
                 OR p.prosrc !~ 'ELSE\s+RAISE\s+EXCEPTION\s+''ENTITY_DESCRIPTION_SUBJECT_INVALID'''
            FROM pg_proc p WHERE p.oid = f_ed)

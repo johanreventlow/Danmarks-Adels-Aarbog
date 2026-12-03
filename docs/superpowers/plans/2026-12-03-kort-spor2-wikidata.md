@@ -206,8 +206,10 @@ Create `tests/sql/test-kort-spor2-kerne.sql`.
   - antal events, hvor `foer` eller `efter` bryder en af de nye regler (domæner, latlon-par, koordinat ⇒ proveniens
     — et snapshot uden nøglen tæller som brud, når `lat` er sat — land/region med koordinat, `parent_id`-cykel);
   - antal events, hvor `foer->'lat'` ≠ `efter->'lat'` eller tilsvarende for `lon`.
-  - Udskriver `KORT_SPOR2_FORUDSAETNING brud=<n> koordinatændringer=<m>`. **Controlleren kører den read-only mod prod
-    før generalprøven; > 0 stopper (spec A).**
+  - antal levende place-rækker, der ville gøre blokken eller enheden rød (type uden for vokabularet, latlon-par,
+    land/region med koordinat, `parent_id`-cykel inkl. `parent_id = id`) — tilføjet i Task 4's hærdning.
+  - Udskriver `KORT_SPOR2_FORUDSAETNING brud=<n> koordinatændringer=<m> live_brud=<k>`. **Controlleren kører den
+    read-only mod prod før generalprøven; > 0 stopper (spec A).**
 - [ ] **Step 3: Upgrade-scriptet:**
   1. frisk reference = kataloget;
   2. prod-formet base `c482e3c2` med fixtur: ét gods omdøbt via `red_saet_estate` og ét sammenlagt via

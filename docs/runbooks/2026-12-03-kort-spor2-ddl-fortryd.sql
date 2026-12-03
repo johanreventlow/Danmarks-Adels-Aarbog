@@ -4,9 +4,11 @@
 -- private funktioner fra blokken og ingen vocab-rækker i place_type/koord_kilde/koord_sikkerhed. Afprøvet af
 -- tests/sql/test-kort-spor2-upgrade.sh (trin 8).
 --
--- Hvornår: kun hvis DDL'en skal ud igen, før datablokken (spec G.3) har skrevet. Er der skrevet koordinater eller
--- godssteder, afviser filen (KORT_SPOR2_DATA_FINDES), og så bliver DDL'en liggende, og data fortrydes klynge for klynge med
--- fortryd-runbooken (spec G.4-5). Web og mobil rulles tilbage FØR denne fil køres, hvis en klientversion læser de nye
+-- Hvornår: kun hvis DDL'en skal ud igen, før datablokken (spec G.3) har skrevet. Har et gods et godssted_id, eller har
+-- et sted en anden proveniens end blokkens backfill (koord_kilde ≠ 'ukendt', koord_sikkerhed ≠ 'sikker' eller et
+-- wikidata_qid), afviser filen (KORT_SPOR2_DATA_FINDES); så bliver DDL'en liggende, og data fortrydes klynge for klynge med
+-- fortryd-runbooken (spec G.4-5). Koordinater med backfillens proveniens ('ukendt'/'sikker') fandtes før blokken og bliver
+-- stående (kun proveniens-kolonnerne forsvinder). Web og mobil rulles tilbage FØR denne fil køres, hvis en klientversion læser de nye
 -- kolonner (spec G.5, review H12); ellers fejler deres forespørgsler, når kolonnerne forsvinder.
 --
 -- Kørsel: ÉN transaktion, kun på projektejerens ja. Filen har ingen BEGIN/COMMIT:
@@ -22,7 +24,9 @@
 --   1. lock_timeout 2 s og statement_timeout 30 s (SET LOCAL; nulstilles sidst, så intet efter filen arver dem).
 --   2. Vagt: alle fire kolonner skal findes. Ellers KORT_SPOR2_FORTRYD_IKKE_DEPLOYET (SQLSTATE 55000), og hele
 --      transaktionen rulles tilbage. En anden kørsel fejler derfor rent og ændrer intet.
---   3. Vagt (egen sætning, så den først læser kolonnerne, når de findes): ingen data må gå tabt. Afviser med
+--   3. LOCK TABLE place, estate IN SHARE ROW EXCLUSIVE MODE (under lock_timeout 2 s): ingen writer kan skrive et
+--      godssted eller en proveniens mellem vagten og DROP'erne. Står efter vagt 2, så en ikke-deployet base afvises uden lås.
+--   3b. Vagt (egen sætning, så den først læser kolonnerne, når de findes): ingen data må gå tabt. Afviser med
 --      KORT_SPOR2_DATA_FINDES (SQLSTATE 55000), intet ændret, hvis et gods har godssted_id, eller et sted har en
 --      koord_kilde ≠ 'ukendt', et wikidata_qid eller en koord_sikkerhed ≠ 'sikker'. Blokkens egen backfill
 --      (eksisterende koordinater → 'ukendt'/'sikker') er ikke data: den forsvinder med kolonnerne og kan gentages.
@@ -50,6 +54,7 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 END $fortryd_kort_spor2_vagt$;
+LOCK TABLE public.place, public.estate IN SHARE ROW EXCLUSIVE MODE;
 DO $fortryd_kort_spor2_data$
 DECLARE v_godser bigint; v_steder bigint;
 BEGIN

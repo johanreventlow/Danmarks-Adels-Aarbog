@@ -2,11 +2,13 @@
 -- docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A »Ældre rækker og snapshots«). KUN LÆSNING: én
 -- SELECT, ingen midlertidige tabeller, ingen SET, ingen skrivning. Kan køres i en read-only session mod prod (Supabase-MCP
 -- `supabase` execute_sql med filens indhold, eller psql -X -At -v ON_ERROR_STOP=1 -f <fil>). Controlleren kører den
--- før generalprøven og igen før prod-DDL.
+-- før generalprøven og igen før prod-DDL. Læser kun kolonner, der fandtes før blokken (og nøgler i snapshots), så den
+-- virker både før og efter blokken.
 --
--- Udskriver præcis én linje:  KORT_SPOR2_FORUDSAETNING brud=<n> koordinatændringer=<m>
--- Forventet i prod: brud=0 koordinatændringer=0 (ingen writer skriver place i et ændringssæt, og de 3 eksisterende
--- koordinater har ingen journal). **Er et af tallene > 0, stopper byggeren, og spec'en tages op igen (spec A).**
+-- Udskriver præcis én linje:  KORT_SPOR2_FORUDSAETNING brud=<n> koordinatændringer=<m> live_brud=<k>
+-- Forventet i prod: brud=0 koordinatændringer=0 live_brud=0 (ingen writer skriver place i et ændringssæt, de 3
+-- eksisterende koordinater har ingen journal, og place.type er NULL overalt). **Er et af de tre tal > 0, stopper
+-- byggeren, og spec'en tages op igen (spec A).**
 --
 -- brud = antal change_event-rækker med tabel = 'place', hvor `foer` eller `efter` bryder mindst én af blokkens nye regler.
 -- Et snapshot er det, fortryd ville skrive tilbage; reglerne er derfor målt på hvert snapshot for sig:
@@ -23,8 +25,11 @@
 -- koordinatændringer = antal change_event-rækker med tabel = 'place', hvor lat eller lon er forskellig mellem foer og
 -- efter (tekstværdien; manglende snapshot eller nøgle = NULL). En INSERT eller DELETE af et sted med koordinat tæller med,
 -- et sted uden koordinat gør ikke.
--- Afprøvet af tests/sql/test-kort-spor2-upgrade.sh (trin 2): 0/0 på en prod-formet base, og de forventede tal på
--- syntetiske events, der bryder reglerne (i en transaktion, der rulles tilbage).
+-- live_brud = antal place-rækker, som de står nu, der ville gøre blokken eller verify-enheden kort-spor2-koordinater rød:
+-- type ∉ place_type (CHECK'erne dækker ikke type, og triggeren ser kun nye skrivninger), lat/lon-par brudt, land/region
+-- med koordinat, eller rækken ligger på en parent_id-cyklus (også parent_id = id; højst 33 led som enheden).
+-- Afprøvet af tests/sql/test-kort-spor2-upgrade.sh (trin 2): 0/0/0 på en prod-formet base, og de forventede tal på
+-- syntetiske events og rækker, der bryder hver regel for sig (i transaktioner, der rulles tilbage).
 WITH RECURSIVE ev AS (
   SELECT e.id, e.foer, e.efter FROM public.change_event e WHERE e.tabel = 'place'
 ), snap AS (
@@ -48,9 +53,24 @@ WITH RECURSIVE ev AS (
       OR (snap.s->>'type' IN ('land','region') AND snap.s->>'lat' IS NOT NULL)
   UNION
   SELECT op.event_id FROM op WHERE op.cur = op.maal
+), lop(start, cur, n) AS (
+  SELECT p.id, p.parent_id, 1 FROM public.place p WHERE p.parent_id IS NOT NULL
+  UNION ALL
+  SELECT lop.start, q.parent_id, lop.n + 1
+    FROM lop JOIN public.place q ON q.id = lop.cur
+   WHERE lop.cur <> lop.start AND lop.n < 33 AND q.parent_id IS NOT NULL
+), live AS (
+  SELECT p.id FROM public.place p
+   WHERE (p.type IS NOT NULL AND p.type NOT IN
+            ('gods','kirke','bygning','gade','bydel','by','sogn','herred','amt','land','region','andet'))
+      OR ((p.lat IS NULL) <> (p.lon IS NULL))
+      OR (p.type IN ('land','region') AND p.lat IS NOT NULL)
+  UNION
+  SELECT lop.start FROM lop WHERE lop.cur = lop.start
 )
-SELECT format('KORT_SPOR2_FORUDSAETNING brud=%s koordinatændringer=%s',
+SELECT format('KORT_SPOR2_FORUDSAETNING brud=%s koordinatændringer=%s live_brud=%s',
               (SELECT count(DISTINCT b.event_id) FROM brud b),
               (SELECT count(*) FROM ev
                 WHERE ev.foer->>'lat' IS DISTINCT FROM ev.efter->>'lat'
-                   OR ev.foer->>'lon' IS DISTINCT FROM ev.efter->>'lon')) AS forudsaetning;
+                   OR ev.foer->>'lon' IS DISTINCT FROM ev.efter->>'lon'),
+              (SELECT count(*) FROM live)) AS forudsaetning;

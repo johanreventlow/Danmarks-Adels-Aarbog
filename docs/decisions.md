@@ -30,9 +30,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   rækken, så kolonner lagt til efter en finalisering ville ugyldiggøre dens fortrydelse. Linjen står også i
   `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` §6.5.
 - **Før DDL'en:** `docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql` (kun læsning) måler alle place-events mod de nye
-  regler og tæller koordinatændringer; > 0 stopper. DDL'en bliver liggende ved fortryd af data (spec G.5);
-  `docs/runbooks/2026-12-03-kort-spor2-ddl-fortryd.sql` fjerner den kun, før der er skrevet data
-  (`KORT_SPOR2_DATA_FINDES`), og efter at klienterne er rullet tilbage.
+  regler, tæller koordinatændringer og måler de levende place-rækker (type uden for vokabularet, parent_id-cyklus m.m.);
+  et tal > 0 stopper. DDL'en bliver liggende ved fortryd af data (spec G.5);
+  `docs/runbooks/2026-12-03-kort-spor2-ddl-fortryd.sql` fjerner den kun, så længe intet gods har
+  `godssted_id` og intet sted har en anden proveniens end backfillens (`KORT_SPOR2_DATA_FINDES`), og efter at klienterne er rullet tilbage.
 
 ## BESLUTTET: enkeltposter rettes i data; en visningsregel, der kompenserer for et dataproblem, er midlertidig (2026-12-03)
 
