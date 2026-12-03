@@ -1453,7 +1453,12 @@ IMP_NOEGLE=
 #   placering_writer_byttet_opdages   _hrp3 (klon af _ha) med samme kørsel, men p1 og p2 har byttet nummer og slægtled
 #                                     (placering-import.sql -v byttet=1, rigtig writer): TOTAL afviger, og listens afvigende
 #                                     linjer er kun placerings- og afgørelseslinjer.
-#   placering_evidens_lukket          _hrp4 (klon af _hrp1): p1's afgørelse med en ukendt evidence-nøgle eller et ukendt
+#   placering_overskrift_tilhoersforhold_opdages
+#                                     _hrp4 (klon af _hrp1): p1's header_ids.slaegtled peger på den anden gyldige
+#                                     slægtledsobservation ved tegn 150. TOTAL skal afvige fra _hrp1, og kun afgørelsens
+#                                     linje må afvige. En mutant, der mapper overskrift_ids' værdier til en konstant, skal
+#                                     derfor gøre testen rød.
+#   placering_evidens_lukket          _hrp4: p1's afgørelse med en ukendt evidence-nøgle eller et ukendt
 #                                     niveau i header_ids → INDHOLDSHASH_JSON_NOEGLE_UKENDT; header_ids.linje som tekst
 #                                     → INDHOLDSHASH_JSON_UUID_RAA (placering-evidens.sql).
 for f in placering-hjaelpere.sql placering-fixture.sql placering-import.sql placering-evidens.sql; do
@@ -1512,6 +1517,15 @@ rp_beslutning=$(a "$HRP4" "SELECT 'private.source_record_placement_decision '||j
   FROM private.source_record_placement_decision d JOIN private.source_record_placement p ON p.id=d.placement_id
   JOIN private.source_record r ON r.id=p.source_record_id
   WHERE r.source_id=$(indst "$HRP4" pl.source) AND r.record_key='testslaegt-pl-p1'")
+koer "$HRP4" "$D/placering-evidens.sql" -v trin=byttet_overskrift
+tot_rp4=$(idhash "$HRP4" "$tmp/hrp4-byttet-overskrift.log")
+idlinjer "$tmp/hrp4-byttet-overskrift.log" > "$tmp/hrp4-byttet-overskrift.linjer"
+[ "$tot_rp4" != "$tot_rp1" ] \
+  && [ "$(afvigende "$tmp/hrp1.linjer" "$tmp/hrp4-byttet-overskrift.linjer")" = 'private.source_record_placement_decision ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hrp1.linjer" "$tmp/hrp4-byttet-overskrift.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hrp1.linjer" "$tmp/hrp4-byttet-overskrift.linjer" >&2 || true
+       fail "placering_overskrift_tilhoersforhold_opdages: TOTAL $tot_rp4 skulle afvige fra $tot_rp1 i præcis p1's afgørelseslinje"; }
+echo "OK placering_overskrift_tilhoersforhold_opdages (p1's slaegtled peger på en anden gyldig observation: TOTAL $tot_rp4 ≠ $tot_rp1; kun afgørelseslinjen afviger)"
 for spec in ukendt_noegle:INDHOLDSHASH_JSON_NOEGLE_UKENDT ukendt_niveau:INDHOLDSHASH_JSON_NOEGLE_UKENDT raa_vaerdi:INDHOLDSHASH_JSON_UUID_RAA; do
   koer "$HRP4" "$D/placering-evidens.sql" -v trin="${spec%%:*}"
   idhash_roed "$HRP4" "$tmp/hrp4-${spec%%:*}.log" "${spec##*:}" "$rp_beslutning"

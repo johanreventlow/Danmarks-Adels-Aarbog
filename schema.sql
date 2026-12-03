@@ -28483,9 +28483,10 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_persona_create(uuid,t
 --
 -- private.record_placement_preview(kilde, payloads): planen for hver payload (i payloadens rækkefølge); skriver intet.
 --
--- record_placement: writeren placerer én af importens records: batchen skal være koblet til en import, og recorden skal
--- være INDSAT under samme import (private.creation_import_write; ellers RECORD_PLACEMENT_IMPORT_REQUIRED /
--- RECORD_PLACEMENT_RECORD_NOT_IMPORT), så en eksisterende slægts poster aldrig får en placering af en import, heller ikke
+-- record_placement: writeren placerer én af importens records i en entry fra samme import: batchen skal være koblet til
+-- en import, og både recorden og entry'en skal være INDSAT under den (private.creation_import_write; ellers
+-- RECORD_PLACEMENT_IMPORT_REQUIRED / RECORD_PLACEMENT_RECORD_NOT_IMPORT / RECORD_PLACEMENT_ENTRY_NOT_IMPORT), så en
+-- eksisterende slægts poster eller stamtavle ikke får en placering af en import, heller ikke
 -- uden at en eksisterende række ændres. Elementnøglen er record-placement:<source_record_key>. Placeringens id er
 -- write_record_placement's indholds-id (kildepost, entry, regelversion); afgørelsen er v1 accepted med decision_origin
 -- ingest (CHECK'en tillader ingest/migration/redaction), decided_by NULL og navnet evidence ingest. Genkørsel: findes
@@ -28666,7 +28667,7 @@ CREATE OR REPLACE FUNCTION private.write_record_placement_import(p_batch_id uuid
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE
   v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
-  v_profile private.reimport_writer_profile%ROWTYPE; v_import uuid; v_record uuid; v_plan jsonb; v_id uuid;
+  v_profile private.reimport_writer_profile%ROWTYPE; v_import uuid; v_record uuid; v_entry bigint; v_plan jsonb; v_id uuid;
   v_path text[]; v_status text; v_receipt jsonb;
 BEGIN
   -- Eksistens- og genbrugskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
@@ -28689,7 +28690,7 @@ BEGIN
      OR p_element_id<>'record-placement:'||(p_payload->>'source_record_key') THEN
     RAISE EXCEPTION 'RECORD_PLACEMENT_PAYLOAD_INVALID';
   END IF;
-  -- Kun importens records: batchen er koblet til en import, og recorden blev indsat under den.
+  -- Kun importens records og entries: batchen er koblet til en import, og begge blev indsat under den.
   SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
   IF v_import IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_IMPORT_REQUIRED'; END IF;
   SELECT r.id INTO v_record FROM private.source_record r
@@ -28701,9 +28702,16 @@ BEGIN
     RAISE EXCEPTION 'RECORD_PLACEMENT_RECORD_NOT_IMPORT';
   END IF;
   v_plan:=private.record_placement_plan(v_batch.source_id,p_payload);
+  v_entry:=(v_plan->>'scheme_entry_id')::bigint;
+  IF NOT EXISTS (
+       SELECT 1 FROM private.creation_import_write w
+        WHERE w.import_id=v_import AND w.tabel='lineage_scheme_entry' AND w.op='INSERT'
+          AND w.pk=jsonb_build_object('id',v_entry)) THEN
+    RAISE EXCEPTION 'RECORD_PLACEMENT_ENTRY_NOT_IMPORT';
+  END IF;
   v_path:=ARRAY(SELECT x.value FROM jsonb_array_elements_text(v_plan->'section_path') WITH ORDINALITY x(value,nr) ORDER BY x.nr);
   v_id:=private.content_uuid('record-placement',jsonb_build_object('source_record_id',v_record,
-    'scheme_entry_id',(v_plan->>'scheme_entry_id')::bigint,'header_rule_version',v_plan->'evidence'->>'rule_version'));
+    'scheme_entry_id',v_entry,'header_rule_version',v_plan->'evidence'->>'rule_version'));
   IF EXISTS (SELECT 1 FROM private.source_record_placement WHERE id=v_id) THEN
     IF NOT EXISTS (SELECT 1 FROM private.source_record_placement_current pc
                     WHERE pc.id=v_id AND pc.version=1 AND pc.decision_origin='ingest' AND pc.initial_status='accepted'
@@ -28720,7 +28728,7 @@ BEGIN
     END IF;
     INSERT INTO private.source_record_placement(id,source_record_id,scheme_entry_id,printed_number,generation_local,
       generation_global,generation_label_raw,kuld_label,section_path,header_observation_id,initial_status)
-    VALUES (v_id,v_record,(v_plan->>'scheme_entry_id')::bigint,v_plan->>'printed_number',
+    VALUES (v_id,v_record,v_entry,v_plan->>'printed_number',
       (v_plan->>'generation_local')::integer,(v_plan->>'generation_global')::integer,v_plan->>'generation_label_raw',
       v_plan->>'kuld_label',v_path,(v_plan->>'header_observation_id')::uuid,'accepted');
     INSERT INTO private.source_record_placement_decision(id,placement_id,version,decision_status,evidence,decision_origin,

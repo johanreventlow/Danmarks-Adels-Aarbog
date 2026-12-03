@@ -671,9 +671,10 @@ skriver to overskriftskørsler (seks og én overskrift) og placerer fire poster,
 | Tilfælde | Krav |
 |---|---|
 | `placering_under_import_groen` | `sammenlign.sql` grøn mellem `pl_foer` og `pl_efter`. |
-| `placering_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`; de fremmede placeringer står i før-snapshottet og har stadig kun deres v1-afgørelse (`migration`), og et afvist forsøg på den fremmede post (`RECORD_PLACEMENT_RECORD_NOT_IMPORT`) efterlod intet. |
+| `placering_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`; de fremmede placeringer står i før-snapshottet og har stadig kun deres v1-afgørelse (`migration`), og et afvist forsøg på den fremmede post (`RECORD_PLACEMENT_RECORD_NOT_IMPORT`) efterlod intet. Gruppe `placering` afviser desuden en importeret post rettet mod den fremmede slægts entry (`RECORD_PLACEMENT_ENTRY_NOT_IMPORT`) og kræver uændrede placeringer, afgørelser og hændelser. |
 | `placering_writer_samme_total` | Samme TOTAL på de to baser med forskellige kilde-id'er og placerings-uuid'er; listens linjer (bl.a. 11 forekomster og 11 observationer: 4 poster + 7 overskrifter, 4 placeringer, 4 afgørelser), 7 `AUDITPAYLOAD`-linjer for `header_evidence` og 4 for `record_placement`, én med `record-placement:record-<uuid>`. |
 | `placering_writer_byttet_opdages` | Samme import på en tredje klon, men p1 og p2 har byttet nummer og slægtled (`-v byttet=1`, rigtig writer): anden TOTAL, og kun placerings- og afgørelseslinjerne afviger (afgørelsens linje bærer placeringens stabile nøgle). |
+| `placering_overskrift_tilhoersforhold_opdages` | En klon af writerens output, hvor p1's `header_ids.slaegtled` bagefter peger på den anden gyldige slægtledsobservation ved tegn 150: anden TOTAL end udgangspunktet, og kun p1's afgørelseslinje afviger. En mutant, der erstatter alle `overskrift_ids`-værdier med en konstant, skal gøre testen rød. |
 | `placering_evidens_lukket` | En klon, hvor p1's afgørelse bagefter (replica) får en ukendt evidence-nøgle eller et ukendt niveau i `header_ids` (`INDHOLDSHASH_JSON_NOEGLE_UKENDT`) eller en tekst i stedet for en observations-uuid (`INDHOLDSHASH_JSON_UUID_RAA`), præcis ét fund hver. |
 
 Ny regel: `private.source_record_placement_decision.evidence` har en lukket projektion (`import_kontrol.json_kolonne_regler`):

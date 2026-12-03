@@ -988,14 +988,30 @@ END $t$;
 \echo OK header_evidence_skrevet
 
 -- placerer_kun_importens_records: en fremmed post på samme kilde (oprettet uden for importen) afvises
--- (RECORD_PLACEMENT_RECORD_NOT_IMPORT), også selv om dens payload ellers er gyldig; en batch uden import afvises
+-- (RECORD_PLACEMENT_RECORD_NOT_IMPORT), og et importeret record må ikke placeres i en fremmed slægts entry
+-- (RECORD_PLACEMENT_ENTRY_NOT_IMPORT), selv om begge payloader ellers er gyldige. Begge afvisninger efterlader
+-- placeringer, afgørelser og hændelser uændrede. En batch uden import afvises
 -- (RECORD_PLACEMENT_IMPORT_REQUIRED). Batch b1 med p1, p2 og den unummererede post placerer præcis de tre records;
 -- p3 og de fremmede poster får ingen ny placering.
 DO $t$
-DECLARE v_res jsonb; v_auth uuid; v_b uuid; v_err text:='OK';
+DECLARE v_res jsonb; v_auth uuid; v_b uuid; v_err text:='OK'; v_foer text;
 BEGIN
+  SELECT format('%s|%s|%s',count(*),
+    (SELECT count(*) FROM private.source_record_placement_decision),
+    (SELECT count(*) FROM private.reimport_event)) INTO v_foer FROM private.source_record_placement;
   PERFORM pg_temp.forvent('placerer_kun_importens_records (fremmed post)',
     pg_temp.pl_fejl('fremmed',pg_temp.pl_fremmed_payload(1)),'RECORD_PLACEMENT_RECORD_NOT_IMPORT');
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (fremmed entry)',
+    pg_temp.pl_fejl('fremmed-entry',pg_temp.pl_p('p1')
+      ||jsonb_build_object('slaegt_slug','testslaegt-pl-fremmed','entry_code','F')),
+    'RECORD_PLACEMENT_ENTRY_NOT_IMPORT');
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (afvisninger atomiske)',
+    (SELECT format('%s|%s|%s',count(*),
+      (SELECT count(*) FROM private.source_record_placement_decision),
+      (SELECT count(*) FROM private.reimport_event)) FROM private.source_record_placement),v_foer);
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (p1 uden placering efter fremmed entry)',
+    (SELECT count(*) FROM private.source_record_placement p JOIN private.source_record r ON r.id=p.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key='testslaegt-pl-p1')::text,'0');
   BEGIN
     PERFORM pg_temp.nulstil();
     v_auth:=public.red_authorize_reimport(pg_temp.hex('pl-m:uden'),pg_temp.hex('pl-p:uden'),
