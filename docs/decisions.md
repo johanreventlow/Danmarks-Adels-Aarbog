@@ -2,6 +2,28 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 1939-døtre uden barn-kobling får en kildebundet forældre-påstand (#536, 2026-12-03)
+
+> Projektejeren 3/12: »kun 6 sikre«, Hedevig Maria med, Holck i samme kørsel; flytningerne i #609. Kontrolleret
+> afbrydelse af 7b (roadmap, B13): grund = 1939-data, som læserne ser forkert (gifte døtre uden forældre);
+> slut = kørslen i prod; retur = 7b L1a.
+
+- **Vejen:** `red_tilfoej_foraeldre_paastand` (kilde 3, PDF-siden hvor bogens linje står, bogens ordlyd som citat)
+  og derefter `red_vaelg_foraeldre`. Ikke `red_tilfoej_barn` alene: den skriver en forældre-påstand »(kilde mangler)«,
+  mens søskendene har kildebundne påstande (kilde 3, primær). Der er ingen åbne `relation.child`-fortolkninger for
+  personerne (de 4 `proposed` i kilde 3 er andre poster), så fortolkningskæden har intet at fremme.
+- **De seks:** 1797 Anna → 672, 1798 Kirsten og 1799 Margrethe → 682, 1801 Magdalene → 692, 1800 Mette → 687
+  (2. ægteskab) og 947 Hedevig Maria → 385. De fynske døtre har allerede placement og linjemedlemskab som søstrene;
+  kun familiekoblingen manglede. 947 står i bogens afsnit »kan ikke anvises Plads« og får forældre, men ingen linje.
+- **OCR:** 1828 »Henrik Hoick« → »Henrik Holck« med `red_ret_ocr_paastand` (personen har intet importanker, så
+  `red_ret_ocr_felt` kan ikke bruges).
+- **Ingen handling (data svarer til bogen):** 950 Anna Sophie (faderen »Wolf R. † 1735« er ingen person i bogen),
+  951 Engelke (ingen forældre nævnt; kun navnespørgsmålet står åbent), 1549 Anna Catharine Reventlow (bogen skriver
+  netop det, s. 0030; von Both er Lorenz' hustru på en anden linje), 1437/1740 (stamfar, ingen forældre i bogen) og
+  748 Hartvig ⚭ Abel (korrekt par fra PAGE 0011-12; Hartvig »angives at være Søn af Hr. Henrik«, ikke koblet).
+- **Kørslen:** `docs/runbooks/2026-12-03-barn-koblinger-536.sql`, ét ændringssæt pr. person (summary »536: …«),
+  fortrydes med `red_fortryd_change_set`. Wrapper `tools/536-barn-koblinger/536.zsh`. I prod som §83.
+
 ## BESLUTTET: bløde orddelinger rettes i data kun ad de eksisterende skriveveje; A2-låsen brydes ikke (#600, 2026-12-03)
 
 > Projektejeren 3/12: »Delvis nu« (af: smal A2-undtagelse nu / delvis nu / udskyd alt). Kørt som §82.
