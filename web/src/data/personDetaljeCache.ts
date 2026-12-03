@@ -8,8 +8,9 @@
 //
 // Kun hele resultater gemmes: et resultat med fejlede fakta (factsError) gives videre, men gemmes ikke, så næste besøg
 // prøver igen. En detalje er højst LEVETID_MS gammel: billedernes signerede adresser har mindst 5 min tilbage, når de
-// udleveres (media.ts), og <SignedImg> fornyer en udløbet adresse. ryd() glemmer alt, også svar, der er på vej (ved
-// log ind/ud og »Prøv igen«).
+// udleveres (media.ts), og <SignedImg> fornyer en udløbet adresse. ryd() glemmer alt, også svar, der er på vej; siden
+// kalder den, når modellen ryddes eller hentes forfra, og når brugeren skifter (Folgesvend). »Prøv igen« behøver den
+// ikke: en fejl gemmes aldrig.
 import type { Udgave } from '@daa/core';
 import { fetchPersonDetail, hentPersonKilder, type PersonDetailData } from './public';
 
