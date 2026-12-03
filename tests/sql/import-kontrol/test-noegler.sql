@@ -359,9 +359,12 @@ END $t$;
 \endif
 \if :t_struktur
 DO $t$
-DECLARE v_s bigint; v_rod bigint; v_i bigint; v_ii bigint; v_sch bigint; v_ei bigint; v_eii bigint;
+DECLARE v_s bigint; v_rod bigint; v_i bigint; v_ii bigint; v_sch bigint; v_ei bigint; v_eii bigint; v_k bigint;
   v_b boolean:=current_setting('test_noegler.trin')='struktur_b';
 BEGIN
+  -- Strukturens kilde (eksisterende, ikke listet; source er klasse aldrig) får id fra sekvensen, så den har et andet id
+  -- på _hb (sekvenserne rykket) end på _ha: linjernes og skemaets source_id skal indgå som kildens stabile nøgle.
+  INSERT INTO public.source(titel,udgave,slags) VALUES ('testslaegt-a udgave 1','fixture-a','DAA-udgave') RETURNING id INTO v_k;
   -- Eksisterende rod for fixturens slægt (ikke listet): en anden række med source_id og kode NULL.
   INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id)
   VALUES (NULL,NULL,'testslaegt-s',NULL,'Testslaegt-s',-990031);
@@ -370,11 +373,11 @@ BEGIN
   INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id)
   VALUES (NULL,NULL,'testslaegt-a',NULL,'Testslaegt-a',v_s) RETURNING id INTO v_rod;
   INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id,canonical_label)
-  VALUES (-990031,'I','testslaegt-a linje I',v_rod,NULL,v_s,'testslaegt-a I') RETURNING id INTO v_i;
+  VALUES (v_k,'I','testslaegt-a linje I',v_rod,NULL,v_s,'testslaegt-a I') RETURNING id INTO v_i;
   INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id,canonical_label)
-  VALUES (-990031,'II','testslaegt-a linje II',CASE WHEN v_b THEN v_i ELSE v_rod END,NULL,v_s,'testslaegt-a II')
+  VALUES (v_k,'II','testslaegt-a linje II',CASE WHEN v_b THEN v_i ELSE v_rod END,NULL,v_s,'testslaegt-a II')
   RETURNING id INTO v_ii;
-  INSERT INTO public.lineage_scheme(slaegt_id,source_id,kind,label) VALUES (v_s,-990031,'stamtavle','testslaegt-a')
+  INSERT INTO public.lineage_scheme(slaegt_id,source_id,kind,label) VALUES (v_s,v_k,'stamtavle','testslaegt-a')
   RETURNING id INTO v_sch;
   INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order) VALUES (v_sch,v_s,'I','linje I',1)
   RETURNING id INTO v_ei;

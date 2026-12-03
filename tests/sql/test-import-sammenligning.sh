@@ -979,9 +979,17 @@ createdb -T "$HA" "$HST1"; createdb -T "$HB" "$HST2"; createdb -T "$HA" "$HST3"
 koer "$HST1" "$D/test-noegler.sql" -v trin=struktur_a
 koer "$HST2" "$D/test-noegler.sql" -v trin=struktur_a
 koer "$HST3" "$D/test-noegler.sql" -v trin=struktur_b
-[ "$(a "$HST1" "SELECT string_agg(id::text,',' ORDER BY id) FROM public.lineage")" \
-  != "$(a "$HST2" "SELECT string_agg(id::text,',' ORDER BY id) FROM public.lineage")" ] \
-  || fail "struktur_samme_total: linjerne har samme id'er i $HST1 og $HST2"
+# Id'erne er forskudte: linjernes egne id'er og de rå source_id/slaegt_id, de peger på, er forskellige på de to baser
+# (strukturens kilde og slægt får id fra sekvenserne, som er rykket i _hb), så samme TOTAL viser, at de indgår som de
+# refererede rækkers stabile nøgler (reference_noegle), ikke som tal.
+st_ids() { a "$1" "SELECT string_agg(format('%s/%s/%s',id,coalesce(source_id::text,'-'),slaegt_id),',' ORDER BY kode NULLS FIRST)
+  FROM public.lineage WHERE slaegt_id IN (SELECT id FROM public.slaegt WHERE slug='testslaegt-a')"; }
+st1=$(st_ids "$HST1"); st2=$(st_ids "$HST2")
+[ -n "$st1" ] && [ "$st1" != "$st2" ] \
+  && [ "$(a "$HST1" "SELECT DISTINCT source_id FROM public.lineage WHERE kode IS NOT NULL AND slaegt_id IN (SELECT id FROM public.slaegt WHERE slug='testslaegt-a')")" \
+       != "$(a "$HST2" "SELECT DISTINCT source_id FROM public.lineage WHERE kode IS NOT NULL AND slaegt_id IN (SELECT id FROM public.slaegt WHERE slug='testslaegt-a')")" ] \
+  && [ "$(a "$HST1" "SELECT id FROM public.slaegt WHERE slug='testslaegt-a'")" != "$(a "$HST2" "SELECT id FROM public.slaegt WHERE slug='testslaegt-a'")" ] \
+  || fail "struktur_samme_total: linjer, source_id eller slaegt_id har samme tal i $HST1 ($st1) og $HST2 ($st2)"
 tot_st1=$(idhash "$HST1" "$tmp/hst1.log"); tot_st2=$(idhash "$HST2" "$tmp/hst2.log"); tot_st3=$(idhash "$HST3" "$tmp/hst3.log")
 idlinjer "$tmp/hst1.log" > "$tmp/hst1.linjer"; idlinjer "$tmp/hst3.log" > "$tmp/hst3.linjer"
 LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hst1.linjer" | cut -d'|' -f1 | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hst1.nye"
