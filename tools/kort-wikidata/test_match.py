@@ -260,6 +260,32 @@ def test_gods_paa_generisk_bygning_er_niveau_3():
     assert r["niveau"] == 3 and r["qid"] is None
 
 
+def test_ufundet_sogn_er_en_ufundet_punkttilfoejelse():
+    # Fix-runde 2, Open 1: »Vesterby S.« (sogn) findes ikke; et sogn er et punkt, ikke et område → niveau 3, selv om
+    # der kun findes én »Lunde«.
+    r = klassificer(sted("Lunde, Vesterby S."))
+    assert r["niveau"] == 3 and r["qid"] is None and "kontekst ikke fundet" in r["grund"]
+
+
+def test_omraadetilfoejelse_med_ufuldstaendig_byliste_er_fejl():
+    # Fix-runde 2, B2: et område (fundet eller efter navnet) kan dække over en by, bylisten mangler.
+    k = kontekst(fejl={"fliser": [], "lande": ["Q183"], "typer": []})
+    assert klassificer(sted("Jordløse Kirke, Holsten"), k)["niveau"] == "fejl"
+    assert klassificer(sted("Jordløse Kirke, Vesterby Herred"), k)["niveau"] == "fejl"
+
+
+def test_bygningsnavn_paa_generisk_bygning_er_niveau_3():
+    # Fix-runde 2, B3: »Vindelhus Slot« med kun et »house« får samme filter som et gods.
+    r = klassificer(sted("Vindelhus Slot"))
+    assert r["niveau"] == 3 and r["qid"] is None
+
+
+def test_bygningsnavn_gaar_ikke_fri_af_navnefaelletjekket():
+    # Fix-runde 2, B3: »Hannover Slot« → slottet ved landsbyen Hannover, men storbyen Hannover hedder det samme.
+    r = klassificer(sted("Hannover Slot"))
+    assert r["niveau"] == 3 and "navnefælle" in r["grund"]
+
+
 def test_omraadetilfoejelse_bekraefter_intet():
     # »Vesterby Herred« er et område: intet afstandskrav, men heller ingen bekræftelse — navnefællereglen gælder stadig.
     r = klassificer(sted("Paris, Vesterby Herred"))
@@ -524,7 +550,7 @@ class FalskWikidata:
         raise AssertionError("ukendt forespørgsel: " + q[:200])
 
 
-def _skriv_udtraek(mappe):
+def _skriv_udtraek(mappe, frisenvold=None, ekstra_steder=()):
     steder = [
         {"id": 1, "navn": "Paris", "type": None, "parent_id": None, "lat": None, "lon": None, "koord_kilde": None,
          "koord_sikkerhed": None, "wikidata_qid": None, "n_offentlige": 3, "n_godser": 0},
@@ -545,7 +571,8 @@ def _skriv_udtraek(mappe):
     # alle_steder.json: alle steder (kun genbrug). Sted 9 »Frisenvold« bruges ikke af offentlige fakta (ikke i D.0).
     felter = ("id", "navn", "type", "parent_id", "lat", "lon")
     alle = [{f: s[f] for f in felter} for s in steder] + [
-        {"id": 9, "navn": "Frisenvold", "type": None, "parent_id": None, "lat": None, "lon": None}]
+        {"id": 9, "navn": "Frisenvold", "type": None, "parent_id": None, "lat": None, "lon": None,
+         **(frisenvold or {})}, *ekstra_steder]
     (mappe / "steder.json").write_text(json.dumps(steder), encoding="utf-8")
     (mappe / "godser.json").write_text(json.dumps(godser), encoding="utf-8")
     (mappe / "alle_steder.json").write_text(json.dumps(alle), encoding="utf-8")
@@ -607,6 +634,35 @@ def test_fejlet_flise_i_kaeden_giver_fejl_og_genoptages(tmp_path):
     assert wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["fliser"] == []
     match.koer(tmp_path, boks=BOKS, trin=TRIN)
     assert "fejl" not in {l["niveau"] for l in _laes_jsonl(tmp_path / "match.jsonl")}
+
+
+@pytest.mark.parametrize("frisenvold,ekstra,genbrug", [
+    # Forælderen (kun i alle_steder.json) ligger ved Kiel, ~240 km fra herregården Frisenvold → ikke genbrug.
+    ({"parent_id": 20}, [{"id": 20, "navn": "Opdigtet Amt", "type": None, "parent_id": None, "lat": 54.32,
+                          "lon": 10.14}], None),
+    # Stedets egen gemte koordinat ligger langt væk → ikke genbrug.
+    ({"lat": 54.0, "lon": 12.0}, [], None),
+    # Stedets egen gemte koordinat ligger ved herregården → genbrug.
+    ({"lat": 56.46, "lon": 10.21}, [], 9),
+])
+def test_genbrugsmaal_uden_for_d0_skal_overholde_gemte_punkter(tmp_path, frisenvold, ekstra, genbrug):
+    # Fix-runde 2, Open 2: et sted fra alle_steder.json får krav fra forælderens og sit eget gemte punkt.
+    _skriv_udtraek(tmp_path, frisenvold=frisenvold, ekstra_steder=ekstra)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    r = {(l["art"], l["id"]): l for l in _laes_jsonl(tmp_path / "match.jsonl")}
+    assert r[("gods", 10)]["godshandling"]["genbrug_place_id"] == genbrug
+    assert ("sted", 9) not in r
+
+
+def test_sha_udskrives_ikke_ved_fejl(tmp_path, capsys):
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(fejl_ved=r'cornerSouthWest "Point\(10\.5 55\.5\)'), boks=BOKS,
+                      trin=TRIN, sov=lambda s: None)
+    capsys.readouterr()
+    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    ud = capsys.readouterr().out
+    assert re.search(r"sha256 [0-9a-f]{64}", ud) is None and "TILBAGEHOLDT" in ud
 
 
 def test_gammel_sha_fjernes_og_main_giver_1_ved_fejl(tmp_path):

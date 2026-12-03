@@ -149,13 +149,15 @@ def har_bygningsaffiks(navn: str) -> bool:
     return bool(v) and bool(AFFIX.search(_grundnorm(v[0][0])))
 
 
-OMRAADEORD = re.compile(r"\b(sogn|herred|amt|landkreds|landkreis|kreis|provins|provinz|stift|hertugdømme|herzogtum"
+# Sogn står bevidst IKKE her (fix-runde 2, controllerens afgørelse): et fundet sogn er et punktkrav, og et ufundet
+# sogn (»Lunde, Vesterby S.«) er en punkttilføjelse, der ikke kan findes → niveau 3.
+OMRAADEORD = re.compile(r"\b(herred|amt|landkreds|landkreis|kreis|provins|provinz|stift|hertugdømme|herzogtum"
                         r"|region)\b", re.I)
 
 
 def er_omraadenavn(navn: str) -> bool:
-    """En tilføjelse, der efter navnet er et område (sogn, herred, amt, Landkreis …), ikke et punkt."""
-    return raekketype(navn) in ("sogn", "herred", "amt") or bool(OMRAADEORD.search(foldud(navn)))
+    """En tilføjelse, der efter navnet er et område (herred, amt, Landkreis …), ikke et punkt. Et sogn er et punkt."""
+    return raekketype(navn) in ("herred", "amt") or bool(OMRAADEORD.search(foldud(navn)))
 
 
 # Godsets art (vocab estate_slags): kun majorater kan matche et område (grevskabet som enhed, spec B).
@@ -277,6 +279,8 @@ def kontekstkrav(raekke: dict, kontekst: dict) -> tuple[list[list[dict]], list[s
             krav.append(byer)
         elif ents or er_omraadenavn(cn):
             omraader.append(cn)
+            if fejl.get("lande"):  # en manglende by på bylisten kunne have gjort tilføjelsen til et punkt (fix-runde 2)
+                usikker = True
         else:
             ufundne.append(cn)
             if fejl.get("lande"):
@@ -325,8 +329,8 @@ def _typelag(gods: bool, rtype: str | None, pulje: list[dict], majorat: bool = F
         if majorat:  # kun et områdemajorat kan matche grevskabet/baroniet som enhed (spec B)
             lag.append(("region", [k for k in pulje if k["type"] in OMRAADE]))
         return lag + [("by", [k for k in pulje if k["type"] in BY_NIVEAU])]
-    if bygningsnavn:  # »X Slot«/»Schloss X«: kun en bygning eller et gods er stedet; ellers niveau 3
-        return [("bygningsnavn", [k for k in pulje if k["type"] in ("gods", "bygning")])]
+    if bygningsnavn:  # »X Slot«/»Schloss X«: samme filter som et gods' sikre lag (fix-runde 2); ellers niveau 3
+        return [("bygningsnavn", [k for k in pulje if _herregaardsagtig(k) and k["art"] == "fuld"])]
     if rtype == "kirke":
         return [("kirke", [k for k in pulje if k["type"] == "kirke" and k["art"] == "fuld"]),
                 ("kirkebygning", [k for k in pulje if k["type"] in ("bygning", "gods") and k["art"] == "fuld"]),
@@ -413,7 +417,9 @@ def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
 
     # Navnefælle (D.2): et kernematch på et nøgent stednavn eller på by-niveau accepteres kun, hvis ingen større by
     # uden for kernen hedder det samme. En kirke med eget emne og en herregård er specifikke nok til at gå fri.
-    specifik = (rtype == "kirke" and valgt["art"] == "fuld") or (gods and t not in BY_NIVEAU) or bygningsnavn
+    # Et bygningsnavn (»X Slot«) går IKKE fri (fix-runde 2): et slot ved en landsby af samme navn som en storby er
+    # stadig Wittenberg-fælden.
+    specifik = (rtype == "kirke" and valgt["art"] == "fuld") or (gods and t not in BY_NIVEAU)
     if not uden_for and not bekraeftet and not specifik:
         if lande_fejl:
             return _res("fejl", "navnefælletjekket kræver bylisten, som er ufuldstændig — kør wikidata.py igen")
@@ -598,6 +604,31 @@ def _punkt(pid, stedmap: dict, res: dict) -> dict | None:
     return None
 
 
+def _eget_punkt_krav(sted: dict) -> list[list[dict]]:
+    """Et steds egen gemte koordinat som krav: godsets punkt skal ligge inden for KONTEKST_KM af den."""
+    if sted.get("lat") is not None and sted.get("lon") is not None:
+        return [[{"lat": sted["lat"], "lon": sted["lon"]}]]
+    return []
+
+
+def genbrugskrav(sted: dict, stedmap: dict, alle_map: dict, res: dict) -> list[list[dict]]:
+    """Afstandskrav for et genbrugsmål uden for D.0 (fix-runde 2), kun ud fra gemte data — intet Wikidata-opslag:
+    det overordnede steds punkt (et D.0-sted: gemt eller matchet punkt via `_punkt`; ellers dets gemte lat/lon i
+    alle_steder.json) og stedets egen gemte koordinat. Godsets punkt skal opfylde dem alle (`egnet`)."""
+    krav = []
+    pid = sted.get("parent_id")
+    if pid is not None:
+        if pid in stedmap:
+            fp = _punkt(pid, stedmap, res)
+        else:
+            far = alle_map.get(pid) or {}
+            fp = {"lat": far["lat"], "lon": far["lon"]} if far.get("lat") is not None and far.get(
+                "lon") is not None else None
+        if fp:
+            krav.append([fp])
+    return krav + _eget_punkt_krav(sted)
+
+
 def koer(mappe, boks=None, trin=None) -> dict:
     wikidata = _laes_modul("kort_wikidata", "wikidata.py")
     mappe = Path(mappe)
@@ -622,10 +653,14 @@ def koer(mappe, boks=None, trin=None) -> dict:
                                 kand[("sted", s["id"])], k) for s in steder}
     gres = {e["id"]: klassificer(raekke("gods", e, _punkt(e.get("sted_id"), stedmap, res)), kand[("gods", e["id"])],
                                  k) for e in godser}
+    alle_map = {s["id"]: s for s in alle_steder}
     d0 = [{**s, "match": res[s["id"]],
-           "kontekstkrav": kontekstkrav(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, res)), k)[0]}
+           "kontekstkrav": kontekstkrav(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, res)), k)[0]
+           + _eget_punkt_krav(s)}
           for s in steder]
-    ekstra = [{**s, "match": None} for s in alle_steder if s["id"] not in stedmap]
+    # Steder uden for D.0 slås ikke op; deres krav bygges kun af gemte data (fix-runde 2).
+    ekstra = [{**s, "match": None, "kontekstkrav": genbrugskrav(s, stedmap, alle_map, res)}
+              for s in alle_steder if s["id"] not in stedmap]
     handlinger = godshandlinger(godser, d0 + ekstra, gres)
 
     pr_gods = {}
@@ -684,7 +719,10 @@ def koer(mappe, boks=None, trin=None) -> dict:
     _skriv_atomisk(mappe / "ukendte-typer.json", json.dumps(dict(ukendte.most_common()), ensure_ascii=False, indent=1))
 
     taelling = Counter((l["art"], str(l["niveau"])) for l in linjer)
-    print(f"match.jsonl: {len(linjer)} linjer, sha256 {sha}")
+    if n_fejl:
+        print(f"match.jsonl: {len(linjer)} linjer — sha256 TILBAGEHOLDT: {n_fejl} rækker er 'fejl'")
+    else:
+        print(f"match.jsonl: {len(linjer)} linjer, sha256 {sha}")
     for art in ("sted", "gods"):
         print(f"  {art}: " + ", ".join(f"niveau {n}: {taelling[(art, n)]}" for n in ("1", "2", "3", "4", "fejl")))
     if ukendte:
