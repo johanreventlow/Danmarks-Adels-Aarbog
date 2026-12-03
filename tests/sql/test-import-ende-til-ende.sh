@@ -26,7 +26,9 @@
 #                                  manifest_content_sha256 er forskellig for A og B (Ruling 28 er reelt prøvet).
 #      dry_run_ruller_tilbage      (kun A) apply_reimport.R --dry-run: status finalized, intet tilbage i basen.
 #   3-5. skrivning_groen_A/B       snapshot før → autorisation (e2e_autoriser.R, runnerens gateway) → --apply
-#                                  (status finalized, committed) → snapshot efter → sammenlign.sql exit 0.
+#                                  (status finalized, committed) → snapshot efter → sammenlign.sql exit 0 og (PR 1's
+#                                  fix-bølge, C4) uberoert.sql exit 0 med UBEROERT_OK 0 som sidste linje: importen har
+#                                  ikke ændret eller rørt nogen eksisterende række (designvalg 13).
 #   7. samme_total_to_baser        indholdshash.sql: TOTAL A = TOTAL B, linjer > 0; B's sekvenser er rykket 1000 frem.
 #   8. replay_already_applied      tredje kørsel mod A med ny autorisation: status already_applied; præcis én ny
 #                                  listerække (audit, element_id 'replay', autorisationen) og ingen forretningsrækker;
@@ -55,7 +57,7 @@ fail() { echo "IMPORT_E2E_TEST_FEJL: $1" >&2; exit 1; }
 basenavn() { [[ "$1" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_E2E_NAVN_UGYLDIG: $2='$1' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }; }
 basenavn "$p" præfiks
 [ -z "$KOPI" ] || basenavn "$KOPI" E2E_KOPI_BASE
-for f in "$D/snapshot.sql" "$D/sammenlign.sql" "$D/indholdshash.sql" "$D/hjaelpere.sql" "$D/e2e-fixture.sql" "$D/e2e-bootstrap.sql" \
+for f in "$D/snapshot.sql" "$D/sammenlign.sql" "$D/uberoert.sql" "$D/indholdshash.sql" "$D/hjaelpere.sql" "$D/e2e-fixture.sql" "$D/e2e-bootstrap.sql" \
          "$D/e2e_pakke.py" "$D/e2e_autoriser.R" "$D/lokal-forbindelse.sh" "$S/apply_reimport.R" "$S/build_import_manifest.py"; do
   [ -f "$f" ] || fail "$f mangler (kør fra repo-roden)"
 done
@@ -116,6 +118,13 @@ groen() { local rc=0 t0 t1; t0=$(nu)
   [ "$rc" = 0 ] && grep -q '^IMPORT_SAMMENLIGNING_OK: ' "$4" \
     || { cat "$4" >&2; fail "sammenligning $2 → $3 på $1 var ikke grøn (exit $rc)"; }; }
 felt() { sed -n "s/^IMPORT_SAMMENLIGNING: .*[ (]$2=\([0-9]*\).*/\1/p" "$1"; }
+# uberoert0 <db> <foer> <efter> <logfil> (fix-bølgen C4): uberoert.sql exit 0 og »UBEROERT_OK 0« som sidste linje.
+uberoert0() { local rc=0 t0 t1; t0=$(nu)
+  psql -X -v ON_ERROR_STOP=1 -v foer="$2" -v efter="$3" -v import_id="$(imp "$1")" -d "$1" \
+    -f "$D/uberoert.sql" > "$4" 2>&1 || rc=$?
+  t1=$(nu); echo "TID $1 uberoert $2 → $3: $(dt "$t0" "$t1") s"
+  [ "$rc" = 0 ] && [ "$(tail -n 1 "$4")" = "UBEROERT_OK 0" ] \
+    || { cat "$4" >&2; fail "uberoert $2 → $3 på $1: forventede exit 0 og UBEROERT_OK 0 som sidste linje (exit $rc)"; }; }
 # idhash <db> <logfil>: indholdshash.sql grøn og TOTAL som sidste linje; skriver TOTAL-værdien.
 idhash() { local rc=0 t0 t1; t0=$(nu)
   psql -X -v ON_ERROR_STOP=1 -v import_id="$(imp "$1")" -d "$1" -f "$D/indholdshash.sql" > "$2" 2>&1 || rc=$?
@@ -197,7 +206,8 @@ skriv() { local db=$1 tag=$2 k=$3 batch span
     || fail "$k på $db: importens status er ikke »delvist skrevet«"
   snap "$db" efter
   groen "$db" foer efter "$tmp/skriv_$tag.log"
-  echo "OK skrivning_groen_$tag ($(felt "$tmp/skriv_$tag.log" diffnoegler) diffnøgler, batch $batch)"; }
+  uberoert0 "$db" foer efter "$tmp/uberoert_$tag.log"
+  echo "OK skrivning_groen_$tag ($(felt "$tmp/skriv_$tag.log" diffnoegler) diffnøgler, batch $batch; UBEROERT_OK 0, $(sed -n 's/^IMPORT_UBEROERT: .* eksisterende=\([0-9]*\) .*/\1/p' "$tmp/uberoert_$tag.log") eksisterende rækker prøvet)"; }
 
 # replay <db> <tag>: trin 8.
 replay() { local db=$1 tag=$2 maks auth
