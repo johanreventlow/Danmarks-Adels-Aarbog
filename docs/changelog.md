@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-03 — Forsiden og personsiden vises hurtigere og uden ryk (#607)
+
+Forsiden kunne tage 18–28 s lige efter en deploy, og på personsiden dukkede fakta-boksen op over biografien og skubbede
+teksten ned. Fire PR'er (#608, #613, #615, #618) har rettet det; målt som gæst i prod:
+
+- **Forsidens samlede fil bliver nu gemt** hos Vercel, også når browseren går videre efter 2 s (før blev hentningen
+  afbrudt, og filen blev aldrig gemt efter en deploy). Filen hentes fra første øjeblik, og kommer den sent, overtager
+  den browserens egen hentning. Den indeholder kun biografier og livsdatoer for personer, der kan komme på forsiden.
+  Fra cachen ~0,5–0,9 s; den første besøgende efter en deploy venter nu ~7 s (sammen med #422) mod 18–28 s.
+- **Personsiden:** navn, fakta og biografi kommer samtidig (~1,5 s), fakta-boksen holder plads, mens der hentes, og
+  tilbage-knappen viser en person, man lige har set, med det samme. En redaktør, der har rettet i en anden fane, får
+  den friske udgave hentet i baggrunden.
+- **Ikke rettet:** linjen under navnet, vielsesdatoer (⚭) og billeder i biografien kan stadig komme lidt efter; telefonen
+  er ikke målt. Hastighedsarbejdet i POC'en stopper her; planen før produktion står i #622.
+
 ## 2026-12-03 — Biografier hentes op til fire gange hurtigere (#422)
 
 Hver gang en personside eller forsidens kort hentede biografier, brugte databasen en fast tid på at tjekke alle
