@@ -18,7 +18,7 @@
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
 # klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
 # _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb)
-# og (PR 2, N1) de friske baser _tr1 og _tr2 (schema.sql + db-rls.sql uden test-fixture.sql).
+# og (PR 2, N1/N2) de friske baser _tr1, _tr2, _tr3 og _tr4 (schema.sql + db-rls.sql uden test-fixture.sql).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -149,6 +149,11 @@
 #                                    (sekvenserne rykket 1000 frem før fixturen): samme TOTAL; tekstversionen, den
 #                                    forældede fortolkning og dispositionerne med text_id står i linjerne (før:
 #                                    INDHOLDSHASH_JSON_NOEGLE_UKENDT for text_id, og evidence med batch_id/before_text_id råt).
+#   tekstrevision_tilhoer_opdages    (PR 2, N2) samme revision, hvor ægteskabsforslagets parter peger på hinandens persona
+#                                    (_tr3, -v variant=parter) eller ægtefællens mention på det gamle sæt tilhører en anden
+#                                    persona (_tr4, -v variant=persona): TOTAL ≠ _tr1's, kun revisionens AUDITPAYLOAD-linje
+#                                    afviger (før, med N1 alene: samme TOTAL, fordi persona-id'erne og fortolkningsnøglen
+#                                    blev filtreret ud af kvitteringen).
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -202,11 +207,11 @@ EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
 HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"
-TR1="${p}_tr1"; TR2="${p}_tr2"
+TR1="${p}_tr1"; TR2="${p}_tr2"; TR3="${p}_tr3"; TR4="${p}_tr4"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
        "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS"
-       "$HSW1" "$HSW2" "$HSW3" "$TR1" "$TR2")
+       "$HSW1" "$HSW2" "$HSW3" "$TR1" "$TR2" "$TR3" "$TR4")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -1132,6 +1137,24 @@ idlinjer "$tmp/tr1.log" > "$tmp/tr1.linjer"; allelinjer "$tmp/tr1.log" > "$tmp/t
   && grep -q '^AUDITPAYLOAD|private\.reimport_event|source_text_revision|' "$tmp/tr1.alle" \
   || { allelinjer "$tmp/tr2.log" | diff "$tmp/tr1.alle" - >&2 || true; fail "tekstrevision_samme_total: TOTAL $tot_tr1 ($TR1) / $tot_tr2 ($TR2)"; }
 echo "OK tekstrevision_samme_total (TOTAL $tot_tr1 ens for den rigtige source_text_revision med forskellige id'er)"
+
+# tekstrevision_tilhoer_opdages (N2): revisionen læser, men skriver ikke parterne og persona-koblingerne om; kvitteringens
+# parties_dropped og personas_on_old_set er det eneste sted, de ses. Før fjernede projektionen source_persona_id,
+# interpretation_key og uuid-elementerne og sorterede resten som mængde, så byttede parter eller en anden persona på
+# det gamle sæt gav samme TOTAL. Nu omsættes de til fortolkningsfamiliens og personaens stabile nøgle før sorteringen.
+tom_base "$TR3"; tom_base "$TR4"
+koer "$TR3" "$D/test-tekstrevision.sql" -v variant=parter
+koer "$TR4" "$D/test-tekstrevision.sql" -v variant=persona
+tot_tr3=$(idhash "$TR3" "$tmp/tr3.log"); tot_tr4=$(idhash "$TR4" "$tmp/tr4.log")
+allelinjer "$tmp/tr3.log" > "$tmp/tr3.alle"; allelinjer "$tmp/tr4.log" > "$tmp/tr4.alle"
+for k in 3 4; do
+  [ "$(afvigende "$tmp/tr1.alle" "$tmp/tr$k.alle")" = 'AUDITPAYLOAD|private.reimport_event|source_text_revision ' ] \
+    && [ "$(LC_ALL=C comm -3 "$tmp/tr1.alle" "$tmp/tr$k.alle" | wc -l | tr -d ' ')" = 2 ] \
+    || { diff "$tmp/tr1.alle" "$tmp/tr$k.alle" >&2 || true; fail "tekstrevision_tilhoer_opdages: _tr$k skulle afvige fra _tr1 i præcis revisionens AUDITPAYLOAD-linje"; }
+done
+[ "$tot_tr3" != "$tot_tr1" ] && [ "$tot_tr4" != "$tot_tr1" ] && [ "$tot_tr3" != "$tot_tr4" ] \
+  || fail "tekstrevision_tilhoer_opdages: TOTAL $tot_tr1 / $tot_tr3 (parter) / $tot_tr4 (persona) skulle være forskellige"
+echo "OK tekstrevision_tilhoer_opdages (byttede parter: $tot_tr3; anden persona på det gamle sæt: $tot_tr4; ≠ $tot_tr1)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
