@@ -558,6 +558,13 @@ står.
   ovenfor).
 - **Menneskelige klausuldispositioner** har andre evidence-nøgler end maskinens; de giver
   `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, hvis en import skriver dem (importen skriver kun maskinelle).
+- **`source_text_revision` kan ikke få en TOTAL endnu** (Codex' runde 2 på fix-bølgen; rettes i L1a PR 3, før writeren
+  går gennem en import): `clause_disposition.evidence` mangler `text_id` i den lukkede liste (fail-closed
+  `INDHOLDSHASH_JSON_NOEGLE_UKENDT`), og `source_observation_text.evidence` (`batch_id`, `manifest_sha256`,
+  `before_text_id`) hashes råt, så kopi og prod får forskellig TOTAL (falsk rød).
+- **Revisionskvitteringens `parties_dropped` og `personas_on_old_set` mister tilhørsforholdet** (falsk grøn): uuid'erne
+  filtreres ud, før der sorteres som mængde, så samme revision på forskellige personas eller parter giver samme TOTAL.
+  Writeren skriver ikke parterne om; kvitteringen er det eneste sted, tabet ses. Rettes sammen med punktet ovenfor.
 
 ## Kanonisering og kollation (L1a Task 1)
 
