@@ -142,6 +142,19 @@ beslutninger og fortrydelse«.
      for forudeksisterende rækker. Så ændrer et faktum på den forkerte person TOTAL. L1a's færdigbevis skal have en
      negativtest med byttede tilhørsforhold, der giver forskellig TOTAL. **L5's kopibevis (prod = prøvet på kopien)
      regner ikke den id-fri hash som dækkende, før det tjek findes.**
+   - **Bindende videregivelser til L1a fra PR 2** (slutreviewets fund; detaljer i
+     `tests/sql/import-kontrol/README.md`, »Kendte grænser«, punkt 5-7):
+     1. *Navnet (Codex HØJ2).* Task 9's krav »en ændret værdi, fx et navn, ændrer TOTAL« er kun bevist med `koen`.
+        Et navn, der kun står i audit-payload eller undtagne kolonner, giver samme TOTAL. L1a's strukturtjek skal også
+        gøre navne og fakta synlige, med en negativtest hvor kun navnet er ændret og TOTAL er forskellig.
+     2. *Kolonnediff (Codex HØJ3 = Fable I2).* `sammenlign.sql` ser ikke en ulogget kolonneændring på en række, som
+        også har en lovlig listerække (cache-kolonner eller kolonner ved siden af en logget projektion). Før den
+        første writer rører fremmede rækker, skal snapshottet gemme rækken kolonnevis (sha pr. kolonne eller
+        helrækkebillede), og sammenligningen skal kræve, at de ændrede kolonner ligger i listerækkens `kolonner`
+        (negativtest: en fremmed session ændrer kun en cache-kolonne på en logget person før efter-snapshottet).
+     3. *Hashens kolonneregler (Fable I3).* FK-reglen fjerner `interpretation.predicate`,
+        `interpretation.interpretation_kind` og `interpretation_promotion.rule_key`; `[[person:<id>]]` i narrativtekst
+        hashes med id'et; `place.parent_id` slipper igennem; `decided_by_name` hashes (samme redaktør på kopi og prod).
 5. **Syntetisk kørsel** med de eksisterende writere `source_evidence` og `person_create` på CI-fixturen under en
    import. Ingen testwriter, fordi beviset skal ramme rigtige writeres bivirkninger: kvittering, change_set,
    visningscache og identitetens upsert.

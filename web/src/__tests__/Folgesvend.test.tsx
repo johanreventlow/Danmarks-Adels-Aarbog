@@ -365,6 +365,23 @@ describe('stamtræets fokus', () => {
     await waitFor(() => expect(traeFokus(r2.container)).toBe('4'));
   });
 
+  test('startkædens nødløsning overskriver ikke det gemte fokus (#532)', async () => {
+    // Fx en levende person, der er skjult efter log-ud: træet starter på stamfaderen, men personen huskes til næste login.
+    window.localStorage.setItem('daa_trae_fokus', 'skjult');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    expect(window.localStorage.getItem('daa_trae_fokus')).toBe('skjult');
+  });
+
+  test('ukendt id i adressen overskriver heller ikke det gemte fokus (#532)', async () => {
+    window.localStorage.setItem('daa_trae_fokus', 'skjult');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=999');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    expect(window.localStorage.getItem('daa_trae_fokus')).toBe('skjult');
+  });
+
   test('fokus i adressen vinder over det gemte', async () => {
     window.localStorage.setItem('daa_trae_fokus', '4');
     window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');

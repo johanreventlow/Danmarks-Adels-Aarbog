@@ -470,8 +470,10 @@ export default function Folgesvend() {
     setMenuAabenState(false);
     setMode(m);
     if (m === 'estates') setEstateId(null);
+    // Det gemte fokus kan være en person, man ikke kan se lige nu (#532); så /stamtrae uden fokus, og startkæden vælger.
     const tf = traeFokusRef.current;
-    navigate(m === 'tree' && tf ? stamtraePath(tilSlaegt, tf) : pathForMode(m, tilSlaegt));
+    const synligt = tf && model?.byId[canon(tf)] ? tf : null;
+    navigate(m === 'tree' && synligt ? stamtraePath(tilSlaegt, synligt) : pathForMode(m, tilSlaegt));
   };
   const backName = prevFocusId && model ? (model.byId[prevFocusId]?.name ?? null) : null;
 
@@ -523,9 +525,9 @@ export default function Folgesvend() {
       // /stamtrae bærer ikke selv et fokus-id. Split-skærm (§5): når man LUKKER detaljen navigeres hertil, og træet skal
       // blive stående på samme centrum. Startkæden (traeStart) begynder derfor med stamtræets eget seneste fokus — ikke
       // personsidens person — og falder til mig og slægtens stamfader (spec 2026-11-29-stamtrae-fokus).
-      const start = traeStartRef.current(model);
-      setFocusId(start);
-      if (start) saetTraeFokus(start);
+      // Startkædens valg gemmes ikke (#532): er det gemte fokus fx en levende person, der er skjult efter log-ud, falder
+      // kæden til mig/stamfaderen, og personen skal stadig huskes til næste login. Kun aktive valg (adresse med fokus) gemmes.
+      setFocusId(traeStartRef.current(model));
       return;
     }
     const cid = canon(urlId);
@@ -534,9 +536,7 @@ export default function Folgesvend() {
       saetTraeFokus(cid);
       if (cid !== urlId) navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT, cid), { replace: true, state: window.history.state }); // alias → kanonisk
     } else {
-      const start = traeStartRef.current(model);
-      setFocusId(start);
-      if (start) saetTraeFokus(start);
+      setFocusId(traeStartRef.current(model)); // nødløsning: gemmes ikke (#532, se ovenfor)
       navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT), { replace: true }); // ugyldigt/slettet id — forkast til træet uden fokus frem for at foregive et gæt
     }
   }, [parsed, model, canon]);

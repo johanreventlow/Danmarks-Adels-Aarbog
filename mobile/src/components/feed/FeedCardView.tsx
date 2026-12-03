@@ -97,8 +97,9 @@ function FeedCardViewImpl({ card, onOpen, onSave, bookmarked, person, rawMedia =
       return (
         <Pressable onPress={() => onOpen(card)} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(34,31,26,0.22)', borderRadius: Radius.card, padding: 14 }}>
           <Kicker size={8} color={Colors.inkMuted}>{card.kicker}</Kicker>
-          <Serif size={18} color="#5a5246" style={{ marginTop: 6, lineHeight: 23 }}>…og <Serif size={18} color={Colors.bordeaux}>{card.count} flere</Serif> {card.tail}</Serif>
-          <Body size={11.5} color={Colors.inkMuted} style={{ marginTop: 7 }}>For sparsomme til et eget blad — se dem samlet i registeret ›</Body>
+          {/* Ikke »…og N flere«: uden viste personkort er N hele registeret (#444, som web). */}
+          <Serif size={18} color="#5a5246" style={{ marginTop: 6, lineHeight: 23 }}><Serif size={18} color={Colors.bordeaux}>{card.count}</Serif> {card.tail} uden eget blad</Serif>
+          <Body size={11.5} color={Colors.inkMuted} style={{ marginTop: 7 }}>Se dem samlet ›</Body>
         </Pressable>
       );
   }

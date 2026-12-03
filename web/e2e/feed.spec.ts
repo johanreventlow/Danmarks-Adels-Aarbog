@@ -109,7 +109,7 @@ test('hovedsiden deler feedet ud seks blade ad gangen, kun med forsideværdige p
   for (const navn of UDEN_KORT) await expect(feed.getByRole('link', { name: `Åbn profil for ${navn}` })).toHaveCount(0);
 
   // De sparsomme personer samles i registeret i stedet for egne blade; ingen »Nævnt i Aarbogen« og ingen §-placering.
-  await expect(feed.getByText(`…og ${UDEN_KORT.length} flere personer i registeret`)).toBeVisible();
+  await expect(feed.getByText(`${UDEN_KORT.length} personer i registeret uden eget blad`)).toBeVisible();
   await expect(feed.getByText('Nævnt i Aarbogen')).toHaveCount(0);
   await expect(feed.getByText(/§/)).toHaveCount(0);
 
