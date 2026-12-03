@@ -17,7 +17,8 @@
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
 # klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
-# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb).
+# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb)
+# og (PR 2, N1) de friske baser _tr1 og _tr2 (schema.sql + db-rls.sql uden test-fixture.sql).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -143,6 +144,11 @@
 #   haendelse_slettet_fejler         (fix-bølgen, C3) _hhs (af _ha): p1's person_create-hændelse slettet uden om listen og
 #                                    p2's slettet med en DELETE-listerække (-v trin=haendelse_slettet) → to
 #                                    INDHOLDSHASH_RAEKKE_MANGLER med »AUDITPAYLOAD:« (før: grøn, auditpayload=2, tavst).
+#   tekstrevision_samme_total        (PR 2, N1) den RIGTIGE source_text_revision under en import
+#                                    (import-kontrol/test-tekstrevision.sql -v variant=a) i de friske baser _tr1 og _tr2
+#                                    (sekvenserne rykket 1000 frem før fixturen): samme TOTAL; tekstversionen, den
+#                                    forældede fortolkning og dispositionerne med text_id står i linjerne (før:
+#                                    INDHOLDSHASH_JSON_NOEGLE_UKENDT for text_id, og evidence med batch_id/before_text_id råt).
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -196,10 +202,11 @@ EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
 HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"
+TR1="${p}_tr1"; TR2="${p}_tr2"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
        "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS"
-       "$HSW1" "$HSW2" "$HSW3")
+       "$HSW1" "$HSW2" "$HSW3" "$TR1" "$TR2")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -1095,6 +1102,36 @@ grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: private.reimport_event {\"id\": $hs1} (AU
   && grep -q "^INDHOLDSHASH: .* mangler=2 tabel_ukendt=0 .* fund=2$" "$tmp/hhs.log" \
   || { cat "$tmp/hhs.log" >&2; fail "haendelse_slettet_fejler: forventede to RAEKKE_MANGLER for hændelserne"; }
 echo "OK haendelse_slettet_fejler (slettede reimport_event-rækker → INDHOLDSHASH_RAEKKE_MANGLER, ingen TOTAL)"
+
+# ---------- PR 2: source_text_revision gennem importen (N1/N2, Codex' runde 2 på fix-bølgen) ----------
+# tom_base <db> [ryk]: en frisk base (schema.sql + db-rls.sql) uden test-fixture.sql; med ryk rykkes alle sekvenser i
+# public/private 1000 frem, før test-tekstrevision.sql bygger sin fixture og import.
+tom_base() { createdb "$1"; for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$1" -f "$f"; done
+  if [ "${2:-}" = ryk ]; then
+    a "$1" "SELECT count(setval(format('%I.%I',schemaname,sequencename)::regclass,coalesce(last_value,start_value)+1000,true))
+      FROM pg_sequences WHERE schemaname IN ('public','private')" >/dev/null
+  fi; }
+# tekstrevision_samme_total (N1): den rigtige writer (red_begin_import_batch → red_apply_reimport_source_text_revision →
+# red_finalize_import_batch) på to friske baser med forskellige id'er. Den skriver text_id i clause_disposition.evidence,
+# batch_id/manifest_sha256/before_text_id/actor_name i source_observation_text.evidence og text_id_before/_after i den
+# forældede fortolknings decision_evidence. Før: INDHOLDSHASH_JSON_NOEGLE_UKENDT (text_id), og source_observation_text's
+# evidence blev hashet råt. Nu: lukkede projektioner, text_id'er som tekstversionens stabile nøgle; samme TOTAL.
+tom_base "$TR1"; tom_base "$TR2" ryk
+koer "$TR1" "$D/test-tekstrevision.sql" -v variant=a
+koer "$TR2" "$D/test-tekstrevision.sql" -v variant=a
+tot_tr1=$(idhash "$TR1" "$tmp/tr1.log"); tot_tr2=$(idhash "$TR2" "$tmp/tr2.log")
+idlinjer "$tmp/tr1.log" > "$tmp/tr1.linjer"; allelinjer "$tmp/tr1.log" > "$tmp/tr1.alle"
+[ "$(a "$TR1" "SELECT count(*) FROM private.clause_disposition WHERE evidence ? 'text_id'")" -gt 0 ] \
+  && [ "$(a "$TR1" "SELECT string_agg(s.id::text,',') FROM private.source_observation_text s")" \
+       != "$(a "$TR2" "SELECT string_agg(s.id::text,',') FROM private.source_observation_text s")" ] \
+  && [ "$(a "$TR1" "SELECT max(id) FROM private.reimport_event")" != "$(a "$TR2" "SELECT max(id) FROM private.reimport_event")" ] \
+  || fail "tekstrevision_samme_total: writeren skrev ikke text_id, eller id'erne er ens på $TR1 og $TR2"
+[ "$tot_tr1" = "$tot_tr2" ] && [ "$(grep -c '^private\.source_observation_text|' "$tmp/tr1.linjer")" = 1 ] \
+  && [ "$(grep -c '^private\.clause_disposition|' "$tmp/tr1.linjer")" = 4 ] \
+  && [ "$(grep -c '^private\.interpretation|' "$tmp/tr1.linjer")" = 1 ] \
+  && grep -q '^AUDITPAYLOAD|private\.reimport_event|source_text_revision|' "$tmp/tr1.alle" \
+  || { allelinjer "$tmp/tr2.log" | diff "$tmp/tr1.alle" - >&2 || true; fail "tekstrevision_samme_total: TOTAL $tot_tr1 ($TR1) / $tot_tr2 ($TR2)"; }
+echo "OK tekstrevision_samme_total (TOTAL $tot_tr1 ens for den rigtige source_text_revision med forskellige id'er)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
