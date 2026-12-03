@@ -91,6 +91,21 @@ export function foedtEllerDoed(p: Leveaar, aar: number): boolean {
   return rammerAar(aar, p.foedtSpaend, p.born) || rammerAar(aar, p.doedSpaend, p.died);
 }
 
+// Overskriften, når intet er fundet — fælles for web og mobil (#444). Et årstal i søgeordet står ikke i »hedder«
+// (»Ingen hedder »reventlow 1760««), men som det, det betyder: født eller død det år.
+export function ingenTitel(f: SoegFiltre): string {
+  if (!f.q.trim()) return 'Ingen passer til afgrænsningen';
+  const { navn, aar } = delAarstal(f.q);
+  const ingen = f.type === 'besiddelser' ? 'Ingen besiddelse' : f.type === 'personer' ? 'Ingen person' : 'Ingen';
+  const aarTekst = `født eller død ${aar.join(' og ')}`;
+  if (!aar.length) return `${ingen} hedder »${navn}«`;
+  if (!navn) return `${ingen} er ${aarTekst}`;
+  return `${ingen} hedder »${navn}« og er ${aarTekst}`;
+}
+// Til læsere, der ikke ser levende (gæster og medlemmer i prøveversionen; kun redaktører ser dem): et tomt
+// resultat kan skyldes, at personen er nulevende og skjult (#444, ordlyd godkendt af projektejeren 3/12).
+export const LEVENDE_SKJULT_TEKST = 'Nulevende personer vises ikke offentligt.';
+
 export type PersonRaekke = {
   id: string; name: string; years: string; title: string; born: number | null;
   linje: string | null; maerker: Maerke[]; rang: number;

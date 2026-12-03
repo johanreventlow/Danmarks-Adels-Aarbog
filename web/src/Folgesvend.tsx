@@ -756,7 +756,7 @@ export default function Folgesvend() {
             : mode === 'praesens' ? <PresensView model={model} onPickPerson={visPerson} session={sessionKlar ? session : 'henter'} onLogin={() => setLoginOpen(true)} onGoTree={() => goToMode('tree')} />
             : mode === 'soeg' ? (
               <SoegView model={model} estates={estatesVist} filtre={soegFiltreNu} linjer={linjeList} bogmaerker={bogmaerkeSaet}
-                onFiltre={(sti) => navigate(sti, { replace: true, state: window.history.state })} />
+                visLevende={erRedaktoer} onFiltre={(sti) => navigate(sti, { replace: true, state: window.history.state })} />
             )
             : mode === 'ukendtSlaegt' ? (
               <div style={{ padding: 40 }}>

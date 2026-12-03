@@ -3,7 +3,8 @@
 import type { SoegFiltre } from '@daa/core';
 
 export {
-  LIVSLAENGDE, MIN_STAVEORD, STANDARD_FILTRE, byggStaveordbog, levetid, matchNavn, roererPerioden, soeg, stavemaader,
+  LEVENDE_SKJULT_TEKST, LIVSLAENGDE, MIN_STAVEORD, STANDARD_FILTRE, byggStaveordbog, ingenTitel, levetid, matchNavn,
+  roererPerioden, soeg, stavemaader,
 } from '@daa/core';
 export type {
   GodsRaekke, Maerke, PersonRaekke, SoegFiltre, SoegGods, SoegResultat, SoegSort, SoegType, Staveordbog,

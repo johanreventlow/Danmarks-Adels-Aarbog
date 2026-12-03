@@ -99,7 +99,7 @@ describe('RelateView', () => {
     vis({ relA: '1', relB: '4' });
     const res = screen.getByRole('region', { name: 'Resultat' });
     expect(within(res).getByRole('heading', { level: 2 }).textContent).toBe('SandsynligvisOldefar & oldebarn');
-    expect(within(res).getByText(/Fælles ane: Otto Reventlow\. Tre slægtled\./)).toBeTruthy();
+    expect(within(res).getByText(/Fælles ane: Otto Reventlow\. Tre slægtled ned fra Otto Reventlow til \S.*\./)).toBeTruthy();
     const vej = within(res).getByRole('list', { name: 'Vejen, trin for trin' });
     const trin = within(vej).getAllByRole('link');
     expect(trin.map((a) => a.getAttribute('href'))).toEqual(['/person/1', '/person/2', '/person/3', '/person/4']);

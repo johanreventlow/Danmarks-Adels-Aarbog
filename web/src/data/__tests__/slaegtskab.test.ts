@@ -42,9 +42,17 @@ describe('vejen trin for trin', () => {
     expect(line.usikker).toBe(true);
   });
   it('slægtled og fælles ane i ord', () => {
-    expect(slaegtledTekst(line)).toBe('Tre slægtled');
+    // Person 1 er selv den fælles ane (d1 = 0): kun vejen ned.
+    expect(slaegtledTekst(line, 'Otto', 'Ida')).toBe('Tre slægtled ned fra Otto til Ida');
+    expect(slaegtledTekst(line)).toBe('Tre slægtled ned');
     expect(faellesAneTekst(line)).toBe('Fælles ane: Otto Reventlow');
     expect(faellesAneTekst({ ...line, aner: ['A & B', 'C & D'] })).toBe('Fælles aner: A & B · C & D');
+  });
+  it('slægtled forklaret: trin op til den fælles ane og trin ned (#444)', () => {
+    expect(slaegtledTekst({ ...line, d1: 2, d2: 3 }, 'Otto', 'Ida')).toBe('Fem slægtled: to op fra Otto til den fælles ane og tre ned til Ida');
+    expect(slaegtledTekst({ ...line, d1: 2, d2: 3 })).toBe('Fem slægtled: to op til den fælles ane og tre ned');
+    expect(slaegtledTekst({ ...line, d1: 1, d2: 1 }, 'Otto', 'Ida')).toBe('To slægtled: ét op fra Otto til den fælles ane og ét ned til Ida');
+    expect(slaegtledTekst({ ...line, d1: 2, d2: 0 }, 'Otto', 'Ida')).toBe('To slægtled op fra Otto til Ida');
   });
 });
 
