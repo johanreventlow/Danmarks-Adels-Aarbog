@@ -288,20 +288,22 @@ BEGIN
 END
 $t4$;
 
--- ---------- 5. H2-regression: et ældre estate-sæt fortrydes uden force og lader godssted_id stå ----------
+-- ---------- 5. H2-regression: et ældre estate-sæt fortrydes og lader godssted_id stå (uden og med force) ----------
 -- Prods ældre estate-sæt (fx #471's omdøbninger) er logget før kort-spor2-DDL'en: deres snapshots har ingen
 -- godssted_id-nøgle. Fortrydelsen sammenligner og skriver kun nøgler, der står på begge sider (review 37 D2). På en frisk
 -- base har kolonnen altid eksisteret, så det ægte red_saet_estate-sæt herunder får nøglen fjernet fra foer/efter for at
 -- stå for et sæt fra før DDL'en. (Et estate-sæt logget EFTER DDL'en, men før godsstedet sættes, bærer
 -- godssted_id: null og divergerer bagefter: kræver force. Kendt; rapporteret i task 2.)
-DO $t5$
-DECLARE v_e bigint; v_cs_gl bigint; v_cs_k bigint; v_pl bigint; v_res jsonb;
+-- Opsætning: gods p_navn omdøbes af redaktøren (ældre sæt, nøglen fjernet), derefter sætter kernen godsstedet i sit eget
+-- sæt. Returnerer {gods, ældre sæt, sted}.
+CREATE FUNCTION pg_temp.k2_h2_opsaet(p_navn text) RETURNS bigint[] LANGUAGE plpgsql AS $f$
+DECLARE v_e bigint; v_cs_gl bigint; v_pl bigint;
 BEGIN
-  INSERT INTO public.estate(navn) VALUES ('t-k2-gammelt-navn') RETURNING id INTO v_e;
+  INSERT INTO public.estate(navn) VALUES (p_navn) RETURNING id INTO v_e;
   PERFORM set_config('app.change_set_id', '', true);
   PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
   SET LOCAL ROLE authenticated;
-  PERFORM public.red_saet_estate(v_e, 't-k2-nyt-navn', NULL);
+  PERFORM public.red_saet_estate(v_e, p_navn || '-ny', NULL);
   RESET ROLE;
   v_cs_gl := nullif(current_setting('app.change_set_id', true), '')::bigint;
   PERFORM pg_temp.k2_slut();
@@ -313,21 +315,59 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.change_event WHERE change_set_id = v_cs_gl AND (foer ? 'godssted_id' OR efter ? 'godssted_id')) THEN
     RAISE EXCEPTION 'FEJL: det ældre sæts snapshot har stadig godssted_id';
   END IF;
-
-  v_cs_k := pg_temp.k2_saet();
-  v_pl := private.opret_godssted(ARRAY[v_e], 't-k2-h2-sted', NULL, 'gods', NULL);
+  PERFORM pg_temp.k2_saet();
+  v_pl := private.opret_godssted(ARRAY[v_e], p_navn || '-sted', NULL, 'gods', NULL);
   PERFORM pg_temp.k2_slut();
+  RETURN ARRAY[v_e, v_cs_gl, v_pl];
+END
+$f$;
 
-  v_res := pg_temp.k2_fortryd(v_cs_gl, false);
+-- 5a. Uden force.
+DO $t5$
+DECLARE v bigint[]; v_res jsonb;
+BEGIN
+  v := pg_temp.k2_h2_opsaet('t-k2-h2-a');
+  v_res := pg_temp.k2_fortryd(v[2], false);
   IF (v_res->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: H2-fortryd gav divergenser: %', v_res; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.estate WHERE id = v_e AND navn = 't-k2-gammelt-navn' AND godssted_id = v_pl) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.estate WHERE id = v[1] AND navn = 't-k2-h2-a' AND godssted_id = v[3]) THEN
     RAISE EXCEPTION 'FEJL: H2-fortryd genskabte ikke navnet eller rørte godssted_id';
   END IF;
 END
 $t5$;
 
+-- 5b. Med force (eget gods og eget sæt): force skriver kun snapshottets nøgler, så godssted_id står stadig.
+DO $t5b$
+DECLARE v bigint[]; v_res jsonb;
+BEGIN
+  v := pg_temp.k2_h2_opsaet('t-k2-h2-b');
+  v_res := pg_temp.k2_fortryd(v[2], true);
+  IF (v_res->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: H2-fortryd med force gav divergenser: %', v_res; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.estate WHERE id = v[1] AND navn = 't-k2-h2-b' AND godssted_id = v[3]) THEN
+    RAISE EXCEPTION 'FEJL: H2-fortryd med force genskabte ikke navnet eller rørte godssted_id';
+  END IF;
+END
+$t5b$;
+
 -- ---------- 6. FK: fortryd, der vil slette et sted i brug som godssted, afvises (23503), også med force ----------
 -- Ruling 2: ingen writer indsætter steder, så sættet bygges syntetisk (begin_change_set + rå INSERT som redaktør).
+-- Fejlen skal være netop FK'en estate.godssted_id → place (ikke en vilkårlig 23503).
+CREATE FUNCTION pg_temp.k2_fk_afvist(p_navn text, p_sql text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_state text; v_msg text; v_con text; v_tab text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_con = CONSTRAINT_NAME, v_tab = TABLE_NAME;
+  END;
+  IF v_state IS NULL THEN
+    RAISE EXCEPTION 'FEJL: % blev ikke afvist', p_navn;
+  END IF;
+  IF v_state <> '23503' OR v_con IS DISTINCT FROM 'estate_godssted_id_fkey' OR strpos(v_msg, 'estate_godssted_id_fkey') = 0 THEN
+    RAISE EXCEPTION 'FEJL: % gav % / % (constraint %, tabel %), ventede 23503 på estate_godssted_id_fkey',
+      p_navn, v_state, v_msg, v_con, v_tab;
+  END IF;
+END
+$f$;
 DO $t6$
 DECLARE v_e bigint; v_cs bigint; v_pl bigint;
 BEGIN
@@ -342,8 +382,8 @@ BEGIN
   -- Uden for sættet: godset får stedet som godssted.
   UPDATE public.estate SET godssted_id = v_pl WHERE id = v_e;
 
-  PERFORM pg_temp.k2_afvist('fortryd uden force', format('SELECT pg_temp.k2_fortryd(%s, false)', v_cs), '23503', NULL);
-  PERFORM pg_temp.k2_afvist('fortryd med force', format('SELECT pg_temp.k2_fortryd(%s, true)', v_cs), '23503', NULL);
+  PERFORM pg_temp.k2_fk_afvist('fortryd uden force', format('SELECT pg_temp.k2_fortryd(%s, false)', v_cs));
+  PERFORM pg_temp.k2_fk_afvist('fortryd med force', format('SELECT pg_temp.k2_fortryd(%s, true)', v_cs));
   IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_pl)
      OR (SELECT godssted_id FROM public.estate WHERE id = v_e) <> v_pl
      OR EXISTS (SELECT 1 FROM public.change_set WHERE reverterer_id = v_cs) THEN

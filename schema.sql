@@ -7007,6 +7007,7 @@ BEGIN
       RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
     END IF;
   END IF;
+  -- Overskriver en eksisterende godssted_id; forudsætningen godssted_id IS NULL tjekker runneren under låsen (spec H8).
   UPDATE public.estate SET godssted_id = v_id WHERE id = ANY(p_estate_ids);
   RETURN v_id;
 END

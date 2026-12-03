@@ -55805,12 +55805,14 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- END kort-spor3-perioder
 
 -- BEGIN kort-spor2-koordinater
--- Kortvisning spor 2 (Wikidata), task 1: stedernes koordinat-proveniens, stedtyper som vokabular, CHECK'er og domænetriggere
--- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A). Bygget oven på c482e3c2 (main efter #580,
+-- Kortvisning spor 2 (Wikidata): stedernes koordinat-proveniens, stedtyper som vokabular, CHECK'er og domænetriggere
+-- (task 1) samt kernefunktionerne private.saet_stedkoordinat og private.opret_godssted (task 2)
+-- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C). Bygget oven på c482e3c2 (main efter #580,
 -- prods SQL efter §78); blokken står efter kort-spor3-perioder.
 -- Rækkefølge: driftvagt (KORT_SPOR2_DRIFT) → kolonnerne (place: koord_kilde, wikidata_qid, koord_sikkerhed; estate:
 -- godssted_id) → vokabular → backfill af eksisterende koordinater → CHECK'er → domænetrigger og godssted-trigger →
--- (senere tasks føjer mere til før nulstillingen sidst). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
+-- indeks → kernefunktionerne (kun ejeren kan kalde dem; skriver kun i et aktivt ændringssæt) → (senere tasks føjer
+-- mere til før nulstillingen sidst). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
 -- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og nulstilles sidst.
 -- Bagefter NOTIFY pgrst, 'reload schema' (place og estate har nye kolonner).
 SET LOCAL lock_timeout = '2s';
@@ -56020,6 +56022,7 @@ BEGIN
       RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
     END IF;
   END IF;
+  -- Overskriver en eksisterende godssted_id; forudsætningen godssted_id IS NULL tjekker runneren under låsen (spec H8).
   UPDATE public.estate SET godssted_id = v_id WHERE id = ANY(p_estate_ids);
   RETURN v_id;
 END
