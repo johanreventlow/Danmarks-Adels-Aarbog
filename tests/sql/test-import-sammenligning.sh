@@ -16,8 +16,8 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3 (af _ha), _hst2,
-# _hdp2 (af _hb) og _er (af _a).
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3 (af _ha),
+# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -130,6 +130,10 @@
 #   disposition_evidens_idfri        (fix-bølgen, B1) en klausul med maskinel disposition (evidence med batch_id,
 #                                    manifest_sha256 m.fl.; -v trin=disp_a) i _hdp1 (af _ha) og _hdp2 (af _hb): samme TOTAL
 #                                    (før: afveg); _hdp3 (disp_b: anden clause_rules_version): kun dispositionslinjen afviger.
+#   payload_kvitteringer             (fix-bølgen, B2/B3) fem hændelser i L1a-writernes form med result_receipt
+#                                    (-v trin=kvittering_a/_a2/_b) i _hkv1 (af _ha), _hkv2 (af _hb, uuid-ordnede arrays
+#                                    omvendt) og _hkv3 (af _ha, anden deceased_basis): før PAYLOAD_SHA_UKENDT; nu samme
+#                                    TOTAL for _hkv1/_hkv2 og kun relation_person_create-linjen afviger for _hkv3.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -176,9 +180,10 @@ HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
+HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -999,6 +1004,25 @@ idlinjer "$tmp/hdp1.log" > "$tmp/hdp1.linjer"; idlinjer "$tmp/hdp3.log" > "$tmp/
   && [ "$(LC_ALL=C comm -3 "$tmp/hdp1.linjer" "$tmp/hdp3.linjer" | wc -l | tr -d ' ')" = 2 ] \
   || { diff "$tmp/hdp1.linjer" "$tmp/hdp3.linjer" >&2 || true; fail "disposition_evidens_idfri: TOTAL $tot_dp1 ($HDP1) / $tot_dp2 ($HDP2) / $tot_dp3 ($HDP3)"; }
 echo "OK disposition_evidens_idfri (TOTAL $tot_dp1 ens med forskellige batch-id'er; anden clause_rules_version: $tot_dp3, kun dispositionslinjen afviger)"
+
+# payload_kvitteringer (B2/B3, Ruling 9b/c): fem reimport_event-rækker i de rigtige writeres form (clause_evidence,
+# interpretation_proposal med result_receipt, record_persona, relation_person_create, source_text_revision; -v
+# trin=kvittering_a) i en klon af _ha og (kvittering_a2: arrays, writerne ordner efter uuid, i omvendt rækkefølge) en af
+# _hb. Før: INDHOLDSHASH_PAYLOAD_SHA_UKENDT for ledger_sha256 m.fl. (tre hændelser), og result_receipt blev fjernet helt
+# (deceased_basis usynlig). Nu: grønne, samme TOTAL, ni AUDITPAYLOAD-linjer; kun deceased_basis ændret (kvittering_b):
+# TOTAL afviger, kun relation_person_create-linjen.
+createdb -T "$HA" "$HKV1"; createdb -T "$HB" "$HKV2"; createdb -T "$HA" "$HKV3"
+koer "$HKV1" "$D/test-noegler.sql" -v trin=kvittering_a
+koer "$HKV2" "$D/test-noegler.sql" -v trin=kvittering_a2
+koer "$HKV3" "$D/test-noegler.sql" -v trin=kvittering_b
+tot_kv1=$(idhash "$HKV1" "$tmp/hkv1.log"); tot_kv2=$(idhash "$HKV2" "$tmp/hkv2.log"); tot_kv3=$(idhash "$HKV3" "$tmp/hkv3.log")
+allelinjer "$tmp/hkv1.log" > "$tmp/hkv1.alle"; allelinjer "$tmp/hkv2.log" > "$tmp/hkv2.alle"; allelinjer "$tmp/hkv3.log" > "$tmp/hkv3.alle"
+grep -q '^INDHOLDSHASH: .* auditpayload=9 ' "$tmp/hkv1.log" && [ "$tot_kv1" = "$tot_kv2" ] && [ "$tot_kv1" != "$tot_kv3" ] \
+  && [ "$(afvigende "$tmp/hkv1.alle" "$tmp/hkv3.alle")" = 'AUDITPAYLOAD|private.reimport_event|relation_person_create ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hkv1.alle" "$tmp/hkv3.alle" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hkv1.alle" "$tmp/hkv2.alle" >&2 || true; diff "$tmp/hkv1.alle" "$tmp/hkv3.alle" >&2 || true
+       fail "payload_kvitteringer: TOTAL $tot_kv1 ($HKV1) / $tot_kv2 ($HKV2) / $tot_kv3 ($HKV3)"; }
+echo "OK payload_kvitteringer (TOTAL $tot_kv1 ens med andre id'er, tidsstempler og uuid-rækkefølge; kun deceased_basis ændret: $tot_kv3, én AUDITPAYLOAD-linje afviger)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

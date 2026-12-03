@@ -58,11 +58,19 @@
 --   disp_b         dens maskinelle disposition (private.clause_disposition, version 1) med evidence som clause_write_set
 --                  skriver den: batch_id (importens seneste batch), element_id, manifest_sha256 (batchens) og
 --                  clause_rules_version (a: testregler-v1, b: testregler-v2); begge listet.
+--   kvittering_a / payload_kvitteringer (B2/B3): fem opdigtede reimport_event-rækker (audit, listet) med payloads og
+--   kvittering_a2 / result_receipt i de rigtige writeres form: clause_evidence, interpretation_proposal (claims med
+--   kvittering_b   value/key_material/row_sha256 og clause_dispositions med evidence og tidsstempler), record_persona
+--                  (sheet_sha256, mention_text_sha256), relation_person_create (family_member_keys med basens heltals-id'er,
+--                  deceased_basis) og source_text_revision (parties_dropped/binding_loss). Id'er, uuid'er, tidsstempler
+--                  og row-sha'er er basens egne eller tilfældige. a2: som a, men parties_dropped, binding_loss og
+--                  clause_dispositions i omvendt rækkefølge (writerne ordner efter uuid). b: som a, men deceased_basis'
+--                  clause_years er [1802] i stedet for [1801].
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b|kvittering_a|kvittering_a2|kvittering_b'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -72,9 +80,11 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
        :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
        :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur, :'trin' IN ('slet_a','slet_b') AS t_slet, :'trin' IN ('disp_a','disp_b') AS t_disp,
+       :'trin' IN ('kvittering_a','kvittering_a2','kvittering_b') AS t_kvittering,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
                    'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
-                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b','disp_a','disp_b') AS t_kendt \gset
+                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b','disp_a','disp_b',
+                   'kvittering_a','kvittering_a2','kvittering_b') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -391,6 +401,107 @@ BEGIN
   SELECT v_imp,v_batch,'opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id=v_batch),'place',
          jsonb_build_object('id',v_x),'DELETE','slettes',false;
   INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('slet_a',v_a::text),('slet_b',v_b::text);
+END $t$;
+\endif
+\if :t_kvittering
+DO $t$
+DECLARE v_trin text:=current_setting('test_noegler.trin'); v_imp uuid; v_batch uuid; v_manifest text; v_p1 bigint;
+  v_p2 bigint; v_fam bigint; v_omvendt boolean; v_r text; v_ev jsonb; v_disp jsonb; v_parter jsonb; v_tab jsonb; v_e bigint;
+  v_ev_id bigint[]:='{}';
+BEGIN
+  v_omvendt:=v_trin='kvittering_a2';
+  SELECT id INTO v_imp FROM private.creation_import WHERE import_key='testslaegt-s-import';
+  SELECT batch_id INTO v_batch FROM private.creation_import_write WHERE import_id=v_imp ORDER BY id DESC LIMIT 1;
+  SELECT manifest_sha256 INTO v_manifest FROM private.reimport_batch WHERE id=v_batch;
+  SELECT person_id INTO v_p1 FROM public.person_external_id WHERE source_id=-990031 AND record_key='testslaegt-s-p1';
+  SELECT person_id INTO v_p2 FROM public.person_external_id WHERE source_id=-990031 AND record_key='testslaegt-s-p2';
+  SELECT min(id) INTO v_fam FROM public.person;
+  v_r:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
+  -- En dispositionskvittering (interpretation_proposal_disposition_receipt + row_sha256).
+  v_ev:=jsonb_build_object('batch_id',v_batch,'element_id','clause-evidence:testslaegt-s-p1','manifest_sha256',v_manifest,
+                           'clause_rules_version','testregler-v1');
+  v_disp:=jsonb_build_array(
+    jsonb_build_object('observation_id',gen_random_uuid(),
+      'before',jsonb_build_object('observation_id',gen_random_uuid(),'version',1,'disposition','afventer_fortolkning',
+        'decided_by_kind','machine','evidence',v_ev,'decided_by',NULL,'decided_by_name',NULL,'decided_at',NULL,
+        'created_at',clock_timestamp()::text,'row_sha256',v_r),
+      'written',jsonb_build_object('observation_id',gen_random_uuid(),'version',2,'disposition','fortolkning_foreslaaet',
+        'decided_by_kind','machine','evidence',v_ev-'clause_rules_version'||jsonb_build_object('extraction_run_id',
+        gen_random_uuid()),'decided_by',NULL,'decided_by_name',NULL,'decided_at',NULL,'created_at',clock_timestamp()::text,
+        'row_sha256',v_r)),
+    jsonb_build_object('observation_id',gen_random_uuid(),
+      'before',jsonb_build_object('observation_id',gen_random_uuid(),'version',1,'disposition','maskinelt_flagget',
+        'decided_by_kind','machine','evidence',v_ev,'decided_by',NULL,'decided_by_name',NULL,'decided_at',NULL,
+        'created_at',clock_timestamp()::text,'row_sha256',v_r),
+      'written',jsonb_build_object('observation_id',gen_random_uuid(),'version',2,'disposition','afventer_identitet',
+        'decided_by_kind','machine','evidence',v_ev,'decided_by',NULL,'decided_by_name',NULL,'decided_at',NULL,
+        'created_at',clock_timestamp()::text,'row_sha256',v_r)));
+  v_parter:=jsonb_build_array(
+    jsonb_build_object('interpretation_key',gen_random_uuid(),'party_role','principal','version',1,'source_persona_id',
+      gen_random_uuid(),'marriage_ordinal',NULL,'post_offset',0,'origin','relation_persona','origin_ref',gen_random_uuid(),
+      'created_at',clock_timestamp()::text),
+    jsonb_build_object('interpretation_key',gen_random_uuid(),'party_role','spouse','version',1,'source_persona_id',
+      gen_random_uuid(),'marriage_ordinal',1,'post_offset',12,'origin','relation_persona','origin_ref',gen_random_uuid(),
+      'created_at',clock_timestamp()::text));
+  v_tab:=jsonb_build_array(
+    jsonb_build_object('promotion_id',gen_random_uuid(),'target_type','fact','interpretation_key',gen_random_uuid(),
+                       'target_id',v_fam),
+    jsonb_build_object('promotion_id',gen_random_uuid(),'target_type','relation','interpretation_key',gen_random_uuid(),
+                       'target_id',v_fam+1));
+  IF v_omvendt THEN
+    SELECT jsonb_agg(x.v ORDER BY x.n DESC) INTO v_disp FROM jsonb_array_elements(v_disp) WITH ORDINALITY x(v,n);
+    SELECT jsonb_agg(x.v ORDER BY x.n DESC) INTO v_parter FROM jsonb_array_elements(v_parter) WITH ORDINALITY x(v,n);
+    SELECT jsonb_agg(x.v ORDER BY x.n DESC) INTO v_tab FROM jsonb_array_elements(v_tab) WITH ORDINALITY x(v,n);
+  END IF;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,payload,after_sha256) VALUES
+  (v_batch,'clause-evidence:testslaegt-s-p1','clause_evidence','testslaegt-s-p1',jsonb_build_object(
+     'source_record_key','testslaegt-s-p1','clause_rules_version','testregler-v1','segmenter_version','testseg-v1',
+     'ledger_sha256',repeat('1',64),'parent_verbatim_sha256',repeat('2',64),'rendition_content_sha256',repeat('3',64),
+     'rendition_projection_sha256',repeat('4',64),'gap_charset',jsonb_build_array(' '),
+     'clauses',jsonb_build_array(jsonb_build_object('ordinal',1,'char_from',0,'char_to',5,'classification','biografisk',
+       'flags','[]'::jsonb,'rendition_char_from',0,'rendition_char_to',5,'verbatim_sha256',repeat('5',64))),
+     'parent_observation_id',gen_random_uuid(),'run_id',gen_random_uuid(),'clauses_written',1),repeat('a',64))
+  RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,payload,after_sha256) VALUES
+  (v_batch,'interpretation-proposal:testslaegt-s-p1','interpretation_proposal','testslaegt-s-p1',jsonb_build_object(
+     'source_record_key','testslaegt-s-p1','runner_manifest_sha256',repeat('6',64),'model_version','testmodel-v1',
+     'prompt_version','testprompt-v1','claims','[]'::jsonb,'run_id',gen_random_uuid(),'key_version',1,'text_version',NULL,
+     'result_receipt',jsonb_build_object('schema_version','interpretation-proposal-result-v1',
+       'claims',jsonb_build_array(jsonb_build_object('claim_id','c1','interpretation_id',gen_random_uuid(),
+         'interpretation_key',gen_random_uuid(),'version',1,'value_sha256',repeat('7',64),'key_material_sha256',v_r,
+         'row_sha256',v_r,'extraction_run_id',gen_random_uuid(),
+         'observations',jsonb_build_array(jsonb_build_object('observation_id',gen_random_uuid(),'clause_ordinal',1,
+           'verbatim_sha256',repeat('5',64),'evidence_role','supporting','link_ordinal',1,'row_sha256',v_r)))),
+       'clause_dispositions',v_disp)),repeat('b',64))
+  RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,canonical_person_id,payload,after_sha256) VALUES
+  (v_batch,'record-persona:testslaegt-s-p2','record_persona','testslaegt-s-p2',v_p2,jsonb_build_object(
+     'mention_id',gen_random_uuid(),'mention_text_sha256',repeat('8',64),'person_id',v_p2,'persona_key','l0s:testslaegt-s-p2',
+     'sheet_line',1,'sheet_sha256',v_r,'source_id',-990031,'source_record_key','testslaegt-s-p2',
+     'result_receipt',jsonb_build_object('source_persona_id',gen_random_uuid(),'mention_id',gen_random_uuid(),
+       'person_id',v_p2,'sheet_sha256',v_r)),repeat('c',64))
+  RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,canonical_person_id,payload,after_sha256) VALUES
+  (v_batch,'relation-person-create:testslaegt-s-p1:1','relation_person_create','testslaegt-s-p1',v_p1,jsonb_build_object(
+     'source_record_key','testslaegt-s-p1','citation_label','testslaegt-s side 1',
+     'result_receipt',jsonb_build_object('schema','relation-person-create-receipt-v1','person_id',v_p1,'fact_id',v_fam,
+       'assertion_id',v_fam,'citation_id',v_fam,'conclusion_id',v_fam,'family_id',v_fam,
+       'family_member_keys',jsonb_build_array(jsonb_build_array(v_fam,v_p1,'partner'),jsonb_build_array(v_fam,v_p2,'partner')),
+       'identity_version',2,'deceased_basis',jsonb_build_object('clause_years',
+         jsonb_build_array(CASE v_trin WHEN 'kvittering_b' THEN 1802 ELSE 1801 END),'cutoff_year',1906,
+         'rule','aarstal-120-v1'))),repeat('d',64))
+  RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,payload,before_sha256,after_sha256) VALUES
+  (v_batch,'source-text-revision:testslaegt-s-p2','source_text_revision','testslaegt-s-p2',jsonb_build_object(
+     'source_record_key','testslaegt-s-p2','before_text_sha256',repeat('9',64),'after_text_sha256',repeat('e',64),
+     'replaces_clause_set_seq',1,'replaces_clause_set_sha256',repeat('f',64),'ledger_sha256',repeat('1',64),
+     'parent_observation_id',gen_random_uuid(),'run_id',gen_random_uuid(),'text_id',gen_random_uuid(),'text_version',2,
+     'before_text_id',NULL,'clause_set_seq',2,'clauses_written',1,'clauses_replaced',1,
+     'superseded_keys',jsonb_build_array(gen_random_uuid(),gen_random_uuid()),'binding_loss',v_tab,'parties_dropped',v_parter,
+     'personas_on_old_set',jsonb_build_array(gen_random_uuid()),'before_clause_set_sha256',repeat('f',64),
+     'after_clause_set_sha256',repeat('0',64)),repeat('9',64),repeat('e',64))
+  RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
+  PERFORM pg_temp.tn_liste('private.reimport_event',jsonb_build_object('id',x)) FROM unnest(v_ev_id) x;
 END $t$;
 \endif
 \if :t_disp

@@ -474,11 +474,24 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog AS $$
            import_kontrol.manifest_normaliseret(p_tabel,p_kolonne,p_v)))
 $$;
 
--- Payload-nøgler med en eksplicit regel i audit-payload-projektionen (L1a Task 3; fix-runde 1, review I2):
---   behold  sha-nøgler, hvis grundlag er id-frit; de står i projektionen;
---   fjern   nøgler, der fjernes (hele værdien), hver med begrundelse: sha'er over id-holdig tilstand og kvitteringer.
+-- Payload-nøgler med en eksplicit regel i audit-payload-projektionen (L1a Task 3; fix-runde 1, review I2; PR 1's
+-- fix-bølge, B2/B3):
+--   behold    sha-nøgler, hvis grundlag er id-frit; de står i projektionen;
+--   fjern     nøgler, der fjernes (hele værdien), hver med begrundelse: sha'er over id-holdig tilstand, aktørnavne og
+--             heltals-id'er under nøgler, der ikke ender på _id;
+--   manifest  en reimport-batchs manifest_sha256 (id-afledt): erstattes af '<manifest_sha256>' efter værdien
+--             (import_kontrol.manifest_vaerdi; en anden værdi er INDHOLDSHASH_MANIFEST_UKENDT);
+--   maengde   et array, som writeren ordner efter en uuid (id-afledt rækkefølge): elementerne projiceres og sorteres
+--             bytevis efter deres kanoniske tekst, så kun mængden indgår.
 -- En anden nøgle, der ender på sha256, er et fund (INDHOLDSHASH_PAYLOAD_SHA_UKENDT; fail-closed): den næste klasse skal
--- tage stilling i stedet for, at en id-fri sha stilles tavst usynlig.
+-- tage stilling i stedet for, at en id-fri sha stilles tavst usynlig. Reglerne gælder på alle niveauer, også inde i
+-- result_receipt (fix-bølgen B2: før blev kvitteringen fjernet helt). Nøglen er kun navnet: et navn, der er id-frit i
+-- én writer og id-afledt i en anden, skal have én regel for begge (se sheet_sha256).
+-- Gennemgået for L1a's writere (B3; schema.sql): red_apply_reimport_source_evidence og _person_create (payloaden som
+-- før), write_clause_evidence/write_clause_revision/write_source_text_revision (clause_write_prepare's nøglesæt og
+-- kvitteringen i eventet), write_interpretation_proposal (result_receipt: claims og clause_dispositions),
+-- write_record_persona, write_relation_persona og write_relation_person_create (result_receipt). write_header_evidence
+-- skriver ingen reimport_event (kalderens run_key/input_sha256 står i extraction_run og hashes dér).
 DROP FUNCTION IF EXISTS import_kontrol.payload_sha_tilladt();
 CREATE OR REPLACE FUNCTION import_kontrol.payload_noegler()
 RETURNS TABLE(noegle text, regel text, begrundelse text)
@@ -501,9 +514,47 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('source_payload_sha256', 'fjern', 'en tidligere person_creates authorized_payload_sha256 (id-afledt, se ovenfor)'),
     ('state_sha256', 'fjern', 'sha af narrativets publiceringstilstand med person-, narrativ- og bindings-id''er'),
     ('publication_state_sha256', 'fjern', 'som state_sha256 (narrative_publication_state, id-holdig)'),
-    ('result_receipt', 'fjern',
-     'writerens kvittering over de skrevne rækker (fx write_interpretation_proposal, write_relation_persona): rækkerne '
-     'hashes selv i deres linjer, og kvitteringen rummer row_sha256 over id''er, interpretation_key, created_at/decided_at')
+    -- Fix-bølgen B3: klausul-writerne (clause_write_prepare's nøglesæt; build_source_text_revision_manifest.py,
+    -- clause_segment.py) og deres kvitteringer.
+    ('ledger_sha256', 'behold',
+     'segmenteringens ledger (clause_segment.build_record_ledger: record_key, occurrence_key, klausuler uden tekst): id-fri'),
+    ('parent_verbatim_sha256', 'behold', 'sha af helpostens gældende tekst (clause_write_prepare kontrollerer den mod basen)'),
+    ('rendition_projection_sha256', 'behold', 'sha af renditionens tekstprojektion (bogteksten)'),
+    ('replaces_clause_set_sha256', 'behold',
+     'private.clause_set_sha256: ordinal, offsets, klassifikation, flag og tekst-sha pr. klausul; ingen id''er'),
+    ('before_clause_set_sha256', 'behold', 'private.clause_set_sha256 (se replaces_clause_set_sha256)'),
+    ('after_clause_set_sha256', 'behold', 'private.clause_set_sha256 (se replaces_clause_set_sha256)'),
+    ('clause_set_sha256', 'behold', 'private.clause_set_sha256 (write_relation_persona''s payload)'),
+    ('before_text_sha256', 'behold', 'sha af helpostens tekst før revisionen (source_text_revision)'),
+    ('after_text_sha256', 'behold', 'sha af revisionens nye tekst (= sha af payloadens verbatim_text, kontrolleret)'),
+    ('mention_text_sha256', 'behold', 'sha af omtalens tekst (write_record_persona, record_persona_create)'),
+    ('sheet_sha256', 'fjern',
+     'kortarkets manifest-sha (record_persona_ceremoni.sql): manifestlinjerne bærer person_id, mention_id og '
+     'helpost_observation_id, dvs. id-afledt. Samme navn i write_relation_persona''s payload (navnegrundlagets ark) er '
+     'måske id-frit, men får samme regel (navnekollision, se fixboelge-report.md)'),
+    -- Fix-bølgen B2: kvitteringerne (result_receipt) rekursivt.
+    ('value_sha256', 'behold',
+     'interpretation_proposal_canonical_json_sha256 af den normaliserede værdi (write_interpretation_proposal): id-fri'),
+    ('key_material_sha256', 'fjern',
+     'sha af nøglematerialet (interpretation_proposal_key_material*: source_id indgår), id-afledt'),
+    ('row_sha256', 'fjern',
+     'sha af en kvitteringsrække (interpretation_proposal_*_receipt: interpretation_id, observation_id, created_at …)'),
+    ('manifest_sha256', 'manifest',
+     'reimport-batchens manifest_sha256 i en dispositions evidence (write_interpretation_proposal''s kvittering, '
+     'clause_write_set): id-afledt'),
+    ('family_member_keys', 'fjern',
+     'write_relation_person_create: [family_id, person_id, rolle] med heltals-id''er; familien og medlemmerne hashes i '
+     'deres egne linjer'),
+    ('parties_dropped', 'maengde',
+     'write_source_text_revision: to_jsonb(interpretation_party_current) ordnet efter interpretation_key (uuid)'),
+    ('binding_loss', 'maengde', 'write_source_text_revision: promotioner ordnet efter promotion_id (uuid)'),
+    ('clause_dispositions', 'maengde',
+     'write_interpretation_proposal''s kvittering: dispositioner ordnet efter observation_id::text (uuid)'),
+    -- Aktørens navn (som kolonnereglen aktoer i indholdshash.sql; fix-bølgen C1's eksplicitte liste).
+    ('created_by_name', 'fjern', 'redaktørens navn'),
+    ('decided_by_name', 'fjern', 'redaktørens navn (fx en dispositions kvittering)'),
+    ('promoted_by_name', 'fjern', 'redaktørens navn'),
+    ('reopened_by_name', 'fjern', 'redaktørens navn')
   ) v(noegle, regel, begrundelse)
 $$;
 
@@ -511,12 +562,15 @@ $$;
 -- indgår i TOTAL. Rekursivt: nøgler, der ender på _id eller _ids, fjernes; strenge, der er en uuid, fjernes (som
 -- objektværdi med nøglen, som array-element); en uuid inde i en længere streng erstattes af '<uuid>'; nøgler med regel
 -- fjern i payload_noegler() fjernes; en nøgle, der ender på sha256 uden regel dér, giver INDHOLDSHASH_PAYLOAD_SHA_UKENDT
--- (fix-runde 1; før: fjernet tavst); id'er i tekst erstattes (tekst_idfri). Heltals-id'er under
--- andre nøgler (fx et array af person-id'er) kan ikke kendes og ville slippe igennem; ende-til-ende-testen med to
--- baser fanger det for de klasser, den kører.
+-- (fix-runde 1; før: fjernet tavst); id'er i tekst erstattes (tekst_idfri). Fix-bølgen (B2): nøgler, der ender på _at
+-- (tidsstempler i kvitteringer, fx created_at/decided_at og to_jsonb af en række), fjernes; regel manifest og maengde (se
+-- payload_noegler); result_receipt projiceres rekursivt som resten. Heltals-id'er under andre nøgler kan ikke kendes og
+-- ville slippe igennem (de kendte står som fjern, fx family_member_keys); ende-til-ende-testen med to baser fanger det
+-- for de klasser, den kører.
 CREATE OR REPLACE FUNCTION import_kontrol.payload_idfri(p_v jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
 DECLARE c_uuid constant text:='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'; v_ukendt text;
+  v_ud jsonb:='{}'::jsonb; v_e record; v_regel text;
 BEGIN
   CASE jsonb_typeof(p_v)
     WHEN 'string' THEN
@@ -528,12 +582,19 @@ BEGIN
         RAISE EXCEPTION 'INDHOLDSHASH_PAYLOAD_SHA_UKENDT' USING DETAIL=format('nøglen %s har ingen regel i '
           'import_kontrol.payload_noegler() (behold med id-frit grundlag eller fjern med begrundelse)',v_ukendt);
       END IF;
-      RETURN coalesce((SELECT jsonb_object_agg(e.key,import_kontrol.payload_idfri(e.value)) FROM jsonb_each(p_v) e
-                        WHERE e.key !~ '_ids?$'
-                          AND NOT (jsonb_typeof(e.value)='string' AND e.value#>>'{}' ~ ('^'||c_uuid||'$'))
-                          AND NOT EXISTS (SELECT 1 FROM import_kontrol.payload_noegler() n
-                                           WHERE n.noegle=e.key AND n.regel='fjern')),
-                      '{}'::jsonb);
+      FOR v_e IN SELECT e.key, e.value FROM jsonb_each(p_v) e ORDER BY e.key COLLATE "C" LOOP
+        CONTINUE WHEN v_e.key ~ '_ids?$' OR v_e.key ~ '_at$'
+                   OR (jsonb_typeof(v_e.value)='string' AND v_e.value#>>'{}' ~ ('^'||c_uuid||'$'));
+        v_regel:=(SELECT n.regel FROM import_kontrol.payload_noegler() n WHERE n.noegle=v_e.key);
+        CONTINUE WHEN v_regel='fjern';
+        v_ud:=v_ud||jsonb_build_object(v_e.key,CASE
+          WHEN v_regel='manifest' THEN import_kontrol.manifest_vaerdi('payload.'||v_e.key,v_e.value)
+          WHEN v_regel='maengde' AND jsonb_typeof(v_e.value)='array'
+            THEN (SELECT coalesce(jsonb_agg(y.v ORDER BY import_kontrol.kanonisk_tekst(y.v) COLLATE "C"),'[]'::jsonb)
+                    FROM jsonb_array_elements(import_kontrol.payload_idfri(v_e.value)) y(v))
+          ELSE import_kontrol.payload_idfri(v_e.value) END);
+      END LOOP;
+      RETURN v_ud;
     WHEN 'array' THEN
       RETURN coalesce((SELECT jsonb_agg(import_kontrol.payload_idfri(x.value) ORDER BY x.nr)
                          FROM jsonb_array_elements(p_v) WITH ORDINALITY x(value, nr)
