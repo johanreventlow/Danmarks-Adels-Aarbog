@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
 import { PersonPicker } from '../../components/PersonPicker';
 import { Body, Kicker, Mono, Serif } from '../../components/Typography';
-import { computeRelationship, type RelationResult } from '@daa/core';
+import { computeRelationship, trinLed, type RelationResult } from '@daa/core';
 import type { Konfidens } from '../../data/types';
 import { chooseMeSlot } from '../../lib/relateSlot';
 import { selectMeId, useStore } from '../../store/useStore';
@@ -133,6 +133,9 @@ export default function RelateScreen() {
                   {i < rel.steps.length - 1 ? (
                     <View style={styles.stepLink}>
                       <View style={styles.stepArrow} />
+                      {trinLed(rel.steps, i + 1) ? (
+                        <Body size={12} color={Colors.inkSecondary} style={{ flexShrink: 1 }}>{trinLed(rel.steps, i + 1)}</Body>
+                      ) : null}
                       {linkKonf ? (
                         <Mono size={8} color={Colors.bordeaux} style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>{linkKonf} led</Mono>
                       ) : null}
@@ -203,6 +206,7 @@ const styles = StyleSheet.create({
   stepCard: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 11, paddingVertical: 10, paddingHorizontal: 13, borderWidth: StyleSheet.hairlineWidth },
   stepCardNormal: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light },
   stepCardLca: { backgroundColor: '#f3ecdb', borderColor: 'rgba(185,160,106,0.5)' },
-  stepArrow: { marginLeft: 12, width: 2, height: 9, backgroundColor: Colors.lineStrong },
+  // Strækker sig med ordet ved siden af (»far til …«, #444), så stregen forbinder kortene.
+  stepArrow: { marginLeft: 12, width: 2, minHeight: 9, alignSelf: 'stretch', backgroundColor: Colors.lineStrong },
   stepLink: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });
