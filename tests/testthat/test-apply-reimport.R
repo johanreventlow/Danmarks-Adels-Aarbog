@@ -473,3 +473,399 @@ test_that("proposal-claimværdier uden for JSON-safe-heltal afvises før ethvert
     expect_length(calls, 0L)
   }
 })
+
+# --- 7b L0 Task 12: golden for manifester uden import ----------------------------------------------------------------
+# Kaldsekvensen (navn; for writerkald også element_id og payloadens feltnavne) og den autoriserede payload-JSON for hvert
+# testmanifest i denne fil, i begge modes. Konstanten GOLDEN_KALDSEKVENS er optaget med koden FØR importstien (commit
+# »test(extract): golden …«) og må ikke ændres: importstien skal efterlade manifester uden import præcis som før.
+# Ud over filens fire manifester: et manifest uden import med source_evidence + person_create (de to L0-klasser).
+golden_person_manifest <- function() {
+  manifest <- reimport_manifest()
+  manifest$expected_counts <- list(source_evidence = 1L, person_creates = 1L, canonical_delta = 0L)
+  manifest$operations[[2L]] <- list(element_id = "person-create:fixture-2", dependency_class = "person_create",
+    source_record_key = "fixture-2", name = "opdigtet testperson", narrative = list(text = "opdigtet tekst"))
+  manifest
+}
+
+golden_manifester <- function() list(
+  reimport = reimport_manifest(), proposal = proposal_manifest(),
+  revision = revision_manifest(), text_revision = text_revision_manifest(), person = golden_person_manifest())
+
+golden_writere <- c("source_evidence", "person_create", "legacy_migration", "clause_evidence", "clause_revision",
+                    "source_text_revision", "interpretation_proposal")
+
+golden_trace <- function(manifest, mode) {
+  trace <- character()
+  inner <- reimport_gateway(manifest, list(database_identity = "reimport-test:system-1",
+    actor_id = "11111111-1111-4111-8111-111111111111", transaction_read_only = "off", source = manifest$source,
+    locked_payload_count = length(manifest$operations)))$gateway$call
+  gateway <- list(call = function(name, ...) {
+    args <- list(...)
+    trace <<- c(trace, if (name %in% golden_writere)
+      paste(name, args[[2L]], paste(sort(names(args[[3L]])), collapse = ","), sep = "|") else name)
+    if (identical(name, "interpretation_proposal"))
+      return(list(interpretations_written = length(args[[3L]]$claims)))
+    if (identical(name, "source_text_revision"))
+      return(list(clauses_written = length(args[[3L]]$clauses), superseded_keys = args[[3L]]$expected_superseded_keys))
+    inner(name, ...)
+  })
+  result <- execute_reimport(manifest, sha("e"), mode, gateway,
+    if (identical(mode, "apply")) list(id = "22222222-2222-4222-8222-222222222222"))
+  c(trace, paste0("status=", result$status))
+}
+
+golden_optag <- function() {
+  out <- list()
+  for (navn in names(golden_manifester())) {
+    manifest <- golden_manifester()[[navn]]
+    out[[navn]] <- list(dry_run = golden_trace(manifest, "dry-run"), apply = golden_trace(manifest, "apply"),
+      authorized_json = as.character(reimport_authorized_payloads_json(manifest)))
+  }
+  out
+}
+
+# Optaget med dput(golden_optag()) på koden før importstien (HEAD c1a30d94); ikke håndskrevet.
+GOLDEN_KALDSEKVENS <- list(reimport = list(dry_run = c("connect", "begin", "advisory_lock",
+"preflight", "authorize", "preflight_authorization", "begin_batch",
+"batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+"finalize", "rollback", "status=finalized"), apply = c("connect",
+"begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+"begin_batch", "batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+"finalize", "commit", "status=finalized"), authorized_json = "{\"source-evidence:fixture-1\":{\"source_record_key\":\"fixture-1\",\"payload_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}"),
+    proposal = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "interpretation_proposal|interpretation-proposal:fixture-1|claims,model_version,prompt_version,runner_manifest_sha256,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "interpretation_proposal|interpretation-proposal:fixture-1|claims,model_version,prompt_version,runner_manifest_sha256,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"interpretation-proposal:fixture-1\":{\"source_record_key\":\"fixture-1\",\"runner_manifest_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"model_version\":\"test-model\",\"prompt_version\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"claims\":[{\"claim_id\":\"c1\"},{\"claim_id\":\"c2\"}]}}"),
+    revision = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "clause_revision|clause-revision:fixture-1|replaces_clause_set_seq,replaces_clause_set_sha256,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "clause_revision|clause-revision:fixture-1|replaces_clause_set_seq,replaces_clause_set_sha256,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"clause-revision:fixture-1\":{\"source_record_key\":\"fixture-1\",\"replaces_clause_set_seq\":1,\"replaces_clause_set_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}"),
+    text_revision = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "source_text_revision|source-text-revision:fixture-1|clauses,expected_binding_loss,expected_superseded_keys,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "source_text_revision|source-text-revision:fixture-1|clauses,expected_binding_loss,expected_superseded_keys,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"source-text-revision:fixture-1\":{\"source_record_key\":\"fixture-1\",\"clauses\":[{\"ordinal\":1},{\"ordinal\":2}],\"expected_superseded_keys\":[\"0b000000-0000-4000-8000-000000000001\"],\"expected_binding_loss\":[{\"promotion_id\":\"2c000000-0000-4000-8000-000000000001\",\"target_type\":\"assertion\"}]}}"),
+    person = list(dry_run = c("connect", "begin", "advisory_lock",
+    "preflight", "authorize", "preflight_authorization", "begin_batch",
+    "batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+    "person_create|person-create:fixture-2|name,narrative,source_record_key",
+    "finalize", "rollback", "status=finalized"), apply = c("connect",
+    "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_batch", "batch_result", "source_evidence|source-evidence:fixture-1|payload_sha256,source_record_key",
+    "person_create|person-create:fixture-2|name,narrative,source_record_key",
+    "finalize", "commit", "status=finalized"), authorized_json = "{\"source-evidence:fixture-1\":{\"source_record_key\":\"fixture-1\",\"payload_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"person-create:fixture-2\":{\"source_record_key\":\"fixture-2\",\"name\":\"opdigtet testperson\",\"narrative\":{\"text\":\"opdigtet tekst\"}}}"))
+
+test_that("golden: manifester uden import giver uændret kaldsekvens", {
+  expect_identical(golden_optag(), GOLDEN_KALDSEKVENS)
+})
+
+# --- 7b L0 Task 12: importstien --------------------------------------------------------------------------------------
+import_id <- "5555aaaa-5555-4555-8555-55555555aaaa"
+noegle_tekst <- function(art, record_key) sprintf("{\"art\":\"%s\",\"noegle\":{\"record_key\":\"%s\"}}", art, record_key)
+
+import_manifest <- function() {
+  manifest <- golden_person_manifest()
+  manifest$operations[[1L]]$element_key <- noegle_tekst("gennemsyn", "fixture-1")
+  manifest$operations[[2L]]$element_key <- noegle_tekst("kort", "fixture-2")
+  manifest$import <- list(id = import_id, package_sha256 = sha("9"))
+  # Importstien genberegner manifest_content_sha256 (Codex HØJ1); hjælperen forsegler derfor manifestet som byggeren.
+  manifest$manifest_content_sha256 <- reimport_manifest_content_sha256(manifest)
+  manifest
+}
+
+# Mock-gateway, der optager navn og argumenter; batch_status styrer red_reimport_batch_result.
+import_gateway <- function(manifest, batch_status = "open") {
+  seen <- list()
+  inner <- reimport_gateway(manifest, list(database_identity = "reimport-test:system-1",
+    actor_id = "11111111-1111-4111-8111-111111111111", transaction_read_only = "off", source = manifest$source,
+    locked_payload_count = length(manifest$operations)))$gateway$call
+  list(seen = function() seen, names = function() vapply(seen, `[[`, "", "name"), gateway = list(call = function(name, ...) {
+    seen[[length(seen) + 1L]] <<- list(name = name, args = list(...))
+    switch(name,
+      begin_import_batch = "33333333-3333-4333-8333-333333333333",
+      batch_result = list(batch_id = "33333333-3333-4333-8333-333333333333", status = batch_status,
+        replayed = identical(batch_status, "finalized"),
+        person_id_map = if (identical(batch_status, "finalized")) list("fixture-2" = 91L) else list()),
+      finalize_import_batch = list(status = "finalized", skriveliste = list()),
+      set_element = invisible(NULL),
+      begin_batch = , finalize = stop("legacy-kald i importstien: ", name, call. = FALSE),
+      inner(name, ...))
+  }))
+}
+
+test_that("import-manifest bruger begin_import_batch og finalize_import_batch", {
+  manifest <- import_manifest()
+  g <- import_gateway(manifest)
+  result <- execute_reimport(manifest, sha("e"), "dry-run", g$gateway)
+  expect_identical(g$names(), c("connect", "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_import_batch", "batch_result", "set_element", "source_evidence", "set_element", "person_create",
+    "finalize_import_batch", "rollback"))
+  expect_identical(result$status, "finalized")
+  expect_identical(result$batch_id, "33333333-3333-4333-8333-333333333333")
+  begin <- g$seen()[[match("begin_import_batch", g$names())]]$args
+  expect_identical(begin[[1L]], list(id = "22222222-2222-4222-8222-222222222222"))
+  expect_identical(begin[[2L]]$import$id, import_id)
+  expect_identical(begin[[3L]], sha("e"))
+  g2 <- import_gateway(manifest)
+  execute_reimport(manifest, sha("e"), "apply", g2$gateway, list(id = "22222222-2222-4222-8222-222222222222"))
+  expect_identical(tail(g2$names(), 2L), c("finalize_import_batch", "commit"))
+})
+
+test_that("set_element kaldes før hvert writerkald med element_id", {
+  manifest <- import_manifest()
+  g <- import_gateway(manifest)
+  execute_reimport(manifest, sha("e"), "dry-run", g$gateway)
+  seen <- g$seen()
+  writere <- which(g$names() %in% c("source_evidence", "person_create"))
+  expect_length(writere, 2L)
+  for (i in seq_along(writere)) {
+    w <- writere[[i]]
+    expect_identical(seen[[w - 1L]]$name, "set_element")
+    # set_element får pakkenøglen (element_key), writeren element_id med præfiks; payloaden har ingen runnerfelter.
+    expect_identical(seen[[w - 1L]]$args[[1L]], manifest$operations[[i]]$element_key)
+    expect_identical(seen[[w]]$args[[2L]], manifest$operations[[i]]$element_id)
+    expect_false(any(reimport_runner_felter %in% names(seen[[w]]$args[[3L]])))
+  }
+  # Den autoriserede payload er den samme som writerens: element_key er fjernet begge steder.
+  autoriseret <- jsonlite::fromJSON(reimport_authorized_payloads_json(manifest), simplifyVector = FALSE)
+  expect_identical(names(autoriseret), c("source-evidence:fixture-1", "person-create:fixture-2"))
+  expect_identical(autoriseret[["person-create:fixture-2"]], seen[[writere[[2L]]]]$args[[3L]])
+  expect_false(any(vapply(autoriseret, function(p) "element_key" %in% names(p), logical(1))))
+})
+
+test_that("importstien: replay giver already_applied uden set_element og writere", {
+  manifest <- import_manifest()
+  g <- import_gateway(manifest, batch_status = "finalized")
+  result <- execute_reimport(manifest, sha("e"), "apply", g$gateway, list(id = "22222222-2222-4222-8222-222222222222"))
+  expect_identical(result$status, "already_applied")
+  expect_identical(result$person_id_map, list("fixture-2" = 91L))
+  expect_identical(g$names(), c("connect", "begin", "advisory_lock", "preflight", "authorize", "preflight_authorization",
+    "begin_import_batch", "batch_result", "commit"))
+})
+
+test_that("import-feltet og element_key valideres før ethvert gatewaykald (M4)", {
+  tael <- function(manifest, kode) {
+    calls <- character()
+    gateway <- list(call = function(name, ...) { calls <<- c(calls, name); NULL })
+    expect_error(execute_reimport(manifest, sha("e"), "dry-run", gateway), kode)
+    expect_length(calls, 0L)
+  }
+  for (import in list(list(id = import_id), list(id = toupper(import_id), package_sha256 = sha("9")),
+                      list(id = import_id, package_sha256 = "x"), NULL,
+                      list(id = import_id, package_sha256 = sha("9"), ekstra = 1L))) {
+    manifest <- import_manifest()
+    manifest["import"] <- list(import)
+    tael(manifest, "REIMPORT_MANIFEST_IMPORT_INVALID")
+  }
+  ugyldige <- list(
+    mangler = NULL,
+    navn = "{\"art\":\"kort\",\"noegle\":{\"navn\":\"Testine Opdigtsen\",\"record_key\":\"fixture-2\"}}",
+    ekstra_top = "{\"art\":\"kort\",\"navn\":\"Testine Opdigtsen\",\"noegle\":{\"record_key\":\"fixture-2\"}}",
+    ikke_kanonisk = "{\"art\": \"kort\", \"noegle\": {\"record_key\": \"fixture-2\"}}",
+    usorteret = "{\"noegle\":{\"record_key\":\"fixture-2\"},\"art\":\"kort\"}",
+    ukendt_art = noegle_tekst("navn", "fixture-2"),
+    kun_praedikat = "{\"art\":\"kort\",\"noegle\":{\"praedikat\":\"født\"}}",
+    tom = noegle_tekst("kort", ""),
+    uuid = noegle_tekst("kort", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    heltal = noegle_tekst("kort", "12"),
+    tal_vaerdi = "{\"art\":\"kort\",\"noegle\":{\"record_key\":12}}",
+    ikke_json = "Testine Opdigtsen",
+    sti = file.path(root, "run-tests.R"),
+    url = "https://example.invalid/noegle.json",
+    dublet = noegle_tekst("gennemsyn", "fixture-1"))
+  for (navn in names(ugyldige)) {
+    manifest <- import_manifest()
+    manifest$operations[[2L]]["element_key"] <- list(ugyldige[[navn]])
+    tael(manifest, "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+  }
+  # Et manifest uden import må gerne mangle element_key (dagens manifester).
+  expect_no_error(validate_reimport_manifest(golden_person_manifest()))
+})
+
+test_that("element_key-kanoniseringen er byte-ens med afgoerelsespakkens Python-form", {
+  # Facit: afgoerelse_noegle_tekst("gennemsyn", {...}) i Python 3 (json.dumps sort_keys, (",",":"), ensure_ascii=False),
+  # UTF-8 som hex. Nøglen har æøå, citationstegn, backslash, </, tab, U+0001, U+2028 og U+007F.
+  facit_hex <- paste0("7b22617274223a2267656e6e656d73796e222c226e6f65676c65223a7b22696e64686f6c645f736861323536223a22",
+    strrep("30", 64L), "222c22706572736f6e615f6b6579223a22703a3161222c227072616564696b6174223a2266c3b86474222c22",
+    "7265636f72645f6b6579223a22722dc3a6c3b8c3a5205c22715c22205c5c203c2f785c745c753030303120e280a87f227d7d")
+  noegle <- list(record_key = "r-æøå \"q\" \\ </x\t\u0001  \u007f", persona_key = "p:1a",
+                 indhold_sha256 = strrep("0", 64L), praedikat = "født")
+  tekst <- reimport_element_key_text("gennemsyn", noegle)
+  expect_identical(paste(as.character(charToRaw(tekst)), collapse = ""), facit_hex)
+  expect_true(reimport_element_key_valid(tekst))
+})
+
+# --- Codex HØJ1: manifest_content_sha256 genberegnes på importstien --------------------------------------------------
+# Fixturerne er build_import_manifest.py's CLI-uddata (opdigtet; æøå, citationstegn, backslash, linjeskift, tab, et
+# heltal over 2^31-1 og en tom operations-liste). test_build_import_manifest.py kræver, at de er byte-ens med det, CLI'en
+# bygger nu, så denne test sammenligner R med Pythons aktuelle kanonisering.
+fixture_sti <- function(navn) file.path(root, "tests/testthat/fixtures", navn)
+laes_manifest <- function(sti) jsonlite::fromJSON(rawToChar(readBin(sti, "raw", n = file.info(sti)$size)),
+                                                  simplifyVector = FALSE)
+
+test_that("R's kanoniske JSON er Pythons json.dumps(sort_keys, (',',':'), ensure_ascii=False)", {
+  # Facit fra Python 3: json.dumps({...}, ensure_ascii=False, sort_keys=True, separators=(",", ":")) og dens sha256.
+  vaerdi <- jsonlite::fromJSON(paste0("{\"g\":[1,{\"Å\":\"x\",\"z\":1,\"y\":\"ø\",\"_\":\"u\"}],\"f\":null,",
+    "\"e\":true,\"d\":\"æ\\n\\\"\\\\\",\"c\":3000000000,\"b\":[],\"a\":{}}"), simplifyVector = FALSE)
+  tekst <- reimport_python_canonical_json(vaerdi)
+  expect_identical(tekst, enc2utf8(paste0("{\"a\":{},\"b\":[],\"c\":3000000000,\"d\":\"æ\\n\\\"\\\\\",\"e\":true,",
+    "\"f\":null,\"g\":[1,{\"_\":\"u\",\"y\":\"ø\",\"z\":1,\"Å\":\"x\"}]}")))
+  expect_identical(digest::digest(charToRaw(tekst), algo = "sha256", serialize = FALSE),
+                   "7a7dfe0ea602b6467c511da088ac5e5addfd818e866bf4015e434470c096528d")
+  # Det, der ikke kan gengives entydigt, afvises i stedet for at blive gættet.
+  for (ugyldig in list(list(x = 0.5), list(x = 2^60), list(x = NA), list(x = c(1L, 2L)),
+                       structure(list(1L, 2L), names = c("a", "a"))))
+    expect_error(reimport_python_canonical_json(ugyldig), "REIMPORT_MANIFEST_SHA_AFVIGER")
+})
+
+test_that("manifest_content_sha256 genberegnes byte-ens med Python-CLI'ens manifester", {
+  for (navn in c("import-manifest-python.json", "import-manifest-python-tom.json")) {
+    m <- laes_manifest(fixture_sti(navn))
+    expect_true(reimport_has_import(m))
+    expect_identical(reimport_manifest_content_sha256(m), m$manifest_content_sha256)
+    expect_no_error(validate_reimport_manifest(m))
+  }
+  fuld <- laes_manifest(fixture_sti("import-manifest-python.json"))
+  expect_identical(fuld$source$id, 2147483647L)
+  expect_true(is.double(fuld$operations[[1L]]$source_span$char_to))
+  expect_identical(laes_manifest(fixture_sti("import-manifest-python-tom.json"))$operations, list())
+})
+
+test_that("et ændret importmanifest uden opdateret indre sha afvises før ethvert gatewaykald", {
+  aendringer <- list(
+    import_id = function(m) { m$import$id <- "5555bbbb-5555-4555-8555-55555555bbbb"; m },
+    package_sha256 = function(m) { m$import$package_sha256 <- sha("8"); m },
+    provenance = function(m) { m$provenance$generator <- "opdigtet-generator:v9"; m },
+    operation = function(m) { m$operations[[1L]]$verbatim_text <- "opdigtet ændret kildetekst"; m },
+    source_id = function(m) { m$source$id <- 78L; m })
+  for (navn in names(aendringer)) {
+    m <- aendringer[[navn]](laes_manifest(fixture_sti("import-manifest-python.json")))
+    calls <- character()
+    gateway <- list(call = function(name, ...) { calls <<- c(calls, name); NULL })
+    expect_error(execute_reimport(m, sha("e"), "dry-run", gateway), "REIMPORT_MANIFEST_SHA_AFVIGER", info = navn)
+    expect_error(execute_reimport(m, sha("e"), "apply", gateway, list(id = "22222222-2222-4222-8222-222222222222")),
+                 "REIMPORT_MANIFEST_SHA_AFVIGER", info = navn)
+    expect_length(calls, 0L)
+  }
+  # Uden import kontrolleres feltet ikke (dagens manifester; golden er uændret).
+  expect_no_error(validate_reimport_manifest(golden_person_manifest()))
+})
+
+test_that("CLI: en ændret manifestfil med nyt ydre filhash stoppes af den indre sha før forbindelse", {
+  sti <- fixture_sti("import-manifest-python.json")
+  tekst <- rawToChar(readBin(sti, "raw", n = file.info(sti)$size))
+  fra <- laes_manifest(sti)$import$id
+  ny <- tempfile(fileext = ".json")
+  on.exit(unlink(ny), add = TRUE)
+  writeBin(charToRaw(sub(fra, "5555bbbb-5555-4555-8555-55555555bbbb", tekst, fixed = TRUE)), ny)
+  ydre <- digest::digest(file = ny, algo = "sha256")
+  ud <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c("--no-environ", shQuote(file.path(root, ".claude/skills/daa-extract/scripts/apply_reimport.R")),
+      "--manifest", shQuote(ny), "--manifest-sha256", ydre, "--preview-sha256", sha("e"), "--dry-run"),
+    stdout = TRUE, stderr = TRUE, env = c("PGHOST=/findes-ikke", "PGDATABASE=findes_ikke", "PGCONNECT_TIMEOUT=1")))
+  expect_false(is.null(attr(ud, "status")))
+  expect_true(any(grepl("REIMPORT_MANIFEST_SHA_AFVIGER", ud, fixed = TRUE)), info = paste(ud, collapse = "\n"))
+  expect_false(any(grepl("connection|findes-ikke|REIMPORT_MANIFEST_HASH_INVALID", ud)), info = paste(ud, collapse = "\n"))
+})
+
+# DBI-mock med svar pr. sætning, så den rigtige new_reimport_dbi_gateway kan køre hele importstien.
+import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-8111-111111111111") {
+  claim <- ""
+  svar <- function(statement, params) {
+    p <- if (length(params)) params else list()
+    if (grepl("FROM public.profiles", statement, fixed = TRUE)) return(data.frame(id = profiler))
+    if (grepl("request.jwt.claim.sub',$1", statement, fixed = TRUE)) { claim <<- p[[1L]]; return(data.frame(x = "")) }
+    if (grepl("AS database_identity", statement, fixed = TRUE))
+      return(data.frame(database_identity = "reimport-test:system-1", actor_id = claim, transaction_read_only = "off"))
+    if (grepl("gen_random_uuid", statement, fixed = TRUE)) return(data.frame(id = "44444444-4444-4444-8444-444444444444"))
+    if (grepl("red_authorize_reimport", statement, fixed = TRUE)) return(data.frame(id = "22222222-2222-4222-8222-222222222222"))
+    if (grepl("red_preflight_reimport_authorization", statement, fixed = TRUE))
+      return(data.frame(value = as.character(jsonlite::toJSON(list(authorization_id = "22222222-2222-4222-8222-222222222222",
+        database_identity = "reimport-test:system-1", source = manifest$source,
+        manifest_sha256 = manifest$manifest_content_sha256, preview_sha256 = p[[3L]]), auto_unbox = TRUE))))
+    if (grepl("red_begin_import_batch", statement, fixed = TRUE)) return(data.frame(id = "33333333-3333-4333-8333-333333333333"))
+    if (grepl("red_reimport_batch_result", statement, fixed = TRUE))
+      return(data.frame(value = "{\"batch_id\":\"33333333-3333-4333-8333-333333333333\",\"status\":\"open\",\"replayed\":false,\"person_id_map\":{}}"))
+    if (grepl("red_apply_reimport_person_create", statement, fixed = TRUE)) return(data.frame(id = 91L))
+    if (grepl("red_finalize_import_batch", statement, fixed = TRUE))
+      return(data.frame(value = "{\"status\":\"finalized\",\"skriveliste\":{}}"))
+    data.frame(x = "")
+  }
+  testthat::local_mocked_bindings(
+    dbBegin = function(conn, ...) { log$sql <- c(log$sql, "BEGIN"); invisible(TRUE) },
+    dbCommit = function(conn, ...) { log$sql <- c(log$sql, "COMMIT"); invisible(TRUE) },
+    dbRollback = function(conn, ...) { log$sql <- c(log$sql, "ROLLBACK"); invisible(TRUE) },
+    dbDisconnect = function(conn, ...) invisible(TRUE),
+    dbExecute = function(conn, statement, params = list(), ...) 1L,
+    dbGetQuery = function(conn, statement, params = list(), ...) svar(statement, params),
+    .package = "DBI", .env = parent.frame())
+  new_reimport_dbi_gateway(function() "fake-con", sql_observer = function(sql) log$sql <- c(log$sql, sql))
+}
+
+test_that("importstien udsender ikke SET CONSTRAINTS før finalize_import_batch (Ruling 18(c))", {
+  manifest <- import_manifest()
+  log <- new.env(); log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = "11111111-1111-4111-8111-111111111111")
+  gateway <- import_dbi_gateway(manifest, log)
+  result <- execute_reimport(manifest, sha("e"), "apply", gateway, list(id = "22222222-2222-4222-8222-222222222222"))
+  expect_identical(result$status, "finalized")
+  sql <- log$sql
+  fin <- grep("red_finalize_import_batch", sql, fixed = TRUE)
+  expect_length(fin, 1L)
+  # Den udskudte vagt skal affyres ved COMMIT efter finalize; ingen SET CONSTRAINTS i hele transaktionen før den.
+  expect_false(any(grepl("SET\\s+CONSTRAINTS", sql[seq_len(fin)], ignore.case = TRUE)))
+  expect_false(any(grepl("SET\\s+CONSTRAINTS", sql, ignore.case = TRUE)))
+  # Positivt: begin_import → (set_element → writer) pr. element → finalize_import → COMMIT, og aldrig de gamle kald.
+  begin <- grep("red_begin_import_batch", sql, fixed = TRUE)
+  element <- grep("app.creation_import_element", sql, fixed = TRUE)
+  writer <- grep("red_apply_reimport_(source_evidence|person_create)", sql)
+  expect_length(begin, 1L); expect_length(element, 2L); expect_length(writer, 2L)
+  expect_true(begin < element[[1L]] && element[[1L]] < writer[[1L]] && writer[[1L]] < element[[2L]] &&
+              element[[2L]] < writer[[2L]] && writer[[2L]] < fin)
+  expect_identical(tail(sql, 1L), "COMMIT")
+  expect_false(any(grepl("red_begin_reimport\\(|red_finalize_reimport\\(", sql)))
+})
+
+test_that("aktør slås op når env mangler", {
+  manifest <- import_manifest()
+  log <- new.env(); log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = NA)
+  gateway <- import_dbi_gateway(manifest, log, profiler = "66666666-6666-4666-8666-666666666666")
+  gateway$call("connect"); gateway$call("begin")
+  preflight <- gateway$call("preflight", manifest)
+  expect_identical(preflight$actor_id, "66666666-6666-4666-8666-666666666666")
+  expect_lt(grep("FROM public.profiles", log$sql, fixed = TRUE),
+            grep("set_config('request.jwt.claim.sub'", log$sql, fixed = TRUE))
+  # Uden import er aktøren stadig påkrævet (dagens adfærd), og profilerne læses ikke.
+  log$sql <- character()
+  expect_error(gateway$call("preflight", golden_person_manifest()), "REIMPORT_ACTOR_REQUIRED")
+  expect_false(any(grepl("FROM public.profiles", log$sql, fixed = TRUE)))
+  # resolve_import_actor direkte.
+  expect_identical(resolve_import_actor(function(sql) data.frame(id = "66666666-6666-4666-8666-666666666666")),
+                   "66666666-6666-4666-8666-666666666666")
+})
+
+test_that("to redaktører → REIMPORT_ACTOR_TVETYDIG", {
+  manifest <- import_manifest()
+  log <- new.env(); log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = NA)
+  gateway <- import_dbi_gateway(manifest, log,
+    profiler = c("66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"))
+  gateway$call("connect"); gateway$call("begin")
+  expect_error(gateway$call("preflight", manifest), "REIMPORT_ACTOR_TVETYDIG")
+  expect_false(any(grepl("request.jwt.claim.sub", log$sql, fixed = TRUE)))
+  expect_error(resolve_import_actor(function(sql) data.frame(id = character())), "REIMPORT_ACTOR_TVETYDIG")
+  # En sat DAA_REIMPORT_ACTOR_ID vinder; profilerne læses ikke.
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = "11111111-1111-4111-8111-111111111111")
+  log$sql <- character()
+  expect_identical(gateway$call("preflight", manifest)$actor_id, "11111111-1111-4111-8111-111111111111")
+  expect_false(any(grepl("FROM public.profiles", log$sql, fixed = TRUE)))
+})

@@ -590,6 +590,34 @@ Fejlene er målt mod en tekst, som et menneske har verificeret:
   - at arksignaturer udelades
   - at kaldenavnet er det kursivt spatierede
 
+## 7b — første nye slægt (påbegyndt 2026-12-02)
+
+### L0 — import-enhed, skriveliste og værktøj (prod 2026-12-02, §76)
+
+#### Målt
+
+- Prod-ceremonien: blokken `creation-import-l0` lagde trigger og TRUNCATE-vagt på alle 104 tabeller i 2,70 s (prøve
+  3,81 s); ingen målbar ekstra pris på almindelige skrivninger uden import (7.655 `fact`-rækker opdateret før og efter).
+- Kopibevis på en prod-kopi ([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)): én batch med 400 elementer
+  (200 `source_evidence` + 200 `person_create`) gav 5.405 listerækker i batchtransaktionen (5.406 med replayens audit-række); writere 7,0 s,
+  finalize 1,3 s, hele batchen 8,3 s. Snapshot af hele kataloget ca. 5 s, sammenligningen ca. 6 s, indholdshashen ca.
+  1,3 s. Målingen dækker kun L0's to klasser, ikke fakta, familier og medlemskaber (planens I4 er derfor kun delvist
+  opfyldt); den gentages i L1a/L1b med de rigtige writere.
+
+#### Ny fælles kode
+
+- Skrivelisten (`private.creation_import_write`) med én trigger på alle tabeller og et klassekatalog
+  (`slettes`/`skelet`/`audit`/`midlertidig`/`aldrig`), finalize med regel 1 og `after_sha256`.
+- `tests/sql/import-kontrol/`: tabeldækkende før/efter-sammenligning, uafhængig af fangsten, og en id-fri indholdshash.
+- `tools/afgoerelsespakke/` og `build_import_manifest.py`: afgørelser med stabile nøgler og en generel manifestbygger;
+  runnerens importsti i `apply_reimport_helpers.R`.
+
+#### Erfaring
+
+- En ny tabel eller afledt kolonne skal nu også klassificeres i importens katalog (CLAUDE.md, Faldgruber).
+- Den id-frie hash ser ikke tilhørsforhold og ikke indhold, der kun står i undtagne kolonner (fx navnet i en
+  `person_create`, der i dag kun står i audit-payloaden). L1a skal lukke det, før beviset bruges i L5.
+
 ## Faste omkostninger pr. udgave (indtil videre)
 
 - **Én profilfil pr. formål** (kildeevidens, klausul-evidens, revision …) under

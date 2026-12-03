@@ -222,7 +222,7 @@ jobs:
           )
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -508,6 +508,10 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-writer.sql
           # 7b L0: syntetisk import med de rigtige writere gennem skrivelisten (indlæser selv v2-bootstrap; ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
+          # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp
+          # 7b L0 Task 12: ende-til-ende (pakke → manifest → apply_reimport.R → sammenligning → samme TOTAL på to baser → replay; egne baser e2e_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-ende-til-ende.sh e2e
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f db-rls.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-name-completion.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-1939-v50-production-writer.sql
