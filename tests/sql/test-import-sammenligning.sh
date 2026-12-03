@@ -18,7 +18,8 @@
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
 # klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
 # _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb)
-# og (PR 2, N1/N2) de friske baser _tr1, _tr2, _tr3 og _tr4 (schema.sql + db-rls.sql uden test-fixture.sql).
+# og (PR 2, N1/N2 og Codex' smalle runde) de friske baser _tr1, _tr2, _tr3, _tr4, _ru1, _ru2, _ru3, _ke1, _ke2 og _ke3
+# (schema.sql + db-rls.sql uden test-fixture.sql).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -154,6 +155,13 @@
 #                                    persona (_tr4, -v variant=persona): TOTAL ≠ _tr1's, kun revisionens AUDITPAYLOAD-linje
 #                                    afviger (før, med N1 alene: samme TOTAL, fordi persona-id'erne og fortolkningsnøglen
 #                                    blev filtreret ud af kvitteringen).
+#   record_uuid_noegler              (PR 2, Codex' smalle runde) unummererede poster med record_key 'record-' ||
+#                                    private.deterministic_uuid(…) (planens designvalg 8): source_text_revision
+#                                    (test-tekstrevision.sql -v noegle=…; _ru1, _ru2 med rykkede sekvenser, _ru3 med en
+#                                    anden nøgle) og source_evidence → clause_evidence → interpretation_proposal
+#                                    (test-klausulevidens.sql; _ke1, _ke2, _ke3 tilsvarende): samme TOTAL med samme
+#                                    nøgle, anden TOTAL med en anden; nøglen står eksakt i AUDITPAYLOAD-linjerne. Før:
+#                                    INDHOLDSHASH_JSON_UUID_RAA for element_id i evidenskolonnerne, ingen TOTAL.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -207,11 +215,11 @@ EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
 HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"
-TR1="${p}_tr1"; TR2="${p}_tr2"; TR3="${p}_tr3"; TR4="${p}_tr4"
+TR1="${p}_tr1"; TR2="${p}_tr2"; TR3="${p}_tr3"; TR4="${p}_tr4"; RU1="${p}_ru1"; RU2="${p}_ru2"; RU3="${p}_ru3"; KE1="${p}_ke1"; KE2="${p}_ke2"; KE3="${p}_ke3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
        "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS"
-       "$HSW1" "$HSW2" "$HSW3" "$TR1" "$TR2" "$TR3" "$TR4")
+       "$HSW1" "$HSW2" "$HSW3" "$TR1" "$TR2" "$TR3" "$TR4" "$RU1" "$RU2" "$RU3" "$KE1" "$KE2" "$KE3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -1155,6 +1163,36 @@ done
 [ "$tot_tr3" != "$tot_tr1" ] && [ "$tot_tr4" != "$tot_tr1" ] && [ "$tot_tr3" != "$tot_tr4" ] \
   || fail "tekstrevision_tilhoer_opdages: TOTAL $tot_tr1 / $tot_tr3 (parter) / $tot_tr4 (persona) skulle være forskellige"
 echo "OK tekstrevision_tilhoer_opdages (byttede parter: $tot_tr3; anden persona på det gamle sæt: $tot_tr4; ≠ $tot_tr1)"
+
+# record_uuid_noegler (PR 2, Codex' smalle runde på N1/N2): de fem unummererede poster har record_key 'record-' ||
+# private.deterministic_uuid(…) (planens designvalg 8; stabil, ikke en database-id). Elementnøglen
+# <operation>:record-<uuid> står i clause_disposition.evidence (clause_evidence, interpretation_proposal,
+# source_text_revision), source_observation_text.evidence og interpretation.decision_evidence. Før: UUID-vagten under
+# behold afviste den (INDHOLDSHASH_JSON_UUID_RAA, ingen TOTAL). Nu: reglen elementnoegle bevarer den eksakt, og
+# payload-projektionen gør ikke record-<uuid> til <uuid> (så to unummererede poster ikke falder sammen).
+tom_base "$RU1"; tom_base "$RU2" ryk; tom_base "$RU3"; tom_base "$KE1"; tom_base "$KE2" ryk; tom_base "$KE3"
+nk_a=$(a "$RU1" "SELECT 'record-'||private.deterministic_uuid('{\"efter_record_key\":\"testslaegt-u\",\"ordinal\":1,\"unummereret\":true}')")
+nk_b=$(a "$RU1" "SELECT 'record-'||private.deterministic_uuid('{\"efter_record_key\":\"testslaegt-u\",\"ordinal\":2,\"unummereret\":true}')")
+[[ "$nk_a" =~ ^record-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] && [ "$nk_a" != "$nk_b" ] \
+  || fail "record_uuid_noegler: nøglerne $nk_a / $nk_b har ikke formen record-<uuid>"
+koer "$RU1" "$D/test-tekstrevision.sql" -v variant=a -v noegle="$nk_a"
+koer "$RU2" "$D/test-tekstrevision.sql" -v variant=a -v noegle="$nk_a"
+koer "$RU3" "$D/test-tekstrevision.sql" -v variant=a -v noegle="$nk_b"
+koer "$KE1" "$D/test-klausulevidens.sql" -v noegle="$nk_a"
+koer "$KE2" "$D/test-klausulevidens.sql" -v noegle="$nk_a"
+koer "$KE3" "$D/test-klausulevidens.sql" -v noegle="$nk_b"
+tot_ru1=$(idhash "$RU1" "$tmp/ru1.log"); tot_ru2=$(idhash "$RU2" "$tmp/ru2.log"); tot_ru3=$(idhash "$RU3" "$tmp/ru3.log")
+tot_ke1=$(idhash "$KE1" "$tmp/ke1.log"); tot_ke2=$(idhash "$KE2" "$tmp/ke2.log"); tot_ke3=$(idhash "$KE3" "$tmp/ke3.log")
+[ "$tot_ru1" = "$tot_ru2" ] && [ "$tot_ru1" != "$tot_ru3" ] && [ "$tot_ke1" = "$tot_ke2" ] && [ "$tot_ke1" != "$tot_ke3" ] \
+  || fail "record_uuid_noegler: source_text_revision $tot_ru1/$tot_ru2/$tot_ru3, klausulkæden $tot_ke1/$tot_ke2/$tot_ke3"
+# Writerne skrev faktisk nøglen i evidenskolonnerne, og den står eksakt (ikke som <uuid>) i AUDITPAYLOAD-linjerne.
+[ "$(a "$KE1" "SELECT count(*) FROM private.clause_disposition WHERE evidence->>'element_id' LIKE '%:$nk_a'")" = 3 ] \
+  && [ "$(a "$RU1" "SELECT count(*) FROM private.source_observation_text WHERE evidence->>'element_id'='source-text-revision:$nk_a'")" = 1 ] \
+  && [ "$(grep -c "^AUDITPAYLOAD|private\.reimport_event|[a-z_]*|[a-z-]*:$nk_a|" "$tmp/ke1.log")" = 3 ] \
+  && [ "$(grep -c "^AUDITPAYLOAD|private\.reimport_event|source_text_revision|source-text-revision:$nk_a|" "$tmp/ru1.log")" = 1 ] \
+  && ! grep -q '<uuid>' "$tmp/ke1.log" \
+  || { cat "$tmp/ke1.log" >&2; fail "record_uuid_noegler: nøglen står ikke i evidence og eksakt i AUDITPAYLOAD-linjerne"; }
+echo "OK record_uuid_noegler (record-<uuid>: source_text_revision $tot_ru1, klausulkæden $tot_ke1 ens med andre id'er; en anden nøgle: $tot_ru3 / $tot_ke3)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

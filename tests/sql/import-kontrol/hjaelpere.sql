@@ -416,6 +416,42 @@ BEGIN
     p_sted,coalesce(p_v::text,'NULL'));
 END $$;
 
+-- De fem unummererede posters record_key (planens designvalg 8): 'record-' + private.deterministic_uuid af navnefrie
+-- værdier. Uuid'en er stabil (samme input → samme nøgle på kopi og prod), ikke en database-id. PR 2 (Codex' smalle runde
+-- på N1/N2): uuid-vagterne må ikke ramme den.
+--   import_kontrol.uuid_pladsholder(tekst): hver uuid i teksten → '<uuid>', UNDTAGEN en uuid lige efter 'record-' (som
+--     bevares eksakt, så to forskellige unummererede poster ikke falder sammen i payload-projektionen og AUDITPAYLOAD).
+--   import_kontrol.elementnoegle(sted, værdi): regel elementnoegle i de lukkede projektioner. Værdien skal være en
+--     streng '<operation>:<nøgle>' (operation: små bogstaver, tal og bindestreg); rummer nøglen en uuid, skal den være
+--     præcis 'record-<uuid>' (små hex-cifre, som deterministic_uuid skriver). Værdien bevares eksakt. Ellers er det
+--     et fund: INDHOLDSHASH_ELEMENTNOEGLE_UGYLDIG (forkert form) eller INDHOLDSHASH_JSON_UUID_RAA (anden uuid).
+CREATE OR REPLACE FUNCTION import_kontrol.uuid_pladsholder(p_tekst text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT regexp_replace(p_tekst,'(?<!record-)[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}',
+                        '<uuid>','g')
+$$;
+
+CREATE OR REPLACE FUNCTION import_kontrol.elementnoegle(p_sted text, p_v jsonb) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog AS $$
+DECLARE v_m text[];
+BEGIN
+  IF jsonb_typeof(p_v) IS DISTINCT FROM 'string' THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_ELEMENTNOEGLE_UGYLDIG' USING DETAIL=format('%s=%s er ikke en streng',p_sted,
+      coalesce(p_v::text,'NULL'));
+  END IF;
+  v_m:=regexp_match(p_v#>>'{}','^([a-z][a-z0-9-]*):(.+)$');
+  IF v_m IS NULL THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_ELEMENTNOEGLE_UGYLDIG' USING DETAIL=format('%s=%s har ikke formen <operation>:<nøgle>',
+      p_sted,p_v::text);
+  END IF;
+  IF v_m[2] ~ '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+     AND v_m[2] !~ '^record-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_JSON_UUID_RAA' USING DETAIL=format('%s=%s: nøglen rummer en uuid, men er ikke '
+      'record-<uuid> (designvalg 8)',p_sted,p_v::text);
+  END IF;
+  RETURN p_v;
+END $$;
+
 -- En reference som uuid-værdi i jsonb (PR 2, N1/N2): den stabile nøgle for rækken i p_maal (enkeltkolonne-primærnøgle)
 -- med den værdi. NULL/json null → json null. En værdi, der ikke er en uuid-streng eller et heltal, er et fund
 -- (INDHOLDSHASH_JSON_UUID_RAA); en række, der ikke findes, giver INDHOLDSHASH_REFERENCE_MANGLER (stabil_noegle).
@@ -466,6 +502,8 @@ END $$;
 --              (INDHOLDSHASH_JSON_UUID_RAA): en rå uuid skal omsættes til en stabil nøgle eller fjernes med begrundelse;
 --   fjern      nøglen udelades (begrundelse: id pr. base, aktør);
 --   manifest   import_kontrol.manifest_vaerdi;
+--   elementnoegle runnerens elementnøgle '<operation>:<record_key>', valideret og bevaret eksakt; record_key må kun
+--              rumme en uuid som 'record-<uuid>' (import_kontrol.elementnoegle; Codex' smalle runde på N1/N2);
 --   reference  værdien (uuid) erstattes af den refererede rækkes stabile nøgle i maal (import_kontrol.json_reference);
 --   fortolkning værdien (interpretation_key) erstattes af fortolkningsfamiliens stabile nøgle.
 -- Kolonner med id'er, hvis id-frie indhold står i andre kolonner, er i stedet undtaget helt (indholdshash.sql:
@@ -486,7 +524,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'uuid på fortolkningskørslen; kørslen hashes i sin egen linje (extraction_run, run_key)'),
     ('private.clause_disposition', 'evidence', 'manifest_sha256', 'manifest', NULL,
      'batchens manifest_sha256 (v_batch.manifest_sha256 / p_ctx->>''manifest_sha256''): id-afledt, normaliseres'),
-    ('private.clause_disposition', 'evidence', 'element_id', 'behold', NULL,
+    ('private.clause_disposition', 'evidence', 'element_id', 'elementnoegle', NULL,
      'runnerens elementnøgle (clause-evidence:<record_key>, interpretation-proposal:<record_key> …): id-fri (M4)'),
     ('private.clause_disposition', 'evidence', 'clause_rules_version', 'behold', NULL,
      'segmenteringens regelversion (payload)'),
@@ -498,7 +536,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     -- private.source_observation_text.evidence: kun write_source_text_revision skriver tabellen (trin 4, schema.sql
     -- ~5151-5160).
     ('private.source_observation_text', 'evidence', 'batch_id', 'fjern', NULL, 'uuid på reimport-batchen (pr. base)'),
-    ('private.source_observation_text', 'evidence', 'element_id', 'behold', NULL,
+    ('private.source_observation_text', 'evidence', 'element_id', 'elementnoegle', NULL,
      'runnerens elementnøgle source-text-revision:<record_key>: id-fri (M4)'),
     ('private.source_observation_text', 'evidence', 'manifest_sha256', 'manifest', NULL,
      'batchens manifest_sha256: id-afledt, normaliseres'),
@@ -517,7 +555,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     -- (private.supersede_for_text_revision, kaldt af write_source_text_revision trin 5, schema.sql ~5164-5167, ~24116).
     -- Importens øvrige writere skriver ikke decision_evidence (NULL); redaktionelle afgørelser ligger uden for importen.
     ('private.interpretation', 'decision_evidence', 'batch_id', 'fjern', NULL, 'uuid på reimport-batchen (pr. base)'),
-    ('private.interpretation', 'decision_evidence', 'element_id', 'behold', NULL,
+    ('private.interpretation', 'decision_evidence', 'element_id', 'elementnoegle', NULL,
      'runnerens elementnøgle source-text-revision:<record_key>: id-fri'),
     ('private.interpretation', 'decision_evidence', 'manifest_sha256', 'manifest', NULL,
      'batchens manifest_sha256: id-afledt, normaliseres'),
@@ -560,6 +598,8 @@ BEGIN
           'stabil nøgle (reference) eller fjern den med begrundelse',v_sted,v_e.value::text);
       END IF;
       v_ud:=v_ud||jsonb_build_object(v_e.key,v_e.value);
+    ELSIF v_r.regel='elementnoegle' THEN
+      v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.elementnoegle(v_sted,v_e.value));
     ELSIF v_r.regel='manifest' THEN
       v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.manifest_vaerdi(v_sted,v_e.value));
     ELSIF v_r.regel='reference' THEN
@@ -768,7 +808,7 @@ DECLARE c_uuid constant text:='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9
 BEGIN
   CASE jsonb_typeof(p_v)
     WHEN 'string' THEN
-      RETURN to_jsonb(import_kontrol.tekst_idfri(regexp_replace(p_v#>>'{}',c_uuid,'<uuid>','g')));
+      RETURN to_jsonb(import_kontrol.tekst_idfri(import_kontrol.uuid_pladsholder(p_v#>>'{}')));
     WHEN 'object' THEN
       SELECT string_agg(e.key,', ' ORDER BY e.key COLLATE "C") INTO v_ukendt FROM jsonb_each(p_v) e
        WHERE e.key ~ 'sha256$' AND NOT EXISTS (SELECT 1 FROM import_kontrol.payload_noegler() n WHERE n.noegle=e.key);

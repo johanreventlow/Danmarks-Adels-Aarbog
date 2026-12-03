@@ -19,6 +19,12 @@
 \else
   \set variant a
 \endif
+-- -v noegle=<record_key> (PR 2, Codex' smalle runde): postens record_key; standard TR-75101. En unummereret posts nøgle
+-- har formen record-<uuid> (planens designvalg 8), som element_id'et source-text-revision:<record_key> arver.
+\if :{?noegle}
+\else
+  \set noegle TR-75101
+\endif
 SELECT :'variant' IN ('a','parter','persona') AS tr_kendt \gset
 \if :tr_kendt
 \else
@@ -31,7 +37,7 @@ BEGIN;
 \ir ../fixtures/relation-5b.sql
 \ir ../fixtures/relation-2a.sql
 \ir ../fixtures/source-text-revision.sql
-SELECT set_config('tr.variant',:'variant',true) IS NOT NULL AS variant_sat \gset
+SELECT set_config('tr.variant',:'variant',true) IS NOT NULL AND set_config('tr.noegle',:'noegle',true) IS NOT NULL AS variant_sat \gset
 CREATE SCHEMA IF NOT EXISTS import_kontrol_test;
 CREATE TABLE IF NOT EXISTS import_kontrol_test.indstilling(navn text PRIMARY KEY, vaerdi text NOT NULL);
 DO $t$
@@ -50,7 +56,7 @@ BEGIN
     VALUES (v_base,'tr-r','pdf_text_layer',repeat('2',64),'{}') RETURNING id INTO v_rend;
   PERFORM pg_temp.f5b_relation_profiles(v_base);
   s:=jsonb_build_object('run',v_run,'rend',v_rend);
-  m:=pg_temp.f2a_marriage(v_base,s,'TR-'||abs(v_base),v_base,v_base-1,v_actor,1,1,false);
+  m:=pg_temp.f2a_marriage(v_base,s,current_setting('tr.noegle'),v_base,v_base-1,v_actor,1,1,false);
   prof:=pg_temp.t5_profile(v_base);
   v_principal:=(m->'post'->>'principal')::uuid; v_spouse:=(m->>'spouse_persona')::uuid;
   -- En anden persona i kilden (alle varianter, så kørslens ankre er ens); variant persona flytter ægtefællens mention
