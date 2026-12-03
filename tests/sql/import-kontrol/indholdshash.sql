@@ -77,7 +77,9 @@
 -- Findes rækken bag en NY/ÆNDRET-nøgle (uden for audit) ikke, er det en fejl, ikke en lovlig tilstand: rækken er
 -- slettet uden om listen (fx af en anden session efter importen), eller listen nævner en række, der aldrig blev skrevet.
 -- Det er netop en afvigelse, som sammenlign.sql skal fange; hashen må ikke tavst blive ens, så værktøjet giver
--- INDHOLDSHASH_RAEKKE_MANGLER og ingen TOTAL. Det samme gælder en listerække, hvis tabel ikke kan opløses til en relation
+-- INDHOLDSHASH_RAEKKE_MANGLER og ingen TOTAL. Fix-bølgen (C3): det samme gælder en private.reimport_event-nøgle (audit)
+-- med nettoeffekt NY/ÆNDRET uden række, og en, der er slettet på listen (nettoeffekt SLETTET eller »ingen«: indsat og
+-- slettet under importen); detaljen begynder med »AUDITPAYLOAD:«. Før forsvandt hændelsens AUDITPAYLOAD-linje tavst. Det samme gælder en listerække, hvis tabel ikke kan opløses til en relation
 -- i public/private med primærnøgle (INDHOLDSHASH_TABEL_UKENDT, alle klasser).
 --
 -- Kendte grænser — videregives til L1a:
@@ -420,6 +422,18 @@ UNION ALL
 -- rækkes stabile nøgle, men den kan ikke dannes: rækken findes ikke længere, listens DELETE-række har intet før-billede
 -- (creation_import_write_update_check tvinger foer NULL for andet end UPDATE), og snapshot.sql gemmer kun sha'er (og
 -- findes ikke i prod). Før blev hver sletning til {"_slettet":true}, så to baser kunne slette hver sin række med samme TOTAL.
+SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', n.tabel, n.pk,
+       format('AUDITPAYLOAD: nettoeffekt %s, men hændelsen findes ikke (writerens payload ville forsvinde tavst)', n.netto)
+  FROM ih_noegle n
+ WHERE n.tabel='private.reimport_event' AND n.tabel_ok AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL
+UNION ALL
+SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', l.tabel, l.pk,
+       format('AUDITPAYLOAD: nettoeffekt %s (hændelsen er slettet på listen; writerens payload ville forsvinde tavst)',
+              l.netto)
+  FROM ik_liste l WHERE l.tabel='private.reimport_event' AND l.netto IN ('SLETTET','ingen')
+UNION ALL
+-- (Fix-bølgen C3 ovenfor: en reimport_event-nøgle på listen, hvis række ikke findes eller er slettet, er et fund; før
+-- forsvandt dens AUDITPAYLOAD-linje tavst, fordi audit ikke prøves for RAEKKE_MANGLER.)
 SELECT 'INDHOLDSHASH_SLETTET_NOEGLE_MANGLER', n.tabel, n.pk,
        'nettoeffekt SLETTET: den slettede rækkes stabile nøgle kan ikke dannes (intet før-billede på listen eller i basen)'
   FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto='SLETTET'

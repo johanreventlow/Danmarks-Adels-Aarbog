@@ -16,7 +16,7 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han (af _ha),
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
 # _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
@@ -140,6 +140,9 @@
 #                                    INDHOLDSHASH_AKTOERNAVN_UKENDT (før: fjernet tavst, samme TOTAL).
 #   tekst_idfri_sammensat_pk         (fix-bølgen, C2) på _han: et tekst-token mod en tabel med sammensat primærnøgle →
 #                                    INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (før: rå fejl »key must not be null«).
+#   haendelse_slettet_fejler         (fix-bølgen, C3) _hhs (af _ha): p1's person_create-hændelse slettet uden om listen og
+#                                    p2's slettet med en DELETE-listerække (-v trin=haendelse_slettet) → to
+#                                    INDHOLDSHASH_RAEKKE_MANGLER med »AUDITPAYLOAD:« (før: grøn, auditpayload=2, tavst).
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -186,10 +189,10 @@ HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
-HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"
+HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -1071,6 +1074,19 @@ c2=$(env -u PGOPTIONS psql -X -At -d "$HAN" -c "BEGIN; CREATE OR REPLACE FUNCTIO
 grep -q '^ERROR:  INDHOLDSHASH_NOEGLEREGEL_UGYLDIG$' <<<"$c2" && grep -q 'tabellen text_mention har ikke en primærnøgle med én kolonne' <<<"$c2" \
   || { echo "$c2" >&2; fail "tekst_idfri_sammensat_pk: forventede INDHOLDSHASH_NOEGLEREGEL_UGYLDIG"; }
 echo "OK tekst_idfri_sammensat_pk (sammensat primærnøgle → INDHOLDSHASH_NOEGLEREGEL_UGYLDIG, ikke en rå fejl)"
+
+# haendelse_slettet_fejler (C3): to af importens reimport_event-rækker forsvinder (p1's uden om listen: nøglen NY uden
+# række; p2's med en opdigtet DELETE-listerække: nettoeffekt »ingen«). Før: grøn med auditpayload=2 (de to
+# AUDITPAYLOAD-linjer forsvandt tavst). Nu: INDHOLDSHASH_RAEKKE_MANGLER for begge med »AUDITPAYLOAD:«, ingen TOTAL.
+createdb -T "$HA" "$HHS"
+koer "$HHS" "$D/test-noegler.sql" -v trin=haendelse_slettet
+hs1=$(indst "$HHS" haendelse_p1); hs2=$(indst "$HHS" haendelse_p2)
+idhash_roed "$HHS" "$tmp/hhs.log" INDHOLDSHASH_RAEKKE_MANGLER "private.reimport_event {\"id\": $hs1}"
+grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: private.reimport_event {\"id\": $hs1} (AUDITPAYLOAD: nettoeffekt NY" "$tmp/hhs.log" \
+  && grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: private.reimport_event {\"id\": $hs2} (AUDITPAYLOAD: nettoeffekt ingen" "$tmp/hhs.log" \
+  && grep -q "^INDHOLDSHASH: .* mangler=2 tabel_ukendt=0 .* fund=2$" "$tmp/hhs.log" \
+  || { cat "$tmp/hhs.log" >&2; fail "haendelse_slettet_fejler: forventede to RAEKKE_MANGLER for hændelserne"; }
+echo "OK haendelse_slettet_fejler (slettede reimport_event-rækker → INDHOLDSHASH_RAEKKE_MANGLER, ingen TOTAL)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

@@ -70,11 +70,15 @@
 --                  (ordinal 1, samme tekst): sæt 1 på basisteksten og sæt 2 bundet til en tekstversion (version 2, som
 --                  write_source_text_revision). To forslag med samme prædikat og værdi, hvert med citat fra sit sæt (som
 --                  før og efter en tekstrevision, der ikke ændrer klausulerne); alt listet.
+--   haendelse_     haendelse_slettet_fejler (C3): person p1's person_create-hændelse slettes uden om listen (dens nøgle
+--   slettet        står som NY uden række), og p2's slettes med en opdigtet DELETE-listerække (INSERT … DELETE: nettoeffekt
+--                  »ingen«).
+--                  Hændelsernes id'er gemmes i indstilling (haendelse_p1, haendelse_p2).
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b|kvittering_a|kvittering_a2|kvittering_b|tekstrevision'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b|kvittering_a|kvittering_a2|kvittering_b|tekstrevision|haendelse_slettet'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -85,10 +89,11 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
        :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur, :'trin' IN ('slet_a','slet_b') AS t_slet, :'trin' IN ('disp_a','disp_b') AS t_disp,
        :'trin' IN ('kvittering_a','kvittering_a2','kvittering_b') AS t_kvittering, :'trin'='tekstrevision' AS t_tekstrevision,
+       :'trin'='haendelse_slettet' AS t_haendelse_slettet,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
                    'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
                    'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b','disp_a','disp_b',
-                   'kvittering_a','kvittering_a2','kvittering_b','tekstrevision') AS t_kendt \gset
+                   'kvittering_a','kvittering_a2','kvittering_b','tekstrevision','haendelse_slettet') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -509,6 +514,22 @@ BEGIN
      'after_clause_set_sha256',repeat('0',64)),repeat('9',64),repeat('e',64))
   RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
   PERFORM pg_temp.tn_liste('private.reimport_event',jsonb_build_object('id',x)) FROM unnest(v_ev_id) x;
+END $t$;
+\endif
+\if :t_haendelse_slettet
+DO $t$
+DECLARE v_e1 bigint; v_e2 bigint; v_imp uuid; v_batch uuid;
+BEGIN
+  SELECT id INTO v_e1 FROM private.reimport_event WHERE element_id='person-create:testslaegt-s-p1';
+  SELECT id INTO v_e2 FROM private.reimport_event WHERE element_id='person-create:testslaegt-s-p2';
+  IF v_e1 IS NULL OR v_e2 IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: haendelse_slettet — hændelserne findes ikke'; END IF;
+  DELETE FROM private.reimport_event WHERE id IN (v_e1,v_e2);
+  SELECT id INTO v_imp FROM private.creation_import WHERE import_key='testslaegt-s-import';
+  SELECT batch_id INTO v_batch FROM private.creation_import_write WHERE import_id=v_imp ORDER BY id DESC LIMIT 1;
+  INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
+  SELECT v_imp,v_batch,'opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id=v_batch),
+         'private.reimport_event',jsonb_build_object('id',v_e2),'DELETE','audit',true;
+  INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('haendelse_p1',v_e1::text),('haendelse_p2',v_e2::text);
 END $t$;
 \endif
 \if :t_tekstrevision
