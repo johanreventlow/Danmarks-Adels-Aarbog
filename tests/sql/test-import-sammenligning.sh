@@ -16,7 +16,7 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2 (af _ha) og _hst2 (af _hb).
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2 (af _ha), _hst2 (af _hb) og _er (af _a).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -62,6 +62,11 @@
 #                                    mangler«.
 #   uberoert_slettet_fremmed         (fix-runde 1, I1) en fremmed slaegtsnavn_karantaene-række slettet i vinduet → AFVIGER
 #                                    med {*}, også med en gyldig tilladelse for dens cache-kolonne (står som ubrugt).
+#   uberoert_roert_uden_nettoeffekt  (PR 1's fix-bølge, A3) klon _er af _a: opdigtede listerækker ændrer koen på
+#                                    linkpersonen frem og tilbage (test-batch-aendret.sql -v trin=roert) → sammenlign.sql
+#                                    grøn, uberoert.sql RØRT/AFVIGER med elementet (før: UBEROERT_OK 0); det samme for
+#                                    visning_navn: uden tilladelse AFVIGER, opregnet → UBEROERT_OK 1; en anden forbindelses
+#                                    ændring og tilbagerulning uden listerække → UBEROERT_OK 0 (dokumenteret rest).
 #   vindue_kun_egne_raekker          efter alt_fundet: snapshot → ægte replay → snapshot; vinduet ser kun autorisationens
 #                                    nøgle (indholdet stemmer med replay-logningens after_sha256); før→sidste er også
 #                                    grøn; et snapshot, mens en efterladt koblet batch står open, afvises.
@@ -166,10 +171,10 @@ HN="${p}_hn"; HD="${p}_hd"; HV1="${p}_hv1"; HV2="${p}_hv2"; HV3="${p}_hv3"; HK1=
 HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
-HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"
+HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -305,7 +310,7 @@ auth=$(a "$A" "SELECT pk::text FROM private.creation_import_write WHERE element_
 groen "$A" foer efter_replay "$tmp/hele.log"
 
 # Klonerne til de negative tilfælde tages nu, før den efterladte batch.
-createdb -T "$A" "$U"; createdb -T "$A" "$C"; createdb -T "$A" "$M"; createdb -T "$A" "$E"; createdb -T "$A" "$UB"
+createdb -T "$A" "$U"; createdb -T "$A" "$C"; createdb -T "$A" "$M"; createdb -T "$A" "$E"; createdb -T "$A" "$UB"; createdb -T "$A" "$ER"
 
 koer "$A" "$D/test-efterladt-batch.sql"
 rc=0; env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v navn=efterladt -d "$A" -f "$D/snapshot.sql" > "$tmp/efterladt.log" 2>&1 || rc=$?
@@ -443,6 +448,57 @@ grep -qxF "TILLAD_UBRUGT|linje 1|slaegtsnavn_karantaene|$kpk|n_distinct" "$tmp/u
   && ! grep -q 'IMPORT_UBEROERT_TILLAD_UGYLDIG' "$tmp/ub13.log" \
   || { cat "$tmp/ub13.log" >&2; fail "uberoert_slettet_fremmed: tilladelsen skulle være gyldig, men ubrugt"; }
 echo "OK uberoert_slettet_fremmed (SLETTET fremmed række → AFVIGER {*}, også med en gyldig tilladelse)"
+
+# ---------- uberoert_roert_uden_nettoeffekt (PR 1's fix-bølge, A3) ----------
+# Klon _er af _a. Importens listerækker rører fixturens linkperson (eksisterende, ikke importens) frem og tilbage
+# (test-batch-aendret.sql -v trin=roert: to opdigtede UPDATE-listerækker med koen; en rigtig batch afvises af finalize med
+# IMPORT_KONTROL_FREMMED_RAEKKE), så rækken er uændret. sammenlign.sql er grøn (listens fuldstændighed: ÆNDRET uden diff er
+# undtaget); før gav uberoert.sql UBEROERT_OK 0, nu RØRT → AFVIGER med elementet (designvalg 13: importen må slet ikke røre
+# Reventlow). Derefter samme mønster for cache-kolonnen visning_navn: uden tilladelse AFVIGER, opregnet → UBEROERT_OK 1
+# (samme cache-regel som en nettoændring). Til sidst den dokumenterede rest: en anden sessions ændring og tilbagerulning
+# UDEN listerække er usynlig (UBEROERT_OK 0).
+snap "$ER" foer_r
+koer "$ER" "$D/test-batch-aendret.sql" -v trin=roert
+snap "$ER" efter_r
+rpk=$(indst "$ER" roert_person)
+groen "$ER" foer_r efter_r "$tmp/er_s.log"
+[ "$(felt "$tmp/er_s.log" diffnoegler)" = 0 ] && [ "$(felt "$tmp/er_s.log" listeraekker)" = 2 ] \
+  || { cat "$tmp/er_s.log" >&2; fail "uberoert_roert_uden_nettoeffekt: forventede ingen diff og to listerækker"; }
+ub_roed "$ER" foer_r efter_r "$tmp/er1.log" IMPORT_UBEROERT_AFVIGER "person $rpk"
+grep -qxF "FREMMED|RØRT|person|$rpk|{koen}|test-roert-fremmed|afvist" "$tmp/er1.log" \
+  && grep -qF "IMPORT_UBEROERT_AFVIGER: person $rpk (kolonner {koen}; rørt uden nettoeffekt; uden tilladelse {koen}; element test-roert-fremmed" "$tmp/er1.log" \
+  && [ "$(sed -n 's/^IMPORT_UBEROERT: .* fund=\([0-9]*\)$/\1/p' "$tmp/er1.log")" = 1 ] \
+  || { cat "$tmp/er1.log" >&2; fail "uberoert_roert_uden_nettoeffekt: linkpersonen står ikke som RØRT og afvist (præcis ét fund)"; }
+# Cache: visning_navn ændret og sat tilbage som ejer, to opdigtede UPDATE-listerækker med kolonnen visning_navn.
+IMPER=$(imp "$ER"); er_batch=$(a "$ER" "SELECT batch_id FROM private.creation_import_write WHERE import_id='$IMPER' ORDER BY id DESC LIMIT 1")
+rid=$(echo "$rpk" | sed 's/[^0-9]//g')
+snap "$ER" foer_r2
+a "$ER" "UPDATE public.person SET visning_navn=coalesce(visning_navn,'')||' (midlertidig)' WHERE id=$rid" >/dev/null
+a "$ER" "UPDATE public.person SET visning_navn=nullif(regexp_replace(visning_navn,' \(midlertidig\)$',''),'') WHERE id=$rid" >/dev/null
+for i in 1 2; do
+  a "$ER" "INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen,kolonner)
+    SELECT '$IMPER','$er_batch','test-roert-cache',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id='$er_batch'),
+           'person','$rpk'::jsonb,'UPDATE','projektion',false,ARRAY['visning_navn']" >/dev/null
+done
+snap "$ER" efter_r2
+[ "$(a "$ER" "SELECT count(*) FROM import_kontrol.snapshot f JOIN import_kontrol.snapshot e ON e.tabel=f.tabel AND e.pk=f.pk
+  WHERE f.navn='foer_r2' AND e.navn='efter_r2' AND f.tabel='person' AND f.pk='$rpk'::jsonb AND f.sha=e.sha")" = 1 ] \
+  || fail "uberoert_roert_uden_nettoeffekt: linkpersonen er ikke uændret mellem foer_r2 og efter_r2"
+ub_roed "$ER" foer_r2 efter_r2 "$tmp/er2.log" IMPORT_UBEROERT_AFVIGER "person $rpk"
+grep -qxF "FREMMED|RØRT|person|$rpk|{visning_navn}|test-roert-cache|afvist" "$tmp/er2.log" \
+  || { cat "$tmp/er2.log" >&2; fail "uberoert_roert_uden_nettoeffekt: cache-rørt linkperson står ikke som afvist"; }
+printf 'person\t%s\tvisning_navn\tfix-bølge-test: opdigtet grund\n' "$rpk" > "$tmp/tillad-roert.tsv"
+ub_groen "$ER" foer_r2 efter_r2 "$tmp/er3.log" 1 "$tmp/tillad-roert.tsv"
+grep -qxF "FREMMED|RØRT|person|$rpk|{visning_navn}|test-roert-cache|tilladt" "$tmp/er3.log" \
+  || { cat "$tmp/er3.log" >&2; fail "uberoert_roert_uden_nettoeffekt: den opregnede cache-kolonne gjorde ikke RØRT tilladt"; }
+# Den dokumenterede rest: en anden forbindelse ændrer koen og sætter den tilbage, ingen listerække → usynlig.
+snap "$ER" foer_r3
+koen0=$(a "$ER" "SELECT coalesce(koen,'NULL') FROM public.person WHERE id=$rid")
+a "$ER" "UPDATE public.person SET koen=CASE WHEN koen IS NOT DISTINCT FROM 'kvinde' THEN 'mand' ELSE 'kvinde' END WHERE id=$rid" >/dev/null
+a "$ER" "UPDATE public.person SET koen=nullif('$koen0','NULL') WHERE id=$rid" >/dev/null
+snap "$ER" efter_r3
+ub_groen "$ER" foer_r3 efter_r3 "$tmp/er4.log" 0
+echo "OK uberoert_roert_uden_nettoeffekt (listerækker uden nettoeffekt på en fremmed række → RØRT/AFVIGER; cache-kolonne opregnet → tilladt; fremmed tilbagerulning uden listerække usynlig)"
 
 # ---------- midlertidig_kun_paa_listen, del 2: opdigtede listenøgler uden diff ----------
 # Indsat som ejer direkte i listen (efter importen, før snapshottet efter_opdigtet, altså i vinduet):

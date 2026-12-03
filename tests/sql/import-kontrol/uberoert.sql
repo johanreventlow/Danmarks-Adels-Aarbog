@@ -10,13 +10,18 @@
 -- _batch og _write) er ikke med; dem kontrollerer sammenlign.sql. Nye rækker (kun i efter) er ikke med: dem dækker
 -- sammenlign.sql's IKKE_PAA_LISTEN. Hvilke kolonner der ændrede sig, læses af snapshottenes kolonnebillede
 -- (import_kontrol.snapshot.kolonner; et manglende billede er et fund).
+-- RØRT (PR 1's fix-bølge, A3): en eksisterende række, importen ikke har oprettet, som er UÆNDRET mellem foer og efter
+-- (samme sha), men som importen har listerækker for i vinduet (fx en UPDATE frem og tilbage), er også fremmed: importen
+-- må ikke røre den (designvalg 13). Kolonnerne er foreningen af listerækkernes kolonner, {*} hvis nøglen har en INSERT-
+-- eller DELETE-listerække. Kontrakt: vinduet foer → efter køres UDEN fremmede writere; en anden sessions ændring og
+-- tilbagerulning uden listerække ser værktøjet ikke (samme sha, ingen listerække).
 -- Den opregnede liste: én linje pr. fremmed række, sorteret efter tabel og pk,
---   FREMMED|<effekt>|<tabel>|<pk>|{<ændrede kolonner>}|<element>|<tilladt|afvist>
+--   FREMMED|<ÆNDRET|SLETTET|RØRT>|<tabel>|<pk>|{<ændrede/rørte kolonner>}|<element>|<tilladt|afvist>
 -- hvor element er listerækkernes element_id for nøglen i vinduet (importen, id > grænse(foer) og ≤ grænse(efter);
 -- kommasepareret, ∅ for NULL eller ingen listerække), og kolonnerne for SLETTET er {*} (hele rækken).
 -- Uden tillad afvises ENHVER fremmed række, også en ændring kun i cache-kolonner (designvalg 13).
--- Med -v tillad=<fil> (L1b): en ÆNDRET række er tilladt, når HVER ændret kolonne står i filen som (tabel, pk, kolonne)
--- med en grund. Filen læses på klientsiden (psql, ikke serveren). Format, én tilladelse pr. linje, tab-adskilt:
+-- Med -v tillad=<fil> (L1b): en ÆNDRET eller RØRT række er tilladt, når HVER ændret (rørt) kolonne står i filen som
+-- (tabel, pk, kolonne) med en grund; en RØRT række med {*} kan aldrig tillades. Filen læses på klientsiden (psql, ikke serveren). Format, én tilladelse pr. linje, tab-adskilt:
 --   <tabel>\t<pk som json-objekt>\t<kolonne>\t<grund>
 -- tabel i skrivelistens form (public uden skema, private med »private.«); pk sammenlignes som jsonb (mellemrum og
 -- nøgleorden er ligegyldige); kolonnen skal være art cache for tabellen i private.creation_import_projektion(); grunden
@@ -148,24 +153,49 @@ SELECT x.tabel, x.pk, CASE WHEN e.tabel IS NULL THEN 'SLETTET' ELSE 'ÆNDRET' EN
   FROM iu_eksisterende x
   LEFT JOIN import_kontrol.snapshot e ON e.navn=:'efter' AND e.tabel=x.tabel AND e.pk=x.pk
  WHERE e.tabel IS NULL OR e.sha<>x.sha;
--- Hver fremmed række er tilladt, når den er ÆNDRET med kendte kolonner, og hver ændret kolonne er opregnet i
--- tilladelseslisten for (tabel, pk). Listens kolonner er allerede prøvet som cache (ellers TILLAD_UGYLDIG).
+-- PR 1's fix-bølge (A3, Ruling 12): importen må slet ikke RØRE en fremmed række (designvalg 13), ikke kun lade den stå
+-- med samme sluttilstand. En fremmed række uden nettoeffekt (samme sha i foer og efter), som importen har listerækker
+-- for i vinduet (fx en UPDATE frem og tilbage, eller DELETE … INSERT med samme indhold), er derfor også fremmed med
+-- effekten RØRT. Kolonnerne er foreningen af listerækkernes kolonner; har nøglen en INSERT- eller DELETE-listerække, er
+-- de {*} (hele rækken). En fremmed sessions ændring og tilbagerulning UDEN listerække kan værktøjet ikke se (kendt rest:
+-- vinduet køres uden fremmede writere).
+INSERT INTO iu_fremmed(tabel, pk, effekt, kolonner, element)
+SELECT x.tabel, x.pk, 'RØRT',
+       CASE WHEN bool_or(w.op<>'UPDATE') THEN ARRAY['*']
+            ELSE (SELECT coalesce(array_agg(DISTINCT k ORDER BY k),'{}')
+                    FROM private.creation_import_write w2, unnest(w2.kolonner) k
+                   WHERE w2.import_id=:'import_id'::uuid AND w2.tabel=x.tabel AND w2.pk=x.pk
+                     AND w2.id>:g_foer AND w2.id<=:g_efter) END,
+       coalesce(string_agg(DISTINCT coalesce(w.element_id,'∅'), ',' ORDER BY coalesce(w.element_id,'∅')),'∅')
+  FROM iu_eksisterende x
+  JOIN import_kontrol.snapshot e ON e.navn=:'efter' AND e.tabel=x.tabel AND e.pk=x.pk AND e.sha=x.sha
+  JOIN private.creation_import_write w ON w.import_id=:'import_id'::uuid AND w.tabel=x.tabel AND w.pk=x.pk
+                                      AND w.id>:g_foer AND w.id<=:g_efter
+ GROUP BY x.tabel, x.pk;
+-- Hver fremmed række er tilladt, når den er ÆNDRET eller RØRT med kendte kolonner (ikke {*}), og hver ændrede eller rørte
+-- kolonne er opregnet i tilladelseslisten for (tabel, pk). Listens kolonner er allerede prøvet som cache (ellers
+-- TILLAD_UGYLDIG). For RØRT gælder altså samme cache-regel som for en nettoændring.
 ALTER TABLE iu_fremmed ADD COLUMN uden_tilladelse text[];
 UPDATE iu_fremmed f
-   SET uden_tilladelse=CASE WHEN f.kolonner IS NULL OR f.effekt<>'ÆNDRET' THEN f.kolonner
+   SET uden_tilladelse=CASE WHEN f.kolonner IS NULL OR f.effekt NOT IN ('ÆNDRET','RØRT') OR '*'=ANY(f.kolonner)
+                              THEN f.kolonner
                             ELSE (SELECT coalesce(array_agg(k ORDER BY k COLLATE "C"),'{}') FROM unnest(f.kolonner) k
                                    WHERE NOT EXISTS (SELECT 1 FROM iu_tillad t
                                                       WHERE t.tabel=f.tabel AND t.pk=f.pk AND t.kolonne=k)) END;
 ALTER TABLE iu_fremmed ADD COLUMN tilladt boolean;
 UPDATE iu_fremmed f
-   SET tilladt = f.effekt='ÆNDRET' AND f.kolonner IS NOT NULL AND cardinality(f.kolonner)>0
-                 AND cardinality(f.uden_tilladelse)=0;
+   SET tilladt = f.effekt IN ('ÆNDRET','RØRT') AND f.kolonner IS NOT NULL AND cardinality(f.kolonner)>0
+                 AND NOT '*'=ANY(f.kolonner) AND cardinality(f.uden_tilladelse)=0;
 INSERT INTO iu_fund
 SELECT 'IMPORT_UBEROERT_AFVIGER', f.tabel||' '||f.pk::text,
        CASE WHEN f.kolonner IS NULL
               THEN 'kolonnebilledet mangler i snapshot '||:'foer'||' eller '||:'efter'||' (tag begge snapshots med denne snapshot.sql)'
             ELSE format('kolonner {%s}; %s; element %s%s', array_to_string(f.kolonner,','),
                         CASE WHEN f.effekt='SLETTET' THEN 'rækken er slettet og kan ikke tillades'
+                             WHEN f.effekt='RØRT' AND '*'=ANY(f.kolonner)
+                               THEN 'rørt uden nettoeffekt med INSERT/DELETE på listen; kan ikke tillades'
+                             WHEN f.effekt='RØRT'
+                               THEN 'rørt uden nettoeffekt; uden tilladelse {'||array_to_string(f.uden_tilladelse,',')||'}'
                              ELSE 'uden tilladelse {'||array_to_string(f.uden_tilladelse,',')||'}' END,
                         f.element,
                         CASE WHEN (SELECT count(*) FROM iu_tillad)=0 THEN '; ingen gyldige tilladelser' ELSE '' END) END
