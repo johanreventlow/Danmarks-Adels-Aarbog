@@ -1054,7 +1054,7 @@
       "record_identity": "record_key",
       "requires_human_go_for_change": true,
       "prompt_file": "evidence-extract-prompt-1.2.0.md",
-      "prompt_sha256": "67e39e49e5c82a2ac3014d4f2b1babfc81d62746581086092c98db5f96a16d98"
+      "prompt_sha256": "3b75bfaf73340fd42b2d4952bbeb6ac0b2f08b2e962a7a4a94f916d976f84f62"
     }
   }
 }

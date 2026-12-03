@@ -327,6 +327,9 @@ def test_manifestet_binder_valgreglen_og_forslagsprofilen(tmp_path, monkeypatch)
     assert m["valgregel"]["modeller"] == {"terra-1": "gpt-5.6-terra", "terra-2": "gpt-5.6-terra",
                                           "sol": "gpt-5.6-sol"}
     assert m["valgregel"]["forslagsprofil_sha256"] == bm.forslagsprofil_sha256(fp)
+    assert m["budget"]["antal_kald"] == {"min": 24, "maks": 36}
+    assert m["budget"]["forventet_overhead_i_alt"] == {
+        "min": bm.OVERHEAD * 24, "maks": bm.OVERHEAD * 36}
     assert m["manifest_sha256"] == manifest_sha256(m)
 
 

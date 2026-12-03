@@ -54,6 +54,16 @@ def _stroem(claims):
     return "\n".join(json.dumps(x, ensure_ascii=False) for x in linjer), besked
 
 
+def _stroem_med_besked(besked):
+    """En vellykket tur, hvis sidste besked bryder outputskemaet."""
+    linjer = [{"type": "thread.started", "thread_id": "t"}, {"type": "turn.started"},
+              {"type": "item.completed", "item": {"id": "i", "type": "agent_message", "text": besked}},
+              {"type": "turn.completed", "usage": {"input_tokens": 10, "cached_input_tokens": 0,
+                                                   "cache_write_input_tokens": 0, "output_tokens": 5,
+                                                   "reasoning_output_tokens": 1}}]
+    return "\n".join(json.dumps(x, ensure_ascii=False) for x in linjer), besked
+
+
 def _model(argv):
     return argv[argv.index("--model") + 1]
 
@@ -91,7 +101,12 @@ def _koer(tmp_path, monkeypatch, svar, *, records=None, forslagsprofil=PERSON_PR
         prompt = argv[-1]
         key = json.loads(prompt.split("## Posten\n\n", 1)[1])["record_key"]
         kald.append((key, _model(argv)))
-        return _stroem(koe.pop(0))
+        svarpost = koe.pop(0)
+        if svarpost == "timeout":
+            raise subprocess.TimeoutExpired(argv, 900)
+        if svarpost == "skemabrud":
+            return _stroem_med_besked('{"forkert": []}')
+        return _stroem(svarpost)
 
     monkeypatch.setattr(evidence_runner, "codex_cli_version", lambda **k: "0.155.1")
     monkeypatch.setattr(evidence_runner, "run_codex", falsk_codex)
@@ -229,7 +244,7 @@ def test_ukendt_praedikat_stopper(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert rc == 1
     assert "STOP_PREDICATE_UNKNOWN ved R-1" in out and "BUNDLE_STOPPED" in out
-    assert [k for k, _ in kald] == ["R-1", "R-1"]          # R-2 sendes ikke
+    assert [k for k, _ in kald] == ["R-1"]          # hverken Terra-2 eller R-2 sendes
 
 
 @pytest.mark.parametrize("claim", [
@@ -256,25 +271,90 @@ def test_slaegt_tekst_principal_afvist(tmp_path, monkeypatch, capsys, claim):
 ])
 def test_svar_med_kun_afviste_claims_stopper_ogsaa(tmp_path, monkeypatch, capsys, claim, kode):
     """Er ALLE claims i et svar afvist, er kørslen `failed/validation_failed` uden `rejected` og caches ikke.
-    Det er uenighed, så sol kører; er sol-svaret (det valgte) også sådan, stopper driveren med posten nævnt
-    i stedet for at gå videre til næste post."""
+    Den strukturelle fejl stopper allerede den pågældende Terra-kørsel og går ikke videre."""
     key = "slaegt-tekst:testslaegt-a"
     records = {key: _rec(key, persona=""), "slaegt-tekst:testslaegt-b": _rec("slaegt-tekst:testslaegt-b", persona="")}
-    rc, kald = _koer(tmp_path, monkeypatch, [[claim], [claim], [claim]],
+    rc, kald = _koer(tmp_path, monkeypatch, [[claim]],
                      records=records, forslagsprofil=SLAEGT_PROFIL)
     out = capsys.readouterr().out
     assert rc == 1 and f"{kode} ved {key}" in out
-    assert kald == [(key, TERRA), (key, TERRA), (key, SOL)]
+    assert kald == [(key, TERRA)]
 
 
-def test_afvist_foerste_svar_men_godt_sol_svar_stopper_ikke(tmp_path, monkeypatch, capsys):
-    """Stopreglen gælder det VALGTE svar: et forkastet terra-svar med et ukendt prædikat stopper ikke,
-    når sol afgør posten med et gyldigt svar."""
+def test_afvist_foerste_svar_stopper_foer_senere_svar(tmp_path, monkeypatch, capsys):
+    """Et ukendt prædikat i Terra-1 stopper, selv om de senere svar kunne være gyldige."""
     god = [_c("person.title", "væbner")]
     rc, kald = _koer(tmp_path, monkeypatch, [[_c("person.opfundet", "noget")], god, god])
     out = capsys.readouterr().out
-    assert rc == 0 and "valg=sol" in out and "STOP_" not in out
-    assert [m for _, m in kald] == [TERRA, TERRA, SOL]
+    assert rc == 1 and "STOP_PREDICATE_UNKNOWN ved R-1" in out
+    assert [m for _, m in kald] == [TERRA]
+
+
+@pytest.mark.parametrize("fejl", ["timeout", "skemabrud", "valideringsfejl"])
+def test_manglende_terra_koersel_genkoeres_uden_sol(tmp_path, monkeypatch, capsys, fejl):
+    """Den samme Terra-kørsel prøves igen; et manglende svar er aldrig uenighed."""
+    ugyldig = [_c("person.birth", {"raw": "3. maj 1390"})]
+    foerste = ugyldig if fejl == "valideringsfejl" else fejl
+    god = [_c("person.title", "væbner")]
+    rc, kald = _koer(tmp_path, monkeypatch, [foerste, god, god])
+    assert rc == 0 and [m for _, m in kald] == [TERRA, TERRA, TERRA]
+    assert "valg=foerste" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fejl", ["timeout", "skemabrud", "valideringsfejl"])
+def test_terra_koersel_stopper_efter_to_fejlede_forsoeg(tmp_path, monkeypatch, capsys, fejl):
+    ugyldig = [_c("person.birth", {"raw": "3. maj 1390"})]
+    svar = ugyldig if fejl == "valideringsfejl" else fejl
+    rc, kald = _koer(tmp_path, monkeypatch, [svar, svar])
+    out = capsys.readouterr().out
+    assert rc == 1 and [m for _, m in kald] == [TERRA, TERRA]
+    assert "STOP_TERRA_" in out and "ved R-1" in out and "BUNDLE_STOPPED" in out
+
+
+@pytest.mark.parametrize("fejl", ["timeout", "skemabrud", "valideringsfejl"])
+def test_ugyldigt_sol_svar_stopper_uden_genkoersel(tmp_path, monkeypatch, capsys, fejl):
+    ugyldig = [_c("person.birth", {"raw": "3. maj 1390"})]
+    sol = ugyldig if fejl == "valideringsfejl" else fejl
+    rc, kald = _koer(tmp_path, monkeypatch,
+                     [[_c("person.title", "væbner")], [_c("person.name", "Henrik Prøvesen")], sol])
+    out = capsys.readouterr().out
+    assert rc == 1 and [m for _, m in kald] == [TERRA, TERRA, SOL]
+    assert "STOP_SOL_" in out and "ved R-1" in out
+
+
+@pytest.mark.parametrize("koersel", ["terra-1", "terra-2", "sol"])
+@pytest.mark.parametrize("fejl", ["ukendt", "principal"])
+def test_strukturel_stopfejl_i_enhver_koersel_stopper(tmp_path, monkeypatch, capsys, koersel, fejl):
+    if fejl == "principal":
+        key = "slaegt-tekst:testslaegt-a"
+        profil = SLAEGT_PROFIL
+        records = {key: _rec(key, persona="", tekst="Slægten fører navnet von Prøvesen.")}
+        god = [_c("lineage.adelsnavn", {"raw": "von Prøvesen", "normalized": None}, persona=None)]
+        anden = [_c("lineage.introduction", "En opdigtet slægtsindledning.", persona=None)]
+        daarlig = god + [_c("event.marriage", {"raw": "Gift med Testdatter", "normalized": None}, persona=None)]
+        kode = "STOP_PRINCIPAL_UDEN_PERSONA"
+    else:
+        key = "R-1"
+        profil = PERSON_PROFIL
+        records = {key: _rec(key)}
+        god = [_c("person.title", "væbner")]
+        anden = [_c("person.name", "Henrik Prøvesen")]
+        daarlig = god + [_c("person.opfundet", "noget")]
+        kode = "STOP_PREDICATE_UNKNOWN"
+    svar = {"terra-1": [daarlig], "terra-2": [god, daarlig], "sol": [god, anden, daarlig]}[koersel]
+    rc, kald = _koer(tmp_path, monkeypatch, svar, records=records, forslagsprofil=profil)
+    assert rc == 1 and f"{kode} ved {key}" in capsys.readouterr().out
+    assert len(kald) == {"terra-1": 1, "terra-2": 2, "sol": 3}[koersel]
+
+
+def test_slaegt_tekst_afviser_relation_selv_med_other_form(tmp_path, monkeypatch, capsys):
+    key = "slaegt-tekst:testslaegt-a"
+    claim = _c("relation.marriage", {"raw": "Testdatter", "normalized": None}, persona=None)
+    rc, kald = _koer(tmp_path, monkeypatch, [[claim]],
+                     records={key: _rec(key, persona="", tekst="Gift med Testdatter.")},
+                     forslagsprofil=SLAEGT_PROFIL)
+    assert rc == 1 and kald == [(key, TERRA)]
+    assert f"STOP_ROLE_UNKNOWN ved {key}" in capsys.readouterr().out
 
 
 def test_slaegt_tekst_med_kun_slaegtsudsagn_gaar_igennem(tmp_path, monkeypatch, capsys):
@@ -331,7 +411,7 @@ def test_prompt_sha_bundet(tmp_path, monkeypatch):
 def test_prompten_naevner_de_seks_nye_praedikater_og_kun_kendte():
     tekst = PROMPT.read_text(encoding="utf-8")
     for p in ("person.floruit", "person.cause_of_death", "person.ennoblement", "person.convent_entry",
-              "event.divorce", "lineage.adelsnavn"):
+              "event.divorce", "lineage.adelsnavn", "person.birth_name"):
         assert f"`{p}`" in tekst, p
     naevnte = set(re.findall(r"`((?:person|event|relation|mention|reference|lineage|heraldry|image|genealogy)"
                              r"\.[a-z_]+)`", tekst))
@@ -342,7 +422,8 @@ def test_prompten_har_fortolkningsreglerne():
     tekst = PROMPT.read_text(encoding="utf-8")
     # Eksporten (export_43b_runner_input.R) giver en post uden persona `persona_id = ""`, ikke null.
     for brudstykke in ("ridder", "væbner", "hr.", "-†", "-1428-", "ca.", "erhvervet",
-                       "henvisning", "ORDRET", "Er `persona_id` tom (`\"\"`) eller `null`"):
+                       "henvisning", "ORDRET", "Er `persona_id` tom (`\"\"`) eller `null`",
+                       "fødenavn", "andre navneformer", "person.birth_name", "person.name_variant"):
         assert brudstykke in tekst, brudstykke
 
 

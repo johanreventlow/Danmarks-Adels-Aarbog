@@ -1,8 +1,9 @@
 <!-- evidence-extract-prompt-1.2.0
      1.2.0 = 1.1.0 + alle kategorier i spec 7b mål 2, de seks prædikater fra 7b L1a
      (person.floruit, person.cause_of_death, person.ennoblement, person.convent_entry,
-     event.divorce, lineage.adelsnavn), fortolkningsreglerne fra S3 og poster uden persona
-     (slægtstekster). Eksemplerne er opdigtede: ingen bogtekst og ingen virkelige navne.
+     event.divorce, lineage.adelsnavn), projektejerens person.birth_name, fortolkningsreglerne
+     fra S3 og poster uden persona (slægtstekster). Eksemplerne er opdigtede: ingen bogtekst
+     og ingen virkelige navne.
      Record-scoped prompt til model-runneren (#147 dagsværk 4.3a).
      Frossen: rediger ikke ad hoc. En ændring kræver en ny version af BÅDE denne fil
      og profilens prompt_file/prompt_sha256, samt projektejerens GO.
@@ -66,8 +67,10 @@ Udtræk hver kategori, hvor posten har den:
 - **Navn:** `person.name` (kun selve navnet, se nedenfor).
 - **Tilnavn:** `person.byname`.
 - **Titel:** `person.title`.
-- **Fødenavn og andre navneformer**, som posten selv angiver for hovedpersonen:
-  `person.name_variant` (objekt med `raw`).
+- **Fødenavn:** `person.birth_name` (objekt med fødenavnet i `raw`). Forkortelsen »f. X«
+  ved en person betyder her fødenavn, når X er et navn — ikke fødselsdato.
+- **Andre navneformer:** `person.name_variant` (objekt med formen i `raw`) bruges kun for
+  andre stavemåder, aliaser og lignende, ikke for et fødenavn.
 - **Fødsel, død, dåb og begravelse:** `person.birth`, `person.death`, `person.baptism`,
   `person.burial` (alle ordrette datoer).
 - **Dødsårsag:** `person.cause_of_death` (tekst, fx »dræbt i slaget ved …«, »druknede«).
@@ -108,6 +111,13 @@ efter 1919), følger den med i navnet.
 En godsbetegnelse som »til Testrup« er heller aldrig en del af navnet. Den er et
 ejerskab og udtrækkes som `person.estate`, når godset er hovedpersonens. Det ordrette navn
 bevares alligevel i klausulen.
+
+### Fødenavn er ikke en navnevariant
+
+Reglen skelner fødenavn fra andre navneformer.
+I det opdigtede eksempel »Anna Prøvesen, f. Anna Forsøgsdatter« er »Anna Forsøgsdatter«
+`person.birth_name`. Hvis samme person i stedet »skrives også Anne Prøvesen«, er »Anne
+Prøvesen« `person.name_variant`, fordi det er en anden navneform og ikke et fødenavn.
 
 ### Perioder for besiddelser læses ordret
 
@@ -160,7 +170,7 @@ projektion af databasens egen tabel. Hovedgrupperne:
 
 - `person.*` — fakta om postens hovedperson: `person.birth`, `person.death`,
   `person.baptism`, `person.burial`, `person.floruit` (alle ordrette datoer),
-  `person.name`, `person.byname`, `person.name_variant`, `person.title`, `person.rank`,
+  `person.name`, `person.byname`, `person.birth_name`, `person.name_variant`, `person.title`, `person.rank`,
   `person.office`, `person.court_office`, `person.education`, `person.occupation`,
   `person.residence`, `person.estate`, `person.decoration`, `person.military_service`,
   `person.publication`, `person.cause_of_death`, `person.ennoblement`,

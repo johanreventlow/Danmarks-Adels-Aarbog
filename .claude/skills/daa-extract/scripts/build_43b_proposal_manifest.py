@@ -240,6 +240,30 @@ def stopgrund(rec: dict, gyldige: list, afviste: list, rolle_map: dict) -> tuple
     return None
 
 
+class ValgregelStop(ValueError):
+    """Et strukturelt ugyldigt svar i en af valgreglens faktiske kørsler."""
+
+    def __init__(self, kode: str, predicate: str):
+        super().__init__(kode, predicate)
+        self.kode = kode
+        self.predicate = predicate
+
+
+def model_run_manifest(runner_manifest: dict, model_version: str) -> dict:
+    """Det model-specifikke submanifest, som giver ét sandt extraction-run pr. model."""
+    return {
+        "schema_version": "evidence-model-run-manifest-1.0",
+        "parent_runner_manifest_sha256": runner_manifest["manifest_sha256"],
+        "valgregel": runner_manifest["valgregel"]["regel"],
+        "model_version": model_version,
+        "prompt_version": runner_manifest["prompt_sha256"],
+    }
+
+
+def model_run_manifest_sha256(manifest: dict) -> str:
+    return sha256_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+
+
 def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map: dict) -> tuple[dict, str]:
     """Valgreglens svar for posten, GENBEREGNET fra cachen (7b L1a designvalg 3-4).
 
@@ -254,23 +278,26 @@ def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map
                            + ".json")
         return json.loads(sti.read_text(encoding="utf-8")) if sti.exists() else None
 
-    def indhold(post):
+    def indhold(post, koersel: str):
         if post is None:
-            return None
+            raise LookupError(koersel)
         try:
             gyldige, afviste = partition_record_claims(parse_cached_raw_claims(post["raw"]), rec)
         except (ValueError, KeyError, TypeError):
-            return None
+            raise LookupError(koersel) from None
+        grund = stopgrund(rec, gyldige, afviste, rolle_map)
+        if grund:
+            raise ValgregelStop(*grund)
         if afviste and not gyldige:
-            return None
+            raise LookupError(koersel)
         return valg.med_roller(gyldige, rolle_map)
 
     foerste = laes("terra-1")
-    if valg.vaelg(indhold(foerste), indhold(laes("terra-2"))) == "foerste":
+    andet = laes("terra-2")
+    if valg.vaelg(indhold(foerste, "terra-1"), indhold(andet, "terra-2")) == "foerste":
         return foerste, "foerste"
     sol = laes("sol")
-    if sol is None:
-        raise LookupError("sol")
+    indhold(sol, "sol")
     return sol, "sol"
 
 
@@ -349,6 +376,7 @@ def main() -> int:
     # Valgreglen (7b L1a): manifestet binder regel, modeller og hele forslagsprofilen.
     valg_binding = runner_manifest.get("valgregel")
     valg_pr_record: dict[str, str] = {}
+    model_runs: dict[str, dict] = {}
     if valg_binding is not None:
         from build_43b_manifest import forslagsprofil_sha256
         if args.cache_key != "current":
@@ -397,8 +425,13 @@ def main() -> int:
         if valg_binding is not None:
             try:
                 post, valg_pr_record[key] = valgt_svar(cache_dir, ident, rec, valg_binding, rolle_map)
-            except LookupError:
-                print(f"CACHE_MISS {key} — kørsel 1 og 2 er uenige (eller én mangler), og sol-svaret findes ikke.")
+            except LookupError as exc:
+                print(f"CACHE_MISS {key} {exc.args[0]} — valgreglen kræver to gyldige Terra-svar, "
+                      "og Sol kun ved reel uenighed.")
+                return 1
+            except ValgregelStop as exc:
+                print(f"PROPOSAL_{exc.kode} record={key} predicate={exc.predicate} — byggeren stopper; "
+                      "intet skrives.")
                 return 1
         else:
             sti = cache_path(cache_dir, ident, mode=args.cache_key)
@@ -475,6 +508,17 @@ def main() -> int:
             })
 
         if claims:
+            model_version = runner_manifest["model"]
+            run_manifest_sha256 = runner_manifest["manifest_sha256"]
+            if valg_binding is not None:
+                valgt_modelnoegle = "terra-1" if valg_pr_record[key] == "foerste" else "sol"
+                model_version = valg_binding["modeller"][valgt_modelnoegle]
+                run_manifest = model_run_manifest(runner_manifest, model_version)
+                run_manifest_sha256 = model_run_manifest_sha256(run_manifest)
+                model_runs.setdefault(model_version, {
+                    "manifest_sha256": run_manifest_sha256,
+                    "manifest": run_manifest,
+                })
             elementer.append({
                 # R-klienten kræver `dependency_class` og `element_id` på hver
                 # operation — se apply_reimport_helpers.R's validate-blok.
@@ -489,11 +533,10 @@ def main() -> int:
                 "dependency_class": "interpretation_proposal",
                 "element_id": f"interpretation-proposal:{key}",
                 "source_record_key": key,
-                "runner_manifest_sha256": runner_manifest["manifest_sha256"],
-                # Også under valgreglen: writeren tillader én model_version pr. runner-manifest
-                # (extraction_run nøgles på manifestet; REIMPORT_WRITER_INTERPRETATION_EXTRACTION_RUN_DRIFT).
-                # Hvilken model der gav svaret, står i afgørelsespakkens runner_output (designvalg 3).
-                "model_version": runner_manifest["model"],
+                "runner_manifest_sha256": run_manifest_sha256,
+                # Valgreglen giver ét deterministisk submanifest pr. faktisk model. Writeren
+                # opretter dermed separate extraction-runs for Terra og Sol uden schemaændring.
+                "model_version": model_version,
                 "prompt_version": runner_manifest["prompt_sha256"],
                 "claims": claims,
             })
@@ -565,6 +608,7 @@ def main() -> int:
     if valg_binding is not None:
         manifest["provenance"]["valgregel"] = valg_binding["regel"]
         manifest["provenance"]["valg"] = valg_pr_record
+        manifest["provenance"]["model_runs"] = model_runs
     krop = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     manifest["manifest_content_sha256"] = hashlib.sha256(krop.encode("utf-8")).hexdigest()
 

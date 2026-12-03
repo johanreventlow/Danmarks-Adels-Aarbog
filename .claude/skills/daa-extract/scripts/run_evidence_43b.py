@@ -13,9 +13,10 @@ Bedømmelsesarket (som SKAL rumme tekst) skrives 0600 i en privat mappe.
 
 **Valgreglen `to-terra-sol`** (trin 7b L1a, designvalg 3-4; `--valgregel`): hver post køres
 to gange med profilens model. Er de to svar enige om INDHOLDET (`indholdsnoegle`), gælder
-det første; ellers kører eskaleringsmodellen posten, og dens svar gælder uden kort. Regel,
-modeller og forslagsprofil er bundet i manifestet. Hvilken model og regel der gav svaret,
-står i udskriftens `runner_output` (til afgørelsespakken).
+det første; ellers kører eskaleringsmodellen posten, og dens svar gælder uden kort. En
+manglende Terra-kørsel prøves én gang igen og stopper derefter; den er aldrig uenighed.
+Regel, modeller og forslagsprofil er bundet i manifestet. Hvilken model og regel der gav
+svaret, står i udskriftens `runner_output` (til afgørelsespakken).
 """
 from __future__ import annotations
 
@@ -61,6 +62,10 @@ def stop_reason(error_kind: str | None) -> str | None:
 VALGREGEL = "to-terra-sol"
 #: De tre kørsler. Hver har sin egen cachenøgle, så kørsel 2 aldrig rammer kørsel 1's svar.
 KOERSLER = ("terra-1", "terra-2", "sol")
+#: Et Terra-kald og højst én eksplicit genkørsel. En tredje automatisk prøve er ikke tilladt.
+TERRA_MAKS_FORSOEG = 2
+#: Disse fejl betyder et manglende/ugyldigt svar og må genkøres. Andre fejl stopper straks.
+TERRA_GENKOER_ERROR_KINDS = ("timeout", "schema_violation", "validation_failed")
 #: Ledende markører på dato-prædikater (designvalg 4; faldgrube fra 6c-2). Efter casefold.
 _DATO_MARKOER = re.compile(r"^(?:f\.|\*|†|d\.|begr\.)\s*")
 
@@ -108,11 +113,10 @@ def med_roller(claims, rolle_map: dict) -> list[dict]:
 
 
 def vaelg(foerste: list[dict] | None, andet: list[dict] | None) -> str:
-    """`foerste`, når begge kørsler gav et svar og indholdet er ens; ellers `sol`.
-
-    None betyder, at kørslen ikke gav et brugbart svar (fejlet eller kun afviste claims);
-    det er uenighed, ikke enighed."""
-    if foerste is not None and andet is not None and indholdsnoegle(foerste) == indholdsnoegle(andet):
+    """`foerste` ved ens gyldige Terra-svar, ellers `sol`; manglende svar er en fejl."""
+    if foerste is None or andet is None:
+        raise ValueError("TERRA_SVAR_MANGLER")
+    if indholdsnoegle(foerste) == indholdsnoegle(andet):
         return "foerste"
     return "sol"
 
@@ -149,17 +153,21 @@ class KaldStop(Exception):
 
 
 def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: Mapping[str, Any],
-                   cache_dir, kald, binding: Mapping[str, Any], rolle_map: dict) -> dict:
+                   cache_dir, kald, binding: Mapping[str, Any], rolle_map: dict,
+                   stop_ved_afvisning: bool) -> dict:
     """Kør én post efter `to-terra-sol` og returnér valget.
 
     `kald(model)` giver den run-funktion, `run_record` skal bruge for modellen (i tests en
     falsk modelklient). Et stopudfald (`tool_use`, `quota_exhausted`) stopper straks; næste
     kørsel sendes ikke. Returnerer {valg, koersel, model, udfald, svar_sha256, stop}."""
     udfald: dict[str, Any] = {}
+    alle_udfald: dict[str, Any] = {}
     svar_sha: dict[str, str | None] = {k: None for k in KOERSLER}
-    afviste_ved_fejl: dict[str, list] = {}
+    afviste_pr_koersel: dict[str, list] = {}
+    forsoeg: dict[str, int] = {k: 0 for k in KOERSLER}
 
     def koer(koersel: str):
+        forsoeg[koersel] += 1
         model = binding["modeller"][koersel]
         cache = KoerselsCache(cache_dir, koersel)
         i = dict(ident, model=model)
@@ -175,34 +183,59 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
         u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=opfang)
         hit = cache.get(i)
         svar_sha[koersel] = sha256_text(hit["raw"]) if hit is not None else None
-        if u.status == "failed" and u.error_kind == "validation_failed" and "besked" in sidste:
+        afviste = list(u.rejected)
+        raw = hit.get("raw") if hit is not None else sidste.get("besked")
+        if u.status == "failed" and u.error_kind == "validation_failed" and raw is not None:
             try:
-                _, afviste_ved_fejl[koersel] = evidence_runner.partition_record_claims(
-                    json.loads(sidste["besked"])["claims"], rec)
+                _, afviste = evidence_runner.partition_record_claims(json.loads(raw)["claims"], rec)
             except (ValueError, KeyError, TypeError):
-                afviste_ved_fejl[koersel] = []
+                afviste = []
+        afviste_pr_koersel[koersel] = afviste
         udfald[koersel] = u
+        alle_udfald[f"{koersel}:{forsoeg[koersel]}"] = u
         return u
 
     def indhold(u):
         return med_roller(u.claims, rolle_map) if u.status in ("green", "delvis") else None
 
-    def resultat(valg, koersel, stop=None):
+    def resultat(valg, koersel, stop=None, stop_predicate=None):
         u = udfald[koersel]
         return {"valg": valg, "koersel": koersel, "model": binding["modeller"][koersel],
-                "udfald": u, "alle_udfald": dict(udfald), "svar_sha256": dict(svar_sha), "stop": stop,
+                "udfald": u, "alle_udfald": dict(alle_udfald), "svar_sha256": dict(svar_sha),
+                "stop": stop, "stop_predicate": stop_predicate,
                 # Det valgte svars afviste claims, også når ALLE blev afvist (stopreglen læser dem).
-                "afviste": list(u.rejected) if u.status != "failed" else afviste_ved_fejl.get(koersel, [])}
+                "afviste": afviste_pr_koersel.get(koersel, [])}
+
+    def strukturel_stop(koersel: str, u) -> tuple[str, str] | None:
+        if not stop_ved_afvisning:
+            return None
+        return stopgrund(rec, list(u.claims), afviste_pr_koersel.get(koersel, []), rolle_map)
 
     for koersel in ("terra-1", "terra-2"):
-        u = koer(koersel)
-        if stop_reason(u.error_kind):
-            return resultat(None, koersel, stop_reason(u.error_kind))
+        for nummer in range(1, TERRA_MAKS_FORSOEG + 1):
+            u = koer(koersel)
+            grund = strukturel_stop(koersel, u)
+            if grund:
+                return resultat(None, koersel, f"STOP_{grund[0]}", grund[1])
+            if stop_reason(u.error_kind):
+                return resultat(None, koersel, stop_reason(u.error_kind))
+            if u.status in ("green", "delvis"):
+                break
+            if u.error_kind in TERRA_GENKOER_ERROR_KINDS and nummer < TERRA_MAKS_FORSOEG:
+                continue
+            return resultat(None, koersel, f"STOP_TERRA_{(u.error_kind or 'UNKNOWN').upper()}")
     valg = vaelg(indhold(udfald["terra-1"]), indhold(udfald["terra-2"]))
     if valg == "foerste":
         return resultat("foerste", "terra-1")
     u = koer("sol")
-    return resultat("sol", "sol", stop_reason(u.error_kind))
+    grund = strukturel_stop("sol", u)
+    if grund:
+        return resultat("sol", "sol", f"STOP_{grund[0]}", grund[1])
+    if stop_reason(u.error_kind):
+        return resultat("sol", "sol", stop_reason(u.error_kind))
+    if u.status not in ("green", "delvis"):
+        return resultat("sol", "sol", f"STOP_SOL_{(u.error_kind or 'UNKNOWN').upper()}")
+    return resultat("sol", "sol")
 
 
 def runner_output_post(rec: Mapping[str, Any], ident: Mapping[str, Any], valgt: dict) -> dict:
@@ -430,7 +463,8 @@ def main() -> int:
             else:
                 try:
                     valgt = koer_valgregel(rec, ledger=ledger, ident=ident, cache_dir=args.cache_dir,
-                                           kald=kald, binding=binding, rolle_map=rolle_map)
+                                           kald=kald, binding=binding, rolle_map=rolle_map,
+                                           stop_ved_afvisning=stop_ved_afvisning)
                 except KaldStop as exc:
                     print(f"{exc.kode} før et kald for {key} — stopper. Intet mere sendes.")
                     stoppet = exc.kode
@@ -469,7 +503,12 @@ def main() -> int:
                   f"{usage.get('output_tokens', 0)} ud / "
                   f"{usage.get('reasoning_output_tokens', 0)} reasoning")
 
-        if stop_reason(udfald.error_kind):
+        if valgt is not None and valgt["stop"]:
+            stoppet = valgt["stop"]
+            predikat = (f" predicate={valgt['stop_predicate']}"
+                        if valgt["stop_predicate"] is not None else "")
+            print(f"{stoppet} ved {key}{predikat} — bundtet stopper. Intet mere sendes.")
+        elif stop_reason(udfald.error_kind):
             stoppet = stop_reason(udfald.error_kind)
             print(f"{stoppet} ved {key} — bundtet stopper. Intet mere sendes.")
         elif valgt is not None:

@@ -431,6 +431,8 @@ def test_slaegt_tekst_profilen_mapper_lineage_til_other():
     assert persona_rolle("person.name", s) == "principal"
     assert persona_rolle("event.marriage", s) == "principal"
     assert persona_rolle("lineage.adelsnavn", p) == "principal"
+    for predicate in ("mention.place", "relation.marriage", "reference.cross_reference"):
+        assert persona_rolle(predicate, s) is None
 
 
 def _byg_valg(tmp_path, monkeypatch, records, svar, *, profil=PROFIL_R2, bundet=None):
@@ -499,16 +501,22 @@ def test_valgregel_byggeren_bruger_sol_ved_uenighed(tmp_path, monkeypatch):
     out = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     [op] = out["operations"]
     assert sorted(c["predicate"] for c in op["claims"]) == ["person.birth", "person.title"]
-    # Writeren tillader én model_version pr. runner-manifest (EXTRACTION_RUN_DRIFT); solmodellen står
-    # i afgørelsespakkens runner_output, ikke i payloaden.
-    assert op["model_version"] == m["model"]
+    sol = m["valgregel"]["modeller"]["sol"]
+    assert op["model_version"] == sol
+    assert op["runner_manifest_sha256"] != m["manifest_sha256"]
+    sol_run = out["provenance"]["model_runs"][sol]
+    assert sol_run["manifest_sha256"] == op["runner_manifest_sha256"]
+    assert sol_run["manifest"]["parent_runner_manifest_sha256"] == m["manifest_sha256"]
+    assert sol_run["manifest"]["model_version"] == sol
     assert out["provenance"]["valg"] == {"A": "sol"}
 
 
 def test_valgregel_byggeren_kraever_sol_svaret_ved_uenighed(tmp_path, monkeypatch, capsys):
-    svar = {"A": {"terra-1": [_vc("person.birth", "f. 3. maj 1390")]}}       # kørsel 2 fejlede
+    # Sol-cachen må ikke forvandle en manglende Terra-2-kørsel til uenighed.
+    svar = {"A": {"terra-1": [_vc("person.birth", "f. 3. maj 1390")],
+                  "sol": [_vc("person.title", "væbner")]}}
     rc, _ = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", TEKST_R2)}, svar)
-    assert rc == 1 and "CACHE_MISS A" in capsys.readouterr().out
+    assert rc == 1 and "CACHE_MISS A terra-2" in capsys.readouterr().out
     assert not (tmp_path / "out.json").exists()
 
 
@@ -544,6 +552,18 @@ def test_slaegt_tekst_adelsnavn_bliver_other(tmp_path, monkeypatch):
     assert rc == 0
     [op] = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["operations"]
     assert [(c["predicate"], c["persona_role"]) for c in op["claims"]] == [("lineage.adelsnavn", "other")]
+
+
+def test_slaegt_tekst_relation_stopper_i_byggeren(tmp_path, monkeypatch, capsys):
+    key = "slaegt-tekst:testslaegt-a"
+    tekst = "Gift med Testdatter."
+    relation = _vc("relation.marriage", {"raw": "Testdatter", "normalized": None}, persona=None)
+    svar = {key: {"terra-1": [relation], "terra-2": [relation]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {key: _rec(key, None, tekst)}, svar,
+                      profil=PROFIL_R2_SLAEGT)
+    assert rc == 1
+    assert f"PROPOSAL_ROLE_UNKNOWN record={key}" in capsys.readouterr().out
+    assert not (tmp_path / "out.json").exists()
 
 
 def test_ukendt_praedikat_stopper_i_byggeren(tmp_path, monkeypatch, capsys):

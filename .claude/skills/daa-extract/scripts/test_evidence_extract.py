@@ -386,6 +386,9 @@ def test_predicates_come_from_generated_file():
     assert evidence_extract.predicate_kind("relation.marriage") == "relation"
     assert evidence_extract.predicate_kind("mention.place") == "mention"
     assert evidence_extract.predicate_kind("person.title") == "property"
+    assert evidence_extract.PREDICATES["person.birth_name"] == {
+        "category": None, "interpretation_kind": "property", "predicate": "person.birth_name",
+        "promotable": False, "value_kind": "name"}
 
 
 @pytest.mark.parametrize("predicate,value,ok", [

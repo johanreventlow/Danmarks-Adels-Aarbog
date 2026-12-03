@@ -94,8 +94,8 @@
       "med én ændring: lineage. er other (persona NULL), så slægtsudsagn som lineage.adelsnavn",
       "kan skrives. De øvrige principal-præfikser står bevidst: et principal-claim på en post",
       "uden persona skal stoppe kørslen med posten nævnt (afvisningsregel nedenfor), ikke",
-      "forsvinde som en ukendt rolle. mention./relation./reference. er other som i personposten;",
-      "prompten beder kun om lineage.* på en post uden persona."
+      "forsvinde som en ukendt rolle. Alle andre præfikser end lineage. afvises: profilen",
+      "håndhæver dermed promptens lukkede sæt for slægtstekster."
     ],
     "principal": [
       "person.",
@@ -105,10 +105,7 @@
       "image."
     ],
     "other": [
-      "lineage.",
-      "mention.",
-      "relation.",
-      "reference."
+      "lineage."
     ]
   },
   "afvisningsregel": {

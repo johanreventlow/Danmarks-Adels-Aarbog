@@ -94,6 +94,23 @@ def build_manifest(udvalg: dict, *, dagsvaerk: str, restore_identity: str,
                    ledger_sha256: str, profil: dict, claims_schema_sha256: str,
                    code_sha256: str | None = None, codex_cli_version: str | None = None,
                    source_id: int | None = None, valgregel: dict | None = None) -> dict:
+    antal_records = len(udvalg["records"])
+    budget = {
+        "enhed": "input-tokens",
+        "overhead_pr_kald": OVERHEAD,
+        "antal_kald": antal_records,
+        "forventet_overhead_i_alt": OVERHEAD * antal_records,
+        "note": "Nyttelasten kommer oveni og afhænger af postlængden. "
+                "Ingen kroneomregning (afvigelse D).",
+    }
+    if valgregel is not None:
+        minimum = antal_records * valgregel["kald_pr_post"]["min"]
+        maksimum = antal_records * valgregel["kald_pr_post"]["maks"]
+        budget["antal_kald"] = {"min": minimum, "maks": maksimum}
+        budget["forventet_overhead_i_alt"] = {
+            "min": OVERHEAD * minimum,
+            "maks": OVERHEAD * maksimum,
+        }
     manifest = {
         "schema_version": "evidence-run-manifest-1.0",
         "status": "pending",
@@ -110,14 +127,7 @@ def build_manifest(udvalg: dict, *, dagsvaerk: str, restore_identity: str,
         "model": profil["model_id"],
         "claims_schema_sha256": claims_schema_sha256,
         "runner_contract_version": evidence_runner.RUNNER_CONTRACT_VERSION,
-        "budget": {
-            "enhed": "input-tokens",
-            "overhead_pr_kald": OVERHEAD,
-            "antal_kald": len(udvalg["records"]),
-            "forventet_overhead_i_alt": OVERHEAD * len(udvalg["records"]),
-            "note": "Nyttelasten kommer oveni og afhænger af postlængden. "
-                    "Ingen kroneomregning (afvigelse D).",
-        },
+        "budget": budget,
     }
     if "bundter" in udvalg:
         manifest["bundter"] = udvalg["bundter"]
@@ -237,10 +247,14 @@ def main() -> int:
     print(f"  prompt_sha256:   {manifest['prompt_sha256'][:32]}…")
     print(f"  model:           {manifest['model']}  profil {manifest['profile_version']}")
     print(f"  codex-cli:       {manifest.get('codex_cli_version', '-')}")
-    print(f"  budget:          ~{manifest['budget']['forventet_overhead_i_alt']:,} input-tokens overhead")
+    overhead = manifest["budget"]["forventet_overhead_i_alt"]
+    if isinstance(overhead, dict):
+        print(f"  budget:          ~{overhead['min']:,}-{overhead['maks']:,} input-tokens overhead")
+    else:
+        print(f"  budget:          ~{overhead:,} input-tokens overhead")
     if valgregel:
         print(f"  valgregel:       {valgregel['regel']} ({valgregel['kald_pr_post']['min']}-"
-              f"{valgregel['kald_pr_post']['maks']} kald pr. post; budgettet gælder ét)")
+              f"{valgregel['kald_pr_post']['maks']} kald pr. post)")
     return 0
 
 if __name__ == "__main__":
