@@ -529,6 +529,37 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 84. Oversigtsreglen følger kun de nåede samme_som-kanter (#422) — blok `oversigt-sti-422` — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
+udtrækker blokken fra commit `61719a09` (PR #619), kræver blok-sha
+`23e51bba85a966896c376b3e87dcf46c52dd07018103b79b86b31279a9b0780a` før enhver forbindelse; tre tilstande (`tjek`,
+`proeve`, `udfoer --jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). PR #619 blev merget før DDL'en
+(kun en funktionskrop, ingen klientændring, så læserne var ikke ramt).
+
+- **Hvad:** ny krop for `private.overview_mention_narratives(bigint[])` (oversigtsomtaler, 6d-2a; kaldt af
+  `public_person_bio_source_versions_v2`, v1 og `red_overview_mentions`). Det rekursive trin beregner
+  `person_offentlig` i SELECT-listen (`ok`) for de nåede kanter og følger kun `ok`-rækker; som `WHERE` skubbede
+  planneren kaldet ned på alle 1.634 samme_som-kanter pr. rekursionstrin. Samme signatur, `STABLE SECURITY DEFINER`,
+  `search_path=pg_catalog`, ACL `{postgres=X/postgres}` (REVOKE gentaget). Ingen data, grants eller RLS.
+- **Diagnose (skrivebeskyttet, 3/12):** bio_v2 for én person ~215 ms i databasen, heraf ~150 ms i oversigtsreglen
+  (2 × 71 ms `person_offentlig` over hele kantmængden, 56.674 bufferopslag).
+- **Bevis før DDL (skrivebeskyttet, ny krop som forespørgsel mod den gamle funktion):** alle personer 14 rækker, md5
+  `3c9d27ab967c8b79d5899836cfb50b69` begge; bidder à 100 14 rækker, md5 `ea3063451bbf85a09294cbd063819e27` begge.
+  Én person (generisk plan) ~170–245 → ~16–24 ms inkl. netværk; 1.243 bufferopslag.
+- **Generalprøve:** `tests/sql/test-oversigt-sti-422-upgrade.sh <db> 0b937376` (`OVERSIGT_STI_422_UPGRADE_OK`; mutant uden
+  stiens filter rød på den nye case »staget mellemled« i `test-overview-mention.sql`); fuld db-verify på frisk base;
+  CI grøn. Kort spor 3's upgrade-test er pensioneret (`tests/ikke-i-ci.txt`), og dens fortryd-runbook prøves ikke
+  længere i CI.
+- **Prøve i prod:** krop, search_path, definer, stable og ACL som forventet i transaktionen; samme svar for alle
+  personer og i bidder; efter `ROLLBACK` uændret.
+- **DDL:** `psql -1`; efterkontrol: md5(prosrc) `a5f071fe…` → `e16a1446…`, øvrige egenskaber og ACL uændrede, samme
+  svar (begge hashes). Security-advisors 275 → 275 (samme fund).
+- **Fortryd:** den gamle krop er `CREATE OR REPLACE FUNCTION private.overview_mention_narratives` fra `0b937376`'s
+  `db-migrations.sql` (blokken trin 6d-2a), kørt med `-1` og efterfulgt af samme REVOKE.
+- **Målt som gæst over REST efter deploy:** bio_v2 for 1 person ~400 → ~90 ms; 10 personer ~500 → ~150–250 ms;
+  100 personer ~700 → ~400–600 ms. Forside-filen bygget (MISS) 7,4 s mod 14,2 s efter #618.
+
 ## 83. Seks 1939-døtre koblet til forældrefamilien + »Hoick« → »Holck« (#536) — dataceremoni — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** fra projektejerens shell (`!`) med `tools/536-barn-koblinger/536.zsh` (præcis ét flag; pinner kørslens
