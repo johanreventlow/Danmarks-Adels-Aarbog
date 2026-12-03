@@ -163,7 +163,9 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "clause_revisions"))) ||
         identical(sort(count_names), sort(c(base_counts, "source_text_revision"))) ||
         identical(sort(count_names), sort(c(base_counts, "structure_create"))) ||
-        identical(sort(count_names), sort(c(base_counts, "record_persona_create")))) ||
+        identical(sort(count_names), sort(c(base_counts, "record_persona_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "header_evidence"))) ||
+        identical(sort(count_names), sort(c(base_counts, "record_placement")))) ||
       any(!vapply(manifest$expected_counts, function(value) is.integer(value) && length(value) == 1L &&
         !is.na(value) && value >= 0L, logical(1))) || !is.list(manifest$operations))
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
@@ -172,7 +174,8 @@ validate_reimport_manifest <- function(manifest) {
       nzchar(operation$element_id) &&
       operation$dependency_class %in% c("source_evidence", "person_create", "legacy_migration",
                                         "clause_evidence", "interpretation_proposal", "clause_revision",
-                                        "source_text_revision", "structure_create", "record_persona_create"),
+                                        "source_text_revision", "structure_create", "record_persona_create",
+                                        "header_evidence", "record_placement"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
   counts <- c(
@@ -240,6 +243,16 @@ validate_reimport_manifest <- function(manifest) {
       identical(operation$dependency_class, "record_persona_create"), logical(1)))
   } else if (has_record_persona_create_ops) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
+  }
+  # 7b L1a Task 7: header_evidence og record_placement (S4; tællingerne hedder som basens, ental).
+  for (s4_klasse in c("header_evidence", "record_placement")) {
+    s4_antal <- sum(vapply(manifest$operations, function(operation)
+      identical(operation$dependency_class, s4_klasse), logical(1)))
+    if (s4_klasse %in% count_names) {
+      counts[[s4_klasse]] <- s4_antal
+    } else if (s4_antal > 0L) {
+      stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
+    }
   }
   if (!all(vapply(names(counts), function(name)
     identical(manifest$expected_counts[[name]], counts[[name]]), logical(1))))
@@ -338,7 +351,7 @@ reimport_writer_expected_counts <- function(manifest) {
   manifest$expected_counts[intersect(
     c("person_creates", "source_evidence", "legacy_migrations", "clause_evidence",
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
-      "record_persona_create"),
+      "record_persona_create", "header_evidence", "record_placement"),
     names(manifest$expected_counts))]
 }
 
@@ -486,6 +499,18 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !receipt$status %in% c("oprettet", "genbrugt"))
           stop_reimport("REIMPORT_WRITER_RECORD_PERSONA_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "header_evidence")) {
+        # 7b L1a Task 7 (S4): én strukturel overskrift; kvitteringen siger oprettet eller genbrugt.
+        receipt <- call("header_evidence", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_HEADER_EVIDENCE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "record_placement")) {
+        # 7b L1a Task 7 (S4): importens record placeret i stamtavlen; kvitteringen siger oprettet eller genbrugt.
+        receipt <- call("record_placement", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_RECORD_PLACEMENT_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "person_create")) {
         person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
       } else {
@@ -629,6 +654,16 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       record_persona_create = {
         result <- query("SELECT public.red_apply_reimport_record_persona_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      header_evidence = {
+        result <- query("SELECT public.red_apply_reimport_header_evidence($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      record_placement = {
+        result <- query("SELECT public.red_apply_reimport_record_placement($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
         jsonlite::fromJSON(result, simplifyVector = FALSE)
       },
