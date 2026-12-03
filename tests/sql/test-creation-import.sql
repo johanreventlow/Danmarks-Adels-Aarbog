@@ -1113,7 +1113,7 @@ DO $t$
 DECLARE v_for text:=current_setting('extra_float_digits'); v_pl bigint; v_sha0 text; v_sha1 text; v_raa0 text; v_raa1 text;
 BEGIN
   PERFORM pg_temp.nulstil();
-  INSERT INTO public.place(navn,type,lat,lon) VALUES('testsogn-f','sogn',0.1::float8+0.2::float8,12.345678901234567::float8)
+  INSERT INTO public.place(navn,type,lat,lon,koord_kilde,koord_sikkerhed) VALUES('testsogn-f','sogn',0.1::float8+0.2::float8,12.345678901234567::float8,'ukendt','sikker')
     RETURNING id INTO v_pl;
   PERFORM set_config('extra_float_digits','0',true);
   v_sha0:=private.creation_import_after_sha('place',jsonb_build_object('id',v_pl));
