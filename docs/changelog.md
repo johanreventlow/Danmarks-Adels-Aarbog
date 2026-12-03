@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Claus (935) får sin egen tekst fra DAA 1939 (#587, runde 2)
+
+Claus' post på s. 499 var ikke knyttet til ham, så han havde ingen 1939-tekst. Med `record_persona`, samme ceremoni
+som Henrik og Iven fik i november, er posten nu bundet til ham, han står i stamtavlen under slægtled III, og teksten
+ligger som kladde i Redaktion (§81). Læserne ser teksten, når projektejeren har rettet OCR-fejlene, tilføjet bogens
+sidste linje (som manglede i kilden) og publiceret.
+
 ## 2026-12-03 — Navnet står kun én gang i 1939-visningen hos fem personer (#541, rest)
 
 En måling med personsidens egen kode fandt 8 af 772 sammenlagte personer, hvis navn stod to gange i samme udgave
