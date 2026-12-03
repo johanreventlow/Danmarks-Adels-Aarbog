@@ -529,6 +529,39 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 81. Claus (935) får sin egen 1939-tekst med record_persona (#587 runde 2) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/587r2-2026-12-03/587r2.zsh` (præcis ét flag: `--manifest`,
+`--backup`, `--proeve`, `--jeg-mener-det`). Ceremonien er §32's `record_persona_ceremoni.sql`, uændret (sha256
+`c4cb4fdf…a947`), med én post; manifestet bygges af `docs/runbooks/2026-12-03-587-runde2-manifest.sql` (læsende, som
+ejer; sha256 `a3db1833…a82ee`). Beslutning `docs/decisions.md` 2026-12-02 (#587, punktet »Runde 2«). Ingen DDL.
+
+- **Grundlag:** Claus' post på DAA 1939 s. 499 (`record-c0e8f5ad…`) havde ingen tekstbinding og ingen placering; 935
+  havde ingen 1939-tekst (fragment 604 er ubundet og usynligt og røres ikke). Situationen var Henriks og Ivens før §32.
+- **Kortark:** ét kort, lokal HTML uden forvalg (sha256 `ee85d61d…73b4`, bundet i wrapperen): identitet 935 (2018-20:
+  Nicolaus 13 med bogens fire sønner) og placering som Henrik 934 (entry 57, »Den holstenske Linje.« + »III.«,
+  generation 3, intet kuld). Projektejeren svarede J/J; manifest sha256 `9f2b275e…a4af`, svar `19fc6541…ca21`.
+- **Tab, kendt før kortet:** kildens post slutter »… og var da Vidner Hr. Henrik«; bogens »Reventlow og Otto Reventlow. —
+  Sønner: IV C.« ligger i ingen post. Projektejeren tilføjer halen i kladden sammen med OCR-rettelserne.
+- **Backup:** `~/.private/587r2-2026-12-03/daa-prod-20261203072739Z-foer-587r2.dump` (21,7 MB, sha256 `01f7de48…`),
+  taget efter §80 og lige før kørslen; intet andet ændringssæt ligger imellem.
+- **Prøve** (ceremonien med `ROLLBACK` i stedet for `COMMIT`): `T_RP_OK personas=1 identiteter=1 placements=1
+  medlemskab=1 kladder=1`, inkl. ceremoniens egen POST (FAKTA, BIO, synlige tekster og de andre kilders koordinater
+  uændrede, også som anon) og medlemskabsvagten (kun 935 eligible). Bagefter 0 personas og 0 placements på posten.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7746–7748** (kvittering 7748). Efterkontrol (MCP, læs): persona
+  `8cbfb7fd…`, identitet `accepted` → 935, medlemskab 1, kladde narrativ **1199** (`draft`). Udskrift i
+  `~/.private/587r2-2026-12-03/`.
+- **Fortryd:** kun ved restore af backuppen (evidensrækkerne er append-only), og kun indtil projektejeren publicerer
+  kladden eller andet skrives i prod. Derefter rettes i Redaktion.
+- **Publiceret 3/12 af projektejeren:** kladden rettet mod bogen (OCR-fejlene og den manglende hale; 7749, 7752).
+  935 var `staged` siden importen (ingen `change_event` på personen; holdt skjult 17/11 »til de forkerte tekster er
+  væk«, decisions), så editoren tilbød ikke »Publicér« (`publication_allowed` kræver ikke-staged). Projektejeren
+  publicerede personen fra Sammenlign udgaver → Bekræftede (`red_publicer_personer`, 7753) og derefter teksten (7754).
+  Fragment 604 forbliver ubundet og afvist af biografigaten. Emeke 933, Ditlev 967 og Bertram 1014 er stadig staged.
+- **Læserbevis (anon, 3/12):** `public_person_bio_source_versions_v2([13,935])` giver 2018-20's I-11 og 1939-teksten
+  »Hr. Claus, var 1320 Foged hos Grev Johan III …« med »DAA 1939, s. 10«; koordinaterne for 935 (1939, nr. 12, s. 10,
+  `legacy_external_id`) følger samme mønster som 929, 932 og 934.
+
 ## 80. OCR-læsefejlen »Dillev« rettet til »Ditlev« i tre 1939-navne (#541 rest) — dataceremoni — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** fra projektejerens shell (`!`) med `tools/ocr-541/ocr541.zsh` (præcis ét flag; pinner kørslens sha256

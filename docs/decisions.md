@@ -48,6 +48,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (oversigtsreglen, målt som anon 2/12), og 1802 er via `samme_som` et alias for 172 ligesom 986 (link, ikke merge);
   begge bliver. »Billow« (1822, Calamari: »Bülow«) rettes i kvalitetsarket. Kørsel:
   `docs/runbooks/2026-12-02-587-runde1.sql` (+ `-fortryd-test.sql`).
+- **Runde 2 (2026-12-03, projektejeren: »ja«): Claus 935 får sin egen 1939-tekst med `record_persona`** (§32's
+  ceremoni, `record_persona_ceremoni.sql` uændret; 7b-forundersøgelsen K10: »genbruges hvis behov«). Samme afbrydelse;
+  slut = kladden publiceret. Ingen ny DDL og ingen ny overflade: ét kort (identitet 935 + placering som Henrik 934 under
+  »III.«), afgjort af projektejeren på et lokalt kortark, hvis sha bindes i wrapperen. Kildens post er afkortet (slutter
+  »… Vidner Hr. Henrik«; bogens »Reventlow og Otto Reventlow. — Sønner: IV C.« ligger i ingen post); projektejeren
+  tilføjer halen i kladden sammen med OCR-rettelserne, som for Henrik og Iven. Fortrydelse = restore af backuppen
+  (evidensrækkerne er append-only). Fragment 604 (ubundet, usynligt) røres ikke. Manifest:
+  `docs/runbooks/2026-12-03-587-runde2-manifest.sql`.
 
 ## BESLUTTET: ejerforholdenes periode er en afledt projektion af periode_raw i fem egne kolonner, relation.ejerperiode_* (kort spor 3, 2026-12-02)
 
