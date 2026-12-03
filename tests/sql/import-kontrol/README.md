@@ -551,7 +551,8 @@ står.
   mellem kopi og prod, og heltals-id'er kan ikke kendes (de er ikke fjernet).
 - **B2/B3 er prøvet med opdigtede hændelser i writernes form**, ikke med rigtige kørsler af interpretation_proposal,
   relation_persona og relation_person_create gennem importen (PR 2/3's e2e skal bekræfte det).
-- **`maengde` taber rækkefølgen** i `clause_dispositions`, `parties_dropped` og `binding_loss` (den er uuid-afledt).
+- **`maengde` taber rækkefølgen** i `clause_dispositions` (og PR 2's `parter`/`reference_maengde` i `parties_dropped`
+  og `personas_on_old_set`): den er uuid-afledt.
 - **`source_person_create_element_id`** og andre nøgler, der ender på `_id`, fjernes af payload-projektionen, også når
   værdien er en id-fri elementnøgle; `element_id` i en dispositions evidence i en kvittering fjernes af samme grund
   (i kolonnen `clause_disposition.evidence` beholdes den).
@@ -559,13 +560,49 @@ står.
   ovenfor).
 - **Menneskelige klausuldispositioner** har andre evidence-nøgler end maskinens; de giver
   `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, hvis en import skriver dem (importen skriver kun maskinelle).
-- **`source_text_revision` kan ikke få en TOTAL endnu** (Codex' runde 2 på fix-bølgen; rettes i L1a PR 3, før writeren
-  går gennem en import): `clause_disposition.evidence` mangler `text_id` i den lukkede liste (fail-closed
-  `INDHOLDSHASH_JSON_NOEGLE_UKENDT`), og `source_observation_text.evidence` (`batch_id`, `manifest_sha256`,
-  `before_text_id`) hashes råt, så kopi og prod får forskellig TOTAL (falsk rød).
-- **Revisionskvitteringens `parties_dropped` og `personas_on_old_set` mister tilhørsforholdet** (falsk grøn): uuid'erne
-  filtreres ud, før der sorteres som mængde, så samme revision på forskellige personas eller parter giver samme TOTAL.
-  Writeren skriver ikke parterne om; kvitteringen er det eneste sted, tabet ses. Rettes sammen med punktet ovenfor.
+- **Den generelle regel »en rå uuid i jsonb er et fund« gælder kun de lukkede projektioner** (PR 2, se nedenfor):
+  `json_kolonne_regler()`-kolonnerne, partsprojektionen og payload-referencerne. I resten af payload-projektionen
+  fjernes uuid-strenge og uuid-elementer stadig tavst: håndhævet generelt blev `payload_kvitteringer` rød på
+  `write_interpretation_proposal`'s kvittering (`claims[].interpretation_key`), og `write_relation_persona`'s
+  `party_keys` ([uuid, rolle, version]) har samme form. Begge er L1a-writere (PR 3), der endnu ikke går gennem
+  importen; de skal have specialprojektioner (fortolkningsfamiliens nøgle), før reglen kan gøres generel. Andre
+  jsonb-kolonner end de lukkede og de undtagne hashes, som de er.
+- **En promotion i en revisions binding_loss** giver `INDHOLDSHASH_NOEGLEREGEL_MANGLER` (regel `promotioner`): en
+  `source_text_revision`, der ugyldiggør bindinger, får ingen TOTAL, før promotioner har en stabil nøgle.
+
+### source_text_revision gennem importen (L1a PR 2, N1/N2; Codex' runde 2 på fix-bølgen, Ruling 13)
+
+`import-kontrol/test-tekstrevision.sql` kører den **rigtige** writer under en import: fixturen (en post med to
+klausuler, et ægteskabsforslag med to parter og ægtefællens mention på klausul 2; ingen binding) og
+`red_begin_import_batch` → `red_apply_reimport_source_text_revision` → `red_finalize_import_batch` i en READ
+COMMITTED-transaktion. Writeren skriver tekstversionen, forælder de afhængige fortolkninger, skriver et nyt klausulsæt
+og `erstattet` på det gamle og en hændelse med kvittering.
+
+**N1 — lukkede projektioner af evidenskolonnerne** (`import_kontrol.json_kolonne_regler()`, nu med kolonnen `maal`):
+
+| Kolonne | Regler |
+|---|---|
+| `private.clause_disposition.evidence` | som B1, plus `text_id` → `reference` (den nye tekstversions stabile nøgle) |
+| `private.source_observation_text.evidence` | `batch_id`, `actor_name` fjern; `manifest_sha256` manifest; `before_text_id` reference; `element_id`, `profile_id`, `profile_sha256`, `projection_rule`, `segmenter_version`, `before_/after_text_sha256` behold |
+| `private.interpretation.decision_evidence` (`supersede_for_text_revision`) | `batch_id` fjern; `manifest_sha256` manifest; `text_id_before`/`text_id_after` reference; `element_id`, `text_version_after`, `before_/after_text_sha256`, `basis` behold |
+
+`reference` omsætter en uuid til den refererede rækkes stabile nøgle (`import_kontrol.json_reference`;
+`source_observation_text` har nøglen (helpost, rendition, version)). **Generel regel for de lukkede projektioner:** en
+nøgle uden regel er `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, og en rå uuid under `behold` (også inde i en streng) er
+`INDHOLDSHASH_JSON_UUID_RAA`; en reference, der ikke kan omsættes, er `INDHOLDSHASH_JSON_UUID_RAA` eller
+`INDHOLDSHASH_REFERENCE_MANGLER`. Test: `tekstrevision_samme_total` (to friske baser, sekvenserne rykket i den ene:
+samme TOTAL; før `INDHOLDSHASH_JSON_NOEGLE_UKENDT` for `text_id`).
+
+**N2 — kvitteringens tilhørsforhold** (`import_kontrol.payload_referencer()`, anvendt FØR `_id`- og uuid-mønstrene):
+`parent_observation_id`, `run_id`, `text_id`, `before_text_id` → stabile nøgler (`reference`); `personas_on_old_set`
+→ sorteret mængde af personaernes stabile nøgler; `superseded_keys`/`expected_superseded_keys` → sorteret mængde af
+fortolkningsfamiliernes stabile nøgler (`import_kontrol.fortolkning_noegle`: familiens version 1);
+`parties_dropped` → lukket partsprojektion (`import_kontrol.part_idfri`: fortolkning, persona, rolle, version,
+ægteskabsnummer, offset, oprindelse; `origin_ref` og `created_at` fjernet), sorteret EFTER omsætningen;
+`binding_loss`/`expected_binding_loss` → `[]`, eller `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, hvis listen ikke er tom.
+Test: `tekstrevision_tilhoer_opdages` (parterne peger på hinandens persona, eller ægtefællens mention tilhører en anden
+persona: hver sin TOTAL, kun revisionens AUDITPAYLOAD-linje afviger; før: samme TOTAL). `payload_kvitteringer` bruger
+nu rigtige rækker for de omsatte referencer.
 
 ### structure_create med den rigtige writer (L1a PR 2, Task 5; udførelsens Ruling 14 og 16)
 
