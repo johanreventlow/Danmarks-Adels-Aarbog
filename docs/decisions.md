@@ -2,6 +2,26 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: slægtskabsord — korte ord så langt de er almindelige, derefter en beskrivelse gennem den fælles ane (#444, 2026-12-03)
+
+> Projektejeren 3/12: søskende til en fjern ane stod som »grandtante«, og »1. grads fætter · 6 gange forskudt« var
+> svært at forstå. Svar på de fire spørgsmål: 1) efter tiptipoldefar kommer 3×tipoldefar, 4×tipoldefar …;
+> grandonkel er fint; 2) halvfætter; 3) beskrivelse gennem fælles ane; 4) »forskudt« udgår.
+
+- **Direkte linje:** far, bedstefar, oldefar, tipoldefar, tiptipoldefar, derefter 3×tipoldefar, 4×tipoldefar …
+  (og tilsvarende barnebarn … tiptipoldebarn, 3×tipoldebarn). Gælder både »Er vi i familie?« og personsiden.
+- **Søskende til en ane / søskendes efterkommere:** onkel/tante og grandonkel/grandtante (nevø/niece,
+  grandnevø/grandniece). Længere ude: »søster til din 4×tipoldefar«, »oldebarn af din bror«.
+- **Fætre:** fætter/kusine; næstsøskendebørn hedder halvfætter/halvkusine. Længere ude og ved forskydning beskrives
+  slægtskabet gennem den fælles anes to børn: »din bedstefar og hendes oldemor var bror og søster«. »N. grads« og
+  »forskudt« bruges ikke.
+- **Halv:** kun på søskende (halvbror, halvsøster, også i beskrivelserne). På onkel/fætter-ord står »· gennem
+  halvsøskende«, fordi »halvfætter« på dansk betyder næstsøskendebarn.
+- **Ét sted:** reglerne bor i `packages/core/src/relationship.ts` (`relationshipLabel` til parret,
+  `slaegtskabTilMig` til personsiden), så web og mobil siger det samme. I parret er A »den første« og B »den anden«,
+  som i »Er vi i familie?«. Sammenlægning af veje i samme afstand grupperer beskrivelser på afstanden, ikke ordlyden
+  (anernes køn indgår i ordlyden), og skriver »Dobbelt slægtskab: …« foran.
+
 ## BESLUTTET: 1939-døtre uden barn-kobling får en kildebundet forældre-påstand (#536, 2026-12-03)
 
 > Projektejeren 3/12: »kun 6 sikre«, Hedevig Maria med, Holck i samme kørsel; flytningerne i #609. Kontrolleret
