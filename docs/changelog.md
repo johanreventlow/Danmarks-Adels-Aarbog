@@ -10,7 +10,7 @@ En række små rettelser fra gæstegennemgangen (#444) og de samlede tjeklister,
   familie?« står i ord (»far til …«, »datter af …«), og »fem slægtled« forklares (»to op … tre ned«). Korte ord så
   langt de er almindelige (tiptipoldefar, derefter »3×tipoldefar«; grandonkel; halvfætter for næstsøskendebarn),
   derefter en beskrivelse gennem den fælles ane (»søster til din 4×tipoldefar«); »forskudt« og »1. grads« er væk.
-- **Embeder i kronologisk rækkefølge (#621, rettet i #622):** med to udgaveposter stod kammerherre 1774 før
+- **Embeder i kronologisk rækkefølge (#621, rettet i #625):** med to udgaveposter stod kammerherre 1774 før
   kammerjunker 1766. Web og mobil sorterer nu på periodens startår; »s.å. …« og en tom periode arver året fra embedet
   lige før i bogen, så de bliver stående ved det embede, de henviser til.
 - **Forsiden og stamtræet (#592):** samlekortet siger »919 personer i registeret uden eget blad« i stedet for »919
