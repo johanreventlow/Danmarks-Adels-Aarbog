@@ -157,14 +157,30 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
     kørsel sendes ikke. Returnerer {valg, koersel, model, udfald, svar_sha256, stop}."""
     udfald: dict[str, Any] = {}
     svar_sha: dict[str, str | None] = {k: None for k in KOERSLER}
+    afviste_ved_fejl: dict[str, list] = {}
 
     def koer(koersel: str):
         model = binding["modeller"][koersel]
         cache = KoerselsCache(cache_dir, koersel)
         i = dict(ident, model=model)
-        u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=kald(model))
+        run, sidste = kald(model), {}
+
+        def opfang(argv, **kw):
+            # Svaret gemmes kun i hukommelsen: er ALLE claims afvist, er udfaldet failed uden `rejected`,
+            # og svaret caches ikke. Stopreglen skal stadig kunne se, hvorfor det blev afvist.
+            events, besked = run(argv, **kw)
+            sidste["besked"] = besked
+            return events, besked
+
+        u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=opfang)
         hit = cache.get(i)
         svar_sha[koersel] = sha256_text(hit["raw"]) if hit is not None else None
+        if u.status == "failed" and u.error_kind == "validation_failed" and "besked" in sidste:
+            try:
+                _, afviste_ved_fejl[koersel] = evidence_runner.partition_record_claims(
+                    json.loads(sidste["besked"])["claims"], rec)
+            except (ValueError, KeyError, TypeError):
+                afviste_ved_fejl[koersel] = []
         udfald[koersel] = u
         return u
 
@@ -172,9 +188,11 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
         return med_roller(u.claims, rolle_map) if u.status in ("green", "delvis") else None
 
     def resultat(valg, koersel, stop=None):
+        u = udfald[koersel]
         return {"valg": valg, "koersel": koersel, "model": binding["modeller"][koersel],
-                "udfald": udfald[koersel], "alle_udfald": dict(udfald),
-                "svar_sha256": dict(svar_sha), "stop": stop}
+                "udfald": u, "alle_udfald": dict(udfald), "svar_sha256": dict(svar_sha), "stop": stop,
+                # Det valgte svars afviste claims, også når ALLE blev afvist (stopreglen læser dem).
+                "afviste": list(u.rejected) if u.status != "failed" else afviste_ved_fejl.get(koersel, [])}
 
     for koersel in ("terra-1", "terra-2"):
         u = koer(koersel)
@@ -454,14 +472,15 @@ def main() -> int:
         if stop_reason(udfald.error_kind):
             stoppet = stop_reason(udfald.error_kind)
             print(f"{stoppet} ved {key} — bundtet stopper. Intet mere sendes.")
-        elif valgt is not None and udfald.status in ("green", "delvis"):
-            grund = stopgrund(rec, list(udfald.claims), list(udfald.rejected), rolle_map) \
+        elif valgt is not None:
+            grund = stopgrund(rec, list(udfald.claims), valgt["afviste"], rolle_map) \
                 if stop_ved_afvisning else None
             if grund:
                 # Review focus 5: writeren ville afvise hele posten; driveren stopper med posten nævnt.
+                # Gælder også et valgt svar, hvor alle claims blev afvist (failed/validation_failed).
                 stoppet = f"STOP_{grund[0]}"
                 print(f"{stoppet} ved {key} predicate={grund[1]} — bundtet stopper. Intet mere sendes.")
-            else:
+            elif udfald.status in ("green", "delvis"):
                 runner_output.append(runner_output_post(rec, ident, valgt))
 
         # Bedømmelsesarket er det ENESTE sted, teksten står. 0600, uden for repoet.

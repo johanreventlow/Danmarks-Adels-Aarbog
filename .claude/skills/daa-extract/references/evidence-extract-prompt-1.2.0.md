@@ -30,7 +30,7 @@ Returnér JSON efter det medsendte skema. Intet andet.
 
 `ordinal` er klausulens nummer. Det er dét, du citerer — ikke tegnpositioner.
 
-`persona_id` er postens hovedperson. Er den `null`, handler posten ikke om én person,
+`persona_id` er postens hovedperson. Er den tom (`""`) eller `null`, handler posten ikke om én person,
 men om slægten som helhed (se »Poster uden persona« nedenfor).
 
 ## Regler
@@ -137,7 +137,7 @@ dødsdato står normalt et andet sted i posten og udtrækkes derfra som sædvanl
 
 ## Poster uden persona (slægtstekster)
 
-Er `persona_id` `null`, er posten en tekst om slægten, ikke om én person. Så gælder:
+Er `persona_id` tom (`""`) eller `null`, er posten en tekst om slægten, ikke om én person. Så gælder:
 
 - Udtræk kun slægtsudsagn: `lineage.adelsnavn` for det navn, slægten fører som adelsnavn
   (objekt med det ordrette navn i `raw`), og `lineage.introduction` for indledende
@@ -228,7 +228,7 @@ har sin markør `†`. Og »Se nr. 7« er en henvisning, ikke en ny person.
 
 ## Eksempel 2: en slægtstekst (opdigtet)
 
-Post (`persona_id` = `null`):
+Post (`persona_id` = `""`):
 
 ```
 1. Slægten fører navnet von Prøvesen og skrev sig til Testrup.

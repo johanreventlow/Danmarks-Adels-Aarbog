@@ -237,9 +237,10 @@ def test_ukendt_praedikat_stopper(tmp_path, monkeypatch, capsys):
     _c("event.marriage", {"raw": "Gift 1° m. Mette", "normalized": None}, persona=None),  # event.* er principal
 ])
 def test_slaegt_tekst_principal_afvist(tmp_path, monkeypatch, capsys, claim):
+    # Eksporten giver en post uden persona `persona_id = ""` (export_43b_runner_input.R).
     key = "slaegt-tekst:testslaegt-a"
-    records = {key: _rec(key, persona=None, tekst="Slægten fører navnet von Prøvesen. Gift 1° m. Mette."),
-               "slaegt-tekst:testslaegt-b": _rec("slaegt-tekst:testslaegt-b", persona=None)}
+    records = {key: _rec(key, persona="", tekst="Slægten fører navnet von Prøvesen. Gift 1° m. Mette."),
+               "slaegt-tekst:testslaegt-b": _rec("slaegt-tekst:testslaegt-b", persona="")}
     adelsnavn = _c("lineage.adelsnavn", {"raw": "von Prøvesen", "normalized": None}, persona=None)
     rc, kald = _koer(tmp_path, monkeypatch, [[adelsnavn, claim], [adelsnavn, claim]],
                      records=records, forslagsprofil=SLAEGT_PROFIL)
@@ -249,12 +250,39 @@ def test_slaegt_tekst_principal_afvist(tmp_path, monkeypatch, capsys, claim):
     assert {k for k, _ in kald} == {key}
 
 
+@pytest.mark.parametrize("claim,kode", [
+    (_c("person.name", "Henrik Prøvesen", persona=None), "STOP_PRINCIPAL_UDEN_PERSONA"),
+    (_c("person.opfundet", "noget", persona=None), "STOP_PREDICATE_UNKNOWN"),
+])
+def test_svar_med_kun_afviste_claims_stopper_ogsaa(tmp_path, monkeypatch, capsys, claim, kode):
+    """Er ALLE claims i et svar afvist, er kørslen `failed/validation_failed` uden `rejected` og caches ikke.
+    Det er uenighed, så sol kører; er sol-svaret (det valgte) også sådan, stopper driveren med posten nævnt
+    i stedet for at gå videre til næste post."""
+    key = "slaegt-tekst:testslaegt-a"
+    records = {key: _rec(key, persona=""), "slaegt-tekst:testslaegt-b": _rec("slaegt-tekst:testslaegt-b", persona="")}
+    rc, kald = _koer(tmp_path, monkeypatch, [[claim], [claim], [claim]],
+                     records=records, forslagsprofil=SLAEGT_PROFIL)
+    out = capsys.readouterr().out
+    assert rc == 1 and f"{kode} ved {key}" in out
+    assert kald == [(key, TERRA), (key, TERRA), (key, SOL)]
+
+
+def test_afvist_foerste_svar_men_godt_sol_svar_stopper_ikke(tmp_path, monkeypatch, capsys):
+    """Stopreglen gælder det VALGTE svar: et forkastet terra-svar med et ukendt prædikat stopper ikke,
+    når sol afgør posten med et gyldigt svar."""
+    god = [_c("person.title", "væbner")]
+    rc, kald = _koer(tmp_path, monkeypatch, [[_c("person.opfundet", "noget")], god, god])
+    out = capsys.readouterr().out
+    assert rc == 0 and "valg=sol" in out and "STOP_" not in out
+    assert [m for _, m in kald] == [TERRA, TERRA, SOL]
+
+
 def test_slaegt_tekst_med_kun_slaegtsudsagn_gaar_igennem(tmp_path, monkeypatch, capsys):
     key = "slaegt-tekst:testslaegt-a"
     tekst = "Slægten fører navnet von Prøvesen."
     adelsnavn = _c("lineage.adelsnavn", {"raw": "von Prøvesen", "normalized": None}, persona=None)
     rc, _ = _koer(tmp_path, monkeypatch, [[adelsnavn], [adelsnavn]],
-                  records={key: _rec(key, persona=None, tekst=tekst)}, forslagsprofil=SLAEGT_PROFIL)
+                  records={key: _rec(key, persona="", tekst=tekst)}, forslagsprofil=SLAEGT_PROFIL)
     assert rc == 0 and "valg=foerste" in capsys.readouterr().out
 
 
@@ -312,8 +340,9 @@ def test_prompten_naevner_de_seks_nye_praedikater_og_kun_kendte():
 
 def test_prompten_har_fortolkningsreglerne():
     tekst = PROMPT.read_text(encoding="utf-8")
+    # Eksporten (export_43b_runner_input.R) giver en post uden persona `persona_id = ""`, ikke null.
     for brudstykke in ("ridder", "væbner", "hr.", "-†", "-1428-", "ca.", "erhvervet",
-                       "henvisning", "ORDRET", "persona_id` er `null`"):
+                       "henvisning", "ORDRET", "Er `persona_id` tom (`\"\"`) eller `null`"):
         assert brudstykke in tekst, brudstykke
 
 
@@ -324,7 +353,7 @@ def test_promptens_eksempler_er_gyldige_svar():
     svar = re.findall(r"Svar:\n\n```json\n(.*?)```", tekst, re.S)
     assert len(poster) == len(svar) == 2
     for (persona, post), s in zip(poster, svar):
-        persona_id = None if persona.strip() == "`null`" else "<postens persona_id>"
+        persona_id = "" if persona.strip() == '`""`' else "<postens persona_id>"
         klausuler = [re.sub(r"^\d+\. ", "", linje) for linje in post.strip().splitlines()]
         rec = {"record_key": "X-1", "persona_id": persona_id,
                "clauses": [{"ordinal": i, "verbatim_text": k, "verbatim_sha256": sha256_text(k)}
