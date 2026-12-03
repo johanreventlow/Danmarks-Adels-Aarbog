@@ -82,7 +82,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // Redaktionen (collapse: false) arbejder i det rå id-rum og henter dem slet ikke.
     opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(supabase),
     // estate (godser m. sted) er lille og bruges også af den ikke-geo gods-liste/tæller —
-    // hentes eager. place+fact (den tunge geo-kæde, ~6.788 place-rækker) er UDSKUDT (review 27
+    // hentes eager. place+fact (den tunge geo-kæde, ca. 1.300 place-rækker efter kort spor 2) er UDSKUDT (review 27
     // P3): de hentes først af loadGeo() nedenfor, ved første kort-brug, ikke ved cold-start.
     // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id), mærket omtrentlig.
     getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')).catch((e) => { console.warn('[loadModel] estate utilgængelig — ingen godskort:', e); return [] as RawEstate[]; }),

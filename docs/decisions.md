@@ -157,6 +157,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **DDL'en skal i prod før nogen 7b-import finaliseres** (spec G.1, review H7): 7b's efterbillede er en sha over hele
   rækken, så kolonner lagt til efter en finalisering ville ugyldiggøre dens fortrydelse. Linjen står også i
   `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` §6.5.
+- **Forklaring af hule punkter (PE 3/12):** projektejeren valgte (c) en fast tekstlinje »Hult punkt = omtrentlig
+  placering« ved kortet (web og mobil; vises kun med mindst ét omtrentligt punkt og ikke i minikortet) i stedet for
+  spec F's klikboks. Et tryk, der viser forklaringen før navigation (b), kan komme senere. Kildelinjen »Koordinater:
+  Wikidata« er uændret.
+- **Prod-rækkefølge (slutreview M4):** DDL → data → merge af PR'en. Datablokken kræver kun DDL'en, og ellers ser læserne
+  hule godspunkter og en kildelinje uden data. Merge før DDL lægger godslisten ned.
 - **Før DDL'en:** `docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql` (kun læsning) måler alle place-events mod de nye
   regler, tæller koordinatændringer og måler de levende place-rækker (type uden for vokabularet, parent_id-cyklus m.m.);
   et tal > 0 stopper. Et fjerde tal, `7b_finaliseret`, tæller finaliserede 7b-skrivninger (gemt `after_sha256`) på

@@ -14,6 +14,8 @@ import { kortPopupTekst } from './kortPopupTekst';
 import { kortValg } from './kortValg';
 import { registrerTraeMoenster } from './traeMoenster';
 
+const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
+
 let advaretOmNoegle = false;
 function advarHvisNoegleMangler(noegle: string | undefined): void {
   if (!import.meta.env.PROD || advaretOmNoegle || (noegle ?? '').trim() !== '') return;
@@ -104,7 +106,8 @@ export function GeoMap({
         map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
       });
-      map.on('mouseenter', 'unclustered-point', (e) => {
+      // mousemove (ikke kun mouseenter): tekst og position følger det punkt, musen står på; mouseleave fjerner den.
+      map.on('mousemove', 'unclustered-point', (e) => {
         const feature = e.features?.[0];
         const raw = feature?.properties?.pointJson;
         if (!feature || !raw) return;
@@ -152,6 +155,10 @@ export function GeoMap({
     if (map.isStyleLoaded()) apply(); else map.once('load', apply);
   }, [points, mode]);
 
+  // Fast forklaring af de hule punkter (PE 3/12, valg c): vises kun, når mindst ét punkt er omtrentlig/lånt, og ikke i
+  // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.
+  const visForklaring = mode !== 'mini' && points.some((p) => p.omtrentlig === true);
+
   return (
     <div
       style={{
@@ -165,6 +172,18 @@ export function GeoMap({
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} />}
+      {visForklaring && (
+        <div
+          data-testid="kort-forklaring"
+          style={{
+            position: 'absolute', left: 12, bottom: 8, zIndex: 3, pointerEvents: 'none',
+            background: 'rgba(248, 243, 230, 0.82)', color: T.inkSecondary, fontFamily: T.serif,
+            fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
+          }}
+        >
+          {KORT_FORKLARING}
+        </div>
+      )}
     </div>
   );
 }

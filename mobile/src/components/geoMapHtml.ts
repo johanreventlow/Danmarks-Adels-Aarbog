@@ -16,7 +16,9 @@ export function skalAabnesEksternt(url: string): boolean {
   return /^https?:\/\//i.test(url);
 }
 
-const GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
+export const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
+
+const GLYPHS =KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
 
 // Matcher web/package.json's maplibre-gl-version. SRI-hashes beregnet lokalt via
 // `curl -sL https://unpkg.com/maplibre-gl@X.Y.Z/dist/maplibre-gl.js | openssl dgst -sha384 -binary | openssl base64 -A`
@@ -36,6 +38,11 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
     ? `[[${bounds.minLon},${bounds.minLat}],[${bounds.maxLon},${bounds.maxLat}]]`
     : null;
   const interactive = mode === 'explorer';
+  // Fast forklaring af de hule punkter (PE 3/12, valg c): kun når mindst ét punkt er omtrentlig/lånt, og ikke i
+  // minikortet. Teksten er en konstant (ingen data fra punkterne), så den kan stå som HTML.
+  const forklaring = interactive && points.some((p) => p.omtrentlig === true)
+    ? `<div id="forklaring">${KORT_FORKLARING}</div>`
+    : '';
   const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: GLYPHS });
   const skrift = [...KORT_SKRIFTER.normal];
   // Pinned nøjagtig samme version som web's npm-installerede maplibre-gl (package.json) +
@@ -47,8 +54,9 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
 .maplibregl-ctrl.maplibregl-ctrl-attrib{background:rgba(248,243,230,0.82);color:#3d382f;font-family:Georgia,serif;font-size:11px;line-height:1.4;padding:0 6px}
 .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact{min-height:18px;padding:1px 24px 1px 6px}
 .maplibregl-ctrl-attrib a{color:#3d382f}
-.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button{background-color:transparent;width:18px;height:18px}</style>
-</head><body><div id="map"></div><script>
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button{background-color:transparent;width:18px;height:18px}
+#forklaring{position:absolute;left:8px;bottom:6px;z-index:3;pointer-events:none;background:rgba(248,243,230,0.82);color:${Colors.inkSecondary};font-family:Georgia,serif;font-size:11px;line-height:1.4;padding:0 6px}</style>
+</head><body><div id="map"></div>${forklaring}<script>
   const POINTS = ${indlejr(points)};
   const STYLE = ${indlejr(style)};
   const TRAE = ${indlejr({ navn: TRAE_MOENSTER.navn, svg: TRAE_MOENSTER.svg, pixelRatio: TRAE_MOENSTER.pixelRatio })};

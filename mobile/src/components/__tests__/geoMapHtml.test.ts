@@ -21,6 +21,12 @@ describe('skalAabnesEksternt', () => {
 });
 
 describe('geoMapHtml', () => {
+  it('kort spor 2: fast forklaring af hule punkter kun med et omtrentligt punkt, og ikke i minikortet', () => {
+    expect(geoMapHtml([punkt('A', true), punkt('B')], 'explorer', 'k')).toContain('<div id="forklaring">Hult punkt = omtrentlig placering</div>');
+    expect(geoMapHtml([punkt('B', false), punkt('C')], 'explorer', 'k')).not.toContain('id="forklaring">');
+    expect(geoMapHtml([punkt('A', true)], 'mini', 'k')).not.toContain('id="forklaring">');
+  });
+
   it('bruger ikke demotiles', () => {
     expect(geoMapHtml([punkt('A')], 'explorer')).not.toContain('demotiles.maplibre.org');
   });
