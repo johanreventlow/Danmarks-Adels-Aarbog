@@ -71,6 +71,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.place'::regclass AND conname = 'place_ikke_egen_foraelder') THEN
     RAISE EXCEPTION 'FEJL: place_ikke_egen_foraelder mangler';
   END IF;
+  -- CHECK'en for alvor: uden triggeren afvises parent_id = id af CHECK'en selv.
+  ALTER TABLE public.place DISABLE TRIGGER trg_place_domaene;
+  PERFORM pg_temp.afvist('CHECK parent_id = id', format('UPDATE public.place SET parent_id = id WHERE id = %s', v_a), 'place_ikke_egen_foraelder');
+  ALTER TABLE public.place ENABLE TRIGGER trg_place_domaene;
+  -- INSERT med cykel: forælderen er rækkens eget (eksplicitte) nye id.
+  PERFORM pg_temp.afvist('INSERT-cykel', $q$INSERT INTO public.place(id,navn,parent_id) VALUES (900001,'t-cyk',900001)$q$, 'PLACE_PARENT_CYKEL');
   INSERT INTO public.place(navn,type,parent_id) VALUES ('t-pb','by',v_a) RETURNING id INTO v_b;
   INSERT INTO public.place(navn,type,parent_id) VALUES ('t-pc','bydel',v_b) RETURNING id INTO v_c;
   PERFORM pg_temp.afvist('A->B->A', format('UPDATE public.place SET parent_id = %s WHERE id = %s', v_b, v_a), 'PLACE_PARENT_CYKEL');
@@ -82,7 +88,7 @@ $t$;
 
 -- Godssted: sogn/herred/amt/land afvises, alt andet passerer.
 DO $t$
-DECLARE v_sogn bigint; v_herred bigint; v_gods bigint; v_est bigint;
+DECLARE v_sogn bigint; v_herred bigint; v_gods bigint; v_est bigint; v_amt bigint; v_land bigint; v_reg bigint; v_by bigint; v_nul bigint;
 BEGIN
   INSERT INTO public.place(navn,type) VALUES ('t-sogn','sogn') RETURNING id INTO v_sogn;
   INSERT INTO public.place(navn,type) VALUES ('t-herred','herred') RETURNING id INTO v_herred;
@@ -93,6 +99,24 @@ BEGIN
   PERFORM pg_temp.afvist('godssted ved INSERT', format('INSERT INTO public.estate(navn,godssted_id) VALUES (''t-e2'',%s)', v_sogn), 'ESTATE_GODSSTED_ART');
   UPDATE public.estate SET godssted_id = v_gods WHERE id = v_est;
   IF (SELECT godssted_id FROM public.estate WHERE id = v_est) <> v_gods THEN RAISE EXCEPTION 'FEJL: godssted ikke sat'; END IF;
+  UPDATE public.estate SET godssted_id = NULL WHERE id = v_est;
+  -- amt og land afvises; region, by og NULL-type accepteres.
+  INSERT INTO public.place(navn,type) VALUES ('t-amt','amt') RETURNING id INTO v_amt;
+  INSERT INTO public.place(navn,type) VALUES ('t-land2','land') RETURNING id INTO v_land;
+  PERFORM pg_temp.afvist('godssted amt', format('UPDATE public.estate SET godssted_id = %s WHERE id = %s', v_amt, v_est), 'ESTATE_GODSSTED_ART');
+  PERFORM pg_temp.afvist('godssted land', format('UPDATE public.estate SET godssted_id = %s WHERE id = %s', v_land, v_est), 'ESTATE_GODSSTED_ART');
+  INSERT INTO public.place(navn,type) VALUES ('t-region','region') RETURNING id INTO v_reg;
+  INSERT INTO public.place(navn,type) VALUES ('t-by','by') RETURNING id INTO v_by;
+  INSERT INTO public.place(navn) VALUES ('t-nultype') RETURNING id INTO v_nul;
+  UPDATE public.estate SET godssted_id = v_reg WHERE id = v_est;
+  UPDATE public.estate SET godssted_id = v_by WHERE id = v_est;
+  UPDATE public.estate SET godssted_id = v_nul WHERE id = v_est;
+  -- Omvendt retning: et sted, et gods peger på, kan ikke blive sogn/herred/amt/land (kun ved UPDATE af type) ...
+  PERFORM pg_temp.afvist('type -> sogn på godssted', format('UPDATE public.place SET type = ''sogn'' WHERE id = %s', v_nul), 'ESTATE_GODSSTED_ART');
+  PERFORM pg_temp.afvist('type -> land på godssted', format('UPDATE public.place SET type = ''land'' WHERE id = %s', v_nul), 'ESTATE_GODSSTED_ART');
+  -- ... men et sted uden gods kan, og andre typeskift på et godssted passerer.
+  UPDATE public.place SET type = 'herred' WHERE id = v_gods;
+  UPDATE public.place SET type = 'bygning' WHERE id = v_nul;
   UPDATE public.estate SET godssted_id = NULL WHERE id = v_est;
 END
 $t$;
@@ -121,6 +145,9 @@ BEGIN
      OR has_function_privilege('anon', 'private.validate_estate_godssted()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'private.validate_estate_godssted()', 'EXECUTE') THEN
     RAISE EXCEPTION 'FEJL: triggerfunktionerne er klientkaldbare';
+  END IF;
+  IF to_regclass('public.estate_godssted_id_idx') IS NULL THEN
+    RAISE EXCEPTION 'FEJL: estate_godssted_id_idx mangler';
   END IF;
 END
 $t$;

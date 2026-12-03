@@ -6894,6 +6894,12 @@ BEGIN
       v_i := v_i + 1;
     END LOOP;
   END IF;
+  -- Omvendt retning af godsstedsreglen (trg_estate_godssted): et sted, som et gods peger på, kan ikke blive til et område.
+  -- Kun ved UPDATE, der faktisk ændrer typen.
+  IF TG_OP = 'UPDATE' AND NEW.type IN ('sogn','herred','amt','land') AND NEW.type IS DISTINCT FROM OLD.type
+     AND EXISTS (SELECT 1 FROM public.estate e WHERE e.godssted_id = NEW.id) THEN
+    RAISE EXCEPTION 'ESTATE_GODSSTED_ART: sted % er godssted for et gods og kan ikke blive et %', NEW.id, NEW.type USING ERRCODE = '23514';
+  END IF;
   RETURN NEW;
 END
 $place_domaene$;
@@ -6920,6 +6926,9 @@ REVOKE ALL ON FUNCTION private.validate_estate_godssted() FROM PUBLIC,anon,authe
 
 CREATE OR REPLACE TRIGGER trg_estate_godssted BEFORE INSERT OR UPDATE OF godssted_id ON public.estate
   FOR EACH ROW EXECUTE FUNCTION private.validate_estate_godssted();
+
+-- Indeks til den omvendte godsstedsregel og til opslag fra sted til gods.
+CREATE INDEX IF NOT EXISTS estate_godssted_id_idx ON public.estate (godssted_id);
 
 -- Relationerne mellem godser (#471, decisions 2026-11-26; invariant 2: nye roller, ingen nye tabeller):
 --   hører_under   gård → majorat (grevskab, baroni, stamhus), fx en gård under et grevskab i en periode;
