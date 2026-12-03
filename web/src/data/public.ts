@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, parseYear, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -386,7 +386,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
           .eq('subjekt_type', 'person').in('subjekt_id', numIds)
           .eq('privat', false).order('id', { ascending: true }),
       getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
-        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate'])),
+        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id')),
       // Portræt/materiale: union over foldede medlems-id'er (afbildet person→media). RLS-gatet.
       fetchPersonMedia(numIds),
       // The contract version, not an RPC error, selects the reader.  A v2
@@ -457,6 +457,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       factRows ? fetchFritekstKilde(factRows) : Promise.resolve({} as Record<string, string[]>),
     ]);
     // Dedup ved union over foldede medlemmer: samme embede/gods fra to medlems-poster → én.
+    const UDEN_AAR = 99999;
     const offices = dedupBy(
       rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
         label: embedeEtiket(embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`,
@@ -464,7 +465,9 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         rolle: r.rolle ?? null,
       })),
       (o) => `${o.label}|${o.period}`,
-    );
+    // Kronologisk efter periodens første år, som mobilen (buildAux): med to medlemsposter (1939 og 2018-20) kom rækkerne
+    // i blandet orden, så kammerherre 1774 stod før kammerjunker 1766 (#444). Uden år til sidst; sorteringen er stabil.
+    ).sort((a, b) => (parseYear(a.period) ?? UDEN_AAR) - (parseYear(b.period) ?? UDEN_AAR));
     const estates = dedupBy(
       // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
       // samme person + gods + periode er én række, men to perioder på samme gods bevares begge.
