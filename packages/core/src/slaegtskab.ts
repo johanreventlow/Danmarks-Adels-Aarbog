@@ -67,11 +67,18 @@ export function vejTrin(line: RelationLine): VejTrin[] {
 
 const TAL = ['nul', 'ét', 'to', 'tre', 'fire', 'fem', 'seks', 'syv', 'otte', 'ni', 'ti', 'elleve', 'tolv'];
 
-// Antal slægtled mellem de to = trin op til den fælles ane plus trin ned.
-export function slaegtledTekst(line: RelationLine): string {
+// Antal slægtled mellem de to = trin op til den fælles ane plus trin ned. Tallet alene forklarede intet for en gæst
+// (#444), så teksten siger hvordan: »Fem slægtled: to op fra A til den fælles ane og tre ned til B«. Er den ene selv
+// den fælles ane, er der kun én retning (»Tre slægtled ned fra A til B«). Navnene er valgfri.
+export function slaegtledTekst(line: RelationLine, aNavn?: string, bNavn?: string): string {
+  const ord = (n: number) => TAL[n] ?? String(n);
   const n = line.d1 + line.d2;
-  const tal = TAL[n] ?? String(n);
-  return `${tal.charAt(0).toUpperCase()}${tal.slice(1)} slægtled`;
+  const total = `${ord(n).charAt(0).toUpperCase()}${ord(n).slice(1)} slægtled`;
+  const fra = aNavn ? ` fra ${aNavn}` : '';
+  const til = bNavn ? ` til ${bNavn}` : '';
+  if (line.d1 === 0) return `${total} ned${fra}${til}`;
+  if (line.d2 === 0) return `${total} op${fra}${til}`;
+  return `${total}: ${ord(line.d1)} op${fra} til den fælles ane og ${ord(line.d2)} ned${til}`;
 }
 
 // Fælles ane eller anepar; ved dobbelt slægtskab alle anerne.
