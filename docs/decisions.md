@@ -14,9 +14,11 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
   6c-3).
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
-- **Fund (backlog, ikke rettet):** `private.reimport_canonical_json_text` sorterer nøgler uden `COLLATE "C"`, så samme
-  indhold giver forskellig sha under ICU/glibc (prod, CI) og macOS-libc (lokale kopier). Gemte hashes afhænger af den,
-  så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"`.
+- **Fund (backlog, latent, ikke rettet):** `private.reimport_canonical_json_text` sorterer nøgler med `ORDER BY 1` uden
+  `COLLATE "C"`, så samme indhold *kan* give forskellig sha på baser med forskellig kollation, når nøgler som `B`/`a`
+  forekommer. Det er ikke observeret: den forskel i TOTAL mellem CI og lokalt, der fik mistanken frem, skyldtes, at to
+  versioner af kontrolværktøjet blev sammenlignet (rettet 3/12 efter L1a Task 1's diagnose). Gemte hashes afhænger af
+  funktionen, så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"` som hærdning.
 
 ## BESLUTTET: 1939-importfejl i #587 rettes med redaktionens skriveveje, uden at miste bogens udsagn (runde 1, 2026-12-02)
 
