@@ -529,6 +529,26 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 80. OCR-læsefejlen »Dillev« rettet til »Ditlev« i tre 1939-navne (#541 rest) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/ocr-541/ocr541.zsh` (præcis ét flag; pinner kørslens sha256
+`5096f333…5092` og fortryd-testens `2df14bf5…387f`). Kørsel: `docs/runbooks/2026-12-02-ocr-ditlev-541.sql`. Ingen DDL.
+
+- **Grundlag:** restmålingen af #541 (`tools/maal-541-rest/maal.ts`, personsidens kode som anon) fandt 8 af 772
+  sammenlagte personer med to navnelinjer i 1939-visningen. Hos 27, 232 og 242 skyldtes det, at bogens navnepåstand var
+  OCR-læst som »Dillev« (udtrækket så »D i 1 1 e v«), mens et ældre redaktørfaktum uden kilde skriver »Ditlev«.
+  Projektejeren bekræftede 3/12, at »Ditlev« er det korrekte navn.
+- **Skrivevej:** `red_ret_ocr_felt` (kvalitetsarkets OCR-rettelse; personerne har ét stabilt anker i `daa:1939`, så
+  `red_ret_ocr_paastand` henviser hertil). Samme påstand rettes (B12's OCR-undtagelse); originalen står i
+  `import_korrektion` (status `rettet`) og `change_event`. Ét ændringssæt pr. person med summary `ocr-541: …`.
+- **Backup:** `~/.private/ocr-541/daa-prod-20261203064314Z-foer-ocr-541.dump` (sha256 `3418cafd…3ae5`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 3 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; bagefter 0 sæt, 0
+  journalrækker og påstandene uændrede i prod.
+- **Kørsel:** `DEPLOY_OK`, påstand 11951 (person 1073), 12130 (1117) og 12142 (1123), ændringssæt **7740–7742**; udskrift
+  i `~/.private/ocr-541/`. Efterkontrol (MCP, læs): de tre påstande er rettede, stadig importerede og valgte; journalen
+  har original og rettelse. Ny måling som anon: 27, 232 og 242 har én navnelinje.
+- **Fortryd:** i personens historik, eller `ocr541.zsh --fortryd` (fortryder alle `ocr-541:`-sæt baglæns).
+
 ## 79. 1939-importfejl, runde 1: Kain → Kalø, Kaltenhof-dublet, omtaleåret 1456, note 1454 (#587) — dataceremoni — LIVE i prod (2026-12-02)
 
 **Kørt 2/12** fra projektejerens shell (`!`) med `tools/587r1-2026-12-02/587r1.zsh` (præcis ét flag; pinner kørslens
