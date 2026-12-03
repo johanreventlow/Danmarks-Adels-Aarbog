@@ -159,7 +159,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` §6.5.
 - **Før DDL'en:** `docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql` (kun læsning) måler alle place-events mod de nye
   regler, tæller koordinatændringer og måler de levende place-rækker (type uden for vokabularet, parent_id-cyklus m.m.);
-  et tal > 0 stopper. DDL'en bliver liggende ved fortryd af data (spec G.5);
+  et tal > 0 stopper. Et fjerde tal, `7b_finaliseret`, tæller finaliserede 7b-skrivninger (gemt `after_sha256`) på
+  `place`/`estate` og håndhæver rækkefølgen »DDL før finalisering« (slutreview I1). DDL'en bliver liggende ved fortryd af data (spec G.5);
   `docs/runbooks/2026-12-03-kort-spor2-ddl-fortryd.sql` fjerner den kun, så længe intet gods har
   `godssted_id` og intet sted har en anden proveniens end backfillens (`KORT_SPOR2_DATA_FINDES`), og efter at klienterne er rullet tilbage.
 

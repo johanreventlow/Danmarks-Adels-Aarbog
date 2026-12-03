@@ -13,8 +13,8 @@
 # 2) Prod-formet base (2. arg = prods SQL, migrationer to gange). Fixtur (opdigtet): tre steder (et med koordinat), tre
 #    godser; FØR blokken to sæt med rigtige writers som redaktør: red_saet_estate (omdøbning af gods A) og
 #    red_sammenlaeg_estate (B ind i C; C overtager B's sted, så sættet har en estate-UPDATE). Sættenes estate-events har
-#    ingen godssted_id-nøgle. Forudsætnings-SQL'en (docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql) giver 0/0/0 på
-#    basen og præcis de forventede tal på konstruerede place-events og levende rækker, der bryder hver regel for sig, og
+#    ingen godssted_id-nøgle. Forudsætnings-SQL'en (docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql) giver 0/0/0/0 på
+#    basen (fjerde tal: 7b_finaliseret, målt på syntetiske finaliserede skrivninger) og præcis de forventede tal på konstruerede place-events og levende rækker, der bryder hver regel for sig, og
 #    på rigtige place-events samlet (alt rulles tilbage). Enheden er rød med
 #    sin »mangler«-tekst. Driftvagten: en af de nye kolonner med en anden type afviser blokken (KORT_SPOR2_DRIFT).
 # 3) Deploy-transaktionen: kataloget = frisk; enheden grøn; backfill af stedet med koordinat ('ukendt'/'sikker'), stedet
@@ -299,7 +299,7 @@ FORM=$(a "$dbp" "SELECT count(*) FILTER (WHERE change_set_id = $CS_OMD) || '/' |
   FROM public.change_event WHERE tabel = 'estate' AND change_set_id IN ($CS_OMD, $CS_SAML)")
 [ "$FORM" = "1/1/0" ] || fail "sættene fra før blokken har ikke prods form (estate-events omdøb/sammenlæg/med godssted_id: $FORM, ventede 1/1/0)"
 # Forudsætnings-SQL'en: én linje, 0/0/0 på basen (ingen place-events, ingen brudte rækker).
-FORUD_NUL="KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0"
+FORUD_NUL="KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0 7b_finaliseret=0"
 [ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "forudsætningen på basen: $(forud "$dbp") (ventede $FORUD_NUL)"
 # Hver regel for sig (hver i sin transaktion, der rulles tilbage; præcis én linje, præcis de forventede tal):
 # a) snapshot-reglerne: ét konstrueret place-event (UPDATE fra et rent snapshot med alle nøgler) i et ændringssæt, hvis
@@ -308,7 +308,7 @@ FORUD_NUL="KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0"
 forud_i_tx() { local out
   out=$( { echo "BEGIN;"; echo "$2"; cat "$FORUD"; echo "ROLLBACK;"; } \
     | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1) || { echo "$out" >&2; fail "forudsætningen ($1) fejlede"; }
-  [ "$(grep -c '^KORT_SPOR2_FORUDSAETNING' <<<"$out")" = 1 ] && grep -qx "KORT_SPOR2_FORUDSAETNING $3" <<<"$out" \
+  [ "$(grep -c '^KORT_SPOR2_FORUDSAETNING' <<<"$out")" = 1 ] && grep -qx "KORT_SPOR2_FORUDSAETNING $3 7b_finaliseret=${4:-0}" <<<"$out" \
     || { echo "$out" >&2; fail "forudsætningen ($1) gav ikke $3"; }; }
 RENT='{"id":-58290,"navn":"__t4k2_snap__","type":null,"parent_id":null,"lat":null,"lon":null,"koord_kilde":null,"wikidata_qid":null,"koord_sikkerhed":null}'
 for spec in 'latlon-par|{"lat":55.1,"koord_kilde":"wikidata","koord_sikkerhed":"sikker","wikidata_qid":"Q5"}|brud=1 koordinatændringer=1 live_brud=0' \
@@ -339,6 +339,20 @@ for spec in "type|INSERT INTO public.place(id, navn, type) VALUES (-58292, '__t4
   IFS='|' read -r regel sql antal <<<"$spec"
   forud_i_tx "live $regel" "$sql" "brud=0 koordinatændringer=0 live_brud=$antal"
 done
+# b2) 7b-finalisering (I1): en syntetisk finaliseret skrivning på place (og på estate) giver 7b_finaliseret=1; en skrivning på en
+# anden tabel, eller en uden gemt sha (ikke finaliseret), tæller ikke. FK'erne til import/batch slås fra med replica-rollen
+# (transaktionen rulles tilbage; basen har ingen rigtige importer).
+SYN7B="SET LOCAL session_replication_role = replica;
+  INSERT INTO private.creation_import_write(import_id, batch_id, seq, tabel, pk, op, klasse, egen, after_sha256) VALUES"
+SHA64=$(printf '%064d' 0)
+forud_i_tx "7b place" "$SYN7B ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 1, 'place', '{\"id\":-58295}', 'UPDATE', 'projektion', false, '$SHA64');" \
+  "brud=0 koordinatændringer=0 live_brud=0" 1
+forud_i_tx "7b estate" "$SYN7B ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 1, 'estate', '{\"id\":-58295}', 'UPDATE', 'projektion', false, '$SHA64');" \
+  "brud=0 koordinatændringer=0 live_brud=0" 1
+forud_i_tx "7b person (tæller ikke)" "$SYN7B ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 1, 'person', '{\"id\":-58295}', 'UPDATE', 'projektion', false, '$SHA64');" \
+  "brud=0 koordinatændringer=0 live_brud=0" 0
+forud_i_tx "7b place uden sha (tæller ikke)" "$SYN7B ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 1, 'place', '{\"id\":-58295}', 'INSERT', 'skelet', true, NULL);" \
+  "brud=0 koordinatændringer=0 live_brud=0" 0
 [ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "de konstruerede events og rækker blev ikke rullet tilbage"
 # c) rigtige place-events (Ruling 2: begin_change_set + rå DML) samlet, i en transaktion, der rulles
 # tilbage: e0 nyt sted uden koordinat (intet brud), e1 nyt sted med koordinat (brud: ingen proveniens; koordinatændring),
@@ -361,7 +375,7 @@ forud_syn=$( { echo "BEGIN;"
   || { echo "$forud_syn" >&2; fail "forudsætningen på syntetiske events fejlede"; }
 grep -qx 'events=5' <<<"$forud_syn" || { echo "$forud_syn" >&2; fail "de syntetiske place-events blev ikke logget (ventede 5)"; }
 [ "$(grep -c '^KORT_SPOR2_FORUDSAETNING' <<<"$forud_syn")" = 1 ] \
-  && grep -qx 'KORT_SPOR2_FORUDSAETNING brud=4 koordinatændringer=1 live_brud=3' <<<"$forud_syn" \
+  && grep -qx 'KORT_SPOR2_FORUDSAETNING brud=4 koordinatændringer=1 live_brud=3 7b_finaliseret=0' <<<"$forud_syn" \
   || { echo "$forud_syn" >&2; fail "forudsætningen på syntetiske events gav ikke brud=4 koordinatændringer=1 live_brud=3"; }
 [ "$(forud "$dbp")" = "$FORUD_NUL" ] || fail "de syntetiske events blev ikke rullet tilbage"
 ROED_MANGLER="FEJL: $ENHED — place.koord_kilde/wikidata_qid/koord_sikkerhed (text) og estate.godssted_id (bigint) mangler eller er ikke NULL-bare uden default"
