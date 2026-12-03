@@ -2,6 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
+
+> Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
+
+- **S4 er en ny writer; `placement_ceremoni.sql` røres ikke.** Ceremonien virker på hele kilden og har sin egen
+  COMMIT. Writeren placerer kun importens records under importen. Spec'ens »tør kørsel på Reventlow giver dagens
+  resultat« bevises ved, at writerens forhåndsvisning af Reventlows records på en prod-kopi er lig de nuværende
+  placeringer. Afvigelse fra spec'ens ordlyd (»generaliseres«), samme bevis.
+- **Valgregel for S3:** hver post køres to gange med `gpt-5.6-terra`. Er svarene enige om indholdet, gælder det
+  første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
+  6c-3).
+- **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Fund (backlog, ikke rettet):** `private.reimport_canonical_json_text` sorterer nøgler uden `COLLATE "C"`, så samme
+  indhold giver forskellig sha under ICU/glibc (prod, CI) og macOS-libc (lokale kopier). Gemte hashes afhænger af den,
+  så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"`.
+
 ## BESLUTTET: 1939-importfejl i #587 rettes med redaktionens skriveveje, uden at miste bogens udsagn (runde 1, 2026-12-02)
 
 > Projektejeren 2/12: »ja, start runde 1«. Kontrolleret afbrydelse af 7b (roadmap, B13): grund = 1939-data, som
