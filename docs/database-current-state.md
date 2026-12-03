@@ -529,6 +529,36 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 85. Seks 1939-børn flyttet fra en familie med kun faderen til bogens ægteskab (#609) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/609-boern-rette-aegteskab/609.zsh` (præcis ét flag; pinner
+kørslens sha256 `4936ffb5…4ae8` og fortryd-testens `65b2c1a6…40d9`). Kørsel:
+`docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`; beslutning `docs/decisions.md` 2026-12-03 (#609,
+kontrolleret afbrydelse af 7b). Ingen DDL.
+
+- **Grundlag:** `load_daa.R` parkerede børn på en union med kun forælderen, når forælderen havde 2+ ægteskaber og
+  barnets ægteskabskontekst ikke kunne matches. Det ramte 732-735 i 1939; bogen nævner ægteskabet for 732, 733 og
+  735 (PDF-side 594-595).
+- **Skrivevej:** pr. barn `red_tilfoej_foraeldre_paastand` (kilde 3, side, bogens ordlyd, `primær`; konflikt med
+  importens påstand), `red_vaelg_foraeldre` (vælger den nye påstand og flytter barnet med `red_flyt_barn`) og
+  `red_set_familie_konfidens(…, NULL)` (nulstiller den »omstridt«, som flytningen tager med). Importens påstand står
+  som ikke-valgt; ingen »(kilde mangler)«-påstand. Ét ændringssæt pr. barn med summary `609: …`.
+- **De seks:** 1441 Henrik og 1442 Ove Tagesen 732 → 673, 1443 Knud Joachimsen 733 → 676, 1444 Ingeborg 733 → 677,
+  1453 Anders Jakobsen og 1454 Agathe 735 → 686. 734 (Ove Tagesens børn, ægteskab ikke nævnt) er urørt; 732, 733 og
+  735 står tilbage med kun faderen (ikke synlige for læseren).
+- **Backup:** `~/.private/609-boern-rette-aegteskab/daa-prod-20261203174624Z-foer-609.dump` (21,7 MB, sha256
+  `e1e4ce1f…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 6 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; slutkontrollen kørte også
+  som anon.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7807–7812**; udskrift i `~/.private/609-boern-rette-aegteskab/`.
+- **Læserbevis (anon, 3/12):** `tools/maal-609/maal.ts` (læserens `loadModel` med collapse): før havde de seks børn
+  kun faderen, og fædrene havde tre børnegrupper uden mor; efter har hvert barn to forældre (moderen fra bogen),
+  mødrene har deres børn, og der er ingen børnegruppe uden mor.
+- **Ikke med (#604):** børnerækkefølgen. Læseren bruger legacy-koordinater for hele kilde 3, fordi 934 og 935 deler
+  placement-nøgle og vælter kildegaten i `public_person_source_coordinates`.
+- **Fortryd:** i personens historik, eller `609.zsh --fortryd` (fortryder alle `609:`-sæt baglæns). En genkørsel
+  bagefter kræver et nyt summary-præfiks.
+
 ## 84. Oversigtsreglen følger kun de nåede samme_som-kanter (#422) — blok `oversigt-sti-422` — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):

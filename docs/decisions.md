@@ -27,6 +27,35 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   familiemedlemmer side for side) slutter inden for ~0,2 s af hinanden, så ingen enkelt rettelse giver mere end
   ~0,1 s. Næste skridt er en ombygning (hver side henter kun sine egne data), og den hører til produktion, ikke POC'en.
 
+## BESLUTTET: børn, som importen parkerede hos faderen alene, flyttes til det ægteskab, bogen nævner (#609, 2026-12-03)
+
+> Projektejeren 3/12: børnerækkefølgen flyttes til #604; de tømte familier (kun faderen) bliver stående.
+> Kontrolleret afbrydelse af 7b (roadmap, B13): grund = 1939-data, som læserne ser forkert (børn uden mor, selv om
+> bogen nævner hende); slut = kørslen i prod; retur = 7b L1a.
+
+- **Årsag:** `load_daa.R` (frosset) parkerer bevidst børn på en union med kun forælderen, når forælderen har to
+  eller flere ægteskaber, og barnets `aegteskab_kontekst` ikke kunne matches (review 11: ingen tavse fejl-links).
+  Det ramte 4 familier i 1939 (732-735). De 8 andre familier med én part og børn (alle kilde 1) er ikke
+  parkeringer: forælderen har ingen andre ægteskaber, så den anden forælder er blot ukendt.
+- **Flyttes (bogen siger ægteskabet, PDF-side 594-595):** 1441 Henrik og 1442 Ove Tagesen → 673 (Elsif
+  Kerkendorp), 1443 Knud Joachimsen → 676 (Alhed Moltke), 1444 Ingeborg → 677 (Cathrine Frille), 1453 Anders
+  Jakobsen og 1454 Agathe → 686 (Anne Flemming). **Bliver:** Ove Tagesens børn (734): bogen nævner ikke ægteskabet.
+- **Vejen:** `red_tilfoej_foraeldre_paastand` (kilde 3, side, bogens ordlyd) → konflikt med importens påstand;
+  `red_vaelg_foraeldre` vælger den nye og flytter barnet (`red_flyt_barn`); `red_set_familie_konfidens(…, NULL)`
+  nulstiller den »omstridt«, som `red_flyt_barn` tager med fra den gamle række, så barnet står som søskendene.
+  Importens påstand bevares som ikke-valgt (invariant 1); slottet står derfor i redaktionens »Forældre-konflikter«
+  som afklaret, som 73 andre.
+- **De tømte familier 732, 733 og 735** bliver stående med kun faderen. Læseren viser dem ikke (en union uden anden
+  part og uden børn giver hverken ægtefælle eller børnegruppe), importens påstande peger på dem, og der findes ingen
+  skrivevej, der sletter en familie.
+- **Børnerækkefølgen er ikke med (→ #604):** læseren bruger legacy-koordinater for hele kilde 3 (565 af 565 rækker),
+  fordi kildegaten i `public_person_source_coordinates` falder, når to placements deler (entry, slægtled, kuld, nr.).
+  Det gør præcis ét par: 934 Henrik og 935 Claus (Stamme-holstenske, 3. slægtled, uden nummer). Døtrene fra #536 har
+  bogens placering (fx Kirsten VI 4), men den bruges ikke. At rette parret skifter hele 1939 til placement på én gang.
+- **Kørslen:** `docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`, ét ændringssæt pr. barn (summary
+  »609: …«), fortrydes med `red_fortryd_change_set`. Wrapper `tools/609-boern-rette-aegteskab/609.zsh`. I prod som
+  §85.
+
 ## BESLUTTET: slægtskabsord — korte ord så langt de er almindelige, derefter en beskrivelse gennem den fælles ane (#444, 2026-12-03)
 
 > Projektejeren 3/12: søskende til en fjern ane stod som »grandtante«, og »1. grads fætter · 6 gange forskudt« var
