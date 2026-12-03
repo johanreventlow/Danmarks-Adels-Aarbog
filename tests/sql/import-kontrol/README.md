@@ -192,11 +192,11 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    opslag (`private.interpretation.predicate`/`.interpretation_kind`, `private.interpretation_promotion.rule_key`), og
    efter L1a Task 2 gav de `INDHOLDSHASH_NOEGLEREGEL_MANGLER`; `[[person:<id>|…]]` i tekst og `place.parent_id`
    hashedes med id'et (falsk rød mellem kopi og prod); `decided_by_name` hashedes (samme redaktør krævet). Nu: se
-   »Indhold, der var usynligt, og hashreglerne (L1a Task 3)« nedenfor. **Ikke lukket:** en reference TIL en
-   fortolkning (`interpretation_observation.interpretation_id`, `interpretation.supersedes_id`,
-   `interpretation_promotion.interpretation_id`) giver stadig `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, fordi
-   `private.interpretation` ikke har en nøgleregel; `write_interpretation_proposal` skriver `interpretation_observation`,
-   så den første rigtige forslagsimport fejler dér (se »Rester«).
+   »Indhold, der var usynligt, og hashreglerne (L1a Task 3)« nedenfor. Fortolkningerne selv og deres parter kunne efter
+   Task 3 stadig ikke hashes korrekt (ingen nøgleregel for `private.interpretation`: NOEGLEREGEL_MANGLER for hver
+   rigtig forslagsimport; `interpretation_party.interpretation_key` fjernet: byttede parter gav samme TOTAL, falsk
+   grøn). **Lukket i Task 3's fix-runde 1** (»Fortolkninger og deres parter« nedenfor). Promotioner kan stadig ikke
+   hashes (se »Rester«).
 
 Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kloner, så også fixturens uuid'er er
 forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
@@ -271,11 +271,19 @@ er det; se nedenfor.)
   `AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>`; sha'en er `kanonisk_sha` af `{operation,
   element_id, source_record_key, canonical_person (personens stabile nøgle eller null), payload}`, hvor payloaden er
   `import_kontrol.payload_idfri(payload)`: rekursivt uden nøgler, der ender på `_id`/`_ids`, uden uuid-strenge (en uuid
-  inde i en længere streng, fx `element_id` `reversal:<uuid>`, bliver `<uuid>`), uden `*sha256`-nøgler uden for
-  `import_kontrol.payload_sha_tilladt()` (bevares: `rendition_content_sha256`, `placement_basis/review/decision_sha256`,
-  `runner_manifest_sha256`, hver med begrundelse; fjernes fx `authorized_payload_sha256`, `state_sha256`,
-  `publication_state_sha256`) og med id'er i tekst erstattet (nedenfor). Audit-rækkerne selv (også autorisationen og
-  batchen med nonce, `expires_at`, `database_identity`) tælles stadig kun. `kun_navn_aendret_opdages`.
+  inde i en længere streng, fx `element_id` `reversal:<uuid>`, bliver `<uuid>`), uden nøglerne med regel `fjern` i
+  `import_kontrol.payload_noegler()` og med id'er i tekst erstattet (nedenfor). `payload_noegler()` har en regel med
+  begrundelse pr. nøgle: **behold** (`rendition_content_sha256`, `placement_basis/review/decision_sha256`,
+  `runner_manifest_sha256`, `verbatim_sha256`) og **fjern** (`authorized_payload_sha256`, `source_payload_sha256`,
+  `state_sha256`, `publication_state_sha256`: sha'er over id-holdig tilstand; `result_receipt`: writerens kvittering
+  over rækker, der selv hashes, med row_sha256 over id'er og tidsstempler). **Fix-runde 1 (review I2):** en
+  `*sha256`-nøgle uden regel fjernes ikke længere tavst, men giver `INDHOLDSHASH_PAYLOAD_SHA_UKENDT` (fail-closed), så en
+  ny klasse skal tage stilling (`payload_sha_ukendt_fejler`). `runner_manifest_sha256` er tjekket mod
+  `build_43b_manifest.build_manifest`: manifestet rummer records, ledger-sha, profil, prompt, model, `restore_identity`
+  og kildens `source_id`, men ingen række-id'er fra målbasen, og det afspilles uændret på kopi og prod; det beholdes.
+  Audit-rækkerne selv (også autorisationen og batchen med nonce, `expires_at`, `database_identity`) tælles stadig kun.
+  `kun_navn_aendret_opdages`, `kun_basis_aendret_opdages` (fix-runde 1, review I1: behold-grenen prøvet med
+  `placement_basis_sha256`).
 - **Opslagstabeller (vocab/prædikat).** De tre tekst-FK-mål får en naturlig nøgleregel:
   `private.interpretation_predicate(predicate)`, `private.interpretation_promotion_rule(rule_key, rule_version)` og
   `private.interpretation_promotion_rule_line(rule_key)`. FK-reglen er uændret: `interpretation.predicate` og
@@ -302,21 +310,33 @@ er det; se nedenfor.)
   sammenligner på den normaliserede værdi (`import_kontrol.normaliseret_kolonne`), så to manifest-afledte kørsler
   uden ankre med samme prefix er tvetydige i stedet for tavst ens. `koersel_run_key_synlig`,
   `koersler_uden_poster_entydige`, `manifestkoersler_tvetydige`.
+- **Fortolkninger og deres parter (fix-runde 1, Ruling 7 og 8).** `interpretation_key` er en deterministisk uuid af
+  materiale med `source_id` (`interpretation_proposal_key_material_v2`), altså ikke ens på kopi og prod, og bruges ikke.
+  `private.interpretation` har fået sorteringsnøglen `(source_id, predicate, version, value, supersedes_id,
+  =fortolkning_citater)`. Den sidste er en **beregnet komponent** (ny komponentform `=navn`,
+  `import_kontrol.beregnede_komponenter()`/`beregnet_komponent()`): de citerede klausuler fra
+  `interpretation_observation` (observationens stabile nøgle, `evidence_role`, `ordinal`). Observationens nøgle bærer
+  posten (forekomst, helpost) og klausulen (klausulsæt, ordinal, tekst), dvs. det, writerens nøglemateriale binder
+  forslaget til, minus `source_id`. Tvillinger sammenlignes på den beregnede værdi efter de billige betingelser
+  (OFFSET 0-underforespørgsel). Som ved ankre står rækkens egen nøgle i linjen (`_noegle`), fordi citaterne ikke er
+  rækkens kolonner. `interpretation_party.interpretation_key` og de øvrige `interpretation_key`-kolonner uden FK
+  (`marriage_ordinal_correction`, `relation_classification_event`, `relation_reopen`, `identity_control_parent_card`,
+  `identity_control_sample`, `text_revision_reconciliation.old_/new_interpretation_key`) samt
+  `paastand_korrektion.interpretation_id` står på `import_kontrol.id_referencer()` (nu med målkolonne og -betingelse):
+  en `interpretation_key` nøgles som fortolkningsfamiliens version 1. `fortolkning_med_observation` (samme TOTAL på
+  to baser med andre id'er; citat fra en anden post giver en anden TOTAL), `parter_byttet_opdages`.
 
 Linjernes og nøglernes komponenter bruger samme værdi (`import_kontrol.vaerdi_idfri`). TOTAL for den syntetiske import
 ændrede sig fra `04c53bd7…` til `3d631450…` (AUDITPAYLOAD-linjerne, kørslens `run_key` i nøglen og linjen,
 `decided_by_name` ude, narrativets link som nøgle), e2e's fra `a816fd0a…` til `76df51b1…`.
 
-**Rester:** først og fremmest har `private.interpretation` ingen nøgleregel. Den er versioneret
-(`UNIQUE (interpretation_key, version)`), men `interpretation_key` er en uuid uden FK og fjernes, så en regel kræver en
-id-fri sorteringsnøgle og en afgørelse. Indtil da giver enhver reference til en fortolkning
-`INDHOLDSHASH_NOEGLEREGEL_MANGLER`: `interpretation_observation.interpretation_id` (skrives af
-`write_interpretation_proposal`, schema.sql), `interpretation.supersedes_id` og `interpretation_promotion.interpretation_id`
-(promotionsrækkens `batch_id` → `interpretation_promotion_batch` har heller ingen regel). `vocab_fk_bevares` prøver kun
-et forslag uden observationer og uden forgænger; promotionsreglerne prøves direkte med `stabil_noegle`. Desuden:
-`interpretation_party` (PK `interpretation_key` uuid, `party_role`, `version`) kan to forslags parter være id-frit ens
-i linjerne. Heltals-id'er i en payload under nøgler, der ikke ender på `_id`/`_ids` (fx et array af person-id'er i en
-L1-klasses `result_receipt`), kan projektionen ikke kende; ende-til-ende-testen med to baser fanger det for de klasser,
+**Rester:** en promotion (`private.interpretation_promotion`) kan stadig ikke hashes: `interpretation_id` nøgles nu,
+men `batch_id` → `interpretation_promotion_batch` (audit) og målet (`target_type`/`target_id`, fx `assertion`) har ingen
+nøgleregel, så en importeret promotion giver `INDHOLDSHASH_NOEGLEREGEL_MANGLER` (fail-closed; promotioner er ikke L1a's
+writere). To fortolkninger med samme kilde, prædikat, værdi, version, forgænger og citater er tvetydige (writeren
+afviser samme nøglemateriale to gange). Den beregnede komponent prøver hele tabellens kandidater med samme kilde,
+prædikat, version og værdi; I4 er ikke målt på en stor base. Heltals-id'er i en payload under nøgler, der ikke ender
+på `_id`/`_ids` (fx et array af person-id'er; `result_receipt` fjernes helt), kan projektionen ikke kende; ende-til-ende-testen med to baser fanger det for de klasser,
 den kører. Tekst-FK'en `private.text_revision_reconciliation.revision_element_id` → `reimport_event` (art ingen) giver
 stadig `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, hvis en import skriver den. Uuid-kolonner uden FK (`stream_ref`,
 `record_ref`) fjernes stadig.

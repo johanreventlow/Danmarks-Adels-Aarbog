@@ -37,11 +37,18 @@
 --   steder_b       (henholdsvis B).
 --   aktoernavn     aktoernavn_fjernes: decided_by_name på importens persona-placeringsafgørelser, identiteter og
 --                  identitetshændelser sættes til en anden (opdigtet) redaktør.
+-- Task 3 fix-runde 1:
+--   payload_sha    payload_sha_ukendt_fejler: person p1's person_create-hændelse (reimport_event, på listen) får en
+--                  opdigtet nøgle testslaegt_sha256 i payloaden.
+--   forslag_obs_p1 fortolkning_med_observation: ét forslag (som forslag_a) med én citeret klausul via
+--   forslag_obs_p2 interpretation_observation (på listen): person p1's overskriftsobservation hhv. p2's (anden post).
+--   parter_a /     parter_byttet_opdages: to forslag (person.name og person.byname, uden citater) og én
+--   parter_b       principal-part pr. forslag (private.interpretation_party): a: name → persona p1, byname → p2; b: byttet.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -49,8 +56,11 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin' IN ('forslag_a','forslag_b','forslag_c') AS t_forslag, :'trin'='to_forslag' AS t_to_forslag,
        :'trin'='to_manifest' AS t_to_manifest, :'trin'='link_p2' AS t_link_p2,
        :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
+       :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
+       :'trin' IN ('parter_a','parter_b') AS t_parter,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
-                   'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn') AS t_kendt \gset
+                   'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
+                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -258,6 +268,65 @@ BEGIN
   GET DIAGNOSTICS v_m=ROW_COUNT; v_n:=v_n+v_m;
   IF v_n<5 THEN RAISE EXCEPTION 'TEST_FAILED: aktoernavn ramte kun % rækker',v_n; END IF;
   INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('aktoernavn_raekker',v_n::text);
+END $t$;
+\endif
+-- Task 3 fix-runde 1: et opdigtet forslag (version 1, status proposed) på persona p1 fra kørslen p_run; listet.
+CREATE FUNCTION pg_temp.tn_forslag(p_run uuid, p_praedikat text) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_persona uuid; v_i uuid;
+BEGIN
+  SELECT id INTO v_persona FROM private.source_persona WHERE source_id=-990031 AND persona_key='l0s:testslaegt-s-p1';
+  IF v_persona IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: forslag — persona p1 findes ikke'; END IF;
+  INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
+    value,schema_version,derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id)
+  VALUES (gen_random_uuid(),1,-990031,v_persona,'property',p_praedikat,'{"text":"testslaegt-s forslag"}'::jsonb,
+          'interpretation-proposal-v1','model_inference',0.9,'proposed','fixture','testmodel-v1','testprompt-v1',p_run)
+  RETURNING id INTO v_i;
+  PERFORM pg_temp.tn_liste('private.interpretation',jsonb_build_object('id',v_i));
+  RETURN v_i;
+END $$;
+\if :t_payload_sha
+DO $t$
+DECLARE v_n integer;
+BEGIN
+  UPDATE private.reimport_event SET payload=payload||jsonb_build_object('testslaegt_sha256',repeat('7',64))
+   WHERE element_id='person-create:testslaegt-s-p1';
+  GET DIAGNOSTICS v_n=ROW_COUNT;
+  IF v_n<>1 THEN RAISE EXCEPTION 'TEST_FAILED: payload_sha ramte % hændelser, forventede 1',v_n; END IF;
+END $t$;
+\endif
+\if :t_forslag_obs
+DO $t$
+DECLARE v_i uuid; v_o uuid;
+BEGIN
+  v_i:=pg_temp.tn_forslag(pg_temp.tn_forslagskoersel(repeat('a',64)),'person.name');
+  SELECT o.id INTO v_o FROM private.source_observation o JOIN private.source_record_occurrence r ON r.id=o.occurrence_id
+   WHERE r.occurrence_key='person-create:testslaegt-s-'||right(current_setting('test_noegler.trin'),2)
+     AND o.parent_observation_id IS NULL;
+  IF v_o IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: forslag_obs — overskriftsobservationen findes ikke'; END IF;
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+  VALUES (v_i,v_o,'supporting',1);
+  PERFORM pg_temp.tn_liste('private.interpretation_observation',
+                           jsonb_build_object('interpretation_id',v_i,'observation_id',v_o));
+END $t$;
+\endif
+\if :t_parter
+DO $t$
+DECLARE v_run uuid; v_a uuid; v_b uuid; v_ka uuid; v_kb uuid; v_p1 uuid; v_p2 uuid; v_byt boolean;
+BEGIN
+  v_byt:=current_setting('test_noegler.trin')='parter_b';
+  SELECT id INTO v_p1 FROM private.source_persona WHERE source_id=-990031 AND persona_key='l0s:testslaegt-s-p1';
+  SELECT id INTO v_p2 FROM private.source_persona WHERE source_id=-990031 AND persona_key='l0s:testslaegt-s-p2';
+  v_run:=pg_temp.tn_forslagskoersel(repeat('a',64));
+  v_a:=pg_temp.tn_forslag(v_run,'person.name');
+  v_b:=pg_temp.tn_forslag(v_run,'person.byname');
+  SELECT interpretation_key INTO v_ka FROM private.interpretation WHERE id=v_a;
+  SELECT interpretation_key INTO v_kb FROM private.interpretation WHERE id=v_b;
+  INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,post_offset,origin,origin_ref)
+  VALUES (v_ka,'principal',1,CASE WHEN v_byt THEN v_p2 ELSE v_p1 END,0,'relation_persona',gen_random_uuid()),
+         (v_kb,'principal',1,CASE WHEN v_byt THEN v_p1 ELSE v_p2 END,0,'relation_persona',gen_random_uuid());
+  PERFORM pg_temp.tn_liste('private.interpretation_party',
+                           jsonb_build_object('interpretation_key',k,'party_role','principal','version',1))
+     FROM unnest(ARRAY[v_ka,v_kb]) k;
 END $t$;
 \endif
 COMMIT;

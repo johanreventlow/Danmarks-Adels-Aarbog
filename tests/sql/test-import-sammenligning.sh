@@ -14,7 +14,8 @@
 # klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2, _s og _kr og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
 # bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige) samt _kc og _ki (L1a Task 1:
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
-# friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3).
+# friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
+# og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -82,6 +83,14 @@
 #                                    id'er): TOTAL ens; _hsb (steder_b: sognet under det andet amt): TOTAL afviger, én
 #                                    stedlinje.
 #   aktoernavn_fjernes               (L1a Task 3) klon _hy (-v trin=aktoernavn: decided_by_name ændret): TOTAL = _ha's.
+#   kun_basis_aendret_opdages        (Task 3 fix-runde 1) frisk _hq, kun payloadens placement_basis_sha256 ændret
+#                                    (test-import.sql -v basis=…): TOTAL ≠, kun de to person_create-AUDITPAYLOAD-linjer.
+#   payload_sha_ukendt_fejler        (fix-runde 1) klon _hps med en sha256-nøgle uden regel i en payload
+#                                    (-v trin=payload_sha): INDHOLDSHASH_PAYLOAD_SHA_UKENDT, præcis ét fund.
+#   fortolkning_med_observation      (fix-runde 1) et forslag med citeret klausul (-v trin=forslag_obs_p1) i _hf1 (af _ha)
+#                                    og _hf2 (af _hb): grønne, samme TOTAL; _hf3 (citat fra en anden post): TOTAL afviger.
+#   parter_byttet_opdages            (fix-runde 1) _hpa/_hpb: to forslags principal-parter byttet (-v trin=parter_a/_b):
+#                                    TOTAL afviger, kun partlinjerne.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
@@ -122,8 +131,9 @@ E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; 
 KC="${p}_kc"; KI="${p}_ki"; HS="${p}_hs"; HO="${p}_ho"; HT="${p}_ht"; HP="${p}_hp"; HX1="${p}_hx1"; HX2="${p}_hx2"
 HN="${p}_hn"; HD="${p}_hd"; HV1="${p}_hv1"; HV2="${p}_hv2"; HV3="${p}_hv3"; HK1="${p}_hk1"; HK2="${p}_hk2"; HL="${p}_hl"
 HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
+HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
-       "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY")
+       "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -629,6 +639,68 @@ koer "$HY" "$D/test-noegler.sql" -v trin=aktoernavn
 tot_y=$(idhash "$HY" "$tmp/hy.log")
 [ "$tot_y" = "$tot_a" ] || { allelinjer "$tmp/hy.log" | diff "$tmp/ha.alle" - >&2 || true; fail "aktoernavn_fjernes: TOTAL $tot_y ($HY) ≠ $tot_a"; }
 echo "OK aktoernavn_fjernes (TOTAL $tot_y = $tot_a med $(indst "$HY" aktoernavn_raekker) rækker med et andet decided_by_name)"
+
+# ---------- L1a Task 3, fix-runde 1 ----------
+# kun_basis_aendret_opdages (review I1): som kun_navn_aendret_opdages, men kun person_create-payloadens
+# placement_basis_sha256 er ændret (test-import.sql -v basis=…). Sha'en står kun i payloaden og i den undtagne
+# placeringsafgørelses evidence, så den er kun synlig gennem payload_noegler()'s behold-regel: TOTAL ≠ _ha's, listens
+# linjer ens, kun de to person_create-AUDITPAYLOAD-linjer afviger.
+frisk "$HQ"
+koer "$HQ" "$D/test-import.sql" -v basis=6666666666666666666666666666666666666666666666666666666666666666
+tot_q=$(idhash "$HQ" "$tmp/hq.log")
+idlinjer "$tmp/hq.log" > "$tmp/hq.linjer"; allelinjer "$tmp/hq.log" > "$tmp/hq.alle"
+[ "$(a "$HQ" "SELECT count(*) FROM private.reimport_event WHERE operation='person_create' AND payload->>'placement_basis_sha256'=repeat('6',64)")" = 2 ] \
+  || fail "kun_basis_aendret_opdages: placement_basis_sha256 er ikke ændret i $HQ's payloads"
+[ "$tot_q" != "$tot_a" ] && cmp -s "$tmp/ha.linjer" "$tmp/hq.linjer" \
+  && [ "$(afvigende "$tmp/ha.alle" "$tmp/hq.alle")" = 'AUDITPAYLOAD|private.reimport_event|person_create ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/ha.alle" "$tmp/hq.alle" | wc -l | tr -d ' ')" = 4 ] \
+  || { diff "$tmp/ha.alle" "$tmp/hq.alle" >&2 || true; fail "kun_basis_aendret_opdages: TOTAL $tot_q ($HQ) skulle afvige fra $tot_a i præcis de to person_create-payloads"; }
+echo "OK kun_basis_aendret_opdages (TOTAL $tot_q ≠ $tot_a; kun placement_basis_sha256 ændret; kun de to person_create-AUDITPAYLOAD-linjer afviger)"
+
+# payload_sha_ukendt_fejler (review I2): en sha256-nøgle i en payload uden regel i import_kontrol.payload_noegler()
+# (-v trin=payload_sha: testslaegt_sha256 i p1's person_create-hændelse) fjernes ikke længere tavst:
+# INDHOLDSHASH_PAYLOAD_SHA_UKENDT for hændelsen, præcis ét fund, ingen TOTAL.
+createdb -T "$HA" "$HPS"
+koer "$HPS" "$D/test-noegler.sql" -v trin=payload_sha
+ev_ps=$(a "$HPS" "SELECT DISTINCT w.pk::text FROM private.creation_import_write w JOIN private.reimport_event e ON e.id=(w.pk->>'id')::bigint
+  WHERE w.import_id='$(imp "$HPS")' AND w.tabel='private.reimport_event' AND e.element_id='person-create:testslaegt-s-p1'")
+idhash_roed "$HPS" "$tmp/hps.log" INDHOLDSHASH_PAYLOAD_SHA_UKENDT "private.reimport_event $ev_ps"
+grep -qF 'nøglen testslaegt_sha256 har ingen regel' "$tmp/hps.log" \
+  && grep -q "^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* noeglefund=1 fund=1$" "$tmp/hps.log" \
+  || { cat "$tmp/hps.log" >&2; fail "payload_sha_ukendt_fejler: forventede præcis ét fund med nøglen i detaljen"; }
+echo "OK payload_sha_ukendt_fejler (ukendt sha256-nøgle i payloaden → INDHOLDSHASH_PAYLOAD_SHA_UKENDT, ingen TOTAL)"
+
+# fortolkning_med_observation (Ruling 7): et forslag med en citeret klausul (interpretation_observation, som
+# write_interpretation_proposal altid skriver; -v trin=forslag_obs_p1) i en klon af _ha og en af _hb (andre id'er):
+# grønne og samme TOTAL (private.interpretation har en indholdsnøgle; før: INDHOLDSHASH_NOEGLEREGEL_MANGLER). Samme
+# forslag med citat fra en anden post (-v trin=forslag_obs_p2): TOTAL afviger, kun forslags- og citatlinjen.
+createdb -T "$HA" "$HF1"; createdb -T "$HB" "$HF2"; createdb -T "$HA" "$HF3"
+koer "$HF1" "$D/test-noegler.sql" -v trin=forslag_obs_p1
+koer "$HF2" "$D/test-noegler.sql" -v trin=forslag_obs_p1
+koer "$HF3" "$D/test-noegler.sql" -v trin=forslag_obs_p2
+tot_f1=$(idhash "$HF1" "$tmp/hf1.log"); tot_f2=$(idhash "$HF2" "$tmp/hf2.log"); tot_f3=$(idhash "$HF3" "$tmp/hf3.log")
+idlinjer "$tmp/hf1.log" > "$tmp/hf1.linjer"; idlinjer "$tmp/hf2.log" > "$tmp/hf2.linjer"; idlinjer "$tmp/hf3.log" > "$tmp/hf3.linjer"
+[ "$(grep -c '^private\.interpretation_observation|' "$tmp/hf1.linjer")" = 1 ] && [ "$(grep -c '^private\.interpretation|' "$tmp/hf1.linjer")" = 1 ] \
+  && [ "$tot_f1" = "$tot_f2" ] && [ "$tot_f1" != "$tot_f3" ] \
+  && [ "$(afvigende "$tmp/hf1.linjer" "$tmp/hf3.linjer")" = 'private.interpretation private.interpretation_observation ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hf1.linjer" "$tmp/hf3.linjer" | wc -l | tr -d ' ')" = 4 ] \
+  || { diff "$tmp/hf1.linjer" "$tmp/hf2.linjer" >&2 || true; diff "$tmp/hf1.linjer" "$tmp/hf3.linjer" >&2 || true
+       fail "fortolkning_med_observation: TOTAL $tot_f1 ($HF1) / $tot_f2 ($HF2) / $tot_f3 ($HF3)"; }
+echo "OK fortolkning_med_observation (TOTAL $tot_f1 ens med andre id'er; citat fra en anden post: $tot_f3, forslags- og citatlinjen afviger)"
+
+# parter_byttet_opdages (Ruling 8): to forslag med hver sin principal-part (-v trin=parter_a: person.name → persona p1,
+# person.byname → p2) og det samme med parterne byttet (parter_b). interpretation_party.interpretation_key er en uuid
+# uden FK; før blev den fjernet, så byttet gav samme TOTAL. Nu nøgles den som fortolkningsfamiliens version 1: TOTAL
+# afviger, kun de to partlinjer.
+createdb -T "$HA" "$HPA"; createdb -T "$HA" "$HPB"
+koer "$HPA" "$D/test-noegler.sql" -v trin=parter_a
+koer "$HPB" "$D/test-noegler.sql" -v trin=parter_b
+tot_pa=$(idhash "$HPA" "$tmp/hpa.log"); tot_pb=$(idhash "$HPB" "$tmp/hpb.log")
+idlinjer "$tmp/hpa.log" > "$tmp/hpa.linjer"; idlinjer "$tmp/hpb.log" > "$tmp/hpb.linjer"
+[ "$tot_pa" != "$tot_pb" ] && [ "$(afvigende "$tmp/hpa.linjer" "$tmp/hpb.linjer")" = 'private.interpretation_party ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hpa.linjer" "$tmp/hpb.linjer" | wc -l | tr -d ' ')" = 4 ] \
+  || { diff "$tmp/hpa.linjer" "$tmp/hpb.linjer" >&2 || true; fail "parter_byttet_opdages: TOTAL $tot_pa ($HPA) / $tot_pb ($HPB) skulle afvige i præcis partlinjerne"; }
+echo "OK parter_byttet_opdages (TOTAL $tot_pa ≠ $tot_pb; parterne byttet mellem to forslag; kun partlinjerne afviger)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

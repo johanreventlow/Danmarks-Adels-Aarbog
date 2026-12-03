@@ -101,12 +101,14 @@
 --   7. Kolonnereglerne (Fable I3): LUKKET i L1a Task 3. Tekst-FK'er til opslagstabeller (interpretation.predicate,
 --      .interpretation_kind, interpretation_promotion.rule_key) erstattes af opslagsrækkens naturlige nøgle
 --      (vocab_fk_bevares); [[…]]-id'er og place.parent_id som under 1; *_by_name fjernes som aktør (aktoernavn_fjernes).
---      IKKE lukket: private.interpretation har ingen nøgleregel (interpretation_key er en uuid; kræver en afgørelse), så
---      en reference til en fortolkning (interpretation_observation.interpretation_id, som write_interpretation_proposal
---      skriver; interpretation.supersedes_id; interpretation_promotion.interpretation_id) giver stadig
---      INDHOLDSHASH_NOEGLEREGEL_MANGLER (README, »Rester«).
---   Payload-projektionens rest: heltals-id'er under nøgler, der ikke ender på _id/_ids (fx et array af person-id'er i en
---   L1-klasses result_receipt), kan ikke kendes; ende-til-ende-testen med to baser fanger det for de klasser, den kører.
+--      Fix-runde 1 (Ruling 7/8): private.interpretation har en indholdsnøgle (kilde, prædikat, version, værdi,
+--      forgænger og de citerede klausuler som beregnet komponent =fortolkning_citater; interpretation_key, en uuid af
+--      materiale med source_id, bruges ikke), og interpretation_key-kolonner uden FK (fx interpretation_party) nøgles
+--      som familiens version 1 (fortolkning_med_observation, parter_byttet_opdages). Rest: en promotion kan ikke
+--      hashes (batch_id og målet har ingen nøgleregel; README, »Rester«).
+--   Payload-projektionen (fix-runde 1, review I2): en sha256-nøgle uden regel i import_kontrol.payload_noegler() giver
+--   INDHOLDSHASH_PAYLOAD_SHA_UKENDT (før: fjernet tavst). Rest: heltals-id'er under nøgler, der ikke ender på _id/_ids,
+--   kan ikke kendes; ende-til-ende-testen med to baser fanger det for de klasser, den kører.
 -- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund
 -- »<KODE>: <tabel> <pk> (<detalje>)« efterfulgt af »INDHOLDSHASH_FEJL: <n> fund«: INDHOLDSHASH_TABEL_UKENDT,
 -- INDHOLDSHASH_RAEKKE_MANGLER og (L1a Task 2; <tabel> <pk> er linjens række, detaljen »kolonne <k>: …« nævner den
@@ -114,7 +116,8 @@
 -- eller en ukendt polymorf type), INDHOLDSHASH_NOEGLE_TVETYDIG (en anden række i hele tabellen har samme nøgle; aldrig
 -- et ordinal som udvej), INDHOLDSHASH_NOEGLE_CYKLUS, INDHOLDSHASH_REFERENCE_MANGLER (polymorf reference, id-reference
 -- eller tekst-link uden mål; for en AUDITPAYLOAD-linje er detaljen »payload: …« eller »canonical_person_id: …«) og
--- INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (en regel, der bryder reglerne; <pk> er {"komponent": …}). De fem tælles også som
+-- INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (en regel, der bryder reglerne; <pk> er {"komponent": …}) og (Task 3 fix-runde 1)
+-- INDHOLDSHASH_PAYLOAD_SHA_UKENDT (en sha256-nøgle i en reimport_event-payload uden regel). De tælles også som
 -- noeglefund= i opsummeringen.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -277,6 +280,10 @@ SELECT 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG'::text AS kode, r.tabel, jsonb_build_ob
            THEN 'ankertabellens regel bruger selv '||a.k||' (cyklus)' END
          FROM (SELECT substring(c.k from '^<(.+)\.[^.]+$') AS t, substring(c.k from '\.([^.]+)$') AS k) a
          LEFT JOIN ih_rel ax ON ax.tabel=a.t)
+     -- Fix-runde 1: en beregnet komponent »=navn« skal stå i import_kontrol.beregnede_komponenter() for tabellen.
+     WHEN c.k LIKE '=%' THEN CASE WHEN NOT EXISTS (SELECT 1 FROM import_kontrol.beregnede_komponenter() b
+                                                   WHERE b.tabel=r.tabel AND '='||b.navn=c.k)
+                                  THEN 'den beregnede komponent '||c.k||' er ukendt for tabellen' END
      WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute pa WHERE pa.attrelid=x.relid AND pa.attname=c.k
                         AND pa.attnum>0 AND NOT pa.attisdropped) THEN 'kolonnen '||c.k||' findes ikke'
      WHEN EXISTS (SELECT 1 FROM ih_fjern f WHERE f.tabel=r.tabel AND f.kolonne=c.k)
@@ -316,7 +323,9 @@ BEGIN
   FOREACH v_c IN ARRAY coalesce(p_kolonner,'{}'::text[]) LOOP
     v_ud:=v_ud||jsonb_build_object(v_c,import_kontrol.reference_noegle(p_tabel,v_c,p_raekke));
   END LOOP;
-  IF EXISTS (SELECT 1 FROM unnest(import_kontrol.noegleregel(p_tabel)) k WHERE left(k,1)='<') THEN
+  -- Task 3 fix-runde 1: også en beregnet komponent (»=navn«, fx en fortolknings citater) står ikke i rækkens kolonner,
+  -- så rækkens egen nøgle skal stå i linjen af samme grund som ved et anker.
+  IF EXISTS (SELECT 1 FROM unnest(import_kontrol.noegleregel(p_tabel)) k WHERE left(k,1) IN ('<','=')) THEN
     v_c:='_noegle';
     v_ud:=v_ud||jsonb_build_object('_noegle',import_kontrol.stabil_noegle(p_tabel,p_pk));
   END IF;

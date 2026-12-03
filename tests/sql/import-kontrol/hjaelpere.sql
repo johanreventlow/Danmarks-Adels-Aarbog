@@ -52,8 +52,12 @@
 --   Cachen ugyldiggøres ikke: ændres data i samme transaktion efter første kald, er de cachede nøgler forældede.
 --
 -- Id-fri værdier (L1a Task 3):
--- import_kontrol.id_referencer() -> (tabel, kolonne, maal, begrundelse): id-kolonner uden FK, der er referencer
---   (place.parent_id); reference_noegle, stabil_noegle og indholdshash.sql behandler dem som en FK.
+-- import_kontrol.id_referencer() -> (tabel, kolonne, maal, maal_kolonne, maal_betingelse, begrundelse): id-kolonner
+--   uden FK, der er referencer (place.parent_id; fix-runde 1: interpretation_key-kolonner → fortolkningsfamiliens
+--   version 1, paastand_korrektion.interpretation_id); reference_noegle, stabil_noegle og indholdshash.sql behandler
+--   dem som en FK.
+-- import_kontrol.beregnede_komponenter() og beregnet_komponent(navn, tabel, række) (fix-runde 1): nøglekomponenter
+--   »=navn«, der udledes af andre rækker (private.interpretation: =fortolkning_citater).
 -- import_kontrol.manifest_normaliseret(tabel, kolonne, jsonb) -> jsonb: extraction_run.run_key, der ender på, og
 --   input_sha256, der er, en private.reimport_batch.manifest_sha256, får sha'en erstattet af '<manifest_sha256>'.
 -- import_kontrol.normaliseret_kolonne(tabel, kolonne) -> boolean: kolonner med ikke-injektiv normalisering;
@@ -61,8 +65,9 @@
 -- import_kontrol.tekst_idfri(text) / json_tekst_idfri(jsonb): [[<type>:<id>|…]] → [[<type>:<stabil nøgle>|…]].
 -- import_kontrol.vaerdi_idfri(tabel, kolonne, jsonb): de to ovenfor; bruges for linjens kolonner og nøglernes egne
 --   komponenter, så nøgle og linje ser samme værdi.
--- import_kontrol.payload_sha_tilladt() og payload_idfri(jsonb): audit-payload-projektionen (reimport_event.payload uden
---   _id/_ids-nøgler, uuid'er og sha'er over id-holdig tilstand).
+-- import_kontrol.payload_noegler() og payload_idfri(jsonb): audit-payload-projektionen (reimport_event.payload uden
+--   _id/_ids-nøgler, uuid'er og nøgler med regel fjern; en sha256-nøgle uden regel giver INDHOLDSHASH_PAYLOAD_SHA_UKENDT).
+-- Nøglekomponenter (noegleregler): et kolonnenavn, et anker »<tabel.kolonne« eller (fix-runde 1) en beregnet »=navn«.
 CREATE SCHEMA IF NOT EXISTS import_kontrol;
 
 CREATE OR REPLACE FUNCTION import_kontrol.kanonisk_tekst(p_value jsonb) RETURNS text
@@ -185,6 +190,16 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'PK (rule_key, rule_version); opslagstabel for promotionsregler. rule_key er selv en reference til regellinjen'),
     ('private.interpretation_promotion_rule_line', 'naturlig', ARRAY['rule_key'],
      'PK (rule_key); opslagstabel (regel → prædikat, seedet i schema.sql)'),
+    -- Fortolkninger (fix-runde 1, Ruling 7). interpretation_key er en deterministisk uuid af materiale med source_id
+    -- (interpretation_proposal_key/_material_v2), dvs. ikke ens på kopi og prod, og bruges ikke. Nøglen bygger på
+    -- indhold: kilde, prædikat, version, værdi, den afløste version (supersedes_id, rekursivt) og de citerede klausuler
+    -- (beregnet komponent, import_kontrol.beregnede_komponenter).
+    ('private.interpretation', 'sortering',
+     ARRAY['source_id','predicate','version','value','supersedes_id','=fortolkning_citater'],
+     'UNIQUE (interpretation_key, version), men interpretation_key er en uuid af materiale med source_id. Et forslag '
+     'kendes på kilde, prædikat, værdi og citerede klausuler (post + klausul, som writerens nøglemateriale minus source_id); '
+     'en senere version desuden på den version, den afløser. To fortolkninger med samme indhold og samme citater er '
+     'tvetydige (writeren afviser samme nøglemateriale to gange: REIMPORT_WRITER_INTERPRETATION_PROPOSAL_EXISTS)'),
     -- Steder (L1a Task 3): parent_id er en reference uden hård FK (import_kontrol.id_referencer).
     ('place', 'sortering', ARRAY['navn','type','parent_id'],
      'ingen UNIQUE; et sted kendes på navn, type og det overordnede sted (parent_id, rekursivt). lat/lon er ikke med '
@@ -223,13 +238,69 @@ $$;
 
 -- Id-kolonner uden FK, der er referencer (L1a Task 3): behandles som en FK-kolonne (fjernes og erstattes af den
 -- refererede rækkes stabile nøgle; i en nøgleregel en reference). Eksplicit liste, hver med begrundelse.
-CREATE OR REPLACE FUNCTION import_kontrol.id_referencer()
-RETURNS TABLE(tabel text, kolonne text, maal text, begrundelse text)
+-- maal_kolonne er kolonnen i målet, værdien slås op på (NULL = målets enkeltkolonne-primærnøgle); maal_betingelse er en
+-- ekstra betingelse på målet (alias m), så opslaget rammer præcis én række.
+-- Fix-runde 1 (Ruling 8): en fortolknings interpretation_key (uuid uden FK, fælles for alle versioner) peger på
+-- fortolkningsfamilien; den nøgles som familiens version 1 (UNIQUE (interpretation_key, version)), hvis stabile nøgle
+-- bygger på indhold (nøgleregel for private.interpretation). Uuid'en selv er deterministisk af materiale med source_id
+-- og bruges ikke.
+DROP FUNCTION IF EXISTS import_kontrol.id_referencer();
+CREATE FUNCTION import_kontrol.id_referencer()
+RETURNS TABLE(tabel text, kolonne text, maal text, maal_kolonne text, maal_betingelse text, begrundelse text)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT * FROM (VALUES
-    ('place', 'parent_id', 'place', 'stedhierarki: self-reference uden hård FK (schema.sql: place.parent_id)')
-  ) v(tabel, kolonne, maal, begrundelse)
+    ('place', 'parent_id', 'place', NULL::text, NULL::text,
+     'stedhierarki: self-reference uden hård FK (schema.sql: place.parent_id)'),
+    ('private.interpretation_party', 'interpretation_key', 'private.interpretation', 'interpretation_key', 'm.version=1',
+     'partens fortolkning (PK-del, ingen FK; schema.sql: interpretation_party, skrevet af write_relation_persona)'),
+    ('private.marriage_ordinal_correction', 'interpretation_key', 'private.interpretation', 'interpretation_key', 'm.version=1',
+     'fortolkningsfamilien (uuid uden FK)'),
+    ('private.relation_classification_event', 'interpretation_key', 'private.interpretation', 'interpretation_key',
+     'm.version=1', 'fortolkningsfamilien (uuid uden FK)'),
+    ('private.relation_reopen', 'interpretation_key', 'private.interpretation', 'interpretation_key', 'm.version=1',
+     'fortolkningsfamilien (uuid uden FK)'),
+    ('private.identity_control_parent_card', 'interpretation_key', 'private.interpretation', 'interpretation_key',
+     'm.version=1', 'fortolkningsfamilien (uuid uden FK)'),
+    ('private.identity_control_sample', 'interpretation_key', 'private.interpretation', 'interpretation_key', 'm.version=1',
+     'fortolkningsfamilien (uuid uden FK)'),
+    ('private.text_revision_reconciliation', 'old_interpretation_key', 'private.interpretation', 'interpretation_key',
+     'm.version=1', 'den afløste fortolkningsfamilie (uuid uden FK)'),
+    ('private.text_revision_reconciliation', 'new_interpretation_key', 'private.interpretation', 'interpretation_key',
+     'm.version=1', 'den nye fortolkningsfamilie (uuid uden FK)'),
+    ('paastand_korrektion', 'interpretation_id', 'private.interpretation', NULL::text, NULL::text,
+     'den rettede fortolkning (uuid uden FK; schema.sql: paastand_korrektion)')
+  ) v(tabel, kolonne, maal, maal_kolonne, maal_betingelse, begrundelse)
 $$;
+
+-- Beregnede nøglekomponenter (fix-runde 1, Ruling 7): en komponent »=navn« i en nøgleregel er en værdi, som rækken
+-- ikke selv har som kolonne, men som udledes id-frit af andre rækker. Eksplicit liste, hver med begrundelse;
+-- indholdshash.sql afviser en ukendt (INDHOLDSHASH_NOEGLEREGEL_UGYLDIG).
+CREATE OR REPLACE FUNCTION import_kontrol.beregnede_komponenter()
+RETURNS TABLE(tabel text, navn text, begrundelse text)
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT * FROM (VALUES
+    ('private.interpretation', 'fortolkning_citater',
+     'de citerede klausuler (interpretation_observation: observationens stabile nøgle, evidence_role, ordinal, ordnet '
+     'efter ordinal). Observationens nøgle bærer posten (forekomst, helpost) og klausulen (klausulsæt, ordinal, tekst), '
+     'dvs. det, writerens nøglemateriale (interpretation_proposal_key_material_v2: record_key, ordinals, text_version) '
+     'binder forslaget til, uden source_id. Versioner kopierer observationerne, så hver version har sine')
+  ) v(tabel, navn, begrundelse)
+$$;
+
+CREATE OR REPLACE FUNCTION import_kontrol.beregnet_komponent(p_navn text, p_tabel text, p_raekke jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
+DECLARE v_ud jsonb;
+BEGIN
+  IF p_navn='fortolkning_citater' AND p_tabel='private.interpretation' THEN
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'observation',import_kontrol.stabil_noegle('private.source_observation',jsonb_build_object('id',io.observation_id)),
+             'evidence_role',io.evidence_role,'ordinal',io.ordinal) ORDER BY io.ordinal),'[]'::jsonb)
+      INTO v_ud FROM private.interpretation_observation io WHERE io.interpretation_id=(p_raekke->>'id')::uuid;
+    RETURN v_ud;
+  END IF;
+  RAISE EXCEPTION 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG' USING DETAIL=format('%s: den beregnede komponent =%s er ukendt',
+    p_tabel,p_navn);
+END $$;
 
 -- Manifest-normaliseringen (L1a Task 3, indsnævringen af L0's undtagelse for extraction_run.run_key/input_sha256):
 -- run_key, der ENDER på en reimport-batchs manifest_sha256 (L0's writere: run_key_prefix||manifest_sha256,
@@ -315,39 +386,65 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog AS $$
   SELECT import_kontrol.json_tekst_idfri(import_kontrol.manifest_normaliseret(p_tabel,p_kolonne,p_v))
 $$;
 
--- Sha-nøgler, der bevares i audit-payload-projektionen, fordi deres grundlag er id-frit (L1a Task 3). Alle andre
--- nøgler, der ender på sha256, fjernes (fx authorized_payload_sha256 og state_sha256: sha'er over id-holdig tilstand).
-CREATE OR REPLACE FUNCTION import_kontrol.payload_sha_tilladt()
-RETURNS TABLE(noegle text, begrundelse text)
+-- Payload-nøgler med en eksplicit regel i audit-payload-projektionen (L1a Task 3; fix-runde 1, review I2):
+--   behold  sha-nøgler, hvis grundlag er id-frit; de står i projektionen;
+--   fjern   nøgler, der fjernes (hele værdien), hver med begrundelse: sha'er over id-holdig tilstand og kvitteringer.
+-- En anden nøgle, der ender på sha256, er et fund (INDHOLDSHASH_PAYLOAD_SHA_UKENDT; fail-closed): den næste klasse skal
+-- tage stilling i stedet for, at en id-fri sha stilles tavst usynlig.
+DROP FUNCTION IF EXISTS import_kontrol.payload_sha_tilladt();
+CREATE OR REPLACE FUNCTION import_kontrol.payload_noegler()
+RETURNS TABLE(noegle text, regel text, begrundelse text)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT * FROM (VALUES
-    ('rendition_content_sha256', 'sha af renditionens indhold (bogteksten); build_import_manifest.py:_kildefelter'),
-    ('placement_basis_sha256', 'pakkens id-frie hash af placeringens indhold (grundlaget); build_import_manifest.py'),
-    ('placement_review_sha256', 'input_sha256(art, grundlag): grundlaget uden database-felter; build_import_manifest.py'),
-    ('placement_decision_sha256', 'kanonisk sha af afgørelsen (valg og input_sha256); build_import_manifest.py'),
-    ('runner_manifest_sha256', 'fortolkningsrunnerens manifest; samme værdi som interpretation-proposal-kørslens run_key og '
-                               'input_sha256, som hashes (schema.sql:private.write_interpretation_proposal)')
-  ) v(noegle, begrundelse)
+    ('rendition_content_sha256', 'behold', 'sha af renditionens indhold (bogteksten); build_import_manifest.py:_kildefelter'),
+    ('placement_basis_sha256', 'behold', 'pakkens id-frie hash af placeringens indhold (grundlaget); build_import_manifest.py'),
+    ('placement_review_sha256', 'behold',
+     'input_sha256(art, grundlag): grundlaget uden database-felter; build_import_manifest.py'),
+    ('placement_decision_sha256', 'behold', 'kanonisk sha af afgørelsen (valg og input_sha256); build_import_manifest.py'),
+    ('runner_manifest_sha256', 'behold',
+     'fortolkningsrunnerens manifest (build_43b_manifest.build_manifest): records, ledger-sha, profil, prompt, model, '
+     'restore_identity og kildens source_id, men ingen række-id''er fra målbasen. Manifestet bygges én gang og afspilles '
+     'uændret på kopi og prod, så værdien er ens dér; samme værdi som kørslens run_key/input_sha256, som hashes'),
+    ('verbatim_sha256', 'behold',
+     'sha af en citeret klausuls ordrette tekst (write_interpretation_proposal: cited_clauses[].verbatim_sha256)'),
+    ('authorized_payload_sha256', 'fjern',
+     'reimport_canonical_json_sha256 af den autoriserede payload med uuid''er (source_record_placement_id, '
+     'source_persona_id); red_apply_reimport_person_create'),
+    ('source_payload_sha256', 'fjern', 'en tidligere person_creates authorized_payload_sha256 (id-afledt, se ovenfor)'),
+    ('state_sha256', 'fjern', 'sha af narrativets publiceringstilstand med person-, narrativ- og bindings-id''er'),
+    ('publication_state_sha256', 'fjern', 'som state_sha256 (narrative_publication_state, id-holdig)'),
+    ('result_receipt', 'fjern',
+     'writerens kvittering over de skrevne rækker (fx write_interpretation_proposal, write_relation_persona): rækkerne '
+     'hashes selv i deres linjer, og kvitteringen rummer row_sha256 over id''er, interpretation_key, created_at/decided_at')
+  ) v(noegle, regel, begrundelse)
 $$;
 
 -- Audit-payload-projektionen (L1a Task 3, Ruling 2): reimport_event.payload uden id'er, så writerens input (fx et navn)
 -- indgår i TOTAL. Rekursivt: nøgler, der ender på _id eller _ids, fjernes; strenge, der er en uuid, fjernes (som
--- objektværdi med nøglen, som array-element); en uuid inde i en længere streng erstattes af '<uuid>'; nøgler, der ender
--- på sha256 og ikke står i payload_sha_tilladt(), fjernes; id'er i tekst erstattes (tekst_idfri). Heltals-id'er under
+-- objektværdi med nøglen, som array-element); en uuid inde i en længere streng erstattes af '<uuid>'; nøgler med regel
+-- fjern i payload_noegler() fjernes; en nøgle, der ender på sha256 uden regel dér, giver INDHOLDSHASH_PAYLOAD_SHA_UKENDT
+-- (fix-runde 1; før: fjernet tavst); id'er i tekst erstattes (tekst_idfri). Heltals-id'er under
 -- andre nøgler (fx et array af person-id'er) kan ikke kendes og ville slippe igennem; ende-til-ende-testen med to
 -- baser fanger det for de klasser, den kører.
 CREATE OR REPLACE FUNCTION import_kontrol.payload_idfri(p_v jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
-DECLARE c_uuid constant text:='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+DECLARE c_uuid constant text:='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'; v_ukendt text;
 BEGIN
   CASE jsonb_typeof(p_v)
     WHEN 'string' THEN
       RETURN to_jsonb(import_kontrol.tekst_idfri(regexp_replace(p_v#>>'{}',c_uuid,'<uuid>','g')));
     WHEN 'object' THEN
+      SELECT string_agg(e.key,', ' ORDER BY e.key COLLATE "C") INTO v_ukendt FROM jsonb_each(p_v) e
+       WHERE e.key ~ 'sha256$' AND NOT EXISTS (SELECT 1 FROM import_kontrol.payload_noegler() n WHERE n.noegle=e.key);
+      IF v_ukendt IS NOT NULL THEN
+        RAISE EXCEPTION 'INDHOLDSHASH_PAYLOAD_SHA_UKENDT' USING DETAIL=format('nøglen %s har ingen regel i '
+          'import_kontrol.payload_noegler() (behold med id-frit grundlag eller fjern med begrundelse)',v_ukendt);
+      END IF;
       RETURN coalesce((SELECT jsonb_object_agg(e.key,import_kontrol.payload_idfri(e.value)) FROM jsonb_each(p_v) e
                         WHERE e.key !~ '_ids?$'
                           AND NOT (jsonb_typeof(e.value)='string' AND e.value#>>'{}' ~ ('^'||c_uuid||'$'))
-                          AND (e.key !~ 'sha256$' OR e.key IN (SELECT t.noegle FROM import_kontrol.payload_sha_tilladt() t))),
+                          AND NOT EXISTS (SELECT 1 FROM import_kontrol.payload_noegler() n
+                                           WHERE n.noegle=e.key AND n.regel='fjern')),
                       '{}'::jsonb);
     WHEN 'array' THEN
       RETURN coalesce((SELECT jsonb_agg(import_kontrol.payload_idfri(x.value) ORDER BY x.nr)
@@ -407,7 +504,7 @@ END $$;
 CREATE OR REPLACE FUNCTION import_kontrol.reference_noegle(p_tabel text, p_kolonne text, p_raekke jsonb) RETURNS text
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
 DECLARE v_rel regclass:=import_kontrol.relation(p_tabel); v_type_kol text; v_maal text; v_maal_rel regclass;
-  v_pkkol text; v_k record; v_where text; v_mpk jsonb;
+  v_pkkol text; v_k record; v_where text; v_mpk jsonb; v_mpks jsonb[];
 BEGIN
   IF p_raekke IS NULL OR jsonb_typeof(p_raekke->p_kolonne) IS NULL OR jsonb_typeof(p_raekke->p_kolonne)='null' THEN
     RETURN NULL;
@@ -426,18 +523,32 @@ BEGIN
      WHERE i.indrelid=v_maal_rel AND i.indisprimary;
     RETURN import_kontrol.stabil_noegle(v_maal,jsonb_build_object(v_pkkol,p_raekke->p_kolonne));
   END IF;
-  -- Id-reference uden FK (import_kontrol.id_referencer, fx place.parent_id): målets enkeltkolonne-primærnøgle.
-  SELECT r.maal INTO v_maal FROM import_kontrol.id_referencer() r WHERE r.tabel=p_tabel AND r.kolonne=p_kolonne;
-  IF v_maal IS NOT NULL THEN
+  -- Id-reference uden FK (import_kontrol.id_referencer, fx place.parent_id): rækken i målet, hvis maal_kolonne (ellers
+  -- enkeltkolonne-primærnøglen) har værdien, og som opfylder maal_betingelse (fx en fortolkningsfamilies version 1).
+  SELECT r.* INTO v_k FROM import_kontrol.id_referencer() r WHERE r.tabel=p_tabel AND r.kolonne=p_kolonne;
+  IF v_k.maal IS NOT NULL THEN
+    v_maal:=v_k.maal;
     v_maal_rel:=import_kontrol.relation(v_maal);
-    SELECT min(a.attname) INTO v_pkkol
-      FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
-     WHERE i.indrelid=v_maal_rel AND i.indisprimary HAVING count(*)=1;
-    IF v_maal_rel IS NULL OR v_pkkol IS NULL THEN
-      RAISE EXCEPTION 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG' USING DETAIL=format('id-referencen %s.%s → %s: målet findes ikke '
-        'eller har ikke en primærnøgle med én kolonne',p_tabel,p_kolonne,v_maal);
+    SELECT min(a.attname), min(format_type(a.atttypid,a.atttypmod)) INTO v_pkkol, v_where
+      FROM pg_catalog.pg_attribute a
+     WHERE a.attrelid=v_maal_rel AND a.attname=coalesce(v_k.maal_kolonne,
+       (SELECT min(pa.attname) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute pa ON pa.attrelid=i.indrelid
+          AND pa.attnum=ANY(i.indkey) WHERE i.indrelid=v_maal_rel AND i.indisprimary HAVING count(*)=1));
+    IF v_maal_rel IS NULL OR v_pkkol IS NULL OR import_kontrol.pk_udtryk(v_maal_rel,'m') IS NULL THEN
+      RAISE EXCEPTION 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG' USING DETAIL=format('id-referencen %s.%s → %s: målet eller '
+        'målkolonnen findes ikke',p_tabel,p_kolonne,v_maal);
     END IF;
-    RETURN import_kontrol.stabil_noegle(v_maal,jsonb_build_object(v_pkkol,p_raekke->p_kolonne));
+    EXECUTE format('SELECT array_agg(%s) FROM %s m WHERE m.%I=($1->>%L)::%s%s',import_kontrol.pk_udtryk(v_maal_rel,'m'),
+                   v_maal_rel,v_pkkol,p_kolonne,v_where,coalesce(' AND '||v_k.maal_betingelse,''))
+      INTO v_mpks USING p_raekke;
+    IF coalesce(cardinality(v_mpks),0)=0 THEN
+      RAISE EXCEPTION 'INDHOLDSHASH_REFERENCE_MANGLER' USING DETAIL=format('%s.%s=%s: ingen række i %s (%s=%s%s)',p_tabel,
+        p_kolonne,p_raekke->>p_kolonne,v_maal,v_pkkol,p_raekke->>p_kolonne,coalesce(', '||v_k.maal_betingelse,''));
+    ELSIF cardinality(v_mpks)>1 THEN
+      RAISE EXCEPTION 'INDHOLDSHASH_NOEGLE_TVETYDIG' USING DETAIL=format('%s.%s=%s rammer %s rækker i %s',p_tabel,p_kolonne,
+        p_raekke->>p_kolonne,cardinality(v_mpks),v_maal);
+    END IF;
+    RETURN import_kontrol.stabil_noegle(v_maal,v_mpks[1]);
   END IF;
   -- Fremmednøglen: den mindste med kolonnen (fx source_id → source frem for (created_run_id, source_id) → extraction_run).
   SELECT k.confrelid, k.conkey, k.confkey INTO v_k
@@ -466,7 +577,7 @@ LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
 DECLARE v_regel text[]; v_rel regclass; v_raekke jsonb; v_obj jsonb; v_c text; v_noegle text; v_fundet boolean:=false;
   v_anker_tabel text; v_anker_kol text; v_anker_rel regclass; v_pkkol text; v_pktype text; v_born jsonb; v_bpk jsonb;
   v_har_anker boolean:=false; v_alle_tomme boolean:=true; v_where text:=''; v_tvilling jsonb; v_type_kol text;
-  v_pk_t text; v_pk_r text;
+  v_pk_t text; v_pk_r text; v_ber jsonb; v_where_b text:='';
 BEGIN
   IF p_pk IS NULL THEN RETURN NULL; END IF;
   PERFORM import_kontrol.noegle_cache();
@@ -520,6 +631,13 @@ BEGIN
         v_where:=v_where||format(' AND NOT EXISTS (SELECT 1 FROM %s c WHERE c.%I=t.%I)',v_anker_rel,v_anker_kol,v_pkkol);
       END IF;
       v_obj:=v_obj||jsonb_build_object(v_c,v_born);
+    ELSIF left(v_c,1)='=' THEN
+      -- Fix-runde 1: beregnet komponent »=navn« (import_kontrol.beregnet_komponent), fx en fortolknings citerede
+      -- klausuler. Tvillinger sammenlignes på den beregnede værdi (efter de billige betingelser, se nedenfor).
+      v_ber:=import_kontrol.beregnet_komponent(substr(v_c,2),p_tabel,v_raekke);
+      v_obj:=v_obj||jsonb_build_object(v_c,v_ber);
+      v_where_b:=v_where_b||format(' AND import_kontrol.beregnet_komponent(%L,%L,to_jsonb(t))=%L::jsonb',
+                                   substr(v_c,2),p_tabel,v_ber);
     ELSE
       IF NOT v_raekke ? v_c THEN
         RAISE EXCEPTION 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG' USING DETAIL=format('%s: kolonnen %s findes ikke',p_tabel,v_c);
@@ -560,8 +678,11 @@ BEGIN
       INTO v_pk_t, v_pk_r
       FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
      WHERE i.indrelid=v_rel AND i.indisprimary;
-    EXECUTE format('SELECT %s FROM %s t, %s r WHERE %s AND %s IS DISTINCT FROM %s%s LIMIT 1',
-                   import_kontrol.pk_udtryk(v_rel,'t'),v_rel,v_rel,import_kontrol.pk_betingelse(v_rel,'r'),v_pk_t,v_pk_r,v_where)
+    -- De beregnede komponenter prøves kun på kandidaterne efter de billige betingelser (OFFSET 0 holder underforespørgslen
+    -- adskilt, så planneren ikke beregner dem for hele tabellen).
+    EXECUTE format('SELECT %s FROM (SELECT t.* FROM %s t, %s r WHERE %s AND %s IS DISTINCT FROM %s%s OFFSET 0) t WHERE true%s LIMIT 1',
+                   import_kontrol.pk_udtryk(v_rel,'t'),v_rel,v_rel,import_kontrol.pk_betingelse(v_rel,'r'),v_pk_t,v_pk_r,v_where,
+                   v_where_b)
       INTO v_tvilling USING p_pk;
     IF v_tvilling IS NOT NULL THEN
       RAISE EXCEPTION 'INDHOLDSHASH_NOEGLE_TVETYDIG' USING DETAIL=format('%s nøgle %s deles af %s og %s',p_tabel,v_noegle,
