@@ -13,7 +13,8 @@
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
 # klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2, _s og _kr og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
 # bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige) samt _kc og _ki (L1a Task 1:
-# kollation C og ICU en-US). Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
+# kollation C og ICU en-US) og klonerne _hs (af _hb), _ho og _ht (af _ha) (L1a Task 2). Ved succes droppes de alle; ved
+# fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
 #                                    (tabel, pk) på listen med anden nettoeffekt end »ingen«.
@@ -39,7 +40,20 @@
 #                                    import; i _hb rykkes alle sekvenser i public/private 1000 frem efter fixturen og før
 #                                    importen. TOTAL er ens; hashen er deterministisk (to kørsler på _ha); antallet af
 #                                    udskrevne linjer > 0 og = en uafhængig optælling af listens ikke-audit-nøgler med
-#                                    nettoeffekt; importens bigint-nøgler i _ha og _hb er disjunkte (mindst én).
+#                                    nettoeffekt; importens bigint-nøgler i _ha og _hb er disjunkte (mindst én). Med L1a
+#                                    Task 2 bærer referencerne stabile nøgler, så det beviser også, at nøglerne er ens på
+#                                    tværs af baser med forskellige id'er.
+#   byttede_tilhoersforhold_opdages  (L1a Task 2) klon _hs af _hb, hvor de to importpersoners identitetsreferencer er byttet
+#                                    (test-noegler.sql -v trin=bytte): TOTAL ≠ _hb's, samme antal linjer, og kun
+#                                    identitets- og identitetshændelseslinjerne afviger.
+#   flere_observationer_samme_element (L1a Task 2) klon _ho af _ha med to klausulobservationer under samme element, ens
+#                                    bortset fra klausulsættet, og en omtale på hver (på listen; -v trin=observationer):
+#                                    import_kontrol.stabil_noegle giver to forskellige nøgler, hashen er grøn, og de fire
+#                                    nye linjer er to forskellige observationer og to forskellige omtaler.
+#   ens_eksisterende_rækker_tvetydige (L1a Task 2) klon _ht af _ha med en eksisterende person uden eksterne id'er ved siden
+#                                    af fixturens linkperson (-v trin=tvilling): INDHOLDSHASH_NOEGLE_TVETYDIG for
+#                                    importens text_mention (personen og tvillingen i detaljen), præcis ét fund, exit ≠ 0,
+#                                    ingen TOTAL; to kørsler giver det samme.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
@@ -48,8 +62,9 @@
 #   kontrolraekke_aendret            (Codex MELLEM1) klon _kr: importen alene er grøn (importens creation_import-række
 #                                    går forberedt → delvist skrevet); derefter ændrer en anden forbindelse import_key og
 #                                    (på et nyt snapshot) source_id → IMPORT_SAMMENLIGNING_KONTROLTABEL med kolonnen.
-#   manglende_raekke_fejler          (Task 9, fix-runde 1) på _hc: importens person_external_id for person 2 slettes uden
-#                                    om listen → INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL; en opdigtet
+#   manglende_raekke_fejler          (Task 9, fix-runde 1) på _hc: importens text_mention slettes uden om listen (indtil
+#                                    L1a Task 2 person 2's person_external_id, som nu er personens nøgleanker)
+#                                    → INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL; en opdigtet
 #                                    listerække i en ukendt tabel → også INDHOLDSHASH_TABEL_UKENDT.
 #   samme_total_paa_tvaers_af_kollation  (L1a Task 1) to friske baser: _kc med createdb --locale=C og _ki med
 #                                    --locale-provider=icu --icu-locale=en-US; samme fixture med opdigtet
@@ -67,7 +82,7 @@ p=${1:?database-praefiks}
 # Ruling 29: præfikset skal være et rent basenavn; med »=« eller mellemrum læser psql -d det som en forbindelsesstreng.
 [[ "$p" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_SAMMENLIGNING_NAVN_UGYLDIG: præfiks='$p' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }
 D=tests/sql/import-kontrol
-[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] && [ -f "$D/hjaelpere.sql" ] && [ -f "$D/lokal-forbindelse.sh" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql/hjaelpere.sql/lokal-forbindelse.sh mangler i $D (kør fra repo-roden)" >&2; exit 1; }
+[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] && [ -f "$D/hjaelpere.sql" ] && [ -f "$D/test-noegler.sql" ] && [ -f "$D/lokal-forbindelse.sh" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql/hjaelpere.sql/test-noegler.sql/lokal-forbindelse.sh mangler i $D (kør fra repo-roden)" >&2; exit 1; }
 # Miljøet: kun en lokal server (fælles fail-closed vagt; IMPORT_MILJOE_IKKE_LOKAL før enhver forbindelse, se filen).
 # shellcheck source=import-kontrol/lokal-forbindelse.sh
 . "$D/lokal-forbindelse.sh"
@@ -76,8 +91,8 @@ lokal_server postgres
 echo "IMPORT_SAMMENLIGNING_MILJOE: PGHOST=${PGHOST:-} server=${LOKAL_SERVER:-unix-socket}"
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
 E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"; KR="${p}_kr"
-KC="${p}_kc"; KI="${p}_ki"
-BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI")
+KC="${p}_kc"; KI="${p}_ki"; HS="${p}_hs"; HO="${p}_ho"; HT="${p}_ht"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -355,6 +370,62 @@ n_faelles=$(LC_ALL=C comm -12 "$tmp/ha.noegler" "$tmp/hb.noegler" | wc -l | tr -
   || { diff "$tmp/ha.linjer" "$tmp/hb.linjer" >&2 || true; fail "samme_resultat_to_baser: TOTAL $tot_a ($HA) ≠ $tot_b ($HB)"; }
 echo "OK samme_resultat_to_baser (TOTAL $tot_a; $n_lin linjer; $n_big_b bigint-nøgler, alle med andet id i $HB; $n_seq sekvenser rykket)"
 
+# ---------- byttede_tilhoersforhold_opdages (L1a Task 2) ----------
+# Klon _hs af _hb: de to importpersoners identitetsreferencer byttes (test-noegler.sql -v trin=bytte; persona p1's
+# identitet og hændelser peger på person p2 og omvendt). Rækkerne, listen og alt id-frit indhold er det samme, så før
+# L1a gav det samme TOTAL; nu bærer canonical_person_id personens stabile nøgle, så TOTAL afviger, og præcis
+# identitets- og identitetshændelseslinjerne er forskellige.
+createdb -T "$HB" "$HS"
+koer "$HS" "$D/test-noegler.sql" -v trin=bytte
+tot_s=$(idhash "$HS" "$tmp/hs.log")
+idlinjer "$tmp/hs.log" > "$tmp/hs.linjer"
+LC_ALL=C comm -3 "$tmp/hb.linjer" "$tmp/hs.linjer" | sed 's/^[[:space:]]*//' | cut -d'|' -f1 | LC_ALL=C sort -u > "$tmp/hs.tabeller"
+[ "$tot_s" != "$tot_b" ] && [ "$(wc -l < "$tmp/hs.linjer" | tr -d ' ')" = "$(wc -l < "$tmp/hb.linjer" | tr -d ' ')" ] \
+  && [ "$(tr '\n' ' ' < "$tmp/hs.tabeller")" = 'private.source_persona_identity private.source_persona_identity_event ' ] \
+  || { cat "$tmp/hs.tabeller" >&2; diff "$tmp/hb.linjer" "$tmp/hs.linjer" >&2 || true
+       fail "byttede_tilhoersforhold_opdages: TOTAL $tot_s ($HS) skulle afvige fra $tot_b ($HB) i præcis identitetslinjerne"; }
+echo "OK byttede_tilhoersforhold_opdages (TOTAL $tot_s ≠ $tot_b; kun identitet og identitetshændelser afviger)"
+
+# ---------- flere_observationer_samme_element (L1a Task 2) ----------
+# Klon _ho af _ha: to klausulobservationer under samme element, id-frit ens bortset fra klausulsættet, og en omtale på
+# hver, id-frit ens bortset fra observationen (test-noegler.sql -v trin=observationer; de fire rækker på listen). De to
+# observationer får hver sin stabile nøgle (ingen tvetydighed, intet ordinal), hashen er grøn, og de to omtalelinjer er
+# forskellige (før L1a var de ens, fordi observation_id blev fjernet).
+createdb -T "$HA" "$HO"
+koer "$HO" "$D/test-noegler.sql" -v trin=observationer
+obs_a=$(indst "$HO" noegle_obs_a); obs_b=$(indst "$HO" noegle_obs_b)
+# indholdshash.sql ruller sine hjælpere tilbage; her kaldes stabil_noegle direkte (Task 3's grænseflade), så de indlæses.
+q "$HO" -f "$D/hjaelpere.sql"
+n_a=$(a "$HO" "SELECT import_kontrol.stabil_noegle('private.source_observation',jsonb_build_object('id','$obs_a'))")
+n_b=$(a "$HO" "SELECT import_kontrol.stabil_noegle('private.source_observation',jsonb_build_object('id','$obs_b'))")
+tot_o=$(idhash "$HO" "$tmp/ho.log")
+idlinjer "$tmp/ho.log" > "$tmp/ho.linjer"
+LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/ho.linjer" > "$tmp/kun-ho.linjer"
+[[ "$n_a" =~ ^[0-9a-f]{64}$ ]] && [[ "$n_b" =~ ^[0-9a-f]{64}$ ]] && [ "$n_a" != "$n_b" ] \
+  && [ "$(grep -c '^private\.source_observation|' "$tmp/kun-ho.linjer")" = 2 ] \
+  && [ "$(grep -c '^private\.source_mention|' "$tmp/kun-ho.linjer")" = 2 ] \
+  && [ "$(wc -l < "$tmp/kun-ho.linjer" | tr -d ' ')" = 4 ] && [ "$tot_o" != "$tot_a" ] \
+  || { cat "$tmp/kun-ho.linjer" >&2; fail "flere_observationer_samme_element: nøgler $n_a / $n_b, eller de fire nye linjer er ikke to forskellige observationer og to forskellige omtaler"; }
+echo "OK flere_observationer_samme_element (to observationer, to nøgler; to omtalelinjer skilles af observationens nøgle)"
+
+# ---------- ens_eksisterende_rækker_tvetydige (L1a Task 2) ----------
+# Klon _ht af _ha: en eksisterende person uden eksterne id'er (ikke på listen) ved siden af fixturens linkperson, som
+# importens text_mention peger på (test-noegler.sql -v trin=tvilling). Person-reglens nøgle kan ikke skille dem, så
+# hashen afviser text_mention-linjen med INDHOLDSHASH_NOEGLE_TVETYDIG (personen og nøglen i detaljen), exit ≠ 0 og
+# ingen TOTAL; den falder ikke tilbage på et ordinal eller id. To kørsler giver samme afvisning.
+createdb -T "$HA" "$HT"
+koer "$HT" "$D/test-noegler.sql" -v trin=tvilling
+tvilling=$(indst "$HT" noegle_tvilling)
+tm_pk=$(a "$HT" "SELECT DISTINCT pk::text FROM private.creation_import_write WHERE import_id='$(imp "$HT")' AND tabel='text_mention'")
+[ -n "$tm_pk" ] || fail "ens_eksisterende_rækker_tvetydige: importens text_mention står ikke på listen"
+for k in 1 2; do
+  idhash_roed "$HT" "$tmp/ht$k.log" INDHOLDSHASH_NOEGLE_TVETYDIG "text_mention $tm_pk"
+  grep -qF "(kolonne maal_id: person nøgle " "$tmp/ht$k.log" && grep -qF "{\"id\": $tvilling}" "$tmp/ht$k.log" \
+    && grep -q "^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* noeglefund=1 fund=1$" "$tmp/ht$k.log" \
+    || { cat "$tmp/ht$k.log" >&2; fail "ens_eksisterende_rækker_tvetydige: forventede præcis ét fund, person og tvillingen $tvilling i detaljen"; }
+done
+echo "OK ens_eksisterende_rækker_tvetydige (INDHOLDSHASH_NOEGLE_TVETYDIG for text_mention → person; tvillingen er ikke på listen)"
+
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
 # afvige fra _ha's, og præcis én linje (person) må være forskellig (audit-rækkerne fra den ekstra batch tæller ikke).
@@ -389,20 +460,23 @@ sha_slettet=$(a "$HC" "SELECT encode(sha256(convert_to('{\"_slettet\":true}','UT
 echo "OK aendring_opdages (TOTAL $tot_c ≠ $tot_a; én person-linje afviger; ÆNDRET og SLETTET som dokumenteret)"
 
 # ---------- manglende_raekke_fejler (Task 9, fix-runde 1, I3) ----------
-# En NY-nøgle, hvis række er slettet bagefter uden om listen (en anden session sletter importens person_external_id for
-# person 2, uden indstilling), må ikke give en tavs TOTAL: INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL. Derefter
-# også en opdigtet listerække i en tabel, der ikke findes → INDHOLDSHASH_TABEL_UKENDT (begge fund i samme kørsel).
-peid=$(a "$HC" "DELETE FROM public.person_external_id WHERE record_key='testslaegt-s-p2' AND source_id=-990031 RETURNING person_id" | head -1)
-[ -n "$peid" ] || fail "manglende_raekke_fejler: person_external_id for testslaegt-s-p2 fandtes ikke"
-pe_pk=$(a "$HC" "SELECT DISTINCT pk::text FROM private.creation_import_write WHERE import_id='$IMPC' AND tabel='person_external_id'
-  AND pk->>'person_id'='$peid'")
-[ -n "$pe_pk" ] || fail "manglende_raekke_fejler: person_external_id $peid står ikke på listen"
-idhash_roed "$HC" "$tmp/hc3.log" INDHOLDSHASH_RAEKKE_MANGLER "person_external_id $pe_pk"
+# En NY-nøgle, hvis række er slettet bagefter uden om listen (en anden session sletter importens text_mention, uden
+# indstilling), må ikke give en tavs TOTAL: INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL. Derefter også en
+# opdigtet listerække i en tabel, der ikke findes → INDHOLDSHASH_TABEL_UKENDT (begge fund i samme kørsel).
+# L1a Task 2: indtil da blev person 2's person_external_id slettet. Det er nu også personens nøgleanker (nøglereglen for
+# person), så sletningen gjorde person 2 tvetydig med fixturens linkperson og gav seks INDHOLDSHASH_NOEGLE_TVETYDIG-fund
+# ud over det ene, tilfældet prøver; text_mention refereres ikke af andre rækker.
+pe_pk=$(a "$HC" "SELECT DISTINCT pk::text FROM private.creation_import_write WHERE import_id='$IMPC' AND tabel='text_mention'")
+[ -n "$pe_pk" ] || fail "manglende_raekke_fejler: importens text_mention står ikke på listen"
+[ "$(a "$HC" "DELETE FROM public.text_mention WHERE kilde_type='narrative' AND maal_type='person'
+  AND kilde_id=('$pe_pk'::jsonb->>'kilde_id')::bigint AND maal_id=('$pe_pk'::jsonb->>'maal_id')::bigint RETURNING 1" | head -1)" = 1 ] \
+  || fail "manglende_raekke_fejler: text_mention $pe_pk fandtes ikke"
+idhash_roed "$HC" "$tmp/hc3.log" INDHOLDSHASH_RAEKKE_MANGLER "text_mention $pe_pk"
 grep -q "^INDHOLDSHASH: .* mangler=1 tabel_ukendt=0 .* fund=1$" "$tmp/hc3.log" \
   || { cat "$tmp/hc3.log" >&2; fail "manglende_raekke_fejler: forventede præcis ét fund (mangler=1)"; }
 opdigt_hc private.findes_ikke '{"id":-990079}' INSERT slettes
 idhash_roed "$HC" "$tmp/hc4.log" INDHOLDSHASH_TABEL_UKENDT 'private.findes_ikke {"id": -990079}'
-grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: person_external_id $pe_pk (" "$tmp/hc4.log" \
+grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: text_mention $pe_pk (" "$tmp/hc4.log" \
   && grep -q "^INDHOLDSHASH: .* mangler=1 tabel_ukendt=1 .* fund=2$" "$tmp/hc4.log" \
   || { cat "$tmp/hc4.log" >&2; fail "manglende_raekke_fejler: forventede begge fund (mangler=1, tabel_ukendt=1)"; }
 echo "OK manglende_raekke_fejler (INDHOLDSHASH_RAEKKE_MANGLER og INDHOLDSHASH_TABEL_UKENDT, exit ≠ 0, ingen TOTAL)"

@@ -122,6 +122,9 @@ viser `import_kontrol.kanonisk_tekst`. Id-fri række = `to_jsonb(r)` uden: PK-ko
 hvert par fra `creation_import_polymorf()`; alle `timestamptz`-kolonner; `principal_id`, `actor_id`, `*_by`; projektion
 art `cache`; og undtagelseslisten i filen (`ih_undtagelse`, af enhver type, hver med begrundelse og den kode, der beregner
 værdien). Kolonnelisten beregnes fra `pg_catalog`; sessionsindstillingerne låses som i `creation_import_after_sha`.
+**L1a Task 2:** FK-kolonner og polymorfe `_id`'er fjernes ikke længere, men erstattes af den refererede rækkes stabile
+nøgle (se »Stabile nøgler for tilhørsforhold« nedenfor), medmindre kolonnen også rammes af aktør, `timestamptz`, `cache`
+eller undtagelseslisten (fx `change_set.actor_id` → `auth.users` forbliver fjernet).
 
 Undtagelseslisten (fundet ved at sammenligne to friske baser med `vis=1`; kun id-afledte kolonner):
 `private.extraction_run.manifest` (batchens uuid), `private.source_record_occurrence.structural_fingerprint` (sha af
@@ -143,8 +146,11 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
 
 **Kendte grænser — videregives til L1a:**
 
-1. **Grafstrukturen (planens designvalg 4):** hvilket faktum der hænger på hvilken person, sammenlignes ikke af den
-   id-fri hash, fordi FK-, uuid- og polymorfe id-kolonner fjernes. L0's bevis dækker kun indhold, ikke tilhørsforhold.
+1. **Grafstrukturen (planens designvalg 4): lukket i L1a Task 2** for FK-kolonner og polymorfe `_id`'er (stabile
+   nøgler; `byttede_tilhoersforhold_opdages`). Tilbage: uuid-kolonner uden FK (`stream_ref`, `record_ref`) fjernes
+   stadig; et byttet nøgleanker (fx `person_external_id.person_id` mellem to ellers ens personer) omdøber kun
+   personerne og ses kun gennem rækker, der refererer dem; rækkens egen nøgle står ikke i dens linje. Id'er i tekst
+   og `place.parent_id` er Task 3 (pkt. 7).
 2. **Id-frit indhold inde i undtagne kolonner er usynligt**, fordi hele kolonnen fjernes. Konkret i dag: payloadens
    `name` (person_create gemmer det ellers kun i audit-hændelsen `reimport_event.payload` og i de undtagne sha'er
    `structural_fingerprint` og `authorized_payload_sha256`; `visning_*` er cache); `placement_basis_sha256`,
@@ -191,10 +197,55 @@ forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før 
 deterministisk hash, linjeantal = en uafhængig optælling og disjunkte bigint-nøgler. `aendring_opdages` sætter i `_hc`
 én importpersons `koen` i en fjerde batch (`test-import.sql -v aendring=1`) og kræver en anden TOTAL med præcis én
 afvigende person-linje; to opdigtede listerækker dækker derefter grenene ÆNDRET og SLETTET (`{"_slettet":true}`),
-som den syntetiske import ikke giver. `manglende_raekke_fejler` sletter importens `person_external_id` for person 2
-uden om listen og kræver `INDHOLDSHASH_RAEKKE_MANGLER`, exit ≠ 0 og ingen TOTAL; en opdigtet listerække i en ukendt
-tabel giver desuden `INDHOLDSHASH_TABEL_UKENDT`. Alle grønne kørsler kræver `mangler=0 tabel_ukendt=0 … fund=0` og
-TOTAL som sidste linje.
+som den syntetiske import ikke giver. `manglende_raekke_fejler` sletter importens `text_mention` uden om listen og
+kræver `INDHOLDSHASH_RAEKKE_MANGLER`, exit ≠ 0 og ingen TOTAL; en opdigtet listerække i en ukendt tabel giver desuden
+`INDHOLDSHASH_TABEL_UKENDT`. (Indtil L1a Task 2 slettede tilfældet person 2's `person_external_id`; den er nu
+personens nøgleanker, så sletningen gav også seks `INDHOLDSHASH_NOEGLE_TVETYDIG`.) Alle grønne kørsler kræver
+`mangler=0 tabel_ukendt=0 … fund=0` og TOTAL som sidste linje.
+
+### Stabile nøgler for tilhørsforhold (L1a Task 2)
+
+Den id-fri række viser, hvem en oplysning hører til, uden id'er: hver FK-kolonne og hver polymorf `_id`
+(`creation_import_polymorf()`) står med den refererede rækkes **stabile nøgle** (`import_kontrol.stabil_noegle(tabel,
+pk)` i `hjaelpere.sql`; NULL forbliver NULL). Nøglen er `kanonisk_sha` af `{"_tabel": …, <komponent>: værdi, …}` efter
+tabellens **nøgleregel** (`import_kontrol.noegleregler()`, én række pr. tabel med begrundelse; `noegleregel(tabel)`
+giver komponenterne):
+
+- **naturlig:** kolonnerne i en UNIQUE-constraint/-indeks eller PK uden egne id-/uuid-kolonner, fx
+  `private.source_record(source_id, record_key)`, `private.source_persona(source_id, persona_key)`,
+  `private.source_record_occurrence(rendition_id, extraction_run_id, occurrence_key)`, versionerede hændelser
+  `(…_id, version)`; referencer i nøglen erstattes rekursivt;
+- **sortering:** en fuldt id-fri sorteringsnøgle, hvor der ikke er en naturlig nøgle, fx `private.source_observation`
+  (forekomst, forælder, klausulsæt, `clause_ordinal`, art, side, tegnspænd, tekst), `private.source_mention`,
+  `narrative` (subjekt, kilde, side; ikke teksten, som kan rumme id'er), `source` (slags, titel, udgave, år,
+  import_key) og `change_set` (operation, subjekt). Et **anker** `<tabel.kolonne` bruges, hvor rækken ikke har id-frie
+  egne kolonner, der skiller: `person` kendes på sine `person_external_id`'er, `private.extraction_run` på de
+  kildeposter og personaer, kørslen skabte (dens `run_key`/`input_sha256` er id-afledte i L0);
+- **ingen:** audit-tabeller uden stabil nøgle (`change_event`, `reimport_authorization`, `reimport_batch`,
+  `reimport_event`); en reference til dem giver en fejl.
+
+Der bruges aldrig ordinal efter indsættelsesorden eller uuid. Fejl (fund på linjens række, ingen TOTAL):
+`INDHOLDSHASH_NOEGLEREGEL_MANGLER` (tabellen har ingen regel eller art ingen; ukendt polymorf type),
+`INDHOLDSHASH_NOEGLE_TVETYDIG` (en anden række i **hele** tabellen, ikke kun importens, har samme nøgle; referencer
+sammenlignes på id, fordi deres egne nøgler er afprøvet entydige), `INDHOLDSHASH_NOEGLE_CYKLUS`,
+`INDHOLDSHASH_REFERENCE_MANGLER` og `INDHOLDSHASH_NOEGLEREGEL_UGYLDIG` (reglerne prøves selv: kolonnen skal findes og
+stå i den id-fri række eller være en reference; et anker skal være en fremmednøgle til tabellen, og ankertabellens
+regel må ikke pege tilbage). Nøglerne caches pr. kørsel i `pg_temp.import_kontrol_noegle` og beregnes kun for rækker,
+der refereres (opsummeringens `noegler=`).
+
+Tilfældene: `byttede_tilhoersforhold_opdages` (klon af `_hb`, hvor de to importpersoners identitetsreferencer er
+byttet: TOTAL afviger, kun identitetslinjerne), `flere_observationer_samme_element` (to klausulobservationer under
+samme element, ens bortset fra klausulsættet, og en omtale på hver: to nøgler, to forskellige omtalelinjer) og
+`ens_eksisterende_rækker_tvetydige` (en eksisterende person uden eksterne id'er ved siden af fixturens linkperson:
+`INDHOLDSHASH_NOEGLE_TVETYDIG` for importens `text_mention`). De opdigtede ændringer står i `test-noegler.sql`. TOTAL
+for den syntetiske import ændrede sig fra `77ffdef7…` til `38529688…` (referencerne er nu med).
+
+**Kendte rester:** `change_set`s nøgle (operation, subjekt) bliver tvetydig, hvis en import laver to ændringssæt med
+samme operation på samme subjekt; en `extraction_run`, der ikke skabte kildeposter eller personaer, er kun entydig,
+hvis ingen anden kørsel på kilden med samme versioner heller gjorde; en person uden eksterne id'er er kun entydig, hvis
+den er den eneste i basen; og et narrativ kun, hvis subjektet ikke har to narrativer fra samme kilde og side. Alle
+giver `INDHOLDSHASH_NOEGLE_TVETYDIG` (fail-closed), ikke en forkert TOTAL; L1-klasser, der rammer dem, skal skærpe
+reglen.
 
 ## Kanonisering og kollation (L1a Task 1)
 

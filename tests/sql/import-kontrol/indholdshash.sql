@@ -23,11 +23,11 @@
 -- bærer nonce, expires_at og database_identity (med basens navn), som altid er forskellige mellem to kørsler.
 -- Audit-nøglerne tælles kun (audit= i opsummeringen).
 --
--- idfri_sha = import_kontrol.kanonisk_sha(to_jsonb(rækken) minus de fjernede kolonner) for den aktuelle række
--- (NY og ÆNDRET). kanonisk_sha (hjaelpere.sql) sorterer json-nøgler COLLATE "C", så TOTAL er den samme på baser med
--- forskellig kollation (C, glibc, macOS-libc, ICU som prod); skemaets reimport_canonical_json_sha256 sorterer med basens
--- kollation og bruges ikke her (L1a Task 1, testen samme_total_paa_tvaers_af_kollation). Fjernede kolonner, beregnet fra
--- pg_catalog pr. tabel:
+-- idfri_sha = import_kontrol.kanonisk_sha(to_jsonb(rækken) minus de fjernede kolonner, plus de erstattede) for den
+-- aktuelle række (NY og ÆNDRET). kanonisk_sha (hjaelpere.sql) sorterer json-nøgler COLLATE "C", så TOTAL er den samme på
+-- baser med forskellig kollation (C, glibc, macOS-libc, ICU som prod); skemaets reimport_canonical_json_sha256 sorterer
+-- med basens kollation og bruges ikke her (L1a Task 1, testen samme_total_paa_tvaers_af_kollation). Fjernede kolonner,
+-- beregnet fra pg_catalog pr. tabel:
 --   pk_default   PK-kolonner med default (identity eller fx gen_random_uuid());
 --   uuid         alle kolonner af typen uuid (også UNIQUE-referencer med default og referencer uden default);
 --   fk           alle kolonner i en fremmednøgle (pg_constraint contype 'f');
@@ -36,6 +36,16 @@
 --   aktoer       kolonner, der hedder principal_id eller actor_id eller ender på _by;
 --   cache        projektion art cache fra private.creation_import_projektion() (visning_* m.fl.);
 --   undtagelse   den navngivne undtagelsesliste nedenfor (ih_undtagelse), af enhver type, hver med begrundelse.
+-- Erstattede kolonner (L1a Task 2, ih_erstatkol): en kolonne ramt af fk eller polymorf, men ikke af aktoer,
+-- timestamptz, cache eller undtagelse, står i den id-fri række med den refererede rækkes stabile nøgle
+-- (import_kontrol.reference_noegle/stabil_noegle i hjaelpere.sql; NULL forbliver NULL), så TOTAL ser, hvem en række
+-- hører til. Det gælder også PK-kolonner, der er referencer (fx person_external_id.person_id). Nøglen er sha'en af den
+-- refererede rækkes nøgleregel (import_kontrol.noegleregler(): naturlig nøgle, id-fri sorteringsnøgle eller anker), med
+-- referencer erstattet rekursivt; den er ens på to baser med forskellige id'er (samme_resultat_to_baser). En række, hvis
+-- nøgle ikke kan beregnes entydigt, giver et fund (se fejlkoderne) og ingen TOTAL. Nøglereglerne prøves også selv mod
+-- kataloget og reglerne ovenfor (ih_regelfund): en regel må kun bruge kolonner, der står i den id-fri række eller
+-- erstattes. Nøglerne caches pr. kørsel (pg_temp.import_kontrol_noegle) og beregnes kun for rækker, der refereres (I4);
+-- opsummeringen tæller dem (noegler=).
 -- Sessionsindstillingerne låses som i private.creation_import_after_sha (timezone UTC, extra_float_digits 1,
 -- IntervalStyle postgres, bytea_output hex), så resultatet ikke afhænger af sessionen.
 --
@@ -48,9 +58,13 @@
 -- i public/private med primærnøgle (INDHOLDSHASH_TABEL_UKENDT, alle klasser).
 --
 -- Kendte grænser — videregives til L1a:
---   1. Grafstrukturen (planens designvalg 4): hvilket faktum der hænger på hvilken person, sammenlignes ikke af den
---      id-fri hash. FK-, uuid- og polymorfe id-kolonner fjernes, så to imports, der giver samme rækker, men hænger dem
---      på forskellige personer, giver samme TOTAL. L0's bevis dækker kun indhold, ikke tilhørsforhold.
+--   1. Grafstrukturen (planens designvalg 4): LUKKET i L1a Task 2 for FK-kolonner og polymorfe _id'er (erstattes af
+--      stabile nøgler, se ovenfor; testen byttede_tilhoersforhold_opdages). Tilbage: uuid-kolonner uden FK (fx
+--      narrative_publication_event.stream_ref, narrative_record_publication.record_ref) fjernes stadig; referencer, der
+--      også er aktør (actor_id → auth.users) fjernes stadig; et byttet nøgleanker (fx person_external_id.person_id
+--      mellem to ellers ens personer) omdøber kun personerne og ses kun gennem rækker, der refererer dem; og rækkens egen
+--      nøgle står ikke i dens linje, så to id-frit ens rækker i samme tabel (fx to personer) giver to ens linjer.
+--      Id'er inde i tekst ([[person:<id>|…]]) og place.parent_id er L1a Task 3.
 --   2. Id-frit indhold INDE I de undtagne kolonner er usynligt for hashen, fordi hele kolonnen fjernes. Konkret i dag:
 --      payloadens name (person_create gemmer det ellers kun i audit-hændelsen reimport_event.payload og i de undtagne
 --      sha'er structural_fingerprint og authorized_payload_sha256; visning_* er cache); placement_basis_sha256,
@@ -66,7 +80,12 @@
 --      ellers kan to imports med forskelligt indhold give samme TOTAL (se undtagelseslisten og README.md).
 -- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund
 -- »<KODE>: <tabel> <pk> (<detalje>)« efterfulgt af »INDHOLDSHASH_FEJL: <n> fund«: INDHOLDSHASH_TABEL_UKENDT,
--- INDHOLDSHASH_RAEKKE_MANGLER.
+-- INDHOLDSHASH_RAEKKE_MANGLER og (L1a Task 2; <tabel> <pk> er linjens række, detaljen »kolonne <k>: …« nævner den
+-- refererede tabel og nøgle) INDHOLDSHASH_NOEGLEREGEL_MANGLER (en reference til en tabel uden nøgleregel, art ingen,
+-- eller en ukendt polymorf type), INDHOLDSHASH_NOEGLE_TVETYDIG (en anden række i hele tabellen har samme nøgle; aldrig
+-- et ordinal som udvej), INDHOLDSHASH_NOEGLE_CYKLUS, INDHOLDSHASH_REFERENCE_MANGLER (polymorf reference uden mål) og
+-- INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (en regel, der bryder reglerne; <pk> er {"komponent": …}). De fem tælles også som
+-- noeglefund= i opsummeringen.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?import_id}
@@ -96,8 +115,10 @@ SELECT :'import_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
   SELECT 1/0 AS import_ukendt;
 \endif
 
--- import_kontrol.kanonisk_tekst/kanonisk_sha (idempotent; rulles tilbage med resten).
+-- import_kontrol.kanonisk_tekst/kanonisk_sha og nøglefunktionerne (idempotent; rulles tilbage med resten). Nøglecachen
+-- oprettes her, så opsummeringen kan tælle den (noegler=).
 \ir hjaelpere.sql
+SELECT import_kontrol.noegle_cache() IS NULL AS noegle_cache_klar \gset
 
 -- Hele importen: vinduet (-1, max(id)].
 SELECT -1 AS g_foer, coalesce(max(id),-1) AS g_efter FROM private.creation_import_write \gset
@@ -203,23 +224,81 @@ SELECT p.tabel, p.kolonne, 'cache' FROM private.creation_import_projektion() p W
 UNION ALL
 SELECT u.tabel, u.kolonne, 'undtagelse' FROM ih_undtagelse u;
 
+-- L1a Task 2: kolonner, der ikke fjernes, men erstattes af den refererede rækkes stabile nøgle
+-- (import_kontrol.reference_noegle i hjaelpere.sql): FK-kolonner og polymorfe _id'er, medmindre kolonnen også fjernes
+-- som aktør, timestamptz, cache eller af undtagelseslisten (de forbliver fjernet; fx change_set.actor_id → auth.users).
+CREATE TEMP TABLE ih_erstatkol ON COMMIT DROP AS
+SELECT f.tabel, f.kolonne FROM ih_fjern f GROUP BY f.tabel, f.kolonne
+HAVING bool_or(f.regel IN ('fk','polymorf')) AND NOT bool_or(f.regel IN ('aktoer','timestamptz','cache','undtagelse'));
+
+-- Nøglereglerne (import_kontrol.noegleregler()) prøves mod kataloget og hashens regler: en regel må kun bruge kolonner,
+-- der står i den id-fri række (eller erstattes af en nøgle), ellers ville nøglen bære id'er eller flygtige værdier.
+CREATE TEMP TABLE ih_regelfund ON COMMIT DROP AS
+SELECT 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG'::text AS kode, r.tabel, jsonb_build_object('komponent',c.k) AS pk, d.detalje
+  FROM import_kontrol.noegleregler() r
+  LEFT JOIN LATERAL unnest(r.noegle) c(k) ON true
+  LEFT JOIN ih_rel x ON x.tabel=r.tabel
+ CROSS JOIN LATERAL (SELECT CASE
+     WHEN x.relid IS NULL THEN 'tabellen findes ikke i public/private'
+     WHEN (SELECT count(*) FROM import_kontrol.noegleregler() r2 WHERE r2.tabel=r.tabel)>1 THEN 'tabellen har flere regler'
+     WHEN r.art NOT IN ('naturlig','sortering','ingen') THEN 'art '||coalesce(r.art,'NULL')||' er ukendt'
+     WHEN btrim(coalesce(r.begrundelse,''))='' THEN 'begrundelsen mangler'
+     WHEN r.art='ingen' THEN CASE WHEN r.noegle IS NOT NULL THEN 'art ingen med en nøgle' END
+     WHEN coalesce(cardinality(r.noegle),0)=0 THEN 'tom nøgle'
+     WHEN c.k LIKE '<%' THEN (
+       SELECT CASE
+         WHEN ax.relid IS NULL THEN 'ankertabellen '||coalesce(a.t,'?')||' findes ikke'
+         WHEN (SELECT count(*) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute pa ON pa.attrelid=i.indrelid
+                 AND pa.attnum=ANY(i.indkey) WHERE i.indrelid=x.relid AND i.indisprimary)<>1
+           THEN 'et anker kræver en primærnøgle med én kolonne'
+         WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_attribute pa
+                            ON pa.attrelid=k.conrelid AND pa.attname=a.k
+                           WHERE k.conrelid=ax.relid AND k.confrelid=x.relid AND k.contype='f' AND pa.attnum=ANY(k.conkey))
+           THEN 'ankerkolonnen '||a.t||'.'||a.k||' er ikke en fremmednøgle til tabellen'
+         WHEN a.k=ANY(coalesce(import_kontrol.noegleregel(a.t),'{}'::text[]))
+           THEN 'ankertabellens regel bruger selv '||a.k||' (cyklus)' END
+         FROM (SELECT substring(c.k from '^<(.+)\.[^.]+$') AS t, substring(c.k from '\.([^.]+)$') AS k) a
+         LEFT JOIN ih_rel ax ON ax.tabel=a.t)
+     WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute pa WHERE pa.attrelid=x.relid AND pa.attname=c.k
+                        AND pa.attnum>0 AND NOT pa.attisdropped) THEN 'kolonnen '||c.k||' findes ikke'
+     WHEN EXISTS (SELECT 1 FROM ih_fjern f WHERE f.tabel=r.tabel AND f.kolonne=c.k)
+          AND NOT EXISTS (SELECT 1 FROM ih_erstatkol e WHERE e.tabel=r.tabel AND e.kolonne=c.k)
+       THEN 'kolonnen '||c.k||' fjernes af hashen ('||(SELECT string_agg(f.regel,',' ORDER BY f.regel COLLATE "C")
+              FROM ih_fjern f WHERE f.tabel=r.tabel AND f.kolonne=c.k)||') og er ikke en reference' END AS detalje) d
+ WHERE d.detalje IS NOT NULL;
+
 -- Den aktuelle række med nøglen p_pk som jsonb (som creation_import_after_sha finder den); NULL, hvis den ikke findes.
--- Kaldes kun for en relation med primærnøgle (ih_noegle.tabel_ok); ellers rejser den.
-CREATE FUNCTION pg_temp.ih_raekke(p_tabel text, p_pk jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
-DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
-  v_where text; v_j jsonb;
+-- Kaldes kun for en relation med primærnøgle (ih_noegle.tabel_ok); ellers rejser den (import_kontrol.raekke).
+CREATE FUNCTION pg_temp.ih_raekke(p_tabel text, p_pk jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT import_kontrol.raekke(p_tabel, p_pk)
+$$;
+
+-- Erstatningerne for én række: {"erstat": {kolonne: stabil nøgle|null, …}} eller, ved en nøglefejl fra hjaelpere.sql
+-- (INDHOLDSHASH_NOEGLE*, _NOEGLEREGEL_*, _REFERENCE_MANGLER), {"kode": …, "detalje": …}, så fejlen bliver et fund med
+-- rækkens tabel og pk og ingen TOTAL. Andre fejl går videre.
+CREATE FUNCTION pg_temp.ih_erstat(p_tabel text, p_raekke jsonb, p_kolonner text[]) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_c text; v_ud jsonb:='{}'::jsonb; v_msg text; v_det text;
 BEGIN
-  SELECT string_agg(format('t.%I=($1->>%L)::%s',a.attname,a.attname,format_type(a.atttypid,a.atttypmod)),' AND ')
-    INTO v_where
-    FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
-   WHERE i.indrelid=v_rel AND i.indisprimary;
-  IF v_rel IS NULL OR v_where IS NULL THEN RAISE EXCEPTION 'INDHOLDSHASH_TABEL_UKENDT' USING DETAIL=p_tabel; END IF;
-  EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',v_rel,v_where) INTO v_j USING p_pk;
-  RETURN v_j;
+  FOREACH v_c IN ARRAY coalesce(p_kolonner,'{}'::text[]) LOOP
+    v_ud:=v_ud||jsonb_build_object(v_c,import_kontrol.reference_noegle(p_tabel,v_c,p_raekke));
+  END LOOP;
+  RETURN jsonb_build_object('erstat',v_ud);
+EXCEPTION WHEN raise_exception THEN
+  GET STACKED DIAGNOSTICS v_msg=MESSAGE_TEXT, v_det=PG_EXCEPTION_DETAIL;
+  IF v_msg ~ '^INDHOLDSHASH_[A-Z_]+$' THEN
+    RETURN jsonb_build_object('kode',v_msg,'detalje',format('kolonne %s: %s',v_c,v_det));
+  END IF;
+  RAISE;
 END $$;
 
--- Nøglerne med klasse, tabelstatus og aktuel række (kun NY/ÆNDRET i en opløselig tabel).
+-- Nøglerne med klasse, tabelstatus og aktuel række (kun NY/ÆNDRET i en opløselig tabel) og erstatningerne for
+-- rækker uden for audit.
 CREATE TEMP TABLE ih_noegle ON COMMIT DROP AS
+SELECT y.*,
+       CASE WHEN y.raekke IS NOT NULL AND y.klasse<>'audit'
+            THEN pg_temp.ih_erstat(y.tabel,y.raekke,(SELECT array_agg(e.kolonne ORDER BY e.kolonne COLLATE "C")
+                                                       FROM ih_erstatkol e WHERE e.tabel=y.tabel)) END AS erstat
+  FROM (
 SELECT x.*,
        CASE WHEN x.tabel_ok AND x.netto IN ('NY','ÆNDRET') THEN pg_temp.ih_raekke(x.tabel,x.pk) END AS raekke
   FROM (SELECT l.tabel, l.pk, l.netto,
@@ -232,7 +311,7 @@ SELECT x.*,
           FROM ik_liste l
           LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=l.tabel
           LEFT JOIN ih_rel r ON r.tabel=l.tabel
-         WHERE l.netto<>'ingen') x;
+         WHERE l.netto<>'ingen') x) y;
 
 -- Fund: en listerække, hvis tabel ikke kan opløses (alle klasser), og en NY/ÆNDRET-nøgle uden for audit, hvis række
 -- ikke findes. Begge giver exit ≠ 0 og ingen TOTAL.
@@ -242,15 +321,22 @@ SELECT 'INDHOLDSHASH_TABEL_UKENDT'::text AS kode, n.tabel, n.pk, n.tabel_fejl AS
 UNION ALL
 SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', n.tabel, n.pk,
        format('nettoeffekt %s, men rækken findes ikke (slettet uden om listen?)', n.netto)
-  FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL;
+  FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL
+UNION ALL
+SELECT n.erstat->>'kode', n.tabel, n.pk, n.erstat->>'detalje'
+  FROM ih_noegle n WHERE n.erstat ? 'kode'
+UNION ALL
+SELECT g.kode, g.tabel, g.pk, g.detalje FROM ih_regelfund g;
 
+-- Den id-fri række: de fjernede kolonner ud, de erstattede (ih_erstatkol) ind igen med den stabile nøgle.
 CREATE TEMP TABLE ih_linje ON COMMIT DROP AS
 SELECT n.tabel, n.klasse, n.netto, j.idfri, import_kontrol.kanonisk_sha(j.idfri) AS idfri_sha
   FROM ih_noegle n
  CROSS JOIN LATERAL (SELECT CASE WHEN n.netto='SLETTET' THEN '{"_slettet":true}'::jsonb
-                                 ELSE n.raekke - coalesce((SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f
-                                                            WHERE f.tabel=n.tabel),'{}'::text[]) END AS idfri) j
- WHERE n.klasse<>'audit' AND n.tabel_ok AND (n.netto='SLETTET' OR n.raekke IS NOT NULL);
+                                 ELSE (n.raekke - coalesce((SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f
+                                                             WHERE f.tabel=n.tabel),'{}'::text[]))
+                                      || (n.erstat->'erstat') END AS idfri) j
+ WHERE n.klasse<>'audit' AND n.tabel_ok AND (n.netto='SLETTET' OR (n.raekke IS NOT NULL AND n.erstat ? 'erstat'));
 ALTER TABLE ih_linje ADD COLUMN linje text;
 UPDATE ih_linje SET linje=tabel||'|'||klasse||'|'||netto||'|'||idfri_sha;
 
@@ -263,6 +349,9 @@ SELECT (SELECT count(*) FROM ih_linje) AS n_linjer,
        (SELECT count(*) FROM ih_noegle WHERE klasse='audit') AS n_audit,
        (SELECT count(*) FROM ik_liste WHERE netto='ingen') AS n_ingen,
        (SELECT count(*) FROM ih_undtagelse) AS n_undtagelse,
+       (SELECT count(*) FROM import_kontrol.noegleregler()) AS n_regler,
+       (SELECT count(*) FROM pg_temp.import_kontrol_noegle) AS n_noegler,
+       (SELECT count(*) FROM ih_fund WHERE kode NOT IN ('INDHOLDSHASH_RAEKKE_MANGLER','INDHOLDSHASH_TABEL_UKENDT')) AS n_noeglefund,
        (SELECT count(*) FROM ih_fund) AS n_fund,
        (SELECT count(*)>0 FROM ih_fund) AS har_fund,
        (SELECT coalesce(string_agg(f.kode||': '||f.tabel||' '||f.pk::text||' ('||f.detalje||')',E'\n'
@@ -279,7 +368,7 @@ SELECT 'RAEKKE|'||tabel||'|'||netto||'|'||import_kontrol.kanonisk_tekst(idfri) F
 SELECT linje FROM ih_linje ORDER BY linje COLLATE "C";
 \pset tuples_only off
 \pset format aligned
-\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'tabel_ukendt=':n_tabel_ukendt 'audit=':n_audit 'ingen=':n_ingen 'undtagelser=':n_undtagelse 'fund=':n_fund
+\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'tabel_ukendt=':n_tabel_ukendt 'audit=':n_audit 'ingen=':n_ingen 'undtagelser=':n_undtagelse 'noegleregler=':n_regler 'noegler=':n_noegler 'noeglefund=':n_noeglefund 'fund=':n_fund
 \if :har_fund
   \echo :fund_tekst
   \echo 'INDHOLDSHASH_FEJL: ':n_fund 'fund (ingen TOTAL)'
