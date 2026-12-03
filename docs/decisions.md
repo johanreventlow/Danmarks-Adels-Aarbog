@@ -439,8 +439,8 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
   født), en adelstitel, godset efter »til«, eller slægtsnavnet (`model.slaegtsnavn` eller efternavnet i udgavens egne
   fødenavne). Et ekstra fornavn, et tilnavn og en fremmed slægt efter »af«/»von« dækkes ikke. Den sidste ville give
   et falsk ✓. Målt 30/11 i prod: 10 af 11 dækkes.
-- **Kendt rest:** en rangtitel uden for adelstitlerne (»Geheimekonferensraad«) dækkes ikke, og navnet står da to gange
-  som før. Omtalens kilde (ægtefællens post) falder bort fra en dækket linje. Det er acceptabelt, fordi teksten står i
+- **Kendt rest (løst 3/12, se »Omtalens navn som note« nedenfor):** en rangtitel uden for adelstitlerne
+  (»Geheimekonferensraad«) dækkes ikke. Omtalens kilde (ægtefællens post) falder bort fra en dækket linje. Det er acceptabelt, fordi teksten står i
   ægtefællens biografi.
 - **Kaldenavn i parentes (projektejeren 2/12, restmåling):** står der et kaldenavn i parentes i egen posts navn
   (»Marie (Mimi) Sophie«, »Hinrich (Henrik) Carl«), dækker det også omtalens navn uden parentesen, enten uden
@@ -449,9 +449,15 @@ floruit, navneform), hvoraf nogle kun virker for Reventlow.
   Restmålingen 2/12 (`tools/maal-541-rest/maal.ts`, personsidens kode som anon mod prod) fandt 8 af 772 sammenlagte
   personer med to navnelinjer i samme udgave, alle i 1939-visningen; ingen andre enkeltværdi-typer står dobbelt på
   grund af to poster (4 viser hjemmedåb og fremstilling og 1 to floruit-spænd fra én post: to begivenheder, ikke en
-  dublet). Reglen samler 2 og ændrer intet andet (hele visningen sammenlignet med main for alle 772). Tre skyldes OCR-læsefejlen »Dillev« (rettes med OCR-rettelsen,
-  runbook `docs/runbooks/2026-12-02-ocr-ditlev-541.sql`). Bevidst tilbage: 1 med en anden stavemåde, 1 med en
-  rangtitel og 1 med kun omtaler.
+  dublet). Reglen samler 2 og ændrer intet andet (hele visningen sammenlignet med main for alle 772). Tre skyldes
+  OCR-læsefejlen »Dillev« (rettet i prod 3/12, §80).
+- **Omtalens navn som note (projektejeren 3/12):** har personen præcis én egen post i udgaven, og står en omtale uden
+  koordinat (ægtefælleomtale, 1939's oversigter) med et navn, egen post ikke dækker, vises omtalens navn som dæmpet
+  note under egen posts navn (»DAA 1939 nævner hende også på s. 70: …«), ikke som et ligeværdigt andet navn. Intet
+  skjules. Noten tæller stadig i den anden udgaves sammenligning, så dens »… skriver«/✓ er som før (I2 ovenfor: intet
+  falsk ✓); det er forskellen fra #563's markerede poster. **Kun navn:** en anden dato, titel o.l. i omtalen står
+  fortsat som egen linje. Målt 3/12 mod prod som anon: kun 373 og 558 ændres, og kun i 1939-visningen.
+  **Tilbage:** 785 har ingen egen post i 1939 (kun tre omtaler); det løses, når genimporten følger »førnævnte«/»se nr.«.
 - **Rodårsagen** (importen bør følge »(se nr. N)« og »(se S. N)«) er et separat genimport-spor (#541).
 
 ## BESLUTTET: godsernes fase 2 — en besiddelse er ejet, medejet eller i pant (#471, 2026-11-30)
