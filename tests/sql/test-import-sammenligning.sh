@@ -12,8 +12,8 @@
 # spørge. Vælg et præfiks, ingen anden base bruger.
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
 # klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2, _s og _kr og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
-# bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige). Ved succes droppes de alle;
-# ved fejl står de tilbage til fejlfinding.
+# bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige) samt _kc og _ki (L1a Task 1:
+# kollation C og ICU en-US). Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
 #                                    (tabel, pk) på listen med anden nettoeffekt end »ingen«.
@@ -51,6 +51,13 @@
 #   manglende_raekke_fejler          (Task 9, fix-runde 1) på _hc: importens person_external_id for person 2 slettes uden
 #                                    om listen → INDHOLDSHASH_RAEKKE_MANGLER, exit ≠ 0, ingen TOTAL; en opdigtet
 #                                    listerække i en ukendt tabel → også INDHOLDSHASH_TABEL_UKENDT.
+#   samme_total_paa_tvaers_af_kollation  (L1a Task 1) to friske baser: _kc med createdb --locale=C og _ki med
+#                                    --locale-provider=icu --icu-locale=en-US; samme fixture med opdigtet
+#                                    rendition_metadata {"B","a","_x","1x"} (nøgler, som C og ICU ordner forskelligt;
+#                                    importen skriver dem i private.source_rendition.metadata, som ikke er undtaget) og
+#                                    samme import. Kræver: basernes standardkollation ordner metadataens nøgler forskelligt
+#                                    (reimport_canonical_json_text afviger, så testen kan blive rød), source_rendition står
+#                                    i hashen, TOTAL ≠ _ha's (metadataen er synlig), og TOTAL _kc = TOTAL _ki.
 #   Hver indholdshash-kørsel, der skal være grøn, kræver exit 0, mangler=0, tabel_ukendt=0, fund=0 og TOTAL som sidste
 #   linje.
 # En negativ sammenligning tæller kun, hvis exit ≠ 0 kommer fra værktøjets egen fejl (linjen IMPORT_SAMMENLIGNING_FEJL
@@ -60,7 +67,7 @@ p=${1:?database-praefiks}
 # Ruling 29: præfikset skal være et rent basenavn; med »=« eller mellemrum læser psql -d det som en forbindelsesstreng.
 [[ "$p" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_SAMMENLIGNING_NAVN_UGYLDIG: præfiks='$p' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }
 D=tests/sql/import-kontrol
-[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] && [ -f "$D/lokal-forbindelse.sh" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql/lokal-forbindelse.sh mangler i $D (kør fra repo-roden)" >&2; exit 1; }
+[ -f "$D/snapshot.sql" ] && [ -f "$D/sammenlign.sql" ] && [ -f "$D/indholdshash.sql" ] && [ -f "$D/hjaelpere.sql" ] && [ -f "$D/lokal-forbindelse.sh" ] || { echo "IMPORT_SAMMENLIGNING_TEST_FEJL: snapshot.sql/sammenlign.sql/indholdshash.sql/hjaelpere.sql/lokal-forbindelse.sh mangler i $D (kør fra repo-roden)" >&2; exit 1; }
 # Miljøet: kun en lokal server (fælles fail-closed vagt; IMPORT_MILJOE_IKKE_LOKAL før enhver forbindelse, se filen).
 # shellcheck source=import-kontrol/lokal-forbindelse.sh
 . "$D/lokal-forbindelse.sh"
@@ -69,7 +76,8 @@ lokal_server postgres
 echo "IMPORT_SAMMENLIGNING_MILJOE: PGHOST=${PGHOST:-} server=${LOKAL_SERVER:-unix-socket}"
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
 E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"; KR="${p}_kr"
-BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR")
+KC="${p}_kc"; KI="${p}_ki"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -372,7 +380,8 @@ opdigt_hc() { a "$HC" "INSERT INTO private.creation_import_write(import_id,batch
 opdigt_hc person "{\"id\":$link}" UPDATE projektion
 opdigt_hc person '{"id":-990077}' DELETE slettes
 idhash "$HC" "$tmp/hc2.log" >/dev/null
-sha_slettet=$(a "$HC" "SELECT private.reimport_canonical_json_sha256('{\"_slettet\":true}')")
+# Uafhængigt af værktøjet: sha256 af den kanoniske tekst {"_slettet":true} (én nøgle; = import_kontrol.kanonisk_sha).
+sha_slettet=$(a "$HC" "SELECT encode(sha256(convert_to('{\"_slettet\":true}','UTF8')),'hex')")
 [ "$(grep -c '|ÆNDRET|' "$tmp/hc2.log")" = 1 ] && grep -q '^person|slettes|ÆNDRET|[0-9a-f]\{64\}$' "$tmp/hc2.log" \
   && [ "$(grep -c '|SLETTET|' "$tmp/hc2.log")" = 1 ] && grep -qxF "person|slettes|SLETTET|$sha_slettet" "$tmp/hc2.log" \
   && grep -q "^INDHOLDSHASH: linjer=$((n_c+2)) (NY=$n_c_ny ÆNDRET=1 SLETTET=1) mangler=0 " "$tmp/hc2.log" \
@@ -397,6 +406,37 @@ grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: person_external_id $pe_pk (" "$tmp/hc4.lo
   && grep -q "^INDHOLDSHASH: .* mangler=1 tabel_ukendt=1 .* fund=2$" "$tmp/hc4.log" \
   || { cat "$tmp/hc4.log" >&2; fail "manglende_raekke_fejler: forventede begge fund (mangler=1, tabel_ukendt=1)"; }
 echo "OK manglende_raekke_fejler (INDHOLDSHASH_RAEKKE_MANGLER og INDHOLDSHASH_TABEL_UKENDT, exit ≠ 0, ingen TOTAL)"
+
+# ---------- samme_total_paa_tvaers_af_kollation (L1a Task 1) ----------
+# Samme fixture og import på en C-base og en ICU en-US-base (prods provider). Profilens rendition_metadata får opdigtede
+# nøgler, som de to kollationer ordner forskelligt (C: 1x < B < _x < a; ICU: _x < 1x < a < B); importen skriver dem i
+# private.source_rendition.metadata (ikke undtaget). TOTAL skal være ens: værktøjet kanoniserer selv med COLLATE "C".
+KMETA='{"B":1,"a":2,"_x":3,"1x":4}'
+createdb --locale=C -T template0 "$KC"
+createdb --locale-provider=icu --icu-locale=en-US -T template0 "$KI"
+[ "$(a "$KC" "SELECT datlocprovider::text||'/'||datcollate FROM pg_database WHERE datname=current_database()")" = 'c/C' ] \
+  && [ "$(a "$KI" "SELECT datlocprovider::text||'/'||coalesce(datlocale,'') FROM pg_database WHERE datname=current_database()")" = 'i/en-US' ] \
+  || fail "samme_total_paa_tvaers_af_kollation: baserne har ikke kollation C og ICU en-US"
+for d in "$KC" "$KI"; do
+  for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$d" -f "$f"; done
+  koer "$d" "$D/test-fixture.sql" -v rendition_metadata="$KMETA"
+  koer "$d" "$D/test-import.sql"
+done
+# Forudsætningen for, at testen kan blive rød: metadataen er skrevet ens, men basernes standardkollation ordner nøglerne
+# forskelligt (skemaets reimport_canonical_json_text sorterer uden COLLATE "C").
+meta() { a "$1" "SELECT $2 FROM private.source_rendition WHERE rendition_key='l0s-l0s-profil-a'"; }
+meta_kc=$(meta "$KC" 'metadata::text'); meta_ki=$(meta "$KI" 'metadata::text')
+orden_kc=$(meta "$KC" 'private.reimport_canonical_json_text(metadata)')
+orden_ki=$(meta "$KI" 'private.reimport_canonical_json_text(metadata)')
+[ "$meta_kc" = "$meta_ki" ] && [ "$meta_kc" = '{"B": 1, "a": 2, "1x": 4, "_x": 3}' ] && [ "$orden_kc" != "$orden_ki" ] \
+  || fail "samme_total_paa_tvaers_af_kollation: metadataen er ikke skrevet ens ($meta_kc / $meta_ki), eller baserne ordner nøglerne ens (C: $orden_kc / ICU: $orden_ki)"
+tot_kc=$(idhash "$KC" "$tmp/kc.log"); tot_ki=$(idhash "$KI" "$tmp/ki.log")
+grep -q '^private\.source_rendition|' "$tmp/kc.log" && [ "$tot_kc" != "$tot_a" ] \
+  || { cat "$tmp/kc.log" >&2; fail "samme_total_paa_tvaers_af_kollation: source_rendition mangler i hashen, eller metadataen ændrer ikke TOTAL"; }
+idlinjer "$tmp/kc.log" > "$tmp/kc.linjer"; idlinjer "$tmp/ki.log" > "$tmp/ki.linjer"
+[ "$tot_kc" = "$tot_ki" ] \
+  || { diff "$tmp/kc.linjer" "$tmp/ki.linjer" >&2 || true; fail "samme_total_paa_tvaers_af_kollation: TOTAL $tot_kc (C) ≠ $tot_ki (ICU en-US)"; }
+echo "OK samme_total_paa_tvaers_af_kollation (TOTAL $tot_kc på C og ICU en-US; skemaets nøgleorden C $orden_kc ≠ ICU $orden_ki)"
 
 for d in "${BASER[@]}"; do dropdb "$d"; done
 echo IMPORT_SAMMENLIGNING_TEST_OK

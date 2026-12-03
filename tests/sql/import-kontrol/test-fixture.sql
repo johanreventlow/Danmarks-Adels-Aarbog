@@ -14,6 +14,11 @@ BEGIN;
 SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
 SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
 \ir syntetisk-hjaelpere.sql
+-- Valgfrit -v rendition_metadata=<json-objekt> (L1a Task 1): profilens rendition_metadata, som importen skriver i
+-- private.source_rendition.metadata. Uden variablen er den '{}' som hidtil.
+\if :{?rendition_metadata}
+SELECT set_config('l0s.rendition_metadata',(:'rendition_metadata')::jsonb::text,true) IS NOT NULL AS metadata_sat \gset
+\endif
 \ir syntetisk-fixture.sql
 CREATE SCHEMA import_kontrol_test;
 CREATE TABLE import_kontrol_test.indstilling(navn text PRIMARY KEY, vaerdi text NOT NULL);

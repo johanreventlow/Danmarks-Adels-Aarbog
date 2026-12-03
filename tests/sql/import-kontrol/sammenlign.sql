@@ -88,6 +88,10 @@ SELECT :'import_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
   \echo 'IMPORT_SAMMENLIGNING_IMPORT_UKENDT:' :import_id
   SELECT 1/0 AS import_ukendt;
 \endif
+-- Fælles hjælpere (idempotent; rulles tilbage med resten). Sammenligningen her er inden for samme base og bruger dem
+-- bevidst ikke: ik_raekke_sha er snapshot.sql's formel (jsonb::text, uafhængig af kollation), og indholdskontrollen
+-- bruger private.creation_import_after_sha som finalize (samme base, samme kollation). L1a Task 1.
+\ir hjaelpere.sql
 
 -- Hele rækkens sha (snapshot.sql's formel) for den aktuelle række med nøglen p_pk; NULL, hvis den ikke findes.
 CREATE FUNCTION pg_temp.ik_raekke_sha(p_tabel text, p_pk jsonb) RETURNS text LANGUAGE plpgsql STABLE AS $$

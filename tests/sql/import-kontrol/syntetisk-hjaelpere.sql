@@ -7,9 +7,12 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: % — fik %, forventede %',p_navn,p_faktisk,p_forventet;
   END IF;
 END $$;
-CREATE FUNCTION pg_temp.cfg(n text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+-- rendition_metadata er '{}', medmindre transaktionen har sat l0s.rendition_metadata (test-fixture.sql
+-- -v rendition_metadata=…; L1a Task 1, samme_total_paa_tvaers_af_kollation: opdigtede nøgler, som C og ICU ordner forskelligt).
+CREATE FUNCTION pg_temp.cfg(n text) RETURNS jsonb LANGUAGE sql STABLE AS $$
   SELECT jsonb_build_object('run_key_prefix','l0s-'||n||':','schema_version','fixture-v1','extractor_version','fixture-v1',
-    'rendition_key','l0s-'||n,'rendition_kind','ocr_text','rendition_metadata','{}'::jsonb,
+    'rendition_key','l0s-'||n,'rendition_kind','ocr_text',
+    'rendition_metadata',coalesce(nullif(current_setting('l0s.rendition_metadata',true),''),'{}')::jsonb,
     'observation_extraction_method','fixture','citation_label_template','L0S side {page_from}')
 $$;
 CREATE FUNCTION pg_temp.sha(p text) RETURNS text LANGUAGE sql STABLE AS $$

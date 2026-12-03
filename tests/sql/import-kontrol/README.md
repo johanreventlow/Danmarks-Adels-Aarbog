@@ -15,6 +15,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `snapshot.sql` | Øjebliksbillede `import_kontrol.snapshot(navn, tabel, pk, sha)` af alle relationer (relkind r/p) i `public`/`private`, skrivelistens grænse `import_kontrol.snapshot_graense(navn, max_write_id)` og kontroltabellen `private.creation_import` som hele rækker i `import_kontrol.snapshot_kontrolraekke(navn, tabel, pk, raekke)`. Variabel: `navn`. |
 | `sammenlign.sql` | Sammenligner to snapshots med importens listerækker i vinduet. Variabler: `foer`, `efter`, `import_id`. |
 | `nettoeffekt.sql` | Nettoeffekten pr. (tabel, pk) på listen (`ik_liste`), delt af `sammenlign.sql` og `indholdshash.sql` med `\ir`. |
+| `hjaelpere.sql` | Fælles hjælpere i skemaet `import_kontrol` (idempotent, `CREATE OR REPLACE`), indlæst med `\ir` af `snapshot.sql`, `sammenlign.sql` og `indholdshash.sql`, så hvert script kan køre alene: `import_kontrol.kanonisk_tekst(jsonb)` og `import_kontrol.kanonisk_sha(jsonb)` (sha256 hex). Se »Kanonisering og kollation« nedenfor. |
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
@@ -23,11 +24,12 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
 opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f`, `_e`, `_e1`, `_e2`, `_s`, `_ha`, `_hb`,
-`_hc`, `_kr` og skriver `OK <tilfælde>` for elleve tilfælde. Hver gren køres mindst én gang: NY (alt_fundet), ÆNDRET med en
+`_hc`, `_kr`, `_kc`, `_ki` og skriver `OK <tilfælde>` for tolv tilfælde. Hver gren køres mindst én gang: NY (alt_fundet), ÆNDRET med en
 rigtig writer på en række fra før vinduet, SLETTET (testkonstruktion: importens egen række fra en tidligere batch
 slettes under indstillingen), ÆNDRET uden diff (frem og tilbage), audit NY og audit ÆNDRET, nettoeffekt »ingen« lovlig
 og ulovlig, samt alle indholds-, liste- og snapshotkoder (`aendret_slettet_audit`, `midlertidig_kun_paa_listen` m.fl.).
-Den id-fri hash dækkes af `samme_resultat_to_baser`, `aendring_opdages` og `manglende_raekke_fejler` (se nedenfor).
+Den id-fri hash dækkes af `samme_resultat_to_baser`, `aendring_opdages`, `manglende_raekke_fejler` og
+`samme_total_paa_tvaers_af_kollation` (se nedenfor).
 
 ## Operatørens fremgangsmåde på en kopi
 
@@ -115,7 +117,8 @@ aldrig skrevet; det er en afvigelse, som `sammenlign.sql` skal fange, så hashen
 `INDHOLDSHASH_TABEL_UKENDT` (en listerække, hvis tabel ikke er en relation i `public`/`private` med primærnøgle). Desuden
 `INDHOLDSHASH_VARIABEL_MANGLER` og `INDHOLDSHASH_IMPORT_UKENDT`.
 
-Id-fri række = `to_jsonb(r)` uden: PK-kolonner med default; alle `uuid`-kolonner; alle FK-kolonner; `_id`-kolonnen i
+`idfri_sha` = `import_kontrol.kanonisk_sha` af den id-fri række (se »Kanonisering og kollation«), og `RAEKKE|`-linjerne
+viser `import_kontrol.kanonisk_tekst`. Id-fri række = `to_jsonb(r)` uden: PK-kolonner med default; alle `uuid`-kolonner; alle FK-kolonner; `_id`-kolonnen i
 hvert par fra `creation_import_polymorf()`; alle `timestamptz`-kolonner; `principal_id`, `actor_id`, `*_by`; projektion
 art `cache`; og undtagelseslisten i filen (`ih_undtagelse`, af enhver type, hver med begrundelse og den kode, der beregner
 værdien). Kolonnelisten beregnes fra `pg_catalog`; sessionsindstillingerne låses som i `creation_import_after_sha`.
@@ -192,6 +195,35 @@ som den syntetiske import ikke giver. `manglende_raekke_fejler` sletter importen
 uden om listen og kræver `INDHOLDSHASH_RAEKKE_MANGLER`, exit ≠ 0 og ingen TOTAL; en opdigtet listerække i en ukendt
 tabel giver desuden `INDHOLDSHASH_TABEL_UKENDT`. Alle grønne kørsler kræver `mangler=0 tabel_ukendt=0 … fund=0` og
 TOTAL som sidste linje.
+
+## Kanonisering og kollation (L1a Task 1)
+
+`import_kontrol.kanonisk_tekst(jsonb)` skriver json uden mellemrum med objektets nøgler sorteret
+`ORDER BY nøgle COLLATE "C"` (bytevis), arrays i deres egen rækkefølge og skalarer som `jsonb::text`;
+`import_kontrol.kanonisk_sha(jsonb)` er sha256 (hex) af teksten som UTF-8. Formatet er skemaets
+`private.reimport_canonical_json_text`, men den sorterer nøglerne med basens standardkollation (`ORDER BY 1`), så samme
+indhold kan give forskellig tekst under C og ICU (prod) eller glibc (CI) (fx `"B"`/`"a"`, `"_x"`/`"1x"`). Skemaets
+funktion ændres ikke (gemte hashes afhænger af den); på en C-base giver de to samme tekst.
+
+Reglen i værktøjet: alt, der kanoniserer json til en sammenligning **på tværs af baser**, bruger `kanonisk_sha`
+(`indholdshash.sql`: `idfri_sha`, og dermed TOTAL; `RAEKKE|` med `kanonisk_tekst`). Sammenligninger **inden for samme
+base** beholder deres formel: rækkens sha i `snapshot.sql` og `sammenlign.sql`'s `ik_raekke_sha` er
+`sha256(jsonb::text)` (jsonb's tekstform ordner nøgler efter længde og bytes, uafhængigt af kollation), og
+indholdskontrollen mod `after_sha256` bruger `private.creation_import_after_sha` som finalize. Fixturernes
+`profile_sha256` bliver ved `private.reimport_canonical_json_sha256`, fordi skemaets CHECK kræver netop den.
+
+`hjaelpere.sql` kører inde i scriptets transaktion: i `sammenlign.sql` og `indholdshash.sql` rulles den tilbage (de
+skriver intet), i `snapshot.sql` committes den med snapshottet. Rollen skal derfor kunne oprette skemaet og funktionerne
+(superbruger på kopien, som snapshottet i forvejen kræver).
+
+Testen `samme_total_paa_tvaers_af_kollation` bygger `_kc` (`createdb --locale=C -T template0`) og `_ki`
+(`createdb --locale-provider=icu --icu-locale=en-US -T template0`) med samme fixture, hvor profilens
+`rendition_metadata` er det opdigtede `{"B":1,"a":2,"_x":3,"1x":4}` (`test-fixture.sql -v rendition_metadata=…`); importen
+skriver det i `private.source_rendition.metadata`, som ikke er undtaget. Den kræver, at skemaets
+`reimport_canonical_json_text` ordner nøglerne forskelligt på de to baser (ellers kunne testen ikke blive rød), at
+`source_rendition` står i hashen, at TOTAL afviger fra `_ha`'s (metadataen er synlig), og at TOTAL er ens på `_kc` og
+`_ki`. Med skemaets funktion afveg præcis `source_rendition`-linjen. De øvrige tilfældes TOTAL er uændrede (deres
+nøgler ordnes ens i C og ICU).
 
 ## I4: tid ved realistisk batchstørrelse
 

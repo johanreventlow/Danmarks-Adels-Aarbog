@@ -23,8 +23,11 @@
 -- bærer nonce, expires_at og database_identity (med basens navn), som altid er forskellige mellem to kørsler.
 -- Audit-nøglerne tælles kun (audit= i opsummeringen).
 --
--- idfri_sha = private.reimport_canonical_json_sha256(to_jsonb(rækken) minus de fjernede kolonner) for den aktuelle række
--- (NY og ÆNDRET). Fjernede kolonner, beregnet fra pg_catalog pr. tabel:
+-- idfri_sha = import_kontrol.kanonisk_sha(to_jsonb(rækken) minus de fjernede kolonner) for den aktuelle række
+-- (NY og ÆNDRET). kanonisk_sha (hjaelpere.sql) sorterer json-nøgler COLLATE "C", så TOTAL er den samme på baser med
+-- forskellig kollation (C, glibc, macOS-libc, ICU som prod); skemaets reimport_canonical_json_sha256 sorterer med basens
+-- kollation og bruges ikke her (L1a Task 1, testen samme_total_paa_tvaers_af_kollation). Fjernede kolonner, beregnet fra
+-- pg_catalog pr. tabel:
 --   pk_default   PK-kolonner med default (identity eller fx gen_random_uuid());
 --   uuid         alle kolonner af typen uuid (også UNIQUE-referencer med default og referencer uden default);
 --   fk           alle kolonner i en fremmednøgle (pg_constraint contype 'f');
@@ -36,7 +39,7 @@
 -- Sessionsindstillingerne låses som i private.creation_import_after_sha (timezone UTC, extra_float_digits 1,
 -- IntervalStyle postgres, bytea_output hex), så resultatet ikke afhænger af sessionen.
 --
--- SLETTET: rækken findes ikke længere, så idfri_sha = reimport_canonical_json_sha256('{"_slettet":true}'); linjen siger
+-- SLETTET: rækken findes ikke længere, så idfri_sha = import_kontrol.kanonisk_sha('{"_slettet":true}'); linjen siger
 -- altså kun »én række i <tabel> (klasse) er slettet«, ikke hvilken.
 -- Findes rækken bag en NY/ÆNDRET-nøgle (uden for audit) ikke, er det en fejl, ikke en lovlig tilstand: rækken er
 -- slettet uden om listen (fx af en anden session efter importen), eller listen nævner en række, der aldrig blev skrevet.
@@ -92,6 +95,9 @@ SELECT :'import_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
   \echo 'INDHOLDSHASH_IMPORT_UKENDT:' :import_id
   SELECT 1/0 AS import_ukendt;
 \endif
+
+-- import_kontrol.kanonisk_tekst/kanonisk_sha (idempotent; rulles tilbage med resten).
+\ir hjaelpere.sql
 
 -- Hele importen: vinduet (-1, max(id)].
 SELECT -1 AS g_foer, coalesce(max(id),-1) AS g_efter FROM private.creation_import_write \gset
@@ -239,7 +245,7 @@ SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', n.tabel, n.pk,
   FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL;
 
 CREATE TEMP TABLE ih_linje ON COMMIT DROP AS
-SELECT n.tabel, n.klasse, n.netto, j.idfri, private.reimport_canonical_json_sha256(j.idfri) AS idfri_sha
+SELECT n.tabel, n.klasse, n.netto, j.idfri, import_kontrol.kanonisk_sha(j.idfri) AS idfri_sha
   FROM ih_noegle n
  CROSS JOIN LATERAL (SELECT CASE WHEN n.netto='SLETTET' THEN '{"_slettet":true}'::jsonb
                                  ELSE n.raekke - coalesce((SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f
@@ -267,8 +273,8 @@ SELECT (SELECT count(*) FROM ih_linje) AS n_linjer,
 \pset tuples_only on
 \pset format unaligned
 \if :vis
-SELECT 'RAEKKE|'||tabel||'|'||netto||'|'||private.reimport_canonical_json_text(idfri) FROM ih_linje
- ORDER BY linje COLLATE "C", private.reimport_canonical_json_text(idfri) COLLATE "C";
+SELECT 'RAEKKE|'||tabel||'|'||netto||'|'||import_kontrol.kanonisk_tekst(idfri) FROM ih_linje
+ ORDER BY linje COLLATE "C", import_kontrol.kanonisk_tekst(idfri) COLLATE "C";
 \endif
 SELECT linje FROM ih_linje ORDER BY linje COLLATE "C";
 \pset tuples_only off

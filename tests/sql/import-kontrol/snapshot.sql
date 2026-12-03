@@ -66,6 +66,9 @@ SELECT current_database()='postgres' AS forbudt_base,
 \endif
 
 CREATE SCHEMA IF NOT EXISTS import_kontrol;
+-- Fælles hjælpere (kanonisk_tekst/kanonisk_sha; idempotent). Rækkens sha nedenfor bruger dem bevidst ikke: den
+-- sammenlignes kun inden for samme base, og jsonb::text er allerede uafhængig af kollation (L1a Task 1).
+\ir hjaelpere.sql
 CREATE TABLE IF NOT EXISTS import_kontrol.snapshot (
   navn text NOT NULL,
   tabel text NOT NULL,

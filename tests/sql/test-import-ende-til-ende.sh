@@ -55,7 +55,7 @@ fail() { echo "IMPORT_E2E_TEST_FEJL: $1" >&2; exit 1; }
 basenavn() { [[ "$1" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "IMPORT_E2E_NAVN_UGYLDIG: $2='$1' er ikke et rent basenavn (^[a-z][a-z0-9_]*\$)" >&2; exit 1; }; }
 basenavn "$p" præfiks
 [ -z "$KOPI" ] || basenavn "$KOPI" E2E_KOPI_BASE
-for f in "$D/snapshot.sql" "$D/sammenlign.sql" "$D/indholdshash.sql" "$D/e2e-fixture.sql" "$D/e2e-bootstrap.sql" \
+for f in "$D/snapshot.sql" "$D/sammenlign.sql" "$D/indholdshash.sql" "$D/hjaelpere.sql" "$D/e2e-fixture.sql" "$D/e2e-bootstrap.sql" \
          "$D/e2e_pakke.py" "$D/e2e_autoriser.R" "$D/lokal-forbindelse.sh" "$S/apply_reimport.R" "$S/build_import_manifest.py"; do
   [ -f "$f" ] || fail "$f mangler (kør fra repo-roden)"
 done
