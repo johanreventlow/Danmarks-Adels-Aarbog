@@ -23,7 +23,7 @@ export function byggLinjeRaekker(
     if (!x.linje) return;
     const sourceId = String(x.source_id);
     const e = entries.get(`${sourceId}:${x.linje}`);
-    if (!e) return; // kilde uden skema, eller kode uden for skemaet (fx »1939«): ingen linje
+    if (!e) return; // kilde uden skema, eller kode uden for skemaet (fx »1939«): ingen linje — MIDLERTIDIG (#604) for »1939«
     const ids = canon.get(String(e.id));
     const src = srcById.get(sourceId);
     const rk: LinjeRaekke = {
