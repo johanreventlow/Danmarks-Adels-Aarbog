@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — »Hans Pog wisch« hedder nu »Hans Pogwisch«, og fire tekster kan findes ved søgning (#600, del 2)
+
+Orddelinger fra PDF'en står i nogle tekster som en usynlig blød bindestreg og et mellemrum. Visningen samler allerede
+ordene (del 1), men data havde stadig tegnene, så en søgning på fx »Christianssæde« fandt ikke teksten, og navnet på
+person 1819 stod som »Hans Pog wisch«. Navnet og fire tekster (247, 571 og to kladder) er nu rettet i prod med
+redaktionens almindelige skriveveje (§82). De 14 tekster med hændelser og slægtsintroen kan ikke rettes ad den vej
+endnu og venter i #600.
+
 ## 2026-12-03 — Claus (935) får sin egen tekst fra DAA 1939 (#587, runde 2)
 
 Claus' post på s. 499 var ikke knyttet til ham, så han havde ingen 1939-tekst. Med `record_persona`, samme ceremoni

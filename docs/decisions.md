@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: bløde orddelinger rettes i data kun ad de eksisterende skriveveje; A2-låsen brydes ikke (#600, 2026-12-03)
+
+> Projektejeren 3/12: »Delvis nu« (af: smal A2-undtagelse nu / delvis nu / udskyd alt). Kørt som §82.
+
+- **Rettet nu:** det, de almindelige redaktørskrivere kan uden DDL: de 2 publicerede tekster uden hændelser, de 2
+  kladder og navnet på person 1819 (OCR-rettelse). Ny tekst = `rensOrddeling(gammel)`, samme regel som visningen.
+- **Ikke nu:** de 14 tekster med hændelser. Tekstrevision under hændelser afvises (review 37 A2), og en rå `UPDATE`
+  ville gøre de publicerede tekster forældede (`revalidate` afviser tekstdrift). Kandidat til senere: en smal undtagelse
+  fra A2, der kun tillader revisionen, når ny tekst = `rensOrddeling(gammel)`, og som flytter `span_start`/`klausul`/
+  `noegle` i samme transaktion. Det kræver sin egen beslutning her. Slægtsintroen 592 (ingen record-binding) venter
+  også.
+- **Røres ikke:** kildeobservationer og andre evidensrækker (uforanderlige) samt citaterne (alle har en kilde, så appen
+  viser kildenavnet, ikke citatteksten).
+
 ## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
 
 > Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).

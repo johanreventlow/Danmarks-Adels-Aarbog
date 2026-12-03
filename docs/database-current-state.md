@@ -529,6 +529,35 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 82. Bløde orddelinger fjernet i 4 tekster og ét navn (#600 del 2, delvis) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/600d2-2026-12-03/600d2.zsh` (præcis ét flag: `--backup`,
+`--krydstjek`, `--maal`, `--anonfoer`, `--proeve`, `--jeg-mener-det`, `--anon`). Ceremonien er
+`docs/runbooks/2026-12-03-600-del2-orddeling.sql` (sha256 `b900d9d8…3405`, bundet i wrapperen), som redaktør (den
+eneste `redaktion`-profil, sat i SQL) med de almindelige skrivere. Beslutning `docs/decisions.md` 2026-12-03 (#600).
+Ingen DDL.
+
+- **Grundlag (målt 3/12):** 19 narrativer med 39 U+00AD (29 med luft efter), alle kilde 1; 14 af dem har 265 hændelser
+  og er låst (review 37 A2). Desuden påstand 14764 → `person.visning_fuldt_navn` »Hans Pog¦ wisch (¦ = U+00AD)« (1819), 16 citater
+  (alle med kilde, vises ikke som tekst) og note 464 (uden luft).
+- **Rettet:** tekst 247 (`III-50`) og 571 (`V-80`) med `red_revider_publiceret_person_narrative_record`
+  (`published_revision`), kladderne 384 (`IV-88`) og 478 (`V-177`) med `red_upsert_person_narrative_record`
+  (`draft_updated`, `privat` uændret), påstand 14764 med `red_ret_ocr_paastand` (grund `ocr`) → »Hans Pogwisch«. Ny
+  tekst = `rensOrddeling(gammel)` (`packages/core/src/orddeling.ts`); SQL-reglen gav samme md5 som TS-funktionen
+  (`--krydstjek`, kun md5 vist).
+- **Backup:** `~/.private/600d2-2026-12-03/daa-prod-20261203115855Z-foer-600d2.dump` (21,7 MB, sha256 `dbc454ef…`).
+- **Prøve:** `PRØVE OK` med alle fem rettelser, kontrol (md5, status, seneste hændelse, navnecache, 15 narrativer
+  tilbage) og **fortryd af alle fem** i omvendt rækkefølge, hvorefter alt var som før (19). Prøvens sæt 7755–7764
+  blev brugt og rullet tilbage.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7765–7769** (7765 247, 7766 571, 7767 384, 7768 478, 7769 påstand 14764).
+  Efterkontrol (MCP, læs): md5'erne som fastlåst, bindinger uændrede, 15 narrativer med U+00AD, 1819 »Hans Pogwisch«.
+- **Læserbevis (anon):** `--anonfoer` før kørslen (247 og 571: 1 række med U+00AD hver; kladder 0; navn med U+00AD)
+  og `--anon` efter (0 med U+00AD; kladder 0; navn renset).
+- **Fortryd:** som redaktør `red_fortryd_change_set(7769)` for navnet og
+  `red_fortryd_person_narrative_publication_event(<hændelse>, <aktuel state_sha256>)` for teksterne i omvendt
+  rækkefølge (hændelses-id'erne står i udskriften i `~/.private/600d2-2026-12-03/`); ellers restore af backuppen.
+- **Tilbage (#600):** de 14 tekster med hændelser, slægtsintroen 592 og foldning ved import.
+
 ## 81. Claus (935) får sin egen 1939-tekst med record_persona (#587 runde 2) — dataceremoni — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** fra projektejerens shell (`!`) med `tools/587r2-2026-12-03/587r2.zsh` (præcis ét flag: `--manifest`,
