@@ -79,9 +79,13 @@ d = Path(sys.argv[1]); d.mkdir(parents=True)
 def fs(navn, parent=None):
     return {"navn": navn, "lat": None, "lon": None, "type": None, "parent_id": parent, "koord_kilde": None,
             "koord_sikkerhed": None, "wikidata_qid": None}
-def gods(i, navn, slags, sted_id, gruppe, niveau, qid, lat, lon, sik, typ, genbrug, parent):
+def gods(i, navn, slags, sted_id, gruppe, niveau, qid, lat, lon, sik, typ, genbrug, parent, ryddet=False):
+    # ryddet = flet har ryddet genbrug: først da genberegner datablokken forælderen fra sted_id (slutreview M3).
+    gh = {"estate_ids": gruppe, "genbrug_place_id": genbrug, "parent_id": parent}
+    if ryddet:
+        gh["genbrug_ryddet"] = True
     return {"art": "gods", "id": i, "navn": navn, "niveau": niveau, "sikkerhed": sik, "qid": qid, "lat": lat, "lon": lon,
-            "type": typ, "godshandling": {"estate_ids": gruppe, "genbrug_place_id": genbrug, "parent_id": parent},
+            "type": typ, "godshandling": gh,
             "foer": {"navn": navn, "slags": slags, "sted_id": sted_id, "godssted_id": None}, "kandidater": []}
 def sted(i, navn, niveau, qid, lat, lon, sik, typ):
     return {"art": "sted", "id": i, "navn": navn, "niveau": niveau, "sikkerhed": sik, "qid": qid, "lat": lat, "lon": lon,
@@ -90,8 +94,8 @@ rows = [
     gods(-7301, "Lindholm", "gård", -7201, [-7301, -7302], 1, "Q2100500", 56.5, 9.5, "sikker", "gods", None, -7201),
     gods(-7302, "Stamhuset Lindholm", "stamhus", -7201, [-7301, -7302], 1, "Q2100500", 56.5, 9.5, "sikker", "gods", None, -7201),
     gods(-7303, "Tornekær", "gård", -7203, [-7303], 1, "Q2100501", 56.6, 9.6, "sikker", "gods", -7203, None),
-    gods(-7304, "Ukendtgård", "gård", -7202, [-7304], 4, None, None, None, None, "gods", None, None),
-    gods(-7305, "Bøgely", "gård", -7204, [-7305], 2, "Q2100502", 56.7, 9.7, "omtrentlig", "gods", None, None),
+    gods(-7304, "Ukendtgård", "gård", -7202, [-7304], 4, None, None, None, None, "gods", None, None, True),
+    gods(-7305, "Bøgely", "gård", -7204, [-7305], 2, "Q2100502", 56.7, 9.7, "omtrentlig", "gods", None, None, True),
     gods(-7306, "Grevskabet Nørrevig", "grevskab", None, [-7306], 1, "Q2100503", None, None, None, "region", None, None),
     sted(-7205, "Ravnsby", 1, "Q2100505", 55.5, 10.5, "sikker", "by"),
     sted(-7206, "Nordland", 1, "Q2100506", None, None, None, "land"),
