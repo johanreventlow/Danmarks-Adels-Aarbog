@@ -16,6 +16,10 @@ import { fetchPersonDetail, hentPersonKilder, type PersonDetailData } from './pu
 
 export type UdgaveKontekst = { udgaver: Udgave[]; udgaveForPersonRaekke: Record<string, string> };
 export const LEVETID_MS = 5 * 60_000;
+// En redaktør kan have rettet personen i en anden fane (redaktionen). Er den gemte detalje ældre end dette, vises den
+// straks, men siden henter en frisk i baggrunden og skifter den ud (skalFornyes + hent(…, { forny: true })). Kort nok til
+// at dække en rettelse; langt nok til, at forhåndshentningen (3c) genbruges, når modellen lander.
+export const REDAKTOER_FRISK_MS = 10_000;
 const MAKS_POSTER = 30;
 
 type Hent = typeof fetchPersonDetail;
@@ -64,9 +68,10 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
   };
 
   // medKilder: en NY hentning tager kilderne med i samme kald (som før cachen); en forhåndshentning gør ikke.
-  const grund = (id: string, medlemmer: string[], redaktoer: boolean, medKilder = false): Promise<PersonDetailData> => {
+  // forny: spring en gemt detalje over (en igangværende hentning deles stadig).
+  const grund = (id: string, medlemmer: string[], redaktoer: boolean, medKilder = false, forny = false): Promise<PersonDetailData> => {
     const n = noegle(id, medlemmer, redaktoer);
-    const p = frisk(faerdige, n);
+    const p = forny ? null : frisk(faerdige, n);
     if (p) return Promise.resolve(p.data);
     const loebende = igang.get(n);
     if (loebende) return loebende;
@@ -103,8 +108,18 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
       if (!p || (hentKilder && !s)) return null;
       return vis(p, k, s?.kilder ?? null);
     },
-    async hent(id: string, medlemmer: string[], hentKilder: boolean, k: UdgaveKontekst | undefined, redaktoer: boolean): Promise<PersonDetailData> {
+    // Skal en gemt detalje hentes frisk i baggrunden? Kun for redaktøren, når den er ældre end REDAKTOER_FRISK_MS.
+    skalFornyes(id: string, medlemmer: string[], redaktoer: boolean): boolean {
+      const p = redaktoer ? frisk(faerdige, noegle(id, medlemmer, redaktoer)) : null;
+      return !!p && nu() - p.tid > REDAKTOER_FRISK_MS;
+    },
+    async hent(id: string, medlemmer: string[], hentKilder: boolean, k: UdgaveKontekst | undefined, redaktoer: boolean, o: { forny?: boolean } = {}): Promise<PersonDetailData> {
       const n = noegle(id, medlemmer, redaktoer);
+      if (o.forny) {
+        const [d, s] = await Promise.all([grund(id, medlemmer, redaktoer, false, true), hentKilder ? kilder(id, medlemmer, redaktoer) : null]);
+        const base = medKontekst(d, k);
+        return s ? { ...base, sources: s } : base;
+      }
       // Uden en gemt eller igangværende detalje: ét kald med kilderne med, præcis som før cachen. Med en (fx en
       // forhåndshentning uden kilder): kilderne hentes for sig ved siden af.
       const enKald = hentKilder && !frisk(faerdige, n) && !igang.has(n) && !frisk(kildeFaerdige, n);

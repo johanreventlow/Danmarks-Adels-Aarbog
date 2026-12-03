@@ -393,13 +393,20 @@ export default function Folgesvend() {
     setDetailError(null);
     if (!modelKlar || !fokusMedlemmer || !sessionKlar) { setDetailFor(null); return; }
     const gemt = detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
-    if (gemt) { setDetailFor({ personId: focusId, data: gemt }); return; }
-    setDetailFor(null);
+    // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
+    const forny = !!gemt && detaljeCache.skalFornyes(focusId, fokusMedlemmer, erRedaktoer);
+    setDetailFor(gemt ? { personId: focusId, data: gemt } : null);
+    if (gemt && !forny) return;
     let current = true;
     // Redaktøren får også kladder for medlemmer, gæster ikke kan se (decisions 2026-11-13); et rolleskift henter igen.
-    detaljeCache.hent(focusId, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer).then(
+    detaljeCache.hent(focusId, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
       (next) => { if (current) setDetailFor({ personId: focusId, data: next }); },
-      (e) => { if (current) { console.warn('[Folgesvend] persondetalje fejlede:', e); setDetailError(String((e as Error)?.message ?? e)); } },
+      (e) => {
+        if (!current) return;
+        console.warn('[Folgesvend] persondetalje fejlede:', e);
+        // Fejler fornyelsen, står den gemte detalje; kun uden en vist detalje er det en fejl for læseren.
+        if (!forny) setDetailError(String((e as Error)?.message ?? e));
+      },
     );
     return () => { current = false; };
   }, [focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);

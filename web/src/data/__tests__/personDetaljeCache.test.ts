@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UdgaveFaktaInput } from '@daa/core';
-import { LEVETID_MS, lavPersonDetaljeCache, type UdgaveKontekst } from '../personDetaljeCache';
+import { LEVETID_MS, REDAKTOER_FRISK_MS, lavPersonDetaljeCache, type UdgaveKontekst } from '../personDetaljeCache';
 import type { PersonDetailData } from '../public';
 
 vi.mock('../public', () => ({ fetchPersonDetail: vi.fn(), hentPersonKilder: vi.fn() }));
@@ -108,5 +108,25 @@ describe('personDetaljeCache (#607 pkt 3c, 3d)', () => {
     slip(detalje({ bio: 'Fra før log ind' }));
     await sent;
     expect(cache.slaaOp('7', ['7'], false, false, K)).toBeNull();
+  });
+
+  it('redaktøren: en detalje over 10 s skal fornyes, og forny henter frisk og gemmer den nye', async () => {
+    const { cache, hent, frem } = opsaet();
+    await cache.hent('7', ['7'], false, K, true);
+    expect(cache.skalFornyes('7', ['7'], true)).toBe(false); // lige hentet (fx forhåndshentningen)
+    frem(REDAKTOER_FRISK_MS + 1);
+    expect(cache.skalFornyes('7', ['7'], true)).toBe(true);
+    hent.mockResolvedValueOnce(detalje({ bio: 'Rettet i en anden fane' }));
+    expect((await cache.hent('7', ['7'], false, K, true, { forny: true })).bio).toBe('Rettet i en anden fane');
+    expect(hent).toHaveBeenCalledTimes(2);
+    expect(cache.slaaOp('7', ['7'], false, true, K)?.bio).toBe('Rettet i en anden fane');
+    expect(cache.skalFornyes('7', ['7'], true)).toBe(false);
+  });
+
+  it('gæsten: en detalje skal aldrig fornyes inden for de fem minutter (gæster retter ikke)', async () => {
+    const { cache, frem } = opsaet();
+    await cache.hent('7', ['7'], false, K, false);
+    frem(REDAKTOER_FRISK_MS + 1);
+    expect(cache.skalFornyes('7', ['7'], false)).toBe(false);
   });
 });
