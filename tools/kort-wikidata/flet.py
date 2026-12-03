@@ -14,6 +14,9 @@ Afviser (SystemExit med en klar besked, intet skrevet), hvis
 
 Stopreglen (projektejerens valg): 1 identitetsfejl blandt sikre steder eller sikre godser stopper; i »omtrentlige« og
 »uden for kernen« stopper 2 eller flere. »For upræcist« stopper aldrig; rækken bliver niveau 2 `omtrentlig`.
+Ved en godkendt fletning skrives `<ud>`, `<ud>.sha256` og SIDST godkendelsesmærket `<ud>.godkendt.json` (sha256 af input, HTML,
+svarfil og output, stop=false, afvist_identitet, antal). Task 7 skal afvise et input uden et matchende mærke. Alle tre
+filer skrives atomisk (tmp + os.replace) og overskrives aldrig.
 Ved `stop` rapporteres alt, men der skrives INGEN fil (så Task 7 aldrig kan tage en afvist fil for godkendt).
 Ellers skrives den fletede fil (samme JSONL-skema som match.jsonl) plus `<ud>.sha256`; hashen står også i returværdien.
 """
@@ -23,6 +26,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -63,10 +67,45 @@ def _find_html(svar: dict, html_sti, svar_sti: Path, input_sti: Path) -> Path:
     _fejl(f"HTML-filen {navn} findes ikke ved siden af svarene eller inputfilen — angiv den med html_sti/--html")
 
 
+PLACE_TYPER = {"gods", "kirke", "bygning", "gade", "bydel", "by", "sogn", "herred", "amt", "land", "region", "andet"}
+
+
 def _nulstil(r: dict, niveau: int):
+    """Niveau 3/4: ingen identitet og ingen koordinat. Et gods beholder sin type (spec B.5: også et umatchet gods får et
+    godssted af type gods; et områdemajorat beholder region); et sted får ingen type."""
+    gods_type = ("region" if r.get("type") == "region" else "gods") if r["art"] == "gods" else None
     r["niveau"] = niveau
     for f in ("sikkerhed", "qid", "lat", "lon", "type"):
         r[f] = None
+    r["type"] = gods_type
+    if r["art"] == "gods" and r.get("godshandling"):
+        r["godshandling"]["genbrug_place_id"] = None  # kan stamme fra den frasorterede QID: ved tvivl ingen genbrug
+
+
+def _skriv_atomisk(sti: Path, tekst: str):
+    """tmp + os.replace i samme mappe; overskriver aldrig (findes målet, afvises)."""
+    if sti.exists():
+        _fejl(f"{sti} findes allerede — flet overskriver aldrig")
+    tmp = sti.with_name(sti.name + ".tmp")
+    tmp.write_text(tekst, encoding="utf-8")
+    os.replace(tmp, sti)
+
+
+def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple]):
+    """En godsgruppe (flere estate_ids på én handling) må ikke forblive samlet, når et medlems QID er ændret/ryddet:
+    hvert medlem får sin egen handling. Genbrug beholdes kun for medlemmer, hvis QID er uændret. parent_id beholdes."""
+    ved = {r["id"]: r for r in nye if r["art"] == "gods"}
+    for eid in sorted(ændrede):
+        gruppe = grupper.get(eid) or (eid,)
+        if len(gruppe) < 2:
+            continue
+        for m in gruppe:
+            r = ved.get(m)
+            if r is None or not r.get("godshandling"):
+                continue
+            gh = r["godshandling"]
+            r["godshandling"] = {"estate_ids": [m], "genbrug_place_id": None if m in ændrede else gh.get("genbrug_place_id"),
+                                 "parent_id": gh.get("parent_id")}
 
 
 def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
@@ -74,12 +113,16 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
     ud = byg_ark.uden_for_repo(ud_sti)
     byg_ark.uden_for_repo(input_sti)
     byg_ark.uden_for_repo(svar_sti)
-    if ud.exists():
-        _fejl(f"{ud} findes allerede — flet overskriver aldrig; vælg et nyt filnavn")
+    sha_sti = ud.with_name(ud.name + ".sha256")
+    godkendt_sti = ud.with_name(ud.name + ".godkendt.json")
+    for p in (ud, sha_sti, godkendt_sti):
+        if p.exists():
+            _fejl(f"{p} findes allerede — flet overskriver aldrig; vælg et nyt filnavn")
     rækker, input_sha = byg_ark.laes_input(input_sti)
+    svar_raa = svar_sti.read_bytes() if svar_sti.is_file() else b""
     try:
-        svar = json.loads(svar_sti.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+        svar = json.loads(svar_raa.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError) as e:
         _fejl(f"svarfilen kan ikke læses: {e}")
     if not isinstance(svar, dict) or not isinstance(svar.get("svar"), list):
         _fejl("svarfilen har ikke formen {…, svar: […]}")
@@ -126,8 +169,12 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
                 _fejl(f"arkkortet {nøgle} mangler et svar (kandidat / ingen / spring), fik {v!r}")
             if s.get("praecision") not in ("praecis", "omtrentlig"):
                 _fejl(f"arkkortet {nøgle}: kandidat valgt uden præcision (praecis/omtrentlig)")
-            if s.get("qid") not in [c["qid"] for c in ved_id[(nøgle[1], nøgle[2])].get("kandidater") or []]:
+            kands = {c["qid"]: c for c in ved_id[(nøgle[1], nøgle[2])].get("kandidater") or []}
+            if s.get("qid") not in kands:
                 _fejl(f"arkkortet {nøgle}: den valgte QID findes ikke blandt rækkens kandidater")
+            if kands[s["qid"]].get("type") not in PLACE_TYPER:
+                _fejl(f"arkkortet {nøgle}: kandidaten {s['qid']} har ukendt type ({kands[s['qid']].get('type')!r}) — "
+                      "vælg »ingen af dem« eller »spring over« (typen skal være en kode fra place_type)")
 
     # Stikprøven.
     afvist = {lag: 0 for lag in STOP_VED}
@@ -156,10 +203,15 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             q = ved_id[(nøgle[1], nøgle[2])].get("qid")
             if q and orden[s["valg"]] > orden.get(værst.get(q, "ok"), 0):
                 værst[q] = s["valg"]
+    grupper = {r["id"]: tuple(sorted((r.get("godshandling") or {}).get("estate_ids") or [r["id"]]))
+               for r in rækker if r["art"] == "gods"}
+    ændrede: set[int] = set()  # gods-id'er, hvis QID er ryddet eller ændret
     nye = [json.loads(json.dumps(r)) for r in rækker]
     for r in nye:
         udfald = værst.get(r.get("qid") or "")
         if udfald == "forkert_identitet":
+            if r["art"] == "gods":
+                ændrede.add(r["id"])
             _nulstil(r, 3)
         elif udfald == "for_upraecist" and r["niveau"] in (1, 2):
             r["niveau"], r["sikkerhed"] = 2, ("omtrentlig" if r.get("lat") is not None else r.get("sikkerhed"))
@@ -169,11 +221,18 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             continue
         r = ved_nyt[(nøgle[1], nøgle[2])]
         if s["valg"] == "ingen":
+            if r["art"] == "gods":
+                ændrede.add(r["id"])
             _nulstil(r, 4)
             continue
         c = next(c for c in ved_id[(nøgle[1], nøgle[2])]["kandidater"] if c["qid"] == s["qid"])
         niveau = 1 if s["praecision"] == "praecis" else 2
         omraade = c.get("type") in OMRAADE
+        if r["art"] == "gods":
+            if r.get("qid") != c["qid"]:
+                ændrede.add(r["id"])
+            if r.get("godshandling"):
+                r["godshandling"]["genbrug_place_id"] = None  # genbrug fulgte den gamle identitet: ved tvivl ingen
         r["niveau"], r["qid"] = niveau, c["qid"]
         if omraade:
             r["lat"] = r["lon"] = r["sikkerhed"] = None
@@ -184,12 +243,22 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             r["type"] = "region" if omraade else "gods"
         else:
             r["type"] = c["type"]
+    _split_grupper(nye, ændrede, grupper)
     tekst = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in nye)
-    ud.parent.mkdir(parents=True, exist_ok=True)
-    ud.write_text(tekst, encoding="utf-8")
     sha = hashlib.sha256(tekst.encode("utf-8")).hexdigest()
-    ud.with_name(ud.name + ".sha256").write_text(f"{sha}  {ud.name}\n", encoding="utf-8")
-    resultat.update({"skrevet": True, "sha256": sha, "ud": str(ud)})
+    html_sha = html_angivet
+    svar_sha = hashlib.sha256(svar_raa).hexdigest()
+    godkendt = {"godkendt": True, "stop": False, "input_sha256": input_sha, "html_sha256": html_sha,
+                "svar_sha256": svar_sha, "output_sha256": sha, "afvist_identitet": afvist,
+                "antal": {"raekker": len(nye), "stikproevekort": sum(1 for n in givet if n[0] == "stikproeve"),
+                          "arkkort": sum(1 for n in givet if n[0] == "ark"), "ark_valg": antal_valg,
+                          "for_upraecist": resultat["for_upraecist"]}}
+    ud.parent.mkdir(parents=True, exist_ok=True)
+    _skriv_atomisk(ud, tekst)
+    _skriv_atomisk(sha_sti, f"{sha}  {ud.name}\n")
+    _skriv_atomisk(godkendt_sti, json.dumps(godkendt, ensure_ascii=False, indent=1) + "\n")  # sidst: mærket for godkendt
+    resultat.update({"skrevet": True, "sha256": sha, "ud": str(ud), "godkendt": str(godkendt_sti),
+                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha})
     return resultat
 
 

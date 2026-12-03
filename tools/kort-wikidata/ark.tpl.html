@@ -64,7 +64,7 @@
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
 const DATA = JSON.parse(document.getElementById('data').textContent);
-const NOEGLE = 'kortspor2:' + DATA.input_sha256.slice(0, 16);
+const NOEGLE = 'kortspor2:' + DATA.input_sha256.slice(0, 16) + ':' + document.querySelector('meta[name="ark-sha256"]').content.slice(0, 16);
 const LAG = { sikre_steder: 'sikkert sted', sikre_godser: 'sikkert gods', omtrentlige: 'omtrentlig', uden_for_kernen: 'søgefund uden for kernen' };
 let svar = {};
 try { svar = JSON.parse(localStorage.getItem(NOEGLE) || '{}'); } catch (e) { svar = {}; }
@@ -100,13 +100,24 @@ function kontekstHtml(k) {
   if (k.grund) h += `<div class="meta">Matcherens grund: ${esc(k.grund)}</div>`;
   return h + '</div>';
 }
+const koord = (lat, lon) => (typeof lat === 'number' && typeof lon === 'number') ? `${lat.toFixed(4)}, ${lon.toFixed(4)}` : 'ingen koordinat';
+function egetHtml(k) {
+  const e = k.eget;
+  if (!e) return '';
+  const adv = e.i_kandidater ? '' : '<br><b>QID ikke blandt kandidaterne</b> (rækken har fået værdien af et andet sted, fx godset; vurder om punktet passer til dette sted).';
+  return `<div class="kontekst"><b>Rækkens værdi (det, der bedømmes):</b> ${esc(e.label || 'ukendt label')} <span class="meta">${esc(e.qid)}</span>
+    · type ${esc(e.type || 'ukendt')} · ${esc(e.sikkerhed || 'ingen sikkerhed')} · ${koord(e.lat, e.lon)}${e.land ? ' · ' + esc(e.land) : ''}
+    · ${links(e.qid, e.lat, e.lon)}${adv}</div>`;
+}
 function kandidatTabel(k) {
   if (!k.kandidater.length) return '<div class="meta">Ingen kandidater.</div>';
-  const rk = k.kandidater.map((c, i) => `<tr><td>${k.kort === 'ark' ? (i + 1) : (i === 0 ? 'valgt' : '')}</td><td>${esc(c.label)} <span class="meta">${esc(c.qid)}</span></td>
-    <td>${esc(c.type)}${c.kerne === false ? ' (uden for kernen)' : ''}</td>
+  const rk = k.kandidater.map((c, i) => `<tr><td>${k.kort === 'ark' ? (i + 1) : (c.er_raekkens ? '= rækkens' : '')}</td><td>${esc(c.label)} <span class="meta">${esc(c.qid)}</span></td>
+    <td>${c.type ? esc(c.type) : '<b>type ukendt</b>'}${c.kerne === false ? ' (uden for kernen)' : ''}</td>
+    <td>${c.land ? esc(c.land) : '<span class="meta">land ikke i data</span>'}</td>
+    <td>${koord(c.lat, c.lon)}</td>
     <td>${c.afstand_foraelder != null ? c.afstand_foraelder + ' km fra overordnet' : (c.km != null ? c.km + ' km' : '')}</td>
     <td>${links(c.qid, c.lat, c.lon)}</td></tr>`).join('');
-  return `<table><tr><th></th><th>Kandidat</th><th>Type</th><th>Afstand</th><th>Links</th></tr>${rk}</table>`;
+  return `<table><tr><th></th><th>Kandidat</th><th>Type</th><th>Land</th><th>Koordinat</th><th>Afstand</th><th>Links</th></tr>${rk}</table>`;
 }
 function valgHtml(k) {
   const key = noegle(k), s = svar[key] || {}, nm = 'v' + k.nr;
@@ -126,8 +137,8 @@ function tegnKort(k) {
   el.dataset.nr = k.nr;
   const lagTekst = k.kort === 'stikproeve' ? ` · lag: ${esc(LAG[k.lag] || k.lag)}` : '';
   el.innerHTML = `<div><span class="navn">${esc(k.navn)}</span>
-    <span class="meta">${esc(k.art)} ${k.id}${lagTekst}${k.kort === 'stikproeve' ? ' · valgt: ' + esc(k.type) + ', ' + esc(k.sikkerhed) : ''}</span></div>
-    ${kontekstHtml(k)}${kandidatTabel(k)}${valgHtml(k)}`;
+    <span class="meta">${esc(k.art)} ${k.id}${lagTekst}</span></div>
+    ${kontekstHtml(k)}${egetHtml(k)}${kandidatTabel(k)}${valgHtml(k)}`;
   el.addEventListener('click', () => { sætFokus(k.nr); });
   el.querySelectorAll('input[type=radio]').forEach((inp) => inp.addEventListener('change', () => {
     if (inp.name.startsWith('p')) saet(k, { praecision: inp.value });

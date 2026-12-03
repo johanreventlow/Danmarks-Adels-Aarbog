@@ -102,6 +102,8 @@ skriv(alle_steder, "alle_steder.json")
 # Kun D.0-synlige personer/familier; en familie vises uden navn. FAIL CLOSED: findes offentlighedsfunktionerne ikke
 # (eller kan rollen ikke kalde dem), skrives ingen kontekst. Filen bærer gate-mærket, som byg_ark.py kræver.
 N_FAKTA <- 8L
+# En gammel kontekst.json fjernes først, så en fejlet gate/forespørgsel aldrig efterlader en forældet fil.
+unlink(file.path(out, "kontekst.json"))
 gates <- dbGetQuery(con, "
   SELECT count(*)::int4 AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = 'public' AND p.proname IN ('person_offentlig', 'family_offentlig')")$n

@@ -35,9 +35,13 @@ QID = re.compile(r"^Q[1-9][0-9]*$")
 
 
 def uden_for_repo(sti) -> Path:
+    """Afviser stier i repoet, og i ethvert træ med en `.git` (også hovedcheckoutet, når vi kører i en worktree)."""
     p = Path(sti).expanduser().resolve()
     if p == REPO or REPO in p.parents:
         raise SystemExit(f"{p} ligger i repoet — private filer (input, ark, svar) hører hjemme uden for repoet")
+    for a in (p, *p.parents):
+        if (a / ".git").exists():
+            raise SystemExit(f"{p} ligger i et git-træ ({a}) — private filer hører hjemme uden for ethvert repo")
     return p
 
 
@@ -96,8 +100,9 @@ def lag_af(rækker: list[dict]) -> dict[str, list[dict]]:
                 set_.add(nøgle)
                 godser.append(r)
     to = [r for r in rækker if r["niveau"] == 2 and _har_punkt(r)]
+    # Kun et eksplicit kerne=false er »uden for kernen«; en række uden kandidater (kerne-flag None) er omtrentlig.
     return {"sikre_steder": steder, "sikre_godser": godser,
-            "omtrentlige": [r for r in to if _kerne(r) is True],
+            "omtrentlige": [r for r in to if _kerne(r) is not False],
             "uden_for_kernen": [r for r in to if _kerne(r) is False]}
 
 
@@ -151,7 +156,23 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
         par = sted_by_id.get(par_id)
         sted = sted_by_id.get(sted_id)
         kk = kontekst["steder"].get(str(r["id"] if r["art"] == "sted" else sted_id), {})
-        return {"kort": slags, "lag": lag, "art": r["art"], "id": r["id"], "navn": r["navn"], "niveau": r["niveau"],
+        kands = _kandidater(r, punkt(par))
+        eget = None
+        if slags == "stikproeve":
+            # Kortet viser RÆKKENS egen værdi, ikke kandidater[0] (navneregel-rækker har godsets QID, men egne kandidater).
+            q = r.get("qid")
+            if not QID.match(q or ""):
+                raise SystemExit(f"stikprøverækken {r['art']} {r['id']} har ingen gyldig QID: {q!r}")
+            c = next((c for c in kands if c["qid"] == q), None)
+            eget = {"qid": q, "label": c["label"] if c else None, "type": r.get("type"),
+                    "sikkerhed": r.get("sikkerhed"), "lat": r.get("lat"), "lon": r.get("lon"),
+                    "land": c.get("land") if c else None, "i_kandidater": c is not None}
+        for c in kands:
+            c["er_raekkens"] = c["qid"] == r.get("qid")
+        return {"eget": eget, "kerne_ukendt": not (r.get("kandidater") or []), "kort": slags, "lag": lag, "art": r["art"],
+                "id": r["id"], "navn": r["navn"], "niveau": r["niveau"],
+                "sikkerhed": r.get("sikkerhed"), "qid": r.get("qid"), "lat": r.get("lat"), "lon": r.get("lon"),
+                "type": r.get("type"),"kort": slags, "lag": lag, "art": r["art"], "id": r["id"], "navn": r["navn"], "niveau": r["niveau"],
                 "sikkerhed": r.get("sikkerhed"), "qid": r.get("qid"), "lat": r.get("lat"), "lon": r.get("lon"),
                 "type": r.get("type"),
                 "foraelder": {"navn": par["navn"]} if par else None,
@@ -159,7 +180,7 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
                 "godser": sorted(godser_ved.get(r["id"], [])) if r["art"] == "sted" else [],
                 "n": int(kk.get("n", 0)), "fakta": kk.get("fakta", [])[:8],
                 "grund": grunde.get((r["art"], r["id"])),
-                "kandidater": _kandidater(r, punkt(par))}
+                "kandidater": kands}
 
     rng = random.Random(frø)
     lag = lag_af(rækker)
@@ -199,6 +220,7 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
     ud.write_text(side, encoding="utf-8")
     return {"sha256": sha, "input_sha256": input_sha, "html": str(ud), "antal": antal, "mangler_lag": mangler,
             "stikproeve": stikprøve, "ark": [f"{r['art']}:{r['id']}" for r in ark_rækker],
+            "kerne_ukendt": sum(1 for r in lag["omtrentlige"] if _kerne(r) is None),
             "ark_antal": len(ark_rækker), "ark_uden_brug_eller_kandidat": sum(
                 1 for r in rækker if r["niveau"] == 3) - len(brug)}
 

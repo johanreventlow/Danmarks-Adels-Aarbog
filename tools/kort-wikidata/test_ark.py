@@ -193,10 +193,6 @@ def test_html_har_ingen_ekstern_ressource_og_ingen_forvalg(miljo):
     assert not re.search(r"<link\b", t, re.I)
     assert "@import" not in t and not re.search(r"url\(\s*['\"]?https?:", t)
     assert not re.search(r"<(?:iframe|img|source|embed)\b[^>]*\b(?:src|href)=", t, re.I)
-    # kun betinget `checked` (fra gemte svar) — aldrig et literalt forvalg
-    rest = re.sub(r"\$\{[^}]*\?\s*'checked'\s*:\s*''\}", "", t)
-    rest = rest.replace(".checked", "").replace("id=\"kunAabne\" checked", "")
-    assert "checked" not in rest
     data, _, _ = byg_ark.laes_side(html)
     assert all(k["kort"] in ("stikproeve", "ark") for k in data["kort"])
     assert not any(k in ("valgt_svar", "forvalg", "svar") for kort in data["kort"] for k in kort)
@@ -496,6 +492,305 @@ def test_afviser_overskrivning_og_repo_sti(miljo):
     with pytest.raises(SystemExit, match="i repoet"):
         flet.flet(inp, sv, HER / "ud.jsonl")
     assert not (HER / "ud.jsonl").exists()
+
+
+# --- fix-runde 1 ---------------------------------------------------------------------------------------------------
+
+import hashlib
+import shutil
+import subprocess
+
+HARNESS = r"""
+const fs=require('fs');
+const [,, htmlPath, savedJson] = process.argv;
+const html=fs.readFileSync(htmlPath,'utf8');
+const dm=html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/);
+const sm=html.match(/<script>([\s\S]*?)<\/script>/);
+const sha=html.match(/name="ark-sha256" content="([0-9a-f]{64})"/)[1];
+const made=[]; const keys=[];
+const stub=()=>({classList:{toggle(){},add(){},remove(){},contains(){return false}},addEventListener(){},
+  querySelectorAll(){return[]},querySelector(){return stub()},replaceWith(){},scrollIntoView(){},appendChild(){},
+  set innerHTML(v){made.push(v)},get innerHTML(){return''},dataset:{},checked:true,textContent:'',content:sha});
+const document={getElementById:(id)=>id==='data'?{textContent:dm[1]}:stub(),createElement:()=>stub(),
+  querySelector:()=>stub(),querySelectorAll:()=>[],addEventListener(){}};
+const localStorage={getItem:(k)=>{keys.push(k);return savedJson},setItem(){}};
+new Function('document','localStorage','location','URL','Blob','navigator','confirm','alert',sm[1])(
+  document,localStorage,{pathname:'/x.html'},{},function(){},{},()=>true,()=>{});
+console.log(JSON.stringify({made:made.filter(x=>x!==''),keys,sha}));
+"""
+
+
+def render(tmp: Path, html: Path, gemt: dict | None = None) -> dict:
+    """Kører sidens egen JS i node med en DOM-stub og returnerer de tegnede korts HTML (i kortrækkefølge)."""
+    if shutil.which("node") is None:
+        pytest.skip("node mangler")
+    h = tmp / "harness.js"
+    h.write_text(HARNESS, encoding="utf-8")
+    ud = subprocess.run(["node", str(h), str(html), json.dumps(gemt or {})], capture_output=True, text=True, check=True)
+    return json.loads(ud.stdout)
+
+
+def test_ingen_radio_er_forvalgt_i_det_tegnede_ark(miljo):
+    tmp = miljo[0]
+    _, html = bygge(miljo)
+    r = render(tmp, html)
+    data, _, _ = byg_ark.laes_side(html)
+    assert len(r["made"]) == len(data["kort"]) > 0
+    assert all("checked" not in kort for kort in r["made"])
+    assert sum(kort.count('type="radio"') for kort in r["made"]) > 100  # radioerne findes: testen er ikke tom
+
+
+def test_gemt_svar_foerer_til_praecis_et_checked(miljo):
+    tmp = miljo[0]
+    _, html = bygge(miljo)
+    data, _, _ = byg_ark.laes_side(html)
+    k = data["kort"][0]
+    r = render(tmp, html, {f"{k['art']}:{k['id']}": {"valg": "ok"}})
+    assert r["made"][0].count("checked") == 1 and all("checked" not in x for x in r["made"][1:])
+
+
+def test_autosave_noegle_bindes_til_input_og_html_sha(miljo):
+    tmp = miljo[0]
+    res, html = bygge(miljo)
+    r = render(tmp, html)
+    assert any(res["input_sha256"][:16] in k and res["sha256"][:16] in k for k in r["keys"])
+
+
+def _raekke_med_egen_vaerdi(qid_i_kandidater: bool):
+    r = raekke("sted", 201, 2, "omtrentlig", kerne=True, qid="Q2999001", lat=55.5)
+    r["lon"] = 10.5
+    r["kandidater"] = [kand("Q2000999", "Anden by", "by", 55.0, 10.0, True, 1.0)]
+    if qid_i_kandidater:
+        r["kandidater"].append(kand("Q2999001", "Rigtig Ravnsholt", "by", 55.5, 10.5, True, 2.0))
+    return r
+
+
+def test_stikproevekortet_viser_raekkens_egen_vaerdi_ikke_foerste_kandidat(tmp_path):
+    rækker = [_raekke_med_egen_vaerdi(False)]
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "a.html")
+    k = data["kort"][0]
+    assert k["eget"]["qid"] == "Q2999001" and k["eget"]["i_kandidater"] is False
+    assert (k["eget"]["lat"], k["eget"]["lon"], k["eget"]["type"], k["eget"]["sikkerhed"]) == (55.5, 10.5, "by", "omtrentlig")
+    ud = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    assert "Q2999001" in ud and "55.5000, 10.5000" in ud and "wikidata.org/wiki/Q2999001" in ud
+    assert "QID ikke blandt kandidaterne" in ud
+    assert "valgt" not in ud and "= rækkens" not in ud  # den første kandidat udgives ikke som rækkens værdi
+
+
+def test_stikproevekortet_finder_label_og_markerer_raekkens_kandidat(tmp_path):
+    rækker = [_raekke_med_egen_vaerdi(True)]
+    inp = skriv_input(tmp_path / "i", rækker)
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "a.html")
+    k = data["kort"][0]
+    assert k["eget"]["label"] == "Rigtig Ravnsholt" and k["eget"]["i_kandidater"] is True
+    assert [c["er_raekkens"] for c in k["kandidater"]] == [False, True]
+    ud = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    assert "QID ikke blandt kandidaterne" not in ud and ud.count("= rækkens") == 1
+
+
+def test_raekke_uden_kandidater_viser_stadig_sin_egen_vaerdi_og_er_omtrentlig_lag(tmp_path):
+    r = raekke("sted", 201, 2, "omtrentlig", qid="Q2999002", lat=55.6, kandidater=[])
+    r["lon"] = 10.6
+    rækker = [r]
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    assert res["antal"]["omtrentlige"] == 1 and res["antal"]["uden_for_kernen"] == 0 and res["kerne_ukendt"] == 1
+    ud = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    assert "Q2999002" in ud and "55.6000, 10.6000" in ud and "wikidata.org/wiki/Q2999002" in ud
+
+
+def test_kandidatliste_viser_koordinat_og_ukendt_type_og_land_naar_det_findes(tmp_path):
+    r = _raekke_med_egen_vaerdi(True)
+    r["kandidater"][0]["type"] = None
+    r["kandidater"][0]["land"] = "Opdigtia"
+    inp = skriv_input(tmp_path / "i", [r])
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [r]), tmp_path / "ud" / "a.html", 1)
+    ud = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    assert "type ukendt" in ud and "Opdigtia" in ud and "55.0000, 10.0000" in ud and "land ikke i data" in ud
+
+
+def test_stikproeverække_uden_gyldig_qid_afvises(tmp_path):
+    r = raekke("sted", 201, 2, "omtrentlig", qid=None, lat=55.6)
+    r["lon"] = 10.6
+    inp = skriv_input(tmp_path / "i", [r])
+    with pytest.raises(SystemExit, match="gyldig QID"):
+        byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [r]), tmp_path / "ud" / "a.html", 1)
+
+
+def test_flet_afviser_kandidat_uden_kendt_type(tmp_path):
+    rækker = bygg_data(antal=(0, 0, 0, 0), tre_n=3)
+    rækker[0]["kandidater"][0]["type"] = None
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    q = rækker[0]["kandidater"][0]["qid"]
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, None,
+                 {"sted:401": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    with pytest.raises(SystemExit, match="ukendt type"):
+        flet.flet(inp, sv, tmp_path / "ud" / "x.jsonl")
+
+
+def test_uden_for_ethvert_git_trae(tmp_path):
+    (tmp_path / "fake" / ".git").mkdir(parents=True)
+    rækker = bygg_data()
+    inp = skriv_input(tmp_path / "i", rækker)
+    with pytest.raises(SystemExit, match="git-træ"):
+        byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "fake" / "sub" / "a.html", 1)
+
+
+# Stopreglens mutanter (M1, M2) og hash-bindingens (M3)
+
+def test_en_fejl_i_omtrentlige_plus_en_i_uden_for_kernen_stopper_ikke(miljo):
+    tmp, _, inp, _ = miljo
+    res, html = bygge(miljo)
+    sv = svarfil(tmp, html, res, {lagkort(res, "omtrentlige"): "forkert_identitet",
+                                  lagkort(res, "uden_for_kernen"): "forkert_identitet"})
+    r = flet.flet(inp, sv, tmp / "ud" / "x.jsonl")
+    assert r["stop"] is False and r["afvist_identitet"] == {"sikre_steder": 0, "sikre_godser": 0, "omtrentlige": 1,
+                                                              "uden_for_kernen": 1}
+    assert r["skrevet"] is True
+
+
+def test_for_upraecist_overalt_stopper_aldrig_og_alle_raekker_bliver_omtrentlige(miljo):
+    tmp, _, inp, _ = miljo
+    res, html = bygge(miljo)
+    alle = [n for lag in res["stikproeve"].values() for n in lag]
+    sv = svarfil(tmp, html, res, {n: "for_upraecist" for n in alle})
+    r = flet.flet(inp, sv, tmp / "ud" / "x.jsonl")
+    assert r["stop"] is False and set(r["afvist_identitet"].values()) == {0} and r["for_upraecist"] == len(alle) == 30
+    ud = {f"{x['art']}:{x['id']}": x for x in map(json.loads, (tmp / "ud" / "x.jsonl").read_text().splitlines())}
+    for n in alle:
+        assert ud[n]["niveau"] == 2 and ud[n]["sikkerhed"] == "omtrentlig" and ud[n]["qid"] and ud[n]["lat"] is not None
+
+
+def test_genfrosset_input_med_gammelt_ark_afvises_ogsaa_naar_svarene_peger_paa_det_nye(miljo):
+    tmp, rækker, inp, _ = miljo
+    res, html = bygge(miljo)
+    sv = svarfil(tmp, html, res)
+    ny = [dict(r) for r in rækker]
+    ny[0] = {**ny[0], "navn": "Omdøbt"}
+    skriv_input(inp.parent, ny)  # samme filnavn, ny gyldig .sha256
+    nysha = hashlib.sha256(inp.read_bytes()).hexdigest()
+    with pytest.raises(SystemExit, match="anden inputfil"):
+        flet.flet(inp, sv, tmp / "ud" / "x.jsonl")  # svarene bærer den gamle sha
+    d = json.loads(sv.read_text())
+    d["input_sha256"] = nysha  # nu er det kun HTML-siden, der kan afsløre det
+    sv.write_text(json.dumps(d))
+    with pytest.raises(SystemExit, match="anden inputfil"):
+        flet.flet(inp, sv, tmp / "ud" / "y.jsonl")
+    assert not (tmp / "ud" / "y.jsonl").exists()
+
+
+# Godstype, godshandling-splittelse og godkendelsesmærke
+
+def _omtrentlig_gruppe(ids=(601, 602, 603), qid="Q2888001", genbrug=55, parent=77):
+    ud = []
+    for i in ids:
+        r = raekke("gods", i, 2, "omtrentlig", typ="gods", qid=qid, lat=55.2)
+        r["lon"] = 10.2
+        r["godshandling"] = {"estate_ids": list(ids), "genbrug_place_id": genbrug, "parent_id": parent}
+        ud.append(r)
+    return ud
+
+
+def test_forkert_gods_bevarer_type_og_splitter_gruppen(tmp_path):
+    rækker = _omtrentlig_gruppe()
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, {"gods:601": "forkert_identitet"})
+    r = flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    assert r["stop"] is False
+    ud = {x["id"]: x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}
+    for i in (601, 602, 603):
+        x = ud[i]
+        assert x["niveau"] == 3 and x["qid"] is None and x["lat"] is None and x["type"] == "gods"
+        assert x["godshandling"] == {"estate_ids": [i], "genbrug_place_id": None, "parent_id": 77}
+
+
+def test_ingen_paa_gods_bevarer_type_gods_og_rydder_genbrug(tmp_path):
+    g = tre(701, art="gods", sted_id=1)
+    g["godshandling"] = {"estate_ids": [701], "genbrug_place_id": 55, "parent_id": 77}
+    s1 = raekke("sted", 1, 1, "sikker")
+    rækker = [s1, g]
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    assert "gods:701" in res["ark"]
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, {"sted:1": "ok"}, {"gods:701": {"valg": "ingen"}})
+    flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    x = next(y for y in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines()) if y["art"] == "gods")
+    assert x["niveau"] == 4 and x["type"] == "gods" and x["qid"] is None and x["lat"] is None
+    assert x["godshandling"] == {"estate_ids": [701], "genbrug_place_id": None, "parent_id": 77}
+
+
+def test_ingen_paa_stedet_giver_stadig_type_none(tmp_path):
+    rækker = [raekke("sted", 1, 1, "sikker"), tre(401)]
+    rækker[1]["type"] = "by"
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, None, {"sted:401": {"valg": "ingen"}})
+    flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    x = next(y for y in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines()) if y["id"] == 401)
+    assert x["niveau"] == 4 and x["type"] is None
+
+
+def test_arkvalg_paa_en_gruppes_gods_splitter_gruppen_og_beholder_uaendrede_medlemmers_genbrug(tmp_path):
+    ids = (801, 802)
+    rækker = [raekke("sted", 1, 1, "sikker")]
+    for i in ids:
+        g = tre(i, art="gods", sted_id=1)
+        g["qid"] = "Q2777777"  # to niveau-3-rækker på samme (ikke godkendte) QID i én gruppe
+        g["godshandling"] = {"estate_ids": list(ids), "genbrug_place_id": 55, "parent_id": 77}
+        rækker.append(g)
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    q = rækker[1]["kandidater"][0]["qid"]
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, {"sted:1": "ok"},
+                 {"gods:801": {"valg": "kandidat", "qid": q, "praecision": "praecis"}, "gods:802": {"valg": "spring"}})
+    flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    ud = {y["id"]: y for y in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines()) if y["art"] == "gods"}
+    assert ud[801]["qid"] == q and ud[801]["type"] == "gods" and ud[801]["niveau"] == 1
+    assert ud[801]["godshandling"] == {"estate_ids": [801], "genbrug_place_id": None, "parent_id": 77}
+    assert ud[802]["godshandling"] == {"estate_ids": [802], "genbrug_place_id": 55, "parent_id": 77}
+    assert ud[802]["qid"] == "Q2777777"
+
+
+def test_godkendelsesmaerke_skrives_sidst_med_alle_sha(miljo):
+    tmp, _, inp, _ = miljo
+    res, html = bygge(miljo)
+    sv = svarfil(tmp, html, res)
+    r = flet.flet(inp, sv, tmp / "ud" / "x.jsonl")
+    side = tmp / "ud" / "x.jsonl.godkendt.json"
+    g = json.loads(side.read_text(encoding="utf-8"))
+    sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    assert g["stop"] is False and g["godkendt"] is True
+    assert g["input_sha256"] == sha(inp) == r["input_sha256"]
+    assert g["html_sha256"] == res["sha256"] == r["html_sha256"]
+    assert g["svar_sha256"] == sha(sv) == r["svar_sha256"]
+    assert g["output_sha256"] == sha(tmp / "ud" / "x.jsonl") == r["sha256"]
+    assert g["afvist_identitet"] == r["afvist_identitet"] and g["antal"]["stikproevekort"] == 30
+    assert not list((tmp / "ud").glob("*.tmp"))
+
+
+def test_stop_skriver_hverken_fil_sha_eller_godkendelsesmaerke(miljo):
+    tmp = miljo[0]
+    res, html = bygge(miljo)
+    sv = svarfil(tmp, html, res, {lagkort(res, "sikre_steder"): "forkert_identitet"})
+    flet.flet(miljo[2], sv, tmp / "ud" / "x.jsonl")
+    assert not list((tmp / "ud").glob("x.jsonl*"))
+
+
+@pytest.mark.parametrize("endelse", [".sha256", ".godkendt.json"])
+def test_flet_overskriver_aldrig_sha_eller_maerke(miljo, endelse):
+    tmp, _, inp, _ = miljo
+    res, html = bygge(miljo)
+    sv = svarfil(tmp, html, res)
+    (tmp / "ud" / ("x.jsonl" + endelse)).write_text("gammel")
+    with pytest.raises(SystemExit, match="findes allerede"):
+        flet.flet(inp, sv, tmp / "ud" / "x.jsonl")
+    assert not (tmp / "ud" / "x.jsonl").exists()
+    assert (tmp / "ud" / ("x.jsonl" + endelse)).read_text() == "gammel"
 
 
 def test_html_fil_findes_via_svarenes_filnavn_eller_afvises(miljo):
