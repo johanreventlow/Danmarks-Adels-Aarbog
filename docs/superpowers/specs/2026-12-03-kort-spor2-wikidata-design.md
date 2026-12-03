@@ -20,6 +20,10 @@ Kerneområdet (53–58°N × 8–15,5°E: Danmark, Slesvig-Holsten, Mecklenburg,
 (213.896 emner med koordinat); rækker uden match dér er søgt i hele Europa med Wikidatas søge-API (hårdt
 begrænset: ~10 kald/min). Match kræver eksakt navnelighed efter normalisering (`norm` i `wd_local.py`).
 
+**Afgrænsning, som målingen ikke havde:** målingen slog alle 886 stednavne op i Wikidata — også 136 steder, der kun
+bruges af fakta om levende eller private personer (kun navnene blev sendt, uden personer eller udvælgelsesgrund), og
+66 steder, som intet bruger. Importen gør det ikke (se D.0).
+
 | Niveau | Godser (450) | Steder (886) | Stedernes andel af fakta om afdøde |
 |---|---|---|---|
 | 1 Sikker: Wikidata-typen passer (herregård/slot for gods; kirke, by, gods for steder) | 131 | 254 | 46 % |
@@ -81,6 +85,7 @@ selvstændige steder, som fakta peger på (»død på Clausholm«).
 - **Tilgang 2: fælles kerne nu, redaktørknap senere** (PE), se Tilgange.
 - **København = ét punkt** (byens midte fra Wikidata) med type `by`; ingen arealer (PE accepterede forslaget).
 - **Lande og regioner holdes ude af kortet** (PE).
+- **Gods uden egen koordinat vises i sognets punkt**, mærket omtrentligt (PE, efter bygger-tjek 3/12).
 - **Ingen fulde afgørelsesark** (PE's stående linje): menneskelig kontrol som stikprøve + undtagelser.
 
 ## Tilgange
@@ -115,10 +120,19 @@ selvstændige steder, som fakta peger på (»død på Clausholm«).
 
 ### B. Godssteder (PE, valg A)
 
-For hvert gods (450):
+**Hvilke godser (D):** alle `estate`-rækker undtagen `slags = 'ikke_gods'` (skjult for læsere; `godserPaaKortet`
+dropper dem allerede) og godser, der er lagt sammen ind i et andet (`sammenlagt_i` sat). **Majorater**
+(grevskab/baroni/stamhus) får også et godssted: er deres Wikidata-match en herregård (»Stamhuset Frisenvold« →
+Frijsenvold), deler de hovedgårdens sted og punkt (B.2); er matchet et område (grevskab som enhed), får godsstedet
+ingen koordinat — samme regel som lande og regioner.
+
+For hvert af disse godser:
 
 1. **Find godsets sted:** et eksisterende sted med samme normaliserede navn **og** samme Wikidata-QID som godsets
-   match (eller, uden QID, præcis ét sted med samme navn, som ikke er et sogn/herred). Ellers **opret** et sted:
+   match (eller, uden QID, præcis ét sted med samme navn, som ikke er et sogn/herred). **Navneregel (D):** et sted,
+   hvis normaliserede navn er lig et gods' navn, matches til godsets QID frem for landsbyen af samme navn — i DAA
+   betyder »død paa Clausholm« herregården. Ellers ville godset og stedet blive to punkter, og mål 3 fejle.
+   Stikprøven (E) dækker reglen. Ellers **opret** et sted:
    `navn` = godsets navn uden tilføjelser (»Stamhuset Frisenvold (1731)« → »Frisenvold«; normaliseringen fra
    målingen), `type = 'gods'`, `parent_id` = godsets nuværende `sted_id` (sognet) eller NULL.
 2. **Godser med samme QID deler sted** (»Stamhuset Frisenvold« og »Frisenvold« er to `estate`-rækker for samme gods).
@@ -136,14 +150,20 @@ For hvert gods (450):
 - Begge i `private` (ingen klient-EXECUTE, uden for `c1`-listen) og kræver at være kaldt inde i et ændringssæt, efter
   samme mønster som de eksisterende prod-blokke (#409/spor 3). `log_change` journaliserer `place` og `estate`
   allerede.
-- `db-verify.sql`: en verify-enhed for reglerne i A, for at hvert gods' sted har `type = 'gods'` efter importen, og
-  for at intet land/region har koordinat.
+- `db-verify.sql`: en verify-enhed for reglerne i A (fx at intet land/region har koordinat) og for kernefunktionerne
+  på testdata. **»Et gods' sted har `type = 'gods'`« er tilstanden efter importen, ikke en varig regel (D):**
+  `red_opret_estate(p_sted_id)`, mobilens `redaktionWrite.ts`, `load_presens.R` og trin 7b's import kan fortsat
+  sætte et gods på et sogn. Godssiden (F) og kortet håndterer begge tilfælde, så vagten er datavilkårlig og skrives
+  ikke som et ubetinget krav. At få writerne til at oprette godssteder er en sag for #602/7b.
 - #602 tilføjer senere `red_*`-indpakninger (med de tre lister, anon-kontrol og fortryd i UI).
 
 ### D. Matcheren (D)
 
 Flyttes fra målingens scratch-scripts ind i repoet som Python (kør med `-I`), med tests. Regler ud over målingen:
 
+0. **Input (D, invariant 8):** kun steder, der bruges af mindst ét faktum om en synlig (ikke levende, ikke privat)
+   person, af et gods, eller som er overordnet sted for et sådant sted eller gods. Steder, der kun bruges af levende
+   eller private personers fakta, slås ikke op og får ingen koordinat i denne omgang (#602 kan placere dem).
 1. **Niveauer** som i Måling. Niveau 1 → `sikker`, niveau 2 → `omtrentlig`. Søgefund uden for kernen er højst niveau 2.
 2. **Navnefælle-regel:** før et kernematch på et by-/landsbyniveau accepteres, slås navnet op blandt større byer i
    Europa (SPARQL pr. land; målingens samlede forespørgsel timede ud). Findes en by med ≥ 20.000 indbyggere med samme
@@ -182,6 +202,11 @@ Flyttes fra målingens scratch-scripts ind i repoet som Python (kør med `-I`), 
   by/sogn-punkter venter til spor 4. Samme kald i begge apps (paritetstesten).
 - **Gods-punktets navn:** kortet bruger i dag stedets navn; for et godssted vises godsets navn (som i dag ét gods =
   ét navn).
+- **Gods uden egen koordinat vises i sognets punkt (PE):** har godsstedet ingen koordinat, men et overordnet sted med
+  koordinat, placeres godset dér, mærket »(sogn) · omtrentlig placering«. Gælder også godser, der (via writerne i C)
+  stadig peger direkte på et sogn. Kortets hentning af `place` (i dag kun rækker med `lat`) må derfor også få
+  godsstedernes overordnede steder med; `buildGeo` falder tilbage ét led op ad `parent_id`. Godser i samme sogn deler
+  punkt.
 - **CSP:** ingen ny kilde — Wikidata bruges kun offline.
 - mobil: følger med her (to filer + den delte `GeoPoint`).
 
@@ -190,8 +215,9 @@ Flyttes fra målingens scratch-scripts ind i repoet som Python (kør med `-I`), 
 1. **DDL-blok** (navngiven §, generalprøve på stand-in fra prods commit, opgraderingstest): kolonner, CHECK'er,
    vokabular, `private`-funktionerne, verify-enhed. `get_advisors` efter.
 2. **Merge web/mobil** — først nu, fordi webben læser de nye kolonner (memory »merge før prod-DDL lægger siden ned«).
-3. **Datablok** efter PE's godkendte stikprøve og ark: ét ændringssæt, der kalder kernen for hvert sted og gods fra
-   den frosne fil (hash tjekkes i blokken). Fortryd-runbook + prøve på stand-in. Backup af `place` og `estate` i
+3. **Datablok** efter PE's godkendte stikprøve og ark: kalder kernen for hvert sted og gods fra den frosne fil (hash
+   tjekkes i blokken), med **ét ændringssæt pr. sted og pr. gods** (D, som #409 pr. subjekt), så en senere rettelse
+   af ét sted i #602 ikke blokerer fortrydelse af resten — og ingen fortrydelse kræver `force`. Fortryd-runbook + prøve på stand-in. Backup af `place` og `estate` i
    `~/.private/` før kørsel.
 4. `docs/database-current-state.md` (§), `docs/changelog.md`, `docs/decisions.md`: Wikidata som koordinatkilde (CC0;
    kildeangivelse »Koordinater: Wikidata« er valgfri — vi viser den i kortets kildelinje (D)); godssted-modellen;
