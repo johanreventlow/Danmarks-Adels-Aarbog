@@ -23,12 +23,45 @@ describe('hentForsideData', () => {
 
   it('langsom server: null efter fristen', async () => {
     vi.useFakeTimers();
-    const evig = vi.fn((_: unknown, init?: RequestInit) => new Promise<Response>((_res, rej) => {
-      init?.signal?.addEventListener('abort', () => rej(new DOMException('afbrudt', 'AbortError')));
-    })) as unknown as typeof fetch;
+    const evig = vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
     const p = hentForsideData({ fetchFn: evig, fristMs: 2000, nu: () => NU });
     await vi.advanceTimersByTimeAsync(2001);
     expect(await p).toBeNull();
+  });
+
+  // #607 pkt 1: Vercel gemmer kun filen, når kaldet bliver hentet færdigt. Afbrydes det ved fristen, bliver cachen aldrig
+  // varm efter en deploy, og hver besøgende får den langsomme direkte hentning (målt 18–28 s).
+  it('langsom server: hentningen afbrydes ikke ved fristen, så filen kan blive gemt', async () => {
+    vi.useFakeTimers();
+    let init: RequestInit | undefined;
+    let svarSent: (r: Response) => void = () => {};
+    let laest = false;
+    const langsom = vi.fn((_: unknown, i?: RequestInit) => {
+      init = i;
+      return new Promise<Response>((res) => { svarSent = res; });
+    }) as unknown as typeof fetch;
+    const p = hentForsideData({ fetchFn: langsom, fristMs: 2000, nu: () => NU });
+    await vi.advanceTimersByTimeAsync(2001);
+    expect(await p).toBeNull();
+    expect(init?.signal?.aborted ?? false).toBe(false);
+    // Svaret kommer efter fristen: kroppen læses færdig (resultatet bruges ikke), og intet kaster.
+    const sent = new Response(JSON.stringify(gyldig()), { status: 200, headers: { 'content-type': 'application/json' } });
+    const json = sent.json.bind(sent);
+    sent.json = async () => { laest = true; return json(); };
+    svarSent(sent);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(laest).toBe(true);
+  });
+
+  it('langsom server, der fejler efter fristen, giver ingen ubehandlet afvisning', async () => {
+    vi.useFakeTimers();
+    let afvis: (e: unknown) => void = () => {};
+    const fejler = vi.fn(() => new Promise<Response>((_res, rej) => { afvis = rej; })) as unknown as typeof fetch;
+    const p = hentForsideData({ fetchFn: fejler, fristMs: 2000, nu: () => NU });
+    await vi.advanceTimersByTimeAsync(2001);
+    expect(await p).toBeNull();
+    afvis(new TypeError('netværk væk'));
+    await vi.advanceTimersByTimeAsync(0);
   });
 
   it('HTML-svar (rewrite til index.html) giver null', async () => {

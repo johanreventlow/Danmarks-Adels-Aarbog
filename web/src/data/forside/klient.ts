@@ -20,17 +20,32 @@ function erForsideData(v: unknown, nu: number): v is ForsideData {
   return DELE.every((d) => erDel(fd[d]));
 }
 
+// Fristen afgør kun, hvor længe forsiden venter, ikke hentningens levetid (#607 pkt 1). Vercel gemmer filen i sin
+// cache først, når et kald er hentet færdigt; et afbrudt kald efterlader cachen tom. Efter en deploy tager det 11–16 s
+// at bygge filen, så med afbrydelse ved fristen blev den aldrig gemt, og hver besøgende fik den direkte hentning
+// (målt 18–28 s). Nu går forsiden videre ved fristen, mens hentningen kører færdig i baggrunden og fylder cachen til
+// de næste besøgende. Et sent svar bruges ikke.
 export async function hentForsideData(opts: {
   url?: string; fristMs?: number; nu?: () => number; fetchFn?: typeof fetch;
 } = {}): Promise<ForsideData | null> {
   const { url = '/api/forside-data', fristMs = 2000, nu = Date.now, fetchFn = (u, i) => fetch(u, i) } = opts;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), fristMs);
-  try {
-    const res = await fetchFn(url, { signal: ctrl.signal });
+  const hentning = (async (): Promise<ForsideData | null> => {
+    const res = await fetchFn(url);
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('application/json')) return null;
+    // Kroppen læses også, når fristen er overskredet: så kører kaldet helt færdigt.
     const v: unknown = await res.json();
     return erForsideData(v, nu()) ? v : null;
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frist = new Promise<'frist'>((res) => { timer = setTimeout(() => res('frist'), fristMs); });
+  try {
+    const udfald = await Promise.race([hentning, frist]);
+    if (udfald === 'frist') {
+      // Et sent fejlsvar bliver ikke en ubehandlet afvisning: Promise.race har allerede en handler på hentningen.
+      console.warn(`[forside-data] ikke klar inden for ${fristMs} ms — bruger direkte hentning; filen hentes færdig i baggrunden`);
+      return null;
+    }
+    return udfald;
   } catch (e) {
     console.warn('[forside-data] bruger direkte hentning:', e);
     return null;
