@@ -4,7 +4,7 @@ import { aarAf, byggFamilieArk, tvillinger, vielsesDato } from '../familieArk';
 
 vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
 
-const raa = () => ({
+const raa = (): Parameters<typeof byggFamilieArk>[0] => ({
   families: [{ id: 1, type: 'vielse' }, { id: 2, type: 'vielse' }, { id: 3, type: null }],
   members: [
     { family_id: 1, person_id: 10, rolle: 'partner', ordinal: 1, konfidens: null },
@@ -46,6 +46,22 @@ describe('byggFamilieArk', () => {
       { assertionId: '501', dateRaw: '1802', dateMin: null, dateMax: null, valgt: true, sourceIds: [1], sideTrykt: null, uforanderlig: false },
     ]);
     expect(vielsesDato(f1)).toBe('1802');
+  });
+  it('tilbagetrukket konklusion: ingen påstand er valgt, begivenheden er markeret, og der er intet vielsesår (#587)', () => {
+    const r = raa();
+    r.conclusions = [{ target_id: 101, valgt_assertion_id: 501, status: 'tilbagetrukket' }];
+    const f = byggFamilieArk(r).find((a) => a.familyId === '1')!;
+    expect(f.begivenheder[0]).toMatchObject({ faktatype: 'vielse', tilbagetrukket: true });
+    expect(f.begivenheder[0].paastande.map((p) => p.valgt)).toEqual([false, false]);
+    expect(f.begivenheder[1]).toMatchObject({ faktatype: 'skilsmisse', tilbagetrukket: false });
+    expect(vielsesDato(f)).toBeNull();
+  });
+  it('omstridt konklusion gælder stadig, som på læsersiden', () => {
+    const r = raa();
+    r.conclusions = [{ target_id: 101, valgt_assertion_id: 501, status: 'omstridt' }];
+    const f = byggFamilieArk(r).find((a) => a.familyId === '1')!;
+    expect(f.begivenheder[0].tilbagetrukket).toBe(false);
+    expect(vielsesDato(f)).toBe('1802');
   });
   it('udgaver samles fra parter og børn', () => {
     expect(f1.sourceIds).toEqual([1, 3]);
