@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-03 — Seks børn i den fynske linje har fået deres mor (#609)
+
+Seks børn i DAA 1939's fynske linje stod hos faderen alene, så moderen ikke blev vist, selv om bogen siger, hvilket
+ægteskab de er fra. Importen havde parkeret dem, fordi faderen var gift to gange. Nu står de i det rette ægteskab
+med bogen som kilde (§85): Henrik og Ove Tagesen (Tage Henriksen og Elsif Kerkendorp), Knud Joachimsen (Joachim
+Henriksen og Alhed Moltke), Ingeborg (Joachim Henriksen og Cathrine Frille) samt Anders Jakobsen og Agathe (Jakob
+Knudsen og Anne Flemming).
+
+- **Ladt stå:** Ove Tagesens tre børn, fordi bogen ikke nævner, hvilket af hans ægteskaber de er fra.
+- **Tilbage (#604):** børnene i hele 1939 sorteres efter importens gamle numre, så de seks døtre fra #536 står sidst
+  i børnelisten. Årsagen er ét par (Henrik og Claus), der deler plads i stamtavlen.
+
 ## 2026-12-03 — Biografier hentes op til fire gange hurtigere (#422)
 
 Hver gang en personside eller forsidens kort hentede biografier, brugte databasen en fast tid på at tjekke alle

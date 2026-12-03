@@ -28,7 +28,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Det gør præcis ét par: 934 Henrik og 935 Claus (Stamme-holstenske, 3. slægtled, uden nummer). Døtrene fra #536 har
   bogens placering (fx Kirsten VI 4), men den bruges ikke. At rette parret skifter hele 1939 til placement på én gang.
 - **Kørslen:** `docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`, ét ændringssæt pr. barn (summary
-  »609: …«), fortrydes med `red_fortryd_change_set`. Wrapper `tools/609-boern-rette-aegteskab/609.zsh`.
+  »609: …«), fortrydes med `red_fortryd_change_set`. Wrapper `tools/609-boern-rette-aegteskab/609.zsh`. I prod som
+  §85.
 
 ## BESLUTTET: slægtskabsord — korte ord så langt de er almindelige, derefter en beskrivelse gennem den fælles ane (#444, 2026-12-03)
 
