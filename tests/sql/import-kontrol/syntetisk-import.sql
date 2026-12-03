@@ -21,7 +21,8 @@ BEGIN
 END $t$;
 
 -- Batch 2 (personer): to person_create-elementer i samme transaktion. Person 1's narrativ linker til den fremmede
--- person ([[person:<id>|…]], parse_mentions' grammatik).
+-- person ([[person:<id>|…]], parse_mentions' grammatik). Navnene er 'testperson s1'/'s2', medmindre transaktionen har
+-- sat l0s.navn (test-import.sql -v navn=…; L1a Task 3, kun_navn_aendret_opdages): så '<l0s.navn>1'/'2'.
 DO $t$
 DECLARE v_b uuid; v_el jsonb:='{}'::jsonb; v_key text; v_n integer; v_payload jsonb; v_p bigint; v_res jsonb; v_tekst text;
 BEGIN
@@ -36,7 +37,8 @@ BEGIN
       'source_persona_id',gen_random_uuid(),'persona_key','l0s:'||v_key,
       'source_record_placement_id',current_setting('l0s.placering_'||replace(v_key,'-','_'))::uuid,'placement_role','principal_member',
       'placement_basis_sha256',repeat('2',64),'placement_review_sha256',repeat('3',64),'placement_decision_sha256',repeat('4',64),
-      'name','testperson s'||v_n,'narrative',jsonb_build_object('text',v_tekst));
+      'name',coalesce(nullif(current_setting('l0s.navn',true),''),'testperson s')||v_n,
+      'narrative',jsonb_build_object('text',v_tekst));
     v_el:=v_el||jsonb_build_object('person-create:'||v_key,v_payload);
     PERFORM set_config('l0s.persona'||v_n,v_payload->>'source_persona_id',true);
   END LOOP;

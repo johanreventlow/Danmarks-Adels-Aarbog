@@ -13,9 +13,9 @@
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
 # klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2, _s og _kr og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
 # bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige) samt _kc og _ki (L1a Task 1:
-# kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2). Ved succes
-# droppes de alle; ved
-# fejl står de tilbage til fejlfinding.
+# kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
+# friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3).
+# Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
 #                                    (tabel, pk) på listen med anden nettoeffekt end »ingen«.
@@ -59,8 +59,29 @@
 #                                    nye linjer er to forskellige observationer og to forskellige omtaler.
 #   ens_eksisterende_rækker_tvetydige (L1a Task 2) klon _ht af _ha med en eksisterende person uden eksterne id'er ved siden
 #                                    af fixturens linkperson (-v trin=tvilling): INDHOLDSHASH_NOEGLE_TVETYDIG for
-#                                    importens text_mention (personen og tvillingen i detaljen), præcis ét fund, exit ≠ 0,
-#                                    ingen TOTAL; to kørsler giver det samme.
+#                                    importens text_mention (personen og tvillingen i detaljen) og (L1a Task 3) for
+#                                    person 1's narrativ og person_create-payload, der linker til linkpersonen
+#                                    ([[person:<id>|…]]): præcis tre fund, exit ≠ 0, ingen TOTAL; to kørsler giver det samme.
+#   kun_navn_aendret_opdages         (L1a Task 3) frisk _hn med samme import, kun payloadens navne ændret
+#                                    (test-import.sql -v navn=…): TOTAL ≠ _ha's, listens linjer ens, kun de to
+#                                    person_create-AUDITPAYLOAD-linjer afviger.
+#   vocab_fk_bevares                 (L1a Task 3) kloner _hv1/_hv2 af _ha med en fortolkningslignende kørsel og et forslag,
+#                                    der kun adskiller sig i prædikatet (-v trin=forslag_a/_b): grønne, TOTAL afviger, kun
+#                                    fortolkningslinjen.
+#   koersel_run_key_synlig           (L1a Task 3) _hv1 mod _hv3 (-v trin=forslag_c: kun runner-sha'en er anden): TOTAL
+#                                    afviger, kun kørslens og forslagets linje.
+#   koersler_uden_poster_entydige    (L1a Task 3) klon _hk1 med to fortolkningslignende kørsler uden kildeposter
+#                                    (-v trin=to_forslag): grøn, to forskellige kørselslinjer (før: TVETYDIG).
+#   manifestkoersler_tvetydige       (L1a Task 3) klon _hk2 med to kørsler uden kildeposter, hvis run_key er samme prefix
+#                                    og hver sin batch-manifest-sha (-v trin=to_manifest): INDHOLDSHASH_NOEGLE_TVETYDIG
+#                                    for begge, præcis to fund.
+#   tekst_id_fri                     (L1a Task 3) frisk _hd, sekvenserne rykket 1000 frem FØR fixturen (linkpersonen har
+#                                    et andet id): TOTAL = _ha's. Klon _hl (-v trin=link_p2: narrativet linker til p2):
+#                                    TOTAL afviger, kun narrativlinjen.
+#   sted_parent_reference            (L1a Task 3) tre steder (-v trin=steder_a) i _hsa (af _ha) og _hsc (af _hb, andre
+#                                    id'er): TOTAL ens; _hsb (steder_b: sognet under det andet amt): TOTAL afviger, én
+#                                    stedlinje.
+#   aktoernavn_fjernes               (L1a Task 3) klon _hy (-v trin=aktoernavn: decided_by_name ændret): TOTAL = _ha's.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
@@ -99,7 +120,10 @@ echo "IMPORT_SAMMENLIGNING_MILJOE: PGHOST=${PGHOST:-} server=${LOKAL_SERVER:-uni
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
 E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"; KR="${p}_kr"
 KC="${p}_kc"; KI="${p}_ki"; HS="${p}_hs"; HO="${p}_ho"; HT="${p}_ht"; HP="${p}_hp"; HX1="${p}_hx1"; HX2="${p}_hx2"
-BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2")
+HN="${p}_hn"; HD="${p}_hd"; HV1="${p}_hv1"; HV2="${p}_hv2"; HV3="${p}_hv3"; HK1="${p}_hk1"; HK2="${p}_hk2"; HL="${p}_hl"
+HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
+       "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -460,13 +484,143 @@ koer "$HT" "$D/test-noegler.sql" -v trin=tvilling
 tvilling=$(indst "$HT" noegle_tvilling)
 tm_pk=$(a "$HT" "SELECT DISTINCT pk::text FROM private.creation_import_write WHERE import_id='$(imp "$HT")' AND tabel='text_mention'")
 [ -n "$tm_pk" ] || fail "ens_eksisterende_rækker_tvetydige: importens text_mention står ikke på listen"
+# L1a Task 3: id'er i tekst erstattes af den stabile nøgle, så person 1's narrativ (»[[person:<linkperson>|…]]«) og
+# dens person_create-payload (AUDITPAYLOAD, narrative.text) giver også et fund: præcis tre.
+narr_pk=$(a "$HT" "SELECT DISTINCT w.pk::text FROM private.creation_import_write w JOIN public.narrative n ON n.id=(w.pk->>'id')::bigint
+  WHERE w.import_id='$(imp "$HT")' AND w.tabel='narrative' AND n.tekst LIKE '%[[person:%'")
+ev_pk=$(a "$HT" "SELECT DISTINCT w.pk::text FROM private.creation_import_write w JOIN private.reimport_event e ON e.id=(w.pk->>'id')::bigint
+  WHERE w.import_id='$(imp "$HT")' AND w.tabel='private.reimport_event' AND e.element_id='person-create:testslaegt-s-p1'")
+[ -n "$narr_pk" ] && [ -n "$ev_pk" ] || fail "ens_eksisterende_rækker_tvetydige: p1's narrativ eller reimport_event står ikke på listen"
 for k in 1 2; do
   idhash_roed "$HT" "$tmp/ht$k.log" INDHOLDSHASH_NOEGLE_TVETYDIG "text_mention $tm_pk"
   grep -qF "(kolonne maal_id: person nøgle " "$tmp/ht$k.log" && grep -qF "{\"id\": $tvilling}" "$tmp/ht$k.log" \
-    && grep -q "^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* noeglefund=1 fund=1$" "$tmp/ht$k.log" \
-    || { cat "$tmp/ht$k.log" >&2; fail "ens_eksisterende_rækker_tvetydige: forventede præcis ét fund, person og tvillingen $tvilling i detaljen"; }
+    && grep -qF "INDHOLDSHASH_NOEGLE_TVETYDIG: narrative $narr_pk (kolonne tekst: person nøgle " "$tmp/ht$k.log" \
+    && grep -qF "INDHOLDSHASH_NOEGLE_TVETYDIG: private.reimport_event $ev_pk (payload: person nøgle " "$tmp/ht$k.log" \
+    && grep -q "^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* noeglefund=3 fund=3$" "$tmp/ht$k.log" \
+    || { cat "$tmp/ht$k.log" >&2; fail "ens_eksisterende_rækker_tvetydige: forventede præcis tre fund (text_mention, narrativets tekst, payloaden), person og tvillingen $tvilling i detaljen"; }
 done
-echo "OK ens_eksisterende_rækker_tvetydige (INDHOLDSHASH_NOEGLE_TVETYDIG for text_mention → person; tvillingen er ikke på listen)"
+echo "OK ens_eksisterende_rækker_tvetydige (INDHOLDSHASH_NOEGLE_TVETYDIG for text_mention, narrativets [[person:…]] og payloaden → person; tvillingen er ikke på listen)"
+
+# ---------- L1a Task 3: indhold, der var usynligt, og hashreglerne ----------
+# allelinjer <logfil>: listens linjer OG AUDITPAYLOAD-linjerne, bytevis sorteret (idlinjer tager kun listens).
+allelinjer() { grep -E '^([a-z_.]+\|[a-z]+\|(NY|ÆNDRET|SLETTET)|AUDITPAYLOAD\|[a-z_.]+\|[a-z_]+\|[^|]*)\|[0-9a-f]{64}$' "$1" | LC_ALL=C sort; }
+# afvigende <fil1> <fil2>: de afvigende linjers første felt(er) (tabel eller AUDITPAYLOAD|tabel|operation), unikt, på én linje.
+afvigende() { LC_ALL=C comm -3 "$1" "$2" | sed 's/^[[:space:]]*//' \
+  | awk -F'|' '{ if ($1=="AUDITPAYLOAD") print $1"|"$2"|"$3; else print $1 }' | LC_ALL=C sort -u | tr '\n' ' '; }
+allelinjer "$tmp/ha.log" > "$tmp/ha.alle"
+
+# kun_navn_aendret_opdages: samme import i en frisk base, kun person_create-payloadens navne er ændret
+# (test-import.sql -v navn=…). Navnet står kun i audit-hændelsens payload (reimport_event); før L1a Task 3 gav det
+# samme TOTAL. Nu: TOTAL ≠ _ha's, listens linjer er identiske, og kun de to person_create-AUDITPAYLOAD-linjer afviger.
+frisk "$HN"
+koer "$HN" "$D/test-import.sql" -v navn=testperson-ny
+tot_n=$(idhash "$HN" "$tmp/hn.log")
+idlinjer "$tmp/hn.log" > "$tmp/hn.linjer"; allelinjer "$tmp/hn.log" > "$tmp/hn.alle"
+[ "$(a "$HN" "SELECT string_agg(payload->>'name',',' ORDER BY element_id) FROM private.reimport_event WHERE operation='person_create'")" = 'testperson-ny1,testperson-ny2' ] \
+  || fail "kun_navn_aendret_opdages: navnene i $HN's payload er ikke de ændrede"
+grep -q '^INDHOLDSHASH: .* auditpayload=4 ' "$tmp/ha.log" && grep -q '^INDHOLDSHASH: .* auditpayload=4 ' "$tmp/hn.log" \
+  || fail "kun_navn_aendret_opdages: forventede fire AUDITPAYLOAD-linjer (to source_evidence, to person_create)"
+[ "$tot_n" != "$tot_a" ] && cmp -s "$tmp/ha.linjer" "$tmp/hn.linjer" \
+  && [ "$(afvigende "$tmp/ha.alle" "$tmp/hn.alle")" = 'AUDITPAYLOAD|private.reimport_event|person_create ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/ha.alle" "$tmp/hn.alle" | wc -l | tr -d ' ')" = 4 ] \
+  || { diff "$tmp/ha.alle" "$tmp/hn.alle" >&2 || true; fail "kun_navn_aendret_opdages: TOTAL $tot_n ($HN) skulle afvige fra $tot_a i præcis de to person_create-payloads"; }
+echo "OK kun_navn_aendret_opdages (TOTAL $tot_n ≠ $tot_a; listens linjer ens; kun de to person_create-AUDITPAYLOAD-linjer afviger)"
+
+# vocab_fk_bevares og koersel_run_key_synlig: kloner af _ha med én fortolkningslignende kørsel uden kildeposter og ét
+# forslag (test-noegler.sql -v trin=forslag_a/_b/_c). a og b adskiller sig kun i prædikatet (person.name/person.byname,
+# en tekst-FK til private.interpretation_predicate): før gav det INDHOLDSHASH_NOEGLEREGEL_MANGLER (ingen nøgleregel for
+# opslagstabellen; før L1a Task 2 blev kolonnen fjernet). Nu: grønne, TOTAL a ≠ b, kun fortolkningslinjen afviger.
+# a og c adskiller sig kun i runner-sha'en (kørslens run_key og input_sha256): før L1a Task 3 fjernede undtagelsen dem.
+# Nu: TOTAL a ≠ c, og kun kørslens og forslagets linje afviger (forslaget peger på kørslens nøgle).
+createdb -T "$HA" "$HV1"; createdb -T "$HA" "$HV2"; createdb -T "$HA" "$HV3"
+koer "$HV1" "$D/test-noegler.sql" -v trin=forslag_a
+koer "$HV2" "$D/test-noegler.sql" -v trin=forslag_b
+koer "$HV3" "$D/test-noegler.sql" -v trin=forslag_c
+tot_v1=$(idhash "$HV1" "$tmp/hv1.log"); tot_v2=$(idhash "$HV2" "$tmp/hv2.log"); tot_v3=$(idhash "$HV3" "$tmp/hv3.log")
+idlinjer "$tmp/hv1.log" > "$tmp/hv1.linjer"; idlinjer "$tmp/hv2.log" > "$tmp/hv2.linjer"; idlinjer "$tmp/hv3.log" > "$tmp/hv3.linjer"
+[ "$tot_v1" != "$tot_v2" ] && [ "$(afvigende "$tmp/hv1.linjer" "$tmp/hv2.linjer")" = 'private.interpretation ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hv1.linjer" "$tmp/hv2.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hv1.linjer" "$tmp/hv2.linjer" >&2 || true; fail "vocab_fk_bevares: TOTAL $tot_v1 / $tot_v2 skulle afvige i præcis fortolkningslinjen"; }
+echo "OK vocab_fk_bevares (TOTAL $tot_v1 ≠ $tot_v2; kun prædikatet er forskelligt, kun fortolkningslinjen afviger)"
+[ "$tot_v1" != "$tot_v3" ] && [ "$(afvigende "$tmp/hv1.linjer" "$tmp/hv3.linjer")" = 'private.extraction_run private.interpretation ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hv1.linjer" "$tmp/hv3.linjer" | wc -l | tr -d ' ')" = 4 ] \
+  || { diff "$tmp/hv1.linjer" "$tmp/hv3.linjer" >&2 || true; fail "koersel_run_key_synlig: TOTAL $tot_v1 / $tot_v3 skulle afvige i kørslens og forslagets linje"; }
+echo "OK koersel_run_key_synlig (TOTAL $tot_v1 ≠ $tot_v3; kun runner-sha'en er forskellig; kørsel og forslag afviger)"
+
+# koersler_uden_poster_entydige: to fortolkningslignende kørsler uden kildeposter og personaer, ens bortset fra
+# runner-sha'en (-v trin=to_forslag). Før L1a Task 3: INDHOLDSHASH_NOEGLE_TVETYDIG (run_key var ikke i nøglen). Nu:
+# grøn, og de to nye kørselslinjer er forskellige.
+createdb -T "$HA" "$HK1"
+koer "$HK1" "$D/test-noegler.sql" -v trin=to_forslag
+tot_k1=$(idhash "$HK1" "$tmp/hk1.log")
+idlinjer "$tmp/hk1.log" > "$tmp/hk1.linjer"
+LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hk1.linjer" > "$tmp/kun-hk1.linjer"
+[ "$(grep -c '^private\.extraction_run|' "$tmp/kun-hk1.linjer")" = 2 ] && [ "$(wc -l < "$tmp/kun-hk1.linjer" | tr -d ' ')" = 2 ] \
+  && [ "$(LC_ALL=C comm -23 "$tmp/ha.linjer" "$tmp/hk1.linjer" | wc -l | tr -d ' ')" = 0 ] \
+  || { cat "$tmp/kun-hk1.linjer" >&2; fail "koersler_uden_poster_entydige: forventede to nye, forskellige kørselslinjer"; }
+echo "OK koersler_uden_poster_entydige (TOTAL $tot_k1; to kørsler uden kildeposter, hver sin linje)"
+
+# manifestkoersler_tvetydige (modsat retning): to kørsler uden kildeposter, hvis run_key er samme prefix og hver sin
+# batch-manifest-sha (-v trin=to_manifest). Normaliseret er de ens, så nøglen kan ikke skille dem:
+# INDHOLDSHASH_NOEGLE_TVETYDIG for begge (kolonne _noegle), præcis to fund, ingen TOTAL.
+createdb -T "$HA" "$HK2"
+koer "$HK2" "$D/test-noegler.sql" -v trin=to_manifest
+run0=$(indst "$HK2" to_manifest_0); run1=$(indst "$HK2" to_manifest_1)
+idhash_roed "$HK2" "$tmp/hk2.log" INDHOLDSHASH_NOEGLE_TVETYDIG "private.extraction_run {\"id\": \"$run0\"}"
+grep -qF "INDHOLDSHASH_NOEGLE_TVETYDIG: private.extraction_run {\"id\": \"$run1\"} (kolonne _noegle: " "$tmp/hk2.log" \
+  && grep -q "^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* noeglefund=2 fund=2$" "$tmp/hk2.log" \
+  || { cat "$tmp/hk2.log" >&2; fail "manifestkoersler_tvetydige: forventede TVETYDIG for begge kørsler (præcis to fund)"; }
+echo "OK manifestkoersler_tvetydige (to manifest-afledte kørsler uden kildeposter → INDHOLDSHASH_NOEGLE_TVETYDIG)"
+
+# tekst_id_fri: en frisk base, hvor sekvenserne rykkes 1000 frem FØR fixturen, så også fixturens linkperson har et andet
+# id end i _ha (i _hb rykkes de efter fixturen). Person 1's narrativ og payload linker til linkpersonen
+# ([[person:<id>|…]]): før L1a Task 3 hashedes id'et (TOTAL afveg); nu står personens stabile nøgle i stedet: TOTAL = _ha's.
+createdb "$HD"
+for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$HD" -f "$f"; done
+a "$HD" "SELECT count(setval(format('%I.%I',schemaname,sequencename)::regclass,coalesce(last_value,start_value)+1000,true))
+  FROM pg_sequences WHERE schemaname IN ('public','private')" >/dev/null
+koer "$HD" "$D/test-fixture.sql"
+koer "$HD" "$D/test-import.sql"
+[ "$(indst "$HA" l0s.link)" != "$(indst "$HD" l0s.link)" ] || fail "tekst_id_fri: linkpersonen har samme id i $HA og $HD"
+tot_d=$(idhash "$HD" "$tmp/hd.log")
+allelinjer "$tmp/hd.log" > "$tmp/hd.alle"
+[ "$tot_d" = "$tot_a" ] || { diff "$tmp/ha.alle" "$tmp/hd.alle" >&2 || true; fail "tekst_id_fri: TOTAL $tot_d ($HD) ≠ $tot_a ($HA)"; }
+# Linkets indhold tæller: peger narrativet på importperson p2 i stedet (-v trin=link_p2), afviger kun narrativlinjen.
+createdb -T "$HA" "$HL"
+koer "$HL" "$D/test-noegler.sql" -v trin=link_p2
+tot_l=$(idhash "$HL" "$tmp/hl.log")
+allelinjer "$tmp/hl.log" > "$tmp/hl.alle"
+[ "$tot_l" != "$tot_a" ] && [ "$(afvigende "$tmp/ha.alle" "$tmp/hl.alle")" = 'narrative ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/ha.alle" "$tmp/hl.alle" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/ha.alle" "$tmp/hl.alle" >&2 || true; fail "tekst_id_fri: et link til en anden person skulle give en anden narrativlinje"; }
+echo "OK tekst_id_fri (TOTAL $tot_d = $tot_a med linkpersonen på et andet id; link til p2: $tot_l, kun narrativlinjen afviger)"
+
+# sted_parent_reference: tre steder (to amter og et sogn under amt A; -v trin=steder_a) i en klon af _ha og en af _hb
+# (andre id'er): før L1a Task 3 hashedes place.parent_id (bigint uden FK) med id'et (TOTAL afveg); nu står amtets
+# stabile nøgle: TOTAL ens. Sognet under amt B i stedet (-v trin=steder_b): TOTAL afviger, kun én stedlinje.
+createdb -T "$HA" "$HSA"; createdb -T "$HB" "$HSC"; createdb -T "$HA" "$HSB"
+koer "$HSA" "$D/test-noegler.sql" -v trin=steder_a
+koer "$HSC" "$D/test-noegler.sql" -v trin=steder_a
+koer "$HSB" "$D/test-noegler.sql" -v trin=steder_b
+[ "$(a "$HSA" "SELECT string_agg(id::text,',' ORDER BY navn) FROM public.place WHERE navn LIKE 'testslaegt-s %'")" \
+  != "$(a "$HSC" "SELECT string_agg(id::text,',' ORDER BY navn) FROM public.place WHERE navn LIKE 'testslaegt-s %'")" ] \
+  || fail "sted_parent_reference: stederne har samme id'er i $HSA og $HSC"
+tot_sa=$(idhash "$HSA" "$tmp/hsa.log"); tot_sc=$(idhash "$HSC" "$tmp/hsc.log"); tot_sb=$(idhash "$HSB" "$tmp/hsb.log")
+idlinjer "$tmp/hsa.log" > "$tmp/hsa.linjer"; idlinjer "$tmp/hsb.log" > "$tmp/hsb.linjer"
+[ "$(grep -c '^place|' "$tmp/hsa.linjer")" = 3 ] && [ "$tot_sa" = "$tot_sc" ] && [ "$tot_sa" != "$tot_sb" ] \
+  && [ "$(afvigende "$tmp/hsa.linjer" "$tmp/hsb.linjer")" = 'place ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hsa.linjer" "$tmp/hsb.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hsa.linjer" "$tmp/hsb.linjer" >&2 || true; fail "sted_parent_reference: TOTAL $tot_sa ($HSA) / $tot_sc ($HSC) / $tot_sb ($HSB)"; }
+echo "OK sted_parent_reference (TOTAL $tot_sa ens med andre sted-id'er; sognet under et andet amt: $tot_sb, én stedlinje afviger)"
+
+# aktoernavn_fjernes: decided_by_name på importens afgørelser, identiteter og identitetshændelser sat til en anden
+# redaktør (-v trin=aktoernavn): før L1a Task 3 hashedes navnet (TOTAL afveg, så kopi og prod skulle køres af samme
+# redaktør); nu fjernes *_by_name som aktør: TOTAL = _ha's.
+createdb -T "$HA" "$HY"
+koer "$HY" "$D/test-noegler.sql" -v trin=aktoernavn
+tot_y=$(idhash "$HY" "$tmp/hy.log")
+[ "$tot_y" = "$tot_a" ] || { allelinjer "$tmp/hy.log" | diff "$tmp/ha.alle" - >&2 || true; fail "aktoernavn_fjernes: TOTAL $tot_y ($HY) ≠ $tot_a"; }
+echo "OK aktoernavn_fjernes (TOTAL $tot_y = $tot_a med $(indst "$HY" aktoernavn_raekker) rækker med et andet decided_by_name)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

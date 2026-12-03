@@ -6,6 +6,8 @@
 -- Udskrift (tuples, unaligned):
 --   én linje pr. (tabel, pk) på importens skriveliste med nettoeffekt NY, ÆNDRET eller SLETTET og en klasse ≠ audit:
 --     <tabel>|<klasse>|<nettoeffekt>|<idfri_sha>
+--   og (L1a Task 3, Ruling 2) én linje pr. NY/ÆNDRET private.reimport_event-række på listen med writerens id-fri payload:
+--     AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>      (se pg_temp.ih_auditpayload)
 --   sorteret bytevis (COLLATE "C") på hele linjen; dubletter (to rækker med samme id-frie indhold) bevares. Derefter
 --     TOTAL|<sha256>
 --   hvor sha256 tages af linjerne (uden TOTAL) samlet med ét linjeskift (U+000A) imellem og intet efter den sidste,
@@ -19,9 +21,11 @@
 -- Nettoeffekten er samme regel som sammenlign.sql (nettoeffekt.sql), over hele importen (alle batches, inkl. replays).
 -- Nettoeffekt »ingen« (fx kvitteringerne) indgår ikke.
 -- Klassen er tabellens klasse fra private.creation_import_tabelklasse() (ikke listerækkens: en fanget UPDATE logges som
--- projektion); en nøgle med en listerække i klassen audit regnes også som audit. Klassen audit indgår IKKE i TOTAL: den
--- bærer nonce, expires_at og database_identity (med basens navn), som altid er forskellige mellem to kørsler.
--- Audit-nøglerne tælles kun (audit= i opsummeringen).
+-- projektion); en nøgle med en listerække i klassen audit regnes også som audit. Klassen audit indgår IKKE i TOTAL som
+-- rækker: den bærer nonce, expires_at og database_identity (med basens navn), som altid er forskellige mellem to
+-- kørsler. Audit-nøglerne tælles kun (audit= i opsummeringen). Undtagelse (L1a Task 3): reimport_event's payload indgår
+-- som AUDITPAYLOAD-linje (tælles som auditpayload=, ikke i linjer=), fordi writerens input (fx person_create's name)
+-- ellers kun står dér.
 --
 -- idfri_sha = import_kontrol.kanonisk_sha(to_jsonb(rækken) minus de fjernede kolonner, plus de erstattede) for den
 -- aktuelle række (NY og ÆNDRET). kanonisk_sha (hjaelpere.sql) sorterer json-nøgler COLLATE "C", så TOTAL er den samme på
@@ -33,10 +37,16 @@
 --   fk           alle kolonner i en fremmednøgle (pg_constraint contype 'f');
 --   polymorf     _id-kolonnen i hvert par fra private.creation_import_polymorf();
 --   timestamptz  alle kolonner af typen timestamptz, også dem uden default, som sættes i kode;
---   aktoer       kolonner, der hedder principal_id eller actor_id eller ender på _by;
+--   aktoer       kolonner, der hedder principal_id eller actor_id eller ender på _by eller (L1a Task 3) _by_name
+--                (decided_by_name, promoted_by_name, …: redaktørens navn);
+--   idref        (L1a Task 3) id-kolonner uden FK, der er referencer (import_kontrol.id_referencer: place.parent_id);
 --   cache        projektion art cache fra private.creation_import_projektion() (visning_* m.fl.);
 --   undtagelse   den navngivne undtagelsesliste nedenfor (ih_undtagelse), af enhver type, hver med begrundelse.
--- Erstattede kolonner (L1a Task 2, ih_erstatkol): en kolonne ramt af fk eller polymorf, men ikke af aktoer,
+-- De øvrige kolonners værdier går gennem import_kontrol.vaerdi_idfri (L1a Task 3, hjaelpere.sql): id'er i tekst
+-- ([[<type>:<id>|…]], parse_mentions' grammatik, også inde i jsonb) erstattes af [[<type>:<stabil nøgle>|…]], og
+-- private.extraction_run.run_key/input_sha256 normaliseres: kun en værdi, der er (run_key: ender på) en reimport-batchs
+-- manifest_sha256, får sha'en erstattet af '<manifest_sha256>' (import_kontrol.manifest_normaliseret); ellers hashes de.
+-- Erstattede kolonner (L1a Task 2, ih_erstatkol): en kolonne ramt af fk, polymorf eller idref, men ikke af aktoer,
 -- timestamptz, cache eller undtagelse, står i den id-fri række med den refererede rækkes stabile nøgle
 -- (import_kontrol.reference_noegle/stabil_noegle i hjaelpere.sql; NULL forbliver NULL), så TOTAL ser, hvem en række
 -- hører til. Det gælder også PK-kolonner, der er referencer (fx person_external_id.person_id). Nøglen er sha'en af den
@@ -73,26 +83,33 @@
 --      lig kolonner i linjen; to rækker, der er id-frit ens og har samme referencer, kan derfor stadig ikke skilles i
 --      linjerne (men en reference til dem giver INDHOLDSHASH_NOEGLE_TVETYDIG). Uden _noegle (indtil fix-runde 1) kunne en
 --      persons egne kolonner (levende, privat, koen, staged) byttes mellem to importpersoner uden ændret TOTAL.
---      Id'er inde i tekst ([[person:<id>|…]]) og place.parent_id er L1a Task 3.
---   2. Id-frit indhold INDE I de undtagne kolonner er usynligt for hashen, fordi hele kolonnen fjernes. Konkret i dag:
---      payloadens name (person_create gemmer det ellers kun i audit-hændelsen reimport_event.payload og i de undtagne
---      sha'er structural_fingerprint og authorized_payload_sha256; visning_* er cache); placement_basis_sha256,
---      placement_review_sha256 og placement_decision_sha256 (kun i source_persona_placement_decision.evidence og audit);
---      profile_sha256 (i extraction_run.manifest og identitetens evidence); og evidensen fra den menneskelige
---      identitetsafgørelse (fx {"basis":"human_sheet","note":…} i source_persona_identity[_event].evidence). To imports,
---      der kun adskiller sig i personernes navne, giver derfor i dag samme TOTAL. Navnet bliver først synligt, når L1a
---      gemmer det som faktum eller påstand (eller undtagelserne erstattes af en uuid-stripper inde i jsonb).
---   3. SLETTET-rækkers indhold og audit-rækkernes indhold indgår ikke.
---   4. Undtagelsen for private.extraction_run.run_key/input_sha256 fjerner hele kolonnen, men kun L0's klasser er
---      id-afledte; write_interpretation_proposal, write_header_evidence og write_relation_persona skriver id-frit indhold
---      dér. L1 skal indsnævre (kun en manifest-sha) eller erstatte undtagelsen, før de klasser føres gennem en import,
---      ellers kan to imports med forskelligt indhold give samme TOTAL (se undtagelseslisten og README.md).
+--      Id'er inde i tekst ([[<type>:<id>|…]]) og place.parent_id: LUKKET i L1a Task 3 (tekst_id_fri,
+--      sted_parent_reference). En tekst, der linker til en person uden eksterne id'er med en tvilling, giver
+--      INDHOLDSHASH_NOEGLE_TVETYDIG (fail-closed), et link til en række, der ikke findes, INDHOLDSHASH_REFERENCE_MANGLER.
+--   2. Id-frit indhold INDE I de undtagne kolonner er usynligt for hashen, fordi hele kolonnen fjernes. LUKKET i L1a
+--      Task 3 for writerens input: payloaden i reimport_event indgår som AUDITPAYLOAD-linje (navnet, placement_basis/
+--      review/decision_sha256, narrative.text; kun_navn_aendret_opdages). Tilbage (usynligt, kun i undtagne kolonner):
+--      profile_sha256 (extraction_run.manifest, identitetens evidence); evidensen fra den menneskelige
+--      identitetsafgørelse (fx {"basis":"human_sheet","note":…} i source_persona_identity[_event].evidence);
+--      narrative_publication_event's before/after_state (rummer fx identity_people: [<person-id>], som en uuid-stripper
+--      ikke kan kende).
+--   3. SLETTET-rækkers indhold og audit-rækkernes indhold (ud over reimport_event's payload) indgår ikke.
+--   4. Undtagelsen for private.extraction_run.run_key/input_sha256: INDSNÆVRET i L1a Task 3. Kun en værdi lig en
+--      reimport-batchs manifest_sha256 (suffiks i run_key) normaliseres; run_key indgår i kørslens nøgle
+--      (koersel_run_key_synlig, koersler_uden_poster_entydige, manifestkoersler_tvetydige).
+--   5. Navnet er bevist synligt (L1a Task 3, kun_navn_aendret_opdages; README pkt. 5).
+--   7. Kolonnereglerne (Fable I3): LUKKET i L1a Task 3. Tekst-FK'er til opslagstabeller (interpretation.predicate,
+--      .interpretation_kind, interpretation_promotion.rule_key) erstattes af opslagsrækkens naturlige nøgle
+--      (vocab_fk_bevares); [[…]]-id'er og place.parent_id som under 1; *_by_name fjernes som aktør (aktoernavn_fjernes).
+--   Payload-projektionens rest: heltals-id'er under nøgler, der ikke ender på _id/_ids (fx et array af person-id'er i en
+--   L1-klasses result_receipt), kan ikke kendes; ende-til-ende-testen med to baser fanger det for de klasser, den kører.
 -- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund
 -- »<KODE>: <tabel> <pk> (<detalje>)« efterfulgt af »INDHOLDSHASH_FEJL: <n> fund«: INDHOLDSHASH_TABEL_UKENDT,
 -- INDHOLDSHASH_RAEKKE_MANGLER og (L1a Task 2; <tabel> <pk> er linjens række, detaljen »kolonne <k>: …« nævner den
 -- refererede tabel og nøgle) INDHOLDSHASH_NOEGLEREGEL_MANGLER (en reference til en tabel uden nøgleregel, art ingen,
 -- eller en ukendt polymorf type), INDHOLDSHASH_NOEGLE_TVETYDIG (en anden række i hele tabellen har samme nøgle; aldrig
--- et ordinal som udvej), INDHOLDSHASH_NOEGLE_CYKLUS, INDHOLDSHASH_REFERENCE_MANGLER (polymorf reference uden mål) og
+-- et ordinal som udvej), INDHOLDSHASH_NOEGLE_CYKLUS, INDHOLDSHASH_REFERENCE_MANGLER (polymorf reference, id-reference
+-- eller tekst-link uden mål; for en AUDITPAYLOAD-linje er detaljen »payload: …« eller »canonical_person_id: …«) og
 -- INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (en regel, der bryder reglerne; <pk> er {"komponent": …}). De fem tælles også som
 -- noeglefund= i opsummeringen.
 \set ON_ERROR_STOP on
@@ -143,33 +160,15 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
   ('private.extraction_run', 'manifest',
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),
-  -- Task 12 (Ruling 28): fundet af test-import-ende-til-ende.sh's samme_total_to_baser (eneste afvigende linje).
-  -- Undtagelsen fjerner HELE kolonnen for alle rækker, men kun L0's to klasser er id-afledte i dag. Otte funktioner i
-  -- schema.sql skriver private.extraction_run (fix-runde 1, I1; bekræftet med grep »INSERT INTO private.extraction_run«):
-  --   id-afledt (L0, prøvet i e2e'en): private.ensure_reimport_source_evidence (source_evidence + person_create):
-  --     run_key = run_key_prefix||manifest_sha256, input_sha256 = manifest_sha256;
-  --   samme form (prefix||manifest_sha256 / manifest_sha256), id-afledt kun hvis klassens manifest bærer id'er; ikke i
-  --     L0's importvej i dag: private.migrate_legacy_narrative_record, private.clause_write_prepare,
-  --     private.write_publication_persona, private.write_record_persona;
-  --   id-FRIT indhold, som undtagelsen ville skjule, hvis klassen kom gennem en import:
-  --     private.write_interpretation_proposal (run_key 'interpretation-proposal:'||runner_manifest_sha256, input_sha256 =
-  --     payloadens runner_manifest_sha256), private.write_header_evidence (run_key og input_sha256 fra kalderens p_run) og
-  --     private.write_relation_persona (run_key med payloadens profilnavn: 'relation-persona:'||profile||':'||manifest-sha;
-  --     input_sha256 = manifest-sha).
-  -- L1 skal indsnævre eller erstatte undtagelsen, før de klasser føres gennem en import (README, »Kendte grænser« 4).
-  ('private.extraction_run', 'run_key',
-   'id-afledt i L0: run_key_prefix||manifest_sha256 i schema.sql:private.ensure_reimport_source_evidence. Manifestets '
-   'sha dækker person_create-payloadens source_record_placement_id (databasens uuid) og import.id '
-   '(build_import_manifest.py, docstring: »Manifestets sha er ikke ens mellem kopi og prod«). Andre skrivere af kolonnen: '
-   'migrate_legacy_narrative_record, clause_write_prepare, write_publication_persona, write_record_persona (samme '
-   'prefix||manifest-sha-form) og write_interpretation_proposal, write_header_evidence, write_relation_persona (id-frit '
-   'indhold: runner_manifest_sha256, kalderens run_key, profilnavn), som undtagelsen ville skjule; se kommentaren ovenfor'),
-  ('private.extraction_run', 'input_sha256',
-   'id-afledt i L0: batchens manifest_sha256 i schema.sql:private.ensure_reimport_source_evidence (samme INSERT som run_key; '
-   'placeringens uuid og import.id i manifestet, build_import_manifest.py''s docstring). Andre skrivere: samme fire med '
-   'manifest-sha og write_relation_persona (manifest-sha); write_interpretation_proposal (payloadens '
-   'runner_manifest_sha256) og write_header_evidence (kalderens p_run->>input_sha256) er id-frit indhold, som '
-   'undtagelsen ville skjule; se kommentaren ovenfor'),
+  -- Task 12 (Ruling 28) undtog private.extraction_run.run_key og .input_sha256 helt (manifest-sha'en er id-afledt). L1a
+  -- Task 3 har indsnævret det: kolonnerne står i linjen, og kun en værdi lig en reimport-batchs manifest_sha256 (som
+  -- suffiks i run_key, hele værdien i input_sha256) erstattes af '<manifest_sha256>'
+  -- (import_kontrol.manifest_normaliseret i hjaelpere.sql). Otte funktioner i schema.sql skriver tabellen (grep »INSERT
+  -- INTO private.extraction_run«): ensure_reimport_source_evidence, migrate_legacy_narrative_record,
+  -- clause_write_prepare, write_publication_persona og write_record_persona (run_key_prefix||manifest-sha /
+  -- manifest-sha: normaliseres), write_relation_persona ('relation-persona:'||profil||':'||manifest-sha: profilnavnet
+  -- bevares, sha'en normaliseres), write_interpretation_proposal ('interpretation-proposal:'||runner_manifest_sha256:
+  -- hashes uændret) og write_header_evidence (kalderens run_key/input_sha256: hashes uændret).
   ('private.source_record_occurrence', 'structural_fingerprint',
    'sha256 af elementets payload::text i schema.sql:private.ensure_reimport_source_evidence, kaldt fra både '
    'public.red_apply_reimport_person_create og public.red_apply_reimport_source_evidence. Kolonnen fjernes for alle '
@@ -223,9 +222,14 @@ SELECT r.tabel, a.attname::text AS kolonne, v.regel
    ('fk', EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k WHERE k.conrelid=r.relid AND k.contype='f'
                                                              AND a.attnum=ANY(k.conkey))),
    ('timestamptz', a.atttypid='pg_catalog.timestamptz'::regtype),
-   ('aktoer', a.attname IN ('principal_id','actor_id') OR a.attname LIKE '%\_by')
+   -- L1a Task 3: også aktørens navn (*_by_name: decided_by_name, promoted_by_name, reopened_by_name,
+   -- created_by_name), så kopi og prod ikke skal køres af samme redaktør.
+   ('aktoer', a.attname IN ('principal_id','actor_id') OR a.attname LIKE '%\_by' OR a.attname LIKE '%\_by\_name')
  ) v(regel, gaelder)
  WHERE v.gaelder
+UNION ALL
+-- L1a Task 3: id-kolonner uden FK, der er referencer (import_kontrol.id_referencer, fx place.parent_id).
+SELECT x.tabel, x.kolonne, 'idref' FROM import_kontrol.id_referencer() x
 UNION ALL
 SELECT p.tabel, p.id_kolonne, 'polymorf' FROM private.creation_import_polymorf() p
 UNION ALL
@@ -234,11 +238,12 @@ UNION ALL
 SELECT u.tabel, u.kolonne, 'undtagelse' FROM ih_undtagelse u;
 
 -- L1a Task 2: kolonner, der ikke fjernes, men erstattes af den refererede rækkes stabile nøgle
--- (import_kontrol.reference_noegle i hjaelpere.sql): FK-kolonner og polymorfe _id'er, medmindre kolonnen også fjernes
--- som aktør, timestamptz, cache eller af undtagelseslisten (de forbliver fjernet; fx change_set.actor_id → auth.users).
+-- (import_kontrol.reference_noegle i hjaelpere.sql): FK-kolonner, polymorfe _id'er og (Task 3) id-referencer uden FK,
+-- medmindre kolonnen også fjernes som aktør, timestamptz, cache eller af undtagelseslisten (de forbliver fjernet; fx
+-- change_set.actor_id → auth.users).
 CREATE TEMP TABLE ih_erstatkol ON COMMIT DROP AS
 SELECT f.tabel, f.kolonne FROM ih_fjern f GROUP BY f.tabel, f.kolonne
-HAVING bool_or(f.regel IN ('fk','polymorf')) AND NOT bool_or(f.regel IN ('aktoer','timestamptz','cache','undtagelse'));
+HAVING bool_or(f.regel IN ('fk','polymorf','idref')) AND NOT bool_or(f.regel IN ('aktoer','timestamptz','cache','undtagelse'));
 
 -- Nøglereglerne (import_kontrol.noegleregler()) prøves mod kataloget og hashens regler: en regel må kun bruge kolonner,
 -- der står i den id-fri række (eller erstattes af en nøgle), ellers ville nøglen bære id'er eller flygtige værdier.
@@ -282,7 +287,8 @@ CREATE FUNCTION pg_temp.ih_raekke(p_tabel text, p_pk jsonb) RETURNS jsonb LANGUA
   SELECT import_kontrol.raekke(p_tabel, p_pk)
 $$;
 
--- Erstatningerne for én række: {"erstat": {kolonne: stabil nøgle|null, …}} eller, ved en nøglefejl fra hjaelpere.sql
+-- Den id-fri række: {"idfri": {kolonne: værdi|stabil nøgle|null, …}} (før L1a Task 3: {"erstat": …}) eller, ved en
+-- nøglefejl fra hjaelpere.sql
 -- (INDHOLDSHASH_NOEGLE*, _NOEGLEREGEL_*, _REFERENCE_MANGLER), {"kode": …, "detalje": …}, så fejlen bliver et fund med
 -- rækkens tabel og pk og ingen TOTAL. Andre fejl går videre.
 -- Fix-runde 1 (review Important 1): har tabellens nøgleregel et anker (»<tabel.kolonne«; i dag person og
@@ -290,10 +296,19 @@ $$;
 -- af rækkens kolonner, så uden den kunne egne kolonner (fx person.levende) byttes mellem to rækker, uden at TOTAL
 -- ændres. For naturlige og sorteringsnøgler står nøglens komponenter allerede i linjen (egne kolonner og de erstattede
 -- referencer), så dér tilføjer _noegle intet og udelades (ellers krævede hver hashet række en entydig nøgle).
-CREATE FUNCTION pg_temp.ih_erstat(p_tabel text, p_pk jsonb, p_raekke jsonb, p_kolonner text[]) RETURNS jsonb
-LANGUAGE plpgsql AS $$
-DECLARE v_c text; v_ud jsonb:='{}'::jsonb; v_msg text; v_det text;
+-- L1a Task 3: funktionen bygger nu hele den id-fri række (før: kun erstatningerne): de fjernede kolonner (p_fjern) ud,
+-- de øvrige kolonners værdi gennem import_kontrol.vaerdi_idfri (manifest-normaliseringen af extraction_run.run_key/
+-- input_sha256 og id'er i tekst, [[<type>:<id>|…]] → [[<type>:<stabil nøgle>|…]], rekursivt i jsonb), og de erstattede
+-- referencer (p_kolonner) ind med den stabile nøgle. Resultat {"idfri": …} eller {"kode", "detalje"}.
+CREATE FUNCTION pg_temp.ih_erstat(p_tabel text, p_pk jsonb, p_raekke jsonb, p_fjern text[], p_kolonner text[])
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_c text; v_ud jsonb; v_e record; v_msg text; v_det text;
 BEGIN
+  v_ud:=p_raekke-coalesce(p_fjern,'{}'::text[]);
+  FOR v_e IN SELECT e.key, e.value FROM jsonb_each(v_ud) e ORDER BY e.key COLLATE "C" LOOP
+    v_c:=v_e.key;
+    v_ud:=jsonb_set(v_ud,ARRAY[v_e.key],import_kontrol.vaerdi_idfri(p_tabel,v_e.key,v_e.value));
+  END LOOP;
   FOREACH v_c IN ARRAY coalesce(p_kolonner,'{}'::text[]) LOOP
     v_ud:=v_ud||jsonb_build_object(v_c,import_kontrol.reference_noegle(p_tabel,v_c,p_raekke));
   END LOOP;
@@ -301,7 +316,7 @@ BEGIN
     v_c:='_noegle';
     v_ud:=v_ud||jsonb_build_object('_noegle',import_kontrol.stabil_noegle(p_tabel,p_pk));
   END IF;
-  RETURN jsonb_build_object('erstat',v_ud);
+  RETURN jsonb_build_object('idfri',v_ud);
 EXCEPTION WHEN raise_exception THEN
   GET STACKED DIAGNOSTICS v_msg=MESSAGE_TEXT, v_det=PG_EXCEPTION_DETAIL;
   IF v_msg ~ '^INDHOLDSHASH_[A-Z_]+$' THEN
@@ -315,8 +330,10 @@ END $$;
 CREATE TEMP TABLE ih_noegle ON COMMIT DROP AS
 SELECT y.*,
        CASE WHEN y.raekke IS NOT NULL AND y.klasse<>'audit'
-            THEN pg_temp.ih_erstat(y.tabel,y.pk,y.raekke,(SELECT array_agg(e.kolonne ORDER BY e.kolonne COLLATE "C")
-                                                       FROM ih_erstatkol e WHERE e.tabel=y.tabel)) END AS erstat
+            THEN pg_temp.ih_erstat(y.tabel,y.pk,y.raekke,
+                                   (SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f WHERE f.tabel=y.tabel),
+                                   (SELECT array_agg(e.kolonne ORDER BY e.kolonne COLLATE "C")
+                                      FROM ih_erstatkol e WHERE e.tabel=y.tabel)) END AS erstat
   FROM (
 SELECT x.*,
        CASE WHEN x.tabel_ok AND x.netto IN ('NY','ÆNDRET') THEN pg_temp.ih_raekke(x.tabel,x.pk) END AS raekke
@@ -332,6 +349,37 @@ SELECT x.*,
           LEFT JOIN ih_rel r ON r.tabel=l.tabel
          WHERE l.netto<>'ingen') x) y;
 
+-- Audit-payload-projektionen (L1a Task 3, Ruling 2): for hver NY/ÆNDRET private.reimport_event-række på listen (klasse
+-- audit; rækken selv tælles stadig kun) en linje »AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>«,
+-- så writerens input (fx person_create's name) indgår i TOTAL. sha = kanonisk_sha af {operation, element_id,
+-- source_record_key, canonical_person (personens stabile nøgle eller null), payload: import_kontrol.payload_idfri(payload)}.
+-- element_id er runnerens element-nøgle (M4: ingen navne); en uuid i den (fx 'reversal:<uuid>') erstattes af '<uuid>'.
+-- before_sha256/after_sha256, batch_id, id og created_at er ude (id-afledte eller pr. kørsel); autorisationen og
+-- batchen (nonce, expires_at, database_identity) indgår stadig ikke.
+CREATE FUNCTION pg_temp.ih_auditpayload(p_raekke jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_obj jsonb; v_el text; v_msg text; v_det text; v_trin text:='payload';
+BEGIN
+  v_el:=regexp_replace(p_raekke->>'element_id',
+    '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}','<uuid>','g');
+  v_obj:=jsonb_build_object('operation',p_raekke->'operation','element_id',v_el,
+    'source_record_key',p_raekke->'source_record_key','payload',import_kontrol.payload_idfri(p_raekke->'payload'));
+  v_trin:='canonical_person_id';
+  v_obj:=v_obj||jsonb_build_object('canonical_person',
+    CASE WHEN jsonb_typeof(p_raekke->'canonical_person_id')='number'
+         THEN to_jsonb(import_kontrol.stabil_noegle('person',jsonb_build_object('id',p_raekke->'canonical_person_id'))) END);
+  RETURN jsonb_build_object('linje','AUDITPAYLOAD|private.reimport_event|'||(p_raekke->>'operation')||'|'||v_el||'|'
+                                    ||import_kontrol.kanonisk_sha(v_obj),'obj',v_obj);
+EXCEPTION WHEN raise_exception THEN
+  GET STACKED DIAGNOSTICS v_msg=MESSAGE_TEXT, v_det=PG_EXCEPTION_DETAIL;
+  IF v_msg ~ '^INDHOLDSHASH_[A-Z_]+$' THEN
+    RETURN jsonb_build_object('kode',v_msg,'detalje',format('%s: %s',v_trin,v_det));
+  END IF;
+  RAISE;
+END $$;
+CREATE TEMP TABLE ih_auditpayload ON COMMIT DROP AS
+SELECT n.tabel, n.pk, pg_temp.ih_auditpayload(n.raekke) AS res
+  FROM ih_noegle n WHERE n.tabel='private.reimport_event' AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NOT NULL;
+
 -- Fund: en listerække, hvis tabel ikke kan opløses (alle klasser), og en NY/ÆNDRET-nøgle uden for audit, hvis række
 -- ikke findes. Begge giver exit ≠ 0 og ingen TOTAL.
 CREATE TEMP TABLE ih_fund ON COMMIT DROP AS
@@ -345,21 +393,28 @@ UNION ALL
 SELECT n.erstat->>'kode', n.tabel, n.pk, n.erstat->>'detalje'
   FROM ih_noegle n WHERE n.erstat ? 'kode'
 UNION ALL
+SELECT a.res->>'kode', a.tabel, a.pk, a.res->>'detalje'
+  FROM ih_auditpayload a WHERE a.res ? 'kode'
+UNION ALL
 SELECT g.kode, g.tabel, g.pk, g.detalje FROM ih_regelfund g;
 
--- Den id-fri række: de fjernede kolonner ud, de erstattede (ih_erstatkol) ind igen med den stabile nøgle.
+-- Den id-fri række (pg_temp.ih_erstat): de fjernede kolonner ud, de øvrige id-fri (vaerdi_idfri), de erstattede
+-- (ih_erstatkol) ind igen med den stabile nøgle.
 CREATE TEMP TABLE ih_linje ON COMMIT DROP AS
 SELECT n.tabel, n.klasse, n.netto, j.idfri, import_kontrol.kanonisk_sha(j.idfri) AS idfri_sha
   FROM ih_noegle n
  CROSS JOIN LATERAL (SELECT CASE WHEN n.netto='SLETTET' THEN '{"_slettet":true}'::jsonb
-                                 ELSE (n.raekke - coalesce((SELECT array_agg(DISTINCT f.kolonne) FROM ih_fjern f
-                                                             WHERE f.tabel=n.tabel),'{}'::text[]))
-                                      || (n.erstat->'erstat') END AS idfri) j
- WHERE n.klasse<>'audit' AND n.tabel_ok AND (n.netto='SLETTET' OR (n.raekke IS NOT NULL AND n.erstat ? 'erstat'));
+                                 ELSE n.erstat->'idfri' END AS idfri) j
+ WHERE n.klasse<>'audit' AND n.tabel_ok AND (n.netto='SLETTET' OR (n.raekke IS NOT NULL AND n.erstat ? 'idfri'));
 ALTER TABLE ih_linje ADD COLUMN linje text;
 UPDATE ih_linje SET linje=tabel||'|'||klasse||'|'||netto||'|'||idfri_sha;
+-- AUDITPAYLOAD-linjerne indgår i TOTAL og i udskriften, men tælles for sig (auditpayload=), ikke i linjer=.
+INSERT INTO ih_linje(tabel, klasse, netto, idfri, idfri_sha, linje)
+SELECT a.tabel, 'audit', 'AUDITPAYLOAD', a.res->'obj', import_kontrol.kanonisk_sha(a.res->'obj'), a.res->>'linje'
+  FROM ih_auditpayload a WHERE a.res ? 'linje';
 
-SELECT (SELECT count(*) FROM ih_linje) AS n_linjer,
+SELECT (SELECT count(*) FROM ih_linje WHERE netto<>'AUDITPAYLOAD') AS n_linjer,
+       (SELECT count(*) FROM ih_linje WHERE netto='AUDITPAYLOAD') AS n_auditpayload,
        (SELECT count(*) FROM ih_linje WHERE netto='NY') AS n_ny,
        (SELECT count(*) FROM ih_linje WHERE netto='ÆNDRET') AS n_aendret,
        (SELECT count(*) FROM ih_linje WHERE netto='SLETTET') AS n_slettet,
@@ -387,7 +442,7 @@ SELECT 'RAEKKE|'||tabel||'|'||netto||'|'||import_kontrol.kanonisk_tekst(idfri) F
 SELECT linje FROM ih_linje ORDER BY linje COLLATE "C";
 \pset tuples_only off
 \pset format aligned
-\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'tabel_ukendt=':n_tabel_ukendt 'audit=':n_audit 'ingen=':n_ingen 'undtagelser=':n_undtagelse 'noegleregler=':n_regler 'noegler=':n_noegler 'noeglefund=':n_noeglefund 'fund=':n_fund
+\echo 'INDHOLDSHASH: linjer=':n_linjer '(NY=':n_ny 'ÆNDRET=':n_aendret 'SLETTET=':n_slettet') mangler=':n_mangler 'tabel_ukendt=':n_tabel_ukendt 'audit=':n_audit 'auditpayload=':n_auditpayload 'ingen=':n_ingen 'undtagelser=':n_undtagelse 'noegleregler=':n_regler 'noegler=':n_noegler 'noeglefund=':n_noeglefund 'fund=':n_fund
 \if :har_fund
   \echo :fund_tekst
   \echo 'INDHOLDSHASH_FEJL: ':n_fund 'fund (ingen TOTAL)'

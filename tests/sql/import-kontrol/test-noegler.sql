@@ -20,16 +20,37 @@
 --   bytte_obs      byttet_gennem_sorteringsnoegle (fix-runde 1): de to importpersonaers placeringer bytter
 --                  basis_observation_id (persona p1's placering peger på p2's overskriftsobservation og omvendt). Målet er
 --                  private.source_observation, hvis nøgle er en sorteringsnøgle (ikke et anker).
+-- L1a Task 3 (de nye rækker føres på importens liste som opdigtede INSERT-rækker i den seneste batch, med tabellens klasse
+-- fra creation_import_tabelklasse(); pg_temp.tn_liste):
+--   forslag_a /    vocab_fk_bevares og koersel_run_key_synlig: én fortolkningslignende kørsel uden kildeposter og
+--   forslag_b /    personaer (run_key 'interpretation-proposal:'||<runner-sha>, som write_interpretation_proposal) og ét
+--   forslag_c      forslag (private.interpretation, status proposed) på persona p1 fra den kørsel. a: prædikat person.name,
+--                  runner-sha 'a'×64; b: som a, men prædikat person.byname; c: som a, men runner-sha 'c'×64.
+--   to_forslag     koersler_uden_poster_entydige: to fortolkningslignende kørsler uden kildeposter og personaer, ens bortset
+--                  fra runner-sha'en ('a'×64 og 'c'×64).
+--   to_manifest    manifestkoersler_tvetydige: to kørsler uden kildeposter og personaer, hvis run_key er samme prefix
+--                  ('l0s-tom:') og hver sin af importens batch-manifest-sha'er (input_sha256 = sha'en): efter
+--                  normaliseringen er de ens.
+--   link_p2        tekstlink_til_anden_person: person p1's narrativ linker til importperson p2 i stedet for fixturens
+--                  linkperson.
+--   steder_a /     sted_parent_reference: tre steder (to amter A og B og et sogn); sognets parent_id peger på A
+--   steder_b       (henholdsvis B).
+--   aktoernavn     aktoernavn_fjernes: decided_by_name på importens persona-placeringsafgørelser, identiteter og
+--                  identitetshændelser sættes til en anden (opdigtet) redaktør.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
        :'trin' IN ('levende_p1','levende_p2') AS t_levende, :'trin'='bytte_obs' AS t_bytte_obs,
-       :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs') AS t_kendt \gset
+       :'trin' IN ('forslag_a','forslag_b','forslag_c') AS t_forslag, :'trin'='to_forslag' AS t_to_forslag,
+       :'trin'='to_manifest' AS t_to_manifest, :'trin'='link_p2' AS t_link_p2,
+       :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
+       :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
+                   'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -37,6 +58,28 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
 \endif
 BEGIN;
 SET LOCAL session_replication_role = replica;
+SELECT set_config('test_noegler.trin',:'trin',true) IS NOT NULL AS trin_sat \gset
+-- L1a Task 3: fører en opdigtet INSERT-række på importens liste (seneste batch, tabellens klasse).
+CREATE FUNCTION pg_temp.tn_liste(p_tabel text, p_pk jsonb) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_imp uuid; v_batch uuid;
+BEGIN
+  SELECT id INTO v_imp FROM private.creation_import WHERE import_key='testslaegt-s-import';
+  SELECT batch_id INTO v_batch FROM private.creation_import_write WHERE import_id=v_imp ORDER BY id DESC LIMIT 1;
+  INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
+  SELECT v_imp,v_batch,'opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id=v_batch),p_tabel,p_pk,
+         'INSERT',coalesce((SELECT k.klasse FROM private.creation_import_tabelklasse() k WHERE k.tabel=p_tabel),'skelet'),true;
+END $$;
+-- En fortolkningslignende kørsel som write_interpretation_proposal (run_key og input_sha256 af runner-sha'en).
+CREATE FUNCTION pg_temp.tn_forslagskoersel(p_sha text) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_run uuid;
+BEGIN
+  INSERT INTO private.extraction_run(source_id,run_key,schema_version,extractor_version,profile_version,input_sha256,manifest)
+  VALUES (-990031,'interpretation-proposal:'||p_sha,'interpretation-proposal-v1','testmodel-v1','testprompt-v1',p_sha,
+          jsonb_build_object('runner_manifest_sha256',p_sha,'model_version','testmodel-v1','prompt_version','testprompt-v1'))
+  RETURNING id INTO v_run;
+  PERFORM pg_temp.tn_liste('private.extraction_run',jsonb_build_object('id',v_run));
+  RETURN v_run;
+END $$;
 \if :t_bytte
 DO $t$
 DECLARE v_p1 bigint; v_p2 bigint; v_n integer; v_e integer;
@@ -132,6 +175,89 @@ BEGIN
    WHERE basis_observation_id IN (v_o1,v_o2);
   GET DIAGNOSTICS v_n=ROW_COUNT;
   IF v_n<>2 THEN RAISE EXCEPTION 'TEST_FAILED: bytte_obs ramte % placeringer, forventede 2',v_n; END IF;
+END $t$;
+\endif
+\if :t_forslag
+DO $t$
+DECLARE v_trin text:=current_setting('test_noegler.trin'); v_run uuid; v_persona uuid; v_i uuid;
+BEGIN
+  SELECT id INTO v_persona FROM private.source_persona WHERE source_id=-990031 AND persona_key='l0s:testslaegt-s-p1';
+  IF v_persona IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: forslag — persona p1 findes ikke'; END IF;
+  v_run:=pg_temp.tn_forslagskoersel(repeat(CASE v_trin WHEN 'forslag_c' THEN 'c' ELSE 'a' END,64));
+  INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
+    value,schema_version,derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id)
+  VALUES (gen_random_uuid(),1,-990031,v_persona,'property',
+          CASE v_trin WHEN 'forslag_b' THEN 'person.byname' ELSE 'person.name' END,
+          '{"text":"testslaegt-s forslag"}'::jsonb,'interpretation-proposal-v1','model_inference',0.9,'proposed','fixture',
+          'testmodel-v1','testprompt-v1',v_run)
+  RETURNING id INTO v_i;
+  PERFORM pg_temp.tn_liste('private.interpretation',jsonb_build_object('id',v_i));
+END $t$;
+\endif
+\if :t_to_forslag
+SELECT pg_temp.tn_forslagskoersel(repeat('a',64)) IS NOT NULL AS k1, pg_temp.tn_forslagskoersel(repeat('c',64)) IS NOT NULL AS k2 \gset
+\endif
+\if :t_to_manifest
+DO $t$
+DECLARE v_sha text; v_run uuid; v_n integer:=0;
+BEGIN
+  FOR v_sha IN SELECT b.manifest_sha256 FROM private.reimport_batch b
+                WHERE b.id IN (SELECT w.batch_id FROM private.creation_import_write w JOIN private.creation_import i ON i.id=w.import_id
+                                WHERE i.import_key='testslaegt-s-import')
+                ORDER BY b.manifest_sha256 COLLATE "C" LIMIT 2 LOOP
+    INSERT INTO private.extraction_run(source_id,run_key,schema_version,extractor_version,profile_version,input_sha256,manifest)
+    VALUES (-990031,'l0s-tom:'||v_sha,'fixture-v1','fixture-v1','fixture-v1',v_sha,'{}'::jsonb) RETURNING id INTO v_run;
+    PERFORM pg_temp.tn_liste('private.extraction_run',jsonb_build_object('id',v_run));
+    INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('to_manifest_'||v_n,v_run::text);
+    v_n:=v_n+1;
+  END LOOP;
+  IF v_n<>2 THEN RAISE EXCEPTION 'TEST_FAILED: to_manifest — forventede to batch-manifester, fandt %',v_n; END IF;
+END $t$;
+\endif
+\if :t_link_p2
+DO $t$
+DECLARE v_p1 bigint; v_p2 bigint; v_n integer;
+BEGIN
+  SELECT person_id INTO v_p1 FROM public.person_external_id WHERE source_id=-990031 AND record_key='testslaegt-s-p1';
+  SELECT person_id INTO v_p2 FROM public.person_external_id WHERE source_id=-990031 AND record_key='testslaegt-s-p2';
+  UPDATE public.narrative SET tekst=regexp_replace(tekst,'\[\[person:[0-9]+\|','[[person:'||v_p2||'|')
+   WHERE subjekt_type='person' AND subjekt_id=v_p1 AND tekst ~ '\[\[person:[0-9]+\|';
+  GET DIAGNOSTICS v_n=ROW_COUNT;
+  IF v_n<>1 THEN RAISE EXCEPTION 'TEST_FAILED: link_p2 ramte % narrativer, forventede 1',v_n; END IF;
+END $t$;
+\endif
+\if :t_steder
+DO $t$
+DECLARE v_a bigint; v_b bigint; v_s bigint;
+BEGIN
+  INSERT INTO public.place(navn,type) VALUES ('testslaegt-s amt A','amt') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn,type) VALUES ('testslaegt-s amt B','amt') RETURNING id INTO v_b;
+  INSERT INTO public.place(navn,type,parent_id)
+  VALUES ('testslaegt-s sogn','sogn',CASE current_setting('test_noegler.trin') WHEN 'steder_b' THEN v_b ELSE v_a END)
+  RETURNING id INTO v_s;
+  PERFORM pg_temp.tn_liste('place',jsonb_build_object('id',v_a));
+  PERFORM pg_temp.tn_liste('place',jsonb_build_object('id',v_b));
+  PERFORM pg_temp.tn_liste('place',jsonb_build_object('id',v_s));
+END $t$;
+\endif
+\if :t_aktoernavn
+DO $t$
+DECLARE v_n integer:=0; v_m integer;
+BEGIN
+  UPDATE private.source_persona_placement_decision d SET decided_by_name='testslaegt-s anden redaktør'
+   WHERE d.decided_by_name IS NOT NULL AND d.placement_id IN (SELECT p.id FROM private.source_persona_placement p
+     JOIN private.source_persona s ON s.id=p.source_persona_id WHERE s.persona_key LIKE 'l0s:testslaegt-s-p%');
+  GET DIAGNOSTICS v_m=ROW_COUNT; v_n:=v_n+v_m;
+  UPDATE private.source_persona_identity i SET decided_by_name='testslaegt-s anden redaktør'
+   WHERE i.decided_by_name IS NOT NULL AND i.source_persona_id IN (SELECT s.id FROM private.source_persona s
+     WHERE s.persona_key LIKE 'l0s:testslaegt-s-p%');
+  GET DIAGNOSTICS v_m=ROW_COUNT; v_n:=v_n+v_m;
+  UPDATE private.source_persona_identity_event i SET decided_by_name='testslaegt-s anden redaktør'
+   WHERE i.decided_by_name IS NOT NULL AND i.source_persona_id IN (SELECT s.id FROM private.source_persona s
+     WHERE s.persona_key LIKE 'l0s:testslaegt-s-p%');
+  GET DIAGNOSTICS v_m=ROW_COUNT; v_n:=v_n+v_m;
+  IF v_n<5 THEN RAISE EXCEPTION 'TEST_FAILED: aktoernavn ramte kun % rækker',v_n; END IF;
+  INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('aktoernavn_raekker',v_n::text);
 END $t$;
 \endif
 COMMIT;

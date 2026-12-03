@@ -105,11 +105,14 @@ psql -X -d <base> -v import_id=<uuid> -f tests/sql/import-kontrol/indholdshash.s
 
 Udskrift: én linje `tabel|klasse|nettoeffekt|idfri_sha` pr. (tabel, pk) på importens skriveliste med nettoeffekt NY,
 ÆNDRET eller SLETTET (samme regel som `sammenlign.sql`, over hele importen; »ingen« indgår ikke), bytevis sorteret
-(dubletter bevares), derefter opsummeringen `INDHOLDSHASH: linjer=… mangler=… tabel_ukendt=… audit=… ingen=…
-undtagelser=… fund=…`, `INDHOLDSHASH_OK: …` og **til sidst** `TOTAL|<sha256>` af linjerne samlet med `\n` (UTF-8,
+(dubletter bevares), derefter opsummeringen `INDHOLDSHASH: linjer=… mangler=… tabel_ukendt=… audit=… auditpayload=…
+ingen=… undtagelser=… fund=…`, `INDHOLDSHASH_OK: …` og **til sidst** `TOTAL|<sha256>` af linjerne samlet med `\n` (UTF-8,
 intet efter den sidste). Klassen er tabellens klasse fra `creation_import_tabelklasse()`. **Klassen audit indgår
-ikke i TOTAL** (nonce, `expires_at`, `database_identity` med basens navn); audit-nøglerne tælles kun. Med `vis=1`
-skrives først den id-fri kanoniske json pr. linje (`RAEKKE|…`), så en afvigende kolonne kan findes.
+ikke i TOTAL som rækker** (nonce, `expires_at`, `database_identity` med basens navn); audit-nøglerne tælles kun.
+**Undtagelse (L1a Task 3, Ruling 2):** writerens payload i `private.reimport_event` indgår som egen linjetype
+`AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>` (se »Indhold, der var usynligt« nedenfor; tælles
+som `auditpayload=`, ikke i `linjer=`). Med `vis=1` skrives først den id-fri kanoniske json pr. linje (`RAEKKE|…`), så
+en afvigende kolonne kan findes.
 
 Fejl (exit ≠ 0, ingen TOTAL; én linje `<KODE>: <tabel> <pk> (<detalje>)` pr. fund og `INDHOLDSHASH_FEJL: <n> fund`):
 `INDHOLDSHASH_RAEKKE_MANGLER` (en NY/ÆNDRET-nøgle uden for audit, hvis række ikke findes: slettet uden om listen eller
@@ -119,9 +122,10 @@ aldrig skrevet; det er en afvigelse, som `sammenlign.sql` skal fange, så hashen
 
 `idfri_sha` = `import_kontrol.kanonisk_sha` af den id-fri række (se »Kanonisering og kollation«), og `RAEKKE|`-linjerne
 viser `import_kontrol.kanonisk_tekst`. Id-fri række = `to_jsonb(r)` uden: PK-kolonner med default; alle `uuid`-kolonner; alle FK-kolonner; `_id`-kolonnen i
-hvert par fra `creation_import_polymorf()`; alle `timestamptz`-kolonner; `principal_id`, `actor_id`, `*_by`; projektion
-art `cache`; og undtagelseslisten i filen (`ih_undtagelse`, af enhver type, hver med begrundelse og den kode, der beregner
-værdien). Kolonnelisten beregnes fra `pg_catalog`; sessionsindstillingerne låses som i `creation_import_after_sha`.
+hvert par fra `creation_import_polymorf()`; alle `timestamptz`-kolonner; `principal_id`, `actor_id`, `*_by` og (L1a
+Task 3) `*_by_name` (redaktørens navn, fx `decided_by_name`, `promoted_by_name`); projektion art `cache`; og
+undtagelseslisten i filen (`ih_undtagelse`, af enhver type, hver med begrundelse og den kode, der beregner værdien).
+Kolonnelisten beregnes fra `pg_catalog`; sessionsindstillingerne låses som i `creation_import_after_sha`.
 **L1a Task 2:** FK-kolonner og polymorfe `_id`'er fjernes ikke længere, men erstattes af den refererede rækkes stabile
 nøgle (se »Stabile nøgler for tilhørsforhold« nedenfor), medmindre kolonnen også rammes af aktør, `timestamptz`, `cache`
 eller undtagelseslisten (fx `change_set.actor_id` → `auth.users` forbliver fjernet).
@@ -133,13 +137,13 @@ payloadens felter også står i hashede kolonner), `private.source_record_anchor
 `private.source_persona_placement_decision.evidence`, `private.source_persona_identity.evidence`,
 `private.source_persona_identity_event.evidence` (batch- og placement-uuid'er) og
 `private.narrative_publication_event.before_state`/`after_state`/`before_state_sha256`/`after_state_sha256`
-(publiceringstilstanden med person-, narrativ- og bindings-id'er og sha'er over den). Task 12 (Ruling 28):
-`private.extraction_run.run_key` og `.input_sha256`. `private.ensure_reimport_source_evidence` skriver batchens
-manifest-sha i begge (`run_key_prefix||manifest_sha256`), og manifestets sha er id-afledt: den dækker
-person_create-payloadens `source_record_placement_id` (databasens uuid) og `import.id` (se
-`build_import_manifest.py`'s docstring). Task 9's syntetiske import brugte samme opdigtede manifest-sha på begge baser
-og så det ikke; `test-import-ende-til-ende.sh` bygger manifestet pr. base med `build_import_manifest.py`, og
-`extraction_run` var den eneste afvigende linje, indtil de to kolonner kom på listen.
+(publiceringstilstanden med person-, narrativ- og bindings-id'er og sha'er over den). Task 12 (Ruling 28) undtog
+`private.extraction_run.run_key` og `.input_sha256` helt: `private.ensure_reimport_source_evidence` skriver batchens
+manifest-sha i begge (`run_key_prefix||manifest_sha256`), og manifestets sha er id-afledt (den dækker
+person_create-payloadens `source_record_placement_id` og `import.id`, se `build_import_manifest.py`'s docstring).
+**L1a Task 3 har indsnævret det** (pkt. 4 nedenfor): de to kolonner er ikke længere på listen; kun en værdi lig en
+`private.reimport_batch.manifest_sha256` (som suffiks i `run_key`, hele værdien i `input_sha256`) normaliseres til
+`<manifest_sha256>` (`import_kontrol.manifest_normaliseret`, prefixet bevares), alt andet hashes.
 
 SLETTET: rækken findes ikke længere, så `idfri_sha` er sha af `{"_slettet":true}`; linjen siger kun, at én række i
 tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`INDHOLDSHASH_RAEKKE_MANGLER`, se ovenfor).
@@ -153,29 +157,26 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    GDPR-felterne) byttes mellem to importpersoner uden ændret TOTAL, fordi personnøglen (de eksterne id'er) ikke er en
    del af personens kolonner (`egne_felter_byttet_opdages`). For andre tabeller består nøglen af kolonner, der allerede
    står i linjen; to rækker, der er id-frit ens med samme referencer, giver derfor to ens linjer (en reference til dem
-   afvises som tvetydig). Id'er i tekst og `place.parent_id` er Task 3 (pkt. 7).
-2. **Id-frit indhold inde i undtagne kolonner er usynligt**, fordi hele kolonnen fjernes. Konkret i dag: payloadens
-   `name` (person_create gemmer det ellers kun i audit-hændelsen `reimport_event.payload` og i de undtagne sha'er
-   `structural_fingerprint` og `authorized_payload_sha256`; `visning_*` er cache); `placement_basis_sha256`,
-   `placement_review_sha256` og `placement_decision_sha256` (kun i `source_persona_placement_decision.evidence` og
-   audit); `profile_sha256` (i `extraction_run.manifest` og identitetens `evidence`); og evidensen fra den menneskelige
-   identitetsafgørelse (fx `{"basis":"human_sheet","note":…}`). **To imports, der kun adskiller sig i personernes navne,
-   giver derfor i dag samme TOTAL.** Navnet bliver først synligt, når L1a gemmer det som faktum eller påstand (eller
-   undtagelserne erstattes af en uuid-stripper inde i jsonb).
-3. Slettede rækkers indhold og audit-rækkernes indhold indgår ikke.
-4. **Undtagelsen for `private.extraction_run.run_key`/`input_sha256` (Task 12, Ruling 28) er for bred til L1.** Den
-   fjerner hele kolonnen, men kun L0's klasser (`ensure_reimport_source_evidence`: `run_key_prefix||manifest-sha`) er
-   id-afledte i dag. Otte funktioner skriver tabellen: `migrate_legacy_narrative_record`, `clause_write_prepare`,
-   `write_publication_persona` og `write_record_persona` har samme manifest-sha-form; `write_interpretation_proposal`
-   (`runner_manifest_sha256`), `write_header_evidence` (kalderens `run_key`/`input_sha256`) og `write_relation_persona`
-   (profilnavnet i `run_key`) skriver id-frit indhold. **Når L1 fører disse klasser gennem en import, skal undtagelsen
-   indsnævres (fx kun fjerne værdien, når den er batchens manifest-sha, eventuelt med præfiks) eller erstattes;
-   ellers kan to imports med forskelligt indhold give samme TOTAL.**
-5. **Navnet er ikke bevist synligt (Codex HØJ2).** Task 9's brief krævede, at en ændret værdi, »fx et navn«, ændrer
-   TOTAL; testen `aendring_opdages` beviser det med `koen`, ikke med navnet, og et navn, der kun står i
-   audit-payloaden eller i undtagne kolonner (grænse 2), giver samme TOTAL. **Bindende for L1a:** strukturtjekket
-   (planens designvalg 4) skal også gøre navne og fakta synlige i TOTAL, og en negativtest, hvor kun navnet er ændret,
-   skal give forskellig TOTAL.
+   afvises som tvetydig). Id'er i tekst og `place.parent_id`: **lukket i L1a Task 3** (pkt. 7).
+2. **Id-frit indhold inde i undtagne kolonner: lukket i L1a Task 3 for writerens input.** Før var bl.a. payloadens
+   `name` usynlig (person_create gemmer det kun i audit-hændelsen `reimport_event.payload` og i de undtagne sha'er
+   `structural_fingerprint` og `authorized_payload_sha256`), så to imports, der kun adskilte sig i navnene, gav samme
+   TOTAL. Nu indgår payloaden id-frit som `AUDITPAYLOAD`-linje (navn, `placement_basis/review/decision_sha256`,
+   `narrative.text`; `kun_navn_aendret_opdages`). **Tilbage** (står kun i undtagne kolonner og er stadig usynligt):
+   `profile_sha256` (`extraction_run.manifest`, identitetens `evidence`); evidensen fra den menneskelige
+   identitetsafgørelse (fx `{"basis":"human_sheet","note":…}` i `source_persona_identity[_event].evidence`); og
+   `narrative_publication_event.before_state`/`after_state` (de rummer fx `identity_people: [<person-id>]`, som en
+   uuid-/`_id`-stripper ikke kan kende, så de forbliver undtaget som helhed).
+3. Slettede rækkers indhold og audit-rækkernes indhold indgår ikke (undtagen `reimport_event`'s payload, pkt. 2).
+4. **Undtagelsen for `private.extraction_run.run_key`/`input_sha256`: indsnævret i L1a Task 3.** Kolonnerne står i
+   linjen; kun en værdi lig en `private.reimport_batch.manifest_sha256` (suffiks i `run_key`: L0's
+   `run_key_prefix||manifest-sha`, `write_relation_persona`'s `'relation-persona:'||profil||':'||manifest-sha`; hele
+   `input_sha256`) normaliseres til `<manifest_sha256>`, prefixet bevares. Et mønster alene (`<prefix>:<64 hex>`) er
+   ikke nok: `interpretation-proposal:<runner_manifest_sha256>` har samme form og er id-frit indhold, der hashes.
+   `run_key` (normaliseret) er nu en del af kørslens nøgleregel, og tvillingesøgningen sammenligner på den
+   normaliserede værdi (`koersel_run_key_synlig`, `koersler_uden_poster_entydige`, `manifestkoersler_tvetydige`).
+5. **Navnet er bevist synligt (L1a Task 3):** `kun_navn_aendret_opdages` ændrer kun person_create-payloadens navne og
+   kræver forskellig TOTAL med uændrede listelinjer. (Før: Codex HØJ2, `aendring_opdages` beviste det kun med `koen`.)
 6. **Ulogget kolonneændring på en række med en lovlig listerække (Codex HØJ3 = Fable I2).** `snapshot.sql` gemmer
    kun rækkens sha, og `sammenlign.sql` godkender en ÆNDRET/NY-nøgle, når nøglen står på listen, og den aktuelle række
    passer til `after_sha256` (som finalize selv beregner af den aktuelle række, og som udelader cache-kolonner).
@@ -187,13 +188,11 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    kolonner for hver ÆNDRET-nøgle er en delmængde af listens `kolonner` i vinduet (ny kode, fx
    `IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN`), med en negativtest: en fremmed session ændrer kun en cache-kolonne
    på en importeret eller logget person mellem finalize og efter-snapshottet.
-7. **Kolonnereglerne i den id-fri hash (Fable I3):** FK-reglen fjerner også indholdsbærende tekstkolonner, målt på
-   en frisk base: `private.interpretation.predicate`, `private.interpretation.interpretation_kind` og
-   `private.interpretation_promotion.rule_key` (to imports med forskellige prædikater giver i dag samme TOTAL;
-   fortolkninger er L1a's stof). Narrativtekst kan rumme id'er: `[[person:<id>|…]]` i `narrative.tekst` hashes med
-   id'et, så et importnarrativ, der linker til en importperson, giver forskellig TOTAL på kopi og prod (falsk rød).
-   `place.parent_id` (bigint-id uden FK) slipper igennem reglerne og hashes med id'et, og `decided_by_name` hashes,
-   så kopi og prod skal køres af samme redaktør. L1a retter reglerne, før fortolkninger, steder og links går gennem en import.
+7. **Kolonnereglerne i den id-fri hash (Fable I3): lukket i L1a Task 3.** Før fjernede FK-reglen tekst-FK'er til
+   opslag (`private.interpretation.predicate`/`.interpretation_kind`, `private.interpretation_promotion.rule_key`), og
+   efter L1a Task 2 gav de `INDHOLDSHASH_NOEGLEREGEL_MANGLER`; `[[person:<id>|…]]` i tekst og `place.parent_id`
+   hashedes med id'et (falsk rød mellem kopi og prod); `decided_by_name` hashedes (samme redaktør krævet). Nu: se
+   »Indhold, der var usynligt, og hashreglerne (L1a Task 3)« nedenfor.
 
 Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kloner, så også fixturens uuid'er er
 forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
@@ -249,16 +248,65 @@ byttet: TOTAL afviger, kun identitetslinjerne), `byttet_gennem_sorteringsnoegle`
 (`levende` på hver sin importperson i to kloner: forskellig TOTAL, kun person-linjerne), `flere_observationer_samme_element`
 (to klausulobservationer under samme element, ens bortset fra klausulsættet, og en omtale på hver: to nøgler, fire
 forskellige nye linjer) og `ens_eksisterende_rækker_tvetydige` (en eksisterende person uden eksterne id'er ved siden af
-fixturens linkperson: `INDHOLDSHASH_NOEGLE_TVETYDIG` for importens `text_mention`). De opdigtede ændringer står i
-`test-noegler.sql`. TOTAL for den syntetiske import ændrede sig fra `77ffdef7…` til `38529688…` (referencerne) og i
-fix-runde 1 til `04c53bd7…` (`_noegle` på person- og kørselslinjerne).
+fixturens linkperson: `INDHOLDSHASH_NOEGLE_TVETYDIG` for importens `text_mention` og, fra L1a Task 3, for person 1's
+narrativ og person_create-payload, der linker til linkpersonen: tre fund). De opdigtede ændringer står i
+`test-noegler.sql`. TOTAL for den syntetiske import ændrede sig fra `77ffdef7…` til `38529688…` (referencerne), i
+fix-runde 1 til `04c53bd7…` (`_noegle` på person- og kørselslinjerne) og i L1a Task 3 til `3d631450…`.
 
 **Kendte rester:** `change_set`s nøgle (operation, subjekt) bliver tvetydig, hvis en import laver to ændringssæt med
 samme operation på samme subjekt; en `extraction_run`, der ikke skabte kildeposter eller personaer, er kun entydig,
 hvis ingen anden kørsel på kilden med samme versioner heller gjorde; en person uden eksterne id'er er kun entydig, hvis
 den er den eneste i basen; og et narrativ kun, hvis subjektet ikke har to narrativer fra samme kilde og side. Alle
 giver `INDHOLDSHASH_NOEGLE_TVETYDIG` (fail-closed), ikke en forkert TOTAL; L1-klasser, der rammer dem, skal skærpe
-reglen.
+reglen. (L1a Task 3: en `extraction_run` uden kildeposter og personaer er nu entydig, når dens normaliserede `run_key`
+er det; se nedenfor.)
+
+### Indhold, der var usynligt, og hashreglerne (L1a Task 3)
+
+- **Audit-payload (Ruling 2).** For hver NY/ÆNDRET `private.reimport_event` på listen skrives
+  `AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>`; sha'en er `kanonisk_sha` af `{operation,
+  element_id, source_record_key, canonical_person (personens stabile nøgle eller null), payload}`, hvor payloaden er
+  `import_kontrol.payload_idfri(payload)`: rekursivt uden nøgler, der ender på `_id`/`_ids`, uden uuid-strenge (en uuid
+  inde i en længere streng, fx `element_id` `reversal:<uuid>`, bliver `<uuid>`), uden `*sha256`-nøgler uden for
+  `import_kontrol.payload_sha_tilladt()` (bevares: `rendition_content_sha256`, `placement_basis/review/decision_sha256`,
+  `runner_manifest_sha256`, hver med begrundelse; fjernes fx `authorized_payload_sha256`, `state_sha256`,
+  `publication_state_sha256`) og med id'er i tekst erstattet (nedenfor). Audit-rækkerne selv (også autorisationen og
+  batchen med nonce, `expires_at`, `database_identity`) tælles stadig kun. `kun_navn_aendret_opdages`.
+- **Opslagstabeller (vocab/prædikat).** De tre tekst-FK-mål får en naturlig nøgleregel:
+  `private.interpretation_predicate(predicate)`, `private.interpretation_promotion_rule(rule_key, rule_version)` og
+  `private.interpretation_promotion_rule_line(rule_key)`. FK-reglen er uændret: `interpretation.predicate` og
+  `.interpretation_kind` erstattes af prædikatrækkens nøgle (sha af `{_tabel, predicate}`), så et andet prædikat giver en
+  anden linje. Valgt frem for at bevare teksten direkte, fordi `interpretation_promotion`'s FK også har `rule_version`
+  (integer), som ellers stadig skulle have en regel, og fordi det ikke kræver en ny regel i FK-logikken.
+  `vocab_fk_bevares`.
+- **Id'er i tekst.** Hvert token `[[<type>:<id>|` (parse_mentions' grammatik og typer) i enhver strengværdi i den id-fri
+  række (også i jsonb) og i payloaden erstattes af `[[<type>:<stabil nøgle>|` (`import_kontrol.tekst_idfri`).
+  Konsekvens (accepteret, fail-closed): et link til en person uden eksterne id'er, som har en tvilling, giver
+  `INDHOLDSHASH_NOEGLE_TVETYDIG` (som i `ens_eksisterende_rækker_tvetydige`, der nu har tre fund: text_mention,
+  narrativets tekst og payloadens narrative.text); et link til en række, der ikke findes, giver
+  `INDHOLDSHASH_REFERENCE_MANGLER`; en type uden nøgleregel (fx `estate`) `INDHOLDSHASH_NOEGLEREGEL_MANGLER`.
+  `tekst_id_fri`.
+- **`place.parent_id`** (bigint uden FK) står på `import_kontrol.id_referencer()` og behandles overalt som en FK
+  (fjernes med reglen `idref` og erstattes af stedets stabile nøgle; i en nøgleregel en reference). `place` har fået
+  sorteringsnøglen `(navn, type, parent_id)`; to steder med samme navn og type under samme sted er tvetydige.
+  `sted_parent_reference`.
+- **`*_by_name`** (`decided_by_name`, `promoted_by_name`, `reopened_by_name`, `created_by_name`) fjernes som aktør, så kopi
+  og prod ikke skal køres af samme redaktør. `aktoernavn_fjernes`.
+- **`extraction_run.run_key`/`input_sha256`** (pkt. 4 ovenfor): normaliseret i linjen og i nøglen
+  (`source_id, run_key, schema_version, extractor_version, profile_version` + ankrene); tvillingesøgningen
+  sammenligner på den normaliserede værdi (`import_kontrol.normaliseret_kolonne`), så to manifest-afledte kørsler
+  uden ankre med samme prefix er tvetydige i stedet for tavst ens. `koersel_run_key_synlig`,
+  `koersler_uden_poster_entydige`, `manifestkoersler_tvetydige`.
+
+Linjernes og nøglernes komponenter bruger samme værdi (`import_kontrol.vaerdi_idfri`). TOTAL for den syntetiske import
+ændrede sig fra `04c53bd7…` til `3d631450…` (AUDITPAYLOAD-linjerne, kørslens `run_key` i nøglen og linjen,
+`decided_by_name` ude, narrativets link som nøgle), e2e's fra `a816fd0a…` til `76df51b1…`.
+
+**Rester:** heltals-id'er i en payload under nøgler, der ikke ender på `_id`/`_ids` (fx et array af person-id'er i en
+L1-klasses `result_receipt`), kan projektionen ikke kende; ende-til-ende-testen med to baser fanger det for de klasser,
+den kører. Tekst-FK'en `private.text_revision_reconciliation.revision_element_id` → `reimport_event` (art ingen) giver
+stadig `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, hvis en import skriver den. Uuid-kolonner uden FK (`stream_ref`,
+`record_ref`) fjernes stadig.
 
 ## Kanonisering og kollation (L1a Task 1)
 
