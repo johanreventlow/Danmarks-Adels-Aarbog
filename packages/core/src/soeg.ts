@@ -77,6 +77,20 @@ export function roererPerioden(p: Leveaar, fra: number | null, til: number | nul
   return (til == null || s[0] <= til) && (fra == null || s[1] >= fra);
 }
 
+// Årstal i søgeordet (#444, projektejeren 3/12): »reventlow 1748« betyder født eller død 1748 — sådan skelner man to
+// med samme navn. Et ord på 3-4 cifre er et årstal, ikke en del af navnet; flere årstal skal alle rammes (født det
+// ene, død det andet). En usikker dato rammer i hele sin bredde (»1747/49« rammer 1748). Levede-i-perioden er fra/til.
+const AARSTAL = /^\d{3,4}$/;
+export function delAarstal(q: string): { navn: string; aar: number[] } {
+  const ord = q.trim().split(/\s+/).filter(Boolean);
+  return { navn: ord.filter((o) => !AARSTAL.test(o)).join(' '), aar: ord.filter((o) => AARSTAL.test(o)).map(Number) };
+}
+const rammerAar = (aar: number, spaend: [number, number] | null | undefined, enkelt: number | null) =>
+  spaend ? spaend[0] <= aar && aar <= spaend[1] : enkelt === aar;
+export function foedtEllerDoed(p: Leveaar, aar: number): boolean {
+  return rammerAar(aar, p.foedtSpaend, p.born) || rammerAar(aar, p.doedSpaend, p.died);
+}
+
 export type PersonRaekke = {
   id: string; name: string; years: string; title: string; born: number | null;
   linje: string | null; maerker: Maerke[]; rang: number;
@@ -99,12 +113,14 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
   // Linjefiltret er kanonisk (slutreview I-1): en chip for »Den holstenske linje« finder personer fra alle udgaver; en
   // ældre udgavenøgle i et delt link filtrerer som sin kanoniske linje.
   const linje = f.linje ? kanoniskLinje(model.lineage, f.linje) : null;
+  const { navn: q, aar } = delAarstal(f.q);
   for (const p of model.persons) {
     // Et delt link med bm=1 hos en læser uden bogmærker: filteret gælder ikke (ellers en tom side uden forklaring).
     if (f.bm && bogmaerker && !bogmaerker.has(p.id)) continue;
     if (linje && !kanoniskeLinjer(model.lineage, p.id).includes(linje)) continue;
-    const m = matchNavn(p.name, f.q);
+    const m = matchNavn(p.name, q);
     if (!m) continue;
+    if (!aar.every((a) => foedtEllerDoed(p, a))) continue;
     const r = roererPerioden(p, f.fra, f.til);
     if (r === null) { udenAar++; continue; }
     if (!r) continue;
@@ -112,11 +128,12 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
   }
   // Godser kender hverken linje, levetid eller bogmærker; filtrerer man på dem, søges der kun i personer. Uden
   // søgeord er siden personregistret (Personer i hovedmenuen); godserne kommer kun med, når man vælger dem.
-  const kunPersoner = (f.bm && !!bogmaerker) || f.linje != null || f.fra != null || f.til != null;
+  // Et årstal i søgeordet gælder også kun personer (#444).
+  const kunPersoner = (f.bm && !!bogmaerker) || f.linje != null || f.fra != null || f.til != null || aar.length > 0;
   const godser: GodsRaekke[] = [];
-  if (!kunPersoner && (f.q.trim() !== '' || f.type === 'besiddelser')) {
+  if (!kunPersoner && (q !== '' || f.type === 'besiddelser')) {
     for (const e of estates) {
-      const m = matchNavn(e.navn, f.q);
+      const m = matchNavn(e.navn, q);
       if (m) godser.push({ id: e.id, navn: e.navn, slags: e.slags, ejere: e.ownerCount, maerker: m.maerker, rang: m.rang });
     }
   }
