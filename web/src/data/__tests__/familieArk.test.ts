@@ -4,7 +4,7 @@ import { aarAf, byggFamilieArk, tvillinger, vielsesDato } from '../familieArk';
 
 vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
 
-const raa = () => ({
+const raa = (): Parameters<typeof byggFamilieArk>[0] => ({
   families: [{ id: 1, type: 'vielse' }, { id: 2, type: 'vielse' }, { id: 3, type: null }],
   members: [
     { family_id: 1, person_id: 10, rolle: 'partner', ordinal: 1, konfidens: null },
