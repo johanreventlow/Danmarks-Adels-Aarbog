@@ -778,11 +778,13 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (#422 · oversigtsreglens sti, samme svar, ny krop)
+      - name: Opgradering fra prods skema (kort spor 3 · ejerperioden i egne kolonner, fortryd af ældre sæt uden force)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 0b937376 = sidste DB-commit i main efter kort spor 3 (i prod 2/12 §78) — prods SQL før oversigt-sti-422.
-        # Kort spor 3's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-        run: bash tests/sql/test-oversigt-sti-422-upgrade.sh ci_ov422_upgrade 0b937376
+        # fd944934 = main efter #585 (7b L0, creation-import-l0, i prod 2/12 §76) — prods SQL før kort-spor3-perioder.
+        # #424's og 7b L0's upgrade-tests er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst.
+        # Testen fortryder også tre sæt skrevet før blokken (et af dem #530-formet: period_type 'floruit' på et embede),
+        # prøver md5-vagterne (KORT_PERIODER_DRIFT, KORT_PERIODER_FORTRYD_DRIFT) og fortryd-runbooken.
+        run: bash tests/sql/test-kort-perioder-upgrade.sh ci_kortper_upgrade fd944934
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
