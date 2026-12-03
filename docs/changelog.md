@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Biografier hentes op til fire gange hurtigere (#422)
+
+Hver gang en personside eller forsidens kort hentede biografier, brugte databasen en fast tid på at tjekke alle
+samme_som-koblinger i hele basen, også dem, personen ikke har. Nu tjekkes kun de koblinger, den pågældende person
+faktisk har (§84). Svarene er de samme. Målt som gæst: biografien for én person ~0,4 s → ~0,09 s, og forsidens samlede
+fil bygges på ~7 s i stedet for ~14 s efter en deploy.
+
 ## 2026-12-03 — Seks døtre fra DAA 1939 har fået deres forældre (#536)
 
 Seks kvinder, som bogen nævner som døtre, stod uden forældre, fordi importen kun havde oprettet dem som hustruer. Nu
