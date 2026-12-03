@@ -2,6 +2,60 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: hastighedsarbejdet i POC'en stopper; forside-filen hentes færdig i baggrunden; plan før produktion i #622 (#607, #422, 2026-12-03)
+
+> Projektejeren 3/12: »vi stopper her med POC« (efter #608, #613, #615, #618 og #619). Spørgsmålet om produktion
+> er samlet i #622.
+
+- **Forside-filen (afløser »Tilbagefald« og »Rutine før fremvisning« i afgørelsen 2026-11-24 nedenfor):** browseren
+  lader hentningen af `/api/forside-data` køre færdig i baggrunden, selv om forsiden går videre efter 2 s, og bruger
+  filen, hvis den kommer, før browserens egen hentning er færdig (#608). *Hvorfor:* et afbrudt kald fylder ikke Vercels
+  CDN-cache (målt 3/12), så filen blev aldrig gemt efter en deploy. Hentningen starter i `main.tsx` på forsiden og
+  slægtens side, ikke på andre sider. *Fravalgt:* opvarmning fra GitHub Actions — Vercel gemmer pr. region, og danske
+  besøgende rammer `arn1`, mens Actions kører i USA. *Kendt rest:* den første besøgende efter en deploy bygger stadig
+  filen (~7 s), og samtidige besøg bygger hver deres (Vercel samler dem ikke); et job, der bygger filen, er #622 pkt 3.
+- **Forside-filtret (#613):** biografier og livsdatoer hentes kun for personer, der kan opfylde forsidekravet (navn,
+  voksen, død for mindst 25 år siden — med et års margen); hele samme_som-gruppen tages med, hvis ét medlem består, og
+  kan grupperne ikke hentes, tages alle med. Browseren og serveren bruger samme datoregel og samme krav (delt kode, ikke
+  en kopi i SQL).
+- **Personsidens cache (#615, #618):** detaljer huskes i 5 minutter pr. sideindlæsning (højst 30 personer), og
+  kontraktversionen hentes én gang pr. sideindlæsning. Cachen og forhåndshentningen venter, til sessionen er slået op,
+  og glemmes ved brugerskift — ellers kunne en redaktørs svar blive vist for en gæst. For en redaktør fornyes en gemt
+  detalje over 10 s gammel i baggrunden (en rettelse i en anden fane ses). Biografier hentes i bidder à 100 med 2
+  samtidige kald (målt bedst efter #422 vej 1).
+- **Hvorfor stoppe:** personsiden er ~1,5 s for en gæst; tre kæder (koordinat-kaldet, relationer → konklusioner,
+  familiemedlemmer side for side) slutter inden for ~0,2 s af hinanden, så ingen enkelt rettelse giver mere end
+  ~0,1 s. Næste skridt er en ombygning (hver side henter kun sine egne data), og den hører til produktion, ikke POC'en.
+
+## BESLUTTET: børn, som importen parkerede hos faderen alene, flyttes til det ægteskab, bogen nævner (#609, 2026-12-03)
+
+> Projektejeren 3/12: børnerækkefølgen flyttes til #604; de tømte familier (kun faderen) bliver stående.
+> Kontrolleret afbrydelse af 7b (roadmap, B13): grund = 1939-data, som læserne ser forkert (børn uden mor, selv om
+> bogen nævner hende); slut = kørslen i prod; retur = 7b L1a.
+
+- **Årsag:** `load_daa.R` (frosset) parkerer bevidst børn på en union med kun forælderen, når forælderen har to
+  eller flere ægteskaber, og barnets `aegteskab_kontekst` ikke kunne matches (review 11: ingen tavse fejl-links).
+  Det ramte 4 familier i 1939 (732-735). De 8 andre familier med én part og børn (alle kilde 1) er ikke
+  parkeringer: forælderen har ingen andre ægteskaber, så den anden forælder er blot ukendt.
+- **Flyttes (bogen siger ægteskabet, PDF-side 594-595):** 1441 Henrik og 1442 Ove Tagesen → 673 (Elsif
+  Kerkendorp), 1443 Knud Joachimsen → 676 (Alhed Moltke), 1444 Ingeborg → 677 (Cathrine Frille), 1453 Anders
+  Jakobsen og 1454 Agathe → 686 (Anne Flemming). **Bliver:** Ove Tagesens børn (734): bogen nævner ikke ægteskabet.
+- **Vejen:** `red_tilfoej_foraeldre_paastand` (kilde 3, side, bogens ordlyd) → konflikt med importens påstand;
+  `red_vaelg_foraeldre` vælger den nye og flytter barnet (`red_flyt_barn`); `red_set_familie_konfidens(…, NULL)`
+  nulstiller den »omstridt«, som `red_flyt_barn` tager med fra den gamle række, så barnet står som søskendene.
+  Importens påstand bevares som ikke-valgt (invariant 1); slottet står derfor i redaktionens »Forældre-konflikter«
+  som afklaret, som 73 andre.
+- **De tømte familier 732, 733 og 735** bliver stående med kun faderen. Læseren viser dem ikke (en union uden anden
+  part og uden børn giver hverken ægtefælle eller børnegruppe), importens påstande peger på dem, og der findes ingen
+  skrivevej, der sletter en familie.
+- **Børnerækkefølgen er ikke med (→ #604):** læseren bruger legacy-koordinater for hele kilde 3 (565 af 565 rækker),
+  fordi kildegaten i `public_person_source_coordinates` falder, når to placements deler (entry, slægtled, kuld, nr.).
+  Det gør præcis ét par: 934 Henrik og 935 Claus (Stamme-holstenske, 3. slægtled, uden nummer). Døtrene fra #536 har
+  bogens placering (fx Kirsten VI 4), men den bruges ikke. At rette parret skifter hele 1939 til placement på én gang.
+- **Kørslen:** `docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`, ét ændringssæt pr. barn (summary
+  »609: …«), fortrydes med `red_fortryd_change_set`. Wrapper `tools/609-boern-rette-aegteskab/609.zsh`. I prod som
+  §85.
+
 ## BESLUTTET: slægtskabsord — korte ord så langt de er almindelige, derefter en beskrivelse gennem den fælles ane (#444, 2026-12-03)
 
 > Projektejeren 3/12: søskende til en fjern ane stod som »grandtante«, og »1. grads fætter · 6 gange forskudt« var

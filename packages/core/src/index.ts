@@ -3,6 +3,7 @@ export * from './getAll';
 export * from './collation';
 export * from './mentions';
 export * from './fields';
+export * from './embedeOrden';
 export * from './livsdatoFelter';
 export * from './pickPreferredBio';
 export * from './bioVersions';

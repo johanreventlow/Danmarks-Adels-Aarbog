@@ -529,6 +529,88 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 86. Små redaktionelle dataretter: ubrugte påstande slettet, ægtefælledata trukket tilbage (#388, #424, #476) — LIVE i prod (2026-12-02/03)
+
+**Kørt** via MCP-serveren `supabase-write` efter projektejerens ja pr. kald, som redaktør (den eneste
+`redaktion`-profil, sat med `set_config('request.jwt.claim.sub', …, true)` i samme transaktion) med de almindelige
+skrivere `red_slet_oplysning` og `red_tilbagetraek_fakta`. Ingen DDL. Backup (JSON af fakta, konklusioner og påstande)
+og log i `~/.private/smaating-388-424/` og `~/.private/abel-476/` (chmod 600). Prøve før hver kørsel: en `DO`-blok,
+der rullede sig selv tilbage med `RAISE EXCEPTION`.
+
+- **Ændringssæt 7717 (2/12, `red_slet_oplysning`, 4 hændelser):** to ubrugte redaktørpåstande slettet, som ingen
+  konklusion valgte: 15481 (dublet af titlen »Greve« på 1794; den importerede 13426 fra DAA 1939 er den valgte, #388)
+  og 8477 (testrest fra præsenslistens v1-test; den valgte 8481 har samme værdi med kilde DAA 2018-20, #424). Sættets
+  beskrivelse nævner kun 15481. Læserne ser det samme som før.
+- **Ændringssæt 7792 (3/12, `red_tilbagetraek_fakta`):** 1939-fakta 9392 (død »3 Febr. 1605« på Abel, 1004) trukket
+  tilbage; datoen er hendes første mands (#476 pkt. 2). Påstanden 11794 står urørt.
+- **Ændringssæt 7794 (3/12, `red_tilbagetraek_fakta`, 8 hændelser):** otte fakta, hvor udtrækket gav hustruen
+  mandens data, fordi de står efter ægtefællens »(F.: …)« (2018-20) eller »g. m. X,« (1939): 15 (4), 335 og 336 (110),
+  388 og 389 (130), 645 (212), 664 (220) og 9458 (1044). Sættets beskrivelse nævner kun fakta 15. Efter kørslen
+  (målt): 4 viser stadig »* 1643, † 1703«, 110 »nævnes 1574« (eget bryllup), 130, 212, 220 og 1044 ingen datoer.
+- **Fortryd:** som redaktør `red_fortryd_change_set(<sæt>)`, eller »Vælg« på påstanden for den enkelte dato.
+- **Udtræksregel til genimporten:** efter »(F.: …)«/»g. m. X,« følger ægtefællens egne data (noteret i #476).
+
+## 85. Seks 1939-børn flyttet fra en familie med kun faderen til bogens ægteskab (#609) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/609-boern-rette-aegteskab/609.zsh` (præcis ét flag; pinner
+kørslens sha256 `4936ffb5…4ae8` og fortryd-testens `65b2c1a6…40d9`). Kørsel:
+`docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`; beslutning `docs/decisions.md` 2026-12-03 (#609,
+kontrolleret afbrydelse af 7b). Ingen DDL.
+
+- **Grundlag:** `load_daa.R` parkerede børn på en union med kun forælderen, når forælderen havde 2+ ægteskaber og
+  barnets ægteskabskontekst ikke kunne matches. Det ramte 732-735 i 1939; bogen nævner ægteskabet for 732, 733 og
+  735 (PDF-side 594-595).
+- **Skrivevej:** pr. barn `red_tilfoej_foraeldre_paastand` (kilde 3, side, bogens ordlyd, `primær`; konflikt med
+  importens påstand), `red_vaelg_foraeldre` (vælger den nye påstand og flytter barnet med `red_flyt_barn`) og
+  `red_set_familie_konfidens(…, NULL)` (nulstiller den »omstridt«, som flytningen tager med). Importens påstand står
+  som ikke-valgt; ingen »(kilde mangler)«-påstand. Ét ændringssæt pr. barn med summary `609: …`.
+- **De seks:** 1441 Henrik og 1442 Ove Tagesen 732 → 673, 1443 Knud Joachimsen 733 → 676, 1444 Ingeborg 733 → 677,
+  1453 Anders Jakobsen og 1454 Agathe 735 → 686. 734 (Ove Tagesens børn, ægteskab ikke nævnt) er urørt; 732, 733 og
+  735 står tilbage med kun faderen (ikke synlige for læseren).
+- **Backup:** `~/.private/609-boern-rette-aegteskab/daa-prod-20261203174624Z-foer-609.dump` (21,7 MB, sha256
+  `e1e4ce1f…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 6 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; slutkontrollen kørte også
+  som anon.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7807–7812**; udskrift i `~/.private/609-boern-rette-aegteskab/`.
+- **Læserbevis (anon, 3/12):** `tools/maal-609/maal.ts` (læserens `loadModel` med collapse): før havde de seks børn
+  kun faderen, og fædrene havde tre børnegrupper uden mor; efter har hvert barn to forældre (moderen fra bogen),
+  mødrene har deres børn, og der er ingen børnegruppe uden mor.
+- **Ikke med (#604):** børnerækkefølgen. Læseren bruger legacy-koordinater for hele kilde 3, fordi 934 og 935 deler
+  placement-nøgle og vælter kildegaten i `public_person_source_coordinates`.
+- **Fortryd:** i personens historik, eller `609.zsh --fortryd` (fortryder alle `609:`-sæt baglæns). En genkørsel
+  bagefter kræver et nyt summary-præfiks.
+
+## 84. Oversigtsreglen følger kun de nåede samme_som-kanter (#422) — blok `oversigt-sti-422` — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
+udtrækker blokken fra commit `61719a09` (PR #619), kræver blok-sha
+`23e51bba85a966896c376b3e87dcf46c52dd07018103b79b86b31279a9b0780a` før enhver forbindelse; tre tilstande (`tjek`,
+`proeve`, `udfoer --jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). PR #619 blev merget før DDL'en
+(kun en funktionskrop, ingen klientændring, så læserne var ikke ramt).
+
+- **Hvad:** ny krop for `private.overview_mention_narratives(bigint[])` (oversigtsomtaler, 6d-2a; kaldt af
+  `public_person_bio_source_versions_v2`, v1 og `red_overview_mentions`). Det rekursive trin beregner
+  `person_offentlig` i SELECT-listen (`ok`) for de nåede kanter og følger kun `ok`-rækker; som `WHERE` skubbede
+  planneren kaldet ned på alle 1.634 samme_som-kanter pr. rekursionstrin. Samme signatur, `STABLE SECURITY DEFINER`,
+  `search_path=pg_catalog`, ACL `{postgres=X/postgres}` (REVOKE gentaget). Ingen data, grants eller RLS.
+- **Diagnose (skrivebeskyttet, 3/12):** bio_v2 for én person ~215 ms i databasen, heraf ~150 ms i oversigtsreglen
+  (2 × 71 ms `person_offentlig` over hele kantmængden, 56.674 bufferopslag).
+- **Bevis før DDL (skrivebeskyttet, ny krop som forespørgsel mod den gamle funktion):** alle personer 14 rækker, md5
+  `3c9d27ab967c8b79d5899836cfb50b69` begge; bidder à 100 14 rækker, md5 `ea3063451bbf85a09294cbd063819e27` begge.
+  Én person (generisk plan) ~170–245 → ~16–24 ms inkl. netværk; 1.243 bufferopslag.
+- **Generalprøve:** `tests/sql/test-oversigt-sti-422-upgrade.sh <db> 0b937376` (`OVERSIGT_STI_422_UPGRADE_OK`; mutant uden
+  stiens filter rød på den nye case »staget mellemled« i `test-overview-mention.sql`); fuld db-verify på frisk base;
+  CI grøn. Kort spor 3's upgrade-test er pensioneret (`tests/ikke-i-ci.txt`), og dens fortryd-runbook prøves ikke
+  længere i CI.
+- **Prøve i prod:** krop, search_path, definer, stable og ACL som forventet i transaktionen; samme svar for alle
+  personer og i bidder; efter `ROLLBACK` uændret.
+- **DDL:** `psql -1`; efterkontrol: md5(prosrc) `a5f071fe…` → `e16a1446…`, øvrige egenskaber og ACL uændrede, samme
+  svar (begge hashes). Security-advisors 275 → 275 (samme fund).
+- **Fortryd:** den gamle krop er `CREATE OR REPLACE FUNCTION private.overview_mention_narratives` fra `0b937376`'s
+  `db-migrations.sql` (blokken trin 6d-2a), kørt med `-1` og efterfulgt af samme REVOKE.
+- **Målt som gæst over REST efter deploy:** bio_v2 for 1 person ~400 → ~90 ms; 10 personer ~500 → ~150–250 ms;
+  100 personer ~700 → ~400–600 ms. Forside-filen bygget (MISS) 7,4 s mod 14,2 s efter #618.
+
 ## 83. Seks 1939-døtre koblet til forældrefamilien + »Hoick« → »Holck« (#536) — dataceremoni — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** fra projektejerens shell (`!`) med `tools/536-barn-koblinger/536.zsh` (præcis ét flag; pinner kørslens
