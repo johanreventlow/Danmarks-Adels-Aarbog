@@ -18,8 +18,20 @@ En række små rettelser fra gæstegennemgangen (#444) og de samlede tjeklister,
 - **Redaktionen (#605):** familiearket viser en tilbagetrukket vielse som »TRUKKET TILBAGE« (#587).
 - **Værktøj (#610):** `relation_persona_input.sql` giver ren JSON uden psql-flag, og skill-vejledningen siger, at
   `run_evidence_43b.py --out` er en fil (#424).
-- **Data (§85):** to ubrugte redaktørpåstande slettet (#388, #424), og ni datoer trukket tilbage, som udtrækket havde
+- **Data (§86):** to ubrugte redaktørpåstande slettet (#388, #424), og ni datoer trukket tilbage, som udtrækket havde
   givet hustruer, selv om de var mændenes (#476: Abel, og fem kvinder i 2018-20 og 1939).
+
+## 2026-12-03 — Seks børn i den fynske linje har fået deres mor (#609)
+
+Seks børn i DAA 1939's fynske linje stod hos faderen alene, så moderen ikke blev vist, selv om bogen siger, hvilket
+ægteskab de er fra. Importen havde parkeret dem, fordi faderen var gift to gange. Nu står de i det rette ægteskab
+med bogen som kilde (§85): Henrik og Ove Tagesen (Tage Henriksen og Elsif Kerkendorp), Knud Joachimsen (Joachim
+Henriksen og Alhed Moltke), Ingeborg (Joachim Henriksen og Cathrine Frille) samt Anders Jakobsen og Agathe (Jakob
+Knudsen og Anne Flemming).
+
+- **Ladt stå:** Ove Tagesens tre børn, fordi bogen ikke nævner, hvilket af hans ægteskaber de er fra.
+- **Tilbage (#604):** børnene i hele 1939 sorteres efter importens gamle numre, så de seks døtre fra #536 står sidst
+  i børnelisten. Årsagen er ét par (Henrik og Claus), der deler plads i stamtavlen.
 
 ## 2026-12-03 — Biografier hentes op til fire gange hurtigere (#422)
 
