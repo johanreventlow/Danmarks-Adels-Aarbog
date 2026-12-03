@@ -657,3 +657,132 @@ relationers ender, `place.parent_id`, medier, og afviser), H7 (DDL før 7b-final
 
 **Læring:** et nyt felt slår et genbrugt redaktionelt felt, når ældre ændringssæt ellers skal kunne fortrydes. D2-reglen
 gør nye kolonner immune over for gamle snapshots (samme princip som spor 3's egne kolonner, men uden `skip_cols`).
+
+## Fase 3b — Codex runde 2 på udgave 2 (gpt-6.1-sol, 2026-12-03)
+
+Statisk, read-only gennemgang. Ingen DB eller tests kørt; konkrete historiske prod-snapshots er ikke verificeret. `Spec` nedenfor er udgave 2 af det angivne design.
+
+### K1 Ny `estate.godssted_id` som løsning på H2 — delvist
+
+**Gamle UPDATE-sæt, herunder omdøbningerne, er beskyttet som beskrevet.** `schema.sql:11301–11303` læser hele den aktuelle række, inklusive nye kolonner. Sammenligningen fjerner derefter kolonner, der ikke findes på begge sider (`schema.sql:11539–11549`):
+
+> »sammenlign kun på kolonner, der står i BÅDE den nuværende række og snapshottet«.
+
+Både den direkte UPDATE (`schema.sql:11351–11353`) og INSERT-grenens `ON CONFLICT … DO UPDATE SET` (`schema.sql:11332–11338`, `11357–11358`) skriver kun snapshotkolonner. Force udvider ikke kolonnelisten.
+
+**Men Spec:167–168 er for kategorisk:**
+
+> »De kan fortrydes som før, og hverken de eller force rører det nye felt.«
+
+Der er tre forskellige tilfælde:
+
+- **Fortryd gammel INSERT af estate:** hele estate-rækken slettes via `schema.sql:11582–11583` og `11367`. Dermed forsvinder også `godssted_id`, uden at netop den nye værdi giver divergens. Koden beskriver udtrykkeligt denne begrænsning i `schema.sql:11541–11543`.
+- **Fortryd gammel DELETE af estate:** hvis rækken stadig mangler, genindsættes den med `godssted_id=NULL`, fordi kolonnen mangler i snapshottet. Hvis force finder en eksisterende række, bruges UPDATE-grenen, og dens nuværende `godssted_id` bevares. Den nye nullable udgående FK blokerer ikke i sig selv sletning eller genindsættelse af estate.
+- **Fortryd et ældre sæt, der sletter place:** den nye FK kan blokere. Hvis importen har sat `E.godssted_id=P`, kan et ældre sæts INSERT-invers ikke længere slette P. Force omgår kun divergenstjekket (`schema.sql:11550–11554`), ikke FK’en. Det kan også ramme et sæt, som senere i den inverse rækkefølge ville fjerne E.
+
+**Rettelse:** afgræns immunitetspåstanden til UPDATE af eksisterende estate-rækker. Definér særskilt håndtering af ældre sæts rækkeoprettelser/-sletninger og nye FK-afhængigheder. H2 er løst for omdøbninger, ikke for alle ældre sæt.
+
+### K2 Klynger og henvisningstjek — delvist
+
+**Klyngedefinitionen holder**, når grupperingen sker efter det endeligt valgte `place.id`. Spec:332–333 kræver:
+
+> »et godssted med alle godser … Ingen række står i to klynger.«
+
+Et genbrugt godssted skal derfor indgå i godsklyngen og ikke også behandles som et »øvrigt sted«. Flere godser med samme sted giver én klynge. Det løser den oprindelige opsplitning i H1.
+
+**Henvisningslisten holder ikke som komplet liste.** Spec:345–346 nævner:
+
+> »`fact.sted_id`, `estate.sted_id`/`godssted_id`, `place.parent_id` og relationer«.
+
+Den mangler mindst:
+
+| Indgående reference | Skema |
+|---|---|
+| `fact(subjekt_type='place', subjekt_id)` | `schema.sql:3768–3773` |
+| `assertion(objekt_type='place', objekt_id)` | `schema.sql:3827–3828` |
+| `note(target_type='place', target_id)` | `schema.sql:3876–3880` |
+| `narrative(subjekt_type='place', subjekt_id)` | `schema.sql:3884–3890` |
+| `story`, `haendelse`, `suggestion` med place som subjekt | `schema.sql:6541–6542`, `6492–6493`, `3722` |
+| `text_mention(maal_type='place', maal_id)` | `schema.sql:11651`, `11656–11661` |
+
+Desuden skal klikbare stedtokens i `story.titel/tekst` og `entity_description.tekst` medtages; `text_mention` regenereres kun fra narrative og note (`schema.sql:11670–11675`). Parseren accepterer `place` (`schema.sql:26992–26999`).
+
+`assertion.target_type` og `conclusion.target_type` er tiltænkt fact/relation, men skemaets måltrigger afviser ikke andre typer (`schema.sql:9084–9104`). Disse skema-tilladte par skal enten dækkes eller eksplicit forbydes. Omvendt afviser `entity_description` place som **subjekt** (`schema.sql:14434–14440`). Media har ingen særskilt stedkolonne; media→place-relationerne er allerede dækket. Historiske `change_set`-referencer skal behandles som historik, ikke som almindelige levende afhængigheder.
+
+**Konkret fejl:** et senere faktum med `subjekt_type='place'`, eller en note med `[[place:P|…]]`, består G.4’s liste. Klyngen kan derefter slette P og efterlade referencen.
+
+Der mangler også en bindende låse-/eksistensprotokol: stedreferencer tager ikke mållås gennem den polymorfe vagt, som kun behandler person/family samt fact/media på relationer (`schema.sql:26582–26595`). Fortryd/slet-låsen alene lukker derfor ikke hullet mellem henvisningstjek og sletning.
+
+**Rettelse:** komplet referenceinventar samt kontrol og inverse i samme transaktion under en protokol, der også omfatter de relevante writere. NY1 er fortsat blokerende.
+
+### K3 Effektiv koordinat og region/land — holder ikke
+
+**F er internt forenelig**, hvis region/land er en ubetinget udelukkelse før sogn-fallback. Spec:292 og 297 siger henholdsvis:
+
+> »land og region giver aldrig et punkt«  
+> »er godsstedets type `region`/`land`, intet punkt«.
+
+Men **B modsiger stadig denne mekanisme**:
+
+- Spec:178 kræver `type='region'` for områdemajorater.
+- Spec:191 kræver `type='gods'` ved oprettelse.
+- Spec:196 kræver ved genbrug: »`type` sættes til `gods`; godshandlingen vinder over P31.«
+
+Følger byggeren oprettelses-/genbrugsreglerne, forsvinder udelukkelsesmarkøren, og F kan igen give områdemajoratet sognets punkt. Den nuværende læser har ingen anden områdeudelukkelse (`packages/core/src/buildGeo.ts:80–87`).
+
+**Rettelse:** gør områdemajoratets `region` til en eksplicit undtagelse i både oprettelse og genbrug, og udfør F’s udelukkelse før begge koordinatforsøg. NY5 er ikke entydigt lukket.
+
+### K4 Domænetrigger og CHECK-kompatibilitet — delvist
+
+Vocab-triggeren med tilladt NULL følger et eksisterende mønster (`schema.sql:6798–6800`). Den identificerede koordinatfikstur er også korrekt adresseret: `tests/sql/test-creation-import.sql:1116` mangler proveniensfelterne. Den fundne verify-fikstur bruger allerede den tilladte type `sogn` (`db-verify.sql:10234`).
+
+**Snapshotafklaringen er derimod utilstrækkelig.** Spec:155–157 siger:
+
+> »snapshots … med `lat` sat«  
+> »de nye kolonner beholder deres nuværende værdi«.
+
+Det sidste gælder kun eksisterende rækker. Ved genindsættelse efter en gammel DELETE får manglende nye kolonner deres defaults (`schema.sql:11315–11316`, `11357–11358`). Et gammelt place-snapshot med koordinat genindsættes derfor uden kilde/sikkerhed og afvises af den nye CHECK. Backfill af de tre levende rækker løser ikke dette.
+
+Lat-målingen dækker heller ikke hele kompatibiliteten: gamle snapshots kan have en historisk type uden for det nye vokabular, kun lon eller et parent-forløb, som den nye cykelvagt afviser. Det gamle skema tillader disse tilstande (`schema.sql:46–51`).
+
+**Rettelse:** mål begge snapshotbilleder mod samtlige nye regler og fastlæg kompatibel replay-adfærd, hvis konflikter findes. Kravet om en verify-test er relevant, men kan ikke alene gøre en inkompatibel genindsættelse mulig. Konkrete prodforekomster er uverificerede.
+
+### K5 Nye alvorlige problemer — holder ikke
+
+Der er yderligere ét selvstændigt problem i kombinationen af gamle koordinatsnapshots og nye proveniensfelter, beskrevet som NY6.
+
+### NY6 [HØJ] Gamle koordinater kan få ny, forkert Wikidata-proveniens
+
+Spec:156–157 kræver, at nye felter bevares ved replay, og `schema.sql:11351–11353` gør netop dette for eksisterende rækker:
+
+> »de nye kolonner beholder deres nuværende værdi«.
+
+**Skema-tilladt forløb:** et gammelt sæt ændrede koordinaten fra A til B. Importen bekræfter B og tilføjer `koord_kilde='wikidata'`, QID og `sikker`. Fortryd af det gamle sæt genskaber A, men beholder B’s nye proveniens og sikkerhed. Hvis øvrige fælles kolonner matcher, sker det uden force; ellers kan force udløse samme resultat.
+
+Alle nye domæne- og koordinat-CHECK’er kan være opfyldt, mens kortet fejlagtigt viser den gamle koordinat som sikkert Wikidata-understøttet.
+
+**Rettelse:** definér samlet replay-adfærd for koordinat og proveniens, når et ældre snapshot mangler proveniensfelterne. Bevarelse af nye felter er ikke tilstrækkelig. Forløbet er statisk påvist som muligt, ikke reproduceret i prod.
+
+**NO-GO — blokerende: K1’s universelle fortrydelsesgaranti, K2’s ufuldstændige referencebeskyttelse, K3’s typekonflikt, K4’s uafklarede snapshotkompatibilitet og NY6.**
+
+## Fase 4b — afstemning af runde 2 (2026-12-03)
+
+Verdict efter rettelser: **klar til PE's godkendelse**; ingen runde 3 (memory »Codex-runder: stop med regel«: runde 2
+fandt smallere kanttilfælde af samme to temaer, så de lukkes med generelle regler).
+
+- **K1 — formulering, ikke fejl.** De tre forløb (fortryd af gammel INSERT/DELETE af estate; FK afviser sletning af et
+  brugt godssted) er ønsket adfærd. Spec A præciseret: immuniteten gælder ældre UPDATE-sæt (#471's omdøbninger), og de
+  tre forløb er beskrevet.
+- **K2 — bekræftet; generel regel.** Henvisningslisten var ufuldstændig (fact som subjekt, assertion/conclusion/note,
+  narrative, story, haendelse, suggestion, text_mention, klikbare mærker). Spec G.4: `private.place_henvisninger` + en
+  verify-test, der via kataloget finder alle `X_type`/`X_id`-par og går rød ved et udækket par (som `c1`-listen).
+  Låsehullet lukkes operationelt (fortryd kun uden aktive redaktører; POC har én); fuld protokol med #397 R37B-6.
+- **K3 — bekræftet; tekstrettelse.** Områdemajorater får/beholder `region` ved oprettelse og genbrug (B.1, B.4).
+- **K4 + NY6 — bekræftet som mulige; generel regel.** Begge kræver ældre `place`-events, der rører koordinat eller
+  kolonner, som de nye regler dækker. Ingen writer skriver `place` i et ændringssæt, og de 3 eksisterende koordinater
+  har ingen journal. Spec A: (1) kernen skriver koordinat og proveniens i samme UPDATE, så alle fremtidige snapshots
+  bærer proveniensen; (2) forudsætning før DDL: alle place-events (foer/efter) måles mod alle nye regler + antal
+  koordinatændringer; > 0 stopper byggeren (memory »latent er ikke harmløst«: målt port, ikke afvisning).
+
+**Impact-buckets runde 2:** lydløs korruption 2 (K2, NY6) · falsk tryghed/proces 2 (K1-formulering, K4) · semantisk
+modsigelse 1 (K3).

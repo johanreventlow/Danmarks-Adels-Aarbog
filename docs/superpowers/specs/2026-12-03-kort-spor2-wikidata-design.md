@@ -149,23 +149,33 @@ placering (sognet).
 - CHECK: `type IN ('land','region')` har ingen koordinat;
 - CHECK: `parent_id <> id`; en trigger afviser cykler i `parent_id` (NY3).
 
-**Ældre rækker og snapshots:**
+**Ældre rækker og snapshots — generel regel (review K4, NY6):**
 - De 3 eksisterende koordinater (København, Clausholm, Slesvig-kapel) får i DDL-blokken `koord_kilde = 'ukendt'`,
   `koord_sikkerhed = 'sikker'`, medmindre importen overskriver dem.
-- Byggeren måler `change_event`-snapshots af `place` med `lat` sat (memory »ny CHECK: mål change_event-snapshots«). En
-  fortrydelse skriver kun snapshottets kolonner (`_version_upsert_row`, `schema.sql:11330-11353`); de nye kolonner
-  beholder deres nuværende værdi. Kun et snapshot, der *sætter* `lat` på en række uden kilde, kan ramme CHECK'en. Det
-  er en hård fejl, som force ikke omgår. Måles det til > 0, afgør byggeren med en verify-test, at den eksisterende
-  fortrydelse stadig virker.
+- **Koordinat og proveniens er én enhed:** kernen (C) skriver altid `lat`, `lon`, `koord_kilde`, `koord_sikkerhed` og
+  `wikidata_qid` i samme UPDATE. Snapshots efter DDL'en bærer derfor altid proveniensen. Fortryd kan så aldrig
+  genskabe en gammel koordinat under en ny proveniens.
+- **Forudsætning før DDL (stop ved > 0):** alle `change_event`-rækker for `place` (både `foer` og `efter`) måles mod
+  *alle* nye regler: domæner, `lat`/`lon`-par, koordinat ⇒ proveniens, land/region uden koordinat, `parent_id`-cykler.
+  Desuden tælles events, hvor `lat`/`lon` ændres. Forventet: 0, fordi ingen writer skriver `place` i et ændringssæt
+  (grep i `schema.sql`), og de 3 eksisterende koordinater har ingen journal. Er tallet > 0, stopper byggeren, og
+  spec'en tages op igen. Det gælder både genindsættelse efter en gammel DELETE (defaults i stedet for proveniens,
+  `schema.sql:11357-11358`) og NY6's forløb.
 - `tests/sql/test-creation-import.sql:1116` indsætter et sted med `lat`/`lon` uden kilde og rettes i samme PR.
   `db-verify.sql`'s fiksturer, der bruger `type`, skal bruge værdier fra vokabularet.
 
-**Hvorfor en ny kolonne (review H2):**
+**Hvorfor en ny kolonne (review H2, præciseret efter K1):**
 - `log_change` gemmer hele rækken.
 - Fortryd sammenligner kun kolonner, der findes på begge sider, og skriver kun snapshottets kolonner (Review 37 D2,
   `schema.sql:11539-11549`, `:11330-11353`).
-- `estate.godssted_id` findes derfor ikke i ældre gods-sæt (fx #471's 246 omdøbninger). De kan fortrydes som før, og
-  hverken de eller force rører det nye felt.
+- **Ældre UPDATE-sæt på `estate`** (fx #471's 246 omdøbninger) kan derfor fortrydes som før. Hverken de eller force
+  rører `godssted_id`.
+- Ældre sæt, der **oprettede eller slettede** en estate- eller place-række, opfører sig sådan:
+  - *Fortryd af en gammel oprettelse af et gods* sletter hele rækken, også `godssted_id`. Ønsket: godset fandtes ikke.
+  - *Fortryd af en gammel sletning af et gods* genindsætter det med `godssted_id = NULL`. Godset vises så i sognets
+    punkt (F).
+  - *Fortryd, der vil slette et sted, som et gods har som `godssted_id`*, afvises af FK'en, også med force. Ønsket:
+    stedet er i brug.
 
 ### B. Godssteder (PE, valg A)
 
@@ -188,12 +198,13 @@ For hvert af disse godser:
      landsbyen af samme navn. I DAA betyder »død paa Clausholm« herregården. Stikprøven (E) dækker reglen.
    - Ellers **opret** et sted:
      - `navn` = godsets navn uden tilføjelser (»Stamhuset Frisenvold (1731)« → »Frisenvold«);
-     - `type = 'gods'`;
+     - `type = 'gods'` — **undtagen områdemajorater, der får `type = 'region'`** (K3);
      - `parent_id` = godsets `sted_id`, hvis det er et sogn/herred, ellers NULL.
 2. **Godser med samme QID deler sted.**
 3. **Sæt `estate.godssted_id`.**
 4. **Genbrugt sted:**
-   - `type` sættes til `gods`; godshandlingen vinder over P31.
+   - `type` sættes til `gods`; godshandlingen vinder over P31 — **undtagen områdemajorater, der beholder eller får
+     `region`** (K3).
    - `parent_id` udfyldes kun, hvis den er NULL og godsets `sted_id` er et sogn/herred.
    - Har stedet en anden forælder end godsets sogn, røres den ikke. Sognet står stadig på godset.
 5. **Godser uden match** (niveau 4) får også et godssted uden koordinat, så #602 kan placere dem. Det er ufarligt: kortet
@@ -342,10 +353,24 @@ mobil: følger med her (`load.ts` + den delte kerne).
    - Backup af `place` og `estate` i `~/.private/` før kørsel.
 4. **Fortryd-runbook + prøve på stand-in:**
    - nyeste klynge først; hver klynge kan fortrydes alene uden force;
-   - **før en klynge, der har indsat et sted, fortrydes, tjekkes indgående henvisninger** (NY1): `fact.sted_id`,
-     `estate.sted_id`/`godssted_id`, `place.parent_id` og relationer med stedet som subjekt eller objekt;
-   - findes nogen uden for klyngen, afvises klyngen og listes (fortrydelsen ville ellers lykkes og efterlade
+   - **før en klynge, der har indsat et sted, fortrydes, tjekkes indgående henvisninger** (NY1, K2) med én funktion,
+     `private.place_henvisninger(p_place_id)`. Den dækker **alle** veje til et sted:
+     - FK'er: `fact.sted_id`, `estate.sted_id`, `estate.godssted_id`;
+     - `place.parent_id`;
+     - alle polymorfe par (`*_type = 'place'`, `*_id`): `fact` som subjekt, `relation`'s ender, `assertion`'s
+       objekt/mål, `conclusion`'s mål, `note`'s mål, `narrative`, `story`, `haendelse`, `suggestion`;
+     - `text_mention`;
+     - klikbare stedmærker i `story.titel/tekst` og `entity_description.tekst`.
+
+     Historiske `change_event`-rækker tæller ikke.
+   - **Inventaret holdes komplet af en verify-test:** den finder alle kolonnepar `X_type`/`X_id` i `public` via
+     katalogen og går rød, hvis et par ikke er dækket af funktionen eller udtrykkeligt undtaget (samme princip som
+     `c1`-listen). Så kan en ny polymorf kolonne ikke snige sig forbi.
+   - findes nogen henvisning uden for klyngen, afvises klyngen og listes (fortrydelsen ville ellers lykkes og efterlade
      henvisninger uden mål; FK'erne fanger kun en del);
+   - **fortryd køres kun i et vedligeholdsvindue uden aktive redaktører** (POC: én redaktør). Det lukker hullet mellem
+     tjek og sletning operationelt; den fulde låseprotokol hører sammen med #397 R37B-6, før redaktør nummer to får
+     adgang;
    - divergerende klynger springes over og listes; runbooken rapporterer delvis fortrydelse, aldrig fuld, når der er
      sprunget over.
 5. **DDL bliver liggende ved fortryd** (som godser fase 1). Skal kolonner nogensinde fjernes, rulles begge klienter
