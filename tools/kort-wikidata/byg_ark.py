@@ -4,7 +4,9 @@
 
 - Stikprøven (tilfældig med `frø`): 10 sikre steder, 8 sikre godser, 6 omtrentlige, 6 søgefund uden for kernen. Lagene
   udtages som beskrevet i Task 5's rapport (kerne-flaget, ikke sikkerheden). Har et lag færre rækker end kvoten, tages alle,
-  og det står i returværdien (`mangler_lag`); der lånes ikke fra andre lag.
+  og det står i returværdien (`mangler_lag`); der lånes ikke fra andre lag. Af de 10 sikre steder reserveres 3 til rækker,
+  hvis grund begynder med »navneregel:« (spec B.1); færre end 3 står i `navneregel_daekning` (fandtes/reserveret/kvote).
+  Matcheren gemmer ikke, hvilket niveau rækken havde før navnereglen, så »var niveau 3« kan ikke vægtes (grunden viser det ikke).
 - Arket: de 40 mest brugte niveau-3-rækker (efter antal OFFENTLIGE fakta i kontekstfilen) med mindst én kandidat.
 - Inputfilen skal være frosset: `<input>.sha256` (fra match.py) skal findes og passe.
 - Kontekstfilen skal bære gate-mærket fra udtraek.R (person_offentlig + family_offentlig), ellers afvises den.
@@ -27,6 +29,8 @@ HER = Path(__file__).resolve().parent
 REPO = HER.parents[1]
 
 KVOTER = {"sikre_steder": 10, "sikre_godser": 8, "omtrentlige": 6, "uden_for_kernen": 6}
+NAVNEREGEL_KVOTE = 3  # af de 10 sikre steder: rækker udløst af navnereglen (match.py: grund »navneregel: …«)
+NAVNEREGEL_GRUND = "navneregel:"
 ARK_MAKS = 40
 GATE = "person_offentlig+family_offentlig"
 SHA_PLADSHOLDER = "ARKSHA"
@@ -198,9 +202,23 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
     lag = lag_af(rækker)
     stikprøve, mangler, antal = {}, {}, {}
     kort_liste = []
+    navneregel_daekning = {"fandtes": 0, "reserveret": 0, "kvote": NAVNEREGEL_KVOTE}
     for navn, kvote in KVOTER.items():
         pulje = sorted(lag[navn], key=lambda r: (r["art"], r["id"]))
-        valgt = pulje if len(pulje) <= kvote else rng.sample(pulje, kvote)
+        if navn == "sikre_steder":
+            # Slutreview I2 / spec B.1: navnereglen skriver godsets identitet på et sted; stikprøven skal dække den.
+            # NAVNEREGEL_KVOTE af de sikre steder reserveres til rækker, hvis grund begynder med »navneregel:«. Er der
+            # færre, tages de der er, og resten fyldes tilfældigt (samme frø). Rækkerne er en del af laget og følger dets
+            # stopregel.
+            nr = [r for r in pulje if (grunde.get((r["art"], r["id"])) or "").startswith(NAVNEREGEL_GRUND)]
+            res_n = min(NAVNEREGEL_KVOTE, len(nr), kvote)
+            fast = sorted(rng.sample(nr, res_n), key=lambda r: (r["art"], r["id"])) if res_n else []
+            rest = [r for r in pulje if r not in fast]
+            fyld = kvote - len(fast)
+            valgt = fast + (rest if len(rest) <= fyld else rng.sample(rest, fyld))
+            navneregel_daekning = {"fandtes": len(nr), "reserveret": len(fast), "kvote": NAVNEREGEL_KVOTE}
+        else:
+            valgt = pulje if len(pulje) <= kvote else rng.sample(pulje, kvote)
         valgt = sorted(valgt, key=lambda r: (r["art"], r["id"]))
         if len(pulje) < kvote:
             mangler[navn] = {"fandtes": len(pulje), "kvote": kvote}
@@ -230,7 +248,7 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
     side = side.replace(META.format(SHA_PLADSHOLDER), META.format(sha), 1)
     ud.parent.mkdir(parents=True, exist_ok=True)
     ud.write_text(side, encoding="utf-8")
-    return {"sha256": sha, "input_sha256": input_sha, "html": str(ud), "antal": antal, "mangler_lag": mangler,
+    return {"sha256": sha, "input_sha256": input_sha, "html": str(ud), "antal": antal, "mangler_lag": mangler, "navneregel_daekning": navneregel_daekning,
             "stikproeve": stikprøve, "ark": [f"{r['art']}:{r['id']}" for r in ark_rækker],
             "kerne_ukendt": sum(1 for r in lag["omtrentlige"] if _kerne(r) is None),
             "ark_antal": len(ark_rækker), "ark_uden_brug_eller_kandidat": sum(

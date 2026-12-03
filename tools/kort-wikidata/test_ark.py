@@ -164,6 +164,43 @@ def test_faerre_end_kvoten_tager_alle_og_melder_det(tmp_path):
     assert res["antal"]["sikre_godser"] == 8  # intet lånt fra andre lag
 
 
+def _med_navneregel(tmp_path, ids, frø=1):
+    """Bygger med de givne sikre steder markeret som navneregel-rækker (match-grunde.jsonl)."""
+    rækker = bygg_data(antal=(60, 10, 8, 8))
+    inp = skriv_input(tmp_path / "i", rækker)
+    linjer = [{"art": "sted", "id": i, "grund": "navneregel: følger godset (opdigtet)"} for i in ids]
+    linjer.append({"art": "sted", "id": 59, "grund": "sikker: unik kerne-kandidat"})
+    (tmp_path / "i" / "match-grunde.jsonl").write_text(
+        "".join(json.dumps(g, ensure_ascii=False) + "\n" for g in linjer), encoding="utf-8")
+    return byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "o" / "a.html", frø)
+
+
+def test_navneregel_faar_mindst_tre_pladser_blandt_de_sikre_steder(tmp_path):
+    ids = [4, 17, 29, 33, 41, 50]  # 6 af 60 sikre steder: tilfældigt ville stikprøven ofte ramme 0-1
+    for frø in (1, 2, 3, 4, 5):
+        res = _med_navneregel(tmp_path / str(frø), ids, frø)
+        valgte = {int(x.split(":")[1]) for x in res["stikproeve"]["sikre_steder"]}
+        assert len(valgte & set(ids)) >= 3
+        assert res["antal"]["sikre_steder"] == 10 and len(res["stikproeve"]["sikre_steder"]) == 10
+        assert res["navneregel_daekning"] == {"fandtes": 6, "reserveret": 3, "kvote": 3}
+    a = _med_navneregel(tmp_path / "a", ids, 9)
+    b = _med_navneregel(tmp_path / "b", ids, 9)
+    assert a["stikproeve"] == b["stikproeve"] and a["sha256"] == b["sha256"]
+
+
+def test_en_navneregelraekke_tages_med_og_underskuddet_meldes(tmp_path):
+    res = _med_navneregel(tmp_path, [22])
+    assert 22 in {int(x.split(":")[1]) for x in res["stikproeve"]["sikre_steder"]}
+    assert res["antal"]["sikre_steder"] == 10
+    assert res["navneregel_daekning"] == {"fandtes": 1, "reserveret": 1, "kvote": 3}
+
+
+def test_uden_navneregelraekker_fyldes_laget_tilfaeldigt_og_meldes_nul(miljo):
+    res, _ = bygge(miljo)
+    assert res["antal"]["sikre_steder"] == 10
+    assert res["navneregel_daekning"] == {"fandtes": 0, "reserveret": 0, "kvote": 3}
+
+
 def test_arket_er_hoejst_40_og_sorteret_efter_offentlige_fakta(miljo):
     res, html = bygge(miljo)
     data, _, _ = byg_ark.laes_side(html)
