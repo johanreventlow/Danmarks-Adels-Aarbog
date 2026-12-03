@@ -148,12 +148,63 @@ function gendered(a: Koen | undefined, b: Koen | undefined, mm: string, kk: stri
   return neutral;
 }
 
-export type LabelOpts = { koenA?: Koen; koenB?: Koen; half?: boolean };
+// ── Ordkonventionen (projektejeren 3/12, #444; docs/decisions.md 2026-12-03) ──────────────────────
+// Korte slægtskabsord bruges kun, så langt de er almindelige: far … tipoldefar, tiptipoldefar og derefter
+// »3×tipoldefar«, »4×tipoldefar« …; onkel/tante og grandonkel/grandtante; fætter/kusine og halvfætter/halvkusine
+// (næstsøskendebørn). Længere ude beskrives slægtskabet gennem de to søskende, der er børn af den fælles ane
+// (»din far og hans bedstefar var brødre«). »Forskudt« og »N. grads« bruges ikke. »Halv« står kun på søskende
+// (halvbror, halvsøster); på fjernere ord står »gennem halvsøskende«, fordi »halvfætter« betyder næstsøskendebarn.
 
-// Oversæt generations-afstande (d1 = A→LCA, d2 = B→LCA) til dansk etiket. Uden køn/half
-// gengives de oprindelige kønsneutrale strenge uændret.
+const stort = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const ANE_ORD: ReadonlyArray<readonly [string, string, string]> = [
+  ['far', 'mor', 'forælder'],
+  ['bedstefar', 'bedstemor', 'bedsteforælder'],
+  ['oldefar', 'oldemor', 'oldeforælder'],
+  ['tipoldefar', 'tipoldemor', 'tipoldeforælder'],
+  ['tiptipoldefar', 'tiptipoldemor', 'tiptipoldeforælder'],
+];
+
+// Anen n slægtled op (n ≥ 1): far, bedstefar, oldefar, tipoldefar, tiptipoldefar, 3×tipoldefar, 4×tipoldefar …
+export function aneOrd(n: number, k?: Koen): string {
+  const [m, kv, neutral] = ANE_ORD[Math.min(n, 5) - 1];
+  if (n <= 5) return g(k, m, kv, neutral);
+  return `${n - 3}×${g(k, 'tipoldefar', 'tipoldemor', 'tipoldeforælder')}`;
+}
+
+// Efterkommeren n slægtled ned (n ≥ 1): søn/datter/barn, barnebarn, oldebarn, tipoldebarn, tiptipoldebarn, 3×tipoldebarn …
+export function efterkommerOrd(n: number, k?: Koen): string {
+  if (n === 1) return g(k, 'søn', 'datter', 'barn');
+  if (n === 2) return 'barnebarn';
+  if (n === 3) return 'oldebarn';
+  if (n === 4) return 'tipoldebarn';
+  if (n === 5) return 'tiptipoldebarn';
+  return `${n - 3}×tipoldebarn`;
+}
+
+const dinDit = (ord: string) => (ord.endsWith('barn') ? 'dit ' : 'din ') + ord;
+const soeskende = (k: Koen | undefined, half?: boolean) =>
+  half ? g(k, 'halvbror', 'halvsøster', 'halvsøskende') : g(k, 'bror', 'søster', 'søskende');
+const soeskendePar = (a: Koen | undefined, b: Koen | undefined, half?: boolean) =>
+  half ? gendered(a, b, 'halvbrødre', 'halvsøstre', 'halvbror og halvsøster', 'halvsøskende')
+    : gendered(a, b, 'brødre', 'søstre', 'bror og søster', 'søskende');
+const GENNEM_HALV = ' · gennem halvsøskende';
+
+// Om ordet er en beskrivelse (en sætning) frem for et kort slægtskabsord — så »Dobbelt …« ikke sættes foran en sætning.
+export function erBeskrivelse(d1: number, d2: number): boolean {
+  if (d1 === 0 || d2 === 0) return false;
+  const minD = Math.min(d1, d2);
+  const rem = Math.abs(d1 - d2);
+  return minD === 1 ? rem >= 3 : rem > 0 || minD > 3;
+}
+
+// koenAneA/koenAneB: kønnet på de to børn af den fælles ane, på A's og B's side (bruges i beskrivelserne).
+export type LabelOpts = { koenA?: Koen; koenB?: Koen; half?: boolean; koenAneA?: Koen; koenAneB?: Koen };
+
+// Oversæt generations-afstande (d1 = A→LCA, d2 = B→LCA) til dansk etiket for parret. I beskrivelserne er A
+// »den første« og B »den anden«, som i »Er vi i familie?«.
 export function relationshipLabel(d1: number, d2: number, opts: LabelOpts = {}): string {
-  const { koenA, koenB, half } = opts;
+  const { koenA, koenB, half, koenAneA, koenAneB } = opts;
   if (d1 === 0 && d2 === 0) return 'Samme person';
 
   // Direkte linje — den ene er anen.
@@ -161,87 +212,83 @@ export function relationshipLabel(d1: number, d2: number, opts: LabelOpts = {}):
     const n = d1 + d2;
     const ancK = d1 === 0 ? koenA : koenB;
     const descK = d1 === 0 ? koenB : koenA;
-    if (n === 1) return `${g(ancK, 'Far', 'Mor', 'Forælder')} & ${g(descK, 'søn', 'datter', 'barn')}`;
-    if (n === 2) return `${g(ancK, 'Bedstefar', 'Bedstemor', 'Bedsteforælder')} & barnebarn`;
-    if (n === 3) return `${g(ancK, 'Oldefar', 'Oldemor', 'Oldeforælder')} & oldebarn`;
-    if (n === 4) return `${g(ancK, 'Tipoldefar', 'Tipoldemor', 'Tipoldeforælder')} & tipoldebarn`;
-    return 'Tip-tipoldeforælder & efterkommer';
+    return `${stort(aneOrd(n, ancK))} & ${efterkommerOrd(n, n === 1 ? descK : undefined)}`;
   }
 
   const minD = Math.min(d1, d2);
   const rem = Math.abs(d1 - d2);
-  const deg = minD - 1;
 
-  if (deg === 0) {
+  if (minD === 1) {
     // Søskende-plan.
     if (rem === 0) {
       if (!half) return gendered(koenA, koenB, 'Brødre', 'Søstre', 'Bror & søster', 'Søskende');
       return gendered(koenA, koenB, 'Halvbrødre', 'Halvsøstre', 'Halvbror & halvsøster', 'Halvsøskende');
     }
     // Onkel/tante-plan: den ældre har mindst afstand til LCA.
-    const elderK = d1 < d2 ? koenA : koenB;
-    const youngerK = d1 < d2 ? koenB : koenA;
+    const aAeldst = d1 < d2;
+    const elderK = aAeldst ? koenA : koenB;
+    const youngerK = aAeldst ? koenB : koenA;
+    if (rem >= 3) {
+      // Den ældre er søskende til den yngres ane rem led op (barn af den fælles ane på den yngres side).
+      const aneK = aAeldst ? koenAneB : koenAneA;
+      return `${stort(soeskende(elderK, half))} til den ${aAeldst ? 'andens' : 'førstes'} ${aneOrd(rem, aneK)}`;
+    }
     const s =
       rem === 1
         ? `${g(elderK, 'Onkel', 'Tante', 'Onkel/tante')} & ${g(youngerK, 'nevø', 'niece', 'niece/nevø')}`
         : `${g(elderK, 'Grandonkel', 'Grandtante', 'Grandonkel/-tante')} & ${g(youngerK, 'grandnevø', 'grandniece', 'grandniece/-nevø')}`;
-    return half ? s + ' (halv)' : s;
+    return half ? s + GENNEM_HALV : s;
   }
 
   // Fætter/kusine-plan.
-  const cousin = gendered(koenA, koenB, 'fætre', 'kusiner', 'fætter & kusine', 'fætter/kusine');
-  let s = `${deg}. grads ${cousin}`;
-  if (rem > 0) s += ' · ' + rem + ' gang' + (rem > 1 ? 'e' : '') + ' forskudt';
-  return half ? s + ' (halv)' : s;
+  if (rem === 0 && minD <= 3) {
+    const s = minD === 2
+      ? gendered(koenA, koenB, 'Fætre', 'Kusiner', 'Fætter & kusine', 'Fætter/kusine')
+      : gendered(koenA, koenB, 'Halvfætre', 'Halvkusiner', 'Halvfætter & halvkusine', 'Halvfætter/-kusine');
+    return half ? s + GENNEM_HALV : s;
+  }
+  return `Den førstes ${aneOrd(d1 - 1, koenAneA)} og den andens ${aneOrd(d2 - 1, koenAneB)} var ${soeskendePar(koenAneA, koenAneB, half)}`;
 }
 
-export type TilMigOpts = { koen?: Koen; half?: boolean };
+// koenMinAne/koenFokusAne: kønnet på de to børn af den fælles ane, på min og fokuspersonens side.
+export type TilMigOpts = { koen?: Koen; half?: boolean; koenMinAne?: Koen; koenFokusAne?: Koen };
 
 // Ordet for fokuspersonen set fra »mig« (webredesign fase 8): d1 = mig→fælles ane, d2 = fokus→fælles
-// ane, dvs. computeRelationship(model, mig, fokus). `koen` er fokuspersonens. Samme rækker som
-// relationshipLabel, så personsiden og »Er vi i familie?« aldrig er uenige; fra 5 led står der et tal.
-// (0,0) giver '' — kalderen viser »Det er dig«.
+// ane, dvs. computeRelationship(model, mig, fokus). `koen` er fokuspersonens. Samme konvention som
+// relationshipLabel, så personsiden og »Er vi i familie?« aldrig er uenige. (0,0) giver '' — kalderen viser »Det er dig«.
 export function slaegtskabTilMig(d1: number, d2: number, opts: TilMigOpts = {}): string {
-  const { koen, half } = opts;
+  const { koen, half, koenMinAne, koenFokusAne } = opts;
   if (d1 === 0 && d2 === 0) return '';
 
   // Direkte linje: d2 === 0 ⇒ fokus er min ane; d1 === 0 ⇒ fokus er min efterkommer.
-  if (d2 === 0) {
-    if (d1 === 1) return 'din ' + g(koen, 'far', 'mor', 'forælder');
-    if (d1 === 2) return 'din ' + g(koen, 'bedstefar', 'bedstemor', 'bedsteforælder');
-    if (d1 === 3) return 'din ' + g(koen, 'oldefar', 'oldemor', 'oldeforælder');
-    if (d1 === 4) return 'din ' + g(koen, 'tipoldefar', 'tipoldemor', 'tipoldeforælder');
-    return `din ane, ${d1} slægtled tilbage`;
-  }
-  if (d1 === 0) {
-    if (d2 === 1) return koen ? 'din ' + g(koen, 'søn', 'datter', '') : 'dit barn';
-    if (d2 === 2) return 'dit barnebarn';
-    if (d2 === 3) return 'dit oldebarn';
-    if (d2 === 4) return 'dit tipoldebarn';
-    return `din efterkommer, ${d2} slægtled frem`;
-  }
+  if (d2 === 0) return 'din ' + aneOrd(d1, koen);
+  if (d1 === 0) return dinDit(efterkommerOrd(d2, koen));
 
   const minD = Math.min(d1, d2);
   const rem = Math.abs(d1 - d2);
-  const deg = minD - 1;
 
-  if (deg === 0) {
-    if (rem === 0) {
-      if (!koen) return half ? 'din halvsøskende' : 'din søskende';
-      return 'din ' + (half ? g(koen, 'halvbror', 'halvsøster', '') : g(koen, 'bror', 'søster', ''));
-    }
+  if (minD === 1) {
+    if (rem === 0) return 'din ' + soeskende(koen, half);
     // Fokus er den ældre, når fokus har mindst afstand til den fælles ane.
     const fokusAeldst = d2 < d1;
+    if (rem >= 3) {
+      return fokusAeldst
+        ? `${soeskende(koen, half)} til din ${aneOrd(rem, koenMinAne)}`
+        : `${efterkommerOrd(rem, koen)} af din ${soeskende(koenFokusAne, half)}`;
+    }
     const ord =
       rem === 1
         ? fokusAeldst ? g(koen, 'onkel', 'tante', 'onkel/tante') : g(koen, 'nevø', 'niece', 'niece/nevø')
         : fokusAeldst ? g(koen, 'grandonkel', 'grandtante', 'grandonkel/-tante') : g(koen, 'grandnevø', 'grandniece', 'grandniece/-nevø');
-    return 'din ' + ord + (half ? ' (halv)' : '');
+    return 'din ' + ord + (half ? GENNEM_HALV : '');
   }
 
-  let s = `din ${deg}. grads ${g(koen, 'fætter', 'kusine', 'fætter/kusine')}`;
-  if (rem > 0) s += ' · ' + rem + ' gang' + (rem > 1 ? 'e' : '') + ' forskudt';
-  return half ? s + ' (halv)' : s;
+  if (rem === 0 && minD <= 3) {
+    const ord = minD === 2 ? g(koen, 'fætter', 'kusine', 'fætter/kusine') : g(koen, 'halvfætter', 'halvkusine', 'halvfætter/-kusine');
+    return 'din ' + ord + (half ? GENNEM_HALV : '');
+  }
+  const pron = g(koen, 'hans', 'hendes', 'vedkommendes');
+  return `din ${aneOrd(d1 - 1, koenMinAne)} og ${pron} ${aneOrd(d2 - 1, koenFokusAne)} var ${soeskendePar(koenMinAne, koenFokusAne, half)}`;
 }
 
 // ── Offentlig API ────────────────────────────────────────────────────────────
@@ -308,6 +355,13 @@ function buildSteps(model: Model, ra: Reach, rb: Reach, aId: string, bId: string
   });
 }
 
+// Kønnet på de to børn af den fælles ane — trinet før og efter den på stien — til beskrivelserne
+// (»din oldefar og hendes tipoldemor var søskende«). Mangler et af dem, er A eller B selv anen.
+export function aneKoen(steps: readonly RelationStep[]): { koenAneA?: Koen; koenAneB?: Koen } {
+  const i = steps.findIndex((s) => s.isLca);
+  return { koenAneA: i > 0 ? steps[i - 1].koen : undefined, koenAneB: i >= 0 && i < steps.length - 1 ? steps[i + 1].koen : undefined };
+}
+
 // Svageste staterede konfidens på en sti (null hvis alle led er uangivet).
 function weakestOnPath(steps: RelationStep[]): Konfidens {
   let weakest: Konfidens = null;
@@ -363,16 +417,22 @@ export function multiplicitetForled(n: number): string {
 function mergeSameDistanceLines(lines: RelationLine[]): RelationLine[] {
   const groups = new Map<string, RelationLine[]>();
   for (const l of lines) {
-    const g = groups.get(l.label);
+    // Korte ord grupperes på etiketten som før. En beskrivelse nævner anernes køn og retning (»din far og hans
+    // bedstefar«), så dér er nøglen afstanden — samme gruppering som de gamle »N. grads … forskudt«-etiketter (#444).
+    const key = erBeskrivelse(l.d1, l.d2)
+      ? `beskrivelse|${Math.min(l.d1, l.d2)}|${Math.abs(l.d1 - l.d2)}|${l.half}`
+      : l.label;
+    const g = groups.get(key);
     if (g) g.push(l);
-    else groups.set(l.label, [l]);
+    else groups.set(key, [l]);
   }
   return Array.from(groups.values()).map((group) => {
     if (group.length === 1) return group[0];
     const rep = group[0]; // nærmeste medlem driver etiket-base, sti og konfidens-felter
-    // Forled foran basen; basens første bogstav gøres lille ("Dobbelt onkel & niece",
-    // "Dobbelt 1. grads fætter/kusine" — cifferet påvirkes ikke).
-    const label = `${multiplicitetForled(group.length)} ${rep.label.charAt(0).toLowerCase()}${rep.label.slice(1)}`;
+    // Forled foran basen; basens første bogstav gøres lille ("Dobbelt onkel & niece", "Dobbelt fætter/kusine").
+    // En beskrivelse er en sætning, så dér står »Dobbelt slægtskab: …« foran.
+    const forled = multiplicitetForled(group.length) + (erBeskrivelse(rep.d1, rep.d2) ? ' slægtskab:' : '');
+    const label = `${forled} ${rep.label.charAt(0).toLowerCase()}${rep.label.slice(1)}`;
     // Konfidens-felterne arves fra repræsentanten (den viste sti), så usikker og
     // weakestKonfidens forbliver konsistente med det der vises i tidslinjen. Korroborationen
     // (uafhaengige ≥ 2) udtrykker separat at slægtskabet er bekræftet ad uafhængige veje.
@@ -428,8 +488,9 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     const d1 = ra.dist[rep];
     const d2 = rb.dist[rep];
     const half = !couple && isHalfThrough(model, ra, rb, rep);
-    const label = relationshipLabel(d1, d2, { koenA: a.koen, koenB: b.koen, half });
     const steps = buildSteps(model, ra, rb, a.id, b.id, rep);
+    const { koenAneA, koenAneB } = aneKoen(steps);
+    const label = relationshipLabel(d1, d2, { koenA: a.koen, koenB: b.koen, half, koenAneA, koenAneB });
     const lcaName = model.byId[rep]?.name ?? '';
     const coupleNames = couple ? `${lcaName} & ${model.byId[rep === c ? partner! : c]?.name ?? ''}` : undefined;
     const weakestKonfidens = weakestOnPath(steps);

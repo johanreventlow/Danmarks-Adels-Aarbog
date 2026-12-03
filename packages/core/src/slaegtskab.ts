@@ -5,7 +5,7 @@
 // web re-eksporterer fra den gamle sti.
 import { compareDanish } from './collation';
 import { foldToken } from './navnevarianter';
-import { computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
+import { aneKoen, computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
 import type { Koen, Konfidens, Model } from './types';
 
@@ -123,8 +123,10 @@ export type SlaegtskabsKontekst =
 function forbindelse(lines: RelationLine[], koen: Koen | undefined): Forbindelse {
   const l = lines[0];
   const sikkerhed: Sikkerhed = l.weakestKonfidens === 'omstridt' ? 'omstridt' : l.usikker ? 'sandsynligvis' : 'sikker';
+  // computeRelationship(model, mig, fokus): A-siden er min, B-siden fokuspersonens.
+  const { koenAneA, koenAneB } = aneKoen(l.steps);
   return {
-    ord: slaegtskabTilMig(l.d1, l.d2, { koen, half: l.half }),
+    ord: slaegtskabTilMig(l.d1, l.d2, { koen, half: l.half, koenMinAne: koenAneA, koenFokusAne: koenAneB }),
     sikkerhed,
     // Samme regel som »Er vi i familie?«: en usikker vej bekræftes af en anden, sikker vej.
     bekraeftetAndenVej: l.usikker && lines.some((x) => x.uafhaengige > 0),
