@@ -18,14 +18,12 @@ DECLARE v_udaekket text; v_fk_udaekket text;
 BEGIN
   SELECT string_agg(p.tabel || '(' || p.type_kol || ',' || p.id_kol || ')', ', ' ORDER BY p.tabel, p.type_kol)
     INTO v_udaekket
-    FROM (SELECT t.table_name::text AS tabel, t.column_name::text AS type_kol, i.column_name::text AS id_kol
-            FROM information_schema.columns t
-            JOIN information_schema.tables tb
-              ON tb.table_schema = t.table_schema AND tb.table_name = t.table_name AND tb.table_type = 'BASE TABLE'
-            JOIN information_schema.columns i
-              ON i.table_schema = t.table_schema AND i.table_name = t.table_name
-             AND i.column_name = substr(t.column_name, 1, length(t.column_name) - 5) || '_id'
-           WHERE t.table_schema = 'public' AND t.column_name ~ '_type$') p
+    FROM (SELECT c.relname::text AS tabel, t.attname::text AS type_kol, i.attname::text AS id_kol
+            FROM pg_class c
+            JOIN pg_attribute t ON t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped AND t.attname ~ '_type$'
+            JOIN pg_attribute i ON i.attrelid = c.oid AND i.attnum > 0 AND NOT i.attisdropped
+             AND i.attname = substr(t.attname, 1, length(t.attname) - 5) || '_id'
+           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')) p
    WHERE NOT EXISTS (SELECT 1 FROM private.place_henvisning_par() d
                       WHERE d.tabel = p.tabel AND d.type_kol = p.type_kol AND d.id_kol = p.id_kol)
      -- Lukket undtagelsesliste (hver med begrundelse). Ændres kun ved en beslutning.
@@ -46,7 +44,8 @@ BEGIN
     FROM pg_constraint c
     JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
    WHERE c.contype = 'f' AND c.confrelid = 'public.place'::regclass
-     AND (c.conrelid::regclass::text, a.attname::text) NOT IN (('estate','sted_id'), ('estate','godssted_id'), ('fact','sted_id'));
+     AND NOT ((c.conrelid = 'public.estate'::regclass AND a.attname IN ('sted_id', 'godssted_id'))
+           OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id'));
   IF v_fk_udaekket IS NOT NULL THEN
     RAISE EXCEPTION 'FEJL: kort-spor2 henvisningspar udækket: fremmednøgle til place: %', v_fk_udaekket;
   END IF;
@@ -88,10 +87,68 @@ END
 $t0$;
 
 -- ---------- 1. Én henvisning af hver art ----------
+-- Fylder ét sted med én række af hver art. p_typ er den typetekst, de polymorfe rækker gemmes med ('place' eller en
+-- variant med store bogstaver: red_suggest og red_upsert_fakta gemmer typen rå). p_dir_tm: text_mention-rækken
+-- skrives direkte (med p_typ som maal_type) i stedet for via en narrative med et mærke.
+CREATE FUNCTION pg_temp.k2_hv_fyld(p_pl bigint, p_typ text, p_dir_tm boolean) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_ekstra bigint; v_n bigint;
+BEGIN
+  -- place.parent_id
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('t-k2-hv-barn', 'bydel', p_pl);
+  -- estate.sted_id og estate.godssted_id (to forskellige godser, så hver kilde får præcis én række)
+  INSERT INTO public.estate(navn, sted_id) VALUES ('t-k2-hv-gods-sted', p_pl);
+  INSERT INTO public.estate(navn, godssted_id) VALUES ('t-k2-hv-gods-godssted', p_pl);
+  -- Et gods som anden ende af de polymorfe rækker (kun place-enden tælles).
+  INSERT INTO public.estate(navn) VALUES ('t-k2-hv-gods-ekstra') RETURNING id INTO v_ekstra;
+
+  -- fact.sted_id (faktum om gods) og fact(subjekt_type, subjekt_id)
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('estate', v_ekstra, 't-k2-hv-sted', p_pl);
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) VALUES (p_typ, p_pl, 't-k2-hv-subjekt');
+  -- relation subjekt og objekt
+  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES (p_typ, p_pl, 'estate', v_ekstra, 't-k2-hv-rolle');
+  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES ('estate', v_ekstra, p_typ, p_pl, 't-k2-hv-rolle');
+  -- assertion: objekt og mål; conclusion: mål (ingen hård FK på polymorfe mål)
+  INSERT INTO public.assertion(target_type, target_id, objekt_type, objekt_id) VALUES ('estate', v_ekstra, p_typ, p_pl);
+  INSERT INTO public.assertion(target_type, target_id) VALUES (p_typ, p_pl);
+  INSERT INTO public.conclusion(target_type, target_id) VALUES (p_typ, p_pl);
+  -- note med mål; narrative med subjekt
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES (p_typ, p_pl, 'ingen mærker her');
+  INSERT INTO public.narrative(subjekt_type, subjekt_id, tekst) VALUES (p_typ, p_pl, 'ingen mærker her');
+  -- text_mention: via en narrative med et mærke (giver rækken via trigger) eller direkte
+  IF p_dir_tm THEN
+    INSERT INTO public.text_mention(kilde_type, kilde_id, maal_type, maal_id) VALUES ('note', -p_pl, p_typ, p_pl);
+  ELSE
+    INSERT INTO public.narrative(subjekt_type, subjekt_id, tekst)
+      VALUES ('estate', v_ekstra, format('Ved [[place:%s|Teststed]] lå et gods.', p_pl));
+  END IF;
+  -- haendelse (kræver narrative_id og noegle) og suggestion
+  INSERT INTO public.haendelse(subjekt_type, subjekt_id, narrative_id, noegle, klausul)
+    VALUES (p_typ, p_pl, (SELECT n.id FROM public.narrative n WHERE n.subjekt_type = p_typ AND n.subjekt_id = p_pl), 't-k2-hv', 'testklausul');
+  INSERT INTO public.suggestion(subjekt_type, subjekt_id) VALUES (p_typ, p_pl);
+  -- story: subjekt, samt klikbart mærke i titel og i tekst (hvert på sin story, begge med estate som subjekt)
+  INSERT INTO public.story(subjekt_type, subjekt_id, tekst) VALUES (p_typ, p_pl, 'ingen mærker her');
+  INSERT INTO public.story(subjekt_type, subjekt_id, titel, tekst)
+    VALUES ('estate', v_ekstra, format('Om [[place:%s|Teststed]]', p_pl), 'ingen mærker her');
+  INSERT INTO public.story(subjekt_type, subjekt_id, tekst)
+    VALUES ('estate', v_ekstra, format('Her står [[place:%s|Teststed]] i teksten.', p_pl));
+  -- entity_description: subjektet kan ikke være et sted (undtagelseslisten hviler på det); mærket i teksten kan
+  BEGIN
+    INSERT INTO public.entity_description(subjekt_type, subjekt_id, kind, tekst) VALUES ('place', p_pl, 'overview', 'ingen mærker her');
+    RAISE EXCEPTION 'FEJL: entity_description accepterede subjekt_type place';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'ENTITY_DESCRIPTION_SUBJECT_INVALID' THEN RAISE; END IF;
+  END;
+  INSERT INTO public.entity_description(subjekt_type, subjekt_id, kind, tekst)
+    VALUES ('estate', v_ekstra, 'history', format('Ved [[place:%s|Teststed]].', p_pl));
+END
+$f$;
+
 DO $t1$
 DECLARE
-  v_pl bigint; v_rent bigint; v_barn bigint; v_est bigint; v_est2 bigint; v_ekstra bigint;
-  v_forventet text;
+  v_pl bigint; v_stor bigint; v_rent bigint; v_barn bigint; v_ekstra bigint;
+  v_forventet text; v_par record; v_kilde text;
 BEGIN
   -- story.skabt_af defaulter til auth.uid(); giv det en (opdigtet) bruger.
   PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
@@ -102,56 +159,10 @@ BEGIN
   END IF;
 
   INSERT INTO public.place(navn, type) VALUES ('t-k2-hv-sted', 'by') RETURNING id INTO v_pl;
-  -- place.parent_id
-  INSERT INTO public.place(navn, type, parent_id) VALUES ('t-k2-hv-barn', 'bydel', v_pl) RETURNING id INTO v_barn;
-  -- estate.sted_id og estate.godssted_id (to forskellige godser, så hver kilde får præcis én række)
-  INSERT INTO public.estate(navn, sted_id) VALUES ('t-k2-hv-gods-sted', v_pl) RETURNING id INTO v_est;
-  INSERT INTO public.estate(navn, godssted_id) VALUES ('t-k2-hv-gods-godssted', v_pl) RETURNING id INTO v_est2;
-  -- Et gods som ikke-sted-ende af polymorfe rækker (kun place-enden tælles).
-  INSERT INTO public.estate(navn) VALUES ('t-k2-hv-gods-ekstra') RETURNING id INTO v_ekstra;
-
-  -- fact.sted_id (faktum om gods) og fact(subjekt_type, subjekt_id)
-  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('estate', v_ekstra, 't-k2-hv-sted', v_pl);
-  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) VALUES ('place', v_pl, 't-k2-hv-subjekt');
-  -- relation subjekt og objekt
-  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
-    VALUES ('place', v_pl, 'estate', v_ekstra, 't-k2-hv-rolle');
-  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
-    VALUES ('estate', v_ekstra, 'place', v_pl, 't-k2-hv-rolle');
-  -- assertion: objekt og mål; conclusion: mål (ingen hård FK på polymorfe mål)
-  INSERT INTO public.assertion(target_type, target_id, objekt_type, objekt_id) VALUES ('estate', v_ekstra, 'place', v_pl);
-  INSERT INTO public.assertion(target_type, target_id) VALUES ('place', v_pl);
-  INSERT INTO public.conclusion(target_type, target_id) VALUES ('place', v_pl);
-  -- note med mål; narrative med subjekt; og en narrative, der nævner stedet med et mærke (giver text_mention via trigger)
-  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('place', v_pl, 'ingen mærker her');
-  INSERT INTO public.narrative(subjekt_type, subjekt_id, tekst) VALUES ('place', v_pl, 'ingen mærker her');
-  INSERT INTO public.narrative(subjekt_type, subjekt_id, tekst)
-    VALUES ('estate', v_ekstra, format('Ved [[place:%s|Teststed]] lå et gods.', v_pl));
-  -- haendelse (kræver narrative_id og noegle) og suggestion
-  INSERT INTO public.haendelse(subjekt_type, subjekt_id, narrative_id, noegle, klausul)
-    VALUES ('place', v_pl, (SELECT n.id FROM public.narrative n WHERE n.subjekt_type = 'place' AND n.subjekt_id = v_pl), 't-k2-hv', 'testklausul');
-  INSERT INTO public.suggestion(subjekt_type, subjekt_id) VALUES ('place', v_pl);
-  -- story: subjekt, samt klikbart mærke i titel og i tekst (hvert på sin story, begge med estate som subjekt)
-  INSERT INTO public.story(subjekt_type, subjekt_id, tekst) VALUES ('place', v_pl, 'ingen mærker her');
-  INSERT INTO public.story(subjekt_type, subjekt_id, titel, tekst)
-    VALUES ('estate', v_ekstra, format('Om [[place:%s|Teststed]]', v_pl), 'ingen mærker her');
-  INSERT INTO public.story(subjekt_type, subjekt_id, tekst)
-    VALUES ('estate', v_ekstra, format('Her står [[place:%s|Teststed]] i teksten.', v_pl));
-  -- entity_description: subjektet kan ikke være et sted (undtagelseslisten hviler på det); mærket i teksten kan
-  BEGIN
-    INSERT INTO public.entity_description(subjekt_type, subjekt_id, kind, tekst) VALUES ('place', v_pl, 'overview', 'ingen mærker her');
-    RAISE EXCEPTION 'FEJL: entity_description accepterede subjekt_type place';
-  EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM <> 'ENTITY_DESCRIPTION_SUBJECT_INVALID' THEN RAISE; END IF;
-  END;
-  INSERT INTO public.entity_description(subjekt_type, subjekt_id, kind, tekst)
-    VALUES ('estate', v_ekstra, 'history', format('Ved [[place:%s|Teststed]].', v_pl));
-
-  -- Et mærke, der IKKE er klikbart (uafsluttet hoved), og et mærke for et andet sted tælles ikke.
-  INSERT INTO public.story(subjekt_type, subjekt_id, tekst)
-    VALUES ('estate', v_ekstra, format('[[place:%s|aldrig lukket', v_pl));
-  INSERT INTO public.story(subjekt_type, subjekt_id, tekst)
-    VALUES ('estate', v_ekstra, format('Her står [[place:%s|Et andet sted]].', v_rent));
+  INSERT INTO public.place(navn, type) VALUES ('t-k2-hv-sted-stor', 'by') RETURNING id INTO v_stor;
+  PERFORM pg_temp.k2_hv_fyld(v_pl, 'place', false);
+  PERFORM pg_temp.k2_hv_fyld(v_stor, 'Place', true);
+  SELECT id INTO v_ekstra FROM public.estate WHERE navn = 't-k2-hv-gods-ekstra' ORDER BY id LIMIT 1;
 
   v_forventet := 'entity_description.tekst-maerke=1 estate.godssted_id=1 estate.sted_id=1 '
     || 'fact.sted_id=1 fact.subjekt=1 haendelse.subjekt=1 narrative.subjekt=1 note.target=1 place.parent_id=1 '
@@ -162,11 +173,35 @@ BEGIN
   IF pg_temp.k2_hv_set(v_pl) IS DISTINCT FROM v_forventet THEN
     RAISE EXCEPTION E'FEJL: henvisninger til sted %\n  fik:     %\n  ventede: %', v_pl, pg_temp.k2_hv_set(v_pl), v_forventet;
   END IF;
-  -- Det urørte sted er stadig urørt (mærket for det andet sted ramte kun det).
+  -- Samme række af hver art med typen 'Place': tælles på samme måde (store/små bogstaver er ligegyldige).
+  IF pg_temp.k2_hv_set(v_stor) IS DISTINCT FROM v_forventet THEN
+    RAISE EXCEPTION E'FEJL: henvisninger med typen Place til sted %\n  fik:     %\n  ventede: %', v_stor, pg_temp.k2_hv_set(v_stor), v_forventet;
+  END IF;
+  -- Kobling til parlisten: hvert par i place_henvisning_par() skal give sin egen kilde med antal >= 1 (et par, der står på
+  -- listen men ikke tælles, gør testen rød). Kildenavnet er tabel.<makker uden _type>.
+  FOR v_par IN SELECT * FROM private.place_henvisning_par() LOOP
+    v_kilde := v_par.tabel || '.' || regexp_replace(v_par.type_kol, '_type$', '');
+    IF NOT EXISTS (SELECT 1 FROM private.place_henvisninger(v_pl) h WHERE h.kilde = v_kilde AND h.antal >= 1)
+       OR NOT EXISTS (SELECT 1 FROM private.place_henvisninger(v_stor) h WHERE h.kilde = v_kilde AND h.antal >= 1) THEN
+      RAISE EXCEPTION 'FEJL: parret %(%,%) står i place_henvisning_par() men tælles ikke som kilde %',
+        v_par.tabel, v_par.type_kol, v_par.id_kol, v_kilde;
+    END IF;
+  END LOOP;
+
+  -- Et mærke, der IKKE er klikbart (uafsluttet hoved), og et mærke for et andet sted tælles ikke.
+  INSERT INTO public.story(subjekt_type, subjekt_id, tekst)
+    VALUES ('estate', v_ekstra, format('[[place:%s|aldrig lukket', v_pl));
+  INSERT INTO public.story(subjekt_type, subjekt_id, tekst)
+    VALUES ('estate', v_ekstra, format('Her står [[place:%s|Et andet sted]].', v_rent));
+  IF pg_temp.k2_hv_set(v_pl) IS DISTINCT FROM v_forventet THEN
+    RAISE EXCEPTION 'FEJL: et uafsluttet mærke ændrede optællingen: %', pg_temp.k2_hv_set(v_pl);
+  END IF;
+  -- Det urørte sted fik kun mærket, der pegede på det.
   IF pg_temp.k2_hv_set(v_rent) IS DISTINCT FROM 'story.tekst-maerke=1' THEN
     RAISE EXCEPTION 'FEJL: det andet sted fik %, ventede kun story.tekst-maerke=1', pg_temp.k2_hv_set(v_rent);
   END IF;
   -- Barnet er selv et sted uden henvisninger.
+  SELECT id INTO v_barn FROM public.place WHERE parent_id = v_pl;
   IF (SELECT count(*) FROM private.place_henvisninger(v_barn)) <> 0 THEN
     RAISE EXCEPTION 'FEJL: barnestedet gav henvisninger: %', pg_temp.k2_hv_set(v_barn);
   END IF;

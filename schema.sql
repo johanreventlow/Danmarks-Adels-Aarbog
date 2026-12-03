@@ -27190,14 +27190,16 @@ REVOKE ALL ON FUNCTION private.parse_mentions_klikbare(text) FROM PUBLIC,anon,au
 -- (Kort spor 2, task 3: inventaret nedenfor står her, fordi det læser entity_description og parse_mentions_klikbare,
 -- der først er defineret på dette sted i schema.sql; i db-migrations.sql står det i blokken kort-spor2-koordinater.)
 -- Henvisningsinventaret (spec G.4): alt, der kan pege på en place-række, så en fortrydelse kan nægte at slette et sted i
--- brug. place_henvisning_par() er den lukkede liste over de polymorfe (X_type, X_id)-par, der kan rumme 'place';
--- place_henvisninger(p_place_id) tæller række for række pr. kilde (kun kilder med antal > 0). Kildenavne er stabile, på
--- formen <tabel>.<kolonne>. FK'erne hedder fact.sted_id, estate.sted_id, estate.godssted_id og place.parent_id (ingen hård
--- FK); et polymorft par hedder <tabel>.<makker> uden _type/_id (fact.subjekt, relation.subjekt, relation.objekt,
--- assertion.objekt, assertion.target, conclusion.target, note.target, narrative.subjekt, story.subjekt,
--- haendelse.subjekt, suggestion.subjekt, text_mention.maal); klikbare mærker i fritekst
--- hedder story.titel-maerke, story.tekst-maerke og entity_description.tekst-maerke. Typen sammenlignes
--- kanonisk (= 'place'), som polymorf-vagten og de øvrige skrivere gør; det holder (type, id)-indeksene brugbare.
+-- brug. place_henvisning_par() er den lukkede liste over de polymorfe (X_type, X_id)-par, der kan rumme 'place', og den
+-- ENESTE kilde til, hvilke polymorfe par der tælles: place_henvisninger(p_place_id) bygger sine polymorfe grene ud fra
+-- listen (så et par kan ikke stå på listen uden at blive talt). Resten er skrevet ud: FK'erne, place.parent_id og de
+-- klikbare mærker i fritekst. Kun kilder med antal > 0 returneres. Kildenavne er stabile, på formen <tabel>.<kolonne>:
+-- FK'erne hedder fact.sted_id, estate.sted_id, estate.godssted_id og place.parent_id (ingen hård FK); et polymorft par
+-- hedder <tabel>.<makker> uden _type (fact.subjekt, relation.subjekt, relation.objekt, assertion.objekt,
+-- assertion.target, conclusion.target, note.target, narrative.subjekt, story.subjekt, haendelse.subjekt,
+-- suggestion.subjekt, text_mention.maal); klikbare mærker hedder story.titel-maerke, story.tekst-maerke og
+-- entity_description.tekst-maerke. Typen sammenlignes uden skelnen på store/små bogstaver (lower(x_type) = 'place'):
+-- red_suggest og red_upsert_fakta gemmer typen rå, så 'Place' kan reelt skrives.
 -- Bevidst ikke med (inventarvagten i testen og i verify-enheden har dem på en lukket undtagelsesliste): change_set
 -- (historik), text_mention.kilde (kilde-enden er altid narrative eller note) og entity_description.subjekt (trigger
 -- trg_entity_description_subject afviser 'place'; stedet kan kun nævnes via et klikbart mærke i teksten). Kun læsning;
@@ -27225,38 +27227,35 @@ REVOKE ALL ON FUNCTION private.place_henvisning_par() FROM PUBLIC,anon,authentic
 
 CREATE OR REPLACE FUNCTION private.place_henvisninger(p_place_id bigint)
 RETURNS TABLE(kilde text, antal bigint)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_henvisninger$
-  SELECT k.kilde, k.antal
-    FROM (
-      SELECT 'fact.sted_id'::text AS kilde, count(*) AS antal FROM public.fact WHERE sted_id = p_place_id
-      UNION ALL SELECT 'estate.sted_id', count(*) FROM public.estate WHERE sted_id = p_place_id
-      UNION ALL SELECT 'estate.godssted_id', count(*) FROM public.estate WHERE godssted_id = p_place_id
-      UNION ALL SELECT 'place.parent_id', count(*) FROM public.place WHERE parent_id = p_place_id
-      UNION ALL SELECT 'fact.subjekt', count(*) FROM public.fact WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
-      UNION ALL SELECT 'relation.subjekt', count(*) FROM public.relation WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
-      UNION ALL SELECT 'relation.objekt', count(*) FROM public.relation WHERE objekt_type = 'place' AND objekt_id = p_place_id
-      UNION ALL SELECT 'assertion.objekt', count(*) FROM public.assertion WHERE objekt_type = 'place' AND objekt_id = p_place_id
-      UNION ALL SELECT 'assertion.target', count(*) FROM public.assertion WHERE target_type = 'place' AND target_id = p_place_id
-      UNION ALL SELECT 'conclusion.target', count(*) FROM public.conclusion WHERE target_type = 'place' AND target_id = p_place_id
-      UNION ALL SELECT 'note.target', count(*) FROM public.note WHERE target_type = 'place' AND target_id = p_place_id
-      UNION ALL SELECT 'narrative.subjekt', count(*) FROM public.narrative WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
-      UNION ALL SELECT 'story.subjekt', count(*) FROM public.story WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
-      UNION ALL SELECT 'haendelse.subjekt', count(*) FROM public.haendelse WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
-      UNION ALL SELECT 'suggestion.subjekt', count(*) FROM public.suggestion WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
-      UNION ALL SELECT 'text_mention.maal', count(*) FROM public.text_mention WHERE maal_type = 'place' AND maal_id = p_place_id
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_henvisninger$
+DECLARE v_sql text;
+BEGIN
+  -- Polymorfe grene ud fra parlisten (format %I citerer tabel- og kolonnenavne).
+  SELECT string_agg(format(
+           $q$SELECT %L::text AS kilde, count(*) AS antal FROM public.%I WHERE lower(%I) = 'place' AND %I = $1$q$,
+           p.tabel || '.' || regexp_replace(p.type_kol, '_type$', ''), p.tabel, p.type_kol, p.id_kol),
+         E'\nUNION ALL ' ORDER BY p.tabel, p.type_kol)
+    INTO v_sql
+    FROM private.place_henvisning_par() p;
+  RETURN QUERY EXECUTE
+    $q$SELECT k.kilde, k.antal FROM ($q$ || v_sql || $q$
+      UNION ALL SELECT 'fact.sted_id', count(*) FROM public.fact WHERE sted_id = $1
+      UNION ALL SELECT 'estate.sted_id', count(*) FROM public.estate WHERE sted_id = $1
+      UNION ALL SELECT 'estate.godssted_id', count(*) FROM public.estate WHERE godssted_id = $1
+      UNION ALL SELECT 'place.parent_id', count(*) FROM public.place WHERE parent_id = $1
       -- Klikbare mærker i fritekst (samme parser som læseren): LIKE er kun et grovfilter, parseren afgør.
       UNION ALL SELECT 'story.titel-maerke', count(*) FROM public.story s
-        WHERE s.titel LIKE '%[[place:' || p_place_id || '|%'
-          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.titel) m WHERE m.maal_type = 'place' AND m.maal_id = p_place_id)
+        WHERE s.titel LIKE '%[[place:' || $1 || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.titel) m WHERE m.maal_type = 'place' AND m.maal_id = $1)
       UNION ALL SELECT 'story.tekst-maerke', count(*) FROM public.story s
-        WHERE s.tekst LIKE '%[[place:' || p_place_id || '|%'
-          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = p_place_id)
+        WHERE s.tekst LIKE '%[[place:' || $1 || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = $1)
       UNION ALL SELECT 'entity_description.tekst-maerke', count(*) FROM public.entity_description d
-        WHERE d.tekst LIKE '%[[place:' || p_place_id || '|%'
-          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(d.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = p_place_id)
-    ) k
-   WHERE k.antal > 0
-   ORDER BY k.kilde COLLATE "C"
+        WHERE d.tekst LIKE '%[[place:' || $1 || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(d.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = $1)
+    ) k WHERE k.antal > 0 ORDER BY k.kilde COLLATE "C"$q$
+    USING p_place_id;
+END
 $place_henvisninger$;
 REVOKE ALL ON FUNCTION private.place_henvisninger(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
