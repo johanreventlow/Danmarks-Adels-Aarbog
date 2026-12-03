@@ -4,7 +4,8 @@
 -- Brug: psql -X -v import_id=<uuid> [-v vis=1] -d <base> -f .../indholdshash.sql
 --
 -- Udskrift (tuples, unaligned):
---   én linje pr. (tabel, pk) på importens skriveliste med nettoeffekt NY, ÆNDRET eller SLETTET og en klasse ≠ audit:
+--   én linje pr. (tabel, pk) på importens skriveliste med nettoeffekt NY eller ÆNDRET og en klasse ≠ audit (SLETTET er
+--   et fund, se nedenfor):
 --     <tabel>|<klasse>|<nettoeffekt>|<idfri_sha>
 --   og (L1a Task 3, Ruling 2) én linje pr. NY/ÆNDRET private.reimport_event-række på listen med writerens id-fri payload:
 --     AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>      (se pg_temp.ih_auditpayload)
@@ -65,8 +66,13 @@
 -- Sessionsindstillingerne låses som i private.creation_import_after_sha (timezone UTC, extra_float_digits 1,
 -- IntervalStyle postgres, bytea_output hex), så resultatet ikke afhænger af sessionen.
 --
--- SLETTET: rækken findes ikke længere, så idfri_sha = import_kontrol.kanonisk_sha('{"_slettet":true}'); linjen siger
--- altså kun »én række i <tabel> (klasse) er slettet«, ikke hvilken.
+-- SLETTET (PR 1's fix-bølge, A2): en nøgle uden for audit med nettoeffekt SLETTET er altid et fund
+-- (INDHOLDSHASH_SLETTET_NOEGLE_MANGLER) og ingen TOTAL. Linjen skulle bære den slettede rækkes stabile nøgle, men den kan
+-- ikke dannes: rækken findes ikke længere, listens DELETE-række har intet før-billede (creation_import_write_update_check
+-- tvinger foer NULL for INSERT/DELETE), og snapshot.sql gemmer kun sha'er og kører ikke i prod. Før blev hver SLETTET-række
+-- til kanonisk_sha('{"_slettet":true}'), så to baser kunne slette hver sin række i samme tabel og få samme TOTAL (Codex).
+-- Følge: en import, der sletter en række, der fandtes før den (i L1b fx regen_person_visning's karantænerækker for
+-- fremmede personer), får ingen TOTAL, før listen gemmer et før-billede ved DELETE (DDL; uden for PR 1).
 -- Findes rækken bag en NY/ÆNDRET-nøgle (uden for audit) ikke, er det en fejl, ikke en lovlig tilstand: rækken er
 -- slettet uden om listen (fx af en anden session efter importen), eller listen nævner en række, der aldrig blev skrevet.
 -- Det er netop en afvigelse, som sammenlign.sql skal fange; hashen må ikke tavst blive ens, så værktøjet giver
@@ -93,7 +99,7 @@
 --      identitetsafgørelse (fx {"basis":"human_sheet","note":…} i source_persona_identity[_event].evidence);
 --      narrative_publication_event's before/after_state (rummer fx identity_people: [<person-id>], som en uuid-stripper
 --      ikke kan kende).
---   3. SLETTET-rækkers indhold og audit-rækkernes indhold (ud over reimport_event's payload) indgår ikke.
+--   3. Audit-rækkernes indhold (ud over reimport_event's payload) indgår ikke. SLETTET-rækker: fund (se ovenfor).
 --   4. Undtagelsen for private.extraction_run.run_key/input_sha256: INDSNÆVRET i L1a Task 3. Kun en værdi lig en
 --      reimport-batchs manifest_sha256 (suffiks i run_key) normaliseres; run_key indgår i kørslens nøgle
 --      (koersel_run_key_synlig, koersler_uden_poster_entydige, manifestkoersler_tvetydige).
@@ -111,7 +117,8 @@
 --   kan ikke kendes; ende-til-ende-testen med to baser fanger det for de klasser, den kører.
 -- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund
 -- »<KODE>: <tabel> <pk> (<detalje>)« efterfulgt af »INDHOLDSHASH_FEJL: <n> fund«: INDHOLDSHASH_TABEL_UKENDT,
--- INDHOLDSHASH_RAEKKE_MANGLER og (L1a Task 2; <tabel> <pk> er linjens række, detaljen »kolonne <k>: …« nævner den
+-- INDHOLDSHASH_RAEKKE_MANGLER, (fix-bølgen, A2) INDHOLDSHASH_SLETTET_NOEGLE_MANGLER (tælles som SLETTET= i
+-- opsummeringen, ikke som noeglefund=) og (L1a Task 2; <tabel> <pk> er linjens række, detaljen »kolonne <k>: …« nævner den
 -- refererede tabel og nøgle) INDHOLDSHASH_NOEGLEREGEL_MANGLER (en reference til en tabel uden nøgleregel, art ingen,
 -- eller en ukendt polymorf type), INDHOLDSHASH_NOEGLE_TVETYDIG (en anden række i hele tabellen har samme nøgle; aldrig
 -- et ordinal som udvej), INDHOLDSHASH_NOEGLE_CYKLUS, INDHOLDSHASH_REFERENCE_MANGLER (polymorf reference, id-reference
@@ -403,6 +410,14 @@ SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', n.tabel, n.pk,
        format('nettoeffekt %s, men rækken findes ikke (slettet uden om listen?)', n.netto)
   FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NULL
 UNION ALL
+-- PR 1's fix-bølge (A2, Ruling 12): en SLETTET-nøgle uden for audit er altid et fund. Linjen skulle bære den slettede
+-- rækkes stabile nøgle, men den kan ikke dannes: rækken findes ikke længere, listens DELETE-række har intet før-billede
+-- (creation_import_write_update_check tvinger foer NULL for andet end UPDATE), og snapshot.sql gemmer kun sha'er (og
+-- findes ikke i prod). Før blev hver sletning til {"_slettet":true}, så to baser kunne slette hver sin række med samme TOTAL.
+SELECT 'INDHOLDSHASH_SLETTET_NOEGLE_MANGLER', n.tabel, n.pk,
+       'nettoeffekt SLETTET: den slettede rækkes stabile nøgle kan ikke dannes (intet før-billede på listen eller i basen)'
+  FROM ih_noegle n WHERE n.tabel_ok AND n.klasse<>'audit' AND n.netto='SLETTET'
+UNION ALL
 SELECT n.erstat->>'kode', n.tabel, n.pk, n.erstat->>'detalje'
   FROM ih_noegle n WHERE n.erstat ? 'kode'
 UNION ALL
@@ -416,9 +431,8 @@ SELECT g.kode, g.tabel, g.pk, g.detalje FROM ih_regelfund g;
 CREATE TEMP TABLE ih_linje ON COMMIT DROP AS
 SELECT n.tabel, n.klasse, n.netto, j.idfri, import_kontrol.kanonisk_sha(j.idfri) AS idfri_sha
   FROM ih_noegle n
- CROSS JOIN LATERAL (SELECT CASE WHEN n.netto='SLETTET' THEN '{"_slettet":true}'::jsonb
-                                 ELSE n.erstat->'idfri' END AS idfri) j
- WHERE n.klasse<>'audit' AND n.tabel_ok AND (n.netto='SLETTET' OR (n.raekke IS NOT NULL AND n.erstat ? 'idfri'));
+ CROSS JOIN LATERAL (SELECT n.erstat->'idfri' AS idfri) j
+ WHERE n.klasse<>'audit' AND n.tabel_ok AND n.netto IN ('NY','ÆNDRET') AND n.raekke IS NOT NULL AND n.erstat ? 'idfri';
 ALTER TABLE ih_linje ADD COLUMN linje text;
 UPDATE ih_linje SET linje=tabel||'|'||klasse||'|'||netto||'|'||idfri_sha;
 -- AUDITPAYLOAD-linjerne indgår i TOTAL og i udskriften, men tælles for sig (auditpayload=), ikke i linjer=.
@@ -430,7 +444,7 @@ SELECT (SELECT count(*) FROM ih_linje WHERE netto<>'AUDITPAYLOAD') AS n_linjer,
        (SELECT count(*) FROM ih_linje WHERE netto='AUDITPAYLOAD') AS n_auditpayload,
        (SELECT count(*) FROM ih_linje WHERE netto='NY') AS n_ny,
        (SELECT count(*) FROM ih_linje WHERE netto='ÆNDRET') AS n_aendret,
-       (SELECT count(*) FROM ih_linje WHERE netto='SLETTET') AS n_slettet,
+       (SELECT count(*) FROM ih_fund WHERE kode='INDHOLDSHASH_SLETTET_NOEGLE_MANGLER') AS n_slettet,
        (SELECT count(*) FROM ih_fund WHERE kode='INDHOLDSHASH_RAEKKE_MANGLER') AS n_mangler,
        (SELECT count(*) FROM ih_fund WHERE kode='INDHOLDSHASH_TABEL_UKENDT') AS n_tabel_ukendt,
        (SELECT count(*) FROM ih_noegle WHERE klasse='audit') AS n_audit,
@@ -438,7 +452,8 @@ SELECT (SELECT count(*) FROM ih_linje WHERE netto<>'AUDITPAYLOAD') AS n_linjer,
        (SELECT count(*) FROM ih_undtagelse) AS n_undtagelse,
        (SELECT count(*) FROM import_kontrol.noegleregler()) AS n_regler,
        (SELECT count(*) FROM pg_temp.import_kontrol_noegle) AS n_noegler,
-       (SELECT count(*) FROM ih_fund WHERE kode NOT IN ('INDHOLDSHASH_RAEKKE_MANGLER','INDHOLDSHASH_TABEL_UKENDT')) AS n_noeglefund,
+       (SELECT count(*) FROM ih_fund WHERE kode NOT IN ('INDHOLDSHASH_RAEKKE_MANGLER','INDHOLDSHASH_TABEL_UKENDT',
+                                                        'INDHOLDSHASH_SLETTET_NOEGLE_MANGLER')) AS n_noeglefund,
        (SELECT count(*) FROM ih_fund) AS n_fund,
        (SELECT count(*)>0 FROM ih_fund) AS har_fund,
        (SELECT coalesce(string_agg(f.kode||': '||f.tabel||' '||f.pk::text||' ('||f.detalje||')',E'\n'

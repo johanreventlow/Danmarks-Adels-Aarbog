@@ -51,11 +51,14 @@
 --                  listet. Desuden en EKSISTERENDE rodlinje for fixturens slægt testslaegt-s (ikke listet), så to rødder
 --                  med source_id og kode NULL står i tabellen (som Reventlows rod ved siden af L1a's nye slægter).
 --                  a: II hænger under roden; b: II hænger under I (en anden forælder).
+--   slet_a /       slettet_raekke_fejler (A2): to eksisterende steder (ikke listet); a sletter sted A, b sted B, og
+--   slet_b         sletningen føres på listen som en opdigtet DELETE-række (klasse slettes) i den seneste batch. Stedernes
+--                  id'er gemmes i indstilling (slet_a, slet_b).
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -64,10 +67,10 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin'='to_manifest' AS t_to_manifest, :'trin'='link_p2' AS t_link_p2,
        :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
        :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
-       :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur,
+       :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur, :'trin' IN ('slet_a','slet_b') AS t_slet,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
                    'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
-                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b') AS t_kendt \gset
+                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -368,6 +371,22 @@ BEGIN
   PERFORM pg_temp.tn_liste('lineage_scheme_entry_lineage',
                            jsonb_build_object('entry_id',e,'lineage_id',l,'relation_kind','canonical'))
      FROM (VALUES (v_ei,v_i),(v_eii,v_ii)) v(e,l);
+END $t$;
+\endif
+\if :t_slet
+DO $t$
+DECLARE v_a bigint; v_b bigint; v_x bigint; v_imp uuid; v_batch uuid;
+BEGIN
+  INSERT INTO public.place(navn,type) VALUES ('testslaegt-s gammelt sted A','sogn') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn,type) VALUES ('testslaegt-s gammelt sted B','sogn') RETURNING id INTO v_b;
+  v_x:=CASE current_setting('test_noegler.trin') WHEN 'slet_a' THEN v_a ELSE v_b END;
+  DELETE FROM public.place WHERE id=v_x;
+  SELECT id INTO v_imp FROM private.creation_import WHERE import_key='testslaegt-s-import';
+  SELECT batch_id INTO v_batch FROM private.creation_import_write WHERE import_id=v_imp ORDER BY id DESC LIMIT 1;
+  INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
+  SELECT v_imp,v_batch,'opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id=v_batch),'place',
+         jsonb_build_object('id',v_x),'DELETE','slettes',false;
+  INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('slet_a',v_a::text),('slet_b',v_b::text);
 END $t$;
 \endif
 COMMIT;

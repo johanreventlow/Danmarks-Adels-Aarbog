@@ -16,7 +16,7 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3 (af _ha) og _hst2 (af _hb).
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2 (af _ha) og _hst2 (af _hb).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -123,9 +123,12 @@
 #                                    _hst3 (struktur_b: underlinje under en anden forælder): TOTAL afviger, én lineage-linje.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
-#                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
-#                                    eksisterende række, DELETE på en nøgle, der ikke findes) → én ÆNDRET-linje og én
-#                                    SLETTET-linje med sha af {"_slettet":true}.
+#                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
+#                                    række) → én ÆNDRET-linje (fix-bølgen A2: DELETE-grenen er flyttet til
+#                                    slettet_raekke_fejler).
+#   slettet_raekke_fejler            (PR 1's fix-bølge, A2) _hsl1/_hsl2 (af _ha) sletter hver sit eksisterende sted
+#                                    (-v trin=slet_a/_b): før samme TOTAL ({"_slettet":true}); nu
+#                                    INDHOLDSHASH_SLETTET_NOEGLE_MANGLER, præcis ét fund, ingen TOTAL.
 #   kontrolraekke_aendret            (Codex MELLEM1) klon _kr: importen alene er grøn (importens creation_import-række
 #                                    går forberedt → delvist skrevet); derefter ændrer en anden forbindelse import_key og
 #                                    (på et nyt snapshot) source_id → IMPORT_SAMMENLIGNING_KONTROLTABEL med kolonnen.
@@ -163,10 +166,10 @@ HN="${p}_hn"; HD="${p}_hd"; HV1="${p}_hv1"; HV2="${p}_hv2"; HV3="${p}_hv3"; HK1=
 HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
-HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"
+HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -932,9 +935,10 @@ LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hc.linjer" > "$tmp/kun-hc.linjer"
 [ "$(wc -l < "$tmp/kun-ha.linjer" | tr -d ' ')" = 1 ] && [ "$(wc -l < "$tmp/kun-hc.linjer" | tr -d ' ')" = 1 ] \
   && grep -q '^person|slettes|NY|' "$tmp/kun-ha.linjer" && grep -q '^person|slettes|NY|' "$tmp/kun-hc.linjer" \
   || { cat "$tmp/kun-ha.linjer" "$tmp/kun-hc.linjer" >&2; fail "aendring_opdages: forventede præcis én afvigende person-linje"; }
-# Del 2: grenene ÆNDRET og SLETTET (den syntetiske import giver kun NY). To opdigtede listerækker indsat som ejer i
-# importens seneste batch (som opdigt i midlertidig_kun_paa_listen): en UPDATE på fixturens linkperson (rækken findes →
-# ÆNDRET) og en DELETE på en nøgle, der ikke findes (→ SLETTET med {"_slettet":true}). Linjeantallet udledes af _hc's.
+# Del 2: grenen ÆNDRET (den syntetiske import giver kun NY). En opdigtet listerække indsat som ejer i importens seneste
+# batch (som opdigt i midlertidig_kun_paa_listen): en UPDATE på fixturens linkperson (rækken findes → ÆNDRET). Grenen
+# SLETTET prøves i slettet_raekke_fejler (PR 1's fix-bølge, A2: før gav en DELETE på en nøgle, der ikke fandtes, en linje
+# med {"_slettet":true}; nu er enhver SLETTET-nøgle et fund). Linjeantallet udledes af _hc's.
 n_c=$(wc -l < "$tmp/hc.linjer" | tr -d ' '); n_c_ny=$(grep -c '|NY|' "$tmp/hc.linjer")
 IMPC=$(imp "$HC"); hc_batch=$(a "$HC" "SELECT batch_id FROM private.creation_import_write WHERE import_id='$IMPC' ORDER BY id DESC LIMIT 1")
 link=$(indst "$HC" l0s.link)
@@ -942,15 +946,32 @@ opdigt_hc() { a "$HC" "INSERT INTO private.creation_import_write(import_id,batch
   SELECT '$IMPC','$hc_batch','opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id='$hc_batch'),
          '$1','$2'::jsonb,'$3','$4','$3'='INSERT',CASE WHEN '$3'='UPDATE' THEN ARRAY['koen'] END" >/dev/null; }
 opdigt_hc person "{\"id\":$link}" UPDATE projektion
-opdigt_hc person '{"id":-990077}' DELETE slettes
 idhash "$HC" "$tmp/hc2.log" >/dev/null
-# Uafhængigt af værktøjet: sha256 af den kanoniske tekst {"_slettet":true} (én nøgle; = import_kontrol.kanonisk_sha).
-sha_slettet=$(a "$HC" "SELECT encode(sha256(convert_to('{\"_slettet\":true}','UTF8')),'hex')")
 [ "$(grep -c '|ÆNDRET|' "$tmp/hc2.log")" = 1 ] && grep -q '^person|slettes|ÆNDRET|[0-9a-f]\{64\}$' "$tmp/hc2.log" \
-  && [ "$(grep -c '|SLETTET|' "$tmp/hc2.log")" = 1 ] && grep -qxF "person|slettes|SLETTET|$sha_slettet" "$tmp/hc2.log" \
-  && grep -q "^INDHOLDSHASH: linjer=$((n_c+2)) (NY=$n_c_ny ÆNDRET=1 SLETTET=1) mangler=0 " "$tmp/hc2.log" \
-  || { cat "$tmp/hc2.log" >&2; fail "aendring_opdages: grenene ÆNDRET/SLETTET gav ikke de dokumenterede linjer"; }
-echo "OK aendring_opdages (TOTAL $tot_c ≠ $tot_a; én person-linje afviger; ÆNDRET og SLETTET som dokumenteret)"
+  && ! grep -q '|SLETTET|' "$tmp/hc2.log" \
+  && grep -q "^INDHOLDSHASH: linjer=$((n_c+1)) (NY=$n_c_ny ÆNDRET=1 SLETTET=0) mangler=0 " "$tmp/hc2.log" \
+  || { cat "$tmp/hc2.log" >&2; fail "aendring_opdages: grenen ÆNDRET gav ikke den dokumenterede linje"; }
+echo "OK aendring_opdages (TOTAL $tot_c ≠ $tot_a; én person-linje afviger; ÆNDRET som dokumenteret)"
+
+# ---------- slettet_raekke_fejler (PR 1's fix-bølge, A2) ----------
+# To kloner af _ha med to eksisterende steder (ikke listet); i _hsl1 sletter importen sted A, i _hsl2 sted B (opdigtet
+# DELETE-listerække; -v trin=slet_a/_b). Før: én linje »place|slettes|SLETTET|<sha af {"_slettet":true}>« i begge, samme
+# TOTAL, selvom to forskellige rækker var slettet. Nu: INDHOLDSHASH_SLETTET_NOEGLE_MANGLER for den slettede række (den
+# stabile nøgle kan ikke dannes uden før-billede), præcis ét fund, ingen TOTAL.
+createdb -T "$HA" "$HSL1"; createdb -T "$HA" "$HSL2"
+koer "$HSL1" "$D/test-noegler.sql" -v trin=slet_a
+koer "$HSL2" "$D/test-noegler.sql" -v trin=slet_b
+sl_a=$(indst "$HSL1" slet_a); sl_b=$(indst "$HSL2" slet_b)
+[ "$(a "$HSL1" "SELECT count(*) FROM public.place WHERE id=$sl_a")" = 0 ] && [ "$(a "$HSL2" "SELECT count(*) FROM public.place WHERE id=$sl_b")" = 0 ] \
+  && [ "$(a "$HSL1" "SELECT count(*) FROM public.place WHERE id=$sl_b")" = 1 ] \
+  || fail "slettet_raekke_fejler: stederne er ikke slettet som forventet"
+idhash_roed "$HSL1" "$tmp/hsl1.log" INDHOLDSHASH_SLETTET_NOEGLE_MANGLER "place {\"id\": $sl_a}"
+idhash_roed "$HSL2" "$tmp/hsl2.log" INDHOLDSHASH_SLETTET_NOEGLE_MANGLER "place {\"id\": $sl_b}"
+for k in 1 2; do
+  grep -q "^INDHOLDSHASH: .*SLETTET=1) mangler=0 tabel_ukendt=0 .* fund=1$" "$tmp/hsl$k.log" && ! grep -q '|SLETTET|' "$tmp/hsl$k.log" \
+    || { cat "$tmp/hsl$k.log" >&2; fail "slettet_raekke_fejler: forventede præcis ét fund og ingen SLETTET-linje"; }
+done
+echo "OK slettet_raekke_fejler (to baser sletter hver sit sted → INDHOLDSHASH_SLETTET_NOEGLE_MANGLER, ingen TOTAL)"
 
 # ---------- manglende_raekke_fejler (Task 9, fix-runde 1, I3) ----------
 # En NY-nøgle, hvis række er slettet bagefter uden om listen (en anden session sletter importens text_mention, uden
