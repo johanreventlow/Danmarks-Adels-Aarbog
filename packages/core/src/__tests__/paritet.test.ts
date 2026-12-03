@@ -156,35 +156,6 @@ describe('paritet: databasekald i web og mobil', () => {
   });
 });
 
-// Kort spor 2 (spec F): begge apps henter ALLE steder (også uden koordinat, så et sted kan låne sit overordnede
-// steds punkt) og godsernes godssted — med samme kolonner, som alle findes i schema.sql.
-describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
-  const STED = "from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed')";
-  const GODS = "from('estate').select('id,navn,slags,sted_id,godssted_id')";
-  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
-  const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
-  const tabelKolonner = (tabel: string) => {
-    const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
-    return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
-  };
-
-  for (const [app, fil] of Object.entries(loadere)) {
-    it(`${app}: place uden lat-filter og estate med godssted_id`, () => {
-      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
-      expect(t.includes(STED), `${fil} skal hente ${STED}`).toBe(true);
-      expect(t.includes(GODS), `${fil} skal hente ${GODS}`).toBe(true);
-      expect(t.includes(".not('lat'"), `${fil} må ikke filtrere steder på lat`).toBe(false);
-    });
-  }
-
-  it('kolonnerne findes i schema.sql', () => {
-    const sted = tabelKolonner('place');
-    const gods = tabelKolonner('estate');
-    for (const k of ['id', 'navn', 'lat', 'lon', 'parent_id', 'type', 'koord_sikkerhed']) expect(sted.has(k), `place.${k}`).toBe(true);
-    for (const k of ['id', 'navn', 'slags', 'sted_id', 'godssted_id']) expect(gods.has(k), `estate.${k}`).toBe(true);
-  });
-});
-
 // ---------- (b) redaktionWrite: argumentnøgler mod schema.sql ----------
 
 /** Fjerner kommentarer, men bevarer strenge (og længden af resten), så positioner forbliver gyldige. */

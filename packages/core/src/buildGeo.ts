@@ -12,7 +12,6 @@
 // allerede sorteret fra dér, så deres fakta giver intet punkt.
 //
 // fact har ingen dato-kolonne (datoer bor i evidenslaget) → år udledes af personens born/died.
-import { effektivKoordinat, type EffektivKoordinat } from './effektivKoordinat';
 import type { AppPerson, Geo, GeoKind, GeoPoint, RawEstate, RawFact, RawPlace, Union } from './types';
 
 // Person-faktatype → GeoKind. Nye "location-tags" tilføjes her (og i GeoKind).
@@ -40,10 +39,12 @@ export function buildGeo(
 ): Geo {
   const cid = (id: string) => canonicalIdById[id] ?? id;
 
-  // Alle steder (også koordinatløse) til effektiv-koordinat-opslaget: et koordinatløst sted
-  // kan låne sit overordnede steds punkt (ét led), land/region giver aldrig et punkt.
-  const stedMap = new Map<string, RawPlace>((places || []).map((p) => [String(p.id), p]));
-  const eff = (stedId: number | string) => effektivKoordinat(String(stedId), stedMap);
+  // Steder MED koordinater; koordinatløse (endnu uberigede) filtreres fra.
+  const placeById: Record<string, { navn: string; lat: number; lon: number }> = {};
+  (places || []).forEach((p) => {
+    if (p.lat == null || p.lon == null) return;
+    placeById[String(p.id)] = { navn: p.navn ?? '', lat: p.lat, lon: p.lon };
+  });
 
   // Synlige personer i ét opslag: RLS-membership (`has`) + fødsels-/døds-år (`get`).
   const personById = new Map((persons || []).map((p) => [p.id, p]));
@@ -62,8 +63,8 @@ export function buildGeo(
   // Ét sted at redigere når GeoPoint får et nyt felt eller et nyt kind tilføjes.
   const mkPoint = (
     placeId: string,
-    pl: EffektivKoordinat,
-    over: Partial<Omit<GeoPoint, 'stedType' | 'omtrentlig' | 'laantFra'>> & { kind: GeoKind },
+    pl: { navn: string; lat: number; lon: number },
+    over: Partial<GeoPoint> & { kind: GeoKind },
   ): GeoPoint => ({
     placeId,
     navn: pl.navn,
@@ -73,33 +74,15 @@ export function buildGeo(
     estateId: null,
     unionId: null,
     year: null,
-    stedType: pl.type,
-    omtrentlig: pl.omtrentlig,
-    laantFra: pl.laantFra,
     ...over,
   });
 
-  // Gods-punkter (offentlige — ikke person-gated). Rækkefølge: 1) godsstedets effektive koordinat;
-  // 2) ellers sognets (sted_id) effektive koordinat, altid mærket omtrentlig + lånt fra;
-  // 3) godssted af typen region/land → intet punkt (ikke fald tilbage til sognet).
+  // Gods-punkter (offentlige — ikke person-gated).
   (estates || []).forEach((e) => {
-    let placeId: string | null = null;
-    let pl: EffektivKoordinat | null = null;
-    if (e.godssted_id != null) {
-      const gt = stedMap.get(String(e.godssted_id))?.type;
-      if (gt === 'region' || gt === 'land') return;
-      pl = eff(e.godssted_id);
-      if (pl) placeId = String(e.godssted_id);
-    }
-    if (!pl && e.sted_id != null) {
-      const sted = eff(e.sted_id);
-      if (sted) {
-        pl = { ...sted, omtrentlig: true, laantFra: sted.laantFra ?? sted.navn };
-        placeId = String(e.sted_id);
-      }
-    }
-    if (!pl || placeId == null) return;
-    const pt = mkPoint(placeId, pl, { kind: 'estate', estateId: String(e.id), navn: e.navn ?? pl.navn });
+    if (e.sted_id == null) return;
+    const pl = placeById[String(e.sted_id)];
+    if (!pl) return;
+    const pt = mkPoint(String(e.sted_id), pl, { kind: 'estate', estateId: String(e.id) });
     points.push(pt);
     byEstate[String(e.id)] = pt;
   });
@@ -107,7 +90,7 @@ export function buildGeo(
   // Person- og familie-fakta-punkter.
   (facts || []).forEach((f) => {
     if (f.sted_id == null) return;
-    const pl = eff(f.sted_id);
+    const pl = placeById[String(f.sted_id)];
     if (!pl) return;
     const ft = (f.faktatype || '').toLowerCase();
 

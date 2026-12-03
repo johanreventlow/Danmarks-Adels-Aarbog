@@ -349,8 +349,7 @@ export async function loadFromSupabase(opts?: {
           .eq('maal_type', 'media')
           .order('kilde_type').order('kilde_id').order('maal_type').order('maal_id'),
       ),
-      // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id). Som web.
-      getAll<RawEstate>(() => sb.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')),
+      getAll<RawEstate>(() => sb.from('estate').select('id,navn,slags,sted_id').order('id')),
       getAll<RawOrg>(() => sb.from('organisation').select('id,navn,slags').order('id')),
       // Faste kolonner, ikke '*': gæster har kun kolonneret på media (review 37 S8, db-rls.sql), så
       // select('*') giver »permission denied« som anon. Skal svare til RawMedia (data/types.ts).
@@ -488,13 +487,13 @@ export async function loadFromSupabase(opts?: {
   // loadGeo() nedenfor henter dem + bygger den rigtige Geo, kaldt af storen ved første kort-brug.
   const geo = EMPTY_GEO;
   const loadGeo = async (): Promise<Geo> => {
-    // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. Alt tolerant
-    // (tomt = ingen kortpunkter). Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
-    // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
-    // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som web.
+    // Geo-lag: godser m. sted (allerede hentet ovenfor), steder m. koordinater, geo-bærende
+    // fakta. Alt tolerant (tomt = ingen kortpunkter). place.not('lat',...) → 0 rækker/ét
+    // round-trip før berigelse; .order('id') giver stabil paginering når place >1000 rækker
+    // (tng_places ~6.788) efter berigelse.
     const [places, facts] = await Promise.all([
       getAll<RawPlace>(() =>
-        sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id'),
+        sb.from('place').select('id,navn,lat,lon').not('lat', 'is', null).order('id'),
       ).catch((e) => { console.warn('[loadFromSupabase] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
       getAll<RawFact>(() =>
         sb.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),

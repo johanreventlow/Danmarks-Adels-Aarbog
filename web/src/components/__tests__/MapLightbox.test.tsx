@@ -4,7 +4,7 @@ import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
 import type { GeoPoint } from '../../data/types';
 
 const POINTS: GeoPoint[] = [
-  { placeId: 'p1', navn: 'Reventlow', lat: 55.5, lon: 10, kind: 'fødsel', personId: 'per1', estateId: null, unionId: null, year: 1700, stedType: null, omtrentlig: false, laantFra: null },
+  { placeId: 'p1', navn: 'Reventlow', lat: 55.5, lon: 10, kind: 'fødsel', personId: 'per1', estateId: null, unionId: null, year: 1700 },
 ];
 
 describe('MapLightbox', () => {

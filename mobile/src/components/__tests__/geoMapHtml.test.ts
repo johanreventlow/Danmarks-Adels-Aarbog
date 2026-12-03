@@ -1,9 +1,8 @@
 import { geoMapHtml, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
-import { Colors } from '../../theme/tokens';
 import type { GeoPoint } from '../../data/types';
 
-const punkt = (navn: string, omtrentlig?: boolean): GeoPoint =>
-  ({ id: 'p1', navn, lat: 55.5, lon: 10.5, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
+const punkt = (navn: string): GeoPoint =>
+  ({ id: 'p1', navn, lat: 55.5, lon: 10.5 }) as unknown as GeoPoint;
 
 describe('skalAabnesEksternt', () => {
   it('lader den første indlæsning være (about:blank, data:, kortets egen origin)', () => {
@@ -21,12 +20,6 @@ describe('skalAabnesEksternt', () => {
 });
 
 describe('geoMapHtml', () => {
-  it('kort spor 2: fast forklaring af hule punkter kun med et omtrentligt punkt, og ikke i minikortet', () => {
-    expect(geoMapHtml([punkt('A', true), punkt('B')], 'explorer', 'k')).toContain('<div id="forklaring">Hult punkt = omtrentlig placering</div>');
-    expect(geoMapHtml([punkt('B', false), punkt('C')], 'explorer', 'k')).not.toContain('id="forklaring">');
-    expect(geoMapHtml([punkt('A', true)], 'mini', 'k')).not.toContain('id="forklaring">');
-  });
-
   it('bruger ikke demotiles', () => {
     expect(geoMapHtml([punkt('A')], 'explorer')).not.toContain('demotiles.maplibre.org');
   });
@@ -63,17 +56,15 @@ describe('geoMapHtml', () => {
   });
 
   describe('det indlejrede script køres mod en maplibre-stub', () => {
-    type Lag = { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> };
-    type KildeSpec = { attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
-    function koer(mode: 'mini' | 'explorer', noegle: string | undefined, points: GeoPoint[] = [punkt('A')]) {
-      const html = geoMapHtml(points, mode, noegle);
+    type Lag = { id: string; layout?: Record<string, unknown> };
+    function koer(mode: 'mini' | 'explorer', noegle: string | undefined) {
+      const html = geoMapHtml([punkt('A')], mode, noegle);
       const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
         .filter((m) => !/src=/.test(m[0]))
         .map((m) => m[1]);
       expect(scripts).toHaveLength(1);
       const lag: Lag[] = [];
       const kilder: string[] = [];
-      const kildeSpecs: KildeSpec[] = [];
       const kontroller: unknown[] = [];
       const handlers: Record<string, () => void> = {};
       let fitBoundsKald = 0;
@@ -90,7 +81,7 @@ describe('geoMapHtml', () => {
           if (typeof a === 'function') handlers[ev] = a as () => void;
           else void b;
         }
-        addSource(id: string, spec: KildeSpec) { kilder.push(id); kildeSpecs.push(spec); }
+        addSource(id: string) { kilder.push(id); }
         addLayer(l: Lag) { lag.push(l); }
         addControl(c: unknown) { kontroller.push(c); }
         fitBounds(_b: unknown, o: { maxZoom?: number }) { fitBoundsKald += 1; fitBoundsMaxZoom = o.maxZoom; }
@@ -109,25 +100,8 @@ describe('geoMapHtml', () => {
       const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
       expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
       expect(() => handlers.load()).not.toThrow();
-      return { lag, kilder, kildeSpecs, kontroller, fitBoundsKald, fitBoundsMaxZoom };
+      return { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom };
     }
-
-    it('kort spor 2: usikre punkter er hule (paint læser omtrentlig)', () => {
-      const { lag } = koer('explorer', 'k', [punkt('A', true)]);
-      const p = lag.find((l) => l.id === 'unclustered-point');
-      expect(p?.paint?.['circle-color']).toEqual(['case', ['get', 'omtrentlig'], 'rgba(0,0,0,0)', Colors.bordeaux]);
-      expect(p?.paint?.['circle-stroke-color']).toEqual(['case', ['get', 'omtrentlig'], Colors.bordeaux, Colors.surfaceGround]);
-    });
-
-    it('kort spor 2: punkternes egenskaber bærer omtrentlig som boolean (også uden feltet)', () => {
-      const { kildeSpecs } = koer('explorer', 'k', [punkt('A', true), punkt('B', false), punkt('C')]);
-      expect(kildeSpecs[0].data?.features.map((f) => f.properties.omtrentlig)).toEqual([true, false, false]);
-    });
-
-    it('kort spor 2: kildelinjen nævner Wikidata', () => {
-      const { kildeSpecs } = koer('mini', undefined);
-      expect(kildeSpecs[0].attribution).toBe('Koordinater: Wikidata');
-    });
 
     it.each([
       ['mini', undefined],
