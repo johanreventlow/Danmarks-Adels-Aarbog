@@ -17,7 +17,7 @@
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
 # klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
-# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a).
+# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -165,6 +165,11 @@
 #                                    samme import. Kræver: basernes standardkollation ordner metadataens nøgler forskelligt
 #                                    (reimport_canonical_json_text afviger, så testen kan blive rød), source_rendition står
 #                                    i hashen, TOTAL ≠ _ha's (metadataen er synlig), og TOTAL _kc = TOTAL _ki.
+#   struktur_under_import_groen      (L1a PR 2, Task 5) structure_create med den rigtige writer under importen
+#   struktur_ingen_fremmed_aendring  testslaegt-st-import (struktur-fixture.sql, struktur-import.sql -v kollision=1) på
+#   struktur_writer_samme_total      _hsw1 og _hsw2 (forskudte id'er): sammenlign.sql grøn, uberoert.sql UBEROERT_OK 0
+#   struktur_writer_byttet_opdages   (et afvist forsøg med fixturpersonens linjekode IX), samme TOTAL; _hsw3 med linje II
+#                                    under linje I (struktur-byttet.sql): TOTAL afviger, én lineage-linje.
 #   Hver indholdshash-kørsel, der skal være grøn, kræver exit 0, mangler=0, tabel_ukendt=0, fund=0 og TOTAL som sidste
 #   linje.
 # En negativ sammenligning tæller kun, hvis exit ≠ 0 kommer fra værktøjets egen fejl (linjen IMPORT_SAMMENLIGNING_FEJL
@@ -190,9 +195,11 @@ HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HP
 EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
+HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS"
+       "$HSW1" "$HSW2" "$HSW3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -238,7 +245,8 @@ ub_roed() { local rc; rc=$(uberoert "$1" "$2" "$3" "$4" "${7:-}")
   [ "$rc" != 0 ] && grep -q '^IMPORT_UBEROERT_FEJL: ' "$4" && grep -q 'division by zero' "$4" && grep -qF "$5: $6 (" "$4" \
     && ! grep -q '^UBEROERT_OK' "$4" \
     || { cat "$4" >&2; fail "uberoert $2 → $3 på $1: forventede $5 for $6, exit ≠ 0 og ingen UBEROERT_OK (exit $rc)"; }; }
-imp() { a "$1" "SELECT id FROM private.creation_import WHERE import_key='testslaegt-s-import'"; }
+# L1a Task 5: IMP_NOEGLE vælger en anden import end den syntetiske (strukturtilfældene bruger testslaegt-st-import).
+imp() { a "$1" "SELECT id FROM private.creation_import WHERE import_key='${IMP_NOEGLE:-testslaegt-s-import}'"; }
 indst() { a "$1" "SELECT vaerdi FROM import_kontrol_test.indstilling WHERE navn='$2'"; }
 felt() { sed -n "s/^IMPORT_SAMMENLIGNING: .*[ (]$2=\([0-9]*\).*/\1/p" "$1"; }
 # Task 9. frisk <db>: en frisk base (schema.sql + db-rls.sql + committet fixture), ikke en klon af skabelonen.
@@ -1191,6 +1199,68 @@ idlinjer "$tmp/kc.log" > "$tmp/kc.linjer"; idlinjer "$tmp/ki.log" > "$tmp/ki.lin
 [ "$tot_kc" = "$tot_ki" ] \
   || { diff "$tmp/kc.linjer" "$tmp/ki.linjer" >&2 || true; fail "samme_total_paa_tvaers_af_kollation: TOTAL $tot_kc (C) ≠ $tot_ki (ICU en-US)"; }
 echo "OK samme_total_paa_tvaers_af_kollation (TOTAL $tot_kc på C og ICU en-US; skemaets nøgleorden C $orden_kc ≠ ICU $orden_ki)"
+
+# ---------- L1a Task 5: structure_create med den rigtige writer (udførelsens Ruling 14 og 16) ----------
+# _hsw1 (klon af _ha) og _hsw2 (klon af _hb: sekvenserne rykket 1000 frem, så kilde-, slægts- og linje-id'er er andre):
+# struktur-fixture.sql committes (kilde med sekvens-id, strukturprofil, importen testslaegt-st-import og en eksisterende
+# person med person_external_id-linje IX i kilden), derefter foer → struktur-import.sql -v kollision=1 (et afvist forsøg
+# med linjekoden IX og derefter testslaegt-a med linjerne I og II, begin → writer → finalize, committet) → efter.
+#   struktur_under_import_groen       sammenlign.sql grøn på begge baser.
+#   struktur_ingen_fremmed_aendring   uberoert.sql: exit 0 og UBEROERT_OK 0 (det afviste forsøg og den rigtige kørsel rører
+#                                     ingen eksisterende række; fixturens person med linjen IX er i før-snapshottet).
+#   struktur_writer_samme_total       indholdshash.sql på writerens output: samme TOTAL på _hsw1 og _hsw2, og kilde-, slægts-
+#                                     og linje-id'erne er forskellige; de ni strukturlinjer og writerens AUDITPAYLOAD-linje
+#                                     står der.
+#   struktur_writer_byttet_opdages    _hsw3 (klon af _ha) med samme kørsel, hvorefter linje II hænges under linje I i stedet
+#                                     for roden (struktur-byttet.sql): TOTAL afviger, og kun én lineage-linje afviger.
+for f in struktur-hjaelpere.sql struktur-fixture.sql struktur-import.sql struktur-byttet.sql; do
+  [ -f "$D/$f" ] || fail "struktur: $D/$f mangler"
+done
+IMP_NOEGLE=testslaegt-st-import
+createdb -T "$HA" "$HSW1"; createdb -T "$HB" "$HSW2"; createdb -T "$HA" "$HSW3"
+for d in "$HSW1" "$HSW2"; do
+  koer "$d" "$D/struktur-fixture.sql"
+  snap "$d" st_foer
+  koer "$d" "$D/struktur-import.sql" -v kollision=1
+  snap "$d" st_efter
+  groen "$d" st_foer st_efter "$tmp/$d.sammenlign.log"
+  ub_groen "$d" st_foer st_efter "$tmp/$d.uberoert.log" 0
+  [ "$(a "$d" "SELECT count(*) FROM import_kontrol.snapshot WHERE navn='st_foer' AND tabel='person_external_id'
+               AND pk=jsonb_build_object('person_id',$(indst "$d" st.person),'source_id',$(indst "$d" st.source))")" = 1 ] \
+    || fail "struktur_ingen_fremmed_aendring: fixturens person med linjen IX står ikke i før-snapshottet på $d"
+  [ "$(a "$d" "SELECT count(*) FROM public.slaegt WHERE slug='testslaegt-x'")" = 0 ] \
+    || fail "struktur_ingen_fremmed_aendring: det afviste forsøg efterlod en slægt på $d"
+done
+echo "OK struktur_under_import_groen (sammenlign.sql grøn på $HSW1 og $HSW2)"
+echo "OK struktur_ingen_fremmed_aendring (UBEROERT_OK 0 på begge baser; kollisionen med linjen IX afvist)"
+sw_ids() { a "$1" "SELECT format('%s/%s/%s',(SELECT id FROM public.slaegt WHERE slug='testslaegt-a'),
+  (SELECT string_agg(id::text,',' ORDER BY kode NULLS FIRST) FROM public.lineage
+    WHERE slaegt_id=(SELECT id FROM public.slaegt WHERE slug='testslaegt-a')),$(indst "$1" st.source))"; }
+sw1=$(sw_ids "$HSW1"); sw2=$(sw_ids "$HSW2")
+[ "$(cut -d/ -f1 <<<"$sw1")" != "$(cut -d/ -f1 <<<"$sw2")" ] && [ "$(cut -d/ -f2 <<<"$sw1")" != "$(cut -d/ -f2 <<<"$sw2")" ] \
+  && [ "$(cut -d/ -f3 <<<"$sw1")" != "$(cut -d/ -f3 <<<"$sw2")" ] \
+  || fail "struktur_writer_samme_total: slægts-, linje- eller kilde-id'er er ens på $HSW1 ($sw1) og $HSW2 ($sw2)"
+tot_sw1=$(idhash "$HSW1" "$tmp/hsw1.log"); tot_sw2=$(idhash "$HSW2" "$tmp/hsw2.log")
+idlinjer "$tmp/hsw1.log" > "$tmp/hsw1.linjer"; idlinjer "$tmp/hsw2.log" > "$tmp/hsw2.linjer"
+cut -d'|' -f1 "$tmp/hsw1.linjer" | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hsw1.tabeller"
+[ "$tot_sw1" = "$tot_sw2" ] \
+  && [ "$(cat "$tmp/hsw1.tabeller")" = ' 3 lineage; 1 lineage_scheme; 2 lineage_scheme_entry; 2 lineage_scheme_entry_lineage; 1 slaegt;' ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|structure_create|structure-create:[0-9a-f]\{64\}|[0-9a-f]\{64\}$' "$tmp/hsw1.log")" = 1 ] \
+  || { cat "$tmp/hsw1.tabeller" >&2; diff "$tmp/hsw1.linjer" "$tmp/hsw2.linjer" >&2 || true
+       grep '^AUDITPAYLOAD' "$tmp/hsw1.log" "$tmp/hsw2.log" >&2 || true
+       fail "struktur_writer_samme_total: TOTAL $tot_sw1 ($HSW1) / $tot_sw2 ($HSW2)"; }
+echo "OK struktur_writer_samme_total (TOTAL $tot_sw1 ens på to baser med forskudte id'er: $sw1 / $sw2)"
+koer "$HSW3" "$D/struktur-fixture.sql"
+koer "$HSW3" "$D/struktur-import.sql"
+koer "$HSW3" "$D/struktur-byttet.sql"
+tot_sw3=$(idhash "$HSW3" "$tmp/hsw3.log")
+idlinjer "$tmp/hsw3.log" > "$tmp/hsw3.linjer"
+[ "$tot_sw3" != "$tot_sw1" ] && [ "$(afvigende "$tmp/hsw1.linjer" "$tmp/hsw3.linjer")" = 'lineage ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hsw1.linjer" "$tmp/hsw3.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hsw1.linjer" "$tmp/hsw3.linjer" >&2 || true
+       fail "struktur_writer_byttet_opdages: TOTAL $tot_sw3 ($HSW3) skulle afvige fra $tot_sw1 i præcis én lineage-linje"; }
+echo "OK struktur_writer_byttet_opdages (linje II under linje I: TOTAL $tot_sw3 ≠ $tot_sw1, én lineage-linje afviger)"
+IMP_NOEGLE=
 
 for d in "${BASER[@]}"; do dropdb "$d"; done
 echo IMPORT_SAMMENLIGNING_TEST_OK

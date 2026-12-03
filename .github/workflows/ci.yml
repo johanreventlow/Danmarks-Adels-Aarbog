@@ -508,6 +508,9 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-writer.sql
           # 7b L0: syntetisk import med de rigtige writere gennem skrivelisten (indlæser selv v2-bootstrap; ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
+          # 7b L1a Task 5: operationsregistret (læser filer i repoet; kør fra roden) og structure_create (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=struktur -f tests/sql/test-import-evidens.sql
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp
           # 7b L0 Task 12: ende-til-ende (pakke → manifest → apply_reimport.R → sammenligning → samme TOTAL på to baser → replay; egne baser e2e_*).

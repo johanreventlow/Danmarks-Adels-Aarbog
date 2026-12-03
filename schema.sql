@@ -3958,7 +3958,16 @@ REVOKE ALL ON FUNCTION private.writer_config_text_form(jsonb), private.writer_co
   FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION private.validate_reimport_writer_config(p_writer_config jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT jsonb_typeof(p_writer_config)='object'
+  -- 7b L1a Task 5: strukturformen (structure_create) er præcis {writer_kind: "structure", structure_profile_version}
+  -- uden rendition-nøgler. Alle andre former har ingen writer_kind og valideres som hidtil.
+  SELECT CASE WHEN jsonb_typeof(p_writer_config)='object' AND p_writer_config ? 'writer_kind' THEN
+    ARRAY(SELECT key FROM jsonb_object_keys(p_writer_config) key ORDER BY key COLLATE "C")
+      = ARRAY['structure_profile_version','writer_kind']
+    AND jsonb_typeof(p_writer_config->'writer_kind')='string' AND p_writer_config->>'writer_kind'='structure'
+    AND jsonb_typeof(p_writer_config->'structure_profile_version')='string'
+    AND btrim(p_writer_config->>'structure_profile_version')<>''
+  ELSE
+  jsonb_typeof(p_writer_config)='object'
     AND p_writer_config ?& ARRAY['citation_label_template','extractor_version','observation_extraction_method','rendition_key','rendition_kind','rendition_metadata','run_key_prefix','schema_version']
     AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(p_writer_config) key
                      WHERE key <> ALL(ARRAY['citation_label_template','extractor_version','observation_extraction_method','rendition_key','rendition_kind','rendition_metadata','run_key_prefix','schema_version','text_form','helpost_observation_kind','persona_key_prefix']))
@@ -3978,7 +3987,8 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catal
     AND jsonb_typeof(p_writer_config->'rendition_metadata')='object'
     AND jsonb_typeof(p_writer_config->'citation_label_template')='string'
     AND (length(p_writer_config->>'citation_label_template')-length(replace(p_writer_config->>'citation_label_template','{page_from}','')))/length('{page_from}')=1
-    AND regexp_replace(p_writer_config->>'citation_label_template','\{page_from\}','', 'g') !~ '\{[^}]*\}';
+    AND regexp_replace(p_writer_config->>'citation_label_template','\{page_from\}','', 'g') !~ '\{[^}]*\}'
+  END;
 $$;
 CREATE TABLE private.reimport_writer_profile (
   id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
@@ -4044,7 +4054,7 @@ CREATE TABLE private.reimport_event (
   batch_id uuid NOT NULL REFERENCES private.reimport_batch(id),
   element_id text NOT NULL CHECK(btrim(element_id)<>''),
   -- Samme form som private.ensure_reimport_operations skriver (sorteret = ANY-liste), så frisk base og prod er ens.
-  operation text NOT NULL CONSTRAINT reimport_event_operation_check CHECK(operation = ANY('{activation,canonical_delta,clause_evidence,clause_revision,interpretation_proposal,legacy_migration,person_create,publication_identity,publication_persona,record_persona,relation_disposition,relation_person_create,relation_persona,reversal,source_evidence,source_text_revision}'::text[])),
+  operation text NOT NULL CONSTRAINT reimport_event_operation_check CHECK(operation = ANY('{activation,canonical_delta,clause_evidence,clause_revision,interpretation_proposal,legacy_migration,person_create,publication_identity,publication_persona,record_persona,relation_disposition,relation_person_create,relation_persona,reversal,source_evidence,source_text_revision,structure_create}'::text[])),
   source_record_key text,
   canonical_person_id bigint,
   payload jsonb NOT NULL CHECK(jsonb_typeof(payload)='object'),
@@ -4224,7 +4234,7 @@ END $$;
 
 CREATE FUNCTION private.validate_reimport_authorization_payload(p_expected_counts jsonb,p_authorized_elements jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_person_creates bigint; v_source_evidence bigint; v_legacy_migrations bigint; v_clause_evidence bigint; v_interpretation_proposals bigint; v_clause_revisions bigint; v_relation_personas bigint; v_relation_person_creates bigint; v_relation_dispositions bigint; v_source_text_revisions bigint; v_publication_personas bigint; v_publication_identities bigint; v_record_personas bigint; v_authorized_count bigint;
+DECLARE v_person_creates bigint; v_source_evidence bigint; v_legacy_migrations bigint; v_clause_evidence bigint; v_interpretation_proposals bigint; v_clause_revisions bigint; v_relation_personas bigint; v_relation_person_creates bigint; v_relation_dispositions bigint; v_source_text_revisions bigint; v_publication_personas bigint; v_publication_identities bigint; v_record_personas bigint; v_structure_creates bigint; v_authorized_count bigint;
 BEGIN
   IF jsonb_typeof(p_expected_counts)<>'object' OR jsonb_typeof(p_authorized_elements)<>'object'
      OR jsonb_typeof(p_expected_counts->'person_creates')<>'number'
@@ -4242,8 +4252,9 @@ BEGIN
      OR (p_expected_counts ? 'publication_personas' AND (jsonb_typeof(p_expected_counts->'publication_personas')<>'number' OR coalesce(p_expected_counts->>'publication_personas','') !~ '^[0-9]+$'))
      OR (p_expected_counts ? 'publication_identities' AND (jsonb_typeof(p_expected_counts->'publication_identities')<>'number' OR coalesce(p_expected_counts->>'publication_identities','') !~ '^[0-9]+$'))
      OR (p_expected_counts ? 'record_personas' AND (jsonb_typeof(p_expected_counts->'record_personas')<>'number' OR coalesce(p_expected_counts->>'record_personas','') !~ '^[0-9]+$'))
-     OR (SELECT count(*) FROM jsonb_object_keys(p_expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13)
-     OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas')) THEN
+     OR (p_expected_counts ? 'structure_create' AND (jsonb_typeof(p_expected_counts->'structure_create')<>'number' OR coalesce(p_expected_counts->>'structure_create','') !~ '^[0-9]+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(p_expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14)
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create')) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
   END IF;
   v_person_creates:=(p_expected_counts->>'person_creates')::bigint;
@@ -4259,11 +4270,12 @@ BEGIN
   v_publication_personas:=coalesce((p_expected_counts->>'publication_personas')::bigint,0);
   v_publication_identities:=coalesce((p_expected_counts->>'publication_identities')::bigint,0);
   v_record_personas:=coalesce((p_expected_counts->>'record_personas')::bigint,0);
+  v_structure_creates:=coalesce((p_expected_counts->>'structure_create')::bigint,0);
   SELECT count(*) INTO v_authorized_count FROM jsonb_object_keys(p_authorized_elements);
-  IF v_authorized_count<>(v_person_creates+v_source_evidence+v_legacy_migrations+v_clause_evidence+v_interpretation_proposals+v_clause_revisions+v_relation_personas+v_relation_person_creates+v_relation_dispositions+v_source_text_revisions+v_publication_personas+v_publication_identities+v_record_personas)
+  IF v_authorized_count<>(v_person_creates+v_source_evidence+v_legacy_migrations+v_clause_evidence+v_interpretation_proposals+v_clause_revisions+v_relation_personas+v_relation_person_creates+v_relation_dispositions+v_source_text_revisions+v_publication_personas+v_publication_identities+v_record_personas+v_structure_creates)
      OR EXISTS(SELECT 1 FROM jsonb_each(p_authorized_elements) element
                 WHERE jsonb_typeof(element.value)<>'object'
-                   OR (element.key !~ '^person-create:.+$' AND element.key !~ '^source-evidence:.+$' AND element.key !~ '^legacy-migration:.+$' AND element.key !~ '^clause-evidence:.+$' AND element.key !~ '^interpretation-proposal:.+$' AND element.key !~ '^clause-revision:.+$' AND element.key !~ '^relation-persona:.+$' AND element.key !~ '^relation-person-create:.+$' AND element.key !~ '^relation-disposition:.+$' AND element.key !~ '^source-text-revision:.+$' AND element.key !~ '^publication-persona:.+$' AND element.key !~ '^publication-identity:.+$' AND element.key !~ '^record-persona:.+$'))
+                   OR (element.key !~ '^person-create:.+$' AND element.key !~ '^source-evidence:.+$' AND element.key !~ '^legacy-migration:.+$' AND element.key !~ '^clause-evidence:.+$' AND element.key !~ '^interpretation-proposal:.+$' AND element.key !~ '^clause-revision:.+$' AND element.key !~ '^relation-persona:.+$' AND element.key !~ '^relation-person-create:.+$' AND element.key !~ '^relation-disposition:.+$' AND element.key !~ '^source-text-revision:.+$' AND element.key !~ '^publication-persona:.+$' AND element.key !~ '^publication-identity:.+$' AND element.key !~ '^record-persona:.+$' AND element.key !~ '^structure-create:.+$'))
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^person-create:.+$')<>v_person_creates
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^source-evidence:.+$')<>v_source_evidence
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^legacy-migration:.+$')<>v_legacy_migrations
@@ -4276,7 +4288,8 @@ BEGIN
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^source-text-revision:.+$')<>v_source_text_revisions
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^publication-persona:.+$')<>v_publication_personas
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^publication-identity:.+$')<>v_publication_identities
-     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona:.+$')<>v_record_personas THEN
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona:.+$')<>v_record_personas
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^structure-create:.+$')<>v_structure_creates THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
   END IF;
 END $$;
@@ -5640,6 +5653,8 @@ BEGIN
                  THEN jsonb_build_object('publication_identities',count(*) FILTER(WHERE operation='publication_identity')) ELSE '{}'::jsonb END
          || CASE WHEN v_batch.expected_counts ? 'record_personas'
                  THEN jsonb_build_object('record_personas',count(*) FILTER(WHERE operation='record_persona')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'structure_create'
+                 THEN jsonb_build_object('structure_create',count(*) FILTER(WHERE operation='structure_create')) ELSE '{}'::jsonb END
     INTO v_counts FROM private.reimport_event WHERE batch_id=p_batch_id;
   IF v_counts<>v_batch.expected_counts THEN RAISE EXCEPTION 'REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH'; END IF;
   IF v_batch.expected_counts ? 'relation_personas' THEN PERFORM private.verify_relation_persona_receipts(p_batch_id); END IF;
@@ -5664,7 +5679,7 @@ DECLARE
   v_distinct_element_id_count bigint;
   v_distinct_person_id_count bigint;
   v_expected_source_evidence bigint;
-  v_expected_legacy_migrations bigint; v_expected_clause_evidence bigint; v_expected_interpretation_proposals bigint; v_expected_clause_revisions bigint; v_expected_relation_personas bigint; v_expected_relation_person_creates bigint; v_expected_relation_dispositions bigint; v_expected_source_text_revisions bigint; v_expected_publication_personas bigint; v_expected_publication_identities bigint; v_expected_record_personas bigint;
+  v_expected_legacy_migrations bigint; v_expected_clause_evidence bigint; v_expected_interpretation_proposals bigint; v_expected_clause_revisions bigint; v_expected_relation_personas bigint; v_expected_relation_person_creates bigint; v_expected_relation_dispositions bigint; v_expected_source_text_revisions bigint; v_expected_publication_personas bigint; v_expected_publication_identities bigint; v_expected_record_personas bigint; v_expected_structure_creates bigint;
   v_authorized_element_count bigint;
   v_person_id_map jsonb;
   v_discovered_source_id bigint;
@@ -5725,8 +5740,9 @@ BEGIN
      OR (v_batch.expected_counts ? 'publication_personas' AND (jsonb_typeof(v_batch.expected_counts->'publication_personas')<>'number' OR coalesce(v_batch.expected_counts->>'publication_personas','') !~ '^[0-9]+$'))
      OR (v_batch.expected_counts ? 'publication_identities' AND (jsonb_typeof(v_batch.expected_counts->'publication_identities')<>'number' OR coalesce(v_batch.expected_counts->>'publication_identities','') !~ '^[0-9]+$'))
      OR (v_batch.expected_counts ? 'record_personas' AND (jsonb_typeof(v_batch.expected_counts->'record_personas')<>'number' OR coalesce(v_batch.expected_counts->>'record_personas','') !~ '^[0-9]+$'))
-     OR (SELECT count(*) FROM jsonb_object_keys(v_batch.expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13)
-     OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_batch.expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas')) THEN
+     OR (v_batch.expected_counts ? 'structure_create' AND (jsonb_typeof(v_batch.expected_counts->'structure_create')<>'number' OR coalesce(v_batch.expected_counts->>'structure_create','') !~ '^[0-9]+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(v_batch.expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14)
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_batch.expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create')) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
   END IF;
   v_expected_person_creates:=(v_batch.expected_counts->>'person_creates')::bigint;
@@ -5742,17 +5758,18 @@ BEGIN
   v_expected_publication_personas:=coalesce((v_batch.expected_counts->>'publication_personas')::bigint,0);
   v_expected_publication_identities:=coalesce((v_batch.expected_counts->>'publication_identities')::bigint,0);
   v_expected_record_personas:=coalesce((v_batch.expected_counts->>'record_personas')::bigint,0);
+  v_expected_structure_creates:=coalesce((v_batch.expected_counts->>'structure_create')::bigint,0);
   SELECT count(*) INTO v_authorized_element_count FROM jsonb_object_keys(v_authorization.authorized_elements);
-  IF v_authorized_element_count<>(v_expected_person_creates+v_expected_source_evidence+v_expected_legacy_migrations+v_expected_clause_evidence+v_expected_interpretation_proposals+v_expected_clause_revisions+v_expected_relation_personas+v_expected_relation_person_creates+v_expected_relation_dispositions+v_expected_source_text_revisions+v_expected_publication_personas+v_expected_publication_identities+v_expected_record_personas)
+  IF v_authorized_element_count<>(v_expected_person_creates+v_expected_source_evidence+v_expected_legacy_migrations+v_expected_clause_evidence+v_expected_interpretation_proposals+v_expected_clause_revisions+v_expected_relation_personas+v_expected_relation_person_creates+v_expected_relation_dispositions+v_expected_source_text_revisions+v_expected_publication_personas+v_expected_publication_identities+v_expected_record_personas+v_expected_structure_creates)
      OR EXISTS(SELECT 1 FROM jsonb_each(v_authorization.authorized_elements) item
                 WHERE jsonb_typeof(item.value)<>'object'
-                   OR (item.key !~ '^person-create:' AND item.key !~ '^source-evidence:' AND item.key !~ '^legacy-migration:' AND item.key !~ '^clause-evidence:' AND item.key !~ '^interpretation-proposal:' AND item.key !~ '^clause-revision:' AND item.key !~ '^relation-persona:' AND item.key !~ '^relation-person-create:' AND item.key !~ '^relation-disposition:' AND item.key !~ '^source-text-revision:' AND item.key !~ '^publication-persona:' AND item.key !~ '^publication-identity:' AND item.key !~ '^record-persona:'))
+                   OR (item.key !~ '^person-create:' AND item.key !~ '^source-evidence:' AND item.key !~ '^legacy-migration:' AND item.key !~ '^clause-evidence:' AND item.key !~ '^interpretation-proposal:' AND item.key !~ '^clause-revision:' AND item.key !~ '^relation-persona:' AND item.key !~ '^relation-person-create:' AND item.key !~ '^relation-disposition:' AND item.key !~ '^source-text-revision:' AND item.key !~ '^publication-persona:' AND item.key !~ '^publication-identity:' AND item.key !~ '^record-persona:' AND item.key !~ '^structure-create:'))
      OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_authorization.authorized_elements) key
                 LEFT JOIN private.reimport_event event ON event.batch_id=v_batch.id AND event.element_id=key
                 WHERE event.id IS NULL)
      OR EXISTS(SELECT 1 FROM private.reimport_event event
                 LEFT JOIN jsonb_object_keys(v_authorization.authorized_elements) key ON key=event.element_id
-                WHERE event.batch_id=v_batch.id AND event.operation IN ('person_create','source_evidence','legacy_migration','clause_evidence','interpretation_proposal','clause_revision','relation_persona','relation_person_create','relation_disposition','source_text_revision','publication_persona','publication_identity','record_persona') AND key IS NULL) THEN
+                WHERE event.batch_id=v_batch.id AND event.operation IN ('person_create','source_evidence','legacy_migration','clause_evidence','interpretation_proposal','clause_revision','relation_persona','relation_person_create','relation_disposition','source_text_revision','publication_persona','publication_identity','record_persona','structure_create') AND key IS NULL) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
   END IF;
   SELECT count(*),
@@ -28001,3 +28018,214 @@ BEGIN
       DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.creation_import_batch_finaliseret();
   END IF;
 END $creation_import_trigger$;
+
+-- =====================================================================
+-- 7B L1A: EVIDENS FOR EN NY SLÆGT
+-- Plan docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md, PR 2. Sektionen står sidst i filen, efter L0's sektion, og
+-- spejles i blokken import-evidens-l1a sidst i db-migrations.sql (sammen med de eksisterende funktioner, sektionens
+-- operationer har udvidet, der hvor de står ovenfor). Writerne følger skabelonen fra private.write_record_persona:
+-- isolationstjek, delt kontraktlås, kontrakt v2, åben batch, redaktør, writerlås, autorisation og profil,
+-- payload = autoriseret payload, lukket nøglesæt, skriv, kvittering i private.reimport_event.
+-- =====================================================================
+
+-- ---------- L1a Task 5: structure_create (S0) ----------
+-- Skriver under en import en ny slægt (status inactive), dens rodlinje, kildens linjer under roden og stamtavleskemaet
+-- med én entry og én canonical-brorække pr. linje. Payloaden er et lukket nøglesæt:
+--   slaegt {navn, sorteringsnavn, slug}, rod {navn, slaegtsnavn}, linjer [{kode, navn, canonical_label, sort_order}],
+--   skema {kind: "stamtavle", label}.
+-- Skemaets og linjernes kilde er BATCHENS kilde (et source_id i payloaden afvises af det lukkede nøglesæt); profilen skal
+-- være en strukturprofil (writer_config.writer_kind = structure). Elementnøglen er structure-create: + sha256 af slug
+-- (designvalg 12). Rækkerne:
+--   slaegt                        navn, sorteringsnavn, slug, status inactive;
+--   lineage (rod)                 source_id og kode NULL, parent NULL, navn, slaegtsnavn (uden partikel), slaegt_id;
+--   lineage (linjer)              source_id = batchens kilde, kode, navn, parent = roden, slaegtsnavn NULL, slaegt_id,
+--                                 canonical_label;
+--   lineage_scheme                slægten, batchens kilde, kind stamtavle, label;
+--   lineage_scheme_entry          code = linjens kode, label = canonical_label (som migrationens kildeskemaer),
+--                                 sort_order;
+--   lineage_scheme_entry_lineage  entry → linje, relation_kind canonical.
+-- Genkørsel: findes slug, sammenlignes slægt, rod, kildens linjer, skemaet, entries og brorækker med payloaden. Er alt
+-- ens, skrives intet ud over hændelsen, og kvitteringen siger genbrugt; ellers STRUCTURE_DRIFT: <felt> (slaegt.navn,
+-- slaegt.sorteringsnavn, rod, linjer, skema, skema.entries, skema.koblinger).
+-- Ny slægt: en rod, hvis slaegtsnavn allerede er en rods (lineage_slaegtsrod_uidx), giver STRUCTURE_ROD_KOLLISION; en
+-- linjekode, der allerede er en linje i kilden ELLER en eksisterende persons person_external_id.linje i kilden, giver
+-- STRUCTURE_KODE_KOLLISION: <kode> (udførelsens Ruling 14): trg_regen_from_lineage regenererer ved INSERT af en linje
+-- alle personer med (source_id, linje = kode), og regen_person_visning rører så deres visning og karantænerække; L1a må
+-- ikke røre eksisterende rækker. Kontrollen gælder kun, når der skrives (genkørslen skriver ingen linje).
+-- Kvitteringen {status, slaegt_id, rod_lineage_id, lineage_ids, scheme_id, entry_ids} (heltals-id'er kun under nøgler
+-- på _id/_ids, så indholdshashens payload-projektion fjerner dem) står i hændelsens payload som result_receipt.
+-- Låse: writerlåsen pr. (kilde, profil) og en transaktionslås pr. slug, så to strukturbatches med samme slug ikke begge
+-- skriver.
+CREATE OR REPLACE FUNCTION private.write_structure_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
+  v_profile private.reimport_writer_profile%ROWTYPE;
+  v_slaegt jsonb:=p_payload->'slaegt'; v_rod jsonb:=p_payload->'rod'; v_linjer jsonb:=p_payload->'linjer';
+  v_skema jsonb:=p_payload->'skema'; v_linje jsonb; v_slug text; v_kode text; v_felt text; v_status text;
+  v_s public.slaegt%ROWTYPE; v_rod_id bigint; v_scheme_id bigint; v_receipt jsonb;
+BEGIN
+  -- Eksistens- og kollisionskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'STRUCTURE_CREATE_ISOLATION'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF public.narrative_record_contract_version()<>2 THEN RAISE EXCEPTION 'REIMPORT_NARRATIVE_RECORD_CONTRACT_REQUIRED'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  PERFORM private.require_reimport_writer_editor();
+  PERFORM private.lock_reimport_writer(v_batch.source_id,v_batch.profile_id);
+  SELECT * INTO v_auth FROM private.reimport_authorization WHERE id=v_batch.authorization_id;
+  SELECT * INTO v_profile FROM private.reimport_writer_profile
+   WHERE source_id=v_batch.source_id AND profile_id=v_batch.profile_id AND profile_sha256=v_batch.profile_sha256;
+  IF NOT FOUND OR v_auth.id IS NULL OR v_auth.source_id<>v_batch.source_id OR v_auth.profile_id<>v_batch.profile_id
+     OR v_auth.profile_sha256<>v_batch.profile_sha256
+     OR NOT v_auth.authorized_elements ? p_element_id
+     OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  IF v_profile.writer_config->>'writer_kind' IS DISTINCT FROM 'structure' THEN
+    RAISE EXCEPTION 'STRUCTURE_PROFILE_INVALID';
+  END IF;
+  IF jsonb_typeof(p_payload)<>'object'
+     OR ARRAY(SELECT k FROM jsonb_object_keys(p_payload) k ORDER BY k COLLATE "C")<>ARRAY['linjer','rod','skema','slaegt']
+     OR jsonb_typeof(v_slaegt)<>'object' OR jsonb_typeof(v_rod)<>'object' OR jsonb_typeof(v_skema)<>'object'
+     OR jsonb_typeof(v_linjer)<>'array'
+     OR ARRAY(SELECT k FROM jsonb_object_keys(v_slaegt) k ORDER BY k COLLATE "C")<>ARRAY['navn','slug','sorteringsnavn']
+     OR ARRAY(SELECT k FROM jsonb_object_keys(v_rod) k ORDER BY k COLLATE "C")<>ARRAY['navn','slaegtsnavn']
+     OR ARRAY(SELECT k FROM jsonb_object_keys(v_skema) k ORDER BY k COLLATE "C")<>ARRAY['kind','label']
+     OR EXISTS (SELECT 1 FROM (VALUES (v_slaegt->'navn'),(v_slaegt->'sorteringsnavn'),(v_slaegt->'slug'),(v_rod->'navn'),
+                                      (v_rod->'slaegtsnavn'),(v_skema->'kind'),(v_skema->'label')) t(v)
+                 WHERE jsonb_typeof(t.v)<>'string' OR btrim(t.v#>>'{}')='')
+     OR v_slaegt->>'slug' !~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+     OR v_skema->>'kind'<>'stamtavle'
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_linjer) l
+                 WHERE jsonb_typeof(l.value)<>'object'
+                    OR ARRAY(SELECT k FROM jsonb_object_keys(l.value) k ORDER BY k COLLATE "C")
+                       <>ARRAY['canonical_label','kode','navn','sort_order']
+                    OR jsonb_typeof(l.value->'kode')<>'string' OR jsonb_typeof(l.value->'navn')<>'string'
+                    OR jsonb_typeof(l.value->'canonical_label')<>'string' OR jsonb_typeof(l.value->'sort_order')<>'number'
+                    OR btrim(l.value->>'kode')='' OR l.value->>'kode'<>btrim(l.value->>'kode')
+                    OR btrim(l.value->>'navn')='' OR btrim(l.value->>'canonical_label')=''
+                    OR (l.value->>'sort_order') !~ '^[0-9]{1,9}$')
+     OR (SELECT count(DISTINCT l.value->>'kode') FROM jsonb_array_elements(v_linjer) l)<>jsonb_array_length(v_linjer)
+     OR (SELECT count(DISTINCT (l.value->>'sort_order')::integer) FROM jsonb_array_elements(v_linjer) l)
+        <>jsonb_array_length(v_linjer)
+     OR p_element_id<>'structure-create:'||encode(sha256(convert_to(v_slaegt->>'slug','UTF8')),'hex') THEN
+    RAISE EXCEPTION 'STRUCTURE_PAYLOAD_INVALID';
+  END IF;
+  v_slug:=v_slaegt->>'slug';
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-structure-create:'||v_slug,0));
+
+  SELECT * INTO v_s FROM public.slaegt WHERE slug=v_slug;
+  IF FOUND THEN
+    -- Genkørsel: alt skal være ens; første afvigelse i fast rækkefølge giver feltet.
+    v_felt:=CASE WHEN v_s.navn IS DISTINCT FROM v_slaegt->>'navn' THEN 'slaegt.navn'
+                 WHEN v_s.sorteringsnavn IS DISTINCT FROM v_slaegt->>'sorteringsnavn' THEN 'slaegt.sorteringsnavn' END;
+    IF v_felt IS NULL THEN
+      SELECT min(l.id) INTO v_rod_id FROM public.lineage l
+       WHERE l.slaegt_id=v_s.id AND l.parent_lineage_id IS NULL AND l.source_id IS NULL AND l.kode IS NULL;
+      IF (SELECT count(*) FROM public.lineage l WHERE l.slaegt_id=v_s.id AND l.parent_lineage_id IS NULL)<>1
+         OR NOT EXISTS (SELECT 1 FROM public.lineage l WHERE l.id=v_rod_id AND l.navn=v_rod->>'navn'
+                           AND l.slaegtsnavn IS NOT DISTINCT FROM v_rod->>'slaegtsnavn') THEN
+        v_felt:='rod';
+      END IF;
+    END IF;
+    IF v_felt IS NULL AND (
+         (SELECT jsonb_agg(jsonb_build_array(l.kode,l.navn,l.canonical_label,l.parent_lineage_id=v_rod_id,l.slaegtsnavn)
+                           ORDER BY l.kode COLLATE "C")
+            FROM public.lineage l WHERE l.slaegt_id=v_s.id AND l.source_id=v_batch.source_id)
+         IS DISTINCT FROM
+         (SELECT jsonb_agg(jsonb_build_array(x.value->>'kode',x.value->>'navn',x.value->>'canonical_label',true,NULL::text)
+                           ORDER BY x.value->>'kode' COLLATE "C")
+            FROM jsonb_array_elements(v_linjer) x)) THEN
+      v_felt:='linjer';
+    END IF;
+    IF v_felt IS NULL THEN
+      SELECT sc.id INTO v_scheme_id FROM public.lineage_scheme sc
+       WHERE sc.slaegt_id=v_s.id AND sc.source_id=v_batch.source_id AND sc.kind='stamtavle';
+      IF v_scheme_id IS NULL
+         OR NOT EXISTS (SELECT 1 FROM public.lineage_scheme sc WHERE sc.id=v_scheme_id AND sc.label=v_skema->>'label') THEN
+        v_felt:='skema';
+      END IF;
+    END IF;
+    IF v_felt IS NULL AND (
+         (SELECT jsonb_agg(jsonb_build_array(e.code,e.label,e.sort_order) ORDER BY e.code COLLATE "C")
+            FROM public.lineage_scheme_entry e WHERE e.scheme_id=v_scheme_id)
+         IS DISTINCT FROM
+         (SELECT jsonb_agg(jsonb_build_array(x.value->>'kode',x.value->>'canonical_label',(x.value->>'sort_order')::integer)
+                           ORDER BY x.value->>'kode' COLLATE "C")
+            FROM jsonb_array_elements(v_linjer) x)) THEN
+      v_felt:='skema.entries';
+    END IF;
+    IF v_felt IS NULL AND (
+         (SELECT jsonb_agg(jsonb_build_array(e.code,l.kode,l.source_id=v_batch.source_id,l.slaegt_id=v_s.id,b.relation_kind)
+                           ORDER BY e.code COLLATE "C",l.kode COLLATE "C",b.relation_kind COLLATE "C")
+            FROM public.lineage_scheme_entry e
+            JOIN public.lineage_scheme_entry_lineage b ON b.entry_id=e.id
+            JOIN public.lineage l ON l.id=b.lineage_id
+           WHERE e.scheme_id=v_scheme_id)
+         IS DISTINCT FROM
+         (SELECT jsonb_agg(jsonb_build_array(x.value->>'kode',x.value->>'kode',true,true,'canonical')
+                           ORDER BY x.value->>'kode' COLLATE "C")
+            FROM jsonb_array_elements(v_linjer) x)) THEN
+      v_felt:='skema.koblinger';
+    END IF;
+    IF v_felt IS NOT NULL THEN RAISE EXCEPTION 'STRUCTURE_DRIFT: %',v_felt; END IF;
+    v_status:='genbrugt';
+  ELSE
+    -- Ny slægt: kollisioner før første skrivning.
+    IF EXISTS (SELECT 1 FROM public.lineage l WHERE l.parent_lineage_id IS NULL AND l.slaegtsnavn=v_rod->>'slaegtsnavn') THEN
+      RAISE EXCEPTION 'STRUCTURE_ROD_KOLLISION';
+    END IF;
+    SELECT x.value->>'kode' INTO v_kode
+      FROM jsonb_array_elements(v_linjer) WITH ORDINALITY x(value,o)
+     WHERE EXISTS (SELECT 1 FROM public.lineage l WHERE l.source_id=v_batch.source_id AND l.kode=x.value->>'kode')
+        OR EXISTS (SELECT 1 FROM public.person_external_id e WHERE e.source_id=v_batch.source_id AND e.linje=x.value->>'kode')
+     ORDER BY x.o LIMIT 1;
+    IF v_kode IS NOT NULL THEN RAISE EXCEPTION 'STRUCTURE_KODE_KOLLISION: %',v_kode; END IF;
+
+    INSERT INTO public.slaegt(navn,sorteringsnavn,slug,status)
+    VALUES (v_slaegt->>'navn',v_slaegt->>'sorteringsnavn',v_slug,'inactive') RETURNING * INTO v_s;
+    INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id)
+    VALUES (NULL,NULL,v_rod->>'navn',NULL,v_rod->>'slaegtsnavn',v_s.id) RETURNING id INTO v_rod_id;
+    FOR v_linje IN SELECT x.value FROM jsonb_array_elements(v_linjer) x ORDER BY (x.value->>'sort_order')::integer LOOP
+      INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id,canonical_label)
+      VALUES (v_batch.source_id,v_linje->>'kode',v_linje->>'navn',v_rod_id,NULL,v_s.id,v_linje->>'canonical_label');
+    END LOOP;
+    INSERT INTO public.lineage_scheme(slaegt_id,source_id,kind,label)
+    VALUES (v_s.id,v_batch.source_id,'stamtavle',v_skema->>'label') RETURNING id INTO v_scheme_id;
+    FOR v_linje IN SELECT x.value FROM jsonb_array_elements(v_linjer) x ORDER BY (x.value->>'sort_order')::integer LOOP
+      INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order)
+      VALUES (v_scheme_id,v_s.id,v_linje->>'kode',v_linje->>'canonical_label',(v_linje->>'sort_order')::integer);
+    END LOOP;
+    INSERT INTO public.lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind)
+    SELECT e.id,l.id,v_s.id,'canonical'
+      FROM public.lineage_scheme_entry e
+      JOIN public.lineage l ON l.slaegt_id=v_s.id AND l.source_id=v_batch.source_id AND l.kode=e.code
+     WHERE e.scheme_id=v_scheme_id
+     ORDER BY e.sort_order;
+    v_status:='oprettet';
+  END IF;
+
+  -- Kvitteringen dannes ens for begge veje (genkørslen giver samme id'er som første kørsel).
+  SELECT jsonb_build_object('status',v_status,'slaegt_id',v_s.id,'rod_lineage_id',v_rod_id,
+           'lineage_ids',coalesce(jsonb_agg(l.id ORDER BY e.sort_order),'[]'::jsonb),'scheme_id',v_scheme_id,
+           'entry_ids',coalesce(jsonb_agg(e.id ORDER BY e.sort_order),'[]'::jsonb))
+    INTO v_receipt
+    FROM public.lineage_scheme_entry e
+    JOIN public.lineage_scheme_entry_lineage b ON b.entry_id=e.id AND b.relation_kind='canonical'
+    JOIN public.lineage l ON l.id=b.lineage_id
+   WHERE e.scheme_id=v_scheme_id;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES(p_batch_id,p_element_id,'structure_create',p_payload||jsonb_build_object('result_receipt',v_receipt),
+         private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+REVOKE ALL ON FUNCTION private.write_structure_create(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_structure_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  RETURN private.write_structure_create(p_batch_id,p_element_id,p_payload);
+END $$;
+REVOKE ALL ON FUNCTION public.red_apply_reimport_structure_create(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_apply_reimport_structure_create(uuid,text,jsonb) TO authenticated;

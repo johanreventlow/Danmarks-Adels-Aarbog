@@ -19,6 +19,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `hjaelpere.sql` | Fælles hjælpere i skemaet `import_kontrol` (idempotent, `CREATE OR REPLACE`), indlæst med `\ir` af `snapshot.sql`, `sammenlign.sql`, `indholdshash.sql` og `uberoert.sql`, så hvert script kan køre alene: `import_kontrol.kanonisk_tekst(jsonb)` og `import_kontrol.kanonisk_sha(jsonb)` (sha256 hex). Se »Kanonisering og kollation« nedenfor. |
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
+| `struktur-hjaelpere.sql`, `struktur-fixture.sql`, `struktur-import.sql`, `struktur-byttet.sql` | L1a Task 5: `structure_create` med den rigtige writer. Hjælperne (fixture med sekvens-id'er, payload, batch) deles af `tests/sql/test-import-evidens.sql` (gruppe struktur, ruller tilbage) og testen her (committer; se »structure_create med den rigtige writer« nedenfor). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
 | `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som begge testscripts sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
@@ -565,6 +566,25 @@ står.
 - **Revisionskvitteringens `parties_dropped` og `personas_on_old_set` mister tilhørsforholdet** (falsk grøn): uuid'erne
   filtreres ud, før der sorteres som mængde, så samme revision på forskellige personas eller parter giver samme TOTAL.
   Writeren skriver ikke parterne om; kvitteringen er det eneste sted, tabet ses. Rettes sammen med punktet ovenfor.
+
+### structure_create med den rigtige writer (L1a PR 2, Task 5; udførelsens Ruling 14 og 16)
+
+PR 1's `struktur_samme_total` byggede strukturrækkerne i hånden. `test-import-sammenligning.sh` kører nu
+`red_apply_reimport_structure_create` under importen `testslaegt-st-import` (egen kilde med id fra sekvensen, egen
+strukturprofil; `IMP_NOEGLE` vælger importen) på en klon af `_ha` og en af `_hb` (forskudte kilde-, slægts- og
+linje-id'er) og kræver:
+
+| Tilfælde | Krav |
+|---|---|
+| `struktur_under_import_groen` | `sammenlign.sql` grøn mellem `st_foer` (taget efter den committede fixture, før første autorisation) og `st_efter`. |
+| `struktur_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`. Kørslen rummer et afvist forsøg med linjekoden IX, som fixturens eksisterende person har som `person_external_id.linje` i kilden (`STRUCTURE_KODE_KOLLISION: IX`; ellers ville `trg_regen_from_lineage` regenerere personens visning og karantænerække). |
+| `struktur_writer_samme_total` | Samme TOTAL på de to baser; ni strukturlinjer (1 slægt, 3 linjer, 1 skema, 2 entries, 2 brorækker) og én `AUDITPAYLOAD`-linje for `structure_create`. |
+| `struktur_writer_byttet_opdages` | Samme kørsel på en tredje klon, hvorefter linje II hænges under linje I (`struktur-byttet.sql`, replica): anden TOTAL, kun én `lineage`-linje afviger. |
+
+Værktøjet behøvede ingen ny regel: lineage og brotabellen havde nøgleregler fra fix-bølgen (A1), og writerens payload
+og kvittering har ingen `*sha256`-nøgle; kvitteringens heltals-id'er står kun under nøgler på `_id`/`_ids`
+(`slaegt_id`, `rod_lineage_id`, `lineage_ids`, `scheme_id`, `entry_ids`), som payload-projektionen fjerner, og `status`
+(`oprettet`/`genbrugt`) beholdes.
 
 ## Kanonisering og kollation (L1a Task 1)
 
