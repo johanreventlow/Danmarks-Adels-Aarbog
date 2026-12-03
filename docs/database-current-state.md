@@ -529,6 +529,62 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 83. Seks 1939-døtre koblet til forældrefamilien + »Hoick« → »Holck« (#536) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/536-barn-koblinger/536.zsh` (præcis ét flag; pinner kørslens
+sha256 `5f701b6c…e355` og fortryd-testens `478c52e0…4a4a`). Kørsel: `docs/runbooks/2026-12-03-barn-koblinger-536.sql`;
+beslutning `docs/decisions.md` 2026-12-03 (#536, kontrolleret afbrydelse af 7b). Ingen DDL. 7b-sessionen varslet.
+
+- **Grundlag:** gifte døtre i 1939, som importen havde oprettet som hustruer uden barn-række i forældrenes familie,
+  mens deres søstre havde den (fx 682: nr. 1-3, 5 og 7 koblet, nr. 4 Kirsten og 6 Margrethe ikke). Bogen nævner hver
+  af dem som datter. De fynske døtre havde allerede placement og linjemedlemskab (linje 7).
+- **Skrivevej:** pr. datter `red_tilfoej_foraeldre_paastand` (kilde 3, PDF-siden hvor bogens linje står, bogens ordlyd
+  som citat, `primær`) og `red_vaelg_foraeldre` (vælger påstanden og lægger barnet i familien). Ingen
+  »(kilde mangler)«-påstand. 1828's navnepåstand 14787 rettet med `red_ret_ocr_paastand` (intet importanker);
+  originalen står i `paastand_korrektion` (grund `ocr`). Ét ændringssæt pr. person med summary `536: …`.
+- **De seks:** 1797 Anna → 672 (s. 593), 1798 Kirsten og 1799 Margrethe → 682 (s. 595), 1800 Mette → 687 (2.
+  ægteskab, s. 596), 1801 Magdalene → 692 (s. 596), 947 Hedevig Maria → 385 (s. 598; bogens »kan ikke anvises Plads«,
+  så ingen linje).
+- **Backup:** `~/.private/536-barn-koblinger/daa-prod-20261203114524Z-foer-536.dump` (21,7 MB, sha256 `839fb28e…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 7 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; slutkontrollen kørte også
+  som anon (barn-rækkerne synlige, »Henrik Holck« vist).
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7784–7790**; udskrift i `~/.private/536-barn-koblinger/`.
+- **Læserbevis (anon, 3/12):** `tools/maal-536/maal.ts` (læserens `loadModel` med collapse): før havde alle seks 0
+  forældre og 0 søskende; efter har hver to forældre og forældrenes børneflok, og 1828 vises som »Henrik Holck«.
+- **Kendt rest:** døtrene har legacy-koordinater (`person_external_id.linje = '1939'`, nr 578-582), søstrene `VI`, så de
+  står sidst i forælderens børneliste i stedet for på bogens plads. Noteret i #609.
+- **Fortryd:** i personens historik, eller `536.zsh --fortryd` (fortryder alle `536:`-sæt baglæns). En genkørsel
+  bagefter kræver et nyt summary-præfiks.
+
+## 82. Bløde orddelinger fjernet i 4 tekster og ét navn (#600 del 2, delvis) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/600d2-2026-12-03/600d2.zsh` (præcis ét flag: `--backup`,
+`--krydstjek`, `--maal`, `--anonfoer`, `--proeve`, `--jeg-mener-det`, `--anon`). Ceremonien er
+`docs/runbooks/2026-12-03-600-del2-orddeling.sql` (sha256 `b900d9d8…3405`, bundet i wrapperen), som redaktør (den
+eneste `redaktion`-profil, sat i SQL) med de almindelige skrivere. Beslutning `docs/decisions.md` 2026-12-03 (#600).
+Ingen DDL.
+
+- **Grundlag (målt 3/12):** 19 narrativer med 39 U+00AD (29 med luft efter), alle kilde 1; 14 af dem har 265 hændelser
+  og er låst (review 37 A2). Desuden påstand 14764 → `person.visning_fuldt_navn` »Hans Pog¦ wisch (¦ = U+00AD)« (1819), 16 citater
+  (alle med kilde, vises ikke som tekst) og note 464 (uden luft).
+- **Rettet:** tekst 247 (`III-50`) og 571 (`V-80`) med `red_revider_publiceret_person_narrative_record`
+  (`published_revision`), kladderne 384 (`IV-88`) og 478 (`V-177`) med `red_upsert_person_narrative_record`
+  (`draft_updated`, `privat` uændret), påstand 14764 med `red_ret_ocr_paastand` (grund `ocr`) → »Hans Pogwisch«. Ny
+  tekst = `rensOrddeling(gammel)` (`packages/core/src/orddeling.ts`); SQL-reglen gav samme md5 som TS-funktionen
+  (`--krydstjek`, kun md5 vist).
+- **Backup:** `~/.private/600d2-2026-12-03/daa-prod-20261203115855Z-foer-600d2.dump` (21,7 MB, sha256 `dbc454ef…`).
+- **Prøve:** `PRØVE OK` med alle fem rettelser, kontrol (md5, status, seneste hændelse, navnecache, 15 narrativer
+  tilbage) og **fortryd af alle fem** i omvendt rækkefølge, hvorefter alt var som før (19). Prøvens sæt 7755–7764
+  blev brugt og rullet tilbage.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7765–7769** (7765 247, 7766 571, 7767 384, 7768 478, 7769 påstand 14764).
+  Efterkontrol (MCP, læs): md5'erne som fastlåst, bindinger uændrede, 15 narrativer med U+00AD, 1819 »Hans Pogwisch«.
+- **Læserbevis (anon):** `--anonfoer` før kørslen (247 og 571: 1 række med U+00AD hver; kladder 0; navn med U+00AD)
+  og `--anon` efter (0 med U+00AD; kladder 0; navn renset).
+- **Fortryd:** som redaktør `red_fortryd_change_set(7769)` for navnet og
+  `red_fortryd_person_narrative_publication_event(<hændelse>, <aktuel state_sha256>)` for teksterne i omvendt
+  rækkefølge (hændelses-id'erne står i udskriften i `~/.private/600d2-2026-12-03/`); ellers restore af backuppen.
+- **Tilbage (#600):** de 14 tekster med hændelser, slægtsintroen 592 og foldning ved import.
+
 ## 81. Claus (935) får sin egen 1939-tekst med record_persona (#587 runde 2) — dataceremoni — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** fra projektejerens shell (`!`) med `tools/587r2-2026-12-03/587r2.zsh` (præcis ét flag: `--manifest`,

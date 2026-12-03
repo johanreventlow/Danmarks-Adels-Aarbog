@@ -8,7 +8,8 @@ import { PERSONS, SOURCES, TABLE_FIXTURES } from './fixtures';
 // biografi, så detaljen viser den valgte udgave forrest og den anden som note. Person 9 foldes ind i 4 ad den
 // rigtige vej (final review C8): en afklaret samme_som-kant (subjekt = alias 9, objekt = kanonisk 4), og RPC'erne
 // svarer kun for de id'er, detaljen faktisk sender.
-type Opts = { factsStatus?: number; toUdgaver?: boolean };
+// forsink: fakta- og biografisvarene venter på dette løfte (#607 pkt 3a: siden skal ikke hoppe, når de kommer).
+type Opts = { factsStatus?: number; toUdgaver?: boolean; forsink?: Promise<void> };
 
 const RECORD_1939 = 'record-07565168-b903-4444-9189-43d62d5c6ed6';
 const faktum = (o: Record<string, unknown>): Record<string, unknown> => ({
@@ -54,6 +55,7 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
       return svar([koord(1, 1, 'I', 15, '15a'), ...(opts.toUdgaver ? [koord(4, 1, 'II', 4, '4'), koord(9, 3, 'II', 3, '3')] : [])]);
     }
     if (sti === 'rpc/public_person_facts') {
+      if (opts.forsink) await opts.forsink;
       const body = route.request().postDataJSON();
       kald.facts.push(body);
       if (opts.factsStatus) return svar({ message: 'fejl' }, opts.factsStatus);
@@ -70,6 +72,7 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
       }] : []);
     }
     if (sti === 'rpc/public_person_bio_source_versions_v2' && opts.toUdgaver) {
+      if (opts.forsink) await opts.forsink;
       const ids = ((route.request().postDataJSON()?.p_person_ids ?? []) as unknown[]).map(String);
       return svar(TO_UDGAVER_BIO.filter((b) => ids.includes(String(b.person_id))));
     }
@@ -160,4 +163,24 @@ test('to udgaver: den valgte forrest, den anden som note; ingen tekniske postnø
   await expect(kilde).toContainText('Linje II, nr. 3');
   await expect(page.getByText('DAA 1939, s. 541')).toHaveCount(0);
   expect(await page.content()).not.toMatch(/record-[0-9a-f]{8}-|legacy-source:/);
+});
+
+// #607 pkt 3a: fakta-boksen står over biografien. Mens detaljen hentes, holder en pladsholder dens plads, så biografien
+// ikke skubbes ned, når fakta kommer (før: hele fakta-boksens højde, typisk 100-200 px).
+test('personsiden hopper ikke, når fakta kommer', async ({ page }) => {
+  const kald = { coords: 0, legacy: 0, facts: [] as unknown[] };
+  let slip!: () => void;
+  const forsink = new Promise<void>((r) => { slip = r; });
+  await mockSupabase(page, kald, { toUdgaver: true, forsink });
+  await page.goto('/person/4');
+  const biografi = page.getByRole('heading', { name: 'Biografi' });
+  await expect(biografi).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('fakta-pladsholder')).toBeVisible();
+  const foer = (await biografi.boundingBox())!.y;
+  slip();
+  await expect(page.getByText('Biografi fra 2012-14-udgaven.')).toBeVisible();
+  await expect(page.getByTestId('fakta-pladsholder')).toHaveCount(0);
+  const efter = (await biografi.boundingBox())!.y;
+  console.log(`[3a] biografiens overskrift flyttede sig ${Math.round(efter - foer)} px`);
+  expect(Math.abs(efter - foer)).toBeLessThan(60);
 });

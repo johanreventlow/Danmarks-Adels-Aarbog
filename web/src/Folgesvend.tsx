@@ -15,10 +15,13 @@ import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
 import { estateKanonisk } from '@daa/core';
-import { fetchArms, fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, fetchPersonDetail, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData } from './data/public';
+import { fetchArms, fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData } from './data/public';
 import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke';
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
+import { lavPersonDetaljeCache } from './data/personDetaljeCache';
+import { hentSammeSomNaboer } from './data/sammeSomKanter';
+import { supabase } from './supabase';
 import type { AppModel, Model } from './data/types';
 import { buildBrowse, showSearchResults } from './data/browse';
 import { useBookmarks, type BookmarkSort } from './data/bookmarks';
@@ -230,7 +233,9 @@ export default function Folgesvend() {
   const [detailFor, setDetailFor] = useState<{ personId: string; data: PersonDetailData } | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailForsoeg, setDetailForsoeg] = useState(0); // »Prøv igen« i personpanelets fejl
-  const detail = detailFor && detailFor.personId === focusId ? detailFor.data : null;
+  // Personens detaljer gemmes kort (#607 pkt 3c/3d): tilbage til en person viser dem straks, og en forhåndshentning
+  // mens modellen hentes, genbruges. Én cache pr. visning; den glemmer alt, når modellen hentes forfra (log ind/ud).
+  const [detaljeCache] = useState(() => lavPersonDetaljeCache());
 
   // review 27 R2: udtrukket til en genkaldelig funktion, så fejlskærmens "Prøv igen"-knap
   // kan forsøge indlæsningen igen uden hard-reload (Supabase free-tier pauser efter 7 dages
@@ -349,23 +354,62 @@ export default function Folgesvend() {
   const fokusKilder = focusId ? model?.sourcesBy?.[focusId] : undefined;
   const modelUdgaver = model?.udgaver;
   const modelUdgaveForPersonRaekke = model?.udgaveForPersonRaekke;
+  // Foldet person: hent detalje for ALLE medlems-id'er (narrativ/relationer unioneres — spec §8).
+  const fokusMedlemmer = useMemo(() => (focusId && fokusPerson ? personMemberIds(focusId, fokusPerson) : null), [focusId, fokusPerson]);
+  // Ingen bog-nummer (typisk en ægtefælle) → hent proveniens fra citationerne i stedet.
+  const manglerBogNummer = !(fokusKilder?.length);
+  const udgaveKontekst = useMemo(() => ({ udgaver: modelUdgaver ?? [], udgaveForPersonRaekke: modelUdgaveForPersonRaekke ?? {} }), [modelUdgaver, modelUdgaveForPersonRaekke]);
+  // En gemt detalje vises allerede i første render efter personskiftet, ikke først efter effekten (ellers ét »Henter …«).
+  const detail = detailFor && detailFor.personId === focusId ? detailFor.data
+    : focusId && fokusMedlemmer && sessionKlar ? detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst) : null;
+  // Modellen ryddet eller hentet forfra (log ind/ud: RLS kan ændre medlemmer og tekster) → glem de gemte detaljer. Ikke
+  // ved den første model: forhåndshentningen fra før modellen skal bruges.
+  const forrigePersoner = useRef(model?.persons);
+  useEffect(() => {
+    if (forrigePersoner.current && model?.persons !== forrigePersoner.current) detaljeCache.ryd();
+    forrigePersoner.current = model?.persons;
+  }, [model?.persons, detaljeCache]);
+  // Ny bruger (også en genskabt session): en detalje hentet, mens siden endnu ikke kendte brugeren, kan være hentet med et
+  // andet login, end nøglen (redaktør/gæst) siger. Derfor glemmes alt, og cachen bruges først, når sessionen er slået op.
+  const cacheBruger = session?.userId ?? null;
+  const forrigeBruger = useRef(cacheBruger);
+  useEffect(() => {
+    if (cacheBruger !== forrigeBruger.current) detaljeCache.ryd();
+    forrigeBruger.current = cacheBruger;
+  }, [cacheBruger, detaljeCache]);
+  // #607 pkt 3c: mens modellen hentes, begyndes der på personens detalje med et gæt på medlemmerne (personens egne
+  // samme_som-naboer). Modellens hentning nedenfor genbruger den, når medlemmerne passer.
+  useEffect(() => {
+    if (!focusId || modelKlar || !sessionKlar) return;
+    let aktiv = true;
+    hentSammeSomNaboer(supabase, focusId).then(
+      (naboer) => { if (aktiv) detaljeCache.forhaandsHent(focusId, [focusId, ...naboer], erRedaktoer); },
+      () => {}, // kun et forsprang; modellens hentning prøver selv
+    );
+    return () => { aktiv = false; };
+  }, [focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
   useEffect(() => {
     if (!focusId) { setDetailFor(null); setDetailError(null); return; }
-    setDetailFor(null);
     setDetailError(null);
-    if (!modelKlar) return;
+    if (!modelKlar || !fokusMedlemmer || !sessionKlar) { setDetailFor(null); return; }
+    const gemt = detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
+    // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
+    const forny = !!gemt && detaljeCache.skalFornyes(focusId, fokusMedlemmer, erRedaktoer);
+    setDetailFor(gemt ? { personId: focusId, data: gemt } : null);
+    if (gemt && !forny) return;
     let current = true;
-    // Foldet person: hent detalje for ALLE medlems-id'er (narrativ/relationer unioneres — spec §8).
-    const members = personMemberIds(focusId, fokusPerson);
-    // Ingen bog-nummer (typisk en ægtefælle) → hent proveniens fra citationerne i stedet.
-    const manglerBogNummer = !(fokusKilder?.length);
     // Redaktøren får også kladder for medlemmer, gæster ikke kan se (decisions 2026-11-13); et rolleskift henter igen.
-    fetchPersonDetail(focusId, members, manglerBogNummer, { udgaver: modelUdgaver ?? [], udgaveForPersonRaekke: modelUdgaveForPersonRaekke ?? {} }, erRedaktoer).then(
+    detaljeCache.hent(focusId, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
       (next) => { if (current) setDetailFor({ personId: focusId, data: next }); },
-      (e) => { if (current) { console.warn('[Folgesvend] persondetalje fejlede:', e); setDetailError(String((e as Error)?.message ?? e)); } },
+      (e) => {
+        if (!current) return;
+        console.warn('[Folgesvend] persondetalje fejlede:', e);
+        // Fejler fornyelsen, står den gemte detalje; kun uden en vist detalje er det en fejl for læseren.
+        if (!forny) setDetailError(String((e as Error)?.message ?? e));
+      },
     );
     return () => { current = false; };
-  }, [focusId, modelKlar, fokusPerson, fokusKilder, modelUdgaver, modelUdgaveForPersonRaekke, detailForsoeg, erRedaktoer]);
+  }, [focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);
 
   const persons = model?.persons ?? [];
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);

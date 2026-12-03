@@ -2,7 +2,7 @@
 // hver 630-815 ms som gæst pga. RLS-kaskaden) for kun at bruge dem til samme_som. Nu hentes kun konklusionerne for
 // samme_som-relationerne, i bidder. En fejl må ikke længere give tavse dubletpersoner.
 import { describe, expect, it, vi } from 'vitest';
-import { hentSammeSomKanter } from '../sammeSomKanter';
+import { hentSammeSomKanter, hentSammeSomNaboer } from '../sammeSomKanter';
 import type { Sb } from '../forside/kilder';
 
 type Kald = { tabel: string; eq: [string, unknown][]; in?: [string, unknown[]] };
@@ -101,5 +101,38 @@ describe('genforsøg pr. kald', () => {
     const { sb } = fake({ relationer: rel(2), afklarede: [1000, 1001], fejlPaaRelation: 1 });
     expect(await hentSammeSomKanter(sb, 0)).toHaveLength(2);
     warn.mockRestore();
+  });
+});
+
+// #607 pkt 3c: én persons naboer til personsidens forhåndshentning.
+describe('hentSammeSomNaboer', () => {
+  function enkel(relationer: { id: number; subjekt_id: number; objekt_id: number }[], afklarede: number[]) {
+    const filtre: string[] = [];
+    const sb = {
+      from: (tabel: string) => {
+        const q: Record<string, unknown> = {};
+        for (const m of ['select', 'eq', 'in', 'order']) q[m] = () => q;
+        q.or = (f: string) => { filtre.push(f); return q; };
+        q.then = (r: (v: unknown) => void) => r(tabel === 'relation'
+          ? { data: relationer, error: null }
+          : { data: afklarede.map((target_id) => ({ target_id })), error: null });
+        return q;
+      },
+    } as unknown as Sb;
+    return { sb, filtre };
+  }
+
+  it('afklarede naboer i begge retninger, sorteret, uden personen selv', async () => {
+    const { sb, filtre } = enkel([
+      { id: 1, subjekt_id: 9, objekt_id: 4 }, { id: 2, subjekt_id: 4, objekt_id: 12 }, { id: 3, subjekt_id: 4, objekt_id: 30 },
+    ], [1, 2]);
+    expect(await hentSammeSomNaboer(sb, '4')).toEqual(['12', '9']);
+    expect(filtre).toEqual(['subjekt_id.eq.4,objekt_id.eq.4']);
+  });
+
+  it('et id, der ikke er et tal, slås ikke op', async () => {
+    const { sb, filtre } = enkel([], []);
+    expect(await hentSammeSomNaboer(sb, '4,objekt_id.gt.0')).toEqual([]);
+    expect(filtre).toEqual([]);
   });
 });

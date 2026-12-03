@@ -70,6 +70,30 @@ function Note({ note, linje }: { note: UdgaveNote; linje: UdgaveFaktaLinje }) {
   return <div style={{ fontFamily: T.sans, fontSize: 12, color: note.art === 'enig' ? T.inkMuted : T.bordeaux, lineHeight: 1.35 }}>{tekst}</div>;
 }
 
+// #607 pkt 3a: fakta-boksens plads, mens personens detalje hentes, med samme overskrift og rækkehøjde som listen
+// nedenfor. Uden den dukkede boksen op over biografien, når detaljen kom, og skubbede teksten ned. Kun til øjet
+// (aria-hidden); biografiens »Henter …« siger det med ord.
+export function FaktaPladsholder({ raekker }: { raekker: number }) {
+  return (
+    <div data-testid="fakta-pladsholder" aria-hidden="true">
+      <Label>Fakta</Label>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {Array.from({ length: raekker }, (_, i) => (
+          <div key={i} data-testid="fakta-pladsholder-raekke"
+            style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid rgba(34,31,26,.07)' }}>
+            <span style={{ flex: 'none', width: 104, height: 18, paddingTop: 2 }}>
+              <span style={{ display: 'block', width: 64, height: 10, marginTop: 3, borderRadius: 2, background: T.surfaceSunken }} />
+            </span>
+            <span style={{ flex: 1, minWidth: 0, height: 18 }}>
+              <span style={{ display: 'block', width: `${55 - (i % 3) * 12}%`, height: 12, marginTop: 3, borderRadius: 2, background: T.surfaceSunken }} />
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // 6e-1 (spec 2026-11-12 §5.2-5.3): den valgte udgaves fakta forrest; den anden udgave som note under linjen og
 // det, kun den anden udgave har, samlet til sidst under »Kun i <udgave>«.
 // `foedtISlaegten`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,

@@ -25,7 +25,7 @@ import type { Model } from '../data/types';
 import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, udgaveUenighed, vielsePraecision, type UdgaveChip } from '@daa/core';
 import { hentVielsesDatoer } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
-import { PersonFakta } from './PersonFakta';
+import { FaktaPladsholder, PersonFakta } from './PersonFakta';
 import { SlaegtskabsLinje } from './SlaegtskabsLinje';
 import { slaegtskabsKontekst } from '../data/slaegtskab';
 import { byggFokusRaekker } from '../data/fokusTrae';
@@ -232,7 +232,9 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             </Tilstand>
           ) : (
             <>
-              {/* Fakta med kilde (6e-1) på medlemslagets fakta-plads. */}
+              {/* Fakta med kilde (6e-1) på medlemslagets fakta-plads. Under hentning holdes pladsen (#607 pkt 3a); rækkerne
+                  anslås ud fra modellen: navnet, og fødsel, død og titel, når modellen kender dem. */}
+              {henter && <div><FaktaPladsholder raekker={Math.max(2, 1 + [p.foedtTekst, p.doedTekst, p.title].filter(Boolean).length)} /></div>}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
                 <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null} /></div>
               )}

@@ -430,6 +430,22 @@ describe('PersonSide', () => {
     expect(screen.getByText('Ikke angivet i Aarbogen.')).toBeTruthy(); // familien kommer fra modellen
   });
 
+  // #607 pkt 3a: fakta-boksen står over biografien. Dukkede den først op med detaljen, skubbede den »Henter …« og
+  // biografien ned. Alle personer har fakta (prod 3/12: 0 af 1.729 uden), så pladsen holdes fra starten.
+  it('henter: fakta-boksen holder plads, til detaljen kommer', () => {
+    const { rerender } = render(<PersonSide {...props({ detail: null })} />);
+    const plads = screen.getByTestId('fakta-pladsholder');
+    expect(plads.getAttribute('aria-hidden')).toBe('true');
+    expect(within(plads).getAllByTestId('fakta-pladsholder-raekke').length).toBeGreaterThanOrEqual(2);
+    rerender(<PersonSide {...props({ detail: detalje() })} />);
+    expect(screen.queryByTestId('fakta-pladsholder')).toBeNull();
+  });
+
+  it('henter ikke ved fejl: ingen pladsholder, kun forklaringen', () => {
+    render(<PersonSide {...props({ detail: null, detailError: 'PUBLIC_BIO_SOURCE_V2_UNAVAILABLE' })} />);
+    expect(screen.queryByTestId('fakta-pladsholder')).toBeNull();
+  });
+
   it('fejl: forklaring og »Prøv igen«, ikke tomme sektioner', () => {
     const onRetry = vi.fn();
     render(<PersonSide {...props({ detail: null, detailError: 'PUBLIC_BIO_SOURCE_V2_UNAVAILABLE', onRetry })} />);

@@ -1,7 +1,8 @@
 import { buildModel } from '@daa/core';
 import { describe, expect, it } from 'vitest';
 import {
-  blevVoksen, doedForLaengeSiden, harIndhold, harRigtigtNavn, kunForsideVaerdige, type ForsideKontekst,
+  blevVoksen, doedForLaengeSiden, erForsideVaerdig, forsideLivsdatoOk, harIndhold, harRigtigtNavn, kanBliveForsideVaerdig,
+  kunForsideVaerdige, type ForsideKontekst,
 } from '../forside';
 import { buildFeedOrder } from '../order';
 import { TEMP_DISABLED_KINDS } from '../score';
@@ -98,6 +99,28 @@ describe('harIndhold', () => {
   });
   it('billede', () => expect(harIndhold(person('1'), { ...K, personerMedBillede: new Set(['1']) })).toBe(true));
   it('intet', () => expect(harIndhold(person('1'), K)).toBe(false));
+});
+
+// #607 pkt 1c: krav 1-3 afgøres uden indhold, så biografier og livsdatoer kun hentes for dem, der består.
+describe('kanBliveForsideVaerdig og forsideLivsdatoOk', () => {
+  it('er krav 1-3 uden indholdskravet', () => {
+    const uden = person('1', { name: 'Christian Reventlow', born: 1700, died: 1760 });
+    expect(harIndhold(uden, K)).toBe(false);
+    expect(kanBliveForsideVaerdig(uden, 2026)).toBe(true);
+    expect(kanBliveForsideVaerdig({ ...uden, name: '(Søn) Reventlow' }, 2026)).toBe(false);
+    expect(kanBliveForsideVaerdig({ ...uden, died: 1701 }, 2026)).toBe(false);
+    expect(kanBliveForsideVaerdig({ ...uden, died: 2002 }, 2026)).toBe(false);
+  });
+  it('forsideVaerdig = kanBliveForsideVaerdig + indhold', () => {
+    const p = person('1', { name: 'Christian Reventlow', born: 1700, died: 1760, title: 'Greve' });
+    expect(erForsideVaerdig(p, K)).toBe(kanBliveForsideVaerdig(p, K.dagsAar) && harIndhold(p, K));
+    expect(erForsideVaerdig({ ...p, title: '' }, K)).toBe(false);
+  });
+  it('et senere år giver en overmængde: død for præcis 25 år siden næste år er med', () => {
+    const p = person('1', { born: 1950, died: 2002 });
+    expect(forsideLivsdatoOk(p, 2026)).toBe(false);
+    expect(forsideLivsdatoOk(p, 2027)).toBe(true);
+  });
 });
 
 describe('kunForsideVaerdige', () => {

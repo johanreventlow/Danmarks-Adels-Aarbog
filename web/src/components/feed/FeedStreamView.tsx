@@ -5,14 +5,15 @@
 // mere«, hvert parti som egen blok i op til tre spalter.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  bookmarkPersonId, createFeedStream, resumeStream, TEMP_DISABLED_KINDS,
+  bookmarkPersonId, createFeedStream, kanBliveForsideVaerdig, resumeStream, TEMP_DISABLED_KINDS,
   type FeedCard, type FeedPinInput, type FeedStream, type HaendelserBy, type LivsdatoBy,
   type NaevntGrundlag, type StorieBy,
 } from '@daa/feed';
 import { radius } from '@daa/theme';
-import { buildWebFeedAux, withFeedBios } from '../../data/feedAux';
+import { buildFeedBioSubjectIds, buildWebFeedAux, withFeedBios } from '../../data/feedAux';
 import { hentFeedBios } from '../../data/feedBios';
 import { hentForsideData } from '../../data/forside/klient';
+import type { ForsideData } from '../../data/forside/format';
 import { hentPersonerMedBillede } from '../../data/personerMedBilledeFeed';
 import { udpakForsideData } from '../../data/forside/udpak';
 import { fetchNaevntGrundlag } from '../../data/feedGrundlag';
@@ -136,46 +137,68 @@ export function FeedStreamView({
     setStorieBy(null);
     setNaevntGrundlag(null);
     setPersonerMedBillede(undefined);
+    // Er filen brugt, ignoreres den direkte hentnings senere svar, så de ikke overskriver filens data.
+    let filBrugt = false;
+    // Den direkte hentnings seks kilder; null = ikke startet. Når alle er afgjort, er en sen fil overflødig.
+    let direkteUdestaar: number | null = null;
     // Den direkte hentning: i dag kun tilbagefald, når den færdigpakkede fil mangler (kold cache, fejl, for gammel).
     const direkte = () => {
+      direkteUdestaar = 6;
+      const afgjort = () => { if (direkteUdestaar !== null) direkteUdestaar -= 1; };
+      const aktiv = () => alive && !filBrugt;
       frist = setTimeout(() => { if (alive) setFristUdloebet(true); }, FEED_FOERSTE_UDDELING_FRIST_MS);
-      void hentFeedBios(canon, model.persons.map((p) => p.id)).then(
-        (b) => { if (alive) { setBios(b.bioBy); setBiosKomplet(b.komplet); } },
-        (e) => { if (alive) { console.warn('[feed] biografier fejlede:', e); setBioError(String((e as Error)?.message ?? e)); } },
-      );
+      // Biografier og livsdatoer kun for personer, der kan komme på forsiden (krav 1-3; #607 pkt 1c): feedet bygger
+      // kun kort om forsideværdige personer (forsideKrav nedenfor), så de andres tekst ville aldrig blive brugt.
+      const kandidater = model.persons.filter((p) => kanBliveForsideVaerdig(p, Number(today.slice(0, 4)))).map((p) => p.id);
+      void hentFeedBios(canon, kandidater).then(
+        (b) => { if (aktiv()) { setBios(b.bioBy); setBiosKomplet(b.komplet); } },
+        (e) => { if (aktiv()) { console.warn('[feed] biografier fejlede:', e); setBioError(String((e as Error)?.message ?? e)); } },
+      ).finally(afgjort);
       // Loaderne sluger selv deres fejl (tomt = degraderet feed); .catch er kun et værn, så en
       // uventet afvisning aldrig lader første uddeling vente for evigt.
-      void loadLivsdatoBy(canon).catch(() => ({})).then((ld) => { if (alive) setLivsdatoBy(ld); });
-      void loadHaendelserBy(canon).catch(() => ({})).then((hs) => { if (alive) setHaendelserBy(hs); });
-      void loadStorieBy(canon).catch(() => ({})).then((stories) => { if (alive) setStorieBy(stories); });
-      void hentPersonerMedBillede(canon).then((s) => { if (alive) setPersonerMedBillede(s); });
+      void loadLivsdatoBy(canon, new Set(buildFeedBioSubjectIds(canon, kandidater))).catch(() => ({})).then((ld) => { if (aktiv()) setLivsdatoBy(ld); }).finally(afgjort);
+      void loadHaendelserBy(canon).catch(() => ({})).then((hs) => { if (aktiv()) setHaendelserBy(hs); }).finally(afgjort);
+      void loadStorieBy(canon).catch(() => ({})).then((stories) => { if (aktiv()) setStorieBy(stories); }).finally(afgjort);
+      void hentPersonerMedBillede(canon).then((s) => { if (aktiv()) setPersonerMedBillede(s); }).finally(afgjort);
       void fetchNaevntGrundlag(canon).then(
-        (g) => { if (alive) setNaevntGrundlag(g); },
-        (e) => { if (alive) { console.warn('[feed] nævnt-grundlag fejlede — ingen nævnt-kort:', e); setNaevntGrundlag('fejlet'); } },
-      );
+        (g) => { if (aktiv()) setNaevntGrundlag(g); },
+        (e) => { if (aktiv()) { console.warn('[feed] nævnt-grundlag fejlede — ingen nævnt-kort:', e); setNaevntGrundlag('fejlet'); } },
+      ).finally(afgjort);
     };
-    // Forsidens færdigpakkede fil (spec 2026-11-24-forside-data-cache-design.md): én fil fra Vercels CDN i stedet for
-    // 100+ kald. Kommer den inden for 2 s, er alle kilder afgjort med det samme; ellers hentes som før.
-    void hentForsideData().then((fd) => {
-      if (!alive) return;
-      if (!fd) { direkte(); return; }
-      let u: ReturnType<typeof udpakForsideData>;
+    const pakUd = (fd: ForsideData): ReturnType<typeof udpakForsideData> | null => {
       try {
-        u = udpakForsideData(fd, { canonicalIdById: canon, persons: model.persons });
+        return udpakForsideData(fd, { canonicalIdById: canon, persons: model.persons });
       } catch (e) {
         console.warn('[feed] forside-filen kunne ikke pakkes ud — henter direkte:', e);
-        direkte();
-        return;
+        return null;
       }
+    };
+    const brugFil = (u: ReturnType<typeof udpakForsideData>) => {
+      filBrugt = true;
       if (u.bios) { setBios(u.bios.bioBy); setBiosKomplet(u.bios.komplet); } else setBioError('PUBLIC_BIO_SOURCE_VERSIONS_UNAVAILABLE');
       setLivsdatoBy(u.livsdatoBy);
       setHaendelserBy(u.haendelserBy);
       setStorieBy(u.storieBy);
       setNaevntGrundlag(u.naevntGrundlag);
       setPersonerMedBillede(u.personerMedBillede ?? null);
+    };
+    // #607 pkt 1b: kommer filen efter fristen, mens den direkte hentning stadig kører (første besøg efter en deploy:
+    // filen er bygget på 11–16 s, den direkte hentning tager 18–28 s), overtager filen. Uden biografier i filen
+    // fortsætter den direkte hentning; ellers ville filen erstatte hentede biografier med en fejl.
+    const naarSent = (fd: ForsideData) => {
+      if (!alive || filBrugt || direkteUdestaar === 0) return;
+      const u = pakUd(fd);
+      if (u?.bios) brugFil(u);
+    };
+    // Forsidens færdigpakkede fil (spec 2026-11-24-forside-data-cache-design.md): én fil fra Vercels CDN i stedet for
+    // 100+ kald. Kommer den inden for 2 s, er alle kilder afgjort med det samme; ellers hentes som før.
+    void hentForsideData({ naarSent }).then((fd) => {
+      if (!alive) return;
+      const u = fd ? pakUd(fd) : null;
+      if (u) brugFil(u); else direkte();
     });
     return () => { alive = false; clearTimeout(frist); };
-  }, [model]);
+  }, [model, today]);
   const alleAfgjort = (bios !== null || bioError !== null)
     && livsdatoBy !== null && haendelserBy !== null && storieBy !== null && naevntGrundlag !== null
     && personerMedBillede !== undefined;
