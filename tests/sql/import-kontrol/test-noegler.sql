@@ -66,11 +66,15 @@
 --                  og row-sha'er er basens egne eller tilfældige. a2: som a, men parties_dropped, binding_loss og
 --                  clause_dispositions i omvendt rækkefølge (writerne ordner efter uuid). b: som a, men deceased_basis'
 --                  clause_years er [1802] i stedet for [1801].
+--   tekstrevision  fortolkning_efter_tekstrevision (B4): under person p1's helpost to klausulsæt med samme klausul
+--                  (ordinal 1, samme tekst): sæt 1 på basisteksten og sæt 2 bundet til en tekstversion (version 2, som
+--                  write_source_text_revision). To forslag med samme prædikat og værdi, hvert med citat fra sit sæt (som
+--                  før og efter en tekstrevision, der ikke ændrer klausulerne); alt listet.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b|kvittering_a|kvittering_a2|kvittering_b'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b|kvittering_a|kvittering_a2|kvittering_b|tekstrevision'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -80,11 +84,11 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
        :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
        :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur, :'trin' IN ('slet_a','slet_b') AS t_slet, :'trin' IN ('disp_a','disp_b') AS t_disp,
-       :'trin' IN ('kvittering_a','kvittering_a2','kvittering_b') AS t_kvittering,
+       :'trin' IN ('kvittering_a','kvittering_a2','kvittering_b') AS t_kvittering, :'trin'='tekstrevision' AS t_tekstrevision,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
                    'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
                    'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b','disp_a','disp_b',
-                   'kvittering_a','kvittering_a2','kvittering_b') AS t_kendt \gset
+                   'kvittering_a','kvittering_a2','kvittering_b','tekstrevision') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -502,6 +506,39 @@ BEGIN
      'after_clause_set_sha256',repeat('0',64)),repeat('9',64),repeat('e',64))
   RETURNING id INTO v_e; v_ev_id:=v_ev_id||v_e;
   PERFORM pg_temp.tn_liste('private.reimport_event',jsonb_build_object('id',x)) FROM unnest(v_ev_id) x;
+END $t$;
+\endif
+\if :t_tekstrevision
+DO $t$
+DECLARE v_p private.source_observation%ROWTYPE; v_rendition uuid; v_txt uuid; v_klasse text; v_o1 uuid; v_o2 uuid;
+  v_run uuid; v_i1 uuid; v_i2 uuid;
+BEGIN
+  SELECT o.* INTO v_p FROM private.source_observation o JOIN private.source_record_occurrence r ON r.id=o.occurrence_id
+   WHERE r.occurrence_key='person-create:testslaegt-s-p1' AND o.parent_observation_id IS NULL;
+  SELECT r.rendition_id INTO v_rendition FROM private.source_record_occurrence r WHERE r.id=v_p.occurrence_id;
+  IF v_p.id IS NULL OR v_rendition IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: tekstrevision — helposten findes ikke'; END IF;
+  SELECT min(code) INTO v_klasse FROM private.vocab WHERE scheme='clause_classification';
+  INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+  VALUES (v_p.id,v_rendition,2,v_p.verbatim_text||' (revideret)',v_p.char_from,v_p.char_to) RETURNING id INTO v_txt;
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,
+    quality_status,extraction_method,extraction_run_id,parent_observation_id,post_char_from,post_char_to,clause_ordinal,
+    clause_classification,clause_flags,clause_set_seq,parent_text_id)
+  VALUES (v_p.occurrence_id,'clause',v_p.page_from,v_p.page_to,v_p.char_from,v_p.char_to,v_p.verbatim_text,'clear','fixture',
+          v_p.extraction_run_id,v_p.id,0,v_p.char_to-v_p.char_from,1,v_klasse,'[]'::jsonb,NULL,NULL) RETURNING id INTO v_o1;
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,
+    quality_status,extraction_method,extraction_run_id,parent_observation_id,post_char_from,post_char_to,clause_ordinal,
+    clause_classification,clause_flags,clause_set_seq,parent_text_id)
+  VALUES (v_p.occurrence_id,'clause',v_p.page_from,v_p.page_to,v_p.char_from,v_p.char_to,v_p.verbatim_text,'clear','fixture',
+          v_p.extraction_run_id,v_p.id,0,v_p.char_to-v_p.char_from,1,v_klasse,'[]'::jsonb,2,v_txt) RETURNING id INTO v_o2;
+  v_run:=pg_temp.tn_forslagskoersel(repeat('a',64));
+  v_i1:=pg_temp.tn_forslag(v_run,'person.name');
+  v_i2:=pg_temp.tn_forslag(v_run,'person.name');
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+  VALUES (v_i1,v_o1,'supporting',1),(v_i2,v_o2,'supporting',1);
+  PERFORM pg_temp.tn_liste('private.source_observation_text',jsonb_build_object('id',v_txt));
+  PERFORM pg_temp.tn_liste('private.source_observation',jsonb_build_object('id',x)) FROM unnest(ARRAY[v_o1,v_o2]) x;
+  PERFORM pg_temp.tn_liste('private.interpretation_observation',jsonb_build_object('interpretation_id',i,'observation_id',o))
+     FROM (VALUES (v_i1,v_o1),(v_i2,v_o2)) v(i,o);
 END $t$;
 \endif
 \if :t_disp

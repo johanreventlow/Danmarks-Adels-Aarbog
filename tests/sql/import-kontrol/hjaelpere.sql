@@ -296,7 +296,11 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'de citerede klausuler (interpretation_observation: observationens stabile nøgle, evidence_role, ordinal, ordnet '
      'efter ordinal). Observationens nøgle bærer posten (forekomst, helpost) og klausulen (klausulsæt, ordinal, tekst), '
      'dvs. det, writerens nøglemateriale (interpretation_proposal_key_material_v2: record_key, ordinals, text_version) '
-     'binder forslaget til, uden source_id. Versioner kopierer observationerne, så hver version har sine')
+     'binder forslaget til, uden source_id. Versioner kopierer observationerne, så hver version har sine. text_version '
+     '(fix-bølgen B4) er ikke en egen komponent, men bæres af klausulsættet: write_source_text_revision skriver altid et '
+     'nyt sæt (clause_set_seq n+1, parent_text_id = tekstversionen), og citater slås op i det aktuelle sæt, så et forslag '
+     'efter en revision citerer andre observationer end et før, også når klausulerne er ens (observationens nøgle har '
+     'clause_set_seq; testen fortolkning_efter_tekstrevision, og uden clause_set_seq bliver de tvetydige)')
   ) v(tabel, navn, begrundelse)
 $$;
 

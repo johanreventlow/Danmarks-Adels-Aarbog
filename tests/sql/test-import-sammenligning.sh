@@ -16,7 +16,7 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3 (af _ha),
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr (af _ha),
 # _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
@@ -134,6 +134,8 @@
 #                                    (-v trin=kvittering_a/_a2/_b) i _hkv1 (af _ha), _hkv2 (af _hb, uuid-ordnede arrays
 #                                    omvendt) og _hkv3 (af _ha, anden deceased_basis): før PAYLOAD_SHA_UKENDT; nu samme
 #                                    TOTAL for _hkv1/_hkv2 og kun relation_person_create-linjen afviger for _hkv3.
+#   fortolkning_efter_tekstrevision  (fix-bølgen, B4) _htr (af _ha): samme forslag citeret fra sæt 1 og fra sæt 2 (efter en
+#                                    tekstrevision med ens klausuler; -v trin=tekstrevision) → grøn, to fortolkningslinjer.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -180,10 +182,10 @@ HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
-HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"
+HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -1023,6 +1025,19 @@ grep -q '^INDHOLDSHASH: .* auditpayload=9 ' "$tmp/hkv1.log" && [ "$tot_kv1" = "$
   || { diff "$tmp/hkv1.alle" "$tmp/hkv2.alle" >&2 || true; diff "$tmp/hkv1.alle" "$tmp/hkv3.alle" >&2 || true
        fail "payload_kvitteringer: TOTAL $tot_kv1 ($HKV1) / $tot_kv2 ($HKV2) / $tot_kv3 ($HKV3)"; }
 echo "OK payload_kvitteringer (TOTAL $tot_kv1 ens med andre id'er, tidsstempler og uuid-rækkefølge; kun deceased_basis ændret: $tot_kv3, én AUDITPAYLOAD-linje afviger)"
+
+# fortolkning_efter_tekstrevision (B4, Ruling 9d): to forslag med samme prædikat og værdi på samme post, hvert med citat fra
+# sit klausulsæt (sæt 1 og sæt 2 bundet til en tekstversion, samme klausultekst; -v trin=tekstrevision), som før og efter
+# en tekstrevision, der ikke ændrer klausulerne. Fortolkningsnøglen har ingen text_version, men klausulsættet bærer den:
+# grøn (ingen INDHOLDSHASH_NOEGLE_TVETYDIG), to forskellige fortolkningslinjer.
+createdb -T "$HA" "$HTR"
+koer "$HTR" "$D/test-noegler.sql" -v trin=tekstrevision
+tot_tr=$(idhash "$HTR" "$tmp/htr.log")
+idlinjer "$tmp/htr.log" > "$tmp/htr.linjer"
+[ "$(grep -c '^private\.interpretation|' "$tmp/htr.linjer")" = 2 ] \
+  && [ "$(grep '^private\.interpretation|' "$tmp/htr.linjer" | LC_ALL=C sort -u | wc -l | tr -d ' ')" = 2 ] \
+  || { cat "$tmp/htr.log" >&2; fail "fortolkning_efter_tekstrevision: forventede to forskellige fortolkningslinjer"; }
+echo "OK fortolkning_efter_tekstrevision (TOTAL $tot_tr; samme forslag før og efter en tekstrevision har hver sin nøgle)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
