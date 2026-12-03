@@ -18,6 +18,9 @@ const pt = (over: Partial<GeoPoint> & { kind: GeoKind; lat: number; lon: number 
   estateId: null,
   unionId: null,
   year: null,
+  stedType: null,
+  omtrentlig: false,
+  laantFra: null,
   ...over,
 });
 const geoOf = (points: GeoPoint[], byPerson: Record<string, GeoPoint[]> = {}, byEstate = {}): Geo => ({

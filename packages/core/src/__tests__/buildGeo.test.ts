@@ -156,3 +156,87 @@ test('buildGeo: EMPTY_GEO er tomt', () => {
   expect(Object.keys(EMPTY_GEO.byPerson)).toHaveLength(0);
   expect(Object.keys(EMPTY_GEO.byEstate)).toHaveLength(0);
 });
+
+// Kort spor 2: effektiv koordinat (opdigtede steder) --------------------------
+const steder2: RawPlace[] = [
+  { id: 100, navn: 'Landet', lat: 56, lon: 10, type: 'land' },
+  { id: 101, navn: 'Regionen', lat: null, lon: null, type: 'region' },
+  { id: 102, navn: 'Bydel', lat: 55.1, lon: 12.1, type: 'bydel', koord_sikkerhed: 'sikker' },
+  { id: 103, navn: 'Huset', lat: null, lon: null, type: 'bygning', parent_id: 102 },
+  { id: 104, navn: 'Stedløs under land', lat: null, lon: null, type: 'by', parent_id: 100 },
+  { id: 105, navn: 'Sogn', lat: 55.5, lon: 11.5, type: 'sogn', koord_sikkerhed: 'omtrentlig' },
+  { id: 106, navn: 'Godssted', lat: 55.9, lon: 11.9, type: 'gods', koord_sikkerhed: 'sikker' },
+  { id: 107, navn: 'Koordinatløst godssted', lat: null, lon: null, type: 'gods' },
+  { id: 108, navn: 'Gammelt sted', lat: 54.5, lon: 10.5 }, // gamle data uden nye felter
+  { id: 109, navn: 'Barnebarn', lat: null, lon: null, type: 'bygning', parent_id: 103 },
+];
+const efterFakta = (stedId: number) =>
+  buildGeo({
+    ...base,
+    places: steder2,
+    persons: [person('p1', 1800, 1870)],
+    facts: [{ subjekt_type: 'person', subjekt_id: 'p1', faktatype: 'fødsel', sted_id: stedId }],
+  });
+const gods = (e: Partial<RawEstate>) =>
+  buildGeo({ ...base, places: steder2, estates: [{ id: 50, navn: 'Gods X', slags: 'gods', ...e }] });
+
+test('effektiv: sted uden koordinat låner forælderens punkt, mærket omtrentlig + laantFra', () => {
+  const pt = efterFakta(103).points[0];
+  expect(pt).toMatchObject({
+    lat: 55.1,
+    lon: 12.1,
+    navn: 'Huset',
+    stedType: 'bygning',
+    omtrentlig: true,
+    laantFra: 'Bydel',
+  });
+});
+
+test('effektiv: lån er kun ét led (ikke bedsteforælderen)', () => {
+  expect(efterFakta(109).points).toHaveLength(0);
+});
+
+test('effektiv: land giver intet punkt, også med koordinater', () => {
+  expect(efterFakta(100).points).toHaveLength(0);
+});
+
+test('effektiv: sted uden koordinat under et land giver intet punkt', () => {
+  expect(efterFakta(104).points).toHaveLength(0);
+});
+
+test('effektiv: eget punkt er ikke lånt; omtrentlig følger koord_sikkerhed', () => {
+  expect(efterFakta(102).points[0]).toMatchObject({ omtrentlig: false, laantFra: null, stedType: 'bydel' });
+  expect(efterFakta(105).points[0]).toMatchObject({ omtrentlig: true, laantFra: null });
+});
+
+test('effektiv: gamle data uden nye felter virker som før', () => {
+  expect(efterFakta(108).points[0]).toMatchObject({ lat: 54.5, omtrentlig: false, laantFra: null, stedType: null });
+});
+
+test('gods: godssted med koordinat giver godsstedets punkt, ikke omtrentligt', () => {
+  const pt = gods({ godssted_id: 106, sted_id: 105 }).byEstate['50'];
+  expect(pt).toMatchObject({
+    lat: 55.9,
+    navn: 'Gods X',
+    placeId: '106',
+    stedType: 'gods',
+    omtrentlig: false,
+    laantFra: null,
+  });
+});
+
+test('gods: koordinatløst godssted + sogn med koordinat giver sognets punkt, omtrentligt', () => {
+  const pt = gods({ godssted_id: 107, sted_id: 105 }).byEstate['50'];
+  expect(pt).toMatchObject({ lat: 55.5, navn: 'Gods X', omtrentlig: true, laantFra: 'Sogn' });
+});
+
+test('gods: godssted af typen region giver intet punkt (intet fald tilbage til sognet)', () => {
+  const geo = gods({ godssted_id: 101, sted_id: 105 });
+  expect(geo.points).toHaveLength(0);
+  expect(geo.byEstate['50']).toBeUndefined();
+});
+
+test('gods: uden godssted_id (gamle data) via sted_id, altid omtrentlig med laantFra = stedets navn', () => {
+  const pt = gods({ sted_id: 106 }).byEstate['50'];
+  expect(pt).toMatchObject({ lat: 55.9, navn: 'Gods X', omtrentlig: true, laantFra: 'Godssted' });
+});
