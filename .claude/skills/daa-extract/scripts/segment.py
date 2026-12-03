@@ -46,11 +46,12 @@ NOISE_RE   = re.compile(r'^\s*(von\s+R\s*E.*|Ridder\s+.+sønner)\s*$', re.I)
 NOISE_RULES = ('anywhere', 'page_header')
 
 
-def is_noise(lines, i, rule):
+def is_noise(lines, i, rule, noise_re=NOISE_RE, page_header_re=None):
     """Er lines[i] støj efter støjreglen `rule`?"""
     if rule not in NOISE_RULES:
         raise ValueError(f'ukendt støjregel: {rule!r}')
-    if not NOISE_RE.match(lines[i]):
+    matcher = noise_re if rule == 'anywhere' else (page_header_re or noise_re)
+    if not matcher.match(lines[i]):
         return False
     if rule == 'anywhere':
         return True
@@ -58,6 +59,11 @@ def is_noise(lines, i, rule):
     while k >= 0 and not lines[k].strip():
         k -= 1
     return k >= 0 and bool(PAGE_RE.match(lines[k]))
+
+
+def _is_profile_noise(lines, i, profile):
+    return is_noise(lines, i, profile['noise_rule'], profile['noise_re'],
+                    profile.get('page_header_re'))
 
 # 1939 har en anden typografi og dermed andre sikre grænser. Regexerne bor
 # samlet i udgaveprofilen nedenfor; de må ikke "forbedre" 2018-20-matchene.
@@ -169,11 +175,12 @@ def flush(posts, cur):
         posts.append(cur)
 
 
-def significant(lines, k, noise_rule='anywhere'):
+def significant(lines, k, noise_rule='anywhere', noise_re=NOISE_RE, page_header_re=None):
     """Indeks for første betydende linje fra k (spring blanke/støj/page over)."""
     while k < len(lines):
         ln = lines[k]
-        if not (PAGE_RE.match(ln) or not ln.strip() or is_noise(lines, k, noise_rule)
+        if not (PAGE_RE.match(ln) or not ln.strip()
+                or is_noise(lines, k, noise_rule, noise_re, page_header_re)
                 or LINJE_NAME.search(ln)):
             return k
         k += 1
@@ -219,7 +226,7 @@ def _segment_2018_20(lines, profile):
                 cur['_pages'].append(page)
             i += 1; continue
 
-        if not line.strip() or is_noise(lines, i, profile['noise_rule']):
+        if not line.strip() or _is_profile_noise(lines, i, profile):
             i += 1; continue
 
         if LINJE_NAME.search(line):          # gren-header uden forudgående romertal
@@ -231,7 +238,8 @@ def _segment_2018_20(lines, profile):
         m = ROMAN_RE.match(line)
         if m:
             roman = m.group(1)
-            j = significant(lines, i + 1, profile['noise_rule'])
+            j = significant(lines, i + 1, profile['noise_rule'], profile['noise_re'],
+                            profile.get('page_header_re'))
             # romertal er en LINJE kun hvis selve header-teksten lige fulgte;
             # ellers er det en kuld-markør (forælder-enumerering)
             nxt = lines[i + 1] if i + 1 < len(lines) else ''
@@ -943,17 +951,30 @@ def _segment_1939(lines, profile):
 #   * `efterskrift_re` afslutter forrige post; derefter er hvert afsnit, der begynder med
 #     `unummereret_post_re`, en unummereret post (afsnittet slutter ved en tom linje).
 #     Øvrig tekst i efterskriften (billedtekst) placeres ikke, men tælles.
-#   * En overskrift, grammatikken ikke kan læse, placeres aldrig stille: en linjeoverskrift uden
-#     romertal, eller en kolon-afsluttet linje efter en post (som ellers klæbede til posten og
-#     lod næste post arve forrige kontekst). Den lukker posten, annullerer kuld og ægteskab og
-#     tælles i rapporten; afvigelser_fra_facit kræver 0.
+#   * Profilen klassificerer også gruppeindledninger og gruppebeskrivelser, herunder den
+#     centrerede kolonløse form. En overskriftslignende gruppeform, som profilen ikke kan
+#     klassificere, eller en øvrig kolon-afsluttet linje efter en post, bliver ulæst. Den lukker
+#     posten, annullerer kuld og ægteskab og tælles i rapporten; afvigelser_fra_facit kræver 0.
 # ---------------------------------------------------------------------------------------------
 LINJE_OVERSKRIFT_GENEREL_RE = re.compile(
     r'^\s*(?:Den\s+\w+(?:\s+\w+){0,3}\s+linje(?:\s+af\s+\d{4})?|Linjen\s+\w+(?:\s+\w+){0,3})\s*$',
     re.I)
 SIDEHOVED_LINJE_RE = re.compile(r'\b([IVXL]{1,6})\s+linje\s*$', re.I)
+SIDEHOVED_GENEREL_RE = re.compile(r'^\s*\S.*\b[IVXL]{1,6}\s+linje\s*$', re.I)
 SLAEGTLED_KULD_RE = re.compile(
     r'^\s*(\w+)\s+slægtled,\s*([IVXL]{1,6}),\s*nr\.\s*(\d{1,4})\s*[-–]\s*(\d{1,4})\.?\s*$')
+AEGTESKAB_UDVIDET_RE = re.compile(
+    r'^\s*((?:(?:af [\w ]+ ægteskab )?med .+)|(?:af \w+ eller \w+ ægteskab)):[\s\-–—]*$',
+    re.I)
+GRUPPEINDLEDNING_GENEREL_RE = re.compile(r'^\s*Til\b.*\bgeneration\b.*:?\s*$', re.I)
+GRUPPEBESKRIVELSE_GENEREL_RE = re.compile(
+    r'^(?:\s*\S+(?:\s+\S+){0,8}s\s+(?i:børn|døtre|sønner|søn|datter)\b.*:\s*|'
+    r'\s{24,}[A-ZÆØÅ]\S*(?:\s+\S+){0,8}s\s+(?i:børn|døtre|sønner|søn|datter)\b.*)\s*$')
+GRUPPEOVERSKRIFT_GENEREL_RE = re.compile(
+    r'^(?:(?i:\s*Til\b.*\bgeneration\b.*)|'
+    r'\s*\S+(?:\s+\S+){0,8}s\s+(?i:børn|døtre|sønner|søn|datter|efterkommere)\b.*:\s*|'
+    r'\s{24,}[A-ZÆØÅ]\S*(?:\s+\S+){0,8}s\s+'
+    r'(?i:børn|døtre|sønner|søn|datter|efterkommere)\b.*)\s*$')
 EFTERSKRIFT_RE = re.compile(r'^\s*Endvidere\s+forekommer\b.*:\s*$', re.I)
 UNUMMERERET_POST_RE = re.compile(r'^\s*[A-ZÆØÅ]\w*(?:\s+\w+){1,4}\s+[–-]\s+\S')
 
@@ -962,7 +983,7 @@ def _naeste_betydende(lines, k, profile):
     """Første linje fra k, der ikke er tom, sidemarkør eller støj efter profilens regel."""
     while k < len(lines):
         if not (profile['page_re'].match(lines[k]) or not lines[k].strip()
-                or is_noise(lines, k, profile['noise_rule'])):
+                or _is_profile_noise(lines, k, profile)):
             return k
         k += 1
     return None
@@ -977,7 +998,7 @@ def _sidehoved_romertal(lines, profile):
         if m:
             side = int(m.group(1))
             continue
-        if line.strip() and is_noise(lines, i, profile['noise_rule']):
+        if line.strip() and _is_profile_noise(lines, i, profile):
             naevnt = profile['sidehoved_linje_re'].search(line)
             out.append((i, side, naevnt.group(1).upper() if naevnt else None))
     return out
@@ -1005,7 +1026,7 @@ def _fritstaaende(lines, i, profile):
         return True
     forrige = lines[i - 1]
     return (not forrige.strip() or bool(profile['page_re'].match(forrige))
-            or is_noise(lines, i - 1, profile['noise_rule']))
+            or _is_profile_noise(lines, i - 1, profile))
 
 
 def stamtavle_forloeb(lines, profile):
@@ -1013,7 +1034,8 @@ def stamtavle_forloeb(lines, profile):
 
     Fælles for segmenteren og overskriftsmanifestet (build_header_manifest), så de læser
     overskrifterne ens. Arter: side, linje, kuld, slaegtled, slaegtled_kuld, aegteskab,
-    efterskrift, post, unummereret, afsnit_slut, ulaest, tekst, kontekst, uplaceret.
+    gruppeindledning, gruppebeskrivelse, efterskrift, post, unummereret, afsnit_slut,
+    ulaest, tekst, kontekst, uplaceret.
     """
     sidehoveder = _sidehoved_romertal(lines, profile)
     out = []
@@ -1033,7 +1055,7 @@ def stamtavle_forloeb(lines, profile):
                 afsnit_aabent = False
                 out.append((i, 'afsnit_slut', None))
             continue
-        if is_noise(lines, i, profile['noise_rule']):
+        if _is_profile_noise(lines, i, profile):
             continue
         m = profile['romertal_re'].match(line)
         if m:
@@ -1056,13 +1078,23 @@ def stamtavle_forloeb(lines, profile):
             post_aaben = efterskrift = afsnit_aabent = False
             out.append((i, 'slaegtled_kuld', m))
             continue
-        for art, noegle in (('slaegtled', 'slaegtled_re'), ('aegteskab', 'aegteskab_re')):
+        for art, noegle in (
+                ('slaegtled', 'slaegtled_re'),
+                ('aegteskab', 'aegteskab_re'),
+                ('gruppeindledning', 'gruppeindledning_re'),
+                ('gruppebeskrivelse', 'gruppebeskrivelse_re')):
             m = profile[noegle].match(line)
             if m:
                 break
         if m:
+            event_data = ({'match': m, 'efter_post': post_aaben}
+                          if art in ('gruppeindledning', 'gruppebeskrivelse') else m)
             post_aaben = efterskrift = afsnit_aabent = False
-            out.append((i, art, m))
+            out.append((i, art, event_data))
+            continue
+        if profile['gruppeoverskrift_re'].match(line):
+            post_aaben = efterskrift = afsnit_aabent = False
+            out.append((i, 'ulaest', None))
             continue
         if profile['efterskrift_re'].match(line):
             post_aaben = afsnit_aabent = False
@@ -1195,6 +1227,8 @@ def segmenter_stamtavle_generel(lines, profile):
             marr = None
         elif art == 'aegteskab':
             marr = norm(data.group(1))
+        elif art in ('gruppeindledning', 'gruppebeskrivelse') and data['efter_post']:
+            kuld = marr = None
         elif art == 'efterskrift':
             nummererede = [p for p in posts if p['postklasse'] == 'nummereret']
             efter = nummererede[-1]['lokal_id'] if nummererede else None
@@ -1276,6 +1310,8 @@ UDGAVE_PROFILER = {
         'post_requires_spaerret_navn': False,
         'lokal_id_dele': ('linje', 'nr_label'),
         'noise_rule': 'anywhere',
+        'noise_re': NOISE_RE,
+        'page_header_re': NOISE_RE,
     },
     '1939': {
         'segmenter': _segment_1939,
@@ -1330,20 +1366,26 @@ UDGAVE_PROFILER['2018-20-v2'] = {
 }
 
 # 2018-20-r2 (7b L1a): udgavens nyere stamtavleafsnit gennem den generelle segmenter. Linjens
-# romertal læses af linje_overskrift_re eller sidehovedet (aldrig af LINJE_NAME); støjreglen er
-# v2's. De eksisterende profiler og deres segmentere er uændrede.
+# romertal læses af linje_overskrift_re eller sidehovedet (aldrig af LINJE_NAME); både
+# støj- og sidehovedmatchere er profildata. De eksisterende profiler og deres segmentere er
+# uændrede.
 UDGAVE_PROFILER['2018-20-r2'] = {
     'segmenter': _segment_stamtavle_generel,
     'page_re': PAGE_RE,
     'post_re': POST_RE,
     'slaegtled_re': SLGT_RE,
     'romertal_re': ROMAN_RE,
-    'aegteskab_re': MARR_RE,
+    'aegteskab_re': AEGTESKAB_UDVIDET_RE,
     'noise_rule': 'page_header',
+    'noise_re': SIDEHOVED_GENEREL_RE,
+    'page_header_re': SIDEHOVED_GENEREL_RE,
     'linje_overskrift_re': LINJE_OVERSKRIFT_GENEREL_RE,
     'linje_romertal_kontekst': ('overskrift', 'sidehoved'),
     'sidehoved_linje_re': SIDEHOVED_LINJE_RE,
     'slaegtled_kuld_re': SLAEGTLED_KULD_RE,
+    'gruppeindledning_re': GRUPPEINDLEDNING_GENEREL_RE,
+    'gruppebeskrivelse_re': GRUPPEBESKRIVELSE_GENEREL_RE,
+    'gruppeoverskrift_re': GRUPPEOVERSKRIFT_GENEREL_RE,
     'efterskrift_re': EFTERSKRIFT_RE,
     'unummereret_post_re': UNUMMERERET_POST_RE,
     'filter_page_noise': False,

@@ -489,7 +489,7 @@ class TestStamtavleGenerel(unittest.TestCase):
         self.assertEqual((rapport["poster"], rapport["unummererede"]), (13, 2))
         self.assertEqual(rapport["pr_linje"], {"IV": 7, "V": 2, "VI": 4})
         self.assertEqual(rapport["linje_via"], {"IV": "overskrift", "V": "overskrift", "VI": "sidehoved"})
-        self.assertEqual((rapport["kontekstlinjer"], rapport["uplacerede_linjer"]), (5, 2))
+        self.assertEqual((rapport["kontekstlinjer"], rapport["uplacerede_linjer"]), (2, 2))
         nummererede = [p for p in posts if p["postklasse"] == "nummereret"]
         self.assertEqual([p["lokal_id"] for p in nummererede],
                          [f"IV.{n}" for n in range(1, 8)] + ["V.1", "V.2"]
@@ -533,6 +533,72 @@ class TestStamtavleGenerel(unittest.TestCase):
         self.assertEqual(rapport2["pr_linje"], {"IV": 7, "V": 2, "VI": 4})
         self.assertEqual(next(p for p in posts2 if p["lokal_id"] == "VI.1")["kuld"], "VI")
 
+    def test_sidehovedmatcher_er_profilejet(self):
+        tekst = R2_OPDIGTET.replace(
+            "von Remtest – von Eksempelsted – VI linje",
+            "PRØVESTED – EKSEMPEL – VI linje",
+        )
+        posts, rapport = segment_r2(tekst)
+        self.assertEqual(rapport["pr_linje"], {"IV": 7, "V": 2, "VI": 4})
+        self.assertEqual(rapport["linje_via"]["VI"], "sidehoved")
+        self.assertEqual(next(p for p in posts if p["lokal_id"] == "VI.1")["linje"], "VI")
+
+    def test_kolonloes_gruppebeskrivelse_lukker_post(self):
+        tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                          Prøvegruppens børn med NN",
+        )
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual((by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]), (None, None))
+
+    def test_ukendt_kolonloes_gruppeoverskrift_stopper(self):
+        tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                          Prøvegruppens efterkommere",
+        )
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertIn(
+            "ulaeste_overskrifter",
+            [a["felt"] for a in segment.afvigelser_fra_facit(rapport, R2_FACIT)],
+        )
+
+    def test_profilform_gruppeindledning(self):
+        gruppe_tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                     Til den opdigtede generation hørte prøvegruppen:",
+        )
+        gruppe_posts, gruppe_rapport = segment_r2(gruppe_tekst)
+        gruppe_by = {p["lokal_id"]: p for p in gruppe_posts if p["lokal_id"]}
+        self.assertEqual(gruppe_rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(gruppe_by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual(
+            (gruppe_by["IV.7"]["kuld"], gruppe_by["IV.7"]["aegteskab_kontekst"]),
+            (None, None),
+        )
+
+    def test_profilform_aegteskab_uden_aegtefaelle(self):
+        aegteskab_tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                     af første eller andet ægteskab:",
+        )
+        aegteskab_posts, aegteskab_rapport = segment_r2(aegteskab_tekst)
+        aegteskab_by = {p["lokal_id"]: p for p in aegteskab_posts if p["lokal_id"]}
+        self.assertEqual(aegteskab_rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(
+            aegteskab_by["IV.7"]["aegteskab_kontekst"],
+            "af første eller andet ægteskab",
+        )
+
     def test_eksisterende_profiler_uaendret(self):
         # sha'erne er målt på c13cd4e9 FØR den generelle profil kom til (byte-identisk output).
         import hashlib
@@ -571,10 +637,10 @@ class TestStamtavleGenerel(unittest.TestCase):
         self.assertEqual(p["2018-20-r2"]["noise_rule"], "page_header")
 
     def test_ukendt_overskrift_stopper(self):
-        # (a) En ægteskabsoverskrift, grammatikken ikke kan læse, efter en post: den må hverken klæbe
+        # (a) En overskrift, grammatikken ikke kan læse, efter en post: den må hverken klæbe
         # til posten eller lade næste post arve den forrige kontekst — og kørslen afviger.
         tekst = efter_linje(R2_OPDIGTET, "6.        Frida", "",
-                            "                     af første eller andet ægteskab:", "")
+                            "                     uklassificeret prøveforløb:", "")
         posts, rapport = segment_r2(tekst)
         by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
         self.assertEqual(rapport["pr_linje"], {"IV": 7, "V": 2, "VI": 4})       # tallene alene ser intet
@@ -582,9 +648,9 @@ class TestStamtavleGenerel(unittest.TestCase):
         self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
         self.assertEqual((by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]), (None, None))
         self.assertIn("ulaeste_overskrifter", [a["felt"] for a in segment.afvigelser_fra_facit(rapport, R2_FACIT)])
-        # (b) En gruppeindledning midt mellem poster er også en ulæst overskrift.
+        # (b) En ukendt gruppeform midt mellem poster er også en ulæst overskrift.
         _, rapport_b = segment_r2(efter_linje(
-            R2_OPDIGTET, "5.        Erik", "", "                     Til samme generation hørte formentlig:", ""))
+            R2_OPDIGTET, "5.        Erik", "", "                     Prøvegruppens efterkommere:", ""))
         self.assertEqual(len(rapport_b["ulaeste_overskrifter"]), 1)
         # (c) En linje uden overskrift og uden sidehoved: romertallet bliver kuld, og linjens poster
         # lander i den forrige linje -> tal, dubletter og afvigelse; aldrig en stille placering.

@@ -1140,21 +1140,31 @@ class Test1939Kort(unittest.TestCase):
 # ---------------------------------------------------------------------------------------------
 # 2018-20-r2 (7b L1a Task 9): samme opdigtede tekst som test_segment.R2_OPDIGTET
 # ---------------------------------------------------------------------------------------------
-from test_segment import R2_OPDIGTET, efter_linje, segment_r2  # noqa: E402
+from test_segment import R2_OPDIGTET, efter_linje  # noqa: E402
 
 R2_PROFIL = {'grammar': '2018-20-r2', 'entry_codes': ['IV', 'V', 'VI']}
 
 
-def r2_legacy(text):
-    """Segmenterens egen læsning som sammenligningspartner (en ny slægt har ingen legacy-rækker)."""
-    posts, _ = segment_r2(text)
-    return legacy_for([(f"{p['linje']}-{p['nr_label']}", p['linje'], p['nr'], p['slaegtled_lokal'],
-                        p['slaegtled_gennem'], p['kuld']) for p in posts if p['postklasse'] == 'nummereret'])
+R2_HAANDSKREVET_LEGACY = legacy_for([
+    ('IV-1', 'IV', 1, 1, None, None),
+    ('IV-2', 'IV', 2, 2, None, None),
+    ('IV-3', 'IV', 3, 2, None, None),
+    ('IV-4', 'IV', 4, 3, None, 'I'),
+    ('IV-5', 'IV', 5, 3, None, 'I'),
+    ('IV-6', 'IV', 6, 3, None, 'II'),
+    ('IV-7', 'IV', 7, 3, None, 'II'),
+    ('V-1', 'V', 1, 1, None, None),
+    ('V-2', 'V', 2, 1, None, None),
+    ('VI-1', 'VI', 1, 1, None, None),
+    ('VI-2', 'VI', 2, 2, None, None),
+    ('VI-3', 'VI', 3, 2, None, None),
+    ('VI-4', 'VI', 4, 2, None, None),
+])
 
 
 def build_r2(text=R2_OPDIGTET, legacy=None):
     return bhm.build_manifest(text.encode('utf-8'), R2_PROFIL,
-                              r2_legacy(text) if legacy is None else legacy)
+                              R2_HAANDSKREVET_LEGACY if legacy is None else legacy)
 
 
 class TestR2Grammatik(unittest.TestCase):
@@ -1190,9 +1200,28 @@ class TestR2Grammatik(unittest.TestCase):
         self.assertEqual(placement(m, 'IV-6')['kuld_label'], 'II')
         self.assertEqual(placement(m, 'VI-1')['entry_code'], 'VI')
 
+    def test_r2_kolonloes_gruppegraense_bruger_haandskrevet_facit(self):
+        tekst = efter_linje(R2_OPDIGTET, '6.        Frida',
+                            '                          Prøvegruppens børn med NN')
+        forventet = [
+            ({**row, 'kuld': None} if row['record_key'] == 'IV-7' else dict(row))
+            for row in R2_HAANDSKREVET_LEGACY
+        ]
+        m = build_r2(tekst, legacy=forventet)
+        p = placement(m, 'IV-7')
+        self.assertEqual(p['status'], 'machine_ok')
+        self.assertIsNone(p['kuld_label'])
+
+    def test_r2_udvidet_aegteskab_bliver_header(self):
+        tekst = efter_linje(R2_OPDIGTET, '6.        Frida',
+                            '                     af første eller andet ægteskab:')
+        m = build_r2(tekst)
+        self.assertEqual(bhm.summary(m)['counts']['headers']['header_aegteskab'], 2)
+        self.assertEqual(placement(m, 'IV-7')['status'], 'machine_ok')
+
     def test_r2_ulaest_overskrift_unresolved(self):
         tekst = efter_linje(R2_OPDIGTET, '6.        Frida', '',
-                            '                     af første eller andet ægteskab:', '')
+                            '                     uklassificeret prøveforløb:', '')
         m = build_r2(tekst)
         p = placement(m, 'IV-7')
         self.assertEqual(p['status'], 'unresolved')
@@ -1201,7 +1230,7 @@ class TestR2Grammatik(unittest.TestCase):
         self.assertEqual(placement(m, 'IV-6')['status'], 'machine_ok')
         self.assertEqual(placement(m, 'V-1')['status'], 'machine_ok')    # en ny linje læser igen
         uden = '\n'.join(l for l in R2_OPDIGTET.split('\n') if 'VI linje' not in l)
-        m2 = build_r2(uden, legacy=r2_legacy(R2_OPDIGTET))
+        m2 = build_r2(uden, legacy=R2_HAANDSKREVET_LEGACY)
         self.assertFalse(m2['invariants']['linje_overskrifter_svarer_til_entries'])
         self.assertIn({'record_key': 'VI-1', 'field': 'mangler_i_rendition'}, m2['disagreements'])
 

@@ -222,6 +222,9 @@ def _scan_generel(text: str, gp: dict[str, Any]
         elif art == 'aegteskab':
             char_from, char_to = _span(line, bases[i])
             activate('aegteskab', _header('header_aegteskab', text, char_from, char_to, pages[i], pages[i], {}))
+        elif art in ('gruppeindledning', 'gruppebeskrivelse') and data['efter_post']:
+            active.pop('kuld', None)
+            active.pop('aegteskab', None)
         elif art == 'ulaest':
             active.pop('kuld', None)
             active.pop('aegteskab', None)
