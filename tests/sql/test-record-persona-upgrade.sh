@@ -61,7 +61,10 @@ for f in db-migrations.sql db-rls.sql db-migrations.sql db-rls.sql; do q "$dbu" 
 new=$(sha "$dbu")
 [ "$new" = "$fresh" ] || { echo "UPGRADE_BODY_OR_ACL_MISMATCH" >&2; diff <(echo "$fresh") <(echo "$new") >&2 || true; exit 1; }
 expected_ops=$( { echo "$base_ops"; echo record_persona; } | LC_ALL=C sort -u)
-[ "$(ops "$dbu")" = "$expected_ops" ] || { echo "UPGRADE_OPERATION_SET_MISMATCH" >&2; diff <(echo "$expected_ops") <(ops "$dbu") >&2 || true; exit 1; }
+# Mindst basens operationer + record_persona (ingen tabt); senere blokke (7b L1a: structure_create) må tilføje flere.
+# Ligheden med den friske base kræves for sig nedenfor.
+mangler_ops() { LC_ALL=C comm -23 <(echo "$expected_ops") <(ops "$1" | LC_ALL=C sort -u); }
+[ -z "$(mangler_ops "$dbu")" ] || { echo "UPGRADE_OPERATION_SET_MISMATCH" >&2; mangler_ops "$dbu" >&2; exit 1; }
 [ "$(ops "$dbu")" = "$fresh_ops" ] || { echo "UPGRADE_OPERATION_SET_NOT_FRESH" >&2; exit 1; }
 tests "$dbu"
 echo UPGRADE_OK
@@ -97,7 +100,8 @@ for f in tests/sql/evidence-promotion-bootstrap.sql "$tmp/schema.sql" "$tmp/db-r
 [ "$(ops "$dbp")" = "$base_ops" ] || { echo "PROD_FORM_BASE_INVALID: basens CHECK-mængde afviger fra 2)" >&2; exit 1; }
 q "$dbp" -1 -f "$tmp/hale.sql" -f db-rls.sql
 [ "$(sha "$dbp")" = "$fresh" ] || { echo "PROD_FORM_BODY_OR_ACL_MISMATCH" >&2; diff <(echo "$fresh") <(sha "$dbp") >&2 || true; exit 1; }
-[ "$(ops "$dbp")" = "$expected_ops" ] || { echo "PROD_FORM_OPERATION_SET_MISMATCH" >&2; diff <(echo "$expected_ops") <(ops "$dbp") >&2 || true; exit 1; }
+[ -z "$(mangler_ops "$dbp")" ] && [ "$(ops "$dbp")" = "$fresh_ops" ] \
+  || { echo "PROD_FORM_OPERATION_SET_MISMATCH" >&2; diff <(echo "$fresh_ops") <(ops "$dbp") >&2 || true; exit 1; }
 q "$dbp" -f tests/sql/run-db-verify-disposable.sql
 tests "$dbp"
 echo PROD_FORM_OK
