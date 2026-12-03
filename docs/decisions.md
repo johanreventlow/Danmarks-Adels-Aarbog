@@ -2,6 +2,24 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
+
+> Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
+
+- **S4 er en ny writer; `placement_ceremoni.sql` røres ikke.** Ceremonien virker på hele kilden og har sin egen
+  COMMIT. Writeren placerer kun importens records under importen. Spec'ens »tør kørsel på Reventlow giver dagens
+  resultat« bevises ved, at writerens forhåndsvisning af Reventlows records på en prod-kopi er lig de nuværende
+  placeringer. Afvigelse fra spec'ens ordlyd (»generaliseres«), samme bevis.
+- **Valgregel for S3:** hver post køres to gange med `gpt-5.6-terra`. Er svarene enige om indholdet, gælder det
+  første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
+  6c-3).
+- **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Fund (backlog, latent, ikke rettet):** `private.reimport_canonical_json_text` sorterer nøgler med `ORDER BY 1` uden
+  `COLLATE "C"`, så samme indhold *kan* give forskellig sha på baser med forskellig kollation, når nøgler som `B`/`a`
+  forekommer. Det er ikke observeret: den forskel i TOTAL mellem CI og lokalt, der fik mistanken frem, skyldtes, at to
+  versioner af kontrolværktøjet blev sammenlignet (rettet 3/12 efter L1a Task 1's diagnose). Gemte hashes afhænger af
+  funktionen, så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"` som hærdning.
+
 ## BESLUTTET: enkeltposter rettes i data; en visningsregel, der kompenserer for et dataproblem, er midlertidig (2026-12-03)
 
 > Projektejeren 3/12, efter #541's fjerde visningslag (#598): »behold 598, lav oprydnings-issue og skriv
