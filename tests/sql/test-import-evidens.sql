@@ -3,7 +3,7 @@
 -- (bootstrap + schema.sql + db-rls.sql, eventuelt med migrationerne):
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
 -- Grupper: register (operationsregistret, Task 5-7), struktur (Task 5: structure_create), persona (Task 6:
--- record_persona_create, slaegt_tekst og de seks prædikater), placering (Task 7: header_evidence, record_placement og
+-- record_persona_create, slaegt_tekst og de syv prædikater), placering (Task 7: header_evidence, record_placement og
 -- den fælles placeringsplanlægger).
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base. Gruppen struktur indlæser selv
@@ -483,7 +483,7 @@ ROLLBACK;
 
 -- =====================================================================================================================
 -- Gruppe persona (Task 6, S2b): record_persona_create skriver under en import en source_persona uden identitet på
--- helpostens ene mention (fra S1), og blokken import-evidens-l1a lægger vocab-rækken slaegt_tekst og de seks nye
+-- helpostens ene mention (fra S1), og blokken import-evidens-l1a lægger vocab-rækken slaegt_tekst og de syv nye
 -- prædikater. Fixture (import-kontrol/persona-hjaelpere.sql): kilde med sekvens-id, profilerne pc-profil (S1 og S2b) og
 -- pc-uden-prefix, importen testslaegt-pc-import og en fremmed kildepost med persona. S1 kører med den rigtige
 -- source_evidence-writer. Writerne kaldes som ejer med redaktørens uid; app.creation_import_element sættes pr. element.
@@ -756,7 +756,7 @@ BEGIN
 END $t$;
 \echo OK payload_lukket
 
--- nye_praedikater_aktive (designvalg 7): de seks rækker med præcis kind/value_kind/kategori (kategorien som
+-- nye_praedikater_aktive (designvalg 7): de syv rækker med præcis kind/value_kind/kategori (kategorien som
 -- referenceprædikatets), status active og introduced_in trin7b-l1a; ingen er promoverbare (ingen regel, ikke i viewet).
 DO $t$
 BEGIN
@@ -765,15 +765,17 @@ BEGIN
                        ';' ORDER BY p.predicate COLLATE "C")
        FROM private.interpretation_predicate p WHERE p.introduced_in='trin7b-l1a'),
     'event.divorce|event|∅|event|active;lineage.adelsnavn|property|∅|name|active;'
-    'person.cause_of_death|property|∅|text|active;person.convent_entry|event|embede|event|active;'
+    'person.birth_name|property|∅|name|active;person.cause_of_death|property|∅|text|active;'
+    'person.convent_entry|event|embede|event|active;'
     'person.ennoblement|event|titel|event|active;person.floruit|property|∅|date_raw|active');
   PERFORM pg_temp.forvent('nye_praedikater_aktive (kategori som referencen)',
     (SELECT string_agg(format('%s=%s',n.predicate,(n.category IS NOT DISTINCT FROM r.category)),',' ORDER BY n.predicate COLLATE "C")
        FROM (VALUES ('person.floruit','person.birth'),('person.cause_of_death','person.death'),
+                    ('person.birth_name','person.name_variant'),
                     ('person.ennoblement','person.title'),('person.convent_entry','person.office'),
                     ('event.divorce','event.marriage'),('lineage.adelsnavn','lineage.introduction')) x(ny,ref)
        JOIN private.interpretation_predicate n ON n.predicate=x.ny JOIN private.interpretation_predicate r ON r.predicate=x.ref),
-    'event.divorce=t,lineage.adelsnavn=t,person.cause_of_death=t,person.convent_entry=t,'
+    'event.divorce=t,lineage.adelsnavn=t,person.birth_name=t,person.cause_of_death=t,person.convent_entry=t,'
     'person.ennoblement=t,person.floruit=t');
   PERFORM pg_temp.forvent('nye_praedikater_aktive (ikke promoverbare)',
     ((SELECT count(*) FROM private.interpretation_predicate_promotable v
@@ -781,7 +783,7 @@ BEGIN
      +(SELECT count(*) FROM private.interpretation_promotion_rule_line l
        JOIN private.interpretation_predicate p ON p.predicate=l.predicate WHERE p.introduced_in='trin7b-l1a'))::text,'0');
   PERFORM pg_temp.forvent('nye_praedikater_aktive (i alt)',
-    (SELECT count(*) FROM private.interpretation_predicate WHERE status='active' AND introduced_in<>'db-verify-fixture')::text,'48');
+    (SELECT count(*) FROM private.interpretation_predicate WHERE status='active' AND introduced_in<>'db-verify-fixture')::text,'49');
 END $t$;
 \echo OK nye_praedikater_aktive
 
@@ -798,7 +800,7 @@ BEGIN
   END IF;
   EXECUTE v_seed;
   PERFORM pg_temp.forvent('praedikat_drift_afvises (idempotent)',
-    (SELECT count(*) FROM private.interpretation_predicate WHERE introduced_in='trin7b-l1a')::text,'6');
+    (SELECT count(*) FROM private.interpretation_predicate WHERE introduced_in='trin7b-l1a')::text,'7');
   BEGIN
     PERFORM set_config('session_replication_role','replica',true);
     UPDATE private.interpretation_predicate SET category='embede' WHERE predicate='person.ennoblement';

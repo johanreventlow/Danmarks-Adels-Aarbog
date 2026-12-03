@@ -56318,11 +56318,12 @@ END $$;
 REVOKE ALL ON FUNCTION public.red_apply_reimport_structure_create(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_apply_reimport_structure_create(uuid,text,jsonb) TO authenticated;
 
--- ---------- L1a Task 6: slaegt_tekst og seks prædikater (designvalg 6 og 7) ----------
+-- ---------- L1a Task 6: slaegt_tekst og syv prædikater (designvalg 6 og 7) ----------
 -- slaegt_tekst er en ny observation_kind (record_kind har intet vokabular): én record pr. slægt med slægtens indledende
--- tekst; den kører S2/S3 med egne profiler og har ingen persona. De seks prædikater er data (ingen CHECK), aktive og ikke
+-- tekst; den kører S2/S3 med egne profiler og har ingen persona. De syv prædikater er data (ingen CHECK), aktive og ikke
 -- promoverbare i L1a (interpretation_promotion_rule røres ikke). Kategorien er referenceprædikatets: person.birth,
--- person.death, event.marriage og lineage.introduction har ingen; person.title har titel, person.office embede.
+-- person.death, person.name_variant, event.marriage og lineage.introduction har ingen; person.title har titel,
+-- person.office embede.
 -- Prædikatrækkerne er uforanderlige (trg_interpretation_predicate_mutation). Blokken indsætter derfor med
 -- ON CONFLICT DO NOTHING og kontrollerer bagefter eksakt lighed på alle kolonner undtagen created_at (Codex M3): afviger en
 -- eksisterende række, fejler den med IMPORT_EVIDENS_PRAEDIKAT_DRIFT: <prædikater> (vocab-rækken:
@@ -56336,7 +56337,8 @@ DECLARE
     {"predicate":"person.ennoblement","interpretation_kind":"event","category":"titel","value_kind":"event"},
     {"predicate":"person.convent_entry","interpretation_kind":"event","category":"embede","value_kind":"event"},
     {"predicate":"event.divorce","interpretation_kind":"event","category":null,"value_kind":"event"},
-    {"predicate":"lineage.adelsnavn","interpretation_kind":"property","category":null,"value_kind":"name"}]';
+    {"predicate":"lineage.adelsnavn","interpretation_kind":"property","category":null,"value_kind":"name"},
+    {"predicate":"person.birth_name","interpretation_kind":"property","category":null,"value_kind":"name"}]';
   v_afvig text;
 BEGIN
   INSERT INTO private.vocab(scheme,code,label) VALUES ('observation_kind','slaegt_tekst',v_vocab_label)

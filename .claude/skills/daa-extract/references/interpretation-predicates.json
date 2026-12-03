@@ -129,6 +129,13 @@
     {
       "category": null,
       "interpretation_kind": "property",
+      "predicate": "person.birth_name",
+      "promotable": false,
+      "value_kind": "name"
+    },
+    {
+      "category": null,
+      "interpretation_kind": "property",
       "predicate": "person.burial",
       "promotable": false,
       "value_kind": "date_raw"

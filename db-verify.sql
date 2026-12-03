@@ -3024,7 +3024,7 @@ BEGIN
   END IF;
   SELECT count(*) INTO v_count FROM private.interpretation_predicate
    WHERE status='active' AND introduced_in<>'db-verify-fixture';
-  IF v_count<48 THEN RAISE EXCEPTION 'PREDICATE_SEED_INCOMPLETE: %', v_count; END IF;
+  IF v_count<49 THEN RAISE EXCEPTION 'PREDICATE_SEED_INCOMPLETE: %', v_count; END IF;
   SELECT count(*) INTO v_count FROM private.interpretation_predicate
    WHERE introduced_in='db-verify-fixture';
   IF v_count<>8 THEN RAISE EXCEPTION 'PREDICATE_FIXTURE_SEED_COUNT: %', v_count; END IF;

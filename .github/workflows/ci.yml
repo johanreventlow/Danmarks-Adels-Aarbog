@@ -511,7 +511,7 @@ jobs:
           # 7b L1a Task 5: operationsregistret (læser filer i repoet; kør fra roden) og structure_create (ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=struktur -f tests/sql/test-import-evidens.sql
-          # 7b L1a Task 6: record_persona_create, slaegt_tekst og de seks prædikater (læser blokken i db-migrations.sql; ruller tilbage).
+          # 7b L1a Task 6: record_persona_create, slaegt_tekst og de syv prædikater (læser blokken i db-migrations.sql; ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=persona -f tests/sql/test-import-evidens.sql
           # 7b L1a Task 7: header_evidence, record_placement og placeringsplanlæggeren (ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=placering -f tests/sql/test-import-evidens.sql
