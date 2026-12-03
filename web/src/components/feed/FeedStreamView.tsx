@@ -5,12 +5,12 @@
 // mere«, hvert parti som egen blok i op til tre spalter.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  bookmarkPersonId, createFeedStream, resumeStream, TEMP_DISABLED_KINDS,
+  bookmarkPersonId, createFeedStream, kanBliveForsideVaerdig, resumeStream, TEMP_DISABLED_KINDS,
   type FeedCard, type FeedPinInput, type FeedStream, type HaendelserBy, type LivsdatoBy,
   type NaevntGrundlag, type StorieBy,
 } from '@daa/feed';
 import { radius } from '@daa/theme';
-import { buildWebFeedAux, withFeedBios } from '../../data/feedAux';
+import { buildFeedBioSubjectIds, buildWebFeedAux, withFeedBios } from '../../data/feedAux';
 import { hentFeedBios } from '../../data/feedBios';
 import { hentForsideData } from '../../data/forside/klient';
 import type { ForsideData } from '../../data/forside/format';
@@ -147,13 +147,16 @@ export function FeedStreamView({
       const afgjort = () => { if (direkteUdestaar !== null) direkteUdestaar -= 1; };
       const aktiv = () => alive && !filBrugt;
       frist = setTimeout(() => { if (alive) setFristUdloebet(true); }, FEED_FOERSTE_UDDELING_FRIST_MS);
-      void hentFeedBios(canon, model.persons.map((p) => p.id)).then(
+      // Biografier og livsdatoer kun for personer, der kan komme på forsiden (krav 1-3; #607 pkt 1c): feedet bygger
+      // kun kort om forsideværdige personer (forsideKrav nedenfor), så de andres tekst ville aldrig blive brugt.
+      const kandidater = model.persons.filter((p) => kanBliveForsideVaerdig(p, Number(today.slice(0, 4)))).map((p) => p.id);
+      void hentFeedBios(canon, kandidater).then(
         (b) => { if (aktiv()) { setBios(b.bioBy); setBiosKomplet(b.komplet); } },
         (e) => { if (aktiv()) { console.warn('[feed] biografier fejlede:', e); setBioError(String((e as Error)?.message ?? e)); } },
       ).finally(afgjort);
       // Loaderne sluger selv deres fejl (tomt = degraderet feed); .catch er kun et værn, så en
       // uventet afvisning aldrig lader første uddeling vente for evigt.
-      void loadLivsdatoBy(canon).catch(() => ({})).then((ld) => { if (aktiv()) setLivsdatoBy(ld); }).finally(afgjort);
+      void loadLivsdatoBy(canon, new Set(buildFeedBioSubjectIds(canon, kandidater))).catch(() => ({})).then((ld) => { if (aktiv()) setLivsdatoBy(ld); }).finally(afgjort);
       void loadHaendelserBy(canon).catch(() => ({})).then((hs) => { if (aktiv()) setHaendelserBy(hs); }).finally(afgjort);
       void loadStorieBy(canon).catch(() => ({})).then((stories) => { if (aktiv()) setStorieBy(stories); }).finally(afgjort);
       void hentPersonerMedBillede(canon).then((s) => { if (aktiv()) setPersonerMedBillede(s); }).finally(afgjort);
@@ -195,7 +198,7 @@ export function FeedStreamView({
       if (u) brugFil(u); else direkte();
     });
     return () => { alive = false; clearTimeout(frist); };
-  }, [model]);
+  }, [model, today]);
   const alleAfgjort = (bios !== null || bioError !== null)
     && livsdatoBy !== null && haendelserBy !== null && storieBy !== null && naevntGrundlag !== null
     && personerMedBillede !== undefined;

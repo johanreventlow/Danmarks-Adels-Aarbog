@@ -2,7 +2,7 @@
 // → buildModel. Lean udgave af mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder
 // behøver — ikke Aux/godser/våben). Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import { supabase } from '../supabase';
-import { byggPostMarkeringer, type RawPostMarkering, aarSpaend, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, oploesRelativDato, parseYear, getAll, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet } from '@daa/core';
+import { byggPostMarkeringer, type RawPostMarkering, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, getAll, livsdatoFelter, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
 import { byggLinjeRaekker } from './linjeRaekker';
@@ -98,15 +98,10 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // Fallback til visning_navn er MIDLERTIDIG kompat (spec §4.9) — visning_fuldt_navn er NULL
     // for personer der endnu ikke er regenereret efter udledt-slægtsnavn-backfillen.
     name: personVisningsnavn(p, boern.has(String(p.id))),
-    born: parseYear(p.visning_foedt),
-    died: parseYear(p.visning_doed),
-    foedtSpaend: aarSpaend(p.visning_foedt),
-    // »† s.å.« opløses mod fødslen, så et barn, der døde samme år, ikke får et åbent dødsår.
-    doedSpaend: aarSpaend(p.visning_doed == null ? null : oploesRelativDato(p.visning_doed, p.visning_foedt ?? null) ?? p.visning_doed),
+    // born/died, spændene og teksterne: samme læsning som forside-filens Vercel-funktion (#607 pkt 1c).
+    ...livsdatoFelter(p.visning_foedt, p.visning_doed),
     floruit: p.visning_floruit ?? null,
     years: fmtVisningsAar(p.visning_foedt, p.visning_doed, p.visning_floruit),
-    foedtTekst: p.visning_foedt ?? null,
-    doedTekst: p.visning_doed ?? null,
     title: p.visning_titel ?? '',
     fornavne: p.visning_navn ?? null,
     bio: '',

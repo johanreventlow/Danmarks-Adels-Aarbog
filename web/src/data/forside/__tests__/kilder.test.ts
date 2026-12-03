@@ -17,7 +17,7 @@ const klient = (tabeller: Record<string, Svar>, rpc: (navn: string, args: Record
 afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
 
 describe('forside/kilder', () => {
-  it.each(['../kilder', '../../feedAux', '../../haendelser'])('%s importerer ikke den env-bundne klient', async (modul) => {
+  it.each(['../kilder', '../kandidater', '../../feedAux', '../../haendelser'])('%s importerer ikke den env-bundne klient', async (modul) => {
     vi.stubEnv('VITE_SUPABASE_URL', '');
     vi.stubEnv('VITE_SUPABASE_ANON_KEY', '');
     await expect(import(/* @vite-ignore */ modul)).resolves.toBeTruthy();
@@ -47,12 +47,6 @@ describe('forside/kilder', () => {
     await expect(fetchInChunks(ids, async (bid) => (bid[0] === 400
       ? { data: null, error: { message: 'timeout' } } : { data: [], error: null }))).rejects.toEqual({ message: 'timeout' });
     expect(await fetchInChunks([], run)).toEqual([]);
-  });
-
-  it('hentPersonIder giver sorterede tal', async () => {
-    const { hentPersonIder } = await import('../kilder');
-    const sb = klient({ person: { data: [{ id: 12 }, { id: '3' }, { id: 7 }], error: null } });
-    expect(await hentPersonIder(sb as never)).toEqual([3, 7, 12]);
   });
 
   it('hentPersonerMedBilledeRaa: kun personer bag billeder, gæsten kan se', async () => {
