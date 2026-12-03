@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hentForsideData } from '../klient';
+import { forhaandsHentForsideData, hentForsideData } from '../klient';
 
 const NU = Date.parse('2026-11-24T10:00:00.000Z');
 const del = (data: unknown) => ({ komplet: true, data });
@@ -64,6 +64,47 @@ describe('hentForsideData', () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
+  // #607 pkt 1b: den første besøgende efter en deploy får filen, når den er bygget (11–16 s), i stedet for at vente på hele
+  // den direkte hentning (18–28 s).
+  it('sen fil: null ved fristen, og den gyldige fil gives videre, når den kommer', async () => {
+    vi.useFakeTimers();
+    let svarSent: (r: Response) => void = () => {};
+    const naarSent = vi.fn();
+    const p = hentForsideData({
+      fetchFn: vi.fn(() => new Promise<Response>((res) => { svarSent = res; })) as unknown as typeof fetch,
+      fristMs: 2000, nu: () => NU, naarSent,
+    });
+    await vi.advanceTimersByTimeAsync(2001);
+    expect(await p).toBeNull();
+    expect(naarSent).not.toHaveBeenCalled();
+    svarSent(new Response(JSON.stringify(gyldig()), { status: 200, headers: { 'content-type': 'application/json' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(naarSent).toHaveBeenCalledTimes(1);
+    expect(naarSent.mock.calls[0][0].personIder).toEqual(['1']);
+  });
+
+  it('sen fil, der er ugyldig, gives ikke videre', async () => {
+    vi.useFakeTimers();
+    let svarSent: (r: Response) => void = () => {};
+    const naarSent = vi.fn();
+    const p = hentForsideData({
+      fetchFn: vi.fn(() => new Promise<Response>((res) => { svarSent = res; })) as unknown as typeof fetch,
+      fristMs: 2000, nu: () => NU, naarSent,
+    });
+    await vi.advanceTimersByTimeAsync(2001);
+    expect(await p).toBeNull();
+    svarSent(new Response(JSON.stringify(gyldig({ version: 1 })), { status: 200, headers: { 'content-type': 'application/json' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(naarSent).not.toHaveBeenCalled();
+  });
+
+  it('fil inden for fristen: naarSent kaldes ikke (filen er allerede returneret)', async () => {
+    const naarSent = vi.fn();
+    const fd = await hentForsideData({ fetchFn: svar(JSON.stringify(gyldig())), nu: () => NU, naarSent });
+    expect(fd?.version).toBe(2);
+    expect(naarSent).not.toHaveBeenCalled();
+  });
+
   it('HTML-svar (rewrite til index.html) giver null', async () => {
     expect(await hentForsideData({ fetchFn: svar('<!doctype html><html></html>', 200, 'text/html'), nu: () => NU })).toBeNull();
   });
@@ -84,5 +125,44 @@ describe('hentForsideData', () => {
   it('manglende del giver null', async () => {
     const { haendelser: _udeladt, ...uden } = gyldig();
     expect(await hentForsideData({ fetchFn: svar(JSON.stringify(uden)), nu: () => NU })).toBeNull();
+  });
+});
+
+// #607 pkt 2: filen afhænger ikke af modellen, så på sider med feedet hentes den fra første øjeblik, i stedet for at vente
+// på hele loadModel (~1,7 s).
+describe('forhaandsHentForsideData', () => {
+  it.each([['/', ''], ['/slaegt/reventlow', '']])('starter hentningen på en side med feedet (%s)', (sti, soeg) => {
+    const fetchFn = svar(JSON.stringify(gyldig()));
+    expect(forhaandsHentForsideData(sti, soeg, { fetchFn })).toBe(true);
+    expect(fetchFn).toHaveBeenCalledWith('/api/forside-data');
+    // Ryd op: brug forhåndshentningen, så den ikke hænger ved til næste test.
+    return hentForsideData({ nu: () => NU });
+  });
+
+  it.each([['/person/1', ''], ['/slaegt/reventlow/stamtrae', ''], ['/soeg', '?q=x'], ['/redaktion', ''], ['/redaktion/person/1', '']])(
+    'henter ikke på en side uden feedet (%s)', (sti, soeg) => {
+      const fetchFn = svar(JSON.stringify(gyldig()));
+      expect(forhaandsHentForsideData(sti, soeg, { fetchFn })).toBe(false);
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+  it('hentForsideData bruger forhåndshentningen én gang, derefter en ny hentning', async () => {
+    const forhaand = svar(JSON.stringify(gyldig()));
+    forhaandsHentForsideData('/', '', { fetchFn: forhaand });
+    const senere = svar(JSON.stringify(gyldig()));
+    expect((await hentForsideData({ fetchFn: senere, nu: () => NU }))?.version).toBe(2);
+    expect(senere).not.toHaveBeenCalled();
+    expect((await hentForsideData({ fetchFn: senere, nu: () => NU }))?.version).toBe(2);
+    expect(senere).toHaveBeenCalledTimes(1);
+    expect(forhaand).toHaveBeenCalledTimes(1);
+  });
+
+  it('en fejlet forhåndshentning giver null (direkte hentning), ikke en ubehandlet afvisning', async () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fejl = vi.fn(async () => { throw new TypeError('netværk væk'); }) as unknown as typeof fetch;
+    forhaandsHentForsideData('/', '', { fetchFn: fejl });
+    await Promise.resolve();
+    expect(await hentForsideData({ fetchFn: svar(JSON.stringify(gyldig())), nu: () => NU })).toBeNull();
+    spy.mockRestore();
   });
 });
