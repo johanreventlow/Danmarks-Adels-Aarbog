@@ -15,7 +15,8 @@
 # så jsonlite ikke skal skrive integer64 (et id over int4 fejler højlydt i stedet for at blive forvansket).
 #
 # Kør fra repo-roden:  Rscript tools/kort-wikidata/udtraek.R <mappe>     (privat mappe uden for repoet)
-# Skriver <mappe>/steder.json, <mappe>/godser.json og <mappe>/alle_steder.json (alle steder, kun til genbrug).
+# Skriver <mappe>/steder.json, <mappe>/godser.json og <mappe>/alle_steder.json (alle steder, kun til genbrug) samt
+# <mappe>/kontekst.json (Task 6: pr. sted højst 8 synlige fakta med visningsnavn, faktatype og år; kun D.0-gatede).
 suppressPackageStartupMessages({ library(DBI); library(RPostgres); library(jsonlite) })
 source("R/tng-qa/02-pull-ours.R")
 
@@ -97,4 +98,39 @@ skriv <- function(df, fil) {
 skriv(steder, "steder.json")
 skriv(godser, "godser.json")
 skriv(alle_steder, "alle_steder.json")
+# Kontekst til ark-siden (Task 6): pr. sted højst N_FAKTA synlige fakta med personens visningsnavn, faktatype og år.
+# Kun D.0-synlige personer/familier; en familie vises uden navn. FAIL CLOSED: findes offentlighedsfunktionerne ikke
+# (eller kan rollen ikke kalde dem), skrives ingen kontekst. Filen bærer gate-mærket, som byg_ark.py kræver.
+N_FAKTA <- 8L
+gates <- dbGetQuery(con, "
+  SELECT count(*)::int4 AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public' AND p.proname IN ('person_offentlig', 'family_offentlig')")$n
+if (gates < 2L) stop("Offentlighedsfunktionerne public.person_offentlig/family_offentlig findes ikke — kontekstfilen skrives ikke (fail closed)")
+fakta <- dbGetQuery(con, "
+  WITH offp AS MATERIALIZED (SELECT p.id FROM public.person p WHERE public.person_offentlig(p.id)),
+       offf AS MATERIALIZED (SELECT f.id FROM public.family f WHERE public.family_offentlig(f.id)),
+       r AS (
+         SELECT f.sted_id, f.faktatype,
+                CASE WHEN f.subjekt_type = 'person' THEN (SELECT p.visning_navn FROM public.person p WHERE p.id = f.subjekt_id) END AS person,
+                extract(year FROM a.date_min)::int4 AS aar,
+                row_number() OVER (PARTITION BY f.sted_id ORDER BY a.date_min NULLS LAST, f.id) AS rk
+         FROM public.fact f
+         LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
+         LEFT JOIN public.assertion a ON a.id = c.valgt_assertion_id
+         WHERE f.sted_id IS NOT NULL
+           AND ((f.subjekt_type = 'person' AND f.subjekt_id IN (SELECT id FROM offp))
+             OR (f.subjekt_type = 'family' AND f.subjekt_id IN (SELECT id FROM offf))))
+  SELECT sted_id::int4 AS sted_id, faktatype, person, aar FROM r WHERE rk <= 8 ORDER BY sted_id, rk")
+kontekst <- list(version = 1L, gate = "person_offentlig+family_offentlig", n_fakta_max = N_FAKTA, steder = list())
+for (i in seq_len(nrow(steder))) {
+  sid <- as.character(steder$id[i])
+  f <- fakta[fakta$sted_id == steder$id[i], , drop = FALSE]
+  kontekst$steder[[sid]] <- list(
+    n = steder$n_offentlige[i],
+    fakta = lapply(seq_len(nrow(f)), function(j)
+      list(person = if (is.na(f$person[j])) NULL else f$person[j], faktum = f$faktatype[j],
+           aar = if (is.na(f$aar[j])) NULL else f$aar[j])))
+}
+write_json(kontekst, file.path(out, "kontekst.json"), na = "null", null = "null", auto_unbox = TRUE, digits = NA)
+
 cat(nrow(steder), "steder,", nrow(godser), "godser,", nrow(alle_steder), "steder i alt (kun genbrug) →", out, "\n")

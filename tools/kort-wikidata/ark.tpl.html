@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ark-sha256" content="ARKSHA">
+<title>Kort spor 2: stikprøve og valgark</title>
+<style>
+  :root { --ink:#1f1b16; --muted:#6b6358; --line:#e3ddd2; --bg:#faf7f1; --card:#fff; --accent:#7a1f2b; --ok:#2f6b3a; --warn:#9a5b00; --fokus:#1b5fa8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.5 Georgia, 'Times New Roman', serif; color:var(--ink); background:var(--bg); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); padding:12px 24px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:18px; margin:26px 0 6px; border-bottom:2px solid var(--accent); padding-bottom:4px; }
+  .intro { max-width:860px; color:var(--muted); font-size:14px; margin:0 0 8px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-family: system-ui, sans-serif; font-size:13px; }
+  .bar button { font:inherit; padding:6px 12px; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; }
+  .bar button.prim { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .bar label { display:flex; gap:6px; align-items:center; }
+  .progress { font-weight:600; }
+  main { padding:6px 24px 80px; max-width:940px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 18px; margin:0 0 14px; }
+  .card.done { border-left:5px solid var(--ok); }
+  .card.open { border-left:5px solid var(--warn); }
+  .card.fokus { outline:3px solid var(--fokus); }
+  .navn { font-size:17px; font-weight:600; }
+  .meta { font-family: system-ui, sans-serif; font-size:12.5px; color:var(--muted); }
+  .meta a, td a { color:var(--accent); }
+  .kontekst { margin:8px 0; padding:8px 12px; background:#f6f2ea; border-radius:8px; font-size:14px; }
+  .kontekst ul { margin:4px 0 0 18px; padding:0; }
+  table { border-collapse:collapse; font-family:system-ui,sans-serif; font-size:13px; width:100%; margin-top:6px; }
+  td, th { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; }
+  .valg { font-family: system-ui, sans-serif; font-size:14px; display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+  .valg label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+  .pr { margin-left:26px; color:var(--muted); }
+  .skjult { display:none; }
+  .hint { font-family: system-ui, sans-serif; font-size:12px; color:var(--muted); }
+  #ud { width:100%; height:120px; font: 12px monospace; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kort spor 2: stikprøve og valgark</h1>
+  <p class="intro">Del 1 er en stikprøve af matcherens automatiske resultater: vælg <b>ok</b>, <b>forkert identitet</b> (det er et andet sted)
+  eller <b>for upræcist</b> (rigtigt sted, men punktet er for groft). Del 2 er de mest brugte uafklarede steder: vælg den rigtige kandidat
+  og om punktet er præcist eller omtrentligt, vælg »ingen af dem«, eller spring over. Intet er forudvalgt. Svarene gemmes i browseren;
+  til sidst trykker du <b>Eksportér svar</b>.</p>
+  <div class="bar">
+    <span class="progress" id="progress"></span>
+    <label><input type="checkbox" id="kunAabne" checked> Vis kun ubesvarede</label>
+    <button class="prim" id="eksport">Eksportér svar</button>
+    <button id="kopier">Kopiér svar</button>
+    <button id="nulstil">Nulstil</button>
+    <span class="hint">Taster: j/k næste/forrige · stikprøve 1 ok, 2 forkert identitet, 3 for upræcist · ark 1-5 kandidat, 0 ingen, s spring over, p præcis, o omtrentlig · u kun ubesvarede · e eksport</span>
+  </div>
+  <textarea id="ud" class="skjult" readonly></textarea>
+</header>
+<main>
+  <h2 id="h-stikproeve">Del 1: stikprøve af automatiske resultater</h2>
+  <section id="stikproeve"></section>
+  <h2 id="h-ark">Del 2: valgark for uafklarede steder</h2>
+  <section id="ark"></section>
+</main>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+const DATA = JSON.parse(document.getElementById('data').textContent);
+const NOEGLE = 'kortspor2:' + DATA.input_sha256.slice(0, 16);
+const LAG = { sikre_steder: 'sikkert sted', sikre_godser: 'sikkert gods', omtrentlige: 'omtrentlig', uden_for_kernen: 'søgefund uden for kernen' };
+let svar = {};
+try { svar = JSON.parse(localStorage.getItem(NOEGLE) || '{}'); } catch (e) { svar = {}; }
+const gem = () => { try { localStorage.setItem(NOEGLE, JSON.stringify(svar)); } catch (e) { /* uden lager: ingen autosave */ } tegnStatus(); };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const noegle = (k) => k.art + ':' + k.id;
+const erQid = (q) => /^Q[1-9][0-9]*$/.test(q || '');
+let fokus = null;
+
+function besvaret(k) {
+  const s = svar[noegle(k)];
+  if (!s || !s.valg) return false;
+  if (k.kort === 'stikproeve') return ['ok', 'forkert_identitet', 'for_upraecist'].includes(s.valg);
+  if (s.valg === 'ingen' || s.valg === 'spring') return true;
+  return s.valg === 'kandidat' && erQid(s.qid) && (s.praecision === 'praecis' || s.praecision === 'omtrentlig');
+}
+function links(q, lat, lon) {
+  const d = [];
+  if (erQid(q)) d.push(`<a href="https://www.wikidata.org/wiki/${q}" target="_blank" rel="noopener">Wikidata</a>`);
+  if (typeof lat === 'number' && typeof lon === 'number')
+    d.push(`<a href="https://www.openstreetmap.org/?mlat=${lat}&amp;mlon=${lon}#map=13/${lat}/${lon}" target="_blank" rel="noopener">OpenStreetMap</a>`);
+  return d.join(' · ');
+}
+function kontekstHtml(k) {
+  let h = '<div class="kontekst">';
+  h += k.foraelder ? `Overordnet sted: <b>${esc(k.foraelder.navn)}</b>` : 'Overordnet sted: <i>ingen / ukendt</i>';
+  if (k.sted) h += `<br>Godset ligger ved stedet: <b>${esc(k.sted.navn)}</b>`;
+  if (k.godser && k.godser.length) h += `<br>Godser, der bruger stedet: ${k.godser.map(esc).join(', ')}`;
+  h += `<br>Offentlige fakta på stedet: <b>${k.n}</b>`;
+  if (k.fakta && k.fakta.length) {
+    h += '<ul>' + k.fakta.map((f) => `<li>${esc(f.person || 'en familie')}: ${esc(f.faktum)}${f.aar ? ' ' + esc(f.aar) : ''}</li>`).join('') + '</ul>';
+  }
+  if (k.grund) h += `<div class="meta">Matcherens grund: ${esc(k.grund)}</div>`;
+  return h + '</div>';
+}
+function kandidatTabel(k) {
+  if (!k.kandidater.length) return '<div class="meta">Ingen kandidater.</div>';
+  const rk = k.kandidater.map((c, i) => `<tr><td>${k.kort === 'ark' ? (i + 1) : (i === 0 ? 'valgt' : '')}</td><td>${esc(c.label)} <span class="meta">${esc(c.qid)}</span></td>
+    <td>${esc(c.type)}${c.kerne === false ? ' (uden for kernen)' : ''}</td>
+    <td>${c.afstand_foraelder != null ? c.afstand_foraelder + ' km fra overordnet' : (c.km != null ? c.km + ' km' : '')}</td>
+    <td>${links(c.qid, c.lat, c.lon)}</td></tr>`).join('');
+  return `<table><tr><th></th><th>Kandidat</th><th>Type</th><th>Afstand</th><th>Links</th></tr>${rk}</table>`;
+}
+function valgHtml(k) {
+  const key = noegle(k), s = svar[key] || {}, nm = 'v' + k.nr;
+  const r = (v, t, ekstra) => `<label><input type="radio" name="${nm}" value="${v}" ${s.valg === v ? 'checked' : ''}> ${t}</label>${ekstra || ''}`;
+  if (k.kort === 'stikproeve') {
+    return '<div class="valg">' + r('ok', '1 · Ok (rigtigt sted, punktet er godt nok)') + r('forkert_identitet', '2 · Forkert identitet (det er et andet sted)')
+      + r('for_upraecist', '3 · For upræcist (rigtigt sted, punktet er for groft)') + '</div>';
+  }
+  const kand = k.kandidater.map((c, i) => `<label><input type="radio" name="${nm}" value="kand:${i}" ${(s.valg === 'kandidat' && s.qid === c.qid) ? 'checked' : ''}> ${i + 1} · ${esc(c.label)} (${esc(c.type)}, ${esc(c.qid)})</label>`).join('');
+  const pr = `<div class="pr">Punktet er: <label><input type="radio" name="p${k.nr}" value="praecis" ${s.praecision === 'praecis' ? 'checked' : ''}> p · præcis</label>
+    <label><input type="radio" name="p${k.nr}" value="omtrentlig" ${s.praecision === 'omtrentlig' ? 'checked' : ''}> o · omtrentlig</label></div>`;
+  return '<div class="valg">' + kand + pr + r('ingen', '0 · Ingen af dem (stedet får ingen koordinat)') + r('spring', 's · Spring over (afgør ikke nu)') + '</div>';
+}
+function tegnKort(k) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.nr = k.nr;
+  const lagTekst = k.kort === 'stikproeve' ? ` · lag: ${esc(LAG[k.lag] || k.lag)}` : '';
+  el.innerHTML = `<div><span class="navn">${esc(k.navn)}</span>
+    <span class="meta">${esc(k.art)} ${k.id}${lagTekst}${k.kort === 'stikproeve' ? ' · valgt: ' + esc(k.type) + ', ' + esc(k.sikkerhed) : ''}</span></div>
+    ${kontekstHtml(k)}${kandidatTabel(k)}${valgHtml(k)}`;
+  el.addEventListener('click', () => { sætFokus(k.nr); });
+  el.querySelectorAll('input[type=radio]').forEach((inp) => inp.addEventListener('change', () => {
+    if (inp.name.startsWith('p')) saet(k, { praecision: inp.value });
+    else if (inp.value.startsWith('kand:')) saet(k, { valg: 'kandidat', qid: k.kandidater[+inp.value.slice(5)].qid });
+    else saet(k, { valg: inp.value, qid: null, praecision: null });
+  }));
+  return el;
+}
+function saet(k, ændring) {
+  const key = noegle(k);
+  svar[key] = Object.assign({}, svar[key] || {}, ændring);
+  if (svar[key].valg && svar[key].valg !== 'kandidat') { delete svar[key].qid; delete svar[key].praecision; }
+  gem();
+  const gammel = document.querySelector(`[data-nr="${k.nr}"]`);
+  const ny = tegnKort(k);
+  gammel.replaceWith(ny);
+  opdaterKort(k);
+}
+function opdaterKort(k) {
+  const el = document.querySelector(`[data-nr="${k.nr}"]`);
+  const ok = besvaret(k);
+  el.classList.toggle('done', ok);
+  el.classList.toggle('open', !ok);
+  el.classList.toggle('fokus', fokus === k.nr);
+  const skjul = document.getElementById('kunAabne').checked && ok && fokus !== k.nr;
+  el.classList.toggle('skjult', skjul);
+}
+function alleOpdater() { DATA.kort.forEach(opdaterKort); }
+function synlige() { return DATA.kort.filter((k) => !document.querySelector(`[data-nr="${k.nr}"]`).classList.contains('skjult')); }
+function sætFokus(nr) {
+  fokus = nr; alleOpdater();
+  const el = document.querySelector(`[data-nr="${nr}"]`);
+  if (el) el.scrollIntoView({ block: 'center' });
+}
+function flyt(d) {
+  const v = synlige().map((k) => k.nr);
+  if (!v.length) return;
+  const i0 = v.indexOf(fokus);
+  const i = i0 < 0 ? (d > 0 ? 0 : v.length - 1) : Math.min(Math.max(i0 + d, 0), v.length - 1);
+  sætFokus(v[i]);
+}
+function tegn() {
+  document.getElementById('stikproeve').innerHTML = '';
+  document.getElementById('ark').innerHTML = '';
+  for (const k of DATA.kort) document.getElementById(k.kort === 'stikproeve' ? 'stikproeve' : 'ark').appendChild(tegnKort(k));
+  alleOpdater(); tegnStatus();
+}
+function tegnStatus() {
+  const s = DATA.kort.filter((k) => k.kort === 'stikproeve'), a = DATA.kort.filter((k) => k.kort === 'ark');
+  document.getElementById('progress').textContent =
+    `Stikprøve ${s.filter(besvaret).length}/${s.length} · ark ${a.filter(besvaret).length}/${a.length} · i alt ${DATA.kort.filter(besvaret).length}/${DATA.kort.length}`;
+}
+function eksportTekst() {
+  const htmlFil = decodeURIComponent((location.pathname || '').split('/').pop() || '');
+  const ud = { ark: 'kort-spor2-stikproeve-og-valg', html_sha256: document.querySelector('meta[name="ark-sha256"]').content,
+    input_sha256: DATA.input_sha256, html_fil: htmlFil, tidspunkt: new Date().toISOString(),
+    svar: DATA.kort.map((k) => { const s = svar[noegle(k)] || {};
+      return { kort: k.kort, art: k.art, id: k.id, valg: s.valg || null, qid: s.valg === 'kandidat' ? s.qid : null,
+               praecision: s.valg === 'kandidat' ? (s.praecision || null) : null }; }) };
+  return { tekst: JSON.stringify(ud, null, 1), mangler: DATA.kort.filter((k) => !besvaret(k)).length };
+}
+document.getElementById('kunAabne').addEventListener('change', alleOpdater);
+document.getElementById('eksport').addEventListener('click', () => {
+  const { tekst, mangler } = eksportTekst();
+  if (mangler && !confirm(`${mangler} kort er ikke besvaret (flet afviser filen, til alle er besvaret). Eksportér alligevel?`)) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([tekst], { type: 'application/json' }));
+  a.download = 'svar-kort-spor2.json';
+  a.click();
+  const ta = document.getElementById('ud'); ta.value = tekst; ta.classList.remove('skjult');
+});
+document.getElementById('kopier').addEventListener('click', async () => {
+  const { tekst } = eksportTekst();
+  const ta = document.getElementById('ud'); ta.value = tekst; ta.classList.remove('skjult');
+  try { await navigator.clipboard.writeText(tekst); alert('Svarene er kopieret.'); } catch (e) { ta.select(); }
+});
+document.getElementById('nulstil').addEventListener('click', () => {
+  if (!confirm('Slet alle dine svar i arket?')) return;
+  svar = {}; gem(); tegn();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target && e.target.tagName;
+  if (t === 'TEXTAREA' || (t === 'INPUT' && e.target.type === 'text')) return;
+  const k = DATA.kort.find((x) => x.nr === fokus);
+  const taste = e.key;
+  if (taste === 'j' || taste === 'ArrowDown') { e.preventDefault(); flyt(1); }
+  else if (taste === 'k' || taste === 'ArrowUp') { e.preventDefault(); flyt(-1); }
+  else if (taste === 'u') { const c = document.getElementById('kunAabne'); c.checked = !c.checked; alleOpdater(); }
+  else if (taste === 'e') document.getElementById('eksport').click();
+  else if (k && k.kort === 'stikproeve' && /^[1-3]$/.test(taste)) saet(k, { valg: ['ok', 'forkert_identitet', 'for_upraecist'][+taste - 1] });
+  else if (k && k.kort === 'ark') {
+    if (taste === '0') saet(k, { valg: 'ingen' });
+    else if (taste === 's') saet(k, { valg: 'spring' });
+    else if (taste === 'p' || taste === 'o') saet(k, { praecision: taste === 'p' ? 'praecis' : 'omtrentlig' });
+    else if (/^[1-5]$/.test(taste) && k.kandidater[+taste - 1]) saet(k, { valg: 'kandidat', qid: k.kandidater[+taste - 1].qid });
+  }
+});
+tegn();
+</script>
+</body>
+</html>
