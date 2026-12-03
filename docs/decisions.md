@@ -70,6 +70,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
   6c-3).
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Køn udtrækkes ikke af modellen** (som prompt 1.1.0 for Reventlow). L1b sætter `person.koen` efter spec'ens regel
+  (søn/datter, ægteskabets modpart, titelord); uafklaret → kort. Bliver det mange kort, kan en lille målrettet
+  modelkørsel på netop de poster komme senere.
+- **Fødenavn får sit eget prædikat** (det syvende nye i PR 2's blok) i stedet for `person.name_variant`, så L2's
+  promotionsregel bliver en direkte oversættelse til faktatypen `fødenavn` (#401), som appen viser. En navnevariant
+  dækker også stavemåder og andre navneformer og ville kræve, at reglen gætter ud fra »f.« i citatet.
+- **Overskrifter, segmenteringen ikke kan læse (Task 9):** grammatikken lærer gruppeindledningen og »af første eller
+  andet ægteskab:« som profilnøgler; ukendte former stopper stadig tørkørslen.
 - **Fund (backlog, latent, ikke rettet):** `private.reimport_canonical_json_text` sorterer nøgler med `ORDER BY 1` uden
   `COLLATE "C"`, så samme indhold *kan* give forskellig sha på baser med forskellig kollation, når nøgler som `B`/`a`
   forekommer. Det er ikke observeret: den forskel i TOTAL mellem CI og lokalt, der fik mistanken frem, skyldtes, at to
