@@ -192,7 +192,11 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    opslag (`private.interpretation.predicate`/`.interpretation_kind`, `private.interpretation_promotion.rule_key`), og
    efter L1a Task 2 gav de `INDHOLDSHASH_NOEGLEREGEL_MANGLER`; `[[person:<id>|…]]` i tekst og `place.parent_id`
    hashedes med id'et (falsk rød mellem kopi og prod); `decided_by_name` hashedes (samme redaktør krævet). Nu: se
-   »Indhold, der var usynligt, og hashreglerne (L1a Task 3)« nedenfor.
+   »Indhold, der var usynligt, og hashreglerne (L1a Task 3)« nedenfor. **Ikke lukket:** en reference TIL en
+   fortolkning (`interpretation_observation.interpretation_id`, `interpretation.supersedes_id`,
+   `interpretation_promotion.interpretation_id`) giver stadig `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, fordi
+   `private.interpretation` ikke har en nøgleregel; `write_interpretation_proposal` skriver `interpretation_observation`,
+   så den første rigtige forslagsimport fejler dér (se »Rester«).
 
 Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kloner, så også fixturens uuid'er er
 forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
@@ -291,7 +295,8 @@ er det; se nedenfor.)
   sorteringsnøglen `(navn, type, parent_id)`; to steder med samme navn og type under samme sted er tvetydige.
   `sted_parent_reference`.
 - **`*_by_name`** (`decided_by_name`, `promoted_by_name`, `reopened_by_name`, `created_by_name`) fjernes som aktør, så kopi
-  og prod ikke skal køres af samme redaktør. `aktoernavn_fjernes`.
+  og prod ikke skal køres af samme redaktør. Det fjerner også writer-konstanter som `reimport writer` og `evidence
+  ingest`; `decision_origin` bærer stadig forskellen på menneske og maskine. `aktoernavn_fjernes`.
 - **`extraction_run.run_key`/`input_sha256`** (pkt. 4 ovenfor): normaliseret i linjen og i nøglen
   (`source_id, run_key, schema_version, extractor_version, profile_version` + ankrene); tvillingesøgningen
   sammenligner på den normaliserede værdi (`import_kontrol.normaliseret_kolonne`), så to manifest-afledte kørsler
@@ -302,7 +307,15 @@ Linjernes og nøglernes komponenter bruger samme værdi (`import_kontrol.vaerdi_
 ændrede sig fra `04c53bd7…` til `3d631450…` (AUDITPAYLOAD-linjerne, kørslens `run_key` i nøglen og linjen,
 `decided_by_name` ude, narrativets link som nøgle), e2e's fra `a816fd0a…` til `76df51b1…`.
 
-**Rester:** heltals-id'er i en payload under nøgler, der ikke ender på `_id`/`_ids` (fx et array af person-id'er i en
+**Rester:** først og fremmest har `private.interpretation` ingen nøgleregel. Den er versioneret
+(`UNIQUE (interpretation_key, version)`), men `interpretation_key` er en uuid uden FK og fjernes, så en regel kræver en
+id-fri sorteringsnøgle og en afgørelse. Indtil da giver enhver reference til en fortolkning
+`INDHOLDSHASH_NOEGLEREGEL_MANGLER`: `interpretation_observation.interpretation_id` (skrives af
+`write_interpretation_proposal`, schema.sql), `interpretation.supersedes_id` og `interpretation_promotion.interpretation_id`
+(promotionsrækkens `batch_id` → `interpretation_promotion_batch` har heller ingen regel). `vocab_fk_bevares` prøver kun
+et forslag uden observationer og uden forgænger; promotionsreglerne prøves direkte med `stabil_noegle`. Desuden:
+`interpretation_party` (PK `interpretation_key` uuid, `party_role`, `version`) kan to forslags parter være id-frit ens
+i linjerne. Heltals-id'er i en payload under nøgler, der ikke ender på `_id`/`_ids` (fx et array af person-id'er i en
 L1-klasses `result_receipt`), kan projektionen ikke kende; ende-til-ende-testen med to baser fanger det for de klasser,
 den kører. Tekst-FK'en `private.text_revision_reconciliation.revision_element_id` → `reimport_event` (art ingen) giver
 stadig `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, hvis en import skriver den. Uuid-kolonner uden FK (`stream_ref`,

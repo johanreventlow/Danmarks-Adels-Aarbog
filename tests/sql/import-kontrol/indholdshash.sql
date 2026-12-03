@@ -101,6 +101,10 @@
 --   7. Kolonnereglerne (Fable I3): LUKKET i L1a Task 3. Tekst-FK'er til opslagstabeller (interpretation.predicate,
 --      .interpretation_kind, interpretation_promotion.rule_key) erstattes af opslagsrækkens naturlige nøgle
 --      (vocab_fk_bevares); [[…]]-id'er og place.parent_id som under 1; *_by_name fjernes som aktør (aktoernavn_fjernes).
+--      IKKE lukket: private.interpretation har ingen nøgleregel (interpretation_key er en uuid; kræver en afgørelse), så
+--      en reference til en fortolkning (interpretation_observation.interpretation_id, som write_interpretation_proposal
+--      skriver; interpretation.supersedes_id; interpretation_promotion.interpretation_id) giver stadig
+--      INDHOLDSHASH_NOEGLEREGEL_MANGLER (README, »Rester«).
 --   Payload-projektionens rest: heltals-id'er under nøgler, der ikke ender på _id/_ids (fx et array af person-id'er i en
 --   L1-klasses result_receipt), kan ikke kendes; ende-til-ende-testen med to baser fanger det for de klasser, den kører.
 -- Fejlkoder (exit ≠ 0 via SELECT 1/0): INDHOLDSHASH_VARIABEL_MANGLER, INDHOLDSHASH_IMPORT_UKENDT og, én linje pr. fund

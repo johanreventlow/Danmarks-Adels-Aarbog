@@ -67,7 +67,7 @@
 #                                    person_create-AUDITPAYLOAD-linjer afviger.
 #   vocab_fk_bevares                 (L1a Task 3) kloner _hv1/_hv2 af _ha med en fortolkningslignende kørsel og et forslag,
 #                                    der kun adskiller sig i prædikatet (-v trin=forslag_a/_b): grønne, TOTAL afviger, kun
-#                                    fortolkningslinjen.
+#                                    fortolkningslinjen; to seedede promotionsregler giver to forskellige stabile nøgler.
 #   koersel_run_key_synlig           (L1a Task 3) _hv1 mod _hv3 (-v trin=forslag_c: kun runner-sha'en er anden): TOTAL
 #                                    afviger, kun kørslens og forslagets linje.
 #   koersler_uden_poster_entydige    (L1a Task 3) klon _hk1 med to fortolkningslignende kørsler uden kildeposter
@@ -541,7 +541,15 @@ idlinjer "$tmp/hv1.log" > "$tmp/hv1.linjer"; idlinjer "$tmp/hv2.log" > "$tmp/hv2
 [ "$tot_v1" != "$tot_v2" ] && [ "$(afvigende "$tmp/hv1.linjer" "$tmp/hv2.linjer")" = 'private.interpretation ' ] \
   && [ "$(LC_ALL=C comm -3 "$tmp/hv1.linjer" "$tmp/hv2.linjer" | wc -l | tr -d ' ')" = 2 ] \
   || { diff "$tmp/hv1.linjer" "$tmp/hv2.linjer" >&2 || true; fail "vocab_fk_bevares: TOTAL $tot_v1 / $tot_v2 skulle afvige i præcis fortolkningslinjen"; }
-echo "OK vocab_fk_bevares (TOTAL $tot_v1 ≠ $tot_v2; kun prædikatet er forskelligt, kun fortolkningslinjen afviger)"
+# De to andre opslagsregler (interpretation_promotion.rule_key/rule_version → interpretation_promotion_rule, og dens
+# rule_key → interpretation_promotion_rule_line) prøves direkte på schema.sql's seedede regler: to regler giver to
+# forskellige nøgler (en promotionsrække kan endnu ikke hashes: interpretation_id og batch_id peger på tabeller uden regel).
+q "$HV1" -f "$D/hjaelpere.sql"
+n_r1=$(a "$HV1" "SELECT import_kontrol.stabil_noegle('private.interpretation_promotion_rule',jsonb_build_object('rule_key','person-name-v1','rule_version',1))")
+n_r2=$(a "$HV1" "SELECT import_kontrol.stabil_noegle('private.interpretation_promotion_rule',jsonb_build_object('rule_key','person-byname-v1','rule_version',1))")
+[[ "$n_r1" =~ ^[0-9a-f]{64}$ ]] && [[ "$n_r2" =~ ^[0-9a-f]{64}$ ]] && [ "$n_r1" != "$n_r2" ] \
+  || fail "vocab_fk_bevares: promotionsreglernes nøgler $n_r1 / $n_r2 er ikke to forskellige nøgler"
+echo "OK vocab_fk_bevares (TOTAL $tot_v1 ≠ $tot_v2; kun prædikatet er forskelligt, kun fortolkningslinjen afviger; to promotionsregler, to nøgler)"
 [ "$tot_v1" != "$tot_v3" ] && [ "$(afvigende "$tmp/hv1.linjer" "$tmp/hv3.linjer")" = 'private.extraction_run private.interpretation ' ] \
   && [ "$(LC_ALL=C comm -3 "$tmp/hv1.linjer" "$tmp/hv3.linjer" | wc -l | tr -d ' ')" = 4 ] \
   || { diff "$tmp/hv1.linjer" "$tmp/hv3.linjer" >&2 || true; fail "koersel_run_key_synlig: TOTAL $tot_v1 / $tot_v3 skulle afvige i kørslens og forslagets linje"; }
