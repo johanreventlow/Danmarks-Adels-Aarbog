@@ -436,6 +436,73 @@ test_that("en ukendt operation falder aldrig igennem til person_create", {
   expect_true("rollback" %in% g$seen())
 })
 
+# --- 7b L1a Task 6: record_persona_create (S2b) --------------------------------------------------------------------
+# Opdigtet helpost (record-nøgle testslaegt-r-p1); payloaden er {source_record_key, mention_id, mention_text_sha256}.
+record_persona_create_manifest <- function(counts = list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L,
+                                                          record_persona_create = 1L),
+                                           dependency_class = "record_persona_create") {
+  list(
+    manifest_content_sha256 = sha("a"),
+    source = list(id = 17L, profile_id = "test-persona-profile-v1", profile_sha256 = sha("b")),
+    expected_counts = counts,
+    operations = list(list(
+      element_id = "record-persona-create:testslaegt-r-p1",
+      dependency_class = dependency_class,
+      source_record_key = "testslaegt-r-p1",
+      mention_id = "11111111-2222-4333-8444-555555555555",
+      mention_text_sha256 = sha("c")
+    ))
+  )
+}
+
+record_persona_create_gateway <- function(manifest, receipt = list(status = "oprettet")) {
+  seen <- character()
+  sent <- NULL
+  base <- reimport_gateway(manifest)
+  inner <- base$gateway$call
+  list(seen = function() seen, sent = function() sent, gateway = list(call = function(name, ...) {
+    seen <<- c(seen, name)
+    if (identical(name, "record_persona_create")) { sent <<- list(...)[[3L]]; return(receipt) }
+    inner(name, ...)
+  }))
+}
+
+test_that("record_persona_create kalder sin egen writer og tælles som record_persona_create", {
+  manifest <- record_persona_create_manifest()
+  expect_identical(names(reimport_writer_expected_counts(manifest)),
+                   c("person_creates", "source_evidence", "record_persona_create"))
+  for (status in c("oprettet", "genbrugt")) {
+    g <- record_persona_create_gateway(manifest, list(status = status))
+    result <- execute_reimport(manifest, sha("e"), "dry-run", g$gateway)
+    expect_identical(result$status, "finalized")
+    expect_true("record_persona_create" %in% g$seen())
+    expect_false("person_create" %in% g$seen())
+    # Payloaden er operationen uden runnerens felter: ingen person, intet ark, intet source_id.
+    expect_identical(sort(names(g$sent())), c("mention_id", "mention_text_sha256", "source_record_key"))
+  }
+})
+
+test_that("en record_persona_create uden sin tælling, med flertalsnavnet eller med forkert antal afvises", {
+  expect_error(validate_reimport_manifest(record_persona_create_manifest(
+    list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L))), "REIMPORT_MANIFEST_COUNTS_INVALID")
+  expect_error(validate_reimport_manifest(record_persona_create_manifest(
+    list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L, record_persona_creates = 1L))),
+    "REIMPORT_MANIFEST_COUNTS_INVALID")
+  expect_error(validate_reimport_manifest(record_persona_create_manifest(
+    list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L, record_persona_create = 2L))),
+    "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("en record_persona_create-kvittering uden oprettet/genbrugt stopper kæden", {
+  manifest <- record_persona_create_manifest()
+  for (receipt in list(NULL, list(status = "ukendt"), list(source_persona_id = "x"))) {
+    g <- record_persona_create_gateway(manifest, receipt)
+    expect_error(execute_reimport(manifest, sha("e"), "dry-run", g$gateway),
+                 "REIMPORT_WRITER_RECORD_PERSONA_CREATE_RECEIPT_INVALID")
+    expect_false("finalize" %in% g$seen())
+  }
+})
+
 test_that("external authorization kræves i begge modes og omgår gateway-authorize", {
   manifest <- reimport_manifest()
   gateway <- reimport_gateway(manifest)
