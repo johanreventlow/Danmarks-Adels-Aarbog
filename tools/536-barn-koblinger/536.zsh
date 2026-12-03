@@ -11,9 +11,9 @@ setopt NO_XTRACE
 
 DIR=/Users/johanreventlow/TypeScript/danmarksadelsaarbog/.claude/worktrees/fix-422-gate-minors/docs/runbooks
 SQL=$DIR/2026-12-03-barn-koblinger-536.sql
-SQL_SHA=b3182431c489876f7eef11d8b259ff23cac0c9fbc5a2dc3ef3054a05c0260a4a
+SQL_SHA=5f701b6c38e378f8bf6d42a7a0d796c74610a7d0af186462f0e096bb18c2e355
 FORTRYD=$DIR/2026-12-03-barn-koblinger-536-fortryd-test.sql
-FORTRYD_SHA=0be0cc56fb225fdcb62ea1390ca07c379ee3afe89625b2a88feb77047235f290
+FORTRYD_SHA=478c52e05baf0733933d5f6b592486ad3c00f179049588f1f287c8a1c4692a4a
 ANTAL=7
 
 [[ $# -eq 1 ]] || { echo "Brug præcis ét flag: --backup | --proeve | --jeg-mener-det | --fortryd" >&2; exit 2; }

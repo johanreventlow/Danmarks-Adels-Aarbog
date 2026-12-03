@@ -12,8 +12,10 @@ BEGIN
   END LOOP;
   PERFORM set_config('app.change_set_id', '', true);
 
+  -- person sammenlignes uden visning_* (cachen genberegnes); 1828's viste navn tjekkes særskilt nedenfor.
   SELECT count(*) INTO v_n FROM pg_temp.r536_foer x WHERE x.row IS DISTINCT FROM (CASE x.tabel
-      WHEN 'person'        THEN (SELECT to_jsonb(pe) FROM public.person pe       WHERE pe.id::text = x.id)
+      WHEN 'person'        THEN (SELECT jsonb_object_agg(k, v) FROM public.person pe, jsonb_each(to_jsonb(pe)) e(k, v)
+                                  WHERE pe.id::text = x.id AND k NOT LIKE 'visning\_%')
       WHEN 'family_member' THEN (SELECT to_jsonb(fm) FROM public.family_member fm
                                   WHERE fm.family_id || ':' || fm.person_id || ':' || fm.rolle = x.id)
       WHEN 'assertion'     THEN (SELECT to_jsonb(a)  FROM public.assertion a     WHERE a.id::text  = x.id)
@@ -23,7 +25,8 @@ BEGIN
   IF v_n <> 0 THEN
     RAISE EXCEPTION 'R536_FORTRYD: % rækker afviger efter fortrydelsen: %', v_n,
       (SELECT string_agg(x.tabel || ':' || x.id, ', ') FROM pg_temp.r536_foer x WHERE x.row IS DISTINCT FROM (CASE x.tabel
-         WHEN 'person' THEN (SELECT to_jsonb(pe) FROM public.person pe WHERE pe.id::text = x.id)
+         WHEN 'person' THEN (SELECT jsonb_object_agg(k, v) FROM public.person pe, jsonb_each(to_jsonb(pe)) e(k, v)
+                              WHERE pe.id::text = x.id AND k NOT LIKE 'visning\_%')
          WHEN 'family_member' THEN (SELECT to_jsonb(fm) FROM public.family_member fm
                                      WHERE fm.family_id || ':' || fm.person_id || ':' || fm.rolle = x.id)
          WHEN 'assertion' THEN (SELECT to_jsonb(a) FROM public.assertion a WHERE a.id::text = x.id)
@@ -38,6 +41,9 @@ BEGIN
         <> (SELECT count(*) FROM pg_temp.r536_foer x WHERE x.tabel = 'family_member'
              AND split_part(x.id, ':', 1)::bigint IN (SELECT fam FROM pg_temp.r536_plan)) THEN
     RAISE EXCEPTION 'R536_FORTRYD: nye rækker står tilbage efter fortrydelsen';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.person WHERE id = 1828 AND visning_navn = 'Henrik Hoick') THEN
+    RAISE EXCEPTION 'R536_FORTRYD: 1828 vises ikke igen som »Henrik Hoick«';
   END IF;
   RAISE NOTICE 'FORTRYD_TEST_OK: alt kan genskabes præcis';
 END $f$;

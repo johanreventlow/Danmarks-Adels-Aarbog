@@ -6,7 +6,8 @@
 --   1828: red_ret_ocr_paastand på navnepåstand 14787 (intet importanker, så ikke red_ret_ocr_felt). Den gamle
 --   stavning står i paastand_korrektion (grund 'ocr') og change_event.
 -- Ét ændringssæt pr. person (summary »536: …«), fortrydeligt med red_fortryd_change_set. Flytningerne af børn ud af
--- familier med kun faderen er ikke med (#609).
+-- familier med kun faderen er ikke med (#609). Efter en rigtig --fortryd står de oprindelige »536:«-sæt stadig, så
+-- R536_ALLEREDE spærrer en genkørsel; den kræver et nyt summary-præfiks.
 SET lock_timeout = '10s';
 SET statement_timeout = '110s';
 BEGIN;
@@ -40,7 +41,10 @@ INSERT INTO r536_plan VALUES
 -- Snapshots til slutkontrol og fortryd-test.
 CREATE TEMP TABLE r536_saet (nr int PRIMARY KEY, cs bigint NOT NULL UNIQUE, hvad text NOT NULL) ON COMMIT DROP;
 CREATE TEMP TABLE r536_foer ON COMMIT DROP AS
-  SELECT 'person' AS tabel, pe.id::text AS id, to_jsonb(pe) AS row FROM public.person pe
+  -- person uden visning_*: cachen genberegnes ved fortrydelse (invariant 4), så den sammenlignes ikke byte for byte.
+  SELECT 'person' AS tabel, pe.id::text AS id,
+         (SELECT jsonb_object_agg(k, v) FROM jsonb_each(to_jsonb(pe)) e(k, v) WHERE k NOT LIKE 'visning\_%') AS row
+    FROM public.person pe
    WHERE pe.id IN (SELECT barn FROM r536_plan UNION SELECT far FROM r536_plan UNION SELECT mor FROM r536_plan UNION SELECT 1828)
   UNION ALL SELECT 'family_member', fm.family_id || ':' || fm.person_id || ':' || fm.rolle, to_jsonb(fm) FROM public.family_member fm
    WHERE fm.family_id IN (SELECT fam FROM r536_plan) OR fm.person_id IN (SELECT barn FROM r536_plan)
