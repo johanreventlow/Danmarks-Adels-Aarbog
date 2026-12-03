@@ -120,7 +120,7 @@ export default function SearchScreen() {
         <View style={styles.header}>
           <TextInput
             style={styles.input}
-            placeholder="Søg efter en person eller en besiddelse"
+            placeholder="Søg efter navn, besiddelse eller årstal"
             placeholderTextColor={Colors.inkMuted}
             value={query}
             onChangeText={setQuery}
