@@ -3088,6 +3088,8 @@ DECLARE
     'public.red_apply_reimport_record_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_structure_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_header_evidence(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_disposition(uuid,text,jsonb)'::regprocedure,

@@ -21,6 +21,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `struktur-hjaelpere.sql`, `struktur-fixture.sql`, `struktur-import.sql`, `struktur-byttet.sql` | L1a Task 5: `structure_create` med den rigtige writer. Hjælperne (fixture med sekvens-id'er, payload, batch) deles af `tests/sql/test-import-evidens.sql` (gruppe struktur, ruller tilbage) og testen her (committer; se »structure_create med den rigtige writer« nedenfor). |
 | `persona-hjaelpere.sql`, `persona-fixture.sql`, `persona-import.sql`, `persona-byttet.sql` | L1a Task 6: S1 (`source_evidence`) og S2b (`record_persona_create`) med de rigtige writere. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe persona, ruller tilbage) og testen her (committer; se »record_persona_create med den rigtige writer« nedenfor). |
+| `placering-hjaelpere.sql`, `placering-fixture.sql`, `placering-import.sql`, `placering-evidens.sql` | L1a Task 7: S0, S1 og S4 (`header_evidence`, `record_placement`) med de rigtige writere og en fremmed slægt med placeringer på samme kilde. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe placering, ruller tilbage) og testen her (committer; se »header_evidence og record_placement med de rigtige writere« nedenfor). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
 | `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som begge testscripts sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
@@ -657,6 +658,36 @@ havde nøgleregler; `source_persona_mention`'s linje bærer personaens stabile n
 mention_id, mention_text_sha256}`: `mention_text_sha256` havde allerede reglen `behold`, `mention_id` fjernes (`_id`).
 Kvitteringen `{status, source_persona_id, mention_id, persona_key}` har uuid'er kun under nøgler på `_id`; `status` og
 `persona_key` (som rummer record-nøglen, også `record-<uuid>`, der bevares af `uuid_pladsholder`) beholdes.
+
+### header_evidence og record_placement med de rigtige writere (L1a PR 2, Task 7; udførelsens Ruling 16)
+
+`test-import-sammenligning.sh` kører S0, S1 og S4 (`red_apply_reimport_header_evidence` og
+`red_apply_reimport_record_placement`) under importen `testslaegt-pl-import` på en klon af `_ha` og en af `_hb`
+(`placering-fixture.sql`, `placering-import.sql`). Kilden har allerede en fremmed slægt med to placeringer, skrevet før
+importen med ceremoniens egne funktioner (`write_header_evidence` + `write_record_placement`, origin `migration`). S4
+skriver to overskriftskørsler (seks og én overskrift) og placerer fire poster, heraf den unummererede
+`record-3c9e2a1d-7b48-4f05-a6d2-91e8b7c40f53`, i to stamtavleskemaer på samme kilde.
+
+| Tilfælde | Krav |
+|---|---|
+| `placering_under_import_groen` | `sammenlign.sql` grøn mellem `pl_foer` og `pl_efter`. |
+| `placering_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`; de fremmede placeringer står i før-snapshottet og har stadig kun deres v1-afgørelse (`migration`), og et afvist forsøg på den fremmede post (`RECORD_PLACEMENT_RECORD_NOT_IMPORT`) efterlod intet. |
+| `placering_writer_samme_total` | Samme TOTAL på de to baser med forskellige kilde-id'er og placerings-uuid'er; listens linjer (bl.a. 11 forekomster og 11 observationer: 4 poster + 7 overskrifter, 4 placeringer, 4 afgørelser), 7 `AUDITPAYLOAD`-linjer for `header_evidence` og 4 for `record_placement`, én med `record-placement:record-<uuid>`. |
+| `placering_writer_byttet_opdages` | Samme import på en tredje klon, men p1 og p2 har byttet nummer og slægtled (`-v byttet=1`, rigtig writer): anden TOTAL, og kun placerings- og afgørelseslinjerne afviger (afgørelsens linje bærer placeringens stabile nøgle). |
+| `placering_evidens_lukket` | En klon, hvor p1's afgørelse bagefter (replica) får en ukendt evidence-nøgle eller et ukendt niveau i `header_ids` (`INDHOLDSHASH_JSON_NOEGLE_UKENDT`) eller en tekst i stedet for en observations-uuid (`INDHOLDSHASH_JSON_UUID_RAA`), præcis ét fund hver. |
+
+Ny regel: `private.source_record_placement_decision.evidence` har en lukket projektion (`import_kontrol.json_kolonne_regler`):
+`rule_version` beholdes, `element_id` er en elementnøgle (`record-placement:<record_key>`, også `record-<uuid>`), og
+`header_ids` har den nye regel `overskrift_ids`: et objekt med højst niveauerne `linje`, `slaegtled`, `kuld` og
+`aegteskab`, hvis værdier er observations-uuid'er, der erstattes af observationens stabile nøgle
+(`import_kontrol.overskrift_ids`). Uden den hashede afgørelseslinjen header-observationernes uuid'er, som afledes af
+renditionens id (pr. base), så TOTAL afveg mellem `_hrp1` og `_hrp2` (rødt løb før reglen). Ceremoniens øvrige
+evidence-nøgler (`basis`, `record_key`, `manifest_sha256`, …) har ingen regel: de står ikke i importens afgørelser, og
+en sådan nøgle i en importafgørelse er et fund. Placeringens egen linje (`source_record_placement`) og overskrifternes
+(`extraction_run`, `source_record_occurrence`, `source_observation`) havde allerede nøgleregler; kørslens `run_key` og
+`input_sha256` (renditionens sha) er id-fri og hashes uændret. Payloaderne har kun én sha-nøgle med regel i forvejen
+(`rendition_content_sha256`, `verbatim_sha256`); kvitteringerne `{status, occurrence_id, observation_id}` og `{status,
+placement_id}` har uuid'er kun under nøgler på `_id`.
 
 ## Kanonisering og kollation (L1a Task 1)
 

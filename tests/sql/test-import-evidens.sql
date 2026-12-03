@@ -3,7 +3,8 @@
 -- (bootstrap + schema.sql + db-rls.sql, eventuelt med migrationerne):
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
 -- Grupper: register (operationsregistret, Task 5-7), struktur (Task 5: structure_create), persona (Task 6:
--- record_persona_create, slaegt_tekst og de seks prædikater). Task 7 tilføjer placering.
+-- record_persona_create, slaegt_tekst og de seks prædikater), placering (Task 7: header_evidence, record_placement og
+-- den fælles placeringsplanlægger).
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base. Gruppen struktur indlæser selv
 -- reimport-writer-v2-bootstrap.sql i sin transaktion (no-op på en base, der allerede er v2).
@@ -16,8 +17,9 @@
   \echo 'IMPORT_EVIDENS_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','struktur','persona') AS gruppe_kendt,
-       :'gruppe'='register' AS g_register, :'gruppe'='struktur' AS g_struktur, :'gruppe'='persona' AS g_persona \gset
+SELECT :'gruppe' IN ('register','struktur','persona','placering') AS gruppe_kendt,
+       :'gruppe'='register' AS g_register, :'gruppe'='struktur' AS g_struktur, :'gruppe'='persona' AS g_persona,
+       :'gruppe'='placering' AS g_placering \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_EVIDENS_TEST_FEJL: ukendt gruppe'
@@ -57,7 +59,9 @@ CREATE TEMP TABLE register(operation text PRIMARY KEY, praefiks text NOT NULL, t
                            writer text NOT NULL) ON COMMIT DROP;
 INSERT INTO register VALUES
   ('structure_create','structure-create:','structure_create','red_apply_reimport_structure_create'),
-  ('record_persona_create','record-persona-create:','record_persona_create','red_apply_reimport_record_persona_create');
+  ('record_persona_create','record-persona-create:','record_persona_create','red_apply_reimport_record_persona_create'),
+  ('header_evidence','header-evidence:','header_evidence','red_apply_reimport_header_evidence'),
+  ('record_placement','record-placement:','record_placement','red_apply_reimport_record_placement');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
 -- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
@@ -885,6 +889,563 @@ BEGIN
   END;
   PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
   PERFORM pg_temp.forvent('rolle_afvist (medlem)',v_err,'REIMPORT_WRITER_ROLE_FORBIDDEN');
+END $t$;
+\echo OK rolle_afvist
+ROLLBACK;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe placering (Task 7, S4): header_evidence skriver under en import én strukturel overskrift pr. element gennem den
+-- uændrede private.write_header_evidence; record_placement placerer én af importens records i stamtavlen (record-placement
+-- + v1-afgørelse, accepted, decision_origin ingest) ud fra den fælles planlægger private.record_placement_plan, som også
+-- forhåndsvisningen private.record_placement_preview bruger. Fixture (import-kontrol/placering-hjaelpere.sql): kilde med
+-- sekvens-id, fire profiler, importen testslaegt-pl-import og en fremmed slægt på samme kilde med to placeringer skrevet
+-- med ceremoniens egne funktioner. Importen: S0 (testslaegt-pl-a med I og II, testslaegt-pl-b med III), S1 (fire poster,
+-- heraf én unummereret med record-<uuid>), S4's overskrifter (kørslerne pl-regel-v1 og pl-regel-v2) og placeringerne.
+-- Writerne kaldes som ejer med redaktørens uid; app.creation_import_element sættes pr. element. De committede tilfælde
+-- (sammenlign.sql grøn, uberoert.sql UBEROERT_OK 0, samme TOTAL på to baser og byttet tilhørsforhold) står i
+-- test-import-sammenligning.sh (placering_*).
+-- =====================================================================================================================
+\if :g_placering
+BEGIN;
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
+\ir import-kontrol/syntetisk-hjaelpere.sql
+\ir import-kontrol/struktur-hjaelpere.sql
+\ir import-kontrol/placering-hjaelpere.sql
+SELECT pg_temp.pl_fixture() IS NULL AS pl_klar \gset
+-- Den fremmede slægts rækker før importen (placeringer, afgørelser, kildeposter, forekomster, observationer, skema).
+CREATE FUNCTION pg_temp.pl_fremmede() RETURNS TABLE(tabel text, raekke jsonb) LANGUAGE sql STABLE AS $$
+  SELECT 'source_record_placement', to_jsonb(p) FROM private.source_record_placement p
+    JOIN private.source_record r ON r.id=p.source_record_id
+   WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key LIKE 'testslaegt-pl-fremmed-%'
+  UNION ALL
+  SELECT 'source_record_placement_decision', to_jsonb(d) FROM private.source_record_placement_decision d
+    JOIN private.source_record_placement p ON p.id=d.placement_id JOIN private.source_record r ON r.id=p.source_record_id
+   WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key LIKE 'testslaegt-pl-fremmed-%'
+  UNION ALL
+  SELECT 'source_record', to_jsonb(r) FROM private.source_record r
+   WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key LIKE 'testslaegt-pl-fremmed-%'
+  UNION ALL
+  SELECT 'source_record_occurrence', to_jsonb(o) FROM private.source_record_occurrence o
+   WHERE o.rendition_id=current_setting('pl.fremmed_rendition')::uuid
+  UNION ALL
+  SELECT 'source_observation', to_jsonb(o) FROM private.source_observation o
+    JOIN private.source_record_occurrence occ ON occ.id=o.occurrence_id
+   WHERE occ.rendition_id=current_setting('pl.fremmed_rendition')::uuid
+  UNION ALL
+  SELECT 'lineage_scheme_entry', to_jsonb(e) FROM public.lineage_scheme_entry e
+   WHERE e.slaegt_id=current_setting('pl.fremmed_slaegt')::bigint
+$$;
+CREATE TEMP TABLE pl_foer ON COMMIT DROP AS SELECT * FROM pg_temp.pl_fremmede();
+-- Forhåndsvisningen af de fremmede poster, før importen findes.
+CREATE TEMP TABLE pl_preview_fremmed_foer ON COMMIT DROP AS
+SELECT * FROM private.record_placement_preview(current_setting('pl.source')::bigint,
+  jsonb_build_array(pg_temp.pl_fremmed_payload(1),pg_temp.pl_fremmed_payload(2)));
+-- S0, S1 og S4's overskrifter med de rigtige writere.
+SELECT set_config('pl.h_res',pg_temp.pl_kaede('a')::text,true) IS NOT NULL AS kaede_klar \gset
+-- Forhåndsvisningen af importens fire poster, før de placeres.
+CREATE TEMP TABLE pl_preview_foer ON COMMIT DROP AS
+SELECT * FROM private.record_placement_preview(current_setting('pl.source')::bigint,
+  jsonb_build_array(pg_temp.pl_p('p1'),pg_temp.pl_p('p2'),pg_temp.pl_p('pu'),pg_temp.pl_p('p3')));
+CREATE FUNCTION pg_temp.pl_obs(p_run text, p_char integer) RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT private.header_observation_uuid((SELECT id FROM private.source_rendition
+    WHERE source_id=current_setting('pl.source')::bigint AND rendition_key='pl-r1'),p_run,p_char)
+$$;
+
+-- header_evidence_skrevet: én kørsel pl-regel-v1 (run_key fra payloaden, versioner fra profilen pl-header, input_sha256
+-- = renditionens sha, manifest {}) med seks uankrede overskrifter i renditionen pl-r1; kvitteringerne siger oprettet;
+-- hændelsen har operationen header_evidence og payloaden ordret.
+DO $t$
+DECLARE v_res jsonb:=current_setting('pl.h_res')::jsonb;
+BEGIN
+  PERFORM pg_temp.forvent('header_evidence_skrevet (kvitteringer)',
+    (SELECT string_agg(r.value->>'status',',') FROM jsonb_each(v_res) r),'oprettet,oprettet,oprettet,oprettet,oprettet,oprettet');
+  PERFORM pg_temp.forvent('header_evidence_skrevet (kørslen)',
+    (SELECT format('%s|%s|%s|%s|%s',r.schema_version,r.extractor_version,r.profile_version,r.input_sha256=repeat('7',64),r.manifest)
+       FROM private.extraction_run r WHERE r.source_id=current_setting('pl.source')::bigint AND r.run_key='pl-regel-v1'),
+    'header-v1|fixture-v1|header-v1|t|{}');
+  PERFORM pg_temp.forvent('header_evidence_skrevet (overskrifter)',
+    (SELECT string_agg(format('%s:%s:%s',o.char_from,o.observation_kind,o.verbatim_text),',' ORDER BY o.char_from)
+       FROM private.source_observation o JOIN private.source_record_occurrence occ ON occ.id=o.occurrence_id
+       JOIN private.extraction_run r ON r.id=occ.extraction_run_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.run_key='pl-regel-v1'
+        AND occ.rendition_id=(SELECT id FROM private.source_rendition WHERE source_id=current_setting('pl.source')::bigint
+                                AND rendition_key='pl-r1')
+        AND NOT EXISTS (SELECT 1 FROM private.source_record_anchor_event ev WHERE ev.occurrence_id=occ.id)),
+    '10:header_linje:Linje I.,30:header_slaegtled:1. slægtled.,150:header_slaegtled:2. slægtled.,'
+    '170:header_kuld:Første kuld:,250:header_linje:Linje II.,350:header_linje:Linje III.');
+  PERFORM pg_temp.forvent('header_evidence_skrevet (kvitteringens observation)',
+    (v_res->'header-evidence:pl-regel-v1:10'->>'observation_id'),pg_temp.pl_obs('pl-regel-v1',10)::text);
+  PERFORM pg_temp.forvent('header_evidence_skrevet (hændelsen)',
+    (SELECT format('%s|%s|%s',e.operation,e.source_record_key IS NULL,(e.payload-'result_receipt')=pg_temp.pl_header_payload(
+       'pl-regel-v1',10,'header_linje','Linje I.'))
+       FROM private.reimport_event e WHERE e.batch_id=current_setting('pl.header_batch')::uuid
+        AND e.element_id='header-evidence:pl-regel-v1:10'),'header_evidence|t|t');
+END $t$;
+\echo OK header_evidence_skrevet
+
+-- placerer_kun_importens_records: en fremmed post på samme kilde (oprettet uden for importen) afvises
+-- (RECORD_PLACEMENT_RECORD_NOT_IMPORT), også selv om dens payload ellers er gyldig; en batch uden import afvises
+-- (RECORD_PLACEMENT_IMPORT_REQUIRED). Batch b1 med p1, p2 og den unummererede post placerer præcis de tre records;
+-- p3 og de fremmede poster får ingen ny placering.
+DO $t$
+DECLARE v_res jsonb; v_auth uuid; v_b uuid; v_err text:='OK';
+BEGIN
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (fremmed post)',
+    pg_temp.pl_fejl('fremmed',pg_temp.pl_fremmed_payload(1)),'RECORD_PLACEMENT_RECORD_NOT_IMPORT');
+  BEGIN
+    PERFORM pg_temp.nulstil();
+    v_auth:=public.red_authorize_reimport(pg_temp.hex('pl-m:uden'),pg_temp.hex('pl-p:uden'),
+      jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+      current_setting('pl.source')::bigint,'pl-placering',pg_temp.pl_sha('pl-placering'),
+      '{"person_creates":0,"source_evidence":0,"record_placement":1}'::jsonb,
+      jsonb_build_object(pg_temp.pl_element(pg_temp.pl_p('p3')),pg_temp.pl_p('p3')),gen_random_uuid(),
+      clock_timestamp()+interval '5 minutes');
+    v_b:=public.red_begin_reimport(v_auth,pg_temp.hex('pl-m:uden'),pg_temp.hex('pl-p:uden'));
+    PERFORM public.red_apply_reimport_record_placement(v_b,pg_temp.pl_element(pg_temp.pl_p('p3')),pg_temp.pl_p('p3'));
+    RAISE EXCEPTION 'PL_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (uden import)',v_err,'RECORD_PLACEMENT_IMPORT_REQUIRED');
+  v_res:=pg_temp.pl_koer('b1',ARRAY[pg_temp.pl_p('p1'),pg_temp.pl_p('p2'),pg_temp.pl_p('pu')]);
+  PERFORM set_config('pl.b1',current_setting('pl.batch'),true);
+  PERFORM set_config('pl.fin_b1',current_setting('pl.finalize'),true);
+  PERFORM set_config('pl.res_b1',v_res::text,true);
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (kvitteringer)',
+    (SELECT string_agg(r.value->>'status',',') FROM jsonb_each(v_res) r),'oprettet,oprettet,oprettet');
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (placerede records)',
+    (SELECT string_agg(r.record_key,',' ORDER BY r.record_key COLLATE "C") FROM private.source_record r
+      WHERE r.source_id=current_setting('pl.source')::bigint
+        AND EXISTS (SELECT 1 FROM private.source_record_placement p WHERE p.source_record_id=r.id)),
+    pg_temp.pl_unummereret()||',testslaegt-pl-fremmed-1,testslaegt-pl-fremmed-2,testslaegt-pl-p1,testslaegt-pl-p2');
+  PERFORM pg_temp.forvent('placerer_kun_importens_records (én pr. record)',
+    (SELECT count(*) FROM private.source_record_placement p JOIN private.source_record r ON r.id=p.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint)::text,'5');
+END $t$;
+\echo OK placerer_kun_importens_records
+
+-- naermeste_regel: header_ids er den nærmeste overskrift pr. niveau i payloadens kørsel og postens rendition (et højere
+-- niveau efter en overskrift annullerer den); header_observation_id er linjeoverskriften. p1: linje 10 + slægtled 30;
+-- p2: linje 10 + slægtled 150 + kuld 170; den unummererede post: kun linje 250 (slægtled og kuld står før linje II).
+-- placement_header_violations er 0 for kilden (fremmede og nye placeringer). En linjeoverskrift, der ikke er den
+-- nærmeste, en overskrift, der ikke findes (eller ikke er en linje), og en ukendt kørsel afvises.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('naermeste_regel (header_ids)',
+    (SELECT string_agg(format('%s=%s',r.record_key,pc.evidence->'header_ids'),';' ORDER BY r.record_key COLLATE "C")
+       FROM private.source_record_placement_current pc JOIN private.source_record r ON r.id=pc.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key NOT LIKE 'testslaegt-pl-fremmed-%'),
+    format('%s=%s;testslaegt-pl-p1=%s;testslaegt-pl-p2=%s',pg_temp.pl_unummereret(),
+      jsonb_build_object('linje',pg_temp.pl_obs('pl-regel-v1',250)),
+      jsonb_build_object('linje',pg_temp.pl_obs('pl-regel-v1',10),'slaegtled',pg_temp.pl_obs('pl-regel-v1',30)),
+      jsonb_build_object('linje',pg_temp.pl_obs('pl-regel-v1',10),'slaegtled',pg_temp.pl_obs('pl-regel-v1',150),
+                         'kuld',pg_temp.pl_obs('pl-regel-v1',170))));
+  PERFORM pg_temp.forvent('naermeste_regel (linjeoverskriften)',
+    (SELECT count(*) FROM private.source_record_placement_current pc JOIN private.source_record r ON r.id=pc.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key NOT LIKE 'testslaegt-pl-fremmed-%'
+        AND pc.header_observation_id::text IS DISTINCT FROM pc.evidence->'header_ids'->>'linje')::text,'0');
+  PERFORM pg_temp.forvent('naermeste_regel (violations)',
+    private.placement_header_violations(current_setting('pl.source')::bigint)::text,'0');
+  PERFORM pg_temp.forvent('naermeste_regel (ikke nærmeste linje)',
+    pg_temp.pl_fejl('nn',jsonb_set(pg_temp.pl_p('p3'),'{header_char_from}','250')),'RECORD_PLACEMENT_HEADER_NOT_NEAREST');
+  PERFORM pg_temp.forvent('naermeste_regel (overskrift findes ikke)',
+    pg_temp.pl_fejl('nf',jsonb_set(pg_temp.pl_p('p3'),'{header_char_from}','351')),'RECORD_PLACEMENT_HEADER_MISSING');
+  PERFORM pg_temp.forvent('naermeste_regel (slægtled er ingen linje)',
+    pg_temp.pl_fejl('ns',jsonb_set(pg_temp.pl_p('p3'),'{header_char_from}','150')),'RECORD_PLACEMENT_HEADER_MISSING');
+  PERFORM pg_temp.forvent('naermeste_regel (linjeoverskrift efter posten)',
+    pg_temp.pl_fejl('ne',jsonb_set(pg_temp.pl_p('p3'),'{header_char_from}','350')
+                         ||'{"source_record_key":"testslaegt-pl-p2","entry_code":"I","slaegt_slug":"testslaegt-pl-a"}'::jsonb),
+    'RECORD_PLACEMENT_HEADER_MISSING');
+  PERFORM pg_temp.forvent('naermeste_regel (ukendt kørsel)',
+    pg_temp.pl_fejl('nk',jsonb_set(pg_temp.pl_p('p3'),'{header_run_key}','"pl-regel-ukendt"')),
+    'RECORD_PLACEMENT_HEADER_RUN_MISSING');
+END $t$;
+\echo OK naermeste_regel
+
+-- kilde_med_eksisterende_placements_ok: kilden havde allerede to accepterede placeringer for den fremmede slægt (skrevet
+-- med ceremoniens funktioner, origin migration); importen placerede alligevel sine records, og de fremmede står uændrede
+-- som de eneste i den fremmede slægts skema.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('kilde_med_eksisterende_placements_ok (fremmede)',
+    (SELECT string_agg(format('%s|%s|%s',r.record_key,pc.decision_status,pc.decision_origin),',' ORDER BY r.record_key)
+       FROM private.source_record_placement_current pc JOIN private.source_record r ON r.id=pc.source_record_id
+      WHERE pc.scheme_entry_id=current_setting('pl.fremmed_entry')::bigint),
+    'testslaegt-pl-fremmed-1|accepted|migration,testslaegt-pl-fremmed-2|accepted|migration');
+  PERFORM pg_temp.forvent('kilde_med_eksisterende_placements_ok (nye)',
+    (SELECT count(*) FROM private.source_record_placement_current pc JOIN private.source_record r ON r.id=pc.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND pc.decision_origin='ingest'
+        AND pc.decision_status='accepted')::text,'3');
+END $t$;
+\echo OK kilde_med_eksisterende_placements_ok
+
+-- andet_skema_samme_kilde: to stamtavleskemaer på samme kilde (testslaegt-pl-a og testslaegt-pl-b) ved siden af den
+-- fremmede slægts; p3 placeres under testslaegt-pl-b's entry III (batch b2). En entry fra det andet skema (slægt a, entry
+-- III) og en ukendt slægt afvises.
+DO $t$
+DECLARE v_res jsonb;
+BEGIN
+  PERFORM pg_temp.forvent('andet_skema_samme_kilde (skemaer)',
+    (SELECT string_agg(s.slug,',' ORDER BY s.slug) FROM public.lineage_scheme sc JOIN public.slaegt s ON s.id=sc.slaegt_id
+      WHERE sc.source_id=current_setting('pl.source')::bigint AND sc.kind='stamtavle'),
+    'testslaegt-pl-a,testslaegt-pl-b,testslaegt-pl-fremmed');
+  PERFORM pg_temp.forvent('andet_skema_samme_kilde (entry fra det andet skema)',
+    pg_temp.pl_fejl('as',jsonb_set(pg_temp.pl_p('p3'),'{slaegt_slug}','"testslaegt-pl-a"')),'RECORD_PLACEMENT_ENTRY_MISSING');
+  PERFORM pg_temp.forvent('andet_skema_samme_kilde (ukendt slægt)',
+    pg_temp.pl_fejl('au',jsonb_set(pg_temp.pl_p('p3'),'{slaegt_slug}','"testslaegt-pl-x"')),'RECORD_PLACEMENT_SCHEME_MISSING');
+  v_res:=pg_temp.pl_koer('b2',ARRAY[pg_temp.pl_p('p3')]);
+  PERFORM pg_temp.forvent('andet_skema_samme_kilde (kvittering)',v_res->'record-placement:testslaegt-pl-p3'->>'status','oprettet');
+  PERFORM pg_temp.forvent('andet_skema_samme_kilde (placeringerne)',
+    (SELECT string_agg(format('%s:%s/%s',r.record_key,s.slug,e.code),',' ORDER BY r.record_key COLLATE "C")
+       FROM private.source_record_placement_current pc JOIN private.source_record r ON r.id=pc.source_record_id
+       JOIN public.lineage_scheme_entry e ON e.id=pc.scheme_entry_id JOIN public.lineage_scheme sc ON sc.id=e.scheme_id
+       JOIN public.slaegt s ON s.id=sc.slaegt_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND sc.source_id=r.source_id),
+    pg_temp.pl_unummereret()||':testslaegt-pl-a/II,testslaegt-pl-fremmed-1:testslaegt-pl-fremmed/F,'
+    'testslaegt-pl-fremmed-2:testslaegt-pl-fremmed/F,testslaegt-pl-p1:testslaegt-pl-a/I,testslaegt-pl-p2:testslaegt-pl-a/I,'
+    'testslaegt-pl-p3:testslaegt-pl-b/III');
+  PERFORM pg_temp.forvent('andet_skema_samme_kilde (violations)',
+    private.placement_header_violations(current_setting('pl.source')::bigint)::text,'0');
+END $t$;
+\echo OK andet_skema_samme_kilde
+
+-- origin_ingest: importens placeringer er accepted fra start (initial_status), og deres eneste afgørelse er v1 accepted
+-- med decision_origin ingest (CHECK'en tillader ingest/migration/redaction), uden aktør-uuid og med navnet evidence
+-- ingest; evidence er {rule_version, header_ids, element_id}. De fremmede er stadig migration.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('origin_ingest (afgørelserne)',
+    (SELECT string_agg(DISTINCT format('%s|%s|%s|%s|%s|%s|%s',p.initial_status,d.version,d.decision_status,d.decision_origin,
+                                       d.decided_by IS NULL,d.decided_by_name,
+                                       (SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(d.evidence) k)),';')
+       FROM private.source_record_placement p JOIN private.source_record_placement_decision d ON d.placement_id=p.id
+       JOIN private.source_record r ON r.id=p.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key NOT LIKE 'testslaegt-pl-fremmed-%'),
+    'accepted|1|accepted|ingest|t|evidence ingest|element_id,header_ids,rule_version');
+  PERFORM pg_temp.forvent('origin_ingest (én afgørelse pr. placering)',
+    (SELECT count(*) FROM private.source_record_placement_decision d JOIN private.source_record_placement p ON p.id=d.placement_id
+       JOIN private.source_record r ON r.id=p.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key NOT LIKE 'testslaegt-pl-fremmed-%')::text,'4');
+  PERFORM pg_temp.forvent('origin_ingest (evidence for p1)',
+    (SELECT (pc.evidence-'header_ids')::text FROM private.source_record_placement_current pc
+       JOIN private.source_record r ON r.id=pc.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint AND r.record_key='testslaegt-pl-p1'),
+    '{"element_id": "record-placement:testslaegt-pl-p1", "rule_version": "pl-regel-v1"}');
+END $t$;
+\echo OK origin_ingest
+
+-- preview_lig_skrivning: forhåndsvisningen af de fire poster (taget før placeringen) er præcis det, writeren skrev: den
+-- semantiske projektion (record_placement_semantik) af planen = den af source_record_placement_current, og planens
+-- øvrige felter (generation_label_raw, evidence, initial_status) står også i rækken. Forhåndsvisningen bagefter er den
+-- samme som før.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('preview_lig_skrivning (semantik)',
+    (SELECT count(*) FROM pl_preview_foer v JOIN private.source_record r
+       ON r.source_id=current_setting('pl.source')::bigint AND r.record_key=v.source_record_key
+       JOIN private.source_record_placement_current pc ON pc.source_record_id=r.id
+      WHERE private.record_placement_semantik(v.plan)=private.record_placement_semantik(to_jsonb(pc))
+        AND v.plan->'evidence'=pc.evidence AND v.plan->>'generation_label_raw' IS NOT DISTINCT FROM pc.generation_label_raw
+        AND v.plan->>'initial_status'=pc.initial_status)::text,'4');
+  PERFORM pg_temp.forvent('preview_lig_skrivning (fire planer)',(SELECT count(*) FROM pl_preview_foer)::text,'4');
+  PERFORM pg_temp.forvent('preview_lig_skrivning (uændret bagefter)',
+    (SELECT count(*) FROM ((SELECT * FROM pl_preview_foer
+                            EXCEPT ALL SELECT * FROM private.record_placement_preview(current_setting('pl.source')::bigint,
+                              jsonb_build_array(pg_temp.pl_p('p1'),pg_temp.pl_p('p2'),pg_temp.pl_p('pu'),pg_temp.pl_p('p3'))))) x)::text,
+    '0');
+  PERFORM pg_temp.forvent('preview_lig_skrivning (semantikkens felter)',
+    (SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(private.record_placement_semantik(
+       (SELECT plan FROM pl_preview_foer LIMIT 1))) k),
+    'decision_status,generation_global,generation_local,header_observation_id,kuld_label,printed_number,scheme_entry_id,'
+    'section_path,source_record_id');
+END $t$;
+\echo OK preview_lig_skrivning
+
+-- preview_paa_eksisterende_lig_nuvaerende: forhåndsvisningen af den fremmede slægts poster (payloads bygget af kildens
+-- overskriftskørsel og trykte felter; placeringerne skrevet af ceremoniens write_record_placement med origin migration og
+-- ekstra evidence-nøgler) = source_record_placement_current i den semantiske projektion; oprindelse, aktør, tidsstempler
+-- og de øvrige evidence-nøgler indgår ikke. Samme resultat før og efter importen.
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('preview_paa_eksisterende_lig_nuvaerende',
+    (SELECT count(*) FROM pl_preview_fremmed_foer v JOIN private.source_record r
+       ON r.source_id=current_setting('pl.source')::bigint AND r.record_key=v.source_record_key
+       JOIN private.source_record_placement_current pc ON pc.source_record_id=r.id
+      WHERE private.record_placement_semantik(v.plan)=private.record_placement_semantik(to_jsonb(pc))
+        AND v.plan->'evidence'->'header_ids'=pc.evidence->'header_ids')::text,'2');
+  PERFORM pg_temp.forvent('preview_paa_eksisterende_lig_nuvaerende (oprindelsen er en anden)',
+    (SELECT string_agg(DISTINCT pc.decision_origin,',') FROM private.source_record_placement_current pc
+      WHERE pc.scheme_entry_id=current_setting('pl.fremmed_entry')::bigint),'migration');
+  PERFORM pg_temp.forvent('preview_paa_eksisterende_lig_nuvaerende (efter importen)',
+    (SELECT count(*) FROM ((SELECT * FROM pl_preview_fremmed_foer
+                            EXCEPT ALL SELECT * FROM private.record_placement_preview(current_setting('pl.source')::bigint,
+                              jsonb_build_array(pg_temp.pl_fremmed_payload(1),pg_temp.pl_fremmed_payload(2))))) x)::text,'0');
+END $t$;
+\echo OK preview_paa_eksisterende_lig_nuvaerende
+
+-- planlaegger_laeser_ikke_placeringer: planlæggeren, forhåndsvisningen og semantikken nævner ingen placeringstabel eller
+-- -visning (katalogtjek af funktionskroppene), og forhåndsvisningen er den samme, når alle kildens placeringer og
+-- afgørelser er slettet (i en subtransaktion med session_replication_role = replica, rullet tilbage), så Task 13's
+-- tørkørselsbevis ikke er cirkulært.
+DO $t$
+DECLARE v_n bigint; v_err text;
+BEGIN
+  PERFORM pg_temp.forvent('planlaegger_laeser_ikke_placeringer (katalog)',
+    (SELECT string_agg(p.proname,',' ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='private' AND p.proname IN ('record_placement_plan','record_placement_preview','record_placement_semantik')
+        AND pg_get_functiondef(p.oid) ~ '(source_record_placement|source_persona_placement|legacy_placement|placement_current)'),
+    NULL);
+  PERFORM pg_temp.forvent('planlaegger_laeser_ikke_placeringer (funktionerne findes)',
+    (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='private' AND p.proname IN ('record_placement_plan','record_placement_preview','record_placement_semantik'))::text,
+    '3');
+  BEGIN
+    PERFORM set_config('session_replication_role','replica',true);
+    DELETE FROM private.source_record_placement_decision d USING private.source_record_placement p, private.source_record r
+     WHERE d.placement_id=p.id AND r.id=p.source_record_id AND r.source_id=current_setting('pl.source')::bigint;
+    DELETE FROM private.source_record_placement p USING private.source_record r
+     WHERE r.id=p.source_record_id AND r.source_id=current_setting('pl.source')::bigint;
+    IF EXISTS (SELECT 1 FROM private.source_record_placement p JOIN private.source_record r ON r.id=p.source_record_id
+                WHERE r.source_id=current_setting('pl.source')::bigint) THEN
+      RAISE EXCEPTION 'TEST_FAILED: planlaegger_laeser_ikke_placeringer — placeringerne blev ikke slettet';
+    END IF;
+    SELECT count(*) INTO v_n FROM ((SELECT * FROM pl_preview_foer UNION ALL SELECT * FROM pl_preview_fremmed_foer)
+      EXCEPT ALL SELECT * FROM private.record_placement_preview(current_setting('pl.source')::bigint,
+        jsonb_build_array(pg_temp.pl_p('p1'),pg_temp.pl_p('p2'),pg_temp.pl_p('pu'),pg_temp.pl_p('p3'),
+                          pg_temp.pl_fremmed_payload(1),pg_temp.pl_fremmed_payload(2)))) x;
+    RAISE EXCEPTION 'PL_RUL_TILBAGE:%',v_n;
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('planlaegger_laeser_ikke_placeringer (uden placeringer)',v_err,'PL_RUL_TILBAGE:0');
+  PERFORM pg_temp.forvent('planlaegger_laeser_ikke_placeringer (rullet tilbage)',
+    (SELECT count(*) FROM private.source_record_placement p JOIN private.source_record r ON r.id=p.source_record_id
+      WHERE r.source_id=current_setting('pl.source')::bigint)::text,'6');
+END $t$;
+\echo OK planlaegger_laeser_ikke_placeringer
+
+-- flere_header_runs: to overskriftskørsler på samme rendition (pl-regel-v1 og pl-regel-v2 med en linje ved 90);
+-- payloadens header_run_key vælger: p1 med v2 og 90 får v2's linjeoverskrift (og kun den), med v1 og 10 v1's. En
+-- overskrift fra den ene kørsel kan ikke vælges under den anden.
+DO $t$
+DECLARE v_src bigint:=current_setting('pl.source')::bigint; v_plan jsonb; v_err text;
+BEGIN
+  v_plan:=private.record_placement_plan(v_src,pg_temp.pl_p('p1')||'{"header_run_key":"pl-regel-v2","header_char_from":90}'::jsonb);
+  PERFORM pg_temp.forvent('flere_header_runs (v2)',
+    format('%s|%s|%s',v_plan->>'header_observation_id',v_plan->'evidence'->'header_ids',v_plan->'evidence'->>'rule_version'),
+    format('%s|%s|pl-regel-v2',pg_temp.pl_obs('pl-regel-v2',90),jsonb_build_object('linje',pg_temp.pl_obs('pl-regel-v2',90))));
+  v_plan:=private.record_placement_plan(v_src,pg_temp.pl_p('p1'));
+  PERFORM pg_temp.forvent('flere_header_runs (v1)',v_plan->>'header_observation_id',pg_temp.pl_obs('pl-regel-v1',10)::text);
+  BEGIN
+    PERFORM private.record_placement_plan(v_src,pg_temp.pl_p('p1')||'{"header_run_key":"pl-regel-v2"}'::jsonb);
+    v_err:='OK';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('flere_header_runs (v1-overskrift under v2)',v_err,'RECORD_PLACEMENT_HEADER_MISSING');
+  BEGIN
+    PERFORM private.record_placement_plan(v_src,pg_temp.pl_p('p1')||'{"header_char_from":90}'::jsonb);
+    v_err:='OK';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('flere_header_runs (v2-overskrift under v1)',v_err,'RECORD_PLACEMENT_HEADER_MISSING');
+END $t$;
+\echo OK flere_header_runs
+
+-- genkoersel_genbruger: samme placeringer og overskrifter i nye batches: kvitteringerne siger genbrugt med de samme
+-- id'er, og batchenes lister har kun audit-rækker; finalize er grøn.
+DO $t$
+DECLARE v_res jsonb; v_b1 jsonb:=current_setting('pl.res_b1')::jsonb; v_h jsonb;
+BEGIN
+  v_res:=pg_temp.pl_koer('b3',ARRAY[pg_temp.pl_p('p1'),pg_temp.pl_p('pu')]);
+  PERFORM pg_temp.forvent('genkoersel_genbruger (kvitteringer)',
+    (SELECT string_agg(format('%s|%s',r.value->>'status',r.value->>'placement_id'=v_b1->r.key->>'placement_id'),',')
+       FROM jsonb_each(v_res) r),'genbrugt|t,genbrugt|t');
+  PERFORM pg_temp.forvent('genkoersel_genbruger (listen)',
+    (SELECT string_agg(DISTINCT w.klasse,',') FROM private.creation_import_write w
+      WHERE w.batch_id=current_setting('pl.batch')::uuid),'audit');
+  PERFORM pg_temp.forvent('genkoersel_genbruger (finalize)',current_setting('pl.finalize')::jsonb->>'status','finalized');
+  v_h:=pg_temp.pl_header_koer('h1b',pg_temp.pl_overskrifter('pl-regel-v1'));
+  PERFORM pg_temp.forvent('genkoersel_genbruger (overskrifter)',
+    (SELECT string_agg(DISTINCT r.value->>'status',',') FROM jsonb_each(v_h) r),'genbrugt');
+  PERFORM pg_temp.forvent('genkoersel_genbruger (overskrifternes liste)',
+    (SELECT string_agg(DISTINCT w.klasse,',') FROM private.creation_import_write w
+      WHERE w.batch_id=current_setting('pl.batch')::uuid),'audit');
+END $t$;
+\echo OK genkoersel_genbruger
+
+-- drift_afvises: p1 med et andet nummer (samme record, entry og regel = samme placerings-id) → RECORD_PLACEMENT_DRIFT;
+-- p1 under en anden entry (II) → RECORD_PLACEMENT_EXISTS (recorden har allerede en placering); en overskrift med samme
+-- plads, men anden tekst → PLACEMENT_HEADER_DRIFT (fra den uændrede write_header_evidence).
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('drift_afvises (nummer)',
+    pg_temp.pl_fejl('d1',jsonb_set(pg_temp.pl_p('p1'),'{printed_number}','"9"')),'RECORD_PLACEMENT_DRIFT');
+  PERFORM pg_temp.forvent('drift_afvises (anden entry)',
+    pg_temp.pl_fejl('d2',jsonb_set(pg_temp.pl_p('p1'),'{entry_code}','"II"')),'RECORD_PLACEMENT_EXISTS');
+  PERFORM pg_temp.forvent('drift_afvises (overskrift)',
+    pg_temp.pl_header_fejl('d3',pg_temp.pl_header_payload('pl-regel-v1',10,'header_linje','Linje J.')),
+    'PLACEMENT_HEADER_DRIFT: header:10');
+END $t$;
+\echo OK drift_afvises
+
+-- payload_lukket: payloadens nøglesæt og typer, elementnøglen, profilen og autorisationen; afvist før noget skrives.
+DO $t$
+DECLARE v_p jsonb:=pg_temp.pl_p('p1'); v_h jsonb:=pg_temp.pl_header_payload('pl-regel-v1',10,'header_linje','Linje I.');
+BEGIN
+  PERFORM pg_temp.forvent('payload_lukket (ekstra nøgle)',pg_temp.pl_fejl('l1',v_p||'{"source_id":1}'::jsonb),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (manglende nøgle)',pg_temp.pl_fejl('l2',v_p-'kuld_label'),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (slægtled som tekst)',pg_temp.pl_fejl('l3',jsonb_set(v_p,'{generation_local}','"1"')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (negativt slægtled)',pg_temp.pl_fejl('l4',jsonb_set(v_p,'{generation_global}','-1')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (section_path ikke liste)',pg_temp.pl_fejl('l5',jsonb_set(v_p,'{section_path}','"header:10"')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (section_path med tal)',pg_temp.pl_fejl('l6',jsonb_set(v_p,'{section_path}','[10]')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (overskrift som tekst)',pg_temp.pl_fejl('l7',jsonb_set(v_p,'{header_char_from}','"10"')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (nummer som tal)',pg_temp.pl_fejl('l8',jsonb_set(v_p,'{printed_number}','1')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (tom slægt)',pg_temp.pl_fejl('l9',jsonb_set(v_p,'{slaegt_slug}','" "')),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (elementnøgle)',pg_temp.pl_fejl('l10',v_p,'record-placement:testslaegt-pl-p2'),
+    'RECORD_PLACEMENT_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (record findes ikke)',
+    pg_temp.pl_fejl('l11',jsonb_set(v_p,'{source_record_key}','"testslaegt-pl-x"')),'RECORD_PLACEMENT_RECORD_MISSING');
+  PERFORM pg_temp.forvent('payload_lukket (uautoriseret)',
+    pg_temp.pl_fejl('l12',v_p,NULL,'pl-placering',jsonb_set(v_p,'{printed_number}','"8"')),
+    'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED');
+  PERFORM pg_temp.forvent('payload_lukket (header: ekstra nøgle)',pg_temp.pl_header_fejl('h1',v_h||'{"source_id":1}'::jsonb),
+    'HEADER_EVIDENCE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (header: ekstra nøgle i overskriften)',
+    pg_temp.pl_header_fejl('h2',jsonb_set(v_h,'{header,rendition_id}','"x"')),'HEADER_EVIDENCE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (header: elementnøgle)',
+    pg_temp.pl_header_fejl('h3',v_h,'header-evidence:pl-regel-v1:11'),'HEADER_EVIDENCE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (header: plads som tekst)',
+    pg_temp.pl_header_fejl('h4',jsonb_set(v_h,'{header,char_from}','"10"'),'header-evidence:pl-regel-v1:10'),
+    'HEADER_EVIDENCE_PAYLOAD_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (header: anden rendition)',
+    pg_temp.pl_header_fejl('h5',jsonb_set(v_h,'{rendition_content_sha256}',to_jsonb(repeat('8',64)))),
+    'HEADER_EVIDENCE_RENDITION_MISSING');
+  PERFORM pg_temp.forvent('payload_lukket (header: strukturprofil)',pg_temp.pl_header_fejl('h6',v_h,NULL,'pl-struktur'),
+    'HEADER_EVIDENCE_PROFILE_INVALID');
+  PERFORM pg_temp.forvent('payload_lukket (header: uautoriseret)',
+    pg_temp.pl_header_fejl('h7',v_h,NULL,'pl-header',jsonb_set(v_h,'{run_key}','"pl-regel-v9"')),
+    'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED');
+END $t$;
+\echo OK payload_lukket
+
+-- finalize_taelling_groen: finalize tæller record_placement og header_evidence under deres tællenøgler; batch-resultatet
+-- (replay) godtager den finaliserede batch; to autoriserede elementer med kun ét skrevet giver
+-- REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH.
+DO $t$
+DECLARE v_fin jsonb:=current_setting('pl.fin_b1')::jsonb; v_auth uuid; v_b uuid; v_err text:='OK';
+  v_p1 jsonb:=pg_temp.pl_p('p1'); v_p2 jsonb:=pg_temp.pl_p('p2');
+BEGIN
+  PERFORM pg_temp.forvent('finalize_taelling_groen (tælling)',(v_fin->'counts')::text,
+    '{"person_creates": 0, "source_evidence": 0, "record_placement": 3}');
+  SELECT authorization_id INTO v_auth FROM private.reimport_batch WHERE id=current_setting('pl.b1')::uuid;
+  PERFORM pg_temp.forvent('finalize_taelling_groen (replay)',
+    (public.red_reimport_batch_result(v_auth,current_setting('pl.b1')::uuid)->>'status'),'finalized');
+  PERFORM pg_temp.forvent('finalize_taelling_groen (overskrifter)',
+    (SELECT observed_counts::text FROM private.reimport_batch WHERE id=current_setting('pl.header_batch')::uuid),
+    '{"person_creates": 0, "header_evidence": 6, "source_evidence": 0}');
+  SELECT authorization_id INTO v_auth FROM private.reimport_batch WHERE id=current_setting('pl.header_batch')::uuid;
+  PERFORM pg_temp.forvent('finalize_taelling_groen (replay af overskrifterne)',
+    (public.red_reimport_batch_result(v_auth,current_setting('pl.header_batch')::uuid)->>'status'),'finalized');
+  BEGIN
+    v_b:=pg_temp.pl_batch('f',jsonb_build_object('person_creates',0,'source_evidence',0,'record_placement',2),
+      jsonb_build_object(pg_temp.pl_element(v_p1),v_p1,pg_temp.pl_element(v_p2),v_p2),'pl-placering');
+    PERFORM pg_temp.writer(pg_temp.pl_element(v_p1),format('SELECT public.red_apply_reimport_record_placement(%L,%L,%L::jsonb)::text',
+                                                           v_b,pg_temp.pl_element(v_p1),v_p1));
+    PERFORM public.red_finalize_import_batch(v_b);
+    RAISE EXCEPTION 'PL_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.nulstil();
+  PERFORM pg_temp.forvent('finalize_taelling_groen (mangler én)',v_err,'REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH');
+END $t$;
+\echo OK finalize_taelling_groen
+
+-- under_import_groen: batch b1's liste (begin → writer → finalize): tre placeringer og tre afgørelser med klassen skelet,
+-- batch og tre hændelser som audit; elementmærket på hver placering og afgørelse; en efterbilled-sha på hver nøgle.
+-- Overskriftsbatchen: én kørsel og seks forekomster og observationer (skelet). Kontrollen grøn og importens status
+-- delvist skrevet. (sammenlign.sql grøn på en committet import: test-import-sammenligning.sh, placering_under_import_groen.)
+DO $t$
+DECLARE v_b uuid:=current_setting('pl.b1')::uuid; v_h uuid:=current_setting('pl.header_batch')::uuid;
+BEGIN
+  PERFORM pg_temp.forvent('under_import_groen (skrivelisten)',
+    (SELECT string_agg(format('%s:%s:%s',x.tabel,x.klasse,x.n),',' ORDER BY x.tabel COLLATE "C") FROM
+      (SELECT w.tabel,w.klasse,count(*) n FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.op='INSERT'
+        GROUP BY w.tabel,w.klasse) x),
+    'private.reimport_batch:audit:1,private.reimport_event:audit:3,private.source_record_placement:skelet:3,'
+    'private.source_record_placement_decision:skelet:3');
+  PERFORM pg_temp.forvent('under_import_groen (kun INSERT)',
+    (SELECT string_agg(DISTINCT w.op,',') FROM private.creation_import_write w
+      WHERE w.batch_id IN (v_b,v_h) AND w.klasse<>'audit'),'INSERT');
+  PERFORM pg_temp.forvent('under_import_groen (elementmærket)',
+    (SELECT string_agg(x.m,',' ORDER BY x.m COLLATE "C") FROM (SELECT DISTINCT w.element_id AS m
+       FROM private.creation_import_write w
+      WHERE w.batch_id=v_b AND w.tabel IN ('private.source_record_placement','private.source_record_placement_decision')) x),
+    'record-placement:'||pg_temp.pl_unummereret()||',record-placement:testslaegt-pl-p1,record-placement:testslaegt-pl-p2');
+  PERFORM pg_temp.forvent('under_import_groen (overskrifternes liste)',
+    (SELECT string_agg(format('%s:%s:%s',x.tabel,x.klasse,x.n),',' ORDER BY x.tabel COLLATE "C") FROM
+      (SELECT w.tabel,w.klasse,count(*) n FROM private.creation_import_write w WHERE w.batch_id=v_h AND w.op='INSERT'
+        GROUP BY w.tabel,w.klasse) x),
+    'private.extraction_run:skelet:1,private.reimport_batch:audit:1,private.reimport_event:audit:6,'
+    'private.source_observation:skelet:6,private.source_record_occurrence:skelet:6');
+  PERFORM pg_temp.forvent('under_import_groen (efterbilleder)',
+    (SELECT count(*) FROM (SELECT DISTINCT ON (w.tabel,w.pk) w.after_sha256 FROM private.creation_import_write w
+       WHERE w.batch_id IN (v_b,v_h) ORDER BY w.tabel,w.pk,w.seq DESC) x WHERE x.after_sha256 IS NULL)::text,'0');
+  PERFORM private.creation_import_kontroller(v_b);
+  PERFORM private.creation_import_kontroller(v_h);
+  PERFORM pg_temp.forvent('under_import_groen (importstatus)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('pl.import')::uuid),'delvist skrevet');
+END $t$;
+\echo OK under_import_groen
+
+-- ingen_fremmed_aendring: den fremmede slægts placeringer, afgørelser, kildeposter, forekomster, observationer og entry
+-- er uændrede (også efter de afviste forsøg); importens liste har ingen række med egen=false uden for audit og ingen
+-- UPDATE eller DELETE uden for audit. (Den committede version med uberoert.sql og UBEROERT_OK 0:
+-- test-import-sammenligning.sh, placering_ingen_fremmed_aendring.)
+DO $t$
+BEGIN
+  PERFORM pg_temp.forvent('ingen_fremmed_aendring (fremmede rækker)',
+    (SELECT count(*) FROM ((SELECT * FROM pl_foer EXCEPT ALL SELECT * FROM pg_temp.pl_fremmede())
+                           UNION ALL (SELECT * FROM pg_temp.pl_fremmede() EXCEPT ALL SELECT * FROM pl_foer)) x)::text,'0');
+  PERFORM pg_temp.forvent('ingen_fremmed_aendring (fixturen findes)',
+    (SELECT string_agg(format('%s=%s',x.tabel,x.n),',' ORDER BY x.tabel)
+       FROM (SELECT tabel,count(*) n FROM pl_foer GROUP BY tabel) x),
+    'lineage_scheme_entry=1,source_observation=3,source_record=2,source_record_occurrence=5,source_record_placement=2,'
+    'source_record_placement_decision=2');
+  PERFORM pg_temp.forvent('ingen_fremmed_aendring (listen)',
+    (SELECT count(*) FROM private.creation_import_write w
+      LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=w.tabel
+     WHERE w.import_id=current_setting('pl.import')::uuid AND k.klasse IS DISTINCT FROM 'audit'
+       AND (NOT w.egen OR w.op<>'INSERT'))::text,'0');
+END $t$;
+\echo OK ingen_fremmed_aendring
+
+-- rolle_afvist: en ikke-redaktør afvises af begge wrappere (REIMPORT_WRITER_ROLE_FORBIDDEN), før batchen slås op.
+DO $t$
+DECLARE v_err text; v_err2 text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca02',true);
+  BEGIN
+    PERFORM public.red_apply_reimport_record_placement(gen_random_uuid(),'record-placement:x','{}'::jsonb);
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  BEGIN
+    PERFORM public.red_apply_reimport_header_evidence(gen_random_uuid(),'header-evidence:x:1','{}'::jsonb);
+  EXCEPTION WHEN OTHERS THEN v_err2:=SQLERRM;
+  END;
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+  PERFORM pg_temp.forvent('rolle_afvist (placering)',v_err,'REIMPORT_WRITER_ROLE_FORBIDDEN');
+  PERFORM pg_temp.forvent('rolle_afvist (overskrift)',v_err2,'REIMPORT_WRITER_ROLE_FORBIDDEN');
 END $t$;
 \echo OK rolle_afvist
 ROLLBACK;

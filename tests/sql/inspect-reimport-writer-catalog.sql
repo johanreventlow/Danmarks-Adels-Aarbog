@@ -18,6 +18,7 @@ WITH targets AS (
   WHERE (n.nspname='public' AND p.proname IN (
     'red_authorize_reimport','red_preflight_reimport_authorization','red_begin_reimport','red_apply_reimport_source_evidence','red_apply_reimport_person_create','red_apply_reimport_legacy_migration','red_apply_reimport_clause_evidence','red_apply_reimport_clause_revision','red_apply_reimport_source_text_revision','red_apply_reimport_canonical_delta','red_finalize_reimport','red_reimport_batch_result',
     'red_apply_reimport_structure_create','red_apply_reimport_record_persona_create',
+    'red_apply_reimport_header_evidence','red_apply_reimport_record_placement',
     'red_authorize_reimport_reversal','red_reverse_reimport','red_authorize_reimport_cutover','red_activate_reimport_batch',
     'red_lock_reimport_name_completion','red_authorize_reimport_name_completion','red_preflight_reimport_name_completion',
     'red_begin_reimport_name_completion','red_apply_reimport_name_completion','red_finalize_reimport_name_completion',
@@ -30,6 +31,8 @@ WITH targets AS (
     'require_reimport_writer_editor','require_reimport_open_batch','lock_reimport_writer','validate_reimport_authorization_payload','validate_reimport_writer_config','ensure_reimport_source_evidence',
     'validate_reimport_name_completion','reject_reimport_writer_mutation','migrate_legacy_narrative_record','write_clause_evidence','write_clause_revision','write_source_text_revision','write_interpretation_proposal','interpretation_proposal_key_material_v2','clause_write_prepare','clause_write_set',
     'legacy_migration_reversal_state','record_reimport_legacy_reversal','write_structure_create','write_record_persona_create',
+    'write_header_evidence_import','write_record_placement_import','record_placement_plan','record_placement_preview',
+    'record_placement_semantik',
     'reimport_canonical_json_text','reimport_canonical_json_sha256',
     'require_reimport_1939_editor','require_reimport_1939_open_batch',
     'ensure_reimport_1939_source_evidence','validate_reimport_1939_name_completion',

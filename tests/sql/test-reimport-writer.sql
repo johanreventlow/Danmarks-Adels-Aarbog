@@ -22,7 +22,9 @@ BEGIN
     'public.red_authorize_reimport_reversal(uuid,uuid,timestamptz)','public.red_reverse_reimport(uuid,uuid)',
     'public.red_authorize_reimport_cutover(uuid,uuid,timestamptz)','public.red_activate_reimport_batch(uuid,uuid)',
     'public.red_apply_reimport_structure_create(uuid,text,jsonb)',
-    'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'
+    'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_header_evidence(uuid,text,jsonb)',
+    'public.red_apply_reimport_record_placement(uuid,text,jsonb)'
   ] LOOP
     IF to_regprocedure(v_signature) IS NULL THEN RAISE EXCEPTION 'REIMPORT_WRITER_RPC_MISSING: %',v_signature; END IF;
   END LOOP;
@@ -164,17 +166,24 @@ BEGIN
       'private.write_structure_create(uuid,text,jsonb)',
       'public.red_apply_reimport_structure_create(uuid,text,jsonb)',
       'private.write_record_persona_create(uuid,text,jsonb)',
-      'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'
+      'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)',
+      'private.write_header_evidence_import(uuid,text,jsonb)',
+      'public.red_apply_reimport_header_evidence(uuid,text,jsonb)',
+      'private.write_record_placement_import(uuid,text,jsonb)',
+      'public.red_apply_reimport_record_placement(uuid,text,jsonb)',
+      'private.record_placement_plan(bigint,jsonb)',
+      'private.record_placement_preview(bigint,jsonb)',
+      'private.record_placement_semantik(jsonb)'
     ],ARRAY[
       false, false, false, false, false, false, false, false, false, false, false,
       false, false, false, true, true, true, true, true, true, true, true,
       false, true, false, true, true, true, false, true, true, true, true,
-      false, false, true, false, true
+      false, false, true, false, true, false, true, false, true, false, false, false
     ],ARRAY[
       false, false, false, false, false, false, false, false, false, false, false,
       false, false, true, false, false, false, false, false, false, false, false,
       true, false, true, false, false, false, true, false, false, false, false,
-      false, false, false, false, false
+      false, false, false, false, false, false, false, false, false, false, false, false
     ]) AS acl(signature,expect_authenticated,expect_service_role)
   LOOP
     SELECT EXISTS(

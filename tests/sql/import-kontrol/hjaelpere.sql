@@ -505,10 +505,40 @@ END $$;
 --   elementnoegle runnerens elementnøgle '<operation>:<record_key>', valideret og bevaret eksakt; record_key må kun
 --              rumme en uuid som 'record-<uuid>' (import_kontrol.elementnoegle; Codex' smalle runde på N1/N2);
 --   reference  værdien (uuid) erstattes af den refererede rækkes stabile nøgle i maal (import_kontrol.json_reference);
---   fortolkning værdien (interpretation_key) erstattes af fortolkningsfamiliens stabile nøgle.
+--   fortolkning værdien (interpretation_key) erstattes af fortolkningsfamiliens stabile nøgle;
+--   overskrift_ids (L1a Task 7) et objekt {niveau: uuid} med niveauerne linje, slaegtled, kuld og aegteskab; hver værdi
+--              erstattes af den refererede rækkes stabile nøgle i maal (import_kontrol.overskrift_ids). Et ukendt niveau
+--              er INDHOLDSHASH_JSON_NOEGLE_UKENDT, en værdi, der ikke er en uuid-streng, INDHOLDSHASH_JSON_UUID_RAA.
 -- Kolonner med id'er, hvis id-frie indhold står i andre kolonner, er i stedet undtaget helt (indholdshash.sql:
 -- ih_undtagelse). Generel regel (PR 2): jsonb i en hashet kolonne skal enten stå her (lukket), være undtaget eller være
 -- uden id'er; den generelle håndhævelse for alle jsonb-kolonner er ikke indført (README, »Kendte rester«).
+-- Nærmeste-reglens overskrifter (L1a Task 7, reglen overskrift_ids): {niveau: observations-uuid} → {niveau: stabil nøgle}.
+-- Lukket niveauliste (som private.placement_header_violations); en værdi skal være en uuid-streng.
+CREATE OR REPLACE FUNCTION import_kontrol.overskrift_ids(p_sted text, p_maal text, p_v jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
+DECLARE v_ukendt text; v_ud jsonb:='{}'::jsonb; v_e record;
+BEGIN
+  IF p_v IS NULL OR jsonb_typeof(p_v)='null' THEN RETURN 'null'::jsonb; END IF;
+  IF jsonb_typeof(p_v)<>'object' THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_JSON_NOEGLE_UKENDT' USING DETAIL=format('%s er ikke et objekt',p_sted);
+  END IF;
+  SELECT string_agg(e.key,', ' ORDER BY e.key COLLATE "C") INTO v_ukendt FROM jsonb_object_keys(p_v) e(key)
+   WHERE e.key NOT IN ('linje','slaegtled','kuld','aegteskab');
+  IF v_ukendt IS NOT NULL THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_JSON_NOEGLE_UKENDT' USING DETAIL=format('%s: niveauet %s har ingen regel '
+      '(import_kontrol.overskrift_ids)',p_sted,v_ukendt);
+  END IF;
+  FOR v_e IN SELECT e.key, e.value FROM jsonb_each(p_v) e ORDER BY e.key COLLATE "C" LOOP
+    IF NOT (jsonb_typeof(v_e.value)='string'
+            AND v_e.value#>>'{}' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') THEN
+      RAISE EXCEPTION 'INDHOLDSHASH_JSON_UUID_RAA' USING DETAIL=format('%s.%s=%s er ikke en reference til %s',p_sted,
+        v_e.key,v_e.value::text,p_maal);
+    END IF;
+    v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.json_reference(p_sted||'.'||v_e.key,p_maal,v_e.value));
+  END LOOP;
+  RETURN v_ud;
+END $$;
+
 DROP FUNCTION IF EXISTS import_kontrol.json_kolonne_regler();
 CREATE FUNCTION import_kontrol.json_kolonne_regler()
 RETURNS TABLE(tabel text, kolonne text, noegle text, regel text, maal text, begrundelse text)
@@ -566,7 +596,18 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.interpretation', 'decision_evidence', 'text_version_after', 'behold', NULL, 'den nye tekstversions nummer'),
     ('private.interpretation', 'decision_evidence', 'before_text_sha256', 'behold', NULL, 'sha af teksten før'),
     ('private.interpretation', 'decision_evidence', 'after_text_sha256', 'behold', NULL, 'sha af teksten efter'),
-    ('private.interpretation', 'decision_evidence', 'basis', 'behold', NULL, 'afgørelsens grundlag (source_text_revision)')
+    ('private.interpretation', 'decision_evidence', 'basis', 'behold', NULL, 'afgørelsens grundlag (source_text_revision)'),
+    -- private.source_record_placement_decision.evidence (L1a Task 7): importens v1-afgørelse fra
+    -- private.write_record_placement_import ({rule_version, header_ids, element_id}; planen i
+    -- private.record_placement_plan). Ceremoniens øvrige nøgler (basis, record_key, manifest_sha256 …) står kun i
+    -- migrationsafgørelser uden for importen og har bevidst ingen regel: i en importafgørelse er de et fund.
+    ('private.source_record_placement_decision', 'evidence', 'rule_version', 'behold', NULL,
+     'overskriftskørslens run_key (payloadens header_run_key): id-fri tekst'),
+    ('private.source_record_placement_decision', 'evidence', 'element_id', 'elementnoegle', NULL,
+     'runnerens elementnøgle record-placement:<record_key> (også record-<uuid>): id-fri (M4)'),
+    ('private.source_record_placement_decision', 'evidence', 'header_ids', 'overskrift_ids', 'private.source_observation',
+     'nærmeste-reglens overskrifter {niveau: observations-uuid}; uuid''en afledes af renditionens id (pr. base) og '
+     'erstattes af observationens stabile nøgle (import_kontrol.overskrift_ids)')
   ) v(tabel, kolonne, noegle, regel, maal, begrundelse)
 $$;
 
@@ -606,6 +647,8 @@ BEGIN
       v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.json_reference(v_sted,v_r.maal,v_e.value));
     ELSIF v_r.regel='fortolkning' THEN
       v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.fortolkning_noegle(v_sted,v_e.value));
+    ELSIF v_r.regel='overskrift_ids' THEN
+      v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.overskrift_ids(v_sted,v_r.maal,v_e.value));
     ELSIF v_r.regel<>'fjern' THEN
       RAISE EXCEPTION 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG' USING DETAIL=format('%s: reglen %s er ukendt',v_sted,v_r.regel);
     END IF;

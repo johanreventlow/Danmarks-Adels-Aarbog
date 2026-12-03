@@ -18828,6 +18828,8 @@ DECLARE
     to_regprocedure('public.red_apply_reimport_record_persona(uuid,text,jsonb)'),  -- record_persona; defineres sidst i filen
     to_regprocedure('public.red_apply_reimport_structure_create(uuid,text,jsonb)'),  -- 7b L1a; oprettes i blokken import-evidens-l1a sidst i filen
     to_regprocedure('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'),  -- 7b L1a; oprettes i blokken import-evidens-l1a sidst i filen
+    to_regprocedure('public.red_apply_reimport_header_evidence(uuid,text,jsonb)'),  -- 7b L1a; oprettes i blokken import-evidens-l1a sidst i filen
+    to_regprocedure('public.red_apply_reimport_record_placement(uuid,text,jsonb)'),  -- 7b L1a; oprettes i blokken import-evidens-l1a sidst i filen
     to_regprocedure('public.red_apply_reimport_publication_identity(uuid,text,jsonb)'),
     to_regprocedure('public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'),
     to_regprocedure('public.red_apply_reimport_relation_disposition(uuid,text,jsonb)'),
@@ -55814,17 +55816,18 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- Data: Task 6 lægger én private.vocab-række (observation_kind slaegt_tekst) og seks private.interpretation_predicate-
 -- rækker (introduced_in trin7b-l1a); findes de allerede med andet indhold, fejler blokken (IMPORT_EVIDENS_VOCAB_DRIFT /
 -- IMPORT_EVIDENS_PRAEDIKAT_DRIFT). Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser
--- ventetiden på låsene og nulstilles sidst i blokken. Task 5 og 6 lægger stykkerne her, fordi katalogpariteten og
+-- ventetiden på låsene og nulstilles sidst i blokken. Task 5-7 lægger stykkerne her, fordi katalogpariteten og
 -- $public_red_revoke$ kræver dem på en migreret base; Task 8 færdiggør blokken (drift-vagt over de erstattede
 -- funktioners krop, upgrade-test fra prods SQL, verify og runbook).
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 
--- ---------- L1a Task 5-6: operationerne structure_create og record_persona_create i hændelsesloggen, autorisationen,
--- finalize og replay ----------
+-- ---------- L1a Task 5-7: operationerne structure_create, record_persona_create, header_evidence og record_placement i
+-- hændelsesloggen, autorisationen, finalize og replay ----------
 DO $import_evidens_operations$
 BEGIN
-  PERFORM private.ensure_reimport_operations(ARRAY['structure_create','record_persona_create']);
+  PERFORM private.ensure_reimport_operations(ARRAY['structure_create','record_persona_create','header_evidence',
+                                                   'record_placement']);
 END $import_evidens_operations$;
 CREATE OR REPLACE FUNCTION private.validate_reimport_writer_config(p_writer_config jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -55862,7 +55865,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catal
 $$;
 CREATE OR REPLACE FUNCTION private.validate_reimport_authorization_payload(p_expected_counts jsonb,p_authorized_elements jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_person_creates bigint; v_source_evidence bigint; v_legacy_migrations bigint; v_clause_evidence bigint; v_interpretation_proposals bigint; v_clause_revisions bigint; v_relation_personas bigint; v_relation_person_creates bigint; v_relation_dispositions bigint; v_source_text_revisions bigint; v_publication_personas bigint; v_publication_identities bigint; v_record_personas bigint; v_structure_creates bigint; v_record_persona_creates bigint; v_authorized_count bigint;
+DECLARE v_person_creates bigint; v_source_evidence bigint; v_legacy_migrations bigint; v_clause_evidence bigint; v_interpretation_proposals bigint; v_clause_revisions bigint; v_relation_personas bigint; v_relation_person_creates bigint; v_relation_dispositions bigint; v_source_text_revisions bigint; v_publication_personas bigint; v_publication_identities bigint; v_record_personas bigint; v_structure_creates bigint; v_record_persona_creates bigint; v_header_evidences bigint; v_record_placements bigint; v_authorized_count bigint;
 BEGIN
   IF jsonb_typeof(p_expected_counts)<>'object' OR jsonb_typeof(p_authorized_elements)<>'object'
      OR jsonb_typeof(p_expected_counts->'person_creates')<>'number'
@@ -55882,8 +55885,10 @@ BEGIN
      OR (p_expected_counts ? 'record_personas' AND (jsonb_typeof(p_expected_counts->'record_personas')<>'number' OR coalesce(p_expected_counts->>'record_personas','') !~ '^[0-9]+$'))
      OR (p_expected_counts ? 'structure_create' AND (jsonb_typeof(p_expected_counts->'structure_create')<>'number' OR coalesce(p_expected_counts->>'structure_create','') !~ '^[0-9]+$'))
      OR (p_expected_counts ? 'record_persona_create' AND (jsonb_typeof(p_expected_counts->'record_persona_create')<>'number' OR coalesce(p_expected_counts->>'record_persona_create','') !~ '^[0-9]+$'))
-     OR (SELECT count(*) FROM jsonb_object_keys(p_expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14,15)
-     OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create','record_persona_create')) THEN
+     OR (p_expected_counts ? 'header_evidence' AND (jsonb_typeof(p_expected_counts->'header_evidence')<>'number' OR coalesce(p_expected_counts->>'header_evidence','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'record_placement' AND (jsonb_typeof(p_expected_counts->'record_placement')<>'number' OR coalesce(p_expected_counts->>'record_placement','') !~ '^[0-9]+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(p_expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17)
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create','record_persona_create','header_evidence','record_placement')) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
   END IF;
   v_person_creates:=(p_expected_counts->>'person_creates')::bigint;
@@ -55901,11 +55906,13 @@ BEGIN
   v_record_personas:=coalesce((p_expected_counts->>'record_personas')::bigint,0);
   v_structure_creates:=coalesce((p_expected_counts->>'structure_create')::bigint,0);
   v_record_persona_creates:=coalesce((p_expected_counts->>'record_persona_create')::bigint,0);
+  v_header_evidences:=coalesce((p_expected_counts->>'header_evidence')::bigint,0);
+  v_record_placements:=coalesce((p_expected_counts->>'record_placement')::bigint,0);
   SELECT count(*) INTO v_authorized_count FROM jsonb_object_keys(p_authorized_elements);
-  IF v_authorized_count<>(v_person_creates+v_source_evidence+v_legacy_migrations+v_clause_evidence+v_interpretation_proposals+v_clause_revisions+v_relation_personas+v_relation_person_creates+v_relation_dispositions+v_source_text_revisions+v_publication_personas+v_publication_identities+v_record_personas+v_structure_creates+v_record_persona_creates)
+  IF v_authorized_count<>(v_person_creates+v_source_evidence+v_legacy_migrations+v_clause_evidence+v_interpretation_proposals+v_clause_revisions+v_relation_personas+v_relation_person_creates+v_relation_dispositions+v_source_text_revisions+v_publication_personas+v_publication_identities+v_record_personas+v_structure_creates+v_record_persona_creates+v_header_evidences+v_record_placements)
      OR EXISTS(SELECT 1 FROM jsonb_each(p_authorized_elements) element
                 WHERE jsonb_typeof(element.value)<>'object'
-                   OR (element.key !~ '^person-create:.+$' AND element.key !~ '^source-evidence:.+$' AND element.key !~ '^legacy-migration:.+$' AND element.key !~ '^clause-evidence:.+$' AND element.key !~ '^interpretation-proposal:.+$' AND element.key !~ '^clause-revision:.+$' AND element.key !~ '^relation-persona:.+$' AND element.key !~ '^relation-person-create:.+$' AND element.key !~ '^relation-disposition:.+$' AND element.key !~ '^source-text-revision:.+$' AND element.key !~ '^publication-persona:.+$' AND element.key !~ '^publication-identity:.+$' AND element.key !~ '^record-persona:.+$' AND element.key !~ '^structure-create:.+$' AND element.key !~ '^record-persona-create:.+$'))
+                   OR (element.key !~ '^person-create:.+$' AND element.key !~ '^source-evidence:.+$' AND element.key !~ '^legacy-migration:.+$' AND element.key !~ '^clause-evidence:.+$' AND element.key !~ '^interpretation-proposal:.+$' AND element.key !~ '^clause-revision:.+$' AND element.key !~ '^relation-persona:.+$' AND element.key !~ '^relation-person-create:.+$' AND element.key !~ '^relation-disposition:.+$' AND element.key !~ '^source-text-revision:.+$' AND element.key !~ '^publication-persona:.+$' AND element.key !~ '^publication-identity:.+$' AND element.key !~ '^record-persona:.+$' AND element.key !~ '^structure-create:.+$' AND element.key !~ '^record-persona-create:.+$' AND element.key !~ '^header-evidence:.+$' AND element.key !~ '^record-placement:.+$'))
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^person-create:.+$')<>v_person_creates
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^source-evidence:.+$')<>v_source_evidence
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^legacy-migration:.+$')<>v_legacy_migrations
@@ -55920,7 +55927,9 @@ BEGIN
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^publication-identity:.+$')<>v_publication_identities
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona:.+$')<>v_record_personas
      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^structure-create:.+$')<>v_structure_creates
-     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona-create:.+$')<>v_record_persona_creates THEN
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona-create:.+$')<>v_record_persona_creates
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^header-evidence:.+$')<>v_header_evidences
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-placement:.+$')<>v_record_placements THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
   END IF;
 END $$;
@@ -55958,6 +55967,10 @@ BEGIN
                  THEN jsonb_build_object('structure_create',count(*) FILTER(WHERE operation='structure_create')) ELSE '{}'::jsonb END
          || CASE WHEN v_batch.expected_counts ? 'record_persona_create'
                  THEN jsonb_build_object('record_persona_create',count(*) FILTER(WHERE operation='record_persona_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'header_evidence'
+                 THEN jsonb_build_object('header_evidence',count(*) FILTER(WHERE operation='header_evidence')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'record_placement'
+                 THEN jsonb_build_object('record_placement',count(*) FILTER(WHERE operation='record_placement')) ELSE '{}'::jsonb END
     INTO v_counts FROM private.reimport_event WHERE batch_id=p_batch_id;
   IF v_counts<>v_batch.expected_counts THEN RAISE EXCEPTION 'REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH'; END IF;
   IF v_batch.expected_counts ? 'relation_personas' THEN PERFORM private.verify_relation_persona_receipts(p_batch_id); END IF;
@@ -55981,7 +55994,7 @@ DECLARE
   v_distinct_element_id_count bigint;
   v_distinct_person_id_count bigint;
   v_expected_source_evidence bigint;
-  v_expected_legacy_migrations bigint; v_expected_clause_evidence bigint; v_expected_interpretation_proposals bigint; v_expected_clause_revisions bigint; v_expected_relation_personas bigint; v_expected_relation_person_creates bigint; v_expected_relation_dispositions bigint; v_expected_source_text_revisions bigint; v_expected_publication_personas bigint; v_expected_publication_identities bigint; v_expected_record_personas bigint; v_expected_structure_creates bigint; v_expected_record_persona_creates bigint;
+  v_expected_legacy_migrations bigint; v_expected_clause_evidence bigint; v_expected_interpretation_proposals bigint; v_expected_clause_revisions bigint; v_expected_relation_personas bigint; v_expected_relation_person_creates bigint; v_expected_relation_dispositions bigint; v_expected_source_text_revisions bigint; v_expected_publication_personas bigint; v_expected_publication_identities bigint; v_expected_record_personas bigint; v_expected_structure_creates bigint; v_expected_record_persona_creates bigint; v_expected_header_evidences bigint; v_expected_record_placements bigint;
   v_authorized_element_count bigint;
   v_person_id_map jsonb;
   v_discovered_source_id bigint;
@@ -56044,8 +56057,10 @@ BEGIN
      OR (v_batch.expected_counts ? 'record_personas' AND (jsonb_typeof(v_batch.expected_counts->'record_personas')<>'number' OR coalesce(v_batch.expected_counts->>'record_personas','') !~ '^[0-9]+$'))
      OR (v_batch.expected_counts ? 'structure_create' AND (jsonb_typeof(v_batch.expected_counts->'structure_create')<>'number' OR coalesce(v_batch.expected_counts->>'structure_create','') !~ '^[0-9]+$'))
      OR (v_batch.expected_counts ? 'record_persona_create' AND (jsonb_typeof(v_batch.expected_counts->'record_persona_create')<>'number' OR coalesce(v_batch.expected_counts->>'record_persona_create','') !~ '^[0-9]+$'))
-     OR (SELECT count(*) FROM jsonb_object_keys(v_batch.expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14,15)
-     OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_batch.expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create','record_persona_create')) THEN
+     OR (v_batch.expected_counts ? 'header_evidence' AND (jsonb_typeof(v_batch.expected_counts->'header_evidence')<>'number' OR coalesce(v_batch.expected_counts->>'header_evidence','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'record_placement' AND (jsonb_typeof(v_batch.expected_counts->'record_placement')<>'number' OR coalesce(v_batch.expected_counts->>'record_placement','') !~ '^[0-9]+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(v_batch.expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17)
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_batch.expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create','record_persona_create','header_evidence','record_placement')) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
   END IF;
   v_expected_person_creates:=(v_batch.expected_counts->>'person_creates')::bigint;
@@ -56063,17 +56078,19 @@ BEGIN
   v_expected_record_personas:=coalesce((v_batch.expected_counts->>'record_personas')::bigint,0);
   v_expected_structure_creates:=coalesce((v_batch.expected_counts->>'structure_create')::bigint,0);
   v_expected_record_persona_creates:=coalesce((v_batch.expected_counts->>'record_persona_create')::bigint,0);
+  v_expected_header_evidences:=coalesce((v_batch.expected_counts->>'header_evidence')::bigint,0);
+  v_expected_record_placements:=coalesce((v_batch.expected_counts->>'record_placement')::bigint,0);
   SELECT count(*) INTO v_authorized_element_count FROM jsonb_object_keys(v_authorization.authorized_elements);
-  IF v_authorized_element_count<>(v_expected_person_creates+v_expected_source_evidence+v_expected_legacy_migrations+v_expected_clause_evidence+v_expected_interpretation_proposals+v_expected_clause_revisions+v_expected_relation_personas+v_expected_relation_person_creates+v_expected_relation_dispositions+v_expected_source_text_revisions+v_expected_publication_personas+v_expected_publication_identities+v_expected_record_personas+v_expected_structure_creates+v_expected_record_persona_creates)
+  IF v_authorized_element_count<>(v_expected_person_creates+v_expected_source_evidence+v_expected_legacy_migrations+v_expected_clause_evidence+v_expected_interpretation_proposals+v_expected_clause_revisions+v_expected_relation_personas+v_expected_relation_person_creates+v_expected_relation_dispositions+v_expected_source_text_revisions+v_expected_publication_personas+v_expected_publication_identities+v_expected_record_personas+v_expected_structure_creates+v_expected_record_persona_creates+v_expected_header_evidences+v_expected_record_placements)
      OR EXISTS(SELECT 1 FROM jsonb_each(v_authorization.authorized_elements) item
                 WHERE jsonb_typeof(item.value)<>'object'
-                   OR (item.key !~ '^person-create:' AND item.key !~ '^source-evidence:' AND item.key !~ '^legacy-migration:' AND item.key !~ '^clause-evidence:' AND item.key !~ '^interpretation-proposal:' AND item.key !~ '^clause-revision:' AND item.key !~ '^relation-persona:' AND item.key !~ '^relation-person-create:' AND item.key !~ '^relation-disposition:' AND item.key !~ '^source-text-revision:' AND item.key !~ '^publication-persona:' AND item.key !~ '^publication-identity:' AND item.key !~ '^record-persona:' AND item.key !~ '^structure-create:' AND item.key !~ '^record-persona-create:'))
+                   OR (item.key !~ '^person-create:' AND item.key !~ '^source-evidence:' AND item.key !~ '^legacy-migration:' AND item.key !~ '^clause-evidence:' AND item.key !~ '^interpretation-proposal:' AND item.key !~ '^clause-revision:' AND item.key !~ '^relation-persona:' AND item.key !~ '^relation-person-create:' AND item.key !~ '^relation-disposition:' AND item.key !~ '^source-text-revision:' AND item.key !~ '^publication-persona:' AND item.key !~ '^publication-identity:' AND item.key !~ '^record-persona:' AND item.key !~ '^structure-create:' AND item.key !~ '^record-persona-create:' AND item.key !~ '^header-evidence:' AND item.key !~ '^record-placement:'))
      OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_authorization.authorized_elements) key
                 LEFT JOIN private.reimport_event event ON event.batch_id=v_batch.id AND event.element_id=key
                 WHERE event.id IS NULL)
      OR EXISTS(SELECT 1 FROM private.reimport_event event
                 LEFT JOIN jsonb_object_keys(v_authorization.authorized_elements) key ON key=event.element_id
-                WHERE event.batch_id=v_batch.id AND event.operation IN ('person_create','source_evidence','legacy_migration','clause_evidence','interpretation_proposal','clause_revision','relation_persona','relation_person_create','relation_disposition','source_text_revision','publication_persona','publication_identity','record_persona','structure_create','record_persona_create') AND key IS NULL) THEN
+                WHERE event.batch_id=v_batch.id AND event.operation IN ('person_create','source_evidence','legacy_migration','clause_evidence','interpretation_proposal','clause_revision','relation_persona','relation_person_create','relation_disposition','source_text_revision','publication_persona','publication_identity','record_persona','structure_create','record_persona_create','header_evidence','record_placement') AND key IS NULL) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
   END IF;
   SELECT count(*),
@@ -56487,6 +56504,312 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.red_apply_reimport_record_persona_create(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_persona_create(uuid,text,jsonb) TO authenticated;
+
+-- ---------- L1a Task 7: header_evidence og record_placement (S4) ----------
+-- Designvalg 1-2: S4 er nye importafgrænsede writere; placement_ceremoni.sql røres ikke. S4 skriver header-evidens og
+-- record-placering (+ v1-afgørelse) og intet andet: ingen ledger (legacy_placement_disposition), ingen persona-placering
+-- (S5), ingen medlemskaber (S8), ingen revalidering og ingen UPDATE af entries.
+--
+-- header_evidence: én strukturel overskrift pr. element gennem den uændrede private.write_header_evidence. Payloaden er
+-- et lukket nøglesæt {run_key, rendition_content_sha256, header}, hvor header er write_header_evidence's eget
+-- overskriftsobjekt {kind, element_id, char_from, char_to, page_from, page_to, verbatim_text, verbatim_sha256};
+-- elementnøglen er header-evidence:<run_key>:<char_from>. Renditionen er profilens rendition_key i batchens kilde med
+-- payloadens indholds-sha (ellers HEADER_EVIDENCE_RENDITION_MISSING); profilen skal have den almindelige form med
+-- rendition_key (ellers HEADER_EVIDENCE_PROFILE_INVALID). Kørslens felter bygges kun af payload og profil, aldrig af
+-- batchen, så en genkørsel i en ny batch giver samme kørsel: run_key fra payloaden, schema_version og extractor_version
+-- fra writer_config, profile_version fra profilen, input_sha256 = renditionens sha, manifest {}. Idempotent gennem
+-- write_header_evidence's indholds-id'er: samme overskrift igen giver kvitteringen genbrugt; afvigende indhold under
+-- samme plads er PLACEMENT_HEADER_DRIFT. Kvittering {status, occurrence_id, observation_id}.
+--
+-- Placeringsplanlæggeren private.record_placement_plan(kilde, payload) er ÉN ren funktion, som både writeren og
+-- forhåndsvisningen bruger (Codex H6). Den læser kildeposten, slægtens stamtavleskema i kilden og entry'en, postens
+-- accepterede forekomster og overskriftskørslens strukturelle overskrifter, men ALDRIG eksisterende placeringer (så Task
+-- 13's tørkørselsbevis mod source_record_placement_current ikke er cirkulært; testen planlaegger_laeser_ikke_placeringer).
+-- Payloaden: {source_record_key, slaegt_slug, entry_code, printed_number, generation_local, generation_global,
+-- generation_label_raw, kuld_label, section_path, header_run_key, header_char_from}. Planen:
+--   skema = (slægten med slaegt_slug, kilden, stamtavle); entry = skemaets entry med entry_code;
+--   overskriften: header_linje-observationen i kørslen header_run_key (kildens extraction_run med den run_key), i
+--     renditionen for postens tidligste accepterede forekomst (sorteret efter side, tegn, id, som INSERT-triggerens sti
+--     ii), med char_from = header_char_from, uankret og sluttende før posten (char_to <= postens første tegn i
+--     renditionen);
+--   header_ids = nærmeste-reglen fra private.placement_header_violations: pr. niveau den nærmeste foregående uankrede
+--     overskrift i kørslen og renditionen, medmindre en overskrift af højere niveau står efter den. Linjen skal være
+--     payloadens overskrift (ellers RECORD_PLACEMENT_HEADER_NOT_NEAREST), så en placering fra writeren altid giver 0
+--     brud i db-verify. Menneskebekræftede niveauer (human_header_levels) kan payloaden ikke udtrykke; findes en sådan
+--     post, giver planen den maskinelle nærmeste overskrift (fejllukket: Task 13's sammenligning viser det);
+--   evidence = {rule_version: header_run_key, header_ids, element_id: record-placement:<record-nøgle>}.
+-- Planen har samme nøgler som en række i source_record_placement_current (plus initial_status), så
+-- private.record_placement_semantik kan bruges på begge. Fejl: RECORD_PLACEMENT_PAYLOAD_INVALID, _RECORD_MISSING,
+-- _SCHEME_MISSING, _ENTRY_MISSING, _ANCHOR_MISSING, _HEADER_RUN_MISSING, _HEADER_MISSING, _HEADER_NOT_NEAREST.
+--
+-- private.record_placement_semantik(jsonb): lighedens felter (Codex runde 2, N2): kildepost, skema-entry, nummer,
+-- slægtled lokal/global, kuld, section_path, header-observationen (linjen) og status. Oprindelse (eksisterende rækker
+-- er migration, importens ingest), aktør, tidsstempler, generation_label_raw og evidence's øvrige nøgler indgår ikke.
+--
+-- private.record_placement_preview(kilde, payloads): planen for hver payload (i payloadens rækkefølge); skriver intet.
+--
+-- record_placement: writeren placerer én af importens records: batchen skal være koblet til en import, og recorden skal
+-- være INDSAT under samme import (private.creation_import_write; ellers RECORD_PLACEMENT_IMPORT_REQUIRED /
+-- RECORD_PLACEMENT_RECORD_NOT_IMPORT), så en eksisterende slægts poster aldrig får en placering af en import, heller ikke
+-- uden at en eksisterende række ændres. Elementnøglen er record-placement:<source_record_key>. Placeringens id er
+-- write_record_placement's indholds-id (kildepost, entry, regelversion); afgørelsen er v1 accepted med decision_origin
+-- ingest (CHECK'en tillader ingest/migration/redaction), decided_by NULL og navnet evidence ingest. Genkørsel: findes
+-- id'et med samme plan (semantik, generation_label_raw, evidence, v1, ingest), er kvitteringen genbrugt; ellers
+-- RECORD_PLACEMENT_DRIFT. Har recorden allerede en anden placering: RECORD_PLACEMENT_EXISTS. Kvittering {status,
+-- placement_id}. Låse: writerlåsen pr. (kilde, profil) og recorden (FOR UPDATE) før planen.
+CREATE OR REPLACE FUNCTION private.record_placement_semantik(p jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+  SELECT jsonb_build_object('source_record_id',p->'source_record_id','scheme_entry_id',p->'scheme_entry_id',
+    'printed_number',p->'printed_number','generation_local',p->'generation_local',
+    'generation_global',p->'generation_global','kuld_label',p->'kuld_label','section_path',p->'section_path',
+    'header_observation_id',p->'header_observation_id','decision_status',p->'decision_status')
+$$;
+REVOKE ALL ON FUNCTION private.record_placement_semantik(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.record_placement_plan(p_source_id bigint,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_noegler constant text[]:=ARRAY['entry_code','generation_global','generation_label_raw','generation_local',
+    'header_char_from','header_run_key','kuld_label','printed_number','section_path','slaegt_slug','source_record_key'];
+  v_record uuid; v_scheme bigint; v_entry bigint; v_rend uuid; v_post integer; v_run uuid; v_linje uuid; v_n bigint;
+  v_ids jsonb;
+BEGIN
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
+     OR ARRAY(SELECT k FROM jsonb_object_keys(p_payload) k ORDER BY k COLLATE "C")<>v_noegler
+     OR EXISTS (SELECT 1 FROM unnest(ARRAY['entry_code','header_run_key','slaegt_slug','source_record_key']) k
+                 WHERE jsonb_typeof(p_payload->k)<>'string' OR btrim(p_payload->>k)='')
+     OR EXISTS (SELECT 1 FROM unnest(ARRAY['printed_number','generation_label_raw','kuld_label']) k
+                 WHERE jsonb_typeof(p_payload->k) NOT IN ('string','null'))
+     OR EXISTS (SELECT 1 FROM unnest(ARRAY['generation_local','generation_global']) k
+                 WHERE NOT (jsonb_typeof(p_payload->k)='null'
+                            OR (jsonb_typeof(p_payload->k)='number' AND (p_payload->>k) ~ '^[0-9]{1,9}$')))
+     OR jsonb_typeof(p_payload->'header_char_from')<>'number' OR (p_payload->>'header_char_from') !~ '^[0-9]{1,9}$'
+     OR jsonb_typeof(p_payload->'section_path')<>'array'
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'section_path') x WHERE jsonb_typeof(x)<>'string') THEN
+    RAISE EXCEPTION 'RECORD_PLACEMENT_PAYLOAD_INVALID';
+  END IF;
+  SELECT r.id INTO v_record FROM private.source_record r
+   WHERE r.source_id=p_source_id AND r.record_key=p_payload->>'source_record_key';
+  IF v_record IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_RECORD_MISSING'; END IF;
+  SELECT sc.id INTO v_scheme FROM public.slaegt s JOIN public.lineage_scheme sc ON sc.slaegt_id=s.id
+   WHERE s.slug=p_payload->>'slaegt_slug' AND sc.source_id=p_source_id AND sc.kind='stamtavle';
+  IF v_scheme IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_SCHEME_MISSING'; END IF;
+  SELECT e.id INTO v_entry FROM public.lineage_scheme_entry e WHERE e.scheme_id=v_scheme AND e.code=p_payload->>'entry_code';
+  IF v_entry IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_ENTRY_MISSING'; END IF;
+  -- Postens rendition: den tidligste accepterede forekomst (side, tegn, id; som INSERT-triggerens sti ii). Postens start i
+  -- renditionen: den tidligste accepterede forekomst dér (som nærmeste-reglens kontrol).
+  SELECT occ.rendition_id INTO v_rend FROM private.source_record_anchor_current a
+    JOIN private.source_record_occurrence occ ON occ.id=a.occurrence_id
+   WHERE a.source_record_id=v_record AND a.decision_status='accepted'
+   ORDER BY occ.page_from,occ.char_from,occ.id LIMIT 1;
+  IF v_rend IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_ANCHOR_MISSING'; END IF;
+  SELECT min(occ.char_from) INTO v_post FROM private.source_record_anchor_current a
+    JOIN private.source_record_occurrence occ ON occ.id=a.occurrence_id
+   WHERE a.source_record_id=v_record AND a.decision_status='accepted' AND occ.rendition_id=v_rend;
+  SELECT r.id INTO v_run FROM private.extraction_run r WHERE r.source_id=p_source_id AND r.run_key=p_payload->>'header_run_key';
+  IF v_run IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_HEADER_RUN_MISSING'; END IF;
+  -- Kørslens uankrede overskrifter i renditionen, der slutter før posten; den nærmeste pr. niveau, medmindre et højere
+  -- niveau står efter den.
+  WITH lv(level,kind,rank) AS (
+    VALUES ('linje','header_linje',1),('slaegtled','header_slaegtled',2),('kuld','header_kuld',3),
+           ('aegteskab','header_aegteskab',4)
+  ), h AS (
+    SELECT o.id AS oid,lv.level,lv.rank,occ.char_from
+      FROM private.source_observation o
+      JOIN private.source_record_occurrence occ ON occ.id=o.occurrence_id AND occ.rendition_id=v_rend
+                                              AND occ.extraction_run_id=v_run
+      JOIN lv ON lv.kind=o.observation_kind
+     WHERE o.extraction_run_id=v_run AND occ.char_to<=v_post
+       AND NOT EXISTS (SELECT 1 FROM private.source_record_anchor_event ev WHERE ev.occurrence_id=occ.id)
+  ), naermeste AS (
+    SELECT DISTINCT ON (h.level) h.* FROM h ORDER BY h.level,h.char_from DESC
+  ), forventet AS (
+    SELECT n.* FROM naermeste n WHERE NOT EXISTS (SELECT 1 FROM h x WHERE x.rank<n.rank AND x.char_from>n.char_from)
+  )
+  SELECT (SELECT jsonb_object_agg(f.level,f.oid ORDER BY f.rank) FROM forventet f),
+         (SELECT count(*) FROM h WHERE h.level='linje' AND h.char_from=(p_payload->>'header_char_from')::integer),
+         (SELECT min(h.oid::text)::uuid FROM h WHERE h.level='linje' AND h.char_from=(p_payload->>'header_char_from')::integer)
+    INTO v_ids,v_n,v_linje;
+  IF v_n<>1 THEN RAISE EXCEPTION 'RECORD_PLACEMENT_HEADER_MISSING'; END IF;
+  IF v_ids->>'linje' IS DISTINCT FROM v_linje::text THEN RAISE EXCEPTION 'RECORD_PLACEMENT_HEADER_NOT_NEAREST'; END IF;
+  RETURN jsonb_build_object('source_record_id',v_record,'scheme_entry_id',v_entry,
+    'printed_number',p_payload->'printed_number','generation_local',p_payload->'generation_local',
+    'generation_global',p_payload->'generation_global','generation_label_raw',p_payload->'generation_label_raw',
+    'kuld_label',p_payload->'kuld_label','section_path',p_payload->'section_path','header_observation_id',v_linje,
+    'supersedes_placement_id',NULL,'initial_status','accepted','version',1,'decision_status','accepted',
+    'decision_origin','ingest',
+    'evidence',jsonb_build_object('rule_version',p_payload->>'header_run_key','header_ids',v_ids,
+                                  'element_id','record-placement:'||(p_payload->>'source_record_key')));
+END $$;
+REVOKE ALL ON FUNCTION private.record_placement_plan(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.record_placement_preview(p_source_id bigint,p_payloads jsonb)
+RETURNS TABLE (source_record_key text,plan jsonb) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  IF jsonb_typeof(p_payloads) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'RECORD_PLACEMENT_PREVIEW_INVALID'; END IF;
+  RETURN QUERY
+    SELECT x.value->>'source_record_key',private.record_placement_plan(p_source_id,x.value)
+      FROM jsonb_array_elements(p_payloads) WITH ORDINALITY x(value,nr)
+     ORDER BY x.nr;
+END $$;
+REVOKE ALL ON FUNCTION private.record_placement_preview(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.write_header_evidence_import(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
+  v_profile private.reimport_writer_profile%ROWTYPE; v_h jsonb:=p_payload->'header'; v_rend uuid; v_n integer;
+  v_char integer; v_receipt jsonb;
+BEGIN
+  -- Eksistenskontrollen i write_header_evidence skal læse efter låsene; kun READ COMMITTED godtages.
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'HEADER_EVIDENCE_ISOLATION'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF public.narrative_record_contract_version()<>2 THEN RAISE EXCEPTION 'REIMPORT_NARRATIVE_RECORD_CONTRACT_REQUIRED'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  PERFORM private.require_reimport_writer_editor();
+  PERFORM private.lock_reimport_writer(v_batch.source_id,v_batch.profile_id);
+  SELECT * INTO v_auth FROM private.reimport_authorization WHERE id=v_batch.authorization_id;
+  SELECT * INTO v_profile FROM private.reimport_writer_profile
+   WHERE source_id=v_batch.source_id AND profile_id=v_batch.profile_id AND profile_sha256=v_batch.profile_sha256;
+  IF NOT FOUND OR v_auth.id IS NULL OR v_auth.source_id<>v_batch.source_id OR v_auth.profile_id<>v_batch.profile_id
+     OR v_auth.profile_sha256<>v_batch.profile_sha256
+     OR NOT v_auth.authorized_elements ? p_element_id
+     OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  IF v_profile.writer_config ? 'writer_kind' OR coalesce(btrim(v_profile.writer_config->>'rendition_key'),'')='' THEN
+    RAISE EXCEPTION 'HEADER_EVIDENCE_PROFILE_INVALID';
+  END IF;
+  IF jsonb_typeof(p_payload)<>'object'
+     OR ARRAY(SELECT k FROM jsonb_object_keys(p_payload) k ORDER BY k COLLATE "C")<>ARRAY['header','rendition_content_sha256','run_key']
+     OR jsonb_typeof(p_payload->'run_key')<>'string' OR btrim(p_payload->>'run_key')=''
+     OR jsonb_typeof(p_payload->'rendition_content_sha256')<>'string'
+     OR (p_payload->>'rendition_content_sha256') !~ '^[0-9a-f]{64}$'
+     OR jsonb_typeof(v_h)<>'object'
+     OR ARRAY(SELECT k FROM jsonb_object_keys(v_h) k ORDER BY k COLLATE "C")
+        <>ARRAY['char_from','char_to','element_id','kind','page_from','page_to','verbatim_sha256','verbatim_text']
+     OR EXISTS (SELECT 1 FROM unnest(ARRAY['char_from','char_to','page_from','page_to']) k
+                 WHERE jsonb_typeof(v_h->k)<>'number' OR (v_h->>k) !~ '^[0-9]{1,9}$')
+     OR EXISTS (SELECT 1 FROM unnest(ARRAY['element_id','kind','verbatim_sha256','verbatim_text']) k
+                 WHERE jsonb_typeof(v_h->k)<>'string')
+     OR p_element_id<>'header-evidence:'||(p_payload->>'run_key')||':'||(v_h->>'char_from') THEN
+    RAISE EXCEPTION 'HEADER_EVIDENCE_PAYLOAD_INVALID';
+  END IF;
+  v_char:=(v_h->>'char_from')::integer;
+  -- To batches med samme kørsel må ikke begge skrive kørslen.
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-header-evidence:'||v_batch.source_id::text||':'||(p_payload->>'run_key'),0));
+  SELECT r.id INTO v_rend FROM private.source_rendition r
+   WHERE r.source_id=v_batch.source_id AND r.rendition_key=v_profile.writer_config->>'rendition_key'
+     AND r.content_sha256=p_payload->>'rendition_content_sha256';
+  IF v_rend IS NULL THEN RAISE EXCEPTION 'HEADER_EVIDENCE_RENDITION_MISSING'; END IF;
+  v_n:=private.write_header_evidence(v_batch.source_id,v_rend,
+    jsonb_build_object('run_key',p_payload->>'run_key','schema_version',v_profile.writer_config->>'schema_version',
+      'extractor_version',v_profile.writer_config->>'extractor_version','profile_version',v_profile.profile_version,
+      'input_sha256',p_payload->>'rendition_content_sha256','manifest','{}'::jsonb),
+    jsonb_build_array(v_h));
+  v_receipt:=jsonb_build_object('status',CASE WHEN v_n=1 THEN 'oprettet' ELSE 'genbrugt' END,
+    'occurrence_id',private.content_uuid('header-occurrence',jsonb_build_object('rendition_id',v_rend,
+      'run_key',p_payload->>'run_key','char_from',v_char)),
+    'observation_id',private.header_observation_uuid(v_rend,p_payload->>'run_key',v_char));
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES(p_batch_id,p_element_id,'header_evidence',p_payload||jsonb_build_object('result_receipt',v_receipt),
+         private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+REVOKE ALL ON FUNCTION private.write_header_evidence_import(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_header_evidence(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  RETURN private.write_header_evidence_import(p_batch_id,p_element_id,p_payload);
+END $$;
+REVOKE ALL ON FUNCTION public.red_apply_reimport_header_evidence(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_apply_reimport_header_evidence(uuid,text,jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.write_record_placement_import(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
+  v_profile private.reimport_writer_profile%ROWTYPE; v_import uuid; v_record uuid; v_plan jsonb; v_id uuid;
+  v_path text[]; v_status text; v_receipt jsonb;
+BEGIN
+  -- Eksistens- og genbrugskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'RECORD_PLACEMENT_ISOLATION'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF public.narrative_record_contract_version()<>2 THEN RAISE EXCEPTION 'REIMPORT_NARRATIVE_RECORD_CONTRACT_REQUIRED'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  PERFORM private.require_reimport_writer_editor();
+  PERFORM private.lock_reimport_writer(v_batch.source_id,v_batch.profile_id);
+  SELECT * INTO v_auth FROM private.reimport_authorization WHERE id=v_batch.authorization_id;
+  SELECT * INTO v_profile FROM private.reimport_writer_profile
+   WHERE source_id=v_batch.source_id AND profile_id=v_batch.profile_id AND profile_sha256=v_batch.profile_sha256;
+  IF NOT FOUND OR v_auth.id IS NULL OR v_auth.source_id<>v_batch.source_id OR v_auth.profile_id<>v_batch.profile_id
+     OR v_auth.profile_sha256<>v_batch.profile_sha256
+     OR NOT v_auth.authorized_elements ? p_element_id
+     OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  IF jsonb_typeof(p_payload)<>'object' OR jsonb_typeof(p_payload->'source_record_key')<>'string'
+     OR p_element_id<>'record-placement:'||(p_payload->>'source_record_key') THEN
+    RAISE EXCEPTION 'RECORD_PLACEMENT_PAYLOAD_INVALID';
+  END IF;
+  -- Kun importens records: batchen er koblet til en import, og recorden blev indsat under den.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'RECORD_PLACEMENT_IMPORT_REQUIRED'; END IF;
+  SELECT r.id INTO v_record FROM private.source_record r
+   WHERE r.source_id=v_batch.source_id AND r.record_key=p_payload->>'source_record_key' FOR UPDATE;
+  IF v_record IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM private.creation_import_write w
+        WHERE w.import_id=v_import AND w.tabel='private.source_record' AND w.op='INSERT'
+          AND w.pk=jsonb_build_object('id',v_record)) THEN
+    RAISE EXCEPTION 'RECORD_PLACEMENT_RECORD_NOT_IMPORT';
+  END IF;
+  v_plan:=private.record_placement_plan(v_batch.source_id,p_payload);
+  v_path:=ARRAY(SELECT x.value FROM jsonb_array_elements_text(v_plan->'section_path') WITH ORDINALITY x(value,nr) ORDER BY x.nr);
+  v_id:=private.content_uuid('record-placement',jsonb_build_object('source_record_id',v_record,
+    'scheme_entry_id',(v_plan->>'scheme_entry_id')::bigint,'header_rule_version',v_plan->'evidence'->>'rule_version'));
+  IF EXISTS (SELECT 1 FROM private.source_record_placement WHERE id=v_id) THEN
+    IF NOT EXISTS (SELECT 1 FROM private.source_record_placement_current pc
+                    WHERE pc.id=v_id AND pc.version=1 AND pc.decision_origin='ingest' AND pc.initial_status='accepted'
+                      AND pc.supersedes_placement_id IS NULL
+                      AND private.record_placement_semantik(to_jsonb(pc))=private.record_placement_semantik(v_plan)
+                      AND pc.generation_label_raw IS NOT DISTINCT FROM v_plan->>'generation_label_raw'
+                      AND pc.evidence=v_plan->'evidence') THEN
+      RAISE EXCEPTION 'RECORD_PLACEMENT_DRIFT';
+    END IF;
+    v_status:='genbrugt';
+  ELSE
+    IF EXISTS (SELECT 1 FROM private.source_record_placement WHERE source_record_id=v_record) THEN
+      RAISE EXCEPTION 'RECORD_PLACEMENT_EXISTS';
+    END IF;
+    INSERT INTO private.source_record_placement(id,source_record_id,scheme_entry_id,printed_number,generation_local,
+      generation_global,generation_label_raw,kuld_label,section_path,header_observation_id,initial_status)
+    VALUES (v_id,v_record,(v_plan->>'scheme_entry_id')::bigint,v_plan->>'printed_number',
+      (v_plan->>'generation_local')::integer,(v_plan->>'generation_global')::integer,v_plan->>'generation_label_raw',
+      v_plan->>'kuld_label',v_path,(v_plan->>'header_observation_id')::uuid,'accepted');
+    INSERT INTO private.source_record_placement_decision(id,placement_id,version,decision_status,evidence,decision_origin,
+      decided_by,decided_by_name)
+    VALUES (private.content_uuid('record-placement-decision',jsonb_build_object('placement_id',v_id,'version',1)),
+      v_id,1,'accepted',v_plan->'evidence','ingest',NULL,'evidence ingest');
+    v_status:='oprettet';
+  END IF;
+  v_receipt:=jsonb_build_object('status',v_status,'placement_id',v_id);
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,payload,after_sha256)
+  VALUES(p_batch_id,p_element_id,'record_placement',p_payload->>'source_record_key',
+         p_payload||jsonb_build_object('result_receipt',v_receipt),private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+REVOKE ALL ON FUNCTION private.write_record_placement_import(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_record_placement(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  RETURN private.write_record_placement_import(p_batch_id,p_element_id,p_payload);
+END $$;
+REVOKE ALL ON FUNCTION public.red_apply_reimport_record_placement(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_placement(uuid,text,jsonb) TO authenticated;
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
