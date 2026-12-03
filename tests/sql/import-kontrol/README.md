@@ -41,12 +41,18 @@ Forudsætninger: en lokal kopi (restore af et prod-dump, derefter `ANALYZE`), en
 BYPASSRLS (ellers skjuler RLS rækker; `IMPORT_SNAPSHOT_ROLLE`), og **ingen andre skrivninger** mens der måles: intet må
 køre mellem `foer` og importen ud over importen selv, og intet mellem `efter` og `sammenlign.sql`
 (indholdskontrollen læser de aktuelle rækker; en ændring dér giver `IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT`).
+Det er en del af kontrakten for begge værktøjer (fix-bølgen, A3): en anden sessions ændring af en eksisterende række,
+som den selv ruller tilbage inden `efter`, efterlader samme sha og ingen listerække og kan ikke ses af noget værktøj.
+
+**Ét krav om rækkefølgen for begge værktøjer (fix-bølgen, B5; Ruling 10): `foer` tages før importens første
+autorisation** (`red_authorize_reimport`), helst før hele importen. Tages `foer` senere, er en committet autorisation
+en eksisterende række, som importen ikke har oprettet; `uberoert.sql` afviser den (`IMPORT_UBEROERT_AFVIGER`,
+fail-closed), og snapshottet skal tages om. Se »Autorisationsrækken (M5)« nedenfor.
 
 ```sh
 psql -X -d <kopi> -v navn=foer  -f tests/sql/import-kontrol/snapshot.sql
-#   … importen: red_create_import (før eller efter snapshottet); pr. batch red_authorize_reimport (gatewayen kan
-#     udstede den i en tidligere transaktion, se M5 nedenfor) og én transaktion
-#     red_begin_import_batch → writere → red_finalize_import_batch → COMMIT
+#   … importen: red_create_import (før eller efter snapshottet); pr. batch red_authorize_reimport (EFTER foer) og én
+#     transaktion red_begin_import_batch → writere → red_finalize_import_batch → COMMIT
 psql -X -d <kopi> -v navn=efter -f tests/sql/import-kontrol/snapshot.sql
 psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> -f tests/sql/import-kontrol/sammenlign.sql
 psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> -f tests/sql/import-kontrol/uberoert.sql
@@ -87,15 +93,19 @@ tabelklassekataloget). For audit sammenlignes kun (tabel, pk), ikke nettoeffekte
 ### Autorisationsrækken (M5) — hvad der gælder for operatøren
 
 `red_authorize_reimport` indsætter autorisationsrækken uden indstilling (den står ikke som INSERT på listen);
-`red_begin_import_batch` logger dens forbrug som en audit-UPDATE. Valget er **eksplicit audit-nøgle**: før-snapshottet
-**må tages før `red_authorize_reimport`** (anbefalet: før hele importen). Autorisationen står da i diffen som NY og på
-listen som en audit-UPDATE; da nøglen er audit, matches den på (tabel, pk), og dens indhold kontrolleres mod
-`after_sha256` (sat af finalize, for en replay af replay-logningen). Et før-snapshot taget **mellem en committet
-autorisation og batchen** (gatewayens apply-tilstand) virker også: diffen siger da ÆNDRET, og audit-nøglen matcher på
-(tabel, pk) med samme indholdskrav. Testene dækker begge rækkefølger: `vindue_kun_egne_raekker` (replayens autorisation
-udstedes og forbruges efter før-snapshottet; i `alt_fundet` det samme for importens tre autorisationer) og
-`aendret_slettet_audit` (autorisationen committet før før-snapshottet → grøn med ÆNDRET; en fremmed UPDATE af
-autorisationen bagefter → `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`).
+`red_begin_import_batch` logger dens forbrug som en audit-UPDATE. Valget er **eksplicit audit-nøgle**, og kravet er
+**ét for begge værktøjer: før-snapshottet tages før importens første `red_authorize_reimport`** (anbefalet: før hele
+importen; fix-bølgen B5, Ruling 10). Autorisationen står da i diffen som NY og på listen som en audit-UPDATE; da nøglen
+er audit, matches den på (tabel, pk), og dens indhold kontrolleres mod `after_sha256` (sat af finalize, for en replay af
+replay-logningen). `vindue_kun_egne_raekker` (replayens autorisation udstedes og forbruges efter før-snapshottet; i
+`alt_fundet` det samme for importens tre autorisationer) og e2e'en (`foer` før autorisationen, `UBEROERT_OK 0`) følger
+kravet.
+
+Et før-snapshot taget **mellem en committet autorisation og batchen** (gatewayens apply-tilstand) er **ikke en gyldig
+rækkefølge**, selvom `sammenlign.sql` er grøn dér (diffen siger ÆNDRET, og audit-nøglen matcher på (tabel, pk) med samme
+indholdskrav; `aendret_slettet_audit` prøver netop sammenligningen i den tilstand, også med en fremmed UPDATE af
+autorisationen bagefter → `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER`): `uberoert.sql` afviser autorisationen som en fremmed
+række (`IMPORT_UBEROERT_AFVIGER`, element `∅`). Tag `foer` om før autorisationen.
 
 Følge for operatøren: en autorisation, der udstedes i vinduet, men **ikke** forbruges af en batch under importen (fx en
 kørsel, hvis batchtransaktion rullede tilbage efter en committet autorisation), er en skrivning uden listerække og giver
@@ -149,10 +159,19 @@ der opregner den. De tre kontroltabeller er ikke med (dem
 kontrollerer `sammenlign.sql`), og nye rækker heller ikke (en fremmed NY-række er `sammenlign.sql`'s
 `IKKE_PAA_LISTEN`). Kolonnerne læses af kolonnebilledet.
 
+**RØRT (fix-bølgen, A3; Ruling 12):** »uberørt« betyder, at importen slet ikke har skrevet til en fremmed række, ikke kun
+at sluttilstanden er den samme. En fremmed række med samme sha i `foer` og `efter`, som importen har listerækker for i
+vinduet (fx en UPDATE frem og tilbage, eller DELETE … INSERT med samme indhold), står derfor også i listen, med effekten
+`RØRT`. Kolonnerne er foreningen af listerækkernes `kolonner`; har nøglen en INSERT- eller DELETE-listerække, er de
+`{*}`. `sammenlign.sql` er uændret (ÆNDRET uden diff er dér lovligt: listen er fuldstændig). En anden sessions ændring
+og tilbagerulning **uden** listerække ser værktøjet ikke (samme sha, ingen listerække). Derfor er det en del af
+kontrakten, at vinduet `foer` → `efter` køres uden fremmede writere (`uberoert_roert_uden_nettoeffekt` dokumenterer
+resten med `UBEROERT_OK 0`).
+
 Udskrift, sorteret efter tabel og pk:
 
 ```
-FREMMED|<ÆNDRET|SLETTET>|<tabel>|<pk>|{<ændrede kolonner>}|<element>|<tilladt|afvist>
+FREMMED|<ÆNDRET|SLETTET|RØRT>|<tabel>|<pk>|{<ændrede eller rørte kolonner>}|<element>|<tilladt|afvist>
 TILLAD_UBRUGT|linje <n>|<tabel>|<pk>|<kolonne>
 IMPORT_UBEROERT: vindue=(a,b] eksisterende=… fremmede=… tilladt=… afvist=… listeraekker=… tilladelser=… ubrugte=… fund=…
 <KODE>: <nøgle> (<detalje>)            (ved fund, derefter IMPORT_UBEROERT_FEJL: <n> fund og exit ≠ 0)
@@ -165,13 +184,14 @@ i `foer` uden for kontroltabellerne, som importen ikke har oprettet (beviser, at
 
 | Kode | Betydning |
 |---|---|
-| `IMPORT_UBEROERT_AFVIGER` | En fremmed række, der ikke er tilladt. Nøgle `<tabel> <pk>`; detaljen: `kolonner {…}; uden tilladelse {…}; element …` (SLETTET: `rækken er slettet og kan ikke tillades`; manglende kolonnebillede: et fund med den forklaring). |
+| `IMPORT_UBEROERT_AFVIGER` | En fremmed række, der ikke er tilladt. Nøgle `<tabel> <pk>`; detaljen: `kolonner {…}; uden tilladelse {…}; element …` (SLETTET: `rækken er slettet og kan ikke tillades`; RØRT: `rørt uden nettoeffekt; uden tilladelse {…}`, eller med `{*}` `rørt uden nettoeffekt med INSERT/DELETE på listen; kan ikke tillades`; manglende kolonnebillede: et fund med den forklaring). |
 | `IMPORT_UBEROERT_TILLAD_UGYLDIG` | Tilladelsesfilen kan ikke læses (nøgle `fil <sti>`), eller en linje overholder ikke formatet (nøgle `linje <n>`: forkert antal felter, tom tabel, pk ikke et json-objekt, grund mangler, kolonnen er ikke cache). |
 | `IMPORT_UBEROERT_VARIABEL_MANGLER`, `…_SNAPSHOT_MANGLER`, `…_IMPORT_UKENDT` | Kaldet er forkert (som `sammenlign.sql`). |
 
 **Uden `tillad`** afvises enhver fremmed række (L1a). **Med `-v tillad=<fil>`** (L1b, spec §10.3: »kun en opregnet
 liste over eksisterende personer, som importen peger på, må få ændret cache, og hver ændring forklares«) er en ÆNDRET
-række tilladt, når hver ændret kolonne er opregnet som (tabel, pk, kolonne). En SLETTET række kan aldrig tillades.
+eller RØRT række tilladt, når hver ændret (rørt) kolonne er opregnet som (tabel, pk, kolonne). En SLETTET række og en
+RØRT række med `{*}` kan aldrig tillades.
 Filformatet (tab-adskilt, én tilladelse pr. linje; filen læses af psql på klientsiden, ikke af serveren):
 
 ```
@@ -193,8 +213,8 @@ er ikke en skade; kopibeviset bør forklare dem).
 **Autorisationen** følger samme regel som alt andet: en `private.reimport_authorization`, der er committet **før**
 snapshot `foer` (gatewayens apply-tilstand, M5) og forbruges i vinduet, er en eksisterende række, importen ikke har
 oprettet, og står derfor som fremmed (ÆNDRET, element `∅`, ikke cache) → `IMPORT_UBEROERT_AFVIGER`. Tag `foer` før
-importens første autorisation (som e2e'en og den anbefalede fremgangsmåde ovenfor gør), så står den som NY og er ikke
-med.
+importens første autorisation (det fælles krav for begge værktøjer, B5; e2e'en gør det og kræver `UBEROERT_OK 0`,
+fix-bølgen C4), så står den som NY og er ikke med.
 
 Testene: `uberoert_nul_i_l1a` (`_a`, foer → efter: `UBEROERT_OK 0`, 221 eksisterende rækker prøvet, 69 listerækker i
 vinduet), `uberoert_cache_afvist_uden_tilladelse` og `uberoert_tilladelsesliste` (`_ub`: en anden forbindelse ændrer
@@ -209,7 +229,12 @@ Fix-runde 1 tilføjer:
 - `uberoert_slettet_fremmed`: en fremmed `slaegtsnavn_karantaene`-række slettet → `AFVIGER` med `{*}`, også med en
   gyldig tilladelse.
 
-Hver af de fail-closed-grene er vist rød ved en mutation af værktøjet (rapporten for Task 4).
+Hver af de fail-closed-grene er vist rød ved en mutation af værktøjet (rapporten for Task 4). Fix-bølgen tilføjer
+`uberoert_roert_uden_nettoeffekt` (`_er`): opdigtede UPDATE-listerækker ændrer `koen` på linkpersonen frem og tilbage
+(en rigtig batch afvises af finalize med `IMPORT_KONTROL_FREMMED_RAEKKE`) → `sammenlign.sql` grøn, `uberoert.sql`
+`FREMMED|RØRT|…|{koen}|test-roert-fremmed|afvist` (før: `UBEROERT_OK 0`); samme mønster med `visning_navn` → `AFVIGER`
+uden og `UBEROERT_OK 1` med tilladelse; en anden forbindelses ændring og tilbagerulning uden listerække →
+`UBEROERT_OK 0` (den dokumenterede rest).
 
 **Kendt rest (efterfølgende fremmed ændring af en tilladt eller logget cache-kolonne):**
 - Ændrer importen selv en cache-kolonne på en ÆNDRET-nøgle, og ændrer en anden session den igen bagefter, ser ingen af
@@ -249,7 +274,9 @@ aldrig skrevet; det er en afvigelse, som `sammenlign.sql` skal fange, så hashen
 `idfri_sha` = `import_kontrol.kanonisk_sha` af den id-fri række (se »Kanonisering og kollation«), og `RAEKKE|`-linjerne
 viser `import_kontrol.kanonisk_tekst`. Id-fri række = `to_jsonb(r)` uden: PK-kolonner med default; alle `uuid`-kolonner; alle FK-kolonner; `_id`-kolonnen i
 hvert par fra `creation_import_polymorf()`; alle `timestamptz`-kolonner; `principal_id`, `actor_id`, `*_by` og (L1a
-Task 3) `*_by_name` (redaktørens navn, fx `decided_by_name`, `promoted_by_name`); projektion art `cache`; og
+Task 3; fix-bølgen C1 som eksplicit liste) `created_by_name`, `decided_by_name`, `promoted_by_name` og
+`reopened_by_name` (redaktørens navn; et andet `*_by_name` i en tabel med hashede linjer er
+`INDHOLDSHASH_AKTOERNAVN_UKENDT`); projektion art `cache`; og
 undtagelseslisten i filen (`ih_undtagelse`, af enhver type, hver med begrundelse og den kode, der beregner værdien).
 Kolonnelisten beregnes fra `pg_catalog`; sessionsindstillingerne låses som i `creation_import_after_sha`.
 **L1a Task 2:** FK-kolonner og polymorfe `_id`'er fjernes ikke længere, men erstattes af den refererede rækkes stabile
@@ -271,8 +298,15 @@ person_create-payloadens `source_record_placement_id` og `import.id`, se `build_
 `private.reimport_batch.manifest_sha256` (som suffiks i `run_key`, hele værdien i `input_sha256`) normaliseres til
 `<manifest_sha256>` (`import_kontrol.manifest_normaliseret`, prefixet bevares), alt andet hashes.
 
-SLETTET: rækken findes ikke længere, så `idfri_sha` er sha af `{"_slettet":true}`; linjen siger kun, at én række i
-tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`INDHOLDSHASH_RAEKKE_MANGLER`, se ovenfor).
+SLETTET (fix-bølgen, A2; Ruling 12): en nøgle uden for audit med nettoeffekt SLETTET er et fund,
+`INDHOLDSHASH_SLETTET_NOEGLE_MANGLER`, og der kommer ingen TOTAL (tælles som `SLETTET=` i opsummeringen). Linjen skulle
+bære den slettede rækkes stabile nøgle, men den kan ikke dannes: rækken findes ikke længere, listens DELETE-række har
+intet før-billede (`creation_import_write_update_check` tvinger `foer` NULL for andet end UPDATE), og snapshottet gemmer
+kun sha'er og findes ikke i prod. Før blev hver sletning til sha'en af `{"_slettet":true}`, så to baser kunne slette hver
+sin række i samme tabel og få samme TOTAL (`slettet_raekke_fejler`). En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl
+(`INDHOLDSHASH_RAEKKE_MANGLER`, se ovenfor). Det gælder også (C3) en `private.reimport_event`-nøgle (audit), hvis række
+mangler eller er slettet på listen (nettoeffekt SLETTET eller »ingen«); detaljen begynder med `AUDITPAYLOAD:`
+(`haendelse_slettet_fejler`; før forsvandt hændelsens AUDITPAYLOAD-linje tavst).
 
 **Kendte grænser — videregives til L1a:**
 
@@ -293,7 +327,8 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    identitetsafgørelse (fx `{"basis":"human_sheet","note":…}` i `source_persona_identity[_event].evidence`); og
    `narrative_publication_event.before_state`/`after_state` (de rummer fx `identity_people: [<person-id>]`, som en
    uuid-/`_id`-stripper ikke kan kende, så de forbliver undtaget som helhed).
-3. Slettede rækkers indhold og audit-rækkernes indhold indgår ikke (undtagen `reimport_event`'s payload, pkt. 2).
+3. Audit-rækkernes indhold indgår ikke (undtagen `reimport_event`'s payload, pkt. 2). En slettet række er et fund
+   (fix-bølgen A2, ovenfor).
 4. **Undtagelsen for `private.extraction_run.run_key`/`input_sha256`: indsnævret i L1a Task 3.** Kolonnerne står i
    linjen; kun en værdi lig en `private.reimport_batch.manifest_sha256` (suffiks i `run_key`: L0's
    `run_key_prefix||manifest-sha`, `write_relation_persona`'s `'relation-persona:'||profil||':'||manifest-sha`; hele
@@ -330,8 +365,8 @@ Testene: `samme_resultat_to_baser` bygger to friske baser (`_ha`, `_hb`; ikke kl
 forskellige), rykker i `_hb` alle sekvenser i `public`/`private` 1000 frem før importen og kræver ens TOTAL, en
 deterministisk hash, linjeantal = en uafhængig optælling og disjunkte bigint-nøgler. `aendring_opdages` sætter i `_hc`
 én importpersons `koen` i en fjerde batch (`test-import.sql -v aendring=1`) og kræver en anden TOTAL med præcis én
-afvigende person-linje; to opdigtede listerækker dækker derefter grenene ÆNDRET og SLETTET (`{"_slettet":true}`),
-som den syntetiske import ikke giver. `manglende_raekke_fejler` sletter importens `text_mention` uden om listen og
+afvigende person-linje; en opdigtet listerække dækker derefter grenen ÆNDRET, som den syntetiske import ikke giver
+(SLETTET prøves i `slettet_raekke_fejler`, fix-bølgen A2). `manglende_raekke_fejler` sletter importens `text_mention` uden om listen og
 kræver `INDHOLDSHASH_RAEKKE_MANGLER`, exit ≠ 0 og ingen TOTAL; en opdigtet listerække i en ukendt tabel giver desuden
 `INDHOLDSHASH_TABEL_UKENDT`. (Indtil L1a Task 2 slettede tilfældet person 2's `person_external_id`; den er nu
 personens nøgleanker, så sletningen gav også seks `INDHOLDSHASH_NOEGLE_TVETYDIG`.) Alle grønne kørsler kræver
@@ -403,8 +438,8 @@ er det; se nedenfor.)
   `import_kontrol.payload_noegler()` og med id'er i tekst erstattet (nedenfor). `payload_noegler()` har en regel med
   begrundelse pr. nøgle: **behold** (`rendition_content_sha256`, `placement_basis/review/decision_sha256`,
   `runner_manifest_sha256`, `verbatim_sha256`) og **fjern** (`authorized_payload_sha256`, `source_payload_sha256`,
-  `state_sha256`, `publication_state_sha256`: sha'er over id-holdig tilstand; `result_receipt`: writerens kvittering
-  over rækker, der selv hashes, med row_sha256 over id'er og tidsstempler). **Fix-runde 1 (review I2):** en
+  `state_sha256`, `publication_state_sha256`: sha'er over id-holdig tilstand). `result_receipt` blev indtil fix-bølgen
+  fjernet helt; nu projiceres den rekursivt (se »PR 1's fix-bølge« nedenfor). **Fix-runde 1 (review I2):** en
   `*sha256`-nøgle uden regel fjernes ikke længere tavst, men giver `INDHOLDSHASH_PAYLOAD_SHA_UKENDT` (fail-closed), så en
   ny klasse skal tage stilling (`payload_sha_ukendt_fejler`). `runner_manifest_sha256` er tjekket mod
   `build_43b_manifest.build_manifest`: manifestet rummer records, ledger-sha, profil, prompt, model, `restore_identity`
@@ -431,7 +466,8 @@ er det; se nedenfor.)
   sorteringsnøglen `(navn, type, parent_id)`; to steder med samme navn og type under samme sted er tvetydige.
   `sted_parent_reference`.
 - **`*_by_name`** (`decided_by_name`, `promoted_by_name`, `reopened_by_name`, `created_by_name`) fjernes som aktør, så kopi
-  og prod ikke skal køres af samme redaktør. Det fjerner også writer-konstanter som `reimport writer` og `evidence
+  og prod ikke skal køres af samme redaktør. Fix-bølgen (C1): listen er eksplicit; et andet `*_by_name` er et fund
+  (`aktoernavn_ukendt_fejler`). Det fjerner også writer-konstanter som `reimport writer` og `evidence
   ingest`; `decision_origin` bærer stadig forskellen på menneske og maskine. `aktoernavn_fjernes`.
 - **`extraction_run.run_key`/`input_sha256`** (pkt. 4 ovenfor): normaliseret i linjen og i nøglen
   (`source_id, run_key, schema_version, extractor_version, profile_version` + ankrene); tvillingesøgningen
@@ -464,10 +500,64 @@ nøgleregel, så en importeret promotion giver `INDHOLDSHASH_NOEGLEREGEL_MANGLER
 writere). To fortolkninger med samme kilde, prædikat, værdi, version, forgænger og citater er tvetydige (writeren
 afviser samme nøglemateriale to gange). Den beregnede komponent prøver hele tabellens kandidater med samme kilde,
 prædikat, version og værdi; I4 er ikke målt på en stor base. Heltals-id'er i en payload under nøgler, der ikke ender
-på `_id`/`_ids` (fx et array af person-id'er; `result_receipt` fjernes helt), kan projektionen ikke kende; ende-til-ende-testen med to baser fanger det for de klasser,
-den kører. Tekst-FK'en `private.text_revision_reconciliation.revision_element_id` → `reimport_event` (art ingen) giver
+på `_id`/`_ids` (fx et array af person-id'er) kan projektionen ikke kende, medmindre nøglen har en `fjern`-regel (fx
+`family_member_keys`); ende-til-ende-testen med to baser fanger det for de klasser, den kører. Tekst-FK'en `private.text_revision_reconciliation.revision_element_id` → `reimport_event` (art ingen) giver
 stadig `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, hvis en import skriver den. Uuid-kolonner uden FK (`stream_ref`,
 `record_ref`) fjernes stadig.
+
+### PR 1's fix-bølge: nye regler og fejlkoder
+
+Efter Codex' slutreview og Ruling 9-12 (`.superpowers/sdd/2026-12-03-7b-l1a-evidens/fixboelge-report.md`). Hvert punkt
+har en test, der var rød på 7c831952 (eller et mutationsbevis), i `test-import-sammenligning.sh`; de opdigtede data står
+i `test-noegler.sql` (`-v trin=…`) og `test-batch-aendret.sql` (`-v trin=roert`).
+
+| Punkt | Regel | Fejlkode / test |
+|---|---|---|
+| A1 | `lineage` har sorteringsnøglen `(source_id, kode, slaegt_id, slaegtsnavn)`: en udgaves linjer er entydige ved `UNIQUE (source_id, kode)`, en slægtsrod (begge NULL) ved `lineage_slaegtsrod_uidx` og sin slægt. `source_id` og `slaegt_id` er referencer og indgår som kildens og slægtens stabile nøgler (ikke som tal). `parent_lineage_id` står som forælderens nøgle i linjen. `lineage_scheme_entry_lineage` har PK'en som naturlig nøgle. Ruling 12's `(source_id, kode)` alene gjorde to rødder tvetydige. | `struktur_samme_total` (Task 5-struktur på to baser med forskellige linje-, kilde- og slægts-id'er: samme TOTAL; underlinje under en anden forælder: anden TOTAL) |
+| A2 | En SLETTET-nøgle uden for audit er et fund (intet før-billede; se ovenfor). | `INDHOLDSHASH_SLETTET_NOEGLE_MANGLER`; `slettet_raekke_fejler` |
+| A3 | `uberoert.sql` opregner fremmede rækker, importen har rørt uden nettoeffekt (`RØRT`). | `IMPORT_UBEROERT_AFVIGER`; `uberoert_roert_uden_nettoeffekt` |
+| B1 | `private.clause_disposition.evidence` projiceres med en lukket nøgleliste (`import_kontrol.json_kolonne_regler()`): `batch_id` og `extraction_run_id` fjernes, `manifest_sha256` normaliseres efter værdien (`import_kontrol.manifest_vaerdi`), `element_id`, `clause_rules_version` og `replaced_by_clause_set_seq` beholdes. | `INDHOLDSHASH_JSON_NOEGLE_UKENDT` (ukendt nøgle eller ikke et objekt), `INDHOLDSHASH_MANIFEST_UKENDT` (værdien er ikke en batchs manifest_sha256); `disposition_evidens_idfri` |
+| B2 | `result_receipt` projiceres rekursivt med samme regler som resten af payloaden (før: fjernet helt, så fx `relation_person_create`'s `deceased_basis` var usynlig). Nøgler, der ender på `_at`, fjernes (tidsstempler). Nye regeltyper i `payload_noegler()`: `manifest` (`manifest_sha256`) og `maengde` (arrays, writeren ordner efter en uuid: `clause_dispositions`, `parties_dropped`, `binding_loss`; elementerne sorteres kanonisk). `value_sha256` beholdes, `row_sha256`, `key_material_sha256` og `family_member_keys` (heltals-id'er) fjernes. | `payload_kvitteringer` |
+| B3 | Sha-nøglerne i L1a-writernes payloads og kvitteringer har en regel: behold `ledger_sha256`, `parent_verbatim_sha256`, `rendition_projection_sha256`, `replaces_`/`before_`/`after_clause_set_sha256`, `clause_set_sha256`, `before_`/`after_text_sha256`, `mention_text_sha256`; fjern `sheet_sha256` (kortarkets manifest bærer person-, mention- og observations-id'er). Gennemgået: source_evidence, person_create, clause_evidence/clause_revision/source_text_revision, interpretation_proposal, record_persona, relation_persona, relation_person_create; write_header_evidence skriver ingen reimport_event. | `INDHOLDSHASH_PAYLOAD_SHA_UKENDT` for resten; `payload_kvitteringer` |
+| B4 | Fortolkningens nøgle har ingen egen `text_version`: klausulsættet bærer den (en tekstrevision skriver altid et nyt sæt, og observationens nøgle har `clause_set_seq`). Reglen er uændret, begrundelsen rettet. | `fortolkning_efter_tekstrevision` (mutationsbevis: uden `clause_set_seq` → TVETYDIG) |
+| B5 | Ét krav for begge værktøjer: `foer` før første autorisation (»Operatørens fremgangsmåde«, M5). | – |
+| C1 | Aktørnavnene er en eksplicit liste (`created_by_name`, `decided_by_name`, `promoted_by_name`, `reopened_by_name`). | `INDHOLDSHASH_AKTOERNAVN_UKENDT` (pk `{"kolonne": …}`); `aktoernavn_ukendt_fejler` |
+| C2 | `tekst_idfri` har samme NULL-vagt som id-reference-grenen. | `INDHOLDSHASH_NOEGLEREGEL_UGYLDIG`; `tekst_idfri_sammensat_pk` |
+| C3 | En `reimport_event`-nøgle uden række eller slettet på listen er et fund. | `INDHOLDSHASH_RAEKKE_MANGLER` (`AUDITPAYLOAD: …`); `haendelse_slettet_fejler` |
+| C4 | `test-import-ende-til-ende.sh` kører `uberoert.sql` efter hver skrivning og kræver `UBEROERT_OK 0`. | `skrivning_groen_a/_b` |
+
+TOTAL for den syntetiske import (`3d631450…`) og e2e'en (`76df51b1…`) er uændrede af fix-bølgen.
+
+### Kendte rester efter fix-bølgen (C5)
+
+Alt nedenfor er usynligt for værktøjet eller giver kun fail-closed; intet giver en falsk grøn TOTAL, medmindre andet
+står.
+
+- **Sletning af en række, der fandtes før importen, giver ingen TOTAL** (A2). Den stabile nøgle kan først dannes, når
+  listen gemmer et før-billede ved DELETE (DDL; uden for PR 1). Det rammer L1b: `regen_person_visning` sletter
+  karantænerækker (`slaegtsnavn_karantaene`) for fremmede personer, og `tillad` kan heller ikke tillade en SLETTET
+  række i `uberoert.sql` (M5 ovenfor).
+- **En fremmed sessions ændring og tilbagerulning uden listerække** (A3) er usynlig for både `sammenlign.sql` og
+  `uberoert.sql`; kontrakten er, at vinduet køres uden fremmede writere.
+- **Efterfølgende fremmed ændring af en cache-kolonne, importen selv ændrede, eller af en tilladt kolonne** (Task 4's
+  M4, »Kendt rest« under `uberoert.sql`) er usynlig; ⚠️ L1b, kræver DDL.
+- **`sheet_sha256` er en navnekollision** (B3): id-afledt i `write_record_persona` (kortarkets manifest), måske id-fri i
+  `write_relation_persona` (navnegrundlagets ark). `payload_noegler()` er nøglet på navnet alene, så begge fjernes:
+  tab af synligt indhold for relation_persona, ikke falsk rød.
+- **Writere uden for L1a, hvis payload og kvittering ikke er gennemgået** (B3): `publication_persona`,
+  `publication_identity`, `relation_disposition`, `canonical_delta`, `activation` og `reversal`. En ukendt sha-nøgle
+  giver `PAYLOAD_SHA_UKENDT` (fail-closed); heltals-id'er eller tidsstempler under andre nøgler kan give falsk rød
+  mellem kopi og prod, og heltals-id'er kan ikke kendes (de er ikke fjernet).
+- **B2/B3 er prøvet med opdigtede hændelser i writernes form**, ikke med rigtige kørsler af interpretation_proposal,
+  relation_persona og relation_person_create gennem importen (PR 2/3's e2e skal bekræfte det).
+- **`maengde` taber rækkefølgen** i `clause_dispositions`, `parties_dropped` og `binding_loss` (den er uuid-afledt).
+- **`source_person_create_element_id`** og andre nøgler, der ender på `_id`, fjernes af payload-projektionen, også når
+  værdien er en id-fri elementnøgle; `element_id` i en dispositions evidence i en kvittering fjernes af samme grund
+  (i kolonnen `clause_disposition.evidence` beholdes den).
+- **Promotioner** (`private.interpretation_promotion`) kan stadig ikke hashes (`INDHOLDSHASH_NOEGLEREGEL_MANGLER`; »Rester«
+  ovenfor).
+- **Menneskelige klausuldispositioner** har andre evidence-nøgler end maskinens; de giver
+  `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, hvis en import skriver dem (importen skriver kun maskinelle).
 
 ## Kanonisering og kollation (L1a Task 1)
 
@@ -522,7 +612,8 @@ Trin 1-3 kan også køres samlet med ende-til-ende-scriptets kopi-tilstand (nede
 `bash tests/sql/test-import-ende-til-ende.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet) kører hele kæden
 med de rigtige værktøjer og writere: opdigtet afgørelsespakke (`e2e_pakke.py`) → `build_import_manifest.py` →
 `apply_reimport.R --apply` (importstien: `red_begin_import_batch`, `set_element` før hvert writerkald,
-`red_finalize_import_batch`) → snapshot/`sammenlign.sql` grøn → `indholdshash.sql` med samme TOTAL på to friske baser →
+`red_finalize_import_batch`) → snapshot/`sammenlign.sql` grøn og (fix-bølgen C4) `uberoert.sql` med `UBEROERT_OK 0` →
+`indholdshash.sql` med samme TOTAL på to friske baser →
 replay. Den opretter og dropper kun `<præfiks>_a`, `_b` og `_k` og skriver `OK <trin>` og `TID …`-linjer:
 `pakke_uafhaengig_af_basen`, `manifest_pr_base` (manifestets sha er forskellig for A og B, så Ruling 28 prøves),
 `dry_run_ruller_tilbage`, `skrivning_groen_a`/`_b`, `samme_total_to_baser` (B's sekvenser rykket 1000 frem),
