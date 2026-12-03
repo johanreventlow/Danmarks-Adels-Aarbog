@@ -529,6 +529,27 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 85. Små redaktionelle dataretter: ubrugte påstande slettet, ægtefælledata trukket tilbage (#388, #424, #476) — LIVE i prod (2026-12-02/03)
+
+**Kørt** via MCP-serveren `supabase-write` efter projektejerens ja pr. kald, som redaktør (den eneste
+`redaktion`-profil, sat med `set_config('request.jwt.claim.sub', …, true)` i samme transaktion) med de almindelige
+skrivere `red_slet_oplysning` og `red_tilbagetraek_fakta`. Ingen DDL. Backup (JSON af fakta, konklusioner og påstande)
+og log i `~/.private/smaating-388-424/` og `~/.private/abel-476/` (chmod 600). Prøve før hver kørsel: en `DO`-blok,
+der rullede sig selv tilbage med `RAISE EXCEPTION`.
+
+- **Ændringssæt 7717 (2/12, `red_slet_oplysning`, 4 hændelser):** to ubrugte redaktørpåstande slettet, som ingen
+  konklusion valgte: 15481 (dublet af titlen »Greve« på 1794; den importerede 13426 fra DAA 1939 er den valgte, #388)
+  og 8477 (testrest fra præsenslistens v1-test; den valgte 8481 har samme værdi med kilde DAA 2018-20, #424). Sættets
+  beskrivelse nævner kun 15481. Læserne ser det samme som før.
+- **Ændringssæt 7792 (3/12, `red_tilbagetraek_fakta`):** 1939-fakta 9392 (død »3 Febr. 1605« på Abel, 1004) trukket
+  tilbage; datoen er hendes første mands (#476 pkt. 2). Påstanden 11794 står urørt.
+- **Ændringssæt 7794 (3/12, `red_tilbagetraek_fakta`, 8 hændelser):** otte fakta, hvor udtrækket gav hustruen
+  mandens data, fordi de står efter ægtefællens »(F.: …)« (2018-20) eller »g. m. X,« (1939): 15 (4), 335 og 336 (110),
+  388 og 389 (130), 645 (212), 664 (220) og 9458 (1044). Sættets beskrivelse nævner kun fakta 15. Efter kørslen
+  (målt): 4 viser stadig »* 1643, † 1703«, 110 »nævnes 1574« (eget bryllup), 130, 212, 220 og 1044 ingen datoer.
+- **Fortryd:** som redaktør `red_fortryd_change_set(<sæt>)`, eller »Vælg« på påstanden for den enkelte dato.
+- **Udtræksregel til genimporten:** efter »(F.: …)«/»g. m. X,« følger ægtefællens egne data (noteret i #476).
+
 ## 84. Oversigtsreglen følger kun de nåede samme_som-kanter (#422) — blok `oversigt-sti-422` — LIVE i prod (2026-12-03)
 
 **Kørt 3/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):

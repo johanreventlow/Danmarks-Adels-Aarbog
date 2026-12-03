@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-03 — Gæstegennemgangens småting: søgning med årstal, slægtskabsord, embeder i rækkefølge (#444 m.fl.)
+
+En række små rettelser fra gæstegennemgangen (#444) og de samlede tjeklister, alle uden databaseændringer:
+
+- **Søgning med årstal (#595):** »reventlow 1748« finder dem, der er født eller døde i 1748; usikre datoer tæller i
+  hele deres bredde. Søgefelterne nævner nu årstal, og et tomt resultat siger til gæster, at nulevende ikke vises (#596).
+- **Slægtskabsord efter en vedtagen konvention (#616, #617; `docs/decisions.md` 2026-12-03):** hvert trin i »Er vi i
+  familie?« står i ord (»far til …«, »datter af …«), og »fem slægtled« forklares (»to op … tre ned«). Korte ord så
+  langt de er almindelige (tiptipoldefar, derefter »3×tipoldefar«; grandonkel; halvfætter for næstsøskendebarn),
+  derefter en beskrivelse gennem den fælles ane (»søster til din 4×tipoldefar«); »forskudt« og »1. grads« er væk.
+- **Embeder i kronologisk rækkefølge (#621, rettet i #622):** med to udgaveposter stod kammerherre 1774 før
+  kammerjunker 1766. Web og mobil sorterer nu på periodens startår; »s.å. …« og en tom periode arver året fra embedet
+  lige før i bogen, så de bliver stående ved det embede, de henviser til.
+- **Forsiden og stamtræet (#592):** samlekortet siger »919 personer i registeret uden eget blad« i stedet for »919
+  flere«; stamtræet husker kun det fokus, man selv vælger, så en levende person ikke glemmes ved log-ud (#532).
+- **Redaktionen (#605):** familiearket viser en tilbagetrukket vielse som »TRUKKET TILBAGE« (#587).
+- **Værktøj (#610):** `relation_persona_input.sql` giver ren JSON uden psql-flag, og skill-vejledningen siger, at
+  `run_evidence_43b.py --out` er en fil (#424).
+- **Data (§85):** to ubrugte redaktørpåstande slettet (#388, #424), og ni datoer trukket tilbage, som udtrækket havde
+  givet hustruer, selv om de var mændenes (#476: Abel, og fem kvinder i 2018-20 og 1939).
+
 ## 2026-12-03 — Biografier hentes op til fire gange hurtigere (#422)
 
 Hver gang en personside eller forsidens kort hentede biografier, brugte databasen en fast tid på at tjekke alle
