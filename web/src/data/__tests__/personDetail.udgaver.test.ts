@@ -82,6 +82,18 @@ describe('fetchPersonDetail udgaveoplysninger', () => {
       ['Kammerherre', '1700'],
     ]);
   });
+  it('#444: embederne står kronologisk efter periodens første år; uden år til sidst i den hentede rækkefølge', async () => {
+    // To medlemsposter (1939 og 2018-20) giver rækkerne i blandet orden; gæsten så kammerherre 1774 før kammerjunker 1766.
+    rel.data = [
+      { subjekt_id: 2, objekt_type: 'organisation', objekt_id: 7, rolle: 'Kammerherre', periode_raw: '1774' },
+      { subjekt_id: 2, objekt_type: 'organisation', objekt_id: 7, rolle: 'Hofmarskal', periode_raw: null },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Kammerjunker', periode_raw: '1766 (16. dec.)-' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Gehejmeråd', periode_raw: '1790-1801' },
+      { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Page', periode_raw: null },
+    ];
+    const d = await fetchPersonDetail('1');
+    expect(d.offices.map((o) => o.rolle)).toEqual(['Kammerjunker', 'Kammerherre', 'Gehejmeråd', 'Hofmarskal', 'Page']);
+  });
   it('embede uden organisationsnavn ud over rollen vises kun som rollen', async () => {
     rel.data = [{ subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Greve', periode_raw: null }];
     const d = await fetchPersonDetail('1');
