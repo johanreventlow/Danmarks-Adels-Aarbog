@@ -272,3 +272,40 @@ test('3c: forhåndshentningen venter, til sessionen er slået op', async () => {
   sessionSvar.resolve(null);
   await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
 });
+
+// En redaktør kan rette personen i en anden fane. Tilbage til personen efter mere end 10 s: den gemte detalje vises straks,
+// men en frisk hentes i baggrunden og skifter den ud.
+test('3d, redaktør: en gemt detalje over 10 s gammel vises straks og skiftes ud med en frisk', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    window.history.replaceState({}, '', '/person/1');
+    mocks.currentSession.mockResolvedValue({ email: 'r@x', role: 'redaktion', userId: 'u1' });
+    const base = buildModel({
+      persons: [
+        { id: '1', name: 'Testperson', born: null, died: 1900, years: '', title: '', bio: '', privat: false },
+        { id: '2', name: 'Anden person', born: null, died: 1900, years: '', title: '', bio: '', privat: false },
+      ],
+      unions: [],
+      parentChild: [],
+    });
+    mocks.loadModel.mockResolvedValue({ ...base, sourcesBy: { '1': [{ ref: 'I-1', work: 'DAA 1939' }], '2': [{ ref: 'I-2', work: 'DAA 1939' }] }, loadGeo: () => new Promise(() => {}) });
+    const { rerender } = render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    window.history.replaceState({}, '', '/person/2');
+    rerender(<Folgesvend />);
+    await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2));
+    vi.setSystemTime(Date.now() + 11_000);
+    const frisk = udskudt<unknown>();
+    mocks.fetchPersonDetail.mockReturnValue(frisk.promise);
+    personSideRenders.length = 0;
+    window.history.replaceState({}, '', '/person/1');
+    rerender(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    expect(personSideRenders.filter((r) => r.focusId === '1' && r.bio === null)).toEqual([]);
+    await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(3));
+    frisk.resolve({ ...DETALJE, bio: 'Rettet i en anden fane' });
+    await screen.findByText(/Personside 1: Rettet i en anden fane/);
+  } finally {
+    vi.useRealTimers();
+  }
+});
