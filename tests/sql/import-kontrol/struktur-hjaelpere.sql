@@ -8,7 +8,8 @@
 --   * to skriverprofiler på kilden: st-struktur (strukturformen {writer_kind, structure_profile_version}) og st-anden
 --     (den almindelige form, til afvisningen af en ikke-strukturprofil);
 --   * importen testslaegt-st-import med begge profiler (red_create_import);
---   * en eksisterende (fremmed) person med person_external_id (kilden, linje 'IX', nr 1): Ruling 14's tilfælde.
+--   * en eksisterende (fremmed) person med person_external_id (kilden, linje 'IX', nr 1) og en forældet visning_navn:
+--     Ruling 14's tilfælde (en regenerering ville ændre rækken).
 -- Payloaden (pg_temp.st_payload) for en opdigtet slægt: slug, navn og linjer; linjernes etiketter er »<slug> <kode>«.
 
 -- Strukturprofilens writer_config.
@@ -29,6 +30,10 @@ BEGIN
          (v_source,'st-anden','fixture-v1',private.reimport_canonical_json_sha256(v_anden),v_anden);
   INSERT INTO public.person(staged) VALUES(false) RETURNING id INTO v_person;
   INSERT INTO public.person_external_id(person_id,source_id,linje,nr) VALUES (v_person,v_source,'IX',1);
+  -- Bevidst forældet visningscache (kun testdata): personen har ingen navnefakta, så en regenerering (fx fra
+  -- trg_regen_from_lineage, hvis en linje med koden IX blev indsat i kilden) ville sætte visning_navn til NULL og dermed
+  -- ændre en eksisterende række, som uberoert.sql og ingen_fremmed_aendring skal kunne se.
+  UPDATE public.person SET visning_navn='testslaegt-st forældet visning' WHERE id=v_person;
   PERFORM set_config('st.source',v_source::text,true);
   PERFORM set_config('st.person',v_person::text,true);
   PERFORM set_config('st.import',public.red_create_import('testslaegt-st-import',v_source,

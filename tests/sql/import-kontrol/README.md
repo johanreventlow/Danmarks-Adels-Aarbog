@@ -577,7 +577,7 @@ linje-id'er) og kræver:
 | Tilfælde | Krav |
 |---|---|
 | `struktur_under_import_groen` | `sammenlign.sql` grøn mellem `st_foer` (taget efter den committede fixture, før første autorisation) og `st_efter`. |
-| `struktur_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`. Kørslen rummer et afvist forsøg med linjekoden IX, som fixturens eksisterende person har som `person_external_id.linje` i kilden (`STRUCTURE_KODE_KOLLISION: IX`; ellers ville `trg_regen_from_lineage` regenerere personens visning og karantænerække). |
+| `struktur_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`. Kørslen rummer et afvist forsøg med linjekoden IX, som fixturens eksisterende person har som `person_external_id.linje` i kilden (`STRUCTURE_KODE_KOLLISION: IX`; ellers ville `trg_regen_from_lineage` regenerere personens visning og karantænerække). Personen har en bevidst forældet `visning_navn`, så en regenerering ville ændre rækken: med en mutant uden kollisionstjekket og en committet kørsel med koden IX giver `uberoert.sql` `IMPORT_UBEROERT_AFVIGER: person … (kolonner {visning_navn} …)` (prøvet lokalt 2026-12-03). |
 | `struktur_writer_samme_total` | Samme TOTAL på de to baser; ni strukturlinjer (1 slægt, 3 linjer, 1 skema, 2 entries, 2 brorækker) og én `AUDITPAYLOAD`-linje for `structure_create`. |
 | `struktur_writer_byttet_opdages` | Samme kørsel på en tredje klon, hvorefter linje II hænges under linje I (`struktur-byttet.sql`, replica): anden TOTAL, kun én `lineage`-linje afviger. |
 
