@@ -44,11 +44,18 @@
 --   forslag_obs_p2 interpretation_observation (på listen): person p1's overskriftsobservation hhv. p2's (anden post).
 --   parter_a /     parter_byttet_opdages: to forslag (person.name og person.byname, uden citater) og én
 --   parter_b       principal-part pr. forslag (private.interpretation_party): a: name → persona p1, byname → p2; b: byttet.
+-- PR 1's fix-bølge (A1):
+--   struktur_a /   struktur_samme_total: en struktur som planens Task 5 (structure_create): slægten testslaegt-a (inactive),
+--   struktur_b     dens rodlinje (source_id og kode NULL, slaegtsnavn), to underlinjer I og II (kildens linjer, kode),
+--                  stamtavleskemaet (slægt, kilde, stamtavle), to entries og brorækkerne entry → linje (canonical); alt
+--                  listet. Desuden en EKSISTERENDE rodlinje for fixturens slægt testslaegt-s (ikke listet), så to rødder
+--                  med source_id og kode NULL står i tabellen (som Reventlows rod ved siden af L1a's nye slægter).
+--                  a: II hænger under roden; b: II hænger under I (en anden forælder).
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -57,10 +64,10 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin'='to_manifest' AS t_to_manifest, :'trin'='link_p2' AS t_link_p2,
        :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
        :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
-       :'trin' IN ('parter_a','parter_b') AS t_parter,
+       :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
                    'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
-                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b') AS t_kendt \gset
+                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -327,6 +334,40 @@ BEGIN
   PERFORM pg_temp.tn_liste('private.interpretation_party',
                            jsonb_build_object('interpretation_key',k,'party_role','principal','version',1))
      FROM unnest(ARRAY[v_ka,v_kb]) k;
+END $t$;
+\endif
+\if :t_struktur
+DO $t$
+DECLARE v_s bigint; v_rod bigint; v_i bigint; v_ii bigint; v_sch bigint; v_ei bigint; v_eii bigint;
+  v_b boolean:=current_setting('test_noegler.trin')='struktur_b';
+BEGIN
+  -- Eksisterende rod for fixturens slægt (ikke listet): en anden række med source_id og kode NULL.
+  INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id)
+  VALUES (NULL,NULL,'testslaegt-s',NULL,'Testslaegt-s',-990031);
+  INSERT INTO public.slaegt(navn,sorteringsnavn,slug,status) VALUES ('testslaegt-a','testslaegt-a','testslaegt-a','inactive')
+  RETURNING id INTO v_s;
+  INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id)
+  VALUES (NULL,NULL,'testslaegt-a',NULL,'Testslaegt-a',v_s) RETURNING id INTO v_rod;
+  INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id,canonical_label)
+  VALUES (-990031,'I','testslaegt-a linje I',v_rod,NULL,v_s,'testslaegt-a I') RETURNING id INTO v_i;
+  INSERT INTO public.lineage(source_id,kode,navn,parent_lineage_id,slaegtsnavn,slaegt_id,canonical_label)
+  VALUES (-990031,'II','testslaegt-a linje II',CASE WHEN v_b THEN v_i ELSE v_rod END,NULL,v_s,'testslaegt-a II')
+  RETURNING id INTO v_ii;
+  INSERT INTO public.lineage_scheme(slaegt_id,source_id,kind,label) VALUES (v_s,-990031,'stamtavle','testslaegt-a')
+  RETURNING id INTO v_sch;
+  INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order) VALUES (v_sch,v_s,'I','linje I',1)
+  RETURNING id INTO v_ei;
+  INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order) VALUES (v_sch,v_s,'II','linje II',2)
+  RETURNING id INTO v_eii;
+  INSERT INTO public.lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind)
+  VALUES (v_ei,v_i,v_s,'canonical'),(v_eii,v_ii,v_s,'canonical');
+  PERFORM pg_temp.tn_liste('slaegt',jsonb_build_object('id',v_s));
+  PERFORM pg_temp.tn_liste('lineage',jsonb_build_object('id',x)) FROM unnest(ARRAY[v_rod,v_i,v_ii]) x;
+  PERFORM pg_temp.tn_liste('lineage_scheme',jsonb_build_object('id',v_sch));
+  PERFORM pg_temp.tn_liste('lineage_scheme_entry',jsonb_build_object('id',x)) FROM unnest(ARRAY[v_ei,v_eii]) x;
+  PERFORM pg_temp.tn_liste('lineage_scheme_entry_lineage',
+                           jsonb_build_object('entry_id',e,'lineage_id',l,'relation_kind','canonical'))
+     FROM (VALUES (v_ei,v_i),(v_eii,v_ii)) v(e,l);
 END $t$;
 \endif
 COMMIT;

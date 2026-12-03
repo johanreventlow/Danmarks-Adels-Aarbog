@@ -110,6 +110,19 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'lineage_scheme_slaegt_kind_no_source_uidx)'),
     ('lineage_scheme_entry', 'naturlig', ARRAY['scheme_id','code'],
      'UNIQUE (scheme_id, code) (lineage_scheme_entry_scheme_id_code_key)'),
+    -- PR 1's fix-bølge (A1): structure_create (planens Task 5) skriver rod, underlinjer med parent_lineage_id og
+    -- brorækker, så linjerne skal kunne nøgles. Ruling 12 sagde (source_id, kode); det dækker ikke roden: en rod har
+    -- source_id OG kode NULL (lineage_slaegtsrod_uidx), og med Reventlows rod og L1a's nye rødder i samme tabel er de
+    -- tvillinger (INDHOLDSHASH_NOEGLE_TVETYDIG, vist i fixboelge-report.md). Derfor også slaegt_id og slaegtsnavn.
+    ('lineage', 'sortering', ARRAY['source_id','kode','slaegt_id','slaegtsnavn'],
+     'UNIQUE (source_id, kode) for en udgaves linjer; en slægtsrod har source_id og kode NULL og er entydig ved '
+     'lineage_slaegtsrod_uidx (slaegtsnavn WHERE parent_lineage_id IS NULL) og sin slægt (slaegt_id → slaegt.slug). '
+     'parent_lineage_id er ikke med (den står i linjens egen linje som forælderens nøgle, så en anden forælder giver en '
+     'anden linje), og navn/canonical_label er foranderligt indhold. To rødder med samme slægt og slaegtsnavn eller to '
+     'linjer uden kode i samme kilde og slægt er tvetydige'),
+    ('lineage_scheme_entry_lineage', 'naturlig', ARRAY['entry_id','lineage_id','relation_kind'],
+     'PK (entry_id, lineage_id, relation_kind): entry og linje som referencer (deres stabile nøgler); slaegt_id er med i '
+     'begge FK''er og følger af dem'),
     -- Personer og narrativer.
     ('person', 'sortering', ARRAY['<person_external_id.person_id'],
      'person har ingen id-frie egne kolonner, der skiller (koen m.fl. er foranderligt indhold, visning_* er cache); '

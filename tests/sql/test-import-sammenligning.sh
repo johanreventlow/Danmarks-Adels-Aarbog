@@ -16,7 +16,7 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a).
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3 (af _ha) og _hst2 (af _hb).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -118,6 +118,9 @@
 #                                    og _hf2 (af _hb): grønne, samme TOTAL; _hf3 (citat fra en anden post): TOTAL afviger.
 #   parter_byttet_opdages            (fix-runde 1) _hpa/_hpb: to forslags principal-parter byttet (-v trin=parter_a/_b):
 #                                    TOTAL afviger, kun partlinjerne.
+#   struktur_samme_total             (PR 1's fix-bølge, A1) en struktur som planens Task 5 (-v trin=struktur_a) i _hst1 (af
+#                                    _ha) og _hst2 (af _hb) med en eksisterende rod ved siden af: grønne, samme TOTAL;
+#                                    _hst3 (struktur_b: underlinje under en anden forælder): TOTAL afviger, én lineage-linje.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter to opdigtede listerækker (UPDATE på en
@@ -160,9 +163,10 @@ HN="${p}_hn"; HD="${p}_hd"; HV1="${p}_hv1"; HV2="${p}_hv2"; HV3="${p}_hv3"; HK1=
 HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
+HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -889,6 +893,31 @@ idlinjer "$tmp/hpa.log" > "$tmp/hpa.linjer"; idlinjer "$tmp/hpb.log" > "$tmp/hpb
   && [ "$(LC_ALL=C comm -3 "$tmp/hpa.linjer" "$tmp/hpb.linjer" | wc -l | tr -d ' ')" = 4 ] \
   || { diff "$tmp/hpa.linjer" "$tmp/hpb.linjer" >&2 || true; fail "parter_byttet_opdages: TOTAL $tot_pa ($HPA) / $tot_pb ($HPB) skulle afvige i præcis partlinjerne"; }
 echo "OK parter_byttet_opdages (TOTAL $tot_pa ≠ $tot_pb; parterne byttet mellem to forslag; kun partlinjerne afviger)"
+
+# ---------- PR 1's fix-bølge ----------
+# struktur_samme_total (A1): en struktur som planens Task 5 (structure_create: slægt, rodlinje, to underlinjer med
+# parent_lineage_id, stamtavleskema, entries og brorækker; -v trin=struktur_a) i en klon af _ha og en af _hb (andre id'er),
+# med en eksisterende rod for fixturens slægt ved siden af. Før: INDHOLDSHASH_NOEGLEREGEL_MANGLER (lineage havde ingen
+# nøgleregel); med Ruling 12's ordlyd (source_id, kode) alene: INDHOLDSHASH_NOEGLE_TVETYDIG for de to rødder. Nu: grønne,
+# samme TOTAL, og de ni strukturlinjer står der. Underlinje II under linje I i stedet for roden (-v trin=struktur_b): TOTAL
+# afviger, kun én lineage-linje.
+createdb -T "$HA" "$HST1"; createdb -T "$HB" "$HST2"; createdb -T "$HA" "$HST3"
+koer "$HST1" "$D/test-noegler.sql" -v trin=struktur_a
+koer "$HST2" "$D/test-noegler.sql" -v trin=struktur_a
+koer "$HST3" "$D/test-noegler.sql" -v trin=struktur_b
+[ "$(a "$HST1" "SELECT string_agg(id::text,',' ORDER BY id) FROM public.lineage")" \
+  != "$(a "$HST2" "SELECT string_agg(id::text,',' ORDER BY id) FROM public.lineage")" ] \
+  || fail "struktur_samme_total: linjerne har samme id'er i $HST1 og $HST2"
+tot_st1=$(idhash "$HST1" "$tmp/hst1.log"); tot_st2=$(idhash "$HST2" "$tmp/hst2.log"); tot_st3=$(idhash "$HST3" "$tmp/hst3.log")
+idlinjer "$tmp/hst1.log" > "$tmp/hst1.linjer"; idlinjer "$tmp/hst3.log" > "$tmp/hst3.linjer"
+LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hst1.linjer" | cut -d'|' -f1 | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hst1.nye"
+[ "$tot_st1" = "$tot_st2" ] && [ "$tot_st1" != "$tot_st3" ] \
+  && [ "$(cat "$tmp/hst1.nye")" = ' 3 lineage; 1 lineage_scheme; 2 lineage_scheme_entry; 2 lineage_scheme_entry_lineage; 1 slaegt;' ] \
+  && [ "$(afvigende "$tmp/hst1.linjer" "$tmp/hst3.linjer")" = 'lineage ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hst1.linjer" "$tmp/hst3.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { cat "$tmp/hst1.nye" >&2; diff "$tmp/hst1.linjer" "$tmp/hst3.linjer" >&2 || true
+       fail "struktur_samme_total: TOTAL $tot_st1 ($HST1) / $tot_st2 ($HST2) / $tot_st3 ($HST3)"; }
+echo "OK struktur_samme_total (TOTAL $tot_st1 ens med andre id'er og to rødder i tabellen; underlinje under anden forælder: $tot_st3, én linje afviger)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
