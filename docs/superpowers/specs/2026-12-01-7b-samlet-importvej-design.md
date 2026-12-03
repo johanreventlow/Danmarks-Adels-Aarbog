@@ -749,6 +749,10 @@ kodeomfang, men med færre dataceremonier. Største overskridelsesrisiko:
 **DDL undervejs.** Hver leverances DDL går til prod med den sædvanlige ceremoni og generalprøve, før dens PR
 merges (memory: merge før prod-DDL lægger siden ned).
 
+**Kort spor 2 før enhver finalisering** (2026-12-03, decisions samme dato): blokken `kort-spor2-koordinater` (nye
+kolonner på `place` og `estate`) skal i prod, før nogen 7b-import finaliseres. Efterbilledets sha dækker hele rækken,
+så kolonner lagt til efter en finalisering ville ugyldiggøre dens fortrydelse.
+
 **Andre sessioner: frysning kun i ceremonivinduer** (projektejeren 2026-12-02; justerer decisions 2026-12-01 pkt. 9).
 - **Frysningen gælder kun ceremonivinduerne:** fra 7b's generalprøve, til prod-ændringen er lagt og verificeret, ved
   hver DDL-ceremoni (ca. 5-6) og ved L5's dataceremoni. Typisk 1-2 dage ad gangen.

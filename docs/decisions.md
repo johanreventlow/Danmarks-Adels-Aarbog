@@ -130,6 +130,47 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   versioner af kontrolværktøjet blev sammenlignet (rettet 3/12 efter L1a Task 1's diagnose). Gemte hashes afhænger af
   funktionen, så den ændres ikke; L1a's kontrolværktøj kanoniserer selv med `COLLATE "C"` som hærdning.
 
+## BESLUTTET: stedernes koordinater kommer fra Wikidata med proveniens, og godset får sit sted i estate.godssted_id (kort spor 2, 2026-12-03)
+
+> Projektejeren 2-3/12 (brainstorm og efter dual review). Spec: `docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md`
+> (A, B, G). Blok `kort-spor2-koordinater`; verify-enhed af samme navn.
+
+- **Wikidata (CC0) er koordinatkilden**, ikke TNG (afløser designet 2/12's TNG-spor og #131). Koordinaten er en
+  arbejdsværdi på stedet, ikke en påstand: `place.koord_kilde` (`wikidata`, `redaktoer`, `tng`, `ukendt`),
+  `place.wikidata_qid` (`Q` + tal) og `place.koord_sikkerhed`. De 3 eksisterende koordinater får `ukendt`/`sikker` i
+  blokken. Koordinat og proveniens er én enhed: kernen (`private.saet_stedkoordinat`) skriver lat, lon og alle tre i
+  samme UPDATE, og en CHECK kræver kilde og sikkerhed, når lat er sat. Så kan fortryd aldrig genskabe en koordinat under
+  en anden proveniens.
+- **`sikker` / `omtrentlig`:** identiteten er sikker i begge; `sikker` = punktet er selve stedet, `omtrentlig` = punktet er
+  et nærliggende større sted (kirke → kirkebyen, gods → landsbyen). Er identiteten usikker, skrives intet automatisk.
+- **`place.type` er et lukket vokabular** (`place_type`: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land,
+  region, andet; invariant 9), håndhævet af triggeren `trg_place_domaene` sammen med `koord_kilde` og `koord_sikkerhed`
+  (NULL tilladt). Land og region har aldrig koordinat (CHECK). `parent_id` må ikke danne en cyklus.
+- **`estate.godssted_id` frem for at flytte `estate.sted_id`** (review H2): `sted_id` forbliver godsets sogn. Fortryd
+  sammenligner og skriver kun kolonner i snapshottet, så ældre UPDATE-sæt på `estate` (fx #471's omdøbninger og
+  sammenlægninger) fortrydes fortsat uden force og rører ikke `godssted_id` (bevist i
+  `tests/sql/test-kort-spor2-upgrade.sh`). Et gods kan ikke have et område (sogn, herred, amt, land) som godssted
+  (`trg_estate_godssted`, begge veje). Kendt rest: `red_sammenlaeg_estate` tager ikke `godssted_id` med (#602).
+- **De fire nye kolonner er redaktionelle, ikke afledte:** de versioneres (ingen `skip_cols`) og står ikke som `cache` i
+  7b L0's `private.creation_import_projektion()`. Kataloget kræver kun afledte og importens egne mutable felter dér, og
+  `place`/`estate` er allerede klassificeret (`slettes`); katalogvagten og testgruppen `katalog` er grønne uden ændring.
+- **DDL'en skal i prod før nogen 7b-import finaliseres** (spec G.1, review H7): 7b's efterbillede er en sha over hele
+  rækken, så kolonner lagt til efter en finalisering ville ugyldiggøre dens fortrydelse. Linjen står også i
+  `docs/superpowers/specs/2026-12-01-7b-samlet-importvej-design.md` §6.5.
+- **Forklaring af hule punkter (PE 3/12):** projektejeren valgte (c) en fast tekstlinje »Hult punkt = omtrentlig
+  placering« ved kortet (web og mobil; vises kun med mindst ét omtrentligt punkt) i stedet for spec F's klikboks. At
+  linjen ikke vises i minikortene, er en implementeringsbeslutning, ikke projektejerens; på mobil er minikortet den
+  eneste kortvisning på godssiden og i »Livsrejse«, så touch-læsere dér ser kun det hule punkt. Et tryk, der viser forklaringen før navigation (b), kan komme senere. Kildelinjen »Koordinater:
+  Wikidata« er uændret.
+- **Prod-rækkefølge (slutreview M4):** DDL → data → merge af PR'en. Datablokken kræver kun DDL'en, og ellers ser læserne
+  hule godspunkter og en kildelinje uden data. Merge før DDL lægger godslisten ned.
+- **Før DDL'en:** `docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql` (kun læsning) måler alle place-events mod de nye
+  regler, tæller koordinatændringer og måler de levende place-rækker (type uden for vokabularet, parent_id-cyklus m.m.);
+  et tal > 0 stopper. Et fjerde tal, `7b_finaliseret`, tæller finaliserede 7b-skrivninger (gemt `after_sha256`) på
+  `place`/`estate` og håndhæver rækkefølgen »DDL før finalisering« (slutreview I1). DDL'en bliver liggende ved fortryd af data (spec G.5);
+  `docs/runbooks/2026-12-03-kort-spor2-ddl-fortryd.sql` fjerner den kun, så længe intet gods har
+  `godssted_id` og intet sted har en anden proveniens end backfillens (`KORT_SPOR2_DATA_FINDES`), og efter at klienterne er rullet tilbage.
+
 ## BESLUTTET: enkeltposter rettes i data; en visningsregel, der kompenserer for et dataproblem, er midlertidig (2026-12-03)
 
 > Projektejeren 3/12, efter #541's fjerde visningslag (#598): »behold 598, lav oprydnings-issue og skriv
