@@ -24,6 +24,7 @@ import json
 import os
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -365,6 +366,26 @@ def _entiteter(rows: list[dict]) -> list[dict]:
     return list(out.values())
 
 
+# Gulv for bylisten (fix-runde 1): en landeliste eller byliste, der kommer »ok« tilbage, men tom eller delvis (forkert
+# landekode, ændret Wikidata-model), må ikke gøre navnefælletjekket blindt. Bylisten tæller kun som komplet, hvis den
+# har mindst MIN_LANDE lande, alle ankerlande og alle ankerbyer (≥ 20.000 indbyggere, spec D.2's kendte navnefæller).
+# Ellers står mangelen i fejl["lande"], og alle grene, der bruger bylisten, giver 'fejl'. MIN_LANDE er ikke målt
+# (Europas lande med P31 country/sovereign state og P30 Europa er ~45-50); 35 er et forsigtigt gulv.
+MIN_LANDE = 35
+ANKERLANDE = {"Q35": "DK", "Q183": "DE", "Q142": "FR", "Q36": "PL", "Q34": "SE"}
+ANKERBYER = ("paris", "hannover", "wittenberg")
+
+
+def _enkel(s: str) -> str:
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    return " ".join("".join(c for c in s if not unicodedata.combining(c)).split())
+
+
+def _har_by(byer: list[dict], anker: str) -> bool:
+    """Ankerbyen findes, hvis et navn er ankeret eller ender på det (»Lutherstadt Wittenberg«)."""
+    return any(_enkel(n) == anker or _enkel(n).endswith(" " + anker) for e in byer for n in e["names"])
+
+
 def indlaes(mappe, boks=KERNE, trin=TRIN) -> dict:
     """Cachen som matcherens input: {"kerne": [...], "byer": [...], "typer": {p31: navn}, "fejl": {...}}.
     `fejl` lister fejlede *og manglende* fliser, lande og typekoder."""
@@ -391,7 +412,11 @@ def indlaes(mappe, boks=KERNE, trin=TRIN) -> dict:
     if not by.get("lande") or by["lande"]["status"] != "ok":
         fejl_lande.append("landelisten")
     else:
-        for land in sorted({_qid(b["land"]["value"]) for b in by["lande"]["data"]}):
+        lande = sorted({_qid(b["land"]["value"]) for b in by["lande"]["data"]})
+        if len(lande) < MIN_LANDE:
+            fejl_lande.append(f"landelisten har kun {len(lande)} lande (gulv {MIN_LANDE})")
+        fejl_lande += [f"ankerland {kode} ({q}) mangler" for q, kode in ANKERLANDE.items() if q not in lande]
+        for land in lande:
             rec = by.get(f"by_{land}")
             if rec and rec["status"] == "ok":
                 by_rows.extend(rec["data"])
@@ -407,6 +432,8 @@ def indlaes(mappe, boks=KERNE, trin=TRIN) -> dict:
 
     kerne = _entiteter(kerne_rows)
     byer = _entiteter(by_rows)
+    if "landelisten" not in fejl_lande:
+        fejl_lande += [f"ankerby {a} mangler" for a in ANKERBYER if not _har_by(byer, a)]
     hentet = _typer_hentet(laes_cache(_cache(mappe) / "typer.jsonl"))
     typenavne = {q: next((d[s] for s in TYPESPROG if d.get(s)), "") for q, d in hentet.items()}
     brugte = {p for e in kerne + byer for p in e["p31"]}

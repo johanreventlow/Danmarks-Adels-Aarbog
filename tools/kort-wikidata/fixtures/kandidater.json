@@ -24,5 +24,11 @@
   {"qid": "Q100023", "names": ["Bøgely"], "p31": ["Q9017"], "lat": 55.3, "lon": 9.3},
   {"qid": "Q100024", "names": ["Brombøl"], "p31": ["Q9003"], "lat": 55.9, "lon": 9.1},
   {"qid": "Q100025", "names": ["Schloss Brombøl"], "p31": ["Q9018"], "lat": 55.905, "lon": 9.11},
-  {"qid": "Q100026", "names": ["Vindelhus"], "p31": ["Q9005"], "lat": 55.4, "lon": 10.8}
+  {"qid": "Q100026", "names": ["Vindelhus"], "p31": ["Q9005"], "lat": 55.4, "lon": 10.8},
+  {"qid": "Q100030", "names": ["Wittenberg"], "p31": ["Q9001"], "lat": 53.6, "lon": 9.9},
+  {"qid": "Q100031", "names": ["Hannover"], "p31": ["Q9001"], "lat": 55.2, "lon": 9.5},
+  {"qid": "Q100032", "names": ["Lutherstadt Wittenberg", "Wittenberg"], "p31": ["Q9003"], "lat": 51.87, "lon": 12.65, "befolkning": 45000, "land": "Q183"},
+  {"qid": "Q100033", "names": ["Hannover", "Hanover"], "p31": ["Q9002"], "lat": 52.37, "lon": 9.73, "befolkning": 535000, "land": "Q183"},
+  {"qid": "Q100034", "names": ["Husum"], "p31": ["Q9003"], "lat": 54.48, "lon": 9.05},
+  {"qid": "Q100035", "names": ["Holsten"], "p31": ["Q9019"], "lat": 54.2, "lon": 9.8}
 ]

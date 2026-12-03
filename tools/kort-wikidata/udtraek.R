@@ -15,7 +15,7 @@
 # så jsonlite ikke skal skrive integer64 (et id over int4 fejler højlydt i stedet for at blive forvansket).
 #
 # Kør fra repo-roden:  Rscript tools/kort-wikidata/udtraek.R <mappe>     (privat mappe uden for repoet)
-# Skriver <mappe>/steder.json og <mappe>/godser.json.
+# Skriver <mappe>/steder.json, <mappe>/godser.json og <mappe>/alle_steder.json (alle steder, kun til genbrug).
 suppressPackageStartupMessages({ library(DBI); library(RPostgres); library(jsonlite) })
 source("R/tng-qa/02-pull-ours.R")
 
@@ -82,6 +82,13 @@ steder <- dbGetQuery(con, paste0("WITH RECURSIVE", godser_cte, ",
   LEFT JOIN brug b ON b.sted_id = pl.id
   ORDER BY pl.id"))
 
+# Alle steder — kun som genbrugsmål for godssteder (spec B.1; controllerens afgørelse (a), fix-runde 1). Ingen
+# kobling til personer eller fakta, og matcheren slår dem aldrig op i Wikidata. lat/lon er med, så Task 7 kan
+# tjekke førtilstanden på et genbrugt sted, der ikke er i D.0.
+alle_steder <- dbGetQuery(con, "
+  SELECT pl.id::int4 AS id, pl.navn, pl.type, pl.parent_id::int4 AS parent_id, pl.lat, pl.lon
+  FROM public.place pl ORDER BY pl.id")
+
 skriv <- function(df, fil) {
   # na = 'null': NA → JSON null; digits = NA: koordinater med fuld præcision; auto_unbox: skalarer, ikke [x].
   jsonlite::write_json(df, file.path(out, fil), dataframe = "rows", na = "null", null = "null",
@@ -89,4 +96,5 @@ skriv <- function(df, fil) {
 }
 skriv(steder, "steder.json")
 skriv(godser, "godser.json")
-cat(nrow(steder), "steder,", nrow(godser), "godser →", out, "\n")
+skriv(alle_steder, "alle_steder.json")
+cat(nrow(steder), "steder,", nrow(godser), "godser,", nrow(alle_steder), "steder i alt (kun genbrug) →", out, "\n")
