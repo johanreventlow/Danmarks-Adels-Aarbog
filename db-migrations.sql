@@ -55807,11 +55807,13 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- BEGIN kort-spor2-koordinater
 -- Kortvisning spor 2 (Wikidata): stedernes koordinat-proveniens, stedtyper som vokabular, CHECK'er og domænetriggere
 -- (task 1) samt kernefunktionerne private.saet_stedkoordinat og private.opret_godssted (task 2)
--- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C). Bygget oven på c482e3c2 (main efter #580,
+-- og henvisningsinventaret private.place_henvisninger/place_henvisning_par (task 3)
+-- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C, G.4). Bygget oven på c482e3c2 (main efter #580,
 -- prods SQL efter §78); blokken står efter kort-spor3-perioder.
 -- Rækkefølge: driftvagt (KORT_SPOR2_DRIFT) → kolonnerne (place: koord_kilde, wikidata_qid, koord_sikkerhed; estate:
 -- godssted_id) → vokabular → backfill af eksisterende koordinater → CHECK'er → domænetrigger og godssted-trigger →
--- indeks → kernefunktionerne (kun ejeren kan kalde dem; skriver kun i et aktivt ændringssæt) → (senere tasks føjer
+-- indeks → kernefunktionerne (kun ejeren kan kalde dem; skriver kun i et aktivt ændringssæt) → henvisningsinventaret
+-- (kun læsning) → (senere tasks føjer
 -- mere til før nulstillingen sidst). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
 -- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og nulstilles sidst.
 -- Bagefter NOTIFY pgrst, 'reload schema' (place og estate har nye kolonner).
@@ -56028,6 +56030,77 @@ BEGIN
 END
 $opret_godssted$;
 REVOKE ALL ON FUNCTION private.opret_godssted(bigint[],text,bigint,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Henvisningsinventaret (spec G.4): alt, der kan pege på en place-række, så en fortrydelse kan nægte at slette et sted i
+-- brug. place_henvisning_par() er den lukkede liste over de polymorfe (X_type, X_id)-par, der kan rumme 'place';
+-- place_henvisninger(p_place_id) tæller række for række pr. kilde (kun kilder med antal > 0). Kildenavne er stabile, på
+-- formen <tabel>.<kolonne>. FK'erne hedder fact.sted_id, estate.sted_id, estate.godssted_id og place.parent_id (ingen hård
+-- FK); et polymorft par hedder <tabel>.<makker> uden _type/_id (fact.subjekt, relation.subjekt, relation.objekt,
+-- assertion.objekt, assertion.target, conclusion.target, note.target, narrative.subjekt, story.subjekt,
+-- haendelse.subjekt, suggestion.subjekt, text_mention.maal); klikbare mærker i fritekst
+-- hedder story.titel-maerke, story.tekst-maerke og entity_description.tekst-maerke. Typen sammenlignes
+-- kanonisk (= 'place'), som polymorf-vagten og de øvrige skrivere gør; det holder (type, id)-indeksene brugbare.
+-- Bevidst ikke med (inventarvagten i testen og i verify-enheden har dem på en lukket undtagelsesliste): change_set
+-- (historik), text_mention.kilde (kilde-enden er altid narrative eller note) og entity_description.subjekt (trigger
+-- trg_entity_description_subject afviser 'place'; stedet kan kun nævnes via et klikbart mærke i teksten). Kun læsning;
+-- kun ejeren kan kalde dem.
+CREATE OR REPLACE FUNCTION private.place_henvisning_par()
+RETURNS TABLE(tabel text, type_kol text, id_kol text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_henvisning_par$
+  SELECT v.tabel, v.type_kol, v.id_kol
+    FROM (VALUES
+      ('fact'::text,               'subjekt_type'::text, 'subjekt_id'::text),
+      ('relation',                 'subjekt_type',       'subjekt_id'),
+      ('relation',                 'objekt_type',        'objekt_id'),
+      ('assertion',                'objekt_type',        'objekt_id'),
+      ('assertion',                'target_type',        'target_id'),
+      ('conclusion',               'target_type',        'target_id'),
+      ('note',                     'target_type',        'target_id'),
+      ('narrative',                'subjekt_type',       'subjekt_id'),
+      ('story',                    'subjekt_type',       'subjekt_id'),
+      ('haendelse',                'subjekt_type',       'subjekt_id'),
+      ('suggestion',               'subjekt_type',       'subjekt_id'),
+      ('text_mention',             'maal_type',          'maal_id')
+    ) v(tabel, type_kol, id_kol)
+$place_henvisning_par$;
+REVOKE ALL ON FUNCTION private.place_henvisning_par() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.place_henvisninger(p_place_id bigint)
+RETURNS TABLE(kilde text, antal bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_henvisninger$
+  SELECT k.kilde, k.antal
+    FROM (
+      SELECT 'fact.sted_id'::text AS kilde, count(*) AS antal FROM public.fact WHERE sted_id = p_place_id
+      UNION ALL SELECT 'estate.sted_id', count(*) FROM public.estate WHERE sted_id = p_place_id
+      UNION ALL SELECT 'estate.godssted_id', count(*) FROM public.estate WHERE godssted_id = p_place_id
+      UNION ALL SELECT 'place.parent_id', count(*) FROM public.place WHERE parent_id = p_place_id
+      UNION ALL SELECT 'fact.subjekt', count(*) FROM public.fact WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
+      UNION ALL SELECT 'relation.subjekt', count(*) FROM public.relation WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
+      UNION ALL SELECT 'relation.objekt', count(*) FROM public.relation WHERE objekt_type = 'place' AND objekt_id = p_place_id
+      UNION ALL SELECT 'assertion.objekt', count(*) FROM public.assertion WHERE objekt_type = 'place' AND objekt_id = p_place_id
+      UNION ALL SELECT 'assertion.target', count(*) FROM public.assertion WHERE target_type = 'place' AND target_id = p_place_id
+      UNION ALL SELECT 'conclusion.target', count(*) FROM public.conclusion WHERE target_type = 'place' AND target_id = p_place_id
+      UNION ALL SELECT 'note.target', count(*) FROM public.note WHERE target_type = 'place' AND target_id = p_place_id
+      UNION ALL SELECT 'narrative.subjekt', count(*) FROM public.narrative WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
+      UNION ALL SELECT 'story.subjekt', count(*) FROM public.story WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
+      UNION ALL SELECT 'haendelse.subjekt', count(*) FROM public.haendelse WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
+      UNION ALL SELECT 'suggestion.subjekt', count(*) FROM public.suggestion WHERE subjekt_type = 'place' AND subjekt_id = p_place_id
+      UNION ALL SELECT 'text_mention.maal', count(*) FROM public.text_mention WHERE maal_type = 'place' AND maal_id = p_place_id
+      -- Klikbare mærker i fritekst (samme parser som læseren): LIKE er kun et grovfilter, parseren afgør.
+      UNION ALL SELECT 'story.titel-maerke', count(*) FROM public.story s
+        WHERE s.titel LIKE '%[[place:' || p_place_id || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.titel) m WHERE m.maal_type = 'place' AND m.maal_id = p_place_id)
+      UNION ALL SELECT 'story.tekst-maerke', count(*) FROM public.story s
+        WHERE s.tekst LIKE '%[[place:' || p_place_id || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = p_place_id)
+      UNION ALL SELECT 'entity_description.tekst-maerke', count(*) FROM public.entity_description d
+        WHERE d.tekst LIKE '%[[place:' || p_place_id || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(d.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = p_place_id)
+    ) k
+   WHERE k.antal > 0
+   ORDER BY k.kilde COLLATE "C"
+$place_henvisninger$;
+REVOKE ALL ON FUNCTION private.place_henvisninger(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
