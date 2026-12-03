@@ -8,17 +8,19 @@ Projektejeren rettede OCR-fejlene, tilføjede bogens sidste linje (som manglede 
 havde været skjult siden importen) og publicerede teksten. Læserne ser den nu ved 2018-20's Nicolaus med
 »DAA 1939, s. 10«.
 
-## 2026-12-03 — Navnet står kun én gang i 1939-visningen hos fem personer (#541, rest)
+## 2026-12-03 — Navnet står kun én gang i 1939-visningen hos syv personer (#541, rest)
 
 En måling med personsidens egen kode fandt 8 af 772 sammenlagte personer, hvis navn stod to gange i samme udgave
-(alle i 1939-visningen). Fem af dem er rettet.
+(alle i 1939-visningen). Syv af dem er rettet.
 
 - **I prod (§80):** hos 27, 232 og 242 havde OCR læst bogens »Ditlev« som »Dillev«. Bogens påstand er rettet med
   OCR-rettelsen; originalen er gemt i historikken.
 - **I koden:** et kaldenavn i parentes i personens egen post (»Marie (Mimi) Sophie«) dækker nu omtalens navn uden
   parentesen, så 575 og 544 får én navnelinje. En omtale, der skriver noget nyt, vises stadig.
-- **Bevidst tilbage:** en anden stavemåde (373), en rangtitel (558) og en person kun med omtaler (785) står fortsat på
-  to linjer, så afvigelsen kan ses.
+- **Omtalens navn som note:** når en omtale skriver navnet anderledes end personens egen post (373: »Adelheid (Lilli)
+  Margarethe …«, 558: »Geheimekonferensraad …«), står omtalen nu som en grå note under navnet: »DAA 1939 nævner hende
+  også på s. 70: …«. Intet forsvinder, og 2018-20-visningen er uændret.
+- **Tilbage:** 785 har ingen egen post i 1939, kun tre omtaler. Det løses, når genimporten følger bogens henvisninger.
 
 ## 2026-12-02 — Fem 1939-importfejl rettet (#587, runde 1)
 
