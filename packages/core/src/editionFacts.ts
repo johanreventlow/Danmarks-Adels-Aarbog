@@ -293,7 +293,8 @@ function daekkerMarkeret(e: FaktumVisning, o: FaktumVisning, slaegtsord: Readonl
 //  - markeret: `postMarkeringer` har X → Y, og både X og Y er blandt personens rækker med koordinat i udgaven. En
 //    markering til en række uden for personen eller i en anden udgave (fx efter en fjernet samme_som, Review Focus 1)
 //    ignoreres, og det samme gør enhver tvetydig markering (flere mål fra X, eller en kæde) — de vises som i dag.
-//  - oversigt: koordinatens herkomst er `legacy_external_id`, og præcis én af personens rækker i udgaven har en
+//  - oversigt (MIDLERTIDIG, #603/#604 — udleder ud fra herkomst; markeringerne ovenfor er data og bliver): koordinatens
+//    herkomst er `legacy_external_id`, og præcis én af personens rækker i udgaven har en
 //    `placement` (6d-2a's regel). Foldes som en markeret post under den placement, men uden »fejl« (kontrollerens
 //    afgørelse 1/12: oversigten skriver groft — år mod fuld dato, kortform af navnet — så #545's dækning foldede intet).
 //    Er oversigtsrækken eller placement-rækken selv med i en markering, foldes den ikke og vises som i dag.
