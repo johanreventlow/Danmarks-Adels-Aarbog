@@ -115,3 +115,5 @@ export * from './personGodser';
 // Søgningens match, levetid, filtre og stavemåder — flyttet fra web/src/data/soeg.ts (mobil-paritet, bid 9).
 export * from './soeg';
 export * from './stamtraeFokus';
+// #600: blød bindestreg + mellemrum fra PDF'ens orddeling samles i visningen.
+export * from './orddeling';

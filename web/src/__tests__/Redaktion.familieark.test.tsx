@@ -38,7 +38,7 @@ const p = (id: string, navn: string, aar = '') => ({ id, navn, aar, born: null, 
 const medlem = (personId: string, rolle = 'barn', ordinal: number | null = null) => ({ personId, rolle, ordinal, konfidens: null });
 const ark = (): FamilieArk[] => [
   { familyId: '5', type: 'vielse', partnere: [medlem('1', 'partner'), medlem('2', 'partner')], boern: [medlem('3', 'barn', 10), medlem('4', 'barn', 20)],
-    begivenheder: [{ factId: '90', faktatype: 'vielse', sted: 'Prøvested Kirke', paastande: [
+    begivenheder: [{ factId: '90', faktatype: 'vielse', sted: 'Prøvested Kirke', tilbagetrukket: false, paastande: [
       { assertionId: '91', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: true, sourceIds: [3], sideTrykt: '55', uforanderlig: true },
       { assertionId: '92', dateRaw: '1802', dateMin: '1802-01-01', dateMax: '1802-12-31', valgt: false, sourceIds: [1], sideTrykt: null, uforanderlig: false }] }],
     sourceIds: [3] },
@@ -82,6 +82,21 @@ test('listen viser par, vielsesår, antal børn og udgave', async () => {
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
   expect(screen.getByText('⚭ 1801 · 2 børn · Udgave A')).toBeTruthy();
   expect(screen.getByText('0 børn · Udgave B')).toBeTruthy();
+});
+
+test('en tilbagetrukket vielse er markeret, har ingen valgt påstand og intet vielsesår i listen (#587)', async () => {
+  const a = ark();
+  a[0].begivenheder[0].tilbagetrukket = true;
+  a[0].begivenheder[0].paastande.forEach((pa) => { pa.valgt = false; });
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
+  expect(screen.getByText('TRUKKET TILBAGE')).toBeTruthy();
+  expect(screen.getByText(/Læserne ser den ikke\. Vælg en påstand for at gøre den gældende igen\./)).toBeTruthy();
+  expect(screen.queryByText('VALGT')).toBeNull();
+  expect(screen.queryByText(/forskellige datoer/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Vælg 3.5.1801 som vielse' })).toBeTruthy();
+  expect(screen.getByText('2 børn · Udgave A')).toBeTruthy();
 });
 
 test('flyt barn ned og sæt tillid sender de samme kald som person-editoren og genhenter arket efter LIVE', async () => {

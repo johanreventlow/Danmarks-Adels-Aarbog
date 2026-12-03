@@ -1,6 +1,7 @@
 // Tidslige kort (spec §4.4, §6). Rene funktioner — al netværkshentning bor i app-lagene
 // (mobile/src/data/livsdato.ts, web/src/data/feedAux.ts); denne fil joiner/udleder kun.
 import { byIdStr, harBrugbarBio, initialsOf } from './pool';
+import { rensOrddeling } from '@daa/core';
 import { stableHash } from './prng';
 import { isExactDay } from './types';
 import type { FeedCard, FuzzyDato, HaendelserBy, LivsdatoBy, Model } from './types';
@@ -146,6 +147,6 @@ export function buildDagensPersonCard(model: Model, personId: string): FeedCard 
   return {
     kind: 'dagensperson', id: 'dagensperson:' + p.id, personId: p.id, name: p.name,
     years: p.years, initials: initialsOf(p.name), title: p.title !== '' ? p.title : null,
-    bio: p.bio, kicker: 'Dagens person',
+    bio: rensOrddeling(p.bio), kicker: 'Dagens person', // #600
   };
 }

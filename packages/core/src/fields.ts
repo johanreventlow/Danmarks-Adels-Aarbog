@@ -28,7 +28,7 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
 const FORBEHOLD_SOM: Record<string, string> = { 'eft.': 'efter', 'var †': 'senest', 'var død': 'senest' };
 export function kortLivsdato(tekst: string): string {
-  // »+« er 1939-OCR'ens † (»+ ung«).
+  // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.
   const t = tekst.replace(/^[*†+\s]+/, '').replace(/\s+/g, ' ').trim();
   const mellem = /mellem\s+(\d{3,4})\b.*?\bog\s+(\d{3,4})\b/i.exec(t);
   if (mellem) return `${mellem[1]}/${mellem[2]}`;

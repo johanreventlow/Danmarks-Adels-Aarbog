@@ -84,7 +84,10 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
         {ark.begivenheder.length === 0 && <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen vielse eller skilsmisse registreret.</div>}
         {ark.begivenheder.map((b) => (
           <div key={b.factId} style={{ padding: '6px 0', borderTop: `1px solid ${T.line}` }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{BEGIVENHED_TEKST[b.faktatype]}{b.sted ? ` · ${b.sted}` : ''}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{BEGIVENHED_TEKST[b.faktatype]}{b.sted ? ` · ${b.sted}` : ''}
+              {b.tilbagetrukket && <span style={{ fontFamily: T.mono, fontSize: 10, color: T.danger, marginLeft: 8 }}>TRUKKET TILBAGE</span>}</div>
+            {b.tilbagetrukket && <div style={{ fontSize: 12, color: T.inkMuted, padding: '2px 0 0 10px' }}>
+              Læserne ser den ikke.{kanRedigere ? ' Vælg en påstand for at gøre den gældende igen.' : ''}</div>}
             {b.paastande.map((p) => {
               const ret: Formular = { art: 'ret', paastand: p, felt: b.faktatype };
               return (
@@ -111,7 +114,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
                 </div>
               );
             })}
-            {b.paastande.length > 1 && <div style={{ fontSize: 12, color: T.inkMuted, padding: '4px 0 0 10px' }}>Udgaverne angiver forskellige datoer; den valgte vises for læseren.</div>}
+            {b.paastande.length > 1 && !b.tilbagetrukket && <div style={{ fontSize: 12, color: T.inkMuted, padding: '4px 0 0 10px' }}>Udgaverne angiver forskellige datoer; den valgte vises for læseren.</div>}
             {kanRedigere && (aaben({ art: 'tilfoej', factId: b.factId, felt: b.faktatype })
               ? datoForm({ art: 'tilfoej', factId: b.factId, felt: b.faktatype })
               : <button type="button" style={{ ...lilleKnap(), fontSize: 12.5, fontWeight: 600, padding: '4px 0 0 10px' }}
