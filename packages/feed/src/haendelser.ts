@@ -1,3 +1,4 @@
+import { rensOrddeling } from '@daa/core';
 import type { HaendelseItem, HaendelserBy } from './types';
 
 export interface HaendelseRow {
@@ -50,7 +51,7 @@ export function buildHaendelserBy(
 
     const item: HaendelseItem = {
       id: String(row.id),
-      klausul: row.klausul,
+      klausul: rensOrddeling(row.klausul), // #600
       kategori: row.kategori,
       dato: { min: row.date_min, max: row.date_max, qualifier: row.date_qualifier },
       dateRaw: row.date_raw,
