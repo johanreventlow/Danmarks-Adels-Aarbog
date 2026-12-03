@@ -253,6 +253,8 @@ export type RelationStep = {
   isLca: boolean;
   // Konfidens på kanten der fører OP til dette trin fra det forrige (undefined for første trin).
   edgeKonfidens?: Konfidens;
+  // Personens køn, så forbindelsen til forrige trin kan siges i ord (far/mor, søn/datter; #444).
+  koen?: Koen;
 };
 
 // Én distinkt forbindelses-linje mellem A og B. Ved samme afstand ad flere uafhængige
@@ -302,7 +304,7 @@ function buildSteps(model: Model, ra: Reach, rb: Reach, aId: string, bId: string
     const p = model.byId[pid];
     // Kanten op til dette trin = mellem forrige knude og denne (parent↔barn, retning ligegyldig).
     const edgeKonfidens = idx > 0 ? edgeKonf(model, fullIds[idx - 1], pid) : undefined;
-    return { id: pid, name: p?.name ?? '', years: p?.years ?? '', isLca: idx === lcaIndex, edgeKonfidens };
+    return { id: pid, name: p?.name ?? '', years: p?.years ?? '', isLca: idx === lcaIndex, edgeKonfidens, ...(p?.koen ? { koen: p.koen } : {}) };
   });
 }
 

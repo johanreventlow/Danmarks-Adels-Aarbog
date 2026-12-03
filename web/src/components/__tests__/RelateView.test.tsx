@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { buildModel, type AppPerson } from '@daa/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,20 @@ describe('RelateView', () => {
     expect(screen.queryByText(/Livsdatoer ikke angivet/)).toBeNull();
   });
 
+  it('resultat: forbindelsen mellem trinene står i ord, begge veje (#444 §2)', () => {
+    vis({ relA: '1', relB: '4' });
+    const vej = within(screen.getByRole('list', { name: 'Vejen, trin for trin' }));
+    // Fællesanen Otto og sønnen Otto d.y. hedder det samme, så »søn af Otto Reventlow« står to gange.
+    expect(vej.getAllByText('søn af Otto Reventlow')).toHaveLength(2);
+    expect(vej.getByText('datter af Friedrich Reventlow')).toBeTruthy();
+    cleanup();
+    vis({ relA: '4', relB: '1' });
+    const op = within(screen.getByRole('list', { name: 'Vejen, trin for trin' }));
+    expect(op.getByText('far til Magdalena Sophia Reventlow')).toBeTruthy();
+    expect(op.getByText('far til Friedrich Reventlow')).toBeTruthy();
+    expect(op.getByText('far til Otto Reventlow')).toBeTruthy();
+  });
+
   it('personvælgeren: skriv, piletast, Enter vælger og bevarer den anden plads', () => {
     const { p } = vis({ relB: '4' });
     const felt = screen.getByRole('combobox', { name: 'Første person' });
@@ -106,7 +120,7 @@ describe('RelateView', () => {
     expect(trin[0].textContent).toContain('Fælles ane · Første person');
     expect(trin[3].textContent).toContain('Anden person');
     const led = within(vej).getByText('formodet led');
-    expect((led.previousElementSibling as HTMLElement).style.borderLeft).toContain('dashed');
+    expect((led.parentElement!.previousElementSibling as HTMLElement).style.borderLeft).toContain('dashed');
     expect(within(res).getByRole('link', { name: 'Vis fælles ane i stamtræet' }).getAttribute('href')).toBe('/slaegt/reventlow/stamtrae?fokus=1');
   });
 
