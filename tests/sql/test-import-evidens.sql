@@ -505,9 +505,11 @@ SELECT 'source_persona' AS tabel, to_jsonb(p) AS raekke FROM private.source_pers
 UNION ALL SELECT 'source_persona_mention', to_jsonb(pm) FROM private.source_persona_mention pm
  WHERE pm.persona_id=current_setting('pc.fremmed_persona')::uuid
 UNION ALL SELECT 'source_mention', to_jsonb(m) FROM private.source_mention m WHERE m.id=current_setting('pc.fremmed_mention')::uuid;
--- S1: fire personposter (heraf én unummereret med record-<uuid>) og slægtsteksten, med den rigtige writer.
+-- S1: personposterne (heraf én unummereret med record-<uuid>; p4-p9 bruges kun af persona_findes_afvises) og
+-- slægtsteksten, med den rigtige writer.
 SELECT pg_temp.pc_s1('s1',ARRAY['testslaegt-pc-p1','testslaegt-pc-p2','testslaegt-pc-p3',pg_temp.pc_unummereret(),
-                                'testslaegt-pc-tekst']) IS NOT NULL AS s1_klar \gset
+                                'testslaegt-pc-tekst','testslaegt-pc-p4','testslaegt-pc-p5','testslaegt-pc-p6',
+                                'testslaegt-pc-p7','testslaegt-pc-p8','testslaegt-pc-p9']) IS NOT NULL AS s1_klar \gset
 CREATE TEMP TABLE pc_taelling ON COMMIT DROP AS
 SELECT (SELECT count(*) FROM private.source_record) AS records,
        (SELECT count(*) FROM private.source_record_occurrence) AS occurrences,
@@ -636,10 +638,68 @@ END $t$;
 --   (a) en anden persona står allerede på p2's mention (fx fra en tidligere kørsel med andet prefix);
 --   (b) personanøglen pc:p3 findes allerede uden mention;
 --   (c) genkørsel af p1, når en anden persona også står på p1's mention: ikke længere en ren genkørsel.
--- Alle tre giver RECORD_PERSONA_EXISTS, og intet skrives. Personaerne indsættes direkte (uden for importen).
+-- Fix-runde 1 (review I1 og M1): hver af genbrugsbetingelserne prøvet for sig (de øvrige er opfyldt i tilfældet):
+--   (d) p4: den deterministiske persona (id = content_uuid af kilde og nøgle) står på en anden mention (den fremmede) →
+--       mention-listen er forkert;
+--   (e) p5: den deterministiske persona står på helpostens mention som primary/1 OG på en ekstra mention (ordinal 2) →
+--       mention-listen er forkert;
+--   (f) p6: personaen med nøglen har en ikke-deterministisk id og står på helpostens mention som primary/1 (fanges af
+--       »anden persona på mentionen«, fordi den ikke-deterministiske persona ER en anden end den deterministiske id);
+--   (g) p9: den deterministiske id står på helpostens mention som primary/1, men under en anden nøgle, mens nøglen
+--       findes på en ikke-deterministisk persona uden mention → kun betingelsen »personaen er den deterministiske med
+--       nøglen« fanger det (mention-listen for den deterministiske id er rigtig, og ingen anden persona står på
+--       mentionen);
+--   (h) p8: den deterministiske persona står rigtigt, men har en identitet (decide_source_persona_identity, accepted) →
+--       kun identitetsbetingelsen fanger det (review M1: en write_record_persona-persona med samme prefix).
+--   Kontrol p7: den deterministiske persona står rigtigt uden identitet → genbrugt (samme fixturform, så de afviste
+--   tilfælde ikke afvises af en anden grund).
+-- Alle afviste giver RECORD_PERSONA_EXISTS, og intet skrives. Personaerne indsættes direkte (uden for importen).
 DO $t$
 DECLARE v_persona uuid; v_run uuid:=current_setting('pc.fremmed_run')::uuid; v_src bigint:=current_setting('pc.source')::bigint;
+  v_fremmed uuid:=current_setting('pc.fremmed_mention')::uuid; v_person bigint; v_key text; v_res jsonb;
 BEGIN
+  PERFORM pg_temp.nulstil();
+  -- (d)-(h) og kontrollen p7: den deterministiske persona for pc:<post>.
+  FOREACH v_key IN ARRAY ARRAY['p4','p5','p7','p8'] LOOP
+    INSERT INTO private.source_persona(id,source_id,persona_key,created_run_id)
+    VALUES (private.content_uuid('source-persona',jsonb_build_object('source_id',v_src,'persona_key','pc:testslaegt-pc-'||v_key)),
+            v_src,'pc:testslaegt-pc-'||v_key,v_run) RETURNING id INTO v_persona;
+    INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+    VALUES (v_persona,CASE WHEN v_key='p4' THEN v_fremmed
+                           ELSE (pg_temp.pc_payload('testslaegt-pc-'||v_key)->>'mention_id')::uuid END,'primary',1);
+    IF v_key='p5' THEN
+      INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) VALUES (v_persona,v_fremmed,'other',2);
+    END IF;
+    IF v_key='p8' THEN
+      INSERT INTO public.person(staged) VALUES (false) RETURNING id INTO v_person;
+      PERFORM private.decide_source_persona_identity(v_persona,v_person,0,'accepted','{"basis":"human_sheet","note":"pc"}'::jsonb,'human');
+    END IF;
+  END LOOP;
+  -- (f): ikke-deterministisk id med nøglen, rigtigt bundet.
+  INSERT INTO private.source_persona(source_id,persona_key,created_run_id) VALUES (v_src,'pc:testslaegt-pc-p6',v_run)
+  RETURNING id INTO v_persona;
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  VALUES (v_persona,(pg_temp.pc_payload('testslaegt-pc-p6')->>'mention_id')::uuid,'primary',1);
+  -- (g): den deterministiske id under en anden nøgle på mentionen; nøglen på en ikke-deterministisk persona uden mention.
+  INSERT INTO private.source_persona(id,source_id,persona_key,created_run_id)
+  VALUES (private.content_uuid('source-persona',jsonb_build_object('source_id',v_src,'persona_key','pc:testslaegt-pc-p9')),
+          v_src,'anden:p9',v_run) RETURNING id INTO v_persona;
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  VALUES (v_persona,(pg_temp.pc_payload('testslaegt-pc-p9')->>'mention_id')::uuid,'primary',1);
+  INSERT INTO private.source_persona(source_id,persona_key,created_run_id) VALUES (v_src,'pc:testslaegt-pc-p9',v_run);
+  PERFORM pg_temp.forvent('persona_findes_afvises (d: deterministisk persona på en anden mention)',
+    pg_temp.pc_fejl('e4',pg_temp.pc_payload('testslaegt-pc-p4')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (e: deterministisk persona med en ekstra mention)',
+    pg_temp.pc_fejl('e5',pg_temp.pc_payload('testslaegt-pc-p5')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (f: rigtig mention, ikke-deterministisk id)',
+    pg_temp.pc_fejl('e6',pg_temp.pc_payload('testslaegt-pc-p6')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (g: deterministisk id under en anden nøgle)',
+    pg_temp.pc_fejl('e9',pg_temp.pc_payload('testslaegt-pc-p9')),'RECORD_PERSONA_EXISTS');
+  PERFORM pg_temp.forvent('persona_findes_afvises (h: persona med identitet)',
+    pg_temp.pc_fejl('e8',pg_temp.pc_payload('testslaegt-pc-p8')),'RECORD_PERSONA_EXISTS');
+  v_res:=pg_temp.pc_koer('e7',ARRAY[pg_temp.pc_payload('testslaegt-pc-p7')]);
+  PERFORM pg_temp.forvent('persona_findes_afvises (kontrol p7: samme form uden fejl → genbrugt)',
+    v_res->'record-persona-create:testslaegt-pc-p7'->>'status','genbrugt');
   PERFORM pg_temp.nulstil();
   INSERT INTO private.source_persona(source_id,persona_key,created_run_id) VALUES (v_src,'anden:p2',v_run) RETURNING id INTO v_persona;
   INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)

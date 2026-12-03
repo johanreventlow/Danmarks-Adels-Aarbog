@@ -56351,7 +56351,8 @@ END $import_evidens_l1a_seed$;
 -- (RECORD_PERSONA_BINDING_PRESENT, som write_record_persona).
 -- Findes personanøglen, eller står en persona allerede på helpostens mention: RECORD_PERSONA_EXISTS, undtagen en
 -- genkørsel med samme nøgle og mention (personaen er den deterministiske, dens eneste mention er helpostens som
--- primary/1, og ingen anden persona står på helpostens mentions). Genkørslen skriver intet ud over hændelsen (ingen ny
+-- primary/1, ingen anden persona står på helpostens mentions, og personaen har ingen identitetsrække eller
+-- -afgørelse; Task 6-review M1). Genkørslen skriver intet ud over hændelsen (ingen ny
 -- kørsel), og kvitteringen siger genbrugt med de samme id'er.
 -- Skriver ved oprettelse: extraction_run (profilens run_key_prefix || manifest-sha, som write_record_persona),
 -- source_persona (content_uuid af kilde og nøgle) og source_persona_mention (primary, 1). Kvitteringen
@@ -56423,8 +56424,9 @@ BEGIN
 
   v_persona:=private.content_uuid('source-persona',jsonb_build_object('source_id',v_batch.source_id,'persona_key',v_persona_key));
   IF EXISTS (SELECT 1 FROM private.source_persona WHERE source_id=v_batch.source_id AND persona_key=v_persona_key) THEN
-    -- Genkørsel: kun hvis personaen er den deterministiske, dens eneste mention er helpostens (primary, 1), og ingen
-    -- anden persona står på helpostens mentions.
+    -- Genkørsel: kun hvis personaen er den deterministiske, dens eneste mention er helpostens (primary, 1), ingen
+    -- anden persona står på helpostens mentions, og personaen er stadig uden identitet (ingen identitetsrække eller
+    -- -afgørelse). Det sidste skelner den fra en write_record_persona-persona med samme nøgle og uuid (samme prefix).
     IF NOT EXISTS (SELECT 1 FROM private.source_persona
                     WHERE id=v_persona AND source_id=v_batch.source_id AND persona_key=v_persona_key)
        OR (SELECT jsonb_agg(jsonb_build_array(pm.mention_id,pm.mention_role,pm.ordinal) ORDER BY pm.ordinal)
@@ -56432,7 +56434,9 @@ BEGIN
           IS DISTINCT FROM jsonb_build_array(jsonb_build_array(v_mention,'primary',1))
        OR EXISTS (SELECT 1 FROM private.source_persona_mention spm
                     JOIN private.source_mention sm ON sm.id=spm.mention_id
-                   WHERE sm.observation_id=v_observation AND spm.persona_id<>v_persona) THEN
+                   WHERE sm.observation_id=v_observation AND spm.persona_id<>v_persona)
+       OR EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_persona)
+       OR EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE source_persona_id=v_persona) THEN
       RAISE EXCEPTION 'RECORD_PERSONA_EXISTS';
     END IF;
     v_status:='genbrugt';
