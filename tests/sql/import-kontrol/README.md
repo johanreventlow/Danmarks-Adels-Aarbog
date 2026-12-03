@@ -593,6 +593,17 @@ nøgle uden regel er `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, og en rå uuid under `be
 `INDHOLDSHASH_REFERENCE_MANGLER`. Test: `tekstrevision_samme_total` (to friske baser, sekvenserne rykket i den ene:
 samme TOTAL; før `INDHOLDSHASH_JSON_NOEGLE_UKENDT` for `text_id`).
 
+**Elementnøgler og `record-<uuid>` (Codex' smalle runde på N1/N2).** De fem unummererede posters `record_key` er
+`record-` + `private.deterministic_uuid(…)` (planens designvalg 8): en stabil nøgle, ikke en database-id. `element_id`
+i de lukkede projektioner har derfor sin egen regel, `elementnoegle` (`import_kontrol.elementnoegle`): værdien skal
+have formen `<operation>:<record_key>` (ellers `INDHOLDSHASH_ELEMENTNOEGLE_UGYLDIG`), og en uuid i nøglen er kun
+tilladt som præcis `record-<uuid>` med små hex-cifre (ellers `INDHOLDSHASH_JSON_UUID_RAA`); værdien bevares eksakt.
+Payload-projektionen og AUDITPAYLOAD-elementet erstatter stadig uuid'er i længere strenge med `<uuid>`, men ikke en uuid
+lige efter `record-` (`import_kontrol.uuid_pladsholder`), så to unummererede poster ikke falder sammen. Test:
+`record_uuid_noegler` (source_text_revision og source_evidence → clause_evidence → interpretation_proposal med
+`record-<uuid>` på to baser med forskudte id'er: samme TOTAL; en anden nøgle: anden TOTAL; nøglen står eksakt i
+AUDITPAYLOAD-linjerne; før: `INDHOLDSHASH_JSON_UUID_RAA` og ingen TOTAL).
+
 **N2 — kvitteringens tilhørsforhold** (`import_kontrol.payload_referencer()`, anvendt FØR `_id`- og uuid-mønstrene):
 `parent_observation_id`, `run_id`, `text_id`, `before_text_id` → stabile nøgler (`reference`); `personas_on_old_set`
 → sorteret mængde af personaernes stabile nøgler; `superseded_keys`/`expected_superseded_keys` → sorteret mængde af
