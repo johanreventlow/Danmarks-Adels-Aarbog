@@ -107,6 +107,9 @@ type FaktumVisning = {
   dato?: { min: string | null; max: string | null; kval: string; sikkerhed: string };
   // #541 rest: faktum fra en markeret post, som hovedopslaget ikke dækker → dæmpet note (`linjerFor`), aldrig i puljen
   markeret?: OgsaaSom;
+  // #541 rest 3/12: en omtales udækkede navn vist som note — tæller dog stadig i den anden udgaves sammenligning
+  // (puljer), så dens »skriver«/✓ er uændret (#545's I2: intet falsk ✓)
+  iSammenligning?: true;
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -355,7 +358,19 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
     // #545: markerede rækker (også oversigtsrækker) tæller ikke som egen post
     if (k.egne.length !== 1 || o.personId === k.egne[0]) return [o];
     const so = slaegtsord(o.udgave!);
-    return fs.some((e) => e.personId === k.egne[0] && e.udgave === o.udgave && daekker(e, o, so)) ? [] : [o];
+    if (fs.some((e) => e.personId === k.egne[0] && e.udgave === o.udgave && daekker(e, o, so))) return [];
+    // #541 rest (projektejeren 3/12): et udækket NAVN fra en omtale uden koordinat i udgaven (ægtefælleomtale, 1939's
+    // oversigter) står som dæmpet note under egen posts navn — samme mekanisme som de markerede poster: intet tabes,
+    // men omtalens navnevariant er ikke et ligeværdigt andet navn. Den tæller stadig i andre udgavers sammenligning
+    // (`iSammenligning`), så deres »… skriver«/✓ er som før. Kun navn: en anden dato, titel o.l. i omtalen står stadig som egen linje (#545).
+    if (o.faktatype === 'navn' && o.art === 'egen' && !o.omstridt && !o.andre.length
+      && !(iUdgave.get(o.udgave!) ?? []).includes(o.personId)
+      && fs.some((e) => e.personId === k.egne[0] && e.udgave === o.udgave && e.faktatype === 'navn' && klar(e))) {
+      const udgave = input.udgaver.find((u) => u.sourceId === o.udgave)!;
+      const side = input.rows.find((r) => String(r.fact_id) === o.factId && String(r.source_id) === o.udgave && r.side)?.side ?? null;
+      return [{ ...o, markeret: { udgave, frase: side ? `på s. ${side}` : 'et andet sted', fejl: false, vaerdi: o.vaerdi }, iSammenligning: true }];
+    }
+    return [o];
   });
 }
 
@@ -643,7 +658,8 @@ function puljer(fs: FaktumVisning[], udgaveId: string): Map<string, Pulje> {
   const ud = new Map<string, Pulje>();
   for (const f of fs) {
     if (f.udgave !== udgaveId || f.art === 'som-i-dag') continue; // redaktørfakta indgår ikke i noter (§5.2)
-    if (f.markeret) continue; // #541 rest: en markeret posts dæmpede note giver hverken ✓, »skriver« eller »Kun i …«
+    // #541 rest: en markeret posts dæmpede note giver hverken ✓, »skriver« eller »Kun i …« — undtagen en omtales navnenote
+    if (f.markeret && !f.iSammenligning) continue;
     const p = ud.get(f.faktatype) ?? [];
     if (f.art === 'egen') p.push({ vaerdi: f.vaerdi, sikker: true });
     else for (const v of f.usikre) p.push({ vaerdi: v, sikker: false });
