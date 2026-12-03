@@ -3,7 +3,7 @@
 ## 2026-12-03 — Seks døtre fra DAA 1939 har fået deres forældre (#536)
 
 Seks kvinder, som bogen nævner som døtre, stod uden forældre, fordi importen kun havde oprettet dem som hustruer. Nu
-står de i forældrenes familie med bogen som kilde (side og ordlyd), og de vises i forældrenes børneflok (§82):
+står de i forældrenes familie med bogen som kilde (side og ordlyd), og de vises i forældrenes børneflok (§83):
 Anna (Henrik Jensen og Ingeborg), Kirsten og Margrethe (Knud Joachimsen og Margrethe Urne), Mette (Jakob Knudsen og
 Elsebe Ulfeldt), Magdalene (Anders Jakobsen og Sidsel) og Hedevig Maria (Bertram og Anna Margarethe von der Lieth).
 Magdalenes mand hedder nu »Henrik Holck« som i bogen (OCR havde læst »Hoick«).
@@ -12,6 +12,14 @@ Magdalenes mand hedder nu »Henrik Holck« som i bogen (OCR havde læst »Hoick�
   Anna Catharine Reventlow (bogen skriver netop det), Henrik Jensen og Ingeborg (stamfar) og Hartvig ⚭ Abel (korrekt).
 - **Tilbage (#609):** i den fynske linje står seks børn i en familie med kun faderen, så moderen vises ikke. De seks
   døtre står desuden sidst i børnelisten i stedet for på bogens plads.
+
+## 2026-12-03 — »Hans Pog wisch« hedder nu »Hans Pogwisch«, og fire tekster kan findes ved søgning (#600, del 2)
+
+Orddelinger fra PDF'en står i nogle tekster som en usynlig blød bindestreg og et mellemrum. Visningen samler allerede
+ordene (del 1), men data havde stadig tegnene, så en søgning på fx »Christianssæde« fandt ikke teksten, og navnet på
+person 1819 stod som »Hans Pog wisch«. Navnet og fire tekster (247, 571 og to kladder) er nu rettet i prod med
+redaktionens almindelige skriveveje (§82). De 14 tekster med hændelser og slægtsintroen kan ikke rettes ad den vej
+endnu og venter i #600.
 
 ## 2026-12-03 — Claus (935) får sin egen tekst fra DAA 1939 (#587, runde 2)
 

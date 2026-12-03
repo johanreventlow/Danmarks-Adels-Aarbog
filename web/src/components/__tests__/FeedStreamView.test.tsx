@@ -172,6 +172,62 @@ describe('FeedStreamView — færdigpakket forside-data', () => {
     }
   });
 
+  // #607 pkt 1b: første besøg efter en deploy — filen kommer efter fristen, mens den direkte hentning stadig kører.
+  it('sen fil under den direkte hentning: filens data bruges, og de direkte svar ignoreres bagefter', async () => {
+    let naarSent: ((fd: unknown) => void) | undefined;
+    forsideMocks.hentForsideData.mockImplementation(async (o: { naarSent?: (fd: unknown) => void }) => { naarSent = o.naarSent; return null; });
+    const bios = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
+    const haendelser = deferred<Record<string, unknown>>();
+    feedAuxMocks.hentFeedBios.mockReturnValue(bios.promise);
+    loaderMocks.loadHaendelserBy.mockReturnValue(haendelser.promise);
+    const fraFil = { personerMedMereEndNavn: new Set(['fil']) };
+    forsideMocks.udpakForsideData.mockReturnValue({
+      bios: { bioBy: { '1': 'Fra filen.' }, komplet: true }, livsdatoBy: {}, haendelserBy: {}, storieBy: {},
+      naevntGrundlag: fraFil, personerMedBillede: new Set(['2']),
+    });
+    render(<FeedStreamView {...feedProps(null)} />);
+    await waitFor(() => expect(feedAuxMocks.hentFeedBios).toHaveBeenCalledTimes(1));
+    expect(naarSent).toBeTypeOf('function');
+    expect(streamMocks.createFeedStream).not.toHaveBeenCalled();
+
+    await act(async () => { naarSent!({ version: 2 }); });
+    await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
+    const inputs = streamMocks.createFeedStream.mock.calls.at(-1)![2] as FeedInputs;
+    expect(inputs.naevntGrundlag).toBe(fraFil);
+
+    // De direkte svar kommer bagefter: de må ikke overskrive filens data.
+    const kaldFoer = streamMocks.createFeedStream.mock.calls.length;
+    await act(async () => { haendelser.resolve({}); bios.resolve({ bioBy: {}, komplet: false }); });
+    const efter = streamMocks.createFeedStream.mock.calls.slice(kaldFoer);
+    for (const k of efter) expect((k[2] as FeedInputs).naevntGrundlag).toBe(fraFil);
+  });
+
+  it('sen fil efter at den direkte hentning er færdig: ignoreres', async () => {
+    let naarSent: ((fd: unknown) => void) | undefined;
+    forsideMocks.hentForsideData.mockImplementation(async (o: { naarSent?: (fd: unknown) => void }) => { naarSent = o.naarSent; return null; });
+    render(<FeedStreamView {...feedProps(null)} />);
+    await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { naarSent!({ version: 2 }); });
+    expect(forsideMocks.udpakForsideData).not.toHaveBeenCalled();
+  });
+
+  it('sen fil, der ikke kan pakkes ud: den direkte hentning fortsætter', async () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let naarSent: ((fd: unknown) => void) | undefined;
+    forsideMocks.hentForsideData.mockImplementation(async (o: { naarSent?: (fd: unknown) => void }) => { naarSent = o.naarSent; return null; });
+    const haendelser = deferred<Record<string, unknown>>();
+    loaderMocks.loadHaendelserBy.mockReturnValue(haendelser.promise);
+    forsideMocks.udpakForsideData.mockImplementation(() => { throw new Error('ugyldig'); });
+    render(<FeedStreamView {...feedProps(null)} />);
+    await waitFor(() => expect(loaderMocks.loadHaendelserBy).toHaveBeenCalledTimes(1));
+    await act(async () => { naarSent!({ version: 2 }); });
+    expect(streamMocks.createFeedStream).not.toHaveBeenCalled();
+    await act(async () => { haendelser.resolve({}); });
+    await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
+    spy.mockRestore();
+  });
+
   it('uden fil (null): direkte hentning som i dag', async () => {
     render(<FeedStreamView {...feedProps(null)} />);
     await waitFor(() => expect(streamMocks.createFeedStream).toHaveBeenCalled());
