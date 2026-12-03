@@ -332,14 +332,19 @@ mobil: følger med her (`load.ts` + den delte kerne).
 
 ### G. Prod og fortryd (D)
 
-**Rækkefølge** (memory »merge før prod-DDL lægger siden ned«):
+**Rækkefølge** (memory »merge før prod-DDL lægger siden ned«). **Udførelsesrækkefølgen er 1 → 3 → 2: DDL i prod →
+data i prod → merge af PR'en** (slutreview M4, PE-valg 3/12). Datablokken kræver kun DDL'en; merges web/mobil først, ser
+læserne en mellemtilstand med hule godspunkter (»placeret ved <sogn>«) og en kildelinje »Koordinater: Wikidata« uden
+data. Merge FØR DDL lægger godslisten ned (klienterne henter `estate.godssted_id`) og er stadig forbudt. Punkternes
+numre er beholdt, fordi andre dokumenter henviser til G.3 (datablok), G.4 (fortryd) og G.5.
 
 1. **DDL-blok** (navngiven §, generalprøve på stand-in fra prods commit, opgraderingstest): kolonner, CHECK'er,
    domænetriggere, vokabular, `private`-funktionerne, verify-enhed. `get_advisors` efter. **DDL'en skal i prod før
    nogen 7b-import finaliseres** (H7): 7b's efterbillede er en sha over hele rækken, så nye kolonner efter
    finaliseringen ville ugyldiggøre dens fortrydelse. Linje om rækkefølgen i begge specs og i decisions.
-2. **Merge web/mobil** — først nu, fordi klienterne læser de nye kolonner.
-3. **Datablok** efter PE's godkendte stikprøve og ark:
+2. **Merge web/mobil** — efter DDL'en (klienterne læser de nye kolonner) og efter datablokken (punkt 3), så læserne ikke
+   ser en mellemtilstand. PR'en bærer `[MERGE IKKE – prod-DDL først]` i titel og beskrivelse og en »mobil:«-linje.
+3. **Datablok** (efter DDL'en, før merge) efter PE's godkendte stikprøve og ark:
    - En runner læser den private fil ind i en midlertidig tabel og tjekker sha256. Databasen læser ikke hjemmemappen.
    - **Ét ændringssæt pr. klynge** (H1): et godssted med alle godser, der får det som `godssted_id`, er én klynge (stedets
      INSERT eller UPDATE + godsernes UPDATE). Hvert øvrigt sted er én klynge. Ingen række står i to klynger.
@@ -404,8 +409,8 @@ mobil: følger med her (`load.ts` + den delte kerne).
 ## Leverancer
 
 1. **PR 1 (DB + matcher + ark):** DDL-blok, kerne, triggere, verify, tests (inkl. fiksturrettelsen); matcher med regler
-   og tests; HTML-ark. Merges efter DDL i prod.
-2. **PR 2 (web + mobil):** F. Merges efter DDL (kan være samme PR som 1).
+   og tests; HTML-ark. Merges efter DDL og datablok i prod (G).
+2. **PR 2 (web + mobil):** F. Merges efter DDL og datablok (kan være samme PR som 1).
 3. **Datakørsel** efter PE's stikprøve og ark: G.3–G.4.
 
 ## Til byggeren

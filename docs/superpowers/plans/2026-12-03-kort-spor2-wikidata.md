@@ -428,9 +428,10 @@ hover-tekst (web). Mobil har ingen hover; det hule punkt bærer usikkerheden (D,
    1. forudsætnings-SQL read-only (Task 4) → 0;
    2. generalprøve af blokken;
    3. DDL med PE's ja → `NOTIFY pgrst, 'reload schema'`, `get_advisors`;
-   4. merge PR;
-   5. `udtraek.R` → matcher → stikprøve/ark til PE;
-   6. `flet` → stop? → `runbook.generer` til `~/.private` → prøve på stand-in → backup → kørsel med PE's ja;
+   4. `udtraek.R` → matcher → stikprøve/ark til PE;
+   5. `flet` → stop? → `runbook.generer` til `~/.private` → prøve på stand-in → backup → kørsel med PE's ja;
+   6. merge PR — SIDST (DDL → data → merge, slutreview M4; datablokken kræver kun DDL'en, og læserne ser ellers hule
+      godspunkter og en kildelinje uden data). Merge FØR DDL lægger godslisten ned;
    7. `database-current-state.md` §, `changelog.md`.
 2. **7b:** ingen 7b-finalisering før trin 3 (memory 7b-status er opdateret 3/12).
 3. **PE skal se:** spec F's »klikboks« er implementeret som hult punkt + hover-tekst i web (ingen klikboks i appen i dag).

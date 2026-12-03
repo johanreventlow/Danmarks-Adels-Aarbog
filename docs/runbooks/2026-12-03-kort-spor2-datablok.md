@@ -4,7 +4,11 @@ Spec: `docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md` (B, C, G
 `tools/kort-wikidata/runbook.py`; fortryd: `docs/runbooks/2026-12-03-kort-spor2-fortryd.sql`; test:
 `tests/sql/test-kort-spor2-datablok.sh`.
 
-**Forudsætninger:** DDL-blokken `kort-spor2-koordinater` er i prod (spec G.1), og web/mobil er merget (G.2). Den
+**Forudsætninger:** DDL-blokken `kort-spor2-koordinater` er i prod (spec G.1). Web/mobil merges EFTER datablokken
+(rækkefølgen er DDL → data → merge, spec G; slutreview M4): datablokken kræver kun DDL'en, og ellers ser læserne en
+mellemtilstand med hule godspunkter og en kildelinje uden data. Merge FØR DDL lægger godslisten ned. Før DDL'en køres
+`docs/runbooks/2026-12-03-kort-spor2-forudsaetning.sql` read-only; slutlinjen skal være
+`KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0 7b_finaliseret=0` (et tal > 0 stopper). Den
 godkendte fil fra `flet.py` ligger i en privat mappe `P` (fx `~/.private/kort-spor2-wikidata/run1`):
 `match-godkendt.jsonl` + `.sha256` + `.godkendt.json`, og `alle_steder.json` fra `udtraek.R`.
 
@@ -30,7 +34,9 @@ Filen kan ikke bære sin egen sha. Derfor tjekkes `<fil>.sha256` uden for databa
 Projektejeren har måske kun Supabase-MCP'en (ingen shell). Derfor har både datablokken og fortrydelsen ingen
 psql-metakommandoer og ingen egen BEGIN/COMMIT. Kalderen omslutter dem med én transaktion:
 - `psql -1`;
-- MCP `apply_migration` (som kører indholdet i én transaktion; `execute_sql` er read-only og kan ikke bruges);
+- MCP `apply_migration` (som kører indholdet i én transaktion). `execute_sql` på serveren `supabase` er read-only og kan
+  ikke bruges til filerne; `supabase-write.execute_sql` kører multi-statement som én implicit transaktion, så vagten
+  består, men `apply_migration` er vejen her;
 - til prøver: `-c BEGIN -f <fil> -c ROLLBACK`.
 
 Køres en fil alligevel uden en omsluttende transaktion, stopper dens første vagt med `KORT_SPOR2_IKKE_EN_TRANSAKTION`,
@@ -72,14 +78,21 @@ Gennem MCP vises SELECT-udskrift og NOTICE'er muligvis ikke. Kør i så fald kon
       - kørsel: `psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-03-kort-spor2-fortryd.sql`;
       - forvent `KORT_SPOR2_FORTRYD fortrudt=<n> sprunget=0 fuld`, og at `place`/`estate` er som før datablokken
         (sammenlign md5 over rækkerne). Verify-enheden skal igen være grøn.
-   4. **Tidsmåling (I4):** mål vægtid for datablokken og for fortrydelsen (`\timing` eller `time psql …`). Mål også den
+   4. **Tidsmåling (I4, OBLIGATORISK før prod):** mål vægtid for datablokken og for fortrydelsen (`\timing` eller `time psql …`). Mål også den
       længste enkeltsætning:
       - datablokken: én sætning pr. klynge, loft 110 s pr. sætning;
       - fortrydelsen: ÉT DO-statement for alle sæt, loft 15 min.
 
       Ligger fortrydelsen over ~10 min, så del den op, før den bruges i prod. Fx tilføj en `cs.id`-grænse i filen og
       kør den i bidder, nyeste først.
+
+      Fortrydelsen bruger `lower(x_type) = 'place'` over ca. 12 tabeller pr. indsat sted (ingen indeks, seq scans), så
+      tiden vokser med antallet af nye godssteder; den er ikke målt før generalprøven (slutreview M6). Skal
+      fortrydelsen gå gennem MCP, skal den målte tid ligge godt under MCP's HTTP-timeout; ellers må kun psql bruges.
    5. Notér tal og tider i `docs/database-current-state.md`'s nye §, og læg udskrifterne i `~/.private/`.
+
+   MCP-operatøren (uden shell) har ingen prøvevej: generalprøven (trin 4) sker altid på en stand-in med shell, og
+   prod-kørslen gennem MCP gentager kun det, der er prøvet dér.
 
 5. **Prod** — kun på projektejerens ja, i et vindue uden andre redaktører:
    1. sha-tjek (trin 2) og backup (trin 3);
@@ -111,6 +124,18 @@ Gennem MCP vises SELECT-udskrift og NOTICE'er muligvis ikke. Kør i så fald kon
       - `…_FEJL`: anden afvisning, med SQLSTATE.
 
       Afklar dem, og kør igen; filen er idempotent;
+
+      **Kontrol efter fortrydelsen, read-only (kør den altid):** MCP viser ikke NOTICE, så en »delvis« fortrydelse kan
+      ellers gå tabt. Sæt, der stadig står uden reversal (samme WHERE som `…-fortryd.sql` bruger til at finde dem),
+      listes med:
+      ```sql
+      SELECT cs.id, cs.summary FROM public.change_set cs
+       WHERE cs.operation = 'kort_spor2' AND cs.summary LIKE 'kort-spor2: %'
+         AND cs.reverterer_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM public.change_set r WHERE r.reverterer_id = cs.id)
+       ORDER BY cs.id DESC;
+      ```
+      Tom liste = fuld fortrydelse. Hver række er et sæt, der står, og skal afklares (se koderne ovenfor);
    4. `KORT_SPOR2_FORTRYD_AKTIV_REDAKTOER` betyder, at en anden session har et åbent ændringssæt. Det kan også være
       autovacuum på `change_set`; er ingen redaktør aktiv, så kør igen;
    5. DDL'en bliver stående (spec G.5).
