@@ -75,6 +75,19 @@ describe('SoegView', () => {
     expect(screen.getByRole('link', { name: 'Reventlow' }).getAttribute('href')).toBe('/soeg?q=Reventlow');
   });
 
+  it('ingen træffere: læsere uden adgang til levende får at vide, at nulevende er skjult; redaktøren ikke (#444)', () => {
+    const { unmount } = vis({ q: 'Revenlow' });
+    expect(screen.getByText('Nulevende personer vises ikke offentligt.')).toBeTruthy();
+    unmount();
+    vis({ q: 'Revenlow' }, { visLevende: true });
+    expect(screen.queryByText('Nulevende personer vises ikke offentligt.')).toBeNull();
+  });
+
+  it('ingen træffere med årstal: årstallet står ikke i »hedder« (#444)', () => {
+    vis({ q: 'Reventlow 1500' });
+    expect(screen.getByRole('heading', { name: 'Ingen hedder »Reventlow« og er født eller død 1500' })).toBeTruthy();
+  });
+
   it('med træffere: andre stavemåder med antal (Reventlow ↔ Reventlou)', () => {
     vis({ q: 'Reventlow' });
     expect(screen.getByText(/Andre stavemåder/)).toBeTruthy();

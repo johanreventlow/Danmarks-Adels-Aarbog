@@ -157,7 +157,7 @@ function Resultat({ lines, found, aNavn, bNavn, delSti, slug, smal }: {
           {line.label}
         </h2>
         <p style={{ margin: 0, fontSize: 15, lineHeight: '23px', color: T.inkMutedOnInverse }}>
-          {samme ? 'Den samme person er valgt to gange.' : `${aNavn} og ${bNavn}. ${faellesAneTekst(line)}. ${slaegtledTekst(line)}.`}
+          {samme ? 'Den samme person er valgt to gange.' : `${aNavn} og ${bNavn}. ${faellesAneTekst(line)}. ${slaegtledTekst(line, aNavn, bNavn)}.`}
         </p>
         {line.usikker && (
           <p style={{ margin: 0, fontSize: 14, lineHeight: '21px', color: T.goldOnInverse }}>

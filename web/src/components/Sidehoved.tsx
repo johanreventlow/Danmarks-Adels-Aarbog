@@ -69,7 +69,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
   const soegeform = (
     <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(soegPath(q.trim())); setQ(''); setMobilAaben(false); }} style={{ display: 'flex' }}>
       <label htmlFor="sidehoved-soeg" style={{ position: 'absolute', left: -9999 }}>Søg i Aarbogen</label>
-      <input id="sidehoved-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg person i Aarbogen"
+      <input id="sidehoved-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg navn eller årstal"
         style={{ width: smal ? '100%' : 240, maxWidth: '100%', fontFamily: T.sans, fontSize: 14, lineHeight: '20px', padding: smal ? '12px 14px' : '10px 14px', borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: T.surfaceGround, color: T.ink }} />
     </form>
   );
