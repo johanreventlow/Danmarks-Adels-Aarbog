@@ -392,11 +392,86 @@ BEGIN
   END CASE;
 END $$;
 
--- En ikke-reference-kolonnes id-fri værdi: manifest-normaliseringen og id'er i tekst. Bruges både i den id-fri række
--- (indholdshash.sql) og for nøglereglernes egne komponenter (stabil_noegle), så nøgle og linje ser samme værdi.
+-- En reimport-batchs manifest_sha256 som værdi (PR 1's fix-bølge, B1/B2): batchmanifestet dækker databasens uuid'er og
+-- import.id (build_import_manifest.py), så sha'en er id-afledt og erstattes af '<manifest_sha256>'. Afgøres på værdien
+-- (som manifest_normaliseret), ikke på navnet: en værdi, der ikke er en batchs manifest_sha256, er et fund
+-- (INDHOLDSHASH_MANIFEST_UKENDT), så en anden sha under samme navn ikke stilles tavst usynlig.
+CREATE OR REPLACE FUNCTION import_kontrol.manifest_vaerdi(p_sted text, p_v jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog AS $$
+BEGIN
+  IF jsonb_typeof(p_v)='string' AND EXISTS (SELECT 1 FROM private.reimport_batch b WHERE b.manifest_sha256=p_v#>>'{}') THEN
+    RETURN to_jsonb('<manifest_sha256>'::text);
+  END IF;
+  RAISE EXCEPTION 'INDHOLDSHASH_MANIFEST_UKENDT' USING DETAIL=format('%s=%s er ikke en reimport-batchs manifest_sha256',
+    p_sted,coalesce(p_v::text,'NULL'));
+END $$;
+
+-- Id-fri projektion af jsonb-kolonner med id'er (PR 1's fix-bølge, B1, Ruling 9a). En kolonne her hashes som et objekt
+-- med en lukket nøgleliste: hver nøgle har en regel (behold: værdien hashes, uuid'er i en streng → '<uuid>'; fjern:
+-- nøglen udelades; manifest: import_kontrol.manifest_vaerdi), og en nøgle uden regel er et fund
+-- (INDHOLDSHASH_JSON_NOEGLE_UKENDT), ligesom en værdi, der ikke er et objekt. Kolonner med id'er, hvis id-frie indhold
+-- står i andre kolonner, er i stedet undtaget helt (indholdshash.sql: ih_undtagelse).
+DROP FUNCTION IF EXISTS import_kontrol.json_kolonne_regler();
+CREATE FUNCTION import_kontrol.json_kolonne_regler()
+RETURNS TABLE(tabel text, kolonne text, noegle text, regel text, begrundelse text)
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT * FROM (VALUES
+    -- private.clause_disposition.evidence: skrevet af clause_write_set (clause_evidence, clause_revision,
+    -- source_text_revision: batch_id, element_id, manifest_sha256, clause_rules_version), write_clause_revision og
+    -- write_source_text_revision (… replaced_by_clause_set_seq) og write_interpretation_proposal (batch_id,
+    -- extraction_run_id, manifest_sha256, element_id); schema.sql ~4825, ~4892, ~5169, ~5584.
+    ('private.clause_disposition', 'evidence', 'batch_id', 'fjern', 'uuid på reimport-batchen (pr. base)'),
+    ('private.clause_disposition', 'evidence', 'extraction_run_id', 'fjern',
+     'uuid på fortolkningskørslen; kørslen hashes i sin egen linje (extraction_run, run_key)'),
+    ('private.clause_disposition', 'evidence', 'manifest_sha256', 'manifest',
+     'batchens manifest_sha256 (v_batch.manifest_sha256 / p_ctx->>''manifest_sha256''): id-afledt, normaliseres'),
+    ('private.clause_disposition', 'evidence', 'element_id', 'behold',
+     'runnerens elementnøgle (clause-evidence:<record_key>, interpretation-proposal:<record_key> …): id-fri (M4)'),
+    ('private.clause_disposition', 'evidence', 'clause_rules_version', 'behold', 'segmenteringens regelversion (payload)'),
+    ('private.clause_disposition', 'evidence', 'replaced_by_clause_set_seq', 'behold', 'det afløsende klausulsæts nummer')
+  ) v(tabel, kolonne, noegle, regel, begrundelse)
+$$;
+
+CREATE OR REPLACE FUNCTION import_kontrol.json_kolonne_idfri(p_tabel text, p_kolonne text, p_v jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
+DECLARE v_ukendt text; v_ud jsonb:='{}'::jsonb; v_e record; v_regel text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM import_kontrol.json_kolonne_regler() r WHERE r.tabel=p_tabel AND r.kolonne=p_kolonne)
+     OR p_v IS NULL OR jsonb_typeof(p_v)='null' THEN
+    RETURN p_v;
+  END IF;
+  IF jsonb_typeof(p_v)<>'object' THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_JSON_NOEGLE_UKENDT' USING DETAIL=format('%s.%s er ikke et objekt',p_tabel,p_kolonne);
+  END IF;
+  SELECT string_agg(e.key,', ' ORDER BY e.key COLLATE "C") INTO v_ukendt FROM jsonb_each(p_v) e
+   WHERE NOT EXISTS (SELECT 1 FROM import_kontrol.json_kolonne_regler() r
+                      WHERE r.tabel=p_tabel AND r.kolonne=p_kolonne AND r.noegle=e.key);
+  IF v_ukendt IS NOT NULL THEN
+    RAISE EXCEPTION 'INDHOLDSHASH_JSON_NOEGLE_UKENDT' USING DETAIL=format('%s.%s: nøglen %s har ingen regel i '
+      'import_kontrol.json_kolonne_regler()',p_tabel,p_kolonne,v_ukendt);
+  END IF;
+  FOR v_e IN SELECT e.key, e.value FROM jsonb_each(p_v) e ORDER BY e.key COLLATE "C" LOOP
+    SELECT r.regel INTO v_regel FROM import_kontrol.json_kolonne_regler() r
+     WHERE r.tabel=p_tabel AND r.kolonne=p_kolonne AND r.noegle=v_e.key;
+    IF v_regel='behold' THEN
+      v_ud:=v_ud||jsonb_build_object(v_e.key,CASE WHEN jsonb_typeof(v_e.value)='string'
+        THEN to_jsonb(regexp_replace(v_e.value#>>'{}',
+               '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}','<uuid>','g'))
+        ELSE v_e.value END);
+    ELSIF v_regel='manifest' THEN
+      v_ud:=v_ud||jsonb_build_object(v_e.key,import_kontrol.manifest_vaerdi(p_tabel||'.'||p_kolonne||'.'||v_e.key,v_e.value));
+    END IF;
+  END LOOP;
+  RETURN v_ud;
+END $$;
+
+-- En ikke-reference-kolonnes id-fri værdi: manifest-normaliseringen, id'er i tekst og (fix-bølgen, B1) de lukkede
+-- jsonb-projektioner. Bruges både i den id-fri række (indholdshash.sql) og for nøglereglernes egne komponenter
+-- (stabil_noegle), så nøgle og linje ser samme værdi.
 CREATE OR REPLACE FUNCTION import_kontrol.vaerdi_idfri(p_tabel text, p_kolonne text, p_v jsonb) RETURNS jsonb
 LANGUAGE sql VOLATILE SET search_path = pg_catalog AS $$
-  SELECT import_kontrol.json_tekst_idfri(import_kontrol.manifest_normaliseret(p_tabel,p_kolonne,p_v))
+  SELECT import_kontrol.json_tekst_idfri(import_kontrol.json_kolonne_idfri(p_tabel,p_kolonne,
+           import_kontrol.manifest_normaliseret(p_tabel,p_kolonne,p_v)))
 $$;
 
 -- Payload-nøgler med en eksplicit regel i audit-payload-projektionen (L1a Task 3; fix-runde 1, review I2):

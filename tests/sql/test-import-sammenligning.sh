@@ -16,7 +16,8 @@
 # kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2) samt de
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
-# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2 (af _ha), _hst2 (af _hb) og _er (af _a).
+# klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3 (af _ha), _hst2,
+# _hdp2 (af _hb) og _er (af _a).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -126,6 +127,9 @@
 #   struktur_samme_total             (PR 1's fix-bølge, A1) en struktur som planens Task 5 (-v trin=struktur_a) i _hst1 (af
 #                                    _ha) og _hst2 (af _hb) med en eksisterende rod ved siden af: grønne, samme TOTAL;
 #                                    _hst3 (struktur_b: underlinje under en anden forælder): TOTAL afviger, én lineage-linje.
+#   disposition_evidens_idfri        (fix-bølgen, B1) en klausul med maskinel disposition (evidence med batch_id,
+#                                    manifest_sha256 m.fl.; -v trin=disp_a) i _hdp1 (af _ha) og _hdp2 (af _hb): samme TOTAL
+#                                    (før: afveg); _hdp3 (disp_b: anden clause_rules_version): kun dispositionslinjen afviger.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -171,10 +175,10 @@ HN="${p}_hn"; HD="${p}_hd"; HV1="${p}_hv1"; HV2="${p}_hv2"; HV3="${p}_hv3"; HK1=
 HSA="${p}_hsa"; HSB="${p}_hsb"; HSC="${p}_hsc"; HY="${p}_hy"
 HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HPA="${p}_hpa"; HPB="${p}_hpb"
 EC="${p}_ec"; UB="${p}_ub"
-HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"
+HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -977,6 +981,24 @@ LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/hst1.linjer" | cut -d'|' -f1 | LC_ALL=C
   || { cat "$tmp/hst1.nye" >&2; diff "$tmp/hst1.linjer" "$tmp/hst3.linjer" >&2 || true
        fail "struktur_samme_total: TOTAL $tot_st1 ($HST1) / $tot_st2 ($HST2) / $tot_st3 ($HST3)"; }
 echo "OK struktur_samme_total (TOTAL $tot_st1 ens med andre id'er og to rødder i tabellen; underlinje under anden forælder: $tot_st3, én linje afviger)"
+
+# disposition_evidens_idfri (B1, Ruling 9a): en klausul og dens maskinelle disposition med evidence som clause_write_set
+# (batch_id, element_id, manifest_sha256, clause_rules_version; -v trin=disp_a) i en klon af _ha og en af _hb. Før: TOTAL
+# afveg (batch_id er batchens uuid). Nu: samme TOTAL; med en anden clause_rules_version (disp_b) afviger kun
+# dispositionslinjen (det id-frie indhold er stadig synligt).
+createdb -T "$HA" "$HDP1"; createdb -T "$HB" "$HDP2"; createdb -T "$HA" "$HDP3"
+koer "$HDP1" "$D/test-noegler.sql" -v trin=disp_a
+koer "$HDP2" "$D/test-noegler.sql" -v trin=disp_a
+koer "$HDP3" "$D/test-noegler.sql" -v trin=disp_b
+[ "$(a "$HDP1" "SELECT evidence->>'batch_id' FROM private.clause_disposition")" != "$(a "$HDP2" "SELECT evidence->>'batch_id' FROM private.clause_disposition")" ] \
+  || fail "disposition_evidens_idfri: dispositionerne har samme batch_id i $HDP1 og $HDP2"
+tot_dp1=$(idhash "$HDP1" "$tmp/hdp1.log"); tot_dp2=$(idhash "$HDP2" "$tmp/hdp2.log"); tot_dp3=$(idhash "$HDP3" "$tmp/hdp3.log")
+idlinjer "$tmp/hdp1.log" > "$tmp/hdp1.linjer"; idlinjer "$tmp/hdp3.log" > "$tmp/hdp3.linjer"
+[ "$(grep -c '^private\.clause_disposition|' "$tmp/hdp1.linjer")" = 1 ] && [ "$tot_dp1" = "$tot_dp2" ] && [ "$tot_dp1" != "$tot_dp3" ] \
+  && [ "$(afvigende "$tmp/hdp1.linjer" "$tmp/hdp3.linjer")" = 'private.clause_disposition ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hdp1.linjer" "$tmp/hdp3.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hdp1.linjer" "$tmp/hdp3.linjer" >&2 || true; fail "disposition_evidens_idfri: TOTAL $tot_dp1 ($HDP1) / $tot_dp2 ($HDP2) / $tot_dp3 ($HDP3)"; }
+echo "OK disposition_evidens_idfri (TOTAL $tot_dp1 ens med forskellige batch-id'er; anden clause_rules_version: $tot_dp3, kun dispositionslinjen afviger)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

@@ -54,11 +54,15 @@
 --   slet_a /       slettet_raekke_fejler (A2): to eksisterende steder (ikke listet); a sletter sted A, b sted B, og
 --   slet_b         sletningen føres på listen som en opdigtet DELETE-række (klasse slettes) i den seneste batch. Stedernes
 --                  id'er gemmes i indstilling (slet_a, slet_b).
+--   disp_a /       disposition_evidens_idfri (B1): én klausulobservation under person p1's overskriftsobservation og
+--   disp_b         dens maskinelle disposition (private.clause_disposition, version 1) med evidence som clause_write_set
+--                  skriver den: batch_id (importens seneste batch), element_id, manifest_sha256 (batchens) og
+--                  clause_rules_version (a: testregler-v1, b: testregler-v2); begge listet.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?trin}
 \else
-  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b'
+  \echo 'TEST_NOEGLER_VARIABEL_MANGLER: angiv -v trin=bytte|observationer|tvilling|levende_p1|levende_p2|bytte_obs|forslag_a|forslag_b|forslag_c|to_forslag|to_manifest|link_p2|steder_a|steder_b|aktoernavn|payload_sha|forslag_obs_p1|forslag_obs_p2|parter_a|parter_b|struktur_a|struktur_b|slet_a|slet_b|disp_a|disp_b'
   SELECT 1/0 AS trin_mangler;
 \endif
 SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tvilling' AS t_tvilling,
@@ -67,10 +71,10 @@ SELECT :'trin'='bytte' AS t_bytte, :'trin'='observationer' AS t_obs, :'trin'='tv
        :'trin'='to_manifest' AS t_to_manifest, :'trin'='link_p2' AS t_link_p2,
        :'trin' IN ('steder_a','steder_b') AS t_steder, :'trin'='aktoernavn' AS t_aktoernavn,
        :'trin'='payload_sha' AS t_payload_sha, :'trin' IN ('forslag_obs_p1','forslag_obs_p2') AS t_forslag_obs,
-       :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur, :'trin' IN ('slet_a','slet_b') AS t_slet,
+       :'trin' IN ('parter_a','parter_b') AS t_parter, :'trin' IN ('struktur_a','struktur_b') AS t_struktur, :'trin' IN ('slet_a','slet_b') AS t_slet, :'trin' IN ('disp_a','disp_b') AS t_disp,
        :'trin' IN ('bytte','observationer','tvilling','levende_p1','levende_p2','bytte_obs','forslag_a','forslag_b',
                    'forslag_c','to_forslag','to_manifest','link_p2','steder_a','steder_b','aktoernavn','payload_sha',
-                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b') AS t_kendt \gset
+                   'forslag_obs_p1','forslag_obs_p2','parter_a','parter_b','struktur_a','struktur_b','slet_a','slet_b','disp_a','disp_b') AS t_kendt \gset
 \if :t_kendt
 \else
   \echo 'TEST_NOEGLER_TRIN_UKENDT:' :trin
@@ -387,6 +391,31 @@ BEGIN
   SELECT v_imp,v_batch,'opdigtet',(SELECT max(seq)+1 FROM private.creation_import_write WHERE batch_id=v_batch),'place',
          jsonb_build_object('id',v_x),'DELETE','slettes',false;
   INSERT INTO import_kontrol_test.indstilling(navn,vaerdi) VALUES ('slet_a',v_a::text),('slet_b',v_b::text);
+END $t$;
+\endif
+\if :t_disp
+DO $t$
+DECLARE v_imp uuid; v_batch uuid; v_manifest text; v_p private.source_observation%ROWTYPE; v_klasse text; v_o uuid; v_d uuid;
+BEGIN
+  SELECT id INTO v_imp FROM private.creation_import WHERE import_key='testslaegt-s-import';
+  SELECT batch_id INTO v_batch FROM private.creation_import_write WHERE import_id=v_imp ORDER BY id DESC LIMIT 1;
+  SELECT manifest_sha256 INTO v_manifest FROM private.reimport_batch WHERE id=v_batch;
+  SELECT o.* INTO v_p FROM private.source_observation o JOIN private.source_record_occurrence r ON r.id=o.occurrence_id
+   WHERE r.occurrence_key='person-create:testslaegt-s-p1' AND o.parent_observation_id IS NULL;
+  IF v_p.id IS NULL OR v_manifest IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: disp — helpost eller batch mangler'; END IF;
+  SELECT min(code) INTO v_klasse FROM private.vocab WHERE scheme='clause_classification';
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,
+    quality_status,extraction_method,extraction_run_id,parent_observation_id,post_char_from,post_char_to,clause_ordinal,
+    clause_classification,clause_flags,clause_set_seq)
+  VALUES (v_p.occurrence_id,'clause',v_p.page_from,v_p.page_to,v_p.char_from,v_p.char_to,v_p.verbatim_text,'clear','fixture',
+          v_p.extraction_run_id,v_p.id,0,v_p.char_to-v_p.char_from,1,v_klasse,'[]'::jsonb,NULL) RETURNING id INTO v_o;
+  INSERT INTO private.clause_disposition(observation_id,version,disposition,decided_by_kind,evidence)
+  VALUES (v_o,1,'afventer_fortolkning','machine',jsonb_build_object('batch_id',v_batch,'element_id',
+          'clause-evidence:testslaegt-s-p1','manifest_sha256',v_manifest,'clause_rules_version',
+          CASE current_setting('test_noegler.trin') WHEN 'disp_b' THEN 'testregler-v2' ELSE 'testregler-v1' END))
+  RETURNING id INTO v_d;
+  PERFORM pg_temp.tn_liste('private.source_observation',jsonb_build_object('id',v_o));
+  PERFORM pg_temp.tn_liste('private.clause_disposition',jsonb_build_object('id',v_d));
 END $t$;
 \endif
 COMMIT;
