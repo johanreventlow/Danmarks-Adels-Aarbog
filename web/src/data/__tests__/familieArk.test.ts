@@ -47,6 +47,22 @@ describe('byggFamilieArk', () => {
     ]);
     expect(vielsesDato(f1)).toBe('1802');
   });
+  it('tilbagetrukket konklusion: ingen påstand er valgt, begivenheden er markeret, og der er intet vielsesår (#587)', () => {
+    const r = raa();
+    r.conclusions = [{ target_id: 101, valgt_assertion_id: 501, status: 'tilbagetrukket' }];
+    const f = byggFamilieArk(r).find((a) => a.familyId === '1')!;
+    expect(f.begivenheder[0]).toMatchObject({ faktatype: 'vielse', tilbagetrukket: true });
+    expect(f.begivenheder[0].paastande.map((p) => p.valgt)).toEqual([false, false]);
+    expect(f.begivenheder[1]).toMatchObject({ faktatype: 'skilsmisse', tilbagetrukket: false });
+    expect(vielsesDato(f)).toBeNull();
+  });
+  it('omstridt konklusion gælder stadig, som på læsersiden', () => {
+    const r = raa();
+    r.conclusions = [{ target_id: 101, valgt_assertion_id: 501, status: 'omstridt' }];
+    const f = byggFamilieArk(r).find((a) => a.familyId === '1')!;
+    expect(f.begivenheder[0].tilbagetrukket).toBe(false);
+    expect(vielsesDato(f)).toBe('1802');
+  });
   it('udgaver samles fra parter og børn', () => {
     expect(f1.sourceIds).toEqual([1, 3]);
     expect(ark.find((a) => a.familyId === '3')!.sourceIds).toEqual([]);

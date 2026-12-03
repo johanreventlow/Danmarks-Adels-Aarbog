@@ -11,7 +11,10 @@ import { orThrow } from './orThrow';
 // kildepåstand; kun redaktørens egne (falsk) kan slettes (red_slet_oplysning afviser de andre).
 export type FamiliePaastand = { assertionId: string; dateRaw: string | null; dateMin: string | null; dateMax: string | null;
   valgt: boolean; sourceIds: number[]; sideTrykt: string | null; uforanderlig: boolean };
-export type FamilieBegivenhed = { factId: string; faktatype: 'vielse' | 'skilsmisse'; sted: string | null; paastande: FamiliePaastand[] };
+// tilbagetrukket: konklusionen er trukket tilbage (#587). Læserne ser ikke begivenheden, og ingen påstand er valgt;
+// »Vælg« gør den gældende igen (red_set_konklusion sætter status 'afklaret').
+export type FamilieBegivenhed = { factId: string; faktatype: 'vielse' | 'skilsmisse'; sted: string | null; tilbagetrukket: boolean;
+  paastande: FamiliePaastand[] };
 export type FamilieMedlem = { personId: string; rolle: string; ordinal: number | null; konfidens: string | null };
 export type FamilieArk = {
   familyId: string;
@@ -27,7 +30,11 @@ type RawMember = { family_id: number; person_id: number; rolle: string; ordinal:
 type RawFact = { id: number; subjekt_id: number; faktatype: string; place: { navn: string | null } | null };
 type RawAssert = { id: number; target_id: number; date_raw: string | null; date_min?: string | null; date_max?: string | null;
   uforanderlig?: boolean | null };
-type RawConc = { target_id: number; valgt_assertion_id: number | null };
+type RawConc = { target_id: number; valgt_assertion_id: number | null; status?: string | null };
+// Som læsefladerne (vielser.ts, schema.sql cn.status IN ('afklaret','omstridt')) og person-editoren (redaktionRead.ts).
+// Uden status (ældre fixtures) regnes konklusionen som gældende.
+const GAELDENDE_KONKLUSION = new Set(['afklaret', 'omstridt']);
+const erGaeldende = (c: RawConc) => c.status == null || GAELDENDE_KONKLUSION.has(c.status);
 type RawCit = { assertion_id: number; source_id: number | null; side_trykt?: string | null };
 type RawExt = { person_id: number; source_id: number | null };
 
@@ -51,7 +58,8 @@ export function byggFamilieArk(rows: {
     kilderAfAssert.set(c.assertion_id, [...(kilderAfAssert.get(c.assertion_id) ?? []), c.source_id]);
     if (!sideAfAssert.has(c.assertion_id)) sideAfAssert.set(c.assertion_id, c.side_trykt ?? null);
   }
-  const valgtAfFact = new Map(rows.conclusions.map((c) => [c.target_id, c.valgt_assertion_id]));
+  const valgtAfFact = new Map(rows.conclusions.filter(erGaeldende).map((c) => [c.target_id, c.valgt_assertion_id]));
+  const tilbagetrukne = new Set(rows.conclusions.filter((c) => !erGaeldende(c)).map((c) => c.target_id));
   const paastandeAfFact = new Map<number, RawAssert[]>();
   for (const a of rows.assertions) paastandeAfFact.set(a.target_id, [...(paastandeAfFact.get(a.target_id) ?? []), a]);
   const begivenhederAfFamilie = new Map<number, FamilieBegivenhed[]>();
@@ -65,7 +73,7 @@ export function byggFamilieArk(rows: {
       uforanderlig: a.uforanderlig !== false,
     }));
     const liste = begivenhederAfFamilie.get(f.subjekt_id) ?? [];
-    liste.push({ factId: String(f.id), faktatype: f.faktatype, sted: f.place?.navn ?? null, paastande });
+    liste.push({ factId: String(f.id), faktatype: f.faktatype, sted: f.place?.navn ?? null, tilbagetrukket: tilbagetrukne.has(f.id), paastande });
     begivenhederAfFamilie.set(f.subjekt_id, liste);
   }
   const medlemmerAfFamilie = new Map<number, RawMember[]>();
@@ -95,9 +103,9 @@ export function aarAf(dateRaw: string | null | undefined): number | null {
   return m ? Number(m[1]) : null;
 }
 
-// Den viste vielsesdato: konklusionens påstand, ellers den første.
+// Den viste vielsesdato: konklusionens påstand, ellers den første. En tilbagetrukket vielse har ingen dato (#587).
 export function vielsesDato(ark: FamilieArk): string | null {
-  const v = ark.begivenheder.find((b) => b.faktatype === 'vielse');
+  const v = ark.begivenheder.find((b) => b.faktatype === 'vielse' && !b.tilbagetrukket);
   if (!v) return null;
   return (v.paastande.find((p) => p.valgt) ?? v.paastande[0])?.dateRaw ?? null;
 }
@@ -138,7 +146,7 @@ export async function fetchFamilieArk(): Promise<FamilieArk[]> {
   const [assertions, conclusions] = factIds.length ? await Promise.all([
     getAll<RawAssert>(() => supabase.from('assertion').select('id,target_id,date_raw,date_min,date_max,uforanderlig')
       .eq('target_type', 'fact').in('target_id', factIds).order('id') as never),
-    getAll<RawConc>(() => supabase.from('conclusion').select('target_id,valgt_assertion_id')
+    getAll<RawConc>(() => supabase.from('conclusion').select('target_id,valgt_assertion_id,status')
       .eq('target_type', 'fact').in('target_id', factIds).order('target_id') as never),
   ]) : [[], []];
   const citations = assertions.length
