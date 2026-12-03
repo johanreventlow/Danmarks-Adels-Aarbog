@@ -229,6 +229,7 @@ function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boo
   return kaldenavnsformer(e).some((ee) => navnDaekkerOrdret(ee, o, slaegtsord));
 }
 
+// MIDLERTIDIG (#603: bruges kun af omtaledækningen og fjernes med den).
 // #541 restmåling 2/12: egen posts navn med et kaldenavn i parentes (»Marie (Mimi) Sophie«, »Hinrich (Henrik) Carl«)
 // dækker en omtale, der skriver navnet uden parentesen — enten uden kaldenavnet (»Marie Sophie«) eller med kaldenavnet i
 // stedet for ordet foran (»Henrik Carl«). Formerne udledes KUN af egen posts navn, så omtalen aldrig skjules, når den selv
@@ -355,6 +356,7 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
       if (fs.some((e) => e.personId === m.til && e.udgave === o.udgave && daekkerMarkeret(e, o, so))) return [];
       return [o.art === 'egen' && !o.omstridt && !o.andre.length ? { ...o, markeret: { ...m.ogsaa, vaerdi: o.vaerdi } } : o];
     }
+    // MIDLERTIDIG (#603): #545's udledte omtaledækning herfra og ned; markeringerne ovenfor er data og bliver.
     // #545: markerede rækker (også oversigtsrækker) tæller ikke som egen post
     if (k.egne.length !== 1 || o.personId === k.egne[0]) return [o];
     const so = slaegtsord(o.udgave!);
