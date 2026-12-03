@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   fetchEstateInfo: vi.fn(),
   fetchEstateOwners: vi.fn(),
   currentSession: vi.fn(),
+  hentSammeSomNaboer: vi.fn(),
 }));
 
 vi.mock('../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
@@ -31,6 +32,8 @@ vi.mock('../router', () => ({
   },
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+// #607 pkt 3c: personens samme_som-naboer til forhåndshentningen. Standard: opslaget fejler (ingen forhåndshentning).
+vi.mock('../data/sammeSomKanter', () => ({ hentSammeSomNaboer: mocks.hentSammeSomNaboer }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchPersonDetail: mocks.fetchPersonDetail,
@@ -93,6 +96,7 @@ beforeEach(() => {
   locCache.v = null;
   mocks.currentSession.mockResolvedValue(null);
   mocks.fetchPersonDetail.mockResolvedValue(DETALJE);
+  mocks.hentSammeSomNaboer.mockRejectedValue(new Error('ingen forbindelse'));
   mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchArms.mockResolvedValue([]);
   mocks.fetchAbout.mockResolvedValue([]);
@@ -107,7 +111,7 @@ test('dybt link /person/<id>: detaljen hentes præcis én gang gennem model=null
   mocks.loadModel.mockReturnValue(modelSvar.promise);
   render(<Folgesvend />);
 
-  // Før modellen findes, hentes intet (medlems-id'er og bog-nummer kendes ikke endnu).
+  // Før modellen findes, hentes intet, når naboopslaget fejler (medlems-id'erne kendes ikke).
   await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
   expect(mocks.fetchPersonDetail).not.toHaveBeenCalled();
 
@@ -181,4 +185,58 @@ test('personskift: den forrige persons detalje når aldrig den nye persons side 
   await screen.findByText(/Personside 2: henter/);
   const forkerte = personSideRenders.filter((r) => r.focusId === '2' && r.bio !== null);
   expect(forkerte).toEqual([]);
+});
+
+// #607 pkt 3c: mens modellen hentes, begynder siden på detaljen med personens samme_som-naboer som medlemmer.
+test('3c: detaljen hentes, mens modellen hentes, og genbruges, når medlemmerne passer', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.hentSammeSomNaboer.mockResolvedValue(['7']);
+  const modelSvar = udskudt<unknown>();
+  mocks.loadModel.mockReturnValue(modelSvar.promise);
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
+  expect(mocks.fetchPersonDetail.mock.calls[0].slice(0, 3)).toEqual(['1', ['1', '7'], false]);
+
+  modelSvar.resolve({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
+});
+
+test('3c: passer modellens medlemmer ikke med gættet, hentes detaljen igen med modellens', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.hentSammeSomNaboer.mockResolvedValue([]);
+  const modelSvar = udskudt<unknown>();
+  mocks.loadModel.mockReturnValue(modelSvar.promise);
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
+  modelSvar.resolve({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2);
+  expect(mocks.fetchPersonDetail.mock.calls[1][1]).toEqual(['1', '7']);
+});
+
+// #607 pkt 3d: tilbage til en person, der lige er vist, viser detaljen straks og henter den ikke igen.
+test('3d: tilbage til en person viser detaljen straks fra cachen', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  const base = buildModel({
+    persons: [
+      { id: '1', name: 'Testperson', born: null, died: 1900, years: '', title: '', bio: '', privat: false },
+      { id: '2', name: 'Anden person', born: null, died: 1900, years: '', title: '', bio: '', privat: false },
+    ],
+    unions: [],
+    parentChild: [],
+  });
+  mocks.loadModel.mockResolvedValue({ ...base, sourcesBy: { '1': [{ ref: 'I-1', work: 'DAA 1939' }], '2': [{ ref: 'I-2', work: 'DAA 1939' }] }, loadGeo: () => new Promise(() => {}) });
+  const { rerender } = render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  mocks.fetchPersonDetail.mockResolvedValue({ ...DETALJE, bio: 'Anden' });
+  window.history.replaceState({}, '', '/person/2');
+  rerender(<Folgesvend />);
+  await screen.findByText(/Personside 2: Anden/);
+  personSideRenders.length = 0;
+  window.history.replaceState({}, '', '/person/1');
+  rerender(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2);
+  expect(personSideRenders.filter((r) => r.focusId === '1' && r.bio === null)).toEqual([]);
 });

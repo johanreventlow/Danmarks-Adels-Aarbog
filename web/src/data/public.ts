@@ -326,6 +326,12 @@ async function fetchRedaktionKladder(numIds: number[]): Promise<BioSourceVersion
   }
 }
 
+// »Kilde i Aarbogen« for en person uden bogens nummer, hentet for sig (#607 pkt 3c: personsidens cache henter detaljen,
+// før modellen afgør, om kilderne behøves, og lægger dem til bagefter). Samme opslag som fetchPersonDetail(…, true).
+export function hentPersonKilder(memberIds: string[]): Promise<SourceRef[]> {
+  return fetchProveniens(memberIds.map(Number).filter((n) => !Number.isNaN(n)));
+}
+
 // Narrativ-kontraktens version (#607 pkt 3b): én gang pr. side-indlæsning, ikke én ekstra rundtur før hver persons
 // biografi. Versionen skifter kun ved en deploy af databasen, og så indlæses siden alligevel igen ved næste besøg.
 // Kun et gyldigt svar gemmes; en fejl prøves igen ved næste person.
