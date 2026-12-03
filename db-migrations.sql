@@ -55943,6 +55943,89 @@ CREATE OR REPLACE TRIGGER trg_estate_godssted BEFORE INSERT OR UPDATE OF godsste
 -- Indeks til den omvendte godsstedsregel og til opslag fra sted til gods.
 CREATE INDEX IF NOT EXISTS estate_godssted_id_idx ON public.estate (godssted_id);
 
+-- Kernen (spec C): de eneste skriveveje for importen af koordinater og godssteder. Ingen klient-EXECUTE (private, uden
+-- for c1-listen); #602 lægger senere red_*-indpakninger ovenpå. Begge skriver kun i et aktivt ændringssæt: log_change
+-- logger ellers lydløst intet, og skrivningen kunne ikke fortrydes (KORT_SPOR2_INTET_SAET, 55000). Begge tager
+-- fortryd/slet-låsen delt (R37B-6-mønstret), før de rører rækker.
+-- saet_stedkoordinat: koordinat og proveniens er én enhed — lat, lon, koord_kilde, wikidata_qid og koord_sikkerhed
+-- skrives altid i samme UPDATE (også type, når p_type er givet), så hvert snapshot bærer proveniensen, og fortryd aldrig
+-- kan genskabe en koordinat under en anden proveniens. Domænerne håndhæves af tabellen (CHECK'er, trg_place_domaene).
+-- Ukendt sted: KORT_SPOR2_STED_UKENDT (P0002).
+CREATE OR REPLACE FUNCTION private.saet_stedkoordinat(p_place_id bigint, p_lat double precision, p_lon double precision,
+  p_kilde text, p_qid text, p_sikkerhed text, p_type text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $saet_stedkoordinat$
+BEGIN
+  IF coalesce(current_setting('app.change_set_id', true), '') = '' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INTET_SAET: saet_stedkoordinat kræver et aktivt ændringssæt (begin_change_set)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  UPDATE public.place
+     SET lat = p_lat, lon = p_lon, koord_kilde = p_kilde, wikidata_qid = p_qid, koord_sikkerhed = p_sikkerhed,
+         type = coalesce(p_type, type)
+   WHERE id = p_place_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+END
+$saet_stedkoordinat$;
+REVOKE ALL ON FUNCTION private.saet_stedkoordinat(bigint,double precision,double precision,text,text,text,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+-- opret_godssted (spec B): genbrug p_place_id eller opret et nyt sted (navn, type, parent_id), og sæt godssted_id på alle
+-- godserne. Ved genbrug sættes type := p_type, og parent_id udfyldes kun, hvis den er NULL (og p_parent_id ikke er stedet
+-- selv); en eksisterende forælder og navnet røres ikke. Returnerer stedets id.
+-- Rækkefølge: vagt → lås → validering → godserne låses (id-orden, så to samtidige kald med overlappende godser ikke
+-- låser hinanden fast) → stedet → godserne. Stedets event kommer derfor før godsernes, og fortryd (seq DESC) slipper
+-- godserne, før et nyoprettet sted slettes.
+-- Fejl: KORT_SPOR2_GODSSTED_TYPE (p_type ikke gods/region), KORT_SPOR2_INGEN_GODSER (tomt array), KORT_SPOR2_NAVN_TOMT
+-- (nyt sted uden navn) — alle 22023; KORT_SPOR2_GODS_UKENDT (et id er NULL eller findes ikke) og KORT_SPOR2_STED_UKENDT
+-- (p_place_id findes ikke) — P0002. Godssted-reglen (trg_estate_godssted) og stedets domæner gælder som for alle writere.
+CREATE OR REPLACE FUNCTION private.opret_godssted(p_estate_ids bigint[], p_navn text, p_place_id bigint, p_type text,
+  p_parent_id bigint)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $opret_godssted$
+DECLARE v_id bigint; v_ukendt bigint;
+BEGIN
+  IF coalesce(current_setting('app.change_set_id', true), '') = '' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INTET_SAET: opret_godssted kræver et aktivt ændringssæt (begin_change_set)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF p_type IS NULL OR p_type NOT IN ('gods','region') THEN
+    RAISE EXCEPTION 'KORT_SPOR2_GODSSTED_TYPE: et godssted er gods eller region (fik %)', coalesce(p_type,'NULL')
+      USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(cardinality(p_estate_ids), 0) = 0 THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INGEN_GODSER: opret_godssted kræver mindst ét gods' USING ERRCODE = '22023';
+  END IF;
+  IF p_place_id IS NULL AND nullif(btrim(p_navn), '') IS NULL THEN
+    RAISE EXCEPTION 'KORT_SPOR2_NAVN_TOMT: et nyt godssted skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.estate e WHERE e.id = ANY(p_estate_ids) ORDER BY e.id FOR NO KEY UPDATE;
+  SELECT x.id INTO v_ukendt FROM unnest(p_estate_ids) x(id)
+   WHERE x.id IS NULL OR NOT EXISTS (SELECT 1 FROM public.estate e WHERE e.id = x.id) LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'KORT_SPOR2_GODS_UKENDT: gods % findes ikke', coalesce(v_ukendt::text,'NULL') USING ERRCODE = 'P0002';
+  END IF;
+  IF p_place_id IS NULL THEN
+    INSERT INTO public.place(navn, type, parent_id) VALUES (p_navn, p_type, p_parent_id) RETURNING id INTO v_id;
+  ELSE
+    UPDATE public.place p
+       SET type = p_type,
+           parent_id = CASE WHEN p.parent_id IS NULL AND p_parent_id IS NOT NULL AND p_parent_id <> p_place_id
+                            THEN p_parent_id ELSE p.parent_id END
+     WHERE p.id = p_place_id
+    RETURNING p.id INTO v_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+    END IF;
+  END IF;
+  UPDATE public.estate SET godssted_id = v_id WHERE id = ANY(p_estate_ids);
+  RETURN v_id;
+END
+$opret_godssted$;
+REVOKE ALL ON FUNCTION private.opret_godssted(bigint[],text,bigint,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END kort-spor2-koordinater

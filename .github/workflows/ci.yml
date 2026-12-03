@@ -987,6 +987,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-domaene.sql)
           grep -qx 'OK test-kort-spor2-domaene' <<<"$out"
+      - name: Kortets koordinater · kernen (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-kerne.sql)
+          grep -qx 'OK test-kort-spor2-kerne' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)
