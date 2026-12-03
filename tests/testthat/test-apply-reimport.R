@@ -350,6 +350,92 @@ test_that("en source_text_revision uden sin tælling eller med flertalsnavnet af
     "REIMPORT_MANIFEST_COUNTS_INVALID")
 })
 
+# --- 7b L1a Task 5: structure_create og operationsregistret (Codex H3) -------------------------------------------------
+# Opdigtet struktur (testslaegt-r); elementnøglen er structure-create: + sha256 af slug (designvalg 12).
+structure_manifest <- function(counts = list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L,
+                                              structure_create = 1L), dependency_class = "structure_create") {
+  list(
+    manifest_content_sha256 = sha("a"),
+    source = list(id = 17L, profile_id = "test-structure-profile-v1", profile_sha256 = sha("b")),
+    expected_counts = counts,
+    operations = list(list(
+      element_id = paste0("structure-create:", digest::digest("testslaegt-r", algo = "sha256", serialize = FALSE)),
+      dependency_class = dependency_class,
+      slaegt = list(navn = "Testslaegt-r", sorteringsnavn = "testslaegt-r", slug = "testslaegt-r"),
+      rod = list(navn = "Testslaegt-r", slaegtsnavn = "Testslaegt-r"),
+      linjer = list(list(kode = "I", navn = "testslaegt-r linje I", canonical_label = "testslaegt-r I", sort_order = 1L)),
+      skema = list(kind = "stamtavle", label = "testslaegt-r stamtavle")
+    ))
+  )
+}
+
+structure_gateway <- function(manifest, receipt = list(status = "oprettet")) {
+  seen <- character()
+  sent <- NULL
+  base <- reimport_gateway(manifest)
+  inner <- base$gateway$call
+  list(seen = function() seen, sent = function() sent, gateway = list(call = function(name, ...) {
+    seen <<- c(seen, name)
+    if (identical(name, "structure_create")) { sent <<- list(...)[[3L]]; return(receipt) }
+    inner(name, ...)
+  }))
+}
+
+test_that("structure_create kalder sin egen writer og tælles som structure_create", {
+  manifest <- structure_manifest()
+  expect_identical(names(reimport_writer_expected_counts(manifest)),
+                   c("person_creates", "source_evidence", "structure_create"))
+  for (status in c("oprettet", "genbrugt")) {
+    g <- structure_gateway(manifest, list(status = status))
+    result <- execute_reimport(manifest, sha("e"), "dry-run", g$gateway)
+    expect_identical(result$status, "finalized")
+    expect_true("structure_create" %in% g$seen())
+    expect_false("person_create" %in% g$seen())
+    # Payloaden er operationen uden runnerens felter; ingen source_id (skemaets kilde er batchens).
+    expect_identical(sort(names(g$sent())), c("linjer", "rod", "skema", "slaegt"))
+  }
+  json <- jsonlite::fromJSON(reimport_authorized_payloads_json(manifest), simplifyVector = FALSE)
+  expect_identical(json[[1L]]$linjer[[1L]]$sort_order, 1L)
+})
+
+test_that("en structure_create uden sin tælling, med flertalsnavnet eller med forkert antal afvises", {
+  expect_error(validate_reimport_manifest(structure_manifest(
+    list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L))), "REIMPORT_MANIFEST_COUNTS_INVALID")
+  expect_error(validate_reimport_manifest(structure_manifest(
+    list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L, structure_creates = 1L))),
+    "REIMPORT_MANIFEST_COUNTS_INVALID")
+  expect_error(validate_reimport_manifest(structure_manifest(
+    list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L, structure_create = 2L))),
+    "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("en kvittering uden oprettet/genbrugt stopper kæden", {
+  manifest <- structure_manifest()
+  for (receipt in list(NULL, list(status = "ukendt"), list(slaegt_id = 1L))) {
+    g <- structure_gateway(manifest, receipt)
+    expect_error(execute_reimport(manifest, sha("e"), "dry-run", g$gateway),
+                 "REIMPORT_WRITER_STRUCTURE_RECEIPT_INVALID")
+  }
+})
+
+test_that("en ukendt operation falder aldrig igennem til person_create", {
+  manifest <- structure_manifest(list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L),
+                                 dependency_class = "header_evidence_ukendt")
+  # Valideringen afviser den først ...
+  expect_error(validate_reimport_manifest(manifest), "REIMPORT_MANIFEST_OPERATIONS_INVALID")
+  # ... men dispatchen må heller ikke selv falde igennem: kør executoren med valideringen slået fra, så en
+  # operation, valideringen en dag skulle kende uden en dispatch-gren, når dispatchen.
+  udfoer <- execute_reimport
+  miljoe <- new.env(parent = environment(execute_reimport))
+  miljoe$validate_reimport_manifest <- function(manifest) invisible(manifest)
+  environment(udfoer) <- miljoe
+  g <- structure_gateway(manifest)
+  expect_error(udfoer(manifest, sha("e"), "dry-run", g$gateway), "REIMPORT_MANIFEST_OPERATIONS_INVALID")
+  expect_false("person_create" %in% g$seen())
+  expect_false("finalize" %in% g$seen())
+  expect_true("rollback" %in% g$seen())
+})
+
 test_that("external authorization kræves i begge modes og omgår gateway-authorize", {
   manifest <- reimport_manifest()
   gateway <- reimport_gateway(manifest)
