@@ -553,6 +553,14 @@ ejer; sha256 `a3db1833…a82ee`). Beslutning `docs/decisions.md` 2026-12-02 (#58
   `~/.private/587r2-2026-12-03/`.
 - **Fortryd:** kun ved restore af backuppen (evidensrækkerne er append-only), og kun indtil projektejeren publicerer
   kladden eller andet skrives i prod. Derefter rettes i Redaktion.
+- **Publiceret 3/12 af projektejeren:** kladden rettet mod bogen (OCR-fejlene og den manglende hale; 7749, 7752).
+  935 var `staged` siden importen (ingen `change_event` på personen; holdt skjult 17/11 »til de forkerte tekster er
+  væk«, decisions), så editoren tilbød ikke »Publicér« (`publication_allowed` kræver ikke-staged). Projektejeren
+  publicerede personen fra Sammenlign udgaver → Bekræftede (`red_publicer_personer`, 7753) og derefter teksten (7754).
+  Fragment 604 forbliver ubundet og afvist af biografigaten. Emeke 933, Ditlev 967 og Bertram 1014 er stadig staged.
+- **Læserbevis (anon, 3/12):** `public_person_bio_source_versions_v2([13,935])` giver 2018-20's I-11 og 1939-teksten
+  »Hr. Claus, var 1320 Foged hos Grev Johan III …« med »DAA 1939, s. 10«; koordinaterne for 935 (1939, nr. 12, s. 10,
+  `legacy_external_id`) følger samme mønster som 929, 932 og 934.
 
 ## 80. OCR-læsefejlen »Dillev« rettet til »Ditlev« i tre 1939-navne (#541 rest) — dataceremoni — LIVE i prod (2026-12-03)
 

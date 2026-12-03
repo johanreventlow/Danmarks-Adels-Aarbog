@@ -3,9 +3,10 @@
 ## 2026-12-03 — Claus (935) får sin egen tekst fra DAA 1939 (#587, runde 2)
 
 Claus' post på s. 499 var ikke knyttet til ham, så han havde ingen 1939-tekst. Med `record_persona`, samme ceremoni
-som Henrik og Iven fik i november, er posten nu bundet til ham, han står i stamtavlen under slægtled III, og teksten
-ligger som kladde i Redaktion (§81). Læserne ser teksten, når projektejeren har rettet OCR-fejlene, tilføjet bogens
-sidste linje (som manglede i kilden) og publiceret.
+som Henrik og Iven fik i november, er posten nu bundet til ham, og han står i stamtavlen under slægtled III (§81).
+Projektejeren rettede OCR-fejlene, tilføjede bogens sidste linje (som manglede i kilden), gjorde Claus synlig (han
+havde været skjult siden importen) og publicerede teksten. Læserne ser den nu ved 2018-20's Nicolaus med
+»DAA 1939, s. 10«.
 
 ## 2026-12-03 — Navnet står kun én gang i 1939-visningen hos fem personer (#541, rest)
 
