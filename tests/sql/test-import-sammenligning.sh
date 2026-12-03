@@ -138,6 +138,8 @@
 #                                    tekstrevision med ens klausuler; -v trin=tekstrevision) → grøn, to fortolkningslinjer.
 #   aktoernavn_ukendt_fejler         (fix-bølgen, C1) _han (af _ha) med en ny kolonne person.testet_by_name →
 #                                    INDHOLDSHASH_AKTOERNAVN_UKENDT (før: fjernet tavst, samme TOTAL).
+#   tekst_idfri_sammensat_pk         (fix-bølgen, C2) på _han: et tekst-token mod en tabel med sammensat primærnøgle →
+#                                    INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (før: rå fejl »key must not be null«).
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -1050,6 +1052,17 @@ idhash_roed "$HAN" "$tmp/han.log" INDHOLDSHASH_AKTOERNAVN_UKENDT 'person {"kolon
 grep -q "^INDHOLDSHASH: .* mangler=0 tabel_ukendt=0 .* noeglefund=1 fund=1$" "$tmp/han.log" \
   || { cat "$tmp/han.log" >&2; fail "aktoernavn_ukendt_fejler: forventede præcis ét fund"; }
 echo "OK aktoernavn_ukendt_fejler (et *_by_name uden for aktørlisten → INDHOLDSHASH_AKTOERNAVN_UKENDT, ingen TOTAL)"
+
+# tekst_idfri_sammensat_pk (C2): et tekst-token, hvis type peger på en tabel med sammensat primærnøgle (i en transaktion,
+# der rulles tilbage, peger import_kontrol.polymorf_tabel på text_mention). Før: rå fejl »key must not be null«; nu
+# INDHOLDSHASH_NOEGLEREGEL_UGYLDIG, som indholdshash.sql gør til et fund.
+q "$HAN" -f "$D/hjaelpere.sql"
+c2=$(env -u PGOPTIONS psql -X -At -d "$HAN" -c "BEGIN; CREATE OR REPLACE FUNCTION import_kontrol.polymorf_tabel(p_type text)
+  RETURNS text LANGUAGE sql IMMUTABLE AS \$\$ SELECT 'text_mention'::text \$\$;
+  SELECT import_kontrol.tekst_idfri('[[person:1|testslaegt-s]]'); ROLLBACK;" 2>&1 || true)
+grep -q '^ERROR:  INDHOLDSHASH_NOEGLEREGEL_UGYLDIG$' <<<"$c2" && grep -q 'tabellen text_mention har ikke en primærnøgle med én kolonne' <<<"$c2" \
+  || { echo "$c2" >&2; fail "tekst_idfri_sammensat_pk: forventede INDHOLDSHASH_NOEGLEREGEL_UGYLDIG"; }
+echo "OK tekst_idfri_sammensat_pk (sammensat primærnøgle → INDHOLDSHASH_NOEGLEREGEL_UGYLDIG, ikke en rå fejl)"
 
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal

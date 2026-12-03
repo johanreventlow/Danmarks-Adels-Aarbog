@@ -371,6 +371,12 @@ BEGIN
     SELECT min(a.attname) INTO v_pkkol
       FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
      WHERE i.indrelid=v_rel AND i.indisprimary HAVING count(*)=1;
+    -- Fix-bølgen (C2): samme vagt som id-reference-grenen i reference_noegle: en tabel uden enkeltkolonne-primærnøgle
+    -- giver et INDHOLDSHASH-fund i stedet for en rå fejl fra jsonb_build_object(NULL, …).
+    IF v_pkkol IS NULL THEN
+      RAISE EXCEPTION 'INDHOLDSHASH_NOEGLEREGEL_UGYLDIG' USING DETAIL=format('tekst-token %s: tabellen %s har ikke en '
+        'primærnøgle med én kolonne',v_tok,v_tabel);
+    END IF;
     v_ud:=v_ud||left(v_rest,v_pos-1)||'[['||v_m[1]||':'
           ||import_kontrol.stabil_noegle(v_tabel,jsonb_build_object(v_pkkol,v_m[2]::bigint))||'|';
     v_rest:=substr(v_rest,v_pos+length(v_tok));
