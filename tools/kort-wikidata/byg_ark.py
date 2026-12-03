@@ -84,8 +84,13 @@ def _har_punkt(r) -> bool:
 
 
 def _kerne(r) -> bool | None:
+    """Kerne-flaget for RÆKKENS egen identitet: kandidaten med rækkens QID (kandidater[0] er kun en reserve, når QID'en
+    ikke står blandt kandidaterne; navneregel-rækker har godsets QID og egne kandidater)."""
     k = r.get("kandidater") or []
-    return k[0].get("kerne") if k else None
+    if not k:
+        return None
+    egen = next((c for c in k if c.get("qid") == r.get("qid")), k[0])
+    return egen.get("kerne")
 
 
 def lag_af(rækker: list[dict]) -> dict[str, list[dict]]:
@@ -147,6 +152,14 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
         f = s.get("foer") or {}
         return (f["lat"], f["lon"]) if f.get("lat") is not None and f.get("lon") is not None else None
 
+    andres: dict[str, dict] = {}
+    for x in rækker:
+        for c in x.get("kandidater") or []:
+            if c.get("qid") and (c.get("label") or c.get("land")):
+                a = andres.setdefault(c["qid"], {})
+                a.setdefault("label", c.get("label"))
+                a.setdefault("land", c.get("land"))
+
     def kort(r: dict, slags: str, lag: str | None) -> dict:
         foer = r.get("foer") or {}
         sted_id = foer.get("sted_id") if r["art"] == "gods" else None
@@ -164,15 +177,14 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
             if not QID.match(q or ""):
                 raise SystemExit(f"stikprøverækken {r['art']} {r['id']} har ingen gyldig QID: {q!r}")
             c = next((c for c in kands if c["qid"] == q), None)
-            eget = {"qid": q, "label": c["label"] if c else None, "type": r.get("type"),
+            andre = andres.get(q, {})  # samme QID som kandidat på en anden række (fx godsets egen række)
+            eget = {"qid": q, "label": (c["label"] if c else None) or andre.get("label") or None, "type": r.get("type"),
                     "sikkerhed": r.get("sikkerhed"), "lat": r.get("lat"), "lon": r.get("lon"),
-                    "land": c.get("land") if c else None, "i_kandidater": c is not None}
+                    "land": (c.get("land") if c else None) or andre.get("land"), "i_kandidater": c is not None}
         for c in kands:
             c["er_raekkens"] = c["qid"] == r.get("qid")
-        return {"eget": eget, "kerne_ukendt": not (r.get("kandidater") or []), "kort": slags, "lag": lag, "art": r["art"],
+        return {"eget": eget, "kort": slags, "lag": lag, "art": r["art"],
                 "id": r["id"], "navn": r["navn"], "niveau": r["niveau"],
-                "sikkerhed": r.get("sikkerhed"), "qid": r.get("qid"), "lat": r.get("lat"), "lon": r.get("lon"),
-                "type": r.get("type"),"kort": slags, "lag": lag, "art": r["art"], "id": r["id"], "navn": r["navn"], "niveau": r["niveau"],
                 "sikkerhed": r.get("sikkerhed"), "qid": r.get("qid"), "lat": r.get("lat"), "lon": r.get("lon"),
                 "type": r.get("type"),
                 "foraelder": {"navn": par["navn"]} if par else None,

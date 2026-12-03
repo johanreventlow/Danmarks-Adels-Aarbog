@@ -498,12 +498,19 @@ BOKS = (8.0, 53.0, 15.5, 58.0)
 TRIN = 2.5
 
 
-def _binding(e):
+def _binding(e, flise=False):
+    # Flise-forespørgslen returnerer også P17 (land) som ?land; byforespørgslen gør det ikke (landet er dens parameter).
     return {"item": {"value": "http://www.wikidata.org/entity/" + e["qid"]},
             "c": {"value": f"Point({e['lon']} {e['lat']})"},
             "p31": {"value": "|".join("http://www.wikidata.org/entity/" + t for t in e["p31"])},
             "names": {"value": "|".join(e["names"])},
+            **({"land": {"value": "http://www.wikidata.org/entity/" + e["land"] if e.get("land") else ""}}
+               if flise else {}),
             **({"befolkning": {"value": str(e["befolkning"])}} if e.get("befolkning") else {})}
+
+
+LANDENAVNE = {"Q183": "Tyskland", "Q35": "Danmark", "Q142": "Frankrig"}  # da-labels; andre lande: ingen label (→ kode)
+FLISE_FORM = ('(GROUP_CONCAT(DISTINCT ?l;separator="|") AS ?land)', "OPTIONAL { ?item wdt:P17 ?l }")
 
 
 # Landelisten, som den falske tjeneste svarer med: de fem ankerlande (rigtige QID'er: DK, DE, FR, PL, SE) og opdigtede
@@ -531,8 +538,9 @@ class FalskWikidata:
         m = re.search(r'cornerSouthWest "Point\(([-0-9.]+) ([-0-9.]+)\)".*cornerNorthEast "Point\(([-0-9.]+) '
                       r'([-0-9.]+)\)"', q, re.S)
         if m:
+            assert all(d in q for d in FLISE_FORM), "flise-forespørgslen skal hente P17 som ?land: " + q[:300]
             w, s, e_, n = map(float, m.groups())
-            return [_binding(e) for e in ALLE if w <= e["lon"] < e_ and s <= e["lat"] < n]
+            return [_binding(e, flise=True) for e in ALLE if w <= e["lon"] < e_ and s <= e["lat"] < n]
         if all(d in q for d in ("{ ?land wdt:P31 wd:Q6256 }", "{ ?land wdt:P31 wd:Q3624078 }",
                                 "?land wdt:P30 wd:Q46 .")):
             return [{"land": {"value": "http://www.wikidata.org/entity/" + q_}} for q_ in self.lande]
@@ -546,7 +554,9 @@ class FalskWikidata:
         if m:
             qids = [t.split(":")[1] for t in m.group(1).split()]
             return [{"t": {"value": "http://www.wikidata.org/entity/" + t}, "l": {"value": TYPER[t]},
-                     "sprog": {"value": "en"}} for t in qids if t in TYPER]
+                     "sprog": {"value": "en"}} for t in qids if t in TYPER] + \
+                   [{"t": {"value": "http://www.wikidata.org/entity/" + t}, "l": {"value": LANDENAVNE[t]},
+                     "sprog": {"value": "da"}} for t in qids if t in LANDENAVNE]
         raise AssertionError("ukendt forespørgsel: " + q[:200])
 
 
@@ -713,6 +723,44 @@ def test_falsk_tjeneste_svarer_kun_paa_den_rigtige_form():
         FalskWikidata()(rigtig.replace("wdt:P17", "wdt:P27"))
     with pytest.raises(AssertionError):
         FalskWikidata()(wikidata.LANDE_Q.replace("wd:Q46", "wd:Q15"))
+
+
+def test_kandidater_baerer_land_fra_flise_og_by_og_landenavne_fra_labels(tmp_path):
+    _, r = _koer_med(tmp_path, FalskWikidata())
+    lande = {c["qid"]: c["land"] for l in r.values() for c in l["kandidater"]}
+    assert lande["Q100002"] == "Frankrig"      # Paris (by): landet fra P17, navnet fra da-label
+    assert lande["Q100001"] is None            # Paris (landsby) uden P17: intet land
+
+
+def test_landetekst_bruger_koden_naar_labelen_mangler():
+    k = {"landenavne": {"Q183": "Tyskland"}}
+    assert match.landetekst({"land": ["Q183", "Q999"]}, k) == "Tyskland, Q999"
+    assert match.landetekst({"land": []}, k) is None and match.landetekst({}, k) is None
+    assert match.landetekst({"land": "Q183"}, k) == "Tyskland"
+
+
+def test_flise_uden_land_i_cachen_er_manglende_og_hentes_igen(tmp_path):
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    assert wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["fliser"] == []
+    sti = tmp_path / "cache" / "fliser.jsonl"
+    recs = [json.loads(l) for l in sti.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert all(r.get("v") == 2 for r in recs if r["status"] == "ok")
+    for r in recs:
+        r.pop("v", None)  # ældre cacheformat: ingen land-felt
+    sti.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    f = wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["fliser"]
+    assert f, "en flise uden land skal tælle som manglende"
+    ny = FalskWikidata()
+    wikidata.hent_alt(tmp_path, run=ny, boks=BOKS, trin=TRIN, sov=lambda s: None)
+    assert sum("cornerSouthWest" in q for q in ny.kald) == len(f)  # kun de gamle fliser genhentes
+    assert wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["fliser"] == []
+
+
+def test_flise_forespoergslen_med_forkert_landeegenskab_afvises_af_den_falske_tjeneste():
+    q = wikidata.flise_q(8.0, 53.0, 10.5, 55.5)
+    with pytest.raises(AssertionError):
+        FalskWikidata()(q.replace("wdt:P17", "wdt:P27"))
 
 
 def test_fejlede_typenavne_i_kaeden_giver_fejl(tmp_path):

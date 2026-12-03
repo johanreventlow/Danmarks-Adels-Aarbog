@@ -70,30 +70,44 @@ def _find_html(svar: dict, html_sti, svar_sti: Path, input_sti: Path) -> Path:
 PLACE_TYPER = {"gods", "kirke", "bygning", "gade", "bydel", "by", "sogn", "herred", "amt", "land", "region", "andet"}
 
 
-def _nulstil(r: dict, niveau: int):
+def _ryd_genbrug(r: dict) -> int:
+    """Rydder `genbrug_place_id`, når det hvilede på en QID, der nu ryddes/ændres. Returnerer 1, hvis noget blev ryddet.
+    `parent_id` røres ikke (Task 7 genberegner det mod databasen)."""
+    gh = r.get("godshandling")
+    if r["art"] == "gods" and gh and gh.get("genbrug_place_id") is not None:
+        gh["genbrug_place_id"] = None
+        return 1
+    return 0
+
+
+def _nulstil(r: dict, niveau: int) -> int:
     """Niveau 3/4: ingen identitet og ingen koordinat. Et gods beholder sin type (spec B.5: også et umatchet gods får et
-    godssted af type gods; et områdemajorat beholder region); et sted får ingen type."""
+    godssted af type gods; et områdemajorat beholder region); et sted får ingen type. Genbrug ryddes KUN, hvis rækken
+    havde en QID, som nu ryddes (genbrug fra navn/sted_id på en QID-løs række bevares). Returnerer antal ryddede genbrug."""
     gods_type = ("region" if r.get("type") == "region" else "gods") if r["art"] == "gods" else None
+    havde_qid = r.get("qid") is not None
     r["niveau"] = niveau
     for f in ("sikkerhed", "qid", "lat", "lon", "type"):
         r[f] = None
     r["type"] = gods_type
-    if r["art"] == "gods" and r.get("godshandling"):
-        r["godshandling"]["genbrug_place_id"] = None  # kan stamme fra den frasorterede QID: ved tvivl ingen genbrug
+    return _ryd_genbrug(r) if havde_qid else 0
 
 
 def _skriv_atomisk(sti: Path, tekst: str):
-    """tmp + os.replace i samme mappe; overskriver aldrig (findes målet, afvises)."""
-    if sti.exists():
-        _fejl(f"{sti} findes allerede — flet overskriver aldrig")
-    tmp = sti.with_name(sti.name + ".tmp")
+    """Skriver via en tmp-fil og `os.link`, som fejler, hvis målet findes (race-frit; ingen overskrivning)."""
+    tmp = sti.with_name(f"{sti.name}.{os.getpid()}.tmp")
     tmp.write_text(tekst, encoding="utf-8")
-    os.replace(tmp, sti)
+    try:
+        os.link(tmp, sti)
+    except FileExistsError:
+        _fejl(f"{sti} findes allerede — flet overskriver aldrig")
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple]):
     """En godsgruppe (flere estate_ids på én handling) må ikke forblive samlet, når et medlems QID er ændret/ryddet:
-    hvert medlem får sin egen handling. Genbrug beholdes kun for medlemmer, hvis QID er uændret. parent_id beholdes."""
+    hvert medlem får sin egen handling. Genbrug og parent_id følger medlemmets egen (allerede evt. ryddede) værdi."""
     ved = {r["id"]: r for r in nye if r["art"] == "gods"}
     for eid in sorted(ændrede):
         gruppe = grupper.get(eid) or (eid,)
@@ -104,8 +118,9 @@ def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple
             if r is None or not r.get("godshandling"):
                 continue
             gh = r["godshandling"]
-            r["godshandling"] = {"estate_ids": [m], "genbrug_place_id": None if m in ændrede else gh.get("genbrug_place_id"),
+            r["godshandling"] = {"estate_ids": [m], "genbrug_place_id": gh.get("genbrug_place_id"),
                                  "parent_id": gh.get("parent_id")}
+
 
 
 def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
@@ -206,13 +221,14 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
     grupper = {r["id"]: tuple(sorted((r.get("godshandling") or {}).get("estate_ids") or [r["id"]]))
                for r in rækker if r["art"] == "gods"}
     ændrede: set[int] = set()  # gods-id'er, hvis QID er ryddet eller ændret
+    ryddet = 0  # antal godshandlinger, hvis genbrug_place_id blev ryddet (Task 7 genberegner parent_id mod databasen)
     nye = [json.loads(json.dumps(r)) for r in rækker]
     for r in nye:
         udfald = værst.get(r.get("qid") or "")
         if udfald == "forkert_identitet":
             if r["art"] == "gods":
                 ændrede.add(r["id"])
-            _nulstil(r, 3)
+            ryddet += _nulstil(r, 3)
         elif udfald == "for_upraecist" and r["niveau"] in (1, 2):
             r["niveau"], r["sikkerhed"] = 2, ("omtrentlig" if r.get("lat") is not None else r.get("sikkerhed"))
     ved_nyt = {(r["art"], r["id"]): r for r in nye}
@@ -223,7 +239,7 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
         if s["valg"] == "ingen":
             if r["art"] == "gods":
                 ændrede.add(r["id"])
-            _nulstil(r, 4)
+            ryddet += _nulstil(r, 4)
             continue
         c = next(c for c in ved_id[(nøgle[1], nøgle[2])]["kandidater"] if c["qid"] == s["qid"])
         niveau = 1 if s["praecision"] == "praecis" else 2
@@ -231,8 +247,8 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
         if r["art"] == "gods":
             if r.get("qid") != c["qid"]:
                 ændrede.add(r["id"])
-            if r.get("godshandling"):
-                r["godshandling"]["genbrug_place_id"] = None  # genbrug fulgte den gamle identitet: ved tvivl ingen
+            if r.get("qid") is not None and r["qid"] != c["qid"]:
+                ryddet += _ryd_genbrug(r)  # genbrug hvilede på den gamle QID; en QID-løs række beholder sit genbrug
         r["niveau"], r["qid"] = niveau, c["qid"]
         if omraade:
             r["lat"] = r["lon"] = r["sikkerhed"] = None
@@ -252,13 +268,13 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
                 "svar_sha256": svar_sha, "output_sha256": sha, "afvist_identitet": afvist,
                 "antal": {"raekker": len(nye), "stikproevekort": sum(1 for n in givet if n[0] == "stikproeve"),
                           "arkkort": sum(1 for n in givet if n[0] == "ark"), "ark_valg": antal_valg,
-                          "for_upraecist": resultat["for_upraecist"]}}
+                          "for_upraecist": resultat["for_upraecist"], "genbrug_ryddet": ryddet}}
     ud.parent.mkdir(parents=True, exist_ok=True)
     _skriv_atomisk(ud, tekst)
     _skriv_atomisk(sha_sti, f"{sha}  {ud.name}\n")
     _skriv_atomisk(godkendt_sti, json.dumps(godkendt, ensure_ascii=False, indent=1) + "\n")  # sidst: mærket for godkendt
     resultat.update({"skrevet": True, "sha256": sha, "ud": str(ud), "godkendt": str(godkendt_sti),
-                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha})
+                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha, "genbrug_ryddet": ryddet})
     return resultat
 
 

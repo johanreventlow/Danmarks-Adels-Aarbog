@@ -208,7 +208,8 @@ def samme_sted(pick: list[dict], graense: float = SAMME_STED_KM) -> bool:
 
 # --- kontekst og opslag -------------------------------------------------------------------------------------------
 
-def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str], fejl: dict | None = None) -> dict:
+def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str], fejl: dict | None = None,
+                  landenavne: dict[str, str] | None = None) -> dict:
     """Navneindeks over alle emner (kerne + byer) og et særskilt indeks over byerne (navnefællereglen)."""
     def med_label(e):
         return {**e, "label": e.get("label") or (e["names"][0] if e.get("names") else "")}
@@ -231,7 +232,7 @@ def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str],
                     byidx.setdefault(n, []).append(e)
     f = {"fliser": [], "lande": [], "typer": []}
     f.update(fejl or {})
-    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f}
+    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f, "landenavne": landenavne or {}}
 
 
 def slaa_op(navn: str, kontekst: dict) -> list[dict]:
@@ -473,8 +474,17 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
     ref = krav[0][0] if krav else next((k for k in c if k["qid"] == res.get("qid")), None)
     c.sort(key=lambda k: (k["qid"] != res.get("qid"), not k["kerne"], km(ref, k) if ref else 0.0, k["qid"]))
     return [{"qid": k["qid"], "label": k.get("label") or (k["names"][0] if k.get("names") else ""), "type": k["type"],
-             "lat": k["lat"], "lon": k["lon"], "km": round(km(ref, k), 1) if ref else None, "kerne": k["kerne"]}
+             "lat": k["lat"], "lon": k["lon"], "km": round(km(ref, k), 1) if ref else None, "kerne": k["kerne"],
+             "land": landetekst(k, kontekst)}
             for k in c[:maks]]
+
+
+def landetekst(k: dict, kontekst: dict) -> str | None:
+    """Kandidatens land (spec E): landets label (da/en/de), eller koden, hvis labelen mangler; None uden P17."""
+    navne = kontekst.get("landenavne") or {}
+    land = k.get("land") or []
+    dele = [navne.get(q) or q for q in ([land] if isinstance(land, str) else land)]
+    return ", ".join(dele) if dele else None
 
 
 # --- godshandling (spec B) ----------------------------------------------------------------------------------------
@@ -633,7 +643,7 @@ def koer(mappe, boks=None, trin=None) -> dict:
     wikidata = _laes_modul("kort_wikidata", "wikidata.py")
     mappe = Path(mappe)
     data = wikidata.indlaes(mappe, boks or wikidata.KERNE, trin or wikidata.TRIN)
-    k = byg_kontekst(data["kerne"], data["byer"], data["typer"], data["fejl"])
+    k = byg_kontekst(data["kerne"], data["byer"], data["typer"], data["fejl"], data.get("landenavne"))
     steder = json.loads((mappe / "steder.json").read_text(encoding="utf-8"))
     godser = json.loads((mappe / "godser.json").read_text(encoding="utf-8"))
     # Alle steder (id, navn, type, parent_id, lat, lon) — kun som genbrugsmål for godssteder (spec B.1), aldrig slået

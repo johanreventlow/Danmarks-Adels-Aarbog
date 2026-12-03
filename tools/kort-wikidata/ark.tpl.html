@@ -113,7 +113,7 @@ function kandidatTabel(k) {
   if (!k.kandidater.length) return '<div class="meta">Ingen kandidater.</div>';
   const rk = k.kandidater.map((c, i) => `<tr><td>${k.kort === 'ark' ? (i + 1) : (c.er_raekkens ? '= rækkens' : '')}</td><td>${esc(c.label)} <span class="meta">${esc(c.qid)}</span></td>
     <td>${c.type ? esc(c.type) : '<b>type ukendt</b>'}${c.kerne === false ? ' (uden for kernen)' : ''}</td>
-    <td>${c.land ? esc(c.land) : '<span class="meta">land ikke i data</span>'}</td>
+    <td>${c.land ? esc(c.land) : '<span class="meta">land ukendt</span>'}</td>
     <td>${koord(c.lat, c.lon)}</td>
     <td>${c.afstand_foraelder != null ? c.afstand_foraelder + ' km fra overordnet' : (c.km != null ? c.km + ' km' : '')}</td>
     <td>${links(c.qid, c.lat, c.lon)}</td></tr>`).join('');
@@ -126,7 +126,9 @@ function valgHtml(k) {
     return '<div class="valg">' + r('ok', '1 · Ok (rigtigt sted, punktet er godt nok)') + r('forkert_identitet', '2 · Forkert identitet (det er et andet sted)')
       + r('for_upraecist', '3 · For upræcist (rigtigt sted, punktet er for groft)') + '</div>';
   }
-  const kand = k.kandidater.map((c, i) => `<label><input type="radio" name="${nm}" value="kand:${i}" ${(s.valg === 'kandidat' && s.qid === c.qid) ? 'checked' : ''}> ${i + 1} · ${esc(c.label)} (${esc(c.type)}, ${esc(c.qid)})</label>`).join('');
+  const kand = k.kandidater.map((c, i) => c.type
+    ? `<label><input type="radio" name="${nm}" value="kand:${i}" ${(s.valg === 'kandidat' && s.qid === c.qid) ? 'checked' : ''}> ${i + 1} · ${esc(c.label)} (${esc(c.type)}, ${esc(c.qid)})</label>`
+    : `<label class="meta"><input type="radio" name="${nm}" value="kand:${i}" disabled> ${i + 1} · ${esc(c.label)} (${esc(c.qid)}) — type ukendt — kan ikke vælges</label>`).join('');
   const pr = `<div class="pr">Punktet er: <label><input type="radio" name="p${k.nr}" value="praecis" ${s.praecision === 'praecis' ? 'checked' : ''}> p · præcis</label>
     <label><input type="radio" name="p${k.nr}" value="omtrentlig" ${s.praecision === 'omtrentlig' ? 'checked' : ''}> o · omtrentlig</label></div>`;
   return '<div class="valg">' + kand + pr + r('ingen', '0 · Ingen af dem (stedet får ingen koordinat)') + r('spring', 's · Spring over (afgør ikke nu)') + '</div>';
@@ -234,7 +236,7 @@ document.addEventListener('keydown', (e) => {
     if (taste === '0') saet(k, { valg: 'ingen' });
     else if (taste === 's') saet(k, { valg: 'spring' });
     else if (taste === 'p' || taste === 'o') saet(k, { praecision: taste === 'p' ? 'praecis' : 'omtrentlig' });
-    else if (/^[1-5]$/.test(taste) && k.kandidater[+taste - 1]) saet(k, { valg: 'kandidat', qid: k.kandidater[+taste - 1].qid });
+    else if (/^[1-5]$/.test(taste) && k.kandidater[+taste - 1] && k.kandidater[+taste - 1].type) saet(k, { valg: 'kandidat', qid: k.kandidater[+taste - 1].qid });
   }
 });
 tegn();

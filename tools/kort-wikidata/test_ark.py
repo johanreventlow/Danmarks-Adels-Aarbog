@@ -609,7 +609,7 @@ def test_kandidatliste_viser_koordinat_og_ukendt_type_og_land_naar_det_findes(tm
     inp = skriv_input(tmp_path / "i", [r])
     byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [r]), tmp_path / "ud" / "a.html", 1)
     ud = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
-    assert "type ukendt" in ud and "Opdigtia" in ud and "55.0000, 10.0000" in ud and "land ikke i data" in ud
+    assert "type ukendt" in ud and "Opdigtia" in ud and "55.0000, 10.0000" in ud and "land ukendt" in ud
 
 
 def test_stikproeverække_uden_gyldig_qid_afvises(tmp_path):
@@ -709,7 +709,7 @@ def test_forkert_gods_bevarer_type_og_splitter_gruppen(tmp_path):
         assert x["godshandling"] == {"estate_ids": [i], "genbrug_place_id": None, "parent_id": 77}
 
 
-def test_ingen_paa_gods_bevarer_type_gods_og_rydder_genbrug(tmp_path):
+def test_ingen_paa_qid_loes_gods_bevarer_type_gods_og_genbrug(tmp_path):
     g = tre(701, art="gods", sted_id=1)
     g["godshandling"] = {"estate_ids": [701], "genbrug_place_id": 55, "parent_id": 77}
     s1 = raekke("sted", 1, 1, "sikker")
@@ -721,7 +721,109 @@ def test_ingen_paa_gods_bevarer_type_gods_og_rydder_genbrug(tmp_path):
     flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
     x = next(y for y in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines()) if y["art"] == "gods")
     assert x["niveau"] == 4 and x["type"] == "gods" and x["qid"] is None and x["lat"] is None
-    assert x["godshandling"] == {"estate_ids": [701], "genbrug_place_id": None, "parent_id": 77}
+    assert x["godshandling"] == {"estate_ids": [701], "genbrug_place_id": 55, "parent_id": 77}
+
+
+def _gods_ark(tmp_path, g, valg):
+    rækker = [raekke("sted", 1, 1, "sikker"), g]
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, {"sted:1": "ok"}, {f"gods:{g['id']}": valg})
+    r = flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    x = next(y for y in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines()) if y["art"] == "gods")
+    g2 = json.loads((tmp_path / "ud" / "u.jsonl.godkendt.json").read_text())
+    return x, g2["antal"]["genbrug_ryddet"], r
+
+
+def test_ingen_paa_gods_med_qid_rydder_genbrug_taeller_det_og_bevarer_parent(tmp_path):
+    g = tre(702, art="gods", sted_id=1)
+    g["qid"] = "Q2666666"  # en række med en QID, som nu ryddes
+    g["godshandling"] = {"estate_ids": [702], "genbrug_place_id": 55, "parent_id": 77}
+    x, ryddet, r = _gods_ark(tmp_path, g, {"valg": "ingen"})
+    assert x["godshandling"] == {"estate_ids": [702], "genbrug_place_id": None, "parent_id": 77}
+    assert ryddet == 1 and r["genbrug_ryddet"] == 1
+
+
+def test_arkvalg_paa_qid_loes_gods_bevarer_genbrug_men_skiftet_qid_rydder_det(tmp_path):
+    g = tre(703, art="gods", sted_id=1)
+    g["godshandling"] = {"estate_ids": [703], "genbrug_place_id": 55, "parent_id": 77}
+    q = g["kandidater"][0]["qid"]
+    x, ryddet, _ = _gods_ark(tmp_path, g, {"valg": "kandidat", "qid": q, "praecision": "praecis"})
+    assert x["qid"] == q and x["godshandling"]["genbrug_place_id"] == 55 and ryddet == 0
+    g2 = tre(704, art="gods", sted_id=1)
+    g2["qid"] = "Q2666667"
+    g2["godshandling"] = {"estate_ids": [704], "genbrug_place_id": 56, "parent_id": 77}
+    q2 = g2["kandidater"][0]["qid"]
+    tmp2 = tmp_path / "andet"
+    tmp2.mkdir()
+    x2, ryddet2, _ = _gods_ark(tmp2, g2, {"valg": "kandidat", "qid": q2, "praecision": "omtrentlig"})
+    assert x2["qid"] == q2 and x2["godshandling"]["genbrug_place_id"] is None and ryddet2 == 1
+    assert x2["godshandling"]["parent_id"] == 77
+
+
+def test_omraademajorat_beholder_type_region_ved_ingen(tmp_path):
+    g = tre(705, art="gods", sted_id=1)
+    g["type"] = "region"
+    g["godshandling"] = {"estate_ids": [705], "genbrug_place_id": None, "parent_id": None}
+    x, _, _ = _gods_ark(tmp_path, g, {"valg": "ingen"})
+    assert x["type"] == "region" and x["niveau"] == 4
+
+
+def test_skriv_atomisk_overskriver_aldrig_og_efterlader_ingen_tmp(tmp_path):
+    mål = tmp_path / "x.json"
+    mål.write_text("gammel")
+    with pytest.raises(SystemExit, match="findes allerede"):
+        flet._skriv_atomisk(mål, "ny")
+    assert mål.read_text() == "gammel" and sorted(p.name for p in tmp_path.iterdir()) == ["x.json"]
+    ny = tmp_path / "y.json"
+    flet._skriv_atomisk(ny, "ny")
+    assert ny.read_text() == "ny" and sorted(p.name for p in tmp_path.iterdir()) == ["x.json", "y.json"]
+
+
+def test_kerneflaget_laeses_paa_kandidaten_med_raekkens_egen_qid():
+    r = raekke("sted", 201, 2, "omtrentlig", qid="Q2999010", lat=55.5, kandidater=[
+        kand("Q2000001", "Anden", "by", 55.0, 10.0, True), kand("Q2999010", "Egen", "by", 55.5, 10.5, False)])
+    assert byg_ark._kerne(r) is False
+    r["kandidater"].reverse()
+    assert byg_ark._kerne(r) is False
+    r["qid"] = "Q2999999"  # ikke blandt kandidaterne: reserve = kandidater[0]
+    assert byg_ark._kerne(r) is False
+    r["kandidater"][0]["kerne"] = True
+    assert byg_ark._kerne(r) is True
+
+
+def test_raekke_hvis_egen_qid_er_uden_for_kernen_havner_i_det_lag(tmp_path):
+    r = raekke("sted", 201, 2, "omtrentlig", qid="Q2999010", lat=55.5, kandidater=[
+        kand("Q2000001", "Anden", "by", 55.0, 10.0, True), kand("Q2999010", "Egen", "by", 55.5, 10.5, False)])
+    r["lon"] = 10.5
+    assert [len(v) for v in byg_ark.lag_af([r]).values()] == [0, 0, 0, 1]
+
+
+def test_type_ukendt_kandidat_har_deaktiveret_radio_paa_siden(tmp_path):
+    rækker = bygg_data(antal=(0, 0, 0, 0), tre_n=3)
+    rækker[0]["kandidater"][0]["type"] = None
+    inp = skriv_input(tmp_path / "i", rækker)
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    ud = render(tmp_path, tmp_path / "ud" / "a.html")["made"]
+    kort0 = ud[0]
+    assert "kan ikke vælges" in kort0 and kort0.count(" disabled>") == 1
+    assert all(" disabled>" not in k for k in ud[1:])
+
+
+def test_label_og_land_hentes_fra_anden_raekke_med_samme_qid(tmp_path):
+    gods = raekke("gods", 101, 1, "sikker", typ="gods", qid="Q2555555", lat=55.5,
+                  kandidater=[{**kand("Q2555555", "Ravnsholt Gods", "gods", 55.5, 10.5, True), "land": "Opdigtia"}])
+    gods["lon"] = 10.5
+    sted = raekke("sted", 201, 2, "omtrentlig", qid="Q2555555", lat=55.5,
+                  kandidater=[kand("Q2000777", "Anden by", "by", 55.0, 10.0, True)])
+    sted["lon"] = 10.5
+    rækker = [gods, sted]
+    inp = skriv_input(tmp_path / "i", rækker)
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "a.html")
+    k = next(k for k in data["kort"] if k["art"] == "sted")
+    assert k["eget"]["i_kandidater"] is False
+    assert k["eget"]["label"] == "Ravnsholt Gods" and k["eget"]["land"] == "Opdigtia"
 
 
 def test_ingen_paa_stedet_giver_stadig_type_none(tmp_path):

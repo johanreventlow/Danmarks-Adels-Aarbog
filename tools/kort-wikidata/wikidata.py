@@ -130,6 +130,11 @@ def _cache(mappe) -> Path:
 
 # --- fliser -------------------------------------------------------------------------------------------------------
 
+# Cacheformatets version for fliser: 2 = med `land` (P17). En `ok`-flise uden v=2 stammer fra før land og tæller som
+# manglende (genhentes), aldrig som »intet land«.
+FLISE_VERSION = 2
+
+
 def _frange(a: float, b: float, trin: float):
     x = a
     while x < b - 1e-9:
@@ -153,11 +158,13 @@ def flise_noegle(w, s, e, n) -> str:
 
 def flise_q(w, s, e, n) -> str:
     return f"""SELECT ?item ?c (GROUP_CONCAT(DISTINCT ?t;separator="|") AS ?p31)
+ (GROUP_CONCAT(DISTINCT ?l;separator="|") AS ?land)
  (GROUP_CONCAT(DISTINCT ?nm;separator="|") AS ?names) WHERE {{
  SERVICE wikibase:box {{ ?item wdt:P625 ?c .
   bd:serviceParam wikibase:cornerSouthWest "Point({w} {s})"^^geo:wktLiteral .
   bd:serviceParam wikibase:cornerNorthEast "Point({e} {n})"^^geo:wktLiteral . }}
  OPTIONAL {{ ?item wdt:P31 ?t }}
+ OPTIONAL {{ ?item wdt:P17 ?l }}
  {{ ?item rdfs:label ?nm }} UNION {{ ?item skos:altLabel ?nm }}
  FILTER(LANG(?nm) IN ({LANGS}))
 }} GROUP BY ?item ?c"""
@@ -166,8 +173,8 @@ def flise_q(w, s, e, n) -> str:
 def _flise(sti, cache, run, sov, w, s, e, n, dybde):
     noegle = flise_noegle(w, s, e, n)
     rec = cache.get(noegle)
-    if rec and rec["status"] == "ok":
-        return
+    if rec and rec["status"] == "ok" and rec.get("v") == FLISE_VERSION:
+        return  # en flise uden land-feltet (ældre cacheformat) tæller som manglende og hentes igen
     if rec and rec["status"] == "delt":
         for d in delfliser(w, s, e, n):
             _flise(sti, cache, run, sov, *d, dybde + 1)
@@ -195,7 +202,7 @@ def _flise(sti, cache, run, sov, w, s, e, n, dybde):
         for d in delfliser(w, s, e, n):
             _flise(sti, cache, run, sov, *d, dybde + 1)
         return
-    post = {"noegle": noegle, "status": "ok", "data": rows}
+    post = {"noegle": noegle, "status": "ok", "v": FLISE_VERSION, "data": rows}
     skriv_post(sti, post)
     cache[noegle] = post
 
@@ -295,8 +302,11 @@ def _typer_hentet(cache: dict) -> dict[str, dict]:
 def hent_typer(mappe, run, sov=time.sleep) -> None:
     sti = _cache(mappe) / "typer.jsonl"
     cache = laes_cache(sti)
-    brugte = sorted({p for e in [*_alle_raekker(mappe, "fliser"), *_alle_raekker(mappe, "byer")]
-                     for p in _p31(e)})
+    raekker = [*_alle_raekker(mappe, "fliser"), *_alle_raekker(mappe, "byer")]
+    lande = laes_cache(_cache(mappe) / "byer.jsonl").get("lande", {})
+    landeliste = {_qid(b["land"]["value"]) for b in lande.get("data", []) if lande.get("status") == "ok"}
+    # typenavne OG landenavne hentes med samme mekanisme (én label-forespørgsel for alle koder)
+    brugte = sorted({p for e in raekker for p in _p31(e)} | {q for e in raekker for q in _land(e)} | landeliste)
     mangler = [q for q in brugte if q not in _typer_hentet(cache)]
     for i in range(0, len(mangler), TYPEBATCH):
         batch = mangler[i:i + TYPEBATCH]
@@ -325,10 +335,14 @@ def _p31(b: dict) -> list[str]:
     return [_qid(t) for t in b.get("p31", {}).get("value", "").split("|") if t]
 
 
+def _land(b: dict) -> list[str]:
+    return [_qid(t) for t in b.get("land", {}).get("value", "").split("|") if t]
+
+
 def _alle_raekker(mappe, art) -> list[dict]:
     rows = []
     for rec in laes_cache(_cache(mappe) / f"{art}.jsonl").values():
-        if rec["status"] == "ok" and rec["noegle"] != "lande":
+        if rec["status"] == "ok" and rec["noegle"] != "lande" and (art != "fliser" or rec.get("v") == FLISE_VERSION):
             rows.extend(rec["data"])
     return rows
 
@@ -343,7 +357,7 @@ def _entitet(b: dict) -> dict | None:
         return None
     names = [n for n in b.get("names", {}).get("value", "").split("|") if n]
     e = {"qid": _qid(b["item"]["value"]), "names": names, "label": names[0] if names else "", "p31": _p31(b),
-         "lat": lat, "lon": lon}
+         "lat": lat, "lon": lon, "land": _land(b)}
     if "befolkning" in b:
         try:
             e["befolkning"] = int(float(b["befolkning"]["value"]))
@@ -361,6 +375,7 @@ def _entiteter(rows: list[dict]) -> list[dict]:
         if e["qid"] in out:  # flere koordinater eller flere bånd: første punkt, største befolkning
             if e.get("befolkning", 0) > out[e["qid"]].get("befolkning", 0):
                 out[e["qid"]]["befolkning"] = e["befolkning"]
+            out[e["qid"]]["land"] = list(dict.fromkeys([*out[e["qid"]]["land"], *e["land"]]))
             continue
         out[e["qid"]] = e
     return list(out.values())
@@ -400,6 +415,8 @@ def indlaes(mappe, boks=KERNE, trin=TRIN) -> dict:
         elif rec["status"] == "delt":
             for d in delfliser(w, s, e, n):
                 gaa(*d)
+        elif rec.get("v") != FLISE_VERSION:  # cacheformat uden land: manglende, ikke »intet land«
+            fejl_fliser.append(flise_noegle(w, s, e, n))
         else:
             kerne_rows.extend(rec["data"])
 
@@ -418,13 +435,14 @@ def indlaes(mappe, boks=KERNE, trin=TRIN) -> dict:
         fejl_lande += [f"ankerland {kode} ({q}) mangler" for q, kode in ANKERLANDE.items() if q not in lande]
         for land in lande:
             rec = by.get(f"by_{land}")
+            med_land = {"land": {"value": ENTITET + land}}  # landet er forespørgslens P17-værdi
             if rec and rec["status"] == "ok":
-                by_rows.extend(rec["data"])
+                by_rows.extend({**b, **med_land} for b in rec["data"])
             elif rec and rec["status"] == "delt":
                 for lo, hi in BEFOLKNINGSBAAND:
                     r2 = by.get(_baand_noegle(land, lo, hi))
                     if r2 and r2["status"] == "ok":
-                        by_rows.extend(r2["data"])
+                        by_rows.extend({**b, **med_land} for b in r2["data"])
                     else:
                         fejl_lande.append(f"{land} ({lo}-{hi or 'max'})")
             else:
@@ -438,7 +456,9 @@ def indlaes(mappe, boks=KERNE, trin=TRIN) -> dict:
     typenavne = {q: next((d[s] for s in TYPESPROG if d.get(s)), "") for q, d in hentet.items()}
     brugte = {p for e in kerne + byer for p in e["p31"]}
     fejl_typer = sorted(brugte - set(hentet))
-    return {"kerne": kerne, "byer": byer, "typer": typenavne,
+    # Landenavne: da, så en, så de (spec E viser landet på kortet); mangler et navn, bruges koden på kortet.
+    landenavne = {q: next((d[s] for s in ("da", "en", "de") if d.get(s)), "") for q, d in hentet.items()}
+    return {"kerne": kerne, "byer": byer, "typer": typenavne, "landenavne": landenavne,
             "fejl": {"fliser": fejl_fliser, "lande": fejl_lande, "typer": fejl_typer}}
 
 
