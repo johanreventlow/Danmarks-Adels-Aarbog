@@ -25,7 +25,7 @@ import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import { besiddelserVist, ejerTekst } from '../../data/besiddelser';
 import { buildSearch, type SearchItem } from '../../data/selectors';
 import {
-  aarFraTekst, antalAfgraensninger, fremhaevDele, ingenTitel, soegerAktivt, statusTekst, visGodser, visPersoner,
+  aarFraTekst, antalAfgraensninger, fremhaevDele, ingenTitel, LEVENDE_SKJULT_TEKST, soegerAktivt, statusTekst, visGodser, visPersoner,
 } from '../../data/soegning';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Fonts, Radius } from '../../theme/tokens';
@@ -40,6 +40,7 @@ export default function SearchScreen() {
   const bundMargen = listeBundMargen(insets.bottom + 80, useTastaturHoejde());
   const router = useRouter();
   const model = useStore((s) => s.model);
+  const rolle = useStore((s) => s.rolle); // kun redaktion ser levende; andre får at vide, at de er skjult (#444)
   const query = useStore((s) => s.query);
   const setQuery = useStore((s) => s.setQuery);
   const sort = useStore((s) => s.browseSort);
@@ -236,6 +237,9 @@ export default function SearchScreen() {
                     {f.q.trim() ? 'Prøv en anden stavemåde. Stavemåder skifter gennem udgaverne.' : 'Prøv at fjerne en afgrænsning.'}
                   </Body>
                 )}
+                {f.q.trim() && rolle !== 'redaktion' ? (
+                  <Body size={13.5} color={Colors.inkSecondary} style={{ marginTop: 6 }}>{LEVENDE_SKJULT_TEKST}</Body>
+                ) : null}
               </View>
             }
           />

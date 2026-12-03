@@ -6,7 +6,9 @@ import { T } from '../theme';
 import { Link } from '../Link';
 import { estatePath, personPath, SLAEGTER } from '../data/nav';
 import { initials } from '../data/format';
-import { byggStaveordbog, soeg, soegSti, stavemaader, type Maerke, type SoegFiltre, type SoegType } from '../data/soeg';
+import {
+  byggStaveordbog, ingenTitel, LEVENDE_SKJULT_TEKST, soeg, soegSti, stavemaader, type Maerke, type SoegFiltre, type SoegType,
+} from '../data/soeg';
 import type { EstateItem } from '../data/public';
 import type { LinjeEntry, Model } from '../data/types';
 import { kanoniskLinje } from '../data/lineage';
@@ -31,8 +33,9 @@ function Fremhaev({ tekst, maerker }: { tekst: string; maerker: Maerke[] }) {
   return <>{dele}</>;
 }
 
-export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, onFiltre }: {
+export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLevende = false, onFiltre }: {
   model: Model | null;
+  visLevende?: boolean; // redaktør: ser levende; alle andre får at vide, at nulevende er skjult, når intet findes (#444)
   estates: EstateItem[] | null;
   filtre: SoegFiltre;
   linjer: LinjeEntry[]; // synlige linjer (ingen tekniske nøgler)
@@ -219,7 +222,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, onFilt
               {(visPersoner ? personer.length : 0) + (visGodser ? godser.length : 0) === 0 && (
                 <div style={{ padding: '12px 4px' }}>
                   <h2 style={{ margin: 0, fontFamily: T.serif, fontSize: 24, fontWeight: 600 }}>
-                    {f.q.trim() ? `${f.type === 'besiddelser' ? 'Ingen besiddelse' : f.type === 'personer' ? 'Ingen person' : 'Ingen'} hedder »${f.q.trim()}«` : 'Ingen passer til afgrænsningen'}
+                    {ingenTitel(f)}
                   </h2>
                   {andre.length > 0 ? (
                     <p style={{ margin: '6px 0 0', fontSize: 15, lineHeight: '24px', color: T.inkSecondary }}>
@@ -231,6 +234,9 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, onFilt
                     <p style={{ margin: '6px 0 0', fontSize: 15, lineHeight: '24px', color: T.inkSecondary }}>
                       {f.q.trim() ? 'Prøv en anden stavemåde. Stavemåder skifter gennem udgaverne.' : 'Prøv at fjerne en afgrænsning.'}
                     </p>
+                  )}
+                  {f.q.trim() && !visLevende && (
+                    <p style={{ margin: '6px 0 0', fontSize: 15, lineHeight: '24px', color: T.inkSecondary }}>{LEVENDE_SKJULT_TEKST}</p>
                   )}
                 </div>
               )}

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson } from '../index';
 import type { Model } from '../types';
-import { byggStaveordbog, levetid, matchNavn, roererPerioden, soeg, stavemaader, STANDARD_FILTRE } from '../soeg';
+import { byggStaveordbog, ingenTitel, levetid, matchNavn, roererPerioden, soeg, stavemaader, STANDARD_FILTRE } from '../soeg';
 
 const P = (id: string, name: string, born: number | null = null, died: number | null = null): AppPerson =>
   ({ id, name, born, died, years: '', title: '', bio: '', privat: false, koen: null });
@@ -170,6 +170,15 @@ describe('årstal i søgeordet (#444): født eller død det år', () => {
   it('fremhævningen gælder kun navnet', () => {
     const r = soeg(model, godser, { ...STANDARD_FILTRE, q: 'christian 1827' });
     expect(r.personer.map((p) => [p.id, p.maerker])).toEqual([['1', [[0, 9]]]]);
+  });
+  it('overskriften ved intet fundet: årstallet står ikke i »hedder« (#444)', () => {
+    const t = (x: Partial<typeof STANDARD_FILTRE>) => ingenTitel({ ...STANDARD_FILTRE, ...x });
+    expect(t({ q: 'revenlow' })).toBe('Ingen hedder »revenlow«');
+    expect(t({ q: 'zz', type: 'besiddelser' })).toBe('Ingen besiddelse hedder »zz«');
+    expect(t({ q: 'reventlow 1760' })).toBe('Ingen hedder »reventlow« og er født eller død 1760');
+    expect(t({ q: 'christian 1748 1738', type: 'personer' })).toBe('Ingen person hedder »christian« og er født eller død 1748 og 1738');
+    expect(t({ q: '1760' })).toBe('Ingen er født eller død 1760');
+    expect(t({ q: '', linje: 'K' })).toBe('Ingen passer til afgrænsningen');
   });
   it('to- og femcifrede tal er ikke årstal', () => {
     expect(ids('reventlow 17')).toEqual([]);
