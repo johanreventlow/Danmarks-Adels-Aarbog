@@ -89,6 +89,7 @@ def _ryd_genbrug(r: dict) -> int:
     gh = r.get("godshandling")
     if r["art"] == "gods" and gh and gh.get("genbrug_place_id") is not None:
         gh["genbrug_place_id"] = None
+        gh["genbrug_ryddet"] = True  # Task 7 genberegner kun da parent_id (slutreview M3)
         return 1
     return 0
 
@@ -133,6 +134,8 @@ def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple
             gh = r["godshandling"]
             r["godshandling"] = {"estate_ids": [m], "genbrug_place_id": gh.get("genbrug_place_id"),
                                  "parent_id": gh.get("parent_id")}
+            if gh.get("genbrug_ryddet"):
+                r["godshandling"]["genbrug_ryddet"] = True
 
 
 

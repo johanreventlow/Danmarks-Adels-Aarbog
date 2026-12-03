@@ -285,8 +285,16 @@ def test_parent_fra_filen_bruges_naar_den_er_sat(tmp_path):
     assert k["parent"] == "fil:1"
 
 
-def test_parent_genberegnes_fra_sted_id_naar_genbrug_og_parent_mangler(tmp_path):
-    sql, _, _ = generer(tmp_path, standard())
+def ryddet(*rækker):
+    """Markerer, som flet.py gør, at godshandlingens genbrug er ryddet (Task 7 må da genberegne forælderen)."""
+    for r in rækker:
+        r["godshandling"]["genbrug_ryddet"] = True
+
+
+def test_parent_genberegnes_fra_sted_id_naar_genbrug_er_ryddet_og_parent_mangler(tmp_path):
+    rækker = standard()
+    ryddet(rækker[3])
+    sql, _, _ = generer(tmp_path, rækker)
     k = next(x for x in klynger(sql) if x["godser"] == [14])
     assert k["parent"] == "sted:2"
     b = blok(sql, k["nr"])
@@ -294,8 +302,19 @@ def test_parent_genberegnes_fra_sted_id_naar_genbrug_og_parent_mangler(tmp_path)
     assert "Reglen" in sql  # reglen står i filen
 
 
+def test_parent_null_fra_matcheren_forbliver_null_uden_markering(tmp_path):
+    rækker = standard()  # gods 14: parent_id None, sted_id 2, ingen genbrug_ryddet
+    assert "genbrug_ryddet" not in rækker[3]["godshandling"]
+    sql, _, _ = generer(tmp_path, rækker)
+    assert next(x for x in klynger(sql) if x["godser"] == [14])["parent"] == "ingen"
+    rækker = standard() + [gods(15, "Bøgely", [15], qid="Q2100502", lat=56.7, lon=9.7, sted_id=4)]
+    sql, _, _ = generer(tmp_path / "b", rækker)  # også når navnene ville give »foraelder«
+    assert next(x for x in klynger(sql) if x["godser"] == [15])["parent"] == "ingen"
+
+
 def test_parent_er_stedets_foraelder_naar_stedet_har_godsstedets_navn(tmp_path):
     rækker = standard() + [gods(15, "Bøgely", [15], qid="Q2100502", lat=56.7, lon=9.7, sted_id=4)]
+    ryddet(rækker[-1])
     sql, _, _ = generer(tmp_path, rækker)
     k = next(x for x in klynger(sql) if x["godser"] == [15])
     assert k["parent"] == "foraelder:4"
@@ -306,6 +325,7 @@ def test_parent_er_ingen_ved_forskellige_sted_ider_i_gruppen(tmp_path):
     rækker = standard()
     rækker[0]["godshandling"]["parent_id"] = rækker[1]["godshandling"]["parent_id"] = None
     rækker[1]["foer"]["sted_id"] = 2
+    ryddet(rækker[0], rækker[1])
     sql, _, _ = generer(tmp_path, rækker)
     k = next(x for x in klynger(sql) if x["godser"] == [11, 12])
     assert k["parent"] == "ingen"
@@ -314,6 +334,7 @@ def test_parent_er_ingen_ved_forskellige_sted_ider_i_gruppen(tmp_path):
 def test_parent_sted_uden_foertilstand_afvises(tmp_path):
     rækker = standard()
     rækker[3]["foer"]["sted_id"] = 99
+    ryddet(rækker[3])
     with pytest.raises(SystemExit, match="99"):
         generer(tmp_path, rækker)
 

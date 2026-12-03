@@ -258,7 +258,7 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
             for f in ("niveau", "sikkerhed", "qid", "lat", "lon", "type"):
                 if r.get(f) != rep.get(f):
                     _fejl(f"godserne {list(noegle)} er uenige om {f} (gods {rep['id']} og {r['id']})")
-            for f in ("genbrug_place_id", "parent_id"):
+            for f in ("genbrug_place_id", "parent_id", "genbrug_ryddet"):
                 if r["godshandling"].get(f) != rep["godshandling"].get(f):
                     _fejl(f"godserne {list(noegle)} er uenige om {f} (gods {rep['id']} og {r['id']})")
         if rep.get("type") not in ("gods", "region"):
@@ -311,6 +311,10 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
             k["foer_sted"] = None
             if gh.get("parent_id") is not None:
                 k["parent"] = ("fil", gh["parent_id"])
+            elif gh.get("genbrug_ryddet") is not True:
+                # Slutreview M3: matcheren satte bevidst NULL (fx S er ikke et sogn/herred); kun når flet har ryddet et
+                # genbrug, genberegnes forælderen.
+                k["parent"] = ("ingen", None)
             else:
                 # Krav 3: parent_id genberegnes fra godsernes sted_id (se Reglen i filens hoved).
                 sted_ids = sorted({g["foer"]["sted_id"] for g in k["godser"] if g["foer"]["sted_id"] is not None})
@@ -575,7 +579,8 @@ def byg_sql(klynger: list[dict], shaer: dict) -> str:
 -- UPDATE; land/region får type og QID uden koordinat. Hvert gods i en godkendt godshandling får et godssted (også
 -- uden match, spec B.5) og, med en QID, godsstedets koordinat i samme sæt. Steder på niveau 3/4 skrives ikke.
 -- Reglen for forælderen til et NYT godssted uden forælder i filen (krav 3; place.type er NULL i prod, så typen
--- bruges ikke): har godserne præcis ét sted_id S, og har S samme normaliserede navn som det nye godssted (S var
+-- bruges ikke). Kun når flet har ryddet godshandlingens genbrug (godshandling.genbrug_ryddet = true); ellers er et NULL
+-- fra matcheren bevidst og bliver stående (ingen forælder). Når genbrug er ryddet: har godserne præcis ét sted_id S, og har S samme normaliserede navn som det nye godssted (S var
 -- genbrugsmålet), bliver forælderen S's parent_id, læst under låsen; ellers S selv. Har godserne intet eller flere
 -- forskellige sted_id, ingen forælder. S's navn er en forudsætning (afviger det: KORT_SPOR2_SPRUNGET).
 -- Fejl før første klynge (intet skrevet): KORT_SPOR2_IKKE_EN_TRANSAKTION (filen køres ikke i én transaktion),

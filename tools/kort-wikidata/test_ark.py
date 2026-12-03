@@ -743,7 +743,8 @@ def test_forkert_gods_bevarer_type_og_splitter_gruppen(tmp_path):
     for i in (601, 602, 603):
         x = ud[i]
         assert x["niveau"] == 3 and x["qid"] is None and x["lat"] is None and x["type"] == "gods"
-        assert x["godshandling"] == {"estate_ids": [i], "genbrug_place_id": None, "parent_id": 77}
+        assert x["godshandling"] == {"estate_ids": [i], "genbrug_place_id": None, "parent_id": 77,
+                                    "genbrug_ryddet": True}
 
 
 def test_ingen_paa_qid_loes_gods_bevarer_type_gods_og_genbrug(tmp_path):
@@ -777,7 +778,8 @@ def test_ingen_paa_gods_med_qid_rydder_genbrug_taeller_det_og_bevarer_parent(tmp
     g["qid"] = "Q2666666"  # en række med en QID, som nu ryddes
     g["godshandling"] = {"estate_ids": [702], "genbrug_place_id": 55, "parent_id": 77}
     x, ryddet, r = _gods_ark(tmp_path, g, {"valg": "ingen"})
-    assert x["godshandling"] == {"estate_ids": [702], "genbrug_place_id": None, "parent_id": 77}
+    assert x["godshandling"] == {"estate_ids": [702], "genbrug_place_id": None, "parent_id": 77,
+                                    "genbrug_ryddet": True}
     assert ryddet == 1 and r["genbrug_ryddet"] == 1
 
 
@@ -956,7 +958,8 @@ def test_arkvalg_paa_en_gruppes_gods_splitter_gruppen_og_beholder_uaendrede_medl
     flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
     ud = {y["id"]: y for y in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines()) if y["art"] == "gods"}
     assert ud[801]["qid"] == q and ud[801]["type"] == "gods" and ud[801]["niveau"] == 1
-    assert ud[801]["godshandling"] == {"estate_ids": [801], "genbrug_place_id": None, "parent_id": 77}
+    assert ud[801]["godshandling"] == {"estate_ids": [801], "genbrug_place_id": None, "parent_id": 77,
+                                    "genbrug_ryddet": True}
     assert ud[802]["godshandling"] == {"estate_ids": [802], "genbrug_place_id": 55, "parent_id": 77}
     assert ud[802]["qid"] == "Q2777777"
 
