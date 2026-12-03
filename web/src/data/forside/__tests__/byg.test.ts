@@ -89,6 +89,29 @@ describe('forside/byg', () => {
     expect(fd.naevnt.data?.[1]).toEqual([{ subjekt_id: 2 }]);
   });
 
+  // Hændelserne starter før personlisten (#607 pkt 1c). Fejler begge (en presset base), må hændelsernes fejl ikke blive
+  // en ubehandlet afvisning, når personlistens fejl afbryder byggeriet (målt mod prod 3/12).
+  it('fejler personlisten og hændelserne, giver det 503 uden ubehandlet afvisning', async () => {
+    const ubehandlet: unknown[] = [];
+    const lyt = (e: unknown) => { ubehandlet.push(e); };
+    process.on('unhandledRejection', lyt);
+    try {
+      const sb = klient({ haendelseFejl: true });
+      const from = sb.from.bind(sb);
+      sb.from = (t: string) => {
+        const b = from(t) as Record<string, unknown>;
+        if (t === 'person') b.range = async () => ({ data: null, error: { code: '57014' } });
+        return b;
+      };
+      const svar = await forsideDataSvar(sb as never, NU);
+      expect(svar.status).toBe(503);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(ubehandlet).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', lyt);
+    }
+  });
+
   it('delvise biografier giver 200 og fem minutters cache', async () => {
     const fd = await byggForsideData(klient({ bioFejlFor: 2 }) as never, NU);
     expect(fd.bios.komplet).toBe(false);

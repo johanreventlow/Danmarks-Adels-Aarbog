@@ -10,8 +10,10 @@ const del = <T>(r: PromiseSettledResult<T>, komplet: (v: T) => boolean = () => t
   r.status === 'fulfilled' ? { komplet: komplet(r.value), data: r.value } : { komplet: false, data: null };
 
 export async function byggForsideData(sb: Sb, nu: Date): Promise<ForsideData> {
-  // Hændelserne afhænger ikke af personlisten og starter straks.
+  // Hændelserne afhænger ikke af personlisten og starter straks. Kaster personlisten nedenfor, når allSettled aldrig at
+  // tage imod hændelsernes udfald; den tomme handler forhindrer da en ubehandlet afvisning (allSettled ser stadig fejlen).
   const haendelserLoefte = bladrHaendelser(sb);
+  haendelserLoefte.catch(() => {});
   // Biografier og livsdatoer kun for personer, der kan komme på forsiden (kandidater.ts; et års margen for nytår).
   const { personIder, kandidater } = await hentForsideKandidater(sb, nu.getUTCFullYear() + 1);
   const [bios, haendelser, livsdato, historier, naevnt, billeder] = await Promise.allSettled([
