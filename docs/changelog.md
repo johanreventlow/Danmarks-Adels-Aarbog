@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-03 — Navnet står kun én gang i 1939-visningen hos fem personer (#541, rest)
+
+En måling med personsidens egen kode fandt 8 af 772 sammenlagte personer, hvis navn stod to gange i samme udgave
+(alle i 1939-visningen). Fem af dem er rettet.
+
+- **I prod (§80):** hos 27, 232 og 242 havde OCR læst bogens »Ditlev« som »Dillev«. Bogens påstand er rettet med
+  OCR-rettelsen; originalen er gemt i historikken.
+- **I koden:** et kaldenavn i parentes i personens egen post (»Marie (Mimi) Sophie«) dækker nu omtalens navn uden
+  parentesen, så 575 og 544 får én navnelinje. En omtale, der skriver noget nyt, vises stadig.
+- **Bevidst tilbage:** en anden stavemåde (373), en rangtitel (558) og en person kun med omtaler (785) står fortsat på
+  to linjer, så afvigelsen kan ses.
+
 ## 2026-12-02 — Fem 1939-importfejl rettet (#587, runde 1)
 
 Fund fra gennemgangen af 1939-dataene, rettet med redaktionens egne skriveveje; intet af bogens tekst er slettet.

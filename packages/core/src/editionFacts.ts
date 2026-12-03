@@ -223,7 +223,31 @@ const ord = (s: string) => s.split(/\s+/u).map((w) => w.replace(/^[,;:.]+|[,;:.]
 // »af«/»von« (»Marie von Holstein« — ellers et falsk ✓ i den anden udgave) dækkes ikke (projektejerens stramning og
 // slutreview 30/11).
 function navnDaekker(e: string, o: string, slaegtsord: ReadonlySet<string>): boolean {
-  const ee = e.trim().replace(/\s+/gu, ' '), oo = o.trim().replace(/\s+/gu, ' ');
+  return kaldenavnsformer(e).some((ee) => navnDaekkerOrdret(ee, o, slaegtsord));
+}
+
+// #541 restmåling 2/12: egen posts navn med et kaldenavn i parentes (»Marie (Mimi) Sophie«, »Hinrich (Henrik) Carl«)
+// dækker en omtale, der skriver navnet uden parentesen — enten uden kaldenavnet (»Marie Sophie«) eller med kaldenavnet i
+// stedet for ordet foran (»Henrik Carl«). Formerne udledes KUN af egen posts navn, så omtalen aldrig skjules, når den selv
+// rummer noget, egen post ikke har (et kaldenavn, et ekstra fornavn, en anden stavemåde). Højst tre parenteser.
+const KALDENAVN = /(\S+)\s+\(([\p{L}\p{M}' -]+)\)/gu;
+function kaldenavnsformer(e: string): string[] {
+  const ee = e.trim().replace(/\s+/gu, ' ');
+  const fund = [...ee.matchAll(KALDENAVN)];
+  if (!fund.length || fund.length > 3) return [ee];
+  let former = [''];
+  let rest = 0;
+  for (const m of fund) {
+    const foer = ee.slice(rest, m.index);
+    const kald = m[2].trim();
+    former = former.flatMap((f) => [`${f}${foer}${m[1]}`, `${f}${foer}${kald}`]);
+    rest = m.index! + m[0].length;
+  }
+  return [ee, ...former.map((f) => (f + ee.slice(rest)).replace(/\s+/gu, ' ').trim())];
+}
+
+function navnDaekkerOrdret(ee: string, o: string, slaegtsord: ReadonlySet<string>): boolean {
+  const oo = o.trim().replace(/\s+/gu, ' ');
   if (!ee) return false;
   for (let i = oo.indexOf(ee); i !== -1; i = oo.indexOf(ee, i + 1)) {
     const foer = oo[i - 1], efter = oo[i + ee.length];
