@@ -391,3 +391,269 @@ Pronstorf, Dobersdorf). Typefejl med rigtig koordinat: »Kiel« (57 fakta) → f
 `omtrentlig`; (b) stikprøven (E) får en fast kvote pr. niveau × slags (sikre steder, sikre godser, omtrentlige);
 (c) P31-typetabellen frasorterer administrative konstruktioner (valgkreds, kommune som forvaltningsenhed) eller
 foretrækker et by-emne med samme navn og koordinat i nærheden.
+
+## Fase 3 — Codex adversarial review (gpt-6.1-sol, 2026-12-03)
+
+Gennemgangen er statisk og skrivebeskyttet. Ingen database, netværk eller filer er ændret. SQL-forløbene nedenfor er udledt af funktionernes faktiske kode; de er ikke kørt mod PostgreSQL. Prod-tal, private målescripts og 7b-spec’en findes ikke i pakken og er derfor ikke efterprøvet.
+
+**Spec** nedenfor er [Wikidata-delspec’en](docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md). **Udkast** er [reviewet med H1–H12 og C1](docs/reviews/2026-12-03-kort-spor2-spec-review.md). De fem centrale funktioner — logning, upsert, delete, fortryd og godssammenlægning — har identiske funktionskroppe i `schema.sql` og migrationernes seneste definitioner.
+
+### H1 — bekræftet
+
+**HØJ.** Spec:139–142 kræver »Alt i samme ændringssæt som koordinaterne«, mens Spec:219 kræver »ét ændringssæt pr. sted og pr. gods«. Ved delt godssted er disse grænser uforenelige.
+
+`schema.sql:11533` afspiller events i »`ORDER BY seq DESC`«; `schema.sql:11550–11553` afviser divergens, og `schema.sql:11582–11585` sletter indsatte rækker. Fremmednøglerne fra `estate.sted_id` og `fact.sted_id` står i `schema.sql:64` og `schema.sql:3773`. Derfor kan en særskilt koordinatændring udløse divergens, og et andet gods’ reference kan blokere sletningen også med force.
+
+**Rettelsen holder kun delvist:** ét sæt pr. godssted-klynge løser importens indbyrdes overlap, forudsat at alle godser og stedets ændringer indgår. Det løser ikke H2’s ældre historik eller senere referencer. Prøven med tilfældig fortrydelsesrækkefølge skal afgrænses til importens uafhængige klynger.
+
+### H2 — bekræftet
+
+**HØJ.** `place` og `estate` har tomme `skip_cols` i `schema.sql:11041–11043`. `log_change` gemmer »`to_jsonb(OLD)`« og »`to_jsonb(NEW)`« (`schema.sql:11258`). En omdøbning via `red_saet_estate` journaliserer derfor også rækkens daværende `sted_id`, selv om selve UPDATE’en kun ændrer navn og slags (`schema.sql:6995`).
+
+Flyttes `sted_id` senere, divergerer det gamle sæt. Force genskaber snapshot-kolonnerne gennem `_version_upsert_row` (`schema.sql:11332–11353`) og kan dermed flytte godset tilbage til sognet.
+
+Runbookens anvisning om at fortryde én forkert handling findes faktisk i `docs/runbooks/2026-11-29-godser-fase1-fortryd.md:6–8`. Antallet af konkret berørte aktive godser kan ikke fastslås uden data.
+
+**Rettelse:** afgræns anti-målet og fastlæg afhængighedsrækkefølgen. H1’s klynger ophæver ikke dette problem. At springe divergerende sæt over giver en **delvis** fortrydelse; runbooken må ikke rapportere fuld genskabelse.
+
+### H3 — omkalibreret
+
+**MIDDEL for betydningen af usikkerhed; den påståede procesmodsigelse er ikke bevist.** Spec:34–40 beskriver fejl før de nye matcherregler i Spec:168–175. At stopreglen afviser sådanne resultater, er dens tilsigtede funktion.
+
+Binomialberegningerne er efterregnet: sandsynligheden for højst to fejl blandt 30 er **41,14 %** ved 10 % fejlrate og **15,14 %** ved 15 %. Men spec’en fastlægger ingen tolereret populationsfejlrate, som stikprøven kan bedømmes imod. »Flere dusin forkerte punkter« er derfor en fremskrivning.
+
+Det reelle problem er Spec:167: »Niveau 2 → `omtrentlig`«, selv om niveauet også omfatter usikker identitet. Forkert navnefælle og upræcis placering kræver forskellige afgørelser.
+
+**Rettelse:** skeln mellem identitetsfejl og geografisk upræcision. Udkastets automatiske flytning af alle søgefund uden for kernen til niveau 3 følger ikke af kodebeviset.
+
+### H4 — omkalibreret
+
+**MIDDEL.** Konflikten mellem forskellige sogne er reel. Spec:139–140 lover at bevare det gamle sogn, men udfylder kun en tom forælder. `schema.sql:50` har én »`parent_id BIGINT`« og udtrykkeligt »ingen hård FK«. To forskellige eksisterende sognerelationer kan ikke begge bevares ved at dele ét godssted med én forælder.
+
+Derimod er varianten **kun ét gods har et sogn** ikke i sig selv tabsgivende: sognet kan udfylde den fælles tomme forælder og bevares.
+
+**Rettelsen skal justeres:** afvis modstridende, ikke-NULL sogne eller få en eksplicit afgørelse. Et gods uden hidtidigt sogn behøver ikke afvises, fordi det genbrugte sted allerede har en forælder. Tilføj også selvreferencekontrollen i NY3; udkastets foreslåede lighedsvagt tillader den.
+
+### H5 — omkalibreret
+
+**MIDDEL.** Korttabet er bekræftet. `schema.sql:7160–7165` overtager kun kildens sted, når målets `sted_id` er NULL; ellers bliver forskellige steder »`konflikt`«. Den sammenlagte række filtreres bort i `packages/core/src/estates.ts:55`. Et tomt godssted på den overlevende række kan således skjule kildens præcise placering.
+
+Men formuleringen »hver senere sammenlægning« er for bred: samme sted giver ingen konflikt, og to brugbare steder medfører ikke nødvendigvis korttab.
+
+**Den foreslåede rettelse skaber nye fortrydelsesafhængigheder.** Lad A og B have hver sit importsæt og godssted. Efter rettelsen overtager A B’s sted under sammenlægningen:
+
+- A’s importsæt divergerer nu på `estate.sted_id`.
+- B’s importsæt kan ikke slette B’s godssted, fordi A peger på det — FK’en i `schema.sql:64` blokerer også med force.
+
+Sammenlægningen skal derfor fortrydes først. Rettelsen kræver denne kontrakt og regressionstilfældet; »samme ændringssæt« alene løser det ikke. At droppe B.4 løser heller ikke varianten med sogn på målet.
+
+### H6 — bekræftet
+
+**MIDDEL.** Begge klienter henter allerede alle steder med koordinat:
+
+- `web/src/data/model.ts:191`: »`.not('lat', 'is', null)`«.
+- `mobile/src/data/load.ts:496`: samme filter.
+
+De mangler de koordinatløse godssteder og `parent_id`. Desuden udfører `packages/core/src/buildGeo.ts:45` »`if (p.lat == null || p.lon == null) return`«, så disse rækker forsvinder før godsopslaget.
+
+Spec:207–208’s instruks om at få **forældrene** med identificerer derfor den forkerte manglende population.
+
+**Rettelsen holder:** hent også de koordinatløse godssteder, bevar et opslag over alle relevante steder, og slå derefter den effektive koordinat op. Begge klienter skal følge samme kontrakt. Fallback skal fortsat markeres omtrentligt og må ikke tilsidesætte den tilsigtede udelukkelse i NY5.
+
+### H7 — omkalibreret
+
+**MIDDEL, betinget integrationsrisiko.** Hashpåstanden er bekræftet. `schema.sql:27733–27737` hasher hele rækken og trækker kun cachefelter fra:
+
+> `RETURN private.reimport_canonical_json_sha256(v_row - v_cache);`
+
+Finalisering gemmer denne hash (`schema.sql:27921–27924`). Nye NULL-kolonner ændrer derfor efterbilledet. `place` og `estate` er begge klassen `slettes` (`schema.sql:27326–27327`).
+
+Derimod kan pakkens kode ikke bevise den beskrevne komplette 7b-fortrydelsesadfærd; den refererede 7b-spec og konkrete importtilstand mangler. Udkastet erkender også selv denne grænse.
+
+**Rettelse:** indfør en integrationsforudsætning om finaliserede importer med bevaret fortrydelsesmulighed. At udelade kun *åbne batcher* er utilstrækkeligt: efterbillederne gemmes netop ved finalisering. DDL før relevante finaliseringer er en brugbar løsning, men den faktiske prod-rækkefølge er ubekræftet.
+
+### H8 — omkalibreret
+
+**MIDDEL for manglende tilstandsforudsætninger.** Påstanden om `log_change` er korrekt:
+
+> `IF v_cs IS NULL OR v_cs = '' THEN RETURN NULL; END IF;`
+
+Det står i `schema.sql:11252`. Der findes ingen generel runtime-vagt på `place`, som ophæver denne bulksti. Den eksisterende verify-vagt kontrollerer registry-dækning og logtriggernes eksistens (`db-verify.sql:12171–12212`), ikke et aktivt ændringssæt.
+
+Men Spec:150 kræver allerede et aktivt sæt, og Spec:248 overlader bindingens implementering til byggeren. Det er derfor for stærkt at beskrive selve kravet som manglende.
+
+Der findes også et relevant mønster i #409: afvis aktivt fremmed sæt, åbn emnets sæt, kontrollér retur-id og nulstil konteksten (`docs/runbooks/2026-12-01-dato-409.sql:1149–1161`). Spor 3 er derimod en bulksti.
+
+**Rettelse:** behold den lokale vagt i kernen, og kræv godkendt førtilstand kontrolleret **under lås før skrivning**. En filhash opdager ikke senere omdøbning eller sammenlægning. `begin_change_set` genbruger desuden et aktivt sæt (`schema.sql:11219–11221`); batchløkken skal bevise de aftalte sætgrænser.
+
+### H9 — afvist
+
+Udkastet overser Spec:154’s eksplicitte eftertilstand:
+
+> »Et gods’ sted har `type = 'gods'`« … »tilstanden efter importen«.
+
+Kravet gælder dermed også genbrugte steder. At B.1 gentager typen ved oprettelse og ikke ved genbrug, ophæver ikke denne eftertilstand.
+
+Begge nuværende læsere bruger tom tekst, når stednavnet mangler (`web/src/data/public.ts:184`, `mobile/src/data/besiddelser.ts:44–45`). Spec:198–199 kræver forælderens navn for et godssted, og anti-målet i Spec:75 forbyder godsets eget navn som beliggenhed. Der er ikke dokumenteret et selvstændigt alvorligt hul her.
+
+Udkastets universelle »altid gods« skal dog afstemmes med områdemajoraterne; se NY5.
+
+### H10 — omkalibreret
+
+**MIDDEL for CHECK-kompatibilitet og den konkrete testfikstur.** `tests/sql/test-creation-import.sql:1116` indsætter faktisk:
+
+> `INSERT INTO public.place(navn,type,lat,lon)`
+
+uden de nye proveniensfelter. Den beskrevne strenge CHECK vil derfor afvise fiksturen; testen er ikke kørt her.
+
+Force omgår heller ikke en CHECK: `_version_upsert_row` udfører almindelig UPDATE/INSERT (`schema.sql:11351–11358`). En CHECK kan ikke ud fra rækken afgøre, om koordinaten stammer fra et gammelt snapshot.
+
+Derimod angiver Spec:107–113 allerede felternes domæner, og Spec:111 kræver typerne i `vocab`. Den præcise tabelhåndhævelse er en implementeringsdetalje, som bør testes mod mønstret i `schema.sql:6798–6800`.
+
+**Rettelse:** kræv gyldige domæner på alle skriveveje og opdatér fiksturen. Skriv ikke, at snapshotmålingen »forventes at give 0«: koden uden synlige place-writers beviser ikke fravær af historiske events. Den citerede R-fil findes heller ikke i pakken.
+
+### H11 — afvist
+
+Spec:178–180 kræver udtrykkeligt en privat inputfil. Det modsiges ikke af Spec:218–219’s krav om hashkontrol i datablokken. En runner kan indlæse filen i en midlertidig tabel eller generere en privat SQL-fil; databaseprocessen behøver ikke selv læse brugerens hjemmemappe.
+
+At #409 bruger en committet, genereret runbook (`docs/runbooks/2026-12-01-dato-409.sql:1–6`) gør ikke commit af spor 2’s data obligatorisk. D.6’s eksplicitte privatkrav har forrang.
+
+`place` er ganske rigtigt offentligt læsbar gennem `db-rls.sql:355–369`, men det tillader ikke automatisk offentliggørelse af arkets personkontekst. Udkastets alternative forslag om at tillade runbooken i repoet bør derfor ikke accepteres uden særskilt indholdsvurdering.
+
+### H12 — afvist
+
+Fremadrettet rækkefølge er korrekt og eksplicit: **DDL → merge → data** (`Spec:215–220`, `Spec:234`).
+
+Manglende fuld DDL-fortryd er ikke i sig selv en fejl: datablokken kan fortrydes, mens kompatible kolonner og funktioner bliver liggende. Det er også et eksisterende mønster; godsrunbooken siger »DDL’en … bliver liggende« (`docs/runbooks/2026-11-29-godser-fase1-fortryd.md:10`).
+
+Udkastets tekniske observation er korrekt: fjernes kolonner, som klienterne læser, kan kortet blive tomt via fejlfallbacken (`web/src/data/model.ts:191`, `mobile/src/data/load.ts:496–497`). Men spec’en instruerer ikke i denne usikre handling. Hvis fuld DDL-tilbagerulning tilføjes, skal **begge** klienter håndteres før kolonnerne fjernes; det begrunder ikke i sig selv et blokerende fund.
+
+### C1 — omkalibreret
+
+**MIDDEL; klassifikationsproblemet er understøttet, målingen er ubekræftet.** `sample_t1.py`, kandidaterne og stikprøvens 40 svar findes ikke i pakken. Derfor kan hverken 39/40 eller de konkrete Wikidata-koblinger efterprøves.
+
+Designproblemet kan derimod konstateres: niveau 1 beskrives med en bred typeoverensstemmelse (`Spec:29`), og hele niveauet oversættes til `sikker` (`Spec:167`). Der mangler en regel om, at den matchede geografiske enhed også skal svare til det efterspurgte sted — eksempelvis kirken frem for kirkebyen.
+
+**Rettelsen holder:** markér dokumenteret fallback til by/kommune som omtrentlig, og dæk sted/gods samt relevante fallbacktyper i kontrollen. Nye regler må ikke godkendes alene på den utilgængelige stikprøves tal.
+
+### NY1 [HØJ] — Fortryd kan lykkes og efterlade senere stedreferencer uden mål
+
+H1 omtaler FK-afvisning, men flere eksisterende stedreferencer har **ingen FK**.
+
+`schema.sql:3784–3787` lagrer relationers ender polymorft. `db-verify.sql:10235–10238` viser understøttede relationer fra media til `place`. `place.parent_id` har heller ingen FK (`schema.sql:50`).
+
+**Konkret forløb:** spor 2 opretter godssted P og flytter et gods til P. Et senere sæt knytter et billede til P. Billedrelationen ændrer ikke selve P. Fortryd af importsættet kan derfor bestå rækkesammenligningen, flytte godset tilbage og udføre:
+
+> `DELETE FROM %I WHERE %s`
+
+via `schema.sql:11367`. Billedrelationen bliver stående med et ikke-eksisterende mål. Senere børn med `parent_id=P` har samme problem.
+
+Fortrydelsens afsluttende linkvagt omfatter kun `person`, `family` og `media` (`schema.sql:11610`), ikke `place`. `red_doede_links` kan efterfølgende rapportere stedlinks (`schema.sql:14394`), men forhindrer ikke sletningen.
+
+**Rettelse:** stedets fortrydelseskontrakt skal omfatte alle indgående referencer under en låseprotokol, der forhindrer nye referencer under kontrollen. Afvis sletning ved senere afhængigheder; afprøv både polymorfe referencer og `parent_id`.
+
+### NY2 [HØJ] — Arkets personkontekst er ikke afgrænset af stedernes inputfilter
+
+Spec D.0 filtrerer **steder** efter mindst én synlig anvendelse. Spec:188–189 tillader derefter kontekst med »antal; nogle afdøde personer med begivenhed og år« uden at kræve samme synlighed for hver kontekstrække.
+
+Et sted, som både bruges af en offentlig og en privat person, består stedfilteret. En efterfølgende optælling eller udvælgelse af alle afdøde brugere kan derfor medtage privat personkontekst.
+
+Den eksisterende synlighedskontrakt er desuden stærkere end afdød/ikke-privat: `db-rls.sql:105–110` kræver også ikke-staged og:
+
+> `not public.person_gruppe_skjult(pid)`
+
+Sidstnævnte skjuler også et tilsyneladende afdødt alias, når et andet medlem af identitetsgruppen er levende eller privat (`schema.sql:7824–7840`).
+
+**Rettelse:** kræv `person_offentlig`-ækvivalent synlighed for **alle** personnavne, eksempler og optællinger i eksport, stikprøve og ark. At `place` selv er anon-læsbar beskytter ikke personkonteksten. Dette er et hul i eksportkontrakten; der er ikke påvist en eksisterende lækket fil.
+
+### NY3 [MIDDEL] — Et allerede korrekt sted kan blive sin egen forælder
+
+Spec:139–140 behandler godsets aktuelle `sted_id` som et sogn. Koden garanterer ikke den betydning: `red_opret_estate` accepterer ethvert eksisterende sted og skriver id’et direkte (`schema.sql:10519–10526`); mobilwriteren videresender det (`mobile/src/data/redaktionWrite.ts:343–349`).
+
+**Tilladt tilstand:** et gods peger allerede på sit eget sted P, og P har ingen forælder. B.1 genbruger P; B.3 bruger det gamle `sted_id=P` som forælder. Resultatet bliver `P.parent_id=P`.
+
+Ingen constraint på `place` forhindrer dette (`schema.sql:46–52`). H4’s foreslåede vagt tillader også tilfældet, fordi den eksisterende forælder er NULL.
+
+**Konsekvens:** godssiden kan igen vise godsets eget navn som beliggenhed, og koordinatløs fallback kan ikke finde et overordnet sogn.
+
+**Rettelse:** skeln mellem et hidtidigt godssted og en hidtidig administrativ placering. Genbrug af den aktuelle stedreference skal være en no-op for hierarkiet; afvis selvreference og cykler. Tilfældet er schema-tilladt, men ikke påvist i prod.
+
+### NY4 [MIDDEL] — Vielsessteder på familiefakta mangler en inputvej
+
+Spec:164–166 tillader steder gennem fakta om en synlig person, godser og deres overordnede steder. Den angiver ingen selvstændig adgang gennem offentlige **familiefakta**.
+
+Kortet har allerede denne datakilde:
+
+> `f.subjekt_type === 'family' && ft === 'vielse'`
+
+i `packages/core/src/buildGeo.ts:107`. Et sted, der kun bruges til en offentlig families vielse, falder dermed uden for den beskrevne inputpopulation og bliver ikke beriget.
+
+**Rettelse:** medtag steder fra offentlige familiefakta med `family_offentlig` som gate. Den eksisterende gate kræver mindst ét medlem og ingen ikke-offentlige medlemmer (`db-rls.sql:127–134`). Brug samme afgrænsning i arkets kontekst og optællinger.
+
+### NY5 [MIDDEL] — Områdemajorater bliver omfattet af sogn-fallback
+
+Spec:125–127 kræver, at et majorat, hvis match er et område, får:
+
+> »ingen koordinat — samme regel som lande og regioner«.
+
+Men Spec:205–208 placerer generelt godser uden egen koordinat på forælderens punkt. Et områdemajorat med et koordinatsat sogn får derfor alligevel en nål.
+
+Samtidig kræver Spec:154 `type='gods'` efter importen. Det fjerner muligheden for at bruge områdets `type='region'` som entydig udelukkelsesgrund. `godserPaaKortet` filtrerer kun ikke-godser og sammenlagte rækker (`packages/core/src/estates.ts:49–55`).
+
+**Rettelse:** skeln mellem manglende præcis koordinat og en enhed, der bevidst skal holdes ude af punktkortet. Fastlæg denne forskel i data-/læserkontrakten, og lad fallback respektere den. Ellers kan byggeren ikke samtidig opfylde B, C og F.
+
+**Samlet dom: NO-GO.** Blokerende er H1–H2’s uafklarede fortrydelseskontrakt, NY1’s mulighed for succesfuld fortryd med efterladte referencer og NY2’s utilstrækkelige synlighedskontrakt for arket. H5’s rettelse kræver en eksplicit afhængighedsrækkefølge, og NY5 kræver en entydig afgørelse før implementering. H9, H11 og H12 bør ikke videreføres som selvstændige blokeringer.
+
+## Fase 4 — afstemning (2026-12-03)
+
+Verdict: **NO-GO for spec'en i nuværende form** (Codex: NO-GO; Claude enig). Kernen er fortrydelseskontrakten.
+
+**Bekræftet (efterprøvet af Claude i denne afstemning):**
+- **H1:** `red_fortryd_change_set` afspiller i `seq DESC`, afviser divergens (`schema.sql:11533`, `:11550-11553`) og sletter
+  indsatte rækker (`:11582-11585`). B.5 og G.3 kan ikke begge gælde.
+- **H2:** `log_change` gemmer hele rækken (`:11258`), og sammenligningen bruger de kolonner, der står på begge sider
+  (`:11539-11549`). `estate.sted_id` står i alle ældre gods-sæt. At flytte det gør dem divergerende, og force genskaber
+  sognet (`_version_upsert_row`, `:11351-11353`).
+- **H8:** `log_change` logger intet uden aktivt sæt (`:11252`).
+- **NY1:** relationers ender er polymorfe uden FK (`schema.sql:3784-3787`). Vagten efter fortryd tjekker kun
+  person/family/media (`:11610`). `place.parent_id` har ingen FK (`:50`).
+- **NY2:** `person_offentlig` kræver også ikke-staged og `not person_gruppe_skjult` (`db-rls.sql:105-110`). D.0's
+  »ikke levende, ikke privat« er svagere.
+- **NY3:** `red_opret_estate` skriver ethvert `p_sted_id` direkte (`schema.sql:10519-10526`).
+- **NY4:** målingens `pull.R` talte kun `subjekt_type='person'`. Vielser ligger på `family` (`buildGeo.ts:107`).
+- **NY5:** spec B (områdemajorat uden koordinat) modsiger F (sogn-fallback for godser uden koordinat).
+- **C1:** Claudes måling (`sample_t1.py`, 40 af 179 niveau 1-steder). Codex kunne ikke se data; designproblemet
+  (kirke → by markeres `sikker`) står alene på spec-teksten.
+
+**Omkalibreret (Codex' omkalibrering accepteret):**
+- H3: skeln **identitetsfejl** (navnefælle, andet land) fra **geografisk upræcision**. `omtrentlig` = samme sted,
+  upræcist punkt. Identitetsusikker → niveau 3. Søgefund uden for kernen flyttes ikke automatisk til niveau 3; de
+  stikprøves som eget lag.
+- H4, H5, H7, H10: reelle, men smallere end Opus skrev (se Codex-sektionen).
+
+**Afvist:** H9 (spec:154 dækker genbrug), H11 (D.6 står; runneren læser den private fil ind i en midlertidig tabel),
+H12 (DDL bliver liggende, som i godser-fase 1; klienter rulles tilbage før en eventuel kolonnefjernelse).
+
+**Afgørende fund i afstemningen — fortryd-roden kan fjernes:** `_version_upsert_row` skriver kun snapshottets
+kolonner (`schema.sql:11330-11353`, »Kun kolonner i snapshot'et«), og sammenligningen udelader kolonner, der mangler på
+én side (Review 37 D2, `:11539-11549`). En **ny kolonne** på `estate` kan derfor hverken give divergens i ældre sæt
+eller rulles tilbage af dem, heller ikke med force. Forslag (kræver PE's bekræftelse, da det ændrer B's mekanisme):
+
+> Valg A gennemføres med **`estate.godssted_id → place(id)` (ny kolonne med FK)** i stedet for at flytte
+> `estate.sted_id`. `sted_id` forbliver sognet.
+
+Det opløser H2 helt (ingen ældre gods-sæt rammes), H4 (sognet går aldrig tabt), NY3 (ingen selvreference via
+`sted_id`), H9/F's godsside-ændring (siden viser stadig `sted_id` = sognet), og det meste af H5 (sammenlægning
+kopierer `sted_id` som i dag; en overlevende uden `godssted_id` falder tilbage til sognets punkt, mærket omtrentligt).
+Tilbage står: H1 (ét sæt pr. godssted-klynge: stedets INSERT/UPDATE + alle godsers `godssted_id`), NY1 (spor 2's
+fortryd-runbook tjekker indgående referencer til et indsat sted: `fact.sted_id`, `estate.sted_id/godssted_id`,
+relationers ender, `place.parent_id`, medier, og afviser), H7 (DDL før 7b-finalisering), H8, NY2, NY4, NY5, C1, H3, H10.
+
+**Impact-buckets (bekræftede + omkalibrerede):**
+- Hård runtime-fejl: 1 (H10: `tests/sql/test-creation-import.sql:1116` bliver rød).
+- Lydløs korruption / semantisk drift: 7 (H2, H4, H5, NY1, NY3, NY5, H6).
+- Falsk tryghed / proces: 7 (H1, H3, H7, H8, C1, NY2, NY4).
+- Oprydning: 0. Afvist: 3 (H9, H11, H12).
+
+**Læring:** et nyt felt slår et genbrugt redaktionelt felt, når ældre ændringssæt ellers skal kunne fortrydes. D2-reglen
+gør nye kolonner immune over for gamle snapshots (samme princip som spor 3's egne kolonner, men uden `skip_cols`).
