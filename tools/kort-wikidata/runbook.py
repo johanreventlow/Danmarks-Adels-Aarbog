@@ -9,16 +9,21 @@ Input (privat, uden for repoet):
 - `alle_steder.json` fra udtraek.R (Task 5), som standard ved siden af inputfilen: førtilstanden for et genbrugt sted
   uden egen sted-linje og for stedet bag en genberegnet forælder.
 
-Output: én SQL-fil (psql, én transaktion), der aldrig overskrives. Returværdien (og CLI'ens udskrift) er filens
-sha256. Filen bærer inputfilens, mærkets og alle_steder.json's sha256 samt HTML-, svar- og matchfilens sha256 fra
-mærket i sit hoved. Den rummer steds- og godsnavne (som forudsætninger), aldrig personer og aldrig kandidatlister.
+Output: `<ud>` (SQL) og `<ud>.sha256` (`<sha>  <navn>`, tjekbar med `shasum -a 256 -c`), begge skrevet atomisk og
+aldrig overskrevet. Returværdien (og CLI'ens udskrift) er filens sha256. SQL'en har ingen BEGIN/COMMIT og ingen
+psql-metakommandoer: den køres i ÉN transaktion af kalderen (`psql -1 -f` eller Supabase-MCP `apply_migration`) og
+afviser selv at køre uden (KORT_SPOR2_IKKE_EN_TRANSAKTION). Den bærer inputfilens, mærkets og alle_steder.json's
+sha256 samt HTML-, svar- og matchfilens sha256 fra mærket i sit hoved og igen i sidste linje af udskriften
+(KORT_SPOR2_BEVIS, med de forventede tal). Den rummer steds- og godsnavne (som forudsætninger), aldrig personer og
+aldrig kandidatlister.
 
 Klynger (spec G.3, H1): ét ændringssæt pr. klynge. En godsklynge = én godshandling (et godssted og alle de godser, der
 får det som godssted_id); en stedklynge = ét øvrigt sted på niveau 1/2. Ingen række skrives i to klynger. Et genbrugt
 sted skrives kun i godsets klynge; dets egen sted-linje skal være enig med godslinjen, ellers afvises filen.
 
-Generatoren afviser (SystemExit, intet skrevet) i stedet for at gætte: se `_fejl`-kaldene. Kørsel og fortrydelse:
-.superpowers/sdd/2026-12-03-kort-spor2-wikidata/task-7-report.md og docs/runbooks/2026-12-03-kort-spor2-fortryd.sql.
+Generatoren afviser (SystemExit, intet skrevet) i stedet for at gætte: se `_fejl`-kaldene. Kørsel, sha-tjek, backup,
+generalprøve, prod og fortrydelse: docs/runbooks/2026-12-03-kort-spor2-datablok.md (fortryd:
+docs/runbooks/2026-12-03-kort-spor2-fortryd.sql).
 """
 from __future__ import annotations
 
@@ -49,6 +54,7 @@ def _laes_modul(navn: str, fil: str):
 match = _laes_modul("kort_match", "match.py")
 byg_ark = _laes_modul("kort_byg_ark", "byg_ark.py")
 
+RUNBOOK_DOK = "docs/runbooks/2026-12-03-kort-spor2-datablok.md"
 TAG = "$kortspor2$"
 OPERATION = "kort_spor2"
 PRAEFIKS = "kort-spor2:"
@@ -170,21 +176,39 @@ def _valider_raekke(r: dict):
 
 
 def _foer_sted(pid: int, steder: dict, alle: dict, hvorfor: str) -> dict:
-    """Et steds førtilstand: fra dets sted-linje, ellers fra alle_steder.json (Task 5-kontrakten). Afviser uden."""
+    """Et steds førtilstand: fra dets sted-linje, ellers fra alle_steder.json (Task 5-kontrakten). Afviser uden.
+
+    Fix-runde 1 (I3): førtilstanden dækker også koord_kilde og koord_sikkerhed, som kernen overskriver. En sted-linje
+    skal have begge felter (Task 5's `foer`); alle_steder.json har dem ikke (kun id, navn, type, parent_id, lat, lon),
+    så dér læses de som ukendte. Et udtræk fra før DDL'en har koordinater uden kilde; DDL-blokken backfiller netop de
+    rækker (`lat IS NOT NULL AND koord_kilde IS NULL`) til 'ukendt'/'sikker', så det er den forventede værdi. Efter
+    DDL'en kan en koordinat ikke stå uden kilde (CHECK place_koord_proveniens), så reglen rammer kun før-DDL-udtræk."""
     if pid in steder:
         f = steder[pid]["foer"]
+        felter = STEDFELTER + ("koord_kilde", "koord_sikkerhed")
     elif pid in alle:
         f = alle[pid]
+        felter = STEDFELTER
     else:
         _fejl(f"sted {pid} ({hvorfor}): førtilstanden mangler — hverken en sted-linje eller en række i alle_steder.json")
-    for k in STEDFELTER:
+    for k in felter:
         if k not in f:
             _fejl(f"sted {pid} ({hvorfor}): førtilstanden mangler feltet {k}")
     if not isinstance(f["navn"], str) or not f["navn"].strip():
         _fejl(f"sted {pid} ({hvorfor}): førtilstanden har intet navn")
     ud = {k: f[k] for k in STEDFELTER}
     ud["wikidata_qid"] = f.get("wikidata_qid")
+    kilde, sik = f.get("koord_kilde"), f.get("koord_sikkerhed")
+    if f["lat"] is not None and kilde is None:
+        kilde, sik = "ukendt", (sik if sik is not None else "sikker")
+    ud["koord_kilde"], ud["koord_sikkerhed"] = kilde, sik
     return ud
+
+
+def _bevar_koordinat(pid: int, ny_lat, fs: dict, hvad: str):
+    """I1: ingen skrivning må sætte lat/lon NULL på et sted, hvis førtilstand har en koordinat (alle veje)."""
+    if ny_lat is None and fs["lat"] is not None:
+        _fejl(f"sted {pid}: {hvad} ville fjerne stedets eksisterende koordinat — afgør det i arket/flet")
 
 
 def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
@@ -274,6 +298,8 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
                               f"uenig med godslinjen om {f} — afgør det i arket/flet (fx et arkvalg på kun den ene)")
             if rep["type"] == "region" and fs["lat"] is not None:
                 _fejl(f"sted {genbrug}: et områdemajorat (region) kan ikke genbruge et sted med koordinat")
+            if k["qid"] is not None:  # så kaldes saet_stedkoordinat, som skriver lat/lon (også NULL)
+                _bevar_koordinat(genbrug, rep["lat"], fs, f"godshandlingen {list(noegle)} (QID uden koordinat)")
             k["foer_sted"] = fs
             k["navn"] = None
             k["parent"] = ("fil", gh["parent_id"]) if gh.get("parent_id") is not None else ("ingen", None)
@@ -303,8 +329,7 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
         if r["niveau"] not in (1, 2) or pid in genbrug_hos:
             continue
         fs = _foer_sted(pid, steder, alle, "sted-linjen")
-        if r["lat"] is None and fs["lat"] is not None:
-            _fejl(f"sted {pid}: skrivningen ville fjerne stedets eksisterende koordinat (type {r.get('type')!r})")
+        _bevar_koordinat(pid, r["lat"], fs, f"skrivningen (type {r.get('type')!r})")
         klynger.append({"art": "sted", "pid": pid, "foer_sted": fs, "qid": r["qid"], "lat": r["lat"],
                         "lon": r["lon"], "sikkerhed": r["sikkerhed"] if r["lat"] is not None else None,
                         "type": r.get("type"), "parent": ("-", None)})
@@ -329,7 +354,9 @@ def _foer_sted_sql(pid: int, fs: dict) -> str:
             f"\n       AND {_koord_lig('p.lat', fs['lat'])} AND {_koord_lig('p.lon', fs['lon'])}"
             f"\n       AND p.parent_id IS NOT DISTINCT FROM {_id(fs['parent_id'])}"
             f" AND p.type IS NOT DISTINCT FROM {_tekst(fs['type'])}"
-            f"\n       AND p.wikidata_qid IS NOT DISTINCT FROM {_tekst(fs.get('wikidata_qid'))}")
+            f"\n       AND p.wikidata_qid IS NOT DISTINCT FROM {_tekst(fs.get('wikidata_qid'))}"
+            f"\n       AND p.koord_kilde IS NOT DISTINCT FROM {_tekst(fs['koord_kilde'])}"
+            f" AND p.koord_sikkerhed IS NOT DISTINCT FROM {_tekst(fs['koord_sikkerhed'])}")
 
 
 def _saet_kald(sted_sql: str, k: dict) -> str:
@@ -524,14 +551,21 @@ def byg_sql(klynger: list[dict], shaer: dict) -> str:
 -- {af - n_gods} stedklynger. Ét DO-statement og ét ændringssæt (operation '{OPERATION}', summary '{PRAEFIKS} <art> <id>') pr.
 -- klynge; ingen række står i to klynger. Alt i ÉN transaktion: en fejl ruller det hele tilbage.
 --
--- Kør (som ejer-rollen, psql; ikke Supabases SQL-editor — filen bruger psql's \\if):
---   prøve (rulles tilbage): psql -X -v ON_ERROR_STOP=1 -v proeve=1 -f <denne fil>
---   kørsel:                  psql -X -v ON_ERROR_STOP=1 -f <denne fil>
--- Fortryd: docs/runbooks/2026-12-03-kort-spor2-fortryd.sql (finder selv sættene; kør med -v proeve=1 først).
--- Kør kun, når ingen anden redigerer (låserne kan ellers give lock timeout eller baglås; så er intet skrevet).
+-- Runbook: {RUNBOOK_DOK}. Trinene, kort:
+--   1. sha-tjek af denne fil mod generatorens sidefil: shasum -a 256 -c <fil>.sha256 (Linux: sha256sum -c);
+--   2. backup af place og estate til ~/.private/ (se runbooken);
+--   3. generalprøve på en prod-kopi/stand-in (rulles tilbage): psql -X -v ON_ERROR_STOP=1 -c BEGIN -f <fil> -c ROLLBACK
+--      — mål tiden;
+--   4. prod, kun på projektejerens ja og uden andre redaktører: psql -X -1 -v ON_ERROR_STOP=1 -f <fil>
+--      (eller Supabase-MCP apply_migration med filens indhold); gem udskriften — sidste linje er KORT_SPOR2_BEVIS;
+--   5. verify-enheden kort-spor2-koordinater skal være grøn;
+--   6. fortryd: docs/runbooks/2026-12-03-kort-spor2-fortryd.sql (finder selv sættene).
+-- Filen har ingen BEGIN/COMMIT og ingen psql-metakommandoer; kørt uden én omsluttende transaktion afviser den sig selv
+-- (KORT_SPOR2_IKKE_EN_TRANSAKTION), før noget er skrevet.
 --
 -- Pr. klynge: (1) et aktivt ændringssæt i sessionen → KORT_SPOR2_SAET (fejl); (2) lås klyngens rækker FOR NO KEY
--- UPDATE i id-orden; (3) førtilstanden: place.navn/lat/lon/parent_id/type/wikidata_qid og estate.navn/slags/sted_id,
+-- UPDATE i id-orden; (3) førtilstanden: place.navn/lat/lon/parent_id/type/wikidata_qid/koord_kilde/koord_sikkerhed og
+-- estate.navn/slags/sted_id,
 -- godssted_id IS NULL, ingen sammenlagt_i-relation, ingen række på en 7b-skriveliste med åbent vindue
 -- (private.creation_import.vindue_lukket_at IS NULL) — en afvigelse giver NOTICE KORT_SPOR2_SPRUNGET og springer
 -- klyngen over uden fejl og uden ændringssæt; (4) begin_change_set og bevis for et nyt, tomt sæt; (5) kernen
@@ -544,14 +578,30 @@ def byg_sql(klynger: list[dict], shaer: dict) -> str:
 -- bruges ikke): har godserne præcis ét sted_id S, og har S samme normaliserede navn som det nye godssted (S var
 -- genbrugsmålet), bliver forælderen S's parent_id, læst under låsen; ellers S selv. Har godserne intet eller flere
 -- forskellige sted_id, ingen forælder. S's navn er en forudsætning (afviger det: KORT_SPOR2_SPRUNGET).
--- Fejl før første klynge (intet skrevet): KORT_SPOR2_AKTOER (ingen redaktionsprofil), KORT_SPOR2_DDL_MANGLER (blokken
--- kort-spor2-koordinater er ikke i basen), KORT_SPOR2_7B_MANGLER (skrivelisten findes ikke),
--- KORT_SPOR2_ESTATE_SAET_EFTER_DDL (et ændringssæt uden for kort spor 2 har logget en af filens godser med
--- godssted_id i snapshottet: det er skrevet efter DDL'en og før importen og kunne bagefter kun fortrydes med force).
--- Til sidst: KORT_SPOR2_DATABLOK skrevet=<n> sprunget=<m> klynger={af}, listen over sprungne og sættene.
+-- Fejl før første klynge (intet skrevet): KORT_SPOR2_IKKE_EN_TRANSAKTION (filen køres ikke i én transaktion),
+-- KORT_SPOR2_STANDARD_STRINGS (standard_conforming_strings er ikke on: literalerne ville kunne læses anderledes),
+-- KORT_SPOR2_AKTOER (ingen redaktionsprofil), KORT_SPOR2_DDL_MANGLER (blokken kort-spor2-koordinater er ikke i basen),
+-- KORT_SPOR2_7B_MANGLER (skrivelisten findes ikke), KORT_SPOR2_ESTATE_SAET_EFTER_DDL (et af filens godser er redigeret
+-- efter spor 2's DDL i et sæt uden for kort spor 2 — snapshottet har godssted_id, så sættet kunne efter importen kun
+-- fortrydes med force; afklar det, før filen køres eller genkøres).
+-- Til sidst: KORT_SPOR2_DATABLOK skrevet=<n> sprunget=<m> klynger={af}, listen over sprungne og sættene, og som
+-- sidste linje KORT_SPOR2_BEVIS med filens kilde-shaer og de forventede tal (bevis i den gemte udskrift).
 """
     start = f"""
-BEGIN;
+-- Én omsluttende transaktion er et krav: markøren sættes transaktionslokalt og læses i næste sætning. Uden en
+-- transaktion (autocommit) er den væk igen, og filen stopper her.
+SELECT set_config('kort_spor2.transaktion', pg_current_xact_id()::text, true) IS NOT NULL AS transaktion;
+DO {TAG}
+BEGIN
+  IF coalesce(current_setting('kort_spor2.transaktion', true), '') IS DISTINCT FROM pg_current_xact_id()::text THEN
+    RAISE EXCEPTION 'KORT_SPOR2_IKKE_EN_TRANSAKTION: kør filen i én transaktion (psql -1 eller apply_migration) — intet skrevet'
+      USING ERRCODE = '25000';
+  END IF;
+  IF current_setting('standard_conforming_strings') IS DISTINCT FROM 'on' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_STANDARD_STRINGS: standard_conforming_strings skal være on — intet skrevet'
+      USING ERRCODE = '22000';
+  END IF;
+END {TAG};
 SET LOCAL lock_timeout = '10s';
 SET LOCAL statement_timeout = '110s';
 SELECT set_config('request.jwt.claim.sub',
@@ -591,7 +641,7 @@ BEGIN
      AND (coalesce(ce.foer ? 'godssted_id', false) OR coalesce(ce.efter ? 'godssted_id', false))
      AND cs.operation IS DISTINCT FROM '{OPERATION}';
   IF v_n > 0 THEN
-    RAISE EXCEPTION 'KORT_SPOR2_ESTATE_SAET_EFTER_DDL: % hændelser på filens godser er logget efter DDL''en og før importen — intet skrevet', v_n
+    RAISE EXCEPTION 'KORT_SPOR2_ESTATE_SAET_EFTER_DDL: % hændelser — et af filens godser er redigeret efter spor 2''s DDL (snapshot med godssted_id, uden for kort spor 2); fortryd/genkørsel kræver afklaring — intet skrevet', v_n
       USING ERRCODE = '55000';
   END IF;
 END {TAG};
@@ -622,11 +672,8 @@ SELECT format('KORT_SPOR2_SAET nr=%s %s %s saet=%s sted=%s', nr, art, id, change
   FROM pg_temp.ks2_saet ORDER BY nr;
 SELECT format('KORT_SPOR2_DATABLOK skrevet=%s sprunget=%s klynger=%s',
               (SELECT count(*) FROM pg_temp.ks2_saet), (SELECT count(*) FROM pg_temp.ks2_sprunget), {af}) AS resultat;
-\\if :{{?proeve}}
-ROLLBACK;
-\\else
-COMMIT;
-\\endif
+-- Bevis i den gemte udskrift (I2): filens kilde-shaer og generatorens forventede tal.
+SELECT 'KORT_SPOR2_BEVIS input={shaer['input']} maerke={shaer['maerke']} match={shaer['match']} html={shaer['html']} svar={shaer['svar']} alle_steder={shaer['alle']} klynger={af} godsklynger={n_gods} stedklynger={af - n_gods} godser={len(godser)} nye_godssteder={n_nye}' AS bevis;
 """
     return hoved + start + "\n" + "\n\n".join(blokke) + "\n" + slut
 
@@ -648,8 +695,10 @@ def generer(input_sti, ud_sql, alle_steder_sti=None) -> str:
     input_sti = byg_ark.uden_for_repo(input_sti)
     ud = byg_ark.uden_for_repo(ud_sql)
     alle_sti = byg_ark.uden_for_repo(alle_steder_sti if alle_steder_sti else input_sti.with_name("alle_steder.json"))
-    if ud.exists():
-        _fejl(f"{ud} findes allerede — datablokken overskrives aldrig; vælg et nyt filnavn")
+    sha_sti = ud.with_name(ud.name + ".sha256")
+    for p in (ud, sha_sti):
+        if p.exists():
+            _fejl(f"{p} findes allerede — datablokken og dens sha overskrives aldrig; vælg et nyt filnavn")
     rækker, input_sha = byg_ark.laes_input(input_sti)
     maerke, maerke_sha = _laes_maerke(input_sti, input_sha)
     if not alle_sti.is_file():
@@ -664,9 +713,11 @@ def generer(input_sti, ud_sql, alle_steder_sti=None) -> str:
     klynger = planlaeg(rækker, alle)
     tekst = byg_sql(klynger, {"input": input_sha, "maerke": maerke_sha, "match": maerke["input_sha256"],
                               "html": maerke["html_sha256"], "svar": maerke["svar_sha256"], "alle": _sha(alle_raa)})
+    sha = _sha(tekst.encode("utf-8"))
     ud.parent.mkdir(parents=True, exist_ok=True)
     _skriv_atomisk(ud, tekst)
-    return _sha(tekst.encode("utf-8"))
+    _skriv_atomisk(sha_sti, f"{sha}  {ud.name}\n")  # sidst: tjekbar med shasum -a 256 -c / sha256sum -c
+    return sha
 
 
 def main(argv=None) -> int:
@@ -677,6 +728,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     sha = generer(a.input, a.ud, a.alle_steder)
     print(f"datablok: {a.ud} sha256 {sha}")
+    print(f"sha-fil: {a.ud}.sha256 (tjek: shasum -a 256 -c / sha256sum -c; runbook: {RUNBOOK_DOK})")
     return 0
 
 

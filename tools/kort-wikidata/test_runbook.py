@@ -222,7 +222,7 @@ def test_hovedet_baerer_shaerne(tmp_path):
     input_sha = hashlib.sha256(p.read_bytes()).hexdigest()
     maerke_sha = hashlib.sha256((tmp_path / "in" / "match-godkendt.jsonl.godkendt.json").read_bytes()).hexdigest()
     alle_sha = hashlib.sha256((tmp_path / "in" / "alle_steder.json").read_bytes()).hexdigest()
-    hoved = sql[:sql.index("BEGIN;")]
+    hoved = sql[:sql.index("DO $kortspor2$")]  # fix-runde 1: filen har ingen BEGIN
     for s in (input_sha, "a" * 64, "b" * 64, "c" * 64, maerke_sha, alle_sha):
         assert s in hoved
     assert sha not in sql  # filen kan ikke bære sin egen sha
@@ -483,3 +483,126 @@ def test_navne_staar_aldrig_i_kommentarer(tmp_path):
     for linje in sql.splitlines():
         if linje.lstrip().startswith("--"):
             assert "Ravnsby" not in linje and "Lindholm" not in linje and "Tornekær" not in linje
+
+
+# --- fix-runde 1 ----------------------------------------------------------------------------------------------------
+
+REPO = HER.parents[1]
+FORTRYD = REPO / "docs" / "runbooks" / "2026-12-03-kort-spor2-fortryd.sql"
+
+
+def test_i1_genbrug_uden_koordinat_paa_sted_med_koordinat_afvises(tmp_path):
+    """I1: en godshandling med QID, men uden koordinat, må ikke nulstille et genbrugt steds koordinat."""
+    rækker = standard()
+    for f, v in (("lat", None), ("lon", None), ("sikkerhed", None)):
+        rækker[2][f] = v
+    alle = [dict(s, lat=56.6, lon=9.6) if s["id"] == 3 else s for s in ALLE]
+    with pytest.raises(SystemExit, match="sted 3.*koordinat"):
+        generer(tmp_path, rækker, alle=alle)
+
+
+def test_i1_genbrug_uden_qid_beholder_koordinaten(tmp_path):
+    """Kontrol: et umatchet gods (ingen QID) på et sted med koordinat kalder ikke saet_stedkoordinat og afvises ikke."""
+    rækker = standard()
+    rækker[3]["godshandling"]["genbrug_place_id"] = 23
+    alle = [dict(s, lat=56.0, lon=9.0) if s["id"] == 23 else s for s in ALLE]
+    rækker = [r for r in rækker if not (r["art"] == "sted" and r["id"] == 23)]
+    sql, _, _ = generer(tmp_path, rækker, alle=alle)
+    b = blok(sql, next(x for x in klynger(sql) if x["godser"] == [14])["nr"])
+    assert "private.saet_stedkoordinat(" not in b
+
+
+def test_i3_foertilstand_daekker_kilde_og_sikkerhed(tmp_path):
+    rækker = standard()
+    rækker[4]["foer"].update({"lat": 55.9, "lon": 9.9, "koord_kilde": "redaktoer", "koord_sikkerhed": "omtrentlig"})
+    sql, _, _ = generer(tmp_path, rækker)
+    b = blok(sql, next(x for x in klynger(sql) if x["steder"] == "21")["nr"])
+    foer = b[:b.index("står ikke som i filen")]
+    assert "p.koord_kilde IS NOT DISTINCT FROM 'redaktoer'" in foer
+    assert "p.koord_sikkerhed IS NOT DISTINCT FROM 'omtrentlig'" in foer
+
+
+def test_i3_udtraek_foer_ddl_forventer_backfill(tmp_path):
+    """Et udtræk fra før DDL'en har koordinat uden kilde; DDL'en backfiller præcis dem til 'ukendt'/'sikker'."""
+    rækker = standard()
+    rækker[4]["foer"].update({"lat": 55.9, "lon": 9.9})
+    sql, _, _ = generer(tmp_path, rækker)
+    b = blok(sql, next(x for x in klynger(sql) if x["steder"] == "21")["nr"])
+    foer = b[:b.index("står ikke som i filen")]
+    assert "p.koord_kilde IS NOT DISTINCT FROM 'ukendt'" in foer
+    assert "p.koord_sikkerhed IS NOT DISTINCT FROM 'sikker'" in foer
+
+
+def test_i3_uden_koordinat_forventes_ingen_kilde(tmp_path):
+    sql, _, _ = generer(tmp_path, standard())
+    b = blok(sql, next(x for x in klynger(sql) if x["steder"] == "21")["nr"])
+    foer = b[:b.index("står ikke som i filen")]
+    assert "p.koord_kilde IS NOT DISTINCT FROM NULL::text" in foer
+    assert "p.koord_sikkerhed IS NOT DISTINCT FROM NULL::text" in foer
+
+
+def test_i3_sted_linje_uden_kildefelt_afvises(tmp_path):
+    rækker = standard()
+    del rækker[4]["foer"]["koord_kilde"]
+    with pytest.raises(SystemExit, match="koord_kilde"):
+        generer(tmp_path, rækker)
+
+
+def test_i2_sha_fil_skrives_ved_siden_af(tmp_path):
+    _, sha, ud = generer(tmp_path, standard())
+    side = ud.with_name(ud.name + ".sha256")
+    assert side.read_text(encoding="utf-8") == f"{sha}  {ud.name}\n"
+
+
+def test_i2_eksisterende_sha_fil_afvises_og_intet_skrives(tmp_path):
+    p = skriv(tmp_path / "in", standard())
+    ud = tmp_path / "ud" / "x.sql"
+    ud.parent.mkdir()
+    ud.with_name("x.sql.sha256").write_text("gammel", encoding="utf-8")
+    with pytest.raises(SystemExit, match="findes"):
+        runbook.generer(p, ud)
+    assert not ud.exists() and ud.with_name("x.sql.sha256").read_text(encoding="utf-8") == "gammel"
+
+
+def test_i2_hoved_peger_paa_runbooken_og_slut_bevis(tmp_path):
+    sql, _, _ = generer(tmp_path, standard())
+    p = tmp_path / "in" / "match-godkendt.jsonl"
+    input_sha = hashlib.sha256(p.read_bytes()).hexdigest()
+    maerke_sha = hashlib.sha256((tmp_path / "in" / "match-godkendt.jsonl.godkendt.json").read_bytes()).hexdigest()
+    hoved = sql[:sql.index("DO $kortspor2$")]
+    assert "docs/runbooks/2026-12-03-kort-spor2-datablok.md" in hoved
+    assert "shasum -a 256 -c" in hoved
+    bevis = sql[sql.index("KORT_SPOR2_BEVIS"):]
+    for s in (input_sha, maerke_sha, "a" * 64, "b" * 64, "c" * 64):
+        assert s in bevis
+    assert "klynger=5" in bevis and "godsklynger=3" in bevis and "stedklynger=2" in bevis and "godser=4" in bevis
+    assert "docs/runbooks/2026-12-03-kort-spor2-datablok.md" in runbook.__doc__
+    assert (REPO / "docs" / "runbooks" / "2026-12-03-kort-spor2-datablok.md").is_file()
+
+
+def _meta_og_transaktion(tekst: str):
+    linjer = tekst.splitlines()
+    assert not [l for l in linjer if l.lstrip().startswith("\\")], "psql-metakommandoer i filen"
+    assert not [l for l in linjer if l.strip().upper() in ("BEGIN;", "COMMIT;", "ROLLBACK;")], "egen BEGIN/COMMIT"
+    assert "KORT_SPOR2_IKKE_EN_TRANSAKTION" in tekst
+
+
+def test_minor3_datablok_uden_psql_metakommandoer(tmp_path):
+    sql, _, _ = generer(tmp_path, standard())
+    _meta_og_transaktion(sql)
+
+
+def test_minor3_fortryd_uden_psql_metakommandoer():
+    _meta_og_transaktion(FORTRYD.read_text(encoding="utf-8"))
+
+
+def test_i4_fortryd_har_eget_tidsloft():
+    tekst = FORTRYD.read_text(encoding="utf-8")
+    assert "SET LOCAL statement_timeout = '15min';" in tekst and "SET LOCAL lock_timeout = '5s';" in tekst
+
+
+def test_minor5_og_7_tekst_og_standard_strings(tmp_path):
+    sql, _, _ = generer(tmp_path, standard())
+    assert "redigeret efter spor 2''s DDL" in sql
+    assert "current_setting('standard_conforming_strings') IS DISTINCT FROM 'on'" in sql
+    assert "KORT_SPOR2_STANDARD_STRINGS" in sql

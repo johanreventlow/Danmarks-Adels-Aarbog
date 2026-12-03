@@ -12,20 +12,28 @@
 #   gods -7305        nyt godssted; sted_id -7204 har samme navn → forælderen = -7204's forælder (-7201);
 #   gods -7306        områdemajorat: nyt godssted af type region, QID, ingen koordinat;
 #   sted -7205        koordinat; sted -7206 land (type og QID, ingen koordinat). Sted -7207 (niveau 3) skrives ikke.
+# Filerne har ingen BEGIN/COMMIT og ingen psql-metakommandoer (fix-runde 1): kørsel = `psql -1 -f` (eller MCP
+# apply_migration), prøve = `psql -c BEGIN -f <fil> -c ROLLBACK`. Generatoren skriver <ud>.sha256 (tjekkes med
+# sha256sum/shasum -c), og kørslens udskrift slutter med beviset KORT_SPOR2_BEVIS (shaer og forventede tal).
 # Scenarier (hver på sin kopi af basen):
-#   A  prøve (-v proeve=1) ændrer intet; kørsel → ét sæt pr. klynge med præcis klyngens hændelser og målværdierne;
-#      samme fil igen → alle syv KORT_SPOR2_SPRUNGET, intet skrevet to gange; fortryd-prøve ændrer intet; (d) fortryd
-#      uden henvisninger → fortrudt=7 sprunget=0 fuld, steder og godser = før kørslen, ingen force; igen → fortrudt=0.
-#   B  (b) et gods omdøbt efter genereringen, et gods på en åben 7b-skriveliste og et gods i en sammenlagt_i-relation
-#      → tre KORT_SPOR2_SPRUNGET, intet skrevet for de tre; et gods på en LUKKET 7b-skriveliste skrives.
+#   A  prøve ændrer intet; kørsel → ét sæt pr. klynge med præcis klyngens hændelser og målværdierne, verify-enheden
+#      grøn; samme fil igen → alle syv KORT_SPOR2_SPRUNGET, intet skrevet to gange; fortryd-prøve ændrer intet; (d)
+#      fortryd uden henvisninger → fortrudt=7 sprunget=0 fuld, steder og godser = før kørslen, ingen force, verify-enheden
+#      grøn; igen → fortrudt=0.
+#   B  (b) et gods omdøbt efter genereringen, et gods på en åben 7b-skriveliste, et gods i en sammenlagt_i-relation og
+#      et sted, hvis koord_kilde er ændret (I3) → fire KORT_SPOR2_SPRUNGET, intet skrevet for dem; et gods på en LUKKET
+#      7b-skriveliste skrives.
 #   C  (c) et senere faktum med sted_id = det nye fælles godssted P → KORT_SPOR2_FORTRYD_AFVIST, P står; et gods omdøbt
 #      efter kørslen → KORT_SPOR2_FORTRYD_DIVERGENS; resten fortrydes (delvis). Faktum fjernet → den afviste fortrydes.
 #   E  krav 4: et redaktørsæt på et af filens godser efter DDL'en → KORT_SPOR2_ESTATE_SAET_EFTER_DDL, intet skrevet.
 #   F  DDL'en mangler (estate.godssted_id) → KORT_SPOR2_DDL_MANGLER, intet skrevet.
 #   G  fortryd, mens en anden session har et aktivt ændringssæt → KORT_SPOR2_FORTRYD_AKTIV_REDAKTOER, intet fortrudt;
 #      bagefter fortrydes alt.
-#   H  et kort-spor2-sæt, hvis indsatte steds id mangler → KORT_SPOR2_FORTRYD_AFVIST (place_henvisninger(NULL) er tom).
-# Kun lokalt/CI. Ved succes droppes alle baser, scriptet selv oprettede (<præfiks>_base, _a … _h); ved fejl står de.
+#   H  et kort-spor2-sæt, hvis indsatte steds id mangler → KORT_SPOR2_FORTRYD_AFVIST (place_henvisninger(NULL) er tom);
+#      et sæt, som red_fortryd_change_set afviser af en anden grund → KORT_SPOR2_FORTRYD_FEJL (listet, ikke afbrudt).
+#   T  uden transaktion (psql uden -1) → KORT_SPOR2_IKKE_EN_TRANSAKTION for både datablok og fortryd, intet skrevet;
+#      standard_conforming_strings = off → KORT_SPOR2_STANDARD_STRINGS.
+# Kun lokalt/CI. Ved succes droppes alle baser, scriptet selv oprettede (<præfiks>_base, _a … _t); ved fejl står de.
 set -euo pipefail
 name=${1:?database-præfiks}
 base="${name}_base"
@@ -104,6 +112,11 @@ PY
 out=$(python3 -I "$RUNBOOK" "$tmp/in/match-godkendt.jsonl" "$tmp/blok.sql") || { echo "$out" >&2; fail "runbook.py fejlede"; }
 grep -qE '^datablok: .* sha256 [0-9a-f]{64}$' <<<"$out" || { echo "$out" >&2; fail "runbook.py gav ingen sha256"; }
 [ "$(grep -c '^-- KLYNGE ' "$tmp/blok.sql")" = 7 ] || fail "ventede 7 klynger i datablokken"
+# I2: <ud>.sha256 ved siden af, tjekbar med de almindelige værktøjer (Linux: sha256sum, macOS: shasum -a 256).
+[ -f "$tmp/blok.sql.sha256" ] || fail "I2: blok.sql.sha256 mangler"
+if command -v sha256sum >/dev/null; then tjek=$(cd "$tmp" && sha256sum -c blok.sql.sha256); else tjek=$(cd "$tmp" && shasum -a 256 -c blok.sql.sha256); fi
+[ "$tjek" = "blok.sql: OK" ] || fail "I2: sha-tjekket gav »$tjek«"
+INPUT_SHA=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$tmp/in/match-godkendt.jsonl")
 echo "datablok: $(grep -c '^DO \$kortspor2\$' "$tmp/blok.sql") DO-blokke, 7 klynger"
 
 # Verify-enheden kort-spor2-koordinater (prod-ceremoniens port) skal være grøn på den skrevne og den fortrudte tilstand.
@@ -114,8 +127,12 @@ awk -v fra="-- BEGIN-VERIFY $ENHED" -v til="-- END-VERIFY $ENHED" '$0==fra {p=1}
 unit() { local out
   out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/v-unit.sql" 2>&1) || { echo "$out" >&2; fail "verify-enheden er rød ($2)"; }
   [ "$(grep -c "NOTICE:  OK: $ENHED — " <<<"$out")" = 1 ] || { echo "$out" >&2; fail "verify-enheden: OK-linjen mangler ($2)"; }; }
-blok() { koer "$1" -f "$tmp/blok.sql" "${@:2}"; }
-fortryd() { koer "$1" -f "$FORTRYD" "${@:2}"; }
+# Kørsel i én transaktion (psql -1); prøve = BEGIN + filen + ROLLBACK i samme session. Ekstra argumenter ($2…) går
+# FORAN filen (fx -c 'SET …').
+blok() { koer "$1" -1 "${@:2}" -f "$tmp/blok.sql"; }
+blok_proeve() { koer "$1" -c BEGIN -f "$tmp/blok.sql" -c ROLLBACK; }
+fortryd() { koer "$1" -1 -f "$FORTRYD"; }
+fortryd_proeve() { koer "$1" -c BEGIN -f "$FORTRYD" -c ROLLBACK; }
 aftryk() { a "$1" "SELECT md5((SELECT string_agg(to_jsonb(p)::text, '|' ORDER BY p.id) FROM public.place p)
     || (SELECT string_agg(to_jsonb(e)::text, '|' ORDER BY e.id) FROM public.estate e))"; }
 saet() { a "$1" "SELECT count(*) FROM public.change_set WHERE operation = 'kort_spor2'"; }
@@ -133,12 +150,15 @@ SLUT7='KORT_SPOR2_DATABLOK skrevet=7 sprunget=0 klynger=7'
 # --- A: kørsel, genkørsel og fuld fortrydelse ----------------------------------------------------------------------
 db="${name}_a"; ny "$db"
 A0=$(aftryk "$db")
-out=$(blok "$db" -v proeve=1) || { echo "$out" >&2; fail "A: prøven fejlede"; }
+out=$(blok_proeve "$db") || { echo "$out" >&2; fail "A: prøven fejlede"; }
 har "$out" "$SLUT7" "A: prøven nåede ikke $SLUT7"
+[ "$(tail -1 <<<"$out")" = "ROLLBACK" ] || { echo "$out" >&2; fail "A: prøven sluttede ikke med ROLLBACK"; }
 [ "$(aftryk "$db")" = "$A0" ] && [ "$(saet "$db")" = 0 ] || fail "A: prøven efterlod data eller sæt"
 out=$(blok "$db") || { echo "$out" >&2; fail "A: kørslen fejlede"; }
 har "$out" "$SLUT7" "A: kørslen nåede ikke $SLUT7"
-[ "$(tail -1 <<<"$out")" = "COMMIT" ] || { echo "$out" >&2; fail "A: kørslen sluttede ikke med COMMIT"; }
+# I2: udskriften bærer beviset (inputfilens sha og de forventede tal) som sidste linje.
+[ "$(tail -1 <<<"$out" | cut -d' ' -f1-2)" = "KORT_SPOR2_BEVIS input=$INPUT_SHA" ] || { echo "$out" >&2; fail "I2: sidste linje er ikke beviset"; }
+har "$out" "klynger=7 godsklynger=5 stedklynger=2 godser=6" "I2: beviset mangler de forventede tal"
 [ "$(saet "$db")" = 7 ] || fail "A: $(saet "$db") kort-spor2-sæt, ventede 7 (ét pr. klynge)"
 [ "$(a "$db" "SELECT count(DISTINCT summary) FROM public.change_set WHERE operation = 'kort_spor2' AND summary LIKE 'kort-spor2: %'")" = 7 ] \
   || fail "A: sættenes summary er ikke syv forskellige 'kort-spor2: …'"
@@ -173,7 +193,7 @@ har "$out" "KORT_SPOR2_DATABLOK skrevet=0 sprunget=7 klynger=7" "A: genkørslen 
 [ "$(grep -c '^KORT_SPOR2_SPRUNGET nr=' <<<"$out")" = 7 ] || { echo "$out" >&2; fail "A: ventede 7 SPRUNGET-rækker"; }
 [ "$(saet "$db")" = 7 ] && [ "$(aftryk "$db")" = "$A1" ] || fail "A: genkørslen skrev noget"
 # Fortryd: prøven ændrer intet; (d) så alt uden force.
-out=$(fortryd "$db" -v proeve=1) || { echo "$out" >&2; fail "A: fortryd-prøven fejlede"; }
+out=$(fortryd_proeve "$db") || { echo "$out" >&2; fail "A: fortryd-prøven fejlede"; }
 har "$out" "KORT_SPOR2_FORTRYD fortrudt=7 sprunget=0 fuld" "A: fortryd-prøven"
 [ "$(tail -1 <<<"$out")" = "ROLLBACK" ] && [ "$(aftryk "$db")" = "$A1" ] && [ "$(ufortrudte "$db")" = 7 ] || fail "A: fortryd-prøven efterlod noget"
 out=$(fortryd "$db") || { echo "$out" >&2; fail "A: fortrydelsen fejlede"; }
@@ -207,10 +227,14 @@ INSERT INTO private.creation_import_write(import_id, batch_id, seq, tabel, pk, o
   ('00000000-0000-0000-0000-0000000007b2', gen_random_uuid(), 1, 'estate', '{"id": -7305}', 'INSERT', 'skelet', true);
 INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('estate', -7306, 'estate', -7305, 'sammenlagt_i');
 COMMIT;
+-- I3: kun koord_kilde ændret (lat/lon/navn/type/parent/QID som i filen); kernen ville overskrive den.
+UPDATE public.place SET koord_kilde = 'redaktoer' WHERE id = -7205;
 SQL
 q "$db" -f "$tmp/b.sql"
 out=$(blok "$db") || { echo "$out" >&2; fail "B: kørslen fejlede"; }
-har "$out" "KORT_SPOR2_DATABLOK skrevet=4 sprunget=3 klynger=7" "B: ventede skrevet=4 sprunget=3"
+har "$out" "KORT_SPOR2_DATABLOK skrevet=3 sprunget=4 klynger=7" "B: ventede skrevet=3 sprunget=4"
+har "$out" "sted -7205: sted -7205 står ikke som i filen" "I3: et sted med ændret koord_kilde blev ikke sprunget over"
+[ "$(sted "$db" -7205)" = "Ravnsby|-|-|-|-|redaktoer|-|-" ] || fail "I3: stedet blev skrevet: $(sted "$db" -7205)"
 har "$out" "gods -7303: gods -7303: navn, slags eller sted_id står ikke som i filen" "(b) det omdøbte gods blev ikke sprunget over"
 har "$out" "gods -7304: står på en 7b-skriveliste, hvis fortrydelsesvindue er åbent" "B: 7b-skrivelisten blev ikke respekteret"
 har "$out" "gods -7306: et gods er lagt sammen i et andet (sammenlagt_i)" "B: sammenlagt_i blev ikke respekteret"
@@ -221,8 +245,8 @@ for e in -7303 -7304 -7306; do [ "$(gs "$db" $e)" = - ] || fail "B: gods $e fik 
   || fail "B: en sprunget klynge fik et ændringssæt"
 [ "$(a "$db" "SELECT count(*) FROM public.place WHERE navn IN ('Ukendtgård', 'Nørrevig')")" = 0 ] || fail "B: en sprunget klynge oprettede et sted"
 [[ "$(gs "$db" -7305)" =~ ^[0-9]+$ ]] || fail "B: gods -7305 (lukket 7b-vindue) blev ikke skrevet"
-[ "$(saet "$db")" = 4 ] || fail "B: $(saet "$db") sæt, ventede 4"
-echo "B ok: omdøbt, åben 7b og sammenlagt_i sprunget over; lukket 7b skrevet"
+[ "$(saet "$db")" = 3 ] || fail "B: $(saet "$db") sæt, ventede 3"
+echo "B ok: omdøbt, åben 7b, sammenlagt_i og ændret koord_kilde sprunget over; lukket 7b skrevet"
 
 # --- C: (c) senere henvisning → AFVIST, P står; divergens → sprunget; delvis -----------------------------------------
 db="${name}_c"; ny "$db"
@@ -255,6 +279,7 @@ db="${name}_e"; ny "$db"
 E0=$(aftryk "$db")
 out=$(blok "$db") && { echo "$out" >&2; fail "E: kørslen gik igennem trods et sæt efter DDL'en"; }
 har "$out" "ERROR:  KORT_SPOR2_ESTATE_SAET_EFTER_DDL: 1 hændelser" "E: ventede KORT_SPOR2_ESTATE_SAET_EFTER_DDL"
+har "$out" "redigeret efter spor 2's DDL" "E (minor 5): teksten siger ikke, at et gods er redigeret efter DDL'en"
 [ "$(saet "$db")" = 0 ] && [ "$(aftryk "$db")" = "$E0" ] || fail "E: noget blev skrevet"
 echo "E ok: KORT_SPOR2_ESTATE_SAET_EFTER_DDL, intet skrevet"
 
@@ -295,11 +320,35 @@ db="${name}_h"; ny "$db"
   echo "INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)
         VALUES (current_setting('app.change_set_id')::bigint, 1, 'place', '{}', 'INSERT', NULL, '{}');"
   echo "COMMIT;"; } | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" -f - >/dev/null
-out=$(fortryd "$db" -v proeve=1) || { echo "$out" >&2; fail "H: fortryd-prøven fejlede"; }
+# Minor 1: et sæt, som red_fortryd_change_set afviser af en anden grund (her en hændelse på en ukendt tabel), springes
+# over og listes med SQLSTATE; det afbryder ikke fortrydelsen af de øvrige.
+{ echo "BEGIN;"; echo "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;"
+  echo "SELECT public.begin_change_set('kort_spor2', 'kort-spor2: sted -7998', 'place', -7998) IS NOT NULL;"
+  echo "INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)
+        VALUES (current_setting('app.change_set_id')::bigint, 1, 'kort_spor2_findes_ikke', '{\"id\": 1}', 'UPDATE', '{}', '{}');"
+  echo "COMMIT;"; } | env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" -f - >/dev/null
+out=$(fortryd_proeve "$db") || { echo "$out" >&2; fail "H: fortryd-prøven fejlede"; }
 har "$out" "KORT_SPOR2_FORTRYD_AFVIST sæt" "H: ventede KORT_SPOR2_FORTRYD_AFVIST"
 har "$out" "et indsat steds id mangler i hændelsen" "H: afvisningen nævner ikke det manglende id"
-har "$out" "KORT_SPOR2_FORTRYD fortrudt=0 sprunget=1 delvis" "H: ventede fortrudt=0 sprunget=1 delvis"
-echo "H ok: manglende sted-id afvist"
+grep -qE "^KORT_SPOR2_FORTRYD_FEJL sæt [0-9]+: [0-9A-Z]{5} " <<<"$out" || { echo "$out" >&2; fail "H (minor 1): ingen KORT_SPOR2_FORTRYD_FEJL med SQLSTATE"; }
+har "$out" "KORT_SPOR2_FORTRYD fortrudt=0 sprunget=2 delvis" "H: ventede fortrudt=0 sprunget=2 delvis"
+echo "H ok: manglende sted-id afvist; et sæt, fortryd afviser, listet uden at afbryde"
+
+# --- T: uden transaktion og uden standard_conforming_strings --------------------------------------------------------
+db="${name}_t"; ny "$db"
+T0=$(aftryk "$db")
+out=$(koer "$db" -f "$tmp/blok.sql") && { echo "$out" >&2; fail "T: datablokken kørte uden transaktion"; }
+har "$out" "ERROR:  KORT_SPOR2_IKKE_EN_TRANSAKTION" "T: datablokken uden -1 gav ikke KORT_SPOR2_IKKE_EN_TRANSAKTION"
+[ "$(saet "$db")" = 0 ] && [ "$(aftryk "$db")" = "$T0" ] || fail "T: datablokken uden transaktion skrev noget"
+out=$(blok "$db" -c "SET standard_conforming_strings = off") && { echo "$out" >&2; fail "T: datablokken kørte med standard_conforming_strings = off"; }
+har "$out" "ERROR:  KORT_SPOR2_STANDARD_STRINGS" "T (minor 7): ventede KORT_SPOR2_STANDARD_STRINGS"
+[ "$(saet "$db")" = 0 ] || fail "T: noget blev skrevet med standard_conforming_strings = off"
+out=$(blok "$db") || { echo "$out" >&2; fail "T: kørslen fejlede"; }
+har "$out" "$SLUT7" "T: kørslen"
+out=$(koer "$db" -f "$FORTRYD") && { echo "$out" >&2; fail "T: fortrydelsen kørte uden transaktion"; }
+har "$out" "ERROR:  KORT_SPOR2_IKKE_EN_TRANSAKTION" "T: fortrydelsen uden -1 gav ikke KORT_SPOR2_IKKE_EN_TRANSAKTION"
+[ "$(ufortrudte "$db")" = 7 ] || fail "T: fortrydelsen uden transaktion fortrød noget"
+echo "T ok: KORT_SPOR2_IKKE_EN_TRANSAKTION (datablok og fortryd), KORT_SPOR2_STANDARD_STRINGS"
 
 for d in "${oprettet[@]}"; do dropdb "$d"; done
 echo "OK test-kort-spor2-datablok"

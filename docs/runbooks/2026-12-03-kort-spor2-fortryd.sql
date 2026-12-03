@@ -2,34 +2,53 @@
 -- Sættene: change_set med operation 'kort_spor2' og summary 'kort-spor2: <art> <id>' (tools/kort-wikidata/runbook.py;
 -- tabellen har ingen kolonne »beskrivelse«), som ikke selv er en fortrydelse og endnu ikke er fortrudt. Nyeste først.
 -- DDL'en (blokken kort-spor2-koordinater) bliver stående; den fortrydes af 2026-12-03-kort-spor2-ddl-fortryd.sql.
+-- Hele proceduren (backup, generalprøve, tidsmåling): docs/runbooks/2026-12-03-kort-spor2-datablok.md.
 --
--- Kør som ejer-rollen (psql, ikke Supabases SQL-editor: filen bruger psql's \if), kun på projektejerens ja:
---   prøve (rulles tilbage): psql -X -v ON_ERROR_STOP=1 -v proeve=1 -f docs/runbooks/2026-12-03-kort-spor2-fortryd.sql
---   kørsel:                  psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-03-kort-spor2-fortryd.sql
+-- Kør som ejer-rollen, kun på projektejerens ja, i ÉN transaktion. Filen har ingen BEGIN/COMMIT og ingen
+-- psql-metakommandoer, så den kan også køres med Supabase-MCP apply_migration:
+--   prøve (rulles tilbage): psql -X -v ON_ERROR_STOP=1 -c BEGIN -f docs/runbooks/2026-12-03-kort-spor2-fortryd.sql -c ROLLBACK
+--   kørsel:                  psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-03-kort-spor2-fortryd.sql
+-- Kørt uden en omsluttende transaktion afviser filen sig selv (KORT_SPOR2_IKKE_EN_TRANSAKTION), før noget er fortrudt.
 -- Idempotent: en ny kørsel finder kun de sæt, der endnu ikke er fortrudt.
 --
--- Hvad filen gør, i rækkefølge (alt i ÉN transaktion):
---   1. Aktøren er den første redaktionsprofil (KORT_SPOR2_FORTRYD_AKTOER, hvis der ingen er); inventaret
---      private.place_henvisninger skal findes (KORT_SPOR2_FORTRYD_DDL_MANGLER).
+-- Tidsloft (I4): hele fortrydelsen er ÉT DO-statement (sættene i én løkke), så statement_timeout gælder for alle sæt
+-- tilsammen. Loftet sættes derfor eksplicit til 15 min (prods rolle-standard er 2 min, og ~900 sæt er ikke målt);
+-- lock_timeout er kort (5 s), så en lås, der ikke kan fås, stopper kørslen hurtigt i stedet for at hænge. Mål tiden på
+-- stand-in'en før prod (runbookens trin »generalprøve«). Rammer kørslen loftet, er intet fortrudt.
+--
+-- Hvad filen gør, i rækkefølge (alt i den ene transaktion):
+--   1. Transaktionsvagt; aktøren er den første redaktionsprofil (KORT_SPOR2_FORTRYD_AKTOER, hvis der ingen er);
+--      inventaret private.place_henvisninger skal findes (KORT_SPOR2_FORTRYD_DDL_MANGLER).
 --   2. Ingen aktive redaktører (spec G.4): LOCK TABLE public.change_set IN SHARE MODE NOWAIT. Et ændringssæt, en anden
 --      session har åbnet og ikke committet, holder ROW EXCLUSIVE på change_set; så afvises kørslen straks med
 --      KORT_SPOR2_FORTRYD_AKTIV_REDAKTOER, og intet er fortrudt. Låsen holdes til COMMIT: ingen ny redaktørskrivning
 --      (alle red_* åbner et ændringssæt) kan begynde, mens filen tjekker henvisninger og fortryder. Læsere påvirkes ikke.
+--      NB: autovacuum/ANALYZE på change_set kan også give denne fejl (falsk alarm) — er ingen redaktør aktiv, kør igen.
 --   3. Pr. sæt, nyeste først:
 --      a. Har sættet indsat steder (place-INSERT), tjekkes hvert steds indgående henvisninger med
 --         private.place_henvisninger (kaldt som ejer). Sættets egne rækker trækkes fra pr. kilde: estate.godssted_id fra
 --         sættets godser og place.parent_id fra sættets steder, som stadig peger på stedet. Er resten > 0 (fx et senere
 --         faktum med sted_id = stedet), springes sættet over med NOTICE KORT_SPOR2_FORTRYD_AFVIST. Et sted-id, der
 --         mangler (NULL) i hændelsen, afvises også: place_henvisninger(NULL) giver 0 rækker og ville se »frit« ud.
---      b. public.red_fortryd_change_set(sæt) UDEN force. Afviser den sættet, fordi en nyere ændring rører en af dets
---         rækker (»FEJL: nyere ændring rører …«), eller fordi en fremmednøgle stadig peger på et sted, det ville slette
---         (23503), springes sættet over med NOTICE KORT_SPOR2_FORTRYD_DIVERGENS; dets delvise fortrydelse rulles tilbage
---         (undertransaktion). Enhver anden fejl (lock timeout, baglås …) stopper hele kørslen, og intet er fortrudt.
+--      b. public.red_fortryd_change_set(sæt) UDEN force, i en undertransaktion. Afviser den sættet:
+--         - en nyere ændring rører en af dets rækker (»FEJL: nyere ændring rører …«) eller en fremmednøgle peger stadig
+--           på et sted, det ville slette (23503) → NOTICE KORT_SPOR2_FORTRYD_DIVERGENS;
+--         - enhver anden afvisning for netop dette sæt → NOTICE KORT_SPOR2_FORTRYD_FEJL med SQLSTATE og tekst;
+--         sættets delvise fortrydelse rulles tilbage, sættet listes, og de øvrige sæt fortrydes. Undtaget: lock timeout
+--         (55P03) og baglås (40P01) betyder, at nogen alligevel skriver; de stopper hele kørslen, og intet er fortrudt.
+--         Fejl uden for kaldet (vagterne, henvisningstjekket, kontrollen af kaldets svar) stopper også hele kørslen.
 --   4. Til sidst listen over sprungne sæt og linjen KORT_SPOR2_FORTRYD fortrudt=<n> sprunget=<m> <fuld|delvis>:
 --      »fuld« kun når m = 0; ellers »delvis«, og de sprungne sæt står i listen.
-BEGIN;
-SET LOCAL lock_timeout = '10s';
-SET LOCAL statement_timeout = '110s';
+SELECT set_config('kort_spor2.transaktion', pg_current_xact_id()::text, true) IS NOT NULL AS transaktion;
+DO $kortspor2f$
+BEGIN
+  IF coalesce(current_setting('kort_spor2.transaktion', true), '') IS DISTINCT FROM pg_current_xact_id()::text THEN
+    RAISE EXCEPTION 'KORT_SPOR2_IKKE_EN_TRANSAKTION: kør filen i én transaktion (psql -1 eller apply_migration) — intet fortrudt'
+      USING ERRCODE = '25000';
+  END IF;
+END $kortspor2f$;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '15min';
 SELECT set_config('request.jwt.claim.sub',
        (SELECT p.id::text FROM public.profiles p WHERE p.rolle = 'redaktion' ORDER BY p.id LIMIT 1), true) IS NOT NULL AS aktoer;
 SELECT set_config('app.change_set_id', '', true) = '' AS nulstillet;
@@ -53,8 +72,7 @@ CREATE TEMP TABLE ks2f_sprunget (saet bigint PRIMARY KEY, kode text NOT NULL, gr
 CREATE TEMP TABLE ks2f_fortrudt (saet bigint PRIMARY KEY, reversal bigint NOT NULL) ON COMMIT DROP;
 DO $kortspor2f$
 DECLARE
-  v_id bigint; v_p record; v_k record; v_egne bigint; v_rest bigint; v_afvist text; v_r jsonb; v_msg text;
-  v_state text;
+  v_id bigint; v_p record; v_k record; v_egne bigint; v_afvist text; v_r jsonb; v_msg text; v_state text;
 BEGIN
   FOR v_id IN
     SELECT cs.id FROM public.change_set cs
@@ -74,7 +92,6 @@ BEGIN
         v_afvist := coalesce(v_afvist || '; ', '') || 'et indsat steds id mangler i hændelsen';
         CONTINUE;
       END IF;
-      v_rest := 0;
       FOR v_k IN SELECT h.kilde, h.antal FROM private.place_henvisninger(v_p.id) h LOOP
         v_egne := 0;
         IF v_k.kilde = 'estate.godssted_id' THEN
@@ -89,7 +106,6 @@ BEGIN
                            WHERE ce.change_set_id = v_id AND ce.tabel = 'place');
         END IF;
         IF v_k.antal - v_egne > 0 THEN
-          v_rest := v_rest + (v_k.antal - v_egne);
           v_afvist := coalesce(v_afvist || '; ', '')
                       || format('sted %s har %s henvisning(er) fra %s uden for sættet', v_p.id, v_k.antal - v_egne, v_k.kilde);
         END IF;
@@ -100,23 +116,30 @@ BEGIN
       INSERT INTO pg_temp.ks2f_sprunget VALUES (v_id, 'KORT_SPOR2_FORTRYD_AFVIST', v_afvist);
       CONTINUE;
     END IF;
-    -- b. Fortryd uden force; kun divergens og en fremmednøgle i brug springer sættet over.
+    -- b. Fortryd uden force, i en undertransaktion: enhver afvisning af netop dette sæt springer det over og listes.
+    v_r := NULL;
     BEGIN
       v_r := public.red_fortryd_change_set(v_id, false);
-      IF coalesce((v_r->>'divergenser')::int, -1) <> 0 OR (v_r->>'reversal_change_set') IS NULL THEN
-        RAISE EXCEPTION 'KORT_SPOR2_FORTRYD_KONTROL: sæt % gav %', v_id, v_r;
-      END IF;
-      INSERT INTO pg_temp.ks2f_fortrudt VALUES (v_id, (v_r->>'reversal_change_set')::bigint);
     EXCEPTION
-      WHEN foreign_key_violation OR raise_exception THEN
+      WHEN lock_not_available OR deadlock_detected THEN
+        RAISE;  -- nogen skriver alligevel: stop hele kørslen (intet fortrudt)
+      WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
         IF v_state = '23503' OR v_msg LIKE 'FEJL: nyere ændring rører %' THEN
-          RAISE NOTICE 'KORT_SPOR2_FORTRYD_DIVERGENS sæt %: %', v_id, v_msg;
-          INSERT INTO pg_temp.ks2f_sprunget VALUES (v_id, 'KORT_SPOR2_FORTRYD_DIVERGENS', v_msg);
+          RAISE NOTICE 'KORT_SPOR2_FORTRYD_DIVERGENS sæt %: % %', v_id, v_state, v_msg;
+          INSERT INTO pg_temp.ks2f_sprunget VALUES (v_id, 'KORT_SPOR2_FORTRYD_DIVERGENS', v_state || ' ' || v_msg);
         ELSE
-          RAISE;
+          RAISE NOTICE 'KORT_SPOR2_FORTRYD_FEJL sæt %: % %', v_id, v_state, v_msg;
+          INSERT INTO pg_temp.ks2f_sprunget VALUES (v_id, 'KORT_SPOR2_FORTRYD_FEJL', v_state || ' ' || v_msg);
         END IF;
     END;
+    -- Kontrol af et lykket kald (uden for undertransaktionen: et uventet svar stopper hele kørslen).
+    IF v_r IS NOT NULL THEN
+      IF coalesce((v_r->>'divergenser')::int, -1) <> 0 OR (v_r->>'reversal_change_set') IS NULL THEN
+        RAISE EXCEPTION 'KORT_SPOR2_FORTRYD_KONTROL: sæt % gav % — intet fortrudt', v_id, v_r;
+      END IF;
+      INSERT INTO pg_temp.ks2f_fortrudt VALUES (v_id, (v_r->>'reversal_change_set')::bigint);
+    END IF;
   END LOOP;
   RAISE NOTICE 'KORT_SPOR2_FORTRYD fortrudt=% sprunget=% %', (SELECT count(*) FROM pg_temp.ks2f_fortrudt),
     (SELECT count(*) FROM pg_temp.ks2f_sprunget),
@@ -126,8 +149,3 @@ SELECT format('%s sæt %s: %s', kode, saet, grund) AS sprunget FROM pg_temp.ks2f
 SELECT format('KORT_SPOR2_FORTRYD fortrudt=%s sprunget=%s %s', (SELECT count(*) FROM pg_temp.ks2f_fortrudt),
               (SELECT count(*) FROM pg_temp.ks2f_sprunget),
               CASE WHEN EXISTS (SELECT 1 FROM pg_temp.ks2f_sprunget) THEN 'delvis' ELSE 'fuld' END) AS resultat;
-\if :{?proeve}
-ROLLBACK;
-\else
-COMMIT;
-\endif
