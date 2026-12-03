@@ -12,7 +12,8 @@
 BEGIN;
 
 -- ---------- Vagten ----------
--- Selvstændig plpgsql-krop (mellem BEGIN og END): kan løftes ordret ind i en DO-blok (db-verify, task 4).
+-- Selvstændig plpgsql-krop (mellem BEGIN og END): løftet ind i verify-enheden kort-spor2-koordinater (db-verify.sql,
+-- punkt 10) med samme logik og hints; kun meddelelsernes præfiks er enhedens. Ret begge steder.
 CREATE FUNCTION pg_temp.k2_hv_vagt() RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE v_udaekket text; v_fk_udaekket text;
 BEGIN
@@ -35,19 +36,24 @@ BEGIN
           WHERE u.tabel = p.tabel AND u.type_kol = p.type_kol AND u.id_kol = p.id_kol);
   IF v_udaekket IS NOT NULL THEN
     RAISE EXCEPTION 'FEJL: kort-spor2 henvisningspar udækket: %', v_udaekket
-      USING HINT = 'Føj parret til private.place_henvisning_par() og place_henvisninger() (eller til undtagelseslisten med begrundelse).';
+      USING HINT = 'Føj parret til private.place_henvisning_par() (place_henvisninger() bygger sine polymorfe grene ud fra listen) og en testrække til tests/sql/test-kort-spor2-henvisninger.sql — eller til undtagelseslisten med begrundelse.';
   END IF;
   -- Kolonner uden _type-makker: hver fremmednøgle til place skal være en af de tre kendte (fact.sted_id, estate.sted_id,
-  -- estate.godssted_id); en ny FK skal også tælles i place_henvisninger().
-  SELECT string_agg(c.conrelid::regclass::text || '(' || a.attname || ')', ', ' ORDER BY c.conrelid::regclass::text, a.attname)
-    INTO v_fk_udaekket
-    FROM pg_constraint c
-    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
-   WHERE c.contype = 'f' AND c.confrelid = 'public.place'::regclass
-     AND NOT ((c.conrelid = 'public.estate'::regclass AND a.attname IN ('sted_id', 'godssted_id'))
-           OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id'));
+  -- estate.godssted_id); en ny FK skal også tælles i place_henvisninger(). Navnet bygges af tabelnavnet (ikke
+  -- regclass-tekst), så meddelelsen er ens under enhver search_path (som i verify-enheden kort-spor2-koordinater).
+  SELECT string_agg(x.navn, ', ' ORDER BY x.navn) INTO v_fk_udaekket
+    FROM (SELECT CASE WHEN n.nspname = 'public' THEN r.relname::text ELSE n.nspname || '.' || r.relname END
+                   || '(' || a.attname || ')' AS navn
+            FROM pg_constraint c
+            JOIN pg_class r ON r.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = r.relnamespace
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+           WHERE c.contype = 'f' AND c.confrelid = 'public.place'::regclass
+             AND NOT ((c.conrelid = 'public.estate'::regclass AND a.attname IN ('sted_id', 'godssted_id'))
+                   OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id'))) x;
   IF v_fk_udaekket IS NOT NULL THEN
-    RAISE EXCEPTION 'FEJL: kort-spor2 henvisningspar udækket: fremmednøgle til place: %', v_fk_udaekket;
+    RAISE EXCEPTION 'FEJL: kort-spor2 henvisningspar udækket: fremmednøgle til place: %', v_fk_udaekket
+      USING HINT = 'Tæl fremmednøglen i private.place_henvisninger() (FK''erne er skrevet ud dér), føj den til listen her og i testen, og giv den en testrække.';
   END IF;
 END
 $f$;

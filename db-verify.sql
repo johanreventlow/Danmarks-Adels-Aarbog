@@ -14771,3 +14771,219 @@ BEGIN
   RAISE NOTICE 'OK: kort-spor3-perioder — laes_periode og relation_periode_laes uden klient-EXECUTE; de fem ejerperiode_*-kolonner; trg_relation_periode aktiv; skip_cols for relation er præcis ejerperiode_*; tre CHECK''er; red_ret_ejerforhold bruger læseren; ejerperiode_type i sletteinventarets undtagelser og de fem som cache i importens projektioner; alle ejerforhold har læsningen af periode_raw; ingen andre relationer har ejerperiode_* sat';
 END $verify_kort_spor3_perioder$;
 -- END-VERIFY kort-spor3-perioder
+
+-- BEGIN-VERIFY kort-spor2-koordinater
+-- Kortets koordinater, spor 2 (blok kort-spor2-koordinater; spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-
+-- design.md, A, C og G.4; decisions 2026-12-03). Datavilkårlig og kun læsning; meddelelserne bruger tabelnavne, ikke
+-- regclass-tekst, så de er ens under enhver search_path.
+-- (1) place.koord_kilde/wikidata_qid/koord_sikkerhed (text) og estate.godssted_id (bigint) findes, NULL-bare uden default.
+-- (2) estate.godssted_id har fremmednøglen estate_godssted_id_fkey → place(id) uden ON DELETE/UPDATE-handling, valideret
+-- (driftvagten i blokken ser kun typen), og indekset estate_godssted_id_idx. (3) De fem CHECK'er på place findes med
+-- præcis deres definition og er validerede. (4) Trigger- og kernefunktionerne og inventaret er SECURITY DEFINER med deres
+-- search_path og kan ikke kaldes af PUBLIC eller en klientrolle. (5) trg_place_domaene og trg_estate_godssted er aktive,
+-- BEFORE INSERT OR UPDATE OF deres kolonner, FOR EACH ROW. (6) Vokabularets tre schemes er præcis de lukkede lister.
+-- (7) De nye kolonner versioneres (ikke i skip_cols for place/estate). (8) Data: ingen række i place bryder CHECK'erne,
+-- domænerne (koder mod vocab) eller parent_id-cyklusreglen (triggeren ser kun nye skrivninger). (9) Data: intet gods har
+-- et område (sogn/herred/amt/land) som godssted. (10) Inventarvagten (som pg_temp.k2_hv_vagt() i
+-- tests/sql/test-kort-spor2-henvisninger.sql): ethvert polymorft (X_type, X_id)-par i public står i
+-- private.place_henvisning_par() eller på den lukkede undtagelsesliste, og hver fremmednøgle til place er en af de tre
+-- kendte. (11) Undtagelsen for entity_description hviler på, at trg_entity_description_subject afviser 'place' (i
+-- kataloget: triggeren er aktiv og BEFORE INSERT, funktionen har ingen gren for 'place' og afviser alt andet), og ingen
+-- beskrivelse har et sted som subjekt.
+DO $verify_kort_spor2_koordinater$
+DECLARE
+  f regprocedure; v_cfg text; v_n bigint; v_id bigint; v_txt text; v_txt2 text; v_navn text; v_def text;
+  f_ed regprocedure := to_regprocedure('public.validate_entity_description_subject()');
+BEGIN
+  -- (1) kolonnerne
+  IF (SELECT string_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod), ','
+                        ORDER BY c.relname, a.attname)
+        FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+       WHERE c.oid IN (to_regclass('public.place'), to_regclass('public.estate'))
+         AND a.attname IN ('koord_kilde','wikidata_qid','koord_sikkerhed','godssted_id')
+         AND a.attnum > 0 AND NOT a.attisdropped AND NOT a.attnotnull AND NOT a.atthasdef)
+     IS DISTINCT FROM 'estate.godssted_id:bigint,place.koord_kilde:text,place.koord_sikkerhed:text,place.wikidata_qid:text' THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — place.koord_kilde/wikidata_qid/koord_sikkerhed (text) og estate.godssted_id (bigint) mangler eller er ikke NULL-bare uden default';
+  END IF;
+  -- (2) fremmednøglen og indekset
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_constraint c
+        WHERE c.conrelid = 'public.estate'::regclass AND c.conname = 'estate_godssted_id_fkey' AND c.contype = 'f'
+          AND c.confrelid = 'public.place'::regclass AND c.convalidated
+          AND c.confdeltype = 'a' AND c.confupdtype = 'a'
+          AND c.conkey = ARRAY[(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = 'public.estate'::regclass AND a.attname = 'godssted_id')]
+          AND c.confkey = ARRAY[(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = 'public.place'::regclass AND a.attname = 'id')]) THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — fremmednøglen estate_godssted_id_fkey (estate.godssted_id → place.id, uden ON DELETE-handling, valideret) mangler';
+  END IF;
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_index i
+        WHERE i.indexrelid = to_regclass('public.estate_godssted_id_idx') AND i.indrelid = 'public.estate'::regclass
+          AND i.indnatts = 1 AND i.indkey[0] = (SELECT a.attnum FROM pg_attribute a
+                                                WHERE a.attrelid = 'public.estate'::regclass AND a.attname = 'godssted_id')
+          AND i.indpred IS NULL) THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — indekset estate_godssted_id_idx på estate(godssted_id) mangler';
+  END IF;
+  -- (3) CHECK'erne
+  FOR v_navn, v_def IN SELECT * FROM (VALUES
+      ('place_latlon_par',          $c$CHECK (((lat IS NULL) = (lon IS NULL)))$c$),
+      ('place_koord_proveniens',    $c$CHECK (((lat IS NULL) OR ((koord_kilde IS NOT NULL) AND (koord_sikkerhed IS NOT NULL))))$c$),
+      ('place_omraade_uden_koord',  $c$CHECK (((type IS NULL) OR (type <> ALL (ARRAY['land'::text, 'region'::text])) OR (lat IS NULL)))$c$),
+      ('place_qid_form',            $c$CHECK (((wikidata_qid IS NULL) OR (wikidata_qid ~ '^Q[1-9][0-9]*$'::text)))$c$),
+      ('place_ikke_egen_foraelder', $c$CHECK (((parent_id IS NULL) OR (parent_id <> id)))$c$)
+    ) x(navn, def) LOOP
+    IF NOT EXISTS (
+         SELECT 1 FROM pg_constraint c
+          WHERE c.conrelid = 'public.place'::regclass AND c.conname = v_navn AND c.contype = 'c'
+            AND c.convalidated AND pg_get_constraintdef(c.oid) = v_def) THEN
+      RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — CHECK % mangler, er ikke valideret eller har en anden definition', v_navn;
+    END IF;
+  END LOOP;
+  -- (4) funktionerne: DEFINER, search_path, ingen klient-EXECUTE
+  FOR v_txt, v_cfg IN SELECT * FROM (VALUES
+      ('private.validate_place_domaene()',   'search_path=pg_catalog, public, pg_temp'),
+      ('private.validate_estate_godssted()', 'search_path=pg_catalog, public, pg_temp'),
+      ('private.saet_stedkoordinat(bigint,double precision,double precision,text,text,text,text)', 'search_path=pg_catalog, public, private'),
+      ('private.opret_godssted(bigint[],text,bigint,text,bigint)', 'search_path=pg_catalog, public, private'),
+      ('private.place_henvisning_par()',      'search_path=pg_catalog, public, private'),
+      ('private.place_henvisninger(bigint)',  'search_path=pg_catalog, public, private')
+    ) x(sig, cfg) LOOP
+    f := to_regprocedure(v_txt);
+    IF f IS NULL THEN
+      RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — % mangler', v_txt;
+    END IF;
+    IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
+       OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY[v_cfg] THEN
+      RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — % er ikke SECURITY DEFINER med %', v_txt, v_cfg;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                WHERE p.oid = f AND a.grantee = 0)
+       OR has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE')
+       OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') AND has_function_privilege('service_role', f, 'EXECUTE')) THEN
+      RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — % kan kaldes af PUBLIC eller en klientrolle', v_txt;
+    END IF;
+  END LOOP;
+  -- (5) triggerne
+  FOR v_navn, v_txt, v_txt2, v_def IN SELECT * FROM (VALUES
+      ('trg_place_domaene',   'public.place',  'private.validate_place_domaene()',   'koord_kilde,koord_sikkerhed,parent_id,type'),
+      ('trg_estate_godssted', 'public.estate', 'private.validate_estate_godssted()', 'godssted_id')
+    ) x(navn, tabel, fn, kol) LOOP
+    IF NOT EXISTS (
+         SELECT 1 FROM pg_trigger t
+          WHERE t.tgrelid = v_txt::regclass AND t.tgname = v_navn AND NOT t.tgisinternal AND t.tgenabled = 'O'
+            AND t.tgfoid = to_regprocedure(v_txt2) AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
+            AND t.tgqual IS NULL
+            AND (SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                  WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = v_def) THEN
+      RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — % mangler, er slået fra eller er ikke BEFORE INSERT OR UPDATE OF % FOR EACH ROW → %',
+        v_navn, v_def, v_txt2;
+    END IF;
+  END LOOP;
+  -- (6) vokabularet
+  FOR v_navn, v_def IN SELECT * FROM (VALUES
+      ('place_type',      'amt,andet,by,bydel,bygning,gade,gods,herred,kirke,land,region,sogn'),
+      ('koord_kilde',     'redaktoer,tng,ukendt,wikidata'),
+      ('koord_sikkerhed', 'omtrentlig,sikker')
+    ) x(scheme, koder) LOOP
+    IF (SELECT string_agg(v.code, ',' ORDER BY v.code COLLATE "C") FROM public.vocab v WHERE v.scheme = v_navn)
+       IS DISTINCT FROM v_def THEN
+      RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — vokabularet % er ikke præcis {%}', v_navn, v_def;
+    END IF;
+  END LOOP;
+  -- (7) versioneret: de nye kolonner står ikke i skip_cols
+  IF EXISTS (SELECT 1 FROM public.version_pk_registry r
+              WHERE r.tabel IN ('place','estate')
+                AND r.skip_cols && ARRAY['koord_kilde','wikidata_qid','koord_sikkerhed','godssted_id']) THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — skip_cols for place eller estate nævner en af de nye kolonner; de skal versioneres';
+  END IF;
+  -- (8) data i place
+  WITH RECURSIVE op(start, cur, n) AS (
+    SELECT p.id, p.parent_id, 1 FROM public.place p WHERE p.parent_id IS NOT NULL
+    UNION ALL
+    SELECT op.start, q.parent_id, op.n + 1 FROM op JOIN public.place q ON q.id = op.cur
+     WHERE q.parent_id IS NOT NULL AND op.cur <> op.start AND op.n < 33
+  ), cyklus AS (
+    SELECT DISTINCT op.start AS id FROM op WHERE op.cur = op.start
+  ), brud AS (
+    SELECT p.id, CASE
+        WHEN (p.lat IS NULL) <> (p.lon IS NULL) THEN 'place_latlon_par'
+        WHEN p.lat IS NOT NULL AND (p.koord_kilde IS NULL OR p.koord_sikkerhed IS NULL) THEN 'place_koord_proveniens'
+        WHEN p.type IN ('land','region') AND p.lat IS NOT NULL THEN 'place_omraade_uden_koord'
+        WHEN p.wikidata_qid IS NOT NULL AND p.wikidata_qid !~ '^Q[1-9][0-9]*$' THEN 'place_qid_form'
+        WHEN p.parent_id = p.id THEN 'place_ikke_egen_foraelder'
+        WHEN p.type IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'place_type' AND v.code = p.type) THEN 'PLACE_TYPE_UKENDT'
+        WHEN p.koord_kilde IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'koord_kilde' AND v.code = p.koord_kilde) THEN 'KOORD_KILDE_UKENDT'
+        WHEN p.koord_sikkerhed IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'koord_sikkerhed' AND v.code = p.koord_sikkerhed) THEN 'KOORD_SIKKERHED_UKENDT'
+        WHEN p.id IN (SELECT c.id FROM cyklus c) THEN 'PLACE_PARENT_CYKEL'
+      END AS regel
+      FROM public.place p
+  )
+  SELECT count(*), min(b.id), (array_agg(b.regel ORDER BY b.id))[1] INTO v_n, v_id, v_txt
+    FROM brud b WHERE b.regel IS NOT NULL;
+  IF v_n > 0 THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — % steder bryder stedreglerne (fx sted %: %)', v_n, v_id, v_txt;
+  END IF;
+  -- (9) data: godssteder er punktsteder
+  SELECT count(*), min(e.id) INTO v_n, v_id
+    FROM public.estate e JOIN public.place p ON p.id = e.godssted_id
+   WHERE p.type IN ('sogn','herred','amt','land');
+  IF v_n > 0 THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — % godser har et område (sogn/herred/amt/land) som godssted (fx gods %)', v_n, v_id;
+  END IF;
+  -- (10) inventarvagten (som pg_temp.k2_hv_vagt() i tests/sql/test-kort-spor2-henvisninger.sql)
+  SELECT string_agg(p.tabel || '(' || p.type_kol || ',' || p.id_kol || ')', ', ' ORDER BY p.tabel, p.type_kol)
+    INTO v_txt
+    FROM (SELECT c.relname::text AS tabel, t.attname::text AS type_kol, i.attname::text AS id_kol
+            FROM pg_class c
+            JOIN pg_attribute t ON t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped AND t.attname ~ '_type$'
+            JOIN pg_attribute i ON i.attrelid = c.oid AND i.attnum > 0 AND NOT i.attisdropped
+             AND i.attname = substr(t.attname, 1, length(t.attname) - 5) || '_id'
+           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')) p
+   WHERE NOT EXISTS (SELECT 1 FROM private.place_henvisning_par() d
+                      WHERE d.tabel = p.tabel AND d.type_kol = p.type_kol AND d.id_kol = p.id_kol)
+     -- Lukket undtagelsesliste (hver med begrundelse). Ændres kun ved en beslutning.
+     AND NOT EXISTS (SELECT 1 FROM (VALUES
+           ('change_set',   'subjekt_type', 'subjekt_id', 'historik: loggen over hvem der ændrede hvad; følger stedet og blokerer ikke en sletning'),
+           ('text_mention', 'kilde_type',   'kilde_id',   'kilde-enden er altid narrative eller note, aldrig et sted; stedet er maal-enden (dækket)'),
+           ('entity_description', 'subjekt_type', 'subjekt_id', 'trg_entity_description_subject afviser place som subjekt; stedet nævnes kun via klikbart mærke i teksten (dækket)')
+         ) u(tabel, type_kol, id_kol, begrundelse)
+          WHERE u.tabel = p.tabel AND u.type_kol = p.type_kol AND u.id_kol = p.id_kol);
+  IF v_txt IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — henvisningspar udækket: %', v_txt
+      USING HINT = 'Føj parret til private.place_henvisning_par() (place_henvisninger() bygger sine polymorfe grene ud fra listen) og en testrække til tests/sql/test-kort-spor2-henvisninger.sql — eller til undtagelseslisten med begrundelse.';
+  END IF;
+  -- Kolonner uden _type-makker: hver fremmednøgle til place skal være en af de tre kendte (fact.sted_id, estate.sted_id,
+  -- estate.godssted_id); en ny FK skal også tælles i place_henvisninger().
+  SELECT string_agg(x.navn, ', ' ORDER BY x.navn) INTO v_txt
+    FROM (SELECT CASE WHEN n.nspname = 'public' THEN r.relname::text ELSE n.nspname || '.' || r.relname END
+                   || '(' || a.attname || ')' AS navn
+            FROM pg_constraint c
+            JOIN pg_class r ON r.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = r.relnamespace
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+           WHERE c.contype = 'f' AND c.confrelid = 'public.place'::regclass
+             AND NOT ((c.conrelid = 'public.estate'::regclass AND a.attname IN ('sted_id', 'godssted_id'))
+                   OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id'))) x;
+  IF v_txt IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — henvisningspar udækket: fremmednøgle til place: %', v_txt
+      USING HINT = 'Tæl fremmednøglen i private.place_henvisninger() (FK''erne er skrevet ud dér), føj den til listen her og i testen, og giv den en testrække.';
+  END IF;
+  -- (11) undtagelsens forudsætning: entity_description kan ikke have et sted som subjekt
+  IF f_ed IS NULL
+     OR NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+           WHERE t.tgrelid = to_regclass('public.entity_description') AND t.tgname = 'trg_entity_description_subject'
+             AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = f_ed
+             AND (t.tgtype & (1 | 2 | 4)) = (1 | 2 | 4) AND t.tgqual IS NULL)   -- ROW | BEFORE | INSERT
+     OR (SELECT position('''place''' IN p.prosrc) > 0
+                OR p.prosrc !~ 'ELSE\s+RAISE\s+EXCEPTION\s+''ENTITY_DESCRIPTION_SUBJECT_INVALID'''
+           FROM pg_proc p WHERE p.oid = f_ed)
+     OR EXISTS (SELECT 1 FROM public.entity_description d WHERE lower(d.subjekt_type) = 'place') THEN
+    RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — undtagelsen entity_description(subjekt_type,subjekt_id) hviler på, at trg_entity_description_subject afviser place som subjekt; det gør den ikke længere'
+      USING HINT = 'Føj entity_description(subjekt_type,subjekt_id) til private.place_henvisning_par() og fjern undtagelsen (her og i tests/sql/test-kort-spor2-henvisninger.sql).';
+  END IF;
+  RAISE NOTICE 'OK: kort-spor2-koordinater — de fire kolonner NULL-bare uden default; estate_godssted_id_fkey og estate_godssted_id_idx; fem CHECK''er validerede; trigger-, kerne- og inventarfunktionerne DEFINER uden klient-EXECUTE; trg_place_domaene og trg_estate_godssted aktive; vokabularet place_type/koord_kilde/koord_sikkerhed præcist; de nye kolonner versioneres; ingen steder bryder stedreglerne; ingen godser har et område som godssted; inventarvagten uden udækkede par; entity_description afviser fortsat place';
+END $verify_kort_spor2_koordinater$;
+-- END-VERIFY kort-spor2-koordinater
