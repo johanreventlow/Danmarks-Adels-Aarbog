@@ -30,6 +30,11 @@
 --                                            aktuelle private.creation_import_after_sha ≠ after_sha256 på nøglens seneste
 --                                            listerække i vinduet (fx en fremmed UPDATE efter finalize);
 --   IMPORT_SAMMENLIGNING_SHA_MANGLER         nøglens seneste listerække i vinduet har after_sha256 NULL;
+--   IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN  (L1a Task 4) ÆNDRET-diffnøgle på listen, hvis ændrede kolonner
+--                                            (snapshottenes kolonnebillede) ikke alle står i foreningen af listens
+--                                            kolonner for nøglen i vinduet; detaljen nævner de overskydende kolonner og
+--                                            listens. Cache-kolonner er ikke undtaget. En INSERT/DELETE på nøglen i
+--                                            vinduet dækker hele rækken. Et manglende kolonnebillede er også et fund;
 --   IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT  rækken er ændret siden efter-snapshottet (indholdskontrollen læser den
 --                                            aktuelle række, så intet må skrive mellem snapshot efter og sammenligningen);
 --   IMPORT_SAMMENLIGNING_KONTROLTABEL        en kontroltabel er vokset med andet end importens egne rækker, eller en
@@ -114,9 +119,9 @@ INSERT INTO ik_kontrol VALUES ('private.creation_import'),('private.creation_imp
 CREATE TEMP TABLE ik_diff ON COMMIT DROP AS
 SELECT coalesce(e.tabel,f.tabel) AS tabel, coalesce(e.pk,f.pk) AS pk,
        CASE WHEN f.tabel IS NULL THEN 'NY' WHEN e.tabel IS NULL THEN 'SLETTET' ELSE 'ÆNDRET' END AS effekt,
-       e.sha AS efter_sha
-  FROM (SELECT tabel,pk,sha FROM import_kontrol.snapshot WHERE navn=:'foer') f
-  FULL JOIN (SELECT tabel,pk,sha FROM import_kontrol.snapshot WHERE navn=:'efter') e ON e.tabel=f.tabel AND e.pk=f.pk
+       e.sha AS efter_sha, f.kolonner AS foer_kolonner, e.kolonner AS efter_kolonner
+  FROM (SELECT tabel,pk,sha,kolonner FROM import_kontrol.snapshot WHERE navn=:'foer') f
+  FULL JOIN (SELECT tabel,pk,sha,kolonner FROM import_kontrol.snapshot WHERE navn=:'efter') e ON e.tabel=f.tabel AND e.pk=f.pk
  WHERE f.tabel IS NULL OR e.tabel IS NULL OR f.sha<>e.sha;
 CREATE TEMP TABLE ik_kontroldiff ON COMMIT DROP AS SELECT d.* FROM ik_diff d WHERE d.tabel IN (SELECT tabel FROM ik_kontrol);
 DELETE FROM ik_diff d WHERE d.tabel IN (SELECT tabel FROM ik_kontrol);
@@ -162,6 +167,34 @@ SELECT 'IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER', i.tabel, i.pk,
 INSERT INTO ik_fund
 SELECT 'IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT', i.tabel, i.pk, 'rækken er ændret efter snapshot ' || :'efter'
   FROM ik_indhold i WHERE i.aktuel_sha IS DISTINCT FROM i.efter_sha;
+
+-- Kolonnediffen (L1a Task 4): for hver ÆNDRET-diffnøgle på listen skal de ændrede kolonner (snapshottenes
+-- kolonnebillede) være ⊆ foreningen af listens kolonner for nøglen i vinduet. En INSERT eller DELETE på nøglen i vinduet
+-- (DELETE … INSERT, eller audit oprettet i vinduet) dækker hele rækken. Cache-kolonner er ikke undtaget: en fremmed
+-- ændring af visning_* på en logget række er netop det, after_sha256 ikke ser. En nøgle uden listerække er allerede
+-- IKKE_PAA_LISTEN og prøves ikke her. Mangler kolonnebilledet i et af snapshottene (taget med en ældre snapshot.sql), er
+-- det også et fund.
+CREATE TEMP TABLE ik_listekolonner ON COMMIT DROP AS
+SELECT w.tabel, w.pk, bool_or(w.op<>'UPDATE') AS hele_raekken,
+       coalesce(array_agg(DISTINCT k.kolonne) FILTER (WHERE k.kolonne IS NOT NULL),'{}') AS kolonner
+  FROM private.creation_import_write w LEFT JOIN LATERAL unnest(w.kolonner) k(kolonne) ON true
+ WHERE w.id>:g_foer AND w.id<=:g_efter AND w.import_id=:'import_id'::uuid
+ GROUP BY w.tabel, w.pk;
+INSERT INTO ik_fund
+SELECT 'IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN', d.tabel, d.pk,
+       CASE WHEN d.foer_kolonner IS NULL OR d.efter_kolonner IS NULL
+              THEN 'kolonnebilledet mangler i snapshot '||CASE WHEN d.foer_kolonner IS NULL THEN :'foer' ELSE :'efter' END
+                   ||' (tag begge snapshots med denne snapshot.sql)'
+            ELSE format('kolonner {%s} ikke på listen {%s}',
+                        (SELECT string_agg(n, ',' ORDER BY n COLLATE "C") FROM unnest(x.aendret) n WHERE n<>ALL(lk.kolonner)),
+                        (SELECT string_agg(n, ',' ORDER BY n COLLATE "C") FROM unnest(lk.kolonner) n)) END
+  FROM ik_diff d
+  JOIN ik_listekolonner lk ON lk.tabel=d.tabel AND lk.pk=d.pk
+  LEFT JOIN LATERAL (SELECT array_agg(n.k) AS aendret
+                       FROM jsonb_object_keys(coalesce(d.foer_kolonner,'{}')||coalesce(d.efter_kolonner,'{}')) n(k)
+                      WHERE d.foer_kolonner->n.k IS DISTINCT FROM d.efter_kolonner->n.k) x ON true
+ WHERE d.effekt='ÆNDRET' AND NOT lk.hele_raekken
+   AND (d.foer_kolonner IS NULL OR d.efter_kolonner IS NULL OR NOT (coalesce(x.aendret,'{}') <@ lk.kolonner));
 
 -- Kontroltabellerne må kun være vokset med importens egne rækker:
 --   creation_import_write: ingen eksisterende række ændret eller slettet; hver ny række er importens og ligger i vinduet,

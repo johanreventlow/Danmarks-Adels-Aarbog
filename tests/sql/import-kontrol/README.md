@@ -12,10 +12,11 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 
 | Fil | Indhold |
 |---|---|
-| `snapshot.sql` | Øjebliksbillede `import_kontrol.snapshot(navn, tabel, pk, sha)` af alle relationer (relkind r/p) i `public`/`private`, skrivelistens grænse `import_kontrol.snapshot_graense(navn, max_write_id)` og kontroltabellen `private.creation_import` som hele rækker i `import_kontrol.snapshot_kontrolraekke(navn, tabel, pk, raekke)`. Variabel: `navn`. |
-| `sammenlign.sql` | Sammenligner to snapshots med importens listerækker i vinduet. Variabler: `foer`, `efter`, `import_id`. |
+| `snapshot.sql` | Øjebliksbillede `import_kontrol.snapshot(navn, tabel, pk, sha, kolonner)` af alle relationer (relkind r/p) i `public`/`private` (`kolonner`, L1a Task 4: `{kolonnenavn: kanonisk_sha(værdien)}` for hver kolonne, også cache og NULL), skrivelistens grænse `import_kontrol.snapshot_graense(navn, max_write_id)` og kontroltabellen `private.creation_import` som hele rækker i `import_kontrol.snapshot_kontrolraekke(navn, tabel, pk, raekke)`. Variabel: `navn`. |
+| `sammenlign.sql` | Sammenligner to snapshots med importens listerækker i vinduet, også kolonnevis for ÆNDRET-nøgler (L1a Task 4). Variabler: `foer`, `efter`, `import_id`. |
+| `uberoert.sql` | »Reventlow uberørt« (L1a Task 4, spec §10.3): den opregnede liste over eksisterende rækker uden for importen, der er ændret mellem to snapshots; fejler ved enhver, der ikke er tilladt. Variabler: `foer`, `efter`, `import_id`, valgfrit `tillad=<fil>`. Se »Reventlow uberørt« nedenfor. |
 | `nettoeffekt.sql` | Nettoeffekten pr. (tabel, pk) på listen (`ik_liste`), delt af `sammenlign.sql` og `indholdshash.sql` med `\ir`. |
-| `hjaelpere.sql` | Fælles hjælpere i skemaet `import_kontrol` (idempotent, `CREATE OR REPLACE`), indlæst med `\ir` af `snapshot.sql`, `sammenlign.sql` og `indholdshash.sql`, så hvert script kan køre alene: `import_kontrol.kanonisk_tekst(jsonb)` og `import_kontrol.kanonisk_sha(jsonb)` (sha256 hex). Se »Kanonisering og kollation« nedenfor. |
+| `hjaelpere.sql` | Fælles hjælpere i skemaet `import_kontrol` (idempotent, `CREATE OR REPLACE`), indlæst med `\ir` af `snapshot.sql`, `sammenlign.sql`, `indholdshash.sql` og `uberoert.sql`, så hvert script kan køre alene: `import_kontrol.kanonisk_tekst(jsonb)` og `import_kontrol.kanonisk_sha(jsonb)` (sha256 hex). Se »Kanonisering og kollation« nedenfor. |
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
@@ -29,7 +30,10 @@ rigtig writer på en række fra før vinduet, SLETTET (testkonstruktion: importe
 slettes under indstillingen), ÆNDRET uden diff (frem og tilbage), audit NY og audit ÆNDRET, nettoeffekt »ingen« lovlig
 og ulovlig, samt alle indholds-, liste- og snapshotkoder (`aendret_slettet_audit`, `midlertidig_kun_paa_listen` m.fl.).
 Den id-fri hash dækkes af `samme_resultat_to_baser`, `aendring_opdages`, `manglende_raekke_fejler` og
-`samme_total_paa_tvaers_af_kollation` (se nedenfor).
+`samme_total_paa_tvaers_af_kollation` (se nedenfor). (Tallene her er L0's; scriptets hoved har den aktuelle liste over
+baser og tilfælde.) L1a Task 4 tilføjer klonerne `_ec` (af `_e`) og `_ub` (af `_a`) og tilfældene
+`fremmed_cache_aendring_opdages`, `uberoert_nul_i_l1a`, `uberoert_cache_afvist_uden_tilladelse` og
+`uberoert_tilladelsesliste` (se »Kolonnediffen« og »Reventlow uberørt« nedenfor).
 
 ## Operatørens fremgangsmåde på en kopi
 
@@ -45,6 +49,8 @@ psql -X -d <kopi> -v navn=foer  -f tests/sql/import-kontrol/snapshot.sql
 #     red_begin_import_batch → writere → red_finalize_import_batch → COMMIT
 psql -X -d <kopi> -v navn=efter -f tests/sql/import-kontrol/snapshot.sql
 psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> -f tests/sql/import-kontrol/sammenlign.sql
+psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> -f tests/sql/import-kontrol/uberoert.sql
+#   (L1b: … -v tillad=<tilladelsesfil> -f tests/sql/import-kontrol/uberoert.sql)
 ```
 
 Grøn: sidste linje `IMPORT_SAMMENLIGNING_OK: …`, exit 0. Rød: én linje pr. fund `<KODE>: <tabel> <pk> (<detalje>)`,
@@ -70,6 +76,7 @@ før) eller ÆNDRET (forskellig sha).
 | `IMPORT_SAMMENLIGNING_INDHOLD_AFVIGER` | Diffnøgle med nettoeffekt NY/ÆNDRET, hvor `private.creation_import_after_sha` af den aktuelle række ≠ `after_sha256` på nøglens seneste listerække i vinduet. Gælder alle klasser, også audit (fx en fremmed UPDATE efter finalize). |
 | `IMPORT_SAMMENLIGNING_SHA_MANGLER` | Nøglens seneste listerække i vinduet har `after_sha256` NULL. |
 | `IMPORT_SAMMENLIGNING_AENDRET_EFTER_SNAPSHOT` | Rækken er ændret mellem `efter` og sammenligningen. |
+| `IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN` | (L1a Task 4) ÆNDRET-diffnøgle på listen, hvis ændrede kolonner ikke alle står i foreningen af listens `kolonner` for nøglen i vinduet. Detaljen: `kolonner {<overskydende>} ikke på listen {<listens>}`. Cache-kolonner er ikke undtaget. Et manglende kolonnebillede (snapshot taget med en ældre `snapshot.sql`) er også et fund. Se »Kolonnediffen« nedenfor. |
 | `IMPORT_SAMMENLIGNING_KONTROLTABEL` | `private.creation_import`, `_batch` eller `_write` (ikke med i diffen) er vokset med andet end importens egne rækker, eller en eksisterende række er ændret eller slettet. Undtaget er kun importens egen `creation_import`-række, når den præcis har gjort det, `red_finalize_import_batch` gør: status `forberedt` → `delvist skrevet` og `updated_at`. Kolonnerne læses af `import_kontrol.snapshot_kontrolraekke` (hele rækken som jsonb, gemt af `snapshot.sql`); enhver anden ændret kolonne (fx `import_key`, `source_id`, `profiles`) eller et manglende kolonnebillede er et fund (testen `kontrolraekke_aendret` prøver `import_key` og `source_id`; grenene »kolonnebillede mangler« og »egen række slettet« har ingen test). |
 | `IMPORT_SAMMENLIGNING_VARIABEL_MANGLER`, `…_SNAPSHOT_MANGLER`, `…_IMPORT_UKENDT` | Kaldet er forkert. |
 | `IMPORT_SNAPSHOT_NAVN_MANGLER`, `…_NAVN_FINDES`, `…_FORBUDT_BASE`, `…_ROLLE`, `…_L0_MANGLER`, `…_AABEN_BATCH` | snapshot.sql afviser. |
@@ -94,6 +101,102 @@ Følge for operatøren: en autorisation, der udstedes i vinduet, men **ikke** fo
 kørsel, hvis batchtransaktion rullede tilbage efter en committet autorisation), er en skrivning uden listerække og giver
 `IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN` for `private.reimport_authorization`. Det er korrekt (rækken er ikke importens),
 men skal forklares i kopibeviset eller undgås ved at tage et nyt før-snapshot.
+
+### Kolonnediffen (L1a Task 4)
+
+`snapshot.sql` gemmer pr. række også `kolonner` = `{kolonnenavn: import_kontrol.kanonisk_sha(værdien)}` for hver
+kolonne i `to_jsonb(r)`, også cache-kolonner og NULL (sha af json `null`). Skalarer regnes direkte som
+`sha256(jsonb::text)`, hvilket er det samme som `kanonisk_sha` (dens tekst for en skalar er `jsonb::text`); objekter og
+arrays går gennem `kanonisk_sha`. Kolonnen tilføjes med `ADD COLUMN IF NOT EXISTS`, så en base med ældre snapshots
+virker; deres `kolonner` er NULL.
+
+`sammenlign.sql` kræver for hver ÆNDRET-diffnøgle, der står på listen, at mængden af ændrede kolonner (nøgler, hvor
+`foer.kolonner` og `efter.kolonner` afviger) er ⊆ foreningen af `kolonner` på importens listerækker for nøglen i
+vinduet; ellers `IMPORT_SAMMENLIGNING_KOLONNE_IKKE_PAA_LISTEN`. Valg:
+
+- **Cache er ikke undtaget.** `after_sha256` udelader cache-kolonner, så en fremmed ændring af fx `visning_navn` på en
+  logget række var usynlig; nu er den et fund (`fremmed_cache_aendring_opdages`).
+- **En INSERT eller DELETE på nøglen i vinduet dækker hele rækken** (DELETE … INSERT giver nettoeffekt ÆNDRET med
+  `kolonner` NULL på listen; en audit-række oprettet i vinduet har heller ingen kolonnemængde).
+- **Kun nøgler på listen prøves.** En ÆNDRET-nøgle uden listerække er allerede `IKKE_PAA_LISTEN`.
+- **Et manglende kolonnebillede er et fund** (fail-closed), når nøglen ellers skulle prøves.
+- **Følge:** en fremmed UPDATE af en kolonne, listen ikke nævner, giver nu to fund, hvis den også ændrer indholdet
+  (`INDHOLD_AFVIGER` og `KOLONNE_IKKE_PAA_LISTEN`); `aendret_slettet_audit` kræver begge for autorisationens
+  `expires_at`.
+
+**Kendt rest:** NY-nøgler prøves ikke kolonnevis. En fremmed ændring af en cache-kolonne på en række, importen selv har
+oprettet i vinduet, er stadig usynlig (indholdskontrollen udelader cache, og en NY-række har ingen før-kolonner at
+sammenligne med). Rækken er importens egen, så den rører ikke »Reventlow uberørt«; den er ikke blokerende for L1a.
+
+## Reventlow uberørt: `uberoert.sql` (L1a Task 4)
+
+Spec §10.3 og planens designvalg 13: i L1a peger ingen writer ind i eksisterende personer, så **ingen** eksisterende
+række uden for importen må ændre sig, heller ikke i cache-kolonner.
+
+```sh
+psql -X -d <kopi> -v foer=foer -v efter=efter -v import_id=<uuid> [-v tillad=<fil>] -f tests/sql/import-kontrol/uberoert.sql
+```
+
+**Fremmede rækker** er (tabel, pk) i snapshot `foer`, som er ÆNDRET (anden sha i `efter`) eller SLETTET (mangler i
+`efter`), og som importen ikke har oprettet før `foer`: der er ingen INSERT for nøglen på importens liste med id ≤
+grænse(`foer`). Rækker fra en tidligere batch, der lå før `foer`, er importens egne; en række fra `foer`, som importen
+sletter og indsætter igen i vinduet (DELETE … INSERT, fx `slaegtsnavn_karantaene` via `regen_person_visning`), er
+stadig fremmed og står med sit element. De tre kontroltabeller er ikke med (dem
+kontrollerer `sammenlign.sql`), og nye rækker heller ikke (en fremmed NY-række er `sammenlign.sql`'s
+`IKKE_PAA_LISTEN`). Kolonnerne læses af kolonnebilledet.
+
+Udskrift, sorteret efter tabel og pk:
+
+```
+FREMMED|<ÆNDRET|SLETTET>|<tabel>|<pk>|{<ændrede kolonner>}|<element>|<tilladt|afvist>
+TILLAD_UBRUGT|linje <n>|<tabel>|<pk>|<kolonne>
+IMPORT_UBEROERT: vindue=(a,b] eksisterende=… fremmede=… tilladt=… afvist=… listeraekker=… tilladelser=… ubrugte=… fund=…
+<KODE>: <nøgle> (<detalje>)            (ved fund, derefter IMPORT_UBEROERT_FEJL: <n> fund og exit ≠ 0)
+UBEROERT_OK <antal fremmede rækker>    (grøn: sidste linje, exit 0)
+```
+
+`element` er `element_id` på importens listerækker for nøglen i vinduet (kommasepareret; `∅` for NULL eller ingen
+listerække, fx en ændring fra en anden session). For SLETTET er kolonnerne `{*}`. `eksisterende` er antallet af rækker
+i `foer` uden for kontroltabellerne, som importen ikke har oprettet (beviser, at kontrollen ikke var tom).
+
+| Kode | Betydning |
+|---|---|
+| `IMPORT_UBEROERT_AFVIGER` | En fremmed række, der ikke er tilladt. Nøgle `<tabel> <pk>`; detaljen: `kolonner {…}; uden tilladelse {…}; element …` (SLETTET: `rækken er slettet og kan ikke tillades`; manglende kolonnebillede: et fund med den forklaring). |
+| `IMPORT_UBEROERT_TILLAD_UGYLDIG` | Tilladelsesfilen kan ikke læses (nøgle `fil <sti>`), eller en linje overholder ikke formatet (nøgle `linje <n>`: forkert antal felter, tom tabel, pk ikke et json-objekt, grund mangler, kolonnen er ikke cache). |
+| `IMPORT_UBEROERT_VARIABEL_MANGLER`, `…_SNAPSHOT_MANGLER`, `…_IMPORT_UKENDT` | Kaldet er forkert (som `sammenlign.sql`). |
+
+**Uden `tillad`** afvises enhver fremmed række (L1a). **Med `-v tillad=<fil>`** (L1b, spec §10.3: »kun en opregnet
+liste over eksisterende personer, som importen peger på, må få ændret cache, og hver ændring forklares«) er en ÆNDRET
+række tilladt, når hver ændret kolonne er opregnet som (tabel, pk, kolonne). En SLETTET række kan aldrig tillades.
+Filformatet (tab-adskilt, én tilladelse pr. linje; filen læses af psql på klientsiden, ikke af serveren):
+
+```
+# kommentar; tomme linjer springes over
+<tabel>	<pk som json-objekt>	<kolonne>	<grund>
+person	{"id": 1234}	visning_navn	L1b: ny ægtefælle peger på personen; etiketten genberegnes
+```
+
+- `tabel` i skrivelistens form (public uden skema, private med `private.`);
+- `pk` sammenlignes som jsonb (mellemrum og nøgleorden er ligegyldige);
+- `kolonne` skal være `art = 'cache'` for tabellen i `private.creation_import_projektion()` (en tilladelse kan altså
+  aldrig dække en ikke-cache-kolonne);
+- `grund` må ikke være tom.
+
+En ugyldig linje er et fund (fail-closed), også når resten af filen er gyldig. Tilladelser, som ingen tilladt række
+brugte, udskrives som `TILLAD_UBRUGT` og tælles i `ubrugte=`, men er ikke et fund (en forventet ændring, der ikke skete,
+er ikke en skade; kopibeviset bør forklare dem).
+
+**Autorisationen** følger samme regel som alt andet: en `private.reimport_authorization`, der er committet **før**
+snapshot `foer` (gatewayens apply-tilstand, M5) og forbruges i vinduet, er en eksisterende række, importen ikke har
+oprettet, og står derfor som fremmed (ÆNDRET, element `∅`, ikke cache) → `IMPORT_UBEROERT_AFVIGER`. Tag `foer` før
+importens første autorisation (som e2e'en og den anbefalede fremgangsmåde ovenfor gør), så står den som NY og er ikke
+med.
+
+Testene: `uberoert_nul_i_l1a` (`_a`, foer → efter: `UBEROERT_OK 0`, 221 eksisterende rækker prøvet, 69 listerækker i
+vinduet), `uberoert_cache_afvist_uden_tilladelse` og `uberoert_tilladelsesliste` (`_ub`: en anden forbindelse ændrer
+`visning_navn` på fixturens linkperson; uden fil → `AFVIGER`; opregnet med grund → `UBEROERT_OK 1`; en fil, der kun
+opregner `visning_foedt` → `AFVIGER` med `TILLAD_UBRUGT`; en linje uden grund og en linje med `koen` →
+`TILLAD_UGYLDIG`; opdigtede DELETE+INSERT-listerækker for linkpersonen i vinduet → stadig `AFVIGER` med elementet).
 
 ## Id-fri indholdshash: »samme resultat to gange« (Task 9)
 
@@ -177,7 +280,9 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
    normaliserede værdi (`koersel_run_key_synlig`, `koersler_uden_poster_entydige`, `manifestkoersler_tvetydige`).
 5. **Navnet er bevist synligt (L1a Task 3):** `kun_navn_aendret_opdages` ændrer kun person_create-payloadens navne og
    kræver forskellig TOTAL med uændrede listelinjer. (Før: Codex HØJ2, `aendring_opdages` beviste det kun med `koen`.)
-6. **Ulogget kolonneændring på en række med en lovlig listerække (Codex HØJ3 = Fable I2).** `snapshot.sql` gemmer
+6. **Ulogget kolonneændring på en række med en lovlig listerække (Codex HØJ3 = Fable I2): lukket i L1a Task 4** for
+   ÆNDRET-nøgler (»Kolonnediffen« ovenfor; `fremmed_cache_aendring_opdages`). Rest: NY-nøgler prøves ikke kolonnevis.
+   Den oprindelige beskrivelse: `snapshot.sql` gemmer
    kun rækkens sha, og `sammenlign.sql` godkender en ÆNDRET/NY-nøgle, når nøglen står på listen, og den aktuelle række
    passer til `after_sha256` (som finalize selv beregner af den aktuelle række, og som udelader cache-kolonner).
    Hvilke kolonner der ændrede sig, sammenlignes ikke med listerækkens `kolonner`. En ulogget ændring (fx en
@@ -353,11 +458,12 @@ funktion ændres ikke (gemte hashes afhænger af den); på en C-base giver de to
 Reglen i værktøjet: alt, der kanoniserer json til en sammenligning **på tværs af baser**, bruger `kanonisk_sha`
 (`indholdshash.sql`: `idfri_sha`, og dermed TOTAL; `RAEKKE|` med `kanonisk_tekst`). Sammenligninger **inden for samme
 base** beholder deres formel: rækkens sha i `snapshot.sql` og `sammenlign.sql`'s `ik_raekke_sha` er
-`sha256(jsonb::text)` (jsonb's tekstform ordner nøgler efter længde og bytes, uafhængigt af kollation), og
+`sha256(jsonb::text)` (jsonb's tekstform ordner nøgler efter længde og bytes, uafhængigt af kollation; snapshottets
+kolonnebillede fra L1a Task 4 bruger `kanonisk_sha` pr. kolonne), og
 indholdskontrollen mod `after_sha256` bruger `private.creation_import_after_sha` som finalize. Fixturernes
 `profile_sha256` bliver ved `private.reimport_canonical_json_sha256`, fordi skemaets CHECK kræver netop den.
 
-`hjaelpere.sql` kører inde i scriptets transaktion: i `sammenlign.sql` og `indholdshash.sql` rulles den tilbage (de
+`hjaelpere.sql` kører inde i scriptets transaktion: i `sammenlign.sql`, `indholdshash.sql` og `uberoert.sql` rulles den tilbage (de
 skriver intet), i `snapshot.sql` committes den med snapshottet. Rollen skal derfor kunne oprette skemaet og funktionerne
 (superbruger på kopien, som snapshottet i forvejen kræver).
 

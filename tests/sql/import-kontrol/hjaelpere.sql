@@ -1,5 +1,5 @@
 -- tests/sql/import-kontrol/hjaelpere.sql — fælles hjælpere for import-kontrolværktøjet (7b L1a Task 1). Indlæses med \ir
--- af snapshot.sql, sammenlign.sql og indholdshash.sql (og af uberoert.sql, når den kommer), så hvert script kan køre
+-- af snapshot.sql, sammenlign.sql, indholdshash.sql og uberoert.sql (L1a Task 4), så hvert script kan køre
 -- alene. Idempotent: CREATE SCHEMA IF NOT EXISTS og CREATE OR REPLACE. KUN på kopier og testbaser; skemaet
 -- import_kontrol står ikke i schema.sql. Kaldes inde i scriptets transaktion: i sammenlign.sql og indholdshash.sql
 -- rulles den tilbage (de skriver intet), i snapshot.sql committes den sammen med snapshottet.
