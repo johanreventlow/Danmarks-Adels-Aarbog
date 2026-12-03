@@ -38,8 +38,9 @@
 --   fk           alle kolonner i en fremmednøgle (pg_constraint contype 'f');
 --   polymorf     _id-kolonnen i hvert par fra private.creation_import_polymorf();
 --   timestamptz  alle kolonner af typen timestamptz, også dem uden default, som sættes i kode;
---   aktoer       kolonner, der hedder principal_id eller actor_id eller ender på _by eller (L1a Task 3) _by_name
---                (decided_by_name, promoted_by_name, …: redaktørens navn);
+--   aktoer       kolonner, der hedder principal_id eller actor_id eller ender på _by, og (L1a Task 3; fix-bølgen C1 som
+--                eksplicit liste) created_by_name, decided_by_name, promoted_by_name og reopened_by_name (redaktørens
+--                navn); et andet *_by_name i en tabel med hashede linjer er et fund (INDHOLDSHASH_AKTOERNAVN_UKENDT);
 --   idref        (L1a Task 3) id-kolonner uden FK, der er referencer (import_kontrol.id_referencer: place.parent_id);
 --   cache        projektion art cache fra private.creation_import_projektion() (visning_* m.fl.);
 --   undtagelse   den navngivne undtagelsesliste nedenfor (ih_undtagelse), af enhver type, hver med begrundelse.
@@ -124,7 +125,10 @@
 -- et ordinal som udvej), INDHOLDSHASH_NOEGLE_CYKLUS, INDHOLDSHASH_REFERENCE_MANGLER (polymorf reference, id-reference
 -- eller tekst-link uden mål; for en AUDITPAYLOAD-linje er detaljen »payload: …« eller »canonical_person_id: …«) og
 -- INDHOLDSHASH_NOEGLEREGEL_UGYLDIG (en regel, der bryder reglerne; <pk> er {"komponent": …}) og (Task 3 fix-runde 1)
--- INDHOLDSHASH_PAYLOAD_SHA_UKENDT (en sha256-nøgle i en reimport_event-payload uden regel). De tælles også som
+-- INDHOLDSHASH_PAYLOAD_SHA_UKENDT (en sha256-nøgle i en reimport_event-payload uden regel) og (fix-bølgen)
+-- INDHOLDSHASH_MANIFEST_UKENDT (en manifest-regel på en værdi, der ikke er en batchs manifest_sha256),
+-- INDHOLDSHASH_JSON_NOEGLE_UKENDT (en nøgle uden regel i en lukket jsonb-projektion, B1) og
+-- INDHOLDSHASH_AKTOERNAVN_UKENDT (et *_by_name uden for aktørlisten; <pk> er {"kolonne": …}, C1). De tælles også som
 -- noeglefund= i opsummeringen.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -236,9 +240,11 @@ SELECT r.tabel, a.attname::text AS kolonne, v.regel
    ('fk', EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k WHERE k.conrelid=r.relid AND k.contype='f'
                                                              AND a.attnum=ANY(k.conkey))),
    ('timestamptz', a.atttypid='pg_catalog.timestamptz'::regtype),
-   -- L1a Task 3: også aktørens navn (*_by_name: decided_by_name, promoted_by_name, reopened_by_name,
-   -- created_by_name), så kopi og prod ikke skal køres af samme redaktør.
-   ('aktoer', a.attname IN ('principal_id','actor_id') OR a.attname LIKE '%\_by' OR a.attname LIKE '%\_by\_name')
+   -- L1a Task 3: også aktørens navn, så kopi og prod ikke skal køres af samme redaktør. Fix-bølgen (C1): en eksplicit
+   -- liste i stedet for mønsteret *_by_name (ih_aktoernavn); et andet *_by_name i en hashet tabel er et fund
+   -- (INDHOLDSHASH_AKTOERNAVN_UKENDT), så en ny kolonne ikke fjernes tavst.
+   ('aktoer', a.attname IN ('principal_id','actor_id') OR a.attname LIKE '%\_by'
+              OR a.attname IN ('created_by_name','decided_by_name','promoted_by_name','reopened_by_name'))
  ) v(regel, gaelder)
  WHERE v.gaelder
 UNION ALL
@@ -424,7 +430,16 @@ UNION ALL
 SELECT a.res->>'kode', a.tabel, a.pk, a.res->>'detalje'
   FROM ih_auditpayload a WHERE a.res ? 'kode'
 UNION ALL
-SELECT g.kode, g.tabel, g.pk, g.detalje FROM ih_regelfund g;
+SELECT g.kode, g.tabel, g.pk, g.detalje FROM ih_regelfund g
+UNION ALL
+-- Fix-bølgen (C1): en kolonne *_by_name uden for aktørlisten i en tabel med hashede linjer (én fund pr. tabel og kolonne).
+SELECT 'INDHOLDSHASH_AKTOERNAVN_UKENDT', r.tabel, jsonb_build_object('kolonne',a.attname::text),
+       'kolonnen ligner et aktørnavn, men står ikke i aktørlisten (created_by_name, decided_by_name, promoted_by_name, '
+       'reopened_by_name): tag stilling (aktør → fjernes; indhold → omdøb eller undtag med begrundelse)'
+  FROM ih_rel r JOIN pg_catalog.pg_attribute a ON a.attrelid=r.relid AND a.attnum>0 AND NOT a.attisdropped
+ WHERE a.attname LIKE '%\_by\_name'
+   AND a.attname NOT IN ('created_by_name','decided_by_name','promoted_by_name','reopened_by_name')
+   AND EXISTS (SELECT 1 FROM ih_noegle n WHERE n.tabel=r.tabel AND n.klasse<>'audit' AND n.netto IN ('NY','ÆNDRET'));
 
 -- Den id-fri række (pg_temp.ih_erstat): de fjernede kolonner ud, de øvrige id-fri (vaerdi_idfri), de erstattede
 -- (ih_erstatkol) ind igen med den stabile nøgle.
