@@ -1,0 +1,557 @@
+"""Tests for kort spor 2's Wikidata-matcher (match.py, typer.py, wikidata.py).
+
+Ingen database og intet netværk: SPARQL-laget testes med en injiceret `run`. Stednavne er opdigtede eller spec'ens
+egne eksempler; koordinater er omtrentlige; QID'erne Q1000xx og typerne Q90xx er opdigtede. Ingen personer.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+HER = Path(__file__).resolve().parent
+
+
+def _laes_modul(navn: str, fil: str):
+    spec = importlib.util.spec_from_file_location(navn, HER / fil)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[navn] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+typer = _laes_modul("kort_typer", "typer.py")
+match = _laes_modul("kort_match", "match.py")
+wikidata = _laes_modul("kort_wikidata", "wikidata.py")
+
+ALLE = json.loads((HER / "fixtures" / "kandidater.json").read_text(encoding="utf-8"))
+TYPER = json.loads((HER / "fixtures" / "typer.json").read_text(encoding="utf-8"))
+E = {e["qid"]: e for e in ALLE}
+
+
+def kontekst(entiteter=None, fejl=None, typer_=None):
+    ents = ALLE if entiteter is None else entiteter
+    return match.byg_kontekst(ents, [e for e in ents if e.get("befolkning")], TYPER if typer_ is None else typer_,
+                              fejl)
+
+
+def sted(navn, id_=1, punkt=None):
+    return {"art": "sted", "id": id_, "navn": navn, "foraelderpunkt": punkt}
+
+
+def gods(navn, id_=1, punkt=None):
+    return {"art": "gods", "id": id_, "navn": navn, "foraelderpunkt": punkt}
+
+
+def klassificer(raekke, k=None):
+    k = k or kontekst()
+    return match.klassificer(raekke, match.slaa_op(raekke["navn"], k), k)
+
+
+# --- normalisering (målingens regler, uændret) -------------------------------------------------------------------
+
+def test_norm_som_maalingen():
+    assert match.norm("Gut Tresdorf") == "tresdorf"
+    assert match.norm("Aarhus") == "arhus"
+    assert match.norm("København") == "kobenhavn"
+    assert match.norm("Frisenvold Herregård") == "frisenvold"
+
+
+def test_varianter_som_maalingen():
+    assert match.varianter("Selent Kirke") == [("Selent Kirke", "fuld"), ("Selent", "by")]
+    assert match.varianter("Skovridergården ved Støvring") == [("Skovridergården", "fuld")]
+    assert match.varianter("") == []
+
+
+def test_godsnavn_uden_tilfoejelser():
+    assert match.varianter("Stamhuset Frisenvold (1731)")[0][0] == "Frisenvold"
+
+
+# --- forkortelser og henvisninger ---------------------------------------------------------------------------------
+
+def test_foldud():
+    assert match.foldud("Kbhvn.") == "København"
+    assert match.foldud("Jordløse K.") == "Jordløse Kirke"
+    assert match.foldud("Vesterby S.") == "Vesterby Sogn"
+    assert match.foldud("Nørre H.") == "Nørre Herred"
+    # Et forbogstav forrest er ikke en forkortelse af Kirke/Sogn (»S. Nicolai« = Sankt).
+    assert match.foldud("S. Nicolai") == "S. Nicolai"
+
+
+def test_forkortelse_matcher_efter_foldning():
+    r = klassificer(sted("Kbhvn."))
+    assert (r["niveau"], r["qid"], r["type"], r["sikkerhed"]) == (1, "Q100010", "by", "sikker")
+    r = klassificer(sted("Jordløse K."))
+    assert (r["niveau"], r["qid"], r["type"]) == (1, "Q100011", "kirke")
+
+
+def test_smst_er_niveau_4():
+    for navn in ("smst.", "Smst.", "sammesteds"):
+        r = klassificer(sted(navn))
+        assert r["niveau"] == 4 and r["qid"] is None, navn
+
+
+# --- typetabel ---------------------------------------------------------------------------------------------------
+
+def test_typetabel():
+    assert typer.p31_til_type(["palace"]) == "bygning"
+    assert typer.p31_til_type(["manor house"]) == "gods"
+    assert typer.p31_til_type(["Ortsteil"]) == "bydel"
+    assert typer.p31_til_type(["street"]) == "gade"
+    assert typer.p31_til_type(["country"]) == "land"
+    assert typer.p31_til_type(["manor house", "castle"]) == "gods"
+    assert typer.p31_til_type(["city", "urban district of Germany"]) == "by"
+    # Eksakt, ikke delstreng: valgkredsen er ikke en bydel, og en boligbebyggelse er ikke et gods.
+    assert typer.p31_til_type(["electoral district"]) is None
+    assert typer.er_administrativ(["Bundestag constituency"])
+    assert typer.p31_til_type(["housing estate"]) is None
+    assert typer.p31_til_type(["helt ukendt type"]) is None
+
+
+def test_palae_bliver_bygning_og_gade_bliver_gade():
+    r = klassificer(sted("Amalieholm Palæ"))
+    assert (r["niveau"], r["type"], r["sikkerhed"]) == (1, "bygning", "sikker")
+    r = klassificer(sted("Lærkegade"))
+    assert (r["niveau"], r["type"]) == (1, "gade")
+
+
+def test_land_faar_type_men_ingen_koordinat():
+    r = klassificer(sted("Danmark"))
+    assert r["niveau"] == 1 and r["type"] == "land" and r["qid"] == "Q100015"
+    assert r["lat"] is None and r["lon"] is None and r["sikkerhed"] is None
+
+
+def test_valgkreds_viger_for_by_emnet():
+    r = klassificer(sted("Kiel"))
+    assert (r["niveau"], r["qid"], r["type"], r["sikkerhed"]) == (1, "Q100008", "by", "sikker")
+
+
+def test_ortsteil_bliver_bydel():
+    r = klassificer(sted("Nørrevig"))
+    assert (r["niveau"], r["type"]) == (1, "bydel")
+
+
+def test_skibsvrag_er_ingen_kandidat():
+    r = klassificer(sted("Tornekær"))
+    assert r["niveau"] == 4
+
+
+def test_kun_ukendt_type_er_niveau_3():
+    r = klassificer(sted("Bøgely"))
+    assert r["niveau"] == 3 and r["qid"] is None
+
+
+# --- navnefælle -------------------------------------------------------------------------------------------------
+
+def test_navnefaelle_storby_sender_kernematch_til_niveau_3():
+    r = klassificer(sted("Paris"))
+    assert r["niveau"] == 3 and r["qid"] is None
+    assert "navnefælle" in r["grund"]
+
+
+def test_uden_navnefaelle_er_landsbyen_sikker():
+    uden_storby = [e for e in ALLE if e["qid"] != "Q100002"]
+    r = klassificer(sted("Paris"), kontekst(uden_storby))
+    assert (r["niveau"], r["qid"]) == (1, "Q100001")
+
+
+def test_storbyen_selv_i_kernen_er_ikke_navnefaelle():
+    # Kiel står både i kernen og på bylisten (samme QID): ingen navnefælle.
+    assert klassificer(sted("Kiel"))["niveau"] == 1
+
+
+def test_kun_fundet_uden_for_kernen_er_hoejst_niveau_2():
+    uden_landsby = [e for e in ALLE if e["qid"] != "Q100001"]
+    k = kontekst(uden_landsby)
+    r = klassificer(sted("Paris"), k)
+    assert (r["niveau"], r["qid"]) == (2, "Q100002")
+    vist = match.vis_kandidater(sted("Paris"), match.slaa_op("Paris", k), k, r)
+    assert vist[0]["qid"] == "Q100002" and vist[0]["kerne"] is False
+
+
+def test_klassificer_giver_praecis_briefens_felter():
+    assert set(klassificer(sted("Kiel"))) == {"niveau", "sikkerhed", "qid", "lat", "lon", "type", "grund"}
+
+
+def test_navnefaellen_vises_blandt_kandidaterne():
+    k = kontekst()
+    r = klassificer(sted("Paris"), k)
+    assert {"Q100001", "Q100002"} <= {x["qid"] for x in match.vis_kandidater(sted("Paris"), match.slaa_op("Paris", k),
+                                                                            k, r)}
+
+
+# --- kontekst ---------------------------------------------------------------------------------------------------
+
+def test_kontekst_osterhof_ved_itzehoe_300_km_er_niveau_3():
+    r = klassificer(sted("Osterhof ved Itzehoe"))
+    assert r["niveau"] == 3 and r["qid"] is None
+    assert "kontekst" in r["grund"]
+
+
+def test_kontekst_skovridergaarden_ved_stoevring_ved_klampenborg_er_niveau_3():
+    r = klassificer(sted("Skovridergården ved Støvring"))
+    assert r["niveau"] == 3 and r["qid"] is None
+
+
+def test_kontekst_overholdt_giver_match():
+    naer = dict(E["Q100006"], qid="Q100099", lat=56.87, lon=9.86)
+    ents = [e for e in ALLE if e["qid"] != "Q100006"] + [naer]
+    r = klassificer(sted("Skovridergården ved Støvring"), kontekst(ents))
+    assert (r["niveau"], r["qid"]) == (1, "Q100099")
+
+
+def test_overordnet_steds_punkt_vaelger_blandt_navnefaeller():
+    assert klassificer(sted("Sankt Marien Kirke"))["niveau"] == 3
+    r = klassificer(sted("Sankt Marien Kirke", punkt={"lat": 54.52, "lon": 9.55}))
+    assert (r["niveau"], r["qid"], r["type"]) == (1, "Q100013", "kirke")
+
+
+def test_kontekst_med_ukendt_type_staar_stadig_som_krav():
+    # Fejl lukket: Støvring med et typenavn, tabellen ikke kender, er stadig et punkt — ellers forsvandt kravet, og
+    # Skovridergården ved Klampenborg blev niveau 1.
+    ents = [dict(e, p31=["Q9017"]) if e["qid"] == "Q100005" else e for e in ALLE]
+    assert klassificer(sted("Skovridergården ved Støvring"), kontekst(ents))["niveau"] == 3
+
+
+def test_kontekst_med_fejlede_typenavne_er_fejl():
+    k = kontekst(fejl={"fliser": [], "lande": [], "typer": ["Q9003"]})  # Støvrings type
+    assert klassificer(sted("Skovridergården ved Støvring"), k)["niveau"] == "fejl"
+
+
+def test_ufundet_kontekst_med_ufuldstaendig_byliste_er_fejl():
+    # En kirke med eget emne går fri af navnefælletjekket; kun den ufundne tilføjelse kan gøre den til `fejl`.
+    k = kontekst(fejl={"fliser": [], "lande": ["Q183"], "typer": []})
+    assert klassificer(sted("Jordløse Kirke ved Ukendtrup"), k)["niveau"] == "fejl"
+    assert klassificer(sted("Jordløse Kirke ved Ukendtrup"))["niveau"] == 1
+
+
+def test_noegent_stednavn_er_byen_ikke_slottet_ved_den():
+    # »Schloss Brombøl« normaliseres til »brombol« og ligger 1 km fra byen: ét sted, men stedet er byen.
+    r = klassificer(sted("Brombøl"))
+    assert (r["niveau"], r["qid"], r["type"]) == (1, "Q100024", "by")
+
+
+def test_gods_vaelger_slottet_ved_byen():
+    r = klassificer(gods("Brombøl"))
+    assert (r["niveau"], r["qid"], r["type"], r["sikkerhed"]) == (1, "Q100025", "gods", "sikker")
+
+
+def test_gods_paa_generisk_bygning_er_niveau_3():
+    r = klassificer(gods("Vindelhus"))
+    assert r["niveau"] == 3 and r["qid"] is None
+
+
+def test_kontekst_der_ikke_kan_findes_bekraefter_intet():
+    # »ved Ukendtrup« findes ikke: ingen afstandskrav, men heller ingen bekræftelse — navnefællereglen gælder stadig.
+    r = klassificer(sted("Paris ved Ukendtrup"))
+    assert r["niveau"] == 3
+
+
+# --- kirke → by -------------------------------------------------------------------------------------------------
+
+def test_kirke_uden_eget_emne_faar_byen_omtrentligt():
+    r = klassificer(sted("Selent Kirke"))
+    assert (r["niveau"], r["sikkerhed"], r["qid"]) == (2, "omtrentlig", "Q100007")
+    assert r["type"] == "kirke"  # stedet er en kirke; punktet er byens
+
+
+# --- godser -----------------------------------------------------------------------------------------------------
+
+def test_gods_paa_herregaard_er_sikkert():
+    r = klassificer(gods("Stamhuset Frisenvold (1731)"))
+    assert (r["niveau"], r["qid"], r["type"], r["sikkerhed"]) == (1, "Q100012", "gods", "sikker")
+
+
+def test_gods_paa_landsby_er_omtrentligt():
+    landsby_alene = [e for e in ALLE if e["qid"] != "Q100017"]
+    r = klassificer(gods("Ravnsholt"), kontekst(landsby_alene))
+    assert (r["niveau"], r["qid"], r["type"], r["sikkerhed"]) == (2, "Q100018", "gods", "omtrentlig")
+
+
+def test_gods_foretraekker_herregaarden_for_landsbyen():
+    r = klassificer(gods("Ravnsholt"))
+    assert (r["niveau"], r["qid"]) == (1, "Q100017")
+
+
+def test_majorat_med_omraade_er_region_uden_koordinat():
+    r = klassificer(gods("Grevskabet Lindeborg"))
+    assert (r["niveau"], r["type"], r["lat"], r["lon"], r["sikkerhed"]) == (1, "region", None, None, None)
+
+
+# --- fejl -------------------------------------------------------------------------------------------------------
+
+def test_fejlet_flise_giver_fejl_aldrig_4():
+    k = kontekst(fejl={"fliser": ["t_8.0_53.0_8.25_53.25"], "lande": [], "typer": []})
+    r = klassificer(sted("Ukendtrup"), k)
+    assert r["niveau"] == "fejl"
+    assert klassificer(sted("Paris"), k)["niveau"] == "fejl"
+
+
+def test_fejlet_byliste_giver_fejl_for_niveau_4_og_navnefaelletjek():
+    k = kontekst(fejl={"fliser": [], "lande": ["Q142"], "typer": []})
+    assert klassificer(sted("Ukendtrup"), k)["niveau"] == "fejl"
+    uden_storby = [e for e in ALLE if e["qid"] != "Q100002"]
+    k2 = kontekst(uden_storby, fejl={"fliser": [], "lande": ["Q142"], "typer": []})
+    assert klassificer(sted("Paris"), k2)["niveau"] == "fejl"
+    # En kirke med eget emne afhænger ikke af bylisten.
+    assert klassificer(sted("Jordløse K."), k)["niveau"] == 1
+
+
+def test_fejlet_typenavn_giver_fejl():
+    k = kontekst(fejl={"fliser": [], "lande": [], "typer": ["Q9004"]})
+    assert klassificer(gods("Frisenvold"), k)["niveau"] == "fejl"
+    assert klassificer(sted("smst."), k)["niveau"] == 4
+
+
+# --- godshandling (spec B) --------------------------------------------------------------------------------------
+
+def res(qid, niveau=1, type_="gods", lat=56.0, lon=10.0, sikkerhed="sikker"):
+    return {"niveau": niveau, "sikkerhed": sikkerhed, "qid": qid, "lat": lat, "lon": lon, "type": type_, "grund": ""}
+
+
+INGEN = {"niveau": 4, "sikkerhed": None, "qid": None, "lat": None, "lon": None, "type": None, "grund": "intet"}
+
+
+def est(id_, navn, sted_id=None, slags="gods"):
+    return {"id": id_, "navn": navn, "slags": slags, "sted_id": sted_id}
+
+
+def pl(id_, navn, type_=None, parent_id=None, m=None):
+    return {"id": id_, "navn": navn, "type": type_, "parent_id": parent_id, "match": m}
+
+
+def test_godser_med_samme_qid_deler_sted():
+    h = match.godshandlinger([est(1, "Stamhuset Frisenvold (1731)"), est(2, "Frisenvold")], [],
+                             {1: res("Q100012"), 2: res("Q100012")})
+    assert len(h) == 1
+    assert h[0]["estate_ids"] == [1, 2] and h[0]["genbrug_place_id"] is None
+    assert h[0]["navn"] == "Frisenvold" and h[0]["qid"] == "Q100012" and h[0]["type"] == "gods"
+
+
+def test_eksisterende_sted_med_samme_navn_og_qid_genbruges():
+    h = match.godshandlinger([est(1, "Frisenvold")], [pl(50, "Frisenvold", m=res("Q100012"))], {1: res("Q100012")})
+    assert h[0]["genbrug_place_id"] == 50
+
+
+def test_navneregel_sted_med_landsbyens_qid_matches_til_godset():
+    h = match.godshandlinger([est(1, "Ravnsholt")], [pl(51, "Ravnsholt", m=res("Q100018", type_="by"))],
+                             {1: res("Q100017")})
+    assert h[0]["genbrug_place_id"] == 51 and h[0]["qid"] == "Q100017"
+    assert 51 in h[0]["omklassificer"]
+
+
+def test_gods_i_sogn_faar_sognet_som_overordnet():
+    for sognenavn, type_ in (("Vesterby Sogn", None), ("Vesterby S.", None), ("Vesterby", "sogn")):
+        h = match.godshandlinger([est(1, "Ravnsholt", sted_id=60)], [pl(60, sognenavn, type_=type_)],
+                                 {1: res("Q100017")})
+        assert h[0]["parent_id"] == 60 and h[0]["genbrug_place_id"] is None, sognenavn
+
+
+def test_gods_hvis_sted_er_samme_navn_ikke_sogn_genbruger_det():
+    h = match.godshandlinger([est(1, "Ravnsholt", sted_id=61)], [pl(61, "Ravnsholt", type_=None)],
+                             {1: res("Q100017")})
+    assert h[0]["genbrug_place_id"] == 61 and h[0]["parent_id"] is None
+
+
+def test_majorat_med_omraadematch_er_region_uden_koordinat():
+    h = match.godshandlinger([est(1, "Grevskabet Lindeborg", slags="grevskab")], [],
+                             {1: res("Q100016", type_="region", lat=None, lon=None, sikkerhed=None)})
+    assert h[0]["type"] == "region" and h[0]["lat"] is None and h[0]["lon"] is None
+
+
+def test_gods_uden_match_faar_nyt_sted_uden_koordinat():
+    h = match.godshandlinger([est(1, "Tornekær", sted_id=60)], [pl(60, "Vesterby Sogn")], {1: INGEN})
+    assert h[0]["genbrug_place_id"] is None and h[0]["lat"] is None and h[0]["qid"] is None
+    assert h[0]["type"] == "gods" and h[0]["parent_id"] == 60 and h[0]["navn"] == "Tornekær"
+
+
+def test_genbrugt_sted_med_anden_foraelder_beholder_den():
+    h = match.godshandlinger([est(1, "Ravnsholt", sted_id=60)],
+                             [pl(60, "Vesterby Sogn"), pl(61, "Ravnsholt", parent_id=70)], {1: res("Q100017")})
+    assert h[0]["genbrug_place_id"] == 61 and h[0]["parent_id"] is None
+
+
+def test_to_godser_med_forskellig_qid_om_samme_stednavn_genbruger_ikke():
+    h = match.godshandlinger([est(1, "Ravnsholt"), est(2, "Ravnsholt")], [pl(61, "Ravnsholt")],
+                             {1: res("Q100017"), 2: res("Q100088")})
+    assert [x["genbrug_place_id"] for x in h] == [None, None]
+    assert all(x["konflikt"] == [61] for x in h)
+
+
+# --- SPARQL-laget og hele kæden (injiceret run, intet netværk) -----------------------------------------------------
+
+BOKS = (8.0, 53.0, 15.5, 58.0)
+TRIN = 2.5
+
+
+def _binding(e):
+    return {"item": {"value": "http://www.wikidata.org/entity/" + e["qid"]},
+            "c": {"value": f"Point({e['lon']} {e['lat']})"},
+            "p31": {"value": "|".join("http://www.wikidata.org/entity/" + t for t in e["p31"])},
+            "names": {"value": "|".join(e["names"])},
+            **({"befolkning": {"value": str(e["befolkning"])}} if e.get("befolkning") else {})}
+
+
+class FalskWikidata:
+    """Svarer på målingens forespørgselsformer ud fra fiksturerne. `fejl_ved` er et regex; matcher forespørgslen,
+    rejses en fejl (som et opgivet kald)."""
+
+    def __init__(self, fejl_ved=None):
+        self.fejl_ved = fejl_ved
+        self.kald = []
+
+    def __call__(self, q):
+        self.kald.append(q)
+        if self.fejl_ved and re.search(self.fejl_ved, q, re.S):
+            raise wikidata.HentFejl("falsk fejl")
+        m = re.search(r'cornerSouthWest "Point\(([-0-9.]+) ([-0-9.]+)\)".*cornerNorthEast "Point\(([-0-9.]+) '
+                      r'([-0-9.]+)\)"', q, re.S)
+        if m:
+            w, s, e_, n = map(float, m.groups())
+            return [_binding(e) for e in ALLE if w <= e["lon"] < e_ and s <= e["lat"] < n]
+        if "wd:Q6256" in q:
+            return [{"land": {"value": "http://www.wikidata.org/entity/" + q_}} for q_ in ("Q35", "Q183", "Q142")]
+        m = re.search(r"wdt:P17 wd:(Q\d+)", q)
+        if m:
+            return [_binding(e) for e in ALLE if e.get("land") == m.group(1)]
+        m = re.search(r"VALUES \?t \{([^}]*)\}", q)
+        if m:
+            qids = [t.split(":")[1] for t in m.group(1).split()]
+            return [{"t": {"value": "http://www.wikidata.org/entity/" + t}, "l": {"value": TYPER[t]},
+                     "sprog": {"value": "en"}} for t in qids if t in TYPER]
+        raise AssertionError("ukendt forespørgsel: " + q[:200])
+
+
+def _skriv_udtraek(mappe):
+    steder = [
+        {"id": 1, "navn": "Paris", "type": None, "parent_id": None, "lat": None, "lon": None, "koord_kilde": None,
+         "koord_sikkerhed": None, "wikidata_qid": None, "n_offentlige": 3, "n_godser": 0},
+        {"id": 2, "navn": "smst.", "type": None, "parent_id": None, "lat": None, "lon": None, "koord_kilde": None,
+         "koord_sikkerhed": None, "wikidata_qid": None, "n_offentlige": 2, "n_godser": 0},
+        {"id": 3, "navn": "Vesterby S.", "type": None, "parent_id": None, "lat": None, "lon": None,
+         "koord_kilde": None, "koord_sikkerhed": None, "wikidata_qid": None, "n_offentlige": 0, "n_godser": 1},
+        {"id": 4, "navn": "Ravnsholt", "type": None, "parent_id": None, "lat": None, "lon": None,
+         "koord_kilde": None, "koord_sikkerhed": None, "wikidata_qid": None, "n_offentlige": 1, "n_godser": 0},
+        {"id": 5, "navn": "Kbhvn.", "type": None, "parent_id": None, "lat": None, "lon": None,
+         "koord_kilde": None, "koord_sikkerhed": None, "wikidata_qid": None, "n_offentlige": 4, "n_godser": 0},
+    ]
+    godser = [
+        {"id": 10, "navn": "Stamhuset Frisenvold (1731)", "slags": "stamhus", "sted_id": 3, "godssted_id": None},
+        {"id": 11, "navn": "Frisenvold", "slags": "gods", "sted_id": None, "godssted_id": None},
+        {"id": 12, "navn": "Ravnsholt", "slags": "gods", "sted_id": None, "godssted_id": None},
+    ]
+    (mappe / "steder.json").write_text(json.dumps(steder), encoding="utf-8")
+    (mappe / "godser.json").write_text(json.dumps(godser), encoding="utf-8")
+
+
+def _laes_jsonl(sti):
+    return [json.loads(l) for l in sti.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def test_hele_kaeden(tmp_path):
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    linjer = _laes_jsonl(tmp_path / "match.jsonl")
+    nøgler = {"art", "id", "navn", "niveau", "sikkerhed", "qid", "lat", "lon", "type", "godshandling", "foer",
+              "kandidater"}
+    assert all(set(l) == nøgler for l in linjer)
+    r = {(l["art"], l["id"]): l for l in linjer}
+    assert r[("sted", 1)]["niveau"] == 3  # Paris: navnefælle
+    assert r[("sted", 2)]["niveau"] == 4  # smst.
+    assert (r[("sted", 5)]["niveau"], r[("sted", 5)]["qid"]) == (1, "Q100010")
+    assert set(r[("sted", 5)]["foer"]) == {"navn", "lat", "lon", "type", "parent_id", "koord_kilde",
+                                           "koord_sikkerhed", "wikidata_qid"}
+    # Godserne 10 og 11 deler Frisenvold; sognet (Vesterby S.) er overordnet sted.
+    g10, g11 = r[("gods", 10)], r[("gods", 11)]
+    assert g10["godshandling"] == g11["godshandling"] == {"estate_ids": [10, 11], "genbrug_place_id": None,
+                                                          "parent_id": 3}
+    assert set(g10["foer"]) == {"navn", "slags", "sted_id", "godssted_id"}
+    # Navneregel: stedet Ravnsholt følger godset (herregården), ikke landsbyen, og sted- og godslinje er enige.
+    g12, s4 = r[("gods", 12)], r[("sted", 4)]
+    assert g12["godshandling"]["genbrug_place_id"] == 4
+    assert (s4["qid"], s4["type"], s4["lat"], s4["lon"]) == (g12["qid"], g12["type"], g12["lat"], g12["lon"])
+    assert s4["qid"] == "Q100017" and s4["type"] == "gods"
+    assert (tmp_path / "match.jsonl.sha256").read_text().split()[0]
+    grunde = _laes_jsonl(tmp_path / "match-grunde.jsonl")
+    assert {(g["art"], g["id"]) for g in grunde} == set(r)
+
+
+def test_fejlet_flise_i_kaeden_giver_fejl_og_genoptages(tmp_path):
+    _skriv_udtraek(tmp_path)
+    # Flisen med København (lon 10.5-13, lat 55.5-58) fejler.
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(fejl_ved=r'cornerSouthWest "Point\(10\.5 55\.5\)'), boks=BOKS,
+                      trin=TRIN, sov=lambda s: None)
+    data = wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)
+    assert data["fejl"]["fliser"]
+    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    linjer = _laes_jsonl(tmp_path / "match.jsonl")
+    assert {l["niveau"] for l in linjer if l["navn"] != "smst."} == {"fejl"}
+    assert 4 not in {l["niveau"] for l in linjer if l["navn"] != "smst."}
+    # Genkørsel henter kun den fejlede flise igen og retter rækkerne.
+    falsk = FalskWikidata()
+    wikidata.hent_alt(tmp_path, run=falsk, boks=BOKS, trin=TRIN, sov=lambda s: None)
+    assert sum("cornerSouthWest" in q for q in falsk.kald) == 1
+    assert wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["fliser"] == []
+    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    assert "fejl" not in {l["niveau"] for l in _laes_jsonl(tmp_path / "match.jsonl")}
+
+
+def test_fejlede_typenavne_i_kaeden_giver_fejl(tmp_path):
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(fejl_ved=r"VALUES \?t"), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    r = {(l["art"], l["id"]): l for l in _laes_jsonl(tmp_path / "match.jsonl")}
+    assert r[("sted", 5)]["niveau"] == "fejl"
+    assert r[("sted", 2)]["niveau"] == 4
+
+
+def test_timeout_deler_flisen_og_fejlet_landeliste_er_fejl(tmp_path):
+    class Timeout(FalskWikidata):
+        def __call__(self, q):
+            if 'cornerSouthWest "Point(8.0 53.0)"' in q and 'cornerNorthEast "Point(10.5 55.5)"' in q:
+                self.kald.append(q)
+                return None  # serverens timeout: flisen deles i fire
+            return super().__call__(q)
+
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=Timeout(fejl_ved=r"wd:Q6256"), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    data = wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)
+    assert data["fejl"]["fliser"] == []
+    assert data["fejl"]["lande"]  # landelisten fejlede
+    assert "Q100003" in {e["qid"] for e in data["kerne"]}  # Itzehoe fra en af de fire delfliser
+
+
+def test_hent_behandler_afkortet_json_som_fejl():
+    class Svar:
+        def __init__(self, tekst):
+            self.tekst = tekst
+
+        def read(self):
+            return self.tekst
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    kald = []
+
+    def opener(req, timeout=None):
+        kald.append(req)
+        return Svar(b'{"results": {"bindings": [')
+
+    with pytest.raises(wikidata.HentFejl):
+        wikidata.hent("SELECT 1", opener=opener, sov=lambda s: None)
+    assert len(kald) == wikidata.FORSOEG
+
+
+def test_cache_taaler_afkortet_sidste_linje(tmp_path):
+    c = tmp_path / "x.jsonl"
+    c.write_text('{"noegle": "a", "status": "ok", "data": []}\n{"noegle": "b", "sta', encoding="utf-8")
+    assert set(wikidata.laes_cache(c)) == {"a"}

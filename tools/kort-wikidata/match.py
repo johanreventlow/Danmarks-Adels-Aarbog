@@ -1,0 +1,622 @@
+#!/usr/bin/env python3
+"""Kort spor 2: matcher steder og godser mod Wikidata-cachen (spec D) og bygger godshandlingerne (spec B).
+
+Input (i `<mappe>`, privat, uden for repoet):
+- `steder.json`, `godser.json` fra `udtraek.R` (kun offentlige brugsspor, D.0);
+- `cache/*.jsonl` fra `wikidata.py`.
+
+Output (i `<mappe>`):
+- `match.jsonl` — én linje pr. sted og pr. gods, skema som Task 6-7 forbruger; `match.jsonl.sha256`;
+- `match-grunde.jsonl` — `{"art", "id", "grund"}` pr. linje (hvorfor rækken fik sit niveau);
+- `ukendte-typer.json` — optælling af P31-typenavne, typetabellen ikke kender (udvid `typer.py` ud fra den).
+
+Niveauer: 1 = sikker identitet og punkt på selve stedet (`sikker`); 2 = sikker identitet, punkt på et større sted i
+nærheden, eller kun fundet uden for kernen (`omtrentlig`/`sikker`, se `klassificer`); 3 = identiteten er usikker;
+4 = intet match; `'fejl'` = Wikidata-cachen er ufuldstændig for rækken (aldrig 4).
+
+Kør: python3 -I tools/kort-wikidata/match.py <mappe>
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import math
+import os
+import re
+import sys
+import unicodedata
+from collections import Counter
+from pathlib import Path
+
+HER = Path(__file__).resolve().parent
+
+
+def _laes_modul(navn: str, fil: str):
+    # `python3 -I` lægger ikke scriptets mappe på sys.path, og »typer« er også et PyPI-navn: indlæs søskende via sti.
+    if navn in sys.modules:
+        return sys.modules[navn]
+    spec = importlib.util.spec_from_file_location(navn, HER / fil)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[navn] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+typer = _laes_modul("kort_typer", "typer.py")
+
+# --- konstanter (spec D, »Til byggeren«) ---------------------------------------------------------------------------
+# Kontekstgrænsen (»X ved Y«, overordnet sted) og navnefællereglens befolkningsgrænse. Udgangspunkterne fra spec'en
+# (25 km, 20.000). De er IKKE målt mod de rigtige data (byggeren har hverken prod- eller netværksadgang); testene
+# dækker spec'ens kendte fejl (Osterhof ved Itzehoe ~300 km, Skovridergården ved Støvring ~230 km, Paris/Wittenberg-
+# fælden) med god margin. Controlleren justerer efter første rigtige kørsel og noterer værdien her.
+KONTEKST_KM = 25.0
+BEFOLKNING_MIN = 20000
+SAMME_STED_KM = 5.0   # målingens `samme_sted`: kandidater inden for 5 km er ét sted
+ADMIN_KM = 5.0        # en valgkreds o.l. viger for et stedemne med samme navn inden for 5 km (Kiel)
+
+KERNE = (8.0, 53.0, 15.5, 58.0)      # vest, syd, øst, nord (som wikidata.KERNE)
+EUROPA = (-11.0, 35.0, 32.0, 71.0)
+
+PUNKT_TYPER = frozenset({"by", "bydel", "sogn", "kirke", "gods", "bygning", "gade"})
+BY_NIVEAU = frozenset({"by", "bydel", "sogn"})
+OMRAADE = frozenset({"land", "region"})
+IKKE_GODSSTED = frozenset({"sogn", "herred", "amt", "land", "region"})
+
+# --- målingens normalisering (wd_local.py, uændret bortset fra navnene) -------------------------------------------
+AFFIX = re.compile(r"^(gut|herrenhaus|gutshaus|schloss|rittergut|hof|herregarden|slottet)\s+|\s+(herregard|hovedgard|gods"
+                   r"|slot|gut|gard|gaard|sateri|slott|herrgard)$")
+
+
+def norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = s.replace("aa", "a").replace("å", "a").replace("ø", "o").replace("æ", "ae").replace("ß", "ss")
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    s = re.sub(r"\s*\b(nævnt|naevnt)\b.*$", "", s)
+    return AFFIX.sub("", s).strip()
+
+
+KIRKE = re.compile(r"\s+(domkirkes kor|domkirke|klosterkirke|kirkegård|kirkegaard|kirke|kapel|slotskirke)$", re.I)
+
+
+def varianter(navn: str) -> list[tuple[str, str]]:
+    n = re.sub(r"\([^)]*\)", "", navn or "").strip()
+    n = re.sub(r"^(til|paa|på)\s+", "", n, flags=re.I)
+    n = re.sub(r"^(grevskab(et|erne)?|baroni(et)?|stamhus(et)?)\s+", "", n, flags=re.I)
+    n = n.split(",")[0].strip()
+    n = re.split(r"\s+(i|ved|bei|paa|på)\s+", n)[0].strip()
+    n = re.split(r"\s+og\s+", n)[0].strip()
+    out = [(n, "fuld")] if n else []
+    m = KIRKE.search(n)
+    if m:
+        by = KIRKE.sub("", n).strip()
+        if by:
+            out.append((by, "by"))
+    if "aa" in n.lower():
+        out.append((re.sub("aa", "å", n).replace("Aa", "Å"), out[0][1] if out else "fuld"))
+    return out
+
+
+# --- forkortelser og henvisninger (spec D.4; lukket liste) --------------------------------------------------------
+# Foldes kun ud til matching, aldrig i navnet. K./S./H. foldes kun efter et ord (»Jordløse K.«), ikke forrest, hvor
+# »S.« typisk er Sankt.
+FORKORTELSER = (
+    (re.compile(r"(?<!\w)Kbhvn\.?(?!\w)"), "København"),
+    (re.compile(r"(?<=\w)\s+K\.(?=\s|,|$)"), " Kirke"),
+    (re.compile(r"(?<=\w)\s+S\.(?=\s|,|$)"), " Sogn"),
+    (re.compile(r"(?<=\w)\s+H\.(?=\s|,|$)"), " Herred"),
+)
+
+HENVISNINGER = frozenset({"smst", "sammesteds", "samme sted", "s st", "smstds", "ibid", "ibidem", "do", "dito"})
+
+
+def foldud(navn: str) -> str:
+    s = navn or ""
+    for rx, ud in FORKORTELSER:
+        s = rx.sub(ud, s)
+    return s
+
+
+def er_henvisning(navn: str) -> bool:
+    return norm(navn) in HENVISNINGER
+
+
+def raekketype(navn: str) -> str | None:
+    """Stedets art ud fra navnet alene (efter udfoldning): kirke, sogn, herred, amt eller None."""
+    v = varianter(foldud(navn))
+    if not v:
+        return None
+    grund = v[0][0]
+    if KIRKE.search(grund):
+        return "kirke"
+    for ord_, t in (("sogn", "sogn"), ("herred", "herred"), ("amt", "amt")):
+        if re.search(rf"\s{ord_}$", grund, re.I):
+            return t
+    return None
+
+
+def kontekstnavne(navn: str) -> list[str]:
+    """Stednavne i tilføjelser: »X ved Y« / »X i Y« / »X, Y, Z« → [Y] / [Y, Z]. Fra det fulde navn (før varianter)."""
+    n = re.sub(r"\([^)]*\)", "", foldud(navn)).strip()
+    n = re.sub(r"^(til|paa|på)\s+", "", n, flags=re.I)
+    dele = [d.strip() for d in n.split(",")]
+    ud = []
+    m = re.split(r"\s+(?:i|ved|bei|paa|på)\s+", dele[0], maxsplit=1)
+    if len(m) == 2 and m[1].strip():
+        ud.append(m[1].strip())
+    ud += [d for d in dele[1:] if d]
+    return ud
+
+
+# --- geometri -----------------------------------------------------------------------------------------------------
+
+def km(a: dict, b: dict) -> float:
+    """Haversine-afstand i km (målingens formel)."""
+    return 6371 * 2 * math.asin(math.sqrt(
+        math.sin(math.radians(b["lat"] - a["lat"]) / 2) ** 2
+        + math.cos(math.radians(a["lat"])) * math.cos(math.radians(b["lat"]))
+        * math.sin(math.radians(b["lon"] - a["lon"]) / 2) ** 2))
+
+
+def _i_boks(e: dict, boks) -> bool:
+    return e.get("lat") is not None and boks[1] <= e["lat"] <= boks[3] and boks[0] <= e["lon"] <= boks[2]
+
+
+def i_kernen(e: dict) -> bool:
+    return _i_boks(e, KERNE)
+
+
+def i_europa(e: dict) -> bool:
+    return _i_boks(e, EUROPA)
+
+
+def samme_sted(pick: list[dict], graense: float = SAMME_STED_KM) -> bool:
+    return all(km(pick[0], e) <= graense for e in pick[1:])
+
+
+# --- kontekst og opslag -------------------------------------------------------------------------------------------
+
+def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str], fejl: dict | None = None) -> dict:
+    """Navneindeks over alle emner (kerne + byer) og et særskilt indeks over byerne (navnefællereglen)."""
+    def med_label(e):
+        return {**e, "label": e.get("label") or (e["names"][0] if e.get("names") else "")}
+
+    indeks: dict[str, list[dict]] = {}
+    set_qid: set[str] = set()
+    for e in [*kerne, *byer]:
+        if e["qid"] in set_qid or not i_europa(e):
+            continue
+        set_qid.add(e["qid"])
+        e = med_label(e)
+        for n in {norm(x) for x in e.get("names", [])}:
+            if n:
+                indeks.setdefault(n, []).append(e)
+    byidx: dict[str, list[dict]] = {}
+    for e in map(med_label, byer):
+        if i_europa(e):
+            for n in {norm(x) for x in e.get("names", [])}:
+                if n:
+                    byidx.setdefault(n, []).append(e)
+    f = {"fliser": [], "lande": [], "typer": []}
+    f.update(fejl or {})
+    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f}
+
+
+def slaa_op(navn: str, kontekst: dict) -> list[dict]:
+    """Kandidater for et navn: alle emner, hvis normaliserede navn er lig en variant af det udfoldede navn.
+    Hver kandidat bærer `variant` og `art` ('fuld' eller 'by' = kirkenavnet uden »Kirke«)."""
+    out, set_ = [], set()
+    for v, art in varianter(foldud(navn)):
+        for e in kontekst["indeks"].get(norm(v), []):
+            if e["qid"] not in set_:
+                set_.add(e["qid"])
+                out.append({**e, "variant": v, "art": art})
+    return out
+
+
+def _annoter(k: dict, kontekst: dict) -> dict:
+    labels = [kontekst["typer"].get(p, "") for p in k.get("p31", [])]
+    return {**k, "labels": labels, "type": typer.p31_til_type(labels), "admin": typer.er_administrativ(labels),
+            "ikke_sted": typer.er_ikke_sted(labels), "kerne": i_kernen(k)}
+
+
+def kontekstkrav(raekke: dict, kontekst: dict) -> tuple[list[list[dict]], list[str], bool]:
+    """Afstandskrav: én liste af mulige punkter pr. tilføjelse, der kan findes, plus det overordnede steds punkt.
+    En tilføjelse, der ikke findes, giver intet krav (og ingen bekræftelse); den returneres i `ufundne`.
+
+    Fejl lukket: ethvert fundet emne tæller som punkt, også med ukendt type — kun områder (land, region, amt, herred)
+    og ikke-steder springes over. Det tredje element er sandt, hvis opslaget ikke kan stoles på (typenavne for et
+    kontekstemne mangler, eller en tilføjelse ikke findes, mens bylisten er ufuldstændig): så er rækken `fejl`."""
+    fejl = kontekst.get("fejl") or {}
+    ftyper = set(fejl.get("typer") or [])
+    krav, ufundne, usikker = [], [], False
+    for cn in kontekstnavne(raekke["navn"]):
+        ents = [_annoter(e, kontekst) for e in slaa_op(cn, kontekst)]
+        if any(p in ftyper for e in ents for p in e["p31"]):
+            usikker = True
+        ents = [e for e in ents if not e["ikke_sted"] and e["type"] not in ("land", "region", "amt", "herred")]
+        byer = [e for e in ents if e["type"] in ("by", "bydel")] or ents
+        if byer:
+            krav.append(byer)
+        else:
+            ufundne.append(cn)
+            if fejl.get("lande"):
+                usikker = True
+    fp = raekke.get("foraelderpunkt")
+    if fp and fp.get("lat") is not None and fp.get("lon") is not None:
+        krav.append([{"lat": fp["lat"], "lon": fp["lon"]}])
+    return krav, ufundne, usikker
+
+
+def _overholder(k: dict, krav: list[list[dict]]) -> bool:
+    return all(any(km(k, p) <= KONTEKST_KM for p in req) for req in krav)
+
+
+def _navnefaeller(valgte: list[dict], kontekst: dict) -> list[dict]:
+    qids = {k["qid"] for k in valgte}
+    ud, set_ = [], set()
+    for v in {norm(k["variant"]) for k in valgte if k.get("variant")}:
+        for b in kontekst["byer"].get(v, []):
+            if (b["qid"] not in qids and b["qid"] not in set_ and not i_kernen(b)
+                    and (b.get("befolkning") or 0) >= BEFOLKNING_MIN
+                    and all(km(b, k) > SAMME_STED_KM for k in valgte)):
+                set_.add(b["qid"])
+                ud.append(b)
+    return ud
+
+
+# --- klassifikation (spec D.1-D.5) --------------------------------------------------------------------------------
+
+def _res(niveau, grund, sikkerhed=None, qid=None, lat=None, lon=None, type_=None) -> dict:
+    return {"niveau": niveau, "sikkerhed": sikkerhed, "qid": qid, "lat": lat, "lon": lon, "type": type_,
+            "grund": grund}
+
+
+def _herregaardsagtig(k: dict) -> bool:
+    """Et gods' sikre match: en herregård, eller en bygning af herregårdsart (castle/palace/mansion). Målingens 20/20
+    dækkede kun dem; en generisk bygning (house, building, villa …) er ikke nok til `sikker`."""
+    return k["type"] == "gods" or (k["type"] == "bygning"
+                                    and any(typer._norm(l) in typer.HERREGAARDSAGTIG for l in k["labels"]))
+
+
+def _typelag(gods: bool, rtype: str | None, pulje: list[dict]) -> list[tuple[str, list[dict]]]:
+    if gods:
+        return [("gods", [k for k in pulje if _herregaardsagtig(k) and k["art"] == "fuld"]),
+                ("region", [k for k in pulje if k["type"] in OMRAADE]),
+                ("by", [k for k in pulje if k["type"] in BY_NIVEAU])]
+    if rtype == "kirke":
+        return [("kirke", [k for k in pulje if k["type"] == "kirke" and k["art"] == "fuld"]),
+                ("kirkebygning", [k for k in pulje if k["type"] in ("bygning", "gods") and k["art"] == "fuld"]),
+                ("by", [k for k in pulje if k["type"] in BY_NIVEAU and k["art"] == "by"])]
+    return [("alle", [k for k in pulje if k["type"] is not None])]
+
+
+def _prio(rtype: str | None, gods: bool):
+    """Hvilken kandidat i en klynge (≤ 5 km), der er stedet. Et nøgent stednavn er bebyggelsen, ikke slottet ved
+    den (»Schloss X« og »X Slot« normaliseres til X); navnereglen (spec B) flytter et godsnavn til herregården."""
+    if gods:
+        orden = ("gods", "bygning") + typer.PRIORITET
+    elif rtype == "kirke":
+        orden = ("kirke",) + typer.PRIORITET
+    else:
+        orden = ((rtype,) if rtype else ()) + ("by", "bydel") + typer.PRIORITET
+
+    def noegle(k: dict) -> int:
+        return orden.index(k["type"]) if k["type"] in orden else len(orden)
+    return noegle
+
+
+def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
+    """Niveau, sikkerhed, QID, punkt og type for én række (`art` = 'sted' eller 'gods').
+
+    `kandidater` er `slaa_op(raekke["navn"], kontekst)`. `raekke["foraelderpunkt"]` ({lat, lon} eller None) er det
+    overordnede steds punkt (for et gods: sognets) og giver et afstandskrav som en tilføjelse i navnet."""
+    navn = raekke["navn"]
+    gods = raekke.get("art") == "gods"
+    fejl = kontekst.get("fejl") or {}
+    if er_henvisning(navn):
+        return _res(4, "henvisning (smst. o.l.) matches ikke")
+    if fejl.get("fliser"):
+        return _res("fejl", f"{len(fejl['fliser'])} kernefliser fejlede eller mangler i cachen — kør wikidata.py igen")
+    rtype = raekketype(navn)
+    alle = [_annoter(k, kontekst) for k in kandidater]
+    mangler = sorted({p for k in alle for p in k["p31"] if p in set(fejl.get("typer") or [])})
+    if mangler:
+        return _res("fejl", f"typenavne mangler for {', '.join(mangler[:5])} — kør wikidata.py igen")
+    c = [k for k in alle if not k["ikke_sted"]]
+    stedemner = [k for k in c if not k["admin"]]
+    c = [k for k in c if not k["admin"] or not any(km(k, o) <= ADMIN_KM for o in stedemner)]
+
+    krav, ufundne, usikker = kontekstkrav(raekke, kontekst)
+    if usikker:
+        return _res("fejl", "konteksten kan ikke afgøres med en ufuldstændig cache — kør wikidata.py igen")
+    note = f"; tilføjelse ikke fundet: {', '.join(ufundne)}" if ufundne else ""
+    bekraeftet = False
+    if krav and c:
+        inden = [k for k in c if _overholder(k, krav)]
+        if not inden:
+            return _res(3, f"kontekstbrud: ingen kandidat inden for {KONTEKST_KM:g} km af konteksten{note}")
+        c, bekraeftet = inden, True
+
+    lande_fejl = bool(fejl.get("lande"))
+    if not c:
+        if lande_fejl:
+            return _res("fejl", "intet i kernen, og bylisten er ufuldstændig — kør wikidata.py igen")
+        return _res(4, "intet match" + note)
+    kerne = [k for k in c if k["kerne"]]
+    pulje = kerne or c
+    uden_for = not kerne
+    if uden_for and lande_fejl:
+        return _res("fejl", "kun fundet uden for kernen, og bylisten er ufuldstændig — kør wikidata.py igen")
+
+    lag = next(((n, m) for n, m in _typelag(gods, rtype, pulje) if m), None)
+    if lag is None:
+        return _res(3, "kun svage kandidater (ukendt eller upassende type)" + note)
+    lagnavn, p = lag
+    if not samme_sted(p):
+        return _res(3, f"flere mulige steder ({len(p)})" + note)
+    valgt = sorted(p, key=_prio(rtype, gods))[0]
+    utypede = [k for k in pulje if k["type"] is None and km(k, valgt) > SAMME_STED_KM]
+    if utypede:
+        return _res(3, f"kandidat af ukendt type andetsteds ({utypede[0]['qid']})" + note)
+    t = valgt["type"]
+
+    # Navnefælle (D.2): et kernematch på et nøgent stednavn eller på by-niveau accepteres kun, hvis ingen større by
+    # uden for kernen hedder det samme. En kirke med eget emne og en herregård er specifikke nok til at gå fri.
+    specifik = (rtype == "kirke" and valgt["art"] == "fuld") or (gods and t not in BY_NIVEAU)
+    if not uden_for and not bekraeftet and not specifik:
+        if lande_fejl:
+            return _res("fejl", "navnefælletjekket kræver bylisten, som er ufuldstændig — kør wikidata.py igen")
+        nf = _navnefaeller(p, kontekst)
+        if nf:
+            return _res(3, f"navnefælle: {nf[0]['label']} ({nf[0]['qid']}, {nf[0].get('befolkning')} indb.) uden for "
+                           f"kernen" + note)
+
+    if t in OMRAADE:
+        niveau, sikkerhed, lat, lon = 1, None, None, None
+        ptype = "region" if gods else t
+    elif gods:
+        if lagnavn == "gods":
+            niveau, sikkerhed, ptype = 1, "sikker", "gods"
+        else:  # gods → landsbyen eller kommunen
+            niveau, sikkerhed, ptype = 2, "omtrentlig", "gods"
+        lat, lon = valgt["lat"], valgt["lon"]
+    elif rtype == "kirke":
+        if lagnavn == "by":  # kirke → kirkebyen
+            niveau, sikkerhed = 2, "omtrentlig"
+        else:
+            niveau, sikkerhed = 1, "sikker"
+        ptype, lat, lon = "kirke", valgt["lat"], valgt["lon"]
+    else:
+        niveau, sikkerhed, ptype, lat, lon = 1, "sikker", rtype or t, valgt["lat"], valgt["lon"]
+    grund = {"gods": "herregård/bygning", "region": "område", "by": "by-niveau", "kirke": "kirke",
+             "kirkebygning": "kirke som bygning", "alle": t}[lagnavn]
+    if uden_for and niveau == 1:
+        niveau = 2  # søgefund uden for kernen er højst niveau 2 (D.1); sikkerheden følger punktets art
+    grund = f"{grund} ({valgt['qid']})" + (" uden for kernen" if uden_for else "") + (
+        "; kontekst bekræftet" if bekraeftet else "") + note
+    return _res(niveau, grund, sikkerhed, valgt["qid"], lat, lon, ptype)
+
+
+def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: dict, maks: int = 5) -> list[dict]:
+    """Op til `maks` kandidater til arket: den valgte først, så kernen, så afstand. Navnefæller uden for kernen tages
+    med. `km` er afstanden til konteksten (tilføjelse/overordnet sted) eller til den valgte kandidat."""
+    c = [_annoter(k, kontekst) for k in kandidater]
+    c = [k for k in c if not k["ikke_sted"]]
+    set_ = {k["qid"] for k in c}
+    for v, _ in varianter(foldud(raekke["navn"])):
+        for b in kontekst["byer"].get(norm(v), []):
+            if b["qid"] not in set_ and (b.get("befolkning") or 0) >= BEFOLKNING_MIN:
+                set_.add(b["qid"])
+                c.append(_annoter({**b, "variant": v, "art": "fuld"}, kontekst))
+    krav = kontekstkrav(raekke, kontekst)[0]
+    ref = krav[0][0] if krav else next((k for k in c if k["qid"] == res.get("qid")), None)
+    c.sort(key=lambda k: (k["qid"] != res.get("qid"), not k["kerne"], km(ref, k) if ref else 0.0, k["qid"]))
+    return [{"qid": k["qid"], "label": k.get("label") or (k["names"][0] if k.get("names") else ""), "type": k["type"],
+             "lat": k["lat"], "lon": k["lon"], "km": round(km(ref, k), 1) if ref else None, "kerne": k["kerne"]}
+            for k in c[:maks]]
+
+
+# --- godshandling (spec B) ----------------------------------------------------------------------------------------
+
+def godsstednavn(navn: str) -> str:
+    """Godsets navn uden tilføjelser (»Stamhuset Frisenvold (1731)« → »Frisenvold«): navnet på et nyt godssted."""
+    v = varianter(navn)
+    return v[0][0] if v else (navn or "").strip()
+
+
+def navnenoegle(navn: str) -> str:
+    v = varianter(foldud(navn))
+    return norm(v[0][0]) if v else ""
+
+
+def stedtype(sted: dict) -> str | None:
+    """Stedets art: den gemte type, ellers navnets (»Vesterby S.« → sogn), ellers matchens."""
+    return sted.get("type") or raekketype(sted.get("navn") or "") or (sted.get("match") or {}).get("type")
+
+
+def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict]) -> list[dict]:
+    """Ét godssted pr. gruppe af godser (spec B).
+
+    `godser`: estate-rækker (id, navn, slags, sted_id). `steder`: place-rækker (id, navn, type, parent_id) med deres
+    egen match i `match` (klassificer-resultat eller None). `match`: godsets klassificer-resultat pr. estate-id.
+
+    Hver handling: `estate_ids`, `genbrug_place_id`, `parent_id` (de tre felter i inputfilens `godshandling`) samt
+    godsstedets `navn`, `niveau`, `sikkerhed`, `qid`, `lat`, `lon`, `type`, `omklassificer` (steder, der efter
+    navnereglen følger godset) og `konflikt` (steder med samme navn som godser med forskellig identitet)."""
+    stedmap = {s["id"]: s for s in steder}
+
+    def er_sogn(pid):
+        s = stedmap.get(pid)
+        return s is not None and stedtype(s) in ("sogn", "herred")
+
+    ingen = _res(4, "intet match")
+    grupper: dict[tuple, list[dict]] = {}
+    for e in sorted(godser, key=lambda x: x["id"]):
+        m = match.get(e["id"]) or ingen
+        qid = m.get("qid") if m.get("niveau") in (1, 2) else None
+        grupper.setdefault(("qid", qid) if qid else ("id", e["id"]), []).append(e)
+
+    idx: dict[str, list[dict]] = {}
+    for s in steder:
+        if stedtype(s) not in IKKE_GODSSTED:
+            n = navnenoegle(s.get("navn") or "")
+            if n:
+                idx.setdefault(n, []).append(s)
+
+    udkast = []
+    for (art, qid), g in grupper.items():
+        noegler = {navnenoegle(e["navn"]) for e in g} - {""}
+        samme = sorted({s["id"] for n in noegler for s in idx.get(n, [])})
+        udkast.append((qid if art == "qid" else None, g, samme))
+    krav = Counter(pid for _, _, samme in udkast for pid in samme)
+
+    ud = []
+    for qid, g, samme in udkast:
+        m = match.get(g[0]["id"]) or ingen
+        fri = [pid for pid in samme if krav[pid] == 1]
+        konflikt = [pid for pid in samme if krav[pid] > 1]
+        sted_ids = sorted({e["sted_id"] for e in g if e.get("sted_id") is not None})
+        genbrug = None
+        if fri:
+            paa_sted = [pid for pid in sted_ids if pid in fri]
+            if paa_sted:
+                genbrug = paa_sted[0]
+            elif qid:
+                samme_qid = [pid for pid in fri if (stedmap[pid].get("match") or {}).get("qid") == qid]
+                genbrug = (samme_qid or fri)[0]  # navneregel: stedet følger godset frem for landsbyen
+            elif len(fri) == 1 and not konflikt:
+                genbrug = fri[0]
+        sogn = next((pid for pid in sted_ids if er_sogn(pid)), None)
+        if genbrug is None:
+            parent = sogn
+        else:
+            parent = sogn if (stedmap[genbrug].get("parent_id") is None and sogn != genbrug) else None
+        if qid:
+            omraade = m.get("type") in OMRAADE
+            vaerdi = {"niveau": m["niveau"], "sikkerhed": None if omraade else m.get("sikkerhed"), "qid": qid,
+                      "lat": None if omraade else m.get("lat"), "lon": None if omraade else m.get("lon"),
+                      "type": "region" if omraade else "gods"}
+        else:
+            vaerdi = {"niveau": m["niveau"], "sikkerhed": None, "qid": None, "lat": None, "lon": None, "type": "gods"}
+        ud.append({"estate_ids": [e["id"] for e in g], "genbrug_place_id": genbrug, "parent_id": parent,
+                   "navn": godsstednavn(g[0]["navn"]), **vaerdi, "omklassificer": fri, "konflikt": konflikt,
+                   "grund": m.get("grund", "")})
+    return ud
+
+
+# --- kørsel -------------------------------------------------------------------------------------------------------
+
+def _punkt(pid, stedmap: dict, res: dict) -> dict | None:
+    """Et steds punkt som kontekst: den gemte koordinat, ellers et matchet punkt på et punktsted (ikke land/region)."""
+    s = stedmap.get(pid)
+    if s is None:
+        return None
+    if s.get("lat") is not None and s.get("lon") is not None:
+        return {"lat": s["lat"], "lon": s["lon"]}
+    r = res.get(pid)
+    if r and r["niveau"] in (1, 2) and r["lat"] is not None and r["type"] in PUNKT_TYPER:
+        return {"lat": r["lat"], "lon": r["lon"]}
+    return None
+
+
+def koer(mappe, boks=None, trin=None) -> dict:
+    wikidata = _laes_modul("kort_wikidata", "wikidata.py")
+    mappe = Path(mappe)
+    data = wikidata.indlaes(mappe, boks or wikidata.KERNE, trin or wikidata.TRIN)
+    k = byg_kontekst(data["kerne"], data["byer"], data["typer"], data["fejl"])
+    steder = json.loads((mappe / "steder.json").read_text(encoding="utf-8"))
+    godser = json.loads((mappe / "godser.json").read_text(encoding="utf-8"))
+    stedmap = {s["id"]: s for s in steder}
+    kand = {("sted", s["id"]): slaa_op(s["navn"] or "", k) for s in steder}
+    kand.update({("gods", e["id"]): slaa_op(e["navn"] or "", k) for e in godser})
+
+    def raekke(art, x, fp):
+        return {"art": art, "id": x["id"], "navn": x["navn"] or "", "foraelderpunkt": fp}
+
+    # To gennemløb: først uden overordnet punkt (kun gemte koordinater), så med de overordnede steders matchede punkt.
+    res1 = {s["id"]: klassificer(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, {})), kand[("sted", s["id"])],
+                                 k) for s in steder}
+    res = {s["id"]: klassificer(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, res1)),
+                                kand[("sted", s["id"])], k) for s in steder}
+    gres = {e["id"]: klassificer(raekke("gods", e, _punkt(e.get("sted_id"), stedmap, res)), kand[("gods", e["id"])],
+                                 k) for e in godser}
+    handlinger = godshandlinger(godser, [{**s, "match": res[s["id"]]} for s in steder], gres)
+
+    pr_gods = {}
+    for h in handlinger:
+        for pid in h["konflikt"]:
+            if res[pid]["niveau"] != "fejl":
+                res[pid] = _res(3, "navnekonflikt: flere godser med samme navn og forskellig identitet")
+        for pid in h["omklassificer"]:  # navneregel (spec B.1): stedet er herregården
+            res[pid] = _res(h["niveau"], f"navneregel: følger godset ({h['grund']})", h["sikkerhed"], h["qid"],
+                            h["lat"], h["lon"], h["type"])
+        for eid in h["estate_ids"]:
+            pr_gods[eid] = h
+    for h in handlinger:
+        if h["genbrug_place_id"] is not None:
+            s = res[h["genbrug_place_id"]]
+            assert (s["qid"], s["lat"], s["lon"], s["type"]) == (h["qid"], h["lat"], h["lon"], h["type"]), h
+
+    linjer, grunde, ukendte = [], [], Counter()
+    for s in steder:
+        r = res[s["id"]]
+        linjer.append({"art": "sted", "id": s["id"], "navn": s["navn"], "niveau": r["niveau"],
+                       "sikkerhed": r["sikkerhed"], "qid": r["qid"], "lat": r["lat"], "lon": r["lon"],
+                       "type": r["type"], "godshandling": None,
+                       "foer": {f: s.get(f) for f in ("navn", "lat", "lon", "type", "parent_id", "koord_kilde",
+                                                     "koord_sikkerhed", "wikidata_qid")},
+                       "kandidater": vis_kandidater(raekke("sted", s, None), kand[("sted", s["id"])], k, r)})
+        grunde.append({"art": "sted", "id": s["id"], "grund": r["grund"]})
+    for e in godser:
+        h = pr_gods[e["id"]]
+        linjer.append({"art": "gods", "id": e["id"], "navn": e["navn"], "niveau": h["niveau"],
+                       "sikkerhed": h["sikkerhed"], "qid": h["qid"], "lat": h["lat"], "lon": h["lon"],
+                       "type": h["type"],
+                       "godshandling": {"estate_ids": h["estate_ids"], "genbrug_place_id": h["genbrug_place_id"],
+                                        "parent_id": h["parent_id"]},
+                       "foer": {f: e.get(f) for f in ("navn", "slags", "sted_id", "godssted_id")},
+                       "kandidater": vis_kandidater(raekke("gods", e, None), kand[("gods", e["id"])], k,
+                                                    gres[e["id"]])})
+        grunde.append({"art": "gods", "id": e["id"], "grund": gres[e["id"]]["grund"]})
+    for kl in kand.values():
+        for x in kl:
+            ukendte.update(typer.ukendte([data["typer"].get(p, "") for p in x.get("p31", [])]))
+
+    tekst = "".join(json.dumps(l, ensure_ascii=False) + "\n" for l in linjer)
+    _skriv_atomisk(mappe / "match.jsonl", tekst)
+    sha = hashlib.sha256(tekst.encode("utf-8")).hexdigest()
+    _skriv_atomisk(mappe / "match.jsonl.sha256", f"{sha}  match.jsonl\n")
+    _skriv_atomisk(mappe / "match-grunde.jsonl", "".join(json.dumps(g, ensure_ascii=False) + "\n" for g in grunde))
+    _skriv_atomisk(mappe / "ukendte-typer.json", json.dumps(dict(ukendte.most_common()), ensure_ascii=False, indent=1))
+
+    taelling = Counter((l["art"], str(l["niveau"])) for l in linjer)
+    print(f"match.jsonl: {len(linjer)} linjer, sha256 {sha}")
+    for art in ("sted", "gods"):
+        print(f"  {art}: " + ", ".join(f"niveau {n}: {taelling[(art, n)]}" for n in ("1", "2", "3", "4", "fejl")))
+    if ukendte:
+        print("ukendte typenavne (mest brugte): " + ", ".join(f"{n} ({c})" for n, c in ukendte.most_common(15)))
+    if any(data["fejl"].values()):
+        print("ADVARSEL: cachen er ufuldstændig; berørte rækker er 'fejl'. Kør wikidata.py igen.")
+    return {"linjer": len(linjer), "sha256": sha, "taelling": dict(taelling)}
+
+
+def _skriv_atomisk(sti: Path, tekst: str) -> None:
+    tmp = sti.with_name(sti.name + ".tmp")
+    tmp.write_text(tekst, encoding="utf-8")
+    os.replace(tmp, sti)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Kort spor 2: Wikidata-matcher")
+    ap.add_argument("mappe", help="privat arbejdsmappe (steder.json, godser.json, cache/) uden for repoet")
+    args = ap.parse_args(argv)
+    wikidata = _laes_modul("kort_wikidata", "wikidata.py")
+    koer(wikidata.uden_for_repo(args.mappe))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
