@@ -2,7 +2,7 @@
 // UÆNDREDE i logik, men UDEN caps (FEED_CAPS/cap() udgår; poolen er alle kandidater).
 // Model importeres fra @daa/core; builders er derfor kun afhængige af Model-felter,
 // ikke af nogen app-specifik type.
-import { bogensNummer, computeRelationship, erIkkeGods, kortLivsdato } from '@daa/core';
+import { bogensNummer, computeRelationship, erIkkeGods, kortLivsdato, rensOrddeling } from '@daa/core';
 import { stableHash } from './prng';
 import { isExactDay } from './types';
 import type {
@@ -64,7 +64,7 @@ export function buildPortraitAndCitat(
       const valgt = kandidater.length > 0
         ? kandidater[stableHash(p.id) % kandidater.length]
         : null;
-      const quote = valgt?.klausul ?? firstQuotableSentence(p.bio);
+      const quote = valgt?.klausul ?? firstQuotableSentence(rensOrddeling(p.bio)); // #600
       if (quote == null) continue; // ingen portræt-fallback → partitionerne forbliver disjunkte
       if (valgt) usedCitatHaendelseIds.add(valgt.id);
       citater.push({
@@ -76,7 +76,7 @@ export function buildPortraitAndCitat(
       portraits.push({
         kind: 'portrait', id: 'portrait:' + p.id, personId: p.id, name: p.name,
         years: p.years, initials: initialsOf(p.name), title: p.title !== '' ? p.title : null,
-        bio: p.bio, kicker: 'Portræt',
+        bio: rensOrddeling(p.bio), kicker: 'Portræt', // #600
       });
     }
   }

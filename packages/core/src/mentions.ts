@@ -1,3 +1,5 @@
+import { rensOrddeling } from './orddeling';
+
 // Token-grammatik (spec §5.1): [[<type>:<id>|<visningstekst>]]
 //   type ∈ fast vokabular; id heltal uden foranstillet nul; |[] escapes som \|\[\].
 //   Malformet/uafsluttet/ukendt type → renderes som rå tekst (indekseres ikke, fejler ikke).
@@ -19,9 +21,11 @@ function unescape(s: string): string {
   return s.replace(/\\([\\|[\]])/g, '$1');
 }
 
+// #600: orddelinger med blød bindestreg samles, før teksten deles i segmenter (web og mobil viser al narrativtekst
+// herigennem). Token-grammatikken bruger ikke U+00AD, så rensningen kan ikke ændre et token.
 export function parseNarrativ(text: string): Segment[] {
   const out: Segment[] = [];
-  let rest = text ?? '';
+  let rest = rensOrddeling(text ?? '');
   let buf = '';
   while (rest.length > 0) {
     const m = HEAD.exec(rest);
