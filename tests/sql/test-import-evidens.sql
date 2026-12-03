@@ -30,14 +30,21 @@ SELECT :'gruppe' IN ('register','struktur') AS gruppe_kendt,
 --   ops        reimport_event_operation_check (ensure_reimport_operations / tabellens CHECK);
 --   autorisation  validate_reimport_authorization_payload godtager tællenøglen og præfikset og afviser en uoverensstemmende
 --              tælling (opførsel, ikke tekst);
---   finalize   red_finalize_reimport tæller operationen under tællenøglen (ellers REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH);
---   replay     red_reimport_batch_result kender tællenøglen, præfikset og operationen;
+--   finalize   (opførsel) en åben batch med tællingen {tællenøgle: 1}, ét autoriseret element og én hændelse for
+--              operationen finaliseres af red_finalize_reimport med tællingen 1 under tællenøglen (en manglende gren giver
+--              REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH); indsættelsen af hændelsen prøver samtidig CHECK'en;
+--   replay     (opførsel) red_reimport_batch_result godtager samme batch (tællenøglen og præfikset kendes) og afviser
+--              med REIMPORT_WRITER_BATCH_RESULT_INVALID en finaliseret batch, hvor en hændelse for operationen ikke har et
+--              autoriseret element (operationen står i event.operation IN-listen). Batchene skrives direkte som ejer med
+--              redaktørens uid, ikke gennem en writer; alt rulles tilbage;
 --   writer     public.<writer>(uuid,text,jsonb) findes, kan kaldes af authenticated, ikke af anon eller PUBLIC;
 --   acl-lister db-rls.sql (REVOKE, GRANT og red_surface_expected: mindst tre gange), db-verify.sql
 --              ($public_red_acl_verify) og db-migrations.sql ($public_red_revoke's to_regprocedure-liste);
---   R          apply_reimport_helpers.R: operationen som dependency_class i validate_reimport_manifest, tællenøglen i
---              tællingerne og reimport_writer_expected_counts, og gatewayens dispatch (call(<op>, batch_id …) og
---              switch-grenen <op> = {). At en ukendt operation fejler i R, beviser tests/testthat/test-apply-reimport.R.
+--   R          apply_reimport_helpers.R, hvert tjek forankret i sin egen liste eller gren (uafhængigt af rækkefølgen):
+--              operationen i validate_reimport_manifest's dependency_class-liste, tællesættet sort(c(base_counts,
+--              <tællenøgle>)), tællenøglen i reimport_writer_expected_counts' liste, dispatch-grenen
+--              identical(operation$dependency_class, <op>)) { … call(<op>, batch_id …) og gateway-grenen <op> = { … der
+--              kalder writerens RPC. Opførslen (også at en ukendt operation fejler) beviser tests/testthat/test-apply-reimport.R.
 -- Task 6 og 7 tilføjer deres rækker i VALUES-listen nedenfor; intet andet i gruppen skal ændres.
 -- =====================================================================================================================
 \if :g_register
@@ -52,8 +59,41 @@ INSERT INTO register VALUES
   ('structure_create','structure-create:','structure_create','red_apply_reimport_structure_create');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
+-- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
+INSERT INTO public.source(id,titel,udgave,slags) VALUES (-990051,'testslaegt-r udgave 1','fixture-register','DAA-udgave');
+INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+SELECT -990051,'register-profil','register-v1',private.reimport_canonical_json_sha256(c),c
+  FROM (SELECT '{"writer_kind":"structure","structure_profile_version":"register-v1"}'::jsonb AS c) x;
+-- En batch skrevet direkte (autorisation forbrugt, batch med status p_status) med én hændelse for p_op under
+-- elementet p_element; p_counts og p_elements er batchens og autorisationens. Returnerer batchens id; autorisationens id
+-- står i register.auth.
+CREATE FUNCTION pg_temp.reg_batch(p_navn text,p_status text,p_counts jsonb,p_elements jsonb,p_op text,p_element text)
+RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_auth uuid; v_batch uuid; v_sha text:=(SELECT profile_sha256 FROM private.reimport_writer_profile
+                                                 WHERE source_id=-990051 AND profile_id='register-profil');
+  v_m text:=encode(sha256(convert_to('m:'||p_navn,'UTF8')),'hex'); v_p text:=encode(sha256(convert_to('p:'||p_navn,'UTF8')),'hex');
+BEGIN
+  INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,profile_id,
+    profile_sha256,expected_counts,authorized_elements,principal_id,nonce,expires_at,status,consumed_at)
+  VALUES ('reimport',v_m,v_p,'register-test',-990051,'register-profil',v_sha,p_counts,p_elements,
+          '11000000-0000-0000-0000-00000000ca03',gen_random_uuid(),clock_timestamp()+interval '5 minutes','consumed',
+          clock_timestamp()) RETURNING id INTO v_auth;
+  INSERT INTO private.reimport_batch(authorization_id,manifest_sha256,preview_sha256,principal_id,status,expected_counts,
+    observed_counts,finalized_at,source_id,profile_id,profile_sha256)
+  VALUES (v_auth,v_m,v_p,'11000000-0000-0000-0000-00000000ca03',p_status,p_counts,
+          CASE WHEN p_status='finalized' THEN p_counts END,CASE WHEN p_status='finalized' THEN clock_timestamp() END,
+          -990051,'register-profil',v_sha) RETURNING id INTO v_batch;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES (v_batch,p_element,p_op,'{}'::jsonb,repeat('a',64));
+  PERFORM set_config('register.auth',v_auth::text,true);
+  RETURN v_batch;
+END $$;
 DO $t$
-DECLARE r record; v_fejl text; v_def text; v_sig text; v_tekst text;
+DECLARE r record; v_fejl text; v_def text; v_sig text; v_tekst text; v_batch uuid; v_res jsonb; v_auth uuid;
 BEGIN
   IF (SELECT count(*) FROM filer WHERE length(tekst)>0)<>4 OR position('validate_reimport_manifest' IN
       (SELECT tekst FROM filer WHERE navn='r'))=0 THEN
@@ -85,18 +125,39 @@ BEGIN
     IF v_fejl IS DISTINCT FROM 'REIMPORT_WRITER_AUTHORIZATION_INVALID' THEN
       RAISE EXCEPTION 'TEST_FAILED: register autorisation — forkert tælling for % gav %',r.operation,v_fejl;
     END IF;
-    -- finalize
-    v_def:=pg_get_functiondef('public.red_finalize_reimport(uuid)'::regprocedure);
-    IF position(format('jsonb_build_object(%L,count(*) FILTER(WHERE operation=%L))',r.taellenoegle,r.operation) IN v_def)=0
-       OR position(format('v_batch.expected_counts ? %L',r.taellenoegle) IN v_def)=0 THEN
-      RAISE EXCEPTION 'TEST_FAILED: register finalize — red_finalize_reimport tæller ikke %',r.operation;
+    -- finalize (opførsel): åben batch med {tællenøgle: 1} og én hændelse for operationen under et autoriseret element.
+    v_batch:=pg_temp.reg_batch('fin:'||r.operation,'open',
+      jsonb_build_object('person_creates',0,'source_evidence',0,r.taellenoegle,1),
+      jsonb_build_object(r.praefiks||'x','{}'::jsonb),r.operation,r.praefiks||'x');
+    v_auth:=current_setting('register.auth')::uuid;
+    BEGIN
+      v_res:=public.red_finalize_reimport(v_batch);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'TEST_FAILED: register finalize — red_finalize_reimport afviste %: %',r.operation,SQLERRM;
+    END;
+    IF v_res->>'status' IS DISTINCT FROM 'finalized' OR (v_res->'counts'->>r.taellenoegle) IS DISTINCT FROM '1' THEN
+      RAISE EXCEPTION 'TEST_FAILED: register finalize — % gav %',r.operation,v_res;
     END IF;
-    -- replay
-    v_def:=pg_get_functiondef('public.red_reimport_batch_result(uuid,uuid)'::regprocedure);
-    IF position(format('item.key !~ %L','^'||r.praefiks) IN v_def)=0
-       OR position(format('v_batch.expected_counts ? %L',r.taellenoegle) IN v_def)=0
-       OR position(format(',%L)',r.operation) IN v_def)=0 THEN
-      RAISE EXCEPTION 'TEST_FAILED: register replay — red_reimport_batch_result kender ikke %',r.operation;
+    -- replay (opførsel), positiv: den finaliserede batch godtages (tællenøglen og præfikset kendes).
+    BEGIN
+      v_res:=public.red_reimport_batch_result(v_auth,v_batch);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'TEST_FAILED: register replay — red_reimport_batch_result afviste %: %',r.operation,SQLERRM;
+    END;
+    IF v_res->>'status' IS DISTINCT FROM 'finalized' THEN
+      RAISE EXCEPTION 'TEST_FAILED: register replay — % gav %',r.operation,v_res;
+    END IF;
+    -- replay (opførsel), negativ: en hændelse for operationen uden autoriseret element afvises (event.operation IN).
+    v_batch:=pg_temp.reg_batch('neg:'||r.operation,'finalized','{"person_creates":0,"source_evidence":0}'::jsonb,
+      '{}'::jsonb,r.operation,r.praefiks||'uautoriseret');
+    v_fejl:=NULL;
+    BEGIN
+      PERFORM public.red_reimport_batch_result(current_setting('register.auth')::uuid,v_batch);
+    EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM;
+    END;
+    IF v_fejl IS DISTINCT FROM 'REIMPORT_WRITER_BATCH_RESULT_INVALID' THEN
+      RAISE EXCEPTION 'TEST_FAILED: register replay — en uautoriseret %-hændelse gav % (står operationen i event.operation IN?)',
+        r.operation,coalesce(v_fejl,'ingen fejl');
     END IF;
     -- writer
     IF to_regprocedure(v_sig) IS NULL THEN RAISE EXCEPTION 'TEST_FAILED: register writer — % findes ikke',v_sig; END IF;
@@ -118,14 +179,23 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM regexp_split_to_table(v_tekst,E'\n') l WHERE l=format('to_regprocedure(%L)',v_sig)) THEN
       RAISE EXCEPTION 'TEST_FAILED: register acl — % mangler i db-migrations.sql''s $public_red_revoke$',v_sig;
     END IF;
-    -- R
+    -- R: hvert tjek forankret i sin egen liste eller gren.
     SELECT tekst INTO v_tekst FROM filer WHERE navn='r';
-    IF position(format('"%s"',r.operation) IN v_tekst)=0
-       OR position(format('"%s"',r.taellenoegle) IN v_tekst)=0
-       OR position(format('call("%s", batch_id',r.operation) IN v_tekst)=0
-       OR position(format('%s = {',r.operation) IN v_tekst)=0
-       OR position(format('public.%s($1,$2,$3::jsonb)',r.writer) IN v_tekst)=0 THEN
-      RAISE EXCEPTION 'TEST_FAILED: register R — % mangler i apply_reimport_helpers.R',r.operation;
+    IF coalesce(substring(v_tekst FROM 'operation\$dependency_class %in% c\(([^)]*)\)'),'') !~ ('"'||r.operation||'"') THEN
+      RAISE EXCEPTION 'TEST_FAILED: register R — % mangler i validate_reimport_manifest''s dependency_class-liste',r.operation;
+    END IF;
+    IF position(format('sort(c(base_counts, "%s"))',r.taellenoegle) IN v_tekst)=0 THEN
+      RAISE EXCEPTION 'TEST_FAILED: register R — tællesættet med % mangler i validate_reimport_manifest',r.taellenoegle;
+    END IF;
+    IF coalesce(substring(v_tekst FROM 'reimport_writer_expected_counts <- function\(manifest\) \{([^}]*)\}'),'')
+       !~ ('"'||r.taellenoegle||'"') THEN
+      RAISE EXCEPTION 'TEST_FAILED: register R — % mangler i reimport_writer_expected_counts',r.taellenoegle;
+    END IF;
+    IF v_tekst !~ ('identical\(operation\$dependency_class, "'||r.operation||'"\)\) \{[^}]*call\("'||r.operation||'", batch_id') THEN
+      RAISE EXCEPTION 'TEST_FAILED: register R — dispatch-grenen for % mangler i execute_reimport',r.operation;
+    END IF;
+    IF v_tekst !~ ('\m'||r.operation||' = \{[^}]*public\.'||r.writer||'\(\$1,\$2,\$3::jsonb\)') THEN
+      RAISE EXCEPTION 'TEST_FAILED: register R — gateway-grenen for % (%) mangler',r.operation,r.writer;
     END IF;
   END LOOP;
   RAISE NOTICE 'OK register (% operationer)',(SELECT count(*) FROM register);
