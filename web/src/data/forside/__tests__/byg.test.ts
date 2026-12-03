@@ -9,7 +9,7 @@ const bioRow = (id: number) => ({ person_id: id, source_id: 1, source_year: 2018
 const klient = (o: { haendelseFejl?: boolean; bioFejlFor?: number; medieFejl?: boolean } = {}) => ({
   from(table: string) {
     const data: Record<string, unknown[]> = {
-      person: [{ id: 1 }, { id: 2 }],
+      person: [{ id: 1, visning_foedt: '1700', visning_doed: '1760' }, { id: 2, visning_foedt: '1701', visning_doed: '1770' }],
       fact: [], relation: [{ subjekt_id: 1 }], story: [],
     };
     const b: Record<string, unknown> = {};
@@ -96,5 +96,40 @@ describe('forside/byg', () => {
     const svar = await forsideDataSvar(klient({ bioFejlFor: 2 }) as never, NU);
     expect(svar.status).toBe(200);
     expect(svar.headers['cache-control']).toBe('public, s-maxage=300, stale-while-revalidate=300');
+  });
+
+  // #607 pkt 1c: en person, der aldrig kan komme på forsiden, står i personlisten, men filen henter hverken biografi
+  // eller livsdatoer for personen.
+  it('biografier og livsdatoer kun for forside-kandidaterne; personlisten er hel', async () => {
+    const sb = klient();
+    const from = sb.from.bind(sb);
+    const konklusionsIder: unknown[] = [];
+    sb.from = (t: string) => {
+      const b = from(t) as Record<string, unknown>;
+      if (t === 'person') {
+        b.range = async () => ({ data: [
+          { id: 1, visning_foedt: '1700', visning_doed: '1760' },
+          { id: 3, visning_foedt: '1700', visning_doed: '1701' }, // død som barn
+        ], error: null });
+      }
+      if (t === 'fact') {
+        b.range = async () => ({ data: [{ id: 11, subjekt_id: 1, faktatype: 'død' }, { id: 33, subjekt_id: 3, faktatype: 'død' }], error: null });
+      }
+      if (t === 'conclusion') {
+        b.in = (_kolonne: string, ider: unknown[]) => { konklusionsIder.push(...ider); return b; };
+      }
+      return b;
+    };
+    const bioIder: unknown[] = [];
+    const rpc = sb.rpc.bind(sb);
+    sb.rpc = async (navn: string, args: Record<string, unknown>) => {
+      if (navn === 'public_person_bio_source_versions_v2') bioIder.push(...(args.p_person_ids as unknown[]));
+      return rpc(navn, args);
+    };
+    const fd = await byggForsideData(sb as never, NU);
+    expect(fd.personIder).toEqual(['1', '3']);
+    expect(bioIder).toEqual([1]);
+    expect(konklusionsIder).toEqual([11]);
+    expect(fd.livsdato.data?.facts).toEqual([{ id: 11, subjekt_id: 1, faktatype: 'død' }]);
   });
 });
