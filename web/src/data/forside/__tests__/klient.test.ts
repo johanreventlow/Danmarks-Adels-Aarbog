@@ -131,12 +131,12 @@ describe('hentForsideData', () => {
 // #607 pkt 2: filen afhænger ikke af modellen, så på sider med feedet hentes den fra første øjeblik, i stedet for at vente
 // på hele loadModel (~1,7 s).
 describe('forhaandsHentForsideData', () => {
-  it.each([['/', ''], ['/slaegt/reventlow', '']])('starter hentningen på en side med feedet (%s)', (sti, soeg) => {
+  it.each([['/', ''], ['/slaegt/reventlow', '']])('starter hentningen på en side med feedet (%s)', async (sti, soeg) => {
     const fetchFn = svar(JSON.stringify(gyldig()));
     expect(forhaandsHentForsideData(sti, soeg, { fetchFn })).toBe(true);
     expect(fetchFn).toHaveBeenCalledWith('/api/forside-data');
     // Ryd op: brug forhåndshentningen, så den ikke hænger ved til næste test.
-    return hentForsideData({ nu: () => NU });
+    await hentForsideData({ nu: () => NU });
   });
 
   it.each([['/person/1', ''], ['/slaegt/reventlow/stamtrae', ''], ['/soeg', '?q=x'], ['/redaktion', ''], ['/redaktion/person/1', '']])(
