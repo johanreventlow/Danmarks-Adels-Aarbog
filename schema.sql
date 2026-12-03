@@ -28046,7 +28046,9 @@ END $creation_import_trigger$;
 --   lineage_scheme_entry_lineage  entry → linje, relation_kind canonical.
 -- Genkørsel: findes slug, sammenlignes slægt, rod, kildens linjer, skemaet, entries og brorækker med payloaden. Er alt
 -- ens, skrives intet ud over hændelsen, og kvitteringen siger genbrugt; ellers STRUCTURE_DRIFT: <felt> (slaegt.navn,
--- slaegt.sorteringsnavn, rod, linjer, skema, skema.entries, skema.koblinger).
+-- slaegt.sorteringsnavn, rod, linjer, skema, skema.entries, skema.koblinger). Slægtens status sammenlignes bevidst
+-- ikke: den er inactive ved oprettelsen og ændres senere af aktivering/publicering, så en genkørsel efter aktiveringen
+-- må ikke give drift.
 -- Ny slægt: en rod, hvis slaegtsnavn allerede er en rods (lineage_slaegtsrod_uidx), giver STRUCTURE_ROD_KOLLISION; en
 -- linjekode, der allerede er en linje i kilden ELLER en eksisterende persons person_external_id.linje i kilden, giver
 -- STRUCTURE_KODE_KOLLISION: <kode> (udførelsens Ruling 14): trg_regen_from_lineage regenererer ved INSERT af en linje
