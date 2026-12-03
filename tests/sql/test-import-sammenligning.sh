@@ -13,7 +13,8 @@
 # Databaser: scriptet opretter, genopretter og dropper KUN <præfiks>_t (skabelon: frisk schema.sql + committet fixture),
 # klonerne <præfiks>_a, _u, _c, _m, _r, _f, _e, _e1, _e2, _s og _kr og de friske baser <præfiks>_ha, _hb og _hc (Task 9; hver
 # bygget fra schema.sql + fixture, ikke klonet, så også fixturens uuid'er er forskellige) samt _kc og _ki (L1a Task 1:
-# kollation C og ICU en-US) og klonerne _hs (af _hb), _ho og _ht (af _ha) (L1a Task 2). Ved succes droppes de alle; ved
+# kollation C og ICU en-US) og klonerne _hs og _hp (af _hb), _ho, _ht, _hx1 og _hx2 (af _ha) (L1a Task 2). Ved succes
+# droppes de alle; ved
 # fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -46,6 +47,12 @@
 #   byttede_tilhoersforhold_opdages  (L1a Task 2) klon _hs af _hb, hvor de to importpersoners identitetsreferencer er byttet
 #                                    (test-noegler.sql -v trin=bytte): TOTAL ≠ _hb's, samme antal linjer, og kun
 #                                    identitets- og identitetshændelseslinjerne afviger.
+#   byttet_gennem_sorteringsnoegle   (fix-runde 1) klon _hp af _hb, hvor de to persona-placeringers basis_observation_id
+#                                    er byttet (-v trin=bytte_obs; mål med sorteringsnøgle, ikke anker): TOTAL ≠ _hb's,
+#                                    kun de to placeringslinjer afviger.
+#   egne_felter_byttet_opdages       (fix-runde 1) kloner _hx1 og _hx2 af _ha, hvor henholdsvis p1 og p2 er levende
+#                                    (-v trin=levende_p1/_p2): TOTAL _hx1 ≠ _hx2 (personlinjen bærer _noegle), kun de to
+#                                    person-linjer afviger.
 #   flere_observationer_samme_element (L1a Task 2) klon _ho af _ha med to klausulobservationer under samme element, ens
 #                                    bortset fra klausulsættet, og en omtale på hver (på listen; -v trin=observationer):
 #                                    import_kontrol.stabil_noegle giver to forskellige nøgler, hashen er grøn, og de fire
@@ -91,8 +98,8 @@ lokal_server postgres
 echo "IMPORT_SAMMENLIGNING_MILJOE: PGHOST=${PGHOST:-} server=${LOKAL_SERVER:-unix-socket}"
 T="${p}_t"; A="${p}_a"; U="${p}_u"; C="${p}_c"; M="${p}_m"; R="${p}_r"; F="${p}_f"
 E="${p}_e"; E1="${p}_e1"; E2="${p}_e2"; S="${p}_s"; HA="${p}_ha"; HB="${p}_hb"; HC="${p}_hc"; KR="${p}_kr"
-KC="${p}_kc"; KI="${p}_ki"; HS="${p}_hs"; HO="${p}_ho"; HT="${p}_ht"
-BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT")
+KC="${p}_kc"; KI="${p}_ki"; HS="${p}_hs"; HO="${p}_ho"; HT="${p}_ht"; HP="${p}_hp"; HX1="${p}_hx1"; HX2="${p}_hx2"
+BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -386,6 +393,40 @@ LC_ALL=C comm -3 "$tmp/hb.linjer" "$tmp/hs.linjer" | sed 's/^[[:space:]]*//' | c
        fail "byttede_tilhoersforhold_opdages: TOTAL $tot_s ($HS) skulle afvige fra $tot_b ($HB) i præcis identitetslinjerne"; }
 echo "OK byttede_tilhoersforhold_opdages (TOTAL $tot_s ≠ $tot_b; kun identitet og identitetshændelser afviger)"
 
+# ---------- byttet_gennem_sorteringsnoegle (L1a Task 2, fix-runde 1, review Minor 1) ----------
+# Klon _hp af _hb: de to importpersonaers placeringer bytter basis_observation_id (test-noegler.sql -v trin=bytte_obs).
+# Målet er private.source_observation, hvis nøgle er en sorteringsnøgle (ikke et anker): TOTAL ≠ _hb's, samme antal
+# linjer, og kun de to source_persona_placement-linjer afviger.
+createdb -T "$HB" "$HP"
+koer "$HP" "$D/test-noegler.sql" -v trin=bytte_obs
+tot_p=$(idhash "$HP" "$tmp/hp.log")
+idlinjer "$tmp/hp.log" > "$tmp/hp.linjer"
+LC_ALL=C comm -13 "$tmp/hb.linjer" "$tmp/hp.linjer" > "$tmp/kun-hp.linjer"
+LC_ALL=C comm -3 "$tmp/hb.linjer" "$tmp/hp.linjer" | sed 's/^[[:space:]]*//' | cut -d'|' -f1 | LC_ALL=C sort -u > "$tmp/hp.tabeller"
+[ "$tot_p" != "$tot_b" ] && [ "$(wc -l < "$tmp/hp.linjer" | tr -d ' ')" = "$(wc -l < "$tmp/hb.linjer" | tr -d ' ')" ] \
+  && [ "$(tr '\n' ' ' < "$tmp/hp.tabeller")" = 'private.source_persona_placement ' ] \
+  && [ "$(wc -l < "$tmp/kun-hp.linjer" | tr -d ' ')" = 2 ] \
+  || { cat "$tmp/hp.tabeller" >&2; diff "$tmp/hb.linjer" "$tmp/hp.linjer" >&2 || true
+       fail "byttet_gennem_sorteringsnoegle: TOTAL $tot_p ($HP) skulle afvige fra $tot_b ($HB) i præcis de to placeringslinjer"; }
+echo "OK byttet_gennem_sorteringsnoegle (TOTAL $tot_p ≠ $tot_b; kun de to persona-placeringer afviger)"
+
+# ---------- egne_felter_byttet_opdages (L1a Task 2, fix-runde 1, review Important 1) ----------
+# To kloner af _ha: i _hx1 er importperson p1 levende, i _hx2 er det p2 (test-noegler.sql -v trin=levende_p1/_p2); alt
+# andet er ens. Personreglen er et anker (de eksterne id'er), så uden rækkens egen nøgle (_noegle) i personlinjen gav de
+# samme TOTAL. Nu: TOTAL _hx1 ≠ TOTAL _hx2, og kun de to person-linjer afviger.
+createdb -T "$HA" "$HX1"; createdb -T "$HA" "$HX2"
+koer "$HX1" "$D/test-noegler.sql" -v trin=levende_p1
+koer "$HX2" "$D/test-noegler.sql" -v trin=levende_p2
+tot_x1=$(idhash "$HX1" "$tmp/hx1.log"); tot_x2=$(idhash "$HX2" "$tmp/hx2.log")
+idlinjer "$tmp/hx1.log" > "$tmp/hx1.linjer"; idlinjer "$tmp/hx2.log" > "$tmp/hx2.linjer"
+LC_ALL=C comm -3 "$tmp/hx1.linjer" "$tmp/hx2.linjer" | sed 's/^[[:space:]]*//' | cut -d'|' -f1 | LC_ALL=C sort -u > "$tmp/hx.tabeller"
+[ "$tot_x1" != "$tot_x2" ] && [ "$tot_x1" != "$tot_a" ] && [ "$tot_x2" != "$tot_a" ] \
+  && [ "$(tr '\n' ' ' < "$tmp/hx.tabeller")" = 'person ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hx1.linjer" "$tmp/hx2.linjer" | wc -l | tr -d ' ')" = 4 ] \
+  || { cat "$tmp/hx.tabeller" >&2; diff "$tmp/hx1.linjer" "$tmp/hx2.linjer" >&2 || true
+       fail "egne_felter_byttet_opdages: TOTAL $tot_x1 ($HX1) / $tot_x2 ($HX2) skulle afvige fra hinanden i præcis de to person-linjer"; }
+echo "OK egne_felter_byttet_opdages (TOTAL $tot_x1 ≠ $tot_x2; levende på hver sin importperson; kun person-linjerne afviger)"
+
 # ---------- flere_observationer_samme_element (L1a Task 2) ----------
 # Klon _ho af _ha: to klausulobservationer under samme element, id-frit ens bortset fra klausulsættet, og en omtale på
 # hver, id-frit ens bortset fra observationen (test-noegler.sql -v trin=observationer; de fire rækker på listen). De to
@@ -404,7 +445,8 @@ LC_ALL=C comm -13 "$tmp/ha.linjer" "$tmp/ho.linjer" > "$tmp/kun-ho.linjer"
 [[ "$n_a" =~ ^[0-9a-f]{64}$ ]] && [[ "$n_b" =~ ^[0-9a-f]{64}$ ]] && [ "$n_a" != "$n_b" ] \
   && [ "$(grep -c '^private\.source_observation|' "$tmp/kun-ho.linjer")" = 2 ] \
   && [ "$(grep -c '^private\.source_mention|' "$tmp/kun-ho.linjer")" = 2 ] \
-  && [ "$(wc -l < "$tmp/kun-ho.linjer" | tr -d ' ')" = 4 ] && [ "$tot_o" != "$tot_a" ] \
+  && [ "$(wc -l < "$tmp/kun-ho.linjer" | tr -d ' ')" = 4 ] && [ "$(LC_ALL=C sort -u "$tmp/kun-ho.linjer" | wc -l | tr -d ' ')" = 4 ] \
+  && [ "$tot_o" != "$tot_a" ] \
   || { cat "$tmp/kun-ho.linjer" >&2; fail "flere_observationer_samme_element: nøgler $n_a / $n_b, eller de fire nye linjer er ikke to forskellige observationer og to forskellige omtaler"; }
 echo "OK flere_observationer_samme_element (to observationer, to nøgler; to omtalelinjer skilles af observationens nøgle)"
 

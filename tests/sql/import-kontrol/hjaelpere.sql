@@ -49,6 +49,7 @@
 --     INDHOLDSHASH_NOEGLEREGEL_UGYLDIG  en komponent findes ikke som kolonne.
 --   Nøglerne caches pr. transaktion i pg_temp.import_kontrol_noegle (oprettes ved første kald, ON COMMIT DROP), så hver
 --   refereret række kun beregnes én gang, og kun rækker, der faktisk refereres, beregnes (I4). VOLATILE af den grund.
+--   Cachen ugyldiggøres ikke: ændres data i samme transaktion efter første kald, er de cachede nøgler forældede.
 CREATE SCHEMA IF NOT EXISTS import_kontrol;
 
 CREATE OR REPLACE FUNCTION import_kontrol.kanonisk_tekst(p_value jsonb) RETURNS text

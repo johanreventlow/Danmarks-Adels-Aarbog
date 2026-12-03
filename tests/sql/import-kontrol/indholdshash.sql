@@ -44,8 +44,14 @@
 -- referencer erstattet rekursivt; den er ens på to baser med forskellige id'er (samme_resultat_to_baser). En række, hvis
 -- nøgle ikke kan beregnes entydigt, giver et fund (se fejlkoderne) og ingen TOTAL. Nøglereglerne prøves også selv mod
 -- kataloget og reglerne ovenfor (ih_regelfund): en regel må kun bruge kolonner, der står i den id-fri række eller
--- erstattes. Nøglerne caches pr. kørsel (pg_temp.import_kontrol_noegle) og beregnes kun for rækker, der refereres (I4);
--- opsummeringen tæller dem (noegler=).
+-- erstattes. Nøglerne caches pr. kørsel (pg_temp.import_kontrol_noegle) og beregnes kun for rækker, der refereres (I4),
+-- og for rækker i tabeller med anker (se _noegle); opsummeringen tæller dem (noegler=).
+-- _noegle (fix-runde 1): har tabellens nøgleregel et anker (person, private.extraction_run), står rækkens EGEN stabile
+-- nøgle i linjen som »_noegle«, så rækkens egne kolonner er bundet til dens identitet (testen
+-- egne_felter_byttet_opdages: person.levende byttet mellem to importpersoner → forskellig TOTAL). Andre tabellers
+-- nøgle består af kolonner, der allerede står i linjen, så _noegle udelades dér. Konsekvens (fail-closed): en
+-- NY/ÆNDRET-linje for en person uden eksterne id'er kræver, at personen er den eneste sådanne i basen; ellers
+-- INDHOLDSHASH_NOEGLE_TVETYDIG (fx en import, der ændrer koen på en eksisterende person uden eksterne id'er).
 -- Sessionsindstillingerne låses som i private.creation_import_after_sha (timezone UTC, extra_float_digits 1,
 -- IntervalStyle postgres, bytea_output hex), så resultatet ikke afhænger af sessionen.
 --
@@ -62,8 +68,11 @@
 --      stabile nøgler, se ovenfor; testen byttede_tilhoersforhold_opdages). Tilbage: uuid-kolonner uden FK (fx
 --      narrative_publication_event.stream_ref, narrative_record_publication.record_ref) fjernes stadig; referencer, der
 --      også er aktør (actor_id → auth.users) fjernes stadig; et byttet nøgleanker (fx person_external_id.person_id
---      mellem to ellers ens personer) omdøber kun personerne og ses kun gennem rækker, der refererer dem; og rækkens egen
---      nøgle står ikke i dens linje, så to id-frit ens rækker i samme tabel (fx to personer) giver to ens linjer.
+--      mellem to personer) ses gennem rækker, der refererer personerne, og gennem personlinjernes _noegle, så det giver
+--      en anden TOTAL; rækkens egen nøgle står kun i linjen for anker-tabeller (_noegle). For andre tabeller er nøglen
+--      lig kolonner i linjen; to rækker, der er id-frit ens og har samme referencer, kan derfor stadig ikke skilles i
+--      linjerne (men en reference til dem giver INDHOLDSHASH_NOEGLE_TVETYDIG). Uden _noegle (indtil fix-runde 1) kunne en
+--      persons egne kolonner (levende, privat, koen, staged) byttes mellem to importpersoner uden ændret TOTAL.
 --      Id'er inde i tekst ([[person:<id>|…]]) og place.parent_id er L1a Task 3.
 --   2. Id-frit indhold INDE I de undtagne kolonner er usynligt for hashen, fordi hele kolonnen fjernes. Konkret i dag:
 --      payloadens name (person_create gemmer det ellers kun i audit-hændelsen reimport_event.payload og i de undtagne
@@ -276,12 +285,22 @@ $$;
 -- Erstatningerne for én række: {"erstat": {kolonne: stabil nøgle|null, …}} eller, ved en nøglefejl fra hjaelpere.sql
 -- (INDHOLDSHASH_NOEGLE*, _NOEGLEREGEL_*, _REFERENCE_MANGLER), {"kode": …, "detalje": …}, så fejlen bliver et fund med
 -- rækkens tabel og pk og ingen TOTAL. Andre fejl går videre.
-CREATE FUNCTION pg_temp.ih_erstat(p_tabel text, p_raekke jsonb, p_kolonner text[]) RETURNS jsonb LANGUAGE plpgsql AS $$
+-- Fix-runde 1 (review Important 1): har tabellens nøgleregel et anker (»<tabel.kolonne«; i dag person og
+-- private.extraction_run), står rækkens EGEN stabile nøgle også i linjen som »_noegle«. Ankernøglen er ikke en delmængde
+-- af rækkens kolonner, så uden den kunne egne kolonner (fx person.levende) byttes mellem to rækker, uden at TOTAL
+-- ændres. For naturlige og sorteringsnøgler står nøglens komponenter allerede i linjen (egne kolonner og de erstattede
+-- referencer), så dér tilføjer _noegle intet og udelades (ellers krævede hver hashet række en entydig nøgle).
+CREATE FUNCTION pg_temp.ih_erstat(p_tabel text, p_pk jsonb, p_raekke jsonb, p_kolonner text[]) RETURNS jsonb
+LANGUAGE plpgsql AS $$
 DECLARE v_c text; v_ud jsonb:='{}'::jsonb; v_msg text; v_det text;
 BEGIN
   FOREACH v_c IN ARRAY coalesce(p_kolonner,'{}'::text[]) LOOP
     v_ud:=v_ud||jsonb_build_object(v_c,import_kontrol.reference_noegle(p_tabel,v_c,p_raekke));
   END LOOP;
+  IF EXISTS (SELECT 1 FROM unnest(import_kontrol.noegleregel(p_tabel)) k WHERE left(k,1)='<') THEN
+    v_c:='_noegle';
+    v_ud:=v_ud||jsonb_build_object('_noegle',import_kontrol.stabil_noegle(p_tabel,p_pk));
+  END IF;
   RETURN jsonb_build_object('erstat',v_ud);
 EXCEPTION WHEN raise_exception THEN
   GET STACKED DIAGNOSTICS v_msg=MESSAGE_TEXT, v_det=PG_EXCEPTION_DETAIL;
@@ -296,7 +315,7 @@ END $$;
 CREATE TEMP TABLE ih_noegle ON COMMIT DROP AS
 SELECT y.*,
        CASE WHEN y.raekke IS NOT NULL AND y.klasse<>'audit'
-            THEN pg_temp.ih_erstat(y.tabel,y.raekke,(SELECT array_agg(e.kolonne ORDER BY e.kolonne COLLATE "C")
+            THEN pg_temp.ih_erstat(y.tabel,y.pk,y.raekke,(SELECT array_agg(e.kolonne ORDER BY e.kolonne COLLATE "C")
                                                        FROM ih_erstatkol e WHERE e.tabel=y.tabel)) END AS erstat
   FROM (
 SELECT x.*,

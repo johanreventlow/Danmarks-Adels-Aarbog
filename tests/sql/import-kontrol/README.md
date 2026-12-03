@@ -148,9 +148,12 @@ tabellen er slettet. En NY/ÆNDRET-nøgle, hvis række mangler, er en fejl (`IND
 
 1. **Grafstrukturen (planens designvalg 4): lukket i L1a Task 2** for FK-kolonner og polymorfe `_id`'er (stabile
    nøgler; `byttede_tilhoersforhold_opdages`). Tilbage: uuid-kolonner uden FK (`stream_ref`, `record_ref`) fjernes
-   stadig; et byttet nøgleanker (fx `person_external_id.person_id` mellem to ellers ens personer) omdøber kun
-   personerne og ses kun gennem rækker, der refererer dem; rækkens egen nøgle står ikke i dens linje. Id'er i tekst
-   og `place.parent_id` er Task 3 (pkt. 7).
+   stadig. For tabeller med et anker i nøglereglen (`person`, `private.extraction_run`) står rækkens egen nøgle i
+   linjen som `_noegle` (fix-runde 1). Uden den kunne en persons egne kolonner (`levende`, `privat`, `koen`, `staged`;
+   GDPR-felterne) byttes mellem to importpersoner uden ændret TOTAL, fordi personnøglen (de eksterne id'er) ikke er en
+   del af personens kolonner (`egne_felter_byttet_opdages`). For andre tabeller består nøglen af kolonner, der allerede
+   står i linjen; to rækker, der er id-frit ens med samme referencer, giver derfor to ens linjer (en reference til dem
+   afvises som tvetydig). Id'er i tekst og `place.parent_id` er Task 3 (pkt. 7).
 2. **Id-frit indhold inde i undtagne kolonner er usynligt**, fordi hele kolonnen fjernes. Konkret i dag: payloadens
    `name` (person_create gemmer det ellers kun i audit-hændelsen `reimport_event.payload` og i de undtagne sha'er
    `structural_fingerprint` og `authorized_payload_sha256`; `visning_*` er cache); `placement_basis_sha256`,
@@ -231,14 +234,24 @@ sammenlignes på id, fordi deres egne nøgler er afprøvet entydige), `INDHOLDSH
 `INDHOLDSHASH_REFERENCE_MANGLER` og `INDHOLDSHASH_NOEGLEREGEL_UGYLDIG` (reglerne prøves selv: kolonnen skal findes og
 stå i den id-fri række eller være en reference; et anker skal være en fremmednøgle til tabellen, og ankertabellens
 regel må ikke pege tilbage). Nøglerne caches pr. kørsel i `pg_temp.import_kontrol_noegle` og beregnes kun for rækker,
-der refereres (opsummeringens `noegler=`).
+der refereres, og for rækker i anker-tabeller (opsummeringens `noegler=`). Cachen ugyldiggøres ikke: ændres data i
+samme transaktion efter første kald af `stabil_noegle`, er de cachede nøgler forældede.
+
+**Rækkens egen nøgle (`_noegle`, fix-runde 1):** har tabellens regel et anker (`person`, `private.extraction_run`),
+står rækkens egen stabile nøgle i linjen, så rækkens egne kolonner er bundet til dens identitet. **Konsekvens
+(accepteret, fail-closed):** en NY- eller ÆNDRET-linje for en person uden eksterne id'er kræver, at personen er den
+eneste sådanne i basen. En import, der fx ændrer `koen` på en eksisterende person uden eksterne id'er, giver derfor
+`INDHOLDSHASH_NOEGLE_TVETYDIG` (før var den grøn, men en ændring på to sådanne personer kunne ikke skilles ad).
 
 Tilfældene: `byttede_tilhoersforhold_opdages` (klon af `_hb`, hvor de to importpersoners identitetsreferencer er
-byttet: TOTAL afviger, kun identitetslinjerne), `flere_observationer_samme_element` (to klausulobservationer under
-samme element, ens bortset fra klausulsættet, og en omtale på hver: to nøgler, to forskellige omtalelinjer) og
-`ens_eksisterende_rækker_tvetydige` (en eksisterende person uden eksterne id'er ved siden af fixturens linkperson:
-`INDHOLDSHASH_NOEGLE_TVETYDIG` for importens `text_mention`). De opdigtede ændringer står i `test-noegler.sql`. TOTAL
-for den syntetiske import ændrede sig fra `77ffdef7…` til `38529688…` (referencerne er nu med).
+byttet: TOTAL afviger, kun identitetslinjerne), `byttet_gennem_sorteringsnoegle` (de to persona-placeringers
+`basis_observation_id` byttet; målet har sorteringsnøgle: kun placeringslinjerne afviger), `egne_felter_byttet_opdages`
+(`levende` på hver sin importperson i to kloner: forskellig TOTAL, kun person-linjerne), `flere_observationer_samme_element`
+(to klausulobservationer under samme element, ens bortset fra klausulsættet, og en omtale på hver: to nøgler, fire
+forskellige nye linjer) og `ens_eksisterende_rækker_tvetydige` (en eksisterende person uden eksterne id'er ved siden af
+fixturens linkperson: `INDHOLDSHASH_NOEGLE_TVETYDIG` for importens `text_mention`). De opdigtede ændringer står i
+`test-noegler.sql`. TOTAL for den syntetiske import ændrede sig fra `77ffdef7…` til `38529688…` (referencerne) og i
+fix-runde 1 til `04c53bd7…` (`_noegle` på person- og kørselslinjerne).
 
 **Kendte rester:** `change_set`s nøgle (operation, subjekt) bliver tvetydig, hvis en import laver to ændringssæt med
 samme operation på samme subjekt; en `extraction_run`, der ikke skabte kildeposter eller personaer, er kun entydig,
