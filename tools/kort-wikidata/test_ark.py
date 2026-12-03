@@ -806,6 +806,72 @@ def test_omraademajorat_beholder_type_region_ved_ingen(tmp_path):
     assert x["type"] == "region" and x["niveau"] == 4
 
 
+def _flet_raekker(tmp_path, rækker, ark):
+    """Bygger arket af `rækker`, besvarer alle stikprøvekort `ok` og arkkortene som i `ark`, fletter. Returnerer {nøgle: række}."""
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, None, ark)
+    flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    return {f"{x['art']}:{x['id']}": x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}
+
+
+def test_omtrentligt_arkvalg_beholder_stedets_egen_type_ikke_kandidatens(tmp_path):
+    s = tre(410)
+    s["navn"] = "Jordløse Kirke"
+    q = s["kandidater"][0]["qid"]  # kandidaten er en by
+    assert s["kandidater"][0]["type"] == "by"
+    ud = _flet_raekker(tmp_path, [s], {"sted:410": {"valg": "kandidat", "qid": q, "praecision": "omtrentlig"}})
+    assert ud["sted:410"]["type"] == "kirke" and ud["sted:410"]["sikkerhed"] == "omtrentlig" and ud["sted:410"]["niveau"] == 2
+    t = tre(411)
+    t["navn"] = "Opdigtet Skovridergaard"  # ingen art i navnet → ingen type, aldrig kandidatens »by«
+    ud = _flet_raekker(tmp_path / "t", [t], {"sted:411": {"valg": "kandidat", "qid": t["kandidater"][0]["qid"],
+                                                          "praecision": "omtrentlig"}})
+    assert ud["sted:411"]["type"] is None
+    u = tre(412)
+    ud = _flet_raekker(tmp_path / "u", [u], {"sted:412": {"valg": "kandidat", "qid": u["kandidater"][0]["qid"],
+                                                          "praecision": "praecis"}})
+    assert ud["sted:412"]["type"] == "by"  # præcist valg bruger fortsat kandidatens type
+
+
+def _genbrugspar(sted_typ="gods"):
+    """Sted 801 og dets gods 802 (genbrug), begge niveau 3 med samme kandidat (typen er sat på kandidaten)."""
+    s = tre(801)
+    g = tre(802, art="gods", sted_id=801)
+    g["godshandling"] = {"estate_ids": [802], "genbrug_place_id": 801, "parent_id": None}
+    for r in (s, g):
+        r["kandidater"][0]["type"] = sted_typ
+    return s, g, s["kandidater"][0]["qid"]
+
+
+def test_flet_afviser_arkvalg_paa_kun_det_ene_af_genbrugt_sted_og_gods(tmp_path):
+    s, g, q = _genbrugspar()
+    g["kandidater"][0] = dict(s["kandidater"][0])
+    with pytest.raises(SystemExit, match=r"sted 801 er genbrugt af godserne \[802\].*uenig med godslinjen om niveau"):
+        _flet_raekker(tmp_path, [s, g], {"gods:802": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    assert not (tmp_path / "ud" / "u.jsonl").exists()
+
+
+def test_flet_godtager_samme_valg_paa_genbrugt_sted_og_gods(tmp_path):
+    s, g, q = _genbrugspar()
+    g["kandidater"][0] = dict(s["kandidater"][0])
+    v = {"valg": "kandidat", "qid": q, "praecision": "praecis"}
+    ud = _flet_raekker(tmp_path, [s, g], {"gods:802": v, "sted:801": v})
+    assert ud["gods:802"]["qid"] == ud["sted:801"]["qid"] == q
+
+
+def test_flet_afviser_to_godshandlinger_med_samme_qid(tmp_path):
+    hjem = raekke("sted", 900, 1, "sikker")
+    a, b = tre(811, art="gods", sted_id=900), tre(812, art="gods", sted_id=900)
+    for r in (a, b):
+        r["godshandling"] = {"estate_ids": [r["id"]], "genbrug_place_id": None, "parent_id": None}
+    q = a["kandidater"][0]["qid"]
+    b["kandidater"][0] = dict(a["kandidater"][0])
+    v = {"valg": "kandidat", "qid": q, "praecision": "praecis"}
+    with pytest.raises(SystemExit, match=rf"QID {q} står på to godshandlinger"):
+        _flet_raekker(tmp_path, [hjem, a, b], {"gods:811": v, "gods:812": v})
+    assert not (tmp_path / "ud" / "u.jsonl").exists()
+
+
 def test_skriv_atomisk_overskriver_aldrig_og_efterlader_ingen_tmp(tmp_path):
     mål = tmp_path / "x.json"
     mål.write_text("gammel")

@@ -43,6 +43,19 @@ def _laes_byg():
 
 byg_ark = _laes_byg()
 
+
+def _laes_match():
+    if "kort_match" in sys.modules:
+        return sys.modules["kort_match"]
+    spec = importlib.util.spec_from_file_location("kort_match", HER / "match.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["kort_match"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+match = _laes_match()
+
 STOP_VED = {"sikre_steder": 1, "sikre_godser": 1, "omtrentlige": 2, "uden_for_kernen": 2}
 STIKPROEVE_VALG = {"ok", "forkert_identitet", "for_upraecist"}
 OMRAADE = ("land", "region")
@@ -121,6 +134,33 @@ def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple
             r["godshandling"] = {"estate_ids": [m], "genbrug_place_id": gh.get("genbrug_place_id"),
                                  "parent_id": gh.get("parent_id")}
 
+
+
+def _afvis_koblede_uenigheder(nye: list[dict]):
+    """Slutreview M2: afviser straks (mens arket stadig er åbent) de to uenigheder, som runbook.py ellers først afviser i
+    Task 7: (1) et genbrugt sted og dets gods uenige om niveau/QID/koordinat/sikkerhed/type (fx et arkvalg på kun det
+    ene); (2) to godshandlinger, der ender med samme QID. Runbookens kontrol bliver stående som anden linje."""
+    sted = {r["id"]: r for r in nye if r["art"] == "sted"}
+    grupper: dict[tuple, dict] = {}
+    for r in nye:
+        if r["art"] == "gods":
+            grupper.setdefault(tuple(sorted((r.get("godshandling") or {}).get("estate_ids") or [r["id"]])), r)
+    qid_hos: dict[str, tuple] = {}
+    for noegle, rep in grupper.items():
+        if rep["niveau"] in (1, 2):
+            if rep["qid"] in qid_hos:
+                _fejl(f"QID {rep['qid']} står på to godshandlinger ({list(qid_hos[rep['qid']])} og {list(noegle)}) — "
+                      "ret et af valgene, så de ikke peger på samme QID")
+            qid_hos[rep["qid"]] = noegle
+    for noegle, rep in grupper.items():
+        g = (rep.get("godshandling") or {}).get("genbrug_place_id")
+        linje = sted.get(g) if g is not None else None
+        if linje is None:
+            continue
+        for f in ("niveau", "qid", "lat", "lon", "sikkerhed", "type"):
+            if linje.get(f) != rep.get(f):
+                _fejl(f"sted {g} er genbrugt af godserne {list(noegle)}, men stedets egen linje er uenig med godslinjen "
+                      f"om {f} — vælg det samme på begge kort (stedet og godset), eller spring begge over")
 
 
 def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
@@ -257,9 +297,14 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             r["sikkerhed"] = "sikker" if niveau == 1 else "omtrentlig"
         if r["art"] == "gods":
             r["type"] = "region" if omraade else "gods"
+        elif niveau == 2 and not omraade:
+            # Omtrentlig placering: stedet beholder sin egen art ud fra navnet (som match.klassificer), ikke kandidatens
+            # (»Jordløse Kirke« mod byen »Jordløse« er stadig en kirke; slutreview M1). Uden en art i navnet: ingen type.
+            r["type"] = match.raekketype(r["navn"])
         else:
             r["type"] = c["type"]
     _split_grupper(nye, ændrede, grupper)
+    _afvis_koblede_uenigheder(nye)
     tekst = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in nye)
     sha = hashlib.sha256(tekst.encode("utf-8")).hexdigest()
     html_sha = html_angivet
