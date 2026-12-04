@@ -181,7 +181,43 @@ def test_r2_manifest_page_header():
     with pytest.raises(builder.ManifestError):
         builder.build_manifest(v1, R2_BYTES, r2_posts())
     # v1-kaldet af project_rendition er uændret (to positionelle argumenter, ingen nye).
-    assert builder.project_rendition("### PAGE 1 ###\nvon REVENTLOW\nAlfa  Bravo\n")[0] == "Alfa Bravo"
+    assert builder.project_rendition("### PAGE 1 ###\nvon REGNBUE\nAlfa  Bravo\n")[0] == "Alfa Bravo"
+    assert builder.project_rendition("### PAGE 1 ###\nRidder Alfa Bravos sønner\nCharlie  Delta\n")[0] \
+        == "Charlie Delta"
+
+
+@pytest.mark.parametrize("post,sider", [
+    (0, "369-371"),   # starter ikke på side 369
+    (0, "370"),       # slutter på side 371
+    (1, "370"),       # hører til side 371
+    (1, "371-372"),   # slutter ikke på side 372
+    (2, "372"),
+])
+def test_r2_spaendets_side_skal_stemme_med_renditionens_sidemarkoerer(post, sider):
+    """M6: spændet findes med find() fremad; siden i page_evidence krydstjekkes mod sidemarkørerne."""
+    broken = r2_posts()
+    broken[post]["sider"] = sider
+    with pytest.raises(builder.ManifestError) as error:
+        builder.build_manifest(r2_profile(), R2_BYTES, broken)
+    assert str(error.value) == "SOURCE_EVIDENCE_PAGE_MISMATCH"
+    # Slægtstekstens sider krydstjekkes på samme måde.
+    forkert = [{**R2_SLAEGT[0], "sider": "21"}]
+    with pytest.raises(builder.ManifestError) as error:
+        builder.build_manifest(r2_profile("slaegt_tekst", count=1), R2_BYTES, [], slaegt_tekster=forkert)
+    assert str(error.value) == "SOURCE_EVIDENCE_PAGE_MISMATCH"
+
+
+def test_v1_manifest_krydstjekker_ikke_sider():
+    """v1 (ingen segmentprofil) er uændret: dens sider er trykte sider, ikke PDF-sider."""
+    v1 = r2_profile()
+    del v1["segment_profile"]
+    tekst = b"### PAGE 5 ###\nAlfa  Bravo\n### PAGE 6 ###\nCharlie  Delta\n"
+    v1["raw_text_sha256"] = hashlib.sha256(tekst).hexdigest()
+    v1["expected_counts"]["source_evidence"] = 1
+    manifest = builder.build_manifest(v1, tekst, [
+        {"linje": "VI", "nr": 1, "nr_label": "1", "sider": "99", "postklasse": "nummereret",
+         "lokal_id": "VI.1", "raw_text": "Alfa Bravo"}])
+    assert manifest["operations"][0]["page_evidence"] == {"page_from": 99, "page_to": 99}
 
 
 def test_ukendt_segmentprofil_afvises():

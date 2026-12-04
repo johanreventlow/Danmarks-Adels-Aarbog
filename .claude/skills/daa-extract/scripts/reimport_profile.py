@@ -64,7 +64,10 @@ WRITER_CONFIG_TEXT_KEYS = (
 )
 RENDITION_METADATA_KEYS = {"edition", "pdf_sha256", "pdftotext_version"}
 #: Valgfri (7b L1a Task 10): de absolutte PDF-sider, renditionen består af (r2 er ikke sammenhængende).
-RENDITION_METADATA_OPTIONAL_KEYS = {"pages"}
+RENDITION_METADATA_OPTIONAL_KEYS = {"pages", "tekstaar_regel"}
+#: Valgfri `tekstaar_regel` (eligibility v2): {"doedsgraense": n} eller {"aktiv": false, "begrundelse", "afgjort"};
+#: udeladt = aktiv med grænsen 1906. Bor i rendition_metadata, fordi writer_config er et lukket nøglesæt i SQL;
+#: eksporten læser den derfra. Valideres af evidence_runner.tekstaar_regel_tilstand.
 PDFTOTEXT_ARGS_KEYS = {"layout", "first_page", "last_page", "page_marker"}
 PDFTOTEXT_ARGS_OPTIONAL_KEYS = {"pages"}
 EXPECTED_COUNTS_KEYS = {"person_creates", "source_evidence"}
@@ -188,6 +191,12 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if "pages" in metadata and not _page_list(metadata["pages"]):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if "tekstaar_regel" in metadata:
+        from evidence_runner import tekstaar_regel_tilstand  # samme validator som eksporten og værnet
+        try:
+            tekstaar_regel_tilstand(metadata["tekstaar_regel"])
+        except ValueError:
+            _fail("PROFILE_WRITER_CONFIG_INVALID")
     if config["rendition_kind"] == "pdf_text_layer":
         # pdf_sha256 og pdftotext_version kræves kun for et PDF-tekstlag.
         if set(metadata) - RENDITION_METADATA_OPTIONAL_KEYS != RENDITION_METADATA_KEYS \

@@ -22,35 +22,69 @@ EXCLUSION_REASONS_V2 <- c("principal_living", "relative_living", "spouse_undated
 # Recordarter, der må mangle person (en ny slægt har endnu ingen personer).
 RECORD_KINDER_UDEN_PERSON <- c("person_post", "slaegt_tekst")
 
-# Default for profilens dødsgrænse.
+# Default for profilens dødsgrænse (profildata: rendition_metadata.doedsgraense; udeladt = denne).
 DOEDSGRAENSE_DEFAULT <- 1906L
 
-# Årstalsregel: eksplicitte ASCII-klasser og lookarounds (ikke \b eller \d), så R (PCRE) og Python (re) afgør
-# det samme også ved nabotegn som æ/ø/å. Hvert fund vurderes numerisk for sig.
-TEKSTAAR_STRICT_RE <- r"-((?<![0-9])[0-9]{4}(?![0-9]))-"
-TEKSTAAR_TOLERANT_RE <- r"-((?<![0-9A-Za-z])[1lI][0-9OoSBlI]{3}(?![0-9A-Za-z]))-"
+# Importens rendition: en record uden person frikendes kun, hvis den er oprettet af den kørsel, der forankrede
+# den i denne rendition (import_record). En record, hvis person er slettet (GDPR), har også ingen person, men
+# er ikke importens egen og udelukkes.
+IMPORT_RENDITION_KEY_V2 <- "daa-2018-20-pdftotext-r2"
+
+# Årstalsregel (fail-closed, som 1939's): hvert vindue på fire tegn vurderes for sig, så et år indlejret i en
+# længere cifferrække eller klistret til et bogstav/ciffer/ikke-ASCII-tegn ikke kan skjule sig (overlappende
+# vinduer). Et vindue er et OCR-tolerant tal, hvis første tegn er 1, 2, l eller I og de næste tre er cifre eller
+# OCR-forvekslinger (l, I, O, o, S, B). Eksplicitte ASCII-klasser (ikke \d), så R (PCRE) og Python (re) afgør det
+# samme. Et tal tæller kun som årstal til og med TEKSTAAR_AAR_MAX.
+TEKSTAAR_VINDUE_RE <- r"-(^[12lI][0-9OoSBlI]{3}$)-"
 TEKSTAAR_AAR_MAX <- 2199L
 TEKSTAAR_OCR_FRA <- "lIOoSB"
 TEKSTAAR_OCR_TIL <- "110058"
 
+# Dødsgrænsen er et strengt heltal (R-typen integer; 1906 uden L er en double og afvises, som Python afviser en
+# float) mellem 1000 og 2100.
 .tekstaar_check_graense <- function(graense) {
-  if (!is.numeric(graense) || length(graense) != 1L || is.na(graense) || graense != trunc(graense) ||
-      graense < 1000 || graense > 2100) {
+  if (!is.integer(graense) || length(graense) != 1L || is.na(graense) || graense < 1000L || graense > 2100L) {
     stop("EXPORT_DOEDSGRAENSE_INVALID", call. = FALSE)
   }
-  as.integer(graense)
+  graense
+}
+
+# Profilens tekstaar_regel (rendition_metadata) som reglens tilstand; fejl EXPORT_TEKSTAAR_REGEL_INVALID for enhver
+# anden form. (Python: tekstaar_regel_tilstand.) `regel` er den parsede JSON (jsonlite, simplifyVector = FALSE);
+# NULL = objektet mangler: aktiv med grænsen 1906 (fail-closed). Præcis to former:
+#   list(doedsgraense = <heltal 1000-2100>)                          -> aktiv med den grænse
+#   list(aktiv = FALSE, begrundelse = <ikke-tom>, afgjort = <ikke-tom>) -> slået fra, bevidst
+# Tilstanden er list(aktiv = TRUE, doedsgraense = n) eller list(aktiv = FALSE).
+tekstaar_regel_tilstand <- function(regel = NULL) {
+  ugyldig <- function() stop("EXPORT_TEKSTAAR_REGEL_INVALID", call. = FALSE)
+  if (is.null(regel)) return(list(aktiv = TRUE, doedsgraense = DOEDSGRAENSE_DEFAULT))
+  if (!is.list(regel) || is.null(names(regel)) || anyDuplicated(names(regel))) ugyldig()
+  navne <- sort(names(regel), method = "radix")
+  tekst <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(trimws(x))
+  if (identical(navne, "doedsgraense")) {
+    graense <- tryCatch(.tekstaar_check_graense(regel[["doedsgraense"]]), error = function(e) NULL)
+    if (is.null(graense)) ugyldig()
+    return(list(aktiv = TRUE, doedsgraense = graense))
+  }
+  if (identical(navne, c("afgjort", "aktiv", "begrundelse")) && .eksplicit(regel[["aktiv"]], FALSE) &&
+      tekst(regel[["begrundelse"]]) && tekst(regel[["afgjort"]])) {
+    return(list(aktiv = FALSE))
+  }
+  ugyldig()
 }
 
 # Rummer teksten et årstal over dødsgrænsen? (Python: tekstaar_over_graense)
 tekstaar_over_graense <- function(text, graense = DOEDSGRAENSE_DEFAULT) {
   graense <- .tekstaar_check_graense(graense)
   if (!is.character(text) || length(text) != 1L || is.na(text)) stop("EXPORT_TEKST_INVALID", call. = FALSE)
+  if (!validUTF8(text)) return(TRUE)   # fail-closed: tekst, der ikke kan læses, kan ikke frikendes
   text <- enc2utf8(text)
-  fund <- regmatches(text, gregexpr(TEKSTAAR_STRICT_RE, text, perl = TRUE))[[1L]]
-  aar <- as.integer(fund)
-  if (any(aar > graense & aar <= TEKSTAAR_AAR_MAX)) return(TRUE)
-  fund <- regmatches(text, gregexpr(TEKSTAAR_TOLERANT_RE, text, perl = TRUE))[[1L]]
-  aar <- as.integer(chartr(TEKSTAAR_OCR_FRA, TEKSTAAR_OCR_TIL, fund))
+  n <- nchar(text, type = "chars")
+  if (n < 4L) return(FALSE)
+  vinduer <- substring(text, seq_len(n - 3L), seq_len(n - 3L) + 3L)
+  vinduer <- vinduer[grepl(TEKSTAAR_VINDUE_RE, vinduer, perl = TRUE)]
+  if (length(vinduer) == 0L) return(FALSE)
+  aar <- as.integer(chartr(TEKSTAAR_OCR_FRA, TEKSTAAR_OCR_TIL, vinduer))
   any(aar > graense & aar <= TEKSTAAR_AAR_MAX)
 }
 
@@ -58,11 +92,14 @@ tekstaar_over_graense <- function(text, graense = DOEDSGRAENSE_DEFAULT) {
 .eksplicit <- function(x, vaerdi) is.logical(x) && length(x) == 1L && !is.na(x) && identical(x, vaerdi)
 
 # Udelukkelsesårsagerne for én record under exclusion-2018-20-v2; character(0) = eligible. (Python:
-# eligibility_reasons_v2.) `facts`: list(person_status = "linked" | "none", record_kind, text, og for
-# linked de fire v1-regler).
-eligibility_reasons_v2 <- function(facts, graense = DOEDSGRAENSE_DEFAULT) {
+# eligibility_reasons_v2.) `facts`: list(person_status = "linked" | "none", record_kind, text, import_record, og
+# for linked de fire v1-regler).
+eligibility_reasons_v2 <- function(facts, graense = DOEDSGRAENSE_DEFAULT, aar_regel_aktiv = TRUE) {
   if (!is.list(facts)) stop("EXPORT_FACTS_INVALID", call. = FALSE)
   graense <- .tekstaar_check_graense(graense)
+  if (!(identical(aar_regel_aktiv, TRUE) || identical(aar_regel_aktiv, FALSE))) {
+    stop("EXPORT_TEKSTAAR_REGEL_INVALID", call. = FALSE)
+  }
   text <- facts[["text"]]
   har_tekst <- is.character(text) && length(text) == 1L && !is.na(text) && nzchar(text)
   status <- facts[["person_status"]]
@@ -74,13 +111,16 @@ eligibility_reasons_v2 <- function(facts, graense = DOEDSGRAENSE_DEFAULT) {
   if (identical(status, "linked")) {
     if (!.eksplicit(facts[["principal_living"]], FALSE)) hit <- c(hit, "principal_living")
   } else if (identical(status, "none")) {
-    if (!kind %in% RECORD_KINDER_UDEN_PERSON) hit <- c(hit, "principal_living")
+    # Kun importens egne records (import_record præcis TRUE) af en kendt art frikendes uden person.
+    if (!kind %in% RECORD_KINDER_UDEN_PERSON || !.eksplicit(facts[["import_record"]], TRUE)) {
+      hit <- c(hit, "principal_living")
+    }
   } else {
     hit <- c(hit, "principal_living")
   }
   for (regel in c("relative_living", "spouse_undated_marriage", "birth_year_text_filter")) {
     if (.eksplicit(facts[[regel]], TRUE)) hit <- c(hit, regel)
   }
-  if (har_tekst && tekstaar_over_graense(text, graense)) hit <- c(hit, "tekstaar_over_doedsgraense")
+  if (aar_regel_aktiv && har_tekst && tekstaar_over_graense(text, graense)) hit <- c(hit, "tekstaar_over_doedsgraense")
   EXCLUSION_REASONS_V2[EXCLUSION_REASONS_V2 %in% hit]
 }

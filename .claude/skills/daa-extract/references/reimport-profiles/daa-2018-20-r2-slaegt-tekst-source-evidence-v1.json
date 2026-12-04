@@ -14,7 +14,12 @@
       "edition": "2018-20",
       "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401],
       "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
-      "pdftotext_version": "26.07.0"
+      "pdftotext_version": "26.07.0",
+      "tekstaar_regel": {
+        "aktiv": false,
+        "begrundelse": "Slægterne uddøde i 1400-tallet; årstal i teksten er senere henvisninger, ikke tegn på levende personer (projektejerens afgørelse 2026-12-04).",
+        "afgjort": "projektejerens afgørelse 2026-12-04 (docs/decisions.md)"
+      }
     },
     "run_key_prefix": "reimport-source-evidence-r2-slaegt-tekst:",
     "schema_version": "source-evidence-manifest-v1"

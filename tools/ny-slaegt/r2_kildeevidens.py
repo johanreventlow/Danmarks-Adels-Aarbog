@@ -113,14 +113,24 @@ def main(argv: list[str] | None = None) -> int:
         if evidence_runner.tekstaar_over_graense(post['raw_text'], evidence_runner.DOEDSGRAENSE_DEFAULT):
             noegle = post['lokal_id'] or f"efter {post['efter_lokal_id']} #{post['unummereret_nr']}"
             udelukkede.append(noegle)
-            strenge = [int(f) for f in evidence_runner._TEKSTAAR_STRICT.findall(post['raw_text'])]
-            over = [a for a in strenge if evidence_runner.DOEDSGRAENSE_DEFAULT < a <= evidence_runner.TEKSTAAR_AAR_MAX]
+            # Rene ciffervinduer (uden OCR-rettelse) over grænsen; er der ingen, skyldes udelukkelsen kun OCR.
+            tekst_r = post['raw_text']
+            over = [int(tekst_r[i:i + 4]) for i in range(len(tekst_r) - 3)
+                    if tekst_r[i:i + 4].isascii() and tekst_r[i:i + 4].isdigit()
+                    and evidence_runner.DOEDSGRAENSE_DEFAULT < int(tekst_r[i:i + 4]) <= evidence_runner.TEKSTAAR_AAR_MAX]
             if over:
                 stoerste[noegle] = max(over)
             else:
                 kun_tolerant += 1
-    resultat['aar_over_graense'] = {'antal': len(udelukkede), 'poster': udelukkede,
-                                    'stoerste_streng_aar_pr_post': stoerste, 'kun_ocr_tolerant': kun_tolerant}
+    # Profilens regel (rendition_metadata.tekstaar_regel) afgør, om årstal faktisk udelukker; tallet over er
+    # hypotetisk (grænsen 1906) og vises kun som information, når reglen er slået fra.
+    regel = evidence_runner.tekstaar_regel_tilstand(
+        profil['writer_config']['rendition_metadata'].get('tekstaar_regel', evidence_runner.REGEL_MANGLER))
+    resultat['tekstaar_regel_aktiv'] = regel['aktiv']
+    resultat['aar_over_graense_hypotetisk_1906'] = {
+        'antal': len(udelukkede), 'poster': udelukkede,
+        'stoerste_streng_aar_pr_post': stoerste, 'kun_ocr_tolerant': kun_tolerant}
+    resultat['udelukket_af_aarstalsreglen'] = len(udelukkede) if regel['aktiv'] else 0
 
     slaegt_manifest = None
     if args.slaegt_profil and args.slaegt_tekster:

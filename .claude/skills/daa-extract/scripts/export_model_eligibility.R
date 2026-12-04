@@ -36,8 +36,9 @@ suppressPackageStartupMessages({ library(DBI); library(RPostgres); library(jsonl
 args <- commandArgs(trailingOnly = TRUE)
 flags <- args[grepl("^--", args)]
 allowed <- c("--source-id", "--output-dir", "--restore-identity", "--policy", "--writer-profile")
-# --doedsgraense er valgfri og kun gyldig for exclusion-2018-20-v2 (7b L1a Task 10).
-optional <- c("--doedsgraense")
+# Kun gyldig for exclusion-2018-20-v2 (7b L1a Task 10) og dér påkrævet: --forventet-uden-person (antallet af
+# importens egne records uden person, som ledgeren skal indeholde — en afvigelse stopper eksporten).
+optional <- c("--forventet-uden-person")
 if (any(!flags %in% c(allowed, optional)) || anyDuplicated(flags) || !all(allowed %in% flags)) {
   stop("EXPORT_CLI_INVALID", call. = FALSE)
 }
@@ -57,14 +58,22 @@ POLICIES <- names(POLICY_EDITION)
 POLICY_VERSION <- value("--policy")
 if (!nzchar(POLICY_VERSION)) stop("EXPORT_CLI_INVALID", call. = FALSE)
 if (!POLICY_VERSION %in% POLICIES) stop("EXPORT_POLICY_UNKNOWN", call. = FALSE)
-# Dødsgrænsen (v2): profildata, default 1906. En anden politik har ingen grænse; flaget afvises dér.
-DOEDSGRAENSE <- DOEDSGRAENSE_DEFAULT
-if ("--doedsgraense" %in% flags) {
-  if (POLICY_VERSION != "exclusion-2018-20-v2") stop("EXPORT_CLI_INVALID", call. = FALSE)
-  DOEDSGRAENSE <- suppressWarnings(as.integer(value("--doedsgraense")))
-  if (is.na(DOEDSGRAENSE)) stop("EXPORT_CLI_INVALID", call. = FALSE)
+# Strengt heltal fra kommandolinjen: kun cifre (ingen fortegn, decimaler, mellemrum eller 1906.0), ellers
+# EXPORT_CLI_INVALID — as.integer("1906.7") ville ellers trunkere stille.
+strict_int <- function(tekst) {
+  if (!grepl("^[0-9]{1,4}$", tekst)) stop("EXPORT_CLI_INVALID", call. = FALSE)
+  as.integer(tekst)
 }
-if (POLICY_VERSION == "exclusion-2018-20-v2") DOEDSGRAENSE <- .tekstaar_check_graense(DOEDSGRAENSE)
+# Årstalsreglen (v2) er profildata (rendition_metadata.tekstaar_regel) og læses fra writerprofilen nedenfor.
+# --forventet-uden-person hører kun til v2 og er dér påkrævet.
+FORVENTET_UDEN_PERSON <- NULL
+if ("--forventet-uden-person" %in% flags && POLICY_VERSION != "exclusion-2018-20-v2") {
+  stop("EXPORT_CLI_INVALID", call. = FALSE)
+}
+if (POLICY_VERSION == "exclusion-2018-20-v2") {
+  if (!"--forventet-uden-person" %in% flags) stop("EXPORT_CLI_INVALID", call. = FALSE)
+  FORVENTET_UDEN_PERSON <- strict_int(value("--forventet-uden-person"))
+}
 writer_profile <- value("--writer-profile")
 if (!nzchar(writer_profile)) stop("EXPORT_CLI_INVALID", call. = FALSE)
 
@@ -104,7 +113,9 @@ if (nrow(bypass) != 1L || !isTRUE(bypass$ok[[1L]])) {
 # Samme opslag og fejlkode som export_43b_runner_input.R.
 kinds <- DBI::dbGetQuery(con, "
   SELECT DISTINCT private.writer_config_helpost_kind(writer_config) AS kind,
-         writer_config->'rendition_metadata'->>'edition' AS edition
+         writer_config->'rendition_metadata'->>'edition' AS edition,
+         jsonb_typeof(writer_config->'rendition_metadata'->'tekstaar_regel') AS regel_type,
+         (writer_config->'rendition_metadata'->'tekstaar_regel')::text AS regel_json
     FROM private.reimport_writer_profile
    WHERE source_id = $1 AND profile_id = $2", params = list(source_id, writer_profile))
 if (nrow(kinds) != 1L) {
@@ -115,6 +126,25 @@ helpost_kind <- kinds$kind[[1L]]
 if (!identical(kinds$edition[[1L]], unname(POLICY_EDITION[[POLICY_VERSION]]))) {
   DBI::dbExecute(con, "ROLLBACK")
   stop("EXPORT_POLICY_EDITION_MISMATCH", call. = FALSE)
+}
+# v2: årstalsreglen er profildata (rendition_metadata.tekstaar_regel): {"doedsgraense": n} eller
+# {"aktiv": false, "begrundelse", "afgjort"}; mangler objektet, gælder 1906 og reglen er aktiv. Enhver anden form
+# (også JSON null) afvises med EXPORT_TEKSTAAR_REGEL_INVALID. Reglens tilstand skrives i ledgeren.
+TEKSTAAR_REGEL <- NULL
+if (POLICY_VERSION == "exclusion-2018-20-v2") {
+  rt <- kinds$regel_type[[1L]]
+  TEKSTAAR_REGEL <- tryCatch({
+    if (is.na(rt)) {
+      tekstaar_regel_tilstand(NULL)
+    } else if (identical(rt, "object")) {
+      tekstaar_regel_tilstand(jsonlite::fromJSON(kinds$regel_json[[1L]], simplifyVector = FALSE))
+    } else {
+      stop("EXPORT_TEKSTAAR_REGEL_INVALID", call. = FALSE)
+    }
+  }, error = function(e) {
+    DBI::dbExecute(con, "ROLLBACK")
+    stop("EXPORT_TEKSTAAR_REGEL_INVALID", call. = FALSE)
+  })
 }
 
 # Fælles for begge politikker: én række pr. source record (ALLE records i kilden, også dem uden
@@ -369,7 +399,8 @@ SELECT rec.record_key, rec.helpost_status,
 #      forankringer, samlet) rummer et årstal over dødsgrænsen (default 1906; streng + OCR-tolerant).
 # Records UDEN person (en ny slægt har endnu ingen) får ikke v1's standard-hit (COALESCE(principal.hit, TRUE)),
 # men afgøres eksplicit af eligibility_reasons_v2 (politikfilen): kendt recordart (person_post, slaegt_tekst),
-# ikke-tom tekst og intet årstal over grænsen; alt andet er en udelukkelse. SQL leverer kun fakta; selve
+# importens egen record (import_record; en slettet persons post er det ikke), ikke-tom tekst og intet årstal over
+# grænsen; alt andet er en udelukkelse. SQL leverer kun fakta; selve
 # afgørelsen tages i R (samme funktion som testthat og Python-paritetstesten prøver).
 SQL_2018_20_V2 <- paste0("WITH ", RECORD_CTE, ",
 record_person AS (
@@ -436,6 +467,21 @@ text_filter AS (
    WHERE sr.source_id = $1
    GROUP BY sr.record_key
 ),
+-- Importens egne records (I1): oprettet af den kørsel, der også har forankret dem i importens rendition ($3). En
+-- record, hvis person er slettet (red_slet_person sletter person_external_id, ikke source_record), er ikke
+-- importens egen: dens created_run_id er en tidligere kørsel, eller den har ingen accepteret forankring i r2.
+import_own AS (
+  SELECT DISTINCT sr.record_key
+    FROM private.source_record sr
+    JOIN private.source_record_anchor_current a ON a.source_record_id = sr.id
+                                               AND a.decision_status = 'accepted'
+    JOIN private.source_record_occurrence o ON o.id = a.occurrence_id
+                                           AND o.extraction_run_id = sr.created_run_id
+    JOIN private.source_rendition rd ON rd.id = o.rendition_id
+                                    AND rd.source_id = sr.source_id
+                                    AND rd.rendition_key = $3
+   WHERE sr.source_id = $1
+),
 -- Al tekst, der kan nå en model for recorden: helposten og rodobservationerne på accepterede forankringer.
 texts AS (
   SELECT x.record_key, string_agg(x.t, chr(10) ORDER BY x.t COLLATE \"C\") AS txt
@@ -456,6 +502,7 @@ texts AS (
 SELECT rec.record_key, rec.helpost_status, sr0.record_kind,
        CASE WHEN EXISTS (SELECT 1 FROM record_person rp0 WHERE rp0.record_key = rec.record_key)
             THEN 'linked' ELSE 'none' END AS person_status,
+       EXISTS (SELECT 1 FROM import_own io WHERE io.record_key = rec.record_key) AS import_record,
        principal.hit    AS principal_living,
        relatives.hit    AS relative_living,
        spouse_risk.hit  AS spouse_undated_marriage,
@@ -476,7 +523,8 @@ rows <- DBI::dbGetQuery(con, switch(POLICY_VERSION,
                                     "exclusion-1939-v1" = SQL_1939,
                                     "exclusion-2018-20-v2" = SQL_2018_20_V2,
                                     SQL_2018_20),
-                        params = list(source_id, helpost_kind))
+                        params = if (POLICY_VERSION == "exclusion-2018-20-v2")
+                          list(source_id, helpost_kind, IMPORT_RENDITION_KEY_V2) else list(source_id, helpost_kind))
 DBI::dbExecute(con, "ROLLBACK")
 if (nrow(rows) == 0L) stop("EXPORT_NO_ROWS", call. = FALSE)
 # ambiguous/outside: writeren ville afvise recorden (RECORD_HELPOST_AMBIGUOUS/_SUBOCCURRENCE_OUTSIDE), og
@@ -484,6 +532,12 @@ if (nrow(rows) == 0L) stop("EXPORT_NO_ROWS", call. = FALSE)
 if (!all(rows$helpost_status %in% c("ok", "none"))) stop("EXPORT_HELPOST_NOT_UNIQUE", call. = FALSE)
 # Én række pr. record er invarianten; en dublet ville lydløst overskrive en afgørelse nedenfor.
 if (anyDuplicated(rows$record_key)) stop("EXPORT_LEDGER_ROW_NOT_UNIQUE", call. = FALSE)
+# v2 (I1): antallet af importens egne records uden person er præcis det forventede (--forventet-uden-person).
+# Records uden person, der ikke er importens egne (fx en slettet persons post), udelukkes og tælles for sig.
+if (POLICY_VERSION == "exclusion-2018-20-v2") {
+  UDEN_PERSON_ANTAL <- sum(rows$person_status == "none" & rows$import_record %in% TRUE)
+  if (UDEN_PERSON_ANTAL != FORVENTET_UDEN_PERSON) stop("EXPORT_UDEN_PERSON_ANTAL", call. = FALSE)
+}
 
 # BEMÆRK `COALESCE(principal.hit, TRUE)` i 2018-20's forespørgsel: en record UDEN koblet person kan
 # ikke frikendes, så den regnes som levende. Fail-closed også her — det er den
@@ -495,9 +549,11 @@ reasons_of <- function(i) {
     # Afgørelsen tages af den rene politikfunktion (samme som testthat og Python-paritetstesten).
     reasons <- eligibility_reasons_v2(list(
       person_status = rows$person_status[i], record_kind = rows$record_kind[i], text = rows$text[i],
+      import_record = rows$import_record[i],
       principal_living = rows$principal_living[i], relative_living = rows$relative_living[i],
       spouse_undated_marriage = rows$spouse_undated_marriage[i],
-      birth_year_text_filter = rows$birth_year_text_filter[i]), DOEDSGRAENSE)
+      birth_year_text_filter = rows$birth_year_text_filter[i]),
+      if (TEKSTAAR_REGEL$aktiv) TEKSTAAR_REGEL$doedsgraense else DOEDSGRAENSE_DEFAULT, TEKSTAAR_REGEL$aktiv)
     # Uden et input at binde godkendelsen til kan recorden ikke være eligible.
     if (is.na(rows$input_sha[i]) && !"principal_living" %in% reasons) {
       reasons <- EXCLUSION_REASONS_V2[EXCLUSION_REASONS_V2 %in% c(reasons, "principal_living")]
@@ -551,7 +607,12 @@ if (POLICY_VERSION == "exclusion-2018-20-v2") {
   # til ledgeren, så en læser kan se hvilken implementering og grænse, der afgjorde rækkerne.
   ledger$rules_policy_sha256 <- jsonlite::unbox(digest::digest(
     file = file.path(script_dir, "export_model_eligibility_policy.R"), algo = "sha256"))
-  ledger$doedsgraense <- jsonlite::unbox(DOEDSGRAENSE)
+  ledger$tekstaar_regel <- if (TEKSTAAR_REGEL$aktiv) {
+    list(aktiv = jsonlite::unbox(TRUE), doedsgraense = jsonlite::unbox(TEKSTAAR_REGEL$doedsgraense))
+  } else {
+    list(aktiv = jsonlite::unbox(FALSE))
+  }
+  ledger$uden_person_antal <- jsonlite::unbox(UDEN_PERSON_ANTAL)
 }
 
 writeLines(jsonlite::toJSON(ledger, auto_unbox = FALSE, pretty = TRUE), out_path)
@@ -561,8 +622,10 @@ n_excl <- sum(vapply(records, function(r) r$status == "excluded", logical(1)))
 cat(sprintf("ELIGIBILITY_LEDGER_OK records=%d eligible=%d excluded=%d\n",
             length(records), length(records) - n_excl, n_excl))
 if (POLICY_VERSION == "exclusion-2018-20-v2") {
-  cat(sprintf("  v2 (dødsgrænse %d): uden_person=%d aar_over_graense=%d\n", DOEDSGRAENSE,
-              sum(rows$person_status == "none", na.rm = TRUE),
+  cat(sprintf("  v2 (årstalsregel %s): uden_person_import=%d uden_person_andre=%d aar_over_graense=%d\n",
+              if (TEKSTAAR_REGEL$aktiv) sprintf("aktiv, grænse %d", TEKSTAAR_REGEL$doedsgraense) else "slået fra",
+              UDEN_PERSON_ANTAL,
+              sum(rows$person_status == "none" & !(rows$import_record %in% TRUE), na.rm = TRUE),
               sum(vapply(records, function(r) "tekstaar_over_doedsgraense" %in% r$reasons, logical(1)))))
 } else if (POLICY_VERSION == "exclusion-2018-20-v1") {
   cat(sprintf("  pr. regel: principal=%d relative=%d spouse=%d text=%d\n",

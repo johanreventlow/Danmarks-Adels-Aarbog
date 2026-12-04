@@ -73,3 +73,38 @@ def test_ukendt_toppniveaunoegle_afvises_stadig(tmp_path):
     raw["noget_andet"] = 1
     with pytest.raises(rp.ProfileError):
         rp.load_profile(write(tmp_path, raw))
+
+
+def test_tekstaar_regel_i_profilen_er_valgfri_og_bundet_af_hashen(tmp_path):
+    """M3: årstalsreglen er profildata (rendition_metadata.tekstaar_regel); udeladt = aktiv med 1906."""
+    base = rp.load_profile(write(tmp_path, r2_dict()))["profile_sha256"]
+    for regel in ({"doedsgraense": 1920},
+                  {"aktiv": False, "begrundelse": "Opdigtet begrundelse.", "afgjort": "Opdigtet afgørelse"}):
+        med = r2_dict()
+        med["writer_config"]["rendition_metadata"]["tekstaar_regel"] = regel
+        loaded = rp.load_profile(write(tmp_path, med))
+        assert loaded["writer_config"]["rendition_metadata"]["tekstaar_regel"] == regel
+        assert loaded["profile_sha256"] != base
+
+
+@pytest.mark.parametrize("regel", [
+    None, {}, 1906, [1906], {"doedsgraense": 1906.0}, {"doedsgraense": "1906"}, {"doedsgraense": True},
+    {"doedsgraense": 999}, {"doedsgraense": 2101}, {"aktiv": False}, {"aktiv": False, "afgjort": "x"},
+    {"aktiv": False, "begrundelse": "", "afgjort": "x"}, {"aktiv": True, "doedsgraense": 1906},
+    {"doedsgraense": 1906, "aktiv": False, "begrundelse": "b", "afgjort": "x"},
+    {"doedsgraense": 1906, "andet": 1}])
+def test_ugyldig_tekstaar_regel_afvises(tmp_path, regel):
+    raw = r2_dict()
+    raw["writer_config"]["rendition_metadata"]["tekstaar_regel"] = regel
+    with pytest.raises(rp.ProfileError):
+        rp.load_profile(write(tmp_path, raw))
+
+
+def test_de_to_r2_profiler_slaar_aarstalsreglen_fra_med_begrundelse():
+    """Projektejerens afgørelse 2026-12-04: slægterne uddøde i 1400-tallet; reglen holder ikke r2-posterne tilbage."""
+    from pathlib import Path
+    mappe = Path(__file__).resolve().parent.parent / "references" / "reimport-profiles"
+    for navn in ("daa-2018-20-r2-source-evidence-v1.json", "daa-2018-20-r2-slaegt-tekst-source-evidence-v1.json"):
+        regel = rp.load_profile(mappe / navn)["writer_config"]["rendition_metadata"]["tekstaar_regel"]
+        assert regel["aktiv"] is False
+        assert "1400-tallet" in regel["begrundelse"] and "2026-12-04" in regel["afgjort"]

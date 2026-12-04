@@ -18,8 +18,30 @@ test_that("fixture-sagerne giver præcis de forventede årsager (som i Python)",
     graense <- if (is.null(sag$graense)) cases$default_graense else sag$graense
     forventet <- as.character(unlist(sag$forventet))
     forventet <- if (length(forventet) == 0L) character(0) else forventet
-    faktisk <- eligibility_reasons_v2(as_facts(sag$facts), graense)
+    aktiv <- if (is.null(sag$aar_regel_aktiv)) TRUE else sag$aar_regel_aktiv
+    faktisk <- eligibility_reasons_v2(as_facts(sag$facts), graense, aktiv)
     expect_identical(faktisk, forventet, info = sag$navn)
+  }
+})
+
+test_that("tekstaar_regel: samme formafgørelse som Python (delt fixture regel_cases)", {
+  for (sag in cases$regel_cases) {
+    # JSON null og fraværende nøgle er begge NULL i R; null-formen afvises i eksporten (jsonb_typeof) og testes dér.
+    if (identical(sag$navn, "regel_er_null")) next
+    regel <- if (isTRUE(sag$regel_mangler)) NULL else sag$regel
+    if (isTRUE(sag$fejl)) {
+      expect_error(tekstaar_regel_tilstand(regel), "EXPORT_TEKSTAAR_REGEL_INVALID", info = sag$navn)
+    } else {
+      forventet <- if (isTRUE(sag$forventet$aktiv)) {
+        list(aktiv = TRUE, doedsgraense = sag$forventet$doedsgraense)
+      } else {
+        list(aktiv = FALSE)
+      }
+      expect_identical(tekstaar_regel_tilstand(regel), forventet, info = sag$navn)
+    }
+  }
+  for (ugyldig in list(NULL, "ja", 1L, NA)) {
+    expect_error(eligibility_reasons_v2(list(), 1906L, if (is.null(ugyldig)) 1 else ugyldig), "EXPORT_TEKSTAAR_REGEL_INVALID")
   }
 })
 
@@ -32,27 +54,48 @@ test_that("politik_v2_udelukker_aar_over_graense", {
   expect_true(tekstaar_over_graense("d.1920", 1906L))
   expect_true(tekstaar_over_graense("d. l9l5", 1906L))   # OCR-tolerant
   expect_false(tekstaar_over_graense("d. IS1O", 2000L))
-  expect_false(tekstaar_over_graense("19070 og 2500", 1906L))
+  # Fail-closed delstrengssøgning (som 1939): et år indlejret i en cifferrække eller klistret til tegn tæller.
+  expect_true(tekstaar_over_graense("19070 og 2500", 1906L))
+  expect_true(tekstaar_over_graense("note31920", 1906L))
   expect_true(tekstaar_over_graense("æ1920ø", 1906L))     # nabotegn uden for ASCII er en grænse, ikke et skjold
+  expect_false(tekstaar_over_graense("12500 og 2200", 1906L))
+  expect_true(tekstaar_over_graense("d. 2O1O", 1906L))    # OCR-tolerant også for 20xx
+  expect_false(tekstaar_over_graense("d. 2O1O", 2100L))
   expect_error(tekstaar_over_graense(NA_character_, 1906L), "EXPORT_TEKST_INVALID")
-  for (ugyldig in list(0, 999, 2101, TRUE, "1906", 1906.5, NA)) {
+  # Heltal valideres strengt (som Python): hverken en kommatalstype (1906 er en double), en streng eller en bool.
+  for (ugyldig in list(0L, 999L, 2101L, TRUE, "1906", 1906.5, 1906, NA, NA_integer_, c(1906L, 1907L))) {
     expect_error(tekstaar_over_graense("d. 1907", ugyldig), "EXPORT_DOEDSGRAENSE_INVALID")
   }
+})
+
+test_that("I1: uden person frikendes kun importens egne records", {
+  ren <- "Alfa Bravo, f. 1801, d. 1860."
+  for (art in c("person_post", "slaegt_tekst")) {
+    expect_identical(eligibility_reasons_v2(list(person_status = "none", record_kind = art, text = ren,
+                                                 import_record = TRUE)), character(0))
+    for (ikke_bevis in list(FALSE, NA, NULL, "true", 1L, "ja")) {
+      expect_identical(eligibility_reasons_v2(list(person_status = "none", record_kind = art, text = ren,
+                                                   import_record = ikke_bevis)), "principal_living")
+    }
+    expect_identical(eligibility_reasons_v2(list(person_status = "none", record_kind = art, text = ren)),
+                     "principal_living")
+  }
+  expect_identical(IMPORT_RENDITION_KEY_V2, "daa-2018-20-pdftotext-r2")
 })
 
 test_that("politik_v2_uden_person_fail_closed", {
   ren <- "Alfa Bravo, f. 1801, d. 1860."
   for (art in c("person_post", "slaegt_tekst")) {
-    expect_identical(eligibility_reasons_v2(list(person_status = "none", record_kind = art, text = ren)),
-                     character(0))
+    expect_identical(eligibility_reasons_v2(list(person_status = "none", record_kind = art, text = ren,
+                                                 import_record = TRUE)), character(0))
   }
   for (facts in list(
-    list(person_status = "none", record_kind = "noget_andet", text = ren),
-    list(person_status = "none", record_kind = NULL, text = ren),
-    list(person_status = "none", record_kind = "person_post", text = NA_character_),
-    list(person_status = "none", record_kind = "person_post", text = ""),
-    list(person_status = NA_character_, record_kind = "person_post", text = ren),
-    list(person_status = "maaske", record_kind = "person_post", text = ren),
+    list(person_status = "none", record_kind = "noget_andet", text = ren, import_record = TRUE),
+    list(person_status = "none", record_kind = NULL, text = ren, import_record = TRUE),
+    list(person_status = "none", record_kind = "person_post", text = NA_character_, import_record = TRUE),
+    list(person_status = "none", record_kind = "person_post", text = "", import_record = TRUE),
+    list(person_status = NA_character_, record_kind = "person_post", text = ren, import_record = TRUE),
+    list(person_status = "maaske", record_kind = "person_post", text = ren, import_record = TRUE),
     list(record_kind = "person_post", text = ren),
     list()
   )) {
@@ -76,6 +119,8 @@ test_that("eksporten kender v2 og binder politikfilens hash", {
   expect_match(hoved, 'source(file.path(script_dir, "export_model_eligibility_policy.R"))', fixed = TRUE)
   expect_match(hoved, "rules_policy_sha256", fixed = TRUE)
   expect_match(hoved, "SQL_2018_20_V2", fixed = TRUE)
+  expect_match(hoved, "o.extraction_run_id = sr.created_run_id", fixed = TRUE)   # I1: importens egne records
+  expect_match(hoved, "--forventet-uden-person", fixed = TRUE)
   # v1's og 1939's forespørgsler er uændrede: v1's COALESCE(principal.hit, TRUE) findes stadig i v1-SQL'en.
   expect_match(hoved, "COALESCE(principal.hit, TRUE)", fixed = TRUE)
 })

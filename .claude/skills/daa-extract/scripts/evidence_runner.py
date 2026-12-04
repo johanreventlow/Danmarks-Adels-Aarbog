@@ -796,48 +796,80 @@ assert set(EXCLUSION_REASONS_V2_ORDER) == EXCLUSION_REASONS["exclusion-2018-20-v
 DOEDSGRAENSE_DEFAULT = 1906
 #: Recordarter, der må mangle person: kun disse kan frikendes uden en person at slå op på.
 RECORD_KINDER_UDEN_PERSON = frozenset({"person_post", "slaegt_tekst"})
+#: Importens rendition: en record uden person frikendes kun, hvis den er oprettet af den kørsel, der forankrede
+#: den i denne rendition (`import_record`). En record, hvis person er slettet (GDPR), har også ingen person,
+#: men er ikke importens egen og er udelukket.
+IMPORT_RENDITION_KEY_V2 = "daa-2018-20-pdftotext-r2"
 
-#: Årstalsregel (fail-closed). Eksplicitte ASCII-klasser og lookarounds i stedet for \b og \d, så
-#: Python (re) og R (PCRE) afgør præcis det samme også ved nabotegn som æ/ø/å.
-#:  - streng: et selvstændigt firecifret tal (ikke del af en længere cifferrække);
-#:  - OCR-tolerant: et firetegnsord [1lI][0-9OoSBlI]{3}, der efter rettelse er et tal.
-#: Begge vurderes numerisk pr. fund, og et tal tæller kun som årstal til og med TEKSTAAR_AAR_MAX.
-TEKSTAAR_STRICT_PATTERN = r"(?<![0-9])[0-9]{4}(?![0-9])"
-TEKSTAAR_TOLERANT_PATTERN = r"(?<![0-9A-Za-z])[1lI][0-9OoSBlI]{3}(?![0-9A-Za-z])"
+#: Grænserne for en dødsgrænse (profildata). Strenge heltal i begge sprog.
+DOEDSGRAENSE_MIN, DOEDSGRAENSE_MAX = 1000, 2100
+
+#: Årstalsregel (fail-closed, som 1939's): hvert vindue på fire tegn vurderes for sig, så et år, der er
+#: indlejret i en længere cifferrække eller klistret til et bogstav/ciffer/ikke-ASCII-tegn, ikke kan skjule sig
+#: (overlappende vinduer). Et vindue er et OCR-tolerant tal, hvis første tegn er 1, 2, l eller I og de næste tre
+#: er cifre eller OCR-forvekslinger (l, I, O, o, S, B); det tæller kun som årstal til og med TEKSTAAR_AAR_MAX.
+#: Eksplicitte ASCII-klasser, så Python (re) og R (PCRE) afgør præcis det samme.
+TEKSTAAR_VINDUE_PATTERN = r"^[12lI][0-9OoSBlI]{3}$"
 TEKSTAAR_AAR_MAX = 2199
 TEKSTAAR_OCR_TABEL = {"l": "1", "I": "1", "O": "0", "o": "0", "S": "5", "B": "8"}
-_TEKSTAAR_STRICT = re.compile(TEKSTAAR_STRICT_PATTERN)
-_TEKSTAAR_TOLERANT = re.compile(TEKSTAAR_TOLERANT_PATTERN)
+_TEKSTAAR_VINDUE = re.compile(TEKSTAAR_VINDUE_PATTERN)
 _TEKSTAAR_OCR = str.maketrans(TEKSTAAR_OCR_TABEL)
 
 
 def _check_graense(graense: Any) -> int:
-    if isinstance(graense, bool) or not isinstance(graense, int) or not 1000 <= graense <= 2100:
+    if isinstance(graense, bool) or not isinstance(graense, int) \
+            or not DOEDSGRAENSE_MIN <= graense <= DOEDSGRAENSE_MAX:
         raise ValueError("doedsgraense skal være et heltal mellem 1000 og 2100")
     return graense
 
 
+#: Sentinel: profilen har intet `tekstaar_regel`-objekt (JSON null er IKKE det samme og afvises).
+REGEL_MANGLER = object()
+
+
+def tekstaar_regel_tilstand(regel: Any = REGEL_MANGLER) -> dict[str, Any]:
+    """Profilens `tekstaar_regel` (rendition_metadata) som reglens tilstand; ValueError for enhver anden form.
+
+    Mangler objektet (REGEL_MANGLER), gælder grænsen 1906 og reglen er aktiv (fail-closed). Præcis to former:
+      * {"doedsgraense": <heltal 1000-2100>}  -> aktiv med den grænse;
+      * {"aktiv": false, "begrundelse": <ikke-tom tekst>, "afgjort": <ikke-tom tekst>}  -> slået fra, bevidst.
+    Ukendte nøgler, en grænse der ikke er et heltal, eller grænse sammen med aktiv:false afvises. Spejlet i
+    export_model_eligibility_policy.R (tekstaar_regel_tilstand); fixturen `regel_cases` deles af begge sprog.
+    Tilstanden er {"aktiv": True, "doedsgraense": n} eller {"aktiv": False}.
+    """
+    if regel is REGEL_MANGLER:
+        return {"aktiv": True, "doedsgraense": DOEDSGRAENSE_DEFAULT}
+    if not isinstance(regel, dict):
+        raise ValueError("tekstaar_regel skal være et objekt")
+    if set(regel) == {"doedsgraense"}:
+        return {"aktiv": True, "doedsgraense": _check_graense(regel["doedsgraense"])}
+    if set(regel) == {"aktiv", "begrundelse", "afgjort"} and regel["aktiv"] is False \
+            and all(isinstance(regel[k], str) and regel[k].strip() for k in ("begrundelse", "afgjort")):
+        return {"aktiv": False}
+    raise ValueError("tekstaar_regel har en ugyldig form")
+
+
 def tekstaar_over_graense(text: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> bool:
-    """Rummer teksten et årstal over dødsgrænsen?  Vurderer hvert fund for sig (ingen overlap-fælde)."""
+    """Rummer teksten et årstal over dødsgrænsen?  Fail-closed delstrengssøgning (alle overlappende vinduer)."""
     graense = _check_graense(graense)
     if not isinstance(text, str):
         raise ValueError("tekst skal være en streng")
-    for fund in _TEKSTAAR_STRICT.findall(text):
-        if graense < int(fund) <= TEKSTAAR_AAR_MAX:
-            return True
-    for fund in _TEKSTAAR_TOLERANT.findall(text):
-        if graense < int(fund.translate(_TEKSTAAR_OCR)) <= TEKSTAAR_AAR_MAX:
+    for start in range(len(text) - 3):
+        vindue = text[start:start + 4]
+        if _TEKSTAAR_VINDUE.match(vindue) and graense < int(vindue.translate(_TEKSTAAR_OCR)) <= TEKSTAAR_AAR_MAX:
             return True
     return False
 
 
-def eligibility_reasons_v2(facts: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> list[str]:
+def eligibility_reasons_v2(facts: Any, graense: Any = DOEDSGRAENSE_DEFAULT, aar_regel_aktiv: Any = True) -> list[str]:
     """Udelukkelsesårsagerne for én record under `exclusion-2018-20-v2`; tom liste = eligible.
 
-    `facts`: person_status ("linked" | "none"), record_kind, text og — for linked — de fire v1-regler.
-    Alt, der ikke er et eksplicit positivt svar, er en udelukkelse (fail-closed):
+    `facts`: person_status ("linked" | "none"), record_kind, text, import_record og — for linked — de fire
+    v1-regler.  Alt, der ikke er et eksplicit positivt svar, er en udelukkelse (fail-closed):
       * ingen eller tom tekst, eller en ukendt person_status → principal_living;
-      * "none" (ingen person) frikendes kun for recordarter i RECORD_KINDER_UDEN_PERSON;
+      * "none" (ingen person) frikendes kun for recordarter i RECORD_KINDER_UDEN_PERSON OG kun, når
+        `import_record` er præcis True (recorden er importens egen; en record, hvis person er slettet, er det
+        ikke);
       * "linked" frikender kun, når `principal_living` er eksplicit False (NULL er et hit), mens de
         øvrige v1-regler som i v1 kun udelukker ved eksplicit True;
       * et årstal over grænsen udelukker altid (tekstaar_over_doedsgraense).
@@ -845,6 +877,8 @@ def eligibility_reasons_v2(facts: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> l
     if not isinstance(facts, dict):
         raise ValueError("facts skal være et objekt")
     graense = _check_graense(graense)
+    if aar_regel_aktiv is not True and aar_regel_aktiv is not False:
+        raise ValueError("aar_regel_aktiv skal være en bool")
     text = facts.get("text")
     har_tekst = isinstance(text, str) and text != ""
     status = facts.get("person_status")
@@ -855,14 +889,16 @@ def eligibility_reasons_v2(facts: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> l
         if facts.get("principal_living") is not False:
             hit.add("principal_living")
     elif status == "none":
-        if facts.get("record_kind") not in RECORD_KINDER_UDEN_PERSON:
+        kind = facts.get("record_kind")
+        if not isinstance(kind, str) or kind not in RECORD_KINDER_UDEN_PERSON \
+                or facts.get("import_record") is not True:
             hit.add("principal_living")
     else:
         hit.add("principal_living")
     for regel in ("relative_living", "spouse_undated_marriage", "birth_year_text_filter"):
         if facts.get(regel) is True:
             hit.add(regel)
-    if har_tekst and tekstaar_over_graense(text, graense):
+    if aar_regel_aktiv and har_tekst and tekstaar_over_graense(text, graense):
         hit.add("tekstaar_over_doedsgraense")
     return [r for r in EXCLUSION_REASONS_V2_ORDER if r in hit]
 
@@ -876,6 +912,18 @@ class EligibilityError(RunnerError):
     Arver fra `RunnerError`, så den fanges af de samme fail-closed veje, men har
     egen type, fordi den er et PERSONDATA-værn og ikke en almindelig kørselsfejl.
     """
+
+
+def _ledger_regel(ledger: Mapping[str, Any]) -> dict[str, Any]:
+    regel = ledger.get("tekstaar_regel")
+    if isinstance(regel, Mapping) and set(regel) == {"aktiv"} and regel["aktiv"] is False:
+        return {"aktiv": False}
+    if isinstance(regel, Mapping) and set(regel) == {"aktiv", "doedsgraense"} and regel["aktiv"] is True:
+        try:
+            return {"aktiv": True, "doedsgraense": _check_graense(regel["doedsgraense"])}
+        except ValueError:
+            pass
+    raise EligibilityError("LEDGER_INCOMPLETE")
 
 
 def load_ledger(ledger: Mapping[str, Any]) -> dict:
@@ -898,9 +946,16 @@ def load_ledger(ledger: Mapping[str, Any]) -> dict:
         raise EligibilityError("LEDGER_POLICY_UNKNOWN")
     allowed_reasons = EXCLUSION_REASONS[policy]
     if policy == "exclusion-2018-20-v2":
-        # v2's årstalsregel afhænger af en grænse; en v2-ledger uden en gyldig grænse kan ikke stoles på.
-        graense = ledger.get("doedsgraense")
-        if isinstance(graense, bool) or not isinstance(graense, int) or not 1000 <= graense <= 2100:
+        # v2's årstalsregel er profildata; ledgeren gemmer reglens tilstand: {"aktiv": true, "doedsgraense": n}
+        # eller {"aktiv": false}. Alt andet (mangler, ukendte nøgler, ugyldig grænse) kan ikke stoles på.
+        _ledger_regel(ledger)
+        # Reglerne bor i to filer (eksportscriptet og politikfilen): ledgeren binder politikfilens hash, og
+        # optællingen af records uden person (importens egne), som eksporten har kontrolleret mod det forventede.
+        pol = ledger.get("rules_policy_sha256")
+        if not isinstance(pol, str) or not re.fullmatch(r"[0-9a-f]{64}", pol):
+            raise EligibilityError("LEDGER_INCOMPLETE")
+        antal = ledger.get("uden_person_antal")
+        if isinstance(antal, bool) or not isinstance(antal, int) or antal < 0:
             raise EligibilityError("LEDGER_INCOMPLETE")
 
     records = ledger["records"]
@@ -930,14 +985,23 @@ def load_ledger(ledger: Mapping[str, Any]) -> dict:
     return dict(ledger)
 
 
-def check_ledger_edition(ledger: Mapping[str, Any], edition: Any) -> None:
+def check_ledger_edition(ledger: Mapping[str, Any], edition: Any, tekstaar_regel: Any = REGEL_MANGLER) -> None:
     """Afvis en ledger, hvis politik ikke hører til kørslens udgave (profilens `edition`).
 
-    Fail-closed: en ukendt eller manglende udgave matcher ingen politik.
+    Fail-closed: en ukendt eller manglende udgave matcher ingen politik.  For en v2-ledger skal ledgerens
+    gemte regeltilstand være lig profilens `tekstaar_regel` (REGEL_MANGLER = aktiv, 1906); en
+    ugyldig profilregel afvises også.  En anden politik har ingen årstalsregel, og argumentet ignoreres.
     """
     validated = load_ledger(ledger)
     if POLICY_EDITION[validated["policy_version"]] != edition:
         raise EligibilityError("LEDGER_POLICY_EDITION_MISMATCH")
+    if validated["policy_version"] == "exclusion-2018-20-v2":
+        try:
+            profil = tekstaar_regel_tilstand(tekstaar_regel)
+        except ValueError:
+            raise EligibilityError("LEDGER_TEKSTAAR_REGEL_MISMATCH") from None
+        if _ledger_regel(validated) != profil:
+            raise EligibilityError("LEDGER_TEKSTAAR_REGEL_MISMATCH")
 
 
 def check_eligibility(ledger: Mapping[str, Any], record_key: str,
@@ -964,7 +1028,8 @@ def check_eligibility(ledger: Mapping[str, Any], record_key: str,
     if validated["policy_version"] == "exclusion-2018-20-v2":
         if not isinstance(text, str) or text == "":
             raise EligibilityError(f"RECORD_TEXT_UNAVAILABLE record={record_key}")
-        if tekstaar_over_graense(text, validated["doedsgraense"]):
+        regel = _ledger_regel(validated)
+        if regel["aktiv"] and tekstaar_over_graense(text, regel["doedsgraense"]):
             raise EligibilityError(
                 f"RECORD_EXCLUDED record={record_key} reasons=tekstaar_over_doedsgraense")
     return "eligible"

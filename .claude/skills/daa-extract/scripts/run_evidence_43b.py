@@ -282,7 +282,8 @@ def main() -> int:
     # Ledgerens politik skal høre til profilens udgave (trin 6c-1): ellers kunne en 2018-20-ledger
     # godkende 1939-poster efter 2018-20's regler.
     try:
-        evidence_runner.check_ledger_edition(ledger, profil["edition"])
+        evidence_runner.check_ledger_edition(
+            ledger, profil["edition"], profil.get("tekstaar_regel", evidence_runner.REGEL_MANGLER))
     except EligibilityError as exc:
         print(f"{exc} — ledgerens politik hører ikke til profilens udgave.")
         return 1
@@ -407,7 +408,8 @@ def main() -> int:
             # Eligibility FØR call-dir: en record, der ikke må sendes, får ingen call-dir med sin tekst,
             # ingen gate-kørsel og ingen tekst i bedømmelsesarket (run_record_guarded's løfte). Udfaldet
             # er det samme synlige `not_eligible`, som run_record_guarded giver; den tjekker igen nedenfor.
-            evidence_runner.check_eligibility(ledger, key, canonical_record_input(rec))
+            evidence_runner.check_eligibility(ledger, key, canonical_record_input(rec),
+                                              text=rec.get("post_verbatim_text"))
         except evidence_runner.EligibilityError:
             resultater.append({
                 "record_key": key, "status": "failed", "error_kind": "not_eligible",

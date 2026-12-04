@@ -15,6 +15,7 @@ Ingen fuzzy-match.
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import re
@@ -123,6 +124,26 @@ def project_rendition(text: str, noise_rule: str = "anywhere", noise_re: Any = N
         chars.extend(line_chars)
         offsets.extend(line_offsets)
     return "".join(chars), offsets
+
+
+def _page_markers(text: str) -> tuple[list[int], list[int]]:
+    """Tegnoffset og sidetal for hver `### PAGE n ###`-linje i renditionen (i tekstrækkefølge)."""
+    offsets: list[int] = []
+    pages: list[int] = []
+    cursor = 0
+    for line in text.split("\n"):
+        match = segment.PAGE_RE.match(line)
+        if match:
+            offsets.append(cursor)
+            pages.append(int(match.group(1)))
+        cursor += len(line) + 1
+    return offsets, pages
+
+
+def _page_at(markers: tuple[list[int], list[int]], position: int) -> int | None:
+    """Siden for et tegnoffset: den sidste sidemarkør før det (None hvis der ingen er)."""
+    index = bisect.bisect_right(markers[0], position) - 1
+    return markers[1][index] if index >= 0 else None
 
 
 def pages_from_sider(sider: Any) -> tuple[int, int]:
@@ -236,6 +257,7 @@ def build_manifest(profile: dict[str, Any], rendition_bytes: bytes,
     operations: list[dict[str, Any]] = []
     seen: set[str] = set()
     cursor = 0
+    page_markers = _page_markers(text) if profile.get("segment_profile") is not None else None
     for unit in units:
         record_key = unit["record_key"]
         if record_key in seen:
@@ -257,6 +279,11 @@ def build_manifest(profile: dict[str, Any], rendition_bytes: bytes,
             _fail("SOURCE_EVIDENCE_SPAN_ROUNDTRIP_MISMATCH")
         cursor = end
         page_from, page_to = pages_from_sider(unit["sider"])
+        # r2 (segmentprofil givet): find() fremad kan ramme en tidligere forekomst af samme tekst, så spændets
+        # faktiske sider (sidemarkørerne) krydstjekkes mod page_evidence. v1 er uændret (ingen krydstjek).
+        if page_markers is not None \
+                and (_page_at(page_markers, char_from), _page_at(page_markers, char_to - 1)) != (page_from, page_to):
+            _fail("SOURCE_EVIDENCE_PAGE_MISMATCH")
         operations.append({
             "element_id": f"source-evidence:{record_key}",
             "dependency_class": "source_evidence",
