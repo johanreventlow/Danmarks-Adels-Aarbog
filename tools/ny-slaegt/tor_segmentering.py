@@ -6,8 +6,8 @@ Brug (lokalt, ikke i pytest eller CI: teksten er gitignoreret):
     python3 tools/ny-slaegt/tor_segmentering.py --tekst <råtekst> --profil <segmentprofil> \\
         --forventet '<json>' [--sha256 <tekstens forventede sha256>]
 
-`--forventet` er et JSON-objekt (eller en sti til en JSON-fil) med totalerne `poster` og
-`unummererede` samt antal nummererede poster pr. linje. Ud over facit kræves 0 i
+`--forventet` er et JSON-objekt (eller en sti til en JSON-fil) med totalerne `poster`,
+`unummererede`, `uplacerede_linjer` og `kontekstlinjer` samt antal nummererede poster pr. linje. Ud over facit kræves 0 i
 strukturtællingerne (ulæste overskrifter, poster uden linje/slægtled, slægtledsfald, dubletter,
 huller), se segment.afvigelser_fra_facit.
 
@@ -34,6 +34,9 @@ def _facit(value: str) -> dict:
     facit = json.loads(tekst)
     if not isinstance(facit, dict) or not all(isinstance(v, int) for v in facit.values()):
         raise SystemExit('--forventet skal være et JSON-objekt med heltal')
+    mangler = [f for f in ('uplacerede_linjer', 'kontekstlinjer') if f not in facit]
+    if mangler:
+        raise SystemExit(f'--forventet skal låse {", ".join(mangler)} (uplaceret tekst må aldrig være stille)')
     return facit
 
 

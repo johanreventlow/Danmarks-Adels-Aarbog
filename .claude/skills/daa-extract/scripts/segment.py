@@ -21,6 +21,7 @@ rapporten (stderr) flagger manglende linje-kontekst og huller/dubletter i nr.
 import contextlib
 import io
 import sys, re, json, hashlib
+from collections.abc import Mapping
 from pathlib import Path
 import clause_ledger
 from ordinals import ordinal_to_int
@@ -956,6 +957,14 @@ def _segment_1939(lines, profile):
 #     af normaliseret linje-sha i profilens separate datafil som enten en bestemt overskriftstype
 #     eller tekst. Manglende/ugyldig klassifikation bliver ulæst, lukker posten, annullerer kuld
 #     og ægteskab og tælles i rapporten; afvigelser_fra_facit kræver 0.
+#   * Efter første post gælder: ingen overskrift uden eksplicit klassifikation. Et heuristisk
+#     regex-match på en ikke-kandidat bliver ulæst. Også efterskriften går gennem kandidatlågen;
+#     billedtekster klassificeres som `billedtekst`, og en overskriftsfortsættelse (anden linje
+#     af en ombrudt overskrift) som `overskriftsfortsaettelse` (kræver at ingen post er åben).
+#   * KENDT REST: kandidatlågen ser ikke en lang (> struktur_kort_max_ord ord) ukendt overskrift
+#     uden tegn og uden kendt ordforråd ved indrykning <= brødtekstindrykningen, og heller ikke en
+#     kort overskrift, der ender på punktum o.l. Sådanne linjer klæber som almindelig tekst. Dem
+#     fanger kun facit (antal poster/linjer) og de låste tal for uplacerede/kontekstlinjer.
 # ---------------------------------------------------------------------------------------------
 LINJE_OVERSKRIFT_GENEREL_RE = re.compile(
     r'^\s*(?:Den\s+\w+(?:\s+\w+){0,3}\s+linje(?:\s+af\s+\d{4})?|Linjen\s+\w+(?:\s+\w+){0,3})\s*$',
@@ -998,27 +1007,53 @@ STRUKTURORDFORRAAD_GENEREL_RE = re.compile(
 STRUKTURKLASSIFIKATIONSTYPER = frozenset({
     'tekst', 'slaegtled', 'slaegtled_kuld', 'aegteskab',
     'gruppeindledning', 'gruppebeskrivelse', 'efterskrift',
+    'billedtekst', 'overskriftsfortsaettelse',
 })
+
+
+def _ingen_dubletter(par):
+    noegler = [k for k, _ in par]
+    if len(noegler) != len(set(noegler)):
+        raise ValueError('duplikeret nøgle i strukturklassifikationer')
+    return dict(par)
 
 
 def _load_strukturklassifikationer(path):
     """Læs den lukkede sha256 -> type-liste; profildata må aldrig rumme linjetekst."""
-    data = json.loads(Path(path).read_text(encoding='utf-8'))
-    if not isinstance(data, dict) or set(data) != {'bog', 'syntetiske_fixtures'}:
-        raise ValueError('strukturklassifikationer skal have bog og syntetiske_fixtures')
-    samlet = {}
-    for sektion in ('bog', 'syntetiske_fixtures'):
-        klassifikationer = data[sektion]
-        if not isinstance(klassifikationer, dict):
-            raise ValueError('strukturklassifikationssektion skal være et JSON-objekt')
-        for sha256, art in klassifikationer.items():
-            if (not re.fullmatch(r'[0-9a-f]{64}', sha256)
-                    or art not in STRUKTURKLASSIFIKATIONSTYPER):
-                raise ValueError('ugyldig strukturklassifikation')
-            if sha256 in samlet and samlet[sha256] != art:
-                raise ValueError('modstridende strukturklassifikation')
-            samlet[sha256] = art
-    return samlet
+    data = json.loads(Path(path).read_text(encoding='utf-8'),
+                      object_pairs_hook=_ingen_dubletter)
+    if not isinstance(data, dict) or set(data) != {'bog'}:
+        raise ValueError('strukturklassifikationer skal have præcis sektionen bog')
+    klassifikationer = data['bog']
+    if not isinstance(klassifikationer, dict):
+        raise ValueError('strukturklassifikationssektion skal være et JSON-objekt')
+    for sha256, art in klassifikationer.items():
+        if (not re.fullmatch(r'[0-9a-f]{64}', sha256)
+                or art not in STRUKTURKLASSIFIKATIONSTYPER):
+            raise ValueError('ugyldig strukturklassifikation')
+    return dict(klassifikationer)
+
+
+class _LazyKlassifikationer(Mapping):
+    """Indlæses først ved brug, så en defekt fil ikke vælter andre profiler ved import."""
+
+    def __init__(self, path):
+        self._path = path
+        self._data = None
+
+    def _hent(self):
+        if self._data is None:
+            self._data = _load_strukturklassifikationer(self._path)
+        return self._data
+
+    def __getitem__(self, key):
+        return self._hent()[key]
+
+    def __iter__(self):
+        return iter(self._hent())
+
+    def __len__(self):
+        return len(self._hent())
 
 
 def _strukturkandidat(line, profile):
@@ -1050,8 +1085,8 @@ def _klassificeret_struktur(line, profile, kandidat):
     art = kandidat['klassifikation']
     if art is None:
         return 'ulaest', None
-    if art == 'tekst':
-        return 'tekst', None
+    if art in ('tekst', 'billedtekst', 'overskriftsfortsaettelse'):
+        return art, None
     noegle = {
         'slaegtled': 'slaegtled_re',
         'slaegtled_kuld': 'slaegtled_kuld_re',
@@ -1114,6 +1149,17 @@ def _fritstaaende(lines, i, profile):
             or _is_profile_noise(lines, i - 1, profile))
 
 
+def _heuristisk_struktur(lines, i, line, profile):
+    """Efter første post må ingen overskrift læses uden eksplicit klassifikation: matcher en
+    ikke-kandidat et heuristisk overskriftsudtryk, er den ulæst."""
+    m = profile['slaegtled_kuld_re'].match(line)
+    if m and ordinal_to_int(m.group(1)) is not None and _fritstaaende(lines, i, profile):
+        return True
+    return any(profile[noegle].match(line) for noegle in (
+        'slaegtled_re', 'aegteskab_re', 'gruppeindledning_re', 'gruppebeskrivelse_re',
+        'gruppeoverskrift_re', 'efterskrift_re'))
+
+
 def stamtavle_forloeb(lines, profile, kandidatlog=None):
     """Klassificér hver linje efter den generelle stamtavleprofil: [(indeks, art, data)].
 
@@ -1169,20 +1215,25 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
             afsnit_aabent = True
             out.append((i, 'unummereret', None))
             continue
-        if efterskrift:
-            if afsnit_aabent:
-                out.append((i, 'tekst', None))
-            else:
-                out.append((i, 'uplaceret', None))
-            continue
 
         kandidat = _strukturkandidat(line, profile) if har_set_post else None
         if kandidat is not None:
             if kandidatlog is not None:
                 kandidatlog.append({k: kandidat[k] for k in ('sha256', 'indrykning', 'ordantal')})
             art, m = _klassificeret_struktur(line, profile, kandidat)
+            if art == 'billedtekst' and not (efterskrift and not afsnit_aabent):
+                art = 'ulaest'
+            elif art == 'overskriftsfortsaettelse' and (post_aaben or efterskrift):
+                art = 'ulaest'
             if art == 'tekst':
-                out.append((i, 'tekst' if (post_aaben or afsnit_aabent) else 'kontekst', None))
+                out.append((i, 'tekst' if (post_aaben or afsnit_aabent)
+                            else ('uplaceret' if efterskrift else 'kontekst'), None))
+                continue
+            if art == 'billedtekst':
+                out.append((i, 'uplaceret', None))
+                continue
+            if art == 'overskriftsfortsaettelse':
+                out.append((i, 'kontekst', None))
                 continue
             efter_post = post_aaben
             post_aaben = efterskrift = afsnit_aabent = False
@@ -1195,38 +1246,44 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
                 out.append((i, art, m))
             continue
 
-        m = profile['slaegtled_kuld_re'].match(line)
-        if m and ordinal_to_int(m.group(1)) is not None and _fritstaaende(lines, i, profile):
-            post_aaben = efterskrift = afsnit_aabent = False
-            out.append((i, 'slaegtled_kuld', m))
-            continue
-        for art, noegle in (
-                ('slaegtled', 'slaegtled_re'),
-                ('aegteskab', 'aegteskab_re'),
-                ('gruppeindledning', 'gruppeindledning_re'),
-                ('gruppebeskrivelse', 'gruppebeskrivelse_re')):
-            m = profile[noegle].match(line)
+        if har_set_post:
+            if _heuristisk_struktur(lines, i, line, profile):
+                post_aaben = efterskrift = afsnit_aabent = False
+                out.append((i, 'ulaest', None))
+                continue
+        else:
+            m = profile['slaegtled_kuld_re'].match(line)
+            if m and ordinal_to_int(m.group(1)) is not None and _fritstaaende(lines, i, profile):
+                post_aaben = efterskrift = afsnit_aabent = False
+                out.append((i, 'slaegtled_kuld', m))
+                continue
+            for art, noegle in (
+                    ('slaegtled', 'slaegtled_re'),
+                    ('aegteskab', 'aegteskab_re'),
+                    ('gruppeindledning', 'gruppeindledning_re'),
+                    ('gruppebeskrivelse', 'gruppebeskrivelse_re')):
+                m = profile[noegle].match(line)
+                if m:
+                    break
             if m:
-                break
-        if m:
-            event_data = ({'match': m, 'efter_post': post_aaben}
-                          if art in ('gruppeindledning', 'gruppebeskrivelse') else m)
-            post_aaben = efterskrift = afsnit_aabent = False
-            out.append((i, art, event_data))
-            continue
-        if profile['gruppeoverskrift_re'].match(line):
-            post_aaben = efterskrift = afsnit_aabent = False
-            out.append((i, 'ulaest', None))
-            continue
-        if profile['efterskrift_re'].match(line):
-            post_aaben = afsnit_aabent = False
-            efterskrift = True
-            out.append((i, 'efterskrift', None))
-            continue
-        if (post_aaben or efterskrift) and line.rstrip().endswith(':'):
-            post_aaben = efterskrift = afsnit_aabent = False
-            out.append((i, 'ulaest', None))
-            continue
+                event_data = ({'match': m, 'efter_post': post_aaben}
+                              if art in ('gruppeindledning', 'gruppebeskrivelse') else m)
+                post_aaben = efterskrift = afsnit_aabent = False
+                out.append((i, art, event_data))
+                continue
+            if profile['gruppeoverskrift_re'].match(line):
+                post_aaben = efterskrift = afsnit_aabent = False
+                out.append((i, 'ulaest', None))
+                continue
+            if profile['efterskrift_re'].match(line):
+                post_aaben = afsnit_aabent = False
+                efterskrift = True
+                out.append((i, 'efterskrift', None))
+                continue
+            if (post_aaben or efterskrift) and line.rstrip().endswith(':'):
+                post_aaben = efterskrift = afsnit_aabent = False
+                out.append((i, 'ulaest', None))
+                continue
         if post_aaben or afsnit_aabent:
             out.append((i, 'tekst', None))
         elif efterskrift:
@@ -1372,7 +1429,7 @@ def segmenter_stamtavle_generel(lines, profile):
     return posts, _rapport_generel(posts, linje_via, ulaeste, kontekst, uplaceret)
 
 
-FACIT_TOTALER = ('poster', 'unummererede')
+FACIT_TOTALER = ('poster', 'unummererede', 'uplacerede_linjer', 'kontekstlinjer')
 STRUKTUR_SKAL_VAERE_NUL = ('poster_uden_linje', 'poster_uden_slaegtled', 'ulaeste_overskrifter',
                            'slaegtled_fald', 'dubletter', 'huller')
 
@@ -1511,7 +1568,7 @@ UDGAVE_PROFILER['2018-20-r2'] = {
     'struktur_kort_max_ord': 9,
     'struktur_sluttegn': '.!?;',
     'struktur_kandidat_ordforraad_re': STRUKTURORDFORRAAD_GENEREL_RE,
-    'strukturklassifikationer': _load_strukturklassifikationer(
+    'strukturklassifikationer': _LazyKlassifikationer(
         Path(__file__).resolve().parent.parent / 'references' / 'segment-profiles'
         / 'strukturklassifikationer-2018-20-r2.json'
     ),

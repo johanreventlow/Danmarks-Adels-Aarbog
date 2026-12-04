@@ -1,4 +1,4 @@
-import os, sys, io, json, collections, subprocess, tempfile, contextlib, unittest
+import os, sys, io, json, collections, subprocess, tempfile, contextlib, unittest, hashlib
 sys.path.insert(0, os.path.dirname(__file__))
 import segment
 
@@ -467,16 +467,51 @@ R2_OPDIGTET = "\n".join([
 R2_FACIT = {"poster": 13, "unummererede": 2, "IV": 7, "V": 2, "VI": 4}
 
 
-def segment_r2(text, klassifikationer=None):
+SYNTETISKE_KLASSIFIKATIONER = {
+    "034d9e4d1904ada296882529e83725b64cb30cd7df84f2d4a23a2d7825020342": "slaegtled",
+    "03853af96fe613928e1e0a7c488363eef013c9f1ba44fd668abd2951e228dbb5": "efterskrift",
+    "28e4547575f7eaa85e5b40a0e5bafc12618c34d2328ae7c718154b3a6df638e0": "tekst",
+    "39617d25777f3ab56a0db3f1088d48d5b97d489b1894d8be3154256ccd1651cd": "aegteskab",
+    "4845a8734d7ea009ceb7915972abef590dc0525d097dc1b4547c3a0a309c5684": "tekst",
+    "5166d71308524b17ad5daa9c97b13502bba305cce50c646015d66f97277035bf": "tekst",
+    "5adb48b0e720ca7f71acb0ed27f29a9c7eafee99fb64795e0058ea58b5cdcefd": "tekst",
+    "5c506b074e4a1715f7fdc5ca030e1945cbdc64340978bcb07cf572682f011206": "aegteskab",
+    "6e488683d7b199033ffc29333e31c50b80b9e3d2e5cb8fdce1524c8fd6f6c4d8": "tekst",
+    "7b9219c82d4a4dcbfdb24cf607153013c631c07a02d3adbf1bddf6654cd4c6b2": "gruppeindledning",
+    "8a7f2a35a5ae2b90cf4dced3e75adedb5b548f04ad00d9dfe5551bb426bf6c28": "gruppeindledning",
+    "a7bcb29ffd805a386a98550db91b7b41df084a5d9fb4212e0c15dbfd90e36d72": "gruppebeskrivelse",
+    "cdc38feba18f999cd6eb437c47572df6e02ad8e1d426747a97ab47d9c21eb0d1": "gruppebeskrivelse",
+    "d0d476e53c6ec585e179b611fa69a5394f317ca287c3161041f62a35bbc991d5": "slaegtled_kuld",
+    "d34860df15f51009197d3844948172bf56615b8ff2a16c2b792ee9ce44974d7a": "gruppebeskrivelse",
+    "f21fcfacdc40778eaf6e2ab8aa5f322482e5a813a1c91a3d7d875dce78310dc0": "tekst",
+    "f57019e1b0ddfbaa0dc2e24808868ce5d7892bc3556ce4a8bb92eb7b1afd9c9b": "slaegtled",
+}
+
+
+def sha_af(linje):
+    return hashlib.sha256(segment.norm(linje).encode("utf-8")).hexdigest()
+
+
+# Fixturets billedtekster efter efterskriften (kandidatlågen gælder også efterskriften).
+SYNTETISKE_KLASSIFIKATIONER[sha_af("Opdigtet segl")] = "billedtekst"
+SYNTETISKE_KLASSIFIKATIONER[sha_af("(IV, 2)")] = "billedtekst"
+
+
+def profil_r2(klassifikationer=None):
+    """Produktionsprofilen + de syntetiske fixture-klassifikationer (aldrig i produktionsfilen)."""
     profile = segment.UDGAVE_PROFILER["2018-20-r2"]
-    if klassifikationer is not None:
-        profile = {
-            **profile,
-            "strukturklassifikationer": {
-                **profile["strukturklassifikationer"],
-                **klassifikationer,
-            },
-        }
+    return {
+        **profile,
+        "strukturklassifikationer": {
+            **profile["strukturklassifikationer"],
+            **SYNTETISKE_KLASSIFIKATIONER,
+            **(klassifikationer or {}),
+        },
+    }
+
+
+def segment_r2(text, klassifikationer=None):
+    profile = profil_r2(klassifikationer)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         return segment.segmenter_stamtavle_generel(
             text.split("\n"), profile)
@@ -560,7 +595,7 @@ class TestStamtavleGenerel(unittest.TestCase):
         )
         posts, rapport = segment_r2(tekst)
         events = {i: art for i, art, _ in segment.stamtavle_forloeb(
-            tekst.split("\n"), segment.UDGAVE_PROFILER["2018-20-r2"]
+            tekst.split("\n"), profil_r2()
         )}
         kandidat_i = next(i for i, line in enumerate(tekst.split("\n"))
                           if line.strip() == "Prøvegruppens børn med NN")
@@ -736,20 +771,27 @@ class TestStamtavleGenerel(unittest.TestCase):
         with open(sti, encoding="utf-8") as fh:
             data = json.load(fh)
 
-        self.assertEqual(set(data), {"bog", "syntetiske_fixtures"})
-        self.assertEqual(len(data["bog"]), 79)
+        self.assertEqual(set(data), {"bog"})
+        self.assertEqual(len(data["bog"]), 91)
         self.assertEqual(
             collections.Counter(data["bog"].values()),
             {
-                "tekst": 46,
+                "tekst": 41,
                 "gruppebeskrivelse": 18,
                 "slaegtled": 9,
                 "aegteskab": 3,
                 "gruppeindledning": 2,
                 "efterskrift": 1,
+                "billedtekst": 12,
+                "overskriftsfortsaettelse": 5,
             },
         )
-        self.assertEqual(len(data["syntetiske_fixtures"]), 17)
+        # Fixtures ligger aldrig i produktionsprofilen.
+        self.assertEqual(
+            set(segment.UDGAVE_PROFILER["2018-20-r2"]["strukturklassifikationer"]),
+            set(data["bog"]),
+        )
+        self.assertEqual(len(SYNTETISKE_KLASSIFIKATIONER), 19)
 
     def test_r2_rigtige_sider_kandidatforekomster_pr_type_er_laast(self):
         # Låser forekomster (ikke unikke sha) på de rigtige sider; springer over hvis den
@@ -770,21 +812,105 @@ class TestStamtavleGenerel(unittest.TestCase):
         linjer = raa_bytes.decode("utf-8", errors="replace").splitlines()
         profile = segment.UDGAVE_PROFILER["2018-20-r2"]
         kandidater = segment.strukturkandidater(linjer, profile)
-        self.assertEqual(len(kandidater), 95)
-        self.assertEqual(len({k["sha256"] for k in kandidater}), 79)
+        self.assertEqual(len(kandidater), 107)
+        self.assertEqual(len({k["sha256"] for k in kandidater}), 91)
         self.assertEqual(
             collections.Counter(
                 profile["strukturklassifikationer"].get(k["sha256"]) for k in kandidater
             ),
             {
-                "tekst": 46,
+                "tekst": 41,
                 "slaegtled": 20,
                 "gruppebeskrivelse": 18,
                 "gruppeindledning": 7,
                 "aegteskab": 3,
                 "efterskrift": 1,
+                "billedtekst": 12,
+                "overskriftsfortsaettelse": 5,
             },
         )
+        # Tallene, som tørkørslen låser i facit (ingen stille placering af efterskriftslinjer).
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            _, rapport = segment.segmenter_stamtavle_generel(linjer, profile)
+        self.assertEqual((rapport["uplacerede_linjer"], rapport["kontekstlinjer"]), (13, 6))
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+
+    def _forloeb(self, tekst, klassifikationer=None):
+        return [(i, art) for i, art, _ in segment.stamtavle_forloeb(
+            tekst.split("\n"), profil_r2(klassifikationer))]
+
+    def test_efterskrift_gaar_gennem_kandidatlaagen(self):
+        # C1: efter efterskriften må en overskrift hverken klæbe stille til afsnittet eller
+        # lade næste post arve forrige kontekst.
+        anker = "(IV, 2)"
+        slgt = "                                    Andet slægtled"
+        post = "           8.        Hugo – Nævnt 1420."
+        tekst = efter_linje(R2_OPDIGTET, anker, "", slgt, post)
+        i = next(k for k, l in enumerate(tekst.split("\n")) if l == slgt)
+        self.assertEqual(dict(self._forloeb(tekst))[i], "slaegtled")
+        for ukendt in ("                     Prøvegruppens arvinger med NN:",
+                       "                     Prøvegruppens arvinger med NN"):
+            with self.subTest(ukendt=ukendt):
+                tekst = efter_linje(R2_OPDIGTET, anker, "", ukendt, post)
+                posts, rapport = segment_r2(tekst)
+                self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+                by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+                self.assertEqual((by["IV.8"]["kuld"], by["IV.8"]["aegteskab_kontekst"]), (None, None))
+        # En ukendt billedtekst er ulæst; klassificeret som billedtekst er den uplaceret.
+        billede = "                                          Ukendt prøvebillede"
+        tekst = efter_linje(R2_OPDIGTET, anker, "", billede, post)
+        _, rapport = segment_r2(tekst)
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        _, rapport = segment_r2(tekst, {sha_af(billede): "billedtekst"})
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        # billedtekst uden for en efterskrift (åben post) er ulæst
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", billede)
+        _, rapport = segment_r2(tekst, {sha_af(billede): "billedtekst"})
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+
+    def test_heuristisk_match_paa_ikke_kandidat_er_ulaest(self):
+        # M1: en lang linje uden tegn/ordforråd, som aegteskab_re alligevel kan læse (»: –«).
+        linje = " " * 21 + "med Ida Opdigt og hendes syntetiske kære mand Ole Prøve her: –"
+        profile = profil_r2()
+        self.assertIsNone(segment._strukturkandidat(linje, profile))
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", linje)
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual(by["IV.7"]["aegteskab_kontekst"], None)
+
+    def test_overskriftsfortsaettelse_kraever_lukket_post(self):
+        fortsaet = " " * 36 + "fortsat med Ida (se nr. 2):"
+        gruppe = " " * 26 + "Prøvegruppens børn med NN"
+        kl = {sha_af(fortsaet): "overskriftsfortsaettelse", sha_af(gruppe): "gruppebeskrivelse"}
+        # lukket post (efter gruppebeskrivelse): læst som kontekst
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", "", gruppe, fortsaet, "")
+        posts, rapport = segment_r2(tekst, kl)
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        # åben post: ulæst
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", fortsaet)
+        posts, rapport = segment_r2(tekst, kl)
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+
+    def test_klassifikationsfil_er_doven_og_afviser_dubletter(self):
+        with tempfile.TemporaryDirectory() as mappe:
+            defekt = os.path.join(mappe, "defekt.json")
+            with open(defekt, "w", encoding="utf-8") as fh:
+                fh.write("{ikke json")
+            lazy = segment._LazyKlassifikationer(defekt)   # opretter uden at læse
+            with self.assertRaises(ValueError):
+                len(lazy)
+            dubl = os.path.join(mappe, "dubl.json")
+            sha = "0" * 64
+            with open(dubl, "w", encoding="utf-8") as fh:
+                fh.write('{"bog": {"%s": "tekst", "%s": "slaegtled"}}' % (sha, sha))
+            with self.assertRaises(ValueError):
+                segment._load_strukturklassifikationer(dubl)
+        # en defekt profilfil vælter ikke import eller de øvrige profiler
+        self.assertIn("2018-20", segment.UDGAVE_PROFILER)
 
     def test_eksisterende_profiler_uaendret(self):
         # sha'erne er målt på c13cd4e9 FØR den generelle profil kom til (byte-identisk output).

@@ -1168,6 +1168,15 @@ def build_r2(text=R2_OPDIGTET, legacy=None):
 
 
 class TestR2Grammatik(unittest.TestCase):
+    def setUp(self):
+        # De syntetiske fixture-klassifikationer ligger kun i testen, aldrig i produktionsfilen.
+        from test_segment import SYNTETISKE_KLASSIFIKATIONER
+        profil = segment.UDGAVE_PROFILER['2018-20-r2']
+        ny = {**profil['strukturklassifikationer'], **SYNTETISKE_KLASSIFIKATIONER}
+        patcher = mock.patch.dict(profil, {'strukturklassifikationer': ny})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_r2_overskrifter_og_regelversion(self):
         m = build_r2()
         self.assertEqual(m['header_rule_version'], 'header-2018-20-r2-v1')
