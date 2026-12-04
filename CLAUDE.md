@@ -94,8 +94,11 @@ use fable subagents when you need more intelligence
 
 ## Codex til udvikling og review
 
-`codex:codex-rescue` kan bruges til afgrænsede udviklingsopgaver — ikke kun fejlretning — samt til review og adversarial review (Codex er stærk til at finde problemer i eget eller andres arbejde). Vælg model efter opgavens sværhedsgrad:
+`codex:codex-rescue` kan bruges til afgrænsede udviklingsopgaver — ikke kun fejlretning — samt til review og adversarial review (Codex er stærk til at finde problemer i eget eller andres arbejde). Brug **`gpt-6.2-sol`** (projektejeren 2026-12-04) og vælg effort efter opgaven:
 
-- `gpt-5.6-sol` — høj intelligens: arkitektur/refactors på tværs af flere filer, DB-migrationer, alt der kræver dømmekraft
-- `gpt-5.6-terra` — almindelig: afgrænsede, veldefinerede opgaver (én komponent, én testfil)
-- `gpt-5.6-luna` — lavest intelligens: rene rutineopgaver (mekaniske omdøbninger, oprydning, ensartede gentagne rettelser)
+- `low` — lille, præcis ændring i én fil
+- `medium` — almindelig kodning (standard til daglig)
+- `high` — svær fejl med uklar årsag, ændring på tværs af flere dele af koden, eller opgaver der kræver mere analyse (fx review af DB-migrationer og GDPR-vagter)
+- `xhigh`/`max` — kun hvis en særlig svær opgave stadig sidder fast efter et forsøg med `high`
+
+Tilgængelige modeller står i `~/.codex/models_cache.json`; 5.6-familien (`gpt-5.6-sol/-terra/-luna`) er forældet som førstevalg.
