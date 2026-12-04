@@ -124,9 +124,9 @@ describe('geoMapHtml', () => {
       expect(kildeSpecs[0].data?.features.map((f) => f.properties.omtrentlig)).toEqual([true, false, false]);
     });
 
-    it('kort spor 2: kildelinjen nævner Wikidata', () => {
+    it('kort spor 2: punkterne har ingen kildelinje (Wikidata nævnes ikke, PE 4/12)', () => {
       const { kildeSpecs } = koer('mini', undefined);
-      expect(kildeSpecs[0].attribution).toBe('Koordinater: Wikidata');
+      expect(kildeSpecs[0].attribution).toBeUndefined();
     });
 
     it.each([

@@ -168,6 +168,11 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Usikkerhed som blød skygge (PE 4/12, spor 4):** lånte punkter kan senere få en blød bordeaux skygge uden skarp
   kant (opacitet ca. 0,12, radius i meter efter långiverens type, kun ved indzoom, ingen animation) i stedet for
   arealer; arealer fravælges, fordi Wikidata kun har punkter og nutidige grænser er historisk forkerte. Ikke i spor 2 (#627).
+- **Ingen kildelinje for koordinaterne (PE 4/12, efter merge af #631):** kortet nævner ikke Wikidata. CC0 kræver ingen
+  kreditering, og to steder har andre kilder (`redaktoer`, `ukendt`). Proveniensen står fortsat pr. sted i
+  `place.koord_kilde`. Grundkortets egne kildelinjer (Protomaps/OpenStreetMap) er uberørte. Minikortene får heller ikke
+  forklaringen »Hult punkt = omtrentlig placering« (for lidt plads); en forklarende linje under et minikort kan komme
+  sammen med #627.
 - **`place.type` er et lukket vokabular** (`place_type`: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land,
   region, andet; invariant 9), håndhævet af triggeren `trg_place_domaene` sammen med `koord_kilde` og `koord_sikkerhed`
   (NULL tilladt). Land og region har aldrig koordinat (CHECK). `parent_id` må ikke danne en cyklus.
