@@ -143,6 +143,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   en anden proveniens.
 - **`sikker` / `omtrentlig`:** identiteten er sikker i begge; `sikker` = punktet er selve stedet, `omtrentlig` = punktet er
   et nærliggende større sted (kirke → kirkebyen, gods → landsbyen). Er identiteten usikker, skrives intet automatisk.
+  Undtagelse: søgefund uden for kerneområdet skrives højst som `omtrentlig`, selv når punktet er stedet selv; dér
+  gælder forbeholdet kontrollen af identiteten, ikke punktet.
+- **`place.wikidata_qid` betyder altid »dette sted ER emnet« (PE 4/12, valg A efter stikprøve-runde 1 og en
+  Fable-vurdering).** Er punktet lånt fra et større sted (gods → landsby/kommune, kirke → kirkeby, stednavn fundet som
+  alias på en kommune), skrives koordinat, kilde `wikidata` og `omtrentlig`, men intet QID; långiverens QID står i
+  ændringssættets beskrivelse (»punkt lånt fra Q…«) og i matchfilen (`qid_rolle`). Har stedet sit eget emne med et
+  groft punkt (fx et slot, hvis Wikidata-koordinat er landsbyens), beholder det QID'et. Så kan #602, en genimport og
+  et senere Wikidata-link bruge feltet som identitet uden at se på `koord_sikkerhed`. Et nyt felt til punktets kilde
+  (`koord_qid`) blev fravalgt: det kræver ny DDL og ville efter en 7b-finalisering ugyldiggøre dens fortrydelse.
+  Følge for #602: en redaktørs flytning af punktet skal sende det eksisterende QID med til `saet_stedkoordinat`, der
+  overskriver alle proveniensfelter.
+- **Usikkerhed som blød skygge (PE 4/12, spor 4):** lånte punkter kan senere få en blød bordeaux skygge uden skarp
+  kant (opacitet ca. 0,12, radius i meter efter långiverens type, kun ved indzoom, ingen animation) i stedet for
+  arealer; arealer fravælges, fordi Wikidata kun har punkter og nutidige grænser er historisk forkerte. Ikke i spor 2 (#627).
 - **`place.type` er et lukket vokabular** (`place_type`: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land,
   region, andet; invariant 9), håndhævet af triggeren `trg_place_domaene` sammen med `koord_kilde` og `koord_sikkerhed`
   (NULL tilladt). Land og region har aldrig koordinat (CHECK). `parent_id` må ikke danne en cyklus.
