@@ -504,7 +504,9 @@ def _efterregler(raekke: dict, gods: bool, valgt: dict, ptype: str | None, lat, 
     # R4: et gods' egen type er valgtes type (en landsby ved et gods på by-niveau er ikke specifik nok); et stedes er
     # dets art ud fra navnet/typen.
     r4_type = valgt["type"] if gods else ptype
-    herregaard = valgt["type"] in ("gods", "bygning") and _herregaardsagtig(valgt)  # herregård/slot/palæ: specifik nok
+    # Et gods matchet til en herregård/et slot/palæ er specifikt nok; et almindeligt sted, hvis kandidat er et slot, er
+    # det ikke (et slot i ét land kan have næsten samme navn som et gods i et andet) → R4 gælder stadig.
+    herregaard = gods and valgt["type"] in ("gods", "bygning") and _herregaardsagtig(valgt)
     if r4_type not in IKKE_NAERNAVN and not (herregaard and valgt.get("art", "fuld") == "fuld"):
         naer = naernavn_gods(navn, qid, kontekst)
         if naer:

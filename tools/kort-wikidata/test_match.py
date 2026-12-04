@@ -1180,6 +1180,11 @@ def test_fund_c_r4_undtager_herregaard_og_slot_men_ikke_en_generisk_bygning():
     k["etiketter"] = None
     r = match.klassificer(gods("Pontenhagen"), match.slaa_op("Pontenhagen", k), k)
     assert r["niveau"] == 3                                      # generisk bygning: niveau 3 (som før)
+    # Undtagelsen gælder kun godser: et almindeligt sted, hvis kandidat er et slot, rammes stadig af R4.
+    k = kontekst([slot, naer], typer_=typer_)
+    k["etiketter"] = None
+    r = match.klassificer(sted("Pontenhagen Slot"), match.slaa_op("Pontenhagen Slot", k), k)
+    assert r["niveau"] != 1 or r.get("qid") != "Q300040"
 
 
 def test_fund_d_etiketter_beregnes_efter_sidste_gennemloeb(tmp_path):
