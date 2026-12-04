@@ -529,6 +529,36 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 87. Stedernes koordinat-proveniens og godssted (kortvisning spor 2) — blok `kort-spor2-koordinater` — LIVE i prod (2026-12-04)
+
+**Kørt 4/12** efter projektejerens ja, gennem MCP-serveren `supabase-write` (`execute_sql`, blokken alene som én
+transaktion), derefter `NOTIFY pgrst, 'reload schema'`. Blok fra commit `7ab5f377` (gren `feat/kort-spor2-wikidata`;
+PR #626 blev merget ved en fejl før DDL'en og tilbagerullet med `c1f4ad90` på main), 300 linjer, sha256
+`c2bf79031c80cecb1970cd801e5389c2151ca1c893463f9ba35cdd801171c88d`; verify-enhed sha256 `14cd9254…`. Spec
+`docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md`; DDL-fortryd
+`docs/runbooks/2026-12-03-kort-spor2-ddl-fortryd.sql`.
+
+- **Hvad:** `place.koord_kilde`, `place.wikidata_qid`, `place.koord_sikkerhed` (text) og `estate.godssted_id` (bigint,
+  FK → `place`, indeks `estate_godssted_id_idx`); alle NULL-bare uden default og versioneret (ikke i `skip_cols`).
+  Vokabular `place_type` (12 koder), `koord_kilde` (wikidata/redaktoer/tng/ukendt), `koord_sikkerhed`
+  (sikker/omtrentlig). Fem CHECK'er på `place` (lat/lon-par, koordinat ⇒ proveniens, land/region uden koordinat,
+  QID-form, ikke egen forælder). Triggerne `trg_place_domaene` (koder mod vocab, ingen parent-cyklus, et godssted kan
+  ikke blive et område) og `trg_estate_godssted` (godssted er et punktsted). Kernefunktionerne
+  `private.saet_stedkoordinat` og `private.opret_godssted` (kun i et aktivt ændringssæt, fortryd/slet-låsen delt) og
+  inventaret `private.place_henvisning_par()`/`place_henvisninger(bigint)`. Alle private, SECURITY DEFINER, uden
+  klient-EXECUTE; ingen nye grants. Backfill: de 3 eksisterende koordinater fik `ukendt`/`sikker`.
+- **Forhåndstjek (MCP, læs) før og efter:** `KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0
+  7b_finaliseret=0` — 7b må nu finalisere (rækkefølgen var spor 2-DDL før 7b-finalisering).
+- **Backup:** `~/.private/kort-spor2-wikidata/daa-prod-20261203T231307Z-foer-kort-spor2-ddl.dump` (pg_dump -Fc
+  --no-owner, 21,7 MB, mode 600, sha256 `4cfd7293eae01e88e23623bec71b0a8efea9a70a00fd8566b8b192bad144a0ee`).
+- **Generalprøve:** lokal restore af dumpet: verify rød før, blok 0,06 s, verify OK, blok igen 0,05 s (idempotent),
+  forhåndstjek 0/0/0/0 før og efter.
+- **Efterkontrol:** verify-enheden OK (kørt som ejer i en læse-transaktion; read-only-rollen må ikke kalde
+  `place_henvisning_par()`, som tilsigtet): 886 steder, 3 med koordinat (`ukendt/sikker`), 450 godser, 0 med
+  godssted. Security-advisors: intet om de nye objekter; performance: kun `estate_godssted_id_idx` ubrugt (forventet).
+- **Synligt:** intet endnu — webben i prod læser ikke kolonnerne, før PR'en med genlandingen merges efter datablokken
+  (rækkefølge DDL → data → merge).
+
 ## 86. Små redaktionelle dataretter: ubrugte påstande slettet, ægtefælledata trukket tilbage (#388, #424, #476) — LIVE i prod (2026-12-02/03)
 
 **Kørt** via MCP-serveren `supabase-write` efter projektejerens ja pr. kald, som redaktør (den eneste

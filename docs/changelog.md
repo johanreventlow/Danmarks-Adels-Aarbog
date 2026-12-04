@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-04 — Kortet forberedes til stedernes koordinater fra Wikidata (kort spor 2, DDL)
+
+Databasen kan nu gemme, hvor et steds koordinat kommer fra (Wikidata, redaktør, TNG eller ukendt), om placeringen er
+sikker eller omtrentlig, og hvilket sted et gods' herregård er (`estate.godssted_id`, mens `sted_id` forbliver
+sognet). Stedtyper (by, sogn, gods, kirke, bygning …) er nu et lukket vokabular. Intet ændrer sig for læserne endnu:
+koordinaterne skrives først, når projektejeren har gennemgået stikprøven og valgarket, og kortets nye visning (hule
+punkter for omtrentlige placeringer, fast forklaring under kortet, »Koordinater: Wikidata«) kommer med samme PR
+bagefter. Se `docs/database-current-state.md` §87.
+
 ## 2026-12-03 — Gæstegennemgangens småting: søgning med årstal, slægtskabsord, embeder i rækkefølge (#444 m.fl.)
 
 En række små rettelser fra gæstegennemgangen (#444) og de samlede tjeklister, alle uden databaseændringer:
