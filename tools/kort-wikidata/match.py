@@ -321,9 +321,11 @@ def _navnefaeller(valgte: list[dict], kontekst: dict) -> list[dict]:
 
 # --- klassifikation (spec D.1-D.5) --------------------------------------------------------------------------------
 
-def _res(niveau, grund, sikkerhed=None, qid=None, lat=None, lon=None, type_=None) -> dict:
+def _res(niveau, grund, sikkerhed=None, qid=None, lat=None, lon=None, type_=None, qid_rolle=None) -> dict:
+    """`qid_rolle`: 'identitet' (stedet ER emnet) | 'laant' (punktet er lånt fra emnet) | None (ingen QID)."""
+    assert (qid is None) == (qid_rolle is None), (qid, qid_rolle)
     return {"niveau": niveau, "sikkerhed": sikkerhed, "qid": qid, "lat": lat, "lon": lon, "type": type_,
-            "grund": grund}
+            "grund": grund, "qid_rolle": qid_rolle}
 
 
 def _herregaardsagtig(k: dict) -> bool:
@@ -486,10 +488,10 @@ def _efterregler(raekke: dict, gods: bool, valgt: dict, ptype: str | None, lat, 
         by = delt_landsbykoordinat(valgt, kontekst)
         if by:
             return _res(2, f"koordinat delt med landsby ({by['qid']}); punkt fra {qid}", "omtrentlig", qid, lat, lon,
-                        omtrentlig_type)
+                        omtrentlig_type, "identitet")  # emnet er selve godset/bygningen; kun punktet er delt
     if alias_paa_stoerre_sted(navn, qid, kontekst):
         return _res(2, f"alias på større sted ({qid}); navnet er kun et alias på emnet", "omtrentlig", qid, lat, lon,
-                    omtrentlig_type)
+                    omtrentlig_type, "laant")
     return None
 
 
@@ -568,6 +570,9 @@ def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
             return _res(3, f"navnefælle: {nf[0]['label']} ({nf[0]['qid']}, {nf[0].get('befolkning')} indb.) uden for "
                            f"kernen" + note)
 
+    # `rolle`: »identitet« = rækken ER emnet; »laant« = punktet er taget fra et større sted i nærheden (gods → landsby/
+    # kommune, kirke → kirkeby). Søgefund uden for kernen er emnet selv (identitet), kun omtrentlig.
+    rolle = "identitet"
     if t in OMRAADE:
         niveau, sikkerhed, lat, lon = 1, None, None, None
         ptype = "region" if gods else t
@@ -575,11 +580,11 @@ def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
         if lagnavn == "gods":
             niveau, sikkerhed, ptype = 1, "sikker", "gods"
         else:  # gods → landsbyen eller kommunen
-            niveau, sikkerhed, ptype = 2, "omtrentlig", "gods"
+            niveau, sikkerhed, ptype, rolle = 2, "omtrentlig", "gods", "laant"
         lat, lon = valgt["lat"], valgt["lon"]
     elif rtype == "kirke":
         if lagnavn == "by":  # kirke → kirkebyen
-            niveau, sikkerhed = 2, "omtrentlig"
+            niveau, sikkerhed, rolle = 2, "omtrentlig", "laant"
         else:
             niveau, sikkerhed = 1, "sikker"
         ptype, lat, lon = "kirke", valgt["lat"], valgt["lon"]
@@ -600,7 +605,7 @@ def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
         if ny is not None:
             ny["grund"] += f" [var niveau 1: {grund}]"
             return ny
-    return _res(niveau, grund, sikkerhed, valgt["qid"], lat, lon, ptype)
+    return _res(niveau, grund, sikkerhed, valgt["qid"], lat, lon, ptype, rolle)
 
 
 def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: dict, maks: int = 5) -> list[dict]:
@@ -751,9 +756,10 @@ def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict
             omraade = m.get("type") in OMRAADE
             vaerdi = {"niveau": m["niveau"], "sikkerhed": None if omraade else m.get("sikkerhed"), "qid": qid,
                       "lat": None if omraade else m.get("lat"), "lon": None if omraade else m.get("lon"),
-                      "type": "region" if omraade else "gods"}
+                      "type": "region" if omraade else "gods", "qid_rolle": m.get("qid_rolle")}
         else:
-            vaerdi = {"niveau": m["niveau"], "sikkerhed": None, "qid": None, "lat": None, "lon": None, "type": "gods"}
+            vaerdi = {"niveau": m["niveau"], "sikkerhed": None, "qid": None, "lat": None, "lon": None, "type": "gods",
+                      "qid_rolle": None}
         ud.append({"estate_ids": [e["id"] for e in g], "genbrug_place_id": genbrug, "parent_id": parent,
                    "navn": godsstednavn(g[0]["navn"]), **vaerdi, "omklassificer": fri, "konflikt": konflikt,
                    "grund": m.get("grund", "")})
@@ -862,20 +868,21 @@ def koer(mappe, boks=None, trin=None) -> dict:
         for pid in h["omklassificer"]:  # navneregel (spec B.1): stedet er herregården
             if pid in res:  # steder uden for D.0 har ingen linje; godslinjen bærer værdierne
                 res[pid] = _res(h["niveau"], f"navneregel: følger godset ({h['grund']})", h["sikkerhed"], h["qid"],
-                                h["lat"], h["lon"], h["type"])
+                                h["lat"], h["lon"], h["type"], h["qid_rolle"])
         for eid in h["estate_ids"]:
             pr_gods[eid] = h
     for h in handlinger:
         if h["genbrug_place_id"] in res:
             s = res[h["genbrug_place_id"]]
-            assert (s["qid"], s["lat"], s["lon"], s["type"]) == (h["qid"], h["lat"], h["lon"], h["type"]), h
+            assert (s["qid"], s["lat"], s["lon"], s["type"], s["qid_rolle"]) == (
+                h["qid"], h["lat"], h["lon"], h["type"], h["qid_rolle"]), h
 
     linjer, grunde, ukendte = [], [], Counter()
     for s in steder:
         r = res[s["id"]]
         linjer.append({"art": "sted", "id": s["id"], "navn": s["navn"], "niveau": r["niveau"],
-                       "sikkerhed": r["sikkerhed"], "qid": r["qid"], "lat": r["lat"], "lon": r["lon"],
-                       "type": r["type"], "godshandling": None,
+                       "sikkerhed": r["sikkerhed"], "qid": r["qid"], "qid_rolle": r["qid_rolle"], "lat": r["lat"],
+                       "lon": r["lon"], "type": r["type"], "godshandling": None,
                        "foer": {f: s.get(f) for f in ("navn", "lat", "lon", "type", "parent_id", "koord_kilde",
                                                      "koord_sikkerhed", "wikidata_qid")},
                        "kandidater": vis_kandidater(raekke("sted", s, None), kand[("sted", s["id"])], k, r)})
@@ -883,8 +890,8 @@ def koer(mappe, boks=None, trin=None) -> dict:
     for e in godser:
         h = pr_gods[e["id"]]
         linjer.append({"art": "gods", "id": e["id"], "navn": e["navn"], "niveau": h["niveau"],
-                       "sikkerhed": h["sikkerhed"], "qid": h["qid"], "lat": h["lat"], "lon": h["lon"],
-                       "type": h["type"],
+                       "sikkerhed": h["sikkerhed"], "qid": h["qid"], "qid_rolle": h["qid_rolle"], "lat": h["lat"],
+                       "lon": h["lon"], "type": h["type"],
                        "godshandling": {"estate_ids": h["estate_ids"], "genbrug_place_id": h["genbrug_place_id"],
                                         "parent_id": h["parent_id"]},
                        "foer": {f: e.get(f) for f in ("navn", "slags", "sted_id", "godssted_id")},

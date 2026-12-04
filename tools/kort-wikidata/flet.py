@@ -103,6 +103,7 @@ def _nulstil(r: dict, niveau: int) -> int:
     r["niveau"] = niveau
     for f in ("sikkerhed", "qid", "lat", "lon", "type"):
         r[f] = None
+    r["qid_rolle"] = None
     r["type"] = gods_type
     return _ryd_genbrug(r) if havde_qid else 0
 
@@ -209,7 +210,7 @@ def _afvis_koblede_uenigheder(nye: list[dict]):
         linje = sted.get(g) if g is not None else None
         if linje is None:
             continue
-        for f in ("niveau", "qid", "lat", "lon", "sikkerhed", "type"):
+        for f in ("niveau", "qid", "lat", "lon", "sikkerhed", "type", "qid_rolle"):
             if linje.get(f) != rep.get(f):
                 _fejl(f"sted {g} er genbrugt af godserne {list(noegle)}, men stedets egen linje er uenig med godslinjen "
                       f"om {f} — vælg samme kandidat og samme præcision (eller »ingen af dem«) på begge kort "
@@ -232,6 +233,8 @@ def _anvend_arkvalg(r: dict, valg: str, praecision, c, ændrede: set[int]) -> in
         if r.get("qid") is not None and r["qid"] != c["qid"]:
             ryddet += _ryd_genbrug(r)  # genbrug hvilede på den gamle QID; en QID-løs række beholder sit genbrug
     r["niveau"], r["qid"] = niveau, c["qid"]
+    # Præcist valg = »stedet er emnet«; omtrentligt valg = punkt lånt (ingen positiv bekræftelse af identitet).
+    r["qid_rolle"] = "identitet" if praecision == "praecis" else "laant"
     if omraade:
         r["lat"] = r["lon"] = r["sikkerhed"] = None
     else:

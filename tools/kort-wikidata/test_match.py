@@ -175,7 +175,7 @@ def test_kun_fundet_uden_for_kernen_er_hoejst_niveau_2():
 
 
 def test_klassificer_giver_praecis_briefens_felter():
-    assert set(klassificer(sted("Kiel"))) == {"niveau", "sikkerhed", "qid", "lat", "lon", "type", "grund"}
+    assert set(klassificer(sted("Kiel"))) == {"niveau", "sikkerhed", "qid", "lat", "lon", "type", "grund", "qid_rolle"}
 
 
 def test_navnefaellen_vises_blandt_kandidaterne():
@@ -619,7 +619,7 @@ def test_hele_kaeden(tmp_path):
     wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
     _koer(tmp_path)
     linjer = _laes_jsonl(tmp_path / "match.jsonl")
-    nøgler = {"art", "id", "navn", "niveau", "sikkerhed", "qid", "lat", "lon", "type", "godshandling", "foer",
+    nøgler = {"art", "id", "navn", "niveau", "sikkerhed", "qid", "qid_rolle", "lat", "lon", "type", "godshandling", "foer",
               "kandidater"}
     assert all(set(l) == nøgler for l in linjer)
     r = {(l["art"], l["id"]): l for l in linjer}
@@ -976,6 +976,51 @@ def test_r4_negative_tilfaelde_forbliver_niveau_1():
     assert klassificer(sted("Pontenhagen"), ctx(e))["type"] == "gods"
     e = [ent("Q300027", ["Pontenhagen Kirke"], "Q9006", 56.0, 13.0), PAR[1]]
     assert klassificer(sted("Pontenhagen Kirke"), ctx(e))["type"] == "kirke"
+
+
+# QID-rollen: »identitet« (stedet ER emnet) eller »laant« (punktet er lånt fra et større sted).
+
+def test_rolle_gods_paa_landsby_og_kirke_paa_kirkeby_er_laant():
+    landsby = [ent("Q300040", ["Nordhof"], "Q9001", 55.5, 10.0)]
+    r = klassificer(gods("Nordhof"), ctx(landsby))
+    assert (r["niveau"], r["qid"], r["qid_rolle"]) == (2, "Q300040", "laant")
+    r = klassificer(sted("Nordhof Kirke"), ctx(landsby))
+    assert (r["niveau"], r["type"], r["qid_rolle"]) == (2, "kirke", "laant")
+
+
+def test_rolle_r2_alias_er_laant_og_r3_er_identitet():
+    assert klassificer(sted("Nordhof"), ctx(NORDHOF_KOMMUNE, ET_KOMMUNE))["qid_rolle"] == "laant"
+    e = [ent("Q300010", ["Nordhof"], "Q9004", 55.5, 10.0), ent("Q300011", ["Nordhof"], "Q9001", 55.5001, 10.0001)]
+    r = klassificer(gods("Nordhof"), ctx(e))
+    assert (r["niveau"], r["qid_rolle"]) == (2, "identitet")      # emnet er selve godset; kun punktet er delt
+
+
+def test_rolle_niveau_1_og_soegefund_uden_for_kernen_er_identitet():
+    assert klassificer(sted("Kbhvn."))["qid_rolle"] == "identitet"
+    assert klassificer(gods("Frisenvold"))["qid_rolle"] == "identitet"                  # herregård
+    uden_landsby = [e for e in ALLE if e["qid"] != "Q100001"]
+    r = klassificer(sted("Paris"), kontekst(uden_landsby))                              # søgefund: byen selv
+    assert (r["niveau"], r["qid_rolle"]) == (2, "identitet")
+    assert klassificer(sted("Danmark"))["qid_rolle"] == "identitet"                     # område
+
+
+def test_rolle_er_none_uden_qid():
+    for r in (klassificer(sted("Paris")), klassificer(sted("smst.")), klassificer(sted("Tornekær"))):
+        assert r["qid"] is None and r["qid_rolle"] is None
+    assert klassificer(sted("Pontenhagen"), ctx(PAR))["qid_rolle"] is None            # R4: niveau 3
+
+
+def test_rolle_foelger_godshandlingen_og_matchfilen(tmp_path):
+    m = res("Q300001", niveau=2, type_="gods", lat=55.5, lon=10.0, sikkerhed="omtrentlig")
+    m["qid_rolle"] = "laant"
+    assert match.godshandlinger([est(1, "Nordhof")], [], {1: m})[0]["qid_rolle"] == "laant"
+    assert match.godshandlinger([est(1, "Nordhof")], [], {1: INGEN})[0]["qid_rolle"] is None
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    _koer(tmp_path)
+    r = {(l["art"], l["id"]): l for l in _laes_jsonl(tmp_path / "match.jsonl")}
+    assert r[("sted", 5)]["qid_rolle"] == "identitet" and r[("sted", 1)]["qid_rolle"] is None
+    assert r[("sted", 4)]["qid_rolle"] == r[("gods", 12)]["qid_rolle"] == "identitet"   # navnereglen: stedet følger godset
 
 
 # etiketter i kæden: match.py kræver dem, wikidata.py henter dem.

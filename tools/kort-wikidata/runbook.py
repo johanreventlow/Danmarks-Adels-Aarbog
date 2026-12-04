@@ -168,11 +168,17 @@ def _valider_raekke(r: dict):
             _fejl(f"{hvem}: et land/en region har aldrig en koordinat")
     if sik is not None and sik not in SIKKERHED:
         _fejl(f"{hvem}: ukendt sikkerhed {sik!r}")
+    rolle = r.get("qid_rolle")
     if r["niveau"] in (1, 2):
         if not isinstance(qid, str) or not QID.match(qid):
             _fejl(f"{hvem}: niveau {r['niveau']} uden gyldig QID")
-    elif qid is not None or lat is not None:
-        _fejl(f"{hvem}: niveau {r['niveau']} med QID eller koordinat")
+        if rolle not in ("identitet", "laant"):
+            _fejl(f"{hvem}: niveau {r['niveau']} uden qid_rolle (identitet/laant) — inputfilen er fra før "
+                  "QID-rollen og må ikke bruges")
+        if rolle == "laant" and lat is None:
+            _fejl(f"{hvem}: et lånt QID uden koordinat (punktet skal være lånt fra emnet)")
+    elif qid is not None or lat is not None or rolle is not None:
+        _fejl(f"{hvem}: niveau {r['niveau']} med QID, qid_rolle eller koordinat")
 
 
 def _foer_sted(pid: int, steder: dict, alle: dict, hvorfor: str) -> dict:
@@ -255,7 +261,7 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
                 _fejl(f"godserne {list(noegle)} og {list(egen)} er uenige om gruppen (gods {eid})")
         rep = medl[0]
         for r in medl[1:]:
-            for f in ("niveau", "sikkerhed", "qid", "lat", "lon", "type"):
+            for f in ("niveau", "sikkerhed", "qid", "qid_rolle", "lat", "lon", "type"):
                 if r.get(f) != rep.get(f):
                     _fejl(f"godserne {list(noegle)} er uenige om {f} (gods {rep['id']} og {r['id']})")
             for f in ("genbrug_place_id", "parent_id", "genbrug_ryddet"):
@@ -285,20 +291,25 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
         gh = rep["godshandling"]
         genbrug = gh.get("genbrug_place_id")
         koord = rep["lat"] is not None
+        har_qid = rep["niveau"] in (1, 2)
         k = {"art": "gods", "godser": [gods[e] for e in noegle], "estate_ids": list(noegle), "rep": rep,
-             "genbrug": genbrug, "type": rep["type"], "qid": rep["qid"] if rep["niveau"] in (1, 2) else None,
+             "genbrug": genbrug, "type": rep["type"],
+             # `qid` = værdien i kolonnen wikidata_qid: kun en identitet. Et lånt punkt giver NULL (QID'et står kun i
+             # ændringssættets beskrivelse, `laant_qid`). `skriv` = saet_stedkoordinat skal kaldes (koordinat/identitet).
+             "qid": rep["qid"] if har_qid and rep.get("qid_rolle") == "identitet" else None,
+             "laant_qid": rep["qid"] if har_qid and rep.get("qid_rolle") == "laant" else None, "skriv": har_qid,
              "lat": rep["lat"], "lon": rep["lon"], "sikkerhed": rep["sikkerhed"] if koord else None}
         if genbrug is not None:
             fs = _foer_sted(genbrug, steder, alle, f"genbrugt af godserne {list(noegle)}")
             if genbrug in steder:
                 linje = steder[genbrug]
-                for f in ("niveau", "qid", "lat", "lon", "sikkerhed", "type"):
+                for f in ("niveau", "qid", "qid_rolle", "lat", "lon", "sikkerhed", "type"):
                     if linje.get(f) != rep.get(f):
                         _fejl(f"sted {genbrug} er genbrugt af godserne {list(noegle)}, men stedets egen linje er "
                               f"uenig med godslinjen om {f} — afgør det i arket/flet (fx et arkvalg på kun den ene)")
             if rep["type"] == "region" and fs["lat"] is not None:
                 _fejl(f"sted {genbrug}: et områdemajorat (region) kan ikke genbruge et sted med koordinat")
-            if k["qid"] is not None:  # så kaldes saet_stedkoordinat, som skriver lat/lon (også NULL)
+            if k["skriv"]:  # så kaldes saet_stedkoordinat, som skriver lat/lon (også NULL)
                 _bevar_koordinat(genbrug, rep["lat"], fs, f"godshandlingen {list(noegle)} (QID uden koordinat)")
             k["foer_sted"] = fs
             k["navn"] = None
@@ -334,7 +345,9 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
             continue
         fs = _foer_sted(pid, steder, alle, "sted-linjen")
         _bevar_koordinat(pid, r["lat"], fs, f"skrivningen (type {r.get('type')!r})")
-        klynger.append({"art": "sted", "pid": pid, "foer_sted": fs, "qid": r["qid"], "lat": r["lat"],
+        klynger.append({"art": "sted", "pid": pid, "foer_sted": fs, "skriv": True,
+                        "qid": r["qid"] if r.get("qid_rolle") == "identitet" else None,
+                        "laant_qid": r["qid"] if r.get("qid_rolle") == "laant" else None, "lat": r["lat"],
                         "lon": r["lon"], "sikkerhed": r["sikkerhed"] if r["lat"] is not None else None,
                         "type": r.get("type"), "parent": ("-", None)})
 
@@ -396,9 +409,12 @@ def _spring(k: dict, n: int, art: str, rid: int) -> str:
   END IF;"""
 
 
-def _nyt_saet(n: int, art: str, rid: int, subjekt: str) -> str:
+def _nyt_saet(n: int, art: str, rid: int, subjekt: str, laant_qid: str | None = None) -> str:
+    # Et lånt punkt skriver intet QID i kolonnen; QID'et står kun her i beskrivelsen (kun validerede Q-tal).
+    laant = f" · punkt lånt fra {laant_qid}" if laant_qid else ""
+    assert laant_qid is None or QID.match(laant_qid), laant_qid
     return f"""  -- 4. Klyngens eget ændringssæt; beviser sætgrænsen (begin_change_set genbruger ellers et aktivt sæt).
-  v_cs := public.begin_change_set('{OPERATION}', '{PRAEFIKS} {art} {rid}', '{subjekt}', {rid});
+  v_cs := public.begin_change_set('{OPERATION}', '{PRAEFIKS} {art} {rid}{laant}', '{subjekt}', {rid});
   IF v_cs IS NULL OR current_setting('app.change_set_id', true) IS DISTINCT FROM v_cs::text
      OR EXISTS (SELECT 1 FROM pg_temp.ks2_saet s WHERE s.change_set = v_cs)
      OR EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.change_set_id = v_cs) THEN
@@ -468,7 +484,7 @@ def _gods_blok(k: dict, af: int) -> str:
     else:
         l.append("  v_parent := NULL;")
     l.append(_spring(k, n, "gods", rid))
-    l.append(_nyt_saet(n, "gods", rid, "estate"))
+    l.append(_nyt_saet(n, "gods", rid, "estate", k.get("laant_qid")))
     l.append("  -- 5. Kernen: godsstedet (genbrug eller nyt) og godsernes godssted_id; så koordinaten i samme sæt.")
     l.append(f"  v_sted := private.opret_godssted({_ids(ids)}, {_tekst(k['navn'])}, "
              f"{k['genbrug'] if k['genbrug'] is not None else 'NULL'}, {_tekst(k['type'])}, v_parent);")
@@ -483,7 +499,7 @@ def _gods_blok(k: dict, af: int) -> str:
        AND p.type = {_tekst(k['type'])} AND p.parent_id IS NOT DISTINCT FROM v_parent) THEN
     RAISE EXCEPTION 'KORT_SPOR2_KONTROL: klynge {n}: opret_godssted gav ikke det ventede nye sted (%)', v_sted;
   END IF;""")
-    if k["qid"] is not None:
+    if k["skriv"]:
         l.append("  " + _saet_kald("v_sted", k))
         l.append(f"""  IF NOT EXISTS ({_maal_sql('v_sted', k, _tekst(k['type']))}) THEN
     RAISE EXCEPTION 'KORT_SPOR2_KONTROL: klynge {n}: godsstedet har ikke målværdierne';
@@ -521,7 +537,7 @@ def _sted_blok(k: dict, af: int) -> str:
     v_grund := 'sted {pid} har allerede målværdierne';
   END IF;""",
          _spring(k, n, "sted", pid),
-         _nyt_saet(n, "sted", pid, "place"),
+         _nyt_saet(n, "sted", pid, "place", k.get("laant_qid")),
          "  -- 5. Kernen: koordinat og proveniens i én UPDATE (land/region: ingen koordinat, kun type og QID).",
          "  " + _saet_kald(str(pid), k),
          f"""  -- 6. Kontrol: målværdierne, og sættet rører kun stedet.

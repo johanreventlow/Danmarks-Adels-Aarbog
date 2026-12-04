@@ -46,7 +46,8 @@ def raekke(art, id_, niveau, sikkerhed=None, kerne=True, qid="auto", lat="auto",
             {"navn": f"Sted {id_}", "lat": None, "lon": None, "type": None, "parent_id": parent_id,
              "koord_kilde": None, "koord_sikkerhed": None, "wikidata_qid": None})
     return {"art": art, "id": id_, "navn": f"{'Gods' if art == 'gods' else 'Sted'} {id_}", "niveau": niveau,
-            "sikkerhed": sikkerhed, "qid": qid, "lat": lat, "lon": 10.0 + id_ / 1000 if punkt else None,
+            "sikkerhed": sikkerhed, "qid": qid, "qid_rolle": "identitet" if qid else None, "lat": lat,
+            "lon": 10.0 + id_ / 1000 if punkt else None,
             "type": typ if punkt else None, "godshandling": gh, "foer": foer, "kandidater": kandidater}
 
 
@@ -1167,6 +1168,47 @@ def test_html_fil_findes_via_svarenes_filnavn_eller_afvises(miljo):
     sv = svarfil(tmp, html, res, html_fil="findes-ikke.html")
     with pytest.raises(SystemExit, match="findes ikke"):
         flet.flet(inp, sv, tmp / "ud" / "x.jsonl")
+
+
+# --- QID-rollen i flet ---------------------------------------------------------------------------------------------
+
+def test_rolle_for_upraecist_beholder_rollen_og_forkert_identitet_rydder_den(tmp_path):
+    a, b = _to_med_samme_qid((1, 2))
+    b["qid_rolle"] = "laant"
+    ud, _ = _flet_stikproeve(tmp_path, [a, b], {"sted:1": "for_upraecist", "sted:201": "for_upraecist"})
+    assert ud["sted:1"]["qid_rolle"] == "identitet" and ud["sted:201"]["qid_rolle"] == "laant"
+    c = raekke("sted", 5, 2, "omtrentlig")
+    c["qid_rolle"] = "laant"
+    ud, _ = _flet_stikproeve(tmp_path / "f", [c], {"sted:5": "forkert_identitet"})
+    assert (ud["sted:5"]["niveau"], ud["sted:5"]["qid"], ud["sted:5"]["qid_rolle"]) == (3, None, None)
+
+
+@pytest.mark.parametrize("praec,rolle", [("praecis", "identitet"), ("omtrentlig", "laant")])
+def test_rolle_arkvalg_praecis_er_identitet_omtrentlig_er_laant_og_arves_af_partneren(tmp_path, praec, rolle):
+    s, g, q = _halvt_par("sted")
+    ud, _, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "kandidat", "qid": q, "praecision": praec}})
+    assert ud["sted:801"]["qid_rolle"] == ud["gods:802"]["qid_rolle"] == rolle
+
+
+def test_rolle_ingen_giver_ingen_rolle_og_spring_beholder_raekken(tmp_path):
+    s, g, _ = _halvt_par("sted")
+    ud, _, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "ingen"}})
+    assert ud["sted:801"]["qid_rolle"] is None and ud["gods:802"]["qid_rolle"] is None
+    t = tre(410)
+    ud = _flet_raekker(tmp_path / "s", [t], {"sted:410": {"valg": "spring"}})
+    assert ud["sted:410"]["qid_rolle"] is None
+
+
+def test_rolle_vises_paa_vaerdilinjen(tmp_path):
+    r = _laant_raekke(2)
+    r["qid_rolle"] = "laant"
+    inp = skriv_input(tmp_path / "i", [r])
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [r]), tmp_path / "ud" / "a.html", 1)
+    assert "lånt" in render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    r["qid_rolle"] = "identitet"
+    inp = skriv_input(tmp_path / "j", [r])
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "j", [r]), tmp_path / "ud" / "b.html", 1)
+    assert "stedet selv" in render(tmp_path, tmp_path / "ud" / "b.html")["made"][0]
 
 
 # --- runde 2, R5: kortteksten for et lånt punkt (niveau 2) ---------------------------------------------------------

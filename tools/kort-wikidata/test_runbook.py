@@ -33,7 +33,8 @@ PERSON = "Fiktiva Personsdatter"  # opdigtet personnavn, der aldrig må nå data
 
 # --- fiksturer ----------------------------------------------------------------------------------------------------
 
-def sted(id_, navn, niveau=1, sikkerhed="sikker", qid="auto", lat="auto", lon="auto", typ="by", foer=None):
+def sted(id_, navn, niveau=1, sikkerhed="sikker", qid="auto", lat="auto", lon="auto", typ="by", foer=None,
+         rolle="identitet"):
     punkt = niveau in (1, 2) and typ not in ("land", "region")
     if qid == "auto":
         qid = f"Q{2100000 + id_}" if niveau in (1, 2) else None
@@ -46,19 +47,20 @@ def sted(id_, navn, niveau=1, sikkerhed="sikker", qid="auto", lat="auto", lon="a
     f.update(foer or {})
     return {"art": "sted", "id": id_, "navn": navn, "niveau": niveau,
             "sikkerhed": sikkerhed if lat is not None else None,
-            "qid": qid, "lat": lat, "lon": lon, "type": typ if niveau in (1, 2) else None, "godshandling": None,
+            "qid": qid, "qid_rolle": rolle if qid else None, "lat": lat, "lon": lon,
+            "type": typ if niveau in (1, 2) else None, "godshandling": None,
             "foer": f, "kandidater": [{"qid": qid, "label": navn, "type": typ, "lat": lat, "lon": lon, "km": 0.0,
                                        "kerne": True}] if qid else []}
 
 
 def gods(id_, navn, gruppe, niveau=1, sikkerhed="sikker", qid="Q2100500", lat=56.5, lon=9.5, typ="gods",
-         genbrug=None, parent=None, sted_id=None, slags="gård", foer=None):
+         genbrug=None, parent=None, sted_id=None, slags="gård", foer=None, rolle="identitet"):
     if niveau in (3, 4):
         qid = lat = lon = sikkerhed = None
     f = {"navn": navn, "slags": slags, "sted_id": sted_id, "godssted_id": None}
     f.update(foer or {})
     return {"art": "gods", "id": id_, "navn": navn, "niveau": niveau, "sikkerhed": sikkerhed, "qid": qid,
-            "lat": lat, "lon": lon, "type": typ,
+            "qid_rolle": rolle if qid else None, "lat": lat, "lon": lon, "type": typ,
             "godshandling": {"estate_ids": list(gruppe), "genbrug_place_id": genbrug, "parent_id": parent},
             "foer": f, "kandidater": []}
 
@@ -627,3 +629,51 @@ def test_minor5_og_7_tekst_og_standard_strings(tmp_path):
     assert "redigeret efter spor 2''s DDL" in sql
     assert "current_setting('standard_conforming_strings') IS DISTINCT FROM 'on'" in sql
     assert "KORT_SPOR2_STANDARD_STRINGS" in sql
+
+
+# --- QID-rollen: wikidata_qid er altid identitet ----------------------------------------------------------------------
+
+def test_laant_sted_skriver_null_qid_men_koordinat_og_beskrivelse_med_qid(tmp_path):
+    laant = sted(31, "Nordlund", niveau=2, sikkerhed="omtrentlig", rolle="laant")
+    ident = sted(32, "Sydlund")
+    sql, _, _ = generer(tmp_path, [laant, ident])
+    bl = blok(sql, next(x for x in klynger(sql) if x["steder"] == "31")["nr"])
+    bi = blok(sql, next(x for x in klynger(sql) if x["steder"] == "32")["nr"])
+    assert re.search(r"private\.saet_stedkoordinat\(31, 55\.031::double precision, 10\.031::double precision, 'wikidata', NULL::text, 'omtrentlig', 'by'\)", bl)
+    assert "'kort-spor2: sted 31 · punkt lånt fra Q2100031'" in bl
+    assert "p.wikidata_qid IS NOT DISTINCT FROM NULL::text" in bl.split("saet_stedkoordinat")[-1]   # målkontrollen
+    assert re.search(r"private\.saet_stedkoordinat\(32, 55\.032::double precision, 10\.032::double precision, 'wikidata', 'Q2100032', 'sikker', 'by'\)", bi)
+    assert "punkt lånt" not in bi and "'kort-spor2: sted 32'" in bi
+
+
+def test_laant_godssted_skriver_null_qid_og_beskrivelsen_nævner_emnet(tmp_path):
+    g = gods(41, "Nordgård", [41], niveau=2, sikkerhed="omtrentlig", qid="Q2100541", rolle="laant")
+    sql, _, _ = generer(tmp_path, [g])
+    b = blok(sql, klynger(sql)[0]["nr"])
+    assert re.search(r"private\.saet_stedkoordinat\(v_sted, 56\.5::double precision, 9\.5::double precision, 'wikidata', NULL::text, 'omtrentlig', 'gods'\)", b)
+    assert "'kort-spor2: gods 41 · punkt lånt fra Q2100541'" in b
+
+
+def test_identitets_godssted_skriver_qid(tmp_path):
+    sql, _, _ = generer(tmp_path, [gods(42, "Sydgård", [42], qid="Q2100542")])
+    b = blok(sql, klynger(sql)[0]["nr"])
+    assert "'wikidata', 'Q2100542', 'sikker', 'gods')" in b and "punkt lånt" not in b
+
+
+@pytest.mark.parametrize("raekke_", [lambda: sted(51, "Uden Rolle"), lambda: gods(52, "Uden Rolle", [52])])
+def test_raekke_uden_qid_rolle_afvises(tmp_path, raekke_):
+    r = raekke_()
+    del r["qid_rolle"]
+    with pytest.raises(SystemExit, match="qid_rolle"):
+        generer(tmp_path, [r])
+
+
+def test_ugyldig_qid_rolle_og_rolle_paa_niveau_3_afvises(tmp_path):
+    r = sted(53, "Underlig")
+    r["qid_rolle"] = "maaske"
+    with pytest.raises(SystemExit, match="qid_rolle"):
+        generer(tmp_path, [r])
+    r = sted(54, "Ukendt", niveau=3)
+    r["qid_rolle"] = "identitet"
+    with pytest.raises(SystemExit, match="qid_rolle"):
+        generer(tmp_path / "x", [r])

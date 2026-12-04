@@ -84,11 +84,13 @@ def gods(i, navn, slags, sted_id, gruppe, niveau, qid, lat, lon, sik, typ, genbr
     gh = {"estate_ids": gruppe, "genbrug_place_id": genbrug, "parent_id": parent}
     if ryddet:
         gh["genbrug_ryddet"] = True
-    return {"art": "gods", "id": i, "navn": navn, "niveau": niveau, "sikkerhed": sik, "qid": qid, "lat": lat, "lon": lon,
+    return {"art": "gods", "id": i, "navn": navn, "niveau": niveau, "sikkerhed": sik, "qid": qid,
+            "qid_rolle": "identitet" if qid else None, "lat": lat, "lon": lon,
             "type": typ, "godshandling": gh,
             "foer": {"navn": navn, "slags": slags, "sted_id": sted_id, "godssted_id": None}, "kandidater": []}
 def sted(i, navn, niveau, qid, lat, lon, sik, typ):
-    return {"art": "sted", "id": i, "navn": navn, "niveau": niveau, "sikkerhed": sik, "qid": qid, "lat": lat, "lon": lon,
+    return {"art": "sted", "id": i, "navn": navn, "niveau": niveau, "sikkerhed": sik, "qid": qid,
+            "qid_rolle": "identitet" if qid else None, "lat": lat, "lon": lon,
             "type": typ, "godshandling": None, "foer": fs(navn), "kandidater": []}
 rows = [
     gods(-7301, "Lindholm", "gård", -7201, [-7301, -7302], 1, "Q2100500", 56.5, 9.5, "sikker", "gods", None, -7201),

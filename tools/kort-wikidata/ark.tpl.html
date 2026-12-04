@@ -106,15 +106,16 @@ function egetHtml(k) {
   const e = k.eget;
   if (!e) return '';
   const adv = e.i_kandidater ? '' : '<br><b>QID ikke blandt kandidaterne</b> (rækken har fået værdien af et andet sted, fx godset; vurder om punktet passer til dette sted).';
+  const rolle = e.qid_rolle === 'identitet' ? ' · <span class="meta">stedet selv</span>' : (e.qid_rolle === 'laant' ? ' · <span class="meta">lånt</span>' : '');
   if (e.laant) {
     // Niveau 2: punktet er lånt fra et andet emne (fx kommunen eller landsbyen); emnets navn er ikke stedets navn.
     return `<div class="kontekst"><b>Punkt lånt fra:</b> ${esc(e.label || 'ukendt label')} (${esc(e.kilde_type || 'type ukendt')}), <span class="meta">${esc(e.qid)}</span>
       · ${esc(e.sikkerhed || 'ingen sikkerhed')} · ${koord(e.lat, e.lon)}${e.land ? ' · ' + esc(e.land) : ''}
-      · ${links(e.qid, e.lat, e.lon)}${e.grund ? `<br><span class="meta">Grund: ${esc(e.grund)}</span>` : ''}${adv}</div>`;
+      · ${links(e.qid, e.lat, e.lon)}${rolle}${e.grund ? `<br><span class="meta">Grund: ${esc(e.grund)}</span>` : ''}${adv}</div>`;
   }
   return `<div class="kontekst"><b>Rækkens værdi (det, der bedømmes):</b> ${esc(e.label || 'ukendt label')} <span class="meta">${esc(e.qid)}</span>
     · type ${esc(e.type || 'ukendt')} · ${esc(e.sikkerhed || 'ingen sikkerhed')} · ${koord(e.lat, e.lon)}${e.land ? ' · ' + esc(e.land) : ''}
-    · ${links(e.qid, e.lat, e.lon)}${adv}</div>`;
+    · ${links(e.qid, e.lat, e.lon)}${rolle}${adv}</div>`;
 }
 function kandidatTabel(k) {
   if (!k.kandidater.length) return '<div class="meta">Ingen kandidater.</div>';
