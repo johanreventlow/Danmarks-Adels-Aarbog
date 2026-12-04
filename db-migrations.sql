@@ -55889,7 +55889,7 @@ SET LOCAL statement_timeout = '30s';
 -- kun køre oven på L0 og de fire eksisterende writerfunktioners kroppe fra den base eller blokkens egne endelige
 -- kroppe (genkørsel). Dermed overskriver CREATE OR REPLACE ikke en parallel ændring stiltiende.
 DO $import_evidens_drift$
-DECLARE r record; v_mangler text;
+DECLARE r record; v_mangler text; v_hjaelper text;
 BEGIN
   SELECT string_agg(x.objekt, ', ' ORDER BY x.objekt COLLATE "C") INTO v_mangler
     FROM (VALUES
@@ -55927,6 +55927,19 @@ BEGIN
         r.sig,r.nu,r.base,r.vores USING ERRCODE='55000';
     END IF;
   END LOOP;
+  -- ensure_reimport_operations erstattes ikke af blokken, men udføres lige herefter og genopbygger operations-CHECK'en.
+  -- Dens fulde definition bindes derfor (Task 8-review I2): krop (md5 af prosrc, ens i 7ab5f377, c1f4ad90 og schema.sql),
+  -- argumenter, resultattype, sprog, SECURITY INVOKER og search_path. En driftet hjælper kunne ellers tabe operationer.
+  SELECT md5(p.prosrc)||' | '||pg_catalog.pg_get_function_identity_arguments(p.oid)||' | '||p.prorettype::pg_catalog.regtype::text
+         ||' | '||l.lanname||' | '||CASE WHEN p.prosecdef THEN 'definer' ELSE 'invoker' END
+         ||' | '||coalesce(pg_catalog.array_to_string(p.proconfig,','),'')
+    INTO v_hjaelper
+    FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+   WHERE p.oid=pg_catalog.to_regprocedure('private.ensure_reimport_operations(text[])');
+  IF v_hjaelper IS DISTINCT FROM '93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog' THEN
+    RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: private.ensure_reimport_operations(text[]) er «%», forventet 7ab5f377''s «93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog» — intet ændret',
+      v_hjaelper USING ERRCODE='55000';
+  END IF;
 END
 $import_evidens_drift$;
 

@@ -4,7 +4,8 @@
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
 -- Grupper: register (operationsregistret, Task 5-7), struktur (Task 5: structure_create), persona (Task 6:
 -- record_persona_create, slaegt_tekst og de syv prædikater), placering (Task 7: header_evidence, record_placement og
--- den fælles placeringsplanlægger).
+-- den fælles placeringsplanlægger), acl (Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift på de nye
+-- funktioner og de fire rammefunktioner og ved en operations-CHECK, der ikke er den eksakte mængde; kræver blokken).
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base. Gruppen struktur indlæser selv
 -- reimport-writer-v2-bootstrap.sql i sin transaktion (no-op på en base, der allerede er v2).
@@ -17,9 +18,9 @@
   \echo 'IMPORT_EVIDENS_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','struktur','persona','placering') AS gruppe_kendt,
+SELECT :'gruppe' IN ('register','struktur','persona','placering','acl') AS gruppe_kendt,
        :'gruppe'='register' AS g_register, :'gruppe'='struktur' AS g_struktur, :'gruppe'='persona' AS g_persona,
-       :'gruppe'='placering' AS g_placering \gset
+       :'gruppe'='placering' AS g_placering, :'gruppe'='acl' AS g_acl \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_EVIDENS_TEST_FEJL: ukendt gruppe'
@@ -1466,5 +1467,105 @@ BEGIN
   PERFORM pg_temp.forvent('rolle_afvist (overskrift)',v_err2,'REIMPORT_WRITER_ROLE_FORBIDDEN');
 END $t$;
 \echo OK rolle_afvist
+ROLLBACK;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe acl (Task 8-review I2+I3): verify-enheden import-evidens-l1a (læst fra db-verify.sql, kør fra repo-roden) er
+-- grøn på basen med blokken og RØD med sin egen FEJL-tekst for hver af disse mutationer:
+--   - et klient-GRANT eller -REVOKE på en af de fire rammefunktioner, blokken erstatter og genfastsætter ACL på
+--     (red_finalize_reimport, red_reimport_batch_result, validate_reimport_writer_config,
+--     validate_reimport_authorization_payload), og på en af de nye funktioner;
+--   - en operations-CHECK, hvor en gammel operation er faldet ud, eller hvor en fremmed operation er kommet til.
+-- Hver mutation og verify-kørsel sker i sin egen undertransaktion (plpgsql-undtagelsesblok), som rulles tilbage; til sidst
+-- er enheden grøn igen, og alt rulles tilbage (BEGIN … ROLLBACK).
+-- =====================================================================================================================
+\if :g_acl
+\set acl_enhed `sed -n '/^-- BEGIN-VERIFY import-evidens-l1a$/,/^-- END-VERIFY import-evidens-l1a$/p' db-verify.sql`
+BEGIN;
+SET LOCAL client_min_messages = warning;
+CREATE TEMP TABLE acl_enhed(tekst text NOT NULL) ON COMMIT DROP;
+INSERT INTO acl_enhed VALUES (:'acl_enhed');
+DO $t$
+DECLARE
+  v_enhed text := (SELECT tekst FROM acl_enhed);
+  v_drop text; v_ops text; v_fejl text; r record; v_n integer := 0;
+BEGIN
+  IF v_enhed IS NULL OR position('DO $verify_import_evidens_l1a$' IN v_enhed) = 0 THEN
+    RAISE EXCEPTION 'TEST_FAILED: acl — verify-enheden import-evidens-l1a kunne ikke læses fra db-verify.sql (kør fra repo-roden)';
+  END IF;
+  -- Positiv kontrol: enheden er grøn på basen med blokken.
+  BEGIN
+    EXECUTE v_enhed;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'TEST_FAILED: acl — verify-enheden er rød før mutationerne: %', SQLERRM;
+  END;
+  -- En gammel operation, som ingen hændelse bruger (så CHECK'en kan genskabes uden den).
+  SELECT x INTO v_drop FROM unnest(ARRAY['reversal','activation','canonical_delta','legacy_migration']) x
+   WHERE NOT EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.operation = x) ORDER BY x LIMIT 1;
+  IF v_drop IS NULL THEN
+    RAISE EXCEPTION 'TEST_FAILED: acl — ingen gammel operation er ubrugt i basen; mutationen check_mangler kan ikke bygges';
+  END IF;
+  SELECT string_agg(x, ',' ORDER BY x COLLATE "C") INTO v_ops
+    FROM unnest(ARRAY['activation','canonical_delta','clause_evidence','clause_revision','header_evidence',
+                      'interpretation_proposal','legacy_migration','person_create','publication_identity',
+                      'publication_persona','record_persona','record_persona_create','record_placement',
+                      'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',
+                      'source_text_revision','structure_create']) x
+   WHERE x <> v_drop;
+  FOR r IN SELECT * FROM (VALUES
+      ('finalize_anon', 'GRANT EXECUTE ON FUNCTION public.red_finalize_reimport(uuid) TO anon',
+       'public.red_finalize_reimport(uuid) skal kun kunne kaldes af authenticated'),
+      ('finalize_service_role', 'GRANT EXECUTE ON FUNCTION public.red_finalize_reimport(uuid) TO service_role',
+       'public.red_finalize_reimport(uuid) skal kun kunne kaldes af authenticated'),
+      ('finalize_uden_authenticated', 'REVOKE EXECUTE ON FUNCTION public.red_finalize_reimport(uuid) FROM authenticated',
+       'public.red_finalize_reimport(uuid) skal kun kunne kaldes af authenticated'),
+      ('batch_result_public', 'GRANT EXECUTE ON FUNCTION public.red_reimport_batch_result(uuid,uuid) TO PUBLIC',
+       'public.red_reimport_batch_result(uuid,uuid) skal kun kunne kaldes af authenticated'),
+      ('batch_result_anon', 'GRANT EXECUTE ON FUNCTION public.red_reimport_batch_result(uuid,uuid) TO anon',
+       'public.red_reimport_batch_result(uuid,uuid) skal kun kunne kaldes af authenticated'),
+      ('writer_config_authenticated', 'GRANT EXECUTE ON FUNCTION private.validate_reimport_writer_config(jsonb) TO authenticated',
+       'den private funktion private.validate_reimport_writer_config(jsonb) kan kaldes af en klientrolle'),
+      ('authorization_payload_anon',
+       'GRANT EXECUTE ON FUNCTION private.validate_reimport_authorization_payload(jsonb,jsonb) TO anon',
+       'den private funktion private.validate_reimport_authorization_payload(jsonb,jsonb) kan kaldes af en klientrolle'),
+      ('authorization_payload_public',
+       'GRANT EXECUTE ON FUNCTION private.validate_reimport_authorization_payload(jsonb,jsonb) TO PUBLIC',
+       'den private funktion private.validate_reimport_authorization_payload(jsonb,jsonb) kan kaldes af en klientrolle'),
+      ('ny_writer_anon', 'GRANT EXECUTE ON FUNCTION public.red_apply_reimport_structure_create(uuid,text,jsonb) TO anon',
+       'public.red_apply_reimport_structure_create(uuid,text,jsonb) skal kun kunne kaldes af authenticated'),
+      ('ny_privat_authenticated', 'GRANT EXECUTE ON FUNCTION private.write_record_placement_import(uuid,text,jsonb) TO authenticated',
+       'den private funktion private.write_record_placement_import(uuid,text,jsonb) kan kaldes af en klientrolle'),
+      ('check_mangler',
+       format('ALTER TABLE private.reimport_event DROP CONSTRAINT reimport_event_operation_check; '
+              'ALTER TABLE private.reimport_event ADD CONSTRAINT reimport_event_operation_check CHECK(operation = ANY(%L::text[]))',
+              '{'||v_ops||'}'),
+       format('reimport_event_operation_check er ikke den lukkede operationsmængde: mangler {%s}, fremmede {}', v_drop)),
+      ('check_fremmed', 'SELECT private.ensure_reimport_operations(ARRAY[''fremmed_operation''])',
+       'reimport_event_operation_check er ikke den lukkede operationsmængde: mangler {}, fremmede {fremmed_operation}')
+    ) m(navn, mutation, forventet) LOOP
+    v_fejl := NULL;
+    BEGIN
+      EXECUTE r.mutation;
+      EXECUTE v_enhed;
+    EXCEPTION WHEN OTHERS THEN v_fejl := SQLERRM;
+    END;
+    IF v_fejl IS DISTINCT FROM 'FEJL: import-evidens-l1a — '||r.forventet THEN
+      RAISE EXCEPTION 'TEST_FAILED: acl % — verify-enheden gav «%», forventet «FEJL: import-evidens-l1a — %»',
+        r.navn, coalesce(v_fejl, 'grøn'), r.forventet;
+    END IF;
+    v_n := v_n + 1;
+  END LOOP;
+  -- Undertransaktionerne er rullet tilbage: enheden er grøn igen.
+  BEGIN
+    EXECUTE v_enhed;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'TEST_FAILED: acl — verify-enheden er rød efter mutationerne: %', SQLERRM;
+  END;
+  IF v_n <> 12 THEN
+    RAISE EXCEPTION 'TEST_FAILED: acl — % mutationer kørt, forventet 12', v_n;
+  END IF;
+END $t$;
+\echo OK acl
 ROLLBACK;
 \endif

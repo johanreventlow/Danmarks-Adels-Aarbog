@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # 7b L1a PR 2: deploy-blokken import-evidens-l1a oven på prods SQL-base.
 # Brug: bash tests/sql/test-import-evidens-upgrade.sh <db-præfiks> <base-commit>
+# Beviser: blokvagten (positivliste + negative mutanter), verify rød før, driftvagten afviser en driftet
+# ensure_reimport_operations, blok 2× (samme katalog og konfiguration), verify grøn, grupperne (også acl), fortryd-filen
+# docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql (afviser drift og brug; blok → fortryd → katalog og md5 som
+# basen → fortryd igen afvist → blok igen = samme katalog og md5), katalogparitet mod frisk schema.sql og fuld db-verify.
 # Scriptet opretter kun <præfiks>_f, <præfiks>_p og <præfiks>_v. De droppes ved succes og bevares ved fejl.
 set -euo pipefail
 
@@ -43,11 +47,71 @@ awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrat
 
 # Blokken opretter ingen tabeller og har ingen direkte ALTER. Den eneste katalogændring af en eksisterende tabel er
 # kaldet til ensure_reimport_operations, som udvider reimport_event_operation_check. 15 funktionsdefinitioner og de tre
-# navngivne DO-blokke er den låste deploy-overflade.
+# navngivne DO-blokke er den låste deploy-overflade. Vagten (Task 8-review I5) er en positivliste, ikke en sortliste:
+#   1. topniveau: kommentarer og dollar-citerede kroppe fjernes (toplevel), blokken deles ved »;«, og hver sætning skal
+#      være præcis én af de fire SET LOCAL-linjer, »DO $…$« eller begynde med CREATE OR REPLACE FUNCTION, REVOKE ALL ON
+#      FUNCTION eller GRANT EXECUTE ON FUNCTION (store/små bogstaver og linjeskift er ligegyldige). Dermed afvises
+#      CREATE [GLOBAL|LOCAL] [TEMP|TEMPORARY|UNLOGGED] TABLE, CREATE TABLE … AS, SELECT … INTO og ALTER TABLE på topniveau.
+#   2. hele teksten, også kroppene, med små bogstaver og samlede blanktegn: ingen »create … table«, »alter table« eller
+#      »into temp/temporary/unlogged/table«, og intet dynamisk SQL: ordet »execute« må kun stå i »grant execute on
+#      function« (blokken har ingen EXECUTE i en krop; dermed er også sammensatte strenge som 'ALTER '||'TABLE' og
+#      EXECUTE 'SELECT … INTO x' lukket som klasse).
+#   3. præcis ét kald til ensure_reimport_operations (signaturnavne i to_regprocedure tæller ikke).
+toplevel() {
+  LC_ALL=C awk '
+  function norm(s) { gsub(/[ \t\r]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+  BEGIN { tag = ""; sq = 0; buf = "" }
+  {
+    line = $0; n = length(line); i = 1
+    while (i <= n) {
+      c = substr(line, i, 1)
+      if (tag != "") {
+        if (substr(line, i, length(tag)) == tag) { i += length(tag); tag = ""; continue }
+        i++; continue
+      }
+      if (sq) {
+        buf = buf c
+        if (c == "\047") {
+          if (substr(line, i + 1, 1) == "\047") { buf = buf "\047"; i += 2; continue }
+          sq = 0
+        }
+        i++; continue
+      }
+      if (substr(line, i, 2) == "--") break
+      if (c == "\047") { sq = 1; buf = buf c; i++; continue }
+      if (c == "$" && match(substr(line, i), /^\$([A-Za-z_][A-Za-z_0-9]*)?\$/)) {
+        tag = substr(line, i, RLENGTH); i += RLENGTH; buf = buf "$$"; continue
+      }
+      if (c == ";") { s = norm(buf); if (s != "") print s; buf = ""; i++; continue }
+      buf = buf c; i++
+    }
+    buf = buf " "
+  }
+  END { s = norm(buf); if (s != "") print s; if (tag != "" || sq) print "UAFSLUTTET CITAT" }
+  ' "$1"
+}
 blokvagt() {
-  local fil=$1
-  ! grep -Eq '^[[:space:]]*CREATE[[:space:]]+TABLE' "$fil" || return 1
-  ! grep -Eq '^[[:space:]]*ALTER[[:space:]]+TABLE' "$fil" || return 1
+  local fil=$1 s u fuld
+  while IFS= read -r s; do
+    u=$(LC_ALL=C tr 'a-z' 'A-Z' <<<"$s")
+    case "$u" in
+      "SET LOCAL LOCK_TIMEOUT = '2S'"|"SET LOCAL STATEMENT_TIMEOUT = '30S'") ;;
+      "SET LOCAL LOCK_TIMEOUT TO DEFAULT"|"SET LOCAL STATEMENT_TIMEOUT TO DEFAULT") ;;
+      'DO $$') ;;
+      'CREATE OR REPLACE FUNCTION '*|'REVOKE ALL ON FUNCTION '*|'GRANT EXECUTE ON FUNCTION '*) ;;
+      *) echo "blokvagt: sætning uden for positivlisten: ${s:0:120}" >&2; return 1 ;;
+    esac
+  done < <(toplevel "$fil")
+  fuld=$(LC_ALL=C tr '\n\t\r' '   ' < "$fil" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -s ' ')
+  if LC_ALL=C grep -Eq 'create (global |local )?((temp|temporary|unlogged) )?table|alter table|into (temp|temporary|unlogged|table) ' <<<"$fuld"; then
+    echo "blokvagt: tabeloprettelse eller ALTER TABLE i blokkens tekst" >&2; return 1
+  fi
+  if LC_ALL=C sed 's/grant execute on function//g' <<<"$fuld" | LC_ALL=C grep -Eq '(^|[^a-z0-9_])execute([^a-z0-9_]|$)'; then
+    echo "blokvagt: dynamisk SQL (execute) i blokkens tekst" >&2; return 1
+  fi
+  [ "$(LC_ALL=C grep -oE 'ensure_reimport_operations *\([^)]*\)' <<<"$fuld" \
+       | LC_ALL=C grep -cvE '^ensure_reimport_operations *\(text\[\]\)$')" = 1 ] \
+    || { echo "blokvagt: ikke præcis ét kald til ensure_reimport_operations" >&2; return 1; }
   [ "$(grep -c 'PERFORM private.ensure_reimport_operations' "$fil")" = 1 ] || return 1
   [ "$(grep -c '^DO \$import_evidens_drift\$$' "$fil")" = 1 ] || return 1
   [ "$(grep -c '^DO \$import_evidens_operations\$$' "$fil")" = 1 ] || return 1
@@ -59,9 +123,42 @@ blokvagt() {
   done
 }
 blokvagt "$tmp/deploy.sql" || fail "blokvagten afviste deploy-blokken"
-cp "$tmp/deploy.sql" "$tmp/deploy-mutant.sql"
-printf '\nCREATE TABLE private.import_evidens_mutant(id integer);\n' >> "$tmp/deploy-mutant.sql"
-! blokvagt "$tmp/deploy-mutant.sql" || fail "blokvagten afviste ikke CREATE TABLE-mutanten"
+# Negative mutanter: hver form indsat (fra den rene blok) lige før END-markøren skal få vagten til at fejle.
+mutant_nr=0
+mutant() {
+  mutant_nr=$((mutant_nr + 1))
+  MUTANT="$1" awk -v til="$TIL" '$0 == til { print ENVIRON["MUTANT"] } { print }' "$tmp/deploy.sql" \
+    > "$tmp/deploy-mutant.sql"
+  ! blokvagt "$tmp/deploy-mutant.sql" 2>/dev/null || fail "blokvagten afviste ikke mutant $mutant_nr: $1"
+}
+mutant 'CREATE TABLE private.import_evidens_mutant(id integer);'
+mutant 'create table private.import_evidens_mutant(id integer);'
+mutant 'CREATE UNLOGGED TABLE private.import_evidens_mutant(id integer);'
+mutant 'Create Temp Table import_evidens_mutant(id integer);'
+mutant 'CREATE TEMPORARY TABLE import_evidens_mutant(id integer);'
+mutant 'CREATE GLOBAL TEMPORARY TABLE import_evidens_mutant(id integer);'
+mutant 'CREATE TABLE IF NOT EXISTS private.import_evidens_mutant(id integer);'
+mutant 'CREATE TABLE private.import_evidens_mutant AS SELECT 1 AS id;'
+mutant 'create table private.import_evidens_mutant as select 1 as id;'
+mutant 'SELECT 1 AS id INTO private.import_evidens_mutant;'
+mutant 'select 1 as id into unlogged import_evidens_mutant;'
+mutant 'SELECT 1 AS id INTO TEMP import_evidens_mutant;'
+mutant 'ALTER TABLE private.reimport_event ADD COLUMN mutant integer;'
+mutant 'alter table private.reimport_event add column mutant integer;'
+mutant "$(printf 'ALTER\nTABLE private.reimport_event\n  ADD COLUMN mutant integer;')"
+mutant "$(printf 'CREATE\n  UNLOGGED\n  TABLE private.import_evidens_mutant(id integer);')"
+mutant 'ALTER TABLE IF EXISTS ONLY private.reimport_event DROP CONSTRAINT reimport_event_operation_check;'
+mutant "DO \$m\$ BEGIN EXECUTE 'alter table private.reimport_event add column mutant integer'; END \$m\$;"
+mutant 'DO $m$ BEGIN CREATE TABLE private.import_evidens_mutant(id integer); END $m$;'
+mutant "DO \$m\$ BEGIN EXECUTE 'SELECT 1 AS id INTO TABLE private.import_evidens_mutant'; END \$m\$;"
+mutant "DO \$m\$ BEGIN EXECUTE 'SELECT 1 AS id INTO private.import_evidens_mutant'; END \$m\$;"
+mutant "DO \$m\$ BEGIN EXECUTE 'ALTER '||'TABLE private.reimport_event ADD COLUMN mutant integer'; END \$m\$;"
+mutant "DO \$m\$ BEGIN PERFORM private.ensure_reimport_operations(ARRAY['mutant']); END \$m\$;"
+mutant "SELECT private.ensure_reimport_operations(ARRAY['mutant']);"
+mutant 'INSERT INTO private.vocab(scheme,code,label) VALUES (''x'',''y'',''z'');'
+mutant 'SET LOCAL session_replication_role = replica;'
+mutant 'GRANT ALL ON FUNCTION public.red_finalize_reimport(uuid) TO anon;'
+[ "$mutant_nr" = 27 ] || fail "blokvagtens mutanter: $mutant_nr kørt, forventet 27"
 
 # Verify-enheden bruges både til før- og efterbeviset.
 awk '$0=="-- BEGIN-VERIFY import-evidens-l1a" {p=1} p{print} $0=="-- END-VERIFY import-evidens-l1a" {p=0}' \
@@ -104,8 +201,22 @@ konfiguration() { a "$1" "SELECT jsonb_build_object(
             WHERE scheme='observation_kind' AND code='slaegt_tekst'),
   'predicates',(SELECT jsonb_agg(to_jsonb(p)-'created_at' ORDER BY p.predicate COLLATE \"C\")
                   FROM private.interpretation_predicate p WHERE introduced_in='trin7b-l1a'))::text"; }
+# md5 over alle funktioner i public/private: signatur, md5(prosrc) og hele ACL'en (alle roller, sorteret). Sammen med
+# katalogpariteten (layoutfri definition, klient-ACL, constraints) er det »katalog og md5 som basen«.
+md5s() { a "$1" "SELECT md5(string_agg(p.oid::regprocedure::text||'='||md5(p.prosrc)||'|'||
+  coalesce((SELECT string_agg(CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END||':'||x.privilege_type,
+                              ',' ORDER BY 1)
+              FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) x),''),
+  E'\n' ORDER BY p.oid::regprocedure::text COLLATE \"C\"))
+  FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)"; }
+# Kører en mutation og en SQL-fil i ÉN transaktion; filen skal fejle med koden $4. Transaktionen rulles dermed tilbage.
+skal_afvise() { local db=$1 mutation=$2 fil=$3 kode=$4 navn=$5 out
+  out=$(env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$db" -c "$mutation" -f "$fil" 2>&1) \
+    && { echo "$out" >&2; fail "$navn: $(basename "$fil") blev ikke afvist"; }
+  grep -q "$kode" <<<"$out" || { echo "$out" >&2; fail "$navn: afvist uden $kode"; }
+}
 grupper() { local g out
-  for g in register struktur persona placering; do
+  for g in register struktur persona placering acl; do
     out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v gruppe="$g" -d "$1" \
       -f tests/sql/test-import-evidens.sql 2>&1) \
       || { echo "$out" | tail -20 >&2; fail "test-import-evidens.sql gruppe $g fejlede på $1"; }
@@ -131,12 +242,24 @@ kat "$dbf" "$tmp/kat-fresh.txt"
 [ "$(nye "$dbf")" = '4,7,1,7' ] || fail "frisk schema.sql har L1a-overfladen $(nye "$dbf"), forventet 4,7,1,7"
 unit_groen "$dbf" frisk
 
-# Prod-formet base ved base-commit: schema.sql + db-migrations.sql (+ ACL), verify rød før blokken.
+# Prod-formet base ved base-commit: schema.sql + db-migrations.sql (+ ACL), verify rød før blokken. Basens katalog og
+# md5 gemmes til fortrydelsens bevis.
 build_base "$dbp"
 [ "$(nye "$dbp")" = '0,0,0,0' ] || fail "basen $base har allerede L1a-overfladen: $(nye "$dbp")"
 unit_roed "$dbp"
+kat "$dbp" "$tmp/kat-base.txt"
+md5_base=$(md5s "$dbp")
 
-# Deploy-blokken to gange, derefter verify, writergrupper og katalogparitet mod frisk schema.sql.
+# Driftvagten (Task 8-review I2): en driftet ensure_reimport_operations (krop eller SECURITY) afviser blokken, intet ændret.
+skal_afvise "$dbp" 'ALTER FUNCTION private.ensure_reimport_operations(text[]) SECURITY DEFINER' "$tmp/deploy.sql" \
+  IMPORT_EVIDENS_DRIFT 'driftvagt (hjælperen SECURITY DEFINER)'
+skal_afvise "$dbp" "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('private.ensure_reimport_operations(text[])'::regprocedure),
+  'Sikkerhedsnet', 'Sikkerhedsnet (driftet)'); END \$m\$" "$tmp/deploy.sql" \
+  IMPORT_EVIDENS_DRIFT 'driftvagt (hjælperens krop)'
+[ "$(nye "$dbp")" = '0,0,0,0' ] || fail "en afvist deploy efterlod L1a-overflade: $(nye "$dbp")"
+[ "$(md5s "$dbp")" = "$md5_base" ] || fail "en afvist deploy ændrede funktionerne"
+
+# Deploy-blokken to gange, derefter verify og writergrupperne (også acl).
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "første deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-once.txt"
 konfiguration_once=$(konfiguration "$dbp")
@@ -146,7 +269,58 @@ cmp -s "$tmp/kat-once.txt" "$tmp/kat-twice.txt" || fail "anden kørsel ændrede 
 [ "$(konfiguration "$dbp")" = "$konfiguration_once" ] || fail "anden kørsel ændrede vocab/prædikat-konfigurationen"
 unit_groen "$dbp" 'efter blokken to gange'
 [ "$(nye "$dbp")" = '4,7,1,7' ] || fail "efter blokken to gange er L1a-overfladen $(nye "$dbp"), forventet 4,7,1,7"
+md5_blok=$(md5s "$dbp")
 grupper "$dbp"
+
+# Fortryd (Task 8-review I4), før pariteten mod frisk schema.sql: det er base mod base, så det er uafhængigt af, om
+# grenens schema.sql har alle basens blokke. Først vagterne: en senere ændring af eftertilstanden eller brug af de nye
+# operationer afviser fortrydelsen, og intet ændres.
+FORTRYD=docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql
+[ -f "$FORTRYD" ] || fail "$FORTRYD mangler"
+skal_afvise "$dbp" "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.red_finalize_reimport(uuid)'::regprocedure),
+  'AS \$function\$', 'AS \$function\$ /* senere blok */'); END \$m\$" "$FORTRYD" \
+  IMPORT_EVIDENS_FORTRYD_DRIFT 'fortryd (rammefunktion ændret af en senere blok)'
+skal_afvise "$dbp" "SELECT private.ensure_reimport_operations(ARRAY['senere_operation'])" "$FORTRYD" \
+  IMPORT_EVIDENS_FORTRYD_DRIFT 'fortryd (en senere operation i CHECK)'
+skal_afvise "$dbp" 'GRANT EXECUTE ON FUNCTION private.write_structure_create(uuid,text,jsonb) TO authenticated' "$FORTRYD" \
+  IMPORT_EVIDENS_FORTRYD_DRIFT 'fortryd (fremmed GRANT)'
+skal_afvise "$dbp" 'ALTER FUNCTION private.ensure_reimport_operations(text[]) SECURITY DEFINER' "$FORTRYD" \
+  IMPORT_EVIDENS_FORTRYD_DRIFT 'fortryd (driftet hjælper)'
+skal_afvise "$dbp" "CREATE FUNCTION private.senere_bruger() RETURNS void LANGUAGE plpgsql AS
+  \$m\$ BEGIN PERFORM private.record_placement_semantik('{}'::jsonb); END \$m\$" "$FORTRYD" \
+  IMPORT_EVIDENS_FORTRYD_DRIFT 'fortryd (en senere funktion kalder en L1a-funktion)'
+skal_afvise "$dbp" "INSERT INTO public.source(id,titel,udgave,slags) VALUES (-990771,'fortryd-test','fixture-fortryd','DAA-udgave');
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  SELECT -990771,'fortryd-profil','fortryd-v1',private.reimport_canonical_json_sha256(c),c
+    FROM (SELECT '{\"writer_kind\":\"structure\",\"structure_profile_version\":\"fortryd-v1\"}'::jsonb AS c) x" "$FORTRYD" \
+  IMPORT_EVIDENS_FORTRYD_I_BRUG 'fortryd (en strukturprofil findes)'
+kat "$dbp" "$tmp/kat-afvist.txt"
+cmp -s "$tmp/kat-twice.txt" "$tmp/kat-afvist.txt" || fail "en afvist fortrydelse ændrede kataloget"
+[ "$(md5s "$dbp")" = "$md5_blok" ] || fail "en afvist fortrydelse ændrede funktionerne"
+
+# Fortryd → katalog og md5 som basen; vocab- og prædikatrækkerne står uændret (append-only); verify rød.
+out=$(env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$dbp" -f "$FORTRYD" 2>&1) \
+  || { echo "$out" >&2; fail "fortrydelsen fejlede"; }
+kat "$dbp" "$tmp/kat-fortrudt.txt"
+cmp -s "$tmp/kat-base.txt" "$tmp/kat-fortrudt.txt" \
+  || { diff "$tmp/kat-base.txt" "$tmp/kat-fortrudt.txt" | head -20 >&2; fail "kataloget efter fortryd ≠ basens"; }
+[ "$(md5s "$dbp")" = "$md5_base" ] || fail "funktionernes md5/ACL efter fortryd ≠ basens"
+[ "$(nye "$dbp")" = '0,0,1,7' ] || fail "efter fortryd er L1a-overfladen $(nye "$dbp"), forventet 0,0,1,7"
+[ "$(konfiguration "$dbp")" = "$konfiguration_once" ] || fail "fortrydelsen ændrede vocab/prædikat-rækkerne"
+unit_roed "$dbp"
+out=$(env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$dbp" -f "$FORTRYD" 2>&1) \
+  && { echo "$out" >&2; fail "anden fortrydelse blev ikke afvist"; }
+grep -q IMPORT_EVIDENS_FORTRYD_IKKE_DEPLOYET <<<"$out" || { echo "$out" >&2; fail "anden fortrydelse afvist uden IKKE_DEPLOYET"; }
+
+# Blokken igen: samme katalog og md5 som efter første deploy, verify grøn, grupperne grønne.
+out=$(deploy "$dbp") || { echo "$out" >&2; fail "deploy efter fortryd fejlede"; }
+kat "$dbp" "$tmp/kat-igen.txt"
+cmp -s "$tmp/kat-twice.txt" "$tmp/kat-igen.txt" || fail "kataloget efter blok → fortryd → blok ≠ efter blokken"
+[ "$(md5s "$dbp")" = "$md5_blok" ] || fail "funktionernes md5/ACL efter blok → fortryd → blok ≠ efter blokken"
+unit_groen "$dbp" 'efter blok → fortryd → blok'
+grupper "$dbp"
+
+# Katalogparitet mod frisk schema.sql.
 paritet "$tmp/kat-twice.txt" "kataloget efter blokken to gange ≠ frisk schema.sql"
 
 # Fuld db-verify på en separat, ens opgraderet base.

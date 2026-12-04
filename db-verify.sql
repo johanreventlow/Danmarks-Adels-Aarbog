@@ -14781,11 +14781,16 @@ END $verify_kort_spor3_perioder$;
 -- Prod før blokken er rød, fordi de fire red_apply_reimport_*-funktioner mangler.
 DO $verify_import_evidens_l1a$
 DECLARE
+  -- De fire nye offentlige writere og (sidst) de to eksisterende offentlige rammefunktioner, blokken erstatter og
+  -- genfastsætter ACL på (Task 8-review I3): samme lukkede klientsæt.
   v_red text[] := ARRAY[
     'public.red_apply_reimport_structure_create(uuid,text,jsonb)',
     'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)',
     'public.red_apply_reimport_header_evidence(uuid,text,jsonb)',
-    'public.red_apply_reimport_record_placement(uuid,text,jsonb)'];
+    'public.red_apply_reimport_record_placement(uuid,text,jsonb)',
+    'public.red_finalize_reimport(uuid)',
+    'public.red_reimport_batch_result(uuid,uuid)'];
+  -- De syv nye private funktioner og (sidst) de to eksisterende private rammefunktioner, blokken erstatter.
   v_private text[] := ARRAY[
     'private.write_structure_create(uuid,text,jsonb)',
     'private.write_record_persona_create(uuid,text,jsonb)',
@@ -14793,10 +14798,20 @@ DECLARE
     'private.record_placement_plan(bigint,jsonb)',
     'private.record_placement_preview(bigint,jsonb)',
     'private.write_header_evidence_import(uuid,text,jsonb)',
-    'private.write_record_placement_import(uuid,text,jsonb)'];
+    'private.write_record_placement_import(uuid,text,jsonb)',
+    'private.validate_reimport_writer_config(jsonb)',
+    'private.validate_reimport_authorization_payload(jsonb,jsonb)'];
+  -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
+  -- sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
+  v_ops_forventet text[] := ARRAY[
+    'activation','canonical_delta','clause_evidence','clause_revision','header_evidence','interpretation_proposal',
+    'legacy_migration','person_create','publication_identity','publication_persona','record_persona',
+    'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
+    'reversal','source_evidence','source_text_revision','structure_create'];
+  v_ops text[];
   f text; r record; v_def text; v_n integer;
 BEGIN
-  -- De offentlige writere findes og kan kun kaldes af authenticated.
+  -- De offentlige writere og rammefunktioner findes og kan kun kaldes af authenticated.
   FOREACH f IN ARRAY v_red LOOP
     IF to_regprocedure(f) IS NULL THEN
       RAISE EXCEPTION 'FEJL: import-evidens-l1a — % mangler', f;
@@ -14810,7 +14825,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- De private writere og planhjælpere findes og er lukkede for alle klientroller.
+  -- De private writere, planhjælpere og valideringsfunktioner findes og er lukkede for alle klientroller.
   FOREACH f IN ARRAY v_private LOOP
     IF to_regprocedure(f) IS NULL THEN
       RAISE EXCEPTION 'FEJL: import-evidens-l1a — % mangler', f;
@@ -14853,7 +14868,8 @@ BEGIN
     RAISE EXCEPTION 'FEJL: import-evidens-l1a — introduced_in=trin7b-l1a har % prædikater, forventet 7', v_n;
   END IF;
 
-  -- Operations-CHECK'en er valideret og kender alle fire nye operationer.
+  -- Operations-CHECK'en er valideret, har formen fra ensure_reimport_operations (= ANY af én tekstliste) og er præcis den
+  -- lukkede mængde: ingen gammel operation faldet ud, ingen fremmed kommet til, alle fire nye med.
   SELECT pg_get_constraintdef(c.oid) INTO v_def
     FROM pg_constraint c
    WHERE c.conrelid='private.reimport_event'::regclass AND c.contype='c'
@@ -14861,11 +14877,16 @@ BEGIN
   IF v_def IS NULL THEN
     RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check mangler eller er ikke valideret';
   END IF;
-  FOR r IN SELECT unnest(ARRAY['structure_create','record_persona_create','header_evidence','record_placement']) AS operation LOOP
-    IF v_def !~ ('(^|[^a-z_])'||r.operation||'([^a-z_]|$)') THEN
-      RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check kender ikke %', r.operation;
-    END IF;
-  END LOOP;
+  IF v_def !~ '^CHECK \(\(operation = ANY \(''\{[a-z_,]+\}''::text\[\]\)\)\)$' THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check har uventet form: %', v_def;
+  END IF;
+  v_ops := ARRAY(SELECT x FROM unnest(string_to_array(substring(v_def FROM '\{([a-z_,]+)\}'),',')) x
+                  ORDER BY x COLLATE "C");
+  IF v_ops IS DISTINCT FROM v_ops_forventet THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check er ikke den lukkede operationsmængde: mangler %, fremmede %',
+      ARRAY(SELECT x FROM unnest(v_ops_forventet) x EXCEPT SELECT y FROM unnest(v_ops) y ORDER BY 1),
+      ARRAY(SELECT y FROM unnest(v_ops) y EXCEPT SELECT x FROM unnest(v_ops_forventet) x ORDER BY 1);
+  END IF;
 
   -- L0's tabelliste klassificerer hver tabel, de fire writere kan skrive, som skelet eller audit.
   FOR r IN SELECT * FROM (VALUES
@@ -14888,6 +14909,6 @@ BEGIN
       RAISE EXCEPTION 'FEJL: import-evidens-l1a — L0 klassificerer ikke % som %', r.tabel,r.klasse;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* kun for authenticated; private writere lukkede; slaegt_tekst og syv prædikater; fire operationer i CHECK; L0-tabelliste dækker writerne';
+  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
 END $verify_import_evidens_l1a$;
 -- END-VERIFY import-evidens-l1a
