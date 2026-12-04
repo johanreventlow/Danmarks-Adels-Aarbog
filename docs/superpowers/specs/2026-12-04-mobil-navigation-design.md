@@ -1,6 +1,6 @@
 # Mobilappens navigation — design
 
-Dato: 2026-12-04 · Status: **udkast til projektejerens godkendelse** · Gren: `docs/mobil-navigation`
+Dato: 2026-12-04 · Status: **godkendt af projektejeren 5/12** · Gren: `docs/mobil-navigation`
 
 Brainstorm 30/11 og 4/12 (session »DAA - mobilapp«). Næste skridt efter godkendelse: tegninger i Claude Design
 (samme designsystem som webredesignet), derefter overdragelsesdokument og faseplan med én PR pr. fase.
