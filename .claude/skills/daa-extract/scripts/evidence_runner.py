@@ -1029,7 +1029,7 @@ def load_writer_profile(path: Any) -> dict[str, Any]:
     """Indlæs writerprofilen (profilfilen i references/reimport-profiles) med samme validator og hash som
     databasen (profile_sha256 = hash af writer_config). Den ene kilde til årstalsreglen."""
     from reimport_profile import load_profile  # sen import: reimport_profile importerer selv herfra
-    return load_profile(Path(path))
+    return load_profile(Path(path), allow_proposal=True)
 
 
 def _writer_profil_regel(profil: Any, ledger: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
@@ -1074,6 +1074,19 @@ def check_ledger_edition(ledger: Mapping[str, Any], edition: Any, writer_profile
             raise EligibilityError("LEDGER_WRITER_PROFIL_MISMATCH")
         if _ledger_regel(validated) != profil:
             raise EligibilityError("LEDGER_TEKSTAAR_REGEL_MISMATCH")
+
+
+def kontroller_ledger(ledger: Mapping[str, Any], edition: Any, writer_profile_sti: str | None) -> None:
+    """Ledgerens politik skal høre til udgaven, og for en v2-ledger skal reglen komme fra netop den writerprofil,
+    ledgeren binder (id og sha256): profilfilen er den ene kilde til årstalsafgørelsen. Mangler eller kan profilen
+    ikke læses, afvises v2-ledgeren (LEDGER_WRITER_PROFIL_MISMATCH); andre politikker ignorerer profilen."""
+    profil = None
+    if writer_profile_sti is not None:
+        try:
+            profil = load_writer_profile(writer_profile_sti)
+        except ValueError:  # ProfileError
+            profil = None
+    check_ledger_edition(ledger, edition, profil)
 
 
 def check_eligibility(ledger: Mapping[str, Any], record_key: str,

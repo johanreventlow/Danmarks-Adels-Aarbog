@@ -13,7 +13,12 @@
     "rendition_key": "daa-2018-20-pdftotext-r2",
     "rendition_kind": "pdf_text_layer",
     "rendition_metadata": {
-      "edition": "2018-20"
+      "edition": "2018-20",
+      "tekstaar_regel": {
+        "aktiv": false,
+        "begrundelse": "Slægterne uddøde i 1400-tallet; årstal i teksten er senere henvisninger, ikke tegn på levende personer (projektejerens afgørelse 2026-12-04).",
+        "afgjort": "projektejerens afgørelse 2026-12-04 (docs/decisions.md)"
+      }
     },
     "run_key_prefix": "reimport-interpretation-proposal:",
     "schema_version": "interpretation-proposal-manifest-v1"

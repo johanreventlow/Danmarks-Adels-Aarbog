@@ -39,7 +39,7 @@ import evidence_runner
 from build_43b_manifest import bundles_of, check_contract, forslagsprofil_sha256, runner_code_sha256
 from build_43b_proposal_manifest import afvisning_stopper, persona_rolle, stopgrund
 from evidence_runner import (EligibilityError, ResponseCache, build_gate_profile, build_gated_argv,
-                             canonical_clause_set, canonical_record_input, load_ledger,
+                             canonical_clause_set, canonical_record_input, kontroller_ledger, load_ledger,
                              prepare_call_dir, run_record_guarded, sha256_text)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools" / "afgoerelsespakke"))
@@ -49,19 +49,6 @@ import afgoerelsespakke  # noqa: E402
 #: Udfald, der stopper bundtet: `tool_use` er et brud på grænsen (review 35, P1), og
 #: `quota_exhausted` er spec §6.6's stopbetingelse.  Næste record sendes ikke.
 STOP_KINDS = ("tool_use", "quota_exhausted")
-
-
-def kontroller_ledger(ledger: Mapping[str, Any], edition: Any, writer_profile_sti: str | None) -> None:
-    """Ledgerens politik skal høre til udgaven, og for en v2-ledger skal reglen komme fra netop den writerprofil,
-    ledgeren binder (id og sha256): profilfilen er den ene kilde til årstalsafgørelsen. Mangler eller kan profilen
-    ikke læses, afvises v2-ledgeren (LEDGER_WRITER_PROFIL_MISMATCH); andre politikker ignorerer profilen."""
-    profil = None
-    if writer_profile_sti is not None:
-        try:
-            profil = evidence_runner.load_writer_profile(writer_profile_sti)
-        except ValueError:  # ProfileError
-            profil = None
-    evidence_runner.check_ledger_edition(ledger, edition, profil)
 
 
 def stop_reason(error_kind: str | None) -> str | None:

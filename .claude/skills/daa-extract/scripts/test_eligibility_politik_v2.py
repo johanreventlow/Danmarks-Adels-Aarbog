@@ -495,3 +495,52 @@ def test_r_eksporten_bruger_politikfilen_og_hasher_den():
     politik = R_POLICY.read_text(encoding="utf-8")
     for forbudt in ("dbConnect", "commandArgs", "Sys.getenv", "library("):
         assert forbudt not in politik
+
+
+@pytest.mark.parametrize(("suffix", "forventet"), [
+    ("-r2", 0), ("-r2-slaegt-tekst", 0), ("", 1),
+])
+def test_tekstaar_i_ledger_bundet_til_forslagsprofil(suffix, forventet):
+    sti = R2_PROFIL.with_name(f"daa-2018-20{suffix}-interpretation-proposal-v1.json")
+    profil = evidence_runner.load_writer_profile(sti)
+    metadata = profil["writer_config"]["rendition_metadata"]
+    regel = evidence_runner.tekstaar_regel_tilstand(
+        metadata.get("tekstaar_regel", evidence_runner.REGEL_MANGLER))
+    if suffix:
+        kildeprofil = evidence_runner.load_writer_profile(
+            sti.with_name(sti.name.replace("interpretation-proposal", "source-evidence")))
+        assert metadata["tekstaar_regel"] == kildeprofil["writer_config"]["rendition_metadata"]["tekstaar_regel"]
+
+    tekst = "Syntetisk henvisning fra 1950."
+    facts = {"person_status": "linked", "principal_living": False,
+             "import_record": True, "text": tekst}
+    aktiv, graense = evidence_runner.tekstaar_gaelder(regel, facts["import_record"])
+    aarsager = eligibility_reasons_v2(facts, graense, aktiv)
+    rows = {"I-1": {"status": "excluded" if aarsager else "eligible",
+                    "reasons": aarsager, "import_record": True,
+                    "record_input_sha256": evidence_runner.sha256_text(tekst)}}
+    ledger = _ledger(rows, profil, tekstaar_regel=regel)
+    evidence_runner.check_ledger_edition(ledger, "2018-20", profil)
+    assert sum("tekstaar_over_doedsgraense" in row["reasons"]
+               for row in ledger["records"].values()) == forventet
+
+
+@pytest.mark.parametrize("modul", ["build_43b_selection", "build_45_selection", "build_eligible_selection"])
+def test_udvalgsbygger_afviser_ledger_fra_forkert_udgave(modul, tmp_path, monkeypatch, capsys):
+    import importlib
+
+    profil = evidence_runner.load_writer_profile(R2_PROFIL)
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text(json.dumps(_ledger(_rows(), profil, tekstaar_regel={"aktiv": False})), encoding="utf-8")
+    runner_input = tmp_path / "runner-input.json"
+    runner_input.write_text('{"records": {}}', encoding="utf-8")
+    out = tmp_path / "udvalg.json"
+    args = [modul, "--runner-input", str(runner_input), "--ledger", str(ledger),
+            "--out", str(out), "--edition", "1939", "--writer-profile", str(R2_PROFIL)]
+    if modul == "build_45_selection":
+        args += ["--exclude-selection", str(runner_input)]
+    monkeypatch.setattr("sys.argv", args)
+
+    assert importlib.import_module(modul).main() == 1
+    assert "LEDGER_POLICY_EDITION_MISMATCH" in capsys.readouterr().out
+    assert not out.exists()

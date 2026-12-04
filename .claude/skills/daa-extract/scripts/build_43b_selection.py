@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from private_io import write_private_replace  # noqa: E402
 
 from evidence_runner import (EligibilityError, canonical_record_input, check_eligibility,
-                             load_ledger, sha256_text)
+                             kontroller_ledger, sha256_text)
 
 #: Strata-definitionen hashes og skrives ned FØR udvælgelsen, så den ikke kan
 #: justeres bagefter til at give et pænere udvalg.
@@ -62,12 +62,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runner-input", required=True)
     ap.add_argument("--ledger", required=True)
+    ap.add_argument("--edition", default="2018-20", help="Udgaven for runner-inputtet")
+    ap.add_argument("--writer-profile", help="Writerprofilen, som en v2-ledger er bygget efter")
     ap.add_argument("--out", required=True)
     ap.add_argument("--count", type=int, default=10)
     args = ap.parse_args()
 
     runner_input = json.loads(Path(args.runner_input).read_text(encoding="utf-8"))
-    ledger = load_ledger(json.loads(Path(args.ledger).read_text(encoding="utf-8")))
+    ledger = json.loads(Path(args.ledger).read_text(encoding="utf-8"))
+    try:
+        kontroller_ledger(ledger, args.edition, args.writer_profile)
+    except EligibilityError as exc:
+        print(str(exc))
+        return 1
     records = runner_input["records"]
 
     # --- preflight -------------------------------------------------------

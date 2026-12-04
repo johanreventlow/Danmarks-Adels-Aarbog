@@ -196,7 +196,7 @@ def _page_list(value: Any) -> bool:
         and all(a < b for a, b in zip(value, value[1:]))
 
 
-def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
+def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bool = False) -> None:
     if not isinstance(config, dict) or not WRITER_CONFIG_KEYS <= set(config) \
             or set(config) - WRITER_CONFIG_KEYS - WRITER_CONFIG_OPTIONAL_KEYS:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
@@ -226,6 +226,9 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
             tekstaar_regel_tilstand(metadata["tekstaar_regel"])
         except ValueError:
             _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if proposal and set(metadata) - {"tekstaar_regel"} == {"edition"}:
+        # Forslagsprofilen bruger en allerede forankret rendition og behøver kun udgaven.
+        return
     if config["rendition_kind"] == "pdf_text_layer":
         # pdf_sha256 og pdftotext_version kræves kun for et PDF-tekstlag.
         if set(metadata) - RENDITION_METADATA_OPTIONAL_KEYS != RENDITION_METADATA_KEYS \
@@ -443,7 +446,20 @@ def _validate_structure_profile(profile: dict[str, Any]) -> None:
         _fail("PROFILE_STRUCTURE_INVALID")
 
 
-def load_profile(path: Path) -> dict[str, Any]:
+def _validate_proposal_profile(profile: dict[str, Any]) -> None:
+    config = profile.get("writer_config")
+    if not isinstance(config, dict) or config.get("schema_version") != "interpretation-proposal-manifest-v1" \
+            or not _text(profile.get("profile_id")) or not _text(profile.get("profile_version")) \
+            or not _positive_int(profile.get("source_id")):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    metadata = config.get("rendition_metadata")
+    if not isinstance(metadata, dict) or metadata.get("edition") != profile.get("edition"):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    _assert_collation_stable(config)
+    _validate_writer_config(config, metadata.get("pdf_sha256"), proposal=True)
+
+
+def load_profile(path: Path, *, allow_proposal: bool = False) -> dict[str, Any]:
     try:
         profile = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -465,6 +481,9 @@ def load_profile(path: Path) -> dict[str, Any]:
         _validate_class_profile(profile, CLASS_PROFILES[profile["profile_schema_version"]])
     elif profile.get("profile_schema_version") == STRUCTURE_PROFILE_SCHEMA_VERSION:
         _validate_structure_profile(profile)
+    elif allow_proposal and "profile_schema_version" not in profile \
+            and profile.get("operation") == "interpretation_proposal":
+        _validate_proposal_profile(profile)
     else:
         _fail("PROFILE_FIELD_SET_INVALID")
     profile["profile_sha256"] = canonical_json_sha256(profile["writer_config"])
