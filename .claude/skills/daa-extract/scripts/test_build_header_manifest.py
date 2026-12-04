@@ -1137,5 +1137,118 @@ class Test1939Kort(unittest.TestCase):
         self.assertNotIn('Anna', repr(s))
 
 
+# ---------------------------------------------------------------------------------------------
+# 2018-20-r2 (7b L1a Task 9): samme opdigtede tekst som test_segment.R2_OPDIGTET
+# ---------------------------------------------------------------------------------------------
+from test_segment import R2_OPDIGTET, efter_linje  # noqa: E402
+
+R2_PROFIL = {'grammar': '2018-20-r2', 'entry_codes': ['IV', 'V', 'VI']}
+
+
+R2_HAANDSKREVET_LEGACY = legacy_for([
+    ('IV-1', 'IV', 1, 1, None, None),
+    ('IV-2', 'IV', 2, 2, None, None),
+    ('IV-3', 'IV', 3, 2, None, None),
+    ('IV-4', 'IV', 4, 3, None, 'I'),
+    ('IV-5', 'IV', 5, 3, None, 'I'),
+    ('IV-6', 'IV', 6, 3, None, 'II'),
+    ('IV-7', 'IV', 7, 3, None, 'II'),
+    ('V-1', 'V', 1, 1, None, None),
+    ('V-2', 'V', 2, 1, None, None),
+    ('VI-1', 'VI', 1, 1, None, None),
+    ('VI-2', 'VI', 2, 2, None, None),
+    ('VI-3', 'VI', 3, 2, None, None),
+    ('VI-4', 'VI', 4, 2, None, None),
+])
+
+
+def build_r2(text=R2_OPDIGTET, legacy=None):
+    return bhm.build_manifest(text.encode('utf-8'), R2_PROFIL,
+                              R2_HAANDSKREVET_LEGACY if legacy is None else legacy)
+
+
+class TestR2Grammatik(unittest.TestCase):
+    def setUp(self):
+        # De syntetiske fixture-klassifikationer ligger kun i testen, aldrig i produktionsfilen.
+        from test_segment import SYNTETISKE_KLASSIFIKATIONER
+        profil = segment.UDGAVE_PROFILER['2018-20-r2']
+        ny = {**profil['strukturklassifikationer'], **SYNTETISKE_KLASSIFIKATIONER}
+        patcher = mock.patch.dict(profil, {'strukturklassifikationer': ny})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_r2_overskrifter_og_regelversion(self):
+        m = build_r2()
+        self.assertEqual(m['header_rule_version'], 'header-2018-20-r2-v1')
+        linjer = [h for h in m['headers'] if h['kind'] == 'header_linje']
+        self.assertEqual([(h['parsed']['roman'], h['parsed']['found_via']) for h in linjer],
+                         [('IV', 'overskrift'), ('V', 'overskrift'), ('VI', 'sidehoved')])
+        self.assertEqual(linjer[0]['verbatim_text'], 'IV Den prøvende linje')
+        self.assertEqual(linjer[2]['verbatim_text'], 'VI')          # sidehovedet er beviset, ikke spændet
+        self.assertEqual(bhm.summary(m)['counts']['headers'],
+                         {'header_linje': 3, 'header_slaegtled': 6, 'header_kuld': 2, 'header_aegteskab': 1})
+        self.assertTrue(all(m['invariants'].values()), m['invariants'])
+        self.assertEqual({p['status'] for p in m['placements']}, {'machine_ok'})
+        self.assertEqual(len(m['placements']), 13)                   # unummererede har ingen trykt plads
+        text = R2_OPDIGTET
+        for h in m['headers']:
+            self.assertEqual(project_rendition(text[h['char_from']:h['char_to']])[0], h['verbatim_text'])
+            self.assertEqual(h['element_id'], f"header:{h['char_from']}")
+
+    def test_r2_kuld_ikke_linje(self):
+        m = build_r2()
+        en_linje = [h for h in m['headers'] if h['verbatim_text'].startswith('Tredje')
+                    or h['parsed'].get('nr_fra') is not None]
+        self.assertEqual([(h['kind'], h['verbatim_text']) for h in en_linje],
+                         [('header_slaegtled', 'Tredje slægtled'), ('header_kuld', 'I')])
+        self.assertEqual((en_linje[1]['parsed']['kuld'], en_linje[1]['parsed']['nr_fra'],
+                          en_linje[1]['parsed']['nr_til']), ('I', 4, 5))
+        self.assertNotIn('I', [h['parsed'].get('roman') for h in m['headers'] if h['kind'] == 'header_linje'])
+        p = placement(m, 'IV-4')
+        self.assertEqual((p['entry_code'], p['generation_local'], p['kuld_label']), ('IV', 3, 'I'))
+        self.assertEqual(placement(m, 'IV-6')['kuld_label'], 'II')
+        self.assertEqual(placement(m, 'VI-1')['entry_code'], 'VI')
+
+    def test_r2_kolonloes_gruppegraense_bruger_haandskrevet_facit(self):
+        tekst = efter_linje(R2_OPDIGTET, '6.        Frida',
+                            '                          Prøvegruppens børn med NN')
+        forventet = [
+            ({**row, 'kuld': None} if row['record_key'] == 'IV-7' else dict(row))
+            for row in R2_HAANDSKREVET_LEGACY
+        ]
+        m = build_r2(tekst, legacy=forventet)
+        p = placement(m, 'IV-7')
+        self.assertEqual(p['status'], 'machine_ok')
+        self.assertIsNone(p['kuld_label'])
+
+    def test_r2_udvidet_aegteskab_bliver_header(self):
+        tekst = efter_linje(R2_OPDIGTET, '6.        Frida',
+                            '                     af første eller andet ægteskab:')
+        m = build_r2(tekst)
+        self.assertEqual(bhm.summary(m)['counts']['headers']['header_aegteskab'], 2)
+        self.assertEqual(placement(m, 'IV-7')['status'], 'machine_ok')
+
+    def test_r2_ulaest_overskrift_unresolved(self):
+        tekst = efter_linje(R2_OPDIGTET, '6.        Frida', '',
+                            '                     uklassificeret prøveforløb:', '')
+        m = build_r2(tekst)
+        p = placement(m, 'IV-7')
+        self.assertEqual(p['status'], 'unresolved')
+        self.assertIn('ulaest_overskrift', p['reasons'])
+        self.assertNotIn('kuld', p['header_ids'])
+        self.assertEqual(placement(m, 'IV-6')['status'], 'machine_ok')
+        self.assertEqual(placement(m, 'V-1')['status'], 'machine_ok')    # en ny linje læser igen
+        uden = '\n'.join(l for l in R2_OPDIGTET.split('\n') if 'VI linje' not in l)
+        m2 = build_r2(uden, legacy=R2_HAANDSKREVET_LEGACY)
+        self.assertFalse(m2['invariants']['linje_overskrifter_svarer_til_entries'])
+        self.assertIn({'record_key': 'VI-1', 'field': 'mangler_i_rendition'}, m2['disagreements'])
+
+    def test_2018_20_grammatik_uberoert_af_r2(self):
+        self.assertEqual(bhm.HEADER_RULE_VERSION, 'header-2018-20-v1')
+        self.assertEqual(build()['header_rule_version'], 'header-2018-20-v1')
+        with self.assertRaises(bhm.HeaderManifestError):
+            bhm.build_manifest(rendition(*BASIS), {'grammar': '1939', 'entry_codes': ENTRIES}, LEGACY)
+
+
 if __name__ == '__main__':
     unittest.main()
