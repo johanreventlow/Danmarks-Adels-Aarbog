@@ -24,6 +24,11 @@ ikke fået den oprydning, og det ses:
 Det haster, fordi flere slægter er på vej: de uddøde slægter fra trin 7b (Walstorp, Muggele m.fl.) og derefter
 Bardenfleth, som har nulevende medlemmer.
 
+> **Afhængighed — læs først (§12a):** Hjem, Kort, Søg og »Din forbindelse« er defineret på tværs af alle slægter.
+> Mobilen henter i dag hele databasen ved opstart og regner forsiden ud på telefonen. Det bærer ikke mange
+> slægter; det er præcis hastighedsproblemet i #622. Navigationen kan bygges i faser før #622, men de dele, der
+> læser på tværs af slægter, skal bygges på den dataadgang, #622 lander på — ikke på dagens helmodel.
+
 ## 2. Præmisser (afgjort af projektejeren)
 
 | # | Præmis | Afgjort |
@@ -101,15 +106,21 @@ Hvert navn bærer sit eget mærke: DAA med DAA's logo, en slægt med sit våben.
 | Forbindelse | Kortets tekst | Slægtens stamtræ åbner |
 |---|---|---|
 | Din slægt (du/din forfar står i den) | »Din plads i slægten: X-linjen, du nedstammer fra Y« | Foldet ud ved din gren, du markeret |
-| I dine aner (gennem et ægteskab) | »Din tipoldemor Z var født af denne slægt« + **Vis min forbindelse** | Ved stamfaderen |
-| Ingen kendt forbindelse | »Årbogen viser ingen forbindelse« | Ved stamfaderen |
+| I dine aner (gennem et ægteskab) | »Din tipoldemor Z var født af denne slægt« + **Vis min forbindelse** | Ved slægtens start |
+| Ingen kendt forbindelse | »Årbogen viser ingen forbindelse« | Ved slægtens start |
+
+»Slægtens start« = som stamtræet i dag (`Viser · Skift ▾` med linjernes stamfædre, `linjernesStamfaedre` /
+`slaegtensStamfader` i `packages/core/src/stamtraeFokus.ts`). Reventlows seks linjer hænger ikke sammen gennem en
+kendt fælles ane i data, så der findes ikke én »stamfar« at åbne ved; andre slægter kan have én.
 
 Sidste trin formuleres ærligt (invariant 7): »ikke fundet« må ikke lyde som »findes ikke«. Usikre led
 (`konfidens` ≠ sikker) vises som usikre. **Vis min forbindelse** åbner Dit stamtræ med stien tegnet ind.
 
-**Slægtens stamtræ** er stamtavlen: efterkommerne af stamfaderen, linjer som indgange — bogens form.
-**Slægtens kort** er kortet fra kortvisnings-designet (udbredelse over tid, periodevælger) afgrænset til slægten.
-Begge er sider under slægten, ikke fanerne.
+**Slægtens stamtræ** er stamtavlen: efterkommerne i slægtens linjer, linjer som indgange — bogens form.
+**Slægtens kort** er spor 4 i `2026-12-02-kortvisning-design.md` (formål A: udbredelse over tid, lag- og
+periodevælger, klik → godsside eller stedside `/sted/<id>`), uændret; dette design placerer det blot på slægtens
+side. Kortdesignets »linjefilter → slægtsfilter, når 7b lander« (D) gælder fortsat. Begge er sider under
+slægten, ikke fanerne.
 
 ## 7. Dit stamtræ
 
@@ -124,17 +135,25 @@ Anetavlen: træet med udgangspunkt i brugeren. Samme træ-komponent som slægten
   (»Vis min forbindelse«) og forsidens slægtskabskort. Alle åbner Dit stamtræ med stien.
 
 Dagens fælles `focusId` i `useStore` (læses af både stamtræ og forside) deles op: Dit stamtræ har sit startpunkt
-(dig), slægtens stamtræ sit (stamfaderen).
+(dig), slægtens stamtræ sit (slægtens start, §6).
 
 ## 8. Kort
+
+**Forhold til kortdesignet:** `2026-12-02-kortvisning-design.md` udskød formål B (»her hvor jeg står«, linje 28)
+til et eget issue. Dette design **genoptager formål B som Kort-fanen** (projektejeren 4/12). Formål A (slægtens
+udbredelse, spor 4) er uændret og bor på slægtens side (§6). Stedsiden `/sted/<id>` fra spor 4 er også
+klikmålet i Kort-fanen.
 
 Starter **der hvor du står** (kræver lov til placering; uden lov: Danmark i hele billedet + en knap »Vis hvor
 jeg er«).
 
-- Viser alle slægter: godser, steder og begivenheder nær dig; tryk på et punkt → hvem i årbogen der var knyttet
-  til stedet (personer, ejere, begivenheder, år).
-- **Placeringen forlader ikke telefonen.** Alle kortpunkter er allerede hentet (`useGeoOnMount` → `geo.points`);
-  »nær mig« er et afstandsfilter på telefonen. Intet nyt databasekald.
+- Viser alle slægter: godser, steder og begivenheder nær dig; tryk på et punkt → stedsiden: hvem i årbogen der
+  var knyttet til stedet (personer, ejere, begivenheder, år).
+- **Placeringen sendes ikke til vores database.** Med dagens helmodel er alle kortpunkter hentet
+  (`useGeoOnMount` → `geo.points`), og »nær mig« er et afstandsfilter på telefonen. Men kortfliserne hentes fra
+  Protomaps' hostede tjeneste, så det udsnit, man kigger på, går dertil — som på alle webkort. Selvhost før
+  lancering (review 37 C12) fjerner det. Når data hentes pr. side (#622), kan »nær mig« kræve et kald med et
+  område; det skal da sende et groft udsnit, ikke den præcise placering.
 - Synligt filter: »Alle slægter« + dine fastgjorte som genveje. Brugeren vælger selv; filteret står på skærmen.
 - **Begrænsning at kende:** kun en del af steder og godser har koordinater (spor 2 gav ~530 sæt). Står man ved et
   gods uden punkt, sker der intet. #602 (redaktøren placerer steder på kortet) bliver derfor vigtig for denne fane.
@@ -146,7 +165,8 @@ kortet centreret på stedet. »Er vi i familie?« er ikke længere en del af Sø
 
 ## 10. Venstremenuen (☰) og topbjælken
 
-**Topbjælken (alle faner):** ☰ · DAA's logo + navn · bogmærkeikon (med antal). På slægtens sider står slægtens
+**Topbjælken:** ☰ · DAA's logo + navn · bogmærkeikon (med antal). I dag har kun Hjem denne bjælke; om den
+skal stå på alle faner er åbent (§15). På slægtens sider står slægtens
 våben + navn i stedet for DAA's. På forsiden og slægtens side dukker logo/våben først op i bjælken, når det
 store hoved er scrollet væk (§5, §6).
 
@@ -161,44 +181,82 @@ Ingen fane gentages i menuen.
 
 ## 11. Adresser
 
-Mobilen bruger webs adresser, så et delt link åbner det samme sted. Gamle adresser omdirigeres (som webs
-`omdiriger` i `web/src/data/nav.ts`).
+Mobilen bruger webs adresser (URL-grammatikken øverst i `web/src/data/nav.ts`), så et delt link åbner det samme
+sted. Mobilens gamle adresser omdirigeres, som web gør med `omdiriger`.
 
-| Indhold | Adresse | Erstatter på mobil |
+**Findes på web i dag — mobilen tager dem:**
+
+| Indhold | Webs adresse | Erstatter på mobil |
 |---|---|---|
 | Forside | `/` | `/` |
-| Slægterne | `/slaegter` | (ny) |
 | Slægtens side | `/slaegt/<slug>` | `/about` |
 | Slægtens stamtræ | `/slaegt/<slug>/stamtrae[?fokus=id]` | `/tree` (delvis) |
-| Slægtens kort | `/slaegt/<slug>/kort` | `/kort` (delvis) |
-| Besiddelser | `/slaegt/<slug>/besiddelser` | `/estates` |
+| Besiddelser (+ slægtens kort i dag) | `/slaegt/<slug>/besiddelser[?visning=kort]` | `/estates`, `/kort` (delvis) |
 | Våben | `/slaegt/<slug>/vaaben` | `/arms` |
 | Præsens | `/slaegt/<slug>/praesens` | `/praesens` |
-| Dit stamtræ | `/stamtrae[?til=id]` | `/tree`, `/relate` |
-| Kort (her) | `/kort` | — |
+| Person | `/person/<id>` | `/person/<id>` |
+| Besiddelse | `/besiddelse/<id>` | `/estate/<id>` |
+| Er vi i familie? (stien) | `/slaegtskab[?a=&b=]` | `/relate` |
 | Søg | `/soeg[?q=]` | `/search` |
 | Min side | `/min-side`, `/min-side/bogmaerker` | `/konto`, `/bogmaerker` |
-| Person / gods | `/person/<id>`, `/gods/<id>` | `/person/<id>`, `/estate/<id>` |
 
-`/slaegter`, `/slaegt/<slug>/kort` og `/stamtrae?til=` findes ikke på web endnu; de skal aftales med web, før
-de bruges (web har i dag kortet som `besiddelser?visning=kort` og slægtskab som `/slaegtskab?a=&b=`).
+**Nye — skal aftales med web, før de bruges:**
+
+| Indhold | Forslag | Bemærkning |
+|---|---|---|
+| Slægterne (registeret) | `/slaegter` | Findes ikke på web. |
+| Dit stamtræ | fx `/dit-stamtrae` | **Ikke `/stamtrae`**: det er en gammel webadresse, der i dag omdirigeres til slægtens stamtræ; at genbruge den ændrer, hvad gamle links viser. Stien vises via `/slaegtskab?a=<dig>&b=<id>`. |
+| Kort-fanen (her hvor jeg står) | fx `/kort-her` | **Ikke `/kort`**: også en gammel webadresse med omdirigering. |
+| Slægtens kort som egen side | `/slaegt/<slug>/kort` eller fortsat `besiddelser?visning=kort` | Afgøres med spor 4. |
+| Stedside | `/sted/<id>` | Allerede besluttet i kortdesignets spor 4. |
 
 ## 12. Uden for dette design
 
 - **Login-krav og abonnement** (P2): eget spor (Supabase Auth, adgangsregler, Apples gennemgang kræver en
-  demokonto). Navigationen antager blot, at brugeren er logget ind.
+  demokonto). Navigationen antager blot, at brugeren er logget ind. Logget ind ≠ må se levende: invariant 8
+  gælder fortsat, derfor valget af nærmeste afdøde forfar i §7.
 - **Hastighed:** mobilen bruger hverken webs færdigpakkede forside (`/api/forside-data`) eller personsidernes
-  cache. Hastighedsarbejdet i POC'en er stoppet (3/12); mobilen føjes til #622.
-- **Data pr. slægt:** mobilen henter i dag hele Reventlow-modellen. Flere slægter forudsætter, at data hentes pr.
-  slægt/side (#622 punkt 1). Navigationen kan bygges før, men Slægterne-listen er hårdkodet indtil da.
+  cache (`personDetaljeCache`). Hastighedsarbejdet i POC'en er stoppet (3/12); mobilen føjes til #622.
 - **Protomaps på telefonen:** kortet virker i koden, men er ikke set på telefonen; fejlsøges for sig
   (nøgle i `mobile/.env`, ny build, `expo start --clear`).
 
+## 12a. Afhængighed: data pr. slægt (#622)
+
+**Sådan henter mobilen i dag** (`mobile/src/data/load.ts`): `person`, `family_member`, `relation`, `estate`,
+`lineage` m.fl. hentes **i deres helhed, uden afgrænsning til en slægt**, og forsiden regnes ud på telefonen.
+Slægtsnavnet tages fra én slægtsrod (`slaegtsrodensNavn` → `findSlaegtsrod` vælger den laveste rod med navn).
+Slægtslisten i `SlaegtPicker.tsx` er hårdkodet (Reventlow + tre »kommende«); web har tilsvarende `SLAEGTER` i
+`nav.ts` med kun Reventlow.
+
+**Konsekvenser, når flere slægter er indlæst:**
+- Modellen vokser med hver slægt; opstartstiden med den (#622's kerneproblem).
+- Personer fra nye slægter kommer med i den samme model som Reventlow. Skærme, der i dag antager én slægt
+  (stamtræets linjer, »Slægten Reventlow«), kan vise dem som en del af Reventlow, indtil de afgrænses. Det bør
+  måles, når 7b's første slægt er i prod.
+- Databasen har allerede byggestenene: tabellerne `slaegt` og `person_slaegt_membership` og `lineage.slaegt_id`.
+
+**Hvad det betyder for faserne:**
+
+| Del | Kan bygges på dagens helmodel? |
+|---|---|
+| Faner, adresser, menu, topbjælke (fase 2) | Ja — ren navigation |
+| Hjem's hoved, Dagens blad, Dine slægter (fase 3) | Ja; strømmen på tværs af slægter følger med helmodellen, så længe den holder |
+| Slægterne-listen og slægtens side (fase 4) | Delvis: listen skal læses fra `slaegt` frem for hårdkodet; siderne skal afgrænses pr. slægt |
+| Dit stamtræ (fase 5) | Ja for én slægt; på tværs af slægter følger med helmodellen |
+| Kort »her« (fase 6) | Ja med helmodellen; ved data pr. side kræver det et områdekald |
+| Din forbindelse trin 2 (fase 7) | Kræver koblinger mellem slægterne og formentlig stisøgning på serveren |
+
+**Regel:** de dele, der læser *på tværs af slægter*, bygges som et lag, der kan skifte fra helmodel til
+data pr. side uden at skærmene ændres — ikke direkte mod `useStore().model`. Nye funktioner, som appen kalder,
+følger CLAUDE.md: `c1`-listen i `db-verify.sql`, udgangspunkt `authenticated` (appen er kun for medlemmer),
+inputlofter.
+
 ## 13. Hvad rammer prod?
 
-Intet i selve navigationen: den er ren app-kode, og mobilen er ikke i prod. Mulige følger, der i givet fald får
-deres egen delspec: en server-side liste over slægter (i stedet for den hårdkodede), og »Din forbindelse«, hvis
-stisøgningen på tværs af slægter bliver for tung til telefonen.
+**Faserne 2, 3 og 5:** intet — ren app-kode, og mobilen er ikke i prod.
+**Fase 4:** at læse slægtslisten fra `slaegt` kræver, at appen må læse tabellen (adgang tjekkes; evt. ny grant
+med begrundelse i `docs/decisions.md`).
+**Fase 6-7 og #622:** nye funktioner til områdekald og stisøgning på serveren → egen delspec med prod-ceremoni.
 
 ## 14. Faser (grov skitse — detaljeres i overdragelsesdokumentet)
 
@@ -220,4 +278,7 @@ hvis mobilen begynder at læse en ny tabel/RPC.
 
 1. Skal »Om årbogen« have indhold nu, eller udelades punktet, til der er tekst?
 2. Skal Dagens blad kunne vælges fra én af dine fastgjorte slægter, eller altid fra alle?
-3. Adresserne `/slaegter`, `/slaegt/<slug>/kort` og `/stamtrae?til=`: skal web følge med i samme omgang?
+3. De nye adresser i §11 (`/slaegter`, Dit stamtræ, Kort-fanen): skal web følge med i samme omgang?
+4. Skal topbjælken (☰ · logo · bogmærker) stå på alle fem faner, eller kun på Hjem som i dag? Står ☰ kun på
+   Hjem, skal Min side kunne nås andetsteds fra.
+5. Rækkefølge mod #622: bygges fase 2-3 nu på helmodellen, og venter fase 4-7 på #622's dataadgang?
