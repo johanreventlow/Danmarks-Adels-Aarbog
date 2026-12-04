@@ -112,6 +112,19 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Røres ikke:** kildeobservationer og andre evidensrækker (uforanderlige) samt citaterne (alle har en kilde, så appen
   viser kildenavnet, ikke citatteksten).
 
+## BESLUTTET: årstalsreglen holder ikke Walstorps og Muggeles poster tilbage fra modellen (7b L1a, 2026-12-04)
+
+> Projektejeren 4/12: »Alle i familierne muggele og walstorp er døde en gang i 15. århundrede.«
+
+- **Eligibility v2 (`exclusion-2018-20-v2`) har reglen `tekstaar_over_doedsgraense`:** et årstal i postens tekst over
+  dødsgrænsen (default 1906) holder posten væk fra modellen, fail-closed. På s. 370-384 ramte den 9 af 73 poster
+  (årstal 1930-2017), som alle er senere henvisninger, ikke tegn på levende personer.
+- **Reglen styres af profilen** (`rendition_metadata.tekstaar_regel`). De to r2-kildeevidensprofiler slår den fra med
+  begrundelse og henvisning hertil. Mangler objektet, gælder 1906, og reglen er aktiv. Andre importer skal altså træffe
+  deres egen afgørelse.
+- **Uændret:** records uden person frikendes kun, hvis de er importens egne; en slettet persons record er udelukket.
+  Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
+
 ## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
 
 > Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
