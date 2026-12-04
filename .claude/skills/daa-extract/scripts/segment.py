@@ -21,6 +21,7 @@ rapporten (stderr) flagger manglende linje-kontekst og huller/dubletter i nr.
 import contextlib
 import io
 import sys, re, json, hashlib
+from pathlib import Path
 import clause_ledger
 from ordinals import ordinal_to_int
 
@@ -951,10 +952,10 @@ def _segment_1939(lines, profile):
 #   * `efterskrift_re` afslutter forrige post; derefter er hvert afsnit, der begynder med
 #     `unummereret_post_re`, en unummereret post (afsnittet slutter ved en tom linje).
 #     Øvrig tekst i efterskriften (billedtekst) placeres ikke, men tælles.
-#   * Profilen klassificerer også gruppeindledninger og gruppebeskrivelser, herunder den
-#     centrerede kolonløse form. En overskriftslignende gruppeform, som profilen ikke kan
-#     klassificere, eller en øvrig kolon-afsluttet linje efter en post, bliver ulæst. Den lukker
-#     posten, annullerer kuld og ægteskab og tælles i rapporten; afvigelser_fra_facit kræver 0.
+#   * Mellem poster finder en bred gate alle plausible strukturkandidater. Hver kandidat afgøres
+#     af normaliseret linje-sha i profilens separate datafil som enten en bestemt overskriftstype
+#     eller tekst. Manglende/ugyldig klassifikation bliver ulæst, lukker posten, annullerer kuld
+#     og ægteskab og tælles i rapporten; afvigelser_fra_facit kræver 0.
 # ---------------------------------------------------------------------------------------------
 LINJE_OVERSKRIFT_GENEREL_RE = re.compile(
     r'^\s*(?:Den\s+\w+(?:\s+\w+){0,3}\s+linje(?:\s+af\s+\d{4})?|Linjen\s+\w+(?:\s+\w+){0,3})\s*$',
@@ -988,6 +989,79 @@ GRUPPEOVERSKRIFT_GENEREL_RE = re.compile(
     re.I)
 EFTERSKRIFT_RE = re.compile(r'^\s*Endvidere\s+forekommer\b.*:\s*$', re.I)
 UNUMMERERET_POST_RE = re.compile(r'^\s*[A-ZÆØÅ]\w*(?:\s+\w+){1,4}\s+[–-]\s+\S')
+STRUKTURORDFORRAAD_GENEREL_RE = re.compile(
+    r'(?:\b(?:slægtled|generation|ægteskab)\b|'
+    r'\S+s\s+(?:børn|døtre|sønner|søn|datter)\b|'
+    r'^\s*Endvidere\s+forekommer\b)',
+    re.I,
+)
+STRUKTURKLASSIFIKATIONSTYPER = frozenset({
+    'tekst', 'slaegtled', 'slaegtled_kuld', 'aegteskab',
+    'gruppeindledning', 'gruppebeskrivelse', 'efterskrift',
+})
+
+
+def _load_strukturklassifikationer(path):
+    """Læs den lukkede sha256 -> type-liste; profildata må aldrig rumme linjetekst."""
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if not isinstance(data, dict) or set(data) != {'bog', 'syntetiske_fixtures'}:
+        raise ValueError('strukturklassifikationer skal have bog og syntetiske_fixtures')
+    samlet = {}
+    for sektion in ('bog', 'syntetiske_fixtures'):
+        klassifikationer = data[sektion]
+        if not isinstance(klassifikationer, dict):
+            raise ValueError('strukturklassifikationssektion skal være et JSON-objekt')
+        for sha256, art in klassifikationer.items():
+            if (not re.fullmatch(r'[0-9a-f]{64}', sha256)
+                    or art not in STRUKTURKLASSIFIKATIONSTYPER):
+                raise ValueError('ugyldig strukturklassifikation')
+            if sha256 in samlet and samlet[sha256] != art:
+                raise ValueError('modstridende strukturklassifikation')
+            samlet[sha256] = art
+    return samlet
+
+
+def _strukturkandidat(line, profile):
+    """Sikker kandidatmetadata plus profilens klassifikation; aldrig normaliseret tekst."""
+    normaliseret = norm(line)
+    if not normaliseret:
+        return None
+    indrykning = len(line) - len(line.lstrip(' '))
+    ordantal = len(normaliseret.split())
+    kendt_form = bool(profile['struktur_kandidat_ordforraad_re'].search(line))
+    kort_uden_sluttegn = (
+        ordantal <= profile['struktur_kort_max_ord']
+        and not normaliseret.endswith(tuple(profile['struktur_sluttegn']))
+    )
+    if not (indrykning > profile['broedtekst_indrykning']
+            or kort_uden_sluttegn or kendt_form or normaliseret.endswith(':')):
+        return None
+    sha256 = hashlib.sha256(normaliseret.encode('utf-8')).hexdigest()
+    return {
+        'sha256': sha256,
+        'indrykning': indrykning,
+        'ordantal': ordantal,
+        'klassifikation': profile['strukturklassifikationer'].get(sha256),
+    }
+
+
+def _klassificeret_struktur(line, profile, kandidat):
+    """Returnér (art, match); ukendt type eller regex-uoverensstemmelse er fail-closed."""
+    art = kandidat['klassifikation']
+    if art is None:
+        return 'ulaest', None
+    if art == 'tekst':
+        return 'tekst', None
+    noegle = {
+        'slaegtled': 'slaegtled_re',
+        'slaegtled_kuld': 'slaegtled_kuld_re',
+        'aegteskab': 'aegteskab_re',
+        'gruppeindledning': 'gruppeindledning_re',
+        'gruppebeskrivelse': 'gruppebeskrivelse_re',
+        'efterskrift': 'efterskrift_re',
+    }[art]
+    match = profile[noegle].match(line)
+    return (art, match) if match else ('ulaest', None)
 
 
 def _naeste_betydende(lines, k, profile):
@@ -1040,7 +1114,7 @@ def _fritstaaende(lines, i, profile):
             or _is_profile_noise(lines, i - 1, profile))
 
 
-def stamtavle_forloeb(lines, profile):
+def stamtavle_forloeb(lines, profile, kandidatlog=None):
     """Klassificér hver linje efter den generelle stamtavleprofil: [(indeks, art, data)].
 
     Fælles for segmenteren og overskriftsmanifestet (build_header_manifest), så de læser
@@ -1051,7 +1125,7 @@ def stamtavle_forloeb(lines, profile):
     sidehoveder = _sidehoved_romertal(lines, profile)
     out = []
     side = linje = None
-    post_aaben = efterskrift = afsnit_aabent = False
+    post_aaben = efterskrift = afsnit_aabent = har_set_post = False
     forbrugt = set()
     for i, line in enumerate(lines):
         m = profile['page_re'].match(line)
@@ -1084,16 +1158,47 @@ def stamtavle_forloeb(lines, profile):
             post_aaben = efterskrift = afsnit_aabent = False
             out.append((i, 'ulaest', None))
             continue
-        m = profile['slaegtled_kuld_re'].match(line)
-        if m and ordinal_to_int(m.group(1)) is not None and _fritstaaende(lines, i, profile):
-            post_aaben = efterskrift = afsnit_aabent = False
-            out.append((i, 'slaegtled_kuld', m))
-            continue
         post_start = profile['post_re'].match(line)
         if post_start:
             efterskrift = afsnit_aabent = False
             post_aaben = True
+            har_set_post = True
             out.append((i, 'post', post_start))
+            continue
+        if efterskrift and profile['unummereret_post_re'].match(line):
+            afsnit_aabent = True
+            out.append((i, 'unummereret', None))
+            continue
+        if efterskrift:
+            if afsnit_aabent:
+                out.append((i, 'tekst', None))
+            else:
+                out.append((i, 'uplaceret', None))
+            continue
+
+        kandidat = _strukturkandidat(line, profile) if har_set_post else None
+        if kandidat is not None:
+            if kandidatlog is not None:
+                kandidatlog.append({k: kandidat[k] for k in ('sha256', 'indrykning', 'ordantal')})
+            art, m = _klassificeret_struktur(line, profile, kandidat)
+            if art == 'tekst':
+                out.append((i, 'tekst' if (post_aaben or afsnit_aabent) else 'kontekst', None))
+                continue
+            efter_post = post_aaben
+            post_aaben = efterskrift = afsnit_aabent = False
+            if art == 'efterskrift':
+                efterskrift = True
+                out.append((i, art, None))
+            elif art in ('gruppeindledning', 'gruppebeskrivelse'):
+                out.append((i, art, {'match': m, 'efter_post': efter_post}))
+            else:
+                out.append((i, art, m))
+            continue
+
+        m = profile['slaegtled_kuld_re'].match(line)
+        if m and ordinal_to_int(m.group(1)) is not None and _fritstaaende(lines, i, profile):
+            post_aaben = efterskrift = afsnit_aabent = False
+            out.append((i, 'slaegtled_kuld', m))
             continue
         for art, noegle in (
                 ('slaegtled', 'slaegtled_re'),
@@ -1118,10 +1223,6 @@ def stamtavle_forloeb(lines, profile):
             efterskrift = True
             out.append((i, 'efterskrift', None))
             continue
-        if efterskrift and profile['unummereret_post_re'].match(line):
-            afsnit_aabent = True
-            out.append((i, 'unummereret', None))
-            continue
         if (post_aaben or efterskrift) and line.rstrip().endswith(':'):
             post_aaben = efterskrift = afsnit_aabent = False
             out.append((i, 'ulaest', None))
@@ -1133,6 +1234,13 @@ def stamtavle_forloeb(lines, profile):
         else:
             out.append((i, 'kontekst', None))
     return out
+
+
+def strukturkandidater(lines, profile):
+    """Kandidater fra samme forløb som segmenteren, uden linjetekst eller linjenumre."""
+    kandidater = []
+    stamtavle_forloeb(lines, profile, kandidatlog=kandidater)
+    return kandidater
 
 
 def _flush_generel(posts, cur):
@@ -1399,6 +1507,14 @@ UDGAVE_PROFILER['2018-20-r2'] = {
     'gruppeoverskrift_re': GRUPPEOVERSKRIFT_GENEREL_RE,
     'efterskrift_re': EFTERSKRIFT_RE,
     'unummereret_post_re': UNUMMERERET_POST_RE,
+    'broedtekst_indrykning': 21,
+    'struktur_kort_max_ord': 9,
+    'struktur_sluttegn': '.!?;',
+    'struktur_kandidat_ordforraad_re': STRUKTURORDFORRAAD_GENEREL_RE,
+    'strukturklassifikationer': _load_strukturklassifikationer(
+        Path(__file__).resolve().parent.parent / 'references' / 'segment-profiles'
+        / 'strukturklassifikationer-2018-20-r2.json'
+    ),
     'filter_page_noise': False,
     'post_requires_spaerret_navn': False,
     'lokal_id_dele': ('linje', 'nr_label'),
