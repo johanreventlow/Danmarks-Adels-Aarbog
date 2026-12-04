@@ -101,4 +101,9 @@ use fable subagents when you need more intelligence
 - `high` — svær fejl med uklar årsag, ændring på tværs af flere dele af koden, eller opgaver der kræver mere analyse (fx review af DB-migrationer og GDPR-vagter)
 - `xhigh`/`max` — kun hvis en særlig svær opgave stadig sidder fast efter et forsøg med `high`
 
+**Brug aldrig `gpt-6.2-astra` uden aftale med projektejeren** (2026-12-04). OpenAI's guide
+(<https://developers.openai.com/api/docs/guides/model-selection>) beskriver Sol · Medium som udgangspunkt til fejlrettelse og
+features i en eksisterende kodebase, Luna til små, gentagelige redigeringer, Terra til fokuserede rettelser, der kan verificeres,
+og til visuel input (screenshots), og Astra til komplekse, åbne opgaver. Guiden råder til at beholde den letteste indstilling, der
+opfylder kvalitetskravet, målt på tid til brugbart resultat inklusive kontrol. Projektejerens tabel ovenfor går forud for guiden.
 Tilgængelige modeller står i `~/.codex/models_cache.json`; 5.6-familien (`gpt-5.6-sol/-terra/-luna`) er forældet som førstevalg.
