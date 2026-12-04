@@ -36,7 +36,9 @@ suppressPackageStartupMessages({ library(DBI); library(RPostgres); library(jsonl
 args <- commandArgs(trailingOnly = TRUE)
 flags <- args[grepl("^--", args)]
 allowed <- c("--source-id", "--output-dir", "--restore-identity", "--policy", "--writer-profile")
-if (any(!flags %in% allowed) || anyDuplicated(flags) || !all(allowed %in% flags)) {
+# --doedsgraense er valgfri og kun gyldig for exclusion-2018-20-v2 (7b L1a Task 10).
+optional <- c("--doedsgraense")
+if (any(!flags %in% c(allowed, optional)) || anyDuplicated(flags) || !all(allowed %in% flags)) {
   stop("EXPORT_CLI_INVALID", call. = FALSE)
 }
 value <- function(flag) {
@@ -46,13 +48,23 @@ value <- function(flag) {
 }
 script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])))
 source(file.path(script_dir, "export_legacy_migration_candidates_helpers.R"))  # lmc_validate_output_dir
+# Rene politikdefinitioner (POLICY_EDITION, årsagssæt, årstalsregel) bor i en egen fil, så de kan testes uden en
+# base; ledgeren binder filens hash for v2 (rules_policy_sha256).
+source(file.path(script_dir, "export_model_eligibility_policy.R"))
 
-# Politik → den udgave (writer_config.rendition_metadata.edition), den gælder for.
-POLICY_EDITION <- c("exclusion-2018-20-v1" = "2018-20", "exclusion-1939-v1" = "1939")
+# Politik → den udgave (writer_config.rendition_metadata.edition), den gælder for: POLICY_EDITION (politikfilen).
 POLICIES <- names(POLICY_EDITION)
 POLICY_VERSION <- value("--policy")
 if (!nzchar(POLICY_VERSION)) stop("EXPORT_CLI_INVALID", call. = FALSE)
 if (!POLICY_VERSION %in% POLICIES) stop("EXPORT_POLICY_UNKNOWN", call. = FALSE)
+# Dødsgrænsen (v2): profildata, default 1906. En anden politik har ingen grænse; flaget afvises dér.
+DOEDSGRAENSE <- DOEDSGRAENSE_DEFAULT
+if ("--doedsgraense" %in% flags) {
+  if (POLICY_VERSION != "exclusion-2018-20-v2") stop("EXPORT_CLI_INVALID", call. = FALSE)
+  DOEDSGRAENSE <- suppressWarnings(as.integer(value("--doedsgraense")))
+  if (is.na(DOEDSGRAENSE)) stop("EXPORT_CLI_INVALID", call. = FALSE)
+}
+if (POLICY_VERSION == "exclusion-2018-20-v2") DOEDSGRAENSE <- .tekstaar_check_graense(DOEDSGRAENSE)
 writer_profile <- value("--writer-profile")
 if (!nzchar(writer_profile)) stop("EXPORT_CLI_INVALID", call. = FALSE)
 
@@ -351,7 +363,119 @@ SELECT rec.record_key, rec.helpost_status,
   LEFT JOIN record_input  ON record_input.record_key  = rec.record_key
  ORDER BY rec.record_key COLLATE \"C\"")
 
-rows <- DBI::dbGetQuery(con, if (POLICY_VERSION == "exclusion-1939-v1") SQL_1939 else SQL_2018_20,
+# ---- exclusion-2018-20-v2 (7b L1a Task 10) ----------------------------------------------------------
+# v1's fire regler for records med en person, plus:
+#   5. tekstaar_over_doedsgraense: recordens tekst (helposten og alle rodobservationer på accepterede
+#      forankringer, samlet) rummer et årstal over dødsgrænsen (default 1906; streng + OCR-tolerant).
+# Records UDEN person (en ny slægt har endnu ingen) får ikke v1's standard-hit (COALESCE(principal.hit, TRUE)),
+# men afgøres eksplicit af eligibility_reasons_v2 (politikfilen): kendt recordart (person_post, slaegt_tekst),
+# ikke-tom tekst og intet årstal over grænsen; alt andet er en udelukkelse. SQL leverer kun fakta; selve
+# afgørelsen tages i R (samme funktion som testthat og Python-paritetstesten prøver).
+SQL_2018_20_V2 <- paste0("WITH ", RECORD_CTE, ",
+record_person AS (
+  SELECT sr.record_key, pei.person_id
+    FROM private.source_record sr
+    JOIN person_external_id pei
+      ON pei.source_id = sr.source_id AND pei.record_key = sr.record_key
+   WHERE sr.source_id = $1
+),
+principal AS (
+  SELECT rp.record_key,
+         bool_or(p.levende IS DISTINCT FROM FALSE) AS hit
+    FROM record_person rp JOIN person p ON p.id = rp.person_id
+   GROUP BY rp.record_key
+),
+relatives AS (
+  SELECT rp.record_key,
+         bool_or(rel.levende IS DISTINCT FROM FALSE) AS hit
+    FROM record_person rp
+    JOIN family_member fm_self ON fm_self.person_id = rp.person_id
+    JOIN family_member fm_rel  ON fm_rel.family_id = fm_self.family_id
+                              AND fm_rel.person_id <> rp.person_id
+    JOIN person rel ON rel.id = fm_rel.person_id
+   GROUP BY rp.record_key
+),
+spouse_risk AS (
+  SELECT rp.record_key, bool_or(
+           NOT EXISTS (
+             SELECT 1 FROM fact f
+               JOIN assertion a ON a.target_type = 'fact' AND a.target_id = f.id
+              WHERE f.subjekt_type = 'person' AND f.subjekt_id = sp.id
+                AND f.faktatype = 'død'
+                AND (a.date_min IS NOT NULL OR a.date_max IS NOT NULL
+                     OR NULLIF(btrim(a.date_raw), '') IS NOT NULL))
+           AND (marriage.date_min IS NULL
+                OR EXTRACT(YEAR FROM marriage.date_min) >= 1950)
+         ) AS hit
+    FROM record_person rp
+    JOIN family_member fm_self ON fm_self.person_id = rp.person_id AND fm_self.rolle = 'partner'
+    JOIN family_member fm_sp   ON fm_sp.family_id = fm_self.family_id
+                              AND fm_sp.rolle = 'partner'
+                              AND fm_sp.person_id <> rp.person_id
+    JOIN person sp ON sp.id = fm_sp.person_id
+    LEFT JOIN LATERAL (
+      SELECT a.date_min
+        FROM fact f
+        JOIN assertion a ON a.target_type = 'fact' AND a.target_id = f.id
+       WHERE f.subjekt_type = 'family' AND f.subjekt_id = fm_self.family_id
+         AND f.faktatype = 'vielse'
+       ORDER BY a.date_min NULLS LAST
+       LIMIT 1
+    ) marriage ON TRUE
+   GROUP BY rp.record_key
+),
+text_filter AS (
+  SELECT sr.record_key,
+         bool_or(cur.verbatim_text ~ 'f\\.[^0-9]{0,20}(19[5-9][0-9]|20[0-9][0-9])') AS hit
+    FROM private.source_record sr
+    JOIN private.source_record_anchor_current a ON a.source_record_id = sr.id
+                                               AND a.decision_status = 'accepted'
+    JOIN private.source_observation ob ON ob.occurrence_id = a.occurrence_id
+                                      AND ob.parent_observation_id IS NULL
+    CROSS JOIN LATERAL private.helpost_text_current(ob.id) cur
+   WHERE sr.source_id = $1
+   GROUP BY sr.record_key
+),
+-- Al tekst, der kan nå en model for recorden: helposten og rodobservationerne på accepterede forankringer.
+texts AS (
+  SELECT x.record_key, string_agg(x.t, chr(10) ORDER BY x.t COLLATE \"C\") AS txt
+    FROM (
+      SELECT record_key, verbatim_text AS t FROM helpost
+      UNION ALL
+      SELECT sr.record_key, cur.verbatim_text AS t
+        FROM private.source_record sr
+        JOIN private.source_record_anchor_current a ON a.source_record_id = sr.id
+                                                   AND a.decision_status = 'accepted'
+        JOIN private.source_observation ob ON ob.occurrence_id = a.occurrence_id
+                                          AND ob.parent_observation_id IS NULL
+        CROSS JOIN LATERAL private.helpost_text_current(ob.id) cur
+       WHERE sr.source_id = $1
+    ) x
+   GROUP BY x.record_key
+)
+SELECT rec.record_key, rec.helpost_status, sr0.record_kind,
+       CASE WHEN EXISTS (SELECT 1 FROM record_person rp0 WHERE rp0.record_key = rec.record_key)
+            THEN 'linked' ELSE 'none' END AS person_status,
+       principal.hit    AS principal_living,
+       relatives.hit    AS relative_living,
+       spouse_risk.hit  AS spouse_undated_marriage,
+       text_filter.hit  AS birth_year_text_filter,
+       texts.txt        AS text,
+       record_input.input_sha
+  FROM rec
+  JOIN private.source_record sr0 ON sr0.id = rec.record_id
+  LEFT JOIN principal    ON principal.record_key    = rec.record_key
+  LEFT JOIN relatives    ON relatives.record_key    = rec.record_key
+  LEFT JOIN spouse_risk  ON spouse_risk.record_key  = rec.record_key
+  LEFT JOIN text_filter  ON text_filter.record_key  = rec.record_key
+  LEFT JOIN texts        ON texts.record_key        = rec.record_key
+  LEFT JOIN record_input ON record_input.record_key = rec.record_key
+ ORDER BY rec.record_key COLLATE \"C\"")
+
+rows <- DBI::dbGetQuery(con, switch(POLICY_VERSION,
+                                    "exclusion-1939-v1" = SQL_1939,
+                                    "exclusion-2018-20-v2" = SQL_2018_20_V2,
+                                    SQL_2018_20),
                         params = list(source_id, helpost_kind))
 DBI::dbExecute(con, "ROLLBACK")
 if (nrow(rows) == 0L) stop("EXPORT_NO_ROWS", call. = FALSE)
@@ -367,7 +491,18 @@ if (anyDuplicated(rows$record_key)) stop("EXPORT_LEDGER_ROW_NOT_UNIQUE", call. =
 # 1939's modstykke er no_published_persona.
 reasons_of <- function(i) {
   reasons <- character(0)
-  if (POLICY_VERSION == "exclusion-2018-20-v1") {
+  if (POLICY_VERSION == "exclusion-2018-20-v2") {
+    # Afgørelsen tages af den rene politikfunktion (samme som testthat og Python-paritetstesten).
+    reasons <- eligibility_reasons_v2(list(
+      person_status = rows$person_status[i], record_kind = rows$record_kind[i], text = rows$text[i],
+      principal_living = rows$principal_living[i], relative_living = rows$relative_living[i],
+      spouse_undated_marriage = rows$spouse_undated_marriage[i],
+      birth_year_text_filter = rows$birth_year_text_filter[i]), DOEDSGRAENSE)
+    # Uden et input at binde godkendelsen til kan recorden ikke være eligible.
+    if (is.na(rows$input_sha[i]) && !"principal_living" %in% reasons) {
+      reasons <- EXCLUSION_REASONS_V2[EXCLUSION_REASONS_V2 %in% c(reasons, "principal_living")]
+    }
+  } else if (POLICY_VERSION == "exclusion-2018-20-v1") {
     if (isTRUE(rows$principal_living[i]))        reasons <- c(reasons, "principal_living")
     if (isTRUE(rows$relative_living[i]))         reasons <- c(reasons, "relative_living")
     if (isTRUE(rows$spouse_undated_marriage[i])) reasons <- c(reasons, "spouse_undated_marriage")
@@ -411,6 +546,13 @@ ledger <- list(
   restore_identity    = jsonlite::unbox(restore_identity),
   records             = records
 )
+if (POLICY_VERSION == "exclusion-2018-20-v2") {
+  # v2: reglerne bor i to filer (dette script og politikfilen), og årstalsreglen har en grænse. Begge bindes
+  # til ledgeren, så en læser kan se hvilken implementering og grænse, der afgjorde rækkerne.
+  ledger$rules_policy_sha256 <- jsonlite::unbox(digest::digest(
+    file = file.path(script_dir, "export_model_eligibility_policy.R"), algo = "sha256"))
+  ledger$doedsgraense <- jsonlite::unbox(DOEDSGRAENSE)
+}
 
 writeLines(jsonlite::toJSON(ledger, auto_unbox = FALSE, pretty = TRUE), out_path)
 Sys.chmod(out_path, "0600")   # §9.1: private artefakter
@@ -418,7 +560,11 @@ Sys.chmod(out_path, "0600")   # §9.1: private artefakter
 n_excl <- sum(vapply(records, function(r) r$status == "excluded", logical(1)))
 cat(sprintf("ELIGIBILITY_LEDGER_OK records=%d eligible=%d excluded=%d\n",
             length(records), length(records) - n_excl, n_excl))
-if (POLICY_VERSION == "exclusion-2018-20-v1") {
+if (POLICY_VERSION == "exclusion-2018-20-v2") {
+  cat(sprintf("  v2 (dødsgrænse %d): uden_person=%d aar_over_graense=%d\n", DOEDSGRAENSE,
+              sum(rows$person_status == "none", na.rm = TRUE),
+              sum(vapply(records, function(r) "tekstaar_over_doedsgraense" %in% r$reasons, logical(1)))))
+} else if (POLICY_VERSION == "exclusion-2018-20-v1") {
   cat(sprintf("  pr. regel: principal=%d relative=%d spouse=%d text=%d\n",
               sum(rows$principal_living, na.rm = TRUE),
               sum(rows$relative_living, na.rm = TRUE),

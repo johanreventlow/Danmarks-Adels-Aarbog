@@ -1,0 +1,37 @@
+{
+  "profile_schema_version": "reimport-source-evidence-profile-v1",
+  "source_id": 1,
+  "profile_id": "daa-2018-20-r2-source-evidence-v1",
+  "profile_version": "source-evidence-r2-v1",
+  "writer_config": {
+    "citation_label_template": "DAA 2018-20 side {page_from}",
+    "extractor_version": "source-evidence-r2-v1",
+    "helpost_observation_kind": "person_post",
+    "observation_extraction_method": "deterministic_segment_v1",
+    "rendition_key": "daa-2018-20-pdftotext-r2",
+    "rendition_kind": "pdf_text_layer",
+    "rendition_metadata": {
+      "edition": "2018-20",
+      "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401],
+      "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
+      "pdftotext_version": "26.07.0"
+    },
+    "run_key_prefix": "reimport-source-evidence-r2:",
+    "schema_version": "source-evidence-manifest-v1"
+  },
+  "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
+  "raw_text_sha256": "616e8bae717b3284dd6c489d0f457b1a7e64b9e199f2fc73677e893f26e7c7e4",
+  "segment_version": "segment.py@2018-20-r2-v1",
+  "segment_profile": "2018-20-r2",
+  "expected_counts": {
+    "person_creates": 0,
+    "source_evidence": 73
+  },
+  "pdftotext_args": {
+    "layout": true,
+    "first_page": 21,
+    "last_page": 401,
+    "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401],
+    "page_marker": "### PAGE {page} ###"
+  }
+}

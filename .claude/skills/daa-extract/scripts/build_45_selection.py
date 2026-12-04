@@ -126,7 +126,8 @@ def main() -> int:
     eligible = []
     for key, rec in records.items():
         try:
-            check_eligibility(ledger, key, canonical_record_input(rec))
+            check_eligibility(ledger, key, canonical_record_input(rec),
+                              text=rec.get("post_verbatim_text"))
         except EligibilityError:
             continue
         eligible.append(key)

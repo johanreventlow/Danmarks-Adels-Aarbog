@@ -32,6 +32,9 @@ PROFILE_KEYS = {
     "writer_config", "pdf_sha256", "raw_text_sha256", "segment_version",
     "expected_counts", "pdftotext_args",
 }
+#: Valgfri nøgle (7b L1a Task 10): navnet på segmentprofilen (segment.UDGAVE_PROFILER), hvis støjregel
+#: manifestbyggeren projicerer renditionen med. Udeladt = v1's regel, så 2018-20 v1 er uændret.
+PROFILE_OPTIONAL_KEYS = {"segment_profile"}
 LEGACY_PROFILE_KEYS = {
     "profile_schema_version", "source_id", "profile_id", "profile_version",
     "writer_config", "raw_text_sha256", "expected_counts",
@@ -60,7 +63,10 @@ WRITER_CONFIG_TEXT_KEYS = (
     "rendition_kind", "observation_extraction_method",
 )
 RENDITION_METADATA_KEYS = {"edition", "pdf_sha256", "pdftotext_version"}
+#: Valgfri (7b L1a Task 10): de absolutte PDF-sider, renditionen består af (r2 er ikke sammenhængende).
+RENDITION_METADATA_OPTIONAL_KEYS = {"pages"}
 PDFTOTEXT_ARGS_KEYS = {"layout", "first_page", "last_page", "page_marker"}
+PDFTOTEXT_ARGS_OPTIONAL_KEYS = {"pages"}
 EXPECTED_COUNTS_KEYS = {"person_creates", "source_evidence"}
 LEGACY_EXPECTED_COUNTS_KEYS = {
     "person_creates", "source_evidence", "legacy_migrations",
@@ -153,6 +159,13 @@ def _nonnegative_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _page_list(value: Any) -> bool:
+    """En ikke-tom, strengt stigende liste af positive heltal (absolutte PDF-sider)."""
+    return isinstance(value, list) and bool(value) \
+        and all(_positive_int(page) for page in value) \
+        and all(a < b for a, b in zip(value, value[1:]))
+
+
 def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
     if not isinstance(config, dict) or not WRITER_CONFIG_KEYS <= set(config) \
             or set(config) - WRITER_CONFIG_KEYS - WRITER_CONFIG_OPTIONAL_KEYS:
@@ -169,12 +182,16 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
             or re.search(r"\{[^}]*\}", template.replace("{page_from}", "")):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     metadata = config["rendition_metadata"]
-    if not isinstance(metadata, dict) or not set(metadata) <= RENDITION_METADATA_KEYS \
+    if not isinstance(metadata, dict) \
+            or not set(metadata) <= RENDITION_METADATA_KEYS | RENDITION_METADATA_OPTIONAL_KEYS \
             or not _text(metadata.get("edition")):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if "pages" in metadata and not _page_list(metadata["pages"]):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if config["rendition_kind"] == "pdf_text_layer":
         # pdf_sha256 og pdftotext_version kræves kun for et PDF-tekstlag.
-        if set(metadata) != RENDITION_METADATA_KEYS or not _text(metadata["pdftotext_version"]) \
+        if set(metadata) - RENDITION_METADATA_OPTIONAL_KEYS != RENDITION_METADATA_KEYS \
+                or not _text(metadata["pdftotext_version"]) \
                 or not isinstance(metadata["pdf_sha256"], str):
             _fail("PROFILE_WRITER_CONFIG_INVALID")
         if metadata["pdf_sha256"] != pdf_sha256:
@@ -184,10 +201,12 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
 
 
 def _validate_source_evidence_profile(profile: dict[str, Any]) -> None:
-    if set(profile) != PROFILE_KEYS:
+    if not PROFILE_KEYS <= set(profile) <= PROFILE_KEYS | PROFILE_OPTIONAL_KEYS:
         _fail("PROFILE_FIELD_SET_INVALID")
     if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
             or not _text(profile["profile_version"]) or not _text(profile["segment_version"]):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    if "segment_profile" in profile and not _text(profile["segment_profile"]):
         _fail("PROFILE_FIELD_SET_INVALID")
     for key in ("pdf_sha256", "raw_text_sha256"):
         if not isinstance(profile[key], str) or not HASH_RE.match(profile[key]):
@@ -197,10 +216,20 @@ def _validate_source_evidence_profile(profile: dict[str, Any]) -> None:
             or counts["person_creates"] != 0 or not _positive_int(counts["source_evidence"]):
         _fail("PROFILE_EXPECTED_COUNTS_INVALID")
     args = profile["pdftotext_args"]
-    if not isinstance(args, dict) or set(args) != PDFTOTEXT_ARGS_KEYS \
+    if not isinstance(args, dict) \
+            or not PDFTOTEXT_ARGS_KEYS <= set(args) <= PDFTOTEXT_ARGS_KEYS | PDFTOTEXT_ARGS_OPTIONAL_KEYS \
             or args["layout"] is not True or not _positive_int(args["first_page"]) \
             or not _positive_int(args["last_page"]) or args["last_page"] < args["first_page"] \
             or args["page_marker"] != "### PAGE {page} ###":
+        _fail("PROFILE_PDFTOTEXT_ARGS_INVALID")
+    metadata = profile["writer_config"].get("rendition_metadata") \
+        if isinstance(profile["writer_config"], dict) else None
+    metadata_pages = metadata.get("pages") if isinstance(metadata, dict) else None
+    if ("pages" in args) != (metadata_pages is not None):
+        _fail("PROFILE_PDFTOTEXT_ARGS_INVALID")
+    if "pages" in args and (args["pages"] != metadata_pages or not _page_list(args["pages"])
+                            or args["first_page"] != args["pages"][0]
+                            or args["last_page"] != args["pages"][-1]):
         _fail("PROFILE_PDFTOTEXT_ARGS_INVALID")
     _assert_collation_stable(profile["writer_config"])
     _validate_writer_config(profile["writer_config"], profile["pdf_sha256"])

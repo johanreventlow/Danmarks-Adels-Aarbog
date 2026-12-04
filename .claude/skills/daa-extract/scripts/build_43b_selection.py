@@ -74,7 +74,8 @@ def main() -> int:
     eligible, afvist = [], {}
     for key, rec in records.items():
         try:
-            check_eligibility(ledger, key, canonical_record_input(rec))
+            check_eligibility(ledger, key, canonical_record_input(rec),
+                              text=rec.get("post_verbatim_text"))
         except EligibilityError as exc:
             afvist[key] = str(exc).split()[0]
             continue

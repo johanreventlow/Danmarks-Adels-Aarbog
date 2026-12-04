@@ -766,15 +766,105 @@ EXCLUSION_REASONS = {
         "relative_living",            # 3. et andet family-medlem levende
         "text_year_ge_1915",          # 4. helposten rummer et årstal >=1915 (streng + OCR-tolerant)
     }),
+    # 7b L1a Task 10: v1 + årstalsreglen. Records uden person (en ny slægt har endnu ingen personer)
+    # og `slaegt_tekst` afgøres eksplicit af `eligibility_reasons_v2`, aldrig af en standardværdi.
+    "exclusion-2018-20-v2": frozenset({
+        "principal_living",
+        "relative_living",
+        "spouse_undated_marriage",
+        "birth_year_text_filter",
+        "tekstaar_over_doedsgraense",  # 5. teksten rummer et årstal over profilens dødsgrænse
+    }),
 }
 
 #: Politik → den udgave (ekstraktionsprofilens `edition`), den gælder for.  En ledger må kun
 #: bruges til en kørsel på sin egen udgave: 2018-20's regler frikender ikke 1939's poster.
 POLICY_EDITION = {
     "exclusion-2018-20-v1": "2018-20",
+    "exclusion-2018-20-v2": "2018-20",
     "exclusion-1939-v1": "1939",
 }
 assert set(POLICY_EDITION) == set(EXCLUSION_REASONS)
+
+# ---- exclusion-2018-20-v2: den rene afgørelse (spejlet i export_model_eligibility_policy.R) ----------
+#: Politikkens kanoniske årsagsrækkefølge. R-filen har samme vektor; paritetstesten sammenligner dem.
+EXCLUSION_REASONS_V2_ORDER = ("principal_living", "relative_living", "spouse_undated_marriage",
+                              "birth_year_text_filter", "tekstaar_over_doedsgraense")
+assert set(EXCLUSION_REASONS_V2_ORDER) == EXCLUSION_REASONS["exclusion-2018-20-v2"]
+
+#: Default for profilens dødsgrænse (spec: `relation_person_create`'s aldersregel).
+DOEDSGRAENSE_DEFAULT = 1906
+#: Recordarter, der må mangle person: kun disse kan frikendes uden en person at slå op på.
+RECORD_KINDER_UDEN_PERSON = frozenset({"person_post", "slaegt_tekst"})
+
+#: Årstalsregel (fail-closed). Eksplicitte ASCII-klasser og lookarounds i stedet for \b og \d, så
+#: Python (re) og R (PCRE) afgør præcis det samme også ved nabotegn som æ/ø/å.
+#:  - streng: et selvstændigt firecifret tal (ikke del af en længere cifferrække);
+#:  - OCR-tolerant: et firetegnsord [1lI][0-9OoSBlI]{3}, der efter rettelse er et tal.
+#: Begge vurderes numerisk pr. fund, og et tal tæller kun som årstal til og med TEKSTAAR_AAR_MAX.
+TEKSTAAR_STRICT_PATTERN = r"(?<![0-9])[0-9]{4}(?![0-9])"
+TEKSTAAR_TOLERANT_PATTERN = r"(?<![0-9A-Za-z])[1lI][0-9OoSBlI]{3}(?![0-9A-Za-z])"
+TEKSTAAR_AAR_MAX = 2199
+TEKSTAAR_OCR_TABEL = {"l": "1", "I": "1", "O": "0", "o": "0", "S": "5", "B": "8"}
+_TEKSTAAR_STRICT = re.compile(TEKSTAAR_STRICT_PATTERN)
+_TEKSTAAR_TOLERANT = re.compile(TEKSTAAR_TOLERANT_PATTERN)
+_TEKSTAAR_OCR = str.maketrans(TEKSTAAR_OCR_TABEL)
+
+
+def _check_graense(graense: Any) -> int:
+    if isinstance(graense, bool) or not isinstance(graense, int) or not 1000 <= graense <= 2100:
+        raise ValueError("doedsgraense skal være et heltal mellem 1000 og 2100")
+    return graense
+
+
+def tekstaar_over_graense(text: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> bool:
+    """Rummer teksten et årstal over dødsgrænsen?  Vurderer hvert fund for sig (ingen overlap-fælde)."""
+    graense = _check_graense(graense)
+    if not isinstance(text, str):
+        raise ValueError("tekst skal være en streng")
+    for fund in _TEKSTAAR_STRICT.findall(text):
+        if graense < int(fund) <= TEKSTAAR_AAR_MAX:
+            return True
+    for fund in _TEKSTAAR_TOLERANT.findall(text):
+        if graense < int(fund.translate(_TEKSTAAR_OCR)) <= TEKSTAAR_AAR_MAX:
+            return True
+    return False
+
+
+def eligibility_reasons_v2(facts: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> list[str]:
+    """Udelukkelsesårsagerne for én record under `exclusion-2018-20-v2`; tom liste = eligible.
+
+    `facts`: person_status ("linked" | "none"), record_kind, text og — for linked — de fire v1-regler.
+    Alt, der ikke er et eksplicit positivt svar, er en udelukkelse (fail-closed):
+      * ingen eller tom tekst, eller en ukendt person_status → principal_living;
+      * "none" (ingen person) frikendes kun for recordarter i RECORD_KINDER_UDEN_PERSON;
+      * "linked" frikender kun, når `principal_living` er eksplicit False (NULL er et hit), mens de
+        øvrige v1-regler som i v1 kun udelukker ved eksplicit True;
+      * et årstal over grænsen udelukker altid (tekstaar_over_doedsgraense).
+    """
+    if not isinstance(facts, dict):
+        raise ValueError("facts skal være et objekt")
+    graense = _check_graense(graense)
+    text = facts.get("text")
+    har_tekst = isinstance(text, str) and text != ""
+    status = facts.get("person_status")
+    hit: set[str] = set()
+    if not har_tekst:
+        hit.add("principal_living")
+    if status == "linked":
+        if facts.get("principal_living") is not False:
+            hit.add("principal_living")
+    elif status == "none":
+        if facts.get("record_kind") not in RECORD_KINDER_UDEN_PERSON:
+            hit.add("principal_living")
+    else:
+        hit.add("principal_living")
+    for regel in ("relative_living", "spouse_undated_marriage", "birth_year_text_filter"):
+        if facts.get(regel) is True:
+            hit.add(regel)
+    if har_tekst and tekstaar_over_graense(text, graense):
+        hit.add("tekstaar_over_doedsgraense")
+    return [r for r in EXCLUSION_REASONS_V2_ORDER if r in hit]
 
 _LEDGER_FIELDS = ("schema_version", "policy_version", "rules_script_sha256",
                   "source_id", "restore_identity", "records")
@@ -807,6 +897,11 @@ def load_ledger(ledger: Mapping[str, Any]) -> dict:
     if not isinstance(policy, str) or policy not in EXCLUSION_REASONS:
         raise EligibilityError("LEDGER_POLICY_UNKNOWN")
     allowed_reasons = EXCLUSION_REASONS[policy]
+    if policy == "exclusion-2018-20-v2":
+        # v2's årstalsregel afhænger af en grænse; en v2-ledger uden en gyldig grænse kan ikke stoles på.
+        graense = ledger.get("doedsgraense")
+        if isinstance(graense, bool) or not isinstance(graense, int) or not 1000 <= graense <= 2100:
+            raise EligibilityError("LEDGER_INCOMPLETE")
 
     records = ledger["records"]
     if not isinstance(records, Mapping):
@@ -846,11 +941,14 @@ def check_ledger_edition(ledger: Mapping[str, Any], edition: Any) -> None:
 
 
 def check_eligibility(ledger: Mapping[str, Any], record_key: str,
-                      record_input_sha256: str) -> str:
+                      record_input_sha256: str, *, text: str | None = None) -> str:
     """Må denne record sendes til en model?  Kaster, hvis svaret ikke er et klart ja.
 
     Rækkefølgen er en del af værnet: ledgeren valideres, FØR nogen record slås op,
     så en utroværdig ledger ikke kan nå at godkende noget.
+
+    `text` er den tekst, der faktisk sendes. Under en v2-ledger kontrollerer værnet selv årstalsreglen
+    på den (forsvar i dybden mod en ledger, R har skrevet) og kræver, at teksten er givet.
     """
     validated = load_ledger(ledger)
     row = validated["records"].get(str(record_key))
@@ -863,6 +961,12 @@ def check_eligibility(ledger: Mapping[str, Any], record_key: str,
     if row["record_input_sha256"] != record_input_sha256:
         # Ledgeren godkendte ét bestemt input; et andet er ikke dækket af den godkendelse.
         raise EligibilityError(f"RECORD_INPUT_DRIFT record={record_key}")
+    if validated["policy_version"] == "exclusion-2018-20-v2":
+        if not isinstance(text, str) or text == "":
+            raise EligibilityError(f"RECORD_TEXT_UNAVAILABLE record={record_key}")
+        if tekstaar_over_graense(text, validated["doedsgraense"]):
+            raise EligibilityError(
+                f"RECORD_EXCLUDED record={record_key} reasons=tekstaar_over_doedsgraense")
     return "eligible"
 
 
@@ -886,7 +990,8 @@ def run_record_guarded(export: Mapping[str, Any], *, ledger: Mapping[str, Any],
     """
     record_key = str(export.get("record_key", ""))
     try:
-        check_eligibility(ledger, record_key, canonical_record_input(export))
+        check_eligibility(ledger, record_key, canonical_record_input(export),
+                          text=export.get("post_verbatim_text"))
         check_clauses_within_post(export)
     except EligibilityError:
         return RecordOutcome(record_key, "failed", error_kind="not_eligible")

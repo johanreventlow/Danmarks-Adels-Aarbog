@@ -64,7 +64,8 @@ def eligible_keys(records: dict, ledger: dict, only: list[str] | None = None) ->
             fejl.append(f"{key}:PERSONA_FIELD_MISSING")
             continue
         try:
-            check_eligibility(validated, key, canonical_record_input(rec))
+            check_eligibility(validated, key, canonical_record_input(rec),
+                              text=rec.get("post_verbatim_text"))
             # Strukturen valideres her (`_clause_index`), før ordinalerne læses.
             canonical_clause_set(rec)
             check_clauses_within_post(rec)
