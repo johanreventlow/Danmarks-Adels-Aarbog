@@ -17,6 +17,12 @@ Struktur i bogen (vigtigt):
 
 Deterministisk. Edition-følsom: justér regexerne ved en ny udgave. Kvalitets-
 rapporten (stderr) flagger manglende linje-kontekst og huller/dubletter i nr.
+
+Kendte grænser (Task 9):
+  * Efterskrift nulstiller hverken kuld eller ægteskabskontekst. Tællingen af uplacerede poster fanger det.
+  * Overskriftsfortsættelse kræver ikke, at den foregående hændelse er en gruppebeskrivelse eller linje.
+    Konteksttællingen fanger det.
+  * Kontrollen af afvigelser fra facit håndhæver kun nye totaler, når de står i facit.
 """
 import contextlib
 import io

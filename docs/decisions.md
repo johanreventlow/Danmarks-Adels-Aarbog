@@ -119,8 +119,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Eligibility v2 (`exclusion-2018-20-v2`) har reglen `tekstaar_over_doedsgraense`:** et årstal i postens tekst over
   dødsgrænsen (default 1906) holder posten væk fra modellen, fail-closed. På s. 370-384 ramte den 9 af 73 poster
   (årstal 1930-2017), som alle er senere henvisninger, ikke tegn på levende personer.
-- **Reglen styres af profilen** (`rendition_metadata.tekstaar_regel`). De to r2-kildeevidensprofiler slår den fra med
-  begrundelse og henvisning hertil. Mangler objektet, gælder 1906, og reglen er aktiv. Andre importer skal altså træffe
+- **Reglen styres af profilen** (`rendition_metadata.tekstaar_regel`). De to r2-kildeevidensprofiler og de to tilhørende forslagsprofiler
+  slår den fra med begrundelse og henvisning hertil. Mangler objektet, gælder 1906, og reglen er aktiv. Andre importer skal altså træffe
   deres egen afgørelse. Profiler, der ikke har taget stilling, beholder altså 1906 aktiv.
 - **Tre former, ellers afvises profilen:** `{"doedsgraense": n}` (højst 1906), `{"doedsgraense": n, "begrundelse",
   "afgjort"}` (en grænse over 1906 kræver begge) og `{"aktiv": false, "begrundelse", "afgjort"}`. Begrundelse og afgørelse
@@ -131,6 +131,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   en anden profil giver `LEDGER_WRITER_PROFIL_MISMATCH`. Profilen kan kun slå reglen fra for importens egne records
   (`import_record`, pr. række i ledgeren): alle andre records i kilden (fx en med en person fra en tidligere kørsel)
   udelukkes stadig på et årstal over 1906.
+- **Afgørelsen gælder kildeprofilen som helhed.** Begrundelsen er fælles for profilens materiale og afgøres ikke
+  for hver importpost. Slægterne uddøde i 1400-tallet, og materialet er publiceret. Ved eksport afgør
+  `import_record` fortsat, hvilke rækker der er omfattet af profilens undtagelse. Det bredere spørgsmål om
+  nulevende personer står åbent i #630.
 - **Reglen er frosset i renditionens identitet** (`ensure_reimport_source_evidence`, `REIMPORT_WRITER_RENDITION_DRIFT`):
   en senere ændring af `tekstaar_regel` ændrer profilens sha256 og giver drift ved genkørsel af writeren. Ændres
   reglen, skal det ske med en ny profilversion og en ny ledger, ikke ved at redigere profilen.
@@ -172,6 +176,19 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Overskridelse af reviewloftet (2026-12-01 pkt. 4, B13):** én smal Codex-runde ud over PR 1's 1+1, kun på
   rettelsen af runde 2's to fund i `source_text_revision`'s projektioner (evidens og kvitteringens parter/personas),
   lavet på PR 2-grenen. Grund: fund 2 var falsk grønt, og udskydelsen til PR 3 skyldtes loftet, ikke sagen.
+
+### Afgørelser 2026-12-04 (Task 11/11b)
+
+- L1a placerer 68 af de 73 poster. De fem unummererede poster placeres ikke automatisk i L1a og bliver kort i L2.
+- Task 11b producerer forhåndsvisningen i `build_creation_preview.py`.
+- De godkendte linjenavne er »VI. Den holstenske linje.«, »VII. Den danske linje.« og »VIII. linje«.
+  Den godkendte skemabetegnelse er »Stamtavle, DAA 2018-20«.
+- En placering kræver samme starttegn, eksklusive slutposition og tekst i postfilen, kildeevidensen og
+  segmenteringen. Postfilens `linjer` ignoreres, fordi de tælles i et andet linjerum.
+- Enhver ulæst overskrift sætter både linje og slægtled i tvivl. En læst linjeoverskrift ophæver tvivlen
+  om både linje og slægtled. En læst slægtledsoverskrift ophæver tvivlen om slægtled.
+- Tørkørslens prøve ruller transaktionen tilbage, så ingen rækker bevares. Identity-sekvenser kan rykke frem
+  og efterlade huller i id'erne. Det er accepteret og svarer til runnerens eksisterende `--dry-run`.
 
 ## BESLUTTET: enkeltposter rettes i data; en visningsregel, der kompenserer for et dataproblem, er midlertidig (2026-12-03)
 

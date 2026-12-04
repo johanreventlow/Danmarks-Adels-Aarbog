@@ -37,7 +37,9 @@ Trin for trin (fund 2):
 5. Manifestet tjekkes mod kæden: ``import.id``, pakkens sha, ``source`` = profilfilen, alle operationer har trinnets
    klasse, og antallet er profilens pinnede tælling (``KAEDE_TAELLING_AFVIGER``, fund 3).
 6. Prøven: runneren kører trinnet med ``--dry-run``. Den udsteder selv en autorisation i transaktionen og ruller alt
-   tilbage. Er batchen allerede finaliseret, svarer databasen ``already_applied``, og trinnet er færdigt uden nogen
+   tilbage. Ingen rækker bevares, men identity-sekvenserne kan rykke frem og efterlade huller i id'erne.
+   Det er accepteret og svarer til den eksisterende runners ``--dry-run`` (Ruling 28).
+   Er batchen allerede finaliseret, svarer databasen ``already_applied``, og trinnet er færdigt uden nogen
    autorisation fra kædefilen. En autorisation er nemlig brugt (``consumed``), når dens batch er begyndt, og
    ``red_preflight_reimport_authorization`` afviser en forbrugt eller udløbet autorisation (schema.sql), så en
    genkørsel med trinnets gamle autorisation ville fejle. Svarer prøven ``finalized`` (trinnet ville skrive), skal
