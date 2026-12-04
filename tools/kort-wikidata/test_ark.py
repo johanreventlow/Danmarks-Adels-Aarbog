@@ -328,6 +328,25 @@ def test_en_identitetsfejl_blandt_sikre_steder_stopper_og_skriver_intet(miljo):
     assert not (tmp / "ud" / "x.jsonl.sha256").exists()
 
 
+def test_tilsidesat_stop_gaelder_kun_de_navngivne_afviste_kort(miljo):
+    tmp = miljo[0]
+    res, html = bygge(miljo)
+    kort = lagkort(res, "sikre_steder")
+    sv = svarfil(tmp, html, res, {kort: "forkert_identitet"})
+    # uden begrundelse, med et forkert kort, eller med et ekstra kort: afvist (fail closed), intet skrevet
+    for tils in [("", [kort]), ("PE", ["sted:999999"]), ("PE", [kort, "sted:999999"])]:
+        with pytest.raises(SystemExit):
+            flet.flet(miljo[2], sv, tmp / "ud" / "t.jsonl", None, tils)
+        assert not (tmp / "ud" / "t.jsonl").exists()
+    r = flet.flet(miljo[2], sv, tmp / "ud" / "t.jsonl", None, ("PE 4/12: smal regel, kendt rest", [kort]))
+    assert r["stop"] is False and r["skrevet"] is True and r["stop_tilsidesat"]["kort"] == [kort]
+    m = json.loads((tmp / "ud" / "t.jsonl.godkendt.json").read_text(encoding="utf-8"))
+    assert m["stop"] is False and m["stop_tilsidesat"]["begrundelse"].startswith("PE 4/12")
+    ud = {(x["art"], x["id"]): x for x in map(json.loads, (tmp / "ud" / "t.jsonl").read_text(encoding="utf-8").splitlines())}
+    art, rid = kort.split(":")
+    assert ud[(art, int(rid))]["niveau"] == 3                    # det afviste kort skrives stadig ikke
+
+
 def test_en_identitetsfejl_blandt_sikre_godser_stopper(miljo):
     tmp = miljo[0]
     res, html = bygge(miljo)

@@ -283,7 +283,7 @@ def _anvend_arkvalg(r: dict, valg: str, praecision, c, ændrede: set[int], godsr
     return ryddet
 
 
-def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
+def flet(input_sti, svar_sti, ud_sti, html_sti=None, tilsidesaet: tuple[str, list[str]] | None = None) -> dict:
     input_sti, svar_sti = Path(input_sti), Path(svar_sti)
     ud = byg_ark.uden_for_repo(ud_sti)
     byg_ark.uden_for_repo(input_sti)
@@ -370,6 +370,19 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             antal_valg[s["valg"]] += 1
     resultat.update({"ark_valg": antal_valg, "skrevet": False, "sha256": None, "ud": None,
                      "for_upraecist": sum(1 for s in givet.values() if s["valg"] == "for_upraecist")})
+    # Projektejerens tilsidesættelse af stopreglen gælder kun præcis de navngivne kort (fail closed: et andet afvist
+    # kort, eller et navngivet kort, der ikke er afvist, giver stadig stop). Kortet selv går til niveau 3 som altid.
+    tilsidesat = None
+    if stop and tilsidesaet is not None:
+        begrundelse, kortliste = tilsidesaet
+        afviste = sorted(f"{n[1]}:{n[2]}" for n, s in givet.items()
+                         if n[0] == "stikproeve" and s["valg"] == "forkert_identitet")
+        if not begrundelse.strip() or sorted(kortliste) != afviste:
+            _fejl(f"--tilsidesaet-stop skal have en begrundelse og navngive præcis de afviste kort {afviste}, "
+                  f"fik {sorted(kortliste)}")
+        tilsidesat = {"begrundelse": begrundelse, "kort": afviste, "grund": grund}
+        stop = False
+        resultat.update({"stop": False, "stop_tilsidesat": tilsidesat})
     if stop:
         return resultat
 
@@ -452,6 +465,8 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
                           "arkkort": sum(1 for n in givet if n[0] == "ark"), "ark_valg": antal_valg,
                           "for_upraecist": resultat["for_upraecist"], "genbrug_ryddet": ryddet, "arvet": arvet,
                           "praecis_nedgraderet": sorted(nedgraderet)}}
+    if tilsidesat is not None:  # projektejerens afgørelse står i det hash-bundne mærke
+        godkendt["stop_tilsidesat"] = tilsidesat
     ud.parent.mkdir(parents=True, exist_ok=True)
     _skriv_atomisk(ud, tekst)
     _skriv_atomisk(sha_sti, f"{sha}  {ud.name}\n")
@@ -468,8 +483,15 @@ def main(argv=None) -> int:
     ap.add_argument("svar")
     ap.add_argument("ud")
     ap.add_argument("--html", default=None)
+    ap.add_argument("--tilsidesaet-stop", default=None, metavar="BEGRUNDELSE",
+                    help="projektejerens afgørelse: flet trods stopreglen (kræver --kort)")
+    ap.add_argument("--kort", action="append", default=[], metavar="ART:ID",
+                    help="et afvist stikprøvekort, som afgørelsen gælder (gentag; skal være præcis de afviste)")
     a = ap.parse_args(argv)
-    r = flet(a.input, a.svar, a.ud, a.html)
+    if a.kort and a.tilsidesaet_stop is None:
+        ap.error("--kort kræver --tilsidesaet-stop")
+    tils = (a.tilsidesaet_stop, a.kort) if a.tilsidesaet_stop is not None else None
+    r = flet(a.input, a.svar, a.ud, a.html, tils)
     print(json.dumps(r, ensure_ascii=False, indent=1))
     return 2 if r["stop"] else 0
 
