@@ -22,8 +22,15 @@ EXCLUSION_REASONS_V2 <- c("principal_living", "relative_living", "spouse_undated
 # Recordarter, der må mangle person (en ny slægt har endnu ingen personer).
 RECORD_KINDER_UDEN_PERSON <- c("person_post", "slaegt_tekst")
 
-# Default for profilens dødsgrænse (profildata: rendition_metadata.doedsgraense; udeladt = denne).
+# Default for profilens dødsgrænse (profildata: rendition_metadata.tekstaar_regel; objektet udeladt = denne).
+# En grænse over denne kræver begrundelse og afgjort (en bevidst afgørelse), ellers var en høj grænse en skjult
+# slå-fra-knap.
 DOEDSGRAENSE_DEFAULT <- 1906L
+
+# En begrundelse/afgørelse, der kun består af disse tegn, er tom. Samme eksplicitte tegnklasse som Python
+# (BLANK_TEKST_PATTERN), ikke trimws: blanktegn, NBSP, nul-bredde-tegn, retningsmærker og BOM. (*UTF) tvinger
+# UTF-mode, så \x{...} over 255 også virker på ren ASCII-tekst.
+BLANK_TEKST_RE <- "(*UTF)^[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{180e}\\x{2000}-\\x{200f}\\x{2028}-\\x{202f}\\x{205f}-\\x{2064}\\x{3000}\\x{feff}]*$"
 
 # Importens rendition: en record uden person frikendes kun, hvis den er oprettet af den kørsel, der forankrede
 # den i denne rendition (import_record). En record, hvis person er slettet (GDPR), har også ingen person, men
@@ -51,26 +58,47 @@ TEKSTAAR_OCR_TIL <- "110058"
 
 # Profilens tekstaar_regel (rendition_metadata) som reglens tilstand; fejl EXPORT_TEKSTAAR_REGEL_INVALID for enhver
 # anden form. (Python: tekstaar_regel_tilstand.) `regel` er den parsede JSON (jsonlite, simplifyVector = FALSE);
-# NULL = objektet mangler: aktiv med grænsen 1906 (fail-closed). Præcis to former:
-#   list(doedsgraense = <heltal 1000-2100>)                          -> aktiv med den grænse
-#   list(aktiv = FALSE, begrundelse = <ikke-tom>, afgjort = <ikke-tom>) -> slået fra, bevidst
+# NULL = objektet mangler: aktiv med grænsen 1906 (fail-closed). Præcis tre former:
+#   list(doedsgraense = <heltal 1000-1906>)                                         -> aktiv med den grænse
+#   list(doedsgraense = <heltal 1000-2100>, begrundelse = <udfyldt>, afgjort = <udfyldt>) -> aktiv; en grænse over
+#                                                                                      1906 kræver denne form
+#   list(aktiv = FALSE, begrundelse = <udfyldt>, afgjort = <udfyldt>)                -> slået fra, bevidst
 # Tilstanden er list(aktiv = TRUE, doedsgraense = n) eller list(aktiv = FALSE).
 tekstaar_regel_tilstand <- function(regel = NULL) {
   ugyldig <- function() stop("EXPORT_TEKSTAAR_REGEL_INVALID", call. = FALSE)
   if (is.null(regel)) return(list(aktiv = TRUE, doedsgraense = DOEDSGRAENSE_DEFAULT))
   if (!is.list(regel) || is.null(names(regel)) || anyDuplicated(names(regel))) ugyldig()
   navne <- sort(names(regel), method = "radix")
-  tekst <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(trimws(x))
+  tekst <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && validUTF8(x) &&
+    !grepl(BLANK_TEKST_RE, x, perl = TRUE)
+  graense_af <- function() {
+    g <- tryCatch(.tekstaar_check_graense(regel[["doedsgraense"]]), error = function(e) NULL)
+    if (is.null(g)) ugyldig()
+    g
+  }
   if (identical(navne, "doedsgraense")) {
-    graense <- tryCatch(.tekstaar_check_graense(regel[["doedsgraense"]]), error = function(e) NULL)
-    if (is.null(graense)) ugyldig()
+    graense <- graense_af()
+    if (graense > DOEDSGRAENSE_DEFAULT) ugyldig()
     return(list(aktiv = TRUE, doedsgraense = graense))
+  }
+  if (identical(navne, c("afgjort", "begrundelse", "doedsgraense")) &&
+      tekst(regel[["begrundelse"]]) && tekst(regel[["afgjort"]])) {
+    return(list(aktiv = TRUE, doedsgraense = graense_af()))
   }
   if (identical(navne, c("afgjort", "aktiv", "begrundelse")) && .eksplicit(regel[["aktiv"]], FALSE) &&
       tekst(regel[["begrundelse"]]) && tekst(regel[["afgjort"]])) {
     return(list(aktiv = FALSE))
   }
   ugyldig()
+}
+
+# Gælder årstalsreglen for en record, og med hvilken grænse? (Python: tekstaar_gaelder.) `regel` er en tilstand fra
+# tekstaar_regel_tilstand. En profil kan kun slå reglen fra for importens egne records (import_record præcis TRUE);
+# for alle andre gælder den med standardgrænsen, uanset profilen. Returnerer list(gaelder, graense).
+tekstaar_gaelder <- function(regel, import_record) {
+  if (isTRUE(regel$aktiv)) return(list(gaelder = TRUE, graense = regel$doedsgraense))
+  if (.eksplicit(import_record, TRUE)) return(list(gaelder = FALSE, graense = DOEDSGRAENSE_DEFAULT))
+  list(gaelder = TRUE, graense = DOEDSGRAENSE_DEFAULT)
 }
 
 # Rummer teksten et årstal over dødsgrænsen? (Python: tekstaar_over_graense)

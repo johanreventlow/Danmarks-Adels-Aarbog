@@ -78,7 +78,8 @@ def test_ukendt_toppniveaunoegle_afvises_stadig(tmp_path):
 def test_tekstaar_regel_i_profilen_er_valgfri_og_bundet_af_hashen(tmp_path):
     """M3: årstalsreglen er profildata (rendition_metadata.tekstaar_regel); udeladt = aktiv med 1906."""
     base = rp.load_profile(write(tmp_path, r2_dict()))["profile_sha256"]
-    for regel in ({"doedsgraense": 1920},
+    for regel in ({"doedsgraense": 1700},
+                  {"doedsgraense": 1920, "begrundelse": "Opdigtet begrundelse.", "afgjort": "Opdigtet afgørelse"},
                   {"aktiv": False, "begrundelse": "Opdigtet begrundelse.", "afgjort": "Opdigtet afgørelse"}):
         med = r2_dict()
         med["writer_config"]["rendition_metadata"]["tekstaar_regel"] = regel
@@ -90,6 +91,8 @@ def test_tekstaar_regel_i_profilen_er_valgfri_og_bundet_af_hashen(tmp_path):
 @pytest.mark.parametrize("regel", [
     None, {}, 1906, [1906], {"doedsgraense": 1906.0}, {"doedsgraense": "1906"}, {"doedsgraense": True},
     {"doedsgraense": 999}, {"doedsgraense": 2101}, {"aktiv": False}, {"aktiv": False, "afgjort": "x"},
+    {"doedsgraense": 1907}, {"doedsgraense": 2100}, {"doedsgraense": 1950, "begrundelse": "b"},
+    {"aktiv": False, "begrundelse": "\u00a0", "afgjort": "x"},
     {"aktiv": False, "begrundelse": "", "afgjort": "x"}, {"aktiv": True, "doedsgraense": 1906},
     {"doedsgraense": 1906, "aktiv": False, "begrundelse": "b", "afgjort": "x"},
     {"doedsgraense": 1906, "andet": 1}])

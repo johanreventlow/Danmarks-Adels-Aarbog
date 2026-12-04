@@ -42,6 +42,12 @@ def test_regel_fixture_sag(sag):
         assert evidence_runner.tekstaar_regel_tilstand(regel) == sag["forventet"]
 
 
+@pytest.mark.parametrize("sag", CASES["gaelder_cases"], ids=lambda s: s["navn"])
+def test_gaelder_fixture_sag(sag):
+    """Fund 4: aktiv:false gælder kun importens egne records; for alle andre gælder årstalsreglen med 1906."""
+    assert list(evidence_runner.tekstaar_gaelder(sag["regel"], sag["import_record"])) == sag["forventet"]
+
+
 def test_aar_regel_aktiv_skal_vaere_en_bool():
     facts = {"person_status": "none", "record_kind": "person_post", "import_record": True, "text": "d. 1930."}
     for ugyldig in (None, 0, 1, "false", []):
@@ -131,11 +137,29 @@ def test_import_rendition_noeglen_er_en_navnefri_konstant():
 
 # --- ledgeren og kørslens vagt -----------------------------------------------------------------------
 
-def _ledger(rows, **overrides):
+from reimport_profile import canonical_json_sha256  # noqa: E402
+
+PROFIL_ID = "opdigtet-profil-v1"
+R2_PROFIL = HERE.parent / "references" / "reimport-profiles" / "daa-2018-20-r2-source-evidence-v1.json"
+R2_SLAEGT_PROFIL = HERE.parent / "references" / "reimport-profiles" / "daa-2018-20-r2-slaegt-tekst-source-evidence-v1.json"
+
+
+def _profil(regel=evidence_runner.REGEL_MANGLER, profile_id=PROFIL_ID, edition="2018-20"):
+    """En writerprofil som load_writer_profile giver den (id, writer_config, sha256 over writer_config)."""
+    metadata = {"edition": edition}
+    if regel is not evidence_runner.REGEL_MANGLER:
+        metadata["tekstaar_regel"] = regel
+    config = {"helpost_observation_kind": "person_post", "rendition_metadata": metadata}
+    return {"profile_id": profile_id, "writer_config": config, "profile_sha256": canonical_json_sha256(config)}
+
+
+def _ledger(rows, profil=None, **overrides):
+    profil = profil or _profil()
     base = {"schema_version": LEDGER_SCHEMA_VERSION, "policy_version": "exclusion-2018-20-v2",
             "rules_script_sha256": "e" * 64, "source_id": 1, "restore_identity": "daa-test",
             "tekstaar_regel": {"aktiv": True, "doedsgraense": 1906},
             "rules_policy_sha256": "f" * 64, "uden_person_antal": 0,
+            "writer_profile_id": profil["profile_id"], "writer_profile_sha256": profil["profile_sha256"],
             "records": rows}
     base.update(overrides)
     return base
@@ -143,9 +167,9 @@ def _ledger(rows, **overrides):
 
 def _rows():
     sha = evidence_runner.sha256_text("Alfa Bravo, d. 1860.")
-    return {"I-1": {"status": "eligible", "reasons": [], "record_input_sha256": sha},
+    return {"I-1": {"status": "eligible", "reasons": [], "record_input_sha256": sha, "import_record": True},
             "I-2": {"status": "excluded", "reasons": ["tekstaar_over_doedsgraense"],
-                    "record_input_sha256": "c" * 64}}
+                    "record_input_sha256": "c" * 64, "import_record": True}}
 
 
 def test_reason_sets_per_policy_med_v2():
@@ -158,9 +182,9 @@ def test_reason_sets_per_policy_med_v2():
 
 def test_v2_ledger_loader_og_edition():
     assert load_ledger(_ledger(_rows()))["policy_version"] == "exclusion-2018-20-v2"
-    assert evidence_runner.check_ledger_edition(_ledger(_rows()), "2018-20") is None
+    assert evidence_runner.check_ledger_edition(_ledger(_rows()), "2018-20", _profil()) is None
     with pytest.raises(EligibilityError, match="LEDGER_POLICY_EDITION_MISMATCH"):
-        evidence_runner.check_ledger_edition(_ledger(_rows()), "1939")
+        evidence_runner.check_ledger_edition(_ledger(_rows()), "1939", _profil())
 
 
 @pytest.mark.parametrize("regel", [
@@ -203,34 +227,115 @@ def test_v2_ledger_kraever_politikfilens_hash_og_antal_uden_person():
     assert load_ledger(v1)["policy_version"] == "exclusion-2018-20-v1"
 
 
+def test_v2_ledger_binder_writerprofilens_id_og_hash():
+    """Fund 2: ledgeren binder den writerprofil, reglen er hentet fra (id + sha256 af writer_config)."""
+    for felt in ("writer_profile_id", "writer_profile_sha256"):
+        uden = _ledger(_rows())
+        del uden[felt]
+        with pytest.raises(EligibilityError, match="LEDGER_INCOMPLETE"):
+            load_ledger(uden)
+    for ugyldig in (None, "", "  ", 5):
+        with pytest.raises(EligibilityError, match="LEDGER_INCOMPLETE"):
+            load_ledger(_ledger(_rows(), writer_profile_id=ugyldig))
+    for ugyldig in (None, "", "a" * 63, "A" * 64, 5, True):
+        with pytest.raises(EligibilityError, match="LEDGER_INCOMPLETE"):
+            load_ledger(_ledger(_rows(), writer_profile_sha256=ugyldig))
+
+
+def test_v2_raekke_skal_sige_om_den_er_importens_egen():
+    """Fund 4: `import_record` er påkrævet (bool) på hver v2-række; v1 og 1939 kræver det ikke."""
+    for ugyldig in (None, "true", 1, 0, [], {}):
+        rows = _rows()
+        rows["I-1"]["import_record"] = ugyldig
+        with pytest.raises(EligibilityError, match="LEDGER_INCOMPLETE"):
+            load_ledger(_ledger(rows))
+    rows = _rows()
+    del rows["I-1"]["import_record"]
+    with pytest.raises(EligibilityError, match="LEDGER_INCOMPLETE"):
+        load_ledger(_ledger(rows))
+
+
 AFSLAAET = {"aktiv": False, "begrundelse": "Opdigtet begrundelse.", "afgjort": "Opdigtet afgørelse"}
 
 
 def test_ledgerens_regeltilstand_skal_vaere_profilens():
-    """M3: ledgerens gemte regeltilstand skal være lig profilens (manglende objekt = aktiv, 1906)."""
+    """M3: ledgerens gemte regeltilstand skal være lig reglen i den bundne profil (manglende objekt = aktiv, 1906)."""
     check = evidence_runner.check_ledger_edition
-    assert check(_ledger(_rows()), "2018-20") is None                                           # profilen mangler: 1906
-    assert check(_ledger(_rows(), tekstaar_regel={"aktiv": True, "doedsgraense": 1940}), "2018-20",
-                 {"doedsgraense": 1940}) is None
-    assert check(_ledger(_rows(), tekstaar_regel={"aktiv": False}), "2018-20", AFSLAAET) is None
+    assert check(_ledger(_rows()), "2018-20", _profil()) is None                                # profilen mangler: 1906
+    med_1940 = _profil({"doedsgraense": 1940, "begrundelse": "b", "afgjort": "x"}, profile_id="p1940")
+    assert check(_ledger(_rows(), med_1940, tekstaar_regel={"aktiv": True, "doedsgraense": 1940}),
+                 "2018-20", med_1940) is None
+    slaaet_fra = _profil(AFSLAAET, profile_id="pfra")
+    assert check(_ledger(_rows(), slaaet_fra, tekstaar_regel={"aktiv": False}), "2018-20", slaaet_fra) is None
     for ledger_regel, profil in (
-        ({"aktiv": True, "doedsgraense": 1940}, evidence_runner.REGEL_MANGLER),   # ledger strammere/løsere end profil
-        ({"aktiv": True, "doedsgraense": 1906}, {"doedsgraense": 1940}),
-        ({"aktiv": False}, evidence_runner.REGEL_MANGLER),                        # ledger har slået fra, profil ikke
-        ({"aktiv": True, "doedsgraense": 1906}, AFSLAAET),                        # profil har slået fra, ledger ikke
+        ({"aktiv": True, "doedsgraense": 1940}, _profil()),                          # ledger løsere end profil
+        ({"aktiv": True, "doedsgraense": 1906}, _profil({"doedsgraense": 1700})),
+        ({"aktiv": False}, _profil()),                                               # ledger har slået fra, profil ikke
+        ({"aktiv": True, "doedsgraense": 1906}, slaaet_fra),                         # profil har slået fra, ledger ikke
     ):
         with pytest.raises(EligibilityError, match="LEDGER_TEKSTAAR_REGEL_MISMATCH"):
-            check(_ledger(_rows(), tekstaar_regel=ledger_regel), "2018-20", profil)
-    # En ugyldig profilregel afvises, også uden begrundelse eller med både grænse og aktiv:false.
-    for ugyldig in (None, {}, {"aktiv": False}, {"doedsgraense": 1906.0}, {"doedsgraense": 1906, "aktiv": False,
-                                                                             "begrundelse": "b", "afgjort": "x"}):
+            check(_ledger(_rows(), profil, tekstaar_regel=ledger_regel), "2018-20", profil)
+    # En ugyldig profilregel afvises, også uden begrundelse, over 1906 uden begrundelse eller grænse + aktiv:false.
+    for ugyldig in (None, {}, {"aktiv": False}, {"doedsgraense": 2100},
+                    {"doedsgraense": 1906, "aktiv": False, "begrundelse": "b", "afgjort": "x"},
+                    {"aktiv": False, "begrundelse": " ", "afgjort": "x"}):
+        profil = _profil(ugyldig, profile_id="pugyldig")
         with pytest.raises(EligibilityError, match="LEDGER_TEKSTAAR_REGEL_MISMATCH"):
-            check(_ledger(_rows()), "2018-20", ugyldig)
+            check(_ledger(_rows(), profil), "2018-20", profil)
     # En anden politik har ingen årstalsregel: argumentet ignoreres, og v1 afvises ikke.
     v1 = {"schema_version": LEDGER_SCHEMA_VERSION, "policy_version": "exclusion-2018-20-v1",
           "rules_script_sha256": "e" * 64, "source_id": 1, "restore_identity": "daa-test",
           "records": {"I-1": {"status": "eligible", "reasons": [], "record_input_sha256": "a" * 64}}}
-    assert evidence_runner.check_ledger_edition(v1, "2018-20", {"doedsgraense": 1940}) is None
+    assert evidence_runner.check_ledger_edition(v1, "2018-20") is None
+    assert evidence_runner.check_ledger_edition(v1, "2018-20", _profil({"doedsgraense": 1700})) is None
+
+
+def test_ledgeren_skal_vaere_bygget_efter_netop_den_profil_der_gives():
+    """Fund 2: en anden profil (id eller indhold), ingen profil eller en profil med forfalsket hash afvises."""
+    check = evidence_runner.check_ledger_edition
+    bundet = _profil({"doedsgraense": 1700}, profile_id="pbundet")
+    ledger = _ledger(_rows(), bundet, tekstaar_regel={"aktiv": True, "doedsgraense": 1700})
+    assert check(ledger, "2018-20", bundet) is None
+    andet_id = dict(bundet, profile_id="pandet")
+    andet_indhold = _profil({"doedsgraense": 1800}, profile_id="pbundet")        # samme id, anden regel -> anden sha
+    forfalsket = dict(andet_indhold, profile_sha256=bundet["profile_sha256"])    # påstår at være den bundne
+    for profil in (None, {}, andet_id, andet_indhold, forfalsket,
+                   dict(bundet, writer_config={"rendition_metadata": {"edition": "2018-20"}}),
+                   dict(bundet, profile_sha256="0" * 64), _profil({"doedsgraense": 1700}, profile_id="pbundet",
+                                                                  edition="1939")):
+        with pytest.raises(EligibilityError, match="LEDGER_WRITER_PROFIL_MISMATCH"):
+            check(ledger, "2018-20", profil)
+
+
+def test_rigtigt_opslag_fra_profilfilen_uden_at_give_reglen_med():
+    """Fund 2: reglen kommer fra netop den profilfil, ledgeren binder (load_writer_profile), ikke fra et argument."""
+    profil = evidence_runner.load_writer_profile(R2_PROFIL)
+    assert profil["profile_id"] == "daa-2018-20-r2-source-evidence-v1"
+    ledger = _ledger(_rows(), profil, tekstaar_regel={"aktiv": False})
+    assert evidence_runner.check_ledger_edition(ledger, "2018-20", profil) is None
+    # En ledger bygget efter den anden r2-profil (anden id, samme regel) hører ikke til den første.
+    anden = evidence_runner.load_writer_profile(R2_SLAEGT_PROFIL)
+    assert anden["profile_id"] != profil["profile_id"]
+    with pytest.raises(EligibilityError, match="LEDGER_WRITER_PROFIL_MISMATCH"):
+        evidence_runner.check_ledger_edition(_ledger(_rows(), anden, tekstaar_regel={"aktiv": False}), "2018-20", profil)
+    # Den rigtige ledger med reglen aktiv (som R ville skrive for en profil uden afgørelse) stemmer ikke med filen.
+    with pytest.raises(EligibilityError, match="LEDGER_TEKSTAAR_REGEL_MISMATCH"):
+        evidence_runner.check_ledger_edition(_ledger(_rows(), profil), "2018-20", profil)
+
+
+def test_runneren_henter_reglen_fra_writerprofilen():
+    """Fund 2: run_evidence_43b.kontroller_ledger er det, main() kalder; uden --writer-profile afvises en v2-ledger."""
+    import run_evidence_43b
+    profil = evidence_runner.load_writer_profile(R2_PROFIL)
+    ledger = _ledger(_rows(), profil, tekstaar_regel={"aktiv": False})
+    assert run_evidence_43b.kontroller_ledger(ledger, "2018-20", str(R2_PROFIL)) is None
+    for sti in (None, str(R2_SLAEGT_PROFIL), str(HERE / "findes_ikke.json")):
+        with pytest.raises(EligibilityError, match="LEDGER_WRITER_PROFIL_MISMATCH"):
+            run_evidence_43b.kontroller_ledger(ledger, "2018-20", sti)
+    with pytest.raises(EligibilityError, match="LEDGER_TEKSTAAR_REGEL_MISMATCH"):
+        run_evidence_43b.kontroller_ledger(_ledger(_rows(), profil), "2018-20", str(R2_PROFIL))
+    kilde = (HERE / "run_evidence_43b.py").read_text(encoding="utf-8")
+    assert "kontroller_ledger(" in kilde.split("def main()")[1] and '"--writer-profile"' in kilde
 
 
 def test_ny_aarsag_afvises_i_v1_og_1939_ledgere():
@@ -245,22 +350,39 @@ def test_check_eligibility_v2_afviser_aar_over_graense_selv_om_ledgeren_siger_el
     tekst = "Alfa Bravo, d. 1860."
     assert check_eligibility(_ledger(_rows()), "I-1", evidence_runner.sha256_text(tekst), text=tekst) == "eligible"
     drift = "Alfa Bravo, d. 1930."
-    rows = {"I-1": {"status": "eligible", "reasons": [],
-                    "record_input_sha256": evidence_runner.sha256_text(drift)}}
+    sha = evidence_runner.sha256_text(drift)
+    rows = {"I-1": {"status": "eligible", "reasons": [], "record_input_sha256": sha, "import_record": True}}
     with pytest.raises(EligibilityError, match="RECORD_EXCLUDED.*tekstaar_over_doedsgraense"):
-        check_eligibility(_ledger(rows), "I-1", evidence_runner.sha256_text(drift), text=drift)
+        check_eligibility(_ledger(rows), "I-1", sha, text=drift)
     # Uden tekst kan en v2-record ikke frikendes.
     with pytest.raises(EligibilityError, match="RECORD_TEXT_UNAVAILABLE"):
         check_eligibility(_ledger(_rows()), "I-1", evidence_runner.sha256_text(tekst))
     # Ledgerens egen grænse gælder: 1930 er ok under en grænse på 1940.
     assert check_eligibility(_ledger(rows, tekstaar_regel={"aktiv": True, "doedsgraense": 1940}), "I-1",
-                             evidence_runner.sha256_text(drift), text=drift) == "eligible"
-    # Er reglen bevidst slået fra i profilen (og dermed i ledgeren), tæller årstallet ikke — men teksten kræves stadig.
-    assert check_eligibility(_ledger(rows, tekstaar_regel={"aktiv": False}), "I-1",
-                             evidence_runner.sha256_text(drift), text=drift) == "eligible"
+                             sha, text=drift) == "eligible"
+    # Er reglen bevidst slået fra i profilen (og dermed i ledgeren), tæller årstallet ikke for importens egne
+    # records — men teksten kræves stadig.
+    assert check_eligibility(_ledger(rows, tekstaar_regel={"aktiv": False}), "I-1", sha, text=drift) == "eligible"
     with pytest.raises(EligibilityError, match="RECORD_TEXT_UNAVAILABLE"):
-        check_eligibility(_ledger(rows, tekstaar_regel={"aktiv": False}), "I-1",
-                          evidence_runner.sha256_text(drift))
+        check_eligibility(_ledger(rows, tekstaar_regel={"aktiv": False}), "I-1", sha)
+
+
+def test_slaaet_fra_gaelder_kun_importens_egne_records():
+    """Fund 4: med reglen slået fra i profilen tæller et årstal stadig for en record, der ikke er importens egen
+    (fx en record med en person, oprettet af en anden kørsel) — selv om ledgeren siger eligible."""
+    drift = "Alfa Bravo, d. 1930."
+    sha = evidence_runner.sha256_text(drift)
+    fra = {"aktiv": False}
+    egen = {"I-1": {"status": "eligible", "reasons": [], "record_input_sha256": sha, "import_record": True}}
+    andres = {"I-1": {"status": "eligible", "reasons": [], "record_input_sha256": sha, "import_record": False}}
+    assert check_eligibility(_ledger(egen, tekstaar_regel=fra), "I-1", sha, text=drift) == "eligible"
+    with pytest.raises(EligibilityError, match="RECORD_EXCLUDED.*tekstaar_over_doedsgraense"):
+        check_eligibility(_ledger(andres, tekstaar_regel=fra), "I-1", sha, text=drift)
+    # Standardgrænsen gælder for den (1906), ikke en anden: et ældre årstal frikendes.
+    gammel = "Alfa Bravo, d. 1860."
+    andres["I-1"]["record_input_sha256"] = evidence_runner.sha256_text(gammel)
+    assert check_eligibility(_ledger(andres, tekstaar_regel=fra), "I-1",
+                             evidence_runner.sha256_text(gammel), text=gammel) == "eligible"
 
 
 def test_alle_kald_af_check_eligibility_sender_teksten():
@@ -281,7 +403,7 @@ def test_alle_kald_af_check_eligibility_sender_teksten():
 
 def test_run_record_guarded_stopper_v2_record_med_aar_over_graense():
     drift = "Alfa Bravo, d. 1930."
-    rows = {"I-1": {"status": "eligible", "reasons": [],
+    rows = {"I-1": {"status": "eligible", "reasons": [], "import_record": True,
                     "record_input_sha256": evidence_runner.sha256_text(drift)}}
     udfald = evidence_runner.run_record_guarded(
         {"record_key": "I-1", "post_verbatim_text": drift}, ledger=_ledger(rows))
@@ -298,6 +420,12 @@ def _r_vector(navn):
 
 def _r_strings(navn):
     return re.findall(r'"([^"]*)"', _r_vector(navn))
+
+
+def _r_raw_any(navn):
+    m = re.search(rf'^{navn}\s*<-\s*"(.*)"\s*$', R_POLICY.read_text(encoding="utf-8"), re.M)
+    assert m, f"{navn} findes ikke som streng i R-politikfilen"
+    return m.group(1).replace("\\\\", "\\")
 
 
 def _r_raw(navn):
@@ -329,6 +457,22 @@ def test_politik_paritet_python_r():
         == "".join(evidence_runner.TEKSTAAR_OCR_TABEL.values())
 
 
+def test_blank_tekst_klasse_er_den_samme_i_python_og_r():
+    """Fund 5: samme eksplicitte tegnklasse i begge sprog (ikke .strip() / trimws): sammenlign for hvert kodepunkt."""
+    r_pattern = _r_raw_any("BLANK_TEKST_RE").removeprefix("(*UTF)")
+    klasse = re.fullmatch(r"\^\[(.*)\]\*\$", r_pattern).group(1)
+    r_tegn = set()
+    for m in re.finditer(r"\\x\{([0-9a-f]+)\}(?:-\\x\{([0-9a-f]+)\})?", klasse):
+        lo = int(m.group(1), 16)
+        hi = int(m.group(2), 16) if m.group(2) else lo
+        r_tegn.update(range(lo, hi + 1))
+    assert re.sub(r"\\x\{[0-9a-f]+\}(-\\x\{[0-9a-f]+\})?", "", klasse) == ""      # intet andet i klassen
+    py_tegn = {cp for cp in range(0x110000) if not (0xD800 <= cp <= 0xDFFF)
+               and evidence_runner._BLANK_TEKST.match(chr(cp))}
+    assert py_tegn == r_tegn
+    assert 0xA0 in py_tegn and 0x3000 in py_tegn and 0x200B in py_tegn and 0xFEFF in py_tegn and 0x41 not in py_tegn
+
+
 def test_r_eksporten_bruger_politikfilen_og_hasher_den():
     hoved = R_MAIN.read_text(encoding="utf-8")
     assert 'source(file.path(script_dir, "export_model_eligibility_policy.R"))' in hoved
@@ -344,6 +488,9 @@ def test_r_eksporten_bruger_politikfilen_og_hasher_den():
     # M3: reglen læses fra profilen (rendition_metadata.tekstaar_regel) og dens tilstand skrives i ledgeren.
     assert "rendition_metadata'->'tekstaar_regel'" in hoved and "EXPORT_TEKSTAAR_REGEL_INVALID" in hoved
     assert "ledger$tekstaar_regel" in hoved and "--doedsgraense" not in hoved
+    # Fund 2 + 4: ledgeren binder profilens id og sha256 (profile_sha256), og rækkerne bærer import_record.
+    assert "writer_profile_id" in hoved and "writer_profile_sha256" in hoved and "profile_sha256" in hoved
+    assert "tekstaar_gaelder(" in hoved and "import_record = " in hoved and "UDEN_PERSON_ANTAL" in hoved
     # Politikfilen har ingen sideeffekter: ingen DB, ingen commandArgs.
     politik = R_POLICY.read_text(encoding="utf-8")
     for forbudt in ("dbConnect", "commandArgs", "Sys.getenv", "library("):

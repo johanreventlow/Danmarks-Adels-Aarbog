@@ -51,6 +51,19 @@ import afgoerelsespakke  # noqa: E402
 STOP_KINDS = ("tool_use", "quota_exhausted")
 
 
+def kontroller_ledger(ledger: Mapping[str, Any], edition: Any, writer_profile_sti: str | None) -> None:
+    """Ledgerens politik skal høre til udgaven, og for en v2-ledger skal reglen komme fra netop den writerprofil,
+    ledgeren binder (id og sha256): profilfilen er den ene kilde til årstalsafgørelsen. Mangler eller kan profilen
+    ikke læses, afvises v2-ledgeren (LEDGER_WRITER_PROFIL_MISMATCH); andre politikker ignorerer profilen."""
+    profil = None
+    if writer_profile_sti is not None:
+        try:
+            profil = evidence_runner.load_writer_profile(writer_profile_sti)
+        except ValueError:  # ProfileError
+            profil = None
+    evidence_runner.check_ledger_edition(ledger, edition, profil)
+
+
 def stop_reason(error_kind: str | None) -> str | None:
     return f"STOP_{error_kind.upper()}" if error_kind in STOP_KINDS else None
 
@@ -264,6 +277,9 @@ def main() -> int:
     ap.add_argument("--valgregel", choices=[VALGREGEL],
                     help="kør hver post efter valgreglen; skal være den, manifestet binder")
     ap.add_argument("--forslagsprofil", help="writerprofilen for forslag (rollekortet); kræves med --valgregel")
+    ap.add_argument("--writer-profile", dest="writer_profile",
+                    help="kildeevidens-writerprofilen (JSON i references/reimport-profiles), som en v2-ledger er "
+                         "bygget efter; årstalsreglen hentes derfra")
     args = ap.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
@@ -282,8 +298,7 @@ def main() -> int:
     # Ledgerens politik skal høre til profilens udgave (trin 6c-1): ellers kunne en 2018-20-ledger
     # godkende 1939-poster efter 2018-20's regler.
     try:
-        evidence_runner.check_ledger_edition(
-            ledger, profil["edition"], profil.get("tekstaar_regel", evidence_runner.REGEL_MANGLER))
+        kontroller_ledger(ledger, profil["edition"], args.writer_profile)
     except EligibilityError as exc:
         print(f"{exc} — ledgerens politik hører ikke til profilens udgave.")
         return 1

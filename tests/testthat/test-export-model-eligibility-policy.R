@@ -45,6 +45,26 @@ test_that("tekstaar_regel: samme formafgørelse som Python (delt fixture regel_c
   }
 })
 
+test_that("tekstaar_gaelder: aktiv:false gælder kun importens egne records (delt fixture gaelder_cases)", {
+  for (sag in cases$gaelder_cases) {
+    regel <- if (isTRUE(sag$regel$aktiv)) {
+      list(aktiv = TRUE, doedsgraense = sag$regel$doedsgraense)
+    } else {
+      list(aktiv = FALSE)
+    }
+    g <- tekstaar_gaelder(regel, sag$import_record)
+    expect_identical(c(g$gaelder, g$graense), c(sag$forventet[[1L]], sag$forventet[[2L]]), info = sag$navn)
+  }
+})
+
+test_that("begrundelse af blanktegn er tom, også NBSP og nul-bredde-tegn (Unicode-paritet med Python)", {
+  tom <- function(x) grepl(BLANK_TEKST_RE, x, perl = TRUE)
+  for (x in c("", " ", "\t\n\r", "\u00a0", "\u00a0\u00a0", "\u3000", "\u200b\u200d", "\ufeff", "\u2028")) {
+    expect_true(tom(x), info = x)
+  }
+  for (x in c("b", "\u00a0b\u00a0", "a b", "\u00e6")) expect_false(tom(x), info = x)
+})
+
 test_that("politik_v2_udelukker_aar_over_graense", {
   expect_identical(DOEDSGRAENSE_DEFAULT, 1906L)
   expect_true(tekstaar_over_graense("d. 1907.", 1906L))

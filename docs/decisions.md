@@ -121,9 +121,28 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (årstal 1930-2017), som alle er senere henvisninger, ikke tegn på levende personer.
 - **Reglen styres af profilen** (`rendition_metadata.tekstaar_regel`). De to r2-kildeevidensprofiler slår den fra med
   begrundelse og henvisning hertil. Mangler objektet, gælder 1906, og reglen er aktiv. Andre importer skal altså træffe
-  deres egen afgørelse.
-- **Uændret:** records uden person frikendes kun, hvis de er importens egne; en slettet persons record er udelukket.
-  Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
+  deres egen afgørelse. Profiler, der ikke har taget stilling, beholder altså 1906 aktiv.
+- **Tre former, ellers afvises profilen:** `{"doedsgraense": n}` (højst 1906), `{"doedsgraense": n, "begrundelse",
+  "afgjort"}` (en grænse over 1906 kræver begge) og `{"aktiv": false, "begrundelse", "afgjort"}`. Begrundelse og afgørelse
+  af blanktegn (også NBSP og nul-bredde-tegn) tæller som tomme, ens i Python og R. En høj grænse som 2100 uden afgørelse
+  var ellers en skjult slå-fra-knap.
+- **Én kilde til afgørelsen: writerprofilen.** Ledgeren binder profilens id og sha256 (`writer_profile_id`,
+  `writer_profile_sha256`), og kørslen (`run_evidence_43b.py --writer-profile`) henter reglen fra netop den profilfil;
+  en anden profil giver `LEDGER_WRITER_PROFIL_MISMATCH`. Profilen kan kun slå reglen fra for importens egne records
+  (`import_record`, pr. række i ledgeren): alle andre records i kilden (fx en med en person fra en tidligere kørsel)
+  udelukkes stadig på et årstal over 1906.
+- **Reglen er frosset i renditionens identitet** (`ensure_reimport_source_evidence`, `REIMPORT_WRITER_RENDITION_DRIFT`):
+  en senere ændring af `tekstaar_regel` ændrer profilens sha256 og giver drift ved genkørsel af writeren. Ændres
+  reglen, skal det ske med en ny profilversion og en ny ledger, ikke ved at redigere profilen.
+- **Records uden person frikendes kun, hvis de er importens egne** (oprettet af den kørsel, der forankrede dem i
+  r2-renditionen; `import_record`). **Restrisiko, som ikke kan lukkes i dag:** en tidligere `person_external_id` kan
+  ikke spores pålideligt. `red_slet_person` sletter rækken uden spor på recorden, `change_event` husker den kun ved en
+  almindelig sletning, og `red_slet_person_helt` (som kræves for levende og private personer, netop dem der er farlige)
+  fjerner også historikken. Er en importrecord, der senere har fået en person, og personen siden er slettet helt, kan
+  den derfor ligne importens egen igen og blive eligible. Afbødning: eksporten kræver det forventede antal personløse
+  importrecords (`--forventet-uden-person`) og stopper ved en afvigelse. Ordlyden »en slettet persons record er
+  udelukket« gælder kun records fra en tidligere kørsel eller en anden rendition, ikke denne sti.
+- Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
 
 ## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
 

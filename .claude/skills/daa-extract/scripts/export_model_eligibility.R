@@ -11,6 +11,9 @@
 #                         spouse_undated_marriage, birth_year_text_filter);
 #   exclusion-1939-v1     spec 6c-1 §4.3 (no_published_persona, principal_living,
 #                         same_as_partner_living, relative_living, text_year_ge_1915).
+#   exclusion-2018-20-v2  v1 + årstalsreglen (tekstaar_over_doedsgraense; 7b L1a Task 10). Reglen er profildata
+#                         (rendition_metadata.tekstaar_regel), og ledgeren binder writerprofilens id og sha256;
+#                         se politikfilen og docs/decisions.md (2026-12-04).
 # Eksporten kræver en rolle, der omgår RLS (ellers EXPORT_ROLE_NOT_RLS_BYPASS, ingen fil).
 # Andet → EXPORT_POLICY_UNKNOWN. Politikken er bundet til writerprofilens udgave
 # (writer_config.rendition_metadata.edition: 2018-20 ↔ exclusion-2018-20-v1, 1939 ↔ exclusion-1939-v1);
@@ -114,6 +117,7 @@ if (nrow(bypass) != 1L || !isTRUE(bypass$ok[[1L]])) {
 kinds <- DBI::dbGetQuery(con, "
   SELECT DISTINCT private.writer_config_helpost_kind(writer_config) AS kind,
          writer_config->'rendition_metadata'->>'edition' AS edition,
+         profile_sha256,
          jsonb_typeof(writer_config->'rendition_metadata'->'tekstaar_regel') AS regel_type,
          (writer_config->'rendition_metadata'->'tekstaar_regel')::text AS regel_json
     FROM private.reimport_writer_profile
@@ -127,9 +131,13 @@ if (!identical(kinds$edition[[1L]], unname(POLICY_EDITION[[POLICY_VERSION]]))) {
   DBI::dbExecute(con, "ROLLBACK")
   stop("EXPORT_POLICY_EDITION_MISMATCH", call. = FALSE)
 }
-# v2: årstalsreglen er profildata (rendition_metadata.tekstaar_regel): {"doedsgraense": n} eller
+# v2: årstalsreglen er profildata (rendition_metadata.tekstaar_regel): {"doedsgraense": n} (højst 1906),
+# {"doedsgraense": n, "begrundelse", "afgjort"} (n over 1906 kræver begrundelse og afgjort) eller
 # {"aktiv": false, "begrundelse", "afgjort"}; mangler objektet, gælder 1906 og reglen er aktiv. Enhver anden form
-# (også JSON null) afvises med EXPORT_TEKSTAAR_REGEL_INVALID. Reglens tilstand skrives i ledgeren.
+# (også JSON null) afvises med EXPORT_TEKSTAAR_REGEL_INVALID. Reglens tilstand skrives i ledgeren, sammen med
+# writerprofilens id og sha256: profilen er den ene kilde til afgørelsen, og kørslen henter reglen fra netop den.
+# Profilen kan kun slå reglen fra for importens egne records (import_record); for alle andre gælder den (1906).
+WRITER_PROFILE_SHA256 <- kinds$profile_sha256[[1L]]
 TEKSTAAR_REGEL <- NULL
 if (POLICY_VERSION == "exclusion-2018-20-v2") {
   rt <- kinds$regel_type[[1L]]
@@ -396,7 +404,8 @@ SELECT rec.record_key, rec.helpost_status,
 # ---- exclusion-2018-20-v2 (7b L1a Task 10) ----------------------------------------------------------
 # v1's fire regler for records med en person, plus:
 #   5. tekstaar_over_doedsgraense: recordens tekst (helposten og alle rodobservationer på accepterede
-#      forankringer, samlet) rummer et årstal over dødsgrænsen (default 1906; streng + OCR-tolerant).
+#      forankringer, samlet) rummer et årstal over dødsgrænsen (default 1906; hvert overlappende 4-tegns-vindue,
+#      OCR-tolerant). Profilen kan slå reglen fra, men kun for importens egne records (import_record).
 # Records UDEN person (en ny slægt har endnu ingen) får ikke v1's standard-hit (COALESCE(principal.hit, TRUE)),
 # men afgøres eksplicit af eligibility_reasons_v2 (politikfilen): kendt recordart (person_post, slaegt_tekst),
 # importens egen record (import_record; en slettet persons post er det ikke), ikke-tom tekst og intet årstal over
@@ -547,13 +556,15 @@ reasons_of <- function(i) {
   reasons <- character(0)
   if (POLICY_VERSION == "exclusion-2018-20-v2") {
     # Afgørelsen tages af den rene politikfunktion (samme som testthat og Python-paritetstesten).
+    # aktiv:false gælder kun importens egne records; for alle andre gælder årstalsreglen med 1906.
+    gaelder <- tekstaar_gaelder(TEKSTAAR_REGEL, rows$import_record[i])
     reasons <- eligibility_reasons_v2(list(
       person_status = rows$person_status[i], record_kind = rows$record_kind[i], text = rows$text[i],
       import_record = rows$import_record[i],
       principal_living = rows$principal_living[i], relative_living = rows$relative_living[i],
       spouse_undated_marriage = rows$spouse_undated_marriage[i],
       birth_year_text_filter = rows$birth_year_text_filter[i]),
-      if (TEKSTAAR_REGEL$aktiv) TEKSTAAR_REGEL$doedsgraense else DOEDSGRAENSE_DEFAULT, TEKSTAAR_REGEL$aktiv)
+      gaelder$graense, gaelder$gaelder)
     # Uden et input at binde godkendelsen til kan recorden ikke være eligible.
     if (is.na(rows$input_sha[i]) && !"principal_living" %in% reasons) {
       reasons <- EXCLUSION_REASONS_V2[EXCLUSION_REASONS_V2 %in% c(reasons, "principal_living")]
@@ -592,6 +603,10 @@ for (i in seq_len(nrow(rows))) {
     reasons = reasons,
     record_input_sha256 = jsonlite::unbox(input_sha)
   )
+  # v2: rækken siger, om recorden er importens egen; kun dér kan profilen have slået årstalsreglen fra.
+  if (POLICY_VERSION == "exclusion-2018-20-v2") {
+    records[[rows$record_key[i]]]$import_record <- jsonlite::unbox(isTRUE(rows$import_record[i]))
+  }
 }
 
 ledger <- list(
@@ -613,6 +628,9 @@ if (POLICY_VERSION == "exclusion-2018-20-v2") {
     list(aktiv = jsonlite::unbox(FALSE))
   }
   ledger$uden_person_antal <- jsonlite::unbox(UDEN_PERSON_ANTAL)
+  # Én kilde til afgørelsen: writerprofilen. Kørslen henter reglen fra netop den profil (id + sha256).
+  ledger$writer_profile_id <- jsonlite::unbox(writer_profile)
+  ledger$writer_profile_sha256 <- jsonlite::unbox(WRITER_PROFILE_SHA256)
 }
 
 writeLines(jsonlite::toJSON(ledger, auto_unbox = FALSE, pretty = TRUE), out_path)
