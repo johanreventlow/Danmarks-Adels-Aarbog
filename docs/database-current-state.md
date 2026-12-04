@@ -529,7 +529,38 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
-## 88. Stedernes koordinater fra Wikidata (kortvisning spor 2, data) — LIVE i prod (2026-12-04)
+## 89. Writere til en ny slægts evidens (7b L1a) — blok `import-evidens-l1a` — LIVE i prod (2026-12-04)
+
+**Kørt 4/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet `prod-l1a.zsh` (`--proeve`, derefter
+`--jeg-mener-det`; scriptet hash-binder blok og verify-enhed, stopper hvis main har en DB-ændring efter `7ab5f377`, og
+kører `BEGIN` + blok + verify + `ROLLBACK`/`COMMIT`). Derefter `NOTIFY pgrst, 'reload schema'`. Gren
+`feat/7b-l1a-writere` (PR #633), base `7ab5f377`; blok sha256
+`c74c595be9c0fbd3f0a91d69db5c4289c7584e25111e41d7e39899f2e2ce4988`, verify-enhed sha256 `7758d104…`. Runbook
+`docs/runbooks/2026-12-04-import-evidens-l1a.md`; fortryd `docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql`.
+
+- **Hvad:** fire nye writere til en creation-import (`red_apply_reimport_structure_create`, `…_record_persona_create`,
+  `…_header_evidence`, `…_record_placement` med private kerner `write_structure_create`, `write_record_persona_create`,
+  `write_header_evidence_import`, `write_record_placement_import` og `record_placement_semantik/plan/preview`). Alle
+  kræver en aktiv import og skriver kun i importens egne rækker. Fire rammefunktioner udvidet additivt
+  (`validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_finalize_reimport`,
+  `red_reimport_batch_result`); `reimport_event_operation_check` fra 16 til 20 operationer. Data: vocab
+  `observation_kind/slaegt_tekst` og syv fortolkningsprædikater (`introduced_in = 'trin7b-l1a'`). Ingen nye tabeller.
+- **Backup:** `~/.private/import-evidens-l1a/daa-prod-20261204T195439Z-foer.dump` (pg_dump -Fc --no-owner, 21.758.071
+  bytes, mode 600, sha256 `f939e1db61408d4dd72cdd11b194a30185d667cf20805b4fa10b82c3ff9680d3`; ingen age-kopi).
+- **Generalprøve** (lokal restore, 1802 personer): verify rød før med forventet FEJL; blok 2× grøn; alle seks testgrupper;
+  fortryd → katalog byte-identisk med før; fortryd igen afvist (`IMPORT_EVIDENS_FORTRYD_IKKE_DEPLOYET`); blok igen →
+  katalog = efter; ændringen er præcis de 15 funktioner + CHECK'en. Fuld db-verify grøn (0 FEJL) med de to kendte
+  prod-forhold efterlignet (service_role på `red_ret_ocr_paastand`; prods standardrettigheder for funktioner).
+- **Låsemåling** (frisk restore): `bestaaet = t` — én tildelt `AccessExclusiveLock` på `private.reimport_event`, kun
+  proben ventede; lokalt 76 ms for hele blokken, operations-DO 21 ms.
+- **Prod-prøve:** OK inde i transaktionen, 4,1 s (operations-DO 0,87 s), ROLLBACK; verify rød bagefter; intet ændret.
+- **Kørsel:** `COMMIT` på 2,6 s (operations-DO 0,08 s), verify-enheden alene OK, `DEPLOY_OK`.
+- **Efterkontrol (MCP, læs):** ACL præcis som runbookens §7.2 (seks `public` kun `authenticated`; ni `private` lukket
+  for alle; ingen `service_role` trods prods standardret i `public`); CHECK = de 20; vocab + syv prædikater aktive; 13
+  importtriggere på L0-tabellerne; tællingerne før = efter (person 1802, reimport_event 5932, creation_import_write 0,
+  slaegt 1 …). Security-advisors: præcis fire nye `authenticated_security_definer_function_executable` (de fire nye
+  `red_apply_reimport_*`), intet andet; performance uændret.
+- **Synligt:** intet for læserne. Writerne bruges først af 7b's import på en kopi (L1a Task 13) og i prod (L5).
 
 **Kørt 4/12** efter projektejerens ja: datablokken med projektejerens `psql -1` (filen er 2,3 MB, over MCP-grænsen),
 derefter tre manuelt placerede steder gennem `supabase-write`. Ingen DDL. Værktøj `tools/kort-wikidata/` på grenen

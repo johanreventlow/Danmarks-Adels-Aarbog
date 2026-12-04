@@ -48,7 +48,7 @@ Den eneste `ALTER TABLE` sker inde i `ensure_reimport_operations`: CHECK'en drop
 5. På en frisk kopi: mål `ACCESS EXCLUSIVE`, tid og ventende sessioner (skrivehastigheden måles ikke; se §5).
 6. Prod-prøve med `--proeve` (rulles tilbage).
 7. Prod-kørsel med `--jeg-mener-det` efter projektejerens nye ja.
-8. Efterkontrol, advisors og dokumentation i `docs/database-current-state.md` §`<tildeles ved ceremonien>`.
+8. Efterkontrol, advisors og dokumentation i `docs/database-current-state.md` §89.
 
 Stop ved enhver uventet katalogforskel, ACL-forskel, ventende fremmed session, timeout, deadlock, ukendt driftfejl eller
 anden blokhash end den generalprøvede. Ingen blind genkørsel.
@@ -122,7 +122,7 @@ age -r "$AGE_MODTAGER" -o "$D.age" "$D"
 shasum -a 256 "$D.age"
 ```
 
-Sessionen rører ikke dumpmappen. Notér filstørrelse og begge hashes i §`<tildeles ved ceremonien>`. Dumpet indeholder
+Sessionen rører ikke dumpmappen. Notér filstørrelse og begge hashes i §89. Dumpet indeholder
 levende persondata og må aldrig lægges i repo, testlog eller rapport.
 
 ## 3. Generalprøve på kopi
@@ -398,7 +398,7 @@ Kør read-only (fra projektejerens shell med `psql -X -v ON_ERROR_STOP=1 "$DSN"`
    (afsnittet Fortryd, efter separat generalprøve og nyt ja) eller en opfølgende, reviewet blok. Kør ingen L1a-import,
    før det er afgjort.
 
-Registrér i `docs/database-current-state.md` §`<tildeles ved ceremonien>`: base-commit, blokhash, dump- og age-hash,
+Registrér i `docs/database-current-state.md` §89: base-commit, blokhash, dump- og age-hash,
 rød førverify, generalprøve, låsetid, ventende sessioner, prod-prøve, commit-tid, verify-OK, ACL, før/efter-tællingen
 og advisors (skrivehastigheden måles ikke; §5). Opdatér changelog og meld DDL-vinduet lukket.
 

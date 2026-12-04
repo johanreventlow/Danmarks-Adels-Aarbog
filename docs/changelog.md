@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04 — Importen kan skrive en ny slægts struktur, personas, overskrifter og placering (7b L1a, DDL)
+
+Databasen har nu fire nye skrivefunktioner, så en import kan oprette en helt ny slægt: slægtens linjer, en persona til
+hver post, bogens overskrifter og hver posts plads i stamtavlen. De virker kun under en aktiv import og kun på importens
+egne rækker, så de ikke kan bruges til at ændre eksisterende data. Der er også et nyt vokabular for slægtsindledninger og
+syv nye slags oplysninger, som fortolkningen må foreslå (bl.a. fødenavn). Intet ændrer sig for læserne. Walstorp og
+Muggele importeres først på en kopi. Se `docs/database-current-state.md` §89.
+
 ## 2026-12-04 — Stederne får koordinater fra Wikidata (kort spor 2, data)
 
 387 steder har nu en koordinat, og 254 godser peger på deres herregård (godssted). De fleste koordinater kommer fra
