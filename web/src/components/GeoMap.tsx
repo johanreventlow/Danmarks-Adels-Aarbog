@@ -62,9 +62,8 @@ export function GeoMap({
       map.addSource('geo-points', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
+        // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
         cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
-        // Kortets kildelinje: stedernes koordinater er hentet fra Wikidata (kort spor 2).
-        attribution: 'Koordinater: Wikidata',
       });
       map.addLayer({
         id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has', 'point_count'],

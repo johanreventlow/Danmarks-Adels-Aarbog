@@ -78,8 +78,8 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE.svg);
   });
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
-  // Kort spor 2: usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule, og kildelinjen
-  // nævner Wikidata. Mobilen har ingen hover; det hule punkt bærer usikkerheden.
+  // Kort spor 2: usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule. Ingen kildelinje for
+  // koordinaterne (Wikidata er CC0; projektejeren 4/12). Mobilen har ingen hover; det hule punkt bærer usikkerheden.
   map.on('load', () => {
     map.addSource('geo-points', {
       type: 'geojson',
@@ -88,7 +88,6 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
         properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
       })) },
       cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
-      attribution: 'Koordinater: Wikidata',
     });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has','point_count'],
       paint: { 'circle-color': '${Colors.bordeaux}', 'circle-opacity': 0.85,
