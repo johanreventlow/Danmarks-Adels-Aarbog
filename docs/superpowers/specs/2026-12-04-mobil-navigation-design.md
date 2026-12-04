@@ -79,7 +79,8 @@ Oppefra:
    øverst med »Danmarks Adels Aarbog«; når man scroller ned, glider hovedet væk, og logo + navn står i lille
    udgave i topbjælken (dagens mekanik: `HomeTopBar` `showBrand` ved 120 px scroll). Ændringen er kun indholdet:
    ingen »Slægten Reventlow« og ingen tal i hovedet, og topbjælkens lille udgave siger DAA — ikke »Reventlow«.
-2. **Dagens blad:** ét stort kort (dagens person / på denne dag / jubilæum) fra en vilkårlig slægt.
+2. **Dagens blad:** ét stort kort (dagens person / på denne dag / jubilæum), valgt fra alle slægter
+   (projektejeren 4/12).
 3. **Dine slægter:** vandret række med våben + navn for de fastgjorte slægter (§6). Tryk → slægtens side.
    Har man ingen fastgjort: ét kort »Find dine slægter« → Slægterne.
 4. **Strømmen af kort** som i dag (`@daa/feed`), men på tværs af slægter.
@@ -174,7 +175,7 @@ store hoved er scrollet væk (§5, §6).
 
 1. **Min side** øverst: dit navn eller »Det er mig«, bogmærker, log ud, indgang til redaktionen (kun redaktører).
    Følger web #629; mobilens del er #628.
-2. **Danmarks Adels Aarbog:** Om årbogen · Om appen / hjælp.
+2. **Om appen / hjælp.** (»Om årbogen« udelades, til der er tekst — projektejeren 4/12.)
 3. Nederst: version, kilder og rettigheder.
 
 Ingen fane gentages i menuen.
@@ -276,9 +277,25 @@ hvis mobilen begynder at læse en ny tabel/RPC.
 
 ## 15. Åbne spørgsmål
 
-1. Skal »Om årbogen« have indhold nu, eller udelades punktet, til der er tekst?
-2. Skal Dagens blad kunne vælges fra én af dine fastgjorte slægter, eller altid fra alle?
-3. De nye adresser i §11 (`/slaegter`, Dit stamtræ, Kort-fanen): skal web følge med i samme omgang?
-4. Skal topbjælken (☰ · logo · bogmærker) stå på alle fem faner, eller kun på Hjem som i dag? Står ☰ kun på
-   Hjem, skal Min side kunne nås andetsteds fra.
-5. Rækkefølge mod #622: bygges fase 2-3 nu på helmodellen, og venter fase 4-7 på #622's dataadgang?
+Besvaret 4/12:
+
+1. »Om årbogen« udelades for nu (§10).
+2. Dagens blad vælges fra alle slægter (§5).
+
+Anbefalet, projektejeren hælder til ja (bekræftes ved godkendelsen):
+
+3. **Nye adresser og web:** navnene aftales nu (§11) og skrives ind i webs URL-grammatik, først når web får
+   funktionen eller appen får delbare links (universal links). Web bygger ikke tomme sider for mobilens skyld.
+4. **Topbjælke på alle faner:** ja, så ☰ (og dermed Min side) og bogmærker kan nås overalt. På Kort og Dit
+   stamtræ smelter den sammen med skærmens egen titellinje (☰ · titel · bogmærke), så kort og træ ikke mister
+   højde. Logo/våben kun på Hjem og slægtens side (sammenfoldende).
+5. **Rækkefølge mod #622:** fase 1 (tegninger) → 2 (faner, adresser, menu, topbjælke) → 3 (Hjem) → 5 (Dit
+   stamtræ) bygges nu på helmodellen. Fase 4 (Slægterne), 6 (Kort »her«) og 7 (Din forbindelse trin 2) venter
+   på, at #622 punkt 1 har et design for dataadgangen. Når 7b's første slægt er i prod: mål, om dens personer
+   blandes ind i Reventlows skærme (§12a).
+
+## 16. Afklaret undervejs
+
+- **Protomaps på telefonen (4/12):** appen viser beige baggrund med prikker = kortlaget mangler, fordi
+  `EXPO_PUBLIC_PROTOMAPS_KEY` ikke er med i mobilens build (`protomapsKilde` giver `null` uden nøgle).
+- **#622:** mobilen er tilføjet som punkt (issue-kommentar 4/12).
