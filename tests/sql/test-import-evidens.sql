@@ -4,7 +4,8 @@
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
 -- Grupper: register (operationsregistret, Task 5-7), struktur (Task 5: structure_create), persona (Task 6:
 -- record_persona_create, slaegt_tekst og de syv prædikater), placering (Task 7: header_evidence, record_placement og
--- den fælles placeringsplanlægger), acl (Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift på de nye
+-- den fælles placeringsplanlægger), slaegt_tekst (PR 2-slutkontrol M8: røgtest af S2 og S3 på en slaegt_tekst-record
+-- under en import), acl (Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift på de nye
 -- funktioner og de fire rammefunktioner og ved en operations-CHECK, der ikke er den eksakte mængde; kræver blokken).
 -- Hver test skriver én linje `OK <navn>`; en fejl afbryder med ON_ERROR_STOP. Alle testdata er opdigtede og rulles
 -- tilbage (BEGIN … ROLLBACK), så gruppen kan køres igen på samme base. Gruppen struktur indlæser selv
@@ -18,9 +19,9 @@
   \echo 'IMPORT_EVIDENS_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','struktur','persona','placering','acl') AS gruppe_kendt,
+SELECT :'gruppe' IN ('register','struktur','persona','placering','slaegt_tekst','acl') AS gruppe_kendt,
        :'gruppe'='register' AS g_register, :'gruppe'='struktur' AS g_struktur, :'gruppe'='persona' AS g_persona,
-       :'gruppe'='placering' AS g_placering, :'gruppe'='acl' AS g_acl \gset
+       :'gruppe'='placering' AS g_placering, :'gruppe'='slaegt_tekst' AS g_slaegt_tekst, :'gruppe'='acl' AS g_acl \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_EVIDENS_TEST_FEJL: ukendt gruppe'
@@ -382,6 +383,47 @@ BEGIN
     (SELECT count(*) FROM public.slaegt WHERE slug='testslaegt-c')::text,'0');
 END $t$;
 \echo OK kode_kollision_afvises
+
+-- kun_under_import (PR 2-slutkontrol I2): en batch uden import afvises (STRUCTURE_IMPORT_REQUIRED); en slægt, hvis slug
+-- findes uden for importen, genbruges ikke (STRUCTURE_SLAEGT_NOT_IMPORT): både en slægt indsat uden import og
+-- testslaegt-a, set fra en anden import på samme kilde. Intet skrives (subtransaktioner).
+DO $t$
+DECLARE v_p jsonb:=pg_temp.st_payload('testslaegt-u'); v_el text; v_auth uuid; v_b uuid; v_err text:='OK'; v_n bigint;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.slaegt;
+  v_el:=pg_temp.st_element(v_p);
+  BEGIN
+    PERFORM pg_temp.nulstil();
+    v_auth:=public.red_authorize_reimport(pg_temp.hex('st-m:uden'),pg_temp.hex('st-p:uden'),
+      jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+      current_setting('st.source')::bigint,'st-struktur',pg_temp.st_sha('st-struktur'),
+      '{"person_creates":0,"source_evidence":0,"structure_create":1}'::jsonb,jsonb_build_object(v_el,v_p),gen_random_uuid(),
+      clock_timestamp()+interval '5 minutes');
+    v_b:=public.red_begin_reimport(v_auth,pg_temp.hex('st-m:uden'),pg_temp.hex('st-p:uden'));
+    PERFORM public.red_apply_reimport_structure_create(v_b,v_el,v_p);
+    RAISE EXCEPTION 'ST_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.nulstil();
+  PERFORM pg_temp.forvent('kun_under_import (uden import)',v_err,'STRUCTURE_IMPORT_REQUIRED');
+  BEGIN
+    INSERT INTO public.slaegt(navn,sorteringsnavn,slug,status) VALUES ('Testslaegt-u','testslaegt-u','testslaegt-u','inactive');
+    RAISE EXCEPTION 'ST_RULLET:%',pg_temp.st_fejl('u1',v_p);
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('kun_under_import (slægt uden for importen)',v_err,'ST_RULLET:STRUCTURE_SLAEGT_NOT_IMPORT');
+  BEGIN
+    PERFORM set_config('st.import',public.red_create_import('testslaegt-st-import-2',current_setting('st.source')::bigint,
+      jsonb_build_array(jsonb_build_object('profile_id','st-struktur','profile_sha256',pg_temp.st_sha('st-struktur'))))::text,true);
+    RAISE EXCEPTION 'ST_RULLET:%',pg_temp.st_fejl('u2',pg_temp.st_payload('testslaegt-a'));
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('kun_under_import (anden imports slægt)',v_err,'ST_RULLET:STRUCTURE_SLAEGT_NOT_IMPORT');
+  PERFORM pg_temp.forvent('kun_under_import (importen urørt)',
+    (SELECT import_key FROM private.creation_import WHERE id=current_setting('st.import')::uuid),'testslaegt-st-import');
+  PERFORM pg_temp.forvent('kun_under_import (intet skrevet)',(SELECT count(*) FROM public.slaegt)::text,v_n::text);
+END $t$;
+\echo OK kun_under_import
 
 -- Payloadens øvrige form, profilen, elementnøglen og autorisationen: afvist før noget skrives.
 DO $t$
@@ -756,6 +798,48 @@ BEGIN
   PERFORM pg_temp.forvent('payload_lukket (intet skrevet)',(SELECT count(*) FROM private.source_persona)::text,v_n::text);
 END $t$;
 \echo OK payload_lukket
+
+-- kun_under_import (PR 2-slutkontrol I2): en batch uden import afvises (RECORD_PERSONA_CREATE_IMPORT_REQUIRED), og den
+-- fremmede kildepost fra før importen (gyldig payload målt fra basen) afvises (RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT).
+-- Intet skrives.
+DO $t$
+DECLARE v_p jsonb:=pg_temp.pc_payload('testslaegt-pc-p3'); v_el text; v_auth uuid; v_b uuid; v_err text:='OK'; v_n bigint;
+BEGIN
+  SELECT count(*) INTO v_n FROM private.source_persona;
+  v_el:=pg_temp.pc_element(v_p);
+  BEGIN
+    PERFORM pg_temp.nulstil();
+    v_auth:=public.red_authorize_reimport(pg_temp.hex('pc-m:uden'),pg_temp.hex('pc-p:uden'),
+      jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+      current_setting('pc.source')::bigint,'pc-profil',pg_temp.pc_sha('pc-profil'),
+      '{"person_creates":0,"source_evidence":0,"record_persona_create":1}'::jsonb,jsonb_build_object(v_el,v_p),gen_random_uuid(),
+      clock_timestamp()+interval '5 minutes');
+    v_b:=public.red_begin_reimport(v_auth,pg_temp.hex('pc-m:uden'),pg_temp.hex('pc-p:uden'));
+    PERFORM public.red_apply_reimport_record_persona_create(v_b,v_el,v_p);
+    RAISE EXCEPTION 'PC_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.nulstil();
+  PERFORM pg_temp.forvent('kun_under_import (uden import)',v_err,'RECORD_PERSONA_CREATE_IMPORT_REQUIRED');
+  PERFORM pg_temp.forvent('kun_under_import (fremmed payload målt)',
+    (pg_temp.pc_payload('testslaegt-pc-fremmed') IS NOT NULL)::text,'true');
+  PERFORM pg_temp.forvent('kun_under_import (fremmed post)',
+    pg_temp.pc_fejl('u1',pg_temp.pc_payload('testslaegt-pc-fremmed')),'RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT');
+  -- Anden imports post: testslaegt-pc-p3 blev indsat af importen testslaegt-pc-import (S1); et kald under en anden import
+  -- (B) på samme kilde afvises, selv om recorden findes og payloaden er gyldig (leddet w.import_id=v_import).
+  BEGIN
+    PERFORM set_config('pc.import',public.red_create_import('testslaegt-pc-import-2',current_setting('pc.source')::bigint,
+      jsonb_build_array(jsonb_build_object('profile_id','pc-profil','profile_sha256',pg_temp.pc_sha('pc-profil')),
+                        jsonb_build_object('profile_id','pc-uden-prefix','profile_sha256',pg_temp.pc_sha('pc-uden-prefix'))))::text,true);
+    RAISE EXCEPTION 'PC_RULLET:%',pg_temp.pc_fejl('u2',v_p);
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('kun_under_import (anden imports post)',v_err,'PC_RULLET:RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT');
+  PERFORM pg_temp.forvent('kun_under_import (importen urørt)',
+    (SELECT import_key FROM private.creation_import WHERE id=current_setting('pc.import')::uuid),'testslaegt-pc-import');
+  PERFORM pg_temp.forvent('kun_under_import (intet skrevet)',(SELECT count(*) FROM private.source_persona)::text,v_n::text);
+END $t$;
+\echo OK kun_under_import
 
 -- nye_praedikater_aktive (designvalg 7): de syv rækker med præcis kind/value_kind/kategori (kategorien som
 -- referenceprædikatets), status active og introduced_in trin7b-l1a; ingen er promoverbare (ingen regel, ikke i viewet).
@@ -1358,6 +1442,51 @@ BEGIN
 END $t$;
 \echo OK payload_lukket
 
+-- header_kun_under_import (PR 2-slutkontrol I2): header_evidence skriver kun under en import og kun på importens egen
+-- rendition. En batch uden import afvises (HEADER_EVIDENCE_IMPORT_REQUIRED); en profil, hvis rendition_key peger på
+-- fixturens fremmede rendition pl-fremmed-r (fra før importen), afvises (HEADER_EVIDENCE_RENDITION_NOT_IMPORT), og
+-- det gør importens egen rendition pl-r1 set fra en anden import på samme kilde også. Intet skrives (subtransaktioner).
+DO $t$
+DECLARE v_h jsonb:=pg_temp.pl_header_payload('pl-regel-v8',10,'header_linje','Linje I.'); v_el text; v_auth uuid; v_b uuid;
+  v_err text:='OK'; v_cfg jsonb; v_n text;
+BEGIN
+  SELECT format('%s|%s',count(*),(SELECT count(*) FROM private.extraction_run)) INTO v_n FROM private.source_observation;
+  v_el:=pg_temp.pl_header_element(v_h);
+  BEGIN
+    PERFORM pg_temp.nulstil();
+    v_auth:=public.red_authorize_reimport(pg_temp.hex('pl-m:h-uden'),pg_temp.hex('pl-p:h-uden'),
+      jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+      current_setting('pl.source')::bigint,'pl-header',pg_temp.pl_sha('pl-header'),
+      '{"person_creates":0,"source_evidence":0,"header_evidence":1}'::jsonb,jsonb_build_object(v_el,v_h),gen_random_uuid(),
+      clock_timestamp()+interval '5 minutes');
+    v_b:=public.red_begin_reimport(v_auth,pg_temp.hex('pl-m:h-uden'),pg_temp.hex('pl-p:h-uden'));
+    PERFORM public.red_apply_reimport_header_evidence(v_b,v_el,v_h);
+    RAISE EXCEPTION 'PL_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.nulstil();
+  PERFORM pg_temp.forvent('header_kun_under_import (uden import)',v_err,'HEADER_EVIDENCE_IMPORT_REQUIRED');
+  v_cfg:=jsonb_set(pg_temp.pl_cfg('header-v1'),'{rendition_key}','"pl-fremmed-r"');
+  BEGIN
+    INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+    VALUES (current_setting('pl.source')::bigint,'pl-header-fremmed','header-v1',private.reimport_canonical_json_sha256(v_cfg),v_cfg);
+    PERFORM set_config('pl.import',public.red_create_import('testslaegt-pl-import-2',current_setting('pl.source')::bigint,
+      jsonb_build_array(jsonb_build_object('profile_id','pl-header-fremmed','profile_sha256',pg_temp.pl_sha('pl-header-fremmed')),
+                        jsonb_build_object('profile_id','pl-header','profile_sha256',pg_temp.pl_sha('pl-header'))))::text,true);
+    RAISE EXCEPTION 'PL_RULLET:%|%',
+      pg_temp.pl_header_fejl('h-u1',jsonb_set(v_h,'{rendition_content_sha256}',to_jsonb(repeat('8',64))),NULL,'pl-header-fremmed'),
+      pg_temp.pl_header_fejl('h-u2',v_h);
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('header_kun_under_import (fremmed rendition | anden imports rendition)',v_err,
+    'PL_RULLET:HEADER_EVIDENCE_RENDITION_NOT_IMPORT|HEADER_EVIDENCE_RENDITION_NOT_IMPORT');
+  PERFORM pg_temp.forvent('header_kun_under_import (importen urørt)',
+    (SELECT import_key FROM private.creation_import WHERE id=current_setting('pl.import')::uuid),'testslaegt-pl-import');
+  PERFORM pg_temp.forvent('header_kun_under_import (intet skrevet)',
+    (SELECT format('%s|%s',count(*),(SELECT count(*) FROM private.extraction_run)) FROM private.source_observation),v_n);
+END $t$;
+\echo OK header_kun_under_import
+
 -- finalize_taelling_groen: finalize tæller record_placement og header_evidence under deres tællenøgler; batch-resultatet
 -- (replay) godtager den finaliserede batch; to autoriserede elementer med kun ét skrevet giver
 -- REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH.
@@ -1471,12 +1600,233 @@ ROLLBACK;
 \endif
 
 -- =====================================================================================================================
+-- Gruppe slaegt_tekst (PR 2-slutkontrol M8, røgtest): de eksisterende generiske writere for S2 (clause_evidence) og S3
+-- (interpretation_proposal) kører på en slaegt_tekst-record under en import med en profil, hvis
+-- helpost_observation_kind er slaegt_tekst (designvalg 6): klausulerne hænger på slægtstekstens helpost, forslaget på
+-- lineage.adelsnavn har persona_role other og ingen persona, og et principal-claim afvises
+-- (REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA, Review Focus 5). Kontrol: samme kæde på en personpost med en profil med
+-- helpost person, så en fejl i fixturen kan skelnes fra manglende DDL. Fixture (her): kilde med sekvens-id, profilerne
+-- tk-kilde (S1, helpost person), tk-tekst (S2/S3, helpost slaegt_tekst) og tk-person (kontrollens S2/S3, helpost
+-- person); samme rendition_key, og S2/S3-profilernes udtræksmetode er clause_segment_v1 (klausul-triggerens krav).
+-- Importen testslaegt-tk-import. Alt er opdigtet og rulles tilbage.
+-- =====================================================================================================================
+\if :g_slaegt_tekst
+BEGIN;
+\ir reimport-writer-v2-bootstrap.sql
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() IS NULL AS km_klar \gset
+SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true) IS NOT NULL AS uid_sat \gset
+\ir import-kontrol/syntetisk-hjaelpere.sql
+CREATE FUNCTION pg_temp.tk_cfg(p_navn text, p_helpost text, p_metode text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('run_key_prefix','tk-'||p_navn||':','schema_version','fixture-v1','extractor_version','fixture-v1',
+    'rendition_key','tk-r1','rendition_kind','ocr_text','rendition_metadata','{}'::jsonb,
+    'observation_extraction_method',p_metode,'citation_label_template','TK side {page_from}',
+    'helpost_observation_kind',p_helpost)
+$$;
+CREATE FUNCTION pg_temp.tk_sha(p text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT profile_sha256 FROM private.reimport_writer_profile
+   WHERE profile_id=p AND source_id=current_setting('tk.source')::bigint
+$$;
+-- Postteksterne (opdigtede) og deres to klausuler (skåret ved ». «).
+CREATE FUNCTION pg_temp.tk_tekst(p_key text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN p_key LIKE '%-tekst' THEN 'Testslaegt-tk er en opdigtet slaegt. Den kaldtes Testslaegt-tk.'
+              ELSE 'Testperson-tk, f. 1801. Gift 1830 m. Testperson-tk-b.' END
+$$;
+CREATE FUNCTION pg_temp.tk_klausul(p_key text, p_nr integer) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE p_nr WHEN 1 THEN substr(pg_temp.tk_tekst(p_key),1,position('. ' IN pg_temp.tk_tekst(p_key)))
+                   ELSE substr(pg_temp.tk_tekst(p_key),position('. ' IN pg_temp.tk_tekst(p_key))+2) END
+$$;
+DO $f$
+DECLARE v_source bigint;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  INSERT INTO public.source(titel,udgave,slags) VALUES ('testslaegt-tk udgave 1','fixture-tk','DAA-udgave')
+  RETURNING id INTO v_source;
+  PERFORM set_config('tk.source',v_source::text,true);
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  SELECT v_source,p.id,p.v,private.reimport_canonical_json_sha256(p.c),p.c
+    FROM (VALUES ('tk-kilde','tk-kilde-v1',pg_temp.tk_cfg('kilde','person','fixture')),
+                 ('tk-tekst','tk-tekst-v1',pg_temp.tk_cfg('tekst','slaegt_tekst','clause_segment_v1')),
+                 ('tk-person','tk-person-v1',pg_temp.tk_cfg('person','person','clause_segment_v1'))) p(id,v,c);
+  PERFORM set_config('tk.import',public.red_create_import('testslaegt-tk-import',v_source,
+    (SELECT jsonb_agg(jsonb_build_object('profile_id',p,'profile_sha256',pg_temp.tk_sha(p)))
+       FROM unnest(ARRAY['tk-kilde','tk-tekst','tk-person']) p))::text,true);
+END $f$;
+-- Én batch under importen med ét element: autorisation, begin, writer (med elementmærke), finalize og L0's kontrol.
+-- Returnerer writerens svar som tekst; batchen står i tk.batch.
+CREATE FUNCTION pg_temp.tk_koer(p_navn text, p_profil text, p_counts jsonb, p_op text, p_element text, p_payload jsonb)
+RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_auth uuid; v_b uuid; v_res text;
+BEGIN
+  PERFORM pg_temp.nulstil();
+  v_auth:=public.red_authorize_reimport(pg_temp.hex('tk-m:'||p_navn),pg_temp.hex('tk-p:'||p_navn),
+    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    current_setting('tk.source')::bigint,p_profil,pg_temp.tk_sha(p_profil),p_counts,jsonb_build_object(p_element,p_payload),
+    gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  v_b:=public.red_begin_import_batch(current_setting('tk.import')::uuid,v_auth,pg_temp.hex('tk-m:'||p_navn),
+                                     pg_temp.hex('tk-p:'||p_navn));
+  PERFORM set_config('tk.batch',v_b::text,true);
+  v_res:=pg_temp.writer(p_element,format('SELECT public.%I(%L,%L,%L::jsonb)::text','red_apply_reimport_'||p_op,v_b,
+                                         p_element,p_payload));
+  PERFORM pg_temp.forvent('tk_koer '||p_navn||' (finalize)',public.red_finalize_import_batch(v_b)->>'status','finalized');
+  PERFORM private.creation_import_kontroller(v_b);
+  RETURN v_res;
+END $$;
+-- Som tk_koer, men fejlen fra writeren (eller 'OK') returneres; alt rulles tilbage (subtransaktion).
+CREATE FUNCTION pg_temp.tk_fejl(p_navn text, p_profil text, p_counts jsonb, p_op text, p_element text, p_payload jsonb)
+RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_err text:='OK';
+BEGIN
+  BEGIN
+    PERFORM pg_temp.tk_koer(p_navn,p_profil,p_counts,p_op,p_element,p_payload);
+    RAISE EXCEPTION 'TK_INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  IF v_err='TK_INGEN_FEJL' THEN v_err:='OK'; END IF;
+  PERFORM pg_temp.nulstil();
+  RETURN v_err;
+END $$;
+-- S2-payloaden (to klausuler, renditions-offsets inde i helpostens spænd ved 100*n).
+CREATE FUNCTION pg_temp.tk_s2(p_key text, p_n integer) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('source_record_key',p_key,'rendition_content_sha256',repeat('5',64),
+    'parent_verbatim_sha256',encode(sha256(convert_to(pg_temp.tk_tekst(p_key),'UTF8')),'hex'),
+    'clause_rules_version','clause-rules-fixture-v1','segmenter_version','fixture-segment@v1',
+    'ledger_sha256',repeat('d',64),'rendition_projection_sha256',repeat('e',64),'gap_charset',jsonb_build_array(' '),
+    'clauses',jsonb_build_array(
+      jsonb_build_object('ordinal',1,'char_from',0,'char_to',char_length(pg_temp.tk_klausul(p_key,1)),
+        'rendition_char_from',100*p_n,'rendition_char_to',100*p_n+char_length(pg_temp.tk_klausul(p_key,1)),
+        'classification','record_text','flags','[]'::jsonb,
+        'verbatim_sha256',encode(sha256(convert_to(pg_temp.tk_klausul(p_key,1),'UTF8')),'hex')),
+      jsonb_build_object('ordinal',2,'char_from',char_length(pg_temp.tk_klausul(p_key,1))+1,
+        'char_to',char_length(pg_temp.tk_tekst(p_key)),
+        'rendition_char_from',100*p_n+char_length(pg_temp.tk_klausul(p_key,1))+1,
+        'rendition_char_to',100*p_n+char_length(pg_temp.tk_tekst(p_key)),
+        'classification','record_text','flags','[]'::jsonb,
+        'verbatim_sha256',encode(sha256(convert_to(pg_temp.tk_klausul(p_key,2),'UTF8')),'hex'))))
+$$;
+-- S3-payloaden: ét claim på klausul 2.
+CREATE FUNCTION pg_temp.tk_s3(p_key text, p_predicate text, p_kind text, p_role text, p_value jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('source_record_key',p_key,'runner_manifest_sha256',repeat('6',64),'model_version','testmodel-v1',
+    'prompt_version','testprompt-v1','claims',jsonb_build_array(jsonb_build_object('claim_id','c1',
+      'cited_clauses',jsonb_build_array(jsonb_build_object('ordinal',2,
+        'verbatim_sha256',encode(sha256(convert_to(pg_temp.tk_klausul(p_key,2),'UTF8')),'hex'))),
+      'confidence',0.9,'interpretation_kind',p_kind,'persona_role',p_role,'predicate',p_predicate,'value',p_value)))
+$$;
+-- S1 med den rigtige source_evidence-writer: slægtsteksten (category slaegt_tekst) ved 100 og kontrolposten ved 200.
+DO $t$
+DECLARE v_key text; v_n integer:=0; v_el jsonb:='{}'::jsonb; v_auth uuid; v_b uuid;
+BEGIN
+  FOREACH v_key IN ARRAY ARRAY['testslaegt-tk-tekst','testslaegt-tk-p1'] LOOP
+    v_n:=v_n+1;
+    v_el:=v_el||jsonb_build_object('source-evidence:'||v_key,
+      jsonb_build_object('source_record_key',v_key,
+        'source_span',jsonb_build_object('char_from',100*v_n,'char_to',100*v_n+char_length(pg_temp.tk_tekst(v_key))),
+        'page_evidence',jsonb_build_object('page_from',1,'page_to',1),'verbatim_text',pg_temp.tk_tekst(v_key),
+        'rendition_content_sha256',repeat('5',64))
+      ||CASE WHEN v_key LIKE '%-tekst' THEN '{"category":"slaegt_tekst"}'::jsonb ELSE '{}'::jsonb END);
+  END LOOP;
+  PERFORM pg_temp.nulstil();
+  v_auth:=public.red_authorize_reimport(pg_temp.hex('tk-m:s1'),pg_temp.hex('tk-p:s1'),
+    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    current_setting('tk.source')::bigint,'tk-kilde',pg_temp.tk_sha('tk-kilde'),'{"person_creates":0,"source_evidence":2}'::jsonb,
+    v_el,gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  v_b:=public.red_begin_import_batch(current_setting('tk.import')::uuid,v_auth,pg_temp.hex('tk-m:s1'),pg_temp.hex('tk-p:s1'));
+  FOREACH v_key IN ARRAY ARRAY['testslaegt-tk-tekst','testslaegt-tk-p1'] LOOP
+    PERFORM pg_temp.writer('source-evidence:'||v_key,format('SELECT public.red_apply_reimport_source_evidence(%L,%L,%L::jsonb)::text',
+      v_b,'source-evidence:'||v_key,v_el->('source-evidence:'||v_key)));
+  END LOOP;
+  PERFORM public.red_finalize_import_batch(v_b);
+  PERFORM private.creation_import_kontroller(v_b);
+  PERFORM pg_temp.forvent('slaegt_tekst S1 (helposternes slags)',
+    (SELECT string_agg(format('%s:%s',r.record_key,r.record_kind),',' ORDER BY r.record_key COLLATE "C")
+       FROM private.source_record r WHERE r.source_id=current_setting('tk.source')::bigint),
+    'testslaegt-tk-p1:person,testslaegt-tk-tekst:slaegt_tekst');
+END $t$;
+\echo OK slaegt_tekst_s1
+
+-- S2: clause_evidence med tk-tekst skriver to klausuler under slægtstekstens helpost (observation_kind slaegt_tekst) med
+-- maskinelle dispositioner afventer_fortolkning; kontrollen (personposten med tk-person) giver det samme.
+DO $t$
+DECLARE v_key text; v_n integer:=0; v_res jsonb;
+BEGIN
+  FOREACH v_key IN ARRAY ARRAY['testslaegt-tk-tekst','testslaegt-tk-p1'] LOOP
+    v_n:=v_n+1;
+    v_res:=pg_temp.tk_koer('s2-'||v_n,CASE WHEN v_n=1 THEN 'tk-tekst' ELSE 'tk-person' END,
+      '{"person_creates":0,"source_evidence":0,"clause_evidence":1}'::jsonb,'clause_evidence','clause-evidence:'||v_key,
+      pg_temp.tk_s2(v_key,v_n))::jsonb;
+    PERFORM pg_temp.forvent('slaegt_tekst S2 '||v_key||' (klausuler)',v_res->>'clauses','2');
+    PERFORM pg_temp.forvent('slaegt_tekst S2 '||v_key||' (forælder og dispositioner)',
+      (SELECT string_agg(format('%s|%s|%s|%s',p.observation_kind,c.clause_ordinal,c.verbatim_text=pg_temp.tk_klausul(v_key,c.clause_ordinal),
+                                d.disposition),';' ORDER BY c.clause_ordinal)
+         FROM private.source_observation c JOIN private.source_observation p ON p.id=c.parent_observation_id
+         JOIN private.clause_disposition d ON d.observation_id=c.id AND d.version=1
+        WHERE c.parent_observation_id=(v_res->>'parent_observation_id')::uuid),
+      format('%1$s|1|t|afventer_fortolkning;%1$s|2|t|afventer_fortolkning',
+             CASE WHEN v_n=1 THEN 'slaegt_tekst' ELSE 'person' END));
+  END LOOP;
+END $t$;
+\echo OK slaegt_tekst_s2
+
+-- S3: et principal-claim på slægtsteksten afvises (ingen persona), og intet skrives; et other-claim på lineage.adelsnavn
+-- (value_kind name: et objekt med raw) skriver et forslag uden persona og sætter klausul 2's disposition til
+-- afventer_identitet. Kontrollen (personposten, person.birth_name som other) giver det samme.
+DO $t$
+DECLARE v_res jsonb; v_key text; v_n integer:=0; v_pred text;
+BEGIN
+  PERFORM pg_temp.forvent('slaegt_tekst S3 (principal afvist)',
+    pg_temp.tk_fejl('s3-principal','tk-tekst','{"person_creates":0,"source_evidence":0,"interpretation_proposals":1}'::jsonb,
+      'interpretation_proposal','interpretation-proposal:testslaegt-tk-tekst',
+      pg_temp.tk_s3('testslaegt-tk-tekst','lineage.adelsnavn','property','principal','{"raw":"Testslaegt-tk"}'::jsonb)),
+    'REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA');
+  PERFORM pg_temp.forvent('slaegt_tekst S3 (principal: intet skrevet)',
+    (SELECT count(*) FROM private.interpretation WHERE source_id=current_setting('tk.source')::bigint)::text,'0');
+  FOREACH v_key IN ARRAY ARRAY['testslaegt-tk-tekst','testslaegt-tk-p1'] LOOP
+    v_n:=v_n+1;
+    v_pred:=CASE WHEN v_n=1 THEN 'lineage.adelsnavn' ELSE 'person.birth_name' END;
+    v_res:=pg_temp.tk_koer('s3-'||v_n,CASE WHEN v_n=1 THEN 'tk-tekst' ELSE 'tk-person' END,
+      '{"person_creates":0,"source_evidence":0,"interpretation_proposals":1}'::jsonb,'interpretation_proposal',
+      'interpretation-proposal:'||v_key,
+      pg_temp.tk_s3(v_key,v_pred,'property','other',jsonb_build_object('raw','Testslaegt-tk '||v_n)))::jsonb;
+    PERFORM pg_temp.forvent('slaegt_tekst S3 '||v_key||' (svar)',
+      format('%s|%s',v_res->>'interpretations_written',v_res->>'clauses_dispositioned'),'1|1');
+    PERFORM pg_temp.forvent('slaegt_tekst S3 '||v_key||' (forslaget)',
+      (SELECT string_agg(format('%s|%s|%s|%s|%s',i.predicate,i.status,coalesce(i.source_persona_id::text,'∅'),i.value->>'raw',
+                                o.clause_ordinal),';')
+         FROM private.interpretation i JOIN private.interpretation_observation io ON io.interpretation_id=i.id
+         JOIN private.source_observation o ON o.id=io.observation_id
+         JOIN private.source_observation p ON p.id=o.parent_observation_id
+         JOIN private.source_record_occurrence occ ON occ.id=p.occurrence_id
+         JOIN private.source_record_anchor_current a ON a.occurrence_id=occ.id
+         JOIN private.source_record r ON r.id=a.source_record_id
+        WHERE i.source_id=current_setting('tk.source')::bigint AND r.record_key=v_key),
+      format('%s|proposed|∅|Testslaegt-tk %s|2',v_pred,v_n));
+    PERFORM pg_temp.forvent('slaegt_tekst S3 '||v_key||' (klausul 2''s disposition)',
+      (SELECT d.disposition FROM private.clause_disposition d
+         JOIN private.source_observation o ON o.id=d.observation_id
+         JOIN private.source_observation p ON p.id=o.parent_observation_id
+         JOIN private.source_record_anchor_current a ON a.occurrence_id=p.occurrence_id
+         JOIN private.source_record r ON r.id=a.source_record_id
+        WHERE r.source_id=current_setting('tk.source')::bigint AND r.record_key=v_key AND o.clause_ordinal=2
+        ORDER BY d.version DESC LIMIT 1),'afventer_identitet');
+  END LOOP;
+  PERFORM pg_temp.forvent('slaegt_tekst (importstatus)',
+    (SELECT status FROM private.creation_import WHERE id=current_setting('tk.import')::uuid),'delvist skrevet');
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret IMMEDIATE;
+  SET CONSTRAINTS private.trg_creation_import_batch_finaliseret DEFERRED;
+END $t$;
+\echo OK slaegt_tekst_s3
+ROLLBACK;
+\endif
+
+-- =====================================================================================================================
 -- Gruppe acl (Task 8-review I2+I3): verify-enheden import-evidens-l1a (læst fra db-verify.sql, kør fra repo-roden) er
 -- grøn på basen med blokken og RØD med sin egen FEJL-tekst for hver af disse mutationer:
 --   - et klient-GRANT eller -REVOKE på en af de fire rammefunktioner, blokken erstatter og genfastsætter ACL på
 --     (red_finalize_reimport, red_reimport_batch_result, validate_reimport_writer_config,
 --     validate_reimport_authorization_payload), og på en af de nye funktioner;
---   - en operations-CHECK, hvor en gammel operation er faldet ud, eller hvor en fremmed operation er kommet til.
+--   - en operations-CHECK, hvor en gammel operation er faldet ud, eller hvor en fremmed operation er kommet til;
+--   - (PR 2-slutkontrol M1) en ændret krop (md5), SECURITY DEFINER på en INVOKER-funktion og en ændret search_path.
 -- Hver mutation og verify-kørsel sker i sin egen undertransaktion (plpgsql-undtagelsesblok), som rulles tilbage; til sidst
 -- er enheden grøn igen, og alt rulles tilbage (BEGIN … ROLLBACK).
 -- =====================================================================================================================
@@ -1542,7 +1892,18 @@ BEGIN
               '{'||v_ops||'}'),
        format('reimport_event_operation_check er ikke den lukkede operationsmængde: mangler {%s}, fremmede {}', v_drop)),
       ('check_fremmed', 'SELECT private.ensure_reimport_operations(ARRAY[''fremmed_operation''])',
-       'reimport_event_operation_check er ikke den lukkede operationsmængde: mangler {}, fremmede {fremmed_operation}')
+       'reimport_event_operation_check er ikke den lukkede operationsmængde: mangler {}, fremmede {fremmed_operation}'),
+      -- PR 2-slutkontrol M1: krop, SECURITY og search_path for blokkens funktioner (forventet er et LIKE-mønster; den
+      -- muterede krops md5 er ukendt, og en boolean vises som t/f).
+      ('krop_aendret',
+       'DO $m$ BEGIN EXECUTE replace(pg_get_functiondef(''private.write_record_placement_import(uuid,text,jsonb)''::regprocedure),'
+       '''RECORD_PLACEMENT_IMPORT_REQUIRED'',''RECORD_PLACEMENT_IMPORT_KRAEVET''); END $m$',
+       'private.write_record_placement_import(uuid,text,jsonb) har definitionen «md5 % | definer t | search_path=pg_catalog, public, private», forventet «md5 6a3afcfdf8ed7577afd65045832202df | definer t | search_path=pg_catalog, public, private»'),
+      ('plan_definer', 'ALTER FUNCTION private.record_placement_plan(bigint,jsonb) SECURITY DEFINER',
+       'private.record_placement_plan(bigint,jsonb) har definitionen «md5 bbff3e7aaf90130cc4247d43b65e1f36 | definer t | search_path=pg_catalog, public, private», forventet «md5 bbff3e7aaf90130cc4247d43b65e1f36 | definer f | search_path=pg_catalog, public, private»'),
+      ('search_path_aendret',
+       'ALTER FUNCTION public.red_apply_reimport_header_evidence(uuid,text,jsonb) SET search_path = pg_catalog, public',
+       'public.red_apply_reimport_header_evidence(uuid,text,jsonb) har definitionen «md5 a4784a7c9169cd7cc69a0774186faaae | definer t | search_path=pg_catalog, public», forventet «md5 a4784a7c9169cd7cc69a0774186faaae | definer t | search_path=pg_catalog, public, private»')
     ) m(navn, mutation, forventet) LOOP
     v_fejl := NULL;
     BEGIN
@@ -1550,7 +1911,7 @@ BEGIN
       EXECUTE v_enhed;
     EXCEPTION WHEN OTHERS THEN v_fejl := SQLERRM;
     END;
-    IF v_fejl IS DISTINCT FROM 'FEJL: import-evidens-l1a — '||r.forventet THEN
+    IF v_fejl IS NULL OR v_fejl NOT LIKE 'FEJL: import-evidens-l1a — '||r.forventet THEN
       RAISE EXCEPTION 'TEST_FAILED: acl % — verify-enheden gav «%», forventet «FEJL: import-evidens-l1a — %»',
         r.navn, coalesce(v_fejl, 'grøn'), r.forventet;
     END IF;
@@ -1562,8 +1923,8 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     RAISE EXCEPTION 'TEST_FAILED: acl — verify-enheden er rød efter mutationerne: %', SQLERRM;
   END;
-  IF v_n <> 12 THEN
-    RAISE EXCEPTION 'TEST_FAILED: acl — % mutationer kørt, forventet 12', v_n;
+  IF v_n <> 15 THEN
+    RAISE EXCEPTION 'TEST_FAILED: acl — % mutationer kørt, forventet 15', v_n;
   END IF;
 END $t$;
 \echo OK acl

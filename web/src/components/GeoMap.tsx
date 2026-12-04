@@ -10,8 +10,11 @@ import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
+import { kortPopupTekst } from './kortPopupTekst';
 import { kortValg } from './kortValg';
 import { registrerTraeMoenster } from './traeMoenster';
+
+const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 
 let advaretOmNoegle = false;
 function advarHvisNoegleMangler(noegle: string | undefined): void {
@@ -51,10 +54,15 @@ export function GeoMap({
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
+    // Hover-tekst på enkeltpunkter (kort spor 2): stedets navn, type og om placeringen er omtrentlig/lånt.
+    // setText (ikke setHTML): navnene kommer fra databasen.
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+
     map.on('load', () => {
       map.addSource('geo-points', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
+        // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
         cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
       });
       map.addLayer({
@@ -72,9 +80,10 @@ export function GeoMap({
       });
       map.addLayer({
         id: 'unclustered-point', type: 'circle', source: 'geo-points', filter: ['!', ['has', 'point_count']],
+        // Usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule: kun bordeaux kant.
         paint: {
-          'circle-color': T.bordeaux, 'circle-radius': 7,
-          'circle-stroke-width': 2, 'circle-stroke-color': T.surfaceRaised,
+          'circle-color': ['case', ['get', 'omtrentlig'], 'rgba(0,0,0,0)', T.bordeaux], 'circle-radius': 7,
+          'circle-stroke-width': 2, 'circle-stroke-color': ['case', ['get', 'omtrentlig'], T.bordeaux, T.surfaceRaised],
         },
       });
 
@@ -96,6 +105,16 @@ export function GeoMap({
         map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
       });
+      // mousemove (ikke kun mouseenter): tekst og position følger det punkt, musen står på; mouseleave fjerner den.
+      map.on('mousemove', 'unclustered-point', (e) => {
+        const feature = e.features?.[0];
+        const raw = feature?.properties?.pointJson;
+        if (!feature || !raw) return;
+        popup.setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number])
+          .setText(kortPopupTekst(JSON.parse(raw) as GeoPoint))
+          .addTo(map);
+      });
+      map.on('mouseleave', 'unclustered-point', () => { popup.remove(); });
     });
 
     if (mode === 'mini') {
@@ -103,7 +122,7 @@ export function GeoMap({
       map.doubleClickZoom.disable(); map.touchZoomRotate.disable();
     }
 
-    return () => { ryddTrae(); map.remove(); mapRef.current = null; };
+    return () => { ryddTrae(); popup.remove(); map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kortet genskabes bevidst ikke ved mode-skift
   }, []);
 
@@ -119,7 +138,8 @@ export function GeoMap({
         features: points.map((p) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-          properties: { pointJson: JSON.stringify(p) },
+          // omtrentlig som egen egenskab, så lagets paint-udtryk kan læse den; altid boolean (ældre punkter mangler feltet).
+          properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
         })),
       });
       const bounds = boundsOf(points);
@@ -134,6 +154,10 @@ export function GeoMap({
     if (map.isStyleLoaded()) apply(); else map.once('load', apply);
   }, [points, mode]);
 
+  // Fast forklaring af de hule punkter (PE 3/12, valg c): vises kun, når mindst ét punkt er omtrentlig/lånt, og ikke i
+  // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.
+  const visForklaring = mode !== 'mini' && points.some((p) => p.omtrentlig === true);
+
   return (
     <div
       style={{
@@ -147,6 +171,18 @@ export function GeoMap({
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} />}
+      {visForklaring && (
+        <div
+          data-testid="kort-forklaring"
+          style={{
+            position: 'absolute', left: 12, bottom: 8, zIndex: 3, pointerEvents: 'none',
+            background: 'rgba(248, 243, 230, 0.82)', color: T.inkSecondary, fontFamily: T.serif,
+            fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
+          }}
+        >
+          {KORT_FORKLARING}
+        </div>
+      )}
     </div>
   );
 }

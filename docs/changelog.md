@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-04 — Importen kan skrive en ny slægts struktur, personas, overskrifter og placering (7b L1a, DDL)
+
+Databasen har nu fire nye skrivefunktioner, så en import kan oprette en helt ny slægt: slægtens linjer, en persona til
+hver post, bogens overskrifter og hver posts plads i stamtavlen. De virker kun under en aktiv import og kun på importens
+egne rækker, så de ikke kan bruges til at ændre eksisterende data. Der er også et nyt vokabular for slægtsindledninger og
+syv nye slags oplysninger, som fortolkningen må foreslå (bl.a. fødenavn). Intet ændrer sig for læserne. Walstorp og
+Muggele importeres først på en kopi. Se `docs/database-current-state.md` §89.
+
+## 2026-12-04 — Stederne får koordinater fra Wikidata (kort spor 2, data)
+
+387 steder har nu en koordinat, og 254 godser peger på deres herregård (godssted). De fleste koordinater kommer fra
+Wikidata. 278 er sikre: stedet selv, med Wikidata-ID. 107 er omtrentlige. Af dem er 39 stedet selv med et groft punkt,
+og 68 har lånt punktet fra et større sted, fx en kirke ved kirkebyen eller et gods ved landsbyen. De lånte står uden
+Wikidata-ID, og hvor punktet kommer fra, står i ændringssættet. Projektejeren gennemgik to stikprøver og et valgark og
+placerede selv tre steder. Hvert sted har sit eget ændringssæt, og alt kan fortrydes. Kortet viser det først, når
+genlandingen af kort spor 2 er merget. Se `docs/database-current-state.md` §88.
+
+## 2026-12-04 — Kortet forberedes til stedernes koordinater fra Wikidata (kort spor 2, DDL)
+
+Databasen kan nu gemme, hvor et steds koordinat kommer fra (Wikidata, redaktør, TNG eller ukendt), om placeringen er
+sikker eller omtrentlig, og hvilket sted et gods' herregård er (`estate.godssted_id`, mens `sted_id` forbliver
+sognet). Stedtyper (by, sogn, gods, kirke, bygning …) er nu et lukket vokabular. Intet ændrer sig for læserne endnu:
+koordinaterne skrives først, når projektejeren har gennemgået stikprøven og valgarket, og kortets nye visning (hule
+punkter for omtrentlige placeringer, fast forklaring under kortet, »Koordinater: Wikidata«) kommer med samme PR
+bagefter. Se `docs/database-current-state.md` §87.
+
 ## 2026-12-03 — Gæstegennemgangens småting: søgning med årstal, slægtskabsord, embeder i rækkefølge (#444 m.fl.)
 
 En række små rettelser fra gæstegennemgangen (#444) og de samlede tjeklister, alle uden databaseændringer:

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 7b L1a PR 2: deploy-blokken import-evidens-l1a oven på prods SQL-base.
 # Brug: bash tests/sql/test-import-evidens-upgrade.sh <db-præfiks> <base-commit>
-# Beviser: blokvagten (positivliste + negative mutanter), verify rød før, driftvagten afviser en driftet
-# ensure_reimport_operations, blok 2× (samme katalog og konfiguration), verify grøn, grupperne (også acl), fortryd-filen
+# Beviser: blokvagten (positivliste + negative mutanter; operations-DO'en sidst), verify rød før, driftvagten afviser
+# en driftet ensure_reimport_operations og en operations-CHECK, der hverken er de 16 eller de 20, blok 2× (samme katalog og konfiguration), verify grøn, grupperne (også acl), fortryd-filen
 # docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql (afviser drift og brug; blok → fortryd → katalog og md5 som
-# basen → fortryd igen afvist → blok igen = samme katalog og md5), katalogparitet mod frisk schema.sql og fuld db-verify.
+# basen → fortryd igen afvist → blok igen = samme katalog og md5), katalogparitet mod frisk schema.sql og fuld db-verify
+# på en base, hvor anon og PUBLIC havde EXECUTE på de fire rammefunktioner (blokken rydder det).
 # Scriptet opretter kun <præfiks>_f, <præfiks>_p og <præfiks>_v. De droppes ved succes og bevares ved fejl.
 set -euo pipefail
 
@@ -48,7 +49,7 @@ awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrat
 # Blokken opretter ingen tabeller og har ingen direkte ALTER. Den eneste katalogændring af en eksisterende tabel er
 # kaldet til ensure_reimport_operations, som udvider reimport_event_operation_check. 15 funktionsdefinitioner og de tre
 # navngivne DO-blokke er den låste deploy-overflade. Vagten (Task 8-review I5) er en positivliste, ikke en sortliste:
-#   1. topniveau: kommentarer og dollar-citerede kroppe fjernes (toplevel), blokken deles ved »;«, og hver sætning skal
+#   1. topniveau: kommentarer (-- og /* */, også nestede) og dollar-citerede kroppe fjernes (toplevel), blokken deles ved »;«, og hver sætning skal
 #      være præcis én af de fire SET LOCAL-linjer, »DO $…$« eller begynde med CREATE OR REPLACE FUNCTION, REVOKE ALL ON
 #      FUNCTION eller GRANT EXECUTE ON FUNCTION (store/små bogstaver og linjeskift er ligegyldige). Dermed afvises
 #      CREATE [GLOBAL|LOCAL] [TEMP|TEMPORARY|UNLOGGED] TABLE, CREATE TABLE … AS, SELECT … INTO og ALTER TABLE på topniveau.
@@ -60,11 +61,16 @@ awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrat
 toplevel() {
   LC_ALL=C awk '
   function norm(s) { gsub(/[ \t\r]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
-  BEGIN { tag = ""; sq = 0; buf = "" }
+  BEGIN { tag = ""; sq = 0; bc = 0; buf = "" }
   {
     line = $0; n = length(line); i = 1
     while (i <= n) {
       c = substr(line, i, 1)
+      if (bc > 0) {
+        if (substr(line, i, 2) == "/*") { bc++; i += 2; continue }
+        if (substr(line, i, 2) == "*/") { bc--; i += 2; if (bc == 0) buf = buf " "; continue }
+        i++; continue
+      }
       if (tag != "") {
         if (substr(line, i, length(tag)) == tag) { i += length(tag); tag = ""; continue }
         i++; continue
@@ -78,6 +84,7 @@ toplevel() {
         i++; continue
       }
       if (substr(line, i, 2) == "--") break
+      if (substr(line, i, 2) == "/*") { bc = 1; i += 2; continue }
       if (c == "\047") { sq = 1; buf = buf c; i++; continue }
       if (c == "$" && match(substr(line, i), /^\$([A-Za-z_][A-Za-z_0-9]*)?\$/)) {
         tag = substr(line, i, RLENGTH); i += RLENGTH; buf = buf "$$"; continue
@@ -87,7 +94,7 @@ toplevel() {
     }
     buf = buf " "
   }
-  END { s = norm(buf); if (s != "") print s; if (tag != "" || sq) print "UAFSLUTTET CITAT" }
+  END { s = norm(buf); if (s != "") print s; if (tag != "" || sq || bc) print "UAFSLUTTET CITAT" }
   ' "$1"
 }
 blokvagt() {
@@ -116,6 +123,11 @@ blokvagt() {
   [ "$(grep -c '^DO \$import_evidens_drift\$$' "$fil")" = 1 ] || return 1
   [ "$(grep -c '^DO \$import_evidens_operations\$$' "$fil")" = 1 ] || return 1
   [ "$(grep -c '^DO \$import_evidens_l1a_seed\$$' "$fil")" = 1 ] || return 1
+  # PR 2-slutkontrol M2: operations-DO'en (ACCESS EXCLUSIVE på private.reimport_event til COMMIT) er blokkens sidste
+  # sætning før de to SET LOCAL … TO DEFAULT.
+  [ "$(toplevel "$fil" | tail -3 | LC_ALL=C tr 'a-z' 'A-Z' | tr '\n' '|')" \
+      = 'DO $$|SET LOCAL LOCK_TIMEOUT TO DEFAULT|SET LOCAL STATEMENT_TIMEOUT TO DEFAULT|' ] || return 1
+  [ "$(grep -n '^DO \$' "$fil" | tail -1 | cut -d: -f2)" = 'DO $import_evidens_operations$' ] || return 1
   [ "$(grep -c '^CREATE OR REPLACE FUNCTION ' "$fil")" = 15 ] || return 1
   for fn in structure_create record_persona_create header_evidence record_placement; do
     grep -Fq "REVOKE ALL ON FUNCTION public.red_apply_reimport_${fn}(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;" "$fil" || return 1
@@ -158,7 +170,14 @@ mutant "SELECT private.ensure_reimport_operations(ARRAY['mutant']);"
 mutant 'INSERT INTO private.vocab(scheme,code,label) VALUES (''x'',''y'',''z'');'
 mutant 'SET LOCAL session_replication_role = replica;'
 mutant 'GRANT ALL ON FUNCTION public.red_finalize_reimport(uuid) TO anon;'
-[ "$mutant_nr" = 27 ] || fail "blokvagtens mutanter: $mutant_nr kørt, forventet 27"
+mutant '/* skjult */ CREATE TABLE private.import_evidens_mutant(id integer);'
+mutant "$(printf '/* ydre /* indre */ stadig kommentar */ ALTER TABLE private.reimport_event\n  ADD COLUMN mutant integer;')"
+mutant 'SELECT 1 /* uafsluttet kommentar'
+# Et dollar-mærke inde i en kommentar må ikke skjule en sætning (før: toplevel læste $x$ … $x$ som en krop).
+mutant '/* $x$ */ SELECT 1 AS id INTO private.import_evidens_mutant; /* $x$ */'
+# M2: en sætning efter operations-DO'en (her en harmløs funktions-ACL) flytter den væk fra sin plads som den sidste.
+mutant 'REVOKE ALL ON FUNCTION public.red_finalize_reimport(uuid) FROM anon;'
+[ "$mutant_nr" = 32 ] || fail "blokvagtens mutanter: $mutant_nr kørt, forventet 32"
 
 # Verify-enheden bruges både til før- og efterbeviset.
 awk '$0=="-- BEGIN-VERIFY import-evidens-l1a" {p=1} p{print} $0=="-- END-VERIFY import-evidens-l1a" {p=0}' \
@@ -205,7 +224,8 @@ konfiguration() { a "$1" "SELECT jsonb_build_object(
 # katalogpariteten (layoutfri definition, klient-ACL, constraints) er det »katalog og md5 som basen«.
 md5s() { a "$1" "SELECT md5(string_agg(p.oid::regprocedure::text||'='||md5(p.prosrc)||'|'||
   coalesce((SELECT string_agg(CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END||':'||x.privilege_type,
-                              ',' ORDER BY 1)
+                              ',' ORDER BY CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                                           ||':'||x.privilege_type COLLATE \"C\")
               FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) x),''),
   E'\n' ORDER BY p.oid::regprocedure::text COLLATE \"C\"))
   FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)"; }
@@ -216,7 +236,7 @@ skal_afvise() { local db=$1 mutation=$2 fil=$3 kode=$4 navn=$5 out
   grep -q "$kode" <<<"$out" || { echo "$out" >&2; fail "$navn: afvist uden $kode"; }
 }
 grupper() { local g out
-  for g in register struktur persona placering acl; do
+  for g in register struktur persona placering slaegt_tekst acl; do
     out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -v gruppe="$g" -d "$1" \
       -f tests/sql/test-import-evidens.sql 2>&1) \
       || { echo "$out" | tail -20 >&2; fail "test-import-evidens.sql gruppe $g fejlede på $1"; }
@@ -256,12 +276,41 @@ skal_afvise "$dbp" 'ALTER FUNCTION private.ensure_reimport_operations(text[]) SE
 skal_afvise "$dbp" "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('private.ensure_reimport_operations(text[])'::regprocedure),
   'Sikkerhedsnet', 'Sikkerhedsnet (driftet)'); END \$m\$" "$tmp/deploy.sql" \
   IMPORT_EVIDENS_DRIFT 'driftvagt (hjælperens krop)'
+# Task 8-review a: operations-CHECK'en skal være 7ab5f377's 16 eller blokkens 20; en 17. operation (en senere blok)
+# eller en manglende afviser blokken, før noget ændres.
+skal_afvise "$dbp" "SELECT private.ensure_reimport_operations(ARRAY['senere_operation'])" "$tmp/deploy.sql" \
+  IMPORT_EVIDENS_DRIFT 'driftvagt (en 17. operation i CHECK)'
+skal_afvise "$dbp" "ALTER TABLE private.reimport_event DROP CONSTRAINT reimport_event_operation_check;
+  ALTER TABLE private.reimport_event ADD CONSTRAINT reimport_event_operation_check CHECK (operation = ANY ('{activation,canonical_delta,clause_evidence,clause_revision,interpretation_proposal,legacy_migration,person_create,publication_identity,publication_persona,record_persona,relation_disposition,relation_person_create,relation_persona,source_evidence,source_text_revision}'::text[]))" \
+  "$tmp/deploy.sql" IMPORT_EVIDENS_DRIFT 'driftvagt (en operation mangler i CHECK)'
 [ "$(nye "$dbp")" = '0,0,0,0' ] || fail "en afvist deploy efterlod L1a-overflade: $(nye "$dbp")"
 [ "$(md5s "$dbp")" = "$md5_base" ] || fail "en afvist deploy ændrede funktionerne"
 
 # Deploy-blokken to gange, derefter verify og writergrupperne (også acl).
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "første deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-once.txt"
+# PR 2-slutkontrol M4: blokkens ændring af kataloget er præcis de 15 funktioner og operations-CHECK'en. Runbookens §3
+# punkt 9 sammenligner samme nøgleliste på prod-kopien (kopien mod sig selv, så historisk drift mellem prod og en frisk
+# schema.sql ikke kan give falsk rød).
+KAT_AENDRING='con|private.reimport_event.reimport_event_operation_check
+fn|private.record_placement_plan(bigint,jsonb)
+fn|private.record_placement_preview(bigint,jsonb)
+fn|private.record_placement_semantik(jsonb)
+fn|private.validate_reimport_authorization_payload(jsonb,jsonb)
+fn|private.validate_reimport_writer_config(jsonb)
+fn|private.write_header_evidence_import(uuid,text,jsonb)
+fn|private.write_record_persona_create(uuid,text,jsonb)
+fn|private.write_record_placement_import(uuid,text,jsonb)
+fn|private.write_structure_create(uuid,text,jsonb)
+fn|red_apply_reimport_header_evidence(uuid,text,jsonb)
+fn|red_apply_reimport_record_persona_create(uuid,text,jsonb)
+fn|red_apply_reimport_record_placement(uuid,text,jsonb)
+fn|red_apply_reimport_structure_create(uuid,text,jsonb)
+fn|red_finalize_reimport(uuid)
+fn|red_reimport_batch_result(uuid,uuid)'
+kat_aendring() { diff "$1" "$2" | grep '^[<>]' | cut -c3- | cut -d'|' -f1-2 | LC_ALL=C sort -u; }
+[ "$(kat_aendring "$tmp/kat-base.txt" "$tmp/kat-once.txt")" = "$KAT_AENDRING" ] \
+  || { kat_aendring "$tmp/kat-base.txt" "$tmp/kat-once.txt" >&2; fail "blokkens katalogændring er ikke præcis de 15 funktioner og CHECK'en"; }
 konfiguration_once=$(konfiguration "$dbp")
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-twice.txt"
@@ -325,8 +374,19 @@ paritet "$tmp/kat-twice.txt" "kataloget efter blokken to gange ≠ frisk schema.
 
 # Fuld db-verify på en separat, ens opgraderet base.
 build_base "$dbv"
+# Task 8-review b: en base, hvor anon (og PUBLIC) har fået EXECUTE på de fire rammefunktioner, ryddes af blokken.
+q "$dbv" -c 'GRANT EXECUTE ON FUNCTION public.red_finalize_reimport(uuid), public.red_reimport_batch_result(uuid,uuid),
+  private.validate_reimport_writer_config(jsonb), private.validate_reimport_authorization_payload(jsonb,jsonb) TO anon, PUBLIC'
+anon_rammer() { a "$dbv" "SELECT count(*) FILTER (WHERE has_function_privilege('anon',f,'EXECUTE'))||','||
+  count(*) FILTER (WHERE EXISTS (SELECT 1 FROM pg_proc p,aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) x
+                                  WHERE p.oid=f::regprocedure AND x.grantee=0 AND x.privilege_type='EXECUTE'))
+  FROM unnest(ARRAY['public.red_finalize_reimport(uuid)','public.red_reimport_batch_result(uuid,uuid)',
+                    'private.validate_reimport_writer_config(jsonb)',
+                    'private.validate_reimport_authorization_payload(jsonb,jsonb)']) f"; }
+[ "$(anon_rammer)" = '4,4' ] || fail "anon/PUBLIC-GRANT på rammefunktionerne blev ikke sat før deploy: $(anon_rammer)"
 out=$(deploy "$dbv") || { echo "$out" >&2; fail "første deploy på verify-basen fejlede"; }
 out=$(deploy "$dbv") || { echo "$out" >&2; fail "anden deploy på verify-basen fejlede"; }
+[ "$(anon_rammer)" = '0,0' ] || fail "blokken ryddede ikke anon/PUBLIC-EXECUTE på rammefunktionerne: $(anon_rammer)"
 PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 \
   -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1 \
   || { tail -30 "$tmp/verify.log" >&2; fail "fuld db-verify fejlede på den opgraderede base"; }
