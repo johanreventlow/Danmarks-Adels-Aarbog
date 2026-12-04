@@ -167,7 +167,9 @@ def scan_generel(text: str, gp: dict[str, Any]
     romertal er kuld, også i én-linjes-formen »<ordinal> slægtled, <romertal>, nr. a-b«, som giver
     en slægtleds- og en kuldoverskrift med hvert sit spænd. En ulæst overskrift annullerer kuld og
     ægteskab, og posterne efter den (til næste linje, slægtled eller kuld) får årsagen
-    ulaest_overskrift. Til oprettelsespreviewet bevares linje- og slægtledstvivl særskilt.
+    ulaest_overskrift. Til oprettelsespreviewet sætter alle ulæste hændelser tvivl om både
+    linje og slægtled. En læst linje rydder begge flag, og et læst slægtled rydder kun
+    slægtledstvivlen.
     Postens char_from peger på teksten efter det trykte nummer. Tredje returværdi er
     trykte nummerintervaller, fx »95.-97.«, til manifestets hulkontrol."""
     lines = text.split('\n')
@@ -237,13 +239,7 @@ def scan_generel(text: str, gp: dict[str, Any]
             active.pop('kuld', None)
             active.pop('aegteskab', None)
             ulaest = True
-            if gp['linje_overskrift_re'].match(line):
-                linje_ulaest = True
-            else:
-                kandidat_sha = hashlib.sha256(segment.norm(line).encode('utf-8')).hexdigest()
-                if gp['slaegtled_re'].match(line) or gp['slaegtled_kuld_re'].match(line) \
-                        or gp['strukturklassifikationer'].get(kandidat_sha) in ('slaegtled', 'slaegtled_kuld'):
-                    slaegtled_ulaest = True
+            linje_ulaest = slaegtled_ulaest = True
         elif art == 'post':
             posts.append({'nr': int(data.group(2)), 'nr_label': data.group(2) + data.group(3),
                           'page': pages[i], 'active': dict(active), 'ulaest': ulaest,

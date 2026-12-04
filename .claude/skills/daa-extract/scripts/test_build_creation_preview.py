@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import build_header_manifest as bhm
 import build_import_manifest as bim
 import build_source_evidence_manifest as sem
 import segment
@@ -200,8 +201,9 @@ def test_ulaest_linje_maa_ikke_arve_placering(efter_ulaest):
         _build_preview(fixture)
 
 
-def test_entydig_linje_nulstiller_linjetvivl():
-    fixture = _fixture(mellemoverskrift="Den anden linje\nII\nDen nye linje\nandet slægtled",
+@pytest.mark.parametrize("ulaest", ["Den anden linje", "Den anden linje:"])
+def test_entydig_linje_nulstiller_tvivl(ulaest):
+    fixture = _fixture(mellemoverskrift=ulaest + "\nII\nDen nye linje\nandet slægtled",
                        klassifikationer={"andet slægtled": "slaegtled"}, entry_codes=("I", "II"))
     preview = _build_preview(fixture)
     placements = [e["grundlag"] for e in preview["elementer"] if e["dependency_class"] == "record_placement"]
@@ -210,20 +212,25 @@ def test_entydig_linje_nulstiller_linjetvivl():
     ]
 
 
-@pytest.mark.parametrize("overskrift", ["andet slægtled", "andet (ukendt) slægtled"])
+@pytest.mark.parametrize("overskrift", ["andet slægtled", "andet (ukendt) slægtled", "andet slægtled:"])
 def test_kuld_nulstiller_ikke_slaegtledstvivl(overskrift):
     fixture = _fixture(mellemoverskrift=overskrift + "\nII")
     with pytest.raises(_modul().PreviewError, match="^CREATION_PREVIEW_PLACEMENT_AMBIGUOUS"):
         _build_preview(fixture)
 
 
-def test_entydigt_slaegtled_nulstiller_slaegtledstvivl():
-    fixture = _fixture(mellemoverskrift="andet slægtled\ntredje slægtled",
-                       klassifikationer={"tredje slægtled": "slaegtled"})
-    preview = _build_preview(fixture)
-    placement = next(e["grundlag"] for e in preview["elementer"]
-                     if e["noegle"].get("record_key") == "I-2")
-    assert placement["generation_local"] == 3
+@pytest.mark.parametrize(("mellemoverskrift", "laest"), [
+    ("andet slægtled\ntredje slægtled", "tredje slægtled"),
+    ("II\nDen anden linje:\nandet slægtled", "andet slægtled"),
+])
+def test_entydigt_slaegtled_nulstiller_kun_slaegtledstvivl(mellemoverskrift, laest):
+    fixture = _fixture(mellemoverskrift=mellemoverskrift,
+                       klassifikationer={laest: "slaegtled"}, entry_codes=("I", "II"))
+    rendition, profile, *_ = fixture
+    _, scanned, _ = bhm.scan_generel(rendition.decode("utf-8"), profile)
+    assert not scanned[-1]["slaegtled_ulaest"]
+    with pytest.raises(_modul().PreviewError, match="^CREATION_PREVIEW_PLACEMENT_AMBIGUOUS"):
+        _build_preview(fixture)
 
 
 def test_ukendt_gennemgaaende_ordinal_stopper():
