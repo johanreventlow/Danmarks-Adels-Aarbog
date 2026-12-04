@@ -2,9 +2,9 @@
 
 ## 2026-12-04 — Stederne får koordinater fra Wikidata (kort spor 2, data)
 
-387 steder har nu en koordinat, og 255 godser peger på deres herregård (godssted). De fleste koordinater kommer fra
-Wikidata. 277 er sikre: stedet selv, med Wikidata-ID. 108 er omtrentlige. Af dem er 39 stedet selv med et groft punkt,
-og 69 har lånt punktet fra et større sted, fx en kirke ved kirkebyen eller et gods ved landsbyen. De lånte står uden
+387 steder har nu en koordinat, og 254 godser peger på deres herregård (godssted). De fleste koordinater kommer fra
+Wikidata. 278 er sikre: stedet selv, med Wikidata-ID. 107 er omtrentlige. Af dem er 39 stedet selv med et groft punkt,
+og 68 har lånt punktet fra et større sted, fx en kirke ved kirkebyen eller et gods ved landsbyen. De lånte står uden
 Wikidata-ID, og hvor punktet kommer fra, står i ændringssættet. Projektejeren gennemgik to stikprøver og et valgark og
 placerede selv tre steder. Hvert sted har sit eget ændringssæt, og alt kan fortrydes. Kortet viser det først, når
 genlandingen af kort spor 2 er merget. Se `docs/database-current-state.md` §88.

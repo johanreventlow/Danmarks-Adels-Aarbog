@@ -550,7 +550,11 @@ derefter tre manuelt placerede steder gennem `supabase-write`. Ingen DDL. Værkt
   (`place` + `estate`, 27.880 bytes, sha256 `64b73b9b44412d4095b56ac2f3c2c2ba3b67c76bb4897dd7dde90c4bee25b7e7`).
 - **Efter (læs):** 529 sæt med `operation = 'kort_spor2'`; steder med koordinat: 277 sikre med QID, 39 omtrentlige med
   QID (groft punkt af stedet selv), 69 omtrentlige uden QID (lånt punkt; långiveren står i sættets beskrivelse),
-  1 redaktør, 1 `ukendt`; 3 områder med QID uden koordinat; 255 godser med godssted. Verify-enhedens datadel OK.
+  1 redaktør, 1 `ukendt`; 3 områder med QID uden koordinat; 255 godser med godssted (254 efter Tønder-rettelsen). Verify-enhedens datadel OK.
+- **Rettet bagefter (PE-ja, `supabase-write`):** gods 23 »Tønder Slot, Herreder og Fogderi« (en administrativ enhed)
+  havde genbrugt byen Tønders sted (209, 11 fakta) som godssted, så byen stod som gods/omtrentlig uden QID. Sæt 8359
+  fortrudt (`red_fortryd_change_set`, sæt 8868), og byen skrevet som by/sikker/Q3223979 (sæt 8869). Gods 23 har intet
+  godssted; 254 godser har godssted. Efter rettelsen: 278 sikre med QID, 68 lånte uden QID. Den samlede fortryd-runbook er prøvet lokalt bagefter (fuld).
 - **Rester:** 13 valgkort sprunget over og Ruhleben uden punkt (placeres i kortredaktøren, #602); fire fakta på
   »Husum« hører til »Husum Slot« (redaktionel rettelse); matcherforbedringer (»X Gods«/»Schloss X« som kandidat for
   »X«, Wikidata-klassen Q1494386) efter importen.
