@@ -529,6 +529,33 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 88. Stedernes koordinater fra Wikidata (kortvisning spor 2, data) — LIVE i prod (2026-12-04)
+
+**Kørt 4/12** efter projektejerens ja: datablokken med projektejerens `psql -1` (filen er 2,3 MB, over MCP-grænsen),
+derefter tre manuelt placerede steder gennem `supabase-write`. Ingen DDL. Værktøj `tools/kort-wikidata/` på grenen
+`feat/kort-spor2-genland` (commit `d871794d`); runbook `docs/runbooks/2026-12-03-kort-spor2-datablok.md`; fortryd
+`docs/runbooks/2026-12-03-kort-spor2-fortryd.sql` (finder alle sæt, også de manuelle).
+
+- **Gennemgang:** stikprøve-runde 1 (30 kort) udløste stopreglen (Saxtorp). Matcherreglerne blev rettet efter to
+  uafhængige gennemgange (Opus, GO), og projektejeren valgte, at `wikidata_qid` kun skrives, når emnet *er* stedet
+  (`docs/decisions.md`). Runde 2 (ark v3, 30 stikprøvekort + 40 valgkort, html `4b464b6a…`, svar `64df36cd…`): 29 ok,
+  1 forkert identitet (Ruhleben, sikkert sted); projektejeren tilsidesatte stopreglen for netop det kort (smal regel,
+  kendt rest ca. 1 ud af 18 sikre steder), begrundelsen står i godkendelsesmærket. 27 valg, 13 sprunget over.
+- **Datablok:** `datablok-kort-spor2.sql`, sha256 `3ec651ffeb8cabf3d31422f14d0fa9aaeb7493f14d5d6f1511db8ab509553ea5`,
+  input `a6c9e384…`, match `49daf9d9…`. Prøve med ROLLBACK og kørsel: `skrevet=526 sprunget=0`, som generalprøven
+  på en lokal kopi (fortryd fuld, `place`/`estate` som før).
+- **Manuelt (3 sæt, `kort-spor2: sted <id> · manuel …`):** Wittenberg (Gut Wittenberg ved Selent; `redaktoer`, uden
+  QID), Garnisons Kirke (Q3428195) og Sandbjerg (Sandbjerg Gods, Q2243326), der ikke kunne vælges i arket.
+- **Backup før datablokken:** `~/.private/kort-spor2-wikidata/daa-prod-20261204T142501Z-foer-kort-spor2-data.dump`
+  (`place` + `estate`, 27.880 bytes, sha256 `64b73b9b44412d4095b56ac2f3c2c2ba3b67c76bb4897dd7dde90c4bee25b7e7`).
+- **Efter (læs):** 529 sæt med `operation = 'kort_spor2'`; steder med koordinat: 277 sikre med QID, 39 omtrentlige med
+  QID (groft punkt af stedet selv), 69 omtrentlige uden QID (lånt punkt; långiveren står i sættets beskrivelse),
+  1 redaktør, 1 `ukendt`; 3 områder med QID uden koordinat; 255 godser med godssted. Verify-enhedens datadel OK.
+- **Rester:** 13 valgkort sprunget over og Ruhleben uden punkt (placeres i kortredaktøren, #602); fire fakta på
+  »Husum« hører til »Husum Slot« (redaktionel rettelse); matcherforbedringer (»X Gods«/»Schloss X« som kandidat for
+  »X«, Wikidata-klassen Q1494386) efter importen.
+- **Synligt:** først når genlandings-PR'en merges (webben læser kolonnerne).
+
 ## 87. Stedernes koordinat-proveniens og godssted (kortvisning spor 2) — blok `kort-spor2-koordinater` — LIVE i prod (2026-12-04)
 
 **Kørt 4/12** efter projektejerens ja, gennem MCP-serveren `supabase-write` (`execute_sql`, blokken alene som én
