@@ -70,7 +70,10 @@ Forsvinder som faner: **Slægtskab** (bor nu i Dit stamtræ, §7), **Konto** (bl
 
 Oppefra:
 
-1. **Lille hoved:** DAA's logo + »Danmarks Adels Aarbog«. Ingen slægtsnavn, ingen tal.
+1. **Hoved der folder sig sammen (bevares fra i dag, projektejeren 4/12):** Adelsforeningens logo står stort
+   øverst med »Danmarks Adels Aarbog«; når man scroller ned, glider hovedet væk, og logo + navn står i lille
+   udgave i topbjælken (dagens mekanik: `HomeTopBar` `showBrand` ved 120 px scroll). Ændringen er kun indholdet:
+   ingen »Slægten Reventlow« og ingen tal i hovedet, og topbjælkens lille udgave siger DAA — ikke »Reventlow«.
 2. **Dagens blad:** ét stort kort (dagens person / på denne dag / jubilæum) fra en vilkårlig slægt.
 3. **Dine slægter:** vandret række med våben + navn for de fastgjorte slægter (§6). Tryk → slægtens side.
    Har man ingen fastgjort: ét kort »Find dine slægter« → Slægterne.
@@ -87,6 +90,8 @@ Hvert navn bærer sit eget mærke: DAA med DAA's logo, en slægt med sit våben.
 **Slægtens side** ser ens ud for alle slægter:
 
 1. Hoved: slægtens våben + navn + kort tekst (udgave, antal personer og linjer — her giver tallene mening).
+   Samme sammenfoldning som forsiden: våbnet står stort og ender i lille udgave i topbjælken med slægtens navn
+   (forslag; så genkender man mønsteret fra forsiden).
 2. **Din forbindelse** (ét kort, se nedenfor).
 3. Indgange: **Stamtræ** · **Slægtens kort** · **Besiddelser** · **Våben** · **Om slægten** · **Præsens**
    (Præsens kun hvor slægten har nulevende, fx Bardenfleth; uddøde slægter viser den ikke).
@@ -142,7 +147,8 @@ kortet centreret på stedet. »Er vi i familie?« er ikke længere en del af Sø
 ## 10. Venstremenuen (☰) og topbjælken
 
 **Topbjælken (alle faner):** ☰ · DAA's logo + navn · bogmærkeikon (med antal). På slægtens sider står slægtens
-våben + navn i stedet for DAA's.
+våben + navn i stedet for DAA's. På forsiden og slægtens side dukker logo/våben først op i bjælken, når det
+store hoved er scrollet væk (§5, §6).
 
 **Menuen** er kort, fordi slægtsindholdet nu ligger under Slægterne:
 
