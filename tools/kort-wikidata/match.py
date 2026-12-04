@@ -16,6 +16,11 @@ Niveauer: 1 = sikker identitet og punkt på selve stedet (`sikker`); 2 = sikker 
 nærheden, eller kun fundet uden for kernen (altid `omtrentlig`, spec D.1); 3 = identiteten er usikker;
 4 = intet match; `'fejl'` = Wikidata-cachen er ufuldstændig for rækken (aldrig 4).
 
+Runde 2 (efter stikprøve 1): på niveau 2 betyder `qid` »punktet er lånt herfra«, ikke identitet. Efterregler for et
+ellers sikkert niveau-1-match: R2 alias uden slægtskab med label → niveau 2 (kræver `cache/etiketter.json`; mangler
+nogen, skrives `mangler-etiketter.json`, og kørslen stopper med exit 1: kør `wikidata.py --etiketter <mappe>`, derefter
+match igen), R3 gods/bygning med en landsby inden for 50 m → niveau 2, R4 nærnavn-gods (Levenshtein 1) → niveau 3.
+
 Kør: python3 -I tools/kort-wikidata/match.py <mappe>
 """
 from __future__ import annotations
@@ -164,7 +169,7 @@ def er_omraadenavn(navn: str) -> bool:
 MAJORATER = frozenset({"grevskab", "baroni", "stamhus"})
 
 # Grunde, der markerer en usikker identitet, som navnereglen aldrig løfter (fix-runde 1).
-BLOKERENDE_GRUNDE = ("kontekstbrud", "navnefælle", "kontekst ikke fundet")
+BLOKERENDE_GRUNDE = ("kontekstbrud", "navnefælle", "kontekst ikke fundet", "nærnavn-gods")
 
 
 def kontekstnavne(navn: str) -> list[str]:
@@ -209,18 +214,22 @@ def samme_sted(pick: list[dict], graense: float = SAMME_STED_KM) -> bool:
 # --- kontekst og opslag -------------------------------------------------------------------------------------------
 
 def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str], fejl: dict | None = None,
-                  landenavne: dict[str, str] | None = None) -> dict:
-    """Navneindeks over alle emner (kerne + byer) og et særskilt indeks over byerne (navnefællereglen)."""
+                  landenavne: dict[str, str] | None = None, etiketter: dict | None = None) -> dict:
+    """Navneindeks over alle emner (kerne + byer) og et særskilt indeks over byerne (navnefællereglen).
+    `etiketter` ({QID: {labels, aliases}}, fra wikidata.py --etiketter) aktiverer alias-reglen R2; uden dem springes den
+    over. `alle` er alle emner i Europa (til R3 og R4); `_cache` rummer afledte indekser, bygget ved første brug."""
     def med_label(e):
         return {**e, "label": e.get("label") or (e["names"][0] if e.get("names") else "")}
 
     indeks: dict[str, list[dict]] = {}
     set_qid: set[str] = set()
+    alle: list[dict] = []
     for e in [*kerne, *byer]:
         if e["qid"] in set_qid or not i_europa(e):
             continue
         set_qid.add(e["qid"])
         e = med_label(e)
+        alle.append(e)
         for n in {norm(x) for x in e.get("names", [])}:
             if n:
                 indeks.setdefault(n, []).append(e)
@@ -232,7 +241,8 @@ def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str],
                     byidx.setdefault(n, []).append(e)
     f = {"fliser": [], "lande": [], "typer": []}
     f.update(fejl or {})
-    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f, "landenavne": landenavne or {}}
+    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f, "landenavne": landenavne or {},
+            "etiketter": etiketter, "alle": alle, "_cache": {}}
 
 
 def slaa_op(navn: str, kontekst: dict) -> list[dict]:
@@ -354,6 +364,135 @@ def _prio(rtype: str | None, gods: bool, bygningsnavn: bool = False):
     return noegle
 
 
+# --- efterregler for niveau 1 (runde 2: R2 alias, R3 delt landsbykoordinat, R4 nærnavn-gods) ---------------------------
+KOPI_M = 50.0               # R3: et gods/en bygning med en landsby inden for så mange meter har fået landsbyens punkt
+NAERNAVN_MIN = 5            # R4: rækkens normaliserede navn skal have mindst så mange tegn
+IKKE_NAERNAVN = frozenset({"gods", "sogn", "herred", "kirke"})   # R4: disse typer er specifikke nok
+GUT = re.compile(r"^(gut|schloss|slot)\s+")
+
+
+def levenshtein(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if len(a) < len(b):
+        a, b = b, a
+    foer = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        nu = [i]
+        for j, cb in enumerate(b, 1):
+            nu.append(min(foer[j] + 1, nu[j - 1] + 1, foer[j - 1] + (ca != cb)))
+        foer = nu
+    return foer[-1]
+
+
+def _noegle(s: str) -> str:
+    """R2's sammenligningsnøgle: `norm` uden alt ikke-alfanumerisk."""
+    return re.sub(r"[^a-z0-9]", "", norm(s))
+
+
+def _beslaegtet(a: str, b: str) -> bool:
+    """Den ene nøgle indeholder den anden, eller Levenshtein ≤ 2."""
+    return bool(a) and bool(b) and (a in b or b in a or levenshtein(a, b) <= 2)
+
+
+def alias_paa_stoerre_sted(navn: str, qid: str, kontekst: dict) -> bool:
+    """R2: navnet rammer kun aliaser på emnet (ingen label), og intet ramt alias er beslægtet med nogen label — så er
+    emnet et større sted (fx en kommune), som stedet kun står som alias på. Uden etiketter for QID'en: False."""
+    et = (kontekst.get("etiketter") or {}).get(qid)
+    if not et or not et.get("labels"):
+        return False
+    vn = {_noegle(v) for v, _ in varianter(foldud(navn))} - {""}
+    labels = {_noegle(x) for x in et["labels"]} - {""}
+    aliaser = {_noegle(x) for x in et.get("aliases", [])} - {""}
+    if vn & labels:
+        return False
+    ramt = vn & aliaser
+    return bool(ramt) and not any(_beslaegtet(a, l) for a in ramt for l in labels)
+
+
+def _by_grid(kontekst: dict) -> dict:
+    """Emner af type `by` i et gitter på ~1,1 km (celle = lat/lon · 100 afrundet) — R3."""
+    c = kontekst["_cache"]
+    if "by_grid" not in c:
+        grid: dict[tuple, list[dict]] = {}
+        for e in kontekst.get("alle", []):
+            if typer.p31_til_type([kontekst["typer"].get(p, "") for p in e.get("p31", [])]) == "by":
+                grid.setdefault((round(e["lat"] * 100), round(e["lon"] * 100)), []).append(e)
+        c["by_grid"] = grid
+    return c["by_grid"]
+
+
+def delt_landsbykoordinat(valgt: dict, kontekst: dict) -> dict | None:
+    """R3: et ANDET emne af type `by` inden for KOPI_M meter af valgtes punkt (returnerer emnet)."""
+    grid = _by_grid(kontekst)
+    ci, cj = round(valgt["lat"] * 100), round(valgt["lon"] * 100)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            for e in grid.get((ci + di, cj + dj), []):
+                if e["qid"] != valgt["qid"] and km(valgt, e) * 1000 <= KOPI_M:
+                    return e
+    return None
+
+
+def _naernavn(s: str) -> str:
+    """R4's nøgle: navnet uden alt efter »:«, »(« og », «, uden Gut/Schloss/Slot, normaliseret."""
+    s = re.split(r"[:(,]", s or "")[0]
+    return GUT.sub("", norm(s)).strip()
+
+
+def _gods_navne(kontekst: dict) -> dict[int, list[tuple[str, dict]]]:
+    """Emner af godstype eller med et navn, der begynder med »Gut «: (nøgle, emne) grupperet efter nøglens længde."""
+    c = kontekst["_cache"]
+    if "gods_navne" not in c:
+        pr_laengde: dict[int, list[tuple[str, dict]]] = {}
+        for e in kontekst.get("alle", []):
+            er_gods = typer.p31_til_type([kontekst["typer"].get(p, "") for p in e.get("p31", [])]) == "gods"
+            for n in {x for x in e.get("names", []) if x}:
+                if er_gods or n.lower().startswith("gut "):
+                    nk = _naernavn(n)
+                    if nk:
+                        pr_laengde.setdefault(len(nk), []).append((nk, e))
+        c["gods_navne"] = pr_laengde
+    return c["gods_navne"]
+
+
+def naernavn_gods(navn: str, valgt_qid: str, kontekst: dict) -> list[dict]:
+    """R4: andre gods-emner (eller »Gut …«), hvis normaliserede navn har Levenshtein = 1 til rækkens (min. 5 tegn)."""
+    mit = _naernavn(varianter(foldud(navn))[0][0]) if varianter(foldud(navn)) else ""
+    if len(mit) < NAERNAVN_MIN:
+        return []
+    ud: dict[str, dict] = {}
+    for laengde in (len(mit) - 1, len(mit), len(mit) + 1):
+        for nk, e in _gods_navne(kontekst).get(laengde, []):
+            if e["qid"] != valgt_qid and e["qid"] not in ud and levenshtein(mit, nk) == 1:
+                ud[e["qid"]] = e
+    return sorted(ud.values(), key=lambda e: e["qid"])
+
+
+def _efterregler(raekke: dict, gods: bool, valgt: dict, ptype: str | None, lat, lon, kontekst: dict) -> dict | None:
+    """Regler for en række, der ellers ville blive niveau 1 med et punkt. Returnerer det nye resultat eller None.
+    Rækkefølge: R4 (niveau 3) før R3 og R2 (niveau 2). Se modulets runde-2-noter."""
+    navn, qid = raekke["navn"], valgt["qid"]
+    if ptype not in IKKE_NAERNAVN:
+        naer = naernavn_gods(navn, qid, kontekst)
+        if naer:
+            r = _res(3, f"nærnavn-gods: {naer[0].get('label') or naer[0]['qid']} ({naer[0]['qid']}) har næsten samme "
+                        f"navn som {valgt.get('label') or qid} ({qid})")
+            r["ekstra_kandidater"] = [_annoter(e, kontekst) for e in naer[:3]]
+            r["vis_forst"] = [qid, *[e["qid"] for e in naer[:3]]]
+            return r
+    omtrentlig_type = "gods" if gods else raekketype(navn)
+    if ptype in ("gods", "bygning"):
+        by = delt_landsbykoordinat(valgt, kontekst)
+        if by:
+            return _res(2, f"koordinat delt med landsby ({by['qid']}); punkt fra {qid}", "omtrentlig", qid, lat, lon,
+                        omtrentlig_type)
+    if alias_paa_stoerre_sted(navn, qid, kontekst):
+        return _res(2, f"alias på større sted ({qid}); navnet er kun et alias på emnet", "omtrentlig", qid, lat, lon,
+                    omtrentlig_type)
+    return None
+
+
 def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
     """Niveau, sikkerhed, QID, punkt og type for én række (`art` = 'sted' eller 'gods').
 
@@ -456,6 +595,11 @@ def klassificer(raekke: dict, kandidater: list[dict], kontekst: dict) -> dict:
             sikkerhed = "omtrentlig"
     grund = f"{grund} ({valgt['qid']})" + (" uden for kernen" if uden_for else "") + (
         "; kontekst bekræftet" if bekraeftet else "") + note
+    if niveau == 1 and sikkerhed == "sikker" and lat is not None:
+        ny = _efterregler(raekke, gods, valgt, ptype, lat, lon, kontekst)
+        if ny is not None:
+            ny["grund"] += f" [var niveau 1: {grund}]"
+            return ny
     return _res(niveau, grund, sikkerhed, valgt["qid"], lat, lon, ptype)
 
 
@@ -470,10 +614,23 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
             if b["qid"] not in set_ and (b.get("befolkning") or 0) >= BEFOLKNING_MIN:
                 set_.add(b["qid"])
                 c.append(_annoter({**b, "variant": v, "art": "fuld"}, kontekst))
+    for x in res.get("ekstra_kandidater") or []:  # R4: det nærnavnede gods vises sammen med rækkens egen kandidat
+        if x["qid"] not in set_:
+            set_.add(x["qid"])
+            c.append(x)
+    forst = set(res.get("vis_forst") or [])
     krav = kontekstkrav(raekke, kontekst)[0]
     ref = krav[0][0] if krav else next((k for k in c if k["qid"] == res.get("qid")), None)
-    c.sort(key=lambda k: (k["qid"] != res.get("qid"), not k["kerne"], km(ref, k) if ref else 0.0, k["qid"]))
-    return [{"qid": k["qid"], "label": k.get("label") or (k["names"][0] if k.get("names") else ""), "type": k["type"],
+    c.sort(key=lambda k: (k["qid"] != res.get("qid"), k["qid"] not in forst, not k["kerne"],
+                          km(ref, k) if ref else 0.0, k["qid"]))
+    et = kontekst.get("etiketter") or {}
+
+    def label(k):
+        navn = k.get("label") or (k["names"][0] if k.get("names") else "")
+        ls = (et.get(k["qid"]) or {}).get("labels") or []
+        # names[0] kan være et alias (SPARQL blander label og alias): med etiketter vises en rigtig label.
+        return navn if (not ls or navn in ls) else ls[0]
+    return [{"qid": k["qid"], "label": label(k), "type": k["type"],
              "lat": k["lat"], "lon": k["lon"], "km": round(km(ref, k), 1) if ref else None, "kerne": k["kerne"],
              "land": landetekst(k, kontekst)}
             for k in c[:maks]]
@@ -546,7 +703,9 @@ def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict
     grupper: dict[tuple, list[dict]] = {}
     for e in sorted(godser, key=lambda x: x["id"]):
         m = match.get(e["id"]) or ingen
-        qid = m.get("qid") if m.get("niveau") in (1, 2) else None
+        # R1a: kun et niveau-1-match er en identitet, som godser kan dele. På niveau 2 betyder QID'en »punktet er taget
+        # herfra« (fx kommunens), så to godser i samme kommune må ikke lægges på ét godssted.
+        qid = m.get("qid") if m.get("niveau") == 1 else None
         grupper.setdefault(("qid", qid) if qid else ("id", e["id"]), []).append(e)
 
     idx: dict[str, list[dict]] = {}
@@ -559,7 +718,8 @@ def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict
     udkast = []
     for (art, qid), g in grupper.items():
         m = match.get(g[0]["id"]) or ingen
-        punkt = {"lat": m["lat"], "lon": m["lon"]} if qid and m.get("lat") is not None else None
+        eqid = m.get("qid") if m.get("niveau") in (1, 2) else None  # også når punktet er lånt (niveau 2)
+        punkt = {"lat": m["lat"], "lon": m["lon"]} if eqid and m.get("lat") is not None else None
         noegler = {navnenoegle(e["navn"]) for e in g} - {""}
         samme = sorted({s["id"] for n in noegler for s in idx.get(n, []) if egnet(s, punkt)})
         udkast.append((qid if art == "qid" else None, g, samme))
@@ -568,6 +728,7 @@ def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict
     ud = []
     for qid, g, samme in udkast:
         m = match.get(g[0]["id"]) or ingen
+        qid = m.get("qid") if m.get("niveau") in (1, 2) else None  # gruppens QID (niveau 2: lånt punkt, ikke identitet)
         fri = [pid for pid in samme if krav[pid] == 1]
         konflikt = [pid for pid in samme if krav[pid] > 1]
         sted_ids = sorted({e["sted_id"] for e in g if e.get("sted_id") is not None})
@@ -656,13 +817,33 @@ def koer(mappe, boks=None, trin=None) -> dict:
     def raekke(art, x, fp):
         return {"art": art, "id": x["id"], "navn": x["navn"] or "", "foraelderpunkt": fp, "slags": x.get("slags")}
 
-    # To gennemløb: først uden overordnet punkt (kun gemte koordinater), så med de overordnede steders matchede punkt.
-    res1 = {s["id"]: klassificer(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, {})), kand[("sted", s["id"])],
-                                 k) for s in steder}
-    res = {s["id"]: klassificer(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, res1)),
-                                kand[("sted", s["id"])], k) for s in steder}
-    gres = {e["id"]: klassificer(raekke("gods", e, _punkt(e.get("sted_id"), stedmap, res)), kand[("gods", e["id"])],
-                                 k) for e in godser}
+    def klassificer_alt():
+        # To gennemløb: først uden overordnet punkt (kun gemte koordinater), så med de overordnede steders matchede
+        # punkt.
+        r1 = {s["id"]: klassificer(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, {})),
+                                   kand[("sted", s["id"])], k) for s in steder}
+        r2 = {s["id"]: klassificer(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, r1)),
+                                   kand[("sted", s["id"])], k) for s in steder}
+        g2 = {e["id"]: klassificer(raekke("gods", e, _punkt(e.get("sted_id"), stedmap, r2)), kand[("gods", e["id"])],
+                                   k) for e in godser}
+        return r1, r2, g2
+
+    # R2: alias-reglen kræver etiketter for alle QID'er, rækkerne ender på (niveau 1 og 2). Første gennemløb kører uden
+    # etiketter og samler QID'erne (reglen ændrer aldrig en rækkes QID, så mængden er den samme med dem); mangler nogen,
+    # skrives listen, og der skrives ingen match.jsonl.
+    etiketter = wikidata.laes_etiketter(mappe)
+    res1, res, gres = klassificer_alt()
+    behov = sorted({r["qid"] for gruppe in (res1, res, gres) for r in gruppe.values()
+                    if r["niveau"] in (1, 2) and r.get("qid")})
+    mangler_et = [q for q in behov if q not in etiketter]
+    if mangler_et:
+        _skriv_atomisk(mappe / "mangler-etiketter.json", json.dumps(mangler_et, ensure_ascii=False))
+        print(f"FEJL: {len(mangler_et)} QID'er mangler etiketter (labels/aliaser) — kør "
+              f"`python3 -I tools/kort-wikidata/wikidata.py --etiketter <mappe>`, derefter match igen. "
+              f"Ingen match.jsonl skrevet.")
+        return {"linjer": 0, "sha256": None, "fejl": 0, "taelling": {}, "mangler_etiketter": len(mangler_et)}
+    k["etiketter"] = etiketter
+    res1, res, gres = klassificer_alt()
     alle_map = {s["id"]: s for s in alle_steder}
     d0 = [{**s, "match": res[s["id"]],
            "kontekstkrav": kontekstkrav(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, res)), k)[0]
@@ -756,7 +937,8 @@ def main(argv=None) -> int:
     ap.add_argument("mappe", help="privat arbejdsmappe (steder.json, godser.json, cache/) uden for repoet")
     args = ap.parse_args(argv)
     wikidata = _laes_modul("kort_wikidata", "wikidata.py")
-    return 1 if koer(wikidata.uden_for_repo(args.mappe))["fejl"] else 0
+    r = koer(wikidata.uden_for_repo(args.mappe))
+    return 1 if r["fejl"] or r.get("mangler_etiketter") else 0
 
 
 if __name__ == "__main__":

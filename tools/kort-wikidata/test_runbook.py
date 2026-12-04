@@ -472,7 +472,7 @@ def test_generer_paa_matcherens_og_flets_output(tmp_path):
     mappe.mkdir()
     tm._skriv_udtraek(mappe)
     tm.wikidata.hent_alt(mappe, run=tm.FalskWikidata(), boks=tm.BOKS, trin=tm.TRIN, sov=lambda s: None)
-    assert tm.match.koer(mappe, boks=tm.BOKS, trin=tm.TRIN)["fejl"] == 0
+    assert tm._koer(mappe)["fejl"] == 0
     inp = mappe / "match.jsonl"
     rækker = [json.loads(l) for l in inp.read_text(encoding="utf-8").splitlines() if l.strip()]
     ktx = ta.skriv_kontekst(mappe, rækker)

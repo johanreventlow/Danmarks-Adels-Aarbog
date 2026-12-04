@@ -481,6 +481,130 @@ def hent_alt(mappe, run=None, boks=KERNE, trin=TRIN, sov=time.sleep) -> dict:
     return data
 
 
+# --- etiketter (labels og aliaser i alle sprog) --------------------------------------------------------------------
+# Kort spor 2, runde 2 (R2): matcheren skal kunne se, om et navn er emnets label eller kun et alias (SPARQL-laget
+# blander dem i `names`). Hentes via wbgetentities (≤ 50 QID'er pr. kald) for de QID'er, match.py skriver i
+# `<mappe>/mangler-etiketter.json`. Resultatet står i `<mappe>/cache/etiketter.json`: {QID: {"labels": [...],
+# "aliases": [...]}}. En QID, Wikidata ikke kender (slettet), får `"findes_ikke": true` og tomme lister; en QID, der
+# ikke kunne hentes, står IKKE i filen (så match.py bliver ved med at kræve den) og i `<mappe>/etiketter-fejl.json`.
+
+API = "https://www.wikidata.org/w/api.php"
+ETIKETBLOK = 50
+
+
+def hent_api(ids: list[str], opener=urllib.request.urlopen, sov=time.sleep) -> dict:
+    """Ét wbgetentities-kald (labels + aliaser). Samme pause, Retry-After og forsøg som `hent`; et afkortet, ugyldigt
+    eller fejlmeldt svar er en fejl (HentFejl), aldrig et tomt resultat."""
+    url = API + "?" + urllib.parse.urlencode({"action": "wbgetentities", "ids": "|".join(ids),
+                                              "props": "labels|aliases", "format": "json"})
+    sidste = ""
+    for forsoeg in range(FORSOEG):
+        sov(1.0)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+            with opener(req, timeout=90) as r:
+                svar = json.loads(r.read())
+            if not isinstance(svar, dict) or "error" in svar or not isinstance(svar.get("entities"), dict):
+                raise ValueError("svar uden entities" + (f" ({svar['error'].get('code')})" if isinstance(
+                    svar, dict) and isinstance(svar.get("error"), dict) else ""))
+            return svar["entities"]
+        except urllib.error.HTTPError as e:
+            ra = e.headers.get("Retry-After") if e.headers else None
+            kode = e.code
+            e.close()
+            sidste = f"HTTP {kode}"
+            if kode in (429, 503):
+                sov((int(ra) if ra and ra.isdigit() else 30) + 3)
+                continue
+            sov(5 * (forsoeg + 1))
+        except (ValueError, KeyError, TypeError) as ex:
+            sidste = f"ugyldigt svar: {str(ex)[:80]}"
+            sov(5 * (forsoeg + 1))
+        except Exception as ex:  # noqa: BLE001 — netværksfejl
+            sidste = str(ex)[:120]
+            sov(5 * (forsoeg + 1))
+    raise HentFejl(f"opgav efter {FORSOEG} forsøg ({sidste}): {len(ids)} QID'er")
+
+
+def _etiket_post(e: dict) -> dict:
+    if not isinstance(e, dict) or "missing" in e:
+        return {"labels": [], "aliases": [], "findes_ikke": True}
+    labels = [v["value"] for v in (e.get("labels") or {}).values() if isinstance(v, dict) and v.get("value")]
+    aliaser = [a["value"] for lst in (e.get("aliases") or {}).values() if isinstance(lst, list)
+               for a in lst if isinstance(a, dict) and a.get("value")]
+    return {"labels": labels, "aliases": aliaser}
+
+
+def _skriv_json_atomisk(sti: Path, data) -> None:
+    sti.parent.mkdir(parents=True, exist_ok=True)
+    tmp = sti.with_name(sti.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, sti)
+
+
+def laes_etiketter(mappe) -> dict:
+    sti = _cache(mappe) / "etiketter.json"
+    if not sti.exists():
+        return {}
+    try:
+        d = json.loads(sti.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as ex:
+        raise SystemExit(f"{sti} kan ikke læses ({ex}) — slet den og kør wikidata.py --etiketter igen")
+    if not isinstance(d, dict):
+        raise SystemExit(f"{sti} har ikke formen {{QID: {{labels, aliases}}}}")
+    return d
+
+
+def hent_etiketter(mappe, api=None, sov=time.sleep) -> dict:
+    """Henter etiketter for QID'erne i `<mappe>/mangler-etiketter.json`, der endnu ikke står i cachen. Skriver
+    cachen atomisk efter hver blok. Returnerer {"hentet", "fejlet", "i_forvejen"}."""
+    if api is None:
+        def api(ids):
+            return hent_api(ids, sov=sov)
+    mappe = Path(mappe)
+    mf = mappe / "mangler-etiketter.json"
+    if not mf.exists():
+        raise SystemExit(f"{mf} findes ikke — kør match.py først (den skriver listen over QID'er)")
+    ids = json.loads(mf.read_text(encoding="utf-8"))
+    if not isinstance(ids, list) or not all(isinstance(q, str) for q in ids):
+        raise SystemExit(f"{mf} skal være en liste af QID'er")
+    sti = _cache(mappe) / "etiketter.json"
+    cache = laes_etiketter(mappe)
+    ids = sorted(set(ids))
+    mangler = [q for q in ids if q not in cache]
+    fejlede: list[dict] = []
+    hentet = 0
+    for i in range(0, len(mangler), ETIKETBLOK):
+        blok = mangler[i:i + ETIKETBLOK]
+        try:
+            ents = api(blok)
+        except HentFejl as ex:
+            fejlede.append({"qids": blok, "fejl": str(ex)[:200]})
+            print(f"etiketter ({len(blok)}): FEJL ({str(ex)[:80]})", flush=True)
+            continue
+        ikke_svaret = [q for q in blok if q not in ents]
+        if ikke_svaret:
+            fejlede.append({"qids": ikke_svaret, "fejl": "ikke med i svaret"})
+            print(f"etiketter: {len(ikke_svaret)} QID'er ikke med i svaret", flush=True)
+        for q in blok:
+            if q in ents:
+                cache[q] = _etiket_post(ents[q])
+                hentet += 1
+        _skriv_json_atomisk(sti, cache)
+    fejl_sti = mappe / "etiketter-fejl.json"
+    if fejlede:
+        _skriv_json_atomisk(fejl_sti, fejlede)
+    elif fejl_sti.exists():
+        fejl_sti.unlink()
+    n_fejl = sum(len(f["qids"]) for f in fejlede)
+    print(f"etiketter: {hentet} hentet, {n_fejl} fejlet, {len(ids) - len(mangler)} lå i cachen"
+          + (" — kør igen for at hente de fejlede" if n_fejl else ""), flush=True)
+    return {"hentet": hentet, "fejlet": n_fejl, "i_forvejen": len(ids) - len(mangler)}
+
+
 def uden_for_repo(mappe) -> Path:
     """Private filer må aldrig ligge i repoet (spec D.6)."""
     p = Path(mappe).expanduser().resolve()
@@ -493,9 +617,13 @@ def uden_for_repo(mappe) -> Path:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Kort spor 2: henter Wikidata-fliser, byer og typenavne til cachen")
     ap.add_argument("mappe", help="privat arbejdsmappe uden for repoet (cache i <mappe>/cache/)")
+    ap.add_argument("--etiketter", action="store_true",
+                    help="hent labels og aliaser for QID'erne i <mappe>/mangler-etiketter.json (skrevet af match.py)")
     args = ap.parse_args(argv)
     mappe = uden_for_repo(args.mappe)
     mappe.mkdir(parents=True, exist_ok=True)
+    if args.etiketter:
+        return 1 if hent_etiketter(mappe)["fejlet"] else 0
     data = hent_alt(mappe)
     return 1 if any(data["fejl"].values()) else 0
 

@@ -380,20 +380,85 @@ def test_for_upraecist_flytter_til_omtrentlig_og_stopper_aldrig(miljo):
     assert x["niveau"] == 2 and x["sikkerhed"] == "omtrentlig" and x["qid"] and x["lat"] is not None
 
 
-def test_forkert_identitet_rammer_ogsaa_raekker_med_samme_qid(tmp_path):
-    rækker = bygg_data(antal=(0, 0, 2, 0))
-    rækker = [r for r in rækker if not (r["niveau"] == 1)]
-    sted = [r for r in rækker if r["niveau"] == 2]
-    sted[1]["qid"] = sted[0]["qid"]  # to omtrentlige rækker, samme QID; begge er i stikprøven
+def _flet_stikproeve(tmp_path, rækker, valg, frø=5):
+    """Bygger arket af `rækker`, besvarer stikprøvekortene som i `valg` ('art:id' → valg; resten ok), fletter."""
     inp = skriv_input(tmp_path / "i", rækker)
-    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 5)
-    assert res["antal"]["omtrentlige"] == 2
-    html = tmp_path / "ud" / "a.html"
-    sv = svarfil(tmp_path, html, res, {f"sted:{sted[0]['id']}": "forkert_identitet"})  # den anden står som ok
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", frø)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, valg)
     r = flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    return {f"{x['art']}:{x['id']}": x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}, r
+
+
+def _to_med_samme_qid(niveauer):
+    """Sted 1, 2 (id'er 1 og 201) med samme QID og de givne niveauer (1 = sikker, 2 = omtrentlig)."""
+    a = raekke("sted", 1, niveauer[0], "sikker" if niveauer[0] == 1 else "omtrentlig")
+    b = raekke("sted", 201, niveauer[1], "sikker" if niveauer[1] == 1 else "omtrentlig")
+    b["qid"] = a["qid"]
+    b["kandidater"][0]["qid"] = a["qid"]
+    a["navn"], b["navn"] = "Nordhof Kirke", "Nordhof"
+    return a, b
+
+
+def test_r1b_forkert_identitet_paa_niveau_2_rammer_kun_kortets_egen_raekke(tmp_path):
+    # Runde 2 (R1b): på niveau 2 er QID'en et lånt punkt, ikke en identitet; to omtrentlige rækker med samme QID er
+    # to forskellige steder, og en fejl på det ene siger intet om det andet.
+    a, b = _to_med_samme_qid((2, 2))
+    ud, r = _flet_stikproeve(tmp_path, [a, b], {"sted:1": "forkert_identitet"})
     assert r["stop"] is False and r["afvist_identitet"]["omtrentlige"] == 1
-    ud = {x["id"]: x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}
-    assert ud[sted[0]["id"]]["niveau"] == 3 and ud[sted[1]["id"]]["niveau"] == 3
+    assert ud["sted:1"]["niveau"] == 3 and ud["sted:201"]["niveau"] == 2 and ud["sted:201"]["qid"] == b["qid"]
+
+
+def test_r1b_udfald_paa_niveau_1_spreder_til_niveau_1_og_2_med_samme_qid(tmp_path):
+    a, b = _to_med_samme_qid((1, 2))
+    ud, r = _flet_stikproeve(tmp_path, [a, b], {"sted:1": "for_upraecist"})
+    assert r["stop"] is False
+    assert (ud["sted:1"]["niveau"], ud["sted:1"]["sikkerhed"]) == (2, "omtrentlig")
+    # b er allerede niveau 2; udfaldet nåede den (dens type følger nu navnet, ikke kandidatens »by«)
+    assert ud["sted:201"]["niveau"] == 2 and ud["sted:201"]["type"] is None
+
+
+def test_r1b_udfald_paa_niveau_2_roerer_ikke_niveau_1_med_samme_qid(tmp_path):
+    a, b = _to_med_samme_qid((1, 2))
+    ud, _ = _flet_stikproeve(tmp_path, [a, b], {"sted:201": "for_upraecist"})
+    assert ud["sted:1"] == a  # den sikre række med samme QID er uændret
+    assert ud["sted:201"]["niveau"] == 2
+
+
+def test_r1c_for_upraecist_giver_stedet_navnets_type_og_godset_sin_gods_type(tmp_path):
+    a, b = _to_med_samme_qid((1, 1))
+    g = raekke("gods", 101, 1, "sikker", typ="gods", sted_id=None)
+    ud, r = _flet_stikproeve(tmp_path, [a, b, g], {"sted:1": "for_upraecist", "sted:201": "for_upraecist",
+                                                     "gods:101": "for_upraecist"})
+    assert a["type"] == "by" and ud["sted:1"]["type"] == "kirke"  # »Nordhof Kirke« er en kirke, ikke kandidatens by
+    assert ud["sted:201"]["type"] is None                          # intet i navnet: ingen type
+    assert ud["gods:101"]["type"] == "gods" and ud["gods:101"]["niveau"] == 2
+
+
+def test_r1b_niveau_2_udfald_foelger_genbrugspartneren_men_ikke_andre_med_samme_qid(tmp_path):
+    # Sted 801 og dets gods 802 (genbrug) er et par; kun stedet skal være i stikprøven, så gods 802 må ikke have eget kort.
+    s = raekke("sted", 801, 2, "omtrentlig")
+    g = raekke("gods", 802, 2, "omtrentlig", typ="gods", sted_id=801)
+    g["godshandling"] = {"estate_ids": [802], "genbrug_place_id": 801, "parent_id": None}
+    g["qid"], g["kandidater"][0]["qid"] = s["qid"], s["qid"]
+    g["lat"], g["lon"] = s["lat"], s["lon"]
+    andre = [raekke("sted", 210 + i, 2, "omtrentlig") for i in range(10)]
+    ellers = raekke("sted", 299, 2, "omtrentlig")
+    ellers["qid"], ellers["kandidater"][0]["qid"] = s["qid"], s["qid"]
+    rækker = [s, g, ellers, *andre]
+    inp = skriv_input(tmp_path / "i", rækker)
+    kontekst = skriv_kontekst(tmp_path / "i", rækker)
+    for frø in range(200):
+        res = byg_ark.byg(inp, kontekst, tmp_path / "ud" / "a.html", frø)
+        if "sted:801" in res["stikproeve"]["omtrentlige"] and "gods:802" not in res["stikproeve"]["omtrentlige"] \
+                and "sted:299" not in res["stikproeve"]["omtrentlige"]:
+            break
+    else:
+        pytest.fail("fandt intet frø med sted 801 men hverken gods 802 eller sted 299 i stikprøven")
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, {"sted:801": "forkert_identitet"})
+    flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    ud = {f"{x['art']}:{x['id']}": x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}
+    assert ud["sted:801"]["niveau"] == 3 and ud["gods:802"]["niveau"] == 3   # genbrugsparret følger
+    assert ud["sted:299"]["niveau"] == 2                                       # samme QID, men ikke partner
 
 
 # --- flet: arkvalg -------------------------------------------------------------------------------------------------
@@ -1102,3 +1167,39 @@ def test_html_fil_findes_via_svarenes_filnavn_eller_afvises(miljo):
     sv = svarfil(tmp, html, res, html_fil="findes-ikke.html")
     with pytest.raises(SystemExit, match="findes ikke"):
         flet.flet(inp, sv, tmp / "ud" / "x.jsonl")
+
+
+# --- runde 2, R5: kortteksten for et lånt punkt (niveau 2) ---------------------------------------------------------
+
+def _laant_raekke(niveau):
+    r = raekke("sted", 201, niveau, "omtrentlig" if niveau == 2 else "sikker", kerne=True)
+    r["navn"] = "Nordhof"
+    r["kandidater"] = [kand(r["qid"], "Kommune <Vesterby>", "by", r["lat"], r["lon"], True, 0.0)]
+    return r
+
+
+def test_r5_niveau_2_kort_siger_punkt_laant_fra_emnet_med_type_qid_og_grund(tmp_path):
+    r = _laant_raekke(2)
+    inp = skriv_input(tmp_path / "i", [r])
+    (tmp_path / "i" / "match-grunde.jsonl").write_text(
+        json.dumps({"art": "sted", "id": 201, "grund": "alias på større sted (Q1)"}) + "\n", encoding="utf-8")
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [r]), tmp_path / "ud" / "a.html", 1)
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "a.html")
+    e = data["kort"][0]["eget"]
+    assert e["laant"] is True and e["kilde_type"] == "by" and e["grund"] == "alias på større sted (Q1)"
+    kort = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    assert "Punkt lånt fra:" in kort and "Rækkens værdi" not in kort
+    assert "Kommune &lt;Vesterby&gt;" in kort and "(by)" in kort and r["qid"] in kort   # alt gennem esc()
+    assert "<Vesterby>" not in kort
+    assert "Grund: alias på større sted (Q1)" in kort
+    assert '<span class="navn">Nordhof</span>' in kort                                   # overskriften er vores sted
+
+
+def test_r5_niveau_1_kort_viser_stadig_raekkens_vaerdi(tmp_path):
+    r = _laant_raekke(1)
+    inp = skriv_input(tmp_path / "i", [r])
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [r]), tmp_path / "ud" / "a.html", 1)
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "a.html")
+    assert data["kort"][0]["eget"]["laant"] is False
+    kort = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
+    assert "Rækkens værdi" in kort and "Punkt lånt fra" not in kort

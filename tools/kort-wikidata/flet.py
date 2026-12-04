@@ -139,6 +139,42 @@ def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple
 
 
 
+def _genbrugspar(rækker: list[dict]) -> dict[tuple, list[tuple]]:
+    """For hver række i et genbrugspar (stedet g og de godser, hvis `genbrug_place_id` er g): de ØVRIGE rækker i parret.
+    Godser i samme godsgruppe (flere estate_ids på én handling) hører også sammen."""
+    ved = {(r["art"], r["id"]) for r in rækker}
+    over: dict[tuple, tuple] = {}  # række → repræsentant (union-find med stikomprimering)
+
+    def rod(x):
+        while over.get(x, x) != x:
+            over[x] = over.get(over[x], over[x])
+            x = over[x]
+        return x
+
+    def forbind(a, b):
+        over[rod(a)] = rod(b)
+
+    for r in rækker:
+        if r["art"] != "gods":
+            continue
+        gh = r.get("godshandling") or {}
+        g = gh.get("genbrug_place_id")
+        if g is not None and ("sted", g) in ved:
+            forbind(("gods", r["id"]), ("sted", g))
+        for e in gh.get("estate_ids") or []:
+            if ("gods", e) in ved:
+                forbind(("gods", r["id"]), ("gods", e))
+    knuder = {x for kv in over.items() for x in kv}
+    komp: dict[tuple, list[tuple]] = {}
+    for x in sorted(knuder):
+        komp.setdefault(rod(x), []).append(x)
+    ud: dict[tuple, list[tuple]] = {}
+    for medlemmer in komp.values():
+        for m in medlemmer:
+            ud[m] = [x for x in medlemmer if x != m]
+    return ud
+
+
 def _genbrugsmaal_faar_godsets_type(nye: list[dict]):
     """Spec B.4 (som match.py): et sted, der stadig er genbrugsmål for en godshandling, får godshandlingens type
     (gods/region) — også efter et omtrentligt valg eller »ingen«, hvor stedet ellers ville få en type ud fra navnet eller
@@ -163,7 +199,7 @@ def _afvis_koblede_uenigheder(nye: list[dict]):
             grupper.setdefault(tuple(sorted((r.get("godshandling") or {}).get("estate_ids") or [r["id"]])), r)
     qid_hos: dict[str, tuple] = {}
     for noegle, rep in grupper.items():
-        if rep["niveau"] in (1, 2):
+        if rep["niveau"] == 1:  # kun en identitet (niveau 1); på niveau 2 er QID'en et lånt punkt og kan deles (R1)
             if rep["qid"] in qid_hos:
                 _fejl(f"QID {rep['qid']} står på to godshandlinger ({list(qid_hos[rep['qid']])} og {list(noegle)}) — "
                       "ret et af valgene, så de ikke peger på samme QID")
@@ -300,26 +336,47 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
         return resultat
 
     # Fletning. Dårligste udfald pr. QID fra stikprøven gælder alle rækker med samme QID (samme punkt, samme identitet).
+    # Runde 2 (R1b): på niveau 1 er QID'en en identitet — et udfald på et niveau-1-kort gælder alle rækker med samme QID
+    # på niveau 1 OG 2 (en forkert identitet gør også de punkter, der er lånt fra emnet, forkerte). På niveau 2 er QID'en
+    # kun »punktet er taget herfra«: et udfald på et niveau-2-kort gælder kun kortets egen række og dens genbrugspartnere.
     orden = {"ok": 0, "for_upraecist": 1, "forkert_identitet": 2}
-    værst: dict[str, str] = {}
+    værst_qid: dict[str, str] = {}
+    værst_raekke: dict[tuple, str] = {}
+    par = _genbrugspar(rækker)
     for nøgle, s in givet.items():
-        if nøgle[0] == "stikproeve":
-            q = ved_id[(nøgle[1], nøgle[2])].get("qid")
-            if q and orden[s["valg"]] > orden.get(værst.get(q, "ok"), 0):
-                værst[q] = s["valg"]
+        if nøgle[0] != "stikproeve":
+            continue
+        rk = (nøgle[1], nøgle[2])
+        q = ved_id[rk].get("qid")
+        if ved_id[rk].get("niveau") == 1:
+            if q and orden[s["valg"]] > orden.get(værst_qid.get(q, "ok"), 0):
+                værst_qid[q] = s["valg"]
+        else:
+            for m in (rk, *par.get(rk, [])):
+                if orden[s["valg"]] > orden.get(værst_raekke.get(m, "ok"), 0):
+                    værst_raekke[m] = s["valg"]
     grupper = {r["id"]: tuple(sorted((r.get("godshandling") or {}).get("estate_ids") or [r["id"]]))
                for r in rækker if r["art"] == "gods"}
     ændrede: set[int] = set()  # gods-id'er, hvis QID er ryddet eller ændret
     ryddet = 0  # antal godshandlinger, hvis genbrug_place_id blev ryddet (Task 7 genberegner parent_id mod databasen)
     nye = [json.loads(json.dumps(r)) for r in rækker]
     for r in nye:
-        udfald = værst.get(r.get("qid") or "")
+        kandidater_udfald = [værst_raekke.get((r["art"], r["id"]), "ok")]
+        if r["niveau"] in (1, 2):
+            kandidater_udfald.append(værst_qid.get(r.get("qid") or "", "ok"))
+        elif r.get("qid"):
+            kandidater_udfald.append(værst_qid.get(r["qid"], "ok"))
+        udfald = max(kandidater_udfald, key=lambda u: orden[u])
         if udfald == "forkert_identitet":
             if r["art"] == "gods":
                 ændrede.add(r["id"])
             ryddet += _nulstil(r, 3)
         elif udfald == "for_upraecist" and r["niveau"] in (1, 2):
             r["niveau"], r["sikkerhed"] = 2, ("omtrentlig" if r.get("lat") is not None else r.get("sikkerhed"))
+            if r["art"] == "sted" and r.get("lat") is not None and r.get("type") not in OMRAADE:
+                # Omtrentlig placering: stedet beholder sin egen art ud fra navnet (som arkvejen, slutreview M1), ikke
+                # kandidatens (»by«). Et gods beholder gods/region.
+                r["type"] = match.raekketype(r["navn"])
     ved_nyt = {(r["art"], r["id"]): r for r in nye}
     arv = byg_ark.arvinger(rækker, {(n[1], n[2]): n[0] for n in givet})
     krav: dict[tuple, list[tuple]] = {}  # række uden eget kort → (valg, præcision, kandidat) fra parrets arkkort

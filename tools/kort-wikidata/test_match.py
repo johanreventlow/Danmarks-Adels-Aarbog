@@ -560,6 +560,28 @@ class FalskWikidata:
         raise AssertionError("ukendt forespørgsel: " + q[:200])
 
 
+def falsk_etiket_api(ids):
+    """wbgetentities-svaret for fiksturerne: første navn er labelen, resten aliaser; ukendte QID'er er `missing`."""
+    ud = {}
+    for q in ids:
+        e = E.get(q)
+        if e is None:
+            ud[q] = {"id": q, "missing": ""}
+            continue
+        ud[q] = {"id": q, "labels": {"en": {"language": "en", "value": e["names"][0]}},
+                 "aliases": {"en": [{"language": "en", "value": n} for n in e["names"][1:]]}}
+    return ud
+
+
+def _koer(mappe):
+    """match.koer som operatøren kører den: mangler etiketter, hentes de (falsk API), og match køres igen."""
+    ud = match.koer(mappe, BOKS, TRIN)
+    if ud.get("mangler_etiketter"):
+        wikidata.hent_etiketter(mappe, api=falsk_etiket_api, sov=lambda s: None)
+        ud = match.koer(mappe, BOKS, TRIN)
+    return ud
+
+
 def _skriv_udtraek(mappe, frisenvold=None, ekstra_steder=()):
     steder = [
         {"id": 1, "navn": "Paris", "type": None, "parent_id": None, "lat": None, "lon": None, "koord_kilde": None,
@@ -595,7 +617,7 @@ def _laes_jsonl(sti):
 def test_hele_kaeden(tmp_path):
     _skriv_udtraek(tmp_path)
     wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
-    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    _koer(tmp_path)
     linjer = _laes_jsonl(tmp_path / "match.jsonl")
     nøgler = {"art", "id", "navn", "niveau", "sikkerhed", "qid", "lat", "lon", "type", "godshandling", "foer",
               "kandidater"}
@@ -630,7 +652,7 @@ def test_fejlet_flise_i_kaeden_giver_fejl_og_genoptages(tmp_path):
                       trin=TRIN, sov=lambda s: None)
     data = wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)
     assert data["fejl"]["fliser"]
-    ud = match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    ud = _koer(tmp_path)
     linjer = _laes_jsonl(tmp_path / "match.jsonl")
     assert {l["niveau"] for l in linjer if l["navn"] != "smst."} == {"fejl"}
     assert 4 not in {l["niveau"] for l in linjer if l["navn"] != "smst."}
@@ -642,7 +664,7 @@ def test_fejlet_flise_i_kaeden_giver_fejl_og_genoptages(tmp_path):
     wikidata.hent_alt(tmp_path, run=falsk, boks=BOKS, trin=TRIN, sov=lambda s: None)
     assert sum("cornerSouthWest" in q for q in falsk.kald) == 1
     assert wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["fliser"] == []
-    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    _koer(tmp_path)
     assert "fejl" not in {l["niveau"] for l in _laes_jsonl(tmp_path / "match.jsonl")}
 
 
@@ -659,7 +681,7 @@ def test_genbrugsmaal_uden_for_d0_skal_overholde_gemte_punkter(tmp_path, frisenv
     # Fix-runde 2, Open 2: et sted fra alle_steder.json får krav fra forælderens og sit eget gemte punkt.
     _skriv_udtraek(tmp_path, frisenvold=frisenvold, ekstra_steder=ekstra)
     wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
-    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    _koer(tmp_path)
     r = {(l["art"], l["id"]): l for l in _laes_jsonl(tmp_path / "match.jsonl")}
     assert r[("gods", 10)]["godshandling"]["genbrug_place_id"] == genbrug
     assert ("sted", 9) not in r
@@ -670,7 +692,7 @@ def test_sha_udskrives_ikke_ved_fejl(tmp_path, capsys):
     wikidata.hent_alt(tmp_path, run=FalskWikidata(fejl_ved=r'cornerSouthWest "Point\(10\.5 55\.5\)'), boks=BOKS,
                       trin=TRIN, sov=lambda s: None)
     capsys.readouterr()
-    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    _koer(tmp_path)
     ud = capsys.readouterr().out
     assert re.search(r"sha256 [0-9a-f]{64}", ud) is None and "TILBAGEHOLDT" in ud
 
@@ -678,7 +700,7 @@ def test_sha_udskrives_ikke_ved_fejl(tmp_path, capsys):
 def test_gammel_sha_fjernes_og_main_giver_1_ved_fejl(tmp_path):
     _skriv_udtraek(tmp_path)
     wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
-    assert match.koer(tmp_path, boks=BOKS, trin=TRIN)["fejl"] == 0
+    assert _koer(tmp_path)["fejl"] == 0
     assert (tmp_path / "match.jsonl.sha256").exists()
     # main bruger det rigtige net (0,25°), som denne cache ikke dækker: alle rækker er 'fejl'.
     assert match.main([str(tmp_path)]) == 1
@@ -688,7 +710,7 @@ def test_gammel_sha_fjernes_og_main_giver_1_ved_fejl(tmp_path):
 def _koer_med(tmp_path, falsk):
     _skriv_udtraek(tmp_path)
     wikidata.hent_alt(tmp_path, run=falsk, boks=BOKS, trin=TRIN, sov=lambda s: None)
-    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    _koer(tmp_path)
     return (wikidata.indlaes(tmp_path, boks=BOKS, trin=TRIN)["fejl"]["lande"],
             {(l["art"], l["id"]): l for l in _laes_jsonl(tmp_path / "match.jsonl")})
 
@@ -766,7 +788,7 @@ def test_flise_forespoergslen_med_forkert_landeegenskab_afvises_af_den_falske_tj
 def test_fejlede_typenavne_i_kaeden_giver_fejl(tmp_path):
     _skriv_udtraek(tmp_path)
     wikidata.hent_alt(tmp_path, run=FalskWikidata(fejl_ved=r"VALUES \?t"), boks=BOKS, trin=TRIN, sov=lambda s: None)
-    match.koer(tmp_path, boks=BOKS, trin=TRIN)
+    _koer(tmp_path)
     r = {(l["art"], l["id"]): l for l in _laes_jsonl(tmp_path / "match.jsonl")}
     assert r[("sted", 5)]["niveau"] == "fejl"
     assert r[("sted", 2)]["niveau"] == 4
@@ -817,3 +839,228 @@ def test_cache_taaler_afkortet_sidste_linje(tmp_path):
     c = tmp_path / "x.jsonl"
     c.write_text('{"noegle": "a", "status": "ok", "data": []}\n{"noegle": "b", "sta', encoding="utf-8")
     assert set(wikidata.laes_cache(c)) == {"a"}
+
+
+# --- runde 2 ----------------------------------------------------------------------------------------------------------
+# Opdigtede emner (Q3000xx) og navne; typerne er fiksturens (Q9001 landsby, Q9003 by, Q9004 herregård, Q9005 hus, Q9006
+# kirke). Etiketter sættes direkte på konteksten.
+
+def ent(qid, navne, p31, lat, lon, **kw):
+    return {"qid": qid, "names": navne, "p31": [p31], "lat": lat, "lon": lon, **kw}
+
+
+def ctx(ents, etiketter=None):
+    k = kontekst(ents)
+    k["etiketter"] = etiketter
+    return k
+
+
+def et(labels, aliases):
+    return {"labels": labels, "aliases": aliases}
+
+
+# R1a: godser grupperes kun på fælles QID ved niveau 1.
+
+def test_r1a_to_godser_paa_niveau_2_med_samme_qid_faar_hver_sit_godssted():
+    m = res("Q300001", niveau=2, type_="gods", lat=55.5, lon=10.0, sikkerhed="omtrentlig")
+    h = match.godshandlinger([est(1, "Nordhof"), est(2, "Sydhof")], [], {1: m, 2: m})
+    assert [x["estate_ids"] for x in h] == [[1], [2]]
+    # begge bærer stadig det lånte punkt og QID'en
+    assert all((x["niveau"], x["qid"], x["lat"], x["lon"], x["type"]) == (2, "Q300001", 55.5, 10.0, "gods") for x in h)
+
+
+def test_r1a_to_godser_paa_niveau_1_med_samme_qid_deler_stadig_godssted():
+    m = res("Q300001", niveau=1)
+    h = match.godshandlinger([est(1, "Nordhof"), est(2, "Nordhof")], [], {1: m, 2: m})
+    assert [x["estate_ids"] for x in h] == [[1, 2]]
+
+
+# R2: alias uden slægtskab med label → niveau 2.
+
+NORDHOF_KOMMUNE = [ent("Q300001", ["Kommune Vesterby", "Nordhof"], "Q9003", 55.5, 10.0)]
+ET_KOMMUNE = {"Q300001": et(["Kommune Vesterby"], ["Nordhof"])}
+
+
+def test_r2_alias_uden_slaegtskab_med_label_giver_niveau_2_for_sted_og_gods():
+    r = klassificer(sted("Nordhof"), ctx(NORDHOF_KOMMUNE, ET_KOMMUNE))
+    assert (r["niveau"], r["sikkerhed"], r["qid"], r["type"]) == (2, "omtrentlig", "Q300001", None)
+    assert (r["lat"], r["lon"]) == (55.5, 10.0) and "alias på større sted" in r["grund"]
+    assert klassificer(sted("Nordhof Kirke"), ctx(NORDHOF_KOMMUNE, ET_KOMMUNE))["type"] == "kirke"
+    # et gods på en herregård med samme alias-forhold: type gods
+    herregaard = [ent("Q300002", ["Vesterby Slot", "Nordhof"], "Q9004", 55.6, 10.1)]
+    r = klassificer(gods("Nordhof"), ctx(herregaard, {"Q300002": et(["Vesterby Slot"], ["Nordhof"])}))
+    assert (r["niveau"], r["qid"], r["type"], r["sikkerhed"]) == (2, "Q300002", "gods", "omtrentlig")
+
+
+def test_r2_uden_etiketter_er_reglen_inaktiv():
+    assert klassificer(sted("Nordhof"), ctx(NORDHOF_KOMMUNE, None))["niveau"] == 1
+    assert klassificer(sted("Nordhof"), ctx(NORDHOF_KOMMUNE, {}))["niveau"] == 1  # QID'en kendes ikke: forbliver
+
+
+@pytest.mark.parametrize("labels,aliaser,navn", [
+    (["Nordhoff"], ["Nordhof"], "Nordhof"),                      # historisk stavevariant: Levenshtein 1
+    (["Vesterby Kommune"], ["Vesterby"], "Vesterby"),            # aliasset er indeholdt i labelen
+    (["Nordhof"], ["Sydby"], "Nordhof"),                         # navnet rammer labelen: ikke kun alias
+    (["Nordhof"], ["Nordhof"], "Nordhof"),                       # både label og alias
+    ([], ["Nordhof"], "Nordhof"),                                # ingen labels at sammenligne med: forbliver
+])
+def test_r2_stavevarianter_og_labelramte_forbliver_niveau_1(labels, aliaser, navn):
+    e = [ent("Q300003", [*(labels or ["x"]), *aliaser], "Q9003", 55.5, 10.0)]
+    r = klassificer(sted(navn), ctx(e, {"Q300003": et(labels, aliaser)}))
+    assert (r["niveau"], r["sikkerhed"]) == (1, "sikker")
+
+
+# R3: koordinat delt med en landsby.
+
+def test_r3_gods_med_landsby_inden_for_50_m_er_niveau_2():
+    e = [ent("Q300010", ["Nordhof"], "Q9004", 55.5, 10.0), ent("Q300011", ["Nordhof"], "Q9001", 55.5001, 10.0001)]
+    r = klassificer(gods("Nordhof"), ctx(e))
+    assert (r["niveau"], r["sikkerhed"], r["qid"], r["type"]) == (2, "omtrentlig", "Q300010", "gods")
+    assert "koordinat delt med landsby" in r["grund"] and "Q300011" in r["grund"]
+    # et slot (bygning af herregårdsart) rammes også; et sted får navnets type (her ingen)
+    slot = [ent("Q300012", ["Schloss Nordhof"], "Q9018", 55.5, 10.0), ent("Q300011", ["Schloss Nordhof"], "Q9001",
+                                                                              55.5, 10.0003)]
+    r = klassificer(sted("Schloss Nordhof"), ctx(slot))
+    assert (r["niveau"], r["qid"], r["type"]) == (2, "Q300012", None)
+
+
+def test_r3_negative_tilfaelde_forbliver_niveau_1():
+    # landsbyen ligger 220 m væk
+    e = [ent("Q300010", ["Nordhof"], "Q9004", 55.5, 10.0), ent("Q300011", ["Nordhof"], "Q9001", 55.502, 10.0)]
+    assert klassificer(gods("Nordhof"), ctx(e))["niveau"] == 1
+    # det andet emne er ikke en landsby
+    e = [ent("Q300010", ["Nordhof"], "Q9004", 55.5, 10.0), ent("Q300011", ["Nordhof"], "Q9005", 55.5, 10.0)]
+    assert klassificer(gods("Nordhof"), ctx(e))["niveau"] == 1
+    # en kirke bærer sognets punkt, og landsbyen med samme punkt er korrekt (danske sogne)
+    e = [ent("Q300013", ["Nordhof Kirke"], "Q9006", 55.5, 10.0), ent("Q300011", ["Nordhof"], "Q9001", 55.5, 10.0)]
+    r = klassificer(sted("Nordhof Kirke"), ctx(e))
+    assert (r["niveau"], r["type"]) == (1, "kirke")
+    # et almindeligt stednavn (landsbyen selv) er upåvirket
+    e = [ent("Q300011", ["Nordhof"], "Q9001", 55.5, 10.0)]
+    assert klassificer(sted("Nordhof"), ctx(e))["niveau"] == 1
+
+
+# R4: nærnavn-gods.
+
+PAR = [ent("Q300020", ["Pontenhagen"], "Q9001", 56.0, 13.0), ent("Q300021", ["Gut Fontenhagen"], "Q9004", 54.2, 10.5)]
+
+
+def test_r4_nearnavn_gods_med_levenshtein_1_giver_niveau_3_med_begge_kandidater():
+    k = ctx(PAR)
+    r = klassificer(sted("Pontenhagen"), k)
+    assert r["niveau"] == 3 and r["qid"] is None and "nærnavn-gods" in r["grund"]
+    vist = match.vis_kandidater(sted("Pontenhagen"), match.slaa_op("Pontenhagen", k), k, r)
+    assert {"Q300020", "Q300021"} <= {x["qid"] for x in vist}
+
+
+def test_r4_gut_praefiks_uden_godstype_taeller_ogsaa():
+    e = [PAR[0], ent("Q300022", ["Gut Fontenhagen"], "Q9005", 54.2, 10.5)]   # kun navnet siger gods
+    assert klassificer(sted("Pontenhagen"), ctx(e))["niveau"] == 3
+
+
+def test_r4_negative_tilfaelde_forbliver_niveau_1():
+    # samme navn (Levenshtein 0) er ikke et nærnavn
+    e = [PAR[0], ent("Q300021", ["Gut Pontenhagen"], "Q9004", 56.001, 13.001)]
+    assert klassificer(sted("Pontenhagen"), ctx(e))["niveau"] == 1
+    # Levenshtein 2
+    e = [PAR[0], ent("Q300021", ["Gut Fontenhagan"], "Q9004", 54.2, 10.5)]
+    assert klassificer(sted("Pontenhagen"), ctx(e))["niveau"] == 1
+    # under 5 tegn
+    e = [ent("Q300023", ["Wiek"], "Q9001", 56.0, 13.0), ent("Q300024", ["Gut Wick"], "Q9004", 54.2, 10.5)]
+    assert klassificer(sted("Wiek"), ctx(e))["niveau"] == 1
+    # det andet emne er hverken et gods eller »Gut …«
+    e = [PAR[0], ent("Q300025", ["Fontenhagen"], "Q9001", 54.2, 10.5)]
+    assert klassificer(sted("Pontenhagen"), ctx(e))["niveau"] == 1
+    # rækkens egen type er gods (herregård) eller kirke: specifik nok
+    e = [ent("Q300026", ["Pontenhagen"], "Q9004", 56.0, 13.0), PAR[1]]
+    assert klassificer(sted("Pontenhagen"), ctx(e))["type"] == "gods"
+    e = [ent("Q300027", ["Pontenhagen Kirke"], "Q9006", 56.0, 13.0), PAR[1]]
+    assert klassificer(sted("Pontenhagen Kirke"), ctx(e))["type"] == "kirke"
+
+
+# etiketter i kæden: match.py kræver dem, wikidata.py henter dem.
+
+def test_match_afbryder_uden_etiketter_skriver_mangler_og_ingen_output(tmp_path, capsys):
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    ud = match.koer(tmp_path, BOKS, TRIN)
+    assert ud["mangler_etiketter"] > 0 and ud["linjer"] == 0
+    assert not (tmp_path / "match.jsonl").exists() and not (tmp_path / "match.jsonl.sha256").exists()
+    mangler = json.loads((tmp_path / "mangler-etiketter.json").read_text(encoding="utf-8"))
+    assert "Q100010" in mangler and mangler == sorted(mangler)       # København (Kbhvn.)
+    assert "wikidata.py --etiketter" in capsys.readouterr().out
+    # hentes de, kan match køre
+    wikidata.hent_etiketter(tmp_path, api=falsk_etiket_api, sov=lambda s: None)
+    assert match.koer(tmp_path, BOKS, TRIN)["linjer"] > 0 and (tmp_path / "match.jsonl").exists()
+
+
+def test_main_giver_exit_1_naar_etiketter_mangler(tmp_path, monkeypatch):
+    monkeypatch.setattr(match, "koer", lambda mappe: {"fejl": 0, "mangler_etiketter": 3})
+    assert match.main([str(tmp_path)]) == 1
+    monkeypatch.setattr(match, "koer", lambda mappe: {"fejl": 0})
+    assert match.main([str(tmp_path)]) == 0
+
+
+def test_hent_etiketter_skriver_atomisk_markerer_fejlede_blokke_og_genoptages(tmp_path):
+    ids = [f"Q{n}" for n in range(1, 121)]   # 3 blokke à 50/50/20 (sorteret som tekst: bloktilhørsforhold er ligegyldigt)
+    (tmp_path / "mangler-etiketter.json").write_text(json.dumps(ids), encoding="utf-8")
+    kald = []
+
+    def api(blok):
+        kald.append(list(blok))
+        assert len(blok) <= 50
+        if len(kald) == 2:
+            raise wikidata.HentFejl("falsk fejl")
+        return {q: {"id": q, "labels": {"da": {"language": "da", "value": f"L{q}"}},
+                    "aliases": {"en": [{"language": "en", "value": f"A{q}"}]}} if q != "Q1" else
+                {"id": q, "missing": ""} for q in blok}
+
+    r = wikidata.hent_etiketter(tmp_path, api=api, sov=lambda s: None)
+    assert (r["hentet"], r["fejlet"]) == (70, 50) and len(kald) == 3
+    cache = json.loads((tmp_path / "cache" / "etiketter.json").read_text(encoding="utf-8"))
+    assert len(cache) == 70 and not any(q for b in kald[1:2] for q in b if q in cache)   # den fejlede blok er ikke tom
+    assert cache["Q10"] == {"labels": ["LQ10"], "aliases": ["AQ10"]}
+    assert cache["Q1"] == {"labels": [], "aliases": [], "findes_ikke": True}
+    fejl = json.loads((tmp_path / "etiketter-fejl.json").read_text(encoding="utf-8"))
+    assert sum(len(f["qids"]) for f in fejl) == 50
+    # genkørsel henter kun de manglende og fjerner fejlfilen
+    kald.clear()
+    r = wikidata.hent_etiketter(tmp_path, api=lambda b: api(b), sov=lambda s: None)
+    assert r["fejlet"] == 0 and sum(len(b) for b in kald) == 50 and not (tmp_path / "etiketter-fejl.json").exists()
+    assert len(json.loads((tmp_path / "cache" / "etiketter.json").read_text(encoding="utf-8"))) == 120
+
+
+def test_hent_etiketter_uden_liste_afviser(tmp_path):
+    with pytest.raises(SystemExit, match="mangler-etiketter.json"):
+        wikidata.hent_etiketter(tmp_path, api=falsk_etiket_api, sov=lambda s: None)
+
+
+def test_hent_api_sender_wbgetentities_med_ua_og_afviser_fejlsvar():
+    set_ = {}
+
+    class Svar:
+        def __init__(self, tekst):
+            self.tekst = tekst
+
+        def read(self):
+            return self.tekst
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout=None):
+        set_["url"], set_["ua"] = req.full_url, req.get_header("User-agent")
+        return Svar(b'{"entities": {"Q1": {"id": "Q1", "labels": {}}}}')
+
+    assert wikidata.hent_api(["Q1", "Q2"], opener=opener, sov=lambda s: None) == {"Q1": {"id": "Q1", "labels": {}}}
+    assert "action=wbgetentities" in set_["url"] and "ids=Q1%7CQ2" in set_["url"] and "props=labels%7Caliases" in set_["url"]
+    assert set_["ua"] == wikidata.UA
+
+    def opener_fejl(req, timeout=None):
+        return Svar(b'{"error": {"code": "no-such-entity"}}')
+
+    with pytest.raises(wikidata.HentFejl):
+        wikidata.hent_api(["Q1"], opener=opener_fejl, sov=lambda s: None)

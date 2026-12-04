@@ -269,7 +269,7 @@ def planlaeg(rækker: list[dict], alle_steder: list[dict]) -> list[dict]:
     genbrug_hos: dict[int, tuple] = {}
     for noegle, medl in grupper.items():
         rep = medl[0]
-        if rep["niveau"] in (1, 2):
+        if rep["niveau"] == 1:  # kun en identitet; på niveau 2 er QID'en et lånt punkt og kan deles (runde 2, R1)
             if rep["qid"] in qid_hos:
                 _fejl(f"QID {rep['qid']} står på to godshandlinger ({list(qid_hos[rep['qid']])} og {list(noegle)})")
             qid_hos[rep["qid"]] = noegle
