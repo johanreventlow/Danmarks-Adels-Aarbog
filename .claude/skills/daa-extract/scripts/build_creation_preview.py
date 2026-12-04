@@ -67,7 +67,7 @@ def _line_to_slug(structure_profiles: Any, source_id: int) -> dict[str, str]:
     return result
 
 
-def _source_keys(source_manifest: Any, *, source_id: int, rendition_sha: str) -> list[str]:
+def _source_operations(source_manifest: Any, *, source_id: int, rendition_sha: str) -> list[dict]:
     if not isinstance(source_manifest, dict) or not isinstance(source_manifest.get("operations"), list):
         _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_INVALID")
     source = source_manifest.get("source")
@@ -81,37 +81,81 @@ def _source_keys(source_manifest: Any, *, source_id: int, rendition_sha: str) ->
         if operation.get("rendition_content_sha256") != rendition_sha:
             _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", f"operations[{index}].rendition")
         span = operation.get("source_span")
-        if not isinstance(span, dict) or isinstance(span.get("char_from"), bool) \
-                or not isinstance(span.get("char_from"), int):
-            _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_INVALID", f"operations[{index}].source_span")
+        if not isinstance(span, dict) or type(span.get("char_from")) is not int \
+                or type(span.get("char_to")) is not int or not 0 <= span["char_from"] < span["char_to"]:
+            _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", f"operations[{index}].source_span")
         operations.append(operation)
     operations.sort(key=lambda operation: (operation["source_span"]["char_from"],
                                             operation["source_record_key"]))
     keys = [operation["source_record_key"] for operation in operations]
     if len(keys) != len(set(keys)):
         _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_INVALID", "record-nøglen står to gange")
-    return keys
+    return operations
 
 
-def _post_keys(posts: Any, evidence_keys: list[str]) -> list[tuple[dict, str]]:
-    if not isinstance(posts, list) or len(posts) != len(evidence_keys):
+def _numbered_posts(posts: Any, operations: list[dict]) -> list[tuple[dict, dict]]:
+    if not isinstance(posts, list) or len(posts) != len(operations):
         _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH")
     result = []
-    for index, (post, key) in enumerate(zip(posts, evidence_keys)):
+    for index, (post, operation) in enumerate(zip(posts, operations)):
+        key = operation["source_record_key"]
         if not isinstance(post, dict):
             _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", f"posts[{index}]")
         if post.get("postklasse") == source_evidence.UNUMMERERET_ART:
             if not source_evidence.er_unummereret_record_key(key):
                 _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", f"posts[{index}]")
         else:
+            if not _text(post.get("linje")) or not _text(post.get("slaegtled")) \
+                    or type(post.get("slaegtled_lokal")) is not int:
+                _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", f"posts[{index}]")
             try:
                 expected = source_evidence.record_key_of(post)
             except source_evidence.ManifestError:
                 _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", f"posts[{index}]")
             if key != expected:
                 _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", f"posts[{index}]")
-        result.append((post, key))
+            result.append((post, operation))
     return result
+
+
+def _segmented_post_bounds(text: str, profile: dict[str, Any]) -> list[tuple[dict, int]]:
+    lines = text.split("\n")
+    posts, _ = segment.segmenter_stamtavle_generel(lines, profile)
+    bases = []
+    cursor = 0
+    for line in lines:
+        bases.append(cursor)
+        cursor += len(line) + 1
+
+    result = []
+    for post in posts:
+        if post["postklasse"] != "nummereret":
+            continue
+        last = post["linjer"]["til"] - 1
+        # Segmenterens eksklusive linjeslut går til sidste tekstlinje + 1.
+        # S1's eksklusive tegnslut ligger lige efter sidste ikke-blanktegn på den linje.
+        char_to = bases[last] + len(lines[last].rstrip())
+        result.append((post, char_to))
+    return result
+
+
+def _check_post_anchor(post: dict, operation: dict, scanned: dict,
+                       bounds: tuple[dict, int], text: str,
+                       projection_args: tuple[str, Any, Any]) -> None:
+    segmented, expected_end = bounds
+    span = operation["source_span"]
+    start, end = span["char_from"], span["char_to"]
+    key = operation["source_record_key"]
+    if start != scanned["char_from"] or end != expected_end or scanned["linje_fra"] != segmented["linjer"]["fra"]:
+        _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", key)
+    # Postfilen kan bruge en anden linjetælling end renditionen.
+    post_fields = {field: value for field, value in post.items() if field != "linjer"}
+    segmented_fields = {field: value for field, value in segmented.items() if field != "linjer"}
+    if post_fields != segmented_fields:
+        _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", key)
+    verbatim, _ = source_evidence.project_rendition(text[start:end], *projection_args)
+    if post["raw_text"] != verbatim or operation.get("verbatim_text") != verbatim:
+        _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", key)
 
 
 def _header_element(header: dict, *, run_key: str, rendition_sha: str) -> dict:
@@ -136,9 +180,7 @@ def _placement_element(post: dict, key: str, scanned: dict, *, slug: str, run_ke
     line = line_header.get("parsed", {}).get("roman")
     generation_local = generation_header.get("parsed", {}).get("ordinal")
     generation_global = generation_header.get("parsed", {}).get("gennem")
-    if not _text(line) or isinstance(generation_local, bool) or not isinstance(generation_local, int) \
-            or not _text(post.get("linje")) or not _text(post.get("slaegtled")) \
-            or isinstance(post.get("slaegtled_lokal"), bool) or not isinstance(post.get("slaegtled_lokal"), int):
+    if not _text(line) or type(generation_local) is not int:
         _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", key)
     if (post["linje"], post["slaegtled_lokal"], post.get("slaegtled_gennem")) \
             != (line, generation_local, generation_global):
@@ -200,26 +242,29 @@ def build_preview(*, rendition_bytes: bytes, segment_profile: dict[str, Any], po
     line_to_slug = _line_to_slug(structure_profiles, source_id)
     if set(entry_codes) != set(line_to_slug):
         _fail("CREATION_PREVIEW_STRUCTURE_AMBIGUOUS", "entry_codes")
-    evidence_keys = _source_keys(source_evidence_manifest, source_id=source_id, rendition_sha=rendition_sha)
-    keyed_posts = _post_keys(posts, evidence_keys)
+    operations = _source_operations(source_evidence_manifest, source_id=source_id, rendition_sha=rendition_sha)
+    numbered = _numbered_posts(posts, operations)
 
     try:
         text = rendition_bytes.decode("utf-8")
     except UnicodeDecodeError:
         _fail("CREATION_PREVIEW_INPUT_INVALID", "renditionen er ikke UTF-8")
-    headers, scanned_posts, _ranges = header_manifest.scan_generel(text, segment_profile)
-    numbered = [(post, key) for post, key in keyed_posts
-                if post.get("postklasse") != source_evidence.UNUMMERERET_ART]
-    if len(numbered) != len(scanned_posts):
-        _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", "posttællingen afviger")
+    headers, scanned_posts, _ = header_manifest.scan_generel(text, segment_profile)
+    bounds = _segmented_post_bounds(text, segment_profile)
+    if not len(numbered) == len(scanned_posts) == len(bounds):
+        _fail("CREATION_PREVIEW_SOURCE_EVIDENCE_MISMATCH", "posttællingen afviger")
 
     header_elements = [_header_element(header, run_key=run_key, rendition_sha=rendition_sha)
                        for header in sorted(headers, key=lambda item: (item["char_from"], item["kind"]))]
     placement_elements = []
-    for (post, key), scanned in zip(numbered, scanned_posts):
-        line = post.get("linje")
-        if line not in line_to_slug or line not in entry_codes:
+    projection_args = (segment_profile["noise_rule"], segment_profile.get("noise_re"),
+                       segment_profile.get("page_header_re"))
+    for (post, operation), scanned, post_bounds in zip(numbered, scanned_posts, bounds):
+        key = operation["source_record_key"]
+        line = post["linje"]
+        if scanned["ulaest"] or scanned["linje_ulaest"] or scanned["slaegtled_ulaest"] or line not in line_to_slug:
             _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", key)
+        _check_post_anchor(post, operation, scanned, post_bounds, text, projection_args)
         placement_elements.append(_placement_element(
             post, key, scanned, slug=line_to_slug[line], run_key=run_key))
     placement_elements.sort(key=lambda item: item["grundlag"]["source_record_key"])
@@ -252,11 +297,15 @@ def main() -> None:
     if output.exists():
         _fail("CREATION_PREVIEW_OUTPUT_EXISTS")
     header_profile = reimport_profile.load_profile(Path(args.header_profile))
+    if header_profile["profile_schema_version"] != reimport_profile.HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION:
+        _fail("CREATION_PREVIEW_HEADER_PROFILE_INVALID")
     header_spec = header_profile["header_profile"]
     grammar = header_spec["grammar"]
     segment_profile = segment.UDGAVE_PROFILER.get(grammar)
     if segment_profile is None:
         _fail("CREATION_PREVIEW_SEGMENT_PROFILE_UNKNOWN")
+    if segment_profile.get("segmenter") is not segment._segment_stamtavle_generel:
+        _fail("CREATION_PREVIEW_SEGMENT_PROFILE_INCOMPATIBLE")
     structure_profiles = [reimport_profile.load_profile(Path(path)) for path in args.structure_profile]
     preview = build_preview(
         rendition_bytes=Path(args.rendition_text).read_bytes(),

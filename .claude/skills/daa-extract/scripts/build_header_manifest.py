@@ -167,7 +167,9 @@ def scan_generel(text: str, gp: dict[str, Any]
     romertal er kuld, også i én-linjes-formen »<ordinal> slægtled, <romertal>, nr. a-b«, som giver
     en slægtleds- og en kuldoverskrift med hvert sit spænd. En ulæst overskrift annullerer kuld og
     ægteskab, og posterne efter den (til næste linje, slægtled eller kuld) får årsagen
-    ulaest_overskrift."""
+    ulaest_overskrift. Til oprettelsespreviewet bevares linje- og slægtledstvivl særskilt.
+    Postens char_from peger på teksten efter det trykte nummer. Tredje returværdi er
+    trykte nummerintervaller, fx »95.-97.«, til manifestets hulkontrol."""
     lines = text.split('\n')
     bases, pages, cursor, page = [], [], 0, None
     for line in lines:
@@ -183,6 +185,7 @@ def scan_generel(text: str, gp: dict[str, Any]
     ranges: list[dict[str, Any]] = []
     active: dict[str, dict[str, Any]] = {}
     ulaest = False
+    linje_ulaest = slaegtled_ulaest = False
 
     def activate(level: str, header: dict[str, Any]) -> None:
         nonlocal ulaest
@@ -202,20 +205,25 @@ def scan_generel(text: str, gp: dict[str, Any]
                 char_to = _span(lines[last], bases[last])[1]
             activate('linje', _header('header_linje', text, char_from, char_to, pages[i], pages[last],
                                       {'roman': data['roman'], 'found_via': data['via']}))
+            linje_ulaest = slaegtled_ulaest = False
         elif art == 'kuld':
             char_from, char_to = _span(line, bases[i])
             activate('kuld', _header('header_kuld', text, char_from, char_to, pages[i], pages[i],
                                      {'kuld': data['roman']}))
         elif art == 'slaegtled':
             char_from, char_to = _span(line, bases[i])
+            ordinal = ordinal_to_int(data.group(1))
+            gennem = ordinal_to_int(data.group(2)) if data.group(2) else None
             activate('slaegtled', _header('header_slaegtled', text, char_from, char_to, pages[i], pages[i], {
-                'ordinal': ordinal_to_int(data.group(1)), 'label_raw': data.group(1),
-                'gennem': ordinal_to_int(data.group(2)) if data.group(2) else None}))
+                'ordinal': ordinal, 'label_raw': data.group(1), 'gennem': gennem}))
+            slaegtled_ulaest = ordinal is None or (data.group(2) is not None and gennem is None)
         elif art == 'slaegtled_kuld':
             slg_to = line.index('slægtled', data.end(1)) + len('slægtled')
+            ordinal = ordinal_to_int(data.group(1))
             activate('slaegtled', _header('header_slaegtled', text, bases[i] + data.start(1), bases[i] + slg_to,
-                                          pages[i], pages[i], {'ordinal': ordinal_to_int(data.group(1)),
+                                          pages[i], pages[i], {'ordinal': ordinal,
                                                                'label_raw': data.group(1), 'gennem': None}))
+            slaegtled_ulaest = ordinal is None
             activate('kuld', _header('header_kuld', text, bases[i] + data.start(2), bases[i] + data.end(2),
                                      pages[i], pages[i], {'kuld': data.group(2), 'nr_fra': int(data.group(3)),
                                                           'nr_til': int(data.group(4))}))
@@ -229,9 +237,18 @@ def scan_generel(text: str, gp: dict[str, Any]
             active.pop('kuld', None)
             active.pop('aegteskab', None)
             ulaest = True
+            if gp['linje_overskrift_re'].match(line):
+                linje_ulaest = True
+            else:
+                kandidat_sha = hashlib.sha256(segment.norm(line).encode('utf-8')).hexdigest()
+                if gp['slaegtled_re'].match(line) or gp['slaegtled_kuld_re'].match(line) \
+                        or gp['strukturklassifikationer'].get(kandidat_sha) in ('slaegtled', 'slaegtled_kuld'):
+                    slaegtled_ulaest = True
         elif art == 'post':
             posts.append({'nr': int(data.group(2)), 'nr_label': data.group(2) + data.group(3),
-                          'page': pages[i], 'active': dict(active), 'ulaest': ulaest})
+                          'page': pages[i], 'active': dict(active), 'ulaest': ulaest,
+                          'linje_ulaest': linje_ulaest, 'slaegtled_ulaest': slaegtled_ulaest, 'linje_fra': i,
+                          'char_from': bases[i] + data.start(4)})
         elif art in ('tekst', 'kontekst'):
             m = RANGE_RE.match(line)
             if m and 'linje' in active:
