@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Kort spor 2: usikre punkter tegnes hule, kildelinjen nævner Wikidata, og hover viser stedets tekst.
+// Kort spor 2: usikre punkter tegnes hule, punkterne har ingen kildelinje, og hover viser stedets tekst.
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
 import { cleanup, render, screen } from '@testing-library/react';
 import maplibregl from 'maplibre-gl';
@@ -61,9 +61,9 @@ describe('GeoMap (kort spor 2)', () => {
     expect(data.features.map((f) => f.properties.omtrentlig)).toEqual([true, false]);
   });
 
-  it('kildelinjen nævner Wikidata', () => {
+  it('punkterne har ingen kildelinje (Wikidata nævnes ikke, PE 4/12)', () => {
     const { kilder } = monter([LAANT]);
-    expect(kilder.find((k) => k.id === 'geo-points')?.spec.attribution).toBe('Koordinater: Wikidata');
+    expect(kilder.find((k) => k.id === 'geo-points')?.spec.attribution).toBeUndefined();
   });
 
   it('en fast forklaring af hule punkter vises kun med mindst ét omtrentligt punkt (ikke i minikortet)', () => {
