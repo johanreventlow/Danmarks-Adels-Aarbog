@@ -790,6 +790,11 @@ jobs:
         # 0b937376 = sidste DB-commit i main efter kort spor 3 (i prod 2/12 §78) — prods SQL før oversigt-sti-422.
         # Kort spor 3's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
         run: bash tests/sql/test-oversigt-sti-422-upgrade.sh ci_ov422_upgrade 0b937376
+      - name: Opgradering fra prods skema (7b L1a · import-evidenswritere)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Kan først blive grøn, når kort spor 2 er tilbage i main og flettet ind på denne gren.
+        # 7ab5f377 = kort-spor2-koordinater, prods SQL fra 4/12 §87.
+        run: bash tests/sql/test-import-evidens-upgrade.sh ci_import_evidens_upgrade 7ab5f377
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.

@@ -55876,7 +55876,7 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- import. Blokken spejler sektionen »7B L1A: EVIDENS FOR EN NY SLÆGT« sidst i schema.sql og de eksisterende funktioner,
 -- sektionens operationer har udvidet (kopieret ordret fra schema.sql, hvor de står). Skal stå sidst i filen. Idempotent
 -- (ensure_reimport_operations / CREATE OR REPLACE / ON CONFLICT DO NOTHING med lighedskontrol). Ingen signatur ændres.
--- Data: Task 6 lægger én private.vocab-række (observation_kind slaegt_tekst) og seks private.interpretation_predicate-
+-- Data: Task 6 lægger én private.vocab-række (observation_kind slaegt_tekst) og syv private.interpretation_predicate-
 -- rækker (introduced_in trin7b-l1a); findes de allerede med andet indhold, fejler blokken (IMPORT_EVIDENS_VOCAB_DRIFT /
 -- IMPORT_EVIDENS_PRAEDIKAT_DRIFT). Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser
 -- ventetiden på låsene og nulstilles sidst i blokken. Task 5-7 lægger stykkerne her, fordi katalogpariteten og
@@ -55884,6 +55884,51 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- funktioners krop, upgrade-test fra prods SQL, verify og runbook).
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
+
+-- Forudsætnings- og driftvagt: 7ab5f377 er prods SQL med kort-spor2-koordinater (§87). Blokken må
+-- kun køre oven på L0 og de fire eksisterende writerfunktioners kroppe fra den base eller blokkens egne endelige
+-- kroppe (genkørsel). Dermed overskriver CREATE OR REPLACE ikke en parallel ændring stiltiende.
+DO $import_evidens_drift$
+DECLARE r record; v_mangler text;
+BEGIN
+  SELECT string_agg(x.objekt, ', ' ORDER BY x.objekt COLLATE "C") INTO v_mangler
+    FROM (VALUES
+      ('private.creation_import', to_regclass('private.creation_import') IS NOT NULL),
+      ('private.creation_import_batch', to_regclass('private.creation_import_batch') IS NOT NULL),
+      ('private.creation_import_write', to_regclass('private.creation_import_write') IS NOT NULL),
+      ('private.creation_import_tabelklasse()', to_regprocedure('private.creation_import_tabelklasse()') IS NOT NULL),
+      ('private.creation_import_katalog_vagt()', to_regprocedure('private.creation_import_katalog_vagt()') IS NOT NULL),
+      ('private.ensure_reimport_operations(text[])', to_regprocedure('private.ensure_reimport_operations(text[])') IS NOT NULL),
+      ('private.validate_reimport_writer_config(jsonb)', to_regprocedure('private.validate_reimport_writer_config(jsonb)') IS NOT NULL),
+      ('private.validate_reimport_authorization_payload(jsonb,jsonb)', to_regprocedure('private.validate_reimport_authorization_payload(jsonb,jsonb)') IS NOT NULL),
+      ('public.red_finalize_reimport(uuid)', to_regprocedure('public.red_finalize_reimport(uuid)') IS NOT NULL),
+      ('public.red_reimport_batch_result(uuid,uuid)', to_regprocedure('public.red_reimport_batch_result(uuid,uuid)') IS NOT NULL)
+    ) x(objekt, findes)
+   WHERE NOT x.findes;
+  IF v_mangler IS NOT NULL THEN
+    RAISE EXCEPTION 'IMPORT_EVIDENS_FORUDSAETNING_MANGLER: % — intet ændret', v_mangler USING ERRCODE='55000';
+  END IF;
+  FOR r IN
+    SELECT v.sig,v.base,v.vores,
+           (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid=pg_catalog.to_regprocedure(v.sig)) AS nu
+      FROM (VALUES
+        ('private.validate_reimport_writer_config(jsonb)',
+         '13e07baa9ebcde61c8f606a5dbdf453f','6932b297f0e0113be5047b75be254c67'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+         'c53b98ac7e8d35accfe6334655f12301','e44d78414f39ecf4db00557a8a5bde03'),
+        ('public.red_finalize_reimport(uuid)',
+         'b5fc1d45776cd1104bcf8ab526ad433e','1d73bc72dd370aa7305e03d469e78aad'),
+        ('public.red_reimport_batch_result(uuid,uuid)',
+         'fa087d81a0caf9cfcffbb27950f3f791','478305e4a7244fad6b9bc801c8974e2c')
+      ) v(sig,base,vores)
+  LOOP
+    IF r.nu NOT IN (r.base,r.vores) THEN
+      RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: % har md5 %, forventet 7ab5f377 % eller blokkens % — intet ændret',
+        r.sig,r.nu,r.base,r.vores USING ERRCODE='55000';
+    END IF;
+  END LOOP;
+END
+$import_evidens_drift$;
 
 -- ---------- L1a Task 5-7: operationerne structure_create, record_persona_create, header_evidence og record_placement i
 -- hændelsesloggen, autorisationen, finalize og replay ----------
@@ -56176,6 +56221,12 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('batch_id',v_batch.id,'status','finalized','replayed',true,'person_id_map',v_person_id_map) || private.relation_batch_results(v_batch.id);
 END $$;
+
+REVOKE ALL ON FUNCTION private.validate_reimport_writer_config(jsonb),
+  private.validate_reimport_authorization_payload(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.red_finalize_reimport(uuid),public.red_reimport_batch_result(uuid,uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_finalize_reimport(uuid),public.red_reimport_batch_result(uuid,uuid) TO authenticated;
 
 -- ---------- L1a Task 5: structure_create (S0) ----------
 -- Skriver under en import en ny slægt (status inactive), dens rodlinje, kildens linjer under roden og stamtavleskemaet
