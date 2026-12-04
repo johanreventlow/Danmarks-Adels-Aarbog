@@ -19,11 +19,11 @@ TABEL: dict[str, tuple[str, ...]] = {
         "church", "church building", "cathedral", "chapel", "cemetery", "parish church", "lutheran church",
         "church ruin", "graveyard", "churchyard", "basilica", "collegiate church", "abbey church",
         "monastery church", "village church", "castle chapel", "burial chapel", "palace chapel",
-        "lutheran church building", "evangelical church building", "hospital church",
+        "lutheran church building", "evangelical church building", "hospital church", "lutheran cathedral",
     ),
     "gods": (
         "manor house", "manor", "estate", "landed estate", "château", "chateau", "country house",
-        "stately home", "manor estate", "rittergut", "herregård", "gutshaus", "manor farm",
+        "stately home", "manor estate", "rittergut", "herregård", "gutshaus", "manor farm", "hovedgård",
     ),
     "bygning": (
         "palace", "castle", "building", "house", "mansion", "villa", "fortress", "fort", "royal residence",
@@ -41,21 +41,29 @@ TABEL: dict[str, tuple[str, ...]] = {
         "urban district of germany", "city of germany", "town in germany", "town in denmark",
         "village in denmark", "village in germany", "rural settlement", "former municipality",
         "former municipality of germany", "university town", "garrison town", "hanseatic city",
+        # Efter første rigtige kørsel 4/12 (ukendte-typer.json):
+        "municipality without town privileges in germany", "urban municipality in germany", "municipality seat",
+        "district capital", "largest city", "major regional center", "medium regional center", "national capital",
+        "state capital in germany", "college town", "metropolis", "global city", "city-state", "city or town",
+        "village of poland", "comune of italy", "seaside resort", "ortslage", "einheitsgemeinde of lower saxony",
+        "unitary municipality in germany", "mitgliedsgemeinde", "urban district of bavaria",
+        "urban district in schleswig-holstein", "large independent city of lower saxony", "lutherstadt",
+        "former municipality of denmark",
     ),
     "bydel": (
         "district", "quarter", "neighbourhood", "neighborhood", "ortsteil", "stadtteil", "city district",
         "suburb", "district of copenhagen", "district of berlin", "district of hamburg",
-        "borough of berlin", "borough of hamburg",
+        "borough of berlin", "borough of hamburg", "quarter of hamburg", "locality of berlin", "district of kiel",
     ),
     "sogn": (
         "parish", "parish of the church of denmark", "parish of denmark", "ecclesiastical parish",
-        "civil parish", "parish of the church of sweden", "kirchspiel",
+        "civil parish", "parish of the church of sweden", "kirchspiel", "former parish in denmark",
     ),
     "herred": ("hundred", "hundred of denmark", "herred", "hundred of sweden"),
     "amt": (
         "county of denmark", "amt", "district of germany", "rural district of germany",
         "district of schleswig-holstein", "district of mecklenburg-vorpommern", "county of sweden",
-        "county of norway",
+        "county of norway", "district of bavaria", "district of prussia",
     ),
     "region": (
         "region", "historical region", "province", "duchy", "historical province", "geographic region",
