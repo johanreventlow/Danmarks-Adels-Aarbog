@@ -57,7 +57,8 @@ BEGIN
     SELECT x.sig, x.vores, x.acl,
            (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(x.sig)) AS nu,
            (SELECT coalesce(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, ','
-                                       ORDER BY 1), '')
+                                       ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
+                                                COLLATE "C"), '')
               FROM pg_catalog.pg_proc p,
                    aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
              WHERE p.oid = pg_catalog.to_regprocedure(x.sig) AND a.privilege_type = 'EXECUTE'
@@ -67,14 +68,14 @@ BEGIN
         ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'e44d78414f39ecf4db00557a8a5bde03', ''),
         ('public.red_finalize_reimport(uuid)', '1d73bc72dd370aa7305e03d469e78aad', 'authenticated'),
         ('public.red_reimport_batch_result(uuid,uuid)', '478305e4a7244fad6b9bc801c8974e2c', 'authenticated'),
-        ('private.write_structure_create(uuid,text,jsonb)', 'd55bef94b3c72bdc2b6e24343c836d05', ''),
+        ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', ''),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', 'authenticated'),
-        ('private.write_record_persona_create(uuid,text,jsonb)', 'ea67d9de8d1deb7332eb2a611fb96c35', ''),
+        ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', ''),
         ('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)', '709e05d883a43168c07b8d80ab71af44', 'authenticated'),
         ('private.record_placement_semantik(jsonb)', 'cb65c23da0a54ca4fabb726a51349bd9', ''),
         ('private.record_placement_plan(bigint,jsonb)', 'bbff3e7aaf90130cc4247d43b65e1f36', ''),
         ('private.record_placement_preview(bigint,jsonb)', '0debedf00287a7fa4dff11b0f4e906ce', ''),
-        ('private.write_header_evidence_import(uuid,text,jsonb)', 'c6549386b08a131bd0c9e973f8c391c2', ''),
+        ('private.write_header_evidence_import(uuid,text,jsonb)', '718a15aee8c666abfbbdbccf10792190', ''),
         ('public.red_apply_reimport_header_evidence(uuid,text,jsonb)', 'a4784a7c9169cd7cc69a0774186faaae', 'authenticated'),
         ('private.write_record_placement_import(uuid,text,jsonb)', '6a3afcfdf8ed7577afd65045832202df', ''),
         ('public.red_apply_reimport_record_placement(uuid,text,jsonb)', 'a5b20339aa40bb1e12e76db59d43be7a', 'authenticated')
@@ -92,10 +93,11 @@ BEGIN
   SELECT md5(p.prosrc)||' | '||pg_catalog.pg_get_function_identity_arguments(p.oid)||' | '||p.prorettype::pg_catalog.regtype::text
          ||' | '||l.lanname||' | '||CASE WHEN p.prosecdef THEN 'definer' ELSE 'invoker' END
          ||' | '||coalesce(pg_catalog.array_to_string(p.proconfig,','),'')
+         ||' | '||p.provolatile::text||' | '||CASE WHEN p.proisstrict THEN 'strict' ELSE 'ikke-strict' END
     INTO v_hjaelper
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid = p.prolang
    WHERE p.oid = pg_catalog.to_regprocedure('private.ensure_reimport_operations(text[])');
-  IF v_hjaelper IS DISTINCT FROM '93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog' THEN
+  IF v_hjaelper IS DISTINCT FROM '93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog | v | ikke-strict' THEN
     RAISE EXCEPTION 'IMPORT_EVIDENS_FORTRYD_DRIFT: private.ensure_reimport_operations(text[]) er «%», ikke 7ab5f377''s — intet fortrudt',
       coalesce(v_hjaelper, 'mangler') USING ERRCODE = '55000';
   END IF;

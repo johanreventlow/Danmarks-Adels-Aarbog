@@ -28340,6 +28340,10 @@ END $creation_import_trigger$;
 -- på _id/_ids, så indholdshashens payload-projektion fjerner dem) står i hændelsens payload som result_receipt.
 -- Låse: writerlåsen pr. (kilde, profil) og en transaktionslås pr. slug, så to strukturbatches med samme slug ikke begge
 -- skriver.
+-- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen skal være koblet til en import
+-- (STRUCTURE_IMPORT_REQUIRED), og en genkørsel genbruger kun en slægt, der er INDSAT under samme import
+-- (private.creation_import_write; ellers STRUCTURE_SLAEGT_NOT_IMPORT). En slægt fra før importen eller fra en anden
+-- import kvitteres altså ikke som genbrugt, og en afbrudt import kan kun genoptages i samme import.
 CREATE OR REPLACE FUNCTION private.write_structure_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE
@@ -28347,7 +28351,7 @@ DECLARE
   v_profile private.reimport_writer_profile%ROWTYPE;
   v_slaegt jsonb:=p_payload->'slaegt'; v_rod jsonb:=p_payload->'rod'; v_linjer jsonb:=p_payload->'linjer';
   v_skema jsonb:=p_payload->'skema'; v_linje jsonb; v_slug text; v_kode text; v_felt text; v_status text;
-  v_s public.slaegt%ROWTYPE; v_rod_id bigint; v_scheme_id bigint; v_receipt jsonb;
+  v_s public.slaegt%ROWTYPE; v_rod_id bigint; v_scheme_id bigint; v_receipt jsonb; v_import uuid;
 BEGIN
   -- Eksistens- og kollisionskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'STRUCTURE_CREATE_ISOLATION'; END IF;
@@ -28397,9 +28401,19 @@ BEGIN
   END IF;
   v_slug:=v_slaegt->>'slug';
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-structure-create:'||v_slug,0));
+  -- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen er koblet til en import.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'STRUCTURE_IMPORT_REQUIRED'; END IF;
 
   SELECT * INTO v_s FROM public.slaegt WHERE slug=v_slug;
   IF FOUND THEN
+    -- Genkørsel kun af importens egen struktur: slægten skal være indsat under SAMME import (en slægt fra før importen
+    -- eller fra en anden import genbruges ikke).
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                    WHERE w.import_id=v_import AND w.tabel='slaegt' AND w.op='INSERT'
+                      AND w.pk=jsonb_build_object('id',v_s.id)) THEN
+      RAISE EXCEPTION 'STRUCTURE_SLAEGT_NOT_IMPORT';
+    END IF;
     -- Genkørsel: alt skal være ens; første afvigelse i fast rækkefølge giver feltet.
     v_felt:=CASE WHEN v_s.navn IS DISTINCT FROM v_slaegt->>'navn' THEN 'slaegt.navn'
                  WHEN v_s.sorteringsnavn IS DISTINCT FROM v_slaegt->>'sorteringsnavn' THEN 'slaegt.sorteringsnavn' END;
@@ -28562,7 +28576,10 @@ END $import_evidens_l1a_seed$;
 -- elementnøglen er record-persona-create:<source_record_key> (designvalg 12: pakkens felt; en unummereret post har
 -- record-nøglen record-<uuid>, designvalg 8); personanøglen er profilens persona_key_prefix || record-nøglen. Helposten
 -- findes med record_helpost_observation(record, profilens helpost_observation_kind); den skal have præcis én mention med
--- payloadens id og tekst-sha, ellers RECORD_PERSONA_MENTION_DRIFT. En aktiv tekstbinding på posten afvises
+-- payloadens id og tekst-sha, ellers RECORD_PERSONA_MENTION_DRIFT. Kun under en import (PR 2-slutkontrol I2, som
+-- record_placement): batchen skal være koblet til en import (RECORD_PERSONA_CREATE_IMPORT_REQUIRED), og recorden skal
+-- være INDSAT under samme import (private.creation_import_write; ellers RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT), så en
+-- eksisterende slægts post aldrig får en persona af en import. En aktiv tekstbinding på posten afvises
 -- (RECORD_PERSONA_BINDING_PRESENT, som write_record_persona).
 -- Findes personanøglen, eller står en persona allerede på helpostens mention: RECORD_PERSONA_EXISTS, undtagen en
 -- genkørsel med samme nøgle og mention (personaen er den deterministiske, dens eneste mention er helpostens som
@@ -28581,7 +28598,7 @@ DECLARE
   v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE; v_profile private.reimport_writer_profile%ROWTYPE;
   v_record private.source_record%ROWTYPE; v_observation uuid; v_run uuid; v_run_key text;
   v_mention_n bigint; v_mention uuid; v_mention_text text;
-  v_persona uuid; v_persona_key text; v_status text; v_receipt jsonb;
+  v_persona uuid; v_persona_key text; v_status text; v_receipt jsonb; v_import uuid;
 BEGIN
   -- Eksistens- og genbrugskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'RECORD_PERSONA_CREATE_ISOLATION'; END IF;
@@ -28615,11 +28632,20 @@ BEGIN
     RAISE EXCEPTION 'RECORD_PERSONA_CREATE_PAYLOAD_INVALID';
   END IF;
   v_persona_key:=(v_profile.writer_config->>'persona_key_prefix')||(p_payload->>'source_record_key');
+  -- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen er koblet til en import.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'RECORD_PERSONA_CREATE_IMPORT_REQUIRED'; END IF;
 
   -- Låse før måling: recorden, derefter dens publikationsrækker i id-orden.
   SELECT * INTO v_record FROM private.source_record
    WHERE source_id=v_batch.source_id AND record_key=p_payload->>'source_record_key' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'RECORD_PERSONA_CREATE_RECORD_MISSING'; END IF;
+  -- Kun importens records: recorden blev indsat under SAMME import.
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                  WHERE w.import_id=v_import AND w.tabel='private.source_record' AND w.op='INSERT'
+                    AND w.pk=jsonb_build_object('id',v_record.id)) THEN
+    RAISE EXCEPTION 'RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT';
+  END IF;
   PERFORM 1 FROM private.narrative_record_publication WHERE source_record_id=v_record.id ORDER BY id FOR UPDATE;
 
   -- Helposten: præcis én mention i helpost-observationen (S1's), uændret siden målingen.
@@ -28713,7 +28739,10 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_persona_create(uuid,t
 -- overskriftsobjekt {kind, element_id, char_from, char_to, page_from, page_to, verbatim_text, verbatim_sha256};
 -- elementnøglen er header-evidence:<run_key>:<char_from>. Renditionen er profilens rendition_key i batchens kilde med
 -- payloadens indholds-sha (ellers HEADER_EVIDENCE_RENDITION_MISSING); profilen skal have den almindelige form med
--- rendition_key (ellers HEADER_EVIDENCE_PROFILE_INVALID). Kørslens felter bygges kun af payload og profil, aldrig af
+-- rendition_key (ellers HEADER_EVIDENCE_PROFILE_INVALID). Kun under en import (PR 2-slutkontrol I2, som record_placement):
+-- batchen skal være koblet til en import (HEADER_EVIDENCE_IMPORT_REQUIRED), og renditionen skal være INDSAT under samme
+-- import af S1 (private.creation_import_write; ellers HEADER_EVIDENCE_RENDITION_NOT_IMPORT), så en eksisterende slægts
+-- rendition aldrig får nye overskriftskørsler af en import. Kørslens felter bygges kun af payload og profil, aldrig af
 -- batchen, så en genkørsel i en ny batch giver samme kørsel: run_key fra payloaden, schema_version og extractor_version
 -- fra writer_config, profile_version fra profilen, input_sha256 = renditionens sha, manifest {}. Idempotent gennem
 -- write_header_evidence's indholds-id'er: samme overskrift igen giver kvitteringen genbrugt; afvigende indhold under
@@ -28858,7 +28887,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,publi
 DECLARE
   v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
   v_profile private.reimport_writer_profile%ROWTYPE; v_h jsonb:=p_payload->'header'; v_rend uuid; v_n integer;
-  v_char integer; v_receipt jsonb;
+  v_char integer; v_receipt jsonb; v_import uuid;
 BEGIN
   -- Eksistenskontrollen i write_header_evidence skal læse efter låsene; kun READ COMMITTED godtages.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'HEADER_EVIDENCE_ISOLATION'; END IF;
@@ -28895,12 +28924,21 @@ BEGIN
     RAISE EXCEPTION 'HEADER_EVIDENCE_PAYLOAD_INVALID';
   END IF;
   v_char:=(v_h->>'char_from')::integer;
+  -- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen er koblet til en import.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'HEADER_EVIDENCE_IMPORT_REQUIRED'; END IF;
   -- To batches med samme kørsel må ikke begge skrive kørslen.
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-header-evidence:'||v_batch.source_id::text||':'||(p_payload->>'run_key'),0));
   SELECT r.id INTO v_rend FROM private.source_rendition r
    WHERE r.source_id=v_batch.source_id AND r.rendition_key=v_profile.writer_config->>'rendition_key'
      AND r.content_sha256=p_payload->>'rendition_content_sha256';
   IF v_rend IS NULL THEN RAISE EXCEPTION 'HEADER_EVIDENCE_RENDITION_MISSING'; END IF;
+  -- Kun importens rendition: den blev indsat under SAMME import (S1, designvalg 14).
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                  WHERE w.import_id=v_import AND w.tabel='private.source_rendition' AND w.op='INSERT'
+                    AND w.pk=jsonb_build_object('id',v_rend)) THEN
+    RAISE EXCEPTION 'HEADER_EVIDENCE_RENDITION_NOT_IMPORT';
+  END IF;
   v_n:=private.write_header_evidence(v_batch.source_id,v_rend,
     jsonb_build_object('run_key',p_payload->>'run_key','schema_version',v_profile.writer_config->>'schema_version',
       'extractor_version',v_profile.writer_config->>'extractor_version','profile_version',v_profile.profile_version,

@@ -516,7 +516,9 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=persona -f tests/sql/test-import-evidens.sql
           # 7b L1a Task 7: header_evidence, record_placement og placeringsplanlæggeren (ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=placering -f tests/sql/test-import-evidens.sql
-          # 7b L1a Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift og en ikke-eksakt operations-CHECK (ruller tilbage).
+          # 7b L1a PR 2-slutkontrol M8: røgtest af S2 (clause_evidence) og S3 (fortolkningsforslag) på en slaegt_tekst-record under en import (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slaegt_tekst -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift, en ikke-eksakt operations-CHECK og (PR 2 M1) drift i krop, SECURITY eller search_path (ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=acl -f tests/sql/test-import-evidens.sql
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp

@@ -56190,7 +56190,7 @@ SET LOCAL statement_timeout = '30s';
 -- kun køre oven på L0 og de fire eksisterende writerfunktioners kroppe fra den base eller blokkens egne endelige
 -- kroppe (genkørsel). Dermed overskriver CREATE OR REPLACE ikke en parallel ændring stiltiende.
 DO $import_evidens_drift$
-DECLARE r record; v_mangler text; v_hjaelper text;
+DECLARE r record; v_mangler text; v_hjaelper text; v_n bigint; v_def text; v_ops text[]; v_16 text[]; v_20 text[];
 BEGIN
   SELECT string_agg(x.objekt, ', ' ORDER BY x.objekt COLLATE "C") INTO v_mangler
     FROM (VALUES
@@ -56230,27 +56230,49 @@ BEGIN
   END LOOP;
   -- ensure_reimport_operations erstattes ikke af blokken, men udføres lige herefter og genopbygger operations-CHECK'en.
   -- Dens fulde definition bindes derfor (Task 8-review I2): krop (md5 af prosrc, ens i 7ab5f377, c1f4ad90 og schema.sql),
-  -- argumenter, resultattype, sprog, SECURITY INVOKER og search_path. En driftet hjælper kunne ellers tabe operationer.
+  -- argumenter, resultattype, sprog, SECURITY INVOKER, search_path, volatilitet og STRICT (PR 2-slutkontrol, nit). Ejeren
+  -- bindes ikke: den er forskellig fra miljø til miljø, og en INVOKER-funktion kører med kalderens rettigheder.
+  -- En driftet hjælper kunne ellers tabe operationer.
   SELECT md5(p.prosrc)||' | '||pg_catalog.pg_get_function_identity_arguments(p.oid)||' | '||p.prorettype::pg_catalog.regtype::text
          ||' | '||l.lanname||' | '||CASE WHEN p.prosecdef THEN 'definer' ELSE 'invoker' END
          ||' | '||coalesce(pg_catalog.array_to_string(p.proconfig,','),'')
+         ||' | '||p.provolatile::text||' | '||CASE WHEN p.proisstrict THEN 'strict' ELSE 'ikke-strict' END
     INTO v_hjaelper
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid=p.prolang
    WHERE p.oid=pg_catalog.to_regprocedure('private.ensure_reimport_operations(text[])');
-  IF v_hjaelper IS DISTINCT FROM '93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog' THEN
-    RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: private.ensure_reimport_operations(text[]) er «%», forventet 7ab5f377''s «93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog» — intet ændret',
+  IF v_hjaelper IS DISTINCT FROM '93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog | v | ikke-strict' THEN
+    RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: private.ensure_reimport_operations(text[]) er «%», forventet 7ab5f377''s «93e517410240ace6b3733c68dc9fb1c2 | p_values text[] | void | plpgsql | invoker | search_path=pg_catalog | v | ikke-strict» — intet ændret',
       v_hjaelper USING ERRCODE='55000';
+  END IF;
+  -- Operations-CHECK'en (Task 8-review a): hjælperen genopbygger den sidst i blokken ud fra den nuværende liste. Listen
+  -- skal være præcis 7ab5f377's 16 operationer eller blokkens 20 (genkørsel); en anden liste (fx en senere blok med en
+  -- 17. operation) stopper blokken her, før noget ændres. Mængderne sammenlignes sorteret (COLLATE "C"); begge former,
+  -- hjælperen kan læse (IN ('a',…) og = ANY ('{a,…}')), godtages.
+  SELECT count(*), max(pg_catalog.pg_get_constraintdef(c.oid)) INTO v_n, v_def
+    FROM pg_catalog.pg_constraint c
+   WHERE c.conrelid='private.reimport_event'::pg_catalog.regclass AND c.contype='c'
+     AND pg_catalog.pg_get_constraintdef(c.oid) LIKE '%operation%'
+     AND pg_catalog.pg_get_constraintdef(c.oid) LIKE '%source_evidence%';
+  IF v_n=1 THEN
+    SELECT array_agg(x.op ORDER BY x.op COLLATE "C") INTO v_ops
+      FROM pg_catalog.unnest(CASE WHEN v_def LIKE '%ANY%{%'
+                                  THEN pg_catalog.string_to_array(pg_catalog.btrim(substring(v_def from '\{([^}]*)\}'),' '),',')
+                                  ELSE ARRAY(SELECT m[1] FROM pg_catalog.regexp_matches(v_def,$re$'([a-z_]+)'$re$,'g') m)
+                             END) x(op);
+  END IF;
+  v_16:=ARRAY['activation','canonical_delta','clause_evidence','clause_revision','interpretation_proposal',
+              'legacy_migration','person_create','publication_identity','publication_persona','record_persona',
+              'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',
+              'source_text_revision'];
+  SELECT array_agg(y.op ORDER BY y.op COLLATE "C") INTO v_20
+    FROM pg_catalog.unnest(v_16||ARRAY['structure_create','record_persona_create','header_evidence','record_placement']) y(op);
+  IF v_n<>1 OR (v_ops IS DISTINCT FROM v_16 AND v_ops IS DISTINCT FROM v_20) THEN
+    RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: private.reimport_event har % operations-CHECK med «%», forventet 7ab5f377''s 16 eller blokkens 20 operationer — intet ændret',
+      v_n,pg_catalog.array_to_string(v_ops,',') USING ERRCODE='55000';
   END IF;
 END
 $import_evidens_drift$;
 
--- ---------- L1a Task 5-7: operationerne structure_create, record_persona_create, header_evidence og record_placement i
--- hændelsesloggen, autorisationen, finalize og replay ----------
-DO $import_evidens_operations$
-BEGIN
-  PERFORM private.ensure_reimport_operations(ARRAY['structure_create','record_persona_create','header_evidence',
-                                                   'record_placement']);
-END $import_evidens_operations$;
 CREATE OR REPLACE FUNCTION private.validate_reimport_writer_config(p_writer_config jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   -- 7b L1a Task 5: strukturformen (structure_create) er præcis {writer_kind: "structure", structure_profile_version}
@@ -56579,7 +56601,7 @@ DECLARE
   v_profile private.reimport_writer_profile%ROWTYPE;
   v_slaegt jsonb:=p_payload->'slaegt'; v_rod jsonb:=p_payload->'rod'; v_linjer jsonb:=p_payload->'linjer';
   v_skema jsonb:=p_payload->'skema'; v_linje jsonb; v_slug text; v_kode text; v_felt text; v_status text;
-  v_s public.slaegt%ROWTYPE; v_rod_id bigint; v_scheme_id bigint; v_receipt jsonb;
+  v_s public.slaegt%ROWTYPE; v_rod_id bigint; v_scheme_id bigint; v_receipt jsonb; v_import uuid;
 BEGIN
   -- Eksistens- og kollisionskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'STRUCTURE_CREATE_ISOLATION'; END IF;
@@ -56629,9 +56651,19 @@ BEGIN
   END IF;
   v_slug:=v_slaegt->>'slug';
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-structure-create:'||v_slug,0));
+  -- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen er koblet til en import.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'STRUCTURE_IMPORT_REQUIRED'; END IF;
 
   SELECT * INTO v_s FROM public.slaegt WHERE slug=v_slug;
   IF FOUND THEN
+    -- Genkørsel kun af importens egen struktur: slægten skal være indsat under SAMME import (en slægt fra før importen
+    -- eller fra en anden import genbruges ikke).
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                    WHERE w.import_id=v_import AND w.tabel='slaegt' AND w.op='INSERT'
+                      AND w.pk=jsonb_build_object('id',v_s.id)) THEN
+      RAISE EXCEPTION 'STRUCTURE_SLAEGT_NOT_IMPORT';
+    END IF;
     -- Genkørsel: alt skal være ens; første afvigelse i fast rækkefølge giver feltet.
     v_felt:=CASE WHEN v_s.navn IS DISTINCT FROM v_slaegt->>'navn' THEN 'slaegt.navn'
                  WHEN v_s.sorteringsnavn IS DISTINCT FROM v_slaegt->>'sorteringsnavn' THEN 'slaegt.sorteringsnavn' END;
@@ -56813,7 +56845,7 @@ DECLARE
   v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE; v_profile private.reimport_writer_profile%ROWTYPE;
   v_record private.source_record%ROWTYPE; v_observation uuid; v_run uuid; v_run_key text;
   v_mention_n bigint; v_mention uuid; v_mention_text text;
-  v_persona uuid; v_persona_key text; v_status text; v_receipt jsonb;
+  v_persona uuid; v_persona_key text; v_status text; v_receipt jsonb; v_import uuid;
 BEGIN
   -- Eksistens- og genbrugskontrollerne nedenfor skal læse efter låsene; kun READ COMMITTED godtages.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'RECORD_PERSONA_CREATE_ISOLATION'; END IF;
@@ -56847,11 +56879,20 @@ BEGIN
     RAISE EXCEPTION 'RECORD_PERSONA_CREATE_PAYLOAD_INVALID';
   END IF;
   v_persona_key:=(v_profile.writer_config->>'persona_key_prefix')||(p_payload->>'source_record_key');
+  -- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen er koblet til en import.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'RECORD_PERSONA_CREATE_IMPORT_REQUIRED'; END IF;
 
   -- Låse før måling: recorden, derefter dens publikationsrækker i id-orden.
   SELECT * INTO v_record FROM private.source_record
    WHERE source_id=v_batch.source_id AND record_key=p_payload->>'source_record_key' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'RECORD_PERSONA_CREATE_RECORD_MISSING'; END IF;
+  -- Kun importens records: recorden blev indsat under SAMME import.
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                  WHERE w.import_id=v_import AND w.tabel='private.source_record' AND w.op='INSERT'
+                    AND w.pk=jsonb_build_object('id',v_record.id)) THEN
+    RAISE EXCEPTION 'RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT';
+  END IF;
   PERFORM 1 FROM private.narrative_record_publication WHERE source_record_id=v_record.id ORDER BY id FOR UPDATE;
 
   -- Helposten: præcis én mention i helpost-observationen (S1's), uændret siden målingen.
@@ -57090,7 +57131,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,publi
 DECLARE
   v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
   v_profile private.reimport_writer_profile%ROWTYPE; v_h jsonb:=p_payload->'header'; v_rend uuid; v_n integer;
-  v_char integer; v_receipt jsonb;
+  v_char integer; v_receipt jsonb; v_import uuid;
 BEGIN
   -- Eksistenskontrollen i write_header_evidence skal læse efter låsene; kun READ COMMITTED godtages.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'HEADER_EVIDENCE_ISOLATION'; END IF;
@@ -57127,12 +57168,21 @@ BEGIN
     RAISE EXCEPTION 'HEADER_EVIDENCE_PAYLOAD_INVALID';
   END IF;
   v_char:=(v_h->>'char_from')::integer;
+  -- Kun under en import (PR 2-slutkontrol I2, som record_placement): batchen er koblet til en import.
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c WHERE c.batch_id=p_batch_id;
+  IF v_import IS NULL THEN RAISE EXCEPTION 'HEADER_EVIDENCE_IMPORT_REQUIRED'; END IF;
   -- To batches med samme kørsel må ikke begge skrive kørslen.
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-header-evidence:'||v_batch.source_id::text||':'||(p_payload->>'run_key'),0));
   SELECT r.id INTO v_rend FROM private.source_rendition r
    WHERE r.source_id=v_batch.source_id AND r.rendition_key=v_profile.writer_config->>'rendition_key'
      AND r.content_sha256=p_payload->>'rendition_content_sha256';
   IF v_rend IS NULL THEN RAISE EXCEPTION 'HEADER_EVIDENCE_RENDITION_MISSING'; END IF;
+  -- Kun importens rendition: den blev indsat under SAMME import (S1, designvalg 14).
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                  WHERE w.import_id=v_import AND w.tabel='private.source_rendition' AND w.op='INSERT'
+                    AND w.pk=jsonb_build_object('id',v_rend)) THEN
+    RAISE EXCEPTION 'HEADER_EVIDENCE_RENDITION_NOT_IMPORT';
+  END IF;
   v_n:=private.write_header_evidence(v_batch.source_id,v_rend,
     jsonb_build_object('run_key',p_payload->>'run_key','schema_version',v_profile.writer_config->>'schema_version',
       'extractor_version',v_profile.writer_config->>'extractor_version','profile_version',v_profile.profile_version,
@@ -57248,6 +57298,16 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.red_apply_reimport_record_placement(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_placement(uuid,text,jsonb) TO authenticated;
+
+-- ---------- L1a Task 5-7: operationerne structure_create, record_persona_create, header_evidence og record_placement i
+-- hændelsesloggen, autorisationen, finalize og replay. Står sidst (PR 2-slutkontrol M2): hjælperen genopbygger CHECK'en
+-- under ACCESS EXCLUSIVE på private.reimport_event, og den lås holdes til COMMIT; sidst i blokken er låsetiden kortest.
+-- Funktionerne ovenfor nævner kun operationerne i deres kroppe, så rækkefølgen ændrer intet for dem. ----------
+DO $import_evidens_operations$
+BEGIN
+  PERFORM private.ensure_reimport_operations(ARRAY['structure_create','record_persona_create','header_evidence',
+                                                   'record_placement']);
+END $import_evidens_operations$;
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;

@@ -15062,6 +15062,37 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- Blokkens 15 funktioner har præcis blokkens definition (PR 2-slutkontrol M1): krop (md5 af pg_proc.prosrc, byte-ens med
+  -- schema.sql), SECURITY DEFINER/INVOKER og search_path (proconfig). Ændrer en senere blok en af dem, skal listen her
+  -- følge med (og fortryd-filen docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql bygges oven på den nye tilstand).
+  FOR r IN
+    SELECT x.sig, x.md5, x.definer, x.config, md5(p.prosrc) AS md5_nu, p.prosecdef AS definer_nu,
+           coalesce(array_to_string(p.proconfig,','),'') AS config_nu
+      FROM (VALUES
+        ('private.validate_reimport_writer_config(jsonb)', '6932b297f0e0113be5047b75be254c67', true, 'search_path=pg_catalog'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'e44d78414f39ecf4db00557a8a5bde03', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '1d73bc72dd370aa7305e03d469e78aad', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '478305e4a7244fad6b9bc801c8974e2c', true, 'search_path=pg_catalog, public, private'),
+        ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
+        ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
+        ('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)', '709e05d883a43168c07b8d80ab71af44', true, 'search_path=pg_catalog, public, private'),
+        ('private.record_placement_semantik(jsonb)', 'cb65c23da0a54ca4fabb726a51349bd9', false, 'search_path=pg_catalog'),
+        ('private.record_placement_plan(bigint,jsonb)', 'bbff3e7aaf90130cc4247d43b65e1f36', false, 'search_path=pg_catalog, public, private'),
+        ('private.record_placement_preview(bigint,jsonb)', '0debedf00287a7fa4dff11b0f4e906ce', false, 'search_path=pg_catalog, public, private'),
+        ('private.write_header_evidence_import(uuid,text,jsonb)', '718a15aee8c666abfbbdbccf10792190', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_apply_reimport_header_evidence(uuid,text,jsonb)', 'a4784a7c9169cd7cc69a0774186faaae', true, 'search_path=pg_catalog, public, private'),
+        ('private.write_record_placement_import(uuid,text,jsonb)', '6a3afcfdf8ed7577afd65045832202df', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_apply_reimport_record_placement(uuid,text,jsonb)', 'a5b20339aa40bb1e12e76db59d43be7a', true, 'search_path=pg_catalog, public, private')
+      ) x(sig, md5, definer, config)
+      LEFT JOIN pg_proc p ON p.oid=to_regprocedure(x.sig)
+  LOOP
+    IF r.md5_nu IS DISTINCT FROM r.md5 OR r.definer_nu IS DISTINCT FROM r.definer OR r.config_nu IS DISTINCT FROM r.config THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — % har definitionen «md5 % | definer % | %», forventet «md5 % | definer % | %»',
+        r.sig, coalesce(r.md5_nu,'mangler'), r.definer_nu, r.config_nu, r.md5, r.definer, r.config;
+    END IF;
+  END LOOP;
+
   -- Vocab-rækken og de syv prædikater er den lukkede L1a-mængde med deres endelige metadata.
   IF NOT EXISTS (
        SELECT 1 FROM private.vocab
@@ -15132,6 +15163,6 @@ BEGIN
       RAISE EXCEPTION 'FEJL: import-evidens-l1a — L0 klassificerer ikke % som %', r.tabel,r.klasse;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
+  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
 END $verify_import_evidens_l1a$;
 -- END-VERIFY import-evidens-l1a
