@@ -825,6 +825,18 @@ BEGIN
     (pg_temp.pc_payload('testslaegt-pc-fremmed') IS NOT NULL)::text,'true');
   PERFORM pg_temp.forvent('kun_under_import (fremmed post)',
     pg_temp.pc_fejl('u1',pg_temp.pc_payload('testslaegt-pc-fremmed')),'RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT');
+  -- Anden imports post: testslaegt-pc-p3 blev indsat af importen testslaegt-pc-import (S1); et kald under en anden import
+  -- (B) på samme kilde afvises, selv om recorden findes og payloaden er gyldig (leddet w.import_id=v_import).
+  BEGIN
+    PERFORM set_config('pc.import',public.red_create_import('testslaegt-pc-import-2',current_setting('pc.source')::bigint,
+      jsonb_build_array(jsonb_build_object('profile_id','pc-profil','profile_sha256',pg_temp.pc_sha('pc-profil')),
+                        jsonb_build_object('profile_id','pc-uden-prefix','profile_sha256',pg_temp.pc_sha('pc-uden-prefix'))))::text,true);
+    RAISE EXCEPTION 'PC_RULLET:%',pg_temp.pc_fejl('u2',v_p);
+  EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM;
+  END;
+  PERFORM pg_temp.forvent('kun_under_import (anden imports post)',v_err,'PC_RULLET:RECORD_PERSONA_CREATE_RECORD_NOT_IMPORT');
+  PERFORM pg_temp.forvent('kun_under_import (importen urørt)',
+    (SELECT import_key FROM private.creation_import WHERE id=current_setting('pc.import')::uuid),'testslaegt-pc-import');
   PERFORM pg_temp.forvent('kun_under_import (intet skrevet)',(SELECT count(*) FROM private.source_persona)::text,v_n::text);
 END $t$;
 \echo OK kun_under_import

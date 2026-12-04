@@ -73,11 +73,10 @@ Vinduet meldes først lukket efter efterkontrol og advisors eller efter en fuldt
 
 ### Bindende genlandingsforudsætning: kort spor 2 (#626)
 
-Kort spor 2's DDL er i prod (§87), men mangler midlertidigt i main og dermed i grenens `schema.sql`. Ceremonien,
-upgrade-testen og katalogpariteten må derfor ikke bruges som bevis, før `kort-spor2-koordinater` er genlandet uændret i
-main og flettet ind på denne gren. Efter fletningen skal `schema.sql`, `db-migrations.sql` og `db-verify.sql` indeholde
-kort spor 2's prod-DDL fra `7ab5f377`; enhver anden DB-ændring siden §87 kræver en ny faktisk prod-base og en ny fuld
-generalprøve og låsemåling.
+Kort spor 2's DDL er i prod (§87) og er genlandet uændret i main (PR #631, merge `8b5a4856`). Grenen skal indeholde
+den merge, så `schema.sql`, `db-migrations.sql` og `db-verify.sql` har kort spor 2's prod-DDL fra `7ab5f377`. Prods
+SQL er `7ab5f377`: enhver anden DB-ændring i main siden §87 kræver en ny faktisk prod-base og en ny fuld generalprøve
+og låsemåling. Stopportene er de to kommandoer i §1.
 
 ## 1. Tjek gren, base og blok
 
@@ -93,8 +92,22 @@ shasum -a 256 import-evidens-l1a-blok.sql
 ```
 
 Notér commit og blokhash. Hashen bindes til generalprøve, prod-prøve, kørsel og den nye §. En ændret hash kræver ny
-generalprøve. Sammenhold desuden `origin/main` med `7ab5f377` for DB-filerne og bekræft den uændrede genlanding. Nye
-prod-DDL-ændringer betyder stop og ny base.
+generalprøve.
+
+Stopporte for genlandingen (kør efter `git fetch origin`):
+
+```zsh
+git merge-base --is-ancestor 8b5a4856 HEAD
+git diff --exit-code 7ab5f377 origin/main -- schema.sql db-migrations.sql db-verify.sql db-rls.sql
+```
+
+- Første kommando: exit 0 (grøn) = grenen indeholder kort spor 2's merge (PR #631). Exit 1 (rød) = merge'en mangler på
+  grenen; flet `origin/main` ind, før noget andet køres.
+- Anden kommando: exit 0 og tom diff (grøn) = main har ingen DB-ændring ud over prods SQL (`7ab5f377`). Exit 1 med en
+  diff (rød) = main har fået en DB-ændring, som prod ikke har; det kræver en ny prod-base og en ny fuld generalprøve og
+  låsemåling.
+- Ved rød i en af dem stopper projektejeren ceremonien. Ingen blind genkørsel eller fortsættelse.
+- Målt 4/12 på HEAD `31dd18fd` (+ rettelserne): begge exit 0 (`origin/main` = `8b5a4856`, tom diff).
 
 ## 2. Dump — kun fra projektejerens shell
 
