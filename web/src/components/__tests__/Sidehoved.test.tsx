@@ -11,8 +11,8 @@ const smal = vi.hoisted(() => ({ v: false }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => smal.v }));
 
 type OpsatProps = { aktiv?: HovedpunktAktiv; visRedaktion?: boolean; onVaelg?: (s: string) => void; sti?: string;
-  onPersoner?: () => void; onSlaegtskab?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode };
-function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), spion, ekstra }: OpsatProps) {
+  onPersoner?: () => void; onSlaegtskab?: () => void; onMinSide?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode };
+function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), onMinSide = vi.fn(), spion, ekstra }: OpsatProps) {
   const [aaben, setAaben] = useState(false);
   const knap = useRef<HTMLButtonElement>(null);
   return (
@@ -20,7 +20,7 @@ function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/
       <Sidehoved aktiv={aktiv} menuAaben={aaben} menuKnap={knap} sti={sti} ekstra={ekstra}
         setMenuAaben={(a, retur, aabner) => { spion?.(a, retur, aabner); setAaben(a); if (!a && retur) knap.current?.focus(); }}
         slaegter={SLAEGTER} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={onVaelg}
-        onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} onForside={vi.fn()}
+        onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} onMinSide={onMinSide} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={visRedaktion} />
       <p>Udenfor</p>
     </>
@@ -35,6 +35,34 @@ describe('Sidehoved', () => {
     expect(screen.getByRole('link', { name: 'Slægtskab' }).getAttribute('href')).toBe('/slaegtskab');
     expect(screen.queryByText(/Historie/)).toBeNull();
     expect(screen.queryByText(/kommer/i)).toBeNull();
+  });
+
+  it('»Min side« er et link for alle (også ikke-loggede) og markeres aktivt', () => {
+    const onMinSide = vi.fn();
+    const { unmount } = render(<Opsat onMinSide={onMinSide} />);
+    const link = screen.getByRole('link', { name: 'Min side' });
+    expect(link.getAttribute('href')).toBe('/min-side');
+    expect(link.getAttribute('aria-current')).toBeNull();
+    fireEvent.click(link);
+    expect(onMinSide).toHaveBeenCalled();
+    unmount();
+    render(<Opsat aktiv="minSide" />);
+    expect(screen.getByRole('link', { name: 'Min side' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('smal skærm: »Min side« står i mobilmenuen og lukker den ved klik', () => {
+    smal.v = true;
+    try {
+      const onMinSide = vi.fn();
+      render(<Opsat onMinSide={onMinSide} />);
+      expect(screen.queryByRole('link', { name: 'Min side' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      const link = screen.getByRole('link', { name: 'Min side' });
+      expect(link.getAttribute('href')).toBe('/min-side');
+      fireEvent.click(link);
+      expect(onMinSide).toHaveBeenCalled();
+      expect(screen.queryByRole('link', { name: 'Min side' })).toBeNull();
+    } finally { smal.v = false; }
   });
 
   it('»Redaktion ↗« kun for redaktionen', () => {

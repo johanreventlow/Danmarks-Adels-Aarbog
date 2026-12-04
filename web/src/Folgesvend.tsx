@@ -34,6 +34,7 @@ import { HomeView } from './components/HomeView';
 import { TreeView } from './components/TreeView';
 import { StartFra } from './components/StartFra';
 import { RelateView } from './components/RelateView';
+import { MinSide } from './components/MinSide';
 import { SoegView } from './components/SoegView';
 import { soegFiltre } from './data/soeg';
 import { DetailPanel } from './components/DetailPanel';
@@ -644,11 +645,9 @@ export default function Folgesvend() {
     loadData();
   }, [brugerId, sessionKlar, loadData]);
 
-  // "Det er mig"-markering (localStorage) — samme person igen = fjern markering. Gemmer kanonisk id,
-  // og sammenligner kanonisk (et gemt alias-meId matcher stadig den kanoniske person).
-  const toggleMe = (id: string) => {
-    const cid = canon(id);
-    const next = meId && canon(meId) === cid ? null : cid;
+  // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).
+  const saetMig = (id: string | null) => {
+    const next = id ? canon(id) : null;
     setMeId(next);
     gemMigId(next);
   };
@@ -709,7 +708,8 @@ export default function Folgesvend() {
   }
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.
   const hovedpunkt: HovedpunktAktiv = mode === 'soeg' || mode === 'person' ? 'personer'
-    : parsed.slaegt || mode === 'estates' ? 'slaegter' : mode === 'relate' ? 'slaegtskab' : null;
+    : parsed.slaegt || mode === 'estates' ? 'slaegter' : mode === 'relate' ? 'slaegtskab'
+    : mode === 'minSide' || mode === 'bookmarks' ? 'minSide' : null;
 
   // Søgning-i-træet (§4): bundtet der driver TreeSearch. showResults afgør resultat-grid vs. træ;
   // valg af et resultat rydder søgningen og centrerer træet på personen (brief §4.1).
@@ -736,7 +736,7 @@ export default function Folgesvend() {
         slaegter={SLAEGTER} senestSlaegt={senestSlaegt} aktivSlaegt={parsed.slaegt}
         onVaelgSlaegt={(s) => goToMode('about', s)}
         onPersoner={() => goToMode('soeg')}
-        onSlaegtskab={() => goToMode('relate')} onForside={() => goToMode('home')}
+        onSlaegtskab={() => goToMode('relate')} onMinSide={() => goToMode('minSide')} onForside={() => goToMode('home')}
         loggetInd={!!session} onLogin={() => setLoginOpen(true)} onLogout={() => { void doLogout(); }}
         visRedaktion={session?.role === 'redaktion'} sti={loc.path + loc.search}
         ekstra={meCanon && model?.byId[meCanon] ? (
@@ -767,8 +767,9 @@ export default function Folgesvend() {
                   onSlaegt={(s) => goToMode('about', s)}
                   loggetInd={bookmarks.canSave} onLogin={() => setLoginOpen(true)}
                   erBogmaerket={bookmarks.has(focusId)} onToggleBogmaerke={() => saveOrPrompt(focusId)}
-                  geoLoading={geoLoading} erMig={focusId === meCanon} meId={meCanon} onToggleMig={() => toggleMe(focusId)}
-                  onVisPraesens={session?.role === 'redaktion' ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined} />
+                  geoLoading={geoLoading} meId={meCanon}
+                  onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined}
+                  redaktionHref={erRedaktoer ? `/redaktion/person/${focusId}` : undefined} />
               ) : !model ? <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div> : (
                 <div style={{ padding: 40 }}>
                   <Tilstand etiket="Kan ikke vises" titel="Personen kan ikke vises"
@@ -796,6 +797,7 @@ export default function Folgesvend() {
                   onOpenSlaegt: (aId, bId) => findSlaegtskab(aId, bId),
                   onBrowseAll: () => goToMode('soeg') }} />
             : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>)
+            : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
             : mode === 'kort' ? <OverviewMapView model={model} geoLoading={geoLoading} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' ? <PresensView model={model} onPickPerson={visPerson} session={sessionKlar ? session : 'henter'} onLogin={() => setLoginOpen(true)} onGoTree={() => goToMode('tree')} />
             : mode === 'soeg' ? (

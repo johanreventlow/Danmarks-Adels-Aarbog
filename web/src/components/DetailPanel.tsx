@@ -1,7 +1,7 @@
 // ---- Stamtræets personpanel: en genvej, ikke en erstatning for personsiden ----
 // Webredesign fase 5b (tegningen »Stamtræ · fokus (web)«, overdragelsen: »Panelet er en genvej (resumé + »Åbn
 // personsiden«)«). Panelet viser portræt, etiket, navn, livsdatoer og én linje om titel og godser; resten —
-// biografi, udgaver, fakta, familie med kilder, embeder, billeder, livsrejse, »Det er mig« og »Vis i
+// biografi, udgaver, fakta, familie med kilder, embeder, billeder, livsrejse og »Vis i
 // præsensliste« — står på personsiden (projektejeren 12/11). Familien ses i selve træet.
 import { useState } from 'react';
 import { T } from '../theme';
