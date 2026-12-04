@@ -199,7 +199,7 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
       return <Sidehoved aktiv={null} menuAaben={aaben} menuKnap={knap} sti="/"
         setMenuAaben={(a, r, o) => { spion(a, r, o); setAaben(a); }}
         slaegter={SLAEGTER} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={vi.fn()}
-        onPersoner={vi.fn()} onSlaegtskab={vi.fn()} onForside={vi.fn()}
+        onPersoner={vi.fn()} onSlaegtskab={vi.fn()} onMinSide={vi.fn()} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={false} />;
     }
     render(<MedAabenVaelger />);
