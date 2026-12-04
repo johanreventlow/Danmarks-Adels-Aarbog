@@ -231,10 +231,12 @@ def _er_laant_valg(r: dict, c: dict, godsregel: bool) -> bool:
     godsets genbrugsmål eller følgested) kan ikke være en by/et sogn/herred/amt; en kirke eller en bygning kan ikke være
     en by/bydel/sogn. Så er identitet udelukket, uanset hvad der blev valgt."""
     t = c.get("type")
-    if godsregel or r["art"] == "gods":
+    foer_type = (r.get("foer") or {}).get("type")   # stedets nuværende type i databasen (arkrækker står med type None)
+    if godsregel or r["art"] == "gods" or foer_type == "gods":
         return t in LAANT_FOR_GODS
     navn = r.get("navn") or ""
-    if match.raekketype(navn) == "kirke" or match.har_bygningsaffiks(navn) or r.get("type") in ("kirke", "bygning"):
+    if (match.raekketype(navn) == "kirke" or match.har_bygningsaffiks(navn)
+            or r.get("type") in ("kirke", "bygning") or foer_type in ("kirke", "bygning")):
         return t in LAANT_FOR_BYGNING
     return False
 

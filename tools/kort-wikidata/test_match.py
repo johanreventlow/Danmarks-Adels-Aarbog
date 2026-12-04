@@ -907,7 +907,6 @@ def test_r2_uden_etiketter_er_reglen_inaktiv():
 
 @pytest.mark.parametrize("labels,aliaser,navn", [
     (["Nordhoff"], ["Nordhof"], "Nordhof"),                      # historisk stavevariant: Levenshtein 1
-    (["Vesterby Kommune"], ["Vesterby"], "Vesterby"),            # aliasset er indeholdt i labelen
     (["Nordhof"], ["Sydby"], "Nordhof"),                         # navnet rammer labelen: ikke kun alias
     (["Nordhof"], ["Nordhof"], "Nordhof"),                       # både label og alias
 ])
@@ -923,9 +922,17 @@ def test_fund6_administrative_ord_goer_ikke_et_alias_beslaegtet_med_labelen():
     k = ctx(e, {"Q300004": et(["Nordhof Kommune"], ["Kommune"])})
     r = klassificer(sted("Kommune"), k)
     assert (r["niveau"], r["qid_rolle"]) == (2, "laant")
-    # men aliaset »Nordhof« er slægt med labelen (efter fjernelse af ordet): forbliver niveau 1
+    # administrativt ord i labelen, som rækkens navn ikke bærer: aliaset »Nordhof« er stadig kun et alias på kommunen
     e = [ent("Q300004", ["Nordhof Kommune", "Nordhof"], "Q9003", 55.5, 10.0)]
-    assert klassificer(sted("Nordhof"), ctx(e, {"Q300004": et(["Nordhof Kommune"], ["Nordhof"])}))["niveau"] == 1
+    r = klassificer(sted("Nordhof"), ctx(e, {"Q300004": et(["Nordhof Kommune"], ["Nordhof"])}))
+    assert (r["niveau"], r["qid_rolle"]) == (2, "laant")
+    e = [ent("Q300004", ["Nordhof Sogn", "Nordhof"], "Q9003", 55.5, 10.0)]
+    r = klassificer(sted("Nordhof"), ctx(e, {"Q300004": et(["Nordhof Sogn"], ["Nordhof"])}))
+    assert (r["niveau"], r["qid_rolle"]) == (2, "laant")
+    # rækken bærer selv ordet: uændret identitet
+    e = [ent("Q300004", ["Nordhof Sogn"], "Q9003", 55.5, 10.0)]
+    r = klassificer(sted("Nordhof Sogn"), ctx(e, {"Q300004": et(["Nordhof Sogn"], [])}))
+    assert (r["niveau"], r["qid_rolle"]) == (1, "identitet")
 
 
 def test_fund6_emne_uden_labels_eller_slettet_er_niveau_3_fail_closed():
@@ -1158,3 +1165,32 @@ def test_hent_api_sender_wbgetentities_med_ua_og_afviser_fejlsvar():
 
     with pytest.raises(wikidata.HentFejl):
         wikidata.hent_api(["Q1"], opener=opener_fejl, sov=lambda s: None)
+
+
+def test_fund_c_r4_undtager_herregaard_og_slot_men_ikke_en_generisk_bygning():
+    typer_ = {**TYPER, "Q9010": "castle", "Q9011": "house"}
+    naer = ent("Q300041", ["Gut Fontenhagen"], "Q9004", 54.2, 10.5)
+    slot = ent("Q300040", ["Pontenhagen"], "Q9010", 56.0, 13.0)
+    k = kontekst([slot, naer], typer_=typer_)
+    k["etiketter"] = None
+    r = match.klassificer(gods("Pontenhagen"), match.slaa_op("Pontenhagen", k), k)
+    assert r["niveau"] == 1 and r["qid"] == "Q300040"          # herregård/slot: specifik nok, ikke R4
+    hus = ent("Q300042", ["Pontenhagen"], "Q9011", 56.0, 13.0)
+    k = kontekst([hus, naer], typer_=typer_)
+    k["etiketter"] = None
+    r = match.klassificer(gods("Pontenhagen"), match.slaa_op("Pontenhagen", k), k)
+    assert r["niveau"] == 3                                      # generisk bygning: niveau 3 (som før)
+
+
+def test_fund_d_etiketter_beregnes_efter_sidste_gennemloeb(tmp_path):
+    _skriv_udtraek(tmp_path)
+    wikidata.hent_alt(tmp_path, run=FalskWikidata(), boks=BOKS, trin=TRIN, sov=lambda s: None)
+    _koer(tmp_path)
+    # en cache, der mangler en QID, som kun et senere gennemløb ender på, skal stoppe (ikke tavst slå R2 fra)
+    k_sti = tmp_path / "cache" / "etiketter.json"
+    ind = json.loads(k_sti.read_text(encoding="utf-8"))
+    mangler = next(iter(ind))
+    del ind[mangler]
+    k_sti.write_text(json.dumps(ind), encoding="utf-8")
+    ud = match.koer(tmp_path, BOKS, TRIN)
+    assert ud.get("mangler_etiketter") and mangler in json.loads((tmp_path / "mangler-etiketter.json").read_text())

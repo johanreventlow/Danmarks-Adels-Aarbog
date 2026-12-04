@@ -1339,3 +1339,14 @@ def test_r5_niveau_1_kort_viser_stadig_raekkens_vaerdi(tmp_path):
     assert data["kort"][0]["eget"]["laant"] is False
     kort = render(tmp_path, tmp_path / "ud" / "a.html")["made"][0]
     assert "Rækkens værdi" in kort and "Punkt lånt fra" not in kort
+
+
+@pytest.mark.parametrize("foer_type,rolle,niveau", [("gods", "laant", 2), ("by", "identitet", 1)])
+def test_fund_a_stedets_type_i_databasen_afgoer_godsreglen(tmp_path, foer_type, rolle, niveau):
+    s = tre(412)
+    s["navn"] = "Nordholm"
+    s["foer"]["type"] = foer_type
+    q = s["kandidater"][0]["qid"]                              # kandidaten er en by
+    ud, r = _flet_ark(tmp_path, [s], {"sted:412": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    assert (ud["sted:412"]["qid_rolle"], ud["sted:412"]["niveau"]) == (rolle, niveau)
+    assert r["praecis_nedgraderet"] == ([] if niveau == 1 else ["sted:412"])

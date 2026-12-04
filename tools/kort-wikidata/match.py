@@ -398,7 +398,7 @@ def _beslaegtet(a: str, b: str) -> bool:
 
 
 ADMIN_ORD = frozenset({"kommune", "kommun", "municipality", "gemeinde", "kreis", "landkreis", "amt", "sogn", "parish",
-                       "socken", "herred"})
+                       "socken", "herred", "kirchspiel"})
 
 
 def _label_noegle(s: str) -> str:
@@ -425,6 +425,12 @@ def alias_paa_stoerre_sted(navn: str, qid: str, kontekst: dict) -> str | None:
     if vn & labels:
         return None
     ramt = vn & aliaser
+    # Bærer emnets label(s) et administrativt ord (kommune, sogn …), som rækkens eget navn ikke bærer, er emnet et
+    # større sted (»Nordhof Kommune« for rækken »Nordhof«), selv om aliaset ligner labelen.
+    raekke_ord = {o for v, _ in varianter(foldud(navn)) for o in norm(v).split()}
+    label_admin = {o for x in et["labels"] for o in norm(x).split()} & ADMIN_ORD
+    if ramt and (label_admin - raekke_ord):
+        return "alias"
     if ramt and not any(_beslaegtet(a, l) for a in ramt for l in label_noegler):
         return "alias"
     return None
@@ -498,7 +504,8 @@ def _efterregler(raekke: dict, gods: bool, valgt: dict, ptype: str | None, lat, 
     # R4: et gods' egen type er valgtes type (en landsby ved et gods på by-niveau er ikke specifik nok); et stedes er
     # dets art ud fra navnet/typen.
     r4_type = valgt["type"] if gods else ptype
-    if r4_type not in IKKE_NAERNAVN:
+    herregaard = valgt["type"] in ("gods", "bygning") and _herregaardsagtig(valgt)  # herregård/slot/palæ: specifik nok
+    if r4_type not in IKKE_NAERNAVN and not (herregaard and valgt.get("art", "fuld") == "fuld"):
         naer = naernavn_gods(navn, qid, kontekst)
         if naer:
             r = _res(3, f"nærnavn-gods: {naer[0].get('label') or naer[0]['qid']} ({naer[0]['qid']}) har næsten samme "
@@ -867,19 +874,30 @@ def koer(mappe, boks=None, trin=None) -> dict:
     # etiketter og samler QID'erne (reglen ændrer aldrig en rækkes QID, så mængden er den samme med dem); mangler nogen,
     # skrives listen, og der skrives ingen match.jsonl.
     etiketter = wikidata.laes_etiketter(mappe)
-    res1, res, gres = klassificer_alt()
-    behov = sorted({r["qid"] for gruppe in (res1, res, gres) for r in gruppe.values()
-                    if r["niveau"] in (1, 2) and r.get("qid")})
-    mangler_et = [q for q in behov if q not in etiketter]
-    if mangler_et:
+
+    def mangler_fra(grupper) -> list[str]:
+        behov = {r["qid"] for gruppe in grupper for r in gruppe.values() if r["niveau"] in (1, 2) and r.get("qid")}
+        return sorted(q for q in behov if q not in etiketter)
+
+    def stop(mangler_et) -> dict:
         _skriv_atomisk(mappe / "mangler-etiketter.json", json.dumps(mangler_et, ensure_ascii=False))
         print(f"FEJL: {len(mangler_et)} QID'er mangler etiketter (labels/aliaser) — kør "
               f"`python3 -I tools/kort-wikidata/wikidata.py --etiketter <mappe>`, derefter match igen. "
               f"Ingen ny match.jsonl skrevet: en match.jsonl/match.jsonl.sha256 fra en tidligere kørsel er FORÆLDET og må "
               f"ikke bruges.")
         return {"linjer": 0, "sha256": None, "fejl": 0, "taelling": {}, "mangler_etiketter": len(mangler_et)}
+
+    res1, res, gres = klassificer_alt()
+    mangler_et = mangler_fra((res1, res, gres))
+    if mangler_et:
+        return stop(mangler_et)
     k["etiketter"] = etiketter
     res1, res, gres = klassificer_alt()
+    # Efter etiketterne kan et andet gennemløb ende på et QID, første gennemløb ikke så: beregn behovet igen, så R2
+    # aldrig er tavst slået fra for et QID uden etiketter.
+    mangler_et = mangler_fra((res1, res, gres))
+    if mangler_et:
+        return stop(mangler_et)
     alle_map = {s["id"]: s for s in alle_steder}
     d0 = [{**s, "match": res[s["id"]],
            "kontekstkrav": kontekstkrav(raekke("sted", s, _punkt(s.get("parent_id"), stedmap, res)), k)[0]
