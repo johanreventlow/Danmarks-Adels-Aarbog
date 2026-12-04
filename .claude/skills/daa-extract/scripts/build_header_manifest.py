@@ -160,8 +160,8 @@ def _scan(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[d
     return headers, posts, ranges
 
 
-def _scan_generel(text: str, gp: dict[str, Any]
-                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+def scan_generel(text: str, gp: dict[str, Any]
+                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Som _scan, men overskrifterne læses af segment.stamtavle_forloeb (samme afgørelser som den
     generelle segmenter): linjens romertal kun via linjeoverskrift eller sidehoved; øvrige
     romertal er kuld, også i én-linjes-formen »<ordinal> slægtled, <romertal>, nr. a-b«, som giver
@@ -303,7 +303,7 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
     if grammar == '2018-20':
         headers, posts, ranges = _scan(rendition_bytes.decode('utf-8'))
     else:
-        headers, posts, ranges = _scan_generel(rendition_bytes.decode('utf-8'), segment.UDGAVE_PROFILER[grammar])
+        headers, posts, ranges = scan_generel(rendition_bytes.decode('utf-8'), segment.UDGAVE_PROFILER[grammar])
     legacy_by_key = {row['record_key']: row for row in legacy}
 
     placements = []
