@@ -17,7 +17,9 @@
 # friske _hn og _hd og klonerne _hv1, _hv2, _hv3, _hk1, _hk2, _hl, _hsa, _hsb, _hy (af _ha) og _hsc (af _hb) (L1a Task 3)
 # og (fix-runde 1) den friske _hq og klonerne _hps, _hf1, _hf3, _hpa, _hpb (af _ha) og _hf2 (af _hb) samt (L1a Task 4)
 # klonerne _ec (af _e) og _ub (af _a) og (PR 1's fix-bølge) klonerne _hst1, _hst3, _hsl1, _hsl2, _hdp1, _hdp3, _hkv1, _hkv3, _htr, _han, _hhs (af _ha),
-# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a).
+# _hst2, _hdp2, _hkv2 (af _hb) og _er (af _a) samt (L1a PR 2, Task 5) klonerne _hsw1, _hsw3 (af _ha) og _hsw2 (af _hb)
+# og (Task 6) _hpc1, _hpc3 (af _ha) og _hpc2 (af _hb) og (Task 7) _hrp1, _hrp3 (af _ha), _hrp2 (af _hb) og _hrp4 (af _hrp1) og (PR 2, N1/N2 og Codex' smalle runde) de friske baser _tr1, _tr2, _tr3, _tr4, _ru1, _ru2, _ru3, _ke1, _ke2 og _ke3
+# (schema.sql + db-rls.sql uden test-fixture.sql).
 # Ved succes droppes de alle; ved fejl står de tilbage til fejlfinding.
 # Tilfældene (hver skriver én linje »OK <navn>«):
 #   alt_fundet                       før → import → efter: exit 0, og antallet af diffnøgler = antallet af distinkte
@@ -143,6 +145,23 @@
 #   haendelse_slettet_fejler         (fix-bølgen, C3) _hhs (af _ha): p1's person_create-hændelse slettet uden om listen og
 #                                    p2's slettet med en DELETE-listerække (-v trin=haendelse_slettet) → to
 #                                    INDHOLDSHASH_RAEKKE_MANGLER med »AUDITPAYLOAD:« (før: grøn, auditpayload=2, tavst).
+#   tekstrevision_samme_total        (PR 2, N1) den RIGTIGE source_text_revision under en import
+#                                    (import-kontrol/test-tekstrevision.sql -v variant=a) i de friske baser _tr1 og _tr2
+#                                    (sekvenserne rykket 1000 frem før fixturen): samme TOTAL; tekstversionen, den
+#                                    forældede fortolkning og dispositionerne med text_id står i linjerne (før:
+#                                    INDHOLDSHASH_JSON_NOEGLE_UKENDT for text_id, og evidence med batch_id/before_text_id råt).
+#   tekstrevision_tilhoer_opdages    (PR 2, N2) samme revision, hvor ægteskabsforslagets parter peger på hinandens persona
+#                                    (_tr3, -v variant=parter) eller ægtefællens mention på det gamle sæt tilhører en anden
+#                                    persona (_tr4, -v variant=persona): TOTAL ≠ _tr1's, kun revisionens AUDITPAYLOAD-linje
+#                                    afviger (før, med N1 alene: samme TOTAL, fordi persona-id'erne og fortolkningsnøglen
+#                                    blev filtreret ud af kvitteringen).
+#   record_uuid_noegler              (PR 2, Codex' smalle runde) unummererede poster med record_key 'record-' ||
+#                                    private.deterministic_uuid(…) (planens designvalg 8): source_text_revision
+#                                    (test-tekstrevision.sql -v noegle=…; _ru1, _ru2 med rykkede sekvenser, _ru3 med en
+#                                    anden nøgle) og source_evidence → clause_evidence → interpretation_proposal
+#                                    (test-klausulevidens.sql; _ke1, _ke2, _ke3 tilsvarende): samme TOTAL med samme
+#                                    nøgle, anden TOTAL med en anden; nøglen står eksakt i AUDITPAYLOAD-linjerne. Før:
+#                                    INDHOLDSHASH_JSON_UUID_RAA for element_id i evidenskolonnerne, ingen TOTAL.
 #   aendring_opdages                 (Task 9) frisk base _hc med samme import plus en fjerde batch, der sætter én
 #                                    importpersons koen (test-import.sql -v aendring=1) → TOTAL ≠ _ha's, og præcis én
 #                                    linje (person) afviger. Derefter en opdigtet listerække (UPDATE på en eksisterende
@@ -165,6 +184,26 @@
 #                                    samme import. Kræver: basernes standardkollation ordner metadataens nøgler forskelligt
 #                                    (reimport_canonical_json_text afviger, så testen kan blive rød), source_rendition står
 #                                    i hashen, TOTAL ≠ _ha's (metadataen er synlig), og TOTAL _kc = TOTAL _ki.
+#   struktur_under_import_groen      (L1a PR 2, Task 5) structure_create med den rigtige writer under importen
+#   struktur_ingen_fremmed_aendring  testslaegt-st-import (struktur-fixture.sql, struktur-import.sql -v kollision=1) på
+#   struktur_writer_samme_total      _hsw1 og _hsw2 (forskudte id'er): sammenlign.sql grøn, uberoert.sql UBEROERT_OK 0
+#   struktur_writer_byttet_opdages   (et afvist forsøg med fixturpersonens linjekode IX), samme TOTAL; _hsw3 med linje II
+#                                    under linje I (struktur-byttet.sql): TOTAL afviger, én lineage-linje.
+#   persona_under_import_groen       (L1a PR 2, Task 6) S1 (source_evidence) og S2b (record_persona_create) med de
+#   persona_ingen_fremmed_aendring   rigtige writere under importen testslaegt-pc-import (persona-fixture.sql,
+#   persona_writer_samme_total       persona-import.sql -v afvist=1) på _hpc1 og _hpc2 (forskudte id'er): sammenlign.sql
+#   persona_writer_byttet_opdages    grøn, uberoert.sql UBEROERT_OK 0 (et afvist forsøg; den fremmede persona uberørt),
+#                                    samme TOTAL med en record-<uuid>-nøgle; _hpc3 med byttede personanøgler
+#                                    (persona-byttet.sql): TOTAL afviger i personaernes mentionlinjer.
+#   placering_under_import_groen     (L1a PR 2, Task 7) S0, S1 og S4 (header_evidence og record_placement) med de rigtige
+#   placering_ingen_fremmed_aendring writere under importen testslaegt-pl-import (placering-fixture.sql med en fremmed
+#   placering_writer_samme_total     slægt og to placeringer på samme kilde; placering-import.sql -v afvist=1) på _hrp1 og
+#   placering_writer_byttet_opdages  _hrp2 (forskudte id'er): sammenlign.sql grøn, uberoert.sql UBEROERT_OK 0 (det afviste
+#   placering_evidens_lukket         forsøg på den fremmede post; de fremmede placeringer uberørte), samme TOTAL med en
+#                                    record-<uuid>-nøgle; _hrp3 med byttede numre/slægtled for p1 og p2 (rigtig writer,
+#                                    -v byttet=1): TOTAL afviger i placerings- og afgørelseslinjerne. _hrp4 (klon af
+#                                    _hrp1): afgørelsens evidence med en ukendt nøgle, et ukendt niveau i header_ids og en
+#                                    rå værdi (placering-evidens.sql) → INDHOLDSHASH_JSON_NOEGLE_UKENDT/_JSON_UUID_RAA.
 #   Hver indholdshash-kørsel, der skal være grøn, kræver exit 0, mangler=0, tabel_ukendt=0, fund=0 og TOTAL som sidste
 #   linje.
 # En negativ sammenligning tæller kun, hvis exit ≠ 0 kommer fra værktøjets egen fejl (linjen IMPORT_SAMMENLIGNING_FEJL
@@ -190,9 +229,13 @@ HQ="${p}_hq"; HPS="${p}_hps"; HF1="${p}_hf1"; HF2="${p}_hf2"; HF3="${p}_hf3"; HP
 EC="${p}_ec"; UB="${p}_ub"
 HST1="${p}_hst1"; HST2="${p}_hst2"; HST3="${p}_hst3"; HSL1="${p}_hsl1"; HSL2="${p}_hsl2"; ER="${p}_er"; HDP1="${p}_hdp1"; HDP2="${p}_hdp2"; HDP3="${p}_hdp3"
 HKV1="${p}_hkv1"; HKV2="${p}_hkv2"; HKV3="${p}_hkv3"; HTR="${p}_htr"; HAN="${p}_han"; HHS="${p}_hhs"
+HSW1="${p}_hsw1"; HSW2="${p}_hsw2"; HSW3="${p}_hsw3"; HPC1="${p}_hpc1"; HPC2="${p}_hpc2"; HPC3="${p}_hpc3"
+HRP1="${p}_hrp1"; HRP2="${p}_hrp2"; HRP3="${p}_hrp3"; HRP4="${p}_hrp4"
+TR1="${p}_tr1"; TR2="${p}_tr2"; TR3="${p}_tr3"; TR4="${p}_tr4"; RU1="${p}_ru1"; RU2="${p}_ru2"; RU3="${p}_ru3"; KE1="${p}_ke1"; KE2="${p}_ke2"; KE3="${p}_ke3"
 BASER=("$T" "$A" "$U" "$C" "$M" "$R" "$F" "$E" "$E1" "$E2" "$S" "$HA" "$HB" "$HC" "$KR" "$KC" "$KI" "$HS" "$HO" "$HT" "$HP" "$HX1" "$HX2"
        "$HN" "$HD" "$HV1" "$HV2" "$HV3" "$HK1" "$HK2" "$HL" "$HSA" "$HSB" "$HSC" "$HY" "$HQ" "$HPS" "$HF1" "$HF2" "$HF3" "$HPA" "$HPB"
-       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS")
+       "$EC" "$UB" "$HST1" "$HST2" "$HST3" "$HSL1" "$HSL2" "$ER" "$HDP1" "$HDP2" "$HDP3" "$HKV1" "$HKV2" "$HKV3" "$HTR" "$HAN" "$HHS"
+       "$HSW1" "$HSW2" "$HSW3" "$HPC1" "$HPC2" "$HPC3" "$HRP1" "$HRP2" "$HRP3" "$HRP4" "$TR1" "$TR2" "$TR3" "$TR4" "$RU1" "$RU2" "$RU3" "$KE1" "$KE2" "$KE3")
 # sammenlign() bruger IMP_FAST som import_id, når den er sat (kontrolraekke_aendret ændrer import_key, som imp() slår op på).
 IMP_FAST=
 # Valgfrit 2. argument: en mappe, hvor sammenligningernes udskrifter (*.log) gemmes til eftersyn.
@@ -238,7 +281,8 @@ ub_roed() { local rc; rc=$(uberoert "$1" "$2" "$3" "$4" "${7:-}")
   [ "$rc" != 0 ] && grep -q '^IMPORT_UBEROERT_FEJL: ' "$4" && grep -q 'division by zero' "$4" && grep -qF "$5: $6 (" "$4" \
     && ! grep -q '^UBEROERT_OK' "$4" \
     || { cat "$4" >&2; fail "uberoert $2 → $3 på $1: forventede $5 for $6, exit ≠ 0 og ingen UBEROERT_OK (exit $rc)"; }; }
-imp() { a "$1" "SELECT id FROM private.creation_import WHERE import_key='testslaegt-s-import'"; }
+# L1a Task 5: IMP_NOEGLE vælger en anden import end den syntetiske (strukturtilfældene bruger testslaegt-st-import).
+imp() { a "$1" "SELECT id FROM private.creation_import WHERE import_key='${IMP_NOEGLE:-testslaegt-s-import}'"; }
 indst() { a "$1" "SELECT vaerdi FROM import_kontrol_test.indstilling WHERE navn='$2'"; }
 felt() { sed -n "s/^IMPORT_SAMMENLIGNING: .*[ (]$2=\([0-9]*\).*/\1/p" "$1"; }
 # Task 9. frisk <db>: en frisk base (schema.sql + db-rls.sql + committet fixture), ikke en klon af skabelonen.
@@ -1088,6 +1132,84 @@ grep -qF "INDHOLDSHASH_RAEKKE_MANGLER: private.reimport_event {\"id\": $hs1} (AU
   || { cat "$tmp/hhs.log" >&2; fail "haendelse_slettet_fejler: forventede to RAEKKE_MANGLER for hændelserne"; }
 echo "OK haendelse_slettet_fejler (slettede reimport_event-rækker → INDHOLDSHASH_RAEKKE_MANGLER, ingen TOTAL)"
 
+# ---------- PR 2: source_text_revision gennem importen (N1/N2, Codex' runde 2 på fix-bølgen) ----------
+# tom_base <db> [ryk]: en frisk base (schema.sql + db-rls.sql) uden test-fixture.sql; med ryk rykkes alle sekvenser i
+# public/private 1000 frem, før test-tekstrevision.sql bygger sin fixture og import.
+tom_base() { createdb "$1"; for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do q "$1" -f "$f"; done
+  if [ "${2:-}" = ryk ]; then
+    a "$1" "SELECT count(setval(format('%I.%I',schemaname,sequencename)::regclass,coalesce(last_value,start_value)+1000,true))
+      FROM pg_sequences WHERE schemaname IN ('public','private')" >/dev/null
+  fi; }
+# tekstrevision_samme_total (N1): den rigtige writer (red_begin_import_batch → red_apply_reimport_source_text_revision →
+# red_finalize_import_batch) på to friske baser med forskellige id'er. Den skriver text_id i clause_disposition.evidence,
+# batch_id/manifest_sha256/before_text_id/actor_name i source_observation_text.evidence og text_id_before/_after i den
+# forældede fortolknings decision_evidence. Før: INDHOLDSHASH_JSON_NOEGLE_UKENDT (text_id), og source_observation_text's
+# evidence blev hashet råt. Nu: lukkede projektioner, text_id'er som tekstversionens stabile nøgle; samme TOTAL.
+tom_base "$TR1"; tom_base "$TR2" ryk
+koer "$TR1" "$D/test-tekstrevision.sql" -v variant=a
+koer "$TR2" "$D/test-tekstrevision.sql" -v variant=a
+tot_tr1=$(idhash "$TR1" "$tmp/tr1.log"); tot_tr2=$(idhash "$TR2" "$tmp/tr2.log")
+idlinjer "$tmp/tr1.log" > "$tmp/tr1.linjer"; allelinjer "$tmp/tr1.log" > "$tmp/tr1.alle"
+[ "$(a "$TR1" "SELECT count(*) FROM private.clause_disposition WHERE evidence ? 'text_id'")" -gt 0 ] \
+  && [ "$(a "$TR1" "SELECT string_agg(s.id::text,',') FROM private.source_observation_text s")" \
+       != "$(a "$TR2" "SELECT string_agg(s.id::text,',') FROM private.source_observation_text s")" ] \
+  && [ "$(a "$TR1" "SELECT max(id) FROM private.reimport_event")" != "$(a "$TR2" "SELECT max(id) FROM private.reimport_event")" ] \
+  || fail "tekstrevision_samme_total: writeren skrev ikke text_id, eller id'erne er ens på $TR1 og $TR2"
+[ "$tot_tr1" = "$tot_tr2" ] && [ "$(grep -c '^private\.source_observation_text|' "$tmp/tr1.linjer")" = 1 ] \
+  && [ "$(grep -c '^private\.clause_disposition|' "$tmp/tr1.linjer")" = 4 ] \
+  && [ "$(grep -c '^private\.interpretation|' "$tmp/tr1.linjer")" = 1 ] \
+  && grep -q '^AUDITPAYLOAD|private\.reimport_event|source_text_revision|' "$tmp/tr1.alle" \
+  || { allelinjer "$tmp/tr2.log" | diff "$tmp/tr1.alle" - >&2 || true; fail "tekstrevision_samme_total: TOTAL $tot_tr1 ($TR1) / $tot_tr2 ($TR2)"; }
+echo "OK tekstrevision_samme_total (TOTAL $tot_tr1 ens for den rigtige source_text_revision med forskellige id'er)"
+
+# tekstrevision_tilhoer_opdages (N2): revisionen læser, men skriver ikke parterne og persona-koblingerne om; kvitteringens
+# parties_dropped og personas_on_old_set er det eneste sted, de ses. Før fjernede projektionen source_persona_id,
+# interpretation_key og uuid-elementerne og sorterede resten som mængde, så byttede parter eller en anden persona på
+# det gamle sæt gav samme TOTAL. Nu omsættes de til fortolkningsfamiliens og personaens stabile nøgle før sorteringen.
+tom_base "$TR3"; tom_base "$TR4"
+koer "$TR3" "$D/test-tekstrevision.sql" -v variant=parter
+koer "$TR4" "$D/test-tekstrevision.sql" -v variant=persona
+tot_tr3=$(idhash "$TR3" "$tmp/tr3.log"); tot_tr4=$(idhash "$TR4" "$tmp/tr4.log")
+allelinjer "$tmp/tr3.log" > "$tmp/tr3.alle"; allelinjer "$tmp/tr4.log" > "$tmp/tr4.alle"
+for k in 3 4; do
+  [ "$(afvigende "$tmp/tr1.alle" "$tmp/tr$k.alle")" = 'AUDITPAYLOAD|private.reimport_event|source_text_revision ' ] \
+    && [ "$(LC_ALL=C comm -3 "$tmp/tr1.alle" "$tmp/tr$k.alle" | wc -l | tr -d ' ')" = 2 ] \
+    || { diff "$tmp/tr1.alle" "$tmp/tr$k.alle" >&2 || true; fail "tekstrevision_tilhoer_opdages: _tr$k skulle afvige fra _tr1 i præcis revisionens AUDITPAYLOAD-linje"; }
+done
+[ "$tot_tr3" != "$tot_tr1" ] && [ "$tot_tr4" != "$tot_tr1" ] && [ "$tot_tr3" != "$tot_tr4" ] \
+  || fail "tekstrevision_tilhoer_opdages: TOTAL $tot_tr1 / $tot_tr3 (parter) / $tot_tr4 (persona) skulle være forskellige"
+echo "OK tekstrevision_tilhoer_opdages (byttede parter: $tot_tr3; anden persona på det gamle sæt: $tot_tr4; ≠ $tot_tr1)"
+
+# record_uuid_noegler (PR 2, Codex' smalle runde på N1/N2): de fem unummererede poster har record_key 'record-' ||
+# private.deterministic_uuid(…) (planens designvalg 8; stabil, ikke en database-id). Elementnøglen
+# <operation>:record-<uuid> står i clause_disposition.evidence (clause_evidence, interpretation_proposal,
+# source_text_revision), source_observation_text.evidence og interpretation.decision_evidence. Før: UUID-vagten under
+# behold afviste den (INDHOLDSHASH_JSON_UUID_RAA, ingen TOTAL). Nu: reglen elementnoegle bevarer den eksakt, og
+# payload-projektionen gør ikke record-<uuid> til <uuid> (så to unummererede poster ikke falder sammen).
+tom_base "$RU1"; tom_base "$RU2" ryk; tom_base "$RU3"; tom_base "$KE1"; tom_base "$KE2" ryk; tom_base "$KE3"
+nk_a=$(a "$RU1" "SELECT 'record-'||private.deterministic_uuid('{\"efter_record_key\":\"testslaegt-u\",\"ordinal\":1,\"unummereret\":true}')")
+nk_b=$(a "$RU1" "SELECT 'record-'||private.deterministic_uuid('{\"efter_record_key\":\"testslaegt-u\",\"ordinal\":2,\"unummereret\":true}')")
+[[ "$nk_a" =~ ^record-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] && [ "$nk_a" != "$nk_b" ] \
+  || fail "record_uuid_noegler: nøglerne $nk_a / $nk_b har ikke formen record-<uuid>"
+koer "$RU1" "$D/test-tekstrevision.sql" -v variant=a -v noegle="$nk_a"
+koer "$RU2" "$D/test-tekstrevision.sql" -v variant=a -v noegle="$nk_a"
+koer "$RU3" "$D/test-tekstrevision.sql" -v variant=a -v noegle="$nk_b"
+koer "$KE1" "$D/test-klausulevidens.sql" -v noegle="$nk_a"
+koer "$KE2" "$D/test-klausulevidens.sql" -v noegle="$nk_a"
+koer "$KE3" "$D/test-klausulevidens.sql" -v noegle="$nk_b"
+tot_ru1=$(idhash "$RU1" "$tmp/ru1.log"); tot_ru2=$(idhash "$RU2" "$tmp/ru2.log"); tot_ru3=$(idhash "$RU3" "$tmp/ru3.log")
+tot_ke1=$(idhash "$KE1" "$tmp/ke1.log"); tot_ke2=$(idhash "$KE2" "$tmp/ke2.log"); tot_ke3=$(idhash "$KE3" "$tmp/ke3.log")
+[ "$tot_ru1" = "$tot_ru2" ] && [ "$tot_ru1" != "$tot_ru3" ] && [ "$tot_ke1" = "$tot_ke2" ] && [ "$tot_ke1" != "$tot_ke3" ] \
+  || fail "record_uuid_noegler: source_text_revision $tot_ru1/$tot_ru2/$tot_ru3, klausulkæden $tot_ke1/$tot_ke2/$tot_ke3"
+# Writerne skrev faktisk nøglen i evidenskolonnerne, og den står eksakt (ikke som <uuid>) i AUDITPAYLOAD-linjerne.
+[ "$(a "$KE1" "SELECT count(*) FROM private.clause_disposition WHERE evidence->>'element_id' LIKE '%:$nk_a'")" = 3 ] \
+  && [ "$(a "$RU1" "SELECT count(*) FROM private.source_observation_text WHERE evidence->>'element_id'='source-text-revision:$nk_a'")" = 1 ] \
+  && [ "$(grep -c "^AUDITPAYLOAD|private\.reimport_event|[a-z_]*|[a-z-]*:$nk_a|" "$tmp/ke1.log")" = 3 ] \
+  && [ "$(grep -c "^AUDITPAYLOAD|private\.reimport_event|source_text_revision|source-text-revision:$nk_a|" "$tmp/ru1.log")" = 1 ] \
+  && ! grep -q '<uuid>' "$tmp/ke1.log" \
+  || { cat "$tmp/ke1.log" >&2; fail "record_uuid_noegler: nøglen står ikke i evidence og eksakt i AUDITPAYLOAD-linjerne"; }
+echo "OK record_uuid_noegler (record-<uuid>: source_text_revision $tot_ru1, klausulkæden $tot_ke1 ens med andre id'er; en anden nøgle: $tot_ru3 / $tot_ke3)"
+
 # ---------- aendring_opdages (Task 9) ----------
 # Samme import i en frisk base plus en fjerde batch, der ændrer én opdigtet værdi (en importpersons koen): TOTAL skal
 # afvige fra _ha's, og præcis én linje (person) må være forskellig (audit-rækkerne fra den ekstra batch tæller ikke).
@@ -1191,6 +1313,227 @@ idlinjer "$tmp/kc.log" > "$tmp/kc.linjer"; idlinjer "$tmp/ki.log" > "$tmp/ki.lin
 [ "$tot_kc" = "$tot_ki" ] \
   || { diff "$tmp/kc.linjer" "$tmp/ki.linjer" >&2 || true; fail "samme_total_paa_tvaers_af_kollation: TOTAL $tot_kc (C) ≠ $tot_ki (ICU en-US)"; }
 echo "OK samme_total_paa_tvaers_af_kollation (TOTAL $tot_kc på C og ICU en-US; skemaets nøgleorden C $orden_kc ≠ ICU $orden_ki)"
+
+# ---------- L1a Task 5: structure_create med den rigtige writer (udførelsens Ruling 14 og 16) ----------
+# _hsw1 (klon af _ha) og _hsw2 (klon af _hb: sekvenserne rykket 1000 frem, så kilde-, slægts- og linje-id'er er andre):
+# struktur-fixture.sql committes (kilde med sekvens-id, strukturprofil, importen testslaegt-st-import og en eksisterende
+# person med person_external_id-linje IX i kilden), derefter foer → struktur-import.sql -v kollision=1 (et afvist forsøg
+# med linjekoden IX og derefter testslaegt-a med linjerne I og II, begin → writer → finalize, committet) → efter.
+#   struktur_under_import_groen       sammenlign.sql grøn på begge baser.
+#   struktur_ingen_fremmed_aendring   uberoert.sql: exit 0 og UBEROERT_OK 0 (det afviste forsøg og den rigtige kørsel rører
+#                                     ingen eksisterende række; fixturens person med linjen IX er i før-snapshottet).
+#   struktur_writer_samme_total       indholdshash.sql på writerens output: samme TOTAL på _hsw1 og _hsw2, og kilde-, slægts-
+#                                     og linje-id'erne er forskellige; de ni strukturlinjer og writerens AUDITPAYLOAD-linje
+#                                     står der.
+#   struktur_writer_byttet_opdages    _hsw3 (klon af _ha) med samme kørsel, hvorefter linje II hænges under linje I i stedet
+#                                     for roden (struktur-byttet.sql): TOTAL afviger, og kun én lineage-linje afviger.
+for f in struktur-hjaelpere.sql struktur-fixture.sql struktur-import.sql struktur-byttet.sql; do
+  [ -f "$D/$f" ] || fail "struktur: $D/$f mangler"
+done
+IMP_NOEGLE=testslaegt-st-import
+createdb -T "$HA" "$HSW1"; createdb -T "$HB" "$HSW2"; createdb -T "$HA" "$HSW3"
+for d in "$HSW1" "$HSW2"; do
+  koer "$d" "$D/struktur-fixture.sql"
+  snap "$d" st_foer
+  koer "$d" "$D/struktur-import.sql" -v kollision=1
+  snap "$d" st_efter
+  groen "$d" st_foer st_efter "$tmp/$d.sammenlign.log"
+  ub_groen "$d" st_foer st_efter "$tmp/$d.uberoert.log" 0
+  [ "$(a "$d" "SELECT count(*) FROM import_kontrol.snapshot WHERE navn='st_foer' AND tabel='person_external_id'
+               AND pk=jsonb_build_object('person_id',$(indst "$d" st.person),'source_id',$(indst "$d" st.source))")" = 1 ] \
+    || fail "struktur_ingen_fremmed_aendring: fixturens person med linjen IX står ikke i før-snapshottet på $d"
+  [ "$(a "$d" "SELECT count(*) FROM public.slaegt WHERE slug='testslaegt-x'")" = 0 ] \
+    || fail "struktur_ingen_fremmed_aendring: det afviste forsøg efterlod en slægt på $d"
+done
+echo "OK struktur_under_import_groen (sammenlign.sql grøn på $HSW1 og $HSW2)"
+echo "OK struktur_ingen_fremmed_aendring (UBEROERT_OK 0 på begge baser; kollisionen med linjen IX afvist)"
+sw_ids() { a "$1" "SELECT format('%s/%s/%s',(SELECT id FROM public.slaegt WHERE slug='testslaegt-a'),
+  (SELECT string_agg(id::text,',' ORDER BY kode NULLS FIRST) FROM public.lineage
+    WHERE slaegt_id=(SELECT id FROM public.slaegt WHERE slug='testslaegt-a')),$(indst "$1" st.source))"; }
+sw1=$(sw_ids "$HSW1"); sw2=$(sw_ids "$HSW2")
+[ "$(cut -d/ -f1 <<<"$sw1")" != "$(cut -d/ -f1 <<<"$sw2")" ] && [ "$(cut -d/ -f2 <<<"$sw1")" != "$(cut -d/ -f2 <<<"$sw2")" ] \
+  && [ "$(cut -d/ -f3 <<<"$sw1")" != "$(cut -d/ -f3 <<<"$sw2")" ] \
+  || fail "struktur_writer_samme_total: slægts-, linje- eller kilde-id'er er ens på $HSW1 ($sw1) og $HSW2 ($sw2)"
+tot_sw1=$(idhash "$HSW1" "$tmp/hsw1.log"); tot_sw2=$(idhash "$HSW2" "$tmp/hsw2.log")
+idlinjer "$tmp/hsw1.log" > "$tmp/hsw1.linjer"; idlinjer "$tmp/hsw2.log" > "$tmp/hsw2.linjer"
+cut -d'|' -f1 "$tmp/hsw1.linjer" | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hsw1.tabeller"
+[ "$tot_sw1" = "$tot_sw2" ] \
+  && [ "$(cat "$tmp/hsw1.tabeller")" = ' 3 lineage; 1 lineage_scheme; 2 lineage_scheme_entry; 2 lineage_scheme_entry_lineage; 1 slaegt;' ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|structure_create|structure-create:[0-9a-f]\{64\}|[0-9a-f]\{64\}$' "$tmp/hsw1.log")" = 1 ] \
+  || { cat "$tmp/hsw1.tabeller" >&2; diff "$tmp/hsw1.linjer" "$tmp/hsw2.linjer" >&2 || true
+       grep '^AUDITPAYLOAD' "$tmp/hsw1.log" "$tmp/hsw2.log" >&2 || true
+       fail "struktur_writer_samme_total: TOTAL $tot_sw1 ($HSW1) / $tot_sw2 ($HSW2)"; }
+echo "OK struktur_writer_samme_total (TOTAL $tot_sw1 ens på to baser med forskudte id'er: $sw1 / $sw2)"
+koer "$HSW3" "$D/struktur-fixture.sql"
+koer "$HSW3" "$D/struktur-import.sql"
+koer "$HSW3" "$D/struktur-byttet.sql"
+tot_sw3=$(idhash "$HSW3" "$tmp/hsw3.log")
+idlinjer "$tmp/hsw3.log" > "$tmp/hsw3.linjer"
+[ "$tot_sw3" != "$tot_sw1" ] && [ "$(afvigende "$tmp/hsw1.linjer" "$tmp/hsw3.linjer")" = 'lineage ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hsw1.linjer" "$tmp/hsw3.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hsw1.linjer" "$tmp/hsw3.linjer" >&2 || true
+       fail "struktur_writer_byttet_opdages: TOTAL $tot_sw3 ($HSW3) skulle afvige fra $tot_sw1 i præcis én lineage-linje"; }
+echo "OK struktur_writer_byttet_opdages (linje II under linje I: TOTAL $tot_sw3 ≠ $tot_sw1, én lineage-linje afviger)"
+IMP_NOEGLE=
+
+# ---------- L1a Task 6: record_persona_create med den rigtige writer (udførelsens Ruling 16) ----------
+# _hpc1 (klon af _ha) og _hpc2 (klon af _hb: sekvenserne rykket 1000 frem, så kildens id er et andet, og personaernes
+# uuid'er, der afledes af kilden, også er det): persona-fixture.sql committes (kilde med sekvens-id, profilerne, importen
+# testslaegt-pc-import og en fremmed kildepost med persona), derefter foer → persona-import.sql -v afvist=1 (S1 med
+# source_evidence; et afvist S2b-forsøg med forkert tekst-sha; S2b for personpost 1 og den unummererede post
+# record-<uuid>, committet) → efter.
+#   persona_under_import_groen        sammenlign.sql grøn på begge baser.
+#   persona_ingen_fremmed_aendring    uberoert.sql: exit 0 og UBEROERT_OK 0; den fremmede persona er i før-snapshottet, og
+#                                     det afviste forsøg efterlod ingen persona.
+#   persona_writer_samme_total        indholdshash.sql på writernes output: samme TOTAL på _hpc1 og _hpc2 med forskellige
+#                                     kilde-id'er og persona-uuid'er; S2b's to persona- og to mentionlinjer og to
+#                                     AUDITPAYLOAD-linjer for record_persona_create (den ene med record-<uuid>) står der.
+#   persona_writer_byttet_opdages     _hpc3 (klon af _ha) med samme kørsel, hvorefter de to personaers nøgler byttes
+#                                     (persona-byttet.sql): TOTAL afviger, og kun source_persona_mention-linjer afviger.
+for f in persona-hjaelpere.sql persona-fixture.sql persona-import.sql persona-byttet.sql; do
+  [ -f "$D/$f" ] || fail "persona: $D/$f mangler"
+done
+IMP_NOEGLE=testslaegt-pc-import
+createdb -T "$HA" "$HPC1"; createdb -T "$HB" "$HPC2"; createdb -T "$HA" "$HPC3"
+for d in "$HPC1" "$HPC2"; do
+  koer "$d" "$D/persona-fixture.sql"
+  snap "$d" pc_foer
+  koer "$d" "$D/persona-import.sql" -v afvist=1
+  snap "$d" pc_efter
+  groen "$d" pc_foer pc_efter "$tmp/$d.sammenlign.log"
+  ub_groen "$d" pc_foer pc_efter "$tmp/$d.uberoert.log" 0
+  [ "$(a "$d" "SELECT count(*) FROM import_kontrol.snapshot WHERE navn='pc_foer' AND tabel='private.source_persona'
+               AND pk=jsonb_build_object('id','$(indst "$d" pc.fremmed_persona)')")" = 1 ] \
+    || fail "persona_ingen_fremmed_aendring: den fremmede persona står ikke i før-snapshottet på $d"
+  [ "$(a "$d" "SELECT count(*) FROM private.source_persona WHERE persona_key='pc:testslaegt-pc-p2'")" = 0 ] \
+    || fail "persona_ingen_fremmed_aendring: det afviste forsøg efterlod en persona på $d"
+done
+echo "OK persona_under_import_groen (sammenlign.sql grøn på $HPC1 og $HPC2)"
+echo "OK persona_ingen_fremmed_aendring (UBEROERT_OK 0 på begge baser; det afviste forsøg efterlod intet)"
+pc_ids() { a "$1" "SELECT format('%s/%s',$(indst "$1" pc.source),(SELECT string_agg(id::text,',' ORDER BY persona_key COLLATE \"C\")
+  FROM private.source_persona WHERE source_id=$(indst "$1" pc.source) AND persona_key LIKE 'pc:%'))"; }
+pc1=$(pc_ids "$HPC1"); pc2=$(pc_ids "$HPC2")
+[ "$(cut -d/ -f1 <<<"$pc1")" != "$(cut -d/ -f1 <<<"$pc2")" ] && [ "$(cut -d/ -f2 <<<"$pc1")" != "$(cut -d/ -f2 <<<"$pc2")" ] \
+  || fail "persona_writer_samme_total: kilde-id eller persona-uuid'er er ens på $HPC1 ($pc1) og $HPC2 ($pc2)"
+tot_pc1=$(idhash "$HPC1" "$tmp/hpc1.log"); tot_pc2=$(idhash "$HPC2" "$tmp/hpc2.log")
+idlinjer "$tmp/hpc1.log" > "$tmp/hpc1.linjer"; idlinjer "$tmp/hpc2.log" > "$tmp/hpc2.linjer"
+cut -d'|' -f1 "$tmp/hpc1.linjer" | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hpc1.tabeller"
+[ "$tot_pc1" = "$tot_pc2" ] \
+  && [ "$(cat "$tmp/hpc1.tabeller")" = ' 2 private.extraction_run; 4 private.source_mention; 4 private.source_observation; 2 private.source_persona; 2 private.source_persona_mention; 4 private.source_record; 4 private.source_record_anchor_event; 4 private.source_record_occurrence; 1 private.source_rendition;' ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|record_persona_create|record-persona-create:[^|]*|[0-9a-f]\{64\}$' "$tmp/hpc1.log")" = 2 ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|record_persona_create|record-persona-create:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706|[0-9a-f]\{64\}$' "$tmp/hpc1.log")" = 1 ] \
+  || { cat "$tmp/hpc1.tabeller" >&2; diff "$tmp/hpc1.linjer" "$tmp/hpc2.linjer" >&2 || true
+       grep '^AUDITPAYLOAD' "$tmp/hpc1.log" "$tmp/hpc2.log" >&2 || true
+       fail "persona_writer_samme_total: TOTAL $tot_pc1 ($HPC1) / $tot_pc2 ($HPC2)"; }
+echo "OK persona_writer_samme_total (TOTAL $tot_pc1 ens på to baser med forskudte id'er: $pc1 / $pc2; tabeller $(cat "$tmp/hpc1.tabeller"))"
+koer "$HPC3" "$D/persona-fixture.sql"
+koer "$HPC3" "$D/persona-import.sql"
+koer "$HPC3" "$D/persona-byttet.sql"
+tot_pc3=$(idhash "$HPC3" "$tmp/hpc3.log")
+idlinjer "$tmp/hpc3.log" > "$tmp/hpc3.linjer"
+[ "$tot_pc3" != "$tot_pc1" ] && [ "$(afvigende "$tmp/hpc1.linjer" "$tmp/hpc3.linjer")" = 'private.source_persona_mention ' ] \
+  || { diff "$tmp/hpc1.linjer" "$tmp/hpc3.linjer" >&2 || true
+       fail "persona_writer_byttet_opdages: TOTAL $tot_pc3 ($HPC3) skulle afvige fra $tot_pc1 i source_persona_mention-linjerne"; }
+echo "OK persona_writer_byttet_opdages (byttede personanøgler: TOTAL $tot_pc3 ≠ $tot_pc1, $(LC_ALL=C comm -3 "$tmp/hpc1.linjer" "$tmp/hpc3.linjer" | wc -l | tr -d ' ') source_persona_mention-linjer afviger)"
+IMP_NOEGLE=
+# ---------- L1a Task 7: header_evidence og record_placement med de rigtige writere (udførelsens Ruling 16) ----------
+# _hrp1 (klon af _ha) og _hrp2 (klon af _hb: sekvenserne rykket 1000 frem, så kilde-, slægts-, entry- og rendition-id'er
+# og dermed overskrifternes og placeringernes uuid'er er andre): placering-fixture.sql committes (kilde med sekvens-id,
+# fire profiler, importen testslaegt-pl-import og en fremmed slægt med to placeringer på samme kilde), derefter foer →
+# placering-import.sql -v afvist=1 (S0, S1, S4's overskrifter i to kørsler, et afvist forsøg på den fremmede post og S4's
+# placeringer af fire poster, heraf den unummererede record-<uuid>; committet) → efter.
+#   placering_under_import_groen      sammenlign.sql grøn på begge baser.
+#   placering_ingen_fremmed_aendring  uberoert.sql: exit 0 og UBEROERT_OK 0; de fremmede placeringer og afgørelser er i
+#                                     før-snapshottet og har stadig kun deres egne (migration) rækker.
+#   placering_writer_samme_total      indholdshash.sql på writernes output: samme TOTAL på _hrp1 og _hrp2 med forskellige
+#                                     kilde-id'er og placerings-uuid'er; placerings- og afgørelseslinjerne og
+#                                     AUDITPAYLOAD-linjerne for header_evidence og record_placement (én med record-<uuid>)
+#                                     står der. Afgørelsens evidence (header_ids med observations-uuid'er) går gennem den
+#                                     lukkede projektion (import_kontrol.json_kolonne_regler, reglen overskrift_ids).
+#   placering_writer_byttet_opdages   _hrp3 (klon af _ha) med samme kørsel, men p1 og p2 har byttet nummer og slægtled
+#                                     (placering-import.sql -v byttet=1, rigtig writer): TOTAL afviger, og listens afvigende
+#                                     linjer er kun placerings- og afgørelseslinjer.
+#   placering_overskrift_tilhoersforhold_opdages
+#                                     _hrp4 (klon af _hrp1): p1's header_ids.slaegtled peger på den anden gyldige
+#                                     slægtledsobservation ved tegn 150. TOTAL skal afvige fra _hrp1, og kun afgørelsens
+#                                     linje må afvige. En mutant, der mapper overskrift_ids' værdier til en konstant, skal
+#                                     derfor gøre testen rød.
+#   placering_evidens_lukket          _hrp4: p1's afgørelse med en ukendt evidence-nøgle eller et ukendt
+#                                     niveau i header_ids → INDHOLDSHASH_JSON_NOEGLE_UKENDT; header_ids.linje som tekst
+#                                     → INDHOLDSHASH_JSON_UUID_RAA (placering-evidens.sql).
+for f in placering-hjaelpere.sql placering-fixture.sql placering-import.sql placering-evidens.sql; do
+  [ -f "$D/$f" ] || fail "placering: $D/$f mangler"
+done
+IMP_NOEGLE=testslaegt-pl-import
+createdb -T "$HA" "$HRP1"; createdb -T "$HB" "$HRP2"; createdb -T "$HA" "$HRP3"
+for d in "$HRP1" "$HRP2"; do
+  koer "$d" "$D/placering-fixture.sql"
+  snap "$d" pl_foer
+  koer "$d" "$D/placering-import.sql" -v afvist=1
+  snap "$d" pl_efter
+  groen "$d" pl_foer pl_efter "$tmp/$d.sammenlign.log"
+  ub_groen "$d" pl_foer pl_efter "$tmp/$d.uberoert.log" 0
+  [ "$(a "$d" "SELECT count(*) FROM import_kontrol.snapshot s JOIN private.source_record_placement p ON s.pk=jsonb_build_object('id',p.id)
+               WHERE s.navn='pl_foer' AND s.tabel='private.source_record_placement'
+                 AND p.scheme_entry_id=$(indst "$d" pl.fremmed_entry)")" = 2 ] \
+    || fail "placering_ingen_fremmed_aendring: de fremmede placeringer står ikke i før-snapshottet på $d"
+  [ "$(a "$d" "SELECT string_agg(DISTINCT format('%s/%s',d.version,d.decision_origin),',') FROM private.source_record_placement p
+               JOIN private.source_record_placement_decision d ON d.placement_id=p.id
+               WHERE p.scheme_entry_id=$(indst "$d" pl.fremmed_entry)")" = '1/migration' ] \
+    || fail "placering_ingen_fremmed_aendring: de fremmede placeringer har fået en ny afgørelse på $d"
+done
+echo "OK placering_under_import_groen (sammenlign.sql grøn på $HRP1 og $HRP2)"
+echo "OK placering_ingen_fremmed_aendring (UBEROERT_OK 0 på begge baser; det afviste forsøg på den fremmede post efterlod intet)"
+rp_ids() { a "$1" "SELECT format('%s/%s',$(indst "$1" pl.source),(SELECT string_agg(p.id::text,',' ORDER BY r.record_key COLLATE \"C\")
+  FROM private.source_record_placement p JOIN private.source_record r ON r.id=p.source_record_id
+  WHERE r.source_id=$(indst "$1" pl.source) AND r.record_key NOT LIKE 'testslaegt-pl-fremmed-%'))"; }
+rp1=$(rp_ids "$HRP1"); rp2=$(rp_ids "$HRP2")
+[ "$(cut -d/ -f1 <<<"$rp1")" != "$(cut -d/ -f1 <<<"$rp2")" ] && [ "$(cut -d/ -f2 <<<"$rp1")" != "$(cut -d/ -f2 <<<"$rp2")" ] \
+  || fail "placering_writer_samme_total: kilde-id eller placerings-uuid'er er ens på $HRP1 ($rp1) og $HRP2 ($rp2)"
+tot_rp1=$(idhash "$HRP1" "$tmp/hrp1.log"); tot_rp2=$(idhash "$HRP2" "$tmp/hrp2.log")
+idlinjer "$tmp/hrp1.log" > "$tmp/hrp1.linjer"; idlinjer "$tmp/hrp2.log" > "$tmp/hrp2.linjer"
+cut -d'|' -f1 "$tmp/hrp1.linjer" | LC_ALL=C sort | uniq -c | tr -s ' ' | tr '\n' ';' > "$tmp/hrp1.tabeller"
+[ "$tot_rp1" = "$tot_rp2" ] \
+  && [ "$(cat "$tmp/hrp1.tabeller")" = ' 5 lineage; 2 lineage_scheme; 3 lineage_scheme_entry; 3 lineage_scheme_entry_lineage; 3 private.extraction_run; 4 private.source_mention; 11 private.source_observation; 4 private.source_record; 4 private.source_record_anchor_event; 11 private.source_record_occurrence; 4 private.source_record_placement; 4 private.source_record_placement_decision; 1 private.source_rendition; 2 slaegt;' ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|header_evidence|header-evidence:pl-regel-v[12]:[0-9]*|[0-9a-f]\{64\}$' "$tmp/hrp1.log")" = 7 ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|record_placement|record-placement:[^|]*|[0-9a-f]\{64\}$' "$tmp/hrp1.log")" = 4 ] \
+  && [ "$(grep -c '^AUDITPAYLOAD|private\.reimport_event|record_placement|record-placement:record-3c9e2a1d-7b48-4f05-a6d2-91e8b7c40f53|[0-9a-f]\{64\}$' "$tmp/hrp1.log")" = 1 ] \
+  || { cat "$tmp/hrp1.tabeller" >&2; diff "$tmp/hrp1.linjer" "$tmp/hrp2.linjer" >&2 || true
+       grep '^AUDITPAYLOAD' "$tmp/hrp1.log" "$tmp/hrp2.log" >&2 || true
+       fail "placering_writer_samme_total: TOTAL $tot_rp1 ($HRP1) / $tot_rp2 ($HRP2)"; }
+echo "OK placering_writer_samme_total (TOTAL $tot_rp1 ens på to baser med forskudte id'er: $rp1 / $rp2; tabeller $(cat "$tmp/hrp1.tabeller"))"
+koer "$HRP3" "$D/placering-fixture.sql"
+koer "$HRP3" "$D/placering-import.sql" -v byttet=1
+tot_rp3=$(idhash "$HRP3" "$tmp/hrp3.log")
+idlinjer "$tmp/hrp3.log" > "$tmp/hrp3.linjer"
+[ "$tot_rp3" != "$tot_rp1" ] \
+  && [ "$(afvigende "$tmp/hrp1.linjer" "$tmp/hrp3.linjer")" = 'private.source_record_placement private.source_record_placement_decision ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hrp1.linjer" "$tmp/hrp3.linjer" | wc -l | tr -d ' ')" = 8 ] \
+  || { diff "$tmp/hrp1.linjer" "$tmp/hrp3.linjer" >&2 || true
+       fail "placering_writer_byttet_opdages: TOTAL $tot_rp3 ($HRP3) skulle afvige fra $tot_rp1 i placerings- og afgørelseslinjerne"; }
+echo "OK placering_writer_byttet_opdages (p1 og p2 med byttede numre: TOTAL $tot_rp3 ≠ $tot_rp1, to placerings- og to afgørelseslinjer afviger på hver side)"
+createdb -T "$HRP1" "$HRP4"
+rp_beslutning=$(a "$HRP4" "SELECT 'private.source_record_placement_decision '||jsonb_build_object('id',d.id)::text
+  FROM private.source_record_placement_decision d JOIN private.source_record_placement p ON p.id=d.placement_id
+  JOIN private.source_record r ON r.id=p.source_record_id
+  WHERE r.source_id=$(indst "$HRP4" pl.source) AND r.record_key='testslaegt-pl-p1'")
+koer "$HRP4" "$D/placering-evidens.sql" -v trin=byttet_overskrift
+tot_rp4=$(idhash "$HRP4" "$tmp/hrp4-byttet-overskrift.log")
+idlinjer "$tmp/hrp4-byttet-overskrift.log" > "$tmp/hrp4-byttet-overskrift.linjer"
+[ "$tot_rp4" != "$tot_rp1" ] \
+  && [ "$(afvigende "$tmp/hrp1.linjer" "$tmp/hrp4-byttet-overskrift.linjer")" = 'private.source_record_placement_decision ' ] \
+  && [ "$(LC_ALL=C comm -3 "$tmp/hrp1.linjer" "$tmp/hrp4-byttet-overskrift.linjer" | wc -l | tr -d ' ')" = 2 ] \
+  || { diff "$tmp/hrp1.linjer" "$tmp/hrp4-byttet-overskrift.linjer" >&2 || true
+       fail "placering_overskrift_tilhoersforhold_opdages: TOTAL $tot_rp4 skulle afvige fra $tot_rp1 i præcis p1's afgørelseslinje"; }
+echo "OK placering_overskrift_tilhoersforhold_opdages (p1's slaegtled peger på en anden gyldig observation: TOTAL $tot_rp4 ≠ $tot_rp1; kun afgørelseslinjen afviger)"
+for spec in ukendt_noegle:INDHOLDSHASH_JSON_NOEGLE_UKENDT ukendt_niveau:INDHOLDSHASH_JSON_NOEGLE_UKENDT raa_vaerdi:INDHOLDSHASH_JSON_UUID_RAA; do
+  koer "$HRP4" "$D/placering-evidens.sql" -v trin="${spec%%:*}"
+  idhash_roed "$HRP4" "$tmp/hrp4-${spec%%:*}.log" "${spec##*:}" "$rp_beslutning"
+  [ "$(grep -c '^INDHOLDSHASH_JSON_' "$tmp/hrp4-${spec%%:*}.log")" = 1 ] \
+    || { cat "$tmp/hrp4-${spec%%:*}.log" >&2; fail "placering_evidens_lukket: ${spec%%:*} gav ikke præcis ét fund"; }
+done
+echo "OK placering_evidens_lukket (ukendt nøgle og ukendt niveau → INDHOLDSHASH_JSON_NOEGLE_UKENDT; rå værdi → INDHOLDSHASH_JSON_UUID_RAA)"
+IMP_NOEGLE=
 
 for d in "${BASER[@]}"; do dropdb "$d"; done
 echo IMPORT_SAMMENLIGNING_TEST_OK

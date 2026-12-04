@@ -509,6 +509,17 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-writer.sql
           # 7b L0: syntetisk import med de rigtige writere gennem skrivelisten (indlæser selv v2-bootstrap; ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
+          # 7b L1a Task 5: operationsregistret (læser filer i repoet; kør fra roden) og structure_create (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=struktur -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 6: record_persona_create, slaegt_tekst og de syv prædikater (læser blokken i db-migrations.sql; ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=persona -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 7: header_evidence, record_placement og placeringsplanlæggeren (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=placering -f tests/sql/test-import-evidens.sql
+          # 7b L1a PR 2-slutkontrol M8: røgtest af S2 (clause_evidence) og S3 (fortolkningsforslag) på en slaegt_tekst-record under en import (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slaegt_tekst -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift, en ikke-eksakt operations-CHECK og (PR 2 M1) drift i krop, SECURITY eller search_path (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=acl -f tests/sql/test-import-evidens.sql
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp
           # 7b L0 Task 12: ende-til-ende (pakke → manifest → apply_reimport.R → sammenligning → samme TOTAL på to baser → replay; egne baser e2e_*).
@@ -779,13 +790,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (kort spor 2 · koordinat-proveniens og godssted, fortryd af ældre sæt uden force)
+      - name: Opgradering fra prods skema (7b L1a · import-evidenswritere)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 61719a09 = sidste DB-commit i main efter #619 (oversigt-sti-422, i prod 3/12 §84) — prods SQL før
-        # kort-spor2-koordinater. #422's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-        # Testen fortryder to sæt skrevet før blokken (red_saet_estate, red_sammenlaeg_estate) efter opret_godssted,
-        # prøver driftvagten (KORT_SPOR2_DRIFT), forudsætnings-SQL'en og DDL-fortryd-runbooken (KORT_SPOR2_DATA_FINDES).
-        run: bash tests/sql/test-kort-spor2-upgrade.sh ci_kortsp2_upgrade 61719a09
+        # 7ab5f377 = kort-spor2-koordinater, prods SQL fra 4/12 §87 (DB-filerne identiske med main 8b5a4856).
+        # Kort spor 2's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        run: bash tests/sql/test-import-evidens-upgrade.sh ci_import_evidens_upgrade 7ab5f377
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

@@ -387,8 +387,8 @@ SELECT x.*,
 CREATE FUNCTION pg_temp.ih_auditpayload(p_raekke jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_obj jsonb; v_el text; v_msg text; v_det text; v_trin text:='payload';
 BEGIN
-  v_el:=regexp_replace(p_raekke->>'element_id',
-    '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}','<uuid>','g');
+  -- PR 2: en record-<uuid>-nøgle (designvalg 8, stabil) bevares; andre uuid'er bliver '<uuid>'.
+  v_el:=import_kontrol.uuid_pladsholder(p_raekke->>'element_id');
   v_obj:=jsonb_build_object('operation',p_raekke->'operation','element_id',v_el,
     'source_record_key',p_raekke->'source_record_key','payload',import_kontrol.payload_idfri(p_raekke->'payload'));
   v_trin:='canonical_person_id';

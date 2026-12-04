@@ -3024,7 +3024,7 @@ BEGIN
   END IF;
   SELECT count(*) INTO v_count FROM private.interpretation_predicate
    WHERE status='active' AND introduced_in<>'db-verify-fixture';
-  IF v_count<42 THEN RAISE EXCEPTION 'PREDICATE_SEED_INCOMPLETE: %', v_count; END IF;
+  IF v_count<49 THEN RAISE EXCEPTION 'PREDICATE_SEED_INCOMPLETE: %', v_count; END IF;
   SELECT count(*) INTO v_count FROM private.interpretation_predicate
    WHERE introduced_in='db-verify-fixture';
   IF v_count<>8 THEN RAISE EXCEPTION 'PREDICATE_FIXTURE_SEED_COUNT: %', v_count; END IF;
@@ -3086,6 +3086,10 @@ DECLARE
     'public.red_apply_reimport_relation_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_persona(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_structure_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_header_evidence(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_disposition(uuid,text,jsonb)'::regprocedure,
@@ -14994,3 +14998,171 @@ BEGIN
   RAISE NOTICE 'OK: kort-spor2-koordinater — de fire kolonner NULL-bare uden default; estate_godssted_id_fkey og estate_godssted_id_idx; fem CHECK''er validerede; trigger-, kerne- og inventarfunktionerne DEFINER uden klient-EXECUTE; trg_place_domaene og trg_estate_godssted aktive; vokabularet place_type/koord_kilde/koord_sikkerhed præcist; de nye kolonner versioneres; ingen steder bryder stedreglerne; ingen godser har et område som godssted; inventarvagten uden udækkede par; entity_description afviser fortsat place';
 END $verify_kort_spor2_koordinater$;
 -- END-VERIFY kort-spor2-koordinater
+
+-- BEGIN-VERIFY import-evidens-l1a
+-- 7b L1a PR 2: deploy-kataloget for de fire evidenswritere. Kun katalog- og konfigurationsdata læses; intet skrives.
+-- Prod før blokken er rød, fordi de fire red_apply_reimport_*-funktioner mangler.
+DO $verify_import_evidens_l1a$
+DECLARE
+  -- De fire nye offentlige writere og (sidst) de to eksisterende offentlige rammefunktioner, blokken erstatter og
+  -- genfastsætter ACL på (Task 8-review I3): samme lukkede klientsæt.
+  v_red text[] := ARRAY[
+    'public.red_apply_reimport_structure_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_header_evidence(uuid,text,jsonb)',
+    'public.red_apply_reimport_record_placement(uuid,text,jsonb)',
+    'public.red_finalize_reimport(uuid)',
+    'public.red_reimport_batch_result(uuid,uuid)'];
+  -- De syv nye private funktioner og (sidst) de to eksisterende private rammefunktioner, blokken erstatter.
+  v_private text[] := ARRAY[
+    'private.write_structure_create(uuid,text,jsonb)',
+    'private.write_record_persona_create(uuid,text,jsonb)',
+    'private.record_placement_semantik(jsonb)',
+    'private.record_placement_plan(bigint,jsonb)',
+    'private.record_placement_preview(bigint,jsonb)',
+    'private.write_header_evidence_import(uuid,text,jsonb)',
+    'private.write_record_placement_import(uuid,text,jsonb)',
+    'private.validate_reimport_writer_config(jsonb)',
+    'private.validate_reimport_authorization_payload(jsonb,jsonb)'];
+  -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
+  -- sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
+  v_ops_forventet text[] := ARRAY[
+    'activation','canonical_delta','clause_evidence','clause_revision','header_evidence','interpretation_proposal',
+    'legacy_migration','person_create','publication_identity','publication_persona','record_persona',
+    'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
+    'reversal','source_evidence','source_text_revision','structure_create'];
+  v_ops text[];
+  f text; r record; v_def text; v_n integer;
+BEGIN
+  -- De offentlige writere og rammefunktioner findes og kan kun kaldes af authenticated.
+  FOREACH f IN ARRAY v_red LOOP
+    IF to_regprocedure(f) IS NULL THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — % mangler', f;
+    END IF;
+    IF NOT has_function_privilege('authenticated',f,'EXECUTE')
+       OR has_function_privilege('anon',f,'EXECUTE')
+       OR has_function_privilege('service_role',f,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p,aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=to_regprocedure(f) AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — % skal kun kunne kaldes af authenticated', f;
+    END IF;
+  END LOOP;
+
+  -- De private writere, planhjælpere og valideringsfunktioner findes og er lukkede for alle klientroller.
+  FOREACH f IN ARRAY v_private LOOP
+    IF to_regprocedure(f) IS NULL THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — % mangler', f;
+    END IF;
+    IF has_function_privilege('anon',f,'EXECUTE')
+       OR has_function_privilege('authenticated',f,'EXECUTE')
+       OR has_function_privilege('service_role',f,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p,aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=to_regprocedure(f) AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — den private funktion % kan kaldes af en klientrolle', f;
+    END IF;
+  END LOOP;
+
+  -- Blokkens 15 funktioner har præcis blokkens definition (PR 2-slutkontrol M1): krop (md5 af pg_proc.prosrc, byte-ens med
+  -- schema.sql), SECURITY DEFINER/INVOKER og search_path (proconfig). Ændrer en senere blok en af dem, skal listen her
+  -- følge med (og fortryd-filen docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql bygges oven på den nye tilstand).
+  FOR r IN
+    SELECT x.sig, x.md5, x.definer, x.config, md5(p.prosrc) AS md5_nu, p.prosecdef AS definer_nu,
+           coalesce(array_to_string(p.proconfig,','),'') AS config_nu
+      FROM (VALUES
+        ('private.validate_reimport_writer_config(jsonb)', '6932b297f0e0113be5047b75be254c67', true, 'search_path=pg_catalog'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'e44d78414f39ecf4db00557a8a5bde03', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '1d73bc72dd370aa7305e03d469e78aad', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '478305e4a7244fad6b9bc801c8974e2c', true, 'search_path=pg_catalog, public, private'),
+        ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
+        ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
+        ('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)', '709e05d883a43168c07b8d80ab71af44', true, 'search_path=pg_catalog, public, private'),
+        ('private.record_placement_semantik(jsonb)', 'cb65c23da0a54ca4fabb726a51349bd9', false, 'search_path=pg_catalog'),
+        ('private.record_placement_plan(bigint,jsonb)', 'bbff3e7aaf90130cc4247d43b65e1f36', false, 'search_path=pg_catalog, public, private'),
+        ('private.record_placement_preview(bigint,jsonb)', '0debedf00287a7fa4dff11b0f4e906ce', false, 'search_path=pg_catalog, public, private'),
+        ('private.write_header_evidence_import(uuid,text,jsonb)', '718a15aee8c666abfbbdbccf10792190', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_apply_reimport_header_evidence(uuid,text,jsonb)', 'a4784a7c9169cd7cc69a0774186faaae', true, 'search_path=pg_catalog, public, private'),
+        ('private.write_record_placement_import(uuid,text,jsonb)', '6a3afcfdf8ed7577afd65045832202df', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_apply_reimport_record_placement(uuid,text,jsonb)', 'a5b20339aa40bb1e12e76db59d43be7a', true, 'search_path=pg_catalog, public, private')
+      ) x(sig, md5, definer, config)
+      LEFT JOIN pg_proc p ON p.oid=to_regprocedure(x.sig)
+  LOOP
+    IF r.md5_nu IS DISTINCT FROM r.md5 OR r.definer_nu IS DISTINCT FROM r.definer OR r.config_nu IS DISTINCT FROM r.config THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — % har definitionen «md5 % | definer % | %», forventet «md5 % | definer % | %»',
+        r.sig, coalesce(r.md5_nu,'mangler'), r.definer_nu, r.config_nu, r.md5, r.definer, r.config;
+    END IF;
+  END LOOP;
+
+  -- Vocab-rækken og de syv prædikater er den lukkede L1a-mængde med deres endelige metadata.
+  IF NOT EXISTS (
+       SELECT 1 FROM private.vocab
+        WHERE scheme='observation_kind' AND code='slaegt_tekst'
+          AND label='Slægtstekst: slægtens indledende tekst før stamtavlen (7b L1a; én record pr. slægt, ingen persona)') THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — vocab-rækken observation_kind.slaegt_tekst mangler eller afviger';
+  END IF;
+  FOR r IN SELECT * FROM (VALUES
+      ('person.floruit','property',NULL::text,'date_raw'),
+      ('person.cause_of_death','property',NULL::text,'text'),
+      ('person.ennoblement','event','titel','event'),
+      ('person.convent_entry','event','embede','event'),
+      ('event.divorce','event',NULL::text,'event'),
+      ('lineage.adelsnavn','property',NULL::text,'name'),
+      ('person.birth_name','property',NULL::text,'name')
+    ) x(predicate,interpretation_kind,category,value_kind) LOOP
+    IF NOT EXISTS (
+         SELECT 1 FROM private.interpretation_predicate p
+          WHERE p.predicate=r.predicate AND p.interpretation_kind=r.interpretation_kind
+            AND p.category IS NOT DISTINCT FROM r.category AND p.value_kind=r.value_kind
+            AND p.status='active' AND p.introduced_in='trin7b-l1a') THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — prædikatet % mangler eller afviger', r.predicate;
+    END IF;
+  END LOOP;
+  SELECT count(*) INTO v_n FROM private.interpretation_predicate WHERE introduced_in='trin7b-l1a';
+  IF v_n<>7 THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — introduced_in=trin7b-l1a har % prædikater, forventet 7', v_n;
+  END IF;
+
+  -- Operations-CHECK'en er valideret, har formen fra ensure_reimport_operations (= ANY af én tekstliste) og er præcis den
+  -- lukkede mængde: ingen gammel operation faldet ud, ingen fremmed kommet til, alle fire nye med.
+  SELECT pg_get_constraintdef(c.oid) INTO v_def
+    FROM pg_constraint c
+   WHERE c.conrelid='private.reimport_event'::regclass AND c.contype='c'
+     AND c.conname='reimport_event_operation_check' AND c.convalidated;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check mangler eller er ikke valideret';
+  END IF;
+  IF v_def !~ '^CHECK \(\(operation = ANY \(''\{[a-z_,]+\}''::text\[\]\)\)\)$' THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check har uventet form: %', v_def;
+  END IF;
+  v_ops := ARRAY(SELECT x FROM unnest(string_to_array(substring(v_def FROM '\{([a-z_,]+)\}'),',')) x
+                  ORDER BY x COLLATE "C");
+  IF v_ops IS DISTINCT FROM v_ops_forventet THEN
+    RAISE EXCEPTION 'FEJL: import-evidens-l1a — reimport_event_operation_check er ikke den lukkede operationsmængde: mangler %, fremmede %',
+      ARRAY(SELECT x FROM unnest(v_ops_forventet) x EXCEPT SELECT y FROM unnest(v_ops) y ORDER BY 1),
+      ARRAY(SELECT y FROM unnest(v_ops) y EXCEPT SELECT x FROM unnest(v_ops_forventet) x ORDER BY 1);
+  END IF;
+
+  -- L0's tabelliste klassificerer hver tabel, de fire writere kan skrive, som skelet eller audit.
+  FOR r IN SELECT * FROM (VALUES
+      ('slaegt','skelet'),
+      ('lineage','skelet'),
+      ('lineage_scheme','skelet'),
+      ('lineage_scheme_entry','skelet'),
+      ('lineage_scheme_entry_lineage','skelet'),
+      ('private.extraction_run','skelet'),
+      ('private.source_persona','skelet'),
+      ('private.source_persona_mention','skelet'),
+      ('private.source_record_occurrence','skelet'),
+      ('private.source_observation','skelet'),
+      ('private.source_record_placement','skelet'),
+      ('private.source_record_placement_decision','skelet'),
+      ('private.reimport_event','audit')
+    ) x(tabel,klasse) LOOP
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k
+                    WHERE k.tabel=r.tabel AND k.klasse=r.klasse) THEN
+      RAISE EXCEPTION 'FEJL: import-evidens-l1a — L0 klassificerer ikke % som %', r.tabel,r.klasse;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
+END $verify_import_evidens_l1a$;
+-- END-VERIFY import-evidens-l1a

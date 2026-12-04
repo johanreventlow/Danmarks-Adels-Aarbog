@@ -20,7 +20,11 @@ BEGIN
     'public.red_apply_reimport_canonical_delta(uuid,text,jsonb)',
     'public.red_reimport_batch_result(uuid,uuid)',
     'public.red_authorize_reimport_reversal(uuid,uuid,timestamptz)','public.red_reverse_reimport(uuid,uuid)',
-    'public.red_authorize_reimport_cutover(uuid,uuid,timestamptz)','public.red_activate_reimport_batch(uuid,uuid)'
+    'public.red_authorize_reimport_cutover(uuid,uuid,timestamptz)','public.red_activate_reimport_batch(uuid,uuid)',
+    'public.red_apply_reimport_structure_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_header_evidence(uuid,text,jsonb)',
+    'public.red_apply_reimport_record_placement(uuid,text,jsonb)'
   ] LOOP
     IF to_regprocedure(v_signature) IS NULL THEN RAISE EXCEPTION 'REIMPORT_WRITER_RPC_MISSING: %',v_signature; END IF;
   END LOOP;
@@ -80,6 +84,26 @@ BEGIN
   IF EXISTS(SELECT 1 FROM private.reimport_writer_profile WHERE source_id=-153009 AND profile_id LIKE 'task9-invalid-%') THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_CONFIG_INVALID_STORED';
   END IF;
+  -- 7b L1a Task 5: strukturformen {writer_kind: "structure", structure_profile_version} godtages; enhver blanding med
+  -- rendition-nøglerne, en anden writer_kind, en tom version eller en ekstra nøgle afvises. Den almindelige form er uændret.
+  IF NOT private.validate_reimport_writer_config('{"writer_kind":"structure","structure_profile_version":"v1"}'::jsonb)
+     OR NOT private.validate_reimport_writer_config(v_config) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_CONFIG_STRUCTURE_REJECTED';
+  END IF;
+  FOREACH v_invalid IN ARRAY ARRAY[
+    '{"writer_kind":"structure"}'::jsonb,
+    '{"writer_kind":"structure","structure_profile_version":""}'::jsonb,
+    '{"writer_kind":"structure","structure_profile_version":1}'::jsonb,
+    '{"writer_kind":"anden","structure_profile_version":"v1"}'::jsonb,
+    '{"writer_kind":"structure","structure_profile_version":"v1","rendition_key":"task9"}'::jsonb,
+    v_config||'{"writer_kind":"structure"}'::jsonb,
+    v_config||'{"structure_profile_version":"v1"}'::jsonb,
+    '"writer_kind"'::jsonb
+  ] LOOP
+    IF private.validate_reimport_writer_config(v_invalid) IS NOT FALSE THEN
+      RAISE EXCEPTION 'REIMPORT_WRITER_CONFIG_STRUCTURE_INVALID_ACCEPTED: %',v_invalid;
+    END IF;
+  END LOOP;
 END $writer_config_contract$;
 
 DO $v1_gate$
@@ -137,15 +161,29 @@ BEGIN
       'public.red_preflight_reimport_name_completion(uuid,uuid,text,jsonb)',
       'public.red_begin_reimport_name_completion(uuid,text,uuid)',
       'public.red_apply_reimport_name_completion(uuid,text,jsonb)',
-      'public.red_finalize_reimport_name_completion(uuid)'
+      'public.red_finalize_reimport_name_completion(uuid)',
+      'private.validate_reimport_writer_config(jsonb)',
+      'private.write_structure_create(uuid,text,jsonb)',
+      'public.red_apply_reimport_structure_create(uuid,text,jsonb)',
+      'private.write_record_persona_create(uuid,text,jsonb)',
+      'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)',
+      'private.write_header_evidence_import(uuid,text,jsonb)',
+      'public.red_apply_reimport_header_evidence(uuid,text,jsonb)',
+      'private.write_record_placement_import(uuid,text,jsonb)',
+      'public.red_apply_reimport_record_placement(uuid,text,jsonb)',
+      'private.record_placement_plan(bigint,jsonb)',
+      'private.record_placement_preview(bigint,jsonb)',
+      'private.record_placement_semantik(jsonb)'
     ],ARRAY[
       false, false, false, false, false, false, false, false, false, false, false,
       false, false, false, true, true, true, true, true, true, true, true,
-      false, true, false, true, true, true, false, true, true, true, true
+      false, true, false, true, true, true, false, true, true, true, true,
+      false, false, true, false, true, false, true, false, true, false, false, false
     ],ARRAY[
       false, false, false, false, false, false, false, false, false, false, false,
       false, false, true, false, false, false, false, false, false, false, false,
-      true, false, true, false, false, false, true, false, false, false, false
+      true, false, true, false, false, false, true, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false
     ]) AS acl(signature,expect_authenticated,expect_service_role)
   LOOP
     SELECT EXISTS(

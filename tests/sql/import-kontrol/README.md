@@ -19,6 +19,9 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `hjaelpere.sql` | Fælles hjælpere i skemaet `import_kontrol` (idempotent, `CREATE OR REPLACE`), indlæst med `\ir` af `snapshot.sql`, `sammenlign.sql`, `indholdshash.sql` og `uberoert.sql`, så hvert script kan køre alene: `import_kontrol.kanonisk_tekst(jsonb)` og `import_kontrol.kanonisk_sha(jsonb)` (sha256 hex). Se »Kanonisering og kollation« nedenfor. |
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
+| `struktur-hjaelpere.sql`, `struktur-fixture.sql`, `struktur-import.sql`, `struktur-byttet.sql` | L1a Task 5: `structure_create` med den rigtige writer. Hjælperne (fixture med sekvens-id'er, payload, batch) deles af `tests/sql/test-import-evidens.sql` (gruppe struktur, ruller tilbage) og testen her (committer; se »structure_create med den rigtige writer« nedenfor). |
+| `persona-hjaelpere.sql`, `persona-fixture.sql`, `persona-import.sql`, `persona-byttet.sql` | L1a Task 6: S1 (`source_evidence`) og S2b (`record_persona_create`) med de rigtige writere. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe persona, ruller tilbage) og testen her (committer; se »record_persona_create med den rigtige writer« nedenfor). |
+| `placering-hjaelpere.sql`, `placering-fixture.sql`, `placering-import.sql`, `placering-evidens.sql` | L1a Task 7: S0, S1 og S4 (`header_evidence`, `record_placement`) med de rigtige writere og en fremmed slægt med placeringer på samme kilde. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe placering, ruller tilbage) og testen her (committer; se »header_evidence og record_placement med de rigtige writere« nedenfor). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
 | `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som begge testscripts sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
@@ -550,7 +553,8 @@ står.
   mellem kopi og prod, og heltals-id'er kan ikke kendes (de er ikke fjernet).
 - **B2/B3 er prøvet med opdigtede hændelser i writernes form**, ikke med rigtige kørsler af interpretation_proposal,
   relation_persona og relation_person_create gennem importen (PR 2/3's e2e skal bekræfte det).
-- **`maengde` taber rækkefølgen** i `clause_dispositions`, `parties_dropped` og `binding_loss` (den er uuid-afledt).
+- **`maengde` taber rækkefølgen** i `clause_dispositions` (og PR 2's `parter`/`reference_maengde` i `parties_dropped`
+  og `personas_on_old_set`): den er uuid-afledt.
 - **`source_person_create_element_id`** og andre nøgler, der ender på `_id`, fjernes af payload-projektionen, også når
   værdien er en id-fri elementnøgle; `element_id` i en dispositions evidence i en kvittering fjernes af samme grund
   (i kolonnen `clause_disposition.evidence` beholdes den).
@@ -558,6 +562,133 @@ står.
   ovenfor).
 - **Menneskelige klausuldispositioner** har andre evidence-nøgler end maskinens; de giver
   `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, hvis en import skriver dem (importen skriver kun maskinelle).
+- **Den generelle regel »en rå uuid i jsonb er et fund« gælder kun de lukkede projektioner** (PR 2, se nedenfor):
+  `json_kolonne_regler()`-kolonnerne, partsprojektionen og payload-referencerne. I resten af payload-projektionen
+  fjernes uuid-strenge og uuid-elementer stadig tavst: håndhævet generelt blev `payload_kvitteringer` rød på
+  `write_interpretation_proposal`'s kvittering (`claims[].interpretation_key`), og `write_relation_persona`'s
+  `party_keys` ([uuid, rolle, version]) har samme form. Begge er L1a-writere (PR 3), der endnu ikke går gennem
+  importen; de skal have specialprojektioner (fortolkningsfamiliens nøgle), før reglen kan gøres generel. Andre
+  jsonb-kolonner end de lukkede og de undtagne hashes, som de er.
+- **En promotion i en revisions binding_loss** giver `INDHOLDSHASH_NOEGLEREGEL_MANGLER` (regel `promotioner`): en
+  `source_text_revision`, der ugyldiggør bindinger, får ingen TOTAL, før promotioner har en stabil nøgle.
+
+### source_text_revision gennem importen (L1a PR 2, N1/N2; Codex' runde 2 på fix-bølgen, Ruling 13)
+
+`import-kontrol/test-tekstrevision.sql` kører den **rigtige** writer under en import: fixturen (en post med to
+klausuler, et ægteskabsforslag med to parter og ægtefællens mention på klausul 2; ingen binding) og
+`red_begin_import_batch` → `red_apply_reimport_source_text_revision` → `red_finalize_import_batch` i en READ
+COMMITTED-transaktion. Writeren skriver tekstversionen, forælder de afhængige fortolkninger, skriver et nyt klausulsæt
+og `erstattet` på det gamle og en hændelse med kvittering.
+
+**N1 — lukkede projektioner af evidenskolonnerne** (`import_kontrol.json_kolonne_regler()`, nu med kolonnen `maal`):
+
+| Kolonne | Regler |
+|---|---|
+| `private.clause_disposition.evidence` | som B1, plus `text_id` → `reference` (den nye tekstversions stabile nøgle) |
+| `private.source_observation_text.evidence` | `batch_id`, `actor_name` fjern; `manifest_sha256` manifest; `before_text_id` reference; `element_id`, `profile_id`, `profile_sha256`, `projection_rule`, `segmenter_version`, `before_/after_text_sha256` behold |
+| `private.interpretation.decision_evidence` (`supersede_for_text_revision`) | `batch_id` fjern; `manifest_sha256` manifest; `text_id_before`/`text_id_after` reference; `element_id`, `text_version_after`, `before_/after_text_sha256`, `basis` behold |
+
+`reference` omsætter en uuid til den refererede rækkes stabile nøgle (`import_kontrol.json_reference`;
+`source_observation_text` har nøglen (helpost, rendition, version)). **Generel regel for de lukkede projektioner:** en
+nøgle uden regel er `INDHOLDSHASH_JSON_NOEGLE_UKENDT`, og en rå uuid under `behold` (også inde i en streng) er
+`INDHOLDSHASH_JSON_UUID_RAA`; en reference, der ikke kan omsættes, er `INDHOLDSHASH_JSON_UUID_RAA` eller
+`INDHOLDSHASH_REFERENCE_MANGLER`. Test: `tekstrevision_samme_total` (to friske baser, sekvenserne rykket i den ene:
+samme TOTAL; før `INDHOLDSHASH_JSON_NOEGLE_UKENDT` for `text_id`).
+
+**Elementnøgler og `record-<uuid>` (Codex' smalle runde på N1/N2).** De fem unummererede posters `record_key` er
+`record-` + `private.deterministic_uuid(…)` (planens designvalg 8): en stabil nøgle, ikke en database-id. `element_id`
+i de lukkede projektioner har derfor sin egen regel, `elementnoegle` (`import_kontrol.elementnoegle`): værdien skal
+have formen `<operation>:<record_key>` (ellers `INDHOLDSHASH_ELEMENTNOEGLE_UGYLDIG`), og en uuid i nøglen er kun
+tilladt som præcis `record-<uuid>` med små hex-cifre (ellers `INDHOLDSHASH_JSON_UUID_RAA`); værdien bevares eksakt.
+Payload-projektionen og AUDITPAYLOAD-elementet erstatter stadig uuid'er i længere strenge med `<uuid>`, men ikke en uuid
+lige efter `record-` (`import_kontrol.uuid_pladsholder`), så to unummererede poster ikke falder sammen. Test:
+`record_uuid_noegler` (source_text_revision og source_evidence → clause_evidence → interpretation_proposal med
+`record-<uuid>` på to baser med forskudte id'er: samme TOTAL; en anden nøgle: anden TOTAL; nøglen står eksakt i
+AUDITPAYLOAD-linjerne; før: `INDHOLDSHASH_JSON_UUID_RAA` og ingen TOTAL).
+
+**N2 — kvitteringens tilhørsforhold** (`import_kontrol.payload_referencer()`, anvendt FØR `_id`- og uuid-mønstrene):
+`parent_observation_id`, `run_id`, `text_id`, `before_text_id` → stabile nøgler (`reference`); `personas_on_old_set`
+→ sorteret mængde af personaernes stabile nøgler; `superseded_keys`/`expected_superseded_keys` → sorteret mængde af
+fortolkningsfamiliernes stabile nøgler (`import_kontrol.fortolkning_noegle`: familiens version 1);
+`parties_dropped` → lukket partsprojektion (`import_kontrol.part_idfri`: fortolkning, persona, rolle, version,
+ægteskabsnummer, offset, oprindelse; `origin_ref` og `created_at` fjernet), sorteret EFTER omsætningen;
+`binding_loss`/`expected_binding_loss` → `[]`, eller `INDHOLDSHASH_NOEGLEREGEL_MANGLER`, hvis listen ikke er tom.
+Test: `tekstrevision_tilhoer_opdages` (parterne peger på hinandens persona, eller ægtefællens mention tilhører en anden
+persona: hver sin TOTAL, kun revisionens AUDITPAYLOAD-linje afviger; før: samme TOTAL). `payload_kvitteringer` bruger
+nu rigtige rækker for de omsatte referencer.
+
+### structure_create med den rigtige writer (L1a PR 2, Task 5; udførelsens Ruling 14 og 16)
+
+PR 1's `struktur_samme_total` byggede strukturrækkerne i hånden. `test-import-sammenligning.sh` kører nu
+`red_apply_reimport_structure_create` under importen `testslaegt-st-import` (egen kilde med id fra sekvensen, egen
+strukturprofil; `IMP_NOEGLE` vælger importen) på en klon af `_ha` og en af `_hb` (forskudte kilde-, slægts- og
+linje-id'er) og kræver:
+
+| Tilfælde | Krav |
+|---|---|
+| `struktur_under_import_groen` | `sammenlign.sql` grøn mellem `st_foer` (taget efter den committede fixture, før første autorisation) og `st_efter`. |
+| `struktur_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`. Kørslen rummer et afvist forsøg med linjekoden IX, som fixturens eksisterende person har som `person_external_id.linje` i kilden (`STRUCTURE_KODE_KOLLISION: IX`; ellers ville `trg_regen_from_lineage` regenerere personens visning og karantænerække). Personen har en bevidst forældet `visning_navn`, så en regenerering ville ændre rækken: med en mutant uden kollisionstjekket og en committet kørsel med koden IX giver `uberoert.sql` `IMPORT_UBEROERT_AFVIGER: person … (kolonner {visning_navn} …)` (prøvet lokalt 2026-12-03). |
+| `struktur_writer_samme_total` | Samme TOTAL på de to baser; ni strukturlinjer (1 slægt, 3 linjer, 1 skema, 2 entries, 2 brorækker) og én `AUDITPAYLOAD`-linje for `structure_create`. |
+| `struktur_writer_byttet_opdages` | Samme kørsel på en tredje klon, hvorefter linje II hænges under linje I (`struktur-byttet.sql`, replica): anden TOTAL, kun én `lineage`-linje afviger. |
+
+Værktøjet behøvede ingen ny regel: lineage og brotabellen havde nøgleregler fra fix-bølgen (A1), og writerens payload
+og kvittering har ingen `*sha256`-nøgle; kvitteringens heltals-id'er står kun under nøgler på `_id`/`_ids`
+(`slaegt_id`, `rod_lineage_id`, `lineage_ids`, `scheme_id`, `entry_ids`), som payload-projektionen fjerner, og `status`
+(`oprettet`/`genbrugt`) beholdes.
+
+### record_persona_create med den rigtige writer (L1a PR 2, Task 6; udførelsens Ruling 16)
+
+`test-import-sammenligning.sh` kører S1 (`red_apply_reimport_source_evidence`) og S2b
+(`red_apply_reimport_record_persona_create`) under importen `testslaegt-pc-import` (egen kilde med id fra sekvensen;
+`IMP_NOEGLE` vælger importen) på en klon af `_ha` og en af `_hb`. S1 skriver to personposter, den unummererede post med
+record-nøglen `record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706` (designvalg 8; en fast, opdigtet værdi, ens på begge baser)
+og en `slaegt_tekst`-record; S2b skriver personas for personpost 1 og den unummererede post. Fixturen har en fremmed
+kildepost med helpost, mention og persona (som en tidligere slægts), skrevet før importen.
+
+| Tilfælde | Krav |
+|---|---|
+| `persona_under_import_groen` | `sammenlign.sql` grøn mellem `pc_foer` (efter den committede fixture, før første autorisation) og `pc_efter`. |
+| `persona_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`; den fremmede persona står i før-snapshottet, og et afvist S2b-forsøg (`RECORD_PERSONA_MENTION_DRIFT`) efterlod ingen persona. |
+| `persona_writer_samme_total` | Samme TOTAL på de to baser med forskellige kilde-id'er og persona-uuid'er (de afledes af kilden); listens linjer (2 kørsler, 1 rendition, 4 records, 4 forekomster, 4 ankre, 4 observationer, 4 mentions, 2 personas, 2 personamentions) og to `AUDITPAYLOAD`-linjer for `record_persona_create`, den ene med elementnøglen `record-persona-create:record-<uuid>`. |
+| `persona_writer_byttet_opdages` | Samme kørsel på en tredje klon, hvorefter de to personaers nøgler byttes (`persona-byttet.sql`, replica; primærnøglerne er uændrede), så personaen `pc:testslaegt-pc-p1` står på den unummererede posts mention: anden TOTAL, og kun `source_persona_mention`-linjer afviger (personaernes egne linjer er ens som mængde, fordi de kun adskiller sig ved nøglen). |
+
+Værktøjet behøvede ingen ny regel. Writerens tabeller (`extraction_run`, `source_persona`, `source_persona_mention`)
+havde nøgleregler; `source_persona_mention`'s linje bærer personaens stabile nøgle (kilde, `persona_key`) og mentionens
+(observation, art, tegnspænd, tekst), så et byttet tilhørsforhold ændrer linjen. Payloaden `{source_record_key,
+mention_id, mention_text_sha256}`: `mention_text_sha256` havde allerede reglen `behold`, `mention_id` fjernes (`_id`).
+Kvitteringen `{status, source_persona_id, mention_id, persona_key}` har uuid'er kun under nøgler på `_id`; `status` og
+`persona_key` (som rummer record-nøglen, også `record-<uuid>`, der bevares af `uuid_pladsholder`) beholdes.
+
+### header_evidence og record_placement med de rigtige writere (L1a PR 2, Task 7; udførelsens Ruling 16)
+
+`test-import-sammenligning.sh` kører S0, S1 og S4 (`red_apply_reimport_header_evidence` og
+`red_apply_reimport_record_placement`) under importen `testslaegt-pl-import` på en klon af `_ha` og en af `_hb`
+(`placering-fixture.sql`, `placering-import.sql`). Kilden har allerede en fremmed slægt med to placeringer, skrevet før
+importen med ceremoniens egne funktioner (`write_header_evidence` + `write_record_placement`, origin `migration`). S4
+skriver to overskriftskørsler (seks og én overskrift) og placerer fire poster, heraf den unummererede
+`record-3c9e2a1d-7b48-4f05-a6d2-91e8b7c40f53`, i to stamtavleskemaer på samme kilde.
+
+| Tilfælde | Krav |
+|---|---|
+| `placering_under_import_groen` | `sammenlign.sql` grøn mellem `pl_foer` og `pl_efter`. |
+| `placering_ingen_fremmed_aendring` | `uberoert.sql`: `UBEROERT_OK 0`; de fremmede placeringer står i før-snapshottet og har stadig kun deres v1-afgørelse (`migration`), og et afvist forsøg på den fremmede post (`RECORD_PLACEMENT_RECORD_NOT_IMPORT`) efterlod intet. Gruppe `placering` afviser desuden en importeret post rettet mod den fremmede slægts entry (`RECORD_PLACEMENT_ENTRY_NOT_IMPORT`) og kræver uændrede placeringer, afgørelser og hændelser. |
+| `placering_writer_samme_total` | Samme TOTAL på de to baser med forskellige kilde-id'er og placerings-uuid'er; listens linjer (bl.a. 11 forekomster og 11 observationer: 4 poster + 7 overskrifter, 4 placeringer, 4 afgørelser), 7 `AUDITPAYLOAD`-linjer for `header_evidence` og 4 for `record_placement`, én med `record-placement:record-<uuid>`. |
+| `placering_writer_byttet_opdages` | Samme import på en tredje klon, men p1 og p2 har byttet nummer og slægtled (`-v byttet=1`, rigtig writer): anden TOTAL, og kun placerings- og afgørelseslinjerne afviger (afgørelsens linje bærer placeringens stabile nøgle). |
+| `placering_overskrift_tilhoersforhold_opdages` | En klon af writerens output, hvor p1's `header_ids.slaegtled` bagefter peger på den anden gyldige slægtledsobservation ved tegn 150: anden TOTAL end udgangspunktet, og kun p1's afgørelseslinje afviger. En mutant, der erstatter alle `overskrift_ids`-værdier med en konstant, skal gøre testen rød. |
+| `placering_evidens_lukket` | En klon, hvor p1's afgørelse bagefter (replica) får en ukendt evidence-nøgle eller et ukendt niveau i `header_ids` (`INDHOLDSHASH_JSON_NOEGLE_UKENDT`) eller en tekst i stedet for en observations-uuid (`INDHOLDSHASH_JSON_UUID_RAA`), præcis ét fund hver. |
+
+Ny regel: `private.source_record_placement_decision.evidence` har en lukket projektion (`import_kontrol.json_kolonne_regler`):
+`rule_version` beholdes, `element_id` er en elementnøgle (`record-placement:<record_key>`, også `record-<uuid>`), og
+`header_ids` har den nye regel `overskrift_ids`: et objekt med højst niveauerne `linje`, `slaegtled`, `kuld` og
+`aegteskab`, hvis værdier er observations-uuid'er, der erstattes af observationens stabile nøgle
+(`import_kontrol.overskrift_ids`). Uden den hashede afgørelseslinjen header-observationernes uuid'er, som afledes af
+renditionens id (pr. base), så TOTAL afveg mellem `_hrp1` og `_hrp2` (rødt løb før reglen). Ceremoniens øvrige
+evidence-nøgler (`basis`, `record_key`, `manifest_sha256`, …) har ingen regel: de står ikke i importens afgørelser, og
+en sådan nøgle i en importafgørelse er et fund. Placeringens egen linje (`source_record_placement`) og overskrifternes
+(`extraction_run`, `source_record_occurrence`, `source_observation`) havde allerede nøgleregler; kørslens `run_key` og
+`input_sha256` (renditionens sha) er id-fri og hashes uændret. Payloaderne har kun én sha-nøgle med regel i forvejen
+(`rendition_content_sha256`, `verbatim_sha256`); kvitteringerne `{status, occurrence_id, observation_id}` og `{status,
+placement_id}` har uuid'er kun under nøgler på `_id`.
 
 ## Kanonisering og kollation (L1a Task 1)
 
