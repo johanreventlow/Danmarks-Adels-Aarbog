@@ -76,6 +76,27 @@ def laes_input(input_sti) -> tuple[list[dict], str]:
     return rækker, sha
 
 
+def arvinger(rækker: list[dict], slags_ved: dict[tuple, str]) -> dict[tuple, list[tuple]]:
+    """Genbrugspar: stedet g og alle godser med `godshandling.genbrug_place_id == g`. `slags_ved` giver ('art', id) →
+    'stikproeve'/'ark' for rækker, der har et kort. Resultat: for hvert ARKKORT de rækker i samme par, der ikke selv har et
+    kort (de arver kortets valg i flet.py). Et par med et stikprøvekort giver ingen arv (stikprøvens regler gælder som før)."""
+    ved = {(r["art"], r["id"]) for r in rækker}
+    par: dict[int, list[tuple]] = {}
+    for r in rækker:
+        g = (r.get("godshandling") or {}).get("genbrug_place_id") if r["art"] == "gods" else None
+        if g is not None and ("sted", g) in ved:
+            par.setdefault(g, [("sted", g)]).append(("gods", r["id"]))
+    ud: dict[tuple, list[tuple]] = {}
+    for medlemmer in par.values():
+        if any(slags_ved.get(m) == "stikproeve" for m in medlemmer):
+            continue
+        uden = [m for m in medlemmer if m not in slags_ved]
+        for m in medlemmer:
+            if slags_ved.get(m) == "ark":
+                ud[m] = uden
+    return ud
+
+
 def laes_kontekst(kontekst_sti) -> dict:
     k = json.loads(Path(kontekst_sti).read_text(encoding="utf-8"))
     if k.get("gate") != GATE or not isinstance(k.get("steder"), dict):
@@ -237,8 +258,13 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
     brug.sort(key=lambda t: (-t[0], t[1]["art"], t[1]["id"]))
     ark_rækker = [r for _, r in brug[:ARK_MAKS]]
     kort_liste += [kort(r, "ark", None) for r in ark_rækker]
+    slags_ved = {(k["art"], k["id"]): k["kort"] for k in kort_liste}
+    navn_ved = {(r["art"], r["id"]): r["navn"] for r in rækker}
+    arv = arvinger(rækker, slags_ved)
     for i, k in enumerate(kort_liste):
         k["nr"] = i
+        if k["kort"] == "ark":
+            k["partnere"] = [{"art": a, "id": n, "navn": navn_ved[(a, n)]} for a, n in arv.get((k["art"], k["id"]), [])]
 
     data = {"version": 1, "input_sha256": input_sha, "frø": frø, "kort": kort_liste}
     tekst = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")

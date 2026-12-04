@@ -180,6 +180,38 @@ def _afvis_koblede_uenigheder(nye: list[dict]):
                       "(stedet og godset), eller spring begge over")
 
 
+def _anvend_arkvalg(r: dict, valg: str, praecision, c, ændrede: set[int]) -> int:
+    """Anvender ét arkvalg (`kandidat` med kandidaten `c` og præcision, eller `ingen`) på rækken `r` — både for et kort og
+    for en genbrugspartner, der arver valget. Returnerer antal ryddede genbrug."""
+    ryddet = 0
+    if valg == "ingen":
+        if r["art"] == "gods":
+            ændrede.add(r["id"])
+        return _nulstil(r, 4)
+    niveau = 1 if praecision == "praecis" else 2
+    omraade = c.get("type") in OMRAADE
+    if r["art"] == "gods":
+        if r.get("qid") != c["qid"]:
+            ændrede.add(r["id"])
+        if r.get("qid") is not None and r["qid"] != c["qid"]:
+            ryddet += _ryd_genbrug(r)  # genbrug hvilede på den gamle QID; en QID-løs række beholder sit genbrug
+    r["niveau"], r["qid"] = niveau, c["qid"]
+    if omraade:
+        r["lat"] = r["lon"] = r["sikkerhed"] = None
+    else:
+        r["lat"], r["lon"] = c["lat"], c["lon"]
+        r["sikkerhed"] = "sikker" if niveau == 1 else "omtrentlig"
+    if r["art"] == "gods":
+        r["type"] = "region" if omraade else "gods"
+    elif niveau == 2 and not omraade:
+        # Omtrentlig placering: stedet beholder sin egen art ud fra navnet (som match.klassificer), ikke kandidatens
+        # (»Jordløse Kirke« mod byen »Jordløse« er stadig en kirke; slutreview M1). Uden en art i navnet: ingen type.
+        r["type"] = match.raekketype(r["navn"])
+    else:
+        r["type"] = c["type"]
+    return ryddet
+
+
 def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
     input_sti, svar_sti = Path(input_sti), Path(svar_sti)
     ud = byg_ark.uden_for_repo(ud_sti)
@@ -289,37 +321,26 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
         elif udfald == "for_upraecist" and r["niveau"] in (1, 2):
             r["niveau"], r["sikkerhed"] = 2, ("omtrentlig" if r.get("lat") is not None else r.get("sikkerhed"))
     ved_nyt = {(r["art"], r["id"]): r for r in nye}
+    arv = byg_ark.arvinger(rækker, {(n[1], n[2]): n[0] for n in givet})
+    krav: dict[tuple, list[tuple]] = {}  # række uden eget kort → (valg, præcision, kandidat) fra parrets arkkort
     for nøgle, s in givet.items():
         if nøgle[0] != "ark" or s["valg"] == "spring":
             continue
-        r = ved_nyt[(nøgle[1], nøgle[2])]
-        if s["valg"] == "ingen":
-            if r["art"] == "gods":
-                ændrede.add(r["id"])
-            ryddet += _nulstil(r, 4)
-            continue
-        c = next(c for c in ved_id[(nøgle[1], nøgle[2])]["kandidater"] if c["qid"] == s["qid"])
-        niveau = 1 if s["praecision"] == "praecis" else 2
-        omraade = c.get("type") in OMRAADE
-        if r["art"] == "gods":
-            if r.get("qid") != c["qid"]:
-                ændrede.add(r["id"])
-            if r.get("qid") is not None and r["qid"] != c["qid"]:
-                ryddet += _ryd_genbrug(r)  # genbrug hvilede på den gamle QID; en QID-løs række beholder sit genbrug
-        r["niveau"], r["qid"] = niveau, c["qid"]
-        if omraade:
-            r["lat"] = r["lon"] = r["sikkerhed"] = None
-        else:
-            r["lat"], r["lon"] = c["lat"], c["lon"]
-            r["sikkerhed"] = "sikker" if niveau == 1 else "omtrentlig"
-        if r["art"] == "gods":
-            r["type"] = "region" if omraade else "gods"
-        elif niveau == 2 and not omraade:
-            # Omtrentlig placering: stedet beholder sin egen art ud fra navnet (som match.klassificer), ikke kandidatens
-            # (»Jordløse Kirke« mod byen »Jordløse« er stadig en kirke; slutreview M1). Uden en art i navnet: ingen type.
-            r["type"] = match.raekketype(r["navn"])
-        else:
-            r["type"] = c["type"]
+        rk = (nøgle[1], nøgle[2])
+        c = None if s["valg"] == "ingen" else next(c for c in ved_id[rk]["kandidater"] if c["qid"] == s["qid"])
+        ryddet += _anvend_arkvalg(ved_nyt[rk], s["valg"], s.get("praecision"), c, ændrede)
+        for pk in arv.get(rk, []):
+            krav.setdefault(pk, []).append((s["valg"], s.get("praecision"), c))
+    arvet = 0  # antal rækker uden eget kort, der arvede et arkvalg fra deres genbrugspartner
+    for pk, k in krav.items():
+        if any((v, p, c and c["qid"]) != (k[0][0], k[0][1], k[0][2] and k[0][2]["qid"]) for v, p, c in k):
+            continue  # to arkkort i samme par er uenige: ingen arv (uenighedstjekket afviser dem alligevel)
+        valg, praec, c = k[0]
+        pc = c
+        if c is not None:
+            pc = next((x for x in ved_id[pk].get("kandidater") or [] if x["qid"] == c["qid"] and x.get("type") in PLACE_TYPER), c)
+        ryddet += _anvend_arkvalg(ved_nyt[pk], valg, praec, pc, ændrede)
+        arvet += 1
     _split_grupper(nye, ændrede, grupper)
     _genbrugsmaal_faar_godsets_type(nye)
     _afvis_koblede_uenigheder(nye)
@@ -331,13 +352,13 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
                 "svar_sha256": svar_sha, "output_sha256": sha, "afvist_identitet": afvist,
                 "antal": {"raekker": len(nye), "stikproevekort": sum(1 for n in givet if n[0] == "stikproeve"),
                           "arkkort": sum(1 for n in givet if n[0] == "ark"), "ark_valg": antal_valg,
-                          "for_upraecist": resultat["for_upraecist"], "genbrug_ryddet": ryddet}}
+                          "for_upraecist": resultat["for_upraecist"], "genbrug_ryddet": ryddet, "arvet": arvet}}
     ud.parent.mkdir(parents=True, exist_ok=True)
     _skriv_atomisk(ud, tekst)
     _skriv_atomisk(sha_sti, f"{sha}  {ud.name}\n")
     _skriv_atomisk(godkendt_sti, json.dumps(godkendt, ensure_ascii=False, indent=1) + "\n")  # sidst: mærket for godkendt
     resultat.update({"skrevet": True, "sha256": sha, "ud": str(ud), "godkendt": str(godkendt_sti),
-                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha, "genbrug_ryddet": ryddet})
+                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha, "genbrug_ryddet": ryddet, "arvet": arvet})
     return resultat
 
 

@@ -886,6 +886,76 @@ def test_flet_godtager_samme_valg_paa_genbrugt_sted_og_gods(tmp_path):
     assert ud["gods:802"]["qid"] == ud["sted:801"]["qid"] == q
 
 
+def _halvt_par(kort_er="sted"):
+    """Genbrugspar 801 (sted) / 802 (gods), hvor kun `kort_er` har kandidater og dermed et arkkort."""
+    s, g, q = _genbrugspar()
+    (g if kort_er == "sted" else s)["kandidater"] = []
+    return s, g, q
+
+
+def _flet_halvt(tmp_path, rækker, ark):
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, None, ark)
+    r = flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    ud = {f"{x['art']}:{x['id']}": x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}
+    return ud, r, json.loads((tmp_path / "ud" / "u.jsonl.godkendt.json").read_text())
+
+
+@pytest.mark.parametrize("praec,niveau,sikk", [("praecis", 1, "sikker"), ("omtrentlig", 2, "omtrentlig")])
+def test_arkvalg_paa_sted_arves_af_gods_uden_eget_kort(tmp_path, praec, niveau, sikk):
+    s, g, q = _halvt_par("sted")
+    ud, r, maerke = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "kandidat", "qid": q, "praecision": praec}})
+    assert r["arvet"] == 1 and maerke["antal"]["arvet"] == 1
+    for k in ("sted:801", "gods:802"):
+        assert (ud[k]["qid"], ud[k]["niveau"], ud[k]["sikkerhed"], ud[k]["type"]) == (q, niveau, sikk, "gods")
+    assert (ud["gods:802"]["lat"], ud["gods:802"]["lon"]) == (ud["sted:801"]["lat"], ud["sted:801"]["lon"]) != (None, None)
+
+
+def test_ingen_paa_sted_arves_af_gods_uden_eget_kort(tmp_path):
+    s, g, _ = _halvt_par("sted")
+    ud, r, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "ingen"}})
+    assert r["arvet"] == 1
+    assert ud["sted:801"]["niveau"] == ud["gods:802"]["niveau"] == 4
+    assert ud["gods:802"]["type"] == ud["sted:801"]["type"] == "gods" and ud["gods:802"]["qid"] is None
+
+
+def test_spring_paa_sted_aendrer_intet_hos_gods_uden_kort(tmp_path):
+    s, g, _ = _halvt_par("sted")
+    ud, r, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "spring"}})
+    assert r["arvet"] == 0
+    assert ud["sted:801"] == s and ud["gods:802"] == g
+
+
+def test_arkvalg_paa_gods_arves_af_sted_uden_eget_kort(tmp_path):
+    s, g, _ = _halvt_par("gods")
+    q = g["kandidater"][0]["qid"]
+    ud, r, _ = _flet_halvt(tmp_path, [s, g], {"gods:802": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    assert r["arvet"] == 1
+    for k in ("sted:801", "gods:802"):
+        assert (ud[k]["qid"], ud[k]["niveau"], ud[k]["sikkerhed"], ud[k]["type"]) == (q, 1, "sikker", "gods")
+
+
+def test_partner_med_egen_kandidatliste_bruger_sin_egen_kandidat(tmp_path):
+    s, g, q = _halvt_par("sted")
+    g["foer"]["sted_id"] = None  # intet brugstal → godset er ikke et arkkort, selv med kandidater
+    k = s["kandidater"][0]
+    g["kandidater"] = [kand("Q9999999", "Andet", "by"), kand(q, "Godsets eget fund", "by", k["lat"], k["lon"])]
+    ud, r, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    assert r["arvet"] == 1 and ud["gods:802"]["qid"] == ud["sted:801"]["qid"] == q
+
+
+def test_html_viser_partnerlinjen_paa_arkkortet(tmp_path):
+    s, g, _ = _halvt_par("sted")
+    g["navn"] = "Opdigtet Gods <b>"
+    inp = skriv_input(tmp_path / "i", [s, g])
+    byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", [s, g]), tmp_path / "ud" / "a.html", 1)
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "a.html")
+    assert [k["partnere"] for k in data["kort"]] == [[{"art": "gods", "id": 802, "navn": "Opdigtet Gods <b>"}]]
+    r = render(tmp_path, tmp_path / "ud" / "a.html")
+    assert "Valget gælder også" in r["made"][0] and "Opdigtet Gods &lt;b&gt;" in r["made"][0]
+
+
 def test_flet_afviser_to_godshandlinger_med_samme_qid(tmp_path):
     hjem = raekke("sted", 900, 1, "sikker")
     a, b = tre(811, art="gods", sted_id=900), tre(812, art="gods", sted_id=900)

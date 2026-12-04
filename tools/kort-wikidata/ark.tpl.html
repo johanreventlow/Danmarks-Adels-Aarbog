@@ -93,6 +93,7 @@ function kontekstHtml(k) {
   h += k.foraelder ? `Overordnet sted: <b>${esc(k.foraelder.navn)}</b>` : 'Overordnet sted: <i>ingen / ukendt</i>';
   if (k.sted) h += `<br>Godset ligger ved stedet: <b>${esc(k.sted.navn)}</b>`;
   if (k.godser && k.godser.length) h += `<br>Godser, der bruger stedet: ${k.godser.map(esc).join(', ')}`;
+  if (k.partnere && k.partnere.length) h += `<br><b>Valget gælder også:</b> ${k.partnere.map((p) => esc(p.art) + ' ' + esc(p.id) + ' ' + esc(p.navn)).join(', ')}`;
   h += `<br>Offentlige fakta på stedet: <b>${k.n}</b>`;
   if (k.fakta && k.fakta.length) {
     h += '<ul>' + k.fakta.map((f) => `<li>${esc(f.person || 'en familie')}: ${esc(f.faktum)}${f.aar ? ' ' + esc(f.aar) : ''}</li>`).join('') + '</ul>';
