@@ -4,7 +4,7 @@
 // slægten og handlingerne.
 //
 // Fra stamtræets panel (fase 5b, projektejeren 12/11): livsrejsen (minikort, kun når personen har steder),
-// »Det er mig« (lokalt i browseren, intet login) og »Vis i præsensliste« (kun redaktionen).
+// og »Vis i præsensliste« + »Åbn i redaktionen« (kun redaktionen). »Det er mig« vælges nu på Min side.
 //
 // Medlemslaget (fase 8, tegningen »… lag for indloggede medlemmer«) får faste pladser i samme layout:
 // slægtskab som kontekst over navnet (SlaegtskabsLinje, beregnet ud fra »Det er mig« og ikke ud fra login),
@@ -43,16 +43,16 @@ const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
 
 export function PersonSide({ model, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
-  loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, erMig = false, onToggleMig, onVisPraesens, meId = null }: {
+  loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, onVisPraesens, redaktionHref, meId = null }: {
   model: Model; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
   onVisPerson: (id: string) => void; // familie og biografiens personlinks (→ /person/<id>)
   onFindSlaegtskab: () => void;
   onSlaegt: (slug: string) => void;
   loggetInd: boolean; onLogin: () => void; erBogmaerket: boolean; onToggleBogmaerke: () => void;
   geoLoading?: boolean; // geo hentes dovent; minikortet vises først, når hentningen er færdig (intet flimmer)
-  erMig?: boolean; onToggleMig?: () => void;
   onVisPraesens?: () => void; // kun redaktionen (præsenslisten kræver i dag rollen)
-  meId?: string | null; // »Det er mig« (kanonisk); null → ingen slægtskabslinje over navnet
+  redaktionHref?: string; // kun redaktionen: adressen på personen i redaktionen; gæster får aldrig linket
+  meId?: string | null; // »Det er mig« (kanonisk, vælges på Min side); null → ingen slægtskabslinje over navnet
 }) {
   const v = usePersonVisning(model, focusId, detail);
   const [visAlleEmbeder, setVisAlleEmbeder] = useState(false);
@@ -142,7 +142,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   );
   // Handlingerne: højre spalte på bred skærm, lige under navnet på telefonen (fase 9, tegningen »Mobil – personside«).
   // Samme knapper begge steder, aldrig to gange — DOM-rækkefølgen er tab-rækkefølgen. Telefonen sætter den primære
-  // handling først (fase 9-planen): Vis i stamtræet, Find slægtskab + Del, så bogmærket ved »Det er mig« (#356).
+  // handling først (fase 9-planen): Vis i stamtræet, Find slægtskab + Del, så bogmærket (#356).
   const bogmaerke = loggetInd && (
     <button type="button" aria-pressed={erBogmaerket} onClick={onToggleBogmaerke}
       style={{ ...knap, border: `1px solid ${erBogmaerket ? T.bordeaux : T.lineStrong}`, background: erBogmaerket ? T.bordeauxTint : T.surfaceRaised, color: erBogmaerket ? T.bordeaux : T.ink }}>
@@ -159,15 +159,11 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
         <button type="button" onClick={() => { void kopier(); }} style={{ ...knap, flex: 1 }}>{smal ? 'Del' : 'Kopiér link'}</button>
       </div>
       {smal && bogmaerke}
-      {onToggleMig && (
-        <button type="button" aria-pressed={erMig} onClick={onToggleMig}
-          title={erMig ? 'Fjern markeringen af dig' : 'Markér denne person som dig (gemmes kun i denne browser)'}
-          style={{ ...knap, border: `1px solid ${erMig ? T.bordeaux : T.lineStrong}`, background: erMig ? T.bordeauxTint : T.surfaceRaised, color: erMig ? T.bordeaux : T.ink }}>
-          {erMig ? 'Det er dig' : 'Det er mig'}
-        </button>
-      )}
       {onVisPraesens && (
         <button type="button" onClick={onVisPraesens} style={{ ...tekstKnap, alignSelf: 'flex-start', ...(smal ? { minHeight: 44 } : null) }}>Vis i præsensliste</button>
+      )}
+      {redaktionHref && (
+        <Link href={redaktionHref} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none', ...(smal ? { minHeight: 44, display: 'inline-flex', alignItems: 'center' } : null) }}>Åbn i redaktionen</Link>
       )}
       <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: kopieret === 'fejl' ? T.danger : T.inkMuted }}>
         {kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}

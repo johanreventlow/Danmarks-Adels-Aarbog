@@ -2,7 +2,7 @@
 // »N ejere i Aarbogen«, chevron). Data fra aux.estateList: ALLE godser, også uden ejere; ejertallet tælles om mod
 // modellen (besiddelserVist). Tryk → gods-detalje.
 // Liste/Kort-toggle (spejler web/src/Folgesvend.tsx's EstatesView): kort-tilstand bruger
-// geo.byEstate (estate.sted_id → place) — kun godser med koordinater vises som nåle.
+// geo.byEstate (estate.godssted_id → place, ellers estate.sted_id → place) — kun godser med koordinater vises som nåle.
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';

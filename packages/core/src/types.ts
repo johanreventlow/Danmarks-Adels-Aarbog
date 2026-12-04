@@ -71,6 +71,7 @@ export type RawEstate = {
   navn: string | null;
   slags: string | null;
   sted_id?: number | string | null; // → place(id); base for gods-kortmarkør
+  godssted_id?: number | string | null; // → place(id); godsets eget sted (kort spor 2); sted_id er sognet
 };
 // Sted med koordinater. lat/lon udfyldes af berigelses-passet (tng_places + geokodning) —
 // indtil da filtrerer buildGeo koordinatløse steder fra.
@@ -79,6 +80,9 @@ export type RawPlace = {
   navn: string | null;
   lat: number | null;
   lon: number | null;
+  parent_id?: number | string | null; // → place(id); overordnet sted (lån af koordinat, ét led)
+  type?: string | null; // vocab: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land, region, andet
+  koord_sikkerhed?: string | null; // 'sikker' | 'omtrentlig' | null
 };
 // Geografisk-bærende fakta (fødsel/dåb/død/begravelse/bisættelse på person; vielse på family).
 // fact har ingen dato-kolonne (datoer bor i evidenslaget) → år udledes af personens born/died.
@@ -258,6 +262,12 @@ export type GeoPoint = {
   estateId: string | null; // sat når kind === 'estate'
   unionId: string | null; // union-id ('f' + family_id, jf. buildModel.unionById) når kind === 'vielse'
   year: number | null; // udledt af person.born/died for fødsel/død; ellers null
+  // Kort spor 2. For begivenheder: navn/placeId/stedType er det oprindelige steds (ikke långiverens),
+  // laantFra er långiverens navn. For gods: navn = godsets navn, placeId/stedType = stedet punktet
+  // stammer fra (godssted, ellers sognet), laantFra = det sted koordinaten er lånt fra.
+  stedType: string | null;
+  omtrentlig: boolean; // koord_sikkerhed 'omtrentlig', lånt punkt, eller gods placeret via sognet
+  laantFra: string | null;
 };
 
 export type Geo = {

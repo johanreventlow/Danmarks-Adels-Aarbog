@@ -525,25 +525,24 @@ describe('PersonSide', () => {
     it('Vis i stamtræet står før Familie; Find slægtskab og Del findes én gang hver', () => {
       smal.v = true;
       try {
-        render(<PersonSide {...props({ onToggleMig: vi.fn() })} />);
+        render(<PersonSide {...props()} />);
         const stamtrae = screen.getByRole('link', { name: 'Vis i stamtræet' });
         expect(foer(stamtrae, screen.getByRole('heading', { name: 'Familie' }))).toBe(true);
         expect(screen.getAllByRole('link', { name: 'Find slægtskab' })).toHaveLength(1);
         expect(screen.getAllByRole('button', { name: 'Del' })).toHaveLength(1);
-        expect(screen.getAllByRole('button', { name: 'Det er mig' })).toHaveLength(1);
+        expect(screen.queryByRole('button', { name: /Det er (mig|dig)/ })).toBeNull();
       } finally { smal.v = false; }
     });
 
     it('indlogget: den primære handling først — bogmærket står efter Find slægtskab og Del (#356)', () => {
       smal.v = true;
       try {
-        render(<PersonSide {...props({ loggetInd: true, onToggleBogmaerke: vi.fn(), onToggleMig: vi.fn() })} />);
+        render(<PersonSide {...props({ loggetInd: true, onToggleBogmaerke: vi.fn() })} />);
         const stamtrae = screen.getByRole('link', { name: 'Vis i stamtræet' });
         const del = screen.getByRole('button', { name: 'Del' });
         const bogmaerke = screen.getByRole('button', { name: 'Gem i bogmærker' });
         expect(foer(stamtrae, del)).toBe(true);
         expect(foer(del, bogmaerke)).toBe(true);
-        expect(foer(bogmaerke, screen.getByRole('button', { name: 'Det er mig' }))).toBe(true);
       } finally { smal.v = false; }
     });
 
@@ -592,18 +591,17 @@ describe('PersonSide', () => {
     }
   });
 
-  it('»Det er mig« er en trykknap; kun med handlingen', () => {
-    const onToggleMig = vi.fn();
-    const { unmount } = render(<PersonSide {...props()} />);
+  it('»Det er mig«-knappen findes ikke længere på personsiden (flyttet til Min side)', () => {
+    render(<PersonSide {...props({ meId: '500' })} />);
     expect(screen.queryByRole('button', { name: /Det er (mig|dig)/ })).toBeNull();
+  });
+
+  it('»Åbn i redaktionen« kun med redaktionHref, og som et rigtigt link', () => {
+    const { unmount } = render(<PersonSide {...props()} />);
+    expect(screen.queryByRole('link', { name: 'Åbn i redaktionen' })).toBeNull();
     unmount();
-    const r = render(<PersonSide {...props({ onToggleMig })} />);
-    const knap = screen.getByRole('button', { name: 'Det er mig' });
-    expect(knap.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(knap);
-    expect(onToggleMig).toHaveBeenCalled();
-    r.rerender(<PersonSide {...props({ onToggleMig, erMig: true })} />);
-    expect(screen.getByRole('button', { name: 'Det er dig' }).getAttribute('aria-pressed')).toBe('true');
+    render(<PersonSide {...props({ redaktionHref: '/redaktion/person/392' })} />);
+    expect(screen.getByRole('link', { name: 'Åbn i redaktionen' }).getAttribute('href')).toBe('/redaktion/person/392');
   });
 
   it('»Vis i præsensliste« kun når handlingen gives (redaktionen)', () => {
@@ -617,7 +615,7 @@ describe('PersonSide', () => {
   });
 
   it('livsrejsen vises kun med steder og først, når geo er hentet', async () => {
-    const punkt = { placeId: 'p1', navn: 'Clausholm', lat: 56.4, lon: 10.1, kind: 'fødsel', personId: '392', estateId: null, unionId: null, year: 1644 };
+    const punkt = { placeId: 'p1', navn: 'Clausholm', lat: 56.4, lon: 10.1, kind: 'fødsel', personId: '392', estateId: null, unionId: null, year: 1644, stedType: null, omtrentlig: false, laantFra: null };
     const medGeo = { ...model, geo: { points: [punkt], byPerson: { '392': [punkt] }, byEstate: {} } } as unknown as Model;
     const { unmount } = render(<PersonSide {...props({ model: medGeo, geoLoading: true })} />);
     expect(screen.queryByText('Livsrejse')).toBeNull();
@@ -633,9 +631,9 @@ describe('PersonSide', () => {
   it('slægtskab over navnet: intet uden »Det er mig«, »Det er dig« på egen side, skifter uden genindlæsning', () => {
     const { rerender } = render(<PersonSide {...props()} />);
     expect(screen.queryByTestId('slaegtskab-kontekst')).toBeNull();
-    rerender(<PersonSide {...props({ meId: '392', erMig: true })} />);
+    rerender(<PersonSide {...props({ meId: '392' })} />);
     expect(screen.getByTestId('slaegtskab-kontekst').textContent).toBe('Det er dig');
-    rerender(<PersonSide {...props({ meId: null, erMig: false })} />);
+    rerender(<PersonSide {...props({ meId: null })} />);
     expect(screen.queryByTestId('slaegtskab-kontekst')).toBeNull();
     rerender(<PersonSide {...props({ meId: '500' })} />);
     expect(screen.getByTestId('slaegtskab-kontekst').textContent).toMatch(/^Din forælder/);

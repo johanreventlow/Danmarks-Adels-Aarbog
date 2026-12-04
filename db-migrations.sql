@@ -55871,6 +55871,307 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END oversigt-sti-422
 
+-- BEGIN kort-spor2-koordinater
+-- Kortvisning spor 2 (Wikidata): stedernes koordinat-proveniens, stedtyper som vokabular, CHECK'er og domænetriggere
+-- (task 1) samt kernefunktionerne private.saet_stedkoordinat og private.opret_godssted (task 2)
+-- og henvisningsinventaret private.place_henvisninger/place_henvisning_par (task 3)
+-- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C, G.4). Bygget oven på 61719a09 (main efter #619,
+-- prods SQL efter §84); blokken står efter oversigt-sti-422.
+-- Rækkefølge: driftvagt (KORT_SPOR2_DRIFT) → kolonnerne (place: koord_kilde, wikidata_qid, koord_sikkerhed; estate:
+-- godssted_id) → vokabular → backfill af eksisterende koordinater → CHECK'er → domænetrigger og godssted-trigger →
+-- indeks → kernefunktionerne (kun ejeren kan kalde dem; skriver kun i et aktivt ændringssæt) → henvisningsinventaret
+-- (kun læsning) → (senere tasks føjer
+-- mere til før nulstillingen sidst). Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
+-- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og nulstilles sidst.
+-- Bagefter NOTIFY pgrst, 'reload schema' (place og estate har nye kolonner).
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- Vagt mod stille overskrivning: en af de nye kolonner må ikke allerede findes med en anden type (så havde en anden
+-- ændring taget navnet, og ADD COLUMN IF NOT EXISTS ville lade den stå uset). Afvises med KORT_SPOR2_DRIFT, før noget er ændret.
+DO $kort_spor2_drift$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT v.tabel, v.kolonne, v.type, c.data_type
+      FROM (VALUES ('place','koord_kilde','text'), ('place','wikidata_qid','text'), ('place','koord_sikkerhed','text'),
+                   ('estate','godssted_id','bigint')) v(tabel, kolonne, type)
+      JOIN information_schema.columns c ON c.table_schema = 'public' AND c.table_name = v.tabel AND c.column_name = v.kolonne
+     WHERE c.data_type <> v.type
+  LOOP
+    RAISE EXCEPTION 'KORT_SPOR2_DRIFT: %.% findes allerede som % (ventet %) — intet ændret', r.tabel, r.kolonne, r.data_type, r.type
+      USING ERRCODE = '55000';
+  END LOOP;
+END
+$kort_spor2_drift$;
+
+ALTER TABLE public.place
+  ADD COLUMN IF NOT EXISTS koord_kilde text,
+  ADD COLUMN IF NOT EXISTS wikidata_qid text,
+  ADD COLUMN IF NOT EXISTS koord_sikkerhed text;
+ALTER TABLE public.estate
+  ADD COLUMN IF NOT EXISTS godssted_id bigint REFERENCES public.place(id);
+
+-- Kort spor 2 (Wikidata): stedernes koordinat-proveniens, stedtyper og godssted (spec 2026-12-03-kort-spor2-wikidata-design.md, A).
+-- Vokabular: stedtyper (place.type), koordinatens kilde og sikkerhed. NULL er tilladt i alle tre felter.
+INSERT INTO vocab (scheme, code, label) VALUES
+  ('place_type','gods',    'Gods'),
+  ('place_type','kirke',   'Kirke'),
+  ('place_type','bygning', 'Bygning'),
+  ('place_type','gade',    'Gade'),
+  ('place_type','bydel',   'Bydel'),
+  ('place_type','by',      'By'),
+  ('place_type','sogn',    'Sogn'),
+  ('place_type','herred',  'Herred'),
+  ('place_type','amt',     'Amt'),
+  ('place_type','land',    'Land'),
+  ('place_type','region',  'Region'),
+  ('place_type','andet',   'Andet'),
+  ('koord_kilde','wikidata',  'Wikidata'),
+  ('koord_kilde','redaktoer', 'Redaktør'),
+  ('koord_kilde','tng',       'TNG (reventlow.dk)'),
+  ('koord_kilde','ukendt',    'Ukendt oprindelse'),
+  ('koord_sikkerhed','sikker',     'Sikker placering'),
+  ('koord_sikkerhed','omtrentlig', 'Omtrentlig placering')
+ON CONFLICT (scheme, code) DO NOTHING;
+
+-- Backfill: eksisterende koordinater har ukendt oprindelse (før CHECK'erne, ellers afvises rækkerne).
+UPDATE public.place SET koord_kilde = 'ukendt', koord_sikkerhed = 'sikker' WHERE lat IS NOT NULL AND koord_kilde IS NULL;
+
+ALTER TABLE public.place DROP CONSTRAINT IF EXISTS place_latlon_par;
+ALTER TABLE public.place ADD CONSTRAINT place_latlon_par CHECK ((lat IS NULL) = (lon IS NULL));
+ALTER TABLE public.place DROP CONSTRAINT IF EXISTS place_koord_proveniens;
+ALTER TABLE public.place ADD CONSTRAINT place_koord_proveniens
+  CHECK (lat IS NULL OR (koord_kilde IS NOT NULL AND koord_sikkerhed IS NOT NULL));
+ALTER TABLE public.place DROP CONSTRAINT IF EXISTS place_omraade_uden_koord;
+ALTER TABLE public.place ADD CONSTRAINT place_omraade_uden_koord
+  CHECK (type IS NULL OR type NOT IN ('land','region') OR lat IS NULL);
+ALTER TABLE public.place DROP CONSTRAINT IF EXISTS place_qid_form;
+ALTER TABLE public.place ADD CONSTRAINT place_qid_form CHECK (wikidata_qid IS NULL OR wikidata_qid ~ '^Q[1-9][0-9]*$');
+ALTER TABLE public.place DROP CONSTRAINT IF EXISTS place_ikke_egen_foraelder;
+ALTER TABLE public.place ADD CONSTRAINT place_ikke_egen_foraelder CHECK (parent_id IS NULL OR parent_id <> id);
+
+-- Domænetrigger på place: koderne skal findes i vocab (NULL tilladt), og parent_id må ikke danne en cyklus (op til 32 led).
+CREATE OR REPLACE FUNCTION private.validate_place_domaene()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $place_domaene$
+DECLARE v_p bigint; v_i int := 0;
+BEGIN
+  IF NEW.type IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'place_type' AND v.code = NEW.type) THEN
+    RAISE EXCEPTION 'PLACE_TYPE_UKENDT: »%« er ikke en stedtype', NEW.type USING ERRCODE = '23514';
+  END IF;
+  IF NEW.koord_kilde IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'koord_kilde' AND v.code = NEW.koord_kilde) THEN
+    RAISE EXCEPTION 'KOORD_KILDE_UKENDT: »%« er ikke en koordinatkilde', NEW.koord_kilde USING ERRCODE = '23514';
+  END IF;
+  IF NEW.koord_sikkerhed IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'koord_sikkerhed' AND v.code = NEW.koord_sikkerhed) THEN
+    RAISE EXCEPTION 'KOORD_SIKKERHED_UKENDT: »%« er ikke en koordinatsikkerhed', NEW.koord_sikkerhed USING ERRCODE = '23514';
+  END IF;
+  IF NEW.parent_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.parent_id IS DISTINCT FROM OLD.parent_id) THEN
+    v_p := NEW.parent_id;
+    WHILE v_p IS NOT NULL AND v_i < 32 LOOP
+      IF v_p = NEW.id THEN
+        RAISE EXCEPTION 'PLACE_PARENT_CYKEL: sted % ville blive sin egen forfader', NEW.id USING ERRCODE = '23514';
+      END IF;
+      SELECT p.parent_id INTO v_p FROM public.place p WHERE p.id = v_p;
+      v_i := v_i + 1;
+    END LOOP;
+  END IF;
+  -- Omvendt retning af godsstedsreglen (trg_estate_godssted): et sted, som et gods peger på, kan ikke blive til et område.
+  -- Kun ved UPDATE, der faktisk ændrer typen.
+  IF TG_OP = 'UPDATE' AND NEW.type IN ('sogn','herred','amt','land') AND NEW.type IS DISTINCT FROM OLD.type
+     AND EXISTS (SELECT 1 FROM public.estate e WHERE e.godssted_id = NEW.id) THEN
+    RAISE EXCEPTION 'ESTATE_GODSSTED_ART: sted % er godssted for et gods og kan ikke blive et %', NEW.id, NEW.type USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$place_domaene$;
+REVOKE ALL ON FUNCTION private.validate_place_domaene() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE TRIGGER trg_place_domaene BEFORE INSERT OR UPDATE OF type, koord_kilde, koord_sikkerhed, parent_id ON public.place
+  FOR EACH ROW EXECUTE FUNCTION private.validate_place_domaene();
+
+-- Godssted: et godsets koordinat kommer fra et punktsted, ikke fra et område (sogn, herred, amt, land).
+CREATE OR REPLACE FUNCTION private.validate_estate_godssted()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $estate_godssted$
+DECLARE v_type text;
+BEGIN
+  IF NEW.godssted_id IS NOT NULL THEN
+    SELECT p.type INTO v_type FROM public.place p WHERE p.id = NEW.godssted_id;
+    IF v_type IN ('sogn','herred','amt','land') THEN
+      RAISE EXCEPTION 'ESTATE_GODSSTED_ART: sted % er et %, ikke et sted for et gods', NEW.godssted_id, v_type USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$estate_godssted$;
+REVOKE ALL ON FUNCTION private.validate_estate_godssted() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE TRIGGER trg_estate_godssted BEFORE INSERT OR UPDATE OF godssted_id ON public.estate
+  FOR EACH ROW EXECUTE FUNCTION private.validate_estate_godssted();
+
+-- Indeks til den omvendte godsstedsregel og til opslag fra sted til gods.
+CREATE INDEX IF NOT EXISTS estate_godssted_id_idx ON public.estate (godssted_id);
+
+-- Kernen (spec C): de eneste skriveveje for importen af koordinater og godssteder. Ingen klient-EXECUTE (private, uden
+-- for c1-listen); #602 lægger senere red_*-indpakninger ovenpå. Begge skriver kun i et aktivt ændringssæt: log_change
+-- logger ellers lydløst intet, og skrivningen kunne ikke fortrydes (KORT_SPOR2_INTET_SAET, 55000). Begge tager
+-- fortryd/slet-låsen delt (R37B-6-mønstret), før de rører rækker.
+-- saet_stedkoordinat: koordinat og proveniens er én enhed — lat, lon, koord_kilde, wikidata_qid og koord_sikkerhed
+-- skrives altid i samme UPDATE (også type, når p_type er givet), så hvert snapshot bærer proveniensen, og fortryd aldrig
+-- kan genskabe en koordinat under en anden proveniens. Domænerne håndhæves af tabellen (CHECK'er, trg_place_domaene).
+-- Ukendt sted: KORT_SPOR2_STED_UKENDT (P0002).
+CREATE OR REPLACE FUNCTION private.saet_stedkoordinat(p_place_id bigint, p_lat double precision, p_lon double precision,
+  p_kilde text, p_qid text, p_sikkerhed text, p_type text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $saet_stedkoordinat$
+BEGIN
+  IF coalesce(current_setting('app.change_set_id', true), '') = '' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INTET_SAET: saet_stedkoordinat kræver et aktivt ændringssæt (begin_change_set)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  UPDATE public.place
+     SET lat = p_lat, lon = p_lon, koord_kilde = p_kilde, wikidata_qid = p_qid, koord_sikkerhed = p_sikkerhed,
+         type = coalesce(p_type, type)
+   WHERE id = p_place_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+END
+$saet_stedkoordinat$;
+REVOKE ALL ON FUNCTION private.saet_stedkoordinat(bigint,double precision,double precision,text,text,text,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+-- opret_godssted (spec B): genbrug p_place_id eller opret et nyt sted (navn, type, parent_id), og sæt godssted_id på alle
+-- godserne. Ved genbrug sættes type := p_type, og parent_id udfyldes kun, hvis den er NULL (og p_parent_id ikke er stedet
+-- selv); en eksisterende forælder og navnet røres ikke. Returnerer stedets id.
+-- Rækkefølge: vagt → lås → validering → godserne låses (id-orden, så to samtidige kald med overlappende godser ikke
+-- låser hinanden fast) → stedet → godserne. Stedets event kommer derfor før godsernes, og fortryd (seq DESC) slipper
+-- godserne, før et nyoprettet sted slettes.
+-- Fejl: KORT_SPOR2_GODSSTED_TYPE (p_type ikke gods/region), KORT_SPOR2_INGEN_GODSER (tomt array), KORT_SPOR2_NAVN_TOMT
+-- (nyt sted uden navn) — alle 22023; KORT_SPOR2_GODS_UKENDT (et id er NULL eller findes ikke) og KORT_SPOR2_STED_UKENDT
+-- (p_place_id findes ikke) — P0002. Godssted-reglen (trg_estate_godssted) og stedets domæner gælder som for alle writere.
+CREATE OR REPLACE FUNCTION private.opret_godssted(p_estate_ids bigint[], p_navn text, p_place_id bigint, p_type text,
+  p_parent_id bigint)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $opret_godssted$
+DECLARE v_id bigint; v_ukendt bigint;
+BEGIN
+  IF coalesce(current_setting('app.change_set_id', true), '') = '' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INTET_SAET: opret_godssted kræver et aktivt ændringssæt (begin_change_set)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF p_type IS NULL OR p_type NOT IN ('gods','region') THEN
+    RAISE EXCEPTION 'KORT_SPOR2_GODSSTED_TYPE: et godssted er gods eller region (fik %)', coalesce(p_type,'NULL')
+      USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(cardinality(p_estate_ids), 0) = 0 THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INGEN_GODSER: opret_godssted kræver mindst ét gods' USING ERRCODE = '22023';
+  END IF;
+  IF p_place_id IS NULL AND nullif(btrim(p_navn), '') IS NULL THEN
+    RAISE EXCEPTION 'KORT_SPOR2_NAVN_TOMT: et nyt godssted skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.estate e WHERE e.id = ANY(p_estate_ids) ORDER BY e.id FOR NO KEY UPDATE;
+  SELECT x.id INTO v_ukendt FROM unnest(p_estate_ids) x(id)
+   WHERE x.id IS NULL OR NOT EXISTS (SELECT 1 FROM public.estate e WHERE e.id = x.id) LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'KORT_SPOR2_GODS_UKENDT: gods % findes ikke', coalesce(v_ukendt::text,'NULL') USING ERRCODE = 'P0002';
+  END IF;
+  IF p_place_id IS NULL THEN
+    INSERT INTO public.place(navn, type, parent_id) VALUES (p_navn, p_type, p_parent_id) RETURNING id INTO v_id;
+  ELSE
+    UPDATE public.place p
+       SET type = p_type,
+           parent_id = CASE WHEN p.parent_id IS NULL AND p_parent_id IS NOT NULL AND p_parent_id <> p_place_id
+                            THEN p_parent_id ELSE p.parent_id END
+     WHERE p.id = p_place_id
+    RETURNING p.id INTO v_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+    END IF;
+  END IF;
+  -- Overskriver en eksisterende godssted_id; forudsætningen godssted_id IS NULL tjekker runneren under låsen (spec H8).
+  UPDATE public.estate SET godssted_id = v_id WHERE id = ANY(p_estate_ids);
+  RETURN v_id;
+END
+$opret_godssted$;
+REVOKE ALL ON FUNCTION private.opret_godssted(bigint[],text,bigint,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Henvisningsinventaret (spec G.4): alt, der kan pege på en place-række, så en fortrydelse kan nægte at slette et sted i
+-- brug. place_henvisning_par() er den lukkede liste over de polymorfe (X_type, X_id)-par, der kan rumme 'place', og den
+-- ENESTE kilde til, hvilke polymorfe par der tælles: place_henvisninger(p_place_id) bygger sine polymorfe grene ud fra
+-- listen (så et par kan ikke stå på listen uden at blive talt). Resten er skrevet ud: FK'erne, place.parent_id og de
+-- klikbare mærker i fritekst. Kun kilder med antal > 0 returneres. Kildenavne er stabile, på formen <tabel>.<kolonne>:
+-- FK'erne hedder fact.sted_id, estate.sted_id, estate.godssted_id og place.parent_id (ingen hård FK); et polymorft par
+-- hedder <tabel>.<makker> uden _type (fact.subjekt, relation.subjekt, relation.objekt, assertion.objekt,
+-- assertion.target, conclusion.target, note.target, narrative.subjekt, story.subjekt, haendelse.subjekt,
+-- suggestion.subjekt, text_mention.maal); klikbare mærker hedder story.titel-maerke, story.tekst-maerke og
+-- entity_description.tekst-maerke. Typen sammenlignes uden skelnen på store/små bogstaver (lower(x_type) = 'place'):
+-- red_suggest og red_upsert_fakta gemmer typen rå, så 'Place' kan reelt skrives.
+-- Bevidst ikke med (inventarvagten i testen og i verify-enheden har dem på en lukket undtagelsesliste): change_set
+-- (historik), text_mention.kilde (kilde-enden er altid narrative eller note) og entity_description.subjekt (trigger
+-- trg_entity_description_subject afviser 'place'; stedet kan kun nævnes via et klikbart mærke i teksten). Kun læsning;
+-- kun ejeren kan kalde dem.
+CREATE OR REPLACE FUNCTION private.place_henvisning_par()
+RETURNS TABLE(tabel text, type_kol text, id_kol text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_henvisning_par$
+  SELECT v.tabel, v.type_kol, v.id_kol
+    FROM (VALUES
+      ('fact'::text,               'subjekt_type'::text, 'subjekt_id'::text),
+      ('relation',                 'subjekt_type',       'subjekt_id'),
+      ('relation',                 'objekt_type',        'objekt_id'),
+      ('assertion',                'objekt_type',        'objekt_id'),
+      ('assertion',                'target_type',        'target_id'),
+      ('conclusion',               'target_type',        'target_id'),
+      ('note',                     'target_type',        'target_id'),
+      ('narrative',                'subjekt_type',       'subjekt_id'),
+      ('story',                    'subjekt_type',       'subjekt_id'),
+      ('haendelse',                'subjekt_type',       'subjekt_id'),
+      ('suggestion',               'subjekt_type',       'subjekt_id'),
+      ('text_mention',             'maal_type',          'maal_id')
+    ) v(tabel, type_kol, id_kol)
+$place_henvisning_par$;
+REVOKE ALL ON FUNCTION private.place_henvisning_par() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.place_henvisninger(p_place_id bigint)
+RETURNS TABLE(kilde text, antal bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_henvisninger$
+DECLARE v_sql text;
+BEGIN
+  -- Polymorfe grene ud fra parlisten (format %I citerer tabel- og kolonnenavne).
+  SELECT string_agg(format(
+           $q$SELECT %L::text AS kilde, count(*) AS antal FROM public.%I WHERE lower(%I) = 'place' AND %I = $1$q$,
+           p.tabel || '.' || regexp_replace(p.type_kol, '_type$', ''), p.tabel, p.type_kol, p.id_kol),
+         E'\nUNION ALL ' ORDER BY p.tabel, p.type_kol)
+    INTO v_sql
+    FROM private.place_henvisning_par() p;
+  RETURN QUERY EXECUTE
+    $q$SELECT k.kilde, k.antal FROM ($q$ || v_sql || $q$
+      UNION ALL SELECT 'fact.sted_id', count(*) FROM public.fact WHERE sted_id = $1
+      UNION ALL SELECT 'estate.sted_id', count(*) FROM public.estate WHERE sted_id = $1
+      UNION ALL SELECT 'estate.godssted_id', count(*) FROM public.estate WHERE godssted_id = $1
+      UNION ALL SELECT 'place.parent_id', count(*) FROM public.place WHERE parent_id = $1
+      -- Klikbare mærker i fritekst (samme parser som læseren): LIKE er kun et grovfilter, parseren afgør.
+      UNION ALL SELECT 'story.titel-maerke', count(*) FROM public.story s
+        WHERE s.titel LIKE '%[[place:' || $1 || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.titel) m WHERE m.maal_type = 'place' AND m.maal_id = $1)
+      UNION ALL SELECT 'story.tekst-maerke', count(*) FROM public.story s
+        WHERE s.tekst LIKE '%[[place:' || $1 || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(s.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = $1)
+      UNION ALL SELECT 'entity_description.tekst-maerke', count(*) FROM public.entity_description d
+        WHERE d.tekst LIKE '%[[place:' || $1 || '|%'
+          AND EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(d.tekst) m WHERE m.maal_type = 'place' AND m.maal_id = $1)
+    ) k WHERE k.antal > 0 ORDER BY k.kilde COLLATE "C"$q$
+    USING p_place_id;
+END
+$place_henvisninger$;
+REVOKE ALL ON FUNCTION private.place_henvisninger(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END kort-spor2-koordinater
+
 -- BEGIN import-evidens-l1a
 -- 7b L1a PR 2 (plan docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md): writerne for en ny slægts evidens under en
 -- import. Blokken spejler sektionen »7B L1A: EVIDENS FOR EN NY SLÆGT« sidst i schema.sql og de eksisterende funktioner,
