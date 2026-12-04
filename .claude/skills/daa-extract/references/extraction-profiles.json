@@ -1043,6 +1043,18 @@
       "helpost_observation_kind": "person",
       "prompt_file": "evidence-extract-prompt-1.1.0.md",
       "prompt_sha256": "7affb8f34e06f361c096b9b52255cea1f9175d47c9d56b1522b6f9c390aadce1"
+    },
+    "daa-2018-20-r2-v1": {
+      "edition": "2018-20",
+      "version": "1.0.0",
+      "model_id": "gpt-5.6-terra",
+      "escalation_model_id": "gpt-5.6-sol",
+      "prompt_version": "evidence-extract-1.2.0",
+      "layout": "modern_stamtavle",
+      "record_identity": "record_key",
+      "requires_human_go_for_change": true,
+      "prompt_file": "evidence-extract-prompt-1.2.0.md",
+      "prompt_sha256": "3b75bfaf73340fd42b2d4952bbeb6ac0b2f08b2e962a7a4a94f916d976f84f62"
     }
   }
 }

@@ -1,0 +1,129 @@
+{
+  "profile_id": "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v1",
+  "profile_version": "1.0.0",
+  "source_id": 1,
+  "edition": "2018-20",
+  "operation": "interpretation_proposal",
+  "requires_human_go_for_change": true,
+  "writer_config": {
+    "citation_label_template": "DAA 2018-20 side {page_from}",
+    "extractor_version": "interpretation-proposal-v1",
+    "helpost_observation_kind": "slaegt_tekst",
+    "observation_extraction_method": "clause_segment_v1",
+    "rendition_key": "daa-2018-20-pdftotext-r2",
+    "rendition_kind": "pdf_text_layer",
+    "rendition_metadata": {
+      "edition": "2018-20"
+    },
+    "run_key_prefix": "reimport-interpretation-proposal:",
+    "schema_version": "interpretation-proposal-manifest-v1"
+  },
+  "no_counterpart_denylist": {
+    "version": "nn-denylist-2018-20-v1",
+    "_kommentar": [
+      "Samme liste som daa-2018-20-interpretation-proposal-v1. En slægtstekst har sjældent",
+      "relationer, men listen skal findes, fordi byggeren altid læser den."
+    ],
+    "unknown_person": [
+      "nn",
+      "n n",
+      "n.n",
+      "n.n.",
+      "n. n.",
+      "ukendt",
+      "ubekendt",
+      "uvis"
+    ],
+    "quantity_only": {
+      "_form": "<taltoken> <slægtskabsord>, hele strengen",
+      "numbers": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "en",
+        "et",
+        "to",
+        "tre",
+        "fire",
+        "fem",
+        "seks",
+        "syv",
+        "otte",
+        "ni",
+        "ti",
+        "elleve",
+        "tolv",
+        "flere",
+        "nogle",
+        "adskillige",
+        "mange"
+      ],
+      "kinship": [
+        "søn",
+        "sønner",
+        "datter",
+        "døtre",
+        "barn",
+        "børn",
+        "tvilling",
+        "tvillinger",
+        "brødre",
+        "søstre"
+      ],
+      "bare_kinship": [
+        "tvillinger",
+        "børn",
+        "sønner",
+        "døtre"
+      ]
+    }
+  },
+  "persona_role_map": {
+    "version": "persona-role-2018-20-r2-slaegt-tekst-v1",
+    "_kommentar": [
+      "7b L1a designvalg 6: en slaegt_tekst har ingen persona. Kortet er personpostprofilens",
+      "med én ændring: lineage. er other (persona NULL), så slægtsudsagn som lineage.adelsnavn",
+      "kan skrives. De øvrige principal-præfikser står bevidst: et principal-claim på en post",
+      "uden persona skal stoppe kørslen med posten nævnt (afvisningsregel nedenfor), ikke",
+      "forsvinde som en ukendt rolle. Alle andre præfikser end lineage. afvises: profilen",
+      "håndhæver dermed promptens lukkede sæt for slægtstekster."
+    ],
+    "principal": [
+      "person.",
+      "event.",
+      "heraldry.",
+      "genealogy.",
+      "image."
+    ],
+    "other": [
+      "lineage."
+    ]
+  },
+  "afvisningsregel": {
+    "version": "afvisning-stop-v1",
+    "tilstand": "stop",
+    "_kommentar": [
+      "Som i daa-2018-20-r2-interpretation-proposal-v1: et prædikat, der ikke findes, et",
+      "principal-claim på posten (som aldrig har en persona) eller et prædikat uden rolle",
+      "stopper kørslen med posten nævnt i stedet for at blive frasorteret stille."
+    ]
+  },
+  "operation_settings": {
+    "_kommentar": "writer_config har en fast form (otte nøgler, håndhævet af private.validate_reimport_writer_config). Operationens egne indstillinger ligger derfor her.",
+    "element_prefix": "interpretation-proposal:",
+    "expected_counts_key": "interpretation_proposals",
+    "interpretation_status": "proposed",
+    "interpretation_method": "model",
+    "interpretation_basis": "model_inference",
+    "interpretation_version": 1
+  }
+}
