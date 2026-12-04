@@ -51,6 +51,10 @@ opdateres, hvis mobilen begynder at læse en ny tabel eller RPC.
 
 Byggerækkefølge: 2 → 3 → 5, derefter 4 → 6 → 7.
 
+**Flyttet i forhold til designets §14 (5/12):** Slægterne-arket og slægtens side bygges i fase 2 for Reventlow på dagens
+data, fordi fanen Slægterne skal have et mål, så snart den findes. Det, der læser på tværs af slægter (listen fra
+databasen, fastgørelse, afgrænsning pr. slægt, Din forbindelse), bliver i fase 4 og venter fortsat på #622.
+
 **Mål, når 7b's første nye slægt er i prod:** mobilen henter hele databasen uden at skelne mellem slægter
 (`mobile/src/data/load.ts`). Tjek, om de nye slægters personer dukker op i Reventlows skærme (stamtræets linjer,
 strømmen). Sker det, rykker fase 4 frem.
@@ -84,7 +88,9 @@ Fem faner i denne rækkefølge: **Hjem · Slægterne · Dit stamtræ · Kort · 
 
 ### Slægtens side (tegning »Slægtens side C«)
 
-Fase 2 bygger siden for Reventlow på dagens data (der er kun én slægt, så der er intet at afgrænse endnu).
+Fase 2 bygger siden for Reventlow på dagens data. Antagelsen er, at prod pr. 5/12 kun har Reventlow, så der er intet
+at afgrænse. 7b indlæser flere slægter parallelt: når den første er i prod, gælder målingen under »Rækkefølge«, og
+viser den nye personer i Reventlows skærme, skal afgrænsningen fra fase 4 med, før fase 2 merges.
 
 - Topbjælke: ☰ · (tom midte, indtil hovedet er scrollet væk) · »Skift slægt ▾« · bogmærke.
 - Hoved: våbnet i midten, »SLÆGT · DAA 2018-20«, navnet stort, tallene (personer, linjer) som én linje i mono.
@@ -104,7 +110,7 @@ designets §11.
 | Indhold | Adresse | Gammel mobiladresse (omdirigeres) |
 | --- | --- | --- |
 | Forside | `/` | — |
-| Slægterne (som side ved direkte link) | `/slaegter` | — |
+| Slægterne (som side ved direkte link, se nedenfor) | `/slaegter` | — |
 | Slægtens side | `/slaegt/<slug>` | `/about` |
 | Slægtens stamtræ | `/slaegt/<slug>/stamtrae[?fokus=id]` | — |
 | Besiddelser og slægtens kort | `/slaegt/<slug>/besiddelser[?visning=kort]` | `/estates`, `/kort` |
@@ -118,6 +124,8 @@ designets §11.
 | Besiddelse | `/besiddelse/<id>` | `/estate/<id>` |
 | Min side | `/min-side`, `/min-side/bogmaerker` | `/konto`, `/bogmaerker` |
 
+- `/slaegter` nås kun ved et direkte link (fanetrykket åbner arket). Siden viser samme liste som arket, i fuld
+  skærm (tegning »Slægterne – fastgjorte øverst«); valg åbner slægtens side.
 - **Aldrig** `/stamtrae` eller `/kort` til noget nyt: web omdirigerer de gamle adresser til slægtens sider.
 - `/slaegter` og `/slaegt/<slug>` skal ligge under fanen Slægterne, så fanebjælken står. Med Expo Router kan det gøres
   med en gruppe, der ikke tilføjer et URL-led (fx `(tabs)/(slaegter)/slaegter.tsx` og
@@ -127,7 +135,10 @@ designets §11.
 ### Dit stamtræ, Kort og Søg i fase 2
 
 - **Dit stamtræ** (`/dit-stamtrae`) viser i fase 2 dagens stamtræ (med Spor) under det nye navn. Den egentlige anetavle
-  kommer i fase 5. »Er vi i familie?« (dagens `relate.tsx`) flytter til `/slaegtskab` og nås fra en knap på
+  kommer i fase 5.
+- **To træer, to fokus:** fase 2 skaber to indgange til træet (Dit stamtræ og slægtens stamtræ). Dagens fælles
+  `focusId` i `useStore` (også læst af forsiden) deles derfor op allerede her: hver indgang har sit eget fokus, så det
+  ene træ ikke flytter det andet (grundreglen). `useStore.fokus.test.ts` udvides med det. »Er vi i familie?« (dagens `relate.tsx`) flytter til `/slaegtskab` og nås fra en knap på
   Dit stamtræ og fra personsiden.
 - **Kort** (`/kort-her`) viser i fase 2 dagens kortskærm. »Her hvor jeg står« kommer i fase 6.
 - **Søg** (`/soeg`) er dagens søgning uden »Er vi i familie?«.
@@ -155,7 +166,8 @@ Ingen fane gentages i menuen. »Autoriseret våben« forsvinder (ordet blev drop
 - Tryk på Slægterne åbner arket over den aktuelle skærm; valg af Reventlow åbner `/slaegt/reventlow` med fanebjælken.
 - Alle gamle mobiladresser i tabellen omdirigerer.
 - Menuen har ingen dubletter af faner; Min side står øverst.
-- Ingen skærm viser »Slægten Reventlow« på årbogens niveau.
+- Fanetitler og menu siger ikke »Reventlow« på årbogens niveau (forsidens hoved og topbjælke rettes i fase 3).
+- At flytte fokus i slægtens stamtræ ændrer ikke Dit stamtræ, og omvendt.
 
 ## Fase 3 — Hjem (tegninger »Hjem A – øverst« og »Hjem A – scrollet«)
 
@@ -177,7 +189,10 @@ Hvert navn bærer sit eget mærke: DAA med DAA's logo, en slægt med sit våben.
 
 ### Acceptkriterier fase 3
 
-- Hovedet folder sig sammen som i dag, men siger kun DAA.
+- Hovedet folder sig sammen som i dag, men siger kun DAA; hverken hovedet eller topbjælken på Hjem viser
+  »Slægten Reventlow«.
+- Dagens blad og strømmen læser på tværs af slægter gennem dataadgangslaget (se »Tværgående krav«), ikke direkte mod
+  `useStore().model`.
 - Ingen store mørke flader på forsiden.
 - Tallene om Reventlow står ikke på forsiden (de står på slægtens side).
 
@@ -195,14 +210,14 @@ Hvert navn bærer sit eget mærke: DAA med DAA's logo, en slægt med sit våben.
   (invariant 7: ordet bærer betydningen, ikke kun farven).
 - Personsiden (»Hvordan er jeg i familie med X?«) og slægtens side (»Vis i Dit stamtræ«) åbner Dit stamtræ med stien
   (`/slaegtskab?a=<dig>&b=<id>`).
-- Dagens fælles `focusId` (`useStore`, `load.ts`) deles op: Dit stamtræ har sit startpunkt (dig), slægtens stamtræ
-  sit (slægtens start). `useStore.fokus.test.ts` dækker i dag fokus; den udvides.
+- Dit stamtræs fokus (opdelt i fase 2) får sit startpunkt fra »Det er mig« eller den valgte forfar; slægtens
+  stamtræ starter ved slægtens start.
 
 ### Acceptkriterier fase 5
 
 - Uden valgt person viser fanen valget, ikke et tomt træ.
 - Med valgt person starter træet i personen, og »Er vi i familie med …?« tegner stien.
-- Slægtens stamtræ og Dit stamtræ påvirker ikke hinandens fokus.
+- Slægtens stamtræ og Dit stamtræ påvirker stadig ikke hinandens fokus (opdelt i fase 2).
 
 ## Fase 4 — Slægterne fra databasen (venter på #622 punkt 1)
 
@@ -234,6 +249,10 @@ formentlig stisøgning på serveren (egen delspec med prod-ceremoni).
 
 ## Tværgående krav
 
+- **Dataadgang på tværs af slægter (designets §12a):** alt, der læser på tværs af slægter (Dagens blad, strømmen,
+  Dit stamtræ, Kort, Søg, slægtslisten), går gennem ét lag, der kan skifte fra dagens helmodel til data pr. side
+  (#622) uden at skærmene ændres. Ingen ny skærm læser direkte mod `useStore().model`. Nye serverfunktioner følger
+  CLAUDE.md: `c1`-listen i `db-verify.sql`, udgangspunkt `authenticated`, inputlofter.
 - **Designsystem:** kun værdier fra `packages/theme`; ingen tekst under 11 px; `gold` aldrig som tekstfarve
   (`gold-ink`); ingen store `surface-inverse`-flader på mobilen.
 - **Tilgængelighed:** trykflader mindst 44 px; ark og menu kan lukkes uden gestus (Luk-knap, tilbageknap); status

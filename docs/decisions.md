@@ -2,6 +2,23 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: mobilappens navigation — kun for medlemmer, fem faner, kun Slægterne har en valgt slægt (2026-12-05)
+
+> Projektejeren 4-5/12. Design: `docs/superpowers/specs/2026-12-04-mobil-navigation-design.md` (PR #634);
+> overdragelse: `docs/design/2026-12-05-mobil-navigation-overdragelse.md`.
+
+- **Appen er kun for medlemmer og abonnenter.** Navigationen antager, at brugeren er logget ind. Logget ind ≠ må se
+  levende (invariant 8). *Hvorfor:* appen er ledsageren for medlemmer; web er opslagsværket.
+- **Faner: Hjem · Slægterne · Dit stamtræ · Kort · Søg.** Min side flytter til venstremenuen; Slægtskab bor i Dit
+  stamtræ. **Kun Slægterne har en valgt slægt;** de andre faner starter altid samme sted. *Hvorfor:* en skjult,
+  fælles »valgt slægt« gav forsiden DAA's logo med navnet Reventlow.
+- **Et tryk på Slægterne åbner altid et ark nedefra** oven på den aktuelle skærm (ikke en side, ikke »sidst valgte«).
+- **Kort-fanen er »her hvor jeg står«** (genoptager formål B fra kortdesignet 2/12); slægtens kort bor på slægtens side.
+- **Ingen store mørke flader på mobilen:** fremhævede kort er `surface-sunken` med kant, ikke `surface-inverse` som på
+  web. *Hvorfor:* projektejeren fandt sort og bordeaux for dominerende. Ret ikke mobilen tilbage til web.
+- **Dele, der læser på tværs af slægter, venter på #622 punkt 1** og bygges gennem et dataadgangslag, ikke direkte mod
+  `useStore().model`.
+
 ## BESLUTTET: hastighedsarbejdet i POC'en stopper; forside-filen hentes færdig i baggrunden; plan før produktion i #622 (#607, #422, 2026-12-03)
 
 > Projektejeren 3/12: »vi stopper her med POC« (efter #608, #613, #615, #618 og #619). Spørgsmålet om produktion
