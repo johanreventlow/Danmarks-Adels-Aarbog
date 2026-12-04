@@ -222,7 +222,8 @@ jobs:
           )
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          # tools/kort-wikidata: kort spor 2's Wikidata-matcher, kun stdlib, intet netværk (injiceret SPARQL-lag).
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -778,11 +779,20 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (#422 · oversigtsreglens sti, samme svar, ny krop)
+      - name: Opgradering fra prods skema (kort spor 2 · koordinat-proveniens og godssted, fortryd af ældre sæt uden force)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 0b937376 = sidste DB-commit i main efter kort spor 3 (i prod 2/12 §78) — prods SQL før oversigt-sti-422.
-        # Kort spor 3's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-        run: bash tests/sql/test-oversigt-sti-422-upgrade.sh ci_ov422_upgrade 0b937376
+        # 61719a09 = sidste DB-commit i main efter #619 (oversigt-sti-422, i prod 3/12 §84) — prods SQL før
+        # kort-spor2-koordinater. #422's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        # Testen fortryder to sæt skrevet før blokken (red_saet_estate, red_sammenlaeg_estate) efter opret_godssted,
+        # prøver driftvagten (KORT_SPOR2_DRIFT), forudsætnings-SQL'en og DDL-fortryd-runbooken (KORT_SPOR2_DATA_FINDES).
+        run: bash tests/sql/test-kort-spor2-upgrade.sh ci_kortsp2_upgrade 61719a09
+      - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
+        # inputfil og kører den på en frisk base: ét sæt pr. klynge, KORT_SPOR2_SPRUNGET ved ændret førtilstand, 7b og
+        # sammenlagt_i, genkørsel uden dobbeltskrivning, KORT_SPOR2_ESTATE_SAET_EFTER_DDL og KORT_SPOR2_DDL_MANGLER;
+        # docs/runbooks/2026-12-03-kort-spor2-fortryd.sql: fuld, AFVIST ved henvisning, DIVERGENS, AKTIV_REDAKTOER.
+        run: bash tests/sql/test-kort-spor2-datablok.sh ci_kortsp2_datablok
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
@@ -981,6 +991,18 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-perioder.sql)
           grep -qx 'OK test-kort-perioder' <<<"$out"
+      - name: Kortets koordinater · domæne (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-domaene.sql)
+          grep -qx 'OK test-kort-spor2-domaene' <<<"$out"
+      - name: Kortets koordinater · kernen (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-kerne.sql)
+          grep -qx 'OK test-kort-spor2-kerne' <<<"$out"
+      - name: Kortets koordinater · henvisningsinventaret (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-henvisninger.sql)
+          grep -qx 'OK test-kort-spor2-henvisninger' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

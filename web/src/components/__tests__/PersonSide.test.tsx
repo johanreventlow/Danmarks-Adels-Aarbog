@@ -615,7 +615,7 @@ describe('PersonSide', () => {
   });
 
   it('livsrejsen vises kun med steder og først, når geo er hentet', async () => {
-    const punkt = { placeId: 'p1', navn: 'Clausholm', lat: 56.4, lon: 10.1, kind: 'fødsel', personId: '392', estateId: null, unionId: null, year: 1644 };
+    const punkt = { placeId: 'p1', navn: 'Clausholm', lat: 56.4, lon: 10.1, kind: 'fødsel', personId: '392', estateId: null, unionId: null, year: 1644, stedType: null, omtrentlig: false, laantFra: null };
     const medGeo = { ...model, geo: { points: [punkt], byPerson: { '392': [punkt] }, byEstate: {} } } as unknown as Model;
     const { unmount } = render(<PersonSide {...props({ model: medGeo, geoLoading: true })} />);
     expect(screen.queryByText('Livsrejse')).toBeNull();
