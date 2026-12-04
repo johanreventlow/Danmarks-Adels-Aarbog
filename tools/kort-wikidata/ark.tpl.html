@@ -106,7 +106,7 @@ function egetHtml(k) {
   const e = k.eget;
   if (!e) return '';
   const adv = e.i_kandidater ? '' : '<br><b>QID ikke blandt kandidaterne</b> (rækken har fået værdien af et andet sted, fx godset; vurder om punktet passer til dette sted).';
-  const rolle = e.qid_rolle === 'identitet' ? ' · <span class="meta">stedet selv</span>' : (e.qid_rolle === 'laant' ? ' · <span class="meta">lånt</span>' : '');
+  const rolle = e.qid_rolle === 'identitet' ? ' · <span class="meta">stedet selv' + (e.sikkerhed === 'omtrentlig' ? ' · groft/omtrentligt punkt' : '') + '</span>' : (e.qid_rolle === 'laant' ? ' · <span class="meta">lånt</span>' : '');
   if (e.laant) {
     // Niveau 2: punktet er lånt fra et andet emne (fx kommunen eller landsbyen); emnets navn er ikke stedets navn.
     return `<div class="kontekst"><b>Punkt lånt fra:</b> ${esc(e.label || 'ukendt label')} (${esc(e.kilde_type || 'type ukendt')}), <span class="meta">${esc(e.qid)}</span>
@@ -137,8 +137,8 @@ function valgHtml(k) {
   const kand = k.kandidater.map((c, i) => c.type
     ? `<label><input type="radio" name="${nm}" value="kand:${i}" ${(s.valg === 'kandidat' && s.qid === c.qid) ? 'checked' : ''}> ${i + 1} · ${esc(c.label)} (${esc(c.type)}, ${esc(c.qid)})</label>`
     : `<label class="meta"><input type="radio" name="${nm}" value="kand:${i}" disabled> ${i + 1} · ${esc(c.label)} (${esc(c.qid)}) — type ukendt — kan ikke vælges</label>`).join('');
-  const pr = `<div class="pr">Punktet er: <label><input type="radio" name="p${k.nr}" value="praecis" ${s.praecision === 'praecis' ? 'checked' : ''}> p · præcis</label>
-    <label><input type="radio" name="p${k.nr}" value="omtrentlig" ${s.praecision === 'omtrentlig' ? 'checked' : ''}> o · omtrentlig</label></div>`;
+  const pr = `<div class="pr">Punktet er: <label><input type="radio" name="p${k.nr}" value="praecis" ${s.praecision === 'praecis' ? 'checked' : ''}> p · punktet er stedet selv</label>
+    <label><input type="radio" name="p${k.nr}" value="omtrentlig" ${s.praecision === 'omtrentlig' ? 'checked' : ''}> o · omtrentligt (groft punkt eller større sted i nærheden)</label></div>`;
   return '<div class="valg">' + kand + pr + r('ingen', '0 · Ingen af dem (stedet får ingen koordinat)') + r('spring', 's · Spring over (afgør ikke nu)') + '</div>';
 }
 function tegnKort(k) {

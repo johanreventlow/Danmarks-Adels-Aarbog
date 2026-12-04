@@ -135,6 +135,8 @@ def _split_grupper(nye: list[dict], ændrede: set[int], grupper: dict[int, tuple
             gh = r["godshandling"]
             r["godshandling"] = {"estate_ids": [m], "genbrug_place_id": gh.get("genbrug_place_id"),
                                  "parent_id": gh.get("parent_id")}
+            if "foelger_steder" in gh:
+                r["godshandling"]["foelger_steder"] = gh["foelger_steder"]
             if gh.get("genbrug_ryddet"):
                 r["godshandling"]["genbrug_ryddet"] = True
 
@@ -162,6 +164,9 @@ def _genbrugspar(rækker: list[dict]) -> dict[tuple, list[tuple]]:
         g = gh.get("genbrug_place_id")
         if g is not None and ("sted", g) in ved:
             forbind(("gods", r["id"]), ("sted", g))
+        for s in gh.get("foelger_steder") or []:  # steder, der efter navnereglen følger godset
+            if ("sted", s) in ved:
+                forbind(("gods", r["id"]), ("sted", s))
         for e in gh.get("estate_ids") or []:
             if ("gods", e) in ved:
                 forbind(("gods", r["id"]), ("gods", e))
@@ -200,7 +205,7 @@ def _afvis_koblede_uenigheder(nye: list[dict]):
             grupper.setdefault(tuple(sorted((r.get("godshandling") or {}).get("estate_ids") or [r["id"]])), r)
     qid_hos: dict[str, tuple] = {}
     for noegle, rep in grupper.items():
-        if rep["niveau"] == 1:  # kun en identitet (niveau 1); på niveau 2 er QID'en et lånt punkt og kan deles (R1)
+        if rep["niveau"] in (1, 2) and rep.get("qid_rolle") == "identitet":  # et lånt QID kan deles af flere
             if rep["qid"] in qid_hos:
                 _fejl(f"QID {rep['qid']} står på to godshandlinger ({list(qid_hos[rep['qid']])} og {list(noegle)}) — "
                       "ret et af valgene, så de ikke peger på samme QID")
@@ -217,15 +222,39 @@ def _afvis_koblede_uenigheder(nye: list[dict]):
                       "(stedet og godset), eller spring begge over")
 
 
-def _anvend_arkvalg(r: dict, valg: str, praecision, c, ændrede: set[int]) -> int:
+LAANT_FOR_GODS = frozenset({"by", "bydel", "sogn", "herred", "amt"})
+LAANT_FOR_BYGNING = frozenset({"by", "bydel", "sogn"})
+
+
+def _er_laant_valg(r: dict, c: dict, godsregel: bool) -> bool:
+    """Er kandidaten et større sted end rækken selv (så et valg kun kan låne dens punkt)? Et gods (og et sted, der er
+    godsets genbrugsmål eller følgested) kan ikke være en by/et sogn/herred/amt; en kirke eller en bygning kan ikke være
+    en by/bydel/sogn. Så er identitet udelukket, uanset hvad der blev valgt."""
+    t = c.get("type")
+    if godsregel or r["art"] == "gods":
+        return t in LAANT_FOR_GODS
+    navn = r.get("navn") or ""
+    if match.raekketype(navn) == "kirke" or match.har_bygningsaffiks(navn) or r.get("type") in ("kirke", "bygning"):
+        return t in LAANT_FOR_BYGNING
+    return False
+
+
+def _anvend_arkvalg(r: dict, valg: str, praecision, c, ændrede: set[int], godsregel: bool = False,
+                    nedgraderet: list | None = None) -> int:
     """Anvender ét arkvalg (`kandidat` med kandidaten `c` og præcision, eller `ingen`) på rækken `r` — både for et kort og
-    for en genbrugspartner, der arver valget. Returnerer antal ryddede genbrug."""
+    for en genbrugspartner, der arver valget. Rollen afgøres af kandidatens type i forhold til rækken (`_er_laant_valg`),
+    ikke kun af præcisionen: et »præcist« valg af et større sted bliver lånt (niveau 2/omtrentlig) og logges i
+    `nedgraderet`. Returnerer antal ryddede genbrug."""
     ryddet = 0
     if valg == "ingen":
         if r["art"] == "gods":
             ændrede.add(r["id"])
         return _nulstil(r, 4)
-    niveau = 1 if praecision == "praecis" else 2
+    laant_type = _er_laant_valg(r, c, godsregel)
+    identitet = praecision == "praecis" and not laant_type
+    if praecision == "praecis" and laant_type and nedgraderet is not None:
+        nedgraderet.append(f"{r['art']}:{r['id']}")
+    niveau = 1 if identitet else 2
     omraade = c.get("type") in OMRAADE
     if r["art"] == "gods":
         if r.get("qid") != c["qid"]:
@@ -233,8 +262,9 @@ def _anvend_arkvalg(r: dict, valg: str, praecision, c, ændrede: set[int]) -> in
         if r.get("qid") is not None and r["qid"] != c["qid"]:
             ryddet += _ryd_genbrug(r)  # genbrug hvilede på den gamle QID; en QID-løs række beholder sit genbrug
     r["niveau"], r["qid"] = niveau, c["qid"]
-    # Præcist valg = »stedet er emnet«; omtrentligt valg = punkt lånt (ingen positiv bekræftelse af identitet).
-    r["qid_rolle"] = "identitet" if praecision == "praecis" else "laant"
+    # Præcist valg af et emne af rækkens egen slags = »stedet er emnet«; ellers er punktet lånt (ingen positiv
+    # bekræftelse af identitet).
+    r["qid_rolle"] = "identitet" if identitet else "laant"
     if omraade:
         r["lat"] = r["lon"] = r["sikkerhed"] = None
     else:
@@ -315,6 +345,9 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             kands = {c["qid"]: c for c in ved_id[(nøgle[1], nøgle[2])].get("kandidater") or []}
             if s.get("qid") not in kands:
                 _fejl(f"arkkortet {nøgle}: den valgte QID findes ikke blandt rækkens kandidater")
+            if s["praecision"] == "omtrentlig" and kands[s["qid"]].get("type") in OMRAADE:
+                _fejl(f"arkkortet {nøgle}: et land/en region har aldrig en koordinat — »omtrentlig« kan ikke vælges for "
+                      f"kandidaten {s['qid']} (vælg »præcis« for et områdemajorat, eller »ingen af dem«)")
             if kands[s["qid"]].get("type") not in PLACE_TYPER:
                 _fejl(f"arkkortet {nøgle}: kandidaten {s['qid']} har ukendt type ({kands[s['qid']].get('type')!r}) — "
                       "vælg »ingen af dem« eller »spring over« (typen skal være en kode fra place_type)")
@@ -351,7 +384,7 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             continue
         rk = (nøgle[1], nøgle[2])
         q = ved_id[rk].get("qid")
-        if ved_id[rk].get("niveau") == 1:
+        if ved_id[rk].get("qid_rolle") == "identitet":
             if q and orden[s["valg"]] > orden.get(værst_qid.get(q, "ok"), 0):
                 værst_qid[q] = s["valg"]
         else:
@@ -364,23 +397,26 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
     ryddet = 0  # antal godshandlinger, hvis genbrug_place_id blev ryddet (Task 7 genberegner parent_id mod databasen)
     nye = [json.loads(json.dumps(r)) for r in rækker]
     for r in nye:
-        kandidater_udfald = [værst_raekke.get((r["art"], r["id"]), "ok")]
-        if r["niveau"] in (1, 2):
-            kandidater_udfald.append(værst_qid.get(r.get("qid") or "", "ok"))
-        elif r.get("qid"):
-            kandidater_udfald.append(værst_qid.get(r["qid"], "ok"))
-        udfald = max(kandidater_udfald, key=lambda u: orden[u])
+        udfald = max([værst_raekke.get((r["art"], r["id"]), "ok"), værst_qid.get(r.get("qid") or "", "ok")],
+                     key=lambda u: orden[u])
         if udfald == "forkert_identitet":
             if r["art"] == "gods":
                 ændrede.add(r["id"])
             ryddet += _nulstil(r, 3)
         elif udfald == "for_upraecist" and r["niveau"] in (1, 2):
             r["niveau"], r["sikkerhed"] = 2, ("omtrentlig" if r.get("lat") is not None else r.get("sikkerhed"))
-            if r["art"] == "sted" and r.get("lat") is not None and r.get("type") not in OMRAADE:
-                # Omtrentlig placering: stedet beholder sin egen art ud fra navnet (som arkvejen, slutreview M1), ikke
-                # kandidatens (»by«). Et gods beholder gods/region.
+            if (r["art"] == "sted" and r.get("qid_rolle") == "laant" and r.get("lat") is not None
+                    and r.get("type") not in OMRAADE):
+                # Et lånt punkt: stedet beholder sin egen art ud fra navnet (som arkvejen, slutreview M1), ikke
+                # kandidatens (»by«). En identitetsrække (stedet ER emnet) beholder emnets type; et gods gods/region.
                 r["type"] = match.raekketype(r["navn"])
     ved_nyt = {(r["art"], r["id"]): r for r in nye}
+    # Steder, der er godsets genbrugsmål eller følger det efter navnereglen, bedømmes efter godsreglen (et gods er aldrig
+    # en by), så stedet og godset altid ender enige om rollen.
+    godsregel = {("sted", s) for r in rækker if r["art"] == "gods" for s in
+                 [(r.get("godshandling") or {}).get("genbrug_place_id"),
+                  *((r.get("godshandling") or {}).get("foelger_steder") or [])] if s is not None}
+    nedgraderet: list[str] = []
     arv = byg_ark.arvinger(rækker, {(n[1], n[2]): n[0] for n in givet})
     krav: dict[tuple, list[tuple]] = {}  # række uden eget kort → (valg, præcision, kandidat) fra parrets arkkort
     for nøgle, s in givet.items():
@@ -388,7 +424,7 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
             continue
         rk = (nøgle[1], nøgle[2])
         c = None if s["valg"] == "ingen" else next(c for c in ved_id[rk]["kandidater"] if c["qid"] == s["qid"])
-        ryddet += _anvend_arkvalg(ved_nyt[rk], s["valg"], s.get("praecision"), c, ændrede)
+        ryddet += _anvend_arkvalg(ved_nyt[rk], s["valg"], s.get("praecision"), c, ændrede, rk in godsregel, nedgraderet)
         for pk in arv.get(rk, []):
             krav.setdefault(pk, []).append((s["valg"], s.get("praecision"), c))
     arvet = 0  # antal rækker uden eget kort, der arvede et arkvalg fra deres genbrugspartner
@@ -399,7 +435,7 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
         pc = c
         if c is not None:
             pc = next((x for x in ved_id[pk].get("kandidater") or [] if x["qid"] == c["qid"] and x.get("type") in PLACE_TYPER), c)
-        ryddet += _anvend_arkvalg(ved_nyt[pk], valg, praec, pc, ændrede)
+        ryddet += _anvend_arkvalg(ved_nyt[pk], valg, praec, pc, ændrede, pk in godsregel, nedgraderet)
         arvet += 1
     _split_grupper(nye, ændrede, grupper)
     _genbrugsmaal_faar_godsets_type(nye)
@@ -412,13 +448,15 @@ def flet(input_sti, svar_sti, ud_sti, html_sti=None) -> dict:
                 "svar_sha256": svar_sha, "output_sha256": sha, "afvist_identitet": afvist,
                 "antal": {"raekker": len(nye), "stikproevekort": sum(1 for n in givet if n[0] == "stikproeve"),
                           "arkkort": sum(1 for n in givet if n[0] == "ark"), "ark_valg": antal_valg,
-                          "for_upraecist": resultat["for_upraecist"], "genbrug_ryddet": ryddet, "arvet": arvet}}
+                          "for_upraecist": resultat["for_upraecist"], "genbrug_ryddet": ryddet, "arvet": arvet,
+                          "praecis_nedgraderet": sorted(nedgraderet)}}
     ud.parent.mkdir(parents=True, exist_ok=True)
     _skriv_atomisk(ud, tekst)
     _skriv_atomisk(sha_sti, f"{sha}  {ud.name}\n")
     _skriv_atomisk(godkendt_sti, json.dumps(godkendt, ensure_ascii=False, indent=1) + "\n")  # sidst: mærket for godkendt
     resultat.update({"skrevet": True, "sha256": sha, "ud": str(ud), "godkendt": str(godkendt_sti),
-                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha, "genbrug_ryddet": ryddet, "arvet": arvet})
+                     "input_sha256": input_sha, "html_sha256": html_sha, "svar_sha256": svar_sha, "genbrug_ryddet": ryddet, "arvet": arvet,
+                     "praecis_nedgraderet": sorted(nedgraderet)})
     return resultat
 
 

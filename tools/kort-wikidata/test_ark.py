@@ -396,6 +396,8 @@ def _to_med_samme_qid(niveauer):
     b = raekke("sted", 201, niveauer[1], "sikker" if niveauer[1] == 1 else "omtrentlig")
     b["qid"] = a["qid"]
     b["kandidater"][0]["qid"] = a["qid"]
+    for x, n in ((a, niveauer[0]), (b, niveauer[1])):
+        x["qid_rolle"] = "identitet" if n == 1 else "laant"   # niveau 2 = lånt punkt (R3/søgefund-identitet: se fund 2)
     a["navn"], b["navn"] = "Nordhof Kirke", "Nordhof"
     return a, b
 
@@ -414,8 +416,9 @@ def test_r1b_udfald_paa_niveau_1_spreder_til_niveau_1_og_2_med_samme_qid(tmp_pat
     ud, r = _flet_stikproeve(tmp_path, [a, b], {"sted:1": "for_upraecist"})
     assert r["stop"] is False
     assert (ud["sted:1"]["niveau"], ud["sted:1"]["sikkerhed"]) == (2, "omtrentlig")
-    # b er allerede niveau 2; udfaldet nåede den (dens type følger nu navnet, ikke kandidatens »by«)
-    assert ud["sted:201"]["niveau"] == 2 and ud["sted:201"]["type"] is None
+    # b er lånt og allerede niveau 2; udfaldet nåede den (lånte følger navnets art, ikke kandidatens »by«), mens
+    # identitetsrækken a beholder emnets type (fund 8)
+    assert ud["sted:201"]["niveau"] == 2 and ud["sted:201"]["type"] is None and ud["sted:1"]["type"] == "by"
 
 
 def test_r1b_udfald_paa_niveau_2_roerer_ikke_niveau_1_med_samme_qid(tmp_path):
@@ -426,13 +429,16 @@ def test_r1b_udfald_paa_niveau_2_roerer_ikke_niveau_1_med_samme_qid(tmp_path):
 
 
 def test_r1c_for_upraecist_giver_stedet_navnets_type_og_godset_sin_gods_type(tmp_path):
-    a, b = _to_med_samme_qid((1, 1))
+    a, b = _to_med_samme_qid((1, 2))
     g = raekke("gods", 101, 1, "sikker", typ="gods", sted_id=None)
     ud, r = _flet_stikproeve(tmp_path, [a, b, g], {"sted:1": "for_upraecist", "sted:201": "for_upraecist",
                                                      "gods:101": "for_upraecist"})
-    assert a["type"] == "by" and ud["sted:1"]["type"] == "kirke"  # »Nordhof Kirke« er en kirke, ikke kandidatens by
-    assert ud["sted:201"]["type"] is None                          # intet i navnet: ingen type
+    assert ud["sted:1"]["type"] == "by"        # identitetsrække: emnets type bevares (fund 8)
+    assert ud["sted:201"]["type"] is None      # lånt: navnets art; intet i navnet: ingen type
     assert ud["gods:101"]["type"] == "gods" and ud["gods:101"]["niveau"] == 2
+    b["navn"] = "Nordhof Kirke"
+    ud, _ = _flet_stikproeve(tmp_path / "k", [a, b], {"sted:201": "for_upraecist"})
+    assert ud["sted:201"]["type"] == "kirke"   # lånt kirke: kirke, ikke kandidatens by
 
 
 def test_r1b_niveau_2_udfald_foelger_genbrugspartneren_men_ikke_andre_med_samme_qid(tmp_path):
@@ -444,6 +450,8 @@ def test_r1b_niveau_2_udfald_foelger_genbrugspartneren_men_ikke_andre_med_samme_
     g["lat"], g["lon"] = s["lat"], s["lon"]
     andre = [raekke("sted", 210 + i, 2, "omtrentlig") for i in range(10)]
     ellers = raekke("sted", 299, 2, "omtrentlig")
+    for x in (s, g, ellers, *andre):
+        x["qid_rolle"] = "laant"
     ellers["qid"], ellers["kandidater"][0]["qid"] = s["qid"], s["qid"]
     rækker = [s, g, ellers, *andre]
     inp = skriv_input(tmp_path / "i", rækker)
@@ -1006,7 +1014,7 @@ def test_partner_med_egen_kandidatliste_bruger_sin_egen_kandidat(tmp_path):
     s, g, q = _halvt_par("sted")
     g["foer"]["sted_id"] = None  # intet brugstal → godset er ikke et arkkort, selv med kandidater
     k = s["kandidater"][0]
-    g["kandidater"] = [kand("Q9999999", "Andet", "by"), kand(q, "Godsets eget fund", "by", k["lat"], k["lon"])]
+    g["kandidater"] = [kand("Q9999999", "Andet", "by"), kand(q, "Godsets eget fund", "gods", k["lat"], k["lon"])]
     ud, r, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
     assert r["arvet"] == 1 and ud["gods:802"]["qid"] == ud["sted:801"]["qid"] == q
 
@@ -1028,6 +1036,7 @@ def test_flet_afviser_to_godshandlinger_med_samme_qid(tmp_path):
     for r in (a, b):
         r["godshandling"] = {"estate_ids": [r["id"]], "genbrug_place_id": None, "parent_id": None}
     q = a["kandidater"][0]["qid"]
+    a["kandidater"][0]["type"] = "gods"   # et præcist valg af et gods' eget emne (ikke en by) er en identitet
     b["kandidater"][0] = dict(a["kandidater"][0])
     v = {"valg": "kandidat", "qid": q, "praecision": "praecis"}
     with pytest.raises(SystemExit, match=rf"QID {q} står på to godshandlinger"):
@@ -1109,6 +1118,7 @@ def test_arkvalg_paa_en_gruppes_gods_splitter_gruppen_og_beholder_uaendrede_medl
     for i in ids:
         g = tre(i, art="gods", sted_id=1)
         g["qid"] = "Q2777777"  # to niveau-3-rækker på samme (ikke godkendte) QID i én gruppe
+        g["kandidater"][0]["type"] = "gods"
         g["godshandling"] = {"estate_ids": list(ids), "genbrug_place_id": 55, "parent_id": 77}
         rækker.append(g)
     inp = skriv_input(tmp_path / "i", rækker)
@@ -1208,7 +1218,90 @@ def test_rolle_vises_paa_vaerdilinjen(tmp_path):
     r["qid_rolle"] = "identitet"
     inp = skriv_input(tmp_path / "j", [r])
     byg_ark.byg(inp, skriv_kontekst(tmp_path / "j", [r]), tmp_path / "ud" / "b.html", 1)
-    assert "stedet selv" in render(tmp_path, tmp_path / "ud" / "b.html")["made"][0]
+    kort = render(tmp_path, tmp_path / "ud" / "b.html")["made"][0]
+    # fund 3: en identitetsrække på niveau 2 er stedet selv med et groft punkt, ikke »lånt«
+    assert "stedet selv" in kort and "groft/omtrentligt punkt" in kort
+    assert "Punkt lånt fra" not in kort and "Rækkens værdi" in kort
+    data, _, _ = byg_ark.laes_side(tmp_path / "ud" / "b.html")
+    assert data["kort"][0]["eget"]["laant"] is False
+
+
+# --- reviewfund: identitet afgøres af rollen, ikke af niveauet ---------------------------------------------------------
+
+def _flet_ark(tmp_path, rækker, ark):
+    inp = skriv_input(tmp_path / "i", rækker)
+    res = byg_ark.byg(inp, skriv_kontekst(tmp_path / "i", rækker), tmp_path / "ud" / "a.html", 1)
+    sv = svarfil(tmp_path, tmp_path / "ud" / "a.html", res, None, ark)
+    r = flet.flet(inp, sv, tmp_path / "ud" / "u.jsonl")
+    return {f"{x['art']}:{x['id']}": x for x in map(json.loads, (tmp_path / "ud" / "u.jsonl").read_text().splitlines())}, r
+
+
+def test_fund2_udfald_paa_identitetskort_paa_niveau_2_spredes_til_alle_med_samme_qid(tmp_path):
+    a, b = _to_med_samme_qid((2, 2))
+    a["qid_rolle"] = "identitet"      # som R3 og søgefund: identitet med et groft punkt
+    ud, _ = _flet_stikproeve(tmp_path, [a, b], {"sted:1": "forkert_identitet"})
+    assert ud["sted:1"]["niveau"] == 3 and ud["sted:201"]["niveau"] == 3 and ud["sted:201"]["qid_rolle"] is None
+    # omvendt: et lånt kort rammer kun sig selv
+    a["qid_rolle"], b["qid_rolle"] = "laant", "identitet"
+    ud, _ = _flet_stikproeve(tmp_path / "x", [a, b], {"sted:1": "forkert_identitet"})
+    assert ud["sted:1"]["niveau"] == 3 and ud["sted:201"]["niveau"] == 2
+
+
+@pytest.mark.parametrize("foelger,steds_niveau", [(True, 3), (False, 2)])
+def test_fund2_navnereglens_foelgesteder_rammes_af_et_udfald_paa_godset(tmp_path, foelger, steds_niveau):
+    g = raekke("gods", 802, 2, "omtrentlig", typ="gods", sted_id=None)
+    g["qid_rolle"] = "laant"
+    s = raekke("sted", 901, 2, "omtrentlig")
+    s["qid_rolle"], s["qid"] = "laant", "Q2999999"           # eget QID: kun godshandlingen forbinder dem
+    if foelger:
+        g["godshandling"]["foelger_steder"] = [901]
+    ud, _ = _flet_stikproeve(tmp_path, [g, s], {"gods:802": "forkert_identitet"})
+    assert ud["gods:802"]["niveau"] == 3 and ud["sted:901"]["niveau"] == steds_niveau
+
+
+@pytest.mark.parametrize("kandidat_type,rolle,niveau", [("by", "laant", 2), ("sogn", "laant", 2), ("gods", "identitet", 1)])
+def test_fund5_praecist_valg_af_et_stoerre_sted_for_et_gods_bliver_laant_og_logges(tmp_path, kandidat_type, rolle, niveau):
+    g = tre(801, art="gods", sted_id=1)
+    g["kandidater"][0]["type"] = kandidat_type
+    q = g["kandidater"][0]["qid"]
+    ud, r = _flet_ark(tmp_path, [raekke("sted", 1, 1, "sikker"), g], {"gods:801": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    x = ud["gods:801"]
+    assert (x["qid_rolle"], x["niveau"], x["type"]) == (rolle, niveau, "gods")
+    assert x["sikkerhed"] == ("sikker" if niveau == 1 else "omtrentlig")
+    assert r["praecis_nedgraderet"] == ([] if niveau == 1 else ["gods:801"])
+    maerke = json.loads((tmp_path / "ud" / "u.jsonl.godkendt.json").read_text())
+    assert maerke["antal"]["praecis_nedgraderet"] == r["praecis_nedgraderet"]
+
+
+def test_fund5_praecist_valg_af_kirkeby_for_en_kirke_er_lant_og_kirken_beholder_sin_type(tmp_path):
+    s = tre(410)
+    s["navn"] = "Jordløse Kirke"
+    q = s["kandidater"][0]["qid"]                             # kandidaten er en by
+    ud, r = _flet_ark(tmp_path, [s], {"sted:410": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    assert (ud["sted:410"]["qid_rolle"], ud["sted:410"]["niveau"], ud["sted:410"]["type"]) == ("laant", 2, "kirke")
+    assert r["praecis_nedgraderet"] == ["sted:410"]
+    # et almindeligt sted med en by som kandidat er stadig en identitet ved et præcist valg
+    t = tre(411)
+    ud, r = _flet_ark(tmp_path / "t", [t], {"sted:411": {"valg": "kandidat", "qid": t["kandidater"][0]["qid"],
+                                                          "praecision": "praecis"}})
+    assert (ud["sted:411"]["qid_rolle"], ud["sted:411"]["niveau"]) == ("identitet", 1) and r["praecis_nedgraderet"] == []
+
+
+def test_fund5_genbrugspar_ender_enigt_efter_godsreglen(tmp_path):
+    # godset vælges »præcist« på en by: begge (gods og dets genbrugte sted) bliver lånt — ellers afviser flet uenigheden
+    s, g, q = _halvt_par("sted")
+    s["kandidater"][0]["type"] = "by"
+    ud, r, _ = _flet_halvt(tmp_path, [s, g], {"sted:801": {"valg": "kandidat", "qid": q, "praecision": "praecis"}})
+    assert ud["sted:801"]["qid_rolle"] == ud["gods:802"]["qid_rolle"] == "laant"
+    assert ud["sted:801"]["niveau"] == ud["gods:802"]["niveau"] == 2 and ud["sted:801"]["type"] == "gods"
+
+
+def test_fund5_omtrentligt_valg_paa_et_omraade_afvises(tmp_path):
+    g = tre(801, art="gods", sted_id=1)
+    g["kandidater"][0]["type"] = "region"
+    with pytest.raises(SystemExit, match="aldrig en koordinat"):
+        _flet_ark(tmp_path, [raekke("sted", 1, 1, "sikker"), g], {"gods:801": {"valg": "kandidat", "qid": g["kandidater"][0]["qid"],
+                                                "praecision": "omtrentlig"}})
 
 
 # --- runde 2, R5: kortteksten for et lånt punkt (niveau 2) ---------------------------------------------------------
@@ -1217,6 +1310,7 @@ def _laant_raekke(niveau):
     r = raekke("sted", 201, niveau, "omtrentlig" if niveau == 2 else "sikker", kerne=True)
     r["navn"] = "Nordhof"
     r["kandidater"] = [kand(r["qid"], "Kommune <Vesterby>", "by", r["lat"], r["lon"], True, 0.0)]
+    r["qid_rolle"] = "laant" if niveau == 2 else "identitet"
     return r
 
 

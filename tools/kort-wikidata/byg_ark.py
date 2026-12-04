@@ -208,7 +208,7 @@ def byg(input_sti, kontekst_sti, ud_html, frø: int) -> dict:
                     "land": (c.get("land") if c else None) or andre.get("land"), "i_kandidater": c is not None,
                     # R5: på niveau 2 er QID'en »punktet er lånt herfra«, ikke rækkens identitet. Kortet skal sige det
                     # (emnets egen type, ikke rækkens), så emnets navn ikke læses som stedets.
-                    "laant": r["niveau"] == 2, "kilde_type": c.get("type") if c else None,
+                    "laant": r.get("qid_rolle") == "laant", "kilde_type": c.get("type") if c else None,
                     "grund": grunde.get((r["art"], r["id"])), "qid_rolle": r.get("qid_rolle")}
         for c in kands:
             c["er_raekkens"] = c["qid"] == r.get("qid")

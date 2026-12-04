@@ -384,8 +384,9 @@ def test_fejlet_typenavn_giver_fejl():
 
 # --- godshandling (spec B) --------------------------------------------------------------------------------------
 
-def res(qid, niveau=1, type_="gods", lat=56.0, lon=10.0, sikkerhed="sikker"):
-    return {"niveau": niveau, "sikkerhed": sikkerhed, "qid": qid, "lat": lat, "lon": lon, "type": type_, "grund": ""}
+def res(qid, niveau=1, type_="gods", lat=56.0, lon=10.0, sikkerhed="sikker", rolle="identitet"):
+    return {"niveau": niveau, "sikkerhed": sikkerhed, "qid": qid, "lat": lat, "lon": lon, "type": type_, "grund": "",
+            "qid_rolle": rolle if qid else None}
 
 
 INGEN = {"niveau": 4, "sikkerhed": None, "qid": None, "lat": None, "lon": None, "type": None, "grund": "intet"}
@@ -632,7 +633,7 @@ def test_hele_kaeden(tmp_path):
     # alle_steder.json: det genbruges, men slås ikke op og får ingen linje (fix-runde 1, Important 6).
     g10, g11 = r[("gods", 10)], r[("gods", 11)]
     assert g10["godshandling"] == g11["godshandling"] == {"estate_ids": [10, 11], "genbrug_place_id": 9,
-                                                          "parent_id": 3}
+                                                          "parent_id": 3, "foelger_steder": [9]}
     assert ("sted", 9) not in r
     assert set(g10["foer"]) == {"navn", "slags", "sted_id", "godssted_id"}
     # Navneregel: stedet Ravnsholt følger godset (herregården), ikke landsbyen, og sted- og godslinje er enige.
@@ -862,11 +863,18 @@ def et(labels, aliases):
 # R1a: godser grupperes kun på fælles QID ved niveau 1.
 
 def test_r1a_to_godser_paa_niveau_2_med_samme_qid_faar_hver_sit_godssted():
-    m = res("Q300001", niveau=2, type_="gods", lat=55.5, lon=10.0, sikkerhed="omtrentlig")
+    m = res("Q300001", niveau=2, type_="gods", lat=55.5, lon=10.0, sikkerhed="omtrentlig", rolle="laant")
     h = match.godshandlinger([est(1, "Nordhof"), est(2, "Sydhof")], [], {1: m, 2: m})
     assert [x["estate_ids"] for x in h] == [[1], [2]]
     # begge bærer stadig det lånte punkt og QID'en
     assert all((x["niveau"], x["qid"], x["lat"], x["lon"], x["type"]) == (2, "Q300001", 55.5, 10.0, "gods") for x in h)
+
+
+def test_fund1_identitet_paa_niveau_2_deler_godssted_og_lante_gør_ikke():
+    # Identitet afgøres af rollen, ikke af niveauet (R3 og søgefund giver niveau 2 med identitet).
+    m = res("Q300001", niveau=2, type_="gods", lat=55.5, lon=10.0, sikkerhed="omtrentlig", rolle="identitet")
+    h = match.godshandlinger([est(1, "Nordhof"), est(2, "Nordhof")], [], {1: m, 2: m})
+    assert [x["estate_ids"] for x in h] == [[1, 2]] and h[0]["qid_rolle"] == "identitet"
 
 
 def test_r1a_to_godser_paa_niveau_1_med_samme_qid_deler_stadig_godssted():
@@ -902,12 +910,53 @@ def test_r2_uden_etiketter_er_reglen_inaktiv():
     (["Vesterby Kommune"], ["Vesterby"], "Vesterby"),            # aliasset er indeholdt i labelen
     (["Nordhof"], ["Sydby"], "Nordhof"),                         # navnet rammer labelen: ikke kun alias
     (["Nordhof"], ["Nordhof"], "Nordhof"),                       # både label og alias
-    ([], ["Nordhof"], "Nordhof"),                                # ingen labels at sammenligne med: forbliver
 ])
 def test_r2_stavevarianter_og_labelramte_forbliver_niveau_1(labels, aliaser, navn):
     e = [ent("Q300003", [*(labels or ["x"]), *aliaser], "Q9003", 55.5, 10.0)]
     r = klassificer(sted(navn), ctx(e, {"Q300003": et(labels, aliaser)}))
     assert (r["niveau"], r["sikkerhed"]) == (1, "sikker")
+
+
+def test_fund6_administrative_ord_goer_ikke_et_alias_beslaegtet_med_labelen():
+    # Labelen »Nordhof Kommune« indeholder ordet »kommune«; aliaset »Kommune« er ikke slægt med »Nordhof«.
+    e = [ent("Q300004", ["Nordhof Kommune", "Kommune"], "Q9003", 55.5, 10.0)]
+    k = ctx(e, {"Q300004": et(["Nordhof Kommune"], ["Kommune"])})
+    r = klassificer(sted("Kommune"), k)
+    assert (r["niveau"], r["qid_rolle"]) == (2, "laant")
+    # men aliaset »Nordhof« er slægt med labelen (efter fjernelse af ordet): forbliver niveau 1
+    e = [ent("Q300004", ["Nordhof Kommune", "Nordhof"], "Q9003", 55.5, 10.0)]
+    assert klassificer(sted("Nordhof"), ctx(e, {"Q300004": et(["Nordhof Kommune"], ["Nordhof"])}))["niveau"] == 1
+
+
+def test_fund6_emne_uden_labels_eller_slettet_er_niveau_3_fail_closed():
+    e = [ent("Q300005", ["Nordhof"], "Q9003", 55.5, 10.0)]
+    for post in ({"labels": [], "aliases": ["Nordhof"]}, {"labels": [], "aliases": [], "findes_ikke": True}):
+        r = klassificer(sted("Nordhof"), ctx(e, {"Q300005": post}))
+        assert r["niveau"] == 3 and r["qid"] is None and "etiketter mangler indhold" in r["grund"]
+
+
+def test_fund7_lånt_vinder_over_delt_koordinat():
+    # herregård med alias uden slægtskab OG landsby på samme punkt: lånt (R2), ikke identitet (R3)
+    e = [ent("Q300010", ["Vesterby Slot", "Nordhof"], "Q9004", 55.5, 10.0), ent("Q300011", ["Nordhof"], "Q9001", 55.5, 10.0)]
+    r = klassificer(gods("Nordhof"), ctx(e, {"Q300010": et(["Vesterby Slot"], ["Nordhof"])}))
+    assert (r["niveau"], r["qid_rolle"]) == (2, "laant") and "alias" in r["grund"]
+
+
+def test_fund4_r2_og_r4_gaelder_ogsaa_soegefund_og_niveau_2():
+    # søgefund uden for kernen (Paris-fixturen uden landsby) med alias uden slægtskab → lånt
+    byen = [ent("Q300030", ["Kommune Vesterby", "Nordby"], "Q9002", 48.857, 2.352, befolkning=2100000, land="Q142")]
+    r = klassificer(sted("Nordby"), ctx(byen, {"Q300030": et(["Kommune Vesterby"], ["Nordby"])}))
+    assert (r["niveau"], r["qid_rolle"]) == (2, "laant")
+    # uden alias-forhold forbliver søgefundet identitet
+    r = klassificer(sted("Nordby"), ctx(byen, {"Q300030": et(["Nordby"], [])}))
+    assert (r["niveau"], r["qid_rolle"]) == (2, "identitet")
+    # R4 på et gods på by-niveau (niveau 2): eneste kandidat er nærnavn-landsby, og der findes et nærnavn-gods
+    e = [PAR[0], PAR[1]]
+    r = klassificer(gods("Pontenhagen"), ctx(e))
+    assert r["niveau"] == 3 and "nærnavn-gods" in r["grund"]
+    # et gods på en herregård (valgtes type gods) er stadig specifikt nok
+    e = [ent("Q300026", ["Pontenhagen"], "Q9004", 56.0, 13.0), PAR[1]]
+    assert klassificer(gods("Pontenhagen"), ctx(e))["niveau"] == 1
 
 
 # R3: koordinat delt med en landsby.

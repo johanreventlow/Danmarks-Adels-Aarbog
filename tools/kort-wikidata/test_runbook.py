@@ -654,6 +654,18 @@ def test_laant_godssted_skriver_null_qid_og_beskrivelsen_nævner_emnet(tmp_path)
     assert "'kort-spor2: gods 41 · punkt lånt fra Q2100541'" in b
 
 
+def test_fund1_unikt_qid_gaelder_identitet_uanset_niveau_men_ikke_lante(tmp_path):
+    def to(rolle, niveau=2):
+        return [gods(61, "Nordgård", [61], niveau=niveau, sikkerhed="omtrentlig", qid="Q2100600", rolle=rolle),
+                gods(62, "Sydgård", [62], niveau=niveau, sikkerhed="omtrentlig", qid="Q2100600", rolle=rolle)]
+    sql, _, _ = generer(tmp_path, to("laant"))
+    assert len(klynger(sql)) == 2
+    with pytest.raises(SystemExit, match="står på to godshandlinger"):
+        generer(tmp_path / "i", to("identitet"))           # identitet på niveau 2 (R3/søgefund) er stadig en identitet
+    with pytest.raises(SystemExit, match="står på to godshandlinger"):
+        generer(tmp_path / "j", to("identitet", niveau=1))
+
+
 def test_identitets_godssted_skriver_qid(tmp_path):
     sql, _, _ = generer(tmp_path, [gods(42, "Sydgård", [42], qid="Q2100542")])
     b = blok(sql, klynger(sql)[0]["nr"])

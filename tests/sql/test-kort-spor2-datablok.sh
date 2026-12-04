@@ -356,5 +356,72 @@ har "$out" "ERROR:  KORT_SPOR2_IKKE_EN_TRANSAKTION" "T: fortrydelsen uden -1 gav
 [ "$(ufortrudte "$db")" = 7 ] || fail "T: fortrydelsen uden transaktion fortrød noget"
 echo "T ok: KORT_SPOR2_IKKE_EN_TRANSAKTION (datablok og fortryd), KORT_SPOR2_STANDARD_STRINGS"
 
+# --- L: lånte punkter (qid_rolle = laant): QID'et skrives ALDRIG i place.wikidata_qid, kun i sættets beskrivelse -----------
+# Et lånt sted og et lånt gods (to godser med samme lånte QID, som matcheren kan give) + et identitets-sted som kontrol.
+mkdir -p "$tmp/inl"
+python3 -I - "$tmp/inl" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+def fs(navn):
+    return {"navn": navn, "lat": None, "lon": None, "type": None, "parent_id": None, "koord_kilde": None,
+            "koord_sikkerhed": None, "wikidata_qid": None}
+def gods(i, navn, gruppe):
+    return {"art": "gods", "id": i, "navn": navn, "niveau": 2, "sikkerhed": "omtrentlig", "qid": "Q2100511",
+            "qid_rolle": "laant", "lat": 56.8, "lon": 9.8, "type": "gods",
+            "godshandling": {"estate_ids": gruppe, "genbrug_place_id": None, "parent_id": -7202},
+            "foer": {"navn": navn, "slags": "gård", "sted_id": -7202, "godssted_id": None}, "kandidater": []}
+def sted(i, navn, qid, rolle, sik):
+    return {"art": "sted", "id": i, "navn": navn, "niveau": 2 if rolle == "laant" else 1, "sikkerhed": sik, "qid": qid,
+            "qid_rolle": rolle, "lat": 55.6, "lon": 10.6, "type": None, "godshandling": None, "foer": fs(navn),
+            "kandidater": []}
+rows = [gods(-7311, "Lånegård", [-7311]), gods(-7312, "Lånegård Sønder", [-7312]),
+        sted(-7211, "Låneby", "Q2100510", "laant", "omtrentlig"),
+        sted(-7212, "Egenby", "Q2100512", "identitet", "sikker")]
+tekst = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+(d / "match-godkendt.jsonl").write_text(tekst, encoding="utf-8")
+sha = hashlib.sha256(tekst.encode("utf-8")).hexdigest()
+(d / "match-godkendt.jsonl.sha256").write_text(f"{sha}  match-godkendt.jsonl\n", encoding="utf-8")
+(d / "match-godkendt.jsonl.godkendt.json").write_text(json.dumps(
+    {"godkendt": True, "stop": False, "input_sha256": "a" * 64, "html_sha256": "b" * 64, "svar_sha256": "c" * 64,
+     "output_sha256": sha, "afvist_identitet": {}, "antal": {}}), encoding="utf-8")
+alle = [{"id": i, "navn": n, "type": None, "parent_id": None, "lat": None, "lon": None}
+        for i, n in [(-7202, "Lindeby"), (-7211, "Låneby"), (-7212, "Egenby")]]
+(d / "alle_steder.json").write_text(json.dumps(alle, ensure_ascii=False), encoding="utf-8")
+PY
+out=$(python3 -I "$RUNBOOK" "$tmp/inl/match-godkendt.jsonl" "$tmp/blok_l.sql") || { echo "$out" >&2; fail "L: runbook.py fejlede"; }
+db="${name}_l"; ny "$db"
+q "$db" -c "INSERT INTO public.place(id, navn) VALUES (-7211, 'Låneby'), (-7212, 'Egenby');
+  INSERT INTO public.estate(id, navn, slags, sted_id) VALUES (-7311, 'Lånegård', 'gård', -7202), (-7312, 'Lånegård Sønder', 'gård', -7202)"
+L0=$(aftryk "$db")
+out=$(koer "$db" -1 -f "$tmp/blok_l.sql") || { echo "$out" >&2; fail "L: kørslen fejlede"; }
+har "$out" "KORT_SPOR2_DATABLOK skrevet=4 sprunget=0 klynger=4" "L: kørslen nåede ikke 4 klynger"
+# Det lånte sted: koordinat og omtrentlig, men INGEN QID i kolonnen; QID'et står i sættets beskrivelse.
+[ "$(sted "$db" -7211)" = "Låneby|-|-|55.6|10.6|wikidata|-|omtrentlig" ] || fail "L: det lånte sted: $(sted "$db" -7211)"
+[ "$(a "$db" "SELECT count(*) FROM public.change_set WHERE operation = 'kort_spor2'
+      AND summary = 'kort-spor2: sted -7211 · punkt lånt fra Q2100510'")" = 1 ] || fail "L: sættets beskrivelse nævner ikke det lånte QID"
+# Identitetsstedet (kontrol) skriver sit QID og har ingen »lånt«-tekst.
+[ "$(sted "$db" -7212)" = "Egenby|-|-|55.6|10.6|wikidata|Q2100512|sikker" ] || fail "L: identitetsstedet: $(sted "$db" -7212)"
+[ "$(a "$db" "SELECT count(*) FROM public.change_set WHERE operation = 'kort_spor2' AND summary = 'kort-spor2: sted -7212'")" = 1 ] \
+  || fail "L: identitetsstedets sæt har en lånt-tekst"
+# Det lånte gods: to godser med samme lånte QID får hver sit godssted (R1 grupperer kun identitet), ingen QID i kolonnen.
+GL1=$(gs "$db" -7311); GL2=$(gs "$db" -7312)
+[[ "$GL1" =~ ^[0-9]+$ ]] && [[ "$GL2" =~ ^[0-9]+$ ]] && [ "$GL1" != "$GL2" ] || fail "L: de to lånte godser deler godssted ($GL1/$GL2)"
+for g in "$GL1" "$GL2"; do
+  [ "$(a "$db" "SELECT p.type || '|' || p.lat || '|' || p.lon || '|' || coalesce(p.wikidata_qid, '-') || '|' || p.koord_sikkerhed
+      FROM public.place p WHERE p.id = $g")" = "gods|56.8|9.8|-|omtrentlig" ] || fail "L: det lånte godssted $g: $(sted "$db" "$g")"
+done
+[ "$(a "$db" "SELECT count(*) FROM public.place WHERE wikidata_qid IN ('Q2100510', 'Q2100511')")" = 0 ] \
+  || fail "L: et lånt QID blev skrevet i place.wikidata_qid"
+[ "$(a "$db" "SELECT count(*) FROM public.change_set WHERE operation = 'kort_spor2' AND summary LIKE '% · punkt lånt fra Q2100511'")" = 2 ] \
+  || fail "L: de lånte godsers sæt nævner ikke det lånte QID"
+unit "$db" "L efter kørslen"
+# Fortryd: alt tilbage som før kørslen (ingen QID at rydde, koordinaten og de nye godssteder væk).
+out=$(fortryd "$db") || { echo "$out" >&2; fail "L: fortrydelsen fejlede"; }
+har "$out" "KORT_SPOR2_FORTRYD fortrudt=4 sprunget=0 fuld" "L: fortrydelsen var ikke fuld"
+[ "$(aftryk "$db")" = "$L0" ] || fail "L: steder og godser er ikke som før kørslen"
+unit "$db" "L efter fortrydelsen"
+echo "L ok: lånte punkter uden QID i kolonnen, QID i beskrivelsen, fortrudt fuldt"
+
 for d in "${oprettet[@]}"; do dropdb "$d"; done
 echo "OK test-kort-spor2-datablok"
