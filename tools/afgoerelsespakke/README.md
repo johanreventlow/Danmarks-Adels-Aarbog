@@ -32,6 +32,14 @@ from afgoerelsespakke import (
 `indhold_sha256` (kun `praedikat` eller tom nøgle = `PAKKE_SKEMA_UGYLDIG`).
 Ukendt felt = `PAKKE_SKEMA_UGYLDIG`.
 
+`klasse` (7b L1a) er et femte, ikke-identificerende nøglefelt: det adskiller to afgørelsesklasser på samme post
+(fx `clause_evidence` og `record_placement`). L0's klasser bruger det ikke.
+
+**Deterministisk nøgleform (L1a, designvalg 12).** Klasser uden afgørelse (`structure_create`, `header_evidence`) har
+elementnøglen `<klasse>:<sha256 af de navnefrie nøglefelter>` (`deterministisk_noegle_tekst`, `er_deterministisk_noegle`).
+En pakke, hvis `afgoerelser` eller `runner_output` har en nøgleværdi i den form, afvises med
+`PAKKE_AFGOERELSE_FOR_DETERMINISTISK`: en klasse uden afgørelse må ikke have en afgørelse i pakken.
+
 ## Fejlkoder (`PakkeFejl.kode`, også forrest i beskeden)
 
 - `PAKKE_NOEGLE_USTABIL`: en nøgleværdi er en uuid eller et rent heltal (også som

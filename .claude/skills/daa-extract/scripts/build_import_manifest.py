@@ -83,10 +83,24 @@ L1 tilføjer klasser ved at registrere en payloadbygger, et element-id-præfiks,
 en tælling og en plads i rækkefølgen. Element-id'et er i L0 præfiks +
 ``record_key`` for begge klasser; en klasse uden ``record_key`` i nøglen skal
 have sin egen element-id-funktion.
+
+7b L1a (Task 11)
+----------------
+- Fem nye klasser: structure_create, clause_evidence, record_persona_create, header_evidence og record_placement.
+  Payloadkontrakterne står i test_build_import_manifest.py med kilden i schema.sql pr. nøgle.
+- ``NOEGLEKONTRAKT`` (designvalg 12) siger pr. klasse, om en afgørelse kræves (``kraever_afgoerelse``), og hvilke
+  nøglefelter elementet nøgles på. Afgørelsesklasserne bruger pakkens nøgle (``art`` + ``noegle``); de tre nye bærer
+  ``klasse`` i nøglen, så to klasser på samme post ikke får samme pakkenøgle. De deterministiske klasser
+  (structure_create, header_evidence) har ingen ``art`` og ingen afgørelse; deres ``element_key`` er
+  ``<klasse>:`` + sha256 af de navnefrie nøglefelter (``afgoerelsespakke.deterministisk_noegle_tekst``).
+- Designvalg 11: ét manifest pr. skriverprofil. En profil kan deklarere ``klasser`` (højst én ny klasse, fordi
+  validate_reimport_manifest i R kun tillader basens tællinger plus én ny); ``build_manifests`` fordeler previewets
+  elementer på profilerne. Kæden af manifester køres af ``run_import_chain.py`` (kædefilen er data).
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
@@ -103,6 +117,7 @@ from afgoerelsespakke import (  # noqa: E402
     NOEGLE_FELTER,
     PakkeFejl,
     afgoerelse_noegle_tekst,
+    deterministisk_noegle_tekst,
     input_sha256,
     package_sha256,
     replay,
@@ -123,9 +138,11 @@ PERSONA_NAVNERUM = "daa:source-persona"
 #: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
 SOURCE_ID_MAKS = 2_147_483_647
 PROFIL_NOEGLER = {"source_id", "profile_id", "profile_sha256"}
-PROFIL_VALGFRI = {"profiles"}
-ELEMENT_NOEGLER = {"noegle", "art", "dependency_class", "grundlag"}
-ELEMENT_VALGFRI = {"database"}
+PROFIL_VALGFRI = {"profiles", "klasser"}
+ELEMENT_NOEGLER = {"noegle", "dependency_class", "grundlag"}
+ELEMENT_VALGFRI = {"database", "art"}
+TAL_MAKS = 999_999_999  # writerne kræver '^[0-9]{1,9}$' for tegnpositioner, sider, generationer og sort_order
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class ManifestFejl(Exception):
@@ -169,9 +186,9 @@ def _uuid(v: Any) -> bool:
     return isinstance(v, str) and UUID_RE.fullmatch(v) is not None
 
 
-def _grundlag_krav(betingelse: bool, besked: str) -> None:
+def _grundlag_krav(betingelse: bool, besked: str, kode: str = "MANIFEST_GRUNDLAG_UGYLDIG") -> None:
     if not betingelse:
-        raise ManifestFejl("MANIFEST_GRUNDLAG_UGYLDIG", besked)
+        raise ManifestFejl(kode, besked)
 
 
 # --- payloadbyggere -----------------------------------------------------------------------------------------------
@@ -257,16 +274,214 @@ def byg_person_create(element: dict, afgoerelse: dict, profil: dict) -> dict:
     }
 
 
-PAYLOAD_BYGGERE: dict[str, Callable[[dict, dict, dict], dict]] = {
+# --- 7b L1a: de fem nye klasser ---------------------------------------------------------------------------------------
+# Hver bygger validerer grundlaget, som writeren validerer sin payload (lukkede nøglesæt), og returnerer payloaden.
+# Kilden pr. nøgle står i test_build_import_manifest.py.
+
+def _noegle_felter_lukket(g: Any, felter: set, hvad: str) -> None:
+    _grundlag_krav(isinstance(g, dict) and set(g) == felter, f"{hvad} har ikke præcis nøglerne {sorted(felter)}")
+
+
+def _tal(v: Any, nederst: int = 0) -> bool:
+    return _heltal(v) and nederst <= v <= TAL_MAKS
+
+
+def _tekst_eller_null(v: Any) -> bool:
+    return v is None or _tekst(v)
+
+
+def _tekst_ren(v: Any) -> bool:
+    return _tekst(v) and v == v.strip()
+
+
+def _ingen_database(element: dict) -> None:
+    _grundlag_krav("database" not in element, f"{element['dependency_class']} har ingen databasefelter")
+
+
+def byg_structure_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    # schema.sql private.write_structure_create: nøglerne er præcis linjer, rod, skema, slaegt (ingen source_id).
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"slaegt", "rod", "linjer", "skema"}, "grundlaget")
+    _noegle_felter_lukket(g["slaegt"], {"navn", "sorteringsnavn", "slug"}, "slaegt")
+    _grundlag_krav(all(_tekst(g["slaegt"][k]) for k in ("navn", "sorteringsnavn", "slug")), "slaegt har en tom tekst")
+    _grundlag_krav(SLUG_RE.fullmatch(g["slaegt"]["slug"]) is not None, "slug har ugyldig form")
+    _noegle_felter_lukket(g["rod"], {"navn", "slaegtsnavn"}, "rod")
+    _grundlag_krav(all(_tekst(g["rod"][k]) for k in g["rod"]), "rod har en tom tekst")
+    _noegle_felter_lukket(g["skema"], {"kind", "label"}, "skema")
+    _grundlag_krav(g["skema"]["kind"] == "stamtavle" and _tekst(g["skema"]["label"]), "skema er ugyldigt")
+    linjer = g["linjer"]
+    _grundlag_krav(isinstance(linjer, list) and linjer, "linjer skal være en ikke-tom liste")
+    for l in linjer:
+        _noegle_felter_lukket(l, {"canonical_label", "kode", "navn", "sort_order"}, "linje")
+        _grundlag_krav(_tekst(l["canonical_label"]) and _tekst(l["navn"]) and _tekst_ren(l["kode"]),
+                       "en linje har en ugyldig tekst")
+        _grundlag_krav(_tal(l["sort_order"]), "sort_order skal være et heltal mellem 0 og 999999999")
+    _grundlag_krav(len({l["kode"] for l in linjer}) == len(linjer), "kode er ikke entydig")
+    _grundlag_krav(len({l["sort_order"] for l in linjer}) == len(linjer), "sort_order er ikke entydig")
+    _grundlag_krav(element["noegle"] == {"source_id": profil["source_id"],
+                                         "slug_sha256": hashlib.sha256(g["slaegt"]["slug"].encode("utf-8")).hexdigest()},
+                   "nøglen svarer ikke til profilens kilde og slugget", kode="MANIFEST_NOEGLE_UGYLDIG")
+    return copy.deepcopy(g)
+
+
+KLAUSUL_NOEGLER = {"ordinal", "char_from", "char_to", "rendition_char_from", "rendition_char_to", "classification",
+                   "flags", "verbatim_sha256"}
+KLAUSUL_KLASSER = ("record_text", "structural_header")
+CLAUSE_NOEGLER = {"source_record_key", "rendition_content_sha256", "rendition_projection_sha256",
+                  "parent_verbatim_sha256", "ledger_sha256", "clause_rules_version", "segmenter_version", "gap_charset",
+                  "clauses"}
+
+
+def _noegle_record_key(element: dict, g: dict) -> None:
+    _grundlag_krav(_tekst(g.get("source_record_key")) and g["source_record_key"] == element["noegle"].get("record_key"),
+                   "source_record_key afviger fra nøglens record_key")
+
+
+def byg_clause_evidence(element: dict, afgoerelse: dict, profil: dict) -> dict:
+    # schema.sql private.clause_write_prepare (clause_evidence) og clause_write_set: lukkede nøglesæt.
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, CLAUSE_NOEGLER, "grundlaget")
+    _noegle_record_key(element, g)
+    for felt in ("rendition_content_sha256", "rendition_projection_sha256", "parent_verbatim_sha256", "ledger_sha256"):
+        _grundlag_krav(_hex(g[felt]), f"{felt} er ikke hex64")
+    _grundlag_krav(_tekst(g["clause_rules_version"]) and _tekst(g["segmenter_version"]), "versionen er tom")
+    _grundlag_krav(isinstance(g["gap_charset"], list) and g["gap_charset"]
+                   and all(isinstance(t, str) and t != "" for t in g["gap_charset"]), "gap_charset er ugyldig")
+    klausuler = g["clauses"]
+    _grundlag_krav(isinstance(klausuler, list) and klausuler, "clauses skal være en ikke-tom liste")
+    forrige_slut = -1
+    for i, k in enumerate(klausuler, start=1):
+        _noegle_felter_lukket(k, KLAUSUL_NOEGLER, "klausul")
+        _grundlag_krav(k["ordinal"] == i and _heltal(k["ordinal"]), "ordinal skal være 1..n i rækkefølge")
+        _grundlag_krav(all(_tal(k[f]) for f in ("char_from", "char_to", "rendition_char_from", "rendition_char_to")),
+                       "en klausulposition er ugyldig")
+        _grundlag_krav(k["char_to"] > k["char_from"] and k["rendition_char_to"] > k["rendition_char_from"],
+                       "en klausul er tom")
+        _grundlag_krav(k["char_from"] >= forrige_slut, "klausulerne overlapper eller er ikke i rækkefølge")
+        forrige_slut = k["char_to"]
+        _grundlag_krav(k["classification"] in KLAUSUL_KLASSER, "classification er ugyldig")
+        _grundlag_krav(isinstance(k["flags"], list) and all(_tekst(f) for f in k["flags"]), "flags er ugyldige")
+        _grundlag_krav(_hex(k["verbatim_sha256"]), "klausulens verbatim_sha256 er ikke hex64")
+    return copy.deepcopy(g)
+
+
+def byg_record_persona_create(element: dict, afgoerelse: dict, profil: dict) -> dict:
+    # schema.sql private.write_record_persona_create: præcis source_record_key, mention_id, mention_text_sha256.
+    g = element["grundlag"]
+    _noegle_felter_lukket(g, {"source_record_key", "mention_text_sha256"}, "grundlaget")
+    _noegle_record_key(element, g)
+    _grundlag_krav(_hex(g["mention_text_sha256"]), "mention_text_sha256 er ikke hex64")
+    db = element.get("database")
+    # mention_id er databasegenereret (S1) og ligger derfor uden for grundlaget, som placeringens uuid i L0.
+    _grundlag_krav(isinstance(db, dict) and set(db) == {"mention_id"} and _uuid(db["mention_id"]),
+                   "database.mention_id er ugyldig")
+    return {"source_record_key": g["source_record_key"], "mention_id": db["mention_id"],
+            "mention_text_sha256": g["mention_text_sha256"]}
+
+
+HEADER_KINDS = ("header_linje", "header_slaegtled", "header_kuld", "header_aegteskab")
+HEADER_NOEGLER = {"kind", "element_id", "char_from", "char_to", "page_from", "page_to", "verbatim_text", "verbatim_sha256"}
+
+
+def byg_header_evidence(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    # schema.sql private.write_header_evidence_import og write_header_evidence.
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"run_key", "rendition_content_sha256", "header"}, "grundlaget")
+    _grundlag_krav(_tekst(g["run_key"]) and _hex(g["rendition_content_sha256"]), "run_key eller renditionens sha er ugyldig")
+    h = g["header"]
+    _noegle_felter_lukket(h, HEADER_NOEGLER, "header")
+    _grundlag_krav(all(_tal(h[f]) for f in ("char_from", "char_to", "page_from", "page_to")), "en headerposition er ugyldig")
+    _grundlag_krav(h["char_to"] > h["char_from"] and h["page_to"] >= h["page_from"], "headerens spænd er ugyldigt")
+    _grundlag_krav(h["kind"] in HEADER_KINDS, "kind er ugyldig")
+    _grundlag_krav(h["element_id"] == f"header:{h['char_from']}", "header.element_id skal være header:<char_from>")
+    _grundlag_krav(isinstance(h["verbatim_text"], str) and h["verbatim_text"] != "", "verbatim_text er tom")
+    _grundlag_krav(h["verbatim_sha256"] == hashlib.sha256(h["verbatim_text"].encode("utf-8")).hexdigest(),
+                   "verbatim_sha256 er ikke sha256 af verbatim_text")
+    _grundlag_krav(element["noegle"] == {"rule_version": g["run_key"], "char_from": h["char_from"]},
+                   "nøglen svarer ikke til regelversionen og tegnpositionen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    return copy.deepcopy(g)
+
+
+PLACERING_NOEGLER = {"source_record_key", "slaegt_slug", "entry_code", "printed_number", "generation_local",
+                     "generation_global", "generation_label_raw", "kuld_label", "section_path", "header_run_key",
+                     "header_char_from"}
+
+
+def byg_record_placement(element: dict, afgoerelse: dict, profil: dict) -> dict:
+    # schema.sql private.record_placement_plan: præcis elleve nøgler, også nulværdierne.
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, PLACERING_NOEGLER, "grundlaget")
+    _noegle_record_key(element, g)
+    _grundlag_krav(_tekst(g["slaegt_slug"]) and _tekst(g["entry_code"]) and _tekst(g["header_run_key"]),
+                   "slaegt_slug, entry_code eller header_run_key er tom")
+    _grundlag_krav(all(_tekst_eller_null(g[f]) for f in ("printed_number", "generation_label_raw", "kuld_label")),
+                   "en tekst er ugyldig")
+    _grundlag_krav(all(g[f] is None or _tal(g[f]) for f in ("generation_local", "generation_global")),
+                   "en generation er ugyldig")
+    _grundlag_krav(_tal(g["header_char_from"]), "header_char_from er ugyldig")
+    _grundlag_krav(isinstance(g["section_path"], list) and all(_tekst(s) for s in g["section_path"]),
+                   "section_path er ugyldig")
+    return copy.deepcopy(g)
+
+
+PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,
+    "structure_create": byg_structure_create,
+    "clause_evidence": byg_clause_evidence,
+    "record_persona_create": byg_record_persona_create,
+    "header_evidence": byg_header_evidence,
+    "record_placement": byg_record_placement,
 }
-KLASSE_RAEKKEFOELGE = ("source_evidence", "person_create")
-#: Præfikserne kræves af validate_reimport_authorization_payload i schema.sql.
-ELEMENT_PRAEFIKS = {"source_evidence": "source-evidence:", "person_create": "person-create:"}
-#: Tællingsnavnene i validate_reimport_manifest's expected_counts.
-TAELLING = {"source_evidence": "source_evidence", "person_create": "person_creates"}
+#: Klassernes plads i kæden S0, S1, S2, S2b, S4-header, S4-placement; person_create hører til efter S4.
+KLASSE_RAEKKEFOELGE = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
+                       "header_evidence", "record_placement", "person_create")
+#: De klasser, en profil højst må eje én af (R's validate_reimport_manifest tillader basens tællinger plus én ny).
+NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "header_evidence", "record_placement")
+#: Designvalg 12: nøglekontrakten pr. klasse. `noegle_felter` er felterne i elementets nøgle (sorteret); en klasse uden
+#: afgørelse har navnefrie felter og nøgleformen ``<klasse>:<sha256>``.
+NOEGLEKONTRAKT = {
+    "source_evidence": {"kraever_afgoerelse": True, "noegle_felter": ("record_key",)},
+    "person_create": {"kraever_afgoerelse": True, "noegle_felter": ("record_key",)},
+    "clause_evidence": {"kraever_afgoerelse": True, "noegle_felter": ("klasse", "record_key")},
+    "record_persona_create": {"kraever_afgoerelse": True, "noegle_felter": ("klasse", "record_key")},
+    "record_placement": {"kraever_afgoerelse": True, "noegle_felter": ("klasse", "record_key")},
+    "structure_create": {"kraever_afgoerelse": False, "noegle_felter": ("slug_sha256", "source_id")},
+    "header_evidence": {"kraever_afgoerelse": False, "noegle_felter": ("char_from", "rule_version")},
+}
+#: Præfikserne kræves af validate_reimport_authorization_payload i schema.sql: klassenavnet med bindestreger.
+ELEMENT_PRAEFIKS = {k: k.replace("_", "-") + ":" for k in KLASSE_RAEKKEFOELGE}
+
+
+def element_praefiks(klasse: str) -> str:
+    return ELEMENT_PRAEFIKS[klasse]
+
+
+#: Tællingsnavnene i validate_reimport_manifest's expected_counts. L0's to har deres gamle navne; de nye bruger klassens.
+TAELLING = {"source_evidence": "source_evidence", "person_create": "person_creates",
+            **{k: k for k in NYE_KLASSER}}
 RESERVEREDE = {"element_id", "dependency_class", "element_key"}
+
+
+def _element_key(e: dict) -> str:
+    """Pakkens nøgle for en afgørelsesklasse; `<klasse>:<sha256>` for en deterministisk klasse."""
+    klasse = e["dependency_class"]
+    if NOEGLEKONTRAKT[klasse]["kraever_afgoerelse"]:
+        return afgoerelse_noegle_tekst(e["art"], e["noegle"])
+    return deterministisk_noegle_tekst(klasse, e["noegle"])
+
+
+def _element_id(e: dict) -> str:
+    klasse, n = e["dependency_class"], e["noegle"]
+    if klasse == "structure_create":
+        return element_praefiks(klasse) + n["slug_sha256"]
+    if klasse == "header_evidence":
+        return f"{element_praefiks(klasse)}{n['rule_version']}:{n['char_from']}"
+    return element_praefiks(klasse) + n["record_key"]
 
 
 # --- validering af input ------------------------------------------------------------------------------------------
@@ -284,6 +499,14 @@ def _valider_profil(profil: Any) -> dict[str, str]:
         fejl(f"source_id skal være højst {SOURCE_ID_MAKS} (runnerens heltalsgrænse)")
     if not isinstance(profil.get("profiles", []), list):
         fejl("profiles skal være en liste")
+    if "klasser" in profil:
+        k = profil["klasser"]
+        if not isinstance(k, list) or not k or not all(isinstance(x, str) and x in PAYLOAD_BYGGERE for x in k) \
+                or len(set(k)) != len(k):
+            fejl("klasser skal være en ikke-tom liste af forskellige kendte klasser")
+        if len([x for x in k if x in NYE_KLASSER]) > 1:
+            raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL",
+                               "en profil må højst eje én af de nye klasser (runnerens tællinger)")
     aktuelle: dict[str, str] = {}
     for p in [{"profile_id": profil["profile_id"], "profile_sha256": profil["profile_sha256"]},
               *profil.get("profiles", [])]:
@@ -305,6 +528,17 @@ def _valider_noegle(noegle: Any, hvor: str) -> None:
                            f"{hvor}: nøglen må kun have {', '.join(NOEGLE_FELTER)} med tekstværdier")
 
 
+def _valider_deterministisk_noegle(klasse: str, noegle: Any, hvor: str) -> None:
+    felter = set(NOEGLEKONTRAKT[klasse]["noegle_felter"])
+    ok = isinstance(noegle, dict) and set(noegle) == felter
+    if ok and klasse == "structure_create":
+        ok = _heltal(noegle["source_id"]) and noegle["source_id"] > 0 and _hex(noegle["slug_sha256"])
+    if ok and klasse == "header_evidence":
+        ok = _tekst(noegle["rule_version"]) and _tal(noegle["char_from"])
+    if not ok:
+        raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} har en ugyldig deterministisk nøgle")
+
+
 def _valider_preview(preview: Any) -> list[dict]:
     if not isinstance(preview, dict) or set(preview) != {"schema_version", "elementer"} \
             or preview["schema_version"] != PREVIEW_SCHEMA_VERSION or not isinstance(preview["elementer"], list):
@@ -313,14 +547,27 @@ def _valider_preview(preview: Any) -> list[dict]:
     for i, e in enumerate(preview["elementer"]):
         hvor = f"elementer[{i}]"
         if not isinstance(e, dict) or not ELEMENT_NOEGLER <= set(e) or set(e) - ELEMENT_NOEGLER - ELEMENT_VALGFRI \
-                or e["art"] not in ARTER or not isinstance(e["grundlag"], dict):
+                or not isinstance(e["grundlag"], dict):
             raise ManifestFejl("MANIFEST_PREVIEW_UGYLDIG", f"{hvor}: forkert form")
         if e["dependency_class"] not in PAYLOAD_BYGGERE:
             raise ManifestFejl("MANIFEST_KLASSE_UKENDT", f"{hvor}: {e['dependency_class']!r}")
-        _valider_noegle(e["noegle"], hvor)
-        if not _tekst(e["noegle"].get("record_key")):
-            raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {e['dependency_class']} kræver record_key")
-        nt = afgoerelse_noegle_tekst(e["art"], e["noegle"])
+        klasse = e["dependency_class"]
+        if NOEGLEKONTRAKT[klasse]["kraever_afgoerelse"]:
+            if e.get("art") not in ARTER:
+                raise ManifestFejl("MANIFEST_PREVIEW_UGYLDIG", f"{hvor}: {klasse} kræver en art")
+            _valider_noegle(e["noegle"], hvor)
+            if not _tekst(e["noegle"].get("record_key")):
+                raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} kræver record_key")
+            if klasse in NYE_KLASSER:
+                if e["noegle"].get("klasse") != klasse or set(e["noegle"]) != {"record_key", "klasse"}:
+                    raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: nøglen skal være record_key og klasse={klasse}")
+            elif "klasse" in e["noegle"]:
+                raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} har ingen klasse i nøglen")
+        else:
+            if "art" in e:
+                raise ManifestFejl("MANIFEST_PREVIEW_UGYLDIG", f"{hvor}: {klasse} har ingen afgørelse og ingen art")
+            _valider_deterministisk_noegle(klasse, e["noegle"], hvor)
+        nt = _element_key(e)
         if nt in set_:
             raise ManifestFejl("MANIFEST_PREVIEW_DUBLET", f"{hvor}: nøglen står to gange")
         set_.add(nt)
@@ -329,21 +576,46 @@ def _valider_preview(preview: Any) -> list[dict]:
 
 # --- bygningen ----------------------------------------------------------------------------------------------------
 
-def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str) -> dict:
+#: Klasserne en profil uden ``klasser`` må eje (L0: dagens to).
+L0_KLASSER = ("source_evidence", "person_create")
+
+
+def _delmaengde_af_pakken(pkg: dict, profil: dict, elementer: list[dict]) -> dict:
+    """Pakken som den ser ud for en delmængde af elementerne: kun de afgørelser og profiler, delmængden bruger.
+
+    Hele pakken er allerede valideret og afspillet af ``build_manifests``; ``package_sha256`` beregnes stadig af den
+    fulde pakke, så alle kædens manifester binder samme pakke."""
+    nogler = {_element_key(e) for e in elementer if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"]}
+    afg = [a for a in pkg["afgoerelser"] if afgoerelse_noegle_tekst(a["art"], a["noegle"]) in nogler]
+    egne = {profil["profile_id"], *(p["profile_id"] for p in profil.get("profiles", [])), *(a["profile_id"] for a in afg)}
+    return {**pkg, "afgoerelser": afg, "runner_output": [],
+            "profiles": [p for p in pkg["profiles"] if p["profile_id"] in egne]}
+
+
+def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str,
+                   kun_elementer: bool = False) -> dict:
     if not _uuid(import_id):
         raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     aktuelle_profiler = _valider_profil(profil)
     validate_package(pkg)
+    pakke_sha = package_sha256(pkg)
     # Inputrækkefølgen må ikke påvirke noget, der hashes eller skrives (review Minor 1).
-    elementer = sorted(_valider_preview(database_preview),
-                       key=lambda e: afgoerelse_noegle_tekst(e["art"], e["noegle"]))
+    elementer = sorted(_valider_preview(database_preview), key=_element_key)
+    tilladte = set(profil.get("klasser", L0_KLASSER))
+    for e in elementer:
+        if e["dependency_class"] not in tilladte:
+            raise ManifestFejl("MANIFEST_KLASSE_UDEN_FOR_PROFIL",
+                               f"{e['dependency_class']} hører ikke til profilens klasser")
     profil_normaliseret = dict(profil)
     if "profiles" in profil:
         profil_normaliseret["profiles"] = sorted(profil["profiles"], key=lambda p: p["profile_id"])
     preview_normaliseret = {"schema_version": database_preview["schema_version"], "elementer": elementer}
 
-    aktuelle_input = {afgoerelse_noegle_tekst(e["art"], e["noegle"]): input_sha256(e["art"], e["grundlag"])
-                      for e in elementer}
+    aktuelle_input = {_element_key(e): input_sha256(e["art"], e["grundlag"])
+                      for e in elementer if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"]}
+    if kun_elementer:
+        pkg = _delmaengde_af_pakken(pkg, profil, elementer)
+        validate_package(pkg)
     afspilning = replay(pkg, aktuelle_input, aktuelle_profiler)
     pakke_profiler = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     afvigende = {pid for pid, sha in pakke_profiler.items() if aktuelle_profiler.get(pid) != sha}
@@ -365,21 +637,24 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     operationer: list[dict] = []
     sprunget = 0
     for e in elementer:
-        element_key = afgoerelse_noegle_tekst(e["art"], e["noegle"])
-        a = afgoerelser.get(element_key)
-        if a is None:
-            raise ManifestFejl("MANIFEST_ELEMENT_UAFGJORT", f"ingen afgørelse for {element_key}")
-        if a["valg"] in SPRING_VALG:
-            sprunget += 1
-            continue
-        if a["valg"] not in SKRIV_VALG:
-            raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{a['valg']!r} for {element_key}")
+        element_key = _element_key(e)
         klasse = e["dependency_class"]
+        if NOEGLEKONTRAKT[klasse]["kraever_afgoerelse"]:
+            a = afgoerelser.get(element_key)
+            if a is None:
+                raise ManifestFejl("MANIFEST_ELEMENT_UAFGJORT", f"ingen afgørelse for {element_key}")
+            if a["valg"] in SPRING_VALG:
+                sprunget += 1
+                continue
+            if a["valg"] not in SKRIV_VALG:
+                raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{a['valg']!r} for {element_key}")
+        else:
+            a = None  # deterministisk klasse: ingen afgørelse, bygges direkte af profil og preview
         payload = PAYLOAD_BYGGERE[klasse](e, a, profil)
         if RESERVEREDE & set(payload):
             raise ManifestFejl("MANIFEST_GRUNDLAG_UGYLDIG", "payloaden bruger et reserveret feltnavn")
         operationer.append({
-            "element_id": ELEMENT_PRAEFIKS[klasse] + e["noegle"]["record_key"],
+            "element_id": _element_id(e),
             "dependency_class": klasse,
             "element_key": element_key,
             **payload,
@@ -392,14 +667,18 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
 
     taelling = {"source_evidence": 0, "person_creates": 0, "canonical_delta": 0}
     for o in operationer:
-        taelling[TAELLING[o["dependency_class"]]] += 1
+        navn = TAELLING[o["dependency_class"]]
+        taelling[navn] = taelling.get(navn, 0) + 1
+    ny = {o["dependency_class"] for o in operationer} & set(NYE_KLASSER)
+    if len(ny) > 1:
+        raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL", "et manifest må højst rumme én ny klasse")
 
     manifest = {
         "source": {"id": profil["source_id"], "profile_id": profil["profile_id"],
                    "profile_sha256": profil["profile_sha256"]},
         "expected_counts": taelling,
         "operations": operationer,
-        "import": {"id": import_id, "package_sha256": package_sha256(pkg)},
+        "import": {"id": import_id, "package_sha256": pakke_sha},
         "provenance": {
             "generator": GENERATOR,
             "profil_sha256": _sha(profil_normaliseret),
@@ -411,6 +690,62 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     return manifest
 
 
+def element_fra_strukturprofil(strukturprofil: dict, *, source_id: int) -> dict:
+    """Previewelementet for S0 (structure_create), bygget direkte af strukturprofilens data (ingen afgørelse)."""
+    g = strukturprofil["struktur"]
+    slug = g["slaegt"]["slug"]
+    return {"noegle": {"source_id": source_id, "slug_sha256": hashlib.sha256(slug.encode("utf-8")).hexdigest()},
+            "dependency_class": "structure_create", "grundlag": copy.deepcopy(g)}
+
+
+def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import_id: str) -> list[tuple[dict, dict]]:
+    """Ét manifest pr. skriverprofil (designvalg 11): [(profil, manifest), …] i kædens rækkefølge.
+
+    Hver klasse skal have præcis én profil. Pakken afspilles først mod hele previewet og alle profilerne, så en
+    forældet afgørelse eller en afvigende profil stopper hele kæden, ikke kun det manifest, den hører til."""
+    if not isinstance(profiler, list) or not profiler:
+        raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profiler skal være en ikke-tom liste")
+    aktuelle: dict[str, str] = {}
+    ejer: dict[str, dict] = {}
+    for p in profiler:
+        aktuelle.update(_valider_profil(p))
+        if "klasser" not in p:
+            raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "en profil i en kæde skal deklarere klasser")
+        for k in p["klasser"]:
+            if k in ejer:
+                raise ManifestFejl("MANIFEST_KLASSE_FLERE_PROFILER", f"{k} ejes af to profiler")
+            ejer[k] = p
+    if len(aktuelle) != len(profiler):
+        raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profile_id står to gange")
+    if not _uuid(import_id):
+        raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
+    validate_package(pkg)
+    elementer = _valider_preview(database_preview)
+    for e in elementer:
+        if e["dependency_class"] not in ejer:
+            raise ManifestFejl("MANIFEST_KLASSE_UDEN_PROFIL", f"{e['dependency_class']} har ingen profil")
+    aktuelt_input = {_element_key(e): input_sha256(e["art"], e["grundlag"])
+                     for e in elementer if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"]}
+    afspilning = replay(pkg, aktuelt_input, aktuelle)
+    pakke_profiler = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
+    afvigende = sorted(pid for pid, sha in pakke_profiler.items() if aktuelle.get(pid) != sha)
+    afvigende += sorted(pid for pid in aktuelle if pid not in pakke_profiler)
+    if afspilning.forældede or afvigende:
+        profilafvigelser = [{"profile_id": pid, "pakke_profile_sha256": pakke_profiler.get(pid),
+                             "aktuel_profile_sha256": aktuelle.get(pid)} for pid in afvigende]
+        raise ManifestFejl("MANIFEST_FORAELDEDE_AFGOERELSER",
+                           f"{len(afspilning.forældede)} forældede afgørelser, {len(profilafvigelser)} profilafvigelser",
+                           foraeldede=afspilning.forældede, profilafvigelser=profilafvigelser)
+    resultat = []
+    for p in sorted(profiler, key=lambda x: min(KLASSE_RAEKKEFOELGE.index(k) for k in x["klasser"])):
+        delmaengde = [e for e in elementer if e["dependency_class"] in p["klasser"]]
+        if not delmaengde:
+            continue
+        preview = {"schema_version": database_preview["schema_version"], "elementer": delmaengde}
+        resultat.append((p, build_manifest(pkg, p, preview, import_id=import_id, kun_elementer=True)))
+    return resultat
+
+
 # --- CLI ----------------------------------------------------------------------------------------------------------
 
 def _laes(sti: str) -> Any:
@@ -420,22 +755,52 @@ def _laes(sti: str) -> Any:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pakke", required=True)
-    parser.add_argument("--profil", required=True)
+    parser.add_argument("--profil")
+    parser.add_argument("--profiler", help="liste af profiler med klasser: ét manifest pr. profil i --ud-mappe")
     parser.add_argument("--database-preview", required=True)
     parser.add_argument("--import-id", required=True)
-    parser.add_argument("--ud", required=True)
+    parser.add_argument("--ud")
+    parser.add_argument("--ud-mappe")
+    parser.add_argument("--struktur-profil", help="strukturprofilen (S0) tilføjes som structure_create-element")
     args = parser.parse_args(argv)
-    ud = Path(args.ud)
-    if ud.exists():
-        raise ManifestFejl("MANIFEST_UD_FINDES", str(ud))
-    manifest = build_manifest(_laes(args.pakke), _laes(args.profil), _laes(args.database_preview),
-                              import_id=args.import_id)
-    ud.write_text(artifact_tekst(manifest), encoding="utf-8")
-    print(json.dumps({
-        "manifest_content_sha256": manifest["manifest_content_sha256"],
-        "manifest_bytes_sha256": hashlib.sha256(ud.read_bytes()).hexdigest(),
-        "expected_counts": manifest["expected_counts"],
-    }, ensure_ascii=False, indent=2))
+    if bool(args.profil) == bool(args.profiler) or bool(args.ud) == bool(args.ud_mappe) \
+            or bool(args.profil) != bool(args.ud):
+        parser.error("brug enten --profil og --ud eller --profiler og --ud-mappe")
+    preview = _laes(args.database_preview)
+    if args.struktur_profil:
+        if not args.profiler:
+            parser.error("--struktur-profil kræver --profiler")
+        ejer = [p for p in _laes(args.profiler) if "structure_create" in p.get("klasser", [])]
+        if len(ejer) != 1:
+            raise ManifestFejl("MANIFEST_KLASSE_UDEN_PROFIL", "præcis én profil skal eje structure_create")
+        preview = {**preview, "elementer": [*preview["elementer"],
+                                            element_fra_strukturprofil(_laes(args.struktur_profil),
+                                                                       source_id=ejer[0]["source_id"])]}
+    if args.profil:
+        ud = Path(args.ud)
+        if ud.exists():
+            raise ManifestFejl("MANIFEST_UD_FINDES", str(ud))
+        manifest = build_manifest(_laes(args.pakke), _laes(args.profil), preview, import_id=args.import_id)
+        ud.write_text(artifact_tekst(manifest), encoding="utf-8")
+        print(json.dumps({
+            "manifest_content_sha256": manifest["manifest_content_sha256"],
+            "manifest_bytes_sha256": hashlib.sha256(ud.read_bytes()).hexdigest(),
+            "expected_counts": manifest["expected_counts"],
+        }, ensure_ascii=False, indent=2))
+        return
+    mappe = Path(args.ud_mappe)
+    manifester = build_manifests(_laes(args.pakke), _laes(args.profiler), preview, import_id=args.import_id)
+    mapper = [(mappe / f"{p['profile_id']}.json", m) for p, m in manifester]
+    if any(sti.exists() for sti, _ in mapper):
+        raise ManifestFejl("MANIFEST_UD_FINDES", str(mappe))
+    mappe.mkdir(parents=True, exist_ok=True)
+    oversigt = []
+    for sti, m in mapper:
+        sti.write_text(artifact_tekst(m), encoding="utf-8")
+        oversigt.append({"fil": sti.name, "manifest_content_sha256": m["manifest_content_sha256"],
+                         "manifest_bytes_sha256": hashlib.sha256(sti.read_bytes()).hexdigest(),
+                         "expected_counts": m["expected_counts"]})
+    print(json.dumps(oversigt, ensure_ascii=False, indent=2))
 
 
 def _cli() -> int:

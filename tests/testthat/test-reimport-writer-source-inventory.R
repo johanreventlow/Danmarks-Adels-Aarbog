@@ -530,3 +530,93 @@ testthat::test_that("edition-named reimport surface is a closed, generic-free ca
   }
   testthat::expect_match(ci_text, "test-reimport-edition-catalog.sql", fixed = TRUE)
 })
+
+# --- 7b L1a Task 11: writer-inventaret klassificerer de fire nye wrappere og de nye profilseeds (spec §6.6, Codex M5) ---------
+# Det literale inventar ovenfor dækker de ældre sektioner. L1a-sektionen (fra »L1a Task 5« i schema.sql og blokken
+# `import-evidens-l1a` i db-migrations.sql) måles her med de samme literalregler: de nye writere er generiske, så den eneste
+# forekomst er header-slagets ordinal (kuld = 3) i record_placement_plan, en generisk invariant.
+l1a_schema_lines <- function() {
+  lines <- readLines(file.path(writer_root, "schema.sql"), warn = FALSE)
+  start <- grep("L1a Task 5: structure_create \\(S0\\)", lines)
+  testthat::expect_length(start, 1L)
+  list(lines = lines[start:length(lines)], first = start)
+}
+l1a_migration_lines <- function() {
+  lines <- readLines(file.path(writer_root, "db-migrations.sql"), warn = FALSE)
+  begin <- grep("^-- BEGIN import-evidens-l1a$", lines)
+  end <- grep("^-- END import-evidens-l1a$", lines)
+  testthat::expect_length(begin, 1L); testthat::expect_length(end, 1L); testthat::expect_true(begin < end)
+  list(lines = lines[begin:end], first = begin)
+}
+l1a_function_body <- function(lines, name) {
+  starts <- grep(sprintf("^\\s*CREATE(?: OR REPLACE)? FUNCTION %s\\(", gsub(".", "\\.", name, fixed = TRUE)), lines, perl = TRUE)
+  testthat::expect_length(starts, 1L)
+  ends <- grep("^\\s*CREATE(?: OR REPLACE)? FUNCTION ", lines, perl = TRUE)
+  ends <- ends[ends > starts]
+  paste(lines[starts:(if (length(ends)) ends[[1L]] - 1L else length(lines))], collapse = "\n")
+}
+L1A_PRIVATE_WRITERS <- c("private.write_structure_create", "private.write_record_persona_create",
+                         "private.write_header_evidence_import", "private.write_record_placement_import")
+L1A_WRAPPERS <- c("public.red_apply_reimport_structure_create", "public.red_apply_reimport_record_persona_create",
+                  "public.red_apply_reimport_header_evidence", "public.red_apply_reimport_record_placement")
+
+testthat::test_that("L1a writers carry no edition literal beyond the classified generic invariants (schema and migration)", {
+  # generic_invariant: header_kuld er slag nr. 3 i headerkortet (record_placement_plan); i migrationsblokken står desuden de to
+  # generiske expected_counts-aritetskontroller (validate_reimport_authorization_payload og red_reimport_batch_result), som
+  # schemaets ældre sektioner allerede klassificerer i inventaret ovenfor.
+  forventet <- list(
+    "l1a-schema" = "l1a-schema/private.record_placement_plan#1/integer_3/001",
+    "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
+                        "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
+                        "l1a-migration/private.record_placement_plan#1/integer_3/001"))
+  for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
+    obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
+    testthat::expect_identical(if (is.null(obs)) character() else obs$test_name, forventet[[kilde$navn]], info = kilde$navn)
+  }
+})
+
+testthat::test_that("the four new wrappers and their private writers exist in schema and migration and check the contract before the writer lock", {
+  for (kilde in list(l1a_schema_lines()$lines, l1a_migration_lines()$lines)) {
+    for (writer in L1A_PRIVATE_WRITERS) {
+      body <- l1a_function_body(kilde, writer)
+      gate <- regexpr("narrative_record_contract_version()<>2", body, fixed = TRUE)[[1L]]
+      lock <- regexpr("lock_reimport_writer(", body, fixed = TRUE)[[1L]]
+      testthat::expect_true(gate > 0L && lock > 0L && gate < lock, info = writer)
+      testthat::expect_match(body, "require_reimport_open_batch", fixed = TRUE)
+      testthat::expect_match(body, "REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED", fixed = TRUE)
+    }
+    for (i in seq_along(L1A_WRAPPERS)) {
+      wrapper <- l1a_function_body(kilde, L1A_WRAPPERS[[i]])
+      testthat::expect_match(wrapper, paste0(L1A_PRIVATE_WRITERS[[i]], "("), fixed = TRUE, info = L1A_WRAPPERS[[i]])
+    }
+  }
+})
+
+testthat::test_that("the new r2 and structure profile seeds are generic data, classified as profiles, and not seeded by DDL", {
+  profiler <- file.path(writer_root, ".claude", "skills", "daa-extract", "references", "reimport-profiles")
+  r2 <- c("daa-2018-20-r2-clause-evidence-v1", "daa-2018-20-r2-slaegt-tekst-clause-evidence-v1", "daa-2018-20-r2-persona-v1",
+          "daa-2018-20-r2-header-v1", "daa-2018-20-r2-placement-v1")
+  struktur <- sub("\\.json$", "", list.files(profiler, pattern = "^ny-slaegt-struktur-.*-v1\\.json$"))
+  testthat::expect_gte(length(struktur), 2L)
+  profil_ider <- c(r2, struktur)
+  for (id in profil_ider) {
+    fil <- file.path(profiler, paste0(id, ".json"))
+    testthat::expect_true(file.exists(fil), info = id)
+    profil <- jsonlite::fromJSON(fil, simplifyVector = FALSE)
+    testthat::expect_identical(profil$profile_id, id)
+    # Hver profil binder kilden som et tal (source_id er profildata, ikke en kodeliteral) og bærer sin egen writer_config.
+    testthat::expect_true(is.numeric(profil$source_id) && profil$source_id >= 1, info = id)
+    testthat::expect_true(is.list(profil$writer_config), info = id)
+  }
+  # Profilerne er data, der registreres ved ceremonien; ingen DDL må seede dem (så ingen funktion kender en udgave).
+  for (fil in c("schema.sql", "db-migrations.sql")) {
+    tekst <- paste(readLines(file.path(writer_root, fil), warn = FALSE), collapse = "\n")
+    for (id in profil_ider) testthat::expect_false(grepl(id, tekst, fixed = TRUE), info = paste(fil, id))
+  }
+  # Strukturprofilerne har skriverprofilen {writer_kind, structure_profile_version} og ingen rendition-nøgler.
+  for (id in struktur) {
+    cfg <- jsonlite::fromJSON(file.path(profiler, paste0(id, ".json")), simplifyVector = FALSE)$writer_config
+    testthat::expect_setequal(names(cfg), c("writer_kind", "structure_profile_version"))
+    testthat::expect_identical(cfg$writer_kind, "structure")
+  }
+})

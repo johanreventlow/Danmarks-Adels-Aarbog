@@ -287,9 +287,29 @@ class TestRawTextForm(unittest.TestCase):
                                 .encode("utf-8")).hexdigest()
         self.assertEqual(digest, PINNED_2018_MANIFEST_SHA256)
 
-    def test_page_header_text_form_fails_closed(self):
+    def test_page_header_text_form_requires_segment_profile(self):
+        # 7b L1a Task 11: @page_header projiceres nu, men kun med profilens segmentprofil (støjregel og matchere);
+        # uden den er der ingen regel at projicere med, og byggeren fejler lukket.
         profile, ledger, *_ = _fixture()
         profile["writer_config"] = {"text_form": "folded_projection@page_header"}
         with self.assertRaises(B.BuildError) as ctx:
             B.build_manifest(profile, ledger, RENDITION, "e" * 64)
-        self.assertEqual(str(ctx.exception), "CLAUSE_TEXT_FORM_UNSUPPORTED:folded_projection@page_header")
+        self.assertEqual(str(ctx.exception), "CLAUSE_TEXT_FORM_SEGMENT_PROFILE_REQUIRED")
+
+    def test_page_header_text_form_with_unknown_segment_profile_fails_closed(self):
+        profile, ledger, *_ = _fixture()
+        profile["writer_config"] = {"text_form": "folded_projection@page_header"}
+        profile["segment_profile"] = "findes-ikke"
+        with self.assertRaises(B.BuildError) as ctx:
+            B.build_manifest(profile, ledger, RENDITION, "e" * 64)
+        self.assertEqual(str(ctx.exception), "SOURCE_EVIDENCE_SEGMENT_PROFILE_UNKNOWN")
+
+    def test_page_header_text_form_projects_with_the_segment_profile(self):
+        # Samme rendition og ledger som v1 (ingen sidehoveder i den): projektionen er den samme, så manifestet er
+        # byte-ens med det, @anywhere bygger; forskellen ligger kun i hvilken regel der anvendes på et sidehoved.
+        profile, ledger, *_ = _fixture()
+        basis = B.build_manifest(profile, ledger, RENDITION, "e" * 64)
+        profile["writer_config"] = {"text_form": "folded_projection@page_header"}
+        profile["segment_profile"] = "2018-20-r2"
+        m = B.build_manifest(profile, ledger, RENDITION, "e" * 64)
+        self.assertEqual(m["operations"], basis["operations"])

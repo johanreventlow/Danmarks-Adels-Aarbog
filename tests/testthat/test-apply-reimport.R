@@ -1110,3 +1110,98 @@ test_that("to redaktører → REIMPORT_ACTOR_TVETYDIG", {
   expect_identical(gateway$call("preflight", manifest)$actor_id, "11111111-1111-4111-8111-111111111111")
   expect_false(any(grepl("FROM public.profiles", log$sql, fixed = TRUE)))
 })
+
+# --- 7b L1a Task 11: nøglekontrakten pr. klasse (designvalg 12) ------------------------------------------------------
+# M4-kontrollen accepterer præcis de to former pr. klasse: en deterministisk klasse uden afgørelse (structure_create,
+# header_evidence) har <klasse>:<sha256 af de navnefrie nøglefelter>; en afgørelsesklasse har pakkens JSON-form (de tre
+# nye med klasse=<klassen> i nøglen). Registret spejler build_import_manifest.NOEGLEKONTRAKT.
+hex_a <- strrep("a", 64L)
+klasse_noegle <- function(klasse, record_key = "fixture-1", ekstra = NULL) {
+  felter <- c(list(klasse = klasse), ekstra, list(record_key = record_key))
+  felter <- felter[order(names(felter))]
+  paste0("{\"art\":\"gennemsyn\",\"noegle\":{",
+         paste0("\"", names(felter), "\":\"", unlist(felter), "\"", collapse = ","), "}}")
+}
+
+test_that("en deterministisk klasse accepterer kun <klasse>:<hex64>, og en afgørelsesklasse kun pakkens form", {
+  for (klasse in c("structure_create", "header_evidence")) {
+    expect_true(reimport_element_key_valid(paste0(klasse, ":", hex_a), klasse))
+    expect_false(reimport_element_key_valid(paste0(klasse, ":", toupper(hex_a)), klasse))   # kun små bogstaver
+    expect_false(reimport_element_key_valid(paste0(klasse, ":", strrep("a", 63L)), klasse))
+    expect_false(reimport_element_key_valid(paste0(klasse, ":", hex_a, "\n"), klasse))
+    expect_false(reimport_element_key_valid(noegle_tekst("gennemsyn", "fixture-1"), klasse))  # JSON-formen er ikke deres
+  }
+  # Klassens præfiks skal være operationens egen klasse.
+  expect_false(reimport_element_key_valid(paste0("header_evidence:", hex_a), "structure_create"))
+  expect_false(reimport_element_key_valid(paste0("structure_create:", hex_a), "header_evidence"))
+  # En afgørelsesklasse kan ikke have den deterministiske form, og uden klasse gælder kun JSON-formen.
+  for (klasse in c("source_evidence", "person_create", "clause_evidence", "record_persona_create", "record_placement"))
+    expect_false(reimport_element_key_valid(paste0("structure_create:", hex_a), klasse))
+  expect_false(reimport_element_key_valid(paste0("structure_create:", hex_a)))
+  expect_false(reimport_element_key_valid(paste0("structure_create:", hex_a), "ukendt_klasse"))
+})
+
+test_that("de tre nye afgørelsesklasser kræver klasse=<klassen> i nøglen, og L0's to har ingen klasse", {
+  for (klasse in c("clause_evidence", "record_persona_create", "record_placement")) {
+    expect_true(reimport_element_key_valid(klasse_noegle(klasse), klasse))
+    expect_false(reimport_element_key_valid(noegle_tekst("gennemsyn", "fixture-1"), klasse))        # klasse mangler
+    expect_false(reimport_element_key_valid(klasse_noegle("clause_evidence"), "record_placement")) # forkert klasse
+    expect_false(reimport_element_key_valid(klasse_noegle(klasse, ekstra = list(persona_key = "p:1")), klasse))
+    expect_false(reimport_element_key_valid(klasse_noegle(klasse, record_key = "12"), klasse))      # rent heltal
+  }
+  for (klasse in c("source_evidence", "person_create")) {
+    expect_true(reimport_element_key_valid(noegle_tekst("gennemsyn", "fixture-1"), klasse))
+    expect_false(reimport_element_key_valid(klasse_noegle(klasse), klasse))
+  }
+  expect_true(reimport_element_key_valid(klasse_noegle("clause_evidence")))  # uden klasseargument: JSON-formen som hidtil
+})
+
+test_that("R's nøglekontrakt er Pythons NOEGLEKONTRAKT", {
+  python <- "/usr/bin/python3"
+  skip_if_not(file.exists(python))
+  kode <- paste0("import json, sys; sys.path.insert(0, '", file.path(root, ".claude/skills/daa-extract/scripts"), "'); ",
+    "import build_import_manifest as b; ",
+    "print(json.dumps({k: {'kraever_afgoerelse': v['kraever_afgoerelse'], 'noegle_felter': list(v['noegle_felter'])} ",
+    "for k, v in b.NOEGLEKONTRAKT.items()}))")
+  ud <- suppressWarnings(system2(python, c("-I", "-c", shQuote(kode)), stdout = TRUE, stderr = FALSE,
+                                 env = c("PYTHONDONTWRITEBYTECODE=1")))
+  skip_if(!is.null(attr(ud, "status")), "python kunne ikke indlæse byggeren")
+  facit <- jsonlite::fromJSON(paste(ud, collapse = ""), simplifyVector = FALSE)
+  expect_setequal(names(reimport_noegle_kontrakt), names(facit))
+  for (klasse in names(facit)) {
+    expect_identical(reimport_noegle_kontrakt[[klasse]]$kraever_afgoerelse, facit[[klasse]]$kraever_afgoerelse, info = klasse)
+    expect_setequal(reimport_noegle_kontrakt[[klasse]]$noegle_felter, unlist(facit[[klasse]]$noegle_felter))
+  }
+})
+
+test_that("tværsprogsfixturerne for de nye klasser genberegnes byte-ens og valideres med begge nøgleformer", {
+  for (navn in c("import-manifest-python-struktur.json", "import-manifest-python-persona.json")) {
+    m <- laes_manifest(fixture_sti(navn))
+    expect_true(reimport_has_import(m))
+    expect_identical(reimport_manifest_content_sha256(m), m$manifest_content_sha256, info = navn)
+    expect_no_error(validate_reimport_manifest(m))
+  }
+  s <- laes_manifest(fixture_sti("import-manifest-python-struktur.json"))
+  expect_true(grepl("^structure_create:[0-9a-f]{64}$", s$operations[[1L]]$element_key))
+  expect_identical(s$operations[[1L]]$dependency_class, "structure_create")
+  p <- laes_manifest(fixture_sti("import-manifest-python-persona.json"))
+  expect_true(all(vapply(p$operations, function(o) reimport_element_key_valid(o$element_key, "record_persona_create"), logical(1))))
+})
+
+test_that("et importmanifest med en forkert nøgleform for sin klasse afvises før ethvert gatewaykald", {
+  tael <- function(m) {
+    calls <- character()
+    gateway <- list(call = function(name, ...) { calls <<- c(calls, name); NULL })
+    expect_error(execute_reimport(m, sha("e"), "dry-run", gateway), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+    expect_length(calls, 0L)
+  }
+  s <- laes_manifest(fixture_sti("import-manifest-python-struktur.json"))
+  s$operations[[1L]]$element_key <- noegle_tekst("gennemsyn", "fixture-1")   # JSON-form på en deterministisk klasse
+  tael(s)
+  p <- laes_manifest(fixture_sti("import-manifest-python-persona.json"))
+  p$operations[[1L]]$element_key <- paste0("record_persona_create:", hex_a)   # deterministisk form på en afgørelsesklasse
+  tael(p)
+  p <- laes_manifest(fixture_sti("import-manifest-python-persona.json"))
+  p$operations[[1L]]$element_key <- noegle_tekst("gennemsyn", "fixture-1")    # klasse mangler i nøglen
+  tael(p)
+})
