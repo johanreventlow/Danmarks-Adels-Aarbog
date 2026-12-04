@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, usePath } from './router';
 import { Link } from './Link';
+import { personPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
 import { SammenlignUdgaver } from './components/SammenlignUdgaver';
 import { FeedStyring } from './components/FeedStyring';
@@ -1523,6 +1524,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <span style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted }}>{p.aar || '—'}</span>
               <span style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, background: T.surfaceSunken, borderRadius: 5, padding: '3px 7px' }}>id {p.id}</span>
               <span style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, background: T.surfaceSunken, borderRadius: 5, padding: '3px 7px' }}>{evidence?.koen ?? 'køn ?'}</span>
+              <Link href={personPath(p.id)} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Vis på websiden ↗</Link>
               {p.efternavnAfledt && <span title="Efternavnet er afledt af linje-medlemskab, ikke en del af bogens rå navn" style={{ fontFamily: T.mono, fontSize: 10, color: T.bordeaux, background: '#f4e2e6', border: '1px solid rgba(136,26,51,.16)', borderRadius: 5, padding: '3px 7px' }}>efternavn afledt af linje</span>}
             </div>
           </div>
