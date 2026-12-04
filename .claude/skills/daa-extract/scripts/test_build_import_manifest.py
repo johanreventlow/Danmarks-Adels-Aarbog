@@ -19,6 +19,7 @@ sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
 
 import afgoerelsespakke as ap  # noqa: E402
 import build_import_manifest as bim  # noqa: E402
+import build_source_evidence_manifest as sem  # noqa: E402
 
 IMPORT_ID = "0b9c7a52-5d1e-4c1a-9f00-000000000011"
 SKRIVER = "testslaegt-a-skriver-v1"
@@ -635,7 +636,8 @@ def test_ingen_literaler_udvidet_til_slaegtsnavne_og_kaedens_scripts():
     navne = _navne_fra_strukturprofilerne()
     assert navne, "strukturprofilerne har ingen navne"
     nye_filer = [HER / "build_import_manifest.py", HER / "run_import_chain.py",
-                 HER.parents[3] / "tools" / "afgoerelsespakke" / "afgoerelsespakke.py"]
+                 HER.parents[3] / "tools" / "afgoerelsespakke" / "afgoerelsespakke.py",
+                 HER / "apply_reimport_helpers.R", HER / "apply_reimport.R"]  # fund 8: runnerens gatewaygrene
     aeldre_filer = [HER / "reimport_profile.py", HER / "build_clause_evidence_manifest.py"]  # kommentarer nævner udgaver
     for fil in nye_filer + aeldre_filer:
         tekst = fil.read_text(encoding="utf-8")
@@ -1088,7 +1090,18 @@ def test_database_hos_klasser_uden_databasefelter_afvises():
         assert _kode(lambda: _l1a_byg(klasse, elementer)).kode in ("MANIFEST_GRUNDLAG_UGYLDIG", "MANIFEST_PREVIEW_UGYLDIG")
 
 
-# --- ét manifest pr. profil (designvalg 11) ----------------------------------------------------------------------------
+# --- ét manifest pr. profil (designvalg 11); flere profiler pr. klasse (rettelsesrunde 1, Critical 1 og fund 3) --------
+
+def _kaedeprofil(klasse, n=1, *, profil_id=None, fordeling=None, source_id=77):
+    """En kædeprofil (den form, `kaedeprofil` udleder af en profilfil): klasse, tælling og eventuel fordeling."""
+    pid = profil_id or f"testslaegt-a-{klasse}-v1"
+    p = {"source_id": source_id, "profile_id": pid, "profile_sha256": _s(f"profil-{pid}"), "klasser": [klasse],
+         "expected_counts": {"person_creates": 0, "source_evidence": 0}}
+    p["expected_counts"][bim.TAELLING[klasse]] = n
+    if fordeling is not None:
+        p["fordeling"] = fordeling
+    return p
+
 
 def _kaede_input():
     """Preview med seks klasser og én profil pr. klasse (S0, S1, S2, S2b, S4-header, S4-placement)."""
@@ -1096,7 +1109,7 @@ def _kaede_input():
     elementer += [_persona_element(1), _header_element(120), _placering_element(1)]
     klasser = ["structure_create", "source_evidence", "clause_evidence", "record_persona_create", "header_evidence",
                "record_placement"]
-    profiler = [_l1a_profil(k) for k in klasser]
+    profiler = [_kaedeprofil(k) for k in klasser]
     return elementer, profiler
 
 
@@ -1106,12 +1119,30 @@ def _clause_og_kilde_elementer():
     return [kilde, _klausul_element(1)]
 
 
-def _kaede_manifester(elementer=None, profiler=None, pkg=None):
+def _pakke_til(elementer, profiler, rute=None):
+    """En pakke med en afgørelse pr. afgørelseselement under den profil, `rute` (record_key → profile_id) eller klassen
+    peger på; alle profilerne står i pakken."""
+    rute = rute or {}
+    afg = []
+    for e in elementer:
+        if "art" not in e:
+            continue
+        pid = rute.get((e["dependency_class"], e["noegle"]["record_key"])) \
+            or next(p["profile_id"] for p in profiler if e["dependency_class"] in p["klasser"])
+        afg.append({"noegle": e["noegle"], "art": e["art"], "valg": "ok",
+                    "input_sha256": ap.input_sha256(e["art"], e["grundlag"]), "profile_id": pid,
+                    "begrundelse": "opdigtet begrundelse"})
+    return {"schema_version": ap.SCHEMA_VERSION, "import_key": "testimport-a",
+            "profiles": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in profiler],
+            "runner_output": [], "afgoerelser": afg}
+
+
+def _kaede_manifester(elementer=None, profiler=None, pkg=None, **kw):
     e, p = _kaede_input()
     elementer, profiler = elementer or e, profiler or p
-    pkg = pkg or _l1a_pakke(elementer, profiler)
+    pkg = pkg or _pakke_til(elementer, profiler)
     preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
-    return pkg, bim.build_manifests(pkg, profiler, preview, import_id=IMPORT_ID)
+    return pkg, bim.build_manifests(pkg, profiler, preview, import_id=IMPORT_ID, **kw)
 
 
 def test_et_manifest_pr_profil():
@@ -1142,19 +1173,35 @@ def test_en_klasse_uden_profil_stopper():
     assert fejl.kode == "MANIFEST_KLASSE_UDEN_PROFIL"
 
 
-def test_en_klasse_hos_to_profiler_stopper():
+def test_to_profiler_i_samme_klasse_uden_entydig_fordeling_stopper():
+    """Et element må aldrig kunne høre til to profiler: to profiler i samme klasse kræver hver sin fordelingsværdi på
+    samme fordelingsfelt; ellers stopper bygningen, før et element fordeles."""
     e, p = _kaede_input()
-    p.append({**_l1a_profil("header_evidence"), "profile_id": "testslaegt-a-header-dublet-v1"})
-    fejl = _kode(lambda: _kaede_manifester(e, p, _l1a_pakke(e, p)))
-    assert fejl.kode == "MANIFEST_KLASSE_FLERE_PROFILER"
+    for ekstra, aendr in (
+            ({"profile_id": "testslaegt-a-header-dublet-v1"}, None),                        # ingen fordeling
+            ({"profile_id": "testslaegt-a-header-dublet-v1", "fordeling": {"rule_version": TEST_REGEL}},  # den ene uden
+             None),
+            ({"profile_id": "testslaegt-a-header-dublet-v1", "fordeling": {"rule_version": TEST_REGEL}},  # samme værdi
+             {"rule_version": TEST_REGEL}),
+            ({"profile_id": "testslaegt-a-header-dublet-v1", "fordeling": {"rule_version": "anden-v1"}},  # andet felt
+             {"observation_kind": "person_post"}),
+    ):
+        profiler = [dict(x) for x in p]
+        if aendr is not None:
+            next(x for x in profiler if x["klasser"] == ["header_evidence"])["fordeling"] = aendr
+        dublet = {**_kaedeprofil("header_evidence"), **ekstra}
+        dublet["profile_sha256"] = _s(dublet["profile_id"])
+        profiler.append(dublet)
+        fejl = _kode(lambda: _kaede_manifester(e, profiler, _pakke_til(e, profiler)))
+        assert fejl.kode == "MANIFEST_KLASSE_FLERE_PROFILER", ekstra
 
 
 def test_en_ny_klasse_pr_profil():
     """R tillader kun basens tællinger plus én ny nøgle; en profil må derfor højst eje én ny klasse."""
     e, p = _kaede_input()
     p = [x for x in p if x["klasser"] not in (["header_evidence"], ["record_placement"])]
-    p.append({**_l1a_profil("header_evidence"), "klasser": ["header_evidence", "record_placement"]})
-    fejl = _kode(lambda: _kaede_manifester(e, p, _l1a_pakke(e, p)))
+    p.append({**_kaedeprofil("header_evidence"), "klasser": ["header_evidence", "record_placement"]})
+    fejl = _kode(lambda: _kaede_manifester(e, p, _pakke_til(e, p)))
     assert fejl.kode == "MANIFEST_EN_KLASSE_PR_PROFIL"
 
 
@@ -1188,7 +1235,7 @@ def test_forkert_klasseliste_i_profil():
 def test_forældet_afgoerelse_stopper_hele_kaeden():
     """En ændret kildetekst forælder afgørelsen, også når den hører til en anden profils klasse end den, der bygges."""
     e, p = _kaede_input()
-    pkg = _l1a_pakke(e, p)
+    pkg = _pakke_til(e, p)
     e[1]["grundlag"]["verbatim_text"] = "testslaegt-a ændret kildepost"
     fejl = _kode(lambda: _kaede_manifester(e, p, pkg))
     assert fejl.kode == "MANIFEST_FORAELDEDE_AFGOERELSER"
@@ -1196,7 +1243,7 @@ def test_forældet_afgoerelse_stopper_hele_kaeden():
 
 def test_manifester_er_deterministiske_og_uafhaengige_af_previewraekkefoelge():
     e, p = _kaede_input()
-    pkg = _l1a_pakke(e, p)
+    pkg = _pakke_til(e, p)
     _, a = _kaede_manifester(e, p, pkg)
     blandet = list(e)
     random.Random(3).shuffle(blandet)
@@ -1216,25 +1263,194 @@ def test_golden_manifest_uden_nye_klasser_er_uaendret_med_klasser_deklareret():
     assert uden["operations"] == med["operations"] and uden["expected_counts"] == med["expected_counts"]
 
 
-def test_cli_bygger_ét_manifest_pr_profil(tmp_path):
+# --- fordelingen på flere profiler i samme klasse ----------------------------------------------------------------------
+
+def _kilde_element(n, kategori):
+    g = _kilde_grundlag(n)
+    if kategori is not None:
+        g["category"] = kategori
+    return {"noegle": {"record_key": f"testslaegt-a:post-{n}"}, "art": "gennemsyn",
+            "dependency_class": "source_evidence", "grundlag": g}
+
+
+def _to_slags_input():
+    """Post 1 er en personpost, post 2 en slægtstekst: S1 og S2 har hver to profiler (designvalg 6)."""
+    elementer = [_kilde_element(1, "person_post"), _kilde_element(2, "slaegt_tekst"),
+                 _klausul_element(1), _klausul_element(2)]
+    profiler = [
+        _kaedeprofil("source_evidence", profil_id="se-person", fordeling={"observation_kind": "person_post"}),
+        _kaedeprofil("source_evidence", profil_id="se-tekst", fordeling={"observation_kind": "slaegt_tekst"}),
+        _kaedeprofil("clause_evidence", profil_id="ce-person", fordeling={"observation_kind": "person_post"}),
+        _kaedeprofil("clause_evidence", profil_id="ce-tekst", fordeling={"observation_kind": "slaegt_tekst"}),
+    ]
+    rute = {("source_evidence", "testslaegt-a:post-1"): "se-person", ("source_evidence", "testslaegt-a:post-2"): "se-tekst",
+            ("clause_evidence", "testslaegt-a:post-1"): "ce-person", ("clause_evidence", "testslaegt-a:post-2"): "ce-tekst"}
+    return elementer, profiler, rute
+
+
+def test_to_profiler_i_samme_klasse_fordeles_efter_observationsarten():
+    """Kildeevidensen fordeles efter grundlagets category (writerens observationsart); klausulen efter sin posts
+    kildeevidens. Hver profil får sit eget manifest med netop sine poster, og alle binder samme pakke."""
+    e, p, rute = _to_slags_input()
+    pkg = _pakke_til(e, p, rute)
+    resultat = bim.build_manifests(pkg, p, {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e},
+                                   import_id=IMPORT_ID)
+    fundet = {profil["profile_id"]: [o["element_id"] for o in m["operations"]] for profil, m in resultat}
+    assert fundet == {"se-person": ["source-evidence:testslaegt-a:post-1"],
+                      "se-tekst": ["source-evidence:testslaegt-a:post-2"],
+                      "ce-person": ["clause-evidence:testslaegt-a:post-1"],
+                      "ce-tekst": ["clause-evidence:testslaegt-a:post-2"]}
+    assert [profil["profile_id"] for profil, _ in resultat] == ["se-person", "se-tekst", "ce-person", "ce-tekst"]
+    assert {m["import"]["package_sha256"] for _, m in resultat} == {ap.package_sha256(pkg)}
+
+
+def test_to_strukturprofiler_fordeles_efter_slugget():
+    a, b = _struktur_element("testslaegt-a"), _struktur_element("testslaegt-b")
+    profiler = [_kaedeprofil("structure_create", profil_id="st-b", fordeling={"slug_sha256": _s("testslaegt-b")}),
+                _kaedeprofil("structure_create", profil_id="st-a", fordeling={"slug_sha256": _s("testslaegt-a")})]
+    pkg = _pakke_til([a, b], profiler)
+    resultat = bim.build_manifests(pkg, profiler, {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": [a, b]},
+                                   import_id=IMPORT_ID)
+    assert [(p["profile_id"], m["operations"][0]["slaegt"]["slug"]) for p, m in resultat] == [
+        ("st-a", "testslaegt-a"), ("st-b", "testslaegt-b")]
+
+
+@pytest.mark.parametrize("aendring", ["ukendt_kategori", "ingen_kategori", "klausul_uden_kildeelement"])
+def test_element_uden_profil_stopper_lukket(aendring):
+    """Et element, ingen profil vil have, stopper bygningen (fail-closed); det udelades aldrig tavst."""
+    e, p, rute = _to_slags_input()
+    if aendring == "ukendt_kategori":
+        e[1]["grundlag"]["category"] = "andet_slags"
+    elif aendring == "ingen_kategori":
+        del e[1]["grundlag"]["category"]  # writeren skriver da 'person' (coalesce), som ingen profil har
+    else:
+        e = [x for x in e if not (x["dependency_class"] == "source_evidence" and x["noegle"]["record_key"].endswith("-2"))]
+        p = [x for x in p if x["profile_id"] != "se-tekst"]
+    fejl = _kode(lambda: bim.build_manifests(_pakke_til(e, p, rute), p,
+                                             {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e},
+                                             import_id=IMPORT_ID))
+    assert fejl.kode == "MANIFEST_ELEMENT_UDEN_PROFIL"
+
+
+def test_afgoerelse_under_en_anden_profil_end_den_skrivende_stopper():
+    e, p, rute = _to_slags_input()
+    rute[("source_evidence", "testslaegt-a:post-2")] = "se-person"
+    fejl = _kode(lambda: bim.build_manifests(_pakke_til(e, p, rute), p,
+                                             {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e},
+                                             import_id=IMPORT_ID))
+    assert fejl.kode == "MANIFEST_AFGOERELSE_PROFIL_AFVIGER"
+
+
+def test_fordeling_er_lukket():
+    e, p, rute = _to_slags_input()
+    for forkert in ({"observation_kind": ""}, {"observation_kind": 1}, {"ukendt_felt": "x"},
+                    {"observation_kind": "person_post", "slug_sha256": "a" * 64}, "person_post", {}):
+        profiler = [dict(x) for x in p]
+        profiler[0]["fordeling"] = forkert
+        fejl = _kode(lambda: bim.build_manifests(_pakke_til(e, profiler, rute), profiler,
+                                                 {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e},
+                                                 import_id=IMPORT_ID))
+        assert fejl.kode == "MANIFEST_PROFIL_UGYLDIG", forkert
+
+
+# --- tællingen håndhæves pr. manifest (fund 3) --------------------------------------------------------------------------
+
+def test_taellingen_haandhaeves_pr_manifest():
+    e, p, rute = _to_slags_input()
+    p[2]["expected_counts"]["clause_evidence"] = 2  # ce-person forventer to, men får én
+    fejl = _kode(lambda: bim.build_manifests(_pakke_til(e, p, rute), p,
+                                             {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e},
+                                             import_id=IMPORT_ID))
+    assert fejl.kode == "MANIFEST_TAELLING_AFVIGER"
+
+
+def test_taellingen_haandhaeves_ogsaa_i_et_enkelt_manifest():
+    elementer = _l1a_elementer("clause_evidence")
+    profil = _kaedeprofil("clause_evidence", 3)
+    pkg = _pakke_til(elementer, [profil])
+    preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+    assert _kode(lambda: bim.build_manifest(pkg, profil, preview, import_id=IMPORT_ID)).kode == "MANIFEST_TAELLING_AFVIGER"
+    profil["expected_counts"]["clause_evidence"] = 2
+    assert bim.build_manifest(pkg, profil, preview, import_id=IMPORT_ID)["expected_counts"]["clause_evidence"] == 2
+
+
+def test_en_valgt_profil_uden_elementer_stopper():
+    """En profil, der ikke får noget element, er ikke et tomt trin: tællingen afviger (ingen tavs udeladelse)."""
     e, p = _kaede_input()
-    pkg = _l1a_pakke(e, p)
-    for fil, data in (("pakke.json", pkg), ("profiler.json", p),
-                      ("preview.json", {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e})):
-        _skriv(tmp_path / fil, data)
-    ud = tmp_path / "ud"
-    bim.main(["--pakke", str(tmp_path / "pakke.json"), "--profiler", str(tmp_path / "profiler.json"),
-              "--database-preview", str(tmp_path / "preview.json"), "--import-id", IMPORT_ID, "--ud-mappe", str(ud)])
-    filer = sorted(f.name for f in ud.iterdir())
-    assert filer == sorted(f"{x['profile_id']}.json" for x in p)
-    for profil in p:
-        m = json.loads((ud / f"{profil['profile_id']}.json").read_text(encoding="utf-8"))
-        assert m["source"]["profile_id"] == profil["profile_id"]
-    # Eksisterende filer overskrives aldrig.
-    with pytest.raises(bim.ManifestFejl) as fejl:
-        bim.main(["--pakke", str(tmp_path / "pakke.json"), "--profiler", str(tmp_path / "profiler.json"),
-                  "--database-preview", str(tmp_path / "preview.json"), "--import-id", IMPORT_ID, "--ud-mappe", str(ud)])
-    assert fejl.value.kode == "MANIFEST_UD_FINDES"
+    e = [x for x in e if x["dependency_class"] != "header_evidence"]
+    fejl = _kode(lambda: _kaede_manifester(e, p))
+    assert fejl.kode == "MANIFEST_TAELLING_AFVIGER"
+
+
+def test_kaedeprofil_kraever_taelling():
+    e, p = _kaede_input()
+    del p[2]["expected_counts"]
+    assert _kode(lambda: _kaede_manifester(e, p)).kode == "MANIFEST_PROFIL_UGYLDIG"
+
+
+# --- trinvis bygning: S2b bygges, når S1 er anvendt (fund 2 og Critical 1) ---------------------------------------------
+
+def test_kun_udvalgte_profiler_bygges_mod_hele_previewet():
+    """Før S1 kender ingen persona sin mention_id. Previewet har alle elementer (personaerne uden database), og
+    byggeren bygger kun de valgte profiler; pakken afspilles stadig mod hele previewet, så alle manifester binder samme
+    pakke. Bagefter bygges personaprofilen alene, nu med mention_id."""
+    e, p = _kaede_input()
+    for x in e:
+        if x["dependency_class"] == "record_persona_create":
+            del x["database"]
+    pkg = _pakke_til(e, p)
+    persona = next(x["profile_id"] for x in p if x["klasser"] == ["record_persona_create"])
+    andre = [x["profile_id"] for x in p if x["profile_id"] != persona]
+    # Alle profiler på én gang kan ikke bygges: personaen mangler sin mention_id.
+    assert _kode(lambda: _kaede_manifester(e, p, pkg)).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
+    _, foerst = _kaede_manifester(e, p, pkg, kun_profiler=andre)
+    assert [x["profile_id"] for x, _ in foerst] == andre
+    e2, _ = _kaede_input()
+    _, siden = _kaede_manifester(e2, p, pkg, kun_profiler=[persona])
+    assert [x["profile_id"] for x, _ in siden] == [persona]
+    assert {m["import"]["package_sha256"] for _, m in foerst + siden} == {ap.package_sha256(pkg)}
+    # Et manifest bygget i første omgang er byte-ens med det, en fuld bygning giver.
+    _, fuld = _kaede_manifester(e2, p, pkg)
+    assert dict((x["profile_id"], m) for x, m in fuld)[andre[0]] == foerst[0][1]
+
+
+def test_kun_profiler_med_ukendt_profil_afvises():
+    assert _kode(lambda: _kaede_manifester(kun_profiler=["findes-ikke"])).kode == "MANIFEST_PROFIL_UGYLDIG"
+
+
+# --- de unummererede poster placeres ikke (projektejeren 4/12, fund 5) -------------------------------------------------
+
+def _unummereret_noegle():
+    return sem.unummereret_record_key(source_id=77, rendition_key="testrendition-a", efter_record_key="testslaegt-a:post-1",
+                                      ordinal=1)
+
+
+@pytest.mark.parametrize("valg", ["ok", "nej"])
+def test_placering_for_unummereret_post_afvises(valg):
+    """En unummereret post (record-<uuid>) får ingen placering i L1a: byggeren fejler lukket, også når afgørelsen er
+    »nej«, så den aldrig kan skjules af en afgørelse."""
+    noegle = _unummereret_noegle()
+    elementer = [_placering_element(1)]
+    elementer[0]["noegle"]["record_key"] = noegle
+    elementer[0]["grundlag"]["source_record_key"] = noegle
+    profil = _l1a_profil("record_placement")
+    pkg = _l1a_pakke(elementer, [profil])
+    pkg["afgoerelser"][0]["valg"] = valg
+    preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+    assert _kode(lambda: bim.build_manifest(pkg, profil, preview, import_id=IMPORT_ID)).kode == \
+        "MANIFEST_PLACERING_UNUMMERERET"
+
+
+def test_unummereret_post_faar_gerne_kildeevidens_klausuler_og_persona():
+    noegle = _unummereret_noegle()
+    for klasse in ("clause_evidence", "record_persona_create"):
+        elementer = _l1a_elementer(klasse)[:1]
+        elementer[0]["noegle"]["record_key"] = noegle
+        elementer[0]["grundlag"]["source_record_key"] = noegle
+        profil = _l1a_profil(klasse)
+        m = bim.build_manifest(_l1a_pakke(elementer, [profil]), profil,
+                               {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}, import_id=IMPORT_ID)
+        assert len(m["operations"]) == 1
 
 
 # --- strukturprofilen er data (S0) -------------------------------------------------------------------------------------
@@ -1246,20 +1462,73 @@ def test_strukturelement_bygges_af_strukturprofilens_data():
     assert e["grundlag"] == profil["struktur"]
 
 
-def test_cli_struktur_profil_tilfoejer_strukturelementet(tmp_path):
-    fil = tmp_path / "struktur.json"
-    _skriv(fil, {"struktur": _struktur_grundlag()})
-    profil = _l1a_profil("structure_create")
-    pkg = _l1a_pakke([_struktur_element()], [profil])
-    for navn, data in (("pakke.json", pkg), ("profiler.json", [profil]),
-                       ("preview.json", {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": []})):
-        _skriv(tmp_path / navn, data)
-    bim.main(["--pakke", str(tmp_path / "pakke.json"), "--profiler", str(tmp_path / "profiler.json"),
-              "--database-preview", str(tmp_path / "preview.json"), "--import-id", IMPORT_ID,
-              "--struktur-profil", str(fil), "--ud-mappe", str(tmp_path / "ud")])
-    m = json.loads((tmp_path / "ud" / f"{profil['profile_id']}.json").read_text(encoding="utf-8"))
-    assert [o["dependency_class"] for o in m["operations"]] == ["structure_create"]
-    assert m["expected_counts"]["structure_create"] == 1
+# --- kædeprofilen udledes af de rigtige profilfiler ---------------------------------------------------------------------
+
+REIMPORT_PROFILER = HER.parent / "references" / "reimport-profiles"
+#: Den rigtige kædes profilsæt som (klasse, tælling); 68 placeringer: de 5 unummererede poster placeres ikke i L1a
+#: (projektejeren 4/12). Filerne findes uden udgavenavne i testen: headerprofilen er den eneste af sin art, og kæden er
+#: de kædeprofiler, der bruger dens rendition, plus strukturprofilerne.
+RIGTIG_KAEDE = sorted([("structure_create", 1), ("structure_create", 1), ("source_evidence", 73), ("source_evidence", 2),
+                       ("clause_evidence", 73), ("clause_evidence", 2), ("record_persona_create", 73),
+                       ("header_evidence", 34), ("record_placement", 68)])
+
+
+def rigtige_kaedeprofilfiler():
+    """Stierne til den rigtige kædes profilfiler (to strukturprofiler + syv skriverprofiler), fundet af data."""
+    from reimport_profile import load_profile
+    alle = {}
+    for fil in sorted(REIMPORT_PROFILER.glob("*.json")):
+        try:
+            alle[fil] = load_profile(fil)
+        except Exception:  # noqa: BLE001 — profiler uden for kæden (fx tomme pladsholdere) er ikke med
+            continue
+    headere = [p for p in alle.values() if p["profile_schema_version"] == "reimport-header-evidence-profile-v1"]
+    assert len(headere) == 1, "forventede præcis én headerprofil"
+    rendition = headere[0]["writer_config"]["rendition_key"]
+    filer = [f for f, p in alle.items() if p["profile_schema_version"] in bim.PROFILSKEMA_KLASSE
+             and (p["profile_schema_version"] == "ny-slaegt-struktur-profile-v1"
+                  or p["writer_config"].get("rendition_key") == rendition)]
+    return filer
+
+
+def test_kaedeprofilen_udledes_af_de_rigtige_profilfiler():
+    from reimport_profile import load_profile
+    filer = rigtige_kaedeprofilfiler()
+    set_ = []
+    for fil in filer:
+        rigtig = load_profile(fil)
+        kp = bim.kaedeprofil(rigtig)
+        assert len(kp["klasser"]) == 1, fil.name
+        klasse = kp["klasser"][0]
+        set_.append((klasse, kp["expected_counts"][bim.TAELLING[klasse]]))
+        assert (kp["source_id"], kp["profile_id"], kp["profile_sha256"]) == \
+            (rigtig["source_id"], rigtig["profile_id"], rigtig["profile_sha256"])
+        if klasse in ("source_evidence", "clause_evidence", "record_persona_create"):
+            assert kp["fordeling"] == {"observation_kind": rigtig["writer_config"]["helpost_observation_kind"]}, fil.name
+        elif klasse == "header_evidence":
+            assert kp["fordeling"] == {"rule_version": rigtig["header_profile"]["run_key"]}
+        elif klasse == "structure_create":
+            assert kp["fordeling"] == {"slug_sha256": _s(rigtig["struktur"]["slaegt"]["slug"])}
+        else:
+            assert "fordeling" not in kp
+    assert sorted(set_) == RIGTIG_KAEDE
+
+
+def test_kaedeprofil_afviser_en_profil_uden_kaedeklasse():
+    from reimport_profile import load_profile
+    andre = [load_profile(f) for f in sorted(REIMPORT_PROFILER.glob("*legacy-migration*.json"))
+             + sorted(REIMPORT_PROFILER.glob("*clause-revision*.json"))]
+    assert andre
+    for rigtig in andre:
+        assert _kode(lambda: bim.kaedeprofil(rigtig)).kode == "MANIFEST_PROFIL_UGYLDIG"
+
+
+def test_noeglekontrakten_og_pakkens_klasser_er_ens():
+    """Fund 6: pakken kender præcis de klasser, NOEGLEKONTRAKT siger bærer `klasse` (afgørelse) eller ingen afgørelse."""
+    med_klasse = {k for k, v in bim.NOEGLEKONTRAKT.items() if v["kraever_afgoerelse"] and "klasse" in v["noegle_felter"]}
+    uden = {k for k, v in bim.NOEGLEKONTRAKT.items() if not v["kraever_afgoerelse"]}
+    assert set(ap.KLASSER_MED_AFGOERELSE) == med_klasse
+    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden
 
 
 # --- tværsprogsfixturer for de nye klasser (R genberegner sha og kontrollerer begge nøgleformer) ---------------------

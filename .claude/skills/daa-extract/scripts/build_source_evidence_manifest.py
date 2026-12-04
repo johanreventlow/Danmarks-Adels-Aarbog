@@ -70,6 +70,16 @@ def unummereret_noegle_input(*, source_id: Any, rendition_key: Any, efter_record
         "efter_record_key": efter_record_key, "ordinal": ordinal})
 
 
+#: Nøgleformen for en unummereret post; samme mønster som private.record_key_uden_bognoegle i schema.sql.
+UNUMMERERET_RECORD_KEY_RE = re.compile(r"^record-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def er_unummereret_record_key(record_key: Any) -> bool:
+    """Har nøglen den unummererede posts form? Manifestbyggeren bruger den til at nægte placering af en sådan post
+    (projektejeren 4/12: de unummererede poster placeres ikke i L1a, men bliver kort i L2)."""
+    return isinstance(record_key, str) and UNUMMERERET_RECORD_KEY_RE.fullmatch(record_key) is not None
+
+
 def unummereret_record_key(*, source_id: Any, rendition_key: Any, efter_record_key: Any,
                            ordinal: Any) -> str:
     """`record-<uuid>`: samme nøgle ved hver kørsel, ingen navne i nøglen. Genkendes af
@@ -181,8 +191,9 @@ def record_key_of(post: dict[str, Any], *, source_id: Any = None,
     return f"{linje}-{nr_label}"
 
 
-def _projection_args(profile: dict[str, Any]) -> tuple[str, Any, Any]:
-    """Støjregel og matchere for projektionen: segmentprofilens (r2) eller v1's default."""
+def projection_args(profile: dict[str, Any]) -> tuple[str, Any, Any]:
+    """Støjregel og matchere for projektionen: segmentprofilens (r2) eller v1's default. Offentlig: klausulbyggeren
+    (`folded_projection@page_header`) projicerer med samme regel som S1."""
     name = profile.get("segment_profile")
     if name is None:
         return "anywhere", None, None
@@ -241,7 +252,7 @@ def build_manifest(profile: dict[str, Any], rendition_bytes: bytes,
     if rendition_sha != profile["raw_text_sha256"]:
         _fail("SOURCE_EVIDENCE_RENDITION_SHA_MISMATCH")
     text = rendition_bytes.decode("utf-8")
-    noise_rule, noise_re, page_header_re = _projection_args(profile)
+    noise_rule, noise_re, page_header_re = projection_args(profile)
     projection, offsets = project_rendition(text, noise_rule, noise_re, page_header_re)
 
     kind = (profile.get("writer_config") or {}).get("helpost_observation_kind", KATEGORI_PERSON_POST)

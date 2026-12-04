@@ -96,6 +96,32 @@ have sin egen element-id-funktion.
 - Designvalg 11: ét manifest pr. skriverprofil. En profil kan deklarere ``klasser`` (højst én ny klasse, fordi
   validate_reimport_manifest i R kun tillader basens tællinger plus én ny); ``build_manifests`` fordeler previewets
   elementer på profilerne. Kæden af manifester køres af ``run_import_chain.py`` (kædefilen er data).
+
+Rettelsesrunde 1 (Task 11-review)
+---------------------------------
+- **Kædeprofilen udledes af profilfilen** (``kaedeprofil``): klassen af ``profile_schema_version``
+  (``PROFILSKEMA_KLASSE``), tællingen af profilens ``expected_counts`` (strukturprofilen: én struktur) og
+  fordelingen af profilens data. CLI'en tager de rigtige profilfiler (``--profiler``); strukturelementerne bygges af
+  strukturprofilerne.
+- **Flere profiler pr. klasse** (Critical 1): S0 har en strukturprofil pr. slægt, S1 og S2 en profil pr. helpostens
+  observationsart (designvalg 6). En profil kan bære ``fordeling`` = ét felt og én værdi; et element hører til den
+  profil i sin klasse, hvis fordelingsværdi er elementets:
+    ``slug_sha256``       strukturelementets nøgle;
+    ``rule_version``      overskriftens nøgle (headerprofilens run_key);
+    ``observation_kind``  for kildeevidens grundlagets ``category`` (writerens record_kind; udeladt = writerens
+                          standard ``person``); for klausul og persona kategorien i samme posts kildeevidenselement i
+                          previewet (``helpost_observation_kind`` i profilen; udeladt = ``person_post`` som i schema.sql).
+  To profiler i samme klasse skal begge have en fordeling på samme felt med forskellige værdier
+  (``MANIFEST_KLASSE_FLERE_PROFILER``), så et element aldrig kan høre til to. Et element, ingen profil vil have, stopper
+  bygningen (``MANIFEST_ELEMENT_UDEN_PROFIL``), og en afgørelse truffet under en anden profil end den, der skriver
+  elementet, stopper den (``MANIFEST_AFGOERELSE_PROFIL_AFVIGER``).
+- **Tællingen håndhæves** (fund 3): har profilen ``expected_counts``, skal manifestets tælling være præcis den
+  (``MANIFEST_TAELLING_AFVIGER``); i en kæde kræves den. En valgt profil uden elementer er derfor en fejl.
+- **Trinvis bygning** (fund 2): ``kun_profiler`` / ``--kun-profil`` bygger kun de valgte profilers manifester, men
+  pakken afspilles og elementerne fordeles stadig mod hele previewet. Så kan S2b bygges, når S1 er anvendt og
+  mention_id kendes, og alle kædens manifester binder samme pakke.
+- **Unummererede poster placeres ikke i L1a** (projektejeren 4/12): et record_placement-element for en post med den
+  unummererede nøgleform stopper bygningen (``MANIFEST_PLACERING_UNUMMERERET``), uanset afgørelsen.
 """
 from __future__ import annotations
 
@@ -110,6 +136,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools" / "afgoerelsespakke"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build_source_evidence_manifest as sem  # noqa: E402
+import reimport_profile as rp  # noqa: E402
 
 from afgoerelsespakke import (  # noqa: E402
     ARTER,
@@ -138,7 +168,13 @@ PERSONA_NAVNERUM = "daa:source-persona"
 #: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
 SOURCE_ID_MAKS = 2_147_483_647
 PROFIL_NOEGLER = {"source_id", "profile_id", "profile_sha256"}
-PROFIL_VALGFRI = {"profiles", "klasser"}
+PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling"}
+#: De felter, en profil kan fordele elementer på (rettelsesrunde 1); se modulets docstring.
+FORDELINGSFELTER = ("observation_kind", "slug_sha256", "rule_version")
+#: schema.sql private.writer_config_helpost_kind: en profil uden helpost_observation_kind læser 'person_post'.
+STANDARD_HELPOST = "person_post"
+#: schema.sql ensure_reimport_source_evidence: coalesce(category,'person') som record_kind og observation_kind.
+STANDARD_KATEGORI = "person"
 ELEMENT_NOEGLER = {"noegle", "dependency_class", "grundlag"}
 ELEMENT_VALGFRI = {"database", "art"}
 TAL_MAKS = 999_999_999  # writerne kræver '^[0-9]{1,9}$' for tegnpositioner, sider, generationer og sort_order
@@ -507,6 +543,16 @@ def _valider_profil(profil: Any) -> dict[str, str]:
         if len([x for x in k if x in NYE_KLASSER]) > 1:
             raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL",
                                "en profil må højst eje én af de nye klasser (runnerens tællinger)")
+    if "expected_counts" in profil:
+        ec = profil["expected_counts"]
+        if not isinstance(ec, dict) or not ec \
+                or not all(isinstance(k, str) and _heltal(v) and v >= 0 for k, v in ec.items()):
+            fejl("expected_counts skal være {tællingsnavn: heltal ≥ 0}")
+    if "fordeling" in profil:
+        f = profil["fordeling"]
+        if not isinstance(f, dict) or len(f) != 1 or next(iter(f)) not in FORDELINGSFELTER \
+                or not _tekst(next(iter(f.values()))):
+            fejl(f"fordeling skal være ét af {', '.join(FORDELINGSFELTER)} med en tekstværdi")
     aktuelle: dict[str, str] = {}
     for p in [{"profile_id": profil["profile_id"], "profile_sha256": profil["profile_sha256"]},
               *profil.get("profiles", [])]:
@@ -558,6 +604,11 @@ def _valider_preview(preview: Any) -> list[dict]:
             _valider_noegle(e["noegle"], hvor)
             if not _tekst(e["noegle"].get("record_key")):
                 raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} kræver record_key")
+            if klasse == "record_placement" and sem.er_unummereret_record_key(e["noegle"]["record_key"]):
+                # Projektejeren 4/12: de unummererede poster placeres ikke i L1a; de bliver kort i L2. Tjekket står
+                # før afgørelsen læses, så et »nej« ikke kan skjule elementet.
+                raise ManifestFejl("MANIFEST_PLACERING_UNUMMERERET",
+                                   f"{hvor}: en unummereret post får ingen placering i denne import")
             if klasse in NYE_KLASSER:
                 if e["noegle"].get("klasse") != klasse or set(e["noegle"]) != {"record_key", "klasse"}:
                     raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: nøglen skal være record_key og klasse={klasse}")
@@ -672,6 +723,12 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     ny = {o["dependency_class"] for o in operationer} & set(NYE_KLASSER)
     if len(ny) > 1:
         raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL", "et manifest må højst rumme én ny klasse")
+    if "expected_counts" in profil:
+        # Fund 3: profilens pinnede tælling er manifestets (som build_source_evidence_manifest's COUNT_MISMATCH).
+        afvig = {k: {"manifest": taelling.get(k, 0), "profil": v}
+                 for k, v in sorted(profil["expected_counts"].items()) if taelling.get(k, 0) != v}
+        if afvig:
+            raise ManifestFejl("MANIFEST_TAELLING_AFVIGER", f"{profil['profile_id']}: {afvig}")
 
     manifest = {
         "source": {"id": profil["source_id"], "profile_id": profil["profile_id"],
@@ -698,31 +755,110 @@ def element_fra_strukturprofil(strukturprofil: dict, *, source_id: int) -> dict:
             "dependency_class": "structure_create", "grundlag": copy.deepcopy(g)}
 
 
-def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import_id: str) -> list[tuple[dict, dict]]:
-    """Ét manifest pr. skriverprofil (designvalg 11): [(profil, manifest), …] i kædens rækkefølge.
+#: Kædeprofilens klasse pr. profilskema (rettelsesrunde 1): profilfilens skema afgør, hvilken writer den hører til.
+PROFILSKEMA_KLASSE = {
+    rp.STRUCTURE_PROFILE_SCHEMA_VERSION: "structure_create",
+    rp.PROFILE_SCHEMA_VERSION: "source_evidence",
+    rp.CLAUSE_PROFILE_SCHEMA_VERSION: "clause_evidence",
+    rp.RECORD_PERSONA_PROFILE_SCHEMA_VERSION: "record_persona_create",
+    rp.HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION: "header_evidence",
+    rp.RECORD_PLACEMENT_PROFILE_SCHEMA_VERSION: "record_placement",
+}
+#: Klasserne, hvis profiler fordeler på helpostens observationsart (designvalg 6).
+OBSERVATIONSART_KLASSER = ("source_evidence", "clause_evidence", "record_persona_create")
 
-    Hver klasse skal have præcis én profil. Pakken afspilles først mod hele previewet og alle profilerne, så en
-    forældet afgørelse eller en afvigende profil stopper hele kæden, ikke kun det manifest, den hører til."""
+
+def kaedeprofil(profil: dict) -> dict:
+    """Kædeprofilen for en indlæst profilfil (reimport_profile.load_profile): kilde, profil og sha, klassen af
+    profilskemaet, tællingen af profilens expected_counts (strukturprofilen: én struktur) og fordelingen."""
+    klasse = PROFILSKEMA_KLASSE.get(profil.get("profile_schema_version")) if isinstance(profil, dict) else None
+    if klasse is None:
+        raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profilen hører ikke til en kædeklasse (ukendt profilskema)")
+    ud = {"source_id": profil["source_id"], "profile_id": profil["profile_id"],
+          "profile_sha256": profil["profile_sha256"], "klasser": [klasse]}
+    if klasse == "structure_create":
+        ud["expected_counts"] = {"person_creates": 0, "source_evidence": 0, "structure_create": 1}
+        slug = profil["struktur"]["slaegt"]["slug"]
+        ud["fordeling"] = {"slug_sha256": hashlib.sha256(slug.encode("utf-8")).hexdigest()}
+        return ud
+    ud["expected_counts"] = dict(profil["expected_counts"])
+    if klasse in OBSERVATIONSART_KLASSER:
+        ud["fordeling"] = {"observation_kind": profil["writer_config"].get("helpost_observation_kind", STANDARD_HELPOST)}
+    elif klasse == "header_evidence":
+        header = profil.get("header_profile")
+        if not isinstance(header, dict) or not _tekst(header.get("run_key")):
+            raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "headerprofilen mangler header_profile.run_key")
+        ud["fordeling"] = {"rule_version": header["run_key"]}
+    return ud
+
+
+def laes_kaedeprofiler(stier: list) -> tuple[list[dict], list[dict]]:
+    """(kædeprofiler, strukturelementer) for profilfilerne; strukturprofilernes elementer bygges af deres data."""
+    profiler, elementer = [], []
+    for sti in stier:
+        try:
+            profil = rp.load_profile(Path(sti))
+        except rp.ProfileError as fejl:
+            raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", f"{Path(sti).name}: {fejl}") from None
+        kp = kaedeprofil(profil)
+        profiler.append(kp)
+        if kp["klasser"] == ["structure_create"]:
+            elementer.append(element_fra_strukturprofil(profil, source_id=profil["source_id"]))
+    return profiler, elementer
+
+
+def _fordelingsvaerdi(e: dict, felt: str, kategori: dict) -> Any:
+    """Elementets værdi for et fordelingsfelt (None, hvis elementet ikke har det)."""
+    klasse = e["dependency_class"]
+    if felt == "slug_sha256" and klasse == "structure_create":
+        return e["noegle"]["slug_sha256"]
+    if felt == "rule_version" and klasse == "header_evidence":
+        return e["noegle"]["rule_version"]
+    if felt == "observation_kind":
+        if klasse == "source_evidence":
+            return e["grundlag"].get("category", STANDARD_KATEGORI)
+        return kategori.get(e["noegle"].get("record_key"))
+    return None
+
+
+def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import_id: str,
+                    kun_profiler: list | None = None) -> list[tuple[dict, dict]]:
+    """Ét manifest pr. skriverprofil (designvalg 11): [(profil, manifest), …] i kædens rækkefølge (klassens plads,
+    derefter profile_id).
+
+    Hver klasse skal have mindst én profil; har den flere, fordeles elementerne entydigt efter profilernes
+    ``fordeling`` (modulets docstring). Pakken afspilles først mod hele previewet og alle profilerne, så en forældet
+    afgørelse eller en afvigende profil stopper hele kæden, ikke kun det manifest, den hører til. ``kun_profiler``
+    vælger, hvilke profilers manifester der bygges; fordelingen og afspilningen gælder stadig hele previewet."""
     if not isinstance(profiler, list) or not profiler:
         raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profiler skal være en ikke-tom liste")
     aktuelle: dict[str, str] = {}
-    ejer: dict[str, dict] = {}
+    ejere: dict[str, list[dict]] = {}
     for p in profiler:
         aktuelle.update(_valider_profil(p))
-        if "klasser" not in p:
-            raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "en profil i en kæde skal deklarere klasser")
+        if "klasser" not in p or "expected_counts" not in p:
+            raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "en profil i en kæde skal deklarere klasser og expected_counts")
         for k in p["klasser"]:
-            if k in ejer:
-                raise ManifestFejl("MANIFEST_KLASSE_FLERE_PROFILER", f"{k} ejes af to profiler")
-            ejer[k] = p
+            ejere.setdefault(k, []).append(p)
     if len(aktuelle) != len(profiler):
         raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profile_id står to gange")
+    for k, ps in sorted(ejere.items()):
+        if len(ps) > 1:
+            felter = {tuple(p.get("fordeling", {})) for p in ps}
+            vaerdier = {next(iter(p["fordeling"].values())) for p in ps if "fordeling" in p}
+            if any("fordeling" not in p for p in ps) or len(felter) != 1 or len(vaerdier) != len(ps):
+                raise ManifestFejl("MANIFEST_KLASSE_FLERE_PROFILER",
+                                   f"{k} ejes af {len(ps)} profiler uden hver sin værdi på samme fordelingsfelt")
+    if kun_profiler is not None:
+        if not isinstance(kun_profiler, list) or not kun_profiler or len(set(kun_profiler)) != len(kun_profiler) \
+                or not set(kun_profiler) <= {p["profile_id"] for p in profiler}:
+            raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "kun_profiler skal være forskellige profile_id'er fra profilerne")
     if not _uuid(import_id):
         raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     validate_package(pkg)
     elementer = _valider_preview(database_preview)
     for e in elementer:
-        if e["dependency_class"] not in ejer:
+        if e["dependency_class"] not in ejere:
             raise ManifestFejl("MANIFEST_KLASSE_UDEN_PROFIL", f"{e['dependency_class']} har ingen profil")
     aktuelt_input = {_element_key(e): input_sha256(e["art"], e["grundlag"])
                      for e in elementer if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"]}
@@ -736,12 +872,31 @@ def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import
         raise ManifestFejl("MANIFEST_FORAELDEDE_AFGOERELSER",
                            f"{len(afspilning.forældede)} forældede afgørelser, {len(profilafvigelser)} profilafvigelser",
                            foraeldede=afspilning.forældede, profilafvigelser=profilafvigelser)
+
+    # Fordelingen: hvert element til præcis én profil i sin klasse (fail-closed).
+    kategori = {e["noegle"]["record_key"]: e["grundlag"].get("category", STANDARD_KATEGORI)
+                for e in elementer if e["dependency_class"] == "source_evidence"}
+    afgoerelsesprofil = {afgoerelse_noegle_tekst(a["art"], a["noegle"]): a["profile_id"] for a in pkg["afgoerelser"]}
+    fordelt: dict[str, list[dict]] = {p["profile_id"]: [] for p in profiler}
+    for e in elementer:
+        nt = _element_key(e)
+        kandidater = [p for p in ejere[e["dependency_class"]]
+                      if all(_fordelingsvaerdi(e, f, kategori) == v for f, v in p.get("fordeling", {}).items())]
+        if not kandidater:
+            raise ManifestFejl("MANIFEST_ELEMENT_UDEN_PROFIL", f"ingen profil i {e['dependency_class']} vil have {nt}")
+        if len(kandidater) > 1:
+            raise ManifestFejl("MANIFEST_ELEMENT_FLERE_PROFILER", f"{nt} passer til flere profiler")
+        pid = kandidater[0]["profile_id"]
+        if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"] \
+                and afgoerelsesprofil.get(nt, pid) != pid:
+            raise ManifestFejl("MANIFEST_AFGOERELSE_PROFIL_AFVIGER",
+                               f"afgørelsen for {nt} er truffet under {afgoerelsesprofil[nt]}, men {pid} skriver den")
+        fordelt[pid].append(e)
+
+    valgte = profiler if kun_profiler is None else [p for p in profiler if p["profile_id"] in kun_profiler]
     resultat = []
-    for p in sorted(profiler, key=lambda x: min(KLASSE_RAEKKEFOELGE.index(k) for k in x["klasser"])):
-        delmaengde = [e for e in elementer if e["dependency_class"] in p["klasser"]]
-        if not delmaengde:
-            continue
-        preview = {"schema_version": database_preview["schema_version"], "elementer": delmaengde}
+    for p in sorted(valgte, key=lambda x: (min(KLASSE_RAEKKEFOELGE.index(k) for k in x["klasser"]), x["profile_id"])):
+        preview = {"schema_version": database_preview["schema_version"], "elementer": fordelt[p["profile_id"]]}
         resultat.append((p, build_manifest(pkg, p, preview, import_id=import_id, kun_elementer=True)))
     return resultat
 
@@ -756,26 +911,22 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pakke", required=True)
     parser.add_argument("--profil")
-    parser.add_argument("--profiler", help="liste af profiler med klasser: ét manifest pr. profil i --ud-mappe")
+    parser.add_argument("--profiler", nargs="+",
+                        help="kædens profilfiler (én pr. trin): ét manifest pr. profil i --ud-mappe; strukturprofilernes "
+                             "elementer bygges af profilerne")
     parser.add_argument("--database-preview", required=True)
     parser.add_argument("--import-id", required=True)
     parser.add_argument("--ud")
     parser.add_argument("--ud-mappe")
-    parser.add_argument("--struktur-profil", help="strukturprofilen (S0) tilføjes som structure_create-element")
+    parser.add_argument("--kun-profil", action="append",
+                        help="byg kun denne profils manifest (kan gentages); pakken afspilles mod hele previewet")
     args = parser.parse_args(argv)
     if bool(args.profil) == bool(args.profiler) or bool(args.ud) == bool(args.ud_mappe) \
             or bool(args.profil) != bool(args.ud):
         parser.error("brug enten --profil og --ud eller --profiler og --ud-mappe")
+    if args.kun_profil and not args.profiler:
+        parser.error("--kun-profil kræver --profiler")
     preview = _laes(args.database_preview)
-    if args.struktur_profil:
-        if not args.profiler:
-            parser.error("--struktur-profil kræver --profiler")
-        ejer = [p for p in _laes(args.profiler) if "structure_create" in p.get("klasser", [])]
-        if len(ejer) != 1:
-            raise ManifestFejl("MANIFEST_KLASSE_UDEN_PROFIL", "præcis én profil skal eje structure_create")
-        preview = {**preview, "elementer": [*preview["elementer"],
-                                            element_fra_strukturprofil(_laes(args.struktur_profil),
-                                                                       source_id=ejer[0]["source_id"])]}
     if args.profil:
         ud = Path(args.ud)
         if ud.exists():
@@ -789,7 +940,12 @@ def main(argv: list[str] | None = None) -> None:
         }, ensure_ascii=False, indent=2))
         return
     mappe = Path(args.ud_mappe)
-    manifester = build_manifests(_laes(args.pakke), _laes(args.profiler), preview, import_id=args.import_id)
+    profiler, strukturelementer = laes_kaedeprofiler(args.profiler)
+    if not isinstance(preview, dict) or not isinstance(preview.get("elementer"), list):
+        raise ManifestFejl("MANIFEST_PREVIEW_UGYLDIG", "previewet skal være {schema_version, elementer}")
+    preview = {**preview, "elementer": [*preview["elementer"], *strukturelementer]}
+    manifester = build_manifests(_laes(args.pakke), profiler, preview, import_id=args.import_id,
+                                 kun_profiler=args.kun_profil)
     mapper = [(mappe / f"{p['profile_id']}.json", m) for p, m in manifester]
     if any(sti.exists() for sti, _ in mapper):
         raise ManifestFejl("MANIFEST_UD_FINDES", str(mappe))

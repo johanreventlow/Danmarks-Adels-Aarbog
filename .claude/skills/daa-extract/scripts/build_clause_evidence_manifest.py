@@ -124,7 +124,7 @@ def _operations(profile: dict[str, Any], ledger: dict[str, Any], rendition: str)
         if profile.get("segment_profile") is None:
             _fail("CLAUSE_TEXT_FORM_SEGMENT_PROFILE_REQUIRED")
         try:
-            noise_rule, noise_re, page_header_re = sem._projection_args(profile)
+            noise_rule, noise_re, page_header_re = sem.projection_args(profile)
         except sem.ManifestError as fejl:
             _fail(str(fejl))
         projected, offsets = sem.project_rendition(rendition, noise_rule, noise_re, page_header_re)

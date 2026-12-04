@@ -19,6 +19,11 @@ ARTER = ("kort", "redaktoerkoe", "gennemsyn")
 NOEGLE_FELTER = ("record_key", "persona_key", "praedikat", "indhold_sha256", "klasse")
 
 IDENTIFICERENDE_FELTER = ("record_key", "persona_key", "indhold_sha256")
+#: Værdierne `klasse` kan have (rettelsesrunde 1, fund 6): de nye afgørelsesklasser. Klasserne uden afgørelse
+#: (designvalg 12) må aldrig stå i en afgørelse eller et runner-output; alt andet er ukendt. Samme to mængder som
+#: build_import_manifest.NOEGLEKONTRAKT (test_noeglekontrakten_og_pakkens_klasser_er_ens).
+KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement")
+KLASSER_UDEN_AFGOERELSE = ("structure_create", "header_evidence")
 _UUID = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -102,6 +107,13 @@ def _tjek_noegle(noegle, hvor: str) -> None:
         if isinstance(vaerdi, int):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} er et heltal")
         _skema(vaerdi != "", f"{hvor}: {felt} er tom")
+        if felt == "klasse":
+            if vaerdi in KLASSER_UDEN_AFGOERELSE:
+                raise PakkeFejl("PAKKE_AFGOERELSE_FOR_DETERMINISTISK",
+                                f"{hvor}: klassen {vaerdi!r} har ingen afgørelse (deterministisk nøgle)")
+            if vaerdi not in KLASSER_MED_AFGOERELSE:
+                raise PakkeFejl("PAKKE_KLASSE_UKENDT", f"{hvor}: ukendt klasse {vaerdi!r}")
+            continue
         if er_deterministisk_noegle(vaerdi):
             # En klasse med deterministisk nøgle har ingen afgørelse (designvalg 12); pakken må ikke pege på den.
             raise PakkeFejl("PAKKE_AFGOERELSE_FOR_DETERMINISTISK",

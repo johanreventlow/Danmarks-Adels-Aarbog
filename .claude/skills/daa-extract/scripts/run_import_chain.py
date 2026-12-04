@@ -1,36 +1,56 @@
 #!/usr/bin/env python3
-"""Generel kædedriver for en import (trin 7b L1a, Task 11, designvalg 11).
+"""Generel kædedriver for en import (trin 7b L1a, Task 11, designvalg 11; rettelsesrunde 1).
 
 En import er en kæde af manifester, ét pr. skriverprofil, som køres i rækkefølgen S0, S1, S2, S2b, S4-header,
-S4-placement under samme import. Driveren kører dem efter en kædefil og stopper ved første fejl. Den har ingen
-indbygget viden om slægter, udgaver eller klasser ud over rækkefølgen i ``build_import_manifest.KLASSE_RAEKKEFOELGE``;
-kædefilen er data.
+S4-placement under samme import. En klasse kan have flere trin (S0 har et pr. slægt, S1 og S2 et pr. observationsart).
+Driveren kører trinnene i kædefilens rækkefølge og stopper ved første trin, der fejler eller venter. Den har ingen
+indbygget viden om slægter, udgaver eller klasser ud over rækkefølgen i ``build_import_manifest.KLASSE_RAEKKEFOELGE``
+og profilskemaernes klasser (``build_import_manifest.PROFILSKEMA_KLASSE``); kædefilen er data.
 
-Kædefilen::
+Kædefilen (``import-chain-v2``)::
 
-    {"schema_version": "import-chain-v1",
+    {"schema_version": "import-chain-v2",
      "import_id": "<uuid>",
-     "steps": [{"navn": "S0", "klasse": "structure_create",
+     "pakke": "<sti til afgørelsespakken>",
+     "steps": [{"navn": "S0-a", "klasse": "structure_create",
                 "profil": "<sti til profilfilen>", "manifest": "<sti til manifestet>",
-                "preview_sha256": "<hex64>", "authorization": {"id": "<uuid>"}}, …]}
+                "preview_sha256": "<hex64>",            # udfyldes, når manifestet er bygget
+                "authorization": {"id": "<uuid>"}},     # udfyldes, når et menneske har autoriseret trinnet
+               …]}
 
-Stierne er relative til kædefilen. ``authorization`` kræves kun ved ``--apply`` (autorisationen er et menneskeligt
-skridt; driveren opretter den aldrig). Fortolkningen (S3) har sin egen kæde og hører ikke hjemme her.
+Stierne er relative til kædefilen. ``preview_sha256`` og ``authorization`` er valgfri: et trin uden dem venter.
+Fortolkningen (S3) har sin egen kæde og hører ikke hjemme her.
 
-Gangen:
+Før noget køres (``KaedeFejl``, exit 2):
 
-1. Kædefilen og profilerne valideres, før noget køres: kendte klasser, stigende rækkefølge (hver klasse højst én
-   gang), en profil pr. trin, og ved ``--apply`` en autorisation pr. trin.
-2. Hvert trin læser sit manifest, når trinnet køres (S2b's manifest bærer ``mention_id`` fra S1 og findes først, når
-   S1 er anvendt), og tjekker det mod kæden: ét ``import.id`` og én ``package_sha256`` på tværs af trin, ``source``
-   svarer til profilfilen, og alle operationer har trinnets klasse.
-3. Runneren (``apply_reimport.R``) kaldes med manifestets filhash og previewets hash. Et trin lykkes kun, hvis
-   runneren slutter med exit 0 og meddeler status ``finalized`` eller ``already_applied``; alt andet stopper kæden.
-   Et allerede anvendt trin afspilles af runneren (``already_applied``), så en genkørsel efter et stop er sikker.
+1. Kædefilens form; kendte klasser i ikke-faldende rækkefølge (flere trin pr. klasse er tilladt); hvert navn, hver
+   profil og hvert manifest højst én gang.
+2. Hver profilfil indlæses; dens skema skal give trinnets klasse (``KAEDE_PROFIL_KLASSE_AFVIGER``).
+3. Kæden skal være komplet (fund 7): afgørelsespakkens profiler er præcis trinnenes, med samme sha
+   (``KAEDE_UFULDSTAENDIG``, ``KAEDE_PROFIL_AFVIGER``). Pakken er det menneskelige grundlag, som hvert manifest binder
+   med ``package_sha256``; et udeladt trin (fx S2b) giver derfor en afvisning, ikke »færdig«.
 
-Begrænsning: en tør kørsel (``--dry-run``) ruller hvert trins batch tilbage, så trin, der bygger på det forrige
-(S2 efter S1), kan ikke bestå før det forrige er anvendt. En tør kørsel af en hel kæde er derfor kun meningsfuld på en
-kopi, hvor trinnene er anvendt efter hinanden.
+Trin for trin (fund 2):
+
+4. Mangler manifestet eller ``preview_sha256``, stopper kæden med status ``venter_paa_manifest`` (exit 4). S2b's
+   manifest kan først bygges, når S1 er anvendt (mention_id).
+5. Manifestet tjekkes mod kæden: ``import.id``, pakkens sha, ``source`` = profilfilen, alle operationer har trinnets
+   klasse, og antallet er profilens pinnede tælling (``KAEDE_TAELLING_AFVIGER``, fund 3).
+6. Prøven: runneren kører trinnet med ``--dry-run``. Den udsteder selv en autorisation i transaktionen og ruller alt
+   tilbage. Er batchen allerede finaliseret, svarer databasen ``already_applied``, og trinnet er færdigt uden nogen
+   autorisation fra kædefilen. En autorisation er nemlig brugt (``consumed``), når dens batch er begyndt, og
+   ``red_preflight_reimport_authorization`` afviser en forbrugt eller udløbet autorisation (schema.sql), så en
+   genkørsel med trinnets gamle autorisation ville fejle. Svarer prøven ``finalized`` (trinnet ville skrive), skal
+   trinnet have en autorisation; mangler den, stopper kæden med status ``venter_paa_autorisation`` (exit 3).
+7. Med ``--apply`` anvendes trinnet med sin autorisation; det lykkes ved exit 0 og status ``finalized`` eller
+   ``already_applied``. Alt andet (også i prøven) stopper kæden med status ``stoppet`` (exit 2) og runnerens første
+   fejllinje.
+
+En genkørsel af samme kædefil efter et stop genoptager derfor: de færdige trin er ``already_applied`` (databasen
+afgør det), og kørslen fortsætter ved det første trin, der ikke er færdigt.
+
+Begrænsning: ``--dry-run`` kører kun prøven for hvert trin. Et trin, der bygger på et ikke-anvendt forrige trin
+(S2 efter S1), fejler derfor i en tør kørsel; den er kun meningsfuld på en kopi, hvor trinnene anvendes efter hinanden.
 """
 from __future__ import annotations
 
@@ -47,12 +67,18 @@ HER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HER))
 
 import build_import_manifest as bim  # noqa: E402
+from afgoerelsespakke import PakkeFejl, package_sha256, validate_package  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
 
-SCHEMA_VERSION = "import-chain-v1"
-STEP_NOEGLER = {"navn", "klasse", "profil", "manifest", "preview_sha256"}
-STEP_VALGFRI = {"authorization"}
+SCHEMA_VERSION = "import-chain-v2"
+KAEDE_NOEGLER = {"schema_version", "import_id", "pakke", "steps"}
+STEP_NOEGLER = {"navn", "klasse", "profil", "manifest"}
+STEP_VALGFRI = {"preview_sha256", "authorization"}
 OK_STATUS = ("finalized", "already_applied")
+#: Prøvens svar: already_applied = færdig; finalized = trinnet ville skrive (rullet tilbage).
+PROEVE_STATUS = ("already_applied", "finalized")
+#: Exitkoderne pr. kørselsstatus. KaedeFejl (afvist før noget kører) giver også 2.
+EXIT = {"faerdig": 0, "stoppet": 2, "venter_paa_autorisation": 3, "venter_paa_manifest": 4}
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 RUNNER = HER / "apply_reimport.R"
@@ -82,65 +108,83 @@ def _laes_json(sti: Path, kode: str) -> Any:
 
 
 def laes_kaede(sti: Path) -> dict:
-    """Indlæs og valider kædefilen (kun dens form; manifesterne læses ved hvert trin)."""
+    """Indlæs og valider kædefilens form (profiler, pakke og manifester læses af koer_kaede)."""
     sti = Path(sti)
     kaede = _laes_json(sti, "KAEDE_ULAESELIG")
-    _krav(isinstance(kaede, dict) and set(kaede) == {"schema_version", "import_id", "steps"}
-          and kaede["schema_version"] == SCHEMA_VERSION, "KAEDE_FORM_UGYLDIG", "schema_version, import_id og steps")
+    _krav(isinstance(kaede, dict) and set(kaede) == KAEDE_NOEGLER and kaede["schema_version"] == SCHEMA_VERSION,
+          "KAEDE_FORM_UGYLDIG", f"kædefilen skal være {sorted(KAEDE_NOEGLER)} med schema_version {SCHEMA_VERSION}")
     _krav(isinstance(kaede["import_id"], str) and UUID_RE.fullmatch(kaede["import_id"]) is not None,
           "KAEDE_FORM_UGYLDIG", "import_id skal være en uuid med små bogstaver")
+    _krav(isinstance(kaede["pakke"], str) and kaede["pakke"].strip(), "KAEDE_FORM_UGYLDIG", "pakke skal være en sti")
     steps = kaede["steps"]
     _krav(isinstance(steps, list) and steps, "KAEDE_FORM_UGYLDIG", "steps skal være en ikke-tom liste")
-    navne, forrige = set(), -1
+    navne, profiler, manifester, forrige = set(), set(), set(), -1
     for i, s in enumerate(steps):
         hvor = f"steps[{i}]"
         _krav(isinstance(s, dict) and STEP_NOEGLER <= set(s) <= STEP_NOEGLER | STEP_VALGFRI,
               "KAEDE_FORM_UGYLDIG", f"{hvor}: forkerte nøgler")
-        _krav(all(isinstance(s[k], str) and s[k].strip() for k in ("navn", "klasse", "profil", "manifest")),
+        _krav(all(isinstance(s[k], str) and s[k].strip() for k in STEP_NOEGLER),
               "KAEDE_FORM_UGYLDIG", f"{hvor}: navn, klasse, profil og manifest skal være tekst")
-        _krav(s["navn"] not in navne, "KAEDE_FORM_UGYLDIG", f"{hvor}: navnet står to gange")
-        navne.add(s["navn"])
-        _krav(isinstance(s["preview_sha256"], str) and HEX64.fullmatch(s["preview_sha256"]) is not None,
-              "KAEDE_FORM_UGYLDIG", f"{hvor}: preview_sha256 skal være hex64")
-        _krav(s["klasse"] in bim.KLASSE_RAEKKEFOELGE, "KAEDE_KLASSE_UKENDT", f"{hvor}: {s['klasse']}")
-        plads = bim.KLASSE_RAEKKEFOELGE.index(s["klasse"])
-        _krav(plads > forrige, "KAEDE_RAEKKEFOELGE_FORKERT",
-              f"{hvor}: {s['klasse']} må ikke stå efter en klasse, der kommer senere i kæden (eller to gange)")
-        forrige = plads
+        for felt, set_ in (("navn", navne), ("profil", profiler), ("manifest", manifester)):
+            _krav(s[felt] not in set_, "KAEDE_FORM_UGYLDIG", f"{hvor}: {felt} står to gange")
+            set_.add(s[felt])
+        if "preview_sha256" in s:
+            _krav(isinstance(s["preview_sha256"], str) and HEX64.fullmatch(s["preview_sha256"]) is not None,
+                  "KAEDE_FORM_UGYLDIG", f"{hvor}: preview_sha256 skal være hex64")
         if "authorization" in s:
             a = s["authorization"]
             _krav(isinstance(a, dict) and set(a) == {"id"} and isinstance(a["id"], str)
                   and UUID_RE.fullmatch(a["id"]) is not None, "KAEDE_FORM_UGYLDIG", f"{hvor}: authorization skal være {{id}}")
+        _krav(s["klasse"] in bim.KLASSE_RAEKKEFOELGE, "KAEDE_KLASSE_UKENDT", f"{hvor}: {s['klasse']}")
+        plads = bim.KLASSE_RAEKKEFOELGE.index(s["klasse"])
+        _krav(plads >= forrige, "KAEDE_RAEKKEFOELGE_FORKERT",
+              f"{hvor}: {s['klasse']} må ikke stå efter en klasse, der kommer senere i kæden")
+        forrige = plads
     return kaede
 
 
 def _profil_for_trin(basis: Path, step: dict) -> dict:
+    """Trinnets kædeprofil (klasse, tælling) udledt af profilfilen; klassen skal være trinnets."""
     try:
-        return load_profile(basis / step["profil"])
-    except ProfileError as fejl:
+        kp = bim.kaedeprofil(load_profile(basis / step["profil"]))
+    except (ProfileError, bim.ManifestFejl) as fejl:
         raise KaedeFejl("KAEDE_PROFIL_UGYLDIG", f"{step['navn']}: {fejl}") from None
+    _krav(kp["klasser"] == [step["klasse"]], "KAEDE_PROFIL_KLASSE_AFVIGER",
+          f"{step['navn']}: profilens skema giver {kp['klasser'][0]}, trinnet siger {step['klasse']}")
+    return kp
 
 
-def _tjek_manifest(basis: Path, kaede: dict, step: dict, profil: dict, kaede_pakke: list) -> tuple[Path, str]:
-    """Læs trinnets manifest og tjek det mod kæden; returnerer (sti, filhash)."""
-    sti = basis / step["manifest"]
-    rå = sti.read_bytes() if sti.is_file() else None
-    _krav(rå is not None, "KAEDE_MANIFEST_MANGLER", step["navn"])
+def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> str:
+    """Pakkens sha; kæden skal have præcis et trin pr. profil i pakken, med samme sha (fund 7)."""
+    pkg = _laes_json(basis / kaede["pakke"], "KAEDE_PAKKE_ULAESELIG")
+    try:
+        validate_package(pkg)
+    except PakkeFejl as fejl:
+        raise KaedeFejl("KAEDE_PAKKE_ULAESELIG", str(fejl)) from None
+    i_pakken = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
+    i_kaeden = {kp["profile_id"]: kp["profile_sha256"] for kp in profiler.values()}
+    for pid, sha in sorted(i_kaeden.items()):
+        _krav(i_pakken.get(pid) == sha, "KAEDE_PROFIL_AFVIGER",
+              f"{pid}: profilen står ikke i pakken med samme sha")
+    mangler = sorted(set(i_pakken) - set(i_kaeden))
+    _krav(not mangler, "KAEDE_UFULDSTAENDIG", f"pakkens profiler uden trin i kæden: {', '.join(mangler)}")
+    return package_sha256(pkg)
+
+
+def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: str) -> str:
+    """Tjek trinnets manifest mod kæden; returnerer filhashen."""
+    rå = sti.read_bytes()
     try:
         manifest = json.loads(rå.decode("utf-8"))
     except ValueError:
         raise KaedeFejl("KAEDE_MANIFEST_UGYLDIG", f"{step['navn']}: ikke JSON") from None
     _krav(isinstance(manifest, dict) and isinstance(manifest.get("import"), dict)
-          and isinstance(manifest.get("source"), dict) and isinstance(manifest.get("operations"), list),
-          "KAEDE_MANIFEST_UGYLDIG", f"{step['navn']}: import, source og operations skal findes")
+          and isinstance(manifest.get("source"), dict) and isinstance(manifest.get("operations"), list)
+          and isinstance(manifest.get("expected_counts"), dict),
+          "KAEDE_MANIFEST_UGYLDIG", f"{step['navn']}: import, source, expected_counts og operations skal findes")
     _krav(manifest["import"].get("id") == kaede["import_id"], "KAEDE_IMPORT_ID_AFVIGER", step["navn"])
-    pakke = manifest["import"].get("package_sha256")
-    _krav(isinstance(pakke, str) and HEX64.fullmatch(pakke) is not None, "KAEDE_MANIFEST_UGYLDIG",
-          f"{step['navn']}: package_sha256")
-    if kaede_pakke:
-        _krav(kaede_pakke[0] == pakke, "KAEDE_PAKKE_AFVIGER", step["navn"])
-    else:
-        kaede_pakke.append(pakke)
+    _krav(manifest["import"].get("package_sha256") == pakke_sha, "KAEDE_PAKKE_AFVIGER",
+          f"{step['navn']}: manifestet binder ikke kædens afgørelsespakke")
     src = manifest["source"]
     _krav(src.get("profile_id") == profil["profile_id"] and src.get("profile_sha256") == profil["profile_sha256"]
           and src.get("id") == profil["source_id"], "KAEDE_PROFIL_AFVIGER",
@@ -148,7 +192,12 @@ def _tjek_manifest(basis: Path, kaede: dict, step: dict, profil: dict, kaede_pak
     klasser = {o.get("dependency_class") for o in manifest["operations"] if isinstance(o, dict)}
     _krav(manifest["operations"] and klasser == {step["klasse"]}, "KAEDE_KLASSE_AFVIGER",
           f"{step['navn']}: operationerne skal alle være {step['klasse']}")
-    return sti, hashlib.sha256(rå).hexdigest()
+    navn = bim.TAELLING[step["klasse"]]
+    forventet = profil["expected_counts"][navn]
+    afvig = {k: v for k, v in profil["expected_counts"].items() if manifest["expected_counts"].get(k, 0) != v}
+    _krav(len(manifest["operations"]) == forventet and not afvig, "KAEDE_TAELLING_AFVIGER",
+          f"{step['navn']}: {len(manifest['operations'])} operationer, profilen pinner {forventet} ({navn})")
+    return hashlib.sha256(rå).hexdigest()
 
 
 def standard_runner(argv: list) -> "tuple[int, str, str]":
@@ -169,38 +218,56 @@ def _runner_status(stdout: str) -> "str | None":
     return resultat.get("status") if isinstance(resultat, dict) and isinstance(resultat.get("status"), str) else None
 
 
+def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
+    # Runnerens egen fejlkode (første linje af stderr) er den eneste detalje, der bringes videre.
+    linje = next((l for l in stderr.splitlines() if l.strip()), "")
+    return f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")
+
+
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner) -> dict:
-    """Kør kæden. Returnerer {"status": "faerdig"|"stoppet", "trin": [...], "stoppet_ved"?, "fejl"?}."""
+    """Kør kæden. Returnerer {"status": "faerdig"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation",
+    "trin": [...], "stoppet_ved"?, "fejl"?}. En KaedeFejl betyder, at intet er kørt."""
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
     sti = Path(sti)
     basis = sti.parent
     kaede = laes_kaede(sti)
-    profiler = {}
-    for s in kaede["steps"]:
-        profiler[s["navn"]] = _profil_for_trin(basis, s)
-        if modus == "apply":
-            _krav("authorization" in s, "KAEDE_AUTORISATION_MANGLER", s["navn"])
+    profiler = {s["navn"]: _profil_for_trin(basis, s) for s in kaede["steps"]}
+    pakke_sha = _pakke_for_kaeden(basis, kaede, profiler)
     rapport: list[dict] = []
-    pakke: list = []
+
+    def stop(status: str, s: dict, fejl: "str | None" = None) -> dict:
+        ud = {"status": status, "trin": rapport, "stoppet_ved": s["navn"]}
+        if fejl is not None:
+            ud["fejl"] = fejl
+        return ud
+
     for s in kaede["steps"]:
+        manifeststi = basis / s["manifest"]
+        if not manifeststi.is_file() or "preview_sha256" not in s:
+            return stop("venter_paa_manifest", s)
         try:
-            manifeststi, filsha = _tjek_manifest(basis, kaede, s, profiler[s["navn"]], pakke)
+            filsha = _tjek_manifest(manifeststi, kaede, s, profiler[s["navn"]], pakke_sha)
         except KaedeFejl as fejl:
-            return {"status": "stoppet", "trin": rapport, "stoppet_ved": s["navn"], "fejl": str(fejl)}
-        argv = ["--manifest", str(manifeststi), "--manifest-sha256", filsha, "--preview-sha256", s["preview_sha256"]]
-        if modus == "dry-run":
-            argv.append("--dry-run")
-        else:
-            argv += ["--apply", "--authorization", json.dumps(s["authorization"], separators=(",", ":"))]
-        kode, stdout, stderr = runner(argv)
-        status = _runner_status(stdout)
-        post = {"navn": s["navn"], "klasse": s["klasse"], "exit": kode, "status": status}
+            return stop("stoppet", s, str(fejl))
+        basis_argv = ["--manifest", str(manifeststi), "--manifest-sha256", filsha, "--preview-sha256", s["preview_sha256"]]
+        # Prøven: databasen afgør, om trinnet er færdigt (already_applied) eller ville skrive (finalized, rullet tilbage).
+        kode, stdout, stderr = runner([*basis_argv, "--dry-run"])
+        proeve = _runner_status(stdout)
+        post = {"navn": s["navn"], "klasse": s["klasse"], "proeve": proeve, "exit": kode, "status": proeve}
         rapport.append(post)
+        if kode != 0 or proeve not in PROEVE_STATUS:
+            return stop("stoppet", s, _fejllinje(kode, proeve, stderr))
+        if proeve == "already_applied" or modus == "dry-run":
+            continue
+        if "authorization" not in s:
+            post["status"] = None
+            return stop("venter_paa_autorisation", s)
+        kode, stdout, stderr = runner([*basis_argv, "--apply", "--authorization",
+                                       json.dumps(s["authorization"], separators=(",", ":"))])
+        status = _runner_status(stdout)
+        post.update(exit=kode, status=status)
         if kode != 0 or status not in OK_STATUS:
-            # Runnerens egen fejlkode (første linje af stderr) er den eneste detalje, der bringes videre.
-            linje = next((l for l in stderr.splitlines() if l.strip()), "")
-            return {"status": "stoppet", "trin": rapport, "stoppet_ved": s["navn"],
-                    "fejl": f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")}
+            return stop("stoppet", s, _fejllinje(kode, status, stderr))
     return {"status": "faerdig", "trin": rapport}
 
 
@@ -215,9 +282,9 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> i
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner)
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
-        return 2
+        return EXIT["stoppet"]
     print(json.dumps(resultat, ensure_ascii=False, indent=2))
-    return 0 if resultat["status"] == "faerdig" else 2
+    return EXIT[resultat["status"]]
 
 
 if __name__ == "__main__":

@@ -313,3 +313,111 @@ class TestRawTextForm(unittest.TestCase):
         profile["segment_profile"] = "2018-20-r2"
         m = B.build_manifest(profile, ledger, RENDITION, "e" * 64)
         self.assertEqual(m["operations"], basis["operations"])
+
+
+# 7b L1a Task 11, rettelsesrunde 1 (fund P): en rendition MED sidehoveder, så @page_header og @anywhere giver forskellige
+# projektioner. Linjerne er opdigtede: et sidehoved øverst på side 8, der kun matcher r2's sidehovedregel, og en linje
+# midt på side 7, som kun v1's NOISE_RE fjerner. Bygger byggeren tavst med @anywhere, kan helposten ikke ankres.
+SIDEHOVED_RENDITION = (
+    "### PAGE 7 ###\n"
+    "Alfa Bravo, f. 1801.    Gift 1830\n"
+    "   Ridder Opdigt Testesens sønner\n"
+    "### PAGE 8 ###\n"
+    "   Testslaegt-a VI linje\n"
+    "   m. Charlie Delta, f. 1805.\n"
+)
+
+
+def _page_header_segmentprofil():
+    """Segmentprofilen, som de rigtige klausulprofiler med `folded_projection@page_header` projicerer med (data, ingen
+    udgavelitteral i testen)."""
+    mappe = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "references", "reimport-profiles")
+    navne = set()
+    for navn in sorted(os.listdir(mappe)):
+        if not navn.endswith(".json"):
+            continue
+        with open(os.path.join(mappe, navn), encoding="utf-8") as f:
+            profil = json.load(f)
+        if (profil.get("writer_config") or {}).get("text_form") == "folded_projection@page_header" \
+                and profil.get("segment_profile") is not None:
+            navne.add(profil["segment_profile"])
+    assert len(navne) == 1, navne
+    return navne.pop()
+
+
+PAGE_HEADER_SEGMENTPROFIL = _page_header_segmentprofil()
+
+
+def _sidehoved_fixture():
+    noise_rule, noise_re, page_header_re = sem.projection_args({"segment_profile": PAGE_HEADER_SEGMENTPROFIL})
+    projected, offsets = sem.project_rendition(SIDEHOVED_RENDITION, noise_rule, noise_re, page_header_re)
+    post = projected
+    p, q = 0, len(projected)
+    delt = post.index("m. Charlie")
+    klausuler = [
+        {"ordinal": 1, "char_from": 0, "char_to": delt - 1, "classification": "record_text", "flags": [],
+         "verbatim_sha256": _sha(post[0:delt - 1])},
+        {"ordinal": 2, "char_from": delt, "char_to": len(post), "classification": "record_text", "flags": [],
+         "verbatim_sha256": _sha(post[delt:len(post)])},
+    ]
+    ledger = {
+        "schema_version": "clause-ledger-v1", "rules_version": "clause-rules-fixture-v1",
+        "segmenter_version": "clause_segment.py@v1", "gap_charset": [" "],
+        "records": [{
+            "record_key": "REC1", "occurrence_key": "source-evidence:REC1", "page_from": 7, "page_to": 8,
+            "parent_char_from": offsets[p], "parent_char_to": offsets[q - 1] + 1,
+            "parent_verbatim_sha256": _sha(post), "rendition_content_sha256": _sha(SIDEHOVED_RENDITION),
+            "rules_version": "clause-rules-fixture-v1", "ledger_sha256": "d" * 64, "clauses": klausuler,
+        }],
+    }
+    profile = {
+        "source_id": 1, "profile_id": "fixture-ce", "profile_version": "clause-evidence-v1",
+        "profile_sha256": "a" * 64, "raw_text_sha256": _sha(SIDEHOVED_RENDITION),
+        "clause_rules_version": "clause-rules-fixture-v1", "segmenter_version": "clause_segment.py@v1",
+        "expected_counts": {"person_creates": 0, "source_evidence": 0, "clause_evidence": 1},
+        "writer_config": {"text_form": "folded_projection@page_header"}, "segment_profile": PAGE_HEADER_SEGMENTPROFIL,
+    }
+    return profile, ledger, post
+
+
+class TestPageHeaderProjectionWithPageHeaders(unittest.TestCase):
+    def test_forudsaetning_de_to_projektioner_er_forskellige(self):
+        r2 = sem.project_rendition(SIDEHOVED_RENDITION,
+                                   *sem.projection_args({"segment_profile": PAGE_HEADER_SEGMENTPROFIL}))[0]
+        v1 = sem.project_rendition(SIDEHOVED_RENDITION)[0]
+        self.assertNotEqual(r2, v1)
+        self.assertNotIn("VI linje", r2)       # sidehovedet øverst på siden er væk med r2's regel …
+        self.assertIn("VI linje", v1)          # … men står i v1's projektion
+        self.assertIn("Ridder Opdigt", r2)     # midt på siden er linjen tekst for r2 …
+        self.assertNotIn("Ridder Opdigt", v1)  # … men støj for v1
+
+    def test_page_header_ankrer_helposten_uden_sidehovedet(self):
+        profile, ledger, post = _sidehoved_fixture()
+        m = B.build_manifest(profile, ledger, SIDEHOVED_RENDITION, "e" * 64)
+        op = m["operations"][0]
+        anden = op["clauses"][1]
+        # Anden klausul begynder i renditionen efter sidehovedet: dens første tegn er klausulens første tegn.
+        self.assertTrue(SIDEHOVED_RENDITION[anden["rendition_char_from"]:].startswith("m. Charlie"))
+        self.assertGreater(anden["rendition_char_from"], SIDEHOVED_RENDITION.index("VI linje"))
+        self.assertEqual(op["rendition_projection_sha256"], _sha(post))
+
+    def test_anywhere_kan_ikke_ankre_samme_helpost(self):
+        # Havde byggeren brugt @anywhere i stedet for profilens @page_header, var projektionen en anden, og helposten
+        # (hashet af r2-projektionen) kunne ikke ankres.
+        profile, ledger, _ = _sidehoved_fixture()
+        profile["writer_config"] = {"text_form": "folded_projection@anywhere"}
+        with self.assertRaises(B.BuildError) as ctx:
+            B.build_manifest(profile, ledger, SIDEHOVED_RENDITION, "e" * 64)
+        self.assertEqual(str(ctx.exception), "CLAUSE_EVIDENCE_PARENT_ANCHOR_FAILED")
+
+
+class TestProjectionArgsErOffentlig(unittest.TestCase):
+    """Fund 10: klausulbyggeren bruger kildeevidensbyggerens offentlige funktion, ikke en privat."""
+
+    def test_projection_args_er_offentlig(self):
+        self.assertTrue(callable(getattr(sem, "projection_args", None)))
+        self.assertEqual(sem.projection_args({}), ("anywhere", None, None))
+
+    def test_klausulbyggeren_kalder_ingen_private_funktioner_i_sem(self):
+        kilde = open(os.path.join(os.path.dirname(__file__), "build_clause_evidence_manifest.py"), encoding="utf-8").read()
+        self.assertNotRegex(kilde, r"\bsem\._[a-z]")

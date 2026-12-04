@@ -38,7 +38,9 @@ Ukendt felt = `PAKKE_SKEMA_UGYLDIG`.
 **Deterministisk nøgleform (L1a, designvalg 12).** Klasser uden afgørelse (`structure_create`, `header_evidence`) har
 elementnøglen `<klasse>:<sha256 af de navnefrie nøglefelter>` (`deterministisk_noegle_tekst`, `er_deterministisk_noegle`).
 En pakke, hvis `afgoerelser` eller `runner_output` har en nøgleværdi i den form, afvises med
-`PAKKE_AFGOERELSE_FOR_DETERMINISTISK`: en klasse uden afgørelse må ikke have en afgørelse i pakken.
+`PAKKE_AFGOERELSE_FOR_DETERMINISTISK`: en klasse uden afgørelse må ikke have en afgørelse i pakken, hverken med den
+deterministiske nøgleform eller som `klasse` (`structure_create`, `header_evidence`). `PAKKE_KLASSE_UKENDT`: `klasse` skal
+være en af `KLASSER_MED_AFGOERELSE` (`clause_evidence`, `record_persona_create`, `record_placement`).
 
 ## Fejlkoder (`PakkeFejl.kode`, også forrest i beskeden)
 
