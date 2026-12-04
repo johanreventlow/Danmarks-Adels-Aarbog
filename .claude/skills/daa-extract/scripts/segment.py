@@ -966,15 +966,26 @@ SLAEGTLED_KULD_RE = re.compile(
 AEGTESKAB_UDVIDET_RE = re.compile(
     r'^\s*((?:(?:af [\w ]+ ægteskab )?med .+)|(?:af \w+ eller \w+ ægteskab)):[\s\-–—]*$',
     re.I)
-GRUPPEINDLEDNING_GENEREL_RE = re.compile(r'^\s*Til\b.*\bgeneration\b.*:?\s*$', re.I)
+GRUPPEINDLEDNING_GENEREL_RE = re.compile(
+    r'^(?=.{1,180}$)\s*Til(?:\s+[^\W\d_]+(?:-[^\W\d_]+)?){1,4}'
+    r'\s+generation(?:\s+[^\W\d_]+(?:-[^\W\d_]+)?){1,6}:\s*$',
+    re.I)
 GRUPPEBESKRIVELSE_GENEREL_RE = re.compile(
-    r'^(?:\s*\S+(?:\s+\S+){0,8}s\s+(?i:børn|døtre|sønner|søn|datter)\b.*:\s*|'
-    r'\s{24,}[A-ZÆØÅ]\S*(?:\s+\S+){0,8}s\s+(?i:børn|døtre|sønner|søn|datter)\b.*)\s*$')
+    r'^(?=.{1,180}$)(?:'
+    r'\s*(?:\S+\s+){0,8}\S+s\s+(?:børn|døtre|sønner|søn|datter)\b'
+    r'(?:\s+\S+){0,12}:\s*|'
+    r'\s{24,}(?:\S+\s+){0,8}\S+s\s+(?:børn|døtre|sønner|søn|datter)\b'
+    r'(?:\s+\S+){0,12}(?<![.!?;,:])\s*)$',
+    re.I)
 GRUPPEOVERSKRIFT_GENEREL_RE = re.compile(
-    r'^(?:(?i:\s*Til\b.*\bgeneration\b.*)|'
-    r'\s*\S+(?:\s+\S+){0,8}s\s+(?i:børn|døtre|sønner|søn|datter|efterkommere)\b.*:\s*|'
-    r'\s{24,}[A-ZÆØÅ]\S*(?:\s+\S+){0,8}s\s+'
-    r'(?i:børn|døtre|sønner|søn|datter|efterkommere)\b.*)\s*$')
+    r'^(?=.{1,180}$)(?:'
+    r'\s*Til(?:\s+\S+){0,6}\s+generation(?:\s+\S+){0,10}:\s*|'
+    r'\s{24,}Til(?:\s+\S+){0,6}\s+generation(?:\s+\S+){0,10}'
+    r'(?<![.!?;,:])\s*|'
+    r'\s*(?:\S+\s+){0,8}\S+s(?:\s+\S+){1,13}:\s*|'
+    r'\s{24,}(?:\S+\s+){0,8}\S+s(?:\s+\S+){1,13}'
+    r'(?<![.!?;,:])\s*)$',
+    re.I)
 EFTERSKRIFT_RE = re.compile(r'^\s*Endvidere\s+forekommer\b.*:\s*$', re.I)
 UNUMMERERET_POST_RE = re.compile(r'^\s*[A-ZÆØÅ]\w*(?:\s+\w+){1,4}\s+[–-]\s+\S')
 
@@ -1078,6 +1089,12 @@ def stamtavle_forloeb(lines, profile):
             post_aaben = efterskrift = afsnit_aabent = False
             out.append((i, 'slaegtled_kuld', m))
             continue
+        post_start = profile['post_re'].match(line)
+        if post_start:
+            efterskrift = afsnit_aabent = False
+            post_aaben = True
+            out.append((i, 'post', post_start))
+            continue
         for art, noegle in (
                 ('slaegtled', 'slaegtled_re'),
                 ('aegteskab', 'aegteskab_re'),
@@ -1100,12 +1117,6 @@ def stamtavle_forloeb(lines, profile):
             post_aaben = afsnit_aabent = False
             efterskrift = True
             out.append((i, 'efterskrift', None))
-            continue
-        m = profile['post_re'].match(line)
-        if m:
-            efterskrift = afsnit_aabent = False
-            post_aaben = True
-            out.append((i, 'post', m))
             continue
         if efterskrift and profile['unummereret_post_re'].match(line):
             afsnit_aabent = True

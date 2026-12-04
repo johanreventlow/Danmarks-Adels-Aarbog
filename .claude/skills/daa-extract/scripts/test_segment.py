@@ -555,16 +555,50 @@ class TestStamtavleGenerel(unittest.TestCase):
         self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
         self.assertEqual((by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]), (None, None))
 
-    def test_ukendt_kolonloes_gruppeoverskrift_stopper(self):
+    def test_til_generation_uden_kolon_er_posttekst(self):
         tekst = efter_linje(
             R2_OPDIGTET,
             "6.        Frida",
-            "                          Prøvegruppens efterkommere",
+            "                     Til sidst fortalte hun om næste generation uden ophold.",
+        )
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(
+            by["IV.6"]["raw_text"],
+            "Frida – Nævnt 1360. Til sidst fortalte hun om næste generation uden ophold.",
+        )
+        self.assertEqual(
+            (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+            ("II", "af første ægteskab med Gerda Opdigt"),
+        )
+
+    def test_nummereret_post_prioriteres_over_gruppebeskrivelse(self):
+        tekst = R2_OPDIGTET.replace(
+            "           7.        Gorm – Nævnt 1362.",
+            "           7.        Prøvegruppens børn med NN:",
+        )
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["poster"], 13)
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(by["IV.7"]["raw_text"], "Prøvegruppens børn med NN:")
+        self.assertEqual(
+            (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+            ("II", "af første ægteskab med Gerda Opdigt"),
+        )
+
+    def test_ukendt_kolonloes_gruppeform_bliver_ulaest_overskrift(self):
+        tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                          Prøvegruppens arvinger med NN",
         )
         posts, rapport = segment_r2(tekst)
         by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
         self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
         self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual((by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]), (None, None))
         self.assertIn(
             "ulaeste_overskrifter",
             [a["felt"] for a in segment.afvigelser_fra_facit(rapport, R2_FACIT)],
