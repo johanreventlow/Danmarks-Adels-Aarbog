@@ -240,6 +240,8 @@ document.addEventListener('keydown', (e) => {
   }
 });
 tegn();
+// Fokus på første ubesvarede kort, så tasterne virker fra start (og en genåbning fortsætter, hvor man slap).
+{ const f = DATA.kort.find((k) => !besvaret(k)); if (f) sætFokus(f.nr); }
 </script>
 </body>
 </html>
