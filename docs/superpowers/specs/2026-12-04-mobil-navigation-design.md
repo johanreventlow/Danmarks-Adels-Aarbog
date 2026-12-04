@@ -275,14 +275,14 @@ med begrundelse i `docs/decisions.md`).
 Hver fase: én PR med »mobil:«-linje, skærmbilleder før/efter, `npm test` i `mobile/`, paritetstesten opdateret
 hvis mobilen begynder at læse en ny tabel/RPC.
 
-## 15. Åbne spørgsmål
+## 15. Spørgsmål (alle afgjort)
 
 Besvaret 4/12:
 
 1. »Om årbogen« udelades for nu (§10).
 2. Dagens blad vælges fra alle slægter (§5).
 
-Anbefalet, projektejeren hælder til ja (bekræftes ved godkendelsen):
+Afgjort 5/12 (projektejeren fulgte anbefalingen):
 
 3. **Nye adresser og web:** navnene aftales nu (§11) og skrives ind i webs URL-grammatik, først når web får
    funktionen eller appen får delbare links (universal links). Web bygger ikke tomme sider for mobilens skyld.
