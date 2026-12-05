@@ -24,12 +24,12 @@ const sted: KortSted = {
   slags: 'gods', antal: 2, omtrentlig: 'nogle',
 };
 const placering = { lat: 55.6, lon: 10.7, noejagtighedM: 120 };
-const udsnit = { t: 'udsnit', bbox: [9, 54, 12, 57], center: [10.8, 55.3], zoom: 8 };
+const udsnit = { t: 'udsnit', bbox: [9, 54, 12, 57], center: [10.8, 55.3], zoom: 8, bruger: true };
 const basisProps = {
   steder: [sted], valgt: sted.noegle, minPlacering: placering, bundPadding: 160,
   onStedTryk: jest.fn(), onKlyngeTryk: jest.fn(), onUdsnitAendret: jest.fn(),
 };
-const kort = () => screen.getByTestId('kort');
+const kort = () => screen.getByTestId('kort', { includeHiddenElements: true });
 const modtag = (data: object) => fireEvent(kort(), 'message', { nativeEvent: { data: JSON.stringify(data) } });
 const sendt = () => mockPostMessage.mock.calls.map(([data]) => JSON.parse(data));
 const vent = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
@@ -41,7 +41,7 @@ beforeEach(() => {
 
 afterEach(() => { jest.useRealTimers(); });
 
-it('sender seneste tilstand og ventende kamerakommandoer efter klar', () => {
+it('sender seneste tilstand og kun sidste ventende kamerakommando efter klar', () => {
   const ref = createRef<DaaKortRef>();
   const { rerender } = render(<DaaKort {...basisProps} ref={ref} valgt={null} />);
   ref.current?.flyvTil(55.8, 11.1, 11);
@@ -57,7 +57,6 @@ it('sender seneste tilstand og ventende kamerakommandoer efter klar', () => {
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: placering },
     { t: 'padding', bund: 160 },
-    { t: 'flyvTil', lat: 55.8, lon: 11.1, zoom: 11 },
     { t: 'visUdsnit', bbox: [10, 55.5, 10.5, 56] },
   ]);
 });
@@ -93,22 +92,21 @@ it('sender kun padding som har været stabil i 150 ms, også ved første klar', 
   expect(sendt().filter((b) => b.t === 'padding')).toEqual([{ t: 'padding', bund: 280 }]);
 });
 
-it.each([
-  ['contentProcessDidTerminate', 1, 1],
-  ['renderProcessGone', 0, 2],
-])('gensender tilstand og sidste udsnit efter %s', (hændelse, reloads, mounts) => {
+it.each(['contentProcessDidTerminate', 'renderProcessGone'])('genmonterer HTML og gendanner tilstand efter %s', (hændelse) => {
   const { rerender } = render(<DaaKort {...basisProps} />);
+  const kilde = kort().props.source;
   vent(150);
   modtag({ t: 'klar' });
   modtag(udsnit);
-  expect(basisProps.onUdsnitAendret).toHaveBeenCalledWith(udsnit.bbox, udsnit.zoom);
   mockPostMessage.mockClear();
 
   fireEvent(kort(), hændelse, { nativeEvent: {} });
   rerender(<DaaKort {...basisProps} minPlacering={null} />);
   modtag({ ...udsnit, center: [20, 50] });
-  expect(mockReload).toHaveBeenCalledTimes(reloads);
-  expect(mockMount).toHaveBeenCalledTimes(mounts);
+  expect(mockReload).not.toHaveBeenCalled();
+  expect(mockMount).toHaveBeenCalledTimes(2);
+  expect(kort().props.source).toBe(kilde);
+  expect(basisProps.onUdsnitAendret).toHaveBeenCalledWith(udsnit.bbox, udsnit.zoom, true);
   expect(sendt()).toEqual([]);
 
   modtag({ t: 'klar' });
@@ -128,14 +126,37 @@ it('bevarer det kendte udsnit, hvis en genindlæsning afbrydes efter kortets fø
 
   fireEvent(kort(), 'contentProcessDidTerminate', { nativeEvent: {} });
   modtag({ t: 'klar' });
-  modtag({ t: 'udsnit', bbox: [8, 54.5, 15.2, 57.8], center: [11.6, 56.15], zoom: 5 });
+  modtag({ t: 'udsnit', bbox: [8, 54.5, 15.2, 57.8], center: [11.6, 56.15], zoom: 5, bruger: false });
   expect(basisProps.onUdsnitAendret).toHaveBeenCalledTimes(1);
 
   fireEvent(kort(), 'contentProcessDidTerminate', { nativeEvent: {} });
   modtag({ t: 'klar' });
   expect(sendt().at(-1)).toEqual({ t: 'gendan', center: udsnit.center, zoom: udsnit.zoom });
-  modtag(udsnit);
+  modtag({ ...udsnit, bruger: false });
   const nytUdsnit = { ...udsnit, center: [11.5, 56], zoom: 10 };
   modtag(nytUdsnit);
-  expect(basisProps.onUdsnitAendret).toHaveBeenLastCalledWith(nytUdsnit.bbox, nytUdsnit.zoom);
+  expect(basisProps.onUdsnitAendret).toHaveBeenLastCalledWith(nytUdsnit.bbox, nytUdsnit.zoom, true);
+});
+
+it('viser genforsøg efter 15 sekunder uden klar og rydder kamera fra det udløbne forsøg', () => {
+  const ref = createRef<DaaKortRef>();
+  const fejl = 'Kortet kunne ikke indlæses';
+  render(<DaaKort {...basisProps} ref={ref} />);
+  ref.current?.flyvTil(55.8, 11.1, 11);
+
+  vent(14_999);
+  expect(screen.queryByText(fejl)).toBeNull();
+  vent(1);
+  expect(screen.getByText(fejl)).toBeOnTheScreen();
+
+  fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
+  expect(mockMount).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(fejl)).toBeNull();
+  vent(14_999);
+  expect(screen.queryByText(fejl)).toBeNull();
+  vent(1);
+  expect(screen.getByText(fejl)).toBeOnTheScreen();
+  modtag({ t: 'klar' });
+  expect(screen.queryByText(fejl)).toBeNull();
+  expect(sendt().filter(({ t }) => t === 'flyvTil')).toEqual([]);
 });
