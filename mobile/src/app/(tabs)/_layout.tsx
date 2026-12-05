@@ -35,6 +35,9 @@ export default function TabsLayout() {
         <Tabs
           screenOptions={{
             headerShown: false,
+            // Fanernes skærme arver ellers navigationens standardbaggrund (lysegrå), som skinner igennem
+            // på skærme uden egen baggrund (Dit stamtræ, Kort) — rodstakken har allerede papirfarven.
+            sceneStyle: { backgroundColor: Colors.surfaceGround },
             tabBarActiveTintColor: Colors.bordeaux,
             tabBarInactiveTintColor: Colors.inkMuted,
             // Apples fanebjælke: 49 pt plus telefonens sikkerhedsfelt under den (hjem-stregen og de runde
