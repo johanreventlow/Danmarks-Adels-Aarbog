@@ -183,7 +183,11 @@ function begivenhedLinjer(punkter: SynligtPunkt[]): BegivenhedLinje[] {
 }
 
 export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model, aux: Aux): StedIndhold | null {
-  const punkter = points.filter((p) => stedsnoegle(p) === noegle).flatMap((p) => synligtPunkt(p, model) ?? []);
+  return stedetsIndholdFraPunkter(points.filter((p) => stedsnoegle(p) === noegle), model, aux);
+}
+
+export function stedetsIndholdFraPunkter(points: GeoPoint[], model: Model, aux: Aux): StedIndhold | null {
+  const punkter = points.flatMap((p) => synligtPunkt(p, model) ?? []);
   if (punkter.length === 0) return null;
   const { navn, slags, personer, stednavne, godsnavne, omtrentlig } = opsummer(punkter);
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== navn);

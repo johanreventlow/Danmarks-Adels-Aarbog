@@ -58,6 +58,30 @@ test('geo-fejl giver fejl selv om hentningen er afsluttet', () => {
   expect(result.current.status).toBe('fejl');
 });
 
+test('genbruger stedets indhold uden at beregne koordinatnøgler igen og nulstiller ved nye punkter', () => {
+  const andetPunkt = { ...punkt, lat: 56 };
+  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo: { ...geo, points: [punkt, andetPunkt] } });
+  const { result } = renderHook(useKortData);
+  const { noegle } = result.current.steder[0];
+  const beregnKoordinat = jest.spyOn(Number.prototype, 'toFixed');
+  let foerste;
+  let igen;
+  let antalBeregninger;
+  try {
+    foerste = result.current.indhold(noegle);
+    igen = result.current.indhold(noegle);
+    antalBeregninger = beregnKoordinat.mock.calls.length;
+  } finally {
+    beregnKoordinat.mockRestore();
+  }
+  expect(antalBeregninger).toBe(0);
+  expect(foerste?.overskrift).toBe('Prøveby');
+  expect(igen).toBe(foerste);
+
+  act(() => useStore.setState({ geo: { ...geo, points: [{ ...punkt, navn: 'Ny Prøveby' }] } }));
+  expect(result.current.indhold(noegle)?.overskrift).toBe('Ny Prøveby');
+});
+
 test('henter når læsermodellen er klar, og en tom succes giver klar', () => {
   const loadGeo = jest.fn().mockResolvedValue(undefined);
   useStore.setState({ source: 'live', status: 'ready', loadGeo });

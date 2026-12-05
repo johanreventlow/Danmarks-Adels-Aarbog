@@ -1,7 +1,8 @@
+import type { GeoPoint } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { useStore } from '../store/useStore';
-import { grupperKortSteder, stedetsIndhold, type KortSted, type StedIndhold } from './kort';
+import { grupperKortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted, type StedIndhold } from './kort';
 
 export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 
@@ -19,8 +20,29 @@ export function useKortData(): { status: KortStatus; steder: KortSted[];
   useGeoOnMount();
 
   const steder = useMemo(() => source === 'live' && model ? grupperKortSteder(points, model) : [], [source, points, model]);
-  const indhold = useCallback((noegle: string) => source === 'live' && model && aux
-    ? stedetsIndhold(noegle, points, model, aux) : null, [source, points, model, aux]);
+  const punkterVedNoegle = useMemo(() => {
+    const grupper = new Map<string, GeoPoint[]>();
+    for (const punkt of points) {
+      const noegle = stedsnoegle(punkt);
+      const gruppe = grupper.get(noegle);
+      if (gruppe) gruppe.push(punkt);
+      else grupper.set(noegle, [punkt]);
+    }
+    return grupper;
+  }, [points]);
+  const indhold = useMemo(() => {
+    const cache = new Map<string, StedIndhold | null>();
+    return (noegle: string) => {
+      if (source !== 'live' || !model || !aux) return null;
+      const punkter = punkterVedNoegle.get(noegle);
+      if (!punkter) return null;
+      const gemt = cache.get(noegle);
+      if (gemt !== undefined) return gemt;
+      const resultat = stedetsIndholdFraPunkter(punkter, model, aux);
+      cache.set(noegle, resultat);
+      return resultat;
+    };
+  }, [source, punkterVedNoegle, model, aux]);
   const genhent = useCallback(() => { void genhentGeo(); }, [genhentGeo]);
 
   let status: KortStatus;
