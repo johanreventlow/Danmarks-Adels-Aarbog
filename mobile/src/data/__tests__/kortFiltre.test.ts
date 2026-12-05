@@ -1,5 +1,5 @@
 import { buildModel, type AppPerson, type GeoPoint } from '@daa/core';
-import { filtrerKortPunkter, filtreAktive, STANDARD_KORTFILTRE } from '../kortFiltre';
+import { filtrerKortPunkter, filtreAktive, godsHoererTilLinjen, STANDARD_KORTFILTRE, type GodsEjere } from '../kortFiltre';
 
 const person = (id: string, name: string): AppPerson => ({
   id, name, born: 1700, died: null, koen: null, years: '', title: '', bio: '', privat: false,
@@ -38,9 +38,41 @@ test('Personer fra fjerner personpunkter og vielser', () => {
     .toEqual([gods]);
 });
 
-test.each(['A', 'udgave-A'])('linje %s viser linjens personpunkter og alle godser', (linje) => {
-  expect(filtrerKortPunkter([foedselA, foedselB, gods], model, { ...STANDARD_KORTFILTRE, linje }))
-    .toEqual([foedselA, gods]);
+const ejer = (personId: string) => ({ personId, period: '', periodeRaw: '', _y: 0 });
+const godsB: GeoPoint = { ...gods, estateId: '21', placeId: '11' };
+const godsUdenEjere: GeoPoint = { ...gods, estateId: '22', placeId: '12' };
+const godsSammenlagt: GeoPoint = { ...gods, estateId: '23', placeId: '13' };
+const godsSkjultEjer: GeoPoint = { ...gods, estateId: '24', placeId: '14' };
+const ejere: GodsEjere = {
+  ownersByEstate: {
+    '20': [ejer('1')], '21': [ejer('2')], '23gammel': [ejer('1')], '24': [ejer('skjult')],
+  },
+  estateById: { '23gammel': { id: '23', navn: '', slags: '', stedId: null, art: null, hoererUnder: [], omfattede: [] } },
+};
+const alleGodser = [gods, godsB, godsUdenEjere, godsSammenlagt, godsSkjultEjer];
+
+test.each(['A', 'udgave-A'])('linje %s viser linjens personpunkter og godser med en ejer fra linjen', (linje) => {
+  expect(filtrerKortPunkter([foedselA, foedselB, ...alleGodser], model, { ...STANDARD_KORTFILTRE, linje }, ejere))
+    .toEqual([foedselA, gods, godsSammenlagt]);
+});
+
+test('et gods med ejere fra flere linjer vises under hver af dem', () => {
+  const delt: GodsEjere = { ...ejere, ownersByEstate: { ...ejere.ownersByEstate, '20': [ejer('1'), ejer('2')] } };
+  expect(filtrerKortPunkter([gods], model, { ...STANDARD_KORTFILTRE, linje: 'B' }, delt)).toEqual([gods]);
+});
+
+test('godser uden ejere eller kun med skjulte ejere vises ikke under en linje, men uden linjefilter', () => {
+  expect(filtrerKortPunkter([godsUdenEjere, godsSkjultEjer], model, { ...STANDARD_KORTFILTRE, linje: 'A' }, ejere))
+    .toEqual([]);
+  expect(filtrerKortPunkter([godsUdenEjere, godsSkjultEjer], model, STANDARD_KORTFILTRE, ejere))
+    .toEqual([godsUdenEjere, godsSkjultEjer]);
+});
+
+test('godsHoererTilLinjen bruger synlige ejeres kanoniske linje', () => {
+  expect(godsHoererTilLinjen(['1'], model, 'A')).toBe(true);
+  expect(godsHoererTilLinjen(['1'], model, 'B')).toBe(false);
+  expect(godsHoererTilLinjen(['skjult'], model, 'A')).toBe(false);
+  expect(godsHoererTilLinjen([], model, 'A')).toBe(false);
 });
 
 test('en vielse følger begge synlige partneres linjer', () => {

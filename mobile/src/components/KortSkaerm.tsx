@@ -3,7 +3,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { besiddelserVist } from '@/data/besiddelser';
 import { grupperKortSteder, iNaerheden, stederIUdsnit, stedsnoegle, type KortSted } from '@/data/kort';
-import { filtreAktive, STANDARD_KORTFILTRE, type KortFiltre } from '@/data/kortFiltre';
+import { filtreAktive, godsHoererTilLinjen, STANDARD_KORTFILTRE, type KortFiltre } from '@/data/kortFiltre';
 import { kortSoeg, personensPunkter, type KortSoegeresultat } from '@/data/kortSoegning';
 import { useKortData, useValgtSted } from '@/data/useKortData';
 import { useMinPlacering } from '@/hooks/useMinPlacering';
@@ -17,6 +17,7 @@ import { KortKnapper } from './kort/KortKnapper';
 import { KortPiller } from './kort/KortPiller';
 import { KortSoegefelt } from './kort/KortSoegefelt';
 import { KortSoegeresultater } from './kort/KortSoegeresultater';
+import { linjeNavn } from './kort/LinjeArk';
 import { afstandOgRetning, StedIndholdHoved, StedIndholdVisning, StedRaekke } from './kort/StedIndholdVisning';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './kort/daaKortProtokol';
 
@@ -49,10 +50,13 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const harSoegetekst = q.trim().length > 0;
   const udskudtQ = useDeferredValue(q);
   const godser = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
+  // Under et linjefilter er linjens godser dem, hvor mindst én synlig ejer hører til linjen (som på kortet).
+  const linjensGodser = useMemo(() => filtre.linje === null || !model ? godser
+    : godser.filter(({ ejerIds }) => godsHoererTilLinjen(ejerIds, model, filtre.linje!)), [filtre.linje, godser, model]);
   const soegeGods = soegning.art === 'gods' ? godser.find(({ id }) => id === soegning.id) : undefined;
   const resultater = useMemo(() => status === 'klar' && model && harSoegetekst && udskudtQ.trim()
-    ? kortSoeg(udskudtQ, model, geo, filtre.besiddelser ? godser : [], steder, filtre.linje)
-    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.besiddelser, filtre.linje, godser, steder]);
+    ? kortSoeg(udskudtQ, model, geo, filtre.besiddelser ? linjensGodser : [], steder, filtre.linje)
+    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.besiddelser, filtre.linje, linjensGodser, steder]);
 
   const [hoejde, saetHoejde] = useState<ArkHoejde>('lille');
   const [bundPadding, saetBundPadding] = useState(0);
@@ -395,6 +399,15 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
 
   const { hoved, indhold: arkIndhold } = visArkIndhold();
   const offline = status === 'offline';
+  // Fortæl, hvad linjefilteret har gjort: linjens personers steder og de godser, linjen ejede.
+  const valgtLinje = filtre.linje === null ? undefined
+    : model?.lineage?.list.find(({ linje }) => linje === filtre.linje);
+  const linjeForklaring = valgtLinje && status === 'klar' ? (() => {
+    const antalGodser = steder.filter(({ slags }) => slags === 'gods').length;
+    const stedtal = `${steder.length} ${steder.length === 1 ? 'sted' : 'steder'}`;
+    const godstal = antalGodser > 0 ? `, heraf ${antalGodser} ${antalGodser === 1 ? 'gods' : 'godser'}` : '';
+    return `${linjeNavn(valgtLinje)} · ${stedtal}${godstal}`;
+  })() : null;
   const arkHoved = valgtSted && valgtIndhold ? hoved : (
     <View key={String(identitet)}>
       <KortSoegefelt vaerdi={fokus?.navn ?? soegeGods?.navn ?? q}
@@ -402,6 +415,11 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         onTekst={(tekst) => saetSoegning({ art: 'tekst', q: tekst })}
         onRyd={() => { rydSoegning(); saetHoejde('lille'); }} />
       <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} onFiltre={saetFiltre} />
+      {linjeForklaring && (
+        <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite" style={styles.linjeForklaring}>
+          {linjeForklaring}
+        </Body>
+      )}
       {hoved}
     </View>
   );
@@ -454,6 +472,7 @@ function ArkKnap({ tekst, etiket = tekst, rolle = 'button', onTryk, deaktiveret 
 }
 
 const styles = StyleSheet.create({
+  linjeForklaring: { paddingBottom: Space[1] },
   rod: { flex: 1, backgroundColor: Colors.surfaceGround },
   kort: { flex: 1 },
   offline: { backgroundColor: Colors.surfaceGround },

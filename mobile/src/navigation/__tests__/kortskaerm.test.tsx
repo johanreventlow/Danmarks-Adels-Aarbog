@@ -257,6 +257,19 @@ test('slægtens Tilbage-knap rydder søgning og valg og folder arket før routes
   expect(mockBack).toHaveBeenCalledTimes(1);
 });
 
+test('linjefilteret tager linjens godser med og forklarer, hvad kortet viser', () => {
+  visSoegning();
+  expect(screen.queryByText(/Prøvelundlinjen ·/)).toBeNull();
+  fireEvent.press(screen.getByRole('button', { name: 'Linje ▾' }));
+  fireEvent.press(screen.getByRole('button', { name: /Prøvelundlinjen/ }));
+  expect(mockKort.steder.map(({ navn }) => navn).sort()).toEqual(['Prøvegård', 'Prøvelund']);
+  expect(screen.getByText('Prøvelundlinjen · 2 steder, heraf 1 gods')).toBeOnTheScreen();
+
+  soegEfter('prøve');
+  expect(screen.getByRole('button', { name: /Prøvegård/ })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /Prøveslot/ })).toBeNull();
+});
+
 test('en åbnet, tom søgning koster ikke et tilbage-tryk, når arket er foldet', () => {
   mockCanGoBack.mockReturnValue(true);
   visSoegning(false);

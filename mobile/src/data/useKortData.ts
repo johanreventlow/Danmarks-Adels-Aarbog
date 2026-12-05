@@ -34,8 +34,8 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
     return personensPunkter(fokus.personId, geo, aux);
   }, [geo, aux, fokusPerson, fokus]);
   const points = useMemo(
-    () => model ? filtrerKortPunkter(grundPunkter, model, { linje, besiddelser, personer }) : grundPunkter,
-    [grundPunkter, model, linje, besiddelser, personer],
+    () => model ? filtrerKortPunkter(grundPunkter, model, { linje, besiddelser, personer }, aux) : grundPunkter,
+    [grundPunkter, model, aux, linje, besiddelser, personer],
   );
   const steder = useMemo(() => source === 'live' && model ? grupperKortSteder(points, model) : [], [source, points, model]);
   const punkterVedNoegle = useMemo(() => {

@@ -60,7 +60,7 @@ søgning som skærmtilstand (ikke adresse). Ingen ændring af `packages/`, web e
 - [ ] **Step 1: Fejlende tests** (opdigtede personer, linjer `A`/`B`):
   - `besiddelser: false` fjerner `kind === 'estate'`; `personer: false` fjerner alle andre.
   - `linje: 'A'` beholder personpunkter for personer med kanonisk linje A (`kanoniskeLinjer(model.lineage, id)`),
-    fjerner B-personers punkter og **beholder godser**.
+    fjerner B-personers punkter; godser vises kun med en synlig ejer fra linjen (ændret 5/12, valg A + C).
   - Vielse mellem A-person og B-person vises under både A og B; vielse hvor A-partneren ikke findes i `model.byId`
     (skjult) og den anden er B vises **ikke** under A.
   - Udgavenøgle som filter (`lineage.kanonisk`) filtrerer som sin kanoniske linje.

@@ -20,10 +20,12 @@ export function kortSoeg(
 ): KortSoegeresultat {
   if (!q.trim()) return { personer: [], godser: [], steder: [] };
 
-  const resultat = soeg(model, godser, { ...STANDARD_FILTRE, q, linje });
+  // soeg() søger ikke i godser under et linjefilter; kalderen giver allerede kun linjens godser med.
+  const resultat = soeg(model, godser, { ...STANDARD_FILTRE, q, linje: null });
+  const personer = linje === null ? resultat.personer : soeg(model, [], { ...STANDARD_FILTRE, q, linje }).personer;
   const stedVedNoegle = new Map(steder.filter((sted) => sted.slags === 'gods').map((sted) => [sted.noegle, sted]));
   return {
-    personer: resultat.personer.slice(0, MAKS_RESULTATER),
+    personer: personer.slice(0, MAKS_RESULTATER),
     godser: resultat.godser.slice(0, MAKS_RESULTATER).map((gods) => {
       const punkt = geo.byEstate[gods.id];
       return { ...gods, sted: punkt ? stedVedNoegle.get(stedsnoegle(punkt)) ?? null : null };

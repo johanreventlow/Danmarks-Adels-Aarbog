@@ -220,7 +220,10 @@ Rækkefølge **(D)**: `Linje ▾` · `Besiddelser` · `Personer` · (senere) `Sl
 
 - **Besiddelser** = punkter med `kind === 'estate'`; **Personer** = alle andre (fødsel, dåb, vielse, død, begravelse,
   bisættelse). Begge til som standard; den sidste kan ikke slås fra **(D)**.
-- **Linje ▾**: personpunkter filtreres efter linje; godser vises fortsat. **Vielser** følger linjen, hvis én af de synlige
+- **Linje ▾**: personpunkter filtreres efter linje; **godser vises, når mindst én synlig ejer hører til linjen** (også i
+  søgningen; godser uden ejere og godser kun ejet af indgiftede forsvinder under linjefilteret). Under pillerne står,
+  hvad filteret viser: »[linje] · N steder, heraf M godser« (projektejeren 5/12, valg A + C; dæmpning af det, der ikke
+  hører til linjen, overvejes sammen med periodefilteret i PR 3). **Vielser** følger linjen, hvis én af de synlige
   partnere hører til den (i dag slipper `filterByLineage` alle vielser igennem, `geoSelectors.ts`) — rettes i en
   mobil-selektor, ikke i `packages/core` **(D)**.
 - **Slægt ▾** kommer med fase 4 (#622).
