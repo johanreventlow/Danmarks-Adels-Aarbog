@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useState, type ReactNode } from 'react';
 import { BackHandler, Text } from 'react-native';
-import { Gesture, State, type GestureStateChangeEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
+import { Gesture, PointerType, State, type GestureStateChangeEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
 import { KortArk, type ArkHoejde } from '../kort/KortArk';
 
 let mockPan: ReturnType<typeof Gesture.Pan>;
@@ -84,7 +84,7 @@ it('trækker ned fra lille til skjult og melder højden for det synlige greb', (
   const onFastHoejdePx = jest.fn();
   render(<Ark hoved={<Text>Steder</Text>} onFastHoejdePx={onFastHoejdePx} />);
   const start: GestureStateChangeEvent<PanGestureHandlerEventPayload> = {
-    handlerTag: 1, state: State.ACTIVE, oldState: State.BEGAN, numberOfPointers: 1,
+    handlerTag: 1, state: State.ACTIVE, oldState: State.BEGAN, numberOfPointers: 1, pointerType: PointerType.TOUCH,
     x: 0, y: 0, absoluteX: 0, absoluteY: 0, translationX: 0, translationY: 0, velocityX: 0, velocityY: 0,
   };
   act(() => {
