@@ -30,12 +30,25 @@ jest.mock('react-native-reanimated/mock', () => {
   return {
     __esModule: true,
     default: { View, createAnimatedComponent: (component: unknown) => component },
-    useSharedValue: (value: number) => React.useRef({ value }).current,
+    useSharedValue: (value: number) => React.useRef({
+      value,
+      get() { return this.value; },
+      set(next: number) { this.value = next; },
+    }).current,
     useAnimatedStyle: (read: () => object) => read(),
     withTiming: (value: number) => value,
+    withSpring: (value: number) => value,
     withDelay: (_delay: number, value: number) => value,
   };
 });
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
+jest.mock('react-native-gesture-handler', () => ({
+  ...jest.requireActual('react-native-gesture-handler'),
+  GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('../../hooks/useMinPlacering', () => ({
+  useMinPlacering: () => ({ placering: { tilstand: 'ukendt' }, harTilladelse: false, find: jest.fn() }),
+}));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('../../lib/media', () => ({
   ...jest.requireActual('../../lib/media'),
@@ -102,12 +115,13 @@ test('viser fem faner i rækkefølge og åbner arket over den aktuelle fane', as
 });
 
 test('fanetryk fra en underside beholder undersiden bag arket', async () => {
+  useStore.setState({ geoLoaded: true });
   const view = await vis('/slaegt/reventlow/besiddelser?visning=kort');
   fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
 
   expect(view.getPathnameWithParams()).toBe('/slaegt/reventlow/besiddelser?visning=kort');
   fireEvent.press(view.getByRole('button', { name: 'Luk' }));
-  expect(view.getByText('Slægtens kort')).toBeOnTheScreen();
+  expect(view.getByText('Steder i udsnittet')).toBeOnTheScreen();
   testRouter.back('/slaegt/reventlow');
 });
 
@@ -171,6 +185,10 @@ test.each([
   if (titel !== 'Bogmærker') {
     expect(view.getByRole('button', { name: /^Slægterne, tab/, selected: true })).toBeOnTheScreen();
   }
+  if (titel === 'Slægtens kort') {
+    fireEvent.press(view.getByRole('button', { name: 'Tilbage' }));
+    expect(view.getPathname()).toBe('/slaegt/reventlow');
+  }
 });
 
 test('Præsens vises med registrets nulevende og åbner samme præsensliste', async () => {
@@ -195,7 +213,7 @@ test.each([
   ['/dit-stamtrae', 'Dit stamtræ'],
   ['/kort-her', 'Kort'],
   ['/soeg', 'Søg'],
-])('viser den fælles topbjælke på %s', async (adresse, titel) => {
+])('viser fanens navigation på %s', async (adresse, titel) => {
   const view = await vis(adresse);
   if (adresse === '/') {
     expect(view.getAllByRole('header', { name: titel })).toHaveLength(1);
@@ -211,6 +229,8 @@ test.each([
     expect(view.getAllByRole('header', { name: titel })).toHaveLength(2);
   } else if (adresse === '/') {
     expect(view.getAllByRole('header', { name: titel })).toHaveLength(2);
+  } else if (adresse === '/kort-her') {
+    expect(view.getByRole('button', { name: 'Min placering' })).toBeOnTheScreen();
   } else if (adresse === '/dit-stamtrae') {
     expect(view.getAllByRole('header', { name: titel })).toHaveLength(1);
   } else {

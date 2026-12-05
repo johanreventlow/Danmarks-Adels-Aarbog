@@ -1,0 +1,223 @@
+import { periodeVisning, type GeoKind } from '@daa/core';
+import { Ionicons } from '@expo/vector-icons';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
+import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
+import { Body, BtnLabel, Kicker, Serif } from '../Typography';
+import type { ArkHoejde } from './KortArk';
+import { VisVejKnap } from './VisVejKnap';
+
+const BEGIVENHED: Record<GeoKind, string> = {
+  estate: 'gods', fødsel: 'født', dåb: 'døbt', død: 'død',
+  begravelse: 'begravet', bisættelse: 'bisat', vielse: 'viet',
+};
+
+function personerTekst(antal: number) {
+  return `${antal} ${antal === 1 ? 'person' : 'personer'}`;
+}
+
+function slagsTekst(slags: KortSted['slags']) {
+  return slags === 'gods' ? 'Gods' : 'Sted';
+}
+
+export function afstandOgRetning({ km, retning }: NaerSted, noejagtighedM: number | null) {
+  return [afstandTekst(km, noejagtighedM), retning].filter(Boolean).join(' ');
+}
+
+export function StedRaekke({ sted, antalPersoner, afstand, onTryk }: {
+  sted: KortSted;
+  antalPersoner: number;
+  afstand?: string;
+  onTryk(sted: KortSted): void;
+}) {
+  const detaljer = `${slagsTekst(sted.slags)} · ${personerTekst(antalPersoner)}`;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={[sted.navn, detaljer, afstand].filter(Boolean).join(', ')}
+      onPress={() => onTryk(sted)} style={[styles.trykmaal, styles.sted]}>
+      <View style={styles.tekstKolonne}>
+        <Serif size={Type.name.fontSize}>{sted.navn}</Serif>
+        <Body size={Type.label.fontSize} color={Colors.inkMuted}>{detaljer}</Body>
+      </View>
+      {afstand && <Body size={Type.label.fontSize} color={Colors.inkMuted}>{afstand}</Body>}
+    </Pressable>
+  );
+}
+
+type Raekke = { noegle: string } & (
+  | { art: 'overskrift'; tekst: string }
+  | { art: 'gruppe'; gruppe: StedGruppe }
+  | { art: 'ejer'; ejer: KortEjer }
+  | { art: 'begivenhed'; linje: BegivenhedLinje }
+  | { art: 'godsside'; estateId: string; navn: string }
+  | { art: 'andetSted'; naer: NaerSted }
+);
+
+function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: NaerSted[]): Raekke[] {
+  if (hoejde === 'lille' || hoejde === 'skjult') return [];
+
+  const raekker: Raekke[] = [];
+  for (const gruppe of indhold.grupper) {
+    if (gruppe.art === 'gods') {
+      const noegle = `gods:${gruppe.estateId}`;
+      raekker.push({ art: 'gruppe', noegle, gruppe });
+      gruppe.ejere.raekker.forEach((ejer, i) => {
+        raekker.push({ art: 'ejer', noegle: `${noegle}:${ejer.personId}:${i}`, ejer });
+      });
+    } else {
+      raekker.push({ art: 'gruppe', noegle: `sted:${gruppe.placeId}`, gruppe });
+    }
+  }
+
+  if (indhold.begivenheder.length) {
+    raekker.push({ art: 'overskrift', noegle: 'begivenheder', tekst: 'Begivenheder her' });
+    for (const linje of indhold.begivenheder) {
+      raekker.push({ art: 'begivenhed', noegle: `person:${linje.personId}`, linje });
+    }
+  }
+
+  if (hoejde === 'hel') {
+    for (const gruppe of indhold.grupper) {
+      if (gruppe.art === 'gods') {
+        raekker.push({ art: 'godsside', noegle: `side:${gruppe.estateId}`, estateId: gruppe.estateId, navn: gruppe.navn });
+      }
+    }
+    if (andreSteder.length) {
+      raekker.push({ art: 'overskrift', noegle: 'andre', tekst: 'Andre steder inden for 10 km' });
+      for (const naer of andreSteder) {
+        raekker.push({ art: 'andetSted', noegle: `andet:${naer.sted.noegle}`, naer });
+      }
+    }
+  }
+  return raekker;
+}
+
+function begivenhedsTekst({ kind, aar, partnere }: BegivenhedLinje['begivenheder'][number]) {
+  const med = partnere?.length ? ` med ${partnere.map(({ navn }) => navn).join(' og ')}` : '';
+  const aarTekst = (kind === 'fødsel' || kind === 'død') && aar !== null ? ` ${aar}` : '';
+  return `${BEGIVENHED[kind]}${med}${aarTekst}`;
+}
+
+export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; onLuk(): void }) {
+  return (
+    <View style={styles.hovedlinje}>
+      <Serif accessibilityRole="header" style={styles.tekstKolonne}>{overskrift}</Serif>
+      <Pressable accessibilityRole="button" accessibilityLabel="Luk valgt sted" onPress={onLuk} style={styles.luk}>
+        <Ionicons name="close" size={NavigationSize.smallCrest} color={Colors.ink} />
+      </Pressable>
+    </View>
+  );
+}
+
+export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, laesIndhold, onPerson, onGods, onSted }: {
+  sted: KortSted;
+  indhold: StedIndhold;
+  hoejde: ArkHoejde;
+  afstand?: string;
+  andreSteder: NaerSted[];
+  laesIndhold(noegle: string): StedIndhold | null;
+  onPerson(id: string): void;
+  onGods(id: string): void;
+  onSted(sted: KortSted): void;
+}) {
+  const godser = indhold.grupper.filter((gruppe) => gruppe.art === 'gods');
+  const metadata = (
+    <View style={styles.metadata}>
+      <Body size={Type.label.fontSize} color={Colors.inkMuted}>
+        {[slagsTekst(indhold.slags), afstand, personerTekst(indhold.antalPersoner)].filter(Boolean).join(' · ')}
+      </Body>
+      {godser.map(({ estateId, navn, ejerTekst }) => (
+        <Body key={estateId} size={Type.label.fontSize}>
+          {godser.length > 1 ? `${navn} · ` : ''}{ejerTekst}
+        </Body>
+      ))}
+      <View style={styles.vejraekke}>
+        <VisVejKnap sted={sted} />
+      </View>
+      {indhold.ogsaa.length > 0 && <Body size={Type.label.fontSize}>også: {indhold.ogsaa.join(', ')}</Body>}
+      {hoejde === 'lille' && indhold.grupper.map((gruppe) => gruppe.omtrentligTekst && (
+        <Body key={gruppe.art === 'gods' ? `gods:${gruppe.estateId}` : `sted:${gruppe.placeId}`} size={Type.label.fontSize}>
+          {indhold.grupper.length > 1 ? `${gruppe.navn} · ` : ''}{gruppe.omtrentligTekst}
+        </Body>
+      ))}
+    </View>
+  );
+
+  function visRaekke({ item }: { item: Raekke }) {
+    switch (item.art) {
+      case 'overskrift':
+        return <Kicker style={styles.afsnit}>{item.tekst}</Kicker>;
+      case 'gruppe': {
+        const { gruppe } = item;
+        return (
+          <View style={styles.afsnit}>
+            {gruppe.navn !== indhold.overskrift && <BtnLabel>{gruppe.navn}</BtnLabel>}
+            {gruppe.art === 'gods' && <Kicker>Ejere</Kicker>}
+            {gruppe.omtrentligTekst && <Body size={Type.label.fontSize}>{gruppe.omtrentligTekst}</Body>}
+          </View>
+        );
+      }
+      case 'ejer': {
+        const periode = item.ejer.periode ? item.ejer.periodeRaw : periodeVisning(item.ejer);
+        return (
+          <Pressable accessibilityRole="link" accessibilityLabel={`${item.ejer.navn}, ${periode}`}
+            onPress={() => onPerson(item.ejer.personId)} style={styles.person}>
+            <Serif size={Type.name.fontSize}>{item.ejer.navn}</Serif>
+            <Body size={Type.label.fontSize}>{periode}</Body>
+          </Pressable>
+        );
+      }
+      case 'begivenhed': {
+        const { linje } = item;
+        const tekster = linje.begivenheder.map(begivenhedsTekst);
+        return (
+          <Pressable accessibilityRole="link" accessibilityLabel={[linje.navn, ...tekster].join(', ')}
+            onPress={() => onPerson(linje.personId)} style={styles.person}>
+            <Serif size={Type.name.fontSize}>{linje.navn}</Serif>
+            {tekster.map((tekst, i) => <Body key={i} size={Type.label.fontSize}>{tekst}</Body>)}
+          </Pressable>
+        );
+      }
+      case 'godsside':
+        return (
+          <Pressable accessibilityRole="link" accessibilityLabel={godser.length === 1 ? 'Åbn godset' : `Åbn godset ${item.navn}`}
+            onPress={() => onGods(item.estateId)} style={[styles.trykmaal, styles.godsside]}>
+            <BtnLabel color={Colors.bordeaux}>Åbn godset</BtnLabel>
+            {godser.length > 1 && <Body size={Type.label.fontSize}>{item.navn}</Body>}
+          </Pressable>
+        );
+      case 'andetSted':
+        return <StedRaekke sted={item.naer.sted} antalPersoner={laesIndhold(item.naer.sted.noegle)?.antalPersoner ?? 0}
+          afstand={afstandTekst(item.naer.km, null)} onTryk={onSted} />;
+    }
+  }
+
+  return <FlatList data={stedetsRaekker(indhold, hoejde, andreSteder)} keyExtractor={(item) => item.noegle}
+    ListHeaderComponent={metadata} renderItem={visRaekke} contentContainerStyle={styles.liste} />;
+}
+
+const trykmaal = { minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget };
+const styles = StyleSheet.create({
+  trykmaal,
+  liste: { paddingBottom: Space[3] },
+  metadata: { paddingBottom: Space[2] },
+  vejraekke: { marginTop: Space[3] },
+  hovedlinje: { flexDirection: 'row', gap: Space[2], alignItems: 'center', justifyContent: 'space-between' },
+  tekstKolonne: { flex: 1 },
+  luk: {
+    width: NavigationSize.pressTarget, height: NavigationSize.pressTarget,
+    alignItems: 'center', justifyContent: 'center', borderRadius: Radius.round, backgroundColor: Colors.surfaceSunken,
+  },
+  afsnit: { paddingTop: Space[2], paddingBottom: Space[1] },
+  sted: {
+    flexDirection: 'row', alignItems: 'center', gap: Space[2], paddingVertical: Space[1],
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light,
+  },
+  person: {
+    ...trykmaal, justifyContent: 'center', paddingVertical: Space[1],
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light,
+  },
+  godsside: {
+    alignSelf: 'flex-start', justifyContent: 'center', marginVertical: Space[2],
+    paddingHorizontal: Space[3], borderRadius: Radius.field, backgroundColor: Colors.surfaceGround,
+  },
+});

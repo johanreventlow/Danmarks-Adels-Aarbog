@@ -42,6 +42,15 @@
           "photosPermission": "Redaktion bruger dit billedbibliotek til at uploade portrætter og materiale til Aarbogen.",
           "cameraPermission": "Redaktion bruger kameraet til at fotografere materiale til Aarbogen."
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Bruges til at vise steder fra Aarbogen nær dig. Din placering gemmes ikke og sendes ikke til Aarbogen.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false,
+          "motionUsagePermission": false
+        }
       ]
     ],
     "experiments": {

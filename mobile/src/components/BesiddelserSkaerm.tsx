@@ -14,7 +14,7 @@ import { estatePoints } from '@daa/core';
 import { besiddelserVist, ejerTekst } from '@/data/besiddelser';
 import { useGeoOnMount } from '@/hooks/useGeoOnMount';
 import { useStore } from '@/store/useStore';
-import { Border, Colors, Shadow } from '@/theme/tokens';
+import { Border, Colors, NavigationSize, Radius, Shadow, Space } from '@/theme/tokens';
 
 export default function EstatesScreen() {
   const router = useRouter();
@@ -22,6 +22,8 @@ export default function EstatesScreen() {
   const model = useStore((s) => s.model);
   const geo = useStore((s) => s.geo);
   const geoLoading = useStore((s) => s.geoLoading);
+  const geoFejl = useStore((s) => s.geoFejl);
+  const genhentGeo = useStore((s) => s.genhentGeo);
   const estateList = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
   const [viewMode, setViewMode] = useState<'liste' | 'kort'>('liste');
   const points = estatePoints(geo);
@@ -45,7 +47,14 @@ export default function EstatesScreen() {
       </View>
       <LoadGate>
         {viewMode === 'kort' ? (
-          geoLoading ? (
+          geoFejl ? (
+            <View style={{ padding: 22 }}>
+              <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite">Kunne ikke hente steder</Body>
+              <Pressable accessibilityRole="button" onPress={() => { void genhentGeo(); }} style={styles.genforsoeg}>
+                <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+              </Pressable>
+            </View>
+          ) : geoLoading ? (
             <View style={{ padding: 22 }}>
               <Body size={13} color={Colors.inkMuted}>Indlæser kort…</Body>
             </View>
@@ -100,6 +109,11 @@ const styles = StyleSheet.create({
   },
   toggleBtn: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 6 },
   toggleBtnActive: { backgroundColor: Colors.surfaceRaised },
+  genforsoeg: {
+    alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center',
+    minWidth: NavigationSize.pressTarget, minHeight: NavigationSize.pressTarget,
+    marginTop: Space[2], paddingHorizontal: Space[2], borderRadius: Radius.field, backgroundColor: Colors.surfaceRaised,
+  },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
