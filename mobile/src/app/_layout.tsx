@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { TextureOverlay } from '../components/TextureOverlay';
 import { Body, BtnLabel, Serif } from '../components/Typography';
+import { BogmaerkerProvider } from '../navigation/BogmaerkerProvider';
 import { lytPaaAuth, useStore } from '../store/useStore';
 import { useAppFonts } from '../theme/fonts';
 import { Colors, Radius } from '../theme/tokens';
@@ -62,18 +63,20 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: Colors.surfaceGround },
-            }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="person/[id]" options={{ presentation: 'card' }} />
-            <Stack.Screen name="slaegtskab" />
-            <Stack.Screen name="besiddelse/[id]" />
-            <Stack.Screen name="min-side/index" />
-            <Stack.Screen name="min-side/bogmaerker" />
-          </Stack>
+          <BogmaerkerProvider>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: Colors.surfaceGround },
+              }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="person/[id]" options={{ presentation: 'card' }} />
+              <Stack.Screen name="slaegtskab" />
+              <Stack.Screen name="besiddelse/[id]" />
+              <Stack.Screen name="min-side/index" />
+              <Stack.Screen name="min-side/bogmaerker" />
+            </Stack>
+          </BogmaerkerProvider>
           <TextureOverlay />
         </View>
         <StatusBar style="dark" />

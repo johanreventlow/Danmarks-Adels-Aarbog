@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InitialBadge } from '../../components/InitialBadge';
 import { LoadGate } from '../../components/LoadGate';
+import { TabTopBar } from '../../components/TabTopBar';
 import { listeBundMargen, useTastaturHoejde } from '../../hooks/useTastaturHoejde';
 import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import { besiddelserVist, ejerTekst } from '../../data/besiddelser';
@@ -28,7 +29,7 @@ import {
   aarFraTekst, antalAfgraensninger, fremhaevDele, ingenTitel, LEVENDE_SKJULT_TEKST, soegerAktivt, statusTekst, visGodser, visPersoner,
 } from '../../data/soegning';
 import { useStore } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius } from '../../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 
 type Raekke =
   | { kind: 'overskrift'; id: string; tekst: string }
@@ -120,17 +121,23 @@ export default function SearchScreen() {
   const nulstil = () => { setType('alt'); setLinje(null); setFra(null); setTil(null); };
 
   return (
-    <LoadGate>
-      <View style={{ flex: 1, paddingTop: insets.top + 8 }}>
-        <View style={styles.header}>
+    <LoadGate header={
+      <TabTopBar title="Søg">
+        <View style={styles.soegning}>
           <TextInput
             style={styles.input}
+            accessibilityLabel="Søg efter navn, besiddelse eller årstal"
             placeholder="Søg efter navn, besiddelse eller årstal"
             placeholderTextColor={Colors.inkMuted}
             value={query}
             onChangeText={setQuery}
             autoCorrect={false}
           />
+        </View>
+      </TabTopBar>
+    }>
+      <View style={{ flex: 1 }}>
+        <View style={styles.header}>
           {/* Sortér-toggle (segmenteret, jf. design); »Bedst« kun med et søgeord, som web's »bedste match«. */}
           <View style={styles.sortRow}>
             {query.trim() ? <SortPill label="Bedst" active={bedst} onPress={() => setBedst(true)} /> : null}
@@ -398,16 +405,18 @@ function PersonRow({ item, onPress }: { item: SearchItem; onPress: () => void })
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
+  soegning: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
+  header: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
   input: {
+    minHeight: NavigationSize.pressTarget,
     backgroundColor: Colors.surfaceRaised,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Border.medium,
     borderRadius: Radius.field,
-    paddingHorizontal: 15,
-    paddingVertical: 13,
+    paddingHorizontal: Space[3],
+    paddingVertical: Space[2],
     fontFamily: Fonts.sans,
-    fontSize: 15,
+    fontSize: Type.body.fontSize,
     color: Colors.ink,
   },
   sortRow: { flexDirection: 'row', gap: 8, marginTop: 10, alignItems: 'center' },

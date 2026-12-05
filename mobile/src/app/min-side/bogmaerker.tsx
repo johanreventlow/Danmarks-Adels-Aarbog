@@ -3,21 +3,18 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InitialBadge } from '@/components/InitialBadge';
 import { LoadGate } from '@/components/LoadGate';
+import { TopBar } from '@/components/TopBar';
 import { Body, BtnLabel, Serif } from '@/components/Typography';
-import { useBookmarks } from '@/lib/bookmarks';
+import { useFaellesBogmaerker } from '@/navigation/BogmaerkerProvider';
 import { useStore } from '@/store/useStore';
-import { Border, Colors } from '@/theme/tokens';
+import { Border, Colors, Space } from '@/theme/tokens';
 
 export default function BogmaerkerScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const model = useStore((s) => s.model);
-  const canonMap = useStore((s) => s.canonicalIdById);
-  const session = useStore((s) => s.session);
-  const { ids, canSave, fejl, genindlaes } = useBookmarks(session?.user?.id ?? null, canonMap);
+  const { ids, canSave, fejl, genindlaes } = useFaellesBogmaerker();
 
   const people = useMemo(
     () => (model ? [...ids].map((id) => model.byId[id]).filter(Boolean) : []),
@@ -25,10 +22,10 @@ export default function BogmaerkerScreen() {
   );
 
   return (
-    <LoadGate>
+    <LoadGate header={<TopBar title="Bogmærker" />}>
       <ScrollView
         style={{ flex: 1, backgroundColor: Colors.surfaceGround }}
-        contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 18, paddingBottom: 30 }}>
+        contentContainerStyle={{ paddingTop: Space[3], paddingHorizontal: 18, paddingBottom: 30 }}>
         {!canSave ? (
           <View style={{ marginTop: 24 }}>
             <Body size={13} color={Colors.inkMuted}>

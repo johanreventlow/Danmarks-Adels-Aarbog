@@ -29,7 +29,7 @@ export default function Konto() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
-      <TopBar title="Konto" showBack={false} />
+      <TopBar title="Min side" />
       <ScrollView contentContainerStyle={{ padding: 18 }}>
         {session ? (
           <View style={styles.card}>

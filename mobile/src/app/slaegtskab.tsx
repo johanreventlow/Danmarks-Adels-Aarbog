@@ -7,12 +7,13 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
+import { TopBar } from '@/components/TopBar';
 import { Body, Kicker, Mono, Serif } from '@/components/Typography';
 import { computeRelationship, trinLed, type RelationResult } from '@daa/core';
 import type { Konfidens } from '@/data/types';
 import { chooseMeSlot } from '@/lib/relateSlot';
 import { selectMeId, useStore } from '@/store/useStore';
-import { Border, Colors, Fonts, Radius, Shadow } from '@/theme/tokens';
+import { Border, Colors, Fonts, Radius, Shadow, Space } from '@/theme/tokens';
 
 // Sandsynlig/formodet/omstridt vises som usikre; sikker/uangivet flages ikke.
 function konfTekst(k?: Konfidens): string {
@@ -64,8 +65,8 @@ export default function RelateScreen() {
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
 
   return (
-    <LoadGate>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 80 }}>
+    <LoadGate header={<TopBar title="Er vi i familie?" />}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingTop: Space[4], paddingBottom: insets.bottom + 80 }}>
         {/* Sæt mig som den ledige/relevante person — udfylder A hvis tom, ellers B (se relateSlot.ts) */}
         {meSlot ? (
           <Pressable style={styles.meShortcut} onPress={() => (meSlot === 'A' ? setRelA(meId!) : setRelB(meId!))}>

@@ -46,13 +46,6 @@ export default function ArmsScreen() {
       <TopBar title="Slægtens våben" />
       <LoadGate>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22, paddingBottom: 40 }}>
-          <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 10 * 0.1, textTransform: 'uppercase' }}>
-            Autoriseret våben
-          </Mono>
-          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 14 }}>
-            Dansk Adelsforenings gældende gengivelse
-          </Body>
-
           <View style={styles.armCard}>
             {hovedBillede ? (
               <Pressable onPress={() => aabn(hovedBillede.media.id)} accessibilityRole="imagebutton"

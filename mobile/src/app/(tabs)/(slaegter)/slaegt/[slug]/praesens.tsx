@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SignedImage } from '@/components/SignedImage';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   fmtSkilt,
   groupByLinje,
@@ -16,6 +15,7 @@ import type {
   PresensNode,
 } from '@daa/core';
 import { LoadGate } from '@/components/LoadGate';
+import { TopBar } from '@/components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import {
   fetchPresensNavneDele,
@@ -31,7 +31,7 @@ import {
 import type { Model } from '@/data/types';
 import { useStore } from '@/store/useStore';
 import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
-import { Border, Colors, Fonts, monoSpacing } from '@/theme/tokens';
+import { Border, Colors, Fonts, Space, monoSpacing } from '@/theme/tokens';
 
 type Router = ReturnType<typeof useRouter>;
 
@@ -267,7 +267,6 @@ function PraesensLinjeSektion({
 }
 
 export default function PraesensScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { model, grundlag, data, fejl } = usePraesensGrundlag();
   const rolle = useStore((state) => state.rolle);
@@ -316,11 +315,11 @@ export default function PraesensScreen() {
     formatAnkerNavn(navneDele[id], fallbackNavn(id));
 
   return (
-    <LoadGate>
+    <LoadGate header={<TopBar title="Præsensliste" />}>
       <ScrollView
         style={{ flex: 1, backgroundColor: Colors.surfaceGround }}
         contentContainerStyle={{
-          paddingTop: insets.top + 12,
+          paddingTop: Space[3],
           paddingHorizontal: 14,
           paddingBottom: 42,
         }}
@@ -367,8 +366,7 @@ export default function PraesensScreen() {
             }}
           >
             <View style={{ alignItems: 'center' }}>
-              <Kicker size={9.5} color={Colors.inkMuted}>Slægten Reventlow</Kicker>
-              <Serif size={36} style={{ marginTop: 9, lineHeight: 39 }}>Præsensliste</Serif>
+              <Kicker color={Colors.inkMuted}>Slægten Reventlow</Kicker>
               <Body
                 size={12.5}
                 color={Colors.inkMuted}

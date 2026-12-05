@@ -59,6 +59,9 @@ export const NavigationSize = {
   cardGap: 10,
   sheetHandleWidth: 40,
   sheetMaxHeight: '74%',
+  drawerWidth: 314,
+  menuRow: 48,
+  homeBrandScroll: 120,
 } as const;
 
 // Skygger — README §6
@@ -88,6 +91,8 @@ export const Motion = {
   riseDuration: 620,
   riseTranslate: 13,
   riseDelays: [40, 100, 160, 220, 280],
+  brandFadeDuration: 180,
+  drawerDuration: 320,
   // Variant C snap (senere)
   snapDuration: 420,
   haptic: 6,

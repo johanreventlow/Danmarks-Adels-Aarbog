@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { GeoMap } from '@/components/GeoMap';
 import { LoadGate } from '@/components/LoadGate';
+import { TabTopBar } from '@/components/TabTopBar';
 import { TopBar } from '@/components/TopBar';
 import { Body, BtnLabel } from '@/components/Typography';
 import { filterByLineage, kanoniskeLinjerPrPerson, synligeLinjer } from '@daa/core';
@@ -14,7 +15,7 @@ import { useGeoOnMount } from '@/hooks/useGeoOnMount';
 import { useStore } from '@/store/useStore';
 import { Border, Colors } from '@/theme/tokens';
 
-export default function KortScreen() {
+export default function KortScreen({ fane = false }: { fane?: boolean }) {
   const router = useRouter();
   const model = useStore((s) => s.model);
   const geo = useStore((s) => s.geo);
@@ -31,7 +32,7 @@ export default function KortScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <TopBar title="Slægtens kort" />
+      {fane ? <TabTopBar title="Kort" /> : <TopBar title="Slægtens kort" />}
       <LoadGate>
         <View style={{ flex: 1 }}>
           <View style={styles.chipRow}>

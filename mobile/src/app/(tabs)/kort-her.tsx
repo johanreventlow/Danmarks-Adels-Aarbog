@@ -1,1 +1,5 @@
-export { default } from '@/components/KortSkaerm';
+import KortSkaerm from '@/components/KortSkaerm';
+
+export default function KortHer() {
+  return <KortSkaerm fane />;
+}

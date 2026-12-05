@@ -9,11 +9,10 @@ import {
   FlatList, type ListRenderItem, Pressable, RefreshControl, View,
   type ViewToken,
 } from 'react-native';
-import { HomeTopBar } from '../../components/HomeTopBar';
 import { LoadGate } from '../../components/LoadGate';
-import { MenuDrawer } from '../../components/MenuDrawer';
 import { Rise } from '../../components/Rise';
 import { useAabnSlaegtArk } from '../../components/SlaegtArk';
+import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
@@ -23,10 +22,10 @@ import { personerMedBillede } from '../../data/personerMedBillede';
 import { counts } from '../../data/selectors';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
-import { useBookmarks } from '../../lib/bookmarks';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
+import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
 import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Fonts } from '../../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize } from '../../theme/tokens';
 
 const SLAEGT = 'Reventlow';
 const ROW_STYLE = { paddingHorizontal: 16, paddingTop: 13 } as const;
@@ -42,7 +41,6 @@ export default function HomeScreen() {
   const meId = useStore(selectMeId);
   // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
   const focusId = useStore(selectDitFokus);
-  const canonMap = useStore((s) => s.canonicalIdById);
   const session = useStore((s) => s.session);
   const livsdatoBy = useStore((s) => s.livsdatoBy);
   const haendelserBy = useStore((s) => s.haendelserBy);
@@ -53,15 +51,14 @@ export default function HomeScreen() {
   const biosStatus = useStore((s) => s.biosStatus);
   const loadEpoch = useStore((s) => s.loadEpoch);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const aabnArk = useAabnSlaegtArk();
   const [showBrand, setShowBrand] = useState(false);
 
   const bookmarkOwnerId = session?.user?.id ?? null;
   const {
-    has, toggle, canSave, count, ready: bookmarksReady,
+    has, toggle, canSave, ready: bookmarksReady,
     hydrationVersion: bookmarkHydrationVersion, ids: bookmarkedIdSet,
-  } = useBookmarks(bookmarkOwnerId, canonMap);
+  } = useFaellesBogmaerker();
   const saveOrPrompt = useCallback(
     (id: string) => { if (canSave) toggle(id); else router.push('/min-side'); },
     [canSave, toggle, router],
@@ -292,18 +289,19 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <LoadGate>
-      <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
-        <HomeTopBar
-          onMenu={() => setDrawerOpen(true)}
-          onBookmarks={() => router.push('/min-side/bogmaerker')}
-          savedCount={count}
-          showBrand={showBrand}
-        />
+    <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
+      <TabTopBar
+        title="Danmarks Adels Aarbog"
+        brand={{
+          synligt: showBrand,
+          ikon: <Image source={require('../../../assets/daf-logo.png')} style={{ width: NavigationSize.smallCrest, height: NavigationSize.smallCrest }} contentFit="contain" />,
+        }}
+      />
+      <LoadGate>
         <FlatList
           data={shown}
           keyExtractor={(item) => item.id}
-          onScroll={(e) => setShowBrand(e.nativeEvent.contentOffset.y > 120)}
+          onScroll={(e) => setShowBrand(e.nativeEvent.contentOffset.y > NavigationSize.homeBrandScroll)}
           scrollEventThrottle={32}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Colors.bordeaux} />}
           onEndReached={handleEndReached}
@@ -314,9 +312,8 @@ export default function HomeScreen() {
           ListFooterComponent={<Footer state={appending ? 'appending' : done ? 'done' : 'more'} />}
           renderItem={renderItem}
         />
-        <MenuDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />
-      </View>
-    </LoadGate>
+      </LoadGate>
+    </View>
   );
 }
 

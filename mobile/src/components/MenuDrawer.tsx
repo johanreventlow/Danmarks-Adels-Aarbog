@@ -1,121 +1,161 @@
-// Venstre menu-drawer (spec §5, design drawerX-blok). Slægt-header + nummereret nav-liste
-// (flyttet ud af forsiden) + konto-footer. Åbnes fra HomeTopBar's hamburger.
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter, type Href } from 'expo-router';
-import { useEffect, useRef } from 'react';
-import { Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useStore } from '../store/useStore';
-import { Border, Colors, Fonts } from '../theme/tokens';
-import { CrestRing } from './CrestRing';
-import { useAabnSlaegtArk } from './SlaegtArk';
-import { Body, BtnLabel, Kicker, Serif } from './Typography';
-
-const DRAWER_W = 314;
-
-type NavItem = { no: string; title: string; sub: string; href: Href };
-const NAV: NavItem[] = [
-  { no: '01', title: 'Stamtræ', sub: 'Naviger op, ned og til siden', href: '/dit-stamtrae' },
-  { no: '02', title: 'Om slægten', sub: 'Historisk indledning', href: '/slaegt/reventlow/om' },
-  { no: '03', title: 'Besiddelser', sub: 'Godser, gårde og len og deres ejere', href: '/slaegt/reventlow/besiddelser' },
-  { no: '04', title: 'Slægtens kort', sub: 'Steder på kort', href: '/slaegt/reventlow/besiddelser?visning=kort' },
-  { no: '05', title: 'Slægtens våben', sub: 'Autoriseret våben og gengivelser', href: '/slaegt/reventlow/vaaben' },
-  { no: '06', title: 'Er vi i familie?', sub: 'Find slægtskabet', href: '/slaegtskab' },
-  { no: '07', title: 'Søg', sub: 'Bladr blandt personer', href: '/soeg' },
-  { no: '08', title: 'Bogmærker', sub: 'Blade du har gemt', href: '/min-side/bogmaerker' },
-  { no: '09', title: 'Præsensliste', sub: 'Levende medlemmer efter linje og gren', href: '/slaegt/reventlow/praesens' },
-];
+import appConfig from '../../app.json';
+import { useFaellesBogmaerker } from '../navigation/BogmaerkerProvider';
+import { selectMeId, useStore } from '../store/useStore';
+import { Border, Colors, Motion, NavigationSize, Space, Type } from '../theme/tokens';
+import { InitialBadge } from './InitialBadge';
+import { Body, BtnLabel, Kicker, Mono, Serif } from './Typography';
 
 export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const drawerWidth = Math.min(width - Space[5], NavigationSize.drawerWidth);
   const session = useStore((s) => s.session);
+  const rolle = useStore((s) => s.rolle);
   const doSignOut = useStore((s) => s.doSignOut);
+  const mig = useStore((s) => {
+    const id = selectMeId(s);
+    return id ? s.model?.byId[id]?.name : undefined;
+  });
+  const { count } = useFaellesBogmaerker();
+  const [loggerUd, setLoggerUd] = useState(false);
+  const [logudFejl, setLogudFejl] = useState(false);
+  const redaktoer = session && rolle === 'redaktion';
+  const metadata = session?.user?.user_metadata;
+  const profilnavn = [metadata?.full_name, metadata?.name]
+    .find((navn): navn is string => typeof navn === 'string' && navn.trim() !== '')?.trim();
+  const navn = profilnavn ?? session?.user?.email;
+  const navne = profilnavn?.split(/\s+/);
+  const initialer = navne && navne.length > 1
+    ? (navne[0][0] + navne[navne.length - 1][0]).toLocaleUpperCase('da-DK')
+    : undefined;
 
-  const aabnArk = useAabnSlaegtArk();
-  const aabnEfterLuk = useRef(false);
-
-  const skiftSlaegt = () => {
-    // iOS skal afslutte præsentationen af menuens Modal, før arket kan vises.
-    aabnEfterLuk.current = Platform.OS === 'ios';
-    onClose();
-    if (!aabnEfterLuk.current) aabnArk();
-  };
-
-  const efterLuk = () => {
-    if (!aabnEfterLuk.current) return;
-    aabnEfterLuk.current = false;
-    aabnArk();
-  };
-  const prog = useSharedValue(0); // 0 = lukket, 1 = åben
+  const prog = useSharedValue(0);
   useEffect(() => {
-    prog.value = withTiming(visible ? 1 : 0, { duration: 320 });
+    prog.value = withTiming(visible ? 1 : 0, { duration: Motion.drawerDuration });
   }, [visible, prog]);
   const scrimStyle = useAnimatedStyle(() => ({ opacity: prog.value }));
-  const drawerStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (prog.value - 1) * DRAWER_W }] }));
+  const drawerStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (prog.value - 1) * drawerWidth }] }));
 
   const go = (href: Href) => {
     onClose();
     router.push(href);
   };
 
+  const logUd = async () => {
+    setLoggerUd(true);
+    setLogudFejl(false);
+    try {
+      await doSignOut();
+      onClose();
+    } catch {
+      setLogudFejl(true);
+    } finally {
+      setLoggerUd(false);
+    }
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} onDismiss={efterLuk}>
-      <Animated.View style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(20,17,13,0.4)' }, scrimStyle]}>
-        <Pressable style={{ flex: 1 }} onPress={onClose} />
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <Animated.View style={[styles.scrim, scrimStyle]}>
+        <Pressable accessible={false} style={styles.fill} onPress={onClose} />
       </Animated.View>
 
-      <Animated.View
-        style={[{
-          position: 'absolute', top: 0, bottom: 0, left: 0, width: DRAWER_W,
-          backgroundColor: Colors.surfaceGround, borderRightWidth: 1, borderRightColor: Border.light,
-        }, drawerStyle]}>
-        <ScrollView contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }}>
-          {/* Slægt-header */}
-          <View style={{ paddingHorizontal: 22, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: Border.faint }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-              <CrestRing letter="R" size={38} />
-              <View>
-                <Kicker size={8} color={Colors.inkMuted}>Slægt</Kicker>
-                <Serif size={22} style={{ lineHeight: 22 }}>Reventlow</Serif>
-              </View>
-            </View>
-            <Pressable onPress={skiftSlaegt} style={{ marginTop: 11 }}>
-              <BtnLabel size={12} color={Colors.bordeaux}>Skift slægt ▾</BtnLabel>
+      <Animated.View accessibilityViewIsModal style={[styles.drawer, { width: drawerWidth }, drawerStyle]}>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom + Space[4] }]}>
+          <View style={styles.heading}>
+            <Kicker accessibilityRole="header" color={Colors.goldInk} style={styles.label}>MIN SIDE</Kicker>
+            <Pressable accessibilityRole="button" accessibilityLabel="Luk menu" onPress={onClose} style={styles.close}>
+              <Ionicons name="close-outline" size={NavigationSize.smallCrest} color={Colors.ink} />
             </Pressable>
           </View>
+          {session ? (
+            <View style={styles.profile}>
+              <InitialBadge name={navn ?? ''} initials={initialer} size={NavigationSize.pressTarget} />
+              <View style={styles.fill}>
+                <Serif size={Type.name.fontSize}>{navn ?? 'Logget ind'}</Serif>
+                <Body>{redaktoer ? 'Redaktør' : 'Medlem'}</Body>
+              </View>
+            </View>
+          ) : (
+            <Pressable accessibilityRole="link" onPress={() => go('/min-side')} style={styles.login}>
+              <BtnLabel color={Colors.bordeaux}>Log ind</BtnLabel>
+            </Pressable>
+          )}
 
-          {/* Nav-liste */}
-          <View style={{ paddingVertical: 8 }}>
-            {NAV.map((n) => (
-              <Pressable key={n.no} onPress={() => go(n.href)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingHorizontal: 22 }}>
-                <Serif size={15} italic color={Colors.goldInk} style={{ width: 22, fontFamily: Fonts.serifItalic }}>{n.no}</Serif>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Serif size={19} style={{ lineHeight: 20 }}>{n.title}</Serif>
-                  <Body size={11} color={Colors.inkMuted}>{n.sub}</Body>
-                </View>
-                <Serif size={16} color={Colors.inkMuted}>›</Serif>
-              </Pressable>
-            ))}
-          </View>
+          <MenuLink title="Bogmærker" count={count} onPress={() => go('/min-side/bogmaerker')} />
+          <MenuLink
+            title="Det er mig"
+            subtitle={mig ? `Din forfar i Aarbogen: ${mig}` : 'Vælg hvem du er i Aarbogen'}
+            onPress={() => go('/min-side')}
+          />
+          {redaktoer && <MenuLink title="Redaktionen" onPress={() => go('/redaktion')} />}
 
-          {/* Konto-footer */}
-          <View style={{ paddingHorizontal: 22, paddingTop: 14, marginTop: 6, borderTopWidth: 1, borderTopColor: Border.faint }}>
-            {session ? (
-              <>
-                <Body size={13} color={Colors.ink} style={{ marginBottom: 8 }}>{session.user?.email ?? 'Logget ind'}</Body>
-                <Pressable onPress={() => { void doSignOut(); }}>
-                  <BtnLabel size={12} color={Colors.bordeaux}>Log ud</BtnLabel>
-                </Pressable>
-              </>
-            ) : (
-              <Pressable onPress={() => go('/min-side')}>
-                <BtnLabel size={13} color={Colors.bordeaux}>Log ind som medlem eller redaktør ›</BtnLabel>
+          <View style={styles.footer}>
+            {session && (
+              <Pressable accessibilityRole="button" disabled={loggerUd} onPress={logUd} style={styles.login}>
+                <BtnLabel color={Colors.bordeaux}>Log ud</BtnLabel>
               </Pressable>
             )}
+            {session && logudFejl && <Body accessibilityRole="alert" color={Colors.danger}>Kunne ikke logge ud. Prøv igen.</Body>}
+            <Mono style={styles.label}>version {appConfig.expo.version}</Mono>
           </View>
         </ScrollView>
       </Animated.View>
     </Modal>
   );
 }
+
+function MenuLink({ title, subtitle, count, onPress }: {
+  title: string;
+  subtitle?: string;
+  count?: number;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={count === undefined ? title : `${title}, ${count} gemt`}
+      accessibilityHint={subtitle}
+      onPress={onPress}
+      style={styles.row}>
+      <View style={styles.fill}>
+        <Serif size={Type.name.fontSize}>{title}</Serif>
+        {subtitle && <Body size={Type.ui.fontSize} style={styles.subtitle}>{subtitle}</Body>}
+      </View>
+      {count !== undefined && <Mono>{count}</Mono>}
+      <Serif size={Type.name.fontSize} color={Colors.inkMuted}>›</Serif>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: Colors.scrim },
+  drawer: {
+    position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: Colors.surfaceGround,
+    borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: Border.light,
+  },
+  content: { flexGrow: 1, paddingHorizontal: Space[5] },
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  label: { fontSize: Type.label.fontSize },
+  close: {
+    minWidth: NavigationSize.pressTarget, minHeight: NavigationSize.pressTarget,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: Space[3], marginBottom: Space[3] },
+  login: { minHeight: NavigationSize.pressTarget, justifyContent: 'center' },
+  row: {
+    minHeight: NavigationSize.menuRow, flexDirection: 'row', alignItems: 'center',
+    gap: Space[2], paddingVertical: Space[2],
+  },
+  subtitle: { fontSize: Type.ui.fontSize, lineHeight: Type.ui.lineHeight },
+  footer: { marginTop: 'auto', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Border.light, paddingTop: Space[3] },
+});
