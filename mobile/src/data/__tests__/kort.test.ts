@@ -157,6 +157,32 @@ describe('stedetsIndhold', () => {
     ]);
   });
 
+  test.each([
+    [[1800, 1800], [1800]],
+    [[1801, 1800, 1800], [1800, 1801]],
+  ])('samler ens fødselsår %j og bevarer uenighed mellem udgaver', (aar, visteAar) => {
+    const indhold = stedetsIndhold(noegle, aar.map((year) => punkt({ year })), model, tomAux);
+    expect(indhold?.antalPersoner).toBe(1);
+    expect(indhold?.begivenheder).toEqual([{
+      personId: '1', navn: 'Ada Prøvesen',
+      begivenheder: visteAar.map((aar) => ({ kind: 'fødsel', aar })),
+    }]);
+  });
+
+  test('samler vielser med samme partnersæt, også når udgaverne bytter om på partnerne', () => {
+    const modelMedVielser = modelMed([
+      { id: 'f1', p1: '1', p2: '2', p2_name: null, year: null },
+      { id: 'f2', p1: '2', p2: '1', p2_name: null, year: null },
+      { id: 'f3', p1: '1', p2: '3', p2_name: null, year: null },
+    ]);
+    const punkter = [vielse, { ...vielse, unionId: 'f2' }, { ...vielse, unionId: 'f3' }];
+    const indhold = stedetsIndhold(noegle, punkter, modelMedVielser, tomAux);
+    expect(indhold?.antalPersoner).toBe(3);
+    expect(indhold?.begivenheder.map(({ personId, begivenheder }) => [
+      personId, begivenheder.map(({ partnere }) => partnere?.map(({ id }) => id)),
+    ])).toEqual([['1', [['2'], ['3']]], ['2', [['1']]], ['3', [['1']]]]);
+  });
+
   test('vielse med skjult partner viser kun den synlige persons linje', () => {
     const indhold = stedetsIndhold(noegle, [vielse], skjultPartner, tomAux);
     expect(indhold?.antalPersoner).toBe(1);
@@ -164,6 +190,24 @@ describe('stedetsIndhold', () => {
       { personId: '1', navn: 'Ada Prøvesen', begivenheder: [{ kind: 'vielse', aar: null }] },
     ]);
     expect(indhold?.begivenheder[0].begivenheder[0].partnere ?? []).toEqual([]);
+  });
+
+  test('beholder vielser med forskellige skjulte partnere uden at vise partnerne', () => {
+    const medSkjultePartnere = modelMed([
+      { id: 'f1', p1: '1', p2: 'skjult1', p2_name: null, year: null },
+      { id: 'f2', p1: '1', p2: 'skjult1', p2_name: null, year: null },
+      { id: 'f3', p1: '1', p2: 'skjult2', p2_name: null, year: null },
+    ]);
+    const punkter = [vielse, { ...vielse, unionId: 'f2' }, { ...vielse, unionId: 'f3' }];
+    const indhold = stedetsIndhold(noegle, punkter, medSkjultePartnere, tomAux);
+    expect(indhold?.antalPersoner).toBe(1);
+    expect(indhold?.begivenheder).toEqual([{
+      personId: '1', navn: 'Ada Prøvesen',
+      begivenheder: [
+        { kind: 'vielse', aar: null, partnere: [] },
+        { kind: 'vielse', aar: null, partnere: [] },
+      ],
+    }]);
   });
 
   test('viser begge synlige partnere med links til hinanden', () => {

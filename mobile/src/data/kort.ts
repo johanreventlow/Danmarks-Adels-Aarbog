@@ -1,4 +1,4 @@
-import { byggEjerraekke, distanceKm, periodeTekst, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson } from '@daa/core';
+import { byggEjerraekke, distanceKm, periodeTekst, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson, type Union } from '@daa/core';
 import { ejerRelationer, ejerTekst } from './besiddelser';
 import type { Aux } from './types';
 
@@ -22,14 +22,14 @@ export function stedsnoegle(p: LatLon): string {
   return `${koordinat(p.lat)},${koordinat(p.lon)}`;
 }
 
-type SynligtPunkt = { punkt: GeoPoint; personer: ModelPerson[] };
+type SynligtPunkt = { punkt: GeoPoint; personer: ModelPerson[]; union?: Union };
 
 function synligtPunkt(punkt: GeoPoint, model: Model): SynligtPunkt | null {
   if (punkt.kind === 'estate') return { punkt, personer: [] };
   const union = punkt.kind === 'vielse' && punkt.unionId ? model.indexes.unionById[punkt.unionId] : undefined;
   const ids = punkt.kind === 'vielse' ? [union?.p1, union?.p2] : [punkt.personId];
   const personer = [...new Set(ids)].flatMap((id) => id && model.byId[id] ? [model.byId[id]] : []);
-  return personer.length ? { punkt, personer } : null;
+  return personer.length ? { punkt, personer, union } : null;
 }
 
 function opsummer(punkter: SynligtPunkt[]) {
@@ -159,17 +159,24 @@ function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux): StedGrupp
 
 function begivenhedLinjer(punkter: SynligtPunkt[]): BegivenhedLinje[] {
   const linjer = new Map<ModelPerson, BegivenhedLinje>();
+  const visteBegivenheder = new Set<string>();
   const sorteringsaar = (aar: number | null, person: ModelPerson) => aar ?? person.born ?? Infinity;
-  for (const { punkt, personer } of punkter) {
+  for (const { punkt, personer, union } of punkter) {
+    // Uden begge partner-id'er kan kun gentagelser af samme union genkendes.
+    const partnersaet = union?.p1 && union.p2 ? [union.p1, union.p2].sort() : union?.id;
     for (const person of personer) {
+      const noegle = JSON.stringify([person.id, punkt.kind, punkt.year, partnersaet]);
+      if (visteBegivenheder.has(noegle)) continue;
+      visteBegivenheder.add(noegle);
+
+      const begivenhed: BegivenhedLinje['begivenheder'][number] = { kind: punkt.kind, aar: punkt.year };
+      if (punkt.kind === 'vielse') {
+        begivenhed.partnere = personer.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, navn: p.name }));
+      }
       let linje = linjer.get(person);
       if (!linje) {
         linje = { personId: person.id, navn: person.name, begivenheder: [] };
         linjer.set(person, linje);
-      }
-      const begivenhed: BegivenhedLinje['begivenheder'][number] = { kind: punkt.kind, aar: punkt.year };
-      if (punkt.kind === 'vielse') {
-        begivenhed.partnere = personer.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, navn: p.name }));
       }
       linje.begivenheder.push(begivenhed);
     }
