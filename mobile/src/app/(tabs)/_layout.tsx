@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useCallback, useState } from 'react';
 import type { ColorValue } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorgIcon } from '../../components/BorgIcon';
 import { MenuDrawer } from '../../components/MenuDrawer';
 import { SkjoldIcon } from '../../components/SkjoldIcon';
@@ -17,7 +18,12 @@ function tabIcon(name: IconName) {
   );
 }
 
+const FANEBJAELKE = 49;
+
 export default function TabsLayout() {
+  const { bottom } = useSafeAreaInsets();
+  // Uden sikkerhedsfelt (fx Android med knapper) får teksten stadig lidt luft.
+  const bundLuft = Math.max(bottom, 8);
   const [arkAabent, setArkAabent] = useState(false);
   const aabnArk = useCallback(() => setArkAabent(true), []);
   const [menuAaben, setMenuAaben] = useState(false);
@@ -31,10 +37,12 @@ export default function TabsLayout() {
             headerShown: false,
             tabBarActiveTintColor: Colors.bordeaux,
             tabBarInactiveTintColor: Colors.inkMuted,
+            // Apples fanebjælke: 49 pt plus telefonens sikkerhedsfelt under den (hjem-stregen og de runde
+            // hjørner). En fast højde overskrev feltet, så de yderste ikoner sad klemt i hjørnerne.
             tabBarStyle: {
-              height: 66,
-              paddingTop: 8,
-              paddingBottom: 10,
+              height: FANEBJAELKE + bundLuft,
+              paddingTop: 6,
+              paddingBottom: bundLuft,
               backgroundColor: Colors.surfaceRaised,
               borderTopColor: Border.light,
             },
