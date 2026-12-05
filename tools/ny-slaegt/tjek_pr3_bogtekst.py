@@ -89,7 +89,7 @@ def main() -> int:
         "kontekstlinjer": 11,
         "ulaeste_overskrifter": 0,
         "nummererede": 93,
-        "unummererede": 6,
+        "unummererede": 8,
         "strukturprofiler": 3,
         "tekster": 3,
         "slugs_kun_i_profiler": 0,

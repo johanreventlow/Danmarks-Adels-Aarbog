@@ -38,8 +38,7 @@ BLANK_TEKST_RE <- "(*UTF)^[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\
 IMPORT_RENDITION_KEY_V2 <- "daa-2018-20-pdftotext-r2-7b"
 
 import_rendition_key_v2 <- function(key) {
-  if (!is.character(key) || length(key) != 1L ||
-      !key %in% c(IMPORT_RENDITION_KEY_V2, "daa-2018-20-pdftotext-r2")) {
+  if (!identical(key, IMPORT_RENDITION_KEY_V2)) {
     stop("EXPORT_IMPORT_RENDITION_INVALID", call. = FALSE)
   }
   key

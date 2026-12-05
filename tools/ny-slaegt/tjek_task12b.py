@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import re
 from pathlib import Path
@@ -22,8 +23,8 @@ PROFILE_FILES = {
     "placering": "daa-2018-20-r2-placement-v1.json",
     "forslag": "daa-2018-20-r2*interpretation-proposal-v1.json",
 }
-ANTAL = {"structure_create": 3, "source_evidence": 102, "clause_evidence": 102,
-         "record_persona_create": 99, "header_evidence": 44, "record_placement": 93}
+ANTAL = {"structure_create": 3, "source_evidence": 104, "clause_evidence": 104,
+         "record_persona_create": 101, "header_evidence": 44, "record_placement": 93}
 
 
 def main():
@@ -62,6 +63,15 @@ def main():
             return 2
         if json.loads(result[0])["antal"] != ANTAL:
             print("FORBEREDELSE_TAELLING_AFVIGER", file=sys.stderr)
+            return 2
+        elements = json.loads(batches[0][Path("preview.json")])["elementer"]
+        keys = {e["noegle"]["record_key"]: e["grundlag"]["category"]
+                for e in elements if e["dependency_class"] == "source_evidence"}
+        uden_nummer = {key for key in keys if key.startswith("record-")}
+        placeringer = {e["noegle"]["record_key"] for e in elements if e["dependency_class"] == "record_placement"}
+        if (Counter(keys.values()) != {"person_post": 101, "slaegt_tekst": 3}
+                or len(uden_nummer) != 8 or uden_nummer & placeringer):
+            print("FORBEREDELSE_RECORD_DAEKNING_AFVIGER", file=sys.stderr)
             return 2
         sys.stdout.buffer.writelines(result)
     return 0

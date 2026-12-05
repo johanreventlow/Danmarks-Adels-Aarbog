@@ -5,7 +5,7 @@ Brug:
 
     python3 tools/ny-slaegt/r2_kildeevidens.py --rendition work_2018_saerudgave/task-12d/rendition_7b.txt \\
         --profile .claude/skills/daa-extract/references/reimport-profiles/daa-2018-20-r2-source-evidence-v1.json \\
-        --stamtavle-sider 370-384,404,406-409 --forventet '{"VI":43,"VII":10,"VIII":15,"S404":25,"unummererede":6}' \\
+        --stamtavle-sider 370-384,404-412 --forventet '{"VI":43,"VII":10,"VIII":15,"S404":25,"unummererede":8}' \\
         [--slaegt-profil <slaegt-tekst-profil.json> --slaegt-tekster work_2018_saerudgave/task-12d/slaegt_tekster_7b.json] \\
         [--output-dir work_2018_saerudgave/r2-manifester]
 

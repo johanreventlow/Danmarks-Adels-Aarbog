@@ -19,7 +19,9 @@ Kædefilen (``import-chain-v2``)::
 
 Stierne er relative til kædefilen. ``preview_sha256`` og ``authorization`` er valgfri: et trin uden dem venter.
 For L1a køres kæden først med ``--stop-foer-s4``. Efter S2b returnerer den ``klar_til_s3``;
-efter begge særskilte S3-importbatches genoptages kæden uden flaget, så S4 kan køres.
+den status har exit 0 ligesom ``faerdig``. Når kæden angiver ``s3_profiler``, kræver S4 under
+``--apply`` to finaliserede S3-manifester under samme import og godkendte pakke-sha. Driveren
+kontrollerer dem som replay med ``--dry-run`` før første S4-trin.
 
 Før noget køres (``KaedeFejl``, exit 2):
 
@@ -70,14 +72,18 @@ sys.path.insert(0, str(HER))
 
 import build_import_manifest as bim  # noqa: E402
 from afgoerelsespakke import PakkeFejl, package_sha256, validate_package  # noqa: E402
+from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
 
 SCHEMA_VERSION = "import-chain-v2"
 KAEDE_KLASSER = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
                  "header_evidence", "record_placement")
 KAEDE_NOEGLER = {"schema_version", "import_id", "pakke", "steps"}
+S3_ARTER = ("person_post", "slaegt_tekst")
+S3_KLASSE = "interpretation_proposal"
 STEP_NOEGLER = {"navn", "klasse", "profil", "manifest"}
 STEP_VALGFRI = {"preview_sha256", "authorization"}
+IMPORT_PROFILER_FIL = "import-profiler.json"
 OK_STATUS = ("finalized", "already_applied")
 #: Prøvens svar: already_applied = færdig; finalized = trinnet ville skrive (rullet tilbage).
 PROEVE_STATUS = ("already_applied", "finalized")
@@ -106,7 +112,9 @@ def _krav(betingelse: bool, kode: str, besked: str = "") -> None:
 
 def _laes_json(sti: Path, kode: str) -> Any:
     try:
-        return json.loads(sti.read_text(encoding="utf-8"))
+        raw = sti.read_text(encoding="utf-8")
+        strict_json_loads(raw)
+        return json.loads(raw)
     except (OSError, ValueError):
         raise KaedeFejl(kode, str(sti.name)) from None
 
@@ -115,8 +123,14 @@ def laes_kaede(sti: Path) -> dict:
     """Indlæs og valider kædefilens form (profiler, pakke og manifester læses af koer_kaede)."""
     sti = Path(sti)
     kaede = _laes_json(sti, "KAEDE_ULAESELIG")
-    _krav(isinstance(kaede, dict) and set(kaede) == KAEDE_NOEGLER and kaede["schema_version"] == SCHEMA_VERSION,
+    _krav(isinstance(kaede, dict) and KAEDE_NOEGLER <= set(kaede) <= KAEDE_NOEGLER | {"s3_profiler"}
+          and kaede["schema_version"] == SCHEMA_VERSION,
           "KAEDE_FORM_UGYLDIG", f"kædefilen skal være {sorted(KAEDE_NOEGLER)} med schema_version {SCHEMA_VERSION}")
+    if "s3_profiler" in kaede:
+        s3 = kaede["s3_profiler"]
+        _krav(isinstance(s3, dict) and set(s3) == set(S3_ARTER)
+              and all(isinstance(s, str) and s.strip() for s in s3.values())
+              and len(set(s3.values())) == len(S3_ARTER), "KAEDE_FORM_UGYLDIG", "s3_profiler")
     _krav(isinstance(kaede["import_id"], str) and UUID_RE.fullmatch(kaede["import_id"]) is not None,
           "KAEDE_FORM_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     _krav(isinstance(kaede["pakke"], str) and kaede["pakke"].strip(), "KAEDE_FORM_UGYLDIG", "pakke skal være en sti")
@@ -178,8 +192,8 @@ def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> str:
     return package_sha256(pkg)
 
 
-def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: str) -> str:
-    """Tjek trinnets manifest mod kæden; returnerer filhashen."""
+def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: str) -> tuple[str, list]:
+    """Tjek trinnets manifest mod kæden; returnerer filhashen og operationerne."""
     rå = sti.read_bytes()
     try:
         manifest = json.loads(rå.decode("utf-8"))
@@ -197,14 +211,15 @@ def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: 
           and src.get("id") == profil["source_id"], "KAEDE_PROFIL_AFVIGER",
           f"{step['navn']}: manifestets source svarer ikke til profilfilen")
     klasser = {o.get("dependency_class") for o in manifest["operations"] if isinstance(o, dict)}
-    _krav(manifest["operations"] and klasser == {step["klasse"]}, "KAEDE_KLASSE_AFVIGER",
+    _krav(manifest["operations"] and all(isinstance(o, dict) for o in manifest["operations"])
+          and klasser == {step["klasse"]}, "KAEDE_KLASSE_AFVIGER",
           f"{step['navn']}: operationerne skal alle være {step['klasse']}")
     navn = bim.TAELLING[step["klasse"]]
     forventet = profil["expected_counts"][navn]
     afvig = {k: v for k, v in profil["expected_counts"].items() if manifest["expected_counts"].get(k, 0) != v}
     _krav(len(manifest["operations"]) == forventet and not afvig, "KAEDE_TAELLING_AFVIGER",
           f"{step['navn']}: {len(manifest['operations'])} operationer, profilen pinner {forventet} ({navn})")
-    return hashlib.sha256(rå).hexdigest()
+    return hashlib.sha256(rå).hexdigest(), manifest["operations"]
 
 
 def standard_runner(argv: list) -> "tuple[int, str, str]":
@@ -212,8 +227,8 @@ def standard_runner(argv: list) -> "tuple[int, str, str]":
     return r.returncode, r.stdout, r.stderr
 
 
-def _runner_status(stdout: str) -> "str | None":
-    """Runnerens status fra dens JSON-uddata (hele stdout eller det sidste JSON-objekt)."""
+def _runner_resultat(stdout: str) -> dict:
+    """Runnerens JSON-uddata (hele stdout eller det sidste JSON-objekt)."""
     try:
         resultat = json.loads(stdout)
     except ValueError:
@@ -221,8 +236,13 @@ def _runner_status(stdout: str) -> "str | None":
         try:
             resultat = json.loads(stdout[start + 1:]) if start >= 0 else None
         except ValueError:
-            return None
-    return resultat.get("status") if isinstance(resultat, dict) and isinstance(resultat.get("status"), str) else None
+            return {}
+    return resultat if isinstance(resultat, dict) else {}
+
+
+def _runner_status(stdout: str) -> "str | None":
+    status = _runner_resultat(stdout).get("status")
+    return status if isinstance(status, str) else None
 
 
 def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
@@ -231,7 +251,56 @@ def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
     return f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")
 
 
-def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False) -> dict:
+def _s3_replay(basis, kaede, manifester, s3_sha, s1_records, runner):
+    """Kræv replay af ét eksakt S3-manifest pr. observationsart i samme import."""
+    _krav(len(manifester) == len(S3_ARTER) and isinstance(s3_sha, str) and HEX64.fullmatch(s3_sha),
+          "KAEDE_S3_MANGLER", "angiv begge --s3-manifest og den godkendte --s3-pakke-sha256")
+    code = "KAEDE_S3_GRUNDLAG_AFVIGER"
+    profiler = {}
+    for art, path in kaede["s3_profiler"].items():
+        try:
+            p = load_profile(basis / path, allow_proposal=True)
+        except ProfileError:
+            raise KaedeFejl(code) from None
+        _krav(p.get("operation") == S3_KLASSE and p["writer_config"].get("helpost_observation_kind") == art
+              and p["profile_id"] not in profiler, code)
+        profiler[p["profile_id"]] = (art, p)
+
+    probes = {}
+    for path in manifester:
+        try:
+            raw = Path(path).read_bytes()
+            manifest = strict_json_loads(raw.decode("utf-8"))
+            art, p = profiler[manifest["source"]["profile_id"]]
+            preview = manifest["provenance"]["database_preview_sha256"]
+            operations = manifest["operations"]
+            keys = {o["source_record_key"] for o in operations}
+            valid = (manifest["import"] == {"id": kaede["import_id"], "package_sha256": s3_sha}
+                     and manifest["source"] == {"id": p["source_id"], "profile_id": p["profile_id"],
+                                                "profile_sha256": p["profile_sha256"]}
+                     and art not in probes and isinstance(preview, str) and HEX64.fullmatch(preview)
+                     and keys and keys == s1_records.get(art) and len(operations) == len(keys)
+                     and all(o["dependency_class"] == S3_KLASSE for o in operations))
+        except (OSError, ValueError, KeyError, TypeError):
+            raise KaedeFejl(code) from None
+        _krav(valid, code)
+        probes[art] = ["--manifest", str(path), "--manifest-sha256", hashlib.sha256(raw).hexdigest(),
+                       "--preview-sha256", preview, "--dry-run"]
+
+    batches = {}
+    for art in S3_ARTER:
+        exitcode, stdout, _ = runner(probes[art])
+        result = _runner_resultat(stdout)
+        batch_id = result.get("batch_id")
+        _krav(exitcode == 0 and result.get("status") == "already_applied"
+              and isinstance(batch_id, str) and UUID_RE.fullmatch(batch_id) and batch_id not in batches.values(),
+              "KAEDE_S3_IKKE_FINALISERET", art)
+        batches[art] = batch_id
+    return batches
+
+
+def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False,
+               s3_manifester=(), s3_pakke_sha=None) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation",
     "trin": [...], "stoppet_ved"?, "fejl"?}. En KaedeFejl betyder, at intet er kørt."""
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
@@ -239,24 +308,46 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
     sti = Path(sti)
     basis = sti.parent
     kaede = laes_kaede(sti)
+    _krav("s3_profiler" in kaede or not (basis / IMPORT_PROFILER_FIL).is_file(),
+          "KAEDE_S3_PROFILER_MANGLER", "brug forberedelsens fulde kædefil")
+    krav_s3 = modus == "apply" and "s3_profiler" in kaede and not stop_foer_s4
+    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha), "KAEDE_MODUS_UGYLDIG",
+          "S3-kontrol kræver en kæde med s3_profiler, --apply og kørsel frem til S4")
     profiler = {s["navn"]: _profil_for_trin(basis, s) for s in kaede["steps"]}
     pakke_sha = _pakke_for_kaeden(basis, kaede, profiler)
     rapport: list[dict] = []
+    s1_records: dict[str, set] = {}
+    s3_batches = {}
 
     def stop(status: str, s: dict, fejl: "str | None" = None) -> dict:
         ud = {"status": status, "trin": rapport, "stoppet_ved": s["navn"]}
         if fejl is not None:
             ud["fejl"] = fejl
+        if s3_batches:
+            ud["s3_batch_ids"] = s3_batches
         return ud
 
     for s in kaede["steps"]:
         if stop_foer_s4 and s["klasse"] == "header_evidence":
             return stop("klar_til_s3", s)
+        if krav_s3 and s["klasse"] == "header_evidence" and not s3_batches:
+            try:
+                _krav(s3_pakke_sha != pakke_sha, "KAEDE_S3_GRUNDLAG_AFVIGER")
+                s3_batches = _s3_replay(basis, kaede, s3_manifester, s3_pakke_sha, s1_records, runner)
+            except KaedeFejl as fejl:
+                return stop("stoppet", s, str(fejl))
         manifeststi = basis / s["manifest"]
         if not manifeststi.is_file() or "preview_sha256" not in s:
             return stop("venter_paa_manifest", s)
         try:
-            filsha = _tjek_manifest(manifeststi, kaede, s, profiler[s["navn"]], pakke_sha)
+            profil = profiler[s["navn"]]
+            filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha)
+            if krav_s3 and s["klasse"] == "source_evidence":
+                art = profil["fordeling"]["observation_kind"]
+                keys = [o.get("source_record_key") for o in operations]
+                _krav(art in S3_ARTER and art not in s1_records and all(isinstance(k, str) and k for k in keys)
+                      and len(set(keys)) == len(keys), "KAEDE_S3_GRUNDLAG_AFVIGER")
+                s1_records[art] = set(keys)
         except KaedeFejl as fejl:
             return stop("stoppet", s, str(fejl))
         basis_argv = ["--manifest", str(manifeststi), "--manifest-sha256", filsha, "--preview-sha256", s["preview_sha256"]]
@@ -278,20 +369,29 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
         post.update(exit=kode, status=status)
         if kode != 0 or status not in OK_STATUS:
             return stop("stoppet", s, _fejllinje(kode, status, stderr))
-    return {"status": "faerdig", "trin": rapport}
+    resultat = {"status": "faerdig", "trin": rapport}
+    if s3_batches:
+        resultat["s3_batch_ids"] = s3_batches
+    return resultat
 
 
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=(
+        "For kæder med s3_profiler tjekker --apply begge S3-manifester som replay før S4. "
+        "Klar_til_s3 og faerdig har begge exit 0."))
     parser.add_argument("--kaede", required=True, help="kædefilen (data)")
     parser.add_argument("--stop-foer-s4", action="store_true", help="stop efter S2b og returnér klar_til_s3")
+    parser.add_argument("--s3-manifest", action="append", type=Path, default=[],
+                        help="finaliseret S3-manifest, ét pr. observationsart")
+    parser.add_argument("--s3-pakke-sha256", help="SHA-256 som projektejeren godkendte for s3-pakke.json")
     gruppe = parser.add_mutually_exclusive_group(required=True)
     gruppe.add_argument("--dry-run", action="store_true")
     gruppe.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     try:
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner,
-                              stop_foer_s4=args.stop_foer_s4)
+                              stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
+                              s3_pakke_sha=args.s3_pakke_sha256)
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return EXIT["stoppet"]

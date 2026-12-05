@@ -40,7 +40,11 @@ Første slægtled
 Andet slægtled
 2.  Post E med indhold.
 Et appendiks:
-3.  En listepost uden for tavlen.
+
+Post F med indhold.
+En fortsættelse til efterskriftsposten.
+En mellemrubrik:
+Post G med indhold.
 """
 
 
@@ -50,7 +54,13 @@ def ekstra_afsnit():
 
     return {"kode": "S3", "side_fra": 3, "side_til": 4, "postsider": range(4, 5),
             "titel_sha256": sha("Kapitel C"), "stamfar_sha256": sha("Oprindelig post med indhold."),
-            "slut_sha256": sha("Et appendiks:")}
+            "slut_sha256": sha("Et appendiks:"),
+            "efterskrift": [[sha(line), art] for line, art in (
+                ("Post F med indhold.", "unummereret"),
+                ("En fortsættelse til efterskriftsposten.", "tekst"),
+                ("En mellemrubrik:", "afsnit_slut"),
+                ("Post G med indhold.", "unummereret"),
+            )]}
 
 
 def write(path, data):
@@ -89,8 +99,9 @@ def inputs(tmp_path, monkeypatch, request):
     files = {}
 
     def add(option, name, schema, **fields):
+        tagged = {"profile_schema_version": schema} if schema is not None else {}
         files.setdefault(option, []).append(write(tmp_path / f"{name}.json", {
-            **base, "profile_id": name, "profile_schema_version": schema, **fields,
+            **base, "profile_id": name, **tagged, **fields,
         }))
 
     lines = ["I", "II"] + (["S3"] if three else [])
@@ -111,7 +122,7 @@ def inputs(tmp_path, monkeypatch, request):
            "observation_extraction_method": "test", "rendition_key": "test", "rendition_kind": "pdf_text_layer",
            "rendition_metadata": meta, "run_key_prefix": "test:", "schema_version": "test"}
     seg = {"segment_profile": "2018-20-r2", "raw_text_sha256": sha}
-    kinds = {"person_post": 6, "slaegt_tekst": 3} if three else KINDS
+    kinds = {"person_post": 8, "slaegt_tekst": 3} if three else KINDS
     for kind, count in kinds.items():
         writer = dict(cfg, helpost_observation_kind=kind)
         add("kilde", f"kilde-{kind}", rp.PROFILE_SCHEMA_VERSION, **seg, pdf_sha256=pdf,
@@ -122,6 +133,9 @@ def inputs(tmp_path, monkeypatch, request):
             clause_rules_version="clause-rules-2018-20-r2-v1", segmenter_version=build_clause_ledger.segmenter_version(),
             writer_config=dict(writer, text_form="folded_projection@page_header"),
             expected_counts={"clause_evidence": count, "source_evidence": 0, "person_creates": 0})
+        add("forslag", f"forslag-{kind}", None,
+            edition="test", operation="interpretation_proposal",
+            writer_config=dict(writer, schema_version="interpretation-proposal-manifest-v1"))
 
     for option, cls, count, writer, extra in (
         ("persona", "record_persona_create", kinds["person_post"],
@@ -173,8 +187,8 @@ def test_tredje_struktur_i_pakke_og_kaede(inputs, tmp_path):
     preview = read(first / "preview.json")
     elements = preview["elementer"]
     assert Counter(e["dependency_class"] for e in elements) == {
-        "structure_create": 3, "source_evidence": 9, "clause_evidence": 9,
-        "record_persona_create": 6, "header_evidence": 7, "record_placement": 4,
+        "structure_create": 3, "source_evidence": 11, "clause_evidence": 11,
+        "record_persona_create": 8, "header_evidence": 7, "record_placement": 4,
     }
     placements = [e["grundlag"] for e in elements if e["dependency_class"] == "record_placement"]
     assert {(p["printed_number"], p["generation_local"]) for p in placements if p["slaegt_slug"] == "c"} == {
@@ -192,6 +206,10 @@ def test_tredje_struktur_i_pakke_og_kaede(inputs, tmp_path):
     chain = read(second / "kaede.json")
     assert len(chain["steps"]) == 10
     assert [s["klasse"] for s in chain["steps"][:3]] == ["structure_create"] * 3
+    eligible = set(read(second / "s3-person_post-records.json"))
+    without_number = {key for key in eligible if key.startswith("record-")}
+    assert len(eligible) == 8 and len(without_number) == 4
+    assert without_number.isdisjoint(p["source_record_key"] for p in placements)
 
 
 def test_stamtavle_uden_trykt_linje_og_ulaest_slaegtled():
@@ -200,9 +218,28 @@ def test_stamtavle_uden_trykt_linje_og_ulaest_slaegtled():
     posts, summary = segment.segmenter_stamtavle_generel(EXTRA.splitlines(), grammar)
     assert [(p["postklasse"], p["nr"], p["slaegtled_lokal"]) for p in posts] == [
         ("unummereret", None, None), ("nummereret", 1, None), ("nummereret", 2, None),
+        ("unummereret", None, None), ("unummereret", None, None),
     ]
     assert len(summary["ulaeste_overskrifter"]) == 2
     assert posts[0]["foer_lokal_id"] == "S3.1"
+    assert [(p["efter_lokal_id"], p["unummereret_nr"]) for p in posts[3:]] == [("S3.2", 1), ("S3.2", 2)]
+    assert posts[3]["raw_text"] == "Post F med indhold. En fortsættelse til efterskriftsposten."
+    assert posts[4]["raw_text"] == "Post G med indhold."
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("Et appendiks:\n", ""),
+    ("Post G med indhold.\n", ""),
+    ("En mellemrubrik:", "En ulæst mellemrubrik:"),
+    ("Post G med indhold.", "Post G med indhold.\n3.  En ulæst listepost."),
+    ("Kapitel C\n", ""),
+])
+def test_afsnittets_graenser_og_efterskrift_er_fail_closed(old, new):
+    grammar = {**segment.UDGAVE_PROFILER["2018-20-r2"], "stamtavleafsnit": ekstra_afsnit(),
+               "strukturklassifikationer": {hashlib.sha256(text.encode()).hexdigest(): "slaegtled"
+                                            for text in ("Første slægtled", "Andet slægtled")}}
+    _, summary = segment.segmenter_stamtavle_generel(EXTRA.replace(old, new).splitlines(), grammar)
+    assert summary["ulaeste_overskrifter"]
 
 
 def test_hele_kaeden_med_og_uden_mentions(inputs, tmp_path):
@@ -339,17 +376,65 @@ def test_fase_to_afviser_aendret_manifest(inputs, tmp_path, capsys):
     assert not out.exists()
 
 
+def test_fase_to_bruger_originalen_efter_autorisation_i_koerselskopi(inputs, tmp_path):
+    first, out = tmp_path / "first", tmp_path / "out"
+    assert prepare(inputs, first) == 0
+    chain = read(first / "kaede.json")
+    for step in chain["steps"]:
+        if step["klasse"] == "record_persona_create":
+            break
+        step["authorization"] = {"id": IMPORT_ID}
+    path = write(first / "kaede-koersel.json", chain)
+
+    def runner(argv):
+        if "--apply" in argv:
+            assert json.loads(argv[argv.index("--authorization") + 1]) == {"id": IMPORT_ID}
+        return 0, '{"status":"finalized"}', ""
+
+    report = ric.koer_kaede(path, modus="apply", stop_foer_s4=True, runner=runner)
+    assert report["status"] == "venter_paa_manifest"
+    assert all(t["status"] == "finalized" for t in report["trin"])
+    export = mention_export(read(first / "preview.json"))
+    mentions = write(tmp_path / "mentions.json", export)
+    assert resume(first, mentions, out) == 0
+    assert all("authorization" not in step for step in read(out / "kaede.json")["steps"])
+    assert read(out / "pakke.json")["afgoerelser"][0]["begrundelse"].startswith("Maskinelt ja")
+    write(first / "kaede.json", chain)
+    assert resume(first, mentions, tmp_path / "invalid") == 2
+    assert not (tmp_path / "invalid").exists()
+
+
+@pytest.mark.parametrize("count", [0, 1])
+def test_fase_et_kraever_begge_s3_profiler(inputs, tmp_path, capsys, count):
+    inputs[2]["forslag"] = inputs[2]["forslag"][:count]
+    out = tmp_path / "out"
+    assert prepare(inputs, out) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_PROFIL_AFVIGER"
+    assert not out.exists()
+
+
+def test_forberedelse_afviser_tvetydig_json_og_fejlformet_input(inputs, tmp_path, capsys, monkeypatch):
+    import prepare_import_chain as preparation
+
+    _, texts, _ = inputs
+    out = tmp_path / "out"
+    original = texts.read_text()
+    texts.write_text(original.replace('"slaegt_slug": "a"', '"slaegt_slug": "b", "slaegt_slug": "a"'))
+    assert prepare(inputs, out) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_TEKSTER_UGYLDIGE"
+    texts.write_text(original)
+
+    def malformed_profile(*_):
+        raise KeyError("opdigtet indhold")
+
+    monkeypatch.setattr(preparation, "build_preview", malformed_profile)
+    assert prepare(inputs, out) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_INPUT_UGYLDIG"
+    assert not out.exists()
+
+
 def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     files = inputs[2]
-    files["forslag"] = []
-    for path in files["kilde"]:
-        source = read(path)
-        config = dict(source["writer_config"], schema_version="interpretation-proposal-manifest-v1")
-        kind = config["helpost_observation_kind"]
-        files["forslag"].append(write(tmp_path / f"forslag-{kind}.json", {
-            "profile_id": f"forslag-{kind}", "profile_version": "test-v1", "source_id": 77,
-            "edition": "test", "operation": "interpretation_proposal", "writer_config": config,
-        }))
     first, second = tmp_path / "first", tmp_path / "second"
     assert prepare(inputs, first) == 0
     preview = read(first / "preview.json")
@@ -396,6 +481,55 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     }
     assert {row["runner_manifest_sha256"] for row in package["runner_output"]} == {"b" * 64}
     assert not read(second / "pakke.json")["runner_output"]
+
+    from afgoerelsespakke import package_sha256
+    frozen_sha = package_sha256(package)
+    manifests = []
+    for p in profiles[-2:]:
+        pid = p["profile_id"]
+        keys = [row["noegle"]["record_key"] for row in package["runner_output"] if row["profile_id"] == pid]
+        manifests.append(write(tmp_path / f"{pid}-manifest.json", {
+            "import": {"id": IMPORT_ID, "package_sha256": frozen_sha},
+            "source": {"id": 77, **p},
+            "operations": [{"dependency_class": "interpretation_proposal", "source_record_key": k} for k in keys],
+            "provenance": {"database_preview_sha256": "c" * 64},
+        }))
+
+    calls = []
+
+    def replay(argv):
+        assert "--dry-run" in argv
+        path = argv[argv.index("--manifest") + 1]
+        calls.append(path)
+        if path not in [str(p) for p in manifests]:
+            return 0, '{"status":"already_applied"}', ""
+        index = [str(p) for p in manifests].index(path)
+        status = "already_applied" if index == 0 else second_status
+        return 0, json.dumps({"status": status, "batch_id": str(uuid.UUID(int=index + 1))}), ""
+
+    chain_path = second / "kaede.json"
+    without_s3 = read(chain_path)
+    del without_s3["s3_profiler"]
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_S3_PROFILER_MANGLER"):
+        ric.koer_kaede(write(second / "kaede-koersel.json", without_s3), modus="apply", runner=replay)
+    assert ric.koer_kaede(chain_path, modus="apply", runner=replay)["status"] == "stoppet"
+    assert not any(path.endswith("/08.json") for path in calls)
+    calls.clear()
+    second_status = "finalized"
+    options = {"s3_manifester": manifests, "s3_pakke_sha": frozen_sha}
+    assert ric.koer_kaede(chain_path, modus="apply", runner=replay, **options)["status"] == "stoppet"
+    assert not any(path.endswith("/08.json") for path in calls)
+    calls.clear()
+    second_status = "already_applied"
+    done = ric.koer_kaede(chain_path, modus="apply", runner=replay, **options)
+    assert done["status"] == "faerdig"
+    assert done["s3_batch_ids"] == {"person_post": str(uuid.UUID(int=1)), "slaegt_tekst": str(uuid.UUID(int=2))}
+    assert calls[-4:-2] == [str(path) for path in manifests]
+    wrong = read(manifests[1])
+    wrong["operations"][0]["source_record_key"] = "ukendt"
+    write(manifests[1], wrong)
+    mismatch = ric.koer_kaede(chain_path, modus="apply", runner=replay, **options)
+    assert mismatch["fejl"] == "KAEDE_S3_GRUNDLAG_AFVIGER"
 
     write(out, {**result, "runner_output": rows[:-1]})
     assert main([*argv, str(tmp_path / "incomplete")]) == 2

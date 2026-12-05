@@ -5,7 +5,7 @@
 
 ## Aktivt programmål
 
-**Trin 7b — første nye slægt: von Walstorp og von Muggele (DAA 2018-20, s. 370-384), fase: L0 færdig; næste L1a.**
+**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L0 færdig, næste L1a.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
 oprettelse af en ny slægt, ikke »en tredje årbog«. [Spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md)

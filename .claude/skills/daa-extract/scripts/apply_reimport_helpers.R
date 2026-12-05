@@ -84,6 +84,7 @@ reimport_manifest_from_json <- function(raw) {
 
   # Spring JSON-strenge over. Citér kun decimaltokens og tal med eksponent i den anden læsning.
   # Sammenhold de to typer, så en vilkårlig JSON-streng aldrig bliver til et tal.
+  # Manifestværdier skal bruges uændret efter indlæsning: R-aritmetik kan bevare det gamle token.
   tokens <- gsub(r"{(?x) "(?:\\.|[^"\\])*" (*SKIP)(*F) | (-?(?:0|[1-9][0-9]*)(?:\.[0-9]+(?:[Ee][+-]?[0-9]+)?|[Ee][+-]?[0-9]+)) }",
                  '"\\1"', raw, perl = TRUE)
   attach_tokens <- function(value, token) {

@@ -145,13 +145,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   fjerner også historikken. Er en importrecord, der senere har fået en person, og personen siden er slettet helt, kan
   den derfor ligne importens egen igen og blive eligible. Afbødning: eksporten kræver det forventede antal personløse
   importrecords (`--forventet-uden-person`) og stopper ved en afvigelse. Optællingen omfatter begge helpost-arter
-  i hver ledger. I 7b L1a er tallet 102 (99 `person_post` og 3 `slaegt_tekst`). Ordlyden »en slettet persons record er
+  i hver ledger. I 7b L1a er tallet 104 (101 `person_post` og 3 `slaegt_tekst`). Ordlyden »en slettet persons record er
   udelukket« gælder kun records fra en tidligere kørsel eller en anden rendition, ikke denne sti.
 - Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
 
 ## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
 
-Revenfeld (DAA 2018-20 s. 404-412, 25 poster) importeres i samme import som
+Revenfeld (DAA 2018-20 s. 404-412, 25 nummererede og 3 unummererede poster) importeres i samme import som
 Walstorp og Muggele (projektejeren 2026-12-05), så L1b-L5 deles; årstalsundtagelsen gælder også Revenfeld.
 En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknisk linje med slægtens navn, fordi strukturwriteren kræver en linje under roden; appen viser ikke linjeniveauet for en sådan slægt (bygges i L4, web og mobil). Muggele beholder linjen »VIII«, fordi nummeret er trykt (projektejeren 2026-12-05).
 
@@ -167,6 +167,11 @@ En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknis
 
   Ændret 2026-12-05 (projektejeren): gpt-6.1-terra (to kørsler) og gpt-6.2-sol (afgør); 5.6 er forældet, og intet var kørt endnu. Task 13 rapporterer enighedsraten mellem de to Terra-kørsler.
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Unummererede poster (projektejeren 2026-12-05).** De to poster efter slutlinjen på s. 409 får S1-records,
+  personaer og S3-eligibility ligesom de øvrige unummererede poster. De går til kort i L2 uden automatisk placering.
+- **Samlet godkendelse (projektejeren 2026-12-05).** L1a's gennemsyns- og placeringsafgørelser er maskinelle
+  »ja«. Projektejeren godkender `pakke.json` og `s3-pakke.json` hver især som helhed ved pakkens kanoniske sha
+  i Task 13. Indholdsuenigheder håndteres i L2.
 - S3 skrives gennem importens batchvej (projektejeren 2026-12-05), så forslagene står på skrivelisten; den ordinære
   vej under en åben import afvises af efterkontrollen.
 - **Køn udtrækkes ikke af modellen** (som prompt 1.1.0 for Reventlow). L1b sætter `person.koen` efter spec'ens regel

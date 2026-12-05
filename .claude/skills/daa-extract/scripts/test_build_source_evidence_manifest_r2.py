@@ -297,6 +297,6 @@ def test_r2_profiler_deler_rendition_og_adskiller_kategori():
     # De to profiler adskiller sig på helpostart og tælling og intet andet i renditionen.
     assert p["writer_config"]["helpost_observation_kind"] == "person_post"
     assert s["writer_config"]["helpost_observation_kind"] == "slaegt_tekst"
-    assert p["expected_counts"]["source_evidence"] == 99 and s["expected_counts"]["source_evidence"] == 3
+    assert p["expected_counts"]["source_evidence"] == 101 and s["expected_counts"]["source_evidence"] == 3
     assert p["profile_sha256"] != s["profile_sha256"]
     assert p["segment_profile"] == s["segment_profile"] == "2018-20-r2"

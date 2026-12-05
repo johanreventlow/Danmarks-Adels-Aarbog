@@ -1040,16 +1040,43 @@ def _load_strukturklassifikationer(path):
     return dict(klassifikationer)
 
 
+def _load_stamtavleafsnit(path):
+    """Læs sidegrænser og den låste rækkefølge af linjer efter tavlens slutmarkør."""
+    data = json.loads(Path(path).read_text(encoding='utf-8'), object_pairs_hook=_ingen_dubletter)
+    if not isinstance(data, dict) or set(data) != {
+            'kode', 'side_fra', 'side_til', 'postsider', 'titel_sha256', 'stamfar_sha256',
+            'slut_sha256', 'efterskrift'}:
+        raise ValueError('ugyldig stamtavleafsnitsprofil')
+    start, slut, sider = data['side_fra'], data['side_til'], data['postsider']
+    if (type(start) is not int or type(slut) is not int or not isinstance(sider, list) or not sider
+            or not all(type(side) is int and start <= side <= slut for side in sider)
+            or sider != sorted(set(sider))
+            or not isinstance(data['kode'], str) or not data['kode']):
+        raise ValueError('ugyldige sidegrænser i stamtavleafsnitsprofil')
+
+    def er_sha(sha):
+        return isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{64}', sha)
+
+    if not all(er_sha(data[key]) for key in ('titel_sha256', 'stamfar_sha256', 'slut_sha256')):
+        raise ValueError('ugyldig markør i stamtavleafsnitsprofil')
+    if not isinstance(data['efterskrift'], list) or not all(
+            isinstance(row, list) and len(row) == 2 and er_sha(row[0])
+            and row[1] in ('unummereret', 'tekst', 'afsnit_slut') for row in data['efterskrift']):
+        raise ValueError('ugyldig efterskrift i stamtavleafsnitsprofil')
+    return data
+
+
 class _LazyKlassifikationer(Mapping):
     """Indlæses først ved brug, så en defekt fil ikke vælter andre profiler ved import."""
 
-    def __init__(self, path):
+    def __init__(self, path, load=_load_strukturklassifikationer):
         self._path = path
+        self._load = load
         self._data = None
 
     def _hent(self):
         if self._data is None:
-            self._data = _load_strukturklassifikationer(self._path)
+            self._data = self._load(self._path)
         return self._data
 
     def __getitem__(self, key):
@@ -1183,7 +1210,8 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
     side = linje = None
     post_aaben = efterskrift = afsnit_aabent = har_set_post = False
     stamtavleafsnit = profile.get('stamtavleafsnit')
-    i_afsnit = foerpost_aaben = efter_afsnit = False
+    i_afsnit = foerpost_aaben = titel_set = False
+    afsnit_sideindeks = efterskrift_pos = None
     forbrugt = set()
     for i, line in enumerate(lines):
         m = profile['page_re'].match(line)
@@ -1191,6 +1219,8 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
             side = int(m.group(1))
             out.append((i, 'side', side))
             i_afsnit = bool(stamtavleafsnit and stamtavleafsnit['side_fra'] <= side <= stamtavleafsnit['side_til'])
+            if i_afsnit:
+                afsnit_sideindeks = i
             if i_afsnit and side == stamtavleafsnit['side_fra']:
                 linje = None
                 post_aaben = efterskrift = afsnit_aabent = False
@@ -1203,13 +1233,32 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
             linje_sha = hashlib.sha256(norm(line).encode('utf-8')).hexdigest()
             if side == stamtavleafsnit['side_fra'] and linje_sha == stamtavleafsnit['titel_sha256']:
                 linje = stamtavleafsnit['kode']
+                titel_set = True
                 out.append((i, 'linje', {'roman': linje, 'via': 'kapiteloverskrift', 'til': i}))
-            if side not in stamtavleafsnit['postsider'] or efter_afsnit:
+            if side not in stamtavleafsnit['postsider']:
+                continue
+            if efterskrift_pos is not None:
+                if not line.strip():
+                    if afsnit_aabent:
+                        afsnit_aabent = False
+                        out.append((i, 'afsnit_slut', None))
+                    continue
+                efterskrift_regler = stamtavleafsnit['efterskrift']
+                if efterskrift_pos >= len(efterskrift_regler) or linje_sha != efterskrift_regler[efterskrift_pos][0]:
+                    afsnit_aabent = False
+                    out.append((i, 'ulaest', None))
+                    continue
+                art = efterskrift_regler[efterskrift_pos][1]
+                efterskrift_pos += 1
+                if art == 'tekst' and not afsnit_aabent:
+                    art = 'ulaest'
+                afsnit_aabent = art in ('tekst', 'unummereret')
+                out.append((i, art, None))
                 continue
             if linje_sha == stamtavleafsnit['slut_sha256']:
                 post_aaben = efterskrift = afsnit_aabent = foerpost_aaben = False
-                efter_afsnit = True
-                out.append((i, 'afsnit_slut', None))
+                efterskrift_pos = 0
+                out.append((i, 'efterskrift', None))
                 continue
             if linje_sha == stamtavleafsnit['stamfar_sha256']:
                 foerpost_aaben = har_set_post = True
@@ -1331,6 +1380,9 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
             out.append((i, 'uplaceret', None))
         else:
             out.append((i, 'kontekst', None))
+    if afsnit_sideindeks is not None and (
+            not titel_set or efterskrift_pos != len(stamtavleafsnit['efterskrift'])):
+        out.append((afsnit_sideindeks, 'ulaest', None))
     return out
 
 
@@ -1611,12 +1663,10 @@ UDGAVE_PROFILER['2018-20-r2'] = {
     'sidehoved_linje_re': SIDEHOVED_LINJE_RE,
     'slaegtled_kuld_re': SLAEGTLED_KULD_RE,
     # Kapiteloverskriften er stamtavlens øverste anker. Koden identificerer skema-entryen.
-    'stamtavleafsnit': {
-        'kode': 'S404', 'side_fra': 404, 'side_til': 412, 'postsider': range(406, 410),
-        'titel_sha256': '61d4120571aad70f37aad166631cf1450d62c8a0106c62e45c5cd5871043e67f',
-        'stamfar_sha256': '884ec87c69fe88015ce6cbbb19ff10445e5c925b72511431e611fa6f6fc37cbc',
-        'slut_sha256': 'd03913f3645c082de1775627e5905361809765f141e210e70bd2c522eca34152',
-    },
+    'stamtavleafsnit': _LazyKlassifikationer(
+        Path(__file__).resolve().parent.parent / 'references' / 'segment-profiles'
+        / 'stamtavleafsnit-2018-20-r2.json', _load_stamtavleafsnit
+    ),
     'gruppeindledning_re': GRUPPEINDLEDNING_GENEREL_RE,
     'gruppebeskrivelse_re': GRUPPEBESKRIVELSE_GENEREL_RE,
     'gruppeoverskrift_re': GRUPPEOVERSKRIFT_GENEREL_RE,

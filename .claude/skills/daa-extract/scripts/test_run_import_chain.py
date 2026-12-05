@@ -392,7 +392,7 @@ def test_driveren_har_ingen_slaegts_eller_udgaveliteraler():
 # --- Critical 1: den rigtige kæde bygges og køres med det rigtige profilsæt og opdigtede elementer ----------------------
 
 def _rigtige_elementer(profiler, *, med_mention):
-    """Opdigtede previewelementer for hele kæden, i de tal profilerne pinner: 93 nummererede og 6 unummererede
+    """Opdigtede previewelementer for hele kæden, i de tal profilerne pinner: 93 nummererede og 8 unummererede
     personposter, 3 slægtstekster, 44 overskrifter og 93 placeringer (de unummererede placeres ikke)."""
     struktur = [p for _, p, kp in profiler if kp["klasser"] == ["structure_create"]]
     header = next(p for _, p, kp in profiler if kp["klasser"] == ["header_evidence"])
@@ -400,7 +400,7 @@ def _rigtige_elementer(profiler, *, med_mention):
     slug = struktur[0]["struktur"]["slaegt"]["slug"]
     nummererede = [f"testslaegt-x:post-{n}" for n in range(1, 94)]
     unummererede = [sem.unummereret_record_key(source_id=1, rendition_key="testrendition-x",
-                                               efter_record_key=nummererede[k * 10], ordinal=1) for k in range(6)]
+                                               efter_record_key=nummererede[k * 10], ordinal=1) for k in range(8)]
     tekster = [f"slaegt-tekst:testslaegt-{i}" for i in (1, 2, 3)]
     elementer = []
 
@@ -524,7 +524,7 @@ def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
     p2.write_text(json.dumps({"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": efter}), encoding="utf-8")
     _cli_byg(tmp_path, p2, ud, profiler, [persona])
     m = json.loads((ud / f"{persona}.json").read_text(encoding="utf-8"))
-    assert len(m["operations"]) == 99 and m["import"]["package_sha256"] == ap.package_sha256(pkg)
+    assert len(m["operations"]) == 101 and m["import"]["package_sha256"] == ap.package_sha256(pkg)
     kaede = _kaede(kaede_sti)
     kaede["steps"][s2b]["preview_sha256"] = hashlib.sha256(p2.read_bytes()).hexdigest()
     kaede["steps"][s2b]["authorization"] = _auth(s2b)

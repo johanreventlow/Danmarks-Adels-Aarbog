@@ -1,4 +1,4 @@
-# Trin 7b — én samlet importvej for en ny slægt (von Walstorp og von Muggele)
+# Trin 7b — én samlet importvej for nye slægter
 
 **Dato:** 2026-12-01, rettet 2026-12-02 efter byggertjek, Codex-review runde 1-3 (NO-GO → GO) og Fables designreview
 (godkend med ændringer) · **Status:** udkast til projektejerens godkendelse · **Grundlag:** decisions 2026-12-01
@@ -19,7 +19,7 @@ Fable-review.
 | 1. Roadmapmål | Trin 7b, første nye slægt (roadmap »Aktivt programmål«). |
 | 2. Led i værdikæden | Opret-benet (promotion → kanonisk oprettelse) og publicering for en slægt uden bestand; desuden kilde, segmentering, placement og identitet for nye records. |
 | 3. Generel / profil / legacy | **Generel** vej + **profiler** (udgave/slægt som data). Ingen legacy-afvikling; de frosne loadere bruges ikke. |
-| 4. Værdi | Læseren kan slå Walstorp- og Muggele-personer op med kildehenvisning og se dem i slægtskabssøgningen; redaktøren får én gentagelig vej for næste slægt i stedet for 27 runder. |
+| 4. Værdi | Læseren kan slå personer fra de tre slægter op med kildehenvisning og finde dem i slægtskabssøgningen. Redaktionen får én gentagelig importvej. |
 | 5. Færdigbevis | §10. |
 | 6. Erstatter | `load_daa.R`, `post_load_fixup.R`, `backfill_slaegtled.R` som oprettelsesvej; runderne E6, E7, E8, E9, E12, E15 og K9 som efterfølgende oprydning; de 1939-v50-navngivne manifestbyggere (§9). |
 | 7. Reviewbudget | Se linjen ovenfor. |
@@ -28,7 +28,7 @@ Fable-review.
 
 ## 0. Kort fortalt
 
-Walstorp og Muggele kommer ind som to nye slægter gennem den samme kæde, som Reventlow blev bundet til bagefter. Alt,
+Walstorp, Muggele og Revenfeld kommer ind som tre nye slægter gennem den samme kæde, som Reventlow blev bundet til bagefter. Alt,
 Reventlow har på sin personside, skal de også have, og det skal være rigtigt fra start. Vi bygger vejen i trin og
 prøver hvert trin på en frisk kopi af prod. Først når hele vejen er grøn på kopien, skrives slægterne til prod. De
 skrives skjult og bliver publiceret samlet. Projektejeren ser kun kort, hvor maskinen er i tvivl, og gennemser til sidst
@@ -50,9 +50,8 @@ en ny kørsel kan bygge videre.
 
 **Mål**
 
-1. Alle 73 personer i s. 370-384 er gennem kæden oprettet, eller har fået en udtrykkelig afgørelse om ikke at blive
-   det. Det er de 68 nummererede poster og de 5 unummererede efter VI-43. De 5 oprettes som slægtsmedlemmer uden plads
-   i stamtavlen (§5.5). Det samme gælder hver ægtefælle i et »Gift med«.
+1. De 101 personposter i s. 370–384 og 404–412 skal hver føre til en oprettelse eller en udtrykkelig disposition.
+   De omfatter 93 nummererede og otte unummererede poster (§5.5). Forløbet omfatter også hver ægtefælle i et »Gift med«.
 2. Fuld paritet med Reventlows kategorier (decisions pkt. 10): navn, tilnavn, titel, fødenavn, fødsel, død, dåb,
    begravelse, dødsårsag, ægteskaber (inkl. skilsmisse og ægteskabsnummer), forældre og børn, køn, embeder og erhverv,
    dekorationer, adling, klosterindgang, floruit, godser og steder, linje, slægtled og nummer, adelsnavn, narrativ,
@@ -68,8 +67,8 @@ en ny kørsel kan bygge videre.
 
 **Ikke-mål**
 
-- Levende personer, samtykke og præsenslister (`/daa-presens`). Alle 73 er døde (senest 1671), så beviset dækker dem
-  ikke (decisions pkt. 5).
+- Levende personer, samtykke og præsenslister (`/daa-presens`). Projektejeren har fastslået, at personerne i de tre
+  slægtsafsnit er døde (decisions 2026-12-04 og 2026-12-05).
 - »En tredje årbog uden nye permanente overflader« (decisions pkt. 5).
 - Fælles oprindelse med Reventlow som data. Den beskrives kun i tekst (decisions pkt. 7).
 - De 97 Reventlow-ægtefæller uden persona (#424) og 1939's 16 `[NY]` (anden prøve, decisions pkt. 8).
@@ -200,6 +199,8 @@ for en ny kørsel på kopien.
 - **De 5 unummererede efter VI-43 oprettes som medlemmer af slægten uden plads i stamtavlen.** Bogen: »Endvidere
   forekommer følgende medlemmer af slægten«. Det kræver en lille, generel udvidelse, »medlem uden koordinat« (S5).
   Samme behov kommer igen ved næste slægt og ved 1939's oversigtslinjer. Fravalgt: at udskyde dem med en disposition.
+- **Alle otte unummererede poster i den udvidede import** får i L1a en kildepost, persona og S3-eligibility.
+  De går til kort i L2 uden automatisk placering (projektejeren 2026-12-05).
 
 ### 5.6 Hvad en fortrydelse efterlader: projektejerens valg (efter Codex-review)
 
@@ -248,8 +249,8 @@ En ny, generel enhed samler alle batches i én oprettelse. **Navnet er bygherren
 - aktør, slået op og ikke hårdkodet;
 - tidsstempler.
 
-Hver reimport-batch, importen kører, bærer importens id. Én import pr. ny slægtsgruppe. Walstorp og Muggele er én
-import, fordi de står i samme bog, i samme tekstudgave og på sammenhængende sider.
+Hver reimport-batch bærer importens id. Walstorp, Muggele og Revenfeld deler én import og én rendition efter
+projektejerens beslutning 2026-12-05.
 
 ### 6.1b Afgørelsespakken (Fable fund 1)
 
@@ -455,25 +456,30 @@ genbruger den og opretter den ikke på ny.
 **Omfang efter Task 12d (projektejeren 2026-12-05).** Revenfeld (s. 404–412) deler import og L1b–L5
 med de to oprindelige slægter. S0 får en tredje struktur med én stamtavle-entry for kapitlet uden
 trykt linjeoverskrift. S1 bruger den udvidede r2-rendition under nøglen `daa-2018-20-pdftotext-r2-7b`
-med de hidtidige sider og s. 404–412. Den tilføjer indledningen på s. 404, 25 nummererede poster og
-én unummereret stamfar-post på s. 406–409. S4 bruger den trykte kapiteloverskrift på s. 404 som
-stamtavlens øverste anker og placerer de 25 nummererede poster. Stamfaren går til afgørelse i L2.
+med de hidtidige sider og s. 404–412. Den tilføjer indledningen på s. 404, 25 nummererede poster og tre
+unummererede poster. Én står før nr. 1 og to efter slutlinjen på s. 409. S4 bruger den trykte
+kapiteloverskrift på s. 404 som stamtavlens øverste anker og placerer de 25 nummererede poster.
+De tre unummererede går til kort i L2.
 Heraldik og den øvrige tekst bevares i renditionen til senere led. Årstalsundtagelsen omfatter alle
 tre slægtsafsnit. De oprindelige målinger nedenfor beskriver s. 370–384. Task 13 angiver de samlede mål.
 
+**Godkendelse i L1a (projektejeren 2026-12-05).** Projektejeren godkender de maskinelt dannede afgørelser
+samlet ved den kanoniske sha for hver af de to pakker `pakke.json` og `s3-pakke.json` i Task 13.
+Indholdsuenigheder håndteres i L2.
+
 **S1 — Kilde.**
-- **Rendition r2** på kilde 1 (`daa-2018-20-pdftotext-r2`, egen sha) med absolutte PDF-sider:
-  - stamtavlen s. 370-384;
+- **Rendition r2** på kilde 1 (`daa-2018-20-pdftotext-r2-7b`, egen sha) med absolutte PDF-sider:
+  - stamtavle, indledning og øvrigt materiale på s. 370–384 og 404–412;
   - indledning, heraldik og tysk tekst om slægterne (s. 21-23, 44-48);
   - segl s. 54;
   - noterne s. 400-401.
 - **Records:**
-  - kun stamtavlesiderne giver `person_post`-records (`VI-1` … `VIII-15`);
-  - de 5 unummererede efter VI-43 får hver deres record efter den eksisterende konvention for poster uden bognøgle
-    (`record-<uuid>`, så nøglen ikke vises som citatetiket). De markeres som »endvidere forekommer«, fordi bogen ikke
-    nummererer dem;
+  - 93 nummererede `person_post`-records følger de trykte poster;
+  - 8 unummererede `person_post`-records bruger den eksisterende nøgleform for poster uden bognøgle
+    (`record-<uuid>`, så nøglen ikke vises som citatetiket). Fem står efter VI-43, én står før nr. 1 i det tredje
+    afsnit og to står efter slutlinjen på s. 409;
   - billedteksterne på s. 379-380 er ikke poster;
-  - **indledningen om hver slægt** (s. 21-22) får én record pr. slægt af en ny, generel art (arbejdsnavn
+  - **indledningen om hver slægt** (s. 21, 22 og 404) får én record pr. slægt af en ny, generel art (arbejdsnavn
     `slaegt_tekst`) med helpost og mention. Den går gennem S2 og S3 med en fortolkningsprofil, der kun må foreslå
     slægtsudsagn (`adelsnavn`), og er grundlaget for S7's adelsnavn og S10's slægtsnarrativ (Codex runde 2 fund 4);
   - de øvrige sider (heraldik, tysk tekst, segl, noter) bliver tekst-occurrences, som S10 binder.
@@ -484,7 +490,7 @@ tre slægtsafsnit. De oprindelige målinger nedenfor beskriver s. 370–384. Tas
   - VI-43's efterskrift afgrænses.
 - **Spec'ens første måling:** den tørre segmentering af s. 370-384 gentages med et script **i repoet**, så tallene
   (68 + 5, VI 43 / VII 10 / VIII 15) står som en reproducerbar test. Mellemfilerne fra 1/12 er tabt.
-- **Eligibility-ledger:** alle 73 klassificeres. Teksten må sendes til en model, fordi den er publiceret og alle er døde
+- **Eligibility-ledger:** alle 104 records klassificeres. Teksten må sendes til en model, fordi den er publiceret og alle er døde
   (decisions 2026-11-05/22).
 
 **S2 — Klausuler.** En ny klausulprofil for r2. Sidehovedmønsteret, der i dag er Reventlow-literal
@@ -497,12 +503,12 @@ tre slægtsafsnit. De oprindelige målinger nedenfor beskriver s. 370–384. Tas
   `persona_key_prefix` + record-nøglen.
 - **Faldgrube:** `ensure_reimport_source_evidence` (`:4133ff`) laver selv ny occurrence, observation og mention, hvis
   de mangler. S2b og S5 skal genbruge S1's, ellers finder S3 ikke personaen. Det testes eksplicit.
-- De 5 unummererede og VI-22 får personas som alle andre helposter.
+- De 8 unummererede og VI-22 får personaer som de øvrige personposter.
 - Personaerne er skelet (§5.6).
 
 **S3 — Fortolkning.**
 - Forslagswriteren finder hovedpersonens persona gennem helpostens primære mention (`:5311-5315`). Den findes fra S2b.
-- Runneren (`evidence_runner.py`, `gpt-5.6-terra`, eskalering `gpt-5.6-sol`) kører på de 73 records med en ny profil,
+- Runneren (`evidence_runner.py`, `gpt-6.1-terra`, eskalering `gpt-6.2-sol`) kører på de 104 records med en ny profil,
   hvis prompt dækker alle kategorier i mål 2.
 - Senere runders regler bliver fortolkningsregler:
   - datoer gennem `dato-markoer-v2` og `derive_date_info` (K9, E10);
@@ -704,7 +710,7 @@ paritetsreglen: samme PR eller et issue på »mobil:«-linjen.
 
 | Situation | Kort |
 |---|---|
-| Segmentering afviger fra facit (68 + 5, fordeling pr. linje) | ja, før S2 |
+| Segmentering afviger fra facit (93 + 8, fordeling pr. linje) | ja, før S2 |
 | Hovedperson eller ægtefælle med mindst én identitetskandidat i prod, eller en usikker klynge af personas i importen | ja |
 | Godsets, stedets eller organisationens navneform er ukendt eller tvetydig | ja (redaktørkø) |
 | Fortolkning: modelforslag og regel er uenige om indhold (ikke kun form) | ja |
@@ -722,8 +728,8 @@ er en plan og en eller flere PR'er. Hver har sit færdigbevis **på en frisk pro
 | Leverance | Indhold | Færdig når (på kopi) |
 |---|---|---|
 | L0 Fundament | Import-enhed (§6.1), afgørelsespakke (§6.1b), skriveliste med klasser og indholds-sha, tabeldækkende før/efter-sammenligning, katalogvagter (tabelklasser, polymorfe referencer), generel manifestbygger og runner | Sammenligningen finder hver skrevet række på en syntetisk kørsel; vagterne er røde for en uklassificeret tabel; pakken afspilles to gange med samme resultat |
-| L1a Evidens | S0, S1 (inkl. tør segmentering i repoet), S2, S2b, S3, S4 som importafgrænset batch-writer | 68 + 5 records og personas; fortolkning for alle records; placements i de nye skemaer; tør kørsel på Reventlow alene giver dagens resultat; antal udskudte rækker målt |
-| L1b Rygrad | S5 (kandidatgate, genbrug af persona, dødsgrundlag, `unplaced_member`), S7a (navn, fødsel, død uden sted, køn), klyngning af personas, S6, S8 som batch-writer, S11's aktivering og skjul igen, **fortrydelsen** (§6.2) | 73 personer (eller dispositioner) med navn, familier, medlemskaber; dækningsgate grøn; rundturen (nedenfor) grøn |
+| L1a Evidens | S0, S1 (inkl. tør segmentering i repoet), S2, S2b, S3, S4 som importafgrænset batch-writer | 3 strukturer, 104 records med klausuler og forslag, 101 personaer, 44 headeroperationer og 93 placeringer. Reventlows preview svarer til dagens resultat. Antallet af udskudte rækker er målt. |
+| L1b Rygrad | S5 (kandidatgate, genbrug af persona, dødsgrundlag, `unplaced_member`), S7a (navn, fødsel, død uden sted, køn), klyngning af personas, S6, S8 som batch-writer, S11's aktivering og skjul igen, **fortrydelsen** (§6.2) | 101 personposter dækket af personer med navn, familier og medlemskaber eller af dispositioner. Dækningsgate og rundtur er grønne. |
 | L2 Fakta | S7b (alle ikke-strukturelle kategorier; dem, bogen ikke har, på opdigtede data) | Hver accepteret fortolkning er promoveret eller har en navngiven grund; rundturen grøn |
 | L3 Godser og embeder | S9 + strukturelle promotioner | Redaktørkøen er tom og afgjort; ingen nye dubletter; rundturen grøn |
 | L4 Formidling og app | S10, S12, S13, samlet gennemsyn | Gennemsynet er godkendt (hash); appen i prod viser hver slægt for sig og er prøvet mod en kopi i tre tilstande; rundturen grøn |
@@ -859,9 +865,9 @@ beslutninger«).
 ## 10. Færdigbevis for 7b
 
 1. **I prod og publiceret:**
-   - Alle 73 personer, og hver ægtefælle, er oprettet eller har en udtrykkelig disposition.
-   - De er synlige for anon med kildehenvisning (B11). De 68 nummererede har linje, slægtled og nummer; de 5
-     unummererede har slægtsmedlemskab uden koordinat.
+   - Alle 101 personposter og hver ægtefælle er dækket af en oprettelse eller en udtrykkelig disposition.
+   - De oprettede personer er synlige for anon med kildehenvisning (B11). De 93 nummererede har en trykt placering.
+     Unummererede poster behandles efter §5.5.
    - Kategorierne i mål 2 er dækket, hvor bogen har dem.
 2. **Uden loader:**
    - Hver kanonisk række for importen står på skrivelisten og kan spores til batch, fortolkning og record.
@@ -905,13 +911,13 @@ beslutninger«).
    personaen.
 2. `slaegt.status='inactive'` indtil publicering, derefter `historical` (S0). Strukturrækker kan læses via API'et i
    det korte vindue mellem skrivning og publicering (anti-mål, §2).
-3. De 5 unummererede får nøgler efter den eksisterende `record-<uuid>`-konvention (S1).
+3. De otte unummererede får nøgler efter den eksisterende `record-<uuid>`-konvention (S1).
 4. Navn som almindeligt faktum gennem `fact_create`; cutover via navnefuldførelse erstattes af S11-aktiveringen (S5).
 5. Dødsgrundlag: kildebundet år ≤ profilens grænse (default 1906) pr. person (S5).
 6. VI-22 oprettes med navnet »NN« ordret; »Gift med NN« skaber ingen person (S5/S6).
 7. Vielsesfamilier oprettes af `family_create`, ikke af `relation_person_create` (S6).
 8. »Ny person« for en ægtefælle uden kandidat afgøres af en navngiven regel, ikke pr. kort (S6, inden for valg 5.3).
-9. Walstorp og Muggele er én import (§6.1).
+9. Walstorp, Muggele og Revenfeld deler én import (§6.1).
 10. Kort og afgørelsesfiler med bogens tekst ligger i den gitignorerede arbejdsmappe; kun hashes og værktøj i repoet
     (§6.5).
 11. *(Afgjort af projektejeren 2026-12-02, §5.6.)* Påstandene slettes ved fortrydelse med fuld kopi i audit, også

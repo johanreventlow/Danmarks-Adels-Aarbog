@@ -306,7 +306,7 @@ def test_r2_skriverprofilerne_binder_samme_rendition_som_kildeevidensen(fil):
     assert profil["profile_sha256"] == rp.canonical_json_sha256(cfg)
 
 
-@pytest.mark.parametrize("fil,kind,antal", [(R2_KLAUSUL[0], "person_post", 99), (R2_KLAUSUL[1], "slaegt_tekst", 3)])
+@pytest.mark.parametrize("fil,kind,antal", [(R2_KLAUSUL[0], "person_post", 101), (R2_KLAUSUL[1], "slaegt_tekst", 3)])
 def test_r2_klausulprofilen_projicerer_med_sidehovedreglen(fil, kind, antal):
     profil = rp.load_profile(PROFILER_DIR / fil)
     # S1's helpost kommer fra den foldede projektion med sidehovedreglen.

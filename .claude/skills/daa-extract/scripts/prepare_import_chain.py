@@ -6,6 +6,7 @@ Fase 2 binder S1's mentions med --fra og --mentions. Kør kæden til og med
 S2b med --stop-foer-s4. Frys derefter S3's runner_output med --fra (fase 2)
 og --s3-output. Kør to særskilte S3-importbatches, og genoptag så kæden til S4.
 Hver fase bruger en ny --ud-mappe.
+Skriv autorisationer i en kørselskopi af kaede.json i samme mappe.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ import build_import_manifest as bim
 import build_source_evidence_manifest as sem
 import build_source_evidence_rendition as rend
 import clause_segment
+from compare_interpretation_proposal_projection import strict_json_loads
 import evidence_extract
 from private_io import write_private_new
 import reimport_profile as rp
@@ -60,7 +62,10 @@ def sha(data):
 
 def read_json(path, code):
     try:
-        return json.loads(path.read_bytes())
+        raw = path.read_text(encoding="utf-8")
+        # Behold de almindelige JSON-tal til pakkehashen efter den strenge validering.
+        strict_json_loads(raw)
+        return json.loads(raw)
     except (OSError, ValueError):
         raise PreparationError(code) from None
 
@@ -97,8 +102,6 @@ def by_observation_kind(profiles):
 
 def s3_profile_files(paths, package, source_profiles):
     """Profilsættet til red_create_import omfatter også de særskilte S3-batches."""
-    if not paths:
-        return {}
     code = "FORBEREDELSE_S3_PROFIL_AFVIGER"
     require(len(paths) == len(S3_PROFILER), code)
     profiles = [rp.load_profile(path, allow_proposal=True) for path in paths]
@@ -117,7 +120,7 @@ def s3_profile_files(paths, package, source_profiles):
                 == s1_writer["rendition_metadata"].get("tekstaar_regel"), code)
         registered.append({k: p[k] for k in ("profile_id", "profile_sha256")})
         files[path] = s4.preview_bytes({k: v for k, v in p.items() if k != "profile_sha256"})
-    files["import-profiler.json"] = s4.preview_bytes(registered)
+    files[ric.IMPORT_PROFILER_FIL] = s4.preview_bytes(registered)
     return files
 
 
@@ -135,7 +138,7 @@ def freeze_s3(previous, paths):
     preview = bim._valider_preview(read_json(previous / "preview.json", code))
     kinds = s3_record_kinds(preview)
     profiles = {kind: rp.load_profile(previous / path, allow_proposal=True) for kind, path in S3_PROFILER.items()}
-    registered = read_json(previous / "import-profiler.json", code)
+    registered = read_json(previous / ric.IMPORT_PROFILER_FIL, code)
     require(registered == package["profiles"] + [
         {k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles.values()
     ] and not package["runner_output"], code)
@@ -286,7 +289,7 @@ def build_package(preview, profiles, import_key):
         if bim.NOEGLEKONTRAKT[cls]["kraever_afgoerelse"]:
             decisions.append({"art": e["art"], "noegle": e["noegle"], "valg": "ja", "profile_id": pid,
                               "input_sha256": input_sha256(e["art"], e["grundlag"]),
-                              "begrundelse": "Kildebundet grundlag i den godkendte L1a-kæde"})
+                              "begrundelse": "Maskinelt ja. Projektejeren godkender pakken samlet ved sha i Task 13."})
     for p in profiles:
         count_key = bim.TAELLING[p["klasser"][0]]
         actual = {count_key: counts[p["profile_id"]]}
@@ -316,7 +319,7 @@ def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound):
             step["preview_sha256"] = manifest["provenance"]["database_preview_sha256"]
         steps.append(step)
     files["kaede.json"] = s4.preview_bytes({"schema_version": ric.SCHEMA_VERSION, "import_id": import_id,
-                                            "pakke": "pakke.json", "steps": steps})
+                                            "pakke": "pakke.json", "steps": steps, "s3_profiler": S3_PROFILER})
     return files
 
 
@@ -325,6 +328,7 @@ def prepare(args):
     initial = (args.rendition, args.slaegt_tekster, args.stamtavle_sider, args.import_key, args.import_id)
     if args.fra is None:
         require(all(initial) and args.import_key.strip() and args.mentions is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
+        require(len(args.forslag_profil) == len(S3_PROFILER), "FORBEREDELSE_S3_PROFIL_AFVIGER")
         groups, raw = load_profiles(paths)
         profiles = [bim.kaedeprofil(p) for p in raw]
         preview = build_preview(groups, args)
@@ -342,7 +346,7 @@ def prepare(args):
 def prepare_profile_set(args):
     """Profilsættet skal ligge klar, før import-id'et oprettes i databasen."""
     require(not any((args.fra, args.rendition, args.slaegt_tekster, args.stamtavle_sider,
-                    args.import_key, args.import_id, args.mentions, args.s3_output)) and args.forslag_profil,
+                    args.import_key, args.import_id, args.mentions, args.s3_output)),
             "FORBEREDELSE_ARGUMENT_UGYLDIG")
     groups, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
     base = {"profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in raw]}
@@ -352,6 +356,7 @@ def prepare_profile_set(args):
 def resume(previous, mentions):
     code = "FORBEREDELSE_FASE1_AFVIGER"
     chain = ric.laes_kaede(previous / "kaede.json")
+    require(not any("authorization" in step for step in chain["steps"]), "FORBEREDELSE_BRUG_KOERSELSKOPI")
     paths = {slot: [] for slot in SLOTS}
     slots = {cls: slot for slot, (cls, _) in SLOTS.items()}
     for index, step in enumerate(chain["steps"], 1):
@@ -367,17 +372,16 @@ def resume(previous, mentions):
     import_id = chain["import_id"]
     before = build_files(preview, package, raw, profiles, import_id, bound=False)
     s3_paths = [previous / path for path in S3_PROFILER.values()]
-    proposal_files = s3_profile_files(s3_paths, package, groups["source_evidence"]) \
-        if (previous / "import-profiler.json").exists() else {}
+    require(all(path.is_file() for path in s3_paths), code)
+    proposal_files = s3_profile_files(s3_paths, package, groups["source_evidence"])
     before.update(proposal_files)
     require(all((previous / name).is_file() and (previous / name).read_bytes() == data
                 for name, data in before.items()), code)
     bind_mentions(preview, mentions, import_id=import_id, source_id=profiles[0]["source_id"])
-    if proposal_files:
-        kinds = s3_record_kinds(preview["elementer"])
-        for kind in S3_PROFILER:
-            proposal_files[f"s3-{kind}-records.json"] = s4.preview_bytes(
-                sorted(key for key, actual in kinds.items() if actual == kind))
+    kinds = s3_record_kinds(preview["elementer"])
+    for kind in S3_PROFILER:
+        proposal_files[f"s3-{kind}-records.json"] = s4.preview_bytes(
+            sorted(key for key, actual in kinds.items() if actual == kind))
     return preview, {**build_files(preview, package, raw, profiles, import_id, bound=True), **proposal_files}
 
 
@@ -396,14 +400,15 @@ def write_outputs(output, files):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                     epilog="Skriv autorisationer i en kopi af kaede.json i samme mappe.")
     parser.add_argument("--rendition", type=Path)
     parser.add_argument("--stamtavle-sider", help="Absolutte PDF-sider, fx 2-4")
     parser.add_argument("--slaegt-tekster", type=Path)
     parser.add_argument("--fortolkningsprofil", default="daa-2018-20-r2-v1", help="Profil-id for klausulreglerne")
     parser.add_argument("--import-id")
     parser.add_argument("--import-key")
-    parser.add_argument("--fra", type=Path, help="Oprindelig ud-mappe, når mentions tilføjes")
+    parser.add_argument("--fra", type=Path, help="Oprindelig ud-mappe med den urørte kaede.json")
     parser.add_argument("--mentions", type=Path)
     parser.add_argument("--forslag-profil", type=Path, action="append", default=[],
                         help="Angiv begge S3-profiler i fase 1")
@@ -435,6 +440,9 @@ def main(argv=None):
         return 2
     except (OSError, UnicodeError):
         print("FORBEREDELSE_IO_FEJL", file=sys.stderr)
+        return 2
+    except (ValueError, KeyError, TypeError, AttributeError):
+        print("FORBEREDELSE_INPUT_UGYLDIG", file=sys.stderr)
         return 2
     print(json.dumps({"antal": counts, "sha256": {name: sha(data) for name, data in files.items()}}, sort_keys=True))
     return 0

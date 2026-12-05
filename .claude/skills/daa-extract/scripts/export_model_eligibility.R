@@ -42,7 +42,7 @@ if (identical(args, "--help")) {
     "\n",
     "--forventet-uden-person er påkrævet for exclusion-2018-20-v2 og tæller importens egne\n",
     "records uden person på tværs af begge helpost-arter (person_post og slaegt_tekst),\n",
-    "uanset hvilken art ledgeren eksporteres for. I 7b L1a er tallet 75 (73 + 2).\n",
+    "uanset hvilken art ledgeren eksporteres for. I 7b L1a er tallet 104 (101 + 3).\n",
     sep = ""
   )
   quit(status = 0L)
