@@ -4,7 +4,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 import { Body, BtnLabel, Kicker, Serif } from '../Typography';
-import type { ArkHoejde } from './KortArk';
+import { arkKanRulle, type ArkHoejde } from './KortArk';
 import { VisVejKnap } from './VisVejKnap';
 
 const BEGIVENHED: Record<GeoKind, string> = {
@@ -192,7 +192,7 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
   }
 
   return <FlatList data={stedetsRaekker(indhold, hoejde, andreSteder)} keyExtractor={(item) => item.noegle}
-    ListHeaderComponent={metadata} renderItem={visRaekke} contentContainerStyle={styles.liste} />;
+    scrollEnabled={arkKanRulle(hoejde)} ListHeaderComponent={metadata} renderItem={visRaekke} contentContainerStyle={styles.liste} />;
 }
 
 const trykmaal = { minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget };

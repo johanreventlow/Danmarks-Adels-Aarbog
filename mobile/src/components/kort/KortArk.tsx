@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -13,6 +13,11 @@ const LILLE_HOEJDE = NavigationSize.mapSheetSmallHeight;
 const FJEDER = { overshootClamping: true };
 
 export type ArkHoejde = (typeof HOEJDER)[number];
+
+// Arkets lister scroller kun i fuld højde; under det trækker et træk i listen arket op (som Apple Maps).
+const ArkRulning = createContext(true);
+export const useArkKanRulle = () => useContext(ArkRulning);
+export const arkKanRulle = (hoejde: ArkHoejde) => hoejde === 'hel';
 
 type Props = {
   hoejde: ArkHoejde;
@@ -57,7 +62,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
     return () => tilbage.remove();
   }, [hoejde, onHoejde, onTilbage]));
 
-  const pan = useMemo(() => Gesture.Pan()
+  const lavPan = useCallback(() => Gesture.Pan()
     .activeOffsetY([-10, 10])
     .failOffsetX([-10, 10])
     .onStart(() => {
@@ -84,6 +89,9 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
         }));
       }
     }), [fastHoejde, halv, hel, hoejdePx, indeks, lille, meldFastHoejde, onHoejde, traekStart]);
+  const kanRulle = arkKanRulle(hoejde);
+  const pan = useMemo(() => lavPan(), [lavPan]);
+  const indholdsPan = useMemo(() => lavPan().enabled(!kanRulle).withTestId('arkets-indhold'), [kanRulle, lavPan]);
   const animeretHoejde = useAnimatedStyle(() => ({ height: hoejdePx.get() }));
   const skjult = hoejde === 'skjult';
   const indholdsAdgang = {
@@ -114,8 +122,12 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
             {hoved && <View {...indholdsAdgang} style={styles.hoved}>{hoved}</View>}
           </View>
         </GestureDetector>
-        {/* Listen håndterer selv sine scrollbevægelser uden for trækzonen. */}
-        <View {...indholdsAdgang} style={styles.indhold}>{children}</View>
+        {/* I fuld højde scroller listen selv; under det flytter et træk i listen arket. */}
+        <GestureDetector gesture={indholdsPan}>
+          <View collapsable={false} {...indholdsAdgang} style={styles.indhold}>
+            <ArkRulning.Provider value={kanRulle}>{children}</ArkRulning.Provider>
+          </View>
+        </GestureDetector>
       </Animated.View>
     </View>
   );

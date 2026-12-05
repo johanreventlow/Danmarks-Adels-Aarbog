@@ -5,6 +5,7 @@ import { Gesture, PointerType, State, type GestureStateChangeEvent, type PanGest
 import { KortArk, type ArkHoejde } from '../kort/KortArk';
 
 let mockPan: ReturnType<typeof Gesture.Pan>;
+let mockIndholdsPan: ReturnType<typeof Gesture.Pan>;
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
@@ -26,9 +27,11 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
   GestureDetector: ({ children, gesture }: { children: ReactNode; gesture: typeof mockPan }) => {
-    mockPan = gesture;
+    const testId = (gesture as unknown as { config?: { testId?: string } }).config?.testId;
+    if (testId) mockIndholdsPan = gesture;
+    else mockPan = gesture;
     return jest.requireActual('react').createElement(
-      jest.requireActual('react-native').View, { testID: 'arkets-trækområde' }, children,
+      jest.requireActual('react-native').View, { testID: testId ?? 'arkets-trækområde' }, children,
     );
   },
 }));
@@ -125,6 +128,14 @@ it('giver tilbage til indholdet først, folder derefter ned og slipper tilbage v
   unmount();
   expect(remove).toHaveBeenCalled();
 });
+
+it.each([['lille', true], ['halv', true], ['hel', false]] as const)(
+  'listen trækker arket i højden %s: %s', (start, traekker) => {
+    render(<Ark start={start} />);
+    const config = (mockIndholdsPan as unknown as { config: { enabled?: boolean } }).config;
+    expect(config.enabled !== false).toBe(traekker);
+  },
+);
 
 it('melder lille højde som 150 pt til kortet', () => {
   const onFastHoejdePx = jest.fn();

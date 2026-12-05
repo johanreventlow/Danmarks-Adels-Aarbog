@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { buildModel, EMPTY_GEO, type GeoPoint } from '@daa/core';
 import type { ComponentProps } from 'react';
-import { BackHandler, StyleSheet } from 'react-native';
+import { BackHandler, FlatList, StyleSheet } from 'react-native';
 import KortSkaerm from '../../components/KortSkaerm';
 import type { DaaKort, DaaKortRef } from '../../components/kort/DaaKort';
 import { KortPiller } from '../../components/kort/KortPiller';
@@ -61,9 +61,9 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
-  GestureDetector: ({ children }: { children: React.ReactNode }) => {
+  GestureDetector: ({ children, gesture }: { children: React.ReactNode; gesture: { config?: { testId?: string } } }) => {
     const { View } = jest.requireActual('react-native');
-    return <View testID="arkets-trækområde">{children}</View>;
+    return <View testID={gesture?.config?.testId ?? 'arkets-trækområde'}>{children}</View>;
   },
 }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
@@ -268,6 +268,19 @@ test('linjefilteret tager linjens godser med og forklarer, hvad kortet viser', (
   soegEfter('prøve');
   expect(screen.getByRole('button', { name: /Prøvegård/ })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /Prøveslot/ })).toBeNull();
+});
+
+test('listen scroller først, når arket er i fuld højde; før det trækker et træk i listen arket op', () => {
+  render(<KortSkaerm fane />);
+  const liste = () => screen.UNSAFE_getAllByType(FlatList)[0];
+  expect(hoejde()).toBe('lille');
+  expect(liste().props.scrollEnabled).toBe(false);
+  fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+  expect(hoejde()).toBe('halv');
+  expect(liste().props.scrollEnabled).toBe(false);
+  fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+  expect(hoejde()).toBe('hel');
+  expect(liste().props.scrollEnabled).toBe(true);
 });
 
 test('en åbnet, tom søgning koster ikke et tilbage-tryk, når arket er foldet', () => {

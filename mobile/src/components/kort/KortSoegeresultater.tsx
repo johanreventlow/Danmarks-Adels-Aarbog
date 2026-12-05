@@ -6,6 +6,7 @@ import { ejerTekst } from '../../data/besiddelser';
 import type { KortSted } from '../../data/kort';
 import type { KortSoegeresultat } from '../../data/kortSoegning';
 import { fremhaevDele } from '../../data/soegning';
+import { useArkKanRulle } from './KortArk';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 import { InitialBadge } from '../InitialBadge';
 import { Body, Kicker, Serif } from '../Typography';
@@ -24,6 +25,7 @@ export function KortSoegeresultater({ resultater, onPerson, onSted, onGods }: {
   onSted(sted: KortSted): void;
   onGods(gods: Gods): void;
 }) {
+  const kanRulle = useArkKanRulle();
   const grupper: { title: string; data: Resultat[] }[] = [
     { title: 'Personer', data: resultater.personer.map((person) => ({ art: 'person', noegle: person.id, person })) },
     { title: 'Steder', data: resultater.steder.map((sted) => ({ art: 'sted', noegle: sted.noegle, sted })) },
@@ -32,6 +34,7 @@ export function KortSoegeresultater({ resultater, onPerson, onSted, onGods }: {
 
   return (
     <SectionList
+      scrollEnabled={kanRulle}
       sections={grupper.filter(({ data }) => data.length > 0)}
       keyExtractor={(item) => item.noegle}
       keyboardShouldPersistTaps="handled"

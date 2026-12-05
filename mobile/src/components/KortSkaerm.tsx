@@ -12,7 +12,7 @@ import { Colors, NavigationSize, Radius, Space } from '@/theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { Body, BtnLabel, Kicker, Serif } from './Typography';
 import { DaaKort, type DaaKortRef } from './kort/DaaKort';
-import { KortArk, type ArkHoejde } from './kort/KortArk';
+import { arkKanRulle, KortArk, type ArkHoejde } from './kort/KortArk';
 import { KortKnapper } from './kort/KortKnapper';
 import { KortPiller } from './kort/KortPiller';
 import { KortSoegefelt } from './kort/KortSoegefelt';
@@ -307,6 +307,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
           <FlatList
             key="fokus"
             data={steder}
+            scrollEnabled={arkKanRulle(hoejde)}
             keyExtractor={(sted) => sted.noegle}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.liste}
@@ -384,6 +385,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         <FlatList
           key={erKlynge ? 'klynge' : visNaerListe ? 'naerhed' : 'udsnit'}
           data={listeSteder}
+          scrollEnabled={arkKanRulle(hoejde)}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(sted) => sted.noegle}
           ListHeaderComponent={listeHjaelp}
