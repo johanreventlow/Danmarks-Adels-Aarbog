@@ -3,7 +3,7 @@ import type { FeedCard } from '@daa/feed';
 import { Pressable, View } from 'react-native';
 import type { RawMedia } from '../../data/types';
 import { useMobileFeedMedia } from '../../lib/feedMedia';
-import { Border, Colors, Fonts, Radius, Shadow } from '../../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space } from '../../theme/tokens';
 import { BookmarkIcon } from '../BookmarkIcon';
 import { InitialBadge } from '../InitialBadge';
 import { Body, Kicker, Mono, Serif } from '../Typography';
@@ -20,6 +20,7 @@ const cardBase = {
   padding: 15,
   ...Shadow.card,
 } as const;
+const quoteSurface = { backgroundColor: Colors.surfaceSunken, borderColor: Colors.lineStrong } as const;
 
 export function PersonFeedCardView({ card, person, rawMedia, onOpen, onSave, bookmarked }: {
   card: PersonCard;
@@ -32,7 +33,7 @@ export function PersonFeedCardView({ card, person, rawMedia, onOpen, onSave, boo
   const media = useMobileFeedMedia(card, card.personId, rawMedia);
 
   return (
-    <View style={[cardBase, { position: 'relative' }]}>
+    <View style={[cardBase, { position: 'relative' }, card.kind === 'citat' && quoteSurface]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Åbn profil for ${person.name}`} onPress={() => onOpen(card)} style={{ paddingRight: 28 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
           <InitialBadge name={person.name} size={42} bg={Colors.surfaceSunken} borderColor={Border.light} />
@@ -41,15 +42,15 @@ export function PersonFeedCardView({ card, person, rawMedia, onOpen, onSave, boo
             {person.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 3 }}>{person.years}</Mono> : null}
           </View>
         </View>
-        <Kicker size={8.5} color={Colors.goldInk} style={{ marginTop: 12 }}>{card.kicker}</Kicker>
+        <Kicker color={Colors.goldInk} style={{ marginTop: 12 }}>{card.kind === 'citat' ? 'Fra bogen' : card.kicker}</Kicker>
         <PersonCardBody card={card} />
       </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={bookmarked ? `Fjern gemning af ${person.name}` : `Gem ${person.name}`}
         onPress={() => onSave(card.personId)}
-        hitSlop={8}
-        style={{ position: 'absolute', top: 15, right: 15, padding: 2 }}
+        style={{ position: 'absolute', top: Space[1], right: Space[1], width: NavigationSize.pressTarget,
+          height: NavigationSize.pressTarget, alignItems: 'center', justifyContent: 'center' }}
       >
         <BookmarkIcon filled={bookmarked} />
       </Pressable>
@@ -71,7 +72,7 @@ function PersonCardBody({ card }: { card: PersonCard }) {
     case 'citat':
       return <>
         <Serif size={21} italic style={{ marginTop: 10, lineHeight: 29, fontFamily: Fonts.serifItalic }}>{card.quote}</Serif>
-        <Body size={11} color={Colors.inkMuted} style={{ marginTop: 14 }}>{card.source}</Body>
+        <Mono style={{ marginTop: 14 }}>{card.source}</Mono>
       </>;
     case 'arkiv':
       return <>
@@ -89,12 +90,12 @@ function PersonCardBody({ card }: { card: PersonCard }) {
     case 'embede':
       return <>
         <Serif size={18} italic style={{ marginTop: 8, fontFamily: Fonts.serifItalic }}>{card.label}</Serif>
-        <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 6 }}>{card.period}</Mono>
+        <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 6 }}>{card.period}</Mono>
       </>;
     case 'jubilaeum':
       return <>
         <Serif size={30} color={Colors.bordeaux} style={{ marginTop: 9, lineHeight: 30 }}>{card.num}</Serif>
-        <Mono size={8} color={Colors.inkMuted} style={{ marginTop: 2, textTransform: 'uppercase' }}>år siden</Mono>
+        <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2, textTransform: 'uppercase' }}>år siden</Mono>
         <Body size={12} color={Colors.inkMuted} style={{ marginTop: 6 }}>{card.sub}</Body>
       </>;
     case 'paadennedag':
@@ -118,9 +119,9 @@ function ArchiveMeta({ aarLabel, kategori, nyPubliceret }: { aarLabel: string | 
   if (!aarLabel && !kategori && !nyPubliceret) return null;
   return (
     <View style={{ flexDirection: 'row', gap: 8, marginTop: 9, alignItems: 'center', flexWrap: 'wrap' }}>
-      {aarLabel ? <Mono size={9.5} color={Colors.bordeaux}>{aarLabel}</Mono> : null}
-      {kategori ? <Mono size={8.5} color={Colors.inkMuted}>{kategori}</Mono> : null}
-      {nyPubliceret ? <Mono size={8.5} color={Colors.goldInk}>Nyt i arkivet</Mono> : null}
+      {aarLabel ? <Mono size={10} color={Colors.bordeaux}>{aarLabel}</Mono> : null}
+      {kategori ? <Mono size={10} color={Colors.inkMuted}>{kategori}</Mono> : null}
+      {nyPubliceret ? <Mono size={10} color={Colors.goldInk}>Nyt i arkivet</Mono> : null}
     </View>
   );
 }
