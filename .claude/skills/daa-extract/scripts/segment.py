@@ -1565,6 +1565,8 @@ def afvigelser_fra_facit(rapport, facit):
 
 def _segment_stamtavle_generel(lines, profile):
     posts, rapport = segmenter_stamtavle_generel(lines, profile)
+    if rapport['ulaeste_overskrifter']:
+        raise SystemExit('SEGMENT_STRUKTUR_ULAEST')
     json.dump(posts, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write('\n')
     print(f"[segment-generel] {rapport['poster']} nummererede poster, "

@@ -2,7 +2,7 @@
 """Forbered en 7b L1a-import uden DB eller model.
 
 Fase 1 leverer basispakken og det samlede profilsæt til red_create_import.
-Fase 2 binder S1's mentions med --fra og --mentions. Kør kæden til og med
+Fase 2 binder S1's mentions med --fra, --fase1-sha256 og --mentions. Kør kæden til og med
 S2b med --stop-foer-s4. Frys derefter S3's runner_output med --fra (fase 2)
 og --s3-output. Kør to særskilte S3-importbatches, og genoptag så kæden til S4.
 Hver fase bruger en ny --ud-mappe.
@@ -44,7 +44,7 @@ SLOTS = {
 }
 PERSON = sem.KATEGORI_PERSON_POST
 SLAEGT = sem.KATEGORI_SLAEGT_TEKST
-S3_PROFILER = {kind: f"profiler/s3-{kind}.json" for kind in (PERSON, SLAEGT)}
+S3_PROFILER = ric.S3_PROFILER
 
 
 class PreparationError(ValueError):
@@ -327,7 +327,8 @@ def prepare(args):
     paths = {slot: getattr(args, slot + "_profil") for slot in SLOTS}
     initial = (args.rendition, args.slaegt_tekster, args.stamtavle_sider, args.import_key, args.import_id)
     if args.fra is None:
-        require(all(initial) and args.import_key.strip() and args.mentions is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
+        require(all(initial) and args.import_key.strip() and args.mentions is None
+                and args.fase1_sha256 is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
         require(len(args.forslag_profil) == len(S3_PROFILER), "FORBEREDELSE_S3_PROFIL_AFVIGER")
         groups, raw = load_profiles(paths)
         profiles = [bim.kaedeprofil(p) for p in raw]
@@ -335,28 +336,31 @@ def prepare(args):
         package = build_package(preview, profiles, args.import_key)
         files = build_files(preview, package, raw, profiles, args.import_id, bound=False)
         files.update(s3_profile_files(args.forslag_profil, package, groups["source_evidence"]))
+        files[ric.FASE1_GRUNDLAG] = ric.grundlag_bytes(files)
     else:
         require(not any(initial) and not any(paths.values()) and not args.forslag_profil
                 and args.mentions is not None,
                 "FORBEREDELSE_ARGUMENT_UGYLDIG")
-        preview, files = resume(args.fra, args.mentions)
+        preview, files = resume(args.fra, args.mentions, args.fase1_sha256)
     return files, Counter(e["dependency_class"] for e in preview["elementer"])
 
 
 def prepare_profile_set(args):
     """Profilsættet skal ligge klar, før import-id'et oprettes i databasen."""
     require(not any((args.fra, args.rendition, args.slaegt_tekster, args.stamtavle_sider,
-                    args.import_key, args.import_id, args.mentions, args.s3_output)),
+                    args.import_key, args.import_id, args.mentions, args.s3_output, args.fase1_sha256)),
             "FORBEREDELSE_ARGUMENT_UGYLDIG")
     groups, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
     base = {"profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in raw]}
     return s3_profile_files(args.forslag_profil, base, groups["source_evidence"])
 
 
-def resume(previous, mentions):
+def resume(previous, mentions, fase1_sha):
     code = "FORBEREDELSE_FASE1_AFVIGER"
     chain = ric.laes_kaede(previous / "kaede.json")
     require(not any("authorization" in step for step in chain["steps"]), "FORBEREDELSE_BRUG_KOERSELSKOPI")
+    fase1_raw, approved = ric.laes_grundlag(previous / ric.FASE1_GRUNDLAG, fase1_sha, code)
+    ric.tjek_filer(previous, approved, code)
     paths = {slot: [] for slot in SLOTS}
     slots = {cls: slot for slot, (cls, _) in SLOTS.items()}
     for index, step in enumerate(chain["steps"], 1):
@@ -375,14 +379,16 @@ def resume(previous, mentions):
     require(all(path.is_file() for path in s3_paths), code)
     proposal_files = s3_profile_files(s3_paths, package, groups["source_evidence"])
     before.update(proposal_files)
-    require(all((previous / name).is_file() and (previous / name).read_bytes() == data
-                for name, data in before.items()), code)
+    require(ric.grundlag_bytes(before) == fase1_raw, code)
     bind_mentions(preview, mentions, import_id=import_id, source_id=profiles[0]["source_id"])
     kinds = s3_record_kinds(preview["elementer"])
     for kind in S3_PROFILER:
         proposal_files[f"s3-{kind}-records.json"] = s4.preview_bytes(
             sorted(key for key, actual in kinds.items() if actual == kind))
-    return preview, {**build_files(preview, package, raw, profiles, import_id, bound=True), **proposal_files}
+    files = {**build_files(preview, package, raw, profiles, import_id, bound=True), **proposal_files,
+             ric.FASE1_GRUNDLAG: fase1_raw}
+    files[ric.FASE2_GRUNDLAG] = ric.grundlag_bytes(files)
+    return preview, files
 
 
 def write_outputs(output, files):
@@ -409,6 +415,7 @@ def main(argv=None):
     parser.add_argument("--import-id")
     parser.add_argument("--import-key")
     parser.add_argument("--fra", type=Path, help="Oprindelig ud-mappe med den urørte kaede.json")
+    parser.add_argument("--fase1-sha256", help="Godkendt SHA-256 for fase1-grundlag.json (påkrævet med --mentions)")
     parser.add_argument("--mentions", type=Path)
     parser.add_argument("--forslag-profil", type=Path, action="append", default=[],
                         help="Angiv begge S3-profiler i fase 1")
@@ -424,7 +431,7 @@ def main(argv=None):
             files, counts = prepare_profile_set(args), {}
         elif args.s3_output:
             require(args.fra is not None and not any((args.rendition, args.slaegt_tekster, args.stamtavle_sider,
-                    args.import_key, args.import_id, args.mentions, args.forslag_profil,
+                    args.import_key, args.import_id, args.mentions, args.forslag_profil, args.fase1_sha256,
                     *(getattr(args, slot + "_profil") for slot in SLOTS))), "FORBEREDELSE_ARGUMENT_UGYLDIG")
             package = freeze_s3(args.fra, args.s3_output)
             write_outputs(args.ud_mappe, {"s3-pakke.json": s4.preview_bytes(package)})

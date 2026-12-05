@@ -19,11 +19,12 @@ Kædefilen (``import-chain-v2``)::
 
 Stierne er relative til kædefilen. ``preview_sha256`` og ``authorization`` er valgfri: et trin uden dem venter.
 For L1a køres kæden først med ``--stop-foer-s4``. Efter S2b returnerer den ``klar_til_s3``;
-den status har exit 0 ligesom ``faerdig``. Når kæden angiver ``s3_profiler``, kræver S4 under
+den status har exit 0 ligesom ``faerdig``. Når fase 1 har registreret S3-profiler, kræver S4 under
 ``--apply`` to finaliserede S3-manifester under samme import og godkendte pakke-sha. Driveren
 kontrollerer dem som replay med ``--dry-run`` før første S4-trin.
 
-Før noget køres (``KaedeFejl``, exit 2):
+Før noget køres (``KaedeFejl``, exit 2) verificeres fase 1's godkendte filhashes og, ved fase 2,
+fase 2's filhashes og binding til fase 1. Kørselskopien må kun tilføje autorisationer til fasens original.
 
 1. Kædefilens form; alle seks klasser i ikke-faldende rækkefølge (flere trin pr. klasse er tilladt);
    hvert navn, hver profil og hvert manifest højst én gang.
@@ -34,10 +35,11 @@ Før noget køres (``KaedeFejl``, exit 2):
 
 Trin for trin (fund 2):
 
-4. Mangler manifestet eller ``preview_sha256``, stopper kæden med status ``venter_paa_manifest`` (exit 4). S2b's
+4. Er fasens trin endnu uden ``preview_sha256``, stopper kæden med status ``venter_paa_manifest`` (exit 4). S2b's
    manifest kan først bygges, når S1 er anvendt (mention_id).
 5. Manifestet tjekkes mod kæden: ``import.id``, pakkens sha, ``source`` = profilfilen, alle operationer har trinnets
    klasse, og antallet er profilens pinnede tælling (``KAEDE_TAELLING_AFVIGER``, fund 3).
+   Operationer i afgørelsesklasserne kræver et matchende ja under trinnets profil.
 6. Prøven: runneren kører trinnet med ``--dry-run``. Den udsteder selv en autorisation i transaktionen og ruller alt
    tilbage. Ingen rækker bevares, men identity-sekvenserne kan rykke frem og efterlade huller i id'erne.
    Det er accepteret og svarer til den eksisterende runners ``--dry-run`` (Ruling 28).
@@ -71,7 +73,9 @@ HER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HER))
 
 import build_import_manifest as bim  # noqa: E402
-from afgoerelsespakke import PakkeFejl, package_sha256, validate_package  # noqa: E402
+from afgoerelsespakke import PakkeFejl, afgoerelse_noegle_tekst, package_sha256, validate_package  # noqa: E402
+from build_creation_preview import preview_bytes  # noqa: E402
+from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
 
@@ -80,10 +84,15 @@ KAEDE_KLASSER = ("structure_create", "source_evidence", "clause_evidence", "reco
                  "header_evidence", "record_placement")
 KAEDE_NOEGLER = {"schema_version", "import_id", "pakke", "steps"}
 S3_ARTER = ("person_post", "slaegt_tekst")
+S3_PROFILER = {art: f"profiler/s3-{art}.json" for art in S3_ARTER}
 S3_KLASSE = "interpretation_proposal"
 STEP_NOEGLER = {"navn", "klasse", "profil", "manifest"}
 STEP_VALGFRI = {"preview_sha256", "authorization"}
 IMPORT_PROFILER_FIL = "import-profiler.json"
+ORIGINAL = "kaede.json"
+FASE1_GRUNDLAG = "fase1-grundlag.json"
+FASE2_GRUNDLAG = "fase2-grundlag.json"
+PROFILREGISTRERING_AFVIGER = "KAEDE_PROFILREGISTRERING_AFVIGER"
 OK_STATUS = ("finalized", "already_applied")
 #: Prøvens svar: already_applied = færdig; finalized = trinnet ville skrive (rullet tilbage).
 PROEVE_STATUS = ("already_applied", "finalized")
@@ -110,19 +119,93 @@ def _krav(betingelse: bool, kode: str, besked: str = "") -> None:
         raise KaedeFejl(kode, besked)
 
 
-def _laes_json(sti: Path, kode: str) -> Any:
+def _laes_json(sti: Path, kode: str, *, sha: str | None = None) -> Any:
     try:
-        raw = sti.read_text(encoding="utf-8")
+        data = sti.read_bytes()
+        if sha is not None:
+            _krav(hashlib.sha256(data).hexdigest() == sha, kode)
+        raw = data.decode("utf-8")
         strict_json_loads(raw)
         return json.loads(raw)
     except (OSError, ValueError):
         raise KaedeFejl(kode, str(sti.name)) from None
 
 
+def grundlag_bytes(filer: dict[str, bytes]) -> bytes:
+    return preview_bytes({navn: hashlib.sha256(data).hexdigest() for navn, data in filer.items()})
+
+
+def laes_grundlag(sti: Path, godkendt_sha: str | None, kode: str) -> tuple[bytes, dict]:
+    try:
+        raw = sti.read_bytes()
+        filer = json.loads(raw)
+    except (OSError, ValueError):
+        raise KaedeFejl(kode) from None
+    _krav(hashlib.sha256(raw).hexdigest() == godkendt_sha and isinstance(filer, dict)
+          and all(isinstance(sha, str) and HEX64.fullmatch(sha) for sha in filer.values())
+          and raw == preview_bytes(filer), kode)
+    return raw, filer
+
+
+def tjek_filer(basis: Path, filer: dict, kode: str) -> None:
+    _krav(IMPORT_PROFILER_FIL in filer, PROFILREGISTRERING_AFVIGER)
+    for navn, sha in filer.items():
+        filkode = PROFILREGISTRERING_AFVIGER if navn == IMPORT_PROFILER_FIL else kode
+        try:
+            data = (basis / navn).read_bytes()
+        except OSError:
+            raise KaedeFejl(filkode) from None
+        _krav(hashlib.sha256(data).hexdigest() == sha, filkode)
+
+
+def _uden_autorisation(kaede: dict) -> bytes:
+    return preview_bytes({**kaede, "steps": [
+        {k: v for k, v in trin.items() if k != "authorization"} for trin in kaede["steps"]
+    ]})
+
+
+def _godkendt_kaede(sti: Path, fase1_sha: str | None, fase2_sha: str | None) -> tuple[dict, dict]:
+    basis = sti.parent
+    _, fase1 = laes_grundlag(basis / FASE1_GRUNDLAG, fase1_sha, "KAEDE_FASE1_AFVIGER")
+    kode = "KAEDE_FASE1_AFVIGER"
+    filer = fase1
+    if fase2_sha is not None:
+        kode = "KAEDE_FASE2_AFVIGER"
+        _, filer = laes_grundlag(basis / FASE2_GRUNDLAG, fase2_sha, kode)
+        _krav(filer.get(FASE1_GRUNDLAG) == fase1_sha, kode)
+        _krav(fase1.get(IMPORT_PROFILER_FIL) == filer.get(IMPORT_PROFILER_FIL), PROFILREGISTRERING_AFVIGER)
+        _krav(all(filer.get(navn) == sha for navn, sha in fase1.items()
+                  if navn not in {ORIGINAL, "preview.json"}), kode)
+    tjek_filer(basis, filer, kode)
+    _krav(ORIGINAL in filer, kode)
+    original = _valider_kaede(_laes_json(basis / ORIGINAL, kode, sha=filer[ORIGINAL]))
+    _krav(not any("authorization" in trin for trin in original["steps"]), kode)
+    if fase2_sha is not None:
+        # Fase 2 må binde mention-id'er i S2b. Trinorden og øvrige previewhashes er fra fase 1.
+        fra_fase1 = {**original, "steps": [
+            {k: v for k, v in trin.items() if k != "preview_sha256"}
+            if trin["klasse"] == "record_persona_create" else trin for trin in original["steps"]
+        ]}
+        _krav(hashlib.sha256(preview_bytes(fra_fase1)).hexdigest() == fase1.get(ORIGINAL), kode)
+    # Sammenlign før formvalidering, så også ændringer til ukendte felter får kopikoden.
+    kopikode = "KAEDE_KOERSELSKOPI_AFVIGER"
+    kopi = _laes_json(sti, kopikode)
+    _krav(isinstance(kopi, dict) and isinstance(kopi.get("steps"), list)
+          and all(isinstance(trin, dict) for trin in kopi["steps"])
+          and _uden_autorisation(kopi) == preview_bytes(original), kopikode)
+    kaede = _valider_kaede(kopi)
+    referencer = {kaede["pakke"], *(s["profil"] for s in kaede["steps"]),
+                  *(s["manifest"] for s in kaede["steps"] if "preview_sha256" in s)}
+    _krav(referencer <= filer.keys(), kode)
+    return kaede, filer
+
+
 def laes_kaede(sti: Path) -> dict:
     """Indlæs og valider kædefilens form (profiler, pakke og manifester læses af koer_kaede)."""
-    sti = Path(sti)
-    kaede = _laes_json(sti, "KAEDE_ULAESELIG")
+    return _valider_kaede(_laes_json(Path(sti), "KAEDE_ULAESELIG"))
+
+
+def _valider_kaede(kaede: Any) -> dict:
     _krav(isinstance(kaede, dict) and KAEDE_NOEGLER <= set(kaede) <= KAEDE_NOEGLER | {"s3_profiler"}
           and kaede["schema_version"] == SCHEMA_VERSION,
           "KAEDE_FORM_UGYLDIG", f"kædefilen skal være {sorted(KAEDE_NOEGLER)} med schema_version {SCHEMA_VERSION}")
@@ -175,8 +258,8 @@ def _profil_for_trin(basis: Path, step: dict) -> dict:
     return kp
 
 
-def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> str:
-    """Pakkens sha; kæden skal have præcis et trin pr. profil i pakken, med samme sha (fund 7)."""
+def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> dict:
+    """Kæden skal have præcis et trin pr. profil i pakken, med samme sha (fund 7)."""
     pkg = _laes_json(basis / kaede["pakke"], "KAEDE_PAKKE_ULAESELIG")
     try:
         validate_package(pkg)
@@ -189,14 +272,41 @@ def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> str:
               f"{pid}: profilen står ikke i pakken med samme sha")
     mangler = sorted(set(i_pakken) - set(i_kaeden))
     _krav(not mangler, "KAEDE_UFULDSTAENDIG", f"pakkens profiler uden trin i kæden: {', '.join(mangler)}")
-    return package_sha256(pkg)
+    return pkg
 
 
-def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: str) -> tuple[str, list]:
+def _afstem_operationer(operations: list, klasse: str, pid: str, pakke: dict) -> None:
+    kontrakt = bim.NOEGLEKONTRAKT[klasse]
+    if not kontrakt["kraever_afgoerelse"]:
+        # Struktur og overskrifter kommer fra de godkendte filhashes.
+        return
+    ja = {
+        afgoerelse_noegle_tekst(a["art"], n): n["record_key"]
+        for a in pakke["afgoerelser"] if a["profile_id"] == pid and a["valg"] == "ja"
+        and (n := a["noegle"]).get("klasse", "source_evidence") == klasse
+        and n.keys() == set(kontrakt["noegle_felter"])
+    }
+    for op in operations:
+        record = op.get("source_record_key")
+        if klasse == "record_placement":
+            _krav(not er_unummereret_record_key(record), "KAEDE_PLACERING_UNUMMERERET")
+        element = op.get("element_key")
+        _krav(isinstance(record, str) and isinstance(element, str) and ja.pop(element, None) == record
+              and op.get("element_id") == bim.element_praefiks(klasse) + record, "KAEDE_OPERATION_UDEN_JA")
+
+
+def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: str,
+                   godkendt_sha: str, pakke: dict) -> tuple[str, list]:
     """Tjek trinnets manifest mod kæden; returnerer filhashen og operationerne."""
-    rå = sti.read_bytes()
     try:
-        manifest = json.loads(rå.decode("utf-8"))
+        rå = sti.read_bytes()
+        filsha = hashlib.sha256(rå).hexdigest()
+        _krav(filsha == godkendt_sha, "KAEDE_MANIFEST_AFVIGER")
+        raw = rå.decode("utf-8")
+        strict_json_loads(raw)
+        manifest = json.loads(raw)
+    except OSError:
+        raise KaedeFejl("KAEDE_MANIFEST_AFVIGER") from None
     except ValueError:
         raise KaedeFejl("KAEDE_MANIFEST_UGYLDIG", f"{step['navn']}: ikke JSON") from None
     _krav(isinstance(manifest, dict) and isinstance(manifest.get("import"), dict)
@@ -219,7 +329,8 @@ def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: 
     afvig = {k: v for k, v in profil["expected_counts"].items() if manifest["expected_counts"].get(k, 0) != v}
     _krav(len(manifest["operations"]) == forventet and not afvig, "KAEDE_TAELLING_AFVIGER",
           f"{step['navn']}: {len(manifest['operations'])} operationer, profilen pinner {forventet} ({navn})")
-    return hashlib.sha256(rå).hexdigest(), manifest["operations"]
+    _afstem_operationer(manifest["operations"], step["klasse"], profil["profile_id"], pakke)
+    return filsha, manifest["operations"]
 
 
 def standard_runner(argv: list) -> "tuple[int, str, str]":
@@ -251,21 +362,39 @@ def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
     return f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")
 
 
-def _s3_replay(basis, kaede, manifester, s3_sha, s1_records, runner):
+def _registrerede_s3_profiler(basis: Path, pakke: dict, filer: dict) -> dict:
+    """Registreringen fra fase 1 bestemmer, om der er S3-batches."""
+    kode = PROFILREGISTRERING_AFVIGER
+    registreret = _laes_json(basis / IMPORT_PROFILER_FIL, kode, sha=filer[IMPORT_PROFILER_FIL])
+    _krav(isinstance(registreret, list) and all(isinstance(p, dict)
+          and p.keys() == {"profile_id", "profile_sha256"}
+          and isinstance(p["profile_id"], str) and isinstance(p["profile_sha256"], str)
+          and HEX64.fullmatch(p["profile_sha256"]) for p in registreret), kode)
+    alle = {p["profile_id"]: p["profile_sha256"] for p in registreret}
+    _krav(len(alle) == len(registreret), kode)
+    for p in pakke["profiles"]:
+        _krav(alle.pop(p["profile_id"], None) == p["profile_sha256"], kode)
+    if not alle:
+        return {}
+    profiler = {}
+    for art, path in S3_PROFILER.items():
+        _krav(path in filer, kode)
+        try:
+            p = load_profile(basis / path, allow_proposal=True)
+        except ProfileError:
+            raise KaedeFejl(kode) from None
+        _krav(p.get("operation") == S3_KLASSE and p["writer_config"].get("helpost_observation_kind") == art
+              and alle.pop(p["profile_id"], None) == p["profile_sha256"], kode)
+        profiler[p["profile_id"]] = (art, p)
+    _krav(not alle, kode)
+    return profiler
+
+
+def _s3_replay(kaede, profiler, manifester, s3_sha, s1_records, runner):
     """Kræv replay af ét eksakt S3-manifest pr. observationsart i samme import."""
     _krav(len(manifester) == len(S3_ARTER) and isinstance(s3_sha, str) and HEX64.fullmatch(s3_sha),
           "KAEDE_S3_MANGLER", "angiv begge --s3-manifest og den godkendte --s3-pakke-sha256")
     code = "KAEDE_S3_GRUNDLAG_AFVIGER"
-    profiler = {}
-    for art, path in kaede["s3_profiler"].items():
-        try:
-            p = load_profile(basis / path, allow_proposal=True)
-        except ProfileError:
-            raise KaedeFejl(code) from None
-        _krav(p.get("operation") == S3_KLASSE and p["writer_config"].get("helpost_observation_kind") == art
-              and p["profile_id"] not in profiler, code)
-        profiler[p["profile_id"]] = (art, p)
-
     probes = {}
     for path in manifester:
         try:
@@ -300,21 +429,21 @@ def _s3_replay(basis, kaede, manifester, s3_sha, s1_records, runner):
 
 
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False,
-               s3_manifester=(), s3_pakke_sha=None) -> dict:
+               s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation",
     "trin": [...], "stoppet_ved"?, "fejl"?}. En KaedeFejl betyder, at intet er kørt."""
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
     _krav(not stop_foer_s4 or modus == "apply", "KAEDE_MODUS_UGYLDIG", "--stop-foer-s4 kræver --apply")
     sti = Path(sti)
     basis = sti.parent
-    kaede = laes_kaede(sti)
-    _krav("s3_profiler" in kaede or not (basis / IMPORT_PROFILER_FIL).is_file(),
-          "KAEDE_S3_PROFILER_MANGLER", "brug forberedelsens fulde kædefil")
-    krav_s3 = modus == "apply" and "s3_profiler" in kaede and not stop_foer_s4
-    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha), "KAEDE_MODUS_UGYLDIG",
-          "S3-kontrol kræver en kæde med s3_profiler, --apply og kørsel frem til S4")
+    kaede, filer = _godkendt_kaede(sti, fase1_sha, fase2_sha)
     profiler = {s["navn"]: _profil_for_trin(basis, s) for s in kaede["steps"]}
-    pakke_sha = _pakke_for_kaeden(basis, kaede, profiler)
+    pakke = _pakke_for_kaeden(basis, kaede, profiler)
+    pakke_sha = package_sha256(pakke)
+    s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
+    krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
+    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha), "KAEDE_MODUS_UGYLDIG",
+          "S3-kontrol kræver registrerede S3-profiler, --apply og kørsel frem til S4")
     rapport: list[dict] = []
     s1_records: dict[str, set] = {}
     s3_batches = {}
@@ -333,15 +462,15 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
         if krav_s3 and s["klasse"] == "header_evidence" and not s3_batches:
             try:
                 _krav(s3_pakke_sha != pakke_sha, "KAEDE_S3_GRUNDLAG_AFVIGER")
-                s3_batches = _s3_replay(basis, kaede, s3_manifester, s3_pakke_sha, s1_records, runner)
+                s3_batches = _s3_replay(kaede, s3_profiler, s3_manifester, s3_pakke_sha, s1_records, runner)
             except KaedeFejl as fejl:
                 return stop("stoppet", s, str(fejl))
         manifeststi = basis / s["manifest"]
-        if not manifeststi.is_file() or "preview_sha256" not in s:
+        if "preview_sha256" not in s:
             return stop("venter_paa_manifest", s)
         try:
             profil = profiler[s["navn"]]
-            filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha)
+            filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, filer[s["manifest"]], pakke)
             if krav_s3 and s["klasse"] == "source_evidence":
                 art = profil["fordeling"]["observation_kind"]
                 keys = [o.get("source_record_key") for o in operations]
@@ -377,9 +506,11 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
 
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=(
-        "For kæder med s3_profiler tjekker --apply begge S3-manifester som replay før S4. "
+        "Med registrerede S3-profiler tjekker --apply begge S3-manifester som replay før S4. "
         "Klar_til_s3 og faerdig har begge exit 0."))
     parser.add_argument("--kaede", required=True, help="kædefilen (data)")
+    parser.add_argument("--fase1-sha256", help="godkendt SHA-256 for fase1-grundlag.json (påkrævet)")
+    parser.add_argument("--fase2-sha256", help="SHA-256 for fase2-grundlag.json ved kørsel fra fase 2")
     parser.add_argument("--stop-foer-s4", action="store_true", help="stop efter S2b og returnér klar_til_s3")
     parser.add_argument("--s3-manifest", action="append", type=Path, default=[],
                         help="finaliseret S3-manifest, ét pr. observationsart")
@@ -391,7 +522,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> i
     try:
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
-                              s3_pakke_sha=args.s3_pakke_sha256)
+                              s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256)
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return EXIT["stoppet"]

@@ -150,23 +150,32 @@ def inputs(tmp_path, monkeypatch, request):
     return rendition, texts, files
 
 
-def prepare(inputs, out):
+def prepare(inputs, out, *, import_key="test-import"):
     from prepare_import_chain import main
 
     rendition, texts, files = inputs
     pages = "2-4" if len(files["struktur"]) == 3 else "2"
     args = ["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", pages,
-            "--import-id", IMPORT_ID, "--import-key", "test-import", "--ud-mappe", str(out)]
+            "--import-id", IMPORT_ID, "--import-key", import_key, "--ud-mappe", str(out)]
     for slot, paths in files.items():
         for path in paths:
             args.extend((f"--{slot}-profil", str(path)))
     return main(args)
 
 
-def resume(first, mentions, out):
+def basis_sha(path, filename=ric.FASE1_GRUNDLAG):
+    return hashlib.sha256((path / filename).read_bytes()).hexdigest()
+
+
+def resume(first, mentions, out, *, approved=None):
     from prepare_import_chain import main
 
-    return main(["--fra", str(first), "--mentions", str(mentions), "--ud-mappe", str(out)])
+    return main(["--fra", str(first), "--fase1-sha256", approved or basis_sha(first),
+                 "--mentions", str(mentions), "--ud-mappe", str(out)])
+
+
+def run_chain(path, **kwargs):
+    return ric.koer_kaede(path, fase1_sha=basis_sha(path.parent), **kwargs)
 
 
 def mention_export(preview):
@@ -242,6 +251,19 @@ def test_afsnittets_graenser_og_efterskrift_er_fail_closed(old, new):
     assert summary["ulaeste_overskrifter"]
 
 
+@pytest.mark.parametrize(("old", "new"), [
+    ("Et appendiks:\n", ""),
+    ("En mellemrubrik:", "En ulæst mellemrubrik:"),
+])
+@pytest.mark.parametrize("inputs", [True], indirect=True)
+def test_segment_cli_afviser_ulaest_uden_at_skrive_poster(inputs, old, new, capsys):
+    rendition = inputs[0]
+    rendition.write_text(rendition.read_text().replace(old, new))
+    with pytest.raises(SystemExit, match="SEGMENT_STRUKTUR_ULAEST"):
+        segment.main(rendition, udgave="2018-20-r2")
+    assert capsys.readouterr().out == ""
+
+
 def test_hele_kaeden_med_og_uden_mentions(inputs, tmp_path):
     first, second, repeat, reordered = (tmp_path / d for d in ("first", "second", "repeat", "reordered"))
     assert prepare(inputs, first) == 0
@@ -260,7 +282,7 @@ def test_hele_kaeden_med_og_uden_mentions(inputs, tmp_path):
         assert "--dry-run" in args
         return 0, '{"status":"finalized"}', ""
 
-    report = ric.koer_kaede(first / "kaede.json", modus="dry-run", runner=runner)
+    report = run_chain(first / "kaede.json", modus="dry-run", runner=runner)
     assert report["status"] == "venter_paa_manifest"
     assert [t["klasse"] for t in report["trin"]] == ["structure_create"] * 2 + ["source_evidence"] * 2 + ["clause_evidence"] * 2
 
@@ -283,7 +305,8 @@ def test_hele_kaeden_med_og_uden_mentions(inputs, tmp_path):
     for e in new_preview["elementer"]:
         if e["dependency_class"] == "record_persona_create":
             assert e["database"] == {"mention_id": ids[e["noegle"]["record_key"]]}
-    report = ric.koer_kaede(second / "kaede.json", modus="dry-run", runner=runner)
+    report = run_chain(second / "kaede.json", modus="dry-run", runner=runner,
+                       fase2_sha=basis_sha(second, ric.FASE2_GRUNDLAG))
     assert report["status"] == "faerdig"
     assert len(report["trin"]) == 9
 
@@ -391,7 +414,7 @@ def test_fase_to_bruger_originalen_efter_autorisation_i_koerselskopi(inputs, tmp
             assert json.loads(argv[argv.index("--authorization") + 1]) == {"id": IMPORT_ID}
         return 0, '{"status":"finalized"}', ""
 
-    report = ric.koer_kaede(path, modus="apply", stop_foer_s4=True, runner=runner)
+    report = run_chain(path, modus="apply", stop_foer_s4=True, runner=runner)
     assert report["status"] == "venter_paa_manifest"
     assert all(t["status"] == "finalized" for t in report["trin"])
     export = mention_export(read(first / "preview.json"))
@@ -402,6 +425,59 @@ def test_fase_to_bruger_originalen_efter_autorisation_i_koerselskopi(inputs, tmp
     write(first / "kaede.json", chain)
     assert resume(first, mentions, tmp_path / "invalid") == 2
     assert not (tmp_path / "invalid").exists()
+
+
+def test_driver_afviser_aendret_trinorden_i_koerselskopi(inputs, tmp_path):
+    first = tmp_path / "first"
+    assert prepare(inputs, first) == 0
+    chain = read(first / "kaede.json")
+    chain["steps"][0], chain["steps"][1] = chain["steps"][1], chain["steps"][0]
+    copy = write(first / "kaede-koersel.json", chain)
+    calls = []
+
+    def runner(argv):
+        calls.append(argv)
+        return 0, '{"status":"already_applied"}', ""
+
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_KOERSELSKOPI_AFVIGER"):
+        run_chain(copy, modus="apply", stop_foer_s4=True, runner=runner)
+    assert not calls
+
+
+def test_fase_to_afviser_andet_konsistent_fase_et_grundlag(inputs, tmp_path, capsys):
+    first, other, out = (tmp_path / d for d in ("first", "other", "out"))
+    assert prepare(inputs, first) == 0
+    assert prepare(inputs, other, import_key="andet-grundlag") == 0
+    mentions = write(tmp_path / "mentions.json", mention_export(read(first / "preview.json")))
+    assert resume(other, mentions, out, approved=basis_sha(first)) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_FASE1_AFVIGER"
+    assert not out.exists()
+    assert resume(other, mentions, out) == 0
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_FASE1_AFVIGER"):
+        ric.koer_kaede(out / "kaede.json", modus="apply", fase1_sha=basis_sha(first),
+                       fase2_sha=basis_sha(out, ric.FASE2_GRUNDLAG),
+                       runner=lambda _: pytest.fail("kald med forkert fase 1"))
+
+
+def test_driver_afviser_flyttet_profilregistrering(inputs, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert prepare(inputs, first) == 0
+    mentions = write(tmp_path / "mentions.json", mention_export(read(first / "preview.json")))
+    assert resume(first, mentions, second) == 0
+    registration = second / "import-profiler.json"
+    registration.rename(tmp_path / registration.name)
+    chain = read(second / "kaede.json")
+    del chain["s3_profiler"]
+    copy = write(second / "kaede-koersel.json", chain)
+    calls = []
+
+    def runner(argv):
+        calls.append(argv)
+        return 0, '{"status":"already_applied"}', ""
+
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_PROFILREGISTRERING_AFVIGER"):
+        run_chain(copy, modus="apply", runner=runner, fase2_sha=basis_sha(second, ric.FASE2_GRUNDLAG))
+    assert not calls
 
 
 @pytest.mark.parametrize("count", [0, 1])
@@ -446,8 +522,9 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
         "forslag-person_post", "forslag-slaegt_tekst",
     }
     assert (first / "import-profiler.json").read_bytes() == (second / "import-profiler.json").read_bytes()
-    report = ric.koer_kaede(second / "kaede.json", modus="apply", stop_foer_s4=True,
-                            runner=lambda _: (0, '{"status":"already_applied"}', ""))
+    phase2 = {"fase2_sha": basis_sha(second, ric.FASE2_GRUNDLAG)}
+    report = run_chain(second / "kaede.json", modus="apply", stop_foer_s4=True,
+                       runner=lambda _: (0, '{"status":"already_applied"}', ""), **phase2)
     assert report["status"] == "klar_til_s3"
     assert len(report["trin"]) == 7
     assert report["trin"][-1]["klasse"] == "record_persona_create"
@@ -510,25 +587,25 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     chain_path = second / "kaede.json"
     without_s3 = read(chain_path)
     del without_s3["s3_profiler"]
-    with pytest.raises(ric.KaedeFejl, match="KAEDE_S3_PROFILER_MANGLER"):
-        ric.koer_kaede(write(second / "kaede-koersel.json", without_s3), modus="apply", runner=replay)
-    assert ric.koer_kaede(chain_path, modus="apply", runner=replay)["status"] == "stoppet"
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_KOERSELSKOPI_AFVIGER"):
+        run_chain(write(second / "kaede-koersel.json", without_s3), modus="apply", runner=replay, **phase2)
+    assert run_chain(chain_path, modus="apply", runner=replay, **phase2)["fejl"].startswith("KAEDE_S3_MANGLER")
     assert not any(path.endswith("/08.json") for path in calls)
     calls.clear()
     second_status = "finalized"
-    options = {"s3_manifester": manifests, "s3_pakke_sha": frozen_sha}
-    assert ric.koer_kaede(chain_path, modus="apply", runner=replay, **options)["status"] == "stoppet"
+    options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha}
+    assert run_chain(chain_path, modus="apply", runner=replay, **options)["status"] == "stoppet"
     assert not any(path.endswith("/08.json") for path in calls)
     calls.clear()
     second_status = "already_applied"
-    done = ric.koer_kaede(chain_path, modus="apply", runner=replay, **options)
+    done = run_chain(chain_path, modus="apply", runner=replay, **options)
     assert done["status"] == "faerdig"
     assert done["s3_batch_ids"] == {"person_post": str(uuid.UUID(int=1)), "slaegt_tekst": str(uuid.UUID(int=2))}
     assert calls[-4:-2] == [str(path) for path in manifests]
     wrong = read(manifests[1])
     wrong["operations"][0]["source_record_key"] = "ukendt"
     write(manifests[1], wrong)
-    mismatch = ric.koer_kaede(chain_path, modus="apply", runner=replay, **options)
+    mismatch = run_chain(chain_path, modus="apply", runner=replay, **options)
     assert mismatch["fejl"] == "KAEDE_S3_GRUNDLAG_AFVIGER"
 
     write(out, {**result, "runner_output": rows[:-1]})

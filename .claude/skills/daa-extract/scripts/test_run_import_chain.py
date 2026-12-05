@@ -88,22 +88,44 @@ def _profiler(mappe):
 
 
 def _pakke(profiler, mappe):
+    afg = []
+    for i, (_, _, kp) in enumerate(profiler):
+        klasse = kp["klasser"][0]
+        if bim.NOEGLEKONTRAKT[klasse]["kraever_afgoerelse"]:
+            afg.extend({"noegle": _record_noegle(klasse, i, j), "art": "gennemsyn", "valg": "ja",
+                        "profile_id": kp["profile_id"], "input_sha256": _s(str(j)), "begrundelse": ""}
+                       for j in range(kp["expected_counts"][bim.TAELLING[klasse]]))
     pkg = {"schema_version": ap.SCHEMA_VERSION, "import_key": "testimport-kaede",
            "profiles": [{"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} for _, _, kp in profiler],
-           "runner_output": [], "afgoerelser": []}
+           "runner_output": [], "afgoerelser": afg}
     sti = mappe / "pakke.json"
     sti.write_text(json.dumps(pkg), encoding="utf-8")
     return sti, ap.package_sha256(pkg)
 
 
-def _falsk_manifest(kp, pakke_sha, *, import_id=IMPORT_ID):
+def _record_noegle(klasse, trin, index):
+    noegle = {"record_key": f"test:{trin}-{index}"}
+    if klasse != "source_evidence":
+        noegle["klasse"] = klasse
+    return noegle
+
+
+def _falsk_manifest(kp, pakke_sha, trin, *, import_id=IMPORT_ID):
     klasse = kp["klasser"][0]
     n = kp["expected_counts"][bim.TAELLING[klasse]]
+    operations = []
+    for i in range(n):
+        op = {"element_id": f"x:{i}", "dependency_class": klasse, "element_key": f"{klasse}:{_s(str(i))}"}
+        if bim.NOEGLEKONTRAKT[klasse]["kraever_afgoerelse"]:
+            noegle = _record_noegle(klasse, trin, i)
+            rk = noegle["record_key"]
+            op.update(element_id=bim.element_praefiks(klasse) + rk,
+                      element_key=ap.afgoerelse_noegle_tekst("gennemsyn", noegle), source_record_key=rk)
+        operations.append(op)
     return {
         "source": {"id": kp["source_id"], "profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]},
         "expected_counts": {"source_evidence": 0, "person_creates": 0, "canonical_delta": 0, **kp["expected_counts"]},
-        "operations": [{"element_id": f"x:{i}", "dependency_class": klasse, "element_key": f"{klasse}:{_s(str(i))}"}
-                       for i in range(n)],
+        "operations": operations,
         "import": {"id": import_id, "package_sha256": pakke_sha},
         "manifest_content_sha256": "c" * 64,
     }
@@ -114,7 +136,7 @@ def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=Tru
     pakke_sti, pakke_sha = _pakke(profiler, mappe)
     steps = []
     for i, (fil, _, kp) in enumerate(profiler):
-        m = _falsk_manifest(kp, pakke_sha)
+        m = _falsk_manifest(kp, pakke_sha, i)
         if aendr_manifest:
             aendr_manifest(i, kp, m)
         if m is not None:
@@ -127,9 +149,35 @@ def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=Tru
     kaede = {"schema_version": rc.SCHEMA_VERSION, "import_id": IMPORT_ID, "pakke": pakke_sti.name, "steps": steps}
     if aendr_kaede:
         aendr_kaede(kaede)
-    sti = mappe / "kaede.json"
-    sti.write_text(json.dumps(kaede), encoding="utf-8")
+    return _pin_kaede(mappe, kaede)
+
+
+def _pin_kaede(mappe, kaede):
+    original = mappe / rc.ORIGINAL
+    original.write_bytes(rc.preview_bytes({**kaede, "steps": [
+        {k: v for k, v in s.items() if k != "authorization"} for s in kaede["steps"]
+    ]}))
+    registration = mappe / rc.IMPORT_PROFILER_FIL
+    _skriv(registration, _kaede(mappe / kaede["pakke"])["profiles"])
+    paths = {rc.ORIGINAL, rc.IMPORT_PROFILER_FIL, kaede["pakke"],
+             *(s["profil"] for s in kaede["steps"]),
+             *(s["manifest"] for s in kaede["steps"] if "preview_sha256" in s)}
+    (mappe / rc.FASE1_GRUNDLAG).write_bytes(rc.grundlag_bytes({p: (mappe / p).read_bytes() for p in paths}))
+    sti = mappe / "kaede-koersel.json"
+    _skriv(sti, kaede)
     return sti
+
+
+def _basis_sha(sti):
+    return hashlib.sha256((sti.parent / rc.FASE1_GRUNDLAG).read_bytes()).hexdigest()
+
+
+def _koer_kaede(sti, **kwargs):
+    return rc.koer_kaede(sti, fase1_sha=_basis_sha(sti), **kwargs)
+
+
+def _main(sti, *argv, runner):
+    return rc.main(["--kaede", str(sti), "--fase1-sha256", _basis_sha(sti), *argv], runner=runner)
 
 
 def _kaede(sti):
@@ -143,7 +191,7 @@ def _skriv(sti, data):
 def test_hele_kaeden_koeres_trin_for_trin(tmp_path):
     sti = _byg_kaede(tmp_path)
     db = FakeDB()
-    res = rc.koer_kaede(sti, modus="apply", runner=db)
+    res = _koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "faerdig" and len(res["trin"]) == len(RIGTIG_KAEDE) == 10
     # Hvert trin prøves først uden autorisation (dry-run), derefter anvendes det med sin autorisation.
     assert db.kald == [(m, f"trin{i}") for i in range(10) for m in ("dry", "apply")]
@@ -168,7 +216,7 @@ def test_samme_klasse_med_flere_profiler_er_tilladt(tmp_path):
 def test_dry_run_sender_ingen_autorisation(tmp_path):
     sti = _byg_kaede(tmp_path, autorisation=False)
     db = FakeDB()
-    res = rc.koer_kaede(sti, modus="dry-run", runner=db)
+    res = _koer_kaede(sti, modus="dry-run", runner=db)
     assert res["status"] == "faerdig"
     assert all("--dry-run" in a and "--authorization" not in a and "--apply" not in a for a in db.argv)
     assert db.anvendte() == []
@@ -183,28 +231,32 @@ def test_foerste_trin_uden_autorisation_stopper_med_venter_paa_autorisation(tmp_
             del s["authorization"]
     sti = _byg_kaede(tmp_path, aendr_kaede=uden)
     db = FakeDB()
-    res = rc.koer_kaede(sti, modus="apply", runner=db)
+    res = _koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "trin5"
     assert db.anvendte() == [f"trin{i}" for i in range(5)]
     assert db.kald[-1] == ("dry", "trin5")
-    assert rc.main(["--kaede", str(sti), "--apply"], runner=FakeDB()) == rc.EXIT["venter_paa_autorisation"] == 3
+    assert _main(sti, "--apply", runner=FakeDB()) == rc.EXIT["venter_paa_autorisation"] == 3
 
 
 def test_foerste_trin_uden_manifest_stopper_med_venter_paa_manifest(tmp_path):
     """S2b's manifest findes først, når S1 er anvendt: trinnet venter, og intet senere trin køres."""
-    sti = _byg_kaede(tmp_path)
-    (tmp_path / "trin6.json").unlink()
+    def uden(k):
+        s = k["steps"][6]
+        del s["preview_sha256"]
+        (tmp_path / s["manifest"]).unlink()
+
+    sti = _byg_kaede(tmp_path, aendr_kaede=uden)
     db = FakeDB()
-    res = rc.koer_kaede(sti, modus="apply", runner=db)
+    res = _koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "venter_paa_manifest" and res["stoppet_ved"] == "trin6"
     assert db.anvendte() == [f"trin{i}" for i in range(6)] and ("dry", "trin6") not in db.kald
-    assert rc.main(["--kaede", str(sti), "--apply"], runner=FakeDB()) == rc.EXIT["venter_paa_manifest"] == 4
+    assert _main(sti, "--apply", runner=FakeDB()) == rc.EXIT["venter_paa_manifest"] == 4
 
 
 def test_trin_uden_previewhash_venter_paa_manifest(tmp_path):
     def uden(k):
         del k["steps"][6]["preview_sha256"]
-    res = rc.koer_kaede(_byg_kaede(tmp_path, aendr_kaede=uden), modus="apply", runner=FakeDB())
+    res = _koer_kaede(_byg_kaede(tmp_path, aendr_kaede=uden), modus="apply", runner=FakeDB())
     assert res["status"] == "venter_paa_manifest" and res["stoppet_ved"] == "trin6"
 
 
@@ -218,7 +270,7 @@ def test_genkoersel_springer_faerdige_trin_over_uden_autorisation(tmp_path):
         del s["authorization"]
     _skriv(sti, kaede)
     db = FakeDB()
-    assert rc.koer_kaede(sti, modus="apply", runner=db)["status"] == "venter_paa_autorisation"
+    assert _koer_kaede(sti, modus="apply", runner=db)["status"] == "venter_paa_autorisation"
     # Første del er anvendt; autorisationerne for de færdige trin fjernes (forbrugt/udløbet), de resterende gives.
     kaede = _kaede(sti)
     for i, s in enumerate(kaede["steps"]):
@@ -228,21 +280,21 @@ def test_genkoersel_springer_faerdige_trin_over_uden_autorisation(tmp_path):
     _skriv(sti, kaede)
     db.kald.clear()
     db.argv.clear()
-    res = rc.koer_kaede(sti, modus="apply", runner=db)
+    res = _koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "faerdig"
     assert [t["status"] for t in res["trin"]] == ["already_applied"] * 5 + ["finalized"] * 5
     assert db.anvendte() == [f"trin{i}" for i in range(5, 10)]
     assert all("--authorization" not in a for a, (m, s) in zip(db.argv, db.kald) if int(s[4:]) < 5)
     # En tredje kørsel gør intet: alt er already_applied, og intet anvendes.
     db.kald.clear()
-    res = rc.koer_kaede(sti, modus="apply", runner=db)
+    res = _koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "faerdig" and db.anvendte() == []
 
 
 def test_kaede_stopper_ved_fejl(tmp_path):
     """Første fejl stopper kæden: de senere trin køres ikke, og rapporten siger hvor og hvorfor."""
     db = FakeDB(fejl=("trin3", "apply"))
-    res = rc.koer_kaede(_byg_kaede(tmp_path), modus="apply", runner=db)
+    res = _koer_kaede(_byg_kaede(tmp_path), modus="apply", runner=db)
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "trin3"
     assert db.anvendte() == ["trin0", "trin1", "trin2", "trin3"]
     assert "REIMPORT_FEJL_TEST" in res["fejl"] and "mere" not in res["fejl"]
@@ -250,22 +302,22 @@ def test_kaede_stopper_ved_fejl(tmp_path):
 
 def test_fejl_i_proeven_stopper_foer_autorisationen_bruges(tmp_path):
     db = FakeDB(fejl=("trin2", "dry"))
-    res = rc.koer_kaede(_byg_kaede(tmp_path), modus="apply", runner=db)
+    res = _koer_kaede(_byg_kaede(tmp_path), modus="apply", runner=db)
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "trin2" and db.anvendte() == ["trin0", "trin1"]
 
 
 @pytest.mark.parametrize("status", ["open", "rejected", None])
 def test_kaede_stopper_ved_uventet_status_i_proeven(tmp_path, status):
     db = FakeDB(proevestatus=status)
-    res = rc.koer_kaede(_byg_kaede(tmp_path), modus="apply", runner=db)
+    res = _koer_kaede(_byg_kaede(tmp_path), modus="apply", runner=db)
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "trin0" and db.anvendte() == []
 
 
 def test_main_giver_exitkoder(tmp_path):
     sti = _byg_kaede(tmp_path)
-    assert rc.main(["--kaede", str(sti), "--apply"], runner=FakeDB()) == 0
-    assert rc.main(["--kaede", str(sti), "--apply"], runner=FakeDB(fejl=("trin0", "dry"))) == 2
-    assert rc.main(["--kaede", str(sti), "--apply", "--stop-foer-s4"], runner=FakeDB()) == 0
+    assert _main(sti, "--apply", runner=FakeDB()) == 0
+    assert _main(sti, "--apply", runner=FakeDB(fejl=("trin0", "dry"))) == 2
+    assert _main(sti, "--apply", "--stop-foer-s4", runner=FakeDB()) == 0
     assert rc.EXIT == {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3,
                        "venter_paa_manifest": 4}
 
@@ -275,7 +327,7 @@ def test_main_giver_exitkoder(tmp_path):
 def _afvist(sti, kode, modus="apply"):
     db = FakeDB()
     with pytest.raises(rc.KaedeFejl) as e:
-        rc.koer_kaede(sti, modus=modus, runner=db)
+        _koer_kaede(sti, modus=modus, runner=db)
     assert e.value.kode == kode
     assert db.kald == []
     return db
@@ -336,7 +388,7 @@ def test_profil_uden_for_pakken_afvises(tmp_path):
 def test_apply_uden_autorisationer_afvises_ikke_paa_forhaand(tmp_path):
     """Autorisationen kræves pr. trin, når trinnet skal skrive; en kæde helt uden autorisationer stopper ved første trin."""
     db = FakeDB()
-    res = rc.koer_kaede(_byg_kaede(tmp_path, autorisation=False), modus="apply", runner=db)
+    res = _koer_kaede(_byg_kaede(tmp_path, autorisation=False), modus="apply", runner=db)
     assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "trin0" and db.kald == [("dry", "trin0")]
 
 
@@ -359,7 +411,8 @@ def test_ugyldig_kaedefil_afvises(tmp_path):
 
 def test_profil_der_ikke_kan_indlaeses_afvises_foer_noget_koeres(tmp_path):
     def forkert(k):
-        k["steps"][1]["profil"] = str(tmp_path / "findes-ikke.json")
+        (tmp_path / "ugyldig.json").write_text("{}")
+        k["steps"][1]["profil"] = "ugyldig.json"
     _afvist(_byg_kaede(tmp_path, aendr_kaede=forkert), "KAEDE_PROFIL_UGYLDIG")
 
 
@@ -378,9 +431,29 @@ def test_manifest_der_ikke_passer_til_kaeden_stopper_foer_sit_trin(tmp_path, kod
     """Manifesterne tjekkes, når deres trin køres; trinnet før kører, trinnet med fejlen og de efter gør ikke."""
     db = FakeDB()
     sti = _byg_kaede(tmp_path, aendr_manifest=lambda i, kp, m: aendring(i, kp, m) if i == 3 else None)
-    res = rc.koer_kaede(sti, modus="apply", runner=db)
+    res = _koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "trin3" and res["fejl"].startswith(kode)
     assert db.kald == [(m, f"trin{i}") for i in range(3) for m in ("dry", "apply")]
+
+
+@pytest.mark.parametrize(("record_key", "code"), [
+    ("test:uden-afgoerelse", "KAEDE_OPERATION_UDEN_JA"),
+    ("record-00000000-0000-4000-8000-000000000022", "KAEDE_PLACERING_UNUMMERERET"),
+])
+def test_driver_afviser_placering_uden_ja_og_unummereret_placering(tmp_path, record_key, code):
+    def aendr(_i, profil, manifest):
+        if profil["klasser"] == ["record_placement"]:
+            op = manifest["operations"][0]
+            op.update(source_record_key=record_key, element_id=bim.element_praefiks("record_placement") + record_key)
+            if code == "KAEDE_OPERATION_UDEN_JA":
+                op["element_key"] = ap.afgoerelse_noegle_tekst(
+                    "gennemsyn", {"klasse": "record_placement", "record_key": record_key})
+
+    sti = _byg_kaede(tmp_path, aendr_manifest=aendr)
+    db = FakeDB()
+    result = _koer_kaede(sti, modus="apply", runner=db)
+    assert result.get("fejl", "").startswith(code)
+    assert not any(stamme == "trin9" for _, stamme in db.kald)
 
 
 def test_driveren_har_ingen_slaegts_eller_udgaveliteraler():
@@ -463,7 +536,7 @@ def _rigtig_pakke(profiler, elementer):
             continue
         k = e["dependency_class"]
         pid = pr_art.get((k, kategori[e["noegle"]["record_key"]])) or pr_art[(k, None)]
-        afg.append({"noegle": e["noegle"], "art": e["art"], "valg": "ok", "profile_id": pid,
+        afg.append({"noegle": e["noegle"], "art": e["art"], "valg": "ja", "profile_id": pid,
                     "input_sha256": ap.input_sha256(e["art"], e["grundlag"]), "begrundelse": "opdigtet gennemsyn"})
     return {"schema_version": ap.SCHEMA_VERSION, "import_key": "testimport-kaede",
             "profiles": [{"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} for _, _, kp in profiler],
@@ -509,11 +582,10 @@ def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
             step["preview_sha256"] = hashlib.sha256(p1.read_bytes()).hexdigest()
             step["authorization"] = _auth(i)
         steps.append(step)
-    kaede_sti = tmp_path / "kaede.json"
-    _skriv(kaede_sti, {"schema_version": rc.SCHEMA_VERSION, "import_id": IMPORT_ID, "pakke": str(tmp_path / "pakke.json"),
-                       "steps": steps})
+    kaede_sti = _pin_kaede(tmp_path, {"schema_version": rc.SCHEMA_VERSION, "import_id": IMPORT_ID,
+                                     "pakke": "pakke.json", "steps": steps})
     db = FakeDB()
-    res = rc.koer_kaede(kaede_sti, modus="apply", runner=db)
+    res = _koer_kaede(kaede_sti, modus="apply", runner=db)
     s2b = next(i for i, (_, _, kp) in enumerate(profiler) if kp["profile_id"] == persona)
     assert res["status"] == "venter_paa_manifest" and res["stoppet_ved"] == steps[s2b]["navn"]
     assert len(db.anvendte()) == s2b == 7  # S0 (3), S1 (2), S2 (2)
@@ -530,9 +602,9 @@ def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
     kaede["steps"][s2b]["authorization"] = _auth(s2b)
     for s in kaede["steps"][:s2b]:
         del s["authorization"]  # forbrugt ved første kørsel; en genkørsel kræver dem ikke
-    _skriv(kaede_sti, kaede)
+    _pin_kaede(tmp_path, kaede)
     db.kald.clear()
-    res = rc.koer_kaede(kaede_sti, modus="apply", runner=db)
+    res = _koer_kaede(kaede_sti, modus="apply", runner=db)
     assert res["status"] == "faerdig" and len(res["trin"]) == 10
     assert [t["status"] for t in res["trin"]] == ["already_applied"] * 7 + ["finalized"] * 3
     assert [t["klasse"] for t in res["trin"]] == ["structure_create"] * 3 + ["source_evidence"] * 2 + \
