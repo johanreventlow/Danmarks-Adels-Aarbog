@@ -259,14 +259,14 @@ test('linjefilteret tager linjens godser med og forklarer, hvad kortet viser', (
   expect(screen.queryByRole('button', { name: /Prøveslot/ })).toBeNull();
 });
 
-test('listen scroller først, når arket er i fuld højde; før det trækker et træk i listen arket op', () => {
+test('listen scroller i halv og fuld højde; i lille højde trækker et træk i listen arket op', () => {
   render(<KortSkaerm fane />);
   const liste = () => screen.UNSAFE_getAllByType(FlatList)[0];
   expect(hoejde()).toBe('lille');
   expect(liste().props.scrollEnabled).toBe(false);
   fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
   expect(hoejde()).toBe('halv');
-  expect(liste().props.scrollEnabled).toBe(false);
+  expect(liste().props.scrollEnabled).toBe(true);
   fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
   expect(hoejde()).toBe('hel');
   expect(liste().props.scrollEnabled).toBe(true);

@@ -129,7 +129,7 @@ it('giver tilbage til indholdet først, folder derefter ned og slipper tilbage v
   expect(remove).toHaveBeenCalled();
 });
 
-it.each([['lille', true], ['halv', true], ['hel', false]] as const)(
+it.each([['lille', true], ['halv', false], ['hel', false]] as const)(
   'listen trækker arket i højden %s: %s', (start, traekker) => {
     render(<Ark start={start} />);
     const config = (mockIndholdsPan as unknown as { config: { enabled?: boolean } }).config;

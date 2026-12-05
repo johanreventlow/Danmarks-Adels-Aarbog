@@ -14,10 +14,11 @@ const FJEDER = { overshootClamping: true };
 
 export type ArkHoejde = (typeof HOEJDER)[number];
 
-// Arkets lister scroller kun i fuld højde; under det trækker et træk i listen arket op (som Apple Maps).
+// Arkets lister scroller i halv og fuld højde; i lille højde trækker et træk i listen arket op (projektejeren 5/12).
+// Grebet og hovedet ændrer altid højden.
 const ArkRulning = createContext(true);
 export const useArkKanRulle = () => useContext(ArkRulning);
-export const arkKanRulle = (hoejde: ArkHoejde) => hoejde === 'hel';
+export const arkKanRulle = (hoejde: ArkHoejde) => hoejde === 'halv' || hoejde === 'hel';
 
 type Props = {
   hoejde: ArkHoejde;
@@ -122,7 +123,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
             {hoved && <View {...indholdsAdgang} style={styles.hoved}>{hoved}</View>}
           </View>
         </GestureDetector>
-        {/* I fuld højde scroller listen selv; under det flytter et træk i listen arket. */}
+        {/* I halv og fuld højde scroller listen selv; i lille højde flytter et træk i listen arket. */}
         <GestureDetector gesture={indholdsPan}>
           <View collapsable={false} {...indholdsAdgang} style={styles.indhold}>
             <ArkRulning.Provider value={kanRulle}>{children}</ArkRulning.Provider>
