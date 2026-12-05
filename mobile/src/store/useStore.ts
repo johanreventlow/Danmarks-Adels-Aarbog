@@ -17,6 +17,8 @@ import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed
 import type { Aux, Geo, Model } from '../data/types';
 
 const ME_KEY = 'daa_me_id';
+const ME_ROLLE_KEY = 'daa_me_rolle';
+let meGeneration = 0;
 // Stamtræets fokus (spec 2026-11-29-stamtrae-fokus): seneste fokus og »Senest set«, kun lokalt på enheden.
 const FOKUS_KEY = 'daa_trae_fokus';
 const SENEST_KEY = 'daa_senest_set';
@@ -121,6 +123,7 @@ export type DataSource = 'live' | 'seed' | null;
 export type TreeVariant = 'A' | 'B' | 'C';
 export type BrowseSort = 'alpha' | 'born';
 export type TraeNoegle = 'dit' | 'slaegt';
+export type MeRolle = 'mig' | 'forfar';
 
 type TraeTilstand = {
   focusId: string | null;
@@ -195,6 +198,9 @@ export type State = TraeTilstand & {
   traeer: Record<TraeNoegle, TraeTilstand>;
 
   meId: string | null;
+  meRolle: MeRolle;
+  // Sammenligningspersonen hører kun til Dit stamtræ og gemmes ikke på enheden.
+  ditTilId: string | null;
   relA: string | null;
   relB: string | null;
 
@@ -224,9 +230,10 @@ export type State = TraeTilstand & {
   loadGeo: () => Promise<void>;
   canonicalId: (id: string) => string; // resolv et (evt. alias-)id til dets kanoniske
   hydrateMe: () => Promise<void>;
-  setMe: (id: string | null) => Promise<void>;
+  setMe: (id: string | null, rolle?: MeRolle) => Promise<void>;
+  setDitTil: (id: string | null) => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
-  setFocus: (id: string) => void;
+  setFocus: (id: string, trae?: TraeNoegle) => void;
   setVariant: (v: TreeVariant) => void;
   selectAncestor: (depth: number, id: string) => void;
   selectDescendant: (depth: number, id: string) => void;
@@ -280,6 +287,8 @@ export const useStore = create<State>((set, get) => ({
   aktivtTrae: 'dit',
   traeer: { dit: tomtTrae(), slaegt: tomtTrae() },
   meId: null,
+  meRolle: 'mig',
+  ditTilId: null,
   relA: null,
   relB: null,
   canonicalIdById: {},
@@ -452,22 +461,33 @@ export const useStore = create<State>((set, get) => ({
   canonicalId: (id) => get().canonicalIdById[id] ?? id,
 
   hydrateMe: async () => {
+    const generation = meGeneration;
     try {
-      const me = await AsyncStorage.getItem(ME_KEY);
-      if (me) set({ meId: me });
+      const [[, me], [, rolle]] = await AsyncStorage.multiGet([ME_KEY, ME_ROLLE_KEY]);
+      if (me && generation === meGeneration) {
+        set({ meId: me, meRolle: rolle === 'forfar' ? 'forfar' : 'mig' });
+      }
     } catch {
       // ignore
     }
   },
 
-  setMe: async (id) => {
-    set({ meId: id });
+  setMe: async (id, rolle = 'mig') => {
+    meGeneration++;
+    if (id) set({ meId: id, meRolle: rolle });
+    else set({ meId: null, meRolle: 'mig', ditTilId: null });
+    if (id) get().setFocus(get().canonicalId(id), 'dit');
     try {
-      if (id) await AsyncStorage.setItem(ME_KEY, id);
-      else await AsyncStorage.removeItem(ME_KEY);
+      if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
+      else await AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
     } catch {
       // ignore
     }
+  },
+
+  setDitTil: (id) => {
+    const til = id ? get().canonicalId(id) : null;
+    set({ ditTilId: til && get().model?.byId[til] ? til : null });
   },
 
   aktiverTrae: (noegle) => {
@@ -481,11 +501,19 @@ export const useStore = create<State>((set, get) => ({
   },
 
   // Ekstern navigation (sidebar/detalje) → ankeret flytter til den nye person + drill nulstilles.
-  setFocus: (id) => {
-    const m = get().model;
-    const snap = m ? buildSnapPath(m, id, get().rootId) : { path: [id], depth: 0 };
-    set({ focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });
-    get().noterSet(id);
+  setFocus: (id, trae = get().aktivtTrae) => {
+    const state = get();
+    const { model, rootId, aktivtTrae, traeer, source } = state;
+    const snap = model ? buildSnapPath(model, id, rootId) : { path: [id], depth: 0 };
+    const fokus = { focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth };
+    if (trae === aktivtTrae) set(fokus);
+    else set({ traeer: { ...traeer, [trae]: { ...traeer[trae], ...fokus } } });
+    get().noterSet(id, trae);
+    // Abonnementet ser kun ændringer. Et eksplicit valg af det aktuelle fallbackfokus
+    // skal også erstatte et ældre gemt fokus, som midlertidigt var usynligt.
+    if (trae === 'dit' && source === 'live' && id === selectDitFokus(state)) {
+      AsyncStorage.setItem(FOKUS_KEY, id).catch(() => undefined);
+    }
   },
 
   // Skift træ-variant. Ved C seedes snapPath fra fokus; ved B forankres på fokus + nulstil drill.
@@ -710,17 +738,18 @@ export function lytPaaAuth(): () => void {
   return () => data.subscription.unsubscribe();
 }
 
-// Kun aktive valg i Dit stamtræ gemmes, inkl. stryg i Spor. Et pladsskift eller en ny
-// indlæsning kan ændre top-level fokus uden et valg. Bevar det gemte fokus i de tilfælde (#532).
-useStore.subscribe((st, prev) => {
-  if (st.aktivtTrae !== 'dit' || prev.aktivtTrae !== 'dit' || st.loadEpoch !== prev.loadEpoch) return;
-  if (st.focusId && st.focusId !== prev.focusId && st.source === 'live') {
-    AsyncStorage.setItem(FOKUS_KEY, st.focusId).catch(() => undefined);
-  }
-});
-
 export const selectDitFokus = (s: State): string | null =>
   s.aktivtTrae === 'dit' ? s.focusId : s.traeer.dit.focusId;
+
+// Gem valg i Dit stamtræ, også fra Min side mens slægtens træ er aktivt.
+// Et pladsskift ændrer ikke det valgte fokus, og en ny indlæsning gemmes ikke (#532).
+useStore.subscribe((st, prev) => {
+  if (st.loadEpoch !== prev.loadEpoch || st.source !== 'live') return;
+  const fokus = selectDitFokus(st);
+  if (fokus && fokus !== selectDitFokus(prev)) {
+    AsyncStorage.setItem(FOKUS_KEY, fokus).catch(() => undefined);
+  }
+});
 
 // Read-time meId-kanonisering (review 27 M-K3): hydrateMe() og load() kører PARALLELT i
 // _layout.tsx og sætter/kanoniserer meId i vilkårlig indbyrdes rækkefølge — en skrive-tids

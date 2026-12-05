@@ -5,8 +5,9 @@ import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } f
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import appConfig from '../../app.json';
+import { selectMeBeskrivelse } from '../data/ditStamtrae';
 import { useFaellesBogmaerker } from '../navigation/BogmaerkerProvider';
-import { selectMeId, useStore } from '../store/useStore';
+import { useStore } from '../store/useStore';
 import { Border, Colors, Motion, NavigationSize, Space, Type } from '../theme/tokens';
 import { InitialBadge } from './InitialBadge';
 import { Body, BtnLabel, Kicker, Mono, Serif } from './Typography';
@@ -19,10 +20,7 @@ export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: ()
   const session = useStore((s) => s.session);
   const rolle = useStore((s) => s.rolle);
   const doSignOut = useStore((s) => s.doSignOut);
-  const mig = useStore((s) => {
-    const id = selectMeId(s);
-    return id ? s.model?.byId[id]?.name : undefined;
-  });
+  const mig = useStore(selectMeBeskrivelse);
   const { count } = useFaellesBogmaerker();
   const [loggerUd, setLoggerUd] = useState(false);
   const [logudFejl, setLogudFejl] = useState(false);
@@ -93,7 +91,7 @@ export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: ()
           <MenuLink title="Bogmærker" count={count} onPress={() => go('/min-side/bogmaerker')} />
           <MenuLink
             title="Det er mig"
-            subtitle={mig ? `Din forfar i Aarbogen: ${mig}` : 'Vælg hvem du er i Aarbogen'}
+            subtitle={mig ?? 'Vælg hvem du er i Aarbogen'}
             onPress={() => go('/min-side')}
           />
           {redaktoer && <MenuLink title="Redaktionen" onPress={() => go('/redaktion')} />}

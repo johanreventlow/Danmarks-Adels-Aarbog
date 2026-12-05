@@ -74,6 +74,21 @@ export const HomeSize = {
   familyName: 17,
 } as const;
 
+// Mål fra tegningerne af Dit stamtræ.
+export const DitTraeSize = {
+  diagramWidth: 96,
+  diagramHeight: 80,
+  introTop: 40,
+  introInset: 28,
+  valgInset: 20,
+  felt: 48,
+  feltInset: 14,
+  kant: 1,
+  kolonne: 22,
+  prik: 12,
+  streg: 2,
+} as const;
+
 // Skygger — README §6
 export const Shadow = {
   card: {

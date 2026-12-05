@@ -1,10 +1,9 @@
 // Person-vælger (M1) — bottom-sheet modal (README §5 modaler). Søgefelt + scroll-liste;
 // vælg en person til slægtskabs-felt A eller B. Port af v2-markup (linje 618-639).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { compareDanish } from '@daa/core';
-import { useStore } from '../store/useStore';
-import { Border, Colors, Fonts, Radius } from '../theme/tokens';
+import { usePersonValg } from '../data/personValg';
+import { Border, Colors, Fonts, NavigationSize, Radius, Type } from '../theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { BtnLabel, Mono, Serif } from './Typography';
 
@@ -25,22 +24,14 @@ export function PersonPicker({
   // (fx en linje: ▲ Stamfader · ▼ Yngste).
   forslag?: { id: string; etiket: string; undertekst?: string; gruppe?: string }[];
 }) {
-  const model = useStore((s) => s.model);
   const [query, setQuery] = useState('');
+  const results = usePersonValg(query, visible);
 
   // Nulstil søgetekst når sheet lukkes (også ved backdrop/Luk), så et stale filter ikke
   // overlever til næste åbning.
   useEffect(() => {
     if (!visible) setQuery('');
   }, [visible]);
-
-  const results = useMemo(() => {
-    const pool = model?.persons ?? [];
-    const q = query.trim().toLowerCase();
-    return pool
-      .filter((p) => !q || p.name.toLowerCase().includes(q))
-      .sort((a, b) => compareDanish(a.name, b.name));
-  }, [model, query]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -49,8 +40,8 @@ export function PersonPicker({
         <Pressable style={{ flex: 1 }} onPress={onClose} />
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Serif size={21}>{title}</Serif>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Serif size={21} style={styles.title}>{title}</Serif>
+            <Pressable onPress={onClose} accessibilityRole="button" style={styles.close}>
               <BtnLabel size={13} color={Colors.bordeaux}>Luk</BtnLabel>
             </Pressable>
           </View>
@@ -72,12 +63,17 @@ export function PersonPicker({
               <View style={styles.forslag}>
                 {grupperForslag(forslag).map((g, gi) => (
                   <View key={`${g.gruppe ?? ''}:${gi}`} style={g.gruppe ? styles.forslagGruppe : undefined}>
-                    {g.gruppe ? <Mono size={9} color={Colors.goldInk} style={styles.forslagGruppeNavn}>{g.gruppe}</Mono> : null}
+                    {g.gruppe ? <Mono size={Type.label.fontSize} color={Colors.goldInk} style={styles.forslagGruppeNavn}>{g.gruppe}</Mono> : null}
                     <View style={g.gruppe ? styles.forslagValg : undefined}>
                       {g.valg.map((f) => (
-                        <Pressable key={`${f.etiket}:${f.id}`} style={g.gruppe ? styles.forslagKort : styles.forslagRaekke} onPress={() => onPick(f.id)} accessibilityRole="button">
+                        <Pressable
+                          key={`${f.etiket}:${f.id}`}
+                          style={g.gruppe ? styles.forslagKort : styles.forslagRaekke}
+                          onPress={() => onPick(f.id)}
+                          accessibilityRole="button"
+                          accessibilityLabel={[g.gruppe, f.etiket, f.undertekst].filter(Boolean).join(', ')}>
                           <BtnLabel size={13} color={Colors.bordeaux}>{f.etiket}</BtnLabel>
-                          {f.undertekst ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 2 }} numberOfLines={2}>{f.undertekst}</Mono> : null}
+                          {f.undertekst ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 2 }} numberOfLines={2}>{f.undertekst}</Mono> : null}
                         </Pressable>
                       ))}
                     </View>
@@ -88,6 +84,8 @@ export function PersonPicker({
             renderItem={({ item }) => (
               <Pressable
                 style={styles.row}
+                accessibilityRole="button"
+                accessibilityLabel={item.years ? `${item.name}, ${item.years}` : item.name}
                 onPress={() => {
                   onPick(item.id);
                   setQuery('');
@@ -97,7 +95,7 @@ export function PersonPicker({
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Serif size={17} style={{ lineHeight: 18 }}>{item.name}</Serif>
-                  {item.years ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 1 }}>{item.years}</Mono> : null}
+                  {item.years ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 1 }}>{item.years}</Mono> : null}
                 </View>
               </Pressable>
             )}
@@ -133,13 +131,16 @@ const styles = StyleSheet.create({
     paddingBottom: 26,
   },
   forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
-  forslagRaekke: { paddingVertical: 10 },
+  forslagRaekke: { minHeight: NavigationSize.pressTarget, paddingVertical: 10 },
   forslagGruppe: { marginBottom: 10 },
   forslagGruppeNavn: { letterSpacing: 9 * 0.12, textTransform: 'uppercase', marginBottom: 5 },
   forslagValg: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  forslagKort: { flexGrow: 1, flexBasis: '45%', backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.medium, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
+  forslagKort: { minHeight: NavigationSize.pressTarget, flexGrow: 1, flexBasis: '45%', backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.medium, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  title: { flexShrink: 1 },
+  close: { minWidth: NavigationSize.pressTarget, minHeight: NavigationSize.pressTarget, alignItems: 'center', justifyContent: 'center' },
   input: {
+    minHeight: NavigationSize.pressTarget,
     backgroundColor: Colors.surfaceRaised,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Border.medium,
