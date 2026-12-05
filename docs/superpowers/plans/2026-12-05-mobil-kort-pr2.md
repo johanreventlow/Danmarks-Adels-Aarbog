@@ -82,7 +82,7 @@ søgning som skærmtilstand (ikke adresse). Ingen ændring af `packages/`, web e
   `type PersonRaekke`, `type GodsRaekke`, `type SoegGods` (`@daa/core`); `besiddelserVist` (`mobile/src/data/besiddelser.ts`).
 - Produces:
   - `export type KortSoegeresultat = { personer: PersonRaekke[]; godser: (GodsRaekke & { sted: KortSted | null })[]; steder: KortSted[] }`
-  - `export function kortSoeg(q: string, model: Model, godser: readonly SoegGods[], steder: KortSted[], linje: string | null): KortSoegeresultat`
+  - `export function kortSoeg(q: string, model: Model, geo: Geo, godser: readonly SoegGods[], steder: KortSted[], linje: string | null): KortSoegeresultat` (geo fra storen — `model.geo` er tom i appen)
     — højst 8 af hver; tom/blank `q` → alle tre tomme; personer og godser via `soeg(model, godser, { ...STANDARD_FILTRE, q, linje })`;
     steder via `matchNavn(sted.navn, q)` blandt de **ikke-gods** steder (godser findes allerede i `godser`); `sted` på
     et gods = kortstedet, der rummer godsets punkt (`geo.byEstate[id]` → `stedsnoegle`), ellers `null`.
