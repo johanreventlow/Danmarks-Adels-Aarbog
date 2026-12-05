@@ -34,6 +34,8 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   );
 }
 
+export const unstable_settings = { initialRouteName: '(tabs)' };
+
 export default function RootLayout() {
   const fontsLoaded = useAppFonts();
   const load = useStore((s) => s.load);
@@ -67,11 +69,10 @@ export default function RootLayout() {
             }}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="person/[id]" options={{ presentation: 'card' }} />
-            <Stack.Screen name="about" />
-            <Stack.Screen name="estates" />
-            <Stack.Screen name="estate/[id]" />
-            <Stack.Screen name="arms" />
-            <Stack.Screen name="bogmaerker" />
+            <Stack.Screen name="slaegtskab" />
+            <Stack.Screen name="besiddelse/[id]" />
+            <Stack.Screen name="min-side/index" />
+            <Stack.Screen name="min-side/bogmaerker" />
           </Stack>
           <TextureOverlay />
         </View>

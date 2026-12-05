@@ -101,7 +101,7 @@ describe('fuldskærms-søgelister kan rulles fri af tastaturet', () => {
 
   const fs = require('fs') as typeof import('fs');
   const path = require('path') as typeof import('path');
-  it.each(['app/(tabs)/search.tsx', 'components/redaktion/RedPersonListe.tsx', 'app/redaktion/entitet/[type].tsx'])(
+  it.each(['app/(tabs)/soeg.tsx', 'components/redaktion/RedPersonListe.tsx', 'app/redaktion/entitet/[type].tsx'])(
     '%s: hver lodret liste bruger bundmargenen', (fil) => {
       const kilde = fs.readFileSync(path.join(__dirname, '../..', fil), 'utf8');
       const lodrette = (kilde.match(/<(FlatList|SectionList|ScrollView)\b[^>]*>/g) ?? []).filter((t) => !/\bhorizontal\b/.test(t));

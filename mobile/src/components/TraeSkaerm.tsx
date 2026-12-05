@@ -9,24 +9,33 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LoadGate } from '../../components/LoadGate';
-import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
+import { LoadGate } from '@/components/LoadGate';
+import { BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, linjernesYngste, synligeLinjer, synligeSenestSet, traeTitel, visCentrer } from '@daa/core';
-import { PersonPicker } from '../../components/PersonPicker';
-import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
-import type { Model, ModelPerson } from '../../data/types';
-import { selectMeId, useStore, type TraeNoegle } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius, Shadow } from '../../theme/tokens';
+import { PersonPicker } from '@/components/PersonPicker';
+import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '@/data/selectors';
+import type { Model, ModelPerson } from '@/data/types';
+import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
+import { Border, Colors, Fonts, NavigationSize, Radius, Shadow } from '@/theme/tokens';
 
-export default function TreeScreen() {
-  return <TraeSkaerm trae="dit" />;
-}
-
-// Samme træskærm bruges af Dit stamtræ ('dit') og slægtens stamtræ ('slaegt'); hver har sin egen plads i storen,
-// så fokus i det ene træ ikke flytter det andet. Pladsen aktiveres, når skærmen får fokus.
-export function TraeSkaerm({ trae }: { trae: TraeNoegle }) {
-  const aktiverTrae = useStore((s) => s.aktiverTrae);
-  useFocusEffect(useCallback(() => { aktiverTrae(trae); }, [aktiverTrae, trae]));
+// Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
+// anvendes igen ved ny model, men ikke når man kommer tilbage fra en personside.
+export function TraeSkaerm({ trae, fokus }: { trae: TraeNoegle; fokus?: string }) {
+  const router = useRouter();
+  const loadEpoch = useStore((s) => s.loadEpoch);
+  const anvendt = useRef<{ id: string; loadEpoch: number } | null>(null);
+  useFocusEffect(useCallback(() => {
+    const state = useStore.getState();
+    state.aktiverTrae(trae);
+    if (!fokus || typeof fokus !== 'string') {
+      anvendt.current = null;
+      return;
+    }
+    const id = state.canonicalId(fokus);
+    if (!state.model?.byId[id] || (anvendt.current?.loadEpoch === loadEpoch && anvendt.current.id === id)) return;
+    anvendt.current = { id, loadEpoch };
+    state.setFocus(id);
+  }, [trae, fokus, loadEpoch]));
   const insets = useSafeAreaInsets();
   const model = useStore((s) => s.model);
   const variant = useStore((s) => s.variant);
@@ -93,6 +102,14 @@ export function TraeSkaerm({ trae }: { trae: TraeNoegle }) {
             </View>
           ) : null}
         </View>
+        {trae === 'dit' && (
+          <Pressable
+            accessibilityRole="link"
+            style={styles.slaegtskabLink}
+            onPress={() => router.push('/slaegtskab')}>
+            <BtnLabel color={Colors.bordeaux}>Er vi i familie? ›</BtnLabel>
+          </Pressable>
+        )}
         <PersonPicker visible={skiftAaben} title="Start fra" forslag={forslag}
           onClose={() => setSkiftAaben(false)}
           onPick={(id) => { setFocus(id); setSkiftAaben(false); }} />
@@ -585,6 +602,7 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, selected, onFo
 }
 
 const styles = StyleSheet.create({
+  slaegtskabLink: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignSelf: 'flex-start', marginHorizontal: 16 },
   head: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, backgroundColor: Colors.surfaceGround, zIndex: 20 },
   segment: { flexDirection: 'row', backgroundColor: Colors.surfaceSunken, borderRadius: 11, padding: 3, gap: 3 },
   seg: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 8 },

@@ -6,8 +6,8 @@ import {
   byggStaveordbog, soeg, stavemaader, synligeLinjer, STANDARD_FILTRE,
   type GodsRaekke, type Maerke, type PersonRaekke, type SoegFiltre, type SoegType,
 } from '@daa/core';
-import { useRouter } from 'expo-router';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -39,10 +39,14 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const bundMargen = listeBundMargen(insets.bottom + 80, useTastaturHoejde());
   const router = useRouter();
+  const { q } = useLocalSearchParams<{ q?: string }>();
   const model = useStore((s) => s.model);
   const rolle = useStore((s) => s.rolle); // kun redaktion ser levende; andre får at vide, at de er skjult (#444)
   const query = useStore((s) => s.query);
   const setQuery = useStore((s) => s.setQuery);
+  useEffect(() => {
+    if (typeof q === 'string') setQuery(q);
+  }, [q, setQuery]);
   const sort = useStore((s) => s.browseSort);
   const setSort = useStore((s) => s.setBrowseSort);
   const activeLetter = useStore((s) => s.activeLetter);
@@ -208,7 +212,7 @@ export default function SearchScreen() {
                   <Serif size={18} color="#bcae93">›</Serif>
                 </Pressable>
               ) : (
-                <Pressable style={styles.row} onPress={() => router.push(`/estate/${item.g.id}`)} accessibilityRole="link">
+                <Pressable style={styles.row} onPress={() => router.push(`/besiddelse/${item.g.id}`)} accessibilityRole="link">
                   <View style={styles.crest}><Serif size={16} color={Colors.bordeaux}>⌂</Serif></View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Serif size={18} style={{ lineHeight: 19 }}><Fremhaev tekst={item.g.navn} maerker={item.g.maerker} /></Serif>

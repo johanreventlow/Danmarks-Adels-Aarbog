@@ -13,7 +13,7 @@ import { HomeTopBar } from '../../components/HomeTopBar';
 import { LoadGate } from '../../components/LoadGate';
 import { MenuDrawer } from '../../components/MenuDrawer';
 import { Rise } from '../../components/Rise';
-import { SlaegtPicker } from '../../components/SlaegtPicker';
+import { useAabnSlaegtArk } from '../../components/SlaegtArk';
 import { FeedCardView } from '../../components/feed/FeedCardView';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
@@ -44,8 +44,6 @@ export default function HomeScreen() {
   const focusId = useStore(selectDitFokus);
   const canonMap = useStore((s) => s.canonicalIdById);
   const session = useStore((s) => s.session);
-  const setRelA = useStore((s) => s.setRelA);
-  const setRelB = useStore((s) => s.setRelB);
   const livsdatoBy = useStore((s) => s.livsdatoBy);
   const haendelserBy = useStore((s) => s.haendelserBy);
   const storieBy = useStore((s) => s.storieBy);
@@ -56,7 +54,7 @@ export default function HomeScreen() {
   const loadEpoch = useStore((s) => s.loadEpoch);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [slaegtOpen, setSlaegtOpen] = useState(false);
+  const aabnArk = useAabnSlaegtArk();
   const [showBrand, setShowBrand] = useState(false);
 
   const bookmarkOwnerId = session?.user?.id ?? null;
@@ -65,7 +63,7 @@ export default function HomeScreen() {
     hydrationVersion: bookmarkHydrationVersion, ids: bookmarkedIdSet,
   } = useBookmarks(bookmarkOwnerId, canonMap);
   const saveOrPrompt = useCallback(
-    (id: string) => { if (canSave) toggle(id); else router.push('/konto'); },
+    (id: string) => { if (canSave) toggle(id); else router.push('/min-side'); },
     [canSave, toggle, router],
   );
   const c = counts(model, aux);
@@ -242,23 +240,21 @@ export default function HomeScreen() {
           router.push(`/person/${card.personId}`);
           break;
         case 'gods':
-          router.push(`/estate/${card.estateId}`);
+          router.push(`/besiddelse/${card.estateId}`);
           break;
         case 'vaaben':
-          router.push('/arms');
+          router.push('/slaegt/reventlow/vaaben');
           break;
         case 'slaegt':
-          setRelA(card.aId);
-          setRelB(card.bId);
-          router.push('/relate');
+          router.push({ pathname: '/slaegtskab', params: { a: card.aId, b: card.bId } });
           break;
         case 'forbundet':
         case 'samle':
-          router.push('/search');
+          router.push('/soeg');
           break;
       }
     },
-    [router, setRelA, setRelB],
+    [router],
   );
 
   const renderItem = useCallback<ListRenderItem<FeedCard>>(
@@ -300,7 +296,7 @@ export default function HomeScreen() {
       <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
         <HomeTopBar
           onMenu={() => setDrawerOpen(true)}
-          onBookmarks={() => router.push('/bogmaerker')}
+          onBookmarks={() => router.push('/min-side/bogmaerker')}
           savedCount={count}
           showBrand={showBrand}
         />
@@ -314,12 +310,11 @@ export default function HomeScreen() {
           onEndReachedThreshold={0.6}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
-          ListHeaderComponent={<Hero counts={c} onSkift={() => setSlaegtOpen(true)} />}
+          ListHeaderComponent={<Hero counts={c} onSkift={aabnArk} />}
           ListFooterComponent={<Footer state={appending ? 'appending' : done ? 'done' : 'more'} />}
           renderItem={renderItem}
         />
         <MenuDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />
-        <SlaegtPicker visible={slaegtOpen} personCount={c.personer} onClose={() => setSlaegtOpen(false)} />
       </View>
     </LoadGate>
   );
