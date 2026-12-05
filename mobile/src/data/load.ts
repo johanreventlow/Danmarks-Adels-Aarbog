@@ -488,17 +488,18 @@ export async function loadFromSupabase(opts?: {
   // loadGeo() nedenfor henter dem + bygger den rigtige Geo, kaldt af storen ved første kort-brug.
   const geo = EMPTY_GEO;
   const loadGeo = async (): Promise<Geo> => {
-    // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. Alt tolerant
-    // (tomt = ingen kortpunkter). Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
+    // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. En fejl i place/fact
+    // kastes videre: storen sætter geoFejl, og kortet viser »Kunne ikke hente steder« + »Prøv igen«
+    // (mobilkortets design 5/12) i stedet for et tavst tomt kort. Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
     // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
     // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som web.
     const [places, facts] = await Promise.all([
       getAll<RawPlace>(() =>
         sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id'),
-      ).catch((e) => { console.warn('[loadFromSupabase] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
+      ),
       getAll<RawFact>(() =>
         sb.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
-      ).catch((e) => { console.warn('[loadFromSupabase] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
+      ),
     ]);
     // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som web.
     return buildGeo(

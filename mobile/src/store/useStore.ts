@@ -91,7 +91,7 @@ const identitetAf = (session: Session | null, rolle: Rolle): string | null =>
 // Tom læsermodel: status 'idle', så load() starter igen, selv om en forældet indlæsning stadig er undervejs.
 const tomLaesermodel = () => ({
   status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
-  geoLoading: false, geoLoaded: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
+  geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
 });
 
@@ -175,6 +175,7 @@ export type State = TraeTilstand & {
   // tomt resultat ikke udløser genforsøg ved hver mount).
   geoLoading: boolean;
   geoLoaded: boolean;
+  geoFejl: boolean;
   biosStatus: BiosStatus;
   // Tælles op ved HVER load() (live og seed), men ikke når biografierne stemples ind: forsiden starter sin strøm
   // forfra på en ny indlæsning (fx »Prøv igen« efter offline-seed), og genoptager blot, når biografierne kommer.
@@ -231,6 +232,7 @@ export type State = TraeTilstand & {
   // actions
   load: () => Promise<void>;
   loadGeo: () => Promise<void>;
+  genhentGeo: () => Promise<void>;
   canonicalId: (id: string) => string; // resolv et (evt. alias-)id til dets kanoniske
   hydrateMe: () => Promise<void>;
   setMe: (id: string | null, rolle?: MeRolle) => Promise<void>;
@@ -278,6 +280,7 @@ export const useStore = create<State>((set, get) => ({
   geo: EMPTY_GEO,
   geoLoading: false,
   geoLoaded: false,
+  geoFejl: false,
   biosStatus: 'idle',
   loadEpoch: 0,
   genCoordsByPerson: {},
@@ -316,7 +319,7 @@ export const useStore = create<State>((set, get) => ({
     // Dobbeltkald under samme identitet (»Prøv igen«, opstart) deles; et identitetsskift sætter status 'idle' først.
     if (get().status === 'loading') return;
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
-    set({ status: 'loading', error: null });
+    set({ status: 'loading', error: null, geoFejl: false });
     const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
     try {
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
@@ -356,6 +359,7 @@ export const useStore = create<State>((set, get) => ({
         geo: res.geo,
         geoLoading: false,
         geoLoaded: false,
+        geoFejl: false,
         biosStatus: 'loading',
         loadEpoch: get().loadEpoch + 1,
         genCoordsByPerson: res.genCoordsByPerson ?? {},
@@ -420,6 +424,7 @@ export const useStore = create<State>((set, get) => ({
         geo: SEED.geo,
         geoLoading: false,
         geoLoaded: true,
+        geoFejl: false,
         loadEpoch: get().loadEpoch + 1,
         biosStatus: 'komplet', // SEED bærer sine biografier i db
         genCoordsByPerson: {}, // SEED bærer ikke generations-koordinater — ingen kandidat-ring i offline-tilstand
@@ -440,7 +445,7 @@ export const useStore = create<State>((set, get) => ({
 
   // Lazy geo-kæde (review 27 P3): kaldt af kort-/livsrejse-flader ved mount. Once-guard på
   // geoLoaded (ikke på geo.points.length — et reelt tomt resultat må ikke udløse genforsøg).
-  // Fejl degraderer til fortsat tomt geo (aldrig et crash) — matcher web's Folgesvend.tsx.
+  // En fejl afslutter forsøget; genhentGeo åbner guarden for et nyt forsøg.
   loadGeo: async () => {
     if (get().geoLoaded || get().geoLoading) return;
     const fn = stashedLoadGeo;
@@ -458,12 +463,17 @@ export const useStore = create<State>((set, get) => ({
     try {
       const geo = await fn();
       if (gen !== geoGeneration) return; // en reload skiftede model imens — drop stale geo (ingen overskrivning)
-      set({ geo, geoLoading: false, geoLoaded: true });
+      set({ geo, geoLoading: false, geoLoaded: true, geoFejl: false });
     } catch (e) {
       if (gen !== geoGeneration) return; // stale generation — rør ikke den nye models geo-state
       console.warn('[useStore] geo-hentning fejlede — intet kort:', e);
-      set({ geoLoading: false, geoLoaded: true });
+      set({ geoLoading: false, geoLoaded: true, geoFejl: true });
     }
+  },
+  genhentGeo: async () => {
+    if (get().geoLoading || !stashedLoadGeo) return;
+    set({ geoLoaded: false, geoFejl: false });
+    await get().loadGeo();
   },
 
   canonicalId: (id) => get().canonicalIdById[id] ?? id,
