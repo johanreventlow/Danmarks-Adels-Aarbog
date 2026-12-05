@@ -123,13 +123,14 @@ søgning som skærmtilstand (ikke adresse). Ingen ændring af `packages/`, web e
 
 **Interfaces:**
 - Produces: `KortPiller({ filtre, linjer, onFiltre }: { filtre: KortFiltre; linjer: LinjeEntry[]; onFiltre(f: KortFiltre): void })`
-  — vandret `ScrollView` (`showsHorizontalScrollIndicator={false}`); `Linje ▾` viser den valgte linjes navn, når
-  en er valgt; `Besiddelser`/`Personer` er toggle-knapper med `accessibilityState={{ selected }}`.
+  — vandret `ScrollView` (`showsHorizontalScrollIndicator={false}`); `Linje ▾` viser den valgte linjes navn med et
+  lille × (eget trykmål ≥ 44 pt, label »Fjern linjefilter«), når en er valgt: × → `linje: null` uden at åbne arket,
+  tryk på navnet → arket (PE 5/12); `Besiddelser`/`Personer` er toggle-knapper med `accessibilityState={{ selected }}`.
   `LinjeArk({ synlig, linjer, valgt, onVaelg, onLuk })` — `Modal` i stil med `mobile/src/components/SlaegtArk.tsx`:
   »Alle linjer« øverst, derefter `synligeLinjer(model.lineage.list)` (fra `@daa/core`) med navn.
 - [ ] **Step 1: Fejlende tests:** tre piller i rækkefølge; tryk på Besiddelser → `onFiltre({ ...f, besiddelser: false })`;
   når Besiddelser er fra, er Personer `disabled`; `Linje ▾` åbner arket, valg af linje → `onFiltre({ ...f, linje })`,
-  »Alle linjer« → `linje: null`; pillen viser linjens navn.
+  »Alle linjer« → `linje: null`; pillen viser linjens navn; × på pillen → `onFiltre({ ...f, linje: null })` og arket åbnes ikke.
 - [ ] **Step 2:** FAIL. **Step 3:** Implementér. **Step 4:** PASS + verifikation.
 - [ ] **Step 5: Commit** `feat(mobil): kortets piller — linje, besiddelser og personer`.
 
