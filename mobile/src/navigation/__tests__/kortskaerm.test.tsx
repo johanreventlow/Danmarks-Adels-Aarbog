@@ -236,24 +236,13 @@ test('Android Tilbage rydder først fokus, så det valgte sted og folder til sid
   act(() => expect(tilbage()).toBe(false));
 });
 
-test('slægtens Tilbage-knap rydder søgning og valg og folder arket før routeskift', () => {
+test('slægtens ←-knap går altid direkte tilbage, også med søgning og valgt sted (som på iPhone)', () => {
   mockCanGoBack.mockReturnValue(true);
   visSoegning(false);
   soegEfter('prøveeng');
   fireEvent.press(screen.getByRole('button', { name: /Prøveeng/ }));
-  const tilbage = () => fireEvent.press(screen.getByRole('button', { name: 'Tilbage' }));
-
-  tilbage();
   expect(mockKort.valgt).toBe(stedsnoegle(eng));
-  expect(mockBack).not.toHaveBeenCalled();
-  tilbage();
-  expect(mockKort.valgt).toBeNull();
-  expect(soegefelt()).toHaveDisplayValue('');
-  expect(hoejde()).toBe('halv');
-  tilbage();
-  expect(hoejde()).toBe('lille');
-  expect(mockBack).not.toHaveBeenCalled();
-  tilbage();
+  fireEvent.press(screen.getByRole('button', { name: 'Tilbage' }));
   expect(mockBack).toHaveBeenCalledTimes(1);
 });
 
@@ -283,16 +272,15 @@ test('listen scroller først, når arket er i fuld højde; før det trækker et 
   expect(liste().props.scrollEnabled).toBe(true);
 });
 
-test('en åbnet, tom søgning koster ikke et tilbage-tryk, når arket er foldet', () => {
-  mockCanGoBack.mockReturnValue(true);
+test('en åbnet, tom søgning koster ikke et Android-tilbage-tryk, når arket er foldet', () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   visSoegning(false);
   fireEvent(soegefelt(), 'focus');
   expect(hoejde()).toBe('hel');
   fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
   fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
   expect(hoejde()).toBe('lille');
-  fireEvent.press(screen.getByRole('button', { name: 'Tilbage' }));
-  expect(mockBack).toHaveBeenCalledTimes(1);
+  act(() => expect(back.mock.lastCall![1]()).toBe(false));
 });
 
 test('ny model med samme personer tilpasser ikke kortet igen', () => {

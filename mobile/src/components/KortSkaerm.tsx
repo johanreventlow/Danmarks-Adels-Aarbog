@@ -314,7 +314,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             ListHeaderComponent={<Serif accessibilityRole="header">{`${navn} · ${stedtal}`}</Serif>}
             ListEmptyComponent={(
               <>
-                <Body>{skjulteSteder ? 'Ingen af personens steder passer til filtrene.'
+                <Body>{skjulteSteder ? 'Ingen steder med de valgte filtre'
                   : `Aarbogen har ingen kortlagte steder for ${navn}`}</Body>
                 <ArkKnap tekst="Åbn personen" rolle="link" onTryk={() => router.push(`/person/${personId}`)} />
               </>
@@ -447,7 +447,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         </View>
         {offline && <View style={[StyleSheet.absoluteFill, styles.offline]} />}
         {hoejde !== 'hel' && (
-          <KortKnapper fane={fane} onTilbage={() => { if (!onTilbage()) router.back(); }}
+          <KortKnapper fane={fane} onTilbage={() => router.back()}
             onFind={findHer} finder={finder} bundPadding={bundPadding} />
         )}
         <KortArk hoejde={hoejde} onHoejde={skiftHoejde} onFastHoejdePx={meldBundPadding} onTilbage={onTilbage} hoved={arkHoved}>

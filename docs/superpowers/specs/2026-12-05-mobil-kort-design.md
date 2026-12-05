@@ -100,7 +100,8 @@ kartouche/kompas tegnes som app-elementer. Forudsætninger: selvhostede fliser o
 - Tryk på håndtaget skifter højde (lille → halv → hel → lille); håndtaget har `accessibilityActions` for »større« og
   »mindre« og læser den aktuelle højde op **(D)**.
 - Androids tilbage-knap: rydder først søgning, derefter valgt sted, derefter folder arket til lille; først derefter
-  normal tilbage **(D)**.
+  normal tilbage **(D)**. ←-knappen øverst (slægtens kort) går altid direkte tilbage, som på iPhone; søgning og valgt
+  sted ryddes med deres egne × (projektejeren 5/12).
 - Træk i arket må ikke panorere kortet og omvendt: arkets træk gælder kun håndtag og arkets egen flade **(D)**.
 
 ### Arkets tilstande
