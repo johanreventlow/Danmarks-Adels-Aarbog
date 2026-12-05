@@ -38,8 +38,8 @@ export function VisVejKnap({ sted }: { sted: KortSted }) {
   }
 
   return (
-    <Pressable accessibilityRole="button" onPress={visVej} style={styles.knap}>
-      <BtnLabel color={Colors.bordeaux}>Vis vej</BtnLabel>
+    <Pressable accessibilityRole="button" accessibilityLabel="Vis vej" onPress={visVej} style={styles.knap}>
+      <BtnLabel color={Colors.onBordeaux}>Vis vej</BtnLabel>
     </Pressable>
   );
 }
@@ -53,6 +53,6 @@ const styles = StyleSheet.create({
     minWidth: NavigationSize.pressTarget,
     paddingHorizontal: Space[3],
     borderRadius: Radius.field,
-    backgroundColor: Colors.surfaceGround,
+    backgroundColor: Colors.bordeaux,
   },
 });

@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { BackHandler, Text } from 'react-native';
+import { Gesture, State, type GestureStateChangeEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
 import { KortArk, type ArkHoejde } from '../kort/KortArk';
+
+let mockPan: ReturnType<typeof Gesture.Pan>;
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
@@ -22,22 +25,26 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
-  GestureDetector: ({ children }: { children: React.ReactNode }) => jest.requireActual('react').createElement(
-    jest.requireActual('react-native').View, { testID: 'arkets-trækområde' }, children,
-  ),
+  GestureDetector: ({ children, gesture }: { children: ReactNode; gesture: typeof mockPan }) => {
+    mockPan = gesture;
+    return jest.requireActual('react').createElement(
+      jest.requireActual('react-native').View, { testID: 'arkets-trækområde' }, children,
+    );
+  },
 }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
 jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect }));
 
-function Ark({ start = 'lille', onTilbage = () => false, onFastHoejdePx = () => {} }: {
+function Ark({ start = 'lille', hoved, onTilbage = () => false, onFastHoejdePx = () => {} }: {
   start?: ArkHoejde;
+  hoved?: ReactNode;
   onTilbage?: () => boolean;
   onFastHoejdePx?: (px: number) => void;
 }) {
   const [hoejde, setHoejde] = useState(start);
   return (
-    <KortArk hoejde={hoejde} onHoejde={setHoejde} onFastHoejdePx={onFastHoejdePx} onTilbage={onTilbage}>
+    <KortArk hoejde={hoejde} hoved={hoved} onHoejde={setHoejde} onFastHoejdePx={onFastHoejdePx} onTilbage={onTilbage}>
       <Text>Engly</Text>
     </KortArk>
   );
@@ -48,10 +55,10 @@ const aktuelHoejde = () => haandtag().props.accessibilityValue.text;
 
 afterEach(() => jest.restoreAllMocks());
 
-it('skifter højde ved tryk: lille → halv → hel → lille', () => {
+it('skifter højde ved tryk: lille → halv → hel → skjult → lille', () => {
   render(<Ark />);
   expect(aktuelHoejde()).toBe('lille');
-  for (const hoejde of ['halv', 'hel', 'lille']) {
+  for (const hoejde of ['halv', 'hel', 'skjult', 'lille']) {
     fireEvent.press(haandtag());
     expect(aktuelHoejde()).toBe(hoejde);
   }
@@ -65,12 +72,42 @@ it('giver skærmlæseren op/ned-handlinger og stopper ved yderhøjderne', () => 
     { name: 'decrement', label: 'Mindre' },
   ]);
   for (const [actionName, hoejde] of [
-    ['decrement', 'lille'], ['increment', 'halv'], ['increment', 'hel'],
-    ['increment', 'hel'], ['decrement', 'halv'], ['decrement', 'lille'],
+    ['decrement', 'skjult'], ['decrement', 'skjult'], ['increment', 'lille'], ['increment', 'halv'],
+    ['increment', 'hel'], ['increment', 'hel'], ['decrement', 'halv'], ['decrement', 'lille'],
   ]) {
     fireEvent(haandtag(), 'accessibilityAction', { nativeEvent: { actionName } });
     expect(aktuelHoejde()).toBe(hoejde);
   }
+});
+
+it('trækker ned fra lille til skjult og melder højden for det synlige greb', () => {
+  const onFastHoejdePx = jest.fn();
+  render(<Ark hoved={<Text>Steder</Text>} onFastHoejdePx={onFastHoejdePx} />);
+  const start: GestureStateChangeEvent<PanGestureHandlerEventPayload> = {
+    handlerTag: 1, state: State.ACTIVE, oldState: State.BEGAN, numberOfPointers: 1,
+    x: 0, y: 0, absoluteX: 0, absoluteY: 0, translationX: 0, translationY: 0, velocityX: 0, velocityY: 0,
+  };
+  act(() => {
+    const { onStart, onUpdate, onEnd } = mockPan.handlers;
+    onStart?.(start);
+    onUpdate?.({ ...start, translationY: 100 });
+    onEnd?.({ ...start, state: State.END, oldState: State.ACTIVE, translationY: 100 }, true);
+  });
+  expect(aktuelHoejde()).toBe('skjult');
+  expect(onFastHoejdePx).toHaveBeenLastCalledWith(56);
+  expect(screen.queryByText('Steder')).toBeNull();
+  expect(screen.queryByText('Engly')).toBeNull();
+  fireEvent.press(haandtag());
+  expect(aktuelHoejde()).toBe('lille');
+  expect(screen.getByText('Engly')).toBeOnTheScreen();
+});
+
+it('lader Android håndtere tilbage i skjult højde uden et valg', () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  render(<Ark />);
+  fireEvent(haandtag(), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+  act(() => expect(back.mock.lastCall![1]()).toBe(false));
+  expect(aktuelHoejde()).toBe('skjult');
 });
 
 it('giver tilbage til indholdet først, folder derefter ned og slipper tilbage ved lille', () => {
@@ -95,9 +132,10 @@ it('melder lille højde som 150 pt til kortet', () => {
   expect(onFastHoejdePx).toHaveBeenLastCalledWith(150);
 });
 
-it('lader indholdets egne scrollbevægelser gå fri af arkets træk', () => {
-  render(<Ark />);
+it('har et greb på mindst 56 pt og lader hovedet trække, mens listen kan scrolle', () => {
+  render(<Ark hoved={<Text>Steder</Text>} />);
   const traekomraade = within(screen.getByTestId('arkets-trækområde'));
-  expect(traekomraade.getByLabelText('Arkets højde')).toBeTruthy();
+  expect(traekomraade.getByText('Steder')).toBeOnTheScreen();
+  expect(traekomraade.getByLabelText('Arkets højde').props.style.minHeight).toBeGreaterThanOrEqual(56);
   expect(traekomraade.queryByText('Engly')).toBeNull();
 });

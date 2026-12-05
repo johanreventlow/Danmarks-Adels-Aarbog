@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { buildModel, EMPTY_GEO, type GeoPoint } from '@daa/core';
 import type { ComponentProps } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 import KortSkaerm from '../../components/KortSkaerm';
 import type { DaaKort, DaaKortRef } from '../../components/kort/DaaKort';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from '../../components/kort/daaKortProtokol';
@@ -10,6 +10,7 @@ import { buildAux } from '../../data/buildAux';
 import { stedsnoegle } from '../../data/kort';
 import { useMinPlacering } from '../../hooks/useMinPlacering';
 import { useStore } from '../../store/useStore';
+import { Colors, Radius, Space } from '../../theme/tokens';
 
 const mockFlyvTil = jest.fn<void, Parameters<DaaKortRef['flyvTil']>>();
 const mockVisUdsnit = jest.fn<void, Parameters<DaaKortRef['visUdsnit']>>();
@@ -32,7 +33,7 @@ jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false 
 jest.mock('../../lib/auth', () => ({ signOut: async () => undefined }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, left: 0, right: 0, bottom: 0 }) }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, left: 0, right: 9, bottom: 0 }) }));
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, canGoBack: () => false }),
@@ -57,7 +58,10 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
-  GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  GestureDetector: ({ children }: { children: React.ReactNode }) => {
+    const { View } = jest.requireActual('react-native');
+    return <View testID="arkets-trækområde">{children}</View>;
+  },
 }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
 
@@ -152,6 +156,47 @@ test('åbner stedets ark i halv højde med ejere, bogens periode og begivenheder
   expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();
 });
 
+test('stedets lukkeknap har en synlig trykflade på mindst 44 pt og sin egen række', () => {
+  render(<KortSkaerm fane />);
+  act(() => mockKort.onStedTryk(stedsnoegle(gods)));
+  const luk = screen.getByRole('button', { name: 'Luk valgt sted' });
+  const visVej = screen.getByRole('button', { name: 'Vis vej' });
+  const raekke = (knap: typeof luk) => {
+    let parent = knap.parent;
+    while (parent && typeof parent.type !== 'string') parent = parent.parent;
+    return parent!;
+  };
+  const stil = StyleSheet.flatten(luk.props.style);
+  expect(stil.width ?? stil.minWidth).toBeGreaterThanOrEqual(44);
+  expect(stil.height ?? stil.minHeight).toBeGreaterThanOrEqual(44);
+  expect(luk).toHaveStyle({ borderRadius: Radius.round, backgroundColor: Colors.surfaceSunken });
+  expect(within(raekke(luk)).getByRole('header', { name: 'Prøvegård' })).toBeOnTheScreen();
+  expect(within(raekke(luk)).queryByRole('button', { name: 'Vis vej' })).toBeNull();
+  expect(raekke(visVej)).toHaveStyle({ marginTop: Space[3] });
+  expect(visVej).toHaveStyle({ alignSelf: 'flex-start', backgroundColor: Colors.bordeaux });
+});
+
+test('listeoverskriften og det valgte steds overskrift kan bruges til at trække arket', () => {
+  render(<KortSkaerm fane />);
+  const traekomraade = () => within(screen.getByTestId('arkets-trækområde'));
+  expect(traekomraade().getByRole('header', { name: 'Steder i udsnittet' })).toBeOnTheScreen();
+  act(() => mockKort.onStedTryk(stedsnoegle(gods)));
+  expect(traekomraade().getByRole('header', { name: 'Prøvegård' })).toBeOnTheScreen();
+  expect(traekomraade().queryByText('Begivenheder her')).toBeNull();
+});
+
+test('åbner et sted på kortet i halv højde fra et skjult ark', () => {
+  render(<KortSkaerm fane />);
+  fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+  expect(hoejde()).toBe('skjult');
+  expect(screen.queryByText('Steder i udsnittet')).toBeNull();
+  fireEvent.press(screen.getByRole('button', { name: 'Min placering' }));
+  expect(hoejde()).toBe('skjult');
+  act(() => mockKort.onStedTryk(stedsnoegle(gods)));
+  expect(hoejde()).toBe('halv');
+  expect(screen.getByRole('header', { name: 'Prøvegård' })).toBeOnTheScreen();
+});
+
 test('viser klyngens to steder og åbner stedet ved tryk på en række', () => {
   render(<KortSkaerm fane />);
   act(() => mockKort.onKlyngeTryk([stedsnoegle(gods), stedsnoegle(eng)]));
@@ -225,6 +270,22 @@ test('viser menu, bogmærketæller og Min placering, som finder position og flyv
   rerender(vis());
   expect(mockFlyvTil).toHaveBeenLastCalledWith(lokalPlacering.lat, lokalPlacering.lon, 11);
   expect(mockKort.minPlacering).toEqual({ lat: lokalPlacering.lat, lon: lokalPlacering.lon, noejagtighedM: 20 });
+});
+
+test('Min placering svæver over arkets faste højde og forsvinder ved hel højde', () => {
+  render(<KortSkaerm fane />);
+  const knap = () => screen.getByRole('button', { name: 'Min placering' });
+  const greb = () => screen.getByLabelText('Arkets højde');
+  for (const actionName of ['decrement', 'increment', 'increment']) {
+    fireEvent(greb(), 'accessibilityAction', { nativeEvent: { actionName } });
+    expect(knap()).toHaveStyle({
+      bottom: mockKort.bundPadding + Space[3], right: 9 + Space[3], width: 44, height: 44,
+    });
+  }
+  expect(hoejde()).toBe('halv');
+  fireEvent.press(greb());
+  expect(hoejde()).toBe('hel');
+  expect(screen.queryByRole('button', { name: 'Min placering' })).toBeNull();
 });
 
 test('starter ved positionen på zoom 11 med eksisterende tilladelse i Danmarksudsnittet', () => {

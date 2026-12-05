@@ -10,7 +10,7 @@ import { Body, BtnLabel, Kicker } from './Typography';
 import { DaaKort, type DaaKortRef } from './kort/DaaKort';
 import { KortArk, type ArkHoejde } from './kort/KortArk';
 import { KortKnapper } from './kort/KortKnapper';
-import { afstandOgRetning, StedIndholdVisning, StedRaekke } from './kort/StedIndholdVisning';
+import { afstandOgRetning, StedIndholdHoved, StedIndholdVisning, StedRaekke } from './kort/StedIndholdVisning';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './kort/daaKortProtokol';
 
 const [vest, syd, oest, nord] = DANMARK_BBOX;
@@ -80,7 +80,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const rydValg = useCallback(() => {
     vaelg(null);
     saetKlynge(null);
-    saetHoejde('lille');
+    saetHoejde((aktuel) => aktuel === 'skjult' ? aktuel : 'lille');
   }, [vaelg]);
 
   function findHer() {
@@ -150,34 +150,36 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
 
   function visArkIndhold() {
     if (status !== 'klar') {
-      return (
+      return { indhold: (
         <View>
           <Body accessibilityLiveRegion="polite">
             {status === 'henter' ? 'Henter steder…' : status === 'fejl' ? 'Kunne ikke hente steder' : 'Kortet kræver internet'}
           </Body>
           {status === 'fejl' && <ArkKnap tekst="Prøv igen" onTryk={genhent} />}
         </View>
-      );
+      ) };
     }
     if (valgtSted && valgtIndhold) {
       const afstand = afstandsPlacering
         ? iNaerheden([valgtSted], afstandsPlacering, { radiusKm: Infinity })[0]
         : undefined;
-      return (
-        <StedIndholdVisning
-          key={valgtSted.noegle}
-          sted={valgtSted}
-          indhold={valgtIndhold}
-          hoejde={hoejde}
-          afstand={afstand && afstandOgRetning(afstand, afstandsPlacering?.noejagtighedM ?? null)}
-          andreSteder={andreSteder}
-          laesIndhold={indhold}
-          onLuk={rydValg}
-          onPerson={(id) => router.push(`/person/${id}`)}
-          onGods={(id) => router.push(`/besiddelse/${id}`)}
-          onSted={aabnStedFraListe}
-        />
-      );
+      return {
+        hoved: <StedIndholdHoved overskrift={valgtIndhold.overskrift} onLuk={rydValg} />,
+        indhold: (
+          <StedIndholdVisning
+            key={valgtSted.noegle}
+            sted={valgtSted}
+            indhold={valgtIndhold}
+            hoejde={hoejde}
+            afstand={afstand && afstandOgRetning(afstand, afstandsPlacering?.noejagtighedM ?? null)}
+            andreSteder={andreSteder}
+            laesIndhold={indhold}
+            onPerson={(id) => router.push(`/person/${id}`)}
+            onGods={(id) => router.push(`/besiddelse/${id}`)}
+            onSted={aabnStedFraListe}
+          />
+        ),
+      };
     }
 
     const erKlynge = stederIKlynge.length > 0;
@@ -187,7 +189,13 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     ]));
     const listeSteder = erKlynge ? stederIKlynge : naerhedsListe?.map(({ sted }) => sted) ?? udsnit.steder;
     const listeHoved = (
-      <View>
+      <View style={styles.listeOverskrift}>
+        <Kicker accessibilityRole="header">{erKlynge ? 'Steder i klyngen' : visNaerListe ? 'I nærheden' : 'Steder i udsnittet'}</Kicker>
+        {erKlynge && <ArkKnap tekst="×" etiket="Luk klyngens steder" onTryk={rydValg} />}
+      </View>
+    );
+    const listeHjaelp = (
+      <>
         {!erKlynge && (
           <>
             {placeringsHjaelp && <Body accessibilityLiveRegion="polite">{placeringsHjaelp}</Body>}
@@ -201,34 +209,34 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             )}
           </>
         )}
-        <View style={styles.listeOverskrift}>
-          <Kicker>{erKlynge ? 'Steder i klyngen' : visNaerListe ? 'I nærheden' : 'Steder i udsnittet'}</Kicker>
-          {erKlynge && <ArkKnap tekst="×" etiket="Luk klyngens steder" onTryk={rydValg} />}
-        </View>
         {visNaerListe && listeSteder.length === 0 && (
           <>
             <Body>Ingen steder fra Aarbogen inden for 50 km</Body>
             <ArkKnap tekst="Vis Danmark" onTryk={visDanmark} />
           </>
         )}
-      </View>
+      </>
     );
 
-    return (
-      <FlatList
-        key={erKlynge ? 'klynge' : visNaerListe ? 'naerhed' : 'udsnit'}
-        data={listeSteder}
-        keyExtractor={(sted) => sted.noegle}
-        ListHeaderComponent={listeHoved}
-        renderItem={({ item }) => <StedRaekke sted={item} antalPersoner={indhold(item.noegle)?.antalPersoner ?? 0}
-          afstand={visNaerListe ? afstande.get(item.noegle) : undefined} onTryk={aabnStedFraListe} />}
-        ListFooterComponent={!erKlynge && !visNaerListe && udsnit.flere
-          ? <Body color={Colors.inkMuted}>Zoom ind for at se flere</Body> : null}
-        contentContainerStyle={styles.liste}
-      />
-    );
+    return {
+      hoved: listeHoved,
+      indhold: (
+        <FlatList
+          key={erKlynge ? 'klynge' : visNaerListe ? 'naerhed' : 'udsnit'}
+          data={listeSteder}
+          keyExtractor={(sted) => sted.noegle}
+          ListHeaderComponent={listeHjaelp}
+          renderItem={({ item }) => <StedRaekke sted={item} antalPersoner={indhold(item.noegle)?.antalPersoner ?? 0}
+            afstand={visNaerListe ? afstande.get(item.noegle) : undefined} onTryk={aabnStedFraListe} />}
+          ListFooterComponent={!erKlynge && !visNaerListe && udsnit.flere
+            ? <Body color={Colors.inkMuted}>Zoom ind for at se flere</Body> : null}
+          contentContainerStyle={styles.liste}
+        />
+      ),
+    };
   }
 
+  const { hoved, indhold: arkIndhold } = visArkIndhold();
   const offline = status === 'offline';
   return (
     <View style={styles.rod}>
@@ -250,9 +258,9 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         />
       </View>
       {offline && <View style={[StyleSheet.absoluteFill, styles.offline]} />}
-      {hoejde !== 'hel' && <KortKnapper fane={fane} onFind={findHer} finder={finder} />}
-      <KortArk hoejde={hoejde} onHoejde={saetHoejde} onFastHoejdePx={saetBundPadding} onTilbage={onTilbage}>
-        {visArkIndhold()}
+      {hoejde !== 'hel' && <KortKnapper fane={fane} onFind={findHer} finder={finder} bundPadding={bundPadding} />}
+      <KortArk hoejde={hoejde} onHoejde={saetHoejde} onFastHoejdePx={saetBundPadding} onTilbage={onTilbage} hoved={hoved}>
+        {arkIndhold}
       </KortArk>
     </View>
   );

@@ -9,7 +9,12 @@ import { BookmarkIcon } from '../BookmarkIcon';
 import { AabnMenu } from '../TabTopBar';
 import { Mono } from '../Typography';
 
-export function KortKnapper({ fane, onFind, finder }: { fane: boolean; onFind(): void; finder: boolean }) {
+export function KortKnapper({ fane, onFind, finder, bundPadding }: {
+  fane: boolean;
+  onFind(): void;
+  finder: boolean;
+  bundPadding: number;
+}) {
   const router = useRouter();
   const aabnMenu = useContext(AabnMenu);
   const { count } = useFaellesBogmaerker();
@@ -17,18 +22,18 @@ export function KortKnapper({ fane, onFind, finder }: { fane: boolean; onFind():
   const visTilbage = !fane && router.canGoBack();
 
   return (
-    <View pointerEvents="box-none" style={[styles.raekke, {
-      top: top + Space[2], left: left + Space[3], right: right + Space[3],
-    }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={visTilbage ? 'Tilbage' : 'Åbn menu'}
-        onPress={visTilbage ? () => router.back() : aabnMenu}
-        style={styles.knap}
-      >
-        <Ionicons name={visTilbage ? 'chevron-back' : 'menu-outline'} size={NavigationSize.smallCrest} color={Colors.ink} />
-      </Pressable>
-      <View pointerEvents="box-none" style={styles.hoejre}>
+    <>
+      <View pointerEvents="box-none" style={[styles.raekke, {
+        top: top + Space[2], left: left + Space[3], right: right + Space[3],
+      }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={visTilbage ? 'Tilbage' : 'Åbn menu'}
+          onPress={visTilbage ? () => router.back() : aabnMenu}
+          style={styles.knap}
+        >
+          <Ionicons name={visTilbage ? 'chevron-back' : 'menu-outline'} size={NavigationSize.smallCrest} color={Colors.ink} />
+        </Pressable>
         <Pressable
           accessibilityRole="link"
           accessibilityLabel="Bogmærker"
@@ -43,24 +48,23 @@ export function KortKnapper({ fane, onFind, finder }: { fane: boolean; onFind():
             </View>
           )}
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Min placering"
-          accessibilityState={{ busy: finder, disabled: finder }}
-          disabled={finder}
-          onPress={onFind}
-          style={styles.knap}
-        >
-          <Ionicons name="locate-outline" size={NavigationSize.smallCrest} color={Colors.bordeaux} />
-        </Pressable>
       </View>
-    </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Min placering"
+        accessibilityState={{ busy: finder, disabled: finder }}
+        disabled={finder}
+        onPress={onFind}
+        style={[styles.knap, { position: 'absolute', right: right + Space[3], bottom: bundPadding + Space[3] }]}
+      >
+        <Ionicons name="locate-outline" size={NavigationSize.smallCrest} color={Colors.bordeaux} />
+      </Pressable>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   raekke: { position: 'absolute', flexDirection: 'row', justifyContent: 'space-between' },
-  hoejre: { flexDirection: 'row', gap: Space[2] },
   knap: {
     width: NavigationSize.pressTarget,
     height: NavigationSize.pressTarget,

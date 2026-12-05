@@ -1,4 +1,5 @@
 import { periodeVisning, type GeoKind } from '@daa/core';
+import { Ionicons } from '@expo/vector-icons';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
@@ -52,7 +53,7 @@ type Raekke = { noegle: string } & (
 );
 
 function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: NaerSted[]): Raekke[] {
-  if (hoejde === 'lille') return [];
+  if (hoejde === 'lille' || hoejde === 'skjult') return [];
 
   const raekker: Raekke[] = [];
   for (const gruppe of indhold.grupper) {
@@ -96,38 +97,40 @@ function begivenhedsTekst({ kind, aar, partnere }: BegivenhedLinje['begivenheder
   return `${BEGIVENHED[kind]}${med}${aarTekst}`;
 }
 
-export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, laesIndhold, onLuk, onPerson, onGods, onSted }: {
+export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; onLuk(): void }) {
+  return (
+    <View style={styles.hovedlinje}>
+      <Serif accessibilityRole="header" style={styles.tekstKolonne}>{overskrift}</Serif>
+      <Pressable accessibilityRole="button" accessibilityLabel="Luk valgt sted" onPress={onLuk} style={styles.luk}>
+        <Ionicons name="close" size={NavigationSize.smallCrest} color={Colors.ink} />
+      </Pressable>
+    </View>
+  );
+}
+
+export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, laesIndhold, onPerson, onGods, onSted }: {
   sted: KortSted;
   indhold: StedIndhold;
   hoejde: ArkHoejde;
   afstand?: string;
   andreSteder: NaerSted[];
   laesIndhold(noegle: string): StedIndhold | null;
-  onLuk(): void;
   onPerson(id: string): void;
   onGods(id: string): void;
   onSted(sted: KortSted): void;
 }) {
   const godser = indhold.grupper.filter((gruppe) => gruppe.art === 'gods');
-  const overskrift = (
-    <View style={styles.hoved}>
-      <View style={styles.hovedlinje}>
-        <Serif accessibilityRole="header" style={styles.tekstKolonne}>{indhold.overskrift}</Serif>
-        <Pressable accessibilityRole="button" accessibilityLabel="Luk valgt sted" onPress={onLuk} style={styles.luk}>
-          <Serif color={Colors.bordeaux}>×</Serif>
-        </Pressable>
-      </View>
-      <View style={styles.hovedlinje}>
-        <View style={styles.tekstKolonne}>
-          <Body size={Type.label.fontSize} color={Colors.inkMuted}>
-            {[slagsTekst(indhold.slags), afstand, personerTekst(indhold.antalPersoner)].filter(Boolean).join(' · ')}
-          </Body>
-          {godser.map(({ estateId, navn, ejerTekst }) => (
-            <Body key={estateId} size={Type.label.fontSize}>
-              {godser.length > 1 ? `${navn} · ` : ''}{ejerTekst}
-            </Body>
-          ))}
-        </View>
+  const metadata = (
+    <View style={styles.metadata}>
+      <Body size={Type.label.fontSize} color={Colors.inkMuted}>
+        {[slagsTekst(indhold.slags), afstand, personerTekst(indhold.antalPersoner)].filter(Boolean).join(' · ')}
+      </Body>
+      {godser.map(({ estateId, navn, ejerTekst }) => (
+        <Body key={estateId} size={Type.label.fontSize}>
+          {godser.length > 1 ? `${navn} · ` : ''}{ejerTekst}
+        </Body>
+      ))}
+      <View style={styles.vejraekke}>
         <VisVejKnap sted={sted} />
       </View>
       {indhold.ogsaa.length > 0 && <Body size={Type.label.fontSize}>også: {indhold.ogsaa.join(', ')}</Body>}
@@ -189,17 +192,21 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
   }
 
   return <FlatList data={stedetsRaekker(indhold, hoejde, andreSteder)} keyExtractor={(item) => item.noegle}
-    ListHeaderComponent={overskrift} renderItem={visRaekke} contentContainerStyle={styles.liste} />;
+    ListHeaderComponent={metadata} renderItem={visRaekke} contentContainerStyle={styles.liste} />;
 }
 
 const trykmaal = { minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget };
 const styles = StyleSheet.create({
   trykmaal,
   liste: { paddingBottom: Space[3] },
-  hoved: { paddingBottom: Space[2] },
+  metadata: { paddingBottom: Space[2] },
+  vejraekke: { marginTop: Space[3] },
   hovedlinje: { flexDirection: 'row', gap: Space[2], alignItems: 'center', justifyContent: 'space-between' },
   tekstKolonne: { flex: 1 },
-  luk: { ...trykmaal, alignItems: 'center', justifyContent: 'center' },
+  luk: {
+    width: NavigationSize.pressTarget, height: NavigationSize.pressTarget,
+    alignItems: 'center', justifyContent: 'center', borderRadius: Radius.round, backgroundColor: Colors.surfaceSunken,
+  },
   afsnit: { paddingTop: Space[2], paddingBottom: Space[1] },
   sted: {
     flexDirection: 'row', alignItems: 'center', gap: Space[2], paddingVertical: Space[1],

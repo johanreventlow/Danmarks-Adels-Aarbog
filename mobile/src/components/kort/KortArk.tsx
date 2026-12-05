@@ -7,8 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 
-const HOEJDER = ['lille', 'halv', 'hel'] as const;
-const LILLE_HOEJDE = 150;
+const HOEJDER = ['skjult', 'lille', 'halv', 'hel'] as const;
+const SKJULT_HOEJDE = NavigationSize.mapSheetGrabHeight;
+const LILLE_HOEJDE = NavigationSize.mapSheetSmallHeight;
 const FJEDER = { overshootClamping: true };
 
 export type ArkHoejde = (typeof HOEJDER)[number];
@@ -18,10 +19,11 @@ type Props = {
   onHoejde(h: ArkHoejde): void;
   onFastHoejdePx(px: number): void;
   onTilbage(): boolean;
+  hoved?: ReactNode;
   children: ReactNode;
 };
 
-export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children }: Props) {
+export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, children }: Props) {
   const { top } = useSafeAreaInsets();
   const { height: vinduesHoejde } = useWindowDimensions();
   const [rammeHoejde, setRammeHoejde] = useState<number>();
@@ -29,7 +31,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children 
   const hel = Math.max(LILLE_HOEJDE, (rammeHoejde ?? vinduesHoejde) - top);
   const halv = Math.min(hel, Math.max(LILLE_HOEJDE, Math.round(vinduesHoejde / 2)));
   const indeks = HOEJDER.indexOf(hoejde);
-  const fastHoejde = [LILLE_HOEJDE, halv, hel][indeks];
+  const fastHoejde = [SKJULT_HOEJDE, LILLE_HOEJDE, halv, hel][indeks];
   const hoejdePx = useSharedValue(fastHoejde);
   const traekStart = useSharedValue(fastHoejde);
   const meldHoejde = useRef(onFastHoejdePx);
@@ -45,7 +47,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children 
   useFocusEffect(useCallback(() => {
     const tilbage = BackHandler.addEventListener('hardwareBackPress', () => {
       if (onTilbage()) return true;
-      if (hoejde === 'lille') return false;
+      if (hoejde === 'skjult' || hoejde === 'lille') return false;
       onHoejde('lille');
       return true;
     });
@@ -60,13 +62,13 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children 
       traekStart.set(hoejdePx.get());
     })
     .onUpdate(({ translationY }) => {
-      hoejdePx.set(Math.max(LILLE_HOEJDE, Math.min(hel, traekStart.get() - translationY)));
+      hoejdePx.set(Math.max(SKJULT_HOEJDE, Math.min(hel, traekStart.get() - translationY)));
     })
     .onEnd(({ velocityY }, afsluttet) => {
       let naeste = indeks;
       if (afsluttet) {
         const maal = hoejdePx.get() - velocityY * 0.15;
-        const snap = [LILLE_HOEJDE, halv, hel];
+        const snap = [SKJULT_HOEJDE, LILLE_HOEJDE, halv, hel];
         for (let i = 0; i < snap.length; i++) {
           if (Math.abs(snap[i] - maal) < Math.abs(snap[naeste] - maal)) naeste = i;
         }
@@ -80,12 +82,18 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children 
       }
     }), [fastHoejde, halv, hel, hoejdePx, indeks, meldFastHoejde, onHoejde, traekStart]);
   const animeretHoejde = useAnimatedStyle(() => ({ height: hoejdePx.get() }));
+  const skjult = hoejde === 'skjult';
+  const indholdsAdgang = {
+    accessibilityElementsHidden: skjult,
+    importantForAccessibility: skjult ? 'no-hide-descendants' : 'auto',
+    pointerEvents: skjult ? 'none' : 'box-none',
+  } as const;
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={(e) => setRammeHoejde(e.nativeEvent.layout.height)}>
       <Animated.View style={[styles.ark, animeretHoejde]}>
         <GestureDetector gesture={pan}>
-          <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+          <View collapsable={false}>
             <Pressable
               accessibilityRole="adjustable"
               accessibilityLabel="Arkets højde"
@@ -100,11 +108,11 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children 
             >
               <View style={styles.haandtag} />
             </Pressable>
-            <View collapsable={false} style={styles.flade} />
+            {hoved && <View {...indholdsAdgang} style={styles.hoved}>{hoved}</View>}
           </View>
         </GestureDetector>
-        {/* Listen ligger over papiret og håndterer selv sine scrollbevægelser. */}
-        <View pointerEvents="box-none" style={styles.indhold}>{children}</View>
+        {/* Listen håndterer selv sine scrollbevægelser uden for trækzonen. */}
+        <View {...indholdsAdgang} style={styles.indhold}>{children}</View>
       </Animated.View>
     </View>
   );
@@ -121,12 +129,12 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Radius.sheet,
     borderTopRightRadius: Radius.sheet,
   },
-  flade: { flex: 1 },
-  indhold: { flex: 1, marginTop: NavigationSize.pressTarget, marginHorizontal: Space[4] },
-  greb: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center' },
+  hoved: { marginHorizontal: Space[4] },
+  indhold: { flex: 1, marginHorizontal: Space[4] },
+  greb: { minHeight: NavigationSize.mapSheetGrabHeight, justifyContent: 'center', alignItems: 'center' },
   haandtag: {
-    width: NavigationSize.sheetHandleWidth,
-    height: Space[1],
+    width: NavigationSize.mapSheetHandleWidth,
+    height: NavigationSize.mapSheetHandleHeight,
     borderRadius: Radius.round,
     backgroundColor: Colors.lineStrong,
   },
