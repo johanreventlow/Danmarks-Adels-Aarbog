@@ -56,6 +56,14 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
 
   const [hoejde, saetHoejde] = useState<ArkHoejde>('lille');
   const [bundPadding, saetBundPadding] = useState(0);
+  // Hvilken arkhøjde bundafstanden er målt for: arket melder først, når animationen er færdig.
+  const [paddingHoejde, saetPaddingHoejde] = useState<ArkHoejde>('lille');
+  const hoejdeRef = useRef(hoejde);
+  hoejdeRef.current = hoejde;
+  const meldBundPadding = useCallback((px: number) => {
+    saetBundPadding(px);
+    saetPaddingHoejde(hoejdeRef.current);
+  }, []);
   const [bbox, saetBbox] = useState(DANMARK_BBOX);
   const [visNaerhed, saetVisNaerhed] = useState(fane);
   const [valgt, vaelg] = useValgtSted(steder);
@@ -114,9 +122,17 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     }
   }, [fane, find, harTilladelse, placering]);
 
+  // Tilpas kortet til personens steder én gang pr. person og stedsæt (ikke ved hver ny model-identitet),
+  // og først når arket har meldt sin endelige, ikke-fulde højde.
+  const tilpasNoegle = fokus && steder.length > 0 ? `${fokus.personId}|${steder.map(({ noegle }) => noegle).join(',')}` : null;
+  const ventendeTilpasning = useRef<string | null>(null);
+  useEffect(() => { ventendeTilpasning.current = tilpasNoegle; }, [tilpasNoegle]);
   useEffect(() => {
-    if (fokus && steder.length > 0) kort.current?.visUdsnit(steder);
-  }, [fokus, steder]);
+    if (!tilpasNoegle || ventendeTilpasning.current !== tilpasNoegle) return;
+    if (hoejde === 'hel' || paddingHoejde !== hoejde) return;
+    ventendeTilpasning.current = null;
+    kort.current?.visUdsnit(steder, bundPadding);
+  }, [bundPadding, hoejde, paddingHoejde, steder, tilpasNoegle]);
 
   const rydValg = useCallback(() => {
     vaelg(null);
@@ -133,7 +149,10 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     saetSoegning(INGEN_SOEGNING);
   }, []);
   const skiftHoejde = useCallback((nyHoejde: ArkHoejde) => {
-    if (nyHoejde !== 'hel') Keyboard.dismiss();
+    if (nyHoejde !== 'hel') {
+      Keyboard.dismiss();
+      saetSoegning((aktuel) => aktuel.art === 'tekst' && !aktuel.q.trim() ? INGEN_SOEGNING : aktuel);
+    }
     saetHoejde(nyHoejde);
   }, []);
 
@@ -155,7 +174,8 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const stederIKlynge = useMemo(() => klynge ? steder.filter(({ noegle }) => klynge.includes(noegle)) : [], [klynge, steder]);
   const erKlynge = stederIKlynge.length > 0;
   const onTilbage = useCallback(() => {
-    if (soegning.art !== 'tom') {
+    // En tom, åbnet søgning ser ud som udgangspunktet og må ikke koste et usynligt tilbage-tryk.
+    if (soegning.art !== 'tom' && !(soegning.art === 'tekst' && !soegning.q.trim())) {
       rydSoegning();
       return true;
     }
@@ -410,7 +430,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
           <KortKnapper fane={fane} onTilbage={() => { if (!onTilbage()) router.back(); }}
             onFind={findHer} finder={finder} bundPadding={bundPadding} />
         )}
-        <KortArk hoejde={hoejde} onHoejde={skiftHoejde} onFastHoejdePx={saetBundPadding} onTilbage={onTilbage} hoved={arkHoved}>
+        <KortArk hoejde={hoejde} onHoejde={skiftHoejde} onFastHoejdePx={meldBundPadding} onTilbage={onTilbage} hoved={arkHoved}>
           {arkIndhold}
         </KortArk>
       </View>

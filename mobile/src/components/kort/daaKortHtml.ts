@@ -112,6 +112,11 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         map.flyTo({ center: [besked.lon, besked.lat], zoom: besked.zoom ?? map.getZoom(), duration: VARIGHED });
         break;
       case 'visUdsnit': {
+        // Arkets endelige bundafstand sendes med, så tilpasningen ikke regner med en forældet afstand.
+        if (typeof besked.bund === 'number' && Number.isFinite(besked.bund)) {
+          bundPadding = Math.max(0, Math.min(besked.bund, map.getCanvas().clientHeight - 1));
+          map.setPadding({ top: 0, right: 0, left: 0, bottom: bundPadding });
+        }
         const plads = map.getCanvas().clientHeight - bundPadding;
         const kant = Math.max(0, Math.min(24, (plads - 1) / 2));
         map.fitBounds(besked.bbox, { padding: kant, maxZoom: KLYNGE_LOFT_ZOOM, duration: VARIGHED });

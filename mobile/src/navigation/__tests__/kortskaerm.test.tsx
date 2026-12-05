@@ -167,7 +167,7 @@ test.each([true, false])('har søgefelt og piller i trækzonen og viser personen
   expect(mockVisUdsnit).toHaveBeenLastCalledWith(expect.arrayContaining([
     expect.objectContaining({ noegle: stedsnoegle(conradsSted) }),
     expect.objectContaining({ noegle: stedsnoegle(gods) }),
-  ]));
+  ]), mockKort.bundPadding);
 
   fireEvent.press(screen.getByRole('button', { name: 'Personer', selected: true }));
   expect(screen.getByText('Conrad Prøvesen · 1 sted')).toBeOnTheScreen();
@@ -255,6 +255,27 @@ test('slægtens Tilbage-knap rydder søgning og valg og folder arket før routes
   expect(mockBack).not.toHaveBeenCalled();
   tilbage();
   expect(mockBack).toHaveBeenCalledTimes(1);
+});
+
+test('en åbnet, tom søgning koster ikke et tilbage-tryk, når arket er foldet', () => {
+  mockCanGoBack.mockReturnValue(true);
+  visSoegning(false);
+  fireEvent(soegefelt(), 'focus');
+  expect(hoejde()).toBe('hel');
+  fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+  fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+  expect(hoejde()).toBe('lille');
+  fireEvent.press(screen.getByRole('button', { name: 'Tilbage' }));
+  expect(mockBack).toHaveBeenCalledTimes(1);
+});
+
+test('ny model med samme personer tilpasser ikke kortet igen', () => {
+  visSoegning();
+  soegEfter('con');
+  fireEvent.press(screen.getByRole('button', { name: /Conrad Prøvesen/ }));
+  expect(mockVisUdsnit).toHaveBeenCalledTimes(2);
+  act(() => useStore.setState({ model: { ...soegeModel, byId: { ...soegeModel.byId } } }));
+  expect(mockVisUdsnit).toHaveBeenCalledTimes(2);
 });
 
 test('lille højde giver det målte hoved og en række plads', () => {

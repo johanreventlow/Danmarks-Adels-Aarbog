@@ -9,7 +9,7 @@ export type TilKort =
   | { t: 'placering'; her: Placering | null }
   | { t: 'padding'; bund: number }
   | { t: 'flyvTil'; lat: number; lon: number; zoom?: number }
-  | { t: 'visUdsnit'; bbox: Bbox }
+  | { t: 'visUdsnit'; bbox: Bbox; bund?: number }
   | { t: 'gendan'; center: [number, number]; zoom: number };
 
 export type FraKort =

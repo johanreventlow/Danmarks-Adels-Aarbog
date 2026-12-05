@@ -23,7 +23,7 @@ type DaaKortProps = {
 
 export type DaaKortRef = {
   flyvTil(lat: number, lon: number, zoom?: number): void;
-  visUdsnit(steder: KortSted[]): void;
+  visUdsnit(steder: KortSted[], bund?: number): void;
 };
 
 export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
@@ -80,7 +80,7 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
     };
     return {
       flyvTil(lat, lon, zoom) { kamera({ t: 'flyvTil', lat, lon, zoom }); },
-      visUdsnit(udsnitSteder) {
+      visUdsnit(udsnitSteder, bund) {
         const foerste = udsnitSteder[0];
         if (!foerste) return;
         let { lat: syd, lon: vest } = foerste;
@@ -92,7 +92,8 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
           vest = Math.min(vest, lon);
           oest = Math.max(oest, lon);
         }
-        kamera({ t: 'visUdsnit', bbox: [vest, syd, oest, nord] });
+        if (bund !== undefined) fastPadding.current = bund;
+        kamera({ t: 'visUdsnit', bbox: [vest, syd, oest, nord], ...(bund === undefined ? {} : { bund }) });
       },
     };
   }, [send]);
