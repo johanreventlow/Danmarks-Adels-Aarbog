@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Forbered S0, S1, S2, S2b og S4 for en 7b L1a-import uden DB eller model.
+
+Kør først med rendition og profiler. Kør derefter med --fra, --mentions og en
+ny --ud-mappe. Pakkens bytes og de allerede byggede manifester er ens.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+import build_clause_evidence_manifest as cem
+import build_clause_ledger
+import build_creation_preview as s4
+import build_import_manifest as bim
+import build_source_evidence_manifest as sem
+import build_source_evidence_rendition as rend
+import clause_segment
+import evidence_extract
+from private_io import write_private_new
+import reimport_profile as rp
+import run_import_chain as ric
+import segment
+from afgoerelsespakke import PakkeFejl, SCHEMA_VERSION, input_sha256
+
+
+SLOTS = {
+    "struktur": ("structure_create", 2),
+    "kilde": ("source_evidence", 2),
+    "klausul": ("clause_evidence", 2),
+    "persona": ("record_persona_create", 1),
+    "header": ("header_evidence", 1),
+    "placering": ("record_placement", 1),
+}
+PERSON = sem.KATEGORI_PERSON_POST
+SLAEGT = sem.KATEGORI_SLAEGT_TEKST
+
+
+class PreparationError(ValueError):
+    pass
+
+
+def require(condition, code):
+    if not condition:
+        raise PreparationError(code)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_json(path, code):
+    try:
+        return json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        raise PreparationError(code) from None
+
+
+def load_profiles(profile_paths):
+    groups = {}
+    seen = set()
+    for slot, (cls, count) in SLOTS.items():
+        paths = profile_paths[slot]
+        require(len(paths) >= count, "FORBEREDELSE_PROFIL_MANGLER")
+        require(len(paths) == count, "FORBEREDELSE_PROFIL_ANTAL_AFVIGER")
+        group = []
+        for path in paths:
+            require(path.is_file(), "FORBEREDELSE_PROFIL_MANGLER")
+            profile = rp.load_profile(path)
+            require(bim.PROFILSKEMA_KLASSE.get(profile["profile_schema_version"]) == cls,
+                    "FORBEREDELSE_PROFIL_KLASSE_AFVIGER")
+            pid = profile["profile_id"]
+            require(pid not in seen, "FORBEREDELSE_PROFIL_DUBLET")
+            seen.add(pid)
+            group.append(profile)
+        groups[cls] = sorted(group, key=lambda p: p["profile_id"])
+    profiles = [p for group in groups.values() for p in group]
+    require(len({p["source_id"] for p in profiles}) == 1, "FORBEREDELSE_KILDE_AFVIGER")
+    return groups, profiles
+
+
+def by_observation_kind(profiles):
+    by_kind = {bim.kaedeprofil(p)["fordeling"]["observation_kind"]: p for p in profiles}
+    require(len(by_kind) == len(profiles), "MANIFEST_ELEMENT_FLERE_PROFILER")
+    require(set(by_kind) == {PERSON, SLAEGT}, "MANIFEST_ELEMENT_UDEN_PROFIL")
+    return by_kind
+
+
+def review_element(cls, ground):
+    key = {"record_key": ground["source_record_key"]}
+    if cls != "source_evidence":
+        key["klasse"] = cls
+    return {"dependency_class": cls, "noegle": key, "art": s4.ART, "grundlag": ground}
+
+
+def clause_elements(profile, operations, text, rules):
+    version = build_clause_ledger.segmenter_version()
+    require(version == profile["segmenter_version"], "LEDGER_SEGMENTER_VERSION_MISMATCH")
+    require(rules["version"] == profile["clause_rules_version"], "LEDGER_RULES_VERSION_MISMATCH")
+    records = []
+    for op in operations:
+        result = clause_segment.build_record_ledger(op["source_record_key"], op["element_id"], op["verbatim_text"], rules)
+        require(not result["gap_violations"], "FORBEREDELSE_KLAUSUL_MELLEMRUM_UGYLDIGT")
+        records.append({
+            "record_key": op["source_record_key"],
+            "parent_char_from": op["source_span"]["char_from"],
+            "parent_char_to": op["source_span"]["char_to"],
+            "parent_verbatim_sha256": op["verbatim_sha256"],
+            "rendition_content_sha256": op["rendition_content_sha256"],
+            "rules_version": rules["version"],
+            "ledger_sha256": result["ledger_sha256"],
+            "clauses": result["clauses"],
+        })
+    ledger = {"schema_version": cem.LEDGER_SCHEMA_VERSION, "rules_version": rules["version"],
+              "segmenter_version": version, "gap_charset": rules["gap_charset"], "records": records}
+    # Den eksisterende bygger oversætter relative klausulspænd til renditionsspænd.
+    manifest = cem.build_manifest(profile, ledger, text, sha(s4.preview_bytes(ledger)))
+    return [review_element("clause_evidence", {key: op[key] for key in bim.CLAUSE_NOEGLER})
+            for op in manifest["operations"]]
+
+
+def build_preview(groups, args):
+    data = args.rendition.read_bytes()
+    text = data.decode("utf-8")
+    structures = groups["structure_create"]
+    non_structure = [p for cls, group in groups.items() if cls != "structure_create" for p in group]
+    rendition_sha = sha(data)
+    require(all(p["raw_text_sha256"] == rendition_sha for p in non_structure), "FORBEREDELSE_RENDITION_AFVIGER")
+    source = by_observation_kind(groups["source_evidence"])
+    clause = by_observation_kind(groups["clause_evidence"])
+    header, = groups["header_evidence"]
+    grammar = source[PERSON].get("segment_profile")
+    segment_profile = segment.UDGAVE_PROFILER.get(grammar, {})
+    require(segment_profile.get("segmenter") is segment._segment_stamtavle_generel
+            and header["header_profile"]["grammar"] == grammar
+            and all(p.get("segment_profile") == grammar for p in (*source.values(), *clause.values())),
+            "FORBEREDELSE_SEGMENTPROFIL_AFVIGER")
+    config = source[PERSON]["writer_config"]
+    require(all(p["writer_config"][key] == config[key]
+                for p in non_structure for key in ("rendition_key", "rendition_kind", "rendition_metadata")),
+            "FORBEREDELSE_RENDITION_AFVIGER")
+    for profile in source.values():
+        rend.check_page_markers(data, rend.profile_pages(profile))
+    tree = rend.restrict_to_pages(text, rend.parse_sider(args.stamtavle_sider))
+    posts, summary = segment.segmenter_stamtavle_generel(tree.splitlines(), segment_profile)
+    require(not summary["ulaeste_overskrifter"], "FORBEREDELSE_SEGMENTERING_ULAEST")
+    texts = read_json(args.slaegt_tekster, "FORBEREDELSE_TEKSTER_UGYLDIGE")
+    require(isinstance(texts, list) and all(isinstance(t, dict) and isinstance(t.get("slaegt_slug"), str)
+                                          for t in texts), "FORBEREDELSE_TEKSTER_UGYLDIGE")
+    slugs = {p["struktur"]["slaegt"]["slug"] for p in structures}
+    text_slugs = {t["slaegt_slug"] for t in texts}
+    require(text_slugs <= slugs, "FORBEREDELSE_RECORD_UKENDT")
+    require(text_slugs == slugs, "SOURCE_EVIDENCE_COUNT_MISMATCH")
+    s1_person = sem.build_manifest(source[PERSON], data, posts)
+    s1_slaegt = sem.build_manifest(source[SLAEGT], data, [], slaegt_tekster=texts)
+    rules = evidence_extract.load_profile(args.fortolkningsprofil).get("clause_rules")
+    require(rules, "FORBEREDELSE_KLAUSULREGLER_MANGLER")
+    elements = [bim.element_fra_strukturprofil(p, source_id=p["source_id"]) for p in structures]
+    for kind, manifest in ((PERSON, s1_person), (SLAEGT, s1_slaegt)):
+        operations = manifest["operations"]
+        elements.extend(review_element("source_evidence", {key: op[key] for key in (*bim.KILDE_FELTER, "category")})
+                        for op in operations)
+        elements.extend(clause_elements(clause[kind], operations, text, rules))
+    elements.extend(review_element("record_persona_create", {
+        "source_record_key": op["source_record_key"], "mention_text_sha256": op["verbatim_sha256"],
+    }) for op in s1_person["operations"])
+    preview_s4 = s4.build_preview(rendition_bytes=data, segment_profile=segment_profile, posts=posts,
+                                  source_evidence_manifest=s1_person, header_profile=header, structure_profiles=structures)
+    elements.extend(preview_s4["elementer"])
+    return {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": sorted(elements, key=bim._element_key)}
+
+
+def bind_mentions(preview, path, *, import_id, source_id):
+    export = read_json(path, "FORBEREDELSE_MENTION_UGYLDIG")
+    require(isinstance(export, dict) and set(export) == {"import_id", "source_id", "mentions"}
+            and isinstance(export["mentions"], list), "FORBEREDELSE_MENTION_UGYLDIG")
+    require(export["import_id"] == import_id and type(export["source_id"]) is int
+            and export["source_id"] == source_id, "FORBEREDELSE_MENTION_GRUNDLAG_AFVIGER")
+    targets = {e["noegle"]["record_key"]: e for e in preview["elementer"]
+               if e["dependency_class"] == "record_persona_create"}
+    ids = set()
+    by_record = {}
+    for row in export["mentions"]:
+        require(isinstance(row, dict) and set(row) == {"record_key", "mention_id"}
+                and isinstance(row["record_key"], str) and bim._uuid(row["mention_id"]),
+                "FORBEREDELSE_MENTION_UGYLDIG")
+        key, mention = row["record_key"], row["mention_id"]
+        require(key in targets, "FORBEREDELSE_MENTION_UKENDT")
+        require(key not in by_record and mention not in ids, "FORBEREDELSE_MENTION_DUBLET")
+        by_record[key] = mention
+        ids.add(mention)
+    require(by_record.keys() == targets.keys(), "FORBEREDELSE_MENTION_MANGLER")
+    for key, element in targets.items():
+        element["database"] = {"mention_id": by_record[key]}
+
+
+def build_package(preview, profiles, import_key):
+    elements = bim._valider_preview(preview)
+    categories = {e["noegle"]["record_key"]: e["grundlag"]["category"]
+                  for e in elements if e["dependency_class"] == "source_evidence"}
+    owners = {cls: [p for p in profiles if p["klasser"] == [cls]] for cls in ric.KAEDE_KLASSER}
+    counts = Counter()
+    decisions = []
+    for e in elements:
+        cls = e["dependency_class"]
+        require(cls in owners, "MANIFEST_KLASSE_UKENDT")
+        if "record_key" in e["noegle"]:
+            require(e["noegle"]["record_key"] in categories, "FORBEREDELSE_RECORD_UKENDT")
+        matches = bim.matchende_profiler(e, owners[cls], categories)
+        require(matches, "MANIFEST_ELEMENT_UDEN_PROFIL")
+        require(len(matches) == 1, "MANIFEST_ELEMENT_FLERE_PROFILER")
+        pid = matches[0]["profile_id"]
+        counts[pid] += 1
+        if bim.NOEGLEKONTRAKT[cls]["kraever_afgoerelse"]:
+            decisions.append({"art": e["art"], "noegle": e["noegle"], "valg": "ja", "profile_id": pid,
+                              "input_sha256": input_sha256(e["art"], e["grundlag"]),
+                              "begrundelse": "Kildebundet grundlag i den godkendte L1a-kæde"})
+    for p in profiles:
+        count_key = bim.TAELLING[p["klasser"][0]]
+        actual = {count_key: counts[p["profile_id"]]}
+        require(all(actual.get(key, 0) == expected for key, expected in p["expected_counts"].items()),
+                "MANIFEST_TAELLING_AFVIGER")
+    return {"schema_version": SCHEMA_VERSION, "import_key": import_key, "runner_output": [], "afgoerelser": decisions,
+            "profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles]}
+
+
+def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound):
+    ready = [p["profile_id"] for p in profiles if bound or p["klasser"] != ["record_persona_create"]]
+    manifests = {p["profile_id"]: m for p, m in
+                 bim.build_manifests(pkg, profiles, preview, import_id=import_id, kun_profiler=ready)}
+
+    steps = []
+    files = {"preview.json": s4.preview_bytes(preview), "pakke.json": s4.preview_bytes(pkg)}
+    # Filnavne er bestemt af den kanoniske trinorden og indeholder ingen profil- eller recordnavne.
+    for index, (p, raw) in enumerate(zip(profiles, raw_profiles), 1):
+        pid = p["profile_id"]
+        cls = p["klasser"][0]
+        profile_path, manifest_path = f"profiler/{index:02}.json", f"manifester/{index:02}.json"
+        files[profile_path] = s4.preview_bytes({k: v for k, v in raw.items() if k != "profile_sha256"})
+        step = {"navn": f"{index:02}-{cls}", "klasse": cls, "profil": profile_path, "manifest": manifest_path}
+        if pid in manifests:
+            manifest = manifests[pid]
+            files[manifest_path] = s4.preview_bytes(manifest)
+            step["preview_sha256"] = manifest["provenance"]["database_preview_sha256"]
+        steps.append(step)
+    files["kaede.json"] = s4.preview_bytes({"schema_version": ric.SCHEMA_VERSION, "import_id": import_id,
+                                            "pakke": "pakke.json", "steps": steps})
+    return files
+
+
+def prepare(args):
+    paths = {slot: getattr(args, slot + "_profil") for slot in SLOTS}
+    initial = (args.rendition, args.slaegt_tekster, args.stamtavle_sider, args.import_key, args.import_id)
+    if args.fra is None:
+        require(all(initial) and args.import_key.strip() and args.mentions is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
+        groups, raw = load_profiles(paths)
+        profiles = [bim.kaedeprofil(p) for p in raw]
+        preview = build_preview(groups, args)
+        package = build_package(preview, profiles, args.import_key)
+        files = build_files(preview, package, raw, profiles, args.import_id, bound=False)
+    else:
+        require(not any(initial) and not any(paths.values()) and args.mentions is not None,
+                "FORBEREDELSE_ARGUMENT_UGYLDIG")
+        preview, files = resume(args.fra, args.mentions)
+    return files, Counter(e["dependency_class"] for e in preview["elementer"])
+
+
+def resume(previous, mentions):
+    code = "FORBEREDELSE_FASE1_AFVIGER"
+    chain = ric.laes_kaede(previous / "kaede.json")
+    paths = {slot: [] for slot in SLOTS}
+    slots = {cls: slot for slot, (cls, _) in SLOTS.items()}
+    for index, step in enumerate(chain["steps"], 1):
+        path = f"profiler/{index:02}.json"
+        require(step["profil"] == path, code)
+        paths[slots[step["klasse"]]].append(previous / path)
+    _, raw = load_profiles(paths)
+    profiles = [bim.kaedeprofil(p) for p in raw]
+    preview = read_json(previous / "preview.json", code)
+    package = read_json(previous / "pakke.json", code)
+    require(isinstance(package, dict) and isinstance(package.get("import_key"), str), code)
+    require(package == build_package(preview, profiles, package["import_key"]), code)
+    import_id = chain["import_id"]
+    before = build_files(preview, package, raw, profiles, import_id, bound=False)
+    require(all((previous / name).is_file() and (previous / name).read_bytes() == data
+                for name, data in before.items()), code)
+    bind_mentions(preview, mentions, import_id=import_id, source_id=profiles[0]["source_id"])
+    return preview, build_files(preview, package, raw, profiles, import_id, bound=True)
+
+
+def write_outputs(output, files):
+    require(not output.exists() and not output.is_symlink(), "FORBEREDELSE_UD_FINDES")
+    # Hele leverancen flyttes først på plads, efter at alle filer er skrevet.
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        staging = Path(temp) / "artefakter"
+        staging.mkdir(mode=0o700)
+        for name, data in files.items():
+            dest = staging / name
+            dest.parent.mkdir(mode=0o700, exist_ok=True)
+            write_private_new(dest, data)
+        require(not output.exists() and not output.is_symlink(), "FORBEREDELSE_UD_FINDES")
+        staging.rename(output)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--rendition", type=Path)
+    parser.add_argument("--stamtavle-sider", help="Absolutte PDF-sider, fx 2-4")
+    parser.add_argument("--slaegt-tekster", type=Path)
+    parser.add_argument("--fortolkningsprofil", default="daa-2018-20-r2-v1", help="Profil-id for klausulreglerne")
+    parser.add_argument("--import-id")
+    parser.add_argument("--import-key")
+    parser.add_argument("--fra", type=Path, help="Oprindelig ud-mappe, når mentions tilføjes")
+    parser.add_argument("--mentions", type=Path)
+    parser.add_argument("--ud-mappe", type=Path, required=True, help="Ny mappe under en eksisterende forælder")
+    for slot in SLOTS:
+        parser.add_argument(f"--{slot}-profil", type=Path, action="append", default=[])
+    args = parser.parse_args(argv)
+    try:
+        files, counts = prepare(args)
+        write_outputs(args.ud_mappe, files)
+    except (PreparationError, bim.ManifestFejl, PakkeFejl, rp.ProfileError, sem.ManifestError, cem.BuildError,
+            rend.RenditionError, s4.PreviewError, evidence_extract.ExtractionError, ric.KaedeFejl) as error:
+        # Payloadtekster og editionsnøgler hører kun til i artefakterne.
+        print(str(error).split(":", 1)[0], file=sys.stderr)
+        return 2
+    except (OSError, UnicodeError):
+        print("FORBEREDELSE_IO_FEJL", file=sys.stderr)
+        return 2
+    print(json.dumps({"antal": counts, "sha256": {name: sha(data) for name, data in files.items()}}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -821,6 +821,13 @@ def _fordelingsvaerdi(e: dict, felt: str, kategori: dict) -> Any:
     return None
 
 
+def matchende_profiler(element: dict, kandidater: list[dict], kategorier: dict) -> list[dict]:
+    """Profiler i elementets klasse, hvis fordelingsfelter matcher elementet."""
+    return [p for p in kandidater
+            if all(_fordelingsvaerdi(element, felt, kategorier) == vaerdi
+                   for felt, vaerdi in p.get("fordeling", {}).items())]
+
+
 def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import_id: str,
                     kun_profiler: list | None = None) -> list[tuple[dict, dict]]:
     """Ét manifest pr. skriverprofil (designvalg 11): [(profil, manifest), …] i kædens rækkefølge (klassens plads,
@@ -880,8 +887,7 @@ def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import
     fordelt: dict[str, list[dict]] = {p["profile_id"]: [] for p in profiler}
     for e in elementer:
         nt = _element_key(e)
-        kandidater = [p for p in ejere[e["dependency_class"]]
-                      if all(_fordelingsvaerdi(e, f, kategori) == v for f, v in p.get("fordeling", {}).items())]
+        kandidater = matchende_profiler(e, ejere[e["dependency_class"]], kategori)
         if not kandidater:
             raise ManifestFejl("MANIFEST_ELEMENT_UDEN_PROFIL", f"ingen profil i {e['dependency_class']} vil have {nt}")
         if len(kandidater) > 1:

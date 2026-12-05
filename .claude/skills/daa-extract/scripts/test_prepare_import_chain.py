@@ -1,0 +1,263 @@
+"""7b L1a-forberedelse med opdigtede records og en runner uden DB."""
+from collections import Counter
+import hashlib
+import json
+import uuid
+
+import pytest
+
+import build_clause_ledger
+import reimport_profile as rp
+import run_import_chain as ric
+import segment
+
+IMPORT_ID = "00000000-0000-4000-8000-000000000011"
+TEXT = """### PAGE 1 ###
+Afsnit A med indhold.
+Afsnit B med indhold.
+### PAGE 2 ###
+I
+Den første linje
+første slægtled
+1.  Post A med indhold.
+II
+Den anden linje
+første slægtled
+1.  Post B med indhold.
+Endvidere forekommer følgende:
+Post C – opdigtet indhold.
+"""
+KINDS = {"person_post": 3, "slaegt_tekst": 2}
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def inputs(tmp_path, monkeypatch):
+    klassifikationer = {hashlib.sha256(text.encode()).hexdigest(): art for text, art in (
+        ("første slægtled", "slaegtled"), ("Endvidere forekommer følgende:", "efterskrift"),
+    )}
+    monkeypatch.setitem(segment.UDGAVE_PROFILER["2018-20-r2"], "strukturklassifikationer", klassifikationer)
+    rendition = tmp_path / "rendition.txt"
+    data = TEXT.encode()
+    rendition.write_bytes(data)
+    sha = hashlib.sha256(data).hexdigest()
+    texts = write(tmp_path / "tekster.json", [
+        {"slaegt_slug": key, "raw_text": f"Afsnit {key.upper()} med indhold.", "sider": "1"}
+        for key in ("a", "b")
+    ])
+    base = {"source_id": 77, "profile_version": "test-v1"}
+    files = {}
+
+    def add(option, name, schema, **fields):
+        files.setdefault(option, []).append(write(tmp_path / f"{name}.json", {
+            **base, "profile_id": name, "profile_schema_version": schema, **fields,
+        }))
+
+    for slug, line in zip(("a", "b"), ("I", "II")):
+        add("struktur", f"struktur-{slug}", rp.STRUCTURE_PROFILE_SCHEMA_VERSION,
+            writer_config={"writer_kind": "structure", "structure_profile_version": "test-v1"},
+            struktur={
+                "slaegt": {"slug": slug, "navn": "-", "sorteringsnavn": "-"},
+                "rod": {"navn": "-", "slaegtsnavn": "-"},
+                "skema": {"kind": "stamtavle", "label": "-"},
+                "linjer": [{"kode": line, "canonical_label": line, "navn": "-", "sort_order": 1}],
+            })
+
+    pdf = "a" * 64
+    meta = {"edition": "test", "pdf_sha256": pdf, "pdftotext_version": "test", "pages": [1, 2]}
+    cfg = {"citation_label_template": "{page_from}", "extractor_version": "test",
+           "observation_extraction_method": "test", "rendition_key": "test", "rendition_kind": "pdf_text_layer",
+           "rendition_metadata": meta, "run_key_prefix": "test:", "schema_version": "test"}
+    seg = {"segment_profile": "2018-20-r2", "raw_text_sha256": sha}
+    for kind, count in KINDS.items():
+        writer = dict(cfg, helpost_observation_kind=kind)
+        add("kilde", f"kilde-{kind}", rp.PROFILE_SCHEMA_VERSION, **seg, pdf_sha256=pdf,
+            segment_version="test", writer_config=writer,
+            pdftotext_args={"first_page": 1, "last_page": 2, "pages": [1, 2], "layout": True, "page_marker": "### PAGE {page} ###"},
+            expected_counts={"source_evidence": count, "person_creates": 0})
+        add("klausul", f"klausul-{kind}", rp.CLAUSE_PROFILE_SCHEMA_VERSION, **seg,
+            clause_rules_version="clause-rules-2018-20-r2-v1", segmenter_version=build_clause_ledger.segmenter_version(),
+            writer_config=dict(writer, text_form="folded_projection@page_header"),
+            expected_counts={"clause_evidence": count, "source_evidence": 0, "person_creates": 0})
+
+    for option, cls, count, writer, extra in (
+        ("persona", "record_persona_create", 3, dict(cfg, helpost_observation_kind="person_post", persona_key_prefix="t:"), {}),
+        ("header", "header_evidence", 4, cfg,
+         {"header_profile": {"grammar": "2018-20-r2", "entry_codes": ["I", "II"], "run_key": "header-test"}}),
+        ("placering", "record_placement", 2, cfg, {}),
+    ):
+        schema = next(s for s, k in ric.bim.PROFILSKEMA_KLASSE.items() if k == cls)
+        add(option, option, schema, raw_text_sha256=sha, writer_config=writer,
+            expected_counts={cls: count, "source_evidence": 0, "person_creates": 0}, **extra)
+    return rendition, texts, files
+
+
+def prepare(inputs, out):
+    from prepare_import_chain import main
+
+    rendition, texts, files = inputs
+    args = ["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", "2",
+            "--import-id", IMPORT_ID, "--import-key", "test-import", "--ud-mappe", str(out)]
+    for slot, paths in files.items():
+        for path in paths:
+            args.extend((f"--{slot}-profil", str(path)))
+    return main(args)
+
+
+def resume(first, mentions, out):
+    from prepare_import_chain import main
+
+    return main(["--fra", str(first), "--mentions", str(mentions), "--ud-mappe", str(out)])
+
+
+def mention_export(preview):
+    return {"import_id": IMPORT_ID, "source_id": 77, "mentions": [
+        {"record_key": e["noegle"]["record_key"], "mention_id": str(uuid.UUID(int=i))}
+        for i, e in enumerate(preview["elementer"], 1) if e["dependency_class"] == "record_persona_create"
+    ]}
+
+
+def files_under(path):
+    return {f.relative_to(path): f.read_bytes() for f in path.rglob("*.json")}
+
+
+def test_hele_kaeden_med_og_uden_mentions(inputs, tmp_path):
+    first, second, repeat, reordered = (tmp_path / d for d in ("first", "second", "repeat", "reordered"))
+    assert prepare(inputs, first) == 0
+    preview = read(first / "preview.json")
+    counts = Counter(e["dependency_class"] for e in preview["elementer"])
+    assert counts == {"structure_create": 2, "source_evidence": 5, "clause_evidence": 5,
+                      "record_persona_create": 3, "header_evidence": 4, "record_placement": 2}
+    assert sorted(e["grundlag"]["category"] for e in preview["elementer"] if e["dependency_class"] == "source_evidence") \
+        == ["person_post"] * 3 + ["slaegt_tekst"] * 2
+    assert {e["dependency_class"] for e in preview["elementer"]
+            if e["noegle"].get("record_key", "").startswith("record-")} == {
+        "source_evidence", "clause_evidence", "record_persona_create",
+    }
+
+    def runner(args):
+        assert "--dry-run" in args
+        return 0, '{"status":"finalized"}', ""
+
+    report = ric.koer_kaede(first / "kaede.json", modus="dry-run", runner=runner)
+    assert report["status"] == "venter_paa_manifest"
+    assert [t["klasse"] for t in report["trin"]] == ["structure_create"] * 2 + ["source_evidence"] * 2 + ["clause_evidence"] * 2
+
+    export = mention_export(preview)
+    mention_path = write(tmp_path / "mentions.json", export)
+    assert resume(first, mention_path, second) == 0
+    export["mentions"].reverse()
+    write(mention_path, export)
+    for paths in inputs[2].values():
+        paths.reverse()
+    assert prepare(inputs, reordered) == 0
+    assert files_under(first) == files_under(reordered)
+    assert resume(reordered, mention_path, repeat) == 0
+    assert files_under(second) == files_under(repeat)
+    assert (first / "pakke.json").read_bytes() == (second / "pakke.json").read_bytes()
+    for path in (first / "manifester").glob("*.json"):
+        assert path.read_bytes() == (second / "manifester" / path.name).read_bytes()
+    new_preview = read(second / "preview.json")
+    ids = {m["record_key"]: m["mention_id"] for m in export["mentions"]}
+    for e in new_preview["elementer"]:
+        if e["dependency_class"] == "record_persona_create":
+            assert e["database"] == {"mention_id": ids[e["noegle"]["record_key"]]}
+    report = ric.koer_kaede(second / "kaede.json", modus="dry-run", runner=runner)
+    assert report["status"] == "faerdig"
+    assert len(report["trin"]) == 9
+
+
+@pytest.mark.parametrize(("mutation", "code"), [
+    ("missing_profile", "FORBEREDELSE_PROFIL_MANGLER"),
+    ("absent_profile_file", "FORBEREDELSE_PROFIL_MANGLER"),
+    ("wrong_class", "FORBEREDELSE_PROFIL_KLASSE_AFVIGER"),
+    ("wrong_count", "MANIFEST_TAELLING_AFVIGER"),
+    ("wrong_person_count", "MANIFEST_TAELLING_AFVIGER"),
+    ("wrong_source_count", "SOURCE_EVIDENCE_COUNT_MISMATCH"),
+    ("unknown_record", "FORBEREDELSE_RECORD_UKENDT"),
+    ("no_owner", "MANIFEST_ELEMENT_UDEN_PROFIL"),
+    ("two_owners", "MANIFEST_ELEMENT_FLERE_PROFILER"),
+])
+def test_forberedelse_afviser_uden_output(inputs, tmp_path, capsys, mutation, code):
+    _, texts, files = inputs
+    if mutation == "missing_profile":
+        files["header"].clear()
+    elif mutation == "absent_profile_file":
+        files["header"][0].unlink()
+    elif mutation == "wrong_class":
+        files["header"] = files["persona"]
+    elif mutation in ("wrong_count", "wrong_person_count", "wrong_source_count"):
+        slot, cls = {"wrong_count": ("header", "header_evidence"),
+                     "wrong_person_count": ("persona", "record_persona_create"),
+                     "wrong_source_count": ("kilde", "source_evidence")}[mutation]
+        path = files[slot][0]
+        profile = read(path)
+        profile["expected_counts"][cls] += 1
+        write(path, profile)
+    elif mutation == "unknown_record":
+        data = read(texts)
+        data[0]["slaegt_slug"] = "ukendt"
+        write(texts, data)
+    elif mutation == "no_owner":
+        path = files["persona"][0]
+        profile = read(path)
+        profile["writer_config"]["helpost_observation_kind"] = "andet"
+        write(path, profile)
+    else:
+        path = files["klausul"][1]
+        profile = read(path)
+        profile["writer_config"]["helpost_observation_kind"] = "person_post"
+        write(path, profile)
+    out = tmp_path / "out"
+    assert prepare(inputs, out) == 2
+    assert capsys.readouterr().err.strip() == code
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(("mutation", "code"), [
+    ("missing", "FORBEREDELSE_MENTION_MANGLER"),
+    ("duplicate_key", "FORBEREDELSE_MENTION_DUBLET"),
+    ("duplicate_id", "FORBEREDELSE_MENTION_DUBLET"),
+    ("unknown", "FORBEREDELSE_MENTION_UKENDT"),
+    ("invalid_id", "FORBEREDELSE_MENTION_UGYLDIG"),
+    ("wrong_import", "FORBEREDELSE_MENTION_GRUNDLAG_AFVIGER"),
+])
+def test_mention_afvises_uden_output(inputs, tmp_path, capsys, mutation, code):
+    first, out = tmp_path / "first", tmp_path / "out"
+    assert prepare(inputs, first) == 0
+    export = mention_export(read(first / "preview.json"))
+    mentions = export["mentions"]
+    if mutation == "missing":
+        mentions.pop()
+    elif mutation == "duplicate_key":
+        mentions.append(mentions[0])
+    elif mutation == "duplicate_id":
+        mentions[0]["mention_id"] = mentions[1]["mention_id"]
+    elif mutation == "unknown":
+        mentions[0]["record_key"] = "ukendt"
+    elif mutation == "invalid_id":
+        mentions[0]["mention_id"] = "ugyldig"
+    else:
+        export["import_id"] = str(uuid.UUID(int=0))
+    assert resume(first, write(tmp_path / "mentions.json", export), out) == 2
+    assert capsys.readouterr().err.strip() == code
+    assert not out.exists()
+
+
+def test_fase_to_afviser_aendret_manifest(inputs, tmp_path, capsys):
+    first, out = tmp_path / "first", tmp_path / "out"
+    assert prepare(inputs, first) == 0
+    export = mention_export(read(first / "preview.json"))
+    manifest = first / "manifester" / "01.json"
+    manifest.write_bytes(manifest.read_bytes() + b" ")
+    assert resume(first, write(tmp_path / "mentions.json", export), out) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_FASE1_AFVIGER"
+    assert not out.exists()

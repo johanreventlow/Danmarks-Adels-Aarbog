@@ -54,7 +54,7 @@
   },
   "raw_text_sha256": "616e8bae717b3284dd6c489d0f457b1a7e64b9e199f2fc73677e893f26e7c7e4",
   "clause_rules_version": "clause-rules-2018-20-r2-v1",
-  "segmenter_version": "clause_segment.py@v1",
+  "segmenter_version": "clause_segment.py@sha256:3e95b1b4534f6feb",
   "segment_profile": "2018-20-r2",
   "expected_counts": {
     "person_creates": 0,
