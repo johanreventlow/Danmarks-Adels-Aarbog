@@ -2,7 +2,7 @@
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
 import { boundsOf } from '@daa/core';
-import { daaKortStil, protomapsKilde, TRAE_MOENSTER, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { daaKortStil, protomapsKilde, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
 
@@ -36,19 +36,21 @@ export const indlejr = (v: unknown): string =>
   JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 export function traeRegistreringJs(): string {
-  return `const TRAE = ${indlejr({ navn: TRAE_MOENSTER.navn, svg: TRAE_MOENSTER.svg, pixelRatio: TRAE_MOENSTER.pixelRatio })};
-  // Træmønstret til skovene indlæses første gang stilen beder om det (som web/traeMoenster.ts).
-  let traeImg = null;
-  map.on('styleimagemissing', (e) => {
-    if (e.id !== TRAE.navn || traeImg || map.hasImage(TRAE.navn)) return;
+  const traeMoenstre = Object.fromEntries(TRAE_MOENSTRE.map(({ navn, svg, pixelRatio }) => [navn, { svg, pixelRatio }]));
+  return `const TRAER = ${indlejr(traeMoenstre)};
+  // Hvert træmønster indlæses første gang stilen beder om det (som web/traeMoenster.ts).
+  const indlaeses = Object.create(null);
+  map.on('styleimagemissing', ({ id }) => {
+    if (!Object.prototype.hasOwnProperty.call(TRAER, id) || indlaeses[id] || map.hasImage(id)) return;
+    const { svg, pixelRatio } = TRAER[id];
     const img = new Image();
-    traeImg = img;
+    indlaeses[id] = true;
     img.onload = () => {
-      traeImg = null;
-      if (!map.hasImage(TRAE.navn)) map.addImage(TRAE.navn, img, { pixelRatio: TRAE.pixelRatio });
+      delete indlaeses[id];
+      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio });
     };
-    img.onerror = () => { traeImg = null; };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE.svg);
+    img.onerror = () => { delete indlaeses[id]; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   });`;
 }
 
