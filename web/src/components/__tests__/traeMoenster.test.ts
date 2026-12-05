@@ -38,13 +38,29 @@ describe('registrerTraeMoenster', () => {
   it('to hændelser før onload giver præcis ét addImage', () => {
     const { map, send, addImage } = fakeMap();
     registrerTraeMoenster(map as never);
-    send('traer');
-    send('traer');
+    send('traer-z11');
+    send('traer-z11');
     expect(FakeImage.antal).toBe(1);
     FakeImage.sidste!.onload!();
     expect(addImage).toHaveBeenCalledTimes(1);
-    expect(addImage.mock.calls[0][0]).toBe('traer');
-    expect(addImage.mock.calls[0][2]).toEqual({ pixelRatio: 2 });
+    expect(addImage.mock.calls[0][0]).toBe('traer-z11');
+    expect(addImage.mock.calls[0][2]).toEqual({ pixelRatio: 128 / 35 });
+  });
+
+  it('to forskellige navne kan indlæses samtidig', () => {
+    const { map, send, addImage } = fakeMap();
+    registrerTraeMoenster(map as never);
+    send('traer-z8');
+    const foerste = FakeImage.sidste!;
+    send('traer-z13');
+    const sidste = FakeImage.sidste!;
+    expect(FakeImage.antal).toBe(2);
+    sidste.onload!();
+    foerste.onload!();
+    expect(addImage.mock.calls).toEqual([
+      ['traer-z13', sidste, { pixelRatio: 128 / 59 }],
+      ['traer-z8', foerste, { pixelRatio: 128 / 16 }],
+    ]);
   });
 
   it('et andet billednavn ignoreres', () => {
@@ -57,18 +73,25 @@ describe('registrerTraeMoenster', () => {
   it('hasImage sand: intet', () => {
     const { map, send, addImage } = fakeMap(true);
     registrerTraeMoenster(map as never);
-    send('traer');
-    FakeImage.sidste?.onload?.();
+    send('traer-z11');
+    expect(FakeImage.antal).toBe(0);
     expect(addImage).not.toHaveBeenCalled();
   });
 
   it('oprydning før onload: aldrig addImage, lytteren er fjernet', () => {
     const { map, send, addImage, lyttere } = fakeMap();
     const ryd = registrerTraeMoenster(map as never);
-    send('traer');
-    const onload = FakeImage.sidste!.onload!;
+    send('traer-z11');
+    const foerste = FakeImage.sidste!;
+    send('traer-z13');
+    const sidste = FakeImage.sidste!;
+    const callbacks = [foerste.onload!, sidste.onload!];
     ryd();
-    onload(); // selv en onload, der alligevel kaldes, må ikke give addImage
+    for (const billede of [foerste, sidste]) {
+      expect(billede.onload).toBeNull();
+      expect(billede.onerror).toBeNull();
+    }
+    for (const onload of callbacks) onload();
     expect(addImage).not.toHaveBeenCalled();
     expect(lyttere.has('styleimagemissing')).toBe(false);
   });
