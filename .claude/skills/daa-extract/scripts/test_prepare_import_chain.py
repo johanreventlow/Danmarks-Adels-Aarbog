@@ -261,3 +261,59 @@ def test_fase_to_afviser_aendret_manifest(inputs, tmp_path, capsys):
     assert resume(first, write(tmp_path / "mentions.json", export), out) == 2
     assert capsys.readouterr().err.strip() == "FORBEREDELSE_FASE1_AFVIGER"
     assert not out.exists()
+
+
+def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
+    files = inputs[2]
+    files["forslag"] = []
+    for path in files["kilde"]:
+        source = read(path)
+        config = dict(source["writer_config"], schema_version="interpretation-proposal-manifest-v1")
+        kind = config["helpost_observation_kind"]
+        files["forslag"].append(write(tmp_path / f"forslag-{kind}.json", {
+            "profile_id": f"forslag-{kind}", "profile_version": "test-v1", "source_id": 77,
+            "edition": "test", "operation": "interpretation_proposal", "writer_config": config,
+        }))
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert prepare(inputs, first) == 0
+    preview = read(first / "preview.json")
+    mentions = write(tmp_path / "mentions.json", mention_export(preview))
+    assert resume(first, mentions, second) == 0
+    profiles = read(second / "import-profiler.json")
+    assert len(profiles) == 11
+    assert {p["profile_id"] for p in profiles if p["profile_id"].startswith("forslag-")} == {
+        "forslag-person_post", "forslag-slaegt_tekst",
+    }
+    assert (first / "import-profiler.json").read_bytes() == (second / "import-profiler.json").read_bytes()
+    report = ric.koer_kaede(second / "kaede.json", modus="apply", stop_foer_s4=True,
+                            runner=lambda _: (0, '{"status":"already_applied"}', ""))
+    assert report["status"] == "klar_til_s3"
+    assert len(report["trin"]) == 7
+    assert report["trin"][-1]["klasse"] == "record_persona_create"
+
+    from prepare_import_chain import main
+    registry = tmp_path / "registry"
+    profile_args = [arg for slot, paths in files.items() for path in paths
+                    for arg in (f"--{slot}-profil", str(path))]
+    assert main(["--kun-profiler", *profile_args, "--ud-mappe", str(registry)]) == 0
+    assert (registry / "import-profiler.json").read_bytes() == (second / "import-profiler.json").read_bytes()
+
+    rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture",
+             "input_sha256": "a" * 64, "forslag": []}
+            for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    result = {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol", "runner_output": rows}
+    out = write(tmp_path / "svar.json", result)
+    frozen = tmp_path / "frozen"
+    argv = ["--fra", str(second), "--s3-output", str(out), "--ud-mappe"]
+    assert main([*argv, str(frozen)]) == 0
+    package = read(frozen / "s3-pakke.json")
+    assert package["profiles"] == profiles
+    assert Counter(row["profile_id"] for row in package["runner_output"]) == {
+        "forslag-person_post": 3, "forslag-slaegt_tekst": 2,
+    }
+    assert {row["runner_manifest_sha256"] for row in package["runner_output"]} == {"b" * 64}
+    assert not read(second / "pakke.json")["runner_output"]
+
+    write(out, {**result, "runner_output": rows[:-1]})
+    assert main([*argv, str(tmp_path / "incomplete")]) == 2
+    assert not (tmp_path / "incomplete").exists()

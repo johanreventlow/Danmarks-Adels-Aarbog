@@ -18,7 +18,8 @@ Kædefilen (``import-chain-v2``)::
                …]}
 
 Stierne er relative til kædefilen. ``preview_sha256`` og ``authorization`` er valgfri: et trin uden dem venter.
-Fortolkningen (S3) har sin egen kæde og hører ikke hjemme her.
+For L1a køres kæden først med ``--stop-foer-s4``. Efter S2b returnerer den ``klar_til_s3``;
+efter begge særskilte S3-importbatches genoptages kæden uden flaget, så S4 kan køres.
 
 Før noget køres (``KaedeFejl``, exit 2):
 
@@ -81,7 +82,7 @@ OK_STATUS = ("finalized", "already_applied")
 #: Prøvens svar: already_applied = færdig; finalized = trinnet ville skrive (rullet tilbage).
 PROEVE_STATUS = ("already_applied", "finalized")
 #: Exitkoderne pr. kørselsstatus. KaedeFejl (afvist før noget kører) giver også 2.
-EXIT = {"faerdig": 0, "stoppet": 2, "venter_paa_autorisation": 3, "venter_paa_manifest": 4}
+EXIT = {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3, "venter_paa_manifest": 4}
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 RUNNER = HER / "apply_reimport.R"
@@ -230,10 +231,11 @@ def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
     return f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")
 
 
-def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner) -> dict:
-    """Kør kæden. Returnerer {"status": "faerdig"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation",
+def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False) -> dict:
+    """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation",
     "trin": [...], "stoppet_ved"?, "fejl"?}. En KaedeFejl betyder, at intet er kørt."""
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
+    _krav(not stop_foer_s4 or modus == "apply", "KAEDE_MODUS_UGYLDIG", "--stop-foer-s4 kræver --apply")
     sti = Path(sti)
     basis = sti.parent
     kaede = laes_kaede(sti)
@@ -248,6 +250,8 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner) -> di
         return ud
 
     for s in kaede["steps"]:
+        if stop_foer_s4 and s["klasse"] == "header_evidence":
+            return stop("klar_til_s3", s)
         manifeststi = basis / s["manifest"]
         if not manifeststi.is_file() or "preview_sha256" not in s:
             return stop("venter_paa_manifest", s)
@@ -280,12 +284,14 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner) -> di
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--kaede", required=True, help="kædefilen (data)")
+    parser.add_argument("--stop-foer-s4", action="store_true", help="stop efter S2b og returnér klar_til_s3")
     gruppe = parser.add_mutually_exclusive_group(required=True)
     gruppe.add_argument("--dry-run", action="store_true")
     gruppe.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     try:
-        resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner)
+        resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner,
+                              stop_foer_s4=args.stop_foer_s4)
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return EXIT["stoppet"]

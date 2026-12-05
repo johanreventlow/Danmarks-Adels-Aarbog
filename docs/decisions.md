@@ -163,6 +163,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
   Ændret 2026-12-05 (projektejeren): gpt-6.1-terra (to kørsler) og gpt-6.2-sol (afgør); 5.6 er forældet, og intet var kørt endnu. Task 13 rapporterer enighedsraten mellem de to Terra-kørsler.
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- S3 skrives gennem importens batchvej (projektejeren 2026-12-05), så forslagene står på skrivelisten; den ordinære
+  vej under en åben import afvises af efterkontrollen.
 - **Køn udtrækkes ikke af modellen** (som prompt 1.1.0 for Reventlow). L1b sætter `person.koen` efter spec'ens regel
   (søn/datter, ægteskabets modpart, titelord); uafklaret → kort. Bliver det mange kort, kan en lille målrettet
   modelkørsel på netop de poster komme senere.

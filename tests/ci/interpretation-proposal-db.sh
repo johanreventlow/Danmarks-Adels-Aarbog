@@ -83,6 +83,22 @@ echo "::group::Genkørsel efter kildetekst-revision: S4-åbning og nøgle v2 ($c
 psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-proposal-rerun.sql
 echo "::endgroup::"
 
+echo "::group::S3 gennem importen og replay ($catalog_order)"
+s3_gate=tests/sql/import-kontrol/task12b-s3-fangst.sql
+s3_status=0
+psql -X -v ON_ERROR_STOP=1 -v negativ=1 -f "$s3_gate" > "$out_dir/s3-negativ.out" 2>&1 || s3_status=$?
+test "$s3_status" -eq 3
+grep -q '^IMPORT_SAMMENLIGNING_IKKE_PAA_LISTEN: private.interpretation ' "$out_dir/s3-negativ.out"
+grep -qx 'UBEROERT_OK 0' "$out_dir/s3-negativ.out"
+psql -X -v ON_ERROR_STOP=1 -f "$s3_gate" > "$out_dir/s3-positiv-replay.out" 2>&1
+test "$(grep -c '^UBEROERT_OK 0$' "$out_dir/s3-positiv-replay.out")" -eq 2
+test "$(grep -c '^IMPORT_SAMMENLIGNING_OK:' "$out_dir/s3-positiv-replay.out")" -eq 3
+test "$(grep -c '^private.interpretation|skelet|NY|' "$out_dir/s3-positiv-replay.out")" -eq 4
+test "$(grep -c '^TOTAL|[0-9a-f]\{64\}$' "$out_dir/s3-positiv-replay.out")" -eq 2
+grep -qx 'TASK12C_S3_POSITIV_OK' "$out_dir/s3-positiv-replay.out"
+grep -qx 'TASK12C_S3_REPLAY_OK' "$out_dir/s3-positiv-replay.out"
+echo "::endgroup::"
+
 echo "::group::Negative logins ($catalog_order)"
 if PGUSER=daa_proposal_nonmember_ci PGPASSWORD=ci-nonmember psql -v ON_ERROR_STOP=1 \
      -c 'BEGIN' -c 'SET LOCAL ROLE authenticated' > "$out_dir/nonmember.out" 2>&1; then

@@ -1027,7 +1027,10 @@ import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-811
     if (grepl("AS database_identity", statement, fixed = TRUE))
       return(data.frame(database_identity = "reimport-test:system-1", actor_id = claim, transaction_read_only = "off"))
     if (grepl("gen_random_uuid", statement, fixed = TRUE)) return(data.frame(id = "44444444-4444-4444-8444-444444444444"))
-    if (grepl("red_authorize_reimport", statement, fixed = TRUE)) return(data.frame(id = "22222222-2222-4222-8222-222222222222"))
+    if (grepl("red_authorize_reimport", statement, fixed = TRUE)) {
+      log$authorized <- p[[8L]]
+      return(data.frame(id = "22222222-2222-4222-8222-222222222222"))
+    }
     if (grepl("red_preflight_reimport_authorization", statement, fixed = TRUE))
       return(data.frame(value = as.character(jsonlite::toJSON(list(authorization_id = "22222222-2222-4222-8222-222222222222",
         database_identity = "reimport-test:system-1", source = manifest$source,
@@ -1036,6 +1039,10 @@ import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-811
     if (grepl("red_reimport_batch_result", statement, fixed = TRUE))
       return(data.frame(value = "{\"batch_id\":\"33333333-3333-4333-8333-333333333333\",\"status\":\"open\",\"replayed\":false,\"person_id_map\":{}}"))
     if (grepl("red_apply_reimport_person_create", statement, fixed = TRUE)) return(data.frame(id = 91L))
+    if (grepl("red_apply_reimport_interpretation_proposal", statement, fixed = TRUE)) {
+      log$proposal <- p[[3L]]
+      return(data.frame(value = '{"interpretations_written":6}'))
+    }
     if (grepl("red_finalize_import_batch", statement, fixed = TRUE))
       return(data.frame(value = "{\"status\":\"finalized\",\"skriveliste\":{}}"))
     data.frame(x = "")
@@ -1204,4 +1211,40 @@ test_that("et importmanifest med en forkert nøgleform for sin klasse afvises f�
   p <- laes_manifest(fixture_sti("import-manifest-python-persona.json"))
   p$operations[[1L]]$element_key <- noegle_tekst("gennemsyn", "fixture-1")    # klasse mangler i nøglen
   tael(p)
+})
+
+
+test_that("S3-importen hasher Python-tal og sender samme decimaler videre", {
+  python <- Sys.which("python3")
+  code <- paste(
+    "import hashlib, json",
+    "numbers = (0.9, 0.00001, 0.9999999999999999, 1.0, -0.0, 5e-324)",
+    "m = {'import': {'id': '00000000-0000-4000-8000-000000000011', 'package_sha256': 'b'*64},",
+    "     'source': {'id': 77, 'profile_id': 'fixture', 'profile_sha256': 'c'*64},",
+    "     'expected_counts': {'person_creates': 0, 'source_evidence': 0, 'canonical_delta': 0, 'interpretation_proposals': 1},",
+    "     'operations': [{'element_id': 'interpretation-proposal:fixture', 'dependency_class': 'interpretation_proposal',",
+    "                    'element_key': 'interpretation_proposal:'+'d'*64,",
+    "                    'claims': [{'confidence': n, 'value': r'\"0.9'} for n in numbers]}]}",
+    "m['manifest_content_sha256'] = hashlib.sha256(json.dumps(m, sort_keys=True, separators=(',', ':')).encode()).hexdigest()",
+    "print(json.dumps(m))", sep = "\n")
+  raw <- system2(python, c("-c", shQuote(code)), stdout = TRUE)
+  m <- reimport_manifest_from_json(raw)
+  expect_identical(reimport_manifest_content_sha256(m), m$manifest_content_sha256)
+  expect_no_error(validate_reimport_manifest(m))
+  payload <- reimport_authorized_payloads_json(m)
+  expect_identical(regmatches(payload, gregexpr('"confidence":[^,]+', payload))[[1L]],
+                   paste0('"confidence":', c("0.9", "1e-05", "0.9999999999999999", "1.0", "-0.0", "5e-324")))
+  log <- new.env()
+  log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = "11111111-1111-4111-8111-111111111111")
+  result <- execute_reimport(m, sha("e"), "dry-run", import_dbi_gateway(m, log))
+  expect_identical(result$status, "finalized")
+  expect_identical(as.character(log$authorized), as.character(payload))
+  expect_true(endsWith(as.character(log$authorized), paste0(as.character(log$proposal), "}")))
+  route <- c("red_begin_import_batch", "app.creation_import_element",
+             "red_apply_reimport_interpretation_proposal", "red_finalize_import_batch")
+  expect_identical(order(vapply(route, function(part) which(grepl(part, log$sql, fixed = TRUE)), integer(1))),
+                   seq_along(route))
+  m$operations[[1L]]$claims[[1L]]$confidence <- 0.8
+  expect_error(validate_reimport_manifest(m), "REIMPORT_MANIFEST_SHA_AFVIGER")
 })

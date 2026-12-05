@@ -573,3 +573,56 @@ def test_ukendt_praedikat_stopper_i_byggeren(tmp_path, monkeypatch, capsys):
     assert rc == 1
     assert "PROPOSAL_PREDICATE_UNKNOWN record=A" in capsys.readouterr().out
     assert not (tmp_path / "out.json").exists()
+
+
+def test_import_bruger_frosset_svar_uden_cache(tmp_path, monkeypatch):
+    import hashlib
+    import re
+
+    import build_import_proposal_manifest as b
+    from afgoerelsespakke import SCHEMA_VERSION, input_sha256, package_sha256
+    from evidence_runner import canonical_clause_set, canonical_record_input
+    from reimport_profile import load_profile
+
+    rec = _rec("A", "p-A", "Opdigtet post.")
+    result, m = _byg_valg(tmp_path, monkeypatch, {"A": rec}, {
+        "A": {"terra-1": [_vc("person.name", "X")], "terra-2": [_vc("person.name", "X")]},
+    })
+    assert result == 0
+    outpath = tmp_path / "out.json"
+    runner_input = tmp_path / "ri.json"
+    runner_input.write_text(json.dumps({"source_id": 1, "records": {"A": rec}}), encoding="utf-8")
+    profile = load_profile(PROFIL_R2, allow_proposal=True)
+    ground = {"record_key": "A", "record_input_sha256": canonical_record_input(rec),
+              "clause_set_sha256": canonical_clause_set(rec), "prompt_sha256": m["prompt_sha256"],
+              "profile_id": m["profile_id"], "profile_version": m["profile_version"], "valgregel": "to-terra-sol"}
+    frozen = {"noegle": {"record_key": "A"}, "model": m["valgregel"]["modeller"]["terra-1"],
+              "valgregel": "to-terra-sol", "valg": "foerste", "forslag": [_vc("person.name", "Y", confidence=1.0e-5)],
+              "profile_id": profile["profile_id"], "runner_manifest_sha256": m["manifest_sha256"],
+              "svar_sha256": {"terra-1": "a" * 64}, "input_sha256": input_sha256("runner_output", ground)}
+    package = {"schema_version": SCHEMA_VERSION, "import_key": "fixture",
+               "profiles": [{k: profile[k] for k in ("profile_id", "profile_sha256")}],
+               "afgoerelser": [], "runner_output": [frozen]}
+    package_path = tmp_path / "package.json"
+    package_path.write_text(json.dumps(package), encoding="utf-8")
+    import_id = "00000000-0000-4000-8000-000000000011"
+    argv = ["--import-id", import_id, "--pakke", str(package_path), "--expect-package-sha256", package_sha256(package),
+            "--runner-manifest", str(tmp_path / "m.json"), "--runner-input", str(runner_input),
+            "--expect-runner-manifest-sha256", m["manifest_sha256"], "--profile", str(PROFIL_R2), "--out", str(outpath)]
+    for cache in (tmp_path / "cache").glob("*.json"):
+        cache.unlink()
+    assert b.main(argv) == 0
+    manifest = _laes(outpath)
+    assert manifest["import"] == {"id": import_id, "package_sha256": package_sha256(package)}
+    op, = manifest["operations"]
+    assert re.fullmatch(r"interpretation_proposal:[0-9a-f]{64}", op["element_key"])
+    assert op["claims"][0]["value"] == "Y"
+    assert op["claims"][0]["confidence"] == 1.0e-5
+    content_sha = manifest.pop("manifest_content_sha256")
+    assert hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                          .encode()).hexdigest() == content_sha
+    before = outpath.read_bytes()
+    frozen["forslag"][0]["confidence"] = 0.8
+    package_path.write_text(json.dumps(package), encoding="utf-8")
+    assert b.main(argv) == 1
+    assert outpath.read_bytes() == before

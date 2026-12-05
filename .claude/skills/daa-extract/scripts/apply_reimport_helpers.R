@@ -75,8 +75,25 @@ reimport_element_key_text <- function(art, noegle) {
 # UTF-8-bytes, som Pythons str-orden). Heltal skrives som base-10-tokens: integer direkte, en double (jsonlite læser
 # heltal over 2^31-1 som double) kun hvis den er hel og inden for JSON-safe-intervallet. Alt, der ikke kan gengives
 # entydigt (ikke-hele tal, NA, dublerede nøgler, vektorer), giver REIMPORT_MANIFEST_SHA_AFVIGER: manifestet kan så ikke
-# bindes til sin sha, og runneren gætter ikke. Bemærk: et tal skrevet som 5.0 i filen læses som 5 og kanoniseres som 5;
-# sha'en binder den læste værdi, som er den, runneren sender videre.
+# bindes til sin sha, og runneren gætter ikke. S3-importen bevarer Pythons decimaltokens gennem indlæsningen,
+# da selv konvertering til en R-double kan ændre sidste ciffer eller miste forskellen på fx 1 og 1.0.
+reimport_manifest_from_json <- function(raw) {
+  manifest <- jsonlite::parse_json(raw, simplifyVector = FALSE)
+  if (!reimport_has_import(manifest) || !"interpretation_proposals" %in% names(manifest$expected_counts))
+    return(manifest)
+
+  # Spring JSON-strenge over. Citér kun decimaltokens og tal med eksponent i den anden læsning.
+  # Sammenhold de to typer, så en vilkårlig JSON-streng aldrig bliver til et tal.
+  tokens <- gsub(r"{(?x) "(?:\\.|[^"\\])*" (*SKIP)(*F) | (-?(?:0|[1-9][0-9]*)(?:\.[0-9]+(?:[Ee][+-]?[0-9]+)?|[Ee][+-]?[0-9]+)) }",
+                 '"\\1"', raw, perl = TRUE)
+  attach_tokens <- function(value, token) {
+    if (is.list(value) && length(value)) return(Map(attach_tokens, value, token))
+    if (is.numeric(value) && is.character(token)) attr(value, "reimport_decimal") <- token
+    value
+  }
+  attach_tokens(manifest, jsonlite::parse_json(tokens, simplifyVector = FALSE))
+}
+
 reimport_python_canonical_json <- function(value) {
   if (is.null(value)) return("null")
   if (is.list(value)) {
@@ -92,6 +109,8 @@ reimport_python_canonical_json <- function(value) {
   if (length(value) != 1L || is.na(value)) stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
   if (is.character(value)) return(reimport_python_json_string(value))
   if (is.logical(value)) return(if (value) "true" else "false")
+  decimal <- attr(value, "reimport_decimal", exact = TRUE)
+  if (!is.null(decimal) && is.finite(value)) return(decimal)
   if (is.integer(value)) return(sprintf("%d", value))
   if (is.double(value) && is.finite(value) && value == trunc(value) && abs(value) <= reimport_json_safe_max)
     return(sprintf("%.0f", value))
@@ -113,6 +132,9 @@ reimport_manifest_content_sha256 <- function(manifest) {
 # JSON-formen som hidtil.
 reimport_element_key_valid <- function(key, klasse = NULL) {
   if (!is.character(key) || length(key) != 1L || is.na(key) || !nzchar(key) || !validUTF8(key)) return(FALSE)
+  # S3 afspiller frosset runner_output gennem sin egen manifestbygger.
+  if (identical(klasse, "interpretation_proposal"))
+    return(grepl("^interpretation_proposal:[0-9a-f]{64}$", key))
   kontrakt <- if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse)) reimport_noegle_kontrakt[[klasse]] else NULL
   if (!is.null(kontrakt) && !isTRUE(kontrakt$kraever_afgoerelse))
     return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
@@ -328,6 +350,8 @@ reimport_proposal_claim_valid <- function(claim) {
 # digits=17 er bevidst fravalgt: den skriver 0.9 som 0.90000000000000002.
 reimport_proposal_json_number <- function(x) {
   if (!is.finite(x)) stop_reimport("REIMPORT_PROPOSAL_SERIALIZATION_INVALID")
+  decimal <- attr(x, "reimport_decimal", exact = TRUE)
+  if (!is.null(decimal)) return(structure(decimal, class = "json"))
   if (x == trunc(x)) {
     if (abs(x) > reimport_json_safe_max) stop_reimport("REIMPORT_PROPOSAL_SERIALIZATION_INVALID")
     return(structure(if (x == 0) "0" else sprintf("%.0f", x), class = "json"))
@@ -346,8 +370,8 @@ reimport_proposal_json_prepare <- function(value) {
     return(prepared)
   }
   if (is.double(value)) {
-    tokens <- lapply(value, reimport_proposal_json_number)
-    return(if (length(value) == 1L) tokens[[1L]] else tokens)
+    if (length(value) == 1L) return(reimport_proposal_json_number(value))
+    return(lapply(value, reimport_proposal_json_number))
   }
   value
 }

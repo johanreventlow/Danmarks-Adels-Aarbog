@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Forbered S0, S1, S2, S2b og S4 for en 7b L1a-import uden DB eller model.
+"""Forbered en 7b L1a-import uden DB eller model.
 
-Kør først med rendition og profiler. Kør derefter med --fra, --mentions og en
-ny --ud-mappe. Pakkens bytes og de allerede byggede manifester er ens.
+Fase 1 leverer basispakken og det samlede profilsæt til red_create_import.
+Fase 2 binder S1's mentions med --fra og --mentions. Kør kæden til og med
+S2b med --stop-foer-s4. Frys derefter S3's runner_output med --fra (fase 2)
+og --s3-output. Kør to særskilte S3-importbatches, og genoptag så kæden til S4.
+Hver fase bruger en ny --ud-mappe.
 """
 from __future__ import annotations
 
@@ -26,7 +29,7 @@ from private_io import write_private_new
 import reimport_profile as rp
 import run_import_chain as ric
 import segment
-from afgoerelsespakke import PakkeFejl, SCHEMA_VERSION, input_sha256
+from afgoerelsespakke import PakkeFejl, SCHEMA_VERSION, input_sha256, package_sha256, validate_package
 
 
 SLOTS = {
@@ -39,6 +42,7 @@ SLOTS = {
 }
 PERSON = sem.KATEGORI_PERSON_POST
 SLAEGT = sem.KATEGORI_SLAEGT_TEKST
+S3_PROFILER = {kind: f"profiler/s3-{kind}.json" for kind in (PERSON, SLAEGT)}
 
 
 class PreparationError(ValueError):
@@ -89,6 +93,64 @@ def by_observation_kind(profiles):
     require(len(by_kind) == len(profiles), "MANIFEST_ELEMENT_FLERE_PROFILER")
     require(set(by_kind) == {PERSON, SLAEGT}, "MANIFEST_ELEMENT_UDEN_PROFIL")
     return by_kind
+
+
+def s3_profile_files(paths, package, source_id):
+    """Profilsættet til red_create_import omfatter også de særskilte S3-batches."""
+    if not paths:
+        return {}
+    code = "FORBEREDELSE_S3_PROFIL_AFVIGER"
+    require(len(paths) == len(S3_PROFILER), code)
+    profiles = [rp.load_profile(path, allow_proposal=True) for path in paths]
+    kinds = {p["writer_config"].get("helpost_observation_kind"): p for p in profiles}
+    require(kinds.keys() == S3_PROFILER.keys(), code)
+    registered = list(package["profiles"])
+    files = {}
+    for kind, path in S3_PROFILER.items():
+        p = kinds[kind]
+        require(p["source_id"] == source_id and p.get("operation") == "interpretation_proposal"
+                and all(b["profile_id"] != p["profile_id"] for b in registered), code)
+        registered.append({k: p[k] for k in ("profile_id", "profile_sha256")})
+        files[path] = s4.preview_bytes({k: v for k, v in p.items() if k != "profile_sha256"})
+    files["import-profiler.json"] = s4.preview_bytes(registered)
+    return files
+
+
+def s3_record_kinds(elements):
+    return {e["noegle"]["record_key"]: e["grundlag"]["category"]
+            for e in elements if e["dependency_class"] == "source_evidence"}
+
+
+def freeze_s3(previous, paths):
+    code = "FORBEREDELSE_S3_OUTPUT_UGYLDIG"
+    chain = ric.laes_kaede(previous / "kaede.json")
+    require(all((previous / s["manifest"]).is_file() and "preview_sha256" in s for s in chain["steps"]), code)
+    package = read_json(previous / "pakke.json", code)
+    validate_package(package)
+    preview = bim._valider_preview(read_json(previous / "preview.json", code))
+    kinds = s3_record_kinds(preview)
+    profiles = {kind: rp.load_profile(previous / path, allow_proposal=True) for kind, path in S3_PROFILER.items()}
+    registered = read_json(previous / "import-profiler.json", code)
+    require(registered == package["profiles"] + [
+        {k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles.values()
+    ] and not package["runner_output"], code)
+    rows = {}
+    for path in paths:
+        result = read_json(path, code)
+        require(isinstance(result, dict) and isinstance(result.get("runner_output"), list)
+                and result.get("valgregel") == "to-terra-sol"
+                and isinstance(result.get("manifest_sha256"), str)
+                and bim.HEX64.fullmatch(result["manifest_sha256"]), code)
+        for row in result["runner_output"]:
+            require(isinstance(row, dict) and isinstance(row.get("noegle"), dict), code)
+            key = row["noegle"].get("record_key")
+            require(isinstance(key, str) and key in kinds and key not in rows, code)
+            rows[key] = {**row, "profile_id": profiles[kinds[key]]["profile_id"],
+                         "runner_manifest_sha256": result["manifest_sha256"]}
+    require(rows.keys() == kinds.keys(), "FORBEREDELSE_S3_OUTPUT_DAEKNING_AFVIGER")
+    frozen = {**package, "profiles": registered, "runner_output": [rows[key] for key in sorted(rows)]}
+    validate_package(frozen)
+    return frozen
 
 
 def review_element(cls, ground):
@@ -263,11 +325,23 @@ def prepare(args):
         preview = build_preview(groups, args)
         package = build_package(preview, profiles, args.import_key)
         files = build_files(preview, package, raw, profiles, args.import_id, bound=False)
+        files.update(s3_profile_files(args.forslag_profil, package, profiles[0]["source_id"]))
     else:
-        require(not any(initial) and not any(paths.values()) and args.mentions is not None,
+        require(not any(initial) and not any(paths.values()) and not args.forslag_profil
+                and args.mentions is not None,
                 "FORBEREDELSE_ARGUMENT_UGYLDIG")
         preview, files = resume(args.fra, args.mentions)
     return files, Counter(e["dependency_class"] for e in preview["elementer"])
+
+
+def prepare_profile_set(args):
+    """Profilsættet skal ligge klar, før import-id'et oprettes i databasen."""
+    require(not any((args.fra, args.rendition, args.slaegt_tekster, args.stamtavle_sider,
+                    args.import_key, args.import_id, args.mentions, args.s3_output)) and args.forslag_profil,
+            "FORBEREDELSE_ARGUMENT_UGYLDIG")
+    _, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
+    base = {"profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in raw]}
+    return s3_profile_files(args.forslag_profil, base, raw[0]["source_id"])
 
 
 def resume(previous, mentions):
@@ -287,10 +361,19 @@ def resume(previous, mentions):
     require(package == build_package(preview, profiles, package["import_key"]), code)
     import_id = chain["import_id"]
     before = build_files(preview, package, raw, profiles, import_id, bound=False)
+    s3_paths = [previous / path for path in S3_PROFILER.values()]
+    proposal_files = s3_profile_files(s3_paths, package, profiles[0]["source_id"]) \
+        if (previous / "import-profiler.json").exists() else {}
+    before.update(proposal_files)
     require(all((previous / name).is_file() and (previous / name).read_bytes() == data
                 for name, data in before.items()), code)
     bind_mentions(preview, mentions, import_id=import_id, source_id=profiles[0]["source_id"])
-    return preview, build_files(preview, package, raw, profiles, import_id, bound=True)
+    if proposal_files:
+        kinds = s3_record_kinds(preview["elementer"])
+        for kind in S3_PROFILER:
+            proposal_files[f"s3-{kind}-records.json"] = s4.preview_bytes(
+                sorted(key for key, actual in kinds.items() if actual == kind))
+    return preview, {**build_files(preview, package, raw, profiles, import_id, bound=True), **proposal_files}
 
 
 def write_outputs(output, files):
@@ -317,12 +400,28 @@ def main(argv=None):
     parser.add_argument("--import-key")
     parser.add_argument("--fra", type=Path, help="Oprindelig ud-mappe, når mentions tilføjes")
     parser.add_argument("--mentions", type=Path)
+    parser.add_argument("--forslag-profil", type=Path, action="append", default=[],
+                        help="Angiv begge S3-profiler i fase 1")
+    parser.add_argument("--kun-profiler", action="store_true", help="Byg profilsættet før red_create_import")
+    parser.add_argument("--s3-output", type=Path, action="append", default=[],
+                        help="Frys runner_output fra hvert S3-bundt, med --fra FASE2")
     parser.add_argument("--ud-mappe", type=Path, required=True, help="Ny mappe under en eksisterende forælder")
     for slot in SLOTS:
         parser.add_argument(f"--{slot}-profil", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
     try:
-        files, counts = prepare(args)
+        if args.kun_profiler:
+            files, counts = prepare_profile_set(args), {}
+        elif args.s3_output:
+            require(args.fra is not None and not any((args.rendition, args.slaegt_tekster, args.stamtavle_sider,
+                    args.import_key, args.import_id, args.mentions, args.forslag_profil,
+                    *(getattr(args, slot + "_profil") for slot in SLOTS))), "FORBEREDELSE_ARGUMENT_UGYLDIG")
+            package = freeze_s3(args.fra, args.s3_output)
+            write_outputs(args.ud_mappe, {"s3-pakke.json": s4.preview_bytes(package)})
+            print(json.dumps({"antal": len(package["runner_output"]), "package_sha256": package_sha256(package)}))
+            return 0
+        else:
+            files, counts = prepare(args)
         write_outputs(args.ud_mappe, files)
     except (PreparationError, bim.ManifestFejl, PakkeFejl, rp.ProfileError, sem.ManifestError, cem.BuildError,
             rend.RenditionError, s4.PreviewError, evidence_extract.ExtractionError, ric.KaedeFejl) as error:

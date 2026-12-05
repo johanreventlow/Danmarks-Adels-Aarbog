@@ -17,8 +17,7 @@ value <- function(flag) {
 script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])))
 source(file.path(script_dir, "../../../.claude/skills/daa-extract/scripts/apply_reimport_helpers.R"))
 manifest_path <- value("--manifest")
-manifest <- jsonlite::fromJSON(rawToChar(readBin(manifest_path, "raw", n = file.info(manifest_path)$size)),
-                               simplifyVector = FALSE)
+manifest <- reimport_manifest_from_json(rawToChar(readBin(manifest_path, "raw", n = file.info(manifest_path)$size)))
 validate_reimport_manifest(manifest)
 preview_sha256 <- value("--preview-sha256")
 gateway <- new_reimport_dbi_gateway(function() DBI::dbConnect(RPostgres::Postgres(),
