@@ -114,9 +114,12 @@ test('fanetryk fra en underside beholder undersiden bag arket', async () => {
 test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker arket', async () => {
   const view = await vis();
   fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
-  expect(view.getByRole('button', { name: 'Scheel', disabled: true })).toBeOnTheScreen();
+  // Kun slægter, der er i appen, står i arket; ingen pladsholdere for kommende udtræk.
+  expect(view.queryByText('Tilføjes i kommende udtræk')).toBeNull();
+  fireEvent.changeText(view.getByPlaceholderText('Find en slægt'), 'xyz');
+  expect(view.getByText('Ingen slægter fundet.')).toBeOnTheScreen();
   fireEvent.changeText(view.getByPlaceholderText('Find en slægt'), 'REVENT');
-  expect(view.queryByText('Scheel')).toBeNull();
+  expect(view.queryByText('Ingen slægter fundet.')).toBeNull();
 
   fireEvent.press(view.getByRole('button', { name: 'Reventlow' }));
 
@@ -124,7 +127,7 @@ test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker a
   expect(view.getByRole('button', { name: /^Slægterne, tab/, selected: true })).toBeOnTheScreen();
   expect(view.queryByText('Vælg slægt')).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Skift slægt ▾' }));
-  expect(view.getByText('Scheel')).toBeOnTheScreen();
+  expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Luk slægtsvælger' }));
   expect(view.getPathname()).toBe('/slaegt/reventlow');
   expect(view.queryByText('Vælg slægt')).toBeNull();
