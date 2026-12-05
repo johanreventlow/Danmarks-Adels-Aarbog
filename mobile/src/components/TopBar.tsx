@@ -10,11 +10,12 @@ import { Serif } from './Typography';
 export type TopBarIndhold = {
   title: string;
   brand?: { ikon: ReactNode; synligt: boolean };
+  subtitle?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
 };
 
-export function TopBar({ title, brand, showBack = true, left, right, action, children }: TopBarIndhold & {
+export function TopBar({ title, brand, subtitle, showBack = true, left, right, action, children }: TopBarIndhold & {
   showBack?: boolean;
   left?: ReactNode;
   right?: ReactNode;
@@ -31,7 +32,12 @@ export function TopBar({ title, brand, showBack = true, left, right, action, chi
             </Pressable>
           ) : null)}
         </View>
-        {brand ? <BrandTitle title={title} {...brand} /> : (
+        {brand ? <BrandTitle title={title} {...brand} /> : subtitle ? (
+          <View style={styles.center}>
+            <Serif accessibilityRole="header" size={Type.title.fontSize} style={styles.subtitleTitle} numberOfLines={1}>{title}</Serif>
+            {subtitle}
+          </View>
+        ) : (
           <Serif accessibilityRole="header" size={Type.name.fontSize} style={styles.title} numberOfLines={1}>{title}</Serif>
         )}
         {action}
@@ -74,6 +80,8 @@ const styles = StyleSheet.create({
   },
   side: { width: NavigationSize.pressTarget, height: NavigationSize.pressTarget, alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, textAlign: 'center' },
+  center: { flex: 1, minWidth: 0, paddingTop: Space[2] },
+  subtitleTitle: { textAlign: 'center' },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space[1] },
   brandName: { flexShrink: 1 },
 });

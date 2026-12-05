@@ -71,6 +71,52 @@ test('gemt fokus ukendt i modellen → mig', async () => {
   expect(s().focusId).toBe('2');
 });
 
+test('hydrateMe gendanner en gemt forfar og bruger mig for ældre valg uden rolle', async () => {
+  await AsyncStorage.setItem('daa_me_id', '2');
+  await s().hydrateMe();
+  expect(s()).toMatchObject({ meId: '2', meRolle: 'mig' });
+  await AsyncStorage.setItem('daa_me_rolle', 'forfar');
+  await s().hydrateMe();
+  expect(s()).toMatchObject({ meId: '2', meRolle: 'forfar' });
+});
+
+test.each([null, 'seed'] as const)('setMe ændrer kun valget i hukommelsen ved source=%s', async (source) => {
+  await AsyncStorage.multiSet([['daa_me_id', '2'], ['daa_me_rolle', 'forfar']]);
+  await s().hydrateMe();
+  useStore.setState({ source });
+  await s().setMe('3');
+  expect(s()).toMatchObject({ meId: '3', meRolle: 'mig' });
+  expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('forfar');
+  await s().setMe(null);
+  expect(s().meId).toBeNull();
+  expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('forfar');
+});
+
+test('valg af forfar fra en anden side ændrer kun Dit stamtræs fokus', async () => {
+  mockLoad.mockResolvedValueOnce(svar());
+  await s().load();
+  s().aktiverTrae('slaegt');
+  s().setFocus('4');
+  await s().setMe('3', 'forfar');
+  expect(s()).toMatchObject({ meId: '3', meRolle: 'forfar', aktivtTrae: 'slaegt', focusId: '4' });
+  expect(selectDitFokus(s())).toBe('3');
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('3');
+  await s().setMe(null);
+  expect(await AsyncStorage.getItem('daa_me_id')).toBeNull();
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBeNull();
+});
+
+test('et eksplicit forfarvalg overskriver et utilgængeligt gemt fokus, selv når træet allerede viser forfaren', async () => {
+  await AsyncStorage.setItem('daa_trae_fokus', 'skjult');
+  mockLoad.mockResolvedValueOnce(svar());
+  await s().load();
+  expect(selectDitFokus(s())).toBe('1');
+  await s().setMe('1', 'forfar');
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('1');
+});
+
 test('startkædens nødløsning overskriver ikke det gemte fokus (#532)', async () => {
   // Fx en levende person, der er skjult efter log-ud: træet starter på mig, men personen huskes til næste login.
   useStore.setState({ focusId: null }); // ellers arves fokus fra forrige test, og indlæsningen ændrer intet

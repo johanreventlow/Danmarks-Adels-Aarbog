@@ -34,7 +34,7 @@ import { hentVielsesDatoer, vielseForAegtefaeller, vielsesFamilier } from '../..
 import { erPortraetSlags, usePersonMedia } from '../../lib/media';
 import { supabase } from '../../lib/supabase';
 import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius } from '../../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius } from '../../theme/tokens';
 
 const BIO_CLAMP_CHARS = 320;
 const BIO_CLAMP_LINES = 7;
@@ -46,6 +46,7 @@ export default function PersonScreen() {
   const aux = useStore((s) => s.aux);
   const geo = useStore((s) => s.geo);
   const meId = useStore(selectMeId);
+  const meRolle = useStore((s) => s.meRolle);
   const setMe = useStore((s) => s.setMe);
   const setFocus = useStore((s) => s.setFocus);
   const canonicalId = useStore((s) => s.canonicalId);
@@ -113,10 +114,10 @@ export default function PersonScreen() {
     return () => { current = false; };
   }, [personId, familieNoegle]);
   const fam = useMemo(() => (personId && model ? byggFokusRaekker(model, personId) : null), [model, personId]);
-  // Slægtskab til »mig« over navnet (beregnet ud fra »Det er mig«, ikke login) — som web's personside.
+  // Linjen bruger »dig« og »din« og kræver derfor, at den valgte person er læseren selv.
   const slaegtskab = useMemo(
-    () => (personId && model ? slaegtskabsLinje(slaegtskabsKontekst(model, meId, personId), meId, personId) : null),
-    [model, meId, personId],
+    () => (personId && model && meRolle === 'mig' ? slaegtskabsLinje(slaegtskabsKontekst(model, meId, personId), meId, personId) : null),
+    [model, meId, meRolle, personId],
   );
 
   // Medier (mediehåndtering Slice 0): model-hook FØR early-return så hook-kaldet er ubetinget.
@@ -137,7 +138,7 @@ export default function PersonScreen() {
 
   // meId er allerede kanoniseret ved læsning (selectMeId, review 27 M-K3) — robust uanset
   // hydrate/load-rækkefølge, så sammenligningen kan ske direkte.
-  const isMe = meId != null && meId === person.id;
+  const erValgtPerson = meId === person.id;
   const parents = parentsOf(model, person.id);
   const spouses = spousesOf(model, person.id);
   const vielseBySpouse = vielser?.personId === person.id ? vielseForAegtefaeller(model.indexes, person.id, vielser.byFam) : {};
@@ -207,9 +208,11 @@ export default function PersonScreen() {
             <Serif size={30} style={{ lineHeight: 30 }}>{person.name}</Serif>
             {person.years ? <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 7 }}>{person.years}</Mono> : null}
             <View style={styles.badgeRow}>
-              {isMe ? (
+              {erValgtPerson ? (
                 <View style={[styles.badge, { backgroundColor: Colors.bordeaux }]}>
-                  <BtnLabel size={11} color={Colors.inkOnInverse} style={{ fontFamily: Fonts.sansBold }}>★ Dig</BtnLabel>
+                  <BtnLabel size={11} color={Colors.inkOnInverse} style={{ fontFamily: Fonts.sansBold }}>
+                    {meRolle === 'forfar' ? '★ Din forfar' : '★ Dig'}
+                  </BtnLabel>
                 </View>
               ) : null}
               {v.hovedLinjer.map((navn) => (
@@ -416,18 +419,29 @@ export default function PersonScreen() {
 
         {/* Handlinger */}
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
-          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { useStore.getState().aktiverTrae('dit'); setFocus(person.id); router.dismissTo('/dit-stamtrae'); }}>
+          <Pressable accessibilityRole="button" style={[styles.action, styles.actionSecondary]} onPress={() => {
+            setFocus(person.id, 'dit');
+            useStore.getState().setDitTil(null);
+            router.dismissTo('/dit-stamtrae');
+          }}>
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
-          <Pressable style={[styles.action, styles.actionPrimary]} onPress={() => router.push({ pathname: '/slaegtskab', params: { a: person.id } })}>
+          <Pressable accessibilityRole="button" style={[styles.action, styles.actionPrimary]} onPress={() => {
+            if (meId) {
+              useStore.getState().setDitStart(null);
+              router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
+            } else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
+          }}>
             <BtnLabel size={13} color={Colors.inkOnInverse}>Slægtskab</BtnLabel>
           </Pressable>
         </View>
-        {meId == null || isMe ? (
+        {meId == null || erValgtPerson ? (
           <View style={{ marginTop: 10, paddingHorizontal: 22 }}>
-            <Pressable style={[styles.meToggle, isMe && styles.meToggleActive]} onPress={() => setMe(isMe ? null : person.id)}>
-              <BtnLabel size={13} color={isMe ? Colors.bordeaux : Colors.inkSecondary}>
-                {isMe ? '★ Dette er dig — fjern markering' : 'Det er mig i slægten'}
+            <Pressable accessibilityRole="button" style={[styles.meToggle, erValgtPerson && styles.meToggleActive]} onPress={() => setMe(erValgtPerson ? null : person.id)}>
+              <BtnLabel size={13} color={erValgtPerson ? Colors.bordeaux : Colors.inkSecondary}>
+                {erValgtPerson
+                  ? (meRolle === 'forfar' ? '★ Din forfar — fjern markering' : '★ Dette er dig — fjern markering')
+                  : 'Det er mig i slægten'}
               </BtnLabel>
             </Pressable>
           </View>
@@ -583,9 +597,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Border.faint,
   },
-  action: { flex: 1, borderRadius: Radius.field, paddingVertical: 13, alignItems: 'center' },
+  action: { flex: 1, minHeight: NavigationSize.pressTarget, borderRadius: Radius.field, paddingVertical: 13, alignItems: 'center', justifyContent: 'center' },
   actionPrimary: { backgroundColor: Colors.bordeaux },
   actionSecondary: { backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
-  meToggle: { borderWidth: 1.5, borderColor: Border.medium, borderRadius: Radius.field, paddingVertical: 12, alignItems: 'center' },
+  meToggle: {
+    minHeight: NavigationSize.pressTarget, borderWidth: 1.5, borderColor: Border.medium,
+    borderRadius: Radius.field, paddingVertical: 12, alignItems: 'center', justifyContent: 'center',
+  },
   meToggleActive: { borderColor: Colors.bordeaux, backgroundColor: Colors.bordeauxTint },
 });
