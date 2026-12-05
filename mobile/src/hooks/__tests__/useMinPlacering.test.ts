@@ -39,6 +39,17 @@ it('læser tilladelse ved mount uden at spørge eller hente position', async () 
   expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
 });
 
+it('henter startplaceringen med en eksisterende grov tilladelse uden at spørge igen', async () => {
+  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({
+    ...tilladelse, android: { accuracy: 'coarse' },
+  });
+  const { result } = renderHook(useMinPlacering);
+  await waitFor(() => expect(result.current.harTilladelse).toBe(true));
+  await act(() => result.current.find(false));
+  expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+  expect(result.current.placering).toMatchObject({ tilstand: 'klar', omtrentlig: true });
+});
+
 it('viser afvist og opdaterer harTilladelse ved afslag', async () => {
   jest.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValue({ ...tilladelse, granted: false });
   const { result } = renderHook(useMinPlacering);

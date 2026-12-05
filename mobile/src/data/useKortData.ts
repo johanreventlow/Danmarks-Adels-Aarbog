@@ -8,6 +8,7 @@ export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 export function useKortData(): { status: KortStatus; steder: KortSted[];
   indhold: (noegle: string) => StedIndhold | null; genhent: () => void } {
   const source = useStore((s) => s.source);
+  const modelStatus = useStore((s) => s.status);
   const points = useStore((s) => s.geo.points);
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
@@ -23,7 +24,8 @@ export function useKortData(): { status: KortStatus; steder: KortSted[];
   const genhent = useCallback(() => { void genhentGeo(); }, [genhentGeo]);
 
   let status: KortStatus;
-  if (source !== 'live') status = 'offline';
+  if (source === null && (modelStatus === 'idle' || modelStatus === 'loading')) status = 'henter';
+  else if (source !== 'live') status = 'offline';
   else if (geoFejl) status = 'fejl';
   else status = geoLoading || !geoLoaded ? 'henter' : 'klar';
   return { status, steder, indhold, genhent };

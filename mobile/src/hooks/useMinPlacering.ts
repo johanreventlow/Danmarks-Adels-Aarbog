@@ -21,7 +21,7 @@ async function hentPosition(): Promise<Location.LocationObject | null> {
   }
 }
 
-export function useMinPlacering(): { placering: Placering; find(): Promise<void>; harTilladelse: boolean } {
+export function useMinPlacering(): { placering: Placering; find(spoerg?: boolean): Promise<void>; harTilladelse: boolean } {
   const [placering, setPlacering] = useState<Placering>({ tilstand: 'ukendt' });
   const [harTilladelse, setHarTilladelse] = useState(false);
   const aktivSoegning = useRef<Promise<void> | null>(null);
@@ -40,7 +40,7 @@ export function useMinPlacering(): { placering: Placering; find(): Promise<void>
     };
   }, []);
 
-  const find = useCallback(() => {
+  const find = useCallback((spoerg = true) => {
     if (aktivSoegning.current) return aktivSoegning.current;
 
     harSoegt.current = true;
@@ -53,7 +53,9 @@ export function useMinPlacering(): { placering: Placering; find(): Promise<void>
           setPlacering({ tilstand: 'slaaetFra' });
           return;
         }
-        const tilladelse = await Location.requestForegroundPermissionsAsync();
+        const tilladelse = await (spoerg
+          ? Location.requestForegroundPermissionsAsync()
+          : Location.getForegroundPermissionsAsync());
         if (!monteret.current) return;
         setHarTilladelse(tilladelse.granted);
         if (!tilladelse.granted) {

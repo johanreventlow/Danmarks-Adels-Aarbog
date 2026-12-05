@@ -1,4 +1,4 @@
-import { byggEjerraekke, distanceKm, type Ejerraekke, type GeoKind, type GeoPoint, type Model, type ModelPerson } from '@daa/core';
+import { byggEjerraekke, distanceKm, periodeTekst, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson } from '@daa/core';
 import { ejerRelationer, ejerTekst } from './besiddelser';
 import type { Aux } from './types';
 
@@ -9,8 +9,9 @@ export type KortSted = { noegle: string; lat: number; lon: number; navn: string;
   antal: number; omtrentlig: Omtrentlig };
 export type Kompas = 'N' | 'NØ' | 'Ø' | 'SØ' | 'S' | 'SV' | 'V' | 'NV';
 export type NaerSted = { sted: KortSted; km: number; retning: Kompas | null };
+export type KortEjer = EjerRaekke & { periodeRaw: string };
 export type StedGruppe = { art: 'gods'; estateId: string; navn: string; omtrentligTekst: string | null;
-  ejere: Ejerraekke; ejerTekst: string } | { art: 'sted'; placeId: string; navn: string; omtrentligTekst: string | null };
+  ejere: { raekker: KortEjer[] }; ejerTekst: string } | { art: 'sted'; placeId: string; navn: string; omtrentligTekst: string | null };
 export type BegivenhedLinje = { personId: string; navn: string; begivenheder: { kind: GeoKind; aar: number | null;
   partnere?: { id: string; navn: string }[] }[] };
 export type StedIndhold = { overskrift: string; ogsaa: string[]; slags: 'gods' | 'sted'; antalPersoner: number;
@@ -132,9 +133,21 @@ function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux): StedGrupp
         eksisterende.omtrentligTekst ??= tekst;
         continue;
       }
-      const ejere = byggEjerraekke(ejerRelationer(aux.ownersByEstate[estateId] ?? []), model);
-      const antal = new Set(ejere.raekker.map(({ personId }) => personId)).size;
-      godser.set(estateId, { art: 'gods', estateId, navn: punkt.navn, omtrentligTekst: tekst, ejere, ejerTekst: ejerTekst(antal) });
+      const relationer = ejerRelationer(aux.ownersByEstate[estateId] ?? []);
+      const raekke = byggEjerraekke(relationer, model);
+      // Behold ejerrækkens valg og rækkefølge, men vis bogens oprindelige periodetekst.
+      const perioder = new Map<string, string>();
+      for (const { personId, periode } of relationer) {
+        const noegle = `${personId}|${periodeTekst(periode)}`;
+        if (!perioder.has(noegle)) perioder.set(noegle, periode);
+      }
+      const raekker = raekke.raekker.map((ejer) => ({
+        ...ejer, periodeRaw: perioder.get(`${ejer.personId}|${ejer.periode}`) ?? ejer.periode,
+      }));
+      const antal = new Set(raekker.map(({ personId }) => personId)).size;
+      godser.set(estateId, {
+        art: 'gods', estateId, navn: punkt.navn, omtrentligTekst: tekst, ejere: { raekker }, ejerTekst: ejerTekst(antal),
+      });
     } else {
       const eksisterende = steder.get(punkt.placeId);
       if (eksisterende) eksisterende.omtrentligTekst ??= tekst;
