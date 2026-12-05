@@ -100,7 +100,8 @@ kartouche/kompas tegnes som app-elementer. Forudsætninger: selvhostede fliser o
 - Tryk på håndtaget skifter højde (lille → halv → hel → lille); håndtaget har `accessibilityActions` for »større« og
   »mindre« og læser den aktuelle højde op **(D)**.
 - Androids tilbage-knap: rydder først søgning, derefter valgt sted, derefter folder arket til lille; først derefter
-  normal tilbage **(D)**.
+  normal tilbage **(D)**. ←-knappen øverst (slægtens kort) går altid direkte tilbage, som på iPhone; søgning og valgt
+  sted ryddes med deres egne × (projektejeren 5/12).
 - Træk i arket må ikke panorere kortet og omvendt: arkets træk gælder kun håndtag og arkets egen flade **(D)**.
 
 ### Arkets tilstande
@@ -220,7 +221,10 @@ Rækkefølge **(D)**: `Linje ▾` · `Besiddelser` · `Personer` · (senere) `Sl
 
 - **Besiddelser** = punkter med `kind === 'estate'`; **Personer** = alle andre (fødsel, dåb, vielse, død, begravelse,
   bisættelse). Begge til som standard; den sidste kan ikke slås fra **(D)**.
-- **Linje ▾**: personpunkter filtreres efter linje; godser vises fortsat. **Vielser** følger linjen, hvis én af de synlige
+- **Linje ▾**: personpunkter filtreres efter linje; **godser vises, når mindst én synlig ejer hører til linjen** (også i
+  søgningen; godser uden ejere og godser kun ejet af indgiftede forsvinder under linjefilteret). Under pillerne står,
+  hvad filteret viser: »[linje] · N steder, heraf M godser« (projektejeren 5/12, valg A + C; dæmpning af det, der ikke
+  hører til linjen, overvejes sammen med periodefilteret i PR 3). **Vielser** følger linjen, hvis én af de synlige
   partnere hører til den (i dag slipper `filterByLineage` alle vielser igennem, `geoSelectors.ts`) — rettes i en
   mobil-selektor, ikke i `packages/core` **(D)**.
 - **Slægt ▾** kommer med fase 4 (#622).

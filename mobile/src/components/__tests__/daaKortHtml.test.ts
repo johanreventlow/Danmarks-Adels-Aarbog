@@ -142,6 +142,22 @@ it('tegner gods og sted i hver sin farve, kun helt omtrentlige som ring og antal
   expect(h.map.setFilter).toHaveBeenCalledWith('stednavn', ['==', ['get', 'noegle'], 'a']);
 });
 
+it('tegner egen placering i guld og blæk øverst, så den ikke ligner et sted', () => {
+  const h = koerHtml();
+  h.load();
+  const ider = h.map.addLayer.mock.calls.map(([l]) => l.id);
+  expect(ider.slice(-2)).toEqual(['egen-placering-glorie', 'egen-placering']);
+  const lag = Object.fromEntries(h.map.addLayer.mock.calls.map(([l]) => [l.id, l]));
+  expect(lag['egen-placering'].paint).toMatchObject({
+    'circle-color': Colors.ink, 'circle-stroke-color': Colors.gold, 'circle-stroke-width': 3,
+  });
+  expect(lag['egen-placering-glorie'].paint).toMatchObject({ 'circle-color': Colors.gold });
+  expect(lag.noejagtighed.paint).toMatchObject({ 'fill-color': Colors.gold });
+  for (const id of ['egen-placering', 'egen-placering-glorie', 'noejagtighed']) {
+    expect(JSON.stringify(lag[id].paint)).not.toContain(Colors.bordeaux);
+  }
+});
+
 it('rammer et sted i 44 px-feltet omkring fingeren', async () => {
   const h = koerHtml();
   h.load();

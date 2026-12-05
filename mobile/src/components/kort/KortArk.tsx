@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -14,6 +14,12 @@ const FJEDER = { overshootClamping: true };
 
 export type ArkHoejde = (typeof HOEJDER)[number];
 
+// Arkets lister scroller i halv og fuld højde; i lille højde trækker et træk i listen arket op (projektejeren 5/12).
+// Grebet og hovedet ændrer altid højden.
+const ArkRulning = createContext(true);
+export const useArkKanRulle = () => useContext(ArkRulning);
+export const arkKanRulle = (hoejde: ArkHoejde) => hoejde === 'halv' || hoejde === 'hel';
+
 type Props = {
   hoejde: ArkHoejde;
   onHoejde(h: ArkHoejde): void;
@@ -27,11 +33,14 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
   const { top } = useSafeAreaInsets();
   const { height: vinduesHoejde } = useWindowDimensions();
   const [rammeHoejde, setRammeHoejde] = useState<number>();
+  const [hovedHoejde, setHovedHoejde] = useState(0);
   // Rammen slutter ved fanebjælken. Arket kan højst nå op til statuslinjen.
-  const hel = Math.max(LILLE_HOEJDE, (rammeHoejde ?? vinduesHoejde) - top);
-  const halv = Math.min(hel, Math.max(LILLE_HOEJDE, Math.round(vinduesHoejde / 2)));
+  const hel = Math.max(SKJULT_HOEJDE, (rammeHoejde ?? vinduesHoejde) - top);
+  // Behold plads til en række under hovedet, også når tekststørrelsen ændres.
+  const lille = Math.min(hel, Math.max(LILLE_HOEJDE, hovedHoejde + NavigationSize.pressTarget));
+  const halv = Math.min(hel, Math.max(lille, Math.round(vinduesHoejde / 2)));
   const indeks = HOEJDER.indexOf(hoejde);
-  const fastHoejde = [SKJULT_HOEJDE, LILLE_HOEJDE, halv, hel][indeks];
+  const fastHoejde = [SKJULT_HOEJDE, lille, halv, hel][indeks];
   const hoejdePx = useSharedValue(fastHoejde);
   const traekStart = useSharedValue(fastHoejde);
   const meldHoejde = useRef(onFastHoejdePx);
@@ -54,7 +63,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
     return () => tilbage.remove();
   }, [hoejde, onHoejde, onTilbage]));
 
-  const pan = useMemo(() => Gesture.Pan()
+  const lavPan = useCallback(() => Gesture.Pan()
     .activeOffsetY([-10, 10])
     .failOffsetX([-10, 10])
     .onStart(() => {
@@ -68,7 +77,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
       let naeste = indeks;
       if (afsluttet) {
         const maal = hoejdePx.get() - velocityY * 0.15;
-        const snap = [SKJULT_HOEJDE, LILLE_HOEJDE, halv, hel];
+        const snap = [SKJULT_HOEJDE, lille, halv, hel];
         for (let i = 0; i < snap.length; i++) {
           if (Math.abs(snap[i] - maal) < Math.abs(snap[naeste] - maal)) naeste = i;
         }
@@ -80,7 +89,10 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
           if (faerdig) scheduleOnRN(meldFastHoejde, fastHoejde);
         }));
       }
-    }), [fastHoejde, halv, hel, hoejdePx, indeks, meldFastHoejde, onHoejde, traekStart]);
+    }), [fastHoejde, halv, hel, hoejdePx, indeks, lille, meldFastHoejde, onHoejde, traekStart]);
+  const kanRulle = arkKanRulle(hoejde);
+  const pan = useMemo(() => lavPan(), [lavPan]);
+  const indholdsPan = useMemo(() => lavPan().enabled(!kanRulle).withTestId('arkets-indhold'), [kanRulle, lavPan]);
   const animeretHoejde = useAnimatedStyle(() => ({ height: hoejdePx.get() }));
   const skjult = hoejde === 'skjult';
   const indholdsAdgang = {
@@ -93,7 +105,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={(e) => setRammeHoejde(e.nativeEvent.layout.height)}>
       <Animated.View style={[styles.ark, animeretHoejde]}>
         <GestureDetector gesture={pan}>
-          <View collapsable={false}>
+          <View collapsable={false} onLayout={(e) => setHovedHoejde(e.nativeEvent.layout.height)}>
             <Pressable
               accessibilityRole="adjustable"
               accessibilityLabel="Arkets højde"
@@ -111,8 +123,12 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
             {hoved && <View {...indholdsAdgang} style={styles.hoved}>{hoved}</View>}
           </View>
         </GestureDetector>
-        {/* Listen håndterer selv sine scrollbevægelser uden for trækzonen. */}
-        <View {...indholdsAdgang} style={styles.indhold}>{children}</View>
+        {/* I halv og fuld højde scroller listen selv; i lille højde flytter et træk i listen arket. */}
+        <GestureDetector gesture={indholdsPan}>
+          <View collapsable={false} {...indholdsAdgang} style={styles.indhold}>
+            <ArkRulning.Provider value={kanRulle}>{children}</ArkRulning.Provider>
+          </View>
+        </GestureDetector>
       </Animated.View>
     </View>
   );

@@ -1,0 +1,54 @@
+import { kanoniskLinje, kanoniskeLinjer, type GeoPoint, type Model } from '@daa/core';
+import type { Aux } from './types';
+
+export type KortFiltre = { linje: string | null; besiddelser: boolean; personer: boolean };
+export const STANDARD_KORTFILTRE: KortFiltre = { linje: null, besiddelser: true, personer: true };
+export type GodsEjere = Pick<Aux, 'ownersByEstate' | 'estateById'>;
+
+export function filtreAktive(f: KortFiltre): number {
+  return Number(f.linje !== null) + Number(!f.besiddelser) + Number(!f.personer);
+}
+
+// En synlig person hører til linjen, når en af personens kanoniske linjer er linjens kanoniske nøgle.
+function personHoererTilLinjen(model: Model, linje: string, id: string | null | undefined): boolean {
+  return !!id && !!model.byId[id] && kanoniskeLinjer(model.lineage, id).some((key) => key === linje);
+}
+
+// Et gods hører til linjen, når mindst én synlig ejer hører til den (projektejeren 5/12, valg A).
+export function godsHoererTilLinjen(ejerIds: readonly string[], model: Model, linje: string): boolean {
+  const kanonisk = kanoniskLinje(model.lineage, linje);
+  return ejerIds.some((id) => personHoererTilLinjen(model, kanonisk, id));
+}
+
+// Ejere pr. kanonisk gods-id: sammenlagte gods-id'er samles under det overlevende gods.
+function ejereVedGods(ejere: GodsEjere): Map<string, string[]> {
+  const kort = new Map<string, string[]>();
+  for (const [estateId, raekker] of Object.entries(ejere.ownersByEstate)) {
+    const kanoniskId = ejere.estateById[estateId]?.id ?? estateId;
+    kort.set(kanoniskId, [...(kort.get(kanoniskId) ?? []), ...raekker.map(({ personId }) => personId)]);
+  }
+  return kort;
+}
+
+export function filtrerKortPunkter(
+  points: GeoPoint[], model: Model, f: KortFiltre, ejere: GodsEjere | null = null,
+): GeoPoint[] {
+  if (filtreAktive(f) === 0) return points;
+
+  const linje = f.linje === null ? null : kanoniskLinje(model.lineage, f.linje);
+  const godsEjere = linje !== null && ejere ? ejereVedGods(ejere) : null;
+
+  return points.filter((punkt) => {
+    if (punkt.kind === 'estate') {
+      if (!f.besiddelser) return false;
+      if (linje === null) return true;
+      const ejerIds = punkt.estateId ? godsEjere?.get(punkt.estateId) ?? [] : [];
+      return ejerIds.some((id) => personHoererTilLinjen(model, linje, id));
+    }
+    if (!f.personer) return false;
+    if (linje === null) return true;
+    if (punkt.kind !== 'vielse') return personHoererTilLinjen(model, linje, punkt.personId);
+    const union = punkt.unionId ? model.indexes.unionById[punkt.unionId] : undefined;
+    return personHoererTilLinjen(model, linje, union?.p1) || personHoererTilLinjen(model, linje, union?.p2);
+  });
+}

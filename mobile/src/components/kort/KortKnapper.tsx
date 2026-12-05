@@ -9,8 +9,9 @@ import { BookmarkIcon } from '../BookmarkIcon';
 import { AabnMenu } from '../TabTopBar';
 import { Mono } from '../Typography';
 
-export function KortKnapper({ fane, onFind, finder, bundPadding }: {
+export function KortKnapper({ fane, onTilbage, onFind, finder, bundPadding }: {
   fane: boolean;
+  onTilbage(): void;
   onFind(): void;
   finder: boolean;
   bundPadding: number;
@@ -29,7 +30,7 @@ export function KortKnapper({ fane, onFind, finder, bundPadding }: {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={visTilbage ? 'Tilbage' : 'Åbn menu'}
-          onPress={visTilbage ? () => router.back() : aabnMenu}
+          onPress={visTilbage ? onTilbage : aabnMenu}
           style={styles.knap}
         >
           <Ionicons name={visTilbage ? 'chevron-back' : 'menu-outline'} size={NavigationSize.smallCrest} color={Colors.ink} />

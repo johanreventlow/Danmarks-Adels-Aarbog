@@ -112,6 +112,11 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         map.flyTo({ center: [besked.lon, besked.lat], zoom: besked.zoom ?? map.getZoom(), duration: VARIGHED });
         break;
       case 'visUdsnit': {
+        // Arkets endelige bundafstand sendes med, så tilpasningen ikke regner med en forældet afstand.
+        if (typeof besked.bund === 'number' && Number.isFinite(besked.bund)) {
+          bundPadding = Math.max(0, Math.min(besked.bund, map.getCanvas().clientHeight - 1));
+          map.setPadding({ top: 0, right: 0, left: 0, bottom: bundPadding });
+        }
         const plads = map.getCanvas().clientHeight - bundPadding;
         const kant = Math.max(0, Math.min(24, (plads - 1) / 2));
         map.fitBounds(besked.bbox, { padding: kant, maxZoom: KLYNGE_LOFT_ZOOM, duration: VARIGHED });
@@ -181,7 +186,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     map.addSource('placering', { type: 'geojson', data: geojson() });
     map.addLayer({ id: 'noejagtighed', type: 'fill', source: 'placering',
       filter: ['==', ['geometry-type'], 'Polygon'],
-      paint: { 'fill-color': '${Colors.focus}', 'fill-opacity': 0.18 } });
+      paint: { 'fill-color': '${Colors.gold}', 'fill-opacity': 0.16 } });
     map.addLayer({ id: 'klynge', type: 'circle', source: 'steder', filter: ['has', 'point_count'],
       paint: { 'circle-color': '${Colors.bordeaux}',
         'circle-radius': ['step', ['get', 'point_count'], 14, 5, 18, 20, 24] } });
@@ -197,14 +202,18 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     map.addLayer({ id: 'stedantal', type: 'symbol', source: 'steder', filter: enkeltsted,
       layout: { ...kortskrift, 'text-field': '{antal}', 'text-offset': [1.15, 0], 'text-anchor': 'left' },
       paint: tekstfarve });
-    map.addLayer({ id: 'egen-placering', type: 'circle', source: 'placering',
-      filter: ['==', ['geometry-type'], 'Point'],
-      paint: { 'circle-radius': 5, 'circle-color': '${Colors.focus}',
-        'circle-stroke-width': 2, 'circle-stroke-color': '${Colors.surfaceRaised}' } });
     map.addLayer({ id: 'stednavn', type: 'symbol', source: 'steder', filter: valgtFilter(null),
       layout: { ...kortskrift, 'text-field': '{navn}', 'text-offset': [0, -1.15], 'text-anchor': 'bottom',
         'text-size': 14, 'text-allow-overlap': true },
       paint: tekstfarve });
+    // Egen placering øverst og i guld og blæk, ikke stedernes bordeaux, så den ikke kan forveksles med et sted.
+    map.addLayer({ id: 'egen-placering-glorie', type: 'circle', source: 'placering',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 16, 'circle-color': '${Colors.gold}', 'circle-opacity': 0.28 } });
+    map.addLayer({ id: 'egen-placering', type: 'circle', source: 'placering',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 6, 'circle-color': '${Colors.ink}',
+        'circle-stroke-width': 3, 'circle-stroke-color': '${Colors.gold}' } });
 
     // WKWebView sender på window, Android WebView på document.
     window.addEventListener('message', modtag);

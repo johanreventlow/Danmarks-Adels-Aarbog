@@ -2,6 +2,8 @@ import { act, renderHook } from '@testing-library/react-native';
 import { buildModel, EMPTY_GEO, type GeoPoint } from '@daa/core';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../buildAux';
+import { stedsnoegle } from '../kort';
+import { STANDARD_KORTFILTRE } from '../kortFiltre';
 import { useKortData, useValgtSted } from '../useKortData';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
@@ -18,6 +20,10 @@ const model = buildModel({
 });
 const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] });
 const geo = { ...EMPTY_GEO, points: [punkt], byPerson: { '1': [punkt] } };
+const gods: GeoPoint = {
+  ...punkt, placeId: '11', navn: 'Prøvegård', lat: 56, kind: 'estate', personId: null, estateId: '20', year: null,
+};
+const geoMedGods = { ...geo, points: [punkt, gods], byEstate: { '20': gods } };
 
 beforeEach(() => useStore.setState(useStore.getInitialState(), true));
 
@@ -92,15 +98,69 @@ test('henter når læsermodellen er klar, og en tom succes giver klar', () => {
   expect(result.current.status).toBe('klar');
 });
 
+test('Personer fra viser kun gods og fjerner personbegivenheder fra stedets indhold', () => {
+  const punktVedGods = { ...punkt, lat: gods.lat };
+  useStore.setState({
+    source: 'live', geoLoaded: true, model, aux,
+    geo: { ...geoMedGods, points: [...geoMedGods.points, punktVedGods] },
+  });
+  const { result } = renderHook(() => useKortData({ filtre: { ...STANDARD_KORTFILTRE, personer: false } }));
+  expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøvegård']);
+  expect(result.current.indhold(stedsnoegle(punkt))).toBeNull();
+  expect(result.current.indhold(stedsnoegle(gods))?.begivenheder).toEqual([]);
+});
+
+test('fokus viser kun personens steder og anvender derefter filtrene', () => {
+  const ejetGods = { ...gods, lat: 57, navn: 'Prøveslot', estateId: '21' };
+  useStore.setState({
+    source: 'live', geoLoaded: true, model,
+    aux: { ...aux, ownersByEstate: { '21': [{ personId: '1', period: '', periodeRaw: '', _y: 0 }] } },
+    geo: { ...geo, points: [punkt, gods, ejetGods], byEstate: { '20': gods, '21': ejetGods } },
+  });
+  const { result, rerender } = renderHook(({ besiddelser }: { besiddelser: boolean }) =>
+    useKortData({ fokusPerson: '1', filtre: { ...STANDARD_KORTFILTRE, besiddelser } }),
+  { initialProps: { besiddelser: true } });
+  expect(result.current.fokus).toEqual({ personId: '1', navn: 'Liv Prøvesen' });
+  expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøveby', 'Prøveslot']);
+  expect(result.current.indhold(stedsnoegle(gods))).toBeNull();
+
+  rerender({ besiddelser: false });
+  expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøveby']);
+  expect(result.current.indhold(stedsnoegle(ejetGods))).toBeNull();
+});
+
+test('fokus og personens steder forsvinder ved logud', async () => {
+  useStore.setState({
+    status: 'ready', source: 'live', geoLoaded: true, model, aux, geo,
+    session: { user: { id: 'testredaktoer' } } as ReturnType<typeof useStore.getState>['session'],
+    rolle: 'redaktion', modelIdentitet: 'testredaktoer:redaktion',
+  });
+  const { result } = renderHook(() => useKortData({ fokusPerson: '1' }));
+  expect(result.current.fokus).toEqual({ personId: '1', navn: 'Liv Prøvesen' });
+  expect(result.current.steder).toHaveLength(1);
+
+  await act(async () => { await useStore.getState().doSignOut(); });
+  expect(useStore.getState().geo).toBe(EMPTY_GEO);
+  expect(result.current.fokus).toBeNull();
+  expect(result.current.steder).toEqual([]);
+  expect(result.current.indhold(stedsnoegle(punkt))).toBeNull();
+
+  const modelUdenPersonen = buildModel({ persons: [], unions: [], parentChild: [] });
+  act(() => useStore.setState({ source: 'live', model: modelUdenPersonen, geo: EMPTY_GEO }));
+  expect(result.current.fokus).toBeNull();
+  expect(result.current.steder).toEqual([]);
+});
+
 test('et valg ryddes når filtret fjerner stedet og vender ikke tilbage med stedet', () => {
-  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo });
+  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo: geoMedGods });
   const { result, rerender } = renderHook(({ filtreret }: { filtreret: boolean }) => {
-    const { steder } = useKortData();
-    return { steder, valg: useValgtSted(filtreret ? [] : steder) };
+    const { steder } = useKortData({ filtre: { ...STANDARD_KORTFILTRE, personer: !filtreret } });
+    return { steder, valg: useValgtSted(steder) };
   }, { initialProps: { filtreret: false } });
   act(() => result.current.valg[1](result.current.steder[0].noegle));
   expect(result.current.valg[0]).toBe(result.current.steder[0].noegle);
   rerender({ filtreret: true });
+  expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøvegård']);
   expect(result.current.valg[0]).toBeNull();
   rerender({ filtreret: false });
   expect(result.current.valg[0]).toBeNull();

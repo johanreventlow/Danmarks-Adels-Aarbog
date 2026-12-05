@@ -1,16 +1,22 @@
-import type { GeoPoint } from '@daa/core';
+import { EMPTY_GEO, type GeoPoint } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { useStore } from '../store/useStore';
 import { grupperKortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted, type StedIndhold } from './kort';
+import { filtrerKortPunkter, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
+import { personensPunkter } from './kortSoegning';
 
 export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 
-export function useKortData(): { status: KortStatus; steder: KortSted[];
-  indhold: (noegle: string) => StedIndhold | null; genhent: () => void } {
+export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null }): {
+  status: KortStatus; steder: KortSted[]; indhold: (noegle: string) => StedIndhold | null;
+  genhent: () => void; fokus: { personId: string; navn: string } | null;
+} {
+  const { filtre = STANDARD_KORTFILTRE, fokusPerson = null } = opts ?? {};
+  const { linje, besiddelser, personer } = filtre;
   const source = useStore((s) => s.source);
   const modelStatus = useStore((s) => s.status);
-  const points = useStore((s) => s.geo.points);
+  const geo = useStore((s) => s.geo);
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
   const geoLoading = useStore((s) => s.geoLoading);
@@ -19,6 +25,18 @@ export function useKortData(): { status: KortStatus; steder: KortSted[];
   const genhentGeo = useStore((s) => s.genhentGeo);
   useGeoOnMount();
 
+  const person = fokusPerson === null ? null : model?.byId[fokusPerson];
+  const fokus = useMemo(() => person ? { personId: person.id, navn: person.name } : null, [person]);
+  const grundPunkter = useMemo(() => {
+    if (fokusPerson === null) return geo.points;
+    if (!fokus) return EMPTY_GEO.points;
+    if (!aux) return geo.byPerson[fokus.personId] ?? EMPTY_GEO.points;
+    return personensPunkter(fokus.personId, geo, aux);
+  }, [geo, aux, fokusPerson, fokus]);
+  const points = useMemo(
+    () => model ? filtrerKortPunkter(grundPunkter, model, { linje, besiddelser, personer }, aux) : grundPunkter,
+    [grundPunkter, model, aux, linje, besiddelser, personer],
+  );
   const steder = useMemo(() => source === 'live' && model ? grupperKortSteder(points, model) : [], [source, points, model]);
   const punkterVedNoegle = useMemo(() => {
     const grupper = new Map<string, GeoPoint[]>();
@@ -50,7 +68,7 @@ export function useKortData(): { status: KortStatus; steder: KortSted[];
   else if (source !== 'live') status = 'offline';
   else if (geoFejl) status = 'fejl';
   else status = geoLoading || !geoLoaded ? 'henter' : 'klar';
-  return { status, steder, indhold, genhent };
+  return { status, steder, indhold, genhent, fokus };
 }
 
 export function useValgtSted(steder: KortSted[]): [string | null, (n: string | null) => void] {
