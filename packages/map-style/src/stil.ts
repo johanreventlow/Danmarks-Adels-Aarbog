@@ -3,7 +3,7 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import type { Flavor } from '@protomaps/basemaps';
 import type { LayerSpecification, StyleSpecification, VectorSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { KORT_BLAEK, KORT_FARVER, KORT_SEPIA, KORT_SKRIFTER, PAPIR } from './farver';
-import { TRAE_MOENSTER } from './moenster';
+import { TRAE_MOENSTRE } from './moenster';
 
 const KILDE = 'protomaps';
 
@@ -115,6 +115,7 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
   );
 
   // Skovmønster og kystlinjer lige over vandfladen.
+  const [basis, ...zoomtrin] = TRAE_MOENSTRE;
   const wi = L.findIndex((l) => l.id === 'water') + 1;
   L.splice(
     wi,
@@ -126,7 +127,10 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
       source: KILDE,
       'source-layer': 'landuse',
       filter: ['in', ['get', 'kind'], ['literal', ['forest', 'wood']]],
-      paint: { 'fill-pattern': TRAE_MOENSTER.navn, 'fill-opacity': 0.9 },
+      paint: {
+        'fill-pattern': ['step', ['zoom'], basis.navn, ...zoomtrin.flatMap(({ zoom, navn }) => [zoom, navn])],
+        'fill-opacity': 0.9,
+      },
     } as LayerSpecification,
     linje('kyst_land', 'earth', { 'line-color': KORT_BLAEK, 'line-width': 1.1 }),
     linje('kyst_soe', 'water', { 'line-color': KORT_BLAEK, 'line-width': 0.8 }, ['in', ['get', 'kind_detail'], ['literal', ['lake', 'reservoir', 'pond']]]),
