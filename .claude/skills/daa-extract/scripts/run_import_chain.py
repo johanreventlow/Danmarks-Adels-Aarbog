@@ -3,9 +3,8 @@
 
 En import er en kæde af manifester, ét pr. skriverprofil, som køres i rækkefølgen S0, S1, S2, S2b, S4-header,
 S4-placement under samme import. En klasse kan have flere trin (S0 har et pr. slægt, S1 og S2 et pr. observationsart).
-Driveren kører trinnene i kædefilens rækkefølge og stopper ved første trin, der fejler eller venter. Den har ingen
-indbygget viden om slægter, udgaver eller klasser ud over rækkefølgen i ``build_import_manifest.KLASSE_RAEKKEFOELGE``
-og profilskemaernes klasser (``build_import_manifest.PROFILSKEMA_KLASSE``); kædefilen er data.
+Driveren kører trinnene i kædefilens rækkefølge og stopper ved første trin, der fejler eller venter.
+Kædeskemaet kræver de seks klasser. Kædefilen angiver trinnene og deres profiler.
 
 Kædefilen (``import-chain-v2``)::
 
@@ -23,8 +22,8 @@ Fortolkningen (S3) har sin egen kæde og hører ikke hjemme her.
 
 Før noget køres (``KaedeFejl``, exit 2):
 
-1. Kædefilens form; kendte klasser i ikke-faldende rækkefølge (flere trin pr. klasse er tilladt); hvert navn, hver
-   profil og hvert manifest højst én gang.
+1. Kædefilens form; alle seks klasser i ikke-faldende rækkefølge (flere trin pr. klasse er tilladt);
+   hvert navn, hver profil og hvert manifest højst én gang.
 2. Hver profilfil indlæses; dens skema skal give trinnets klasse (``KAEDE_PROFIL_KLASSE_AFVIGER``).
 3. Kæden skal være komplet (fund 7): afgørelsespakkens profiler er præcis trinnenes, med samme sha
    (``KAEDE_UFULDSTAENDIG``, ``KAEDE_PROFIL_AFVIGER``). Pakken er det menneskelige grundlag, som hvert manifest binder
@@ -73,6 +72,8 @@ from afgoerelsespakke import PakkeFejl, package_sha256, validate_package  # noqa
 from reimport_profile import ProfileError, load_profile  # noqa: E402
 
 SCHEMA_VERSION = "import-chain-v2"
+KAEDE_KLASSER = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
+                 "header_evidence", "record_placement")
 KAEDE_NOEGLER = {"schema_version", "import_id", "pakke", "steps"}
 STEP_NOEGLER = {"navn", "klasse", "profil", "manifest"}
 STEP_VALGFRI = {"preview_sha256", "authorization"}
@@ -120,7 +121,7 @@ def laes_kaede(sti: Path) -> dict:
     _krav(isinstance(kaede["pakke"], str) and kaede["pakke"].strip(), "KAEDE_FORM_UGYLDIG", "pakke skal være en sti")
     steps = kaede["steps"]
     _krav(isinstance(steps, list) and steps, "KAEDE_FORM_UGYLDIG", "steps skal være en ikke-tom liste")
-    navne, profiler, manifester, forrige = set(), set(), set(), -1
+    navne, profiler, manifester, klasser, forrige = set(), set(), set(), set(), -1
     for i, s in enumerate(steps):
         hvor = f"steps[{i}]"
         _krav(isinstance(s, dict) and STEP_NOEGLER <= set(s) <= STEP_NOEGLER | STEP_VALGFRI,
@@ -137,11 +138,14 @@ def laes_kaede(sti: Path) -> dict:
             a = s["authorization"]
             _krav(isinstance(a, dict) and set(a) == {"id"} and isinstance(a["id"], str)
                   and UUID_RE.fullmatch(a["id"]) is not None, "KAEDE_FORM_UGYLDIG", f"{hvor}: authorization skal være {{id}}")
-        _krav(s["klasse"] in bim.KLASSE_RAEKKEFOELGE, "KAEDE_KLASSE_UKENDT", f"{hvor}: {s['klasse']}")
-        plads = bim.KLASSE_RAEKKEFOELGE.index(s["klasse"])
+        _krav(s["klasse"] in KAEDE_KLASSER, "KAEDE_KLASSE_UKENDT", f"{hvor}: {s['klasse']}")
+        plads = KAEDE_KLASSER.index(s["klasse"])
         _krav(plads >= forrige, "KAEDE_RAEKKEFOELGE_FORKERT",
               f"{hvor}: {s['klasse']} må ikke stå efter en klasse, der kommer senere i kæden")
         forrige = plads
+        klasser.add(s["klasse"])
+    mangler = [klasse for klasse in KAEDE_KLASSER if klasse not in klasser]
+    _krav(not mangler, "KAEDE_UFULDSTAENDIG", f"manglende klasser: {', '.join(mangler)}")
     return kaede
 
 

@@ -180,10 +180,11 @@ def _placement_element(post: dict, key: str, scanned: dict, *, slug: str, run_ke
     line = line_header.get("parsed", {}).get("roman")
     generation_local = generation_header.get("parsed", {}).get("ordinal")
     generation_global = generation_header.get("parsed", {}).get("gennem")
+    kuld = active.get("kuld", {}).get("parsed", {}).get("kuld")
     if not _text(line) or type(generation_local) is not int:
         _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", key)
-    if (post["linje"], post["slaegtled_lokal"], post.get("slaegtled_gennem")) \
-            != (line, generation_local, generation_global):
+    if (post["linje"], post["slaegtled_lokal"], post.get("slaegtled_gennem"), post["kuld"]) \
+            != (line, generation_local, generation_global, kuld):
         _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", key)
     if scanned.get("nr_label") != post.get("nr_label"):
         _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", key)
@@ -195,7 +196,6 @@ def _placement_element(post: dict, key: str, scanned: dict, *, slug: str, run_ke
         header_char_from = int(line_id.split(":", 1)[1])
     except ValueError:
         _fail("CREATION_PREVIEW_PLACEMENT_AMBIGUOUS", key)
-    kuld = active.get("kuld", {}).get("parsed", {}).get("kuld")
     ground = {
         "source_record_key": key,
         "slaegt_slug": slug,

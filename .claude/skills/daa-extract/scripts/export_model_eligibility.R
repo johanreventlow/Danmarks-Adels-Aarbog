@@ -34,9 +34,21 @@
 # kunne læses af et menneske uden at eksponere det, den beskytter. Kun
 # record-nøgler, status, årsagskoder og hashes.
 
+args <- commandArgs(trailingOnly = TRUE)
+if (identical(args, "--help")) {
+  cat(
+    "Brug: Rscript export_model_eligibility.R --source-id ID --output-dir MAPPE\n",
+    "  --restore-identity ID --policy POLITIK --writer-profile PROFIL [--forventet-uden-person ANTAL]\n",
+    "\n",
+    "--forventet-uden-person er påkrævet for exclusion-2018-20-v2 og tæller importens egne\n",
+    "records uden person på tværs af begge helpost-arter (person_post og slaegt_tekst),\n",
+    "uanset hvilken art ledgeren eksporteres for. I 7b L1a er tallet 75 (73 + 2).\n",
+    sep = ""
+  )
+  quit(status = 0L)
+}
 suppressPackageStartupMessages({ library(DBI); library(RPostgres); library(jsonlite); library(digest) })
 
-args <- commandArgs(trailingOnly = TRUE)
 flags <- args[grepl("^--", args)]
 allowed <- c("--source-id", "--output-dir", "--restore-identity", "--policy", "--writer-profile")
 # Kun gyldig for exclusion-2018-20-v2 (7b L1a Task 10) og dér påkrævet: --forventet-uden-person (antallet af

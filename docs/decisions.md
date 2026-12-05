@@ -144,7 +144,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   almindelig sletning, og `red_slet_person_helt` (som kræves for levende og private personer, netop dem der er farlige)
   fjerner også historikken. Er en importrecord, der senere har fået en person, og personen siden er slettet helt, kan
   den derfor ligne importens egen igen og blive eligible. Afbødning: eksporten kræver det forventede antal personløse
-  importrecords (`--forventet-uden-person`) og stopper ved en afvigelse. Ordlyden »en slettet persons record er
+  importrecords (`--forventet-uden-person`) og stopper ved en afvigelse. Optællingen omfatter begge helpost-arter
+  i hver ledger. I 7b L1a er tallet 75 (73 `person_post` og 2 `slaegt_tekst`). Ordlyden »en slettet persons record er
   udelukket« gælder kun records fra en tidligere kørsel eller en anden rendition, ikke denne sti.
 - Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
 
@@ -159,6 +160,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Valgregel for S3:** hver post køres to gange med `gpt-5.6-terra`. Er svarene enige om indholdet, gælder det
   første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
   6c-3).
+
+  Ændret 2026-12-05 (projektejeren): gpt-6.1-terra (to kørsler) og gpt-6.2-sol (afgør); 5.6 er forældet, og intet var kørt endnu. Task 13 rapporterer enighedsraten mellem de to Terra-kørsler.
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
 - **Køn udtrækkes ikke af modellen** (som prompt 1.1.0 for Reventlow). L1b sætter `person.koen` efter spec'ens regel
   (søn/datter, ægteskabets modpart, titelord); uafklaret → kort. Bliver det mange kort, kan en lille målrettet

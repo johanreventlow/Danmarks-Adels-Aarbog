@@ -100,8 +100,8 @@ def _falsk_manifest(kp, pakke_sha, *, import_id=IMPORT_ID):
     }
 
 
-def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=True):
-    profiler = _profiler()
+def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=True, udelad_klasse=None):
+    profiler = [p for p in _profiler() if p[2]["klasser"] != [udelad_klasse]]
     pakke_sti, pakke_sha = _pakke(profiler, mappe)
     steps = []
     for i, (fil, _, kp) in enumerate(profiler):
@@ -300,11 +300,18 @@ def test_profilens_klasse_skal_passe_til_trinnet(tmp_path):
 
 
 def test_ufuldstaendig_kaede_afvises(tmp_path):
-    """Fund 7: kæden skal have et trin for hver profil i afgørelsespakken; et udeladt trin (fx S2b) afvises, før noget
-    køres, i stedet for at kæden melder færdig."""
+    """Alle klasser er med, men pakken kræver også profilen for det andet S0-trin."""
     def udelad(k):
-        del k["steps"][6]
+        del k["steps"][1]
     _afvist(_byg_kaede(tmp_path, aendr_kaede=udelad), "KAEDE_UFULDSTAENDIG")
+
+
+@pytest.mark.parametrize("klasse", [
+    "structure_create", "source_evidence", "clause_evidence", "record_persona_create",
+    "header_evidence", "record_placement",
+])
+def test_udeladt_klasse_afvises_selv_naar_kaede_og_pakke_er_enige(tmp_path, klasse):
+    _afvist(_byg_kaede(tmp_path, udelad_klasse=klasse), "KAEDE_UFULDSTAENDIG")
 
 
 def test_profil_uden_for_pakken_afvises(tmp_path):

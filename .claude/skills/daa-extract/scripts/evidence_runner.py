@@ -20,7 +20,7 @@ import re
 import unicodedata
 from typing import Any, Mapping, Sequence
 
-from evidence_extract import PREDICATES, ExtractionError, predicate_kind, validate_claim_value
+from evidence_extract import ALLOWED_MODELS, PREDICATES, ExtractionError, predicate_kind, validate_claim_value
 
 
 class RunnerError(ValueError):
@@ -272,7 +272,6 @@ from private_io import write_private_replace
 RUNNER_CONTRACT_VERSION = "evidence-runner-1.4"
 
 #: Modelpolitikken er frossen (decisions 2026-09-06, valg 1).
-ALLOWED_MODELS = ("gpt-5.6-terra", "gpt-5.6-sol")
 
 #: Spec §6.3.  Alle er fail-closed: batchen forbliver `pending`, intet merges.
 ERROR_KINDS = {"quota_exhausted", "model_refusal", "schema_violation",

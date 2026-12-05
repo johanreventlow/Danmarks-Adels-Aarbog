@@ -36,7 +36,7 @@ from private_io import write_private_replace  # noqa: E402
 
 import evidence_extract
 import evidence_runner
-from build_43b_manifest import bundles_of, check_contract, forslagsprofil_sha256, runner_code_sha256
+from build_43b_manifest import bundles_of, check_contract, runner_code_sha256, valgregel_binding
 from build_43b_proposal_manifest import afvisning_stopper, persona_rolle, stopgrund
 from evidence_runner import (EligibilityError, ResponseCache, build_gate_profile, build_gated_argv,
                              canonical_clause_set, canonical_record_input, kontroller_ledger, load_ledger,
@@ -343,11 +343,12 @@ def main() -> int:
             print("VALGREGEL_FORSLAGSPROFIL_MISSING — valgreglen kræver --forslagsprofil. Intet sendes.")
             return 1
         forslagsprofil = json.loads(Path(args.forslagsprofil).read_text(encoding="utf-8"))
-        if forslagsprofil_sha256(forslagsprofil) != binding.get("forslagsprofil_sha256"):
+        forventet_binding = valgregel_binding(args.valgregel, profil, forslagsprofil)
+        if forventet_binding["forslagsprofil_sha256"] != binding.get("forslagsprofil_sha256"):
             print("FORSLAGSPROFIL_DRIFT — forslagsprofilen er ikke den, manifestet binder. Intet sendes.")
             return 1
-        if binding.get("modeller", {}).get("terra-1") != manifest["model"]:
-            print("VALGREGEL_MODEL_DRIFT — valgreglens første kørsel er ikke manifestets model. Intet sendes.")
+        if binding.get("modeller") != forventet_binding["modeller"] or manifest["model"] != profil["model_id"]:
+            print("VALGREGEL_MODEL_DRIFT — manifestets modeller afviger fra ekstraktionsprofilen. Intet sendes.")
             return 1
         rolle_map = forslagsprofil["persona_role_map"]
         try:

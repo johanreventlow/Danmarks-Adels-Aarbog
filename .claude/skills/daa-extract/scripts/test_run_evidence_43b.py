@@ -26,7 +26,7 @@ REFERENCER = HER.parent / "references"
 PERSON_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-interpretation-proposal-v1.json"
 SLAEGT_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v1.json"
 R2 = "daa-2018-20-r2-v1"
-TERRA, SOL = "gpt-5.6-terra", "gpt-5.6-sol"
+TERRA, SOL = "gpt-6.1-terra", "gpt-6.2-sol"
 TEKST = "Henrik Prøvesen, f. 3. maj 1390 i Fiktivby, væbner."
 
 sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
@@ -69,7 +69,7 @@ def _model(argv):
 
 
 def _koer(tmp_path, monkeypatch, svar, *, records=None, forslagsprofil=PERSON_PROFIL,
-          flag=True, bind=True, cache="c", runner_profil=None):
+          flag=True, bind=True, cache="c", runner_profil=None, bundne_modeller=None):
     """Hele runnerens main med valgreglen og en falsk modelklient.
 
     `svar` er en liste af claim-lister, én pr. modelkald i kaldsrækkefølge. Returnerer
@@ -77,9 +77,14 @@ def _koer(tmp_path, monkeypatch, svar, *, records=None, forslagsprofil=PERSON_PR
     records = records or {"R-1": _rec("R-1")}
     noegler = list(records)
     shas = {k: evidence_runner.canonical_record_input(v) for k, v in records.items()}
-    ledger = {"schema_version": evidence_runner.LEDGER_SCHEMA_VERSION, "policy_version": "exclusion-2018-20-v1",
+    writerprofil = evidence_runner.load_writer_profile(forslagsprofil)
+    ledger = {"schema_version": evidence_runner.LEDGER_SCHEMA_VERSION, "policy_version": "exclusion-2018-20-v2",
               "rules_script_sha256": "r" * 64, "source_id": 1, "restore_identity": "x",
-              "records": {k: {"status": "eligible", "reasons": [], "record_input_sha256": shas[k]}
+              "rules_policy_sha256": "a" * 64, "uden_person_antal": len(records),
+              "writer_profile_id": writerprofil["profile_id"],
+              "writer_profile_sha256": writerprofil["profile_sha256"], "tekstaar_regel": {"aktiv": False},
+              "records": {k: {"status": "eligible", "reasons": [], "record_input_sha256": shas[k],
+                              "import_record": True}
                           for k in noegler}}
     (tmp_path / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
     (tmp_path / "input.json").write_text(json.dumps({"source_id": 1, "records": records}), encoding="utf-8")
@@ -87,12 +92,15 @@ def _koer(tmp_path, monkeypatch, svar, *, records=None, forslagsprofil=PERSON_PR
               "strata_version": "t", "strata_sha256": "s" * 64}
     profil = evidence_extract.load_profile(R2)
     fp = json.loads(Path(forslagsprofil).read_text(encoding="utf-8"))
+    binding = bm.valgregel_binding(r.VALGREGEL, profil, fp) if bind else None
+    if bundne_modeller:
+        binding["modeller"].update(bundne_modeller)
     m = bm.build_manifest(udvalg, dagsvaerk="7b-l1a", restore_identity="x",
                           ledger_sha256=hashlib.sha256((tmp_path / "ledger.json").read_bytes()).hexdigest(),
                           profil=profil,
                           claims_schema_sha256=sha256_text(bm.SKEMA.read_text(encoding="utf-8")),
                           code_sha256=bm.runner_code_sha256(), codex_cli_version="0.155.1", source_id=1,
-                          valgregel=bm.valgregel_binding(r.VALGREGEL, profil, fp) if bind else None)
+                          valgregel=binding)
     (tmp_path / "m.json").write_text(json.dumps(m), encoding="utf-8")
     koe = list(svar)
     kald = []
@@ -115,7 +123,7 @@ def _koer(tmp_path, monkeypatch, svar, *, records=None, forslagsprofil=PERSON_PR
     argv = ["run", "--manifest", str(tmp_path / "m.json"), "--approved-sha256", m["manifest_sha256"],
             "--runner-input", str(tmp_path / "input.json"), "--ledger", str(tmp_path / "ledger.json"),
             "--bundle", "bundt_1", "--cache-dir", str(tmp_path / cache), "--out", str(tmp_path / "o.json"),
-            "--judgement-sheet", str(tmp_path / "a.json")]
+            "--judgement-sheet", str(tmp_path / "a.json"), "--writer-profile", str(forslagsprofil)]
     if flag:
         argv += ["--valgregel", r.VALGREGEL, "--forslagsprofil", str(runner_profil or forslagsprofil)]
     monkeypatch.setattr("sys.argv", argv)
@@ -361,9 +369,10 @@ def test_slaegt_tekst_med_kun_slaegtsudsagn_gaar_igennem(tmp_path, monkeypatch, 
     key = "slaegt-tekst:testslaegt-a"
     tekst = "Slægten fører navnet von Prøvesen."
     adelsnavn = _c("lineage.adelsnavn", {"raw": "von Prøvesen", "normalized": None}, persona=None)
-    rc, _ = _koer(tmp_path, monkeypatch, [[adelsnavn], [adelsnavn]],
-                  records={key: _rec(key, persona="", tekst=tekst)}, forslagsprofil=SLAEGT_PROFIL)
-    assert rc == 0 and "valg=foerste" in capsys.readouterr().out
+    rc, kald = _koer(tmp_path, monkeypatch, [[adelsnavn], [adelsnavn]],
+                     records={key: _rec(key, persona="", tekst=tekst)}, forslagsprofil=SLAEGT_PROFIL)
+    assert rc == 0 and kald == [(key, TERRA), (key, TERRA)]
+    assert "valg=foerste" in capsys.readouterr().out
 
 
 # --- bindingen: valgreglen er en del af GO-grundlaget -------------------------------------------
@@ -376,6 +385,12 @@ def test_valgregel_uden_binding_i_manifestet_stopper_foer_kald(tmp_path, monkeyp
 def test_bundet_valgregel_kraever_flaget(tmp_path, monkeypatch, capsys):
     rc, kald = _koer(tmp_path, monkeypatch, [], flag=False)
     assert rc == 1 and kald == [] and "VALGREGEL_DRIFT" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("modeller", [{"terra-2": "unknown-model"}, {"sol": "gpt-5.6-sol"}])
+def test_manifestets_modeller_skal_matche_profilen(tmp_path, monkeypatch, capsys, modeller):
+    rc, kald = _koer(tmp_path, monkeypatch, [], bundne_modeller=modeller)
+    assert rc == 1 and kald == [] and "VALGREGEL_MODEL_DRIFT" in capsys.readouterr().out
 
 
 def test_anden_forslagsprofil_end_den_bundne_stopper(tmp_path, monkeypatch, capsys):

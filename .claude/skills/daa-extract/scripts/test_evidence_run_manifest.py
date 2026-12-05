@@ -324,8 +324,8 @@ def test_manifestet_binder_valgreglen_og_forslagsprofilen(tmp_path, monkeypatch)
     profil = evidence_extract.load_profile("daa-2018-20-r2-v1")
     fp = json.loads(R2_FORSLAG.read_text(encoding="utf-8"))
     assert m["valgregel"] == bm.valgregel_binding("to-terra-sol", profil, fp)
-    assert m["valgregel"]["modeller"] == {"terra-1": "gpt-5.6-terra", "terra-2": "gpt-5.6-terra",
-                                          "sol": "gpt-5.6-sol"}
+    assert m["valgregel"]["modeller"] == {"terra-1": "gpt-6.1-terra", "terra-2": "gpt-6.1-terra",
+                                          "sol": "gpt-6.2-sol"}
     assert m["valgregel"]["forslagsprofil_sha256"] == bm.forslagsprofil_sha256(fp)
     assert m["budget"]["antal_kald"] == {"min": 24, "maks": 36}
     assert m["budget"]["forventet_overhead_i_alt"] == {

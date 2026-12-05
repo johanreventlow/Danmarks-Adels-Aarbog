@@ -246,6 +246,19 @@ def test_nummereret_post_uden_linje_stopper_med_placeringsfejl():
         _build_preview(fixture)
 
 
+def test_scannerens_afvigende_kuld_stopper_med_placeringsfejl(monkeypatch):
+    scan_generel = bhm.scan_generel
+
+    def scan_med_afvigelse(*args, **kwargs):
+        headers, scanned, counts = scan_generel(*args, **kwargs)
+        scanned[0]["active"]["kuld"] = {"element_id": "header:0", "parsed": {"kuld": "IV"}}
+        return headers, scanned, counts
+
+    monkeypatch.setattr(bhm, "scan_generel", scan_med_afvigelse)
+    with pytest.raises(_modul().PreviewError, match="^CREATION_PREVIEW_PLACEMENT_AMBIGUOUS"):
+        _build_preview()
+
+
 def test_ommaerket_unummereret_post_kan_ikke_overtage_nummereret_placering():
     fixture = _fixture()
     rendition, _, posts, _, header, _ = fixture
