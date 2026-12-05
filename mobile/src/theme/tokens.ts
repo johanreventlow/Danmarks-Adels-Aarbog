@@ -51,6 +51,8 @@ export const NavigationSize = {
   pressTarget: 44,
   bar: 52,
   switchPill: 36,
+  // Kortets filterpiller: lavere end søgefeltet; trykfladen udvides til pressTarget med hitSlop.
+  mapChip: 32,
   heroCrest: 92,
   smallCrest: 24,
   listCrest: 36,

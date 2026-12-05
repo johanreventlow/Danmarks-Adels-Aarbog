@@ -66,11 +66,25 @@ it('lukker linjearket ved Android Tilbage uden at ændre filteret', () => {
   expect(onFiltre).not.toHaveBeenCalled();
 });
 
+const trykhoejde = (knap: ReturnType<typeof screen.getByRole>) => {
+  const slop = knap.props.hitSlop ?? {};
+  return StyleSheet.flatten(knap.props.style).minHeight + (slop.top ?? 0) + (slop.bottom ?? 0);
+};
+
+it('pillerne er synligt 32 pt høje men har en trykflade på mindst 44 pt', () => {
+  visPiller({ ...standard, linje: 'eng' });
+  for (const navn of [/linje/i, 'Besiddelser', 'Personer']) {
+    const knap = screen.getAllByRole('button', { name: navn })[0];
+    expect(StyleSheet.flatten(knap.props.style).minHeight).toBe(32);
+    expect(trykhoejde(knap)).toBeGreaterThanOrEqual(44);
+  }
+});
+
 it('fjerner linjefilteret med et selvstændigt trykmål på mindst 44 pt', () => {
   const onFiltre = visPiller({ ...standard, linje: 'eng' });
   const fjern = screen.getByRole('button', { name: 'Fjern linjefilter' });
   expect(StyleSheet.flatten(fjern.props.style).minWidth).toBeGreaterThanOrEqual(44);
-  expect(StyleSheet.flatten(fjern.props.style).minHeight).toBeGreaterThanOrEqual(44);
+  expect(trykhoejde(fjern)).toBeGreaterThanOrEqual(44);
   fireEvent.press(fjern);
   expect(onFiltre).toHaveBeenCalledWith(standard);
   expect(screen.queryByText('Alle linjer')).toBeNull();
