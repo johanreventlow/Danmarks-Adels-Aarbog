@@ -3,10 +3,10 @@
 
 Brug:
 
-    python3 tools/ny-slaegt/r2_kildeevidens.py --rendition work_2018_saerudgave/r2_rendition.txt \\
+    python3 tools/ny-slaegt/r2_kildeevidens.py --rendition work_2018_saerudgave/task-12d/rendition_7b.txt \\
         --profile .claude/skills/daa-extract/references/reimport-profiles/daa-2018-20-r2-source-evidence-v1.json \\
-        --stamtavle-sider 370-384 --forventet '{"VI":43,"VII":10,"VIII":15,"unummererede":5}' \\
-        [--slaegt-profil <slaegt-tekst-profil.json> --slaegt-tekster work_2018_saerudgave/slaegt_tekster.json] \\
+        --stamtavle-sider 370-384,404,406-409 --forventet '{"VI":43,"VII":10,"VIII":15,"S404":25,"unummererede":6}' \\
+        [--slaegt-profil <slaegt-tekst-profil.json> --slaegt-tekster work_2018_saerudgave/task-12d/slaegt_tekster_7b.json] \\
         [--output-dir work_2018_saerudgave/r2-manifester]
 
 Kontrollerer, at renditionens sha matcher profilen, at sidemarkørerne er præcis profilens sider, at
@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         posts, rapport = segment.segmenter_stamtavle_generel(stamtavle.splitlines(), spec)
     afvigelser = []
+    if rapport['ulaeste_overskrifter']:
+        afvigelser.append('SEGMENTERING_ULAEST')
     try:
         ids = rendition.segment_parity(posts, baseline, profil['expected_counts']['source_evidence'],
                                        udgave=profil['segment_profile'], sider=sider)
@@ -111,7 +113,10 @@ def main(argv: list[str] | None = None) -> int:
     kun_tolerant = 0
     for post in posts:
         if evidence_runner.tekstaar_over_graense(post['raw_text'], evidence_runner.DOEDSGRAENSE_DEFAULT):
-            noegle = post['lokal_id'] or f"efter {post['efter_lokal_id']} #{post['unummereret_nr']}"
+            noegle = post['lokal_id']
+            if noegle is None:
+                retning, anker = manifest_builder.unummereret_lokal_anker(post)
+                noegle = f"{retning} {anker} #{post['unummereret_nr']}"
             udelukkede.append(noegle)
             # Rene ciffervinduer (uden OCR-rettelse) over grænsen; er der ingen, skyldes udelukkelsen kun OCR.
             tekst_r = post['raw_text']

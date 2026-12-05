@@ -129,6 +129,7 @@ if (nrow(bypass) != 1L || !isTRUE(bypass$ok[[1L]])) {
 kinds <- DBI::dbGetQuery(con, "
   SELECT DISTINCT private.writer_config_helpost_kind(writer_config) AS kind,
          writer_config->'rendition_metadata'->>'edition' AS edition,
+         writer_config->>'rendition_key' AS rendition_key,
          profile_sha256,
          jsonb_typeof(writer_config->'rendition_metadata'->'tekstaar_regel') AS regel_type,
          (writer_config->'rendition_metadata'->'tekstaar_regel')::text AS regel_json
@@ -152,6 +153,7 @@ if (!identical(kinds$edition[[1L]], unname(POLICY_EDITION[[POLICY_VERSION]]))) {
 WRITER_PROFILE_SHA256 <- kinds$profile_sha256[[1L]]
 TEKSTAAR_REGEL <- NULL
 if (POLICY_VERSION == "exclusion-2018-20-v2") {
+  rendition_key <- import_rendition_key_v2(kinds$rendition_key[[1L]])
   rt <- kinds$regel_type[[1L]]
   TEKSTAAR_REGEL <- tryCatch({
     if (is.na(rt)) {
@@ -545,7 +547,7 @@ rows <- DBI::dbGetQuery(con, switch(POLICY_VERSION,
                                     "exclusion-2018-20-v2" = SQL_2018_20_V2,
                                     SQL_2018_20),
                         params = if (POLICY_VERSION == "exclusion-2018-20-v2")
-                          list(source_id, helpost_kind, IMPORT_RENDITION_KEY_V2) else list(source_id, helpost_kind))
+                          list(source_id, helpost_kind, rendition_key) else list(source_id, helpost_kind))
 DBI::dbExecute(con, "ROLLBACK")
 if (nrow(rows) == 0L) stop("EXPORT_NO_ROWS", call. = FALSE)
 # ambiguous/outside: writeren ville afvise recorden (RECORD_HELPOST_AMBIGUOUS/_SUBOCCURRENCE_OUTSIDE), og

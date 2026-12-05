@@ -104,10 +104,11 @@ def test_ugyldig_tekstaar_regel_afvises(tmp_path, regel):
 
 
 def test_de_to_r2_profiler_slaar_aarstalsreglen_fra_med_begrundelse():
-    """Projektejerens afgørelse 2026-12-04: slægterne uddøde i 1400-tallet; reglen holder ikke r2-posterne tilbage."""
+    """Projektejerens afgørelser gælder hele den udvidede r2-rendition."""
     from pathlib import Path
     mappe = Path(__file__).resolve().parent.parent / "references" / "reimport-profiles"
     for navn in ("daa-2018-20-r2-source-evidence-v1.json", "daa-2018-20-r2-slaegt-tekst-source-evidence-v1.json"):
         regel = rp.load_profile(mappe / navn)["writer_config"]["rendition_metadata"]["tekstaar_regel"]
         assert regel["aktiv"] is False
-        assert "1400-tallet" in regel["begrundelse"] and "2026-12-04" in regel["afgjort"]
+        assert regel["begrundelse"].strip()
+        assert all(dato in regel["afgjort"] for dato in ("2026-12-04", "2026-12-05"))

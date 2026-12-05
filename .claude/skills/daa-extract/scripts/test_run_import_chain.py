@@ -69,11 +69,20 @@ class FakeDB:
 
 # --- en kæde af falske manifester over de rigtige profiler -------------------------------------------------------------
 
-def _profiler():
-    """[(sti, rigtig profil, kædeprofil)] i kædens rækkefølge (klassens plads, derefter profile_id)."""
+def _profiler(mappe):
+    """Profilsættets kontrakter i kædens rækkefølge med opdigtede strukturer."""
     ud = []
-    for fil in rigtige_kaedeprofilfiler():
+    for index, fil in enumerate(rigtige_kaedeprofilfiler()):
         rigtig = load_profile(fil)
+        if "struktur" in rigtig:
+            slug = f"teststruktur-{index}"
+            rigtig["profile_id"] = slug
+            rigtig["struktur"]["slaegt"] = {"slug": slug, "navn": slug, "sorteringsnavn": slug}
+            rigtig["struktur"]["rod"] = {"navn": slug, "slaegtsnavn": slug}
+            for entry in rigtig["struktur"]["linjer"]:
+                entry["navn"] = entry["canonical_label"] = entry["kode"]
+            fil = mappe / f"{slug}.json"
+            _skriv(fil, {k: v for k, v in rigtig.items() if k != "profile_sha256"})
         ud.append((fil, rigtig, bim.kaedeprofil(rigtig)))
     return sorted(ud, key=lambda x: (bim.KLASSE_RAEKKEFOELGE.index(x[2]["klasser"][0]), x[2]["profile_id"]))
 
@@ -101,7 +110,7 @@ def _falsk_manifest(kp, pakke_sha, *, import_id=IMPORT_ID):
 
 
 def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=True, udelad_klasse=None):
-    profiler = [p for p in _profiler() if p[2]["klasser"] != [udelad_klasse]]
+    profiler = [p for p in _profiler(mappe) if p[2]["klasser"] != [udelad_klasse]]
     pakke_sti, pakke_sha = _pakke(profiler, mappe)
     steps = []
     for i, (fil, _, kp) in enumerate(profiler):
@@ -135,10 +144,10 @@ def test_hele_kaeden_koeres_trin_for_trin(tmp_path):
     sti = _byg_kaede(tmp_path)
     db = FakeDB()
     res = rc.koer_kaede(sti, modus="apply", runner=db)
-    assert res["status"] == "faerdig" and len(res["trin"]) == len(RIGTIG_KAEDE) == 9
+    assert res["status"] == "faerdig" and len(res["trin"]) == len(RIGTIG_KAEDE) == 10
     # Hvert trin prøves først uden autorisation (dry-run), derefter anvendes det med sin autorisation.
-    assert db.kald == [(m, f"trin{i}") for i in range(9) for m in ("dry", "apply")]
-    for i in range(9):
+    assert db.kald == [(m, f"trin{i}") for i in range(10) for m in ("dry", "apply")]
+    for i in range(10):
         proeve, anvend = db.argv[2 * i], db.argv[2 * i + 1]
         rå = (tmp_path / f"trin{i}.json").read_bytes()
         for argv in (proeve, anvend):
@@ -147,12 +156,12 @@ def test_hele_kaeden_koeres_trin_for_trin(tmp_path):
             assert _vaerdi(argv, "--preview-sha256") == f"{i % 10}" * 64
         assert "--authorization" not in proeve and "--apply" not in proeve
         assert json.loads(_vaerdi(anvend, "--authorization")) == _auth(i)
-    assert [t["status"] for t in res["trin"]] == ["finalized"] * 9
+    assert [t["status"] for t in res["trin"]] == ["finalized"] * 10
 
 
 def test_samme_klasse_med_flere_profiler_er_tilladt(tmp_path):
     klasser = [s["klasse"] for s in _kaede(_byg_kaede(tmp_path))["steps"]]
-    assert klasser.count("structure_create") == 2 and klasser.count("source_evidence") == 2
+    assert klasser.count("structure_create") == 3 and klasser.count("source_evidence") == 2
     assert klasser.count("clause_evidence") == 2
 
 
@@ -221,8 +230,8 @@ def test_genkoersel_springer_faerdige_trin_over_uden_autorisation(tmp_path):
     db.argv.clear()
     res = rc.koer_kaede(sti, modus="apply", runner=db)
     assert res["status"] == "faerdig"
-    assert [t["status"] for t in res["trin"]] == ["already_applied"] * 5 + ["finalized"] * 4
-    assert db.anvendte() == [f"trin{i}" for i in range(5, 9)]
+    assert [t["status"] for t in res["trin"]] == ["already_applied"] * 5 + ["finalized"] * 5
+    assert db.anvendte() == [f"trin{i}" for i in range(5, 10)]
     assert all("--authorization" not in a for a, (m, s) in zip(db.argv, db.kald) if int(s[4:]) < 5)
     # En tredje kørsel gør intet: alt er already_applied, og intet anvendes.
     db.kald.clear()
@@ -368,10 +377,10 @@ def test_profil_der_ikke_kan_indlaeses_afvises_foer_noget_koeres(tmp_path):
 def test_manifest_der_ikke_passer_til_kaeden_stopper_foer_sit_trin(tmp_path, kode, aendring):
     """Manifesterne tjekkes, når deres trin køres; trinnet før kører, trinnet med fejlen og de efter gør ikke."""
     db = FakeDB()
-    sti = _byg_kaede(tmp_path, aendr_manifest=lambda i, kp, m: aendring(i, kp, m) if i == 2 else None)
+    sti = _byg_kaede(tmp_path, aendr_manifest=lambda i, kp, m: aendring(i, kp, m) if i == 3 else None)
     res = rc.koer_kaede(sti, modus="apply", runner=db)
-    assert res["status"] == "stoppet" and res["stoppet_ved"] == "trin2" and res["fejl"].startswith(kode)
-    assert db.kald == [("dry", "trin0"), ("apply", "trin0"), ("dry", "trin1"), ("apply", "trin1")]
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "trin3" and res["fejl"].startswith(kode)
+    assert db.kald == [(m, f"trin{i}") for i in range(3) for m in ("dry", "apply")]
 
 
 def test_driveren_har_ingen_slaegts_eller_udgaveliteraler():
@@ -383,16 +392,16 @@ def test_driveren_har_ingen_slaegts_eller_udgaveliteraler():
 # --- Critical 1: den rigtige kæde bygges og køres med det rigtige profilsæt og opdigtede elementer ----------------------
 
 def _rigtige_elementer(profiler, *, med_mention):
-    """Opdigtede previewelementer for hele kæden, i de tal profilerne pinner: 68 nummererede og 5 unummererede
-    personposter, 2 slægtstekster, 34 overskrifter og 68 placeringer (de unummererede placeres ikke)."""
+    """Opdigtede previewelementer for hele kæden, i de tal profilerne pinner: 93 nummererede og 6 unummererede
+    personposter, 3 slægtstekster, 44 overskrifter og 93 placeringer (de unummererede placeres ikke)."""
     struktur = [p for _, p, kp in profiler if kp["klasser"] == ["structure_create"]]
     header = next(p for _, p, kp in profiler if kp["klasser"] == ["header_evidence"])
     run_key = header["header_profile"]["run_key"]
     slug = struktur[0]["struktur"]["slaegt"]["slug"]
-    nummererede = [f"testslaegt-x:post-{n}" for n in range(1, 69)]
+    nummererede = [f"testslaegt-x:post-{n}" for n in range(1, 94)]
     unummererede = [sem.unummereret_record_key(source_id=1, rendition_key="testrendition-x",
-                                               efter_record_key=nummererede[k * 10], ordinal=1) for k in range(5)]
-    tekster = [f"slaegt-tekst:testslaegt-{i}" for i in (1, 2)]
+                                               efter_record_key=nummererede[k * 10], ordinal=1) for k in range(6)]
+    tekster = [f"slaegt-tekst:testslaegt-{i}" for i in (1, 2, 3)]
     elementer = []
 
     def kilde(rk, kategori, i):
@@ -423,7 +432,7 @@ def _rigtige_elementer(profiler, *, med_mention):
         elementer.append(persona)
     for i, rk in enumerate(tekster):
         elementer += [kilde(rk, "slaegt_tekst", 100 + i), klausul(rk)]
-    for i in range(34):
+    for i in range(44):
         cf = 1000 + 100 * i
         tekst = f"opdigtet overskrift {i}"
         elementer.append({"noegle": {"rule_version": run_key, "char_from": cf}, "dependency_class": "header_evidence",
@@ -461,8 +470,8 @@ def _rigtig_pakke(profiler, elementer):
             "runner_output": [], "afgoerelser": afg}
 
 
-def _cli_byg(tmp_path, preview_sti, ud, kun):
-    argv = ["--pakke", str(tmp_path / "pakke.json"), "--profiler", *[str(f) for f in rigtige_kaedeprofilfiler()],
+def _cli_byg(tmp_path, preview_sti, ud, profiler, kun):
+    argv = ["--pakke", str(tmp_path / "pakke.json"), "--profiler", *[str(f) for f, _, _ in profiler],
             "--database-preview", str(preview_sti), "--import-id", IMPORT_ID, "--ud-mappe", str(ud)]
     for pid in kun:
         argv += ["--kun-profil", pid]
@@ -470,10 +479,10 @@ def _cli_byg(tmp_path, preview_sti, ud, kun):
 
 
 def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
-    """Det rigtige profilsæt (2 struktur-, 2 kildeevidens-, 2 klausul-, persona-, header- og placeringsprofil) med
+    """Det rigtige profilsæt (3 struktur-, 2 kildeevidens-, 2 klausul-, persona-, header- og placeringsprofil) med
     opdigtede elementer: byggeren laver ét manifest pr. profil i to omgange (S2b efter S1), og driveren kører kæden trin
     for trin, venter på S2b's manifest og genoptager bagefter, hvor de færdige trin er already_applied."""
-    profiler = _profiler()
+    profiler = _profiler(tmp_path)
     assert sorted((kp["klasser"][0], kp["expected_counts"][bim.TAELLING[kp["klasser"][0]]])
                   for _, _, kp in profiler) == RIGTIG_KAEDE
     persona = next(kp["profile_id"] for _, _, kp in profiler if kp["klasser"] == ["record_persona_create"])
@@ -485,7 +494,7 @@ def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
     ud = tmp_path / "manifester"
 
     # Omgang 1 (før S1): alle profiler undtagen personaen. Strukturelementerne bygges af strukturprofilerne.
-    _cli_byg(tmp_path, p1, ud, [kp["profile_id"] for _, _, kp in profiler if kp["profile_id"] != persona])
+    _cli_byg(tmp_path, p1, ud, profiler, [kp["profile_id"] for _, _, kp in profiler if kp["profile_id"] != persona])
     assert sorted(f.stem for f in ud.iterdir()) == sorted(kp["profile_id"] for _, _, kp in profiler
                                                           if kp["profile_id"] != persona)
     steps = []
@@ -507,15 +516,15 @@ def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
     res = rc.koer_kaede(kaede_sti, modus="apply", runner=db)
     s2b = next(i for i, (_, _, kp) in enumerate(profiler) if kp["profile_id"] == persona)
     assert res["status"] == "venter_paa_manifest" and res["stoppet_ved"] == steps[s2b]["navn"]
-    assert len(db.anvendte()) == s2b == 6  # S0 (2), S1 (2), S2 (2)
+    assert len(db.anvendte()) == s2b == 7  # S0 (3), S1 (2), S2 (2)
 
     # Omgang 2 (efter S1): personaerne kender deres mention_id; kun personaprofilen bygges, mod hele previewet.
     efter = _rigtige_elementer(profiler, med_mention=True)
     p2 = tmp_path / "preview-2.json"
     p2.write_text(json.dumps({"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": efter}), encoding="utf-8")
-    _cli_byg(tmp_path, p2, ud, [persona])
+    _cli_byg(tmp_path, p2, ud, profiler, [persona])
     m = json.loads((ud / f"{persona}.json").read_text(encoding="utf-8"))
-    assert len(m["operations"]) == 73 and m["import"]["package_sha256"] == ap.package_sha256(pkg)
+    assert len(m["operations"]) == 99 and m["import"]["package_sha256"] == ap.package_sha256(pkg)
     kaede = _kaede(kaede_sti)
     kaede["steps"][s2b]["preview_sha256"] = hashlib.sha256(p2.read_bytes()).hexdigest()
     kaede["steps"][s2b]["authorization"] = _auth(s2b)
@@ -524,8 +533,8 @@ def test_den_rigtige_kaede_bygges_og_koeres(tmp_path):
     _skriv(kaede_sti, kaede)
     db.kald.clear()
     res = rc.koer_kaede(kaede_sti, modus="apply", runner=db)
-    assert res["status"] == "faerdig" and len(res["trin"]) == 9
-    assert [t["status"] for t in res["trin"]] == ["already_applied"] * 6 + ["finalized"] * 3
-    assert [t["klasse"] for t in res["trin"]] == ["structure_create"] * 2 + ["source_evidence"] * 2 + \
+    assert res["status"] == "faerdig" and len(res["trin"]) == 10
+    assert [t["status"] for t in res["trin"]] == ["already_applied"] * 7 + ["finalized"] * 3
+    assert [t["klasse"] for t in res["trin"]] == ["structure_create"] * 3 + ["source_evidence"] * 2 + \
         ["clause_evidence"] * 2 + ["record_persona_create", "header_evidence", "record_placement"]
     assert len(db.anvendte()) == 3

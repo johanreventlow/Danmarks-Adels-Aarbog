@@ -306,10 +306,10 @@ def test_r2_skriverprofilerne_binder_samme_rendition_som_kildeevidensen(fil):
     assert profil["profile_sha256"] == rp.canonical_json_sha256(cfg)
 
 
-@pytest.mark.parametrize("fil,kind,antal", [(R2_KLAUSUL[0], "person_post", 73), (R2_KLAUSUL[1], "slaegt_tekst", 2)])
+@pytest.mark.parametrize("fil,kind,antal", [(R2_KLAUSUL[0], "person_post", 99), (R2_KLAUSUL[1], "slaegt_tekst", 3)])
 def test_r2_klausulprofilen_projicerer_med_sidehovedreglen(fil, kind, antal):
     profil = rp.load_profile(PROFILER_DIR / fil)
-    # raw er umuligt for r2 (S1 projicerer helposten med sidehovedreglen; kun 11 af 73 poster er ordrette udsnit).
+    # S1's helpost kommer fra den foldede projektion med sidehovedreglen.
     assert profil["writer_config"]["text_form"] == "folded_projection@page_header"
     assert profil["writer_config"]["helpost_observation_kind"] == kind
     assert profil["segment_profile"] == _r2_kilde()["segment_profile"]
@@ -343,7 +343,7 @@ def test_r2_headerprofilen_baerer_headerbyggerens_input_og_koerselsnoegle():
     profil = rp.load_profile(PROFILER_DIR / "daa-2018-20-r2-header-v1.json")
     h = profil["header_profile"]
     assert h["run_key"] == bh.HEADER_RULE_VERSIONS[h["grammar"]]
-    assert profil["expected_counts"]["header_evidence"] == 34
+    assert profil["expected_counts"]["header_evidence"] == 44
 
 
 def test_headerprofilen_afviser_ugyldigt_header_profil(tmp_path):

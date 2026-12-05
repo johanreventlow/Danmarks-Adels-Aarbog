@@ -100,7 +100,11 @@ test_that("I1: uden person frikendes kun importens egne records", {
     expect_identical(eligibility_reasons_v2(list(person_status = "none", record_kind = art, text = ren)),
                      "principal_living")
   }
-  expect_identical(IMPORT_RENDITION_KEY_V2, "daa-2018-20-pdftotext-r2")
+  expect_identical(IMPORT_RENDITION_KEY_V2, "daa-2018-20-pdftotext-r2-7b")
+  expect_identical(import_rendition_key_v2(IMPORT_RENDITION_KEY_V2), IMPORT_RENDITION_KEY_V2)
+  expect_identical(import_rendition_key_v2("daa-2018-20-pdftotext-r2"), "daa-2018-20-pdftotext-r2")
+  expect_error(import_rendition_key_v2("syntetisk-forkert-rendition"), "EXPORT_IMPORT_RENDITION_INVALID")
+  expect_error(import_rendition_key_v2(NA_character_), "EXPORT_IMPORT_RENDITION_INVALID")
 })
 
 test_that("politik_v2_uden_person_fail_closed", {

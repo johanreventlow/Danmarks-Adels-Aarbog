@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kontrollér PR 3's r2-segmentering og strukturprofiler mod lokale arbejdsfiler.
 
-Kør lokalt med --tekst <raw_370_384.txt> --slaegt-tekster <slaegt_tekster.json>.
+Kør lokalt med --tekst <raw_370_384_404_412.txt> --slaegt-tekster <slaegt_tekster_7b.json>.
 JSON-resultatet indeholder kun tal og SHA-256-værdier. Exit 0 ved match,
 1 ved afvigende tællinger eller slugs, 2 ved læsefejl eller afvigende teksthash.
 """
@@ -21,16 +21,16 @@ sys.path.insert(0, str(DAA_EXTRACT / "scripts"))
 import reimport_profile  # noqa: E402
 import segment  # noqa: E402
 
-TEKST_SHA256 = "6c7337443b4b75056292566901afe6dbb12710be36f499cf0e0bebbe0e5d5046"
+TEKST_SHA256 = "0576e3d3973803cf85259a0c7d31166ffb0547af5f09c8c37a3c647a50be2e00"
 FOREKOMSTER = {
-    "tekst": 41,
-    "slaegtled": 20,
-    "gruppebeskrivelse": 18,
+    "tekst": 48,
+    "slaegtled": 25,
+    "gruppebeskrivelse": 24,
     "gruppeindledning": 7,
     "aegteskab": 3,
     "efterskrift": 1,
     "billedtekst": 12,
-    "overskriftsfortsaettelse": 5,
+    "overskriftsfortsaettelse": 10,
 }
 
 
@@ -48,10 +48,10 @@ def main() -> int:
         tekster = json.loads(args.slaegt_tekster.read_text(encoding="utf-8"))
         tekst_slugs = {tekst["slaegt_slug"] for tekst in tekster}
         profiler = DAA_EXTRACT / "references" / "reimport-profiles"
-        profil_slugs = {
+        profil_slugs = [
             reimport_profile.load_profile(fil)["struktur"]["slaegt"]["slug"]
             for fil in profiler.glob("ny-slaegt-struktur-*-v1.json")
-        }
+        ]
     except (OSError, ValueError, KeyError, TypeError):
         print(json.dumps({"inputfejl": 1}))
         return 2
@@ -73,17 +73,25 @@ def main() -> int:
         "uplacerede_linjer": rapport["uplacerede_linjer"],
         "kontekstlinjer": rapport["kontekstlinjer"],
         "ulaeste_overskrifter": len(rapport["ulaeste_overskrifter"]),
-        "slugs_kun_i_profiler": len(profil_slugs - tekst_slugs),
-        "slugs_kun_i_tekster": len(tekst_slugs - profil_slugs),
+        "nummererede": rapport["poster"],
+        "unummererede": rapport["unummererede"],
+        "strukturprofiler": len(profil_slugs),
+        "tekster": len(tekster),
+        "slugs_kun_i_profiler": len(set(profil_slugs) - tekst_slugs),
+        "slugs_kun_i_tekster": len(tekst_slugs - set(profil_slugs)),
     }
     forventet = {
-        "kandidater": 107,
-        "unikke_kandidater": 91,
+        "kandidater": 130,
+        "unikke_kandidater": 109,
         "forekomster_pr_type": FOREKOMSTER,
         "andre_forekomster": 0,
         "uplacerede_linjer": 13,
-        "kontekstlinjer": 6,
+        "kontekstlinjer": 11,
         "ulaeste_overskrifter": 0,
+        "nummererede": 93,
+        "unummererede": 6,
+        "strukturprofiler": 3,
+        "tekster": 3,
         "slugs_kun_i_profiler": 0,
         "slugs_kun_i_tekster": 0,
     }

@@ -7,7 +7,7 @@
     "citation_label_template": "DAA 2018-20 side {page_from}",
     "extractor_version": "record-placement-r2-v1",
     "observation_extraction_method": "deterministic_header_v1",
-    "rendition_key": "daa-2018-20-pdftotext-r2",
+    "rendition_key": "daa-2018-20-pdftotext-r2-7b",
     "rendition_kind": "pdf_text_layer",
     "rendition_metadata": {
       "edition": "2018-20",
@@ -37,23 +37,32 @@
         383,
         384,
         400,
-        401
+        401,
+        404,
+        405,
+        406,
+        407,
+        408,
+        409,
+        410,
+        411,
+        412
       ],
       "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
       "pdftotext_version": "26.07.0",
       "tekstaar_regel": {
         "aktiv": false,
-        "begrundelse": "Slægterne uddøde i 1400-tallet; årstal i teksten er senere henvisninger, ikke tegn på levende personer (projektejerens afgørelse 2026-12-04).",
-        "afgjort": "projektejerens afgørelse 2026-12-04 (docs/decisions.md)"
+        "begrundelse": "Materialet er publiceret. Alle personer i de tre slægtsafsnit er døde (projektejerens afgørelser 2026-12-04 og 2026-12-05).",
+        "afgjort": "Projektejerens afgørelser 2026-12-04 og 2026-12-05 (docs/decisions.md)"
       }
     },
     "run_key_prefix": "reimport-record-placement-r2:",
     "schema_version": "record-placement-manifest-v1"
   },
-  "raw_text_sha256": "616e8bae717b3284dd6c489d0f457b1a7e64b9e199f2fc73677e893f26e7c7e4",
+  "raw_text_sha256": "577d9f62f1745290a3418d5e5c1deaf278c136d7176ae40fb2c2dec1afe54532",
   "expected_counts": {
     "person_creates": 0,
     "source_evidence": 0,
-    "record_placement": 68
+    "record_placement": 93
   }
 }

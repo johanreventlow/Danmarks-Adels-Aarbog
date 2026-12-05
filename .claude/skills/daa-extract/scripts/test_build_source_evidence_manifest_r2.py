@@ -287,16 +287,16 @@ def test_r2_profiler_deler_rendition_og_adskiller_kategori():
         assert p["writer_config"][felt] == s["writer_config"][felt]
     for felt in ("source_id", "pdf_sha256", "raw_text_sha256", "pdftotext_args", "segment_version"):
         assert p[felt] == s[felt]
-    assert p["writer_config"]["rendition_key"] == "daa-2018-20-pdftotext-r2"
+    assert p["writer_config"]["rendition_key"] == "daa-2018-20-pdftotext-r2-7b"
     assert p["writer_config"]["rendition_kind"] == "pdf_text_layer"
     meta = p["writer_config"]["rendition_metadata"]
     assert meta["edition"] == "2018-20" and meta["pages"] == sorted(set(meta["pages"]))
-    assert {21, 22, 23, 44, 48, 54, 370, 384, 400, 401} <= set(meta["pages"])
-    assert not {20, 24, 43, 49, 53, 55, 369, 385, 399, 402} & set(meta["pages"])
+    assert {21, 22, 23, 44, 48, 54, 370, 384, 400, 401, *range(404, 413)} <= set(meta["pages"])
+    assert not {20, 24, 43, 49, 53, 55, 369, 385, 399, 402, 403, 413} & set(meta["pages"])
     assert p["pdftotext_args"]["pages"] == meta["pages"]
     # De to profiler adskiller sig på helpostart og tælling og intet andet i renditionen.
     assert p["writer_config"]["helpost_observation_kind"] == "person_post"
     assert s["writer_config"]["helpost_observation_kind"] == "slaegt_tekst"
-    assert p["expected_counts"]["source_evidence"] == 73 and s["expected_counts"]["source_evidence"] == 2
+    assert p["expected_counts"]["source_evidence"] == 99 and s["expected_counts"]["source_evidence"] == 3
     assert p["profile_sha256"] != s["profile_sha256"]
     assert p["segment_profile"] == s["segment_profile"] == "2018-20-r2"

@@ -452,6 +452,15 @@ Slægten skal være usynlig for læsere indtil publiceringen. **Mit valg:** `sla
 anon-læser i dag viser `inactive`. Strukturen er skelet og bliver stående ved en fortrydelse (§5.6). En genkørsel
 genbruger den og opretter den ikke på ny.
 
+**Omfang efter Task 12d (projektejeren 2026-12-05).** Revenfeld (s. 404–412) deler import og L1b–L5
+med de to oprindelige slægter. S0 får en tredje struktur med én stamtavle-entry for kapitlet uden
+trykt linjeoverskrift. S1 bruger den udvidede r2-rendition under nøglen `daa-2018-20-pdftotext-r2-7b`
+med de hidtidige sider og s. 404–412. Den tilføjer indledningen på s. 404, 25 nummererede poster og
+én unummereret stamfar-post på s. 406–409. S4 bruger den trykte kapiteloverskrift på s. 404 som
+stamtavlens øverste anker og placerer de 25 nummererede poster. Stamfaren går til afgørelse i L2.
+Heraldik og den øvrige tekst bevares i renditionen til senere led. Årstalsundtagelsen omfatter alle
+tre slægtsafsnit. De oprindelige målinger nedenfor beskriver s. 370–384. Task 13 angiver de samlede mål.
+
 **S1 — Kilde.**
 - **Rendition r2** på kilde 1 (`daa-2018-20-pdftotext-r2`, egen sha) med absolutte PDF-sider:
   - stamtavlen s. 370-384;

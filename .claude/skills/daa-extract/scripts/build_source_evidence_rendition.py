@@ -150,7 +150,7 @@ def segment_parity(posts: Any, baseline_ids: list[str], expected_count: int, *,
 
     Uden `udgave`/`sider` som før (v1). Med `udgave` (generel profil, fx 2018-20-r2) tælles de
     unummererede poster med i `expected_count`, men indgår ikke i id-sammenligningen (de har ingen
-    trykt adresse); hver skal have et ankeret nummereret `efter_lokal_id` og en egen ordinal. Med
+    trykt adresse); hver skal have et retningsbestemt nummereret anker og en egen ordinal. Med
     `sider` skal alle posters sider ligge inden for listen."""
     if udgave is None:
         posts_numbered = posts
@@ -167,14 +167,18 @@ def segment_parity(posts: Any, baseline_ids: list[str], expected_count: int, *,
     if len(produced) != len(set(produced)) or total != expected_count \
             or set(produced) != set(baseline_ids):
         _fail("SOURCE_EVIDENCE_SEGMENT_PARITY_MISMATCH")
-    ankre: set[tuple[str, int]] = set()
+    ankre: set[tuple[str, str, int]] = set()
     for post in unnumbered:
-        efter, ordinal = post.get("efter_lokal_id"), post.get("unummereret_nr")
-        if not isinstance(efter, str) or efter not in produced \
-                or isinstance(ordinal, bool) or not isinstance(ordinal, int) or ordinal < 1 \
-                or (efter, ordinal) in ankre:
+        try:
+            retning, anker = manifest_builder.unummereret_lokal_anker(post)
+        except manifest_builder.ManifestError:
             _fail("SOURCE_EVIDENCE_SEGMENT_PARITY_MISMATCH")
-        ankre.add((efter, ordinal))
+        ordinal = post.get("unummereret_nr")
+        if anker not in produced \
+                or isinstance(ordinal, bool) or not isinstance(ordinal, int) or ordinal < 1 \
+                or (retning, anker, ordinal) in ankre:
+            _fail("SOURCE_EVIDENCE_SEGMENT_PARITY_MISMATCH")
+        ankre.add((retning, anker, ordinal))
     if sider is not None:
         allowed = set(sider)
         if any(not set(_pages_of_post(post)) <= allowed for post in posts_numbered + unnumbered):

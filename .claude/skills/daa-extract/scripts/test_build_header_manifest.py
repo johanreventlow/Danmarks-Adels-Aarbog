@@ -1179,7 +1179,7 @@ class TestR2Grammatik(unittest.TestCase):
 
     def test_r2_overskrifter_og_regelversion(self):
         m = build_r2()
-        self.assertEqual(m['header_rule_version'], 'header-2018-20-r2-v1')
+        self.assertEqual(m['header_rule_version'], 'header-2018-20-r2-7b-v1')
         linjer = [h for h in m['headers'] if h['kind'] == 'header_linje']
         self.assertEqual([(h['parsed']['roman'], h['parsed']['found_via']) for h in linjer],
                          [('IV', 'overskrift'), ('V', 'overskrift'), ('VI', 'sidehoved')])

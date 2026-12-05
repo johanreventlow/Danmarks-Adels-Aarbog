@@ -1465,16 +1465,16 @@ def test_strukturelement_bygges_af_strukturprofilens_data():
 # --- kædeprofilen udledes af de rigtige profilfiler ---------------------------------------------------------------------
 
 REIMPORT_PROFILER = HER.parent / "references" / "reimport-profiles"
-#: Den rigtige kædes profilsæt som (klasse, tælling); 68 placeringer: de 5 unummererede poster placeres ikke i L1a
+#: Den rigtige kædes profilsæt som (klasse, tælling); 93 placeringer: de 6 unummererede poster placeres ikke i L1a
 #: (projektejeren 4/12). Filerne findes uden udgavenavne i testen: headerprofilen er den eneste af sin art, og kæden er
 #: de kædeprofiler, der bruger dens rendition, plus strukturprofilerne.
-RIGTIG_KAEDE = sorted([("structure_create", 1), ("structure_create", 1), ("source_evidence", 73), ("source_evidence", 2),
-                       ("clause_evidence", 73), ("clause_evidence", 2), ("record_persona_create", 73),
-                       ("header_evidence", 34), ("record_placement", 68)])
+RIGTIG_KAEDE = sorted([("structure_create", 1)] * 3 + [("source_evidence", 99), ("source_evidence", 3),
+                       ("clause_evidence", 99), ("clause_evidence", 3), ("record_persona_create", 99),
+                       ("header_evidence", 44), ("record_placement", 93)])
 
 
 def rigtige_kaedeprofilfiler():
-    """Stierne til den rigtige kædes profilfiler (to strukturprofiler + syv skriverprofiler), fundet af data."""
+    """Stierne til den rigtige kædes profilfiler (tre strukturprofiler + syv skriverprofiler), fundet af data."""
     from reimport_profile import load_profile
     alle = {}
     for fil in sorted(REIMPORT_PROFILER.glob("*.json")):

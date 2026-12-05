@@ -44,7 +44,7 @@ STAMME_BOGSTAV_1939_RE = re.compile(r'^\s{10,}([IVXLivxl]{1,6})\s+([A-D])\.?\s*$
 HEADER_RULE_VERSION = 'header-2018-20-v1'
 # Grammatik -> regelversion. '2018-20' er den oprindelige; '2018-20-r2' læser overskrifterne med
 # segment.stamtavle_forloeb (den generelle stamtavleprofil).
-HEADER_RULE_VERSIONS = {'2018-20': HEADER_RULE_VERSION, '2018-20-r2': 'header-2018-20-r2-v1'}
+HEADER_RULE_VERSIONS = {'2018-20': HEADER_RULE_VERSION, '2018-20-r2': 'header-2018-20-r2-7b-v1'}
 LEVELS = ('linje', 'slaegtled', 'kuld', 'aegteskab')
 LEGACY_FIELDS = ('linje', 'nr', 'slaegtled_lokal', 'slaegtled_gennem', 'kuld')
 ROMAN_VALUES = {'I': 1, 'V': 5, 'X': 10}
@@ -163,7 +163,8 @@ def _scan(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[d
 def scan_generel(text: str, gp: dict[str, Any]
                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Som _scan, men overskrifterne læses af segment.stamtavle_forloeb (samme afgørelser som den
-    generelle segmenter): linjens romertal kun via linjeoverskrift eller sidehoved; øvrige
+    generelle segmenter): linjens romertal kun via linjeoverskrift eller sidehoved. Et
+    afsnit uden trykt linje bruger sin kapiteloverskrift som øverste anker. Øvrige
     romertal er kuld, også i én-linjes-formen »<ordinal> slægtled, <romertal>, nr. a-b«, som giver
     en slægtleds- og en kuldoverskrift med hvert sit spænd. En ulæst overskrift annullerer kuld og
     ægteskab, og posterne efter den (til næste linje, slægtled eller kuld) får årsagen

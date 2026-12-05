@@ -990,7 +990,7 @@ GRUPPEBESKRIVELSE_GENEREL_RE = re.compile(
     r'^(?=.{1,180}$)(?:'
     r'\s*(?:\S+\s+){0,8}\S+s\s+(?:børn|døtre|sønner|søn|datter)\b'
     r'(?:\s+\S+){0,12}:\s*|'
-    r'\s{24,}(?:\S+\s+){0,8}\S+s\s+(?:børn|døtre|sønner|søn|datter)\b'
+    r'\s{22,}(?:\S+\s+){0,8}\S+s\s+(?:børn|døtre|sønner|søn|datter)\b'
     r'(?:\s+\S+){0,12}(?<![.!?;,:])\s*)$',
     re.I)
 GRUPPEOVERSKRIFT_GENEREL_RE = re.compile(
@@ -1102,6 +1102,10 @@ def _klassificeret_struktur(line, profile, kandidat):
         'efterskrift': 'efterskrift_re',
     }[art]
     match = profile[noegle].match(line)
+    if match and art in ('slaegtled', 'slaegtled_kuld'):
+        if ordinal_to_int(match.group(1)) is None or (
+                art == 'slaegtled' and match.group(2) and ordinal_to_int(match.group(2)) is None):
+            return 'ulaest', None
     return (art, match) if match else ('ulaest', None)
 
 
@@ -1172,21 +1176,51 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
     Fælles for segmenteren og overskriftsmanifestet (build_header_manifest), så de læser
     overskrifterne ens. Arter: side, linje, kuld, slaegtled, slaegtled_kuld, aegteskab,
     gruppeindledning, gruppebeskrivelse, efterskrift, post, unummereret, afsnit_slut,
-    ulaest, tekst, kontekst, uplaceret.
+    unummereret_foer, ulaest, tekst, kontekst, uplaceret.
     """
     sidehoveder = _sidehoved_romertal(lines, profile)
     out = []
     side = linje = None
     post_aaben = efterskrift = afsnit_aabent = har_set_post = False
+    stamtavleafsnit = profile.get('stamtavleafsnit')
+    i_afsnit = foerpost_aaben = efter_afsnit = False
     forbrugt = set()
     for i, line in enumerate(lines):
         m = profile['page_re'].match(line)
         if m:
             side = int(m.group(1))
             out.append((i, 'side', side))
+            i_afsnit = bool(stamtavleafsnit and stamtavleafsnit['side_fra'] <= side <= stamtavleafsnit['side_til'])
+            if i_afsnit and side == stamtavleafsnit['side_fra']:
+                linje = None
+                post_aaben = efterskrift = afsnit_aabent = False
+            elif i_afsnit and side in stamtavleafsnit['postsider'] and linje != stamtavleafsnit['kode']:
+                out.append((i, 'ulaest', None))
             continue
         if i in forbrugt:
             continue
+        if i_afsnit:
+            linje_sha = hashlib.sha256(norm(line).encode('utf-8')).hexdigest()
+            if side == stamtavleafsnit['side_fra'] and linje_sha == stamtavleafsnit['titel_sha256']:
+                linje = stamtavleafsnit['kode']
+                out.append((i, 'linje', {'roman': linje, 'via': 'kapiteloverskrift', 'til': i}))
+            if side not in stamtavleafsnit['postsider'] or efter_afsnit:
+                continue
+            if linje_sha == stamtavleafsnit['slut_sha256']:
+                post_aaben = efterskrift = afsnit_aabent = foerpost_aaben = False
+                efter_afsnit = True
+                out.append((i, 'afsnit_slut', None))
+                continue
+            if linje_sha == stamtavleafsnit['stamfar_sha256']:
+                foerpost_aaben = har_set_post = True
+                out.append((i, 'unummereret_foer', None))
+                continue
+            if foerpost_aaben:
+                if line.strip():
+                    out.append((i, 'tekst', None))
+                    continue
+                foerpost_aaben = False
+                out.append((i, 'afsnit_slut', None))
         if not line.strip():
             if afsnit_aabent:
                 afsnit_aabent = False
@@ -1197,7 +1231,8 @@ def stamtavle_forloeb(lines, profile, kandidatlog=None):
         m = profile['romertal_re'].match(line)
         if m:
             roman = m.group(1)
-            via, slut = _romertal_som_linje(lines, i, roman, profile, sidehoveder, side, linje)
+            via, slut = (None, i) if i_afsnit else _romertal_som_linje(
+                lines, i, roman, profile, sidehoveder, side, linje)
             post_aaben = efterskrift = afsnit_aabent = False
             if via:
                 linje = roman
@@ -1312,7 +1347,7 @@ def _flush_generel(posts, cur):
     sider = cur.pop('_pages')
     cur['sider'] = str(sider[0]) if sider[0] == sider[-1] else f'{sider[0]}-{sider[-1]}'
     # Unummererede poster har ingen trykt adresse; deres nøgle dannes nedstrøms af navnefrie
-    # værdier (efter_lokal_id + unummereret_nr), aldrig af en optælling her.
+    # værdier (anker til en nummereret post + unummereret_nr).
     cur['lokal_id'] = (f"{cur['linje']}.{cur['nr_label']}"
                        if cur['postklasse'] == 'nummereret' and cur.get('linje') else None)
     cur['raw_text'] = norm(' '.join(cur.pop('_lines')))
@@ -1367,6 +1402,7 @@ def segmenter_stamtavle_generel(lines, profile):
     linje = slaegtled = kuld = marr = None
     slaegtled_lokal = slaegtled_gennem = None
     side = cur = efter = None
+    foerpost = None
     unummereret_nr = 0
     linje_via = {}
     ulaeste = []
@@ -1419,18 +1455,27 @@ def segmenter_stamtavle_generel(lines, profile):
             ulaeste.append(i + 1)
             kuld = marr = None
         elif art == 'post':
+            if foerpost is not None:
+                if linje and data.group(2) + data.group(3) == '1':
+                    foerpost['foer_lokal_id'] = f'{linje}.1'
+                foerpost = None
             cur = {'linje': linje, 'nr': int(data.group(2)), 'nr_label': data.group(2) + data.group(3),
                    'usikker': bool(data.group(1)), 'kuld': kuld, 'slaegtled': slaegtled,
                    'slaegtled_lokal': slaegtled_lokal, 'slaegtled_gennem': slaegtled_gennem,
                    'aegteskab_kontekst': marr, 'postklasse': 'nummereret',
                    '_lines': [data.group(4)], '_pages': [side], '_linje_fra': i, '_linje_til': i + 1}
-        elif art == 'unummereret':
-            unummereret_nr += 1
+        elif art in ('unummereret', 'unummereret_foer'):
+            anker = {'unummereret_nr': 1}
+            if art == 'unummereret':
+                unummereret_nr += 1
+                anker = {'efter_lokal_id': efter, 'unummereret_nr': unummereret_nr}
             cur = {'linje': linje, 'nr': None, 'nr_label': None, 'usikker': False, 'kuld': None,
                    'slaegtled': None, 'slaegtled_lokal': None, 'slaegtled_gennem': None,
                    'aegteskab_kontekst': None, 'postklasse': 'unummereret',
-                   'efter_lokal_id': efter, 'unummereret_nr': unummereret_nr,
+                   **anker,
                    '_lines': [lines[i].strip()], '_pages': [side], '_linje_fra': i, '_linje_til': i + 1}
+            if art == 'unummereret_foer':
+                foerpost = cur
     luk()
     return posts, _rapport_generel(posts, linje_via, ulaeste, kontekst, uplaceret)
 
@@ -1565,6 +1610,13 @@ UDGAVE_PROFILER['2018-20-r2'] = {
     'linje_romertal_kontekst': ('overskrift', 'sidehoved'),
     'sidehoved_linje_re': SIDEHOVED_LINJE_RE,
     'slaegtled_kuld_re': SLAEGTLED_KULD_RE,
+    # Kapiteloverskriften er stamtavlens øverste anker. Koden identificerer skema-entryen.
+    'stamtavleafsnit': {
+        'kode': 'S404', 'side_fra': 404, 'side_til': 412, 'postsider': range(406, 410),
+        'titel_sha256': '61d4120571aad70f37aad166631cf1450d62c8a0106c62e45c5cd5871043e67f',
+        'stamfar_sha256': '884ec87c69fe88015ce6cbbb19ff10445e5c925b72511431e611fa6f6fc37cbc',
+        'slut_sha256': 'd03913f3645c082de1775627e5905361809765f141e210e70bd2c522eca34152',
+    },
     'gruppeindledning_re': GRUPPEINDLEDNING_GENEREL_RE,
     'gruppebeskrivelse_re': GRUPPEBESKRIVELSE_GENEREL_RE,
     'gruppeoverskrift_re': GRUPPEOVERSKRIFT_GENEREL_RE,

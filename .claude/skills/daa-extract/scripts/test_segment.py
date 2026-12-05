@@ -772,18 +772,18 @@ class TestStamtavleGenerel(unittest.TestCase):
             data = json.load(fh)
 
         self.assertEqual(set(data), {"bog"})
-        self.assertEqual(len(data["bog"]), 91)
+        self.assertEqual(len(data["bog"]), 109)
         self.assertEqual(
             collections.Counter(data["bog"].values()),
             {
-                "tekst": 41,
-                "gruppebeskrivelse": 18,
+                "tekst": 48,
+                "gruppebeskrivelse": 24,
                 "slaegtled": 9,
                 "aegteskab": 3,
                 "gruppeindledning": 2,
                 "efterskrift": 1,
                 "billedtekst": 12,
-                "overskriftsfortsaettelse": 5,
+                "overskriftsfortsaettelse": 10,
             },
         )
         # Fixtures ligger aldrig i produktionsprofilen.

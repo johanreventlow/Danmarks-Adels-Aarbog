@@ -31,7 +31,7 @@ run <- function(cmd, args) {
 }
 sha_text <- function(x) digest::digest(x, algo = "sha256", serialize = FALSE)
 PII <- "Syntetisk|Alfa|Bravo|Proevested"
-R2_KEY <- "daa-2018-20-pdftotext-r2"
+R2_KEY <- "daa-2018-20-pdftotext-r2-7b"
 
 actor <- "6c150000-0000-4000-8000-000000000010"
 e("INSERT INTO auth.users(id,email) VALUES($1,'t10f-elig@example.invalid') ON CONFLICT(id) DO NOTHING", list(actor))

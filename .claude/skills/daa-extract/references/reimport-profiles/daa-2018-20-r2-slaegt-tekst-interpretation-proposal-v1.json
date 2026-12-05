@@ -10,14 +10,14 @@
     "extractor_version": "interpretation-proposal-v1",
     "helpost_observation_kind": "slaegt_tekst",
     "observation_extraction_method": "clause_segment_v1",
-    "rendition_key": "daa-2018-20-pdftotext-r2",
+    "rendition_key": "daa-2018-20-pdftotext-r2-7b",
     "rendition_kind": "pdf_text_layer",
     "rendition_metadata": {
       "edition": "2018-20",
       "tekstaar_regel": {
         "aktiv": false,
-        "begrundelse": "Slægterne uddøde i 1400-tallet; årstal i teksten er senere henvisninger, ikke tegn på levende personer (projektejerens afgørelse 2026-12-04).",
-        "afgjort": "projektejerens afgørelse 2026-12-04 (docs/decisions.md)"
+        "begrundelse": "Materialet er publiceret. Alle personer i de tre slægtsafsnit er døde (projektejerens afgørelser 2026-12-04 og 2026-12-05).",
+        "afgjort": "Projektejerens afgørelser 2026-12-04 og 2026-12-05 (docs/decisions.md)"
       }
     },
     "run_key_prefix": "reimport-interpretation-proposal:",

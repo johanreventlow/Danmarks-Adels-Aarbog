@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Kør Task 12b's fase 1 to gange på lokale arbejdsfiler og sammenlign alle bytes."""
+"""Kør fase 1 for tre slægter to gange på lokale arbejdsfiler og sammenlign alle bytes."""
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 import subprocess
@@ -19,7 +20,10 @@ PROFILE_FILES = {
     "persona": "daa-2018-20-r2-persona-v1.json",
     "header": "daa-2018-20-r2-header-v1.json",
     "placering": "daa-2018-20-r2-placement-v1.json",
+    "forslag": "daa-2018-20-r2*interpretation-proposal-v1.json",
 }
+ANTAL = {"structure_create": 3, "source_evidence": 102, "clause_evidence": 102,
+         "record_persona_create": 99, "header_evidence": 44, "record_placement": 93}
 
 
 def main():
@@ -52,9 +56,12 @@ def main():
                 print(code, file=sys.stderr)
                 return 2
             result.append(process.stdout)
-            batches.append({f.relative_to(output): f.read_bytes() for f in output.rglob("*.json")})
+            batches.append({f.relative_to(output): f.read_bytes() for f in output.rglob("*") if f.is_file()})
         if batches[0] != batches[1] or result[0] != result[1]:
             print("FORBEREDELSE_BYTES_AFVIGER", file=sys.stderr)
+            return 2
+        if json.loads(result[0])["antal"] != ANTAL:
+            print("FORBEREDELSE_TAELLING_AFVIGER", file=sys.stderr)
             return 2
         sys.stdout.buffer.writelines(result)
     return 0

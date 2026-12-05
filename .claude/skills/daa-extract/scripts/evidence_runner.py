@@ -798,7 +798,7 @@ RECORD_KINDER_UDEN_PERSON = frozenset({"person_post", "slaegt_tekst"})
 #: Importens rendition: en record uden person frikendes kun, hvis den er oprettet af den kørsel, der forankrede
 #: den i denne rendition (`import_record`). En record, hvis person er slettet (GDPR), har også ingen person,
 #: men er ikke importens egen og er udelukket.
-IMPORT_RENDITION_KEY_V2 = "daa-2018-20-pdftotext-r2"
+IMPORT_RENDITION_KEY_V2 = "daa-2018-20-pdftotext-r2-7b"
 
 #: Grænserne for en dødsgrænse (profildata). Strenge heltal i begge sprog.
 DOEDSGRAENSE_MIN, DOEDSGRAENSE_MAX = 1000, 2100

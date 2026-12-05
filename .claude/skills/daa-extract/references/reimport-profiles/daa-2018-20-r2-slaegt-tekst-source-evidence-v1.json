@@ -8,35 +8,35 @@
     "extractor_version": "source-evidence-r2-slaegt-tekst-v1",
     "helpost_observation_kind": "slaegt_tekst",
     "observation_extraction_method": "deterministic_segment_v1",
-    "rendition_key": "daa-2018-20-pdftotext-r2",
+    "rendition_key": "daa-2018-20-pdftotext-r2-7b",
     "rendition_kind": "pdf_text_layer",
     "rendition_metadata": {
       "edition": "2018-20",
-      "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401],
+      "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401, 404, 405, 406, 407, 408, 409, 410, 411, 412],
       "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
       "pdftotext_version": "26.07.0",
       "tekstaar_regel": {
         "aktiv": false,
-        "begrundelse": "Slægterne uddøde i 1400-tallet; årstal i teksten er senere henvisninger, ikke tegn på levende personer (projektejerens afgørelse 2026-12-04).",
-        "afgjort": "projektejerens afgørelse 2026-12-04 (docs/decisions.md)"
+        "begrundelse": "Materialet er publiceret. Alle personer i de tre slægtsafsnit er døde (projektejerens afgørelser 2026-12-04 og 2026-12-05).",
+        "afgjort": "Projektejerens afgørelser 2026-12-04 og 2026-12-05 (docs/decisions.md)"
       }
     },
     "run_key_prefix": "reimport-source-evidence-r2-slaegt-tekst:",
     "schema_version": "source-evidence-manifest-v1"
   },
   "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
-  "raw_text_sha256": "616e8bae717b3284dd6c489d0f457b1a7e64b9e199f2fc73677e893f26e7c7e4",
-  "segment_version": "segment.py@2018-20-r2-v1",
+  "raw_text_sha256": "577d9f62f1745290a3418d5e5c1deaf278c136d7176ae40fb2c2dec1afe54532",
+  "segment_version": "segment.py@2018-20-r2-v2",
   "segment_profile": "2018-20-r2",
   "expected_counts": {
     "person_creates": 0,
-    "source_evidence": 2
+    "source_evidence": 3
   },
   "pdftotext_args": {
     "layout": true,
     "first_page": 21,
-    "last_page": 401,
-    "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401],
+    "last_page": 412,
+    "pages": [21, 22, 23, 44, 45, 46, 47, 48, 54, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 400, 401, 404, 405, 406, 407, 408, 409, 410, 411, 412],
     "page_marker": "### PAGE {page} ###"
   }
 }

@@ -28,6 +28,29 @@ Endvidere forekommer følgende:
 Post C – opdigtet indhold.
 """
 KINDS = {"person_post": 3, "slaegt_tekst": 2}
+EXTRA = """### PAGE 3 ###
+Kapitel C
+Afsnit C med indhold.
+### PAGE 4 ###
+Oprindelig post med indhold.
+En fortsættelse til posten.
+
+Første slægtled
+1.  Post D med indhold.
+Andet slægtled
+2.  Post E med indhold.
+Et appendiks:
+3.  En listepost uden for tavlen.
+"""
+
+
+def ekstra_afsnit():
+    def sha(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    return {"kode": "S3", "side_fra": 3, "side_til": 4, "postsider": range(4, 5),
+            "titel_sha256": sha("Kapitel C"), "stamfar_sha256": sha("Oprindelig post med indhold."),
+            "slut_sha256": sha("Et appendiks:")}
 
 
 def write(path, data):
@@ -40,19 +63,28 @@ def read(path):
 
 
 @pytest.fixture
-def inputs(tmp_path, monkeypatch):
+def inputs(tmp_path, monkeypatch, request):
+    three = getattr(request, "param", False)
     klassifikationer = {hashlib.sha256(text.encode()).hexdigest(): art for text, art in (
         ("første slægtled", "slaegtled"), ("Endvidere forekommer følgende:", "efterskrift"),
     )}
-    monkeypatch.setitem(segment.UDGAVE_PROFILER["2018-20-r2"], "strukturklassifikationer", klassifikationer)
+    grammar = segment.UDGAVE_PROFILER["2018-20-r2"]
+    monkeypatch.setitem(grammar, "strukturklassifikationer", klassifikationer)
+    if three:
+        monkeypatch.setitem(grammar, "stamtavleafsnit", ekstra_afsnit())
+        for heading in ("Første slægtled", "Andet slægtled"):
+            klassifikationer[hashlib.sha256(heading.encode()).hexdigest()] = "slaegtled"
     rendition = tmp_path / "rendition.txt"
-    data = TEXT.encode()
+    data = (TEXT + (EXTRA if three else "")).encode()
     rendition.write_bytes(data)
     sha = hashlib.sha256(data).hexdigest()
-    texts = write(tmp_path / "tekster.json", [
+    text_units = [
         {"slaegt_slug": key, "raw_text": f"Afsnit {key.upper()} med indhold.", "sider": "1"}
         for key in ("a", "b")
-    ])
+    ]
+    if three:
+        text_units.append({"slaegt_slug": "c", "raw_text": "Afsnit C med indhold.", "sider": "3"})
+    texts = write(tmp_path / "tekster.json", text_units)
     base = {"source_id": 77, "profile_version": "test-v1"}
     files = {}
 
@@ -61,7 +93,8 @@ def inputs(tmp_path, monkeypatch):
             **base, "profile_id": name, "profile_schema_version": schema, **fields,
         }))
 
-    for slug, line in zip(("a", "b"), ("I", "II")):
+    lines = ["I", "II"] + (["S3"] if three else [])
+    for slug, line in zip(("a", "b", "c"), lines):
         add("struktur", f"struktur-{slug}", rp.STRUCTURE_PROFILE_SCHEMA_VERSION,
             writer_config={"writer_kind": "structure", "structure_profile_version": "test-v1"},
             struktur={
@@ -72,16 +105,18 @@ def inputs(tmp_path, monkeypatch):
             })
 
     pdf = "a" * 64
-    meta = {"edition": "test", "pdf_sha256": pdf, "pdftotext_version": "test", "pages": [1, 2]}
+    pages = [1, 2, 3, 4] if three else [1, 2]
+    meta = {"edition": "test", "pdf_sha256": pdf, "pdftotext_version": "test", "pages": pages}
     cfg = {"citation_label_template": "{page_from}", "extractor_version": "test",
            "observation_extraction_method": "test", "rendition_key": "test", "rendition_kind": "pdf_text_layer",
            "rendition_metadata": meta, "run_key_prefix": "test:", "schema_version": "test"}
     seg = {"segment_profile": "2018-20-r2", "raw_text_sha256": sha}
-    for kind, count in KINDS.items():
+    kinds = {"person_post": 6, "slaegt_tekst": 3} if three else KINDS
+    for kind, count in kinds.items():
         writer = dict(cfg, helpost_observation_kind=kind)
         add("kilde", f"kilde-{kind}", rp.PROFILE_SCHEMA_VERSION, **seg, pdf_sha256=pdf,
             segment_version="test", writer_config=writer,
-            pdftotext_args={"first_page": 1, "last_page": 2, "pages": [1, 2], "layout": True, "page_marker": "### PAGE {page} ###"},
+            pdftotext_args={"first_page": 1, "last_page": pages[-1], "pages": pages, "layout": True, "page_marker": "### PAGE {page} ###"},
             expected_counts={"source_evidence": count, "person_creates": 0})
         add("klausul", f"klausul-{kind}", rp.CLAUSE_PROFILE_SCHEMA_VERSION, **seg,
             clause_rules_version="clause-rules-2018-20-r2-v1", segmenter_version=build_clause_ledger.segmenter_version(),
@@ -89,10 +124,11 @@ def inputs(tmp_path, monkeypatch):
             expected_counts={"clause_evidence": count, "source_evidence": 0, "person_creates": 0})
 
     for option, cls, count, writer, extra in (
-        ("persona", "record_persona_create", 3, dict(cfg, helpost_observation_kind="person_post", persona_key_prefix="t:"), {}),
-        ("header", "header_evidence", 4, cfg,
-         {"header_profile": {"grammar": "2018-20-r2", "entry_codes": ["I", "II"], "run_key": "header-test"}}),
-        ("placering", "record_placement", 2, cfg, {}),
+        ("persona", "record_persona_create", kinds["person_post"],
+         dict(cfg, helpost_observation_kind="person_post", persona_key_prefix="t:"), {}),
+        ("header", "header_evidence", 7 if three else 4, cfg,
+         {"header_profile": {"grammar": "2018-20-r2", "entry_codes": lines, "run_key": "header-test"}}),
+        ("placering", "record_placement", 4 if three else 2, cfg, {}),
     ):
         schema = next(s for s, k in ric.bim.PROFILSKEMA_KLASSE.items() if k == cls)
         add(option, option, schema, raw_text_sha256=sha, writer_config=writer,
@@ -104,7 +140,8 @@ def prepare(inputs, out):
     from prepare_import_chain import main
 
     rendition, texts, files = inputs
-    args = ["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", "2",
+    pages = "2-4" if len(files["struktur"]) == 3 else "2"
+    args = ["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", pages,
             "--import-id", IMPORT_ID, "--import-key", "test-import", "--ud-mappe", str(out)]
     for slot, paths in files.items():
         for path in paths:
@@ -127,6 +164,45 @@ def mention_export(preview):
 
 def files_under(path):
     return {f.relative_to(path): f.read_bytes() for f in path.rglob("*.json")}
+
+
+@pytest.mark.parametrize("inputs", [True], indirect=True)
+def test_tredje_struktur_i_pakke_og_kaede(inputs, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert prepare(inputs, first) == 0
+    preview = read(first / "preview.json")
+    elements = preview["elementer"]
+    assert Counter(e["dependency_class"] for e in elements) == {
+        "structure_create": 3, "source_evidence": 9, "clause_evidence": 9,
+        "record_persona_create": 6, "header_evidence": 7, "record_placement": 4,
+    }
+    placements = [e["grundlag"] for e in elements if e["dependency_class"] == "record_placement"]
+    assert {(p["printed_number"], p["generation_local"]) for p in placements if p["slaegt_slug"] == "c"} == {
+        ("1", 1), ("2", 2),
+    }
+    anchors = {p["header_char_from"] for p in placements if p["slaegt_slug"] == "c"}
+    headers = [e["grundlag"]["header"] for e in elements if e["dependency_class"] == "header_evidence"]
+    assert [(h["kind"], h["page_from"]) for h in headers if h["char_from"] in anchors] == [("header_linje", 3)]
+    package = read(first / "pakke.json")
+    assert {p["profile_id"] for p in package["profiles"] if p["profile_id"].startswith("struktur-")} == {
+        "struktur-a", "struktur-b", "struktur-c",
+    }
+    mentions = write(tmp_path / "mentions.json", mention_export(preview))
+    assert resume(first, mentions, second) == 0
+    chain = read(second / "kaede.json")
+    assert len(chain["steps"]) == 10
+    assert [s["klasse"] for s in chain["steps"][:3]] == ["structure_create"] * 3
+
+
+def test_stamtavle_uden_trykt_linje_og_ulaest_slaegtled():
+    grammar = {**segment.UDGAVE_PROFILER["2018-20-r2"], "stamtavleafsnit": ekstra_afsnit(),
+               "strukturklassifikationer": {}}
+    posts, summary = segment.segmenter_stamtavle_generel(EXTRA.splitlines(), grammar)
+    assert [(p["postklasse"], p["nr"], p["slaegtled_lokal"]) for p in posts] == [
+        ("unummereret", None, None), ("nummereret", 1, None), ("nummereret", 2, None),
+    ]
+    assert len(summary["ulaeste_overskrifter"]) == 2
+    assert posts[0]["foer_lokal_id"] == "S3.1"
 
 
 def test_hele_kaeden_med_og_uden_mentions(inputs, tmp_path):
@@ -297,6 +373,13 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
                     for arg in (f"--{slot}-profil", str(path))]
     assert main(["--kun-profiler", *profile_args, "--ud-mappe", str(registry)]) == 0
     assert (registry / "import-profiler.json").read_bytes() == (second / "import-profiler.json").read_bytes()
+    path = files["forslag"][0]
+    drift = read(path)
+    drift["writer_config"]["rendition_key"] = "anden-rendition"
+    write(path, drift)
+    invalid = tmp_path / "registry-invalid"
+    assert main(["--kun-profiler", *profile_args, "--ud-mappe", str(invalid)]) == 2
+    assert not invalid.exists()
 
     rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture",
              "input_sha256": "a" * 64, "forslag": []}

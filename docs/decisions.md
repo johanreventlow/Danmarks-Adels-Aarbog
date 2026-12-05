@@ -132,7 +132,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (`import_record`, pr. række i ledgeren): alle andre records i kilden (fx en med en person fra en tidligere kørsel)
   udelukkes stadig på et årstal over 1906.
 - **Afgørelsen gælder kildeprofilen som helhed.** Begrundelsen er fælles for profilens materiale og afgøres ikke
-  for hver importpost. Slægterne uddøde i 1400-tallet, og materialet er publiceret. Ved eksport afgør
+  for hver importpost. Materialet er publiceret, og alle personer i de tre slægtsafsnit er døde. Ved eksport afgør
   `import_record` fortsat, hvilke rækker der er omfattet af profilens undtagelse. Det bredere spørgsmål om
   nulevende personer står åbent i #630.
 - **Reglen er frosset i renditionens identitet** (`ensure_reimport_source_evidence`, `REIMPORT_WRITER_RENDITION_DRIFT`):
@@ -145,11 +145,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   fjerner også historikken. Er en importrecord, der senere har fået en person, og personen siden er slettet helt, kan
   den derfor ligne importens egen igen og blive eligible. Afbødning: eksporten kræver det forventede antal personløse
   importrecords (`--forventet-uden-person`) og stopper ved en afvigelse. Optællingen omfatter begge helpost-arter
-  i hver ledger. I 7b L1a er tallet 75 (73 `person_post` og 2 `slaegt_tekst`). Ordlyden »en slettet persons record er
+  i hver ledger. I 7b L1a er tallet 102 (99 `person_post` og 3 `slaegt_tekst`). Ordlyden »en slettet persons record er
   udelukket« gælder kun records fra en tidligere kørsel eller en anden rendition, ikke denne sti.
 - Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
 
 ## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
+
+Revenfeld (DAA 2018-20 s. 404-412, 25 poster) importeres i samme import som
+Walstorp og Muggele (projektejeren 2026-12-05), så L1b-L5 deles; årstalsundtagelsen gælder også Revenfeld.
 
 > Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
 

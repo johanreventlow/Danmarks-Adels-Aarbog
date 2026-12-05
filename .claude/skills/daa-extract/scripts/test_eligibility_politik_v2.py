@@ -132,7 +132,7 @@ def test_politik_v2_frikender_kun_importens_egne_records_uden_person():
 
 
 def test_import_rendition_noeglen_er_en_navnefri_konstant():
-    assert evidence_runner.IMPORT_RENDITION_KEY_V2 == "daa-2018-20-pdftotext-r2"
+    assert evidence_runner.IMPORT_RENDITION_KEY_V2 == "daa-2018-20-pdftotext-r2-7b"
 
 
 # --- ledgeren og kørslens vagt -----------------------------------------------------------------------
@@ -482,7 +482,9 @@ def test_r_eksporten_bruger_politikfilen_og_hasher_den():
     # I1: frikendelsen uden person er bundet til importens egne records i SQL'en (oprettet af den kørsel, der
     # forankrede dem i r2-renditionen), og antallet er et påkrævet argument, som ledgeren bærer.
     assert "AS import_record" in hoved and "o.extraction_run_id = sr.created_run_id" in hoved
-    assert "rd.rendition_key = $3" in hoved and "IMPORT_RENDITION_KEY_V2" in hoved
+    assert "rd.rendition_key = $3" in hoved
+    assert "import_rendition_key_v2(kinds$rendition_key[[1L]])" in hoved
+    assert "list(source_id, helpost_kind, rendition_key)" in hoved
     assert "--forventet-uden-person" in hoved and "uden_person_antal" in hoved
     assert "EXPORT_UDEN_PERSON_ANTAL" in hoved
     # M3: reglen læses fra profilen (rendition_metadata.tekstaar_regel) og dens tilstand skrives i ledgeren.

@@ -57,17 +57,20 @@ def deterministic_uuid(text: str) -> str:
     return f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
-def unummereret_noegle_input(*, source_id: Any, rendition_key: Any, efter_record_key: Any,
-                             ordinal: Any) -> str:
-    """Nøgleteksten for en unummereret post (designvalg 8): den kanoniske JSON af fem navnefrie værdier."""
+def unummereret_noegle_input(*, source_id: Any, rendition_key: Any, ordinal: Any,
+                             efter_record_key: Any = None, foer_record_key: Any = None) -> str:
+    """Kanonisk JSON af fem navnefrie værdier, herunder ankerets retning."""
+    ankerfelt = "foer_record_key" if foer_record_key is not None else "efter_record_key"
+    anker = foer_record_key if foer_record_key is not None else efter_record_key
     if isinstance(source_id, bool) or not isinstance(source_id, int) or source_id < 1 \
             or not isinstance(rendition_key, str) or not rendition_key.strip() \
-            or not isinstance(efter_record_key, str) or not efter_record_key.strip() \
+            or not isinstance(anker, str) or not anker.strip() \
+            or (efter_record_key is not None and foer_record_key is not None) \
             or isinstance(ordinal, bool) or not isinstance(ordinal, int) or ordinal < 1:
         _fail("SOURCE_EVIDENCE_RECORD_KEY_INVALID")
     return canonical_json_text({
         "source_id": source_id, "rendition_key": rendition_key, "art": UNUMMERERET_ART,
-        "efter_record_key": efter_record_key, "ordinal": ordinal})
+        ankerfelt: anker, "ordinal": ordinal})
 
 
 #: Nøgleformen for en unummereret post; samme mønster som private.record_key_uden_bognoegle i schema.sql.
@@ -80,13 +83,25 @@ def er_unummereret_record_key(record_key: Any) -> bool:
     return isinstance(record_key, str) and UNUMMERERET_RECORD_KEY_RE.fullmatch(record_key) is not None
 
 
-def unummereret_record_key(*, source_id: Any, rendition_key: Any, efter_record_key: Any,
-                           ordinal: Any) -> str:
+def unummereret_record_key(*, source_id: Any, rendition_key: Any, ordinal: Any,
+                           efter_record_key: Any = None, foer_record_key: Any = None) -> str:
     """`record-<uuid>`: samme nøgle ved hver kørsel, ingen navne i nøglen. Genkendes af
     `private.record_key_uden_bognoegle`, så den ikke vises som citatetiket."""
     return "record-" + deterministic_uuid(unummereret_noegle_input(
         source_id=source_id, rendition_key=rendition_key, efter_record_key=efter_record_key,
+        foer_record_key=foer_record_key,
         ordinal=ordinal))
+
+
+def unummereret_lokal_anker(post: dict[str, Any]) -> tuple[str, str]:
+    felter = [retning for retning in ("efter", "foer") if f"{retning}_lokal_id" in post]
+    if len(felter) != 1:
+        _fail("SOURCE_EVIDENCE_RECORD_KEY_INVALID")
+    retning, = felter
+    anker = post[f"{retning}_lokal_id"]
+    if not isinstance(anker, str) or not anker.strip():
+        _fail("SOURCE_EVIDENCE_RECORD_KEY_INVALID")
+    return retning, anker
 
 
 def _project_line(line: str, base: int) -> tuple[list[str], list[int]]:
@@ -174,16 +189,14 @@ def record_key_of(post: dict[str, Any], *, source_id: Any = None,
     """Samme nøgle som load_helpers.R:153 (linje + '-' + nr_label) for nummererede poster.
 
     En unummereret post (`postklasse == 'unummereret'`) har ingen trykt adresse; dens nøgle er
-    `record-<uuid>` af de navnefrie værdier (kilde, rendition, art, `efter_lokal_id`, ordinal) og kræver
+    `record-<uuid>` af de navnefrie værdier (kilde, rendition, art, retningsbestemt anker, ordinal) og kræver
     derfor `source_id` og `rendition_key`."""
     if post.get("postklasse") == UNUMMERERET_ART:
-        efter = post.get("efter_lokal_id")
-        if not isinstance(efter, str) or not efter.strip():
-            _fail("SOURCE_EVIDENCE_RECORD_KEY_INVALID")
+        retning, anker = unummereret_lokal_anker(post)
         # lokal_id er `linje.nr_label`; record_key er `linje-nr_label` (load_helpers.R:153).
         return unummereret_record_key(
             source_id=source_id, rendition_key=rendition_key,
-            efter_record_key=efter.replace(".", "-", 1), ordinal=post.get("unummereret_nr"))
+            ordinal=post.get("unummereret_nr"), **{f"{retning}_record_key": anker.replace(".", "-", 1)})
     linje, nr_label = post.get("linje"), post.get("nr_label")
     if not isinstance(linje, str) or not linje \
             or not isinstance(nr_label, str) or not nr_label:
@@ -225,18 +238,21 @@ def _post_units(profile: dict[str, Any], posts: Any) -> list[dict[str, Any]]:
     units = []
     numbered_keys: set[str] = set()
     pending_anchor = []
-    for post in posts:
+    for index, post in enumerate(posts):
         if not isinstance(post, dict):
             _fail("SOURCE_EVIDENCE_POSTS_INVALID")
         record_key = record_key_of(post, source_id=profile["source_id"], rendition_key=rendition_key)
         if post.get("postklasse") == UNUMMERERET_ART:
-            pending_anchor.append(post["efter_lokal_id"].replace(".", "-", 1))
+            retning, anker = unummereret_lokal_anker(post)
+            pending_anchor.append((index, retning, anker.replace(".", "-", 1)))
         else:
             numbered_keys.add(record_key)
         units.append({"record_key": record_key, "raw_text": post.get("raw_text"),
                       "sider": post.get("sider"), "category": KATEGORI_PERSON_POST})
-    # En unummereret post hører efter en nummereret post i samme rendition; ellers er ankeret fiktivt.
-    if any(efter not in numbered_keys for efter in pending_anchor):
+    # En foranstillet post bindes til den umiddelbart følgende nummererede post.
+    if any(anker not in numbered_keys or (retning == "foer" and
+           (index + 1 == len(units) or units[index + 1]["record_key"] != anker))
+           for index, retning, anker in pending_anchor):
         _fail("SOURCE_EVIDENCE_UNNUMBERED_ANCHOR_UNKNOWN")
     return units
 

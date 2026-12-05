@@ -417,7 +417,7 @@ def test_r2_profilerne_har_egen_helpost_og_stopper_ved_afvisning(profil):
     for x in (p, s):
         assert x["operation"] == "interpretation_proposal" and x["requires_human_go_for_change"] is True
         assert set(x["writer_config"]) <= WRITER_CONFIG_NOEGLER
-        assert x["writer_config"]["rendition_key"] == "daa-2018-20-pdftotext-r2"
+        assert x["writer_config"]["rendition_key"] == "daa-2018-20-pdftotext-r2-7b"
         assert x["afvisningsregel"]["tilstand"] == "stop"
         assert x["operation_settings"] == profil["operation_settings"]
     # De gamle profiler frasorterer som før (ingen afvisningsregel).

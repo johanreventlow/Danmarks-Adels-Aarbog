@@ -33,7 +33,7 @@ from afgoerelsespakke import PakkeFejl, SCHEMA_VERSION, input_sha256, package_sh
 
 
 SLOTS = {
-    "struktur": ("structure_create", 2),
+    "struktur": ("structure_create", None),
     "kilde": ("source_evidence", 2),
     "klausul": ("clause_evidence", 2),
     "persona": ("record_persona_create", 1),
@@ -70,8 +70,8 @@ def load_profiles(profile_paths):
     seen = set()
     for slot, (cls, count) in SLOTS.items():
         paths = profile_paths[slot]
-        require(len(paths) >= count, "FORBEREDELSE_PROFIL_MANGLER")
-        require(len(paths) == count, "FORBEREDELSE_PROFIL_ANTAL_AFVIGER")
+        require(len(paths) >= (count or 1), "FORBEREDELSE_PROFIL_MANGLER")
+        require(count is None or len(paths) == count, "FORBEREDELSE_PROFIL_ANTAL_AFVIGER")
         group = []
         for path in paths:
             require(path.is_file(), "FORBEREDELSE_PROFIL_MANGLER")
@@ -95,7 +95,7 @@ def by_observation_kind(profiles):
     return by_kind
 
 
-def s3_profile_files(paths, package, source_id):
+def s3_profile_files(paths, package, source_profiles):
     """Profilsættet til red_create_import omfatter også de særskilte S3-batches."""
     if not paths:
         return {}
@@ -104,12 +104,17 @@ def s3_profile_files(paths, package, source_id):
     profiles = [rp.load_profile(path, allow_proposal=True) for path in paths]
     kinds = {p["writer_config"].get("helpost_observation_kind"): p for p in profiles}
     require(kinds.keys() == S3_PROFILER.keys(), code)
+    source = by_observation_kind(source_profiles)
     registered = list(package["profiles"])
     files = {}
     for kind, path in S3_PROFILER.items():
         p = kinds[kind]
-        require(p["source_id"] == source_id and p.get("operation") == "interpretation_proposal"
+        require(p["source_id"] == source[kind]["source_id"] and p.get("operation") == "interpretation_proposal"
                 and all(b["profile_id"] != p["profile_id"] for b in registered), code)
+        writer, s1_writer = p["writer_config"], source[kind]["writer_config"]
+        require(all(writer[k] == s1_writer[k] for k in ("rendition_key", "rendition_kind"))
+                and writer["rendition_metadata"].get("tekstaar_regel")
+                == s1_writer["rendition_metadata"].get("tekstaar_regel"), code)
         registered.append({k: p[k] for k in ("profile_id", "profile_sha256")})
         files[path] = s4.preview_bytes({k: v for k, v in p.items() if k != "profile_sha256"})
     files["import-profiler.json"] = s4.preview_bytes(registered)
@@ -325,7 +330,7 @@ def prepare(args):
         preview = build_preview(groups, args)
         package = build_package(preview, profiles, args.import_key)
         files = build_files(preview, package, raw, profiles, args.import_id, bound=False)
-        files.update(s3_profile_files(args.forslag_profil, package, profiles[0]["source_id"]))
+        files.update(s3_profile_files(args.forslag_profil, package, groups["source_evidence"]))
     else:
         require(not any(initial) and not any(paths.values()) and not args.forslag_profil
                 and args.mentions is not None,
@@ -339,9 +344,9 @@ def prepare_profile_set(args):
     require(not any((args.fra, args.rendition, args.slaegt_tekster, args.stamtavle_sider,
                     args.import_key, args.import_id, args.mentions, args.s3_output)) and args.forslag_profil,
             "FORBEREDELSE_ARGUMENT_UGYLDIG")
-    _, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
+    groups, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
     base = {"profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in raw]}
-    return s3_profile_files(args.forslag_profil, base, raw[0]["source_id"])
+    return s3_profile_files(args.forslag_profil, base, groups["source_evidence"])
 
 
 def resume(previous, mentions):
@@ -353,7 +358,7 @@ def resume(previous, mentions):
         path = f"profiler/{index:02}.json"
         require(step["profil"] == path, code)
         paths[slots[step["klasse"]]].append(previous / path)
-    _, raw = load_profiles(paths)
+    groups, raw = load_profiles(paths)
     profiles = [bim.kaedeprofil(p) for p in raw]
     preview = read_json(previous / "preview.json", code)
     package = read_json(previous / "pakke.json", code)
@@ -362,7 +367,7 @@ def resume(previous, mentions):
     import_id = chain["import_id"]
     before = build_files(preview, package, raw, profiles, import_id, bound=False)
     s3_paths = [previous / path for path in S3_PROFILER.values()]
-    proposal_files = s3_profile_files(s3_paths, package, profiles[0]["source_id"]) \
+    proposal_files = s3_profile_files(s3_paths, package, groups["source_evidence"]) \
         if (previous / "import-profiler.json").exists() else {}
     before.update(proposal_files)
     require(all((previous / name).is_file() and (previous / name).read_bytes() == data
