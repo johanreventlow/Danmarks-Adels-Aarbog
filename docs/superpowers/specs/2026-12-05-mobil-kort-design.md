@@ -1,6 +1,6 @@
 # Mobilkortet som opdagelsesværktøj — design
 
-Dato: 2026-12-05. Status: udkast 2 (efter Opus-review 5/12) til projektejerens godkendelse.
+Dato: 2026-12-05. Status: **GODKENDT** af projektejeren 5/12 (udkast 2, efter Opus-review).
 Afgjort af projektejeren er markeret **(PE)**; designerens egne valg er markeret **(D)** og kan rettes.
 Bygger på `docs/superpowers/specs/2026-12-04-mobil-navigation-design.md` (fanen Kort = »her hvor jeg står«) og
 `docs/design/2026-12-05-mobil-navigation-overdragelse.md` (fase 6), samt kortdesignet
@@ -34,8 +34,9 @@ ligger over kortet og skubber det ned. Skovens træer bliver mindre, når man zo
 - Rutevejledning, ankomsttid, trafik og 3D — det klarer Apple Maps og Google Maps **(PE)**.
 - Glas-effekt (slørede paneler): papir med blød skygge, som designsystemet **(D)**.
 - Billede-nåle, lydguide, karrusel der styrer kortet, »gem sted« — måske senere **(D)**.
-- Periodevælger og det fulde tegnsæt fra kortdesignets spor 4 (✱ ⚭ †, gods med guldvimpel). De bygges i spor 4 for
-  web og mobil sammen; denne leverance bruger et forenklet sæt **(D)**.
+- Det fulde tegnsæt fra kortdesignets spor 4 (✱ ⚭ †, gods med guldvimpel). Det bygges i spor 4 for web og mobil
+  sammen; denne leverance bruger et forenklet sæt **(D)**.
+- Periodefilteret i PR 1-2: det kommer som PR 3 sammen med spor 4 (se »Periodefilter«) **(PE 5/12)**.
 - Ændringer af databasen.
 - Minikortene (personside, besiddelse, besiddelseslisten) er uændrede: de bruger fortsat `GeoMap` som i dag **(D)**.
 
@@ -317,11 +318,23 @@ skærmstørrelse ved hvert helt zoomtrin, skaleres med mellem trinene og springe
   (`web/src/components/traeMoenster.ts`, `mobile/src/components/geoMapHtml.ts`; `styleimagemissing` skal kende alle
   navne). **Rammer web i prod ved merge** — derfor egen PR med preview og lokal e2e, uafhængig af kort-PR'erne.
 
+### Periodefilter (PR 3, sammen med spor 4 — PE 5/12)
+
+- En pille **»Periode ▾«** åbner et lille ark: fra/til i 10-års trin og århundrede-genveje (spor 4's periodevælger).
+- **Gods** er med, når en ejerperiode overlapper det valgte; **begivenhed** er med, når dens år ligger inden for.
+- **Uden årstal** vises dæmpet med »Vis også dem uden årstal« (til som standard) — PE's valg 1 i spor 4.
+- **Datadelen bygges i spor 4 for web og mobil sammen:** i dag har kun fødsel og død år i appen (prod 5/12: 409 fødsel,
+  369 død; uden år: 194 vielser, 139 dåb, 117 begravelser), og godsernes læste perioder (`relation.ejerperiode_*`,
+  495 af 785 ejerskaber) hentes ikke af appen. Spor 4 udvider kortpunktet med år/periode; derefter bygges pillen i
+  web og mobil. Begrundelse: ét rigtigt filter frem for et halvt, hvor en tredjedel af begivenhederne mangler år.
+
 ### Afhængighed af #622
 
 Overdragelsen lagde fase 6 efter #622, fordi kortet læser data på tværs af slægter. Med kortdata bag `useKortData()`
 kan fase 6 bygges nu på dagens data (kun Reventlow) og flyttes til #622's hentning bagefter; kun pillen »Slægt« og
-låsningen af slægtens kort venter **(D — kræver PE's ja, se »Åbne punkter«)**.
+låsningen af slægtens kort venter **(PE 5/12: ja, hvis intet teknisk taler imod)**. Teknisk: mobilen henter i dag
+hele geo-laget på én gang (`loadGeo`, 387 steder med koordinat); det bærer fint for én slægt. Bliver det tungt, når
+flere slægter lander, er det netop #622's opgave, og `useKortData()` er stedet, kilden skiftes.
 
 ## Begrænsninger
 
@@ -344,6 +357,7 @@ låsningen af slægtens kort venter **(D — kræver PE's ja, se »Åbne punkter
    tegn, datatilstande, identitetsskift. Baggrundsrettelsen (`fix/mobil-faner-baggrund`, 606e8742) lægges ind.
 2. **Søgning og piller:** søgning (person/sted/gods og deres tomme tilstande), linjepille med vielsesreglen,
    Besiddelser/Personer, samspil med søgning og valgt sted.
+3. **Periodefilter** — efter spor 4's datadel, sammen med web (se »Periodefilter«).
 
 PR 1 er stor; byggeren må dele den i flere commits/opgaver, men den merges samlet. Hver PR: telefontest,
 Opus-slutkontrol, `[MERGE IKKE – afventer telefontest]` indtil testen.
@@ -358,5 +372,4 @@ Opus-slutkontrol, `[MERGE IKKE – afventer telefontest]` indtil testen.
 
 ## Åbne punkter til projektejeren
 
-1. **Fase 6 før #622:** må kortet bygges nu på dagens data bag `useKortData()`, selv om overdragelsen lagde fase 6
-   efter #622? (Anbefaling: ja.)
+Ingen. Afgjort 5/12: fase 6 bygges nu bag `useKortData()`; periodefilteret kommer som PR 3 sammen med spor 4.

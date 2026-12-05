@@ -35,8 +35,9 @@ den flytter sig over tid** (formål A). Kortet skal have DAA's grafiske udtryk m
 ## Anti-mål (en fiasko, selv om det virker)
 
 - Et kort, der er smukt, men tomt: spor 1 alene uden spor 2 må ikke stå som »færdigt«.
-- Levende eller private personers begivenheder på kortet, i tal pr. sted eller i stedsiden (invariant 8). Tallet »† 12«
-  må ikke tælle skjulte begivenheder med.
+- Personer på kortet, i tal pr. sted eller i stedsiden, som brugeren ikke må se i resten af appen (invariant 8). Kortet
+  viser præcis de personer, brugeren må se — levende med, når brugeren må se levende (projektejeren 5/12,
+  `2026-12-05-mobil-kort-design.md`). Tallet »† 12« må ikke tælle skjulte begivenheder med.
 - En gættet periode, der ligner bogens tal (fase 2's regel: »1728« er ikke 1728–1728).
 - En påstand, der overskrives uden journal (invariant 1), eller en projektion, der redigeres direkte (invariant 4).
 - Et crawlbart uendeligt URL-rum (filtre/periode i stier); en ekstern kilde, der mangler i CSP'en og fejler lydløst i
@@ -170,7 +171,7 @@ Fire spor. Hvert spor er sin egen plan og PR; rækkefølge nederst.
 ## Begrænsninger
 
 - **Invarianter:** 1 (journal, ingen overskrivning), 4 (projektion), 5 (fuzzy perioder + rå tekst), 7 (usikkerhed
-  vises), 8 (levende/private ude — gælder også tal og stedside).
+  vises), 8 (samme synlighed som resten af appen — gælder også tal og stedside; PE 5/12).
 - **Anon-fladen:** ingen nye anon-grants i spor 1-4 (klienten læser allerede `place`, `fact`, `estate`). Hvis stedsiden
   kræver en ny RPC: begrundelse i `docs/decisions.md`, `c1`-listen, inputlofter.
 - **CSP** som ovenfor; prøv på preview, da dev og e2e ikke bruger `vercel.json`.

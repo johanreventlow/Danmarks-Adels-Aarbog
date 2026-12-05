@@ -46,7 +46,7 @@ opdateres, hvis mobilen begynder at læse en ny tabel eller RPC.
 | 3 | Hjem | Ja |
 | 5 | Dit stamtræ | Ja |
 | 4 | Slægtslisten fra databasen, fastgørelse, sider afgrænset pr. slægt, Din forbindelse trin 1 og 3 | Nej, venter på #622 punkt 1 |
-| 6 | Kort »her hvor jeg står« | Nej, venter på #622 punkt 1 |
+| 6 | Kort »her hvor jeg står« | Ja (PE 5/12): bygges nu bag `useKortData()`, se `docs/superpowers/specs/2026-12-05-mobil-kort-design.md`; kun pillen »Slægt« venter på #622 |
 | 7 | Din forbindelse trin 2 (gennem ægteskaber) | Nej, kræver koblinger mellem slægterne |
 
 Byggerækkefølge: 2 → 3 → 5, derefter 4 → 6 → 7.
@@ -231,7 +231,7 @@ Hvert navn bærer sit eget mærke: DAA med DAA's logo, en slægt med sit våben.
   forbindelse«; aldrig »I er ikke i familie«). Kortet: `bordeaux-tint` med `bordeaux`-kant, link »Vis i Dit stamtræ ›«.
 - Arket skal kunne trækkes op til hele skærmen.
 
-## Fase 6 — Kort »her hvor jeg står« (venter på #622 punkt 1)
+## Fase 6 — Kort »her hvor jeg står« (afløst af `docs/superpowers/specs/2026-12-05-mobil-kort-design.md`, PE 5/12)
 
 Tegning »Kort – her hvor jeg står«. Designets §8 gælder: placeringen sendes ikke til vores database; uden lov til
 placering vises hele Danmark og knappen »Vis hvor jeg er«; filter »Alle slægter« + fastgjorte; ark nederst med »Nær
