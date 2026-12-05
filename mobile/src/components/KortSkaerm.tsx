@@ -1,15 +1,22 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { iNaerheden, stederIUdsnit, stedsnoegle, type KortSted } from '@/data/kort';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { besiddelserVist } from '@/data/besiddelser';
+import { grupperKortSteder, iNaerheden, stederIUdsnit, stedsnoegle, type KortSted } from '@/data/kort';
+import { filtreAktive, STANDARD_KORTFILTRE, type KortFiltre } from '@/data/kortFiltre';
+import { kortSoeg, personensPunkter, type KortSoegeresultat } from '@/data/kortSoegning';
 import { useKortData, useValgtSted } from '@/data/useKortData';
 import { useMinPlacering } from '@/hooks/useMinPlacering';
 import { useStore } from '@/store/useStore';
 import { Colors, NavigationSize, Radius, Space } from '@/theme/tokens';
-import { Body, BtnLabel, Kicker } from './Typography';
+import { TastaturRamme } from './TastaturRamme';
+import { Body, BtnLabel, Kicker, Serif } from './Typography';
 import { DaaKort, type DaaKortRef } from './kort/DaaKort';
 import { KortArk, type ArkHoejde } from './kort/KortArk';
 import { KortKnapper } from './kort/KortKnapper';
+import { KortPiller } from './kort/KortPiller';
+import { KortSoegefelt } from './kort/KortSoegefelt';
+import { KortSoegeresultater } from './kort/KortSoegeresultater';
 import { afstandOgRetning, StedIndholdHoved, StedIndholdVisning, StedRaekke } from './kort/StedIndholdVisning';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './kort/daaKortProtokol';
 
@@ -18,6 +25,8 @@ const DANMARK_HJOERNER: KortSted[] = [{ lat: syd, lon: vest }, { lat: nord, lon:
   ...p, noegle: stedsnoegle(p), navn: '', slags: 'sted', antal: 0, omtrentlig: 'ingen',
 }));
 const PLACERINGSZOOM = 11;
+const INGEN_SOEGNING = { art: 'tom' } as const;
+type Soegning = typeof INGEN_SOEGNING | { art: 'tekst'; q: string } | { art: 'person' | 'gods'; id: string };
 
 function erIDanmarksUdsnit({ lat, lon }: { lat: number; lon: number }) {
   return lat >= syd && lat <= nord && lon >= vest && lon <= oest;
@@ -27,9 +36,23 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const router = useRouter();
   const kort = useRef<DaaKortRef>(null);
   const zoom = useRef(0);
-  const { status, steder, indhold, genhent } = useKortData();
   const { placering, harTilladelse, find } = useMinPlacering();
   const identitet = useStore((s) => s.modelIdentitet);
+  const model = useStore((s) => s.model);
+  const aux = useStore((s) => s.aux);
+  const geo = useStore((s) => s.geo);
+  const [filtre, saetFiltre] = useState<KortFiltre>(STANDARD_KORTFILTRE);
+  const [soegning, saetSoegning] = useState<Soegning>(INGEN_SOEGNING);
+  const fokusPerson = soegning.art === 'person' ? soegning.id : null;
+  const { status, steder, indhold, genhent, fokus } = useKortData({ filtre, fokusPerson });
+  const q = soegning.art === 'tekst' ? soegning.q : '';
+  const harSoegetekst = q.trim().length > 0;
+  const udskudtQ = useDeferredValue(q);
+  const godser = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
+  const soegeGods = soegning.art === 'gods' ? godser.find(({ id }) => id === soegning.id) : undefined;
+  const resultater = useMemo(() => status === 'klar' && model && harSoegetekst && udskudtQ.trim()
+    ? kortSoeg(udskudtQ, model, geo, filtre.besiddelser ? godser : [], steder, filtre.linje)
+    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.besiddelser, filtre.linje, godser, steder]);
 
   const [hoejde, saetHoejde] = useState<ArkHoejde>('lille');
   const [bundPadding, saetBundPadding] = useState(0);
@@ -38,10 +61,24 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const [valgt, vaelg] = useValgtSted(steder);
   const [klynge, saetKlynge] = useState<string[] | null>(null);
   const [sidsteIdentitet, saetSidsteIdentitet] = useState(identitet);
+  const [sidsteValg, saetSidsteValg] = useState(valgt);
+  const stederVedNoegle = useMemo(() => new Map(steder.map((sted) => [sted.noegle, sted])), [steder]);
+  if (sidsteValg !== valgt) {
+    saetSidsteValg(valgt);
+    if (sidsteValg !== null && !stederVedNoegle.has(sidsteValg)) {
+      saetSoegning(INGEN_SOEGNING);
+      saetHoejde('lille');
+    }
+  }
   if (sidsteIdentitet !== identitet) {
     saetSidsteIdentitet(identitet);
     vaelg(null);
     saetKlynge(null);
+    saetHoejde('lille');
+    saetSoegning(INGEN_SOEGNING);
+    saetFiltre(STANDARD_KORTFILTRE);
+  } else if ((soegning.art === 'person' && !fokus) || (soegning.art === 'gods' && !soegeGods)) {
+    saetSoegning(INGEN_SOEGNING);
     saetHoejde('lille');
   }
 
@@ -77,15 +114,34 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     }
   }, [fane, find, harTilladelse, placering]);
 
+  useEffect(() => {
+    if (fokus && steder.length > 0) kort.current?.visUdsnit(steder);
+  }, [fokus, steder]);
+
   const rydValg = useCallback(() => {
     vaelg(null);
     saetKlynge(null);
-    saetHoejde((aktuel) => aktuel === 'skjult' ? aktuel : 'lille');
   }, [vaelg]);
+
+  function lukValg() {
+    rydValg();
+    saetHoejde(fokus ? 'halv' : q.trim() ? 'hel' : 'lille');
+  }
+
+  const rydSoegning = useCallback(() => {
+    Keyboard.dismiss();
+    saetSoegning(INGEN_SOEGNING);
+  }, []);
+  const skiftHoejde = useCallback((nyHoejde: ArkHoejde) => {
+    if (nyHoejde !== 'hel') Keyboard.dismiss();
+    saetHoejde(nyHoejde);
+  }, []);
 
   function findHer() {
     kamera.current.placering = 'manuel';
     rydValg();
+    rydSoegning();
+    saetHoejde((aktuel) => aktuel === 'skjult' ? aktuel : 'lille');
     saetVisNaerhed(true);
     void find();
   }
@@ -97,17 +153,26 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   }
 
   const stederIKlynge = useMemo(() => klynge ? steder.filter(({ noegle }) => klynge.includes(noegle)) : [], [klynge, steder]);
+  const erKlynge = stederIKlynge.length > 0;
   const onTilbage = useCallback(() => {
-    if (valgt === null && stederIKlynge.length === 0) return false;
-    rydValg();
+    if (soegning.art !== 'tom') {
+      rydSoegning();
+      return true;
+    }
+    if (valgt !== null || erKlynge) {
+      rydValg();
+      return true;
+    }
+    if (hoejde === 'lille' || hoejde === 'skjult') return false;
+    skiftHoejde('lille');
     return true;
-  }, [rydValg, stederIKlynge.length, valgt]);
+  }, [erKlynge, hoejde, rydSoegning, rydValg, skiftHoejde, soegning.art, valgt]);
 
-  const stederVedNoegle = useMemo(() => new Map(steder.map((sted) => [sted.noegle, sted])), [steder]);
   const valgtSted = valgt === null ? undefined : stederVedNoegle.get(valgt);
   const valgtIndhold = valgt === null ? null : indhold(valgt);
 
   function aabnSted(sted: KortSted) {
+    Keyboard.dismiss();
     kamera.current.placering = 'faerdig';
     saetKlynge(null);
     vaelg(sted.noegle);
@@ -130,9 +195,36 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   function aabnKlynge(noegler: string[]) {
     const aktuelle = noegler.filter((noegle) => stederVedNoegle.has(noegle));
     if (aktuelle.length === 0) return;
+    Keyboard.dismiss();
     kamera.current.placering = 'faerdig';
     vaelg(null);
     saetKlynge(aktuelle);
+    saetHoejde('halv');
+  }
+
+  function soegeFokus() {
+    saetKlynge(null);
+    saetSoegning((aktuel) => aktuel.art === 'tom' ? { art: 'tekst', q: '' } : aktuel);
+    saetHoejde('hel');
+  }
+
+  function aabnFokusPerson(id: string) {
+    if (!model?.byId[id]) return;
+    Keyboard.dismiss();
+    kamera.current.placering = 'faerdig';
+    rydValg();
+    saetSoegning({ art: 'person', id });
+    saetHoejde('halv');
+  }
+
+  function vaelgSoegeGods({ id, sted }: KortSoegeresultat['godser'][number]) {
+    if (sted) {
+      aabnStedFraListe(sted);
+      return;
+    }
+    Keyboard.dismiss();
+    rydValg();
+    saetSoegning({ art: 'gods', id });
     saetHoejde('halv');
   }
 
@@ -150,21 +242,21 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
 
   function visArkIndhold() {
     if (status !== 'klar') {
-      return { indhold: (
-        <View>
+      return {
+        hoved: (
           <Body accessibilityLiveRegion="polite">
             {status === 'henter' ? 'Henter steder…' : status === 'fejl' ? 'Kunne ikke hente steder' : 'Kortet kræver internet'}
           </Body>
-          {status === 'fejl' && <ArkKnap tekst="Prøv igen" onTryk={genhent} />}
-        </View>
-      ) };
+        ),
+        indhold: status === 'fejl' ? <ArkKnap tekst="Prøv igen" onTryk={genhent} /> : null,
+      };
     }
     if (valgtSted && valgtIndhold) {
       const afstand = afstandsPlacering
         ? iNaerheden([valgtSted], afstandsPlacering, { radiusKm: Infinity })[0]
         : undefined;
       return {
-        hoved: <StedIndholdHoved overskrift={valgtIndhold.overskrift} onLuk={rydValg} />,
+        hoved: <StedIndholdHoved overskrift={valgtIndhold.overskrift} onLuk={lukValg} />,
         indhold: (
           <StedIndholdVisning
             key={valgtSted.noegle}
@@ -181,8 +273,52 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         ),
       };
     }
+    if (!erKlynge && fokus) {
+      const { navn, personId } = fokus;
+      const stedtal = `${steder.length} ${steder.length === 1 ? 'sted' : 'steder'}`;
+      const skjulteSteder = steder.length === 0 && filtreAktive(filtre) > 0 && model && aux
+        && grupperKortSteder(personensPunkter(personId, geo, aux), model).length > 0;
+      return {
+        indhold: (
+          <FlatList
+            key="fokus"
+            data={steder}
+            keyExtractor={(sted) => sted.noegle}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.liste}
+            ListHeaderComponent={<Serif accessibilityRole="header">{`${navn} · ${stedtal}`}</Serif>}
+            ListEmptyComponent={(
+              <>
+                <Body>{skjulteSteder ? 'Ingen af personens steder passer til filtrene.'
+                  : `Aarbogen har ingen kortlagte steder for ${navn}`}</Body>
+                <ArkKnap tekst="Åbn personen" rolle="link" onTryk={() => router.push(`/person/${personId}`)} />
+              </>
+            )}
+            renderItem={({ item }) => <StedRaekke sted={item} antalPersoner={indhold(item.noegle)?.antalPersoner ?? 0}
+              onTryk={aabnStedFraListe} />}
+          />
+        ),
+      };
+    }
+    if (!erKlynge && soegeGods) {
+      return {
+        indhold: (
+          <View style={styles.liste}>
+            <Body>{`${soegeGods.navn} er ikke placeret på kortet endnu`}</Body>
+            <ArkKnap tekst="Åbn godset" rolle="link" onTryk={() => router.push(`/besiddelse/${soegeGods.id}`)} />
+          </View>
+        ),
+      };
+    }
+    if (!erKlynge && resultater) {
+      return {
+        indhold: (
+          <KortSoegeresultater resultater={resultater} onPerson={aabnFokusPerson}
+            onSted={aabnStedFraListe} onGods={vaelgSoegeGods} />
+        ),
+      };
+    }
 
-    const erKlynge = stederIKlynge.length > 0;
     const visNaerListe = !erKlynge && naerhedsListe !== null;
     const afstande = new Map(naerhedsListe?.map((naer) => [
       naer.sted.noegle, afstandOgRetning(naer, afstandsPlacering?.noejagtighedM ?? null),
@@ -191,7 +327,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     const listeHoved = (
       <View style={styles.listeOverskrift}>
         <Kicker accessibilityRole="header">{erKlynge ? 'Steder i klyngen' : visNaerListe ? 'I nærheden' : 'Steder i udsnittet'}</Kicker>
-        {erKlynge && <ArkKnap tekst="×" etiket="Luk klyngens steder" onTryk={rydValg} />}
+        {erKlynge && <ArkKnap tekst="×" etiket="Luk klyngens steder" onTryk={lukValg} />}
       </View>
     );
     const listeHjaelp = (
@@ -224,6 +360,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         <FlatList
           key={erKlynge ? 'klynge' : visNaerListe ? 'naerhed' : 'udsnit'}
           data={listeSteder}
+          keyboardShouldPersistTaps="handled"
           keyExtractor={(sted) => sted.noegle}
           ListHeaderComponent={listeHjaelp}
           renderItem={({ item }) => <StedRaekke sted={item} antalPersoner={indhold(item.noegle)?.antalPersoner ?? 0}
@@ -238,42 +375,58 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
 
   const { hoved, indhold: arkIndhold } = visArkIndhold();
   const offline = status === 'offline';
-  return (
-    <View style={styles.rod}>
-      <View style={styles.kort} accessibilityElementsHidden={offline}
-        importantForAccessibility={offline ? 'no-hide-descendants' : 'auto'}>
-        <DaaKort
-          ref={kort}
-          steder={steder}
-          valgt={valgt}
-          minPlacering={minPlacering}
-          bundPadding={bundPadding}
-          onStedTryk={aabnStedFraKort}
-          onKlyngeTryk={aabnKlynge}
-          onUdsnitAendret={(nytBbox, nytZoom, bruger) => {
-            if (bruger && kamera.current.placering === 'start') kamera.current.placering = 'faerdig';
-            zoom.current = nytZoom;
-            saetBbox(nytBbox);
-          }}
-        />
-      </View>
-      {offline && <View style={[StyleSheet.absoluteFill, styles.offline]} />}
-      {hoejde !== 'hel' && <KortKnapper fane={fane} onFind={findHer} finder={finder} bundPadding={bundPadding} />}
-      <KortArk hoejde={hoejde} onHoejde={saetHoejde} onFastHoejdePx={saetBundPadding} onTilbage={onTilbage} hoved={hoved}>
-        {arkIndhold}
-      </KortArk>
+  const arkHoved = valgtSted && valgtIndhold ? hoved : (
+    <View key={String(identitet)}>
+      <KortSoegefelt vaerdi={fokus?.navn ?? soegeGods?.navn ?? q}
+        kanRydde={!!(q || fokus || soegeGods)} onFokus={soegeFokus}
+        onTekst={(tekst) => saetSoegning({ art: 'tekst', q: tekst })}
+        onRyd={() => { rydSoegning(); saetHoejde('lille'); }} />
+      <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} onFiltre={saetFiltre} />
+      {hoved}
     </View>
+  );
+  return (
+    <TastaturRamme>
+      <View style={styles.rod}>
+        <View style={styles.kort} accessibilityElementsHidden={offline}
+          importantForAccessibility={offline ? 'no-hide-descendants' : 'auto'}>
+          <DaaKort
+            ref={kort}
+            steder={steder}
+            valgt={valgt}
+            minPlacering={minPlacering}
+            bundPadding={bundPadding}
+            onStedTryk={aabnStedFraKort}
+            onKlyngeTryk={aabnKlynge}
+            onUdsnitAendret={(nytBbox, nytZoom, bruger) => {
+              if (bruger && kamera.current.placering === 'start') kamera.current.placering = 'faerdig';
+              zoom.current = nytZoom;
+              saetBbox(nytBbox);
+            }}
+          />
+        </View>
+        {offline && <View style={[StyleSheet.absoluteFill, styles.offline]} />}
+        {hoejde !== 'hel' && (
+          <KortKnapper fane={fane} onTilbage={() => { if (!onTilbage()) router.back(); }}
+            onFind={findHer} finder={finder} bundPadding={bundPadding} />
+        )}
+        <KortArk hoejde={hoejde} onHoejde={skiftHoejde} onFastHoejdePx={saetBundPadding} onTilbage={onTilbage} hoved={arkHoved}>
+          {arkIndhold}
+        </KortArk>
+      </View>
+    </TastaturRamme>
   );
 }
 
-function ArkKnap({ tekst, etiket = tekst, onTryk, deaktiveret = false }: {
+function ArkKnap({ tekst, etiket = tekst, rolle = 'button', onTryk, deaktiveret = false }: {
   tekst: string;
   etiket?: string;
+  rolle?: 'button' | 'link';
   onTryk(): void;
   deaktiveret?: boolean;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={etiket} accessibilityState={{ disabled: deaktiveret }}
+    <Pressable accessibilityRole={rolle} accessibilityLabel={etiket} accessibilityState={{ disabled: deaktiveret }}
       disabled={deaktiveret} onPress={onTryk} style={styles.arkKnap}>
       <BtnLabel color={Colors.bordeaux}>{tekst}</BtnLabel>
     </Pressable>

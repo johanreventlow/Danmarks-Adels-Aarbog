@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { BackHandler, StyleSheet } from 'react-native';
 import KortSkaerm from '../../components/KortSkaerm';
 import type { DaaKort, DaaKortRef } from '../../components/kort/DaaKort';
+import { KortPiller } from '../../components/kort/KortPiller';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from '../../components/kort/daaKortProtokol';
 import { AabnMenu } from '../../components/TabTopBar';
 import { buildAux } from '../../data/buildAux';
@@ -35,8 +36,10 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, left: 0, right: 9, bottom: 0 }) }));
 const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockCanGoBack = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, canGoBack: () => false }),
+  useRouter: () => ({ push: mockPush, back: mockBack, canGoBack: mockCanGoBack }),
   useFocusEffect: jest.requireActual('react').useEffect,
 }));
 jest.mock('react-native-reanimated', () => ({
@@ -100,6 +103,7 @@ function placering(vaerdi: ReturnType<typeof useMinPlacering>['placering'], harT
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCanGoBack.mockReturnValue(false);
   placering({ tilstand: 'ukendt' });
   useStore.setState({
     ...useStore.getInitialState(), status: 'ready', source: 'live', model, aux,
@@ -109,6 +113,191 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+const conrad = { ...model.byId['2'], id: '3', name: 'Conrad Prøvesen' };
+const conradsSted: GeoPoint = {
+  ...eng, placeId: 'lund', navn: 'Prøvelund', lat: 55.4, personId: conrad.id, year: 1790,
+};
+const soegeModel = {
+  ...buildModel({ persons: [...model.persons, conrad], unions: [], parentChild: [] }),
+  lineage: {
+    byPerson: { [conrad.id]: ['lund'] },
+    list: [{ linje: 'lund', navn: 'Prøvelundlinjen', count: 1, headId: conrad.id }],
+    navn: { lund: 'Prøvelundlinjen' },
+  },
+};
+const soegeGeo = {
+  points: [foedsel, gods, kirke, eng, conradsSted],
+  byPerson: { '1': [foedsel, kirke, eng], [conrad.id]: [conradsSted] },
+  byEstate: { gods },
+};
+const soegeAux = {
+  ...aux,
+  estateList: [
+    { id: 'gods', navn: 'Prøvegård', slags: 'gård', ownerCount: 1, ejerIds: [conrad.id] },
+    { id: 'slot', navn: 'Prøveslot', slags: 'gård', ownerCount: 0, ejerIds: [] },
+  ],
+  ownersByEstate: { gods: [{ ...aux.ownersByEstate.gods[0], personId: conrad.id }] },
+};
+const soegefelt = () => screen.getByLabelText('Søg person, sted, gods');
+
+function visSoegning(fane = true) {
+  useStore.setState({ model: soegeModel, geo: soegeGeo, aux: soegeAux });
+  render(<KortSkaerm fane={fane} />);
+}
+
+function soegEfter(q: string) {
+  fireEvent(soegefelt(), 'focus');
+  fireEvent.changeText(soegefelt(), q);
+}
+
+test.each([true, false])('har søgefelt og piller i trækzonen og viser personens steder (fane=%s)', (fane) => {
+  visSoegning(fane);
+  const traekomraade = within(screen.getByTestId('arkets-trækområde'));
+  expect(traekomraade.getByLabelText('Søg person, sted, gods')).toBeOnTheScreen();
+  expect(traekomraade.getByRole('button', { name: 'Linje ▾' })).toBeOnTheScreen();
+
+  soegEfter('con');
+  expect(hoejde()).toBe('hel');
+  fireEvent.press(screen.getByRole('button', { name: /Conrad Prøvesen/ }));
+  expect(soegefelt()).toHaveDisplayValue(conrad.name);
+  expect(hoejde()).toBe('halv');
+  expect(screen.getByRole('header', { name: 'Conrad Prøvesen · 2 steder' })).toBeOnTheScreen();
+  expect(mockKort.steder).toHaveLength(2);
+  expect(mockVisUdsnit).toHaveBeenLastCalledWith(expect.arrayContaining([
+    expect.objectContaining({ noegle: stedsnoegle(conradsSted) }),
+    expect.objectContaining({ noegle: stedsnoegle(gods) }),
+  ]));
+
+  fireEvent.press(screen.getByRole('button', { name: 'Personer', selected: true }));
+  expect(screen.getByText('Conrad Prøvesen · 1 sted')).toBeOnTheScreen();
+  expect(mockKort.steder).toEqual([expect.objectContaining({ noegle: stedsnoegle(gods) })]);
+  fireEvent.press(screen.getByRole('button', { name: '× Ryd søgning' }));
+  expect(soegefelt()).toHaveDisplayValue('');
+  expect(hoejde()).toBe('lille');
+});
+
+test('tilbyder personsiden for en person uden kortlagte steder', () => {
+  visSoegning();
+  soegEfter('eigil');
+  fireEvent.press(screen.getByRole('button', { name: /Eigil Eksempelsen/ }));
+  expect(screen.getByText('Aarbogen har ingen kortlagte steder for Eigil Eksempelsen')).toBeOnTheScreen();
+  fireEvent.press(screen.getByRole('link', { name: 'Åbn personen' }));
+  expect(mockPush).toHaveBeenCalledWith('/person/2');
+});
+
+test('viser godsets navn og tilbyder godssiden, når det ikke har et punkt', () => {
+  visSoegning();
+  soegEfter('prøveslot');
+  fireEvent.press(screen.getByRole('button', { name: /Prøveslot/ }));
+  expect(screen.getByText('Prøveslot er ikke placeret på kortet endnu')).toBeOnTheScreen();
+  fireEvent.press(screen.getByRole('link', { name: 'Åbn godset' }));
+  expect(mockPush).toHaveBeenCalledWith('/besiddelse/slot');
+});
+
+test.each([['Prøveeng', eng], ['Prøvegård', gods]])('åbner og flyver til søgeresultatet %s', (navn, punkt) => {
+  visSoegning();
+  soegEfter(navn);
+  fireEvent.press(screen.getByRole('button', { name: new RegExp(navn) }));
+  expect(hoejde()).toBe('halv');
+  expect(mockKort.valgt).toBe(stedsnoegle(punkt));
+  expect(mockFlyvTil).toHaveBeenLastCalledWith(punkt.lat, punkt.lon, KLYNGE_LOFT_ZOOM);
+  expect(screen.getByRole('header', { name: navn })).toBeOnTheScreen();
+  expect(screen.queryByLabelText('Søg person, sted, gods')).toBeNull();
+});
+
+test('viser resultater fordelt på Personer, Steder og Godser og en tekst ved nul resultater', () => {
+  visSoegning();
+  soegEfter('prøve');
+  expect(screen.getAllByRole('header').map((header) => header.props.children)).toEqual(['Personer', 'Steder', 'Godser']);
+  fireEvent.changeText(soegefelt(), 'xyzxyz');
+  expect(screen.getByText('Intet i Aarbogen hedder sådan')).toBeOnTheScreen();
+});
+
+test('Android Tilbage rydder først fokus, så det valgte sted og folder til sidst arket', () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  const tilbage = () => back.mock.lastCall![1]();
+  visSoegning();
+  soegEfter('con');
+  fireEvent.press(screen.getByRole('button', { name: /Conrad Prøvesen/ }));
+  fireEvent.press(screen.getByRole('button', { name: /Prøvelund/ }));
+  expect(mockKort.valgt).toBe(stedsnoegle(conradsSted));
+  expect(mockKort.steder).toHaveLength(2);
+
+  act(() => expect(tilbage()).toBe(true));
+  expect(mockKort.valgt).toBe(stedsnoegle(conradsSted));
+  expect(mockKort.steder).toHaveLength(3);
+  act(() => expect(tilbage()).toBe(true));
+  expect(mockKort.valgt).toBeNull();
+  expect(soegefelt()).toHaveDisplayValue('');
+  expect(hoejde()).toBe('halv');
+  act(() => expect(tilbage()).toBe(true));
+  expect(hoejde()).toBe('lille');
+  act(() => expect(tilbage()).toBe(false));
+});
+
+test('slægtens Tilbage-knap rydder søgning og valg og folder arket før routeskift', () => {
+  mockCanGoBack.mockReturnValue(true);
+  visSoegning(false);
+  soegEfter('prøveeng');
+  fireEvent.press(screen.getByRole('button', { name: /Prøveeng/ }));
+  const tilbage = () => fireEvent.press(screen.getByRole('button', { name: 'Tilbage' }));
+
+  tilbage();
+  expect(mockKort.valgt).toBe(stedsnoegle(eng));
+  expect(mockBack).not.toHaveBeenCalled();
+  tilbage();
+  expect(mockKort.valgt).toBeNull();
+  expect(soegefelt()).toHaveDisplayValue('');
+  expect(hoejde()).toBe('halv');
+  tilbage();
+  expect(hoejde()).toBe('lille');
+  expect(mockBack).not.toHaveBeenCalled();
+  tilbage();
+  expect(mockBack).toHaveBeenCalledTimes(1);
+});
+
+test('lille højde giver det målte hoved og en række plads', () => {
+  visSoegning();
+  const hovedetsHoejde = 166;
+  fireEvent(screen.getByLabelText('Arkets højde'), 'layout', { nativeEvent: { layout: { height: hovedetsHoejde } } });
+  expect(hoejde()).toBe('lille');
+  expect(mockKort.bundPadding).toBe(hovedetsHoejde + 44);
+});
+
+test('logud rydder fokus på en levende person samt søgning og filtre', async () => {
+  useStore.setState({
+    session: { user: { id: 'testredaktoer' } } as ReturnType<typeof useStore.getState>['session'],
+    rolle: 'redaktion', modelIdentitet: 'testredaktoer:redaktion',
+  });
+  visSoegning();
+  fireEvent.press(screen.getByRole('button', { name: 'Besiddelser', selected: true }));
+  soegEfter('liv');
+  fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
+  expect(soegefelt()).toHaveDisplayValue('Liv Prøvesen');
+  expect(mockKort.steder).toHaveLength(2);
+
+  await act(async () => { await useStore.getState().doSignOut(); });
+  expect(screen.queryByDisplayValue('Liv Prøvesen')).toBeNull();
+  expect(screen.queryByText(/Liv Prøvesen/)).toBeNull();
+  expect(soegefelt()).toHaveDisplayValue('');
+  expect(mockKort.steder).toEqual([]);
+  expect(screen.getByRole('button', { name: 'Besiddelser', selected: true })).toBeOnTheScreen();
+  expect(hoejde()).toBe('lille');
+});
+
+test('går til lille igen, når Personer slås fra og det valgte personsted forsvinder', () => {
+  visSoegning();
+  const { filtre, onFiltre } = screen.UNSAFE_getByType(KortPiller).props;
+  act(() => mockKort.onStedTryk(stedsnoegle(eng)));
+  expect(hoejde()).toBe('halv');
+  expect(mockKort.valgt).toBe(stedsnoegle(eng));
+  // Pillerne er skjult på stedets ark. Afprøv skærmens filterhændelse med et aktivt valg.
+  act(() => onFiltre({ ...filtre, personer: false }));
+  expect(mockKort.valgt).toBeNull();
+  expect(hoejde()).toBe('lille');
+  expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();
+});
 
 test('viser placeringstilbud og steder i kortudsnittet, som følger kortets bevægelser', () => {
   render(<KortSkaerm fane />);

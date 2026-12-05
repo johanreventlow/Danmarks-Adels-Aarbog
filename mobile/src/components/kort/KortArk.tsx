@@ -27,11 +27,14 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
   const { top } = useSafeAreaInsets();
   const { height: vinduesHoejde } = useWindowDimensions();
   const [rammeHoejde, setRammeHoejde] = useState<number>();
+  const [hovedHoejde, setHovedHoejde] = useState(0);
   // Rammen slutter ved fanebjælken. Arket kan højst nå op til statuslinjen.
-  const hel = Math.max(LILLE_HOEJDE, (rammeHoejde ?? vinduesHoejde) - top);
-  const halv = Math.min(hel, Math.max(LILLE_HOEJDE, Math.round(vinduesHoejde / 2)));
+  const hel = Math.max(SKJULT_HOEJDE, (rammeHoejde ?? vinduesHoejde) - top);
+  // Behold plads til en række under hovedet, også når tekststørrelsen ændres.
+  const lille = Math.min(hel, Math.max(LILLE_HOEJDE, hovedHoejde + NavigationSize.pressTarget));
+  const halv = Math.min(hel, Math.max(lille, Math.round(vinduesHoejde / 2)));
   const indeks = HOEJDER.indexOf(hoejde);
-  const fastHoejde = [SKJULT_HOEJDE, LILLE_HOEJDE, halv, hel][indeks];
+  const fastHoejde = [SKJULT_HOEJDE, lille, halv, hel][indeks];
   const hoejdePx = useSharedValue(fastHoejde);
   const traekStart = useSharedValue(fastHoejde);
   const meldHoejde = useRef(onFastHoejdePx);
@@ -68,7 +71,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
       let naeste = indeks;
       if (afsluttet) {
         const maal = hoejdePx.get() - velocityY * 0.15;
-        const snap = [SKJULT_HOEJDE, LILLE_HOEJDE, halv, hel];
+        const snap = [SKJULT_HOEJDE, lille, halv, hel];
         for (let i = 0; i < snap.length; i++) {
           if (Math.abs(snap[i] - maal) < Math.abs(snap[naeste] - maal)) naeste = i;
         }
@@ -80,7 +83,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
           if (faerdig) scheduleOnRN(meldFastHoejde, fastHoejde);
         }));
       }
-    }), [fastHoejde, halv, hel, hoejdePx, indeks, meldFastHoejde, onHoejde, traekStart]);
+    }), [fastHoejde, halv, hel, hoejdePx, indeks, lille, meldFastHoejde, onHoejde, traekStart]);
   const animeretHoejde = useAnimatedStyle(() => ({ height: hoejdePx.get() }));
   const skjult = hoejde === 'skjult';
   const indholdsAdgang = {
@@ -93,7 +96,7 @@ export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, hoved, ch
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={(e) => setRammeHoejde(e.nativeEvent.layout.height)}>
       <Animated.View style={[styles.ark, animeretHoejde]}>
         <GestureDetector gesture={pan}>
-          <View collapsable={false}>
+          <View collapsable={false} onLayout={(e) => setHovedHoejde(e.nativeEvent.layout.height)}>
             <Pressable
               accessibilityRole="adjustable"
               accessibilityLabel="Arkets højde"
