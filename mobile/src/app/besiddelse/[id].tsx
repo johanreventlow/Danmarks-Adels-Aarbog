@@ -65,7 +65,7 @@ export default function EstateScreen() {
               <Body size={13} color={Colors.inkMuted} style={{ marginTop: 6 }}>
                 Linket peger på en besiddelse, Aarbogen ikke har, eller som er fjernet.
               </Body>
-              <Pressable onPress={() => router.push('/slaegt/reventlow/besiddelser')} style={{ marginTop: 12 }} accessibilityRole="link">
+              <Pressable onPress={() => router.dismissTo('/slaegt/reventlow/besiddelser')} style={{ marginTop: 12 }} accessibilityRole="link">
                 <BtnLabel size={13} color={Colors.bordeaux}>Alle slægtens besiddelser ›</BtnLabel>
               </Pressable>
             </View>

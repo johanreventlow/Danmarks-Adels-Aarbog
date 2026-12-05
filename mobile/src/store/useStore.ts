@@ -233,7 +233,7 @@ export type State = TraeTilstand & {
   moveSnapGen: (delta: number) => void;
   // aktivt = korttryk (noteres i »Senest set«); stryg noteres ikke.
   moveSnapSib: (delta: number, opts?: { aktivt?: boolean }) => void;
-  noterSet: (id: string) => void;
+  noterSet: (id: string, trae?: TraeNoegle) => void;
   snapOpenId: () => string | null;
   pickLinje: (linje: string, headId: string | null) => void;
   clearLinje: () => void;
@@ -506,13 +506,21 @@ export const useStore = create<State>((set, get) => ({
   selectDescendant: (depth, id) => { set({ down: get().down.slice(0, depth - 1).concat(id), focusId: id }); get().noterSet(id); },
 
   // »Senest set« følger træet. Kun Dit stamtræs historik fra live-data gemmes på enheden.
-  noterSet: (id) => {
-    const { model, canonicalIdById, senestSet, source, aktivtTrae } = get();
+  // Med `trae` noteres i den plads uanset hvilket træ der er aktivt (personsiden bruger 'dit').
+  noterSet: (id, trae) => {
+    const { model, canonicalIdById, senestSet, source, aktivtTrae, traeer } = get();
+    const maal = trae ?? aktivtTrae;
     const cid = canonicalIdById[id] ?? id;
     if (!model?.byId[cid]) return;
-    const ny = noterSenestSet(senestSet, cid);
-    set({ senestSet: ny });
-    if (source === 'live' && aktivtTrae === 'dit') AsyncStorage.setItem(SENEST_KEY, JSON.stringify(ny)).catch(() => undefined);
+    if (maal === aktivtTrae) {
+      const ny = noterSenestSet(senestSet, cid);
+      set({ senestSet: ny });
+      if (source === 'live' && maal === 'dit') AsyncStorage.setItem(SENEST_KEY, JSON.stringify(ny)).catch(() => undefined);
+    } else {
+      const ny = noterSenestSet(traeer[maal].senestSet, cid);
+      set({ traeer: { ...traeer, [maal]: { ...traeer[maal], senestSet: ny } } });
+      if (source === 'live' && maal === 'dit') AsyncStorage.setItem(SENEST_KEY, JSON.stringify(ny)).catch(() => undefined);
+    }
   },
 
   // Variant C: skift generation (op=aner / ned=efterkommere) inden for snapPath.

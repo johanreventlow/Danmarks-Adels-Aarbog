@@ -39,6 +39,7 @@ export function TraeSkaerm({ trae, fokus }: { trae: TraeNoegle; fokus?: string }
     state.setFocus(id);
   }, [trae, fokus, loadEpoch]));
   const insets = useSafeAreaInsets();
+  const erAktiv = useStore((s) => s.aktivtTrae === trae);
   const model = useStore((s) => s.model);
   const variant = useStore((s) => s.variant);
   const setVariant = useStore((s) => s.setVariant);
@@ -124,7 +125,8 @@ export function TraeSkaerm({ trae, fokus }: { trae: TraeNoegle; fokus?: string }
           onClose={() => setSkiftAaben(false)}
           onPick={(id) => { setFocus(id); setSkiftAaben(false); }} />
 
-        {!model ? null : variant === 'B' ? (
+        {/* Den skjulte træskærm (fane eller slægtens stak) tegner ikke det andet træs tilstand. */}
+        {!model || !erAktiv ? null : variant === 'B' ? (
           <VariantB model={model} insets={insets} />
         ) : variant === 'C' ? (
           <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson} linjeNavn={model.lineage?.navn ?? {}} />

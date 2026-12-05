@@ -164,6 +164,18 @@ describe('efter indlæsning', () => {
     expect(s().focusId).toBe('4');
   });
 
+  test('profilvisning noteres i Dit stamtræ, også når slægtens træ er aktivt', async () => {
+    s().aktiverTrae('slaegt');
+    const slaegtFoer = s().senestSet;
+    s().noterSet('4', 'dit');
+    await flush();
+    expect(s().senestSet).toEqual(slaegtFoer);
+    expect(s().traeer.dit.senestSet[0]).toBe('4');
+    expect(JSON.parse((await AsyncStorage.getItem('daa_senest_set')) ?? '[]')[0]).toBe('4');
+    s().aktiverTrae('dit');
+    expect(s().senestSet[0]).toBe('4');
+  });
+
   test('setFocus noteres i »Senest set« og gemmes', async () => {
     s().setFocus('4');
     await flush();

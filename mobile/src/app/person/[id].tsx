@@ -74,7 +74,7 @@ export default function PersonScreen() {
   // »Senest set« (spec 2026-11-29-stamtrae-fokus): en vist profil tæller med; noterSet ignorerer ukendte personer.
   const noterSet = useStore((s) => s.noterSet);
   const vistId = person?.id ?? null;
-  useEffect(() => { if (vistId) noterSet(vistId); }, [vistId, noterSet]);
+  useEffect(() => { if (vistId) noterSet(vistId, 'dit'); }, [vistId, noterSet]);
 
   useEffect(() => {
     let current = true;
@@ -416,7 +416,7 @@ export default function PersonScreen() {
 
         {/* Handlinger */}
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
-          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { useStore.getState().aktiverTrae('dit'); setFocus(person.id); router.push('/dit-stamtrae'); }}>
+          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { useStore.getState().aktiverTrae('dit'); setFocus(person.id); router.dismissTo('/dit-stamtrae'); }}>
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
           <Pressable style={[styles.action, styles.actionPrimary]} onPress={() => router.push({ pathname: '/slaegtskab', params: { a: person.id } })}>
