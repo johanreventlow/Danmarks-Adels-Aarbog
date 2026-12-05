@@ -25,7 +25,7 @@ import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { useBookmarks } from '../../lib/bookmarks';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
-import { selectMeId, useStore } from '../../store/useStore';
+import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
 import { Border, Colors, Fonts } from '../../theme/tokens';
 
 const SLAEGT = 'Reventlow';
@@ -40,7 +40,8 @@ export default function HomeScreen() {
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
   const meId = useStore(selectMeId);
-  const focusId = useStore((s) => s.focusId);
+  // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
+  const focusId = useStore(selectDitFokus);
   const canonMap = useStore((s) => s.canonicalIdById);
   const session = useStore((s) => s.session);
   const setRelA = useStore((s) => s.setRelA);

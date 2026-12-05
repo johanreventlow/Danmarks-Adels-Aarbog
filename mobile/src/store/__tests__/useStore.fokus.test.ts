@@ -1,10 +1,11 @@
 // Stamtræets fokus (plan 2026-11-29-stamtrae-fokus, Task 2): startkæden, »Senest set« og lagringen. Opdigtede personer.
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
+jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useStore } from '../useStore';
+import { selectDitFokus, useStore } from '../useStore';
 
 const P = (id: string) => ({ id, name: `Person ${id}`, born: null, died: null, years: '', title: '', bio: '', privat: false });
 // 1 → 2 → 3 ; 1 → 4
@@ -17,13 +18,25 @@ const svar = (canon: Record<string, string> = {}) => ({
   loadBios: () => Promise.resolve({ bioBy: {}, komplet: true }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
+const linjeLag = (headId: string) => ({ lineage: { byPerson: {}, navn: {}, list: [
+  { linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId, navn: 'Første linje' },
+] } });
+const mockSeed = () => ({
+  db: {
+    persons: ['s1', 's2', 's3'].map(P),
+    unions: [{ id: 'su', p1: 's1', p2: null, p2_name: null, year: null }],
+    parentChild: [{ child: 's2', parent: 's1', union: 'su' }, { child: 's3', parent: 's1', union: 'su' }],
+  },
+  udgaveLag: linjeLag('s2'),
+  aux: {}, geo: { points: [] }, rootId: 's1', focusId: 's3', relAId: 's1', relBId: 's3',
+});
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const s = () => useStore.getState();
 
 beforeEach(async () => {
   mockLoad.mockReset();
   await AsyncStorage.clear();
-  useStore.setState({ status: 'idle', source: null, error: null, model: null, meId: null, senestSet: [] });
+  useStore.setState(useStore.getInitialState(), true);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
@@ -35,6 +48,19 @@ test('gemt stamtræ-fokus: fokus, anker og spor starter på personen', async () 
   expect(s().focusId).toBe('3');
   expect(s().anchorId).toBe('3');
   expect(s().snapPath[s().snapDepth]).toBe('3');
+});
+
+test('indlæsning starter Dit stamtræ på gemt fokus og slægtens træ på sin stamfader', async () => {
+  await AsyncStorage.setItem('daa_trae_fokus', '4');
+  await AsyncStorage.setItem('daa_senest_set', '["3"]');
+  mockLoad.mockResolvedValueOnce({ ...svar(), udgaveLag: linjeLag('2') });
+  await s().load();
+  expect(s().aktivtTrae).toBe('dit');
+  expect(s()).toMatchObject({ focusId: '4', anchorId: '4', senestSet: ['3'] });
+  s().aktiverTrae('slaegt');
+  expect(s()).toMatchObject({
+    focusId: '2', anchorId: '2', snapPath: ['1', '2', '3'], snapDepth: 1, senestSet: [],
+  });
 });
 
 test('gemt fokus ukendt i modellen → mig', async () => {
@@ -68,9 +94,7 @@ test('intet gemt → slægtens stamfader (rootId), ikke gættet', async () => {
 });
 
 test('intet gemt, med linjer → den første linjes stamfader (ikke en tilfældig person uden forældre)', async () => {
-  mockLoad.mockResolvedValueOnce({ ...svar(), udgaveLag: { lineage: { byPerson: {}, navn: {}, list: [
-    { linje: 'slaegt:1:lineage:1:scheme:canonical', count: 1, headId: '2', navn: 'Første linje' },
-  ] } } });
+  mockLoad.mockResolvedValueOnce({ ...svar(), udgaveLag: linjeLag('2') });
   await s().load();
   expect(s().focusId).toBe('2');
   s().pickLinje('x', '3');
@@ -94,6 +118,51 @@ test('ugyldig JSON i »Senest set« → tom liste', async () => {
 
 describe('efter indlæsning', () => {
   beforeEach(async () => { mockLoad.mockResolvedValueOnce(svar()); await s().load(); });
+
+  test('pladsskift bevarer hvert træs linje, variant, fokus, kolonner, spor og historik', () => {
+    s().pickLinje('Dit L', '2');
+    s().setVariant('B');
+    s().selectAncestor(1, '1');
+    s().selectDescendant(1, '3');
+
+    s().aktiverTrae('slaegt');
+    expect(s()).toMatchObject({
+      variant: 'A', activeLinje: null, focusId: '1', anchorId: '1', up: [], down: [],
+      snapPath: ['1', '2', '3'], snapDepth: 0, senestSet: [],
+    });
+    s().pickLinje('Slægtens L', '1');
+    s().setVariant('C');
+    s().moveSnapGen(1);
+    s().moveSnapSib(1, { aktivt: true });
+
+    s().aktiverTrae('dit');
+    expect(s()).toMatchObject({
+      variant: 'B', activeLinje: 'Dit L', focusId: '3', anchorId: '2', up: ['1'], down: ['3'],
+      snapPath: ['1', '2', '3'], snapDepth: 1, senestSet: ['3', '1', '2'],
+    });
+    s().setFocus('2');
+    s().aktiverTrae('slaegt');
+    expect(s()).toMatchObject({
+      variant: 'C', activeLinje: 'Slægtens L', focusId: '4', anchorId: '1', up: [], down: [],
+      snapPath: ['1', '4'], snapDepth: 1, senestSet: ['4', '1'],
+    });
+    const foer = s();
+    s().aktiverTrae('slaegt');
+    expect(s()).toBe(foer);
+  });
+
+  test('selectDitFokus følger kun Dit stamtræ', () => {
+    s().setFocus('2');
+    expect(selectDitFokus(s())).toBe('2');
+    s().aktiverTrae('slaegt');
+    s().setFocus('4');
+    expect(selectDitFokus(s())).toBe('2');
+    s().aktiverTrae('dit');
+    s().setFocus('3');
+    s().aktiverTrae('slaegt');
+    expect(selectDitFokus(s())).toBe('3');
+    expect(s().focusId).toBe('4');
+  });
 
   test('setFocus noteres i »Senest set« og gemmes', async () => {
     s().setFocus('4');
@@ -140,15 +209,51 @@ describe('efter indlæsning', () => {
   });
 });
 
-test('live → seed gemmer ikke eksempeldataenes fokus', async () => {
+test('slægtens valg og pladsskift gemmer ikke fokus, heller ikke ved retur til startkædens valg', async () => {
+  await AsyncStorage.setItem('daa_trae_fokus', 'skjult');
+  await AsyncStorage.setItem('daa_me_id', '2');
+  mockLoad.mockResolvedValueOnce(svar());
+  await s().load();
+
+  s().aktiverTrae('slaegt');
+  s().setFocus('4');
+  await flush();
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('skjult');
+  expect(await AsyncStorage.getItem('daa_senest_set')).toBeNull();
+
+  s().aktiverTrae('dit');
+  expect(s().focusId).toBe('2');
+  await flush();
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('skjult');
+
+  s().setFocus('3');
+  await flush();
+  expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('3');
+});
+
+test.each([
+  ['ukendt mig', 's2'],
+  ['s3', 's3'],
+])('live → seed med mig=%s starter begge træer og gemmer ikke fokus', async (mig, ditStart) => {
   mockLoad.mockResolvedValueOnce(svar());
   await s().load();
   s().setFocus('3');
+  s().aktiverTrae('slaegt');
+  s().setFocus('4');
   await flush();
+  await AsyncStorage.setItem('daa_me_id', mig);
   useStore.setState({ status: 'idle' });
   mockLoad.mockRejectedValue(new Error('net nede'));
   await s().load();
   await flush();
   expect(s().source).toBe('seed');
+  expect(s().aktivtTrae).toBe('dit');
+  expect(s()).toMatchObject({ focusId: ditStart, anchorId: ditStart, up: [], down: [] });
+  expect(s().snapPath[s().snapDepth]).toBe(ditStart);
+  s().aktiverTrae('slaegt');
+  expect(s()).toMatchObject({ focusId: 's2', anchorId: 's2', senestSet: [] });
+  expect(s().snapPath[s().snapDepth]).toBe('s2');
+  s().aktiverTrae('dit');
+  s().setFocus('s1');
   expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('3');
 });

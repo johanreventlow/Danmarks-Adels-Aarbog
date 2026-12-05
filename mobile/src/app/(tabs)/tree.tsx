@@ -5,8 +5,8 @@
 //  C · Spor      — fuldskærms native snap-scroll-spor (lodret=generation, vandret=søskende;
 //                  flydende momentum + snap til midte; haptik pr. landing).
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '../../components/LoadGate';
@@ -15,10 +15,18 @@ import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, k
 import { PersonPicker } from '../../components/PersonPicker';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
 import type { Model, ModelPerson } from '../../data/types';
-import { selectMeId, useStore } from '../../store/useStore';
+import { selectMeId, useStore, type TraeNoegle } from '../../store/useStore';
 import { Border, Colors, Fonts, Radius, Shadow } from '../../theme/tokens';
 
 export default function TreeScreen() {
+  return <TraeSkaerm trae="dit" />;
+}
+
+// Samme træskærm bruges af Dit stamtræ ('dit') og slægtens stamtræ ('slaegt'); hver har sin egen plads i storen,
+// så fokus i det ene træ ikke flytter det andet. Pladsen aktiveres, når skærmen får fokus.
+export function TraeSkaerm({ trae }: { trae: TraeNoegle }) {
+  const aktiverTrae = useStore((s) => s.aktiverTrae);
+  useFocusEffect(useCallback(() => { aktiverTrae(trae); }, [aktiverTrae, trae]));
   const insets = useSafeAreaInsets();
   const model = useStore((s) => s.model);
   const variant = useStore((s) => s.variant);

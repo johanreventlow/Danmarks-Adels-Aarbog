@@ -416,7 +416,7 @@ export default function PersonScreen() {
 
         {/* Handlinger */}
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
-          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { setFocus(person.id); router.push('/tree'); }}>
+          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { useStore.getState().aktiverTrae('dit'); setFocus(person.id); router.push('/tree'); }}>
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
           <Pressable style={[styles.action, styles.actionPrimary]} onPress={() => { useStore.setState({ relA: person.id }); router.push('/relate'); }}>
