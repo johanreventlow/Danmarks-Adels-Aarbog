@@ -4,6 +4,7 @@ import { buildModel } from '@daa/core';
 import { resolve } from 'node:path';
 import { FlatList, Modal } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
+import { buildAux } from '../../data/buildAux';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 
@@ -192,7 +193,9 @@ test.each([
 ])('viser den fælles topbjælke på %s', async (adresse, titel) => {
   const view = await vis(adresse);
   if (adresse === '/') {
-    expect(view.queryByRole('header', { name: titel })).toBeNull();
+    expect(view.getAllByRole('header', { name: titel })).toHaveLength(1);
+    expect(view.getByText('Slægterne, personerne og stederne fra bogen')).toBeOnTheScreen();
+    expect(view.queryByText(/slægten reventlow|skift slægt|^(personer|linjer|besiddelser)$/i)).toBeNull();
     fireEvent.scroll(view.UNSAFE_getByType(FlatList), { nativeEvent: { contentOffset: { y: 121 } } });
   }
   if (adresse === '/slaegt/reventlow') {
@@ -200,6 +203,8 @@ test.each([
     const hoved = view.getByRole('header', { name: titel }).parent!;
     fireEvent(hoved, 'layout', { nativeEvent: { layout: { height: 150 } } });
     fireEvent.scroll(hoved, { nativeEvent: { contentOffset: { y: 180 } } });
+    expect(view.getAllByRole('header', { name: titel })).toHaveLength(2);
+  } else if (adresse === '/') {
     expect(view.getAllByRole('header', { name: titel })).toHaveLength(2);
   } else {
     expect(view.getAllByRole('header').map((header) => header.props.children)).toEqual([titel]);
@@ -211,6 +216,57 @@ test.each([
   fireEvent.press(view.getByRole('button', { name: 'Luk menu' }));
   expect(view.queryByText('MIN SIDE')).toBeNull();
   expect(view.getPathname()).toBe(adresse);
+});
+
+test.each([false, true])('Hjem viser Dagens blad én gang og åbner personen (sen biografi: %s)', async (senBio) => {
+  const bio = 'Alma samlede beretninger fra oplandet og førte dem ind i sin dagbog. Hun lærte naboernes børn at skrive og lod dem låne sine bøger. En del af samlingen blev senere overdraget til byens bibliotek.';
+  const person = { id: '101', name: 'Alma Prøvesen', born: 1720, died: 1790, years: 'ca. 1720–1790',
+    title: 'Bogsamler', bio, privat: false };
+  const dagensModel = buildModel({ persons: [person], unions: [], parentChild: [] });
+  const modelUdenBio = buildModel({
+    persons: [{ ...person, bio: '' }],
+    unions: [], parentChild: [],
+  });
+  useStore.setState({
+    model: senBio ? modelUdenBio : dagensModel, biosStatus: senBio ? 'delvis' : 'komplet',
+    aux: buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] }),
+  });
+  const view = await vis();
+  if (senBio) {
+    expect(await view.findByText(/personer i registeret uden eget blad/)).toBeOnTheScreen();
+    expect(view.queryByText('DAGENS BLAD')).toBeNull();
+    act(() => useStore.setState({ model: dagensModel, biosStatus: 'komplet' }));
+  }
+  const blad = await view.findByRole('link', { name: /Alma Prøvesen/ });
+
+  expect(view.getByText('DAGENS BLAD')).toBeOnTheScreen();
+  expect(view.getAllByText(/^(DAGENS BLAD|DINE SLÆGTER)$/).map((label) => label.props.children)).toEqual([
+    'DAGENS BLAD', 'DINE SLÆGTER',
+  ]);
+  expect(view.getByText('AP')).toBeOnTheScreen();
+  expect(view.getAllByText('Alma Prøvesen')).toHaveLength(1);
+  expect(view.getByText('ca. 1720–1790')).toBeOnTheScreen();
+  expect(view.getByText(bio).props.numberOfLines).toBe(1);
+  expect(view.UNSAFE_getByType(FlatList).props.data).toEqual([]);
+  await act(async () => fireEvent.press(blad));
+  expect(view.getPathname()).toBe('/person/101');
+});
+
+test('Hjem udelader Dagens blad uden en kandidat og åbner den tilgængelige slægt', async () => {
+  const view = await vis();
+  expect(view.queryByText('DAGENS BLAD')).toBeNull();
+  expect(view.getByText('DINE SLÆGTER')).toBeOnTheScreen();
+  expect(view.getByText('R')).toBeOnTheScreen();
+  expect(view.queryByText(/Ahlefeldt-Laurvig|Bardenfleth|Scheel/)).toBeNull();
+  await act(async () => fireEvent.press(view.getByRole('link', { name: 'Reventlow' })));
+  expect(view.getPathname()).toBe('/slaegt/reventlow');
+});
+
+test.each(['Alle slægter ›', 'Fastgør en slægt'])('Hjems »%s« åbner Slægterne-arket', async (navn) => {
+  const view = await vis();
+  fireEvent.press(view.getByRole('button', { name: navn }));
+  expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
+  expect(view.getPathname()).toBe('/');
 });
 
 test('menuen viser login og relevante genveje uden session', async () => {
