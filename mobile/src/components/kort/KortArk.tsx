@@ -1,0 +1,133 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
+import { Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
+
+const HOEJDER = ['lille', 'halv', 'hel'] as const;
+const LILLE_HOEJDE = 150;
+const FJEDER = { overshootClamping: true };
+
+export type ArkHoejde = (typeof HOEJDER)[number];
+
+type Props = {
+  hoejde: ArkHoejde;
+  onHoejde(h: ArkHoejde): void;
+  onFastHoejdePx(px: number): void;
+  onTilbage(): boolean;
+  children: ReactNode;
+};
+
+export function KortArk({ hoejde, onHoejde, onFastHoejdePx, onTilbage, children }: Props) {
+  const { top } = useSafeAreaInsets();
+  const { height: vinduesHoejde } = useWindowDimensions();
+  const [rammeHoejde, setRammeHoejde] = useState<number>();
+  // Rammen slutter ved fanebjælken. Arket kan højst nå op til statuslinjen.
+  const hel = Math.max(LILLE_HOEJDE, (rammeHoejde ?? vinduesHoejde) - top);
+  const halv = Math.min(hel, Math.max(LILLE_HOEJDE, Math.round(vinduesHoejde / 2)));
+  const indeks = HOEJDER.indexOf(hoejde);
+  const fastHoejde = [LILLE_HOEJDE, halv, hel][indeks];
+  const hoejdePx = useSharedValue(fastHoejde);
+  const traekStart = useSharedValue(fastHoejde);
+  const meldHoejde = useRef(onFastHoejdePx);
+  useEffect(() => { meldHoejde.current = onFastHoejdePx; }, [onFastHoejdePx]);
+  const meldFastHoejde = useCallback((px: number) => meldHoejde.current(px), []);
+
+  useEffect(() => {
+    hoejdePx.set(withSpring(fastHoejde, FJEDER, (faerdig) => {
+      if (faerdig) scheduleOnRN(meldFastHoejde, fastHoejde);
+    }));
+  }, [fastHoejde, hoejdePx, meldFastHoejde]);
+
+  useFocusEffect(useCallback(() => {
+    const tilbage = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (onTilbage()) return true;
+      if (hoejde === 'lille') return false;
+      onHoejde('lille');
+      return true;
+    });
+    return () => tilbage.remove();
+  }, [hoejde, onHoejde, onTilbage]));
+
+  const pan = useMemo(() => Gesture.Pan()
+    .activeOffsetY([-10, 10])
+    .failOffsetX([-10, 10])
+    .onStart(() => {
+      cancelAnimation(hoejdePx);
+      traekStart.set(hoejdePx.get());
+    })
+    .onUpdate(({ translationY }) => {
+      hoejdePx.set(Math.max(LILLE_HOEJDE, Math.min(hel, traekStart.get() - translationY)));
+    })
+    .onEnd(({ velocityY }, afsluttet) => {
+      let naeste = indeks;
+      if (afsluttet) {
+        const maal = hoejdePx.get() - velocityY * 0.15;
+        const snap = [LILLE_HOEJDE, halv, hel];
+        for (let i = 0; i < snap.length; i++) {
+          if (Math.abs(snap[i] - maal) < Math.abs(snap[naeste] - maal)) naeste = i;
+        }
+      }
+      if (naeste !== indeks) {
+        scheduleOnRN(onHoejde, HOEJDER[naeste]);
+      } else {
+        hoejdePx.set(withSpring(fastHoejde, FJEDER, (faerdig) => {
+          if (faerdig) scheduleOnRN(meldFastHoejde, fastHoejde);
+        }));
+      }
+    }), [fastHoejde, halv, hel, hoejdePx, indeks, meldFastHoejde, onHoejde, traekStart]);
+  const animeretHoejde = useAnimatedStyle(() => ({ height: hoejdePx.get() }));
+
+  return (
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={(e) => setRammeHoejde(e.nativeEvent.layout.height)}>
+      <Animated.View style={[styles.ark, animeretHoejde]}>
+        <GestureDetector gesture={pan}>
+          <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+            <Pressable
+              accessibilityRole="adjustable"
+              accessibilityLabel="Arkets højde"
+              accessibilityValue={{ text: hoejde }}
+              accessibilityActions={[{ name: 'increment', label: 'Større' }, { name: 'decrement', label: 'Mindre' }]}
+              onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                if (actionName === 'increment' && indeks < HOEJDER.length - 1) onHoejde(HOEJDER[indeks + 1]);
+                if (actionName === 'decrement' && indeks > 0) onHoejde(HOEJDER[indeks - 1]);
+              }}
+              onPress={() => onHoejde(HOEJDER[(indeks + 1) % HOEJDER.length])}
+              style={styles.greb}
+            >
+              <View style={styles.haandtag} />
+            </Pressable>
+            <View collapsable={false} style={styles.flade} />
+          </View>
+        </GestureDetector>
+        {/* Listen ligger over papiret og håndterer selv sine scrollbevægelser. */}
+        <View pointerEvents="box-none" style={styles.indhold}>{children}</View>
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  ark: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+    backgroundColor: Colors.surfaceRaised,
+    borderTopLeftRadius: Radius.sheet,
+    borderTopRightRadius: Radius.sheet,
+  },
+  flade: { flex: 1 },
+  indhold: { flex: 1, marginTop: NavigationSize.pressTarget, marginHorizontal: Space[4] },
+  greb: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center' },
+  haandtag: {
+    width: NavigationSize.sheetHandleWidth,
+    height: Space[1],
+    borderRadius: Radius.round,
+    backgroundColor: Colors.lineStrong,
+  },
+});
