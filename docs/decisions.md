@@ -153,6 +153,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 Revenfeld (DAA 2018-20 s. 404-412, 25 poster) importeres i samme import som
 Walstorp og Muggele (projektejeren 2026-12-05), så L1b-L5 deles; årstalsundtagelsen gælder også Revenfeld.
+En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknisk linje med slægtens navn, fordi strukturwriteren kræver en linje under roden; appen viser ikke linjeniveauet for en sådan slægt (bygges i L4, web og mobil). Muggele beholder linjen »VIII«, fordi nummeret er trykt (projektejeren 2026-12-05).
 
 > Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
 
