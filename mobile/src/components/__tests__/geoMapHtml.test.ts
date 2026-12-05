@@ -75,7 +75,9 @@ describe('geoMapHtml', () => {
       const kilder: string[] = [];
       const kildeSpecs: KildeSpec[] = [];
       const kontroller: unknown[] = [];
-      const handlers: Record<string, () => void> = {};
+      const handlers: Record<string, (e?: { id: string }) => void> = {};
+      const billeder: StubImage[] = [];
+      const addImage = jest.fn();
       let fitBoundsKald = 0;
       let fitBoundsMaxZoom: unknown;
       const deaktiverbar = { disable: () => {} };
@@ -94,8 +96,8 @@ describe('geoMapHtml', () => {
         addLayer(l: Lag) { lag.push(l); }
         addControl(c: unknown) { kontroller.push(c); }
         fitBounds(_b: unknown, o: { maxZoom?: number }) { fitBoundsKald += 1; fitBoundsMaxZoom = o.maxZoom; }
-        hasImage() { return false; }
-        addImage() {}
+        hasImage(id: string) { return addImage.mock.calls.some(([navn]) => navn === id); }
+        addImage = addImage;
         getSource() { return {}; }
         easeTo() {}
       }
@@ -104,13 +106,31 @@ describe('geoMapHtml', () => {
         NavigationControl: class {},
         AttributionControl: class {},
       };
-      class StubImage { onload?: () => void; onerror?: () => void; src = ''; }
+      class StubImage {
+        onload?: () => void;
+        onerror?: () => void;
+        src = '';
+        constructor() { billeder.push(this); }
+      }
       const win = { ReactNativeWebView: { postMessage: () => {} } };
       const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
       expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
       expect(() => handlers.load()).not.toThrow();
-      return { lag, kilder, kildeSpecs, kontroller, fitBoundsKald, fitBoundsMaxZoom };
+      return { lag, kilder, kildeSpecs, kontroller, fitBoundsKald, fitBoundsMaxZoom, handlers, billeder, addImage };
     }
+
+    it('slår alle seks træmønstre op og indlæser højst ét billede pr. navn', () => {
+      const { handlers, billeder, addImage } = koer('explorer', 'k');
+      const navne = ['traer-z8', 'traer-z9', 'traer-z10', 'traer-z11', 'traer-z12', 'traer-z13'];
+      for (const id of [...navne, ...navne, 'andet', 'constructor']) handlers.styleimagemissing({ id });
+      expect(billeder).toHaveLength(6);
+      billeder.forEach((billede) => billede.onload!());
+      expect(addImage.mock.calls).toEqual(navne.map((navn, i) => [
+        navn, billeder[i], { pixelRatio: 128 / [16, 21, 27, 35, 46, 59][i] },
+      ]));
+      for (const id of navne) handlers.styleimagemissing({ id });
+      expect(billeder).toHaveLength(6);
+    });
 
     it('kort spor 2: usikre punkter er hule (paint læser omtrentlig)', () => {
       const { lag } = koer('explorer', 'k', [punkt('A', true)]);
@@ -144,12 +164,5 @@ describe('geoMapHtml', () => {
       expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
       expect(fitBoundsKald).toBe(1);
     });
-  });
-
-  it('indlæser træmønstret ved styleimagemissing', () => {
-    const html = geoMapHtml([punkt('A')], 'explorer', 'k');
-    expect(html).toContain('styleimagemissing');
-    expect(html).toContain('traer');
-    expect(html).toContain('hasImage');
   });
 });

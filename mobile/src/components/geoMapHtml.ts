@@ -2,7 +2,7 @@
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
 import { boundsOf } from '@daa/core';
-import { daaKortStil, protomapsKilde, TRAE_MOENSTER, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { daaKortStil, protomapsKilde, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
 
@@ -44,6 +44,7 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
     ? `<div id="forklaring">${KORT_FORKLARING}</div>`
     : '';
   const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: GLYPHS });
+  const traeMoenstre = Object.fromEntries(TRAE_MOENSTRE.map(({ navn, svg, pixelRatio }) => [navn, { svg, pixelRatio }]));
   const skrift = [...KORT_SKRIFTER.normal];
   // Pinned nøjagtig samme version som web's npm-installerede maplibre-gl (package.json) +
   // Subresource Integrity — undgår at et kompromitteret CDN kan injicere kode (sikkerhedsreview).
@@ -59,23 +60,24 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
 </head><body><div id="map"></div>${forklaring}<script>
   const POINTS = ${indlejr(points)};
   const STYLE = ${indlejr(style)};
-  const TRAE = ${indlejr({ navn: TRAE_MOENSTER.navn, svg: TRAE_MOENSTER.svg, pixelRatio: TRAE_MOENSTER.pixelRatio })};
+  const TRAER = ${indlejr(traeMoenstre)};
   const map = new maplibregl.Map({
     container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
     interactive: ${interactive}, attributionControl:{compact:${mode === 'mini'}},
   });
-  // Træmønstret til skovene indlæses første gang stilen beder om det (som web/traeMoenster.ts).
-  let traeImg = null;
-  map.on('styleimagemissing', (e) => {
-    if (e.id !== TRAE.navn || traeImg || map.hasImage(TRAE.navn)) return;
+  // Hvert træmønster indlæses første gang stilen beder om det (som web/traeMoenster.ts).
+  const indlaeses = Object.create(null);
+  map.on('styleimagemissing', ({ id }) => {
+    if (!Object.prototype.hasOwnProperty.call(TRAER, id) || indlaeses[id] || map.hasImage(id)) return;
+    const { svg, pixelRatio } = TRAER[id];
     const img = new Image();
-    traeImg = img;
+    indlaeses[id] = true;
     img.onload = () => {
-      traeImg = null;
-      if (!map.hasImage(TRAE.navn)) map.addImage(TRAE.navn, img, { pixelRatio: TRAE.pixelRatio });
+      delete indlaeses[id];
+      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio });
     };
-    img.onerror = () => { traeImg = null; };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE.svg);
+    img.onerror = () => { delete indlaeses[id]; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   });
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
   // Kort spor 2: usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule. Ingen kildelinje for
