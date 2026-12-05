@@ -45,35 +45,37 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     saetHoejde('lille');
   }
 
+  const vistPlacering = placering.tilstand === 'spoerger' ? placering.sidste
+    : placering.tilstand === 'klar' ? placering : undefined;
   const minPlacering = useMemo(() => {
-    if (placering.tilstand !== 'klar') return null;
-    const { lat, lon, noejagtighedM } = placering;
+    if (!vistPlacering) return null;
+    const { lat, lon, noejagtighedM } = vistPlacering;
     return { lat, lon, noejagtighedM };
-  }, [placering]);
+  }, [vistPlacering]);
   const afstandsPlacering = useMemo(() => {
-    if (!minPlacering || placering.tilstand !== 'klar' || !placering.omtrentlig) return minPlacering;
+    if (!minPlacering || !vistPlacering?.omtrentlig) return minPlacering;
     // Grov tilladelse skal også skjule retningen, hvis OS returnerer en lille radius.
     return { ...minPlacering, noejagtighedM: Math.max(1001, minPlacering.noejagtighedM ?? 0) };
-  }, [minPlacering, placering]);
+  }, [minPlacering, vistPlacering]);
 
   const kamera = useRef({ startet: false, startsoegning: false, placering: 'start' as 'start' | 'manuel' | 'faerdig' });
   useEffect(() => {
     const tilstand = kamera.current;
-    const skalFlyve = minPlacering && (tilstand.placering === 'manuel'
-      || (tilstand.placering === 'start' && harTilladelse && erIDanmarksUdsnit(minPlacering)));
+    const skalFlyve = placering.tilstand === 'klar' && (tilstand.placering === 'manuel'
+      || (fane && tilstand.placering === 'start' && harTilladelse && erIDanmarksUdsnit(placering)));
     if (skalFlyve) {
-      kort.current?.flyvTil(minPlacering.lat, minPlacering.lon, PLACERINGSZOOM);
+      kort.current?.flyvTil(placering.lat, placering.lon, PLACERINGSZOOM);
     } else if (!tilstand.startet) {
       kort.current?.visUdsnit(DANMARK_HJOERNER);
     }
     tilstand.startet = true;
-    if (minPlacering) tilstand.placering = 'faerdig';
+    if (placering.tilstand === 'klar') tilstand.placering = 'faerdig';
 
     if (harTilladelse && placering.tilstand === 'ukendt' && !tilstand.startsoegning) {
       tilstand.startsoegning = true;
       void find(false);
     }
-  }, [find, harTilladelse, minPlacering, placering.tilstand]);
+  }, [fane, find, harTilladelse, placering]);
 
   const rydValg = useCallback(() => {
     vaelg(null);
@@ -240,7 +242,8 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
           bundPadding={bundPadding}
           onStedTryk={aabnStedFraKort}
           onKlyngeTryk={aabnKlynge}
-          onUdsnitAendret={(nytBbox, nytZoom) => {
+          onUdsnitAendret={(nytBbox, nytZoom, bruger) => {
+            if (bruger && kamera.current.placering === 'start') kamera.current.placering = 'faerdig';
             zoom.current = nytZoom;
             saetBbox(nytBbox);
           }}

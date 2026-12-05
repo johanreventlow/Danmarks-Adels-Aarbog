@@ -112,7 +112,7 @@ test('viser placeringstilbud og steder i kortudsnittet, som følger kortets bev�
   expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();
   expect(screen.getByText('Prøvegård')).toBeOnTheScreen();
   expect(mockKort.bundPadding).toBe(150);
-  act(() => mockKort.onUdsnitAendret([9, 55.05, 11, 55.07], 12));
+  act(() => mockKort.onUdsnitAendret([9, 55.05, 11, 55.07], 12, false));
   expect(screen.queryByText('Prøvegård')).toBeNull();
   expect(screen.getByText('Prøveeng')).toBeOnTheScreen();
   expect(find).not.toHaveBeenCalled();
@@ -247,11 +247,47 @@ test('starter med Danmarks bbox og flyver til den tilladte position, når den bl
   expect(mockFlyvTil).toHaveBeenCalledWith(lokalPlacering.lat, lokalPlacering.lon, 11);
 });
 
-test('slægtens kort starter i udsnittet selv med en kendt position', () => {
+test('en brugerbevægelse afbryder startcentrering, og Min placering kan stadig flyve', () => {
+  placering({ tilstand: 'ukendt' }, true);
+  const { rerender } = render(<KortSkaerm fane />);
+  expect(find).toHaveBeenCalledWith(false);
+  placering({ tilstand: 'spoerger' }, true);
+  rerender(<KortSkaerm fane />);
+  act(() => mockKort.onUdsnitAendret([9, 55, 11, 57], 9, true));
+
   placering(lokalPlacering, true);
-  render(<KortSkaerm fane={false} />);
+  rerender(<KortSkaerm fane />);
+  expect(mockFlyvTil).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByRole('button', { name: 'Min placering' }));
+  expect(find).toHaveBeenLastCalledWith();
+  placering({ tilstand: 'spoerger', sidste: lokalPlacering }, true);
+  rerender(<KortSkaerm fane />);
+  expect(mockFlyvTil).not.toHaveBeenCalled();
+  expect(mockKort.minPlacering).toEqual({ lat: lokalPlacering.lat, lon: lokalPlacering.lon, noejagtighedM: 20 });
+  expect(screen.getByText('I nærheden')).toBeOnTheScreen();
+  const ny = { ...lokalPlacering, lat: 55.01 };
+  placering(ny, true);
+  rerender(<KortSkaerm fane />);
+  expect(mockFlyvTil).toHaveBeenCalledWith(ny.lat, ny.lon, 11);
+});
+
+test('slægtens kort starter i Danmarksudsnittet med kendt position og kan flyve ved manuelt tryk', () => {
+  placering(lokalPlacering, true);
+  const { rerender } = render(<KortSkaerm fane={false} />);
+  expect(mockFlyvTil).not.toHaveBeenCalled();
+  const [vest, syd, oest, nord] = DANMARK_BBOX;
+  expect(mockVisUdsnit).toHaveBeenCalledWith([
+    expect.objectContaining({ lat: syd, lon: vest }), expect.objectContaining({ lat: nord, lon: oest }),
+  ]);
   expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();
   expect(screen.queryByText('I nærheden')).toBeNull();
+
+  fireEvent.press(screen.getByRole('button', { name: 'Min placering' }));
+  expect(find).toHaveBeenCalledWith();
+  placering({ ...lokalPlacering }, true);
+  rerender(<KortSkaerm fane={false} />);
+  expect(mockFlyvTil).toHaveBeenCalledWith(lokalPlacering.lat, lokalPlacering.lon, 11);
 });
 
 test('runder afstanden ved en omtrentlig position og fjerner kompasretningen', () => {

@@ -1,13 +1,15 @@
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+type KlarPlacering = { tilstand: 'klar'; lat: number; lon: number; noejagtighedM: number | null; omtrentlig: boolean };
+
 export type Placering =
   | { tilstand: 'ukendt' }
-  | { tilstand: 'spoerger' }
+  | { tilstand: 'spoerger'; sidste?: KlarPlacering }
   | { tilstand: 'afvist' }
   | { tilstand: 'slaaetFra' }
   | { tilstand: 'ingenPosition' }
-  | { tilstand: 'klar'; lat: number; lon: number; noejagtighedM: number | null; omtrentlig: boolean };
+  | KlarPlacering;
 
 async function hentPosition(): Promise<Location.LocationObject | null> {
   let tidsfrist: ReturnType<typeof setTimeout> | undefined;
@@ -44,7 +46,9 @@ export function useMinPlacering(): { placering: Placering; find(spoerg?: boolean
     if (aktivSoegning.current) return aktivSoegning.current;
 
     harSoegt.current = true;
-    setPlacering({ tilstand: 'spoerger' });
+    setPlacering((forrige) => forrige.tilstand === 'klar'
+      ? { tilstand: 'spoerger', sidste: forrige }
+      : { tilstand: 'spoerger' });
     const soegning = (async () => {
       try {
         const tjenesterAktive = await Location.hasServicesEnabledAsync();

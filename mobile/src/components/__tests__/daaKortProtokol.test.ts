@@ -5,7 +5,7 @@ describe('laesFraKort', () => {
     { t: 'klar' },
     { t: 'stedTryk', noegle: '55.50000,10.50000' },
     { t: 'klyngeTryk', noegler: ['a', 'b'] },
-    { t: 'udsnit', bbox: [179, 54, 185, 57], center: [182, 55], zoom: 0 },
+    { t: 'udsnit', bbox: [179, 54, 185, 57], center: [182, 55], zoom: 0, bruger: true },
   ])('accepterer $t', (besked) => {
     expect(laesFraKort(JSON.stringify(besked))).toEqual(besked);
   });
@@ -19,9 +19,10 @@ describe('laesFraKort', () => {
     '{"t":"stedTryk","noegle":12}',
     '{"t":"klyngeTryk","noegler":["a",3]}',
     '{"t":"klyngeTryk","noegler":"a"}',
-    '{"t":"udsnit","bbox":[8,54,15,57],"center":[10,55],"zoom":1e999}',
-    '{"t":"udsnit","bbox":[8,54,15],"center":[10,55],"zoom":6}',
-    '{"t":"udsnit","bbox":[8,54,15,57],"center":[10,"55"],"zoom":6}',
+    '{"t":"udsnit","bbox":[8,54,15,57],"center":[10,55],"zoom":1e999,"bruger":false}',
+    '{"t":"udsnit","bbox":[8,54,15],"center":[10,55],"zoom":6,"bruger":false}',
+    '{"t":"udsnit","bbox":[8,54,15,57],"center":[10,"55"],"zoom":6,"bruger":false}',
+    '{"t":"udsnit","bbox":[8,54,15,57],"center":[10,55],"zoom":6,"bruger":"true"}',
   ])('afviser %s', (data) => {
     expect(laesFraKort(data)).toBeNull();
   });

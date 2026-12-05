@@ -16,7 +16,7 @@ export type FraKort =
   | { t: 'klar' }
   | { t: 'stedTryk'; noegle: string }
   | { t: 'klyngeTryk'; noegler: string[] }
-  | { t: 'udsnit'; bbox: Bbox; center: [number, number]; zoom: number };
+  | { t: 'udsnit'; bbox: Bbox; center: [number, number]; zoom: number; bruger: boolean };
 
 export const DANMARK_BBOX: Bbox = [8, 54.5, 15.2, 57.8];
 export const KLYNGE_LOFT_ZOOM = 15;
@@ -36,7 +36,7 @@ export function laesFraKort(data: string): FraKort | null {
   }
   if (!ra || typeof ra !== 'object' || Array.isArray(ra)) return null;
 
-  const { t, noegle, noegler, bbox, center, zoom } = ra as Record<string, unknown>;
+  const { t, noegle, noegler, bbox, center, zoom, bruger } = ra as Record<string, unknown>;
   switch (t) {
     case 'klar':
       return { t };
@@ -46,7 +46,8 @@ export function laesFraKort(data: string): FraKort | null {
       return Array.isArray(noegler) && noegler.every((n) => typeof n === 'string') ? { t, noegler } : null;
     case 'udsnit':
       return erTalraekke(bbox, 4) && erTalraekke(center, 2) && typeof zoom === 'number' && Number.isFinite(zoom)
-        ? { t, bbox, center, zoom }
+        && typeof bruger === 'boolean'
+        ? { t, bbox, center, zoom, bruger }
         : null;
     default:
       return null;

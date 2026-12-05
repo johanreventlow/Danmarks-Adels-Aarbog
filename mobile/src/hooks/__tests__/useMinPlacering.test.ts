@@ -86,6 +86,27 @@ it('opgiver efter 10 sekunder og ignorerer svar fra det udløbne forsøg', async
   expect(result.current.placering).toMatchObject({ tilstand: 'klar', lat: 55.12345 });
 });
 
+it('beholder sidste klare placering under ny søgning og rydder den ved fejl', async () => {
+  const { result } = renderHook(useMinPlacering);
+  await act(() => result.current.find());
+  const sidste = result.current.placering;
+  expect(sidste.tilstand).toBe('klar');
+
+  let afvis!: (fejl: Error) => void;
+  jest.mocked(Location.getCurrentPositionAsync).mockImplementationOnce(
+    () => new Promise((_resolve, reject) => { afvis = reject; }),
+  );
+  let soegning!: Promise<void>;
+  await act(async () => { soegning = result.current.find(); });
+  expect(result.current.placering).toEqual({ tilstand: 'spoerger', sidste });
+
+  await act(async () => {
+    afvis(new Error('Position utilgængelig'));
+    await soegning;
+  });
+  expect(result.current.placering).toEqual({ tilstand: 'ingenPosition' });
+});
+
 it.each([
   ['iOS med reduceret nøjagtighed', { ios: { scope: 'whenInUse', accuracy: 'reduced' } } as const, 80, true],
   ['Android med grov placering', { android: { accuracy: 'coarse' } } as const, null, true],

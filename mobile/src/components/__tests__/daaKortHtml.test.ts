@@ -41,6 +41,8 @@ function koerHtml() {
     getCenter: jest.fn().mockReturnValue({ lng: 11, lat: 56 }),
     getZoom: () => 6,
     getCanvas: () => ({ clientHeight: 700 }),
+    getPadding: jest.fn().mockReturnValue({ bottom: 0 }),
+    isMoving: jest.fn().mockReturnValue(false),
     project: () => ({ x: 50, y: 80 }),
     queryRenderedFeatures: jest.fn().mockReturnValue([]),
     setPaintProperty: jest.fn(),
@@ -65,7 +67,8 @@ function koerHtml() {
   return {
     map, opret, postMessage, stederKilde, placeringKilde,
     load: () => handlers.load(),
-    flyt: () => handlers.moveend(),
+    flyt: (e: object = {}) => (handlers.moveend as (e: object) => unknown)(e),
+    traek: (e: object) => (handlers.move as ((e: object) => unknown) | undefined)?.(e),
     tryk: () => (handlers.click as (e: object) => unknown)({ point: { x: 50, y: 80 } }),
     modtag: (besked: object, platform: 'ios' | 'android' = 'ios') => {
       const lyttere = platform === 'ios' ? vindueslyttere : dokumentlyttere;
@@ -190,26 +193,54 @@ it('ignorerer et klyngesvar fra før et nyt sæt steder', async () => {
   expect(h.map.easeTo).not.toHaveBeenCalled();
 });
 
-it('neddrosler udsnit og sender det sidste udsnit efter 250 ms', () => {
+it('melder første brugerbevægelse straks og neddrosler efterfølgende udsnit til 250 ms', () => {
   const h = koerHtml();
   h.load();
   h.flyt();
   h.map.getCenter.mockReturnValue({ lng: 12, lat: 56 });
   h.flyt();
   jest.advanceTimersByTime(249);
-  const udsnit = { t: 'udsnit', bbox: [8, 54, 15, 58], center: [11, 56], zoom: 6 };
+  const udsnit = { t: 'udsnit', bbox: [8, 54, 15, 58], center: [11, 56], zoom: 6, bruger: false };
   expect(h.beskeder().filter((b) => b.t === 'udsnit')).toEqual([udsnit]);
   jest.advanceTimersByTime(1);
   expect(h.beskeder().filter((b) => b.t === 'udsnit')).toEqual([udsnit, { ...udsnit, center: [12, 56] }]);
+  h.traek({ originalEvent: {} });
+  expect(h.beskeder().at(-1)).toMatchObject({ t: 'udsnit', bruger: true });
+  h.traek({ originalEvent: {} });
+  expect(h.beskeder()).toHaveLength(4);
+  h.flyt({ originalEvent: {} });
+  jest.advanceTimersByTime(250);
+  expect(h.beskeder().at(-1)).toMatchObject({ t: 'udsnit', bruger: true });
 });
 
-it('sætter padding før en kamerakommando kan afbryde overgangen', () => {
+it('animerer padding roligt og bruger seneste værdi efter en igangværende bevægelse', () => {
   const h = koerHtml();
   h.load();
+  h.modtag({ t: 'padding', bund: 100 });
+  expect(h.map.easeTo).toHaveBeenLastCalledWith({ padding: { bottom: 100 }, duration: 200 });
+  h.map.isMoving.mockReturnValue(true);
   h.modtag({ t: 'padding', bund: 160 });
-  h.modtag({ t: 'visUdsnit', bbox: [9, 54, 11, 57] });
-  expect(h.map.jumpTo).toHaveBeenCalledWith({ padding: { bottom: 160 } });
-  expect(h.map.jumpTo.mock.invocationCallOrder[0]).toBeLessThan(h.map.fitBounds.mock.invocationCallOrder[0]);
+  h.modtag({ t: 'padding', bund: 200 });
+  expect(h.map.easeTo).toHaveBeenCalledTimes(1);
+  expect(h.map.jumpTo).not.toHaveBeenCalled();
+
+  h.map.isMoving.mockReturnValue(false);
+  h.flyt();
+  jest.advanceTimersByTime(0);
+  expect(h.map.easeTo).toHaveBeenCalledTimes(2);
+  expect(h.map.easeTo).toHaveBeenLastCalledWith({ padding: { bottom: 200 }, duration: 200 });
+
+  // En flyvning kan afbryde også selve padding-animationen.
+  h.map.getPadding.mockReturnValue({ bottom: 150 });
+  h.modtag({ t: 'flyvTil', lon: 11, lat: 55 });
+  h.flyt();
+  jest.advanceTimersByTime(0);
+  expect(h.map.easeTo).toHaveBeenCalledTimes(3);
+  expect(h.map.easeTo).toHaveBeenLastCalledWith({ padding: { bottom: 200 }, duration: 200 });
+  h.map.getPadding.mockReturnValue({ bottom: 200 });
+  h.flyt();
+  jest.advanceTimersByTime(0);
+  expect(h.map.easeTo).toHaveBeenCalledTimes(3);
 });
 
 it('anvender faste overgange på kamerakommandoer og gendanner kameraet direkte', () => {

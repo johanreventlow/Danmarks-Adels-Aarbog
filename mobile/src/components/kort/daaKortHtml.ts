@@ -41,19 +41,26 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   let bundPadding = 0;
   let sidsteUdsnit = -Infinity;
   let udsnitTimer;
+  let brugerFlytter = false;
 
-  function sendUdsnit() {
+  function sendUdsnit(bruger = false, straks = false) {
     clearTimeout(udsnitTimer);
     const nu = Date.now();
     const vent = sidsteUdsnit + UDSNIT_INTERVAL - nu;
-    if (vent > 0) {
-      udsnitTimer = setTimeout(sendUdsnit, vent);
+    if (!straks && vent > 0) {
+      udsnitTimer = setTimeout(() => sendUdsnit(bruger), vent);
       return;
     }
     sidsteUdsnit = nu;
     const [vestsyd, oestnord] = map.getBounds().toArray();
     const { lng, lat } = map.getCenter();
-    send({ t: 'udsnit', bbox: [...vestsyd, ...oestnord], center: [lng, lat], zoom: map.getZoom() });
+    send({ t: 'udsnit', bbox: [...vestsyd, ...oestnord], center: [lng, lat], zoom: map.getZoom(), bruger });
+  }
+
+  const paddingMangler = () => map.getPadding().bottom !== bundPadding;
+  function anvendPadding() {
+    if (map.isMoving() || !paddingMangler()) return;
+    map.easeTo({ padding: { bottom: bundPadding }, duration: 200 });
   }
 
   function placeringGeojson(her) {
@@ -99,7 +106,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         break;
       case 'padding':
         bundPadding = Math.max(0, Math.min(besked.bund, map.getCanvas().clientHeight - 1));
-        map.jumpTo({ padding: { bottom: bundPadding } });
+        anvendPadding();
         break;
       case 'flyvTil':
         map.flyTo({ center: [besked.lon, besked.lat], zoom: besked.zoom ?? map.getZoom(), duration: VARIGHED });
@@ -203,7 +210,18 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     window.addEventListener('message', modtag);
     document.addEventListener('message', modtag);
     map.on('click', tryk);
-    map.on('moveend', sendUdsnit);
+    map.on('move', (e) => {
+      if (!e.originalEvent || brugerFlytter) return;
+      brugerFlytter = true;
+      // Meld bevægelsen nu, så startplaceringen ikke overtager midt i en gestus.
+      sendUdsnit(true, true);
+    });
+    map.on('moveend', (e) => {
+      brugerFlytter = false;
+      sendUdsnit(Boolean(e.originalEvent));
+      // moveend kan også komme synkront, når næste kamerakommando afbryder den forrige.
+      if (paddingMangler()) setTimeout(anvendPadding, 0);
+    });
     send({ t: 'klar' });
     sendUdsnit();
   });
