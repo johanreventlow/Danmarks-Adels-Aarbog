@@ -87,12 +87,12 @@ def _profiler(mappe):
     return sorted(ud, key=lambda x: (bim.KLASSE_RAEKKEFOELGE.index(x[2]["klasser"][0]), x[2]["profile_id"]))
 
 
-def _pakke(profiler, mappe):
+def _pakke(profiler, mappe, valg="ja"):
     afg = []
     for i, (_, _, kp) in enumerate(profiler):
         klasse = kp["klasser"][0]
         if bim.NOEGLEKONTRAKT[klasse]["kraever_afgoerelse"]:
-            afg.extend({"noegle": _record_noegle(klasse, i, j), "art": "gennemsyn", "valg": "ja",
+            afg.extend({"noegle": _record_noegle(klasse, i, j), "art": "gennemsyn", "valg": valg,
                         "profile_id": kp["profile_id"], "input_sha256": _s(str(j)), "begrundelse": ""}
                        for j in range(kp["expected_counts"][bim.TAELLING[klasse]]))
     pkg = {"schema_version": ap.SCHEMA_VERSION, "import_key": "testimport-kaede",
@@ -131,9 +131,10 @@ def _falsk_manifest(kp, pakke_sha, trin, *, import_id=IMPORT_ID):
     }
 
 
-def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=True, udelad_klasse=None):
+def _byg_kaede(mappe, *, aendr_manifest=None, aendr_kaede=None, autorisation=True, udelad_klasse=None,
+               valg="ja"):
     profiler = [p for p in _profiler(mappe) if p[2]["klasser"] != [udelad_klasse]]
-    pakke_sti, pakke_sha = _pakke(profiler, mappe)
+    pakke_sti, pakke_sha = _pakke(profiler, mappe, valg)
     steps = []
     for i, (fil, _, kp) in enumerate(profiler):
         m = _falsk_manifest(kp, pakke_sha, i)
@@ -186,6 +187,13 @@ def _kaede(sti):
 
 def _skriv(sti, data):
     sti.write_text(json.dumps(data), encoding="utf-8")
+
+
+@pytest.mark.parametrize("valg", sorted(bim.SKRIV_VALG))
+def test_driveren_godtager_alle_manifestbyggerens_skrivevalg(tmp_path, valg):
+    """Driverens afstemning følger manifestbyggerens lukkede liste: både "ja" og "ok" giver en operation."""
+    res = _koer_kaede(_byg_kaede(tmp_path, valg=valg), modus="apply", runner=FakeDB())
+    assert res["status"] == "faerdig", res.get("fejl")
 
 
 def test_hele_kaeden_koeres_trin_for_trin(tmp_path):

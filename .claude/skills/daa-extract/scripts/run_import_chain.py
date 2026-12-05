@@ -282,7 +282,7 @@ def _afstem_operationer(operations: list, klasse: str, pid: str, pakke: dict) ->
         return
     ja = {
         afgoerelse_noegle_tekst(a["art"], n): n["record_key"]
-        for a in pakke["afgoerelser"] if a["profile_id"] == pid and a["valg"] == "ja"
+        for a in pakke["afgoerelser"] if a["profile_id"] == pid and a["valg"] in bim.SKRIV_VALG
         and (n := a["noegle"]).get("klasse", "source_evidence") == klasse
         and n.keys() == set(kontrakt["noegle_felter"])
     }
