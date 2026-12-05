@@ -23,7 +23,7 @@ Eksempelpersoner i tegningerne er afdøde Reventlowere fra bogen; tests bruger o
 | Fremhævede kort | Beige (`surface-sunken`) med kant, **ikke** sort og ikke bordeaux | »Hjem A – Dagens blad i beige« |
 | Slægterne | Ark nedefra; et tryk på fanen åbner **altid** arket | »Slægterne som ark nedefra« |
 | Slægtens side | C: A's top (våben i midten) + B's felter (to kolonner) | »Slægtens side C« |
-| Ikoner | Borg A (to tårne og port), skjold A (skjold med kors) | »Borg og skjold – ikonudkast« |
+| Ikoner | Borg A (slot med spir og flag), skjold A (rent skjold) | »Borg og skjold – ikonudkast« |
 | Menu, Dit stamtræ, Kort | Tegningerne er udgangspunktet | »Venstremenuen«, »Dit stamtræ – …«, »Kort – her hvor jeg står« |
 
 Fravalgte tegninger (Hjem B, bordeaux-kortet, Slægterne som side, slægtens side A og B) bliver stående på lærredet til
@@ -68,8 +68,9 @@ Fem faner i denne rækkefølge: **Hjem · Slægterne · Dit stamtræ · Kort · 
 - Ikonerne Borg A og Skjold A tegnes som egne SVG-komponenter efter mønstret i `BookmarkIcon.tsx`
   (`react-native-svg`, én kilde pr. glyf). De andre tre beholder Ionicons, så længe de passer i stregtykkelse.
   Stierne fra tegningen (viewBox 24, `stroke-width` 1.6, ingen fyld):
-  - Borg A: `M3 21V7h2v2h2V7h2v5h6V7h2v2h2V7h2v14z`, `M10 21v-3.5a2 2 0 0 1 4 0V21`, `M12 12V9`
-  - Skjold A: `M12 3l7.5 2.6V11c0 5-3.2 8.6-7.5 10-4.3-1.4-7.5-5-7.5-10V5.6z`, `M12 7v10M8 11h8`
+  - Borg A (`stroke-linecap` round): `M2.5 21V10L5 6l2.5 4v3H9V9l1.5-3h.75v1h1.5V6h.75L15 9v4h1.5v-3L19 6l2.5 4v11z`, `M2.5 10h5M16.5 10h5M7.5 13h9M7.5 13v8M16.5 13v8`, `M5 6V2.5h2.5v2H5M19 6V2.5h2.5v2H19`, `M10.5 21v-2.5a1.5 1.5 0 0 1 3 0V21`, `M5 14.5v2M19 14.5v2`
+  - Skjold A: `M4.5 4h15v7c0 5.2-3.4 8.7-7.5 10-4.1-1.3-7.5-4.8-7.5-10z`
+  - Rettet 6/12: de første stier her var fra et tidligere udkast og ikke de valgte A-ikoner.
 - Aktiv fane: `bordeaux`; inaktiv: `ink-muted`. Fanetekst på mindst 11 px.
 
 ### Slægterne-fanen åbner altid arket

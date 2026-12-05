@@ -5,21 +5,41 @@
 //  C · Spor      — fuldskærms native snap-scroll-spor (lodret=generation, vandret=søskende;
 //                  flydende momentum + snap til midte; haptik pr. landing).
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LoadGate } from '../../components/LoadGate';
-import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
+import { LoadGate } from '@/components/LoadGate';
+import { TabTopBar } from '@/components/TabTopBar';
+import { TopBar } from '@/components/TopBar';
+import { BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, linjernesYngste, synligeLinjer, synligeSenestSet, traeTitel, visCentrer } from '@daa/core';
-import { PersonPicker } from '../../components/PersonPicker';
-import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '../../data/selectors';
-import type { Model, ModelPerson } from '../../data/types';
-import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius, Shadow } from '../../theme/tokens';
+import { PersonPicker } from '@/components/PersonPicker';
+import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '@/data/selectors';
+import type { Model, ModelPerson } from '@/data/types';
+import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
+import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
-export default function TreeScreen() {
+// Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
+// anvendes igen ved ny model, men ikke når man kommer tilbage fra en personside.
+export function TraeSkaerm({ trae, fokus }: { trae: TraeNoegle; fokus?: string }) {
+  const router = useRouter();
+  const loadEpoch = useStore((s) => s.loadEpoch);
+  const anvendt = useRef<{ id: string; loadEpoch: number } | null>(null);
+  useFocusEffect(useCallback(() => {
+    const state = useStore.getState();
+    state.aktiverTrae(trae);
+    if (!fokus || typeof fokus !== 'string') {
+      anvendt.current = null;
+      return;
+    }
+    const id = state.canonicalId(fokus);
+    if (!state.model?.byId[id] || (anvendt.current?.loadEpoch === loadEpoch && anvendt.current.id === id)) return;
+    anvendt.current = { id, loadEpoch };
+    state.setFocus(id);
+  }, [trae, fokus, loadEpoch]));
   const insets = useSafeAreaInsets();
+  const erAktiv = useStore((s) => s.aktivtTrae === trae);
   const model = useStore((s) => s.model);
   const variant = useStore((s) => s.variant);
   const setVariant = useStore((s) => s.setVariant);
@@ -58,10 +78,20 @@ export default function TreeScreen() {
     return ud;
   }, [model, rootId, meId, senestSet]);
 
-  return (
-    <LoadGate>
-      <View style={{ flex: 1, paddingTop: insets.top }}>
-        <View style={styles.head}>
+  const Bar = trae === 'dit' ? TabTopBar : TopBar;
+  const header = (
+    <Bar title={trae === 'dit' ? 'Dit stamtræ' : 'Slægtens stamtræ'}>
+      {model && (
+        <View style={styles.controls}>
+          {focusId && model.byId[focusId] ? (
+            <View style={styles.startFra}>
+              <Mono color={Colors.goldInk} style={styles.viser}>Viser</Mono>
+              <Serif size={Type.body.fontSize} numberOfLines={1} style={{ flex: 1 }}>{model.byId[focusId].name}</Serif>
+              <Pressable onPress={() => setSkiftAaben(true)} style={styles.skift} accessibilityRole="button" accessibilityLabel="Skift person i fokus">
+                <BtnLabel color={Colors.bordeaux}>Skift ▾</BtnLabel>
+              </Pressable>
+            </View>
+          ) : null}
           <View style={styles.segment}>
             <Segment label="Fokus" active={variant === 'A'} onPress={() => setVariant('A')} />
             <Segment label="Kolonner" active={variant === 'B'} onPress={() => setVariant('B')} />
@@ -75,21 +105,28 @@ export default function TreeScreen() {
               ))}
             </ScrollView>
           ) : null}
-          {model && focusId && model.byId[focusId] ? (
-            <View style={styles.startFra}>
-              <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.12, textTransform: 'uppercase' }}>Viser</Mono>
-              <Serif size={15} numberOfLines={1} style={{ flex: 1 }}>{model.byId[focusId].name}</Serif>
-              <Pressable onPress={() => setSkiftAaben(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Skift person i fokus">
-                <BtnLabel size={13} color={Colors.bordeaux}>Skift ▾</BtnLabel>
-              </Pressable>
-            </View>
-          ) : null}
         </View>
+      )}
+    </Bar>
+  );
+
+  return (
+    <LoadGate header={header}>
+      <View style={{ flex: 1 }}>
+        {trae === 'dit' && (
+          <Pressable
+            accessibilityRole="link"
+            style={styles.slaegtskabLink}
+            onPress={() => router.push('/slaegtskab')}>
+            <BtnLabel color={Colors.bordeaux}>Er vi i familie? ›</BtnLabel>
+          </Pressable>
+        )}
         <PersonPicker visible={skiftAaben} title="Start fra" forslag={forslag}
           onClose={() => setSkiftAaben(false)}
           onPick={(id) => { setFocus(id); setSkiftAaben(false); }} />
 
-        {!model ? null : variant === 'B' ? (
+        {/* Den skjulte træskærm (fane eller slægtens stak) tegner ikke det andet træs tilstand. */}
+        {!model || !erAktiv ? null : variant === 'B' ? (
           <VariantB model={model} insets={insets} />
         ) : variant === 'C' ? (
           <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson} linjeNavn={model.lineage?.navn ?? {}} />
@@ -541,7 +578,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn }: { model: Mod
 function Segment({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={[styles.seg, active && styles.segActive]}>
-      <BtnLabel size={12.5} color={active ? Colors.bordeaux : '#8a8170'}>{label}</BtnLabel>
+      <BtnLabel size={12.5} color={active ? Colors.bordeaux : Colors.inkMuted}>{label}</BtnLabel>
     </Pressable>
   );
 }
@@ -577,12 +614,16 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, selected, onFo
 }
 
 const styles = StyleSheet.create({
-  head: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, backgroundColor: Colors.surfaceGround, zIndex: 20 },
-  segment: { flexDirection: 'row', backgroundColor: Colors.surfaceSunken, borderRadius: 11, padding: 3, gap: 3 },
-  seg: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 8 },
+  slaegtskabLink: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignSelf: 'flex-start', marginHorizontal: 16 },
+  controls: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
+  segment: { flexDirection: 'row', backgroundColor: Colors.surfaceSunken, borderRadius: Radius.field, padding: Space[1], gap: Space[1] },
+  seg: { flex: 1, minHeight: NavigationSize.pressTarget, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.badge },
   segActive: { backgroundColor: Colors.surfaceRaised, ...Shadow.card },
-  linjeRow: { gap: 7, paddingVertical: 10, paddingRight: 16 },
-  linjeChip: { paddingHorizontal: 13, paddingVertical: 6, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth },
+  linjeRow: { gap: Space[2], paddingTop: Space[2], paddingRight: Space[4] },
+  linjeChip: {
+    minHeight: NavigationSize.pressTarget, justifyContent: 'center', paddingHorizontal: Space[3],
+    borderRadius: Radius.chip, borderWidth: StyleSheet.hairlineWidth,
+  },
   linjeChipActive: { backgroundColor: Colors.bordeaux, borderColor: Colors.bordeaux },
   linjeChipIdle: { backgroundColor: Colors.surfaceSunken, borderColor: Border.light },
   connector: { width: 1, backgroundColor: 'rgba(34,31,26,0.22)', alignSelf: 'center', marginVertical: 5 },
@@ -600,7 +641,9 @@ const styles = StyleSheet.create({
   // Fallback-ring (ubevist generations-nabo): dæmpet gul kant+baggrund, adskiller sig klart fra
   // bevist parentsOf-kæde (bCardIdle/bCardSelected) — spejler web (Folgesvend.tsx §Kolonner).
   bCardFallback: { borderRadius: 12, padding: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.gold, backgroundColor: '#faf1dc' },
-  startFra: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  startFra: { flexDirection: 'row', alignItems: 'center', gap: Space[2] },
+  viser: { fontSize: Type.label.fontSize, textTransform: 'uppercase' },
+  skift: { minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center' },
   bMidteBtn: { marginTop: 6, alignSelf: 'flex-start', paddingVertical: 4 },
   bOpenBtn: { marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7, alignItems: 'center' },
   // Variant C

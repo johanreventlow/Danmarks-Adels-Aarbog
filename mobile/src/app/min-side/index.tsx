@@ -4,13 +4,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { InitialBadge } from '../../components/InitialBadge';
-import { PersonPicker } from '../../components/PersonPicker';
-import { TopBar } from '../../components/TopBar';
-import { LoginSheet } from '../../components/redaktion/LoginSheet';
-import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
-import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Radius } from '../../theme/tokens';
+import { InitialBadge } from '@/components/InitialBadge';
+import { PersonPicker } from '@/components/PersonPicker';
+import { TopBar } from '@/components/TopBar';
+import { LoginSheet } from '@/components/redaktion/LoginSheet';
+import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
+import { selectMeId, useStore } from '@/store/useStore';
+import { Border, Colors, Radius } from '@/theme/tokens';
 
 export default function Konto() {
   const router = useRouter();
@@ -29,7 +29,7 @@ export default function Konto() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
-      <TopBar title="Konto" showBack={false} />
+      <TopBar title="Min side" />
       <ScrollView contentContainerStyle={{ padding: 18 }}>
         {session ? (
           <View style={styles.card}>

@@ -1,17 +1,19 @@
 // Er vi i familie? (README §5.4) — tro port af v2-designet (linje 546-597).
 // To person-felter A & B (→ person-vælger M1), "sæt mig"-genvej, mørkt resultat-kort med
 // relations-etiket + fælles ane, og "Forbindelsen, trin for trin"-tidslinje (A → LCA → B).
-import { useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LoadGate } from '../../components/LoadGate';
-import { PersonPicker } from '../../components/PersonPicker';
-import { Body, Kicker, Mono, Serif } from '../../components/Typography';
+import { LoadGate } from '@/components/LoadGate';
+import { PersonPicker } from '@/components/PersonPicker';
+import { TopBar } from '@/components/TopBar';
+import { Body, Kicker, Mono, Serif } from '@/components/Typography';
 import { computeRelationship, trinLed, type RelationResult } from '@daa/core';
-import type { Konfidens } from '../../data/types';
-import { chooseMeSlot } from '../../lib/relateSlot';
-import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius, Shadow } from '../../theme/tokens';
+import type { Konfidens } from '@/data/types';
+import { chooseMeSlot } from '@/lib/relateSlot';
+import { selectMeId, useStore } from '@/store/useStore';
+import { Border, Colors, Fonts, Radius, Shadow, Space } from '@/theme/tokens';
 
 // Sandsynlig/formodet/omstridt vises som usikre; sikker/uangivet flages ikke.
 function konfTekst(k?: Konfidens): string {
@@ -30,6 +32,20 @@ function korroborationsTekst(rel: RelationResult): string {
 
 export default function RelateScreen() {
   const insets = useSafeAreaInsets();
+  const { a: aParam, b: bParam } = useLocalSearchParams<{ a?: string; b?: string }>();
+  const loadEpoch = useStore((s) => s.loadEpoch);
+  const anvendt = useRef<{ a?: string; b?: string; loadEpoch: number } | null>(null);
+  useFocusEffect(useCallback(() => {
+    const a = typeof aParam === 'string' ? aParam : undefined;
+    const b = typeof bParam === 'string' ? bParam : undefined;
+    if (anvendt.current?.loadEpoch === loadEpoch && anvendt.current.a === a && anvendt.current.b === b) return;
+    anvendt.current = { a, b, loadEpoch };
+    const { canonicalId } = useStore.getState();
+    useStore.setState({
+      ...(a !== undefined ? { relA: a ? canonicalId(a) : null } : {}),
+      ...(b !== undefined ? { relB: b ? canonicalId(b) : null } : {}),
+    });
+  }, [aParam, bParam, loadEpoch]));
   const model = useStore((s) => s.model);
   const relA = useStore((s) => s.relA);
   const relB = useStore((s) => s.relB);
@@ -49,8 +65,8 @@ export default function RelateScreen() {
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
 
   return (
-    <LoadGate>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 80 }}>
+    <LoadGate header={<TopBar title="Er vi i familie?" />}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingTop: Space[4], paddingBottom: insets.bottom + 80 }}>
         {/* Sæt mig som den ledige/relevante person — udfylder A hvis tom, ellers B (se relateSlot.ts) */}
         {meSlot ? (
           <Pressable style={styles.meShortcut} onPress={() => (meSlot === 'A' ? setRelA(meId!) : setRelB(meId!))}>

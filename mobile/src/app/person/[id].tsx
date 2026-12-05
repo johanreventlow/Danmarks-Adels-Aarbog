@@ -74,7 +74,7 @@ export default function PersonScreen() {
   // »Senest set« (spec 2026-11-29-stamtrae-fokus): en vist profil tæller med; noterSet ignorerer ukendte personer.
   const noterSet = useStore((s) => s.noterSet);
   const vistId = person?.id ?? null;
-  useEffect(() => { if (vistId) noterSet(vistId); }, [vistId, noterSet]);
+  useEffect(() => { if (vistId) noterSet(vistId, 'dit'); }, [vistId, noterSet]);
 
   useEffect(() => {
     let current = true;
@@ -200,7 +200,7 @@ export default function PersonScreen() {
                 style={{ fontFamily: slaegtskab.daempet ? Fonts.serif : Fonts.serifItalic, lineHeight: 15 * 1.35, marginBottom: 6 }}>
                 {slaegtskab.dele.map((d, i) => d.art === 'tvivl' ? <Serif key={i} size={15} italic color={Colors.danger} style={{ fontFamily: Fonts.serifItalic }}>{d.tekst}</Serif>
                   : d.art === 'person' ? <Serif key={i} size={15} italic color={Colors.bordeaux} style={styles.linjeLink} onPress={() => router.push(`/person/${d.personId}`)}>{d.tekst}</Serif>
-                  : d.art === 'vej' ? <Serif key={i} size={15} italic color={Colors.bordeaux} style={styles.linjeLink} onPress={() => { useStore.setState({ relA: d.fra, relB: d.til }); router.push('/relate'); }}>{d.tekst}</Serif>
+                  : d.art === 'vej' ? <Serif key={i} size={15} italic color={Colors.bordeaux} style={styles.linjeLink} onPress={() => router.push({ pathname: '/slaegtskab', params: { a: d.fra, b: d.til } })}>{d.tekst}</Serif>
                   : d.tekst)}
               </Serif>
             ) : null}
@@ -370,7 +370,7 @@ export default function PersonScreen() {
             <View style={styles.tagWrap}>
               {estates.map((e) => (
                 // Godset åbner sin side, som på web (telefontest 29/11: etiketten kunne ikke trykkes).
-                <Pressable key={e.id} style={styles.tag} onPress={() => router.push(`/estate/${e.id}`)}
+                <Pressable key={e.id} style={styles.tag} onPress={() => router.push(`/besiddelse/${e.id}`)}
                   accessibilityRole="link" accessibilityLabel={`Åbn ${e.navn}`}>
                   <Serif size={16} color={Colors.bordeaux}>{e.navn}</Serif>
                   {e.perioder ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginLeft: 6 }}>{e.perioder}</Mono> : null}
@@ -416,10 +416,10 @@ export default function PersonScreen() {
 
         {/* Handlinger */}
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
-          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { setFocus(person.id); router.push('/tree'); }}>
+          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { useStore.getState().aktiverTrae('dit'); setFocus(person.id); router.dismissTo('/dit-stamtrae'); }}>
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
-          <Pressable style={[styles.action, styles.actionPrimary]} onPress={() => { useStore.setState({ relA: person.id }); router.push('/relate'); }}>
+          <Pressable style={[styles.action, styles.actionPrimary]} onPress={() => router.push({ pathname: '/slaegtskab', params: { a: person.id } })}>
             <BtnLabel size={13} color={Colors.inkOnInverse}>Slægtskab</BtnLabel>
           </Pressable>
         </View>

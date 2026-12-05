@@ -9,11 +9,10 @@ import {
   FlatList, type ListRenderItem, Pressable, RefreshControl, View,
   type ViewToken,
 } from 'react-native';
-import { HomeTopBar } from '../../components/HomeTopBar';
 import { LoadGate } from '../../components/LoadGate';
-import { MenuDrawer } from '../../components/MenuDrawer';
 import { Rise } from '../../components/Rise';
-import { SlaegtPicker } from '../../components/SlaegtPicker';
+import { useAabnSlaegtArk } from '../../components/SlaegtArk';
+import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
 import { BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
@@ -23,10 +22,10 @@ import { personerMedBillede } from '../../data/personerMedBillede';
 import { counts } from '../../data/selectors';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
-import { useBookmarks } from '../../lib/bookmarks';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
-import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Fonts } from '../../theme/tokens';
+import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
+import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
+import { Border, Colors, Fonts, NavigationSize } from '../../theme/tokens';
 
 const SLAEGT = 'Reventlow';
 const ROW_STYLE = { paddingHorizontal: 16, paddingTop: 13 } as const;
@@ -40,11 +39,9 @@ export default function HomeScreen() {
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
   const meId = useStore(selectMeId);
-  const focusId = useStore((s) => s.focusId);
-  const canonMap = useStore((s) => s.canonicalIdById);
+  // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
+  const focusId = useStore(selectDitFokus);
   const session = useStore((s) => s.session);
-  const setRelA = useStore((s) => s.setRelA);
-  const setRelB = useStore((s) => s.setRelB);
   const livsdatoBy = useStore((s) => s.livsdatoBy);
   const haendelserBy = useStore((s) => s.haendelserBy);
   const storieBy = useStore((s) => s.storieBy);
@@ -54,17 +51,16 @@ export default function HomeScreen() {
   const biosStatus = useStore((s) => s.biosStatus);
   const loadEpoch = useStore((s) => s.loadEpoch);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [slaegtOpen, setSlaegtOpen] = useState(false);
+  const aabnArk = useAabnSlaegtArk();
   const [showBrand, setShowBrand] = useState(false);
 
   const bookmarkOwnerId = session?.user?.id ?? null;
   const {
-    has, toggle, canSave, count, ready: bookmarksReady,
+    has, toggle, canSave, ready: bookmarksReady,
     hydrationVersion: bookmarkHydrationVersion, ids: bookmarkedIdSet,
-  } = useBookmarks(bookmarkOwnerId, canonMap);
+  } = useFaellesBogmaerker();
   const saveOrPrompt = useCallback(
-    (id: string) => { if (canSave) toggle(id); else router.push('/konto'); },
+    (id: string) => { if (canSave) toggle(id); else router.push('/min-side'); },
     [canSave, toggle, router],
   );
   const c = counts(model, aux);
@@ -241,23 +237,21 @@ export default function HomeScreen() {
           router.push(`/person/${card.personId}`);
           break;
         case 'gods':
-          router.push(`/estate/${card.estateId}`);
+          router.push(`/besiddelse/${card.estateId}`);
           break;
         case 'vaaben':
-          router.push('/arms');
+          router.push('/slaegt/reventlow/vaaben');
           break;
         case 'slaegt':
-          setRelA(card.aId);
-          setRelB(card.bId);
-          router.push('/relate');
+          router.push({ pathname: '/slaegtskab', params: { a: card.aId, b: card.bId } });
           break;
         case 'forbundet':
         case 'samle':
-          router.push('/search');
+          router.push('/soeg');
           break;
       }
     },
-    [router, setRelA, setRelB],
+    [router],
   );
 
   const renderItem = useCallback<ListRenderItem<FeedCard>>(
@@ -295,32 +289,31 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <LoadGate>
-      <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
-        <HomeTopBar
-          onMenu={() => setDrawerOpen(true)}
-          onBookmarks={() => router.push('/bogmaerker')}
-          savedCount={count}
-          showBrand={showBrand}
-        />
+    <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
+      <TabTopBar
+        title="Danmarks Adels Aarbog"
+        brand={{
+          synligt: showBrand,
+          ikon: <Image source={require('../../../assets/daf-logo.png')} style={{ width: NavigationSize.smallCrest, height: NavigationSize.smallCrest }} contentFit="contain" />,
+        }}
+      />
+      <LoadGate>
         <FlatList
           data={shown}
           keyExtractor={(item) => item.id}
-          onScroll={(e) => setShowBrand(e.nativeEvent.contentOffset.y > 120)}
+          onScroll={(e) => setShowBrand(e.nativeEvent.contentOffset.y > NavigationSize.homeBrandScroll)}
           scrollEventThrottle={32}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Colors.bordeaux} />}
           onEndReached={handleEndReached}
           onEndReachedThreshold={0.6}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
-          ListHeaderComponent={<Hero counts={c} onSkift={() => setSlaegtOpen(true)} />}
+          ListHeaderComponent={<Hero counts={c} onSkift={aabnArk} />}
           ListFooterComponent={<Footer state={appending ? 'appending' : done ? 'done' : 'more'} />}
           renderItem={renderItem}
         />
-        <MenuDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />
-        <SlaegtPicker visible={slaegtOpen} personCount={c.personer} onClose={() => setSlaegtOpen(false)} />
-      </View>
-    </LoadGate>
+      </LoadGate>
+    </View>
   );
 }
 
