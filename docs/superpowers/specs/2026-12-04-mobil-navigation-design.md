@@ -1,6 +1,8 @@
 # Mobilappens navigation — design
 
 Dato: 2026-12-04 · Status: **godkendt af projektejeren 5/12** · Gren: `docs/mobil-navigation`
+· Tegninger og faser: `docs/design/2026-12-05-mobil-navigation-overdragelse.md` (valgene fra lærredet 5/12 står dér
+og går forud for dette dokument, hvor de er mere præcise)
 
 Brainstorm 30/11 og 4/12 (session »DAA - mobilapp«). Næste skridt efter godkendelse: tegninger i Claude Design
 (samme designsystem som webredesignet), derefter overdragelsesdokument og faseplan med én PR pr. fase.
@@ -166,8 +168,8 @@ kortet centreret på stedet. »Er vi i familie?« er ikke længere en del af Sø
 
 ## 10. Venstremenuen (☰) og topbjælken
 
-**Topbjælken:** ☰ · DAA's logo + navn · bogmærkeikon (med antal). I dag har kun Hjem denne bjælke; om den
-skal stå på alle faner er åbent (§15). På slægtens sider står slægtens
+**Topbjælken:** ☰ · DAA's logo + navn · bogmærkeikon (med antal). I dag har kun Hjem denne bjælke; den
+skal stå på alle faner (afgjort, §15). På slægtens sider står slægtens
 våben + navn i stedet for DAA's. På forsiden og slægtens side dukker logo/våben først op i bjælken, når det
 store hoved er scrollet væk (§5, §6).
 
@@ -218,8 +220,8 @@ sted. Mobilens gamle adresser omdirigeres, som web gør med `omdiriger`.
   gælder fortsat, derfor valget af nærmeste afdøde forfar i §7.
 - **Hastighed:** mobilen bruger hverken webs færdigpakkede forside (`/api/forside-data`) eller personsidernes
   cache (`personDetaljeCache`). Hastighedsarbejdet i POC'en er stoppet (3/12); mobilen føjes til #622.
-- **Protomaps på telefonen:** kortet virker i koden, men er ikke set på telefonen; fejlsøges for sig
-  (nøgle i `mobile/.env`, ny build, `expo start --clear`).
+- **Protomaps på telefonen:** løst 5/12. Nøglen manglede i `mobile/.env`; med nøglen og en ny build viser
+  telefonen kortet.
 
 ## 12a. Afhængighed: data pr. slægt (#622)
 

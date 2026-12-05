@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { FeedCard } from '@daa/feed';
+import { StyleSheet, View } from 'react-native';
 import { FeedCardView } from '../FeedCardView';
 import { PersonFeedCardView } from '../PersonFeedCardView';
 import { useMobileFeedMedia, type MobileFeedMediaItem } from '../../../lib/feedMedia';
+import { Colors, Fonts } from '../../../theme/tokens';
 
 jest.mock('../../../lib/feedMedia', () => ({
   useMobileFeedMedia: jest.fn(),
@@ -117,5 +119,36 @@ describe('PersonFeedCardView', () => {
 
     expect(screen.getByText('Pederstrup')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Åbn profil for/ })).toBeNull();
+  });
+
+  test('viser Fra bogen på en lys flade med kursivt citat og monokilde', () => {
+    const citat: Extract<FeedCard, { kind: 'citat' }> = {
+      kind: 'citat', id: 'citat:42', personId: '42', quote: '»Hun førte dagbogen videre.«',
+      source: 'Danmarks Adels Aarbog · prøveudgave', kicker: 'Fra Aarbogen',
+    };
+    mockUseMobileFeedMedia.mockReturnValue([]);
+    render(<FeedCardView card={citat} person={{ name: 'Alma Prøvesen', years: '1720–1790' }} onOpen={jest.fn()} onSave={jest.fn()} bookmarked={false} />);
+
+    expect(StyleSheet.flatten(screen.UNSAFE_getAllByType(View)[0].props.style)).toMatchObject({
+      backgroundColor: Colors.surfaceSunken, borderColor: Colors.lineStrong,
+    });
+    expect(screen.getByText('Fra bogen')).toHaveStyle({ color: Colors.goldInk });
+    expect(screen.getByText(citat.quote)).toHaveStyle({ color: Colors.ink, fontFamily: Fonts.serifItalic });
+    expect(screen.getByText(citat.source)).toHaveStyle({ color: Colors.inkMuted, fontFamily: Fonts.mono });
+  });
+
+  test('viser slægtskab på en lys flade med bordeaux navne', () => {
+    const slaegt: Extract<FeedCard, { kind: 'slaegt' }> = {
+      kind: 'slaegt', id: 'slaegt:42:43', aId: '42', bId: '43', aName: 'Alma Prøvesen',
+      bName: 'Bertel Eksempelsen', rel: 'søskende', foot: 'Se stien i Dit stamtræ ›', kicker: 'Slægtskab',
+    };
+    render(<FeedCardView card={slaegt} onOpen={jest.fn()} onSave={jest.fn()} bookmarked={false} />);
+
+    expect(StyleSheet.flatten(screen.UNSAFE_getAllByType(View)[0].props.style)).toMatchObject({
+      backgroundColor: Colors.surfaceSunken, borderColor: Colors.lineStrong,
+    });
+    expect(screen.getByText(slaegt.kicker)).toHaveStyle({ color: Colors.goldInk });
+    expect(screen.getByText(slaegt.aName, { exact: false })).toHaveStyle({ color: Colors.bordeaux });
+    expect(screen.getByText(slaegt.bName, { exact: false })).toHaveStyle({ color: Colors.bordeaux });
   });
 });

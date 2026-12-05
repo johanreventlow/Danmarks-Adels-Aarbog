@@ -6,8 +6,8 @@ import {
   byggStaveordbog, soeg, stavemaader, synligeLinjer, STANDARD_FILTRE,
   type GodsRaekke, type Maerke, type PersonRaekke, type SoegFiltre, type SoegType,
 } from '@daa/core';
-import { useRouter } from 'expo-router';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InitialBadge } from '../../components/InitialBadge';
 import { LoadGate } from '../../components/LoadGate';
+import { TabTopBar } from '../../components/TabTopBar';
 import { listeBundMargen, useTastaturHoejde } from '../../hooks/useTastaturHoejde';
 import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import { besiddelserVist, ejerTekst } from '../../data/besiddelser';
@@ -28,7 +29,7 @@ import {
   aarFraTekst, antalAfgraensninger, fremhaevDele, ingenTitel, LEVENDE_SKJULT_TEKST, soegerAktivt, statusTekst, visGodser, visPersoner,
 } from '../../data/soegning';
 import { useStore } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius } from '../../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 
 type Raekke =
   | { kind: 'overskrift'; id: string; tekst: string }
@@ -39,10 +40,14 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const bundMargen = listeBundMargen(insets.bottom + 80, useTastaturHoejde());
   const router = useRouter();
+  const { q } = useLocalSearchParams<{ q?: string }>();
   const model = useStore((s) => s.model);
   const rolle = useStore((s) => s.rolle); // kun redaktion ser levende; andre får at vide, at de er skjult (#444)
   const query = useStore((s) => s.query);
   const setQuery = useStore((s) => s.setQuery);
+  useEffect(() => {
+    if (typeof q === 'string') setQuery(q);
+  }, [q, setQuery]);
   const sort = useStore((s) => s.browseSort);
   const setSort = useStore((s) => s.setBrowseSort);
   const activeLetter = useStore((s) => s.activeLetter);
@@ -116,17 +121,23 @@ export default function SearchScreen() {
   const nulstil = () => { setType('alt'); setLinje(null); setFra(null); setTil(null); };
 
   return (
-    <LoadGate>
-      <View style={{ flex: 1, paddingTop: insets.top + 8 }}>
-        <View style={styles.header}>
+    <LoadGate header={
+      <TabTopBar title="Søg">
+        <View style={styles.soegning}>
           <TextInput
             style={styles.input}
+            accessibilityLabel="Søg efter navn, besiddelse eller årstal"
             placeholder="Søg efter navn, besiddelse eller årstal"
             placeholderTextColor={Colors.inkMuted}
             value={query}
             onChangeText={setQuery}
             autoCorrect={false}
           />
+        </View>
+      </TabTopBar>
+    }>
+      <View style={{ flex: 1 }}>
+        <View style={styles.header}>
           {/* Sortér-toggle (segmenteret, jf. design); »Bedst« kun med et søgeord, som web's »bedste match«. */}
           <View style={styles.sortRow}>
             {query.trim() ? <SortPill label="Bedst" active={bedst} onPress={() => setBedst(true)} /> : null}
@@ -208,7 +219,7 @@ export default function SearchScreen() {
                   <Serif size={18} color="#bcae93">›</Serif>
                 </Pressable>
               ) : (
-                <Pressable style={styles.row} onPress={() => router.push(`/estate/${item.g.id}`)} accessibilityRole="link">
+                <Pressable style={styles.row} onPress={() => router.push(`/besiddelse/${item.g.id}`)} accessibilityRole="link">
                   <View style={styles.crest}><Serif size={16} color={Colors.bordeaux}>⌂</Serif></View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Serif size={18} style={{ lineHeight: 19 }}><Fremhaev tekst={item.g.navn} maerker={item.g.maerker} /></Serif>
@@ -394,16 +405,18 @@ function PersonRow({ item, onPress }: { item: SearchItem; onPress: () => void })
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
+  soegning: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
+  header: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
   input: {
+    minHeight: NavigationSize.pressTarget,
     backgroundColor: Colors.surfaceRaised,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Border.medium,
     borderRadius: Radius.field,
-    paddingHorizontal: 15,
-    paddingVertical: 13,
+    paddingHorizontal: Space[3],
+    paddingVertical: Space[2],
     fontFamily: Fonts.sans,
-    fontSize: 15,
+    fontSize: Type.body.fontSize,
     color: Colors.ink,
   },
   sortRow: { flexDirection: 'row', gap: 8, marginTop: 10, alignItems: 'center' },

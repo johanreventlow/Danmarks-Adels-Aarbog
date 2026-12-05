@@ -1,6 +1,6 @@
 // Design tokens. Farverne kommer fra den fælles @daa/theme (designsystemets tokens.json,
 // webredesign fase 1); fonte, radier, skygger og animationer står herunder.
-import { color, radius } from '@daa/theme';
+import { color, radius, space, textStyle } from '@daa/theme';
 
 // De gamle navne (paperBg, paperCard, beige*, textSecondary*, textMuted*, liveRoed, konklusion*,
 // konfliktFlade, bordeauxFillLight) er fjernet; se @daa/theme for reglerne (fx gold kun som pynt,
@@ -12,6 +12,7 @@ export const Colors = {
   goldLight: '#e7c98f',
   // Sandkasse-bg (uden for telefon)
   sandbox: '#e7e3da',
+  scrim: 'rgba(20,17,13,0.4)',
 } as const;
 
 // Ramme/separator-farver — rgba(34,31,26,.08–.14)
@@ -42,6 +43,58 @@ export const Fonts = {
 // Radier fra @daa/theme (samme værdier som før): field 11, card 14, badge 8, chip 18, sheet 22, round 9999.
 export const Radius = radius;
 
+export const Space = space;
+export const Type = textStyle;
+
+// Mål for mobilnavigationen fra overdragelsens tegninger.
+export const NavigationSize = {
+  pressTarget: 44,
+  bar: 52,
+  switchPill: 36,
+  // Kortets filterpiller: lavere end søgefeltet; trykfladen udvides til pressTarget med hitSlop.
+  mapChip: 32,
+  heroCrest: 92,
+  smallCrest: 24,
+  listCrest: 36,
+  card: 90,
+  cardTitle: 20,
+  cardGap: 10,
+  sheetHandleWidth: 40,
+  mapSheetHandleWidth: 60,
+  mapSheetHandleHeight: 5,
+  mapSheetGrabHeight: 56,
+  mapSheetSmallHeight: 150,
+  sheetMaxHeight: '74%',
+  drawerWidth: 314,
+  menuRow: 48,
+  homeBrandScroll: 120,
+} as const;
+
+// Mål fra tegningen »Hjem A – øverst«.
+export const HomeSize = {
+  logo: 84,
+  ruleWidth: 46,
+  ruleHeight: 1.5,
+  portrait: 58,
+  familyCard: 104,
+  familyName: 17,
+} as const;
+
+// Mål fra tegningerne af Dit stamtræ.
+export const DitTraeSize = {
+  diagramWidth: 96,
+  diagramHeight: 80,
+  introTop: 40,
+  introInset: 28,
+  valgInset: 20,
+  felt: 48,
+  feltInset: 14,
+  kant: 1,
+  kolonne: 22,
+  prik: 12,
+  streg: 2,
+} as const;
+
 // Skygger — README §6
 export const Shadow = {
   card: {
@@ -69,6 +122,8 @@ export const Motion = {
   riseDuration: 620,
   riseTranslate: 13,
   riseDelays: [40, 100, 160, 220, 280],
+  brandFadeDuration: 180,
+  drawerDuration: 320,
   // Variant C snap (senere)
   snapDuration: 420,
   haptic: 6,

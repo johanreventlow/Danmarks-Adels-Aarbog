@@ -1,32 +1,38 @@
-// Registrerer skovens træmønster som kortbillede, første gang stilen beder om det (styleimagemissing).
-import { TRAE_MOENSTER } from '@daa/map-style';
+// Registrerer hvert træmønster første gang stilen beder om det (styleimagemissing).
+import { TRAE_MOENSTRE } from '@daa/map-style';
 import type maplibregl from 'maplibre-gl';
 
 type KortMedBilleder = Pick<maplibregl.Map, 'on' | 'off' | 'hasImage' | 'addImage'>;
 
 export function registrerTraeMoenster(map: KortMedBilleder): () => void {
-  let img: HTMLImageElement | null = null;
+  const indlaeses = new Map<string, HTMLImageElement>();
   let annulleret = false;
 
   const paaManglende = (e: { id: string }) => {
-    if (e.id !== TRAE_MOENSTER.navn || img || map.hasImage(TRAE_MOENSTER.navn)) return;
+    const moenster = TRAE_MOENSTRE.find(({ navn }) => navn === e.id);
+    if (!moenster || indlaeses.has(e.id) || map.hasImage(e.id)) return;
+    const { navn, svg, pixelRatio } = moenster;
     const billede = new Image();
-    img = billede;
+    indlaeses.set(navn, billede);
     billede.onload = () => {
       if (annulleret) return;
-      img = null;
-      if (!map.hasImage(TRAE_MOENSTER.navn)) {
-        map.addImage(TRAE_MOENSTER.navn, billede, { pixelRatio: TRAE_MOENSTER.pixelRatio });
+      indlaeses.delete(navn);
+      if (!map.hasImage(navn)) {
+        map.addImage(navn, billede, { pixelRatio });
       }
     };
-    billede.onerror = () => { img = null; };
-    billede.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE_MOENSTER.svg);
+    billede.onerror = () => { indlaeses.delete(navn); };
+    billede.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   };
 
   map.on('styleimagemissing', paaManglende);
   return () => {
     annulleret = true;
     map.off('styleimagemissing', paaManglende);
-    if (img) { img.onload = null; img.onerror = null; img = null; }
+    for (const billede of indlaeses.values()) {
+      billede.onload = null;
+      billede.onerror = null;
+    }
+    indlaeses.clear();
   };
 }

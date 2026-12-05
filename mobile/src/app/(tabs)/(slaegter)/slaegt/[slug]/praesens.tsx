@@ -1,0 +1,449 @@
+// Præsensliste — redaktion-gated, lineær mobilvisning af slægtens nulevende medlemmer.
+// Mobilens bevidste forskel fra web: ALLE navnetryk går direkte til personprofilen.
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { SignedImage } from '@/components/SignedImage';
+import { useRouter } from 'expo-router';
+import {
+  fmtSkilt,
+  groupByLinje,
+  parSkilsmisse,
+} from '@daa/core';
+import type {
+  PresensGren,
+  PresensLinjeGruppe,
+  PresensNode,
+} from '@daa/core';
+import { LoadGate } from '@/components/LoadGate';
+import { TopBar } from '@/components/TopBar';
+import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
+import {
+  fetchPresensNavneDele,
+  formatAndetNavn,
+  formatAnkerNavn,
+  type PresensNavneDele,
+} from '@/data/presens';
+import {
+  fetchPresensIntro,
+  fetchPresensLinjer,
+  type PresensLinjeInfo,
+} from '@/data/presensLinjer';
+import type { Model } from '@/data/types';
+import { useStore } from '@/store/useStore';
+import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
+import { Border, Colors, Fonts, Space, monoSpacing } from '@/theme/tokens';
+
+type Router = ReturnType<typeof useRouter>;
+
+function PraesensNodeView({
+  n,
+  dybde,
+  erAnker,
+  model,
+  router,
+  navnAf,
+  navnAfAnker,
+}: {
+  n: PresensNode;
+  dybde: number;
+  erAnker: boolean;
+  model: Model | null;
+  router: Router;
+  navnAf: (id: string) => string;
+  navnAfAnker: (id: string) => string;
+}) {
+  const aar = model?.byId[n.id]?.years ?? '';
+  const partnere = n.partnere.filter((partner) => partner.levende || !n.forbindelsesled);
+
+  // Børnene ligger i nestede Views. Derfor er marginLeft et FAST tillæg pr. niveau:
+  // nestingen akkumulerer selv 16/32/48 px. dybde*16 her ville dobbelt-tælle forældrenes
+  // forskydning og give voksende generationsafstand (web-regressionen fra 2026-07-24).
+  return (
+    <View style={{ marginLeft: dybde === 0 ? 0 : 16, marginBottom: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' }}>
+        <Pressable onPress={() => router.push(`/person/${n.id}`)}>
+          <Body
+            size={13.5}
+            color={n.forbindelsesled ? Colors.inkMuted : Colors.ink}
+            style={{
+              fontFamily: n.forbindelsesled ? Fonts.sans : Fonts.sansSemi,
+              fontStyle: n.forbindelsesled ? 'italic' : 'normal',
+            }}
+          >
+            {erAnker ? navnAfAnker(n.id) : navnAf(n.id)}
+          </Body>
+        </Pressable>
+        {aar ? <Mono size={10.5}> {aar}</Mono> : null}
+        {n.usikker ? <Body size={12} color={Colors.goldInk}> ⚠</Body> : null}
+        {n.krydsReference ? (
+          <Body size={11.5} color={Colors.inkMuted}> ↗ vist andetsteds i denne gren</Body>
+        ) : null}
+      </View>
+
+      {partnere.map((partner) => (
+        <View
+          key={partner.id}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' }}
+        >
+          <Body size={12} color={Colors.inkMuted}>· g. m. </Body>
+          <Pressable onPress={() => router.push(`/person/${partner.id}`)}>
+            <Body size={12} color={Colors.inkMuted}>
+              {navnAf(partner.id)}
+            </Body>
+          </Pressable>
+          {partner.skilsmisse ? <Body size={12} color={Colors.inkMuted}>{`, ${fmtSkilt(partner.skilsmisse, 'aar')}`}</Body> : null}
+        </View>
+      ))}
+
+      {n.boern.map((barn) => (
+        <PraesensNodeView
+          key={barn.id}
+          n={barn}
+          dybde={dybde + 1}
+          erAnker={false}
+          model={model}
+          router={router}
+          navnAf={navnAf}
+          navnAfAnker={navnAfAnker}
+        />
+      ))}
+    </View>
+  );
+}
+
+function PraesensGrenView({
+  gren,
+  model,
+  router,
+  navnAf,
+  navnAfAnker,
+}: {
+  gren: PresensGren;
+  model: Model | null;
+  router: Router;
+  navnAf: (id: string) => string;
+  navnAfAnker: (id: string) => string;
+}) {
+  return (
+    <View
+      style={gren.anker.gren != null
+        ? {
+            marginTop: 28,
+            borderLeftWidth: 2,
+            borderLeftColor: 'rgba(185,160,106,0.45)',
+            paddingLeft: 18,
+          }
+        : { marginTop: 22 }}
+    >
+      {gren.anker.gren != null ? (
+        <Kicker size={10} color={Colors.goldInk} style={{ marginBottom: 5 }}>
+          {gren.anker.gren}. gren
+        </Kicker>
+      ) : null}
+
+      <PraesensNodeView
+        n={gren.ankerBlok}
+        dybde={0}
+        erAnker
+        model={model}
+        router={router}
+        navnAf={navnAf}
+        navnAfAnker={navnAfAnker}
+      />
+
+      {gren.grupper.map((gruppe) => (
+        <View key={`${gruppe.overskrift}-${gruppe.niveau}`} style={{ marginTop: 22 }}>
+          <Kicker
+            size={9.5}
+            color={Colors.inkMuted}
+            style={{
+              paddingBottom: 6,
+              marginBottom: 8,
+              borderBottomWidth: 1,
+              borderBottomColor: Border.faint,
+            }}
+          >
+            {gruppe.overskrift}{gruppe.usikker ? ' ⚠' : ''}
+          </Kicker>
+          {/* Gruppeoverskriften giver allerede konteksten: rødder starter på dybde 0. */}
+          {gruppe.roedder.map((rod) => (
+            <PraesensNodeView
+              key={rod.id}
+              n={rod}
+              dybde={0}
+              erAnker={false}
+              model={model}
+              router={router}
+              navnAf={navnAf}
+              navnAfAnker={navnAfAnker}
+            />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PraesensLinjeSektion({
+  gruppe,
+  info,
+  model,
+  router,
+  navnAf,
+  navnAfAnker,
+}: {
+  gruppe: PresensLinjeGruppe;
+  info: PresensLinjeInfo | undefined;
+  model: Model | null;
+  router: Router;
+  navnAf: (id: string) => string;
+  navnAfAnker: (id: string) => string;
+}) {
+  return (
+    <View style={{ marginTop: 42 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 18,
+          borderTopWidth: 1,
+          borderTopColor: Border.medium,
+          paddingTop: 22,
+        }}
+      >
+        {info?.vaabenUrl ? (
+          <SignedImage
+            uri={info.vaabenUrl}
+            accessibilityLabel="Linjens våben"
+            contentFit="contain"
+            style={{ width: 76, height: 100 }}
+          />
+        ) : null}
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+            <Serif size={31} color={Colors.bordeaux}>{gruppe.linje}</Serif>
+            <Kicker
+              size={10.5}
+              color={Colors.ink}
+              style={{ letterSpacing: monoSpacing(10.5, 0.24) }}
+            >
+              linje
+            </Kicker>
+          </View>
+          {info?.titel ? (
+            <Serif
+              size={18}
+              italic
+              color={Colors.inkSecondary}
+              style={{ marginTop: 5, lineHeight: 22 }}
+            >
+              {info.titel}
+            </Serif>
+          ) : null}
+          {info?.slaegtsnavn ? (
+            <Kicker
+              size={9.5}
+              color={Colors.inkMuted}
+              style={{ marginTop: 5, letterSpacing: monoSpacing(9.5, 0.26) }}
+            >
+              {info.slaegtsnavn}
+            </Kicker>
+          ) : null}
+        </View>
+      </View>
+
+      {gruppe.grene.map((gren) => (
+        <PraesensGrenView
+          key={gren.anker.personId}
+          gren={gren}
+          model={model}
+          router={router}
+          navnAf={navnAf}
+          navnAfAnker={navnAfAnker}
+        />
+      ))}
+    </View>
+  );
+}
+
+export default function PraesensScreen() {
+  const router = useRouter();
+  const { model, grundlag, data, fejl } = usePraesensGrundlag();
+  const rolle = useStore((state) => state.rolle);
+  const liste = data?.liste;
+  const alleIds = data?.alleIds;
+  const [linjeInfo, setLinjeInfo] = useState<Record<string, PresensLinjeInfo>>({});
+  const [intro, setIntro] = useState<string | null>(null);
+  const [navneDele, setNavneDele] = useState<Record<string, PresensNavneDele>>({});
+
+  useEffect(() => {
+    let aktiv = true;
+    if (rolle !== 'redaktion') {
+      return () => { aktiv = false; };
+    }
+    fetchPresensLinjer()
+      .then((resultat) => { if (aktiv) setLinjeInfo(resultat); })
+      .catch(() => { if (aktiv) setLinjeInfo({}); });
+    fetchPresensIntro()
+      .then((resultat) => { if (aktiv) setIntro(resultat); })
+      .catch(() => { if (aktiv) setIntro(null); });
+    return () => { aktiv = false; };
+  }, [rolle]);
+
+  const linjer = useMemo(
+    () => (liste ? groupByLinje(liste.grene) : []),
+    [liste],
+  );
+
+  useEffect(() => {
+    let aktiv = true;
+    if (!alleIds?.length) {
+      return () => { aktiv = false; };
+    }
+    // Skilte par (model.skilsmisser via parSkilsmisse, pr. par på tværs af familier; null/manglende = ukendt → ingen
+    // ægtefælle-titel, fail-closed).
+    const erSkiltPar = model == null || model.skilsmisser == null ? null : (a: string, b: string) => parSkilsmisse(model, a, b) != null;
+    fetchPresensNavneDele(alleIds, erSkiltPar)
+      .then((resultat) => { if (aktiv) setNavneDele(resultat); })
+      .catch(() => { if (aktiv) setNavneDele({}); });
+    return () => { aktiv = false; };
+  }, [alleIds, model]);
+
+  const fallbackNavn = (id: string) => model?.byId[id]?.name ?? `person ${id}`;
+  const navnAf = (id: string) => formatAndetNavn(navneDele[id], fallbackNavn(id));
+  const navnAfAnker = (id: string) =>
+    formatAnkerNavn(navneDele[id], fallbackNavn(id));
+
+  return (
+    <LoadGate header={<TopBar title="Præsensliste" />}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: Colors.surfaceGround }}
+        contentContainerStyle={{
+          paddingTop: Space[3],
+          paddingHorizontal: 14,
+          paddingBottom: 42,
+        }}
+      >
+        {rolle !== 'redaktion' ? (
+          <View style={{ marginTop: 24, paddingHorizontal: 4 }}>
+            <Body size={13} color={Colors.inkMuted}>
+              Præsenslisten kræver redaktør-login (v1 er redaktion-only).
+            </Body>
+            <Pressable onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
+              <BtnLabel size={13} color={Colors.bordeaux}>Log ind ›</BtnLabel>
+            </Pressable>
+          </View>
+        ) : fejl ? (
+          <Body size={13} color={Colors.bordeaux} style={{ marginTop: 24 }}>
+            Kunne ikke hente grundlaget: {fejl}
+          </Body>
+        ) : !liste ? (
+          <Body size={13} color={Colors.inkMuted} style={{ marginTop: 24 }}>
+            Henter…
+          </Body>
+        ) : liste.grene.length === 0 ? (
+          <View style={{ marginTop: 24, paddingHorizontal: 4 }}>
+            <Body size={13} color={Colors.inkMuted}>
+              Ingen overhoveder udpeget endnu. Udpeg et linje-/gren-overhoved via person-editorens
+              felt &quot;Overhoved (linje/gren)&quot; (værdi fx &quot;II linje, 1. gren&quot;).
+            </Body>
+            {Object.values(grundlag?.levendeById ?? {}).every((value) => !value) ? (
+              <Body size={12} color={Colors.inkMuted} style={{ marginTop: 10 }}>
+                Bemærk: modellen indeholder ingen levende personer — er du logget ind som redaktør,
+                så genindlæs appen, så data hentes med dit login.
+              </Body>
+            ) : null}
+          </View>
+        ) : (
+          <View
+            style={{
+              backgroundColor: Colors.surfaceRaised,
+              borderWidth: 1,
+              borderColor: Border.light,
+              borderRadius: 4,
+              paddingHorizontal: 20,
+              paddingVertical: 38,
+            }}
+          >
+            <View style={{ alignItems: 'center' }}>
+              <Kicker color={Colors.inkMuted}>Slægten Reventlow</Kicker>
+              <Body
+                size={12.5}
+                color={Colors.inkMuted}
+                style={{ marginTop: 8, textAlign: 'center' }}
+              >
+                Slægtens nulevende medlemmer, ordnet efter linje og gren
+              </Body>
+              <View
+                style={{
+                  width: 42,
+                  height: 1.5,
+                  backgroundColor: Colors.gold,
+                  marginTop: 22,
+                }}
+              />
+            </View>
+
+            {intro ? (
+              <View style={{ marginTop: 28 }}>
+                {intro.split(/\n\s*\n/).map((afsnit, index) => (
+                  <Serif
+                    key={`${index}-${afsnit.slice(0, 20)}`}
+                    size={16.5}
+                    italic
+                    color={Colors.inkSecondary}
+                    style={{ lineHeight: 25, marginTop: index === 0 ? 0 : 14 }}
+                  >
+                    {afsnit}
+                  </Serif>
+                ))}
+              </View>
+            ) : null}
+
+            {liste.advarsler.length > 0 ? (
+              <Body
+                size={10.5}
+                color={Colors.inkMuted}
+                style={{
+                  marginTop: 24,
+                  paddingBottom: 10,
+                  borderBottomWidth: 1,
+                  borderBottomColor: Border.faint,
+                }}
+              >
+                {liste.advarsler.length} redaktionelle advarsler
+                {' '}— rapportering, udløser aldrig ændringer
+              </Body>
+            ) : null}
+
+            {linjer.map((linje) => (
+              <PraesensLinjeSektion
+                key={linje.linje}
+                gruppe={linje}
+                info={linjeInfo[linje.linje]}
+                model={model}
+                router={router}
+                navnAf={navnAf}
+                navnAfAnker={navnAfAnker}
+              />
+            ))}
+
+            <Mono
+              size={9.5}
+              color={Colors.inkMuted}
+              style={{
+                marginTop: 42,
+                paddingTop: 12,
+                borderTopWidth: 1,
+                borderTopColor: Border.faint,
+                textAlign: 'center',
+              }}
+            >
+              Kun levende personer samt afdøde forbindelsesled medtages.
+            </Mono>
+          </View>
+        )}
+      </ScrollView>
+    </LoadGate>
+  );
+}

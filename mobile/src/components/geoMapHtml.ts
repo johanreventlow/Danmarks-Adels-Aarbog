@@ -2,7 +2,7 @@
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
 import { boundsOf } from '@daa/core';
-import { daaKortStil, protomapsKilde, TRAE_MOENSTER, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { daaKortStil, protomapsKilde, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
 
@@ -18,7 +18,7 @@ export function skalAabnesEksternt(url: string): boolean {
 
 export const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 
-const GLYPHS =KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
+export const KORT_GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
 
 // Matcher web/package.json's maplibre-gl-version. SRI-hashes beregnet lokalt via
 // `curl -sL https://unpkg.com/maplibre-gl@X.Y.Z/dist/maplibre-gl.js | openssl dgst -sha384 -binary | openssl base64 -A`
@@ -27,10 +27,32 @@ const MAPLIBRE_VERSION = '5.24.0';
 const MAPLIBRE_JS_SRI = 'sha384-5+cfbwT0iiub6VsQAdn6yz16nr6sDiQoHx6tm4O8OVYXHYOxcffFmCJBL0dgdvGp';
 const MAPLIBRE_CSS_SRI = 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK';
 
+export const MAPLIBRE_TAGS = `<script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>
+<link href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous" rel="stylesheet" />`;
+
 // Escape </script>-breakout + linjeseparatorer i WebView-HTML (review 27 S1).
 // Escape-sekvenser (ikke literale tegn) i regex'en: U+2028/2029 i TS-kilde giver TS-fejl.
-const indlejr = (v: unknown): string =>
+export const indlejr = (v: unknown): string =>
   JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+export function traeRegistreringJs(): string {
+  const traeMoenstre = Object.fromEntries(TRAE_MOENSTRE.map(({ navn, svg, pixelRatio }) => [navn, { svg, pixelRatio }]));
+  return `const TRAER = ${indlejr(traeMoenstre)};
+  // Hvert træmønster indlæses første gang stilen beder om det (som web/traeMoenster.ts).
+  const indlaeses = Object.create(null);
+  map.on('styleimagemissing', ({ id }) => {
+    if (!Object.prototype.hasOwnProperty.call(TRAER, id) || indlaeses[id] || map.hasImage(id)) return;
+    const { svg, pixelRatio } = TRAER[id];
+    const img = new Image();
+    indlaeses[id] = true;
+    img.onload = () => {
+      delete indlaeses[id];
+      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio });
+    };
+    img.onerror = () => { delete indlaeses[id]; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });`;
+}
 
 export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle?: string): string {
   const bounds = boundsOf(points);
@@ -43,13 +65,12 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   const forklaring = interactive && points.some((p) => p.omtrentlig === true)
     ? `<div id="forklaring">${KORT_FORKLARING}</div>`
     : '';
-  const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: GLYPHS });
+  const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: KORT_GLYPHS });
   const skrift = [...KORT_SKRIFTER.normal];
   // Pinned nøjagtig samme version som web's npm-installerede maplibre-gl (package.json) +
   // Subresource Integrity — undgår at et kompromitteret CDN kan injicere kode (sikkerhedsreview).
   return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>
-<link href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous" rel="stylesheet" />
+${MAPLIBRE_TAGS}
 <style>html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.surfaceGround}}
 .maplibregl-ctrl.maplibregl-ctrl-attrib{background:rgba(248,243,230,0.82);color:#3d382f;font-family:Georgia,serif;font-size:11px;line-height:1.4;padding:0 6px}
 .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact{min-height:18px;padding:1px 24px 1px 6px}
@@ -59,24 +80,11 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
 </head><body><div id="map"></div>${forklaring}<script>
   const POINTS = ${indlejr(points)};
   const STYLE = ${indlejr(style)};
-  const TRAE = ${indlejr({ navn: TRAE_MOENSTER.navn, svg: TRAE_MOENSTER.svg, pixelRatio: TRAE_MOENSTER.pixelRatio })};
   const map = new maplibregl.Map({
     container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
     interactive: ${interactive}, attributionControl:{compact:${mode === 'mini'}},
   });
-  // Træmønstret til skovene indlæses første gang stilen beder om det (som web/traeMoenster.ts).
-  let traeImg = null;
-  map.on('styleimagemissing', (e) => {
-    if (e.id !== TRAE.navn || traeImg || map.hasImage(TRAE.navn)) return;
-    const img = new Image();
-    traeImg = img;
-    img.onload = () => {
-      traeImg = null;
-      if (!map.hasImage(TRAE.navn)) map.addImage(TRAE.navn, img, { pixelRatio: TRAE.pixelRatio });
-    };
-    img.onerror = () => { traeImg = null; };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(TRAE.svg);
-  });
+  ${traeRegistreringJs()}
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
   // Kort spor 2: usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule. Ingen kildelinje for
   // koordinaterne (Wikidata er CC0; projektejeren 4/12). Mobilen har ingen hover; det hule punkt bærer usikkerheden.

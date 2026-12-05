@@ -4,6 +4,7 @@ const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 
+import { EMPTY_GEO, type Geo, type GeoPoint } from '@daa/core';
 import { useStore } from '../useStore';
 
 const svar = (bios: Promise<{ bioBy: Record<string, string>; komplet: boolean }> = Promise.resolve({ bioBy: {}, komplet: true })) => ({
@@ -17,6 +18,11 @@ const svar = (bios: Promise<{ bioBy: Record<string, string>; komplet: boolean }>
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const punkt: GeoPoint = {
+  placeId: '10', navn: 'Prøveby', lat: 55, lon: 10, kind: 'fødsel', personId: '1',
+  estateId: null, unionId: null, year: null, stedType: 'by', omtrentlig: false, laantFra: null,
+};
+const geoSvar: Geo = { ...EMPTY_GEO, points: [punkt], byPerson: { '1': [punkt] } };
 
 beforeEach(() => {
   mockLoad.mockReset();
@@ -96,4 +102,43 @@ test('en hængende bio-hentning slipper forsiden efter fristen; lander den sener
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('geo-fejl kan prøves igen, og dobbelttryk starter kun ét genforsøg', async () => {
+  let loes!: (geo: Geo) => void;
+  const loadGeo = jest.fn().mockRejectedValueOnce(new Error('geo-timeout'))
+    .mockReturnValueOnce(new Promise<Geo>((r) => { loes = r; }));
+  mockLoad.mockResolvedValueOnce({ ...svar(), loadGeo });
+  await useStore.getState().load();
+  await useStore.getState().loadGeo();
+  expect(useStore.getState()).toMatchObject({ geoFejl: true, geoLoaded: true, geoLoading: false });
+
+  const genforsog = useStore.getState().genhentGeo();
+  expect(useStore.getState()).toMatchObject({ geoFejl: false, geoLoaded: false, geoLoading: true });
+  await useStore.getState().genhentGeo();
+  expect(loadGeo).toHaveBeenCalledTimes(2);
+  loes(geoSvar);
+  await genforsog;
+  expect(useStore.getState()).toMatchObject({ geo: geoSvar, geoFejl: false, geoLoaded: true, geoLoading: false });
+});
+
+test.each([true, false])('en forældet geo-hentning rører ikke den nye generations fejlstatus (gammel fejl: %s)', async (gammelFejl) => {
+  let afslut!: () => void;
+  const afventer = new Promise<Geo>((resolve, reject) => {
+    afslut = () => gammelFejl ? reject(new Error('gammel fejl')) : resolve(geoSvar);
+  });
+  mockLoad.mockResolvedValueOnce({ ...svar(), loadGeo: () => afventer });
+  await useStore.getState().load();
+  const gammelHentning = useStore.getState().loadGeo();
+
+  const loadGeo = gammelFejl ? jest.fn().mockResolvedValue(EMPTY_GEO) : jest.fn().mockRejectedValue(new Error('ny fejl'));
+  mockLoad.mockResolvedValueOnce({ ...svar(), geo: EMPTY_GEO, loadGeo });
+  await useStore.getState().load();
+  expect(useStore.getState().geoFejl).toBe(false);
+  await useStore.getState().loadGeo();
+  expect(useStore.getState().geoFejl).toBe(!gammelFejl);
+
+  afslut();
+  await gammelHentning;
+  expect(useStore.getState()).toMatchObject({ geo: EMPTY_GEO, geoFejl: !gammelFejl, geoLoaded: true, geoLoading: false });
 });

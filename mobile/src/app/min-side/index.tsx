@@ -4,13 +4,14 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { InitialBadge } from '../../components/InitialBadge';
-import { PersonPicker } from '../../components/PersonPicker';
-import { TopBar } from '../../components/TopBar';
-import { LoginSheet } from '../../components/redaktion/LoginSheet';
-import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
-import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Radius } from '../../theme/tokens';
+import { InitialBadge } from '@/components/InitialBadge';
+import { MigValg } from '@/components/MigValg';
+import { TopBar } from '@/components/TopBar';
+import { LoginSheet } from '@/components/redaktion/LoginSheet';
+import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
+import { selectMeBeskrivelse } from '@/data/ditStamtrae';
+import { useStore } from '@/store/useStore';
+import { Border, Colors, Radius, Space, Type } from '@/theme/tokens';
 
 export default function Konto() {
   const router = useRouter();
@@ -19,17 +20,14 @@ export default function Konto() {
   const rolleFejl = useStore((s) => s.rolleFejl);
   const hydrateAuth = useStore((s) => s.hydrateAuth);
   const doSignOut = useStore((s) => s.doSignOut);
-  const model = useStore((s) => s.model);
-  const meId = useStore(selectMeId);
-  const setMe = useStore((s) => s.setMe);
+  const harModel = useStore((s) => s.model !== null);
+  const mig = useStore(selectMeBeskrivelse);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const email = session?.user?.email ?? '';
-  const me = meId && model ? model.byId[meId] : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
-      <TopBar title="Konto" showBack={false} />
+      <TopBar title="Min side" />
       <ScrollView contentContainerStyle={{ padding: 18 }}>
         {session ? (
           <View style={styles.card}>
@@ -59,21 +57,11 @@ export default function Konto() {
           </View>
         )}
 
-        {model ? (
-          <View style={styles.card}>
-            <Serif size={16}>Hvem er du i slægten?</Serif>
-            {me ? (
-              <View style={styles.meRow}>
-                <Body>{me.name}</Body>
-                <Pressable onPress={() => setPickerOpen(true)} hitSlop={8}>
-                  <BtnLabel size={12} color={Colors.bordeaux}>Skift</BtnLabel>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable style={styles.pickBtn} onPress={() => setPickerOpen(true)}>
-                <BtnLabel color={Colors.ink}>Vælg hvem du er i slægten</BtnLabel>
-              </Pressable>
-            )}
+        {harModel ? (
+          <View style={[styles.card, styles.mig]}>
+            <Serif size={Type.name.fontSize}>Hvem er du i Aarbogen?</Serif>
+            {mig && <Body>{mig}</Body>}
+            <MigValg />
           </View>
         ) : null}
 
@@ -90,12 +78,6 @@ export default function Konto() {
         ) : null}
       </ScrollView>
       <LoginSheet visible={loginOpen} onClose={() => setLoginOpen(false)} />
-      <PersonPicker
-        visible={pickerOpen}
-        title="Vælg hvem du er i slægten"
-        onClose={() => setPickerOpen(false)}
-        onPick={(id) => { setMe(id); setPickerOpen(false); }}
-      />
     </View>
   );
 }
@@ -105,9 +87,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.card, padding: 16, marginBottom: 12 },
   loginBtn: { backgroundColor: Colors.goldLight, borderRadius: Radius.field, padding: 12,
     alignItems: 'center', marginTop: 12 },
-  meRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
-  pickBtn: { borderWidth: 1.5, borderColor: Border.medium, borderRadius: Radius.field,
-    paddingVertical: 12, alignItems: 'center', marginTop: 8 },
+  mig: { gap: Space[2] },
   redaktionBtn: { backgroundColor: Colors.bordeaux, borderRadius: Radius.field, padding: 14,
     alignItems: 'center', marginBottom: 12 },
   logout: { borderWidth: 1, borderColor: 'rgba(138,43,43,0.3)', borderRadius: Radius.field,

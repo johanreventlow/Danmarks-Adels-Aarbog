@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { FillLayerSpecification, LineLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
-import { daaKortStil, protomapsKilde, KORT_SKRIFTER, TRAE_MOENSTER, PAPIR } from '../index';
+import { daaKortStil, protomapsKilde, KORT_SKRIFTER, TRAE_MOENSTRE, PAPIR } from '../index';
 
 const stil = daaKortStil({ kilde: protomapsKilde('k'), glyphs: 'https://x/kortfiler/glyphs-v1/{fontstack}/{range}.pbf' });
 const ids = stil.layers.map((l) => l.id);
@@ -67,16 +67,24 @@ describe('daaKortStil', () => {
   });
   it('skov som mønster fra zoom 8; byflade fra zoom 10', () => {
     expect(lag('skov_traer').minzoom).toBe(8);
-    expect(lag('skov_traer').paint?.['fill-pattern']).toBe(TRAE_MOENSTER.navn);
     expect(lag('byflade').minzoom).toBe(10);
   });
-  it('eneste fill-pattern er træmønstret', () => {
+  it('skov_traer vælger mønster efter zoom', () => {
+    expect(lag('skov_traer').paint?.['fill-pattern']).toEqual(
+      ['step', ['zoom'], 'traer-z8', 9, 'traer-z9', 10, 'traer-z10', 11, 'traer-z11', 12, 'traer-z12', 13, 'traer-z13'],
+    );
+  });
+  it('stilens fill-pattern bruger kun de registrerede træmønstre', () => {
     const moenstre = new Set<unknown>();
     for (const l of stil.layers) {
       const p = (l as { paint?: Record<string, unknown> }).paint?.['fill-pattern'];
-      if (p !== undefined) moenstre.add(p);
+      if (Array.isArray(p) && p[0] === 'step') {
+        p.slice(2).forEach((v, i) => { if (i % 2 === 0) moenstre.add(v); });
+      } else if (p !== undefined) {
+        moenstre.add(p);
+      }
     }
-    expect([...moenstre]).toEqual([TRAE_MOENSTER.navn]);
+    expect([...moenstre]).toEqual(TRAE_MOENSTRE.map((m) => m.navn));
   });
   it('al tekst bruger DAA-skrifterne, også inde i format-udtryk', () => {
     const tilladte = new Set<string>(Object.values(KORT_SKRIFTER).flat());
@@ -98,10 +106,17 @@ describe('daaKortStil', () => {
   });
 });
 
-describe('TRAE_MOENSTER', () => {
-  it('er en 16×16-SVG rastreret til 32 px', () => {
-    expect(TRAE_MOENSTER.svg).toContain('viewBox="0 0 16 16"');
-    expect(TRAE_MOENSTER.svg).toContain('width="32" height="32"');
-    expect(TRAE_MOENSTER.pixelRatio).toBe(2);
+describe('TRAE_MOENSTRE', () => {
+  it('har ét mønster pr. helt zoomtrin z8–z13 med ca. 1,3× vækst pr. trin', () => {
+    expect(TRAE_MOENSTRE.map((m) => m.zoom)).toEqual([8, 9, 10, 11, 12, 13]);
+    expect(TRAE_MOENSTRE.map((m) => m.navn)).toEqual(['traer-z8', 'traer-z9', 'traer-z10', 'traer-z11', 'traer-z12', 'traer-z13']);
+    expect(TRAE_MOENSTRE.map((m) => 128 / m.pixelRatio)).toEqual([16, 21, 27, 35, 46, 59]);
+  });
+
+  it('rastrerer det samme 16×16-koordinatsystem til 128×128 px', () => {
+    for (const m of TRAE_MOENSTRE) {
+      expect(m.svg).toContain('viewBox="0 0 16 16"');
+      expect(m.svg).toContain('width="128" height="128"');
+    }
   });
 });
