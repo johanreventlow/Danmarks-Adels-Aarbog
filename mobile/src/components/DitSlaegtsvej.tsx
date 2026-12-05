@@ -36,7 +36,7 @@ export function DitSlaegtsfelt({ navn, onPick }: {
 }
 
 export function DitSlaegtsvej({ svar, trin, startEtiket }: {
-  svar: string | null;
+  svar: string;
   trin: readonly VejTrin[];
   startEtiket: string;
 }) {
@@ -49,8 +49,8 @@ export function DitSlaegtsvej({ svar, trin, startEtiket }: {
   return (
     <ScrollView contentContainerStyle={styles.indhold}>
       <View accessibilityLiveRegion="polite" style={styles.svar}>
-        {svar && <Kicker color={Colors.bordeaux}>JA · {Math.max(0, trin.length - 1)} LED</Kicker>}
-        <Serif size={Type.title.fontSize}>{svar ?? 'Aarbogen viser ingen forbindelse'}</Serif>
+        {trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
+        <Serif size={Type.title.fontSize}>{svar}</Serif>
         {tvivlslinje && <Body size={Type.bodySm.fontSize}>{tvivlslinje}</Body>}
       </View>
       {trin.map((t, i) => {

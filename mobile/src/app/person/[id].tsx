@@ -427,8 +427,10 @@ export default function PersonScreen() {
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
           <Pressable accessibilityRole="button" style={[styles.action, styles.actionPrimary]} onPress={() => {
-            if (meId) router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
-            else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
+            if (meId) {
+              useStore.getState().setDitStart(null);
+              router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
+            } else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
           }}>
             <BtnLabel size={13} color={Colors.inkOnInverse}>Slægtskab</BtnLabel>
           </Pressable>

@@ -80,6 +80,20 @@ test('hydrateMe gendanner en gemt forfar og bruger mig for ældre valg uden roll
   expect(s()).toMatchObject({ meId: '2', meRolle: 'forfar' });
 });
 
+test.each([null, 'seed'] as const)('setMe ændrer kun valget i hukommelsen ved source=%s', async (source) => {
+  await AsyncStorage.multiSet([['daa_me_id', '2'], ['daa_me_rolle', 'forfar']]);
+  await s().hydrateMe();
+  useStore.setState({ source });
+  await s().setMe('3');
+  expect(s()).toMatchObject({ meId: '3', meRolle: 'mig' });
+  expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('forfar');
+  await s().setMe(null);
+  expect(s().meId).toBeNull();
+  expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('forfar');
+});
+
 test('valg af forfar fra en anden side ændrer kun Dit stamtræs fokus', async () => {
   mockLoad.mockResolvedValueOnce(svar());
   await s().load();

@@ -20,7 +20,7 @@ import { PersonPicker } from '@/components/PersonPicker';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { selectDitFokus, selectMeId, useStore } from '@/store/useStore';
+import { selectMeId, useStore } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 // Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
@@ -58,18 +58,22 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const linjeByPerson = useMemo(() => kanoniskeLinjerPrPerson(model?.lineage), [model]);
 
   // »Start fra« (spec 2026-11-29-stamtrae-fokus): hvem træet viser, og ét sted at skifte.
-  const focusId = useStore(trae === 'dit' ? selectDitFokus : (s) => s.focusId);
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
+  const offlineMedGemtValg = useStore((s) => s.source !== 'live' && s.harGemtMe);
+  const startId = useStore((s) => trae === 'dit' ? s.ditStartId ?? selectMeId(s) : s.focusId);
+  const setDitStart = useStore((s) => s.setDitStart);
   const tilId = useStore((s) => trae === 'dit' ? s.ditTilId : null);
   const senestSet = useStore((s) => s.senestSet);
   const setFocus = useStore((s) => s.setFocus);
   const [skiftAaben, setSkiftAaben] = useState(false);
-  const startperson = focusId ? model?.byId[focusId] : undefined;
-  const foersteGang = trae === 'dit' && !(meId && model?.byId[meId]);
-  const vej = useDitSlaegtsvej(foersteGang ? null : focusId, tilId);
-  const startEtiket = focusId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
+  const startperson = startId ? model?.byId[startId] : undefined;
+  const foersteGang = trae === 'dit' && !offlineMedGemtValg && !(meId && model?.byId[meId]);
+  const vej = useDitSlaegtsvej(foersteGang ? null : startId, tilId);
+  const startEtiket = startId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
+  const selvSvar = startEtiket === 'Dig' ? 'Det er dig selv'
+    : startEtiket === 'Din forfar' ? 'Det er din forfar' : 'Det er startpersonen';
   const mitForslag = trae === 'dit' && meRolle === 'forfar' ? '★ Min forfar' : '★ Mig';
   const forslag = useMemo(() => {
     if (!model) return [];
@@ -132,14 +136,18 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     <LoadGate header={header}>
       {foersteGang ? <DitStamtraeStart /> : (
         <View style={{ flex: 1 }}>
-          {trae === 'dit' && <DitSlaegtsfelt navn={vej?.til.name} onPick={onVaelgTil} />}
+          {trae === 'dit' && startperson && <DitSlaegtsfelt navn={vej?.til.name} onPick={onVaelgTil} />}
           <PersonPicker visible={skiftAaben} title="Start fra" forslag={forslag}
             onClose={() => setSkiftAaben(false)}
-            onPick={(id) => { setFocus(id, trae); setSkiftAaben(false); }} />
+            onPick={(id) => {
+              if (trae === 'dit') setDitStart(id);
+              else setFocus(id, trae);
+              setSkiftAaben(false);
+            }} />
 
           {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
           {!model || !erAktiv ? null : vej ? (
-            <DitSlaegtsvej svar={vej.rel.found ? vej.rel.label : null} trin={vej.trin} startEtiket={startEtiket} />
+            <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} />
           ) : (
             <>
               {trae === 'dit' && kontroller}

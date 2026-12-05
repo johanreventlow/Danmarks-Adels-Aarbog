@@ -199,7 +199,10 @@ export type State = TraeTilstand & {
 
   meId: string | null;
   meRolle: MeRolle;
-  // Sammenligningspersonen hører kun til Dit stamtræ og gemmes ikke på enheden.
+  // Et valg på enheden kan stadig findes, selv om »mig« ryddes i eksempeldata.
+  harGemtMe: boolean;
+  // Start og mål for sammenligningen hører kun til Dit stamtræ og gemmes ikke på enheden.
+  ditStartId: string | null; // null følger meId
   ditTilId: string | null;
   relA: string | null;
   relB: string | null;
@@ -231,6 +234,7 @@ export type State = TraeTilstand & {
   canonicalId: (id: string) => string; // resolv et (evt. alias-)id til dets kanoniske
   hydrateMe: () => Promise<void>;
   setMe: (id: string | null, rolle?: MeRolle) => Promise<void>;
+  setDitStart: (id: string | null) => void;
   setDitTil: (id: string | null) => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
   setFocus: (id: string, trae?: TraeNoegle) => void;
@@ -288,6 +292,8 @@ export const useStore = create<State>((set, get) => ({
   traeer: { dit: tomtTrae(), slaegt: tomtTrae() },
   meId: null,
   meRolle: 'mig',
+  harGemtMe: false,
+  ditStartId: null,
   ditTilId: null,
   relA: null,
   relB: null,
@@ -364,6 +370,7 @@ export const useStore = create<State>((set, get) => ({
         relB: res.relBId,
         canonicalIdById: res.canonicalIdById,
         meId: me ? (res.canonicalIdById[me] ?? me) : me,
+        ditStartId: gyldigtDitStart(get(), model),
       });
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
       // på biosStatus. Stemples ind i en KOPI af modellen (spejl af web's withFeedBios), bundet til denne
@@ -426,6 +433,7 @@ export const useStore = create<State>((set, get) => ({
         relA: SEED.relAId,
         relB: SEED.relBId,
         canonicalIdById: {}, // seed har ingen samme_som
+        ditStartId: gyldigtDitStart(get(), model),
       });
     }
   },
@@ -464,8 +472,16 @@ export const useStore = create<State>((set, get) => ({
     const generation = meGeneration;
     try {
       const [[, me], [, rolle]] = await AsyncStorage.multiGet([ME_KEY, ME_ROLLE_KEY]);
-      if (me && generation === meGeneration) {
-        set({ meId: me, meRolle: rolle === 'forfar' ? 'forfar' : 'mig' });
+      if (generation !== meGeneration) return;
+      if (me) {
+        set({
+          harGemtMe: true,
+          meId: me,
+          meRolle: rolle === 'forfar' ? 'forfar' : 'mig',
+          ditStartId: me === get().meId ? get().ditStartId : null,
+        });
+      } else {
+        set({ harGemtMe: false });
       }
     } catch {
       // ignore
@@ -474,15 +490,25 @@ export const useStore = create<State>((set, get) => ({
 
   setMe: async (id, rolle = 'mig') => {
     meGeneration++;
-    if (id) set({ meId: id, meRolle: rolle });
-    else set({ meId: null, meRolle: 'mig', ditTilId: null });
+    const { source } = get();
+    if (id) set({ meId: id, meRolle: rolle, ditStartId: null });
+    else set({ meId: null, meRolle: 'mig', ditStartId: null, ditTilId: null });
     if (id) get().setFocus(get().canonicalId(id), 'dit');
+    if (source !== 'live') return;
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
       else await AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
+      set({ harGemtMe: !!id });
     } catch {
       // ignore
     }
+  },
+
+  setDitStart: (id) => {
+    const start = id ? get().canonicalId(id) : null;
+    if (start && !get().model?.byId[start]) return;
+    set({ ditStartId: start });
+    if (start) get().setFocus(start, 'dit');
   },
 
   setDitTil: (id) => {
@@ -758,3 +784,9 @@ useStore.subscribe((st, prev) => {
 // Returnerer en primitiv, så `useStore(selectMeId)` ikke behøver shallow-compare.
 export const selectMeId = (s: State): string | null =>
   s.meId ? (s.canonicalIdById[s.meId] ?? s.meId) : null;
+
+function gyldigtDitStart(s: State, model: Model): string | null {
+  const id = s.ditStartId;
+  const start = id ? (model.canonicalIdById?.[id] ?? id) : null;
+  return start && model.byId[start] ? start : null;
+}

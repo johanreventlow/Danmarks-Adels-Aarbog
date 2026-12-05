@@ -8,7 +8,7 @@ export type Slaegt = {
 };
 
 // I denne fase deler mobilens læserdata ét datasæt. Listen erstattes af slægtsdata i fase 4.
-// Kun slægter, der er i appen; ingen pladsholdere for kommende udtræk (projektejeren 6/12).
+// Kun slægter, der er i appen; ingen pladsholdere for kommende udtræk (projektejeren 5/12).
 export const SLAEGTER: readonly Slaegt[] = [
   { slug: STANDARD_SLAEGT, navn: 'Reventlow', tilgaengelig: true, udgave: 'DAA 2018-20' },
 ];
