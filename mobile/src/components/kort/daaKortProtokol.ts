@@ -1,0 +1,58 @@
+import type { KortSted } from '../../data/kort';
+
+type Bbox = [number, number, number, number];
+type Placering = { lat: number; lon: number; noejagtighedM: number | null };
+
+export type TilKort =
+  | { t: 'steder'; v: number; steder: KortSted[] }
+  | { t: 'valgt'; noegle: string | null }
+  | { t: 'placering'; her: Placering | null }
+  | { t: 'padding'; bund: number }
+  | { t: 'flyvTil'; lat: number; lon: number; zoom?: number }
+  | { t: 'visUdsnit'; bbox: Bbox }
+  | { t: 'gendan'; center: [number, number]; zoom: number };
+
+export type FraKort =
+  | { t: 'klar' }
+  | { t: 'stedTryk'; noegle: string }
+  | { t: 'klyngeTryk'; noegler: string[] }
+  | { t: 'udsnit'; bbox: Bbox; center: [number, number]; zoom: number };
+
+export const DANMARK_BBOX: Bbox = [8, 54.5, 15.2, 57.8];
+export const KLYNGE_LOFT_ZOOM = 15;
+
+function erTalraekke(v: unknown, laengde: 2): v is [number, number];
+function erTalraekke(v: unknown, laengde: 4): v is Bbox;
+function erTalraekke(v: unknown, laengde: number): boolean {
+  return Array.isArray(v) && v.length === laengde && v.every(Number.isFinite);
+}
+
+export function laesFraKort(data: string): FraKort | null {
+  let ra: unknown;
+  try {
+    ra = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!ra || typeof ra !== 'object' || Array.isArray(ra)) return null;
+
+  const { t, noegle, noegler, bbox, center, zoom } = ra as Record<string, unknown>;
+  switch (t) {
+    case 'klar':
+      return { t };
+    case 'stedTryk':
+      return typeof noegle === 'string' ? { t, noegle } : null;
+    case 'klyngeTryk':
+      return Array.isArray(noegler) && noegler.every((n) => typeof n === 'string') ? { t, noegler } : null;
+    case 'udsnit':
+      return erTalraekke(bbox, 4) && erTalraekke(center, 2) && typeof zoom === 'number' && Number.isFinite(zoom)
+        ? { t, bbox, center, zoom }
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function kodTilKort(besked: TilKort): string {
+  return JSON.stringify(besked);
+}
