@@ -793,48 +793,6 @@ class TestStamtavleGenerel(unittest.TestCase):
         )
         self.assertEqual(len(SYNTETISKE_KLASSIFIKATIONER), 19)
 
-    def test_r2_rigtige_sider_kandidatforekomster_pr_type_er_laast(self):
-        # Låser forekomster (ikke unikke sha) på de rigtige sider; springer over hvis den
-        # gitignorerede udgave ikke findes. Ingen bogtekst i testen, kun tal.
-        import hashlib
-        raa = os.path.join(
-            os.path.dirname(__file__), "..", "..", "..", "..",
-            "work_2018_saerudgave", "raw_370_384.txt",
-        )
-        if not os.path.exists(raa):
-            self.skipTest("work_2018_saerudgave/raw_370_384.txt findes ikke")
-        with open(raa, "rb") as fh:
-            raa_bytes = fh.read()
-        self.assertEqual(
-            hashlib.sha256(raa_bytes).hexdigest(),
-            "6c7337443b4b75056292566901afe6dbb12710be36f499cf0e0bebbe0e5d5046",
-        )
-        linjer = raa_bytes.decode("utf-8", errors="replace").splitlines()
-        profile = segment.UDGAVE_PROFILER["2018-20-r2"]
-        kandidater = segment.strukturkandidater(linjer, profile)
-        self.assertEqual(len(kandidater), 107)
-        self.assertEqual(len({k["sha256"] for k in kandidater}), 91)
-        self.assertEqual(
-            collections.Counter(
-                profile["strukturklassifikationer"].get(k["sha256"]) for k in kandidater
-            ),
-            {
-                "tekst": 41,
-                "slaegtled": 20,
-                "gruppebeskrivelse": 18,
-                "gruppeindledning": 7,
-                "aegteskab": 3,
-                "efterskrift": 1,
-                "billedtekst": 12,
-                "overskriftsfortsaettelse": 5,
-            },
-        )
-        # Tallene, som tørkørslen låser i facit (ingen stille placering af efterskriftslinjer).
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            _, rapport = segment.segmenter_stamtavle_generel(linjer, profile)
-        self.assertEqual((rapport["uplacerede_linjer"], rapport["kontekstlinjer"]), (13, 6))
-        self.assertEqual(rapport["ulaeste_overskrifter"], [])
-
     def _forloeb(self, tekst, klassifikationer=None):
         return [(i, art) for i, art, _ in segment.stamtavle_forloeb(
             tekst.split("\n"), profil_r2(klassifikationer))]

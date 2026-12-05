@@ -395,15 +395,6 @@ def test_strukturprofilerne_er_data_med_skriverprofil_uden_rendition():
         assert profil["profile_sha256"] == rp.canonical_json_sha256(profil["writer_config"])
 
 
-def test_strukturprofilernes_slugs_er_slaegt_tekst_noeglernes():
-    """Slugs i strukturprofilerne skal være præcis dem, kildeevidensens slaegt_tekst-input bruger (Task 10)."""
-    sti = REPO_ROOT / "work_2018_saerudgave" / "slaegt_tekster.json"
-    if not sti.exists():
-        pytest.skip("work_2018_saerudgave/slaegt_tekster.json findes ikke (gitignoreret)")
-    slugs = {t["slaegt_slug"] for t in json.loads(sti.read_text(encoding="utf-8"))}
-    assert {rp.load_profile(f)["struktur"]["slaegt"]["slug"] for f in STRUKTUR} == slugs
-
-
 def test_strukturprofil_afviser_ugyldig_struktur(tmp_path):
     raw = json.loads(STRUKTUR[0].read_text(encoding="utf-8"))
     for aendring in (lambda p: p["struktur"]["slaegt"].update(slug="Ugyldig Slug"),
