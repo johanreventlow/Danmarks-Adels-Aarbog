@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-06 — Uendelig rulning og murværk på webforsiden
+
+På hovedsiden og slægtens forside kommer der automatisk op til 12 nye blade nær bunden. Nye blade lægges i den korteste
+spalte, så der er ens afstand mellem bladene i hver spalte. Med »Vis flere blade« kan man også hente næste uddeling
+fra tastaturet og fortsætte fra det første nye blad.
+
 ## 2026-12-04 — Importen kan skrive en ny slægts struktur, personas, overskrifter og placering (7b L1a, DDL)
 
 Databasen har nu fire nye skrivefunktioner, så en import kan oprette en helt ny slægt: slægtens linjer, en persona til

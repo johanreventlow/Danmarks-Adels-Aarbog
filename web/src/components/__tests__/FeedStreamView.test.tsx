@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedCard, FeedInputs } from '@daa/feed';
 import { FEED_FOERSTE_UDDELING_FRIST_MS, hrefForCard } from '../feed/FeedStreamView';
 
@@ -57,9 +57,10 @@ const portraet = (id: string): Extract<FeedCard, { kind: 'portrait' }> => ({
   kind: 'portrait', id: 'portrait:' + id, personId: id, name: 'Person ' + id, years: '', initials: 'P',
   title: null, bio: '', kicker: 'Portræt',
 });
-const SYV = Array.from({ length: 7 }, (_, i) => portraet(String(i + 1)));
+const kortRaekke = (antal: number) => Array.from({ length: antal }, (_, i) => portraet(String(i + 1)));
+const TRETTEN = kortRaekke(13);
 // Forsideværdige ud fra navn og livsdatoer (krav 1-3), så den direkte hentning henter for dem alle.
-const model = { persons: SYV.map((c) => ({ id: c.personId, name: c.name, born: 1700, died: 1760 })), byId: {}, indexes: {} } as any;
+const model = { persons: TRETTEN.map((c) => ({ id: c.personId, name: c.name, born: 1700, died: 1760 })), byId: {}, indexes: {} } as any;
 
 function listStream(cards: FeedCard[]) {
   let i = 0;
@@ -79,10 +80,12 @@ function feedProps(bookmarkOwnerId: string | null) {
   };
 }
 
-const ids1til6 = ['1', '2', '3', '4', '5', '6'];
+const ids1til12 = TRETTEN.slice(0, 12).map((kort) => kort.personId);
 
 beforeEach(() => {
-  streamMocks.createFeedStream.mockReset().mockImplementation(() => listStream(SYV));
+  // JSDOM måler ellers bunden ved 0 px. Hold den uden for rækkevidde i tests uden rulning.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 3000, 0, 1));
+  streamMocks.createFeedStream.mockReset().mockImplementation(() => listStream(TRETTEN));
   streamMocks.resumeStream.mockReset().mockImplementation((stream) => stream);
   feedAuxMocks.hentFeedBios.mockReset().mockResolvedValue({ bioBy: { '1': 'En biografi.' }, komplet: true });
   forsideMocks.hentForsideData.mockReset().mockResolvedValue(null);
@@ -100,6 +103,10 @@ beforeEach(() => {
       mediumUrl: `https://example.test/${candidate.id}.jpg`, largeUrl: `https://example.test/${candidate.id}.jpg`,
     }))]),
   ));
+});
+
+afterEach(() => {
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockRestore();
 });
 
 describe('FeedStreamView — personer med billede (spor 2)', () => {
@@ -275,14 +282,16 @@ describe('FeedStreamView — uddeling', () => {
 
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
       expect(streamMocks.createFeedStream).toHaveBeenCalledTimes(1);
-      expect(screen.getAllByRole('article')).toHaveLength(6);
+      const tidligeBlade = screen.getAllByRole('article');
+      expect(tidligeBlade).toHaveLength(12);
+      expect(tidligeBlade[0].getAttribute('aria-setsize')).toBe('-1');
 
       await act(async () => { bios.resolve({ bioBy: { '1': 'En biografi.' }, komplet: true }); haendelser.resolve({}); });
       expect(streamMocks.createFeedStream.mock.calls.length).toBeGreaterThan(1);
       expect(streamMocks.resumeStream).toHaveBeenCalled();
       // Forsidens krav 6: en genopbygget ordning må ikke vise en allerede vist person med et andet kort.
-      expect([...streamMocks.resumeStream.mock.calls[0][2] as Set<string>].sort()).toEqual(ids1til6);
-      expect(screen.getAllByRole('article')).toHaveLength(6); // viste blade nulstilles ikke
+      expect([...streamMocks.resumeStream.mock.calls[0][2] as Set<string>]).toEqual(ids1til12);
+      expect(screen.getAllByRole('article')).toHaveLength(12); // viste blade nulstilles ikke
     } finally {
       vi.useRealTimers();
     }
@@ -299,7 +308,7 @@ describe('FeedStreamView — uddeling', () => {
       feedAuxMocks.hentFeedBios.mockReturnValue(bios.promise);
       loaderMocks.loadHaendelserBy.mockReturnValue(haendelser.promise);
       let medData = false;
-      streamMocks.createFeedStream.mockImplementation(() => listStream(medData ? [...SYV, samle] : [samle]));
+      streamMocks.createFeedStream.mockImplementation(() => listStream(medData ? [...TRETTEN, samle] : [samle]));
       render(<FeedStreamView {...feedProps(null)} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(FEED_FOERSTE_UDDELING_FRIST_MS); });
       expect(screen.queryAllByRole('article')).toHaveLength(0);
@@ -308,7 +317,7 @@ describe('FeedStreamView — uddeling', () => {
 
       medData = true;
       await act(async () => { bios.resolve({ bioBy: { '1': 'En biografi.' }, komplet: true }); haendelser.resolve({}); });
-      expect(screen.getAllByRole('article')).toHaveLength(6);
+      expect(screen.getAllByRole('article')).toHaveLength(12);
       expect(screen.queryByRole('status')).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -338,24 +347,24 @@ describe('FeedStreamView — uddeling', () => {
     }
   });
 
-  it('fylder første portion op til seks, når data kommer efter en tynd uddeling ved fristen', async () => {
+  it('fylder første portion op til tolv, når data kommer efter en tynd uddeling ved fristen', async () => {
     // Prod-bygget 22/11 med første rettelse: fristen gav ét blad, og det blev stående alene.
     vi.useFakeTimers();
     try {
       const bios = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
       feedAuxMocks.hentFeedBios.mockReturnValue(bios.promise);
       let medData = false;
-      streamMocks.createFeedStream.mockImplementation(() => listStream(medData ? SYV : [portraet('1')]));
+      streamMocks.createFeedStream.mockImplementation(() => listStream(medData ? TRETTEN : [portraet('1')]));
       streamMocks.resumeStream.mockImplementation((_s: unknown, vist: Set<string>) =>
-        listStream(SYV.filter((c) => !vist.has(c.id))));
+        listStream(TRETTEN.filter((c) => !vist.has(c.id))));
       render(<FeedStreamView {...feedProps(null)} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(FEED_FOERSTE_UDDELING_FRIST_MS); });
       expect(screen.getAllByRole('article')).toHaveLength(1);
 
       medData = true;
       await act(async () => { bios.resolve({ bioBy: { '1': 'En biografi.' }, komplet: true }); });
-      expect(screen.getAllByRole('article')).toHaveLength(6);
-      expect(screen.getByRole('region', { name: 'Blade 1–6' })).toBeTruthy();
+      expect(screen.getAllByRole('article')).toHaveLength(12);
+      expect(screen.getByRole('feed')).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -403,7 +412,7 @@ describe('FeedStreamView — uddeling', () => {
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     try {
       render(<FeedStreamView {...feedProps(null)} />);
-      await waitFor(() => expect(screen.getByRole('region', { name: 'Blade 1–6' })).toBeTruthy());
+      expect(await screen.findAllByRole('article')).toHaveLength(12);
       expect(seenMocks.markSeen).not.toHaveBeenCalled();
 
       act(() => { FakeObserver.seneste!.vis(['portrait:1', 'portrait:2']); });
@@ -416,17 +425,113 @@ describe('FeedStreamView — uddeling', () => {
     }
   });
 
-  it('viser seks blade, og knappen vender de næste som ny blok med fokus', async () => {
+  it('viser de første tolv blade i uddelingsrækkefølge med deres plads i strømmen', async () => {
     render(<FeedStreamView {...feedProps(null)} />);
-    await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(1));
-    expect(screen.getByRole('region', { name: 'Blade 1–6' })).toBeTruthy();
+    const kort = await screen.findAllByRole('article');
+    const feed = screen.getByRole('feed');
+    expect(kort.map((el) => el.getAttribute('data-kort-id'))).toEqual(TRETTEN.slice(0, 12).map((c) => c.id));
+    expect(kort.map((el) => el.getAttribute('aria-posinset'))).toEqual(ids1til12);
+    expect(kort.every((el) => feed.contains(el) && el.getAttribute('aria-setsize') === '13')).toBe(true);
+    expect(feed.getAttribute('aria-busy')).toBe('false');
     expect(screen.queryByText(/fortsætter, hvor du slap/)).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vend seks blade mere' }));
-    const nyBlok = await screen.findByRole('region', { name: 'Blade 7–7' });
-    await waitFor(() => expect(document.activeElement).toBe(nyBlok));
-    expect(screen.queryByRole('button', { name: 'Vend seks blade mere' })).toBeNull();
-    expect(screen.getByText(/Du har vendt alle dagens blade/)).toBeTruthy();
+  it('reserveknappen deler ud og flytter fokus til det første nye blad', async () => {
+    const props = feedProps(null);
+    render(<FeedStreamView {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis flere blade' }));
+
+    const kort = screen.getAllByRole('article');
+    expect(kort).toHaveLength(13);
+    expect(kort[12].getAttribute('data-kort-id')).toBe('portrait:13');
+    expect(document.activeElement).toBe(kort[12]);
+    expect(screen.queryByRole('button', { name: 'Vis flere blade' })).toBeNull();
+    expect(screen.getByText('Du har vendt alle dagens blade.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Se hele registret' }));
+    expect(props.onBrowseAll).toHaveBeenCalledOnce();
+  });
+
+  it('deler automatisk ud ved rulning nær bunden af den indre rullecontainer', async () => {
+    let bund = 1301;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-scroll') ? new DOMRect(0, 0, 500, 500) : new DOMRect(0, bund, 0, 1);
+    });
+    const { container } = render(<div data-scroll><FeedStreamView {...feedProps(null)} /></div>);
+    const rullefelt = container.querySelector('[data-scroll]')!;
+    expect(await screen.findAllByRole('article')).toHaveLength(12);
+    fireEvent.scroll(rullefelt);
+    expect(screen.getAllByRole('article')).toHaveLength(12);
+
+    bund = 1299;
+    fireEvent.scroll(rullefelt);
+    expect(screen.getAllByRole('article')).toHaveLength(13);
+    expect(screen.getByText('Du har vendt alle dagens blade.')).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('fylder en høj skærm efter hver uddeling uden rulning', async () => {
+    streamMocks.createFeedStream.mockImplementation(() => listStream(kortRaekke(25)));
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(() => (
+      new DOMRect(0, document.querySelectorAll('[data-kort-id]').length * 60, 0, 1)
+    ));
+    render(<FeedStreamView {...feedProps(null)} />);
+    expect(await screen.findByText('Du har vendt alle dagens blade.')).toBeTruthy();
+    expect(screen.getAllByRole('article')).toHaveLength(25);
+  });
+
+  it('opdaterer murværket ved ændret korthøjde og ved nyt spalteantal', async () => {
+    class StoerrelsesObserver {
+      static seneste: StoerrelsesObserver;
+      elementer = new Set<Element>();
+      constructor(private callback: (entries: { target: Element }[]) => void) {
+        StoerrelsesObserver.seneste = this;
+      }
+      observe(el: Element) { this.elementer.add(el); }
+      unobserve(el: Element) { this.elementer.delete(el); }
+      disconnect() { this.elementer.clear(); }
+      aendrStoerrelse(el: Element) {
+        if (this.elementer.has(el)) this.callback([{ target: el }]);
+      }
+    }
+
+    vi.stubGlobal('ResizeObserver', StoerrelsesObserver);
+    try {
+      let bredde = 600;
+      const hoejder: Record<string, number> = { 'portrait:1': 100, 'portrait:2': 60, 'portrait:3': 25, 'portrait:4': 45 };
+      let skjultVedFoersteMaaling: string | undefined;
+      let feedTravltVedFoersteMaaling: string | null | undefined;
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute('role') === 'feed') return new DOMRect(0, 0, bredde, 0);
+        const id = this.dataset.kortId;
+        if (id === 'portrait:1' && skjultVedFoersteMaaling === undefined) {
+          skjultVedFoersteMaaling = this.style.visibility;
+          feedTravltVedFoersteMaaling = this.parentElement?.getAttribute('aria-busy');
+        }
+        return new DOMRect(0, 3000, bredde, id ? hoejder[id] ?? 100 : 0);
+      });
+
+      render(<FeedStreamView {...feedProps(null)} />);
+      const kort = await screen.findAllByRole('article');
+      const [a, b, c, d] = kort;
+      const placering = () => [a, b, c, d].map((el) => [el.style.left, el.style.top]);
+      expect(skjultVedFoersteMaaling).toBe('hidden');
+      expect(feedTravltVedFoersteMaaling).toBe('true');
+      expect(a.style.width).toBe('291px');
+      expect(placering()).toEqual([['0px', '0px'], ['309px', '0px'], ['309px', '78px'], ['0px', '118px']]);
+
+      const observer = StoerrelsesObserver.seneste;
+      hoejder['portrait:1'] = 140;
+      act(() => observer.aendrStoerrelse(a));
+      expect(placering()).toEqual([['0px', '0px'], ['309px', '0px'], ['309px', '78px'], ['0px', '158px']]);
+
+      bredde = 900;
+      const breddemaaler = [...observer.elementer].find((el) => !el.hasAttribute('data-kort-id'))!;
+      act(() => observer.aendrStoerrelse(breddemaaler));
+      expect(a.style.width).toBe('288px');
+      expect(placering()).toEqual([['0px', '0px'], ['306px', '0px'], ['612px', '0px'], ['612px', '43px']]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('nævner kun »fortsætter, hvor du slap«, når læseren har set blade før', async () => {
@@ -436,19 +541,19 @@ describe('FeedStreamView — uddeling', () => {
   });
 });
 
-describe('FeedStreamView media lifecycle', () => {
+describe('FeedStreamView — mediehentning', () => {
   it('bevarer det igangværende kandidatfetch, når næste parti vendes', async () => {
     const firstFetch = deferred<Record<string, unknown[]>>();
     mediaMocks.fetchFeedMediaCandidates.mockImplementation((ids: string[]) => (
-      ids[0] === '1' ? firstFetch.promise : Promise.resolve({ '7': [] })
+      ids[0] === '1' ? firstFetch.promise : Promise.resolve({ '13': [] })
     ));
 
     render(<FeedStreamView {...feedProps(null)} />);
     await waitFor(() => expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Vend seks blade mere' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vis flere blade' }));
     await waitFor(() => expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenCalledTimes(2));
-    expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenNthCalledWith(1, ids1til6, {});
-    expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenNthCalledWith(2, ['7'], {});
+    expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenNthCalledWith(1, ids1til12, {});
+    expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenNthCalledWith(2, ['13'], {});
     firstFetch.resolve({ '1': [{ id: 'media-1', titel: 'Første portræt' }] });
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Åbn billede: Første portræt' })).toBeTruthy());
@@ -466,7 +571,7 @@ describe('FeedStreamView media lifecycle', () => {
     await waitFor(() => expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenCalledTimes(1));
     view.rerender(<FeedStreamView {...feedProps('owner-b')} />);
     await waitFor(() => expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenCalledTimes(2));
-    expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenNthCalledWith(2, ids1til6, {});
+    expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenNthCalledWith(2, ids1til12, {});
 
     await act(async () => { ownerAFetch.resolve({ '1': [{ id: 'owner-a', titel: 'Ejer A portræt' }] }); });
     expect(screen.queryByRole('button', { name: 'Åbn billede: Ejer A portræt' })).toBeNull();
@@ -480,7 +585,7 @@ describe('FeedStreamView media lifecycle', () => {
     mediaMocks.fetchFeedMediaCandidates.mockImplementation(() => pendingFetch.promise);
 
     const view = render(<FeedStreamView {...feedProps(null)} />);
-    await waitFor(() => expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenCalledWith(ids1til6, {}));
+    await waitFor(() => expect(mediaMocks.fetchFeedMediaCandidates).toHaveBeenCalledWith(ids1til12, {}));
     view.unmount();
     await act(async () => { pendingFetch.resolve({ '1': [{ id: 'unmounted', titel: 'Må ikke vises' }] }); });
 
@@ -560,13 +665,13 @@ describe('FeedStreamView — direkte hentning kun for mulige forsidepersoner', (
   it('springer personer over, der døde som børn, døde for nylig eller mangler et rigtigt navn', async () => {
     const m = { ...model, persons: [
       ...model.persons,
-      { id: '8', name: 'Person 8', born: 1700, died: 1701 },
-      { id: '9', name: 'Person 9', born: 1950, died: 2010 },
-      { id: '10', name: '(Søn) Reventlow', born: 1700, died: 1760 },
+      { id: '14', name: 'Person 14', born: 1700, died: 1701 },
+      { id: '15', name: 'Person 15', born: 1950, died: 2010 },
+      { id: '16', name: '(Søn) Prøveslægt', born: 1700, died: 1760 },
     ] };
     render(<FeedStreamView {...feedProps(null)} model={m} />);
     await waitFor(() => expect(feedAuxMocks.hentFeedBios).toHaveBeenCalledTimes(1));
-    const forventet = ['1', '2', '3', '4', '5', '6', '7'];
+    const forventet = TRETTEN.map((kort) => kort.personId);
     expect(feedAuxMocks.hentFeedBios.mock.calls[0][1]).toEqual(forventet);
     await waitFor(() => expect(livsdatoMocks.loadLivsdatoBy).toHaveBeenCalledTimes(1));
     expect([...livsdatoMocks.loadLivsdatoBy.mock.calls[0][1] as Set<string>]).toEqual(forventet);

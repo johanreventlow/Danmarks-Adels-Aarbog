@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: webfeedet får uendelig rulning og murværk (2026-12-06)
+
+> Projektejeren 6/12. Afløser webvalget om knappen »Vend flere« fra 12/11 og samme princip i
+> linje 97 i [webredesignets overdragelse](design/2026-11-12-webredesign-overdragelse.md).
+
+- Hovedsiden og slægtens forside viser 12 blade pr. uddeling. Næste uddeling kommer automatisk nær bunden.
+  Reserveknappen »Vis flere blade« giver tastaturbrugere adgang til næste uddeling og flytter fokus til dens første blad.
+- I murværket lægges hvert nyt blad i den korteste spalte. Stående blade beholder deres spalte, så længe spalteantallet
+  er det samme. En højdeændring flytter kun bladene nedenunder i samme spalte.
+- Den blokvise spaltevisning efterlod huller under de korteste spalter. Projektejeren ønsker rulning som i Threads,
+  Instagram og Aarbogens mobilapp.
+
 ## BESLUTTET: mobilappens navigation — kun for medlemmer, fem faner, kun Slægterne har en valgt slægt (2026-12-05)
 
 > Projektejeren 4-5/12. Design: `docs/superpowers/specs/2026-12-04-mobil-navigation-design.md` (PR #634);
