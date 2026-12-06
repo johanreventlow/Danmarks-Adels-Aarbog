@@ -4,11 +4,12 @@ import { gradient } from './methods/svg-gradient-map';
 import { hatch } from './methods/hatch';
 import { engraving } from './methods/engraving';
 import { heraldic } from './methods/heraldic';
+import { woodEngraving } from './methods/wood-engraving';
 import type { MethodDescriptor, MethodId } from './types';
 
 export const methods: MethodDescriptor[] = [
   original, css, gradient, hatch, engraving,
-  heraldic,
+  heraldic, woodEngraving,
 ];
 
 export const availableMethods = methods.filter(method => method.available);

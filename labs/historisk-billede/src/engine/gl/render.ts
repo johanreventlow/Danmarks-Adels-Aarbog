@@ -4,7 +4,7 @@ import type { RenderCanvas } from '../types';
 import { getGlContext } from './context';
 import type { GlContext } from './context';
 import { fragmentShader, vertexShader } from './line-shader';
-import type { LineMethodId } from './line-shader';
+import type { GlMethodId as LineMethodId } from './line-shader';
 
 type GL = GlContext['gl'];
 export type Uniforms = Record<string, number | readonly [number, number] | readonly [number, number, number]>;

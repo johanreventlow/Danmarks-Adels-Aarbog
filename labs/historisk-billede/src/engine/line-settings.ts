@@ -1,4 +1,4 @@
-import type { EngravingSettings, HatchSettings, HeraldicSettings, Tincture } from './types';
+import type { EngravingSettings, HatchSettings, HeraldicSettings, Tincture, WoodEngravingSettings } from './types';
 
 export const TINCTURES: readonly Tincture[] = ['sølv', 'guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'];
 
@@ -44,6 +44,26 @@ export const engravingFields: NumericField<Omit<EngravingSettings, 'rippleCenter
   [...minPeriod],
   [...wash],
 ];
+
+export const woodEngravingFields: NumericField<Omit<WoodEngravingSettings, 'washColor'>>[] = [
+  ['spacing', 'Linjeafstand (CSS-px)', 1.5, 10, 0.1],
+  ['maxCut', 'Største snit (andel af perioden)', 0.2, 1],
+  ['angle', 'Vinkel (°)', -180, 180, 1],
+  ['followForm', 'Følg motivets form', 0, 1],
+  ['curvature', 'Linjernes krumning', 0, 1],
+  ['waveLength', 'Bølgelængde (CSS-px)', 8, 240, 1],
+  ['edgeHold', 'Hold konturer sorte', 0, 1],
+  ['whiteThreshold', 'Tone hvor snittene bliver til papir', 0.5, 1],
+  ['edgeStrength', 'Konturforstærkning', 0, 1],
+  [...minPeriod],
+  [...wash],
+];
+
+export const defaultWoodEngraving: WoodEngravingSettings = {
+  spacing: 2.4, maxCut: 0.8, angle: 20, followForm: 0.5, curvature: 0.15, waveLength: 60,
+  edgeHold: 0.6, whiteThreshold: 0.9, edgeStrength: 0, minPeriodPx: 2,
+  wash: 0, washColor: DEFAULT_WASH_COLOR,
+};
 
 export const defaultHatch: HatchSettings = {
   spacing: 3, lineWidth: 0.55, angle: 45, layers: 3, layerAngleStep: 90,

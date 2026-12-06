@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getMethod } from './registry';
+import { mergeSettings, parseSettings, serializeSettings } from './settings-io';
+import type { MethodId, SettingsOverride, SourceImage } from './types';
+
+// Metodespecifikke tests for de historiske trykmetoder G–J (de fælles garantier står i line-methods.test.ts).
+const source: SourceImage = {
+  key: 'trykmetoder', url: '/trykmetoder.png', image: document.createElement('img'), width: 512, height: 256,
+  dispose() {},
+};
+
+type Pixel = (x: number, y: number) => number;
+
+// Alle tests tegner ved DPR 2 (200 fysiske px bredt), så mønstret står fuldt: ved DPR 1 er en periode på
+// 2-3 px under tonefaldets grænse, og outputtet er mest tone.
+// jsdom har ingen rasterisering. Erstat kun canvas-I/O og kør metodernes faktiske renderkode.
+// `tone` er enten en flad værdi eller en funktion af (x, y).
+function stubSource(tone: number | Pixel) {
+  let result: ImageData | undefined;
+  vi.stubGlobal('createImageBitmap', undefined);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    return {
+      canvas: this,
+      drawImage() {},
+      getImageData(_x: number, _y: number, width: number, height: number) {
+        const data = new Uint8ClampedArray(width * height * 4);
+        for (let i = 0; i < width * height; i++) {
+          const value = typeof tone === 'number' ? tone : tone(i % width, Math.floor(i / width));
+          data.fill(value, i * 4, i * 4 + 3);
+          data[i * 4 + 3] = 255;
+        }
+        return { data, width, height };
+      },
+      putImageData(pixels: ImageData) { result = pixels; },
+    } as unknown as CanvasRenderingContext2D;
+  });
+  return () => result!;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const base = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper: '#ffffff', blend: 'normal' } });
+
+async function render(id: MethodId, tone: number | Pixel, override: SettingsOverride = {}, width = 100, dpr = 2) {
+  const pixels = stubSource(tone);
+  await getMethod(id).renderToCanvas(source, mergeSettings(override, base), width, dpr);
+  vi.restoreAllMocks();
+  return pixels();
+}
+
+// Gennemsnitlig blækdækning (sort blæk på hvidt papir, normal blanding), valgfrit over en delmængde af pixel.
+function coverage({ data, width }: ImageData, inside: (x: number, y: number) => boolean = () => true) {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const index = i / 4;
+    if (!inside(index % width, Math.floor(index / width))) continue;
+    sum += 1 - data[i] / 255;
+    count++;
+  }
+  return sum / count;
+}
+
+describe('G · Træstik', () => {
+  const wood = (override: object = {}): SettingsOverride => ({ methods: { woodEngraving: override } });
+
+  it('giver bredere hvide snit (mindre blækdækning) på lysere flader', async () => {
+    const dark = coverage(await render('woodEngraving', 70));
+    const middle = coverage(await render('woodEngraving', 140));
+    const light = coverage(await render('woodEngraving', 205));
+    expect(dark).toBeGreaterThan(middle);
+    expect(middle).toBeGreaterThan(light);
+  });
+
+  it('går over i rent papir over hvidtærsklen', async () => {
+    const { data } = await render('woodEngraving', 240, wood({ whiteThreshold: 0.8 }));
+    expect(data.every((value, i) => i % 4 === 3 || value === 255)).toBe(true);
+  });
+
+  it('holder kanter mere sorte, når edgeHold øges', async () => {
+    // Lys flade med et mørkt bånd: kanterne ligger omkring x = 100.
+    const edge = (x: number) => x < 100 ? 235 : 150;
+    const near = (x: number) => Math.abs(x - 100) < 6;
+    const free = coverage(await render('woodEngraving', edge, wood({ edgeHold: 0, whiteThreshold: 1 })), near);
+    const held = coverage(await render('woodEngraving', edge, wood({ edgeHold: 1, whiteThreshold: 1 })), near);
+    expect(held).toBeGreaterThan(free);
+  });
+
+  it('bevarer indstillinger gennem JSON og afviser ugyldige værdier på dansk', () => {
+    const settings = mergeSettings(wood({ maxCut: 0.6, edgeHold: 0.2, wash: 0.3, washColor: '#a8835a' }));
+    expect(parseSettings(serializeSettings(settings))).toEqual(settings);
+    expect(parseSettings('{"version":1}').methods.woodEngraving).toMatchObject({ spacing: 2.4, maxCut: 0.8 });
+    expect(() => parseSettings('{"version":1,"methods":{"woodEngraving":{"edgeHold":2}}}'))
+      .toThrow('Hold konturer sorte skal være et tal mellem 0 og 1.');
+  });
+});

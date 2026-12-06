@@ -1,4 +1,5 @@
-export type MethodId = 'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic';
+export type MethodId =
+  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving';
 export type ProfileId = 'monochrome' | 'heraldic' | 'portrait-engraving' | 'architectural' | 'original-print';
 export type Background = 'white' | 'paper' | 'textured';
 export type ExportMode = 'shown' | 'transparent';
@@ -77,7 +78,26 @@ export interface EngravingSettings {
   washColor: string;
 }
 
-export type Tincture = 'sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
+// G: træstik (hvid-linje). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
+export interface WoodEngravingSettings {
+  spacing: number;
+  // Største snitbredde som andel af perioden (hvide streger i en sort flade).
+  maxCut: number;
+  angle: number;
+  followForm: number;
+  curvature: number;
+  waveLength: number;
+  // Hvor meget snitbredden reduceres ved stærke kanter, så konturer holdes sorte.
+  edgeHold: number;
+  // Over denne tone går snittene sammen til rent papir.
+  whiteThreshold: number;
+  edgeStrength: number;
+  minPeriodPx: number;
+  wash: number;
+  washColor: string;
+}
+
+export type Tincture ='sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
 export type TinctureChoice = Tincture | 'natur';
 export type PatternChoice = 'standard' | 'ingen' | 'dækkende' | 'diamantgitter';
 
@@ -115,6 +135,7 @@ export interface LabSettings {
     hatch: HatchSettings;
     engraving: EngravingSettings;
     heraldic: HeraldicSettings;
+    woodEngraving: WoodEngravingSettings;
   };
 }
 
@@ -128,6 +149,7 @@ export interface SettingsOverride {
     hatch?: Partial<HatchSettings>;
     engraving?: Partial<EngravingSettings>;
     heraldic?: Partial<HeraldicSettings>;
+    woodEngraving?: Partial<WoodEngravingSettings>;
   };
 }
 
@@ -154,7 +176,7 @@ export interface RenderResult {
 
 export interface MethodDescriptor {
   id: MethodId;
-  letter: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+  letter: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J';
   title: string;
   description: string;
   kind: 'dom' | 'canvas';

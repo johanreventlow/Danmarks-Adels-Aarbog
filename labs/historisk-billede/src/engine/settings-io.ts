@@ -1,6 +1,7 @@
 import { isHex } from './color';
 import {
-  defaultEngraving, defaultHatch, defaultHeraldic, engravingFields, hatchFields, heraldicFields, TINCTURES,
+  defaultEngraving, defaultHatch, defaultHeraldic, defaultWoodEngraving, engravingFields, hatchFields,
+  heraldicFields, TINCTURES, woodEngravingFields,
 } from './line-settings';
 import type { HeraldicNumbers, NumericField } from './line-settings';
 import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: LabSettings = {
       toneBias: 0,
     },
     hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
+    woodEngraving: defaultWoodEngraving,
   },
 };
 
@@ -46,6 +48,7 @@ export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SE
     methods: {
       ...base.methods,
       css: { ...base.methods.css, ...override.methods?.css },
+      woodEngraving: { ...base.methods.woodEngraving, ...override.methods?.woodEngraving },
       heraldic: mergeHeraldic(base.methods.heraldic, override.methods?.heraldic),
       hatch: {
         ...base.methods.hatch, ...override.methods?.hatch,
@@ -179,6 +182,8 @@ export function parseSettings(text: string): LabSettings {
   const hatch = optionalObject(methods.hatch, 'Krydsskravering');
   const engraving = optionalObject(methods.engraving, 'Kobberstik');
   const heraldic = parseHeraldic(optionalObject(methods.heraldic, 'Heraldisk skravering'));
+  const wood = optionalObject(methods.woodEngraving, 'Træstik');
+  const { washColor: woodWash, ...woodDefaults } = defaultWoodEngraving;
   const { thresholds, washColor: hatchWash, ...hatchDefaults } = defaultHatch;
   const { rippleCenter, washColor: engravingWash, ...engravingDefaults } = defaultEngraving;
   const hatchNumbers = numericFields(hatch, hatchDefaults, hatchFields);
@@ -218,6 +223,10 @@ export function parseSettings(text: string): LabSettings {
     },
     methods: {
       heraldic,
+      woodEngraving: {
+        ...numericFields(wood, woodDefaults, woodEngravingFields),
+        washColor: color(wood.washColor, woodWash, 'Laveringsfarve'),
+      },
       hatch: {
         ...hatchNumbers,
         washColor: color(hatch.washColor, hatchWash, 'Laveringsfarve'),

@@ -37,7 +37,12 @@ afterEach(() => {
 
 const settings = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper: '#ffffff', blend: 'normal' } });
 
-describe.each(['hatch', 'engraving'] as const)('Canvasmetoden %s', id => {
+// Et felt pr. metode, der ændrer selve mønstret (bruges til cache-nøglen).
+const patternChange = {
+  hatch: { spacing: 9 }, engraving: { spacing: 9 }, woodEngraving: { spacing: 9 },
+} as const;
+
+describe.each(['hatch', 'engraving', 'woodEngraving'] as const)('Canvasmetoden %s', id => {
   it('registreres som tilgængelig canvasmetode', () => {
     expect(getMethod(id)).toMatchObject({ kind: 'canvas', available: true });
   });
@@ -92,7 +97,7 @@ describe.each(['hatch', 'engraving'] as const)('Canvasmetoden %s', id => {
     const method = getMethod(id);
     const key = renderKey(source, method, settings, 80, 1);
     expect(renderKey(source, method, mergeSettings({ forceCpu: false }, settings), 80, 1)).not.toBe(key);
-    expect(renderKey(source, method, mergeSettings({ methods: { [id]: { spacing: 9 } } }, settings), 80, 1))
+    expect(renderKey(source, method, mergeSettings({ methods: { [id]: patternChange[id] } }, settings), 80, 1))
       .not.toBe(key);
   });
 });

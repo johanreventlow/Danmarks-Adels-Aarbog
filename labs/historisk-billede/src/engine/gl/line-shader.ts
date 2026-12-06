@@ -1,14 +1,23 @@
 import { engravingShader } from './engraving-shader';
 import { hatchShader } from './hatch-shader';
+import { woodEngravingShader } from './wood-engraving-shader';
 
-export type LineMethodId = 'hatch' | 'engraving';
+// Metoder med GLSL. Øvrige linjemetoder (CPU-only) tegnes altid af CPU-stien.
+export type GlMethodId = 'hatch' | 'engraving' | 'woodEngraving';
+export type LineMethodId = GlMethodId;
+
+const shaders: Record<GlMethodId, string> = {
+  hatch: hatchShader, engraving: engravingShader, woodEngraving: woodEngravingShader,
+};
+
+export const hasGlShader = (id: LineMethodId): id is GlMethodId => id in shaders;
 
 export function vertexShader(webgl2: boolean): string {
   return `${webgl2 ? '#version 300 es\nin' : 'attribute'} vec2 a_position;
 void main() { gl_Position = vec4(a_position, 0.0, 1.0); }`;
 }
 
-export function fragmentShader(id: LineMethodId, webgl2: boolean): string {
+export function fragmentShader(id: GlMethodId, webgl2: boolean): string {
   const version = webgl2 ? '#version 300 es' : '#extension GL_OES_standard_derivatives : enable';
   const outputs = webgl2 ? '#define READ texture\nout vec4 color;\n#define OUTPUT color' : '#define READ texture2D\n#define OUTPUT gl_FragColor';
   return `${version}
@@ -76,7 +85,7 @@ float patternWeight(vec2 delta) {
 
 float overInk(float a, float b) { return a + b - a * b; }
 
-${id === 'hatch' ? hatchShader : engravingShader}
+${shaders[id]}
 
 vec3 palette(float value, float row) {
   // Første og sidste sampel rammer texelcentrene i den samme LUT som på CPU.

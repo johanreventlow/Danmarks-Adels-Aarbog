@@ -52,6 +52,7 @@ export const presets: Preset[] = [
   { title: 'Kobberstik — portræt', ...profiles['portrait-engraving'] },
   { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
   { title: 'Arkitekturstik', ...profiles.architectural },
+  { title: 'Træstik — bogillustration', method: 'woodEngraving', settings: {} },
   { title: 'Heraldisk — Petra Sancta', ...profiles.heraldic },
   {
     title: 'Heraldisk — dækkende sort', method: 'heraldic',

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
+import type { ReactNode } from 'react';
 import { isHex, rgbToHex } from '../engine/color';
-import { engravingFields, hatchFields } from '../engine/line-settings';
+import { engravingFields, hatchFields, woodEngravingFields } from '../engine/line-settings';
 import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
 import { availableMethods } from '../engine/registry';
@@ -66,6 +67,32 @@ export function MethodSelect({ method, onChange, label = 'Metode' }: {
         {availableMethods.map(item => <option key={item.id} value={item.id}>{item.letter} · {item.title}</option>)}
       </select>
     </label>
+  );
+}
+
+type SectionMethod = 'woodEngraving';
+
+// Fælles sektion for de enkle linjemetoder: nulstil, skydere, laveringsfarve og eventuelle ekstrafelter.
+function PatternSection({ id, title, fields, settings, onChange, children }: {
+  id: SectionMethod; title: string; fields: NumericField<Record<string, number>>[];
+  settings: LabSettings; onChange: (settings: LabSettings) => void; children?: ReactNode;
+}) {
+  const values = settings.methods[id] as unknown as Record<string, number | string>;
+  const update = (change: Record<string, number | string>) =>
+    onChange({ ...settings, methods: { ...settings.methods, [id]: { ...settings.methods[id], ...change } } });
+  return (
+    <fieldset className="pattern-fields">
+      <legend>{title}</legend>
+      <StandardReset name={title} disabled={isMethodDefault(settings, id)}
+        onClick={() => onChange(resetMethod(settings, id))} />
+      {fields.map(([key, label, min, max, step]) => (
+        <Slider key={key} label={label} min={min} max={max} step={step} value={values[key] as number}
+          onChange={value => update({ [key]: value })} />
+      ))}
+      <ColorControl label="Laveringsfarve" value={values.washColor as string}
+        onChange={washColor => update({ washColor })} />
+      {children}
+    </fieldset>
   );
 }
 
@@ -183,6 +210,10 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
                 </>
               )}
             </fieldset>
+          )}
+          {method === 'woodEngraving' && (
+            <PatternSection id="woodEngraving" title="Træstik" fields={woodEngravingFields}
+              settings={settings} onChange={onChange} />
           )}
           {method === 'css' && (
             <>

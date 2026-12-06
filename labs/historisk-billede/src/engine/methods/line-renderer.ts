@@ -1,5 +1,6 @@
 import { renderGl } from '../gl/render';
 import type { Uniforms } from '../gl/render';
+import { hasGlShader } from '../gl/line-shader';
 import type { LineMethodId } from '../gl/line-shader';
 import { clamp, hexToRgb } from '../color';
 import type { Rgb } from '../color';
@@ -118,7 +119,7 @@ export async function renderLines(
   const pixels = readPixels(resized.ctx);
   const channels = prefilter(pixels, settings.global, pattern.formRadiusPx);
   const colors = lineColors(settings, mode, pattern.washColor);
-  if (!settings.forceCpu) {
+  if (!settings.forceCpu && hasGlShader(pattern.id)) {
     const packed = new Uint8Array(colors.pattern.length + colors.tone.length);
     packed.set(colors.pattern);
     packed.set(colors.tone, colors.pattern.length);
