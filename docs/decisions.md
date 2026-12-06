@@ -184,6 +184,10 @@ En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknis
 
   Ændret 2026-12-05 (projektejeren): gpt-6.1-terra (to kørsler) og gpt-6.2-sol (afgør); 5.6 er forældet, og intet var kørt endnu. Task 13 rapporterer enighedsraten mellem de to Terra-kørsler.
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Afvisningsregel v2 (projektejeren 2026-12-06).** Claims med ukendt prædikat frasorteres og tælles, og de
+  gyldige claims bruges. `mention.organization` udgjorde 5/68 claims i den første post i kopikørslen og 4/69
+  claims på 9 poster i 6c-3, hvor 7/69 afviste claims blev accepteret. `PRINCIPAL_UDEN_PERSONA` og `ROLE_UNKNOWN`
+  stopper fortsat. Kopibeviset viser antallet pr. post og i alt.
 - **Unummererede poster (projektejeren 2026-12-05).** De to poster efter slutlinjen på s. 409 får S1-records,
   personaer og S3-eligibility ligesom de øvrige unummererede poster. De går til kort i L2 uden automatisk placering.
 - **Samlet godkendelse (projektejeren 2026-12-05).** L1a's gennemsyns- og placeringsafgørelser er maskinelle

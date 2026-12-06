@@ -195,37 +195,43 @@ def persona_rolle(predicate: str, rolle_map: dict) -> str | None:
 
 
 #: Afvisningsreglens tilstande (7b L1a). Uden blokken i profilen frasorteres og tælles som i 4.4.
-AFVISNINGSTILSTANDE = ("stop",)
+FRASORTER_UKENDT_PRAEDIKAT = "stop-frasorter-ukendt-praedikat"
+AFVISNINGSTILSTANDE = ("stop", FRASORTER_UKENDT_PRAEDIKAT)
+
+
+def afvisningstilstand(profil: dict) -> str | None:
+    """Validér profilens afvisningsregel. Profiler uden en regel bruger den historiske adfærd."""
+    regel = profil.get("afvisningsregel")
+    if regel is None:
+        return None
+    if not isinstance(regel, dict) or regel.get("tilstand") not in AFVISNINGSTILSTANDE:
+        raise ValueError("AFVISNINGSREGEL_UKENDT")
+    return regel["tilstand"]
 
 
 def afvisning_stopper(profil: dict) -> bool:
-    """Stopper profilen ved et claim, writeren ville afvise for hele posten? Ukendt tilstand rejser."""
-    regel = profil.get("afvisningsregel")
-    if regel is None:
-        return False
-    if not isinstance(regel, dict) or regel.get("tilstand") not in AFVISNINGSTILSTANDE:
-        raise ValueError("AFVISNINGSREGEL_UKENDT")
-    return True
+    """Har profilen en regel, der stopper ved strukturelle claimfejl?"""
+    return afvisningstilstand(profil) is not None
 
 
-def stopgrund(rec: dict, gyldige: list, afviste: list, rolle_map: dict) -> tuple[str, str] | None:
+def stopgrund(rec: dict, gyldige: list, afviste: list, rolle_map: dict, *,
+              frasorter_ukendt_praedikat: bool = False) -> tuple[str, str] | None:
     """(kode, prædikat) for det første claim, writeren ville afvise for hele posten; ellers None.
 
-    7b L1a, review focus 5. Under en profil med `afvisningsregel.tilstand = stop` frasorteres
-    sådanne claims ikke stille; runneren og byggeren stopper med posten nævnt:
-
     - `PREDICATE_UNKNOWN`: prædikatet findes ikke (writeren: REIMPORT_WRITER_PREDICATE_INACTIVE).
+      V2 frasorterer dette claim og tæller det i stedet.
     - `PRINCIPAL_UDEN_PERSONA`: et principal-claim på en post uden persona (writeren:
       REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA). Et `person.*`-claim på en sådan post afvises
       allerede af runnerens kontrakt (RUNNER_CLAIM_PERSONA_REQUIRED) og tælles her.
     - `ROLE_UNKNOWN`: rollekortet kender ikke prædikatet.
     """
     uden_persona = not rec.get("persona_id")
-    for a in afviste:
-        claim = a.get("claim")
-        pred = claim.get("predicate") if isinstance(claim, dict) else None
-        if a.get("fejl") == "RUNNER_CLAIM_PREDICATE_INVALID":
-            return "PREDICATE_UNKNOWN", str(pred)
+    if not frasorter_ukendt_praedikat:
+        for a in afviste:
+            if a.get("fejl") == "RUNNER_CLAIM_PREDICATE_INVALID":
+                claim = a.get("claim")
+                pred = claim.get("predicate") if isinstance(claim, dict) else None
+                return "PREDICATE_UNKNOWN", str(pred)
     for a in afviste:
         claim = a.get("claim")
         pred = claim.get("predicate") if isinstance(claim, dict) else None
@@ -264,7 +270,8 @@ def model_run_manifest_sha256(manifest: dict) -> str:
     return sha256_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
 
-def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map: dict) -> tuple[dict, str]:
+def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map: dict, *,
+               frasorter_ukendt_praedikat: bool = False) -> tuple[dict, str]:
     """Valgreglens svar for posten, GENBEREGNET fra cachen (7b L1a designvalg 3-4).
 
     Valget aflæses ikke af runnerens udskrift: kørsel 1 og 2 sammenlignes igen med samme
@@ -285,10 +292,12 @@ def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map
             gyldige, afviste = partition_record_claims(parse_cached_raw_claims(post["raw"]), rec)
         except (ValueError, KeyError, TypeError):
             raise LookupError(koersel) from None
-        grund = stopgrund(rec, gyldige, afviste, rolle_map)
+        grund = stopgrund(rec, gyldige, afviste, rolle_map,
+                          frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
         if grund:
             raise ValgregelStop(*grund)
-        if afviste and not gyldige:
+        if evidence_runner.svar_ugyldigt_efter_frasortering(
+                gyldige, afviste, frasorter_ukendt_praedikat=frasorter_ukendt_praedikat):
             raise LookupError(koersel)
         return valg.med_roller(gyldige, rolle_map)
 
@@ -369,10 +378,11 @@ def main() -> int:
     rolle_map = profil["persona_role_map"]
     cache_dir = Path(args.cache_dir)
     try:
-        stop_ved_afvisning = afvisning_stopper(profil)
+        tilstand = afvisningstilstand(profil)
     except ValueError as exc:
         print(str(exc))
         return 1
+    frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
     # Valgreglen (7b L1a): manifestet binder regel, modeller og hele forslagsprofilen.
     valg_binding = runner_manifest.get("valgregel")
     valg_pr_record: dict[str, str] = {}
@@ -424,7 +434,9 @@ def main() -> int:
             ident["record_key"] = key
         if valg_binding is not None:
             try:
-                post, valg_pr_record[key] = valgt_svar(cache_dir, ident, rec, valg_binding, rolle_map)
+                post, valg_pr_record[key] = valgt_svar(
+                    cache_dir, ident, rec, valg_binding, rolle_map,
+                    frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
             except LookupError as exc:
                 print(f"CACHE_MISS {key} {exc.args[0]} — valgreglen kræver to gyldige Terra-svar, "
                       "og Sol kun ved reel uenighed.")
@@ -453,8 +465,9 @@ def main() -> int:
         # inklusive dem, 4.3b's kørsel afviste.
         gyldige, afviste = partition_record_claims(raa, rec)
         n_kontrakt_afvist += len(afviste)
-        if stop_ved_afvisning:
-            grund = stopgrund(rec, gyldige, afviste, rolle_map)
+        if tilstand is not None:
+            grund = stopgrund(rec, gyldige, afviste, rolle_map,
+                              frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
             if grund:
                 # Writeren ville afvise hele posten; afgøres her, før noget skrives (review focus 5).
                 print(f"PROPOSAL_{grund[0]} record={key} predicate={grund[1]} — byggeren stopper; intet skrives.")

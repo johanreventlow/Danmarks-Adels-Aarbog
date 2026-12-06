@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kørslen for dagsværk 4.3b: rigtige records gennem modellen (plan Task 3).
 
-Genbruger 4.3a's runner, gate, ledger og cache uændret. Det nye er, at inputtet
+Genbruger 4.3a's runner, gate, ledger og cache. Det nye er, at inputtet
 er virkelige biografier i stedet for en opdigtet post.
 
 Kræver et GODKENDT pre-run-manifest: kørslen nægter at starte, hvis manifestets
@@ -37,7 +37,7 @@ from private_io import write_private_replace  # noqa: E402
 import evidence_extract
 import evidence_runner
 from build_43b_manifest import bundles_of, check_contract, runner_code_sha256, valgregel_binding
-from build_43b_proposal_manifest import afvisning_stopper, persona_rolle, stopgrund
+from build_43b_proposal_manifest import FRASORTER_UKENDT_PRAEDIKAT, afvisningstilstand, persona_rolle, stopgrund
 from evidence_runner import (EligibilityError, ResponseCache, build_gate_profile, build_gated_argv,
                              canonical_clause_set, canonical_record_input, kontroller_ledger, load_ledger,
                              prepare_call_dir, run_record_guarded, sha256_text)
@@ -154,7 +154,7 @@ class KaldStop(Exception):
 
 def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: Mapping[str, Any],
                    cache_dir, kald, binding: Mapping[str, Any], rolle_map: dict,
-                   stop_ved_afvisning: bool) -> dict:
+                   tilstand: str | None) -> dict:
     """Kør én post efter `to-terra-sol` og returnér valget.
 
     `kald(model)` giver den run-funktion, `run_record` skal bruge for modellen (i tests en
@@ -165,8 +165,11 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
     svar_sha: dict[str, str | None] = {k: None for k in KOERSLER}
     afviste_pr_koersel: dict[str, list] = {}
     forsoeg: dict[str, int] = {k: 0 for k in KOERSLER}
+    frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
+    antal_ukendte = 0
 
     def koer(koersel: str):
+        nonlocal antal_ukendte
         forsoeg[koersel] += 1
         model = binding["modeller"][koersel]
         cache = KoerselsCache(cache_dir, koersel)
@@ -180,7 +183,8 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
             sidste["besked"] = besked
             return events, besked
 
-        u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=opfang)
+        u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=opfang,
+                               frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
         hit = cache.get(i)
         svar_sha[koersel] = sha256_text(hit["raw"]) if hit is not None else None
         afviste = list(u.rejected)
@@ -191,6 +195,8 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
             except (ValueError, KeyError, TypeError):
                 afviste = []
         afviste_pr_koersel[koersel] = afviste
+        if frasorter_ukendt_praedikat:
+            antal_ukendte += sum(a["fejl"] == "RUNNER_CLAIM_PREDICATE_INVALID" for a in afviste)
         udfald[koersel] = u
         alle_udfald[f"{koersel}:{forsoeg[koersel]}"] = u
         return u
@@ -202,14 +208,15 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
         u = udfald[koersel]
         return {"valg": valg, "koersel": koersel, "model": binding["modeller"][koersel],
                 "udfald": u, "alle_udfald": dict(alle_udfald), "svar_sha256": dict(svar_sha),
-                "stop": stop, "stop_predicate": stop_predicate,
+                "stop": stop, "stop_predicate": stop_predicate, "antal_ukendte_praedikater": antal_ukendte,
                 # Det valgte svars afviste claims, også når ALLE blev afvist (stopreglen læser dem).
                 "afviste": afviste_pr_koersel.get(koersel, [])}
 
     def strukturel_stop(koersel: str, u) -> tuple[str, str] | None:
-        if not stop_ved_afvisning:
+        if tilstand is None:
             return None
-        return stopgrund(rec, list(u.claims), afviste_pr_koersel.get(koersel, []), rolle_map)
+        return stopgrund(rec, list(u.claims), afviste_pr_koersel[koersel], rolle_map,
+                          frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
 
     for koersel in ("terra-1", "terra-2"):
         for nummer in range(1, TERRA_MAKS_FORSOEG + 1):
@@ -327,7 +334,7 @@ def main() -> int:
     # Valgreglen er en del af GO-grundlaget: flag og manifest skal være enige, og rollekortet skal
     # komme fra netop den forslagsprofil, manifestet binder. Alt afgøres FØR første kald.
     binding = manifest.get("valgregel")
-    rolle_map, stop_ved_afvisning = None, False
+    rolle_map, tilstand = None, None
     if args.valgregel is None and binding is not None:
         print(f"VALGREGEL_DRIFT — manifestet binder {binding.get('regel')}, men kørslen er uden --valgregel. "
               "Intet sendes.")
@@ -352,7 +359,7 @@ def main() -> int:
             return 1
         rolle_map = forslagsprofil["persona_role_map"]
         try:
-            stop_ved_afvisning = afvisning_stopper(forslagsprofil)
+            tilstand = afvisningstilstand(forslagsprofil)
         except ValueError as exc:
             print(f"{exc} — Intet sendes.")
             return 1
@@ -360,6 +367,7 @@ def main() -> int:
         print("FORSLAGSPROFIL_UDEN_VALGREGEL — --forslagsprofil bruges kun med --valgregel. Intet sendes.")
         return 1
 
+    frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
     skema = json.loads(skema_tekst)
     cache = ResponseCache(args.cache_dir)
     home = os.path.expanduser("~")
@@ -468,8 +476,7 @@ def main() -> int:
             else:
                 try:
                     valgt = koer_valgregel(rec, ledger=ledger, ident=ident, cache_dir=args.cache_dir,
-                                           kald=kald, binding=binding, rolle_map=rolle_map,
-                                           stop_ved_afvisning=stop_ved_afvisning)
+                                           kald=kald, binding=binding, rolle_map=rolle_map, tilstand=tilstand)
                 except KaldStop as exc:
                     print(f"{exc.kode} før et kald for {key} — stopper. Intet mere sendes.")
                     stoppet = exc.kode
@@ -496,6 +503,8 @@ def main() -> int:
         if valgt is not None:
             resultat.update({"valgregel": VALGREGEL, "valg": valgt["valg"], "model": valgt["model"],
                              "svar_sha256": valgt["svar_sha256"]})
+            if frasorter_ukendt_praedikat:
+                resultat["antal_ukendte_praedikater"] = valgt["antal_ukendte_praedikater"]
         resultater.append(resultat)
         print(f"  {key:10} {udfald.status:7} klausuler={len(rec['clauses']):2} "
               f"claims={len(udfald.claims):2}  {','.join(praedikater[:4])}")
@@ -503,6 +512,8 @@ def main() -> int:
             s = valgt["svar_sha256"]
             print(f"             valg={valgt['valg'] or '-'} model={valgt['model']} "
                   f"terra-1={s['terra-1'] or '-'} terra-2={s['terra-2'] or '-'} sol={s['sol'] or '-'}")
+            if frasorter_ukendt_praedikat:
+                print(f"             antal_ukendte_praedikater={resultat['antal_ukendte_praedikater']}")
         if usage:
             print(f"             forbrug: {usage.get('input_tokens', 0)} ind / "
                   f"{usage.get('output_tokens', 0)} ud / "
@@ -517,15 +528,19 @@ def main() -> int:
             stoppet = stop_reason(udfald.error_kind)
             print(f"{stoppet} ved {key} — bundtet stopper. Intet mere sendes.")
         elif valgt is not None:
-            grund = stopgrund(rec, list(udfald.claims), valgt["afviste"], rolle_map) \
-                if stop_ved_afvisning else None
+            grund = stopgrund(rec, list(udfald.claims), valgt["afviste"], rolle_map,
+                              frasorter_ukendt_praedikat=frasorter_ukendt_praedikat) \
+                if tilstand is not None else None
             if grund:
                 # Review focus 5: writeren ville afvise hele posten; driveren stopper med posten nævnt.
                 # Gælder også et valgt svar, hvor alle claims blev afvist (failed/validation_failed).
                 stoppet = f"STOP_{grund[0]}"
                 print(f"{stoppet} ved {key} predicate={grund[1]} — bundtet stopper. Intet mere sendes.")
             elif udfald.status in ("green", "delvis"):
-                runner_output.append(runner_output_post(rec, ident, valgt))
+                post = runner_output_post(rec, ident, valgt)
+                if frasorter_ukendt_praedikat:
+                    post["antal_ukendte_praedikater"] = resultat["antal_ukendte_praedikater"]
+                runner_output.append(post)
 
         # Bedømmelsesarket er det ENESTE sted, teksten står. 0600, uden for repoet.
         ark.append({
@@ -555,6 +570,10 @@ def main() -> int:
 
     udskrift = {"bundle": args.bundle, "manifest_sha256": manifest["manifest_sha256"],
                 "resultater": resultater}
+    if frasorter_ukendt_praedikat:
+        antal_ukendte = sum(r.get("antal_ukendte_praedikater", 0) for r in resultater)
+        udskrift["antal_ukendte_praedikater"] = antal_ukendte
+        print(f"bundt i alt: antal_ukendte_praedikater={antal_ukendte}")
     if binding is not None:
         # Til afgørelsespakkens runner_output (designvalg 3): model og regel pr. post med et svar.
         udskrift["valgregel"] = VALGREGEL

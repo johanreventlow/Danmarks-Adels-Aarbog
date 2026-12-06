@@ -157,6 +157,10 @@ def freeze_s3(previous, paths):
                          "runner_manifest_sha256": result["manifest_sha256"]}
     require(rows.keys() == kinds.keys(), "FORBEREDELSE_S3_OUTPUT_DAEKNING_AFVIGER")
     frozen = {**package, "profiles": registered, "runner_output": [rows[key] for key in sorted(rows)]}
+    ukendte = [row["antal_ukendte_praedikater"] for row in rows.values() if "antal_ukendte_praedikater" in row]
+    if ukendte:
+        require(all(type(n) is int and n >= 0 for n in ukendte), code)
+        frozen["antal_ukendte_praedikater"] = sum(ukendte)
     validate_package(frozen)
     return frozen
 
