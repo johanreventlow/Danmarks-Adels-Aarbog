@@ -8,8 +8,9 @@
 ## Hvorfor
 
 Kortet skal kunne svare på »hvad skete der, og hvem ejede hvad, i en bestemt periode«: vælg 1700–1750 og se kun de
-godser, der var ejet i perioden, og de begivenheder, der skete i den. I dag har kun fødsel, død og vielse et årstal på
-kortpunktet; dåb og begravelse har intet, og godsernes ejerperioder hentes ikke. Et filter på de data ville skjule en
+godser, der var ejet i perioden, og de begivenheder, der skete i den. I dag har kun fødsel og død et årstal på
+kortpunktet (`union.year` er altid `null`: `web/src/data/model.ts:134`, `mobile/src/data/load.ts:426`); vielse, dåb og
+begravelse har intet, og godsernes ejerperioder hentes ikke. Et filter på de data ville skjule en
 tredjedel af begivenhederne og alle godser — derfor bygges datadelen først (PE 5/12: ét rigtigt filter frem for et halvt).
 
 ## Mål
@@ -62,29 +63,39 @@ Ejerskaber (person → gods, rolle `ejer`/`medejer`/`panthaver`): 792, heraf 503
 
 ### Datamodel (`@daa/core`)
 
-- `GeoPoint` får `aar: AarSpaend[]` og `aarOmtrentlig: boolean` **(D)**:
-  `type AarSpaend = { fra: number | null; til: number | null }` (helår; `null` = åben ende). Tom liste = uden årstal.
+- `GeoPoint` får `aar: AarSpaend[]` **(D)**:
+  `type AarSpaend = { fra: number | null; til: number | null; omtrentlig: boolean; relationId: string | null }`
+  (helår; `null` = åben ende; `relationId` = ejerskabets relation for godser, ellers `null`, så stedets ark kan sætte
+  etiketten på den rigtige ejerrække). Tom liste = uden årstal. **Et spænd med begge ender åbne er intet spænd (D).**
   - **Begivenhed:** højst ét spænd.
   - **Gods:** ét spænd pr. ejerskab, så »ejet 1520–1561 og igen 1667–1668« ikke bliver til 1520–1668.
   - `year` bevares uændret (bruges af eksisterende flader).
-- `buildGeo` får to valgfrie input: `begivenhedsDatoer` (fact-id → `{ date_min, date_max, date_raw }`) og
+- `buildGeo` får to valgfrie input: `begivenhedsDatoer` (fact-id → `{ date_min, date_max, date_qualifier,
+  date_certainty, date_raw }`) og
   `ejerskaber` (ejerskabsrelationer med `ejerperiode_*`). Uden dem opfører den sig som i dag (bagudkompatibel; tests og
   offline-seed).
 - **Begivenheders spænd:**
-  - Fødsel/død: personens `born`/`died` (som i dag) → `{ fra: år, til: år }`.
-  - Vielse: `union.year` (som i dag).
+  - Fødsel/død **(D, review 6/12)**: personens `foedtSpaend`/`doedSpaend` (`livsdatoFelter`, som også opløser
+    »† s.å.«) frem for `born`/`died`, som gør »ca. 1640« og »1406/1410« til ét sikkert år. `omtrentlig`, når spændet
+    er bredere end ét år, eller teksten har »ca.«, »før«, »efter« eller »?«.
+  - Vielse **(D, review 6/12)**: vielsens fakta (subjekt = familie) hentes med de øvrige datoer (mønster
+    `vielsesDatoerPrFamilie`, `mobile/src/data/vielser.ts`); kun når mindst én partner er synlig, som punktet selv.
   - Dåb, begravelse, bisættelse: den valgte påstands `date_min`/`date_max` → årene. Har påstanden kun tekst, opløses
-    den med `oploesRelativDato` (`relativeDates.ts`) mod referencen **dåb ← fødsel, begravelse/bisættelse ← død**,
-    samme regel som `editionFacts.ts` (omkring linje 557). Kan teksten ikke opløses sikkert, er punktet uden årstal.
-  - `aarOmtrentlig` = påstanden er »ca.«/`about`/`between` med forskellige år, eller usikker (`date_certainty`).
-  - Omstridt konklusion: den valgte påstands dato bruges, og punktet er omtrentligt (kortdesignet 2/12, invariant 7).
+    den med `oploesRelativDato` (`relativeDates.ts`) mod referencen **dåb ← fødsel, begravelse/bisættelse ← død**.
+    Kan teksten ikke opløses sikkert, er punktet uden årstal.
+  - **Bisættelse (D, review 6/12):** den delte regel `RELATIV_REFERENCE` (`editionFacts.ts:520`) får
+    `bisættelse: 'død'`, så kortet og personsiden er enige. Personsiden begynder dermed også at opløse
+    »bisat … s.å.« — en lille, ønsket forbedring på web og mobil.
+  - `omtrentlig` = påstanden er »ca.«/`about`/`between` med forskellige år, eller usikker (`date_certainty`).
+  - Omstridt konklusion: den valgte påstands dato bruges, og spændet er omtrentligt (kortdesignet 2/12, invariant 7).
 - **Godsers spænd, pr. ejerskab (spor 3's typer):**
   - `closed`, `floruit`: `fra` = startårets tidligste, `til` = slutårets seneste.
-  - `until_event` (»1667-†«): `til` = ejerens dødsår; ukendt → åben.
-  - `open_start` (»-1421«): `fra` = ejerens fødselsår; ukendt → åben.
-  - `open_end` (»1716-«): `til` = ejerens dødsår; ukendt → åben.
+  - **Generel regel (D, review 6/12):** en ukendt start bliver ejerens fødselsår, en ukendt slutning ejerens dødsår
+    (yderrammer; spændet er så `omtrentlig`). Det dækker `until_event` (»1667-†«, »-1490-†«, »†«), `open_start`
+    (»-1421«) og `open_end`/`ongoing` (»1716-«). Er begge ender stadig åbne, er det intet spænd.
   - **Ingen periode (289 ejerskaber) — PE 6/12:** ejerens levetid `{ fra: født, til: død }` som yderramme, og
-    `aarOmtrentlig = true`. Kender man hverken fødsels- eller dødsår, giver ejerskabet intet spænd.
+    `omtrentlig = true`. Kender man hverken fødsels- eller dødsår, giver ejerskabet intet spænd. Levetiden er
+    `foedtSpaend[0]`–`doedSpaend[1]`.
   - Kun synlige ejere (samme personopslag som `buildGeo`) tæller; en usynlig ejer giver hverken spænd eller tal.
   - Et sammenlagt gods (`aux.estateById`) samler ejerskaberne under det overlevende gods, som linjefilteret gør.
 
@@ -92,19 +103,23 @@ Ejerskaber (person → gods, rolle `ejer`/`medejer`/`panthaver`): 792, heraf 503
 
 - `type Periode = { fra: number; til: number }` (helår, inklusive).
 - `periodeStatus(punkt, periode): 'inde' | 'ude' | 'uden-aar'`: `inde`, når mindst ét spænd overlapper perioden
-  (åben ende overlapper alt i den retning), `ude` ellers, `uden-aar` ved tom liste.
+  (én åben ende overlapper alt i den retning); ellers `uden-aar`, hvis punktet har et ejerskab eller en begivenhed
+  uden spænd **(D, review 6/12: et gods med ét dateret ejerskab uden for perioden og ét udateret må ikke forsvinde)**;
+  ellers `ude`. Et gods har derfor `aarUfuldstaendig: boolean` (mindst ét synligt ejerskab uden spænd).
 - Erstatter `filterByYearRange` (bruges ingen steder i appen; fjernes med sine tests).
 - Med »Vis også dem uden årstal« slået fra skjules `uden-aar`; ellers vises de dæmpet.
 
 ### Hentning (web `web/src/data/model.ts` `loadGeo`, mobil `mobile/src/data/load.ts` `loadGeo`)
 
 - Fakta hentes med `id` (i dag uden).
-- **Datoer:** kun for fakta, der bliver punkter for synlige personer, af typen dåb, begravelse eller bisættelse
-  (ca. 520): `conclusion` (status `afklaret`/`omstridt`) → `assertion` (`id,date_min,date_max,date_qualifier,
+- **Datoer:** kun for fakta, der bliver punkter for synlige personer (vielse: mindst én synlig partner), af typen
+  dåb, begravelse, bisættelse eller vielse (ca. 810): `conclusion` (status `afklaret`/`omstridt`) → `assertion` (`id,date_min,date_max,date_qualifier,
   date_certainty,date_raw`), i bidder à højst 200 id'er (gæsteloftet 3 s; mønster `mobile/src/data/vielser.ts`).
 - **Ejerskaber:** `relation` med `subjekt_type='person'`, `objekt_type='estate'`, rolle `ejer`/`medejer`/`panthaver`,
-  kolonnerne `subjekt_id,objekt_id,ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,
-  ejerperiode_end_max,ejerperiode_type`.
+  kolonnerne `id,subjekt_id,objekt_id,ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,
+  ejerperiode_end_max,ejerperiode_type`. **Mobil (D):** den eksisterende hentning af person→gods-relationer
+  (`mobile/src/data/load.ts` omkring linje 324) får blot de ekstra kolonner i stedet for et nyt kald; web henter dem i
+  `loadGeo`.
 - **Tolerant:** fejler dato- eller ejerskabshentningen, bygges kortet som i dag (punkter uden spænd = uden årstal), og
   der logges en advarsel. Kortet fejler ikke af den grund.
 - Byggeren måler den samlede ekstra ventetid som anon mod prod og skriver tallet i PR'en.
@@ -130,7 +145,8 @@ Ejerskaber (person → gods, rolle `ejer`/`medejer`/`panthaver`): 792, heraf 503
   perioden«, afkrydsning »Vis også dem uden årstal (N)«.
 - Tekstlinjen over kortet nævner perioden og antallet (som i dag for linjen).
 - `GeoMap` tegner `uden-aar`-punkter dæmpet (samme regel som mobil).
-- Godsets og stedets boks ved klik: »uden årstal« / »periode omtrentlig« som på mobil.
+- **Ingen ny klikboks (D, review 6/12):** et klik på Slægtens kort går til personen eller godset, som i dag.
+  Etiketterne »uden årstal« / »periode omtrentlig« står i punktets svævetekst (`kortPopupTekst`).
 
 ## Begrænsninger
 
