@@ -2,6 +2,17 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET (foreløbig): forsidens søgeboks i rosenbrun uden for designsystemet (2026-12-06)
+
+> Projektejeren 6/12, PR #647.
+
+- Søgeboksen øverst på webforsiden har baggrunden `#e8d5cf` (dæmpet rosenbrun) med bordeaux-kant. Farven står som
+  konstanten `SOEGEBOKS_ROSENBRUN` i `web/src/components/HomeView.tsx`, ikke som et token, fordi
+  `packages/theme/src/tokens.json` er en uændret kopi af designsystemet i Claude Design.
+- Fravalgt efter skærmbilleder: designsystemets mørke flade (for sort), den mørkere beige `surfaceSunken` (for bleg),
+  fuld bordeaux (for dominerende) og en ren rosa uden beige (blandet med hvidt).
+- Bliver farven permanent, skal den ind i Claude Design først og derfra kopieres til `packages/theme`.
+
 ## BESLUTTET: webfeedet får uendelig rulning og murværk (2026-12-06)
 
 > Projektejeren 6/12. Afløser webvalget om knappen »Vend flere« fra 12/11 og samme princip i

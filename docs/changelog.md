@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06 — Forsidens søgning står i en rosenbrun boks (#647)
+
+Titel og søgning øverst på webforsiden står nu i en boks i en dæmpet rosenbrun med tynd bordeaux-kant, så søgningen
+skiller sig ud fra slægtsregistret og feedet. Farven er foreløbig.
+
 ## 2026-12-06 — Uendelig rulning og murværk på webforsiden
 
 På hovedsiden og slægtens forside kommer der automatisk op til 12 nye blade nær bunden. Bladene står i op til to spalter, og nye blade lægges i den korteste
