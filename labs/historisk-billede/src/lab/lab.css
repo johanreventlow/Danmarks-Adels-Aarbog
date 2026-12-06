@@ -58,6 +58,13 @@ img { max-width: 100%; }
 
 .lab-layout { display: grid; grid-template-columns: minmax(235px, 288px) minmax(0, 1fr); align-items: start; gap: 1rem; }
 .sidebar { min-width: 0; display: grid; gap: .65rem; }
+/* Kontrolpanelet bliver stående og ruller for sig selv, så hovedindholdet kan rulles uafhængigt. */
+@media (min-width: 781px) {
+  .sidebar {
+    position: sticky; top: .5rem; max-height: calc(100vh - 3rem); max-height: calc(100dvh - 3rem);
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: .25rem;
+  }
+}
 .panel-section, .work-area {
   background: var(--surface);
   border: 1px solid var(--border);
