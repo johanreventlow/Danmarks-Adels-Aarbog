@@ -47,7 +47,7 @@ export type SlaegtsVaaben = { src: string; maerke?: string; note?: string };
 export type Slaegt = { slug: string; navn: string; vaaben?: SlaegtsVaaben };
 export const SLAEGTER: readonly Slaegt[] = [{
   slug: 'reventlow', navn: 'Reventlow',
-  vaaben: { src: '/vaaben/reventlow.png', maerke: '/vaaben/reventlow-sepia.png' },
+  vaaben: { src: '/vaaben/reventlow-krone.png', maerke: '/vaaben/reventlow-krone-sepia.png' },
 }];
 export const STANDARD_SLAEGT = 'reventlow';
 export function findSlaegt(slug: string | null | undefined): Slaegt | null {
