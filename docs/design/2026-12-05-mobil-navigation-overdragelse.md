@@ -177,7 +177,8 @@ Oppefra:
 1. **Hovedet, der folder sig sammen** (bevares fra i dag): DAF-logoet stort, »Danmarks Adels Aarbog«, guldstreg og én
    linje (»Slægterne, personerne og stederne fra bogen«). Når det er scrollet væk, står logo + navn i topbjælken.
    Ingen »Slægten Reventlow«, ingen tal, ingen »skift slægt« i hovedet.
-2. **Dagens blad:** ét kort i `surface-sunken` med kant `line-strong`. Etiket i `gold-ink`, portrætcirkel i
+2. ~~**Dagens blad**~~ — **fjernet 6/12 (projektejeren)**; »dagens person« er slået fra i strømmen som på web.
+   Oprindeligt: ét kort i `surface-sunken` med kant `line-strong`. Etiket i `gold-ink`, portrætcirkel i
    `surface-raised` med `gold`-kant, navn i `ink`, livsdatoer i mono `ink-muted`, én linje tekst i `ink-secondary`.
    Valgt fra alle slægter.
 3. **Dine slægter:** vandret række af kort med våben (eller forbogstav) og navn; sidste kort »Fastgør en slægt«

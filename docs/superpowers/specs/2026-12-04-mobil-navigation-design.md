@@ -81,8 +81,9 @@ Oppefra:
    øverst med »Danmarks Adels Aarbog«; når man scroller ned, glider hovedet væk, og logo + navn står i lille
    udgave i topbjælken (dagens mekanik: `HomeTopBar` `showBrand` ved 120 px scroll). Ændringen er kun indholdet:
    ingen »Slægten Reventlow« og ingen tal i hovedet, og topbjælkens lille udgave siger DAA — ikke »Reventlow«.
-2. **Dagens blad:** ét stort kort (dagens person / på denne dag / jubilæum), valgt fra alle slægter
-   (projektejeren 4/12).
+2. ~~**Dagens blad:** ét stort kort (dagens person / på denne dag / jubilæum), valgt fra alle slægter
+   (projektejeren 4/12).~~ **Fjernet 6/12 (projektejeren):** forsiden har ikke Dagens blad; »dagens person« er
+   slået fra i strømmen som på web.
 3. **Dine slægter:** vandret række med våben + navn for de fastgjorte slægter (§6). Tryk → slægtens side.
    Har man ingen fastgjort: ét kort »Find dine slægter« → Slægterne.
 4. **Strømmen af kort** som i dag (`@daa/feed`), men på tværs af slægter.

@@ -1,4 +1,4 @@
-// Hjem — årbogens hoved, Dagens blad, Dine slægter og den doserede strøm fra @daa/feed.
+// Hjem — årbogens hoved, Dine slægter og den doserede strøm fra @daa/feed.
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,18 +7,17 @@ import {
   type ViewToken,
 } from 'react-native';
 import { CrestRing } from '../../components/CrestRing';
-import { InitialBadge } from '../../components/InitialBadge';
 import { LoadGate } from '../../components/LoadGate';
 import { Rise } from '../../components/Rise';
 import { SignedImage } from '../../components/SignedImage';
 import { useAabnSlaegtArk } from '../../components/SlaegtArk';
 import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
-import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
+import { BtnLabel, Kicker, Serif } from '../../components/Typography';
 import {
-  bookmarkPersonId, initialsOf, type FeedCard, type FeedStream,
+  bookmarkPersonId, type FeedCard, type FeedStream,
 } from '@daa/feed';
-import { useAarbogFeedgrundlag, type DagensBlad } from '../../data/aarbog';
+import { useAarbogFeedgrundlag } from '../../data/aarbog';
 import { SLAEGTER } from '../../data/slaegter';
 import type { RawMedia } from '../../data/types';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
@@ -151,7 +150,7 @@ export default function HomeScreen() {
       seenWeights,
     });
     if (!feed) return;
-    const { stream: built, dagensBlad } = feed;
+    const { stream: built } = feed;
     // loadEpoch i nøglen: en ny indlæsning (fx live efter offline-seed) starter forfra, så eksempelpersonernes kort
     // ikke bliver hængende i det levende feed (review fund 1). Biografierne skifter ikke epoken og genoptager blot.
     const noegle = `${seed}|${bookmarkedSnapshot.ownerId ?? ''}|${loadEpoch}`;
@@ -164,15 +163,7 @@ export default function HomeScreen() {
       streamNoegleRef.current = noegle;
       shownRef.current = first;
     } else {
-      const vist = shownRef.current;
-      const forrigeBlad = vist[0]?.kind === 'dagensperson' ? vist[0] : undefined;
-      // Opdatér hovedet, hvis biografierne eller kurateringen ændrer dagens valg.
-      // De øvrige kort beholder deres rækkefølge og dagens person vises kun én gang.
-      const bevaret = dagensBlad?.id === forrigeBlad?.id ? vist : [
-        ...(dagensBlad ? [dagensBlad] : []),
-        ...vist.filter((card) => card.kind !== 'dagensperson' && bookmarkPersonId(card) !== dagensBlad?.personId),
-      ];
-      const r = genoptag(built, bevaret, PAGE_SIZE, alleAfgjort, streamRef.current.done());
+      const r = genoptag(built, shownRef.current, PAGE_SIZE, alleAfgjort, streamRef.current.done());
       streamRef.current = r.stream;
       shownRef.current = r.shown;
     }
@@ -278,9 +269,6 @@ export default function HomeScreen() {
     if (ids.length > 0) seenStoreRef.current.markSeen(ids, epochDay());
   }, []);
 
-  const dagensBlad = shown[0]?.kind === 'dagensperson' ? shown[0] : undefined;
-  const feed = useMemo(() => dagensBlad ? shown.slice(1) : shown, [dagensBlad, shown]);
-
   return (
     <View style={styles.screen}>
       <TabTopBar
@@ -292,7 +280,7 @@ export default function HomeScreen() {
       />
       <LoadGate>
         <FlatList
-          data={harModel ? feed : []}
+          data={harModel ? shown : []}
           keyExtractor={(item) => item.id}
           onScroll={(e) => setShowBrand(e.nativeEvent.contentOffset.y > NavigationSize.homeBrandScroll)}
           scrollEventThrottle={32}
@@ -304,7 +292,6 @@ export default function HomeScreen() {
           ListHeaderComponent={
             <>
               <AarbogensHoved />
-              {harModel && dagensBlad ? <DagensBladKort card={dagensBlad} onOpen={openCard} /> : null}
               <DineSlaegter medier={reventlowMedier} />
             </>
           }
@@ -332,26 +319,6 @@ function AarbogensHoved() {
         </Serif>
       </Rise>
     </View>
-  );
-}
-
-function DagensBladKort({ card, onOpen }: { card: DagensBlad; onOpen: (card: DagensBlad) => void }) {
-  const navne = card.name.match(/\p{L}[\p{L}\p{M}-]*/gu) ?? [];
-  const efternavn = navne.length > 1 ? navne.at(-1) : undefined;
-  const initialer = efternavn ? card.initials + initialsOf(efternavn) : card.initials;
-  return (
-    <Pressable accessibilityRole="link" onPress={() => onOpen(card)} style={styles.dailyCard}>
-      <Kicker color={Colors.goldInk}>DAGENS BLAD</Kicker>
-      <View style={styles.dailyPerson}>
-        <InitialBadge name={card.name} initials={initialer} size={HomeSize.portrait}
-          bg={Colors.surfaceRaised} color={Colors.ink} borderColor={Colors.gold} />
-        <View style={styles.dailyIdentity}>
-          <Serif size={Type.title.fontSize} style={styles.dailyName}>{card.name}</Serif>
-          {card.years ? <Mono style={styles.dailyYears}>{card.years}</Mono> : null}
-        </View>
-      </View>
-      <Body size={Type.bodySm.fontSize} numberOfLines={1} style={styles.dailyExcerpt}>{card.bio}</Body>
-    </Pressable>
   );
 }
 
@@ -412,15 +379,6 @@ const styles = StyleSheet.create({
   heroTitle: { marginTop: Space[3], lineHeight: Type.displayXl.lineHeight, textAlign: 'center', fontFamily: Fonts.serif },
   heroRule: { width: HomeSize.ruleWidth, height: HomeSize.ruleHeight, backgroundColor: Colors.gold, marginVertical: Space[3] },
   heroLead: { lineHeight: Type.lead.lineHeight, textAlign: 'center' },
-  dailyCard: {
-    marginHorizontal: Space[4], padding: Space[4], backgroundColor: Colors.surfaceSunken,
-    borderWidth: 1, borderColor: Colors.lineStrong, borderRadius: Radius.card,
-  },
-  dailyPerson: { flexDirection: 'row', alignItems: 'center', gap: Space[3], marginTop: Space[3] },
-  dailyIdentity: { flex: 1 },
-  dailyName: { lineHeight: Type.title.lineHeight },
-  dailyYears: { marginTop: Space[1], lineHeight: Type.data.lineHeight },
-  dailyExcerpt: { marginTop: Space[3], lineHeight: Type.bodySm.lineHeight },
   families: { marginTop: Space[3], marginBottom: Space[2] },
   familyHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Space[4] },
   allFamilies: { minHeight: NavigationSize.pressTarget, justifyContent: 'center' },

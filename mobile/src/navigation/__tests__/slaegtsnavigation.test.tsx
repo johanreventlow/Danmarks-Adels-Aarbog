@@ -245,41 +245,24 @@ test.each([
   expect(view.getPathname()).toBe(adresse);
 });
 
-test.each([false, true])('Hjem viser Dagens blad én gang og åbner personen (sen biografi: %s)', async (senBio) => {
+test('Hjem viser ikke Dagens blad, heller ikke når der er en kandidat (projektejeren 6/12)', async () => {
   const bio = 'Alma samlede beretninger fra oplandet og førte dem ind i sin dagbog. Hun lærte naboernes børn at skrive og lod dem låne sine bøger. En del af samlingen blev senere overdraget til byens bibliotek.';
   const person = { id: '101', name: 'Alma Prøvesen', born: 1720, died: 1790, years: 'ca. 1720–1790',
     title: 'Bogsamler', bio, privat: false };
-  const dagensModel = buildModel({ persons: [person], unions: [], parentChild: [] });
-  const modelUdenBio = buildModel({
-    persons: [{ ...person, bio: '' }],
-    unions: [], parentChild: [],
-  });
   useStore.setState({
-    model: senBio ? modelUdenBio : dagensModel, biosStatus: senBio ? 'delvis' : 'komplet',
+    model: buildModel({ persons: [person], unions: [], parentChild: [] }), biosStatus: 'komplet',
     aux: buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] }),
   });
   const view = await vis();
-  if (senBio) {
-    expect(await view.findByText(/personer i registeret uden eget blad/)).toBeOnTheScreen();
-    expect(view.queryByText('DAGENS BLAD')).toBeNull();
-    act(() => useStore.setState({ model: dagensModel, biosStatus: 'komplet' }));
-  }
-  const blad = await view.findByRole('link', { name: /Alma Prøvesen/ });
-
-  expect(view.getByText('DAGENS BLAD')).toBeOnTheScreen();
-  expect(view.getAllByText(/^(DAGENS BLAD|DINE SLÆGTER)$/).map((label) => label.props.children)).toEqual([
-    'DAGENS BLAD', 'DINE SLÆGTER',
-  ]);
-  expect(view.getByText('AP')).toBeOnTheScreen();
-  expect(view.getAllByText('Alma Prøvesen')).toHaveLength(1);
-  expect(view.getByText('ca. 1720–1790')).toBeOnTheScreen();
-  expect(view.getByText(bio).props.numberOfLines).toBe(1);
-  expect(view.UNSAFE_getByType(FlatList).props.data).toEqual([]);
-  await act(async () => fireEvent.press(blad));
-  expect(view.getPathname()).toBe('/person/101');
+  // Strømmen er færdigbygget, når slutmarkeringen står.
+  expect(await view.findByText('Du har set dagens blade')).toBeOnTheScreen();
+  expect(view.queryByText('DAGENS BLAD')).toBeNull();
+  const kinds = (view.UNSAFE_getByType(FlatList).props.data as { kind: string }[]).map((card) => card.kind);
+  expect(kinds).not.toContain('dagensperson');
+  expect(view.getByText('DINE SLÆGTER')).toBeOnTheScreen();
 });
 
-test('Hjem udelader Dagens blad uden en kandidat og åbner den tilgængelige slægt', async () => {
+test('Hjem viser Dine slægter og åbner den tilgængelige slægt', async () => {
   const view = await vis();
   expect(view.queryByText('DAGENS BLAD')).toBeNull();
   expect(view.getByText('DINE SLÆGTER')).toBeOnTheScreen();

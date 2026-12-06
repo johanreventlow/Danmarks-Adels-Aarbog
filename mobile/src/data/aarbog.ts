@@ -1,5 +1,5 @@
 import {
-  bookmarkPersonId, buildFeedOrder, TEMP_DISABLED_KINDS,
+  buildFeedOrder, TEMP_DISABLED_KINDS,
   type FeedAux, type FeedCard, type FeedInputs, type FeedStream, type Model,
 } from '@daa/feed';
 import { useCallback, useMemo } from 'react';
@@ -7,8 +7,6 @@ import { useStore } from '../store/useStore';
 import { personerMedBillede } from './personerMedBillede';
 import type { RawMedia } from './types';
 import { vaabenSide } from './vaaben';
-
-export type DagensBlad = Extract<FeedCard, { kind: 'dagensperson' }>;
 
 const INGEN_MEDIER: RawMedia[] = [];
 
@@ -42,22 +40,12 @@ export function useAarbogFeedgrundlag() {
   return { harModel: model !== null, biosStatus, loadEpoch, bygFeed, personTilKort, reventlowMedier };
 }
 
-const disabledKinds = new Set([...TEMP_DISABLED_KINDS].filter((kind) => kind !== 'dagensperson'));
-
-function bygAarbogFeed(model: Model, aux: FeedAux, inputs: FeedInputs): {
-  dagensBlad: DagensBlad | undefined;
-  stream: FeedStream;
-} {
-  const order = buildFeedOrder(model, aux, { ...inputs, disabledKinds });
-  const dagensBlad = order.find((card) => card.kind === 'dagensperson');
-  // Bevar motorens rækkefølge for de øvrige kort, også når redaktionelle pins
-  // ville have placeret dagens person efter den første side.
-  const cards = dagensBlad
-    ? [dagensBlad, ...order.filter((card) => bookmarkPersonId(card) !== dagensBlad.personId)]
-    : order;
+// Projektejeren 6/12: forsiden har ikke længere Dagens blad. Mobilen bruger derfor samme drosling som web,
+// hvor »dagens person« også er slået fra.
+function bygAarbogFeed(model: Model, aux: FeedAux, inputs: FeedInputs): { stream: FeedStream } {
+  const cards: FeedCard[] = buildFeedOrder(model, aux, { ...inputs, disabledKinds: TEMP_DISABLED_KINDS });
   let cursor = 0;
   return {
-    dagensBlad,
     stream: {
       next(n) {
         const side = cards.slice(cursor, cursor + n);
