@@ -42,6 +42,15 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   web. *Hvorfor:* projektejeren fandt sort og bordeaux for dominerende. Ret ikke mobilen tilbage til web.
 - **Dele, der læser på tværs af slægter, venter på #622 punkt 1** og bygges gennem et dataadgangslag, ikke direkte mod
   `useStore().model`.
+- **Undtagelse, kortet (projektejeren 5/12):** fase 6 (kortet i fuld skærm, søgning og piller) bygges nu bag
+  `useKortData()` på helmodellen, så skærmene ikke læser `model` direkte. Periodefilteret venter på kort spor 4.
+  Design: `docs/superpowers/specs/2026-12-05-mobil-kort-design.md`.
+- **Kortets regler fra telefontesten (projektejeren 5/12):** linjefilteret viser kun godser med en synlig ejer fra
+  linjen og forklarer det under pillerne; egen position er blæk med guldring (ikke blå, ikke stedernes bordeaux);
+  ← går altid direkte tilbage som på iPhone, mens Androids tilbage-knap rydder lag for lag; arkets liste scroller i
+  halv og fuld højde.
+- **Ingen Dagens blad på forsiden (projektejeren 6/12, #645):** mobilen slår »dagens person« fra med samme liste som
+  web (`TEMP_DISABLED_KINDS`). Sæt det ikke ind igen uden et ønske.
 
 ## BESLUTTET: hastighedsarbejdet i POC'en stopper; forside-filen hentes færdig i baggrunden; plan før produktion i #622 (#607, #422, 2026-12-03)
 
