@@ -1,0 +1,171 @@
+import { useId, useState } from 'react';
+import { isHex, rgbToHex } from '../engine/color';
+import { buildLut, gradientLut, sampleLut } from '../engine/palette';
+import { availableMethods } from '../engine/registry';
+import type { CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, Stop } from '../engine/types';
+
+type NumericField<T> = [key: keyof T, title: string, min: number, max: number, step?: number];
+
+const globalSliders: NumericField<Pick<GlobalSettings, 'brightness' | 'contrast' | 'gamma' | 'inkIntensity' | 'paperTexture' | 'opacity'>>[] = [
+  ['brightness', 'Lysstyrke', -1, 1], ['contrast', 'Kontrast', -1, 1], ['gamma', 'Gamma', 0.2, 3],
+  ['inkIntensity', 'Blækintensitet', 0, 1.5], ['paperTexture', 'Papirtekstur', 0, 1], ['opacity', 'Opacitet', 0, 1],
+];
+const cssSliders: NumericField<CssSettings>[] = [
+  ['grayscale', 'Gråtone', 0, 1], ['sepia', 'Sepia', 0, 1], ['brightness', 'CSS-lysstyrke', 0, 2],
+  ['contrast', 'CSS-kontrast', 0, 2], ['saturate', 'Mætning', 0, 2], ['hueRotate', 'Farvetonerotation (°)', -360, 360, 1],
+];
+const format = new Intl.NumberFormat('da-DK', { maximumFractionDigits: 2 });
+
+export function Slider({ label, min, max, step = 0.01, value, onChange }: {
+  label: string; min: number; max: number; step?: number; value: number; onChange: (value: number) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="slider">
+      <label htmlFor={id}>{label}</label><output htmlFor={id}>{format.format(value)}</output>
+      <input id={id} type="range" min={min} max={max} step={step} value={value}
+        onChange={event => onChange(event.currentTarget.valueAsNumber)} />
+    </div>
+  );
+}
+
+function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
+  const id = useId();
+  const [draft, setDraft] = useState<{ value: string; text: string }>();
+  const text = draft?.value === value ? draft.text : value;
+  return (
+    <div className="color-control">
+      <label htmlFor={id}>{label}</label>
+      <input type="color" aria-label={`Vælg ${label.toLowerCase()}`} value={value}
+        onChange={event => { setDraft(undefined); onChange(event.currentTarget.value); }} />
+      <input id={id} type="text" spellCheck={false} value={text} maxLength={7}
+        onBlur={() => setDraft(undefined)}
+        onChange={event => {
+          const input = event.currentTarget.value;
+          if (isHex(input)) {
+            const hex = input.toLowerCase();
+            setDraft({ value: hex, text: input });
+            onChange(hex);
+          } else setDraft({ value, text: input });
+        }} />
+    </div>
+  );
+}
+
+export function MethodSelect({ method, onChange, label = 'Metode' }: {
+  method: MethodId; onChange: (id: MethodId) => void; label?: string;
+}) {
+  return (
+    <label className="field">{label}
+      <select value={method} onChange={event => onChange(event.currentTarget.value as MethodId)}>
+        {availableMethods.map(item => <option key={item.id} value={item.id}>{item.letter} · {item.title}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function newStop(stops: Stop[]): Stop {
+  const positions = [0, ...stops.map(stop => stop.pos).sort((a, b) => a - b), 1];
+  let gap = 0;
+  let pos = 0.5;
+  for (let i = 1; i < positions.length; i++) {
+    const width = positions[i] - positions[i - 1];
+    if (width <= gap) continue;
+    gap = width;
+    pos = (positions[i] + positions[i - 1]) / 2;
+  }
+  const lut = buildLut(stops);
+  const color = rgbToHex([sampleLut(lut, pos, 0), sampleLut(lut, pos, 1), sampleLut(lut, pos, 2)]);
+  return { pos, color };
+}
+
+export function Parameters({ settings, onChange, method, onMethod, gradientPath, onPath }: {
+  settings: LabSettings; onChange: (settings: LabSettings) => void; method: MethodId; onMethod: (id: MethodId) => void;
+  gradientPath: GradientPath; onPath: (path: GradientPath) => void;
+}) {
+  const { global, methods } = settings;
+  const { css, gradient } = methods;
+  const { stops, goldAccent } = gradient;
+  const updateGlobal = (change: Partial<GlobalSettings>) => onChange({ ...settings, global: { ...global, ...change } });
+  const updateGradient = (change: Partial<GradientSettings>) =>
+    onChange({ ...settings, methods: { ...methods, gradient: { ...gradient, ...change } } });
+  const lut = gradientLut(settings, 'transparent');
+  const swatches = Array.from({ length: 256 }, (_, i) => rgbToHex([lut[i * 3], lut[i * 3 + 1], lut[i * 3 + 2]]));
+
+  return (
+    <>
+      <details className="panel-section" open>
+        <summary>Fælles billedindstillinger</summary>
+        <div className="section-fields">
+          <ColorControl label="Blækfarve" value={global.ink} onChange={ink => updateGlobal({ ink })} />
+          <ColorControl label="Papirfarve" value={global.paper} onChange={paper => updateGlobal({ paper })} />
+          {globalSliders.map(([key, title, min, max]) => (
+            <Slider key={key} label={title} min={min} max={max} value={global[key]}
+              onChange={value => updateGlobal({ [key]: value })} />
+          ))}
+          <label className="field">Blanding
+            <select value={global.blend} onChange={event => updateGlobal({ blend: event.currentTarget.value as GlobalSettings['blend'] })}>
+              <option value="normal">Normal</option>
+              <option value="multiply">Multiplicer</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
+      <details className="panel-section" open>
+        <summary>Metodeindstillinger</summary>
+        <div className="section-fields">
+          <MethodSelect method={method} onChange={onMethod} label="Redigér metode" />
+          {method === 'css' && cssSliders.map(([key, title, min, max, step]) => (
+            <Slider key={key} label={title} min={min} max={max} step={step} value={css[key]}
+              onChange={value => onChange({ ...settings, methods: { ...methods, css: { ...css, [key]: value } } })} />
+          ))}
+          {method === 'gradient' && (
+            <>
+              <label className="field">SVG-visning
+                <select value={gradientPath} onChange={event => onPath(event.currentTarget.value as GradientPath)}>
+                  <option value="css">CSS filter:url() på img</option>
+                  <option value="svg">{'inline SVG <image>'}</option>
+                </select>
+              </label>
+              <Slider label="Toneforskydning" min={-1} max={1} value={gradient.toneBias}
+                onChange={toneBias => updateGradient({ toneBias })} />
+              <div className="gradient-strip" role="img" aria-label="Gradientpaletten fra skygge til højlys"
+                style={{ backgroundImage: `linear-gradient(90deg, ${swatches.join(',')})` }} />
+              <div className="gradient-stops">
+                {stops.map((stop, index) => (
+                  <fieldset key={index} className="gradient-stop">
+                    <legend>Stop {index + 1}</legend>
+                    <Slider label="Position" min={0} max={1} step={0.001} value={stop.pos} onChange={pos => updateGradient({
+                      stops: stops.map((item, i) => i === index ? { ...item, pos } : item),
+                    })} />
+                    <ColorControl label="Farve" value={stop.color} onChange={color => updateGradient({
+                      stops: stops.map((item, i) => i === index ? { ...item, color } : item),
+                    })} />
+                    <button type="button" disabled={stops.length === 1} aria-label={`Fjern stop ${index + 1}`}
+                      onClick={() => updateGradient({ stops: stops.filter((_, i) => i !== index) })}>Fjern</button>
+                  </fieldset>
+                ))}
+              </div>
+              <button type="button" onClick={() => updateGradient({ stops: [...stops, newStop(stops)] })}>
+                Tilføj stop
+              </button>
+              <label className="check"><input type="checkbox" checked={goldAccent.enabled}
+                onChange={event => updateGradient({ goldAccent: { ...goldAccent, enabled: event.currentTarget.checked } })} /> Guldstop</label>
+              {goldAccent.enabled && (
+                <>
+                  <ColorControl label="Guldfarve" value={goldAccent.color}
+                    onChange={color => updateGradient({ goldAccent: { ...goldAccent, color } })} />
+                  <Slider label="Guldstoppets position" min={0} max={1} value={goldAccent.pos}
+                    onChange={pos => updateGradient({ goldAccent: { ...goldAccent, pos } })} />
+                  <Slider label="Guldstoppets bredde" min={0} max={1} value={goldAccent.width}
+                    onChange={width => updateGradient({ goldAccent: { ...goldAccent, width } })} />
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </details>
+    </>
+  );
+}

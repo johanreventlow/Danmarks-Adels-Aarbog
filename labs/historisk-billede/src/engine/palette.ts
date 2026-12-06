@@ -1,0 +1,84 @@
+import { clamp, hexToRgb } from './color';
+import type { Rgb } from './color';
+import { buildToneLut } from './tone';
+import type { ExportMode, GoldAccent, LabSettings, Stop } from './types';
+
+interface LutOptions {
+  goldAccent?: GoldAccent;
+  toneBias?: number;
+  toneLut?: ArrayLike<number>;
+  // Farveforskydning ved skygge og højlys, i 8-bit kanalværdier.
+  inkOffset?: Rgb;
+  paperOffset?: Rgb;
+}
+
+const mix = (a: Rgb, b: Rgb, t: number): Rgb =>
+  [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const zero: Rgb = [0, 0, 0];
+
+export function buildLut(stops: Stop[], opts: LutOptions = {}): Uint8ClampedArray {
+  if (!stops.length) throw new Error('Paletten skal have mindst ét stop.');
+  // Sidste stop på en identisk position gælder.
+  const sorted = [...new Map(stops.map(stop => [clamp(stop.pos), hexToRgb(stop.color)])).entries()]
+    .sort(([a], [b]) => a - b);
+  const anchor = opts.goldAccent;
+  const gold = anchor?.enabled && anchor.width > 0 ? hexToRgb(anchor.color) : undefined;
+  const exponent = 2 ** (opts.toneBias ?? 0);
+  const lut = new Uint8ClampedArray(256 * 3);
+  let right = 0;
+  for (let i = 0; i < 256; i++) {
+    const t = (opts.toneLut?.[i] ?? i / 255) ** exponent;
+    while (right < sorted.length - 1 && t > sorted[right][0]) right++;
+    while (right > 0 && t < sorted[right - 1][0]) right--;
+    const [hi, end] = sorted[right];
+    const [lo, start] = sorted[Math.max(0, right - 1)];
+    let color = mix(start, end, hi === lo ? 0 : clamp((t - lo) / (hi - lo)));
+    if (gold && anchor) {
+      const weight = clamp(1 - Math.abs(t - anchor.pos) / (anchor.width / 2));
+      color = mix(color, gold, weight ** 2 * (3 - 2 * weight));
+    }
+    const offset = mix(opts.inkOffset ?? zero, opts.paperOffset ?? zero, t);
+    for (let c = 0; c < 3; c++) lut[i * 3 + c] = color[c] + offset[c];
+  }
+  return lut;
+}
+
+export function compensateForMultiply(lut: Uint8ClampedArray, paper: string): Uint8ClampedArray {
+  const rgb = hexToRgb(paper);
+  return lut.map((value, i) => rgb[i % 3] === 0 ? 255 : value * 255 / rgb[i % 3]);
+}
+
+export function sampleLut(lut: Uint8ClampedArray, t: number, channel: number): number {
+  const index = clamp(t) * 255;
+  const left = Math.floor(index);
+  const a = lut[left * 3 + channel];
+  const b = lut[Math.min(255, left + 1) * 3 + channel];
+  return a + (b - a) * (index - left);
+}
+
+export function toTableValues(lut: Uint8ClampedArray, channel: number, n = 256): string {
+  return Array.from({ length: n }, (_, i) =>
+    (sampleLut(lut, i / Math.max(1, n - 1), channel) / 255).toFixed(6)).join(' ');
+}
+
+export const DEFAULT_INK = '#221f1a';
+export const DEFAULT_PAPER = '#fbf8f1';
+
+function colorOffset(hex: string, base: string): Rgb {
+  const [r, g, b] = hexToRgb(hex);
+  const [br, bg, bb] = hexToRgb(base);
+  return [r - br, g - bg, b - bb];
+}
+
+export function gradientLut(settings: LabSettings, mode: ExportMode = 'shown'): Uint8ClampedArray {
+  const { global, methods } = settings;
+  const lut = buildLut(methods.gradient.stops, {
+    ...methods.gradient,
+    toneLut: buildToneLut(global, global.inkIntensity),
+    inkOffset: colorOffset(global.ink, DEFAULT_INK),
+    paperOffset: colorOffset(global.paper, DEFAULT_PAPER),
+  });
+  return mode === 'shown' && global.blend === 'multiply' && global.background !== 'white'
+    ? compensateForMultiply(lut, global.paper)
+    : lut;
+}

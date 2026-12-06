@@ -1,0 +1,35 @@
+import type { MethodId, SettingsOverride } from './types';
+
+export interface Preset {
+  title: string;
+  method: MethodId;
+  settings: SettingsOverride;
+}
+
+export const presets: Preset[] = [
+  { title: 'Bogtryk — AI-referencen', method: 'gradient', settings: {} },
+  {
+    title: 'Bogtryk — med guld', method: 'gradient',
+    settings: { methods: { gradient: { goldAccent: { enabled: true } } } },
+  },
+  {
+    title: 'Lys sepia (CSS)', method: 'css',
+    settings: { methods: { css: { sepia: 0.55, brightness: 1.15, contrast: 0.82 } } },
+  },
+  { title: 'Kraftig blæk', method: 'gradient', settings: { global: { contrast: 0.3, inkIntensity: 1.2 } } },
+  {
+    title: 'Neutral gråtone', method: 'gradient',
+    settings: {
+      global: { blend: 'normal' },
+      methods: {
+        gradient: {
+          stops: [
+            { pos: 0, color: '#222222' }, { pos: 0.25, color: '#666666' },
+            { pos: 0.5, color: '#909090' }, { pos: 0.75, color: '#bfbfbf' },
+            { pos: 1, color: '#f8f8f8' },
+          ],
+        },
+      },
+    },
+  },
+];
