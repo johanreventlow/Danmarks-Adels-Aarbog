@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FeedCard, FeedStream } from '@daa/feed';
-import { delUd, iBlokke } from '../feedUddeling';
+import { delUd } from '../feedUddeling';
 
 const portraet = (id: string): FeedCard => ({
   kind: 'portrait', id: 'portrait:' + id, personId: id, name: id, years: '', initials: 'X',
@@ -21,9 +21,9 @@ function strøm(kort: FeedCard[]): FeedStream {
 }
 
 describe('delUd', () => {
-  it('deler seks kort ud ad gangen og stopper ved strømmens ende', () => {
-    const s = strøm(Array.from({ length: 8 }, (_, i) => portraet(String(i))));
-    expect(delUd(s, [])).toHaveLength(6);
+  it('deler tolv kort ud ad gangen og stopper ved strømmens ende', () => {
+    const s = strøm(Array.from({ length: 14 }, (_, i) => portraet(String(i))));
+    expect(delUd(s, [])).toHaveLength(12);
     expect(delUd(s, [])).toHaveLength(2);
     expect(s.done()).toBe(true);
   });
@@ -35,12 +35,5 @@ describe('delUd', () => {
     expect(ud.map((c) => c.id)).toEqual([
       'portrait:c', 'portrait:d', 'portrait:e', 'portrait:f', 'portrait:g', 'naevnt:z',
     ]);
-  });
-});
-
-describe('iBlokke', () => {
-  it('deler de viste kort i blokke à seks', () => {
-    const kort = Array.from({ length: 13 }, (_, i) => portraet(String(i)));
-    expect(iBlokke(kort).map((b) => b.length)).toEqual([6, 6, 1]);
   });
 });

@@ -1,9 +1,7 @@
-// Feed-strøm — web-udgaven (fase1-design.md §7, webredesign fase 4). Monteres på hovedsiden
-// (HomeView.tsx). Bygger sin egen FeedAux af estates/arms (allerede hentet af Folgesvend.tsx),
-// henter bio, livsdato, hændelser, historier og nævnt-grundlag ved mount og deler først ud, når
-// alle er afgjort. Ingen uendelig rulning: seks blade ad gangen bag knappen »Vend seks blade
-// mere«, hvert parti som egen blok i op til tre spalter.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Webfeedet på hovedsiden og slægtens forside. Bygger sin egen FeedAux af gods- og våbendata
+// fra Folgesvend og henter biografi, livsdato, hændelser, historier og nævnt-grundlag ved mount.
+// Blade uddeles løbende nær bunden og placeres i et murværk med op til to spalter.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bookmarkPersonId, createFeedStream, kanBliveForsideVaerdig, resumeStream, TEMP_DISABLED_KINDS,
   type FeedCard, type FeedPinInput, type FeedStream, type HaendelserBy, type LivsdatoBy,
@@ -17,7 +15,7 @@ import type { ForsideData } from '../../data/forside/format';
 import { hentPersonerMedBillede } from '../../data/personerMedBilledeFeed';
 import { udpakForsideData } from '../../data/forside/udpak';
 import { fetchNaevntGrundlag } from '../../data/feedGrundlag';
-import { BLADE_PR_UDDELING, delUd, iBlokke } from '../../data/feedUddeling';
+import { BLADE_PR_UDDELING, delUd } from '../../data/feedUddeling';
 import { epochDay, newSeed, todayISO } from '../../data/feedSession';
 import { loadLivsdatoBy } from '../../data/livsdato';
 import { loadHaendelserBy } from '../../data/haendelseFeed';
@@ -33,7 +31,9 @@ import { personPath, estatePath, pathForMode } from '../../data/nav';
 import type { ArmsItem, EstateItem } from '../../data/public';
 import type { Model } from '../../data/types';
 import { FeedCardView } from './FeedCardView';
+import { Murvaerk } from './Murvaerk';
 
+const HENTE_AFSTAND = 800;
 const SEEN_EXCLUDED_KINDS = new Set<FeedCard['kind']>(['slaegt', 'dagensperson', 'samle']);
 // Loftet for første uddeling: før #421 fejlede biografierne efter gæsternes 3 s-loft, så feedet kom
 // reelt frem efter ~3 s. Nu lykkes de, men først efter ~10-12 s — fristen holder den gamle ventetid.
@@ -51,6 +51,11 @@ export function hrefForCard(card: FeedCard): string | null {
     case 'vaaben': return pathForMode('arms');
     case 'slaegt': case 'forbundet': case 'samle': return null;
   }
+}
+
+function laesStroemStatus(stream: FeedStream, alleAfgjort: boolean) {
+  const harFlere = !stream.done();
+  return { harFlere, done: alleAfgjort && !harFlere, total: alleAfgjort ? stream.total() : -1 };
 }
 
 export function FeedStreamView({
@@ -224,7 +229,14 @@ export function FeedStreamView({
 
   const [shown, setShown] = useState<FeedCard[]>([]);
   const shownRef = useRef<FeedCard[]>([]);
-  useEffect(() => { shownRef.current = shown; }, [shown]);
+  const uddelerRef = useRef(false);
+  const [uddeler, setUddeler] = useState(false);
+  const opdaterViste = useCallback((kort: FeedCard[]) => {
+    shownRef.current = kort;
+    uddelerRef.current = true;
+    setUddeler(true);
+    setShown(kort);
+  }, []);
   const feedMediaRequests = useMemo<FeedMediaRequest[]>(() => shown.flatMap((card) => {
     // Et nævnt-kort er netop personen uden mere end navnet — intet billede på det blad.
     if (!('personId' in card) || card.kind === 'naevnt') return [];
@@ -273,7 +285,9 @@ export function FeedStreamView({
   // nedenfor) ved sene ændringer i input, uden at nulstille viste kort.
   const streamRef = useRef<FeedStream | null>(null);
   const streamOwnerRef = useRef<string | null | undefined>(undefined);
-  const [done, setDone] = useState(false);
+  const [stroemStatus, setStroemStatus] = useState({ harFlere: false, done: false, total: -1 });
+  const { harFlere, done, total } = stroemStatus;
+  const saetstoerrelse = done ? shown.length : total >= shown.length ? total : -1;
 
   // Et blad regnes som set, når mindst halvdelen af det har været på skærmen (observatøren
   // nedenfor) — ikke allerede ved uddelingen, så et feed under skærmkanten ikke markerer noget
@@ -312,15 +326,11 @@ export function FeedStreamView({
       streamRef.current = built;
       streamOwnerRef.current = bookmarkSnapshot.ownerId;
       markedIdsRef.current.clear();
-      shownRef.current = first;
-      setShown(first);
+      opdaterViste(first);
     } else {
       // Rebuild pga. bio/livsdato/hændelses-ankomst (SAMME seed) — resume, aldrig nulstil.
       const preserved = preserveShownForResume(shownRef.current);
-      if (preserved.length !== shownRef.current.length) {
-        shownRef.current = preserved;
-        setShown(preserved);
-      }
+      if (preserved.length !== shownRef.current.length) opdaterViste(preserved);
       // Også de viste personer: en genopbygget ordning kan vælge et andet kort for en person, der allerede er vist.
       streamRef.current = resumeStream(
         built,
@@ -333,44 +343,80 @@ export function FeedStreamView({
         const fyld = delUd(streamRef.current, preserved, BLADE_PR_UDDELING - preserved.length)
           .filter((c) => alleAfgjort || c.kind !== 'samle');
         if (fyld.length > 0) {
-          shownRef.current = [...preserved, ...fyld];
-          setShown(shownRef.current);
+          opdaterViste([...preserved, ...fyld]);
         }
       }
     }
     // »Du har vendt alle dagens blade« først, når alle kilder er afgjort — en tidlig pulje er ikke dagens pulje.
-    setDone(alleAfgjort && streamRef.current.done());
+    setStroemStatus(laesStroemStatus(streamRef.current, alleAfgjort));
     // Live bookmarkedIds er bevidst ikke input her: bookmarkSnapshot fryses efter hydrering,
     // så et toggle midt i læsningen ikke omordner strømmen. shownRef læses tilsvarende via ref.
-  }, [model, bios, aux, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkSnapshot, seenWeights, livsdatoBy, haendelserBy, storieBy, feedPins, dataAfgjort, alleAfgjort, naevntInput, personerMedBillede, markAsSeen]);
+  }, [model, bios, aux, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkSnapshot, seenWeights, livsdatoBy, haendelserBy, storieBy, feedPins, dataAfgjort, alleAfgjort, naevntInput, personerMedBillede, opdaterViste]);
 
-  // »Vend seks blade mere«: næste parti som egen blok; fokus flyttes til den nye blok, så
-  // tastatur- og skærmlæserbrugere står ved de nye blade og ikke ved knappen under dem.
-  const blokRefs = useRef<Map<number, HTMLElement>>(new Map());
-  const [fokusBlok, setFokusBlok] = useState<number | null>(null);
-  const vendFlere = useCallback(() => {
+  const feedRef = useRef<HTMLDivElement>(null);
+  const fokusKortRef = useRef<string | null>(null);
+  const visFlere = useCallback((flytFokus: boolean) => {
     const stream = streamRef.current;
-    if (!stream || stream.done()) return;
-    // Før alle kilder er afgjort, hører samlekortet ikke hjemme midt i strømmen (se uddelingen ovenfor).
-    const next = delUd(stream, shownRef.current).filter((c) => alleAfgjortRef.current || c.kind !== 'samle');
-    const blokIndex = Math.ceil(shownRef.current.length / BLADE_PR_UDDELING);
-    shownRef.current = [...shownRef.current, ...next];
-    setShown(shownRef.current);
-    setDone(alleAfgjortRef.current && stream.done());
-    if (next.length > 0) setFokusBlok(blokIndex);
-  }, []);
+    if (!stream || stream.done() || uddelerRef.current) return;
+    // Samlekortet beskriver dagens endelige pulje.
+    const alleKilderKlar = alleAfgjortRef.current;
+    // Den automatiske påfyldning venter på alle kilder: viste blade nulstilles aldrig, så blade
+    // trukket fra den tidlige pulje ville stå uden biografi resten af besøget. Knappen virker altid.
+    if (!flytFokus && !alleKilderKlar) return;
+    const next = delUd(stream, shownRef.current).filter((c) => alleKilderKlar || c.kind !== 'samle');
+    if (next.length > 0) {
+      if (flytFokus) fokusKortRef.current = next[0].id;
+      opdaterViste([...shownRef.current, ...next]);
+    }
+    setStroemStatus(laesStroemStatus(stream, alleKilderKlar));
+  }, [opdaterViste]);
+
+  useLayoutEffect(() => {
+    if (!uddeler) return;
+    uddelerRef.current = false;
+    const fokusId = fokusKortRef.current;
+    fokusKortRef.current = null;
+    if (fokusId !== null) {
+      const kort = feedRef.current?.querySelectorAll<HTMLDivElement>('[data-kort-id]');
+      if (kort) [...kort].find((el) => el.dataset.kortId === fokusId)?.focus();
+    }
+    setUddeler(false);
+  }, [shown, uddeler]);
+
+  // Folgesvend ruller i den indre [data-scroll]-container. Brug vinduet på sider uden den.
+  const bundRef = useRef<HTMLDivElement>(null);
+  const tjekBund = useCallback(() => {
+    const bund = bundRef.current;
+    if (!bund) return;
+    const rullefelt = bund.closest('[data-scroll]');
+    const udsnit = rullefelt?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const placering = bund.getBoundingClientRect();
+    if (placering.top <= udsnit.bottom + HENTE_AFSTAND && placering.bottom >= udsnit.top - HENTE_AFSTAND) {
+      visFlere(false);
+    }
+  }, [visFlere]);
+
   useEffect(() => {
-    if (fokusBlok === null) return;
-    blokRefs.current.get(fokusBlok)?.focus();
-    setFokusBlok(null);
-  }, [fokusBlok]);
+    const rullefelt = bundRef.current?.closest('[data-scroll]') ?? window;
+    rullefelt.addEventListener('scroll', tjekBund, { passive: true });
+    window.addEventListener('resize', tjekBund);
+    return () => {
+      rullefelt.removeEventListener('scroll', tjekBund);
+      window.removeEventListener('resize', tjekBund);
+    };
+  }, [tjekBund]);
+
+  // Fyld også skærmen uden en rullehændelse, når der er kommet nye blade eller kilder.
+  useEffect(() => {
+    tjekBund();
+  }, [shown, stroemStatus, tjekBund]);
+
   const harSetFoer = seenWeights !== null && Object.keys(seenWeights).length > 0;
 
   // Synligheds-observatør: markerer et blad som set, første gang mindst halvdelen er på skærmen.
   // Den implicitte rod (viewport) tager højde for den indre rulle-containers beskæring. Uden
   // IntersectionObserver (fx jsdom) markeres intet — hellere for lidt »set« end for meget.
   // Genskabes ved ejerskifte, så den nye ejer får sine egne markeringer.
-  const feedRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return;
@@ -400,7 +446,6 @@ export function FeedStreamView({
     }
   }, [onOpenPerson, onOpenEstate, onOpenArms, onOpenSlaegt, onBrowseAll]);
 
-  const blokke = iBlokke(shown);
   return (
     <div ref={feedRef}>
       {bioError ? (
@@ -412,42 +457,34 @@ export function FeedStreamView({
       {shown.length === 0 && !done ? (
         <p role="status" style={{ margin: '18px 0', fontSize: 14, color: T.inkMuted }}>Henter blade fra Aarbogen …</p>
       ) : null}
-      {blokke.map((blok, i) => (
-        // Hver uddeling er sin egen blok; spalterne (op til tre) fyldes inden for blokken, så et
-        // nyt parti aldrig flytter rundt på de blade, der allerede står ovenover.
-        <section
-          key={blok[0].id}
-          ref={(el) => { if (el) blokRefs.current.set(i, el); else blokRefs.current.delete(i); }}
-          tabIndex={-1}
-          aria-label={`Blade ${i * BLADE_PR_UDDELING + 1}–${i * BLADE_PR_UDDELING + blok.length}`}
-          style={{ columns: '3 260px', columnGap: 18, marginBottom: 18, outline: 'none' }}
-        >
-          {blok.map((card) => {
-            const pid = bookmarkPersonId(card);
-            const modelPerson = 'personId' in card ? model.byId[card.personId] : null;
-            const fallbackName = 'personId' in card && 'name' in card ? card.name : ('personId' in card ? `#${card.personId}` : '');
-            const fallbackYears = 'personId' in card && 'years' in card ? card.years : '';
-            return (
-              <div key={card.id} ref={observerKort} data-kort-id={card.id} style={{ breakInside: 'avoid', marginBottom: 18 }}>
-                <FeedCardView
-                  card={card}
-                  person={'personId' in card ? {
-                    name: modelPerson?.name ?? fallbackName,
-                    years: modelPerson?.years ?? fallbackYears,
-                  } : undefined}
-                  media={mediaByCard[card.id] ?? []}
-                  bookmarked={pid ? hasBookmark(pid) : false}
-                  onSave={onSaveBookmark}
-                  onOpen={openCard}
-                  href={hrefForCard(card)}
-                />
-              </div>
-            );
-          })}
-        </section>
-      ))}
+      <Murvaerk uddeler={uddeler} onStoerrelsesaendring={tjekBund}>
+        {shown.map((card, i) => {
+          const pid = bookmarkPersonId(card);
+          const modelPerson = 'personId' in card ? model.byId[card.personId] : null;
+          const fallbackName = 'personId' in card && 'name' in card ? card.name : ('personId' in card ? `#${card.personId}` : '');
+          const fallbackYears = 'personId' in card && 'years' in card ? card.years : '';
+          return (
+            <div key={card.id} ref={observerKort} data-kort-id={card.id}
+              role="article" tabIndex={-1} aria-posinset={i + 1} aria-setsize={saetstoerrelse}>
+              <FeedCardView
+                card={card}
+                person={'personId' in card ? {
+                  name: modelPerson?.name ?? fallbackName,
+                  years: modelPerson?.years ?? fallbackYears,
+                } : undefined}
+                media={mediaByCard[card.id] ?? []}
+                bookmarked={pid ? hasBookmark(pid) : false}
+                onSave={onSaveBookmark}
+                onOpen={openCard}
+                href={hrefForCard(card)}
+              />
+            </div>
+          );
+        })}
+      </Murvaerk>
+      <div ref={bundRef} aria-hidden="true" />
       {shown.length > 0 ? (
-        <div style={{ padding: '10px 0 28px', textAlign: 'center' }}>
+        <div style={{ padding: '28px 0', textAlign: 'center' }}>
           {done ? (
             <p style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>
               Du har vendt alle dagens blade.{' '}
@@ -455,7 +492,9 @@ export function FeedStreamView({
             </p>
           ) : (
             <>
-              <button type="button" onClick={vendFlere} style={vendKnap}>Vend seks blade mere</button>
+              {harFlere ? (
+                <button type="button" onClick={() => visFlere(true)} style={vendKnap}>Vis flere blade</button>
+              ) : null}
               {harSetFoer ? (
                 <p style={{ margin: '8px 0 0', fontSize: 13, color: T.inkMuted }}>Feedet fortsætter, hvor du slap.</p>
               ) : null}
