@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as source from '../../../packages/theme/src/index';
 import { applyThemeVars, themeVars } from './lab/theme-vars';
@@ -20,6 +21,14 @@ describe('Temaet', () => {
     expect(vars['--radius-card']).toBe(`${source.radius.card}px`);
     expect(vars['--shadow-popover']).toBe(source.shadow.popover);
     expect(Object.keys(vars).filter(key => key.startsWith('--c-'))).toHaveLength(Object.keys(source.color).length);
+  });
+
+  it('stilarkene har ingen egne farvekoder, kun temaets variabler', () => {
+    for (const file of ['lab/lab.css', 'components/historical-image.css']) {
+      const css = readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      expect(css, file).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(css, file).not.toMatch(/\brgba?\(|\bhsla?\(/i);
+    }
   });
 
   it('skrives på rodelementet', () => {
