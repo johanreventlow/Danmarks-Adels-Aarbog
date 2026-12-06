@@ -4,6 +4,15 @@
 // de periodiske mønstre (patternWeight) regnes kornets »periode« som ca. tre gitterceller (lys + mørk + lys).
 export const GRAIN_PERIOD = 3;
 
+// Heltals-hash (murmur-agtig finalisering) til de CPU-only korn. hashCell i line-math.ts er kvadratisk
+// (a² + b² …) og giver synlige ringe, når den bruges som fint, tæt korn; den bevares kun, hvor GLSL skal matche.
+export function hash2(x: number, y: number): number {
+  let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul((y | 0) + 0x3c6ef372, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
 // Gør en stokastisk værdi (fx summen af flere støjlag, som er klokkeformet fordelt) tilnærmet ensfordelt 0–1, så en
 // tærskel t giver en blækdækning på ca. 1 − t. Fordelingen måles på et fast, deterministisk prøvenet af funktionen
 // selv (kvantiltabel), så resultatet er ens ved hver rendering af samme indstillinger.

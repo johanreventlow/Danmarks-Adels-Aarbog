@@ -7,15 +7,18 @@ import type { MethodDescriptor, MezzotintSettings } from '../types';
 // Mezzotinte (sortkunst): hele pladen er rued med en »vugge«, så den trykker fløjlssort; lyset skrabes frem.
 // Kornet er summen af R drejede, aflange valueNoise-lag (vuggens retninger) plus et fint pixelkorn, gjort
 // tilnærmet ensfordelt 0–1 (grain.ts). Blækket er en blød tærskel mod kornet:
-//   light' = light^(1 + 0.9·shadowDepth) · smoothstep(0, 0.08, light)   (dybere skygger)
-//   ink    = smoothstep(light' − aa, light' + aa, grain), aa = 0.01 + 0.2·softness
+//   light' = light^(1 + 0.4·shadowDepth) · smoothstep(0, 0.08, light)   (dybere skygger)
+//   ink    = smoothstep(light' − aa, light' + aa, grain), aa = 0.04 + 0.4·softness
 //   light > 0.95 er rent papir; light < 0.03 er rent blæk (blød overgang op til 0.08).
 // Dækningen bliver ca. 1 − light' — uden streger og uden periode.
 function mezzotintPattern(settings: MezzotintSettings): LinePattern {
   const { grainSize: size, softness, shadowDepth, edgeStrength, minPeriodPx } = settings;
   const rockers = Math.min(4, Math.max(1, Math.round(settings.rockerAngles)));
-  const curve = 1 + 0.9 * shadowDepth;
-  const aa = 0.01 + 0.2 * softness;
+  // Mild skyggekurve og bred tærskel: på skærm skal mezzotinte læses som jævn, fløjlsagtig tone med kornstruktur,
+  // ikke som binær støj (en hård tærskel mod groft korn ødelægger ansigtstræk).
+  const curve = 1 + 0.4 * shadowDepth;
+  const aa = 0.04 + 0.4 * softness;
+  const grainMix = 1 - 0.7 * softness;
   const angles = Array.from({ length: rockers }, (_, k) => (k + 0.5) * Math.PI / rockers + 0.3);
   const rotations = angles.map(angle => [Math.cos(angle), Math.sin(angle)] as const);
 
@@ -40,7 +43,9 @@ function mezzotintPattern(settings: MezzotintSettings): LinePattern {
         const light = toned[index];
         const lifted = Math.min(1, light ** curve * smoothstep(0, 0.08, light));
         const grain = uniform(rawGrain(x, y));
-        const dark = smoothstep(lifted - aa, lifted + aa, grain);
+        // Kornet blandes med den jævne tone (1 − light'): grainMix = 1 − 0,7·softness. Ren tærskel (softness 0) giver
+        // binær støj på skærm; mezzotintens fløjl er en jævn tone med kornstruktur.
+        const dark = (1 - grainMix) * (1 - lifted) + grainMix * smoothstep(lifted - aa, lifted + aa, grain);
         const ink = Math.max(dark, 1 - smoothstep(0.03, 0.08, light)) * (1 - smoothstep(0.88, 0.95, light));
         return { ink, weight };
       };

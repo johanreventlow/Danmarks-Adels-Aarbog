@@ -84,7 +84,7 @@ export const mezzotintFields: NumericField<Omit<MezzotintSettings, 'washColor'>>
 ];
 
 export const defaultMezzotint: MezzotintSettings = {
-  grainSize: 1.1, rockerAngles: 3, softness: 0.3, shadowDepth: 0.5, edgeStrength: 0.15, minPeriodPx: 2,
+  grainSize: 0.9, rockerAngles: 3, softness: 0.55, shadowDepth: 0.5, edgeStrength: 0.15, minPeriodPx: 2,
   wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
@@ -102,7 +102,7 @@ export const lithographFields: NumericField<Omit<LithographSettings, 'tintColor'
 ];
 
 export const defaultLithograph: LithographSettings = {
-  grainSize: 1, grainContrast: 0.7, strokeAngle: 35, strokeAmount: 0.35, tintPlate: 0.5, tintColor: '#e8dcc0',
+  grainSize: 1, grainContrast: 0.5, strokeAngle: 35, strokeAmount: 0.35, tintPlate: 0.5, tintColor: '#e8dcc0',
   highlightCut: 0.85, edgeStrength: 0.3, minPeriodPx: 2, wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
