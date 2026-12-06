@@ -238,6 +238,7 @@ th, td { padding: .4rem; border: 1px solid var(--border); text-align: left; }
 .subsection > summary { cursor: pointer; font-size: .83rem; }
 .subsection .section-fields { margin-top: .5rem; }
 
+.reset-button { justify-self: start; min-height: 1.65rem; padding: .15rem .5rem; font-size: .75rem; }
 .cluster-section { display: grid; gap: .5rem; }
 .cluster-table { width: 100%; font-size: .76rem; }
 .cluster-table caption { font-weight: 600; }

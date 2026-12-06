@@ -52,6 +52,9 @@ export interface HatchSettings {
   jitter: number;
   edgeStrength: number;
   minPeriodPx: number;
+  // Lavering: blød farvetone under stregerne (0 = ingen), stærkest i skyggerne.
+  wash: number;
+  washColor: string;
 }
 
 export interface EngravingSettings {
@@ -70,6 +73,8 @@ export interface EngravingSettings {
   rippleCenter: readonly [number, number];
   ripple: number;
   minPeriodPx: number;
+  wash: number;
+  washColor: string;
 }
 
 export type Tincture = 'sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';

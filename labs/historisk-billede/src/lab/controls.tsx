@@ -7,7 +7,9 @@ import { availableMethods } from '../engine/registry';
 import type {
   CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, SourceImage, Stop,
 } from '../engine/types';
+import { isGlobalDefault, isMethodDefault, resetGlobal, resetMethod } from '../engine/reset';
 import { HeraldicControls } from './HeraldicControls';
+import { StandardReset } from './ResetButton';
 
 const globalSliders: NumericField<Pick<GlobalSettings, 'brightness' | 'contrast' | 'gamma' | 'inkIntensity' | 'paperTexture' | 'opacity'>>[] = [
   ['brightness', 'Lysstyrke', -1, 1], ['contrast', 'Kontrast', -1, 1], ['gamma', 'Gamma', 0.2, 3],
@@ -32,7 +34,7 @@ export function Slider({ label, min, max, step = 0.01, value, onChange }: {
   );
 }
 
-function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
+export function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
   const id = useId();
   const [draft, setDraft] = useState<{ value: string; text: string }>();
   const text = draft?.value === value ? draft.text : value;
@@ -100,6 +102,8 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
       <details className="panel-section" open>
         <summary>Fælles billedindstillinger</summary>
         <div className="section-fields">
+          <StandardReset name="fælles billedindstillinger" disabled={isGlobalDefault(settings)}
+            onClick={() => onChange(resetGlobal(settings))} />
           <ColorControl label="Blækfarve" value={global.ink} onChange={ink => updateGlobal({ ink })} />
           <ColorControl label="Papirfarve" value={global.paper} onChange={paper => updateGlobal({ paper })} />
           {globalSliders.map(([key, title, min, max]) => (
@@ -127,10 +131,14 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
           {method === 'hatch' && (
             <fieldset className="pattern-fields">
               <legend>Krydsskravering</legend>
+              <StandardReset name="Krydsskravering" disabled={isMethodDefault(settings, 'hatch')}
+                onClick={() => onChange(resetMethod(settings, 'hatch'))} />
               {hatchFields.map(([key, title, min, max, step]) => (
                 <Slider key={key} label={title} min={min} max={max} step={step} value={methods.hatch[key]}
                   onChange={value => onChange({ ...settings, methods: { ...methods, hatch: { ...methods.hatch, [key]: value } } })} />
               ))}
+              <ColorControl label="Laveringsfarve" value={methods.hatch.washColor}
+                onChange={washColor => onChange({ ...settings, methods: { ...methods, hatch: { ...methods.hatch, washColor } } })} />
               {([0, 1, 2] as const).map(index => (
                 <Slider key={index} label={`Lysstyrketærskel for lag ${index + 2}`} min={0} max={1}
                   value={methods.hatch.thresholds[index]}
@@ -146,12 +154,18 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
           {method === 'engraving' && (
             <fieldset className="pattern-fields">
               <legend>Kobberstik</legend>
+              <StandardReset name="Kobberstik" disabled={isMethodDefault(settings, 'engraving')}
+                onClick={() => onChange(resetMethod(settings, 'engraving'))} />
               {engravingFields.map(([key, title, min, max, step]) => (
                 <Slider key={key} label={title} min={min} max={max} step={step} value={methods.engraving[key]}
                   onChange={value => onChange({
                     ...settings, methods: { ...methods, engraving: { ...methods.engraving, [key]: value } },
                   })} />
               ))}
+              <ColorControl label="Laveringsfarve" value={methods.engraving.washColor}
+                onChange={washColor => onChange({
+                  ...settings, methods: { ...methods, engraving: { ...methods.engraving, washColor } },
+                })} />
               {methods.engraving.ripple > 0 && (
                 <>
                   <Slider label="Bølgecentrum vandret" min={0} max={1} value={methods.engraving.rippleCenter[0]}
@@ -170,12 +184,20 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
               )}
             </fieldset>
           )}
-          {method === 'css' && cssSliders.map(([key, title, min, max, step]) => (
-            <Slider key={key} label={title} min={min} max={max} step={step} value={css[key]}
-              onChange={value => onChange({ ...settings, methods: { ...methods, css: { ...css, [key]: value } } })} />
-          ))}
+          {method === 'css' && (
+            <>
+              <StandardReset name="CSS-filtre" disabled={isMethodDefault(settings, 'css')}
+                onClick={() => onChange(resetMethod(settings, 'css'))} />
+              {cssSliders.map(([key, title, min, max, step]) => (
+                <Slider key={key} label={title} min={min} max={max} step={step} value={css[key]}
+                  onChange={value => onChange({ ...settings, methods: { ...methods, css: { ...css, [key]: value } } })} />
+              ))}
+            </>
+          )}
           {method === 'gradient' && (
             <>
+              <StandardReset name="Gradientkort" disabled={isMethodDefault(settings, 'gradient')}
+                onClick={() => onChange(resetMethod(settings, 'gradient'))} />
               <label className="field">SVG-visning
                 <select value={gradientPath} onChange={event => onPath(event.currentTarget.value as GradientPath)}>
                   <option value="css">CSS filter:url() på img</option>

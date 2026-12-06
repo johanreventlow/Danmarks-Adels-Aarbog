@@ -33,7 +33,7 @@ function engravingPattern(settings: EngravingSettings): LinePattern {
   }
 
   return {
-    id: 'engraving', edgeStrength, formRadiusPx: 3 * spacing,
+    id: 'engraving', edgeStrength, formRadiusPx: 3 * spacing, wash: settings.wash, washColor: settings.washColor,
     uniforms: {
       u_spacing: spacing, u_lineWidth: lineWidth, u_angle: angle, u_curvature: curvature, u_waveLength: waveLength,
       u_followForm: followForm, u_crossThreshold: crossHatchThreshold, u_crossAngle: crossAngle,

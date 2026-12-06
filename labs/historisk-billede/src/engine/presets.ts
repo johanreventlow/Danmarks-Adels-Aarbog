@@ -35,6 +35,20 @@ export const presets: Preset[] = [
   },
   { title: 'Pen og blæk — let', method: 'hatch', settings: { methods: { hatch: { layers: 2 } } } },
   { title: 'Pen og blæk — tæt', method: 'hatch', settings: { methods: { hatch: { layers: 4 } } } },
+  {
+    title: 'Pen og blæk — sepia', method: 'hatch',
+    settings: {
+      global: { ink: '#4a3420', paper: '#f3e9d6' },
+      methods: { hatch: { layers: 2, wash: 0.4, washColor: '#a8835a' } },
+    },
+  },
+  {
+    title: 'Kobberstik — sepia', method: 'engraving',
+    settings: {
+      global: { ink: '#4a3420', paper: '#f3e9d6' },
+      methods: { engraving: { wash: 0.45, washColor: '#a07c4f' } },
+    },
+  },
   { title: 'Kobberstik — portræt', ...profiles['portrait-engraving'] },
   { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
   { title: 'Arkitekturstik', ...profiles.architectural },

@@ -25,6 +25,9 @@ uniform float u_sizeWeight;
 uniform float u_edgeStrength;
 uniform float u_inkIntensity;
 uniform float u_opacity;
+uniform float u_wash;
+uniform vec3 u_washPaper;
+uniform vec3 u_washColor;
 
 float unpack16(vec2 bytes) {
   return dot(bytes, vec2(65280.0, 255.0)) / 65535.0;
@@ -89,7 +92,11 @@ void main() {
   }
   vec2 pattern = patternAt(p, readTones(p));
   float ink = clamp(max(pattern.x, source.b * u_edgeStrength) * u_inkIntensity, 0.0, 1.0);
-  vec3 tone = palette(unpack16(source.rg), 0.75);
-  OUTPUT = vec4(mix(tone, palette(1.0 - ink, 0.25), pattern.y), source.a * u_opacity);
+  // Lavering: samme formel som CPU-stien (se line-renderer.ts). Med u_wash = 0 er shift 0.
+  float luma = unpack16(source.rg);
+  vec3 shift = u_wash * pow(max(1.0 - luma, 0.0), 0.8) * (u_washColor - u_washPaper);
+  vec3 tone = palette(luma, 0.75) + luma * shift;
+  vec3 stroke = palette(1.0 - ink, 0.25) + (1.0 - ink) * shift;
+  OUTPUT = vec4(mix(tone, stroke, pattern.y), source.a * u_opacity);
 }`;
 }

@@ -2,8 +2,10 @@ import {
   heraldicLatticeFields, heraldicLineFields, heraldicPatternFields, TINCTURES, TINCTURE_NAMES,
 } from '../engine/line-settings';
 import type { HeraldicSettings, LabSettings, PatternChoice, SourceImage, Tincture } from '../engine/types';
+import { isHeraldicDefaultExceptOverrides, resetHeraldicKeepingOverrides } from '../engine/reset';
 import { ClusterTable } from './ClusterTable';
 import { Slider } from './controls';
+import { ResetButton } from './ResetButton';
 
 const patternChoices: [PatternChoice, string][] = [
   ['standard', 'Standard'], ['ingen', 'Ingen (papir)'], ['dækkende', 'Dækkende'], ['diamantgitter', 'Diamantgitter'],
@@ -31,6 +33,9 @@ export function HeraldicControls({ settings, onChange, source }: {
   return (
     <fieldset className="pattern-fields">
       <legend>F — Heraldisk skravering</legend>
+      <ResetButton label="Nulstil til standard" ariaLabel="Nulstil Heraldisk skravering til standard (beholder tinktur- og mønstervalg)"
+        disabled={isHeraldicDefaultExceptOverrides(settings)}
+        onClick={() => onChange(resetHeraldicKeepingOverrides(settings))} />
       <label className="field">Mønstersæt
         <select value={s.patternSet} onChange={event => update({ patternSet: event.currentTarget.value as HeraldicSettings['patternSet'] })}>
           <option value="petra-sancta">Petra Sancta</option>

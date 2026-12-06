@@ -13,7 +13,7 @@ function hatchPattern(settings: HatchSettings): LinePattern {
   const repeating = Math.abs(Math.sin(layerAngleStep * 2 * Math.PI / 180)) < 0.00001;
 
   return {
-    id: 'hatch', edgeStrength, formRadiusPx: 0,
+    id: 'hatch', edgeStrength, formRadiusPx: 0, wash: settings.wash, washColor: settings.washColor,
     uniforms: {
       u_spacing: spacing, u_lineWidth: lineWidth, u_angle: angle, u_layerAngleStep: layerAngleStep,
       u_layers: layers, u_thresholds: thresholds, u_jitter: jitter, u_minPeriod: minPeriodPx,

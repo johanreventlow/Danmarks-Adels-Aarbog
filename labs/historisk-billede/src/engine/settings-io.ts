@@ -179,8 +179,8 @@ export function parseSettings(text: string): LabSettings {
   const hatch = optionalObject(methods.hatch, 'Krydsskravering');
   const engraving = optionalObject(methods.engraving, 'Kobberstik');
   const heraldic = parseHeraldic(optionalObject(methods.heraldic, 'Heraldisk skravering'));
-  const { thresholds, ...hatchDefaults } = defaultHatch;
-  const { rippleCenter, ...engravingDefaults } = defaultEngraving;
+  const { thresholds, washColor: hatchWash, ...hatchDefaults } = defaultHatch;
+  const { rippleCenter, washColor: engravingWash, ...engravingDefaults } = defaultEngraving;
   const hatchNumbers = numericFields(hatch, hatchDefaults, hatchFields);
   if (!Number.isInteger(hatchNumbers.layers)) throw new Error('Antal lag skal være et helt tal.');
   const defaults = mergeSettings();
@@ -218,9 +218,14 @@ export function parseSettings(text: string): LabSettings {
     },
     methods: {
       heraldic,
-      hatch: { ...hatchNumbers, thresholds: unitTuple(hatch.thresholds, thresholds, 'Lysstyrketærskler') },
+      hatch: {
+        ...hatchNumbers,
+        washColor: color(hatch.washColor, hatchWash, 'Laveringsfarve'),
+        thresholds: unitTuple(hatch.thresholds, thresholds, 'Lysstyrketærskler'),
+      },
       engraving: {
         ...numericFields(engraving, engravingDefaults, engravingFields),
+        washColor: color(engraving.washColor, engravingWash, 'Laveringsfarve'),
         rippleCenter: unitTuple(engraving.rippleCenter, rippleCenter, 'Bølgecentrum'),
       },
       css: {

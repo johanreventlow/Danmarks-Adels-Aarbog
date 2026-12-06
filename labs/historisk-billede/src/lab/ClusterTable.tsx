@@ -3,7 +3,9 @@ import { TINCTURES, TINCTURE_NAMES } from '../engine/line-settings';
 import { getAnalysis } from '../engine/methods/heraldic/analyze';
 import type { Analysis } from '../engine/methods/heraldic/analyze';
 import { resolveClusters } from '../engine/methods/heraldic/classify';
+import { clearHeraldicOverrides, hasHeraldicOverrides } from '../engine/reset';
 import type { LabSettings, SourceImage, TinctureChoice } from '../engine/types';
+import { ResetButton } from './ResetButton';
 
 const nameOf = (category: TinctureChoice): string => category === 'natur' ? 'Natur/ukendt' : TINCTURE_NAMES[category];
 const percent = (value: number, digits = 0): string => `${(value * 100).toLocaleString('da-DK', { maximumFractionDigits: digits })} %`;
@@ -47,6 +49,9 @@ export function ClusterTable({ source, settings, onChange }: {
           onChange={event => update({ showUncertain: event.currentTarget.checked })} />
         Markér usikre områder
       </label>
+      <ResetButton label="Fjern overstyringer"
+        ariaLabel="Fjern alle tinktur- og mønsteroverstyringer for Heraldisk skravering"
+        disabled={!hasHeraldicOverrides(settings)} onClick={() => onChange(clearHeraldicOverrides(settings))} />
       {key === '' && <p className="status">Billedets pixels kan ikke læses, så farverne kan ikke analyseres.</p>}
       {key !== '' && !current && <p className="status" role="status">Analyserer farver…</p>}
       {current?.error && <p className="error" role="alert">{current.error}</p>}
