@@ -1,0 +1,141 @@
+{
+  "profile_id": "daa-2018-20-r2-interpretation-proposal-v1",
+  "profile_version": "1.0.0",
+  "source_id": 1,
+  "edition": "2018-20",
+  "operation": "interpretation_proposal",
+  "requires_human_go_for_change": true,
+  "writer_config": {
+    "citation_label_template": "DAA 2018-20 side {page_from}",
+    "extractor_version": "interpretation-proposal-v1",
+    "helpost_observation_kind": "person_post",
+    "observation_extraction_method": "clause_segment_v1",
+    "rendition_key": "daa-2018-20-pdftotext-r2-7b",
+    "rendition_kind": "pdf_text_layer",
+    "rendition_metadata": {
+      "edition": "2018-20",
+      "tekstaar_regel": {
+        "aktiv": false,
+        "begrundelse": "Materialet er publiceret. Alle personer i de tre slægtsafsnit er døde (projektejerens afgørelser 2026-12-04 og 2026-12-05).",
+        "afgjort": "Projektejerens afgørelser 2026-12-04 og 2026-12-05 (docs/decisions.md)"
+      }
+    },
+    "run_key_prefix": "reimport-interpretation-proposal:",
+    "schema_version": "interpretation-proposal-manifest-v1"
+  },
+  "no_counterpart_denylist": {
+    "version": "nn-denylist-2018-20-v1",
+    "_kommentar": [
+      "Samme liste som daa-2018-20-interpretation-proposal-v1: r2 er samme udgave og samme",
+      "retskrivning. H1 er en tidsbesparelse, ikke en korrekthedsgate; se den profil for",
+      "begrundelsen."
+    ],
+    "unknown_person": [
+      "nn",
+      "n n",
+      "n.n",
+      "n.n.",
+      "n. n.",
+      "ukendt",
+      "ubekendt",
+      "uvis"
+    ],
+    "quantity_only": {
+      "_form": "<taltoken> <slægtskabsord>, hele strengen",
+      "numbers": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "en",
+        "et",
+        "to",
+        "tre",
+        "fire",
+        "fem",
+        "seks",
+        "syv",
+        "otte",
+        "ni",
+        "ti",
+        "elleve",
+        "tolv",
+        "flere",
+        "nogle",
+        "adskillige",
+        "mange"
+      ],
+      "kinship": [
+        "søn",
+        "sønner",
+        "datter",
+        "døtre",
+        "barn",
+        "børn",
+        "tvilling",
+        "tvillinger",
+        "brødre",
+        "søstre"
+      ],
+      "bare_kinship": [
+        "tvillinger",
+        "børn",
+        "sønner",
+        "døtre"
+      ]
+    }
+  },
+  "persona_role_map": {
+    "version": "persona-role-2018-20-r2-v1",
+    "_kommentar": [
+      "Samme kort som daa-2018-20-interpretation-proposal-v1 (se dens begrundelse): rollen er",
+      "eksplicit pr. prædikat-præfiks, og alt, der ikke står, afvises fail-closed. De seks nye",
+      "prædikater fra 7b L1a falder under de eksisterende præfikser: person.floruit,",
+      "person.cause_of_death, person.ennoblement og person.convent_entry under person.,",
+      "event.divorce under event. (skilsmisse er event.*, fordi relation.* giver persona NULL),",
+      "og lineage.adelsnavn under lineage."
+    ],
+    "principal": [
+      "person.",
+      "event.",
+      "heraldry.",
+      "lineage.",
+      "genealogy.",
+      "image."
+    ],
+    "other": [
+      "mention.",
+      "relation.",
+      "reference."
+    ]
+  },
+  "afvisningsregel": {
+    "version": "afvisning-stop-v1",
+    "tilstand": "stop",
+    "_kommentar": [
+      "7b L1a, review focus 5: et claim, som writeren ville afvise for hele posten, frasorteres",
+      "ikke stille her. Runneren (valgreglen) og forslagsmanifestbyggeren stopper med posten",
+      "nævnt, når det valgte svar har et prædikat, der ikke findes (writerens",
+      "REIMPORT_WRITER_PREDICATE_INACTIVE), et principal-claim på en post uden persona",
+      "(REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA), eller et prædikat, som rollekortet ikke",
+      "kender. Profiler uden denne blok frasorterer og tæller som før (4.4, II-35)."
+    ]
+  },
+  "operation_settings": {
+    "_kommentar": "writer_config har en fast form (otte nøgler, håndhævet af private.validate_reimport_writer_config). Operationens egne indstillinger ligger derfor her.",
+    "element_prefix": "interpretation-proposal:",
+    "expected_counts_key": "interpretation_proposals",
+    "interpretation_status": "proposed",
+    "interpretation_method": "model",
+    "interpretation_basis": "model_inference",
+    "interpretation_version": 1
+  }
+}

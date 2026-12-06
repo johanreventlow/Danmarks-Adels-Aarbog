@@ -169,6 +169,8 @@ BEGIN
   IF v_receipt<>3 THEN RAISE EXCEPTION 'PROPOSAL_RERUN_TEST_FAILED: % nøglematerialer lig kvitteringen, ventede 3',v_receipt; END IF;
 END $$;
 
+\if :{?rr_helpers_only}
+\else
 BEGIN ISOLATION LEVEL READ COMMITTED;
 
 -- test_s4_still_blocks_unrevised_post: uden revision afvises et nyt forslag for posten, også med samme claim, og
@@ -496,3 +498,4 @@ SELECT pg_temp.rr_assert_projection(:'projection'::jsonb,-66901);
 
 ROLLBACK;
 \echo PASS test-interpretation-proposal-rerun
+\endif

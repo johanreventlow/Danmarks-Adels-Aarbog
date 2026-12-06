@@ -26,12 +26,20 @@ CLAUSE_REVISION_PROFILE_SCHEMA_VERSION = "reimport-clause-revision-profile-v1"
 #: Kildetekst-revision (trin 6a, spec §4.4): ny tekst for helposten, projiceret med en navngiven
 #: tekstform; klausulerne skæres af den nye tekst. Writeren er source_text_revision.
 SOURCE_TEXT_REVISION_PROFILE_SCHEMA_VERSION = "reimport-source-text-revision-profile-v1"
+#: 7b L1a Task 11: skriverprofilerne for S2b (persona), S4-header og S4-placement og strukturprofilen (S0).
+RECORD_PERSONA_PROFILE_SCHEMA_VERSION = "reimport-record-persona-profile-v1"
+HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION = "reimport-header-evidence-profile-v1"
+RECORD_PLACEMENT_PROFILE_SCHEMA_VERSION = "reimport-record-placement-profile-v1"
+STRUCTURE_PROFILE_SCHEMA_VERSION = "ny-slaegt-struktur-profile-v1"
 
 PROFILE_KEYS = {
     "profile_schema_version", "source_id", "profile_id", "profile_version",
     "writer_config", "pdf_sha256", "raw_text_sha256", "segment_version",
     "expected_counts", "pdftotext_args",
 }
+#: Valgfri nøgle (7b L1a Task 10): navnet på segmentprofilen (segment.UDGAVE_PROFILER), hvis støjregel
+#: manifestbyggeren projicerer renditionen med. Udeladt = v1's regel, så 2018-20 v1 er uændret.
+PROFILE_OPTIONAL_KEYS = {"segment_profile"}
 LEGACY_PROFILE_KEYS = {
     "profile_schema_version", "source_id", "profile_id", "profile_version",
     "writer_config", "raw_text_sha256", "expected_counts",
@@ -42,7 +50,27 @@ CLAUSE_PROFILE_KEYS = {
     "writer_config", "raw_text_sha256", "clause_rules_version",
     "segmenter_version", "expected_counts",
 }
+#: Valgfri nøgle på en klausulprofil (7b L1a Task 11): segmentprofilen, hvis støjregel `folded_projection@page_header`
+#: projicerer renditionen med (som kildeevidensprofilens `segment_profile`).
+CLAUSE_PROFILE_OPTIONAL_KEYS = {"segment_profile"}
 CLAUSE_EXPECTED_COUNTS_KEYS = {"person_creates", "source_evidence", "clause_evidence"}
+#: S2b, S4-header og S4-placement: skriverprofil uden segmentering; tællingen er klassens egen. `header_profile` er
+#: headerbyggerens input (grammatik og indgangskoder) og kun på headerprofilen.
+CLASS_PROFILE_KEYS = {
+    "profile_schema_version", "source_id", "profile_id", "profile_version",
+    "writer_config", "raw_text_sha256", "expected_counts",
+}
+HEADER_PROFILE_OPTIONAL_KEYS = {"header_profile"}
+HEADER_PROFILE_KEYS = {"grammar", "entry_codes", "run_key"}
+CLASS_PROFILES = {
+    RECORD_PERSONA_PROFILE_SCHEMA_VERSION: "record_persona_create",
+    HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION: "header_evidence",
+    RECORD_PLACEMENT_PROFILE_SCHEMA_VERSION: "record_placement",
+}
+STRUCTURE_PROFILE_KEYS = {
+    "profile_schema_version", "source_id", "profile_id", "profile_version", "writer_config", "struktur",
+}
+STRUCTURE_WRITER_CONFIG_KEYS = {"writer_kind", "structure_profile_version"}
 #: Segmentprofilerne (segment.UDGAVE_PROFILER) før og efter revisionen er udgavedata og bor i profilen,
 #: ikke i byggeren.
 SOURCE_TEXT_REVISION_PROFILE_KEYS = CLAUSE_PROFILE_KEYS | {"segment_profile_before", "segment_profile_after"}
@@ -53,14 +81,22 @@ WRITER_CONFIG_KEYS = {
     "schema_version",
 }
 #: Valgfri nøgler (trin 6a, B7). Udeladt = default, så 2018-20's profiler og hashes er uændrede.
-WRITER_CONFIG_OPTIONAL_KEYS = {"text_form", "helpost_observation_kind"}
+#: `persona_key_prefix` (7b L1a Task 11): persona-nøglens prefix er udgavedata og bor i S2b-profilen; writeren afviser
+#: en profil uden det.
+WRITER_CONFIG_OPTIONAL_KEYS = {"text_form", "helpost_observation_kind", "persona_key_prefix"}
 TEXT_FORMS = ("raw", "folded_projection@anywhere", "folded_projection@page_header")
 WRITER_CONFIG_TEXT_KEYS = (
     "run_key_prefix", "schema_version", "extractor_version", "rendition_key",
     "rendition_kind", "observation_extraction_method",
 )
 RENDITION_METADATA_KEYS = {"edition", "pdf_sha256", "pdftotext_version"}
+#: Valgfri (7b L1a Task 10): de absolutte PDF-sider, renditionen består af (r2 er ikke sammenhængende).
+RENDITION_METADATA_OPTIONAL_KEYS = {"pages", "tekstaar_regel"}
+#: Valgfri `tekstaar_regel` (eligibility v2): {"doedsgraense": n} eller {"aktiv": false, "begrundelse", "afgjort"};
+#: udeladt = aktiv med grænsen 1906. Bor i rendition_metadata, fordi writer_config er et lukket nøglesæt i SQL;
+#: eksporten læser den derfra. Valideres af evidence_runner.tekstaar_regel_tilstand.
 PDFTOTEXT_ARGS_KEYS = {"layout", "first_page", "last_page", "page_marker"}
+PDFTOTEXT_ARGS_OPTIONAL_KEYS = {"pages"}
 EXPECTED_COUNTS_KEYS = {"person_creates", "source_evidence"}
 LEGACY_EXPECTED_COUNTS_KEYS = {
     "person_creates", "source_evidence", "legacy_migrations",
@@ -153,7 +189,14 @@ def _nonnegative_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
+def _page_list(value: Any) -> bool:
+    """En ikke-tom, strengt stigende liste af positive heltal (absolutte PDF-sider)."""
+    return isinstance(value, list) and bool(value) \
+        and all(_positive_int(page) for page in value) \
+        and all(a < b for a, b in zip(value, value[1:]))
+
+
+def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bool = False) -> None:
     if not isinstance(config, dict) or not WRITER_CONFIG_KEYS <= set(config) \
             or set(config) - WRITER_CONFIG_KEYS - WRITER_CONFIG_OPTIONAL_KEYS:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
@@ -164,17 +207,32 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if "helpost_observation_kind" in config and not _text(config["helpost_observation_kind"]):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if "persona_key_prefix" in config and not _text(config["persona_key_prefix"]):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
     template = config["citation_label_template"]
     if not isinstance(template, str) or template.count("{page_from}") != 1 \
             or re.search(r"\{[^}]*\}", template.replace("{page_from}", "")):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     metadata = config["rendition_metadata"]
-    if not isinstance(metadata, dict) or not set(metadata) <= RENDITION_METADATA_KEYS \
+    if not isinstance(metadata, dict) \
+            or not set(metadata) <= RENDITION_METADATA_KEYS | RENDITION_METADATA_OPTIONAL_KEYS \
             or not _text(metadata.get("edition")):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if "pages" in metadata and not _page_list(metadata["pages"]):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if "tekstaar_regel" in metadata:
+        from evidence_runner import tekstaar_regel_tilstand  # samme validator som eksporten og værnet
+        try:
+            tekstaar_regel_tilstand(metadata["tekstaar_regel"])
+        except ValueError:
+            _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if proposal and set(metadata) - {"tekstaar_regel"} == {"edition"}:
+        # Forslagsprofilen bruger en allerede forankret rendition og behøver kun udgaven.
+        return
     if config["rendition_kind"] == "pdf_text_layer":
         # pdf_sha256 og pdftotext_version kræves kun for et PDF-tekstlag.
-        if set(metadata) != RENDITION_METADATA_KEYS or not _text(metadata["pdftotext_version"]) \
+        if set(metadata) - RENDITION_METADATA_OPTIONAL_KEYS != RENDITION_METADATA_KEYS \
+                or not _text(metadata["pdftotext_version"]) \
                 or not isinstance(metadata["pdf_sha256"], str):
             _fail("PROFILE_WRITER_CONFIG_INVALID")
         if metadata["pdf_sha256"] != pdf_sha256:
@@ -184,10 +242,12 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None) -> None:
 
 
 def _validate_source_evidence_profile(profile: dict[str, Any]) -> None:
-    if set(profile) != PROFILE_KEYS:
+    if not PROFILE_KEYS <= set(profile) <= PROFILE_KEYS | PROFILE_OPTIONAL_KEYS:
         _fail("PROFILE_FIELD_SET_INVALID")
     if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
             or not _text(profile["profile_version"]) or not _text(profile["segment_version"]):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    if "segment_profile" in profile and not _text(profile["segment_profile"]):
         _fail("PROFILE_FIELD_SET_INVALID")
     for key in ("pdf_sha256", "raw_text_sha256"):
         if not isinstance(profile[key], str) or not HASH_RE.match(profile[key]):
@@ -197,10 +257,20 @@ def _validate_source_evidence_profile(profile: dict[str, Any]) -> None:
             or counts["person_creates"] != 0 or not _positive_int(counts["source_evidence"]):
         _fail("PROFILE_EXPECTED_COUNTS_INVALID")
     args = profile["pdftotext_args"]
-    if not isinstance(args, dict) or set(args) != PDFTOTEXT_ARGS_KEYS \
+    if not isinstance(args, dict) \
+            or not PDFTOTEXT_ARGS_KEYS <= set(args) <= PDFTOTEXT_ARGS_KEYS | PDFTOTEXT_ARGS_OPTIONAL_KEYS \
             or args["layout"] is not True or not _positive_int(args["first_page"]) \
             or not _positive_int(args["last_page"]) or args["last_page"] < args["first_page"] \
             or args["page_marker"] != "### PAGE {page} ###":
+        _fail("PROFILE_PDFTOTEXT_ARGS_INVALID")
+    metadata = profile["writer_config"].get("rendition_metadata") \
+        if isinstance(profile["writer_config"], dict) else None
+    metadata_pages = metadata.get("pages") if isinstance(metadata, dict) else None
+    if ("pages" in args) != (metadata_pages is not None):
+        _fail("PROFILE_PDFTOTEXT_ARGS_INVALID")
+    if "pages" in args and (args["pages"] != metadata_pages or not _page_list(args["pages"])
+                            or args["first_page"] != args["pages"][0]
+                            or args["last_page"] != args["pages"][-1]):
         _fail("PROFILE_PDFTOTEXT_ARGS_INVALID")
     _assert_collation_stable(profile["writer_config"])
     _validate_writer_config(profile["writer_config"], profile["pdf_sha256"])
@@ -248,11 +318,13 @@ def _validate_clause_evidence_profile(profile: dict[str, Any], count_key: str = 
     hvis pdftotext-outputtet ikke hasher til netop den, for offset-kortet gælder
     kun for præcis den tekst.
     """
-    if set(profile) != CLAUSE_PROFILE_KEYS:
+    if not CLAUSE_PROFILE_KEYS <= set(profile) <= CLAUSE_PROFILE_KEYS | CLAUSE_PROFILE_OPTIONAL_KEYS:
         _fail("PROFILE_KEYS_INVALID")
     if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
             or not _text(profile["profile_version"]) or not _text(profile["clause_rules_version"]) \
             or not _text(profile["segmenter_version"]):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    if "segment_profile" in profile and not _text(profile["segment_profile"]):
         _fail("PROFILE_FIELD_SET_INVALID")
     if not isinstance(profile["raw_text_sha256"], str) \
             or not HASH_RE.match(profile["raw_text_sha256"]):
@@ -301,7 +373,93 @@ def _validate_source_text_revision_profile(profile: dict[str, Any]) -> None:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
 
 
-def load_profile(path: Path) -> dict[str, Any]:
+def _validate_class_profile(profile: dict[str, Any], count_key: str) -> None:
+    """7b L1a Task 11: skriverprofil for S2b, S4-header eller S4-placement (rendition-formen uden writer_kind).
+
+    raw_text_sha256 binder renditionen. Tællingen er klassens egen. Persona-profilen skal bære
+    `persona_key_prefix` og helpostens observationsart (writeren afviser en profil uden prefix);
+    headerprofilen bærer headerbyggerens input og kørselsnøglen (= header_rule_version)."""
+    optional = HEADER_PROFILE_OPTIONAL_KEYS if count_key == "header_evidence" else set()
+    if not CLASS_PROFILE_KEYS <= set(profile) <= CLASS_PROFILE_KEYS | optional:
+        _fail("PROFILE_KEYS_INVALID")
+    if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
+            or not _text(profile["profile_version"]):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    if not isinstance(profile["raw_text_sha256"], str) or not HASH_RE.match(profile["raw_text_sha256"]):
+        _fail("PROFILE_MEASURED_HASH_INVALID")
+    counts = profile["expected_counts"]
+    if not isinstance(counts, dict) or set(counts) != {"person_creates", "source_evidence", count_key} \
+            or counts["person_creates"] != 0 or counts["source_evidence"] != 0 or not _positive_int(counts[count_key]):
+        _fail("PROFILE_EXPECTED_COUNTS_INVALID")
+    config = profile["writer_config"]
+    _assert_collation_stable(config)
+    metadata = config.get("rendition_metadata") if isinstance(config, dict) else None
+    if not isinstance(metadata, dict):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    pdf_hash = None
+    if config.get("rendition_kind") == "pdf_text_layer":
+        pdf_hash = metadata.get("pdf_sha256")
+        if not isinstance(pdf_hash, str) or not HASH_RE.match(pdf_hash):
+            _fail("PROFILE_MEASURED_HASH_INVALID")
+    _validate_writer_config(config, pdf_hash)
+    if count_key == "record_persona_create":
+        if not _text(config.get("persona_key_prefix")) or not _text(config.get("helpost_observation_kind")):
+            _fail("PROFILE_WRITER_CONFIG_INVALID")
+    elif "persona_key_prefix" in config:
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if count_key == "header_evidence":
+        header = profile.get("header_profile")
+        if not isinstance(header, dict) or set(header) != HEADER_PROFILE_KEYS or not _text(header["grammar"]) \
+                or not _text(header["run_key"]) or not isinstance(header["entry_codes"], list) \
+                or not header["entry_codes"] or not all(_text(c) for c in header["entry_codes"]) \
+                or len(set(header["entry_codes"])) != len(header["entry_codes"]):
+            _fail("PROFILE_HEADER_PROFILE_INVALID")
+
+
+def _validate_structure_profile(profile: dict[str, Any]) -> None:
+    """7b L1a Task 11: strukturprofilen (S0) er data: slægt, rod, linjer og skema, plus skriverprofilen
+    (`writer_config` = {writer_kind: structure, structure_profile_version}, uden rendition-nøgler).
+
+    Selve strukturen valideres af manifestbyggerens `byg_structure_create`, så profilen og manifestet aldrig
+    uenes om, hvad writeren accepterer."""
+    if set(profile) != STRUCTURE_PROFILE_KEYS:
+        _fail("PROFILE_KEYS_INVALID")
+    if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
+            or not _text(profile["profile_version"]):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    config = profile["writer_config"]
+    if not isinstance(config, dict) or set(config) != STRUCTURE_WRITER_CONFIG_KEYS \
+            or config["writer_kind"] != "structure" or config["structure_profile_version"] != profile["profile_version"]:
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    _assert_collation_stable(config)
+    import build_import_manifest as bim  # lokal import: profilindlæsningen ellers uden manifestbyggeren
+    struktur = profile["struktur"]
+    if not isinstance(struktur, dict) or not isinstance(struktur.get("slaegt"), dict):
+        _fail("PROFILE_STRUCTURE_INVALID")
+    slug_sha = hashlib.sha256(str(struktur["slaegt"].get("slug")).encode("utf-8")).hexdigest()
+    try:
+        bim.byg_structure_create(
+            {"noegle": {"source_id": profile["source_id"], "slug_sha256": slug_sha},
+             "dependency_class": "structure_create", "grundlag": struktur},
+            None, {"source_id": profile["source_id"]})
+    except bim.ManifestFejl:
+        _fail("PROFILE_STRUCTURE_INVALID")
+
+
+def _validate_proposal_profile(profile: dict[str, Any]) -> None:
+    config = profile.get("writer_config")
+    if not isinstance(config, dict) or config.get("schema_version") != "interpretation-proposal-manifest-v1" \
+            or not _text(profile.get("profile_id")) or not _text(profile.get("profile_version")) \
+            or not _positive_int(profile.get("source_id")):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    metadata = config.get("rendition_metadata")
+    if not isinstance(metadata, dict) or metadata.get("edition") != profile.get("edition"):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    _assert_collation_stable(config)
+    _validate_writer_config(config, metadata.get("pdf_sha256"), proposal=True)
+
+
+def load_profile(path: Path, *, allow_proposal: bool = False) -> dict[str, Any]:
     try:
         profile = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -319,6 +477,13 @@ def load_profile(path: Path) -> dict[str, Any]:
         _validate_clause_evidence_profile(profile, "clause_revisions")
     elif profile.get("profile_schema_version") == SOURCE_TEXT_REVISION_PROFILE_SCHEMA_VERSION:
         _validate_source_text_revision_profile(profile)
+    elif profile.get("profile_schema_version") in CLASS_PROFILES:
+        _validate_class_profile(profile, CLASS_PROFILES[profile["profile_schema_version"]])
+    elif profile.get("profile_schema_version") == STRUCTURE_PROFILE_SCHEMA_VERSION:
+        _validate_structure_profile(profile)
+    elif allow_proposal and "profile_schema_version" not in profile \
+            and profile.get("operation") == "interpretation_proposal":
+        _validate_proposal_profile(profile)
     else:
         _fail("PROFILE_FIELD_SET_INVALID")
     profile["profile_sha256"] = canonical_json_sha256(profile["writer_config"])

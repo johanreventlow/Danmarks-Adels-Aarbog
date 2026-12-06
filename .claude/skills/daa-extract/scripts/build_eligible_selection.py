@@ -27,7 +27,7 @@ from private_io import write_private_replace  # noqa: E402
 
 from evidence_runner import (EligibilityError, RunnerError, canonical_clause_set,
                              canonical_record_input, check_clauses_within_post,
-                             check_eligibility, load_ledger)
+                             check_eligibility, kontroller_ledger)
 
 STRATA_VERSION = "eligible-all-v1"
 PILOT_STRATA_VERSION = "eligible-pilot-v1"
@@ -38,9 +38,10 @@ class SelectionLedgerMismatch(Exception):
     pass
 
 
-def eligible_keys(records: dict, ledger: dict, only: list[str] | None = None) -> list[str]:
-    validated = load_ledger(ledger)
-    wanted = sorted(k for k, r in validated["records"].items() if r["status"] == "eligible")
+def eligible_keys(records: dict, ledger: dict, only: list[str] | None = None, *,
+                  edition: str, writer_profile: str | None = None) -> list[str]:
+    kontroller_ledger(ledger, edition, writer_profile)
+    wanted = sorted(k for k, r in ledger["records"].items() if r["status"] == "eligible")
     if only is not None:
         # Afgrænsning (6c-3): kun poster ledgeret kalder `eligible` må vælges; alt andet er en fejl, ikke et spring.
         ikke = sorted(set(only) - set(wanted))
@@ -64,7 +65,8 @@ def eligible_keys(records: dict, ledger: dict, only: list[str] | None = None) ->
             fejl.append(f"{key}:PERSONA_FIELD_MISSING")
             continue
         try:
-            check_eligibility(validated, key, canonical_record_input(rec))
+            check_eligibility(ledger, key, canonical_record_input(rec),
+                              text=rec.get("post_verbatim_text"))
             # Strukturen valideres her (`_clause_index`), før ordinalerne læses.
             canonical_clause_set(rec)
             check_clauses_within_post(rec)
@@ -157,8 +159,9 @@ def load_records_filter(path: Path) -> list[str]:
 
 
 def build_selection(records: dict, ledger: dict, ledger_sha256: str, size: int,
-                    limit: int | None = None, seed: str = "0", only: list[str] | None = None) -> dict:
-    keys = eligible_keys(records, ledger, only)
+                    limit: int | None = None, seed: str = "0", only: list[str] | None = None, *,
+                    edition: str, writer_profile: str | None = None) -> dict:
+    keys = eligible_keys(records, ledger, only, edition=edition, writer_profile=writer_profile)
     if limit is not None:
         keys, info = pilot_pick(records, keys, limit, seed)
         km, lm = info["klausul_median"], info["laengde_median"]
@@ -200,6 +203,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runner-input", required=True)
     ap.add_argument("--ledger", required=True)
+    ap.add_argument("--edition", required=True, help="Udgaven for runner-inputtet")
+    ap.add_argument("--writer-profile", help="Writerprofilen, som en v2-ledger er bygget efter")
     ap.add_argument("--out", required=True)
     ap.add_argument("--bundle-size", type=int, default=BUNDT)
     ap.add_argument("--limit", type=int, default=None)
@@ -218,7 +223,8 @@ def main() -> int:
         only = load_records_filter(Path(args.records)) if args.records else None
         udvalg = build_selection(records, json.loads(ledger_bytes),
                                  hashlib.sha256(ledger_bytes).hexdigest(), args.bundle_size,
-                                 args.limit, "0" if args.seed is None else args.seed, only)
+                                 args.limit, "0" if args.seed is None else args.seed, only,
+                                 edition=args.edition, writer_profile=args.writer_profile)
     except (SelectionLedgerMismatch, EligibilityError) as exc:
         print(str(exc))
         return 1

@@ -282,10 +282,12 @@ def _main_manifest(tmp_path, monkeypatch, *extra, ledger=None):
     (tmp_path / "u.json").write_text(json.dumps(udvalg), encoding="utf-8")
     (tmp_path / "l.json").write_text(json.dumps(ledger) if ledger is not None else "{}", encoding="utf-8")
     monkeypatch.setattr(evidence_runner, "codex_cli_version", lambda **k: "0.155.1")
+    # 7b L1a Task 12: --profile-id har ingen standard længere; testene her bygger 2018-20-manifester.
+    profil = () if "--profile-id" in extra else ("--profile-id", "daa-2018-20-v1")
     monkeypatch.setattr("sys.argv", ["b", "--selection", str(tmp_path / "u.json"),
                                      "--ledger", str(tmp_path / "l.json"),
                                      "--out", str(tmp_path / "m.json"),
-                                     "--restore-identity", "daa44g_x",
+                                     "--restore-identity", "daa44g_x", *profil,
                                      *(extra if "--dagsvaerk" in extra else ("--dagsvaerk", "4.5", *extra))])
     assert bm.main() == 0
     return json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))
@@ -298,9 +300,54 @@ def test_manifestet_kan_bindes_til_profil_v2(tmp_path, monkeypatch):
     assert m["codex_cli_version"] == "0.155.1"
 
 
-def test_profilen_er_stadig_v1_uden_flag(tmp_path, monkeypatch):
-    """4.3b/4.5-manifesterne blev bygget uden flaget; standarden ændres ikke."""
-    assert _main_manifest(tmp_path, monkeypatch)["profile_id"] == "daa-2018-20-v1"
+def test_profil_id_er_paakraevet(tmp_path, monkeypatch, capsys):
+    """7b L1a Task 12: ingen 2018-20-standard. En ny slægt må ikke stiltiende få 2018-20's profil."""
+    (tmp_path / "u.json").write_text(json.dumps(udvalg45()), encoding="utf-8")
+    (tmp_path / "l.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(evidence_runner, "codex_cli_version", lambda **k: "0.155.1")
+    monkeypatch.setattr("sys.argv", ["b", "--selection", str(tmp_path / "u.json"),
+                                     "--ledger", str(tmp_path / "l.json"),
+                                     "--out", str(tmp_path / "m.json"), "--restore-identity", "x"])
+    with pytest.raises(SystemExit):
+        bm.main()
+    assert "--profile-id" in capsys.readouterr().err
+    assert not (tmp_path / "m.json").exists()
+
+
+R2_FORSLAG = (bm.SCRIPTS.parent / "references" / "reimport-profiles"
+              / "daa-2018-20-r2-interpretation-proposal-v1.json")
+
+
+def test_manifestet_binder_valgreglen_og_forslagsprofilen(tmp_path, monkeypatch):
+    m = _main_manifest(tmp_path, monkeypatch, "--profile-id", "daa-2018-20-r2-v1",
+                       "--valgregel", "to-terra-sol", "--forslagsprofil", str(R2_FORSLAG))
+    profil = evidence_extract.load_profile("daa-2018-20-r2-v1")
+    fp = json.loads(R2_FORSLAG.read_text(encoding="utf-8"))
+    assert m["valgregel"] == bm.valgregel_binding("to-terra-sol", profil, fp)
+    assert m["valgregel"]["modeller"] == {"terra-1": "gpt-6.1-terra", "terra-2": "gpt-6.1-terra",
+                                          "sol": "gpt-6.2-sol"}
+    assert m["valgregel"]["forslagsprofil_sha256"] == bm.forslagsprofil_sha256(fp)
+    assert m["budget"]["antal_kald"] == {"min": 24, "maks": 36}
+    assert m["budget"]["forventet_overhead_i_alt"] == {
+        "min": bm.OVERHEAD * 24, "maks": bm.OVERHEAD * 36}
+    assert m["manifest_sha256"] == manifest_sha256(m)
+
+
+def test_uden_valgregel_er_manifestet_som_foer(tmp_path, monkeypatch):
+    assert "valgregel" not in _main_manifest(tmp_path, monkeypatch)
+
+
+def test_valgregel_kraever_forslagsprofilen(tmp_path, monkeypatch, capsys):
+    (tmp_path / "u.json").write_text(json.dumps(udvalg45()), encoding="utf-8")
+    (tmp_path / "l.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(evidence_runner, "codex_cli_version", lambda **k: "0.155.1")
+    monkeypatch.setattr("sys.argv", ["b", "--selection", str(tmp_path / "u.json"),
+                                     "--ledger", str(tmp_path / "l.json"), "--out", str(tmp_path / "m.json"),
+                                     "--restore-identity", "x", "--dagsvaerk", "4.5",
+                                     "--profile-id", "daa-2018-20-r2-v1", "--valgregel", "to-terra-sol"])
+    assert bm.main() == 1
+    assert "VALGREGEL_FORSLAGSPROFIL_MISSING" in capsys.readouterr().out
+    assert not (tmp_path / "m.json").exists()
 
 
 def test_ogsaa_et_43b_manifest_uden_kodehash_skal_binde_versionen(tmp_path, monkeypatch):
@@ -430,7 +477,8 @@ def test_builder_default_flags_round_trip_through_check_contract(tmp_path, monke
     monkeypatch.setattr(evidence_runner, "codex_cli_version", lambda **k: "0.155.1")
     monkeypatch.setattr("sys.argv", ["b", "--selection", str(tmp_path / "u.json"),
                                      "--ledger", str(tmp_path / "l.json"),
-                                     "--out", str(tmp_path / "m.json"), "--restore-identity", "x"])
+                                     "--out", str(tmp_path / "m.json"), "--restore-identity", "x",
+                                     "--profile-id", "daa-2018-20-v1"])
     assert bm.main() == 0
     m = json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))
     assert m["dagsvaerk"] == "4.3b" and m["runner_code_sha256"] == runner_code_sha256()

@@ -129,7 +129,48 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Røres ikke:** kildeobservationer og andre evidensrækker (uforanderlige) samt citaterne (alle har en kilde, så appen
   viser kildenavnet, ikke citatteksten).
 
+## BESLUTTET: årstalsreglen holder ikke Walstorps og Muggeles poster tilbage fra modellen (7b L1a, 2026-12-04)
+
+> Projektejeren 4/12: »Alle i familierne muggele og walstorp er døde en gang i 15. århundrede.«
+
+- **Eligibility v2 (`exclusion-2018-20-v2`) har reglen `tekstaar_over_doedsgraense`:** et årstal i postens tekst over
+  dødsgrænsen (default 1906) holder posten væk fra modellen, fail-closed. På s. 370-384 ramte den 9 af 73 poster
+  (årstal 1930-2017), som alle er senere henvisninger, ikke tegn på levende personer.
+- **Reglen styres af profilen** (`rendition_metadata.tekstaar_regel`). De to r2-kildeevidensprofiler og de to tilhørende forslagsprofiler
+  slår den fra med begrundelse og henvisning hertil. Mangler objektet, gælder 1906, og reglen er aktiv. Andre importer skal altså træffe
+  deres egen afgørelse. Profiler, der ikke har taget stilling, beholder altså 1906 aktiv.
+- **Tre former, ellers afvises profilen:** `{"doedsgraense": n}` (højst 1906), `{"doedsgraense": n, "begrundelse",
+  "afgjort"}` (en grænse over 1906 kræver begge) og `{"aktiv": false, "begrundelse", "afgjort"}`. Begrundelse og afgørelse
+  af blanktegn (også NBSP og nul-bredde-tegn) tæller som tomme, ens i Python og R. En høj grænse som 2100 uden afgørelse
+  var ellers en skjult slå-fra-knap.
+- **Én kilde til afgørelsen: writerprofilen.** Ledgeren binder profilens id og sha256 (`writer_profile_id`,
+  `writer_profile_sha256`), og kørslen (`run_evidence_43b.py --writer-profile`) henter reglen fra netop den profilfil;
+  en anden profil giver `LEDGER_WRITER_PROFIL_MISMATCH`. Profilen kan kun slå reglen fra for importens egne records
+  (`import_record`, pr. række i ledgeren): alle andre records i kilden (fx en med en person fra en tidligere kørsel)
+  udelukkes stadig på et årstal over 1906.
+- **Afgørelsen gælder kildeprofilen som helhed.** Begrundelsen er fælles for profilens materiale og afgøres ikke
+  for hver importpost. Materialet er publiceret, og alle personer i de tre slægtsafsnit er døde. Ved eksport afgør
+  `import_record` fortsat, hvilke rækker der er omfattet af profilens undtagelse. Det bredere spørgsmål om
+  nulevende personer står åbent i #630.
+- **Reglen er frosset i renditionens identitet** (`ensure_reimport_source_evidence`, `REIMPORT_WRITER_RENDITION_DRIFT`):
+  en senere ændring af `tekstaar_regel` ændrer profilens sha256 og giver drift ved genkørsel af writeren. Ændres
+  reglen, skal det ske med en ny profilversion og en ny ledger, ikke ved at redigere profilen.
+- **Records uden person frikendes kun, hvis de er importens egne** (oprettet af den kørsel, der forankrede dem i
+  r2-renditionen; `import_record`). **Restrisiko, som ikke kan lukkes i dag:** en tidligere `person_external_id` kan
+  ikke spores pålideligt. `red_slet_person` sletter rækken uden spor på recorden, `change_event` husker den kun ved en
+  almindelig sletning, og `red_slet_person_helt` (som kræves for levende og private personer, netop dem der er farlige)
+  fjerner også historikken. Er en importrecord, der senere har fået en person, og personen siden er slettet helt, kan
+  den derfor ligne importens egen igen og blive eligible. Afbødning: eksporten kræver det forventede antal personløse
+  importrecords (`--forventet-uden-person`) og stopper ved en afvigelse. Optællingen omfatter begge helpost-arter
+  i hver ledger. I 7b L1a er tallet 104 (101 `person_post` og 3 `slaegt_tekst`). Ordlyden »en slettet persons record er
+  udelukket« gælder kun records fra en tidligere kørsel eller en anden rendition, ikke denne sti.
+- Spørgsmålet om nulevende personer og sprogmodeller (invariant 8, præsenslister) er ikke afgjort her, se #630.
+
 ## BESLUTTET: 7b L1a — placering som ny writer, valgregel for modelkørsler og S3 til forslag (2026-12-03)
+
+Revenfeld (DAA 2018-20 s. 404-412, 25 nummererede og 3 unummererede poster) importeres i samme import som
+Walstorp og Muggele (projektejeren 2026-12-05), så L1b-L5 deles; årstalsundtagelsen gælder også Revenfeld.
+En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknisk linje med slægtens navn, fordi strukturwriteren kræver en linje under roden; appen viser ikke linjeniveauet for en sådan slægt (bygges i L4, web og mobil). Muggele beholder linjen »VIII«, fordi nummeret er trykt (projektejeren 2026-12-05).
 
 > Projektejeren 3/12 under L1a-planen (`docs/superpowers/plans/2026-12-03-7b-l1a-evidens.md`).
 
@@ -140,7 +181,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Valgregel for S3:** hver post køres to gange med `gpt-5.6-terra`. Er svarene enige om indholdet, gælder det
   første; ellers kører `gpt-5.6-sol` posten, og dens svar gælder uden kort. Fastlagt før første kørsel (erfaring fra
   6c-3).
+
+  Ændret 2026-12-05 (projektejeren): gpt-6.1-terra (to kørsler) og gpt-6.2-sol (afgør); 5.6 er forældet, og intet var kørt endnu. Task 13 rapporterer enighedsraten mellem de to Terra-kørsler.
 - **S3 stopper ved forslag i L1a;** kort for uenighed mellem model og regel bygges i L2.
+- **Unummererede poster (projektejeren 2026-12-05).** De to poster efter slutlinjen på s. 409 får S1-records,
+  personaer og S3-eligibility ligesom de øvrige unummererede poster. De går til kort i L2 uden automatisk placering.
+- **Samlet godkendelse (projektejeren 2026-12-05).** L1a's gennemsyns- og placeringsafgørelser er maskinelle
+  »ja«. Projektejeren godkender `pakke.json` og `s3-pakke.json` hver især som helhed ved pakkens kanoniske sha
+  i Task 13. Indholdsuenigheder håndteres i L2.
+- S3 skrives gennem importens batchvej (projektejeren 2026-12-05), så forslagene står på skrivelisten; den ordinære
+  vej under en åben import afvises af efterkontrollen.
 - **Køn udtrækkes ikke af modellen** (som prompt 1.1.0 for Reventlow). L1b sætter `person.koen` efter spec'ens regel
   (søn/datter, ægteskabets modpart, titelord); uafklaret → kort. Bliver det mange kort, kan en lille målrettet
   modelkørsel på netop de poster komme senere.
@@ -157,6 +207,19 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Overskridelse af reviewloftet (2026-12-01 pkt. 4, B13):** én smal Codex-runde ud over PR 1's 1+1, kun på
   rettelsen af runde 2's to fund i `source_text_revision`'s projektioner (evidens og kvitteringens parter/personas),
   lavet på PR 2-grenen. Grund: fund 2 var falsk grønt, og udskydelsen til PR 3 skyldtes loftet, ikke sagen.
+
+### Afgørelser 2026-12-04 (Task 11/11b)
+
+- L1a placerer 68 af de 73 poster. De fem unummererede poster placeres ikke automatisk i L1a og bliver kort i L2.
+- Task 11b producerer forhåndsvisningen i `build_creation_preview.py`.
+- De godkendte linjenavne er »VI. Den holstenske linje.«, »VII. Den danske linje.« og »VIII. linje«.
+  Den godkendte skemabetegnelse er »Stamtavle, DAA 2018-20«.
+- En placering kræver samme starttegn, eksklusive slutposition og tekst i postfilen, kildeevidensen og
+  segmenteringen. Postfilens `linjer` ignoreres, fordi de tælles i et andet linjerum.
+- Enhver ulæst overskrift sætter både linje og slægtled i tvivl. En læst linjeoverskrift ophæver tvivlen
+  om både linje og slægtled. En læst slægtledsoverskrift ophæver tvivlen om slægtled.
+- Tørkørslens prøve ruller transaktionen tilbage, så ingen rækker bevares. Identity-sekvenser kan rykke frem
+  og efterlade huller i id'erne. Det er accepteret og svarer til runnerens eksisterende `--dry-run`.
 
 ## BESLUTTET: stedernes koordinater kommer fra Wikidata med proveniens, og godset får sit sted i estate.godssted_id (kort spor 2, 2026-12-03)
 

@@ -20,7 +20,7 @@ import re
 import unicodedata
 from typing import Any, Mapping, Sequence
 
-from evidence_extract import PREDICATES, ExtractionError, predicate_kind, validate_claim_value
+from evidence_extract import ALLOWED_MODELS, PREDICATES, ExtractionError, predicate_kind, validate_claim_value
 
 
 class RunnerError(ValueError):
@@ -272,7 +272,6 @@ from private_io import write_private_replace
 RUNNER_CONTRACT_VERSION = "evidence-runner-1.4"
 
 #: Modelpolitikken er frossen (decisions 2026-09-06, valg 1).
-ALLOWED_MODELS = ("gpt-5.6-terra", "gpt-5.6-sol")
 
 #: Spec §6.3.  Alle er fail-closed: batchen forbliver `pending`, intet merges.
 ERROR_KINDS = {"quota_exhausted", "model_refusal", "schema_violation",
@@ -766,15 +765,172 @@ EXCLUSION_REASONS = {
         "relative_living",            # 3. et andet family-medlem levende
         "text_year_ge_1915",          # 4. helposten rummer et årstal >=1915 (streng + OCR-tolerant)
     }),
+    # 7b L1a Task 10: v1 + årstalsreglen. Records uden person (en ny slægt har endnu ingen personer)
+    # og `slaegt_tekst` afgøres eksplicit af `eligibility_reasons_v2`, aldrig af en standardværdi.
+    "exclusion-2018-20-v2": frozenset({
+        "principal_living",
+        "relative_living",
+        "spouse_undated_marriage",
+        "birth_year_text_filter",
+        "tekstaar_over_doedsgraense",  # 5. teksten rummer et årstal over profilens dødsgrænse
+    }),
 }
 
 #: Politik → den udgave (ekstraktionsprofilens `edition`), den gælder for.  En ledger må kun
 #: bruges til en kørsel på sin egen udgave: 2018-20's regler frikender ikke 1939's poster.
 POLICY_EDITION = {
     "exclusion-2018-20-v1": "2018-20",
+    "exclusion-2018-20-v2": "2018-20",
     "exclusion-1939-v1": "1939",
 }
 assert set(POLICY_EDITION) == set(EXCLUSION_REASONS)
+
+# ---- exclusion-2018-20-v2: den rene afgørelse (spejlet i export_model_eligibility_policy.R) ----------
+#: Politikkens kanoniske årsagsrækkefølge. R-filen har samme vektor; paritetstesten sammenligner dem.
+EXCLUSION_REASONS_V2_ORDER = ("principal_living", "relative_living", "spouse_undated_marriage",
+                              "birth_year_text_filter", "tekstaar_over_doedsgraense")
+assert set(EXCLUSION_REASONS_V2_ORDER) == EXCLUSION_REASONS["exclusion-2018-20-v2"]
+
+#: Default for profilens dødsgrænse (spec: `relation_person_create`'s aldersregel).
+DOEDSGRAENSE_DEFAULT = 1906
+#: Recordarter, der må mangle person: kun disse kan frikendes uden en person at slå op på.
+RECORD_KINDER_UDEN_PERSON = frozenset({"person_post", "slaegt_tekst"})
+#: Importens rendition: en record uden person frikendes kun, hvis den er oprettet af den kørsel, der forankrede
+#: den i denne rendition (`import_record`). En record, hvis person er slettet (GDPR), har også ingen person,
+#: men er ikke importens egen og er udelukket.
+IMPORT_RENDITION_KEY_V2 = "daa-2018-20-pdftotext-r2-7b"
+
+#: Grænserne for en dødsgrænse (profildata). Strenge heltal i begge sprog.
+DOEDSGRAENSE_MIN, DOEDSGRAENSE_MAX = 1000, 2100
+#: En grænse over standarden (1906) er en bevidst afgørelse og kræver `begrundelse` og `afgjort`; uden dem må
+#: grænsen højst være standarden. Ellers var en høj grænse (fx 2100) en skjult slå-fra-knap uden afgørelse.
+DOEDSGRAENSE_UDEN_BEGRUNDELSE_MAX = DOEDSGRAENSE_DEFAULT
+
+#: En begrundelse/afgørelse, der kun består af blanktegn, er tom. Samme eksplicitte tegnklasse som R-politikfilen
+#: (ikke Pythons .strip(), ikke R's trimws): blanktegn, NBSP, nul-bredde-tegn, retningsmærker og BOM.
+BLANK_TEKST_PATTERN = r"^[\t-\r\x1c-\x20\x85\xa0 ᠎ -‏ -  -⁤　﻿]*$"
+_BLANK_TEKST = re.compile(BLANK_TEKST_PATTERN)
+
+
+def _tekst_udfyldt(vaerdi: Any) -> bool:
+    return isinstance(vaerdi, str) and not _BLANK_TEKST.match(vaerdi)
+
+#: Årstalsregel (fail-closed, som 1939's): hvert vindue på fire tegn vurderes for sig, så et år, der er
+#: indlejret i en længere cifferrække eller klistret til et bogstav/ciffer/ikke-ASCII-tegn, ikke kan skjule sig
+#: (overlappende vinduer). Et vindue er et OCR-tolerant tal, hvis første tegn er 1, 2, l eller I og de næste tre
+#: er cifre eller OCR-forvekslinger (l, I, O, o, S, B); det tæller kun som årstal til og med TEKSTAAR_AAR_MAX.
+#: Eksplicitte ASCII-klasser, så Python (re) og R (PCRE) afgør præcis det samme.
+TEKSTAAR_VINDUE_PATTERN = r"^[12lI][0-9OoSBlI]{3}$"
+TEKSTAAR_AAR_MAX = 2199
+TEKSTAAR_OCR_TABEL = {"l": "1", "I": "1", "O": "0", "o": "0", "S": "5", "B": "8"}
+_TEKSTAAR_VINDUE = re.compile(TEKSTAAR_VINDUE_PATTERN)
+_TEKSTAAR_OCR = str.maketrans(TEKSTAAR_OCR_TABEL)
+
+
+def _check_graense(graense: Any) -> int:
+    if isinstance(graense, bool) or not isinstance(graense, int) \
+            or not DOEDSGRAENSE_MIN <= graense <= DOEDSGRAENSE_MAX:
+        raise ValueError("doedsgraense skal være et heltal mellem 1000 og 2100")
+    return graense
+
+
+#: Sentinel: profilen har intet `tekstaar_regel`-objekt (JSON null er IKKE det samme og afvises).
+REGEL_MANGLER = object()
+
+
+def tekstaar_regel_tilstand(regel: Any = REGEL_MANGLER) -> dict[str, Any]:
+    """Profilens `tekstaar_regel` (rendition_metadata) som reglens tilstand; ValueError for enhver anden form.
+
+    Mangler objektet (REGEL_MANGLER), gælder grænsen 1906 og reglen er aktiv (fail-closed). Præcis tre former:
+      * {"doedsgraense": <heltal 1000-1906>}  -> aktiv med den grænse;
+      * {"doedsgraense": <heltal 1000-2100>, "begrundelse": <udfyldt tekst>, "afgjort": <udfyldt tekst>}
+        -> aktiv med den grænse; en grænse over 1906 kræver denne form (bevidst afgørelse);
+      * {"aktiv": false, "begrundelse": <udfyldt tekst>, "afgjort": <udfyldt tekst>}  -> slået fra, bevidst.
+    Ukendte nøgler, en grænse der ikke er et heltal, grænse sammen med aktiv eller en begrundelse af blanktegn
+    afvises. Spejlet i export_model_eligibility_policy.R (tekstaar_regel_tilstand); fixturen `regel_cases` deles
+    af begge sprog. Tilstanden er {"aktiv": True, "doedsgraense": n} eller {"aktiv": False}.
+    """
+    if regel is REGEL_MANGLER:
+        return {"aktiv": True, "doedsgraense": DOEDSGRAENSE_DEFAULT}
+    if not isinstance(regel, dict):
+        raise ValueError("tekstaar_regel skal være et objekt")
+    noegler = set(regel)
+    if noegler == {"doedsgraense"}:
+        graense = _check_graense(regel["doedsgraense"])
+        if graense > DOEDSGRAENSE_UDEN_BEGRUNDELSE_MAX:
+            raise ValueError("en dødsgrænse over 1906 kræver begrundelse og afgjort")
+        return {"aktiv": True, "doedsgraense": graense}
+    afgoerelse = _tekst_udfyldt(regel.get("begrundelse")) and _tekst_udfyldt(regel.get("afgjort"))
+    if noegler == {"doedsgraense", "begrundelse", "afgjort"} and afgoerelse:
+        return {"aktiv": True, "doedsgraense": _check_graense(regel["doedsgraense"])}
+    if noegler == {"aktiv", "begrundelse", "afgjort"} and regel["aktiv"] is False and afgoerelse:
+        return {"aktiv": False}
+    raise ValueError("tekstaar_regel har en ugyldig form")
+
+
+def tekstaar_gaelder(regel: Mapping[str, Any], import_record: Any) -> tuple[bool, int]:
+    """Gælder årstalsreglen for en record, og med hvilken grænse? `regel` er en tilstand fra
+    `tekstaar_regel_tilstand`. En profil kan kun slå reglen fra for importens egne records (`import_record`
+    præcis True); for alle andre gælder den med standardgrænsen, uanset profilen. Spejlet i R."""
+    if regel["aktiv"]:
+        return True, regel["doedsgraense"]
+    if import_record is True:
+        return False, DOEDSGRAENSE_DEFAULT
+    return True, DOEDSGRAENSE_DEFAULT
+
+
+def tekstaar_over_graense(text: Any, graense: Any = DOEDSGRAENSE_DEFAULT) -> bool:
+    """Rummer teksten et årstal over dødsgrænsen?  Fail-closed delstrengssøgning (alle overlappende vinduer)."""
+    graense = _check_graense(graense)
+    if not isinstance(text, str):
+        raise ValueError("tekst skal være en streng")
+    for start in range(len(text) - 3):
+        vindue = text[start:start + 4]
+        if _TEKSTAAR_VINDUE.match(vindue) and graense < int(vindue.translate(_TEKSTAAR_OCR)) <= TEKSTAAR_AAR_MAX:
+            return True
+    return False
+
+
+def eligibility_reasons_v2(facts: Any, graense: Any = DOEDSGRAENSE_DEFAULT, aar_regel_aktiv: Any = True) -> list[str]:
+    """Udelukkelsesårsagerne for én record under `exclusion-2018-20-v2`; tom liste = eligible.
+
+    `facts`: person_status ("linked" | "none"), record_kind, text, import_record og — for linked — de fire
+    v1-regler.  Alt, der ikke er et eksplicit positivt svar, er en udelukkelse (fail-closed):
+      * ingen eller tom tekst, eller en ukendt person_status → principal_living;
+      * "none" (ingen person) frikendes kun for recordarter i RECORD_KINDER_UDEN_PERSON OG kun, når
+        `import_record` er præcis True (recorden er importens egen; en record, hvis person er slettet, er det
+        ikke);
+      * "linked" frikender kun, når `principal_living` er eksplicit False (NULL er et hit), mens de
+        øvrige v1-regler som i v1 kun udelukker ved eksplicit True;
+      * et årstal over grænsen udelukker altid (tekstaar_over_doedsgraense).
+    """
+    if not isinstance(facts, dict):
+        raise ValueError("facts skal være et objekt")
+    graense = _check_graense(graense)
+    if aar_regel_aktiv is not True and aar_regel_aktiv is not False:
+        raise ValueError("aar_regel_aktiv skal være en bool")
+    text = facts.get("text")
+    har_tekst = isinstance(text, str) and text != ""
+    status = facts.get("person_status")
+    hit: set[str] = set()
+    if not har_tekst:
+        hit.add("principal_living")
+    if status == "linked":
+        if facts.get("principal_living") is not False:
+            hit.add("principal_living")
+    elif status == "none":
+        kind = facts.get("record_kind")
+        if not isinstance(kind, str) or kind not in RECORD_KINDER_UDEN_PERSON \
+                or facts.get("import_record") is not True:
+            hit.add("principal_living")
+    else:
+        hit.add("principal_living")
+    for regel in ("relative_living", "spouse_undated_marriage", "birth_year_text_filter"):
+        if facts.get(regel) is True:
+            hit.add(regel)
+    if aar_regel_aktiv and har_tekst and tekstaar_over_graense(text, graense):
+        hit.add("tekstaar_over_doedsgraense")
+    return [r for r in EXCLUSION_REASONS_V2_ORDER if r in hit]
 
 _LEDGER_FIELDS = ("schema_version", "policy_version", "rules_script_sha256",
                   "source_id", "restore_identity", "records")
@@ -786,6 +942,18 @@ class EligibilityError(RunnerError):
     Arver fra `RunnerError`, så den fanges af de samme fail-closed veje, men har
     egen type, fordi den er et PERSONDATA-værn og ikke en almindelig kørselsfejl.
     """
+
+
+def _ledger_regel(ledger: Mapping[str, Any]) -> dict[str, Any]:
+    regel = ledger.get("tekstaar_regel")
+    if isinstance(regel, Mapping) and set(regel) == {"aktiv"} and regel["aktiv"] is False:
+        return {"aktiv": False}
+    if isinstance(regel, Mapping) and set(regel) == {"aktiv", "doedsgraense"} and regel["aktiv"] is True:
+        try:
+            return {"aktiv": True, "doedsgraense": _check_graense(regel["doedsgraense"])}
+        except ValueError:
+            pass
+    raise EligibilityError("LEDGER_INCOMPLETE")
 
 
 def load_ledger(ledger: Mapping[str, Any]) -> dict:
@@ -807,6 +975,24 @@ def load_ledger(ledger: Mapping[str, Any]) -> dict:
     if not isinstance(policy, str) or policy not in EXCLUSION_REASONS:
         raise EligibilityError("LEDGER_POLICY_UNKNOWN")
     allowed_reasons = EXCLUSION_REASONS[policy]
+    if policy == "exclusion-2018-20-v2":
+        # v2's årstalsregel er profildata; ledgeren gemmer reglens tilstand: {"aktiv": true, "doedsgraense": n}
+        # eller {"aktiv": false}. Alt andet (mangler, ukendte nøgler, ugyldig grænse) kan ikke stoles på.
+        _ledger_regel(ledger)
+        # Reglerne bor i to filer (eksportscriptet og politikfilen): ledgeren binder politikfilens hash, og
+        # optællingen af records uden person (importens egne), som eksporten har kontrolleret mod det forventede.
+        pol = ledger.get("rules_policy_sha256")
+        if not isinstance(pol, str) or not re.fullmatch(r"[0-9a-f]{64}", pol):
+            raise EligibilityError("LEDGER_INCOMPLETE")
+        antal = ledger.get("uden_person_antal")
+        if isinstance(antal, bool) or not isinstance(antal, int) or antal < 0:
+            raise EligibilityError("LEDGER_INCOMPLETE")
+        # Én kilde til afgørelsen: writerprofilen. Ledgeren binder profilens id og sha256 (hash af writer_config),
+        # og kørslen henter reglen fra netop den profil (check_ledger_edition).
+        pid, psha = ledger.get("writer_profile_id"), ledger.get("writer_profile_sha256")
+        if not isinstance(pid, str) or not pid.strip() or not isinstance(psha, str) \
+                or not re.fullmatch(r"[0-9a-f]{64}", psha):
+            raise EligibilityError("LEDGER_INCOMPLETE")
 
     records = ledger["records"]
     if not isinstance(records, Mapping):
@@ -832,25 +1018,85 @@ def load_ledger(ledger: Mapping[str, Any]) -> dict:
         sha = row.get("record_input_sha256")
         if not isinstance(sha, str) or len(sha) != 64:
             raise EligibilityError("LEDGER_INCOMPLETE")
+        if policy == "exclusion-2018-20-v2" and not isinstance(row.get("import_record"), bool):
+            # Rækken skal sige, om recorden er importens egen: kun dér kan profilen slå årstalsreglen fra.
+            raise EligibilityError("LEDGER_INCOMPLETE")
     return dict(ledger)
 
 
-def check_ledger_edition(ledger: Mapping[str, Any], edition: Any) -> None:
+def load_writer_profile(path: Any) -> dict[str, Any]:
+    """Indlæs writerprofilen (profilfilen i references/reimport-profiles) med samme validator og hash som
+    databasen (profile_sha256 = hash af writer_config). Den ene kilde til årstalsreglen."""
+    from reimport_profile import load_profile  # sen import: reimport_profile importerer selv herfra
+    return load_profile(Path(path), allow_proposal=True)
+
+
+def _writer_profil_regel(profil: Any, ledger: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
+    """(Reglens tilstand, profilens udgave) fra netop den writerprofil, ledgeren binder. Afviser en anden profil (id eller sha256),
+    en profil, hvis hash ikke svarer til dens writer_config, og en ugyldig regel (fail-closed)."""
+    fejl = EligibilityError("LEDGER_WRITER_PROFIL_MISMATCH")
+    if not isinstance(profil, Mapping) or not isinstance(profil.get("writer_config"), Mapping):
+        raise fejl
+    from reimport_profile import canonical_json_sha256
+    try:
+        egen_sha = canonical_json_sha256(profil["writer_config"])
+    except (TypeError, ValueError):
+        raise fejl from None
+    if profil.get("profile_sha256") != egen_sha \
+            or profil.get("profile_id") != ledger.get("writer_profile_id") \
+            or egen_sha != ledger.get("writer_profile_sha256"):
+        raise fejl
+    metadata = profil["writer_config"].get("rendition_metadata")
+    if not isinstance(metadata, Mapping):
+        raise fejl
+    try:
+        return tekstaar_regel_tilstand(metadata.get("tekstaar_regel", REGEL_MANGLER)), metadata.get("edition")
+    except ValueError:
+        raise EligibilityError("LEDGER_TEKSTAAR_REGEL_MISMATCH") from None
+
+
+def check_ledger_edition(ledger: Mapping[str, Any], edition: Any, writer_profile: Any = None) -> None:
     """Afvis en ledger, hvis politik ikke hører til kørslens udgave (profilens `edition`).
 
-    Fail-closed: en ukendt eller manglende udgave matcher ingen politik.
+    Fail-closed: en ukendt eller manglende udgave matcher ingen politik.  For en v2-ledger kræves den writerprofil
+    (`load_writer_profile`), ledgeren binder (id og sha256): reglen hentes fra netop den profil, profilens
+    udgave skal være kørslens, og ledgerens gemte regeltilstand skal være lig profilens.  Uden profil, med en
+    anden profil eller med en ugyldig regel afvises ledgeren.  En anden politik har ingen årstalsregel, og
+    argumentet ignoreres.
     """
     validated = load_ledger(ledger)
     if POLICY_EDITION[validated["policy_version"]] != edition:
         raise EligibilityError("LEDGER_POLICY_EDITION_MISMATCH")
+    if validated["policy_version"] == "exclusion-2018-20-v2":
+        profil, profil_udgave = _writer_profil_regel(writer_profile, validated)
+        if profil_udgave != edition:
+            raise EligibilityError("LEDGER_WRITER_PROFIL_MISMATCH")
+        if _ledger_regel(validated) != profil:
+            raise EligibilityError("LEDGER_TEKSTAAR_REGEL_MISMATCH")
+
+
+def kontroller_ledger(ledger: Mapping[str, Any], edition: Any, writer_profile_sti: str | None) -> None:
+    """Ledgerens politik skal høre til udgaven, og for en v2-ledger skal reglen komme fra netop den writerprofil,
+    ledgeren binder (id og sha256): profilfilen er den ene kilde til årstalsafgørelsen. Mangler eller kan profilen
+    ikke læses, afvises v2-ledgeren (LEDGER_WRITER_PROFIL_MISMATCH); andre politikker ignorerer profilen."""
+    profil = None
+    if writer_profile_sti is not None:
+        try:
+            profil = load_writer_profile(writer_profile_sti)
+        except ValueError:  # ProfileError
+            profil = None
+    check_ledger_edition(ledger, edition, profil)
 
 
 def check_eligibility(ledger: Mapping[str, Any], record_key: str,
-                      record_input_sha256: str) -> str:
+                      record_input_sha256: str, *, text: str | None = None) -> str:
     """Må denne record sendes til en model?  Kaster, hvis svaret ikke er et klart ja.
 
     Rækkefølgen er en del af værnet: ledgeren valideres, FØR nogen record slås op,
     så en utroværdig ledger ikke kan nå at godkende noget.
+
+    `text` er den tekst, der faktisk sendes. Under en v2-ledger kontrollerer værnet selv årstalsreglen
+    på den (forsvar i dybden mod en ledger, R har skrevet) og kræver, at teksten er givet.
     """
     validated = load_ledger(ledger)
     row = validated["records"].get(str(record_key))
@@ -863,6 +1109,14 @@ def check_eligibility(ledger: Mapping[str, Any], record_key: str,
     if row["record_input_sha256"] != record_input_sha256:
         # Ledgeren godkendte ét bestemt input; et andet er ikke dækket af den godkendelse.
         raise EligibilityError(f"RECORD_INPUT_DRIFT record={record_key}")
+    if validated["policy_version"] == "exclusion-2018-20-v2":
+        if not isinstance(text, str) or text == "":
+            raise EligibilityError(f"RECORD_TEXT_UNAVAILABLE record={record_key}")
+        # Profilen kan kun slå reglen fra for importens egne records; rækken bærer det (load_ledger kræver feltet).
+        gaelder, graense = tekstaar_gaelder(_ledger_regel(validated), row["import_record"])
+        if gaelder and tekstaar_over_graense(text, graense):
+            raise EligibilityError(
+                f"RECORD_EXCLUDED record={record_key} reasons=tekstaar_over_doedsgraense")
     return "eligible"
 
 
@@ -886,7 +1140,8 @@ def run_record_guarded(export: Mapping[str, Any], *, ledger: Mapping[str, Any],
     """
     record_key = str(export.get("record_key", ""))
     try:
-        check_eligibility(ledger, record_key, canonical_record_input(export))
+        check_eligibility(ledger, record_key, canonical_record_input(export),
+                          text=export.get("post_verbatim_text"))
         check_clauses_within_post(export)
     except EligibilityError:
         return RecordOutcome(record_key, "failed", error_kind="not_eligible")

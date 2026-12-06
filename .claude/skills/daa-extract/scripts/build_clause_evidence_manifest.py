@@ -62,6 +62,7 @@ def _sha(text: str) -> str:
 
 
 RAW_TEXT_FORM = "raw"
+PAGE_HEADER_TEXT_FORM = "folded_projection@page_header"
 
 
 def _text_form(profile: dict[str, Any]) -> str:
@@ -110,13 +111,25 @@ def _operations(profile: dict[str, Any], ledger: dict[str, Any], rendition: str)
         _fail("LEDGER_GAP_CHARSET_INVALID")
 
     form = _text_form(profile)
-    if form not in (RAW_TEXT_FORM, "folded_projection@anywhere"):
-        # Fail-closed: kun raw og @anywhere projiceres her (@page_header hører til revisionsbyggeren).
+    if form not in (RAW_TEXT_FORM, "folded_projection@anywhere", PAGE_HEADER_TEXT_FORM):
+        # Fail-closed: kun raw, @anywhere og (7b L1a) @page_header projiceres her.
         _fail("CLAUSE_TEXT_FORM_UNSUPPORTED:" + str(form))
     raw = form == RAW_TEXT_FORM
     kandidater: dict[int, list[int]] = defaultdict(list)
     if raw:
         projected, offsets = rendition, range(len(rendition))
+    elif form == PAGE_HEADER_TEXT_FORM:
+        # Støjregel og matchere er segmentprofilens (profilens `segment_profile`), som S1 projicerer med; uden
+        # segmentprofil er der ingen regel at projicere med.
+        if profile.get("segment_profile") is None:
+            _fail("CLAUSE_TEXT_FORM_SEGMENT_PROFILE_REQUIRED")
+        try:
+            noise_rule, noise_re, page_header_re = sem.projection_args(profile)
+        except sem.ManifestError as fejl:
+            _fail(str(fejl))
+        projected, offsets = sem.project_rendition(rendition, noise_rule, noise_re, page_header_re)
+        for i, o in enumerate(offsets):
+            kandidater[o].append(i)
     else:
         projected, offsets = sem.project_rendition(rendition)
         for i, o in enumerate(offsets):

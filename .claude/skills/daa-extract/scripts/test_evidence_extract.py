@@ -18,11 +18,14 @@ def validate_output(*args, **kwargs):
     return implementation(*args, **kwargs)
 
 
-def test_profiles_pin_terra_and_sol_without_ambient_settings(monkeypatch):
+@pytest.mark.parametrize("profil", ["daa-1939-v1", "daa-1939-v2", "daa-2018-20-v1", "daa-2018-20-v2"])
+def test_profiles_pin_terra_and_sol_without_ambient_settings(monkeypatch, profil):
     monkeypatch.setenv("MODEL", "anything-else")
-    batch = prepare_batch("daa-1939-v1", RECORDS, extraction_version="extractor-1")
+    batch = prepare_batch(profil, RECORDS, extraction_version="extractor-1")
     assert batch.effective_model_id == "gpt-5.6-terra"
-    assert batch.prompt_version == load_profile("daa-1939-v1")["prompt_version"]
+    profile = load_profile(profil)
+    assert profile["escalation_model_id"] == "gpt-5.6-sol"
+    assert batch.prompt_version == profile["prompt_version"]
 
 
 def test_sol_requires_explicit_escalation_gate():
@@ -30,6 +33,27 @@ def test_sol_requires_explicit_escalation_gate():
         prepare_batch("daa-1939-v1", RECORDS, extraction_version="extractor-1", escalate=True)
     assert prepare_batch("daa-1939-v1", RECORDS, extraction_version="extractor-1", escalate=True,
                          escalation_reason="unreadable structural header").effective_model_id == "gpt-5.6-sol"
+
+
+def test_r2_batch_binder_modeller_og_kraever_eskaleringsgrund():
+    profil = "daa-2018-20-r2-v1"
+    assert prepare_batch(profil, RECORDS, extraction_version="test").effective_model_id == "gpt-6.1-terra"
+    with pytest.raises(ExtractionError, match="EXTRACTION_ESCALATION_GATE_REQUIRED"):
+        prepare_batch(profil, RECORDS, extraction_version="test", escalate=True)
+    batch = prepare_batch(profil, RECORDS, extraction_version="test", escalate=True,
+                          escalation_reason="testgrund")
+    assert batch.effective_model_id == "gpt-6.2-sol"
+
+
+@pytest.mark.parametrize("felt", ["model_id", "escalation_model_id"])
+def test_profilloesning_afviser_ukendt_model(tmp_path, felt):
+    profiler = json.loads(evidence_extract.PROFILES.read_text(encoding="utf-8"))
+    profil_id = "daa-2018-20-r2-v1"
+    profiler["profiles"][profil_id][felt] = "unknown-model"
+    sti = tmp_path / "profiles.json"
+    sti.write_text(json.dumps(profiler), encoding="utf-8")
+    with pytest.raises(ExtractionError, match="EXTRACTION_MODEL_POLICY_INVALID"):
+        load_profile(profil_id, sti)
 
 
 def test_batch_rejects_missing_or_duplicate_record_key():
@@ -386,6 +410,9 @@ def test_predicates_come_from_generated_file():
     assert evidence_extract.predicate_kind("relation.marriage") == "relation"
     assert evidence_extract.predicate_kind("mention.place") == "mention"
     assert evidence_extract.predicate_kind("person.title") == "property"
+    assert evidence_extract.PREDICATES["person.birth_name"] == {
+        "category": None, "interpretation_kind": "property", "predicate": "person.birth_name",
+        "promotable": False, "value_kind": "name"}
 
 
 @pytest.mark.parametrize("predicate,value,ok", [

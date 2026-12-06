@@ -34,6 +34,11 @@
 #                                  listerække (audit, element_id 'replay', autorisationen) og ingen forretningsrækker;
 #                                  sammenligningen før/efter replay er grøn og ser kun autorisationen; før første →
 #                                  efter replay er også grøn.
+#      faerdig_trin_uden_gyldig_autorisation (7b L1a Task 11, rettelsesrunde 1, fund 2) på den færdige batch i A:
+#                                  den forbrugte autorisation fra første kørsel og en ny, men udløbet autorisation
+#                                  afvises begge af --apply med REIMPORT_WRITER_AUTHORIZATION_INVALID; --dry-run uden
+#                                  autorisation (kædedriverens prøve) giver already_applied, committed false; intet
+#                                  af det ændrer listen, batcherne eller autorisationerne (ud over den udstedte).
 #      element_id_uden_navne       (M4) de opdigtede navne findes i basen (narrativerne), men ingen element_id på
 #                                  listen indeholder dem; element_id'erne er præcis manifestets element_key'er (+ replay).
 #      navn_valideres              (Ruling 29) præfiks/E2E_KOPI_BASE med »host=x« afvises med *_NAVN_UGYLDIG før
@@ -250,6 +255,38 @@ m4() { local db=$1 tag=$2 n_navn n_fund
     || { diff "$tmp/noegler_ventet.txt" "$tmp/noegler_liste.txt" >&2 || true; fail "element_id_uden_navne: listens element_id'er ≠ manifestets element_key'er"; }
   echo "OK element_id_uden_navne ($n_navn narrativer med de opdigtede navne; $(wc -l < "$tmp/noegler_liste.txt" | tr -d ' ') element_id'er = manifestets pakkenøgler, ingen navne)"; }
 
+# faerdig <db> <tag>: et færdigt trin og autorisationen (run_import_chain.py's prøve). Databasen afgør: en forbrugt eller
+# udløbet autorisation går ikke igennem (red_preflight_reimport_authorization kræver status issued og expires_at i
+# fremtiden), men en tør kørsel uden autorisation svarer already_applied og efterlader intet.
+faerdig() { local db=$1 tag=$2 man="$tmp/manifest_$2.json" foer rc id
+  taelling() { a "$db" "SELECT (SELECT count(*) FROM private.creation_import_write)||'|'||(SELECT count(*) FROM private.reimport_batch)||'|'||(SELECT count(*) FROM private.reimport_authorization)||'|'||(SELECT count(*) FROM private.reimport_authorization WHERE status='issued')"; }
+  foer=$(taelling)
+  rc=0; r "$db" "$S/apply_reimport.R" --manifest "$man" --manifest-sha256 "$(sha "$man")" \
+    --preview-sha256 "$(sha "$tmp/preview_$tag.json")" --apply --authorization "$tmp/auth_forste_$tag.json" \
+    > "$tmp/forbrugt.json" 2> "$tmp/forbrugt.log" || rc=$?
+  [ "$rc" != 0 ] && grep -q 'REIMPORT_WRITER_AUTHORIZATION_INVALID' "$tmp/forbrugt.log" && [ "$(taelling)" = "$foer" ] \
+    || { cat "$tmp/forbrugt.log" >&2; fail "faerdig_trin_uden_gyldig_autorisation: den forbrugte autorisation blev ikke afvist (exit $rc)"; }
+  r "$db" "$D/e2e_autoriser.R" --manifest "$man" --preview-sha256 "$(sha "$tmp/preview_$tag.json")" \
+    --ud "$tmp/auth_udloebet.json" > "$tmp/auth_udloebet.log" 2>&1 \
+    || { cat "$tmp/auth_udloebet.log" >&2; fail "faerdig_trin_uden_gyldig_autorisation: autorisationen kunne ikke udstedes"; }
+  id=$(jfelt "$tmp/auth_udloebet.json" id)
+  q "$db" -c "UPDATE private.reimport_authorization SET expires_at=clock_timestamp()-interval '1 second' WHERE id='$id' AND status='issued'"
+  [ "$(a "$db" "SELECT count(*) FROM private.reimport_authorization WHERE id='$id' AND status='issued' AND expires_at<clock_timestamp()")" = 1 ] \
+    || fail "faerdig_trin_uden_gyldig_autorisation: autorisationen $id blev ikke udløbet"
+  foer=$(taelling)
+  rc=0; r "$db" "$S/apply_reimport.R" --manifest "$man" --manifest-sha256 "$(sha "$man")" \
+    --preview-sha256 "$(sha "$tmp/preview_$tag.json")" --apply --authorization "$tmp/auth_udloebet.json" \
+    > "$tmp/udloebet.json" 2> "$tmp/udloebet.log" || rc=$?
+  [ "$rc" != 0 ] && grep -q 'REIMPORT_WRITER_AUTHORIZATION_INVALID' "$tmp/udloebet.log" && [ "$(taelling)" = "$foer" ] \
+    || { cat "$tmp/udloebet.log" >&2; fail "faerdig_trin_uden_gyldig_autorisation: den udløbne autorisation blev ikke afvist (exit $rc)"; }
+  r "$db" "$S/apply_reimport.R" --manifest "$man" --manifest-sha256 "$(sha "$man")" \
+    --preview-sha256 "$(sha "$tmp/preview_$tag.json")" --dry-run > "$tmp/proeve.json" 2> "$tmp/proeve.log" \
+    || { cat "$tmp/proeve.log" >&2; fail "faerdig_trin_uden_gyldig_autorisation: prøven (--dry-run) fejlede"; }
+  [ "$(jfelt "$tmp/proeve.json" status)" = already_applied ] && [ "$(jfelt "$tmp/proeve.json" committed)" = false ] \
+    && [ "$(taelling)" = "$foer" ] \
+    || { cat "$tmp/proeve.json" >&2; fail "faerdig_trin_uden_gyldig_autorisation: prøven gav ikke already_applied uden spor"; }
+  echo "OK faerdig_trin_uden_gyldig_autorisation (forbrugt og udløbet afvist; prøven uden autorisation already_applied, intet efterladt)"; }
+
 # ---------- kopi-tilstanden: en eksisterende lokal base; intet oprettes eller droppes ----------
 if [ -n "$KOPI" ]; then
   [ "$(a "$KOPI" "SELECT 1")" = 1 ] || fail "basen $KOPI findes ikke"
@@ -341,6 +378,7 @@ echo "OK samme_total_to_baser (TOTAL $tot_a; $n_lin linjer; $n_seq sekvenser ryk
 # 8. Replay mod A og M4.
 replay "$A" a
 m4 "$A" a
+faerdig "$A" a
 
 # Kopi-tilstanden prøvet mod en base, scriptet selv har bygget (kun ved unix-socket; CI forbinder over TCP).
 if [ -z "$server" ]; then

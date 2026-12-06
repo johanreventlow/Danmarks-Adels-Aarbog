@@ -14,9 +14,16 @@ from dataclasses import dataclass
 
 SCHEMA_VERSION = "creation-import-decision-package-v1"
 ARTER = ("kort", "redaktoerkoe", "gennemsyn")
-NOEGLE_FELTER = ("record_key", "persona_key", "praedikat", "indhold_sha256")
+#: `klasse` (7b L1a, designvalg 12) adskiller to afgørelsesklasser på samme post (fx clause_evidence og record_placement);
+#: L0's klasser bruger det ikke. Det identificerer ikke noget alene (IDENTIFICERENDE_FELTER).
+NOEGLE_FELTER = ("record_key", "persona_key", "praedikat", "indhold_sha256", "klasse")
 
 IDENTIFICERENDE_FELTER = ("record_key", "persona_key", "indhold_sha256")
+#: Værdierne `klasse` kan have (rettelsesrunde 1, fund 6): de nye afgørelsesklasser. Klasserne uden afgørelse
+#: (designvalg 12) må aldrig stå i en afgørelse eller et runner-output; alt andet er ukendt. Samme to mængder som
+#: build_import_manifest.NOEGLEKONTRAKT (test_noeglekontrakten_og_pakkens_klasser_er_ens).
+KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement")
+KLASSER_UDEN_AFGOERELSE = ("structure_create", "header_evidence")
 _UUID = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -49,6 +56,21 @@ def _sha(tekst: str) -> str:
 def afgoerelse_noegle_tekst(art: str, noegle: dict) -> str:
     """Kanonisk tekst for (art, nøgle): nøglen i `aktuelle_input` og sorteringsnøglen."""
     return _kanonisk({"art": art, "noegle": noegle})
+
+
+#: Den deterministiske nøgleform (7b L1a, designvalg 12): `<klasse>:` + sha256 af de navnefrie nøglefelter. Den hører til
+#: klasser uden afgørelse (fx en strukturs slug og en overskrifts regelversion og tegnposition); en afgørelse kan aldrig
+#: pege på den.
+DETERMINISTISK_NOEGLE_RE = re.compile(r"^[a-z]+(?:_[a-z]+)*:[0-9a-f]{64}$")
+
+
+def deterministisk_noegle_tekst(klasse: str, noegle: dict) -> str:
+    """`<klasse>:` + sha256 af den kanoniske JSON af de navnefrie nøglefelter (samme kanonisering som pakken)."""
+    return f"{klasse}:{_sha(_kanonisk(noegle))}"
+
+
+def er_deterministisk_noegle(tekst) -> bool:
+    return isinstance(tekst, str) and DETERMINISTISK_NOEGLE_RE.fullmatch(tekst) is not None
 
 
 def package_sha256(pkg: dict) -> str:
@@ -85,6 +107,17 @@ def _tjek_noegle(noegle, hvor: str) -> None:
         if isinstance(vaerdi, int):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} er et heltal")
         _skema(vaerdi != "", f"{hvor}: {felt} er tom")
+        if felt == "klasse":
+            if vaerdi in KLASSER_UDEN_AFGOERELSE:
+                raise PakkeFejl("PAKKE_AFGOERELSE_FOR_DETERMINISTISK",
+                                f"{hvor}: klassen {vaerdi!r} har ingen afgørelse (deterministisk nøgle)")
+            if vaerdi not in KLASSER_MED_AFGOERELSE:
+                raise PakkeFejl("PAKKE_KLASSE_UKENDT", f"{hvor}: ukendt klasse {vaerdi!r}")
+            continue
+        if er_deterministisk_noegle(vaerdi):
+            # En klasse med deterministisk nøgle har ingen afgørelse (designvalg 12); pakken må ikke pege på den.
+            raise PakkeFejl("PAKKE_AFGOERELSE_FOR_DETERMINISTISK",
+                            f"{hvor}: {felt} har den deterministiske nøgleform (klasse uden afgørelse)")
         if felt == "indhold_sha256" and _HEX64.fullmatch(vaerdi):
             continue  # indholdshash er stabilt, også hvis det kun består af cifre
         if _UUID.fullmatch(vaerdi.strip()):

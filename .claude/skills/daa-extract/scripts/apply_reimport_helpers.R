@@ -26,8 +26,20 @@ reimport_named <- function(value, expected) {
 # Den bliver app.creation_import_element og dermed creation_import_write.element_id. Skrivelisten må aldrig rumme navne,
 # datoer eller bogtekst (planens M4, designvalg 8), så runneren afviser alt andet end en gyldig pakkenøgle.
 reimport_pakke_arter <- c("kort", "redaktoerkoe", "gennemsyn")
-reimport_noegle_felter <- c("record_key", "persona_key", "praedikat", "indhold_sha256")
+# `klasse` (7b L1a Task 11, designvalg 12) adskiller to afgørelsesklasser på samme post; det identificerer ikke alene.
+reimport_noegle_felter <- c("record_key", "persona_key", "praedikat", "indhold_sha256", "klasse")
 reimport_noegle_identificerende <- c("record_key", "persona_key", "indhold_sha256")
+# Nøglekontrakten pr. klasse (designvalg 12), spejlet af build_import_manifest.NOEGLEKONTRAKT (en test sammenligner
+# dem). En klasse, der kræver en afgørelse, nøgles på pakkens form (JSON); en deterministisk klasse uden afgørelse har
+# nøgleformen <klasse>:<sha256 af de navnefrie nøglefelter>. De tre nye afgørelsesklasser bærer klasse=<klassen> i nøglen.
+reimport_noegle_kontrakt <- list(
+  source_evidence = list(kraever_afgoerelse = TRUE, noegle_felter = c("record_key")),
+  person_create = list(kraever_afgoerelse = TRUE, noegle_felter = c("record_key")),
+  clause_evidence = list(kraever_afgoerelse = TRUE, noegle_felter = c("klasse", "record_key")),
+  record_persona_create = list(kraever_afgoerelse = TRUE, noegle_felter = c("klasse", "record_key")),
+  record_placement = list(kraever_afgoerelse = TRUE, noegle_felter = c("klasse", "record_key")),
+  structure_create = list(kraever_afgoerelse = FALSE, noegle_felter = c("slug_sha256", "source_id")),
+  header_evidence = list(kraever_afgoerelse = FALSE, noegle_felter = c("char_from", "rule_version")))
 # Runnerens egne felter på en operation; de er ikke en del af writerens payload eller den autoriserede payload.
 reimport_runner_felter <- c("element_id", "dependency_class", "element_key")
 
@@ -63,8 +75,26 @@ reimport_element_key_text <- function(art, noegle) {
 # UTF-8-bytes, som Pythons str-orden). Heltal skrives som base-10-tokens: integer direkte, en double (jsonlite læser
 # heltal over 2^31-1 som double) kun hvis den er hel og inden for JSON-safe-intervallet. Alt, der ikke kan gengives
 # entydigt (ikke-hele tal, NA, dublerede nøgler, vektorer), giver REIMPORT_MANIFEST_SHA_AFVIGER: manifestet kan så ikke
-# bindes til sin sha, og runneren gætter ikke. Bemærk: et tal skrevet som 5.0 i filen læses som 5 og kanoniseres som 5;
-# sha'en binder den læste værdi, som er den, runneren sender videre.
+# bindes til sin sha, og runneren gætter ikke. S3-importen bevarer Pythons decimaltokens gennem indlæsningen,
+# da selv konvertering til en R-double kan ændre sidste ciffer eller miste forskellen på fx 1 og 1.0.
+reimport_manifest_from_json <- function(raw) {
+  manifest <- jsonlite::parse_json(raw, simplifyVector = FALSE)
+  if (!reimport_has_import(manifest) || !"interpretation_proposals" %in% names(manifest$expected_counts))
+    return(manifest)
+
+  # Spring JSON-strenge over. Citér kun decimaltokens og tal med eksponent i den anden læsning.
+  # Sammenhold de to typer, så en vilkårlig JSON-streng aldrig bliver til et tal.
+  # Manifestværdier skal bruges uændret efter indlæsning: R-aritmetik kan bevare det gamle token.
+  tokens <- gsub(r"{(?x) "(?:\\.|[^"\\])*" (*SKIP)(*F) | (-?(?:0|[1-9][0-9]*)(?:\.[0-9]+(?:[Ee][+-]?[0-9]+)?|[Ee][+-]?[0-9]+)) }",
+                 '"\\1"', raw, perl = TRUE)
+  attach_tokens <- function(value, token) {
+    if (is.list(value) && length(value)) return(Map(attach_tokens, value, token))
+    if (is.numeric(value) && is.character(token)) attr(value, "reimport_decimal") <- token
+    value
+  }
+  attach_tokens(manifest, jsonlite::parse_json(tokens, simplifyVector = FALSE))
+}
+
 reimport_python_canonical_json <- function(value) {
   if (is.null(value)) return("null")
   if (is.list(value)) {
@@ -80,6 +110,8 @@ reimport_python_canonical_json <- function(value) {
   if (length(value) != 1L || is.na(value)) stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
   if (is.character(value)) return(reimport_python_json_string(value))
   if (is.logical(value)) return(if (value) "true" else "false")
+  decimal <- attr(value, "reimport_decimal", exact = TRUE)
+  if (!is.null(decimal) && is.finite(value)) return(decimal)
   if (is.integer(value)) return(sprintf("%d", value))
   if (is.double(value) && is.finite(value) && value == trunc(value) && abs(value) <= reimport_json_safe_max)
     return(sprintf("%.0f", value))
@@ -96,8 +128,17 @@ reimport_manifest_content_sha256 <- function(manifest) {
 # Er værdien en gyldig pakkenøgle? Samme regler som afgoerelsespakke._tjek_noegle (kun de fire felter med ikke-tomme
 # tekster, mindst ét identificerende felt, ingen uuid eller rent heltal, undtagen en indhold_sha256 på 64 hex-tegn),
 # og teksten skal være den kanoniske form (ellers kunne samme nøgle stå med to forskellige element-id'er).
-reimport_element_key_valid <- function(key) {
+# `klasse` er operationens dependency_class: en deterministisk klasse accepterer KUN <klasse>:<hex64>, en afgørelsesklasse
+# KUN pakkens JSON-form (og de nye klasser kun med klasse=<klassen> i nøglen). Uden klasse (eller en ukendt) gælder
+# JSON-formen som hidtil.
+reimport_element_key_valid <- function(key, klasse = NULL) {
   if (!is.character(key) || length(key) != 1L || is.na(key) || !nzchar(key) || !validUTF8(key)) return(FALSE)
+  # S3 afspiller frosset runner_output gennem sin egen manifestbygger.
+  if (identical(klasse, "interpretation_proposal"))
+    return(grepl("^interpretation_proposal:[0-9a-f]{64}$", key))
+  kontrakt <- if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse)) reimport_noegle_kontrakt[[klasse]] else NULL
+  if (!is.null(kontrakt) && !isTRUE(kontrakt$kraever_afgoerelse))
+    return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
   # Kun en JSON-tekst parses: jsonlite::fromJSON læser ellers en streng, der ligner en sti eller en URL, som fil/URL.
   if (!startsWith(key, "{\"art\":") || !isTRUE(jsonlite::validate(key))) return(FALSE)
   parsed <- tryCatch(jsonlite::fromJSON(key, simplifyVector = FALSE), error = function(e) NULL)
@@ -114,6 +155,12 @@ reimport_element_key_valid <- function(key) {
     if (identical(felt, "indhold_sha256") && grepl("^[0-9a-fA-F]{64}$", vaerdi)) next
     if (grepl("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", trimws(vaerdi)) ||
         grepl("^[+-]?[0-9]+$", trimws(vaerdi))) return(FALSE)
+  }
+  if (!is.null(kontrakt)) {
+    # De nye afgørelsesklasser: præcis record_key og klasse=<klassen>; L0's to klasser har ingen klasse i nøglen.
+    ny <- !identical(kontrakt$noegle_felter, "record_key")
+    if (ny && (!setequal(felter, kontrakt$noegle_felter) || !identical(noegle[["klasse"]], klasse))) return(FALSE)
+    if (!ny && "klasse" %in% felter) return(FALSE)
   }
   identical(reimport_element_key_text(art, noegle), enc2utf8(key))
 }
@@ -264,7 +311,8 @@ validate_reimport_manifest <- function(manifest) {
         !reimport_hash(manifest$import$package_sha256))
       stop_reimport("REIMPORT_MANIFEST_IMPORT_INVALID")
     keys <- lapply(manifest$operations, `[[`, "element_key")
-    if (!all(vapply(keys, reimport_element_key_valid, logical(1))) || anyDuplicated(unlist(keys)))
+    if (!all(vapply(manifest$operations, function(op) reimport_element_key_valid(op[["element_key"]], op[["dependency_class"]]),
+                    logical(1))) || anyDuplicated(unlist(keys)))
       stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
     # Det indre felt genberegnes (Codex HØJ1): autorisationen og batchen binder manifest_content_sha256, så et manifest,
     # hvor import.id, package_sha256, provenance eller en operation er ændret uden at feltet er fulgt med, må ikke
@@ -303,6 +351,8 @@ reimport_proposal_claim_valid <- function(claim) {
 # digits=17 er bevidst fravalgt: den skriver 0.9 som 0.90000000000000002.
 reimport_proposal_json_number <- function(x) {
   if (!is.finite(x)) stop_reimport("REIMPORT_PROPOSAL_SERIALIZATION_INVALID")
+  decimal <- attr(x, "reimport_decimal", exact = TRUE)
+  if (!is.null(decimal)) return(structure(decimal, class = "json"))
   if (x == trunc(x)) {
     if (abs(x) > reimport_json_safe_max) stop_reimport("REIMPORT_PROPOSAL_SERIALIZATION_INVALID")
     return(structure(if (x == 0) "0" else sprintf("%.0f", x), class = "json"))
@@ -321,8 +371,8 @@ reimport_proposal_json_prepare <- function(value) {
     return(prepared)
   }
   if (is.double(value)) {
-    tokens <- lapply(value, reimport_proposal_json_number)
-    return(if (length(value) == 1L) tokens[[1L]] else tokens)
+    if (length(value) == 1L) return(reimport_proposal_json_number(value))
+    return(lapply(value, reimport_proposal_json_number))
   }
   value
 }

@@ -271,3 +271,157 @@ def test_unknown_text_form_rejected(tmp_path):
     raw["writer_config"]["text_form"] = "folded"
     with pytest.raises(rp.ProfileError):
         rp.load_profile(write(tmp_path, raw))
+
+
+# --- 7b L1a Task 11: r2-skriverprofilerne og strukturprofilen ------------------------------------------------------------
+
+PROFILER_DIR = Path(__file__).resolve().parents[1] / "references" / "reimport-profiles"
+R2_KLAUSUL = ("daa-2018-20-r2-clause-evidence-v1.json", "daa-2018-20-r2-slaegt-tekst-clause-evidence-v1.json")
+R2_KLASSE = {
+    "daa-2018-20-r2-persona-v1.json": ("reimport-record-persona-profile-v1", "record_persona_create"),
+    "daa-2018-20-r2-header-v1.json": ("reimport-header-evidence-profile-v1", "header_evidence"),
+    "daa-2018-20-r2-placement-v1.json": ("reimport-record-placement-profile-v1", "record_placement"),
+}
+STRUKTUR = sorted(PROFILER_DIR.glob("ny-slaegt-struktur-*-v1.json"))
+
+
+def _r2_kilde():
+    return json.loads((PROFILER_DIR / "daa-2018-20-r2-source-evidence-v1.json").read_text(encoding="utf-8"))
+
+
+def _rå(fil):
+    return json.loads((PROFILER_DIR / fil).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("fil", list(R2_KLAUSUL) + list(R2_KLASSE))
+def test_r2_skriverprofilerne_binder_samme_rendition_som_kildeevidensen(fil):
+    kilde = _r2_kilde()
+    profil = rp.load_profile(PROFILER_DIR / fil)
+    cfg = profil["writer_config"]
+    assert profil["source_id"] == kilde["source_id"] and profil["raw_text_sha256"] == kilde["raw_text_sha256"]
+    for felt in ("rendition_key", "rendition_kind", "citation_label_template"):
+        assert cfg[felt] == kilde["writer_config"][felt]
+    # rendition_metadata (sider, pdf, tekstaarsregel) er en uændret kopi, så eksport og værn ser samme regel.
+    assert cfg["rendition_metadata"] == kilde["writer_config"]["rendition_metadata"]
+    assert profil["profile_sha256"] == rp.canonical_json_sha256(cfg)
+
+
+@pytest.mark.parametrize("fil,kind,antal", [(R2_KLAUSUL[0], "person_post", 101), (R2_KLAUSUL[1], "slaegt_tekst", 3)])
+def test_r2_klausulprofilen_projicerer_med_sidehovedreglen(fil, kind, antal):
+    profil = rp.load_profile(PROFILER_DIR / fil)
+    # S1's helpost kommer fra den foldede projektion med sidehovedreglen.
+    assert profil["writer_config"]["text_form"] == "folded_projection@page_header"
+    assert profil["writer_config"]["helpost_observation_kind"] == kind
+    assert profil["segment_profile"] == _r2_kilde()["segment_profile"]
+    assert profil["expected_counts"] == {"person_creates": 0, "source_evidence": 0, "clause_evidence": antal}
+    assert "possible_layout_line_pattern" not in json.dumps(profil)
+
+
+def test_r2_klausulreglerne_i_ekstraktionsprofilen_er_v2s_uden_slaegtsnavne():
+    ep = json.loads((PROFILER_DIR.parent / "extraction-profiles.json").read_text(encoding="utf-8"))["profiles"]
+    regler = ep["daa-2018-20-r2-v1"]["clause_rules"]
+    v2 = ep["daa-2018-20-v2"]["clause_rules"]
+    assert "possible_layout_line_pattern" not in regler
+    assert {k: v for k, v in regler.items() if k != "version"} == {k: v for k, v in v2.items() if k != "version"}
+    assert regler["version"] != v2["version"]
+    for fil in R2_KLAUSUL:
+        assert rp.load_profile(PROFILER_DIR / fil)["clause_rules_version"] == regler["version"]
+
+
+@pytest.mark.parametrize("fil", sorted(R2_KLASSE))
+def test_r2_klasseprofilerne_har_deres_egen_taelling_og_ingen_writer_kind(fil):
+    schema, klasse = R2_KLASSE[fil]
+    profil = rp.load_profile(PROFILER_DIR / fil)
+    assert profil["profile_schema_version"] == schema
+    assert set(profil["expected_counts"]) == {"person_creates", "source_evidence", klasse}
+    assert "writer_kind" not in profil["writer_config"]
+    assert ("persona_key_prefix" in profil["writer_config"]) == (klasse == "record_persona_create")
+
+
+def test_r2_headerprofilen_baerer_headerbyggerens_input_og_koerselsnoegle():
+    import build_header_manifest as bh
+    profil = rp.load_profile(PROFILER_DIR / "daa-2018-20-r2-header-v1.json")
+    h = profil["header_profile"]
+    assert h["run_key"] == bh.HEADER_RULE_VERSIONS[h["grammar"]]
+    assert profil["expected_counts"]["header_evidence"] == 44
+
+
+def test_headerprofilen_afviser_ugyldigt_header_profil(tmp_path):
+    raw = _rå("daa-2018-20-r2-header-v1.json")
+    for aendring in (lambda p: p.pop("header_profile"), lambda p: p["header_profile"].update(ekstra=1),
+                     lambda p: p["header_profile"].update(entry_codes=[]),
+                     lambda p: p["header_profile"].update(entry_codes=["I", "I"])):
+        p = json.loads(json.dumps(raw))
+        aendring(p)
+        with pytest.raises(rp.ProfileError):
+            rp.load_profile(write(tmp_path, p))
+
+
+def test_persona_profilen_kraever_prefix_og_andre_klasser_afviser_det(tmp_path):
+    raw = _rå("daa-2018-20-r2-persona-v1.json")
+    uden = json.loads(json.dumps(raw))
+    del uden["writer_config"]["persona_key_prefix"]
+    with pytest.raises(rp.ProfileError):
+        rp.load_profile(write(tmp_path, uden))
+    tom = json.loads(json.dumps(raw))
+    tom["writer_config"]["persona_key_prefix"] = ""
+    with pytest.raises(rp.ProfileError):
+        rp.load_profile(write(tmp_path, tom))
+    placement = _rå("daa-2018-20-r2-placement-v1.json")
+    placement["writer_config"]["persona_key_prefix"] = "x:"
+    with pytest.raises(rp.ProfileError):
+        rp.load_profile(write(tmp_path, placement))
+
+
+def test_klasseprofil_afviser_forkert_taelling_og_ekstra_nogle(tmp_path):
+    raw = _rå("daa-2018-20-r2-placement-v1.json")
+    for aendring in (lambda p: p["expected_counts"].update(record_placement=0),
+                     lambda p: p["expected_counts"].update(person_creates=1),
+                     lambda p: p.update(ekstra=1), lambda p: p.update(raw_text_sha256="x")):
+        p = json.loads(json.dumps(raw))
+        aendring(p)
+        with pytest.raises(rp.ProfileError):
+            rp.load_profile(write(tmp_path, p))
+
+
+def test_strukturprofilerne_er_data_med_skriverprofil_uden_rendition():
+    assert len(STRUKTUR) >= 2
+    for fil in STRUKTUR:
+        profil = rp.load_profile(fil)
+        assert profil["writer_config"] == {"structure_profile_version": profil["profile_version"],
+                                           "writer_kind": "structure"}
+        assert profil["profile_id"] == fil.stem
+        assert fil.name == f"ny-slaegt-struktur-{profil['struktur']['slaegt']['slug']}-v1.json"
+        assert profil["profile_sha256"] == rp.canonical_json_sha256(profil["writer_config"])
+
+
+def test_strukturprofil_afviser_ugyldig_struktur(tmp_path):
+    raw = json.loads(STRUKTUR[0].read_text(encoding="utf-8"))
+    for aendring in (lambda p: p["struktur"]["slaegt"].update(slug="Ugyldig Slug"),
+                     lambda p: p["struktur"].update(linjer=[]),
+                     lambda p: p["struktur"]["skema"].update(kind="presensliste"),
+                     lambda p: p["struktur"]["linjer"].append(dict(p["struktur"]["linjer"][0])),
+                     lambda p: p["struktur"].update(ekstra=1),
+                     lambda p: p["writer_config"].update(structure_profile_version="andet"),
+                     lambda p: p["writer_config"].update(rendition_key="x"),
+                     lambda p: p.update(ekstra=1)):
+        p = json.loads(json.dumps(raw))
+        aendring(p)
+        with pytest.raises(rp.ProfileError):
+            rp.load_profile(write(tmp_path, p))
+
+
+def test_strukturprofilens_manifest_gaar_igennem_byggeren():
+    """Profilens data bygger et gyldigt structure_create-manifest uden afgørelse (ingen kode kender slægten)."""
+    import build_import_manifest as bim
+    for fil in STRUKTUR:
+        profil = rp.load_profile(fil)
+        element = bim.element_fra_strukturprofil(profil, source_id=profil["source_id"])
+        skriver = {"source_id": profil["source_id"], "profile_id": profil["profile_id"],
+                   "profile_sha256": profil["profile_sha256"], "klasser": ["structure_create"]}
+        pakke = {"schema_version": "creation-import-decision-package-v1", "import_key": "testimport",
+                 "profiles": [{"profile_id": skriver["profile_id"], "profile_sha256": skriver["profile_sha256"]}],
+                 "runner_output": [], "afgoerelser": []}
+        m = bim.build_manifest(pakke, skriver, {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": [element]},
+                               import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")
+        assert [o["dependency_class"] for o in m["operations"]] == ["structure_create"]

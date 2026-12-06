@@ -67,6 +67,7 @@ ALLOWED = {
     # Ingen databaselæsning: kontrakter, manifester og ark bygget af eksporterede data.
     ".claude/skills/daa-extract/scripts/build_43b_judgement_sheet.py",
     ".claude/skills/daa-extract/scripts/build_43b_proposal_manifest.py",
+    ".claude/skills/daa-extract/scripts/build_import_proposal_manifest.py",
     ".claude/skills/daa-extract/scripts/compare_interpretation_proposal_projection.py",
     ".claude/skills/daa-extract/scripts/evidence_contract.py",
     ".claude/skills/daa-extract/scripts/evidence_runner.py",

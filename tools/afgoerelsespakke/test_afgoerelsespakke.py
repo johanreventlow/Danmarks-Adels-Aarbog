@@ -249,3 +249,64 @@ def test_ingen_modelimport():
     ) % str(Path(__file__).resolve().parent)
     r = subprocess.run([sys.executable, "-c", kode], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# --- 7b L1a Task 11: den deterministiske nøgleform (designvalg 12) -----------------------------------------------------
+
+def test_deterministisk_noegle_er_klasse_og_sha_af_navnefri_noegle():
+    """`<klasse>:` + sha256 af den kanoniske JSON af nøglefelterne (sorterede nøgler, ingen mellemrum)."""
+    import hashlib
+    noegle = {"slug_sha256": HEX_A, "source_id": 5}
+    forventet = hashlib.sha256(
+        ('{"slug_sha256":"' + HEX_A + '","source_id":5}').encode("utf-8")).hexdigest()
+    tekst = ap.deterministisk_noegle_tekst("klasse_x", noegle)
+    assert tekst == f"klasse_x:{forventet}"
+    assert ap.er_deterministisk_noegle(tekst)
+    # Rækkefølgen af felterne i inputtet ændrer intet.
+    assert ap.deterministisk_noegle_tekst("klasse_x", {"source_id": 5, "slug_sha256": HEX_A}) == tekst
+
+
+@pytest.mark.parametrize("tekst", ["klasse_x:abc", "klasse_x:" + "A" * 64, "x" + "a" * 64, "", "klasse-x:" + "a" * 64])
+def test_ikke_deterministisk_noegle(tekst):
+    assert not ap.er_deterministisk_noegle(tekst)
+
+
+@pytest.mark.parametrize("felt", ["afgoerelser", "runner_output"])
+def test_pakke_med_afgoerelse_for_deterministisk_element_afvises(felt):
+    """En deterministisk klasse (uden afgørelse) må ikke have en afgørelse eller et runner-output i pakken."""
+    pkg = _pakke()
+    noegle = {"record_key": ap.deterministisk_noegle_tekst("klasse_x", {"a": "b"})}
+    if felt == "afgoerelser":
+        pkg["afgoerelser"][0]["noegle"] = noegle
+    else:
+        pkg["runner_output"][0]["noegle"] = noegle
+    assert _kode(pkg) == "PAKKE_AFGOERELSE_FOR_DETERMINISTISK"
+
+
+# --- 7b L1a Task 11, rettelsesrunde 1 (fund 6): `klasse` valideres mod de kendte klasser ------------------------------
+
+@pytest.mark.parametrize("felt", ["afgoerelser", "runner_output"])
+@pytest.mark.parametrize("klasse", ["clause_evidence", "record_persona_create", "record_placement"])
+def test_klasse_for_afgoerelsesklasse_accepteres(felt, klasse):
+    pkg = _pakke()
+    pkg[felt][0]["noegle"] = {**pkg[felt][0]["noegle"], "klasse": klasse}
+    ap.validate_package(pkg)
+
+
+@pytest.mark.parametrize("felt", ["afgoerelser", "runner_output"])
+@pytest.mark.parametrize("klasse", ["structure_create", "header_evidence"])
+def test_klasse_for_deterministisk_klasse_afvises(felt, klasse):
+    """En afgørelse for en klasse uden afgørelse (designvalg 12) afvises med sin egen kode, også når nøglen ser ud
+    som en afgørelsesnøgle (record_key + klasse) og ikke har den deterministiske nøgleform."""
+    pkg = _pakke()
+    pkg[felt][0]["noegle"] = {**pkg[felt][0]["noegle"], "klasse": klasse}
+    assert _kode(pkg) == "PAKKE_AFGOERELSE_FOR_DETERMINISTISK"
+
+
+@pytest.mark.parametrize("felt", ["afgoerelser", "runner_output"])
+@pytest.mark.parametrize("klasse", ["ukendt_klasse", "source_evidence", "person_create", "Clause_evidence", "x"])
+def test_ukendt_klasse_afvises(felt, klasse):
+    """`klasse` findes kun for de tre nye afgørelsesklasser; L0's klasser og alt andet er ukendt."""
+    pkg = _pakke()
+    pkg[felt][0]["noegle"] = {**pkg[felt][0]["noegle"], "klasse": klasse}
+    assert _kode(pkg) == "PAKKE_KLASSE_UKENDT"

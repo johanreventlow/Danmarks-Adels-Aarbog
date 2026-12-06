@@ -194,6 +194,113 @@ def persona_rolle(predicate: str, rolle_map: dict) -> str | None:
     return roller.pop()
 
 
+#: Afvisningsreglens tilstande (7b L1a). Uden blokken i profilen frasorteres og tælles som i 4.4.
+AFVISNINGSTILSTANDE = ("stop",)
+
+
+def afvisning_stopper(profil: dict) -> bool:
+    """Stopper profilen ved et claim, writeren ville afvise for hele posten? Ukendt tilstand rejser."""
+    regel = profil.get("afvisningsregel")
+    if regel is None:
+        return False
+    if not isinstance(regel, dict) or regel.get("tilstand") not in AFVISNINGSTILSTANDE:
+        raise ValueError("AFVISNINGSREGEL_UKENDT")
+    return True
+
+
+def stopgrund(rec: dict, gyldige: list, afviste: list, rolle_map: dict) -> tuple[str, str] | None:
+    """(kode, prædikat) for det første claim, writeren ville afvise for hele posten; ellers None.
+
+    7b L1a, review focus 5. Under en profil med `afvisningsregel.tilstand = stop` frasorteres
+    sådanne claims ikke stille; runneren og byggeren stopper med posten nævnt:
+
+    - `PREDICATE_UNKNOWN`: prædikatet findes ikke (writeren: REIMPORT_WRITER_PREDICATE_INACTIVE).
+    - `PRINCIPAL_UDEN_PERSONA`: et principal-claim på en post uden persona (writeren:
+      REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA). Et `person.*`-claim på en sådan post afvises
+      allerede af runnerens kontrakt (RUNNER_CLAIM_PERSONA_REQUIRED) og tælles her.
+    - `ROLE_UNKNOWN`: rollekortet kender ikke prædikatet.
+    """
+    uden_persona = not rec.get("persona_id")
+    for a in afviste:
+        claim = a.get("claim")
+        pred = claim.get("predicate") if isinstance(claim, dict) else None
+        if a.get("fejl") == "RUNNER_CLAIM_PREDICATE_INVALID":
+            return "PREDICATE_UNKNOWN", str(pred)
+    for a in afviste:
+        claim = a.get("claim")
+        pred = claim.get("predicate") if isinstance(claim, dict) else None
+        if a.get("fejl") == "RUNNER_CLAIM_PERSONA_REQUIRED" and uden_persona:
+            return "PRINCIPAL_UDEN_PERSONA", str(pred)
+    for c in gyldige:
+        rolle = persona_rolle(c["predicate"], rolle_map)
+        if rolle is None:
+            return "ROLE_UNKNOWN", c["predicate"]
+        if rolle == "principal" and uden_persona:
+            return "PRINCIPAL_UDEN_PERSONA", c["predicate"]
+    return None
+
+
+class ValgregelStop(ValueError):
+    """Et strukturelt ugyldigt svar i en af valgreglens faktiske kørsler."""
+
+    def __init__(self, kode: str, predicate: str):
+        super().__init__(kode, predicate)
+        self.kode = kode
+        self.predicate = predicate
+
+
+def model_run_manifest(runner_manifest: dict, model_version: str) -> dict:
+    """Det model-specifikke submanifest, som giver ét sandt extraction-run pr. model."""
+    return {
+        "schema_version": "evidence-model-run-manifest-1.0",
+        "parent_runner_manifest_sha256": runner_manifest["manifest_sha256"],
+        "valgregel": runner_manifest["valgregel"]["regel"],
+        "model_version": model_version,
+        "prompt_version": runner_manifest["prompt_sha256"],
+    }
+
+
+def model_run_manifest_sha256(manifest: dict) -> str:
+    return sha256_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+
+
+def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map: dict) -> tuple[dict, str]:
+    """Valgreglens svar for posten, GENBEREGNET fra cachen (7b L1a designvalg 3-4).
+
+    Valget aflæses ikke af runnerens udskrift: kørsel 1 og 2 sammenlignes igen med samme
+    indholdsnøgle og samme rollekort (manifestet binder forslagsprofilen). Et svar uden
+    cachefil fejlede eller kørte aldrig; det er uenighed, som i runneren. Rejser LookupError,
+    hvis sol skulle afgøre, men intet sol-svar findes."""
+    import run_evidence_43b as valg   # runneren importerer denne fil; derfor her
+
+    def laes(koersel: str):
+        sti = cache_dir / (valg.valgregel_cache_key(dict(ident, model=binding["modeller"][koersel]), koersel)
+                           + ".json")
+        return json.loads(sti.read_text(encoding="utf-8")) if sti.exists() else None
+
+    def indhold(post, koersel: str):
+        if post is None:
+            raise LookupError(koersel)
+        try:
+            gyldige, afviste = partition_record_claims(parse_cached_raw_claims(post["raw"]), rec)
+        except (ValueError, KeyError, TypeError):
+            raise LookupError(koersel) from None
+        grund = stopgrund(rec, gyldige, afviste, rolle_map)
+        if grund:
+            raise ValgregelStop(*grund)
+        if afviste and not gyldige:
+            raise LookupError(koersel)
+        return valg.med_roller(gyldige, rolle_map)
+
+    foerste = laes("terra-1")
+    andet = laes("terra-2")
+    if valg.vaelg(indhold(foerste, "terra-1"), indhold(andet, "terra-2")) == "foerste":
+        return foerste, "foerste"
+    sol = laes("sol")
+    indhold(sol, "sol")
+    return sol, "sol"
+
+
 def interpretation_key_input(source_id: int, record_key: str, predicate: str,
                              ordinals, value) -> str:
     """Kanonisk nøgleinput — versioneret JSON, ikke en separatorstreng.
@@ -261,6 +368,23 @@ def main() -> int:
     denylist = profil["no_counterpart_denylist"]
     rolle_map = profil["persona_role_map"]
     cache_dir = Path(args.cache_dir)
+    try:
+        stop_ved_afvisning = afvisning_stopper(profil)
+    except ValueError as exc:
+        print(str(exc))
+        return 1
+    # Valgreglen (7b L1a): manifestet binder regel, modeller og hele forslagsprofilen.
+    valg_binding = runner_manifest.get("valgregel")
+    valg_pr_record: dict[str, str] = {}
+    model_runs: dict[str, dict] = {}
+    if valg_binding is not None:
+        from build_43b_manifest import forslagsprofil_sha256
+        if args.cache_key != "current":
+            print("VALGREGEL_KRAEVER_CURRENT — valgreglens svar har kun nuværende cachenøgler.")
+            return 1
+        if valg_binding.get("forslagsprofil_sha256") != forslagsprofil_sha256(profil):
+            print("FORSLAGSPROFIL_DRIFT — --profile er ikke den forslagsprofil, runner-manifestet binder.")
+            return 1
 
     # Fillisten hash-bindes, så manifestet kan efterprøves mod netop de filer, det
     # blev bygget af.
@@ -298,11 +422,23 @@ def main() -> int:
         }
         if args.cache_key == "current":
             ident["record_key"] = key
-        sti = cache_path(cache_dir, ident, mode=args.cache_key)
-        if not sti.exists():
-            print(f"CACHE_MISS {key} — svaret fra 4.3b kan ikke adresseres.")
-            return 1
-        post = json.loads(sti.read_text(encoding="utf-8"))
+        if valg_binding is not None:
+            try:
+                post, valg_pr_record[key] = valgt_svar(cache_dir, ident, rec, valg_binding, rolle_map)
+            except LookupError as exc:
+                print(f"CACHE_MISS {key} {exc.args[0]} — valgreglen kræver to gyldige Terra-svar, "
+                      "og Sol kun ved reel uenighed.")
+                return 1
+            except ValgregelStop as exc:
+                print(f"PROPOSAL_{exc.kode} record={key} predicate={exc.predicate} — byggeren stopper; "
+                      "intet skrives.")
+                return 1
+        else:
+            sti = cache_path(cache_dir, ident, mode=args.cache_key)
+            if not sti.exists():
+                print(f"CACHE_MISS {key} — svaret fra 4.3b kan ikke adresseres.")
+                return 1
+            post = json.loads(sti.read_text(encoding="utf-8"))
         for k in usage_sum:
             usage_sum[k] += post["usage"].get(k, 0)
 
@@ -317,6 +453,12 @@ def main() -> int:
         # inklusive dem, 4.3b's kørsel afviste.
         gyldige, afviste = partition_record_claims(raa, rec)
         n_kontrakt_afvist += len(afviste)
+        if stop_ved_afvisning:
+            grund = stopgrund(rec, gyldige, afviste, rolle_map)
+            if grund:
+                # Writeren ville afvise hele posten; afgøres her, før noget skrives (review focus 5).
+                print(f"PROPOSAL_{grund[0]} record={key} predicate={grund[1]} — byggeren stopper; intet skrives.")
+                return 1
 
         claims = []
         for c in gyldige:
@@ -366,6 +508,17 @@ def main() -> int:
             })
 
         if claims:
+            model_version = runner_manifest["model"]
+            run_manifest_sha256 = runner_manifest["manifest_sha256"]
+            if valg_binding is not None:
+                valgt_modelnoegle = "terra-1" if valg_pr_record[key] == "foerste" else "sol"
+                model_version = valg_binding["modeller"][valgt_modelnoegle]
+                run_manifest = model_run_manifest(runner_manifest, model_version)
+                run_manifest_sha256 = model_run_manifest_sha256(run_manifest)
+                model_runs.setdefault(model_version, {
+                    "manifest_sha256": run_manifest_sha256,
+                    "manifest": run_manifest,
+                })
             elementer.append({
                 # R-klienten kræver `dependency_class` og `element_id` på hver
                 # operation — se apply_reimport_helpers.R's validate-blok.
@@ -380,8 +533,10 @@ def main() -> int:
                 "dependency_class": "interpretation_proposal",
                 "element_id": f"interpretation-proposal:{key}",
                 "source_record_key": key,
-                "runner_manifest_sha256": runner_manifest["manifest_sha256"],
-                "model_version": runner_manifest["model"],
+                "runner_manifest_sha256": run_manifest_sha256,
+                # Valgreglen giver ét deterministisk submanifest pr. faktisk model. Writeren
+                # opretter dermed separate extraction-runs for Terra og Sol uden schemaændring.
+                "model_version": model_version,
                 "prompt_version": runner_manifest["prompt_sha256"],
                 "claims": claims,
             })
@@ -450,6 +605,10 @@ def main() -> int:
         manifest["provenance"]["regnskab"]["principal_uden_persona"] = len(principal_uden_persona)
         manifest["provenance"]["principal_uden_persona_claims"] = principal_uden_persona
         manifest["provenance"]["records"] = noegler
+    if valg_binding is not None:
+        manifest["provenance"]["valgregel"] = valg_binding["regel"]
+        manifest["provenance"]["valg"] = valg_pr_record
+        manifest["provenance"]["model_runs"] = model_runs
     krop = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     manifest["manifest_content_sha256"] = hashlib.sha256(krop.encode("utf-8")).hexdigest()
 

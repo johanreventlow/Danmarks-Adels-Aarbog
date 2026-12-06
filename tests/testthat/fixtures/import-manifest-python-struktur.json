@@ -1,0 +1,61 @@
+{
+  "source": {
+    "id": 2147483647,
+    "profile_id": "testslaegt-a-structure_create-v1",
+    "profile_sha256": "d3d91c13f4ff28d85c6adaaad135454c5d2a41e8eb3cc58b24bce3987120dd00"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "structure_create": 1
+  },
+  "operations": [
+    {
+      "element_id": "structure-create:7035f38da0ae312f0a3ab1f622c3c19b88e0cd6969940f86cb7d710e88cd7174",
+      "dependency_class": "structure_create",
+      "element_key": "structure_create:6fa8fa4290661a772c3622a8f416722f94348c37f859e0752c670cc1d690ba50",
+      "slaegt": {
+        "navn": "Testslaegt-a",
+        "sorteringsnavn": "testslaegt-a",
+        "slug": "testslaegt-a"
+      },
+      "rod": {
+        "navn": "Testslægt-Ø \"citat\" \\ æøå",
+        "slaegtsnavn": "Testslaegt-a"
+      },
+      "linjer": [
+        {
+          "kode": "I",
+          "navn": "linje I – æøå\ttab",
+          "canonical_label": "testslaegt-a I",
+          "sort_order": 1
+        },
+        {
+          "kode": "II",
+          "navn": "testslaegt-a linje II",
+          "canonical_label": "testslaegt-a II",
+          "sort_order": 2
+        }
+      ],
+      "skema": {
+        "kind": "stamtavle",
+        "label": "testslaegt-a stamtavle"
+      }
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "602eb3727cc9253deb11423b6f0ae2ec2f10e1557ac46ad1cf68bd08c399e552"
+  },
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "2dde38fab60046dc3c1d3139bc6ea584357d247155a51b2ffa7dcb80cf69e609",
+    "database_preview_sha256": "b28218f458a8c003b8815f45afde21a67c9b07a7b551bcd31a9758297a1bdb31",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "2a86a4d84f575fcc3bc198b751c2188149bf771680b0b5ad469bbf4c8050c0da"
+}
