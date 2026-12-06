@@ -1,5 +1,6 @@
 import { paintBackground } from './paper';
 import { CORS_ERROR, makeCanvas } from './source';
+import { effectiveBlend } from './theme';
 import type { ExportMode, LabSettings, MethodDescriptor, SourceImage } from './types';
 
 export async function exportPng(
@@ -11,7 +12,8 @@ export async function exportPng(
   if (mode === 'shown') {
     const { canvas, ctx } = makeCanvas(image.width, image.height);
     paintBackground(ctx, settings.global, dpr);
-    if (method.id !== 'original') ctx.globalCompositeOperation = settings.global.blend === 'multiply' ? 'multiply' : 'source-over';
+    // Mørk flade: trykket ligger på lyst papir og blandes normalt (effectiveBlend), kanten er kun til visning.
+    if (method.id !== 'original') ctx.globalCompositeOperation = effectiveBlend(settings.global) === 'multiply' ? 'multiply' : 'source-over';
     ctx.drawImage(image, 0, 0);
     output = canvas;
   }

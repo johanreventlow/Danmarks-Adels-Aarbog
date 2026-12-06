@@ -1,13 +1,14 @@
+import type { InkToken, StopToken, Surface, WashToken } from './theme';
+
 export type MethodId =
   'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving' | 'halftone' | 'mezzotint' | 'lithograph';
 export type ProfileId = 'monochrome' | 'heraldic' | 'portrait-engraving' | 'architectural' | 'original-print';
-export type Background = 'white' | 'paper' | 'textured';
+export type Background = Surface;
 export type ExportMode = 'shown' | 'transparent';
 export type GradientPath = 'css' | 'svg';
 
 export interface GlobalSettings {
-  ink: string;
-  paper: string;
+  ink: InkToken;
   brightness: number;
   contrast: number;
   gamma: number;
@@ -27,18 +28,27 @@ export interface CssSettings {
   hueRotate: number;
 }
 
+// Stop i en færdig palette (#rrggbb) — det motoren bygger sit opslag af.
 export interface Stop {
   pos: number;
   color: string;
 }
 
-export interface GoldAccent extends Stop {
+// Stop i indstillingerne: farven er et temanavn (»paper« = fladens farve).
+export interface ThemeStop {
+  pos: number;
+  color: StopToken;
+}
+
+// Guldaccenten har altid temaets guldfarve (gold); kun placering og bredde kan ændres.
+export interface GoldAccent {
   enabled: boolean;
+  pos: number;
   width: number;
 }
 
 export interface GradientSettings {
-  stops: Stop[];
+  stops: ThemeStop[];
   goldAccent: GoldAccent;
   toneBias: number;
 }
@@ -55,7 +65,7 @@ export interface HatchSettings {
   minPeriodPx: number;
   // Lavering: blød farvetone under stregerne (0 = ingen), stærkest i skyggerne.
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
   washGrain: number;
 }
@@ -77,7 +87,7 @@ export interface EngravingSettings {
   ripple: number;
   minPeriodPx: number;
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
   washGrain: number;
 }
@@ -98,7 +108,7 @@ export interface WoodEngravingSettings {
   edgeStrength: number;
   minPeriodPx: number;
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
   washGrain: number;
 }
@@ -114,7 +124,7 @@ export interface MezzotintSettings {
   edgeStrength: number;
   minPeriodPx: number;
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
   washGrain: number;
 }
@@ -127,13 +137,13 @@ export interface LithographSettings {
   strokeAmount: number;
   // Tonplade: lys farvet tone over alt undtagen højlysene (0 = ingen).
   tintPlate: number;
-  tintColor: string;
+  tintColor: WashToken;
   // Over denne tone står papiret hvidt (skrabede højlys), uden tonplade.
   highlightCut: number;
   edgeStrength: number;
   minPeriodPx: number;
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
   washGrain: number;
 }
@@ -150,7 +160,7 @@ export interface HalftoneSettings {
   edgeStrength: number;
   minPeriodPx: number;
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
   washGrain: number;
 }
@@ -183,7 +193,7 @@ export interface HeraldicSettings {
 }
 
 export interface LabSettings {
-  version: 1;
+  version: 2;
   forceCpu: boolean;
   global: GlobalSettings;
   methods: {
@@ -200,7 +210,7 @@ export interface LabSettings {
 }
 
 export interface SettingsOverride {
-  version?: 1;
+  version?: 2;
   forceCpu?: boolean;
   global?: Partial<GlobalSettings>;
   methods?: {

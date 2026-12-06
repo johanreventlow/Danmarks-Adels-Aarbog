@@ -5,25 +5,30 @@ import {
   mezzotintFields, TINCTURES, woodEngravingFields,
 } from './line-settings';
 import type { HeraldicNumbers, NumericField } from './line-settings';
-import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
+import { INK_TOKENS, nearestToken, STOP_TOKENS, SURFACES, themeHex, WASH_TOKENS } from './theme';
+import type { InkToken, StopToken, Surface, ThemeColor, WashToken } from './theme';
 import type { HeraldicSettings, LabSettings, PatternChoice, SettingsOverride, Tincture, TinctureChoice } from './types';
 
+// Version 2: farver gemmes som temanavne (fx "ink": "goldInk") og fladen som raised/ground/sunken/inverse.
+// Version 1 (hex-farver, background white/paper/textured) kan stadig indlæses og migreres, se parseSettingsWithWarnings.
+export const SETTINGS_VERSION = 2;
+
 export const DEFAULT_SETTINGS: LabSettings = {
-  version: 1,
+  version: SETTINGS_VERSION,
   forceCpu: false,
   global: {
-    ink: DEFAULT_INK, paper: DEFAULT_PAPER, brightness: 0, contrast: 0, gamma: 1,
-    inkIntensity: 1, paperTexture: 0.35, blend: 'multiply', opacity: 1, background: 'paper',
+    ink: 'ink', brightness: 0, contrast: 0, gamma: 1,
+    inkIntensity: 1, paperTexture: 0, blend: 'multiply', opacity: 1, background: 'raised',
   },
   methods: {
     css: { grayscale: 1, sepia: 0.75, brightness: 1.04, contrast: 0.9, saturate: 0.85, hueRotate: 0 },
     gradient: {
+      // Fra blæk i skyggerne til fladens farve i højlysene, kun med temaets farver.
       stops: [
-        { pos: 0, color: DEFAULT_INK }, { pos: 0.25, color: '#6f675b' },
-        { pos: 0.5, color: '#9a8f78' }, { pos: 0.75, color: '#cabfa9' },
-        { pos: 1, color: DEFAULT_PAPER },
+        { pos: 0, color: 'ink' }, { pos: 0.4, color: 'inkMuted' },
+        { pos: 0.75, color: 'inkMutedOnInverse' }, { pos: 1, color: 'paper' },
       ],
-      goldAccent: { enabled: false, color: '#b9a06a', pos: 0.62, width: 0.12 },
+      goldAccent: { enabled: false, pos: 0.62, width: 0.12 },
       toneBias: 0,
     },
     hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
@@ -44,7 +49,7 @@ function mergeHeraldic(base: HeraldicSettings, override: Partial<HeraldicSetting
 export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SETTINGS): LabSettings {
   const gradient = override.methods?.gradient;
   return {
-    version: 1,
+    version: SETTINGS_VERSION,
     forceCpu: override.forceCpu ?? base.forceCpu,
     global: { ...base.global, ...override.global },
     methods: {
@@ -99,10 +104,31 @@ function finite(value: unknown, fallback: number, label: string): number {
   return value;
 }
 
-function color(value: unknown, fallback: string, label: string): string {
-  if (value === undefined) return fallback;
-  if (!isHex(value)) throw new Error(`${label} skal være en farve på formen #rrggbb.`);
-  return value.toLowerCase();
+// Hex-farver fra version 1 af indstillingsfilerne, som gamle filer stadig kan bære.
+const LEGACY_PAPER = '#fbf8f1';
+const LEGACY_GOLD = '#b9a06a';
+const LEGACY_BACKGROUNDS = ['white', 'paper', 'textured'] as const;
+
+const hexOf = (token: string): string | undefined => token === 'paper' ? undefined : themeHex(token as ThemeColor);
+
+// En farve er et temanavn. I version 1-filer kan den også være hex: en kendt temafarve bliver sit token, en ukendt
+// bliver nærmeste temafarve, og det noteres som advarsel (vi afviser ikke gamle filer for en farvenuance).
+function tokenPicker(legacy: boolean, warnings: string[]) {
+  return function token<T extends string>(
+    value: unknown, fallback: T, options: readonly T[], label: string, exact: Record<string, T> = {},
+  ): T {
+    if (value === undefined) return fallback;
+    if (typeof value === 'string' && (options as readonly string[]).includes(value)) return value as T;
+    if (legacy && isHex(value)) {
+      const hex = value.toLowerCase();
+      const known = exact[hex] ?? options.find(option => hexOf(option) === hex);
+      if (known) return known;
+      const nearest = nearestToken(hex, options, hexOf);
+      warnings.push(`${label}: ${hex} er ikke en farve i temaet og er erstattet af ${nearest}.`);
+      return nearest;
+    }
+    throw new Error(`${label} skal være en af temaets farver: ${options.join(', ')}.`);
+  };
 }
 
 function option<const T extends string>(value: unknown, fallback: T, options: readonly T[], label: string): T {
@@ -170,7 +196,15 @@ function parseHeraldic(input: Fields): HeraldicSettings {
   return parsed;
 }
 
-export function parseSettings(text: string): LabSettings {
+export interface ParsedSettings {
+  settings: LabSettings;
+  // Meddelelser om farver i en gammel (version 1) fil, der ikke findes i temaet og er erstattet af nærmeste temafarve.
+  warnings: string[];
+}
+
+export const parseSettings = (text: string): LabSettings => parseSettingsWithWarnings(text).settings;
+
+export function parseSettingsWithWarnings(text: string): ParsedSettings {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -178,7 +212,15 @@ export function parseSettings(text: string): LabSettings {
     throw new Error('Filen indeholder ugyldig JSON.');
   }
   const input = object(parsed, 'Indstillinger');
-  if (input.version !== 1) throw new Error('Indstillingsfilen skal have versionsnummer 1.');
+  if (input.version !== 1 && input.version !== SETTINGS_VERSION) {
+    throw new Error(`Indstillingsfilen skal have versionsnummer 1 eller ${SETTINGS_VERSION}.`);
+  }
+  const legacy = input.version === 1;
+  const warnings: string[] = [];
+  const token = tokenPicker(legacy, warnings);
+  // Version 1 kendte kun disse to farver som standard for lavering og tonplade (sepia og cremefarvet).
+  const legacyWash: Record<string, WashToken> = legacy ? { '#a07c4f': 'gold' } : {};
+  const legacyTint: Record<string, WashToken> = legacy ? { '#e8dcc0': 'surfaceSunken' } : {};
   const global = optionalObject(input.global, 'Globale indstillinger');
   const methods = optionalObject(input.methods, 'Metoder');
   const css = optionalObject(methods.css, 'CSS-filtre');
@@ -217,48 +259,77 @@ export function parseSettings(text: string): LabSettings {
       if (stop.pos === undefined || stop.color === undefined) {
         throw new Error(`${label} skal have både position og farve.`);
       }
-      return { pos: between(stop.pos, 0, 0, 1, label), color: color(stop.color, '', label) };
+      return {
+        pos: between(stop.pos, 0, 0, 1, label),
+        // Version 1's papirfarve var det sidste stop; i dag er det »paper« (fladens farve).
+        color: token<StopToken>(stop.color, 'ink', STOP_TOKENS, label, legacy ? { [LEGACY_PAPER]: 'paper' } : {}),
+      };
     });
   }
-  return mergeSettings({
+
+  // Baggrund og papir. Version 1: white/paper -> raised, textured -> raised + papirtekstur mindst 0,35
+  // (i version 1 virkede teksturen kun ved textured, så de øvrige får 0). Papirfarven er nu fladens farve.
+  const oldBackground = legacy
+    ? option<string>(global.background, 'paper', [...LEGACY_BACKGROUNDS, ...SURFACES], 'Baggrund') : undefined;
+  const migrated = oldBackground !== undefined && (LEGACY_BACKGROUNDS as readonly string[]).includes(oldBackground);
+  const background: Surface = oldBackground !== undefined
+    ? (migrated ? 'raised' : oldBackground as Surface)
+    : option(global.background, g.background, SURFACES, 'Baggrund');
+  let paperTexture = between(global.paperTexture, migrated ? 0.35 : g.paperTexture, 0, 1, 'Papirtekstur');
+  if (migrated) paperTexture = oldBackground === 'textured' ? Math.max(0.35, paperTexture) : 0;
+  if (legacy && global.paper !== undefined) {
+    if (!isHex(global.paper)) throw new Error('Papirfarve skal være en farve på formen #rrggbb.');
+    if (global.paper.toLowerCase() !== LEGACY_PAPER) {
+      warnings.push(`Papirfarve: ${global.paper.toLowerCase()} bruges ikke mere; papiret er nu fladens farve (${SURFACES.join(', ')}).`);
+    }
+  }
+  if (legacy && gold.color !== undefined) {
+    if (!isHex(gold.color)) throw new Error('Guldfarve skal være en farve på formen #rrggbb.');
+    if (gold.color.toLowerCase() !== LEGACY_GOLD) {
+      warnings.push(`Guldfarve: ${gold.color.toLowerCase()} bruges ikke mere; guldstoppet har altid temaets guldfarve (gold).`);
+    }
+  }
+  const settings = mergeSettings({
     forceCpu: bool(input.forceCpu, false, 'CPU-kontakten'),
     global: {
-      ink: color(global.ink, g.ink, 'Blækfarve'),
-      paper: color(global.paper, g.paper, 'Papirfarve'),
+      ink: token<InkToken>(global.ink, g.ink, INK_TOKENS, 'Blækfarve'),
       brightness: between(global.brightness, g.brightness, -1, 1, 'Lysstyrke'),
       contrast: between(global.contrast, g.contrast, -1, 1, 'Kontrast'),
       gamma: between(global.gamma, g.gamma, 0.2, 3, 'Gamma'),
       inkIntensity: between(global.inkIntensity, g.inkIntensity, 0, 1.5, 'Blækintensitet'),
-      paperTexture: between(global.paperTexture, g.paperTexture, 0, 1, 'Papirtekstur'),
+      paperTexture,
       opacity: between(global.opacity, g.opacity, 0, 1, 'Opacitet'),
       blend: option(global.blend, g.blend, ['normal', 'multiply'], 'Blanding'),
-      background: option(global.background, g.background, ['white', 'paper', 'textured'], 'Baggrund'),
+      background,
     },
     methods: {
       heraldic,
       woodEngraving: {
         ...numericFields(wood, woodDefaults, woodEngravingFields),
-        washColor: color(wood.washColor, woodWash, 'Laveringsfarve'),
+        washColor: token<WashToken>(wood.washColor, woodWash, WASH_TOKENS, 'Laveringsfarve', legacyWash),
       },
       lithograph: {
         ...numericFields(lithograph, lithographDefaults, lithographFields),
-        tintColor: color(lithograph.tintColor, tintColor, 'Tonpladens farve'),
-        washColor: color(lithograph.washColor, lithographWash, 'Laveringsfarve'),
+        tintColor: token<WashToken>(lithograph.tintColor, tintColor, WASH_TOKENS, 'Tonpladens farve', legacyTint),
+        washColor: token<WashToken>(lithograph.washColor, lithographWash, WASH_TOKENS, 'Laveringsfarve', legacyWash),
       },
-      mezzotint: { ...mezzotintNumbers, washColor: color(mezzotint.washColor, mezzotintWash, 'Laveringsfarve') },
+      mezzotint: {
+        ...mezzotintNumbers,
+        washColor: token<WashToken>(mezzotint.washColor, mezzotintWash, WASH_TOKENS, 'Laveringsfarve', legacyWash),
+      },
       halftone: {
         ...numericFields(halftone, halftoneDefaults, halftoneFields),
         dotShape: option(halftone.dotShape, dotShape, DOT_SHAPES, 'Prikform'),
-        washColor: color(halftone.washColor, halftoneWash, 'Laveringsfarve'),
+        washColor: token<WashToken>(halftone.washColor, halftoneWash, WASH_TOKENS, 'Laveringsfarve', legacyWash),
       },
       hatch: {
         ...hatchNumbers,
-        washColor: color(hatch.washColor, hatchWash, 'Laveringsfarve'),
+        washColor: token<WashToken>(hatch.washColor, hatchWash, WASH_TOKENS, 'Laveringsfarve', legacyWash),
         thresholds: unitTuple(hatch.thresholds, thresholds, 'Lysstyrketærskler'),
       },
       engraving: {
         ...numericFields(engraving, engravingDefaults, engravingFields),
-        washColor: color(engraving.washColor, engravingWash, 'Laveringsfarve'),
+        washColor: token<WashToken>(engraving.washColor, engravingWash, WASH_TOKENS, 'Laveringsfarve', legacyWash),
         rippleCenter: unitTuple(engraving.rippleCenter, rippleCenter, 'Bølgecentrum'),
       },
       css: {
@@ -274,13 +345,13 @@ export function parseSettings(text: string): LabSettings {
         toneBias: between(gradient.toneBias, d.toneBias, -1, 1, 'Toneforskydning'),
         goldAccent: {
           enabled: bool(gold.enabled, a.enabled, 'Guldstoppets kontakt'),
-          color: color(gold.color, a.color, 'Guldfarve'),
           pos: between(gold.pos, a.pos, 0, 1, 'Guldstoppets position'),
           width: between(gold.width, a.width, 0, 1, 'Guldstoppets bredde'),
         },
       },
     },
   });
+  return { settings, warnings };
 }
 
 export const serializeSettings = (settings: LabSettings): string => JSON.stringify(settings, null, 2);

@@ -2,6 +2,7 @@ import type {
   DotShape, EngravingSettings, HalftoneSettings, HatchSettings, HeraldicSettings, LithographSettings, MezzotintSettings,
   Tincture, WoodEngravingSettings,
 } from './types';
+import type { WashToken } from './theme';
 
 export const TINCTURES: readonly Tincture[] = ['sølv', 'guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'];
 
@@ -17,7 +18,7 @@ const minPeriod = ['minPeriodPx', 'Minimum linjeafstand før tonefald (fysiske p
 
 const wash = ['wash', 'Lavering', 0, 1] as const;
 const washGrain = ['washGrain', 'Akvatinte-korn i laveringen', 0, 1] as const;
-export const DEFAULT_WASH_COLOR = '#a07c4f';
+export const DEFAULT_WASH_COLOR: WashToken = 'gold';
 
 export const hatchFields: NumericField<Omit<HatchSettings, 'thresholds' | 'washColor'>>[] = [
   ['spacing', 'Linjeafstand (CSS-px)', 1.5, 12, 0.1],
@@ -102,7 +103,7 @@ export const lithographFields: NumericField<Omit<LithographSettings, 'tintColor'
 ];
 
 export const defaultLithograph: LithographSettings = {
-  grainSize: 1, grainContrast: 0.5, strokeAngle: 35, strokeAmount: 0.35, tintPlate: 0.5, tintColor: '#e8dcc0',
+  grainSize: 1, grainContrast: 0.5, strokeAngle: 35, strokeAmount: 0.35, tintPlate: 0.5, tintColor: 'surfaceSunken',
   highlightCut: 0.85, edgeStrength: 0.3, minPeriodPx: 2, wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 

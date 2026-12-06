@@ -62,8 +62,14 @@ billeder starter laboratoriet på det medfølgende grundvåben.
 - **Ydeevne** — simuleret side med 20 eller 100 billeder: tid, cache og hukommelse.
 - **Om/reference** — originalvåbnet og den AI-genererede reference med den oprindelige instruktion.
 - Kontrolpanel: billeder, presets (indbyggede + egne i `localStorage`), JSON-eksport/-import af
-  indstillinger og alle parametre. Global kontakt »Slå alle filtre fra« og valg af baggrund (hvid,
-  varmt papir, tekstureret).
+  indstillinger og alle parametre. Global kontakt »Slå alle filtre fra« og valg af flade.
+- **Adelsårbogens tema.** Laboratoriet bruger kun temaet fra `packages/theme` (importeret, ikke kopieret):
+  brugerfladens farver og skrifter, og billedernes farver. Fladen er `raised`, `ground`, `sunken` eller
+  `inverse` (mørk flade: billedet er et indsat tryk på `surfaceRaised` med normal blanding og en tynd
+  guldkant). Blæk vælges blandt `ink`, `inkSecondary`, `goldInk` og `bordeaux`; lavering og tonplade blandt
+  `gold`, `goldInk`, `inkMutedOnInverse`, `surfaceSunken` og `bordeauxTint`. Indstillingsfiler (version 2)
+  gemmer tokennavne; version 1-filer med hex-farver migreres ved indlæsning (ukendte nuancer bliver
+  nærmeste temafarve, og der vises en advarsel).
 
 ## Arkitektur
 

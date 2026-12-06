@@ -8,6 +8,8 @@ import { buildLut, compensateForMultiply, gradientLut, sampleLut } from '../pale
 import { prefilter } from '../prefilter';
 import type { LineChannels } from '../prefilter';
 import { readPixels, resizeSource } from '../source';
+import { effectiveBlend, inkHex, paperHex, themeHex } from '../theme';
+import type { WashToken } from '../theme';
 import { applyInkIntensity } from '../tone';
 import type { ExportMode, LabSettings, SourceImage } from '../types';
 import { fract, hashCell, smoothstep } from './line-math';
@@ -19,11 +21,11 @@ export interface LinePattern {
   formRadiusPx: number;
   // Lavering: styrke (0 = fra) og farve (#rrggbb) på tonen under stregerne.
   wash: number;
-  washColor: string;
+  washColor: WashToken;
   // Akvatinte-korn: 0 = jævn lavering, 1 = laveringen brydes helt op i harpikskorn (se washGrainMask).
   washGrain: number;
   // Tonplade (litografi): lys farvet tone under alt undtagen de lyseste partier (tone > cut), se TINT_RAMP.
-  tint?: { amount: number; color: string; cut: number };
+  tint?: { amount: number; color: WashToken; cut: number };
   uniforms: Uniforms;
   createSampler(pixels: ImageData, channels: LineChannels):
     (x: number, y: number, index: number) => { ink: number; weight: number };
@@ -34,12 +36,12 @@ export function lineParamsKey(settings: LabSettings, id: LineMethodId) {
 }
 
 export function palettes(settings: LabSettings, mode: ExportMode) {
-  const { paper, ink, blend, background } = settings.global;
-  const multiply = mode === 'shown' && blend === 'multiply';
-  const paperColor = multiply && background === 'white' ? '#ffffff' : paper;
-  const pattern = buildLut([{ pos: 0, color: ink }, { pos: 1, color: paperColor }]);
+  const { global } = settings;
+  const multiply = mode === 'shown' && effectiveBlend(global) === 'multiply';
+  const paper = paperHex(global);
+  const pattern = buildLut([{ pos: 0, color: inkHex(global) }, { pos: 1, color: paper }]);
   return {
-    pattern: multiply && background !== 'white' ? compensateForMultiply(pattern, paper) : pattern,
+    pattern: multiply ? compensateForMultiply(pattern, paper) : pattern,
     tone: gradientLut(settings, mode),
   };
 }
@@ -88,19 +90,21 @@ export interface WashColors {
 export type LineColors = ReturnType<typeof palettes> & { wash: WashColors };
 
 export function lineColors(
-  settings: LabSettings, mode: ExportMode, washColor: string, tintColor?: string,
+  settings: LabSettings, mode: ExportMode, washColor: WashToken, tintColor?: WashToken,
 ): LineColors {
   const colors = palettes(settings, mode);
-  const { paper, blend, background } = settings.global;
-  const compensate = mode === 'shown' && blend === 'multiply' && background !== 'white';
-  const divisor = hexToRgb(paper);
+  const compensate = mode === 'shown' && effectiveBlend(settings.global) === 'multiply';
+  const divisor = hexToRgb(paperHex(settings.global));
   const compensated = (hex: string) => hexToRgb(hex).map((value, i) => compensate && divisor[i] !== 0
     ? clamp(value * 255 / divisor[i], 0, 255) : value) as unknown as Rgb;
   // Papirenden af mønster-LUT'en (light = 1) er netop det kompenserede papir.
   const base: Rgb = [0, 1, 2].map(channel => sampleLut(colors.pattern, 1, channel)) as unknown as Rgb;
   return {
     ...colors,
-    wash: { paper: base, color: compensated(washColor), ...(tintColor ? { tint: compensated(tintColor) } : {}) },
+    wash: {
+      paper: base, color: compensated(themeHex(washColor)),
+      ...(tintColor ? { tint: compensated(themeHex(tintColor)) } : {}),
+    },
   };
 }
 

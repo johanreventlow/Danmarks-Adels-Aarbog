@@ -258,7 +258,7 @@ describe('Metode F som canvasmetode', () => {
   const source: SourceImage = {
     key: 'heraldisk-kontrol', url: '/k.png', image: document.createElement('img'), width: 256, height: 128, dispose() {},
   };
-  const base = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper: '#ffffff', blend: 'normal' } });
+  const base = mergeSettings({ forceCpu: true, global: { ink: 'ink', blend: 'normal' } });
 
   function flatSource(tone: number, alpha = 255) {
     let result: ImageData | undefined;

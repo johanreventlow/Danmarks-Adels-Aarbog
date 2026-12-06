@@ -1,6 +1,7 @@
 import { hexToRgb } from '../../color';
 import type { Rgb } from '../../color';
 import { sampleLut } from '../../palette';
+import { effectiveBlend, paperHex } from '../../theme';
 import { readPixels, resizeSource } from '../../source';
 import type { ExportMode, LabSettings, MethodDescriptor, SourceImage, Tincture } from '../../types';
 import { palettes } from '../line-renderer';
@@ -19,13 +20,12 @@ export const TINCTURE_COLORS: Record<Tincture, string> = {
 };
 
 export function heraldicColors(settings: LabSettings, mode: ExportMode): HeraldicColors {
-  const { paper, blend, background } = settings.global;
   const lut = palettes(settings, mode);
   const ink: Rgb = [0, 1, 2].map(c => sampleLut(lut.pattern, 0, c)) as unknown as Rgb;
   const paperRgb: Rgb = [0, 1, 2].map(c => sampleLut(lut.pattern, 1, c)) as unknown as Rgb;
   // Samme multiply-kompensation som papiret: en farve ganget med papiret skal give sig selv.
-  const compensate = mode === 'shown' && blend === 'multiply' && background !== 'white';
-  const paperTone = hexToRgb(paper);
+  const compensate = mode === 'shown' && effectiveBlend(settings.global) === 'multiply';
+  const paperTone = hexToRgb(paperHex(settings.global));
   const fills = Object.fromEntries((Object.keys(TINCTURE_COLORS) as Tincture[]).map(tincture => {
     const rgb = hexToRgb(TINCTURE_COLORS[tincture]);
     return [tincture, rgb.map((value, c) => compensate ? Math.min(255, paperTone[c] ? value * 255 / paperTone[c] : 255) : value)];

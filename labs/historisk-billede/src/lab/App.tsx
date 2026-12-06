@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadExtraSamples, PREFERRED_DEFAULT_ID } from '../samples';
 import { useSource } from '../components/useSource';
-import { backgroundCss } from '../engine/paper';
+import { surfaceCss } from '../engine/paper';
+import { SURFACE_NAMES, SURFACES } from '../engine/theme';
 import { mergeSettings } from '../engine/settings-io';
-import type { Background, GradientPath, LabSettings, MethodId } from '../engine/types';
+import type { GradientPath, LabSettings, MethodId } from '../engine/types';
 import { Benchmark } from './Benchmark';
 import { Parameters } from './controls';
 import { ImagePicker, testImages, toLabImage, uploadedImage } from './ImagePicker';
@@ -17,7 +18,6 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-const backgrounds: [Background, string][] = [['white', 'Hvid'], ['paper', 'Varmt papir'], ['textured', 'Tekstureret']];
 
 export function App() {
   const [settings, setSettings] = useState<LabSettings>(() => mergeSettings());
@@ -95,7 +95,7 @@ export function App() {
             gradientPath={gradientPath} onPath={setGradientPath} source={source} />
         </aside>
 
-        <main className="work-area" style={backgroundCss(settings.global)}>
+        <main className="work-area" style={surfaceCss(settings.global)}>
           <div className="work-header">
             <div className="tabs" role="tablist" aria-label="Visninger" ref={tabsRef}>
               {tabs.map(([id, title], index) => (
@@ -115,13 +115,13 @@ export function App() {
               ))}
             </div>
             <fieldset className="background-options">
-              <legend>Baggrund</legend>
+              <legend>Flade</legend>
               <div className="segments">
-                {backgrounds.map(([id, title]) => (
+                {SURFACES.map(id => (
                   <label key={id}>
                     <input type="radio" name="baggrund" checked={settings.global.background === id}
                       onChange={() => setSettings(previous => ({ ...previous, global: { ...previous.global, background: id } }))} />
-                    <span>{title}</span>
+                    <span>{SURFACE_NAMES[id]}</span>
                   </label>
                 ))}
               </div>

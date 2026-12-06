@@ -1,5 +1,6 @@
 import { clamp, hexToRgb } from './color';
 import { makeCanvas } from './source';
+import { paperHex, surfaceHex } from './theme';
 import type { GlobalSettings } from './types';
 
 const SIZE = 256;
@@ -76,21 +77,28 @@ function getTexture(paper: string, strength: number): PaperTexture {
   return texture;
 }
 
-export const backgroundColor = (s: GlobalSettings): string =>
-  s.background === 'white' ? '#ffffff' : s.paper;
+// Papirets farve er fladens farve (raised, ground, sunken); på mørk flade er billedet et tryk på surfaceRaised.
+export const backgroundColor = (s: GlobalSettings): string => paperHex(s);
 
-export function backgroundCss(settings: GlobalSettings): { backgroundColor: string; backgroundImage?: string } {
-  const color = backgroundColor(settings);
-  if (settings.background !== 'textured' || settings.paperTexture === 0) return { backgroundColor: color };
-  const texture = getTexture(settings.paper, settings.paperTexture);
+// Papirtekstur (skyderen paperTexture) lægges oven på papirets farve; 0 = rent papir.
+function paperCss(settings: GlobalSettings, color: string): { backgroundColor: string; backgroundImage?: string } {
+  if (settings.paperTexture === 0) return { backgroundColor: color };
+  const texture = getTexture(color, settings.paperTexture);
   texture.url ??= texture.canvas.toDataURL();
   return { backgroundColor: color, backgroundImage: `url("${texture.url}")` };
 }
 
+// Billedets eget papir (HistoricalImage).
+export const backgroundCss = (settings: GlobalSettings) => paperCss(settings, paperHex(settings));
+
+// Arbejdsfladen omkring billederne: fladens farve; den mørke flade er glat (teksturen sidder på papiret).
+export const surfaceCss = (settings: GlobalSettings) =>
+  settings.background === 'inverse' ? { backgroundColor: surfaceHex('inverse') } : backgroundCss(settings);
+
 export function paintBackground(ctx: CanvasRenderingContext2D, settings: GlobalSettings, dpr: number): void {
   ctx.fillStyle = backgroundColor(settings);
-  if (settings.background === 'textured' && settings.paperTexture !== 0) {
-    const pattern = ctx.createPattern(getTexture(settings.paper, settings.paperTexture).canvas, 'repeat');
+  if (settings.paperTexture !== 0) {
+    const pattern = ctx.createPattern(getTexture(backgroundColor(settings), settings.paperTexture).canvas, 'repeat');
     if (pattern) {
       if (dpr !== 1) pattern.setTransform(new DOMMatrix().scale(dpr));
       ctx.fillStyle = pattern;

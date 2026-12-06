@@ -120,12 +120,12 @@ img { max-width: 100%; }
 .token-options { display: flex; flex-wrap: wrap; gap: .3rem; }
 .token-option { position: relative; }
 .token-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.token-option span {
+.token-option > span {
   display: inline-flex; align-items: center; gap: .35rem; cursor: pointer;
   padding: .2rem .45rem; border: 1px solid var(--c-line-strong); border-radius: var(--radius-badge);
   background: var(--c-surface-raised); font-family: var(--font-mono); font-size: .72rem;
 }
-.token-option input:checked + span { border-color: var(--c-bordeaux); background: var(--c-bordeaux-tint); }
+.token-option input:checked + span { color: var(--c-bordeaux); border-color: var(--c-bordeaux); background: var(--c-bordeaux-tint); }
 .token-option input:focus-visible + span { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .token-swatch { display: inline-block; width: 1rem; height: 1rem; border: 1px solid var(--c-line-strong); border-radius: 4px; flex: none; }
 

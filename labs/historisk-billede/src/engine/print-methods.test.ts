@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { color } from '../theme';
+import { hexToRgb } from './color';
 import { getMethod } from './registry';
 import { mergeSettings, parseSettings, serializeSettings } from './settings-io';
 import type { MethodId, SettingsOverride, SourceImage } from './types';
@@ -10,6 +12,12 @@ const source: SourceImage = {
 };
 
 type Pixel = (x: number, y: number) => number;
+
+// Blæk og papir er temaets farver (ink på surfaceRaised), ikke sort på hvidt.
+const INK = hexToRgb(color.ink);
+const PAPER = hexToRgb(color.surfaceRaised);
+const isPaper = (value: number, i: number) => i % 4 === 3 || value === PAPER[i % 4];
+const ink = (value: number) => (PAPER[0] - value) / (PAPER[0] - INK[0]);
 
 // Alle tests tegner ved DPR 2 (200 fysiske px bredt), så mønstret står fuldt: ved DPR 1 er en periode på
 // 2-3 px under tonefaldets grænse, og outputtet er mest tone.
@@ -42,7 +50,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const base = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper: '#ffffff', blend: 'normal' } });
+const base = mergeSettings({ forceCpu: true, global: { ink: 'ink', blend: 'normal' } });
 
 async function render(id: MethodId, tone: number | Pixel, override: SettingsOverride = {}, width = 100, dpr = 2) {
   const pixels = stubSource(tone);
@@ -58,7 +66,7 @@ function coverage({ data, width }: ImageData, inside: (x: number, y: number) => 
   for (let i = 0; i < data.length; i += 4) {
     const index = i / 4;
     if (!inside(index % width, Math.floor(index / width))) continue;
-    sum += 1 - data[i] / 255;
+    sum += ink(data[i]);
     count++;
   }
   return sum / count;
@@ -87,9 +95,9 @@ describe('H · Mezzotinte', () => {
     const mean = coverage({ data, width, height } as ImageData);
     for (let row = 0; row < height; row++) {
       for (let col = 0; col + period < width; col++) {
-        const a = 1 - data[(row * width + col) * 4] / 255 - mean;
-        near += a * (1 - data[(row * width + col + 1) * 4] / 255 - mean);
-        far += a * (1 - data[(row * width + col + period) * 4] / 255 - mean);
+        const a = ink(data[(row * width + col) * 4]) - mean;
+        near += a * (ink(data[(row * width + col + 1) * 4]) - mean);
+        far += a * (ink(data[(row * width + col + period) * 4]) - mean);
         variance += a * a;
       }
     }
@@ -125,13 +133,12 @@ describe('I · Litografi', () => {
   it('farver mellemtoner med tonpladen, men lader højlys stå papirhvide', async () => {
     const plain = await render('lithograph', 150, stone({ tintPlate: 0 }));
     const tinted = await render('lithograph', 150, stone({ tintPlate: 0.8 }));
-    // Uden tonplade er blækket neutralt (R = B); med tonplade er blå svagere end rød (varm tone).
-    expect(Math.abs(mean(plain, 0) - mean(plain, 2))).toBeLessThan(0.5);
-    expect(mean(tinted, 0) - mean(tinted, 2)).toBeGreaterThan(3);
+    // Temaets blæk og papir er selv varme (R > B); tonpladen gør blå svagere end rød ud over det.
+    expect(mean(tinted, 0) - mean(tinted, 2)).toBeGreaterThan(mean(plain, 0) - mean(plain, 2) + 3);
     expect(mean(tinted, 0)).toBeLessThan(mean(plain, 0) + 0.5);
 
     const highlights = await render('lithograph', 250, stone({ tintPlate: 1 }));
-    expect(highlights.data.every((value, i) => i % 4 === 3 || value === 255)).toBe(true);
+    expect(highlights.data.every(isPaper)).toBe(true);
   });
 
   it('har faldende blækdækning med stigende lys', async () => {
@@ -149,10 +156,10 @@ describe('I · Litografi', () => {
 
   it('afviser en ugyldig tonpladefarve med dansk tekst og bevarer indstillinger gennem JSON', () => {
     expect(() => parseSettings('{"version":1,"methods":{"lithograph":{"tintColor":"gul"}}}'))
-      .toThrow('Tonpladens farve skal være en farve på formen #rrggbb.');
-    const settings = mergeSettings(stone({ tintPlate: 0.6, tintColor: '#e0d0b0', strokeAngle: -20 }));
+      .toThrow('Tonpladens farve skal være en af temaets farver: gold, goldInk, inkMutedOnInverse, surfaceSunken, bordeauxTint.');
+    const settings = mergeSettings(stone({ tintPlate: 0.6, tintColor: 'bordeauxTint', strokeAngle: -20 }));
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
-    expect(parseSettings('{"version":1}').methods.lithograph).toMatchObject({ tintPlate: 0.5, tintColor: '#e8dcc0' });
+    expect(parseSettings('{"version":1}').methods.lithograph).toMatchObject({ tintPlate: 0.5, tintColor: 'surfaceSunken' });
   });
 });
 
@@ -206,7 +213,7 @@ describe('G · Træstik', () => {
 
   it('går over i rent papir over hvidtærsklen', async () => {
     const { data } = await render('woodEngraving', 240, wood({ whiteThreshold: 0.8 }));
-    expect(data.every((value, i) => i % 4 === 3 || value === 255)).toBe(true);
+    expect(data.every(isPaper)).toBe(true);
   });
 
   it('holder kanter mere sorte, når edgeHold øges', async () => {
@@ -219,7 +226,7 @@ describe('G · Træstik', () => {
   });
 
   it('bevarer indstillinger gennem JSON og afviser ugyldige værdier på dansk', () => {
-    const settings = mergeSettings(wood({ maxCut: 0.6, edgeHold: 0.2, wash: 0.3, washColor: '#a8835a' }));
+    const settings = mergeSettings(wood({ maxCut: 0.6, edgeHold: 0.2, wash: 0.3, washColor: 'goldInk' }));
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(parseSettings('{"version":1}').methods.woodEngraving).toMatchObject({ spacing: 2.4, maxCut: 0.8 });
     expect(() => parseSettings('{"version":1,"methods":{"woodEngraving":{"edgeHold":2}}}'))

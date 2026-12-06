@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, mergeSettings } from './settings-io';
 
 const edited = mergeSettings({
   forceCpu: true,
-  global: { ink: '#111111', brightness: 0.3, blend: 'normal' },
+  global: { ink: 'bordeaux', brightness: 0.3, blend: 'normal' },
   methods: {
     css: { sepia: 0.1 }, hatch: { layers: 2, wash: 0.5 }, engraving: { ripple: 0.7 },
     gradient: { toneBias: 0.4 },

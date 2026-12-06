@@ -8,6 +8,10 @@
   color: var(--c-ink);
 }
 
+/* Mørk flade: billedet tegnes som et tryk på lyst papir (normal blanding) og vises som et indsat tryk
+   med en tynd kant i gold (kun pynt, ikke en del af den eksporterede PNG). */
+.historical-image[data-surface="inverse"] { box-shadow: 0 0 0 1px var(--c-gold); }
+
 .historical-image[role="button"] { cursor: pointer; touch-action: manipulation; }
 .historical-image:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; z-index: 1; }
 .image-layer { position: absolute; inset: 0; transition: opacity 150ms ease; }

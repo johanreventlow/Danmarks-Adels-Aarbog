@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { presets } from '../engine/presets';
 import { availableMethods } from '../engine/registry';
-import { mergeSettings, parseSettings, serializeSettings } from '../engine/settings-io';
+import { mergeSettings, parseSettings, parseSettingsWithWarnings, serializeSettings } from '../engine/settings-io';
 import type { LabSettings, MethodId } from '../engine/types';
 import { download } from './files';
 
@@ -107,8 +107,10 @@ export function PresetPanel({ settings, method, onApply, onImport }: {
             event.currentTarget.value = '';
             if (!file) return;
             try {
-              onImport(parseSettings(await file.text()));
-              setMessage('Indstillingerne er importeret.');
+              const { settings: imported, warnings } = parseSettingsWithWarnings(await file.text());
+              onImport(imported);
+              // Gamle filer (version 1) med farver uden for temaet får nærmeste temafarve, og det siges her.
+              setMessage(['Indstillingerne er importeret.', ...warnings].join(' '));
             } catch (error) {
               setMessage((error as Error).message);
             }

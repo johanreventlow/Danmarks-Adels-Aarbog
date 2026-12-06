@@ -10,11 +10,12 @@ import { cssFilterString, cssToneLut } from '../engine/methods/css-filter';
 import { LUMA_MATRIX } from '../engine/methods/svg-gradient-map';
 import { gradientLut, toTableValues } from '../engine/palette';
 import { backgroundCss } from '../engine/paper';
+import { effectiveBlend } from '../engine/theme';
 import { profiles } from '../engine/profiles';
 import { getMethod } from '../engine/registry';
 import { mergeSettings } from '../engine/settings-io';
 import type {
-  GradientPath, LabSettings, MethodId, ProfileId, RenderResult, SettingsOverride, SourceImage,
+  Background, GradientPath, LabSettings, MethodId, ProfileId, RenderResult, SettingsOverride, SourceImage,
 } from '../engine/types';
 import { useSource } from './useSource';
 import './historical-image.css';
@@ -25,6 +26,8 @@ interface HistoricalImageProps {
   profile: ProfileId;
   width: number;
   settings?: SettingsOverride;
+  // Temaets flade billedet vises på: raised (standard), ground, sunken eller inverse (indsat tryk på mørk flade).
+  background?: Background;
   revealOriginal?: 'hover' | 'none';
   aspectRatio?: number;
   method?: MethodId;
@@ -133,13 +136,20 @@ function CanvasView({ result, alt, onPaint }: { result: RenderResult; alt: strin
 }
 
 export function HistoricalImage({
-  src, alt, profile, width, settings: override, revealOriginal = 'hover', aspectRatio,
+  src, alt, profile, width, settings: override, background, revealOriginal = 'hover', aspectRatio,
   method: methodOverride, gradientPath = 'css', cache = renderCache, showNotice = true,
   showScaleNotice = false, onPaint, onRender,
 }: HistoricalImageProps) {
   const profileConfig = profiles[profile];
   const method = getMethod(methodOverride ?? profileConfig.method);
-  const merged = useMemo(() => mergeSettings(override, mergeSettings(profileConfig.settings)), [override, profileConfig]);
+  // background (temaets flade, standard raised) har forrang for settings.global.background.
+  const merged = useMemo(
+    () => mergeSettings(
+      background ? { ...override, global: { ...override?.global, background } } : override,
+      mergeSettings(profileConfig.settings),
+    ),
+    [override, profileConfig, background],
+  );
   const settings = useFrameValue(merged);
   const { source, error } = useSource(src);
   const dpr = useDevicePixelRatio();
@@ -184,6 +194,7 @@ export function HistoricalImage({
       <div
         className="historical-image"
         style={style}
+        data-surface={settings.global.background}
         data-reveal={reveal}
         tabIndex={interactive ? 0 : undefined}
         role={interactive ? 'button' : undefined}
@@ -223,7 +234,7 @@ export function HistoricalImage({
               </svg>
             )}
             <div className="image-layer image-processed" style={{
-              mixBlendMode: method.id === 'original' ? 'normal' : settings.global.blend,
+              mixBlendMode: method.id === 'original' ? 'normal' : effectiveBlend(settings.global),
             }}>
               {method.kind === 'canvas' && rendered?.result && (
                 <CanvasView result={rendered.result} alt={alt} onPaint={markReady} />

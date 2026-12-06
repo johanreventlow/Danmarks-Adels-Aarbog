@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { isHex, rgbToHex } from '../engine/color';
+import { rgbToHex } from '../engine/color';
 import {
   DOT_SHAPE_NAMES, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, lithographFields, mezzotintFields,
   woodEngravingFields,
@@ -8,8 +8,12 @@ import {
 import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
 import { availableMethods } from '../engine/registry';
+import {
+  INK_TOKENS, nearestToken, paperHex, STOP_TOKENS, stopHex, themeHex, WASH_TOKENS,
+} from '../engine/theme';
+import type { InkToken, StopToken, ThemeColor, WashToken } from '../engine/theme';
 import type {
-  CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, SourceImage, Stop,
+  CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, SourceImage, ThemeStop,
 } from '../engine/types';
 import { isGlobalDefault, isMethodDefault, resetGlobal, resetMethod } from '../engine/reset';
 import { HeraldicControls } from './HeraldicControls';
@@ -38,26 +42,38 @@ export function Slider({ label, min, max, step = 0.01, value, onChange }: {
   );
 }
 
-export function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
-  const id = useId();
-  const [draft, setDraft] = useState<{ value: string; text: string }>();
-  const text = draft?.value === value ? draft.text : value;
+const swatchOf = (token: string, paper: string): string => token === 'paper' ? paper : themeHex(token as ThemeColor);
+
+// Farvevælger med temaets farver: en farveprøve og tokennavnet pr. valg (ingen fri farvevælger).
+// compact = rulleliste med farveprøve ved siden af, til lister af mange stop.
+export function TokenPicker<T extends string>({ label, value, options, onChange, paper, compact = false }: {
+  label: string; value: T; options: readonly T[]; onChange: (token: T) => void; paper: string; compact?: boolean;
+}) {
+  const name = useId();
+  if (compact) {
+    return (
+      <label className="field">{label}
+        <span className="button-row">
+          <span className="token-swatch" style={{ backgroundColor: swatchOf(value, paper) }} aria-hidden="true" />
+          <select value={value} onChange={event => onChange(event.currentTarget.value as T)}>
+            {options.map(option => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </span>
+      </label>
+    );
+  }
   return (
-    <div className="color-control">
-      <label htmlFor={id}>{label}</label>
-      <input type="color" aria-label={`Vælg ${label.toLowerCase()}`} value={value}
-        onChange={event => { setDraft(undefined); onChange(event.currentTarget.value); }} />
-      <input id={id} type="text" spellCheck={false} value={text} maxLength={7}
-        onBlur={() => setDraft(undefined)}
-        onChange={event => {
-          const input = event.currentTarget.value;
-          if (isHex(input)) {
-            const hex = input.toLowerCase();
-            setDraft({ value: hex, text: input });
-            onChange(hex);
-          } else setDraft({ value, text: input });
-        }} />
-    </div>
+    <fieldset className="token-picker">
+      <legend>{label}</legend>
+      <div className="token-options">
+        {options.map(option => (
+          <label key={option} className="token-option">
+            <input type="radio" name={name} checked={value === option} onChange={() => onChange(option)} />
+            <span><span className="token-swatch" style={{ backgroundColor: swatchOf(option, paper) }} aria-hidden="true" />{option}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -73,7 +89,14 @@ export function MethodSelect({ method, onChange, label = 'Metode' }: {
   );
 }
 
-type SectionMethod = 'woodEngraving' | 'halftone' | 'mezzotint' | 'lithograph';
+// Laveringsfarve og tonplade: kun temaets lave-/tonefarver.
+function WashPicker({ label, value, settings, onChange }: {
+  label: string; value: WashToken; settings: LabSettings; onChange: (token: WashToken) => void;
+}) {
+  return <TokenPicker label={label} value={value} options={WASH_TOKENS} onChange={onChange} paper={paperHex(settings.global)} />;
+}
+
+type SectionMethod ='woodEngraving' | 'halftone' | 'mezzotint' | 'lithograph';
 type SectionValues = Record<string, number | string>;
 
 // Fælles sektion for de enkle linjemetoder: nulstil, skydere, laveringsfarve og eventuelle ekstrafelter.
@@ -94,14 +117,14 @@ function PatternSection({ id, title, fields, settings, onChange, extra }: {
         <Slider key={key} label={label} min={min} max={max} step={step} value={values[key] as number}
           onChange={value => update({ [key]: value })} />
       ))}
-      <ColorControl label="Laveringsfarve" value={values.washColor as string}
+      <WashPicker label="Laveringsfarve" value={values.washColor as WashToken} settings={settings}
         onChange={washColor => update({ washColor })} />
       {extra?.(values, update)}
     </fieldset>
   );
 }
 
-function newStop(stops: Stop[]): Stop {
+function newStop(stops: ThemeStop[], global: GlobalSettings): ThemeStop {
   const positions = [0, ...stops.map(stop => stop.pos).sort((a, b) => a - b), 1];
   let gap = 0;
   let pos = 0.5;
@@ -111,8 +134,10 @@ function newStop(stops: Stop[]): Stop {
     gap = width;
     pos = (positions[i] + positions[i - 1]) / 2;
   }
-  const lut = buildLut(stops);
-  const color = rgbToHex([sampleLut(lut, pos, 0), sampleLut(lut, pos, 1), sampleLut(lut, pos, 2)]);
+  const lut = buildLut(stops.map(stop => ({ pos: stop.pos, color: stopHex(stop.color, global) })));
+  const hex = rgbToHex([sampleLut(lut, pos, 0), sampleLut(lut, pos, 1), sampleLut(lut, pos, 2)]);
+  // Det nye stop får den temafarve, der ligger nærmest paletten på stedet.
+  const color = nearestToken<StopToken>(hex, STOP_TOKENS, token => token === 'paper' ? undefined : themeHex(token));
   return { pos, color };
 }
 
@@ -126,6 +151,7 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
   const updateGlobal = (change: Partial<GlobalSettings>) => onChange({ ...settings, global: { ...global, ...change } });
   const updateGradient = (change: Partial<GradientSettings>) =>
     onChange({ ...settings, methods: { ...methods, gradient: { ...gradient, ...change } } });
+  const paper = paperHex(global);
   const lut = gradientLut(settings, 'transparent');
   const swatches = Array.from({ length: 256 }, (_, i) => rgbToHex([lut[i * 3], lut[i * 3 + 1], lut[i * 3 + 2]]));
 
@@ -136,8 +162,8 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
         <div className="section-fields">
           <StandardReset name="fælles billedindstillinger" disabled={isGlobalDefault(settings)}
             onClick={() => onChange(resetGlobal(settings))} />
-          <ColorControl label="Blækfarve" value={global.ink} onChange={ink => updateGlobal({ ink })} />
-          <ColorControl label="Papirfarve" value={global.paper} onChange={paper => updateGlobal({ paper })} />
+          <TokenPicker<InkToken> label="Blækfarve" value={global.ink} options={INK_TOKENS} paper={paper}
+            onChange={ink => updateGlobal({ ink })} />
           {globalSliders.map(([key, title, min, max]) => (
             <Slider key={key} label={title} min={min} max={max} value={global[key]}
               onChange={value => updateGlobal({ [key]: value })} />
@@ -169,7 +195,7 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
                 <Slider key={key} label={title} min={min} max={max} step={step} value={methods.hatch[key]}
                   onChange={value => onChange({ ...settings, methods: { ...methods, hatch: { ...methods.hatch, [key]: value } } })} />
               ))}
-              <ColorControl label="Laveringsfarve" value={methods.hatch.washColor}
+              <WashPicker label="Laveringsfarve" value={methods.hatch.washColor} settings={settings}
                 onChange={washColor => onChange({ ...settings, methods: { ...methods, hatch: { ...methods.hatch, washColor } } })} />
               {([0, 1, 2] as const).map(index => (
                 <Slider key={index} label={`Lysstyrketærskel for lag ${index + 2}`} min={0} max={1}
@@ -194,7 +220,7 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
                     ...settings, methods: { ...methods, engraving: { ...methods.engraving, [key]: value } },
                   })} />
               ))}
-              <ColorControl label="Laveringsfarve" value={methods.engraving.washColor}
+              <WashPicker label="Laveringsfarve" value={methods.engraving.washColor} settings={settings}
                 onChange={washColor => onChange({
                   ...settings, methods: { ...methods, engraving: { ...methods.engraving, washColor } },
                 })} />
@@ -228,7 +254,7 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
             <PatternSection id="lithograph" title="Litografi" fields={lithographFields}
               settings={settings} onChange={onChange}
               extra={(values, update) => (
-                <ColorControl label="Tonpladens farve" value={values.tintColor as string}
+                <WashPicker label="Tonpladens farve" value={values.tintColor as WashToken} settings={settings}
                   onChange={tintColor => update({ tintColor })} />
               )} />
           )}
@@ -275,23 +301,22 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
                     <Slider label="Position" min={0} max={1} step={0.001} value={stop.pos} onChange={pos => updateGradient({
                       stops: stops.map((item, i) => i === index ? { ...item, pos } : item),
                     })} />
-                    <ColorControl label="Farve" value={stop.color} onChange={color => updateGradient({
-                      stops: stops.map((item, i) => i === index ? { ...item, color } : item),
-                    })} />
+                    <TokenPicker<StopToken> compact label="Farve" value={stop.color} options={STOP_TOKENS} paper={paper}
+                      onChange={color => updateGradient({
+                        stops: stops.map((item, i) => i === index ? { ...item, color } : item),
+                      })} />
                     <button type="button" disabled={stops.length === 1} aria-label={`Fjern stop ${index + 1}`}
                       onClick={() => updateGradient({ stops: stops.filter((_, i) => i !== index) })}>Fjern</button>
                   </fieldset>
                 ))}
               </div>
-              <button type="button" onClick={() => updateGradient({ stops: [...stops, newStop(stops)] })}>
+              <button type="button" onClick={() => updateGradient({ stops: [...stops, newStop(stops, global)] })}>
                 Tilføj stop
               </button>
               <label className="check"><input type="checkbox" checked={goldAccent.enabled}
-                onChange={event => updateGradient({ goldAccent: { ...goldAccent, enabled: event.currentTarget.checked } })} /> Guldstop</label>
+                onChange={event => updateGradient({ goldAccent: { ...goldAccent, enabled: event.currentTarget.checked } })} /> Guldstop (temaets gold)</label>
               {goldAccent.enabled && (
                 <>
-                  <ColorControl label="Guldfarve" value={goldAccent.color}
-                    onChange={color => updateGradient({ goldAccent: { ...goldAccent, color } })} />
                   <Slider label="Guldstoppets position" min={0} max={1} value={goldAccent.pos}
                     onChange={pos => updateGradient({ goldAccent: { ...goldAccent, pos } })} />
                   <Slider label="Guldstoppets bredde" min={0} max={1} value={goldAccent.width}

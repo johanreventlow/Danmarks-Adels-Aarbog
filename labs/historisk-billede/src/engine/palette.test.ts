@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { hexToRgb } from './color';
-import { buildLut, compensateForMultiply, gradientLut, sampleLut, toTableValues } from './palette';
+import { color } from '../theme';
+import { buildLut, compensateForMultiply, DEFAULT_INK, DEFAULT_PAPER, gradientLut, sampleLut, toTableValues } from './palette';
 import { DEFAULT_SETTINGS, mergeSettings } from './settings-io';
+import { paperHex } from './theme';
 
 const grayscale = [{ pos: 0, color: '#000000' }, { pos: 1, color: '#ffffff' }];
 const entry = (lut: Uint8ClampedArray, index: number) => Array.from(lut.slice(index * 3, index * 3 + 3));
@@ -42,8 +44,8 @@ describe('Gradientpaletten', () => {
   });
 
   it('gendanner paletten over papir inden for ±2 og gør højlyset hvidt', () => {
-    const { paper } = DEFAULT_SETTINGS.global;
-    const base = buildLut(DEFAULT_SETTINGS.methods.gradient.stops);
+    const paper = paperHex(DEFAULT_SETTINGS.global);
+    const base = gradientLut(DEFAULT_SETTINGS, 'transparent');
     const compensated = compensateForMultiply(base, paper);
     const rgb = hexToRgb(paper);
     for (let i = 0; i < base.length; i++) {
@@ -54,6 +56,18 @@ describe('Gradientpaletten', () => {
     expect(gradientLut(DEFAULT_SETTINGS)).toEqual(compensated);
     expect(gradientLut(DEFAULT_SETTINGS, 'transparent')).toEqual(base);
     expect(gradientLut(mergeSettings({ global: { blend: 'normal' } }))).toEqual(base);
-    expect(gradientLut(mergeSettings({ global: { background: 'white' } }))).toEqual(base);
+    // Mørk flade: trykket ligger på lyst papir med normal blanding, så paletten kompenseres ikke.
+    expect(gradientLut(mergeSettings({ global: { background: 'inverse' } }))).toEqual(base);
+  });
+
+  it('bruger fladens farve som papir i højlyset og temaets farver i stoppene', () => {
+    for (const [background, token] of [['raised', 'surfaceRaised'], ['ground', 'surfaceGround'], ['sunken', 'surfaceSunken']] as const) {
+      const lut = gradientLut(mergeSettings({ global: { background, blend: 'normal' } }));
+      expect(entry(lut, 255)).toEqual(Array.from(hexToRgb(color[token])));
+    }
+    const lut = gradientLut(DEFAULT_SETTINGS, 'transparent');
+    expect(entry(lut, 0)).toEqual(Array.from(hexToRgb(color.ink)));
+    expect(DEFAULT_INK).toBe(color.ink);
+    expect(DEFAULT_PAPER).toBe(color.surfaceRaised);
   });
 });

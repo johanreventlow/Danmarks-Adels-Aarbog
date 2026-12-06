@@ -1,20 +1,19 @@
 import { clamp, hexToRgb } from './color';
 import type { Rgb } from './color';
+import { color } from '../theme';
+import { effectiveBlend, paperHex, stopHex } from './theme';
 import { buildToneLut } from './tone';
 import type { ExportMode, GoldAccent, LabSettings, Stop } from './types';
 
 interface LutOptions {
-  goldAccent?: GoldAccent;
+  // Guldaccent med færdig farve (#rrggbb); indstillingerne selv bærer kun placering og bredde.
+  goldAccent?: GoldAccent & { color: string };
   toneBias?: number;
   toneLut?: ArrayLike<number>;
-  // Farveforskydning ved skygge og højlys, i 8-bit kanalværdier.
-  inkOffset?: Rgb;
-  paperOffset?: Rgb;
 }
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb =>
   [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const zero: Rgb = [0, 0, 0];
 
 export function buildLut(stops: Stop[], opts: LutOptions = {}): Uint8ClampedArray {
   if (!stops.length) throw new Error('Paletten skal have mindst ét stop.');
@@ -32,13 +31,12 @@ export function buildLut(stops: Stop[], opts: LutOptions = {}): Uint8ClampedArra
     while (right > 0 && t < sorted[right - 1][0]) right--;
     const [hi, end] = sorted[right];
     const [lo, start] = sorted[Math.max(0, right - 1)];
-    let color = mix(start, end, hi === lo ? 0 : clamp((t - lo) / (hi - lo)));
+    let rgb = mix(start, end, hi === lo ? 0 : clamp((t - lo) / (hi - lo)));
     if (gold && anchor) {
       const weight = clamp(1 - Math.abs(t - anchor.pos) / (anchor.width / 2));
-      color = mix(color, gold, weight ** 2 * (3 - 2 * weight));
+      rgb = mix(rgb, gold, weight ** 2 * (3 - 2 * weight));
     }
-    const offset = mix(opts.inkOffset ?? zero, opts.paperOffset ?? zero, t);
-    for (let c = 0; c < 3; c++) lut[i * 3 + c] = color[c] + offset[c];
+    for (let c = 0; c < 3; c++) lut[i * 3 + c] = rgb[c];
   }
   return lut;
 }
@@ -61,24 +59,21 @@ export function toTableValues(lut: Uint8ClampedArray, channel: number, n = 256):
     (sampleLut(lut, i / Math.max(1, n - 1), channel) / 255).toFixed(6)).join(' ');
 }
 
-export const DEFAULT_INK = '#221f1a';
-export const DEFAULT_PAPER = '#fbf8f1';
+// Standardblæk og standardpapir er temaets egne farver (ink og surfaceRaised).
+export const DEFAULT_INK = color.ink;
+export const DEFAULT_PAPER = color.surfaceRaised;
 
-function colorOffset(hex: string, base: string): Rgb {
-  const [r, g, b] = hexToRgb(hex);
-  const [br, bg, bb] = hexToRgb(base);
-  return [r - br, g - bg, b - bb];
-}
-
+// Paletten fra indstillingernes temanavne. Stoppenes »paper« er fladens farve; guldaccenten er altid temaets gold.
+// Ved multiply kompenseres for papiret, så højlyset giver papirets egen farve når det ganges med papiret.
 export function gradientLut(settings: LabSettings, mode: ExportMode = 'shown'): Uint8ClampedArray {
   const { global, methods } = settings;
-  const lut = buildLut(methods.gradient.stops, {
-    ...methods.gradient,
+  const { stops, goldAccent, toneBias } = methods.gradient;
+  const lut = buildLut(stops.map(stop => ({ pos: stop.pos, color: stopHex(stop.color, global) })), {
+    goldAccent: { ...goldAccent, color: color.gold },
+    toneBias,
     toneLut: buildToneLut(global, global.inkIntensity),
-    inkOffset: colorOffset(global.ink, DEFAULT_INK),
-    paperOffset: colorOffset(global.paper, DEFAULT_PAPER),
   });
-  return mode === 'shown' && global.blend === 'multiply' && global.background !== 'white'
-    ? compensateForMultiply(lut, global.paper)
+  return mode === 'shown' && effectiveBlend(global) === 'multiply'
+    ? compensateForMultiply(lut, paperHex(global))
     : lut;
 }

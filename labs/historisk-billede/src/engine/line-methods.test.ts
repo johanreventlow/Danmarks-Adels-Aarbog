@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderKey } from './cache';
 import { defaultHatch } from './line-settings';
 import { gradient } from './methods/svg-gradient-map';
+import { color } from '../theme';
+import { hexToRgb } from './color';
 import { getMethod } from './registry';
+import { paperHex } from './theme';
 import { mergeSettings, parseSettings, serializeSettings } from './settings-io';
 import type { SourceImage } from './types';
 
@@ -35,7 +38,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const settings = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper: '#ffffff', blend: 'normal' } });
+const settings = mergeSettings({ forceCpu: true, global: { ink: 'ink', blend: 'normal' } });
+
+// Blæk og papir er temaets farver (ink på surfaceRaised): rent papir er papirets kanalværdier, fuldt blæk er blækkets.
+const INK = hexToRgb(color.ink);
+const PAPER = hexToRgb(color.surfaceRaised);
 
 // Et felt pr. metode, der ændrer selve mønstret (bruges til cache-nøglen).
 const patternChange = {
@@ -52,10 +59,10 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph',
     expect(getMethod(id)).toMatchObject({ kind: 'canvas', available: true });
   });
 
-  it('lægger intet blæk på hvidt', async () => {
+  it('lægger intet blæk på hvidt (rent papir i temaets papirfarve)', async () => {
     const pixels = flatSource(255);
     await getMethod(id).renderToCanvas(source, settings, 80, 1);
-    expect(pixels().data.every(value => value === 255)).toBe(true);
+    expect(pixels().data.every((value, i) => i % 4 === 3 ? value === 255 : value === PAPER[i % 4])).toBe(true);
   });
 
   it('har høj gennemsnitlig blækdækning på sort', async () => {
@@ -63,7 +70,7 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph',
     await getMethod(id).renderToCanvas(source, settings, 80, 1);
     const { data } = pixels();
     let ink = 0;
-    for (let i = 0; i < data.length; i += 4) ink += 1 - data[i] / 255;
+    for (let i = 0; i < data.length; i += 4) ink += (PAPER[0] - data[i]) / (PAPER[0] - INK[0]);
     expect(ink / (data.length / 4)).toBeGreaterThan(0.65);
   });
 
@@ -73,10 +80,14 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph',
     expect(pixels().data.every((value, i) => i % 4 !== 3 || value === alpha)).toBe(true);
   });
 
-  it('giver neutrale papirområder i multiply', async () => {
+  // Hvid kilde = papir: metoden skriver 255 (neutral i multiply), så fladens farve står uændret efter blanding.
+  it.each(['raised', 'ground', 'sunken'] as const)('giver neutrale papirområder i multiply på fladen %s', async background => {
     const pixels = flatSource(255);
-    await getMethod(id).renderToCanvas(source, mergeSettings({ forceCpu: true }), 80, 1);
-    expect(pixels().data.every(value => value === 255)).toBe(true);
+    await getMethod(id).renderToCanvas(source, mergeSettings({ forceCpu: true, global: { background } }), 80, 1);
+    const { data } = pixels();
+    expect(data.every(value => value === 255)).toBe(true);
+    const surface = hexToRgb(paperHex({ background }));
+    for (let c = 0; c < 3; c++) expect(Math.round(data[c] * surface[c] / 255)).toBe(surface[c]);
   });
 
   it('rasteriserer i afrundet målbredde gange DPR og bevarer aspektforholdet', async () => {

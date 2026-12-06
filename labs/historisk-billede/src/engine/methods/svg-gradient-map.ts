@@ -14,9 +14,8 @@ export const gradient: MethodDescriptor = {
   description: 'Fra blæk i skyggerne til papir i højlysene, med en redigerbar palette.',
   paramsKey: ({ global, methods }) => ({
     ...methods.gradient,
-    ink: global.ink, paper: global.paper, brightness: global.brightness, contrast: global.contrast,
+    ink: global.ink, background: global.background, brightness: global.brightness, contrast: global.contrast,
     gamma: global.gamma, inkIntensity: global.inkIntensity, opacity: global.opacity, blend: global.blend,
-    white: global.background === 'white',
   }),
   async renderToCanvas(source, settings, width, dpr, mode) {
     const pixels = await getPixels(source, width, dpr);

@@ -33,7 +33,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const plain = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper: '#ffffff', blend: 'normal' } });
+const plain = mergeSettings({ forceCpu: true, global: { ink: 'ink', blend: 'normal' } });
 
 function mean(data: Uint8ClampedArray, channel: number) {
   let sum = 0;
@@ -49,7 +49,7 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph',
     const pixels = flatSource(128);
     await getMethod(id).renderToCanvas(source, plain, 80, 1);
     const expected = pixels().data.slice();
-    await getMethod(id).renderToCanvas(source, withWash(0, { washColor: '#ff0000' }), 80, 1);
+    await getMethod(id).renderToCanvas(source, withWash(0, { washColor: 'bordeauxTint' }), 80, 1);
     expect(pixels().data).toEqual(expected);
   });
 
@@ -152,33 +152,33 @@ describe('Akvatinte-kornets maske', () => {
 
 describe('Lavering i indstillingsfiler', () => {
   it('bevarer akvatinte-korn gennem JSON, udfylder 0 for gamle filer og afviser værdier uden for 0-1', () => {
-    expect(parseSettings('{"version":1,"methods":{"hatch":{"wash":0.3}}}').methods.hatch.washGrain).toBe(0);
+    expect(parseSettings('{"version":2,"methods":{"hatch":{"wash":0.3}}}').methods.hatch.washGrain).toBe(0);
     const settings = mergeSettings({ methods: { hatch: { wash: 0.6, washGrain: 0.8 }, halftone: { washGrain: 0.4 } } });
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
-    expect(() => parseSettings('{"version":1,"methods":{"engraving":{"washGrain":1.4}}}'))
+    expect(() => parseSettings('{"version":2,"methods":{"engraving":{"washGrain":1.4}}}'))
       .toThrow('Akvatinte-korn i laveringen skal være et tal mellem 0 og 1.');
   });
 
   it('udfylder standarder for gamle filer uden laveringsfelter', () => {
-    const imported = parseSettings('{"version":1,"methods":{"hatch":{"spacing":4},"engraving":{}}}');
-    expect(imported.methods.hatch).toMatchObject({ spacing: 4, wash: 0, washColor: '#a07c4f' });
-    expect(imported.methods.engraving).toMatchObject({ wash: 0, washColor: '#a07c4f' });
+    const imported = parseSettings('{"version":2,"methods":{"hatch":{"spacing":4},"engraving":{}}}');
+    expect(imported.methods.hatch).toMatchObject({ spacing: 4, wash: 0, washColor: 'gold' });
+    expect(imported.methods.engraving).toMatchObject({ wash: 0, washColor: 'gold' });
   });
 
   it('afviser ugyldig laveringsfarve og lavering uden for 0-1', () => {
-    expect(() => parseSettings('{"version":1,"methods":{"hatch":{"washColor":"brun"}}}'))
-      .toThrow('Laveringsfarve skal være en farve på formen #rrggbb.');
-    expect(() => parseSettings('{"version":1,"methods":{"engraving":{"washColor":"#12"}}}'))
+    expect(() => parseSettings('{"version":2,"methods":{"hatch":{"washColor":"brun"}}}'))
+      .toThrow('Laveringsfarve skal være en af temaets farver: gold, goldInk, inkMutedOnInverse, surfaceSunken, bordeauxTint.');
+    expect(() => parseSettings('{"version":2,"methods":{"engraving":{"washColor":"#12"}}}'))
       .toThrow('Laveringsfarve');
-    expect(() => parseSettings('{"version":1,"methods":{"engraving":{"wash":1.5}}}')).toThrow('Lavering');
+    expect(() => parseSettings('{"version":2,"methods":{"engraving":{"wash":1.5}}}')).toThrow('Lavering');
   });
 
   it('bevarer lavering gennem serialisering og parsing', () => {
     const settings = mergeSettings({
-      methods: { hatch: { wash: 0.4, washColor: '#a8835a' }, engraving: { wash: 0.45, washColor: '#a07c4f' } },
+      methods: { hatch: { wash: 0.4, washColor: 'goldInk' }, engraving: { wash: 0.45, washColor: 'gold' } },
     });
     const parsed = parseSettings(serializeSettings(settings));
     expect(parsed).toEqual(settings);
-    expect(parsed.methods.hatch).toMatchObject({ wash: 0.4, washColor: '#a8835a' });
+    expect(parsed.methods.hatch).toMatchObject({ wash: 0.4, washColor: 'goldInk' });
   });
 });
