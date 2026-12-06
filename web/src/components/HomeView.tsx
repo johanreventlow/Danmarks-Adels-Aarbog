@@ -60,20 +60,20 @@ export function HomeView({
 
   return (
     <div style={{ padding: 'clamp(24px, 4vw, 40px) clamp(16px, 4vw, 44px) 54px', maxWidth: 1140, margin: '0 auto' }}>
-      {/* Toppen står på designsystemets mørkere beige flade, så søgningen skiller sig ud fra registret og
-          feedet (projektejeren 6/12; den mørke flade blev for sort). */}
-      <header style={{ background: T.surfaceSunken, border: `1px solid ${T.line}`, borderRadius: radius.sheet, padding: 'clamp(24px, 5vw, 56px)' }}>
+      {/* Toppen står i Aarbogens bordeaux (den røde årbog), så søgningen skiller sig ud fra registret og feedet
+          (projektejeren 6/12). Guld til etiket og knap, creme til tekst; fokusringen er guld (base.css). */}
+      <header data-paa-bordeaux style={{ background: T.bordeaux, borderRadius: radius.sheet, padding: 'clamp(24px, 5vw, 56px)' }}>
         <div style={{ maxWidth: 720 }}>
-          <p style={etiket}>Danmarks Adels Aarbog</p>
-          <h1 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: 'clamp(34px, 6vw, 52px)', lineHeight: 1.05, fontWeight: 600, color: T.ink }}>Slå op i Aarbogen</h1>
-          <p style={{ margin: '12px 0 0', fontFamily: T.sans, fontSize: 16, lineHeight: 1.5, color: T.inkSecondary }}>
+          <p style={{ ...etiket, color: T.goldOnInverse }}>Danmarks Adels Aarbog</p>
+          <h1 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: 'clamp(34px, 6vw, 52px)', lineHeight: 1.05, fontWeight: 600, color: T.onBordeaux }}>Slå op i Aarbogen</h1>
+          <p style={{ margin: '12px 0 0', fontFamily: T.sans, fontSize: 16, lineHeight: 1.5, color: T.bordeauxTint }}>
             Find en person i de slægter, Aarbogen har lagt ind, eller begynd i en slægt.
           </p>
           <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(soegPath(q.trim())); }} style={{ display: 'flex', gap: 8, marginTop: 24 }}>
             <label htmlFor="forside-soeg" style={{ position: 'absolute', left: -9999 }}>Søg efter en person</label>
             <input id="forside-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg efter navn eller årstal"
-              style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, lineHeight: '22px', padding: '13px 16px', borderRadius: radius.field, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />
-            <button type="submit" style={{ fontFamily: T.sans, fontSize: 15, fontWeight: 600, padding: '13px 22px', borderRadius: radius.field, border: 0, background: T.bordeaux, color: T.onBordeaux, cursor: 'pointer' }}>Søg</button>
+              style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, lineHeight: '22px', padding: '13px 16px', borderRadius: radius.field, border: '1px solid transparent', background: T.surfaceRaised, color: T.ink }} />
+            <button type="submit" style={{ fontFamily: T.sans, fontSize: 15, fontWeight: 600, padding: '13px 22px', borderRadius: radius.field, border: 0, background: T.goldOnInverse, color: T.ink, cursor: 'pointer' }}>Søg</button>
           </form>
         </div>
       </header>
