@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { presets } from '../engine/presets';
-import { availableMethods } from '../engine/registry';
+import { availableMethods, getMethod } from '../engine/registry';
 import { mergeSettings, parseSettings, parseSettingsWithWarnings, serializeSettings } from '../engine/settings-io';
 import type { LabSettings, MethodId } from '../engine/types';
 import { download } from './files';
@@ -53,7 +53,7 @@ export function PresetPanel({ settings, method, onApply, onImport }: {
   }
 
   return (
-    <details className="panel-section">
+    <details className="panel-section" open>
       <summary>Forvalg og indstillingsfiler</summary>
       <div className="section-fields">
         <label className="field">Forvalg
@@ -70,7 +70,9 @@ export function PresetPanel({ settings, method, onApply, onImport }: {
           <button type="button" className="primary" onClick={() => {
             if (selected) {
               onApply(mergeSettings(selected.settings), selected.method);
-              setMessage(`${selected.title} er indlæst.`);
+              // Et forvalg er indstillinger til en eksisterende metode; sig hvilket kort, der viser det.
+              const target = getMethod(selected.method);
+              setMessage(`${selected.title} er indlæst i ${target.letter} · ${target.title}.`);
             }
           }}>Indlæs</button>
           <button type="button" disabled={!own} onClick={() => {
