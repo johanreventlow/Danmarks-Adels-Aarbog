@@ -9,8 +9,8 @@ const titler = (process.env.LAB_BILLEDER ?? 'grevelige linje af 1673|Reventlows 
   .split('|').map(s => s.trim()).filter(Boolean);
 const bredde = process.env.LAB_BREDDE ?? '384';
 
-test('sammenlign-skærmbilleder', async ({ page, browserName }) => {
-  const dir = `skaermbilleder/${browserName}`;
+test('sammenlign-skærmbilleder', async ({ page }, testInfo) => {
+  const dir = `skaermbilleder/${testInfo.project.name}`;
   mkdirSync(dir, { recursive: true });
   const fejl: string[] = [];
   page.on('console', msg => { if (msg.type() === 'error') fejl.push(msg.text()); });
@@ -35,8 +35,8 @@ test('sammenlign-skærmbilleder', async ({ page, browserName }) => {
 const storrelsesBillede = process.env.LAB_STR_BILLEDE ?? 'C. D. Reventlow';
 const storrelsesMetoder = (process.env.LAB_STR_METODER ?? 'gradient|hatch|engraving').split('|');
 
-test('størrelser-skærmbilleder', async ({ page, browserName }) => {
-  const dir = `skaermbilleder/${browserName}`;
+test('størrelser-skærmbilleder', async ({ page }, testInfo) => {
+  const dir = `skaermbilleder/${testInfo.project.name}`;
   mkdirSync(dir, { recursive: true });
   await page.goto('/');
   await page.waitForTimeout(800);

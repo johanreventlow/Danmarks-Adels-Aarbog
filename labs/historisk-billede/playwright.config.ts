@@ -19,6 +19,8 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], deviceScaleFactor: 2, viewport: { width: 1440, height: 1000 } } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], deviceScaleFactor: 2, viewport: { width: 1440, height: 1000 } } },
     { name: 'webkit', use: { ...devices['Desktop Safari'], deviceScaleFactor: 2, viewport: { width: 1440, height: 1000 } } },
+    // Almindelig pc-skærm uden retina (1 fysisk pixel pr. CSS-pixel). Kør alene: --project=chromium-dpr1
+    { name: 'chromium-dpr1', use: { ...devices['Desktop Chrome'], deviceScaleFactor: 1, viewport: { width: 1440, height: 1000 } } },
   ],
   webServer: {
     command: `npx vite --port ${PORT} --strictPort`,
