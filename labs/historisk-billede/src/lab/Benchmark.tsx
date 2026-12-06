@@ -162,7 +162,7 @@ export function Benchmark({ method, onMethod, disabled, settings, gradientPath }
             {[64, 128, 256, 384].map(size => <option key={size} value={size}>{size} px</option>)}
           </select>
         </label>
-        <button type="button" disabled={running || testImages.length === 0} onClick={() => {
+        <button type="button" className="primary" disabled={running || testImages.length === 0} onClick={() => {
           setResults([]);
           setCopyStatus('');
           setShowJson(false);

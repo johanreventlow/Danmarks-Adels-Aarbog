@@ -63,7 +63,7 @@ function MethodCard({ method, width, source, mode, onZoom, ...view }: Omit<ViewP
                 : `${render.canvas.renderBackend} · ${render.timeMs.toLocaleString('da-DK', { maximumFractionDigits: 1 })} ms`}</p>
             <div className="button-row">
               <button type="button" onClick={event => onZoom(method, event.currentTarget)}>Forstør</button>
-              <button type="button" disabled={!source || !!source.pixelError || exporting}
+              <button type="button" className="primary" disabled={!source || !!source.pixelError || exporting}
                 onClick={async () => {
                   if (!source) return;
                   setExporting(true);

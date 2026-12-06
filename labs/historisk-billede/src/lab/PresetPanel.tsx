@@ -67,7 +67,7 @@ export function PresetPanel({ settings, method, onApply, onImport }: {
           </select>
         </label>
         <div className="button-row">
-          <button type="button" onClick={() => {
+          <button type="button" className="primary" onClick={() => {
             if (selected) {
               onApply(mergeSettings(selected.settings), selected.method);
               setMessage(`${selected.title} er indlæst.`);

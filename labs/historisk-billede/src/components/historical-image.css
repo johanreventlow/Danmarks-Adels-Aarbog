@@ -1,13 +1,15 @@
+/* Farverne kommer fra temaets CSS-variabler (--c-*, --font-*), som laboratoriet skriver på :root via
+   src/lab/theme-vars.ts ud fra packages/theme. Brug applyThemeVars() før komponenten vises uden for laboratoriet. */
 .historical-image {
   position: relative;
   isolation: isolate;
   display: block;
   flex: none;
-  color: #221f1a;
+  color: var(--c-ink);
 }
 
 .historical-image[role="button"] { cursor: pointer; touch-action: manipulation; }
-.historical-image:focus-visible { outline: 2px solid #735222; outline-offset: 3px; z-index: 1; }
+.historical-image:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; z-index: 1; }
 .image-layer { position: absolute; inset: 0; transition: opacity 150ms ease; }
 .image-layer img, .image-layer canvas, .image-layer svg {
   display: block;
@@ -24,10 +26,10 @@
   right: .5rem;
   bottom: .5rem;
   padding: .2rem .45rem;
-  border-radius: .2rem;
-  color: #fffaf0;
-  background: #32271c;
-  font: 500 .75rem system-ui, sans-serif;
+  border-radius: var(--radius-badge);
+  color: var(--c-ink-on-inverse);
+  background: var(--c-surface-inverse);
+  font: 500 .75rem var(--font-sans);
   pointer-events: none;
 }
 .image-placeholder {
@@ -39,7 +41,7 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   color: inherit;
-  font: 500 .75rem system-ui, sans-serif;
+  font: 500 .75rem var(--font-sans);
   text-align: center;
   pointer-events: none;
 }
