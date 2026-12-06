@@ -60,21 +60,25 @@ export function HomeView({
 
   return (
     <div style={{ padding: 'clamp(24px, 4vw, 40px) clamp(16px, 4vw, 44px) 54px', maxWidth: 1140, margin: '0 auto' }}>
-      <header style={{ maxWidth: 720 }}>
-        <p style={etiket}>Danmarks Adels Aarbog</p>
-        <h1 style={{ margin: '8px 0 0', fontFamily: T.serif, fontSize: 'clamp(32px, 6vw, 44px)', lineHeight: 1.05, fontWeight: 600, color: T.ink }}>Slå op i Aarbogen</h1>
-        <p style={{ margin: '12px 0 0', fontFamily: T.sans, fontSize: 16, lineHeight: 1.5, color: T.inkSecondary }}>
-          Find en person i de slægter, Aarbogen har lagt ind, eller begynd i en slægt.
-        </p>
-        <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(soegPath(q.trim())); }} style={{ display: 'flex', gap: 8, marginTop: 20 }}>
-          <label htmlFor="forside-soeg" style={{ position: 'absolute', left: -9999 }}>Søg efter en person</label>
-          <input id="forside-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg efter navn eller årstal"
-            style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, lineHeight: '22px', padding: '12px 15px', borderRadius: radius.field, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />
-          <button type="submit" style={{ fontFamily: T.sans, fontSize: 15, fontWeight: 600, padding: '12px 20px', borderRadius: radius.field, border: 0, background: T.bordeaux, color: T.onBordeaux, cursor: 'pointer' }}>Søg</button>
-        </form>
+      {/* Toppen står på designsystemets mørke flade, så søgningen skiller sig ud fra registret og feedet
+          (projektejeren 6/12). Tekstfarverne er designsystemets par til den inverse flade. */}
+      <header data-inverse style={{ background: T.surfaceInverse, borderRadius: radius.sheet, padding: 'clamp(24px, 5vw, 56px)' }}>
+        <div style={{ maxWidth: 720 }}>
+          <p style={{ ...etiket, color: T.goldOnInverse }}>Danmarks Adels Aarbog</p>
+          <h1 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: 'clamp(34px, 6vw, 52px)', lineHeight: 1.05, fontWeight: 600, color: T.inkOnInverse }}>Slå op i Aarbogen</h1>
+          <p style={{ margin: '12px 0 0', fontFamily: T.sans, fontSize: 16, lineHeight: 1.5, color: T.inkMutedOnInverse }}>
+            Find en person i de slægter, Aarbogen har lagt ind, eller begynd i en slægt.
+          </p>
+          <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(soegPath(q.trim())); }} style={{ display: 'flex', gap: 8, marginTop: 24 }}>
+            <label htmlFor="forside-soeg" style={{ position: 'absolute', left: -9999 }}>Søg efter en person</label>
+            <input id="forside-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg efter navn eller årstal"
+              style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, lineHeight: '22px', padding: '13px 16px', borderRadius: radius.field, border: '1px solid transparent', background: T.surfaceRaised, color: T.ink }} />
+            <button type="submit" style={{ fontFamily: T.sans, fontSize: 15, fontWeight: 600, padding: '13px 22px', borderRadius: radius.field, border: 0, background: T.bordeaux, color: T.onBordeaux, cursor: 'pointer' }}>Søg</button>
+          </form>
+        </div>
       </header>
 
-      <section aria-labelledby="forside-register" style={{ marginTop: 36 }}>
+      <section aria-labelledby="forside-register" style={{ marginTop: 40 }}>
         <h2 id="forside-register" style={etiket}>Slægtsregistret</h2>
         <ul style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 14 }}>
           {SLAEGTER.map((s) => (
