@@ -509,8 +509,17 @@ def test_forberedelse_afviser_tvetydig_json_og_fejlformet_input(inputs, tmp_path
     assert not out.exists()
 
 
-def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
+@pytest.mark.parametrize("v3", [False, True])
+def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, capsys, v3):
     files = inputs[2]
+    if v3:
+        for path in files["forslag"]:
+            profile = read(path)
+            profile["afvisningsregel"] = {
+                "version": "afvisning-stop-v3", "tilstand": "stop-omskriv-stavevarianter",
+                "praedikat_stavevarianter": {"mention.organization": "mention.organisation"},
+            }
+            write(path, profile)
     first, second = tmp_path / "first", tmp_path / "second"
     assert prepare(inputs, first) == 0
     preview = read(first / "preview.json")
@@ -553,6 +562,19 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     out = write(tmp_path / "svar.json", result)
     frozen = tmp_path / "frozen"
     argv = ["--fra", str(second), "--s3-output", str(out), "--ud-mappe"]
+    capsys.readouterr()
+    assert main([*argv, str(frozen), "--fase2-sha256", "0" * 64]) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_FASE2_AFVIGER"
+    assert not frozen.exists()
+    argv = ["--fase2-sha256", phase2["fase2_sha"], *argv]
+    if v3:
+        capsys.readouterr()
+        assert main([*argv, str(frozen)]) == 2
+        assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_OMSKRIVNINGSTAELLING_UGYLDIG"
+        assert not frozen.exists()
+        for row, n in zip(rows, [1, 0, 3, 0, 2]):
+            row["antal_omskrevne_praedikater"] = n
+        write(out, result)
     assert main([*argv, str(frozen)]) == 0
     package = read(frozen / "s3-pakke.json")
     assert package["profiles"] == profiles
@@ -560,6 +582,14 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     assert {row["noegle"]["record_key"]: row["antal_ukendte_praedikater"] for row in package["runner_output"]} == {
         row["noegle"]["record_key"]: row["antal_ukendte_praedikater"] for row in rows
     }
+    if v3:
+        assert package["antal_omskrevne_praedikater"] == 6
+        assert {row["noegle"]["record_key"]: row["antal_omskrevne_praedikater"]
+                for row in package["runner_output"]} == {
+            row["noegle"]["record_key"]: row["antal_omskrevne_praedikater"] for row in rows
+        }
+    else:
+        assert "antal_omskrevne_praedikater" not in package
     assert Counter(row["profile_id"] for row in package["runner_output"]) == {
         "forslag-person_post": 3, "forslag-slaegt_tekst": 2,
     }
@@ -620,6 +650,44 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     assert not (tmp_path / "incomplete").exists()
 
 
+@pytest.mark.parametrize("felt, vaerdi", [
+    ("tilstand", "stop-frasorter-ukendt-praedikat"),
+    ("praedikat_stavevarianter", {"mention.organizaton": "mention.organisation"}),
+])
+def test_s3_frysning_afviser_aendret_afvisningsregel(inputs, tmp_path, capsys, felt, vaerdi):
+    from prepare_import_chain import main
+
+    for path in inputs[2]["forslag"]:
+        profile = read(path)
+        profile["afvisningsregel"] = {
+            "version": "afvisning-stop-v3", "tilstand": "stop-omskriv-stavevarianter",
+            "praedikat_stavevarianter": {"mention.organization": "mention.organisation"},
+        }
+        write(path, profile)
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert prepare(inputs, first) == 0
+    preview = read(first / "preview.json")
+    mentions = write(tmp_path / "mentions.json", mention_export(preview))
+    assert resume(first, mentions, second) == 0
+    approved = basis_sha(second, ric.FASE2_GRUNDLAG)
+
+    path = second / ric.S3_PROFILER["person_post"]
+    profile = read(path)
+    profile["afvisningsregel"][felt] = vaerdi
+    write(path, profile)
+    rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture",
+             "input_sha256": "a" * 64, "forslag": [], "antal_ukendte_praedikater": 0,
+             "antal_omskrevne_praedikater": 0}
+            for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    svar = write(tmp_path / "svar.json", {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol",
+                                         "runner_output": rows})
+    frozen = tmp_path / "frozen"
+    assert main(["--fra", str(second), "--fase2-sha256", approved,
+                 "--s3-output", str(svar), "--ud-mappe", str(frozen)]) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_FORSLAGSPROFIL_AFVIGER"
+    assert not frozen.exists()
+
+
 @pytest.mark.parametrize("count", [None, -1, 1.0, True, "1"])
 def test_s3_frysning_afviser_ugyldig_praedikattaelling(inputs, tmp_path, capsys, count):
     from prepare_import_chain import main
@@ -639,6 +707,7 @@ def test_s3_frysning_afviser_ugyldig_praedikattaelling(inputs, tmp_path, capsys,
     out = write(tmp_path / "svar.json", {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol",
                                         "runner_output": rows})
     frozen = tmp_path / "frozen"
-    assert main(["--fra", str(second), "--s3-output", str(out), "--ud-mappe", str(frozen)]) == 2
+    assert main(["--fra", str(second), "--fase2-sha256", basis_sha(second, ric.FASE2_GRUNDLAG),
+                 "--s3-output", str(out), "--ud-mappe", str(frozen)]) == 2
     assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_PRAEDIKATTAELLING_UGYLDIG"
     assert not frozen.exists()

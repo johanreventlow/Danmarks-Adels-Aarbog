@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -37,10 +38,11 @@ from private_io import write_private_replace  # noqa: E402
 import evidence_extract
 import evidence_runner
 from build_43b_manifest import bundles_of, check_contract, runner_code_sha256, valgregel_binding
-from build_43b_proposal_manifest import FRASORTER_UKENDT_PRAEDIKAT, afvisningstilstand, persona_rolle, stopgrund
+from build_43b_proposal_manifest import persona_rolle, stopgrund
 from evidence_runner import (EligibilityError, ResponseCache, build_gate_profile, build_gated_argv,
                              canonical_clause_set, canonical_record_input, kontroller_ledger, load_ledger,
                              prepare_call_dir, run_record_guarded, sha256_text)
+from reimport_profile import FRASORTER_UKENDTE_TILSTANDE, laes_afvisningsregel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools" / "afgoerelsespakke"))
 import afgoerelsespakke  # noqa: E402
@@ -154,27 +156,28 @@ class KaldStop(Exception):
 
 def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: Mapping[str, Any],
                    cache_dir, kald, binding: Mapping[str, Any], rolle_map: dict,
-                   tilstand: str | None) -> dict:
+                   tilstand: str | None, stavevarianter: Mapping[str, str] | None = None) -> dict:
     """Kør én post efter `to-terra-sol` og returnér valget.
 
     `kald(model)` giver den run-funktion, `run_record` skal bruge for modellen (i tests en
     falsk modelklient). Et stopudfald (`tool_use`, `quota_exhausted`) stopper straks; næste
     kørsel sendes ikke.
 
-    Optællingen omfatter RUNNER_CLAIM_PREDICATE_INVALID i de cachede svar fra
-    de gennemførte kørsler (terra-1, terra-2 og sol, hvis kørt). Hvert cachet
-    svar tæller én gang, også ved genforsøg. Ikke-cachede forsøg tæller ikke.
+    Prædikattællingerne omfatter ukendte prædikater og omskrivninger i de cachede
+    svar fra de gennemførte kørsler (terra-1, terra-2 og evt. sol). Hvert cachet
+    svar tæller én gang, også ved genforsøg.
     """
     udfald: dict[str, Any] = {}
     alle_udfald: dict[str, Any] = {}
     cachede_svar: dict[str, str] = {}
     afviste_pr_koersel: dict[str, list] = {}
     forsoeg: dict[str, int] = {k: 0 for k in KOERSLER}
-    frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
+    frasorter_ukendt_praedikat = tilstand in FRASORTER_UKENDTE_TILSTANDE
 
-    def afvisninger(raw: str) -> list:
+    def afvisninger(raw: str, *, omskrivninger: Counter[str] | None = None) -> list:
         try:
-            _, afviste = evidence_runner.partition_record_claims(json.loads(raw)["claims"], rec)
+            _, afviste = evidence_runner.partition_record_claims(
+                json.loads(raw)["claims"], rec, stavevarianter=stavevarianter, omskrivninger=omskrivninger)
         except (ValueError, KeyError, TypeError):
             return []
         return afviste
@@ -194,7 +197,8 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
             return events, besked
 
         u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=opfang,
-                               frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
+                               frasorter_ukendt_praedikat=frasorter_ukendt_praedikat,
+                               stavevarianter=stavevarianter)
         hit = cache.get(i)
         if hit is not None:
             cachede_svar[koersel] = hit["raw"]
@@ -212,14 +216,18 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
 
     def resultat(valg, koersel, stop=None, stop_predicate=None):
         svar_sha = {k: sha256_text(cachede_svar[k]) if k in cachede_svar else None for k in KOERSLER}
+        omskrivninger = Counter()
         antal_ukendte = sum(
             a["fejl"] == "RUNNER_CLAIM_PREDICATE_INVALID"
             for raw in cachede_svar.values()
-            for a in afvisninger(raw)
+            for a in afvisninger(raw, omskrivninger=omskrivninger)
         )
+        taellinger = {"antal_ukendte_praedikater": antal_ukendte}
+        if stavevarianter is not None:
+            taellinger["antal_omskrevne_praedikater"] = sum(omskrivninger.values())
         return {"valg": valg, "koersel": koersel, "model": binding["modeller"][koersel],
                 "udfald": udfald[koersel], "alle_udfald": dict(alle_udfald), "svar_sha256": svar_sha,
-                "stop": stop, "stop_predicate": stop_predicate, "antal_ukendte_praedikater": antal_ukendte,
+                "stop": stop, "stop_predicate": stop_predicate, "taellinger": taellinger,
                 # Det valgte svars afviste claims, også når ALLE blev afvist (stopreglen læser dem).
                 "afviste": afviste_pr_koersel.get(koersel, [])}
 
@@ -265,7 +273,7 @@ def runner_output_post(rec: Mapping[str, Any], ident: Mapping[str, Any], valgt: 
     return {"noegle": {"record_key": rec["record_key"]}, "model": valgt["model"], "valgregel": VALGREGEL,
             "valg": valgt["valg"], "forslag": [dict(c) for c in valgt["udfald"].claims],
             "svar_sha256": valgt["svar_sha256"],
-            "antal_ukendte_praedikater": valgt["antal_ukendte_praedikater"],
+            **valgt["taellinger"],
             "input_sha256": afgoerelsespakke.input_sha256("runner_output", grundlag)}
 
 
@@ -346,7 +354,7 @@ def main() -> int:
     # Valgreglen er en del af GO-grundlaget: flag og manifest skal være enige, og rollekortet skal
     # komme fra netop den forslagsprofil, manifestet binder. Alt afgøres FØR første kald.
     binding = manifest.get("valgregel")
-    rolle_map, tilstand = None, None
+    rolle_map, tilstand, stavevarianter = None, None, None
     if args.valgregel is None and binding is not None:
         print(f"VALGREGEL_DRIFT — manifestet binder {binding.get('regel')}, men kørslen er uden --valgregel. "
               "Intet sendes.")
@@ -371,7 +379,7 @@ def main() -> int:
             return 1
         rolle_map = forslagsprofil["persona_role_map"]
         try:
-            tilstand = afvisningstilstand(forslagsprofil)
+            tilstand, stavevarianter = laes_afvisningsregel(forslagsprofil)
         except ValueError as exc:
             print(f"{exc} — Intet sendes.")
             return 1
@@ -379,7 +387,10 @@ def main() -> int:
         print("FORSLAGSPROFIL_UDEN_VALGREGEL — --forslagsprofil bruges kun med --valgregel. Intet sendes.")
         return 1
 
-    frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
+    frasorter_ukendt_praedikat = tilstand in FRASORTER_UKENDTE_TILSTANDE
+    taellefelter = ["antal_ukendte_praedikater"]
+    if stavevarianter is not None:
+        taellefelter.append("antal_omskrevne_praedikater")
     skema = json.loads(skema_tekst)
     cache = ResponseCache(args.cache_dir)
     home = os.path.expanduser("~")
@@ -440,7 +451,7 @@ def main() -> int:
                 "usage": {}, "afviste": [], "fra_cache": False,
             }
             if binding is not None:
-                resultat["antal_ukendte_praedikater"] = 0
+                resultat.update(dict.fromkeys(taellefelter, 0))
             resultater.append(resultat)
             print(f"  {key:10} failed  not_eligible — sendes ikke")
             ark.append({"record_key": key, "udfald": "not_eligible", "klausuler": [], "claims": []})
@@ -491,7 +502,8 @@ def main() -> int:
             else:
                 try:
                     valgt = koer_valgregel(rec, ledger=ledger, ident=ident, cache_dir=args.cache_dir,
-                                           kald=kald, binding=binding, rolle_map=rolle_map, tilstand=tilstand)
+                                           kald=kald, binding=binding, rolle_map=rolle_map, tilstand=tilstand,
+                                           stavevarianter=stavevarianter)
                 except KaldStop as exc:
                     print(f"{exc.kode} før et kald for {key} — stopper. Intet mere sendes.")
                     stoppet = exc.kode
@@ -518,7 +530,7 @@ def main() -> int:
         if valgt is not None:
             resultat.update({"valgregel": VALGREGEL, "valg": valgt["valg"], "model": valgt["model"],
                              "svar_sha256": valgt["svar_sha256"],
-                             "antal_ukendte_praedikater": valgt["antal_ukendte_praedikater"]})
+                             **valgt["taellinger"]})
         resultater.append(resultat)
         print(f"  {key:10} {udfald.status:7} klausuler={len(rec['clauses']):2} "
               f"claims={len(udfald.claims):2}  {','.join(praedikater[:4])}")
@@ -526,7 +538,7 @@ def main() -> int:
             s = valgt["svar_sha256"]
             print(f"             valg={valgt['valg'] or '-'} model={valgt['model']} "
                   f"terra-1={s['terra-1'] or '-'} terra-2={s['terra-2'] or '-'} sol={s['sol'] or '-'}")
-            print(f"             antal_ukendte_praedikater={resultat['antal_ukendte_praedikater']}")
+            print("             " + " ".join(f"{felt}={resultat[felt]}" for felt in taellefelter))
         if usage:
             print(f"             forbrug: {usage.get('input_tokens', 0)} ind / "
                   f"{usage.get('output_tokens', 0)} ud / "
@@ -581,9 +593,9 @@ def main() -> int:
     udskrift = {"bundle": args.bundle, "manifest_sha256": manifest["manifest_sha256"],
                 "resultater": resultater}
     if binding is not None:
-        antal_ukendte = sum(r["antal_ukendte_praedikater"] for r in resultater)
-        udskrift["antal_ukendte_praedikater"] = antal_ukendte
-        print(f"bundt i alt: antal_ukendte_praedikater={antal_ukendte}")
+        for felt in taellefelter:
+            udskrift[felt] = sum(r[felt] for r in resultater)
+        print("bundt i alt: " + " ".join(f"{felt}={udskrift[felt]}" for felt in taellefelter))
         # Til afgørelsespakkens runner_output (designvalg 3): model og regel pr. post med et svar.
         udskrift["valgregel"] = VALGREGEL
         udskrift["runner_output"] = runner_output
