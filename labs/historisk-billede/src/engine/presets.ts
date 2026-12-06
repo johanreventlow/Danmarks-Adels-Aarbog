@@ -53,6 +53,11 @@ export const presets: Preset[] = [
   { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
   { title: 'Arkitekturstik', ...profiles.architectural },
   { title: 'Træstik — bogillustration', method: 'woodEngraving', settings: {} },
+  { title: 'Rastertryk — årbog', method: 'halftone', settings: {} },
+  {
+    title: 'Rastertryk — sepia', method: 'halftone',
+    settings: { global: { ink: '#3b2a1a', paper: '#f1e6d0' }, methods: { halftone: { wash: 0.3 } } },
+  },
   { title: 'Heraldisk — Petra Sancta', ...profiles.heraldic },
   {
     title: 'Heraldisk — dækkende sort', method: 'heraldic',

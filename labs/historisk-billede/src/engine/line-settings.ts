@@ -1,4 +1,6 @@
-import type { EngravingSettings, HatchSettings, HeraldicSettings, Tincture, WoodEngravingSettings } from './types';
+import type {
+  DotShape, EngravingSettings, HalftoneSettings, HatchSettings, HeraldicSettings, Tincture, WoodEngravingSettings,
+} from './types';
 
 export const TINCTURES: readonly Tincture[] = ['sølv', 'guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'];
 
@@ -62,6 +64,23 @@ export const woodEngravingFields: NumericField<Omit<WoodEngravingSettings, 'wash
 export const defaultWoodEngraving: WoodEngravingSettings = {
   spacing: 2.4, maxCut: 0.8, angle: 20, followForm: 0.5, curvature: 0.15, waveLength: 60,
   edgeHold: 0.6, whiteThreshold: 0.9, edgeStrength: 0, minPeriodPx: 2,
+  wash: 0, washColor: DEFAULT_WASH_COLOR,
+};
+
+export const DOT_SHAPES: readonly DotShape[] = ['rund', 'kæde', 'linje'];
+export const DOT_SHAPE_NAMES: Record<DotShape, string> = { rund: 'Rund', kæde: 'Kæde (elliptisk)', linje: 'Linjeraster' };
+
+export const halftoneFields: NumericField<Omit<HalftoneSettings, 'dotShape' | 'washColor'>>[] = [
+  ['screenPeriod', 'Rasterperiode (CSS-px)', 1.5, 12, 0.1],
+  ['screenAngle', 'Rastervinkel (°)', -180, 180, 1],
+  ['dotGain', 'Punktfylde (dot gain)', 0, 0.3],
+  ['edgeStrength', 'Konturforstærkning', 0, 1],
+  ['minPeriodPx', 'Minimum periode før tonefald (fysiske px)', 1, 16, 0.1],
+  [...wash],
+];
+
+export const defaultHalftone: HalftoneSettings = {
+  screenPeriod: 2.8, screenAngle: 45, dotShape: 'rund', dotGain: 0.08, edgeStrength: 0, minPeriodPx: 2.2,
   wash: 0, washColor: DEFAULT_WASH_COLOR,
 };
 

@@ -1,13 +1,14 @@
 import { engravingShader } from './engraving-shader';
+import { halftoneShader } from './halftone-shader';
 import { hatchShader } from './hatch-shader';
 import { woodEngravingShader } from './wood-engraving-shader';
 
 // Metoder med GLSL. Øvrige linjemetoder (CPU-only) tegnes altid af CPU-stien.
-export type GlMethodId = 'hatch' | 'engraving' | 'woodEngraving';
+export type GlMethodId = 'hatch' | 'engraving' | 'woodEngraving' | 'halftone';
 export type LineMethodId = GlMethodId;
 
 const shaders: Record<GlMethodId, string> = {
-  hatch: hatchShader, engraving: engravingShader, woodEngraving: woodEngravingShader,
+  hatch: hatchShader, engraving: engravingShader, woodEngraving: woodEngravingShader, halftone: halftoneShader,
 };
 
 export const hasGlShader = (id: LineMethodId): id is GlMethodId => id in shaders;

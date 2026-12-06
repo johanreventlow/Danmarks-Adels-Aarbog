@@ -39,10 +39,10 @@ const settings = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper
 
 // Et felt pr. metode, der ændrer selve mønstret (bruges til cache-nøglen).
 const patternChange = {
-  hatch: { spacing: 9 }, engraving: { spacing: 9 }, woodEngraving: { spacing: 9 },
+  hatch: { spacing: 9 }, engraving: { spacing: 9 }, woodEngraving: { spacing: 9 }, halftone: { screenPeriod: 9 },
 } as const;
 
-describe.each(['hatch', 'engraving', 'woodEngraving'] as const)('Canvasmetoden %s', id => {
+describe.each(['hatch', 'engraving', 'woodEngraving', 'halftone'] as const)('Canvasmetoden %s', id => {
   it('registreres som tilgængelig canvasmetode', () => {
     expect(getMethod(id)).toMatchObject({ kind: 'canvas', available: true });
   });

@@ -1,7 +1,7 @@
 import { isHex } from './color';
 import {
-  defaultEngraving, defaultHatch, defaultHeraldic, defaultWoodEngraving, engravingFields, hatchFields,
-  heraldicFields, TINCTURES, woodEngravingFields,
+  defaultEngraving, defaultHalftone, defaultHatch, defaultHeraldic, defaultWoodEngraving, DOT_SHAPES, engravingFields,
+  halftoneFields, hatchFields, heraldicFields, TINCTURES, woodEngravingFields,
 } from './line-settings';
 import type { HeraldicNumbers, NumericField } from './line-settings';
 import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: LabSettings = {
       toneBias: 0,
     },
     hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
-    woodEngraving: defaultWoodEngraving,
+    woodEngraving: defaultWoodEngraving, halftone: defaultHalftone,
   },
 };
 
@@ -49,6 +49,7 @@ export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SE
       ...base.methods,
       css: { ...base.methods.css, ...override.methods?.css },
       woodEngraving: { ...base.methods.woodEngraving, ...override.methods?.woodEngraving },
+      halftone: { ...base.methods.halftone, ...override.methods?.halftone },
       heraldic: mergeHeraldic(base.methods.heraldic, override.methods?.heraldic),
       hatch: {
         ...base.methods.hatch, ...override.methods?.hatch,
@@ -184,6 +185,8 @@ export function parseSettings(text: string): LabSettings {
   const heraldic = parseHeraldic(optionalObject(methods.heraldic, 'Heraldisk skravering'));
   const wood = optionalObject(methods.woodEngraving, 'Træstik');
   const { washColor: woodWash, ...woodDefaults } = defaultWoodEngraving;
+  const halftone = optionalObject(methods.halftone, 'Rastertryk');
+  const { washColor: halftoneWash, dotShape, ...halftoneDefaults } = defaultHalftone;
   const { thresholds, washColor: hatchWash, ...hatchDefaults } = defaultHatch;
   const { rippleCenter, washColor: engravingWash, ...engravingDefaults } = defaultEngraving;
   const hatchNumbers = numericFields(hatch, hatchDefaults, hatchFields);
@@ -226,6 +229,11 @@ export function parseSettings(text: string): LabSettings {
       woodEngraving: {
         ...numericFields(wood, woodDefaults, woodEngravingFields),
         washColor: color(wood.washColor, woodWash, 'Laveringsfarve'),
+      },
+      halftone: {
+        ...numericFields(halftone, halftoneDefaults, halftoneFields),
+        dotShape: option(halftone.dotShape, dotShape, DOT_SHAPES, 'Prikform'),
+        washColor: color(halftone.washColor, halftoneWash, 'Laveringsfarve'),
       },
       hatch: {
         ...hatchNumbers,

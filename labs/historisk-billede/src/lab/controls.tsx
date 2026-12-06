@@ -1,7 +1,9 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isHex, rgbToHex } from '../engine/color';
-import { engravingFields, hatchFields, woodEngravingFields } from '../engine/line-settings';
+import {
+  DOT_SHAPE_NAMES, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, woodEngravingFields,
+} from '../engine/line-settings';
 import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
 import { availableMethods } from '../engine/registry';
@@ -70,15 +72,17 @@ export function MethodSelect({ method, onChange, label = 'Metode' }: {
   );
 }
 
-type SectionMethod = 'woodEngraving';
+type SectionMethod = 'woodEngraving' | 'halftone';
+type SectionValues = Record<string, number | string>;
 
 // Fælles sektion for de enkle linjemetoder: nulstil, skydere, laveringsfarve og eventuelle ekstrafelter.
-function PatternSection({ id, title, fields, settings, onChange, children }: {
+function PatternSection({ id, title, fields, settings, onChange, extra }: {
   id: SectionMethod; title: string; fields: NumericField<Record<string, number>>[];
-  settings: LabSettings; onChange: (settings: LabSettings) => void; children?: ReactNode;
+  settings: LabSettings; onChange: (settings: LabSettings) => void;
+  extra?: (values: SectionValues, update: (change: SectionValues) => void) => ReactNode;
 }) {
-  const values = settings.methods[id] as unknown as Record<string, number | string>;
-  const update = (change: Record<string, number | string>) =>
+  const values = settings.methods[id] as unknown as SectionValues;
+  const update = (change: SectionValues) =>
     onChange({ ...settings, methods: { ...settings.methods, [id]: { ...settings.methods[id], ...change } } });
   return (
     <fieldset className="pattern-fields">
@@ -91,7 +95,7 @@ function PatternSection({ id, title, fields, settings, onChange, children }: {
       ))}
       <ColorControl label="Laveringsfarve" value={values.washColor as string}
         onChange={washColor => update({ washColor })} />
-      {children}
+      {extra?.(values, update)}
     </fieldset>
   );
 }
@@ -214,6 +218,18 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
           {method === 'woodEngraving' && (
             <PatternSection id="woodEngraving" title="Træstik" fields={woodEngravingFields}
               settings={settings} onChange={onChange} />
+          )}
+          {method === 'halftone' && (
+            <PatternSection id="halftone" title="Rastertryk" fields={halftoneFields}
+              settings={settings} onChange={onChange}
+              extra={(values, update) => (
+                <label className="field">Prikform
+                  <select value={values.dotShape as string}
+                    onChange={event => update({ dotShape: event.currentTarget.value })}>
+                    {DOT_SHAPES.map(shape => <option key={shape} value={shape}>{DOT_SHAPE_NAMES[shape]}</option>)}
+                  </select>
+                </label>
+              )} />
           )}
           {method === 'css' && (
             <>

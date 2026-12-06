@@ -1,5 +1,5 @@
 export type MethodId =
-  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving';
+  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving' | 'halftone';
 export type ProfileId = 'monochrome' | 'heraldic' | 'portrait-engraving' | 'architectural' | 'original-print';
 export type Background = 'white' | 'paper' | 'textured';
 export type ExportMode = 'shown' | 'transparent';
@@ -98,6 +98,21 @@ export interface WoodEngravingSettings {
 }
 
 export type Tincture ='sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
+export type DotShape = 'rund' | 'kæde' | 'linje';
+
+// J: rastertryk (autotypi). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
+export interface HalftoneSettings {
+  screenPeriod: number;
+  screenAngle: number;
+  dotShape: DotShape;
+  // Trykfarve, der flyder ud: gør mellemtoner mørkere (0 = ingen).
+  dotGain: number;
+  edgeStrength: number;
+  minPeriodPx: number;
+  wash: number;
+  washColor: string;
+}
+
 export type TinctureChoice = Tincture | 'natur';
 export type PatternChoice = 'standard' | 'ingen' | 'dækkende' | 'diamantgitter';
 
@@ -136,6 +151,7 @@ export interface LabSettings {
     engraving: EngravingSettings;
     heraldic: HeraldicSettings;
     woodEngraving: WoodEngravingSettings;
+    halftone: HalftoneSettings;
   };
 }
 
@@ -150,6 +166,7 @@ export interface SettingsOverride {
     engraving?: Partial<EngravingSettings>;
     heraldic?: Partial<HeraldicSettings>;
     woodEngraving?: Partial<WoodEngravingSettings>;
+    halftone?: Partial<HalftoneSettings>;
   };
 }
 

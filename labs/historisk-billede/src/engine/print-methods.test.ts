@@ -64,6 +64,43 @@ function coverage({ data, width }: ImageData, inside: (x: number, y: number) => 
   return sum / count;
 }
 
+describe('J · Rastertryk', () => {
+  const screen = (override: object = {}): SettingsOverride => ({ methods: { halftone: { dotGain: 0, ...override } } });
+
+  it.each([30, 70, 128, 180, 225])('har dækning omkring 1 − lys på en jævn flade (grå %s, ingen dot gain)', async grey => {
+    const result = await render('halftone', grey, screen(), 160, 2);
+    expect(Math.abs(coverage(result) - (1 - grey / 255))).toBeLessThan(0.08);
+  });
+
+  it.each(['kæde', 'linje'] as const)('holder dækningen for prikformen %s', async dotShape => {
+    const result = await render('halftone', 128, screen({ dotShape }), 160, 2);
+    expect(Math.abs(coverage(result) - (1 - 128 / 255))).toBeLessThan(0.08);
+  });
+
+  it('ændrer billedet med prikformen', async () => {
+    const round = (await render('halftone', 128, screen({ dotShape: 'rund' }))).data.slice();
+    const chain = (await render('halftone', 128, screen({ dotShape: 'kæde' }))).data.slice();
+    const line = (await render('halftone', 128, screen({ dotShape: 'linje' }))).data.slice();
+    expect(chain).not.toEqual(round);
+    expect(line).not.toEqual(round);
+    expect(line).not.toEqual(chain);
+  });
+
+  it('gør mellemtoner mørkere med dot gain', async () => {
+    const plain = coverage(await render('halftone', 128, screen()));
+    const gained = coverage(await render('halftone', 128, screen({ dotGain: 0.25 })));
+    expect(gained).toBeGreaterThan(plain + 0.1);
+  });
+
+  it('afviser en ugyldig prikform med dansk tekst og bevarer gyldige gennem JSON', () => {
+    expect(() => parseSettings('{"version":1,"methods":{"halftone":{"dotShape":"firkant"}}}'))
+      .toThrow('Prikform skal være en af værdierne rund, kæde, linje.');
+    const settings = mergeSettings({ methods: { halftone: { dotShape: 'kæde', screenPeriod: 3.5, wash: 0.3 } } });
+    expect(parseSettings(serializeSettings(settings))).toEqual(settings);
+    expect(parseSettings('{"version":1}').methods.halftone).toMatchObject({ dotShape: 'rund', screenAngle: 45 });
+  });
+});
+
 describe('G · Træstik', () => {
   const wood = (override: object = {}): SettingsOverride => ({ methods: { woodEngraving: override } });
 
