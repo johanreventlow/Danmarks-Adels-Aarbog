@@ -360,6 +360,9 @@ export function FeedStreamView({
     if (!stream || stream.done() || uddelerRef.current) return;
     // Samlekortet beskriver dagens endelige pulje.
     const alleKilderKlar = alleAfgjortRef.current;
+    // Den automatiske påfyldning venter på alle kilder: viste blade nulstilles aldrig, så blade
+    // trukket fra den tidlige pulje ville stå uden biografi resten af besøget. Knappen virker altid.
+    if (!flytFokus && !alleKilderKlar) return;
     const next = delUd(stream, shownRef.current).filter((c) => alleKilderKlar || c.kind !== 'samle');
     if (next.length > 0) {
       if (flytFokus) fokusKortRef.current = next[0].id;

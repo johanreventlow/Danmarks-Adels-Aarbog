@@ -12,6 +12,9 @@ export function Murvaerk({ children, uddeler, onStoerrelsesaendring }: {
   const breddeRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const synkroniserRef = useRef<(() => void) | null>(null);
+  // Callbacken læses via en ref, så en ny identitet ikke genskaber observatøren og nulstiller spalterne.
+  const onStoerrelsesaendringRef = useRef(onStoerrelsesaendring);
+  onStoerrelsesaendringRef.current = onStoerrelsesaendring;
   const kanMaale = typeof ResizeObserver !== 'undefined';
 
   useLayoutEffect(() => {
@@ -51,7 +54,7 @@ export function Murvaerk({ children, uddeler, onStoerrelsesaendring }: {
     const observer = new ResizeObserver((entries) => {
       if (entries.every((entry) => entry.target === breddemaaler) && bredde === container.getBoundingClientRect().width) return;
       maalOgPlacer();
-      onStoerrelsesaendring();
+      onStoerrelsesaendringRef.current();
     });
     // Mål bredden på et bladløst element med samme bredde, så murværkets egen højde
     // ikke udløser en ny måling, hver gang placeringen ændres.
@@ -76,12 +79,12 @@ export function Murvaerk({ children, uddeler, onStoerrelsesaendring }: {
       observer.disconnect();
       synkroniserRef.current = null;
     };
-  }, [kanMaale, onStoerrelsesaendring]);
+  }, [kanMaale]);
 
   useLayoutEffect(() => {
     // Mål og placér i samme layout-effekt, så både fokus og bundtjek ser den færdige placering.
     synkroniserRef.current?.();
-  }, [children, kanMaale, onStoerrelsesaendring]);
+  }, [children, kanMaale]);
 
   return (
     <>

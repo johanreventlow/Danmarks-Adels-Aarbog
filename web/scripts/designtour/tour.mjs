@@ -17,9 +17,9 @@ fs.mkdirSync(OUT, { recursive: true });
 // actions: click (synlig tekst)|role ([rolle, tilgængeligt navn])|css|fill|key|move|scroll.
 const STEPS = [
   { out: 'a-home', path: '/', full: true },
-  // Feedet på hovedsiden (fase 4): første uddeling, og knappen vender seks blade mere.
+  // Feedet på hovedsiden: første uddeling, og rulning nær bunden henter flere blade.
   { out: 'a-home-feed', path: '/', actions: [{ scroll: 600 }] },
-  { out: 'a-home-vend', path: '/', actions: [{ scroll: 600 }, { click: 'Vend seks blade mere', exact: true }, { scroll: 900 }] },
+  { out: 'a-home-vend', path: '/', actions: [{ scroll: 600 }, { scroll: 3200 }, { scroll: 900 }] },
   // Hovedsidens tre indgange; slutadresserne skal være /soeg?q=Reventlow, /slaegt/reventlow og /slaegtskab.
   { out: 'a-home-soeg', path: '/', actions: [{ fill: ['#forside-soeg', 'Reventlow'] }, { key: 'Enter' }] },
   { out: 'a-home-register', path: '/', actions: [{ css: 'a[href="/slaegt/reventlow"]:has(> span)' }] },
@@ -93,7 +93,7 @@ const STEPS = [
   { out: 'c-red-redaktion', path: '/redaktion', role: 'redaktion' },
   { out: 'd-mobile-home', path: '/', w: 390, h: 844 },
   { out: 'd-mobile-home-feed', path: '/', w: 390, h: 844, actions: [{ move: [200, 600] }, { scroll: 700 }] },
-  { out: 'd-mobile-home-vend', path: '/', w: 390, h: 844, actions: [{ move: [200, 600] }, { scroll: 3200 }, { click: 'Vend seks blade mere', exact: true }, { scroll: 600 }] },
+  { out: 'd-mobile-home-vend', path: '/', w: 390, h: 844, actions: [{ move: [200, 600] }, { scroll: 3200 }, { scroll: 3200 }, { scroll: 600 }] },
   { out: 'd-mobile-menu', path: '/', w: 390, h: 844, actions: [{ role: ['button', 'Menu'] }, { role: ['button', 'Slægter'] }] },
   { out: 'd-mobile-menu-aaben', path: '/', w: 390, h: 844, actions: [{ role: ['button', 'Menu'] }] },
   { out: 'd-mobile-bjaelke', path: '/slaegt/reventlow/stamtrae', w: 390, h: 844 },
