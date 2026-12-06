@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { loadExtraSamples, PREFERRED_DEFAULT_ID } from '../samples';
 import { useSource } from '../components/useSource';
-import { surfaceCss } from '../engine/paper';
-import { SURFACE_NAMES, SURFACES } from '../engine/theme';
+import { SURFACE_NAMES, SURFACES, surfaceHex } from '../engine/theme';
 import { mergeSettings } from '../engine/settings-io';
 import type { GradientPath, LabSettings, MethodId } from '../engine/types';
 import { Benchmark } from './Benchmark';
@@ -95,7 +95,10 @@ export function App() {
             gradientPath={gradientPath} onPath={setGradientPath} source={source} />
         </aside>
 
-        <main className="work-area" style={surfaceCss(settings.global)}>
+        {/* Fladen vises i billedfelterne (lab.css: .card-result, .split-image, .size-strip), ikke bag fanerne,
+            så mørk flade ikke gør laboratoriets egen tekst ulæselig. */}
+        <main className="work-area" data-surface={settings.global.background}
+          style={{ '--lab-surface': surfaceHex(settings.global.background) } as CSSProperties}>
           <div className="work-header">
             <div className="tabs" role="tablist" aria-label="Visninger" ref={tabsRef}>
               {tabs.map(([id, title], index) => (

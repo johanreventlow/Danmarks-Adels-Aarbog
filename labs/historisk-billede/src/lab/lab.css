@@ -189,6 +189,10 @@ img { max-width: 100%; }
 .method-description { min-height: 2.75em; color: var(--c-ink-secondary); margin: .35rem 0 .65rem; }
 .method-pending { margin: .4rem 0 0; }
 .card-result { outline: 1px solid var(--c-line); }
+/* Fladen vises rundt om billedet (box-shadow ændrer ikke layoutet); på de lyse flader er den diskret. */
+.card-result, .split-image { box-shadow: 0 0 0 .5rem var(--lab-surface, transparent); }
+.size-strip { background: var(--lab-surface, transparent); }
+.work-area[data-surface="inverse"] .card-result, .work-area[data-surface="inverse"] .split-image { outline: none; }
 .card-meta > p { margin: .65rem 0 .5rem; color: var(--c-ink-muted); font-family: var(--font-mono); font-size: .75rem; }
 .card-meta .status { margin: .35rem 0 0; color: var(--c-danger); font-family: var(--font-sans); font-size: .82rem; }
 
