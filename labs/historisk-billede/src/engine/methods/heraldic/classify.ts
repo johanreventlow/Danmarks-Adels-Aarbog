@@ -39,7 +39,10 @@ export function classify(lab: Oklab): Classification {
 
   const achromatic = ramp(ACHROMATIC_CHROMA - chroma, 0.03);
   candidates.push({ category: 'sølv', confidence: Math.min(achromatic, ramp(lightness - 0.72, 0.12)) });
-  candidates.push({ category: 'sort', confidence: Math.min(achromatic, ramp(0.3 - lightness, 0.12)) });
+  // Sort (sabel) tegnes i digitale våbner ofte som mørkegrå (#333–#4a4a4a, OKLab L ≈ 0,32–0,42), så de sorte
+  // konturer og indre detaljer kan ses. Al mørk, farveløs grå er derfor sort; tilliden er 0,5 ved L = 0,46.
+  // Mellemgrå (L ≈ 0,5–0,7) forbliver usikker: den kan lige så vel være skygget sølv.
+  candidates.push({ category: 'sort', confidence: Math.min(achromatic, ramp(0.46 - lightness, 0.1)) });
 
   const chromatic = ramp(chroma - ACHROMATIC_CHROMA, 0.06);
   for (const [category, { center, half, lightness: [low, high] }] of Object.entries(HUES)) {

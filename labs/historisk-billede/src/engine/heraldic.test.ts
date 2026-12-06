@@ -63,6 +63,18 @@ describe('Klassifikation af klyngecentroider', () => {
     expect(isUncertain(result, defaultHeraldic.uncertaintyThreshold)).toBe(false);
   });
 
+  // Digitale våbentegninger bruger ofte mørkegrå for sort, så konturer og detaljer kan ses.
+  it.each(['#333333', '#3c3c3c', '#444444', '#3a3c3e'])('mørkegrå %s er sikker sort', hex => {
+    const result = classify(lab(hex));
+    expect(result.best.category).toBe('sort');
+    expect(isUncertain(result, defaultHeraldic.uncertaintyThreshold)).toBe(false);
+  });
+
+  it('mellemgrå er ikke sort', () => {
+    expect(classify(lab('#777777')).best.category === 'sort'
+      && !isUncertain(classify(lab('#777777')), defaultHeraldic.uncertaintyThreshold)).toBe(false);
+  });
+
   it.each(['#9a9a9a', '#e8892a'])('%s er usikker og har to kandidater', hex => {
     const result = classify(lab(hex));
     expect(isUncertain(result, defaultHeraldic.uncertaintyThreshold)).toBe(true);
