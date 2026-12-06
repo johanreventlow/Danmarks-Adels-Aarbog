@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+# Web-appens egne billeder (rettigheder mest »ukendt«) — hentes lokalt med scripts/hent-webapp-billeder.mjs
+public/samples/webapp/
+# Projektejerens egne lokale testbilleder (kopieret ind manuelt)
+public/samples/lokal/
+# Lokale skærmbilleder fra måle-/screenshot-kørsler
+skaermbilleder/

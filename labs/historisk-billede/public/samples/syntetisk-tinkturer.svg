@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560">
+  <!-- Syntetisk testbillede til metode F (heraldisk skravering). Lavet til laboratoriet, ingen ophavsret.
+       Rækken øverst: de syv tinkturer som rene flader. Rækken nederst: samme farver med skygge,
+       højlys og en skrå delingslinje, så klassifikation af antialiasing og toning kan afprøves. -->
+  <defs>
+    <path id="skjold" d="M10 10 H130 V100 C130 150 100 175 70 190 C40 175 10 150 10 100 Z"/>
+    <linearGradient id="skygge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect width="1120" height="560" fill="#ffffff" fill-opacity="0"/>
+  <g font-family="Georgia, serif" font-size="18" text-anchor="middle" fill="#111">
+    <g transform="translate(10,10)"><use href="#skjold" fill="#ffffff" stroke="#111" stroke-width="3"/><text x="70" y="225">Sølv</text></g>
+    <g transform="translate(170,10)"><use href="#skjold" fill="#f2c200" stroke="#111" stroke-width="3"/><text x="70" y="225">Guld</text></g>
+    <g transform="translate(330,10)"><use href="#skjold" fill="#d0161e" stroke="#111" stroke-width="3"/><text x="70" y="225">Rød</text></g>
+    <g transform="translate(490,10)"><use href="#skjold" fill="#1f5fb4" stroke="#111" stroke-width="3"/><text x="70" y="225">Blå</text></g>
+    <g transform="translate(650,10)"><use href="#skjold" fill="#111111" stroke="#111" stroke-width="3"/><text x="70" y="225">Sort</text></g>
+    <g transform="translate(810,10)"><use href="#skjold" fill="#138a36" stroke="#111" stroke-width="3"/><text x="70" y="225">Grøn</text></g>
+    <g transform="translate(970,10)"><use href="#skjold" fill="#7b2a7f" stroke="#111" stroke-width="3"/><text x="70" y="225">Purpur</text></g>
+
+    <!-- Nederste række: toning + skrå deling (antialiaserede kanter) -->
+    <g transform="translate(10,290)">
+      <clipPath id="c1"><use href="#skjold"/></clipPath>
+      <g clip-path="url(#c1)"><rect width="140" height="200" fill="#d0161e"/><polygon points="0,0 140,0 140,140" fill="#ffffff"/><rect width="140" height="200" fill="url(#skygge)"/></g>
+      <use href="#skjold" fill="none" stroke="#111" stroke-width="3"/><text x="70" y="225">Sølv/rød</text>
+    </g>
+    <g transform="translate(170,290)">
+      <clipPath id="c2"><use href="#skjold"/></clipPath>
+      <g clip-path="url(#c2)"><rect width="140" height="200" fill="#1f5fb4"/><polygon points="0,0 140,0 0,140" fill="#f2c200"/><rect width="140" height="200" fill="url(#skygge)"/></g>
+      <use href="#skjold" fill="none" stroke="#111" stroke-width="3"/><text x="70" y="225">Guld/blå</text>
+    </g>
+    <g transform="translate(330,290)">
+      <clipPath id="c3"><use href="#skjold"/></clipPath>
+      <g clip-path="url(#c3)"><rect width="140" height="200" fill="#138a36"/><rect x="0" y="0" width="70" height="200" fill="#7b2a7f"/><rect width="140" height="200" fill="url(#skygge)"/></g>
+      <use href="#skjold" fill="none" stroke="#111" stroke-width="3"/><text x="70" y="225">Purpur/grøn</text>
+    </g>
+    <g transform="translate(490,290)">
+      <clipPath id="c4"><use href="#skjold"/></clipPath>
+      <g clip-path="url(#c4)"><rect width="140" height="200" fill="#ffffff"/><rect x="0" y="60" width="140" height="50" fill="#111111"/><rect width="140" height="200" fill="url(#skygge)"/></g>
+      <use href="#skjold" fill="none" stroke="#111" stroke-width="3"/><text x="70" y="225">Sølv/sort</text>
+    </g>
+    <g transform="translate(650,290)">
+      <!-- Usikre farver: grå (stål/sølv?), orange (guld/rød?), lyseblå, brun -->
+      <rect x="10" y="10" width="60" height="85" fill="#9a9a9a"/>
+      <rect x="70" y="10" width="60" height="85" fill="#e8892a"/>
+      <rect x="10" y="95" width="60" height="85" fill="#8fb8e0"/>
+      <rect x="70" y="95" width="60" height="85" fill="#7a4b2a"/>
+      <rect x="10" y="10" width="120" height="170" fill="none" stroke="#111" stroke-width="3"/>
+      <text x="70" y="225">Usikre</text>
+    </g>
+    <g transform="translate(810,290)" font-size="15">
+      <text x="140" y="40" text-anchor="middle">Grøn: skrå streger fra øverst venstre</text>
+      <text x="140" y="62" text-anchor="middle">til nederst højre (set fra beskueren).</text>
+      <text x="140" y="96" text-anchor="middle">Purpur: fra øverst højre</text>
+      <text x="140" y="118" text-anchor="middle">til nederst venstre.</text>
+      <text x="140" y="152" text-anchor="middle">Kontrollér retningerne med øjet.</text>
+    </g>
+  </g>
+</svg>
