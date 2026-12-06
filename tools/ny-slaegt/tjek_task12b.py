@@ -21,7 +21,7 @@ PROFILE_FILES = {
     "persona": "daa-2018-20-r2-persona-v1.json",
     "header": "daa-2018-20-r2-header-v1.json",
     "placering": "daa-2018-20-r2-placement-v1.json",
-    "forslag": "daa-2018-20-r2*interpretation-proposal-v1.json",
+    "forslag": "daa-2018-20-r2*interpretation-proposal-v2.json",
 }
 ANTAL = {"structure_create": 3, "source_evidence": 104, "clause_evidence": 104,
          "record_persona_create": 101, "header_evidence": 44, "record_placement": 93}

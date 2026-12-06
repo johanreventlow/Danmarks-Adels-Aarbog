@@ -546,6 +546,9 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture",
              "input_sha256": "a" * 64, "forslag": []}
             for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    assert len(rows) == 5
+    for row, n in zip(rows, [0, 1, 0, 3, 0]):
+        row["antal_ukendte_praedikater"] = n
     result = {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol", "runner_output": rows}
     out = write(tmp_path / "svar.json", result)
     frozen = tmp_path / "frozen"
@@ -553,6 +556,10 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     assert main([*argv, str(frozen)]) == 0
     package = read(frozen / "s3-pakke.json")
     assert package["profiles"] == profiles
+    assert package["antal_ukendte_praedikater"] == 4
+    assert {row["noegle"]["record_key"]: row["antal_ukendte_praedikater"] for row in package["runner_output"]} == {
+        row["noegle"]["record_key"]: row["antal_ukendte_praedikater"] for row in rows
+    }
     assert Counter(row["profile_id"] for row in package["runner_output"]) == {
         "forslag-person_post": 3, "forslag-slaegt_tekst": 2,
     }
@@ -611,3 +618,27 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     write(out, {**result, "runner_output": rows[:-1]})
     assert main([*argv, str(tmp_path / "incomplete")]) == 2
     assert not (tmp_path / "incomplete").exists()
+
+
+@pytest.mark.parametrize("count", [None, -1, 1.0, True, "1"])
+def test_s3_frysning_afviser_ugyldig_praedikattaelling(inputs, tmp_path, capsys, count):
+    from prepare_import_chain import main
+
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert prepare(inputs, first) == 0
+    preview = read(first / "preview.json")
+    mentions = write(tmp_path / "mentions.json", mention_export(preview))
+    assert resume(first, mentions, second) == 0
+    rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture",
+             "input_sha256": "a" * 64, "forslag": [], "antal_ukendte_praedikater": 0}
+            for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    if count is None:
+        del rows[0]["antal_ukendte_praedikater"]
+    else:
+        rows[0]["antal_ukendte_praedikater"] = count
+    out = write(tmp_path / "svar.json", {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol",
+                                        "runner_output": rows})
+    frozen = tmp_path / "frozen"
+    assert main(["--fra", str(second), "--s3-output", str(out), "--ud-mappe", str(frozen)]) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_PRAEDIKATTAELLING_UGYLDIG"
+    assert not frozen.exists()

@@ -592,8 +592,17 @@ def run_codex(argv: Sequence[str], *, cwd: str | None = None, timeout: int = 600
     return completed.stdout, extract_last_message(completed.stdout)
 
 
+def svar_ugyldigt_efter_frasortering(gyldige, afviste, *, frasorter_ukendt_praedikat: bool) -> bool:
+    """Et svar med kun afviste claims kan bruges tomt, hvis v2 tillader alle afvisningerne."""
+    return bool(afviste) and not gyldige and (
+        not frasorter_ukendt_praedikat
+        or any(a["fejl"] != "RUNNER_CLAIM_PREDICATE_INVALID" for a in afviste)
+    )
+
+
 def run_record(export: Mapping[str, Any], *, ident: Mapping[str, Any], cache: ResponseCache,
-               run=run_codex, argv: Sequence[str] | None = None, cwd: str | None = None) -> RecordOutcome:
+               run=run_codex, argv: Sequence[str] | None = None, cwd: str | None = None,
+               frasorter_ukendt_praedikat: bool = False) -> RecordOutcome:
     """Kør én record gennem modellen, eller hent den fra cachen.
 
     Fail-closed hele vejen: et svar, der ikke kan valideres, cachelagres **ikke**
@@ -624,7 +633,8 @@ def run_record(export: Mapping[str, Any], *, ident: Mapping[str, Any], cache: Re
             # Ikke-liste-container (review 36, K2): også en gammel cachefil fældes.
             return RecordOutcome(record_key, "failed", error_kind="validation_failed",
                                  usage=hit.get("usage"), from_cache=True)
-        if afviste and not gyldige:
+        if svar_ugyldigt_efter_frasortering(gyldige, afviste,
+                                          frasorter_ukendt_praedikat=frasorter_ukendt_praedikat):
             return RecordOutcome(record_key, "failed", error_kind="validation_failed",
                                  usage=hit.get("usage"), from_cache=True)
         return RecordOutcome(record_key, "green" if not afviste else "delvis",
@@ -679,8 +689,8 @@ def run_record(export: Mapping[str, Any], *, ident: Mapping[str, Any], cache: Re
         # En `claims`, der ikke er en liste, er et skemabrud på linje med en manglende
         # nøgle (review 36, K2) — og må aldrig nå cachen.
         return RecordOutcome(record_key, "failed", error_kind="schema_violation", usage=usage)
-    if afviste and not gyldige:
-        # Intet brugbart kom igennem — det er en ægte fejl, ikke en delvis succes.
+    if svar_ugyldigt_efter_frasortering(gyldige, afviste,
+                                      frasorter_ukendt_praedikat=frasorter_ukendt_praedikat):
         return RecordOutcome(record_key, "failed", error_kind="validation_failed", usage=usage)
 
     # Cachen gemmer det RÅ svar; valideringen køres igen ved hvert opslag, så en

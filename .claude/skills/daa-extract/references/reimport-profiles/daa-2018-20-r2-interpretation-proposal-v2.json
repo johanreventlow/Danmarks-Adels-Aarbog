@@ -1,5 +1,5 @@
 {
-  "profile_id": "daa-2018-20-r2-interpretation-proposal-v1",
+  "profile_id": "daa-2018-20-r2-interpretation-proposal-v2",
   "profile_version": "1.0.0",
   "source_id": 1,
   "edition": "2018-20",
@@ -118,15 +118,12 @@
     ]
   },
   "afvisningsregel": {
-    "version": "afvisning-stop-v1",
-    "tilstand": "stop",
+    "version": "afvisning-stop-v2",
+    "tilstand": "stop-frasorter-ukendt-praedikat",
     "_kommentar": [
-      "7b L1a, review focus 5: et claim, som writeren ville afvise for hele posten, frasorteres",
-      "ikke stille her. Runneren (valgreglen) og forslagsmanifestbyggeren stopper med posten",
-      "nævnt, når det valgte svar har et prædikat, der ikke findes (writerens",
-      "REIMPORT_WRITER_PREDICATE_INACTIVE), et principal-claim på en post uden persona",
-      "(REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA), eller et prædikat, som rollekortet ikke",
-      "kender. Profiler uden denne blok frasorterer og tæller som før (4.4, II-35)."
+      "Afgørelse 2026-12-06 (7b L1a): claims med ukendt prædikat frasorteres og tælles.",
+      "De gyldige claims bruges i valgreglen og til forslag. Principal-claims på poster uden persona",
+      "og kendte prædikater uden rolle i profilens kort stopper fortsat. Kopibeviset viser tællingen."
     ]
   },
   "operation_settings": {

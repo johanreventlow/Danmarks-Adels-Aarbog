@@ -499,18 +499,18 @@ def test_r_eksporten_bruger_politikfilen_og_hasher_den():
         assert forbudt not in politik
 
 
-@pytest.mark.parametrize(("suffix", "forventet"), [
-    ("-r2", 0), ("-r2-slaegt-tekst", 0), ("", 1),
+@pytest.mark.parametrize(("suffix", "version", "forventet"), [
+    ("-r2", "v2", 0), ("-r2-slaegt-tekst", "v2", 0), ("", "v1", 1),
 ])
-def test_tekstaar_i_ledger_bundet_til_forslagsprofil(suffix, forventet):
-    sti = R2_PROFIL.with_name(f"daa-2018-20{suffix}-interpretation-proposal-v1.json")
+def test_tekstaar_i_ledger_bundet_til_forslagsprofil(suffix, version, forventet):
+    sti = R2_PROFIL.with_name(f"daa-2018-20{suffix}-interpretation-proposal-{version}.json")
     profil = evidence_runner.load_writer_profile(sti)
     metadata = profil["writer_config"]["rendition_metadata"]
     regel = evidence_runner.tekstaar_regel_tilstand(
         metadata.get("tekstaar_regel", evidence_runner.REGEL_MANGLER))
     if suffix:
         kildeprofil = evidence_runner.load_writer_profile(
-            sti.with_name(sti.name.replace("interpretation-proposal", "source-evidence")))
+            sti.with_name(f"daa-2018-20{suffix}-source-evidence-v1.json"))
         assert metadata["tekstaar_regel"] == kildeprofil["writer_config"]["rendition_metadata"]["tekstaar_regel"]
 
     tekst = "Syntetisk henvisning fra 1950."

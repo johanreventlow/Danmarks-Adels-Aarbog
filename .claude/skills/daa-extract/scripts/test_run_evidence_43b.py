@@ -23,8 +23,8 @@ from evidence_runner import sha256_text
 
 HER = Path(__file__).resolve().parent
 REFERENCER = HER.parent / "references"
-PERSON_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-interpretation-proposal-v1.json"
-SLAEGT_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v1.json"
+PERSON_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-interpretation-proposal-v2.json"
+SLAEGT_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v2.json"
 R2 = "daa-2018-20-r2-v1"
 TERRA, SOL = "gpt-6.1-terra", "gpt-6.2-sol"
 TEKST = "Henrik Prøvesen, f. 3. maj 1390 i Fiktivby, væbner."
@@ -134,6 +134,14 @@ def _ud(tmp_path):
     return json.loads((tmp_path / "o.json").read_text(encoding="utf-8"))
 
 
+def _profil_med_afvisningsregel(tmp_path, profil, tilstand):
+    data = json.loads(profil.read_text(encoding="utf-8"))
+    data["afvisningsregel"] = {"tilstand": tilstand}
+    sti = tmp_path / "forslagsprofil.json"
+    sti.write_text(json.dumps(data), encoding="utf-8")
+    return sti
+
+
 # --- designvalg 3: valget -------------------------------------------------------------------------
 
 def test_enige_svar_foerste_gaelder(tmp_path, monkeypatch, capsys):
@@ -171,6 +179,79 @@ def test_uenige_svar_sol_afgoer(tmp_path, monkeypatch, capsys):
     [ro] = ud["runner_output"]
     assert ro["model"] == SOL and ro["valg"] == "sol"
     assert sorted(c["predicate"] for c in ro["forslag"]) == ["mention.place", "person.title"]
+
+
+def test_v2_taeller_ukendte_praedikater_i_alle_koersler(tmp_path, monkeypatch, capsys):
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    records = {key: _rec(key, tekst="Prøvefigur, arkivar.") for key in ("R-1", "R-2")}
+    titel = _c("person.title", "arkivar")
+    navn = _c("person.name", "Prøvefigur")
+    ukendt = _c("mention.organization", "Fiktiv prøveværdi")
+    svar = [[titel], [titel, ukendt], [titel, ukendt], [navn], [navn, ukendt, ukendt]]
+
+    rc, kald = _koer(tmp_path, monkeypatch, svar, records=records, forslagsprofil=profil)
+
+    assert rc == 0
+    assert kald == [("R-1", TERRA), ("R-1", TERRA), ("R-2", TERRA), ("R-2", TERRA), ("R-2", SOL)]
+    ud = _ud(tmp_path)
+    foerste, andet = ud["runner_output"]
+    assert (foerste["valg"], foerste["forslag"]) == ("foerste", [titel])
+    assert (andet["valg"], andet["forslag"]) == ("sol", [navn])
+    for felt in ("runner_output", "resultater"):
+        assert [row["antal_ukendte_praedikater"] for row in ud[felt]] == [1, 3]
+    assert ud["antal_ukendte_praedikater"] == 4
+    out = capsys.readouterr().out
+    for n in (1, 3, 4):
+        assert f"antal_ukendte_praedikater={n}" in out
+    assert ukendt["value"] not in out
+
+
+def test_v2_cachegenkoersel_taeller_kun_gemte_svar(tmp_path, monkeypatch):
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    titel = _c("person.title", "væbner")
+    ukendt = _c("mention.organization", "Fiktiv prøveværdi")
+    forkert_ordinal = dict(titel, clause_ordinals=[99])
+    svar = [[ukendt, forkert_ordinal], [titel, ukendt], [titel]]
+
+    rc, kald = _koer(tmp_path, monkeypatch, svar, forslagsprofil=profil)
+    assert rc == 0 and len(kald) == 3
+    foerste = _ud(tmp_path)
+    assert _koer(tmp_path, monkeypatch, [], forslagsprofil=profil) == (0, [])
+    genkoert = _ud(tmp_path)
+
+    assert foerste["runner_output"] == genkoert["runner_output"]
+    for ud in (foerste, genkoert):
+        assert ud["antal_ukendte_praedikater"] == 1
+        for felt in ("runner_output", "resultater"):
+            assert ud[felt][0]["antal_ukendte_praedikater"] == 1
+
+
+def test_v2_genforsoeg_taeller_samme_cachede_svar_en_gang(tmp_path, monkeypatch, capsys):
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    titel = _c("person.title", "væbner")
+    ukendt = _c("mention.organization", "Fiktiv prøveværdi")
+    assert _koer(tmp_path, monkeypatch, [[titel, ukendt], [titel]], forslagsprofil=profil)[0] == 0
+    capsys.readouterr()
+
+    # Samme cachenøgle, men den gamle titel tilhører ikke længere postens persona.
+    records = {"R-1": _rec("R-1", persona="p-2")}
+    assert _koer(tmp_path, monkeypatch, [], records=records, forslagsprofil=profil) == (1, [])
+
+    assert "BUNDLE_STOPPED STOP_TERRA_VALIDATION_FAILED" in capsys.readouterr().out
+    ud = _ud(tmp_path)
+    assert ud["resultater"][0]["antal_ukendte_praedikater"] == 1
+    assert ud["antal_ukendte_praedikater"] == 1
+
+
+def test_v2_kun_ukendte_praedikater_er_et_gyldigt_tomt_svar_ogsaa_fra_cache(tmp_path, monkeypatch):
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    ukendt = _c("mention.organization", "Fiktiv prøveværdi")
+    rc, kald = _koer(tmp_path, monkeypatch, [[ukendt], [ukendt, ukendt]], forslagsprofil=profil)
+    assert rc == 0 and len(kald) == 2
+    assert _koer(tmp_path, monkeypatch, [], forslagsprofil=profil) == (0, [])
+    [row] = _ud(tmp_path)["runner_output"]
+    assert row["valg"] == "foerste" and row["forslag"] == []
+    assert row["antal_ukendte_praedikater"] == 3
 
 
 def test_genkoersel_kalder_ikke_modellen_og_kaldene_har_hver_sin_cachenoegle(tmp_path, monkeypatch, capsys):
@@ -248,7 +329,8 @@ def test_objektvaerdi_er_raw_og_normalized():
 def test_ukendt_praedikat_stopper(tmp_path, monkeypatch, capsys):
     svar = [_c("person.opfundet", "noget"), _c("person.title", "væbner")]
     records = {"R-1": _rec("R-1"), "R-2": _rec("R-2")}
-    rc, kald = _koer(tmp_path, monkeypatch, [svar, svar], records=records)
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop")
+    rc, kald = _koer(tmp_path, monkeypatch, [svar, svar], records=records, forslagsprofil=profil)
     out = capsys.readouterr().out
     assert rc == 1
     assert "STOP_PREDICATE_UNKNOWN ved R-1" in out and "BUNDLE_STOPPED" in out
@@ -282,8 +364,9 @@ def test_svar_med_kun_afviste_claims_stopper_ogsaa(tmp_path, monkeypatch, capsys
     Den strukturelle fejl stopper allerede den pågældende Terra-kørsel og går ikke videre."""
     key = "slaegt-tekst:testslaegt-a"
     records = {key: _rec(key, persona=""), "slaegt-tekst:testslaegt-b": _rec("slaegt-tekst:testslaegt-b", persona="")}
-    rc, kald = _koer(tmp_path, monkeypatch, [[claim]],
-                     records=records, forslagsprofil=SLAEGT_PROFIL)
+    profil = (_profil_med_afvisningsregel(tmp_path, SLAEGT_PROFIL, "stop")
+              if kode == "STOP_PREDICATE_UNKNOWN" else SLAEGT_PROFIL)
+    rc, kald = _koer(tmp_path, monkeypatch, [[claim]], records=records, forslagsprofil=profil)
     out = capsys.readouterr().out
     assert rc == 1 and f"{kode} ved {key}" in out
     assert kald == [(key, TERRA)]
@@ -292,7 +375,8 @@ def test_svar_med_kun_afviste_claims_stopper_ogsaa(tmp_path, monkeypatch, capsys
 def test_afvist_foerste_svar_stopper_foer_senere_svar(tmp_path, monkeypatch, capsys):
     """Et ukendt prædikat i Terra-1 stopper, selv om de senere svar kunne være gyldige."""
     god = [_c("person.title", "væbner")]
-    rc, kald = _koer(tmp_path, monkeypatch, [[_c("person.opfundet", "noget")], god, god])
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop")
+    rc, kald = _koer(tmp_path, monkeypatch, [[_c("person.opfundet", "noget")], god, god], forslagsprofil=profil)
     out = capsys.readouterr().out
     assert rc == 1 and "STOP_PREDICATE_UNKNOWN ved R-1" in out
     assert [m for _, m in kald] == [TERRA]
@@ -331,24 +415,20 @@ def test_ugyldigt_sol_svar_stopper_uden_genkoersel(tmp_path, monkeypatch, capsys
 
 
 @pytest.mark.parametrize("koersel", ["terra-1", "terra-2", "sol"])
-@pytest.mark.parametrize("fejl", ["ukendt", "principal"])
-def test_strukturel_stopfejl_i_enhver_koersel_stopper(tmp_path, monkeypatch, capsys, koersel, fejl):
-    if fejl == "principal":
-        key = "slaegt-tekst:testslaegt-a"
-        profil = SLAEGT_PROFIL
-        records = {key: _rec(key, persona="", tekst="Slægten fører navnet von Prøvesen.")}
-        god = [_c("lineage.adelsnavn", {"raw": "von Prøvesen", "normalized": None}, persona=None)]
-        anden = [_c("lineage.introduction", "En opdigtet slægtsindledning.", persona=None)]
-        daarlig = god + [_c("event.marriage", {"raw": "Gift med Testdatter", "normalized": None}, persona=None)]
-        kode = "STOP_PRINCIPAL_UDEN_PERSONA"
-    else:
-        key = "R-1"
-        profil = PERSON_PROFIL
-        records = {key: _rec(key)}
-        god = [_c("person.title", "væbner")]
-        anden = [_c("person.name", "Henrik Prøvesen")]
-        daarlig = god + [_c("person.opfundet", "noget")]
-        kode = "STOP_PREDICATE_UNKNOWN"
+@pytest.mark.parametrize(("claim", "kode"), [
+    (_c("person.name", "Prøvefigur", persona=None), "STOP_PRINCIPAL_UDEN_PERSONA"),
+    (_c("event.marriage", {"raw": "Fiktiv prøveværdi"}, persona=None), "STOP_PRINCIPAL_UDEN_PERSONA"),
+    (_c("mention.place", {"raw": "Fiktiv prøveværdi"}, persona=None), "STOP_ROLE_UNKNOWN"),
+    (_c("mention.organization", "Fiktiv prøveværdi", persona=None), "STOP_PREDICATE_UNKNOWN"),
+])
+def test_strukturel_stopfejl_i_enhver_koersel_stopper(tmp_path, monkeypatch, capsys, koersel, claim, kode):
+    key = "slaegt-tekst:test"
+    tilstand = "stop" if kode == "STOP_PREDICATE_UNKNOWN" else "stop-frasorter-ukendt-praedikat"
+    profil = _profil_med_afvisningsregel(tmp_path, SLAEGT_PROFIL, tilstand)
+    records = {key: _rec(key, persona="", tekst="Prøvefigur. Fiktiv prøveværdi.")}
+    god = [_c("lineage.adelsnavn", {"raw": "Prøvefigur"}, persona=None)]
+    anden = [_c("lineage.introduction", "Fiktiv prøveværdi.", persona=None)]
+    daarlig = god + [_c("mention.organization", "Fiktiv prøveværdi", persona=None), claim]
     svar = {"terra-1": [daarlig], "terra-2": [god, daarlig], "sol": [god, anden, daarlig]}[koersel]
     rc, kald = _koer(tmp_path, monkeypatch, svar, records=records, forslagsprofil=profil)
     assert rc == 1 and f"{kode} ved {key}" in capsys.readouterr().out
