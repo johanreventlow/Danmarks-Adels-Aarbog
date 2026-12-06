@@ -40,10 +40,14 @@ const settings = mergeSettings({ forceCpu: true, global: { ink: '#000000', paper
 // Et felt pr. metode, der ændrer selve mønstret (bruges til cache-nøglen).
 const patternChange = {
   hatch: { spacing: 9 }, engraving: { spacing: 9 }, woodEngraving: { spacing: 9 }, halftone: { screenPeriod: 9 },
-  mezzotint: { grainSize: 3 },
+  mezzotint: { grainSize: 3 }, lithograph: { grainSize: 3 },
 } as const;
 
-describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'halftone'] as const)('Canvasmetoden %s', id => {
+// Litografiens tonplade farver også tonefaldet (så billedet ikke skifter farve, når kornet går over i tone), så
+// tonefaldet ligner kun gradientkortet, når tonpladen er slået fra. Det er den eneste tilpasning af de fælles tests.
+const withoutTint: Record<string, object> = { lithograph: { tintPlate: 0 } };
+
+describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph', 'halftone'] as const)('Canvasmetoden %s', id => {
   it('registreres som tilgængelig canvasmetode', () => {
     expect(getMethod(id)).toMatchObject({ kind: 'canvas', available: true });
   });
@@ -86,7 +90,7 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'halftone'] a
     const pixels = flatSource(100);
     const faded = mergeSettings({
       global: { brightness: 0.1, gamma: 1.3, blend: 'multiply' },
-      methods: { [id]: { minPeriodPx: 16 } },
+      methods: { [id]: { minPeriodPx: 16, ...withoutTint[id] } },
     }, settings);
     await gradient.renderToCanvas(source, faded, 80, 1);
     const expected = pixels().data.slice();

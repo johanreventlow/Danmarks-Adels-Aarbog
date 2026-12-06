@@ -1,6 +1,6 @@
 import type {
-  DotShape, EngravingSettings, HalftoneSettings, HatchSettings, HeraldicSettings, MezzotintSettings, Tincture,
-  WoodEngravingSettings,
+  DotShape, EngravingSettings, HalftoneSettings, HatchSettings, HeraldicSettings, LithographSettings, MezzotintSettings,
+  Tincture, WoodEngravingSettings,
 } from './types';
 
 export const TINCTURES: readonly Tincture[] = ['sølv', 'guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'];
@@ -81,6 +81,23 @@ export const mezzotintFields: NumericField<Omit<MezzotintSettings, 'washColor'>>
 export const defaultMezzotint: MezzotintSettings = {
   grainSize: 1.1, rockerAngles: 3, softness: 0.3, shadowDepth: 0.5, edgeStrength: 0.15, minPeriodPx: 2,
   wash: 0, washColor: DEFAULT_WASH_COLOR,
+};
+
+export const lithographFields: NumericField<Omit<LithographSettings, 'tintColor' | 'washColor'>>[] = [
+  ['grainSize', 'Stenkorn (CSS-px)', 0.5, 4, 0.1],
+  ['grainContrast', 'Kornets kontrast', 0, 1],
+  ['strokeAngle', 'Kridtstrøgets vinkel (°)', -180, 180, 1],
+  ['strokeAmount', 'Kridtstrøgets styrke', 0, 1],
+  ['tintPlate', 'Tonplade', 0, 1],
+  ['highlightCut', 'Tone hvor højlys står papirhvide', 0.5, 1],
+  ['edgeStrength', 'Konturforstærkning', 0, 1],
+  ['minPeriodPx', 'Minimum kornperiode før tonefald (fysiske px)', 1, 16, 0.1],
+  [...wash],
+];
+
+export const defaultLithograph: LithographSettings = {
+  grainSize: 1, grainContrast: 0.7, strokeAngle: 35, strokeAmount: 0.35, tintPlate: 0.5, tintColor: '#e8dcc0',
+  highlightCut: 0.85, edgeStrength: 0.3, minPeriodPx: 2, wash: 0, washColor: DEFAULT_WASH_COLOR,
 };
 
 export const DOT_SHAPES: readonly DotShape[] = ['rund', 'kæde', 'linje'];

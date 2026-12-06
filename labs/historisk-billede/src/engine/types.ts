@@ -1,5 +1,5 @@
 export type MethodId =
-  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving' | 'halftone' | 'mezzotint';
+  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving' | 'halftone' | 'mezzotint' | 'lithograph';
 export type ProfileId = 'monochrome' | 'heraldic' | 'portrait-engraving' | 'architectural' | 'original-print';
 export type Background = 'white' | 'paper' | 'textured';
 export type ExportMode = 'shown' | 'transparent';
@@ -97,7 +97,7 @@ export interface WoodEngravingSettings {
   washColor: string;
 }
 
-export type Tincture ='sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
+export type Tincture = 'sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
 // H: mezzotinte (sortkunst). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
 export interface MezzotintSettings {
   grainSize: number;
@@ -111,7 +111,24 @@ export interface MezzotintSettings {
   washColor: string;
 }
 
-export type DotShape ='rund' | 'kæde' | 'linje';
+// I: litografi (kridt på kornet sten). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
+export interface LithographSettings {
+  grainSize: number;
+  grainContrast: number;
+  strokeAngle: number;
+  strokeAmount: number;
+  // Tonplade: lys farvet tone over alt undtagen højlysene (0 = ingen).
+  tintPlate: number;
+  tintColor: string;
+  // Over denne tone står papiret hvidt (skrabede højlys), uden tonplade.
+  highlightCut: number;
+  edgeStrength: number;
+  minPeriodPx: number;
+  wash: number;
+  washColor: string;
+}
+
+export type DotShape = 'rund' | 'kæde' | 'linje';
 
 // J: rastertryk (autotypi). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
 export interface HalftoneSettings {
@@ -166,6 +183,7 @@ export interface LabSettings {
     woodEngraving: WoodEngravingSettings;
     halftone: HalftoneSettings;
     mezzotint: MezzotintSettings;
+    lithograph: LithographSettings;
   };
 }
 
@@ -182,6 +200,7 @@ export interface SettingsOverride {
     woodEngraving?: Partial<WoodEngravingSettings>;
     halftone?: Partial<HalftoneSettings>;
     mezzotint?: Partial<MezzotintSettings>;
+    lithograph?: Partial<LithographSettings>;
   };
 }
 

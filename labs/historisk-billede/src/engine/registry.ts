@@ -5,13 +5,14 @@ import { hatch } from './methods/hatch';
 import { engraving } from './methods/engraving';
 import { heraldic } from './methods/heraldic';
 import { halftone } from './methods/halftone';
+import { lithograph } from './methods/lithograph';
 import { mezzotint } from './methods/mezzotint';
 import { woodEngraving } from './methods/wood-engraving';
 import type { MethodDescriptor, MethodId } from './types';
 
 export const methods: MethodDescriptor[] = [
   original, css, gradient, hatch, engraving,
-  heraldic, woodEngraving, mezzotint, halftone,
+  heraldic, woodEngraving, mezzotint, lithograph, halftone,
 ];
 
 export const availableMethods = methods.filter(method => method.available);

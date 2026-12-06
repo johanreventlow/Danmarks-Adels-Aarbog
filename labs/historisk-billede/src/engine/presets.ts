@@ -54,6 +54,7 @@ export const presets: Preset[] = [
   { title: 'Arkitekturstik', ...profiles.architectural },
   { title: 'Træstik — bogillustration', method: 'woodEngraving', settings: {} },
   { title: 'Mezzotinte — portræt', method: 'mezzotint', settings: {} },
+  { title: 'Litografi — tonet', method: 'lithograph', settings: { methods: { lithograph: { tintPlate: 0.6 } } } },
   { title: 'Rastertryk — årbog', method: 'halftone', settings: {} },
   {
     title: 'Rastertryk — sepia', method: 'halftone',

@@ -20,6 +20,8 @@ export interface LinePattern {
   // Lavering: styrke (0 = fra) og farve (#rrggbb) på tonen under stregerne.
   wash: number;
   washColor: string;
+  // Tonplade (litografi): lys farvet tone under alt undtagen de lyseste partier (tone > cut), se TINT_RAMP.
+  tint?: { amount: number; color: string; cut: number };
   uniforms: Uniforms;
   createSampler(pixels: ImageData, channels: LineChannels):
     (x: number, y: number, index: number) => { ink: number; weight: number };
@@ -53,24 +55,37 @@ export function palettes(settings: LabSettings, mode: ExportMode) {
 // hvor k = 0, stadig giver 255 i multiply på ikke-hvid baggrund).
 export const WASH_CURVE = 0.8;
 
+// Tonplade (litografi): en lys farvet tone under alt undtagen højlysene. Samme farvemodel som laveringen, blot med
+// en vægt fra tonen i stedet for skyggen:
+//   kt    = tintPlate · (1 − smoothstep(cut − 0.1, cut, toned))   (0 i højlysene, fuld i halvtoner og skygger)
+//   shift = k · (laveringsfarve − papir) + kt · (tonpladefarve − papir)
+// Tonen lægges til både mønster og tonefald (samme tillæg), så billedet ikke skifter farve ved tonefald.
+export const TINT_RAMP = 0.1;
+
 export interface WashColors {
   // 0–255, kompenseret for multiply som mønster-LUT'en.
   paper: Rgb;
   color: Rgb;
+  tint?: Rgb;
 }
 
 export type LineColors = ReturnType<typeof palettes> & { wash: WashColors };
 
-export function lineColors(settings: LabSettings, mode: ExportMode, washColor: string): LineColors {
+export function lineColors(
+  settings: LabSettings, mode: ExportMode, washColor: string, tintColor?: string,
+): LineColors {
   const colors = palettes(settings, mode);
   const { paper, blend, background } = settings.global;
   const compensate = mode === 'shown' && blend === 'multiply' && background !== 'white';
   const divisor = hexToRgb(paper);
-  const color = hexToRgb(washColor).map((value, i) => compensate && divisor[i] !== 0
+  const compensated = (hex: string) => hexToRgb(hex).map((value, i) => compensate && divisor[i] !== 0
     ? clamp(value * 255 / divisor[i], 0, 255) : value) as unknown as Rgb;
   // Papirenden af mønster-LUT'en (light = 1) er netop det kompenserede papir.
   const base: Rgb = [0, 1, 2].map(channel => sampleLut(colors.pattern, 1, channel)) as unknown as Rgb;
-  return { ...colors, wash: { paper: base, color } };
+  return {
+    ...colors,
+    wash: { paper: base, color: compensated(washColor), ...(tintColor ? { tint: compensated(tintColor) } : {}) },
+  };
 }
 
 // Under ca. 18 linjer på tværs er et stregmønster ikke længere læsbart som gravering (det bliver
@@ -89,7 +104,8 @@ export function renderLinePixels(
   const { data, width, height } = pixels;
   const sample = pattern.createSampler(pixels, channels);
   const scale = sizeWeight(width, Number(pattern.uniforms.u_spacing));
-  const { paper, color: washColor } = colors.wash;
+  const { paper, color: washColor, tint } = colors.wash;
+  const plate = pattern.tint;
   for (let row = 0, index = 0; row < height; row++) {
     for (let col = 0; col < width; col++, index++) {
       const offset = index * 4;
@@ -100,8 +116,10 @@ export function renderLinePixels(
       const light = applyInkIntensity(1 - Math.max(ink, channels.edges[index] * pattern.edgeStrength), inkIntensity);
       const luma = channels.luma[index];
       const k = pattern.wash > 0 ? pattern.wash * Math.max(1 - luma, 0) ** WASH_CURVE : 0;
+      const kt = plate && tint ? plate.amount * (1 - smoothstep(plate.cut - TINT_RAMP, plate.cut, channels.toned[index])) : 0;
       for (let channel = 0; channel < 3; channel++) {
-        const shift = k * (washColor[channel] - paper[channel]);
+        let shift = k * (washColor[channel] - paper[channel]);
+        if (kt > 0 && tint) shift += kt * (tint[channel] - paper[channel]);
         const color = sampleLut(colors.pattern, light, channel) + light * shift;
         const tone = weight === 1 ? color : sampleLut(colors.tone, luma, channel) + luma * shift;
         data[offset + channel] = tone + weight * (color - tone);
@@ -118,7 +136,7 @@ export async function renderLines(
   const resized = await resizeSource(source, width, dpr);
   const pixels = readPixels(resized.ctx);
   const channels = prefilter(pixels, settings.global, pattern.formRadiusPx);
-  const colors = lineColors(settings, mode, pattern.washColor);
+  const colors = lineColors(settings, mode, pattern.washColor, pattern.tint?.color);
   if (!settings.forceCpu && hasGlShader(pattern.id)) {
     const packed = new Uint8Array(colors.pattern.length + colors.tone.length);
     packed.set(colors.pattern);

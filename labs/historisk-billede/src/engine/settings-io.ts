@@ -1,7 +1,8 @@
 import { isHex } from './color';
 import {
-  defaultEngraving, defaultHalftone, defaultHatch, defaultHeraldic, defaultMezzotint, defaultWoodEngraving, DOT_SHAPES,
-  engravingFields, halftoneFields, hatchFields, heraldicFields, mezzotintFields, TINCTURES, woodEngravingFields,
+  defaultEngraving, defaultHalftone, defaultHatch, defaultHeraldic, defaultLithograph, defaultMezzotint,
+  defaultWoodEngraving, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, heraldicFields, lithographFields,
+  mezzotintFields, TINCTURES, woodEngravingFields,
 } from './line-settings';
 import type { HeraldicNumbers, NumericField } from './line-settings';
 import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
@@ -27,6 +28,7 @@ export const DEFAULT_SETTINGS: LabSettings = {
     },
     hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
     woodEngraving: defaultWoodEngraving, halftone: defaultHalftone, mezzotint: defaultMezzotint,
+    lithograph: defaultLithograph,
   },
 };
 
@@ -51,6 +53,7 @@ export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SE
       woodEngraving: { ...base.methods.woodEngraving, ...override.methods?.woodEngraving },
       halftone: { ...base.methods.halftone, ...override.methods?.halftone },
       mezzotint: { ...base.methods.mezzotint, ...override.methods?.mezzotint },
+      lithograph: { ...base.methods.lithograph, ...override.methods?.lithograph },
       heraldic: mergeHeraldic(base.methods.heraldic, override.methods?.heraldic),
       hatch: {
         ...base.methods.hatch, ...override.methods?.hatch,
@@ -188,6 +191,8 @@ export function parseSettings(text: string): LabSettings {
   const { washColor: woodWash, ...woodDefaults } = defaultWoodEngraving;
   const halftone = optionalObject(methods.halftone, 'Rastertryk');
   const { washColor: halftoneWash, dotShape, ...halftoneDefaults } = defaultHalftone;
+  const lithograph = optionalObject(methods.lithograph, 'Litografi');
+  const { washColor: lithographWash, tintColor, ...lithographDefaults } = defaultLithograph;
   const mezzotint = optionalObject(methods.mezzotint, 'Mezzotinte');
   const { washColor: mezzotintWash, ...mezzotintDefaults } = defaultMezzotint;
   const mezzotintNumbers = numericFields(mezzotint, mezzotintDefaults, mezzotintFields);
@@ -234,6 +239,11 @@ export function parseSettings(text: string): LabSettings {
       woodEngraving: {
         ...numericFields(wood, woodDefaults, woodEngravingFields),
         washColor: color(wood.washColor, woodWash, 'Laveringsfarve'),
+      },
+      lithograph: {
+        ...numericFields(lithograph, lithographDefaults, lithographFields),
+        tintColor: color(lithograph.tintColor, tintColor, 'Tonpladens farve'),
+        washColor: color(lithograph.washColor, lithographWash, 'Laveringsfarve'),
       },
       mezzotint: { ...mezzotintNumbers, washColor: color(mezzotint.washColor, mezzotintWash, 'Laveringsfarve') },
       halftone: {

@@ -40,7 +40,7 @@ function mean(data: Uint8ClampedArray, channel: number) {
   return sum / (data.length / 4);
 }
 
-describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'halftone'] as const)('Lavering i %s', id => {
+describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph', 'halftone'] as const)('Lavering i %s', id => {
   const withWash = (wash: number, extra = {}, base = plain) =>
     mergeSettings({ methods: { [id]: { wash, ...extra } } }, base);
 

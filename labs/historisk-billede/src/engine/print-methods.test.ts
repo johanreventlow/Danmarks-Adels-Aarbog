@@ -114,6 +114,48 @@ describe('H · Mezzotinte', () => {
   });
 });
 
+describe('I · Litografi', () => {
+  const stone = (override: object = {}): SettingsOverride => ({ methods: { lithograph: override } });
+  const mean = ({ data }: ImageData, channel: number) => {
+    let sum = 0;
+    for (let i = channel; i < data.length; i += 4) sum += data[i];
+    return sum / (data.length / 4);
+  };
+
+  it('farver mellemtoner med tonpladen, men lader højlys stå papirhvide', async () => {
+    const plain = await render('lithograph', 150, stone({ tintPlate: 0 }));
+    const tinted = await render('lithograph', 150, stone({ tintPlate: 0.8 }));
+    // Uden tonplade er blækket neutralt (R = B); med tonplade er blå svagere end rød (varm tone).
+    expect(Math.abs(mean(plain, 0) - mean(plain, 2))).toBeLessThan(0.5);
+    expect(mean(tinted, 0) - mean(tinted, 2)).toBeGreaterThan(3);
+    expect(mean(tinted, 0)).toBeLessThan(mean(plain, 0) + 0.5);
+
+    const highlights = await render('lithograph', 250, stone({ tintPlate: 1 }));
+    expect(highlights.data.every((value, i) => i % 4 === 3 || value === 255)).toBe(true);
+  });
+
+  it('har faldende blækdækning med stigende lys', async () => {
+    const values: number[] = [];
+    for (const tone of [20, 70, 120, 170, 215]) values.push(coverage(await render('lithograph', tone, stone({ tintPlate: 0 }))));
+    for (let i = 1; i < values.length; i++) expect(values[i]).toBeLessThan(values[i - 1]);
+  });
+
+  it('får kridtstrøget til at ændre billedet, men ikke gennemsnitsdækningen væsentligt', async () => {
+    const none = await render('lithograph', 128, stone({ tintPlate: 0, strokeAmount: 0 }));
+    const strong = await render('lithograph', 128, stone({ tintPlate: 0, strokeAmount: 1 }));
+    expect(strong.data).not.toEqual(none.data);
+    expect(Math.abs(coverage(strong) - coverage(none))).toBeLessThan(0.1);
+  });
+
+  it('afviser en ugyldig tonpladefarve med dansk tekst og bevarer indstillinger gennem JSON', () => {
+    expect(() => parseSettings('{"version":1,"methods":{"lithograph":{"tintColor":"gul"}}}'))
+      .toThrow('Tonpladens farve skal være en farve på formen #rrggbb.');
+    const settings = mergeSettings(stone({ tintPlate: 0.6, tintColor: '#e0d0b0', strokeAngle: -20 }));
+    expect(parseSettings(serializeSettings(settings))).toEqual(settings);
+    expect(parseSettings('{"version":1}').methods.lithograph).toMatchObject({ tintPlate: 0.5, tintColor: '#e8dcc0' });
+  });
+});
+
 describe('J · Rastertryk', () => {
   const screen = (override: object = {}): SettingsOverride => ({ methods: { halftone: { dotGain: 0, ...override } } });
 

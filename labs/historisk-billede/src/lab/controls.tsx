@@ -2,7 +2,8 @@ import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isHex, rgbToHex } from '../engine/color';
 import {
-  DOT_SHAPE_NAMES, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, mezzotintFields, woodEngravingFields,
+  DOT_SHAPE_NAMES, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, lithographFields, mezzotintFields,
+  woodEngravingFields,
 } from '../engine/line-settings';
 import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
@@ -72,7 +73,7 @@ export function MethodSelect({ method, onChange, label = 'Metode' }: {
   );
 }
 
-type SectionMethod = 'woodEngraving' | 'halftone' | 'mezzotint';
+type SectionMethod = 'woodEngraving' | 'halftone' | 'mezzotint' | 'lithograph';
 type SectionValues = Record<string, number | string>;
 
 // Fælles sektion for de enkle linjemetoder: nulstil, skydere, laveringsfarve og eventuelle ekstrafelter.
@@ -222,6 +223,14 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
           {method === 'mezzotint' && (
             <PatternSection id="mezzotint" title="Mezzotinte" fields={mezzotintFields}
               settings={settings} onChange={onChange} />
+          )}
+          {method === 'lithograph' && (
+            <PatternSection id="lithograph" title="Litografi" fields={lithographFields}
+              settings={settings} onChange={onChange}
+              extra={(values, update) => (
+                <ColorControl label="Tonpladens farve" value={values.tintColor as string}
+                  onChange={tintColor => update({ tintColor })} />
+              )} />
           )}
           {method === 'halftone' && (
             <PatternSection id="halftone" title="Rastertryk" fields={halftoneFields}

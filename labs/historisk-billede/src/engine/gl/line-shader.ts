@@ -5,7 +5,7 @@ import { woodEngravingShader } from './wood-engraving-shader';
 
 // Metoder med GLSL. Øvrige linjemetoder (CPU-only) tegnes altid af CPU-stien.
 export type GlMethodId = 'hatch' | 'engraving' | 'woodEngraving' | 'halftone';
-export type LineMethodId = GlMethodId | 'mezzotint';
+export type LineMethodId = GlMethodId | 'mezzotint' | 'lithograph';
 
 const shaders: Record<GlMethodId, string> = {
   hatch: hatchShader, engraving: engravingShader, woodEngraving: woodEngravingShader, halftone: halftoneShader,
