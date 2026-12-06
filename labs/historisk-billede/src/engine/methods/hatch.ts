@@ -14,6 +14,7 @@ function hatchPattern(settings: HatchSettings): LinePattern {
 
   return {
     id: 'hatch', edgeStrength, formRadiusPx: 0, wash: settings.wash, washColor: settings.washColor,
+    washGrain: settings.washGrain,
     uniforms: {
       u_spacing: spacing, u_lineWidth: lineWidth, u_angle: angle, u_layerAngleStep: layerAngleStep,
       u_layers: layers, u_thresholds: thresholds, u_jitter: jitter, u_minPeriod: minPeriodPx,

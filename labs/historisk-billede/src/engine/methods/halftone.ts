@@ -44,6 +44,7 @@ function halftonePattern(settings: HalftoneSettings): LinePattern {
 
   return {
     id: 'halftone', edgeStrength, formRadiusPx: period, wash: settings.wash, washColor: settings.washColor,
+    washGrain: settings.washGrain,
     uniforms: {
       u_spacing: period, u_angle: screenAngle, u_dotGain: dotGain, u_spot: [wu, wv],
       u_remapA: [remap[0], remap[1], remap[2]], u_remapB: [remap[3], remap[4], remap[5]],

@@ -36,6 +36,8 @@ uniform float u_edgeStrength;
 uniform float u_inkIntensity;
 uniform float u_opacity;
 uniform float u_wash;
+uniform float u_washGrain;
+uniform float u_washGrainPx;
 uniform vec3 u_washPaper;
 uniform vec3 u_washColor;
 
@@ -104,7 +106,15 @@ void main() {
   float ink = clamp(max(pattern.x, source.b * u_edgeStrength) * u_inkIntensity, 0.0, 1.0);
   // Lavering: samme formel som CPU-stien (se line-renderer.ts). Med u_wash = 0 er shift 0.
   float luma = unpack16(source.rg);
-  vec3 shift = u_wash * pow(max(1.0 - luma, 0.0), 0.8) * (u_washColor - u_washPaper);
+  float shadow = pow(max(1.0 - luma, 0.0), 0.8);
+  float washAmount = u_wash * shadow;
+  if (u_washGrain > 0.0 && washAmount > 0.0) {
+    // Akvatinte-korn: samme maske som CPU (washGrainMask i line-renderer.ts).
+    vec2 grainCell = floor(p / u_washGrainPx);
+    float h = fract(hashCell(grainCell) + 0.61803 * hashCell(grainCell.yx + vec2(101.0, 53.0)));
+    washAmount *= 1.0 + (smoothstep(h - 0.12, h + 0.12, shadow) - 1.0) * u_washGrain;
+  }
+  vec3 shift = washAmount * (u_washColor - u_washPaper);
   vec3 tone = palette(luma, 0.75) + luma * shift;
   vec3 stroke = palette(1.0 - ink, 0.25) + (1.0 - ink) * shift;
   OUTPUT = vec4(mix(tone, stroke, pattern.y), source.a * u_opacity);

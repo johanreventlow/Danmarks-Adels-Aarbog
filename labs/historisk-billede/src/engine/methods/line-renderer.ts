@@ -10,7 +10,7 @@ import type { LineChannels } from '../prefilter';
 import { readPixels, resizeSource } from '../source';
 import { applyInkIntensity } from '../tone';
 import type { ExportMode, LabSettings, SourceImage } from '../types';
-import { smoothstep } from './line-math';
+import { fract, hashCell, smoothstep } from './line-math';
 import { gradient } from './svg-gradient-map';
 
 export interface LinePattern {
@@ -20,6 +20,8 @@ export interface LinePattern {
   // Lavering: styrke (0 = fra) og farve (#rrggbb) på tonen under stregerne.
   wash: number;
   washColor: string;
+  // Akvatinte-korn: 0 = jævn lavering, 1 = laveringen brydes helt op i harpikskorn (se washGrainMask).
+  washGrain: number;
   // Tonplade (litografi): lys farvet tone under alt undtagen de lyseste partier (tone > cut), se TINT_RAMP.
   tint?: { amount: number; color: string; cut: number };
   uniforms: Uniforms;
@@ -54,6 +56,20 @@ export function palettes(settings: LabSettings, mode: ExportMode) {
 // Multiply: papiret og laveringsfarven kompenseres med papirfarven, ligesom mønster-LUT'en (så luma = 1,
 // hvor k = 0, stadig giver 255 i multiply på ikke-hvid baggrund).
 export const WASH_CURVE = 0.8;
+
+// Akvatinte-korn i laveringen: harpiksstøv, der skærmer pladen i prikker, så laveringen bliver kornet.
+//   k' = k · mix(1, grainMask, washGrain)      (kun hvis washGrain > 0; ellers er output uændret)
+//   grainMask = smoothstep(h − 0.12, h + 0.12, shadow),  shadow = (1 − luma)^0.8 = k / wash
+//   h = fract(hashCell(cx, cy) + 0.61803 · hashCell(cy + 101, cx + 53)),  (cx, cy) = floor(pixel / kornstørrelse)
+// Kornet er 1.2 CSS-px (· DPR) og forankret i globale pixelkoordinater. Tærsklen h er jævnt fordelt, så en
+// dybere skygge (større shadow) dækker flere korn: tættere korn i de mørke partier. Samme formel i GLSL.
+export const WASH_GRAIN_CSS_PX = 1.2;
+
+export function washGrainMask(x: number, y: number, sizePx: number, shadow: number): number {
+  const h = fract(hashCell(Math.floor(x / sizePx), Math.floor(y / sizePx))
+    + 0.61803 * hashCell(Math.floor(y / sizePx) + 101, Math.floor(x / sizePx) + 53));
+  return smoothstep(h - 0.12, h + 0.12, shadow);
+}
 
 // Tonplade (litografi): en lys farvet tone under alt undtagen højlysene. Samme farvemodel som laveringen, blot med
 // en vægt fra tonen i stedet for skyggen:
@@ -99,7 +115,7 @@ export function sizeWeight(widthPx: number, spacingPx: number): number {
 
 export function renderLinePixels(
   pixels: ImageData, channels: LineChannels, pattern: LinePattern, colors: LineColors,
-  { opacity, inkIntensity }: LabSettings['global'],
+  { opacity, inkIntensity }: LabSettings['global'], washGrainPx = WASH_GRAIN_CSS_PX,
 ) {
   const { data, width, height } = pixels;
   const sample = pattern.createSampler(pixels, channels);
@@ -115,7 +131,11 @@ export function renderLinePixels(
       const weight = sampled.weight * scale;
       const light = applyInkIntensity(1 - Math.max(ink, channels.edges[index] * pattern.edgeStrength), inkIntensity);
       const luma = channels.luma[index];
-      const k = pattern.wash > 0 ? pattern.wash * Math.max(1 - luma, 0) ** WASH_CURVE : 0;
+      const shadow = Math.max(1 - luma, 0) ** WASH_CURVE;
+      let k = pattern.wash > 0 ? pattern.wash * shadow : 0;
+      if (k > 0 && pattern.washGrain > 0) {
+        k *= 1 + (washGrainMask(col + 0.5, row + 0.5, washGrainPx, shadow) - 1) * pattern.washGrain;
+      }
       const kt = plate && tint ? plate.amount * (1 - smoothstep(plate.cut - TINT_RAMP, plate.cut, channels.toned[index])) : 0;
       for (let channel = 0; channel < 3; channel++) {
         let shift = k * (washColor[channel] - paper[channel]);
@@ -145,14 +165,14 @@ export async function renderLines(
       ...pattern.uniforms, u_edgeStrength: pattern.edgeStrength,
       u_sizeWeight: sizeWeight(pixels.width, Number(pattern.uniforms.u_spacing)),
       u_opacity: settings.global.opacity, u_inkIntensity: settings.global.inkIntensity,
-      u_wash: pattern.wash,
+      u_wash: pattern.wash, u_washGrain: pattern.washGrain, u_washGrainPx: WASH_GRAIN_CSS_PX * dpr,
       u_washPaper: colors.wash.paper.map(value => value / 255) as unknown as readonly [number, number, number],
       u_washColor: colors.wash.color.map(value => value / 255) as unknown as readonly [number, number, number],
     });
     if (result) return result;
   }
 
-  renderLinePixels(pixels, channels, pattern, colors, settings.global);
+  renderLinePixels(pixels, channels, pattern, colors, settings.global, WASH_GRAIN_CSS_PX * dpr);
   resized.ctx.putImageData(pixels, 0, 0);
   return Object.assign(resized.canvas, { renderBackend: 'CPU' as const });
 }

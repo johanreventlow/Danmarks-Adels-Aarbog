@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { washGrainMask } from './methods/line-renderer';
 import { getMethod } from './registry';
 import { mergeSettings, parseSettings, serializeSettings } from './settings-io';
 import type { SourceImage } from './types';
@@ -93,7 +94,71 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph',
   });
 });
 
+describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph', 'halftone'] as const)(
+  'Akvatinte-korn i %s', id => {
+    const grained = (washGrain: number, wash = 0.8, extra = {}) =>
+      mergeSettings({ methods: { [id]: { wash, washGrain, minPeriodPx: 16, ...extra } } }, plain);
+    const distinct = (data: Uint8ClampedArray) => new Set(Array.from(data).filter((_, i) => i % 4 === 2)).size;
+
+    it('er bit-identisk med før, når washGrain er 0 — og uden lavering uanset washGrain', async () => {
+      const pixels = flatSource(128);
+      await getMethod(id).renderToCanvas(source, grained(0, 0), 80, 1);
+      const unwashed = pixels().data.slice();
+      await getMethod(id).renderToCanvas(source, grained(1, 0), 80, 1);
+      expect(pixels().data.every((value, i) => value === unwashed[i])).toBe(true);
+
+      await getMethod(id).renderToCanvas(source, grained(0), 80, 1);
+      const smooth = pixels().data.slice();
+      await getMethod(id).renderToCanvas(source, mergeSettings({ methods: { [id]: { wash: 0.8, minPeriodPx: 16 } } }, plain), 80, 1);
+      expect(pixels().data.every((value, i) => value === smooth[i])).toBe(true);
+    });
+
+    it('bryder laveringen op i korn: en jævn tone får flere forskellige pixelværdier', async () => {
+      const pixels = flatSource(128);
+      await getMethod(id).renderToCanvas(source, grained(0), 80, 1);
+      expect(distinct(pixels().data)).toBe(1);
+      await getMethod(id).renderToCanvas(source, grained(0.9), 80, 1);
+      const withGrain = pixels().data.slice();
+      expect(distinct(withGrain)).toBeGreaterThan(1);
+      // Kornet fjerner lavering (lysere/mindre varm i gennemsnit), men farverne forbliver varme.
+      expect(mean(withGrain, 0)).toBeGreaterThan(mean(withGrain, 2));
+    });
+
+    it('lader hvidt papir stå urørt med korn', async () => {
+      const pixels = flatSource(255);
+      await getMethod(id).renderToCanvas(source, mergeSettings({ forceCpu: true, methods: { [id]: { wash: 1, washGrain: 1 } } }), 80, 1);
+      expect(pixels().data.every(value => value === 255)).toBe(true);
+    });
+  },
+);
+
+describe('Akvatinte-kornets maske', () => {
+  const density = (shadow: number) => {
+    let covered = 0;
+    for (let i = 0; i < 4000; i++) covered += washGrainMask((i % 80) * 1.2 + 0.6, Math.floor(i / 80) * 1.2 + 0.6, 1.2, shadow);
+    return covered / 4000;
+  };
+
+  it('giver tættere korn i mørke partier og næsten ingen i det helt lyse', () => {
+    expect(density(0.9)).toBeGreaterThan(density(0.5));
+    expect(density(0.5)).toBeGreaterThan(density(0.15));
+    expect(density(0)).toBeLessThan(0.1);
+  });
+
+  it('er deterministisk og forankret i pixelkoordinater', () => {
+    expect(washGrainMask(10.5, 20.5, 1.2, 0.6)).toBe(washGrainMask(10.5, 20.5, 1.2, 0.6));
+  });
+});
+
 describe('Lavering i indstillingsfiler', () => {
+  it('bevarer akvatinte-korn gennem JSON, udfylder 0 for gamle filer og afviser værdier uden for 0-1', () => {
+    expect(parseSettings('{"version":1,"methods":{"hatch":{"wash":0.3}}}').methods.hatch.washGrain).toBe(0);
+    const settings = mergeSettings({ methods: { hatch: { wash: 0.6, washGrain: 0.8 }, halftone: { washGrain: 0.4 } } });
+    expect(parseSettings(serializeSettings(settings))).toEqual(settings);
+    expect(() => parseSettings('{"version":1,"methods":{"engraving":{"washGrain":1.4}}}'))
+      .toThrow('Akvatinte-korn i laveringen skal være et tal mellem 0 og 1.');
+  });
+
   it('udfylder standarder for gamle filer uden laveringsfelter', () => {
     const imported = parseSettings('{"version":1,"methods":{"hatch":{"spacing":4},"engraving":{}}}');
     expect(imported.methods.hatch).toMatchObject({ spacing: 4, wash: 0, washColor: '#a07c4f' });

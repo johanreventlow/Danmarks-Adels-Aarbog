@@ -23,6 +23,7 @@ function woodEngravingPattern(settings: WoodEngravingSettings): LinePattern {
 
   return {
     id: 'woodEngraving', edgeStrength, formRadiusPx: 3 * spacing, wash: settings.wash, washColor: settings.washColor,
+    washGrain: settings.washGrain,
     uniforms: {
       u_spacing: spacing, u_lineWidth: maxCut, u_angle: angle, u_curvature: curvature, u_waveLength: waveLength,
       u_followForm: followForm, u_maxCut: maxCut, u_edgeHold: edgeHold, u_whiteThreshold: whiteThreshold,

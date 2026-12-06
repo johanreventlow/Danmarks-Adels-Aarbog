@@ -31,6 +31,7 @@ function mezzotintPattern(settings: MezzotintSettings): LinePattern {
 
   return {
     id: 'mezzotint', edgeStrength, formRadiusPx: 0, wash: settings.wash, washColor: settings.washColor,
+    washGrain: settings.washGrain,
     // Ingen GLSL; u_spacing bruges kun til størrelsesvægten (antal korn på tværs af billedet).
     uniforms: { u_spacing: size },
     createSampler: (_, { toned }) => {

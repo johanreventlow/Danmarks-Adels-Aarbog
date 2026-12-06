@@ -32,6 +32,7 @@ function lithographPattern(settings: LithographSettings): LinePattern {
 
   return {
     id: 'lithograph', edgeStrength, formRadiusPx: 0, wash: settings.wash, washColor: settings.washColor,
+    washGrain: settings.washGrain,
     tint: { amount: tintPlate, color: tintColor, cut: highlightCut },
     // Ingen GLSL; u_spacing bruges kun til størrelsesvægten (antal korn på tværs af billedet).
     uniforms: { u_spacing: size },

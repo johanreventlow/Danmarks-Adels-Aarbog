@@ -16,6 +16,7 @@ export type NumericField<T> = [key: keyof T, title: string, min: number, max: nu
 const minPeriod = ['minPeriodPx', 'Minimum linjeafstand før tonefald (fysiske px)', 1, 16, 0.1] as const;
 
 const wash = ['wash', 'Lavering', 0, 1] as const;
+const washGrain = ['washGrain', 'Akvatinte-korn i laveringen', 0, 1] as const;
 export const DEFAULT_WASH_COLOR = '#a07c4f';
 
 export const hatchFields: NumericField<Omit<HatchSettings, 'thresholds' | 'washColor'>>[] = [
@@ -28,6 +29,7 @@ export const hatchFields: NumericField<Omit<HatchSettings, 'thresholds' | 'washC
   ['edgeStrength', 'Konturforstærkning', 0, 1],
   [...minPeriod],
   [...wash],
+  [...washGrain],
 ];
 
 export const engravingFields: NumericField<Omit<EngravingSettings, 'rippleCenter' | 'washColor'>>[] = [
@@ -46,6 +48,7 @@ export const engravingFields: NumericField<Omit<EngravingSettings, 'rippleCenter
   ['ripple', 'Radial bølgning', 0, 1],
   [...minPeriod],
   [...wash],
+  [...washGrain],
 ];
 
 export const woodEngravingFields: NumericField<Omit<WoodEngravingSettings, 'washColor'>>[] = [
@@ -60,12 +63,13 @@ export const woodEngravingFields: NumericField<Omit<WoodEngravingSettings, 'wash
   ['edgeStrength', 'Konturforstærkning', 0, 1],
   [...minPeriod],
   [...wash],
+  [...washGrain],
 ];
 
 export const defaultWoodEngraving: WoodEngravingSettings = {
   spacing: 2.4, maxCut: 0.8, angle: 20, followForm: 0.5, curvature: 0.15, waveLength: 60,
   edgeHold: 0.6, whiteThreshold: 0.9, edgeStrength: 0, minPeriodPx: 2,
-  wash: 0, washColor: DEFAULT_WASH_COLOR,
+  wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
 export const mezzotintFields: NumericField<Omit<MezzotintSettings, 'washColor'>>[] = [
@@ -76,11 +80,12 @@ export const mezzotintFields: NumericField<Omit<MezzotintSettings, 'washColor'>>
   ['edgeStrength', 'Konturforstærkning', 0, 1],
   ['minPeriodPx', 'Minimum kornperiode før tonefald (fysiske px)', 1, 16, 0.1],
   [...wash],
+  [...washGrain],
 ];
 
 export const defaultMezzotint: MezzotintSettings = {
   grainSize: 1.1, rockerAngles: 3, softness: 0.3, shadowDepth: 0.5, edgeStrength: 0.15, minPeriodPx: 2,
-  wash: 0, washColor: DEFAULT_WASH_COLOR,
+  wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
 export const lithographFields: NumericField<Omit<LithographSettings, 'tintColor' | 'washColor'>>[] = [
@@ -93,11 +98,12 @@ export const lithographFields: NumericField<Omit<LithographSettings, 'tintColor'
   ['edgeStrength', 'Konturforstærkning', 0, 1],
   ['minPeriodPx', 'Minimum kornperiode før tonefald (fysiske px)', 1, 16, 0.1],
   [...wash],
+  [...washGrain],
 ];
 
 export const defaultLithograph: LithographSettings = {
   grainSize: 1, grainContrast: 0.7, strokeAngle: 35, strokeAmount: 0.35, tintPlate: 0.5, tintColor: '#e8dcc0',
-  highlightCut: 0.85, edgeStrength: 0.3, minPeriodPx: 2, wash: 0, washColor: DEFAULT_WASH_COLOR,
+  highlightCut: 0.85, edgeStrength: 0.3, minPeriodPx: 2, wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
 export const DOT_SHAPES: readonly DotShape[] = ['rund', 'kæde', 'linje'];
@@ -110,24 +116,25 @@ export const halftoneFields: NumericField<Omit<HalftoneSettings, 'dotShape' | 'w
   ['edgeStrength', 'Konturforstærkning', 0, 1],
   ['minPeriodPx', 'Minimum periode før tonefald (fysiske px)', 1, 16, 0.1],
   [...wash],
+  [...washGrain],
 ];
 
 export const defaultHalftone: HalftoneSettings = {
   screenPeriod: 2.8, screenAngle: 45, dotShape: 'rund', dotGain: 0.08, edgeStrength: 0, minPeriodPx: 2.2,
-  wash: 0, washColor: DEFAULT_WASH_COLOR,
+  wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
 export const defaultHatch: HatchSettings = {
   spacing: 3, lineWidth: 0.55, angle: 45, layers: 3, layerAngleStep: 90,
   thresholds: [0.75, 0.5, 0.28], jitter: 0.15, edgeStrength: 0.5, minPeriodPx: 2,
-  wash: 0, washColor: DEFAULT_WASH_COLOR,
+  wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
 export const defaultEngraving: EngravingSettings = {
   spacing: 2.5, lineWidth: 0.85, angle: 30, curvature: 0.35, waveLength: 60, followForm: 0.6,
   crossHatchThreshold: 0.3, crossAngle: 60, edgeStrength: 0.45, localContrast: 0.35,
   stipple: 0.15, printTexture: 0.2, rippleCenter: [0.5, 0.5], ripple: 0, minPeriodPx: 2,
-  wash: 0, washColor: DEFAULT_WASH_COLOR,
+  wash: 0, washColor: DEFAULT_WASH_COLOR, washGrain: 0,
 };
 
 export type HeraldicNumbers = Pick<HeraldicSettings,

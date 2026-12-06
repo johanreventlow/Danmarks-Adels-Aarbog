@@ -50,6 +50,26 @@ export const presets: Preset[] = [
     },
   },
   { title: 'Kobberstik — portræt', ...profiles['portrait-engraving'] },
+  {
+    title: 'Stålstik', method: 'engraving',
+    settings: {
+      global: { ink: '#1d1d22' },
+      methods: { engraving: { spacing: 1.8, curvature: 0.15, followForm: 0.5, stipple: 0.3, printTexture: 0.05 } },
+    },
+  },
+  {
+    title: 'Radering', method: 'hatch',
+    settings: {
+      methods: { hatch: { jitter: 0.6, layers: 3, lineWidth: 0.4, edgeStrength: 0.7, angle: 35, layerAngleStep: 70 } },
+    },
+  },
+  {
+    title: 'Akvatinte', method: 'hatch',
+    settings: {
+      global: { ink: '#3a2a1c', paper: '#f3e9d6' },
+      methods: { hatch: { layers: 1, wash: 0.6, washGrain: 0.8 } },
+    },
+  },
   { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
   { title: 'Arkitekturstik', ...profiles.architectural },
   { title: 'Træstik — bogillustration', method: 'woodEngraving', settings: {} },

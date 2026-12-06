@@ -56,6 +56,8 @@ export interface HatchSettings {
   // Lavering: blød farvetone under stregerne (0 = ingen), stærkest i skyggerne.
   wash: number;
   washColor: string;
+  // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
+  washGrain: number;
 }
 
 export interface EngravingSettings {
@@ -76,6 +78,8 @@ export interface EngravingSettings {
   minPeriodPx: number;
   wash: number;
   washColor: string;
+  // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
+  washGrain: number;
 }
 
 // G: træstik (hvid-linje). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
@@ -95,6 +99,8 @@ export interface WoodEngravingSettings {
   minPeriodPx: number;
   wash: number;
   washColor: string;
+  // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
+  washGrain: number;
 }
 
 export type Tincture = 'sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
@@ -109,6 +115,8 @@ export interface MezzotintSettings {
   minPeriodPx: number;
   wash: number;
   washColor: string;
+  // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
+  washGrain: number;
 }
 
 // I: litografi (kridt på kornet sten). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
@@ -126,6 +134,8 @@ export interface LithographSettings {
   minPeriodPx: number;
   wash: number;
   washColor: string;
+  // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
+  washGrain: number;
 }
 
 export type DotShape = 'rund' | 'kæde' | 'linje';
@@ -141,6 +151,8 @@ export interface HalftoneSettings {
   minPeriodPx: number;
   wash: number;
   washColor: string;
+  // Akvatinte-korn i laveringen (0 = jævn lavering, 1 = fuldt harpikskorn).
+  washGrain: number;
 }
 
 export type TinctureChoice = Tincture | 'natur';
