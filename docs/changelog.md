@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
+
+Mobilappen har fået ny opbygning efter designet fra 4/12. Kun mobilappen er ændret; web får de voksende træer på kortet.
+
+- **Fem faner (#636):** Hjem (borg) · Slægterne (skjold) · Dit stamtræ · Kort · Søg. Slægterne åbner altid et ark
+  nedefra; slægtens side samler stamtræ, kort, besiddelser, våben og om slægten. Adresserne er de samme som på web, og
+  de gamle sender videre. Topbjælke på alle faner; Min side ligger i venstremenuen.
+- **Forsiden (#637, #645):** DAA's hoved, der folder sig sammen til topbjælken, Dine slægter og strømmen af kort.
+  Dagens blad er fjernet igen 6/12 efter projektejerens ønske.
+- **Dit stamtræ (#638):** starter i dig eller din forfar; »Er vi i familie med …?« tegner stien ind i træet.
+- **Kortet (#640, #641, #642):** skovens træer vokser med zoom (også web). Kortet fylder skærmen med et ark i tre
+  højder: tryk på et sted viser alle personer og ejere der, »I nærheden« med afstand og retning, »Min placering« og
+  »Vis vej« til Apple eller Google Maps. Søgning efter personer, steder og godser og piller for linje, besiddelser og
+  personer. Placeringen bruges kun på telefonen.
+
 ## 2026-12-06 — Forsidens søgning står i en rosenbrun boks (#647)
 
 Titel og søgning øverst på webforsiden står nu i en boks i en dæmpet rosenbrun med tynd bordeaux-kant, så søgningen
