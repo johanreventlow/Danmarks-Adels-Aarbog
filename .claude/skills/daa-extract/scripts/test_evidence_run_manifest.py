@@ -315,7 +315,7 @@ def test_profil_id_er_paakraevet(tmp_path, monkeypatch, capsys):
 
 
 R2_FORSLAG = (bm.SCRIPTS.parent / "references" / "reimport-profiles"
-              / "daa-2018-20-r2-interpretation-proposal-v2.json")
+              / "daa-2018-20-r2-interpretation-proposal-v3.json")
 
 
 def test_manifestet_binder_valgreglen_og_forslagsprofilen(tmp_path, monkeypatch):

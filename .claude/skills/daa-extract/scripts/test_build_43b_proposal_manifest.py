@@ -398,8 +398,8 @@ def test_historical_manifest_without_source_keeps_default_1(tmp_path, monkeypatc
 
 # --- 7b L1a Task 12: r2-profilerne, stop ved afvisning og valgreglen to-terra-sol -------------
 
-PROFIL_R2 = PROFIL.with_name("daa-2018-20-r2-interpretation-proposal-v2.json")
-PROFIL_R2_SLAEGT = PROFIL.with_name("daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v2.json")
+PROFIL_R2 = PROFIL.with_name("daa-2018-20-r2-interpretation-proposal-v3.json")
+PROFIL_R2_SLAEGT = PROFIL.with_name("daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v3.json")
 WRITER_CONFIG_NOEGLER = {"citation_label_template", "extractor_version", "observation_extraction_method",
                          "rendition_key", "rendition_kind", "rendition_metadata", "run_key_prefix",
                          "schema_version", "text_form", "helpost_observation_kind", "persona_key_prefix"}
@@ -409,9 +409,9 @@ def _laes(sti):
     return json.loads(sti.read_text(encoding="utf-8"))
 
 
-def _profil_med_afvisningsregel(tmp_path, tilstand):
+def _profil_med_afvisningsregel(tmp_path, tilstand, **regel):
     data = _laes(PROFIL_R2)
-    data["afvisningsregel"] = {"tilstand": tilstand}
+    data["afvisningsregel"] = {"tilstand": tilstand, **regel}
     sti = tmp_path / "forslagsprofil.json"
     sti.write_text(json.dumps(data), encoding="utf-8")
     return sti
@@ -429,9 +429,12 @@ def test_r2_profilerne_har_egen_helpost_og_stopper_ved_afvisning(profil):
         assert x["operation"] == "interpretation_proposal" and x["requires_human_go_for_change"] is True
         assert set(x["writer_config"]) <= WRITER_CONFIG_NOEGLER
         assert x["writer_config"]["rendition_key"] == "daa-2018-20-pdftotext-r2-7b"
-        assert x["profile_id"].endswith("-v2")
-        assert x["afvisningsregel"]["version"] == "afvisning-stop-v2"
-        assert x["afvisningsregel"]["tilstand"] == "stop-frasorter-ukendt-praedikat"
+        assert x["profile_id"].endswith("-v3")
+        assert x["afvisningsregel"]["version"] == "afvisning-stop-v3"
+        assert x["afvisningsregel"]["tilstand"] == "stop-omskriv-stavevarianter"
+        assert x["afvisningsregel"]["praedikat_stavevarianter"] == {
+            "mention.organization": "mention.organisation",
+        }
         assert afvisning_stopper(x) is True
         assert x["operation_settings"] == profil["operation_settings"]
     # De gamle profiler frasorterer som før (ingen afvisningsregel).
@@ -614,7 +617,37 @@ def test_ukendt_afvisningstilstand_rejser():
         afvisning_stopper({"afvisningsregel": {"tilstand": "opfundet"}})
 
 
-@pytest.mark.parametrize("tilstand", ["stop", "stop-frasorter-ukendt-praedikat"])
+@pytest.mark.parametrize("tabel", [
+    None,
+    {"mention.organisation": "mention.place"},
+    {"mention.organization": "mention.opfundet"},
+    {"mention.organization": "mention.opfundet", "mention.opfundet": "mention.organisation"},
+    {"mention.organization": ["mention.organisation"]},
+])
+def test_v3_profil_afviser_ugyldig_stavevarianttabel(tmp_path, tabel):
+    from reimport_profile import load_profile
+
+    profil = _profil_med_afvisningsregel(tmp_path, "stop-omskriv-stavevarianter",
+                                        praedikat_stavevarianter=tabel)
+    with pytest.raises(ValueError, match="^AFVISNINGSREGEL_STAVEVARIANTER_UGYLDIGE$"):
+        load_profile(profil, allow_proposal=True)
+
+
+def test_v3_byggeren_validerer_og_vaelger_med_omskrevet_praedikat(tmp_path, monkeypatch):
+    variant = _vc("mention.organization", {"raw": "Prøveforeningen"}, persona=None)
+    gyldig = dict(variant, predicate="mention.organisation")
+    svar = {"A": {"terra-1": [variant], "terra-2": [gyldig]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", "Prøveforeningen.")}, svar)
+
+    assert rc == 0
+    ud = _laes(tmp_path / "out.json")
+    assert ud["provenance"]["valg"] == {"A": "foerste"}
+    [op] = ud["operations"]
+    [claim] = op["claims"]
+    assert (claim["predicate"], claim["persona_role"]) == ("mention.organisation", "other")
+
+
+@pytest.mark.parametrize("tilstand", ["stop", "stop-frasorter-ukendt-praedikat", "stop-omskriv-stavevarianter"])
 def test_import_bruger_frosset_svar_uden_cache(tmp_path, monkeypatch, tilstand):
     import hashlib
     import re
@@ -624,7 +657,8 @@ def test_import_bruger_frosset_svar_uden_cache(tmp_path, monkeypatch, tilstand):
     from evidence_runner import canonical_clause_set, canonical_record_input
     from reimport_profile import load_profile
 
-    profil = _profil_med_afvisningsregel(tmp_path, "stop") if tilstand == "stop" else PROFIL_R2
+    v3 = tilstand == "stop-omskriv-stavevarianter"
+    profil = PROFIL_R2 if v3 else _profil_med_afvisningsregel(tmp_path, tilstand)
     rec = _rec("A", "p-A", "Opdigtet post.")
     result, m = _byg_valg(tmp_path, monkeypatch, {"A": rec}, {
         "A": {"terra-1": [_vc("person.name", "X")], "terra-2": [_vc("person.name", "X")]},
@@ -637,12 +671,16 @@ def test_import_bruger_frosset_svar_uden_cache(tmp_path, monkeypatch, tilstand):
     ground = {"record_key": "A", "record_input_sha256": canonical_record_input(rec),
               "clause_set_sha256": canonical_clause_set(rec), "prompt_sha256": m["prompt_sha256"],
               "profile_id": m["profile_id"], "profile_version": m["profile_version"], "valgregel": "to-terra-sol"}
+    claim = (_vc("mention.organization", {"raw": "Prøveforeningen"}, persona=None, confidence=1.0e-5)
+             if v3 else _vc("person.name", "Y", confidence=1.0e-5))
     frozen = {"noegle": {"record_key": "A"}, "model": m["valgregel"]["modeller"]["terra-1"],
-              "valgregel": "to-terra-sol", "valg": "foerste", "forslag": [_vc("person.name", "Y", confidence=1.0e-5)],
+              "valgregel": "to-terra-sol", "valg": "foerste", "forslag": [claim],
               "profile_id": profile["profile_id"], "runner_manifest_sha256": m["manifest_sha256"],
               "svar_sha256": {"terra-1": "a" * 64}, "input_sha256": input_sha256("runner_output", ground)}
     if tilstand != "stop":
         frozen["antal_ukendte_praedikater"] = 2
+    if v3:
+        frozen["antal_omskrevne_praedikater"] = 1
     package = {"schema_version": SCHEMA_VERSION, "import_key": "fixture",
                "profiles": [{k: profile[k] for k in ("profile_id", "profile_sha256")}],
                "afgoerelser": [], "runner_output": [frozen]}
@@ -659,7 +697,8 @@ def test_import_bruger_frosset_svar_uden_cache(tmp_path, monkeypatch, tilstand):
     assert manifest["import"] == {"id": import_id, "package_sha256": package_sha256(package)}
     op, = manifest["operations"]
     assert re.fullmatch(r"interpretation_proposal:[0-9a-f]{64}", op["element_key"])
-    assert op["claims"][0]["value"] == "Y"
+    assert op["claims"][0]["predicate"] == ("mention.organisation" if v3 else "person.name")
+    assert op["claims"][0]["value"] == claim["value"]
     assert op["claims"][0]["confidence"] == 1.0e-5
     content_sha = manifest.pop("manifest_content_sha256")
     assert hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

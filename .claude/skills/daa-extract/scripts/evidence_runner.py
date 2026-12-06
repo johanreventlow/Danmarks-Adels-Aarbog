@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections import Counter
 from typing import Any, Mapping, Sequence
 
 from evidence_extract import ALLOWED_MODELS, PREDICATES, ExtractionError, predicate_kind, validate_claim_value
@@ -136,7 +137,9 @@ def _clause_index(export: Mapping[str, Any]) -> dict[int, Mapping[str, Any]]:
     return index
 
 
-def partition_record_claims(claims: Any, export: Mapping[str, Any]) -> tuple[list, list]:
+def partition_record_claims(claims: Any, export: Mapping[str, Any], *,
+                            stavevarianter: Mapping[str, str] | None = None,
+                            omskrivninger: Counter[str] | None = None) -> tuple[list, list]:
     """Del claims i (gyldige, afviste) — ét ugyldigt claim fælder ikke resten.
 
     Projektejerens afgørelse 2026-09-12 efter bundt 1: modellen ramte værdiformen
@@ -149,6 +152,8 @@ def partition_record_claims(claims: Any, export: Mapping[str, Any]) -> tuple[lis
     meget der reddes.  Posten markeres `delvis`, så tabet forbliver synligt.
 
     Afviste bærer deres fejltoken, så mønstre kan tælles frem for at forsvinde.
+    Stavevarianter omskrives i en kopi før validering. En tæller kan følge
+    omskrivningerne, også når claimet derefter afvises af en anden kontrol.
 
     Containeren skal være en liste (review 36, K2).  `null`, en streng eller et
     objekt kaster `RUNNER_CLAIMS_INVALID` i stedet for at blive til `([], [])` —
@@ -160,6 +165,12 @@ def partition_record_claims(claims: Any, export: Mapping[str, Any]) -> tuple[lis
         raise RunnerError("RUNNER_CLAIMS_INVALID")
     gyldige, afviste = [], []
     for claim in claims:
+        if stavevarianter and isinstance(claim, Mapping):
+            predicate = claim.get("predicate")
+            if isinstance(predicate, str) and predicate in stavevarianter:
+                claim = dict(claim, predicate=stavevarianter[predicate])
+                if omskrivninger is not None:
+                    omskrivninger[predicate] += 1
         try:
             validate_record_claims([claim], export)
         except RunnerError as exc:
@@ -593,7 +604,7 @@ def run_codex(argv: Sequence[str], *, cwd: str | None = None, timeout: int = 600
 
 
 def svar_ugyldigt_efter_frasortering(gyldige, afviste, *, frasorter_ukendt_praedikat: bool) -> bool:
-    """Et svar med kun afviste claims kan bruges tomt, hvis v2 tillader alle afvisningerne."""
+    """Et svar med kun afviste claims kan bruges tomt, hvis reglen tillader alle afvisningerne."""
     return bool(afviste) and not gyldige and (
         not frasorter_ukendt_praedikat
         or any(a["fejl"] != "RUNNER_CLAIM_PREDICATE_INVALID" for a in afviste)
@@ -602,7 +613,8 @@ def svar_ugyldigt_efter_frasortering(gyldige, afviste, *, frasorter_ukendt_praed
 
 def run_record(export: Mapping[str, Any], *, ident: Mapping[str, Any], cache: ResponseCache,
                run=run_codex, argv: Sequence[str] | None = None, cwd: str | None = None,
-               frasorter_ukendt_praedikat: bool = False) -> RecordOutcome:
+               frasorter_ukendt_praedikat: bool = False,
+               stavevarianter: Mapping[str, str] | None = None) -> RecordOutcome:
     """Kør én record gennem modellen, eller hent den fra cachen.
 
     Fail-closed hele vejen: et svar, der ikke kan valideres, cachelagres **ikke**
@@ -628,7 +640,7 @@ def run_record(export: Mapping[str, Any], *, ident: Mapping[str, Any], cache: Re
             return RecordOutcome(record_key, "failed", error_kind="validation_failed",
                                  usage=hit.get("usage"), from_cache=True)
         try:
-            gyldige, afviste = partition_record_claims(raa, export)
+            gyldige, afviste = partition_record_claims(raa, export, stavevarianter=stavevarianter)
         except RunnerError:
             # Ikke-liste-container (review 36, K2): også en gammel cachefil fældes.
             return RecordOutcome(record_key, "failed", error_kind="validation_failed",
@@ -684,7 +696,7 @@ def run_record(export: Mapping[str, Any], *, ident: Mapping[str, Any], cache: Re
         return RecordOutcome(record_key, "failed", error_kind="schema_violation", usage=usage)
 
     try:
-        gyldige, afviste = partition_record_claims(claims, export)
+        gyldige, afviste = partition_record_claims(claims, export, stavevarianter=stavevarianter)
     except RunnerError:
         # En `claims`, der ikke er en liste, er et skemabrud på linje med en manglende
         # nøgle (review 36, K2) — og må aldrig nå cachen.

@@ -12,7 +12,6 @@ import build_import_manifest as bim
 from afgoerelsespakke import deterministisk_noegle_tekst, input_sha256, package_sha256, validate_package
 from build_43b_manifest import VALGREGLER, forslagsprofil_sha256
 from build_43b_proposal_manifest import (
-    FRASORTER_UKENDT_PRAEDIKAT, afvisningstilstand,
     interpretation_key_input, model_run_manifest, model_run_manifest_sha256, persona_rolle,
     stopgrund, uden_modpart, verify_runner_manifest,
 )
@@ -20,7 +19,7 @@ from compare_interpretation_proposal_projection import strict_json_loads
 from evidence_extract import predicate_kind
 from evidence_runner import canonical_clause_set, canonical_record_input, partition_record_claims, sha256_text
 from private_io import write_private_replace
-from reimport_profile import load_profile
+from reimport_profile import FRASORTER_UKENDTE_TILSTANDE, laes_afvisningsregel, load_profile
 
 KLASSE = "interpretation_proposal"
 KOERSEL = {"foerste": "terra-1", "sol": "sol"}
@@ -37,7 +36,8 @@ def read_json(path):
     return json.loads(raw)
 
 
-def operation(key, row, rec, profil, runner, model_sha, *, frasorter_ukendt_praedikat=False):
+def operation(key, row, rec, profil, runner, model_sha, *, frasorter_ukendt_praedikat=False,
+              stavevarianter=None):
     valg = row.get("valg")
     regel = runner["valgregel"]["regel"]
     ground = {"record_key": key, "record_input_sha256": canonical_record_input(rec),
@@ -51,7 +51,7 @@ def operation(key, row, rec, profil, runner, model_sha, *, frasorter_ukendt_prae
             and row["input_sha256"] == input_sha256("runner_output", ground),
             "S3_RUNNER_OUTPUT_GRUNDLAG_AFVIGER")
 
-    claims, afviste = partition_record_claims(row["forslag"], rec)
+    claims, afviste = partition_record_claims(row["forslag"], rec, stavevarianter=stavevarianter)
     roles = profil["persona_role_map"]
     fejl = stopgrund(rec, claims, afviste, roles, frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
     if fejl:
@@ -87,7 +87,7 @@ def build_manifest(pkg, profil, runner, records, *, import_id, expected_package_
     require(any(p["profile_id"] == pid and p["profile_sha256"] == psha for p in pkg["profiles"]),
             "S3_PAKKE_PROFIL_AFVIGER")
     binding = runner.get("valgregel", {})
-    tilstand = afvisningstilstand(profil)
+    tilstand, stavevarianter = laes_afvisningsregel(profil)
     require(runner.get("source_id") == profil["source_id"] <= bim.SOURCE_ID_MAKS
             and isinstance(binding, dict) and binding.get("regel") in VALGREGLER
             and binding.get("forslagsprofil_sha256") == forslagsprofil_sha256(
@@ -113,7 +113,8 @@ def build_manifest(pkg, profil, runner, records, *, import_id, expected_package_
             model_manifest = model_run_manifest(runner, model)
             model_runs[model] = {"manifest": model_manifest, "manifest_sha256": model_run_manifest_sha256(model_manifest)}
         operations.append(operation(key, row, records[key], profil, runner, model_runs[model]["manifest_sha256"],
-                                    frasorter_ukendt_praedikat=tilstand == FRASORTER_UKENDT_PRAEDIKAT))
+                                    frasorter_ukendt_praedikat=tilstand in FRASORTER_UKENDTE_TILSTANDE,
+                                    stavevarianter=stavevarianter))
     operations.sort(key=lambda op: op["element_key"])
     preview_sha = sha256_text(bim._kanonisk([rows[key] for key in sorted(rows)]))
     manifest = {

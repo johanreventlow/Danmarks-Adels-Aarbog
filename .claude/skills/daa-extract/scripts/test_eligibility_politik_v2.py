@@ -500,7 +500,7 @@ def test_r_eksporten_bruger_politikfilen_og_hasher_den():
 
 
 @pytest.mark.parametrize(("suffix", "version", "forventet"), [
-    ("-r2", "v2", 0), ("-r2-slaegt-tekst", "v2", 0), ("", "v1", 1),
+    ("-r2", "v3", 0), ("-r2-slaegt-tekst", "v3", 0), ("", "v1", 1),
 ])
 def test_tekstaar_i_ledger_bundet_til_forslagsprofil(suffix, version, forventet):
     sti = R2_PROFIL.with_name(f"daa-2018-20{suffix}-interpretation-proposal-{version}.json")

@@ -510,10 +510,12 @@ Indholdsuenigheder håndteres i L2.
 - Forslagswriteren finder hovedpersonens persona gennem helpostens primære mention (`:5311-5315`). Den findes fra S2b.
 - Runneren (`evidence_runner.py`, `gpt-6.1-terra`, eskalering `gpt-6.2-sol`) kører på de 104 records med en ny profil,
   hvis prompt dækker alle kategorier i mål 2.
-- Forslagsprofilerne `daa-2018-20-r2-interpretation-proposal-v2.json` og
-  `daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v2.json` frasorterer claims med ukendt prædikat efter
-  afgørelsen 2026-12-06. Valgreglen sammenligner gyldige claims, og kopibeviset viser antal frasorterede pr. post
-  og i alt. `PRINCIPAL_UDEN_PERSONA` og `ROLE_UNKNOWN` stopper fortsat.
+- Forslagsprofilerne `daa-2018-20-r2-interpretation-proposal-v3.json` og
+  `daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v3.json` bruger tabellen i
+  `afvisningsregel.praedikat_stavevarianter` efter afgørelsen 2026-12-06. De læser `mention.organization`
+  som `mention.organisation` før claim-valideringen. Valgreglen sammenligner de gyldige claims efter
+  omskrivning. Kopibeviset viser antal omskrevne og antal frasorterede ukendte prædikater pr. post og i alt.
+  `PRINCIPAL_UDEN_PERSONA` og `ROLE_UNKNOWN` stopper fortsat.
 - Senere runders regler bliver fortolkningsregler:
   - datoer gennem `dato-markoer-v2` og `derive_date_info` (K9, E10);
   - titel adskilt fra navn med ældre titelord (ridder, væbner, hr.) (E8);
