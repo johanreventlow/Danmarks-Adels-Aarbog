@@ -1,5 +1,5 @@
 export type MethodId =
-  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving' | 'halftone';
+  'original' | 'css' | 'gradient' | 'hatch' | 'engraving' | 'heraldic' | 'woodEngraving' | 'halftone' | 'mezzotint';
 export type ProfileId = 'monochrome' | 'heraldic' | 'portrait-engraving' | 'architectural' | 'original-print';
 export type Background = 'white' | 'paper' | 'textured';
 export type ExportMode = 'shown' | 'transparent';
@@ -98,7 +98,20 @@ export interface WoodEngravingSettings {
 }
 
 export type Tincture ='sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
-export type DotShape = 'rund' | 'kæde' | 'linje';
+// H: mezzotinte (sortkunst). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
+export interface MezzotintSettings {
+  grainSize: number;
+  // Antal vuggeretninger (1–4), som kornet er lagt op af.
+  rockerAngles: number;
+  softness: number;
+  shadowDepth: number;
+  edgeStrength: number;
+  minPeriodPx: number;
+  wash: number;
+  washColor: string;
+}
+
+export type DotShape ='rund' | 'kæde' | 'linje';
 
 // J: rastertryk (autotypi). Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
 export interface HalftoneSettings {
@@ -152,6 +165,7 @@ export interface LabSettings {
     heraldic: HeraldicSettings;
     woodEngraving: WoodEngravingSettings;
     halftone: HalftoneSettings;
+    mezzotint: MezzotintSettings;
   };
 }
 
@@ -167,6 +181,7 @@ export interface SettingsOverride {
     heraldic?: Partial<HeraldicSettings>;
     woodEngraving?: Partial<WoodEngravingSettings>;
     halftone?: Partial<HalftoneSettings>;
+    mezzotint?: Partial<MezzotintSettings>;
   };
 }
 

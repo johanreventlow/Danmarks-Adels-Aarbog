@@ -1,5 +1,6 @@
 import type {
-  DotShape, EngravingSettings, HalftoneSettings, HatchSettings, HeraldicSettings, Tincture, WoodEngravingSettings,
+  DotShape, EngravingSettings, HalftoneSettings, HatchSettings, HeraldicSettings, MezzotintSettings, Tincture,
+  WoodEngravingSettings,
 } from './types';
 
 export const TINCTURES: readonly Tincture[] = ['sølv', 'guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'];
@@ -64,6 +65,21 @@ export const woodEngravingFields: NumericField<Omit<WoodEngravingSettings, 'wash
 export const defaultWoodEngraving: WoodEngravingSettings = {
   spacing: 2.4, maxCut: 0.8, angle: 20, followForm: 0.5, curvature: 0.15, waveLength: 60,
   edgeHold: 0.6, whiteThreshold: 0.9, edgeStrength: 0, minPeriodPx: 2,
+  wash: 0, washColor: DEFAULT_WASH_COLOR,
+};
+
+export const mezzotintFields: NumericField<Omit<MezzotintSettings, 'washColor'>>[] = [
+  ['grainSize', 'Kornstørrelse (CSS-px)', 0.5, 4, 0.1],
+  ['rockerAngles', 'Antal vuggeretninger', 1, 4, 1],
+  ['softness', 'Blødhed i kornets kanter', 0, 1],
+  ['shadowDepth', 'Dybde i skyggerne', 0, 1],
+  ['edgeStrength', 'Konturforstærkning', 0, 1],
+  ['minPeriodPx', 'Minimum kornperiode før tonefald (fysiske px)', 1, 16, 0.1],
+  [...wash],
+];
+
+export const defaultMezzotint: MezzotintSettings = {
+  grainSize: 1.1, rockerAngles: 3, softness: 0.3, shadowDepth: 0.5, edgeStrength: 0.15, minPeriodPx: 2,
   wash: 0, washColor: DEFAULT_WASH_COLOR,
 };
 

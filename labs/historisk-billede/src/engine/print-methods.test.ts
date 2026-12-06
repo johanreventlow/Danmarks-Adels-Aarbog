@@ -64,6 +64,56 @@ function coverage({ data, width }: ImageData, inside: (x: number, y: number) => 
   return sum / count;
 }
 
+describe('H · Mezzotinte', () => {
+  const tones = [25, 80, 130, 180, 225];
+
+  it('har faldende blækdækning med stigende lys', async () => {
+    const values: number[] = [];
+    for (const tone of tones) values.push(coverage(await render('mezzotint', tone)));
+    for (let i = 1; i < values.length; i++) expect(values[i]).toBeLessThan(values[i - 1]);
+  });
+
+  it('har dækning i nærheden af 1 − lys (ensfordelt korn) uden dybdekurve', async () => {
+    const result = await render('mezzotint', 128, { methods: { mezzotint: { shadowDepth: 0 } } });
+    expect(Math.abs(coverage(result) - (1 - 128 / 255))).toBeLessThan(0.1);
+  });
+
+  it('har intet periodisk mønster: autokorrelationen ved én periode er lav', async () => {
+    const { data, width, height } = await render('mezzotint', 128);
+    const period = Math.round(3 * 1.1 * 2);
+    let near = 0;
+    let far = 0;
+    let variance = 0;
+    const mean = coverage({ data, width, height } as ImageData);
+    for (let row = 0; row < height; row++) {
+      for (let col = 0; col + period < width; col++) {
+        const a = 1 - data[(row * width + col) * 4] / 255 - mean;
+        near += a * (1 - data[(row * width + col + 1) * 4] / 255 - mean);
+        far += a * (1 - data[(row * width + col + period) * 4] / 255 - mean);
+        variance += a * a;
+      }
+    }
+    expect(Math.abs(far / variance)).toBeLessThan(0.25);
+    // Kornet har dog en kort korrelationslængde (det er ikke hvid støj).
+    expect(near / variance).toBeGreaterThan(far / variance);
+  });
+
+  it('er deterministisk og afhænger af antallet af vuggeretninger', async () => {
+    const a = (await render('mezzotint', 128)).data.slice();
+    const b = (await render('mezzotint', 128)).data.slice();
+    const one = (await render('mezzotint', 128, { methods: { mezzotint: { rockerAngles: 1 } } })).data.slice();
+    expect(b).toEqual(a);
+    expect(one).not.toEqual(a);
+  });
+
+  it('afviser et ikke-helt antal vuggeretninger med dansk tekst', () => {
+    expect(() => parseSettings('{"version":1,"methods":{"mezzotint":{"rockerAngles":2.5}}}'))
+      .toThrow('Antal vuggeretninger skal være et helt tal.');
+    const settings = mergeSettings({ methods: { mezzotint: { rockerAngles: 4, softness: 0.6, wash: 0.2 } } });
+    expect(parseSettings(serializeSettings(settings))).toEqual(settings);
+  });
+});
+
 describe('J · Rastertryk', () => {
   const screen = (override: object = {}): SettingsOverride => ({ methods: { halftone: { dotGain: 0, ...override } } });
 

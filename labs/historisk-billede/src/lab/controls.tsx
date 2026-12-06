@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isHex, rgbToHex } from '../engine/color';
 import {
-  DOT_SHAPE_NAMES, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, woodEngravingFields,
+  DOT_SHAPE_NAMES, DOT_SHAPES, engravingFields, halftoneFields, hatchFields, mezzotintFields, woodEngravingFields,
 } from '../engine/line-settings';
 import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
@@ -72,7 +72,7 @@ export function MethodSelect({ method, onChange, label = 'Metode' }: {
   );
 }
 
-type SectionMethod = 'woodEngraving' | 'halftone';
+type SectionMethod = 'woodEngraving' | 'halftone' | 'mezzotint';
 type SectionValues = Record<string, number | string>;
 
 // Fælles sektion for de enkle linjemetoder: nulstil, skydere, laveringsfarve og eventuelle ekstrafelter.
@@ -217,6 +217,10 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
           )}
           {method === 'woodEngraving' && (
             <PatternSection id="woodEngraving" title="Træstik" fields={woodEngravingFields}
+              settings={settings} onChange={onChange} />
+          )}
+          {method === 'mezzotint' && (
+            <PatternSection id="mezzotint" title="Mezzotinte" fields={mezzotintFields}
               settings={settings} onChange={onChange} />
           )}
           {method === 'halftone' && (

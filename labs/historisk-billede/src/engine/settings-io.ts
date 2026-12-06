@@ -1,7 +1,7 @@
 import { isHex } from './color';
 import {
-  defaultEngraving, defaultHalftone, defaultHatch, defaultHeraldic, defaultWoodEngraving, DOT_SHAPES, engravingFields,
-  halftoneFields, hatchFields, heraldicFields, TINCTURES, woodEngravingFields,
+  defaultEngraving, defaultHalftone, defaultHatch, defaultHeraldic, defaultMezzotint, defaultWoodEngraving, DOT_SHAPES,
+  engravingFields, halftoneFields, hatchFields, heraldicFields, mezzotintFields, TINCTURES, woodEngravingFields,
 } from './line-settings';
 import type { HeraldicNumbers, NumericField } from './line-settings';
 import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: LabSettings = {
       toneBias: 0,
     },
     hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
-    woodEngraving: defaultWoodEngraving, halftone: defaultHalftone,
+    woodEngraving: defaultWoodEngraving, halftone: defaultHalftone, mezzotint: defaultMezzotint,
   },
 };
 
@@ -50,6 +50,7 @@ export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SE
       css: { ...base.methods.css, ...override.methods?.css },
       woodEngraving: { ...base.methods.woodEngraving, ...override.methods?.woodEngraving },
       halftone: { ...base.methods.halftone, ...override.methods?.halftone },
+      mezzotint: { ...base.methods.mezzotint, ...override.methods?.mezzotint },
       heraldic: mergeHeraldic(base.methods.heraldic, override.methods?.heraldic),
       hatch: {
         ...base.methods.hatch, ...override.methods?.hatch,
@@ -187,6 +188,10 @@ export function parseSettings(text: string): LabSettings {
   const { washColor: woodWash, ...woodDefaults } = defaultWoodEngraving;
   const halftone = optionalObject(methods.halftone, 'Rastertryk');
   const { washColor: halftoneWash, dotShape, ...halftoneDefaults } = defaultHalftone;
+  const mezzotint = optionalObject(methods.mezzotint, 'Mezzotinte');
+  const { washColor: mezzotintWash, ...mezzotintDefaults } = defaultMezzotint;
+  const mezzotintNumbers = numericFields(mezzotint, mezzotintDefaults, mezzotintFields);
+  if (!Number.isInteger(mezzotintNumbers.rockerAngles)) throw new Error('Antal vuggeretninger skal være et helt tal.');
   const { thresholds, washColor: hatchWash, ...hatchDefaults } = defaultHatch;
   const { rippleCenter, washColor: engravingWash, ...engravingDefaults } = defaultEngraving;
   const hatchNumbers = numericFields(hatch, hatchDefaults, hatchFields);
@@ -230,6 +235,7 @@ export function parseSettings(text: string): LabSettings {
         ...numericFields(wood, woodDefaults, woodEngravingFields),
         washColor: color(wood.washColor, woodWash, 'Laveringsfarve'),
       },
+      mezzotint: { ...mezzotintNumbers, washColor: color(mezzotint.washColor, mezzotintWash, 'Laveringsfarve') },
       halftone: {
         ...numericFields(halftone, halftoneDefaults, halftoneFields),
         dotShape: option(halftone.dotShape, dotShape, DOT_SHAPES, 'Prikform'),

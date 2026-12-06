@@ -53,6 +53,7 @@ export const presets: Preset[] = [
   { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
   { title: 'Arkitekturstik', ...profiles.architectural },
   { title: 'Træstik — bogillustration', method: 'woodEngraving', settings: {} },
+  { title: 'Mezzotinte — portræt', method: 'mezzotint', settings: {} },
   { title: 'Rastertryk — årbog', method: 'halftone', settings: {} },
   {
     title: 'Rastertryk — sepia', method: 'halftone',
