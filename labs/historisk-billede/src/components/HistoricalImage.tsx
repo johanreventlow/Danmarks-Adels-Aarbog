@@ -1,9 +1,11 @@
 import {
-  useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from 'react';
 import type { CSSProperties } from 'react';
 import { renderCache, renderKey, stableHash } from '../engine/cache';
 import type { RendererCache } from '../engine/cache';
+import { glGeneration, subscribeToGl } from '../engine/gl/context';
+import { pixelWidth } from '../engine/source';
 import { cssFilterString, cssToneLut } from '../engine/methods/css-filter';
 import { LUMA_MATRIX } from '../engine/methods/svg-gradient-map';
 import { gradientLut, toTableValues } from '../engine/palette';
@@ -29,8 +31,9 @@ interface HistoricalImageProps {
   gradientPath?: GradientPath;
   cache?: RendererCache;
   showNotice?: boolean;
+  showScaleNotice?: boolean;
   onPaint?: (error?: boolean) => void;
-  onRenderTime?: (ms: number) => void;
+  onRender?: (result?: RenderResult) => void;
 }
 
 function useFrameValue<T>(value: T): T {
@@ -69,11 +72,15 @@ function useDevicePixelRatio(): number {
   return dpr;
 }
 
+const ignoreGl = () => () => {};
+const noGlGeneration = () => 0;
+
 function useCanvasResult(
-  source: SourceImage | undefined, id: MethodId, settings: LabSettings, width: number, cache: RendererCache,
+  source: SourceImage | undefined, id: MethodId, settings: LabSettings, width: number, dpr: number, cache: RendererCache,
 ) {
-  const dpr = useDevicePixelRatio();
   const method = getMethod(id);
+  const automatic = method.kind === 'canvas' && !settings.forceCpu;
+  useSyncExternalStore(automatic ? subscribeToGl : ignoreGl, automatic ? glGeneration : noGlGeneration);
   const key = source && method.kind === 'canvas' && method.available
     ? renderKey(source, method, settings, width, dpr) : undefined;
   const [state, setState] = useState<{ key: string; result?: RenderResult; error?: string }>();
@@ -121,19 +128,23 @@ function CanvasView({ result, alt, onPaint }: { result: RenderResult; alt: strin
     ctx.drawImage(result.canvas, 0, 0);
     notify.current?.();
   }, [result]);
-  return <canvas ref={ref} width={result.canvas.width} height={result.canvas.height} role="img" aria-label={alt} />;
+  return <canvas ref={ref} width={result.canvas.width} height={result.canvas.height}
+    data-render-backend={result.canvas.renderBackend} role="img" aria-label={alt} />;
 }
 
 export function HistoricalImage({
   src, alt, profile, width, settings: override, revealOriginal = 'hover', aspectRatio,
-  method: methodOverride, gradientPath = 'css', cache = renderCache, showNotice = true, onPaint, onRenderTime,
+  method: methodOverride, gradientPath = 'css', cache = renderCache, showNotice = true,
+  showScaleNotice = false, onPaint, onRender,
 }: HistoricalImageProps) {
   const profileConfig = profiles[profile];
   const method = getMethod(methodOverride ?? profileConfig.method);
   const merged = useMemo(() => mergeSettings(override, mergeSettings(profileConfig.settings)), [override, profileConfig]);
   const settings = useFrameValue(merged);
   const { source, error } = useSource(src);
-  const rendered = useCanvasResult(source, method.id, settings, width, cache);
+  const dpr = useDevicePixelRatio();
+  const rendered = useCanvasResult(source, method.id, settings, width, dpr, cache);
+  const upscaled = showScaleNotice && source && pixelWidth(width, dpr) > source.width;
   const ratio = aspectRatio ?? (source ? source.width / source.height : 1);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -156,9 +167,7 @@ export function HistoricalImage({
   const interactive = revealOriginal === 'hover' && !!source && !failure;
   const reveal = interactive && (toggle ?? (hovered || focused));
   useEffect(() => { if (failure) onPaint?.(true); }, [failure, onPaint]);
-  useEffect(() => {
-    if (rendered?.result) onRenderTime?.(rendered.result.timeMs);
-  }, [rendered?.result, onRenderTime]);
+  useEffect(() => { onRender?.(rendered?.result); }, [rendered?.result, onRender]);
 
   function markReady() {
     setReadyKey(contentKey);
@@ -248,6 +257,7 @@ export function HistoricalImage({
           </>
         )}
       </div>
+      {upscaled && <small className="image-notice">Opskaleret — kilden er kun {source.width} px bred</small>}
       {showNotice && source?.pixelError && !failure && <small className="image-notice" role="status">{source.pixelError}</small>}
     </>
   );

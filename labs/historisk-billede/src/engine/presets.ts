@@ -1,3 +1,4 @@
+import { profiles } from './profiles';
 import type { MethodId, SettingsOverride } from './types';
 
 export interface Preset {
@@ -32,4 +33,9 @@ export const presets: Preset[] = [
       },
     },
   },
+  { title: 'Pen og blæk — let', method: 'hatch', settings: { methods: { hatch: { layers: 2 } } } },
+  { title: 'Pen og blæk — tæt', method: 'hatch', settings: { methods: { hatch: { layers: 4 } } } },
+  { title: 'Kobberstik — portræt', ...profiles['portrait-engraving'] },
+  { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
+  { title: 'Arkitekturstik', ...profiles.architectural },
 ];

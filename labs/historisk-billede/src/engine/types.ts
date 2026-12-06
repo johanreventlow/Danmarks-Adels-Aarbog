@@ -42,26 +42,58 @@ export interface GradientSettings {
   toneBias: number;
 }
 
+export interface HatchSettings {
+  spacing: number;
+  lineWidth: number;
+  angle: number;
+  layers: number;
+  layerAngleStep: number;
+  thresholds: readonly [number, number, number];
+  jitter: number;
+  edgeStrength: number;
+  minPeriodPx: number;
+}
+
+export interface EngravingSettings {
+  spacing: number;
+  lineWidth: number;
+  angle: number;
+  curvature: number;
+  waveLength: number;
+  followForm: number;
+  crossHatchThreshold: number;
+  crossAngle: number;
+  edgeStrength: number;
+  localContrast: number;
+  stipple: number;
+  printTexture: number;
+  rippleCenter: readonly [number, number];
+  ripple: number;
+  minPeriodPx: number;
+}
+
 export interface LabSettings {
   version: 1;
+  forceCpu: boolean;
   global: GlobalSettings;
   methods: {
     css: CssSettings;
     gradient: GradientSettings;
-    hatch: Record<string, never>;
-    engraving: Record<string, never>;
+    hatch: HatchSettings;
+    engraving: EngravingSettings;
     heraldic: Record<string, never>;
   };
 }
 
 export interface SettingsOverride {
   version?: 1;
+  forceCpu?: boolean;
   global?: Partial<GlobalSettings>;
   methods?: {
     css?: Partial<CssSettings>;
     gradient?: Partial<Omit<GradientSettings, 'goldAccent'>> & { goldAccent?: Partial<GoldAccent> };
-    hatch?: Record<string, never>;
-    engraving?: Record<string, never>;
+    hatch?: Partial<HatchSettings>;
+    engraving?: Partial<EngravingSettings>;
     heraldic?: Record<string, never>;
   };
 }
@@ -76,8 +108,14 @@ export interface SourceImage {
   dispose(): void;
 }
 
+export type RenderBackend = 'WebGL2' | 'WebGL1' | 'CPU';
+
+export interface RenderCanvas extends HTMLCanvasElement {
+  renderBackend?: RenderBackend;
+}
+
 export interface RenderResult {
-  canvas: HTMLCanvasElement;
+  canvas: RenderCanvas;
   timeMs: number;
 }
 
@@ -90,6 +128,6 @@ export interface MethodDescriptor {
   available: boolean;
   renderToCanvas(
     src: SourceImage, s: LabSettings, targetCssPx: number, dpr: number, mode?: ExportMode,
-  ): Promise<HTMLCanvasElement>;
+  ): Promise<RenderCanvas>;
   paramsKey(s: LabSettings): unknown;
 }

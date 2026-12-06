@@ -1,10 +1,10 @@
 import { useId, useState } from 'react';
 import { isHex, rgbToHex } from '../engine/color';
+import { engravingFields, hatchFields } from '../engine/line-settings';
+import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
 import { availableMethods } from '../engine/registry';
 import type { CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, Stop } from '../engine/types';
-
-type NumericField<T> = [key: keyof T, title: string, min: number, max: number, step?: number];
 
 const globalSliders: NumericField<Pick<GlobalSettings, 'brightness' | 'contrast' | 'gamma' | 'inkIntensity' | 'paperTexture' | 'opacity'>>[] = [
   ['brightness', 'Lysstyrke', -1, 1], ['contrast', 'Kontrast', -1, 1], ['gamma', 'Gamma', 0.2, 3],
@@ -116,6 +116,56 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
         <summary>Metodeindstillinger</summary>
         <div className="section-fields">
           <MethodSelect method={method} onChange={onMethod} label="Redigér metode" />
+          <label className="check">
+            <input type="checkbox" role="switch" checked={settings.forceCpu}
+              onChange={event => onChange({ ...settings, forceCpu: event.currentTarget.checked })} />
+            Tving CPU-sti (fallback)
+          </label>
+          {method === 'hatch' && (
+            <fieldset className="pattern-fields">
+              <legend>Krydsskravering</legend>
+              {hatchFields.map(([key, title, min, max, step]) => (
+                <Slider key={key} label={title} min={min} max={max} step={step} value={methods.hatch[key]}
+                  onChange={value => onChange({ ...settings, methods: { ...methods, hatch: { ...methods.hatch, [key]: value } } })} />
+              ))}
+              {([0, 1, 2] as const).map(index => (
+                <Slider key={index} label={`Lysstyrketærskel for lag ${index + 2}`} min={0} max={1}
+                  value={methods.hatch.thresholds[index]}
+                  onChange={value => {
+                    const thresholds = [...methods.hatch.thresholds] as [number, number, number];
+                    thresholds[index] = value;
+                    onChange({ ...settings, methods: { ...methods, hatch: { ...methods.hatch, thresholds } } });
+                  }} />
+              ))}
+            </fieldset>
+          )}
+          {method === 'engraving' && (
+            <fieldset className="pattern-fields">
+              <legend>Kobberstik</legend>
+              {engravingFields.map(([key, title, min, max, step]) => (
+                <Slider key={key} label={title} min={min} max={max} step={step} value={methods.engraving[key]}
+                  onChange={value => onChange({
+                    ...settings, methods: { ...methods, engraving: { ...methods.engraving, [key]: value } },
+                  })} />
+              ))}
+              {methods.engraving.ripple > 0 && (
+                <>
+                  <Slider label="Bølgecentrum vandret" min={0} max={1} value={methods.engraving.rippleCenter[0]}
+                    onChange={x => onChange({
+                      ...settings, methods: {
+                        ...methods, engraving: { ...methods.engraving, rippleCenter: [x, methods.engraving.rippleCenter[1]] },
+                      },
+                    })} />
+                  <Slider label="Bølgecentrum lodret" min={0} max={1} value={methods.engraving.rippleCenter[1]}
+                    onChange={y => onChange({
+                      ...settings, methods: {
+                        ...methods, engraving: { ...methods.engraving, rippleCenter: [methods.engraving.rippleCenter[0], y] },
+                      },
+                    })} />
+                </>
+              )}
+            </fieldset>
+          )}
           {method === 'css' && cssSliders.map(([key, title, min, max, step]) => (
             <Slider key={key} label={title} min={min} max={max} step={step} value={css[key]}
               onChange={value => onChange({ ...settings, methods: { ...methods, css: { ...css, [key]: value } } })} />

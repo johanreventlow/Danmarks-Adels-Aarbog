@@ -3,7 +3,7 @@ import { HistoricalImage } from '../components/HistoricalImage';
 import { RendererCache } from '../engine/cache';
 import { memoryEstimate, synchronize } from '../engine/perf';
 import { getMethod } from '../engine/registry';
-import type { GradientPath, LabSettings, MethodId } from '../engine/types';
+import type { GradientPath, LabSettings, MethodId, RenderBackend } from '../engine/types';
 import { MethodSelect } from './controls';
 import { testImages } from './ImagePicker';
 
@@ -24,6 +24,7 @@ interface Measurement {
   indlæsning: string;
   tidMs: number;
   billeder: number;
+  renderstier: Partial<Record<RenderBackend, number>>;
   filfejl: number;
   cachetræf: number;
   cacheopslagUdenTræf: number;
@@ -77,9 +78,15 @@ function BenchmarkGrid({ run, onMeasured }: { run: Run; onMeasured: (run: Run, r
       reported.current = true;
       const stats = cache.stats();
       const memory = memoryEstimate(cache);
+      const renderstier: Measurement['renderstier'] = {};
+      for (const canvas of node.querySelectorAll<HTMLCanvasElement>('canvas[data-render-backend]')) {
+        const index = canvas.closest<HTMLElement>('[data-index]')?.dataset.index;
+        const backend = canvas.dataset.renderBackend as RenderBackend;
+        if (index && targets.has(index)) renderstier[backend] = (renderstier[backend] ?? 0) + 1;
+      }
       onMeasured(run, {
         indlæsning: modes[phase], tidMs: Math.round((performance.now() - start) * 10) / 10,
-        billeder: initial.length, filfejl: initial.filter(index => ready.get(index)).length,
+        renderstier, billeder: initial.length, filfejl: initial.filter(index => ready.get(index)).length,
         cachetræf: stats.hits, cacheopslagUdenTræf: stats.misses, cacheposter: stats.entries,
         cacheBytes: stats.bytes, hukommelseBytes: memory.bytes, hukommelseskilde: memory.source,
       });
@@ -140,7 +147,7 @@ export function Benchmark({ method, onMethod, disabled, settings, gradientPath }
   }, [disabled, run]);
 
   const running = run !== undefined && results.length < 2;
-  const json = JSON.stringify({ metode: run?.method, antal: run?.count, breddePx: run?.width, målinger: results }, null, 2);
+  const json = JSON.stringify({ metode: run?.method, antal: run?.count, breddePx: run?.width, tvungetCPU: run?.settings.forceCpu, målinger: results }, null, 2);
   return (
     <>
       <div className="view-tools">
@@ -173,13 +180,14 @@ export function Benchmark({ method, onMethod, disabled, settings, gradientPath }
               <caption>{run && getMethod(run.method).title} · {run?.count} billeder · {run?.width} px</caption>
               <thead><tr>
                 <th scope="col">Indlæsning</th><th scope="col">Tid</th><th scope="col">Billeder</th>
-                <th scope="col">Filfejl</th><th scope="col">Cache træf / uden træf</th>
+                <th scope="col">Rendersti</th><th scope="col">Filfejl</th><th scope="col">Cache træf / uden træf</th>
                 <th scope="col">Cache</th><th scope="col">Hukommelsesestimat</th>
               </tr></thead>
               <tbody>
                 {results.map(row => (
                   <tr key={row.indlæsning}>
                     <th scope="row">{row.indlæsning}</th><td>{format.format(row.tidMs)} ms</td><td>{row.billeder}</td>
+                    <td>{Object.entries(row.renderstier).map(([backend, count]) => `${backend} (${count})`).join(', ') || 'DOM'}</td>
                     <td>{row.filfejl}</td><td>{row.cachetræf} / {row.cacheopslagUdenTræf}</td>
                     <td>{row.cacheposter} · {format.format(row.cacheBytes / 1024 ** 2)} MiB</td>
                     <td>{format.format(row.hukommelseBytes / 1024 ** 2)} MiB ({row.hukommelseskilde})</td>

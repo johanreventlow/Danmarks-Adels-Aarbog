@@ -1,3 +1,4 @@
+import { glGeneration } from './gl/context';
 import { pixelWidth } from './source';
 import type { LabSettings, MethodDescriptor, RenderResult, SourceImage } from './types';
 
@@ -54,6 +55,12 @@ export class RenderCache<T> {
     this.entries.delete(key);
   }
 
+  protected deleteWhere(matches: (key: string) => boolean): void {
+    for (const key of this.entries.keys()) {
+      if (matches(key)) this.remove(key);
+    }
+  }
+
   clear(): void {
     this.entries.clear();
     this.hits = this.misses = this.bytes = 0;
@@ -66,6 +73,29 @@ export class RenderCache<T> {
 
 export class RendererCache extends RenderCache<RenderResult> {
   private pending = new Map<string, Promise<RenderResult>>();
+  private glRevision = glGeneration();
+
+  private discardOldGlResults(): void {
+    const revision = glGeneration();
+    if (revision === this.glRevision) return;
+    this.glRevision = revision;
+    // Ryd også automatisk CPU-fallback, så genoprettet WebGL kan vælges igen.
+    const outdated = (key: string) => key.startsWith('gl:') && !key.startsWith(`gl:${revision}|`);
+    this.deleteWhere(outdated);
+    for (const key of this.pending.keys()) {
+      if (outdated(key)) this.pending.delete(key);
+    }
+  }
+
+  override get(key: string) {
+    this.discardOldGlResults();
+    return super.get(key);
+  }
+
+  override stats() {
+    this.discardOldGlResults();
+    return super.stats();
+  }
 
   render(source: SourceImage, method: MethodDescriptor, settings: LabSettings, width: number, dpr: number) {
     const key = renderKey(source, method, settings, width, dpr);
@@ -76,6 +106,7 @@ export class RendererCache extends RenderCache<RenderResult> {
     const start = performance.now();
     const pending = method.renderToCanvas(source, settings, width, dpr).then(canvas => {
       const result = { canvas, timeMs: performance.now() - start };
+      this.discardOldGlResults();
       if (this.pending.get(key) === pending) this.set(key, result, canvas.width * canvas.height * 4);
       return result;
     }).finally(() => {
@@ -92,7 +123,8 @@ export class RendererCache extends RenderCache<RenderResult> {
 }
 
 export function renderKey(source: SourceImage, method: MethodDescriptor, settings: LabSettings, width: number, dpr: number) {
-  return `${source.key}|${method.id}|${stableHash(method.paramsKey(settings))}|${pixelWidth(width, dpr)}|${dpr}`;
+  const generation = method.kind === 'canvas' && !settings.forceCpu ? `gl:${glGeneration()}|` : 'render|';
+  return `${generation}${source.key}|${method.id}|${stableHash(method.paramsKey(settings))}|${pixelWidth(width, dpr)}|${dpr}`;
 }
 
 export const renderCache = new RendererCache();

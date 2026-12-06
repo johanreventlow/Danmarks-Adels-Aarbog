@@ -1,6 +1,8 @@
 import { original } from './methods/original';
 import { css } from './methods/css-filter';
 import { gradient } from './methods/svg-gradient-map';
+import { hatch } from './methods/hatch';
+import { engraving } from './methods/engraving';
 import type { MethodDescriptor, MethodId } from './types';
 
 function placeholder(id: MethodId, letter: MethodDescriptor['letter'], title: string, description: string): MethodDescriptor {
@@ -12,9 +14,7 @@ function placeholder(id: MethodId, letter: MethodDescriptor['letter'], title: st
 }
 
 export const methods: MethodDescriptor[] = [
-  original, css, gradient,
-  placeholder('hatch', 'D', 'Skravering', 'Skraverede linjer, der følger billedets toner.'),
-  placeholder('engraving', 'E', 'Gravering', 'Tegner billedets former med graverede streger.'),
+  original, css, gradient, hatch, engraving,
   placeholder('heraldic', 'F', 'Heraldisk bogtryk', 'Til våbenbilleder med tydelige heraldiske farver.'),
 ];
 

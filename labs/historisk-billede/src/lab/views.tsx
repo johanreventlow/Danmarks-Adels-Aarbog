@@ -3,7 +3,7 @@ import type { CSSProperties, PointerEvent } from 'react';
 import { HistoricalImage } from '../components/HistoricalImage';
 import { exportPng } from '../engine/export';
 import { getMethod, methods } from '../engine/registry';
-import type { ExportMode, GradientPath, LabSettings, MethodId, SourceImage } from '../engine/types';
+import type { ExportMode, GradientPath, LabSettings, MethodId, RenderResult, SourceImage } from '../engine/types';
 import { sampleUrl, samples } from '../samples';
 import { MethodSelect } from './controls';
 import { download } from './files';
@@ -17,14 +17,15 @@ export interface ViewProps {
   method: MethodId;
 }
 
-export function ResultImage({ image, settings, disabled, gradientPath, method, width, reveal = true, onRenderTime }: ViewProps & {
-  width: number; reveal?: boolean; onRenderTime?: (ms: number) => void;
+export function ResultImage({ image, settings, disabled, gradientPath, method, width, reveal = true, showScaleNotice, onRender }: ViewProps & {
+  width: number; reveal?: boolean; showScaleNotice?: boolean; onRender?: (result?: RenderResult) => void;
 }) {
   return (
     <HistoricalImage src={image.src} alt={image.title} aspectRatio={image.aspectRatio}
       profile="monochrome" method={disabled ? 'original' : method} width={width}
       settings={settings} gradientPath={gradientPath}
-      revealOriginal={reveal && !disabled ? 'hover' : 'none'} showNotice={false} onRenderTime={onRenderTime} />
+      revealOriginal={reveal && !disabled ? 'hover' : 'none'} showNotice={false}
+      showScaleNotice={showScaleNotice} onRender={onRender} />
   );
 }
 
@@ -42,7 +43,7 @@ function MethodCard({ method, width, source, mode, onZoom, ...view }: Omit<ViewP
   method: MethodId; width: number; source?: SourceImage; mode: ExportMode; onZoom: (id: MethodId, trigger: HTMLButtonElement) => void;
 }) {
   const descriptor = getMethod(method);
-  const [timeMs, setTimeMs] = useState<number>();
+  const [render, setRender] = useState<RenderResult>();
   const [status, setStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   const actual = view.disabled ? getMethod('original') : descriptor;
@@ -53,11 +54,12 @@ function MethodCard({ method, width, source, mode, onZoom, ...view }: Omit<ViewP
       {descriptor.available ? (
         <>
           <div className="card-result">
-            <ResultImage {...view} method={method} width={width} onRenderTime={setTimeMs} />
+            <ResultImage {...view} method={method} width={width} showScaleNotice onRender={setRender} />
           </div>
           <div className="card-meta">
             <p>{actual.kind === 'dom' ? 'Live i browseren'
-              : timeMs === undefined ? 'Beregner…' : `${timeMs.toLocaleString('da-DK', { maximumFractionDigits: 1 })} ms`}</p>
+              : !render ? 'Beregner…'
+                : `${render.canvas.renderBackend} · ${render.timeMs.toLocaleString('da-DK', { maximumFractionDigits: 1 })} ms`}</p>
             <div className="button-row">
               <button type="button" onClick={event => onZoom(method, event.currentTarget)}>Forstør</button>
               <button type="button" disabled={!source || !!source.pixelError || exporting}
@@ -169,7 +171,7 @@ export function Sizes({ onMethod, ...props }: ViewProps & { onMethod: (id: Metho
         {[64, 128, 256, 512, 1024].map(width => (
           <figure key={width}>
             <figcaption>{width} px</figcaption>
-            <ResultImage {...props} width={width} />
+            <ResultImage {...props} width={width} showScaleNotice />
           </figure>
         ))}
       </div>

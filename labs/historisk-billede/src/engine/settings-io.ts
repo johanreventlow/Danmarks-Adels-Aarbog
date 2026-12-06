@@ -1,9 +1,12 @@
 import { isHex } from './color';
+import { defaultEngraving, defaultHatch, engravingFields, hatchFields } from './line-settings';
+import type { NumericField } from './line-settings';
 import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
 import type { LabSettings, SettingsOverride } from './types';
 
 export const DEFAULT_SETTINGS: LabSettings = {
   version: 1,
+  forceCpu: false,
   global: {
     ink: DEFAULT_INK, paper: DEFAULT_PAPER, brightness: 0, contrast: 0, gamma: 1,
     inkIntensity: 1, paperTexture: 0.35, blend: 'multiply', opacity: 1, background: 'paper',
@@ -19,7 +22,7 @@ export const DEFAULT_SETTINGS: LabSettings = {
       goldAccent: { enabled: false, color: '#b9a06a', pos: 0.62, width: 0.12 },
       toneBias: 0,
     },
-    hatch: {}, engraving: {}, heraldic: {},
+    hatch: defaultHatch, engraving: defaultEngraving, heraldic: {},
   },
 };
 
@@ -27,10 +30,19 @@ export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SE
   const gradient = override.methods?.gradient;
   return {
     version: 1,
+    forceCpu: override.forceCpu ?? base.forceCpu,
     global: { ...base.global, ...override.global },
     methods: {
       ...base.methods,
       css: { ...base.methods.css, ...override.methods?.css },
+      hatch: {
+        ...base.methods.hatch, ...override.methods?.hatch,
+        thresholds: [...(override.methods?.hatch?.thresholds ?? base.methods.hatch.thresholds)],
+      },
+      engraving: {
+        ...base.methods.engraving, ...override.methods?.engraving,
+        rippleCenter: [...(override.methods?.engraving?.rippleCenter ?? base.methods.engraving.rippleCenter)],
+      },
       gradient: {
         ...base.methods.gradient,
         ...gradient,
@@ -80,6 +92,28 @@ function option<const T extends string>(value: unknown, fallback: T, options: re
   return match;
 }
 
+function numericFields<K extends string>(
+  input: Fields, defaults: Record<K, number>, fields: NumericField<Record<K, number>>[],
+): Record<K, number> {
+  const values = { ...defaults };
+  for (const [key, label, min, max] of fields) values[key] = between(input[key], defaults[key], min, max, label);
+  return values;
+}
+
+function unitTuple<T extends readonly number[]>(value: unknown, fallback: T, label: string): T {
+  if (value === undefined) return fallback;
+  if (!Array.isArray(value) || value.length !== fallback.length) {
+    throw new Error(`${label} skal have ${fallback.length} værdier.`);
+  }
+  return value.map(entry => between(entry, 0, 0, 1, label)) as unknown as T;
+}
+
+function bool(value: unknown, fallback: boolean, label: string): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'boolean') throw new Error(`${label} skal være sand eller falsk.`);
+  return value;
+}
+
 export function parseSettings(text: string): LabSettings {
   let parsed: unknown;
   try {
@@ -94,6 +128,12 @@ export function parseSettings(text: string): LabSettings {
   const css = optionalObject(methods.css, 'CSS-filtre');
   const gradient = optionalObject(methods.gradient, 'Gradientkort');
   const gold = optionalObject(gradient.goldAccent, 'Guldstop');
+  const hatch = optionalObject(methods.hatch, 'Krydsskravering');
+  const engraving = optionalObject(methods.engraving, 'Kobberstik');
+  const { thresholds, ...hatchDefaults } = defaultHatch;
+  const { rippleCenter, ...engravingDefaults } = defaultEngraving;
+  const hatchNumbers = numericFields(hatch, hatchDefaults, hatchFields);
+  if (!Number.isInteger(hatchNumbers.layers)) throw new Error('Antal lag skal være et helt tal.');
   const defaults = mergeSettings();
   const g = defaults.global;
   const c = defaults.methods.css;
@@ -113,10 +153,8 @@ export function parseSettings(text: string): LabSettings {
       return { pos: between(stop.pos, 0, 0, 1, label), color: color(stop.color, '', label) };
     });
   }
-  if (gold.enabled !== undefined && typeof gold.enabled !== 'boolean') {
-    throw new Error('Guldstoppets kontakt skal være sand eller falsk.');
-  }
   return mergeSettings({
+    forceCpu: bool(input.forceCpu, false, 'CPU-kontakten'),
     global: {
       ink: color(global.ink, g.ink, 'Blækfarve'),
       paper: color(global.paper, g.paper, 'Papirfarve'),
@@ -130,6 +168,11 @@ export function parseSettings(text: string): LabSettings {
       background: option(global.background, g.background, ['white', 'paper', 'textured'], 'Baggrund'),
     },
     methods: {
+      hatch: { ...hatchNumbers, thresholds: unitTuple(hatch.thresholds, thresholds, 'Lysstyrketærskler') },
+      engraving: {
+        ...numericFields(engraving, engravingDefaults, engravingFields),
+        rippleCenter: unitTuple(engraving.rippleCenter, rippleCenter, 'Bølgecentrum'),
+      },
       css: {
         grayscale: between(css.grayscale, c.grayscale, 0, 1, 'CSS-gråtone'),
         sepia: between(css.sepia, c.sepia, 0, 1, 'CSS-sepia'),
@@ -142,7 +185,7 @@ export function parseSettings(text: string): LabSettings {
         stops: d.stops,
         toneBias: between(gradient.toneBias, d.toneBias, -1, 1, 'Toneforskydning'),
         goldAccent: {
-          enabled: gold.enabled ?? a.enabled,
+          enabled: bool(gold.enabled, a.enabled, 'Guldstoppets kontakt'),
           color: color(gold.color, a.color, 'Guldfarve'),
           pos: between(gold.pos, a.pos, 0, 1, 'Guldstoppets position'),
           width: between(gold.width, a.width, 0, 1, 'Guldstoppets bredde'),

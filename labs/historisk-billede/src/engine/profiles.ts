@@ -9,6 +9,10 @@ export const profiles: Record<ProfileId, Profile> = {
   monochrome: { method: 'gradient', settings: { global: { blend: 'multiply' } } },
   'original-print': { method: 'original', settings: {} },
   heraldic: { method: 'gradient', settings: {} }, // TODO(skive 3): metode F.
-  'portrait-engraving': { method: 'gradient', settings: {} }, // TODO(skive 2/3): metode E.
-  architectural: { method: 'gradient', settings: {} }, // TODO(skive 2/3): metode E med egne parametre.
+  'portrait-engraving': {
+    method: 'engraving', settings: { methods: { engraving: { spacing: 2.2, followForm: 0.7, crossHatchThreshold: 0.3 } } },
+  },
+  architectural: {
+    method: 'engraving', settings: { methods: { engraving: { curvature: 0.05, followForm: 0.2, angle: 0, edgeStrength: 0.6 } } },
+  },
 };

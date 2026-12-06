@@ -214,3 +214,15 @@ th, td { padding: .4rem; border: 1px solid var(--border); text-align: left; }
   .lab-layout { grid-template-columns: minmax(0, 1fr); }
   .work-panel { padding: .65rem; }
 }
+
+.pattern-fields {
+  min-inline-size: 0;
+  display: grid;
+  gap: .65rem;
+  padding: .6rem;
+}
+
+.image-notice {
+  font-size: .75rem;
+  color: #675847;
+}
