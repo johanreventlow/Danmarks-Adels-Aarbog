@@ -159,17 +159,27 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
 
     `kald(model)` giver den run-funktion, `run_record` skal bruge for modellen (i tests en
     falsk modelklient). Et stopudfald (`tool_use`, `quota_exhausted`) stopper straks; næste
-    kørsel sendes ikke. Returnerer {valg, koersel, model, udfald, svar_sha256, stop}."""
+    kørsel sendes ikke.
+
+    Optællingen omfatter RUNNER_CLAIM_PREDICATE_INVALID i de cachede svar fra
+    de gennemførte kørsler (terra-1, terra-2 og sol, hvis kørt). Hvert cachet
+    svar tæller én gang, også ved genforsøg. Ikke-cachede forsøg tæller ikke.
+    """
     udfald: dict[str, Any] = {}
     alle_udfald: dict[str, Any] = {}
-    svar_sha: dict[str, str | None] = {k: None for k in KOERSLER}
+    cachede_svar: dict[str, str] = {}
     afviste_pr_koersel: dict[str, list] = {}
     forsoeg: dict[str, int] = {k: 0 for k in KOERSLER}
     frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
-    antal_ukendte = 0
+
+    def afvisninger(raw: str) -> list:
+        try:
+            _, afviste = evidence_runner.partition_record_claims(json.loads(raw)["claims"], rec)
+        except (ValueError, KeyError, TypeError):
+            return []
+        return afviste
 
     def koer(koersel: str):
-        nonlocal antal_ukendte
         forsoeg[koersel] += 1
         model = binding["modeller"][koersel]
         cache = KoerselsCache(cache_dir, koersel)
@@ -186,17 +196,13 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
         u = run_record_guarded(rec, ledger=ledger, ident=i, cache=cache, run=opfang,
                                frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
         hit = cache.get(i)
-        svar_sha[koersel] = sha256_text(hit["raw"]) if hit is not None else None
+        if hit is not None:
+            cachede_svar[koersel] = hit["raw"]
         afviste = list(u.rejected)
-        raw = hit.get("raw") if hit is not None else sidste.get("besked")
+        raw = cachede_svar.get(koersel, sidste.get("besked"))
         if u.status == "failed" and u.error_kind == "validation_failed" and raw is not None:
-            try:
-                _, afviste = evidence_runner.partition_record_claims(json.loads(raw)["claims"], rec)
-            except (ValueError, KeyError, TypeError):
-                afviste = []
+            afviste = afvisninger(raw)
         afviste_pr_koersel[koersel] = afviste
-        if frasorter_ukendt_praedikat:
-            antal_ukendte += sum(a["fejl"] == "RUNNER_CLAIM_PREDICATE_INVALID" for a in afviste)
         udfald[koersel] = u
         alle_udfald[f"{koersel}:{forsoeg[koersel]}"] = u
         return u
@@ -205,9 +211,14 @@ def koer_valgregel(rec: Mapping[str, Any], *, ledger: Mapping[str, Any], ident: 
         return med_roller(u.claims, rolle_map) if u.status in ("green", "delvis") else None
 
     def resultat(valg, koersel, stop=None, stop_predicate=None):
-        u = udfald[koersel]
+        svar_sha = {k: sha256_text(cachede_svar[k]) if k in cachede_svar else None for k in KOERSLER}
+        antal_ukendte = sum(
+            a["fejl"] == "RUNNER_CLAIM_PREDICATE_INVALID"
+            for raw in cachede_svar.values()
+            for a in afvisninger(raw)
+        )
         return {"valg": valg, "koersel": koersel, "model": binding["modeller"][koersel],
-                "udfald": u, "alle_udfald": dict(alle_udfald), "svar_sha256": dict(svar_sha),
+                "udfald": udfald[koersel], "alle_udfald": dict(alle_udfald), "svar_sha256": svar_sha,
                 "stop": stop, "stop_predicate": stop_predicate, "antal_ukendte_praedikater": antal_ukendte,
                 # Det valgte svars afviste claims, også når ALLE blev afvist (stopreglen læser dem).
                 "afviste": afviste_pr_koersel.get(koersel, [])}
@@ -254,6 +265,7 @@ def runner_output_post(rec: Mapping[str, Any], ident: Mapping[str, Any], valgt: 
     return {"noegle": {"record_key": rec["record_key"]}, "model": valgt["model"], "valgregel": VALGREGEL,
             "valg": valgt["valg"], "forslag": [dict(c) for c in valgt["udfald"].claims],
             "svar_sha256": valgt["svar_sha256"],
+            "antal_ukendte_praedikater": valgt["antal_ukendte_praedikater"],
             "input_sha256": afgoerelsespakke.input_sha256("runner_output", grundlag)}
 
 
@@ -422,11 +434,14 @@ def main() -> int:
             evidence_runner.check_eligibility(ledger, key, canonical_record_input(rec),
                                               text=rec.get("post_verbatim_text"))
         except evidence_runner.EligibilityError:
-            resultater.append({
+            resultat = {
                 "record_key": key, "status": "failed", "error_kind": "not_eligible",
                 "antal_klausuler": len(rec["clauses"]), "antal_claims": 0, "praedikater": [],
                 "usage": {}, "afviste": [], "fra_cache": False,
-            })
+            }
+            if binding is not None:
+                resultat["antal_ukendte_praedikater"] = 0
+            resultater.append(resultat)
             print(f"  {key:10} failed  not_eligible — sendes ikke")
             ark.append({"record_key": key, "udfald": "not_eligible", "klausuler": [], "claims": []})
             continue
@@ -502,9 +517,8 @@ def main() -> int:
         }
         if valgt is not None:
             resultat.update({"valgregel": VALGREGEL, "valg": valgt["valg"], "model": valgt["model"],
-                             "svar_sha256": valgt["svar_sha256"]})
-            if frasorter_ukendt_praedikat:
-                resultat["antal_ukendte_praedikater"] = valgt["antal_ukendte_praedikater"]
+                             "svar_sha256": valgt["svar_sha256"],
+                             "antal_ukendte_praedikater": valgt["antal_ukendte_praedikater"]})
         resultater.append(resultat)
         print(f"  {key:10} {udfald.status:7} klausuler={len(rec['clauses']):2} "
               f"claims={len(udfald.claims):2}  {','.join(praedikater[:4])}")
@@ -512,8 +526,7 @@ def main() -> int:
             s = valgt["svar_sha256"]
             print(f"             valg={valgt['valg'] or '-'} model={valgt['model']} "
                   f"terra-1={s['terra-1'] or '-'} terra-2={s['terra-2'] or '-'} sol={s['sol'] or '-'}")
-            if frasorter_ukendt_praedikat:
-                print(f"             antal_ukendte_praedikater={resultat['antal_ukendte_praedikater']}")
+            print(f"             antal_ukendte_praedikater={resultat['antal_ukendte_praedikater']}")
         if usage:
             print(f"             forbrug: {usage.get('input_tokens', 0)} ind / "
                   f"{usage.get('output_tokens', 0)} ud / "
@@ -537,10 +550,7 @@ def main() -> int:
                 stoppet = f"STOP_{grund[0]}"
                 print(f"{stoppet} ved {key} predicate={grund[1]} — bundtet stopper. Intet mere sendes.")
             elif udfald.status in ("green", "delvis"):
-                post = runner_output_post(rec, ident, valgt)
-                if frasorter_ukendt_praedikat:
-                    post["antal_ukendte_praedikater"] = resultat["antal_ukendte_praedikater"]
-                runner_output.append(post)
+                runner_output.append(runner_output_post(rec, ident, valgt))
 
         # Bedømmelsesarket er det ENESTE sted, teksten står. 0600, uden for repoet.
         ark.append({
@@ -570,11 +580,10 @@ def main() -> int:
 
     udskrift = {"bundle": args.bundle, "manifest_sha256": manifest["manifest_sha256"],
                 "resultater": resultater}
-    if frasorter_ukendt_praedikat:
-        antal_ukendte = sum(r.get("antal_ukendte_praedikater", 0) for r in resultater)
+    if binding is not None:
+        antal_ukendte = sum(r["antal_ukendte_praedikater"] for r in resultater)
         udskrift["antal_ukendte_praedikater"] = antal_ukendte
         print(f"bundt i alt: antal_ukendte_praedikater={antal_ukendte}")
-    if binding is not None:
         # Til afgørelsespakkens runner_output (designvalg 3): model og regel pr. post med et svar.
         udskrift["valgregel"] = VALGREGEL
         udskrift["runner_output"] = runner_output

@@ -206,6 +206,43 @@ def test_v2_taeller_ukendte_praedikater_i_alle_koersler(tmp_path, monkeypatch, c
     assert ukendt["value"] not in out
 
 
+def test_v2_cachegenkoersel_taeller_kun_gemte_svar(tmp_path, monkeypatch):
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    titel = _c("person.title", "væbner")
+    ukendt = _c("mention.organization", "Fiktiv prøveværdi")
+    forkert_ordinal = dict(titel, clause_ordinals=[99])
+    svar = [[ukendt, forkert_ordinal], [titel, ukendt], [titel]]
+
+    rc, kald = _koer(tmp_path, monkeypatch, svar, forslagsprofil=profil)
+    assert rc == 0 and len(kald) == 3
+    foerste = _ud(tmp_path)
+    assert _koer(tmp_path, monkeypatch, [], forslagsprofil=profil) == (0, [])
+    genkoert = _ud(tmp_path)
+
+    assert foerste["runner_output"] == genkoert["runner_output"]
+    for ud in (foerste, genkoert):
+        assert ud["antal_ukendte_praedikater"] == 1
+        for felt in ("runner_output", "resultater"):
+            assert ud[felt][0]["antal_ukendte_praedikater"] == 1
+
+
+def test_v2_genforsoeg_taeller_samme_cachede_svar_en_gang(tmp_path, monkeypatch, capsys):
+    profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    titel = _c("person.title", "væbner")
+    ukendt = _c("mention.organization", "Fiktiv prøveværdi")
+    assert _koer(tmp_path, monkeypatch, [[titel, ukendt], [titel]], forslagsprofil=profil)[0] == 0
+    capsys.readouterr()
+
+    # Samme cachenøgle, men den gamle titel tilhører ikke længere postens persona.
+    records = {"R-1": _rec("R-1", persona="p-2")}
+    assert _koer(tmp_path, monkeypatch, [], records=records, forslagsprofil=profil) == (1, [])
+
+    assert "BUNDLE_STOPPED STOP_TERRA_VALIDATION_FAILED" in capsys.readouterr().out
+    ud = _ud(tmp_path)
+    assert ud["resultater"][0]["antal_ukendte_praedikater"] == 1
+    assert ud["antal_ukendte_praedikater"] == 1
+
+
 def test_v2_kun_ukendte_praedikater_er_et_gyldigt_tomt_svar_ogsaa_fra_cache(tmp_path, monkeypatch):
     profil = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
     ukendt = _c("mention.organization", "Fiktiv prøveværdi")
