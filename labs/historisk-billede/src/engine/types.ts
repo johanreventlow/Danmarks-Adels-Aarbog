@@ -72,6 +72,34 @@ export interface EngravingSettings {
   minPeriodPx: number;
 }
 
+export type Tincture = 'sølv' | 'guld' | 'rød' | 'blå' | 'sort' | 'grøn' | 'purpur';
+export type TinctureChoice = Tincture | 'natur';
+export type PatternChoice = 'standard' | 'ingen' | 'dækkende' | 'diamantgitter';
+
+export interface HeraldicSettings {
+  patternSet: 'petra-sancta' | 'diamantgitter';
+  // Længder i CSS-px; de ganges med devicePixelRatio ved rendering.
+  spacing: number;
+  lineWidth: number;
+  dotRadius: number;
+  blackMode: 'kryds' | 'dækkende';
+  strokeRadius: number;
+  outlineWidth: number;
+  preserveShading: number;
+  uncertaintyThreshold: number;
+  // Tonefaldstærsklen er i fysiske px.
+  minPeriodPx: number;
+  latticeAngle: number;
+  latticeCell: number;
+  latticeLineWidth: number;
+  latticeFill: 'paper' | 'tone' | 'tincture';
+  latticeApplyTo: Tincture[];
+  patternOverrides: Partial<Record<Tincture, PatternChoice>>;
+  // Nøgle: klyngens centroid som #rrggbb.
+  overrides: Record<string, TinctureChoice>;
+  showUncertain: boolean;
+}
+
 export interface LabSettings {
   version: 1;
   forceCpu: boolean;
@@ -81,7 +109,7 @@ export interface LabSettings {
     gradient: GradientSettings;
     hatch: HatchSettings;
     engraving: EngravingSettings;
-    heraldic: Record<string, never>;
+    heraldic: HeraldicSettings;
   };
 }
 
@@ -94,7 +122,7 @@ export interface SettingsOverride {
     gradient?: Partial<Omit<GradientSettings, 'goldAccent'>> & { goldAccent?: Partial<GoldAccent> };
     hatch?: Partial<HatchSettings>;
     engraving?: Partial<EngravingSettings>;
-    heraldic?: Record<string, never>;
+    heraldic?: Partial<HeraldicSettings>;
   };
 }
 

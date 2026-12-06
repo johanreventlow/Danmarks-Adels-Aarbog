@@ -3,19 +3,12 @@ import { css } from './methods/css-filter';
 import { gradient } from './methods/svg-gradient-map';
 import { hatch } from './methods/hatch';
 import { engraving } from './methods/engraving';
+import { heraldic } from './methods/heraldic';
 import type { MethodDescriptor, MethodId } from './types';
-
-function placeholder(id: MethodId, letter: MethodDescriptor['letter'], title: string, description: string): MethodDescriptor {
-  return {
-    id, letter, title, description, kind: 'canvas', available: false,
-    async renderToCanvas() { throw new Error('Metoden er endnu ikke tilgængelig.'); },
-    paramsKey: () => ({}),
-  };
-}
 
 export const methods: MethodDescriptor[] = [
   original, css, gradient, hatch, engraving,
-  placeholder('heraldic', 'F', 'Heraldisk bogtryk', 'Til våbenbilleder med tydelige heraldiske farver.'),
+  heraldic,
 ];
 
 export const availableMethods = methods.filter(method => method.available);

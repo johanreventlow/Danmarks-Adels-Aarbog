@@ -1,4 +1,10 @@
-import type { EngravingSettings, HatchSettings } from './types';
+import type { EngravingSettings, HatchSettings, HeraldicSettings, Tincture } from './types';
+
+export const TINCTURES: readonly Tincture[] = ['sølv', 'guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'];
+
+export const TINCTURE_NAMES: Record<Tincture, string> = {
+  sølv: 'Sølv', guld: 'Guld', rød: 'Rød', blå: 'Blå', sort: 'Sort', grøn: 'Grøn', purpur: 'Purpur',
+};
 
 export type NumericField<T> = [key: keyof T, title: string, min: number, max: number, step?: number];
 
@@ -43,4 +49,41 @@ export const defaultEngraving: EngravingSettings = {
   spacing: 2.5, lineWidth: 0.85, angle: 30, curvature: 0.35, waveLength: 60, followForm: 0.6,
   crossHatchThreshold: 0.3, crossAngle: 60, edgeStrength: 0.45, localContrast: 0.35,
   stipple: 0.15, printTexture: 0.2, rippleCenter: [0.5, 0.5], ripple: 0, minPeriodPx: 2,
+};
+
+export type HeraldicNumbers = Pick<HeraldicSettings,
+  'spacing' | 'lineWidth' | 'dotRadius' | 'strokeRadius' | 'outlineWidth' | 'preserveShading'
+  | 'uncertaintyThreshold' | 'minPeriodPx' | 'latticeAngle' | 'latticeCell' | 'latticeLineWidth'>;
+
+// Mønsterfelterne (afstand, linjebredde, prikradius) vises i mønstersektionen; resten under »Streger og flader«.
+export const heraldicPatternFields: NumericField<HeraldicNumbers>[] = [
+  ['spacing', 'Skraveringsafstand (CSS-px)', 2, 14, 0.1],
+  ['lineWidth', 'Linjebredde (andel af perioden)', 0.1, 0.8],
+  ['dotRadius', 'Prikradius (andel af perioden)', 0.08, 0.4],
+  ['minPeriodPx', 'Minimum periode før tonefald (fysiske px)', 1, 8, 0.1],
+];
+
+export const heraldicLatticeFields: NumericField<HeraldicNumbers>[] = [
+  ['latticeAngle', 'Gitterets vinkel fra lodret (°)', 5, 60, 1],
+  ['latticeCell', 'Rhombens bredde (CSS-px)', 6, 60, 1],
+  ['latticeLineWidth', 'Gitterlinjens bredde (CSS-px)', 0.3, 4, 0.1],
+];
+
+export const heraldicLineFields: NumericField<HeraldicNumbers>[] = [
+  ['strokeRadius', 'Stregradius for sort (CSS-px)', 0.5, 8, 0.1],
+  ['outlineWidth', 'Konturbredde ved tinkturgrænser (CSS-px)', 0, 4, 0.1],
+  ['preserveShading', 'Bevar indre tegning og skygge', 0, 1],
+  ['uncertaintyThreshold', 'Usikkerhedstærskel', 0, 1],
+];
+
+export const heraldicFields: NumericField<HeraldicNumbers>[] = [
+  ...heraldicPatternFields, ...heraldicLatticeFields, ...heraldicLineFields,
+];
+
+export const defaultHeraldic: HeraldicSettings = {
+  patternSet: 'petra-sancta', spacing: 5, lineWidth: 0.35, dotRadius: 0.22, blackMode: 'kryds',
+  strokeRadius: 2.5, outlineWidth: 1, preserveShading: 0.5, uncertaintyThreshold: 0.45, minPeriodPx: 2.5,
+  latticeAngle: 22, latticeCell: 14, latticeLineWidth: 1.2, latticeFill: 'paper',
+  latticeApplyTo: ['guld', 'rød', 'blå', 'sort', 'grøn', 'purpur'],
+  patternOverrides: {}, overrides: {}, showUncertain: false,
 };

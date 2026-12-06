@@ -4,7 +4,10 @@ import { engravingFields, hatchFields } from '../engine/line-settings';
 import type { NumericField } from '../engine/line-settings';
 import { buildLut, gradientLut, sampleLut } from '../engine/palette';
 import { availableMethods } from '../engine/registry';
-import type { CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, Stop } from '../engine/types';
+import type {
+  CssSettings, GlobalSettings, GradientPath, GradientSettings, LabSettings, MethodId, SourceImage, Stop,
+} from '../engine/types';
+import { HeraldicControls } from './HeraldicControls';
 
 const globalSliders: NumericField<Pick<GlobalSettings, 'brightness' | 'contrast' | 'gamma' | 'inkIntensity' | 'paperTexture' | 'opacity'>>[] = [
   ['brightness', 'Lysstyrke', -1, 1], ['contrast', 'Kontrast', -1, 1], ['gamma', 'Gamma', 0.2, 3],
@@ -79,9 +82,9 @@ function newStop(stops: Stop[]): Stop {
   return { pos, color };
 }
 
-export function Parameters({ settings, onChange, method, onMethod, gradientPath, onPath }: {
+export function Parameters({ settings, onChange, method, onMethod, gradientPath, onPath, source }: {
   settings: LabSettings; onChange: (settings: LabSettings) => void; method: MethodId; onMethod: (id: MethodId) => void;
-  gradientPath: GradientPath; onPath: (path: GradientPath) => void;
+  gradientPath: GradientPath; onPath: (path: GradientPath) => void; source?: SourceImage;
 }) {
   const { global, methods } = settings;
   const { css, gradient } = methods;
@@ -139,6 +142,7 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
               ))}
             </fieldset>
           )}
+          {method === 'heraldic' && <HeraldicControls settings={settings} onChange={onChange} source={source} />}
           {method === 'engraving' && (
             <fieldset className="pattern-fields">
               <legend>Kobberstik</legend>

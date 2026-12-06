@@ -23,7 +23,7 @@ export function lineParamsKey(settings: LabSettings, id: LineMethodId) {
   return { tone: gradient.paramsKey(settings), pattern: settings.methods[id], forceCpu: settings.forceCpu };
 }
 
-function palettes(settings: LabSettings, mode: ExportMode) {
+export function palettes(settings: LabSettings, mode: ExportMode) {
   const { paper, ink, blend, background } = settings.global;
   const multiply = mode === 'shown' && blend === 'multiply';
   const paperColor = multiply && background === 'white' ? '#ffffff' : paper;

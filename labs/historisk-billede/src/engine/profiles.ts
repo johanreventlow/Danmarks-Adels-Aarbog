@@ -8,7 +8,7 @@ interface Profile {
 export const profiles: Record<ProfileId, Profile> = {
   monochrome: { method: 'gradient', settings: { global: { blend: 'multiply' } } },
   'original-print': { method: 'original', settings: {} },
-  heraldic: { method: 'gradient', settings: {} }, // TODO(skive 3): metode F.
+  heraldic: { method: 'heraldic', settings: {} },
   'portrait-engraving': {
     method: 'engraving', settings: { methods: { engraving: { spacing: 2.2, followForm: 0.7, crossHatchThreshold: 0.3 } } },
   },

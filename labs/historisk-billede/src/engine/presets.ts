@@ -38,4 +38,17 @@ export const presets: Preset[] = [
   { title: 'Kobberstik — portræt', ...profiles['portrait-engraving'] },
   { title: 'Pengeseddel', method: 'engraving', settings: { methods: { engraving: { ripple: 0.65, curvature: 0.65 } } } },
   { title: 'Arkitekturstik', ...profiles.architectural },
+  { title: 'Heraldisk — Petra Sancta', ...profiles.heraldic },
+  {
+    title: 'Heraldisk — dækkende sort', method: 'heraldic',
+    settings: { methods: { heraldic: { blackMode: 'dækkende' } } },
+  },
+  {
+    title: 'Heraldisk — diamantgitter (rød)', method: 'heraldic',
+    settings: { methods: { heraldic: { patternOverrides: { rød: 'diamantgitter' }, latticeFill: 'tincture' } } },
+  },
+  {
+    title: 'Heraldisk — diamantgitter på papir', method: 'heraldic',
+    settings: { methods: { heraldic: { patternSet: 'diamantgitter', latticeFill: 'paper' } } },
+  },
 ];

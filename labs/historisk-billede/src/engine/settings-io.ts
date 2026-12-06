@@ -1,8 +1,10 @@
 import { isHex } from './color';
-import { defaultEngraving, defaultHatch, engravingFields, hatchFields } from './line-settings';
-import type { NumericField } from './line-settings';
+import {
+  defaultEngraving, defaultHatch, defaultHeraldic, engravingFields, hatchFields, heraldicFields, TINCTURES,
+} from './line-settings';
+import type { HeraldicNumbers, NumericField } from './line-settings';
 import { DEFAULT_INK, DEFAULT_PAPER } from './palette';
-import type { LabSettings, SettingsOverride } from './types';
+import type { HeraldicSettings, LabSettings, PatternChoice, SettingsOverride, Tincture, TinctureChoice } from './types';
 
 export const DEFAULT_SETTINGS: LabSettings = {
   version: 1,
@@ -22,9 +24,18 @@ export const DEFAULT_SETTINGS: LabSettings = {
       goldAccent: { enabled: false, color: '#b9a06a', pos: 0.62, width: 0.12 },
       toneBias: 0,
     },
-    hatch: defaultHatch, engraving: defaultEngraving, heraldic: {},
+    hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
   },
 };
+
+function mergeHeraldic(base: HeraldicSettings, override: Partial<HeraldicSettings> = {}): HeraldicSettings {
+  return {
+    ...base, ...override,
+    latticeApplyTo: [...(override.latticeApplyTo ?? base.latticeApplyTo)],
+    patternOverrides: { ...(override.patternOverrides ?? base.patternOverrides) },
+    overrides: { ...(override.overrides ?? base.overrides) },
+  };
+}
 
 export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SETTINGS): LabSettings {
   const gradient = override.methods?.gradient;
@@ -35,6 +46,7 @@ export function mergeSettings(override: SettingsOverride = {}, base = DEFAULT_SE
     methods: {
       ...base.methods,
       css: { ...base.methods.css, ...override.methods?.css },
+      heraldic: mergeHeraldic(base.methods.heraldic, override.methods?.heraldic),
       hatch: {
         ...base.methods.hatch, ...override.methods?.hatch,
         thresholds: [...(override.methods?.hatch?.thresholds ?? base.methods.hatch.thresholds)],
@@ -114,6 +126,42 @@ function bool(value: unknown, fallback: boolean, label: string): boolean {
   return value;
 }
 
+const patternChoices: readonly PatternChoice[] = ['standard', 'ingen', 'dækkende', 'diamantgitter'];
+
+function tincture(value: unknown, label: string): Tincture {
+  return option(value, 'sølv' as Tincture, TINCTURES, label);
+}
+
+function parseHeraldic(input: Fields): HeraldicSettings {
+  const d = defaultHeraldic;
+  const numbers = numericFields(input, d as HeraldicNumbers, heraldicFields);
+  const apply = input.latticeApplyTo;
+  const patterns = optionalObject(input.patternOverrides, 'Mønsteroverstyringer');
+  const overrides = optionalObject(input.overrides, 'Tinkturoverstyringer');
+  if (apply !== undefined && !Array.isArray(apply)) throw new Error('Gitterets tinkturer skal være en liste.');
+  const parsed: HeraldicSettings = {
+    ...d, ...numbers,
+    patternSet: option(input.patternSet, d.patternSet, ['petra-sancta', 'diamantgitter'], 'Mønstersæt'),
+    blackMode: option(input.blackMode, d.blackMode, ['kryds', 'dækkende'], 'Sort som'),
+    latticeFill: option(input.latticeFill, d.latticeFill, ['paper', 'tone', 'tincture'], 'Gitterfyld'),
+    latticeApplyTo: apply === undefined ? [...d.latticeApplyTo]
+      : [...new Set((apply as unknown[]).map(entry => tincture(entry, 'Gitterets tinktur')))],
+    patternOverrides: {},
+    overrides: {},
+    showUncertain: bool(input.showUncertain, d.showUncertain, 'Markering af usikre områder'),
+  };
+  for (const [key, value] of Object.entries(patterns)) {
+    parsed.patternOverrides[tincture(key, 'Mønsteroverstyringens tinktur')] =
+      option(value, 'standard' as PatternChoice, patternChoices, `Mønster for ${key}`);
+  }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!isHex(key)) throw new Error('Tinkturoverstyringens nøgle skal være en farve på formen #rrggbb.');
+    parsed.overrides[key.toLowerCase()] =
+      option(value, 'natur' as TinctureChoice, [...TINCTURES, 'natur'], `Tinktur for ${key}`);
+  }
+  return parsed;
+}
+
 export function parseSettings(text: string): LabSettings {
   let parsed: unknown;
   try {
@@ -130,6 +178,7 @@ export function parseSettings(text: string): LabSettings {
   const gold = optionalObject(gradient.goldAccent, 'Guldstop');
   const hatch = optionalObject(methods.hatch, 'Krydsskravering');
   const engraving = optionalObject(methods.engraving, 'Kobberstik');
+  const heraldic = parseHeraldic(optionalObject(methods.heraldic, 'Heraldisk skravering'));
   const { thresholds, ...hatchDefaults } = defaultHatch;
   const { rippleCenter, ...engravingDefaults } = defaultEngraving;
   const hatchNumbers = numericFields(hatch, hatchDefaults, hatchFields);
@@ -168,6 +217,7 @@ export function parseSettings(text: string): LabSettings {
       background: option(global.background, g.background, ['white', 'paper', 'textured'], 'Baggrund'),
     },
     methods: {
+      heraldic,
       hatch: { ...hatchNumbers, thresholds: unitTuple(hatch.thresholds, thresholds, 'Lysstyrketærskler') },
       engraving: {
         ...numericFields(engraving, engravingDefaults, engravingFields),

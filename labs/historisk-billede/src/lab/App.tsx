@@ -92,7 +92,7 @@ export function App() {
             setMethod(id);
           }} onImport={setSettings} />
           <Parameters settings={settings} onChange={setSettings} method={method} onMethod={setMethod}
-            gradientPath={gradientPath} onPath={setGradientPath} />
+            gradientPath={gradientPath} onPath={setGradientPath} source={source} />
         </aside>
 
         <main className="work-area" style={backgroundCss(settings.global)}>

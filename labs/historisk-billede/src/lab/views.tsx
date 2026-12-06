@@ -7,6 +7,7 @@ import type { ExportMode, GradientPath, LabSettings, MethodId, RenderResult, Sou
 import { sampleUrl, samples } from '../samples';
 import { MethodSelect } from './controls';
 import { download } from './files';
+import { HeraldicLegend } from './HeraldicLegend';
 import type { LabImage } from './ImagePicker';
 
 export interface ViewProps {
@@ -79,6 +80,7 @@ function MethodCard({ method, width, source, mode, onZoom, ...view }: Omit<ViewP
                 }}>{exporting ? 'Danner PNG…' : 'Eksportér PNG'}</button>
             </div>
             {status && <p className="status" role="status">{status}</p>}
+            {method === 'heraldic' && !view.disabled && <HeraldicLegend settings={view.settings} />}
           </div>
         </>
       ) : <p className="method-pending">Kommer i næste skive</p>}
