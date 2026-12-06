@@ -3,8 +3,8 @@
 
 Fase 1 leverer basispakken og det samlede profilsæt til red_create_import.
 Fase 2 binder S1's mentions med --fra, --fase1-sha256 og --mentions. Kør kæden til og med
-S2b med --stop-foer-s4. Frys derefter S3's runner_output med --fra (fase 2)
-og --s3-output. Kør to særskilte S3-importbatches, og genoptag så kæden til S4.
+S2b med --stop-foer-s4. Frys derefter S3's runner_output med --fra (fase 2),
+--fase2-sha256 og --s3-output. Kør to særskilte S3-importbatches, og genoptag så kæden til S4.
 Hver fase bruger en ny --ud-mappe.
 Skriv autorisationer i en kørselskopi af kaede.json i samme mappe.
 """
@@ -129,15 +129,23 @@ def s3_record_kinds(elements):
             for e in elements if e["dependency_class"] == "source_evidence"}
 
 
-def freeze_s3(previous, paths):
+def freeze_s3(previous, paths, fase2_sha):
     code = "FORBEREDELSE_S3_OUTPUT_UGYLDIG"
+    _, approved = ric.laes_grundlag(previous / ric.FASE2_GRUNDLAG, fase2_sha, "FORBEREDELSE_FASE2_AFVIGER")
+    profile_code = "FORBEREDELSE_S3_FORSLAGSPROFIL_AFVIGER"
+    profiles = {}
+    for kind, path in S3_PROFILER.items():
+        # Fase 2 binder hele den kanonisk skrevne profilfil, inklusive afvisningsreglen.
+        require(path in approved, profile_code)
+        profile = ric._laes_json(previous / path, profile_code, sha=approved[path])
+        profile["profile_sha256"] = rp.canonical_json_sha256(profile["writer_config"])
+        profiles[kind] = profile
     chain = ric.laes_kaede(previous / "kaede.json")
     require(all((previous / s["manifest"]).is_file() and "preview_sha256" in s for s in chain["steps"]), code)
     package = read_json(previous / "pakke.json", code)
     validate_package(package)
     preview = bim._valider_preview(read_json(previous / "preview.json", code))
     kinds = s3_record_kinds(preview)
-    profiles = {kind: rp.load_profile(previous / path, allow_proposal=True) for kind, path in S3_PROFILER.items()}
     registered = read_json(previous / ric.IMPORT_PROFILER_FIL, code)
     require(registered == package["profiles"] + [
         {k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles.values()
@@ -425,6 +433,7 @@ def main(argv=None):
     parser.add_argument("--import-key")
     parser.add_argument("--fra", type=Path, help="Oprindelig ud-mappe med den urørte kaede.json")
     parser.add_argument("--fase1-sha256", help="Godkendt SHA-256 for fase1-grundlag.json (påkrævet med --mentions)")
+    parser.add_argument("--fase2-sha256", help="Godkendt SHA-256 for fase2-grundlag.json (påkrævet med --s3-output)")
     parser.add_argument("--mentions", type=Path)
     parser.add_argument("--forslag-profil", type=Path, action="append", default=[],
                         help="Angiv begge S3-profiler i fase 1")
@@ -436,13 +445,14 @@ def main(argv=None):
         parser.add_argument(f"--{slot}-profil", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
     try:
+        require(args.s3_output or args.fase2_sha256 is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
         if args.kun_profiler:
             files, counts = prepare_profile_set(args), {}
         elif args.s3_output:
             require(args.fra is not None and not any((args.rendition, args.slaegt_tekster, args.stamtavle_sider,
                     args.import_key, args.import_id, args.mentions, args.forslag_profil, args.fase1_sha256,
                     *(getattr(args, slot + "_profil") for slot in SLOTS))), "FORBEREDELSE_ARGUMENT_UGYLDIG")
-            package = freeze_s3(args.fra, args.s3_output)
+            package = freeze_s3(args.fra, args.s3_output, args.fase2_sha256)
             write_outputs(args.ud_mappe, {"s3-pakke.json": s4.preview_bytes(package)})
             print(json.dumps({"antal": len(package["runner_output"]), "package_sha256": package_sha256(package)}))
             return 0

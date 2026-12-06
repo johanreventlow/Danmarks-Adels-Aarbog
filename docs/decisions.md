@@ -216,6 +216,7 @@ En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknis
   `mention.organization`. Kendte stavevarianter læses som det gyldige prædikat og tælles særskilt.
   Tabellen ligger i forslagsprofilen. Næste promptversion skal nævne `mention.organisation` ved navn.
   Prompt 1.2.0 genbruges her, fordi en ændring ville ugyldiggøre cachen.
+  I kopibevisets cache havde 44 af 44 `mention.organization`-claims en værdiform, som `mention.organisation` godtager, og 0 svar bestod udelukkende af disse claims, så den kendte rest ramte ingen svar og ville ellers stoppe synligt.
 - **Unummererede poster (projektejeren 2026-12-05).** De to poster efter slutlinjen på s. 409 får S1-records,
   personaer og S3-eligibility ligesom de øvrige unummererede poster. De går til kort i L2 uden automatisk placering.
 - **Samlet godkendelse (projektejeren 2026-12-05).** L1a's gennemsyns- og placeringsafgørelser er maskinelle
