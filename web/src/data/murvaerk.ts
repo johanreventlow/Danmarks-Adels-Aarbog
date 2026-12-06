@@ -1,7 +1,8 @@
 export const MURVAERK_GAP = 18;
 
-const MIN_SPALTEBREDDE = 260;
-const MAKS_SPALTER = 3;
+// To spalter giver ca. 517 px brede blade i forsidens 1052 px (ca. 60-65 tegn pr. linje); under ca. 700 px én spalte.
+const MIN_SPALTEBREDDE = 340;
+const MAKS_SPALTER = 2;
 
 export function spalteAntal(bredde: number): number {
   return Math.max(1, Math.min(MAKS_SPALTER, Math.floor((bredde + MURVAERK_GAP) / (MIN_SPALTEBREDDE + MURVAERK_GAP))));

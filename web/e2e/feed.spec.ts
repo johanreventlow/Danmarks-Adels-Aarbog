@@ -117,7 +117,7 @@ test('hovedsiden uddeler alle forsideværdige blade ved rulning og uden huller i
     }
     return [...grupper.values()];
   });
-  expect(spalter).toHaveLength(3);
+  expect(spalter).toHaveLength(2);
   for (const spalte of spalter) {
     spalte.sort((a, b) => a.top - b.top);
     for (let i = 1; i < spalte.length; i++) {

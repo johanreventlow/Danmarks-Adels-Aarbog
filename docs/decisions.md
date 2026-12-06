@@ -9,7 +9,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - Hovedsiden og slægtens forside viser 12 blade pr. uddeling. Næste uddeling kommer automatisk nær bunden.
   Reserveknappen »Vis flere blade« giver tastaturbrugere adgang til næste uddeling og flytter fokus til dens første blad.
-- I murværket lægges hvert nyt blad i den korteste spalte. Stående blade beholder deres spalte, så længe spalteantallet
+- Murværket har op til to spalter (ca. 517 px brede blade ved fuld bredde, én spalte under ca. 700 px), så
+  teksten får en behagelig linjelængde. Hvert nyt blad lægges i den korteste spalte. Stående blade beholder deres spalte, så længe spalteantallet
   er det samme. En højdeændring flytter kun bladene nedenunder i samme spalte.
 - Den blokvise spaltevisning efterlod huller under de korteste spalter. Projektejeren ønsker rulning som i Threads,
   Instagram og Aarbogens mobilapp.

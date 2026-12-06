@@ -496,7 +496,7 @@ describe('FeedStreamView — uddeling', () => {
 
     vi.stubGlobal('ResizeObserver', StoerrelsesObserver);
     try {
-      let bredde = 600;
+      let bredde = 800;
       const hoejder: Record<string, number> = { 'portrait:1': 100, 'portrait:2': 60, 'portrait:3': 25, 'portrait:4': 45 };
       let skjultVedFoersteMaaling: string | undefined;
       let feedTravltVedFoersteMaaling: string | null | undefined;
@@ -516,19 +516,19 @@ describe('FeedStreamView — uddeling', () => {
       const placering = () => [a, b, c, d].map((el) => [el.style.left, el.style.top]);
       expect(skjultVedFoersteMaaling).toBe('hidden');
       expect(feedTravltVedFoersteMaaling).toBe('true');
-      expect(a.style.width).toBe('291px');
-      expect(placering()).toEqual([['0px', '0px'], ['309px', '0px'], ['309px', '78px'], ['0px', '118px']]);
+      expect(a.style.width).toBe('391px');
+      expect(placering()).toEqual([['0px', '0px'], ['409px', '0px'], ['409px', '78px'], ['0px', '118px']]);
 
       const observer = StoerrelsesObserver.seneste;
       hoejder['portrait:1'] = 140;
       act(() => observer.aendrStoerrelse(a));
-      expect(placering()).toEqual([['0px', '0px'], ['309px', '0px'], ['309px', '78px'], ['0px', '158px']]);
+      expect(placering()).toEqual([['0px', '0px'], ['409px', '0px'], ['409px', '78px'], ['0px', '158px']]);
 
-      bredde = 900;
+      bredde = 600;
       const breddemaaler = [...observer.elementer].find((el) => !el.hasAttribute('data-kort-id'))!;
       act(() => observer.aendrStoerrelse(breddemaaler));
-      expect(a.style.width).toBe('288px');
-      expect(placering()).toEqual([['0px', '0px'], ['306px', '0px'], ['612px', '0px'], ['612px', '43px']]);
+      expect(a.style.width).toBe('600px');
+      expect(placering()).toEqual([['0px', '0px'], ['0px', '158px'], ['0px', '236px'], ['0px', '279px']]);
     } finally {
       vi.unstubAllGlobals();
     }

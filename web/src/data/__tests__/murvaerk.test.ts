@@ -9,7 +9,7 @@ const kort = [
 ];
 
 describe('spalteAntal', () => {
-  it.each([[0, 1], [300, 1], [600, 2], [900, 3], [2400, 3]])(
+  it.each([[0, 1], [300, 1], [690, 1], [700, 2], [1052, 2], [2400, 2]])(
     'bruger %i px bredde til at vælge %i spalter',
     (bredde, antal) => expect(spalteAntal(bredde)).toBe(antal),
   );

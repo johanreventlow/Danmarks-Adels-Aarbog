@@ -2,7 +2,7 @@
 
 ## 2026-12-06 — Uendelig rulning og murværk på webforsiden
 
-På hovedsiden og slægtens forside kommer der automatisk op til 12 nye blade nær bunden. Nye blade lægges i den korteste
+På hovedsiden og slægtens forside kommer der automatisk op til 12 nye blade nær bunden. Bladene står i op til to spalter, og nye blade lægges i den korteste
 spalte, så der er ens afstand mellem bladene i hver spalte. Med »Vis flere blade« kan man også hente næste uddeling
 fra tastaturet og fortsætte fra det første nye blad.
 

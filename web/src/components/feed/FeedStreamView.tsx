@@ -1,6 +1,6 @@
 // Webfeedet på hovedsiden og slægtens forside. Bygger sin egen FeedAux af gods- og våbendata
 // fra Folgesvend og henter biografi, livsdato, hændelser, historier og nævnt-grundlag ved mount.
-// Blade uddeles løbende nær bunden og placeres i et murværk med op til tre spalter.
+// Blade uddeles løbende nær bunden og placeres i et murværk med op til to spalter.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bookmarkPersonId, createFeedStream, kanBliveForsideVaerdig, resumeStream, TEMP_DISABLED_KINDS,
