@@ -75,7 +75,6 @@ export const HomeSize = {
   logo: 84,
   ruleWidth: 46,
   ruleHeight: 1.5,
-  portrait: 58,
   familyCard: 104,
   familyName: 17,
 } as const;
