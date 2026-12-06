@@ -446,6 +446,43 @@ def _validate_structure_profile(profile: dict[str, Any]) -> None:
         _fail("PROFILE_STRUCTURE_INVALID")
 
 
+OMSKRIV_STAVEVARIANTER = "stop-omskriv-stavevarianter"
+FRASORTER_UKENDTE_TILSTANDE = ("stop-frasorter-ukendt-praedikat", OMSKRIV_STAVEVARIANTER)
+
+
+def laes_afvisningsregel(profile: dict) -> tuple[str | None, dict[str, str] | None]:
+    """Returnér tilstand og en valideret stavevarianttabel fra forslagsprofilen."""
+    regel = profile.get("afvisningsregel")
+    if regel is None:
+        return None, None
+    if not isinstance(regel, dict) or regel.get("tilstand") not in ("stop", *FRASORTER_UKENDTE_TILSTANDE):
+        _fail("AFVISNINGSREGEL_UKENDT")
+    tilstand = regel["tilstand"]
+    if tilstand != OMSKRIV_STAVEVARIANTER:
+        return tilstand, None
+
+    from evidence_extract import ExtractionError, predicate_kind
+
+    code = "AFVISNINGSREGEL_STAVEVARIANTER_UGYLDIGE"
+    tabel = regel.get("praedikat_stavevarianter")
+    if not isinstance(tabel, dict):
+        _fail(code)
+    for variant, praedikat in tabel.items():
+        if not _text(variant) or not _text(praedikat) or praedikat in tabel:
+            _fail(code)
+        try:
+            predicate_kind(variant)
+        except ExtractionError:
+            pass
+        else:
+            _fail(code)
+        try:
+            predicate_kind(praedikat)
+        except ExtractionError:
+            raise ProfileError(code) from None
+    return tilstand, tabel
+
+
 def _validate_proposal_profile(profile: dict[str, Any]) -> None:
     config = profile.get("writer_config")
     if not isinstance(config, dict) or config.get("schema_version") != "interpretation-proposal-manifest-v1" \
@@ -457,6 +494,7 @@ def _validate_proposal_profile(profile: dict[str, Any]) -> None:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     _assert_collation_stable(config)
     _validate_writer_config(config, metadata.get("pdf_sha256"), proposal=True)
+    laes_afvisningsregel(profile)
 
 
 def load_profile(path: Path, *, allow_proposal: bool = False) -> dict[str, Any]:

@@ -35,6 +35,7 @@ import evidence_runner
 from compare_interpretation_proposal_projection import ProjectionError, strict_json_loads
 from evidence_runner import (canonical_record_input, partition_record_claims,
                              sha256_text)
+from reimport_profile import FRASORTER_UKENDTE_TILSTANDE, laes_afvisningsregel
 
 #: 4.3b's cachefiler blev skrevet FØR `record_key` kom ind i cache-nøglen (PR #188).
 #: De findes derfor ikke under den nuværende `ResponseCache.key()`. Builderen
@@ -194,24 +195,10 @@ def persona_rolle(predicate: str, rolle_map: dict) -> str | None:
     return roller.pop()
 
 
-#: Afvisningsreglens tilstande (7b L1a). Uden blokken i profilen frasorteres og tælles som i 4.4.
-FRASORTER_UKENDT_PRAEDIKAT = "stop-frasorter-ukendt-praedikat"
-AFVISNINGSTILSTANDE = ("stop", FRASORTER_UKENDT_PRAEDIKAT)
-
-
-def afvisningstilstand(profil: dict) -> str | None:
-    """Validér profilens afvisningsregel. Profiler uden en regel bruger den historiske adfærd."""
-    regel = profil.get("afvisningsregel")
-    if regel is None:
-        return None
-    if not isinstance(regel, dict) or regel.get("tilstand") not in AFVISNINGSTILSTANDE:
-        raise ValueError("AFVISNINGSREGEL_UKENDT")
-    return regel["tilstand"]
-
-
 def afvisning_stopper(profil: dict) -> bool:
     """Har profilen en regel, der stopper ved strukturelle claimfejl?"""
-    return afvisningstilstand(profil) is not None
+    tilstand, _ = laes_afvisningsregel(profil)
+    return tilstand is not None
 
 
 def stopgrund(rec: dict, gyldige: list, afviste: list, rolle_map: dict, *,
@@ -219,7 +206,7 @@ def stopgrund(rec: dict, gyldige: list, afviste: list, rolle_map: dict, *,
     """(kode, prædikat) for det første claim, writeren ville afvise for hele posten; ellers None.
 
     - `PREDICATE_UNKNOWN`: prædikatet findes ikke (writeren: REIMPORT_WRITER_PREDICATE_INACTIVE).
-      V2 frasorterer dette claim og tæller det i stedet.
+      V2 og v3 frasorterer og tæller claims med ukendte prædikater.
     - `PRINCIPAL_UDEN_PERSONA`: et principal-claim på en post uden persona (writeren:
       REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA). Et `person.*`-claim på en sådan post afvises
       allerede af runnerens kontrakt (RUNNER_CLAIM_PERSONA_REQUIRED) og tælles her.
@@ -271,7 +258,8 @@ def model_run_manifest_sha256(manifest: dict) -> str:
 
 
 def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map: dict, *,
-               frasorter_ukendt_praedikat: bool = False) -> tuple[dict, str]:
+               frasorter_ukendt_praedikat: bool = False,
+               stavevarianter: dict[str, str] | None = None) -> tuple[dict, str]:
     """Valgreglens svar for posten, GENBEREGNET fra cachen (7b L1a designvalg 3-4).
 
     Valget aflæses ikke af runnerens udskrift: kørsel 1 og 2 sammenlignes igen med samme
@@ -289,7 +277,8 @@ def valgt_svar(cache_dir: Path, ident: dict, rec: dict, binding: dict, rolle_map
         if post is None:
             raise LookupError(koersel)
         try:
-            gyldige, afviste = partition_record_claims(parse_cached_raw_claims(post["raw"]), rec)
+            gyldige, afviste = partition_record_claims(parse_cached_raw_claims(post["raw"]), rec,
+                                                      stavevarianter=stavevarianter)
         except (ValueError, KeyError, TypeError):
             raise LookupError(koersel) from None
         grund = stopgrund(rec, gyldige, afviste, rolle_map,
@@ -378,11 +367,11 @@ def main() -> int:
     rolle_map = profil["persona_role_map"]
     cache_dir = Path(args.cache_dir)
     try:
-        tilstand = afvisningstilstand(profil)
+        tilstand, stavevarianter = laes_afvisningsregel(profil)
     except ValueError as exc:
         print(str(exc))
         return 1
-    frasorter_ukendt_praedikat = tilstand == FRASORTER_UKENDT_PRAEDIKAT
+    frasorter_ukendt_praedikat = tilstand in FRASORTER_UKENDTE_TILSTANDE
     # Valgreglen (7b L1a): manifestet binder regel, modeller og hele forslagsprofilen.
     valg_binding = runner_manifest.get("valgregel")
     valg_pr_record: dict[str, str] = {}
@@ -436,7 +425,7 @@ def main() -> int:
             try:
                 post, valg_pr_record[key] = valgt_svar(
                     cache_dir, ident, rec, valg_binding, rolle_map,
-                    frasorter_ukendt_praedikat=frasorter_ukendt_praedikat)
+                    frasorter_ukendt_praedikat=frasorter_ukendt_praedikat, stavevarianter=stavevarianter)
             except LookupError as exc:
                 print(f"CACHE_MISS {key} {exc.args[0]} — valgreglen kræver to gyldige Terra-svar, "
                       "og Sol kun ved reel uenighed.")
@@ -463,7 +452,7 @@ def main() -> int:
 
         # Re-kør kontraktvalideringen: cachens `raw` rummer ALLE modellens claims,
         # inklusive dem, 4.3b's kørsel afviste.
-        gyldige, afviste = partition_record_claims(raa, rec)
+        gyldige, afviste = partition_record_claims(raa, rec, stavevarianter=stavevarianter)
         n_kontrakt_afvist += len(afviste)
         if tilstand is not None:
             grund = stopgrund(rec, gyldige, afviste, rolle_map,

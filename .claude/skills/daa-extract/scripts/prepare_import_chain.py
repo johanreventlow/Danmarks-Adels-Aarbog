@@ -160,6 +160,12 @@ def freeze_s3(previous, paths):
     ukendte = [row.get("antal_ukendte_praedikater") for row in rows.values()]
     require(all(type(n) is int and n >= 0 for n in ukendte), "FORBEREDELSE_S3_PRAEDIKATTAELLING_UGYLDIG")
     frozen["antal_ukendte_praedikater"] = sum(ukendte)
+    v3_kinds = {kind for kind, profile in profiles.items()
+                if (profile.get("afvisningsregel") or {}).get("tilstand") == rp.OMSKRIV_STAVEVARIANTER}
+    if v3_kinds:
+        omskrevne = [row.get("antal_omskrevne_praedikater") for key, row in rows.items() if kinds[key] in v3_kinds]
+        require(all(type(n) is int and n >= 0 for n in omskrevne), "FORBEREDELSE_S3_OMSKRIVNINGSTAELLING_UGYLDIG")
+        frozen["antal_omskrevne_praedikater"] = sum(omskrevne)
     validate_package(frozen)
     return frozen
 

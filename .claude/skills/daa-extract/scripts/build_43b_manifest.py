@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from private_io import write_private_replace  # noqa: E402
 import evidence_extract, evidence_runner
+from reimport_profile import laes_afvisningsregel
 
 SCRIPTS = Path(__file__).resolve().parent
 SKEMA = SCRIPTS.parent / "references" / "evidence-claims-1.0.json"
@@ -28,7 +29,7 @@ SKEMA = SCRIPTS.parent / "references" / "evidence-claims-1.0.json"
 #: stopreglen derfra: de afgør, om sol kaldes, og om bundtet stopper.
 RUNNER_CODE_FILES = ("evidence_extract.py", "evidence_runner.py", "run_evidence_43b.py",
                      "private_io.py", "decision_sheet_core.py",
-                     "build_43b_manifest.py", "build_43b_proposal_manifest.py",
+                     "build_43b_manifest.py", "build_43b_proposal_manifest.py", "reimport_profile.py",
                      "sandbox/runner-gate.sb.template",
                      "sandbox/gate-access-test.sh",
                      "../references/interpretation-predicates.json",
@@ -199,8 +200,13 @@ def main() -> int:
         if not args.forslagsprofil:
             print("VALGREGEL_FORSLAGSPROFIL_MISSING — valgreglen kræver --forslagsprofil (rollekortet).")
             return 1
-        valgregel = valgregel_binding(args.valgregel, profil,
-                                      json.loads(Path(args.forslagsprofil).read_text(encoding="utf-8")))
+        forslagsprofil = json.loads(Path(args.forslagsprofil).read_text(encoding="utf-8"))
+        try:
+            laes_afvisningsregel(forslagsprofil)
+        except ValueError as exc:
+            print(str(exc))
+            return 1
+        valgregel = valgregel_binding(args.valgregel, profil, forslagsprofil)
     elif args.forslagsprofil:
         print("FORSLAGSPROFIL_UDEN_VALGREGEL — --forslagsprofil bruges kun med --valgregel.")
         return 1

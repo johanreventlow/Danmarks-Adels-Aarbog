@@ -212,6 +212,10 @@ En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknis
   gyldige claims bruges. `mention.organization` udgjorde 5/68 claims i den første post i kopikørslen og 4/69
   claims på 9 poster i 6c-3, hvor 7/69 afviste claims blev accepteret. `PRINCIPAL_UDEN_PERSONA` og `ROLE_UNKNOWN`
   stopper fortsat. Kopibeviset viser antallet pr. post og i alt.
+- **Afvisningsregel v3 (projektejeren 2026-12-06).** Alle 44 frasorterede claims i 26 cachede svar brugte
+  `mention.organization`. Kendte stavevarianter læses som det gyldige prædikat og tælles særskilt.
+  Tabellen ligger i forslagsprofilen. Næste promptversion skal nævne `mention.organisation` ved navn.
+  Prompt 1.2.0 genbruges her, fordi en ændring ville ugyldiggøre cachen.
 - **Unummererede poster (projektejeren 2026-12-05).** De to poster efter slutlinjen på s. 409 får S1-records,
   personaer og S3-eligibility ligesom de øvrige unummererede poster. De går til kort i L2 uden automatisk placering.
 - **Samlet godkendelse (projektejeren 2026-12-05).** L1a's gennemsyns- og placeringsafgørelser er maskinelle

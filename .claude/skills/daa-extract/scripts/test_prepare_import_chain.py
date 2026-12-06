@@ -509,8 +509,17 @@ def test_forberedelse_afviser_tvetydig_json_og_fejlformet_input(inputs, tmp_path
     assert not out.exists()
 
 
-def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
+@pytest.mark.parametrize("v3", [False, True])
+def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, capsys, v3):
     files = inputs[2]
+    if v3:
+        for path in files["forslag"]:
+            profile = read(path)
+            profile["afvisningsregel"] = {
+                "version": "afvisning-stop-v3", "tilstand": "stop-omskriv-stavevarianter",
+                "praedikat_stavevarianter": {"mention.organization": "mention.organisation"},
+            }
+            write(path, profile)
     first, second = tmp_path / "first", tmp_path / "second"
     assert prepare(inputs, first) == 0
     preview = read(first / "preview.json")
@@ -553,6 +562,14 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     out = write(tmp_path / "svar.json", result)
     frozen = tmp_path / "frozen"
     argv = ["--fra", str(second), "--s3-output", str(out), "--ud-mappe"]
+    if v3:
+        capsys.readouterr()
+        assert main([*argv, str(frozen)]) == 2
+        assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_OMSKRIVNINGSTAELLING_UGYLDIG"
+        assert not frozen.exists()
+        for row, n in zip(rows, [1, 0, 3, 0, 2]):
+            row["antal_omskrevne_praedikater"] = n
+        write(out, result)
     assert main([*argv, str(frozen)]) == 0
     package = read(frozen / "s3-pakke.json")
     assert package["profiles"] == profiles
@@ -560,6 +577,14 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path):
     assert {row["noegle"]["record_key"]: row["antal_ukendte_praedikater"] for row in package["runner_output"]} == {
         row["noegle"]["record_key"]: row["antal_ukendte_praedikater"] for row in rows
     }
+    if v3:
+        assert package["antal_omskrevne_praedikater"] == 6
+        assert {row["noegle"]["record_key"]: row["antal_omskrevne_praedikater"]
+                for row in package["runner_output"]} == {
+            row["noegle"]["record_key"]: row["antal_omskrevne_praedikater"] for row in rows
+        }
+    else:
+        assert "antal_omskrevne_praedikater" not in package
     assert Counter(row["profile_id"] for row in package["runner_output"]) == {
         "forslag-person_post": 3, "forslag-slaegt_tekst": 2,
     }

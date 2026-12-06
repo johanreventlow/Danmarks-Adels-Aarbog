@@ -23,8 +23,8 @@ from evidence_runner import sha256_text
 
 HER = Path(__file__).resolve().parent
 REFERENCER = HER.parent / "references"
-PERSON_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-interpretation-proposal-v2.json"
-SLAEGT_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v2.json"
+PERSON_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-interpretation-proposal-v3.json"
+SLAEGT_PROFIL = REFERENCER / "reimport-profiles" / "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v3.json"
 R2 = "daa-2018-20-r2-v1"
 TERRA, SOL = "gpt-6.1-terra", "gpt-6.2-sol"
 TEKST = "Henrik Prøvesen, f. 3. maj 1390 i Fiktivby, væbner."
@@ -134,9 +134,9 @@ def _ud(tmp_path):
     return json.loads((tmp_path / "o.json").read_text(encoding="utf-8"))
 
 
-def _profil_med_afvisningsregel(tmp_path, profil, tilstand):
+def _profil_med_afvisningsregel(tmp_path, profil, tilstand, **regel):
     data = json.loads(profil.read_text(encoding="utf-8"))
-    data["afvisningsregel"] = {"tilstand": tilstand}
+    data["afvisningsregel"] = {"tilstand": tilstand, **regel}
     sti = tmp_path / "forslagsprofil.json"
     sti.write_text(json.dumps(data), encoding="utf-8")
     return sti
@@ -252,6 +252,64 @@ def test_v2_kun_ukendte_praedikater_er_et_gyldigt_tomt_svar_ogsaa_fra_cache(tmp_
     [row] = _ud(tmp_path)["runner_output"]
     assert row["valg"] == "foerste" and row["forslag"] == []
     assert row["antal_ukendte_praedikater"] == 3
+
+
+def test_v3_omskriver_v2_cache_foer_valg_og_taeller_brugte_svar(tmp_path, monkeypatch, capsys):
+    v2 = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    variant = _c("mention.organization", {"raw": "Prøveforeningen"}, persona=None)
+    gyldig = dict(variant, predicate="mention.organisation")
+    ukendt = _c("mention.opfundet", {"raw": "Prøveværdi"}, persona=None)
+    assert _koer(tmp_path, monkeypatch, [[variant, ukendt], [gyldig], [variant, variant]],
+                 forslagsprofil=v2) == (0, [("R-1", TERRA), ("R-1", TERRA), ("R-1", SOL)])
+    assert _ud(tmp_path)["antal_ukendte_praedikater"] == 4
+    capsys.readouterr()
+    before = {p.name: p.read_bytes() for p in (tmp_path / "c").glob("*.json")}
+
+    assert _koer(tmp_path, monkeypatch, []) == (0, [])
+
+    ud = _ud(tmp_path)
+    [row] = ud["runner_output"]
+    assert row["valg"] == "foerste" and row["forslag"] == [gyldig]
+    assert row["svar_sha256"]["sol"] is None
+    for data in (row, ud["resultater"][0], ud):
+        assert data["antal_omskrevne_praedikater"] == 1
+        assert data["antal_ukendte_praedikater"] == 1
+    assert {p.name: p.read_bytes() for p in (tmp_path / "c").glob("*.json")} == before
+    out = capsys.readouterr().out
+    assert out.count("antal_omskrevne_praedikater=1") == 2
+    assert "Prøveforeningen" not in out and "Prøveværdi" not in out
+
+
+def test_v3_omskrevet_dato_afvises_naar_den_ikke_staar_ordret(tmp_path, monkeypatch):
+    profil = _profil_med_afvisningsregel(
+        tmp_path, PERSON_PROFIL, "stop-omskriv-stavevarianter",
+        praedikat_stavevarianter={"person.birt": "person.birth"},
+    )
+    titel = _c("person.title", "arkivar")
+    dato = _c("person.birt", "2000-01-01")
+    records = {"R-1": _rec("R-1", tekst="Opdigtet arkivar.")}
+    assert _koer(tmp_path, monkeypatch, [[titel, dato], [titel]], records=records,
+                 forslagsprofil=profil)[0] == 0
+    ud = _ud(tmp_path)
+    assert ud["runner_output"][0]["forslag"] == [titel]
+    assert ud["resultater"][0]["afviste"] == ["RUNNER_CLAIM_VALUE_NOT_VERBATIM"]
+    assert ud["antal_omskrevne_praedikater"] == 1
+    assert ud["antal_ukendte_praedikater"] == 0
+
+
+def test_v3_ny_uenighed_bruger_sol_og_omskriver_sol_svaret(tmp_path, monkeypatch):
+    v2 = _profil_med_afvisningsregel(tmp_path, PERSON_PROFIL, "stop-frasorter-ukendt-praedikat")
+    variant = _c("mention.organization", {"raw": "Prøveforeningen"}, persona=None)
+    assert _koer(tmp_path, monkeypatch, [[variant], []], forslagsprofil=v2)[0] == 0
+    assert _ud(tmp_path)["runner_output"][0]["valg"] == "foerste"
+
+    assert _koer(tmp_path, monkeypatch, [[variant]]) == (0, [("R-1", SOL)])
+
+    ud = _ud(tmp_path)
+    [row] = ud["runner_output"]
+    assert row["valg"] == "sol" and row["forslag"] == [dict(variant, predicate="mention.organisation")]
+    assert ud["antal_omskrevne_praedikater"] == 2
+    assert ud["antal_ukendte_praedikater"] == 0
 
 
 def test_genkoersel_kalder_ikke_modellen_og_kaldene_har_hver_sin_cachenoegle(tmp_path, monkeypatch, capsys):

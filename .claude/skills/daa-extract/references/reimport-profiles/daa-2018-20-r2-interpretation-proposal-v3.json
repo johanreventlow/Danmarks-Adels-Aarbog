@@ -1,5 +1,5 @@
 {
-  "profile_id": "daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v2",
+  "profile_id": "daa-2018-20-r2-interpretation-proposal-v3",
   "profile_version": "1.0.0",
   "source_id": 1,
   "edition": "2018-20",
@@ -8,7 +8,7 @@
   "writer_config": {
     "citation_label_template": "DAA 2018-20 side {page_from}",
     "extractor_version": "interpretation-proposal-v1",
-    "helpost_observation_kind": "slaegt_tekst",
+    "helpost_observation_kind": "person_post",
     "observation_extraction_method": "clause_segment_v1",
     "rendition_key": "daa-2018-20-pdftotext-r2-7b",
     "rendition_kind": "pdf_text_layer",
@@ -26,8 +26,9 @@
   "no_counterpart_denylist": {
     "version": "nn-denylist-2018-20-v1",
     "_kommentar": [
-      "Samme liste som daa-2018-20-interpretation-proposal-v1. En slægtstekst har sjældent",
-      "relationer, men listen skal findes, fordi byggeren altid læser den."
+      "Samme liste som daa-2018-20-interpretation-proposal-v1: r2 er samme udgave og samme",
+      "retskrivning. H1 er en tidsbesparelse, ikke en korrekthedsgate; se den profil for",
+      "begrundelsen."
     ],
     "unknown_person": [
       "nn",
@@ -93,33 +94,39 @@
     }
   },
   "persona_role_map": {
-    "version": "persona-role-2018-20-r2-slaegt-tekst-v1",
+    "version": "persona-role-2018-20-r2-v1",
     "_kommentar": [
-      "7b L1a designvalg 6: en slaegt_tekst har ingen persona. Kortet er personpostprofilens",
-      "med én ændring: lineage. er other (persona NULL), så slægtsudsagn som lineage.adelsnavn",
-      "kan skrives. De øvrige principal-præfikser står bevidst: et principal-claim på en post",
-      "uden persona skal stoppe kørslen med posten nævnt (afvisningsregel nedenfor), ikke",
-      "forsvinde som en ukendt rolle. Alle andre præfikser end lineage. afvises: profilen",
-      "håndhæver dermed promptens lukkede sæt for slægtstekster."
+      "Samme kort som daa-2018-20-interpretation-proposal-v1 (se dens begrundelse): rollen er",
+      "eksplicit pr. prædikat-præfiks, og alt, der ikke står, afvises fail-closed. De seks nye",
+      "prædikater fra 7b L1a falder under de eksisterende præfikser: person.floruit,",
+      "person.cause_of_death, person.ennoblement og person.convent_entry under person.,",
+      "event.divorce under event. (skilsmisse er event.*, fordi relation.* giver persona NULL),",
+      "og lineage.adelsnavn under lineage."
     ],
     "principal": [
       "person.",
       "event.",
       "heraldry.",
+      "lineage.",
       "genealogy.",
       "image."
     ],
     "other": [
-      "lineage."
+      "mention.",
+      "relation.",
+      "reference."
     ]
   },
   "afvisningsregel": {
-    "version": "afvisning-stop-v2",
-    "tilstand": "stop-frasorter-ukendt-praedikat",
+    "version": "afvisning-stop-v3",
+    "tilstand": "stop-omskriv-stavevarianter",
+    "praedikat_stavevarianter": {
+      "mention.organization": "mention.organisation"
+    },
     "_kommentar": [
-      "Afgørelse 2026-12-06 (7b L1a): claims med ukendt prædikat frasorteres og tælles.",
-      "De gyldige claims bruges i valgreglen og til forslag. Principal-claims på poster uden persona",
-      "og kendte prædikater uden rolle i profilens kort stopper fortsat. Kopibeviset viser tællingen."
+      "Afgørelse 2026-12-06 (7b L1a): tabellens stavevarianter omskrives før validering og tælles særskilt.",
+      "Øvrige ukendte prædikater frasorteres og tælles. Valgreglen og forslag bruger de gyldige claims.",
+      "Principal-claims på poster uden persona og kendte prædikater uden rolle i kortet stopper fortsat."
     ]
   },
   "operation_settings": {
