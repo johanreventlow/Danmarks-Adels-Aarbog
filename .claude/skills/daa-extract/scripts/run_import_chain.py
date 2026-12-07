@@ -28,8 +28,10 @@ Placeringerne er de verificerede, pinnede S4-placeringsmanifesters operationer (
 før den kører; et placeringstrin uden ``preview_sha256`` giver ``venter_paa_manifest``). Fasens hash-bundne
 ``preview.json`` skal være enig med operationerne om placeringen (``KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER``). Klausuler og
 S3-navne kommer fra ``--krydstjek-eksport`` (foraeldre_par_eksport.sql) med den godkendte
-``--krydstjek-eksport-sha256`` (eksporten skal tilhøre kædens import, kun rumme previewets records, nævne de allerede
-placerede records og ikke være tom). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
+``--krydstjek-eksport-sha256``. Eksporten skal tilhøre kædens import, dens ``records`` skal være præcis previewets
+source_evidence-records (fuldstændighed), hver række skal have den form, udled_par forventer, og en record_key i
+``records``, den skal nævne de allerede placerede records og må ikke være tom (``KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG`` med
+rækkens indeks). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
 kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en særskilt, hash-bundet afgørelsesfil
 (``--krydstjek-afgoerelser`` + ``--krydstjek-afgoerelser-sha256``; en afgørelsespakke med kun record_placement og
 ``hold_tilbage`` / ``par_forkert``). En afgørelse er bundet til den konkrete afvigelse (barnets S4-placering, forælderen,
@@ -468,32 +470,76 @@ TOM_AFGOERELSESPAKKE = {"schema_version": SCHEMA_VERSION_PAKKE, "import_key": "k
                         "profiles": [], "runner_output": [], "afgoerelser": []}
 
 
-def _record_keys_i_preview(elementer: list) -> set:
-    keys = set()
-    for e in elementer:
-        for kilde in (e.get("noegle", {}), e.get("grundlag", {})):
-            for felt in ("record_key", "source_record_key"):
-                if isinstance(kilde.get(felt), str):
-                    keys.add(kilde[felt])
-    return keys
+NAVNE_PRAEDIKATER = ("relation.child", "relation.parent", "person.name")
+REF_TAL = ("nr_from", "nr_to", "count", "gen_local", "gen_through")
+
+
+def _heltal(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _ref_gyldig(ref: Any) -> bool:
+    """relation_child_ref's form: null, eller tal/null i talfelterne, tekst/null i section og sex, bool i uncertain."""
+    if ref is None:
+        return True
+    return (isinstance(ref, dict)
+            and all(ref.get(f) is None or _heltal(ref[f]) for f in REF_TAL)
+            and all(ref.get(f) is None or isinstance(ref[f], str) for f in ("section", "sex"))
+            and isinstance(ref.get("uncertain"), bool))
+
+
+def _klausul_fejl(r: Any) -> "str | None":
+    if not isinstance(r, dict):
+        return "ikke et objekt"
+    if not isinstance(r.get("record_key"), str) or not isinstance(r.get("occurrence_id"), str):
+        return "record_key og occurrence_id skal være tekst"
+    cf, ct = r.get("char_from"), r.get("char_to")
+    if not (_heltal(cf) and _heltal(ct) and 0 <= cf < ct):
+        return "char_from/char_to skal være heltal med 0 <= char_from < char_to"
+    if not _ref_gyldig(r.get("ref")):
+        return "ref er fejlformet"
+    return None
+
+
+def _navn_fejl(r: Any) -> "str | None":
+    if not isinstance(r, dict) or r.get("predicate") not in NAVNE_PRAEDIKATER:
+        return f"predicate skal være én af {', '.join(NAVNE_PRAEDIKATER)}"
+    if not isinstance(r.get("record_key"), str):
+        return "record_key skal være tekst"
+    if not isinstance(r.get("fornavn"), str) or not r["fornavn"]:
+        return "fornavn skal være en ikke-tom tekst"
+    if r["predicate"] != "person.name" and not isinstance(r.get("usikker"), bool):
+        return "usikker skal være bool"
+    return None
 
 
 def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
-    """Eksportens grundlag: samme import, kun records fra previewet, og ikke tom (F2)."""
+    """Eksportens kontrakt og fuldstændighed (7b L1b): samme import; ``records`` er præcis previewets
+    source_evidence-records (alle records, importen indsætter: ellers er eksporten afkortet eller fra et andet
+    snapshot); hver række har den form, udled_par forventer, og en record_key i ``records``; ``placerede`` findes; og
+    eksporten er ikke tom. Første brud giver KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG med rækkens indeks."""
     def krav(betingelse: bool, hvorfor: str) -> None:
         _krav(betingelse, EKSPORT_UGYLDIG, hvorfor)
 
-    krav(isinstance(eksport, dict) and isinstance(eksport.get("klausuler"), list)
-         and isinstance(eksport.get("s3_navne"), list), "form: klausuler og s3_navne skal være lister")
+    krav(isinstance(eksport, dict) and all(isinstance(eksport.get(k), list) for k in ("records", "klausuler", "s3_navne")),
+         "form: records, klausuler og s3_navne skal være lister")
     krav(eksport.get("import_id") == kaede["import_id"], "import_id er ikke kædens import")
-    rader = [*eksport["klausuler"], *eksport["s3_navne"]]
-    krav(all(isinstance(r, dict) and isinstance(r.get("record_key"), str) for r in rader), "form: række uden record_key")
-    krav(all(isinstance(r.get("predicate"), str) for r in eksport["s3_navne"]), "form: s3_navne uden predicate")
-    krav({r["record_key"] for r in rader} <= _record_keys_i_preview(elementer), "record_key uden for previewet")
+    for i, r in enumerate(eksport["records"]):
+        krav(isinstance(r, dict) and isinstance(r.get("record_key"), str) and isinstance(r.get("occurrence_id"), str),
+             f"records[{i}]: record_key og occurrence_id skal være tekst")
+    records = {r["record_key"] for r in eksport["records"]}
+    forventet = {e["noegle"]["record_key"] for e in elementer if e["dependency_class"] == "source_evidence"}
+    krav(records == forventet, f"records er ikke previewets source_evidence-records ({len(forventet - records)} mangler, "
+                               f"{len(records - forventet)} fremmede): afkortet eller fra et andet snapshot")
+    for liste, fejl_i in (("klausuler", _klausul_fejl), ("s3_navne", _navn_fejl)):
+        for i, r in enumerate(eksport[liste]):
+            fejl = fejl_i(r)
+            krav(fejl is None, f"{liste}[{i}]: {fejl}")
+            krav(r["record_key"] in records, f"{liste}[{i}]: record_key uden for eksportens records")
     # placerede: importens records, der allerede har en placering i databasen (fail closed, hvis listen mangler).
     placerede = eksport.get("placerede")
     krav(isinstance(placerede, list) and all(isinstance(k, str) for k in placerede), "placerede mangler")
-    krav(set(placerede) <= _record_keys_i_preview(elementer), "placeret record uden for previewet")
+    krav(set(placerede) <= records, "placeret record uden for eksportens records")
     klasser = {e.get("dependency_class") for e in elementer}
     if {"record_placement", "record_persona_create"} <= klasser:
         krav(any(r["predicate"] == "person.name" for r in eksport["s3_navne"]), "ingen person.name-rækker (tom eksport)")

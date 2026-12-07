@@ -2,8 +2,11 @@
 -- 7b L1b: eksport af børneklausuler og S3-navne til foraeldre_par.py (udled_par). Kun læsning, ÉN forespørgsel
 -- (ingen CREATE, da BEGIN READ ONLY forbyder det).
 -- Brug: psql -q -X -A -t -v import_id=<uuid> -f foraeldre_par_eksport.sql > eksport.json
--- Output: ÉT JSON-dokument {"klausuler": [...], "s3_navne": [...]}. Placeringer kommer fra S4-previewen
--- (foraeldre_par.placeringer_fra_preview), ikke fra databasen. Teksten selv eksporteres ikke, kun tegnspænd.
+-- Output: ÉT JSON-dokument {"records": [...], "klausuler": [...], "s3_navne": [...]}. Placeringer kommer fra S4
+-- (kædens verificerede placeringsmanifester), ikke fra databasen. Teksten selv eksporteres ikke, kun tegnspænd.
+--   records:   {record_key, occurrence_id} for HVER record, eksporten scannede (rec-sættet nedenfor). Kæden kræver, at
+--              mængden af record_keys er lig previewets source_evidence-records (fuldstændighed: en afkortet eksport
+--              eller en eksport fra et andet snapshot afvises).
 --   klausuler: {record_key, occurrence_id, char_from, char_to, ref}   ref = private.relation_child_ref(fragment);
 --              tegnspænd 0-baseret, halvåbent, i occurrence-teksten. ref kan være null eller mangle nr_from
 --              (-> klausul_ulaeselig i Python).
@@ -18,7 +21,8 @@
 --              endnu ikke findes party-rækker; det bevares til senere stadier.
 -- To tilstande, samme fil (psql >= 10, \if med :{?variabel}):
 --   -v import_id=<uuid>  : records = importens INSERT'ede private.source_record med accepteret anker. Output har
---                          topniveau-nøglen "import_id" (kæden kræver, at den er kædens import).
+--                          topniveau-nøglen "import_id" (kæden kræver, at den er kædens import) og "placerede": de
+--                          records, der allerede har en private.source_record_placement (en genkørsel efter S4).
 --   -v source_id=<n>     : records = ALLE records i kilden med accepteret anker, undtagen dem, en creation_import
 --                          har INSERT'et (Reventlow-regressionen: den gamle kilde). Output har "source_id".
 \if :{?import_id}
@@ -105,6 +109,8 @@ navneliste AS (
                      WHERE sp.source_persona_id = nv.persona_id AND sp.party_role IN ('spouse', 'child', 'parent'))
 )
 SELECT (jsonb_build_object(
+  'records', coalesce((SELECT jsonb_agg(jsonb_build_object('record_key', r.record_key, 'occurrence_id', r.occurrence_id)
+      ORDER BY r.record_key, r.occurrence_id) FROM rec r), '[]'::jsonb),
   'klausuler', coalesce((SELECT jsonb_agg(jsonb_build_object(
       'record_key', k.record_key, 'occurrence_id', k.occurrence_id,
       'char_from', k.char_from, 'char_to', k.char_to, 'ref', k.ref)
@@ -112,6 +118,9 @@ SELECT (jsonb_build_object(
   's3_navne', coalesce((
     SELECT jsonb_agg(q.n ORDER BY q.n->>'record_key', q.n->>'predicate', q.n->>'interpretation_key', q.n->>'fornavn')
     FROM navneliste q), '[]'::jsonb)
-) || CASE WHEN :'mode' = 'import' THEN jsonb_build_object('import_id', :'import_id')
+) || CASE WHEN :'mode' = 'import' THEN jsonb_build_object('import_id', :'import_id',
+            'placerede', coalesce((SELECT jsonb_agg(DISTINCT r.record_key ORDER BY r.record_key) FROM rec r
+                                    WHERE EXISTS (SELECT 1 FROM private.source_record_placement p
+                                                   WHERE p.source_record_id = r.record_id)), '[]'::jsonb))
           ELSE jsonb_build_object('source_id', :source_id::bigint) END)::text;
 ROLLBACK;

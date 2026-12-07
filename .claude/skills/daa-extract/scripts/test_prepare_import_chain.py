@@ -187,6 +187,12 @@ def mention_export(preview):
     ]}
 
 
+def _records(preview):
+    """Krydstjekeksportens records: én pr. source_evidence-record i previewet (opdigtede occurrence-id'er)."""
+    return [{"record_key": e["noegle"]["record_key"], "occurrence_id": str(uuid.UUID(int=0x0C00 + i))}
+            for i, e in enumerate(preview["elementer"]) if e["dependency_class"] == "source_evidence"]
+
+
 def files_under(path):
     return {f.relative_to(path): f.read_bytes() for f in path.rglob("*.json")}
 
@@ -634,8 +640,9 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     second_status = "finalized"
     keys = sorted(e["noegle"]["record_key"] for e in preview["elementer"] if e["dependency_class"] == "record_placement")
     navn = {"predicate": "person.name", "interpretation_key": "i-1", "record_key": keys[0], "fornavn": "Testa"}
-    eksport = write(tmp_path / "krydstjek-eksport.json", {"import_id": IMPORT_ID, "klausuler": [], "s3_navne": [navn],
-                                                          "placerede": []})
+    records = _records(preview)
+    eksport = write(tmp_path / "krydstjek-eksport.json", {"import_id": IMPORT_ID, "records": records, "klausuler": [],
+                                                          "s3_navne": [navn], "placerede": []})
     eksport_sha = hashlib.sha256(eksport.read_bytes()).hexdigest()
     options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha, "krydstjek_eksport": eksport,
                "krydstjek_eksport_sha": eksport_sha}
@@ -660,11 +667,12 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
             **options, "krydstjek_eksport": fil, "krydstjek_eksport_sha": sha or hashlib.sha256(fil.read_bytes()).hexdigest()})
         return res["fejl"]
 
-    gyldig = {"import_id": IMPORT_ID, "klausuler": [], "s3_navne": [navn], "placerede": []}
+    gyldig = {"import_id": IMPORT_ID, "records": records, "klausuler": [], "s3_navne": [navn], "placerede": []}
     assert eksport_fejl(gyldig, "0" * 64).startswith("KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG")   # forkert_eksport_sha_afvises
     assert "tom eksport" in eksport_fejl({**gyldig, "s3_navne": []})
     assert "import_id" in eksport_fejl({**gyldig, "import_id": "andet"})
-    assert "uden for previewet" in eksport_fejl({**gyldig, "s3_navne": [navn, {**navn, "record_key": "fremmed"}]})
+    assert "s3_navne[1]: record_key uden for eksportens records" in eksport_fejl(
+        {**gyldig, "s3_navne": [navn, {**navn, "record_key": "fremmed"}]})
     assert "placerede mangler" in eksport_fejl({k: v for k, v in gyldig.items() if k != "placerede"})
     assert not any(path.endswith("/08.json") for path in calls)
     wrong = read(manifests[1])
@@ -836,13 +844,17 @@ def _ref(nr):
             "nr_from": nr, "nr_to": nr}
 
 
-def _eksport(tmp_path, f_key, *, klausuler=None, placerede=(), navn_="kopi-eksport.json"):
+def _eksport(tmp_path, kopi, f_key, *, klausuler=None, placerede=(), aendr=None, navn_="kopi-eksport.json"):
     klausuler = klausuler if klausuler is not None else [(f_key, 2)]
     navn = {"predicate": "person.name", "interpretation_key": "i-1", "record_key": f_key, "fornavn": "Testa"}
-    fil = write(tmp_path / navn_, {
-        "import_id": IMPORT_ID, "placerede": list(placerede), "s3_navne": [navn],
+    indhold = {
+        "import_id": IMPORT_ID, "records": _records(read(kopi / ric.PREVIEW_FIL)), "placerede": list(placerede),
+        "s3_navne": [navn],
         "klausuler": [{"record_key": k, "occurrence_id": "o-" + k, "char_from": 0, "char_to": 20, "ref": _ref(nr)}
-                      for k, nr in klausuler]})
+                      for k, nr in klausuler]}
+    if aendr:
+        aendr(indhold)
+    fil = write(tmp_path / navn_, indhold)
     return {"krydstjek_eksport": fil, "krydstjek_eksport_sha": hashlib.sha256(fil.read_bytes()).hexdigest()}
 
 
@@ -881,7 +893,7 @@ def _gate(inputs, tmp_path, **kopi_kw):
 def test_kaede_venter_og_fortsaetter_med_afgoerelser(inputs, tmp_path):
     """hold_tilbage: S4 får et afledt manifest uden barnet; kun trinnets tælling justeres (hold_tilbage_justerer_expected_count)."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key))
+    options.update(_eksport(tmp_path, kopi, f_key))
     trin = _placeringstrin(kopi)
     db = S3Runner(options["s3_manifester"])
     stoppet = _koer(kopi, db, **options)
@@ -913,7 +925,7 @@ def test_kaede_venter_og_fortsaetter_med_afgoerelser(inputs, tmp_path):
 
 def test_kaede_afviser_forkert_afgoerelses_sha(inputs, tmp_path):
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key))
+    options.update(_eksport(tmp_path, kopi, f_key))
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
     afg["krydstjek_afgoerelser_sha"] = "0" * 64
@@ -927,7 +939,7 @@ def test_afgoerelse_bindes_til_afvigelsen_i_kaeden(inputs, tmp_path):
     import krydstjek_placering as kt
 
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key))
+    options.update(_eksport(tmp_path, kopi, f_key))
     trin = _placeringstrin(kopi)
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     afviger = stoppet["krydstjek"]["afviger"][0]
@@ -946,7 +958,7 @@ def test_afgoerelse_bindes_til_afvigelsen_i_kaeden(inputs, tmp_path):
 
 def test_par_forkert_beholder_placering(inputs, tmp_path):
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key))
+    options.update(_eksport(tmp_path, kopi, f_key))
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "par_forkert"})
     db = S3Runner(options["s3_manifester"])
@@ -961,7 +973,7 @@ def test_preview_og_manifest_uenige_stopper(inputs, tmp_path):
     """Previewet siger barnets slægtled = forælderens + 1 (2), men S4-manifestet skriver samme slægtled som forælderen
     (1): porten tester det, S4 skriver, og kræver enighed; kæden stopper, før S4 påbegyndes."""
     kopi, f_key, _, options = _gate(inputs, tmp_path, preview_gen=1, manifest_gen=0)
-    options.update(_eksport(tmp_path, f_key))
+    options.update(_eksport(tmp_path, kopi, f_key))
     db = S3Runner(options["s3_manifester"])
     res = _koer(kopi, db, **options)
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER")
@@ -972,7 +984,7 @@ def test_preview_og_manifest_uenige_stopper(inputs, tmp_path):
 def test_hold_tilbage_paa_placeret_stopper(inputs, tmp_path):
     """En genkørsel, hvor barnet allerede har en placering: hold_tilbage kan ikke fjerne den, så kæden stopper."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key, placerede=[b_key]))
+    options.update(_eksport(tmp_path, kopi, f_key, placerede=[b_key]))
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     assert stoppet["status"] == "venter_paa_krydstjek"
     _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
@@ -987,7 +999,7 @@ def test_alle_holdt_trin_springes(inputs, tmp_path):
     """Begge placeringer afviger og holdes tilbage: trinnet har ingen operation tilbage og springes eksplicit over
     (ikke KAEDE_KLASSE_AFVIGER), og kæden er færdig."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key, klausuler=[(f_key, 2), (b_key, 1)]))
+    options.update(_eksport(tmp_path, kopi, f_key, klausuler=[(f_key, 2), (b_key, 1)]))
     trin = _placeringstrin(kopi)
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     assert sorted(a["record_key"] for a in stoppet["krydstjek"]["afviger"]) == sorted([f_key, b_key])
@@ -1006,7 +1018,7 @@ def test_alle_holdt_trin_springes(inputs, tmp_path):
 def test_afledt_manifest_autoriseres(inputs, tmp_path):
     """Autorisationsbenet: runneren får det afledte manifests sti og sha (prøve og anvendelse), aldrig originalens."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, f_key))
+    options.update(_eksport(tmp_path, kopi, f_key))
     trin = _placeringstrin(kopi)
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
@@ -1063,3 +1075,84 @@ def test_afledning_skrivefejl_er_kaedefejl(tmp_path):
     assert maal.read_text() == "{}"
     with pytest.raises(ric.KaedeFejl, match="KAEDE_KRYDSTJEK_AFLEDNING_FEJL"):
         ric._skriv_afledt(tmp_path / "findes-ikke" / "afledt.json", b"{}")
+
+
+def _eksportfejl(inputs, tmp_path, *aendringer):
+    """Kør porten med hver ændrede eksport; returnerer fejlene (kæden stopper før S4, ingen undtagelse)."""
+    kopi, f_key, _, options = _gate(inputs, tmp_path)
+    fejl = []
+    for i, aendr in enumerate(aendringer):
+        db = S3Runner(options["s3_manifester"])
+        res = _koer(kopi, db, **options, **_eksport(tmp_path, kopi, f_key, aendr=aendr, navn_=f"eksport-{i}.json"))
+        assert res["status"] == "stoppet", res
+        assert not any(p.endswith("/08.json") for p in db.stier())
+        fejl.append(res["fejl"])
+    assert all(f.startswith("KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG") for f in fejl), fejl
+    return fejl
+
+
+def test_afkortet_eksport_afvises(inputs, tmp_path):
+    """En eksport, der mangler en af importens records (afkortet), eller har en fremmed, afvises."""
+    def mangler(e):
+        e["records"].pop()
+
+    def fremmed(e):
+        e["records"].append({"record_key": "test:fremmed", "occurrence_id": str(uuid.UUID(int=0x0DDD))})
+
+    fejl = _eksportfejl(inputs, tmp_path, mangler, fremmed, lambda e: e.pop("records"))
+    assert "1 mangler, 0 fremmede" in fejl[0] and "0 mangler, 1 fremmede" in fejl[1]
+    assert "records, klausuler og s3_navne skal være lister" in fejl[2]
+
+
+def test_navn_uden_vaerdi_afvises(inputs, tmp_path):
+    """Codex' prøve: ingen klausuler og én person.name-række uden navneværdi åbner ikke porten."""
+    def tom(e):
+        e["klausuler"] = []
+        e["s3_navne"] = [{**e["s3_navne"][0], "fornavn": ""}]
+
+    def uden(e):
+        e["klausuler"] = []
+        e["s3_navne"] = [{k: v for k, v in e["s3_navne"][0].items() if k != "fornavn"}]
+
+    def forkert_praedikat(e):
+        e["s3_navne"].append({**e["s3_navne"][0], "predicate": "person.navn"})
+
+    def relation_uden_usikker(e):
+        e["s3_navne"].append({**e["s3_navne"][0], "predicate": "relation.child"})
+
+    fejl = _eksportfejl(inputs, tmp_path, tom, uden, forkert_praedikat, relation_uden_usikker)
+    assert "s3_navne[0]: fornavn skal være en ikke-tom tekst" in fejl[0] and "s3_navne[0]: fornavn" in fejl[1]
+    assert "s3_navne[1]: predicate" in fejl[2] and "s3_navne[1]: usikker skal være bool" in fejl[3]
+
+
+def test_ref_med_tekst_nr_afvises(inputs, tmp_path):
+    """Et fejlformet ref (nr_from = "x") giver kædens fejlkode med rækkens indeks, ikke en ValueError."""
+    def tekst_nr(e):
+        e["klausuler"][0]["ref"]["nr_from"] = "x"
+
+    def bool_antal(e):
+        e["klausuler"][0]["ref"]["count"] = True
+
+    def ref_liste(e):
+        e["klausuler"][0]["ref"] = [2]
+
+    def uncertain_tekst(e):
+        e["klausuler"][0]["ref"]["uncertain"] = "nej"
+
+    fejl = _eksportfejl(inputs, tmp_path, tekst_nr, bool_antal, ref_liste, uncertain_tekst)
+    assert all("klausuler[0]: ref er fejlformet" in f for f in fejl), fejl
+
+
+def test_klausul_spaend_ugyldigt_afvises(inputs, tmp_path):
+    def spaend(cf, ct):
+        def aendr(e):
+            e["klausuler"][0].update(char_from=cf, char_to=ct)
+        return aendr
+
+    def occurrence_tal(e):
+        e["klausuler"][0]["occurrence_id"] = 7
+
+    fejl = _eksportfejl(inputs, tmp_path, spaend(5, 5), spaend(-1, 4), spaend(0, True), spaend("0", 4), spaend(9, 3),
+                        occurrence_tal)
+    assert all("klausuler[0]: char_from/char_to" in f for f in fejl[:5]), fejl
+    assert "klausuler[0]: record_key og occurrence_id skal være tekst" in fejl[5]
