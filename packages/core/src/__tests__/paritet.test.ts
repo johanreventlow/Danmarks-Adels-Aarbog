@@ -19,6 +19,7 @@ const mobil = (grund: string): Post => ({ side: 'mobil', grund });
 const IKKE_RECORDFANER = 'bevidst udeladt på mobil: ingen narrativ-recordfaner (#152, paritetsrapport 2.6)';
 const IKKE_SLET_HELT = 'bevidst udeladt på mobil: ingen »Slet helt« (decisions.md:304, paritetsrapport 2.6)';
 const IKKE_OCR = 'ikke planlagt på mobil: OCR-ark er skrivebordsarbejde (paritetsrapport 2.6)';
+const IKKE_KORTREDAKTOER = 'kortredaktøren på mobil følger i issue #664';
 const IKKE_PERSONA = 'ikke planlagt på mobil: source-persona-køen er kun til webkøen (paritetsrapport 2.6)';
 
 // Tabeller og views (.from('…')).
@@ -43,6 +44,7 @@ const RPCER: Record<string, Post> = {
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
   public_person_facts: B,
   hist_for_subjekter: web('mobilen viser kun historik for ét subjekt ad gangen; samlet historik er ikke planlagt (paritetsrapport 2.6)'),
+  red_kortredaktoer_liste: web(IKKE_KORTREDAKTOER),
   red_ocr_historik: web(IKKE_OCR),
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),

@@ -121,6 +121,8 @@ export type Change = ({
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder'
      | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
+     // Kortredaktøren (#602): red_placer_sted / red_placer_gods. Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
+     | 'placerSted' | 'placerGods'
      | 'haendelseStatus'
      | 'opretStory' | 'redigerStory' | 'setStoryStatus' | 'sletStory' | 'setStoryKilder'
      | 'setFeedPin' | 'fjernFeedPin'
@@ -163,6 +165,13 @@ export type Change = ({
   kildeSourceId?: number;
   kildeSideTrykt?: string;
   kildeBogensOrd?: boolean;
+  // Kortredaktøren (#602): placerSted (placeId, lat/lon null = fjern punktet, fjernQid) og placerGods (estateId).
+  placeId?: string;
+  estateId?: string;
+  lat?: number | null;
+  lon?: number | null;
+  sikkerhed?: 'sikker' | 'omtrentlig' | null;
+  fjernQid?: boolean;
   payload?: Record<string, unknown>;
 };
 
@@ -542,6 +551,22 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (id == null || !navn) return null;
     return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null } };
   }
+  if (c.art === 'placerSted') {
+    // lat/lon begge null = fjern punktet; 0 er en gyldig koordinat (aldrig `|| null`).
+    const id = parsePostgresBigintId(c.placeId);
+    if (id == null) return null;
+    const lat = c.lat ?? null;
+    const lon = c.lon ?? null;
+    if ((lat == null) !== (lon == null)) return null;
+    if (lat != null && (!Number.isFinite(lat) || !Number.isFinite(lon))) return null;
+    if (lat != null && !c.sikkerhed) return null;
+    return { fn: 'red_placer_sted', args: { p_place_id: id, p_lat: lat, p_lon: lon, p_sikkerhed: lat == null ? null : c.sikkerhed, p_fjern_qid: c.fjernQid === true } };
+  }
+  if (c.art === 'placerGods') {
+    const id = parsePostgresBigintId(c.estateId);
+    if (id == null || c.lat == null || c.lon == null || !Number.isFinite(c.lat) || !Number.isFinite(c.lon) || !c.sikkerhed) return null;
+    return { fn: 'red_placer_gods', args: { p_estate_id: id, p_lat: c.lat, p_lon: c.lon, p_sikkerhed: c.sikkerhed } };
+  }
   if (c.art === 'sammenlaegEstate') {
     // subjektId = godset der lægges ind (forsvinder fra listen); payload.tilId = godset der beholdes.
     const fra = parsePostgresBigintId(c.subjektId);
@@ -879,7 +904,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke']);
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
   const bygget = buildRpcCall(c);
@@ -921,6 +946,7 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering',
+    placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretPerson: 'Oprettelse af person', // #553: et forslag ville kvittere, mens ingen person oprettes
   };
   const gateNavn = IKKE_DEGRADERBAR[c.art];
@@ -1051,6 +1077,10 @@ export function oversaetFejl(message: string): string {
   // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — vis forklaringen uden koden.
   const gods = /\b(?:ESTATE_[A-Z_]+|KILDE_FINDES_IKKE): ([^\n]+)/.exec(message);
   if (gods) return gods[1].charAt(0).toUpperCase() + gods[1].slice(1) + '.';
+  // Kortredaktøren (#602): en fortrydelse, der ville slette et sted der stadig bruges, afvises ved commit
+  // (PLACE_I_BRUG, 23503) — vis forklaringen uden koden.
+  const kortFejl = /\b(?:PLACE_I_BRUG|KORTRED_[A-Z0-9_]+): ([^\n]+)/.exec(message);
+  if (kortFejl) return kortFejl[1].charAt(0).toUpperCase() + kortFejl[1].slice(1) + (/[.)]$/.test(kortFejl[1]) ? '' : '.');
   if (message.includes('Navn er påkrævet')) return 'Personen skal have et navn.';
   if (/Ugyldigt køn/.test(message)) return 'Vælg køn blandt mand, kvinde eller ukendt.';
   if (/kun redaktion/i.test(message)) return 'Kræver redaktør-rettigheder.';

@@ -124,3 +124,6 @@ export * from './soeg';
 export * from './stamtraeFokus';
 // #600: blød bindestreg + mellemrum fra PDF'ens orddeling samles i visningen.
 export * from './orddeling';
+// Kortredaktøren (#602): koordinat-tekst og effektivt punkt (eget eller lånt fra forælderen).
+export * from './koordinat';
+export * from './effektivKoordinat';

@@ -7,6 +7,7 @@ import { T } from '../theme';
 
 export const GeoMap = lazy(() => import('./GeoMap').then((m) => ({ default: m.GeoMap })));
 export const ExpandableMiniMap = lazy(() => import('./MapLightbox').then((m) => ({ default: m.ExpandableMiniMap })));
+export const PlaceringsKort = lazy(() => import('./kortredaktoer/PlaceringsKort').then((m) => ({ default: m.PlaceringsKort })));
 
 export const MapFallback = ({ height }: { height?: number | string }) => (
   <div style={{ height: height ?? 160, width: '100%', borderRadius: 14, border: `1px solid ${T.line}`, background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: T.inkMuted }}>Indlæser kort…</div>

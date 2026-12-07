@@ -23,6 +23,30 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Kobling:** striben bruger `url(#daa-aarbogsfoto)`. Genbruges `FeedMediaStrip` uden for feedet, skal filtret
   monteres dér, ellers kan billederne forsvinde.
 
+## BESLUTTET: kortredaktøren (#602), del A: databasen (2026-12-07)
+
+> Spec `docs/superpowers/specs/2026-12-07-kortredaktoer-602-design.md`. Blokken `kortredaktoer-602` står sidst i
+> `db-migrations.sql`; ingen ny tabel, kolonne eller anon-grant.
+
+- **Egen operation `kortredaktoer` og en fast regel for kilden (2026-12-07).** Writerne `red_placer_sted` og
+  `red_placer_gods` skriver kun gennem spor 2's kerne, i ét ændringssæt med operationen `kortredaktoer`. Flyttes et punkt
+  mere end 1e-6 grader (bredde eller længde), eller havde stedet intet punkt, bliver kilden `redaktoer`. Flyttes det
+  ikke (fx fordi kortet kun har afrundet), beholdes den gamle kilde og de gamle koordinater, og kun sikkerheden ændres:
+  en afrunding må ikke gøre et Wikidata-punkt til et redaktørpunkt.
+- **`p_fjern_qid` er eneste vej til at fjerne et forkert Wikidata-ID.** QID bevares ved enhver placering og ved fjernelse
+  af punktet; kun et eksplicit `p_fjern_qid` nulstiller det, og ændringssættets tekst nævner det. Så et forkert ID kan
+  rettes, men aldrig forsvinde som en bivirkning af en flytning.
+- **Slettevagten gælder alle sletninger af steder, ikke kun godsstedets fortrydelse.** Constraint-triggeren
+  `trg_place_slet_i_brug` (udskudt til commit) afviser at slette et sted, der stadig er i brug (`PLACE_I_BRUG`), uanset
+  hvem der sletter. Det beskytter en fortrydelse af `red_placer_gods`, når andre skriv har henvist til det nye godssted
+  siden. Henvisninger, der slettes i samme transaktion (barnesteder, fakta), tæller ikke. Triggeren oprettes betinget
+  (ikke `DROP TRIGGER`), så en gentagen kørsel ikke tager `ACCESS EXCLUSIVE` på `place` og blokerer kortlæserne.
+- **`red_kortredaktoer_liste` er kun for `authenticated` (ingen anon).** Listen rummer arbejdslisten med brugstal og
+  7b-låse og er redaktørens værktøj; kortets offentlige læsning går uændret gennem de eksisterende anon-flader.
+  Funktionen kræver `current_rolle() = 'redaktion'` og står på den faste liste over klientkaldbare funktioner (`red_*`).
+- **Kendt rest løftes:** `red_sammenlaeg_estate` tager ikke `godssted_id` med, og det løses i #602 del B (se
+  kortvisningens spor 2 nedenfor).
+
 ## BESLUTTET (foreløbig): forsidens søgeboks i rosenbrun uden for designsystemet (2026-12-06)
 
 > Projektejeren 6/12, PR #647.
@@ -323,7 +347,7 @@ En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknis
   sammenligner og skriver kun kolonner i snapshottet, så ældre UPDATE-sæt på `estate` (fx #471's omdøbninger og
   sammenlægninger) fortrydes fortsat uden force og rører ikke `godssted_id` (bevist i
   `tests/sql/test-kort-spor2-upgrade.sh`). Et gods kan ikke have et område (sogn, herred, amt, land) som godssted
-  (`trg_estate_godssted`, begge veje). Kendt rest: `red_sammenlaeg_estate` tager ikke `godssted_id` med (#602).
+  (`trg_estate_godssted`, begge veje). Kendt rest: `red_sammenlaeg_estate` tager ikke `godssted_id` med; det løses i #602 del B.
 - **De fire nye kolonner er redaktionelle, ikke afledte:** de versioneres (ingen `skip_cols`) og står ikke som `cache` i
   7b L0's `private.creation_import_projektion()`. Kataloget kræver kun afledte og importens egne mutable felter dér, og
   `place`/`estate` er allerede klassificeret (`slettes`); katalogvagten og testgruppen `katalog` er grønne uden ændring.
