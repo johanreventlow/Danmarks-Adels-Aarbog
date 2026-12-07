@@ -3,6 +3,7 @@ import {
   type Geo, type GeoPoint, type GodsRaekke, type Model, type PersonRaekke, type SoegGods,
 } from '@daa/core';
 import { stedsnoegle, type KortSted } from './kort';
+import { passerTilKortPeriode, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
 import type { Aux } from './types';
 
 export type KortSoegeresultat = {
@@ -17,6 +18,7 @@ const MAKS_RESULTATER = 8;
 // Godslisten bygges af kalderen med besiddelserVist.
 export function kortSoeg(
   q: string, model: Model, geo: Geo, godser: readonly SoegGods[], steder: KortSted[], linje: string | null,
+  periodensFiltre: Pick<KortFiltre, 'periode' | 'visUdenAar'> = STANDARD_KORTFILTRE,
 ): KortSoegeresultat {
   if (!q.trim()) return { personer: [], godser: [], steder: [] };
 
@@ -28,7 +30,7 @@ export function kortSoeg(
     personer: personer.slice(0, MAKS_RESULTATER),
     godser: resultat.godser.slice(0, MAKS_RESULTATER).map((gods) => {
       const punkt = geo.byEstate[gods.id];
-      return { ...gods, sted: punkt ? stedVedNoegle.get(stedsnoegle(punkt)) ?? null : null };
+      return { ...gods, sted: punkt && passerTilKortPeriode(punkt, periodensFiltre) ? stedVedNoegle.get(stedsnoegle(punkt)) ?? null : null };
     }),
     steder: steder.filter((sted) => sted.slags === 'sted' && matchNavn(sted.navn, q)).slice(0, MAKS_RESULTATER),
   };
@@ -44,8 +46,8 @@ export function personensPunkter(personId: string, geo: Geo, aux: Aux): GeoPoint
   }
 
   const set = new Set<string>();
-  return punkter.filter(({ kind, personId, estateId, unionId, placeId, year, lat, lon }) => {
-    const noegle = JSON.stringify([kind, personId, estateId, unionId, placeId, year, lat, lon]);
+  return punkter.filter(({ kind, personId, estateId, unionId, placeId, year, lat, lon, aar, aarUfuldstaendig }) => {
+    const noegle = JSON.stringify([kind, personId, estateId, unionId, placeId, year, lat, lon, aar, aarUfuldstaendig]);
     if (set.has(noegle)) return false;
     set.add(noegle);
     return true;

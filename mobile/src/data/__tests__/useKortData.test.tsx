@@ -166,3 +166,28 @@ test('et valg ryddes når filtret fjerner stedet og vender ikke tilbage med sted
   rerender({ filtreret: false });
   expect(result.current.valg[0]).toBeNull();
 });
+
+test('kortets steder og periodens etiketter er stabile ved gengivelse med samme år', () => {
+  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo });
+  const { result, rerender } = renderHook(() => useKortData({
+    filtre: { ...STANDARD_KORTFILTRE, periode: { fra: 1700, til: 1750 } },
+  }));
+  const steder = result.current.steder;
+  expect(steder[0].daempet).toBe(true);
+  expect(result.current.indhold(steder[0].noegle)?.begivenheder[0].begivenheder[0].etiket).toBe('uden årstal');
+  rerender(undefined);
+  expect(result.current.steder).toBe(steder);
+});
+
+test('personfokus bevarer den daterede dåb når en dublet uden år står først', () => {
+  const udateret = { ...punkt, kind: 'dåb', year: null } as const;
+  const dateret = { ...udateret, aar: [{ fra: 1710, til: 1710, omtrentlig: false, relationId: null }] };
+  useStore.setState({
+    source: 'live', geoLoaded: true, model, aux,
+    geo: { ...geo, points: [udateret, dateret], byPerson: { '1': [udateret, dateret] } },
+  });
+  const { result } = renderHook(() => useKortData({
+    fokusPerson: '1', filtre: { ...STANDARD_KORTFILTRE, periode: { fra: 1700, til: 1750 }, visUdenAar: false },
+  }));
+  expect(result.current.steder).toMatchObject([{ daempet: false }]);
+});

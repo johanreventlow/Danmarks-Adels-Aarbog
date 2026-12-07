@@ -529,6 +529,34 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 90. Slægtens og linjernes våben som koblinger — blok `slaegtens-vaaben` — LIVE i prod (2026-12-07)
+
+**Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet `prod-slaegtens-vaaben.zsh`
+(`--proeve`, derefter `--jeg-mener-det`; forbindelsen fra `~/.Renviron`'s `SUPABASE_*`-dele, `sslmode=require`).
+Scriptet hash-binder blok og verify-enhed, stopper hvis main har en DB-ændring efter prods SQL (`31dd18fd`) eller
+blokken ikke står sidst, og kører `BEGIN` + blok + verify-enhed + `ROLLBACK`/`COMMIT`; derefter
+`NOTIFY pgrst, 'reload schema'`. Gren `feat/vaaben-koblinger-db` (PR #660), commit `22dfc939`; blok sha256
+`7ffd168b19a0ae94265048b4a9d442647268972b232b1cbba4fc7195324acb7e`, verify-enhed sha256 `b00342c7…`.
+
+- **Hvad:** vocab-rollen `maerke`; to `DEFERRABLE INITIALLY DEFERRED` exclusion constraints på `relation`
+  (`relation_hoejst_et_vaaben_pr_ejer`: højst ét `vaaben` pr. slægt/linje; `relation_hoejst_et_vaabenmaerke`: højst ét
+  mærke pr. våben); writerne `red_saet_vaaben(text,bigint,bigint)` og `red_saet_vaabenmaerke(bigint,bigint)`
+  (SECURITY DEFINER, redaktionsvagt, `authenticated` alene). Data: coat_of_arms-sekvensen sat forbi højeste id, ny tom
+  våbenpost id 3 (blasonering/note NULL), kobling `slaegt reventlow →[vaaben]→ 3` (relation 3956). Ingen nye tabeller.
+- **Backup:** `~/.private/slaegtens-vaaben/daa-prod-…-foer.dump` (pg_dump -Fc --no-owner, 21 MB, mode 600, sha256
+  `79cde7a7e9286641289e9eaac4182874b1264176c162fd1f6afa453701ac3860`).
+- **Generalprøve:** CI-opgraderingstesten `test-slaegtens-vaaben-upgrade.sh` fra `31dd18fd` (prod-formet base med
+  våben 1 og 2): +1 våben, +1 relation, andre tabeller urørte, katalog og funktions-ACL = frisk; anden kørsel ændrer
+  intet; fuld db-rls og db-verify grønne.
+- **Prod-prøve:** verify-enheden OK, ROLLBACK, tallene uændrede.
+- **Kørsel:** før `våben=2 slægtskoblinger=0 linjekoblinger=2 constraints=0 writere=0`; verify-enheden OK; `COMMIT`;
+  efter `våben=3 slægtskoblinger=1 linjekoblinger=2 constraints=2 writere=2`.
+- **Efterkontrol (MCP, læs):** slægten har netop én våbenkobling (→ 3); linjerne uændrede (lineage 4 → 1, 5 → 2).
+  Security-advisors: de to nye writere står kun under `authenticated_security_definer_function_executable`, intet under
+  anon; performance uden fund om de nye objekter.
+- **Synligt:** intet endnu. Redaktionen (PR #662) viser koblingen og »Sæt som mærke«; læserne (PR #663) skifter fra
+  filer til koblingen, når projektejeren har uploadet farvebillede og mærke på våben 3.
+
 ## 89. Writere til en ny slægts evidens (7b L1a) — blok `import-evidens-l1a` — LIVE i prod (2026-12-04)
 
 **Kørt 4/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet `prod-l1a.zsh` (`--proeve`, derefter
