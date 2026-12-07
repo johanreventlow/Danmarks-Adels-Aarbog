@@ -29237,4 +29237,28 @@ END
 $red_placer_gods$;
 REVOKE ALL ON FUNCTION public.red_placer_gods(bigint,double precision,double precision,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_placer_gods(bigint,double precision,double precision,text) TO authenticated;
+-- Vagt mod at slette et sted i brug (#602): en fortrydelse af red_placer_gods sletter det nyoprettede godssted, og andre
+-- skriv kan have henvist til stedet siden. Constraint-triggeren er udskudt (til commit), så henvisninger, der slettes i
+-- samme transaktion (barnesteder, fakta), ikke tæller; et sted, der genindsættes med samme id, er ikke slettet. Vagten
+-- gælder alle sletninger af steder og kører place_henvisninger én gang pr. slettet række.
+-- Fejl: PLACE_I_BRUG (23503) med kilderne på formen <tabel>.<kolonne>=<antal>.
+CREATE OR REPLACE FUNCTION private.place_slet_i_brug()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $place_slet_i_brug$
+DECLARE v_kilder text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.place p WHERE p.id = OLD.id) THEN
+    RETURN NULL;
+  END IF;
+  SELECT string_agg(h.kilde || '=' || h.antal, ', ' ORDER BY h.kilde COLLATE "C") INTO v_kilder
+    FROM private.place_henvisninger(OLD.id) h;
+  IF v_kilder IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_I_BRUG: sted % er stadig i brug (%)', OLD.id, v_kilder USING ERRCODE = '23503';
+  END IF;
+  RETURN NULL;
+END
+$place_slet_i_brug$;
+REVOKE ALL ON FUNCTION private.place_slet_i_brug() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_place_slet_i_brug ON public.place;
+CREATE CONSTRAINT TRIGGER trg_place_slet_i_brug AFTER DELETE ON public.place
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.place_slet_i_brug();
 -- ===== slut: #602 kortredaktør, del A =====

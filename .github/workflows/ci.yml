@@ -1024,6 +1024,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer.sql)
           grep -qx 'OK test-kortredaktoer' <<<"$out"
+      - name: Kortredaktør · slettevagt på place (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer-slettevagt.sql)
+          grep -qx 'OK test-kortredaktoer-slettevagt' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)
