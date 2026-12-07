@@ -56,3 +56,14 @@ describe('kortPopupTekst (kort spor 2)', () => {
     expect(kortPopupTekst(gammel)).toBe('Sted');
   });
 });
+
+it('viser datousikkerhed i den valgte periode', () => {
+  const periode = { fra: 1700, til: 1750 };
+  const cirka = { fra: 1710, til: 1720, omtrentlig: true, relationId: null };
+  const sikker = { ...cirka, fra: 1740, til: 1750, omtrentlig: false };
+  expect(kortPopupTekst(punkt({}), periode)).toBe('Sted · uden årstal');
+  expect(kortPopupTekst(punkt({ aar: [cirka] }), periode)).toBe('Sted · periode omtrentlig');
+  expect(kortPopupTekst(punkt({ aar: [cirka, { ...sikker, fra: 1800, til: 1810 }] }), periode)).toBe('Sted · periode omtrentlig');
+  expect(kortPopupTekst(punkt({ aar: [cirka, sikker] }), periode)).toBe('Sted');
+  expect(kortPopupTekst(punkt({ aar: [cirka] }))).toBe('Sted');
+});

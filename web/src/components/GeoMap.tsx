@@ -5,7 +5,7 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'react';
-import { boundsOf } from '@daa/core';
+import { boundsOf, type Periode } from '@daa/core';
 import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
@@ -14,6 +14,7 @@ import { kortPopupTekst } from './kortPopupTekst';
 import { kortValg } from './kortValg';
 import { registrerTraeMoenster } from './traeMoenster';
 
+const INGEN_PUNKTER: GeoPoint[] = [];
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 
 let advaretOmNoegle = false;
@@ -24,9 +25,11 @@ function advarHvisNoegleMangler(noegle: string | undefined): void {
 }
 
 export function GeoMap({
-  points, mode = 'explorer', onPointPress, height, pynt,
+  points, daempede = INGEN_PUNKTER, periode, mode = 'explorer', onPointPress, height, pynt,
 }: {
   points: GeoPoint[];
+  daempede?: GeoPoint[];
+  periode?: Periode | null;
   mode?: 'mini' | 'explorer';
   onPointPress?: (point: GeoPoint) => void;
   height?: number | string;
@@ -36,8 +39,10 @@ export function GeoMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onPointPressRef = useRef(onPointPress);
+  const periodeRef = useRef(periode);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
-  useEffect(() => { onPointPressRef.current = onPointPress; });
+  useEffect(() => { onPointPressRef.current = onPointPress; periodeRef.current = periode; });
 
   // Kort oprettes ÉN gang pr. mount — points-opdateringer sker via separat effect (data-kilde).
   useEffect(() => {
@@ -58,7 +63,20 @@ export function GeoMap({
     // setText (ikke setHTML): navnene kommer fra databasen.
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
 
+    popupRef.current = popup;
     map.on('load', () => {
+      map.addSource('daempede', {
+        type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: false,
+      });
+      map.addLayer({
+        id: 'daempede-punkt', type: 'circle', source: 'daempede',
+        paint: {
+          'circle-color': ['case', ['get', 'omtrentlig'], 'transparent', T.inkMuted],
+          'circle-opacity': 0.45, 'circle-radius': 7,
+          'circle-stroke-width': 2, 'circle-stroke-opacity': 0.45,
+          'circle-stroke-color': ['case', ['get', 'omtrentlig'], T.inkMuted, T.surfaceRaised],
+        },
+      });
       map.addSource('geo-points', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -87,34 +105,39 @@ export function GeoMap({
         },
       });
 
-      map.on('click', 'clusters', (e) => {
+      const kliklag = ['clusters', 'unclustered-point', 'daempede-punkt'];
+      // MapLibre giver det øverste hit først, så overlappende punkter kun udløser ét klik.
+      map.on('click', kliklag, (e) => {
         const feature = e.features?.[0];
         if (!feature) return;
         const clusterId = feature.properties?.cluster_id;
-        const source = map.getSource('geo-points') as maplibregl.GeoJSONSource;
-        source.getClusterExpansionZoom(clusterId).then((zoom) => {
-          map.easeTo({ center: (feature.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
-        }).catch(() => {});
+        if (clusterId != null) {
+          const source = map.getSource('geo-points') as maplibregl.GeoJSONSource;
+          source.getClusterExpansionZoom(clusterId).then((zoom) => {
+            map.easeTo({ center: (feature.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
+          }).catch(() => {});
+        } else {
+          const raw = feature.properties?.pointJson;
+          if (raw) onPointPressRef.current?.(JSON.parse(raw));
+        }
       });
-      map.on('click', 'unclustered-point', (e) => {
+      map.on('mouseenter', kliklag, () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', kliklag, () => {
+        map.getCanvas().style.cursor = '';
+        popup.remove();
+      });
+      // Hover følger det øverste punkt og forsvinder, når musen rammer en klynge.
+      map.on('mousemove', kliklag, (e) => {
         const feature = e.features?.[0];
         const raw = feature?.properties?.pointJson;
-        if (raw && onPointPressRef.current) onPointPressRef.current(JSON.parse(raw));
-      });
-      ['clusters', 'unclustered-point'].forEach((layer) => {
-        map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
-        map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
-      });
-      // mousemove (ikke kun mouseenter): tekst og position følger det punkt, musen står på; mouseleave fjerner den.
-      map.on('mousemove', 'unclustered-point', (e) => {
-        const feature = e.features?.[0];
-        const raw = feature?.properties?.pointJson;
-        if (!feature || !raw) return;
+        if (!feature || !raw) {
+          popup.remove();
+          return;
+        }
         popup.setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number])
-          .setText(kortPopupTekst(JSON.parse(raw) as GeoPoint))
+          .setText(kortPopupTekst(JSON.parse(raw) as GeoPoint, periodeRef.current))
           .addTo(map);
       });
-      map.on('mouseleave', 'unclustered-point', () => { popup.remove(); });
     });
 
     if (mode === 'mini') {
@@ -122,7 +145,7 @@ export function GeoMap({
       map.doubleClickZoom.disable(); map.touchZoomRotate.disable();
     }
 
-    return () => { ryddTrae(); popup.remove(); map.remove(); mapRef.current = null; };
+    return () => { ryddTrae(); popup.remove(); map.remove(); mapRef.current = null; popupRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kortet genskabes bevidst ikke ved mode-skift
   }, []);
 
@@ -131,18 +154,19 @@ export function GeoMap({
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      const source = map.getSource('geo-points') as maplibregl.GeoJSONSource | undefined;
-      if (!source) return;
-      source.setData({
-        type: 'FeatureCollection',
-        features: points.map((p) => ({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-          // omtrentlig som egen egenskab, så lagets paint-udtryk kan læse den; altid boolean (ældre punkter mangler feltet).
-          properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
-        })),
-      });
-      const bounds = boundsOf(points);
+      popupRef.current?.remove();
+      for (const [kilde, punktliste] of [['geo-points', points], ['daempede', daempede]] as const) {
+        const source = map.getSource(kilde) as maplibregl.GeoJSONSource | undefined;
+        source?.setData({
+          type: 'FeatureCollection',
+          features: punktliste.map((p) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+            properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
+          })),
+        });
+      }
+      const bounds = boundsOf(points.length ? points : daempede);
       if (bounds) {
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
@@ -151,12 +175,17 @@ export function GeoMap({
         );
       }
     };
-    if (map.isStyleLoaded()) apply(); else map.once('load', apply);
-  }, [points, mode]);
+    if (map.getSource('geo-points')) {
+      apply();
+    } else {
+      map.once('load', apply);
+      return () => { map.off('load', apply); };
+    }
+  }, [points, daempede, mode]);
 
   // Fast forklaring af de hule punkter (PE 3/12, valg c): vises kun, når mindst ét punkt er omtrentlig/lånt, og ikke i
   // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.
-  const visForklaring = mode !== 'mini' && points.some((p) => p.omtrentlig === true);
+  const visForklaring = mode !== 'mini' && [...points, ...daempede].some((p) => p.omtrentlig === true);
 
   return (
     <div

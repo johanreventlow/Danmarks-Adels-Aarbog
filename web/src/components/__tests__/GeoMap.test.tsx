@@ -21,14 +21,14 @@ type Proto = Record<string, (...a: unknown[]) => unknown>;
 const mapProto = (maplibregl as unknown as { Map: { prototype: Proto } }).Map.prototype;
 const popupProto = (maplibregl as unknown as { Popup: { prototype: Proto } }).Popup.prototype;
 
-function monter(points: GeoPoint[], mode: 'mini' | 'explorer' = 'explorer') {
-  const handlers: { ev: string; lag: string | null; fn: Handler }[] = [];
+function monter(points: GeoPoint[], mode: 'mini' | 'explorer' = 'explorer', daempede?: GeoPoint[]) {
+  const handlers: { ev: string; lag: string | string[] | null; fn: Handler }[] = [];
   const lag: { id: string; paint?: Record<string, unknown> }[] = [];
   const kilder: { id: string; spec: Record<string, unknown> }[] = [];
   const setData = vi.fn();
   vi.spyOn(mapProto, 'on').mockImplementation(function (this: unknown, ev: unknown, a: unknown, b?: unknown) {
     if (typeof a === 'function') handlers.push({ ev: ev as string, lag: null, fn: a as Handler });
-    else handlers.push({ ev: ev as string, lag: a as string, fn: b as Handler });
+    else handlers.push({ ev: ev as string, lag: a as string | string[], fn: b as Handler });
     return this;
   });
   vi.spyOn(mapProto, 'addLayer').mockImplementation((l: unknown) => { lag.push(l as (typeof lag)[number]); });
@@ -39,11 +39,13 @@ function monter(points: GeoPoint[], mode: 'mini' | 'explorer' = 'explorer') {
   vi.spyOn(mapProto, 'getSource').mockReturnValue({ setData, getClusterExpansionZoom: () => Promise.resolve(0) });
   const setText = vi.spyOn(popupProto, 'setText');
   const fjern = vi.spyOn(popupProto, 'remove');
-  render(<GeoMap points={points} mode={mode} />);
+  const onPointPress = vi.fn();
+  render(<GeoMap points={points} mode={mode} daempede={daempede} onPointPress={onPointPress}
+    periode={daempede ? { fra: 1700, til: 1750 } : null} />);
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
   const udloes = (ev: string, layer: string, e?: unknown) =>
-    handlers.filter((h) => h.ev === ev && h.lag === layer).forEach((h) => h.fn(e));
-  return { lag, kilder, setData, setText, fjern, udloes };
+    handlers.filter((h) => h.ev === ev && (h.lag === layer || (Array.isArray(h.lag) && h.lag.includes(layer)))).forEach((h) => h.fn(e));
+  return { lag, kilder, setData, setText, fjern, udloes, onPointPress };
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -58,7 +60,7 @@ describe('GeoMap (kort spor 2)', () => {
 
   it('punkternes egenskaber bærer omtrentlig som boolean', () => {
     const { setData } = monter([LAANT, SIKKER]);
-    const data = setData.mock.calls.at(-1)?.[0] as { features: { properties: Record<string, unknown> }[] };
+    const data = setData.mock.calls[0]?.[0] as { features: { properties: Record<string, unknown> }[] };
     expect(data.features.map((f) => f.properties.omtrentlig)).toEqual([true, false]);
   });
 
@@ -97,4 +99,15 @@ describe('GeoMap (kort spor 2)', () => {
     udloes('mouseleave', 'unclustered-point');
     expect(fjern).toHaveBeenCalled();
   });
+});
+
+it('tegner dæmpede punkter under klyngerne og giver dem hover og klik', () => {
+  const { lag, kilder, udloes, setText, onPointPress } = monter([SIKKER], 'explorer', [LAANT]);
+  expect(kilder.find((k) => k.id === 'daempede')?.spec).toMatchObject({ type: 'geojson', cluster: false });
+  expect(lag.slice(0, 2).map((l) => l.id)).toEqual(['daempede-punkt', 'clusters']);
+  const e = { features: [{ properties: { pointJson: JSON.stringify(LAANT) }, geometry: { type: 'Point', coordinates: [12.6, 55.6] } }] };
+  udloes('mousemove', 'daempede-punkt', e);
+  expect(setText).toHaveBeenCalledWith('Huset (bygning) · placeret ved Bydel · uden årstal');
+  udloes('click', 'daempede-punkt', e);
+  expect(onPointPress).toHaveBeenCalledExactlyOnceWith(LAANT);
 });
