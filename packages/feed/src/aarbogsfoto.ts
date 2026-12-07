@@ -19,7 +19,7 @@ export const AARBOGSFOTO_KORN = {
   frekvens: 0.5 / AARBOGSFOTO.kornstoerrelse,
 };
 
-type Farver = { ink: string; inkMuted: string; inkMutedOnInverse: string; papir: string };
+export type Farver = { ink: string; inkMuted: string; inkMutedOnInverse: string; papir: string };
 type RGB = [number, number, number];
 type Farvestop = readonly [position: number, farve: RGB];
 

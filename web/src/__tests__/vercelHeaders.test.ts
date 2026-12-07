@@ -75,6 +75,12 @@ describe('vercel.json: CSP', () => {
     expect(d.get('img-src')).toEqual(expect.arrayContaining(['https://*.supabase.co', 'blob:', 'data:']));
   });
 
+  it('tillader Nominatim til kortredaktørens stedsøgning', () => {
+    const d = direktiver(csp[0].value);
+    expect(d.get('connect-src')).toContain('https://nominatim.openstreetmap.org');
+    expect(d.get('img-src')).not.toContain('https://nominatim.openstreetmap.org');
+  });
+
   it('tillader Protomaps-fliser og har droppet demotiles', () => {
     const d = direktiver(csp[0].value);
     expect(d.get('connect-src')).toEqual(expect.arrayContaining(['https://api.protomaps.com']));

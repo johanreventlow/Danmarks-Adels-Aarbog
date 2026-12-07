@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-07 — Uploadede billeder med gennemsigtig baggrund beholder den (#670)
+
+Et våbenskjold i PNG mistede sin gennemsigtige baggrund ved upload i redaktionen: alle tre størrelser blev gemt som JPEG,
+som ikke kan være gennemsigtig, så hjørnerne blev fyldt ud.
+
+- **Web og mobil:** billeder fra PNG, WebP og GIF gemmes nu som WebP (gennemsigtig og stadig lille); fotos og HEIC
+  forbliver JPEG. Lagerstiens filendelse følger formatet. En browser, der ikke kan lave WebP, gemmer PNG.
+- **Ingen databaseændring:** `mime_type` er fri tekst, og lagerspanden har ingen typeliste.
+- Slægtens våben er uploadet igen som WebP (media 220, gennemsigtigt; den lille størrelse 25 KB mod 37 KB før).
+  Allerede uploadede billeder ændres ikke af sig selv.
+
 ## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, #663)
 
 Siden gættede før på slægtens våben: Våben-siden tog databasens første våben (den lensgrevelige linjes), og forsiden og

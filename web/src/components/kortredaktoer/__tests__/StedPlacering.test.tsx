@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
 import { StedPlacering } from '../StedPlacering';
 
-const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), soeg: vi.fn() }));
+
+vi.mock('../../../data/stedsoeg', async (orig) => ({
+  ...(await orig<typeof import('../../../data/stedsoeg')>()),
+  soegSted: mocks.soeg,
+}));
 
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
@@ -20,7 +25,7 @@ vi.mock('../../HistorikPanel', () => ({
   HistorikPanel: (p: { personId: string; subjektType: string; godsIds?: string[] }) =>
     <div data-testid="historik">{`${p.subjektType}:${p.personId}:${(p.godsIds ?? []).join(',')}`}</div>,
 }));
-vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: () => <div data-testid="kort" /> }));
+vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: ({ fokus }: { fokus?: { lat: number; lon: number } }) => <div data-testid="kort">{fokus ? `${fokus.lat}, ${fokus.lon}` : null}</div> }));
 vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
 const sted = (id: string, navn: string, over: Partial<KortSted> = {}): KortSted => ({
@@ -49,6 +54,7 @@ const monter = (dryRun = false) => {
 };
 
 beforeEach(() => {
+  mocks.soeg.mockReset().mockResolvedValue([{ navn: 'Testfund', type: 'gård', omraade: 'Testsogn', lat: 55.5, lon: 11.25 }]);
   mocks.liste.mockReset().mockResolvedValue(LISTE);
   mocks.submit.mockReset().mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null });
 });
@@ -245,4 +251,27 @@ describe('StedPlacering', () => {
     expect(await screen.findByText(/Dry-run/)).toBeTruthy();
     expect(mocks.liste).toHaveBeenCalledTimes(1);
   });
+});
+
+it('viser historikken i et lukket panel', async () => {
+  monter();
+  await userEvent.click(await screen.findByText('Teststed'));
+  const overskrift = screen.getByText('Historik');
+  expect(overskrift.tagName).toBe('SUMMARY');
+  expect(overskrift.closest('details')?.open).toBe(false);
+});
+
+it('skift af række nulstiller fund og fokus og bruger den nye rækkes navn', async () => {
+  monter();
+  await userEvent.click(await screen.findByText('Teststed'));
+  const felt = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Søg sted på kortet' });
+  expect(felt().value).toBe('Teststed');
+  await userEvent.click(screen.getByRole('button', { name: 'Søg' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Testfund · gård · Testsogn' }));
+  expect((await screen.findByTestId('kort')).textContent).toBe('55.5, 11.25');
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: /Koordinat/ }).value).toBe('');
+  await userEvent.click(screen.getByRole('button', { name: /^Testgård/ }));
+  expect(felt().value).toBe('Testgård');
+  expect(screen.getByTestId('kort').textContent).toBe('');
+  expect(screen.queryByText(/Testfund/)).toBeNull();
 });
