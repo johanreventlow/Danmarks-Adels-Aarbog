@@ -57353,6 +57353,8 @@ $kortred_7b_aaben$;
 REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Arbejdslisten: steder (ikke land/region) og godser uden godssted (ikke sammenlagte, ikke ikke_gods), med brugstal.
+-- Pr. sted giver godssted_for id'erne på de godser, der har stedet som godssted (tom array ellers); de godser står ikke
+-- i godser-listen, så siden bruger godssted_for til at vise og fortryde godsets placering.
 CREATE OR REPLACE FUNCTION public.red_kortredaktoer_liste()
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $red_kortredaktoer_liste$
 BEGIN
@@ -57365,6 +57367,8 @@ BEGIN
                'wikidata_qid', p.wikidata_qid,
                'fakta', (SELECT count(*) FROM public.fact f WHERE f.sted_id = p.id),
                'godser', (SELECT count(*) FROM public.estate e WHERE e.sted_id = p.id OR e.godssted_id = p.id),
+               'godssted_for', coalesce((SELECT jsonb_agg(e.id ORDER BY e.id) FROM public.estate e
+                                          WHERE e.godssted_id = p.id), '[]'::jsonb),
                'laast_7b', private.kortred_7b_aaben('place', p.id)) ORDER BY p.id)
         FROM public.place p
        WHERE p.type IS DISTINCT FROM 'land' AND p.type IS DISTINCT FROM 'region'), '[]'::jsonb),
@@ -57445,10 +57449,20 @@ BEGIN
      AND v_ny_qid IS NOT DISTINCT FROM v_qid THEN
     RETURN;  -- intet at ændre: intet ændringssæt
   END IF;
+  -- Teksten følger det, der faktisk ændres: punkt fjernet / sat / flyttet, sikkerhed ændret, Wikidata-ID fjernet.
   PERFORM begin_change_set('kortredaktoer',
-    CASE WHEN p_lat IS NULL THEN format('Fjernede punktet for sted %s (%s)', p_place_id, v_navn)
-         ELSE format('Placerede sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed) END
-    || CASE WHEN v_ny_qid IS DISTINCT FROM v_qid THEN '; Wikidata-ID fjernet' ELSE '' END,
+    CASE WHEN p_lat IS NULL AND v_lat IS NOT NULL THEN format('Fjernede punktet for sted %s (%s)', p_place_id, v_navn)
+         WHEN p_lat IS NOT NULL AND (v_lat IS NULL OR v_lon IS NULL) THEN format('Satte punktet for sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed)
+         WHEN p_lat IS NOT NULL AND v_flyttet THEN format('Flyttede punktet for sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed)
+         WHEN p_lat IS NOT NULL AND v_ny_sik IS DISTINCT FROM v_sik THEN format('Ændrede sikkerheden for sted %s (%s) til %s', p_place_id, v_navn, p_sikkerhed)
+         WHEN v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+              AND v_ny_sik IS NOT DISTINCT FROM v_sik AND v_ny_qid IS DISTINCT FROM v_qid
+           THEN format('Fjernede Wikidata-ID for sted %s (%s)', p_place_id, v_navn)  -- kun QID ændres
+         ELSE format('Rettede sted %s (%s)', p_place_id, v_navn) END
+    || CASE WHEN v_ny_qid IS DISTINCT FROM v_qid
+             AND NOT (v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+                      AND v_ny_sik IS NOT DISTINCT FROM v_sik)
+         THEN '; Wikidata-ID fjernet' ELSE '' END,
     'place', p_place_id);
   PERFORM private.saet_stedkoordinat(p_place_id, v_ny_lat, v_ny_lon, v_ny_kilde, v_ny_qid, v_ny_sik, NULL);
 END
@@ -57493,6 +57507,10 @@ BEGIN
   IF p_sikkerhed NOT IN ('sikker','omtrentlig') THEN
     RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed skal være sikker eller omtrentlig' USING ERRCODE = '22023';
   END IF;
+  v_navn := btrim(v_navn);
+  IF v_navn IS NULL OR v_navn = '' THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: gods % har intet navn, så et godssted kan ikke oprettes', p_estate_id USING ERRCODE = '22023';
+  END IF;
   IF private.kortred_7b_aaben('estate', p_estate_id) THEN
     RAISE EXCEPTION 'KORTRED_7B_AABEN: gods % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_estate_id
       USING ERRCODE = '55000';
@@ -57533,6 +57551,8 @@ END
 $place_slet_i_brug$;
 REVOKE ALL ON FUNCTION private.place_slet_i_brug() FROM PUBLIC,anon,authenticated,service_role;
 -- Betinget oprettelse: DROP TRIGGER ville tage ACCESS EXCLUSIVE på public.place ved hver kørsel og blokere anon-kortlæsere.
+-- Eksistenstjekket ser kun på triggerens navn: en senere ændring af definitionen (timing, udskydelse, funktion) kræver
+-- eksplicit DROP TRIGGER + CREATE CONSTRAINT TRIGGER i en egen blok, ikke blot en ændring her.
 DO $place_slet_i_brug_trigger$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t

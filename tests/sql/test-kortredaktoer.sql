@@ -80,6 +80,11 @@ BEGIN
 END
 $f$;
 
+-- Teksten på det senest oprettede kortredaktoer-sæt for (type, id).
+CREATE FUNCTION pg_temp.kr_tekst(p_type text, p_id bigint) RETURNS text LANGUAGE sql AS
+$$ SELECT summary FROM public.change_set WHERE operation = 'kortredaktoer' AND subjekt_type = p_type AND subjekt_id = p_id
+    ORDER BY id DESC LIMIT 1 $$;
+
 CREATE FUNCTION pg_temp.kr_id(p_k text) RETURNS bigint LANGUAGE sql AS $$ SELECT v FROM kr_id WHERE k = p_k $$;
 
 -- Antal ændringssæt med operationen kortredaktoer.
@@ -164,7 +169,8 @@ BEGIN
   SELECT s INTO v_sogn FROM jsonb_array_elements(v->'steder') s WHERE (s->>'id')::bigint = pg_temp.kr_id('sogn');
   IF v_sogn IS NULL OR (v_sogn->>'godser')::int <> 1 OR (v_sogn->>'laast_7b')::boolean IS NOT FALSE
      OR v_sogn->>'koord_kilde' <> 'wikidata' OR v_sogn->>'wikidata_qid' <> 'Q999002' OR (v_sogn->>'fakta')::int <> 0
-     OR NOT (v_sogn ?& ARRAY['id','navn','type','parent_id','lat','lon','koord_kilde','koord_sikkerhed','wikidata_qid','fakta','godser','laast_7b']) THEN
+     OR NOT (v_sogn ?& ARRAY['id','navn','type','parent_id','lat','lon','koord_kilde','koord_sikkerhed','wikidata_qid','fakta','godser','godssted_for','laast_7b'])
+     OR v_sogn->'godssted_for' <> '[]'::jsonb THEN
     RAISE EXCEPTION 'FEJL: Testsogns listepost er forkert: %', v_sogn;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'steder') s WHERE (s->>'id')::bigint = pg_temp.kr_id('gaard')) THEN
@@ -197,6 +203,9 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM public.change_set WHERE operation = 'kortredaktoer' AND subjekt_type = 'place' AND subjekt_id = v_p) THEN
     RAISE EXCEPTION 'FEJL: sted_saet gav ikke ét ændringssæt (kortredaktoer, place, id)';
   END IF;
+  IF pg_temp.kr_tekst('place', v_p) NOT LIKE 'Satte punktet for sted %' OR pg_temp.kr_tekst('place', v_p) LIKE '%Wikidata%' THEN
+    RAISE EXCEPTION 'FEJL: sted_saet-teksten er forkert: %', pg_temp.kr_tekst('place', v_p);
+  END IF;
 END
 $t3$;
 
@@ -224,6 +233,9 @@ BEGIN
     RAISE EXCEPTION 'FEJL: sted_kun_sikkerhed ændrede kilde eller punkt: %', to_jsonb(v_r);
   END IF;
   IF pg_temp.kr_antal_saet() <> v_cs + 1 THEN RAISE EXCEPTION 'FEJL: sted_kun_sikkerhed gav ikke ét sæt'; END IF;
+  IF pg_temp.kr_tekst('place', v_p) NOT LIKE 'Ændrede sikkerheden for sted %' THEN
+    RAISE EXCEPTION 'FEJL: sted_kun_sikkerhed-teksten er forkert: %', pg_temp.kr_tekst('place', v_p);
+  END IF;
   -- Samme kald igen: intet at ændre, intet nyt sæt.
   PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 55.123457, 10.876543, ''omtrentlig'')', v_p));
   IF pg_temp.kr_antal_saet() <> v_cs + 1 THEN RAISE EXCEPTION 'FEJL: sted_noop oprettede et ændringssæt'; END IF;
@@ -232,6 +244,9 @@ BEGIN
   SELECT * INTO v_r FROM public.place WHERE id = v_p;
   IF v_r.koord_kilde <> 'redaktoer' OR v_r.lat <> 55.12346 THEN
     RAISE EXCEPTION 'FEJL: flyt over tolerancen gav ikke redaktoer-kilde: %', to_jsonb(v_r);
+  END IF;
+  IF pg_temp.kr_tekst('place', v_p) NOT LIKE 'Flyttede punktet for sted %' THEN
+    RAISE EXCEPTION 'FEJL: flyt-teksten er forkert: %', pg_temp.kr_tekst('place', v_p);
   END IF;
 END
 $t5$;
@@ -246,6 +261,9 @@ BEGIN
      OR v_r.wikidata_qid <> 'Q999001' THEN
     RAISE EXCEPTION 'FEJL: sted_fjern gav %', to_jsonb(v_r);
   END IF;
+  IF pg_temp.kr_tekst('place', v_p) NOT LIKE 'Fjernede punktet for sted %' OR pg_temp.kr_tekst('place', v_p) LIKE '%Wikidata%' THEN
+    RAISE EXCEPTION 'FEJL: sted_fjern-teksten er forkert: %', pg_temp.kr_tekst('place', v_p);
+  END IF;
   v_cs := pg_temp.kr_antal_saet();
   -- Fjern igen: intet at ændre.
   PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, NULL, NULL, NULL)', v_p));
@@ -255,6 +273,10 @@ BEGIN
   SELECT * INTO v_r FROM public.place WHERE id = v_p;
   IF v_r.wikidata_qid IS NOT NULL OR v_r.lat IS NOT NULL THEN RAISE EXCEPTION 'FEJL: sted_fjern_qid: %', to_jsonb(v_r); END IF;
   IF pg_temp.kr_antal_saet() <> v_cs + 1 THEN RAISE EXCEPTION 'FEJL: sted_fjern_qid gav ikke ét sæt'; END IF;
+  -- Ren QID-fjernelse (stedet har intet punkt): teksten siger det, ikke »Placerede … på kortet«.
+  IF pg_temp.kr_tekst('place', v_p) <> format('Fjernede Wikidata-ID for sted %s (Testgård)', v_p) THEN
+    RAISE EXCEPTION 'FEJL: sted_fjern_qid-teksten er forkert: %', pg_temp.kr_tekst('place', v_p);
+  END IF;
   -- QID allerede NULL og intet andet ændret: no-op.
   PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, NULL, NULL, NULL, true)', v_p));
   IF pg_temp.kr_antal_saet() <> v_cs + 1 THEN RAISE EXCEPTION 'FEJL: sted_fjern_qid uden QID oprettede et sæt'; END IF;
@@ -286,7 +308,7 @@ $t7$;
 
 -- ---------- 8. gods_saet, gods_dobbelt, gods_afvist ----------
 DO $t8$
-DECLARE v_a bigint := pg_temp.kr_id('a'); v_cs int := pg_temp.kr_antal_saet(); v_n int; v_id bigint; v_r record; v_steder int;
+DECLARE v_a bigint := pg_temp.kr_id('a'); v_cs int := pg_temp.kr_antal_saet(); v_n int; v_id bigint; v_r record; v_steder int; v_blank bigint;
 BEGIN
   SELECT count(*) INTO v_steder FROM public.place;
   v_id := pg_temp.kr_koer(format('SELECT public.red_placer_gods(%s, 55.2, 10.3, ''sikker'')', v_a));
@@ -309,6 +331,13 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.kr_liste()->'steder') s WHERE (s->>'id')::bigint = v_id AND (s->>'godser')::int = 1) THEN
     RAISE EXCEPTION 'FEJL: listen viser ikke det placerede gods via sit nye sted';
   END IF;
+  -- Det nye godssted peger tilbage på godset i listen (godssted_for), og sognet gør ikke.
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.kr_liste()->'steder') s
+                  WHERE (s->>'id')::bigint = v_id AND s->'godssted_for' = jsonb_build_array(v_a))
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.kr_liste()->'steder') s
+                 WHERE (s->>'id')::bigint = pg_temp.kr_id('sogn') AND s->'godssted_for' <> '[]'::jsonb) THEN
+    RAISE EXCEPTION 'FEJL: godssted_for er forkert for det nye godssted eller sognet';
+  END IF;
   -- gods_dobbelt
   PERFORM pg_temp.kr_afvist('gods dobbelt', format('SELECT public.red_placer_gods(%s, 55.3, 10.4, ''sikker'')', v_a), '55000', 'KORTRED_HAR_GODSSTED');
   SELECT count(*) INTO v_n FROM public.place;
@@ -319,6 +348,9 @@ BEGIN
   PERFORM pg_temp.kr_afvist('ukendt gods', 'SELECT public.red_placer_gods(-987650003, 55, 10, ''sikker'')', 'P0002', 'KORTRED_GODS_UKENDT');
   INSERT INTO public.estate(navn) VALUES ('Testgods D') RETURNING id INTO v_id;
   INSERT INTO kr_id VALUES ('d', v_id);
+  -- Blankt godsnavn afvises med KORTRED_UGYLDIG før et ændringssæt oprettes.
+  INSERT INTO public.estate(navn) VALUES ('   ') RETURNING id INTO v_blank;
+  PERFORM pg_temp.kr_afvist('blankt godsnavn', format('SELECT public.red_placer_gods(%s, 55, 10, ''sikker'')', v_blank), '22023', 'KORTRED_UGYLDIG');
   PERFORM pg_temp.kr_afvist('NULL-punkt', format('SELECT public.red_placer_gods(%s, NULL, NULL, NULL)', v_id), '22023', 'KORTRED_UGYLDIG');
   PERFORM pg_temp.kr_afvist('gods lat 91', format('SELECT public.red_placer_gods(%s, 91, 10, ''sikker'')', v_id), '22023', 'KORTRED_UGYLDIG');
   PERFORM pg_temp.kr_afvist('gods NaN', format('SELECT public.red_placer_gods(%s, ''NaN''::float8, 10, ''sikker'')', v_id), '22023', 'KORTRED_UGYLDIG');
