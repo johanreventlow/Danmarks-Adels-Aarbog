@@ -25,7 +25,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-import { buildShaStoragePaths, hexEncode } from '../mediaPaths';
+import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from '../mediaPaths';
 import { performUpload, sha256Hex } from '../mediaUpload';
 
 beforeEach(() => {
@@ -50,6 +50,45 @@ describe('buildShaStoragePaths', () => {
       medium: `redaktor/ab/${sha}-medium.jpg`,
       large: `redaktor/ab/${sha}-large.jpg`,
     });
+  });
+
+  it('bruger den angivne filendelse til alle tre stier', () => {
+    const sha = 'cd0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd';
+
+    expect(buildShaStoragePaths(sha, 'webp')).toEqual({
+      thumb: `redaktor/cd/${sha}-thumb.webp`,
+      medium: `redaktor/cd/${sha}-medium.webp`,
+      large: `redaktor/cd/${sha}-large.webp`,
+    });
+  });
+});
+
+describe('maalMime', () => {
+  it.each(['image/png', 'image/webp', 'image/gif', 'IMAGE/PNG'])(
+    'genkoder en kilde, der kan bære gennemsigtighed (%s), til WebP', (mime) => {
+      expect(maalMime(mime)).toBe('image/webp');
+    });
+
+  it.each(['image/jpeg', 'image/heic', 'image/tiff'])('genkoder %s til JPEG', (mime) => {
+    expect(maalMime(mime)).toBe('image/jpeg');
+  });
+
+  it('falder tilbage på filnavnets endelse, når mime-typen mangler', () => {
+    expect(maalMime('', 'Våben.PNG')).toBe('image/webp');
+    expect(maalMime(null, 'foto.jpg')).toBe('image/jpeg');
+    expect(maalMime(undefined, null)).toBe('image/jpeg');
+  });
+
+  it('lader en kendt mime-type gå forud for filnavnet', () => {
+    expect(maalMime('image/jpeg', 'forkert-navn.png')).toBe('image/jpeg');
+  });
+});
+
+describe('filendelse', () => {
+  it('følger den faktisk kodede mime-type', () => {
+    expect(filendelse('image/webp')).toBe('webp');
+    expect(filendelse('image/png')).toBe('png');
+    expect(filendelse('image/jpeg')).toBe('jpg');
   });
 });
 
