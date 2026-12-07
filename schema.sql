@@ -29258,7 +29258,14 @@ BEGIN
 END
 $place_slet_i_brug$;
 REVOKE ALL ON FUNCTION private.place_slet_i_brug() FROM PUBLIC,anon,authenticated,service_role;
-DROP TRIGGER IF EXISTS trg_place_slet_i_brug ON public.place;
-CREATE CONSTRAINT TRIGGER trg_place_slet_i_brug AFTER DELETE ON public.place
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.place_slet_i_brug();
+-- Betinget oprettelse: DROP TRIGGER ville tage ACCESS EXCLUSIVE på public.place ved hver kørsel og blokere anon-kortlæsere.
+DO $place_slet_i_brug_trigger$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+                  WHERE t.tgrelid = 'public.place'::regclass AND t.tgname = 'trg_place_slet_i_brug') THEN
+    CREATE CONSTRAINT TRIGGER trg_place_slet_i_brug AFTER DELETE ON public.place
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.place_slet_i_brug();
+  END IF;
+END
+$place_slet_i_brug_trigger$;
 -- ===== slut: #602 kortredaktør, del A =====
