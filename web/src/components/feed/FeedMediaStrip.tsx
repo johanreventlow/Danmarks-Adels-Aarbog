@@ -1,8 +1,13 @@
 import { useState } from 'react';
+import { faarAarbogsfoto } from '@daa/feed';
 import { T } from '../../theme';
 import { Lightbox } from '../Lightbox';
 import type { WebFeedMediaItem } from '../../data/feedMedia';
 import { SignedImg } from '../SignedImg';
+import { AARBOGSFOTO_FILTER_ID } from './AarbogsfotoFilter';
+
+// Nødbremse ved visningsproblemer med SVG-filteret i feedet.
+const VIS_AARBOGSFOTO_I_FEED = true;
 
 export function FeedMediaStrip({ media }: { media: WebFeedMediaItem[] }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
@@ -13,6 +18,9 @@ export function FeedMediaStrip({ media }: { media: WebFeedMediaItem[] }) {
       <div style={{ display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', gap: 8, overscrollBehaviorInline: 'contain', marginTop: 14 }}>
         {media.map((item, index) => {
           const label = item.titel || item.slags || 'medie';
+          const filter = VIS_AARBOGSFOTO_I_FEED && faarAarbogsfoto(item.slags)
+            ? `url(#${AARBOGSFOTO_FILTER_ID})`
+            : undefined;
           return (
             <button
               key={item.id}
@@ -21,7 +29,7 @@ export function FeedMediaStrip({ media }: { media: WebFeedMediaItem[] }) {
               onClick={(event) => { event.stopPropagation(); setOpenIndex(index); }}
               style={{ flex: '0 0 auto', minWidth: 80, maxWidth: '100%', border: `1px solid ${T.line}`, padding: 0, background: T.surfaceSunken, borderRadius: 10, cursor: 'zoom-in', overflow: 'hidden', scrollSnapAlign: 'start' }}
             >
-              <SignedImg src={item.mediumUrl} alt={item.altTekst || label} style={{ width: 'auto', maxWidth: '100%', height: 240, maxHeight: '42vh', objectFit: 'contain', display: 'block' }} />
+              <SignedImg src={item.mediumUrl} alt={item.altTekst || label} style={{ width: 'auto', maxWidth: '100%', height: 240, maxHeight: '42vh', objectFit: 'contain', display: 'block', filter }} />
             </button>
           );
         })}
