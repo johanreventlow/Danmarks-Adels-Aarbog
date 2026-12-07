@@ -755,14 +755,17 @@ class S3Runner:
     """Runneren uden DB: S3-manifesterne er finaliserede batches; alt andet er already_applied, undtagen stierne i
     `finalized`, hvis prøve og anvendelse svarer finalized."""
 
-    def __init__(self, s3, finalized=()):
+    def __init__(self, s3, finalized=(), forbudt=()):
         self.s3 = [str(p) for p in s3]
         self.finalized = {str(p) for p in finalized}
+        self.forbudt = {str(p) for p in forbudt}
         self.argv = []
 
     def __call__(self, argv):
         self.argv.append(list(argv))
         path = argv[argv.index("--manifest") + 1]
+        # `forbudt`: et manifest, kæden ikke må røre (fx en prøve af originalen til et trin med tilbageholdte).
+        assert path not in self.forbudt, f"kæden rørte et forbudt manifest: {argv}"
         if path in self.s3:
             return 0, json.dumps({"status": "already_applied", "batch_id": str(uuid.UUID(int=self.s3.index(path) + 1))}), ""
         return 0, json.dumps({"status": "finalized" if path in self.finalized else "already_applied"}), ""
@@ -902,12 +905,11 @@ def test_kaede_venter_og_fortsaetter_med_afgoerelser(inputs, tmp_path):
     assert not any(p.endswith("/08.json") or p.endswith(trin["manifest"]) for p in db.stier())   # S4 ikke påbegyndt
 
     mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg-hold", {b_key: "hold_tilbage"})
-    # Trinnet er ikke startet: originalens prøve svarer finalized (ville skrive).
-    db = S3Runner(options["s3_manifester"], finalized=[kopi / trin["manifest"]])
+    # Ingen prøve af originalen: runneren fejler, hvis kæden rører den.
+    db = S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]])
     fortsat = _koer(kopi, db, **options, **afg)
     assert fortsat["status"] == "faerdig", fortsat.get("fejl")
     rapport = fortsat["krydstjek"]
-    assert rapport["hold_tilbage_trinproeve"] == {trin["navn"]: "finalized"}
     assert rapport["afviger"] == [] and rapport["uafklaret"] == [b_key] and rapport["hold_tilbage"] == [b_key]
     assert rapport["afgoerelser_sha256"] == afg["krydstjek_afgoerelser_sha"]
     afledt = mappe / f"afledt-{Path(trin['manifest']).stem}.json"
@@ -1021,17 +1023,15 @@ def test_alle_holdt_trin_springes(inputs, tmp_path):
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
     assert sorted(a["record_key"] for a in stoppet["krydstjek"]["afviger"]) == sorted([f_key, b_key])
     mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {f_key: "hold_tilbage", b_key: "hold_tilbage"})
-    db = S3Runner(options["s3_manifester"], finalized=[kopi / trin["manifest"]])
+    db = S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]])
     res = _koer(kopi, db, **options, **afg)
     assert res["status"] == "faerdig", res.get("fejl")
     assert res["krydstjek"]["trin_sprunget_alle_holdt"] == [trin["navn"]]
     assert res["krydstjek"]["uafklaret"] == sorted([f_key, b_key])
     assert res["trin"][-1] == {"navn": trin["navn"], "klasse": "record_placement", "proeve": None, "exit": None,
                                "status": "trin_sprunget_alle_holdt"}
-    # Originalen er kun prøvet (er trinnet startet?), aldrig anvendt; intet afledt manifest.
-    original = [a for a in db.argv if a[a.index("--manifest") + 1].endswith(trin["manifest"])]
-    assert [("--dry-run" in a, "--apply" in a) for a in original] == [(True, False)]
-    assert not any("afledt" in p for p in db.stier())
+    assert not any(p.endswith(trin["manifest"]) or "afledt" in p for p in db.stier())
+    assert not (kopi / ric.KVITTERINGER).exists()   # intet placeringstrin er anvendt
     assert not list(mappe.glob("afledt-*"))
 
 
@@ -1048,7 +1048,7 @@ def test_afledt_manifest_autoriseres(inputs, tmp_path):
             s["authorization"] = {"id": str(uuid.UUID(int=0x4242))}
     write(kopi / "kaede-koersel.json", koersel)
     afledt = mappe / f"afledt-{Path(trin['manifest']).stem}.json"
-    db = S3Runner(options["s3_manifester"], finalized=[afledt, kopi / trin["manifest"]])
+    db = S3Runner(options["s3_manifester"], finalized=[afledt], forbudt=[kopi / trin["manifest"]])
     res = _koer(kopi, db, kaede="kaede-koersel.json", **options, **afg)
     assert res["status"] == "faerdig", res.get("fejl")
     sha = res["krydstjek"]["afledte_manifester"][trin["navn"]]["afledt_manifest_sha256"]
@@ -1058,33 +1058,72 @@ def test_afledt_manifest_autoriseres(inputs, tmp_path):
     assert all(a[a.index("--manifest-sha256") + 1] == sha for a in kald)
     assert json.loads(kald[1][kald[1].index("--authorization") + 1]) == {"id": str(uuid.UUID(int=0x4242))}
     assert res["trin"][-1]["status"] == "finalized"
-    # Originalen prøves kun én gang ved porten (er trinnet startet?) og anvendes aldrig.
-    original = [a for a in db.argv if str(kopi / trin["manifest"]) in a]
-    assert [("--dry-run" in a, "--apply" in a, original_sha in a) for a in original] == [(True, False, True)]
-    assert not any(original_sha in a for a in db.argv if a not in original)
+    assert not any(str(kopi / trin["manifest"]) in a or original_sha in a for a in db.argv)
+    # Kvitteringen: det afledte manifest blev anvendt og placerede kun forælderen.
+    kvittering = read(kopi / ric.KVITTERINGER)
+    assert kvittering["trin"][trin["navn"]] == [{"manifest_sha256": sha, "status": "finalized", "record_keys": [f_key]}]
+    assert ((kopi / ric.KVITTERINGER).stat().st_mode & 0o777) == 0o600
 
 
-def test_hold_tilbage_efter_s4_start_stopper(inputs, tmp_path):
-    """HØJ 5: en forældet eksport (tom ``placerede``) efter at placeringstrinnet har fået en batch (originalens prøve
-    svarer already_applied). hold_tilbage stopper med KAEDE_KRYDSTJEK_ALLEREDE_PLACERET og nøglerne, uanset
-    ``placerede``; det gælder også et trin, hvor alt holdes tilbage (det springes ikke over)."""
+def test_hold_tilbage_paa_frisk_kaede_virker(inputs, tmp_path):
+    """En frisk kæde (ingen kvitteringer, intet placeret): hold_tilbage virker uden nogen prøve af originalen (runneren
+    fejler, hvis kæden rører den), og kæden er færdig."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, kopi, f_key, placerede=()))
+    options.update(_eksport(tmp_path, kopi, f_key))
     trin = _placeringstrin(kopi)
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
-    for navn_, valg in (("afg-en", {b_key: "hold_tilbage"}), ("afg-alle", None)):
-        if valg is None:
-            options.update(_eksport(tmp_path, kopi, f_key, klausuler=[(f_key, 2), (b_key, 1)], placerede=(),
-                                    navn_="eksport-alle.json"))
-            stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
-            valg = {f_key: "hold_tilbage", b_key: "hold_tilbage"}
-        mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, navn_, valg)
-        db = S3Runner(options["s3_manifester"])   # originalen svarer already_applied: trinnet har en batch
-        res = _koer(kopi, db, **options, **afg)
-        assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_ALLEREDE_PLACERET"), res
-        assert all(k in res["fejl"] for k in valg) and trin["navn"] in res["fejl"]
-        assert "trin_sprunget_alle_holdt" not in res["krydstjek"] and not list(mappe.glob("afledt-*"))
-        assert not any("--apply" in a for a in db.argv if trin["manifest"] in a[a.index("--manifest") + 1])
+    assert not (kopi / ric.KVITTERINGER).exists()
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    db = S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]])
+    res = _koer(kopi, db, **options, **afg)
+    assert res["status"] == "faerdig", res.get("fejl")
+    assert res["krydstjek"]["hold_tilbage"] == [b_key] and res["krydstjek"]["uafklaret"] == [b_key]
+
+
+def test_foraeldet_eksport_efter_s4_afvises(inputs, tmp_path):
+    """C1's forløb: kørsel 1 holder barnet tilbage og anvender det afledte manifest D1, der placerer forælderen F
+    (kvitteringen skrives). Kørsel 2 med en forældet eksport (tom placerede), hvor også F afviger og holdes tilbage,
+    stopper med KAEDE_KRYDSTJEK_EKSPORT_FORAELDET: kvitteringen viser F placeret, eksporten gør ikke."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    trin = _placeringstrin(kopi)
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg-1", {b_key: "hold_tilbage"})
+    koersel = read(kopi / ric.ORIGINAL)
+    for s in koersel["steps"]:
+        if s["navn"] == trin["navn"]:
+            s["authorization"] = {"id": str(uuid.UUID(int=0x4243))}
+    write(kopi / "kaede-koersel.json", koersel)
+    d1 = mappe / f"afledt-{Path(trin['manifest']).stem}.json"
+    foerste = _koer(kopi, S3Runner(options["s3_manifester"], finalized=[d1]), kaede="kaede-koersel.json",
+                    **options, **afg)
+    assert foerste["status"] == "faerdig", foerste.get("fejl")
+    assert read(kopi / ric.KVITTERINGER)["trin"][trin["navn"]][0]["record_keys"] == [f_key]
+
+    options.update(_eksport(tmp_path, kopi, f_key, klausuler=[(f_key, 2), (b_key, 1)], placerede=(),
+                            navn_="eksport-foraeldet.json"))
+    db = S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]])
+    res = _koer(kopi, db, kaede="kaede-koersel.json", **options)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FORAELDET"), res
+    assert f_key in res["fejl"]
+    # Også med afgørelser, der holder F tilbage: eksporten afvises, før afgørelserne bruges.
+    with_afg = dict(options)
+    _, afg2 = _afgoerelsesfil(tmp_path, kopi, {"krydstjek": {"afviger": [
+        {"record_key": k, "input_sha256": "0" * 64} for k in (f_key, b_key)]}}, "afg-2",
+        {f_key: "hold_tilbage", b_key: "hold_tilbage"})
+    res = _koer(kopi, S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]]),
+                kaede="kaede-koersel.json", **with_afg, **afg2)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FORAELDET"), res
+    assert "uafklaret" not in res.get("krydstjek", {})
+
+
+def test_kvittering_fra_anden_import_afvises(inputs, tmp_path):
+    """En fejlformet kvitteringsfil (eller fra en anden import) giver en kædefejl, ikke en stille tom vagt."""
+    kopi, f_key, _, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    write(kopi / ric.KVITTERINGER, {"import_id": str(uuid.UUID(int=0x0BAD)), "trin": {}})
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KVITTERING_UGYLDIG"), res
 
 
 def test_hold_tilbage_kun_eget_trin():

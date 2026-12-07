@@ -41,10 +41,15 @@ forskellen, parrets kilde og for en klausulafledt afvigelse klausulens forekomst
 være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
 ``krydstjek.forældede_afgoerelser``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
 netop den klausul); placeringen står i S4.
-``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten) og er kun tilladt, så længe trinnet, der ejer
-recordens placering, ikke er startet: originalmanifestets prøve skal svare ``finalized``
-(``krydstjek.hold_tilbage_trinproeve``). Har trinnet en batch (``already_applied`` eller et andet svar), eller nævner
-eksportens ``placerede`` recorden, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``). Hvert placeringstrin med tilbageholdte får et manifest afledt af de allerede
+``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten). To fail-closed vagter sikrer, at en allerede
+placeret record ikke meldes uafklaret: (a) nævner eksportens ``placerede`` (databasens tilstand, da eksporten blev
+lavet) en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``); (b) kædens egne kvitteringer
+(``kaede-kvitteringer.json`` i kørselsmappen: hvert anvendt placeringstrin, original eller afledt manifest, med sine
+record_keys, skrevet privat og atomisk efter anvendelsen eller en ``already_applied``-prøve) skal alle stå i
+``placerede``; ellers er eksporten fra før S4 (``KAEDE_KRYDSTJEK_EKSPORT_FORAELDET``). Kendt rest: vagt (b) bygger på
+kørselsmappens lokale kvitteringer. Slettes de, og godkendes en forældet eksport, kan en placeret record meldes
+``uafklaret``. PR 4 (Task 20) lukker det ved at lade kæden selv lave eksporten ved porten. Hvert placeringstrin med
+tilbageholdte får et manifest afledt af de allerede
 verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
 privat og atomisk ved siden af afgørelsesfilen). Holdes alle trinnets placeringer tilbage, springes trinnet over
 (``trin_sprunget_alle_holdt``). Fase 1's pin gælder stadig originalen; et menneske skal autorisere det afledte manifest
@@ -636,6 +641,12 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
         raise KaedeFejl(GRUNDLAG_AFVIGER) from None
     eksport = _laes_json(Path(eksport_sti), EKSPORT_UGYLDIG, sha=eksport_sha)
     _tjek_eksport(eksport, kaede, elementer)
+    # Vagt (b): kædens egne kvitteringer. Har et tidligere kørsel anvendt et placeringstrin, skal alle dets records stå i
+    # eksportens placerede; ellers er eksporten fra før S4 (forældet), og en tilbageholdelse kunne skjule en placering.
+    kvitteret = {k for poster in laes_kvitteringer(basis, kaede).values() for p in poster for k in p["record_keys"]}
+    mangler = sorted(kvitteret - set(eksport["placerede"]))
+    _krav(not mangler, EKSPORT_FORAELDET,
+          f"kædens kvitteringer viser placerede records, som eksportens placerede mangler: {', '.join(mangler)}")
     afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
     placeringer, oevrige = _placeringer_i_s4(placeringstrin, elementer)
     resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg,
@@ -689,35 +700,50 @@ def _skriv_afledt(sti: Path, data: bytes) -> None:
         raise KaedeFejl(AFLEDNING_FEJL, f"{sti.name}: {type(fejl).__name__}") from None
 
 
-def _tjek_ikke_startet(runner: Runner, basis: Path, fordeling: dict, placeringstrin: dict, steps_pr_navn: dict,
-                       krydstjek: dict) -> None:
-    """hold_tilbage er kun tilladt, så længe trinnet, der ejer recordens placering, ikke er startet (7b L1b, HØJ 5).
-    Databasen afgør det, som i kædens prøve: originalmanifestets ``--dry-run`` skal svare ``finalized`` (trinnet ville
-    skrive, intet er anvendt). ``already_applied`` (en batch findes) eller ethvert andet svar stopper kæden med
-    KAEDE_KRYDSTJEK_ALLEREDE_PLACERET og de tilbageholdte nøgler, uanset eksportens ``placerede``."""
-    svar = {}
-    for navn, keys in sorted(fordeling.items()):
-        s = steps_pr_navn[navn]
-        kode, stdout, _ = runner(["--manifest", str(basis / s["manifest"]), "--manifest-sha256", placeringstrin[navn][0],
-                                  "--preview-sha256", s["preview_sha256"], "--dry-run"])
-        status = _runner_status(stdout)
-        svar[navn] = status
-        _krav(kode == 0 and status == "finalized", ALLEREDE_PLACERET,
-              f"{navn} er startet (prøve: exit {kode}, status {status}); hold_tilbage på dets records er ikke "
-              f"tilladt (afstem dem først): {', '.join(keys)}")
-    if svar:
-        krydstjek["hold_tilbage_trinproeve"] = svar
+KVITTERINGER = "kaede-kvitteringer.json"
+KVITTERING_UGYLDIG = "KAEDE_KVITTERING_UGYLDIG"
+KVITTERING_FEJL = "KAEDE_KVITTERING_FEJL"
+EKSPORT_FORAELDET = "KAEDE_KRYDSTJEK_EKSPORT_FORAELDET"
+
+
+def laes_kvitteringer(basis: Path, kaede: dict) -> dict:
+    """Kædens egne kvitteringer for anvendte placeringstrin (7b L1b): {trinnavn: [{manifest_sha256, status,
+    record_keys}]}. Ingen fil = ingen kvittering; en fejlformet fil eller en fra en anden import er en kædefejl."""
+    sti = basis / KVITTERINGER
+    if not sti.exists() and not sti.is_symlink():
+        return {}
+    data = _laes_json(sti, KVITTERING_UGYLDIG)
+    _krav(isinstance(data, dict) and set(data) == {"import_id", "trin"} and data["import_id"] == kaede["import_id"]
+          and isinstance(data["trin"], dict)
+          and all(isinstance(poster, list) and all(
+              isinstance(p, dict) and isinstance(p.get("manifest_sha256"), str) and isinstance(p.get("status"), str)
+              and isinstance(p.get("record_keys"), list) and all(isinstance(k, str) for k in p["record_keys"])
+              for p in poster) for poster in data["trin"].values()), KVITTERING_UGYLDIG)
+    return data["trin"]
+
+
+def _kvitter(basis: Path, kaede: dict, s: dict, filsha: str, operations: list, status: str) -> None:
+    """Skriv kvitteringen for et anvendt placeringstrin (original eller afledt manifest, også ``already_applied``):
+    trinnets manifest-sha og de record_keys, det placerede. Privat og atomisk; en skrivefejl er en kædefejl."""
+    trin = laes_kvitteringer(basis, kaede)
+    poster = trin.setdefault(s["navn"], [])
+    if any(p["manifest_sha256"] == filsha for p in poster):
+        return
+    poster.append({"manifest_sha256": filsha, "status": status,
+                   "record_keys": sorted(o.get("source_record_key") for o in operations)})
+    try:
+        write_private_replace(basis / KVITTERINGER, preview_bytes({"import_id": kaede["import_id"], "trin": trin}))
+    except (OSError, PrivateIOError) as fejl:
+        raise KaedeFejl(KVITTERING_FEJL, f"{KVITTERINGER}: {type(fejl).__name__}") from None
 
 
 def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakke_sha, pakke,
-                             afledt_mappe, krydstjek, runner: Runner) -> dict:
+                             afledt_mappe, krydstjek) -> dict:
     """{trinnavn: (manifeststi, filsha, operationer) | None} for S4-placeringstrinnene efter porten. Et trin uden
     tilbageholdte bruger sit verificerede original; et trin med tilbageholdte får et afledt manifest (bygget af de
-    allerede verificerede bytes, skrevet privat og atomisk); et trin, hvor alle holdes tilbage, er None (springes).
-    Et trin med tilbageholdte må ikke være startet (``_tjek_ikke_startet``); det tjekkes, før noget afledes."""
+    allerede verificerede bytes, skrevet privat og atomisk); et trin, hvor alle holdes tilbage, er None (springes)."""
     fordeling = fordel_tilbageholdte(placeringstrin, holdt)
     steps_pr_navn = {s["navn"]: s for s in kaede["steps"]}
-    _tjek_ikke_startet(runner, basis, fordeling, placeringstrin, steps_pr_navn, krydstjek)
     ud, afledte, sprunget = {}, {}, []
     for navn, (filsha, manifest) in placeringstrin.items():
         s = steps_pr_navn[navn]
@@ -813,7 +839,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
                     return stop("venter_paa_krydstjek", s)
                 s4_placering = _forbered_placeringstrin(
                     basis, kaede, placeringstrin, krydstjek["hold_tilbage"], profiler, pakke_sha, pakke,
-                    None if krydstjek_afgoerelser is None else Path(krydstjek_afgoerelser).parent, krydstjek, runner)
+                    None if krydstjek_afgoerelser is None else Path(krydstjek_afgoerelser).parent, krydstjek)
             except KaedeFejl as fejl:
                 return stop("stoppet", s, str(fejl))
         manifeststi = basis / s["manifest"]
@@ -848,7 +874,14 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
         rapport.append(post)
         if kode != 0 or proeve not in PROEVE_STATUS:
             return stop("stoppet", s, _fejllinje(kode, proeve, stderr))
+        # Kædens egen kvittering for et anvendt placeringstrin (vagt b ved næste kørsels port).
+        kvitter = krav_s3 and s["klasse"] == "record_placement"
         if proeve == "already_applied" or modus == "dry-run":
+            if kvitter and proeve == "already_applied":
+                try:
+                    _kvitter(basis, kaede, s, filsha, operations, proeve)
+                except KaedeFejl as fejl:
+                    return stop("stoppet", s, str(fejl))
             continue
         if "authorization" not in s:
             post["status"] = None
@@ -859,6 +892,11 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
         post.update(exit=kode, status=status)
         if kode != 0 or status not in OK_STATUS:
             return stop("stoppet", s, _fejllinje(kode, status, stderr))
+        if kvitter:
+            try:
+                _kvitter(basis, kaede, s, filsha, operations, status)
+            except KaedeFejl as fejl:
+                return stop("stoppet", s, str(fejl))
     resultat = {"status": "faerdig", "trin": rapport}
     if s3_batches:
         resultat["s3_batch_ids"] = s3_batches

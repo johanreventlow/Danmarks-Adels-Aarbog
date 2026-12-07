@@ -162,7 +162,8 @@ def _udfald(udledt: dict, placeringer: list[dict], holdt: set, forkert: set) -> 
 
 def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_grundlag=()) -> dict:
     """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort: hver afvigelse for sig,
-    én pr. (barn, forælder, forskel).
+    én pr. (barn, forælder, forskel, klausul). ``klausul`` er klausulens identitet (forekomst, spænd og reference, som
+    eksporten gav dem) for en klausulafledt afvigelse og None for et navnepar; den indgår i ``input_sha256``.
 
     ``placeringer_grundlag`` er de placeringer, S4 skriver: grundlaget i de verificerede S4-operationer. Kun de testes
     (ok, afviger eller utestet). ``oevrige_grundlag`` er manifestets/previewets øvrige placeringer (fx et element, fase
@@ -171,8 +172,9 @@ def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict,
     record_placement med hold_tilbage / par_forkert). En afgørelse gælder kun den konkrete afvigelse, den blev truffet om
     (``afvigelse_input_sha256``): afvigelserne beregnes først uden afgørelser, hver afgørelse afspilles mod sin records
     afvigelser, og krydstjekket køres igen med de gyldige valg. hold_tilbage: placeringen tages ud af S4 (og dermed af
-    testen); par_forkert: kun den afgjorte afvigelse lukkes (parret med forælderen, eller barnets plads i forælderens
-    klausul); barnets andre afvigelser står stadig. En afgørelse uden en aktuel afvigelse at passe til er forældet og
+    testen); par_forkert: kun den afgjorte afvigelse lukkes (parret med forælderen fra netop de klausuler eller det
+    navn, eller barnets plads i netop den klausul); barnets andre afvigelser, også fra en anden klausul fra samme
+    forælder, står stadig. En afgørelse uden en aktuel afvigelse at passe til er forældet og
     står i ``forældede_afgoerelser`` (den stille forsvinder ikke). Hver afviger har ``par_kilde`` og den
     ``input_sha256``, en afgørelse skal bære. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte
     records) og ``uparret``-tællinger.
