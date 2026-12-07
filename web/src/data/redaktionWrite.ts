@@ -1053,6 +1053,10 @@ export function oversaetFejl(message: string): string {
   // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — vis forklaringen uden koden.
   const gods = /\b(?:ESTATE_[A-Z_]+|KILDE_FINDES_IKKE): ([^\n]+)/.exec(message);
   if (gods) return gods[1].charAt(0).toUpperCase() + gods[1].slice(1) + '.';
+  // Kortredaktøren (#602): en fortrydelse, der ville slette et sted der stadig bruges, afvises ved commit
+  // (PLACE_I_BRUG, 23503) — vis forklaringen uden koden.
+  const kortFejl = /\b(?:PLACE_I_BRUG|KORTRED_[A-Z0-9_]+): ([^\n]+)/.exec(message);
+  if (kortFejl) return kortFejl[1].charAt(0).toUpperCase() + kortFejl[1].slice(1) + (/[.)]$/.test(kortFejl[1]) ? '' : '.');
   if (message.includes('Navn er påkrævet')) return 'Personen skal have et navn.';
   if (/Ugyldigt køn/.test(message)) return 'Vælg køn blandt mand, kvinde eller ukendt.';
   if (/kun redaktion/i.test(message)) return 'Kræver redaktør-rettigheder.';
