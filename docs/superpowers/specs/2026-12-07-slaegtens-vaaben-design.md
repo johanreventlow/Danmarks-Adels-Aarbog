@@ -39,8 +39,8 @@ i prod (`slaegt` id 1, slug `reventlow`, 7 linjer), men har ingen kobling. Det m
 - Slægtens og hver linjes våben bestemmes af en eksplicit kobling; højst ét pr. slægt og pr. linje.
 - Redaktøren skifter det i web-redaktionen; web og mobil viser det samme.
 - Intet valg af våben afhænger af id-orden.
-- Et våben kan have et farvebillede (`afbildet`) og et valgfrit mærke (brunt, ny rolle `maerke`); mangler mærket, vises
-  farvebilledet.
+- Et våben kan have et farvebillede og et valgfrit mærke (brunt). Mærket er et flag `{"maerke":true}` på billedets
+  `afbildet`-kobling til våbnet, som portrætvalgets `primaer`. Mangler mærket, vises farvebilledet.
 
 ## Ikke-mål
 
@@ -59,15 +59,18 @@ i prod (`slaegt` id 1, slug `reventlow`, 7 linjer), men har ingen kobling. Det m
 
 ### Data (PR 1, prod-DDL som navngiven blok)
 
-- `vocab ('rolle','maerke','brunt mærke for')` for media → coat_of_arms.
-- **Højst én `vaaben` pr. ejer** (`subjekt_type IN ('slaegt','lineage') AND rolle='vaaben'`) og **højst ét `maerke`
-  pr. våben** som `DEFERRABLE INITIALLY DEFERRED` exclusion constraints — samme mønster som
+- **(D)** Mærket er flaget `kvalifikator.maerke` på `afbildet`-relationen media → coat_of_arms — samme mønster som
+  portrætvalget (`kvalifikator.primaer`, `red_saet_portraet`). Ingen ny rolle: billedet har kun én kobling til våbnet,
+  og læserne, der allerede henter `kvalifikator`, får mærket med.
+- **Højst én `vaaben` pr. ejer** (`subjekt_type IN ('slaegt','lineage') AND rolle='vaaben'`) og **højst ét mærke
+  pr. våben** (`subjekt_type='media' AND objekt_type='coat_of_arms' AND rolle='afbildet' AND kvalifikator ? 'maerke'`) som `DEFERRABLE INITIALLY DEFERRED` exclusion constraints — samme mønster som
   `relation_hoejst_et_primaert_portraet`. **(D)** Et partielt unikt indeks ville bryde `red_fortryd_change_set`, der
   genskaber rækker én ad gangen.
 - `red_saet_vaaben(p_ejer_type text, p_ejer_id bigint, p_vaaben_id bigint)`: `p_ejer_type ∈ {slaegt, lineage}`,
   `NULL` = fjern. Erstatter ejerens `vaaben`-relation i ét change_set.
-- `red_saet_vaabenmaerke(p_vaaben_id bigint, p_media_id bigint)`: `NULL` = fjern. Mediet skal være `afbildet`-koblet til
-  våbnet (upload via `red_upload_media` laver allerede den kobling).
+- `red_saet_vaabenmaerke(p_vaaben_id bigint, p_media_id bigint)`: `NULL` = fjern. Rydder flaget på våbnets øvrige
+  billeder og sætter det på mediets `afbildet`-kobling; mediet skal allerede være koblet (upload via `red_upload_media`
+  laver koblingen).
 - Begge efter `red_saet_portraet`-mønstret: SECURITY DEFINER, redaktion-vagt, `begin_change_set`, og de tre lister
   (`db-rls.sql`, `db-verify.sql`, ACL-blokken i `db-migrations.sql`). Ingen anon-grant, ingen ny tabel eller kolonne.
   RLS er uændret: anon læser relationen, når begge ender er offentlige (`entitet_offentlig`).
@@ -106,7 +109,7 @@ type VaabenVisning = { vaaben; farve; maerke };
 
 ### Læsere (web og mobil, PR 3)
 
-- **Web:** hent `coat_of_arms` + `vaaben`-relationer + media (`afbildet`/`maerke`) én gang pr. session. Slægtens id slås
+- **Web:** hent `coat_of_arms` + `vaaben`-relationer + media (`afbildet`, med `kvalifikator.maerke`) én gang pr. session. Slægtens id slås
   op fra `slaegt` via slug (ingen hardkodet 1). **(D)** `AboutView`, `SlaegtsMaerke` (bjælke, HomeView, PersonSide) og
   `ArmsView` bruger `vaabenOversigt`. Monogrammet vises, mens der hentes, og ved fejl. `nav.ts` mister `vaaben`, og
   `web/public/vaaben/` fjernes.
