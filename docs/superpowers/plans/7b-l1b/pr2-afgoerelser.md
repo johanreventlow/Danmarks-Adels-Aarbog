@@ -1,0 +1,220 @@
+# PR 2: afgørelser efter preflight (B1-B20)
+
+Grundlag: `preflight-pr2-svar.md` (Codex, NO-GO som skrevet). Afgørelserne er bindende for implementere og reviewere i
+PR 2 og går forud for planteksten, hvor de afviger. Spec'en er stadig den øverste autoritet. Prod-basen for opgradering
+er main med §91 (#602 kortredaktør) og L1a (§89) i prod.
+
+## Rækkefølge og ejerskab
+
+**B1. Ny Task 4a »Fælles grundlag« før Task 4.** Den ejer:
+- testskelettet `tests/sql/test-import-rygrad.sql` (grupper som `test-import-evidens.sql`);
+- den opdigtede fixture `tests/sql/import-kontrol/rygrad-fixture.sql`, inkl. en opdigtet relationsprofil i
+  `writer_config`;
+- opgraderingsscriptet `tests/sql/test-import-rygrad-upgrade.sh` efter mønstret i `test-import-evidens-upgrade.sh`, med
+  base = prods commit;
+- verify-enheden `import-rygrad-l1b` med md5-pins, som udvides pr. task;
+- `private.kraev_egen_person` / `kraev_egen_persona`;
+- R1's lagring: `creation_import.koersel`, autorisationsnøglerne `koersel` og `operationsklasse` i
+  `validate_reimport_authorization_payload` for importbatches samt R-transport i
+  `.claude/skills/daa-extract/scripts/apply_reimport_helpers.R`. Kontrollen før replay forbliver Task 15 og testes dér
+  med en gammel `slettes`-autorisation efter genåbning;
+- R2: tabellen `private.creation_import_godkendelse` og `red_godkend_import_pakke`;
+- den generelle afgørelsestabel fra B2.
+
+Opdeles i to commits, hvis det giver mening (R1/R2 for sig).
+
+**B2. Én generel afgørelsestabel, oprettet i 4a:**
+- `private.creation_import_disposition(id, import_id, koersel, art, noegle, vaerdi jsonb, pakke_sha256, afgjort_af,
+  afgjort_at)`;
+- `art` ∈ (`slaegt`, `identitet`, `aegteskab`, `prod_person`, `uden_familie`, …), som Task 11's liste og Task 7's
+  slægtskort (R3, med `vaerdi.slaegt_id`) samt Task 8's klynge- og kortvalg;
+- én række pr. (import, kørsel, art, nøgle);
+- klasse `skelet`, fordi menneskets valg skal overleve fortrydelse; projektion klassificeret;
+- skrives kun af `red_godkend_import_pakke` fra afgørelsespakken.
+
+Writere i 5-13 slår deres afgørelse op dér og bruger aldrig payloaden som bevis.
+
+**B3. R2's binding.** S3-autorisationen for importbatches får nøglen `package_sha256`, som valideres server-side (ny
+nøgle som R1). `red_godkend_import_pakke` kræver, at hver angivet batch er en finaliseret S3-batch i importen, og at
+dens autorisation bærer den samme `package_sha256`.
+- Koster: L1a's S3-kørsler på kopi 3 har ikke nøglen, og kopibeviset i PR 4 kører alligevel S3 forfra på en frisk
+  prod-kopi.
+
+**B4. Task 4 bliver smallere.** Task 4 bygger:
+- køtabellen med `fjernet` i CHECK'en til senere brug;
+- `udskyd_partner`;
+- `udskudte_skriv` som privat kerne;
+- purge-blokeringen.
+
+Ændringer i forhold til planen:
+- Køen gemmer den eksakte vielsesfortolkning (id og version), og ved `skriv` de oprettede rækkenøgler (family_member,
+  promotion-id).
+- `udskyd_partner` kalder `kraev_egen_person`, før den returnerer `false`, så en fremmed staged person giver
+  `IMPORT_PERSON_FREMMED`.
+- Låseordenen er som de eksisterende `samme_som`-writere (`schema.sql:9575-9592`), testet med en gruppeændring
+  undervejs.
+- Testen `foerste_promotion_ved_aktivering` hedder i PR 2 `foerste_promotion_ved_skriv` og kører i en åben L0-batch.
+  Aktiveringsbeviset kommer i Task 15.
+- **`udskudte_fjern` og testene `skriv_og_fjern_rundtur` / `skriv_fjern_skriv` flyttes til Task 16**, fordi promotion
+  er append-only (`trg_interpretation_promotion_append_only`), og sletteadgangen bygges dér.
+- `purge_blokeres_af_udskudt` er fuldt grøn i Task 4. Den kræver inventarrække, rækkeudvælgelse i
+  `person_purge_plan_fra_historik` og opdateret inventarhash, og den beviser, at preview viser blokeringen, og at purge
+  afviser.
+
+**B5. Rækkefølgen er 4a → 4 → 5 → (4b-beslutning) → 6 … 14.** Blokken er lokal, så hvis 4b bygges, rettes
+`CREATE TABLE` direkte (`art`, valgfri `family_id`, status `afvist`, grund). 4b bygges efter Task 8 (identitetens
+kontrakt).
+- Detaljer for 4b, hvis den bygges: hver post skrives i et savepoint, så en afvist publicering ruller postens
+  eksterne id og narrativ tilbage, og køposten får `afvist` og en grund. Reversal-kvitteringen ejes af Task 15.
+
+## Identitet (Task 5, 7, 8)
+
+**B6. Task 5's klyngning.**
+- `buildScored`'s blocking (navn/årsvindue) er en del af kontrakten. »Alle par« betyder ingen top-K og ingen selvpar
+  inden for blocking. Det dokumenteres i koden.
+- En klynge er `sikker` kun, hvis **alle** medlemspar er ≥ `cfg.sikker` (komplet kobling). Ellers er den `usikker`, og
+  udfaldet bliver `kort`. Koster: flere kort, aldrig en forkert sammenlægning.
+- Målingen kører efter implementeringen, med den algoritme og de tærskler, der faktisk bruges.
+- Led B testes syntetisk i Task 5. Den rigtige kørsel sker i PR 4.
+- Registreringen omsætter klyngens prod-kandidater til `red_record_identity_candidates`' format pr. persona
+  (`rank.ts` `Candidate`).
+
+**B7. Task 7.**
+- Payloadens `placering` uden koordinat er `{art:'uden_koordinat', slaegt_id, noegle}`, og writeren kræver
+  slægtskortet i B2-tabellen.
+- Én oprettelsespost pr. sikker klynge: medlemmet med en stamtavleplacering. Har flere eller ingen medlemmer en
+  placering, bliver udfaldet `kort`.
+- Kun oprettelsesposten får eksternt id. De øvrige bindes i Task 8 (`klynge`).
+- Profilværdier som dødsgrænsen slås op via `(source_id, profile_id, profile_sha256)` i den registrerede
+  `writer_config`.
+- Målingen af 50 personer sker efter implementeringen.
+
+**B8. Task 8.** `klynge`, `kort_samme` og `ny_person` kræver en matchende række i B2 (`art='identitet'`, nøgle
+`persona_key`, samme kørsel og pakke-sha). Testen `aegtefaelle_med_egen_post_samme_person` isolerer kernen med en
+fixture, og integrationen sker i Task 11.
+
+## Fortolkninger, fakta og køn (Task 6, 9, 10)
+
+**B9. Task 6.**
+- `accepted` følger den eksisterende acceptvejs krav: `decided_by_name`, `decided_at` og kopi af forslagets
+  observationslinks. Genbrug den interne funktion, og byg ikke en parallel.
+- `relationspersona-accept-v1` kræver oprindelsesbevis fra `year_interpretation_ids`.
+- Testene for ægtefælleår og vielse bruger fixture-rækker. Integrationen sker i 11/12.
+
+**B10. Vielse, accept og familie.**
+- `familie-accept-v1` kræver en B2-række `art='aegteskab'` med valget `familie` for præcis den fortolkningsversion.
+- I S8-manifestet står vielsens accept-element før familie-elementet i samme batch. Familiewriteren (Task 12) kræver
+  den accepterede version med reglen `familie-accept-v1`.
+- Den udskudte vielse følger samme vej, men promotionen sker i `udskudte_skriv`.
+
+**B11. Task 9.** Writeren afleder selv datogrænserne fra `date_raw` med den eksisterende serverfunktion (samme som
+`red_ret_datolaesning`) og binder `rule_key`/version, datatype og gældende fortolkningsversion. `har_sted` læses af
+fortolkningens værdi. Payloaden bærer kun nøgler og sha.
+
+**B12. Task 10.**
+- Kønskilderne (`kilder[].noegle`) skal være personens egne gældende fortolkninger eller et godkendt par fra B14.
+- Ingen kæde fra modpartens afledte køn: kun uafhængigt belæg fra egen post. Koster: flere `koen IS NULL`.
+- Samme regeludfald ved genkørsel genbruges.
+
+## Ægtefæller, familier og medlemskab (Task 11, 12, 13)
+
+**B13. Task 11.**
+- Dækningen er én pr. gældende ægteskabsklausul. Køpost og disposition er særskilte gyldige udfald.
+- Ordinal-fixturens forventninger deles i markør og nummer, og én fælles parser for ægteskabspræfikset bruges begge
+  steder.
+- Positive kontroller: to vielser på samme post, præcis én dækket. Både en ægtefælle uden egen post og en, der er
+  bundet til egen hovedpost.
+
+**B14. Forældre-barn-par til S8.** Kæden eksporterer de afgørelsesfiltrerede, godkendte par:
+- uden de par, der er afgjort `par_forkert`, og uden records holdt tilbage;
+- med fuld kildeidentitet (klausulliste, `occurrence_id`/span/`ref`, for navnepar S3-fortolkningens nøgle) og
+  input-sha;
+- bundet i B2 (`art='foraeldre_par'`).
+
+Task 12 læser kun dem. Et par med flere klausuler giver ét familieled med al evidens. Test: et afvist par, hvor
+barnets placering bliver stående, giver 0 familieled. Python-siden (eksport fra `krydstjek_port`) hører til Task 12.
+
+**B15. Task 12.**
+- Genbrug læserens `relation_binding_state`-form.
+- Testen af kildens bortfald kræver en gyldig binding før barnets ændring og en ugyldig efter. Anon-testen bruger et
+  publiceret narrativ.
+
+**B16. Task 13.**
+- `editorial` uden koordinat, `agnatic` kun med gældende placering. Genbrug `membership_state` på begge rækker.
+- Flere poster om samme person giver ét medlemskab: samme række genbruges, og en konflikt giver en fejl.
+- Testen `fremmed_placering_afvist` (input) erstatter beviset i `fremmede_placeringer_uroerte`.
+
+## Blok og CI (Task 14 og løbende)
+
+**B17. #602's opgraderingsscript** (`tests/sql/test-kortredaktoer-upgrade.sh`) gøres rækkefølge-robust: det tester sin
+egen blok fra prods base og kræver ikke, at blokken står sidst i filen. Ændringen sker i Task 14 og holder CI-jobbet
+grønt.
+
+**B18. L1a's eksakte operationsmængde og md5-pins** (`db-verify.sql:15032-15038`, `15073-15097`) opdateres i den task,
+der ændrer dem (6 og frem), ikke samlet i 14.
+
+**B19. `genkoersel_efter_fortryd`** testes i PR 2 som skelet-replay: rollback af `slettes`-rækker i fixturen og
+genkald. Den rigtige fortrydelsesvej testes i Task 16. Testnavnet i PR 2 er `genkoersel_skelet_replay`.
+
+## Proces
+
+**B20. Codex koder hver task** (`--write`, gpt-6.2-sol, medium; high for 4a, 8 og 12):
+- controlleren kører alle psql-tests på egne syntetiske baser og læser diffen, før den committer;
+- Codex reviewer hver task read-only;
+- Opus laver slutkontrollen af PR 2, inkl. e022cf51 fra PR 1.
+
+## Tillæg efter Codex' tjek (B21-B30; går forud for B1-B20, hvor de afviger)
+
+**B21 (erstatter B3).** Autorisationen ændres **ikke**: counts, elementmap og replay forbliver eksakt som i L1a.
+- R2-beviset leveres ved godkendelsen. Operationen modtager hver S3-batchs manifest som tekst, og serveren tjekker, at
+  `sha256(tekst)` er lig autorisationens manifesthash.
+- Serveren læser derefter `package_sha256` af manifestet og kræver, at sættet af S3-batches er præcis importens
+  finaliserede S3-batches i kørslen.
+- Hasher autorisationen noget andet end tekstens bytes: brug en særskilt metadatakolonne på autorisationen (aldrig
+  counts/elementmap) og notér det i rapporten.
+
+**B22 (præciserer B1/B2).** Godkendelsen er en importoperation `import_godkendelse` og ikke en fri RPC:
+- writeren er `red_apply_reimport_import_godkendelse(p_batch_id, p_element_id, p_payload)`, som kører under batch,
+  autorisation og finalize, så L0's fangst virker;
+- den skriver én række i `creation_import_godkendelse` (`koersel`, `s3_pakke_sha256`, `afgoerelse_sha256`,
+  `s3_batch_ids`) og dispositionsrækkerne;
+- `red_godkend_import_pakke` udgår som navn;
+- en ny `koersel` kræver en ny godkendelse. Genbrug af valg sker i kæden ved, at den samme afgørelsesfil indsendes på
+  ny, og serveren tjekker input igen.
+
+**B23 (id-frie nøgler).** Dispositionernes `noegle` og `vaerdi` bruger stabile nøgler: `record_key`, `persona_key`,
+slægtens strukturnøgle og klausulens `occurrence_key` + span.
+- Ingen lokale id'er i JSON. Den eneste undtagelse er prod-personen for `identitet`/`prod_person`: den står i sin egen
+  kolonne `person_id bigint NULL REFERENCES public.person`, med en purge-inventarrække (`blokér`).
+- 4a definerer rækkernes indholdsnøgle i `tests/sql/import-kontrol/hjaelpere.sql`-mønstret.
+
+**B24 (flytter B17 og en del af B18 til 4a).** 4a gør #602's opgraderingsscript rækkefølge-robust: det kører sin egen
+blok fra prods base og fuld verify på en base med de efterfølgende blokke installeret. 4a opdaterer også de L1a-pins,
+4a selv ændrer.
+
+**B25 (oprettelsesgate).** S5 (`person_from_persona`) og `spouse_create` kræver en dispositionsrække
+`art='identitet'` med `grundlag='ny_person'` for netop den persona, eller at personaen er den valgte oprettelsespost i
+en sikker klynge (B7). Begge forbruger oprettelseskvitteringen som `person_create`.
+
+**B26 (præciserer B7).** Reglen om nul eller flere placeringer gælder kun klynger med mere end ét medlem. En singleton
+uden placering, men med et slægtskort (`art='slaegt'`), oprettes `uden_koordinat`.
+
+**B27 (præciserer B9).** Acceptkernen udtrækkes af `public.red_decide_interpretation` (`schema.sql:12072ff`) til en
+privat funktion. RPC'en bevarer sin kontrakt, og importwriteren kalder kernen.
+
+**B28 (erstatter B11's funktionshenvisning).** Datogrænserne afledes af Python's `derive_date_info` i manifestet under
+reglen `datolaesning-v1`, samme tillidsmodel som `red_ret_datolaesning`.
+- Serveren kræver, at `date_raw` er lig fortolkningens rå værdi, at grænserne er gyldige (min ≤ max), og at reglen
+  står i payloaden.
+- `har_sted` = fortolkningsværdiens stedfelt er ikke tomt.
+- Citationens label og side læses af kildens registrerede profil.
+
+**B29 (Task 10, 12, 13).**
+- Et gældende `proposed person.title` i den godkendte S3-pakke må bruges som kønssignal uden accept.
+- S8 og medlemskab slår personen op fra `record_key` → personaens accepterede identitet på serveren.
+- En ægtefælle med egen hovedpost får medlemskab fra sin egen placering. En ægtefælle uden egen post får intet.
+- S8 slår kun køposter med `art='partner'` op og kræver dér `family_id`. `prod_person`-dækning gælder, uanset om
+  narrativet springes over, afvises eller publiceres. Positive tests for aktivering og skjul ligger i Task 15/16.
+
+**B30 (proces).** Der kommer ikke flere Codex-runder på afgørelserne (stopreglen). Resterende uklarheder afgøres i
+hver tasks brief, og task-reviewet er nettet.
