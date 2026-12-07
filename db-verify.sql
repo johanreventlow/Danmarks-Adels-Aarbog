@@ -3201,6 +3201,8 @@ DECLARE
     'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
+    'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
+    'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
     'public.red_samme_som(bigint,bigint)'::regprocedure,
     'public.red_sammenlaeg_estate(bigint,bigint)'::regprocedure,
     'public.red_seal_identity_control_run(uuid,text,text)'::regprocedure,
@@ -15169,6 +15171,220 @@ BEGIN
   RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
 END $verify_import_evidens_l1a$;
 -- END-VERIFY import-evidens-l1a
+
+-- BEGIN-VERIFY slaegtens-vaaben
+DO $verify_slaegtens_vaaben$
+DECLARE
+  v_uid constant uuid := '00000000-0000-0000-0000-00000000a907';
+  v_ejer constant bigint := -987658701;  -- samme id i slaegt og lineage, men to forskellige ejere
+  v_a constant bigint := -987658702;
+  v_b constant bigint := -987658703;
+  v_m1 constant bigint := -987658704;
+  v_m2 constant bigint := -987658705;
+  v_m3 constant bigint := -987658706;
+  v_ukendt constant bigint := -987658707;
+  v_ejer_type text;
+  v_r1 bigint;
+  v_r2 bigint;
+  v_cs bigint;
+  v_fn regprocedure;
+  v_indsaet_ok boolean;
+  v_constraint text;
+BEGIN
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM set_config('request.jwt.claim.sub',v_uid::text,true);
+  INSERT INTO auth.users(id,email) VALUES (v_uid,'slaegtens-vaaben-verify@example.invalid');
+  INSERT INTO profiles(id,rolle,email) VALUES (v_uid,'redaktion','slaegtens-vaaben-verify@example.invalid')
+    ON CONFLICT (id) DO UPDATE SET rolle='redaktion';
+  INSERT INTO slaegt(id,navn,sorteringsnavn,slug)
+    VALUES (v_ejer,'Prøveslægten','Prøveslægten','slaegtens-vaaben-verify');
+  INSERT INTO lineage(id,slaegt_id,navn) VALUES (v_ejer,v_ejer,'Prøvelinjen');
+  INSERT INTO coat_of_arms(id) VALUES (v_a), (v_b);
+  INSERT INTO media(id,slags,upload_status) VALUES (v_m1,'foto','klar'), (v_m2,'foto','klar'), (v_m3,'foto','klar');
+
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage',v_ejer,v_a);
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage',v_ejer,v_b);
+  IF (SELECT count(*) FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben') <> 1
+     OR NOT EXISTS (SELECT 1 FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer
+                    AND rolle='vaaben' AND objekt_type='coat_of_arms' AND objekt_id=v_b) THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ejer_en linjen skal kun være koblet til B';
+  END IF;
+
+  -- samme_igen: samme våben en gang til er en no-op — koblingen beholder sit id, og intet ændringssæt oprettes.
+  SELECT id INTO v_r1 FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben';
+  SELECT count(*) INTO v_r2 FROM change_set;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage', v_ejer, v_b);
+  IF (SELECT id FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben') IS DISTINCT FROM v_r1
+     OR (SELECT count(*) FROM change_set) <> v_r2 THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben samme_igen genvalg af samme våben skal ikke ændre noget';
+  END IF;
+
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage',v_ejer,NULL);
+  IF EXISTS (SELECT 1 FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben') THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ejer_fjern linjens kobling blev ikke fjernet';
+  END IF;
+
+  FOREACH v_ejer_type IN ARRAY ARRAY['person',NULL] LOOP
+    BEGIN
+      PERFORM set_config('app.change_set_id','',true);
+      PERFORM red_saet_vaaben(v_ejer_type,v_ejer,v_a);
+      RAISE EXCEPTION 'FEJL: slaegtens-vaaben ejer_type ugyldig ejertype % blev accepteret', v_ejer_type;
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM <> 'VAABEN_EJER_UGYLDIG' THEN RAISE; END IF;
+    END;
+  END LOOP;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM red_saet_vaaben('lineage',v_ejer,v_ukendt);
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ukendt ukendt våben blev accepteret';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'VAABEN_UKENDT' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM red_saet_vaaben('lineage',v_ukendt,v_a);
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ukendt ukendt ejer blev accepteret';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'VAABEN_UKENDT' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM red_saet_vaabenmaerke(v_ukendt,v_m1);
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ukendt mærkevalget accepterede et ukendt våben';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'VAABEN_UKENDT' THEN RAISE; END IF;
+  END;
+
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('slaegt',v_ejer,v_a);
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage',v_ejer,v_a);
+  IF (SELECT count(DISTINCT subjekt_type) FROM relation
+       WHERE subjekt_type IN ('slaegt','lineage') AND subjekt_id=v_ejer AND rolle='vaaben'
+         AND objekt_type='coat_of_arms' AND objekt_id=v_a) <> 2 THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben delt både slægten og linjen skal pege på A';
+  END IF;
+
+  PERFORM set_config('app.change_set_id','',true);
+  v_r1 := red_relation('media',v_m1,'coat_of_arms',v_a,'afbildet');
+  PERFORM set_config('app.change_set_id','',true);
+  v_r2 := red_relation('media',v_m2,'coat_of_arms',v_a,'afbildet');
+  PERFORM set_config('app.change_set_id','',true);
+  UPDATE relation SET kvalifikator='{"db_verify":true}'::jsonb WHERE id=v_r1;
+
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaabenmaerke(v_a,v_m1);
+  IF (SELECT kvalifikator FROM relation WHERE id=v_r1) IS DISTINCT FROM '{"db_verify":true,"maerke":true}'::jsonb THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben maerke M1 mangler mærket eller sin øvrige kvalifikator';
+  END IF;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaabenmaerke(v_a,v_m2);
+  IF (SELECT kvalifikator FROM relation WHERE id=v_r1) IS DISTINCT FROM '{"db_verify":true}'::jsonb
+     OR (SELECT kvalifikator FROM relation WHERE id=v_r2) IS DISTINCT FROM '{"maerke":true}'::jsonb THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben maerke kun M2 skal have mærket efter skift';
+  END IF;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM red_saet_vaabenmaerke(v_a,v_m3);
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben maerke_ukoblet M3 blev accepteret uden kobling';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'VAABENMAERKE_IKKE_KOBLET' THEN RAISE; END IF;
+  END;
+  IF (SELECT kvalifikator FROM relation WHERE id=v_r2) IS DISTINCT FROM '{"maerke":true}'::jsonb THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben maerke_ukoblet den afviste ændring fjernede mærket på M2';
+  END IF;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaabenmaerke(v_a,NULL);
+  IF EXISTS (SELECT 1 FROM relation WHERE subjekt_type='media' AND objekt_type='coat_of_arms'
+             AND objekt_id=v_a AND rolle='afbildet' AND kvalifikator ? 'maerke')
+     OR (SELECT kvalifikator FROM relation WHERE id=v_r2) IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben maerke fjernelse skal rydde mærket og gøre en tom kvalifikator til NULL';
+  END IF;
+
+  -- Begge modstridende writes skal lykkes først. Constrainten skal fejle ved det efterfølgende tjek.
+  PERFORM set_config('app.change_set_id','',true);
+  v_indsaet_ok := false;
+  BEGIN
+    INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('lineage',v_ejer,'coat_of_arms',v_b,'vaaben');
+    v_indsaet_ok := true;
+    SET CONSTRAINTS relation_hoejst_et_vaaben_pr_ejer IMMEDIATE;
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben constraint to våben blev accepteret for linjen';
+  EXCEPTION WHEN exclusion_violation THEN
+    GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+    IF NOT v_indsaet_ok OR v_constraint IS DISTINCT FROM 'relation_hoejst_et_vaaben_pr_ejer' THEN
+      RAISE EXCEPTION 'FEJL: slaegtens-vaaben constraint ejertjekket fejlede på forkert tidspunkt eller constraint';
+    END IF;
+  END;
+  v_indsaet_ok := false;
+  BEGIN
+    UPDATE relation SET kvalifikator=kvalifikator || '{"maerke":true}'::jsonb WHERE id=v_r1;
+    INSERT INTO relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,kvalifikator)
+      VALUES ('media',v_m3,'coat_of_arms',v_a,'afbildet','{"maerke":true}'::jsonb);
+    v_indsaet_ok := true;
+    SET CONSTRAINTS relation_hoejst_et_vaabenmaerke IMMEDIATE;
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben constraint to mærker blev accepteret på våbnet';
+  EXCEPTION WHEN exclusion_violation THEN
+    GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+    IF NOT v_indsaet_ok OR v_constraint IS DISTINCT FROM 'relation_hoejst_et_vaabenmaerke' THEN
+      RAISE EXCEPTION 'FEJL: slaegtens-vaaben constraint mærketjekket fejlede på forkert tidspunkt eller constraint';
+    END IF;
+  END;
+
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage',v_ejer,v_b);
+  v_cs := current_setting('app.change_set_id')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_fortryd_change_set(v_cs);
+  IF (SELECT count(*) FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben') <> 1
+     OR NOT EXISTS (SELECT 1 FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer
+                    AND rolle='vaaben' AND objekt_type='coat_of_arms' AND objekt_id=v_a) THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben fortryd linjen skal igen kun være koblet til A';
+  END IF;
+  BEGIN
+    SET CONSTRAINTS ALL IMMEDIATE;
+  EXCEPTION WHEN exclusion_violation THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben fortryd efterlod en constraint-overtrædelse: %', SQLERRM;
+  END;
+
+  UPDATE profiles SET rolle='medlem' WHERE id=v_uid;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM red_saet_vaaben('lineage',v_ejer,v_b);
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ikke_redaktoer red_saet_vaaben accepterede medlem';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Kun redaktion' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM red_saet_vaabenmaerke(v_a,v_m1);
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben ikke_redaktoer red_saet_vaabenmaerke accepterede medlem';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Kun redaktion' THEN RAISE; END IF;
+  END;
+
+  FOREACH v_fn IN ARRAY ARRAY['public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
+                             'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure] LOOP
+    IF NOT has_function_privilege('authenticated',v_fn,'EXECUTE')
+       OR has_function_privilege('anon',v_fn,'EXECUTE')
+       OR has_function_privilege('service_role',v_fn,'EXECUTE')
+       OR NOT (SELECT prosecdef FROM pg_proc WHERE oid=v_fn)
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+                   WHERE p.oid=v_fn AND acl.grantee=0 AND acl.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'FEJL: slaegtens-vaaben acl % skal være SECURITY DEFINER med klient-EXECUTE kun for authenticated', v_fn;
+    END IF;
+  END LOOP;
+
+  RAISE EXCEPTION 'ROLLBACK_TEST_OK';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_TEST_OK' THEN RAISE; END IF;
+  RAISE NOTICE 'OK: slaegtens-vaaben — ejer, delt våben, mærke, fortryd, constraints og ACL (rullet tilbage)';
+END $verify_slaegtens_vaaben$;
+-- END-VERIFY slaegtens-vaaben
 
 -- BEGIN-VERIFY kortredaktoer-602
 -- Kortredaktøren (#602, blok kortredaktoer-602; spec docs/superpowers/specs/2026-12-07-kortredaktoer-602-design.md,

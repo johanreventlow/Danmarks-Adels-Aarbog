@@ -2,8 +2,8 @@
 # Kortredaktøren (#602): blokken `-- BEGIN kortredaktoer-602` … `-- END kortredaktoer-602` sidst i db-migrations.sql
 # (private.kortred_7b_aaben, public.red_kortredaktoer_liste/red_placer_sted/red_placer_gods, private.place_slet_i_brug og
 # constraint-triggeren trg_place_slet_i_brug). Prods deploy-form: blokken alene i ÉN psql-transaktion (-1).
-# Brug: test-kortredaktoer-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_kortred_upgrade 31dd18fd)
-# Base = prods SQL før blokken: 31dd18fd (sidste DB-commit i main; prod efter §89, import-evidens-l1a).
+# Brug: test-kortredaktoer-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_kortred_upgrade 22dfc939)
+# Base = prods SQL før blokken: 22dfc939 (main efter #660; prod efter §90, slaegtens-vaaben).
 # 0) Deploy-området skæres som prod-runneren: blokken skal stå sidst; den må kun rumme de forventede sætninger i den
 #    forventede rækkefølge (vagten prøves selv med ekstra sætninger), og dens kode er schema.sql's afsnit, ordret.
 # 1) Frisk reference (bootstrap + schema + rls): hele kataloget; verify-enheden kortredaktoer-602 grøn.
@@ -42,8 +42,8 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
 done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END import-evidens-l1a' ] \
-  || fail "basens db-migrations.sql slutter ikke med import-evidens-l1a"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END slaegtens-vaaben' ] \
+  || fail "basens db-migrations.sql slutter ikke med slaegtens-vaaben"
 
 q() { env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}" >/dev/null; }
 a() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }

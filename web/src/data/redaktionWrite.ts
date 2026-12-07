@@ -98,7 +98,11 @@ const MEDIA_DATE_QUALIFIERS = new Set(['about', 'before', 'after']);
 // eksplicit overstyrer.
 const MEDIA_DATE_FAKTATYPER = new Set(['hentedato', 'datering']);
 
-export type Change = {
+type VaabenKald =
+  | { art: 'saetVaaben'; ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId?: string | null }
+  | { art: 'saetVaabenmaerke'; vaabenId: string; mediaId?: string | null };
+
+export type Change = ({
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
      | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'kvitterPersonPurgeFil'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'sletMediaRelationUdenEvidens' | 'tilfoejRelation'
@@ -133,12 +137,13 @@ export type Change = {
      | 'fortryd' // issue #144: red_fortryd_change_set — historik-panelets fortryd-knap
      | 'narrativRecord' | 'fortrydNarrativPublicering' // #152: record-keyed person/DAA publication contract
      | 'forslag'; // generisk entitets-feltredigering uden direkte RPC → red_suggest
+} | VaabenKald) & {
   subjektType: string;
   subjektId: string;
   assertionId?: string;
   factId?: string;
   relationId?: string;
-  mediaId?: string;
+  mediaId?: string | null;
   haendelseId?: number;
   status?: 'kandidat' | 'interessant' | 'skjult';
   storyId?: number;
@@ -272,7 +277,19 @@ function recordText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-export function buildRpcCall(c: Change): RpcCall | null {
+export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
+  if (c.art === 'saetVaaben') {
+    const ejerId = parsePostgresBigintId(c.ejerId);
+    const vaabenId = parsePostgresBigintId(c.vaabenId);
+    if (ejerId == null || (c.vaabenId != null && vaabenId == null)) return null;
+    return { fn: 'red_saet_vaaben', args: { p_ejer_type: c.ejerType, p_ejer_id: ejerId, p_vaaben_id: vaabenId } };
+  }
+  if (c.art === 'saetVaabenmaerke') {
+    const vaabenId = parsePostgresBigintId(c.vaabenId);
+    const mediaId = parsePostgresBigintId(c.mediaId);
+    if (vaabenId == null || (c.mediaId != null && mediaId == null)) return null;
+    return { fn: 'red_saet_vaabenmaerke', args: { p_vaaben_id: vaabenId, p_media_id: mediaId } };
+  }
   const sid = Number(c.subjektId);
   const aid = c.assertionId != null ? Number(c.assertionId) : null;
   if (c.art === 'fortrydNarrativPublicering') {
@@ -856,7 +873,11 @@ export function buildSuggestCall(c: Change): RpcCall {
               ? { kortNoegle: c.kortNoegle }
               : c.art === 'saetPortraet'
                 ? { personId: c.personId ?? c.subjektId, mediaId: c.mediaId ?? null }
-              : {};
+                : c.art === 'saetVaaben'
+                  ? { ejerType: c.ejerType, ejerId: c.ejerId, vaabenId: c.vaabenId ?? null }
+                  : c.art === 'saetVaabenmaerke'
+                    ? { vaabenId: c.vaabenId, mediaId: c.mediaId ?? null }
+                    : {};
   const payload = c.art === 'tilknytMedia' || c.payload == null
     ? fallbackPayload
     : c.art === 'opretStory'
@@ -883,7 +904,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'placerSted', 'placerGods']);
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
   const bygget = buildRpcCall(c);
@@ -1043,6 +1064,9 @@ export function oversaetFejl(message: string): string {
   if (message.includes('DATO_INTERVAL_OMVENDT')) return 'Datoerne er i forkert rækkefølge: den tidligste dato ligger efter den seneste.';
   // Review 37 D5b (blok 3): kun de kendte dato-kvalifikatorer (exact, before, after, between, about, floruit, …).
   if (message.includes('DATO_KVALIFIKATOR_UGYLDIG')) return 'Ukendt dato-kvalifikator — brug fx about, before, after, between eller floruit.';
+  if (message.includes('VAABEN_EJER_UGYLDIG')) return 'Et våben kan kun høre til slægten eller en linje.';
+  if (message.includes('VAABEN_UKENDT')) return 'Våbnet eller ejeren findes ikke.';
+  if (message.includes('VAABENMAERKE_IKKE_KOBLET')) return 'Billedet er ikke tilknyttet våbnet — tilknyt det først.';
   // Review 37 S4 (blok 3): et billede afbilder kun en person, et gods, et våben, en linje, en familie eller et sted.
   if (message.includes('AFBILDET_RETNING_UGYLDIG')) return 'Et billede kan kun afbilde en person, et gods, et våben, en linje, en familie eller et sted.';
   // Review 37 S6 (ceremoni 1): red_suggest-lofterne.

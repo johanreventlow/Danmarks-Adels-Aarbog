@@ -18954,6 +18954,8 @@ DECLARE
     to_regprocedure('public.red_placer_sted(bigint,double precision,double precision,text,boolean)'),  -- #602, som ovenfor
     to_regprocedure('public.red_placer_gods(bigint,double precision,double precision,text)'),  -- #602, som ovenfor
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
+    to_regprocedure('public.red_saet_vaaben(text,bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
+    to_regprocedure('public.red_saet_vaabenmaerke(bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
     'public.red_samme_som(bigint,bigint)'::regprocedure,
     to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'),  -- #471 godser-fase1, defineres sidst
     to_regprocedure('public.red_seal_identity_control_run(uuid,text,text)'),
@@ -57315,6 +57317,132 @@ END $import_evidens_operations$;
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END import-evidens-l1a
+
+-- BEGIN slaegtens-vaaben
+-- Våbenkobling pr. slægt og linje, mærkevalg pr. våben og første kobling for Reventlow. Kør blokken i én transaktion.
+-- Spec: docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md (Data, PR 1)
+-- Plan: docs/superpowers/plans/2026-12-07-slaegtens-vaaben.md (Task 1)
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- Prod målt 7/12: 0 dubletter blandt 2 vaaben-rækker, 0 mærker og 0 relation-snapshots i change_event med
+-- rolle vaaben, objekt coat_of_arms eller kvalifikator.maerke.
+-- Begge constraints er deferred som portrætreglen, fordi red_fortryd_change_set genskaber rækker én ad gangen.
+-- En midlertidig dublet under fortrydelse må ikke fejle, når sluttilstanden ved COMMIT er gyldig.
+DO $relation_vaaben_ejer_constraint$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid='public.relation'::regclass AND conname='relation_hoejst_et_vaaben_pr_ejer') THEN
+    ALTER TABLE public.relation ADD CONSTRAINT relation_hoejst_et_vaaben_pr_ejer
+      EXCLUDE USING btree (subjekt_type WITH =, subjekt_id WITH =)
+      WHERE (rolle='vaaben' AND subjekt_type IN ('slaegt','lineage'))
+      DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $relation_vaaben_ejer_constraint$;
+
+DO $relation_vaabenmaerke_constraint$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid='public.relation'::regclass AND conname='relation_hoejst_et_vaabenmaerke') THEN
+    ALTER TABLE public.relation ADD CONSTRAINT relation_hoejst_et_vaabenmaerke
+      EXCLUDE USING btree (objekt_id WITH =)
+      WHERE (subjekt_type='media' AND objekt_type='coat_of_arms' AND rolle='afbildet' AND kvalifikator ? 'maerke')
+      DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $relation_vaabenmaerke_constraint$;
+
+CREATE OR REPLACE FUNCTION red_saet_vaaben(p_ejer_type text, p_ejer_id bigint, p_vaaben_id bigint DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_ejer_label text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF p_ejer_type IS NULL OR p_ejer_type NOT IN ('slaegt','lineage') THEN
+    RAISE EXCEPTION 'VAABEN_EJER_UGYLDIG';
+  END IF;
+  -- Allerede koblet til netop dette våben: intet at gøre (ingen tom ændring i historikken, og koblingen beholder sit id).
+  IF p_vaaben_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.relation
+       WHERE subjekt_type=p_ejer_type AND subjekt_id=p_ejer_id AND rolle='vaaben'
+         AND objekt_type='coat_of_arms' AND objekt_id=p_vaaben_id) THEN
+    RETURN;
+  END IF;
+  v_ejer_label := CASE p_ejer_type WHEN 'slaegt' THEN 'slægt' ELSE 'linje' END;
+  PERFORM begin_change_set('red_saet_vaaben',
+    CASE WHEN p_vaaben_id IS NULL THEN format('Fjernede våben for %s %s', v_ejer_label, p_ejer_id)
+         ELSE format('Satte våben %s for %s %s', p_vaaben_id, v_ejer_label, p_ejer_id) END,
+    p_ejer_type, p_ejer_id);
+  IF p_ejer_type = 'slaegt' THEN
+    PERFORM 1 FROM public.slaegt WHERE id=p_ejer_id FOR NO KEY UPDATE;
+  ELSE
+    PERFORM 1 FROM public.lineage WHERE id=p_ejer_id FOR NO KEY UPDATE;
+  END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'VAABEN_UKENDT'; END IF;
+  IF p_vaaben_id IS NOT NULL THEN
+    PERFORM 1 FROM public.coat_of_arms WHERE id=p_vaaben_id FOR KEY SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'VAABEN_UKENDT'; END IF;
+  END IF;
+
+  DELETE FROM public.relation WHERE subjekt_type=p_ejer_type AND subjekt_id=p_ejer_id AND rolle='vaaben';
+  IF p_vaaben_id IS NOT NULL THEN
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES (p_ejer_type,p_ejer_id,'coat_of_arms',p_vaaben_id,'vaaben');
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.red_saet_vaaben(text,bigint,bigint) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.red_saet_vaaben(text,bigint,bigint) TO authenticated;
+
+CREATE OR REPLACE FUNCTION red_saet_vaabenmaerke(p_vaaben_id bigint, p_media_id bigint DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_rows int;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM begin_change_set('red_saet_vaabenmaerke',
+    CASE WHEN p_media_id IS NULL THEN format('Fjernede mærke for våben %s', p_vaaben_id)
+         ELSE format('Satte medie %s som mærke for våben %s', p_media_id, p_vaaben_id) END,
+    'coat_of_arms', p_vaaben_id);
+  PERFORM 1 FROM public.coat_of_arms WHERE id=p_vaaben_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'VAABEN_UKENDT'; END IF;
+
+  UPDATE public.relation SET kvalifikator = nullif(kvalifikator - 'maerke', '{}'::jsonb)
+   WHERE subjekt_type='media' AND objekt_type='coat_of_arms' AND objekt_id=p_vaaben_id
+     AND rolle='afbildet' AND kvalifikator ? 'maerke';
+  IF p_media_id IS NOT NULL THEN
+    UPDATE public.relation SET kvalifikator = coalesce(kvalifikator,'{}'::jsonb) || '{"maerke":true}'::jsonb
+     WHERE subjekt_type='media' AND subjekt_id=p_media_id
+       AND objekt_type='coat_of_arms' AND objekt_id=p_vaaben_id AND rolle='afbildet';
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows = 0 THEN RAISE EXCEPTION 'VAABENMAERKE_IKKE_KOBLET'; END IF;
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.red_saet_vaabenmaerke(bigint,bigint) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.red_saet_vaabenmaerke(bigint,bigint) TO authenticated;
+
+-- Indsæt direkte som i juli-runbooken (2026-07-24-praesensliste-vaaben-data-runbook.md).
+-- I migrationens egen transaktion er der intet aktivt ændringssæt eller importbatch. log_change springer
+-- indsættelserne over uden app.change_set_id, og trg_creation_import springer over uden app.creation_import_batch.
+DO $slaegtens_vaaben_data$
+DECLARE
+  v_slaegt_id bigint;
+  v_vaaben_id bigint;
+BEGIN
+  SELECT id INTO v_slaegt_id FROM public.slaegt WHERE slug='reventlow' FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM public.relation
+              WHERE subjekt_type='slaegt' AND subjekt_id=v_slaegt_id AND rolle='vaaben') THEN
+    RETURN;
+  END IF;
+
+  -- Prod 7/12: coat_of_arms 1 og 2 er indsat med faste id'er, og sekvensen er aldrig brugt (last_value NULL).
+  -- Uden setval ville nextval give 1 og støde på våben 1. Sæt sekvensen forbi det højeste id først.
+  PERFORM setval(pg_get_serial_sequence('public.coat_of_arms','id'),
+                 coalesce((SELECT max(id) FROM public.coat_of_arms),0)+1, false);
+  INSERT INTO public.coat_of_arms(blasonering,note) VALUES (NULL,NULL) RETURNING id INTO v_vaaben_id;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+    VALUES ('slaegt',v_slaegt_id,'coat_of_arms',v_vaaben_id,'vaaben');
+END $slaegtens_vaaben_data$;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END slaegtens-vaaben
 
 -- BEGIN kortredaktoer-602
 -- Kortredaktøren (#602), del A: arbejdslisten red_kortredaktoer_liste, writerne red_placer_sted og red_placer_gods og
