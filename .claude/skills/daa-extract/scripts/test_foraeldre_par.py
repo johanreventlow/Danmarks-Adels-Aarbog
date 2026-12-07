@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import foraeldre_par as fp
+
+
+def _pl(key, nr, *, slaegt="testslaegt-a", linje="I", gen=1, kuld=None):
+    return {"record_key": key, "slaegt_slug": slaegt, "entry_code": linje,
+            "printed_number": nr, "generation_local": gen, "kuld_label": kuld}
+
+
+def _ref(**kw):
+    ref = {"count": None, "sex": None, "uncertain": False, "gen_local": None, "gen_through": None,
+           "section": None, "nr_from": 5, "nr_to": 5}
+    ref.update(kw)
+    return ref
+
+
+def _kl(key, ref):
+    return {"record_key": key, "occurrence_id": "occ-" + key, "char_from": 10, "char_to": 60, "ref": ref}
+
+
+def _eksport(*, klausuler=(), placeringer=(), s3_navne=()):
+    return {"klausuler": list(klausuler), "placeringer": list(placeringer), "s3_navne": list(s3_navne)}
+
+
+def _navn(key, fornavn):
+    return {"predicate": "person.name", "interpretation_key": None, "record_key": key, "fornavn_foldet": fornavn}
+
+
+def _rel(pred, key, fornavn):
+    return {"predicate": pred, "interpretation_key": "i-" + key + fornavn, "record_key": key,
+            "fornavn_foldet": fornavn}
+
+
+def _par_set(res):
+    return {(p["child"], p["parent"]) for p in res["par"]}
+
+
+def _grunde(res):
+    return sorted(u["grund"] for u in res["uparret"])
+
+
+def test_klausul_interval_giver_par():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=6, count=2))],
+        placeringer=[_pl("far", "4", gen=1), _pl("b5", "5", gen=2), _pl("b6", "6", gen=2), _pl("b7", "7", gen=2)])
+    res = fp.udled_par(e)
+    assert _par_set(res) == {("b5", "far"), ("b6", "far")}
+    assert all(p["kilde"] == "klausul" and p["konfidens"] == "sikker" for p in res["par"])
+    assert res["uparret"] == []
+
+
+def test_klausul_kuld_romertal():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, section="II"))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5", kuld="II")])
+    res = fp.udled_par(e)
+    assert _par_set(res) == {("b5", "far")}
+    assert res["par"][0]["kuld"] == "II"
+
+
+def test_klausul_linjeromertal_accepteres():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, section="III"))],
+        placeringer=[_pl("far", "4", linje="III"), _pl("b5", "5", linje="III", kuld=None)])
+    res = fp.udled_par(e)
+    assert _par_set(res) == {("b5", "far")}
+    assert res["par"][0]["kuld"] is None
+
+
+def test_klausul_sektion_uenig_uparret():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, section="IX"))],
+        placeringer=[_pl("far", "4", linje="I"), _pl("b5", "5", linje="I", kuld="II")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["sektion_uenig"]
+
+
+def test_klausul_antal_afviger_uparret():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=6, count=3))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5"), _pl("b6", "6")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["antal_afviger"]
+    n = res["uparret"][0]["noegle"]
+    assert n["record_key"] == "far" and sorted(n["boern"]) == ["b5", "b6"]
+
+
+def test_klausul_ulaeselig():
+    e = _eksport(klausuler=[_kl("far", _ref(nr_from=None, nr_to=None))], placeringer=[_pl("far", "4")])
+    res = fp.udled_par(e)
+    assert _grunde(res) == ["klausul_ulaeselig"]
+    e2 = _eksport(klausuler=[_kl("far", None)], placeringer=[_pl("far", "4")])
+    assert _grunde(fp.udled_par(e2)) == ["klausul_ulaeselig"]
+
+
+def test_klausul_ingen_boern_i_linjen_er_ingen_match():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5))],
+        placeringer=[_pl("far", "4", linje="I"), _pl("b5", "5", linje="II")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["ingen_match"]
+
+
+def test_linjer_adskilles_paa_slaegt():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5"), _pl("x5", "5", slaegt="testslaegt-b")])
+    assert _par_set(fp.udled_par(e)) == {("b5", "far")}
+
+
+def test_foraelder_uden_placering_uparret():
+    e = _eksport(klausuler=[_kl("far", _ref(nr_from=5, nr_to=5))], placeringer=[_pl("b5", "5")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["foraelder_uden_placering"]
+
+
+def test_ikke_numerisk_label_springes_over():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=6))],
+        placeringer=[_pl("far", "4"), _pl("bx", "5a"), _pl("b6", "6")])
+    res = fp.udled_par(e)
+    assert _par_set(res) == {("b6", "far")}
+    # ikke-numerisk forælderlabel giver heller ingen fejl i navnematch
+    e2 = _eksport(
+        placeringer=[_pl("far", "a"), _pl("b", "7")],
+        s3_navne=[_navn("b", "karl"), _rel("relation.child", "far", "karl")])
+    assert fp.udled_par(e2)["par"] == []
+
+
+def test_uncertain_giver_sandsynlig():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, uncertain=True))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5")])
+    assert fp.udled_par(e)["par"][0]["konfidens"] == "sandsynlig"
+
+
+def test_koen_fra_klausul():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=6, sex="kvinde"))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5"), _pl("b6", "6")])
+    assert {p["koen"] for p in fp.udled_par(e)["par"]} == {"kvinde"}
+    e2 = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5")])
+    assert fp.udled_par(e2)["par"][0]["koen"] is None
+
+
+def test_navnematch_et_par():
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("b5", "5"), _pl("b6", "6")],
+        s3_navne=[_navn("b5", "anna"), _navn("b6", "bo"), _rel("relation.child", "far", "anna")])
+    res = fp.udled_par(e)
+    assert res["par"] == [{"child": "b5", "parent": "far", "kilde": "navn", "koen": None,
+                           "konfidens": "sikker", "kuld": None}]
+
+
+def test_navnematch_tvetydig_intet_par():
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("b5", "5"), _pl("b6", "6")],
+        s3_navne=[_navn("b5", "anna"), _navn("b6", "anna"), _rel("relation.child", "far", "anna")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["flere_match"]
+
+
+def test_navnematch_ingen_match():
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("b5", "5")],
+        s3_navne=[_navn("b5", "anna"), _rel("relation.child", "far", "zed")])
+    assert _grunde(fp.udled_par(e)) == ["ingen_match"]
+
+
+def test_navnematch_kun_senere_numre():
+    # barnet (anna) staar paa et tidligere nummer end »forælderen« -> intet par
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("tidlig", "2")],
+        s3_navne=[_navn("tidlig", "anna"), _rel("relation.child", "far", "anna")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["ingen_match"]
+
+
+def test_parent_navnematch_kun_tidligere_numre():
+    e = _eksport(
+        placeringer=[_pl("barn", "6"), _pl("far", "4"), _pl("senere", "9")],
+        s3_navne=[_navn("far", "karl"), _navn("senere", "karl"), _rel("relation.parent", "barn", "karl")])
+    res = fp.udled_par(e)
+    assert res["par"] == [{"child": "barn", "parent": "far", "kilde": "navn", "koen": None,
+                           "konfidens": "sikker", "kuld": None}]
+
+
+def test_navnematch_foldning():
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("b5", "5")],
+        s3_navne=[_navn("b5", "Åse Marie"), _rel("relation.child", "far", " åSE ")])
+    assert _par_set(fp.udled_par(e)) == {("b5", "far")}
+
+
+def test_klausul_og_navn_dedupliceres():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, sex="mand"))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5")],
+        s3_navne=[_navn("b5", "anna"), _rel("relation.child", "far", "anna")])
+    res = fp.udled_par(e)
+    assert len(res["par"]) == 1
+    assert res["par"][0]["kilde"] == "klausul" and res["par"][0]["koen"] == "mand"
+
+
+def test_placeringer_fra_preview():
+    prev = {"elementer": [
+        {"dependency_class": "header", "grundlag": {"x": 1}},
+        {"dependency_class": "record_placement",
+         "grundlag": {"source_record_key": "r1", "slaegt_slug": "s", "entry_code": "I",
+                      "printed_number": "12", "generation_local": 3, "generation_global": 4,
+                      "kuld_label": "II", "section_path": []}}]}
+    assert fp.placeringer_fra_preview(prev) == [
+        {"record_key": "r1", "slaegt_slug": "s", "entry_code": "I", "printed_number": "12",
+         "generation_local": 3, "kuld_label": "II"}]

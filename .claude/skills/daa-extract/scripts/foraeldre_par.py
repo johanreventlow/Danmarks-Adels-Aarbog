@@ -1,0 +1,160 @@
+"""Forælder-barn-par fra børneklausul (postteksten) og S3-navneforslag (7b L1b).
+
+Input til `udled_par` er en dict med tre lister:
+  klausuler   {record_key, occurrence_id, char_from, char_to, ref}   (fra foraeldre_par_eksport.sql;
+              ref = private.relation_child_ref eller null)
+  s3_navne    {predicate, interpretation_key, record_key, fornavn_foldet}; predicate er
+              relation.child (record_key = forælderen, navn = barnet), relation.parent (record_key = barnet,
+              navn = forælderen) eller person.name (record_key = hovedpersonen, navn = hendes/hans fornavn)
+  placeringer {record_key, slaegt_slug, entry_code, printed_number, generation_local, kuld_label}
+              (fra S4-previewen, se placeringer_fra_preview)
+
+Linjenøgle overalt = (slaegt_slug, entry_code). Børn søges i forælderens egen linje.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+NUMERISK = re.compile(r"^[0-9]+$")
+
+
+def placeringer_fra_preview(preview: dict) -> list[dict]:
+    """Placeringer fra S4-previewens record_placement-elementer (felterne står i `grundlag`)."""
+    ud = []
+    for el in preview.get("elementer", []):
+        if el.get("dependency_class") != "record_placement":
+            continue
+        g = el["grundlag"]
+        ud.append({
+            "record_key": g["source_record_key"],
+            "slaegt_slug": g["slaegt_slug"],
+            "entry_code": g["entry_code"],
+            "printed_number": g["printed_number"],
+            "generation_local": g.get("generation_local"),
+            "kuld_label": g.get("kuld_label"),
+        })
+    return ud
+
+
+def fold_fornavn(tekst: Any) -> str | None:
+    """NFC, casefold, første alfabetiske ord."""
+    if not isinstance(tekst, str):
+        return None
+    t = unicodedata.normalize("NFC", tekst).casefold()
+    m = re.search(r"[^\W\d_]+", t)
+    return m.group(0) if m else None
+
+
+def _tal(label: Any) -> int | None:
+    if isinstance(label, str) and NUMERISK.match(label.strip()):
+        return int(label.strip())
+    return None
+
+
+def _par(child: str, parent: str, kilde: str, koen, konfidens: str, kuld) -> dict:
+    return {"child": child, "parent": parent, "kilde": kilde, "koen": koen,
+            "konfidens": konfidens, "kuld": kuld}
+
+
+def udled_par(eksport: dict) -> dict:
+    placeringer = eksport.get("placeringer", [])
+    pl_pr_record: dict[str, dict] = {}
+    for p in placeringer:
+        pl_pr_record.setdefault(p["record_key"], p)
+    pr_linje: dict[tuple, list[dict]] = {}
+    for p in placeringer:
+        pr_linje.setdefault((p["slaegt_slug"], p["entry_code"]), []).append(p)
+
+    par: dict[tuple[str, str], dict] = {}
+    uparret: list[dict] = []
+
+    # --- klausuler -------------------------------------------------------------------------------
+    for k in eksport.get("klausuler", []):
+        key = k["record_key"]
+        ref = k.get("ref")
+        spaend = {"record_key": key, "occurrence_id": k.get("occurrence_id"),
+                  "char_from": k.get("char_from"), "char_to": k.get("char_to")}
+        if not isinstance(ref, dict) or ref.get("nr_from") is None:
+            uparret.append({"noegle": spaend, "grund": "klausul_ulaeselig"})
+            continue
+        foraelder = pl_pr_record.get(key)
+        if foraelder is None:
+            uparret.append({"noegle": spaend, "grund": "foraelder_uden_placering"})
+            continue
+        fra = int(ref["nr_from"])
+        til = int(ref["nr_to"]) if ref.get("nr_to") is not None else fra
+        linje = (foraelder["slaegt_slug"], foraelder["entry_code"])
+        fundet = []
+        for c in pr_linje.get(linje, []):
+            n = _tal(c["printed_number"])
+            if n is not None and fra <= n <= til and c["record_key"] != key:
+                fundet.append(c)
+        fundet.sort(key=lambda c: (_tal(c["printed_number"]), c["record_key"]))
+        noegle = {**spaend, "boern": [c["record_key"] for c in fundet]}
+        if not fundet:
+            uparret.append({"noegle": noegle, "grund": "ingen_match"})
+            continue
+        if ref.get("count") is not None and int(ref["count"]) != len(fundet):
+            uparret.append({"noegle": noegle, "grund": "antal_afviger"})
+            continue
+        sektion = ref.get("section")
+        konfidens = "sandsynlig" if ref.get("uncertain") else "sikker"
+        for c in fundet:
+            if sektion is not None and sektion not in (c.get("kuld_label"), foraelder["entry_code"]):
+                uparret.append({"noegle": {**spaend, "boern": [c["record_key"]]}, "grund": "sektion_uenig"})
+                continue
+            kuld = sektion if (sektion is not None and sektion == c.get("kuld_label")) else None
+            par.setdefault((c["record_key"], key),
+                           _par(c["record_key"], key, "klausul", ref.get("sex"), konfidens, kuld))
+
+    # --- S3-navne --------------------------------------------------------------------------------
+    navne_pr_record: dict[str, set[str]] = {}
+    for n in eksport.get("s3_navne", []):
+        if n.get("predicate") == "person.name":
+            f = fold_fornavn(n.get("fornavn_foldet"))
+            if f:
+                navne_pr_record.setdefault(n["record_key"], set()).add(f)
+
+    def _kandidater(ud_fra: dict, navn: str, retning: str) -> list[dict]:
+        """retning 'senere' = barn paa senere nummer; 'tidligere' = forælder paa tidligere."""
+        nr0 = _tal(ud_fra["printed_number"])
+        if nr0 is None:
+            return []
+        ud = []
+        for c in pr_linje.get((ud_fra["slaegt_slug"], ud_fra["entry_code"]), []):
+            nr = _tal(c["printed_number"])
+            if nr is None or c["record_key"] == ud_fra["record_key"]:
+                continue
+            if (nr > nr0 if retning == "senere" else nr < nr0) \
+                    and navn in navne_pr_record.get(c["record_key"], ()):
+                ud.append(c)
+        return ud
+
+    for n in eksport.get("s3_navne", []):
+        pred = n.get("predicate")
+        if pred not in ("relation.child", "relation.parent"):
+            continue
+        key = n["record_key"]
+        navn = fold_fornavn(n.get("fornavn_foldet"))
+        noegle = {"record_key": key, "predicate": pred, "interpretation_key": n.get("interpretation_key"),
+                  "fornavn_foldet": navn}
+        udgangspunkt = pl_pr_record.get(key)
+        if udgangspunkt is None:
+            uparret.append({"noegle": noegle, "grund": "foraelder_uden_placering"})
+            continue
+        if not navn:
+            uparret.append({"noegle": noegle, "grund": "ingen_match"})
+            continue
+        traef = _kandidater(udgangspunkt, navn, "senere" if pred == "relation.child" else "tidligere")
+        if len(traef) > 1:
+            uparret.append({"noegle": noegle, "grund": "flere_match"})
+        elif not traef:
+            uparret.append({"noegle": noegle, "grund": "ingen_match"})
+        else:
+            m = traef[0]["record_key"]
+            barn, foraelder = (m, key) if pred == "relation.child" else (key, m)
+            par.setdefault((barn, foraelder), _par(barn, foraelder, "navn", None, "sikker", None))
+
+    return {"par": sorted(par.values(), key=lambda p: (p["parent"], p["child"])), "uparret": uparret}
