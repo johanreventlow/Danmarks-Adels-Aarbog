@@ -145,6 +145,8 @@ from afgoerelsespakke import (  # noqa: E402
     ARTER,
     IDENTIFICERENDE_FELTER,
     NOEGLE_FELTER,
+    PLACERING_HOLD_TILBAGE,
+    PLACERING_PAR_FORKERT,
     PakkeFejl,
     afgoerelse_noegle_tekst,
     deterministisk_noegle_tekst,
@@ -158,6 +160,16 @@ GENERATOR = "build_import_manifest.py:v1"
 PREVIEW_SCHEMA_VERSION = "creation-import-database-preview-v1"
 SKRIV_VALG = frozenset({"ja", "ok"})
 SPRING_VALG = frozenset({"nej"})
+
+
+def skriv_valg(klasse: str) -> frozenset:
+    """Valgene, der giver en operation; en record_placement kan også være `par_forkert` (krydstjekket, 7b L1b)."""
+    return SKRIV_VALG | {PLACERING_PAR_FORKERT} if klasse == "record_placement" else SKRIV_VALG
+
+
+def spring_valg(klasse: str) -> frozenset:
+    """Valgene, der udelader elementet; en record_placement kan også være `hold_tilbage` (krydstjekket, 7b L1b)."""
+    return SPRING_VALG | {PLACERING_HOLD_TILBAGE} if klasse == "record_placement" else SPRING_VALG
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -694,10 +706,10 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
             a = afgoerelser.get(element_key)
             if a is None:
                 raise ManifestFejl("MANIFEST_ELEMENT_UAFGJORT", f"ingen afgørelse for {element_key}")
-            if a["valg"] in SPRING_VALG:
+            if a["valg"] in spring_valg(klasse):
                 sprunget += 1
                 continue
-            if a["valg"] not in SKRIV_VALG:
+            if a["valg"] not in skriv_valg(klasse):
                 raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{a['valg']!r} for {element_key}")
         else:
             a = None  # deterministisk klasse: ingen afgørelse, bygges direkte af profil og preview

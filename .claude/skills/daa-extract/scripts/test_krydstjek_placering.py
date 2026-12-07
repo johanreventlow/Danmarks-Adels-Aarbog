@@ -1,0 +1,284 @@
+"""Tests for krydstjek_placering (7b L1b, PR 1, Task 2). Alle data er opdigtede (opdigtede nøgler og numre)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+HER = Path(__file__).resolve().parent
+sys.path.insert(0, str(HER))
+sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
+
+import afgoerelsespakke as ap  # noqa: E402
+import build_import_manifest as bim  # noqa: E402
+import foraeldre_par as fp  # noqa: E402
+import krydstjek_placering as kt  # noqa: E402
+
+SLAEGT = "testslaegt-a"
+
+
+def _pl(key, nr, gen, *, linje="I", slaegt=SLAEGT, kuld=None):
+    return {"record_key": key, "slaegt_slug": slaegt, "entry_code": linje, "printed_number": str(nr),
+            "generation_local": gen, "kuld_label": kuld}
+
+
+def _par(child, parent):
+    return {"child": child, "parent": parent, "kilde": "klausul", "koen": None, "konfidens": "sikker", "kuld": None}
+
+
+def test_plus1_ok():
+    res = kt.krydstjek([_par("b", "a")], [_pl("a", 1, 1), _pl("b", 2, 2)])
+    assert res == {"ok": 1, "afviger": [], "utestet": ["a"], "sprunget": {"uden_slaegtled": 0}}
+
+
+def test_samme_slaegtled_afviger():
+    res = kt.krydstjek([_par("b", "a")], [_pl("a", 1, 1), _pl("b", 2, 1)])
+    assert res["ok"] == 0
+    assert res["afviger"] == [{"record_key": "b", "foraelder": "a", "forskel": "0"}]
+
+
+def test_spring_over_to_afviger():
+    res = kt.krydstjek([_par("c", "a")], [_pl("a", 1, 1), _pl("c", 3, 3)])
+    assert res["afviger"] == [{"record_key": "c", "foraelder": "a", "forskel": "2"}]
+    # Kun barnet flagges, og en tidligere generation er også en afvigelse.
+    res = kt.krydstjek([_par("b", "a")], [_pl("a", 1, 3), _pl("b", 2, 1)])
+    assert res["afviger"] == [{"record_key": "b", "foraelder": "a", "forskel": "-2"}]
+
+
+def test_barn_flagges_kun_en_gang():
+    res = kt.krydstjek([_par("c", "a"), _par("c", "b")], [_pl("a", 1, 1), _pl("b", 2, 1), _pl("c", 3, 3)])
+    assert [a["record_key"] for a in res["afviger"]] == ["c"]
+
+
+def test_klausul_antal_afviger_kort():
+    """Alle børn i en klausul, hvis antal afviger fra de fundne, er afvigere (de står kun i uparret, ikke i par)."""
+    uparret = [{"noegle": {"record_key": "a", "occurrence_id": "o", "char_from": 1, "char_to": 9,
+                           "boern": ["b", "c"]}, "grund": "antal_afviger"},
+               {"noegle": {"record_key": "z"}, "grund": "ingen_match"},
+               {"noegle": {"record_key": "a", "boern": ["d"]}, "grund": "sektion_uenig"}]
+    pl = [_pl("a", 1, 1), _pl("b", 2, 2), _pl("c", 3, 2), _pl("d", 4, 2)]
+    res = kt.krydstjek([], pl, uparret)
+    assert res["afviger"] == [{"record_key": "b", "foraelder": "a", "forskel": "antal_afviger"},
+                              {"record_key": "c", "foraelder": "a", "forskel": "antal_afviger"}]
+    # Andre uparret-grunde skaber ingen afvigere; d har intet par og er utestet.
+    assert "d" in res["utestet"]
+
+
+def test_antal_afviger_og_par_flagger_barnet_en_gang():
+    uparret = [{"noegle": {"record_key": "a", "boern": ["b"]}, "grund": "antal_afviger"}]
+    res = kt.krydstjek([_par("b", "a")], [_pl("a", 1, 1), _pl("b", 2, 1)], uparret)
+    assert [a["record_key"] for a in res["afviger"]] == ["b"]
+
+
+def test_utestet_listes_stopper_ikke():
+    pl = [_pl("a", 1, 1), _pl("b", 2, 2), _pl("x", 3, 2), _pl("u", 4, None)]
+    res = kt.krydstjek([_par("b", "a")], pl)
+    assert res["ok"] == 1 and res["afviger"] == []
+    assert res["utestet"] == ["a", "x"]
+    assert res["sprunget"] == {"uden_slaegtled": 1}
+
+
+def test_par_paa_tvaers_af_linjer_er_utestet():
+    pl = [_pl("a", 1, 1, linje="I"), _pl("b", 2, 5, linje="II"), _pl("c", 3, 5, slaegt="testslaegt-b", linje="I")]
+    res = kt.krydstjek([_par("b", "a"), _par("c", "a")], pl)
+    assert res["afviger"] == [] and res["ok"] == 0
+    assert {"b", "c"} <= set(res["utestet"])
+
+
+def test_forælder_uden_slaegtled_springes():
+    res = kt.krydstjek([_par("b", "a")], [_pl("a", 1, None), _pl("b", 2, 2)])
+    assert res["afviger"] == [] and res["sprunget"] == {"uden_slaegtled": 1} and "b" in res["utestet"]
+
+
+# --- porten: placeringer fra S4-previewen, afgørelser fra pakken --------------------------------------------------------
+
+def _preview(placeringer):
+    elementer = []
+    for p in placeringer:
+        elementer.append({"noegle": {"record_key": p["record_key"], "klasse": "record_placement"}, "art": "gennemsyn",
+                          "dependency_class": "record_placement",
+                          "grundlag": {"source_record_key": p["record_key"], "slaegt_slug": p["slaegt_slug"],
+                                       "entry_code": p["entry_code"], "printed_number": p["printed_number"],
+                                       "generation_local": p["generation_local"], "kuld_label": p["kuld_label"],
+                                       "generation_global": None, "generation_label_raw": "Første",
+                                       "section_path": ["header:120"], "header_run_key": "testregel-v1",
+                                       "header_char_from": 120}})
+    return {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+
+
+def _kl(key, nr_from, nr_to=None, count=None):
+    nr_to = nr_from if nr_to is None else nr_to
+    ref = {"count": nr_to - nr_from + 1 if count is None else count, "sex": None, "uncertain": False,
+           "gen_local": None, "gen_through": None, "section": None, "nr_from": nr_from, "nr_to": nr_to}
+    return {"record_key": key, "occurrence_id": "occ-" + key, "char_from": 1, "char_to": 50, "ref": ref}
+
+
+PL3 = [_pl("a", 1, 1), _pl("b", 2, 1), _pl("c", 3, 2)]   # b afviger (samme led som forælderen), c er ok
+EKSPORT = {"klausuler": [_kl("a", 2, 3)], "s3_navne": []}
+
+
+def _pakke(preview, valg):
+    """En pakke med en afgørelse pr. placering; `valg` er {record_key: valg}, resten 'ja'."""
+    profil = {"profile_id": "testprofil-placering", "profile_sha256": "a" * 64}
+    afg = [{"noegle": e["noegle"], "art": e["art"], "valg": valg.get(e["noegle"]["record_key"], "ja"),
+            "input_sha256": ap.input_sha256(e["art"], e["grundlag"]), "profile_id": profil["profile_id"],
+            "begrundelse": "opdigtet"} for e in preview["elementer"]]
+    return {"schema_version": ap.SCHEMA_VERSION, "import_key": "testimport", "profiles": [profil],
+            "runner_output": [], "afgoerelser": afg}
+
+
+def test_kaede_stopper_ved_afvigelse():
+    preview = _preview(PL3)
+    res = kt.krydstjek_port(EKSPORT, preview, _pakke(preview, {}))
+    assert [a["record_key"] for a in res["afviger"]] == ["b"]
+    assert res["ok"] == 1
+
+
+def test_hold_tilbage_fjerner_element():
+    """hold_tilbage gør afvigelsen afgjort, og manifestbyggeren udelader placeringen."""
+    preview = _preview(PL3)
+    pakke = _pakke(preview, {"b": "hold_tilbage"})
+    ap.validate_package(pakke)
+    res = kt.krydstjek_port(EKSPORT, preview, pakke)
+    assert res["afviger"] == [] and res["hold_tilbage"] == ["b"]
+    profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
+              "klasser": ["record_placement"]}
+    ops = bim.build_manifest(pakke, profil, preview, import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
+    assert sorted(o["source_record_key"] for o in ops) == ["a", "c"]
+
+
+def test_par_forkert_giver_utestet():
+    """par_forkert afviser parret: placeringen er utestet, går videre og skrives."""
+    preview = _preview(PL3)
+    pakke = _pakke(preview, {"b": "par_forkert"})
+    res = kt.krydstjek_port(EKSPORT, preview, pakke)
+    assert res["afviger"] == [] and res["par_forkert"] == ["b"]
+    assert "b" in res["utestet"]
+    profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
+              "klasser": ["record_placement"]}
+    ops = bim.build_manifest(pakke, profil, preview, import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
+    assert sorted(o["source_record_key"] for o in ops) == ["a", "b", "c"]
+
+
+def test_par_forkert_gaelder_ogsaa_antal_afviger():
+    pl = [_pl("a", 1, 1), _pl("b", 2, 1), _pl("c", 3, 2)]
+    eksport = {"klausuler": [_kl("a", 2, 3, count=5)], "s3_navne": []}
+    preview = _preview(pl)
+    res = kt.krydstjek_port(eksport, preview, _pakke(preview, {}))
+    assert [a["record_key"] for a in res["afviger"]] == ["b", "c"]
+    res = kt.krydstjek_port(eksport, preview, _pakke(preview, {"b": "par_forkert", "c": "hold_tilbage"}))
+    assert res["afviger"] == []
+
+
+def test_forældet_afgoerelse_gaelder_ikke():
+    """En afgørelse med et input, der ikke længere passer til previewet, løser ikke afvigelsen."""
+    preview = _preview(PL3)
+    pakke = _pakke(preview, {"b": "hold_tilbage"})
+    for a in pakke["afgoerelser"]:
+        a["input_sha256"] = "0" * 64
+    res = kt.krydstjek_port(EKSPORT, preview, pakke)
+    assert [a["record_key"] for a in res["afviger"]] == ["b"]
+
+
+def test_frisk_koersel_bruger_preview():
+    """Databasen har ingen placeringer: eksporten rummer kun klausuler og navne, og placeringerne kommer fra previewet.
+    En afviger, der holdes tilbage, ender uden S4-element i manifestet."""
+    assert set(EKSPORT) == {"klausuler", "s3_navne"}
+    preview = _preview(PL3)
+    assert [p["record_key"] for p in fp.placeringer_fra_preview(preview)] == ["a", "b", "c"]
+    pakke = _pakke(preview, {"b": "hold_tilbage"})
+    res = kt.krydstjek_port(EKSPORT, preview, pakke)
+    assert res["afviger"] == []
+    profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
+              "klasser": ["record_placement"]}
+    ops = bim.build_manifest(pakke, profil, preview, import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
+    assert "b" not in {o["source_record_key"] for o in ops}
+
+
+def test_afgoerelse_afspilles_ens():
+    """Samme pakke og preview giver samme udfald (kopi og prod), også efter genafspilning."""
+    preview = _preview(PL3)
+    pakke = _pakke(preview, {"b": "hold_tilbage", "c": "par_forkert"})
+    forste = kt.krydstjek_port(EKSPORT, preview, pakke)
+    anden = kt.krydstjek_port(EKSPORT, _preview(list(reversed(PL3))), _pakke(_preview(PL3), {"b": "hold_tilbage", "c": "par_forkert"}))
+    assert forste == anden
+    aktuelle = {ap.afgoerelse_noegle_tekst(e["art"], e["noegle"]): ap.input_sha256(e["art"], e["grundlag"])
+                for e in preview["elementer"]}
+    afsp = ap.replay(pakke, aktuelle, {"testprofil-placering": "a" * 64})
+    assert not afsp.forældede and len(afsp.gyldige) == 3
+
+
+def test_held_foraelder_giver_utestet_barn():
+    preview = _preview(PL3)
+    pakke = _pakke(preview, {"a": "hold_tilbage"})
+    res = kt.krydstjek_port(EKSPORT, preview, pakke)
+    assert res["afviger"] == [] and res["hold_tilbage"] == ["a"]
+    assert {"b", "c"} <= set(res["utestet"])
+
+
+# --- afgørelsespakkens nye valg -----------------------------------------------------------------------------------------
+
+def test_pakken_afviser_krydstjekvalg_paa_andre_klasser():
+    import pytest
+    preview = _preview(PL3)
+    pakke = _pakke(preview, {"b": "hold_tilbage"})
+    pakke["afgoerelser"][1]["noegle"] = {"record_key": "b", "klasse": "clause_evidence"}
+    with pytest.raises(ap.PakkeFejl):
+        ap.validate_package(pakke)
+
+
+# --- Reventlow-regression: 5c-1's format og samme funktion --------------------------------------------------------------
+
+def _legacy():
+    """Opdigtet eksport i fix_150_eksport.sql's format: 12 placerede poster, to linjer, 3 afvigende børn."""
+    rows = []
+    for i in range(1, 7):
+        rows.append({"record_key": f"v-{i}", "linje": "I", "nr": str(i), "slaegtled_lokal": 1 + (i - 1) // 2,
+                     "slaegtled_gennem": None, "kuld": None})
+    for i in range(7, 13):
+        rows.append({"record_key": f"v-{i}", "linje": "II", "nr": str(i), "slaegtled_lokal": 1 + (i - 7) // 2,
+                     "slaegtled_gennem": None, "kuld": None})
+    rows.append({"record_key": "v-13", "linje": "II", "nr": "13", "slaegtled_lokal": None, "slaegtled_gennem": None,
+                 "kuld": None})
+    parents = [{"child": "v-3", "parent": "v-1"},    # led 2 under led 1: ok
+               {"child": "v-5", "parent": "v-1"},    # led 3 under led 1: afviger (+2)
+               {"child": "v-4", "parent": "v-3"},    # led 2 under led 2: afviger (0)
+               {"child": "v-9", "parent": "v-7"},    # ok
+               {"child": "v-11", "parent": "v-7"},   # led 3 under led 1: afviger
+               {"child": "v-2", "parent": "v-99"}]   # forælder uden placering: utestet
+    return {"entries": ["I", "II"], "rows": rows, "parents": parents}
+
+
+def test_reventlow_krydstjek_lig_5c1():
+    """Adapteren giver krydstjek 5c-1's input; udfaldet er det samme som 5c-1's egen regel (barn = forælder + 1)."""
+    legacy = _legacy()
+    par, pl = kt.fra_5c1(legacy)
+    res = kt.krydstjek(par, pl)
+    forventet = []
+    gen = {r["record_key"]: (r["linje"], r["slaegtled_lokal"]) for r in legacy["rows"]}
+    for p in legacy["parents"]:
+        c, f = gen.get(p["child"]), gen.get(p["parent"])
+        if c and f and c[0] == f[0] and None not in (c[1], f[1]) and c[1] != f[1] + 1:
+            forventet.append(p["child"])
+    assert [a["record_key"] for a in res["afviger"]] == forventet == ["v-5", "v-4", "v-11"]
+    assert res["ok"] == 2 and res["sprunget"] == {"uden_slaegtled": 1}
+    assert "v-2" in res["utestet"] and "v-13" not in res["utestet"]
+
+
+def test_5c1_bruger_krydstjekket(monkeypatch):
+    """build_header_manifest's tjek er krydstjekket (samme funktion), ikke en kopi af reglen."""
+    import build_header_manifest as bhm
+    assert bhm.krydstjek_placering is kt
+
+
+def test_reventlow_overlap_med_gamle_par():
+    legacy = _legacy()
+    _, pl = kt.fra_5c1(legacy)
+    eksport = {"klausuler": [_kl("v-1", 3, 3)], "s3_navne": []}
+    nye = fp.udled_par({**eksport, "placeringer": pl})
+    res = kt.overlap(legacy["parents"], nye)
+    assert res == {"genfundet": 1, "forkert": 0, "tvetydig": 0, "nye": 0, "gamle": 6}
+    eksport = {"klausuler": [_kl("v-3", 5, 5)], "s3_navne": []}
+    nye = fp.udled_par({**eksport, "placeringer": pl})
+    res = kt.overlap(legacy["parents"], nye)
+    # v-5 har gammelt par til v-1, men det nye par peger på v-3: forkert; v-3 er også gammelt barn af v-1 (ikke fundet).
+    assert res["forkert"] == 1 and res["genfundet"] == 0

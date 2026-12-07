@@ -510,7 +510,7 @@ def test_forberedelse_afviser_tvetydig_json_og_fejlformet_input(inputs, tmp_path
 
 
 @pytest.mark.parametrize("v3", [False, True])
-def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, capsys, v3):
+def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, capsys, monkeypatch, v3):
     files = inputs[2]
     if v3:
         for path in files["forslag"]:
@@ -630,7 +630,8 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     assert not any(path.endswith("/08.json") for path in calls)
     calls.clear()
     second_status = "finalized"
-    options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha}
+    eksport = write(tmp_path / "krydstjek-eksport.json", {"klausuler": [], "s3_navne": []})
+    options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha, "krydstjek_eksport": eksport}
     assert run_chain(chain_path, modus="apply", runner=replay, **options)["status"] == "stoppet"
     assert not any(path.endswith("/08.json") for path in calls)
     calls.clear()
@@ -639,6 +640,27 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     assert done["status"] == "faerdig"
     assert done["s3_batch_ids"] == {"person_post": str(uuid.UUID(int=1)), "slaegt_tekst": str(uuid.UUID(int=2))}
     assert calls[-4:-2] == [str(path) for path in manifests]
+    assert done["krydstjek"]["afviger"] == [] and done["krydstjek"]["ok"] == 0
+
+    # Krydstjekket er en port: uden eksport stopper kæden, og en afviger giver venter_paa_krydstjek før S4.
+    calls.clear()
+    manglende = {k: v for k, v in options.items() if k != "krydstjek_eksport"}
+    assert run_chain(chain_path, modus="apply", runner=replay, **manglende)["fejl"].startswith("KAEDE_KRYDSTJEK_MANGLER")
+    seen = {}
+
+    def med_afviger(eksport_, preview_, pakke_):
+        seen.update(placeringer=[e["noegle"]["record_key"] for e in preview_["elementer"]
+                                 if e["dependency_class"] == "record_placement"], pakke=pakke_)
+        return {"ok": 0, "afviger": [{"record_key": "x", "foraelder": "y", "forskel": "0"}], "utestet": [],
+                "sprunget": {"uden_slaegtled": 0}}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ric, "krydstjek_port", med_afviger)
+        stoppet = run_chain(chain_path, modus="apply", runner=replay, **options)
+    assert stoppet["status"] == "venter_paa_krydstjek" and stoppet["krydstjek"]["afviger"][0]["record_key"] == "x"
+    assert ric.EXIT[stoppet["status"]] == 5
+    assert len(seen["placeringer"]) == 2 and seen["pakke"] == read(second / "pakke.json")
+    assert not any(path.endswith("/08.json") for path in calls)   # S4 er ikke påbegyndt
     wrong = read(manifests[1])
     wrong["operations"][0]["source_record_key"] = "ukendt"
     write(manifests[1], wrong)

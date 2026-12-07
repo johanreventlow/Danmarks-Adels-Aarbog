@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Krydstjek af placeringer (7b L1b): barnets slægtled = forælderens + 1, før familier oprettes.
+
+Én deterministisk regel, delt mellem 5c-1's legacy-tjek (build_header_manifest) og porten i importkæden mellem S3 og S4.
+Ingen database, ingen model, ingen I/O udover CLI'ens filer.
+
+``krydstjek(par, placeringer, uparret)``
+  par         [{child, parent, ...}]  fra foraeldre_par.udled_par (eller 5c-1's {child, parent})
+  placeringer [{record_key, entry_code, generation_local, slaegt_slug?}]
+  uparret     udled_par's uparret; kun grunden ``antal_afviger`` skaber afvigere (alle klausulens børn)
+Linjenøgle = (slaegt_slug, entry_code); 5c-1 har én kilde og dermed ingen slaegt_slug (None).
+Et par testes kun, når begge placeringer findes, ligger i samme linje og har slægtled. Resten af børnene er ``utestet``
+(stopper ikke kæden); placeringer uden slægtled tælles i ``sprunget.uden_slaegtled``.
+
+``krydstjek_port(eksport, preview, pakke)`` er kædens port: placeringerne kommer fra S4's preview, klausuler og
+S3-navne fra databasen (eksport), og de menneskelige valg (``hold_tilbage``, ``par_forkert``) fra afgørelsespakken.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+HER = Path(__file__).resolve().parent
+sys.path.insert(0, str(HER))
+sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
+
+import foraeldre_par  # noqa: E402
+from afgoerelsespakke import (  # noqa: E402
+    PLACERING_HOLD_TILBAGE, PLACERING_PAR_FORKERT, afgoerelse_noegle_tekst, input_sha256, replay)
+
+ANTAL_AFVIGER = "antal_afviger"
+PLACERING_KLASSE = "record_placement"
+
+
+def _linje(p: dict) -> tuple:
+    return (p.get("slaegt_slug"), p["entry_code"])
+
+
+def krydstjek(par: list[dict], placeringer: list[dict], uparret=()) -> dict:
+    pl = {p["record_key"]: p for p in placeringer}
+    afviger: list[dict] = []
+    flagget: set[str] = set()
+    testet_ok: set[str] = set()
+    testet: set[str] = set()
+
+    def afvig(barn: str, foraelder: str, forskel: str) -> None:
+        if barn not in flagget:
+            flagget.add(barn)
+            afviger.append({"record_key": barn, "foraelder": foraelder, "forskel": forskel})
+
+    for p in par:
+        barn, foraelder = pl.get(p["child"]), pl.get(p["parent"])
+        if barn is None or foraelder is None or _linje(barn) != _linje(foraelder) \
+                or barn["generation_local"] is None or foraelder["generation_local"] is None:
+            continue
+        testet.add(barn["record_key"])
+        if barn["generation_local"] != foraelder["generation_local"] + 1:
+            afvig(barn["record_key"], foraelder["record_key"],
+                  str(barn["generation_local"] - foraelder["generation_local"]))
+        else:
+            testet_ok.add(barn["record_key"])
+    for u in uparret:
+        if u.get("grund") != ANTAL_AFVIGER:
+            continue
+        for barn in u["noegle"].get("boern", []):
+            if barn in pl:
+                testet.add(barn)
+                afvig(barn, u["noegle"]["record_key"], ANTAL_AFVIGER)
+    return {
+        "ok": len(testet_ok - flagget),
+        "afviger": afviger,
+        "utestet": sorted(k for k, p in pl.items() if k not in testet and p["generation_local"] is not None),
+        "sprunget": {"uden_slaegtled": sum(1 for p in pl.values() if p["generation_local"] is None)},
+    }
+
+
+# --- porten ----------------------------------------------------------------------------------------------------------
+
+def gyldige_placeringsvalg(pakke: dict, preview: dict) -> dict[str, str]:
+    """{record_key: valg} for pakkens afgørelser om placeringer, som stadig passer til previewets input (replay)."""
+    elementer = [e for e in preview["elementer"] if e["dependency_class"] == PLACERING_KLASSE]
+    aktuelle = {afgoerelse_noegle_tekst(e["art"], e["noegle"]): input_sha256(e["art"], e["grundlag"])
+                for e in elementer}
+    profiler = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
+    afspilning = replay(pakke, aktuelle, profiler)
+    return {a["noegle"]["record_key"]: a["valg"] for a in afspilning.gyldige
+            if a["noegle"].get("klasse") == PLACERING_KLASSE}
+
+
+def krydstjek_port(eksport: dict, preview: dict, pakke: dict) -> dict:
+    """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort.
+
+    hold_tilbage: placeringen tages ud af S4 (og dermed af testen); par_forkert: barnets par afvises, og placeringen
+    er utestet. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte records) og ``uparret``-tællinger.
+    """
+    valg = gyldige_placeringsvalg(pakke, preview)
+    placeringer = foraeldre_par.placeringer_fra_preview(preview)
+    holdt = sorted(k for k, v in valg.items() if v == PLACERING_HOLD_TILBAGE
+                   and any(p["record_key"] == k for p in placeringer))
+    forkert = {k for k, v in valg.items() if v == PLACERING_PAR_FORKERT}
+    udeladt = forkert | set(holdt)
+    aktive = [p for p in placeringer if p["record_key"] not in set(holdt)]
+    # Parrene udledes af ALLE placeringer: en tilbageholdt post ændrer ikke, hvad klausulen siger (antal, interval).
+    udledt = foraeldre_par.udled_par({**eksport, "placeringer": placeringer})
+    par = [p for p in udledt["par"] if p["child"] not in forkert]
+    uparret = []
+    for u in udledt["uparret"]:
+        if u["grund"] == ANTAL_AFVIGER:
+            u = {**u, "noegle": {**u["noegle"], "boern": [b for b in u["noegle"].get("boern", [])
+                                                         if b not in udeladt]}}
+        uparret.append(u)
+    res = krydstjek(par, aktive, uparret)
+    placerede = {p["record_key"] for p in placeringer}
+    res["hold_tilbage"] = holdt
+    res["par_forkert"] = sorted(forkert & placerede)
+    res["uparret"] = _tael(udledt["uparret"])
+    return res
+
+
+def _tael(uparret: list[dict]) -> dict:
+    ud: dict[str, int] = {}
+    for u in uparret:
+        ud[u["grund"]] = ud.get(u["grund"], 0) + 1
+    return dict(sorted(ud.items()))
+
+
+# --- Reventlow (5c-1's format) ---------------------------------------------------------------------------------------
+
+def fra_5c1(legacy: dict) -> tuple[list[dict], list[dict]]:
+    """5c-1's eksport (fix_150_eksport.sql: rows, parents) som (par, placeringer) til ``krydstjek``."""
+    placeringer = [{"record_key": r["record_key"], "slaegt_slug": None, "entry_code": r["linje"],
+                    "printed_number": r["nr"], "generation_local": r["slaegtled_lokal"], "kuld_label": r.get("kuld")}
+                   for r in legacy["rows"]]
+    par = [{"child": p["child"], "parent": p["parent"]} for p in legacy["parents"]]
+    return par, placeringer
+
+
+def overlap(gamle: list[dict], nye: dict) -> dict:
+    """Parkildens par mod en kendt facitliste ({child, parent}). Kun tal.
+
+    genfundet: nyt par findes i facitlisten; forkert: barnet har et andet gammelt par; nye: barnet står ikke i
+    facitlisten; tvetydig: uparret pga. flere match eller flere forældre."""
+    gammel_forældre: dict[str, set[str]] = {}
+    for p in gamle:
+        gammel_forældre.setdefault(p["child"], set()).add(p["parent"])
+    genfundet = forkert = ny = 0
+    for p in nye["par"]:
+        kendte = gammel_forældre.get(p["child"])
+        if kendte is None:
+            ny += 1
+        elif p["parent"] in kendte:
+            genfundet += 1
+        else:
+            forkert += 1
+    tvetydig = sum(1 for u in nye["uparret"] if u["grund"] in ("flere_match", "flere_foraeldre"))
+    return {"genfundet": genfundet, "forkert": forkert, "tvetydig": tvetydig, "nye": ny, "gamle": len(gamle)}
+
+
+def _reventlow(args: argparse.Namespace) -> dict:
+    legacy = json.loads(Path(args.legacy).read_text(encoding="utf-8"))
+    par, pl = fra_5c1(legacy)
+    res = krydstjek(par, pl)
+    ud = {"placerede": len(pl), "par": len(par), "ok": res["ok"], "afviger": len(res["afviger"]),
+          "utestet": len(res["utestet"]), "sprunget": res["sprunget"]}
+    if args.eksport:
+        eksport = json.loads(Path(args.eksport).read_text(encoding="utf-8"))
+        nye = foraeldre_par.udled_par({"klausuler": eksport.get("klausuler", []),
+                                       "s3_navne": eksport.get("s3_navne", []), "placeringer": pl})
+        ud["parkilde"] = {**overlap(par, nye), "uparret": _tael(nye["uparret"])}
+    return ud
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="kommando", required=True)
+    rev = sub.add_parser("reventlow", help="krydstjek 5c-1's legacy-eksport; kun tal på stdout")
+    rev.add_argument("--legacy", required=True, help="fix_150_eksport.sql's JSON")
+    rev.add_argument("--eksport", help="foraeldre_par_eksport.sql's JSON (klausuler og S3-navne) til overlapsmåling")
+    args = parser.parse_args(argv)
+    print(json.dumps(_reventlow(args), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
