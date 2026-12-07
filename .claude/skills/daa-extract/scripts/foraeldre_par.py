@@ -128,15 +128,21 @@ def udled_par(eksport: dict) -> dict:
         elif sektion is not None and any(sektion not in (c.get("kuld_label"), foraelder["entry_code"]) for c in fundet):
             # H5_romertal: én uenig sektion (fx et blandet kuld) afviser hele klausulen, ingen delpar.
             grund = "sektion_uenig"
+        # Klausulens identitet (forekomst, spænd og referencen, som eksporten gav den): krydstjekkets afgørelser bindes
+        # til den, så en afgørelse om én klausul ikke lukker en anden fra samme forælder.
+        identitet = {"occurrence_id": k.get("occurrence_id"), "char_from": k.get("char_from"),
+                     "char_to": k.get("char_to"), "ref": ref}
         if grund is not None:
-            uparret.append({"noegle": noegle, "grund": grund})
+            uparret.append({"noegle": noegle, "grund": grund, "klausul": identitet})
             afvist.update((c["record_key"], key) for c in fundet)
             continue
         konfidens = "sandsynlig" if ref.get("uncertain") else "sikker"
         for c in fundet:
             kuld = sektion if (sektion is not None and sektion == c.get("kuld_label")) else None
-            par.setdefault((c["record_key"], key),
-                           _par(c["record_key"], key, "klausul", ref.get("sex"), konfidens, kuld))
+            p = par.setdefault((c["record_key"], key),
+                               _par(c["record_key"], key, "klausul", ref.get("sex"), konfidens, kuld))
+            if p["kilde"] == "klausul":
+                p.setdefault("klausuler", []).append(identitet)
 
     # --- S3-navne --------------------------------------------------------------------------------
     navne_pr_record: dict[str, set[str]] = {}

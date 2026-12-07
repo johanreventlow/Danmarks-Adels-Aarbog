@@ -7,8 +7,8 @@ Ingen database, ingen model, ingen I/O udover CLI'ens filer.
 ``krydstjek(par, placeringer, uparret)``
   par         [{child, parent, ...}]  fra foraeldre_par.udled_par (eller 5c-1's {child, parent})
   placeringer [{record_key, entry_code, generation_local, slaegt_slug?}]
-  uparret     udled_par's uparret; kun grundene i KLAUSUL_AFVIGERE (antal_afviger, interval_hul, slaegtled_uenig) skaber
-              afvigere (alle klausulens børn)
+  uparret     udled_par's uparret; kun grundene i KLAUSUL_AFVIGERE (antal_afviger, interval_hul, slaegtled_uenig,
+              sektion_uenig) skaber afvigere (alle klausulens børn)
 Linjenøgle = (slaegt_slug, entry_code); 5c-1 har én kilde og dermed ingen slaegt_slug (None).
 Et par testes kun, når begge placeringer findes, ligger i samme linje og har slægtled. Resten af børnene er ``utestet``
 (stopper ikke kæden); placeringer uden slægtled tælles i ``sprunget.uden_slaegtled``.
@@ -37,7 +37,7 @@ from afgoerelsespakke import (  # noqa: E402
 
 ANTAL_AFVIGER = "antal_afviger"
 #: uparret-grundene, hvor hele klausulen er afvist, og alle dens fundne børn derfor er afvigere.
-KLAUSUL_AFVIGERE = (ANTAL_AFVIGER, "interval_hul", "slaegtled_uenig")
+KLAUSUL_AFVIGERE = (ANTAL_AFVIGER, "interval_hul", "slaegtled_uenig", "sektion_uenig")
 PLACERING_KLASSE = "record_placement"
 
 
@@ -45,10 +45,27 @@ def _linje(p: dict) -> tuple:
     return (p.get("slaegt_slug"), p["entry_code"])
 
 
+def _kanon(obj) -> "str | None":
+    return None if obj is None else json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def klausul_identitet(kilde: dict) -> "list | None":
+    """Klausulerne bag et par (``klausuler`` på et klausulpar) eller en afvist klausul (``klausul`` på en uparret),
+    sorteret kanonisk; None for et navnepar (og 5c-1's par uden klausul)."""
+    if "klausul" in kilde:
+        idents = [kilde["klausul"]]
+    elif kilde.get("kilde") == "klausul" and kilde.get("klausuler"):
+        idents = kilde["klausuler"]
+    else:
+        return None
+    return sorted(idents, key=_kanon)
+
+
 def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: bool = False) -> dict:
     """``alle=False`` (5c-1): hvert barn står højst én gang i ``afviger`` (den første afvigelse). ``alle=True``
-    (kædens port): hver afvigelse står for sig, én pr. (barn, forælder, forskel), så en afgørelse kan bindes til
-    netop den ene."""
+    (kædens port): hver afvigelse står for sig, én pr. (barn, forælder, forskel, klausul), så en afgørelse kan bindes
+    til netop den ene; ``klausul`` er de klausuler, afvigelsen kommer fra (``klausul_identitet``), eller None for et
+    navnepar."""
     # En placering uden record_key er ikke en record (5c-1's rækker kan mangle den): den ignoreres, som om den ikke fandtes.
     pl = {p["record_key"]: p for p in placeringer if p.get("record_key") is not None}
     afviger: list[dict] = []
@@ -57,12 +74,15 @@ def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: boo
     testet_ok: set[str] = set()
     testet: set[str] = set()
 
-    def afvig(barn: str, foraelder: str, forskel: str) -> None:
-        hvad = (barn, foraelder, forskel) if alle else barn
+    def afvig(barn: str, foraelder: str, forskel: str, klausul) -> None:
+        hvad = (barn, foraelder, forskel, _kanon(klausul)) if alle else barn
         if hvad not in set_:
             set_.add(hvad)
             flagget.add(barn)
-            afviger.append({"record_key": barn, "foraelder": foraelder, "forskel": forskel})
+            a = {"record_key": barn, "foraelder": foraelder, "forskel": forskel}
+            if alle:
+                a["klausul"] = klausul
+            afviger.append(a)
 
     for p in par:
         barn, foraelder = pl.get(p["child"]), pl.get(p["parent"])
@@ -72,7 +92,7 @@ def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: boo
         testet.add(barn["record_key"])
         if barn["generation_local"] != foraelder["generation_local"] + 1:
             afvig(barn["record_key"], foraelder["record_key"],
-                  str(barn["generation_local"] - foraelder["generation_local"]))
+                  str(barn["generation_local"] - foraelder["generation_local"]), klausul_identitet(p))
         else:
             testet_ok.add(barn["record_key"])
     for u in uparret:
@@ -81,7 +101,7 @@ def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: boo
         for barn in u["noegle"].get("boern", []):
             if barn in pl:
                 testet.add(barn)
-                afvig(barn, u["noegle"]["record_key"], u["grund"])
+                afvig(barn, u["noegle"]["record_key"], u["grund"], klausul_identitet(u))
     return {
         "ok": len(testet_ok - flagget),
         "afviger": afviger,
@@ -99,10 +119,14 @@ def _kanonisk_sha(obj) -> str:
 
 
 def afvigelse_input_sha256(afvigelse: dict, placering: dict) -> str:
-    """Input-sha for en krydstjekafgørelse: den konkrete afvigelse (barnets S4-placering, forælderen, forskellen og
-    parrets kilde). En afgørelse om parret A-B passer derfor ikke til afvigelsen C-B, heller ikke ved samme placering."""
-    return _kanonisk_sha({"placering": placering, "foraelder": afvigelse.get("foraelder"),
-                          "forskel": afvigelse["forskel"], "par_kilde": afvigelse.get("par_kilde")})
+    """Input-sha for en krydstjekafgørelse: den konkrete afvigelse (barnets S4-placering, forælderen, forskellen,
+    parrets kilde og, for en klausulafledt afvigelse, klausulens identitet: forekomst, spænd og reference). En afgørelse
+    om parret A-B passer derfor ikke til afvigelsen C-B, og en afgørelse om én klausul fra A ikke til en anden."""
+    obj = {"placering": placering, "foraelder": afvigelse.get("foraelder"), "forskel": afvigelse["forskel"],
+           "par_kilde": afvigelse.get("par_kilde")}
+    if afvigelse.get("klausul") is not None:
+        obj["klausul"] = afvigelse["klausul"]
+    return _kanonisk_sha(obj)
 
 
 def _med_kilde(afviger: list[dict], par: list[dict], grundlag: dict) -> list[dict]:
@@ -119,18 +143,19 @@ def _med_kilde(afviger: list[dict], par: list[dict], grundlag: dict) -> list[dic
 
 def _udfald(udledt: dict, placeringer: list[dict], holdt: set, forkert: set) -> dict:
     """krydstjek (alle afvigelser) over udledningen med menneskets valg anvendt. De tilbageholdte er ikke aktive.
-    ``forkert`` er de afgjorte afvigelser {(barn, forælder, forskel)}: en parafvigelse fjerner kun parret
-    (barn, forælder); en klausulafvigelse fjerner kun barnet fra den klausul (forælderens, samme grund). Barnets
-    øvrige par og klausuler testes stadig."""
+    ``forkert`` er de afgjorte afvigelser {(barn, forælder, forskel, kanonisk klausulidentitet)}: en parafvigelse
+    fjerner kun parret (barn, forælder) fra netop de klausuler (eller navnet); en klausulafvigelse fjerner kun barnet
+    fra netop den klausul (samme forekomst, spænd, reference og grund). Barnets øvrige par og klausuler testes stadig."""
     aktive = [p for p in placeringer if p["record_key"] not in holdt]
-    forkerte_par = {(b, f) for b, f, forskel in forkert if forskel not in KLAUSUL_AFVIGERE}
-    par = [p for p in udledt["par"] if (p["child"], p["parent"]) not in forkerte_par]
+    forkerte_par = {(b, f, k) for b, f, forskel, k in forkert if forskel not in KLAUSUL_AFVIGERE}
+    par = [p for p in udledt["par"]
+           if (p["child"], p["parent"], _kanon(klausul_identitet(p))) not in forkerte_par]
     uparret = []
     for u in udledt["uparret"]:
         if u["grund"] in KLAUSUL_AFVIGERE:
-            f = u["noegle"]["record_key"]
+            f, k = u["noegle"]["record_key"], _kanon(klausul_identitet(u))
             u = {**u, "noegle": {**u["noegle"], "boern": [
-                b for b in u["noegle"].get("boern", []) if b not in holdt and (b, f, u["grund"]) not in forkert]}}
+                b for b in u["noegle"].get("boern", []) if b not in holdt and (b, f, u["grund"], k) not in forkert]}}
         uparret.append(u)
     return krydstjek(par, aktive, uparret, alle=True)
 
@@ -179,11 +204,12 @@ def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict,
     i_s4 = set(grundlag)
     holdt = {a["noegle"]["record_key"] for a, _ in gyldige
              if a["valg"] == PLACERING_HOLD_TILBAGE and a["noegle"]["record_key"] in i_s4}
-    forkert = {(d["record_key"], d["foraelder"], d["forskel"]) for a, d in gyldige if a["valg"] == PLACERING_PAR_FORKERT}
+    forkert = {(d["record_key"], d["foraelder"], d["forskel"], _kanon(d.get("klausul")))
+               for a, d in gyldige if a["valg"] == PLACERING_PAR_FORKERT}
     res = _udfald(udledt, placeringer, holdt, forkert)
     res["afviger"] = _med_kilde(res["afviger"], udledt["par"], grundlag)
     res["hold_tilbage"] = sorted(holdt)
-    res["par_forkert"] = sorted({b for b, _, _ in forkert} & i_s4)
+    res["par_forkert"] = sorted({b for b, _, _, _ in forkert} & i_s4)
     res["forældede_afgoerelser"] = sorted({a["noegle"]["record_key"] for a in forældede})
     res["uparret"] = _tael(udledt["uparret"])
     return res

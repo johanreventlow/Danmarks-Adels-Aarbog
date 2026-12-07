@@ -36,12 +36,15 @@ rækkens indeks). Er der en afviger (barnets slægtled er ikke forælderens + 1)
 kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en særskilt, hash-bundet afgørelsesfil
 (``--krydstjek-afgoerelser`` + ``--krydstjek-afgoerelser-sha256``; en afgørelsespakke med kun record_placement og
 ``hold_tilbage`` / ``par_forkert``). En afgørelse er bundet til den konkrete afvigelse (barnets S4-placering, forælderen,
-forskellen og parrets kilde; afvigerens ``input_sha256`` i rapporten). Hver afvigelse står for sig (én pr. barn, forælder og
-forskel), og der må højst være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
+forskellen, parrets kilde og for en klausulafledt afvigelse klausulens forekomst, spænd og reference; afvigerens
+``input_sha256`` i rapporten). Hver afvigelse står for sig (én pr. barn, forælder, forskel og klausul), og der må højst
+være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
 ``krydstjek.forældede_afgoerelser``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
-klausulen); placeringen står i S4.
-``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten); har recorden allerede en placering, stopper kæden
-(``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``). Hvert placeringstrin med tilbageholdte får et manifest afledt af de allerede
+netop den klausul); placeringen står i S4.
+``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten) og er kun tilladt, så længe trinnet, der ejer
+recordens placering, ikke er startet: originalmanifestets prøve skal svare ``finalized``
+(``krydstjek.hold_tilbage_trinproeve``). Har trinnet en batch (``already_applied`` eller et andet svar), eller nævner
+eksportens ``placerede`` recorden, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``). Hvert placeringstrin med tilbageholdte får et manifest afledt af de allerede
 verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
 privat og atomisk ved siden af afgørelsesfilen). Holdes alle trinnets placeringer tilbage, springes trinnet over
 (``trin_sprunget_alle_holdt``). Fase 1's pin gælder stadig originalen; et menneske skal autorisere det afledte manifest
@@ -686,13 +689,35 @@ def _skriv_afledt(sti: Path, data: bytes) -> None:
         raise KaedeFejl(AFLEDNING_FEJL, f"{sti.name}: {type(fejl).__name__}") from None
 
 
+def _tjek_ikke_startet(runner: Runner, basis: Path, fordeling: dict, placeringstrin: dict, steps_pr_navn: dict,
+                       krydstjek: dict) -> None:
+    """hold_tilbage er kun tilladt, så længe trinnet, der ejer recordens placering, ikke er startet (7b L1b, HØJ 5).
+    Databasen afgør det, som i kædens prøve: originalmanifestets ``--dry-run`` skal svare ``finalized`` (trinnet ville
+    skrive, intet er anvendt). ``already_applied`` (en batch findes) eller ethvert andet svar stopper kæden med
+    KAEDE_KRYDSTJEK_ALLEREDE_PLACERET og de tilbageholdte nøgler, uanset eksportens ``placerede``."""
+    svar = {}
+    for navn, keys in sorted(fordeling.items()):
+        s = steps_pr_navn[navn]
+        kode, stdout, _ = runner(["--manifest", str(basis / s["manifest"]), "--manifest-sha256", placeringstrin[navn][0],
+                                  "--preview-sha256", s["preview_sha256"], "--dry-run"])
+        status = _runner_status(stdout)
+        svar[navn] = status
+        _krav(kode == 0 and status == "finalized", ALLEREDE_PLACERET,
+              f"{navn} er startet (prøve: exit {kode}, status {status}); hold_tilbage på dets records er ikke "
+              f"tilladt (afstem dem først): {', '.join(keys)}")
+    if svar:
+        krydstjek["hold_tilbage_trinproeve"] = svar
+
+
 def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakke_sha, pakke,
-                             afledt_mappe, krydstjek) -> dict:
+                             afledt_mappe, krydstjek, runner: Runner) -> dict:
     """{trinnavn: (manifeststi, filsha, operationer) | None} for S4-placeringstrinnene efter porten. Et trin uden
     tilbageholdte bruger sit verificerede original; et trin med tilbageholdte får et afledt manifest (bygget af de
-    allerede verificerede bytes, skrevet privat og atomisk); et trin, hvor alle holdes tilbage, er None (springes)."""
+    allerede verificerede bytes, skrevet privat og atomisk); et trin, hvor alle holdes tilbage, er None (springes).
+    Et trin med tilbageholdte må ikke være startet (``_tjek_ikke_startet``); det tjekkes, før noget afledes."""
     fordeling = fordel_tilbageholdte(placeringstrin, holdt)
     steps_pr_navn = {s["navn"]: s for s in kaede["steps"]}
+    _tjek_ikke_startet(runner, basis, fordeling, placeringstrin, steps_pr_navn, krydstjek)
     ud, afledte, sprunget = {}, {}, []
     for navn, (filsha, manifest) in placeringstrin.items():
         s = steps_pr_navn[navn]
@@ -788,7 +813,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
                     return stop("venter_paa_krydstjek", s)
                 s4_placering = _forbered_placeringstrin(
                     basis, kaede, placeringstrin, krydstjek["hold_tilbage"], profiler, pakke_sha, pakke,
-                    None if krydstjek_afgoerelser is None else Path(krydstjek_afgoerelser).parent, krydstjek)
+                    None if krydstjek_afgoerelser is None else Path(krydstjek_afgoerelser).parent, krydstjek, runner)
             except KaedeFejl as fejl:
                 return stop("stoppet", s, str(fejl))
         manifeststi = basis / s["manifest"]

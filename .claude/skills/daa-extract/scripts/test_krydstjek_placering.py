@@ -58,14 +58,15 @@ def test_klausul_antal_afviger_kort():
     pl = [_pl("a", 1, 1), _pl("b", 2, 2), _pl("c", 3, 2), _pl("d", 4, 2)]
     res = kt.krydstjek([], pl, uparret)
     assert res["afviger"] == [{"record_key": "b", "foraelder": "a", "forskel": "antal_afviger"},
-                              {"record_key": "c", "foraelder": "a", "forskel": "antal_afviger"}]
-    # Andre uparret-grunde skaber ingen afvigere; d har intet par og er utestet.
-    assert "d" in res["utestet"]
+                              {"record_key": "c", "foraelder": "a", "forskel": "antal_afviger"},
+                              {"record_key": "d", "foraelder": "a", "forskel": "sektion_uenig"}]
+    # Andre uparret-grunde (ingen_match) skaber ingen afvigere; et sektionsbrud gør (d er ikke utestet).
+    assert res["utestet"] == ["a"]
 
 
 def test_klausul_afvisning_giver_afvigere():
-    """En klausul afvist for interval_hul eller slaegtled_uenig gør alle dens fundne børn til afvigere, som antal_afviger;
-    sektion_uenig gør ikke."""
+    """En klausul afvist for interval_hul, slaegtled_uenig eller sektion_uenig gør alle dens fundne børn til afvigere,
+    som antal_afviger."""
     pl = [_pl("a", 1, 1), _pl("b", 2, 2), _pl("d", 4, 2)]
     hul = {"klausuler": [_kl("a", 2, 4, count=2)], "s3_navne": []}
     res = kt.krydstjek_port(hul, _grundlag(_preview(pl)), INGEN)
@@ -78,7 +79,44 @@ def test_klausul_afvisning_giver_afvigere():
     sek = _kl("a", 2)
     sek["ref"]["section"] = "IX"
     res = kt.krydstjek_port({"klausuler": [sek], "s3_navne": []}, _grundlag(_preview(pl)), INGEN)
-    assert res["afviger"] == [] and "b" in res["utestet"]
+    assert [(a["record_key"], a["forskel"]) for a in res["afviger"]] == [("b", "sektion_uenig")]
+    assert "b" not in res["utestet"]
+
+
+def test_sektionsbrud_stopper_porten():
+    """Codex' scenarie: A, B og C står alle i slægtled 1; A's klausul (nr. 2-3) siger kuld I, men C står i kuld II.
+    Hele klausulen afvises (sektion_uenig), og begge børn går til porten som afvigere, ikke som utestet."""
+    pl = [_pl("A", 1, 1, linje="X"), _pl("B", 2, 1, linje="X", kuld="I"), _pl("C", 3, 1, linje="X", kuld="II")]
+    kl = _kl("A", 2, 3)
+    kl["ref"]["section"] = "I"
+    res = _port({"klausuler": [kl], "s3_navne": []}, _preview(pl))
+    assert [(a["record_key"], a["foraelder"], a["forskel"], a["par_kilde"]) for a in res["afviger"]] == [
+        ("B", "A", "sektion_uenig", "klausul"), ("C", "A", "sektion_uenig", "klausul")]
+    assert res["utestet"] == ["A"] and res["ok"] == 0
+
+
+def test_to_klausuler_fra_samme_foraelder_afgoeres_hver_for_sig():
+    """Codex' scenarie: to klausuler fra A placerer B i slægtled 2 og 3, men B står i 1 (begge slaegtled_uenig). Det
+    er to afvigelser; par_forkert på klausul 1 lukker ikke klausul 2, og en eksport med kun klausul 2 gør afgørelsen
+    om klausul 1 forældet."""
+    pl = [_pl("A", 1, 1), _pl("B", 2, 1)]
+    k1, k2 = _kl("A", 2), _kl("A", 2)
+    k1["ref"]["gen_local"], k2["ref"]["gen_local"] = 2, 3
+    k2.update(occurrence_id="occ-A-2", char_from=60, char_to=90)
+    preview = _preview(pl)
+    begge = {"klausuler": [k1, k2], "s3_navne": []}
+    stoppet = _port(begge, preview)
+    assert [(a["record_key"], a["forskel"], a["klausul"][0]["occurrence_id"]) for a in stoppet["afviger"]] == [
+        ("B", "slaegtled_uenig", "occ-A"), ("B", "slaegtled_uenig", "occ-A-2")]
+    sha1 = stoppet["afviger"][0]["input_sha256"]
+    assert sha1 != stoppet["afviger"][1]["input_sha256"]
+    afg = _afg(stoppet, {"B": "par_forkert"}, sha=sha1)
+    res = _port(begge, preview, afg)
+    assert [(a["record_key"], a["klausul"][0]["occurrence_id"]) for a in res["afviger"]] == [("B", "occ-A-2")]
+    assert res["forældede_afgoerelser"] == []
+    kun2 = _port({"klausuler": [k2], "s3_navne": []}, preview, afg)
+    assert [a["klausul"][0]["occurrence_id"] for a in kun2["afviger"]] == ["occ-A-2"]
+    assert kun2["forældede_afgoerelser"] == ["B"] and kun2["par_forkert"] == []
 
 
 def test_antal_afviger_og_par_flagger_barnet_en_gang():
@@ -181,8 +219,12 @@ def test_kaede_stopper_ved_afvigelse():
     assert [(a["record_key"], a["foraelder"], a["forskel"], a["par_kilde"]) for a in res["afviger"]] == [
         ("b", "a", "0", "klausul")]
     g_b = _grundlag(preview)[1]
+    kl = EKSPORT["klausuler"][0]
+    identitet = [{"occurrence_id": kl["occurrence_id"], "char_from": kl["char_from"], "char_to": kl["char_to"],
+                  "ref": kl["ref"]}]
+    assert res["afviger"][0]["klausul"] == identitet
     assert res["afviger"][0]["input_sha256"] == kt.afvigelse_input_sha256(
-        {"foraelder": "a", "forskel": "0", "par_kilde": "klausul"}, g_b)
+        {"foraelder": "a", "forskel": "0", "par_kilde": "klausul", "klausul": identitet}, g_b)
     assert res["ok"] == 1 and res["forældede_afgoerelser"] == []
 
 
