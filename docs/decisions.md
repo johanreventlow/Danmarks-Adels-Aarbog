@@ -2,6 +2,25 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: L1b begynder med placeringens krydstjek og vejen for udskudte rækker (7b, 2026-12-07)
+
+> Projektejeren 7/12: »håndter de to fund efter din anbefaling« (L1a's
+> [kopibevis](superpowers/plans/7b-l1a/kopibevis.md)).
+
+- **Fund 1 — udskudte rækker (S8) er mindst 1.** Mindst ét ægteskab har en modpart, der allerede er offentlig. Spec'ens
+  stopregel gælder, og målingen kræver nu mekanismen: rækken forberedes i S8/S7 og skrives først ved aktiveringen (S11).
+  Den bygges i L1b, før L1b skriver familier. Kandidatgeneratorens tiers kan ikke se modparter, der kun kendes ved navn
+  (højst 0,6 mod grænsen 0,7). Udvælgelsen kan derfor ikke hvile på tiers alene og skal bevises med en positiv kontrol.
+- **Fund 2 — placeringen mangler 5c-1's forælder-barn-krydstjek.** `private.record_placement_plan` ville placere de 11
+  Reventlow-records (V-82..V-92), som 5c-1 med vilje lod stå `unresolved`. I L1b får placeringen krydstjekket (barn og
+  forælder i samme linje står præcis ét slægtled fra hinanden) med en `unresolved`-udgang som i 5c-1. Krydstjekket
+  kræver personaernes relationer, som først findes i L1b.
+- **Rækkefølge i L1b:** (1) krydstjekket i placeringen; (2) de 93 nye placeringer måles med krydstjekket, før nogen
+  familie skrives, og fejl bliver kort til projektejeren; (3) mekanismen for udskudte rækker; derefter resten af L1b
+  efter spec'en §6.5.
+- Reventlow berøres ikke: S4 placerer kun importens egne records. Kravet om at Reventlows preview svarer til dagens
+  placeringer skal fortsat gælde, også for de 11 uplacerede.
+
 ## BESLUTTET: Kortredaktøren bruger detaljekort og stedsøgning via Nominatim (#602, 2026-12-07)
 
 **Beslutning.** Redaktion → Steder bruger Protomaps-standardstilen `light` med DAA's egne
