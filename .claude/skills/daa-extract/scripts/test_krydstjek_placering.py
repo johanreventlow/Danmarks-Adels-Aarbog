@@ -385,6 +385,33 @@ def test_reventlow_afviger_blandt_placerede_taelles():
     assert res == {"afviger_blandt_placerede": 1, "afviger_blandt_uplacerede": 2}
 
 
+def test_reventlow_afvigersaet_sammenlignes(tmp_path, capsys):
+    """Afvigersættet sammenlignes med de uplacerede 5c-1-records (ikke kun antallet); ud kommer kun bool og tal."""
+    import json
+    legacy = _legacy()
+    alle = [r["record_key"] for r in legacy["rows"]]
+    afvigere = ["v-4", "v-5", "v-11"]
+    placerede = [k for k in alle if k not in afvigere]
+    res = kt.afvigersaet_sammenlign([{"record_key": k} for k in afvigere], legacy["rows"], placerede)
+    assert res == {"afvigersaet_lig_uplacerede": True, "uplacerede": 3}
+    # Tre ANDRE uplacerede records: samme antal, men ikke samme sæt.
+    andre = [k for k in alle if k not in ("v-1", "v-2", "v-3")]
+    res = kt.afvigersaet_sammenlign([{"record_key": k} for k in afvigere], legacy["rows"], andre)
+    assert res == {"afvigersaet_lig_uplacerede": False, "uplacerede": 3}
+
+    # CLI'en: kun tal og bools på stdout, ingen record_keys.
+    (tmp_path / "legacy.json").write_text(json.dumps(legacy), encoding="utf-8")
+    (tmp_path / "placerede.json").write_text(json.dumps(placerede), encoding="utf-8")
+    assert kt.main(["reventlow", "--legacy", str(tmp_path / "legacy.json"),
+                    "--placerede", str(tmp_path / "placerede.json")]) == 0
+    ud = capsys.readouterr().out
+    rapport = json.loads(ud)
+    assert rapport["placerede_population"] == len(placerede) == 10
+    assert rapport["afvigersaet_lig_uplacerede"] is True and rapport["uplacerede"] == 3
+    assert rapport["afviger_blandt_placerede"] == 0 and rapport["afviger_blandt_uplacerede"] == 3
+    assert "v-" not in ud
+
+
 def test_fra_5c1_nr_som_tekst():
     legacy = {"entries": ["I"], "parents": [], "rows": [
         {"record_key": "v-1", "linje": "I", "nr": 1, "slaegtled_lokal": 1, "slaegtled_gennem": None, "kuld": None},

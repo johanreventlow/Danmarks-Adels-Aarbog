@@ -2,7 +2,10 @@
 # Reventlow-regression for krydstjekket (7b L1b, PR 1, Task 2). LOKAL, kører ikke i CI.
 #
 # Mål: krydstjek_placering.krydstjek (samme funktion som 5c-1's tjek) over 5c-1's legacy-eksport skal give præcis de
-# 11 afvigere, som 5c-1 lod stå, og 0 af de 580 placerede (afviger_blandt_uplacerede = 11, afviger_blandt_placerede = 0).
+# 11 afvigere, som 5c-1 lod stå, og 0 af de 580 placerede. Forventet på stdout:
+#   placerede_population = 580, afviger_blandt_placerede = 0, afviger_blandt_uplacerede = 11,
+#   afvigersaet_lig_uplacerede = true (afvigersættet er PRÆCIS 5c-1-records uden placering; sammenlignes privat, kun
+#   bool og tal udskrives).
 # Desuden måles parkilden (foraeldre_par.udled_par) på kildens egen tekst mod de gamle par (genfundet/forkert/tvetydig).
 #
 # Brug:  tools/krydstjek_reventlow.sh <databasenavn> <ud-mappe> [<kilde-id>=1]
@@ -11,8 +14,11 @@
 #   <kilde-id>      source.id for den gamle Reventlow-kilde (standard 1)
 #
 # Skriver til <ud-mappe>: legacy.json (5c-1), placerede.json (records med placering), foraeldre_par_eksport.json
-# (klausuler og S3-navne for hele kilden, undtagen nye import-records). Stdout: kun TAL.
+# (klausuler og S3-navne for hele kilden, undtagen nye import-records). Hver fil skrives først til en tempfil i
+# ud-mappen (umask 077: aldrig læsbar for andre, heller ikke kortvarigt) og flyttes derefter på plads. Er et mål et
+# symlink, afvises kørslen. Stdout: kun TAL og bools.
 set -euo pipefail
+umask 077
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
   echo "brug: $0 <databasenavn> <ud-mappe> [<kilde-id>]" >&2
@@ -41,15 +47,38 @@ if [[ ! "$kilde" =~ '^[0-9]+$' ]]; then
   exit 64
 fi
 
-umask 077
+legacy="$ud/legacy.json"
+placerede="$ud/placerede.json"
+eksport="$ud/foraeldre_par_eksport.json"
+for maal in "$legacy" "$placerede" "$eksport"; do
+  if [[ -L "$maal" ]]; then
+    echo "målet er et symlink, afvist: ${maal:t}" >&2
+    exit 65
+  fi
+done
 
-psql -h /tmp -d "$db" -X -At -q -v ON_ERROR_STOP=1 -v src="$kilde" \
-  -f "$scripts/fix_150_eksport.sql" > "$ud/legacy.json"
-psql -h /tmp -d "$db" -X -At -q -v ON_ERROR_STOP=1 -v src="$kilde" \
-  -f "$scripts/krydstjek_placerede_eksport.sql" > "$ud/placerede.json"
-psql -h /tmp -d "$db" -X -At -q -v ON_ERROR_STOP=1 -v source_id="$kilde" \
-  -f "$scripts/foraeldre_par_eksport.sql" > "$ud/foraeldre_par_eksport.json"
-chmod 600 "$ud/legacy.json" "$ud/placerede.json" "$ud/foraeldre_par_eksport.json"
+# eksporter <sql-fil> <mål> <psql-variabel>...: psql til en privat tempfil i ud-mappen, derefter mv på plads.
+eksporter() {
+  local sql="$1" maal="$2"
+  shift 2
+  local tmp
+  tmp="$(mktemp "$ud/.${maal:t}.XXXXXX")"
+  if ! psql -h /tmp -d "$db" -X -At -q -v ON_ERROR_STOP=1 "$@" -f "$scripts/$sql" > "$tmp"; then
+    rm -f -- "$tmp"
+    echo "psql fejlede: $sql" >&2
+    exit 1
+  fi
+  if [[ -L "$maal" ]]; then
+    rm -f -- "$tmp"
+    echo "målet er et symlink, afvist: ${maal:t}" >&2
+    exit 65
+  fi
+  mv -f -- "$tmp" "$maal"
+}
+
+eksporter fix_150_eksport.sql "$legacy" -v src="$kilde"
+eksporter krydstjek_placerede_eksport.sql "$placerede" -v src="$kilde"
+eksporter foraeldre_par_eksport.sql "$eksport" -v source_id="$kilde"
 
 /usr/bin/env python3 "$scripts/krydstjek_placering.py" reventlow \
-  --legacy "$ud/legacy.json" --placerede "$ud/placerede.json" --eksport "$ud/foraeldre_par_eksport.json"
+  --legacy "$legacy" --placerede "$placerede" --eksport "$eksport"

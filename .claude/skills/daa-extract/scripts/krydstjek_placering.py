@@ -206,6 +206,13 @@ def afviger_fordeling(afviger: list[dict], placerede) -> dict:
     return {"afviger_blandt_placerede": blandt, "afviger_blandt_uplacerede": len(afviger) - blandt}
 
 
+def afvigersaet_sammenlign(afviger: list[dict], rows: list[dict], placerede) -> dict:
+    """Er afvigerne præcis de 5c-1-records, der ikke har en placering? Sammenlignes privat; kun bool og tal ud."""
+    uplacerede = {r["record_key"] for r in rows if r.get("record_key") is not None} - set(placerede)
+    return {"afvigersaet_lig_uplacerede": {a["record_key"] for a in afviger} == uplacerede,
+            "uplacerede": len(uplacerede)}
+
+
 def _reventlow(args: argparse.Namespace) -> dict:
     legacy = json.loads(Path(args.legacy).read_text(encoding="utf-8"))
     par, pl = fra_5c1(legacy)
@@ -214,7 +221,9 @@ def _reventlow(args: argparse.Namespace) -> dict:
           "utestet": len(res["utestet"]), "sprunget": res["sprunget"]}
     if args.placerede:
         placerede = json.loads(Path(args.placerede).read_text(encoding="utf-8"))
+        ud["placerede_population"] = len(set(placerede))
         ud.update(afviger_fordeling(res["afviger"], placerede))
+        ud.update(afvigersaet_sammenlign(res["afviger"], legacy["rows"], placerede))
     if args.eksport:
         eksport = json.loads(Path(args.eksport).read_text(encoding="utf-8"))
         nye = foraeldre_par.udled_par({"klausuler": eksport.get("klausuler", []),
