@@ -4,7 +4,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## BESLUTTET: slægtens og linjernes våben er koblinger, ikke filer eller rækkefølge (2026-12-07)
 
-> Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), PR 3 (visning).
+> Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), #663 (visning).
 
 - Slægtens og hver linjes våben er en `relation` `slaegt|lineage →[vaaben]→ coat_of_arms`, højst én pr. ejer
   (udskudt exclusion constraint). Redaktøren indstiller den i web-redaktionen (»Våben for«, `red_saet_vaaben`).
