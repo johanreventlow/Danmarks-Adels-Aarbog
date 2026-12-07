@@ -58,7 +58,7 @@ export type MediaFletResultat =
   | { kind: 'dry-run' | 'completed'; lines: string[] }
   | { kind: 'mentions-changed'; mentions: MediaAnvendelse['mentions'] };
 
-export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet }: {
+export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet, onSaetVaabenmaerke }: {
   media: DetaljeMedia;
   anvendelse?: MediaAnvendelse;
   anvendelseFejl?: string;
@@ -82,6 +82,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   onUdrens?: () => void | Promise<unknown>;
   udrensPreview?: UdrensPreview;
   onSaetPortraet?: (personId: string, mediaId: string | null) => void | Promise<unknown>;
+  onSaetVaabenmaerke?: (vaabenId: string, mediaId: string | null) => Promise<void>;
 }) {
   const [meta, setMeta] = useState({ titel: '', slags: MEDIA_SLAGS_STANDARD, kunstner: '', datering: '' });
   const [ret, setRet] = useState({ status: 'ukendt', maaPubliceres: false, licens: '', kildehenvisning: '', gengivelsestilladelse: '', kildeFritekst: '' });
@@ -314,6 +315,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                   <span style={{ flex: 1, minWidth: 0, fontSize: 13.5 }}>
                     {a.navn} <span style={{ color: C.muted2 }}>· {a.type}</span>
                     {a.primaer ? <span style={{ marginLeft: 7, fontSize: 10.5, letterSpacing: '.06em', textTransform: 'uppercase', color: C.bordeaux, border: '1px solid rgba(136,26,51,.28)', borderRadius: 5, padding: '1px 5px' }}>Portræt</span> : null}
+                    {a.type === 'coat_of_arms' && a.maerke ? <span style={{ marginLeft: 7, fontSize: 10.5, letterSpacing: '.06em', textTransform: 'uppercase', color: C.bordeaux, border: '1px solid rgba(136,26,51,.28)', borderRadius: 5, padding: '1px 5px' }}>Mærke</span> : null}
                   </span>
                   {a.type === 'person' && onSaetPortraet && media.uploadStatus === 'klar' ? (
                     <button type="button" disabled={fletBusy || medieAktionBusy}
@@ -325,6 +327,18 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                       }}
                       style={{ border: 0, background: 'transparent', color: C.bordeaux, cursor: fletBusy || medieAktionBusy ? 'default' : 'pointer', padding: 2, fontSize: 13, opacity: medieAktionBusy ? .5 : 1 }}>
                       {a.primaer ? 'Fjern portræt-valg' : 'Sæt som portræt'}
+                    </button>
+                  ) : null}
+                  {a.type === 'coat_of_arms' && onSaetVaabenmaerke && media.uploadStatus === 'klar' ? (
+                    <button type="button" disabled={fletBusy || medieAktionBusy}
+                      onClick={async () => {
+                        if (fletBusy || medieAktionBusy) return;
+                        setMedieAktionBusy(true);
+                        try { await onSaetVaabenmaerke(a.id, a.maerke ? null : media.id); }
+                        finally { setMedieAktionBusy(false); }
+                      }}
+                      style={{ border: 0, background: 'transparent', color: C.bordeaux, cursor: fletBusy || medieAktionBusy ? 'default' : 'pointer', padding: 2, fontSize: 13, opacity: medieAktionBusy ? .5 : 1 }}>
+                      {a.maerke ? 'Fjern mærke-valg' : 'Sæt som mærke'}
                     </button>
                   ) : null}
                   {onFjernTilknytning ? <button type="button" disabled={fletBusy} onClick={() => { if (!fletBusy) onFjernTilknytning(a.relationId); }} style={{ border: 0, background: 'transparent', color: C.red, cursor: fletBusy ? 'default' : 'pointer', padding: 2 }}>Fjern</button> : null}

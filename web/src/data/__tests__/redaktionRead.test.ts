@@ -429,8 +429,8 @@ describe('mapMediaAnvendelse', () => {
     });
     expect(out).toEqual({
       afbildet: [
-        { type: 'person', id: '42', navn: 'Conrad Reventlow', relationId: '501', primaer: true },
-        { type: 'estate', id: '7', navn: 'Brahetrolleborg', relationId: '502', primaer: false },
+        { type: 'person', id: '42', navn: 'Conrad Reventlow', relationId: '501', primaer: true, maerke: false },
+        { type: 'estate', id: '7', navn: 'Brahetrolleborg', relationId: '502', primaer: false, maerke: false },
       ],
       mentions: [{ kildeType: 'narrative', kildeId: '301', subjektNavn: 'Conrad Reventlow' }],
     });
@@ -459,8 +459,8 @@ describe('mapMediaAnvendelse', () => {
       navneBySubjekt: new Map([[`person:${max}`, 'Stor person'], [`estate:${max}`, 'Stort gods']]),
     })).toEqual({
       afbildet: [
-        { type: 'person', id: max, navn: 'Stor person', relationId: max, primaer: false },
-        { type: 'estate', id: max, navn: 'Stort gods', relationId: max, primaer: false },
+        { type: 'person', id: max, navn: 'Stor person', relationId: max, primaer: false, maerke: false },
+        { type: 'estate', id: max, navn: 'Stort gods', relationId: max, primaer: false, maerke: false },
       ],
       mentions: [{ kildeType: 'narrative', kildeId: max, subjektNavn: 'Stor person' }],
     });
@@ -519,7 +519,7 @@ describe('merge-læsequeries caster bigint før JSON-dekodning', () => {
   it('anvendelsesqueries caster relation-, mål-, mention- og narrativ-id', () => {
     expect(mediaAnvendelseQuerySpecs()).toEqual({
       personRelationer: { table: 'relation', select: 'id::text,subjekt_id::text,kvalifikator' },
-      objektRelationer: { table: 'relation', select: 'id::text,objekt_type,objekt_id::text' },
+      objektRelationer: { table: 'relation', select: 'id::text,objekt_type,objekt_id::text,kvalifikator' },
       mentions: { table: 'text_mention', select: 'kilde_type,kilde_id::text' },
       narrativer: { table: 'narrative', select: 'id::text,subjekt_type,subjekt_id::text' },
     });
