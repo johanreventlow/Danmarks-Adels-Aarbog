@@ -1,9 +1,22 @@
 // Kortredaktøren (#602): detaljeret Protomaps-kort med trækbar nål, nabopunkter og søgering.
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { T } from '../../theme';
 import { kortValg } from '../kortValg';
+import { registrerTraeMoenster } from '../traeMoenster';
+
+const STILNOEGLE = 'daa.kortredaktoer.stil';
+type Stil = 'standard' | 'daa';
+const stilvalg = (stil: Stil) => kortValg('explorer', import.meta.env.VITE_PROTOMAPS_KEY, location.origin, stil);
+
+function gemtStil(): Stil {
+  try {
+    return localStorage.getItem(STILNOEGLE) === 'daa' ? 'daa' : 'standard';
+  } catch {
+    return 'standard';
+  }
+}
 
 type Punkt = { lat: number; lon: number };
 
@@ -19,6 +32,7 @@ export function PlaceringsKort({ center, nål, naboer, onNål, fokus }: {
   onNål: (p: Punkt) => void;
   fokus?: Punkt | null;
 }) {
+  const [stil, setStil] = useState<Stil>(gemtStil);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
@@ -39,14 +53,14 @@ export function PlaceringsKort({ center, nål, naboer, onNål, fokus }: {
     if (!container) return;
     const map = new maplibregl.Map({
       container,
-      ...kortValg('explorer', import.meta.env.VITE_PROTOMAPS_KEY, location.origin, 'standard'),
+      ...stilvalg(stil),
       center: center ?? [10, 55.5],
       zoom: center ? 9 : 5,
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('click', (e) => onNålRef.current({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
-    map.on('load', () => {
+    function tilfoejEgneLag(map: maplibregl.Map) {
       map.addSource('naboer', { type: 'geojson', data: punktData(naboerRef.current) });
       map.addLayer({
         id: 'naboer', type: 'circle', source: 'naboer',
@@ -58,11 +72,14 @@ export function PlaceringsKort({ center, nål, naboer, onNål, fokus }: {
         id: 'fokus', type: 'circle', source: 'fokus',
         paint: { 'circle-radius': 14, 'circle-opacity': 0, 'circle-stroke-width': 2, 'circle-stroke-color': T.bordeaux, 'circle-stroke-opacity': 0.7 },
       });
-    });
+    }
+    map.on('style.load', () => tilfoejEgneLag(map));
+    const afmeldTraeMoenster = registrerTraeMoenster(map);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.resize());
     observer?.observe(container);
     return () => {
       observer?.disconnect();
+      afmeldTraeMoenster();
       markerRef.current = null;
       mapRef.current = null;
       map.remove();
@@ -107,5 +124,33 @@ export function PlaceringsKort({ center, nål, naboer, onNål, fokus }: {
     if (fokus) map?.flyTo({ center: [fokus.lon, fokus.lat], zoom: 16 });
   }, [fokus]);
 
-  return <div ref={containerRef} data-testid="placerings-kort" style={{ height: '100%', minHeight: 400, boxSizing: 'border-box', width: '100%', borderRadius: 12, border: `1px solid ${T.line}`, overflow: 'hidden' }} />;
+  function skiftStil(nyStil: Stil) {
+    const map = mapRef.current;
+    if (!map || nyStil === stil) return;
+    // En fuld stilindlæsning udløser style.load, så de egne lag genskabes.
+    map.setStyle(stilvalg(nyStil).style, { diff: false });
+    setStil(nyStil);
+    try {
+      localStorage.setItem(STILNOEGLE, nyStil);
+    } catch {
+      // Kortet kan stadig skifte stil, når browseren blokerer lokal lagring.
+    }
+  }
+
+  return (
+    <div style={{ position: 'relative', height: '100%', minHeight: 400, width: '100%' }}>
+      <div ref={containerRef} data-testid="placerings-kort" style={{ height: '100%', minHeight: 400, boxSizing: 'border-box', width: '100%', borderRadius: 12, border: `1px solid ${T.line}`, overflow: 'hidden' }} />
+      <div role="group" aria-label="Kortstil" style={{ position: 'absolute', top: 10, left: 10, zIndex: 1, display: 'flex', gap: 4 }}>
+        {([['standard', 'Detaljekort'], ['daa', 'Læserens kort']] as const).map(([valg, label]) => (
+          <button key={valg} type="button" aria-pressed={stil === valg} onClick={() => skiftStil(valg)}
+            style={{
+              cursor: 'pointer', padding: '6px 9px', borderRadius: 6, border: `1px solid ${T.lineStrong}`,
+              background: stil === valg ? T.bordeaux : '#fff', color: stil === valg ? T.onBordeaux : T.ink,
+            }}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
