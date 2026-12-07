@@ -18,3 +18,8 @@ describe('kortValg', () => {
     expect(v.style.glyphs).toBe('https://a/kortfiler/glyphs-v1/{fontstack}/{range}.pbf');
   });
 });
+
+it('viser bygninger kun når standardstilen vælges', () => {
+  expect(kortValg('explorer', 'k', 'https://a', 'standard').style.layers.map((lag) => lag.id)).toContain('buildings');
+  expect(kortValg('explorer', 'k', 'https://a').style.layers.map((lag) => lag.id)).not.toContain('buildings');
+});

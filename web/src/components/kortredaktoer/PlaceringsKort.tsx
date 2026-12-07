@@ -1,5 +1,4 @@
-// Kortredaktøren (#602): kort hvor redaktøren klikker eller trækker en nål. Samme grundkort som GeoMap
-// (kortValg), så ingen ny ekstern kilde. Naboer (andre stedes egne punkter) tegnes svagt.
+// Kortredaktøren (#602): detaljeret Protomaps-kort med trækbar nål, nabopunkter og søgering.
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'react';
@@ -8,17 +7,17 @@ import { kortValg } from '../kortValg';
 
 type Punkt = { lat: number; lon: number };
 
-const naboData = (naboer: Punkt[]) => ({
+const punktData = (punkter: Punkt[]) => ({
   type: 'FeatureCollection' as const,
-  features: naboer.map((p) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] } })),
+  features: punkter.map((p) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] } })),
 });
 
-export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
+export function PlaceringsKort({ center, nål, naboer, onNål, fokus }: {
   center: [number, number] | null;
   nål: Punkt | null;
   naboer: Punkt[];
   onNål: (p: Punkt) => void;
-  height?: number;
+  fokus?: Punkt | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -26,19 +25,21 @@ export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
   const onNålRef = useRef(onNål);
   const naboerRef = useRef(naboer);
   const nålRef = useRef(nål);
+  const fokusRef = useRef(fokus);
   const forsteCenter = useRef(true);
-  useEffect(() => { onNålRef.current = onNål; naboerRef.current = naboer; nålRef.current = nål; });
+  useEffect(() => { onNålRef.current = onNål; naboerRef.current = naboer; nålRef.current = nål; fokusRef.current = fokus; });
 
   const tegnNaboer = () => {
     const kilde = mapRef.current?.getSource('naboer') as maplibregl.GeoJSONSource | undefined;
-    kilde?.setData(naboData(naboerRef.current) as never);
+    kilde?.setData(punktData(naboerRef.current));
   };
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
     const map = new maplibregl.Map({
-      container: containerRef.current,
-      ...kortValg('explorer', import.meta.env.VITE_PROTOMAPS_KEY, location.origin),
+      container,
+      ...kortValg('explorer', import.meta.env.VITE_PROTOMAPS_KEY, location.origin, 'standard'),
       center: center ?? [10, 55.5],
       zoom: center ? 9 : 5,
     });
@@ -46,13 +47,26 @@ export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('click', (e) => onNålRef.current({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
     map.on('load', () => {
-      map.addSource('naboer', { type: 'geojson', data: naboData(naboerRef.current) as never });
+      map.addSource('naboer', { type: 'geojson', data: punktData(naboerRef.current) });
       map.addLayer({
         id: 'naboer', type: 'circle', source: 'naboer',
         paint: { 'circle-radius': 4, 'circle-color': T.inkMuted, 'circle-opacity': 0.4 },
       });
+      const p = fokusRef.current;
+      map.addSource('fokus', { type: 'geojson', data: punktData(p ? [p] : []) });
+      map.addLayer({
+        id: 'fokus', type: 'circle', source: 'fokus',
+        paint: { 'circle-radius': 14, 'circle-opacity': 0, 'circle-stroke-width': 2, 'circle-stroke-color': T.bordeaux, 'circle-stroke-opacity': 0.7 },
+      });
     });
-    return () => { markerRef.current = null; mapRef.current = null; map.remove(); };
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.resize());
+    observer?.observe(container);
+    return () => {
+      observer?.disconnect();
+      markerRef.current = null;
+      mapRef.current = null;
+      map.remove();
+    };
     // Kortet oprettes én gang; center/nål/naboer følges af effekterne nedenfor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -86,5 +100,12 @@ export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
 
   useEffect(tegnNaboer, [naboer]);
 
-  return <div ref={containerRef} data-testid="placerings-kort" style={{ height, width: '100%', borderRadius: 12, border: `1px solid ${T.line}`, overflow: 'hidden' }} />;
+  useEffect(() => {
+    const map = mapRef.current;
+    const kilde = map?.getSource<maplibregl.GeoJSONSource>('fokus');
+    kilde?.setData(punktData(fokus ? [fokus] : []));
+    if (fokus) map?.flyTo({ center: [fokus.lon, fokus.lat], zoom: 16 });
+  }, [fokus]);
+
+  return <div ref={containerRef} data-testid="placerings-kort" style={{ height: '100%', minHeight: 400, boxSizing: 'border-box', width: '100%', borderRadius: 12, border: `1px solid ${T.line}`, overflow: 'hidden' }} />;
 }
