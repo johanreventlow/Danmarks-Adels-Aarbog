@@ -149,10 +149,15 @@ INGEN = {"schema_version": ap.SCHEMA_VERSION, "import_key": "krydstjek-test", "p
          "runner_output": [], "afgoerelser": []}
 
 
-def _afg(stoppet, valg, sha=None):
+def _afg(stoppet, valg, sha=None, foraelder=None):
     """Krydstjekkets afgørelsesfil: `valg` er {record_key: valg}; input_sha256 er afvigelsens fra den stoppede kørsel
-    (eller `sha`, fx for en record uden afvigelse)."""
-    shaer = {a["record_key"]: a["input_sha256"] for a in stoppet["afviger"]}
+    (recordens første afvigelse, eller den med forælderen i `foraelder` = {record_key: forælder}; `sha` fx for en
+    record uden afvigelse)."""
+    foraelder = foraelder or {}
+    shaer = {}
+    for a in stoppet["afviger"]:
+        if a["record_key"] not in shaer and foraelder.get(a["record_key"], a["foraelder"]) == a["foraelder"]:
+            shaer[a["record_key"]] = a["input_sha256"]
     afg = [{"noegle": {"record_key": rk, "klasse": "record_placement"}, "art": "gennemsyn", "valg": v,
             "input_sha256": sha or shaer.get(rk, "0" * 64), "profile_id": PROFIL["profile_id"],
             "begrundelse": "opdigtet"} for rk, v in sorted(valg.items())]
@@ -247,6 +252,26 @@ def test_par_forkert_ab_lukker_ikke_cb():
     assert [(a["record_key"], a["foraelder"], a["forskel"]) for a in efter["afviger"]] == [("B", "C", "0")]
     assert efter["par_forkert"] == [] and efter["forældede_afgoerelser"] == ["B"]
     assert efter["afviger"][0]["input_sha256"] != foer["afviger"][0]["input_sha256"]
+
+
+def test_par_forkert_ab_lukker_ikke_c_klausul():
+    """B er barn i A's klausul (parret A-B afviger: samme led) og i C's klausul, der afvises (antal 3, kun B og D
+    fundet). Porten viser hver afvigelse for sig; par_forkert på A-B og på D's plads i C's klausul lukker kun de to:
+    B's plads i C's klausul (antal_afviger) står stadig, og kæden stopper."""
+    pl = [_pl("A", 1, 1), _pl("C", 2, 1), _pl("B", 3, 1), _pl("D", 4, 2)]
+    eksport = {"klausuler": [_kl("A", 3), _kl("C", 3, 4, count=3)], "s3_navne": []}
+    preview = _preview(pl)
+    stoppet = _port(eksport, preview)
+    assert sorted((a["record_key"], a["foraelder"], a["forskel"]) for a in stoppet["afviger"]) == [
+        ("B", "A", "0"), ("B", "C", "antal_afviger"), ("D", "C", "antal_afviger")]
+    afg = _afg(stoppet, {"B": "par_forkert", "D": "par_forkert"}, foraelder={"B": "A"})
+    res = _port(eksport, preview, afg)
+    assert [(a["record_key"], a["foraelder"], a["forskel"], a["par_kilde"]) for a in res["afviger"]] == [
+        ("B", "C", "antal_afviger", "klausul")]
+    assert res["par_forkert"] == ["B", "D"] and res["forældede_afgoerelser"] == []
+    # hold_tilbage tager stadig hele recorden ud: alle B's afvigelser er væk.
+    res = _port(eksport, preview, _afg(stoppet, {"B": "hold_tilbage", "D": "par_forkert"}))
+    assert res["afviger"] == [] and res["hold_tilbage"] == ["B"]
 
 
 def test_frisk_koersel_bruger_preview():

@@ -43,16 +43,22 @@ def _linje(p: dict) -> tuple:
     return (p.get("slaegt_slug"), p["entry_code"])
 
 
-def krydstjek(par: list[dict], placeringer: list[dict], uparret=()) -> dict:
+def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: bool = False) -> dict:
+    """``alle=False`` (5c-1): hvert barn står højst én gang i ``afviger`` (den første afvigelse). ``alle=True``
+    (kædens port): hver afvigelse står for sig, én pr. (barn, forælder, forskel), så en afgørelse kan bindes til
+    netop den ene."""
     # En placering uden record_key er ikke en record (5c-1's rækker kan mangle den): den ignoreres, som om den ikke fandtes.
     pl = {p["record_key"]: p for p in placeringer if p.get("record_key") is not None}
     afviger: list[dict] = []
     flagget: set[str] = set()
+    set_: set = set()
     testet_ok: set[str] = set()
     testet: set[str] = set()
 
     def afvig(barn: str, foraelder: str, forskel: str) -> None:
-        if barn not in flagget:
+        hvad = (barn, foraelder, forskel) if alle else barn
+        if hvad not in set_:
+            set_.add(hvad)
             flagget.add(barn)
             afviger.append({"record_key": barn, "foraelder": foraelder, "forskel": forskel})
 
@@ -110,30 +116,35 @@ def _med_kilde(afviger: list[dict], par: list[dict], grundlag: dict) -> list[dic
 
 
 def _udfald(udledt: dict, placeringer: list[dict], holdt: set, forkert: set) -> dict:
-    """krydstjek over udledningen med menneskets valg anvendt: de tilbageholdte er ikke aktive, og par_forkert afviser
-    barnets par (barnet er da også ude af klausulafvigerne)."""
-    udeladt = holdt | forkert
+    """krydstjek (alle afvigelser) over udledningen med menneskets valg anvendt. De tilbageholdte er ikke aktive.
+    ``forkert`` er de afgjorte afvigelser {(barn, forælder, forskel)}: en parafvigelse fjerner kun parret
+    (barn, forælder); en klausulafvigelse fjerner kun barnet fra den klausul (forælderens, samme grund). Barnets
+    øvrige par og klausuler testes stadig."""
     aktive = [p for p in placeringer if p["record_key"] not in holdt]
-    par = [p for p in udledt["par"] if p["child"] not in forkert]
+    forkerte_par = {(b, f) for b, f, forskel in forkert if forskel not in KLAUSUL_AFVIGERE}
+    par = [p for p in udledt["par"] if (p["child"], p["parent"]) not in forkerte_par]
     uparret = []
     for u in udledt["uparret"]:
         if u["grund"] in KLAUSUL_AFVIGERE:
-            u = {**u, "noegle": {**u["noegle"], "boern": [b for b in u["noegle"].get("boern", [])
-                                                         if b not in udeladt]}}
+            f = u["noegle"]["record_key"]
+            u = {**u, "noegle": {**u["noegle"], "boern": [
+                b for b in u["noegle"].get("boern", []) if b not in holdt and (b, f, u["grund"]) not in forkert]}}
         uparret.append(u)
-    return krydstjek(par, aktive, uparret)
+    return krydstjek(par, aktive, uparret, alle=True)
 
 
 def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict) -> dict:
-    """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort.
+    """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort: hver afvigelse for sig,
+    én pr. (barn, forælder, forskel).
 
     ``placeringer_grundlag`` er de placeringer, S4 skriver: grundlaget i de verificerede S4-operationer (et element,
     fase 1 sagde `nej` til, har ingen operation og er derfor ikke med). ``pakke`` er afgørelsesfilen (kun
     record_placement med hold_tilbage / par_forkert). En afgørelse gælder kun den konkrete afvigelse, den blev truffet om
-    (``afvigelse_input_sha256``): afvigelserne beregnes først uden afgørelser, afgørelserne afspilles mod dem, og
-    krydstjekket køres igen med de gyldige valg. hold_tilbage: placeringen tages ud af S4 (og dermed af testen);
-    par_forkert: barnets par afvises, og placeringen er utestet. En afgørelse uden en aktuel afvigelse at passe til er
-    forældet og står i ``forældede_afgoerelser`` (den stille forsvinder ikke). Hver afviger har ``par_kilde`` og den
+    (``afvigelse_input_sha256``): afvigelserne beregnes først uden afgørelser, hver afgørelse afspilles mod sin records
+    afvigelser, og krydstjekket køres igen med de gyldige valg. hold_tilbage: placeringen tages ud af S4 (og dermed af
+    testen); par_forkert: kun den afgjorte afvigelse lukkes (parret med forælderen, eller barnets plads i forælderens
+    klausul); barnets andre afvigelser står stadig. En afgørelse uden en aktuel afvigelse at passe til er forældet og
+    står i ``forældede_afgoerelser`` (den stille forsvinder ikke). Hver afviger har ``par_kilde`` og den
     ``input_sha256``, en afgørelse skal bære. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte
     records) og ``uparret``-tællinger.
     """
@@ -142,19 +153,31 @@ def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict)
     # Parrene udledes af ALLE placeringer: en tilbageholdt post ændrer ikke, hvad klausulen siger (antal, interval).
     udledt = foraeldre_par.udled_par({**eksport, "placeringer": placeringer})
     uafgjort = _med_kilde(_udfald(udledt, placeringer, set(), set())["afviger"], udledt["par"], grundlag)
-    aktuelle = {afgoerelse_noegle_tekst(art, {"klasse": PLACERING_KLASSE, "record_key": a["record_key"]}):
-                a["input_sha256"] for a in uafgjort for art in ARTER}
-    afspilning = replay(pakke, aktuelle, {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]})
-    valg = {a["noegle"]["record_key"]: a["valg"] for a in afspilning.gyldige
-            if a["noegle"].get("klasse") == PLACERING_KLASSE}
+    pr_record: dict[str, dict] = {}
+    for a in uafgjort:
+        pr_record.setdefault(a["record_key"], {})[a["input_sha256"]] = a
+    profiler = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
+    gyldige, forældede = [], []
+    # Hver afgørelse afspilles for sig mod sin records afvigelser: aktuel er den afvigelse, den passer til (ellers en
+    # anden af recordens, eller ingen), så replay afgør gyldig/forældet på input og profil som for andre afgørelser.
+    for afg in pakke["afgoerelser"]:
+        rk = afg["noegle"].get("record_key")
+        shaer = pr_record.get(rk, {})
+        aktuel = afg["input_sha256"] if afg["input_sha256"] in shaer else next(iter(sorted(shaer)), None)
+        aktuelle = {} if aktuel is None else {afgoerelse_noegle_tekst(afg["art"], afg["noegle"]): aktuel}
+        afspilning = replay({**pakke, "afgoerelser": [afg]}, aktuelle, profiler)
+        gyldige += [(a, shaer[a["input_sha256"]]) for a in afspilning.gyldige
+                    if a["noegle"].get("klasse") == PLACERING_KLASSE]
+        forældede += afspilning.forældede
     i_s4 = set(grundlag)
-    holdt = {k for k, v in valg.items() if v == PLACERING_HOLD_TILBAGE and k in i_s4}
-    forkert = {k for k, v in valg.items() if v == PLACERING_PAR_FORKERT}
+    holdt = {a["noegle"]["record_key"] for a, _ in gyldige
+             if a["valg"] == PLACERING_HOLD_TILBAGE and a["noegle"]["record_key"] in i_s4}
+    forkert = {(d["record_key"], d["foraelder"], d["forskel"]) for a, d in gyldige if a["valg"] == PLACERING_PAR_FORKERT}
     res = _udfald(udledt, placeringer, holdt, forkert)
     res["afviger"] = _med_kilde(res["afviger"], udledt["par"], grundlag)
     res["hold_tilbage"] = sorted(holdt)
-    res["par_forkert"] = sorted(forkert & i_s4)
-    res["forældede_afgoerelser"] = sorted({a["noegle"]["record_key"] for a in afspilning.forældede})
+    res["par_forkert"] = sorted({b for b, _, _ in forkert} & i_s4)
+    res["forældede_afgoerelser"] = sorted({a["noegle"]["record_key"] for a in forældede})
     res["uparret"] = _tael(udledt["uparret"])
     return res
 
