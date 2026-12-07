@@ -10,8 +10,8 @@ export type VaabenOversigt<M> = {
 };
 
 // Farvebilledet er våbnets første brugbare billede, der ikke er et mærke. Har våbnet kun sit eget mærke, er det også
-// farvebilledet: ét billede kan være begge dele, fordi web tegner det lille mærke gennem årbogsfiltret
-// (projektejeren 7/12). Et medie, der er mærke for et andet våben (erMaerke), bliver aldrig farve.
+// farvebilledet: ét billede kan være begge dele (projektejeren 7/12); med årbogstonen slået til tegner web det lille
+// mærke gennem årbogsfiltret (SlaegtsMaerke, foreløbig slået fra). Et medie, der er mærke for et andet våben (erMaerke), bliver aldrig farve.
 export function vaabenFarve<M extends { maerke?: boolean }>(
   medier: readonly M[], brugbar: (m: M) => boolean, erMaerke: (m: M) => boolean = (m) => m.maerke === true,
 ): M | null {
