@@ -31,7 +31,7 @@ describe('kortStatus', () => {
 
 const ks = (id: string, parent: string | null, lat: number | null): KortSted => ({
   id, navn: id, type: 'by', parent_id: parent, lat, lon: lat, koord_kilde: null, koord_sikkerhed: null,
-  wikidata_qid: null, fakta: 0, godser: 0, laast_7b: false,
+  wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false,
 });
 const kg = (id: string, stedId: string | null): KortGods => ({ id, navn: id, slags: null, sted_id: stedId, ejerforhold: 0, laast_7b: false });
 
