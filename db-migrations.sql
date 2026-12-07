@@ -57346,7 +57346,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
       FROM private.creation_import_write w
       JOIN private.creation_import i ON i.id = w.import_id
      WHERE w.tabel = p_tabel
-       AND (w.pk->>'id')::bigint = p_id
+       AND w.pk = jsonb_build_object('id', p_id)
        AND i.status <> 'fortrudt'
        AND i.vindue_lukket_at IS NULL);
 $kortred_7b_aaben$;
@@ -57495,6 +57495,11 @@ BEGIN
   END IF;
   IF private.kortred_7b_aaben('estate', p_estate_id) THEN
     RAISE EXCEPTION 'KORTRED_7B_AABEN: gods % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_estate_id
+      USING ERRCODE = '55000';
+  END IF;
+  -- Det nye godssted får godsets sted som forælder (parent_id); er det skrevet af en åben 7b-import, ville fortrydelsen blokere.
+  IF v_sted IS NOT NULL AND private.kortred_7b_aaben('place', v_sted) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: godsets sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_sted
       USING ERRCODE = '55000';
   END IF;
   PERFORM begin_change_set('kortredaktoer',

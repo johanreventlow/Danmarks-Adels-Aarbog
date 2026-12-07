@@ -346,7 +346,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.place WHERE id = v_nyt) OR (SELECT godssted_id FROM public.estate WHERE id = v_a) IS NOT NULL THEN
     RAISE EXCEPTION 'FEJL: fortryd af gods-sættet fjernede ikke stedet / godssted_id';
   END IF;
-  -- Sted-sættet: sæt Testsogn flyttet → fortryd → førtilstanden (Wikidata-punktet).
+  -- Sted-sættet: et friskt sted med Wikidata-punkt og QID flyttes → fortryd → førtilstanden (kilde wikidata, punkt, QID).
+  INSERT INTO public.place(navn,type,lat,lon,koord_kilde,koord_sikkerhed,wikidata_qid)
+    VALUES ('Testby (fortryd)','by',55.5,10.5,'wikidata','sikker','Q999003') RETURNING id INTO v_sogn;
   SELECT * INTO v_foer FROM public.place WHERE id = v_sogn;
   PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 56.5, 11.5, ''sikker'')', v_sogn));
   IF (SELECT koord_kilde FROM public.place WHERE id = v_sogn) <> 'redaktoer' THEN RAISE EXCEPTION 'FEJL: flyt gav ikke redaktoer'; END IF;
@@ -362,7 +364,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.place p WHERE p.id = v_sogn AND p.lat IS NOT DISTINCT FROM v_foer.lat
                     AND p.lon IS NOT DISTINCT FROM v_foer.lon AND p.koord_kilde IS NOT DISTINCT FROM v_foer.koord_kilde
                     AND p.koord_sikkerhed IS NOT DISTINCT FROM v_foer.koord_sikkerhed
-                    AND p.wikidata_qid IS NOT DISTINCT FROM v_foer.wikidata_qid) THEN
+                    AND p.wikidata_qid IS NOT DISTINCT FROM v_foer.wikidata_qid
+                    AND p.koord_kilde = 'wikidata' AND p.lat = 55.5 AND p.lon = 10.5 AND p.wikidata_qid = 'Q999003') THEN
     RAISE EXCEPTION 'FEJL: fortryd af sted-sættet gav ikke førtilstanden tilbage';
   END IF;
 END
@@ -373,7 +376,7 @@ $t9$;
 -- FK-kæden (source, writer-profil, autorisation, batch) springes over med session_replication_role = replica (kræver
 -- superbruger; CHECK'erne gælder stadig).
 DO $t10$
-DECLARE v_gaard bigint := pg_temp.kr_id('gaard'); v_d bigint := pg_temp.kr_id('d'); v_imp uuid := gen_random_uuid(); v_src bigint;
+DECLARE v_gaard bigint := pg_temp.kr_id('gaard'); v_d bigint := pg_temp.kr_id('d'); v_imp uuid := gen_random_uuid(); v_src bigint; v_p7 bigint; v_e bigint;
   v_p jsonb := jsonb_build_array(jsonb_build_object('profile_id', 'kr-profil', 'profile_sha256', repeat('a', 64)));
 BEGIN
   INSERT INTO public.source(titel) VALUES ('Testkilde (kortredaktør)') RETURNING id INTO v_src;
@@ -384,6 +387,15 @@ BEGIN
     VALUES (v_imp,gen_random_uuid(),1,'place',jsonb_build_object('id',v_gaard),'INSERT','slettes',true);
   INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
     VALUES (v_imp,gen_random_uuid(),2,'estate',jsonb_build_object('id',v_d),'INSERT','slettes',true);
+  -- En skriverække med uuid som pk-id (som private.reimport_batch): prædikatet må ikke kaste 22P02 på den.
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+    VALUES (v_imp,gen_random_uuid(),3,'private.reimport_batch',jsonb_build_object('id',gen_random_uuid()),'INSERT','audit',true);
+  -- M2: et gods, hvis sted en åben 7b-import har skrevet.
+  INSERT INTO public.place(navn,type) VALUES ('Teststed (7b)','by') RETURNING id INTO v_p7;
+  INSERT INTO public.estate(navn,sted_id) VALUES ('Testgods E',v_p7) RETURNING id INTO v_e;
+  INSERT INTO kr_id VALUES ('e',v_e);
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+    VALUES (v_imp,gen_random_uuid(),4,'place',jsonb_build_object('id',v_p7),'INSERT','slettes',true);
   SET LOCAL session_replication_role = origin;
   PERFORM set_config('kr.import', v_imp::text, true);
   IF NOT private.kortred_7b_aaben('place', v_gaard) OR NOT private.kortred_7b_aaben('estate', v_d)
@@ -394,6 +406,9 @@ END
 $t10$;
 SELECT pg_temp.kr_afvist('sted i åben 7b', format('SELECT public.red_placer_sted(%s, 55.5, 10.5, ''sikker'')', pg_temp.kr_id('gaard')), '55000', 'KORTRED_7B_AABEN');
 SELECT pg_temp.kr_afvist('gods i åben 7b', format('SELECT public.red_placer_gods(%s, 55.5, 10.5, ''sikker'')', pg_temp.kr_id('d')), '55000', 'KORTRED_7B_AABEN');
+SELECT pg_temp.kr_afvist('gods på 7b-skrevet sted', format('SELECT public.red_placer_gods(%s, 55.5, 10.5, ''sikker'')', pg_temp.kr_id('e')), '55000', 'KORTRED_7B_AABEN');
+-- Med uuid-rækken i skriveloggen virker en placering af et uberørt sted stadig (ingen 22P02).
+SELECT pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 55.7, 10.7, ''sikker'')', pg_temp.kr_id('sogn')));
 DO $t10b$
 DECLARE v jsonb := pg_temp.kr_liste();
 BEGIN
