@@ -259,6 +259,11 @@ test('buildGeo: et sammenlagt gods får ejerskaber under det kanoniske id og kun
   });
 });
 
+test('buildGeo: et ejerskab på et foldet alias tæller på den kanoniske ejer', () => {
+  const geo = buildGeo({ ...kortgrundlag, ejerskaber: [{ ...ejerskab, personId: 'alias1' }] }, { alias1: 'p1' });
+  expect(geo.byEstate['70'].aar).toEqual([{ fra: 1720, til: 1730, omtrentlig: false, relationId: 'r1' }]);
+});
+
 // Kort spor 2: effektiv koordinat (opdigtede steder) --------------------------
 const steder2: RawPlace[] = [
   { id: 100, navn: 'Landet', lat: 56, lon: 10, type: 'land' },

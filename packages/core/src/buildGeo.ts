@@ -111,7 +111,7 @@ export function buildGeo(
   });
 
   for (const e of ejerskaber) {
-    const ejer = personById.get(e.personId);
+    const ejer = personById.get(cid(e.personId)); // samme_som: et alias' ejerskab tæller på den kanoniske ejer
     if (!ejer) continue;
     const punkt = byEstate[estateIdKanonisk(e.estateId)];
     if (!punkt) continue;
