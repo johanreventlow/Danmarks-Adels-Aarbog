@@ -8,6 +8,7 @@ import { sampleUrl, samples } from '../samples';
 import { MethodSelect } from './controls';
 import { download } from './files';
 import { HeraldicLegend } from './HeraldicLegend';
+import { MethodFilter, useHiddenMethods } from './MethodFilter';
 import type { LabImage } from './ImagePicker';
 
 export interface ViewProps {
@@ -92,6 +93,7 @@ export function Compare({ width, onWidth, source, onZoom, ...props }: Omit<ViewP
   width: number; onWidth: (width: number) => void; source?: SourceImage; onZoom: (id: MethodId, trigger: HTMLButtonElement) => void;
 }) {
   const [mode, setMode] = useState<ExportMode>('shown');
+  const filter = useHiddenMethods();
   return (
     <>
       <div className="view-tools">
@@ -102,10 +104,12 @@ export function Compare({ width, onWidth, source, onZoom, ...props }: Omit<ViewP
             <option value="transparent">Transparent</option>
           </select>
         </label>
+        <MethodFilter {...filter} />
       </div>
+      {filter.hidden.length === methods.length && <p className="method-pending">Alle metoder er fravalgt.</p>}
       <div className="compare-scroll">
         <div className="method-grid" style={{ '--comparison-width': `${width + 26}px` } as CSSProperties}>
-          {methods.map(method => (
+          {methods.filter(method => !filter.hidden.includes(method.id)).map(method => (
             <MethodCard key={`${props.image.id}|${method.id}`} {...props} method={method.id} width={width}
               source={source} mode={mode} onZoom={onZoom} />
           ))}
