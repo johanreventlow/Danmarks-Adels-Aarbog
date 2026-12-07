@@ -743,7 +743,8 @@ Trin 1-3 kan også køres samlet med ende-til-ende-scriptets kopi-tilstand (nede
 `ANALYZE import_kontrol.snapshot;` før kontrollen, samt `ANALYZE import_kontrol.snapshot_kontrolraekke;` hvis tabellen findes.
 Task 13 målte ca. 154.000 før- og 164.000 efterrækker. Uden frisk statistik blev RØRT afbrudt efter 9.292 s og ramte
 120 s timeout ved gentagelse med autovacuum slået fra. Efter 1 s `ANALYZE` tog hele `uberoert.sql` 6 s. Snapshots tog
-18 s og 90 s (ca. 318.000 rækker i tabellen efter det andet). Årsagen til forskellen er uafklaret.
+18 s og 90 s (ca. 318.000 rækker i tabellen efter det andet). Årsagen til forskellen er uafklaret. Med
+rettelsen og autovacuum slået fra tog et tredje snapshot 21 s og `uberoert.sql` bagefter 5 s.
 
 ## Ende-til-ende (Task 12)
 
