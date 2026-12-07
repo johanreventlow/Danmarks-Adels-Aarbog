@@ -90,16 +90,28 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     let besked;
     try { besked = JSON.parse(e.data); } catch { return; }
     switch (besked?.t) {
-      case 'steder':
+      case 'steder': {
         if (besked.v < stederVersion) return;
         stederVersion = besked.v;
-        map.getSource('steder').setData(geojson(besked.steder.map(sted => ({
-          type: 'Feature', properties: sted, geometry: { type: 'Point', coordinates: [sted.lon, sted.lat] },
-        }))));
+        const almindelige = [];
+        const daempede = [];
+        for (const sted of besked.steder) {
+          const features = sted.daempet ? daempede : almindelige;
+          features.push({
+            type: 'Feature', properties: sted, geometry: { type: 'Point', coordinates: [sted.lon, sted.lat] },
+          });
+        }
+        map.getSource('steder').setData(geojson(almindelige));
+        map.getSource('steder-daempede').setData(geojson(daempede));
         break;
+      }
       case 'valgt':
-        map.setPaintProperty('sted', 'circle-radius', radiusMedValg(besked.noegle));
-        map.setFilter('stednavn', valgtFilter(besked.noegle));
+        for (const lag of ['sted', 'sted-daempet']) {
+          map.setPaintProperty(lag, 'circle-radius', radiusMedValg(besked.noegle));
+        }
+        for (const lag of ['stednavn', 'stednavn-daempet']) {
+          map.setFilter(lag, valgtFilter(besked.noegle));
+        }
         break;
       case 'placering':
         map.getSource('placering').setData(placeringGeojson(besked.her));
@@ -141,10 +153,13 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   let senesteTryk = 0;
   async function tryk(e) {
     const trykNr = ++senesteTryk;
-    if (!map.isSourceLoaded('steder')) return;
+    const lag = [];
+    if (map.isSourceLoaded('steder')) lag.push('sted', 'klynge');
+    if (map.isSourceLoaded('steder-daempede')) lag.push('sted-daempet');
+    if (lag.length === 0) return;
     const { x, y } = e.point;
     const halv = TRYKMAAL / 2;
-    const fund = map.queryRenderedFeatures([[x - halv, y - halv], [x + halv, y + halv]], { layers: ['sted', 'klynge'] });
+    const fund = map.queryRenderedFeatures([[x - halv, y - halv], [x + halv, y + halv]], { layers: lag });
     const afstandTilFinger = (feature) => {
       const [lon, lat] = feature.geometry.coordinates;
       const fingerLon = e.lngLat?.lng ?? lon;
@@ -183,10 +198,16 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     map.addSource('steder', {
       type: 'geojson', data: geojson(), cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
     });
+    map.addSource('steder-daempede', { type: 'geojson', data: geojson(), cluster: false });
     map.addSource('placering', { type: 'geojson', data: geojson() });
     map.addLayer({ id: 'noejagtighed', type: 'fill', source: 'placering',
       filter: ['==', ['geometry-type'], 'Polygon'],
       paint: { 'fill-color': '${Colors.gold}', 'fill-opacity': 0.16 } });
+    map.addLayer({ id: 'sted-daempet', type: 'circle', source: 'steder-daempede',
+      paint: { 'circle-radius': radiusMedValg(null),
+        'circle-color': ['case', ['==', ['get', 'omtrentlig'], 'alle'], 'transparent', '${Colors.inkMuted}'],
+        'circle-opacity': 0.45, 'circle-stroke-width': 2,
+        'circle-stroke-color': '${Colors.inkMuted}', 'circle-stroke-opacity': 0.45 } });
     map.addLayer({ id: 'klynge', type: 'circle', source: 'steder', filter: ['has', 'point_count'],
       paint: { 'circle-color': '${Colors.bordeaux}',
         'circle-radius': ['step', ['get', 'point_count'], 14, 5, 18, 20, 24] } });
@@ -202,10 +223,12 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     map.addLayer({ id: 'stedantal', type: 'symbol', source: 'steder', filter: enkeltsted,
       layout: { ...kortskrift, 'text-field': '{antal}', 'text-offset': [1.15, 0], 'text-anchor': 'left' },
       paint: tekstfarve });
-    map.addLayer({ id: 'stednavn', type: 'symbol', source: 'steder', filter: valgtFilter(null),
-      layout: { ...kortskrift, 'text-field': '{navn}', 'text-offset': [0, -1.15], 'text-anchor': 'bottom',
-        'text-size': 14, 'text-allow-overlap': true },
-      paint: tekstfarve });
+    for (const [id, source] of [['stednavn', 'steder'], ['stednavn-daempet', 'steder-daempede']]) {
+      map.addLayer({ id, type: 'symbol', source, filter: valgtFilter(null),
+        layout: { ...kortskrift, 'text-field': '{navn}', 'text-offset': [0, -1.15], 'text-anchor': 'bottom',
+          'text-size': 14, 'text-allow-overlap': true },
+        paint: tekstfarve });
+    }
     // Egen placering øverst og i guld og blæk, ikke stedernes bordeaux, så den ikke kan forveksles med et sted.
     map.addLayer({ id: 'egen-placering-glorie', type: 'circle', source: 'placering',
       filter: ['==', ['geometry-type'], 'Point'],
