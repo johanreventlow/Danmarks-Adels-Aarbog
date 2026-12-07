@@ -51,6 +51,9 @@ export interface GradientSettings {
   stops: ThemeStop[];
   goldAccent: GoldAccent;
   toneBias: number;
+  /** Gradientkortets egen kontrast og gamma, oven i de fælles (påvirker også linjemetodernes tonefald). */
+  contrast: number;
+  gamma: number;
 }
 
 export interface HatchSettings {

@@ -292,6 +292,10 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
               </label>
               <Slider label="Toneforskydning" min={-1} max={1} value={gradient.toneBias}
                 onChange={toneBias => updateGradient({ toneBias })} />
+              <Slider label="Kontrast (gradientkort)" min={-1} max={1} value={gradient.contrast}
+                onChange={contrast => updateGradient({ contrast })} />
+              <Slider label="Gamma (gradientkort)" min={0.2} max={3} value={gradient.gamma}
+                onChange={gamma => updateGradient({ gamma })} />
               <div className="gradient-strip" role="img" aria-label="Gradientpaletten fra skygge til højlys"
                 style={{ backgroundImage: `linear-gradient(90deg, ${swatches.join(',')})` }} />
               <div className="gradient-stops">

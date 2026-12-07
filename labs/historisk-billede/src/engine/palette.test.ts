@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hexToRgb } from './color';
 import { color } from '../theme';
 import { buildLut, compensateForMultiply, DEFAULT_INK, DEFAULT_PAPER, gradientLut, sampleLut, toTableValues } from './palette';
-import { DEFAULT_SETTINGS, mergeSettings } from './settings-io';
+import { DEFAULT_SETTINGS, mergeSettings, parseSettings } from './settings-io';
 import { paperHex } from './theme';
 
 const grayscale = [{ pos: 0, color: '#000000' }, { pos: 1, color: '#ffffff' }];
@@ -69,5 +69,32 @@ describe('Gradientpaletten', () => {
     expect(entry(lut, 0)).toEqual(Array.from(hexToRgb(color.ink)));
     expect(DEFAULT_INK).toBe(color.ink);
     expect(DEFAULT_PAPER).toBe(color.surfaceRaised);
+  });
+});
+
+describe('Gradientkortets egen kontrast og gamma', () => {
+  const sum = (lut: Uint8ClampedArray, i: number) => entry(lut, i).reduce((a, b) => a + b, 0);
+
+  it('har kontrast 0,2 og gamma 0,85 som standard', () => {
+    expect(DEFAULT_SETTINGS.methods.gradient).toMatchObject({ contrast: 0.2, gamma: 0.85 });
+  });
+
+  it('gør mellemtoner og skygger mørkere end en neutral palet, men lader papiret stå', () => {
+    const plain = gradientLut(mergeSettings({ global: { blend: 'normal' }, methods: { gradient: { contrast: 0, gamma: 1 } } }), 'transparent');
+    const standard = gradientLut(mergeSettings({ global: { blend: 'normal' } }), 'transparent');
+    for (const i of [40, 90, 128]) expect(sum(standard, i)).toBeLessThan(sum(plain, i));
+    expect(entry(standard, 255)).toEqual(entry(plain, 255));
+  });
+
+  it('virker oven i de fælles toneindstillinger', () => {
+    const global = { blend: 'normal' as const, gamma: 1.3 };
+    const both = gradientLut(mergeSettings({ global }), 'transparent');
+    const onlyGlobal = gradientLut(mergeSettings({ global, methods: { gradient: { contrast: 0, gamma: 1 } } }), 'transparent');
+    expect(both).not.toEqual(onlyGlobal);
+  });
+
+  it('afviser kontrast og gamma uden for skydernes område', () => {
+    expect(() => parseSettings('{"version":2,"methods":{"gradient":{"contrast":2}}}')).toThrow(/Gradientkortets kontrast/);
+    expect(() => parseSettings('{"version":2,"methods":{"gradient":{"gamma":0.1}}}')).toThrow(/Gradientkortets gamma/);
   });
 });

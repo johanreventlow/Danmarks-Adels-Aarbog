@@ -2,7 +2,7 @@ import { clamp, hexToRgb } from './color';
 import type { Rgb } from './color';
 import { color } from '../theme';
 import { effectiveBlend, paperHex, stopHex } from './theme';
-import { buildToneLut } from './tone';
+import { applyTone, buildToneLut } from './tone';
 import type { ExportMode, GoldAccent, LabSettings, Stop } from './types';
 
 interface LutOptions {
@@ -67,11 +67,13 @@ export const DEFAULT_PAPER = color.surfaceRaised;
 // Ved multiply kompenseres for papiret, så højlyset giver papirets egen farve når det ganges med papiret.
 export function gradientLut(settings: LabSettings, mode: ExportMode = 'shown'): Uint8ClampedArray {
   const { global, methods } = settings;
-  const { stops, goldAccent, toneBias } = methods.gradient;
+  const { stops, goldAccent, toneBias, contrast, gamma } = methods.gradient;
+  // Først de fælles toneindstillinger, så gradientkortets egne (kontrast om midten og gamma).
+  const toneLut = buildToneLut(global, global.inkIntensity).map(l => applyTone(l, { brightness: 0, contrast, gamma }));
   const lut = buildLut(stops.map(stop => ({ pos: stop.pos, color: stopHex(stop.color, global) })), {
     goldAccent: { ...goldAccent, color: color.gold },
     toneBias,
-    toneLut: buildToneLut(global, global.inkIntensity),
+    toneLut,
   });
   return mode === 'shown' && effectiveBlend(global) === 'multiply'
     ? compensateForMultiply(lut, paperHex(global))
