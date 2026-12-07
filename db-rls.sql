@@ -805,6 +805,8 @@ BEGIN
     'public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)',
     'public.red_saet_estate(bigint,text,text)',
     'public.red_saet_portraet(bigint,bigint)',
+    'public.red_saet_vaaben(text,bigint,bigint)',
+    'public.red_saet_vaabenmaerke(bigint,bigint)',
     'public.red_samme_som(bigint,bigint)',
     'public.red_sammenlaeg_estate(bigint,bigint)',
     'public.red_seal_identity_control_run(uuid,text,text)',
