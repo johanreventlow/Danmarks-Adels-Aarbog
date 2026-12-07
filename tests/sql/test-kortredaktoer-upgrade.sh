@@ -9,7 +9,7 @@
 # 1) Frisk reference (bootstrap + schema + rls): hele kataloget; verify-enheden kortredaktoer-602 grøn.
 # 2) Prod-formet base (<base>): enheden rød med »mangler«; blokken i én transaktion: kataloget = frisk, enheden grøn;
 #    blokken to gange ændrer ikke kataloget, og anden kørsel tager ingen ACCESS EXCLUSIVE-lås på place (R8); blokkens
-#    SET LOCAL gælder ikke efter den. Mutationer af enheden (rullet tilbage) → præcis FEJL-tekst. De to SQL-tests
+#    SET LOCAL gælder ikke efter den. Mutationer af enheden (rullet tilbage) → præcis VERIFY_FAILED-tekst. De to SQL-tests
 #    (test-kortredaktoer, test-kortredaktoer-slettevagt) er grønne på den opgraderede base.
 # 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = frisk.
 # 4) Fuld db-verify (CI's runner) på en anden, ens opgraderet base.
@@ -17,7 +17,7 @@
 #    den rent (KORTRED_FORTRYD_IKKE_DEPLOYET) og ændrer intet; efter blok + to sæt skrevet med writerne → kataloget =
 #    basens, enheden rød; sættene fortrydes uden force uden divergenser (data som før); anden kørsel fejler rent; blokken
 #    igen: kataloget = frisk.
-# Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de tre baser, scriptet selv oprettede (<præfiks>_f, _p,
+# Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de fire baser, scriptet selv oprettede (<præfiks>_f, _p,
 # _v, _r); ved fejl står de tilbage.
 set -euo pipefail
 

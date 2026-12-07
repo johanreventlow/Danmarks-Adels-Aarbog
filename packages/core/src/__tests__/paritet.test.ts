@@ -20,7 +20,7 @@ const IKKE_RECORDFANER = 'bevidst udeladt på mobil: ingen narrativ-recordfaner 
 const IKKE_SLET_HELT = 'bevidst udeladt på mobil: ingen »Slet helt« (decisions.md:304, paritetsrapport 2.6)';
 const IKKE_OCR = 'ikke planlagt på mobil: OCR-ark er skrivebordsarbejde (paritetsrapport 2.6)';
 const IKKE_KORTREDAKTOER = 'kortredaktøren på mobil følger i issue #664';
-const IKKE_PERSONA ='ikke planlagt på mobil: source-persona-køen er kun til webkøen (paritetsrapport 2.6)';
+const IKKE_PERSONA = 'ikke planlagt på mobil: source-persona-køen er kun til webkøen (paritetsrapport 2.6)';
 
 // Tabeller og views (.from('…')).
 const TABELLER: Record<string, Post> = {

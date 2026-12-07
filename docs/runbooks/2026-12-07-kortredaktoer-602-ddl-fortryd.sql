@@ -21,6 +21,10 @@
 --
 -- Ændringssæt skrevet af writerne (operation `kortredaktoer`) bliver stående og kan fortrydes med red_fortryd_change_set
 -- uden force: fortrydelsen er generisk og rører kun place, estate og relation gennem snapshots, ikke de fem funktioner.
+-- RÆKKEFØLGE: fortryd kortredaktørens godssæt (red_placer_gods: et nyoprettet godssted) FØR denne DDL-fortryd, mens
+-- slettevagten (trg_place_slet_i_brug) endnu står. Fjernes vagten først, kan en senere fortrydelse slette et godssted,
+-- som andre skriv har henvist til, så polymorfe henvisninger (fx fact.sted_id, relation) står og dingler. Er vagten
+-- allerede fjernet, så tjek private.place_henvisninger(<stedets id>) manuelt, før et godssted slettes.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 DO $fortryd_kortredaktoer_vagt$
