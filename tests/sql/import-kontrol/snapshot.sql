@@ -145,6 +145,10 @@ INSERT INTO import_kontrol.snapshot_kontrolraekke(navn,tabel,pk,raekke)
 SELECT :'navn', 'private.creation_import', jsonb_build_object('id',to_jsonb(i)->'id'), to_jsonb(i)
   FROM private.creation_import i;
 
+-- Gør det nye navn synligt i planner-statistikken, før næste kontrol køres.
+ANALYZE import_kontrol.snapshot;
+ANALYZE import_kontrol.snapshot_kontrolraekke;
+
 SELECT (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
          WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition) AS relationer,
        (SELECT count(*) FROM import_kontrol.snapshot WHERE navn=:'navn') AS raekker,

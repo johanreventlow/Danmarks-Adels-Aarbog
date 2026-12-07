@@ -520,6 +520,8 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slaegt_tekst -f tests/sql/test-import-evidens.sql
           # 7b L1a Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift, en ikke-eksakt operations-CHECK og (PR 2 M1) drift i krop, SECURITY eller search_path (ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=acl -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
+          PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp
           # 7b L0 Task 12: ende-til-ende (pakke → manifest → apply_reimport.R → sammenligning → samme TOTAL på to baser → replay; egne baser e2e_*).

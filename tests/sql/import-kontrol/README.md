@@ -23,7 +23,8 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `persona-hjaelpere.sql`, `persona-fixture.sql`, `persona-import.sql`, `persona-byttet.sql` | L1a Task 6: S1 (`source_evidence`) og S2b (`record_persona_create`) med de rigtige writere. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe persona, ruller tilbage) og testen her (committer; se »record_persona_create med den rigtige writer« nedenfor). |
 | `placering-hjaelpere.sql`, `placering-fixture.sql`, `placering-import.sql`, `placering-evidens.sql` | L1a Task 7: S0, S1 og S4 (`header_evidence`, `record_placement`) med de rigtige writere og en fremmed slægt med placeringer på samme kilde. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe placering, ruller tilbage) og testen her (committer; se »header_evidence og record_placement med de rigtige writere« nedenfor). |
 | `test-*.sql` | Testens egne trin (committet fixture, import, replay, en batch der ændrer/sletter rækker fra før vinduet, efterladt batch). Kun på testscriptets engangsbaser. |
-| `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som begge testscripts sourcer før første forbindelse (se »Miljøet« nedenfor). |
+| `test-snapshot-statistik.sh` | `bash tests/sql/import-kontrol/test-snapshot-statistik.sh` bruger en lokal engangsbase og kræver, at planner-statistikken kender det nye snapshotnavn uden autoanalyze. Køres også i CI. |
+| `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som testscriptene sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
@@ -737,6 +738,12 @@ Både batchen og finalize skal ligge klart under prods `statement_timeout` på 2
 planændring (fx flere batches), ikke en timeout-justering. Tal og batchstørrelse noteres i Task 13's kopibevis.
 
 Trin 1-3 kan også køres samlet med ende-til-ende-scriptets kopi-tilstand (nedenfor), som måler tiderne selv.
+
+`snapshot.sql` opdaterer planner-statistikken før commit. For ældre snapshots kan operatøren på kopien køre
+`ANALYZE import_kontrol.snapshot;` før kontrollen, samt `ANALYZE import_kontrol.snapshot_kontrolraekke;` hvis tabellen findes.
+Task 13 målte ca. 154.000 før- og 164.000 efterrækker. Uden frisk statistik blev RØRT afbrudt efter 9.292 s og ramte
+120 s timeout ved gentagelse med autovacuum slået fra. Efter 1 s `ANALYZE` tog hele `uberoert.sql` 6 s. Snapshots tog
+18 s og 90 s (ca. 318.000 rækker i tabellen efter det andet). Årsagen til forskellen er uafklaret.
 
 ## Ende-til-ende (Task 12)
 
