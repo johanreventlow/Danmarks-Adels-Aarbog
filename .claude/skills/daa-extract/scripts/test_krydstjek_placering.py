@@ -422,6 +422,12 @@ def test_kaedens_placeringer_deler_skrevne_og_oevrige():
     assert [g["source_record_key"] for g in oevrige] == ["b"]
     res = kt.krydstjek_port(EKSPORT, skrevne, INGEN, oevrige)
     assert res["afviger"] == [] and res["ok"] == 1
+    # En previewplacering uden operation og uden fuldt grundlag giver en kædefejl, ikke en KeyError.
+    import pytest
+    del next(e for e in preview["elementer"] if e["grundlag"]["source_record_key"] == "b")["grundlag"]["entry_code"]
+    with pytest.raises(ric.KaedeFejl) as fejl:
+        ric._placeringer_i_s4({"08": ("0" * 64, manifest)}, preview["elementer"])
+    assert ric.GRUNDLAG_AFVIGER in str(fejl.value)
 
 
 def test_tilbageholdt_soester_taeller_i_klausulen():

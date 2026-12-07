@@ -606,7 +606,15 @@ def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> tuple[list[dict]
             afvig = [f for f in PLACERING_SAMMENLIGN if p.get(f) != g[f]]
             _krav(not afvig, GRUNDLAG_AFVIGER, f"{rk}: preview og manifest er uenige om {', '.join(afvig)}")
             ud.append(g)
-    return ud, [g for rk, g in sorted(i_preview.items(), key=lambda kv: str(kv[0])) if rk not in set_]
+    oevrige = []
+    for rk, g in sorted(i_preview.items(), key=lambda kv: str(kv[0])):
+        if rk in set_:
+            continue
+        # Previewvalideringen kræver ikke grundlagets nøgler; et element uden operation holdes til samme krav som en.
+        _krav(isinstance(rk, str) and rk and bim.PLACERING_NOEGLER <= g.keys(), GRUNDLAG_AFVIGER,
+              f"{rk}: previewplacering uden fuldt grundlag")
+        oevrige.append({k: g[k] for k in sorted(bim.PLACERING_NOEGLER)})
+    return ud, oevrige
 
 
 def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, eksport_sti, eksport_sha,
