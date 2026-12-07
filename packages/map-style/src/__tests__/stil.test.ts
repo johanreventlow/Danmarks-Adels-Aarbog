@@ -52,12 +52,12 @@ describe('daaKortStil', () => {
     });
     expect(stil.layers.find((l) => l.id === 'bygning_omrids')).toMatchObject({
       type: 'line', 'source-layer': 'buildings', minzoom: 14,
-      paint: { 'line-width': 0.6, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.8] },
+      paint: { 'line-width': 0.6, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.3, 15, 0.8] },
     });
   });
-  it('viser stiplede markveje og tynde serviceveje fra zoom 13', () => {
+  it('viser stiplede markveje fra zoom 14 og tynde serviceveje fra zoom 13', () => {
     expect(stil.layers.find((l) => l.id === 'roads_other')).toMatchObject({
-      type: 'line', minzoom: 13, paint: { 'line-dasharray': [3, 2], 'line-width': 0.6 },
+      type: 'line', minzoom: 14, paint: { 'line-dasharray': [3, 2], 'line-width': 0.6 },
     });
     expect(stil.layers.find((l) => l.id === 'roads_minor_service')).toMatchObject({
       type: 'line', minzoom: 13, paint: { 'line-width': 0.6 },
@@ -151,7 +151,11 @@ it('bygger et ikonfrit navnelag for kirker, herregårde og ruiner', () => {
   });
   expect(lag).toMatchObject({
     type: 'symbol', source: 'testfliser', 'source-layer': 'pois', minzoom: 13,
-    filter: ['in', ['get', 'kind'], ['literal', ['place_of_worship', 'castle', 'manor', 'ruins']]],
+    // Flisernes egen min_zoom pr. navn følges, så små kirker ikke fylder kortet ved zoom 13.
+    filter: ['all',
+      ['in', ['get', 'kind'], ['literal', ['place_of_worship', 'castle', 'manor', 'ruins']]],
+      ['>=', ['zoom'], ['coalesce', ['get', 'min_zoom'], 0]],
+    ],
     layout: {
       'text-font': KORT_SKRIFTER.kursiv,
       'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11, 18, 16],
@@ -164,4 +168,17 @@ it('bygger et ikonfrit navnelag for kirker, herregårde og ruiner', () => {
   expect(navneudtryk).toContain('"name:da"');
   expect(navneudtryk).toContain('"name"');
   expect(navneudtryk).not.toContain('text-font');
+});
+
+it('kirkenavne ligger under bynavnene, så landsbynavnet vinder ved sammenstød', () => {
+  expect(ids.indexOf('kirker_og_herregaarde')).toBeGreaterThan(-1);
+  expect(ids.indexOf('kirker_og_herregaarde')).toBeLessThan(ids.indexOf('places_subplace'));
+  expect(ids.indexOf('kirker_og_herregaarde')).toBeLessThan(ids.indexOf('places_locality'));
+});
+
+it('kun markveje, stier og ridestier tegnes stiplet, og først fra zoom 14', () => {
+  const sti = lag('roads_other') as unknown as LineLayerSpecification;
+  expect(sti.minzoom).toBe(14);
+  expect(JSON.stringify(sti.filter)).toMatch(/track.*path.*bridleway/);
+  expect(JSON.stringify(sti.filter)).not.toMatch(/footway|cycleway/);
 });

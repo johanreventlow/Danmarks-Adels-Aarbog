@@ -23,7 +23,11 @@ export function kirkerOgHerregaarde({ kilde, skrift, farve, glorie, minzoom }: {
     source: kilde,
     'source-layer': 'pois',
     minzoom,
-    filter: ['in', ['get', 'kind'], ['literal', ['place_of_worship', 'castle', 'manor', 'ruins']]],
+    // Flisernes egen min_zoom pr. navn følges, så små kirker ikke fylder kortet ved zoom 13.
+    filter: ['all',
+      ['in', ['get', 'kind'], ['literal', ['place_of_worship', 'castle', 'manor', 'ruins']]],
+      ['>=', ['zoom'], ['coalesce', ['get', 'min_zoom'], 0]],
+    ],
     layout: {
       'text-field': tekstfelt,
       'text-font': [...skrift],

@@ -88,9 +88,12 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
     const bredde = VEJBREDDE[l.id.replace(/^roads_bridges_/, 'roads_')];
     if (!bredde || l.type !== 'line') return l;
     const smaavej = l.id === 'roads_other' || l.id === 'roads_minor_service';
+    // roads_other rummer også fortove og cykelstier; kun markveje, stier og ridestier hører til et gammelt kort.
+    const markvej = l.id === 'roads_other' && 'filter' in l ? { filter: ['all', l.filter, ['in', 'kind_detail', 'track', 'path', 'bridleway']], minzoom: 14 } : {};
     return {
       ...l,
       ...(smaavej ? { minzoom: 13 } : {}),
+      ...markvej,
       paint: {
         ...l.paint,
         'line-width': bredde,
@@ -114,12 +117,14 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
         paint: {
           'line-color': KORT_BLAEK,
           'line-width': 0.6,
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.8],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.3, 15, 0.8],
         },
       },
     ];
   });
-  L.push(kirkerOgHerregaarde({ kilde: KILDE, skrift: KORT_SKRIFTER.kursiv, farve: KORT_SEPIA, glorie: PAPIR, minzoom: 13 }));
+  // Under bynavnene: det øverste symbollag vinder ved sammenstød, og landsbyens navn skal stå før kirkens.
+  L.splice(L.findIndex((l) => l.id === 'places_subplace'), 0,
+    kirkerOgHerregaarde({ kilde: KILDE, skrift: KORT_SKRIFTER.kursiv, farve: KORT_SEPIA, glorie: PAPIR, minzoom: 13 }));
 
   // Byer som en svagt mørkere, blækindrammet flade fra zoom 10.
   const pi = L.findIndex((l) => l.id === 'landuse_park');

@@ -27,7 +27,8 @@ export function standardKortStil({ kilde, glyphs }: KortStilValg): StyleSpecific
 
   const farver = REDAKTOER_FARVER;
   const grundlag = layers(KILDE, { ...namedFlavor('light'), ...farver }, { lang: 'da' });
-  grundlag.push(kirkerOgHerregaarde({
+  // Under bynavnene: det øverste symbollag vinder ved sammenstød, og landsbyens navn skal stå før kirkens.
+  grundlag.splice(grundlag.findIndex((lag) => lag.id === 'places_subplace'), 0, kirkerOgHerregaarde({
     kilde: KILDE, skrift: KORT_SKRIFTER.normal, farve: farver.tekst, glorie: farver.glorie, minzoom: 13,
   }));
 
@@ -41,6 +42,8 @@ export function standardKortStil({ kilde, glyphs }: KortStilValg): StyleSpecific
           source: KILDE,
           'source-layer': 'buildings',
           filter: lag.filter,
+          // Først ved enkeltbygninger: sammenlagte bygningsflader ved lavere zoom bliver ellers grå »mos« over byerne.
+          minzoom: 14,
           paint: { 'line-color': farver.bygningsomrids, 'line-width': 0.7 },
         },
       ];

@@ -4,9 +4,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## BESLUTTET: Kobberstik med detaljer ved høj zoom og stilvalg i kortredaktøren (#602, 2026-12-07)
 
-**Beslutning.** Læserens kobberstik viser småveje, markveje, gård- og bydelsnavne samt
-kirke- og herregårdsnavne fra zoom 13 og bygninger med omrids fra zoom 14. Web og mobil
-bruger samme kortstil.
+**Beslutning.** Læserens kobberstik viser serviceveje, gård- og bydelsnavne samt kirke- og
+herregårdsnavne fra zoom 13 (navnene efter flisernes egen `min_zoom` og under bynavnene, så
+landsbyens navn vinder), og bygninger med omrids samt stiplede markveje, stier og ridestier
+fra zoom 14. Fortove og cykelstier tegnes ikke. Web og mobil bruger samme kortstil.
 
 **Redaktion.** Detaljekortet har tydeligere farver, bygningsomrids og større tekst.
 Redaktøren kan skifte til læserens kort og tilbage med nål, nabopunkter og søgering

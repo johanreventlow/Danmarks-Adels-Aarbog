@@ -70,3 +70,11 @@ it('viser mørkere bygninger med omrids', () => {
     expect.objectContaining({ id: 'bygning_omrids', type: 'line', 'source-layer': 'buildings' }),
   ]));
 });
+
+it('kirkenavne ligger under bynavnene, og bygningsomrids starter ved zoom 14', () => {
+  const stil = standardKortStil({ kilde: protomapsKilde('k'), glyphs });
+  const ids = stil.layers.map((lag) => lag.id);
+  expect(ids.indexOf('kirker_og_herregaarde')).toBeGreaterThan(-1);
+  expect(ids.indexOf('kirker_og_herregaarde')).toBeLessThan(ids.indexOf('places_subplace'));
+  expect(stil.layers.find((lag) => lag.id === 'bygning_omrids')?.minzoom).toBe(14);
+});
