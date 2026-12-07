@@ -7,7 +7,8 @@ Ingen database, ingen model, ingen I/O udover CLI'ens filer.
 ``krydstjek(par, placeringer, uparret)``
   par         [{child, parent, ...}]  fra foraeldre_par.udled_par (eller 5c-1's {child, parent})
   placeringer [{record_key, entry_code, generation_local, slaegt_slug?}]
-  uparret     udled_par's uparret; kun grunden ``antal_afviger`` skaber afvigere (alle klausulens børn)
+  uparret     udled_par's uparret; kun grundene i KLAUSUL_AFVIGERE (antal_afviger, interval_hul, slaegtled_uenig) skaber
+              afvigere (alle klausulens børn)
 Linjenøgle = (slaegt_slug, entry_code); 5c-1 har én kilde og dermed ingen slaegt_slug (None).
 Et par testes kun, når begge placeringer findes, ligger i samme linje og har slægtled. Resten af børnene er ``utestet``
 (stopper ikke kæden); placeringer uden slægtled tælles i ``sprunget.uden_slaegtled``.
@@ -34,7 +35,7 @@ from afgoerelsespakke import (  # noqa: E402
 
 ANTAL_AFVIGER = "antal_afviger"
 #: uparret-grundene, hvor hele klausulen er afvist, og alle dens fundne børn derfor er afvigere.
-KLAUSUL_AFVIGERE = (ANTAL_AFVIGER,)
+KLAUSUL_AFVIGERE = (ANTAL_AFVIGER, "interval_hul", "slaegtled_uenig")
 PLACERING_KLASSE = "record_placement"
 
 
@@ -170,7 +171,8 @@ def _tael(uparret: list[dict]) -> dict:
 def fra_5c1(legacy: dict) -> tuple[list[dict], list[dict]]:
     """5c-1's eksport (fix_150_eksport.sql: rows, parents) som (par, placeringer) til ``krydstjek``."""
     placeringer = [{"record_key": r["record_key"], "slaegt_slug": None, "entry_code": r["linje"],
-                    "printed_number": None if r["nr"] is None else str(r["nr"]), "generation_local": r["slaegtled_lokal"], "kuld_label": r.get("kuld")}
+                    "printed_number": None if r["nr"] is None else str(r["nr"]), "generation_local": r["slaegtled_lokal"],
+                    "generation_global": r.get("slaegtled_gennem"), "kuld_label": r.get("kuld")}
                    for r in legacy["rows"]]
     par = [{"child": p["child"], "parent": p["parent"]} for p in legacy["parents"]]
     return par, placeringer

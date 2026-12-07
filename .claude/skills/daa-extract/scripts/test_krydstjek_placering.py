@@ -63,6 +63,24 @@ def test_klausul_antal_afviger_kort():
     assert "d" in res["utestet"]
 
 
+def test_klausul_afvisning_giver_afvigere():
+    """En klausul afvist for interval_hul eller slaegtled_uenig gør alle dens fundne børn til afvigere, som antal_afviger;
+    sektion_uenig gør ikke."""
+    pl = [_pl("a", 1, 1), _pl("b", 2, 2), _pl("d", 4, 2)]
+    hul = {"klausuler": [_kl("a", 2, 4, count=2)], "s3_navne": []}
+    res = kt.krydstjek_port(hul, _grundlag(_preview(pl)), INGEN)
+    assert [(a["record_key"], a["forskel"], a["par_kilde"]) for a in res["afviger"]] == [
+        ("b", "interval_hul", "klausul"), ("d", "interval_hul", "klausul")]
+    led = _kl("a", 2)
+    led["ref"]["gen_local"] = 4
+    res = kt.krydstjek_port({"klausuler": [led], "s3_navne": []}, _grundlag(_preview(pl)), INGEN)
+    assert [(a["record_key"], a["forskel"]) for a in res["afviger"]] == [("b", "slaegtled_uenig")]
+    sek = _kl("a", 2)
+    sek["ref"]["section"] = "IX"
+    res = kt.krydstjek_port({"klausuler": [sek], "s3_navne": []}, _grundlag(_preview(pl)), INGEN)
+    assert res["afviger"] == [] and "b" in res["utestet"]
+
+
 def test_antal_afviger_og_par_flagger_barnet_en_gang():
     uparret = [{"noegle": {"record_key": "a", "boern": ["b"]}, "grund": "antal_afviger"}]
     res = kt.krydstjek([_par("b", "a")], [_pl("a", 1, 1), _pl("b", 2, 1)], uparret)

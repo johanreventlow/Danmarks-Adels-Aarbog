@@ -3,9 +3,9 @@ from __future__ import annotations
 import foraeldre_par as fp
 
 
-def _pl(key, nr, *, slaegt="testslaegt-a", linje="I", gen=1, kuld=None):
+def _pl(key, nr, *, slaegt="testslaegt-a", linje="I", gen=1, kuld=None, gennem=None):
     return {"record_key": key, "slaegt_slug": slaegt, "entry_code": linje,
-            "printed_number": nr, "generation_local": gen, "kuld_label": kuld}
+            "printed_number": nr, "generation_local": gen, "generation_global": gennem, "kuld_label": kuld}
 
 
 def _ref(**kw):
@@ -286,12 +286,75 @@ def test_sektion_lig_linje_barn_med_andet_kuld():
 
 
 def test_foraelderens_eget_nummer_i_interval():
-    # far (nr 4) staar i intervallet 4-5, men er aldrig sit eget barn
+    # far (nr 4) staar i intervallet 4-5, men er aldrig sit eget barn. Som relation_child_rule's H5_nr (schema.sql:
+    # børnenes numre i linjen = intervallet) mangler nummer 4 blandt børnene: hele klausulen afvises.
     e = _eksport(
         klausuler=[_kl("far", _ref(nr_from=4, nr_to=5, count=1))],
         placeringer=[_pl("far", "4"), _pl("b5", "5")])
     res = fp.udled_par(e)
-    assert _par_set(res) == {("b5", "far")}
+    assert res["par"] == []
+    assert _grunde(res) == ["interval_hul"]
+    assert res["uparret"][0]["noegle"]["boern"] == ["b5"]
+
+
+def test_blandet_kuld_ingen_delpar():
+    # Klausulen siger kuld II; b5 er i kuld II, b6 i kuld III: ingen delpar, hele klausulen er sektion_uenig.
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=6, section="II"))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5", kuld="II"), _pl("b6", "6", kuld="III")],
+        s3_navne=[_navn("far", "karl"), _rel("relation.parent", "b5", "karl")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["klausul_afviste", "sektion_uenig"]
+    assert next(u for u in res["uparret"] if u["grund"] == "sektion_uenig")["noegle"]["boern"] == ["b5", "b6"]
+
+
+def test_interval_hul_ingen_par():
+    # Intervallet 2-4 med antal 2: posterne 2 og 4 findes, 3 mangler. Antallet passer, men intervallet har et hul.
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=2, nr_to=4, count=2))],
+        placeringer=[_pl("far", "1"), _pl("b2", "2", gen=2), _pl("b4", "4", gen=2)],
+        s3_navne=[_navn("far", "karl"), _rel("relation.parent", "b4", "karl")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["interval_hul", "klausul_afviste"]
+    assert next(u for u in res["uparret"] if u["grund"] == "interval_hul")["noegle"]["boern"] == ["b2", "b4"]
+
+
+def test_interval_dublet_ingen_par():
+    # To poster med samme nummer i intervallet er heller ikke intervallet (H5_nr sammenligner listen af numre).
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=2, nr_to=3, count=None))],
+        placeringer=[_pl("far", "1"), _pl("b2", "2"), _pl("x2", "2"), _pl("b3", "3")])
+    res = fp.udled_par(e)
+    assert res["par"] == [] and _grunde(res) == ["interval_hul"]
+
+
+def test_klausul_slaegtled_uenig_ingen_par():
+    # Klausulen siger fjerde slægtled; forælderen står i første, barnet i andet: ingen par.
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, gen_local=4))],
+        placeringer=[_pl("far", "4", gen=1), _pl("b5", "5", gen=2)],
+        s3_navne=[_navn("far", "karl"), _rel("relation.parent", "b5", "karl")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["klausul_afviste", "slaegtled_uenig"]
+    # Siger klausulen andet slægtled, er parret i orden.
+    e["klausuler"] = [_kl("far", _ref(nr_from=5, nr_to=5, gen_local=2))]
+    assert _par_set(fp.udled_par(e)) == {("b5", "far")}
+
+
+def test_gennem_slaegtled_uenig_ingen_par():
+    # Klausulen siger gennemgående femte slægtled; barnet står i gennemgående tredje (og et andet uden angivelse).
+    for gennem in (3, None):
+        e = _eksport(
+            klausuler=[_kl("far", _ref(nr_from=5, nr_to=6, gen_local=2, gen_through=5))],
+            placeringer=[_pl("far", "4", gen=1, gennem=4), _pl("b5", "5", gen=2, gennem=5),
+                         _pl("b6", "6", gen=2, gennem=gennem)])
+        res = fp.udled_par(e)
+        assert res["par"] == [] and _grunde(res) == ["slaegtled_uenig"], gennem
+    e["placeringer"][2]["generation_global"] = 5
+    assert _par_set(fp.udled_par(e)) == {("b5", "far"), ("b6", "far")}
 
 
 def test_placeringer_fra_preview():
@@ -303,7 +366,7 @@ def test_placeringer_fra_preview():
                       "kuld_label": "II", "section_path": []}}]}
     assert fp.placeringer_fra_preview(prev) == [
         {"record_key": "r1", "slaegt_slug": "s", "entry_code": "I", "printed_number": "12",
-         "generation_local": 3, "kuld_label": "II"}]
+         "generation_local": 3, "generation_global": 4, "kuld_label": "II"}]
 
 
 def test_heltal_label_regnes_numerisk():

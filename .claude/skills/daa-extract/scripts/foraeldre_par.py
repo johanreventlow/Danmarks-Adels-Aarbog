@@ -10,7 +10,7 @@ Input til `udled_par` er en dict med tre lister:
               `fornavn` er det RÅ første mellemrumsadskilte token; Python folder det (første alfabetiske
               løb via str.isalpha, NFC, casefold), så foldningen er uafhængig af databasens locale.
               `usikker` (kun relation.*) = rå værdi indeholder '?'.
-  placeringer {record_key, slaegt_slug, entry_code, printed_number, generation_local, kuld_label}
+  placeringer {record_key, slaegt_slug, entry_code, printed_number, generation_local, generation_global, kuld_label}
               (fra et record_placement-grundlag, se placering_fra_grundlag; kædens port bruger de verificerede
               S4-operationers grundlag)
 
@@ -34,6 +34,7 @@ def placering_fra_grundlag(g: dict) -> dict:
         "entry_code": g["entry_code"],
         "printed_number": g["printed_number"],
         "generation_local": g.get("generation_local"),
+        "generation_global": g.get("generation_global"),
         "kuld_label": g.get("kuld_label"),
     }
 
@@ -110,17 +111,29 @@ def udled_par(eksport: dict) -> dict:
         if not fundet:
             uparret.append({"noegle": noegle, "grund": "ingen_match"})
             continue
+        # Hele klausulen vurderes, før et par frigives (relation_child_rule's H5 i schema.sql); første brud afviser
+        # alle klausulens børn.
+        sektion = ref.get("section")
+        gl, gt = ref.get("gen_local"), ref.get("gen_through")
+        grund = None
         if ref.get("count") is not None and int(ref["count"]) != len(fundet):
-            uparret.append({"noegle": noegle, "grund": "antal_afviger"})
+            grund = "antal_afviger"
+        elif sorted(_tal(c["printed_number"]) for c in fundet) != list(range(fra, til + 1)):
+            # H5_nr: børnenes numre i forælderens linje er præcis intervallet (forælderens eget nummer er ikke et barn).
+            grund = "interval_hul"
+        elif (gl is not None and any(c.get("generation_local") != gl for c in fundet)) \
+                or (gt is not None and any(c.get("generation_global") != gt for c in fundet)):
+            # H5_slaegtled / H5_slaegtled_gennem (IS DISTINCT FROM: et barn uden slægtled er også uenigt).
+            grund = "slaegtled_uenig"
+        elif sektion is not None and any(sektion not in (c.get("kuld_label"), foraelder["entry_code"]) for c in fundet):
+            # H5_romertal: én uenig sektion (fx et blandet kuld) afviser hele klausulen, ingen delpar.
+            grund = "sektion_uenig"
+        if grund is not None:
+            uparret.append({"noegle": noegle, "grund": grund})
             afvist.update((c["record_key"], key) for c in fundet)
             continue
-        sektion = ref.get("section")
         konfidens = "sandsynlig" if ref.get("uncertain") else "sikker"
         for c in fundet:
-            if sektion is not None and sektion not in (c.get("kuld_label"), foraelder["entry_code"]):
-                uparret.append({"noegle": {**spaend, "boern": [c["record_key"]]}, "grund": "sektion_uenig"})
-                afvist.add((c["record_key"], key))
-                continue
             kuld = sektion if (sektion is not None and sektion == c.get("kuld_label")) else None
             par.setdefault((c["record_key"], key),
                            _par(c["record_key"], key, "klausul", ref.get("sex"), konfidens, kuld))
