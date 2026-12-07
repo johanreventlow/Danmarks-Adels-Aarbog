@@ -6,7 +6,9 @@ import type { WebFeedMediaItem } from '../../data/feedMedia';
 import { SignedImg } from '../SignedImg';
 import { AARBOGSFOTO_FILTER_ID } from './AarbogsfotoFilter';
 
-// Nødbremse ved visningsproblemer med SVG-filteret i feedet.
+// Nødbremse ved visningsproblemer med SVG-filteret i feedet (kræver en ny deploy).
+// Filtret defineres af <AarbogsfotoFilter/> i FeedStreamView. Bruges striben et andet sted, skal filtret monteres
+// dér også: et url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde i browseren.
 const VIS_AARBOGSFOTO_I_FEED = true;
 
 export function FeedMediaStrip({ media }: { media: WebFeedMediaItem[] }) {

@@ -7,7 +7,8 @@ export function faarAarbogsfoto(slags: string | null | undefined): boolean {
   return AARBOGSFOTO_SLAGS.has(normSlags(slags ?? ''));
 }
 
-// Forvalget »Årbogsfoto« fra billedlaboratoriet (labs/historisk-billede, gren feat/billedlab-historisk).
+// Forvalget »Årbogsfoto« fra billedlaboratoriet (labs/historisk-billede): gradientkort med standardpaletten,
+// brun tone 0,4, kontrast 0,1, gamma 0,9 og korn 0,35. Ændres tonen dér, skal tallene her følge med.
 export const AARBOGSFOTO = {
   kontrast: 0.1,
   gamma: 0.9,
