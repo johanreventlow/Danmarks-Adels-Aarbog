@@ -104,6 +104,7 @@ export function buildAux(
           personId: pid,
           period: per,
           // Bogens periodetekst urørt: ejerrækken (byggEjerraekke i @daa/core) fjerner selv kun de ydre parenteser.
+          ...(r.id == null ? {} : { relationId: String(r.id) }),
           periodeRaw: r.periode_raw ?? '',
           _y: parseYear(r.periode_raw) || 9999,
         });
