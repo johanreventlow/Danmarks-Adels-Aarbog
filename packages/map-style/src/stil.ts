@@ -4,12 +4,13 @@ import type { Flavor } from '@protomaps/basemaps';
 import type { LayerSpecification, StyleSpecification, VectorSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { KORT_BLAEK, KORT_FARVER, KORT_SEPIA, KORT_SKRIFTER, PAPIR } from './farver';
 import { TRAE_MOENSTRE } from './moenster';
+import { kirkerOgHerregaarde } from './navnelag';
 
 const KILDE = 'protomaps';
 
 // Moderne støj, der ikke hører hjemme på et kort i 1700-tals-stil.
 const FJERN =
-  /^(pois|address_label|roads_oneway|roads_shields|buildings|landuse_(hospital|school|industrial|zoo|aerodrome|runway|pier|pedestrian)|roads_(runway|taxiway|pier|tunnels_.*|minor_service.*|other|labels_minor|labels_major|bridges_(other|minor|link).*)|places_subplace)$/;
+  /^(pois|address_label|roads_oneway|roads_shields|landuse_(hospital|school|industrial|zoo|aerodrome|runway|pier|pedestrian)|roads_(runway|taxiway|pier|tunnels_.*|labels_minor|labels_major|bridges_(other|minor|link).*))$/;
 
 const linje = (id: string, kildelag: string, paint: Record<string, unknown>, filter?: unknown[]) =>
   ({ id, type: 'line', source: KILDE, 'source-layer': kildelag, ...(filter ? { filter } : {}), paint }) as LayerSpecification;
@@ -18,11 +19,13 @@ const TILLADTE = new Set<string>(Object.values(KORT_SKRIFTER).flat());
 
 // Vejbredder i px pr. zoom (broer bruger samme klasse). Smalle streger, også på gadeniveau.
 const bredde = (...stop: number[]) => ['interpolate', ['exponential', 1.6], ['zoom'], ...stop];
-const VEJBREDDE: Record<string, unknown[]> = {
+const VEJBREDDE: Record<string, number | unknown[]> = {
   roads_highway: bredde(3, 0, 6, 0.9, 12, 1.4, 15, 2.2, 18, 3.5),
   roads_major: bredde(6, 0, 12, 1.1, 15, 1.8, 18, 2.8),
   roads_minor: bredde(11, 0, 12.5, 0.4, 15, 0.9, 18, 1.6),
   roads_link: bredde(13, 0, 13.5, 0.5, 18, 1.4),
+  roads_other: 0.6,
+  roads_minor_service: 0.6,
   roads_rail: bredde(3, 0, 6, 0.15, 18, 2),
 };
 
@@ -64,7 +67,7 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
       layout['text-transform'] = 'uppercase';
       layout['text-letter-spacing'] = 0.25;
     }
-    return { ...l, layout, paint: { ...l.paint, ...(/^water_/.test(l.id) ? { 'text-color': KORT_SEPIA } : {}) } } as LayerSpecification;
+    return { ...l, ...(l.id === 'places_subplace' ? { minzoom: 13 } : {}), layout, paint: { ...l.paint, ...(/^water_/.test(l.id) ? { 'text-color': KORT_SEPIA } : {}) } } as LayerSpecification;
   });
 
   // Havet er baggrund (vandfladen tegner ikke ocean).
@@ -83,8 +86,45 @@ export function daaKortStil({ kilde, glyphs }: KortStilValg): StyleSpecification
   L = L.filter((l) => !/^roads_.*casing/.test(l.id));
   L = L.map((l) => {
     const bredde = VEJBREDDE[l.id.replace(/^roads_bridges_/, 'roads_')];
-    return bredde && l.type === 'line' ? ({ ...l, paint: { ...l.paint, 'line-width': bredde } } as LayerSpecification) : l;
+    if (!bredde || l.type !== 'line') return l;
+    const smaavej = l.id === 'roads_other' || l.id === 'roads_minor_service';
+    // roads_other rummer også fortove og cykelstier; kun markveje, stier og ridestier hører til et gammelt kort.
+    const markvej = l.id === 'roads_other' && 'filter' in l ? { filter: ['all', l.filter, ['in', 'kind_detail', 'track', 'path', 'bridleway']], minzoom: 14 } : {};
+    return {
+      ...l,
+      ...(smaavej ? { minzoom: 13 } : {}),
+      ...markvej,
+      paint: {
+        ...l.paint,
+        'line-width': bredde,
+        ...(smaavej ? { 'line-color': KORT_BLAEK } : {}),
+        ...(l.id === 'roads_other' ? { 'line-dasharray': [3, 2] } : {}),
+      },
+    } as LayerSpecification;
   });
+
+  L = L.flatMap((l): LayerSpecification[] => {
+    if (l.id !== 'buildings' || l.type !== 'fill') return [l];
+    return [
+      { ...l, minzoom: 14, paint: { ...l.paint, 'fill-color': '#e3d7bd' } },
+      {
+        id: 'bygning_omrids',
+        type: 'line',
+        source: KILDE,
+        'source-layer': 'buildings',
+        filter: l.filter,
+        minzoom: 14,
+        paint: {
+          'line-color': KORT_BLAEK,
+          'line-width': 0.6,
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.3, 15, 0.8],
+        },
+      },
+    ];
+  });
+  // Under bynavnene: det øverste symbollag vinder ved sammenstød, og landsbyens navn skal stå før kirkens.
+  L.splice(L.findIndex((l) => l.id === 'places_subplace'), 0,
+    kirkerOgHerregaarde({ kilde: KILDE, skrift: KORT_SKRIFTER.kursiv, farve: KORT_SEPIA, glorie: PAPIR, minzoom: 13 }));
 
   // Byer som en svagt mørkere, blækindrammet flade fra zoom 10.
   const pi = L.findIndex((l) => l.id === 'landuse_park');
