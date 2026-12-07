@@ -12,9 +12,11 @@ export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl';
 
 // subjektType (#555): godser har samme generiske ændringshistorik (hist_for_subjekt); kun personer har
 // derudover narrativ-publiceringshistorik. personId er subjektets id, uanset type (navnet er historisk).
-export function HistorikPanel({ personId, subjektType = 'person', onFortryd }: {
+// godsIds (#602): for et sted flettes historikken for de godser, der ligger på stedet.
+export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFortryd }: {
   personId: string;
-  subjektType?: 'person' | 'estate';
+  subjektType?: 'person' | 'estate' | 'place';
+  godsIds?: string[];
   onFortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
 }) {
   const [poster, setPoster] = useState<HistPost[]>([]);
@@ -31,13 +33,15 @@ export function HistorikPanel({ personId, subjektType = 'person', onFortryd }: {
   const personRef = useRef(personId);
   personRef.current = personId;
   useEffect(() => () => { genRef.current++; }, [personId]);
+  // Stabil nøgle, så en ny array med samme id'er ikke genindlæser historikken i en løkke.
+  const godsIdNoegle = godsIds && godsIds.length > 0 ? godsIds.join(',') : '';
   const indlaes = useCallback(() => {
     const gen = ++genRef.current;
     setStatus('loading');
-    fetchHistorik(personId, subjektType)
+    (godsIdNoegle ? fetchHistorik(personId, subjektType, godsIdNoegle.split(',')) : fetchHistorik(personId, subjektType))
       .then((hist) => { if (gen === genRef.current) { setPoster(hist); setStatus('ready'); } })
       .catch((e) => { if (gen === genRef.current) { setFejl(String((e as Error)?.message ?? e)); setStatus('error'); } });
-  }, [personId, subjektType]);
+  }, [personId, subjektType, godsIdNoegle]);
   useEffect(() => { setPoster([]); setKonfliktId(null); setBusyId(null); indlaes(); }, [indlaes]);
 
   const startFortryd = useCallback(async (post: HistPost, force: boolean) => {

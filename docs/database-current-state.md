@@ -529,6 +529,38 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 91. Kortredaktøren, del A — blok `kortredaktoer-602` — LIVE i prod (2026-12-07)
+
+**Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet
+`~/.private/kortredaktoer-602/prod.zsh` (tør kørsel, derefter `--jeg-mener-det`; forbindelsen fra `~/.Renviron`'s
+`SUPABASE_*`-dele, `sslmode=require`). Scriptet hash-binder blok og verify-enhed, stopper hvis main har en DB-ændring
+efter prods SQL (`22dfc939`, §90) eller blokken ikke står sidst, tjekker forudsætninger (spor 2-kernen,
+`private.place_henvisninger`, §90) og kører prøve (`BEGIN` + blok + verify-enhed + `ROLLBACK`), backup, blokken i én
+transaktion, verify-enheden og `NOTIFY pgrst, 'reload schema'`. Gren `feat/kortredaktoer-602` (PR #667); blok sha256
+`35f585e803c98e5333c22d7ec53dc8655e8ed0c8e9512299dacebe22007b966e`, verify-enhed sha256 `b09cc737…`.
+
+- **Hvad:** `red_kortredaktoer_liste()` (jsonb-arbejdsliste: steder med brug, `godssted_for` og `laast_7b`; godser uden
+  godssted), `red_placer_sted(bigint,double precision,double precision,text,boolean)` og
+  `red_placer_gods(bigint,double precision,double precision,text)` (SECURITY DEFINER, redaktionsvagt, `authenticated`
+  alene; skriver kun gennem spor 2's `saet_stedkoordinat`/`opret_godssted`, ét ændringssæt med operation
+  `kortredaktoer`); `private.kortred_7b_aaben(text,bigint)` (afviser rækker fra en 7b-import, hvis vindue ikke er
+  registreret lukket — `vindue_lukket_at` sættes endnu ikke af 7b, så sådanne rækker er låst indtil da); udskudt
+  constraint-trigger `trg_place_slet_i_brug` på `place` (`private.place_slet_i_brug()`: et sted med henvisninger ved
+  commit kan ikke slettes, `PLACE_I_BRUG` 23503 — gælder alle sletninger). Ingen nye tabeller, kolonner eller anon-grants.
+- **Backup:** `~/.private/kortredaktoer-602/daa-prod-20261207123236Z-foer-kortredaktoer-ddl.dump` (pg_dump -Fc, 21 MB,
+  mode 600, sha256 `70fc95e2dd359c7bbb68b158607896b7a42662ec4051192523600dbbb4ba3c47`).
+- **Generalprøve:** CI-opgraderingstesten `test-kortredaktoer-upgrade.sh` fra `22dfc939` (blok 2×, fuld db-rls og
+  db-verify, katalogparitet, fortryd-runbook, ingen ACCESS EXCLUSIVE ved genkørsel). Lokal prod-kopi (dump 7/12 + §90):
+  blokken 0,02 s; `place_henvisninger` 1,8–3,0 ms/kald, 400 sletninger 0,81 s, fortryd af godsplacering inkl. vagt
+  28 ms; gennem PostgREST 16.6 giver fortryd med henvisning `409 23503 PLACE_I_BRUG …`, uden henvisning `200`.
+  Scriptet øvet på en frisk kopi: forudsætningsstop, tør, anvend, gentaget stop og DDL-fortryd (`docs/runbooks/
+  2026-12-07-kortredaktoer-602-ddl-fortryd.sql`) grønne.
+- **Kørsel:** tilstand før `0,0` (nye funktioner, slettevagt); prøve OK; `APPLY_OK`; `VERIFY_OK`.
+- **Efterkontrol (MCP, læs):** de tre `red_*` kan kun kaldes af `authenticated`, de to private af ingen klientrolle;
+  triggeren er `DEFERRABLE INITIALLY DEFERRED`. Security-advisors: de tre writere står kun under
+  `authenticated_security_definer_function_executable`, intet under anon.
+- **Synligt:** når PR #667 er merget: Redaktion → Steder. Mobil følger i #664.
+
 ## 90. Slægtens og linjernes våben som koblinger — blok `slaegtens-vaaben` — LIVE i prod (2026-12-07)
 
 **Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet `prod-slaegtens-vaaben.zsh`

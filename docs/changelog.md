@@ -16,6 +16,21 @@ de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i data
   farvebillede kan være både våben og mærke. Har et våben kun sit mærke, viser Våben-siden og præsenslisten det i
   farver. Mobilen viser mærket i farver, til filtret kommer dér (#665).
 
+## 2026-12-07 — Kortets periodefilter på web og mobil (#653, #656, #658)
+
+Alle kortpunkter har nu årstal, og kortet kan vises for en periode. Resten af kortets spor 4 (bl.a. lagvælgeren) er i #652.
+
+- **Årstal på punkterne (`@daa/core`):** fødsel og død fra personens livsdatoer; dåb, begravelse, bisættelse og vielse
+  fra den valgte påstands dato (»s.å.« opløses mod fødsel eller død, ellers intet år). Godser får ét spænd pr. synligt
+  ejerskab ud fra ejerperioden; ukendt start/slutning bliver ejerens fødsels-/dødsår, ingen periode ejerens levetid
+  (omtrentlig). Personsiden opløser nu også »bisat … s.å.«.
+- **Web, Slægtens kort (#656):** periodevælger med fra/til i årtier, århundreder og »Hele perioden«. Punkter uden årstal
+  tegnes dæmpet og kan slås fra; svæveteksten siger »uden årstal« eller »periode omtrentlig«.
+- **Mobil (#658):** pillen »Periode ▾« med et periodeark, dæmpede steder på kortet og samme etiketter i stedets ark.
+  Søgningen følger perioden.
+- **Ventetid** (målt som gæst mod prod): kortet er 0,4–0,9 s længere om at tegne; intet opslag over 0,63 s
+  (loftet er 3 s). Appens opstart er uændret.
+
 ## 2026-12-07 — Feedets billeder vises som trykte årbogsfotos (#666)
 
 Billederne i webforsidens feed vises nu i én samlet tone, som et trykt foto i årbogen: mørk blæk mod papiret med et
@@ -25,6 +40,21 @@ senere (#665).
 
 Tonen er fundet i et nyt billedlaboratorium (`labs/historisk-billede`, gren `feat/billedlab-historisk`, ikke i main),
 hvor ti metoder til historisk billedgengivelse kan sammenlignes på adelsårbogens egne billeder i temaets farver.
+
+## 2026-12-07 — Kortredaktøren: placér steder og godser på kortet (#602 del A)
+
+Redaktører kan nu selv sætte, flytte og fjerne punkter for steder og godser under Redaktion → Steder (PR #667;
+databasedelen i prod som §91).
+
+- **Arbejdsliste og kort på én side:** filtrene Mangler på kortet, Lånt punkt, Omtrentlige og Alle; klik på kortet,
+  træk nålen eller indsæt en koordinat; præcis eller omtrentlig.
+- **Proveniens bevares:** et punkt bliver kun redaktørens, når det flyttes; ændres kun præcis/omtrentlig, beholder et
+  Wikidata-punkt sin kilde. Et forkert Wikidata-ID kan fjernes.
+- **Godser uden godssted** får et nyt godssted ved første placering; alt kan fortrydes fra historikken på siden.
+- **Slettevagt:** et sted, som andre poster stadig henviser til, kan ikke slettes (heller ikke ved fortryd).
+- **Kendte rester:** kortet zoomer ud efter Gem; et forkert Wikidata-ID på et sted uden punkt kan ikke fjernes;
+  steder fra en 7b-import er låst, indtil 7b registrerer importvinduet lukket. Mobil følger i #664; del B
+  (sammenlægning af steder) i næste PR.
 
 ## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
 

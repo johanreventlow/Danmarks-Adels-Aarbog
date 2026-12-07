@@ -3197,6 +3197,9 @@ DECLARE
     'public.red_reverse_reimport_publication(uuid,uuid)'::regprocedure,
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
     'public.red_saet_estate(bigint,text,text)'::regprocedure,
+    'public.red_kortredaktoer_liste()'::regprocedure,
+    'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
+    'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -15382,3 +15385,70 @@ EXCEPTION WHEN raise_exception THEN
   RAISE NOTICE 'OK: slaegtens-vaaben — ejer, delt våben, mærke, fortryd, constraints og ACL (rullet tilbage)';
 END $verify_slaegtens_vaaben$;
 -- END-VERIFY slaegtens-vaaben
+
+-- BEGIN-VERIFY kortredaktoer-602
+-- Kortredaktøren (#602, blok kortredaktoer-602; spec docs/superpowers/specs/2026-12-07-kortredaktoer-602-design.md,
+-- afsnittet Database). Datavilkårlig og kun læsning. (1) red_kortredaktoer_liste, red_placer_sted og red_placer_gods findes
+-- som SECURITY DEFINER med search_path=public, og EXECUTE er givet til authenticated og ingen anden (hverken PUBLIC, anon
+-- eller service_role). (2) private.kortred_7b_aaben og private.place_slet_i_brug findes som SECURITY DEFINER og kan ikke
+-- kaldes af PUBLIC eller en klientrolle. (3) trg_place_slet_i_brug findes på place (aflæst i pg_trigger, ikke
+-- information_schema, som skjuler triggere for en rolle uden ejerskab), er en aktiv AFTER DELETE FOR EACH ROW-
+-- constraint-trigger, DEFERRABLE INITIALLY DEFERRED, og kalder private.place_slet_i_brug().
+DO $verify_kortredaktoer_602$
+DECLARE
+  f regprocedure; v_def text;
+BEGIN
+  FOREACH v_def IN ARRAY ARRAY['public.red_kortredaktoer_liste()',
+                               'public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+                               'public.red_placer_gods(bigint,double precision,double precision,text)'] LOOP
+    f := to_regprocedure(v_def);
+    IF f IS NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — % mangler', v_def;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = f AND p.prosecdef
+                      AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public']) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — % er ikke SECURITY DEFINER med search_path=public', v_def;
+    END IF;
+    IF NOT has_function_privilege('authenticated', f, 'EXECUTE')
+       OR has_function_privilege('anon', f, 'EXECUTE')
+       OR has_function_privilege('service_role', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — % skal kun kunne kaldes af authenticated', v_def;
+    END IF;
+  END LOOP;
+  FOREACH v_def IN ARRAY ARRAY['private.kortred_7b_aaben(text,bigint)', 'private.place_slet_i_brug()'] LOOP
+    f := to_regprocedure(v_def);
+    IF f IS NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — % mangler', v_def;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = f AND p.prosecdef
+                      AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog, public, private']) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — % er ikke SECURITY DEFINER med search_path=pg_catalog, public, private', v_def;
+    END IF;
+    IF has_function_privilege('authenticated', f, 'EXECUTE') OR has_function_privilege('anon', f, 'EXECUTE')
+       OR has_function_privilege('service_role', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — % kan kaldes af PUBLIC eller en klientrolle', v_def;
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = 'public.place'::regclass AND t.tgname = 'trg_place_slet_i_brug') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — trg_place_slet_i_brug mangler på place';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t
+                  WHERE t.tgrelid = 'public.place'::regclass AND t.tgname = 'trg_place_slet_i_brug'
+                    AND t.tgisinternal = false AND t.tgconstraint <> 0 AND t.tgenabled <> 'D'
+                    AND t.tgdeferrable AND t.tginitdeferred
+                    AND t.tgfoid = to_regprocedure('private.place_slet_i_brug()')
+                    AND (t.tgtype & 1) = 1      -- FOR EACH ROW
+                    AND (t.tgtype & 2) = 0      -- ikke BEFORE
+                    AND (t.tgtype & 64) = 0     -- ikke INSTEAD OF
+                    AND (t.tgtype & 8) = 8      -- DELETE
+                    AND (t.tgtype & 4) = 0      -- ikke INSERT
+                    AND (t.tgtype & 16) = 0) THEN -- ikke UPDATE
+    RAISE EXCEPTION 'VERIFY_FAILED: kortredaktoer-602 — trg_place_slet_i_brug er ikke en aktiv AFTER DELETE FOR EACH ROW-constraint-trigger, DEFERRABLE INITIALLY DEFERRED, der kalder private.place_slet_i_brug()';
+  END IF;
+  RAISE NOTICE 'OK: kortredaktoer-602 — tre red_* kun for authenticated; kortred_7b_aaben og place_slet_i_brug lukkede; trg_place_slet_i_brug udskudt AFTER DELETE';
+END $verify_kortredaktoer_602$;
+-- END-VERIFY kortredaktoer-602
