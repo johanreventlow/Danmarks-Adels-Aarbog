@@ -39,7 +39,7 @@ export function mapPresensLinjer(
     const armId = armIdByLineageId.get(l.id);
     const media = armId != null ? mediaByArm.get(String(armId)) ?? [] : [];
     // Arvet, ikke råt: efter slægts-rod-migrationen er grenens egen slaegtsnavn NULL.
-    out[l.presens_kode] = { titel: l.navn, slaegtsnavn: effektivtSlaegtsnavn(lineageRows, l.id), vaaben: vaabenFarve(media, (m) => !!m.url && !maerkeIder.has(m.id)) };
+    out[l.presens_kode] = { titel: l.navn, slaegtsnavn: effektivtSlaegtsnavn(lineageRows, l.id), vaaben: vaabenFarve(media, (m) => !!m.url, (m) => maerkeIder.has(m.id)) };
   }
   return out;
 }

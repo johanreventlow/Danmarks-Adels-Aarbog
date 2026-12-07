@@ -34,11 +34,12 @@ export function mapPresensLinjer(
   const armIdByLineageId = new Map(vaabenRel.map((r) => [r.subjekt_id, r.objekt_id]));
   const mediaById = new Map(mediaRows.map((m) => [m.id, m]));
   const maerkeIder = new Set(mediaRel.filter((r) => r.kvalifikator?.maerke === true).map((r) => r.subjekt_id));
-  const mediaByArmId = new Map<number, { maerke: boolean; uri: string | null }[]>();
+  const mediaByArmId = new Map<number, { id: number; maerke: boolean; uri: string | null }[]>();
   for (const rel of mediaRel) {
     const path = mediaById.get(rel.subjekt_id)?.storage_path;
     const medier = mediaByArmId.get(rel.objekt_id) ?? [];
-    medier.push({ maerke: maerkeIder.has(rel.subjekt_id), uri: path ? signed.get(path) ?? null : null });
+    // maerke er koblingens eget flag; maerkeIder (alle våbens mærker) holder andre våbens mærker ude af farven.
+    medier.push({ id: rel.subjekt_id, maerke: rel.kvalifikator?.maerke === true, uri: path ? signed.get(path) ?? null : null });
     mediaByArmId.set(rel.objekt_id, medier);
   }
   const out: Record<string, PresensLinjeInfo> = {};
@@ -46,7 +47,7 @@ export function mapPresensLinjer(
     if (lineage.presens_kode == null) continue;
     const armId = armIdByLineageId.get(lineage.id);
     const medier = armId == null ? [] : mediaByArmId.get(armId) ?? [];
-    const vaabenUrl = vaabenFarve(medier, (m) => !!m.uri)?.uri ?? null;
+    const vaabenUrl = vaabenFarve(medier, (m) => !!m.uri, (m) => maerkeIder.has(m.id))?.uri ?? null;
     out[lineage.presens_kode] = {
       titel: lineage.navn,
       // Arvet, ikke råt: efter slægts-rod-migrationen er grenens egen slaegtsnavn NULL.

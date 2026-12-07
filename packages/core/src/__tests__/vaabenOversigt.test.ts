@@ -24,9 +24,13 @@ describe('vaabenOversigt', () => {
     expect(oversigt([slaegtsKobling], { '1': [farve] }).slaegt?.maerke).toBe(farve);
   });
 
-  it('bruger aldrig mærket som farve', () => {
+  it('foretrækker et billede uden mærke som farve', () => {
+    expect(oversigt([slaegtsKobling], { '1': [maerke, farve] }).slaegt).toMatchObject({ farve, maerke });
+  });
+
+  it('bruger våbnets eget mærke som farve, når våbnet ikke har andet billede (ét billede er begge dele)', () => {
     const resultat = oversigt([slaegtsKobling], { '1': [maerke] });
-    expect(resultat.slaegt).toMatchObject({ farve: null, maerke });
+    expect(resultat.slaegt).toMatchObject({ farve: maerke, maerke });
     expect(resultat.maerkeIder).toEqual(new Set(['12']));
   });
 

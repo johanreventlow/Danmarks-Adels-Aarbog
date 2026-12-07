@@ -9,10 +9,15 @@ export type VaabenOversigt<M> = {
   maerkeIder: Set<string>;
 };
 
+// Farvebilledet er våbnets første brugbare billede, der ikke er et mærke. Har våbnet kun sit eget mærke, er det også
+// farvebilledet: ét billede kan være begge dele, fordi web tegner det lille mærke gennem årbogsfiltret
+// (projektejeren 7/12). Et medie, der er mærke for et andet våben (erMaerke), bliver aldrig farve.
 export function vaabenFarve<M extends { maerke?: boolean }>(
-  medier: readonly M[], brugbar: (m: M) => boolean,
+  medier: readonly M[], brugbar: (m: M) => boolean, erMaerke: (m: M) => boolean = (m) => m.maerke === true,
 ): M | null {
-  return medier.find((m) => m.maerke !== true && brugbar(m)) ?? null;
+  return medier.find((m) => !erMaerke(m) && m.maerke !== true && brugbar(m))
+    ?? medier.find((m) => m.maerke === true && brugbar(m))
+    ?? null;
 }
 
 export function vaabenOversigt<M extends { id: string; maerke?: boolean }>({
@@ -26,7 +31,7 @@ export function vaabenOversigt<M extends { id: string; maerke?: boolean }>({
   );
   const visninger = vaaben.map((raekke) => {
     const medier = medierPrVaaben[raekke.id] ?? [];
-    const farve = vaabenFarve(medier, (m) => !maerkeIder.has(m.id) && brugbar(m));
+    const farve = vaabenFarve(medier, brugbar, (m) => maerkeIder.has(m.id));
     const maerke = medier.find((m) => m.maerke === true && brugbar(m)) ?? farve;
     return { vaaben: raekke, farve, maerke };
   });

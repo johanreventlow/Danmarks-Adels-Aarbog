@@ -73,7 +73,7 @@ test('mapPresensLinjer: gren med EGET slaegtsnavn vinder over rodens', () => {
     .toBe('Haugwitz-Hardenberg-Reventlow');
 });
 
-test('mapPresensLinjer: viser første brugbare umærkede afbildning og falder aldrig tilbage til mærket', () => {
+test('mapPresensLinjer: foretrækker en umærket afbildning; våbnets eget mærke kun når intet andet findes; aldrig et andet våbens mærke', () => {
   const linjer = [{ id: 4, kode: 'IV', navn: 'Nordlinjen', slaegtsnavn: 'Skovstjerne', presens_kode: 'I', parent_lineage_id: null }];
   const relationer = [{ subjekt_id: 4, objekt_id: 100 }];
   const farve = {
@@ -85,7 +85,11 @@ test('mapPresensLinjer: viser første brugbare umærkede afbildning og falder al
   const manglerUrl = { ...farve, id: 'm3', url: null };
 
   expect(mapPresensLinjer(linjer, relationer, new Map([['100', [maerke, manglerUrl, farve]]])).I.vaaben).toBe(farve);
-  expect(mapPresensLinjer(linjer, relationer, new Map([['100', [maerke]]])).I.vaaben).toBeNull();
+  // Ét billede er både våben og mærke (projektejeren 7/12): har våbnet kun sit eget mærke, er det også farvebilledet.
+  expect(mapPresensLinjer(linjer, relationer, new Map([['100', [maerke]]])).I.vaaben).toBe(maerke);
+  // Et mærke for et andet våben bliver aldrig dette våbens farve.
+  const kunAndetsMaerke = new Map([['100', [{ ...maerke, maerke: false }]], ['101', [maerke]]]);
+  expect(mapPresensLinjer(linjer, relationer, kunAndetsMaerke).I.vaaben).toBeNull();
   const delt = new Map([['100', [{ ...maerke, maerke: false }, farve]], ['101', [maerke]]]);
   expect(mapPresensLinjer(linjer, relationer, delt).I.vaaben).toBe(farve);
   const kunLinjeMedier = new Map([['100', [{ ...maerke, maerke: false }, farve]]]);
