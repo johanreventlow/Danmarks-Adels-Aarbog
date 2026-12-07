@@ -1,7 +1,7 @@
 # Evidensbaseret genimport — aktuel status
 
 **Snapshot 2026-12-07** (kun »Aktivt programmål« og 7b-rækken ændret: L1a — writerne i prod, §89, og
-kæden kørt på en prod-kopi med to fund til projektejeren, [kopibevis](../superpowers/plans/7b-l1a/kopibevis.md); forrige: L0 færdig, §76, 2026-12-02); senest fuldt overskrevet 2026-11-22, efter review 37's blok 1-4, S3, S5, S8 og P11 i prod 2026-11-21/22 (redaktionens RPC'er,
+kæden kørt på en prod-kopi, to fund afgjort 7/12, [kopibevis](../superpowers/plans/7b-l1a/kopibevis.md); forrige: L0 færdig, §76, 2026-12-02); senest fuldt overskrevet 2026-11-22, efter review 37's blok 1-4, S3, S5, S8 og P11 i prod 2026-11-21/22 (redaktionens RPC'er,
 synlighed og sletning hærdet; ingen ændring af genimportkædens led, `database-current-state.md` §41-§46), første
 hændelses-load (#130, §40), #415 (synlighed pr. `samme_som`-gruppe, §38), #401 (`fødenavn`, §35), #396 og
 `visning_floruit` (§33-§34) og personsletningen taget i brug (#387). Forrige snapshot 2026-11-18 var efter
@@ -12,7 +12,7 @@ prod-ændring; der skrives ikke tillæg (opdateringsreglen nederst). Det gamle d
 
 ## Aktivt programmål
 
-**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L1a kørt på en prod-kopi; to fund afventer projektejeren før L1b.**
+**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L1a færdig (to fund afgjort 2026-12-07), næste L1b.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
 oprettelse af en ny slægt, ikke »en tredje årbog«. [Spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md)
@@ -22,11 +22,11 @@ generelle manifestbygger og runnerens importsti er bevist lokalt, i CI (PR #594)
 prod-kopi ([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)). L1a ([plan](../superpowers/plans/2026-12-03-7b-l1a-evidens.md)) er færdig: writerne for
 S0-S4 er i prod (§89), og hele evidenskæden (3 strukturer, 104 records, 101 personaer, 1.409 forslag, 44
 headeroperationer, 93 placeringer) er kørt på en prod-kopi med grøn sammenligning, »Reventlow uberørt«,
-indholdshash og fuld `db-verify` ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md)). To fund afventer
-projektejerens afgørelse: udskudte rækker (S8) er mindst 1, så spec'ens stopregel gælder, og Reventlows
-preview ville placere 11 records, som 5c-1 med vilje lod stå uplacerede (planlæggeren mangler 5c-1's
-forælder-barn-krydstjek). Næste skridt: L1b (rygrad og fortrydelse), som først startes efter projektejerens ja,
-derefter L2-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)).
+indholdshash og fuld `db-verify` ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md)). To fund er
+afgjort af projektejeren 2026-12-07 (decisions): udskudte rækker (S8) er mindst 1, så mekanismen bygges, og
+Reventlows preview ville placere 11 records, som 5c-1 med vilje lod stå uplacerede (planlæggeren mangler 5c-1's
+forælder-barn-krydstjek). Næste skridt: L1b (rygrad og fortrydelse), som begynder med krydstjekket, målingen
+af de 93 placeringer og vejen for udskudte rækker, derefter L2-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)).
 
 ## Trin 6 — forløb (afsluttet)
 
@@ -107,7 +107,7 @@ Tilladte tilstande: `specificeret`, `isoleret implementeret`, `integreret ende-t
 | Læserflade: fakta med kildehenvisning (B11) | `produktionsverificeret` 2026-10-29 (6.473 fakta-rækker over alle offentlige personer: 622 bundet til bogens post, 5.765 fra importen, 86 uden kilde; 0 bindinger falder ud; PostgREST-gate og browsertjek som anon). Læserkaldet koster op til ~1,9 s pr. person mod anons 3 s (vej B). 2026-11-12: kilde 1's fødsler med postens koordinat 67 → 334 og dødsfald 88 → 330 (datobindingerne); særskilt måling af de 10 tungeste 2018-20-personers fakta-kald: median ≤ 137 ms; browsertjek som anon || `produktionsverificeret` 2026-11-14 (6e-1 viser 1939's fakta som valgt udgave eller note; 6e-2: fakta-kilden med »DAA 1939, s. N«; bundne fakta (2.264) og offentlige biografier (1.100) uændrede; browsertjek som anon) |
 | C3 reversal | — | `integreret ende-til-ende` (ikke udført i prod). C3's 5 sager (2026-08-29) er siden grundlag for 6a-6e's 1939-data; om reversal stadig kan køres uden at bryde dem, er ikke vurderet, så den regnes ikke for en tilgængelig fortrydelse |
 | Trin 6 (1939 gennem kæden) | — | 6a i prod 2026-10-30; 6b's A og B i prod 2026-11-01; 6c-1 i prod 2026-11-02 (A, B og 6b's C efter retning 2); 6c-2 i prod 2026-11-06 (tilstand d); 6m del 1 i prod 2026-11-07 (268 narrativer revideret); 6m del 2 i prod 2026-11-07 (93 forslagsversioner, 14 påstandsrettelser, 37 bindinger); 6c-3 i prod 2026-11-08 (2018-20's A6b-rest: 14 genbundet, 2 tilbagetrukket); 6d-1 i prod 2026-11-09 (528 placements og medlemskaber); 6d-2a i prod 2026-11-10 (oversigtsregel, 1014 → 1048, 3 identiteter); 6d-2b i prod 2026-11-10 (indsnævret: 4 tekster trukket tilbage); 6d-3 i prod 2026-11-11 (69 relationsbindinger, 42 D-`samme_som`, 1791/1795 private); 6e-1 i prod 2026-11-12 (læseren viser valgt udgave forrest, [færdigbevis](laeserflade-6e1-prod.md)); 6e-2 i prod 2026-11-14 (1939's kildeetiket, trykte sider, koordinater; [færdigbevis](laeserflade-6e2-prod.md)). **Trin 6's færdigbevis (a)-(c) nået 2026-11-22** ([samlet færdigbevis](trin6-faerdigbevis.md)) |
-| Trin 7a, 7b | 7a ikke påbegyndt. 7b: aktivt mål fra 2026-12-01 (von Walstorp og von Muggele, s. 370-384); spec godkendt 2026-12-02; L0 færdig 2026-12-02: import-enhed og skriveliste i prod (§76), værktøjet `isoleret implementeret` (bevist lokalt og i CI, PR #594, + [kopibevis](../superpowers/plans/7b-l0/kopibevis.md), 400 elementer på en prod-kopi, batch 8,3 s); L1a færdig 2026-12-07: writerne for S0-S4 i prod (§89, 2026-12-04), kæden kørt på en prod-kopi ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md): 104 records, 101 personaer, 1.409 forslag, 93 placeringer; batches 0,1-4,0 s); to fund afventer projektejeren: S8 mindst 1 og preview-afvigelse for 11 uplacerede Reventlow-records | ikke påbegyndt; `integreret ende-til-ende` først med L1b's rundtur |
+| Trin 7a, 7b | 7a ikke påbegyndt. 7b: aktivt mål fra 2026-12-01 (von Walstorp og von Muggele, s. 370-384); spec godkendt 2026-12-02; L0 færdig 2026-12-02: import-enhed og skriveliste i prod (§76), værktøjet `isoleret implementeret` (bevist lokalt og i CI, PR #594, + [kopibevis](../superpowers/plans/7b-l0/kopibevis.md), 400 elementer på en prod-kopi, batch 8,3 s); L1a færdig 2026-12-07: writerne for S0-S4 i prod (§89, 2026-12-04), kæden kørt på en prod-kopi ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md): 104 records, 101 personaer, 1.409 forslag, 93 placeringer; batches 0,1-4,0 s); to fund afgjort 7/12 (S8 mindst 1, krydstjek mangler) og lagt forrest i L1b | ikke påbegyndt; `integreret ende-til-ende` først med L1b's rundtur |
 
 ## Gates før trin 6 (fra reviewet)
 

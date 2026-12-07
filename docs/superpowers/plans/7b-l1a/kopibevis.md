@@ -8,7 +8,8 @@ Det er tredje kopi. Kopi 1 og 2 stoppede ved S3: alle 44 claims, som afvisningsr
 `mention.organization` (z). Projektejeren valgte 6/12 at læse den kendte stavevariant som `mention.organisation`
 (afvisningsregel v3, PR #651, issue #650 for prompten). Kopi 3 er kørt forfra på samme dump.
 
-**To fund venter på projektejerens afgørelse før L1b:**
+**To fund, afgjort af projektejeren 2026-12-07** (`docs/decisions.md`: L1b begynder med placeringens krydstjek og
+vejen for udskudte rækker):
 
 1. **Udskudte rækker (S8): mindst 1, ikke 0.** Spec'en har en fail-closed stopregel for antal over 0: importen skal
    stoppe før skrivning, til mekanismen er bygget. Se »Udskudte rækker (S8)«.
