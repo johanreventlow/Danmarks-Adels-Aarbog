@@ -7,7 +7,7 @@
 // defineres lokalt. Core's Model er et SUPERSET (valgfrie lag som lineage/geo); mobilen sætter 6e-lagene
 // (lineage, sourcesBy, udgaver, linjeRaekkerBy, bogNrBy) via data/udgaveLag.ts.
 import { KONFIDENS_VALUES } from '@daa/core';
-import type { Koen, Konfidens, SourceRef } from '@daa/core';
+import type { Koen, Konfidens, SourceRef, VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 
 export { KONFIDENS_VALUES, KONFIDENS_RANK } from '@daa/core';
 export type {
@@ -81,7 +81,7 @@ export type RawRelation = {
   objekt_id: number | string;
   rolle: string | null;
   periode_raw: string | null;
-  kvalifikator?: { primaer?: boolean } | null;
+  kvalifikator?: { primaer?: boolean; maerke?: boolean } | null;
   // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«, embedeEtiket i @daa/core).
   period_type?: string | null;
 };
@@ -112,6 +112,7 @@ export type RawMedia = {
   hoejde?: number | null;
   created_at?: string | null;
   primaer?: boolean;
+  maerke?: boolean;
   [k: string]: unknown;
 };
 export type RawArms = { id: number | string; blasonering: string | null; note: string | null };
@@ -166,5 +167,8 @@ export type Aux = {
   medieKoeTaellere: Record<import('./redaktionRead').MedieKoe, number>;
   godsListe: { id: string; navn: string; slags: string; ownerCount: number }[];
   vaabenListe: { id: string; blasonering: string; note: string }[]; // dansk-sorteret (redaktionen)
-  vaaben: { id: string; blasonering: string; note: string }[]; // id-orden (våbensiden; første = hovedvåbnet)
+  vaaben: VaabenRaekke[];
+  vaabenKoblinger: VaabenKobling[];
+  vaabenLinjer: VaabenLinje[];
+  slaegtIdBySlug: Record<string, string>;
 };

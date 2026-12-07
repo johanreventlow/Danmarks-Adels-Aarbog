@@ -9,6 +9,7 @@ import type {
   EstateDetalje,
   RawArms,
   RawEstate,
+  RawLineage,
   RawMedia,
   RawOrg,
   RawRelation,
@@ -29,6 +30,9 @@ type BuildAuxInput = {
   orgs: RawOrg[];
   media: RawMedia[];
   arms?: RawArms[];
+  vaabenRelationer?: Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>[] | null;
+  slaegter?: { id: string | number; slug: string }[];
+  lineage?: Pick<RawLineage, 'id' | 'navn' | 'kode'>[];
   // Proveniens fra evidenslaget (citation→source). Bruges KUN for personer uden bog-nummer —
   // se flettKilder. Mirror af web/src/data/public.ts's fetchProveniens.
   citationKilder?: CitationProvenanceRow[];
@@ -49,6 +53,9 @@ export function buildAux(
     orgs,
     media,
     arms,
+    vaabenRelationer,
+    slaegter,
+    lineage,
     citationKilder,
   }: BuildAuxInput,
   // samme_som-collapse: alle person-id-bærende strukturer kanoniseres, så hjælpedata for en foldet
@@ -210,7 +217,10 @@ export function buildAux(
     if (!m) return;
     const k = `${r.objekt_type}:${r.objekt_id}`;
     const arr = (mediaByObjekt[k] = mediaByObjekt[k] || []);
-    if (!arr.some((x) => String(x.id) === String(m.id))) arr.push(m);
+    const maerke = r.objekt_type === 'coat_of_arms' && r.kvalifikator?.maerke === true;
+    const i = arr.findIndex((x) => String(x.id) === String(m.id));
+    if (i < 0) arr.push(maerke ? { ...m, maerke: true } : m);
+    else if (maerke) arr[i] = { ...m, maerke: true };
   });
 
   // Flade entitets-lister (2C-1, read-only browse). Rene mappings, dansk-sorteret.
@@ -278,10 +288,24 @@ export function buildAux(
   const vaabenListe = (arms || []).map((a) => ({
     id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
   })).sort((a, b) => compareDanish(a.blasonering, b.blasonering));
-  // Våbensiden: samme rækker i id-orden (som web's fetchArms) — det første er slægtens hovedvåben.
-  const vaaben = (arms || []).map((a) => ({
-    id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
-  })).sort((a, b) => Number(a.id) - Number(b.id));
+  // Våbenrækkernes orden bruges kun til de ukoblede våben. Ved læsefejl i koblingerne
+  // udelades våbenlisten fra siden, men feedets våbenkort har stadig deres rækker.
+  const vaaben = vaabenRelationer === null ? [] : [...vaabenListe].sort((a, b) => Number(a.id) - Number(b.id));
+  const vaabenKoblinger: Aux['vaabenKoblinger'] = [];
+  for (const r of vaabenRelationer ?? []) {
+    if (r.rolle !== 'vaaben' || r.objekt_type !== 'coat_of_arms') continue;
+    if (r.subjekt_type === 'slaegt' || r.subjekt_type === 'lineage') {
+      vaabenKoblinger.push({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) });
+    }
+  }
+  const vaabenLinjer = (lineage ?? []).filter((l) => l.id != null)
+    .sort((a, b) => {
+      if (a.kode == null) return b.kode == null ? 0 : 1;
+      if (b.kode == null) return -1;
+      return compareDanish(a.kode, b.kode);
+    })
+    .map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn' }));
+  const slaegtIdBySlug = Object.fromEntries((slaegter ?? []).map((s) => [s.slug, String(s.id)]));
 
   return {
     sourcesBy,
@@ -300,5 +324,8 @@ export function buildAux(
     godsListe,
     vaabenListe,
     vaaben,
+    vaabenKoblinger,
+    vaabenLinjer,
+    slaegtIdBySlug,
   };
 }
