@@ -220,7 +220,7 @@ export default function PersonScreen() {
               {v.hovedLinjer.map((navn, i) => (
                 <View key={navn} style={[styles.badge, styles.badgeBordered, styles.linjeBadge, { backgroundColor: Colors.surfaceSunken }]}>
                   <LinjeMaerke linjeId={v.hovedLinjeIder[i] ?? null} />
-                  <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0 }}>{navn}</Mono>
+                  <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0, flexShrink: 1 }}>{navn}</Mono>
                 </View>
               ))}
             </View>
@@ -548,8 +548,8 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, alignItems: 'center' },
   badge: { borderRadius: 7, paddingHorizontal: 10, paddingVertical: 5 },
   badgeBordered: { borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
-  linjeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  linjeMaerke: { width: 16, height: 16 },
+  linjeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
+  linjeMaerke: { width: 16, height: 16, flexShrink: 0 },
   udgaveRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginTop: 10, alignSelf: 'flex-start', backgroundColor: Colors.surfaceSunken, borderRadius: Radius.field, padding: 3 },
   udgaveChip: { borderRadius: 8, paddingHorizontal: 11, paddingVertical: 6 },
   udgaveChipActive: { backgroundColor: Colors.surfaceRaised },
