@@ -1,7 +1,7 @@
 import { aarbogsfotoKaede, type AarbogsfotoKaede, type AarbogsfotoPlatform } from '@daa/feed';
 import { Image, type ImageProps } from 'expo-image';
 import { useId, useState } from 'react';
-import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Defs, FeColorMatrix, FeComposite, Filter, Image as SvgImage } from 'react-native-svg';
 import { Colors } from '../theme/tokens';
 import { SignedImage } from './SignedImage';
@@ -40,6 +40,17 @@ export function AarbogsfotoBillede(props: Props) {
 function Billedlag({ uri, source, style, contentFit = 'contain', onLoad, platform }: Props) {
   const id = `aarbogsfoto-${useId().replace(/:/g, '')}`;
   const [svgKlar, setSvgKlar] = useState(false);
+  // react-native-svg tegner ikke filtret om, når Svg'en skifter størrelse (fx når feedstriben giver feltet
+  // billedets bredde efter indlæsning). Derfor måles feltet, og Svg'en monteres forfra ved hver ny størrelse;
+  // imens vises originalen.
+  const [stoerrelse, setStoerrelse] = useState<{ b: number; h: number } | null>(null);
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width: b, height: h } = e.nativeEvent.layout;
+    if (b <= 0 || h <= 0) return;
+    if (stoerrelse && Math.abs(stoerrelse.b - b) < 0.5 && Math.abs(stoerrelse.h - h) < 0.5) return;
+    setSvgKlar(false);
+    setStoerrelse({ b, h });
+  };
   const telefon = Platform.OS === 'ios' ? 'ios' : 'android';
   const kaede = kaedeFor(platform ?? telefon);
   // Prøven skifter kurven. Multiplikationens enheder følger altid telefonens native kode.
@@ -51,12 +62,12 @@ function Billedlag({ uri, source, style, contentFit = 'contain', onLoad, platfor
   };
 
   return (
-    <View style={[style, { overflow: 'hidden' }]}>
+    <View style={[style, { overflow: 'hidden' }]} onLayout={onLayout}>
       {uri !== undefined
         ? <SignedImage uri={uri} {...originalProps} />
         : <Image source={source} {...originalProps} />}
-      {kaede && k1 !== undefined && Platform.OS !== 'web' && (
-        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
+      {kaede && k1 !== undefined && stoerrelse && Platform.OS !== 'web' && (
+        <Svg key={`${stoerrelse.b}x${stoerrelse.h}`} style={StyleSheet.absoluteFill} width={stoerrelse.b} height={stoerrelse.h} pointerEvents="none">
           <Defs>
             <Filter id={id} x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox">
               <FeColorMatrix type="matrix" values={kaede.luma} result="L" />
