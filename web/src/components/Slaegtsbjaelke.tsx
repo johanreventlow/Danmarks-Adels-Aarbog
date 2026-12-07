@@ -2,7 +2,7 @@
 // under sidehovedet på /slaegt/<slug>/* og navigerer mellem slægtens sider. Ikke på /person,
 // /slaegtskab, /soeg, /min-side.
 //
-// Mærket er slægtens våben i sepia (SlaegtsMaerke), ellers monogrammet. Præsenslisten vises kun
+// Mærket er slægtens våben (SlaegtsMaerke), ellers monogrammet. Præsenslisten vises kun
 // for redaktionen (fase 0; medlemmer får den i fase 8). Artikler vises ikke, før siden findes.
 import { Link } from '../Link';
 import { pathForMode, slaegtPath, type Mode, type Slaegt } from '../data/nav';

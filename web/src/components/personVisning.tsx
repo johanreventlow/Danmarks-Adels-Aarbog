@@ -64,6 +64,10 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
     ? linjer.map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
     : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
   const linjeNoter = hovedKilde ? b6Noter(linjeRaekker, hovedKilde) : [];
+  // De viste linjers kanoniske lineage-id'er (samme udgavevalg som hovedLinjer) — slægtskortets mærke følger dem.
+  const hovedLinjeIder = [...new Set(linjeRaekker
+    .filter((r) => r.lineageId != null && (hovedKilde ? r.sourceId === hovedKilde : true))
+    .map((r) => r.lineageId as string))];
   // Bog-nummeret ("Linje II, nr. 4") vinder; citation-proveniensen udfylder kun for personer bogen
   // ikke gav et opslag — typisk ægtefæller, der ellers stod helt uden kilde.
   // Eksakte dubletter (samme værk + ref, fx to 1939-legacy-poster for én foldet person) vises én gang (M-6).
@@ -89,7 +93,7 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
     : (detail?.bio ?? '');
   return {
     p, vaelger, valgtIdx, vaelgChip, aktivChip, valgtUdgave, faktaVisning, bioText, tidligereUdgave,
-    parents, spouses, children, linjer, hovedLinjer, linjeNoter, sources, portrait, gallery, lightboxItems, godser,
+    parents, spouses, children, linjer, hovedLinjer, hovedLinjeIder, linjeNoter, sources, portrait, gallery, lightboxItems, godser,
   };
 }
 

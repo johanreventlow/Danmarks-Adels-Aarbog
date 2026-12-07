@@ -24,7 +24,7 @@ describe('Slaegtsbjaelke', () => {
   });
 
   it('viser slægtens koblede mærke og falder tilbage til monogrammet', () => {
-    brugSlaegtsVaaben.mockReturnValue({ slaegt: { maerke: { url: 'https://img.invalid/maerke.png' } } });
+    brugSlaegtsVaaben.mockReturnValue({ slaegt: { maerke: { url: 'https://img.invalid/maerke.png' } }, linjer: [] });
     const { container, unmount } = render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
     const img = container.querySelector('img');
     expect(img?.getAttribute('src')).toBe('https://img.invalid/maerke.png');
