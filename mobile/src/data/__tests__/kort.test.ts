@@ -2,7 +2,7 @@ import { buildModel, type AppPerson, type GeoPoint, type Union } from '@daa/core
 import { buildAux } from '../buildAux';
 import {
   afstandTekst, grupperKortSteder, iNaerheden, kompas, stedetsIndhold, stederIUdsnit, stedsnoegle,
-  type KortSted,
+  type KortSted, type StedGruppe,
 } from '../kort';
 
 const person = (id: string, name: string, born: number | null): AppPerson => ({
@@ -276,6 +276,19 @@ test('stedarket bruger ejerens relation fra et sammenlagt gods, med og uden peri
   expect(stedetsIndhold(stedsnoegle(gods), punkter, model, aux)?.grupper[0]).toMatchObject({
     ejere: { raekker: [{ personId: '1', etiket: null }] },
   });
+});
+
+test('en skjult udateret ejerrække, der gør godset synligt, giver ejeren »periode omtrentlig«', () => {
+  const ejer = (relationId: string, periodeRaw: string) => ({ relationId, personId: '1', periodeRaw, period: periodeRaw, _y: 0 });
+  const aux = { ...tomAux, ownersByEstate: { [gods.estateId!]: [ejer('r1', ''), ejer('r2', '1720-1730')] } };
+  const punkter = [{ ...gods, aar: [
+    { fra: 1680, til: 1750, omtrentlig: true, relationId: 'r1' },
+    { fra: 1720, til: 1730, omtrentlig: false, relationId: 'r2' },
+  ] }];
+  const raekker = (stedetsIndhold(stedsnoegle(gods), punkter, model, aux, { fra: 1690, til: 1700 })?.grupper[0] as
+    Extract<StedGruppe, { art: 'gods' }>).ejere.raekker;
+  expect(raekker.length).toBeGreaterThan(0);
+  for (const r of raekker) expect(r.etiket).toBe('periode omtrentlig');
 });
 
 test('ens begivenheder viser den bedst belagte etiket i perioden', () => {

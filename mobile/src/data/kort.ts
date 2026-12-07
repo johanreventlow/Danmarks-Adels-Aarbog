@@ -160,13 +160,26 @@ function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux, periode?: 
         const noegle = JSON.stringify([ejer.personId, periodeTekst(ejer.periodeRaw)]);
         if (!perioder.has(noegle)) perioder.set(noegle, ejer);
       }
-      const raekker = raekke.raekker.map((ejer) => {
+      const viste = raekke.raekker.map((ejer) => {
         const relation = perioder.get(JSON.stringify([ejer.personId, ejer.periode]));
-        const ejerSpaend = spaend.get(relation?.relationId ?? null);
-        return {
-          ...ejer, periodeRaw: relation?.periodeRaw ?? ejer.periode,
-          etiket: periodeEtiket({ aar: ejerSpaend ? [ejerSpaend] : [], aarUfuldstaendig: false }, periode),
-        };
+        return { ...ejer, periodeRaw: relation?.periodeRaw ?? ejer.periode, relationId: relation?.relationId };
+      });
+      // Hver række får sin egen periodes etiket. Ligger rækkens egen periode uden for, men gør en af ejerens rækker,
+      // som ejerrækken ikke viser (fx en udateret ejertid = ejerens levetid), godset synligt, forklarer dens etiket
+      // det i stedet (#658).
+      const visteRelationer = new Set(viste.map(({ relationId }) => relationId));
+      const skjulteSpaend = new Map<string, typeof punkt.aar>();
+      for (const { personId, relationId } of ejere) {
+        const s = relationId == null || visteRelationer.has(relationId) ? undefined : spaend.get(relationId);
+        if (s) skjulteSpaend.set(personId, [...(skjulteSpaend.get(personId) ?? []), s]);
+      }
+      const raekker = viste.map(({ relationId, ...ejer }) => {
+        const egen = relationId == null ? undefined : spaend.get(relationId);
+        const skjulte = skjulteSpaend.get(ejer.personId) ?? [];
+        const egenInde = !!periode && !!egen && periodeStatus({ aar: [egen], aarUfuldstaendig: false }, periode) === 'inde';
+        const skjultInde = !!periode && periodeStatus({ aar: skjulte, aarUfuldstaendig: false }, periode) === 'inde';
+        const grundlag = !egenInde && skjultInde ? skjulte : egen ? [egen] : [];
+        return { ...ejer, etiket: periodeEtiket({ aar: grundlag, aarUfuldstaendig: false }, periode) };
       });
       const antal = new Set(raekker.map(({ personId }) => personId)).size;
       godser.set(estateId, {
