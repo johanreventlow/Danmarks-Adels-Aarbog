@@ -150,6 +150,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.creation_import_godkendelse', 'naturlig', ARRAY['import_id','koersel'], 'PK (import_id, koersel)'),
     ('private.creation_import_disposition', 'naturlig', ARRAY['import_id','art','noegle'],
      'UNIQUE (import_id, koersel, art, noegle). Importreferencen går via godkendelsens sammensatte FK'),
+    ('private.creation_import_udskudt', 'naturlig', ARRAY['import_id','element_id','person_id'],
+     'UNIQUE (import_id, element_id, person_id): en vielse (element) udskyder en partner højst én gang. family_id og '
+     'promotion_id er ikke med (familien har ingen nøgleregel endnu og står i undtagelseslisten i indholdshash.sql; '
+     'promotion_id er en uuid)'),
     -- Kildeposter og deres evidens.
     ('private.extraction_run', 'sortering',
      ARRAY['source_id','run_key','schema_version','extractor_version','profile_version',

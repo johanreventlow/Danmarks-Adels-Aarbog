@@ -24990,6 +24990,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('S58', 'private.source_observation_text', ARRAY['evidence'], 'bevar_andres', NULL, NULL),
     ('S58', 'private.entity_description_source', ARRAY['citation_note'], 'bevar_andres', NULL, NULL),
     ('L1b-disposition', 'private.creation_import_disposition', ARRAY['person_id'], 'blokér', '0', NULL),
+    ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id','family_id'], 'blokér', '0', NULL),
     -- §1f Historik (ingen append-only-trigger, derfor ingen grund; M2-4)
     ('S54',  'change_event', ARRAY['tabel','row_pk','foer','efter'], 'slet', '12', NULL),
     ('S57',  'change_event', ARRAY['row_pk','foer','efter'], 'bevar_andres', NULL, NULL),
@@ -25222,6 +25223,11 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.creation_import_disposition', ARRAY['art','noegle','vaerdi'], 'stabile kildenøgler og valg uden lokale id''er'),
     ('private.creation_import_disposition', ARRAY['pakke_sha256'], 'hash'),
     ('private.creation_import_disposition', ARRAY['afgjort_af'], 'aktør: redaktør, uden for scope (R15)'),
+    ('private.creation_import_udskudt', ARRAY['id','import_id','batch_id','promotion_id'], 'egen nøgle/referencer til import, batch og promotion (teknik)'),
+    ('private.creation_import_udskudt', ARRAY['element_id','rolle','ordinal','konfidens'], 'afgørelsespakkens element-nøgle og partnerrækkens indhold; intet person-id'),
+    ('private.creation_import_udskudt', ARRAY['person_sha256'], 'hash'),
+    ('private.creation_import_udskudt', ARRAY['interpretation_id','interpretation_version'], 'reference til den afgjorte vielsesfortolkning'),
+    ('private.creation_import_udskudt', ARRAY['status','skrevet_at','oprettet_at'], 'kontrolleret værdi og tidsstempler'),
     ('private.creation_import', ARRAY['vindue_lukket_grund'], 'teknik: redaktørens grund til at lukke vinduet; beskriver importen, intet person-id'),
     ('private.creation_import', ARRAY['principal_id'], 'aktør: redaktør, uden for scope (R15)'),
     ('private.creation_import_batch', ARRAY['batch_id'], 'egen nøgle/reference til reimport_batch (teknik)'),
@@ -26077,6 +26083,11 @@ WITH RECURSIVE
   SELECT 'L1b-disposition'::text,'private.creation_import_disposition'::text,jsonb_build_object('id',d.id),
          'blokér'::text,NULL::text,'{}'::jsonb,0
     FROM private.creation_import_disposition d WHERE d.person_id=p_person_id
+  UNION ALL
+  -- Task 4: den udskudte partner (person_id) og den staged partners familie, der ville blive slettet (family_id-FK).
+  SELECT 'L1b-udskudt'::text,'private.creation_import_udskudt'::text,jsonb_build_object('id',u.id),
+         'blokér'::text,NULL::text,'{}'::jsonb,0
+    FROM private.creation_import_udskudt u WHERE u.person_id=p_person_id OR u.family_id IN (SELECT id FROM fam_del)
   ), chosen AS (
     -- Én fysisk række, én handling. Blokér vinder altid (en løsnet/bevaret række med dødt link skal stoppe sletningen);
     -- derefter prioritet: S19/NY-B er delmængder; slet vinder over bevar_andres.
@@ -26691,7 +26702,8 @@ BEGIN
   blockers AS (
     SELECT jsonb_build_object('art',CASE WHEN sted IN ('S20','NY-A') THEN 'anden_paastand'
       WHEN sted IN ('S39b','S39f','S49d') THEN 'anden_promotion'
-      WHEN sted='L1b-disposition' THEN 'import_disposition' ELSE 'link_i_tekst' END,
+      WHEN sted='L1b-disposition' THEN 'import_disposition'
+      WHEN sted='L1b-udskudt' THEN 'import_udskudt' ELSE 'link_i_tekst' END,
       'sted',sted,'tabel',tabel,'pk',pk) AS j FROM plan WHERE handling='blokér'
     UNION ALL SELECT jsonb_build_object('art','aaben_koersel','pk',jsonb_build_object('id',id),
       'tabel','private.identity_control_run') FROM control WHERE status IS NULL OR status='sealed'
@@ -27781,6 +27793,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.narrative_record_cutover_receipt', 'skelet', 'bogens lag ifølge personsletningens bogtabel(): narrativkontraktens cutover-kvittering'),
     ('private.creation_import_godkendelse', 'skelet', 'godkendt grundlag for kørslens skrivere'),
     ('private.creation_import_disposition', 'skelet', 'redaktionelle dispositioner overlever fortrydelse'),
+    ('private.creation_import_udskudt', 'slettes', 'importens kø af udskudte familieled; fjernes sammen med importens rækker'),
     -- audit: administrative livscykluseffekter; bevares og fortrydes ikke (spec §6.2 regel 1).
     ('private.reimport_authorization', 'audit', 'autorisation og nonce; bevares'),
     ('private.reimport_batch', 'audit', 'batchens status; bevares'),
@@ -27862,6 +27875,10 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.source_persona_identity', 'decided_by_name', 'egen'),
     ('private.source_persona_identity', 'decided_at', 'egen'),
     ('private.source_persona_identity', 'updated_at', 'egen'),
+    -- Task 4: udskudte_skriv's UPDATE af en køpost (forberedt → skrevet).
+    ('private.creation_import_udskudt', 'status', 'egen'),
+    ('private.creation_import_udskudt', 'promotion_id', 'egen'),
+    ('private.creation_import_udskudt', 'skrevet_at', 'egen'),
     -- cache: visningscachen (invariant 4) = version_pk_registry.skip_cols for person.
     ('person', 'visning_navn', 'cache'),
     ('person', 'visning_foedt', 'cache'),
@@ -29727,3 +29744,215 @@ REVOKE ALL ON FUNCTION public.red_apply_reimport_import_godkendelse(uuid,text,js
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_apply_reimport_import_godkendelse(uuid,text,jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text) TO service_role;
+
+-- 7B L1B: UDSKUDTE FAMILIELED
+-- S8 opretter vielsesfamilien og den nye (staged) persons family_member med det samme; de er skjulte, fordi personen er
+-- staged. Kun en OFFENTLIG partners family_member-række udskydes (køen), så den ikke bliver synlig, før redaktøren
+-- aktiverer importen. En vielsesfamilie med en udskudt partner får ingen promotion i S8, fordi relation_binding_state
+-- først kan give en tilstands-sha, når begge partnere findes; den første promotion skrives af udskudte_skriv efter
+-- partnerrækken. Køen gemmer den eksakte vielsesfortolkning (id og version), så skriv kan se, om målet er ændret.
+-- udskudte_fjern og rundturstestene hører til Task 16 (B4): promotion er append-only, og sletteadgangen bygges dér.
+CREATE TABLE IF NOT EXISTS private.creation_import_udskudt (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  import_id uuid NOT NULL REFERENCES private.creation_import(id),
+  batch_id uuid NOT NULL,
+  element_id text NOT NULL CHECK (btrim(element_id)<>''),
+  family_id bigint NOT NULL REFERENCES public.family(id),
+  person_id bigint NOT NULL REFERENCES public.person(id),
+  rolle text NOT NULL DEFAULT 'partner' CHECK (rolle='partner'),
+  ordinal integer,
+  konfidens text CHECK (konfidens IS NULL OR konfidens IN ('sikker','sandsynlig','formodet','omstridt')),
+  person_sha256 text NOT NULL CHECK (person_sha256 ~ '^[0-9a-f]{64}$'),
+  interpretation_id uuid NOT NULL REFERENCES private.interpretation(id),
+  interpretation_version integer NOT NULL CHECK (interpretation_version>0),
+  status text NOT NULL DEFAULT 'forberedt' CHECK (status IN ('forberedt','skrevet','fjernet')),
+  promotion_id uuid,
+  skrevet_at timestamptz,
+  oprettet_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (import_id,element_id,person_id),
+  CHECK ((status='forberedt')=(skrevet_at IS NULL AND promotion_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS creation_import_udskudt_person_id_idx ON private.creation_import_udskudt(person_id);
+CREATE INDEX IF NOT EXISTS creation_import_udskudt_family_id_idx ON private.creation_import_udskudt(family_id);
+ALTER TABLE private.creation_import_udskudt ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.creation_import_udskudt FROM PUBLIC,anon,authenticated,service_role;
+
+-- Samme fangst som L0: rækken er en slettes-række (importens egen kø), og status/promotion_id/skrevet_at er projektion egen.
+DO $import_udskudt_trigger$
+DECLARE r regclass:='private.creation_import_udskudt'::regclass;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import') THEN
+    EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                   'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                   'EXECUTE FUNCTION private.creation_import_capture()',r);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import_truncate') THEN
+    EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                   'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                   'EXECUTE FUNCTION private.creation_import_truncate_afvis()',r);
+  END IF;
+END $import_udskudt_trigger$;
+
+-- Lægger en partners family_member-række i køen, hvis personen er offentlig (giver true). Ellers (staged, og så skal
+-- personen være importens egen; ellers IMPORT_PERSON_FREMMED) giver den false, og kalderen skriver rækken selv.
+-- Kræver en åben importbatch i denne transaktion og et element (app.creation_import_element).
+-- Tager ingen lås ud over FK'ernes: afgørelsen genprøves af udskudte_skriv under låsene. p_interpretation_id er den
+-- vielsesfortolkning, bindingen senere skal gælde (id og version gemmes). Ved køning kræves: familien er importens egen
+-- (IMPORT_FAMILIE_FREMMED), fortolkningen er den gældende accepterede version (UDSKUDT_FORTOLKNING_IKKE_GAELDENDE) og
+-- dens afgjorte familie er p_family_id (UDSKUDT_FORTOLKNING_FORKERT_FAMILIE), konfidens er gyldig (IMPORT_UDSKUDT_UGYLDIG).
+CREATE OR REPLACE FUNCTION private.udskyd_partner(p_family_id bigint,p_person_id bigint,p_ordinal integer,
+  p_konfidens text,p_interpretation_id uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
+  v_element text:=nullif(btrim(coalesce(current_setting('app.creation_import_element',true),'')),'');
+  v_batch uuid; v_import uuid; v_int private.interpretation%ROWTYPE;
+BEGIN
+  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET';
+  END IF;
+  v_batch:=v_guc::uuid;
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+   WHERE c.batch_id=v_batch AND b.status='open' AND c.begin_xid=pg_current_xact_id();
+  IF v_import IS NULL THEN RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET'; END IF;
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'UDSKUDT_ISOLATION'; END IF;
+  IF p_family_id IS NULL OR p_person_id IS NULL OR p_interpretation_id IS NULL OR v_element IS NULL
+     OR p_ordinal<1 THEN
+    RAISE EXCEPTION 'IMPORT_UDSKUDT_UGYLDIG';
+  END IF;
+  IF p_konfidens IS NOT NULL AND p_konfidens NOT IN ('sikker','sandsynlig','formodet','omstridt') THEN
+    RAISE EXCEPTION 'IMPORT_UDSKUDT_UGYLDIG' USING DETAIL='konfidens';
+  END IF;
+  SELECT * INTO v_int FROM private.interpretation WHERE id=p_interpretation_id;
+  IF NOT FOUND OR v_int.predicate<>'relation.marriage'
+     OR NOT EXISTS (SELECT 1 FROM public.family WHERE id=p_family_id)
+     OR NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id)
+     OR EXISTS (SELECT 1 FROM public.family_member WHERE family_id=p_family_id AND person_id=p_person_id) THEN
+    RAISE EXCEPTION 'IMPORT_UDSKUDT_UGYLDIG';
+  END IF;
+  -- Familien skal være importens egen (INSERT på skrivelisten, som kraev_egen_person for personer).
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                  WHERE w.import_id=v_import AND w.tabel='family' AND w.op='INSERT'
+                    AND w.pk=jsonb_build_object('id',p_family_id)) THEN
+    RAISE EXCEPTION 'IMPORT_FAMILIE_FREMMED';
+  END IF;
+  -- Fortolkningen skal være den gældende, accepterede version, og dens afgjorte familie skal være denne.
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_current c
+                  WHERE c.id=p_interpretation_id AND c.status='accepted') THEN
+    RAISE EXCEPTION 'UDSKUDT_FORTOLKNING_IKKE_GAELDENDE';
+  END IF;
+  IF v_int.decision_evidence->>'family_id' IS DISTINCT FROM p_family_id::text THEN
+    RAISE EXCEPTION 'UDSKUDT_FORTOLKNING_FORKERT_FAMILIE';
+  END IF;
+  IF NOT public.person_offentlig(p_person_id) THEN
+    -- Skjult i forvejen: kalderen skriver rækken selv, men kun for en person, importen selv har oprettet.
+    PERFORM private.kraev_egen_person(v_import,p_person_id);
+    RETURN false;
+  END IF;
+  INSERT INTO private.creation_import_udskudt(import_id,batch_id,element_id,family_id,person_id,ordinal,konfidens,
+    person_sha256,interpretation_id,interpretation_version)
+  VALUES (v_import,v_batch,v_element,p_family_id,p_person_id,p_ordinal,p_konfidens,
+    private.creation_import_after_sha('person',jsonb_build_object('id',p_person_id)),p_interpretation_id,v_int.version);
+  RETURN true;
+END $$;
+
+-- Skriver importens udskudte partnerrækker og vielsesfamiliernes første promotion. Kun fra aktiveringen, under en åben
+-- importbatch for netop denne import. Rækkefølgen er som samme_som-writerne (guard_identity_mutation_snapshot udelades:
+-- identity_mutation_generation er klasse aldrig, så guarden ville give IMPORT_TABEL_FORBUDT under batchen; i stedet
+-- kræves READ COMMITTED, UDSKUDT_ISOLATION, som de øvrige importwritere):
+--   samme_som_mutation (advisory) → personrækkerne for hver blokerende person og hele dens samme_som-gruppe samt
+--   familiens øvrige partnere, stigende id (lock_identity_people) → familier og medlemmer (lock_family_rows) → køens rækker.
+-- Under låsene genprøves for hver række: person_sha256 (cache-kolonnerne er ikke med), at personen er offentlig
+-- (person_offentlig(person) anvender selv gruppereglerne: levende/privat smitter via samme_som, staged gør ikke;
+-- decisions 2026-11-21), at partnerrækken ikke findes, og at fortolkningen stadig er den gældende, accepterede
+-- version, køen gemte. Afvigelse giver UDSKUDT_MAAL_AENDRET, og intet er skrevet (valideringen går forud for alle
+-- skrivninger, og skrivefasen ruller tilbage som helhed). Promotionen bygger på private.preview_relation_promotions
+-- (uden kildelåsen daa-identity-candidates; det er ikke en redaktørbatch, men en importtransaktion), så evidens,
+-- regel og tilstands-sha er præcis dem, red_promote_relation_interpretations_batch ville skrive. Giver antal skrevne rækker.
+CREATE OR REPLACE FUNCTION private.udskudte_skriv(p_import_id uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
+  v_import uuid; v_actor uuid; v_actor_name text; v_persons bigint[]; v_alle bigint[]; r record; g record;
+  v_prev jsonb; v_item jsonb; v_pr uuid; v_n integer:=0; v_rows integer;
+BEGIN
+  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET';
+  END IF;
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+   WHERE c.batch_id=v_guc::uuid AND b.status='open' AND c.begin_xid=pg_current_xact_id();
+  IF v_import IS NULL OR v_import IS DISTINCT FROM p_import_id THEN RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET'; END IF;
+  -- Som de øvrige importwritere: gruppen og person_offentlig læses efter advisory-låsen, så under REPEATABLE READ
+  -- ville en snapshot fra før låsen kunne overse et skjult medlem, der blev committet imellem.
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'UDSKUDT_ISOLATION'; END IF;
+  v_actor:=private.require_reimport_writer_editor();
+  SELECT coalesce(nullif(btrim(navn),''),nullif(btrim(email),''),v_actor::text) INTO v_actor_name
+    FROM public.profiles WHERE id=v_actor;
+  IF v_actor_name IS NULL THEN RAISE EXCEPTION 'IMPORT_UDSKUDT_UGYLDIG'; END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  SELECT array_agg(DISTINCT u.person_id ORDER BY u.person_id) INTO v_persons
+    FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='forberedt';
+  IF v_persons IS NULL THEN RETURN 0; END IF;
+  -- Alle personer, der skal låses: de blokerende, deres samme_som-grupper og familiernes øvrige medlemmer.
+  SELECT array_agg(DISTINCT x ORDER BY x) INTO v_alle FROM (
+    SELECT gr.pid AS x FROM unnest(v_persons) p(id) CROSS JOIN LATERAL public._samme_som_gruppe(p.id) gr
+    UNION
+    SELECT m.person_id FROM public.family_member m
+     WHERE m.family_id IN (SELECT u.family_id FROM private.creation_import_udskudt u
+                            WHERE u.import_id=p_import_id AND u.status='forberedt')) q;
+  PERFORM private.lock_identity_people(v_alle);
+  PERFORM private.lock_family_rows(v_alle);
+  PERFORM 1 FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='forberedt'
+   ORDER BY u.family_id,u.person_id,u.id FOR UPDATE;
+
+  -- Validering før alle skrivninger.
+  FOR r IN SELECT u.* FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='forberedt'
+            ORDER BY u.family_id,u.person_id,u.id LOOP
+    IF private.creation_import_after_sha('person',jsonb_build_object('id',r.person_id)) IS DISTINCT FROM r.person_sha256
+       OR NOT public.person_offentlig(r.person_id)
+       OR NOT EXISTS (SELECT 1 FROM public.family WHERE id=r.family_id)
+       OR EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=r.family_id AND m.person_id=r.person_id)
+       OR NOT EXISTS (SELECT 1 FROM private.interpretation_current c
+                       WHERE c.id=r.interpretation_id AND c.version=r.interpretation_version AND c.status='accepted') THEN
+      RAISE EXCEPTION 'UDSKUDT_MAAL_AENDRET';
+    END IF;
+  END LOOP;
+
+  -- Skrivefasen: fejler promotionen, rulles hele kaldet tilbage (kalderens transaktion/savepoint).
+  BEGIN
+    FOR r IN SELECT u.* FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='forberedt'
+              ORDER BY u.family_id,u.person_id,u.id LOOP
+      INSERT INTO public.family_member(family_id,person_id,rolle,ordinal,konfidens)
+      VALUES (r.family_id,r.person_id,'partner',r.ordinal,r.konfidens);
+    END LOOP;
+    FOR g IN SELECT DISTINCT u.family_id,u.interpretation_id FROM private.creation_import_udskudt u
+              WHERE u.import_id=p_import_id AND u.status='forberedt' ORDER BY u.family_id,u.interpretation_id LOOP
+      v_prev:=private.preview_relation_promotions(
+        (SELECT i.source_id FROM private.interpretation i WHERE i.id=g.interpretation_id),
+        jsonb_build_array(jsonb_build_object('interpretation_id',g.interpretation_id::text,'family_id',g.family_id)),false);
+      v_item:=v_prev->'items'->0;
+      -- RELATION_PROMOTION_ALREADY_APPLIED (netop denne tilstand er allerede bundet) er også en afvigelse: en genaktivering
+      -- efter »skjul igen« hører til Task 16 og skal beslutte, hvordan en eksisterende binding genbruges.
+      IF coalesce((v_item->>'eligible')::boolean,false) THEN
+        INSERT INTO private.interpretation_promotion(interpretation_id,rule_key,rule_version,batch_id,target_type,target_id,
+          evidence,promoted_by,promoted_by_name)
+        VALUES (g.interpretation_id,v_item->>'rule_key',(v_item->>'rule_version')::integer,NULL,'family',g.family_id,
+          jsonb_build_object('promotion_kind','structural_family','family_id',g.family_id,
+            'vielse_fact_id',(v_item->>'vielse_fact_id')::bigint,'state_sha256',v_item->>'state_sha256',
+            'preview_sha256',v_prev->>'preview_sha256','supersedes_promotion_id',v_item->>'supersedes_promotion_id'),
+          v_actor,v_actor_name)
+        RETURNING id INTO v_pr;
+      ELSE
+        RAISE EXCEPTION 'UDSKUDT_MAAL_AENDRET' USING DETAIL=coalesce(v_item->>'reason_code','RELATION_PROMOTION_STRUCTURE_INVALID');
+      END IF;
+      UPDATE private.creation_import_udskudt u SET status='skrevet',promotion_id=v_pr,skrevet_at=clock_timestamp()
+       WHERE u.import_id=p_import_id AND u.family_id=g.family_id AND u.interpretation_id=g.interpretation_id
+         AND u.status='forberedt';
+      GET DIAGNOSTICS v_rows=ROW_COUNT;
+      v_n:=v_n+v_rows;
+    END LOOP;
+  END;
+  RETURN v_n;
+END $$;
+
+REVOKE ALL ON FUNCTION private.udskyd_partner(bigint,bigint,integer,text,uuid),private.udskudte_skriv(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;

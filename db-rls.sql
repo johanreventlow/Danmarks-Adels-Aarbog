@@ -2071,8 +2071,8 @@ END
 $review37_r37s8_2_skriveret$;
 
 -- 7b L1b: godkendelser og dispositioner skrives under den autoriserede importbatch.
-REVOKE ALL ON private.creation_import_godkendelse,private.creation_import_disposition
+REVOKE ALL ON private.creation_import_godkendelse,private.creation_import_disposition,private.creation_import_udskudt
   FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen_persona(uuid,uuid),
-  private.validate_import_authorization_metadata(jsonb)
+  private.validate_import_authorization_metadata(jsonb),private.udskyd_partner(bigint,bigint,integer,text,uuid),private.udskudte_skriv(uuid)
   FROM PUBLIC,anon,authenticated,service_role;

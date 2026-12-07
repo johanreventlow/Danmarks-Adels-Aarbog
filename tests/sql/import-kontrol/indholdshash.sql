@@ -181,6 +181,9 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
    'lokale batch-uuid''er; writeren kontrollerer det eksakte S3-sæt, mens indholdet her bindes af s3_pakke_sha256'),
   ('private.creation_import_godkendelse', 'payload_sha256',
    'genkørselskontrol i samme base; payloaden indeholder lokale batch-uuid''er, manifesttekst og prod-person-id''er'),
+  ('private.creation_import_udskudt', 'family_id',
+   'lokalt familie-id; public.family har endnu ingen nøgleregel (S8 definerer familiens strukturnøgle). Rækken er bundet '
+   'til sin vielse af element_id og til personen af person_id (begge står i linjen); skrevet af private.udskyd_partner'),
   ('private.extraction_run', 'manifest',
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),

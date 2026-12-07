@@ -6,7 +6,8 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag \gset
+SELECT :'gruppe' IN ('grundlag','udskudt') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+       :'gruppe'='udskudt' AS g_udskudt \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -222,4 +223,355 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK grundlag
+\endif
+
+-- =====================================================================================================================
+-- Gruppe udskudt (Task 4): udskudte familieled. Køen, udskyd_partner, udskudte_skriv og purge-blokeringen.
+-- udskudte_fjern og rundturstestene (skriv_og_fjern_rundtur, skriv_fjern_skriv) hører til Task 16 (B4).
+-- =====================================================================================================================
+\if :g_udskudt
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+
+-- kun_under_import, offentlig_partner_udskydes, staged_partner_skrives_straks, fremmed_staged_person_afvist
+DO $test$
+DECLARE s jsonb; v_ret boolean; v_q private.creation_import_udskudt; v_a bigint; v_p2 bigint; v_fam bigint; v_int uuid;
+BEGIN
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM pg_temp.rygrad_tjek('kun_under_import_udskyd',
+    pg_temp.udskudt_fejl('SELECT private.udskyd_partner(1,1,1,NULL,gen_random_uuid())')='IMPORT_UDSKUDT_IMPORT_KRAEVET');
+  PERFORM pg_temp.rygrad_tjek('kun_under_import_skriv',
+    pg_temp.udskudt_fejl('SELECT private.udskudte_skriv(gen_random_uuid())')='IMPORT_UDSKUDT_IMPORT_KRAEVET');
+  s:=pg_temp.udskudt_scenarie(1);
+  v_a:=(s->>'a')::bigint; v_p2:=(s->>'p2')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid;
+  PERFORM pg_temp.rygrad_tjek('kun_under_import_skriv_forkert_import',
+    pg_temp.udskudt_fejl('SELECT private.udskudte_skriv(gen_random_uuid())')='IMPORT_UDSKUDT_IMPORT_KRAEVET');
+
+  v_ret:=private.udskyd_partner(v_fam,v_a,1,'sikker',v_int);
+  SELECT * INTO v_q FROM private.creation_import_udskudt WHERE import_id=(s->>'import')::uuid;
+  PERFORM pg_temp.rygrad_tjek('offentlig_partner_udskydes',
+    v_ret AND v_q.status='forberedt' AND v_q.person_id=v_a AND v_q.family_id=v_fam AND v_q.rolle='partner'
+    AND v_q.ordinal=1 AND v_q.konfidens='sikker' AND v_q.interpretation_id=v_int
+    AND v_q.interpretation_version=(SELECT version FROM private.interpretation WHERE id=v_int)
+    AND v_q.element_id='udskudt:fixture-1' AND v_q.batch_id=(s->>'batch')::uuid AND v_q.promotion_id IS NULL
+    AND v_q.person_sha256=private.creation_import_after_sha('person',jsonb_build_object('id',v_a))
+    AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a)
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_int)
+    AND private.relation_binding_state(v_int) IS NULL
+    AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=(s->>'import')::uuid
+                 AND w.tabel='private.creation_import_udskudt' AND w.op='INSERT' AND w.klasse='slettes'
+                 AND w.pk=jsonb_build_object('id',v_q.id)));
+
+  v_ret:=private.udskyd_partner(v_fam,v_p2,1,NULL,v_int);
+  PERFORM pg_temp.rygrad_tjek('staged_partner_skrives_straks',
+    NOT v_ret AND NOT EXISTS (SELECT 1 FROM private.creation_import_udskudt WHERE person_id=v_p2)
+    AND (SELECT count(*) FROM private.creation_import_udskudt WHERE import_id=(s->>'import')::uuid)=1);
+
+  PERFORM pg_temp.rygrad_tjek('fremmed_staged_person_afvist',
+    pg_temp.udskudt_fejl(format('SELECT private.udskyd_partner(%s,%s,1,NULL,%L)',v_fam,s->>'f',v_int))='IMPORT_PERSON_FREMMED'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_udskudt WHERE person_id=(s->>'f')::bigint));
+  -- Hvorfor skriv ikke tager snapshot-guarden: den rører en aldrig-tabel, som fangsten afviser under en batch.
+  PERFORM pg_temp.rygrad_tjek('guard_forbudt_under_batch',
+    pg_temp.udskudt_fejl('SELECT private.guard_identity_mutation_snapshot()')='IMPORT_TABEL_FORBUDT');
+END $test$;
+
+-- udskudt_noegle_beregnet: køens indholdsnøgle (import, element, person) beregnes id-frit; A får et eksternt id, så
+-- personreglen kan nøgle den.
+DO $test$
+DECLARE s jsonb; v_q private.creation_import_udskudt; v_guc text;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(8);
+  v_guc:=current_setting('app.creation_import_batch');
+  PERFORM set_config('app.creation_import_batch','',true);
+  INSERT INTO public.person_external_id(person_id,source_id,record_key) VALUES ((s->>'a')::bigint,-990061,'udskudt-a-8');
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  PERFORM private.udskyd_partner((s->>'fam')::bigint,(s->>'a')::bigint,1,NULL,(s->>'int')::uuid);
+  SELECT * INTO v_q FROM private.creation_import_udskudt WHERE import_id=(s->>'import')::uuid;
+  PERFORM pg_temp.rygrad_tjek('udskudt_noegle_beregnet',
+    import_kontrol.stabil_noegle('private.creation_import_udskudt',jsonb_build_object('id',v_q.id))
+      =private.reimport_canonical_json_sha256(jsonb_build_object('_tabel','private.creation_import_udskudt',
+          'import_id',import_kontrol.stabil_noegle('private.creation_import',jsonb_build_object('id',v_q.import_id)),
+          'element_id',v_q.element_id,
+          'person_id',import_kontrol.stabil_noegle('person',jsonb_build_object('id',v_q.person_id)))));
+END $test$;
+
+CREATE EXTENSION IF NOT EXISTS pgrowlocks WITH SCHEMA extensions;
+-- samme_som_laaseorden: en offentlig alias kommer ind i gruppen EFTER udskydelsen. Skriv skal tage den samme
+-- advisory lås som samme_som-writerne og FOR UPDATE på hele gruppen, også det nye medlem (aldrig opdateret af nogen
+-- anden, så rækkelåsen er skrivets egen; måles med pgrowlocks).
+DO $test$
+DECLARE s jsonb; v_a bigint; v_b bigint; v_fam bigint; v_int uuid; v_import uuid; v_noegle bigint:=hashtext('samme_som_mutation')::bigint & 4294967295;
+  v_foer_laas integer; v_foer_modes text; v_efter_laas integer; v_efter_modes text;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(5);
+  v_a:=(s->>'a')::bigint; v_b:=(s->>'b')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid;
+  v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  PERFORM pg_temp.udskudt_samme_som(v_b,v_a);
+  SELECT count(*) INTO v_foer_laas FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND granted
+     AND objid::bigint=v_noegle;
+  SELECT coalesce(string_agg(m,','),'') INTO v_foer_modes FROM extensions.pgrowlocks('public.person') l JOIN public.person p ON p.ctid=l.locked_row CROSS JOIN LATERAL unnest(l.modes) m WHERE p.id=v_b;
+  PERFORM private.udskudte_skriv(v_import);
+  SELECT count(*) INTO v_efter_laas FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND granted
+     AND objid::bigint=v_noegle;
+  SELECT coalesce(string_agg(m,','),'') INTO v_efter_modes FROM extensions.pgrowlocks('public.person') l JOIN public.person p ON p.ctid=l.locked_row CROSS JOIN LATERAL unnest(l.modes) m WHERE p.id=v_b;
+  PERFORM pg_temp.rygrad_tjek('samme_som_laaseorden',
+    v_foer_laas=0 AND v_foer_modes NOT LIKE '%For Update%' AND v_efter_laas=1 AND v_efter_modes LIKE '%For Update%'
+    AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a)
+    AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_int AND target_type='family'));
+END $test$;
+
+-- foerste_promotion_ved_skriv
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_antal integer; v_pr private.interpretation_promotion;
+  v_q private.creation_import_udskudt; v_pre jsonb;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(2);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,'sikker',v_int);
+  v_antal:=private.udskudte_skriv(v_import);
+  SELECT * INTO v_pr FROM private.interpretation_promotion WHERE interpretation_id=v_int AND target_type='family';
+  SELECT * INTO v_q FROM private.creation_import_udskudt WHERE import_id=v_import;
+  PERFORM pg_temp.rygrad_tjek('foerste_promotion_ved_skriv',
+    v_antal=1 AND v_pr.id IS NOT NULL AND v_pr.target_id=v_fam AND v_pr.rule_key='relation-marriage-v1'
+    AND v_pr.evidence->>'state_sha256' ~ '^[0-9a-f]{64}$'
+    AND v_pr.evidence->>'state_sha256'=private.relation_binding_state_sha256(v_int)
+    AND v_pr.evidence->>'promotion_kind'='structural_family' AND (v_pr.evidence->>'family_id')::bigint=v_fam
+    AND (SELECT count(*) FROM private.interpretation_promotion WHERE interpretation_id=v_int)=1
+    AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a AND rolle='partner'
+                 AND ordinal=1 AND konfidens='sikker')
+    AND v_q.status='skrevet' AND v_q.promotion_id=v_pr.id AND v_q.skrevet_at IS NOT NULL);
+  PERFORM pg_temp.rygrad_tjek('skriveliste_efter_skriv',
+    EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import AND w.tabel='family_member'
+             AND w.op='INSERT' AND w.pk=jsonb_build_object('family_id',v_fam,'person_id',v_a,'rolle','partner'))
+    AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import
+                 AND w.tabel='private.interpretation_promotion' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',v_pr.id))
+    AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import
+                 AND w.tabel='private.creation_import_udskudt' AND w.op='UPDATE' AND w.klasse='projektion'
+                 AND w.kolonner @> ARRAY['status','promotion_id','skrevet_at']));
+  -- Idempotens: intet at skrive, og ingen ny promotion.
+  PERFORM pg_temp.rygrad_tjek('skriv_er_idempotent',
+    private.udskudte_skriv(v_import)=0
+    AND (SELECT count(*) FROM private.interpretation_promotion WHERE interpretation_id=v_int)=1);
+END $test$;
+
+-- udskudt_maal_aendret_stopper
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_guc text; v_r record;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(3);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  v_guc:=current_setting('app.creation_import_batch');
+  PERFORM set_config('app.creation_import_batch','',true);
+  UPDATE public.person SET koen='mand' WHERE id=v_a;
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  -- Sporingssekvensen overlever udskudt_fejl's rollback: var en skrivning forsøgt, ville skrivninger være over 0.
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_skriv(%L)',v_import));
+  PERFORM pg_temp.rygrad_tjek('udskudt_maal_aendret_stopper',
+    v_r.fejl='UDSKUDT_MAAL_AENDRET' AND v_r.skrivninger=0
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=v_import)='forberedt');
+END $test$;
+
+-- samme_som_skjult_stopper: et skjult (levende) medlem af gruppen, tilføjet efter udskydelsen.
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_r record;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(4);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  PERFORM pg_temp.udskudt_samme_som((s->>'h')::bigint,v_a);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_skriv(%L)',v_import));
+  PERFORM pg_temp.rygrad_tjek('samme_som_skjult_stopper',
+    NOT public.person_offentlig(v_a) AND v_r.fejl='UDSKUDT_MAAL_AENDRET' AND v_r.skrivninger=0
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=v_import)='forberedt');
+END $test$;
+
+-- staged_alias_skrives: en staged alias smitter ikke (decisions 2026-11-21), så en offentlig person med en staged
+-- alias kan udskydes OG skrives.
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_ret boolean; v_antal integer;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(10);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM pg_temp.udskudt_samme_som((s->>'f')::bigint,v_a);
+  v_ret:=private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  v_antal:=private.udskudte_skriv(v_import);
+  PERFORM pg_temp.rygrad_tjek('staged_alias_skrives',
+    EXISTS (SELECT 1 FROM public._samme_som_gruppe(v_a) gr WHERE gr.pid=(s->>'f')::bigint)
+    AND (SELECT staged FROM public.person WHERE id=(s->>'f')::bigint) AND public.person_offentlig(v_a)
+    AND v_ret AND v_antal=1
+    AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a AND rolle='partner')
+    AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_int AND target_type='family'
+                 AND target_id=v_fam)
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=v_import)='skrevet');
+END $test$;
+
+-- udskyd_*_afvist: køning kræver importens egen familie, den gældende accepterede fortolkning, dens afgjorte familie og
+-- gyldig konfidens. Sporingstælleren viser, at intet blev forsøgt skrevet (heller ikke i køen).
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_guc text; v_fremmed bigint; v_anden bigint;
+  v_r record;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(11);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  v_guc:=current_setting('app.creation_import_batch');
+  -- Fremmed familie: oprettet uden fangst, dvs. ikke på importens skriveliste.
+  PERFORM set_config('app.creation_import_batch','',true);
+  v_fremmed:=pg_temp.f5b_family((s->>'b')::bigint,NULL,1);
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(
+    format('SELECT private.udskyd_partner(%s,%s,1,NULL,%L)',v_fremmed,v_a,v_int));
+  PERFORM pg_temp.rygrad_tjek('udskyd_fremmed_familie_afvist',v_r.fejl='IMPORT_FAMILIE_FREMMED' AND v_r.skrivninger=0);
+  -- Forkert familie: importens egen familie (oprettet under fangst), men fortolkningen er afgjort for en anden.
+  v_anden:=pg_temp.f5b_family((s->>'p2')::bigint,NULL,1);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(
+    format('SELECT private.udskyd_partner(%s,%s,1,NULL,%L)',v_anden,v_a,v_int));
+  PERFORM pg_temp.rygrad_tjek('udskyd_forkert_familie_i_fortolkning_afvist',
+    v_r.fejl='UDSKUDT_FORTOLKNING_FORKERT_FAMILIE' AND v_r.skrivninger=0);
+  -- Ugyldig konfidens.
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(
+    format('SELECT private.udskyd_partner(%s,%s,1,%L,%L)',v_fam,v_a,'xyz',v_int));
+  PERFORM pg_temp.rygrad_tjek('udskyd_ugyldig_konfidens_afvist',v_r.fejl='IMPORT_UDSKUDT_UGYLDIG' AND v_r.skrivninger=0);
+  -- Ikke-gældende fortolkning: afvist efter at være accepteret (uden fangst; redaktørens egen handling).
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM pg_temp.udskudt_ny_version(v_int);
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(
+    format('SELECT private.udskyd_partner(%s,%s,1,NULL,%L)',v_fam,v_a,v_int));
+  PERFORM pg_temp.rygrad_tjek('udskyd_ikke_gaeldende_fortolkning_afvist',
+    v_r.fejl='UDSKUDT_FORTOLKNING_IKKE_GAELDENDE' AND v_r.skrivninger=0);
+END $test$;
+
+-- skriv_afviser_*: de tre valideringsgrene i udskudte_skriv (ændret fortolkning, partnerrækken findes, familien er væk).
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_guc text; v_r record;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(12);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  v_guc:=current_setting('app.creation_import_batch');
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM pg_temp.udskudt_ny_version(v_int);
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_skriv(%L)',v_import));
+  PERFORM pg_temp.rygrad_tjek('skriv_afviser_aendret_fortolkning',v_r.fejl='UDSKUDT_MAAL_AENDRET' AND v_r.skrivninger=0);
+
+  s:=pg_temp.udskudt_scenarie(13);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  v_guc:=current_setting('app.creation_import_batch');
+  PERFORM set_config('app.creation_import_batch','',true);
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,v_a,'partner',1);
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_skriv(%L)',v_import));
+  PERFORM pg_temp.rygrad_tjek('skriv_afviser_eksisterende_partnerraekke',
+    v_r.fejl='UDSKUDT_MAAL_AENDRET' AND v_r.skrivninger=0);
+
+  -- Familien er væk: kun mulig uden FK-tjek (replica-rolle simulerer en rå sletning).
+  s:=pg_temp.udskudt_scenarie(14);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  v_guc:=current_setting('app.creation_import_batch');
+  PERFORM set_config('app.creation_import_batch','',true);
+  SET LOCAL session_replication_role=replica;
+  DELETE FROM public.family_member WHERE family_id=v_fam;
+  DELETE FROM public.family WHERE id=v_fam;
+  SET LOCAL session_replication_role=origin;
+  PERFORM set_config('app.creation_import_batch',v_guc,true);
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_skriv(%L)',v_import));
+  PERFORM pg_temp.rygrad_tjek('skriv_afviser_vaek_familie',v_r.fejl='UDSKUDT_MAAL_AENDRET' AND v_r.skrivninger=0);
+END $test$;
+
+-- purge_blokeres_af_udskudt: både den udskudte (offentlige) partner og den staged partner, hvis familie ville blive slettet.
+DO $test$
+DECLARE s jsonb; v_a bigint; v_p bigint; v_fam bigint; v_int uuid; v_pre jsonb;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(6);
+  v_a:=(s->>'a')::bigint; v_p:=(s->>'p')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,NULL,v_int);
+  PERFORM set_config('app.creation_import_batch','',true);
+  v_pre:=public.red_slet_person_helt_preview(v_a);
+  PERFORM pg_temp.rygrad_tjek('purge_preview_viser_udskudt_partner',v_pre->'blokeringer' @>
+    '[{"sted":"L1b-udskudt","tabel":"private.creation_import_udskudt"}]'::jsonb);
+  PERFORM pg_temp.rygrad_tjek('purge_afviser_udskudt_partner',
+    pg_temp.udskudt_fejl(format('SELECT public.red_slet_person_helt(%s,%L)',v_a,v_pre->>'sha256'))
+      ='PURGE_BLOKERET: import_udskudt');
+  v_pre:=public.red_slet_person_helt_preview(v_p);
+  PERFORM pg_temp.rygrad_tjek('purge_preview_viser_udskudt_familie',v_pre->'blokeringer' @>
+    '[{"sted":"L1b-udskudt","tabel":"private.creation_import_udskudt"}]'::jsonb);
+  PERFORM pg_temp.rygrad_tjek('purge_afviser_staged_partner',
+    pg_temp.udskudt_fejl(format('SELECT public.red_slet_person_helt(%s,%L)',v_p,v_pre->>'sha256'))
+      ='PURGE_BLOKERET: import_udskudt');
+  PERFORM pg_temp.rygrad_tjek('purge_efterlod_ingen_skade',
+    EXISTS (SELECT 1 FROM public.person WHERE id=v_a) AND EXISTS (SELECT 1 FROM public.person WHERE id=v_p)
+    AND EXISTS (SELECT 1 FROM public.family WHERE id=v_fam)
+    AND (SELECT count(*) FROM private.creation_import_udskudt WHERE family_id=v_fam)=1);
+END $test$;
+
+-- katalog_klassificeret
+DO $test$
+DECLARE v_rel regclass:='private.creation_import_udskudt'::regclass; v_fejl text;
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('katalog_klassificeret',
+    NOT EXISTS (SELECT 1 FROM private.creation_import_katalog_vagt())
+    AND (SELECT klasse FROM private.creation_import_tabelklasse() WHERE tabel='private.creation_import_udskudt')='slettes'
+    AND (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgrelid=v_rel
+          AND tgname IN ('trg_creation_import','trg_creation_import_truncate'))=2
+    AND (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
+          WHERE tabel='private.creation_import_udskudt' AND art='egen')=ARRAY['promotion_id','skrevet_at','status']
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_projektion()
+          WHERE tabel='private.creation_import_udskudt' AND art<>'egen'));
+  PERFORM pg_temp.rygrad_tjek('udskudt_ingen_klientgrants',
+    NOT has_table_privilege('anon',v_rel,'SELECT,INSERT,UPDATE,DELETE')
+    AND NOT has_table_privilege('authenticated',v_rel,'SELECT,INSERT,UPDATE,DELETE')
+    AND NOT has_table_privilege('service_role',v_rel,'SELECT,INSERT,UPDATE,DELETE')
+    AND NOT has_function_privilege('anon','private.udskyd_partner(bigint,bigint,integer,text,uuid)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.udskyd_partner(bigint,bigint,integer,text,uuid)','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.udskyd_partner(bigint,bigint,integer,text,uuid)','EXECUTE')
+    AND NOT has_function_privilege('anon','private.udskudte_skriv(uuid)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.udskudte_skriv(uuid)','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.udskudte_skriv(uuid)','EXECUTE')
+    AND (SELECT relrowsecurity FROM pg_class WHERE oid=v_rel));
+  -- B4/B29: rolle er altid partner, family_id er altid sat, status har fjernet til Task 16.
+  PERFORM pg_temp.rygrad_tjek('udskudt_form_til_s8',
+    (SELECT is_nullable='NO' FROM information_schema.columns
+      WHERE table_schema='private' AND table_name='creation_import_udskudt' AND column_name='family_id')
+    AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=v_rel AND contype='c'
+                 AND pg_get_constraintdef(oid) ~ 'rolle.*partner')
+    AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=v_rel AND contype='c'
+                 AND pg_get_constraintdef(oid) ~ 'forberedt.*skrevet.*fjernet'));
+  PERFORM pg_temp.rygrad_tjek('udskudt_noegleregel',
+    EXISTS (SELECT 1 FROM import_kontrol.noegleregler() r WHERE r.tabel='private.creation_import_udskudt'
+             AND r.art='naturlig' AND r.noegle=ARRAY['import_id','element_id','person_id']));
+END $test$;
+ROLLBACK;
+
+-- udskudt_kraever_read_committed: som de øvrige importwritere (s3_start_kraever_read_committed).
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/udskudt-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(9);
+  PERFORM pg_temp.rygrad_tjek('udskudt_kraever_read_committed',
+    pg_temp.udskudt_fejl(format('SELECT private.udskyd_partner(%s,%s,1,NULL,%L)',s->>'fam',s->>'a',s->>'int'))='UDSKUDT_ISOLATION'
+    AND pg_temp.udskudt_fejl(format('SELECT private.udskudte_skriv(%L)',s->>'import'))='UDSKUDT_ISOLATION');
+END $test$;
+ROLLBACK;
+\echo OK udskudt
 \endif

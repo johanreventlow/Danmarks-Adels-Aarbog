@@ -403,6 +403,8 @@ BEGIN
         FROM private.creation_import_projektion() WHERE art='egen')
      IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(ARRAY[
        'narrative.privat','person.koen','person.levende','person.privat','person.staged',
+       'private.creation_import_udskudt.promotion_id','private.creation_import_udskudt.skrevet_at',
+       'private.creation_import_udskudt.status',
        'private.narrative_record_publication.published_at','private.narrative_record_publication.status',
        'private.source_persona_identity.canonical_person_id','private.source_persona_identity.decided_at',
        'private.source_persona_identity.decided_by','private.source_persona_identity.decided_by_name',

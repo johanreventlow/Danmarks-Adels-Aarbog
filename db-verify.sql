@@ -13440,7 +13440,7 @@ BEGIN
       FROM private.person_purge_inventar() i) s;
   -- visning-floruit (2026-11-19): S1 fik person.visning_floruit (ny afledt cachekolonne på P's egen række).
   -- Review 37 P1+P2 (2026-11-20): NY-E (media, skjul) — bevaret medie med ikke-offentlig P afbildet låses.
-  IF v_hash IS DISTINCT FROM 'f206fe495a253036740aa073fba384c6' THEN
+  IF v_hash IS DISTINCT FROM 'b1c545ed039dceb896ac7eabba6ba2a3' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -15466,11 +15466,13 @@ BEGIN
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','4f772f6d4db0904f7af2ec10080e9663','search_path=pg_catalog, private','authenticated'),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','2a66c5c508e1fd2dce42e772c8958e8d','search_path=pg_catalog, public, private','authenticated'),
-    ('private.creation_import_tabelklasse()','08d41872c0300ab9fd8c7a6cf3b53d57','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_inventar()','d049d0e045c2fde9c902d0d3f0b53cdc','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_undtagelser()','8c9511354488398698572359c9fe9ce8','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)','0e741911628f89365b32d4f581d0a51c','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)','5acd8ae4c8fd03fd991a80e62a0dc5e4','search_path=pg_catalog, public, private',NULL)
+    ('private.creation_import_tabelklasse()','6b7c7f286bfe8c787c68fee7f8afc2a6','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_inventar()','f6f21691bc06d81c0cddf564f9e38f80','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_undtagelser()','cc86aa0d8abd99b38d7ad657a99ee571','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','aa523c727562b11af6464d3ed3464b7b','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)','4417f282ce219eebe2a5f1fe3ff2294c','search_path=pg_catalog, public, private',NULL),
+    ('private.udskyd_partner(bigint,bigint,integer,text,uuid)','01c3e872b7157faaa4956a8c5328cf6b','search_path=pg_catalog, public, private',NULL),
+    ('private.udskudte_skriv(uuid)','83adfd9b1d9b07e8f301c647659df1c6','search_path=pg_catalog, public, private',NULL)
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
@@ -15513,6 +15515,23 @@ BEGIN
                  WHERE tabel='private.creation_import_disposition' AND kolonner=ARRAY['person_id'] AND handling='blokér') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — disposition.person_id mangler i purge-inventaret';
   END IF;
-  RAISE NOTICE 'OK: import-rygrad-l1b — kørselsgeneration, importautorisation, godkendelse, disposition og purge-blokering';
+  -- Task 4: køen af udskudte familieled (klasse slettes, RLS, ingen klientgrants, projektion egen, purge blokerer).
+  v_rel:=to_regclass('private.creation_import_udskudt');
+  IF v_rel IS NULL OR NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=v_rel AND relrowsecurity)
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse()
+                     WHERE tabel='private.creation_import_udskudt' AND klasse='slettes')
+     OR EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+                 WHERE c.oid=v_rel AND a.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole))
+     OR (SELECT count(*) FROM pg_trigger WHERE tgrelid=v_rel AND NOT tgisinternal AND tgenabled='O'
+          AND tgname IN ('trg_creation_import','trg_creation_import_truncate'))<>2
+     OR (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
+          WHERE tabel='private.creation_import_udskudt' AND art='egen') IS DISTINCT FROM ARRAY['promotion_id','skrevet_at','status'] THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — creation_import_udskudt mangler eller har forkert RLS, klasse, ACL, trigger eller projektion';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_inventar()
+                 WHERE tabel='private.creation_import_udskudt' AND kolonner=ARRAY['person_id','family_id'] AND handling='blokér') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — udskudt.person_id/family_id mangler i purge-inventaret';
+  END IF;
+  RAISE NOTICE 'OK: import-rygrad-l1b — kørselsgeneration, importautorisation, godkendelse, disposition, udskudte familieled og purge-blokering';
 END $verify_import_rygrad_l1b$;
 -- END-VERIFY import-rygrad-l1b
