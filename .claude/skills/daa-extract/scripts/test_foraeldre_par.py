@@ -304,3 +304,11 @@ def test_placeringer_fra_preview():
     assert fp.placeringer_fra_preview(prev) == [
         {"record_key": "r1", "slaegt_slug": "s", "entry_code": "I", "printed_number": "12",
          "generation_local": 3, "kuld_label": "II"}]
+
+
+def test_heltal_label_regnes_numerisk():
+    assert fp._tal(7) == 7 and fp._tal(0) == 0
+    assert fp._tal(True) is None and fp._tal(-1) is None and fp._tal("x") is None
+    res = fp.udled_par(_eksport(klausuler=[_kl("a", _ref(nr_from=2, nr_to=2))],
+                                placeringer=[_pl("a", 1, gen=1), _pl("b", 2, gen=2)]))
+    assert res["par"][0]["child"] == "b"

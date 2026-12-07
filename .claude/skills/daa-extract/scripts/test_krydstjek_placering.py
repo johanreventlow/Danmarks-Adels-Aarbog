@@ -305,3 +305,13 @@ def test_nej_er_inaktiv():
 def test_reventlow_afviger_blandt_placerede_taelles():
     res = kt.afviger_fordeling([{"record_key": "v-5"}, {"record_key": "v-4"}, {"record_key": "v-11"}], ["v-1", "v-5"])
     assert res == {"afviger_blandt_placerede": 1, "afviger_blandt_uplacerede": 2}
+
+
+def test_fra_5c1_nr_som_tekst():
+    legacy = {"entries": ["I"], "parents": [], "rows": [
+        {"record_key": "v-1", "linje": "I", "nr": 1, "slaegtled_lokal": 1, "slaegtled_gennem": None, "kuld": None},
+        {"record_key": "v-2", "linje": "I", "nr": 2, "slaegtled_lokal": 2, "slaegtled_gennem": None, "kuld": None}]}
+    _, pl = kt.fra_5c1(legacy)
+    assert [p["printed_number"] for p in pl] == ["1", "2"]
+    res = fp.udled_par({"klausuler": [_kl("v-1", 2)], "s3_navne": [], "placeringer": pl})
+    assert [(p["child"], p["parent"]) for p in res["par"]] == [("v-2", "v-1")]

@@ -134,7 +134,7 @@ def _tael(uparret: list[dict]) -> dict:
 def fra_5c1(legacy: dict) -> tuple[list[dict], list[dict]]:
     """5c-1's eksport (fix_150_eksport.sql: rows, parents) som (par, placeringer) til ``krydstjek``."""
     placeringer = [{"record_key": r["record_key"], "slaegt_slug": None, "entry_code": r["linje"],
-                    "printed_number": r["nr"], "generation_local": r["slaegtled_lokal"], "kuld_label": r.get("kuld")}
+                    "printed_number": None if r["nr"] is None else str(r["nr"]), "generation_local": r["slaegtled_lokal"], "kuld_label": r.get("kuld")}
                    for r in legacy["rows"]]
     par = [{"child": p["child"], "parent": p["parent"]} for p in legacy["parents"]]
     return par, placeringer

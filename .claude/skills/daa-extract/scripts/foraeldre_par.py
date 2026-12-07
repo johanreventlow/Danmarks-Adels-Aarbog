@@ -58,6 +58,8 @@ def fold_fornavn(tekst: Any) -> str | None:
 
 
 def _tal(label: Any) -> int | None:
+    if isinstance(label, int) and not isinstance(label, bool):
+        return label if label >= 0 else None
     if isinstance(label, str) and NUMERISK.match(label.strip()):
         return int(label.strip())
     return None
