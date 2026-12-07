@@ -9,6 +9,7 @@ import { pixelWidth } from '../engine/source';
 import { cssFilterString, cssToneLut } from '../engine/methods/css-filter';
 import { LUMA_MATRIX } from '../engine/methods/svg-gradient-map';
 import { gradientLut, toTableValues } from '../engine/palette';
+import { grainAmount, grainFrequency } from '../engine/gradient-grain';
 import { backgroundCss } from '../engine/paper';
 import { effectiveBlend } from '../engine/theme';
 import { profiles } from '../engine/profiles';
@@ -104,11 +105,27 @@ function useCanvasResult(
   return state?.key === key ? state : undefined;
 }
 
-function FilterDefinition({ id, tables, opacity }: { id: string; tables: string[]; opacity?: number }) {
+/** Gradientkortets korn i filtret: styrke (lysheds-udsving) og feTurbulence-frekvens i filtrets egne enheder. */
+interface FilterGrain { amount: number; frequency: number }
+
+function FilterDefinition({ id, tables, opacity, grain }: {
+  id: string; tables: string[]; opacity?: number; grain?: FilterGrain;
+}) {
   return (
     <defs>
       <filter id={id} colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
-        <feColorMatrix type="matrix" values={LUMA_MATRIX} />
+        <feColorMatrix type="matrix" values={LUMA_MATRIX} result="luma" />
+        {grain && (
+          // Korn på lysheden før paletten (som i engine/gradient-grain.ts): luma + styrke·(2n − 1).
+          // Til sidst »in« kildens alfa, så gennemsigtige områder forbliver gennemsigtige.
+          <>
+            <feTurbulence type="fractalNoise" baseFrequency={grain.frequency} numOctaves={2} seed={7} result="noise" />
+            <feColorMatrix in="noise" type="matrix" result="grain"
+              values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1" />
+            <feComposite in="luma" in2="grain" operator="arithmetic" k1={0} k2={1} k3={2 * grain.amount} k4={-grain.amount} />
+            <feComposite in2="SourceAlpha" operator="in" />
+          </>
+        )}
         <feComponentTransfer>
           <feFuncR type="table" tableValues={tables[0]} />
           <feFuncG type="table" tableValues={tables[1]} />
@@ -169,7 +186,12 @@ export function HistoricalImage({
     const lut = isGradient ? gradientLut(settings) : isCss ? cssToneLut(settings.global) : undefined;
     return lut ? [0, 1, 2].map(channel => toTableValues(lut, channel)) : undefined;
   }, [settings, isGradient, isCss]);
-  const filterId = `historisk-${instance}-${stableHash([tables, settings.global.opacity])}`;
+  // Korn kun i gradientkortet. Inline-SVG'ens enheder er kildens pixels, så frekvensen omregnes fra CSS-px.
+  const grain = isGradient && settings.methods.gradient.grain > 0 ? {
+    amount: grainAmount(settings.methods.gradient),
+    frequency: grainFrequency(settings.methods.gradient) * (isInline && source ? width / source.width : 1),
+  } : undefined;
+  const filterId = `historisk-${instance}-${stableHash([tables, settings.global.opacity, grain])}`;
   const contentKey = source ? `${source.url}|${method.id}|${isInline}` : '';
 
   const imageFailed = !!contentKey && failedKey === contentKey;
@@ -230,7 +252,7 @@ export function HistoricalImage({
           <>
             {tables && !isInline && (
               <svg width="0" height="0" className="image-filter-def" aria-hidden="true">
-                <FilterDefinition id={filterId} tables={tables} opacity={isGradient ? settings.global.opacity : undefined} />
+                <FilterDefinition id={filterId} tables={tables} opacity={isGradient ? settings.global.opacity : undefined} grain={grain} />
               </svg>
             )}
             <div className="image-layer image-processed" style={{
@@ -241,7 +263,7 @@ export function HistoricalImage({
               )}
               {isInline && tables && (
                 <svg viewBox={`0 0 ${source.width} ${source.height}`} role="img" aria-label={alt}>
-                  <FilterDefinition id={filterId} tables={tables} opacity={settings.global.opacity} />
+                  <FilterDefinition id={filterId} tables={tables} opacity={settings.global.opacity} grain={grain} />
                   <image
                     key={contentKey}
                     href={source.url} width={source.width} height={source.height}

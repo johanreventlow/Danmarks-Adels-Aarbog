@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: LabSettings = {
       goldAccent: { enabled: false, pos: 0.62, width: 0.12 },
       toneBias: 0,
       // Projektejerens valg (december 2026): lidt mere kontrast og mørkere mellemtoner end en ren palet.
-      contrast: 0.2, gamma: 0.85,
+      contrast: 0.2, gamma: 0.85, grain: 0, grainSize: 1.2,
     },
     hatch: defaultHatch, engraving: defaultEngraving, heraldic: defaultHeraldic,
     woodEngraving: defaultWoodEngraving, halftone: defaultHalftone, mezzotint: defaultMezzotint,
@@ -347,6 +347,8 @@ export function parseSettingsWithWarnings(text: string): ParsedSettings {
         toneBias: between(gradient.toneBias, d.toneBias, -1, 1, 'Toneforskydning'),
         contrast: between(gradient.contrast, d.contrast, -1, 1, 'Gradientkortets kontrast'),
         gamma: between(gradient.gamma, d.gamma, 0.2, 3, 'Gradientkortets gamma'),
+        grain: between(gradient.grain, d.grain, 0, 1, 'Gradientkortets korn'),
+        grainSize: between(gradient.grainSize, d.grainSize, 0.5, 4, 'Gradientkortets kornstørrelse'),
         goldAccent: {
           enabled: bool(gold.enabled, a.enabled, 'Guldstoppets kontakt'),
           pos: between(gold.pos, a.pos, 0, 1, 'Guldstoppets position'),

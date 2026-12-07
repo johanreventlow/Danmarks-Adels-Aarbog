@@ -1,3 +1,4 @@
+import { grainAmount, grainAt } from '../gradient-grain';
 import { gradientLut, sampleLut } from '../palette';
 import { getPixels, makeCanvas, pixelLuminance } from '../source';
 import type { MethodDescriptor } from '../types';
@@ -21,8 +22,18 @@ export const gradient: MethodDescriptor = {
     const pixels = await getPixels(source, width, dpr);
     const lut = gradientLut(settings, mode);
     const { data } = pixels;
+    const { grainSize } = settings.methods.gradient;
+    const amount = grainAmount(settings.methods.gradient);
+    // Kornet måles i CSS-px, så det har samme størrelse som i visningen uanset skærmens pixeltæthed.
+    const perCss = pixels.width / width;
     for (let i = 0; i < data.length; i += 4) {
-      const l = pixelLuminance(data, i);
+      let l = pixelLuminance(data, i);
+      if (amount > 0) {
+        const p = i / 4;
+        const x = (p % pixels.width + 0.5) / perCss;
+        const y = (Math.floor(p / pixels.width) + 0.5) / perCss;
+        l = Math.min(1, Math.max(0, l + amount * (2 * grainAt(x, y, grainSize) - 1)));
+      }
       for (let c = 0; c < 3; c++) data[i + c] = sampleLut(lut, l, c);
       data[i + 3] *= settings.global.opacity;
     }

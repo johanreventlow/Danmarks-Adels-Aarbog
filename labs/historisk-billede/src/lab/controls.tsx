@@ -296,6 +296,10 @@ export function Parameters({ settings, onChange, method, onMethod, gradientPath,
                 onChange={contrast => updateGradient({ contrast })} />
               <Slider label="Gamma (gradientkort)" min={0.2} max={3} value={gradient.gamma}
                 onChange={gamma => updateGradient({ gamma })} />
+              <Slider label="Korn" min={0} max={1} value={gradient.grain}
+                onChange={grain => updateGradient({ grain })} />
+              <Slider label="Kornstørrelse (CSS-px)" min={0.5} max={4} step={0.1} value={gradient.grainSize}
+                onChange={grainSize => updateGradient({ grainSize })} />
               <div className="gradient-strip" role="img" aria-label="Gradientpaletten fra skygge til højlys"
                 style={{ backgroundImage: `linear-gradient(90deg, ${swatches.join(',')})` }} />
               <div className="gradient-stops">

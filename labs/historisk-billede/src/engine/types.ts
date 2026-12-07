@@ -54,6 +54,9 @@ export interface GradientSettings {
   /** Gradientkortets egen kontrast og gamma, oven i de fælles (påvirker også linjemetodernes tonefald). */
   contrast: number;
   gamma: number;
+  /** Trykkorn: styrke 0–1 og kornstørrelse i CSS-px. Lægges på lysheden før paletten. */
+  grain: number;
+  grainSize: number;
 }
 
 export interface HatchSettings {

@@ -22,6 +22,19 @@ export const presets: Preset[] = [
     },
   },
   {
+    // Efter et trykt årbogsfoto (autotypi, ca. 1910): neutral grå fra blæk direkte til papir (uden de brune og
+    // beige mellemstop), mørke mellemtoner uden at skyggerne flyder sammen, og et let trykkorn.
+    title: 'Årbogsfoto', method: 'gradient',
+    settings: {
+      methods: {
+        gradient: {
+          stops: [{ pos: 0, color: 'ink' }, { pos: 1, color: 'paper' }],
+          contrast: 0.1, gamma: 0.9, grain: 0.35, grainSize: 1.2,
+        },
+      },
+    },
+  },
+  {
     title: 'Lys sepia (CSS)', method: 'css',
     settings: { methods: { css: { sepia: 0.55, brightness: 1.15, contrast: 0.82 } } },
   },
