@@ -2,6 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Kortredaktøren bruger detaljekort og stedsøgning via Nominatim (#602, 2026-12-07)
+
+**Beslutning.** Redaktion → Steder bruger Protomaps-standardstilen `light` med DAA's egne
+skrifter. Læserkortene beholder kobberstik-stilen. Redaktøren kan søge efter et sted via
+OpenStreetMaps Nominatim. Et valgt resultat centrerer kortet og viser en ring. Redaktøren
+placerer selv nålen.
+
+**Afgrænsning.** Søgeopslaget er kun tilgængeligt fra redaktørfladen. Søgeteksten er det
+eneste tekstfelt, der sendes. Opslaget kan desuden få et vejledende kortudsnit omkring
+stedets midtpunkt. Der indføres ingen DB-ændring eller anon-grant. Vercels `connect-src`
+tillader `https://nominatim.openstreetmap.org`.
+
+**Drift.** Klienten søger ved Enter eller klik på Søg, sender højst ét kald pr. sekund
+og viser »Søgning: © OpenStreetMap« ved resultaterne. Photon er fravalgt, fordi tjenesten
+drives privat efter fair use-vilkår.
+
 ## BESLUTTET: gennemsigtige uploads gemmes som WebP; ingen særskilt mærkestørrelse (2026-12-07)
 
 > Projektejeren 7/12. PR #670.
