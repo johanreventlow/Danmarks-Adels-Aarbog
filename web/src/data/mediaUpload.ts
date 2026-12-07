@@ -3,8 +3,8 @@
 // expo-image-manipulator (samme tre størrelsestrin, samme mønster — ikke delt kode, jf.
 // buildBidirectionalColumns-præcedensen: ét interaktionsmønster, to uafhængige implementeringer).
 import { supabase } from '../supabase';
-import { buildShaStoragePaths, hexEncode } from './mediaPaths';
-import type { MediaTier } from './mediaPaths';
+import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from './mediaPaths';
+import type { MaalMime, MediaTier } from './mediaPaths';
 
 export type { MediaTier } from './mediaPaths';
 export type ResizedVariant = { tier: MediaTier; file: Blob; storagePath: string; mimeType: string; byteSize: number; bredde: number; hoejde: number };
@@ -36,7 +36,10 @@ async function decodeImage(file: File): Promise<ImageBitmap> {
 // Tegner samme afkodede bitmap på tre uafhængige canvas'er (ikke kædet tier-til-tier) — undgår
 // akkumuleret kvalitetstab og genbruger den dyre afkodning ét sted. Skalerer aldrig OP over
 // bitmapens bredde (blur + spildte bytes for et lille kildebillede).
-async function resizeToTier(bitmap: ImageBitmap, tier: MediaTier): Promise<ResizedVariantWithoutPath> {
+// Kodningsformat: JPEG, eller WebP hvis kilden kan bære gennemsigtighed (se maalMime). En browser,
+// der ikke kan kode WebP fra canvas, leverer PNG i stedet (HTML-standarden) — derfor bruges blobbens
+// faktiske type som mime-type og filendelse, ikke den ønskede.
+async function resizeToTier(bitmap: ImageBitmap, tier: MediaTier, maal: MaalMime): Promise<ResizedVariantWithoutPath> {
   const spec = TIER_SPECS[tier];
   const scale = Math.min(1, spec.width / bitmap.width);
   const bredde = Math.round(bitmap.width * scale);
@@ -48,9 +51,9 @@ async function resizeToTier(bitmap: ImageBitmap, tier: MediaTier): Promise<Resiz
   if (!ctx) throw new Error('Canvas (2d) understøttes ikke i denne browser');
   ctx.drawImage(bitmap, 0, 0, bredde, hoejde);
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Kunne ikke kode billedet til JPEG'))), 'image/jpeg', spec.quality);
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Kunne ikke kode billedet'))), maal, spec.quality);
   });
-  return { tier, file: blob, mimeType: 'image/jpeg', byteSize: blob.size, bredde, hoejde };
+  return { tier, file: blob, mimeType: blob.type || maal, byteSize: blob.size, bredde, hoejde };
 }
 
 export async function sha256Hex(blob: Blob): Promise<string> {
@@ -58,17 +61,18 @@ export async function sha256Hex(blob: Blob): Promise<string> {
   return hexEncode(new Uint8Array(digest));
 }
 
-// Genkoder den valgte fil til alle tre tiers.
+// Genkoder den valgte fil til alle tre tiers (samme format i alle tre).
 export async function buildVariants(file: File): Promise<BuiltVariants> {
   const bitmap = await decodeImage(file);
+  const maal = maalMime(file.type, file.name);
   try {
     const [thumb, medium, large] = await Promise.all([
-      resizeToTier(bitmap, 'thumb'),
-      resizeToTier(bitmap, 'medium'),
-      resizeToTier(bitmap, 'large'),
+      resizeToTier(bitmap, 'thumb', maal),
+      resizeToTier(bitmap, 'medium', maal),
+      resizeToTier(bitmap, 'large', maal),
     ]);
     const sha256 = await sha256Hex(large.file);
-    const paths = buildShaStoragePaths(sha256);
+    const paths = buildShaStoragePaths(sha256, filendelse(large.mimeType));
     return {
       sha256,
       thumb: { ...thumb, storagePath: paths.thumb },

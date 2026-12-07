@@ -1,0 +1,248 @@
+// @vitest-environment jsdom
+// Redaktion → Steder (#602). Kortet og historikpanelet er stubbet; listen og skrivningen er mocket.
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
+import { StedPlacering } from '../StedPlacering';
+
+const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn() }));
+
+vi.mock('../../../data/kortredaktoer', async (orig) => ({
+  ...(await orig<typeof import('../../../data/kortredaktoer')>()),
+  hentKortredaktoerListe: mocks.liste,
+}));
+vi.mock('../../../data/redaktionWrite', async (orig) => ({
+  ...(await orig<typeof import('../../../data/redaktionWrite')>()),
+  submitChange: mocks.submit,
+}));
+vi.mock('../../HistorikPanel', () => ({
+  HistorikPanel: (p: { personId: string; subjektType: string; godsIds?: string[] }) =>
+    <div data-testid="historik">{`${p.subjektType}:${p.personId}:${(p.godsIds ?? []).join(',')}`}</div>,
+}));
+vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: () => <div data-testid="kort" /> }));
+vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
+
+const sted = (id: string, navn: string, over: Partial<KortSted> = {}): KortSted => ({
+  id, navn, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,
+  wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false, ...over,
+});
+const gods = (id: string, navn: string, over: Partial<KortGods> = {}): KortGods => ({
+  id, navn, slags: 'gård', sted_id: null, ejerforhold: 1, laast_7b: false, ...over,
+});
+const LISTE: KortListe = {
+  steder: [
+    sted('1', 'Testsogn', { type: 'sogn', lat: 55, lon: 10, fakta: 2 }),
+    sted('2', 'Testby', { parent_id: '1', fakta: 1 }),
+    sted('3', 'Teststed', { fakta: 5 }),
+    sted('4', 'Delt sted', { fakta: 3, godser: 1, wikidata_qid: 'Q123' }),
+    sted('5', 'Låst sted', { laast_7b: true }),
+  ],
+  godser: [gods('9', 'Testgård')],
+};
+
+const visFejl = (m: string) => Object.assign(new Error(m), { code: '55000' });
+const monter = (dryRun = false) => {
+  const fortryd = vi.fn(async () => 'ok' as const);
+  render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} />);
+  return { fortryd };
+};
+
+beforeEach(() => {
+  mocks.liste.mockReset().mockResolvedValue(LISTE);
+  mocks.submit.mockReset().mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null });
+});
+afterEach(() => cleanup());
+
+describe('StedPlacering', () => {
+  it('standardfilteret viser kun rækker, der mangler på kortet; Lånt punkt viser »vises ved Testsogn«', async () => {
+    monter();
+    expect(await screen.findByText('Teststed')).toBeTruthy();
+    expect(screen.queryByText('Testsogn')).toBeNull();
+    expect(screen.queryByText(/vises ved Testsogn/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Lånt punkt' }));
+    expect(await screen.findByText(/vises ved Testsogn/)).toBeTruthy();
+    expect(screen.queryByText('Teststed')).toBeNull();
+  });
+
+  it('indsat »55,1 10,2« + Gem sender placerSted med præcis placering', async () => {
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55,1 10,2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerSted', placeId: '3', lat: 55.1, lon: 10.2, sikkerhed: 'sikker' });
+    expect(mocks.submit.mock.calls[0][1]).toEqual({ dryRun: false, role: 'redaktion' });
+  });
+
+  it('et gods sendes som placerGods, og den valgte række bliver det returnerede sted', async () => {
+    mocks.submit.mockResolvedValue({ dryRun: false, call: { fn: 'red_placer_gods', args: {} }, direkte: true, result: 77 });
+    mocks.liste.mockResolvedValueOnce(LISTE).mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('77', 'Testgård', { type: 'gods', lat: 55.1, lon: 10.2, godssted_for: ['9'] })], godser: [] });
+    monter();
+    await userEvent.click(await screen.findByText('Testgård'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerGods', estateId: '9', lat: 55.1, lon: 10.2, sikkerhed: 'sikker' });
+    await waitFor(() => expect(screen.getByTestId('historik').textContent).toBe('place:77:9'));
+  });
+
+  it('et sogn viser ikke historik for de uplacerede godser i sognet; godssted_for gør det kun for det eget godssted', async () => {
+    mocks.liste.mockResolvedValue({
+      steder: [sted('1', 'Testsogn', { type: 'sogn', lat: 55, lon: 10 }), sted('77', 'Testgård', { type: 'gods', parent_id: '1', lat: 55.1, lon: 10.2, godssted_for: ['9'] })],
+      godser: [gods('8', 'Testgods i sognet', { sted_id: '1' })],
+    });
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Testsogn'));
+    expect(screen.getByTestId('historik').textContent).toBe('place:1:');
+    await userEvent.click(screen.getAllByText('Testgård')[0]);
+    expect(screen.getByTestId('historik').textContent).toBe('place:77:9');
+  });
+
+  it('Enter og mellemrum på en listerække vælger rækken og rydder fejl og besked', async () => {
+    mocks.submit.mockRejectedValue(visFejl('KORTRED_UGYLDIG: bredde ugyldig'));
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Bredde ugyldig/)).toBeTruthy();
+    const rk = screen.getAllByRole('button').filter((b) => b.textContent?.startsWith('Testby') || b.textContent?.startsWith('Teststed'));
+    expect(rk.length).toBeGreaterThan(0);
+    // Mellemrum på rækken Teststed rydder fejlen.
+    const teststed = rk.find((b) => b.textContent?.startsWith('Teststed'))!;
+    teststed.focus();
+    await userEvent.keyboard(' ');
+    expect(screen.queryByText(/Bredde ugyldig/)).toBeNull();
+    // Enter vælger en anden række (Alle-filteret) og rydder en ny fejl.
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Bredde ugyldig/)).toBeTruthy();
+    teststed.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByText(/Bredde ugyldig/)).toBeNull();
+  });
+
+  it('kun sikkerhed skiftet sender præcis rækkens DB-koordinater uden afrunding', async () => {
+    mocks.liste.mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('6', 'Præcist sted', { lat: 55.12345678, lon: 10.87654321, koord_kilde: 'wikidata', koord_sikkerhed: 'sikker' })] });
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Præcist sted'));
+    await userEvent.click(screen.getByRole('radio', { name: /omtrentlig/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerSted', placeId: '6', lat: 55.12345678, lon: 10.87654321, sikkerhed: 'omtrentlig' });
+  });
+
+  it('efter Fjern punkt og genindlæsning er koordinatfeltet tomt og Gem spærret', async () => {
+    const medPunkt = sted('6', 'Fjernbart sted', { lat: 55.5, lon: 10.5, koord_kilde: 'redaktoer', koord_sikkerhed: 'sikker' });
+    mocks.liste.mockResolvedValueOnce({ ...LISTE, steder: [...LISTE.steder, medPunkt] })
+      .mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, { ...medPunkt, lat: null, lon: null, koord_sikkerhed: null }] });
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Fjernbart sted'));
+    expect((screen.getByLabelText(/Koordinat/) as HTMLInputElement).value).toBe('55.500000, 10.500000');
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((screen.getByLabelText(/Koordinat/) as HTMLInputElement).value).toBe(''));
+    expect(screen.getByRole('button', { name: 'Gem' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Fjern punkt' })).toBeNull();
+  });
+
+  it('radioen er forudfyldt omtrentlig, når punktet er omtrentligt; »Fjern punkt« kun ved eget punkt', async () => {
+    mocks.liste.mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('6', 'Omtrentligt sted', { lat: 55.5, lon: 10.5, koord_kilde: 'redaktoer', koord_sikkerhed: 'omtrentlig' })] });
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Omtrentligt sted'));
+    expect((screen.getByRole('radio', { name: /omtrentlig/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Fjern punkt' })).toBeTruthy();
+    // Lånt punkt (Testby låner Testsogns) og sted uden punkt: ingen »Fjern punkt«.
+    await userEvent.click(screen.getByText('Testby'));
+    expect(screen.queryByRole('button', { name: 'Fjern punkt' })).toBeNull();
+    await userEvent.click(screen.getByText('Teststed'));
+    expect(screen.queryByRole('button', { name: 'Fjern punkt' })).toBeNull();
+  });
+
+  it('dobbeltklik på Gem sender kun ét kald', async () => {
+    let frigiv: (v: unknown) => void = () => {};
+    mocks.submit.mockReturnValue(new Promise((r) => { frigiv = r; }));
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Gem' }));
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+    frigiv({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gem' }).hasAttribute('disabled')).toBe(false));
+  });
+
+  it('et delt sted viser advarslen før gem, og Wikidata-ID kan fjernes', async () => {
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Delt sted'));
+    expect(screen.getByText('Punktet tilhører stedet Delt sted, som også bruges af 3 fakta og 1 godser')).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Q123' });
+    expect(link.getAttribute('href')).toBe('https://www.wikidata.org/wiki/Q123');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.getByText(/ID'et bevares/)).toBeTruthy();
+    await userEvent.click(screen.getByLabelText("Wikidata-ID'et er forkert — fjern det"));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(mocks.submit.mock.calls[0][0]).toMatchObject({ fjernQid: true }));
+  });
+
+  it('en serverfejl vises uden kode, og listen hentes igen', async () => {
+    mocks.submit.mockRejectedValue(visFejl('KORTRED_STED_UKENDT: sted 3 findes ikke'));
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Sted 3 findes ikke/)).toBeTruthy();
+    expect(screen.queryByText(/KORTRED_STED_UKENDT/)).toBeNull();
+    expect(mocks.liste).toHaveBeenCalledTimes(2);
+  });
+
+  it('slettes stedet under gem, vises fejlen læsbart selv om rækken forsvinder ved genindlæsning', async () => {
+    mocks.submit.mockRejectedValue(visFejl('KORTRED_STED_UKENDT: sted 3 findes ikke'));
+    mocks.liste.mockResolvedValueOnce(LISTE).mockResolvedValue({ ...LISTE, steder: LISTE.steder.filter((s) => s.id !== '3') });
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Sted 3 findes ikke/)).toBeTruthy();
+    expect(screen.queryByText(/KORTRED_STED_UKENDT/)).toBeNull();
+  });
+
+  it('en række låst af 7b har ingen Gem-knap', async () => {
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Låst sted'));
+    expect(screen.getByText('Låst: ny import kan stadig fortrydes')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Gem' })).toBeNull();
+  });
+
+  it('et punkt uden for Nordeuropa spørger, om bredde og længde er byttet om', async () => {
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '10.2, 55.1');
+    expect(screen.getByText('Byttet om på bredde og længde?')).toBeTruthy();
+  });
+
+  it('Fjern punkt sender lat/lon null; børn der låner punktet advares om', async () => {
+    monter();
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Testsogn'));
+    expect(screen.getByText('1 steder vises ved dette punkt')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerSted', placeId: '1', lat: null, lon: null });
+  });
+
+  it('i dry-run skrives intet; kaldet vises', async () => {
+    mocks.submit.mockResolvedValue({ dryRun: true, call: { fn: 'red_placer_sted', args: { p_place_id: 3 } }, direkte: true });
+    monter(true);
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Dry-run/)).toBeTruthy();
+    expect(mocks.liste).toHaveBeenCalledTimes(1);
+  });
+});

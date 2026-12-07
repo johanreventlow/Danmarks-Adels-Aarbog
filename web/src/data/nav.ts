@@ -36,19 +36,8 @@ export function labelOfMode(mode: Mode): string {
 // /praesens, og fra før fase 7a /slaegt/<slug>/godser og /gods/<id>) forstås stadig, så første render er rigtig, og parseren giver den nye sti som
 // `omdiriger`; Folgesvend erstatter dem med replace, så eksisterende links virker.
 
-// Slægterne i Aarbogen. Kun Reventlow i dag; slug er stabilt og bruges i URL'en.
-//
-// vaaben: slægtens våben. src er tegningen på slægtens forside, maerke den lille gengivelse i
-// slægtsbjælken, slægtsregistret og på personsiden. Aarbogen vælger selv sin tegning; der findes
-// ingen dansk instans, der autoriserer adelsvåben (projektejeren 13/11, docs/decisions.md).
-// Skift = nye filer i web/public/vaaben/. note er valgfri og vises under den store tegning, når
-// der er grund til at skrive noget.
-export type SlaegtsVaaben = { src: string; maerke?: string; note?: string };
-export type Slaegt = { slug: string; navn: string; vaaben?: SlaegtsVaaben };
-export const SLAEGTER: readonly Slaegt[] = [{
-  slug: 'reventlow', navn: 'Reventlow',
-  vaaben: { src: '/vaaben/reventlow-krone.png', maerke: '/vaaben/reventlow-krone-sepia.png' },
-}];
+export type Slaegt = { slug: string; navn: string };
+export const SLAEGTER: readonly Slaegt[] = [{ slug: 'reventlow', navn: 'Reventlow' }];
 export const STANDARD_SLAEGT = 'reventlow';
 export function findSlaegt(slug: string | null | undefined): Slaegt | null {
   return SLAEGTER.find((s) => s.slug === slug) ?? null;

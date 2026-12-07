@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { FlatList, Modal, StyleSheet } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { buildAux } from '../../data/buildAux';
+import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 
@@ -52,7 +53,12 @@ jest.mock('../../hooks/useMinPlacering', () => ({
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('../../lib/media', () => ({
   ...jest.requireActual('../../lib/media'),
-  useObjektMedia: () => ({ items: [], lightboxItems: [] }),
+  useObjektMedia: (medier: RawMedia[]) => ({
+    items: medier.filter((m) => m.storage_path).map((media) => ({
+      media, uri: `https://img.invalid/${media.storage_path}`, thumbUri: `https://img.invalid/${media.storage_path}`,
+    })),
+    lightboxItems: [],
+  }),
 }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: Object.assign(() => null, { glyphMap: {} }) }));
 
@@ -266,11 +272,38 @@ test('Hjem viser Dine slægter og åbner den tilgængelige slægt', async () => 
   const view = await vis();
   expect(view.queryByText('DAGENS BLAD')).toBeNull();
   expect(view.getByText('DINE SLÆGTER')).toBeOnTheScreen();
-  // Slægtens mærke er en fil i appen (data/slaegter.ts), så monogrammet vises ikke — heller ikke uden medier.
-  expect(view.queryByText('R')).toBeNull();
+  expect(view.getByText('R')).toBeOnTheScreen();
   expect(view.queryByText(/Ahlefeldt-Laurvig|Bardenfleth|Scheel/)).toBeNull();
   await act(async () => fireEvent.press(view.getByRole('link', { name: 'Reventlow' })));
   expect(view.getPathname()).toBe('/slaegt/reventlow');
+});
+
+function vaabenAux(medKobling: boolean) {
+  return buildAux({
+    sources: [], relations: [], estates: [], orgs: [],
+    arms: [{ id: 3, blasonering: 'Tre sølvstjerner', note: '' }],
+    slaegter: [{ id: 9, slug: 'reventlow' }],
+    vaabenRelationer: medKobling ? [{ subjekt_type: 'slaegt', subjekt_id: 9, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' }] : [],
+    media: [{ id: 31, storage_path: 'farve.png' }, { id: 32, storage_path: 'maerke.png' }],
+    mediaRelations: [
+      { subjekt_type: 'media', subjekt_id: 32, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'afbildet', periode_raw: null, kvalifikator: { maerke: true } },
+      { subjekt_type: 'media', subjekt_id: 31, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'afbildet', periode_raw: null },
+    ],
+  });
+}
+
+test('slægtssidens hoved viser det koblede våbens farve', async () => {
+  useStore.setState({ aux: vaabenAux(true) });
+  const view = await vis('/slaegt/reventlow');
+  expect(view.getByLabelText('Reventlows våben').props.source).toEqual([{ uri: 'https://img.invalid/farve.png' }]);
+  expect(view.queryByText('R')).toBeNull();
+});
+
+test('slægtssiden viser monogrammet, når der findes våben uden en slægtskobling', async () => {
+  useStore.setState({ aux: vaabenAux(false) });
+  const view = await vis('/slaegt/reventlow');
+  expect(view.queryByLabelText('Reventlows våben')).toBeNull();
+  expect(view.getByText('R')).toBeOnTheScreen();
 });
 
 test.each(['Alle slægter ›', 'Fastgør en slægt'])('Hjems »%s« åbner Slægterne-arket', async (navn) => {

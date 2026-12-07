@@ -1,5 +1,5 @@
 // Mobilens enkle linje-metadata: titel/slægtsnavn + én signeret våben-URL samt præsens-intro.
-import { getAll, effektivtSlaegtsnavn } from '@daa/core';
+import { getAll, effektivtSlaegtsnavn, vaabenFarve } from '@daa/core';
 import { signPaths } from '../lib/media';
 import { supabase } from '../lib/supabase';
 
@@ -19,36 +19,35 @@ type RawLineage = {
   parent_lineage_id: number | null;
 };
 type RawRelation = { subjekt_id: number; objekt_id: number };
+type RawMediaRelation = RawRelation & { kvalifikator?: { maerke?: boolean } | null };
 type RawMedia = { id: number; storage_path: string | null };
 
 // Nøgles på presens_kode, ikke kode: præsenslisten omnummererer kun nulevende linjer.
-// Første signerbare afbildning pr. våben vælges i relationsrækkefølgen.
+// Første signerbare afbildning uden mærke pr. våben vælges i relationsrækkefølgen.
 export function mapPresensLinjer(
   lineageRows: RawLineage[],
   vaabenRel: RawRelation[],
-  mediaRel: RawRelation[],
+  mediaRel: RawMediaRelation[],
   mediaRows: RawMedia[],
   signed: Map<string, string>,
 ): Record<string, PresensLinjeInfo> {
   const armIdByLineageId = new Map(vaabenRel.map((r) => [r.subjekt_id, r.objekt_id]));
-  const mediaIdsByArmId = new Map<number, number[]>();
-  for (const rel of mediaRel) {
-    const ids = mediaIdsByArmId.get(rel.objekt_id) ?? [];
-    ids.push(rel.subjekt_id);
-    mediaIdsByArmId.set(rel.objekt_id, ids);
-  }
   const mediaById = new Map(mediaRows.map((m) => [m.id, m]));
+  const maerkeIder = new Set(mediaRel.filter((r) => r.kvalifikator?.maerke === true).map((r) => r.subjekt_id));
+  const mediaByArmId = new Map<number, { id: number; maerke: boolean; uri: string | null }[]>();
+  for (const rel of mediaRel) {
+    const path = mediaById.get(rel.subjekt_id)?.storage_path;
+    const medier = mediaByArmId.get(rel.objekt_id) ?? [];
+    // maerke er koblingens eget flag; maerkeIder (alle våbens mærker) holder andre våbens mærker ude af farven.
+    medier.push({ id: rel.subjekt_id, maerke: rel.kvalifikator?.maerke === true, uri: path ? signed.get(path) ?? null : null });
+    mediaByArmId.set(rel.objekt_id, medier);
+  }
   const out: Record<string, PresensLinjeInfo> = {};
   for (const lineage of lineageRows) {
     if (lineage.presens_kode == null) continue;
     const armId = armIdByLineageId.get(lineage.id);
-    const vaabenUrl = armId == null
-      ? null
-      : (mediaIdsByArmId.get(armId) ?? [])
-          .map((id) => mediaById.get(id)?.storage_path)
-          .filter((path): path is string => !!path)
-          .map((path) => signed.get(path) ?? null)
-          .find((url): url is string => url != null) ?? null;
+    const medier = armId == null ? [] : mediaByArmId.get(armId) ?? [];
+    const vaabenUrl = vaabenFarve(medier, (m) => !!m.uri, (m) => maerkeIder.has(m.id))?.uri ?? null;
     out[lineage.presens_kode] = {
       titel: lineage.navn,
       // Arvet, ikke råt: efter slægts-rod-migrationen er grenens egen slaegtsnavn NULL.
@@ -74,17 +73,16 @@ export async function fetchPresensLinjer(): Promise<Record<string, PresensLinjeI
           .in('subjekt_id', lineageIds)
           .order('id'))
     : [];
-  const armIds = [...new Set(vaabenRel.map((rel) => rel.objekt_id))];
-  const mediaRel = armIds.length
-    ? await getAll<RawRelation>(() =>
-        sb.from('relation').select('subjekt_id,objekt_id')
+  const armIds = new Set(vaabenRel.map((rel) => rel.objekt_id));
+  const mediaRel = armIds.size
+    ? await getAll<RawMediaRelation>(() =>
+        sb.from('relation').select('subjekt_id,objekt_id,kvalifikator')
           .eq('subjekt_type', 'media')
           .eq('objekt_type', 'coat_of_arms')
           .eq('rolle', 'afbildet')
-          .in('objekt_id', armIds)
           .order('id'))
     : [];
-  const mediaIds = [...new Set(mediaRel.map((rel) => rel.subjekt_id))];
+  const mediaIds = [...new Set(mediaRel.filter((rel) => armIds.has(rel.objekt_id)).map((rel) => rel.subjekt_id))];
   const mediaRows = mediaIds.length
     ? await getAll<RawMedia>(() =>
         sb.from('media').select('id,storage_path').in('id', mediaIds).order('id'))

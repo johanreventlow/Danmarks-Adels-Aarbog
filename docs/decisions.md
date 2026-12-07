@@ -59,6 +59,54 @@ Der kommer ingen runde 4.
   er 60 testet og 33 utestet; 0 afviger, så intet kort. Reventlow-regressionen giver de 11 afvigere, alle blandt de
   uplacerede og 0 blandt de 580 placerede. Parkilden genfinder 251 af Reventlows kendte par med 0 forkerte.
 
+## BESLUTTET: gennemsigtige uploads gemmes som WebP; ingen særskilt mærkestørrelse (2026-12-07)
+
+> Projektejeren 7/12. PR #670.
+
+- Redaktørupload genkoder kilder, der kan være gennemsigtige (PNG, WebP, GIF; filendelsen afgør det, hvis mime-typen
+  mangler), til **WebP**; alt andet til JPEG som før. Valgt frem for PNG, fordi WebP bevarer alfakanalen og stadig er
+  komprimeret (våbnet: 68 KB som WebP mod 108 KB som JPEG i 1100 px). Web bruger blobbens faktiske type, så en browser
+  uden WebP-kodning gemmer PNG i stedet for at fejle.
+- **Ingen fjerde, mindre størrelse til slægtsmærket** (32-56 px, bruger thumb på 500 px). En 170 px-udgave ville spare
+  ca. 16 KB én gang pr. session, men kræver DDL (`media_variant.tier` tillader kun `thumb`/`medium`) og ændrede
+  writere. Tages op igen, hvis mærket kommer på mange flere sider eller slægter.
+
+## BESLUTTET: slægtens og linjernes våben er koblinger, ikke filer eller rækkefølge (2026-12-07)
+
+> Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), PR 3 (visning).
+
+- Slægtens og hver linjes våben er en `relation` `slaegt|lineage →[vaaben]→ coat_of_arms`, højst én pr. ejer
+  (udskudt exclusion constraint). Redaktøren indstiller den i web-redaktionen (»Våben for«, `red_saet_vaaben`).
+  Ingen FK-kolonner på `slaegt`/`lineage` (invariant 2) og ingen valg efter id-orden (`arms[0]`) nogen steder.
+- Et våben må deles: samme våben kan være slægtens og en eller flere linjers.
+- Det brune mærke er et flag `kvalifikator.maerke` på billedets `afbildet`-kobling, højst ét pr. våben
+  (`red_saet_vaabenmaerke`). Mangler mærket, bruges farvebilledet. Mærket vises aldrig i »Øvrige gengivelser« eller i
+  bogens galleri. **Ét billede kan være begge dele** (projektejeren 7/12, efter #666): web tegner det lille mærke gennem
+  årbogsfiltret (`AarbogsfotoFilter`, uden korn), så har et våben kun sit eget mærke, er det også farvebilledet. Et
+  billede, der er mærke for et *andet* våben, bliver aldrig farvebillede. Mobilen viser mærket i farver, til filtret
+  kommer dér (#665).
+- Web og mobil vælger gennem `vaabenOversigt` i `packages/core`; filerne fra #654/#657 udgår. Uden kobling vises
+  monogrammet (og pladsholderen på Våben-siden).
+- Slægtens våbenpost er oprettet uden blasonering/note; der er ingen tekst-writer endnu. Mobil-redaktion: #661.
+
+## BESLUTTET: kortets periodefilter — årstal på alle punkter, dæmpning af dem uden årstal (2026-12-07)
+
+> Projektejeren 6/12, valg A; design `docs/superpowers/specs/2026-12-06-kort-periodefilter-design.md`. Rest af spor 4 i #652.
+
+- Et punkt er *inde*, når et af dets årsspænd overlapper perioden. Et spænd uden begge ender er intet spænd. Et punkt
+  helt uden årstal, eller et gods hvor et synligt ejerskab mangler årstal, er *uden årstal* og tegnes dæmpet frem for at
+  forsvinde: det er en usikkerhed, ikke en afvisning (invariant 7).
+- Ukendt start eller slutning på et ejerskab bliver ejerens fødsels- eller dødsår (yderrammer, omtrentlig); »senest
+  1490« bruges kun, når fødselsåret mangler. Fravalgt: at bruge »senest«-året som start (skjulte godset i ejerens
+  tidlige år).
+- Dæmpede punkter ligger i en egen, uklyngede kilde under de øvrige, så klyngernes tal kun tæller punkter i perioden.
+- Ingen nye tabeller, kolonner eller grants: datoerne hentes som gæst fra `conclusion`/`assertion` i bidder à 200
+  (samtidige), ejerperioderne fra `relation.ejerperiode_*`. Mobilen henter ejerperioderne først, når kortet åbnes,
+  ikke i opstartens relationskald: en afvist kolonne dér ville have tømt embeder og ejere, og svaret voksede 370 KB
+  (Codex-review #658).
+- Kendte rester: ~160 ejerskaber med én åben ende vises i alle perioder i den retning; »s.å.« opløses mod den
+  sammenfoldede persons livsdato; webkortet zoomer til punkterne ved periodeskift.
+
 ## BESLUTTET: feedets billeder vises som trykte årbogsfotos, lightboxen i originalfarver (2026-12-07)
 
 > Projektejeren 7/12, PR #666 (web). Mobil følger i #665.
@@ -66,7 +114,8 @@ Der kommer ingen runde 4.
 - **Alle** billeder i webfeedets billedstribe får tonen »Årbogsfoto«, også våben. Først var våben undtaget, fordi
   tinkturerne bærer betydning. Projektejeren valgte samme dag et samlet udtryk i feedet. Tinkturerne ses i lightboxen,
   som altid viser originalen.
-- Kun feedet. Personside, våbenside og biografiens billeder er urørte.
+- Kun feedet. Personside, våbenside og biografiens billeder er urørte. Undtagelse: slægtens små mærker bruger samme
+  filter med eget id og uden korn (se våbenbeslutningen ovenfor).
 - **Teknik:** ét inline SVG-filter pr. side (`web/src/components/feed/AarbogsfotoFilter.tsx`):
   - lysheden får et trykkorn (`feTurbulence`) og mappes derefter gennem en palettabel (`feComponentTransfer`);
   - paletten og kornet beregnes i `@daa/feed` (`packages/feed/src/aarbogsfoto.ts`), så mobil kan bruge de samme tal.
@@ -79,6 +128,30 @@ Der kommer ingen runde 4.
   dér, skal `AARBOGSFOTO` i `@daa/feed` følge med.
 - **Kobling:** striben bruger `url(#daa-aarbogsfoto)`. Genbruges `FeedMediaStrip` uden for feedet, skal filtret
   monteres dér, ellers kan billederne forsvinde.
+
+## BESLUTTET: kortredaktøren (#602), del A: databasen (2026-12-07)
+
+> Spec `docs/superpowers/specs/2026-12-07-kortredaktoer-602-design.md`. Blokken `kortredaktoer-602` står sidst i
+> `db-migrations.sql`; ingen ny tabel, kolonne eller anon-grant.
+
+- **Egen operation `kortredaktoer` og en fast regel for kilden (2026-12-07).** Writerne `red_placer_sted` og
+  `red_placer_gods` skriver kun gennem spor 2's kerne, i ét ændringssæt med operationen `kortredaktoer`. Flyttes et punkt
+  mere end 1e-6 grader (bredde eller længde), eller havde stedet intet punkt, bliver kilden `redaktoer`. Flyttes det
+  ikke (fx fordi kortet kun har afrundet), beholdes den gamle kilde og de gamle koordinater, og kun sikkerheden ændres:
+  en afrunding må ikke gøre et Wikidata-punkt til et redaktørpunkt.
+- **`p_fjern_qid` er eneste vej til at fjerne et forkert Wikidata-ID.** QID bevares ved enhver placering og ved fjernelse
+  af punktet; kun et eksplicit `p_fjern_qid` nulstiller det, og ændringssættets tekst nævner det. Så et forkert ID kan
+  rettes, men aldrig forsvinde som en bivirkning af en flytning.
+- **Slettevagten gælder alle sletninger af steder, ikke kun godsstedets fortrydelse.** Constraint-triggeren
+  `trg_place_slet_i_brug` (udskudt til commit) afviser at slette et sted, der stadig er i brug (`PLACE_I_BRUG`), uanset
+  hvem der sletter. Det beskytter en fortrydelse af `red_placer_gods`, når andre skriv har henvist til det nye godssted
+  siden. Henvisninger, der slettes i samme transaktion (barnesteder, fakta), tæller ikke. Triggeren oprettes betinget
+  (ikke `DROP TRIGGER`), så en gentagen kørsel ikke tager `ACCESS EXCLUSIVE` på `place` og blokerer kortlæserne.
+- **`red_kortredaktoer_liste` er kun for `authenticated` (ingen anon).** Listen rummer arbejdslisten med brugstal og
+  7b-låse og er redaktørens værktøj; kortets offentlige læsning går uændret gennem de eksisterende anon-flader.
+  Funktionen kræver `current_rolle() = 'redaktion'` og står på den faste liste over klientkaldbare funktioner (`red_*`).
+- **Kendt rest løftes:** `red_sammenlaeg_estate` tager ikke `godssted_id` med, og det løses i #602 del B (se
+  kortvisningens spor 2 nedenfor).
 
 ## BESLUTTET (foreløbig): forsidens søgeboks i rosenbrun uden for designsystemet (2026-12-06)
 
@@ -380,7 +453,7 @@ En slægt med kun én linje og uden trykt linjenummer (Revenfeld) får en teknis
   sammenligner og skriver kun kolonner i snapshottet, så ældre UPDATE-sæt på `estate` (fx #471's omdøbninger og
   sammenlægninger) fortrydes fortsat uden force og rører ikke `godssted_id` (bevist i
   `tests/sql/test-kort-spor2-upgrade.sh`). Et gods kan ikke have et område (sogn, herred, amt, land) som godssted
-  (`trg_estate_godssted`, begge veje). Kendt rest: `red_sammenlaeg_estate` tager ikke `godssted_id` med (#602).
+  (`trg_estate_godssted`, begge veje). Kendt rest: `red_sammenlaeg_estate` tager ikke `godssted_id` med; det løses i #602 del B.
 - **De fire nye kolonner er redaktionelle, ikke afledte:** de versioneres (ingen `skip_cols`) og står ikke som `cache` i
   7b L0's `private.creation_import_projektion()`. Kataloget kræver kun afledte og importens egne mutable felter dér, og
   `place`/`estate` er allerede klassificeret (`slettes`); katalogvagten og testgruppen `katalog` er grønne uden ændring.

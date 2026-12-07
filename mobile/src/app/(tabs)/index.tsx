@@ -6,6 +6,7 @@ import {
   FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
   type ViewToken,
 } from 'react-native';
+import { SignedImage } from '../../components/SignedImage';
 import { CrestRing } from '../../components/CrestRing';
 import { LoadGate } from '../../components/LoadGate';
 import { Rise } from '../../components/Rise';
@@ -17,7 +18,8 @@ import {
   bookmarkPersonId, type FeedCard, type FeedStream,
 } from '@daa/feed';
 import { useAarbogFeedgrundlag } from '../../data/aarbog';
-import { SLAEGTER } from '../../data/slaegter';
+import { useSlaegtsVaaben } from '../../data/vaaben';
+import { SLAEGTER, type Slaegt } from '../../data/slaegter';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
@@ -335,11 +337,7 @@ function DineSlaegter() {
         {TILGAENGELIGE_SLAEGTER.map((slaegt) => (
           <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={slaegt.navn}
             onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={styles.familyCard}>
-            {slaegt.vaaben ? (
-              <Image source={slaegt.vaaben.maerke} style={styles.familyCrest} contentFit="contain" accessible={false} />
-            ) : (
-              <CrestRing letter={slaegt.navn[0]} size={NavigationSize.pressTarget} />
-            )}
+            <SlaegtsMaerke slaegt={slaegt} />
             <Serif size={HomeSize.familyName} style={styles.familyName}>{slaegt.navn}</Serif>
           </Pressable>
         ))}
@@ -348,6 +346,16 @@ function DineSlaegter() {
         </Pressable>
       </ScrollView>
     </View>
+  );
+}
+
+function SlaegtsMaerke({ slaegt }: { slaegt: Slaegt }) {
+  const aux = useStore((s) => s.aux);
+  const maerke = useSlaegtsVaaben(aux, slaegt.slug)?.maerke;
+  return maerke ? (
+    <SignedImage uri={maerke.thumbUri} style={styles.familyCrest} contentFit="contain" accessible={false} />
+  ) : (
+    <CrestRing letter={slaegt.navn[0]} size={NavigationSize.pressTarget} />
   );
 }
 

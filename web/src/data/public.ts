@@ -6,6 +6,7 @@ import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
 import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
@@ -21,7 +22,7 @@ class PublicNarrativeFetchError extends Error {
 }
 
 // Tolerant fallback — en dokumenteret undtagelse fra fejlreglen øverst (review 36 K4). Kun for hentninger, hvis
-// kaldere IKKE har en fejl-tilstand, og hvor en tom visning er acceptabel: fetchArms (Våben-siden + feedets våbenkort),
+// kaldere IKKE har en fejl-tilstand, og hvor en tom visning er acceptabel: fetchVaabenGrundlag (slægtens våben + feedets våbenkort),
 // fetchAbout (»Om slægten«) og fetchEstateInfo (besiddelsens historik/beliggenhed/billeder; ejerrækken har sin egen
 // fejl). Kalderne sætter også selv tom ved .catch. Får en af dem en fejl-UI, skal den ud af safe() og kaste.
 async function safe<T>(fn: () => Promise<T>, fallback: T, label: string): Promise<T> {
@@ -84,7 +85,7 @@ function dedupBy<T>(arr: T[], key: (t: T) => string): T[] {
 
 // ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
 export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
-export type ArmsItem = { id: string; blasonering: string; note: string; media: MediaItem[] };
+export type ArmsItem = VaabenRaekke & { media: MediaItem[] };
 export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
 
 type RawEstate = { id: number; navn: string | null; slags: string | null };
@@ -150,19 +151,55 @@ export async function fetchEstateOwners(estateId: string, model: Model | null): 
   return rows.map((r) => ({ personId: canon(String(r.subjekt_id)), periode: r.periode_raw ?? '' }));
 }
 
-export function fetchArms(): Promise<ArmsItem[]> {
+export type VaabenGrundlag = {
+  vaaben: VaabenRaekke[];
+  koblinger: VaabenKobling[];
+  medierPrVaaben: Record<string, MediaItem[]>;
+  linjer: (VaabenLinje & { kode: string | null })[];
+  slaegtIdBySlug: Record<string, string>;
+};
+
+export const TOMT_VAABENGRUNDLAG: VaabenGrundlag = {
+  vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {},
+};
+
+async function laesVaabenRaekker(): Promise<VaabenRaekke[]> {
+  const rows = await getAll<{ id: number; blasonering: string | null; note: string | null }>(() =>
+    supabase.from('coat_of_arms').select('id,blasonering,note').order('id'));
+  return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '' }));
+}
+
+// Feedet kan stadig vise sine kort efter en fejl i våbensidens ekstra opslag.
+export function fetchVaabenRaekker(): Promise<VaabenRaekke[]> {
+  return safe(laesVaabenRaekker, [], 'fetchVaabenRaekker');
+}
+
+export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
   return safe(async () => {
-    const rows = await getAll<{ id: number; blasonering: string | null; note: string | null }>(() =>
-      supabase.from('coat_of_arms').select('id,blasonering,note'));
-    // Objekt-billeder pr. våben (afbildet media→coat_of_arms) i ÉN batch (ikke N×3 rundture).
-    const mediaByArm = await fetchObjectMedia('coat_of_arms', rows.map((r) => r.id));
-    return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '', media: mediaByArm.get(String(r.id)) ?? [] }));
-  }, [], 'fetchArms');
+    const [vaaben, relationer, linjer, slaegter] = await Promise.all([
+      laesVaabenRaekker(),
+      getAll<{ subjekt_type: VaabenKobling['ejerType']; subjekt_id: number; objekt_id: number }>(() =>
+        supabase.from('relation').select('subjekt_type,subjekt_id,objekt_id')
+          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
+      getAll<{ id: number; navn: string | null; kode: string | null }>(() =>
+        supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }).order('id')),
+      getAll<{ id: number; slug: string }>(() => supabase.from('slaegt').select('id,slug').order('id')),
+    ]);
+    // Galleriet må kun vises, når mærkekoblingerne kunne læses.
+    const medier = await fetchObjectMedia('coat_of_arms', vaaben.map((v) => Number(v.id)), { kastVedFejl: true });
+    return {
+      vaaben,
+      koblinger: relationer.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+      medierPrVaaben: Object.fromEntries(medier),
+      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode })),
+      slaegtIdBySlug: Object.fromEntries(slaegter.map((s) => [s.slug, String(s.id)])),
+    };
+  }, TOMT_VAABENGRUNDLAG, 'fetchVaabenGrundlag');
 }
 
 // Bogens våbenbilleder til våbensidens galleri (runde 3). Ren pynt: en fejl giver et tomt galleri, ikke en fejlside.
 export function fetchVaabenGalleri(): Promise<MediaItem[]> {
-  return safe(() => fetchMediaAfSlags('våben'), [], 'fetchVaabenGalleri');
+  return safe(() => fetchMediaAfSlags('våben', { udeladVaabenAfbildninger: true }), [], 'fetchVaabenGalleri');
 }
 
 // Gods-detalje: historik-narrativ (offentlig) + beliggenhed (place via sted_id). Tolerant.

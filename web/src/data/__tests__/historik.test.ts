@@ -88,6 +88,23 @@ test('fetchHistorik merges publication events and marks reversal events without 
   ]));
 });
 
+test('fetchHistorik for et sted fletter godsernes historik efter tid og fjerner dubletter', async () => {
+  (supabase.rpc as ReturnType<typeof vi.fn>).mockImplementation((name: string) => {
+    if (name === 'hist_for_subjekt') return Promise.resolve({ data: [
+      raw({ id: 1, created_at: '2026-08-06T10:00:00Z', summary: 'Stedet placeret' }),
+    ], error: null });
+    if (name === 'hist_for_subjekter') return Promise.resolve({ data: [
+      raw({ id: 2, created_at: '2026-08-06T12:00:00Z', summary: 'Gods placeret' }),
+      raw({ id: 1, created_at: '2026-08-06T10:00:00Z', summary: 'Stedet placeret' }),
+    ], error: null });
+    throw new Error(`uventet RPC: ${name}`);
+  });
+  const posts = await fetchHistorik('5', 'place', ['7', '8']);
+  expect(supabase.rpc).toHaveBeenCalledWith('hist_for_subjekt', { p_type: 'place', p_id: 5 });
+  expect(supabase.rpc).toHaveBeenCalledWith('hist_for_subjekter', { p_type: 'estate', p_ids: [7, 8] });
+  expect(posts.map((p) => p.id)).toEqual(['2', '1']);
+});
+
 test('fetchHistorik kaster på RPC-fejl', async () => {
   (supabase.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: null, error: { message: 'Kun redaktion' } });
   await expect(fetchHistorik('7')).rejects.toThrow('Kun redaktion');
