@@ -16,7 +16,7 @@ import {
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
-  fetchHoererUnder, sorterHoererUnder, type HoererUnder,
+  fetchVaabenEjere, fetchHoererUnder, sorterHoererUnder, type HoererUnder,
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
@@ -27,6 +27,7 @@ import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, 
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
+import { VaabenEjere } from './components/VaabenEjere';
 import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
@@ -77,7 +78,7 @@ type MediaDedupState = {
 };
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
-const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet']);
+const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet', 'saetVaabenmaerke']);
 // Generiske entiteter med et materiale-galleri (Slice 0h) — spejler mobiles HAR_MATERIALE.
 const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
@@ -834,6 +835,24 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   const curPerson = persons.find((p) => p.id === recordId) ?? null;
   const curRecord = records.find((r) => r.id === recordId) ?? null;
+
+  const vaabenId = entity === 'arms' && role === 'redaktion' ? curRecord?.id : undefined;
+  const [vaabenRevision, setVaabenRevision] = useState(0);
+  const vaabenNoegle = vaabenId == null ? undefined : `${vaabenId}:${vaabenRevision}`;
+  const [vaabenEjere, setVaabenEjere] = useState<{
+    noegle: string; data?: Awaited<ReturnType<typeof fetchVaabenEjere>>; fejl?: string;
+  }>();
+  useEffect(() => {
+    setVaabenEjere(undefined);
+    if (vaabenNoegle == null) return;
+    let aktiv = true;
+    fetchVaabenEjere().then((data) => {
+      if (aktiv) setVaabenEjere({ noegle: vaabenNoegle, data });
+    }).catch((e) => {
+      if (aktiv) setVaabenEjere({ noegle: vaabenNoegle, fejl: oversaetFejl(String(e?.message ?? e)) });
+    });
+    return () => { aktiv = false; };
+  }, [vaabenNoegle]);
 
   // Slægts/linje-narrativ-editor (billeder-i-narrativer 2026-07-05, Slice C3): recordId 'generelt'
   // → den faste sentinel (SLAEGT_SUBJEKT_ID, ikke en fremmednøgle); ethvert andet recordId → et
@@ -2166,6 +2185,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         udrensPreview={udrensPreview}
         onSaetPortraet={(personId, mediaId) => run({ art: 'saetPortraet', subjektType: 'person', subjektId: personId,
           personId, mediaId: mediaId ?? undefined }, mediaId ? 'Sæt portræt' : 'Fjern portræt-valg')}
+        onSaetVaabenmaerke={role === 'redaktion' ? async (vaabenId, mediaId) => {
+          await run({ art: 'saetVaabenmaerke', subjektType: 'coat_of_arms', subjektId: vaabenId,
+            vaabenId, mediaId }, mediaId ? 'Sæt som mærke' : 'Fjern mærke-valg');
+        } : undefined}
         onSlet={() => run({ art: 'fjernMedia', subjektType: mediaDetalje.subjektType,
           subjektId: mediaDetalje.subjektId, mediaId: m.id }, 'Slet billede')}
         onGenopret={() => run({ art: 'genopretMedia', subjektType: mediaDetalje.subjektType,
@@ -3051,6 +3074,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={sectionHeader(24)}>Ændringshistorik</div>
             <HistorikPanel key={`estate:${curRecord.id}:${godsRevision}`} personId={curRecord.id} subjektType="estate" onFortryd={fortrydChangeSet} />
           </>
+        )}
+        {vaabenId != null && (
+          vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.data
+            ? <VaabenEjere key={vaabenNoegle} vaabenId={vaabenId} data={vaabenEjere.data}
+                onSaet={async (ejerType, ejerId, valgtVaabenId) => {
+                  const res = await run({ art: 'saetVaaben', subjektType: ejerType, subjektId: ejerId,
+                    ejerType, ejerId, vaabenId: valgtVaabenId }, valgtVaabenId ? 'Sæt våben' : 'Fjern våben');
+                  if (res?.direkte && !res.dryRun) setVaabenRevision((v) => v + 1);
+                }} />
+            : <p style={{ fontSize: 13, color: T.inkMuted }}>
+                {vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.fejl
+                  ? `Kunne ikke hente våbnets ejere. ${vaabenEjere.fejl}` : 'Henter våbnets ejere…'}
+              </p>
         )}
         {/* Objekt-foto (Slice 0h): kun estate/arms har et materiale-galleri — øvrige generiske
             entiteter (kilder, organisationer, …) har endnu intet naturligt sted at hænge det op. */}

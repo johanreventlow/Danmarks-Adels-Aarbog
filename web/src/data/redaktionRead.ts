@@ -1416,21 +1416,43 @@ export async function fetchMediaBibliotek(): Promise<MediaBibliotekPost[]> {
   return mapMediaBibliotekRows(mediaRows, personRelationer, objektRelationer, mentions, signed, thumbPathByMediaId);
 }
 
+export async function fetchVaabenEjere(): Promise<{
+  slaegter: { id: string; navn: string }[];
+  linjer: { id: string; navn: string; kode: string | null; slaegtId: string | null }[];
+  koblinger: { ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId: string }[];
+}> {
+  const [slaegter, linjer, koblinger] = await Promise.all([
+    getAll<{ id: string; navn: string }>(() =>
+      supabase.from('slaegt').select('id::text,navn').eq('status', 'active').order('id')),
+    getAll<{ id: string; navn: string; kode: string | null; slaegt_id: string | null }>(() =>
+      supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').order('kode').order('id')),
+    getAll<{ subjekt_type: 'slaegt' | 'lineage'; subjekt_id: string; objekt_id: string }>(() =>
+      supabase.from('relation').select('subjekt_type,subjekt_id::text,objekt_id::text')
+        .eq('rolle', 'vaaben').eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage']).order('id')),
+  ]);
+  return {
+    slaegter: slaegter.map((r) => ({ id: String(r.id), navn: r.navn })),
+    linjer: linjer.map((r) => ({ id: String(r.id), navn: r.navn, kode: r.kode, slaegtId: r.slaegt_id == null ? null : String(r.slaegt_id) })),
+    koblinger: koblinger.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+  };
+}
+
 export type MediaAnvendelse = {
-  afbildet: { type: string; id: string; navn: string; relationId: string; primaer: boolean }[];
+  afbildet: { type: string; id: string; navn: string; relationId: string; primaer: boolean; maerke: boolean }[];
   mentions: { kildeType: string; kildeId: string; subjektNavn: string }[];
 };
 
 type RawMediaPersonAnvendelse = { id: number | string; subjekt_id: number | string;
   kvalifikator?: { primaer?: boolean } | null };
-type RawMediaObjektAnvendelse = { id: number | string; objekt_type: string; objekt_id: number | string };
+type RawMediaObjektAnvendelse = { id: number | string; objekt_type: string; objekt_id: number | string;
+  kvalifikator?: { maerke?: boolean } | null };
 type RawMediaMention = { kilde_type: string; kilde_id: number | string };
 type RawNarrativeSubject = { id: number | string; subjekt_type: string; subjekt_id: number | string };
 
 export function mediaAnvendelseQuerySpecs() {
   return {
     personRelationer: { table: 'relation', select: 'id::text,subjekt_id::text,kvalifikator' },
-    objektRelationer: { table: 'relation', select: 'id::text,objekt_type,objekt_id::text' },
+    objektRelationer: { table: 'relation', select: 'id::text,objekt_type,objekt_id::text,kvalifikator' },
     mentions: { table: 'text_mention', select: 'kilde_type,kilde_id::text' },
     narrativer: { table: 'narrative', select: 'id::text,subjekt_type,subjekt_id::text' },
   } as const;
@@ -1455,6 +1477,7 @@ export function mapMediaAnvendelse(rows: {
         navn: rows.navneBySubjekt.get(subjectKey('person', r.subjekt_id)) ?? fallbackSubjectName('person', r.subjekt_id),
         relationId: String(r.id),
         primaer: r.kvalifikator?.primaer === true,
+        maerke: false,
       })),
       ...rows.objektRelationer.map((r) => ({
         type: r.objekt_type,
@@ -1462,6 +1485,7 @@ export function mapMediaAnvendelse(rows: {
         navn: rows.navneBySubjekt.get(subjectKey(r.objekt_type, r.objekt_id)) ?? fallbackSubjectName(r.objekt_type, r.objekt_id),
         relationId: String(r.id),
         primaer: false,
+        maerke: r.kvalifikator?.maerke === true,
       })),
     ],
     mentions: rows.mentions.map((m) => {
