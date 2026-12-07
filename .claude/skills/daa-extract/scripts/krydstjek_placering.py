@@ -39,7 +39,8 @@ def _linje(p: dict) -> tuple:
 
 
 def krydstjek(par: list[dict], placeringer: list[dict], uparret=()) -> dict:
-    pl = {p["record_key"]: p for p in placeringer}
+    # En placering uden record_key er ikke en record (5c-1's rækker kan mangle den): den ignoreres, som om den ikke fandtes.
+    pl = {p["record_key"]: p for p in placeringer if p.get("record_key") is not None}
     afviger: list[dict] = []
     flagget: set[str] = set()
     testet_ok: set[str] = set()
@@ -97,11 +98,14 @@ def krydstjek_port(eksport: dict, preview: dict, pakke: dict) -> dict:
     """
     valg = gyldige_placeringsvalg(pakke, preview)
     placeringer = foraeldre_par.placeringer_fra_preview(preview)
-    holdt = sorted(k for k, v in valg.items() if v == PLACERING_HOLD_TILBAGE
-                   and any(p["record_key"] == k for p in placeringer))
+    placerede = {p["record_key"] for p in placeringer}
+    holdt = sorted(k for k, v in valg.items() if v == PLACERING_HOLD_TILBAGE and k in placerede)
+    # `nej` udelader placeringen i manifestet (bim.spring_valg); den er derfor ikke aktiv og testes ikke.
+    nej = {k for k, v in valg.items() if v == "nej"}
     forkert = {k for k, v in valg.items() if v == PLACERING_PAR_FORKERT}
-    udeladt = forkert | set(holdt)
-    aktive = [p for p in placeringer if p["record_key"] not in set(holdt)]
+    inaktive = set(holdt) | nej
+    udeladt = forkert | inaktive
+    aktive = [p for p in placeringer if p["record_key"] not in inaktive]
     # Parrene udledes af ALLE placeringer: en tilbageholdt post ændrer ikke, hvad klausulen siger (antal, interval).
     udledt = foraeldre_par.udled_par({**eksport, "placeringer": placeringer})
     par = [p for p in udledt["par"] if p["child"] not in forkert]
@@ -112,7 +116,6 @@ def krydstjek_port(eksport: dict, preview: dict, pakke: dict) -> dict:
                                                          if b not in udeladt]}}
         uparret.append(u)
     res = krydstjek(par, aktive, uparret)
-    placerede = {p["record_key"] for p in placeringer}
     res["hold_tilbage"] = holdt
     res["par_forkert"] = sorted(forkert & placerede)
     res["uparret"] = _tael(udledt["uparret"])
@@ -158,12 +161,22 @@ def overlap(gamle: list[dict], nye: dict) -> dict:
     return {"genfundet": genfundet, "forkert": forkert, "tvetydig": tvetydig, "nye": ny, "gamle": len(gamle)}
 
 
+def afviger_fordeling(afviger: list[dict], placerede) -> dict:
+    """Hvor mange afvigere der står blandt de placerede / de uplacerede records (kun tal)."""
+    placerede = set(placerede)
+    blandt = sum(1 for a in afviger if a["record_key"] in placerede)
+    return {"afviger_blandt_placerede": blandt, "afviger_blandt_uplacerede": len(afviger) - blandt}
+
+
 def _reventlow(args: argparse.Namespace) -> dict:
     legacy = json.loads(Path(args.legacy).read_text(encoding="utf-8"))
     par, pl = fra_5c1(legacy)
     res = krydstjek(par, pl)
     ud = {"placerede": len(pl), "par": len(par), "ok": res["ok"], "afviger": len(res["afviger"]),
           "utestet": len(res["utestet"]), "sprunget": res["sprunget"]}
+    if args.placerede:
+        placerede = json.loads(Path(args.placerede).read_text(encoding="utf-8"))
+        ud.update(afviger_fordeling(res["afviger"], placerede))
     if args.eksport:
         eksport = json.loads(Path(args.eksport).read_text(encoding="utf-8"))
         nye = foraeldre_par.udled_par({"klausuler": eksport.get("klausuler", []),
@@ -177,6 +190,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="kommando", required=True)
     rev = sub.add_parser("reventlow", help="krydstjek 5c-1's legacy-eksport; kun tal på stdout")
     rev.add_argument("--legacy", required=True, help="fix_150_eksport.sql's JSON")
+    rev.add_argument("--placerede", help="JSON-liste af record_keys, der har en placering i databasen (facit for 0 af N)")
     rev.add_argument("--eksport", help="foraeldre_par_eksport.sql's JSON (klausuler og S3-navne) til overlapsmåling")
     args = parser.parse_args(argv)
     print(json.dumps(_reventlow(args), sort_keys=True))

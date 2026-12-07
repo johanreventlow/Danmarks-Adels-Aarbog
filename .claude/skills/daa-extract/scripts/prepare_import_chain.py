@@ -7,6 +7,9 @@ S2b med --stop-foer-s4. Frys derefter S3's runner_output med --fra (fase 2),
 --fase2-sha256 og --s3-output. Kør to særskilte S3-importbatches, og genoptag så kæden til S4.
 Hver fase bruger en ny --ud-mappe.
 Skriv autorisationer i en kørselskopi af kaede.json i samme mappe.
+Krydstjekket mellem S3 og S4 (7b L1b) læser fase 2's preview.json og pakke.json uændret; dets eksport og afgørelsesfil
+(--krydstjek-eksport[-sha256], --krydstjek-afgoerelser[-sha256]) er flag til run_import_chain og hører ikke til
+fasernes hash-bundne grundlag.
 """
 from __future__ import annotations
 

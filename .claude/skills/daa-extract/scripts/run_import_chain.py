@@ -23,6 +23,18 @@ den status har exit 0 ligesom ``faerdig``. Når fase 1 har registreret S3-profil
 ``--apply`` to finaliserede S3-manifester under samme import og godkendte pakke-sha. Driveren
 kontrollerer dem som replay med ``--dry-run`` før første S4-trin.
 
+Krydstjekket (7b L1b): med S3-kontrol (``--apply`` til og med S4) kører en port efter S3 og før det første S4-trin.
+Placeringerne læses fra fasens hash-bundne ``preview.json``; klausuler og S3-navne fra ``--krydstjek-eksport``
+(foraeldre_par_eksport.sql) med den godkendte ``--krydstjek-eksport-sha256`` (eksporten skal tilhøre kædens import, kun
+rumme previewets records og ikke være tom). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
+kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en særskilt, hash-bundet afgørelsesfil
+(``--krydstjek-afgoerelser`` + ``--krydstjek-afgoerelser-sha256``; en afgørelsespakke med kun record_placement og
+``hold_tilbage`` / ``par_forkert``). ``par_forkert`` afviser parret; placeringen er utestet og står i S4.
+``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten): S4-placeringsmanifestet afledes deterministisk af
+fase 1's pinnede manifest minus de tilbageholdte (tællingen justeres; filen ``afledt-<trin>.json`` skrives ved siden af
+afgørelsesfilen). Fase 1's pin gælder stadig originalen; et menneske skal autorisere det afledte manifest (dets sha står
+i rapporten under ``krydstjek``).
+
 Før noget køres (``KaedeFejl``, exit 2) verificeres fase 1's godkendte filhashes og, ved fase 2,
 fase 2's filhashes og binding til fase 1. Kørselskopien må kun tilføje autorisationer til fasens original.
 
@@ -73,7 +85,9 @@ HER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HER))
 
 import build_import_manifest as bim  # noqa: E402
-from afgoerelsespakke import PakkeFejl, afgoerelse_noegle_tekst, package_sha256, validate_package  # noqa: E402
+from afgoerelsespakke import (  # noqa: E402
+    KRYDSTJEK_VALG, SCHEMA_VERSION as SCHEMA_VERSION_PAKKE, PakkeFejl, afgoerelse_noegle_tekst, package_sha256,
+    validate_package)
 from build_creation_preview import preview_bytes  # noqa: E402
 from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
@@ -431,28 +445,112 @@ def _s3_replay(kaede, profiler, manifester, s3_sha, s1_records, runner):
     return batches
 
 
-def _krydstjek(basis: Path, filer: dict, pakke: dict, eksport_sti) -> dict:
-    """Porten mellem S3 og S4 (7b L1b): placeringerne fra kædens hash-bundne preview, klausuler og S3-navne fra
-    eksporten (efter S3), afgørelserne fra pakken. Resultatet er krydstjek_placering.krydstjek_port's."""
-    _krav(eksport_sti is not None, "KAEDE_KRYDSTJEK_MANGLER", "angiv --krydstjek-eksport (foraeldre_par_eksport.sql)")
+EKSPORT_UGYLDIG = "KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG"
+AFGOERELSER_UGYLDIG = "KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG"
+TOM_AFGOERELSESPAKKE = {"schema_version": SCHEMA_VERSION_PAKKE, "import_key": "krydstjek-ingen-afgoerelser",
+                        "profiles": [], "runner_output": [], "afgoerelser": []}
+
+
+def _record_keys_i_preview(elementer: list) -> set:
+    keys = set()
+    for e in elementer:
+        for kilde in (e.get("noegle", {}), e.get("grundlag", {})):
+            for felt in ("record_key", "source_record_key"):
+                if isinstance(kilde.get(felt), str):
+                    keys.add(kilde[felt])
+    return keys
+
+
+def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
+    """Eksportens grundlag: samme import, kun records fra previewet, og ikke tom (F2)."""
+    def krav(betingelse: bool, hvorfor: str) -> None:
+        _krav(betingelse, EKSPORT_UGYLDIG, hvorfor)
+
+    krav(isinstance(eksport, dict) and isinstance(eksport.get("klausuler"), list)
+         and isinstance(eksport.get("s3_navne"), list), "form: klausuler og s3_navne skal være lister")
+    krav(eksport.get("import_id") == kaede["import_id"], "import_id er ikke kædens import")
+    rader = [*eksport["klausuler"], *eksport["s3_navne"]]
+    krav(all(isinstance(r, dict) and isinstance(r.get("record_key"), str) for r in rader), "form: række uden record_key")
+    krav(all(isinstance(r.get("predicate"), str) for r in eksport["s3_navne"]), "form: s3_navne uden predicate")
+    krav({r["record_key"] for r in rader} <= _record_keys_i_preview(elementer), "record_key uden for previewet")
+    klasser = {e.get("dependency_class") for e in elementer}
+    if {"record_placement", "record_persona_create"} <= klasser:
+        krav(any(r["predicate"] == "person.name" for r in eksport["s3_navne"]), "ingen person.name-rækker (tom eksport)")
+
+
+def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
+    """Krydstjekkets afgørelsesfil: en afgørelsespakke med kun hold_tilbage/par_forkert på record_placement."""
+    if sti is None:
+        _krav(sha is None, AFGOERELSER_UGYLDIG, "sha uden fil")
+        return TOM_AFGOERELSESPAKKE
+    _krav(isinstance(sha, str) and HEX64.fullmatch(sha), "KAEDE_KRYDSTJEK_MANGLER",
+          "angiv --krydstjek-afgoerelser-sha256 sammen med --krydstjek-afgoerelser")
+    afg = _laes_json(Path(sti), AFGOERELSER_UGYLDIG, sha=sha)
+    try:
+        validate_package(afg)
+    except PakkeFejl as fejl:
+        raise KaedeFejl(AFGOERELSER_UGYLDIG, str(fejl)) from None
+    registreret = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
+    _krav(all(registreret.get(p["profile_id"]) == p["profile_sha256"] for p in afg["profiles"]),
+          AFGOERELSER_UGYLDIG, "profil uden for kædens pakke")
+    _krav(not afg["runner_output"] and all(
+        set(a["noegle"]) == {"record_key", "klasse"} and a["noegle"]["klasse"] == "record_placement"
+        and a["valg"] in KRYDSTJEK_VALG for a in afg["afgoerelser"]), AFGOERELSER_UGYLDIG,
+        "kun record_placement med hold_tilbage eller par_forkert")
+    return afg
+
+
+def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, eksport_sti, eksport_sha,
+               afgoerelser_sti, afgoerelser_sha) -> dict:
+    """Porten mellem S3 og S4 (7b L1b): placeringerne fra kædens hash-bundne preview, klausuler og S3-navne fra den
+    godkendte eksport (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
+    krydstjek_placering.krydstjek_port's, plus shaer til kørselsrapporten."""
+    _krav(eksport_sti is not None and isinstance(eksport_sha, str) and HEX64.fullmatch(eksport_sha),
+          "KAEDE_KRYDSTJEK_MANGLER", "angiv --krydstjek-eksport og --krydstjek-eksport-sha256")
     kode = "KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER"
     _krav(PREVIEW_FIL in filer, kode)
     preview = _laes_json(basis / PREVIEW_FIL, kode, sha=filer[PREVIEW_FIL])
-    eksport = _laes_json(Path(eksport_sti), "KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG")
-    _krav(isinstance(eksport, dict) and isinstance(eksport.get("klausuler"), list)
-          and isinstance(eksport.get("s3_navne"), list), "KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG")
     try:
-        return krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, preview, pakke)
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise KaedeFejl("KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG") from None
+        elementer = bim._valider_preview(preview)
+    except bim.ManifestFejl:
+        raise KaedeFejl(kode) from None
+    eksport = _laes_json(Path(eksport_sti), EKSPORT_UGYLDIG, sha=eksport_sha)
+    _tjek_eksport(eksport, kaede, elementer)
+    afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
+    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, preview, afg)
+    resultat["uafklaret"] = list(resultat["hold_tilbage"])
+    resultat["eksport_sha256"] = eksport_sha
+    if afgoerelser_sti is not None:
+        resultat["afgoerelser_sha256"] = afgoerelser_sha
+    return resultat
+
+
+def _afled_placeringsmanifest(sti: Path, afledt: Path, holdt: list, navn: str) -> str:
+    """S4-placeringsmanifestet uden de tilbageholdte records; tællingen og indholdshashen følger med (7b L1b).
+    Skriver den afledte fil og returnerer dens sha256. Originalen er allerede verificeret mod fase 1's pin."""
+    manifest = json.loads(sti.read_bytes().decode("utf-8"))
+    ops = manifest["operations"]
+    behold = [o for o in ops if o.get("source_record_key") not in set(holdt)]
+    _krav(len(ops) - len(behold) == len(holdt), "KAEDE_KRYDSTJEK_AFGOERELSE_UKENDT",
+          "tilbageholdt record uden operation i placeringsmanifestet")
+    tal = {**manifest["expected_counts"], navn: manifest["expected_counts"][navn] - len(holdt)}
+    afg = manifest["provenance"]["afgoerelser"]
+    ny = {k: v for k, v in manifest.items() if k != "manifest_content_sha256"}
+    ny.update(operations=behold, expected_counts=tal, provenance={**manifest["provenance"], "afgoerelser": {
+        **afg, "skrevet": afg["skrevet"] - len(holdt), "sprunget_over": afg["sprunget_over"] + len(holdt)}})
+    ny["manifest_content_sha256"] = bim._sha(ny)
+    data = preview_bytes(ny)
+    afledt.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False,
-               s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None, krydstjek_eksport=None) -> dict:
+               s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None, krydstjek_eksport=None,
+               krydstjek_eksport_sha=None, krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation"
     |"venter_paa_krydstjek", "trin": [...], "stoppet_ved"?, "fejl"?, "krydstjek"?}. En KaedeFejl betyder, at intet er
     kørt. Med S3-kontrol (--apply til og med S4) kræves krydstjekket mellem S3 og S4; ``venter_paa_krydstjek`` stopper
-    kæden, så længe en afviger ikke er afgjort med ``hold_tilbage`` eller ``par_forkert`` i pakken."""
+    kæden, så længe en afviger ikke er afgjort i den godkendte afgørelsesfil (``hold_tilbage`` / ``par_forkert``)."""
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
     _krav(not stop_foer_s4 or modus == "apply", "KAEDE_MODUS_UGYLDIG", "--stop-foer-s4 kræver --apply")
     sti = Path(sti)
@@ -463,7 +561,8 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
     pakke_sha = package_sha256(pakke)
     s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
     krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
-    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha or krydstjek_eksport), "KAEDE_MODUS_UGYLDIG",
+    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha or krydstjek_eksport or krydstjek_eksport_sha
+                          or krydstjek_afgoerelser or krydstjek_afgoerelser_sha), "KAEDE_MODUS_UGYLDIG",
           "S3-kontrol kræver registrerede S3-profiler, --apply og kørsel frem til S4")
     rapport: list[dict] = []
     s1_records: dict[str, set] = {}
@@ -487,7 +586,8 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
             try:
                 _krav(s3_pakke_sha != pakke_sha, "KAEDE_S3_GRUNDLAG_AFVIGER")
                 s3_batches = _s3_replay(kaede, s3_profiler, s3_manifester, s3_pakke_sha, s1_records, runner)
-                krydstjek = _krydstjek(basis, filer, pakke, krydstjek_eksport)
+                krydstjek = _krydstjek(basis, filer, kaede, pakke, krydstjek_eksport, krydstjek_eksport_sha,
+                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
             except KaedeFejl as fejl:
                 return stop("stoppet", s, str(fejl))
             if krydstjek["afviger"]:
@@ -497,7 +597,19 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
             return stop("venter_paa_manifest", s)
         try:
             profil = profiler[s["navn"]]
-            filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, filer[s["manifest"]], pakke)
+            godkendt = filer[s["manifest"]]
+            holdt = krydstjek.get("hold_tilbage") if s["klasse"] == "record_placement" else None
+            if holdt:
+                # Fase 1's pin gælder originalen; S4 får originalen minus de tilbageholdte (deterministisk afledt).
+                _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, godkendt, pakke)
+                navn = bim.TAELLING[s["klasse"]]
+                afledt = Path(krydstjek_afgoerelser).parent / f"afledt-{Path(s['manifest']).stem}.json"
+                krydstjek.update(original_manifest_sha256=godkendt, afledt_manifest_sha256=_afled_placeringsmanifest(
+                    manifeststi, afledt, holdt, navn))
+                manifeststi, godkendt = afledt, krydstjek["afledt_manifest_sha256"]
+                profil = {**profil, "expected_counts": {**profil["expected_counts"],
+                                                        navn: profil["expected_counts"][navn] - len(holdt)}}
+            filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, godkendt, pakke)
             if krav_s3 and s["klasse"] == "source_evidence":
                 art = profil["fordeling"]["observation_kind"]
                 keys = [o.get("source_record_key") for o in operations]
@@ -546,6 +658,10 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> i
     parser.add_argument("--s3-pakke-sha256", help="SHA-256 som projektejeren godkendte for s3-pakke.json")
     parser.add_argument("--krydstjek-eksport", type=Path,
                         help="foraeldre_par_eksport.sql's JSON (klausuler og S3-navne, efter S3); kræves før S4")
+    parser.add_argument("--krydstjek-eksport-sha256", help="godkendt SHA-256 for --krydstjek-eksport")
+    parser.add_argument("--krydstjek-afgoerelser", type=Path,
+                        help="afgørelsespakke med krydstjekkets valg (hold_tilbage / par_forkert på record_placement)")
+    parser.add_argument("--krydstjek-afgoerelser-sha256", help="godkendt SHA-256 for --krydstjek-afgoerelser")
     gruppe = parser.add_mutually_exclusive_group(required=True)
     gruppe.add_argument("--dry-run", action="store_true")
     gruppe.add_argument("--apply", action="store_true")
@@ -554,7 +670,10 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> i
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
-                              krydstjek_eksport=args.krydstjek_eksport)
+                              krydstjek_eksport=args.krydstjek_eksport,
+                              krydstjek_eksport_sha=args.krydstjek_eksport_sha256,
+                              krydstjek_afgoerelser=args.krydstjek_afgoerelser,
+                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256)
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return EXIT["stoppet"]

@@ -282,3 +282,26 @@ def test_reventlow_overlap_med_gamle_par():
     res = kt.overlap(legacy["parents"], nye)
     # v-5 har gammelt par til v-1, men det nye par peger på v-3: forkert; v-3 er også gammelt barn af v-1 (ikke fundet).
     assert res["forkert"] == 1 and res["genfundet"] == 0
+
+
+# --- fix-runde 1 ------------------------------------------------------------------------------------------------
+
+
+def test_none_record_key_ignoreres():
+    res = kt.krydstjek([], [{"record_key": None, "entry_code": None, "generation_local": 1}, _pl("I-1", 1, 1)])
+    assert res["utestet"] == ["I-1"] and res["sprunget"] == {"uden_slaegtled": 0}
+    res = kt.krydstjek([_par("I-2", "I-1")], [{"record_key": None, "entry_code": None, "generation_local": None},
+                                              _pl("I-1", 1, 1), _pl("I-2", 2, 2)])
+    assert res["ok"] == 1 and res["sprunget"] == {"uden_slaegtled": 0}
+
+
+def test_nej_er_inaktiv():
+    """`nej` udelader placeringen i manifestet; den testes ikke og kan ikke give en åben afvigelse."""
+    preview = _preview(PL3)
+    res = kt.krydstjek_port(EKSPORT, preview, _pakke(preview, {"b": "nej"}))
+    assert res["afviger"] == [] and "b" not in res["utestet"]
+
+
+def test_reventlow_afviger_blandt_placerede_taelles():
+    res = kt.afviger_fordeling([{"record_key": "v-5"}, {"record_key": "v-4"}, {"record_key": "v-11"}], ["v-1", "v-5"])
+    assert res == {"afviger_blandt_placerede": 1, "afviger_blandt_uplacerede": 2}

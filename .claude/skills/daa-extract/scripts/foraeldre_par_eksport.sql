@@ -16,15 +16,33 @@
 --              `usikker` = rå værdi indeholder '?' (invariant 7).
 --              Party-filteret på person.name (ikke spouse/child/parent) er et no-op på S3-stadiet, hvor der
 --              endnu ikke findes party-rækker; det bevares til senere stadier.
--- Records = importens INSERT'ede private.source_record med accepteret anker.
+-- To tilstande, samme fil (psql >= 10, \if med :{?variabel}):
+--   -v import_id=<uuid>  : records = importens INSERT'ede private.source_record med accepteret anker. Output har
+--                          topniveau-nøglen "import_id" (kæden kræver, at den er kædens import).
+--   -v source_id=<n>     : records = ALLE records i kilden med accepteret anker, undtagen dem, en creation_import
+--                          har INSERT'et (Reventlow-regressionen: den gamle kilde). Output har "source_id".
+\if :{?import_id}
+  \set mode import
+  \set source_id 0
+\else
+  \set mode source
+  \set import_id 00000000-0000-0000-0000-000000000000
+\endif
 BEGIN READ ONLY;
 WITH RECURSIVE rec AS (
   SELECT r.id AS record_id, r.record_key, oc.id AS occurrence_id, oc.verbatim_text AS t
   FROM private.source_record r
-  JOIN private.creation_import_write w ON w.tabel = 'private.source_record' AND w.op = 'INSERT'
-   AND w.import_id = :'import_id'::uuid AND w.pk->>'id' = r.id::text
   JOIN private.source_record_anchor_current a ON a.source_record_id = r.id AND a.decision_status = 'accepted'
   JOIN private.source_record_occurrence oc ON oc.id = a.occurrence_id
+  WHERE CASE WHEN :'mode' = 'import' THEN
+          EXISTS (SELECT 1 FROM private.creation_import_write w
+                   WHERE w.tabel = 'private.source_record' AND w.op = 'INSERT'
+                     AND w.import_id = :'import_id'::uuid AND w.pk->>'id' = r.id::text)
+        ELSE
+          r.source_id = :source_id
+          AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                           WHERE w.tabel = 'private.source_record' AND w.op = 'INSERT' AND w.pk->>'id' = r.id::text)
+        END
 ),
 -- Fragmenter med tegnspænd: rekursivt, så to ens fragmenter i samme tekst får hvert sit spænd.
 m AS (
@@ -86,7 +104,7 @@ navneliste AS (
     AND NOT EXISTS (SELECT 1 FROM private.interpretation_party_current sp
                      WHERE sp.source_persona_id = nv.persona_id AND sp.party_role IN ('spouse', 'child', 'parent'))
 )
-SELECT jsonb_build_object(
+SELECT (jsonb_build_object(
   'klausuler', coalesce((SELECT jsonb_agg(jsonb_build_object(
       'record_key', k.record_key, 'occurrence_id', k.occurrence_id,
       'char_from', k.char_from, 'char_to', k.char_to, 'ref', k.ref)
@@ -94,5 +112,6 @@ SELECT jsonb_build_object(
   's3_navne', coalesce((
     SELECT jsonb_agg(q.n ORDER BY q.n->>'record_key', q.n->>'predicate', q.n->>'interpretation_key', q.n->>'fornavn')
     FROM navneliste q), '[]'::jsonb)
-)::text;
+) || CASE WHEN :'mode' = 'import' THEN jsonb_build_object('import_id', :'import_id')
+          ELSE jsonb_build_object('source_id', :source_id::bigint) END)::text;
 ROLLBACK;

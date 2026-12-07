@@ -41,7 +41,8 @@ Gangen i ``build_manifest``:
 3. Et previewelement uden afgørelse stopper med ``MANIFEST_ELEMENT_UAFGJORT``.
 4. ``valg`` er lukket: ``SKRIV_VALG`` ("ja", "ok") giver en operation,
    ``SPRING_VALG`` ("nej") udelader elementet, alt andet er
-   ``MANIFEST_VALG_UKENDT``.
+   ``MANIFEST_VALG_UKENDT``. For ``record_placement`` (krydstjekket, 7b L1b) skriver også ``par_forkert``
+   (placeringen er utestet) og ``hold_tilbage`` udelader elementet (``skriv_valg``/``spring_valg``).
 5. ``PAYLOAD_BYGGERE[dependency_class](element, afgoerelse, profil)`` bygger
    writerens payload (kontrakten står i test_build_import_manifest.py med
    henvisning til writerfunktionerne i schema.sql). Ugyldigt grundlag giver
@@ -161,6 +162,11 @@ PREVIEW_SCHEMA_VERSION = "creation-import-database-preview-v1"
 SKRIV_VALG = frozenset({"ja", "ok"})
 SPRING_VALG = frozenset({"nej"})
 
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+PLACEMENT_ROLLER = ("principal_member", "co_principal")
+PERSONA_NAVNERUM = "daa:source-persona"
+
 
 def skriv_valg(klasse: str) -> frozenset:
     """Valgene, der giver en operation; en record_placement kan også være `par_forkert` (krydstjekket, 7b L1b)."""
@@ -171,10 +177,6 @@ def spring_valg(klasse: str) -> frozenset:
     """Valgene, der udelader elementet; en record_placement kan også være `hold_tilbage` (krydstjekket, 7b L1b)."""
     return SPRING_VALG | {PLACERING_HOLD_TILBAGE} if klasse == "record_placement" else SPRING_VALG
 
-HEX64 = re.compile(r"^[0-9a-f]{64}$")
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-PLACEMENT_ROLLER = ("principal_member", "co_principal")
-PERSONA_NAVNERUM = "daa:source-persona"
 
 #: apply_reimport_helpers.R (validate_reimport_manifest) kræver, at manifestets source.id er et R-integer; jsonlite læser
 #: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
