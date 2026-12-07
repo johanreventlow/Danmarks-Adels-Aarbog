@@ -28,6 +28,7 @@ import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
+import { StedPlacering } from './components/kortredaktoer/StedPlacering';
 import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
@@ -96,6 +97,7 @@ const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; 
   { key: 'slaegt', label: 'Slægten', icon: '⚘', gruppe: 'Indhold' },
   { key: 'narrative', label: 'Narrativer', icon: '¶', gruppe: 'Indhold', iMenu: false },
   { key: 'estate', label: 'Godser', icon: '⌂', gruppe: 'Indhold' },
+  { key: 'steder', label: 'Steder', icon: '⌖', gruppe: 'Indhold' },
   { key: 'majorat', label: 'Majorater', icon: '⚜', gruppe: 'Indhold' },
   { key: 'org', label: 'Organisationer', icon: '◈', gruppe: 'Indhold' },
   { key: 'arms', label: 'Våben', icon: '⛨', gruppe: 'Indhold' },
@@ -1166,7 +1168,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       {renderTopBar()}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
         {renderSidebar()}
-        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' ? (
+        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             {entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} />
@@ -1186,6 +1188,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   }
                   return { dryRun: kunDryRun };
                 }} />
+              : entity === 'steder'
+              ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} />
               : <KildepersonaKo role={role} />}
           </div>
         ) : visKvalitetsark ? (

@@ -45,7 +45,7 @@ vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchEstates: async () => ({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] }),
-  fetchArms: async () => [],
+  fetchVaabenGrundlag: async () => ({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} }),
   fetchAbout: async () => [],
   fetchEstateInfo: async () => ({ narrativ: '', sted: '', media: [] }),
   fetchEstateOwners: async () => [],

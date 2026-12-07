@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(),
   fetchPersonDetail: vi.fn(),
   fetchEstates: vi.fn(),
-  fetchArms: vi.fn(),
+  fetchVaabenGrundlag: vi.fn(),
+  fetchVaabenGalleri: vi.fn(),
   fetchAbout: vi.fn(),
   fetchEstateInfo: vi.fn(),
   fetchEstateOwners: vi.fn(),
@@ -36,7 +37,8 @@ vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchPersonDetail: mocks.fetchPersonDetail,
   fetchEstates: mocks.fetchEstates,
-  fetchArms: mocks.fetchArms,
+  fetchVaabenGrundlag: mocks.fetchVaabenGrundlag,
+  fetchVaabenGalleri: mocks.fetchVaabenGalleri,
   fetchAbout: mocks.fetchAbout,
   fetchEstateInfo: mocks.fetchEstateInfo,
   fetchEstateOwners: mocks.fetchEstateOwners,
@@ -88,10 +90,27 @@ beforeEach(() => {
   });
   mocks.loadModel.mockResolvedValue({ ...base, loadGeo: () => new Promise(() => {}) });
   mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
-  mocks.fetchArms.mockResolvedValue([]);
+  mocks.fetchVaabenGrundlag.mockResolvedValue({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} });
+  mocks.fetchVaabenGalleri.mockResolvedValue([]);
   mocks.fetchAbout.mockResolvedValue([]);
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.fetchEstateOwners.mockResolvedValue([]);
+});
+
+test('Våben kan åbnes direkte, mens fællesgrundlaget stadig hentes', async () => {
+  window.history.replaceState({}, '', '/slaegt/reventlow/vaaben');
+  const tomt = { vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} };
+  let aflever!: (data: typeof tomt) => void;
+  mocks.fetchVaabenGrundlag.mockImplementationOnce(() => new Promise((resolve) => { aflever = resolve; }));
+
+  render(<Folgesvend />);
+  expect(screen.getByText('Henter…', { exact: true })).toBeTruthy();
+  expect(mocks.fetchVaabenGalleri).not.toHaveBeenCalled();
+  await act(async () => aflever(tomt));
+
+  expect(await screen.findByText('våbenskjold')).toBeTruthy();
+  expect(mocks.fetchVaabenGrundlag).toHaveBeenCalledTimes(1);
+  expect(mocks.fetchVaabenGalleri).toHaveBeenCalledTimes(1);
 });
 
 test('viser personens biografi-fejl eksplicit i stedet for en gyldig tom detalje', async () => {

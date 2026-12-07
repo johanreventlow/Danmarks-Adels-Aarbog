@@ -800,11 +800,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (slægtens våben · koblinger og mærke)
+      - name: Opgradering fra prods skema (kortredaktøren · #602)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 31dd18fd = import-evidens-l1a, prods SQL efter 4/12 §89 (blokkens sha256 c74c595b… = den kørte).
-        # 7b L1a's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-        run: bash tests/sql/test-slaegtens-vaaben-upgrade.sh ci_slaegtens_vaaben_upgrade 31dd18fd
+        # 22dfc939 = slaegtens-vaaben, prods SQL efter 7/12 §90 (DB-filerne identiske med main 0be60d7c).
+        # Slægtens våbens upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        run: bash tests/sql/test-kortredaktoer-upgrade.sh ci_kortred_upgrade 22dfc939
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -1022,6 +1022,14 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-henvisninger.sql)
           grep -qx 'OK test-kort-spor2-henvisninger' <<<"$out"
+      - name: Kortredaktør · writere og læsefunktion (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer.sql)
+          grep -qx 'OK test-kortredaktoer' <<<"$out"
+      - name: Kortredaktør · slettevagt på place (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer-slettevagt.sql)
+          grep -qx 'OK test-kortredaktoer-slettevagt' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

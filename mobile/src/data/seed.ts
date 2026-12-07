@@ -45,6 +45,9 @@ const aux: Aux = {
   godsListe: [],
   vaabenListe: [],
   vaaben: [],
+  vaabenKoblinger: [],
+  vaabenLinjer: [],
+  slaegtIdBySlug: {},
 };
 
 // Linjelaget som en uden skemaer (ingen udgaver, trykt kode som nøgle) — samme form som en live-base, hvor

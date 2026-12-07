@@ -1,9 +1,15 @@
 import { useState } from 'react';
+import { AarbogsfotoBillede } from '../AarbogsfotoBillede';
 import { SignedImage } from '../SignedImage';
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { Lightbox } from '../Lightbox';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import type { MobileFeedMediaItem } from '../../lib/feedMedia';
+
+// Nødbremse. Alle billedtyper får tonen, også våben (projektejerens valg 7/12).
+// Lightboxen viser originalen.
+const VIS_AARBOGSFOTO_I_FEED = true;
+const StribeBillede = VIS_AARBOGSFOTO_I_FEED ? AarbogsfotoBillede : SignedImage;
 
 export function FeedMediaStrip({ media }: { media: MobileFeedMediaItem[] }) {
   const [width, setWidth] = useState(0);
@@ -36,7 +42,7 @@ export function FeedMediaStrip({ media }: { media: MobileFeedMediaItem[] }) {
                 onPress={() => setOpenIndex(index)}
                 style={{ width: itemWidth, height: 220, backgroundColor: Colors.surfaceSunken, borderWidth: 1, borderColor: Border.light, borderRadius: Radius.card, overflow: 'hidden' }}
               >
-                <SignedImage
+                <StribeBillede
                   uri={item.mediumUri}
                   style={{ width: '100%', height: '100%' }}
                   contentFit="contain"

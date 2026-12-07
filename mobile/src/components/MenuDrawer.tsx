@@ -96,6 +96,8 @@ export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: ()
           />
           {redaktoer && <MenuLink title="Redaktionen" onPress={() => go('/redaktion')} />}
 
+          {__DEV__ && <MenuLink title="Årbogsfoto-prøve (udvikler)" onPress={() => go('/dev/aarbogsfoto')} />}
+
           <View style={styles.footer}>
             {session && (
               <Pressable accessibilityRole="button" disabled={loggerUd} onPress={logUd} style={styles.login}>

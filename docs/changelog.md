@@ -1,5 +1,61 @@
 # Changelog
 
+## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
+
+Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.
+
+- **Mobilens billedstribe** viser alle billeder i årbogstonen. Lightboxen viser originalfarverne, som på web. Mobilen har
+  intet trykkorn, fordi telefonens SVG-filtre ikke kan lave det.
+- **Udviklerskærm** (`/dev/aarbogsfoto`, kun i udviklerbygninger): original, telefonens filter og webfacit side om side.
+  Målt i iPhone-simulatoren afviger maleriet 1,8 trin i gennemsnit fra webfacit (skala 0–255). Afprøvet med prod-data på
+  en rigtig iPhone; Android er ikke afprøvet på en enhed endnu.
+- **Rettet under afprøvningen:** billederne sad i en for smal ramme med beige kant, fordi filtret ikke blev tegnet om,
+  når rammen fik billedets bredde.
+- **Versionsreserve:** tonens tal passer kun til react-native-svg 15.15.4. Med en anden version viser appen
+  originalbillederne, og en test fejler, indtil tonen er afprøvet på telefonerne.
+
+## 2026-12-07 — Uploadede billeder med gennemsigtig baggrund beholder den (#670)
+
+Et våbenskjold i PNG mistede sin gennemsigtige baggrund ved upload i redaktionen: alle tre størrelser blev gemt som JPEG,
+som ikke kan være gennemsigtig, så hjørnerne blev fyldt ud.
+
+- **Web og mobil:** billeder fra PNG, WebP og GIF gemmes nu som WebP (gennemsigtig og stadig lille); fotos og HEIC
+  forbliver JPEG. Lagerstiens filendelse følger formatet. En browser, der ikke kan lave WebP, gemmer PNG.
+- **Ingen databaseændring:** `mime_type` er fri tekst, og lagerspanden har ingen typeliste.
+- Slægtens våben er uploadet igen som WebP (media 220, gennemsigtigt; den lille størrelse 25 KB mod 37 KB før).
+  Allerede uploadede billeder ændres ikke af sig selv.
+
+## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, #663)
+
+Siden gættede før på slægtens våben: Våben-siden tog databasens første våben (den lensgrevelige linjes), og forsiden og
+de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i databasen det.
+
+- **Data (#660, i prod 7/12, `database-current-state.md` §90):** højst ét våben pr. slægt og pr. linje og højst ét mærke pr. våben. Slægten Reventlow har fået sin egen
+  våbenpost uden blasonering; projektejeren lægger farvebillede og mærke på i redaktionen.
+- **Redaktion (#662):** våbensiden har »Våben for« med slægten og linjerne (navn + kode), og et våbens billede kan
+  sættes som mærke. Mobil-redaktion følger i #661.
+- **Visning (web og mobil, #663):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
+  mærke, og Våben-siden har slægtens våben øverst, så »Linjernes våben«, »Øvrige gengivelser« og bogens galleri. Uden
+  kobling vises monogrammet. Billedfilerne fra #654 og #657 er fjernet.
+- **Ét billede er nok (web):** de små mærker tegnes gennem årbogsfiltret fra #666 (brun tone, uden korn), så ét
+  farvebillede kan være både våben og mærke. Har et våben kun sit mærke, viser Våben-siden og præsenslisten det i
+  farver. Mobilen viser mærket i farver, til filtret kommer dér (#665).
+
+## 2026-12-07 — Kortets periodefilter på web og mobil (#653, #656, #658)
+
+Alle kortpunkter har nu årstal, og kortet kan vises for en periode. Resten af kortets spor 4 (bl.a. lagvælgeren) er i #652.
+
+- **Årstal på punkterne (`@daa/core`):** fødsel og død fra personens livsdatoer; dåb, begravelse, bisættelse og vielse
+  fra den valgte påstands dato (»s.å.« opløses mod fødsel eller død, ellers intet år). Godser får ét spænd pr. synligt
+  ejerskab ud fra ejerperioden; ukendt start/slutning bliver ejerens fødsels-/dødsår, ingen periode ejerens levetid
+  (omtrentlig). Personsiden opløser nu også »bisat … s.å.«.
+- **Web, Slægtens kort (#656):** periodevælger med fra/til i årtier, århundreder og »Hele perioden«. Punkter uden årstal
+  tegnes dæmpet og kan slås fra; svæveteksten siger »uden årstal« eller »periode omtrentlig«.
+- **Mobil (#658):** pillen »Periode ▾« med et periodeark, dæmpede steder på kortet og samme etiketter i stedets ark.
+  Søgningen følger perioden.
+- **Ventetid** (målt som gæst mod prod): kortet er 0,4–0,9 s længere om at tegne; intet opslag over 0,63 s
+  (loftet er 3 s). Appens opstart er uændret.
+
 ## 2026-12-07 — Feedets billeder vises som trykte årbogsfotos (#666)
 
 Billederne i webforsidens feed vises nu i én samlet tone, som et trykt foto i årbogen: mørk blæk mod papiret med et
@@ -9,6 +65,21 @@ senere (#665).
 
 Tonen er fundet i et nyt billedlaboratorium (`labs/historisk-billede`, gren `feat/billedlab-historisk`, ikke i main),
 hvor ti metoder til historisk billedgengivelse kan sammenlignes på adelsårbogens egne billeder i temaets farver.
+
+## 2026-12-07 — Kortredaktøren: placér steder og godser på kortet (#602 del A)
+
+Redaktører kan nu selv sætte, flytte og fjerne punkter for steder og godser under Redaktion → Steder (PR #667;
+databasedelen i prod som §91).
+
+- **Arbejdsliste og kort på én side:** filtrene Mangler på kortet, Lånt punkt, Omtrentlige og Alle; klik på kortet,
+  træk nålen eller indsæt en koordinat; præcis eller omtrentlig.
+- **Proveniens bevares:** et punkt bliver kun redaktørens, når det flyttes; ændres kun præcis/omtrentlig, beholder et
+  Wikidata-punkt sin kilde. Et forkert Wikidata-ID kan fjernes.
+- **Godser uden godssted** får et nyt godssted ved første placering; alt kan fortrydes fra historikken på siden.
+- **Slettevagt:** et sted, som andre poster stadig henviser til, kan ikke slettes (heller ikke ved fortryd).
+- **Kendte rester:** kortet zoomer ud efter Gem; et forkert Wikidata-ID på et sted uden punkt kan ikke fjernes;
+  steder fra en 7b-import er låst, indtil 7b registrerer importvinduet lukket. Mobil følger i #664; del B
+  (sammenlægning af steder) i næste PR.
 
 ## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
 
