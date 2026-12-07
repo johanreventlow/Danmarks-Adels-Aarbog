@@ -2,7 +2,7 @@ import { buildModel, type AppPerson, type GeoPoint, type Union } from '@daa/core
 import { buildAux } from '../buildAux';
 import {
   afstandTekst, grupperKortSteder, iNaerheden, kompas, stedetsIndhold, stederIUdsnit, stedsnoegle,
-  type KortSted,
+  type KortSted, type StedGruppe,
 } from '../kort';
 
 const person = (id: string, name: string, born: number | null): AppPerson => ({
@@ -25,7 +25,7 @@ const vielse = punkt({ kind: 'vielse', personId: null, unionId: 'f1', year: null
 const skjultPartner = modelMed([{ id: 'f1', p1: '1', p2: 'skjult', p2_name: 'Skjult Prøvesen', year: null }]);
 const tomAux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] });
 const kortsted = (lat: number, lon: number, antal = 1): KortSted => ({
-  noegle: stedsnoegle({ lat, lon }), lat, lon, navn: 'Prøveby', slags: 'sted', antal, omtrentlig: 'ingen',
+  noegle: stedsnoegle({ lat, lon }), lat, lon, navn: 'Prøveby', slags: 'sted', antal, omtrentlig: 'ingen', daempet: false,
 });
 
 describe('stedsnoegle', () => {
@@ -37,7 +37,7 @@ describe('stedsnoegle', () => {
 describe('grupperKortSteder', () => {
   test('samler gods og fødsel med samme afrundede koordinat og bruger godsets navn', () => {
     expect(grupperKortSteder([punkt({ lat: 55.000001 }), gods], model)).toEqual([{
-      noegle: '55.00000,10.00000', lat: 55, lon: 10, navn: 'Prøvegård', slags: 'gods', antal: 2, omtrentlig: 'ingen',
+      noegle: '55.00000,10.00000', lat: 55, lon: 10, navn: 'Prøvegård', slags: 'gods', antal: 2, omtrentlig: 'ingen', daempet: false,
     }]);
   });
 
@@ -152,9 +152,9 @@ describe('stedetsIndhold', () => {
       punkt({ kind: 'dåb', year: null }),
     ], model, tomAux);
     expect(indhold?.begivenheder.map(({ personId, begivenheder }) => [personId, begivenheder])).toEqual([
-      ['1', [{ kind: 'dåb', aar: null }]],
-      ['2', [{ kind: 'fødsel', aar: 1720 }, { kind: 'død', aar: 1770 }]],
-      ['5', [{ kind: 'begravelse', aar: null }]],
+      ['1', [{ kind: 'dåb', aar: null, etiket: null }]],
+      ['2', [{ kind: 'fødsel', aar: 1720, etiket: null }, { kind: 'død', aar: 1770, etiket: null }]],
+      ['5', [{ kind: 'begravelse', aar: null, etiket: null }]],
     ]);
   });
 
@@ -166,7 +166,7 @@ describe('stedetsIndhold', () => {
     expect(indhold?.antalPersoner).toBe(1);
     expect(indhold?.begivenheder).toEqual([{
       personId: '1', navn: 'Ada Prøvesen',
-      begivenheder: visteAar.map((aar) => ({ kind: 'fødsel', aar })),
+      begivenheder: visteAar.map((aar) => ({ kind: 'fødsel', aar, etiket: null })),
     }]);
   });
 
@@ -188,7 +188,7 @@ describe('stedetsIndhold', () => {
     const indhold = stedetsIndhold(noegle, [vielse], skjultPartner, tomAux);
     expect(indhold?.antalPersoner).toBe(1);
     expect(indhold?.begivenheder).toMatchObject([
-      { personId: '1', navn: 'Ada Prøvesen', begivenheder: [{ kind: 'vielse', aar: null }] },
+      { personId: '1', navn: 'Ada Prøvesen', begivenheder: [{ kind: 'vielse', aar: null, etiket: null }] },
     ]);
     expect(indhold?.begivenheder[0].begivenheder[0].partnere ?? []).toEqual([]);
   });
@@ -205,8 +205,8 @@ describe('stedetsIndhold', () => {
     expect(indhold?.begivenheder).toEqual([{
       personId: '1', navn: 'Ada Prøvesen',
       begivenheder: [
-        { kind: 'vielse', aar: null, partnere: [] },
-        { kind: 'vielse', aar: null, partnere: [] },
+        { kind: 'vielse', aar: null, etiket: null, partnere: [] },
+        { kind: 'vielse', aar: null, etiket: null, partnere: [] },
       ],
     }]);
   });
@@ -235,4 +235,65 @@ describe('stedetsIndhold', () => {
   test('returnerer null for en ukendt nøgle', () => {
     expect(stedetsIndhold('0.00000,0.00000', [punkt()], model, tomAux)).toBeNull();
   });
+});
+
+const valgtPeriode = { fra: 1700, til: 1750 };
+const omtrentligPeriode = { fra: 1710, til: 1712, omtrentlig: true, relationId: null };
+
+test('et sted dæmpes kun når en periode er valgt og intet synligt punkt er inde', () => {
+  expect(grupperKortSteder([punkt()], model)[0].daempet).toBe(false);
+  expect(grupperKortSteder([punkt()], model, valgtPeriode)[0].daempet).toBe(true);
+  expect(grupperKortSteder([punkt(), punkt({ aar: [omtrentligPeriode] })], model, valgtPeriode)[0].daempet).toBe(false);
+});
+
+test('stedets etiketter følger begivenhedens spænd og ejerens relation', () => {
+  const ejer = (relationId: string, periodeRaw: string) => ({ relationId, personId: '1', periodeRaw, period: periodeRaw, _y: 0 });
+  const aux = { ...tomAux, ownersByEstate: { '20': [ejer('r1', '1710–1712'), ejer('r2', '†')] } };
+  const punkter = [
+    punkt({ kind: 'dåb', aar: [omtrentligPeriode] }), punkt({ kind: 'død' }),
+    { ...gods, aar: [{ ...omtrentligPeriode, relationId: 'r1' }], aarUfuldstaendig: true },
+  ];
+  const indhold = stedetsIndhold(stedsnoegle(gods), punkter, model, aux, valgtPeriode);
+  expect(indhold?.begivenheder[0].begivenheder.map((b) => b.etiket)).toEqual(['periode omtrentlig', 'uden årstal']);
+  expect(indhold?.grupper[0]).toMatchObject({ ejere: { raekker: [
+    { periode: '1710–1712', etiket: 'periode omtrentlig' }, { periode: '†', etiket: 'uden årstal' },
+  ] } });
+});
+
+test('stedarket bruger ejerens relation fra et sammenlagt gods, med og uden periode', () => {
+  const tidligere = {
+    id: '20', navn: 'Prøvegård', stedId: gods.placeId, slags: '', art: null, hoererUnder: [], omfattede: [],
+  };
+  const aux = {
+    ...tomAux, estateById: { tidligere },
+    ownersByEstate: { tidligere: [{ personId: '1', relationId: 'r1', period: '', periodeRaw: '', _y: 0 }] },
+  };
+  const punkter = [{ ...gods, aar: [{ ...omtrentligPeriode, relationId: 'r1' }] }];
+  expect(stedetsIndhold(stedsnoegle(gods), punkter, model, aux, valgtPeriode)?.grupper[0]).toMatchObject({
+    ejere: { raekker: [{ personId: '1', etiket: 'periode omtrentlig' }] },
+  });
+  // Ejerlisten skifter ikke, når perioden fjernes: ejeren står der stadig, blot uden etiket.
+  expect(stedetsIndhold(stedsnoegle(gods), punkter, model, aux)?.grupper[0]).toMatchObject({
+    ejere: { raekker: [{ personId: '1', etiket: null }] },
+  });
+});
+
+test('en skjult udateret ejerrække, der gør godset synligt, giver ejeren »periode omtrentlig«', () => {
+  const ejer = (relationId: string, periodeRaw: string) => ({ relationId, personId: '1', periodeRaw, period: periodeRaw, _y: 0 });
+  const aux = { ...tomAux, ownersByEstate: { [gods.estateId!]: [ejer('r1', ''), ejer('r2', '1720-1730')] } };
+  const punkter = [{ ...gods, aar: [
+    { fra: 1680, til: 1750, omtrentlig: true, relationId: 'r1' },
+    { fra: 1720, til: 1730, omtrentlig: false, relationId: 'r2' },
+  ] }];
+  const raekker = (stedetsIndhold(stedsnoegle(gods), punkter, model, aux, { fra: 1690, til: 1700 })?.grupper[0] as
+    Extract<StedGruppe, { art: 'gods' }>).ejere.raekker;
+  expect(raekker.length).toBeGreaterThan(0);
+  for (const r of raekker) expect(r.etiket).toBe('periode omtrentlig');
+});
+
+test('ens begivenheder viser den bedst belagte etiket i perioden', () => {
+  const udenAar = punkt({ kind: 'dåb', year: null });
+  const medAar = { ...udenAar, aar: [omtrentligPeriode] };
+  expect(stedetsIndhold(stedsnoegle(gods), [udenAar, medAar], model, tomAux, valgtPeriode)?.begivenheder[0].begivenheder)
+    .toMatchObject([{ kind: 'dåb', etiket: 'periode omtrentlig' }]);
 });

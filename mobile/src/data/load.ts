@@ -2,12 +2,13 @@
 // Producerer mellem-formen db = {persons, unions, parentChild} + aux. buildModel kaldes
 // SEPARAT bagefter (i storen) for at udlede parentId/spouse + indekser.
 import { supabase, supabaseEnabled } from '../lib/supabase';
+import { hentGeoDatoer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
 import { fetchFoedenavne } from './foedenavne';
 import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
 import {
-  boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
+  boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
   byggLinjeAdelsnavne, byggPostMarkeringer, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
@@ -53,6 +54,8 @@ import type {
 
 const PR = ['partner']; // parentRoles — README §8
 const CR = ['barn']; //     childRoles (kun 'barn' er blodslægtskab)
+
+const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
 
 export type LoadResult = {
   db: Db;
@@ -325,7 +328,7 @@ export async function loadFromSupabase(opts?: {
       getAll<RawRelation>(() =>
         sb
           .from('relation')
-          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type')
+          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type,id')
           .eq('subjekt_type', 'person')
           .order('id'),
       ).catch((e) => {
@@ -493,18 +496,38 @@ export async function loadFromSupabase(opts?: {
     // (mobilkortets design 5/12) i stedet for et tavst tomt kort. Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
     // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
     // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som web.
-    const [places, facts] = await Promise.all([
+    const [places, facts, ejerskaber] = await Promise.all([
       getAll<RawPlace>(() =>
         sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id'),
       ),
       getAll<RawFact>(() =>
-        sb.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
+        sb.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
       ),
+      hentGeoEjerskaber(sb),
     ]);
+    const { persons, unions } = db;
+    const synligePersoner = new Set(persons.map((p) => p.id));
+    const synligeFamilier = new Set(unions
+      .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
+      .map((u) => u.id.replace(/^f/, '')));
+    const factIds = facts.flatMap((f) => {
+      if (f.id == null) return [];
+      const type = f.faktatype?.toLowerCase() ?? '';
+      const subjekt = String(f.subjekt_id);
+      if (f.subjekt_type === 'person' && DATERBARE_PERSONFAKTA.has(type)
+        && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) return [f.id];
+      if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) return [f.id];
+      return [];
+    });
+    const datoer = await hentGeoDatoer(sb, factIds);
+    const sammenlagt = new Map(godsRelationer.filter((r) => r.rolle === 'sammenlagt_i').map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
     // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som web.
     return buildGeo(
       // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som web).
-      { facts, estates: godserPaaKortet(estates, await godsRelP), places, persons: db.persons, unions: db.unions },
+      {
+        facts, estates: godserPaaKortet(estates, godsRelationer), places, persons, unions,
+        datoer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+      },
       collapsed.canonicalIdById,
     );
   };

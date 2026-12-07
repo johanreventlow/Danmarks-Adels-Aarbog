@@ -9,10 +9,10 @@ type Lag = { id: string; type: string; layout?: Record<string, unknown>; paint?:
 type Kald = (...args: never[]) => unknown;
 
 const gods: KortSted = {
-  noegle: 'a', lat: 55.5, lon: 10.5, navn: 'Prøveborg', slags: 'gods', antal: 3, omtrentlig: 'nogle',
+  noegle: 'a', lat: 55.5, lon: 10.5, navn: 'Prøveborg', slags: 'gods', antal: 3, omtrentlig: 'nogle', daempet: false,
 };
 const sted: KortSted = {
-  noegle: 'b', lat: 55.6, lon: 10.6, navn: 'Prøveby', slags: 'sted', antal: 1, omtrentlig: 'alle',
+  noegle: 'b', lat: 55.6, lon: 10.6, navn: 'Prøveby', slags: 'sted', antal: 1, omtrentlig: 'alle', daempet: false,
 };
 const punkt = (noegle: string, coordinates: number[]): Feature => ({
   geometry: { type: 'Point', coordinates }, properties: { noegle },
@@ -30,12 +30,13 @@ function koerHtml() {
     setData: jest.fn(), getClusterExpansionZoom: jest.fn(),
     getClusterLeaves: jest.fn().mockResolvedValue([punkt('a', [10.5, 55.5]), punkt('b', [10.6, 55.6])]),
   };
+  const daempetKilde = { setData: jest.fn() };
   const placeringKilde = { setData: jest.fn() };
   const map = {
     on: (evt: string, handler: Kald) => { handlers[evt] = handler; },
     addSource: jest.fn(),
     addLayer: jest.fn<void, [Lag]>(),
-    getSource: (id: string) => id === 'steder' ? stederKilde : placeringKilde,
+    getSource: (id: string) => id === 'steder' ? stederKilde : id === 'steder-daempede' ? daempetKilde : placeringKilde,
     isSourceLoaded: jest.fn().mockReturnValue(true),
     getBounds: () => ({ toArray: () => [[8, 54], [15, 58]] }),
     getCenter: jest.fn().mockReturnValue({ lng: 11, lat: 56 }),
@@ -65,7 +66,7 @@ function koerHtml() {
     Map: opret, MercatorCoordinate: { fromLngLat: ([lon, lat]: number[]) => ({ x: lon / 360, y: lat / 360 }) },
   }, vindue, dokument);
   return {
-    map, opret, postMessage, stederKilde, placeringKilde,
+    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde,
     load: () => handlers.load(),
     flyt: (e: object = {}) => (handlers.moveend as (e: object) => unknown)(e),
     traek: (e: object) => (handlers.move as ((e: object) => unknown) | undefined)?.(e),
@@ -286,4 +287,50 @@ it('opdaterer og rydder egen placering med nøjagtighed som et areal', () => {
   });
   h.modtag({ t: 'placering', her: null });
   expect(h.placeringKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
+});
+
+it('tegner dæmpede steder i en uklynget kilde under klynger og steder', () => {
+  const h = koerHtml();
+  h.load();
+  expect(h.map.addSource).toHaveBeenCalledWith('steder-daempede', {
+    type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: false,
+  });
+  const lag = h.map.addLayer.mock.calls.map(([l]) => l);
+  const daempet = lag.findIndex(({ id }) => id === 'sted-daempet');
+  expect(daempet).toBeGreaterThanOrEqual(0);
+  expect(daempet).toBeLessThan(lag.findIndex(({ id }) => id === 'klynge'));
+  expect(daempet).toBeLessThan(lag.findIndex(({ id }) => id === 'sted'));
+  expect(lag.at(-1)?.id).toBe('egen-placering');
+  expect(lag[daempet].paint).toMatchObject({ 'circle-opacity': 0.45, 'circle-stroke-color': Colors.inkMuted });
+
+  h.modtag({ t: 'steder', v: 2, steder: [gods, { ...sted, daempet: true }] });
+  h.modtag({ t: 'steder', v: 1, steder: [] });
+  expect(h.stederKilde.setData).toHaveBeenCalledTimes(1);
+  expect(h.stederKilde.setData.mock.calls[0][0].features.map((f: Feature) => f.properties.noegle)).toEqual(['a']);
+  expect(h.daempetKilde.setData).toHaveBeenCalledTimes(1);
+  expect(h.daempetKilde.setData.mock.calls[0][0].features.map((f: Feature) => f.properties.noegle)).toEqual(['b']);
+
+  h.modtag({ t: 'steder', v: 3, steder: [gods, sted] });
+  expect(h.daempetKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
+});
+
+it('et synligt sted vinder trykket over et nærmere dæmpet sted under det', async () => {
+  const h = koerHtml();
+  h.load();
+  h.map.queryRenderedFeatures.mockImplementation(() => [
+    { ...punkt('daempet', [10.5, 55.5]), layer: { id: 'sted-daempet' } },
+    { ...punkt('synligt', [10.6, 55.6]), layer: { id: 'sted' } },
+  ]);
+  await h.tryk();
+  expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'synligt' });
+});
+
+it('sender almindeligt stedTryk fra laget med dæmpede steder', async () => {
+  const h = koerHtml();
+  h.load();
+  h.map.queryRenderedFeatures.mockImplementation((_felt, { layers }) =>
+    layers.includes('sted-daempet') ? [punkt('b', [10.6, 55.6])] : []);
+  await h.tryk();
+  expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'b' });
+  expect(h.stederKilde.getClusterExpansionZoom).not.toHaveBeenCalled();
 });

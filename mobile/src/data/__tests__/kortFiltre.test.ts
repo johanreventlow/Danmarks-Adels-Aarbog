@@ -91,3 +91,15 @@ test('tæller afvigelser fra standardfiltrene', () => {
   expect(filtreAktive(STANDARD_KORTFILTRE)).toBe(0);
   expect(filtreAktive({ ...STANDARD_KORTFILTRE, linje: 'A', personer: false })).toBe(2);
 });
+
+test('periode og linje virker sammen, og udaterede kan skjules', () => {
+  const aar = [{ fra: 1710, til: 1710, omtrentlig: false, relationId: null }];
+  const inde = { ...foedselA, aar };
+  const ude = { ...foedselA, aar: [{ ...aar[0], fra: 1690, til: 1690 }] };
+  const blandet = { ...gods, aar: ude.aar, aarUfuldstaendig: true };
+  const filtre = { ...STANDARD_KORTFILTRE, linje: 'A', periode: { fra: 1700, til: 1750 } };
+  const punkter = [inde, ude, { ...foedselB, aar }, blandet];
+  expect(filtreAktive(filtre)).toBe(2);
+  expect(filtrerKortPunkter(punkter, model, filtre, ejere)).toEqual([inde, blandet]);
+  expect(filtrerKortPunkter(punkter, model, { ...filtre, visUdenAar: false }, ejere)).toEqual([inde]);
+});

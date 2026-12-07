@@ -601,3 +601,31 @@ test('viser stedets godsside og 10 km-liste i hel højde, og Android Tilbage ryd
   expect(mockKort.valgt).toBeNull();
   expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();
 });
+
+test('slægtens kort viser perioden og nulstiller den ved identitetsskift', () => {
+  const dateret = { ...foedsel, aar: [{ fra: 1710, til: 1710, omtrentlig: false, relationId: null }] };
+  useStore.setState({ geo: { ...EMPTY_GEO, points: [dateret, eng] } });
+  render(<KortSkaerm />);
+  fireEvent.press(screen.getByRole('button', { name: 'Periode ▾' }));
+  fireEvent.press(screen.getByRole('button', { name: '1700-tallet' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Vis periode' }));
+  expect(screen.getByText('1700–1799 · 2 steder')).toBeOnTheScreen();
+  expect(mockKort.steder.map(({ daempet }) => daempet)).toEqual([false, true]);
+  act(() => useStore.setState({ modelIdentitet: 'nyt-stamtrae' }));
+  expect(screen.getByRole('button', { name: 'Periode ▾' })).toBeOnTheScreen();
+  expect(mockKort.steder.map(({ daempet }) => daempet)).toEqual([false, false]);
+});
+
+test('et gods uden for perioden åbner ikke et andet gods på samme koordinat', () => {
+  const ude = { ...gods, aar: [{ fra: 1810, til: 1820, omtrentlig: false, relationId: 'r1' }] };
+  const inde = { ...gods, estateId: 'andet', navn: 'Prøveholt',
+    aar: [{ fra: 1710, til: 1720, omtrentlig: false, relationId: 'r2' }] };
+  useStore.setState({ aux: soegeAux, geo: { ...EMPTY_GEO, points: [ude, inde], byEstate: { gods: ude, andet: inde } } });
+  render(<KortSkaerm />);
+  fireEvent.press(screen.getByRole('button', { name: 'Periode ▾' }));
+  fireEvent.press(screen.getByRole('button', { name: '1700-tallet' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Vis periode' }));
+  soegEfter('prøvegård');
+  fireEvent.press(screen.getByRole('button', { name: /Prøvegård/ }));
+  expect(screen.getByText('Prøvegård vises ikke med de valgte filtre')).toBeOnTheScreen();
+});
