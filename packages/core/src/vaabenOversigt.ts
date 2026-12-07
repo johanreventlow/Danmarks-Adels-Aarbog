@@ -51,3 +51,15 @@ export function vaabenOversigt<M extends { id: string; maerke?: boolean }>({
     maerkeIder,
   };
 }
+
+// Våbnet ved en person (personsidens slægtskort): linjens eget våben, når personens linjer i den viste udgave peger på
+// præcis ét linjevåben; ellers slægtens. Står personen i flere linjer med hver sit våben, vælger visningen ikke selv
+// mellem dem. Har linjevåbnet intet brugbart billede, er mærket tomt (monogrammet) — ikke slægtens våben i stedet.
+export function personensVaaben<M>(
+  oversigt: Pick<VaabenOversigt<M>, 'slaegt' | 'linjer'>, linjeIder: readonly string[],
+): VaabenVisning<M> | null {
+  const egne = new Map(oversigt.linjer
+    .filter((l) => linjeIder.includes(l.linje.id))
+    .map((l) => [l.vaaben.vaaben.id, l.vaaben]));
+  return egne.size === 1 ? [...egne.values()][0] : oversigt.slaegt;
+}

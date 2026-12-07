@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vaabenOversigt, type VaabenKobling } from '../index';
+import { personensVaaben, vaabenOversigt, type VaabenKobling } from '../index';
 
 const vaaben = ['1', '2', '3'].map((id) => ({ id, blasonering: '', note: '' }));
 const linjer = [{ id: '4', navn: 'Nordlinjen' }, { id: '5', navn: 'Sydlinjen' }];
@@ -72,5 +72,33 @@ describe('vaabenOversigt', () => {
     const syd = { ejerType: 'lineage', ejerId: '5', vaabenId: '3' } as const;
     expect(oversigt([syd]).linjer.map((v) => v.linje)).toEqual([linjer[1]]);
     expect(oversigt([syd, nord]).linjer.map((v) => v.linje)).toEqual(linjer);
+  });
+});
+
+describe('personensVaaben', () => {
+  const nord = { ejerType: 'lineage', ejerId: '4', vaabenId: '2' } as const;
+  const syd = { ejerType: 'lineage', ejerId: '5', vaabenId: '3' } as const;
+  const medier = { '1': [maerke], '2': [farve], '3': [{ id: '13', url: '/syd.png' }] };
+
+  it('viser linjens eget våben for en person i én linje', () => {
+    const o = oversigt([slaegtsKobling, nord, syd], medier);
+    expect(personensVaaben(o, ['5'])?.vaaben.id).toBe('3');
+  });
+
+  it('viser slægtens våben uden linje, for en linje uden eget våben og ved flere linjevåben', () => {
+    const o = oversigt([slaegtsKobling, nord, syd], medier);
+    expect(personensVaaben(o, [])?.vaaben.id).toBe('1');
+    expect(personensVaaben(oversigt([slaegtsKobling, nord], medier), ['5'])?.vaaben.id).toBe('1');
+    expect(personensVaaben(o, ['4', '5'])?.vaaben.id).toBe('1');
+  });
+
+  it('viser linjevåbnet, når personens linjer deler det', () => {
+    const o = oversigt([slaegtsKobling, nord, { ...syd, vaabenId: '2' }], medier);
+    expect(personensVaaben(o, ['4', '5'])?.vaaben.id).toBe('2');
+  });
+
+  it('falder ikke tilbage til slægtens mærke, når linjevåbnet mangler billede', () => {
+    const o = oversigt([slaegtsKobling, syd], { '1': [maerke] });
+    expect(personensVaaben(o, ['5'])).toMatchObject({ vaaben: { id: '3' }, maerke: null });
   });
 });
