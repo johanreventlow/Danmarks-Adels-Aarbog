@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-07 — Kortets periodefilter på web og mobil (#653, #656, #658)
+
+Alle kortpunkter har nu årstal, og kortet kan vises for en periode. Resten af kortets spor 4 (bl.a. lagvælgeren) er i #652.
+
+- **Årstal på punkterne (`@daa/core`):** fødsel og død fra personens livsdatoer; dåb, begravelse, bisættelse og vielse
+  fra den valgte påstands dato (»s.å.« opløses mod fødsel eller død, ellers intet år). Godser får ét spænd pr. synligt
+  ejerskab ud fra ejerperioden; ukendt start/slutning bliver ejerens fødsels-/dødsår, ingen periode ejerens levetid
+  (omtrentlig). Personsiden opløser nu også »bisat … s.å.«.
+- **Web, Slægtens kort (#656):** periodevælger med fra/til i årtier, århundreder og »Hele perioden«. Punkter uden årstal
+  tegnes dæmpet og kan slås fra; svæveteksten siger »uden årstal« eller »periode omtrentlig«.
+- **Mobil (#658):** pillen »Periode ▾« med et periodeark, dæmpede steder på kortet og samme etiketter i stedets ark.
+  Søgningen følger perioden.
+- **Ventetid** (målt som gæst mod prod): kortet er 0,4–0,9 s længere om at tegne; intet opslag over 0,63 s
+  (loftet er 3 s). Appens opstart er uændret.
+
 ## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
 
 Mobilappen har fået ny opbygning efter designet fra 4/12. Kun mobilappen er ændret; web får de voksende træer på kortet.

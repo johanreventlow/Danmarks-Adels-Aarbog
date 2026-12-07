@@ -2,6 +2,24 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: kortets periodefilter — årstal på alle punkter, dæmpning af dem uden årstal (2026-12-07)
+
+> Projektejeren 6/12, valg A; design `docs/superpowers/specs/2026-12-06-kort-periodefilter-design.md`. Rest af spor 4 i #652.
+
+- Et punkt er *inde*, når et af dets årsspænd overlapper perioden. Et spænd uden begge ender er intet spænd. Et punkt
+  helt uden årstal, eller et gods hvor et synligt ejerskab mangler årstal, er *uden årstal* og tegnes dæmpet frem for at
+  forsvinde: det er en usikkerhed, ikke en afvisning (invariant 7).
+- Ukendt start eller slutning på et ejerskab bliver ejerens fødsels- eller dødsår (yderrammer, omtrentlig); »senest
+  1490« bruges kun, når fødselsåret mangler. Fravalgt: at bruge »senest«-året som start (skjulte godset i ejerens
+  tidlige år).
+- Dæmpede punkter ligger i en egen, uklyngede kilde under de øvrige, så klyngernes tal kun tæller punkter i perioden.
+- Ingen nye tabeller, kolonner eller grants: datoerne hentes som gæst fra `conclusion`/`assertion` i bidder à 200
+  (samtidige), ejerperioderne fra `relation.ejerperiode_*`. Mobilen henter ejerperioderne først, når kortet åbnes,
+  ikke i opstartens relationskald: en afvist kolonne dér ville have tømt embeder og ejere, og svaret voksede 370 KB
+  (Codex-review #658).
+- Kendte rester: ~160 ejerskaber med én åben ende vises i alle perioder i den retning; »s.å.« opløses mod den
+  sammenfoldede persons livsdato; webkortet zoomer til punkterne ved periodeskift.
+
 ## BESLUTTET (foreløbig): forsidens søgeboks i rosenbrun uden for designsystemet (2026-12-06)
 
 > Projektejeren 6/12, PR #647.
