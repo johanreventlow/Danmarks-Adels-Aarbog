@@ -22,6 +22,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 8. **Kildehenvisningen er label med side + promotionsbinding.** Bogtekst kopieres ikke ind i `citat_tekst`.
 9. **Genkørsel efter fortrydelse genåbner samme import** (`fortrudt` → `forberedt`).
 
+**Reviewbudget overskredet med projektejerens tilladelse (7/12):** planen fik tre Codex-runder i stedet for to,
+fordi rettelserne i runde 2 ikke var gennemgået. Runde 3's smallere fund er rettet som reglerne R1-R4 i planens bilag.
+Der kommer ingen runde 4.
+
 ## BESLUTTET: L1b begynder med placeringens krydstjek og vejen for udskudte rækker (7b, 2026-12-07)
 
 > Projektejeren 7/12: »håndter de to fund efter din anbefaling« (L1a's
