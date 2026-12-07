@@ -15,6 +15,16 @@ Alle kortpunkter har nu årstal, og kortet kan vises for en periode. Resten af k
 - **Ventetid** (målt som gæst mod prod): kortet er 0,4–0,9 s længere om at tegne; intet opslag over 0,63 s
   (loftet er 3 s). Appens opstart er uændret.
 
+## 2026-12-07 — Feedets billeder vises som trykte årbogsfotos (#666)
+
+Billederne i webforsidens feed vises nu i én samlet tone, som et trykt foto i årbogen: mørk blæk mod papiret med et
+strejf af sepia og et let trykkorn. Det gælder alle slags billeder, også våben. Klikker man på et billede, vises
+originalen i fuld størrelse og farve. Personside, våbenside og biografiens billeder er uændrede. Mobilappen følger
+senere (#665).
+
+Tonen er fundet i et nyt billedlaboratorium (`labs/historisk-billede`, gren `feat/billedlab-historisk`, ikke i main),
+hvor ti metoder til historisk billedgengivelse kan sammenlignes på adelsårbogens egne billeder i temaets farver.
+
 ## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
 
 Mobilappen har fået ny opbygning efter designet fra 4/12. Kun mobilappen er ændret; web får de voksende træer på kortet.
