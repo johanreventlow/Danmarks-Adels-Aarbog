@@ -62,17 +62,16 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: P
             </Pressable>
           )}
         </View>
-        <View style={styles.periodePille}>
-          <View pointerEvents="none" style={[styles.pille, styles.periodeBaggrund, periode && styles.valgt]} />
-          <Pressable accessibilityRole="button" accessibilityLabel={periodeTekst}
+        <View style={[styles.pille, periode && styles.valgt]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={periode ? `Periode ${periodeTekst}` : periodeTekst}
             accessibilityState={{ selected: !!periode, expanded: periodeArk }}
-            style={[styles.tryk, styles.periodeTryk, styles.etiket]}
+            hitSlop={SLOP} style={[styles.tryk, styles.etiket]}
             onPress={() => { Keyboard.dismiss(); saetPeriodeArk(true); }}>
             <BtnLabel color={periode ? Colors.inkOnInverse : Colors.ink}>{periodeTekst}</BtnLabel>
           </Pressable>
           {periode && (
             <Pressable accessibilityRole="button" accessibilityLabel="Fjern periodefilter"
-              style={[styles.tryk, styles.periodeTryk, styles.fjern]}
+              hitSlop={SLOP} style={[styles.tryk, styles.fjern]}
               onPress={() => onFiltre({ ...filtre, periode: null, visUdenAar: true })}>
               <BtnLabel color={Colors.inkOnInverse}>×</BtnLabel>
             </Pressable>
@@ -126,9 +125,6 @@ const styles = StyleSheet.create({
     borderColor: Border.medium,
     backgroundColor: Colors.surfaceRaised,
   },
-  periodePille: { flexDirection: 'row' },
-  periodeBaggrund: { position: 'absolute', top: LODRET_SLOP, left: 0, right: 0, height: NavigationSize.mapChip },
-  periodeTryk: { minHeight: NavigationSize.pressTarget },
   valgt: { backgroundColor: Colors.bordeaux, borderColor: Colors.bordeaux },
   tryk: {
     minHeight: NavigationSize.mapChip,

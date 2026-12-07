@@ -314,6 +314,17 @@ it('tegner dæmpede steder i en uklynget kilde under klynger og steder', () => {
   expect(h.daempetKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
 });
 
+it('et synligt sted vinder trykket over et nærmere dæmpet sted under det', async () => {
+  const h = koerHtml();
+  h.load();
+  h.map.queryRenderedFeatures.mockImplementation(() => [
+    { ...punkt('daempet', [10.5, 55.5]), layer: { id: 'sted-daempet' } },
+    { ...punkt('synligt', [10.6, 55.6]), layer: { id: 'sted' } },
+  ]);
+  await h.tryk();
+  expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'synligt' });
+});
+
 it('sender almindeligt stedTryk fra laget med dæmpede steder', async () => {
   const h = koerHtml();
   h.load();

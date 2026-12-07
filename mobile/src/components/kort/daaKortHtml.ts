@@ -166,7 +166,9 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
       const punkt = map.project([lon + 360 * Math.round((fingerLon - lon) / 360), lat]);
       return Math.hypot(punkt.x - x, punkt.y - y);
     };
-    const f = fund.sort((a, b) => afstandTilFinger(a) - afstandTilFinger(b))[0];
+    // Synlige steder og klynger går forud for dæmpede: et dæmpet sted under en klynge må ikke vinde trykket.
+    const daempet = (feature) => feature.layer?.id === 'sted-daempet' ? 1 : 0;
+    const f = fund.sort((a, b) => daempet(a) - daempet(b) || afstandTilFinger(a) - afstandTilFinger(b))[0];
     if (!f) return;
     const { cluster_id, point_count, noegle } = f.properties;
     if (typeof noegle === 'string') {

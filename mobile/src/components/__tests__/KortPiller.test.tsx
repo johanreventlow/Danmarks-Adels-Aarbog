@@ -92,10 +92,14 @@ it('fjerner linjefilteret med et selvstændigt trykmål på mindst 44 pt', () =>
 
 it('viser perioden og rydder den fra et selvstændigt trykmål', () => {
   const onFiltre = visPiller({ ...standard, periode: { fra: 1700, til: 1750 }, visUdenAar: false });
-  expect(screen.getByRole('button', { name: '1700–1750' })).toBeOnTheScreen();
+  const pille = screen.getByRole('button', { name: 'Periode 1700–1750' });
+  expect(pille).toHaveTextContent('1700–1750');
+  // Synligt lige så høj som de andre piller (32 pt); trykfladen når 44 pt via hitSlop.
+  expect(StyleSheet.flatten(pille.props.style).minHeight).toBe(32);
+  expect(trykhoejde(pille)).toBeGreaterThanOrEqual(44);
   const fjern = screen.getByRole('button', { name: 'Fjern periodefilter' });
   expect(StyleSheet.flatten(fjern.props.style).minWidth).toBeGreaterThanOrEqual(44);
-  expect(StyleSheet.flatten(fjern.props.style).minHeight).toBeGreaterThanOrEqual(44);
+  expect(trykhoejde(fjern)).toBeGreaterThanOrEqual(44);
   fireEvent.press(fjern);
   expect(onFiltre).toHaveBeenCalledWith(standard);
 });
