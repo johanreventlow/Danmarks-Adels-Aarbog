@@ -13,9 +13,11 @@ Linjenøgle = (slaegt_slug, entry_code); 5c-1 har én kilde og dermed ingen slae
 Et par testes kun, når begge placeringer findes, ligger i samme linje og har slægtled. Resten af børnene er ``utestet``
 (stopper ikke kæden); placeringer uden slægtled tælles i ``sprunget.uden_slaegtled``.
 
-``krydstjek_port(eksport, placeringer_grundlag, valg)`` er kædens port: placeringerne er de verificerede
-S4-operationers grundlag (det, S4 skriver), klausuler og S3-navne kommer fra databasen (eksport), og de menneskelige
-valg (``hold_tilbage``, ``par_forkert``) fra afgørelsesfilen.
+``krydstjek_port(eksport, placeringer_grundlag, pakke, oevrige_grundlag)`` er kædens port: de testede placeringer er
+de verificerede S4-operationers grundlag (det, S4 skriver); parrene udledes desuden af previewets øvrige placeringer
+(``oevrige_grundlag``, fx `nej`). Klausuler og S3-navne kommer fra databasen (eksport), og ``pakke`` er afgørelsesfilen
+(en afgørelsespakke med de menneskelige valg ``hold_tilbage`` / ``par_forkert``, hver bundet til én afvigelse).
+Porten kalder ``krydstjek(..., alle=True)``, så hver afvigelse står for sig.
 """
 from __future__ import annotations
 
@@ -133,12 +135,14 @@ def _udfald(udledt: dict, placeringer: list[dict], holdt: set, forkert: set) -> 
     return krydstjek(par, aktive, uparret, alle=True)
 
 
-def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict) -> dict:
+def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_grundlag=()) -> dict:
     """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort: hver afvigelse for sig,
     én pr. (barn, forælder, forskel).
 
-    ``placeringer_grundlag`` er de placeringer, S4 skriver: grundlaget i de verificerede S4-operationer (et element,
-    fase 1 sagde `nej` til, har ingen operation og er derfor ikke med). ``pakke`` er afgørelsesfilen (kun
+    ``placeringer_grundlag`` er de placeringer, S4 skriver: grundlaget i de verificerede S4-operationer. Kun de testes
+    (ok, afviger eller utestet). ``oevrige_grundlag`` er manifestets/previewets øvrige placeringer (fx et element, fase
+    1 sagde `nej` til, og som derfor ikke har en operation): de skrives ikke og testes ikke, men parrene og
+    klausultjekkene udledes af ALLE placeringer, for det er dem, klausulen taler om. ``pakke`` er afgørelsesfilen (kun
     record_placement med hold_tilbage / par_forkert). En afgørelse gælder kun den konkrete afvigelse, den blev truffet om
     (``afvigelse_input_sha256``): afvigelserne beregnes først uden afgørelser, hver afgørelse afspilles mod sin records
     afvigelser, og krydstjekket køres igen med de gyldige valg. hold_tilbage: placeringen tages ud af S4 (og dermed af
@@ -150,8 +154,11 @@ def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict)
     """
     placeringer = [foraeldre_par.placering_fra_grundlag(g) for g in placeringer_grundlag]
     grundlag = {g["source_record_key"]: g for g in placeringer_grundlag}
-    # Parrene udledes af ALLE placeringer: en tilbageholdt post ændrer ikke, hvad klausulen siger (antal, interval).
-    udledt = foraeldre_par.udled_par({**eksport, "placeringer": placeringer})
+    oevrige = [foraeldre_par.placering_fra_grundlag(g) for g in oevrige_grundlag
+               if g.get("source_record_key") not in grundlag]
+    # Parrene udledes af ALLE placeringer: en tilbageholdt eller fravalgt (`nej`) post ændrer ikke, hvad klausulen
+    # siger (antal, interval); kun de skrevne (``placeringer`` minus de tilbageholdte) testes.
+    udledt = foraeldre_par.udled_par({**eksport, "placeringer": placeringer + oevrige})
     uafgjort = _med_kilde(_udfald(udledt, placeringer, set(), set())["afviger"], udledt["par"], grundlag)
     pr_record: dict[str, dict] = {}
     for a in uafgjort:

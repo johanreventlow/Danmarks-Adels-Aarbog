@@ -24,8 +24,9 @@ den status har exit 0 ligesom ``faerdig``. Når fase 1 har registreret S3-profil
 kontrollerer dem som replay med ``--dry-run`` før første S4-trin.
 
 Krydstjekket (7b L1b): med S3-kontrol (``--apply`` til og med S4) kører en port efter S3 og før det første S4-trin.
-Placeringerne er de verificerede, pinnede S4-placeringsmanifesters operationer (porten verificerer alle placeringstrin,
-før den kører; et placeringstrin uden ``preview_sha256`` giver ``venter_paa_manifest``). Fasens hash-bundne
+De testede placeringer er de verificerede, pinnede S4-placeringsmanifesters operationer; parrene udledes af alle
+previewets placeringer (også `nej` og tilbageholdte). Porten verificerer alle placeringstrin, før den kører (et
+placeringstrin uden ``preview_sha256`` giver ``venter_paa_manifest``). Fasens hash-bundne
 ``preview.json`` skal være enig med operationerne om placeringen (``KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER``). Klausuler og
 S3-navne kommer fra ``--krydstjek-eksport`` (foraeldre_par_eksport.sql) med den godkendte
 ``--krydstjek-eksport-sha256``. Eksporten skal tilhøre kædens import, dens ``records`` skal være præcis previewets
@@ -35,9 +36,10 @@ rækkens indeks). Er der en afviger (barnets slægtled er ikke forælderens + 1)
 kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en særskilt, hash-bundet afgørelsesfil
 (``--krydstjek-afgoerelser`` + ``--krydstjek-afgoerelser-sha256``; en afgørelsespakke med kun record_placement og
 ``hold_tilbage`` / ``par_forkert``). En afgørelse er bundet til den konkrete afvigelse (barnets S4-placering, forælderen,
-forskellen og parrets kilde; afvigerens ``input_sha256`` i rapporten). En afgørelse, der ikke passer til en aktuel
-afvigelse, står i ``krydstjek.forældede_afgoerelser``. ``par_forkert`` afviser parret; placeringen er utestet og står i
-S4.
+forskellen og parrets kilde; afvigerens ``input_sha256`` i rapporten). Hver afvigelse står for sig (én pr. barn, forælder og
+forskel), og der må højst være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
+``krydstjek.forældede_afgoerelser``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
+klausulen); placeringen står i S4.
 ``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten); har recorden allerede en placering, stopper kæden
 (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``). Hvert placeringstrin med tilbageholdte får et manifest afledt af de allerede
 verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
@@ -564,6 +566,10 @@ def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
         set(a["noegle"]) == {"record_key", "klasse"} and a["noegle"]["klasse"] == "record_placement"
         and a["valg"] in KRYDSTJEK_VALG for a in afg["afgoerelser"]), AFGOERELSER_UGYLDIG,
         "kun record_placement med hold_tilbage eller par_forkert")
+    # Én afgørelse pr. record: to (også med forskellig art) ville gøre udfaldet afhængigt af, hvilken der læses først.
+    noegler = [a["noegle"]["record_key"] for a in afg["afgoerelser"]]
+    dobbelt = sorted({k for k in noegler if noegler.count(k) > 1})
+    _krav(not dobbelt, AFGOERELSER_UGYLDIG, f"mere end én afgørelse for samme record: {', '.join(dobbelt)}")
     return afg
 
 
@@ -582,9 +588,10 @@ def _placering_fra_operation(op: dict) -> dict:
     return {k: op[k] for k in sorted(bim.PLACERING_NOEGLER)}
 
 
-def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> list[dict]:
-    """De verificerede S4-operationers placeringsgrundlag. Hver operation skal have et previewelement med samme
-    placering (PLACERING_SAMMENLIGN); et previewelement uden operation (fx `nej` i fase 1) skrives ikke og testes ikke."""
+def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> tuple[list[dict], list[dict]]:
+    """(de verificerede S4-operationers placeringsgrundlag, previewets øvrige placeringsgrundlag). Hver operation skal
+    have et previewelement med samme placering (PLACERING_SAMMENLIGN); et previewelement uden operation (fx `nej` i fase
+    1) skrives ikke og testes ikke, men indgår i udledningen af parrene (det, klausulen siger)."""
     i_preview = {e["grundlag"].get("source_record_key"): e["grundlag"] for e in elementer
                  if e["dependency_class"] == "record_placement"}
     ud, set_ = [], set()
@@ -599,7 +606,7 @@ def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> list[dict]:
             afvig = [f for f in PLACERING_SAMMENLIGN if p.get(f) != g[f]]
             _krav(not afvig, GRUNDLAG_AFVIGER, f"{rk}: preview og manifest er uenige om {', '.join(afvig)}")
             ud.append(g)
-    return ud
+    return ud, [g for rk, g in sorted(i_preview.items(), key=lambda kv: str(kv[0])) if rk not in set_]
 
 
 def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, eksport_sti, eksport_sha,
@@ -619,8 +626,9 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
     eksport = _laes_json(Path(eksport_sti), EKSPORT_UGYLDIG, sha=eksport_sha)
     _tjek_eksport(eksport, kaede, elementer)
     afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
-    placeringer = _placeringer_i_s4(placeringstrin, elementer)
-    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg)
+    placeringer, oevrige = _placeringer_i_s4(placeringstrin, elementer)
+    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg,
+                              oevrige)
     allerede = sorted(set(resultat["hold_tilbage"]) & set(eksport["placerede"]))
     _krav(not allerede, ALLEREDE_PLACERET,
           f"hold_tilbage på records, der allerede er placeret (afstem dem først): {', '.join(allerede)}")

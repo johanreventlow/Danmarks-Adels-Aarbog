@@ -933,6 +933,21 @@ def test_kaede_afviser_forkert_afgoerelses_sha(inputs, tmp_path):
     assert res["fejl"].startswith("KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG")
 
 
+def test_dobbelt_afgoerelse_afvises(inputs, tmp_path):
+    """To afgørelser for samme record (her med forskellig art) afvises: ellers afgjorde rækkefølgen udfaldet."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    fil = afg["krydstjek_afgoerelser"]
+    indhold = read(fil)
+    indhold["afgoerelser"].append({**indhold["afgoerelser"][0], "art": "kort", "valg": "par_forkert"})
+    write(fil, indhold)
+    afg["krydstjek_afgoerelser_sha"] = hashlib.sha256(fil.read_bytes()).hexdigest()
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)
+    assert res["fejl"].startswith("KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG") and "samme record" in res["fejl"]
+
+
 def test_afgoerelse_bindes_til_afvigelsen_i_kaeden(inputs, tmp_path):
     """Afvigerens input_sha256 i rapporten er afvigelse_input_sha256 over S4-operationens grundlag; en afgørelse om
     afvigelsen fra en anden forælder er forældet, står i rapporten, og kæden venter stadig."""

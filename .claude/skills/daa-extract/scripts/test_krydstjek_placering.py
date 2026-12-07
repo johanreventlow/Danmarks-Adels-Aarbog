@@ -388,9 +388,9 @@ def test_none_record_key_ignoreres():
 
 
 def test_nej_er_inaktiv():
-    """`nej` (fase 1) udelader placeringen i S4-manifestet; porten bruger operationerne, så b testes ikke og kan ikke
-    give en åben afvigelse. Klausulen (nr. 2-3) finder da kun c, og det er en afvigelse for c (antal_afviger): porten
-    tæller de placeringer, S4 skriver."""
+    """`nej` (fase 1) udelader placeringen i S4-manifestet: b skrives ikke og testes ikke (ingen åben afvigelse, ikke
+    utestet). Men klausulen (nr. 2-3, antal 2) taler stadig om b: parrene udledes af ALLE placeringer (operationerne +
+    previewets øvrige), så den fravalgte søster gør ikke c til antal_afviger."""
     preview = _preview(PL3)
     profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
               "klasser": ["record_placement"]}
@@ -398,11 +398,38 @@ def test_nej_er_inaktiv():
                              import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
     grundlag = [{k: o[k] for k in bim.PLACERING_NOEGLER} for o in ops]
     assert sorted(g["source_record_key"] for g in grundlag) == ["a", "c"]
-    res = kt.krydstjek_port(EKSPORT, grundlag, INGEN)
-    assert [(a["record_key"], a["foraelder"], a["forskel"]) for a in res["afviger"]] == [("c", "a", "antal_afviger")]
-    assert "b" not in res["utestet"]
-    res = kt.krydstjek_port({"klausuler": [_kl("a", 3)], "s3_navne": []}, grundlag, INGEN)
+    oevrige = [g for g in _grundlag(preview) if g["source_record_key"] == "b"]
+    res = kt.krydstjek_port(EKSPORT, grundlag, INGEN, oevrige)
     assert res["afviger"] == [] and res["ok"] == 1 and "b" not in res["utestet"]
+    assert res["uparret"] == {}
+    # Uden previewets øvrige placeringer ville klausulen kun finde c (antal_afviger): det er den fejl, udledningen undgår.
+    uden = kt.krydstjek_port(EKSPORT, grundlag, INGEN)
+    assert [(a["record_key"], a["forskel"]) for a in uden["afviger"]] == [("c", "antal_afviger")]
+    res = kt.krydstjek_port({"klausuler": [_kl("a", 3)], "s3_navne": []}, grundlag, INGEN, oevrige)
+    assert res["afviger"] == [] and res["ok"] == 1 and "b" not in res["utestet"]
+
+
+def test_kaedens_placeringer_deler_skrevne_og_oevrige():
+    """Kædens _placeringer_i_s4: operationerne (testes) og previewets placeringer uden operation (kun udledning)."""
+    import run_import_chain as ric
+    preview = _preview(PL3)
+    profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
+              "klasser": ["record_placement"]}
+    manifest = bim.build_manifest(_pakke(preview, {"b": "nej"}), profil, preview,
+                                  import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")
+    skrevne, oevrige = ric._placeringer_i_s4({"08": ("0" * 64, manifest)}, preview["elementer"])
+    assert [g["source_record_key"] for g in skrevne] == ["a", "c"]
+    assert [g["source_record_key"] for g in oevrige] == ["b"]
+    res = kt.krydstjek_port(EKSPORT, skrevne, INGEN, oevrige)
+    assert res["afviger"] == [] and res["ok"] == 1
+
+
+def test_tilbageholdt_soester_taeller_i_klausulen():
+    """En tilbageholdt søster (hold_tilbage) testes ikke, men tæller stadig i klausulen: c er ok, ikke antal_afviger."""
+    preview = _preview(PL3)
+    stoppet = _port(EKSPORT, preview)
+    res = _port(EKSPORT, preview, _afg(stoppet, {"b": "hold_tilbage"}))
+    assert res["afviger"] == [] and res["ok"] == 1 and res["hold_tilbage"] == ["b"] and "b" not in res["utestet"]
 
 
 def test_reventlow_afviger_blandt_placerede_taelles():
