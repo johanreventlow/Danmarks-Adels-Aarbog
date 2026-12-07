@@ -10,8 +10,10 @@ const mock: {
   koord: unknown[];
   fejlPostMark: boolean;
   postKald: { roller: unknown[]; select: unknown }[];
+  laesninger: Ark[];
+  fejlGeoDato: boolean;
   inKald: { tabel: string; kol: string; antal: number }[];
-} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], inKald: [] };
+} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], laesninger: [], fejlGeoDato: false, inKald: [] };
 
 jest.mock('../../lib/supabase', () => {
   const lav = (tabel: string) => {
@@ -23,6 +25,14 @@ jest.mock('../../lib/supabase', () => {
     q.eq = (k: string, v: unknown) => { ark.filtre[k] = v; return q; };
     q.in = (k: string, v: unknown[]) => { if (tabel === 'relation' && k === 'rolle' && v.includes('fejlpost_af')) ark.filtre.__roller = v; ark.ids = v; mock.inKald.push({ tabel, kol: k, antal: v.length }); return q; };
     q.range = async (from: number) => {
+      mock.laesninger.push(ark);
+      if (tabel === 'conclusion' && ark.filtre.__sel === 'target_id,valgt_assertion_id,status') {
+        if (mock.fejlGeoDato) return { data: null, error: { code: '57014' } };
+        return { data: [{ target_id: 14, valgt_assertion_id: 114, status: 'afklaret' }], error: null };
+      }
+      if (tabel === 'assertion' && String(ark.filtre.__sel).startsWith('id,date_min,date_max,date_qualifier,date_certainty')) {
+        return { data: [{ id: 114, date_min: '1720-03-20', date_max: '1720-03-20' }], error: null };
+      }
       if (tabel === 'relation' && ark.filtre.__roller) {
         mock.postKald.push({ roller: ark.filtre.__roller as unknown[], select: ark.filtre.__sel });
         if (mock.fejlPostMark) return { data: null, error: { code: '57014' } };
@@ -52,6 +62,8 @@ import { supabase } from '../../lib/supabase';
 
 beforeEach(() => {
   mock.inKald = [];
+  mock.laesninger = [];
+  mock.fejlGeoDato = false;
   mock.fejlRelationPerson = false;
   mock.fejlSkema = false;
   mock.fejlGodsRel = false;
@@ -140,4 +152,50 @@ test('loadFromSupabase: et fejlet markeringsopslag giver tom liste og en advarse
   expect(r.udgaveLag.postMarkeringer).toEqual([]);
   expect(r.db.persons.length).toBe(1);
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('postmarkeringer'), expect.anything());
+});
+
+test('loadGeo læser datoer for synlige personer og familier og genbruger ejerrelationerne', async () => {
+  mock.rows.person = [{ id: 1, visning_navn: 'Runa Prøvesen', visning_foedt: '1700', privat: false }];
+  mock.rows.family_member = [
+    { family_id: 21, person_id: 1, rolle: 'partner', ordinal: 1 },
+    { family_id: 21, person_id: 2, rolle: 'partner', ordinal: 2 },
+    { family_id: 22, person_id: 2, rolle: 'partner', ordinal: 1 },
+  ];
+  mock.rows.fact = [
+    { id: 11, subjekt_type: 'person', subjekt_id: 1, faktatype: 'fødsel', sted_id: 100 },
+    { id: 12, subjekt_type: 'person', subjekt_id: 1, faktatype: 'dåb', sted_id: 100 },
+    { id: 13, subjekt_type: 'person', subjekt_id: 2, faktatype: 'dåb', sted_id: 100 },
+    { id: 14, subjekt_type: 'family', subjekt_id: 21, faktatype: 'vielse', sted_id: 100 },
+    { id: 15, subjekt_type: 'family', subjekt_id: 22, faktatype: 'vielse', sted_id: 100 },
+  ];
+  mock.rows.place = [{ id: 100, navn: 'Prøveby', lat: 55, lon: 10, type: 'by' }];
+  mock.rows.estate = [{ id: 31, navn: 'Prøvegaard', sted_id: 100, slags: 'gård' }];
+  mock.rows.relation = [
+    { id: 41, subjekt_type: 'person', subjekt_id: 1, objekt_type: 'estate', objekt_id: 31, rolle: 'panthaver',
+      ejerperiode_type: 'closed', ejerperiode_start_min: '1710-01-01', ejerperiode_end_max: '1720-12-31' },
+    { id: 42, subjekt_type: 'person', subjekt_id: 2, objekt_type: 'estate', objekt_id: 31, rolle: 'ejer' },
+  ];
+  const { loadGeo } = await loadFromSupabase();
+  const personRelationer = mock.laesninger.find((k) =>
+    k.tabel === 'relation' && String(k.filtre.__sel).includes('kvalifikator'));
+  expect(String(personRelationer?.filtre.__sel).split(',')).toEqual(expect.arrayContaining([
+    'id', 'ejerperiode_start_min', 'ejerperiode_start_max', 'ejerperiode_end_min', 'ejerperiode_end_max', 'ejerperiode_type',
+  ]));
+  mock.laesninger = [];
+
+  const geo = await loadGeo();
+  expect(mock.laesninger.some((k) => k.tabel === 'relation')).toBe(false);
+  expect(mock.laesninger.find((k) => k.tabel === 'fact')?.filtre.__sel).toBe('id,subjekt_type,subjekt_id,faktatype,sted_id');
+  expect(mock.laesninger.find((k) => k.tabel === 'conclusion')?.ids).toEqual(['12', '14']);
+  expect(geo.points.map((p) => [p.kind, p.aar.map((s) => s.fra)])).toEqual([
+    ['estate', [1710]], ['fødsel', [1700]], ['dåb', []], ['vielse', [1720]],
+  ]);
+  expect(geo.byEstate['31'].aarUfuldstaendig).toBe(false);
+  expect(geo.byPerson['2']).toBeUndefined();
+
+  mock.fejlGeoDato = true;
+  const fallback = await loadGeo();
+  expect(fallback.points.find((p) => p.kind === 'vielse')?.aar).toEqual([]);
+  expect(fallback.points.find((p) => p.kind === 'fødsel')?.aar[0]?.fra).toBe(1700);
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Begivenhedsdatoer'), expect.anything());
 });
