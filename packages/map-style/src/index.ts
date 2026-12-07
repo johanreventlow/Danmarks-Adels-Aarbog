@@ -1,4 +1,5 @@
 export { daaKortStil } from './stil';
+export { standardKortStil } from './standard';
 export { protomapsKilde } from './kilde';
 export { TRAE_MOENSTRE } from './moenster';
 export { KORT_SKRIFTER, KORT_FARVER, PAPIR } from './farver';
