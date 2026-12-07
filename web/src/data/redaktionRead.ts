@@ -1425,7 +1425,7 @@ export async function fetchVaabenEjere(): Promise<{
     getAll<{ id: string; navn: string }>(() =>
       supabase.from('slaegt').select('id::text,navn').eq('status', 'active').order('id')),
     getAll<{ id: string; navn: string; kode: string | null; slaegt_id: string | null }>(() =>
-      supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').order('kode').order('id')),
+      supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').not('kode', 'is', null).order('kode').order('id')),
     getAll<{ subjekt_type: 'slaegt' | 'lineage'; subjekt_id: string; objekt_id: string }>(() =>
       supabase.from('relation').select('subjekt_type,subjekt_id::text,objekt_id::text')
         .eq('rolle', 'vaaben').eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage']).order('id')),
