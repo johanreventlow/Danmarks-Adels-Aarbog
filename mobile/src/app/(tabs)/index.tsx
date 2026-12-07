@@ -9,7 +9,6 @@ import {
 import { CrestRing } from '../../components/CrestRing';
 import { LoadGate } from '../../components/LoadGate';
 import { Rise } from '../../components/Rise';
-import { SignedImage } from '../../components/SignedImage';
 import { useAabnSlaegtArk } from '../../components/SlaegtArk';
 import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
@@ -19,10 +18,8 @@ import {
 } from '@daa/feed';
 import { useAarbogFeedgrundlag } from '../../data/aarbog';
 import { SLAEGTER } from '../../data/slaegter';
-import type { RawMedia } from '../../data/types';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
-import { useObjektMedia } from '../../lib/media';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
 import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
 import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
@@ -38,7 +35,7 @@ const SEEN_EXCLUDED_KINDS = new Set<FeedCard['kind']>(['slaegt', 'samle']);
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { harModel, biosStatus, loadEpoch, bygFeed, personTilKort, reventlowMedier } = useAarbogFeedgrundlag();
+  const { harModel, biosStatus, loadEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
   const meId = useStore(selectMeId);
   // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
   const focusId = useStore(selectDitFokus);
@@ -292,7 +289,7 @@ export default function HomeScreen() {
           ListHeaderComponent={
             <>
               <AarbogensHoved />
-              <DineSlaegter medier={reventlowMedier} />
+              <DineSlaegter />
             </>
           }
           ListFooterComponent={<Footer state={appending ? 'appending' : done ? 'done' : 'more'} />}
@@ -322,12 +319,9 @@ function AarbogensHoved() {
   );
 }
 
-function DineSlaegter({ medier }: { medier: RawMedia[] }) {
+function DineSlaegter() {
   const router = useRouter();
   const aabnArk = useAabnSlaegtArk();
-  const billede = useObjektMedia(medier).items[0];
-  const [fejletUri, setFejletUri] = useState<string>();
-  const vaabenUri = billede && billede.uri !== fejletUri ? billede.uri : undefined;
 
   return (
     <View style={styles.families}>
@@ -341,9 +335,8 @@ function DineSlaegter({ medier }: { medier: RawMedia[] }) {
         {TILGAENGELIGE_SLAEGTER.map((slaegt) => (
           <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={slaegt.navn}
             onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={styles.familyCard}>
-            {slaegt.slug === 'reventlow' && vaabenUri ? (
-              <SignedImage uri={vaabenUri} style={styles.familyCrest} contentFit="contain"
-                onError={() => setFejletUri(vaabenUri)} />
+            {slaegt.vaaben ? (
+              <Image source={slaegt.vaaben.maerke} style={styles.familyCrest} contentFit="contain" accessible={false} />
             ) : (
               <CrestRing letter={slaegt.navn[0]} size={NavigationSize.pressTarget} />
             )}

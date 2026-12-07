@@ -266,7 +266,8 @@ test('Hjem viser Dine slægter og åbner den tilgængelige slægt', async () => 
   const view = await vis();
   expect(view.queryByText('DAGENS BLAD')).toBeNull();
   expect(view.getByText('DINE SLÆGTER')).toBeOnTheScreen();
-  expect(view.getByText('R')).toBeOnTheScreen();
+  // Slægtens mærke er en fil i appen (data/slaegter.ts), så monogrammet vises ikke — heller ikke uden medier.
+  expect(view.queryByText('R')).toBeNull();
   expect(view.queryByText(/Ahlefeldt-Laurvig|Bardenfleth|Scheel/)).toBeNull();
   await act(async () => fireEvent.press(view.getByRole('link', { name: 'Reventlow' })));
   expect(view.getPathname()).toBe('/slaegt/reventlow');
