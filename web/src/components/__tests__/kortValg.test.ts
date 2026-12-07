@@ -19,7 +19,11 @@ describe('kortValg', () => {
   });
 });
 
-it('viser bygninger kun når standardstilen vælges', () => {
-  expect(kortValg('explorer', 'k', 'https://a', 'standard').style.layers.map((lag) => lag.id)).toContain('buildings');
-  expect(kortValg('explorer', 'k', 'https://a').style.layers.map((lag) => lag.id)).not.toContain('buildings');
+it('vælger stil: standard har Protomaps-POI-laget, kobberstik (standard) har skovmønstret', () => {
+  const standard = kortValg('explorer', 'k', 'https://a', 'standard').style.layers.map((lag) => lag.id);
+  const daa = kortValg('explorer', 'k', 'https://a').style.layers.map((lag) => lag.id);
+  expect(standard).toContain('pois');
+  expect(standard).not.toContain('skov_traer');
+  expect(daa).toContain('skov_traer');
+  expect(daa).not.toContain('pois');
 });

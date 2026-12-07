@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { FillLayerSpecification, LineLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
-import { daaKortStil, protomapsKilde, KORT_SKRIFTER, TRAE_MOENSTRE, PAPIR } from '../index';
+import { kirkerOgHerregaarde, daaKortStil, protomapsKilde, KORT_SKRIFTER, TRAE_MOENSTRE, PAPIR } from '../index';
 
 const stil = daaKortStil({ kilde: protomapsKilde('k'), glyphs: 'https://x/kortfiler/glyphs-v1/{fontstack}/{range}.pbf' });
 const ids = stil.layers.map((l) => l.id);
@@ -42,9 +42,33 @@ function alleSkrifter(s: StyleSpecification): Set<string> {
 describe('daaKortStil', () => {
   it('er en gyldig MapLibre-stil', () => expect(validateStyleMin(stil)).toEqual([]));
   it('fjerner moderne støj', () => {
-    for (const id of ['pois', 'buildings', 'roads_shields', 'address_label', 'roads_oneway', 'boundaries', 'places_subplace', 'roads_other'])
+    for (const id of ['pois', 'roads_shields', 'address_label', 'roads_oneway', 'boundaries'])
       expect(ids).not.toContain(id);
     expect(ids.some((i) => i.startsWith('roads_tunnels_'))).toBe(false);
+  });
+  it('tegner bygninger med papirtone og blækomrids fra zoom 14', () => {
+    expect(stil.layers.find((l) => l.id === 'buildings')).toMatchObject({
+      type: 'fill', minzoom: 14, paint: { 'fill-color': '#e3d7bd' },
+    });
+    expect(stil.layers.find((l) => l.id === 'bygning_omrids')).toMatchObject({
+      type: 'line', 'source-layer': 'buildings', minzoom: 14,
+      paint: { 'line-width': 0.6, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.8] },
+    });
+  });
+  it('viser stiplede markveje og tynde serviceveje fra zoom 13', () => {
+    expect(stil.layers.find((l) => l.id === 'roads_other')).toMatchObject({
+      type: 'line', minzoom: 13, paint: { 'line-dasharray': [3, 2], 'line-width': 0.6 },
+    });
+    expect(stil.layers.find((l) => l.id === 'roads_minor_service')).toMatchObject({
+      type: 'line', minzoom: 13, paint: { 'line-width': 0.6 },
+    });
+  });
+  it('viser kursiverede bydelsnavne, kirker og herregårde fra zoom 13', () => {
+    for (const id of ['places_subplace', 'kirker_og_herregaarde']) {
+      expect(stil.layers.find((l) => l.id === id)).toMatchObject({
+        type: 'symbol', minzoom: 13, layout: { 'text-font': KORT_SKRIFTER.kursiv },
+      });
+    }
   });
   it('administrative zoner tegnes ikke', () =>
     expect(JSON.stringify(lag('landuse_park').filter)).not.toMatch(/military|nature_reserve|national_park|protected_area|naval_base|airfield/));
@@ -119,4 +143,25 @@ describe('TRAE_MOENSTRE', () => {
       expect(m.svg).toContain('width="128" height="128"');
     }
   });
+});
+
+it('bygger et ikonfrit navnelag for kirker, herregårde og ruiner', () => {
+  const lag = kirkerOgHerregaarde({
+    kilde: 'testfliser', skrift: KORT_SKRIFTER.kursiv, farve: '#432', glorie: PAPIR, minzoom: 13,
+  });
+  expect(lag).toMatchObject({
+    type: 'symbol', source: 'testfliser', 'source-layer': 'pois', minzoom: 13,
+    filter: ['in', ['get', 'kind'], ['literal', ['place_of_worship', 'castle', 'manor', 'ruins']]],
+    layout: {
+      'text-font': KORT_SKRIFTER.kursiv,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11, 18, 16],
+    },
+    paint: { 'text-color': '#432', 'text-halo-color': PAPIR },
+  });
+  if (lag.type !== 'symbol') throw new Error('Navnelaget skal være et symbollag');
+  expect(lag.layout?.['icon-image']).toBeUndefined();
+  const navneudtryk = JSON.stringify(lag.layout?.['text-field']);
+  expect(navneudtryk).toContain('"name:da"');
+  expect(navneudtryk).toContain('"name"');
+  expect(navneudtryk).not.toContain('text-font');
 });
