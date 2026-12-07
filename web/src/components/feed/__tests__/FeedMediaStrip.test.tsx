@@ -23,18 +23,20 @@ describe('FeedMediaStrip — alt-tekst', () => {
 });
 
 describe('FeedMediaStrip — årbogsfoto', () => {
-  it('lægger kun årbogstonen på portrættet i striben', () => {
+  it('lægger årbogstonen på alle billedtyper i striben, også våben og ukendt type', () => {
     render(<FeedMediaStrip media={[
       item({ slags: 'portræt' }),
       item({ id: '2', slags: 'våben', titel: 'Et våben' }),
+      item({ id: '3', slags: '', titel: 'Uden type' }),
     ]} />);
-    expect(screen.getByRole<HTMLImageElement>('img', { name: 'Et portræt' }).style.filter).toMatch(/^url\((["']?)#daa-aarbogsfoto\1\)$/);
-    expect(screen.getByRole<HTMLImageElement>('img', { name: 'Et våben' }).style.filter).toBe('');
+    for (const name of ['Et portræt', 'Et våben', 'Uden type']) {
+      expect(screen.getByRole<HTMLImageElement>('img', { name }).style.filter).toMatch(/^url\((["']?)#daa-aarbogsfoto\1\)$/);
+    }
   });
 
-  it('viser portrættet i fuld størrelse med originalfarver', () => {
-    render(<FeedMediaStrip media={[item({ slags: 'portræt' })]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Åbn billede: Et portræt' }));
+  it('viser våbnet i fuld størrelse med originalfarver', () => {
+    render(<FeedMediaStrip media={[item({ slags: 'våben', titel: 'Et våben' })]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Åbn billede: Et våben' }));
     const billede = within(screen.getByRole('dialog')).getByRole<HTMLImageElement>('img');
     expect(billede.getAttribute('src')).toBe('https://x/large.jpg');
     expect(billede.style.filter).toBe('');

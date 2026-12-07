@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aarbogsfotoLut, aarbogsfotoTabeller, faarAarbogsfoto } from '../index';
+import { aarbogsfotoLut, aarbogsfotoTabeller } from '../index';
 
 const farver = {
   ink: '#221f1a',
@@ -7,18 +7,6 @@ const farver = {
   inkMutedOnInverse: '#cabfa9',
   papir: '#fbf8f1',
 };
-
-describe('faarAarbogsfoto', () => {
-  it.each(['portræt', 'gods', 'segl', 'medalje', 'dokument', ' Portræt ', 'foto', 'maleri', 'portraet'])(
-    'giver årbogstone til %s',
-    (slags) => expect(faarAarbogsfoto(slags)).toBe(true),
-  );
-
-  it.each(['våben', '', null, undefined, 'ukendt'])(
-    'bevarer originalfarverne for %s',
-    (slags) => expect(faarAarbogsfoto(slags)).toBe(false),
-  );
-});
 
 describe('årbogsfotoets palet', () => {
   it('går fra blæk til papir i 256 RGB-trin', () => {

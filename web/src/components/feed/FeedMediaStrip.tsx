@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { faarAarbogsfoto } from '@daa/feed';
 import { T } from '../../theme';
 import { Lightbox } from '../Lightbox';
 import type { WebFeedMediaItem } from '../../data/feedMedia';
@@ -20,9 +19,8 @@ export function FeedMediaStrip({ media }: { media: WebFeedMediaItem[] }) {
       <div style={{ display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', gap: 8, overscrollBehaviorInline: 'contain', marginTop: 14 }}>
         {media.map((item, index) => {
           const label = item.titel || item.slags || 'medie';
-          const filter = VIS_AARBOGSFOTO_I_FEED && faarAarbogsfoto(item.slags)
-            ? `url(#${AARBOGSFOTO_FILTER_ID})`
-            : undefined;
+          // Alle billedtyper får tonen, også våben (ét samlet udtryk); lightboxen viser originalen.
+          const filter = VIS_AARBOGSFOTO_I_FEED ? `url(#${AARBOGSFOTO_FILTER_ID})` : undefined;
           return (
             <button
               key={item.id}

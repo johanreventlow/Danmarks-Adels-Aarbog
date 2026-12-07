@@ -17,7 +17,7 @@ export type FeedMediaCandidate = {
 
 const PORTRAIT_KINDS = new Set<FeedCard['kind']>(['portrait', 'dagensperson']);
 const PORTRAIT_SLAGS = new Set(['foto', 'maleri', 'portræt', 'portraet']);
-export const normSlags = (value: string) => value.trim().toLowerCase();
+const normSlags = (value: string) => value.trim().toLowerCase();
 const rotate = <T,>(items: T[], offset: number) =>
   items.length === 0 ? [] : [...items.slice(offset), ...items.slice(0, offset)];
 

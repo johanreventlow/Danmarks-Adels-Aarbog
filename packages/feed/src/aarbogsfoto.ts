@@ -1,11 +1,5 @@
-import { normSlags } from './media';
-
-const AARBOGSFOTO_SLAGS = new Set(['portræt', 'gods', 'segl', 'medalje', 'dokument', 'foto', 'maleri', 'portraet']);
-
-export function faarAarbogsfoto(slags: string | null | undefined): boolean {
-  // Våben beholder originalfarverne, fordi tinkturerne bærer betydning.
-  return AARBOGSFOTO_SLAGS.has(normSlags(slags ?? ''));
-}
+// Alle feedets billeder får årbogstonen, også våben (projektejerens valg 7/12: ét samlet udtryk i feedet).
+// Originalfarverne ses i lightboxen.
 
 // Forvalget »Årbogsfoto« fra billedlaboratoriet (labs/historisk-billede): gradientkort med standardpaletten,
 // brun tone 0,4, kontrast 0,1, gamma 0,9 og korn 0,35. Ændres tonen dér, skal tallene her følge med.
