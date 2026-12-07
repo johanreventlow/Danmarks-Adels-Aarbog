@@ -1,7 +1,7 @@
 // ---- Slægtens kort (overbliks-kort) ----
 // Fuldskærms-kort over ALLE geo-punkter (personhændelser + godser), filtrerbart pr. linje.
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme komponent, blot flyttet fil.
-import { Suspense, useState, type CSSProperties } from 'react';
+import { Suspense, useMemo, useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
@@ -9,6 +9,10 @@ import { filterByLineage, periodeStatus, type Periode } from '@daa/core';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
 import { PeriodeVaelger } from './PeriodeVaelger';
+import type { GeoPoint } from '../data/types';
+
+// Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
+const INGEN: GeoPoint[] = [];
 
 export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate }: {
   model: Model | null; geoLoading: boolean; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
@@ -16,15 +20,26 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
   const [linje, setLinje] = useState<string | null>(null);
   const [periode, setPeriode] = useState<Periode | null>(null);
   const [visUdenAar, setVisUdenAar] = useState(true);
-  const allPoints = model?.geo?.points ?? [];
+  const allPoints = model?.geo?.points ?? INGEN;
   const linjeList = synligeLinjer(model?.lineage?.list ?? []);
-  // Chippens nøgle er kanonisk (én pr. linje på tværs af udgaver); filtret slår op i samme nøglerum.
-  const linjePunkter = linje ? filterByLineage(allPoints, kanoniskeLinjerPrPerson(model?.lineage), linje, { includeNonPerson: true }) : allPoints;
-  const points = periode ? linjePunkter.filter((p) => periodeStatus(p, periode) === 'inde') : linjePunkter;
-  const udenAar = periode
+  // Listerne huskes (useMemo), så GeoMap kun får nye punkter, når linje, periode eller data skifter — ellers ville
+  // hver gengivelse af siden zoome kortet tilbage til alle punkter (review #656).
+  const lineage = model?.lineage;
+  const linjePunkter = useMemo(
+    // Chippens nøgle er kanonisk (én pr. linje på tværs af udgaver); filtret slår op i samme nøglerum.
+    () => linje ? filterByLineage(allPoints, kanoniskeLinjerPrPerson(lineage), linje, { includeNonPerson: true }) : allPoints,
+    [allPoints, lineage, linje],
+  );
+  const points = useMemo(
+    () => periode ? linjePunkter.filter((p) => periodeStatus(p, periode) === 'inde') : linjePunkter,
+    [linjePunkter, periode],
+  );
+  const udenAar = useMemo(() => periode
     ? linjePunkter.filter((p) => periodeStatus(p, periode) === 'uden-aar')
-    : linjePunkter.filter((p) => p.aarUfuldstaendig || !p.aar.some(({ fra, til }) => fra != null || til != null));
-  const daempede = periode && visUdenAar ? udenAar : [];
+    : linjePunkter.filter((p) => p.aarUfuldstaendig || !p.aar.some(({ fra, til }) => fra != null || til != null)),
+  [linjePunkter, periode]);
+  const daempede = periode && visUdenAar ? udenAar : INGEN;
+  const spaend = useMemo(() => allPoints.flatMap((p) => p.aar), [allPoints]);
   const antal = points.length + daempede.length;
   const periodeTekst = periode ? `${periode.fra}–${periode.til} · ` : '';
   const linjenavn = linjeList.find((l) => l.linje === linje)?.navn;
@@ -53,7 +68,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
           ))}
         </div>
         <PeriodeVaelger
-          spaend={allPoints.flatMap((p) => p.aar)}
+          spaend={spaend}
           periode={periode} onPeriode={setPeriode}
           udenAar={udenAar.length} visUdenAar={visUdenAar} onVisUdenAar={setVisUdenAar}
         />

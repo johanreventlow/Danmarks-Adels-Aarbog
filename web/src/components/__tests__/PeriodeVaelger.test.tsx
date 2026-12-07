@@ -26,7 +26,10 @@ it('tilbyder årtier fra første til sidste kendte årti og forhindrer omvendte 
   const fra = screen.getByRole('combobox', { name: 'Fra' });
   const til = screen.getByRole('combobox', { name: 'Til' });
   expect(within(fra).getAllByRole('option').map((o) => o.textContent))
-    .toEqual(Array.from({ length: 14 }, (_, i) => String(1680 + 10 * i)));
+    .toEqual([...Array.from({ length: 14 }, (_, i) => String(1680 + 10 * i)), '1811']);
+  // Kun »Fra« ændret: »Til« står på dataenes seneste år, så punkter efter sidste hele årti ikke falder ud.
+  fireEvent.change(fra, { target: { value: '1690' } });
+  expect(screen.getByText('1690–1811')).toBeTruthy();
   fireEvent.change(til, { target: { value: '1700' } });
   fireEvent.change(fra, { target: { value: '1750' } });
   expect(screen.getByText('1750–1750')).toBeTruthy();

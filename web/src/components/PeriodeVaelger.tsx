@@ -29,7 +29,9 @@ export function PeriodeVaelger({ spaend, periode, onPeriode, udenAar, visUdenAar
 }) {
   const graenser = spaend.flatMap(({ fra, til }) => [fra, til].filter((aar): aar is number => aar != null));
   if (!graenser.length) return null;
-  const aartier = aartrin(Math.min(...graenser), Math.max(...graenser), 10);
+  // Sidste »Til« er dataenes seneste år, så et punkt fra fx 2011-2019 ikke falder ud, når kun »Fra« ændres.
+  const senest = Math.max(...graenser);
+  const aartier = [...new Set([...aartrin(Math.min(...graenser), senest, 10), senest])];
   const aarhundreder = [...new Set(spaend.flatMap(({ fra, til }) => {
     const start = fra ?? til;
     const slut = til ?? fra;

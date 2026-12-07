@@ -14,22 +14,16 @@ const BID = 200;
 export async function hentGeoDatoer(sb: typeof supabase, factIds: Id[]): Promise<Record<string, GeoDato>> {
   const ids = [...new Set(factIds.map(String))];
   try {
-    const konklusioner: Konklusion[] = [];
-    for (let i = 0; i < ids.length; i += BID) {
-      const bid = ids.slice(i, i + BID);
-      konklusioner.push(...await getAll<Konklusion>(() =>
-        sb.from('conclusion').select('target_id,valgt_assertion_id,status').eq('target_type', 'fact')
-          .in('status', ['afklaret', 'omstridt']).in('target_id', bid).order('id')));
-    }
+    // Bidderne pr. tabel hentes samtidig: hver forespørgsel er lille, og kortet venter ikke på ti runder i træk.
+    const bidder = (liste: string[]) => Array.from({ length: Math.ceil(liste.length / BID) }, (_, i) => liste.slice(i * BID, (i + 1) * BID));
+    const konklusioner = (await Promise.all(bidder(ids).map((bid) => getAll<Konklusion>(() =>
+      sb.from('conclusion').select('target_id,valgt_assertion_id,status').eq('target_type', 'fact')
+        .in('status', ['afklaret', 'omstridt']).in('target_id', bid).order('id'))))).flat();
     const assertionIds = [...new Set(konklusioner.flatMap((k) =>
       k.valgt_assertion_id == null ? [] : [String(k.valgt_assertion_id)]))];
-    const assertions: Assertion[] = [];
-    for (let i = 0; i < assertionIds.length; i += BID) {
-      const bid = assertionIds.slice(i, i + BID);
-      assertions.push(...await getAll<Assertion>(() =>
-        sb.from('assertion').select('id,date_min,date_max,date_qualifier,date_certainty,date_raw')
-          .in('id', bid).order('id')));
-    }
+    const assertions = (await Promise.all(bidder(assertionIds).map((bid) => getAll<Assertion>(() =>
+      sb.from('assertion').select('id,date_min,date_max,date_qualifier,date_certainty,date_raw')
+        .in('id', bid).order('id'))))).flat();
     return datoRaekkerTilGeoDatoer(ids.map((id) => ({ id })), konklusioner, assertions);
   } catch (e) {
     console.warn('[loadGeo] Begivenhedsdatoer kunne ikke hentes:', e);
