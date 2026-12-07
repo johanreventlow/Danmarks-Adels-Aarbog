@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: gennemsigtige uploads gemmes som WebP; ingen særskilt mærkestørrelse (2026-12-07)
+
+> Projektejeren 7/12. PR #670.
+
+- Redaktørupload genkoder kilder, der kan være gennemsigtige (PNG, WebP, GIF; filendelsen afgør det, hvis mime-typen
+  mangler), til **WebP**; alt andet til JPEG som før. Valgt frem for PNG, fordi WebP bevarer alfakanalen og stadig er
+  komprimeret (våbnet: 68 KB som WebP mod 108 KB som JPEG i 1100 px). Web bruger blobbens faktiske type, så en browser
+  uden WebP-kodning gemmer PNG i stedet for at fejle.
+- **Ingen fjerde, mindre størrelse til slægtsmærket** (32-56 px, bruger thumb på 500 px). En 170 px-udgave ville spare
+  ca. 16 KB én gang pr. session, men kræver DDL (`media_variant.tier` tillader kun `thumb`/`medium`) og ændrede
+  writere. Tages op igen, hvis mærket kommer på mange flere sider eller slægter.
+
 ## BESLUTTET: slægtens og linjernes våben er koblinger, ikke filer eller rækkefølge (2026-12-07)
 
 > Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), PR 3 (visning).
