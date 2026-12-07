@@ -2,6 +2,27 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: feedets billeder vises som trykte årbogsfotos, lightboxen i originalfarver (2026-12-07)
+
+> Projektejeren 7/12, PR #666 (web). Mobil følger i #665.
+
+- **Alle** billeder i webfeedets billedstribe får tonen »Årbogsfoto«, også våben. Først var våben undtaget, fordi
+  tinkturerne bærer betydning. Projektejeren valgte samme dag et samlet udtryk i feedet. Tinkturerne ses i lightboxen,
+  som altid viser originalen.
+- Kun feedet. Personside, våbenside og biografiens billeder er urørte.
+- **Teknik:** ét inline SVG-filter pr. side (`web/src/components/feed/AarbogsfotoFilter.tsx`):
+  - lysheden får et trykkorn (`feTurbulence`) og mappes derefter gennem en palettabel (`feComponentTransfer`);
+  - paletten og kornet beregnes i `@daa/feed` (`packages/feed/src/aarbogsfoto.ts`), så mobil kan bruge de samme tal.
+- **Fravalgt:**
+  - forhåndsrenderede billedvarianter (kræver lager og en behandlingsrute i prod);
+  - canvas i browseren (kræver CORS på Supabase Storage);
+  - CSS `sepia()`/`grayscale()` (rammer ikke paletten og giver intet korn).
+- **Tonen er fundet i billedlaboratoriet** (`labs/historisk-billede`, gren `feat/billedlab-historisk`): standardpaletten
+  ink → inkMuted → inkMutedOnInverse → papir, brun tone 0,4, kontrast 0,1, gamma 0,9 og korn 0,35. Ændres forvalget
+  dér, skal `AARBOGSFOTO` i `@daa/feed` følge med.
+- **Kobling:** striben bruger `url(#daa-aarbogsfoto)`. Genbruges `FeedMediaStrip` uden for feedet, skal filtret
+  monteres dér, ellers kan billederne forsvinde.
+
 ## BESLUTTET (foreløbig): forsidens søgeboks i rosenbrun uden for designsystemet (2026-12-06)
 
 > Projektejeren 6/12, PR #647.
