@@ -11,7 +11,8 @@ Input til `udled_par` er en dict med tre lister:
               løb via str.isalpha, NFC, casefold), så foldningen er uafhængig af databasens locale.
               `usikker` (kun relation.*) = rå værdi indeholder '?'.
   placeringer {record_key, slaegt_slug, entry_code, printed_number, generation_local, kuld_label}
-              (fra S4-previewen, se placeringer_fra_preview)
+              (fra et record_placement-grundlag, se placering_fra_grundlag; kædens port bruger de verificerede
+              S4-operationers grundlag)
 
 Linjenøgle overalt = (slaegt_slug, entry_code). Børn søges i forælderens egen linje.
 """
@@ -25,22 +26,22 @@ NUMERISK = re.compile(r"^[0-9]+$")
 RELATIONSORD = {"børn", "barn", "søn", "sønner", "datter", "døtre", "sønnen", "datteren"}
 
 
+def placering_fra_grundlag(g: dict) -> dict:
+    """En placering fra et record_placement-grundlag (previewelementets eller S4-operationens)."""
+    return {
+        "record_key": g["source_record_key"],
+        "slaegt_slug": g["slaegt_slug"],
+        "entry_code": g["entry_code"],
+        "printed_number": g["printed_number"],
+        "generation_local": g.get("generation_local"),
+        "kuld_label": g.get("kuld_label"),
+    }
+
+
 def placeringer_fra_preview(preview: dict) -> list[dict]:
     """Placeringer fra S4-previewens record_placement-elementer (felterne står i `grundlag`)."""
-    ud = []
-    for el in preview.get("elementer", []):
-        if el.get("dependency_class") != "record_placement":
-            continue
-        g = el["grundlag"]
-        ud.append({
-            "record_key": g["source_record_key"],
-            "slaegt_slug": g["slaegt_slug"],
-            "entry_code": g["entry_code"],
-            "printed_number": g["printed_number"],
-            "generation_local": g.get("generation_local"),
-            "kuld_label": g.get("kuld_label"),
-        })
-    return ud
+    return [placering_fra_grundlag(el["grundlag"]) for el in preview.get("elementer", [])
+            if el.get("dependency_class") == "record_placement"]
 
 
 def fold_fornavn(tekst: Any) -> str | None:

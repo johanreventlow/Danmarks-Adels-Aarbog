@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 import json
+from pathlib import Path
 import shutil
 import uuid
 
@@ -633,7 +634,8 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     second_status = "finalized"
     keys = sorted(e["noegle"]["record_key"] for e in preview["elementer"] if e["dependency_class"] == "record_placement")
     navn = {"predicate": "person.name", "interpretation_key": "i-1", "record_key": keys[0], "fornavn": "Testa"}
-    eksport = write(tmp_path / "krydstjek-eksport.json", {"import_id": IMPORT_ID, "klausuler": [], "s3_navne": [navn]})
+    eksport = write(tmp_path / "krydstjek-eksport.json", {"import_id": IMPORT_ID, "klausuler": [], "s3_navne": [navn],
+                                                          "placerede": []})
     eksport_sha = hashlib.sha256(eksport.read_bytes()).hexdigest()
     options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha, "krydstjek_eksport": eksport,
                "krydstjek_eksport_sha": eksport_sha}
@@ -647,97 +649,24 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     assert calls[-4:-2] == [str(path) for path in manifests]
     assert done["krydstjek"]["afviger"] == [] and done["krydstjek"]["ok"] == 0
 
-    # Krydstjekket er en port: uden eksport stopper kæden, og en afviger giver venter_paa_krydstjek før S4.
+    # Krydstjekket er en port: uden eksport stopper kæden.
     calls.clear()
     manglende = {k: v for k, v in options.items() if k != "krydstjek_eksport"}
     assert run_chain(chain_path, modus="apply", runner=replay, **manglende)["fejl"].startswith("KAEDE_KRYDSTJEK_MANGLER")
-    # Eksportens grundlag: forkert sha, tom eksport, anden import og fremmed record afvises.
+    # Eksportens grundlag: forkert sha, tom eksport, anden import, fremmed record og manglende placerede afvises.
     def eksport_fejl(indhold, sha=None):
         fil = write(tmp_path / "eksport-fejl.json", indhold)
         res = run_chain(chain_path, modus="apply", runner=replay, **{
             **options, "krydstjek_eksport": fil, "krydstjek_eksport_sha": sha or hashlib.sha256(fil.read_bytes()).hexdigest()})
         return res["fejl"]
 
-    assert eksport_fejl({"import_id": IMPORT_ID, "klausuler": [], "s3_navne": [navn]}, "0" * 64).startswith(
-        "KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG")   # forkert_eksport_sha_afvises
-    assert "tom eksport" in eksport_fejl({"import_id": IMPORT_ID, "klausuler": [], "s3_navne": []})
-    assert "import_id" in eksport_fejl({"import_id": "andet", "klausuler": [], "s3_navne": [navn]})
-    assert "uden for previewet" in eksport_fejl({"import_id": IMPORT_ID, "klausuler": [],
-                                                "s3_navne": [navn, {**navn, "record_key": "fremmed"}]})
+    gyldig = {"import_id": IMPORT_ID, "klausuler": [], "s3_navne": [navn], "placerede": []}
+    assert eksport_fejl(gyldig, "0" * 64).startswith("KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG")   # forkert_eksport_sha_afvises
+    assert "tom eksport" in eksport_fejl({**gyldig, "s3_navne": []})
+    assert "import_id" in eksport_fejl({**gyldig, "import_id": "andet"})
+    assert "uden for previewet" in eksport_fejl({**gyldig, "s3_navne": [navn, {**navn, "record_key": "fremmed"}]})
+    assert "placerede mangler" in eksport_fejl({k: v for k, v in gyldig.items() if k != "placerede"})
     assert not any(path.endswith("/08.json") for path in calls)
-
-    # Krydstjekket med den rigtige port (ingen stub): to placeringer i samme linje og samme slægtled = en afviger.
-    kopi = tmp_path / "kopi"
-    shutil.copytree(second, kopi)
-    prev = read(kopi / "preview.json")
-    foraelder, barn = sorted((e for e in prev["elementer"] if e["dependency_class"] == "record_placement"),
-                             key=lambda e: e["noegle"]["record_key"])
-    barn["grundlag"].update(slaegt_slug=foraelder["grundlag"]["slaegt_slug"], entry_code=foraelder["grundlag"]["entry_code"],
-                            printed_number="2", generation_local=foraelder["grundlag"]["generation_local"])
-    write(kopi / "preview.json", prev)
-    grundlag = read(kopi / ric.FASE2_GRUNDLAG)
-    (kopi / ric.FASE2_GRUNDLAG).write_bytes(ric.grundlag_bytes({n: (kopi / n).read_bytes() for n in grundlag}))
-    kopi_kaede = kopi / "kaede.json"
-    f_key, b_key = foraelder["noegle"]["record_key"], barn["noegle"]["record_key"]
-    ref = {"count": 1, "sex": None, "uncertain": False, "gen_local": None, "gen_through": None, "section": None,
-           "nr_from": 2, "nr_to": 2}
-    klausul = {"record_key": f_key, "occurrence_id": "o-1", "char_from": 0, "char_to": 20, "ref": ref}
-    kopi_eksport = write(tmp_path / "kopi-eksport.json", {
-        "import_id": IMPORT_ID, "klausuler": [klausul], "s3_navne": [{**navn, "record_key": f_key}]})
-    kopi_options = {**options, "fase2_sha": basis_sha(kopi, ric.FASE2_GRUNDLAG), "krydstjek_eksport": kopi_eksport,
-                    "krydstjek_eksport_sha": hashlib.sha256(kopi_eksport.read_bytes()).hexdigest()}
-    calls.clear()
-    stoppet = run_chain(kopi_kaede, modus="apply", runner=replay, **kopi_options)
-    assert stoppet["status"] == "venter_paa_krydstjek" and ric.EXIT[stoppet["status"]] == 5
-    assert stoppet["krydstjek"]["afviger"] == [{"record_key": b_key, "foraelder": f_key, "forskel": "0"}]
-    assert not any(path.endswith("/08.json") for path in calls)   # S4 er ikke påbegyndt
-
-    from afgoerelsespakke import SCHEMA_VERSION, input_sha256
-    kopi_pakke = read(kopi / "pakke.json")
-    pid = next(a["profile_id"] for a in kopi_pakke["afgoerelser"] if a["noegle"].get("klasse") == "record_placement")
-
-    def afgoerelsesfil(navn_, valg):
-        mappe = tmp_path / navn_
-        mappe.mkdir()
-        fil = write(mappe / "afgoerelser.json", {
-            "schema_version": SCHEMA_VERSION, "import_key": "krydstjek-test", "runner_output": [],
-            "profiles": [p for p in kopi_pakke["profiles"] if p["profile_id"] == pid],
-            "afgoerelser": [{"noegle": {"record_key": b_key, "klasse": "record_placement"}, "art": barn["art"],
-                             "valg": valg, "input_sha256": input_sha256(barn["art"], barn["grundlag"]),
-                             "profile_id": pid, "begrundelse": "opdigtet"}]})
-        return mappe, {**kopi_options, "krydstjek_afgoerelser": fil,
-                       "krydstjek_afgoerelser_sha": hashlib.sha256(fil.read_bytes()).hexdigest()}
-
-    # kaede_afviser_forkert_afgoerelses_sha
-    _, med = afgoerelsesfil("afg-forkert-sha", "hold_tilbage")
-    med["krydstjek_afgoerelser_sha"] = "0" * 64
-    assert run_chain(kopi_kaede, modus="apply", runner=replay, **med)["fejl"].startswith(
-        "KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG")
-
-    # kaede_venter_og_fortsaetter_med_afgoerelser + hold_tilbage_justerer_expected_count
-    mappe, med = afgoerelsesfil("afg-hold", "hold_tilbage")
-    calls.clear()
-    fortsat = run_chain(kopi_kaede, modus="apply", runner=replay, **med)
-    assert fortsat["status"] == "faerdig", fortsat.get("fejl")
-    rapport = fortsat["krydstjek"]
-    assert rapport["afviger"] == [] and rapport["uafklaret"] == [b_key] and rapport["hold_tilbage"] == [b_key]
-    afledt = mappe / "afledt-09.json"
-    manifest = read(afledt)
-    assert hashlib.sha256(afledt.read_bytes()).hexdigest() == rapport["afledt_manifest_sha256"]
-    assert rapport["original_manifest_sha256"] != rapport["afledt_manifest_sha256"]
-    assert manifest["expected_counts"]["record_placement"] == 1 and len(manifest["operations"]) == 1
-    assert manifest["operations"][0]["source_record_key"] == f_key
-    assert str(afledt) in calls and rapport["afgoerelser_sha256"] == med["krydstjek_afgoerelser_sha"]
-    assert read(kopi / "manifester" / "09.json")["expected_counts"]["record_placement"] == 2   # originalen er urørt
-
-    # par_forkert_beholder_placering: parret afvises, placeringen står i S4 (utestet), intet afledt manifest.
-    mappe, med = afgoerelsesfil("afg-forkert", "par_forkert")
-    calls.clear()
-    fortsat = run_chain(kopi_kaede, modus="apply", runner=replay, **med)
-    assert fortsat["status"] == "faerdig", fortsat.get("fejl")
-    assert fortsat["krydstjek"]["par_forkert"] == [b_key] and fortsat["krydstjek"]["uafklaret"] == []
-    assert b_key in fortsat["krydstjek"]["utestet"] and not (mappe / "afledt-09.json").exists()
-    assert not any("afledt" in path for path in calls)
     wrong = read(manifests[1])
     wrong["operations"][0]["source_record_key"] = "ukendt"
     write(manifests[1], wrong)
@@ -810,3 +739,307 @@ def test_s3_frysning_afviser_ugyldig_praedikattaelling(inputs, tmp_path, capsys,
                  "--s3-output", str(out), "--ud-mappe", str(frozen)]) == 2
     assert capsys.readouterr().err.strip() == "FORBEREDELSE_S3_PRAEDIKATTAELLING_UGYLDIG"
     assert not frozen.exists()
+
+
+# --- krydstjekkets port mellem S3 og S4 (7b L1b) med den rigtige kæde og opdigtede records -----------------------------
+
+class S3Runner:
+    """Runneren uden DB: S3-manifesterne er finaliserede batches; alt andet er already_applied, undtagen stierne i
+    `finalized`, hvis prøve og anvendelse svarer finalized."""
+
+    def __init__(self, s3, finalized=()):
+        self.s3 = [str(p) for p in s3]
+        self.finalized = {str(p) for p in finalized}
+        self.argv = []
+
+    def __call__(self, argv):
+        self.argv.append(list(argv))
+        path = argv[argv.index("--manifest") + 1]
+        if path in self.s3:
+            return 0, json.dumps({"status": "already_applied", "batch_id": str(uuid.UUID(int=self.s3.index(path) + 1))}), ""
+        return 0, json.dumps({"status": "finalized" if path in self.finalized else "already_applied"}), ""
+
+    def stier(self):
+        return [a[a.index("--manifest") + 1] for a in self.argv]
+
+
+def _s3_kaede(inputs, tmp_path):
+    """Fase 2 med frosset S3-pakke og to S3-manifester; returnerer (fase 2-mappen, kædeflag)."""
+    from prepare_import_chain import main
+    from afgoerelsespakke import package_sha256
+
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert prepare(inputs, first) == 0
+    preview = read(first / "preview.json")
+    assert resume(first, write(tmp_path / "mentions.json", mention_export(preview)), second) == 0
+    phase2 = {"fase2_sha": basis_sha(second, ric.FASE2_GRUNDLAG)}
+    rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture", "input_sha256": "a" * 64,
+             "forslag": [], "antal_ukendte_praedikater": 0}
+            for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    out = write(tmp_path / "svar.json", {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol", "runner_output": rows})
+    frozen = tmp_path / "frozen"
+    assert main(["--fra", str(second), "--fase2-sha256", phase2["fase2_sha"], "--s3-output", str(out),
+                 "--ud-mappe", str(frozen)]) == 0
+    package = read(frozen / "s3-pakke.json")
+    frozen_sha = package_sha256(package)
+    manifests = []
+    for p in read(second / "import-profiler.json")[-2:]:
+        pid = p["profile_id"]
+        keys = [row["noegle"]["record_key"] for row in package["runner_output"] if row["profile_id"] == pid]
+        manifests.append(write(tmp_path / f"{pid}-manifest.json", {
+            "import": {"id": IMPORT_ID, "package_sha256": frozen_sha},
+            "source": {"id": 77, **p},
+            "operations": [{"dependency_class": "interpretation_proposal", "source_record_key": k} for k in keys],
+            "provenance": {"database_preview_sha256": "c" * 64},
+        }))
+    return second, {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha}
+
+
+def _pin_igen(mappe):
+    """Pin en ændret kopi igen: fase 1 (originalens og previewets hash fra fase 1 bevares) og fase 2."""
+    f1 = read(mappe / ric.FASE1_GRUNDLAG)
+    (mappe / ric.FASE1_GRUNDLAG).write_bytes(ric.preview_bytes({
+        n: sha if n in (ric.ORIGINAL, ric.PREVIEW_FIL) else hashlib.sha256((mappe / n).read_bytes()).hexdigest()
+        for n, sha in f1.items()}))
+    f2 = read(mappe / ric.FASE2_GRUNDLAG)
+    (mappe / ric.FASE2_GRUNDLAG).write_bytes(ric.grundlag_bytes({n: (mappe / n).read_bytes() for n in f2}))
+
+
+def _placeringstrin(mappe):
+    return next(s for s in read(mappe / ric.ORIGINAL)["steps"] if s["klasse"] == "record_placement")
+
+
+def _kopi(second, tmp_path, *, preview_gen=0, manifest_gen=0):
+    """Kopi af fase 2, hvor barnet b står i forælderen f's linje med nummer 2. Barnets slægtled er forælderens +
+    preview_gen i previewet og + manifest_gen i S4-manifestet (0 = samme slægtled = en afviger)."""
+    kopi = tmp_path / "kopi"
+    shutil.copytree(second, kopi)
+    prev = read(kopi / ric.PREVIEW_FIL)
+    f_el, b_el = sorted((e for e in prev["elementer"] if e["dependency_class"] == "record_placement"),
+                        key=lambda e: e["noegle"]["record_key"])
+    g = f_el["grundlag"]
+    flyt = {"slaegt_slug": g["slaegt_slug"], "entry_code": g["entry_code"], "printed_number": "2"}
+    b_el["grundlag"].update(flyt, generation_local=g["generation_local"] + preview_gen)
+    write(kopi / ric.PREVIEW_FIL, prev)
+    m_sti = kopi / _placeringstrin(kopi)["manifest"]
+    manifest = read(m_sti)
+    for op in manifest["operations"]:
+        if op["source_record_key"] == b_el["noegle"]["record_key"]:
+            op.update(flyt, generation_local=g["generation_local"] + manifest_gen)
+    write(m_sti, manifest)
+    _pin_igen(kopi)
+    return kopi, f_el["noegle"]["record_key"], b_el["noegle"]["record_key"]
+
+
+def _ref(nr):
+    return {"count": 1, "sex": None, "uncertain": False, "gen_local": None, "gen_through": None, "section": None,
+            "nr_from": nr, "nr_to": nr}
+
+
+def _eksport(tmp_path, f_key, *, klausuler=None, placerede=(), navn_="kopi-eksport.json"):
+    klausuler = klausuler if klausuler is not None else [(f_key, 2)]
+    navn = {"predicate": "person.name", "interpretation_key": "i-1", "record_key": f_key, "fornavn": "Testa"}
+    fil = write(tmp_path / navn_, {
+        "import_id": IMPORT_ID, "placerede": list(placerede), "s3_navne": [navn],
+        "klausuler": [{"record_key": k, "occurrence_id": "o-" + k, "char_from": 0, "char_to": 20, "ref": _ref(nr)}
+                      for k, nr in klausuler]})
+    return {"krydstjek_eksport": fil, "krydstjek_eksport_sha": hashlib.sha256(fil.read_bytes()).hexdigest()}
+
+
+def _afgoerelses_sha(kopi, stoppet, record_key):
+    """Afgørelsens input_sha256 for recordens aktuelle afvigelse."""
+    from afgoerelsespakke import input_sha256
+    el = next(e for e in read(kopi / ric.PREVIEW_FIL)["elementer"]
+              if e["dependency_class"] == "record_placement" and e["noegle"]["record_key"] == record_key)
+    return input_sha256(el["art"], el["grundlag"])
+
+
+def _afgoerelsesfil(tmp_path, kopi, stoppet, navn_, valg):
+    """valg: {record_key: valg}. Skrives i en egen mappe (den afledte fil skrives ved siden af)."""
+    from afgoerelsespakke import SCHEMA_VERSION
+    pakke = read(kopi / "pakke.json")
+    pid = next(a["profile_id"] for a in pakke["afgoerelser"] if a["noegle"].get("klasse") == "record_placement")
+    mappe = tmp_path / navn_
+    mappe.mkdir()
+    fil = write(mappe / "afgoerelser.json", {
+        "schema_version": SCHEMA_VERSION, "import_key": "krydstjek-test", "runner_output": [],
+        "profiles": [p for p in pakke["profiles"] if p["profile_id"] == pid],
+        "afgoerelser": [{"noegle": {"record_key": rk, "klasse": "record_placement"}, "art": "gennemsyn", "valg": v,
+                         "input_sha256": _afgoerelses_sha(kopi, stoppet, rk), "profile_id": pid,
+                         "begrundelse": "opdigtet"} for rk, v in sorted(valg.items())]})
+    return mappe, {"krydstjek_afgoerelser": fil, "krydstjek_afgoerelser_sha": hashlib.sha256(fil.read_bytes()).hexdigest()}
+
+
+def _koer(kopi, runner, *, kaede=ric.ORIGINAL, **options):
+    return ric.koer_kaede(kopi / kaede, modus="apply", runner=runner, fase1_sha=basis_sha(kopi), **options)
+
+
+def _gate(inputs, tmp_path, **kopi_kw):
+    second, options = _s3_kaede(inputs, tmp_path)
+    kopi, f_key, b_key = _kopi(second, tmp_path, **kopi_kw)
+    options = {**options, "fase2_sha": basis_sha(kopi, ric.FASE2_GRUNDLAG)}
+    return kopi, f_key, b_key, options
+
+
+def test_kaede_venter_og_fortsaetter_med_afgoerelser(inputs, tmp_path):
+    """hold_tilbage: S4 får et afledt manifest uden barnet; kun trinnets tælling justeres (hold_tilbage_justerer_expected_count)."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key))
+    trin = _placeringstrin(kopi)
+    db = S3Runner(options["s3_manifester"])
+    stoppet = _koer(kopi, db, **options)
+    assert stoppet["status"] == "venter_paa_krydstjek" and ric.EXIT[stoppet["status"]] == 5
+    assert [(a["record_key"], a["foraelder"], a["forskel"]) for a in stoppet["krydstjek"]["afviger"]] == [(b_key, f_key, "0")]
+    assert not any(p.endswith("/08.json") or p.endswith(trin["manifest"]) for p in db.stier())   # S4 ikke påbegyndt
+
+    mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg-hold", {b_key: "hold_tilbage"})
+    db = S3Runner(options["s3_manifester"])
+    fortsat = _koer(kopi, db, **options, **afg)
+    assert fortsat["status"] == "faerdig", fortsat.get("fejl")
+    rapport = fortsat["krydstjek"]
+    assert rapport["afviger"] == [] and rapport["uafklaret"] == [b_key] and rapport["hold_tilbage"] == [b_key]
+    assert rapport["afgoerelser_sha256"] == afg["krydstjek_afgoerelser_sha"]
+    afledt = mappe / f"afledt-{Path(trin['manifest']).stem}.json"
+    info = rapport["afledte_manifester"][trin["navn"]]
+    manifest = read(afledt)
+    assert info["afledt_manifest_sha256"] == hashlib.sha256(afledt.read_bytes()).hexdigest() != info["original_manifest_sha256"]
+    assert info["manifest_content_sha256"] == manifest["manifest_content_sha256"] and info["holdt"] == [b_key]
+    assert info["original_manifest_sha256"] == read(kopi / ric.FASE2_GRUNDLAG)[trin["manifest"]]
+    assert (afledt.stat().st_mode & 0o777) == 0o600
+    assert manifest["expected_counts"]["record_placement"] == 1 and len(manifest["operations"]) == 1
+    assert manifest["operations"][0]["source_record_key"] == f_key
+    assert {k: v for k, v in manifest["expected_counts"].items() if k != "record_placement"} == {
+        k: v for k, v in read(kopi / trin["manifest"])["expected_counts"].items() if k != "record_placement"}
+    assert str(afledt) in db.stier()
+    assert read(kopi / trin["manifest"])["expected_counts"]["record_placement"] == 2   # originalen er urørt
+
+
+def test_kaede_afviser_forkert_afgoerelses_sha(inputs, tmp_path):
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    afg["krydstjek_afgoerelser_sha"] = "0" * 64
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)
+    assert res["fejl"].startswith("KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG")
+
+
+def test_par_forkert_beholder_placering(inputs, tmp_path):
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "par_forkert"})
+    db = S3Runner(options["s3_manifester"])
+    fortsat = _koer(kopi, db, **options, **afg)
+    assert fortsat["status"] == "faerdig", fortsat.get("fejl")
+    assert fortsat["krydstjek"]["par_forkert"] == [b_key] and fortsat["krydstjek"]["uafklaret"] == []
+    assert b_key in fortsat["krydstjek"]["utestet"] and "afledte_manifester" not in fortsat["krydstjek"]
+    assert not any("afledt" in p for p in db.stier()) and not list(mappe.glob("afledt-*"))
+
+
+def test_preview_og_manifest_uenige_stopper(inputs, tmp_path):
+    """Previewet siger barnets slægtled = forælderens + 1 (2), men S4-manifestet skriver samme slægtled som forælderen
+    (1): porten tester det, S4 skriver, og kræver enighed; kæden stopper, før S4 påbegyndes."""
+    kopi, f_key, _, options = _gate(inputs, tmp_path, preview_gen=1, manifest_gen=0)
+    options.update(_eksport(tmp_path, f_key))
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **options)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER")
+    assert "generation_local" in res["fejl"]
+    assert not any(p.endswith("/08.json") or p.endswith(_placeringstrin(kopi)["manifest"]) for p in db.stier())
+
+
+def test_hold_tilbage_paa_placeret_stopper(inputs, tmp_path):
+    """En genkørsel, hvor barnet allerede har en placering: hold_tilbage kan ikke fjerne den, så kæden stopper."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key, placerede=[b_key]))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    assert stoppet["status"] == "venter_paa_krydstjek"
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **options, **afg)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_ALLEREDE_PLACERET")
+    assert b_key in res["fejl"]
+    assert not any(p.endswith("/08.json") or "afledt" in p for p in db.stier())
+
+
+def test_alle_holdt_trin_springes(inputs, tmp_path):
+    """Begge placeringer afviger og holdes tilbage: trinnet har ingen operation tilbage og springes eksplicit over
+    (ikke KAEDE_KLASSE_AFVIGER), og kæden er færdig."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key, klausuler=[(f_key, 2), (b_key, 1)]))
+    trin = _placeringstrin(kopi)
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    assert sorted(a["record_key"] for a in stoppet["krydstjek"]["afviger"]) == sorted([f_key, b_key])
+    mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {f_key: "hold_tilbage", b_key: "hold_tilbage"})
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **options, **afg)
+    assert res["status"] == "faerdig", res.get("fejl")
+    assert res["krydstjek"]["trin_sprunget_alle_holdt"] == [trin["navn"]]
+    assert res["krydstjek"]["uafklaret"] == sorted([f_key, b_key])
+    assert res["trin"][-1] == {"navn": trin["navn"], "klasse": "record_placement", "proeve": None, "exit": None,
+                               "status": "trin_sprunget_alle_holdt"}
+    assert not any(p.endswith(trin["manifest"]) or "afledt" in p for p in db.stier())
+    assert not list(mappe.glob("afledt-*"))
+
+
+def test_afledt_manifest_autoriseres(inputs, tmp_path):
+    """Autorisationsbenet: runneren får det afledte manifests sti og sha (prøve og anvendelse), aldrig originalens."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key))
+    trin = _placeringstrin(kopi)
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    mappe, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    koersel = read(kopi / ric.ORIGINAL)
+    for s in koersel["steps"]:
+        if s["navn"] == trin["navn"]:
+            s["authorization"] = {"id": str(uuid.UUID(int=0x4242))}
+    write(kopi / "kaede-koersel.json", koersel)
+    afledt = mappe / f"afledt-{Path(trin['manifest']).stem}.json"
+    db = S3Runner(options["s3_manifester"], finalized=[afledt])
+    res = _koer(kopi, db, kaede="kaede-koersel.json", **options, **afg)
+    assert res["status"] == "faerdig", res.get("fejl")
+    sha = res["krydstjek"]["afledte_manifester"][trin["navn"]]["afledt_manifest_sha256"]
+    original_sha = res["krydstjek"]["afledte_manifester"][trin["navn"]]["original_manifest_sha256"]
+    kald = [a for a in db.argv if a[a.index("--manifest") + 1] == str(afledt)]
+    assert [("--dry-run" in a, "--apply" in a) for a in kald] == [(True, False), (False, True)]
+    assert all(a[a.index("--manifest-sha256") + 1] == sha for a in kald)
+    assert json.loads(kald[1][kald[1].index("--authorization") + 1]) == {"id": str(uuid.UUID(int=0x4242))}
+    assert res["trin"][-1]["status"] == "finalized"
+    assert not any(str(kopi / trin["manifest"]) in a or original_sha in a for a in db.argv)
+
+
+def test_hold_tilbage_kun_eget_trin():
+    """To placeringstrin: en tilbageholdt record trækkes kun fra trinnet, der ejer dens operation, og kun dét trins
+    tælling justeres; et trin, hvor alt holdes tilbage, giver None (springes over)."""
+    def manifest(keys):
+        ops = [{"element_id": "record-placement:" + k, "dependency_class": "record_placement", "source_record_key": k}
+               for k in keys]
+        return {"operations": ops, "expected_counts": {"record_placement": len(keys), "source_evidence": 0},
+                "provenance": {"afgoerelser": {"skrevet": len(keys), "sprunget_over": 0}}}
+
+    trin = {"S4-a": ("a" * 64, manifest(["p:1", "p:2"])), "S4-b": ("b" * 64, manifest(["q:1", "q:2"]))}
+    fordeling = ric.fordel_tilbageholdte(trin, ["q:2"])
+    assert fordeling == {"S4-b": ["q:2"]}
+    ny = ric.afled_placeringsmanifest(trin["S4-b"][1], fordeling["S4-b"], "record_placement")
+    assert [o["source_record_key"] for o in ny["operations"]] == ["q:1"]
+    assert ny["expected_counts"] == {"record_placement": 1, "source_evidence": 0}
+    assert ny["provenance"]["afgoerelser"] == {"skrevet": 1, "sprunget_over": 1}
+    assert ny["manifest_content_sha256"] == ric.bim._sha({k: v for k, v in ny.items() if k != "manifest_content_sha256"})
+    assert ric.fordel_tilbageholdte(trin, ["p:1", "p:2", "q:1"]) == {"S4-a": ["p:1", "p:2"], "S4-b": ["q:1"]}
+    assert ric.afled_placeringsmanifest(trin["S4-a"][1], ["p:1", "p:2"], "record_placement") is None
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_KRYDSTJEK_AFGOERELSE_UKENDT"):
+        ric.fordel_tilbageholdte(trin, ["r:1"])
+
+
+def test_afledning_skrivefejl_er_kaedefejl(tmp_path):
+    """Den afledte fil skrives privat: et symlink på målet og en skrivefejl giver KAEDE_KRYDSTJEK_AFLEDNING_FEJL."""
+    maal = tmp_path / "andet.json"
+    maal.write_text("{}")
+    link = tmp_path / "afledt-09.json"
+    link.symlink_to(maal)
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_KRYDSTJEK_AFLEDNING_FEJL"):
+        ric._skriv_afledt(link, b"{}")
+    assert maal.read_text() == "{}"
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_KRYDSTJEK_AFLEDNING_FEJL"):
+        ric._skriv_afledt(tmp_path / "findes-ikke" / "afledt.json", b"{}")

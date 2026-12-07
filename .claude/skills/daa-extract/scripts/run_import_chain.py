@@ -24,16 +24,21 @@ den status har exit 0 ligesom ``faerdig``. Når fase 1 har registreret S3-profil
 kontrollerer dem som replay med ``--dry-run`` før første S4-trin.
 
 Krydstjekket (7b L1b): med S3-kontrol (``--apply`` til og med S4) kører en port efter S3 og før det første S4-trin.
-Placeringerne læses fra fasens hash-bundne ``preview.json``; klausuler og S3-navne fra ``--krydstjek-eksport``
-(foraeldre_par_eksport.sql) med den godkendte ``--krydstjek-eksport-sha256`` (eksporten skal tilhøre kædens import, kun
-rumme previewets records og ikke være tom). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
+Placeringerne er de verificerede, pinnede S4-placeringsmanifesters operationer (porten verificerer alle placeringstrin,
+før den kører; et placeringstrin uden ``preview_sha256`` giver ``venter_paa_manifest``). Fasens hash-bundne
+``preview.json`` skal være enig med operationerne om placeringen (``KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER``). Klausuler og
+S3-navne kommer fra ``--krydstjek-eksport`` (foraeldre_par_eksport.sql) med den godkendte
+``--krydstjek-eksport-sha256`` (eksporten skal tilhøre kædens import, kun rumme previewets records, nævne de allerede
+placerede records og ikke være tom). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
 kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en særskilt, hash-bundet afgørelsesfil
 (``--krydstjek-afgoerelser`` + ``--krydstjek-afgoerelser-sha256``; en afgørelsespakke med kun record_placement og
 ``hold_tilbage`` / ``par_forkert``). ``par_forkert`` afviser parret; placeringen er utestet og står i S4.
-``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten): S4-placeringsmanifestet afledes deterministisk af
-fase 1's pinnede manifest minus de tilbageholdte (tællingen justeres; filen ``afledt-<trin>.json`` skrives ved siden af
-afgørelsesfilen). Fase 1's pin gælder stadig originalen; et menneske skal autorisere det afledte manifest (dets sha står
-i rapporten under ``krydstjek``).
+``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten); har recorden allerede en placering, stopper kæden
+(``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``). Hvert placeringstrin med tilbageholdte får et manifest afledt af de allerede
+verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
+privat og atomisk ved siden af afgørelsesfilen). Holdes alle trinnets placeringer tilbage, springes trinnet over
+(``trin_sprunget_alle_holdt``). Fase 1's pin gælder stadig originalen; et menneske skal autorisere det afledte manifest
+(fil-sha og ``manifest_content_sha256`` står i rapporten under ``krydstjek.afledte_manifester``).
 
 Før noget køres (``KaedeFejl``, exit 2) verificeres fase 1's godkendte filhashes og, ved fase 2,
 fase 2's filhashes og binding til fase 1. Kørselskopien må kun tilføje autorisationer til fasens original.
@@ -91,7 +96,8 @@ from afgoerelsespakke import (  # noqa: E402
 from build_creation_preview import preview_bytes  # noqa: E402
 from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
-from krydstjek_placering import krydstjek_port  # noqa: E402
+from krydstjek_placering import gyldige_placeringsvalg, krydstjek_port  # noqa: E402
+from private_io import PrivateIOError, write_private_replace  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
 
 SCHEMA_VERSION = "import-chain-v2"
@@ -317,13 +323,21 @@ def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: 
     """Tjek trinnets manifest mod kæden; returnerer filhashen og operationerne."""
     try:
         rå = sti.read_bytes()
-        filsha = hashlib.sha256(rå).hexdigest()
-        _krav(filsha == godkendt_sha, "KAEDE_MANIFEST_AFVIGER")
+    except OSError:
+        raise KaedeFejl("KAEDE_MANIFEST_AFVIGER") from None
+    filsha, manifest = _tjek_manifest_bytes(rå, kaede, step, profil, pakke_sha, godkendt_sha, pakke)
+    return filsha, manifest["operations"]
+
+
+def _tjek_manifest_bytes(rå: bytes, kaede: dict, step: dict, profil: dict, pakke_sha: str,
+                         godkendt_sha: str, pakke: dict) -> tuple[str, dict]:
+    """Tjek et manifests bytes mod kæden; returnerer filhashen og det verificerede manifest."""
+    filsha = hashlib.sha256(rå).hexdigest()
+    _krav(filsha == godkendt_sha, "KAEDE_MANIFEST_AFVIGER")
+    try:
         raw = rå.decode("utf-8")
         strict_json_loads(raw)
         manifest = json.loads(raw)
-    except OSError:
-        raise KaedeFejl("KAEDE_MANIFEST_AFVIGER") from None
     except ValueError:
         raise KaedeFejl("KAEDE_MANIFEST_UGYLDIG", f"{step['navn']}: ikke JSON") from None
     _krav(isinstance(manifest, dict) and isinstance(manifest.get("import"), dict)
@@ -347,7 +361,7 @@ def _tjek_manifest(sti: Path, kaede: dict, step: dict, profil: dict, pakke_sha: 
     _krav(len(manifest["operations"]) == forventet and not afvig, "KAEDE_TAELLING_AFVIGER",
           f"{step['navn']}: {len(manifest['operations'])} operationer, profilen pinner {forventet} ({navn})")
     _afstem_operationer(manifest["operations"], step["klasse"], profil["profile_id"], pakke)
-    return filsha, manifest["operations"]
+    return filsha, manifest
 
 
 def standard_runner(argv: list) -> "tuple[int, str, str]":
@@ -473,6 +487,10 @@ def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
     krav(all(isinstance(r, dict) and isinstance(r.get("record_key"), str) for r in rader), "form: række uden record_key")
     krav(all(isinstance(r.get("predicate"), str) for r in eksport["s3_navne"]), "form: s3_navne uden predicate")
     krav({r["record_key"] for r in rader} <= _record_keys_i_preview(elementer), "record_key uden for previewet")
+    # placerede: importens records, der allerede har en placering i databasen (fail closed, hvis listen mangler).
+    placerede = eksport.get("placerede")
+    krav(isinstance(placerede, list) and all(isinstance(k, str) for k in placerede), "placerede mangler")
+    krav(set(placerede) <= _record_keys_i_preview(elementer), "placeret record uden for previewet")
     klasser = {e.get("dependency_class") for e in elementer}
     if {"record_placement", "record_persona_create"} <= klasser:
         krav(any(r["predicate"] == "person.name" for r in eksport["s3_navne"]), "ingen person.name-rækker (tom eksport)")
@@ -500,24 +518,64 @@ def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
     return afg
 
 
-def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, eksport_sti, eksport_sha,
+GRUNDLAG_AFVIGER = "KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER"
+AFLEDNING_FEJL = "KAEDE_KRYDSTJEK_AFLEDNING_FEJL"
+ALLEREDE_PLACERET = "KAEDE_KRYDSTJEK_ALLEREDE_PLACERET"
+#: Felterne, krydstjekket bruger fra en placering; operationens og previewets grundlag skal være ens i dem (7b L1b).
+PLACERING_SAMMENLIGN = ("entry_code", "printed_number", "generation_local", "generation_global", "kuld_label",
+                        "slaegt_slug")
+TRIN_SPRUNGET = "trin_sprunget_alle_holdt"
+
+
+def _placering_fra_operation(op: dict) -> dict:
+    """S4-operationens placeringsgrundlag: operationen begrænset til writerens elleve nøgler."""
+    _krav(bim.PLACERING_NOEGLER <= op.keys(), GRUNDLAG_AFVIGER, "placeringsoperation uden fuldt grundlag")
+    return {k: op[k] for k in sorted(bim.PLACERING_NOEGLER)}
+
+
+def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> list[dict]:
+    """De verificerede S4-operationers placeringsgrundlag. Hver operation skal have et previewelement med samme
+    placering (PLACERING_SAMMENLIGN); et previewelement uden operation (fx `nej` i fase 1) skrives ikke og testes ikke."""
+    i_preview = {e["grundlag"].get("source_record_key"): e["grundlag"] for e in elementer
+                 if e["dependency_class"] == "record_placement"}
+    ud, set_ = [], set()
+    for _, manifest in placeringstrin.values():
+        for op in manifest["operations"]:
+            g = _placering_fra_operation(op)
+            rk = g["source_record_key"]
+            _krav(rk not in set_, GRUNDLAG_AFVIGER, f"{rk}: placeret i flere trin")
+            set_.add(rk)
+            p = i_preview.get(rk)
+            _krav(p is not None, GRUNDLAG_AFVIGER, f"{rk}: operation uden previewelement")
+            afvig = [f for f in PLACERING_SAMMENLIGN if p.get(f) != g[f]]
+            _krav(not afvig, GRUNDLAG_AFVIGER, f"{rk}: preview og manifest er uenige om {', '.join(afvig)}")
+            ud.append(g)
+    return ud
+
+
+def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, eksport_sti, eksport_sha,
                afgoerelser_sti, afgoerelser_sha) -> dict:
-    """Porten mellem S3 og S4 (7b L1b): placeringerne fra kædens hash-bundne preview, klausuler og S3-navne fra den
-    godkendte eksport (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
+    """Porten mellem S3 og S4 (7b L1b): placeringerne er de verificerede S4-operationers grundlag (``placeringstrin``:
+    {trinnavn: (filsha, manifest)}), holdt op mod kædens hash-bundne preview; klausuler og S3-navne fra den godkendte
+    eksport (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
     krydstjek_placering.krydstjek_port's, plus shaer til kørselsrapporten."""
     _krav(eksport_sti is not None and isinstance(eksport_sha, str) and HEX64.fullmatch(eksport_sha),
           "KAEDE_KRYDSTJEK_MANGLER", "angiv --krydstjek-eksport og --krydstjek-eksport-sha256")
-    kode = "KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER"
-    _krav(PREVIEW_FIL in filer, kode)
-    preview = _laes_json(basis / PREVIEW_FIL, kode, sha=filer[PREVIEW_FIL])
+    _krav(PREVIEW_FIL in filer, GRUNDLAG_AFVIGER)
+    preview = _laes_json(basis / PREVIEW_FIL, GRUNDLAG_AFVIGER, sha=filer[PREVIEW_FIL])
     try:
         elementer = bim._valider_preview(preview)
     except bim.ManifestFejl:
-        raise KaedeFejl(kode) from None
+        raise KaedeFejl(GRUNDLAG_AFVIGER) from None
     eksport = _laes_json(Path(eksport_sti), EKSPORT_UGYLDIG, sha=eksport_sha)
     _tjek_eksport(eksport, kaede, elementer)
     afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
-    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, preview, afg)
+    placeringer = _placeringer_i_s4(placeringstrin, elementer)
+    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer,
+                              gyldige_placeringsvalg(afg, preview))
+    allerede = sorted(set(resultat["hold_tilbage"]) & set(eksport["placerede"]))
+    _krav(not allerede, ALLEREDE_PLACERET,
+          f"hold_tilbage på records, der allerede er placeret (afstem dem først): {', '.join(allerede)}")
     resultat["uafklaret"] = list(resultat["hold_tilbage"])
     resultat["eksport_sha256"] = eksport_sha
     if afgoerelser_sti is not None:
@@ -525,23 +583,82 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, eksport_sti, 
     return resultat
 
 
-def _afled_placeringsmanifest(sti: Path, afledt: Path, holdt: list, navn: str) -> str:
-    """S4-placeringsmanifestet uden de tilbageholdte records; tællingen og indholdshashen følger med (7b L1b).
-    Skriver den afledte fil og returnerer dens sha256. Originalen er allerede verificeret mod fase 1's pin."""
-    manifest = json.loads(sti.read_bytes().decode("utf-8"))
+def afled_placeringsmanifest(manifest: dict, holdt: list, navn: str) -> "dict | None":
+    """Et verificeret S4-placeringsmanifest uden trinnets tilbageholdte records (7b L1b). Kun ``navn``-tællingen
+    justeres, og indholdshashen beregnes igen. ``None``, hvis ingen operation er tilbage (trinnet springes over)."""
+    holdt = set(holdt)
     ops = manifest["operations"]
-    behold = [o for o in ops if o.get("source_record_key") not in set(holdt)]
+    behold = [o for o in ops if o.get("source_record_key") not in holdt]
     _krav(len(ops) - len(behold) == len(holdt), "KAEDE_KRYDSTJEK_AFGOERELSE_UKENDT",
           "tilbageholdt record uden operation i placeringsmanifestet")
-    tal = {**manifest["expected_counts"], navn: manifest["expected_counts"][navn] - len(holdt)}
-    afg = manifest["provenance"]["afgoerelser"]
+    if not behold:
+        return None
     ny = {k: v for k, v in manifest.items() if k != "manifest_content_sha256"}
-    ny.update(operations=behold, expected_counts=tal, provenance={**manifest["provenance"], "afgoerelser": {
-        **afg, "skrevet": afg["skrevet"] - len(holdt), "sprunget_over": afg["sprunget_over"] + len(holdt)}})
+    ny.update(operations=behold, expected_counts={**manifest["expected_counts"],
+                                                  navn: manifest["expected_counts"][navn] - len(holdt)})
+    afg = manifest.get("provenance", {}).get("afgoerelser")
+    if isinstance(afg, dict):
+        ny["provenance"] = {**manifest["provenance"], "afgoerelser": {
+            **afg, "skrevet": afg["skrevet"] - len(holdt), "sprunget_over": afg["sprunget_over"] + len(holdt)}}
     ny["manifest_content_sha256"] = bim._sha(ny)
-    data = preview_bytes(ny)
-    afledt.write_bytes(data)
-    return hashlib.sha256(data).hexdigest()
+    return ny
+
+
+def fordel_tilbageholdte(placeringstrin: dict, holdt: list) -> dict:
+    """{trinnavn: [record_key]}: hver tilbageholdt record hører til det trin, der ejer dens operation."""
+    ejer = {o.get("source_record_key"): navn for navn, (_, m) in placeringstrin.items() for o in m["operations"]}
+    ud: dict[str, list] = {}
+    for rk in holdt:
+        _krav(rk in ejer, "KAEDE_KRYDSTJEK_AFGOERELSE_UKENDT", f"{rk}: tilbageholdt record uden operation")
+        ud.setdefault(ejer[rk], []).append(rk)
+    return {navn: sorted(keys) for navn, keys in ud.items()}
+
+
+def _skriv_afledt(sti: Path, data: bytes) -> None:
+    """Privat og atomisk (0600, intet symlink); en skrivefejl er en kædefejl."""
+    try:
+        write_private_replace(sti, data)
+    except (OSError, PrivateIOError) as fejl:
+        raise KaedeFejl(AFLEDNING_FEJL, f"{sti.name}: {type(fejl).__name__}") from None
+
+
+def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakke_sha, pakke,
+                             afledt_mappe, krydstjek) -> dict:
+    """{trinnavn: (manifeststi, filsha, operationer) | None} for S4-placeringstrinnene efter porten. Et trin uden
+    tilbageholdte bruger sit verificerede original; et trin med tilbageholdte får et afledt manifest (bygget af de
+    allerede verificerede bytes, skrevet privat og atomisk); et trin, hvor alle holdes tilbage, er None (springes)."""
+    fordeling = fordel_tilbageholdte(placeringstrin, holdt)
+    steps_pr_navn = {s["navn"]: s for s in kaede["steps"]}
+    ud, afledte, sprunget = {}, {}, []
+    for navn, (filsha, manifest) in placeringstrin.items():
+        s = steps_pr_navn[navn]
+        if navn not in fordeling:
+            ud[navn] = (basis / s["manifest"], filsha, manifest["operations"])
+            continue
+        _krav(afledt_mappe is not None, "KAEDE_KRYDSTJEK_AFGOERELSE_UKENDT", "tilbageholdelse uden afgørelsesfil")
+        taelling = bim.TAELLING[s["klasse"]]
+        ny = afled_placeringsmanifest(manifest, fordeling[navn], taelling)
+        if ny is None:
+            ud[navn] = None
+            sprunget.append(navn)
+            continue
+        data = preview_bytes(ny)
+        afledt = afledt_mappe / f"afledt-{Path(s['manifest']).stem}.json"
+        _skriv_afledt(afledt, data)
+        profil = profiler[navn]
+        profil = {**profil, "expected_counts": {**profil["expected_counts"],
+                                                taelling: profil["expected_counts"][taelling] - len(fordeling[navn])}}
+        ny_sha, verificeret = _tjek_manifest_bytes(data, kaede, s, profil, pakke_sha,
+                                                   hashlib.sha256(data).hexdigest(), pakke)
+        ud[navn] = (afledt, ny_sha, verificeret["operations"])
+        afledte[navn] = {"original_manifest_sha256": filsha, "afledt_manifest_sha256": ny_sha,
+                         "manifest_content_sha256": ny["manifest_content_sha256"], "sti": str(afledt),
+                         "holdt": fordeling[navn]}
+    if afledte:
+        krydstjek["afledte_manifester"] = afledte
+    if sprunget:
+        krydstjek[TRIN_SPRUNGET] = sprunget
+    return ud
 
 
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False,
@@ -568,6 +685,8 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
     s1_records: dict[str, set] = {}
     s3_batches = {}
     krydstjek: dict = {}
+    #: S4-placeringstrinnene efter porten: {trinnavn: (manifeststi, filsha, operationer) | None (sprunget)}.
+    s4_placering: dict = {}
 
     def stop(status: str, s: dict, fejl: "str | None" = None) -> dict:
         ud = {"status": status, "trin": rapport, "stoppet_ved": s["navn"]}
@@ -586,30 +705,44 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
             try:
                 _krav(s3_pakke_sha != pakke_sha, "KAEDE_S3_GRUNDLAG_AFVIGER")
                 s3_batches = _s3_replay(kaede, s3_profiler, s3_manifester, s3_pakke_sha, s1_records, runner)
-                krydstjek = _krydstjek(basis, filer, kaede, pakke, krydstjek_eksport, krydstjek_eksport_sha,
-                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
+                # Porten tester det, S4 skriver: alle placeringstrin verificeres nu, og bytes holdes i hukommelsen.
+                placeringstrin = {}
+                for ps in kaede["steps"]:
+                    if ps["klasse"] != "record_placement":
+                        continue
+                    if "preview_sha256" not in ps:
+                        return stop("venter_paa_manifest", ps)
+                    try:
+                        rå = (basis / ps["manifest"]).read_bytes()
+                    except OSError:
+                        raise KaedeFejl("KAEDE_MANIFEST_AFVIGER", ps["navn"]) from None
+                    placeringstrin[ps["navn"]] = _tjek_manifest_bytes(
+                        rå, kaede, ps, profiler[ps["navn"]], pakke_sha, filer[ps["manifest"]], pakke)
+                krydstjek = _krydstjek(basis, filer, kaede, pakke, placeringstrin, krydstjek_eksport,
+                                       krydstjek_eksport_sha, krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
+                if krydstjek["afviger"]:
+                    return stop("venter_paa_krydstjek", s)
+                s4_placering = _forbered_placeringstrin(
+                    basis, kaede, placeringstrin, krydstjek["hold_tilbage"], profiler, pakke_sha, pakke,
+                    None if krydstjek_afgoerelser is None else Path(krydstjek_afgoerelser).parent, krydstjek)
             except KaedeFejl as fejl:
                 return stop("stoppet", s, str(fejl))
-            if krydstjek["afviger"]:
-                return stop("venter_paa_krydstjek", s)
         manifeststi = basis / s["manifest"]
         if "preview_sha256" not in s:
             return stop("venter_paa_manifest", s)
+        if s["navn"] in s4_placering and s4_placering[s["navn"]] is None:
+            # Alle trinnets placeringer er holdt tilbage: trinnet køres ikke (et tomt manifest kan ikke autoriseres).
+            rapport.append({"navn": s["navn"], "klasse": s["klasse"], "proeve": None, "exit": None,
+                            "status": TRIN_SPRUNGET})
+            continue
         try:
             profil = profiler[s["navn"]]
-            godkendt = filer[s["manifest"]]
-            holdt = krydstjek.get("hold_tilbage") if s["klasse"] == "record_placement" else None
-            if holdt:
-                # Fase 1's pin gælder originalen; S4 får originalen minus de tilbageholdte (deterministisk afledt).
-                _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, godkendt, pakke)
-                navn = bim.TAELLING[s["klasse"]]
-                afledt = Path(krydstjek_afgoerelser).parent / f"afledt-{Path(s['manifest']).stem}.json"
-                krydstjek.update(original_manifest_sha256=godkendt, afledt_manifest_sha256=_afled_placeringsmanifest(
-                    manifeststi, afledt, holdt, navn))
-                manifeststi, godkendt = afledt, krydstjek["afledt_manifest_sha256"]
-                profil = {**profil, "expected_counts": {**profil["expected_counts"],
-                                                        navn: profil["expected_counts"][navn] - len(holdt)}}
-            filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, godkendt, pakke)
+            if s["navn"] in s4_placering:
+                # Verificeret ved porten (originalen) eller afledt af de verificerede bytes; læses ikke igen.
+                manifeststi, filsha, operations = s4_placering[s["navn"]]
+            else:
+                filsha, operations = _tjek_manifest(manifeststi, kaede, s, profil, pakke_sha, filer[s["manifest"]],
+                                                    pakke)
             if krav_s3 and s["klasse"] == "source_evidence":
                 art = profil["fordeling"]["observation_kind"]
                 keys = [o.get("source_record_key") for o in operations]

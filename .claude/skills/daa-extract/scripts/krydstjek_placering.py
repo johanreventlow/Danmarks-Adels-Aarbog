@@ -12,8 +12,9 @@ Linjenøgle = (slaegt_slug, entry_code); 5c-1 har én kilde og dermed ingen slae
 Et par testes kun, når begge placeringer findes, ligger i samme linje og har slægtled. Resten af børnene er ``utestet``
 (stopper ikke kæden); placeringer uden slægtled tælles i ``sprunget.uden_slaegtled``.
 
-``krydstjek_port(eksport, preview, pakke)`` er kædens port: placeringerne kommer fra S4's preview, klausuler og
-S3-navne fra databasen (eksport), og de menneskelige valg (``hold_tilbage``, ``par_forkert``) fra afgørelsespakken.
+``krydstjek_port(eksport, placeringer_grundlag, valg)`` er kædens port: placeringerne er de verificerede
+S4-operationers grundlag (det, S4 skriver), klausuler og S3-navne kommer fra databasen (eksport), og de menneskelige
+valg (``hold_tilbage``, ``par_forkert``) fra afgørelsesfilen.
 """
 from __future__ import annotations
 
@@ -90,20 +91,20 @@ def gyldige_placeringsvalg(pakke: dict, preview: dict) -> dict[str, str]:
             if a["noegle"].get("klasse") == PLACERING_KLASSE}
 
 
-def krydstjek_port(eksport: dict, preview: dict, pakke: dict) -> dict:
+def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], valg: dict[str, str]) -> dict:
     """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort.
 
-    hold_tilbage: placeringen tages ud af S4 (og dermed af testen); par_forkert: barnets par afvises, og placeringen
-    er utestet. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte records) og ``uparret``-tællinger.
+    ``placeringer_grundlag`` er de placeringer, S4 skriver: grundlaget i de verificerede S4-operationer (et element,
+    fase 1 sagde `nej` til, har ingen operation og er derfor ikke med). ``valg`` er {record_key: valg} for de gyldige
+    afgørelser. hold_tilbage: placeringen tages ud af S4 (og dermed af testen); par_forkert: barnets par afvises, og
+    placeringen er utestet. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte records) og
+    ``uparret``-tællinger.
     """
-    valg = gyldige_placeringsvalg(pakke, preview)
-    placeringer = foraeldre_par.placeringer_fra_preview(preview)
-    placerede = {p["record_key"] for p in placeringer}
-    holdt = sorted(k for k, v in valg.items() if v == PLACERING_HOLD_TILBAGE and k in placerede)
-    # `nej` udelader placeringen i manifestet (bim.spring_valg); den er derfor ikke aktiv og testes ikke.
-    nej = {k for k, v in valg.items() if v == "nej"}
+    placeringer = [foraeldre_par.placering_fra_grundlag(g) for g in placeringer_grundlag]
+    i_s4 = {p["record_key"] for p in placeringer}
+    holdt = sorted(k for k, v in valg.items() if v == PLACERING_HOLD_TILBAGE and k in i_s4)
     forkert = {k for k, v in valg.items() if v == PLACERING_PAR_FORKERT}
-    inaktive = set(holdt) | nej
+    inaktive = set(holdt)
     udeladt = forkert | inaktive
     aktive = [p for p in placeringer if p["record_key"] not in inaktive]
     # Parrene udledes af ALLE placeringer: en tilbageholdt post ændrer ikke, hvad klausulen siger (antal, interval).
@@ -117,7 +118,7 @@ def krydstjek_port(eksport: dict, preview: dict, pakke: dict) -> dict:
         uparret.append(u)
     res = krydstjek(par, aktive, uparret)
     res["hold_tilbage"] = holdt
-    res["par_forkert"] = sorted(forkert & placerede)
+    res["par_forkert"] = sorted(forkert & i_s4)
     res["uparret"] = _tael(udledt["uparret"])
     return res
 
