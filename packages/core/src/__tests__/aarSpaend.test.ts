@@ -113,13 +113,13 @@ test.each(['open_end', 'ongoing'])('%s bruger det seneste dødsår eller en åbe
   expect(ejerskabsSpaend(periode, person)).toEqual({ fra: 1716, til: null, omtrentlig: true, relationId: 'r1' });
 });
 
-test('en start, der kun er kendt som »senest« (-1490-†), bruges og gør spændet omtrentligt', () => {
-  const ejer = { ...person, doedSpaend: [1510, 1510] satisfies [number, number] };
+test('»-1490-†« starter ved ejerens fødsel (regel D) og er omtrentlig', () => {
+  const ejer = { ...person, foedtSpaend: [1470, 1471] satisfies [number, number], doedSpaend: [1510, 1510] satisfies [number, number] };
   const periode = { ...ejerskab, ejerperiode_type: 'until_event', ejerperiode_start_max: '1490-12-31' };
-  expect(ejerskabsSpaend(periode, ejer)).toEqual({ fra: 1490, til: 1510, omtrentlig: true, relationId: 'r1' });
+  expect(ejerskabsSpaend(periode, ejer)).toEqual({ fra: 1470, til: 1510, omtrentlig: true, relationId: 'r1' });
 });
 
-test('closed med kun seneste start (-1492-1493) bruger 1492 og er omtrentlig', () => {
+test('uden fødselsår bruges »senest«-starten (-1492-1493), og spændet er omtrentligt', () => {
   const periode = { ...ejerskab, ejerperiode_type: 'closed', ejerperiode_start_max: '1492-12-31',
     ejerperiode_end_min: '1493-01-01', ejerperiode_end_max: '1493-12-31' };
   expect(ejerskabsSpaend(periode, person)).toEqual({ fra: 1492, til: 1493, omtrentlig: true, relationId: 'r1' });

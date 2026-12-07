@@ -38,15 +38,14 @@ export function begivenhedsSpaend(kind: GeoKind, dato: GeoDato | undefined, pers
 }
 
 export function ejerskabsSpaend(e: GeoEjerskab, ejer: AppPerson): AarSpaend | null {
-  // Startens tidligste og slutningens seneste år; kendes kun den ene grænse (»-1490-†« har kun seneste start), bruges
-  // den, og spændet er omtrentligt. Mangler en ende helt, er ejerens fødsels-/dødsår yderrammen.
+  // Startens tidligste og slutningens seneste år. En ukendt start er ejerens fødselsår, en ukendt slutning ejerens
+  // dødsår (designet, regel D; også »-1490-†«). Kun når den livsdato mangler, bruges den anden grænse (»senest 1490«),
+  // så spændet ikke bliver helt åbent i den ende. Begge veje gør spændet omtrentligt.
   const periode = e.ejerperiode_type != null;
   const startMin = periode ? isoAar(e.ejerperiode_start_min) : null;
   const slutMax = periode ? isoAar(e.ejerperiode_end_max) : null;
-  const start = startMin ?? (periode ? isoAar(e.ejerperiode_start_max) : null);
-  const slut = slutMax ?? (periode ? isoAar(e.ejerperiode_end_min) : null);
-  const fra = start ?? ejer.foedtSpaend?.[0] ?? null;
-  const til = slut ?? ejer.doedSpaend?.[1] ?? null;
+  const fra = startMin ?? ejer.foedtSpaend?.[0] ?? (periode ? isoAar(e.ejerperiode_start_max) : null);
+  const til = slutMax ?? ejer.doedSpaend?.[1] ?? (periode ? isoAar(e.ejerperiode_end_min) : null);
   if (fra == null && til == null) return null;
   return { fra, til, omtrentlig: startMin == null || slutMax == null, relationId: e.relationId };
 }
