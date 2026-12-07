@@ -12,3 +12,4 @@ export * from './order';
 export * from './stream';
 export * from './media';
 export * from './aarbogsfoto';
+export * from './aarbogsfotoMobil';
