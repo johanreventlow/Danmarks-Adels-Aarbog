@@ -22,16 +22,12 @@ export const presets: Preset[] = [
     },
   },
   {
-    // Efter et trykt årbogsfoto (autotypi, ca. 1910): neutral grå fra blæk direkte til papir (uden de brune og
-    // beige mellemstop), mørke mellemtoner uden at skyggerne flyder sammen, og et let trykkorn.
+    // Efter et trykt årbogsfoto (autotypi, ca. 1910): neutral grå fra blæk til papir (brun tone 0 — standardpalettens
+    // brune og beige mellemstop blandes ud), mørke mellemtoner uden at skyggerne flyder sammen, og et let trykkorn.
+    // Skyderen »Brun tone« fører gradvist tilbage mod standardpalettens sepia.
     title: 'Årbogsfoto', method: 'gradient',
     settings: {
-      methods: {
-        gradient: {
-          stops: [{ pos: 0, color: 'ink' }, { pos: 1, color: 'paper' }],
-          contrast: 0.1, gamma: 0.9, grain: 0.35, grainSize: 1.2,
-        },
-      },
+      methods: { gradient: { warmth: 0, contrast: 0.1, gamma: 0.9, grain: 0.35, grainSize: 1.2 } },
     },
   },
   {

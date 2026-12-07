@@ -57,6 +57,8 @@ export interface GradientSettings {
   /** Trykkorn: styrke 0–1 og kornstørrelse i CSS-px. Lægges på lysheden før paletten. */
   grain: number;
   grainSize: number;
+  /** Brun tone 0–1: 0 = neutral palet fra blæk til papir, 1 = paletten med alle mellemstop. */
+  warmth: number;
 }
 
 export interface HatchSettings {

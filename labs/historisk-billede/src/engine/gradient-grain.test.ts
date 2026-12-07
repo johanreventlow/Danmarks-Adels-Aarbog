@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { grainAmount, grainAt, grainFrequency, GRAIN_MAX } from './gradient-grain';
 import { gradient } from './methods/svg-gradient-map';
+import { gradientLut } from './palette';
 import { presets } from './presets';
 import { mergeSettings, parseSettings, serializeSettings } from './settings-io';
 import type { SourceImage } from './types';
@@ -96,11 +97,37 @@ describe('Gradientkortets korn', () => {
     expect(() => parseSettings('{"version":2,"methods":{"gradient":{"grainSize":0.1}}}')).toThrow(/kornstørrelse/);
   });
 
-  it('forvalget Årbogsfoto bruger kun blæk og papir, mild kontrast og let korn', () => {
+  it('forvalget Årbogsfoto er neutralt (brun tone 0) med mild kontrast og let korn', () => {
     const preset = presets.find(entry => entry.title === 'Årbogsfoto');
     expect(preset?.method).toBe('gradient');
     const resolved = mergeSettings(preset?.settings).methods.gradient;
-    expect(resolved.stops.map(stop => stop.color)).toEqual(['ink', 'paper']);
-    expect(resolved).toMatchObject({ contrast: 0.1, gamma: 0.9, grain: 0.35 });
+    expect(resolved).toMatchObject({ warmth: 0, contrast: 0.1, gamma: 0.9, grain: 0.35 });
+  });
+});
+
+describe('Gradientkortets brune tone', () => {
+  const lutFor = (gradientOverride: object) =>
+    gradientLut(mergeSettings({ ...base, methods: { gradient: gradientOverride } }), 'transparent');
+  const rgb = (lut: Uint8ClampedArray, i: number) => Array.from(lut.slice(i * 3, i * 3 + 3));
+  // Varme som rød minus blå i en mellemtone.
+  const warmthAt = (lut: Uint8ClampedArray, i: number) => rgb(lut, i)[0] - rgb(lut, i)[2];
+
+  it('er 1 som standard, så paletten er uændret', () => {
+    expect(mergeSettings().methods.gradient.warmth).toBe(1);
+  });
+
+  it('0 giver samme palet som kun blæk og papir', () => {
+    expect(lutFor({ warmth: 0 })).toEqual(lutFor({ stops: [{ pos: 0, color: 'ink' }, { pos: 1, color: 'paper' }] }));
+  });
+
+  it('vokser jævnt i brunt fra 0 til 1 i mellemtonerne og rører ikke blæk og papir', () => {
+    const values = [0, 0.5, 1].map(warmth => warmthAt(lutFor({ warmth }), 128));
+    expect(values[0]).toBeLessThan(values[1]);
+    expect(values[1]).toBeLessThan(values[2]);
+    for (const i of [0, 255]) expect(rgb(lutFor({ warmth: 0.3 }), i)).toEqual(rgb(lutFor({ warmth: 1 }), i));
+  });
+
+  it('valideres i JSON', () => {
+    expect(() => parseSettings('{"version":2,"methods":{"gradient":{"warmth":2}}}')).toThrow(/brune tone/);
   });
 });

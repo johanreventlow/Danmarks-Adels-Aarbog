@@ -69,15 +69,20 @@ export const DEFAULT_PAPER = color.surfaceRaised;
 // gamma, så det matcher stregerne, der kun følger de fælles toneindstillinger (intet spring i mørkhed).
 export function gradientLut(settings: LabSettings, mode: ExportMode = 'shown', ownTone = true): Uint8ClampedArray {
   const { global, methods } = settings;
-  const { stops, goldAccent, toneBias, contrast, gamma } = methods.gradient;
+  const { stops, goldAccent, toneBias, contrast, gamma, warmth } = methods.gradient;
   // Først de fælles toneindstillinger, så gradientkortets egne (kontrast om midten og gamma).
   const shared = buildToneLut(global, global.inkIntensity);
   const toneLut = ownTone ? shared.map(l => applyTone(l, { brightness: 0, contrast, gamma })) : shared;
-  const lut = buildLut(stops.map(stop => ({ pos: stop.pos, color: stopHex(stop.color, global) })), {
-    goldAccent: { ...goldAccent, color: color.gold },
-    toneBias,
-    toneLut,
-  });
+  const options = { goldAccent: { ...goldAccent, color: color.gold }, toneBias, toneLut };
+  const resolved = stops.map(stop => ({ pos: stop.pos, color: stopHex(stop.color, global) }));
+  let lut = buildLut(resolved, options);
+  // Brun tone: blander den fulde palet med en neutral palet fra det mørkeste til det lyseste stop (mellemstoppene
+  // udeladt). 1 = paletten som den er, 0 = neutral grå fra blæk til papir. Kun temaets farver indgår.
+  if (warmth < 1 && resolved.length > 2) {
+    const byPos = [...resolved].sort((a, b) => a.pos - b.pos);
+    const neutral = buildLut([{ pos: 0, color: byPos[0].color }, { pos: 1, color: byPos[byPos.length - 1].color }], options);
+    lut = lut.map((value, i) => Math.round(neutral[i] + (value - neutral[i]) * warmth));
+  }
   return mode === 'shown' && effectiveBlend(global) === 'multiply'
     ? compensateForMultiply(lut, paperHex(global))
     : lut;
