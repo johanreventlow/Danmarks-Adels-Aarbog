@@ -798,11 +798,11 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (7b L1a · import-evidenswritere)
+      - name: Opgradering fra prods skema (slægtens våben · koblinger og mærke)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 7ab5f377 = kort-spor2-koordinater, prods SQL fra 4/12 §87 (DB-filerne identiske med main 8b5a4856).
-        # Kort spor 2's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-        run: bash tests/sql/test-import-evidens-upgrade.sh ci_import_evidens_upgrade 7ab5f377
+        # 31dd18fd = import-evidens-l1a, prods SQL efter 4/12 §89 (blokkens sha256 c74c595b… = den kørte).
+        # 7b L1a's upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        run: bash tests/sql/test-slaegtens-vaaben-upgrade.sh ci_slaegtens_vaaben_upgrade 31dd18fd
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
