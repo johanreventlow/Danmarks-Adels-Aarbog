@@ -5,7 +5,8 @@ import { kortPopupTekst } from '../kortPopupTekst';
 // Opdigtede steder (repoet er offentligt; ingen virkelige personer eller datoer).
 const punkt = (p: Partial<GeoPoint>): GeoPoint => ({
   placeId: 'p1', navn: 'Sted', lat: 55.5, lon: 10.5, kind: 'fødsel', personId: 'per1',
-  estateId: null, unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null, ...p,
+  estateId: null, unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false, ...p,
 });
 
 describe('kortPopupTekst (kort spor 2)', () => {
@@ -51,7 +52,7 @@ describe('kortPopupTekst (kort spor 2)', () => {
   });
 
   it('ældre punkt uden de nye felter: kun navnet', () => {
-    const gammel = { placeId: 'p1', navn: 'Sted', lat: 1, lon: 1, kind: 'død', personId: 'x', estateId: null, unionId: null, year: null } as unknown as GeoPoint;
+    const gammel = { placeId: 'p1', navn: 'Sted', lat: 1, lon: 1, kind: 'død', personId: 'x', estateId: null, unionId: null, year: null, aar: [], aarUfuldstaendig: false } as unknown as GeoPoint;
     expect(kortPopupTekst(gammel)).toBe('Sted');
   });
 });

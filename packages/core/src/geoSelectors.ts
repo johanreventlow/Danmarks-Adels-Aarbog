@@ -1,6 +1,6 @@
 // Rene selektorer over Geo (kort), i @daa/core. Samme kontrakt som selectors.ts: rene,
 // testbare funktioner som kort-fladerne kalder frem for at grave i geo-indekserne direkte.
-import type { Geo, GeoKind, GeoPoint } from './types';
+import type { Geo, GeoKind, GeoPoint, Periode } from './types';
 
 // Rækkefølge for et livskort: fakta ordnes kronologisk-tematisk (fødsel → … → begravelse).
 // Alle GeoKind SKAL være med (estate optræder aldrig i byPerson, men holder typen udtømmende).
@@ -69,17 +69,17 @@ export function filterByLineage(
   );
 }
 
-// Tids-slider: behold punkter hvis år ligger i [from, to] (åbne grænser = null). Punkter uden
-// år udelades når mindst én grænse er sat; med begge grænser null returneres alt uændret.
-export function filterByYearRange(
-  points: GeoPoint[],
-  from: number | null,
-  to: number | null,
-): GeoPoint[] {
-  if (from == null && to == null) return points;
-  return points.filter(
-    (p) => p.year != null && (from == null || p.year >= from) && (to == null || p.year <= to),
-  );
+export function periodeStatus(
+  p: Pick<GeoPoint, 'aar' | 'aarUfuldstaendig'>,
+  periode: Periode,
+): 'inde' | 'ude' | 'uden-aar' {
+  let harSpaend = false;
+  for (const { fra, til } of p.aar) {
+    if (fra == null && til == null) continue;
+    harSpaend = true;
+    if ((fra == null || fra <= periode.til) && (til == null || til >= periode.fra)) return 'inde';
+  }
+  return !harSpaend || p.aarUfuldstaendig ? 'uden-aar' : 'ude';
 }
 
 // Bounding-box til at tilpasse kort-viewport. null hvis ingen punkter.

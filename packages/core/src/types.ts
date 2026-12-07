@@ -85,8 +85,9 @@ export type RawPlace = {
   koord_sikkerhed?: string | null; // 'sikker' | 'omtrentlig' | null
 };
 // Geografisk-bærende fakta (fødsel/dåb/død/begravelse/bisættelse på person; vielse på family).
-// fact har ingen dato-kolonne (datoer bor i evidenslaget) → år udledes af personens born/died.
+// Id bruges til at slå den valgte påstands dato op i evidenslaget.
 export type RawFact = {
+  id?: number | string;
   subjekt_type: string;
   subjekt_id: number | string;
   faktatype: string | null;
@@ -252,6 +253,35 @@ export type Model = {
 // (kirke, slagmark, …) tilføjes her uden at røre kort-fladerne. Se buildGeo.ts.
 export type GeoKind = 'estate' | 'fødsel' | 'dåb' | 'død' | 'begravelse' | 'bisættelse' | 'vielse';
 
+export type AarSpaend = {
+  fra: number | null;
+  til: number | null;
+  omtrentlig: boolean;
+  relationId: string | null;
+};
+
+export type Periode = { fra: number; til: number }; // Helår, inklusive.
+
+export type GeoDato = {
+  date_min: string | null;
+  date_max: string | null;
+  date_qualifier: string | null;
+  date_certainty: string | null;
+  date_raw: string | null;
+  omstridt: boolean;
+};
+
+export type GeoEjerskab = {
+  relationId: string;
+  personId: string;
+  estateId: string;
+  ejerperiode_start_min: string | null;
+  ejerperiode_start_max: string | null;
+  ejerperiode_end_min: string | null;
+  ejerperiode_end_max: string | null;
+  ejerperiode_type: string | null;
+};
+
 export type GeoPoint = {
   placeId: string;
   navn: string; // stednavn (place.navn)
@@ -261,7 +291,9 @@ export type GeoPoint = {
   personId: string | null; // kanonisk person-id (fødsel/dåb/død/begravelse/bisættelse); null for gods/vielse
   estateId: string | null; // sat når kind === 'estate'
   unionId: string | null; // union-id ('f' + family_id, jf. buildModel.unionById) når kind === 'vielse'
-  year: number | null; // udledt af person.born/died for fødsel/død; ellers null
+  year: number | null; // Fra person.born/died ved fødsel/død eller union.year ved vielse.
+  aar: AarSpaend[];
+  aarUfuldstaendig: boolean; // Mindst ét synligt ejerskab uden spænd.
   // Kort spor 2. For begivenheder: navn/placeId/stedType er det oprindelige steds (ikke långiverens),
   // laantFra er långiverens navn. For gods: navn = godsets navn, placeId/stedType = stedet punktet
   // stammer fra (godssted, ellers sognet), laantFra = det sted koordinaten er lånt fra.

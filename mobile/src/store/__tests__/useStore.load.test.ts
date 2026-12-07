@@ -21,6 +21,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 const punkt: GeoPoint = {
   placeId: '10', navn: 'Prøveby', lat: 55, lon: 10, kind: 'fødsel', personId: '1',
   estateId: null, unionId: null, year: null, stedType: 'by', omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false,
 };
 const geoSvar: Geo = { ...EMPTY_GEO, points: [punkt], byPerson: { '1': [punkt] } };
 

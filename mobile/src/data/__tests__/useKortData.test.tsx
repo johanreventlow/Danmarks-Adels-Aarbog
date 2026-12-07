@@ -13,6 +13,7 @@ jest.mock('../load', () => ({ loadFromSupabase: () => new Promise(() => {}) }));
 const punkt: GeoPoint = {
   placeId: '10', navn: 'Prøveby', lat: 55, lon: 10, kind: 'fødsel', personId: '1',
   estateId: null, unionId: null, year: 2000, stedType: 'by', omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false,
 };
 const model = buildModel({
   persons: [{ id: '1', name: 'Liv Prøvesen', born: 2000, died: null, years: '', title: '', bio: '', privat: false, koen: null }],

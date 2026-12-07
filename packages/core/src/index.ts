@@ -21,6 +21,7 @@ export type { OploesValg } from './relativeDates';
 export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
 export * from './buildGeo';
+export * from './aarSpaend';
 export * from './geoSelectors';
 export * from './buildModel';
 export * from './tree';
@@ -77,6 +78,10 @@ export type {
   GeoKind,
   GeoPoint,
   Geo,
+  AarSpaend,
+  Periode,
+  GeoDato,
+  GeoEjerskab,
 } from './types';
 export * from './b6Note';
 export * from './bogensOrden';

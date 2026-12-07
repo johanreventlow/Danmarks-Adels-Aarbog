@@ -12,6 +12,7 @@ import { GeoMap } from '../GeoMap';
 const LAANT: GeoPoint = {
   placeId: 'p1', navn: 'Huset', lat: 55.6, lon: 12.6, kind: 'fødsel', personId: 'per1', estateId: null, unionId: null,
   year: null, stedType: 'bygning', omtrentlig: true, laantFra: 'Bydel',
+  aar: [], aarUfuldstaendig: false,
 };
 const SIKKER: GeoPoint = { ...LAANT, placeId: 'p2', navn: 'Købstad', stedType: 'by', omtrentlig: false, laantFra: null };
 

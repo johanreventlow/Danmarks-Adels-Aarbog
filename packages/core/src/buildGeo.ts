@@ -11,9 +11,10 @@
 // er med i den collapsed + privat-filtrerede db (`persons`) — en privat/levende person er
 // allerede sorteret fra dér, så deres fakta giver intet punkt.
 //
-// fact har ingen dato-kolonne (datoer bor i evidenslaget) → år udledes af personens born/died.
+// Årsspænd kommer fra personens livsdatoer, faktaenes valgte påstande og synlige ejeres ejerskaber.
+import { begivenhedsSpaend, ejerskabsSpaend } from './aarSpaend';
 import { effektivKoordinat, type EffektivKoordinat } from './effektivKoordinat';
-import type { AppPerson, Geo, GeoKind, GeoPoint, RawEstate, RawFact, RawPlace, Union } from './types';
+import type { AppPerson, Geo, GeoDato, GeoEjerskab, GeoKind, GeoPoint, RawEstate, RawFact, RawPlace, Union } from './types';
 
 // Person-faktatype → GeoKind. Nye "location-tags" tilføjes her (og i GeoKind).
 const PERSON_FAKTA: Record<string, GeoKind> = {
@@ -30,10 +31,13 @@ type BuildGeoInput = {
   places: RawPlace[];
   persons: AppPerson[]; // COLLAPSED + privat-filtreret db.persons (RLS-gate + fødsels-/døds-år)
   unions: Union[]; // family_id → partnere (til vielse-punkter); union.id = 'f' + family_id
+  datoer?: Record<string, GeoDato>; // Tilvælger begivenhedsspænd. Nøgle = fact-id som streng.
+  ejerskaber?: GeoEjerskab[];
+  estateIdKanonisk?: (id: string) => string;
 };
 
 export function buildGeo(
-  { facts, estates, places, persons, unions }: BuildGeoInput,
+  { facts, estates, places, persons, unions, datoer, ejerskaber = [], estateIdKanonisk = (id) => id }: BuildGeoInput,
   // samme_som-collapse: fakta-subjekter kanoniseres, så et punkt for et foldet alias
   // havner på den kanoniske person. Default {} for bagudkompat i tests.
   canonicalIdById: Record<string, string> = {},
@@ -58,7 +62,7 @@ export function buildGeo(
   const byPerson: Record<string, GeoPoint[]> = {};
   const byEstate: Record<string, GeoPoint> = {};
 
-  // Byg et GeoPoint med all-null-defaults; kun de relevante felter overskrives pr. kind.
+  // Byg et GeoPoint med fælles standardværdier; kun de relevante felter overskrives pr. kind.
   // Ét sted at redigere når GeoPoint får et nyt felt eller et nyt kind tilføjes.
   const mkPoint = (
     placeId: string,
@@ -73,6 +77,8 @@ export function buildGeo(
     estateId: null,
     unionId: null,
     year: null,
+    aar: [],
+    aarUfuldstaendig: false,
     stedType: pl.type,
     omtrentlig: pl.omtrentlig,
     laantFra: pl.laantFra,
@@ -104,6 +110,22 @@ export function buildGeo(
     byEstate[String(e.id)] = pt;
   });
 
+  for (const e of ejerskaber) {
+    const ejer = personById.get(e.personId);
+    if (!ejer) continue;
+    const punkt = byEstate[estateIdKanonisk(e.estateId)];
+    if (!punkt) continue;
+    const spaend = ejerskabsSpaend(e, ejer);
+    if (spaend) punkt.aar.push(spaend);
+    else punkt.aarUfuldstaendig = true;
+  }
+
+  const begivenhedsAar = (f: RawFact, kind: GeoKind, person?: AppPerson) => {
+    if (!datoer || f.id == null) return [];
+    const spaend = begivenhedsSpaend(kind, datoer[String(f.id)], person);
+    return spaend ? [spaend] : [];
+  };
+
   // Person- og familie-fakta-punkter.
   (facts || []).forEach((f) => {
     if (f.sted_id == null) return;
@@ -118,7 +140,7 @@ export function buildGeo(
       const person = personById.get(pid);
       if (!person) return; // RLS: privat/foldet-væk person → intet punkt
       const year = kind === 'fødsel' ? person.born : kind === 'død' ? person.died : null;
-      const pt = mkPoint(String(f.sted_id), pl, { kind, personId: pid, year });
+      const pt = mkPoint(String(f.sted_id), pl, { kind, personId: pid, year, aar: begivenhedsAar(f, kind, person) });
       points.push(pt);
       (byPerson[pid] = byPerson[pid] || []).push(pt);
     } else if (f.subjekt_type === 'family' && ft === 'vielse') {
@@ -135,6 +157,7 @@ export function buildGeo(
         kind: 'vielse',
         unionId: u.id, // app-konvention: 'f' + family_id (→ buildModel.unionById)
         year: u.year ?? null,
+        aar: begivenhedsAar(f, 'vielse'),
       });
       points.push(pt);
       // Livskort: ægteskabet hører til begge synlige partnere.
