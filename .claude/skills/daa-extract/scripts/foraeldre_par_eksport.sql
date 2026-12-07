@@ -1,14 +1,16 @@
+\set QUIET on
 -- 7b L1b: eksport af børneklausuler og S3-navne til foraeldre_par.py (udled_par). Kun læsning, ÉN forespørgsel
 -- (ingen CREATE, da BEGIN READ ONLY forbyder det).
--- Brug: psql -X -A -t -v import_id=<uuid> -f foraeldre_par_eksport.sql > eksport.json
+-- Brug: psql -q -X -A -t -v import_id=<uuid> -f foraeldre_par_eksport.sql > eksport.json
 -- Output: ÉT JSON-dokument {"klausuler": [...], "s3_navne": [...]}. Placeringer kommer fra S4-previewen
 -- (foraeldre_par.placeringer_fra_preview), ikke fra databasen. Teksten selv eksporteres ikke, kun tegnspænd.
 --   klausuler: {record_key, occurrence_id, char_from, char_to, ref}   ref = private.relation_child_ref(fragment);
 --              tegnspænd 0-baseret, halvåbent, i occurrence-teksten. ref kan være null eller mangle nr_from
 --              (-> klausul_ulaeselig i Python).
 --   s3_navne:  {predicate, interpretation_key, record_key, fornavn_foldet}
---              relation.child  : record_key = forælderens record, navn = barnets fornavn (party child)
---              relation.parent : record_key = barnets record,    navn = forælderens fornavn (party parent)
+--              relation.child  : record_key = forælderens record, navn = barnets fornavn (value->>'raw')
+--              relation.parent : record_key = barnets record,    navn = forælderens fornavn (value->>'raw')
+--                                (raw med »slægtled« udeladt: klausulstien)
 --              person.name     : record_key = recordens hovedperson (ikke ægtefælle-party), navn = eget fornavn
 --              Kun det foldede (NFC, små bogstaver) første alfabetiske ord.
 -- Records = importens INSERT'ede private.source_record med accepteret anker.
@@ -59,18 +61,18 @@ navn AS (
   WHERE i.predicate = 'person.name' AND i.status IN ('accepted', 'proposed')
 ),
 navneliste AS (
-  -- relation.child / relation.parent: navnet på den anden part (party child hhv. parent)
+  -- relation.child / relation.parent: på S3-stadiet er parterne ikke oprettet; value->>'raw' er den anden parts
+  -- navn. Råværdier med »slægtled« er klausuler og dækkes af klausulstien.
   SELECT DISTINCT jsonb_build_object('predicate', ri.predicate, 'interpretation_key', ri.interpretation_key,
-           'record_key', rec.record_key, 'fornavn_foldet', nv.fornavn) AS n
+           'record_key', rec.record_key,
+           'fornavn_foldet', lower((regexp_match(normalize(ri.value->>'raw', NFC), '[[:alpha:]æøåÆØÅ]+'))[1])) AS n
   FROM private.interpretation_current ri
   JOIN private.interpretation_observation io ON io.interpretation_id = ri.id AND io.evidence_role = 'supporting'
   JOIN private.source_observation o ON o.id = io.observation_id
   JOIN rec ON rec.occurrence_id = o.occurrence_id
-  JOIN private.interpretation_party_current pc ON pc.interpretation_key = ri.interpretation_key
-   AND pc.party_role = CASE ri.predicate WHEN 'relation.child' THEN 'child' ELSE 'parent' END
-  JOIN navn nv ON nv.persona_id = pc.source_persona_id
   WHERE ri.predicate IN ('relation.child', 'relation.parent') AND ri.status IN ('accepted', 'proposed')
-    AND nv.fornavn IS NOT NULL
+    AND ri.value->>'raw' IS NOT NULL AND ri.value->>'raw' !~* 'slægtled'
+    AND (regexp_match(normalize(ri.value->>'raw', NFC), '[[:alpha:]æøåÆØÅ]+'))[1] IS NOT NULL
   UNION
   -- person.name: recordens egne personer, dog ikke ægtefælle-/barn-/forælder-parter
   SELECT DISTINCT jsonb_build_object('predicate', 'person.name', 'interpretation_key', nv.interpretation_key,
