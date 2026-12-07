@@ -97,11 +97,11 @@ describe('Gradientkortets korn', () => {
     expect(() => parseSettings('{"version":2,"methods":{"gradient":{"grainSize":0.1}}}')).toThrow(/kornstørrelse/);
   });
 
-  it('forvalget Årbogsfoto er neutralt (brun tone 0) med mild kontrast og let korn', () => {
+  it('forvalget Årbogsfoto har brun tone 0,4, mild kontrast og let korn', () => {
     const preset = presets.find(entry => entry.title === 'Årbogsfoto');
     expect(preset?.method).toBe('gradient');
     const resolved = mergeSettings(preset?.settings).methods.gradient;
-    expect(resolved).toMatchObject({ warmth: 0, contrast: 0.1, gamma: 0.9, grain: 0.35 });
+    expect(resolved).toMatchObject({ warmth: 0.4, contrast: 0.1, gamma: 0.9, grain: 0.35 });
   });
 });
 
