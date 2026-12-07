@@ -125,6 +125,17 @@ describe('StedPlacering', () => {
     expect(mocks.liste).toHaveBeenCalledTimes(2);
   });
 
+  it('slettes stedet under gem, vises fejlen læsbart selv om rækken forsvinder ved genindlæsning', async () => {
+    mocks.submit.mockRejectedValue(visFejl('KORTRED_STED_UKENDT: sted 3 findes ikke'));
+    mocks.liste.mockResolvedValueOnce(LISTE).mockResolvedValue({ ...LISTE, steder: LISTE.steder.filter((s) => s.id !== '3') });
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Sted 3 findes ikke/)).toBeTruthy();
+    expect(screen.queryByText(/KORTRED_STED_UKENDT/)).toBeNull();
+  });
+
   it('en række låst af 7b har ingen Gem-knap', async () => {
     monter();
     await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));

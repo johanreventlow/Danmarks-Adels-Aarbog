@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   handlers: {} as Record<string, (e?: unknown) => void>,
   markerOpts: [] as unknown[],
   dragend: null as null | (() => void),
+  easeTo: [] as unknown[],
 }));
 
 vi.mock('maplibre-gl', () => {
@@ -17,7 +18,7 @@ vi.mock('maplibre-gl', () => {
     addSource() {}
     addLayer() {}
     getSource() { return undefined; }
-    easeTo() {}
+    easeTo(o: unknown) { m.easeTo.push(o); }
     remove() {}
   }
   class FakeMarker {
@@ -32,7 +33,7 @@ vi.mock('maplibre-gl', () => {
   return { default: { Map: FakeMap, Marker: FakeMarker, NavigationControl: FakeNav } };
 });
 
-afterEach(() => { cleanup(); m.markerOpts.length = 0; m.dragend = null; });
+afterEach(() => { cleanup(); m.markerOpts.length = 0; m.easeTo.length = 0; m.dragend = null; });
 
 describe('PlaceringsKort', () => {
   it('klik på kortet melder nålens position', () => {
@@ -48,5 +49,17 @@ describe('PlaceringsKort', () => {
     expect(m.markerOpts[0]).toMatchObject({ draggable: true });
     m.dragend?.();
     expect(onNål).toHaveBeenCalledWith({ lat: 56.5, lon: 11.5 });
+  });
+
+  it('kortet centreres kun, når midtpunktet skifter — ikke ved klik, træk eller ny nål', () => {
+    const onNål = vi.fn();
+    const { rerender } = render(<PlaceringsKort center={[10, 55]} nål={null} naboer={[]} onNål={onNål} />);
+    m.handlers.click({ lngLat: { lat: 55.5, lng: 10.5 } });
+    rerender(<PlaceringsKort center={[10, 55]} nål={{ lat: 55.5, lon: 10.5 }} naboer={[]} onNål={onNål} />);
+    m.dragend?.();
+    rerender(<PlaceringsKort center={[10, 55]} nål={{ lat: 56.5, lon: 11.5 }} naboer={[]} onNål={onNål} />);
+    expect(m.easeTo).toHaveLength(0);
+    rerender(<PlaceringsKort center={[12, 56]} nål={null} naboer={[]} onNål={onNål} />);
+    expect(m.easeTo).toEqual([{ center: [12, 56], zoom: 9 }]);
   });
 });

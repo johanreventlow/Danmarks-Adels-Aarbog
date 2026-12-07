@@ -56,12 +56,15 @@ export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Kun når selve midtpunktet ændrer sig (ny række) — ikke ved nål-flyt, tastetryk eller nyt array med samme tal.
+  const clon = center ? center[0] : null;
+  const clat = center ? center[1] : null;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     if (forsteCenter.current) { forsteCenter.current = false; return; }
-    if (center) map.easeTo({ center, zoom: 9 });
-  }, [center]);
+    if (clon != null && clat != null) map.easeTo({ center: [clon, clat], zoom: 9 });
+  }, [clon, clat]);
 
   useEffect(() => {
     const map = mapRef.current;

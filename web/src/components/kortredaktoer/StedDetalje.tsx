@@ -61,7 +61,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
 
       <div style={{ marginTop: 14 }}>
         <Suspense fallback={<MapFallback height={360} />}>
-          <PlaceringsKort center={nål ? [nål.lon, nål.lat] : raekke.center} nål={nål} naboer={naboer} onNål={raekke.laast ? () => {} : fraKort} />
+          <PlaceringsKort center={raekke.center} nål={nål} naboer={naboer} onNål={raekke.laast ? () => {} : fraKort} />
         </Suspense>
       </div>
 

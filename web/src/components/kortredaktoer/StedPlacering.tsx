@@ -143,7 +143,11 @@ export function StedPlacering({ role, dryRun, fortryd }: {
             </div>
           </>
         ) : (
-          <div style={{ padding: 24, fontSize: 14, color: T.inkMuted }}>Vælg et sted eller et gods i listen for at placere det på kortet.</div>
+          <div style={{ padding: 24, fontSize: 14, color: T.inkMuted }}>
+            {fejl ? <div role="alert" style={{ fontSize: 13, color: T.danger, marginBottom: 12 }}>{fejl}</div> : null}
+            {besked ? <pre style={{ fontSize: 12, whiteSpace: 'pre-wrap', marginBottom: 12 }}>{besked}</pre> : null}
+            Vælg et sted eller et gods i listen for at placere det på kortet.
+          </div>
         )}
       </div>
     </div>
