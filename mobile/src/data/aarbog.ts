@@ -6,7 +6,6 @@ import { useCallback, useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { personerMedBillede } from './personerMedBillede';
 import type { RawMedia } from './types';
-import { vaabenSide } from './vaaben';
 
 const INGEN_MEDIER: RawMedia[] = [];
 
@@ -35,9 +34,7 @@ export function useAarbogFeedgrundlag() {
     rawMedia: (id ? aux?.mediaBy[id] : undefined) ?? INGEN_MEDIER,
   }), [model, aux]);
 
-  // Helmodellens våben tilhører Reventlow.
-  const reventlowMedier = useMemo(() => (aux ? vaabenSide(aux).hoved?.media : null) ?? INGEN_MEDIER, [aux]);
-  return { harModel: model !== null, biosStatus, loadEpoch, bygFeed, personTilKort, reventlowMedier };
+  return { harModel: model !== null, biosStatus, loadEpoch, bygFeed, personTilKort };
 }
 
 // Projektejeren 6/12: forsiden har ikke længere Dagens blad. Mobilen bruger derfor samme drosling som web,

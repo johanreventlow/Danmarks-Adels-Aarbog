@@ -1,21 +1,16 @@
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { CrestRing } from '@/components/CrestRing';
-import { SignedImage } from '@/components/SignedImage';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
 import { TabTopBar } from '@/components/TabTopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { counts } from '@/data/selectors';
 import { findSlaegt } from '@/data/slaegter';
-import type { RawMedia } from '@/data/types';
-import { vaabenSide } from '@/data/vaaben';
-import { useObjektMedia } from '@/lib/media';
 import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
-
-const INGEN_MEDIER: RawMedia[] = [];
 
 type Felt = { etiket: string; titel: string; tekst: string; href: Href };
 
@@ -28,10 +23,6 @@ export default function SlaegtensSide() {
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
   const { data } = usePraesensGrundlag();
-  const medier = useMemo(() => (aux ? vaabenSide(aux).hoved?.media : null) ?? INGEN_MEDIER, [aux]);
-  const billede = useObjektMedia(medier).items[0];
-  const [fejletUri, setFejletUri] = useState<string>();
-  const vaabenUri = billede && billede.uri !== fejletUri ? billede.uri : undefined;
   const slaegt = findSlaegt(slug);
   if (!slaegt) return null; // ukendte slægter håndteres i layoutet
 
@@ -54,12 +45,14 @@ export default function SlaegtensSide() {
     ],
   ];
 
-  const vaaben = (size: number) => vaabenUri ? (
-    <SignedImage
-      uri={vaabenUri}
+  // Stor tegning i hovedet, det brunlige mærke i topbjælken (som web's forside og slægtsbjælke).
+  const vaaben = (size: number, kilde: 'stor' | 'maerke') => slaegt.vaaben ? (
+    <Image
+      source={slaegt.vaaben[kilde]}
       style={{ width: size, height: size }}
       contentFit="contain"
-      onError={() => setFejletUri(vaabenUri)}
+      accessible={kilde === 'stor'}
+      accessibilityLabel={kilde === 'stor' ? `${slaegt.navn}s våben` : undefined}
     />
   ) : (
     <CrestRing letter={slaegt.navn[0]} size={size} />
@@ -69,7 +62,7 @@ export default function SlaegtensSide() {
     <View style={styles.screen}>
       <TabTopBar
         title={slaegt.navn}
-        brand={{ synligt: visNavn, ikon: visNavn ? vaaben(NavigationSize.smallCrest) : null }}
+        brand={{ synligt: visNavn, ikon: visNavn ? vaaben(NavigationSize.smallCrest, 'maerke') : null }}
         action={
           <Pressable accessibilityRole="button" onPress={aabnArk} style={styles.skift}>
             <View style={styles.pille}><BtnLabel color={Colors.bordeaux}>Skift slægt ▾</BtnLabel></View>
@@ -81,7 +74,7 @@ export default function SlaegtensSide() {
         onScroll={(e) => setVisNavn(hovedHoejde > 0 && e.nativeEvent.contentOffset.y >= hovedHoejde + Space[5])}
         scrollEventThrottle={32}>
         <View style={styles.hero} onLayout={(e) => setHovedHoejde(e.nativeEvent.layout.height)}>
-          {vaaben(NavigationSize.heroCrest)}
+          {vaaben(NavigationSize.heroCrest, 'stor')}
           <Kicker color={Colors.goldInk} style={styles.kicker}>
             SLÆGT{slaegt.udgave ? ` · ${slaegt.udgave}` : ''}
           </Kicker>
