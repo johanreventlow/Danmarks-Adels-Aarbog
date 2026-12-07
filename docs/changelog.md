@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
+
+Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.
+
+- **Mobilens billedstribe** viser alle billeder i årbogstonen. Lightboxen viser originalfarverne, som på web. Mobilen har
+  intet trykkorn, fordi telefonens SVG-filtre ikke kan lave det.
+- **Udviklerskærm** (`/dev/aarbogsfoto`, kun i udviklerbygninger): original, telefonens filter og webfacit side om side.
+  Målt i iPhone-simulatoren afviger maleriet 1,8 trin i gennemsnit fra webfacit (skala 0–255). Afprøvet med prod-data på
+  en rigtig iPhone; Android er ikke afprøvet på en enhed endnu.
+- **Rettet under afprøvningen:** billederne sad i en for smal ramme med beige kant, fordi filtret ikke blev tegnet om,
+  når rammen fik billedets bredde.
+- **Versionsreserve:** tonens tal passer kun til react-native-svg 15.15.4. Med en anden version viser appen
+  originalbillederne, og en test fejler, indtil tonen er afprøvet på telefonerne.
+
 ## 2026-12-07 — Uploadede billeder med gennemsigtig baggrund beholder den (#670)
 
 Et våbenskjold i PNG mistede sin gennemsigtige baggrund ved upload i redaktionen: alle tre størrelser blev gemt som JPEG,
