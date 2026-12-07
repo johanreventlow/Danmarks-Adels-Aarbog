@@ -124,3 +124,4 @@ export * from './soeg';
 export * from './stamtraeFokus';
 // #600: blød bindestreg + mellemrum fra PDF'ens orddeling samles i visningen.
 export * from './orddeling';
+export * from './vaabenOversigt';
