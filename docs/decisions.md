@@ -22,6 +22,17 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 8. **Kildehenvisningen er label med side + promotionsbinding.** Bogtekst kopieres ikke ind i `citat_tekst`.
 9. **Genkørsel efter fortrydelse genåbner samme import** (`fortrudt` → `forberedt`).
 
+**Gennemsynspunkterne (a)-(d) (projektejeren 7/12):** (a)-(c) ja. Det betyder:
+- accept af ægteskaber, der får en familie, og af ægtefællernes årstal;
+- ændringer i prod-funktionerne `decide_source_persona_identity`, `relation_binding_state`,
+  `validate_reimport_authorization_payload` og eventuelt `red_fortryd_change_set`;
+- de fem unummererede får ingen placering, og deres slægt vælges på kort.
+
+(d) »jeg synes ikke det er noget problem at posten bare bliver publiceret, hvis man kan. Ellers så vent til L2.« En
+hovedpost, der er samme person som en offentlig prod-person, får sin tekst publiceret på den person ved aktiveringen
+(planens Task 4b). Fakta, familier og medlemskab venter til L2. Task 4b bygges kun, hvis gate-målingen finder mindst
+én sådan post.
+
 **Reviewbudget overskredet med projektejerens tilladelse (7/12):** planen fik tre Codex-runder i stedet for to,
 fordi rettelserne i runde 2 ikke var gennemgået. Runde 3's smallere fund er rettet som reglerne R1-R4 i planens bilag.
 Der kommer ingen runde 4.
