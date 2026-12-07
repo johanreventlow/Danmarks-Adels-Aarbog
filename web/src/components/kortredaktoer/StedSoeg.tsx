@@ -36,7 +36,7 @@ export function StedSoeg({ startTekst, naer, onVaelg, soeg = soegSted }: {
   return (
     <form onSubmit={indsend} style={{ flex: '1 1 270px', minWidth: 0, fontSize: 13 }}>
       <div style={{ display: 'flex', gap: 6 }}>
-        <input aria-label="Søg sted på kortet" placeholder="Søg sted på kortet" value={tekst} disabled={venter}
+        <input aria-label="Søg sted på kortet" placeholder="Søg sted på kortet" value={tekst} readOnly={venter}
           onChange={(e) => { setTekst(e.target.value); setStatus({ art: 'klar' }); }}
           style={{ flex: 1, minWidth: 0, border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' }} />
         <button type="submit" disabled={venter || !tekst.trim()}

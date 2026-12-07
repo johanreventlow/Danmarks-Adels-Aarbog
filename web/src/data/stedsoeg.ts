@@ -23,6 +23,8 @@ export function typeEtiket(category: string, type: string): string {
 
 let sidsteKald = -Infinity;
 let koe = Promise.resolve();
+// Nominatims brugsregler kræver, at ens forespørgsler ikke sendes igen: svar gemmes pr. URL i sessionen.
+const cache = new Map<string, StedHit[]>();
 
 export async function soegSted(q: string, {
   naer,
@@ -47,6 +49,10 @@ export async function soegSted(q: string, {
     url.searchParams.set('viewbox', [lon - 1, lat + 1, lon + 1, lat - 1].join(','));
   }
 
+  const noegle = url.toString();
+  const gemt = cache.get(noegle);
+  if (gemt) return gemt;
+
   const kald = koe.then(async () => {
     const tid = nu();
     const pause = sidsteKald + 1000 - tid;
@@ -57,13 +63,15 @@ export async function soegSted(q: string, {
       const svar = await fetchFn(url);
       if (!svar.ok) throw new Error(String(svar.status));
       const data: NominatimHit[] = await svar.json();
-      return data.flatMap((hit) => {
+      const hits = data.flatMap((hit) => {
         const lat = Number.parseFloat(hit.lat);
         const lon = Number.parseFloat(hit.lon);
         if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return [];
         const [foerste, ...resten] = hit.display_name.split(',').map((led) => led.trim());
         return [{ navn: hit.name?.trim() || foerste, type: typeEtiket(hit.category, hit.type), omraade: resten.join(', '), lat, lon }];
       });
+      cache.set(noegle, hits);
+      return hits;
     } catch {
       throw new StedsoegFejl('Søgningen svarer ikke lige nu. Prøv igen om lidt.');
     }

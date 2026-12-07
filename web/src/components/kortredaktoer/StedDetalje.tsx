@@ -63,7 +63,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
         ) : null}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', alignItems: 'start', marginTop: 8 }}>
-          <StedSoeg startTekst={raekke.navn} naer={raekke.center} onVaelg={(h) => setFokus({ lat: h.lat, lon: h.lon })} />
+          <StedSoeg startTekst={raekke.navn === '(uden navn)' ? '' : raekke.navn} naer={raekke.center} onVaelg={(h) => setFokus({ lat: h.lat, lon: h.lon })} />
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 }} htmlFor="kort-koordinat">Koordinat (bredde, længde)</label>
             <input id="kort-koordinat" style={felt} value={tekst} disabled={raekke.laast} placeholder="fx 55.123457, 10.876543"

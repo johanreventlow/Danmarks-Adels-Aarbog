@@ -53,6 +53,27 @@ it.each(['HTTP 503', 'netværksfejl'])('viser en dansk fejl ved %s', async (situ
   await expect(api.soegSted('Testgård', { fetchFn })).rejects.toEqual(new api.StedsoegFejl(fejlbesked));
 });
 
+it('genbruger svaret på en ens søgning (Nominatims regler kræver cache)', async () => {
+  const fetchFn = vi.fn<typeof fetch>().mockImplementation(async () => Response.json([svar]));
+  const vent = vi.fn(async () => {});
+  const foerste = await api.soegSted('Testgård', { fetchFn, vent, naer: [11, 55] });
+  const anden = await api.soegSted(' Testgård ', { fetchFn, vent, naer: [11, 55] });
+  expect(anden).toEqual(foerste);
+  expect(fetchFn).toHaveBeenCalledTimes(1);
+  await api.soegSted('Testgård', { fetchFn, vent });
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+});
+
+it('et fejlet opslag caches ikke og spærrer ikke næste søgning', async () => {
+  const fetchFn = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(async () => Response.json([svar]));
+  const vent = vi.fn(async () => {});
+  await expect(api.soegSted('Testgård', { fetchFn, vent })).rejects.toBeInstanceOf(api.StedsoegFejl);
+  expect(await api.soegSted('Testgård', { fetchFn, vent })).toHaveLength(1);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+});
+
 it('venter før næste fetch og sender ikke samtidige forespørgsler', async () => {
   let afslutFoerste!: (response: Response) => void;
   let startVent!: () => void;
