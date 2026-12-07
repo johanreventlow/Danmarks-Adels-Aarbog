@@ -65,11 +65,14 @@ export const DEFAULT_PAPER = color.surfaceRaised;
 
 // Paletten fra indstillingernes temanavne. Stoppenes »paper« er fladens farve; guldaccenten er altid temaets gold.
 // Ved multiply kompenseres for papiret, så højlyset giver papirets egen farve når det ganges med papiret.
-export function gradientLut(settings: LabSettings, mode: ExportMode = 'shown'): Uint8ClampedArray {
+// ownTone = false: linjemetodernes tonefald (små størrelser) bruger paletten uden gradientkortets egen kontrast og
+// gamma, så det matcher stregerne, der kun følger de fælles toneindstillinger (intet spring i mørkhed).
+export function gradientLut(settings: LabSettings, mode: ExportMode = 'shown', ownTone = true): Uint8ClampedArray {
   const { global, methods } = settings;
   const { stops, goldAccent, toneBias, contrast, gamma } = methods.gradient;
   // Først de fælles toneindstillinger, så gradientkortets egne (kontrast om midten og gamma).
-  const toneLut = buildToneLut(global, global.inkIntensity).map(l => applyTone(l, { brightness: 0, contrast, gamma }));
+  const shared = buildToneLut(global, global.inkIntensity);
+  const toneLut = ownTone ? shared.map(l => applyTone(l, { brightness: 0, contrast, gamma })) : shared;
   const lut = buildLut(stops.map(stop => ({ pos: stop.pos, color: stopHex(stop.color, global) })), {
     goldAccent: { ...goldAccent, color: color.gold },
     toneBias,

@@ -99,14 +99,26 @@ describe.each(['hatch', 'engraving', 'woodEngraving', 'mezzotint', 'lithograph',
 
   it('bruger samme tone som gradientkortet under minimumsperioden', async () => {
     const pixels = flatSource(100);
+    // Gradientkortets egen kontrast og gamma er slået fra her; de gælder kun gradientkortet selv (testen nedenfor).
     const faded = mergeSettings({
       global: { brightness: 0.1, gamma: 1.3, blend: 'multiply' },
-      methods: { [id]: { minPeriodPx: 16, ...withoutTint[id] } },
+      methods: { [id]: { minPeriodPx: 16, ...withoutTint[id] }, gradient: { contrast: 0, gamma: 1 } },
     }, settings);
     await gradient.renderToCanvas(source, faded, 80, 1);
     const expected = pixels().data.slice();
     await getMethod(id).renderToCanvas(source, faded, 80, 1);
     expect(pixels().data).toEqual(expected);
+  });
+
+  it('påvirkes ikke af gradientkortets egen kontrast og gamma under minimumsperioden', async () => {
+    const pixels = flatSource(100);
+    const render = async (gradientTone: { contrast: number; gamma: number }) => {
+      await getMethod(id).renderToCanvas(source, mergeSettings({
+        methods: { [id]: { minPeriodPx: 16, ...withoutTint[id] }, gradient: gradientTone },
+      }, settings), 80, 1);
+      return pixels().data.slice();
+    };
+    expect(await render({ contrast: 0.6, gamma: 0.5 })).toEqual(await render({ contrast: 0, gamma: 1 }));
   });
 
   it('lægger mønsterparametre og CPU-kontakt i cache-nøglen', () => {

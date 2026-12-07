@@ -42,7 +42,7 @@ export function palettes(settings: LabSettings, mode: ExportMode) {
   const pattern = buildLut([{ pos: 0, color: inkHex(global) }, { pos: 1, color: paper }]);
   return {
     pattern: multiply ? compensateForMultiply(pattern, paper) : pattern,
-    tone: gradientLut(settings, mode),
+    tone: gradientLut(settings, mode, false),
   };
 }
 
