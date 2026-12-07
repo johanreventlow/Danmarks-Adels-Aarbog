@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 const punkt = (personId: string, aar: number | null): GeoPoint => ({
   placeId: personId, navn: 'Prøveby', lat: 55, lon: 12, kind: 'dåb', personId,
-  estateId: null, unionId: null, year: null,
+  estateId: null, unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null,
   aar: aar == null ? [] : [{ fra: aar, til: aar, omtrentlig: false, relationId: null }], aarUfuldstaendig: false,
 });
 
@@ -27,7 +27,7 @@ it('kombinerer periode, udaterede punkter og personernes linjer', () => {
       list: [{ linje: 'I', navn: 'Nordlinjen', count: 3, headId: null }, { linje: 'II', navn: 'Sydlinjen', count: 1, headId: null }],
       navn: {},
     },
-  } as Model;
+  } as unknown as Model;
   render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
   fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: '1750' } });
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ points: [nord, syd], daempede: [uden] });
