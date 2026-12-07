@@ -41,5 +41,7 @@ Parkilden (børneklausul + S3-navne) målt på Reventlows egen tekst mod 5c-1's 
 |---|---|---|---|
 | 251 | **0** | 1 | 0 |
 
-Uparrede: `antal_afviger` 41, `klausul_ulaeselig` 21, `ingen_match` 10, `sektion_uenig` 5, `flere_match` 1. Parkilden
+Uparrede: `antal_afviger` 41, `klausul_ulaeselig` 21, `ingen_match` 10, `sektion_uenig` 2, `flere_match` 1 (efter
+slutreviewets strengere klausulregler; genfundet og forkert er uændrede). Afvigersættet er lig sættet af 5c-1-records
+uden placering, og den placerede population er 580. Parkilden
 er altså forsigtig: den finder færre par end 5c-1's facit, men intet forkert.
