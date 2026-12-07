@@ -1,10 +1,18 @@
+import { AARBOGSFOTO_AFPROEVET_SVG, INSTALLERET_SVG, aarbogsfotoUnderstoettet } from '../aarbogsfotoVersion';
+
 test('årbogsfoto bruger den afprøvede version af react-native-svg', () => {
-  const { version } = require('react-native-svg/package.json');
-  if (version !== '15.15.4') {
+  if (INSTALLERET_SVG !== AARBOGSFOTO_AFPROEVET_SVG) {
     throw new Error(
-      `Installeret react-native-svg: ${version}. Tallene i @daa/feed's aarbogsfotoKaede er afstemt til 15.15.4 ` +
-      '(Android-arithmetic i 0–255, iPhone i lineært lys). Ved en opdatering skal udviklerskærmen ' +
-      '/dev/aarbogsfoto tjekkes på en Android- og en iPhone-telefon. Først derefter må versionstallet her rettes.',
+      `Installeret react-native-svg: ${INSTALLERET_SVG}. Tallene i @daa/feed's aarbogsfotoKaede er afstemt til ` +
+      `${AARBOGSFOTO_AFPROEVET_SVG} (Android-arithmetic i 0–255, iPhone i lineært lys). Indtil videre viser appen ` +
+      'originalbillederne uden tone. Tjek udviklerskærmen /dev/aarbogsfoto på en Android- og en iPhone-telefon, ' +
+      'og ret først derefter AARBOGSFOTO_AFPROEVET_SVG i mobile/src/components/aarbogsfotoVersion.ts.',
     );
   }
+});
+
+test('kun den afprøvede version tænder tonen', () => {
+  expect(aarbogsfotoUnderstoettet(AARBOGSFOTO_AFPROEVET_SVG)).toBe(true);
+  expect(aarbogsfotoUnderstoettet('15.15.5')).toBe(false);
+  expect(aarbogsfotoUnderstoettet('16.0.0')).toBe(false);
 });

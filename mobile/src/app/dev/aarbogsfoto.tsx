@@ -4,6 +4,7 @@ import { Redirect } from 'expo-router';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { AarbogsfotoPlatform } from '@daa/feed';
 import { AarbogsfotoBillede } from '@/components/AarbogsfotoBillede';
+import { AARBOGSFOTO_AFPROEVET_SVG, INSTALLERET_SVG, aarbogsfotoUnderstoettet } from '@/components/aarbogsfotoVersion';
 import { TopBar } from '@/components/TopBar';
 import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
 import { Border, Colors, Radius, Space } from '@/theme/tokens';
@@ -29,6 +30,15 @@ export default function AarbogsfotoProeve() {
       <TopBar title="Årbogsfoto-prøve" />
       <ScrollView contentContainerStyle={styles.indhold}>
         <Body>Skift mellem de to sæt tal, og se hvilket der får telefonens billeder til at ligne webudgaven mest.</Body>
+        {!aarbogsfotoUnderstoettet() && (
+          <View style={styles.advarsel}>
+            <Body>
+              {`react-native-svg ${INSTALLERET_SVG} er ikke afprøvet (tallene er afstemt til ${AARBOGSFOTO_AFPROEVET_SVG}), `
+                + 'så feedet viser originalbillederne uden tone. Filtret vises kun her. Passer det med facit på både '
+                + 'Android og iPhone, rettes versionen i aarbogsfotoVersion.ts.'}
+            </Body>
+          </View>
+        )}
         <View accessibilityRole="radiogroup" style={styles.vaelger}>
           {valg.map(({ platform: vaerdi, etiket }) => {
             const valgt = platform === vaerdi;
@@ -52,7 +62,7 @@ export default function AarbogsfotoProeve() {
                   <Mono size={10}>Original</Mono>
                 </View>
                 <View style={styles.felt}>
-                  <AarbogsfotoBillede source={original} style={billede} platform={platform} />
+                  <AarbogsfotoBillede source={original} style={billede} platform={platform} afproevning />
                   <Mono size={10}>Telefonens filter</Mono>
                 </View>
                 <View style={styles.felt}>
@@ -77,6 +87,10 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Border.light, borderRadius: Radius.card,
   },
   valgt: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux },
+  advarsel: {
+    padding: Space[3], borderWidth: 1, borderColor: Colors.bordeaux, borderRadius: Radius.card,
+    backgroundColor: Colors.surfaceRaised,
+  },
   raekke: { flexDirection: 'row', gap: Space[2] },
   felt: { flex: 1, gap: Space[1] },
   billede: { width: '100%', height: 128, backgroundColor: Colors.surfaceSunken },

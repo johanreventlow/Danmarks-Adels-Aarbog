@@ -5,12 +5,15 @@ import { Platform, StyleSheet, View, type LayoutChangeEvent, type StyleProp, typ
 import Svg, { Defs, FeColorMatrix, FeComposite, Filter, Image as SvgImage } from 'react-native-svg';
 import { Colors } from '../theme/tokens';
 import { SignedImage } from './SignedImage';
+import { INSTALLERET_SVG, aarbogsfotoUnderstoettet } from './aarbogsfotoVersion';
 
 type Props = ({ uri: string; source?: never } | { source: number; uri?: never }) & {
   style?: StyleProp<ViewStyle>;
   contentFit?: 'contain' | 'cover';
   onLoad?: ImageProps['onLoad'];
   platform?: AarbogsfotoPlatform;
+  /** Kun udviklerskærmen: vis filtret, selv om react-native-svg ikke er den afprøvede version. */
+  afproevning?: boolean;
 };
 
 const kaeder: Partial<Record<AarbogsfotoPlatform, AarbogsfotoKaede | null>> = {};
@@ -33,7 +36,23 @@ function kaedeFor(platform: AarbogsfotoPlatform) {
   return kaeder[platform];
 }
 
+let advaret = false;
+
 export function AarbogsfotoBillede(props: Props) {
+  if (!aarbogsfotoUnderstoettet() && !props.afproevning) {
+    // Hellere originalfarver end forkert farvede billeder (se aarbogsfotoVersion.ts).
+    if (__DEV__ && !advaret) {
+      advaret = true;
+      console.warn(`Årbogstonen er slået fra: react-native-svg ${INSTALLERET_SVG} er ikke afprøvet (se /dev/aarbogsfoto).`);
+    }
+    const { uri, source, style, contentFit = 'contain', onLoad } = props;
+    const originalProps = { style: StyleSheet.absoluteFill, contentFit, onLoad };
+    return (
+      <View style={[style, { overflow: 'hidden' }]}>
+        {uri !== undefined ? <SignedImage uri={uri} {...originalProps} /> : <Image source={source} {...originalProps} />}
+      </View>
+    );
+  }
   return <Billedlag key={props.uri ?? props.source} {...props} />;
 }
 
