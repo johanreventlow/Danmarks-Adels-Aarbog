@@ -13,6 +13,28 @@ fra zoom 14. Fortove og cykelstier tegnes ikke. Web og mobil bruger samme kortst
 Redaktøren kan skifte til læserens kort og tilbage med nål, nabopunkter og søgering
 bevaret. Stilvalget gemmes lokalt i browseren.
 
+## BESLUTTET: mobilens årbogsfoto bygges af telefonens egne SVG-filtre, med reserve og en betingelse før drift (#665, 2026-12-07)
+
+> Projektejeren 7/12: »ja, prøv 1b«, efter at have set eksempler på, hvor tæt hver vej kommer. PR #677.
+
+- **Vej 1b:** react-native-svg 15.15.4 har hverken `feComponentTransfer` eller `feTurbulence` nativt. Webbens
+  palettabel tilnærmes derfor med et tredjegradspolynomium pr. kanal, låst så hvid rammer papirfarven præcist. Det
+  regnes ud med `FeColorMatrix` og to `FeComposite arithmetic`-produkter (`aarbogsfotoKaede` i `@daa/feed`).
+  Afvigelse fra web i simulering og måling: ca. 2 trin i gennemsnit (af 255). Intet korn.
+- **To sæt tal, fordi platformene regner forskelligt:** Android regner arithmetic i heltal 0–255 (`k1 = 1/255`), og
+  iPhone regner i lineært lys gennem CoreImage. Begge er særheder ved den version af biblioteket.
+- **Reserve:** er react-native-svg ikke 15.15.4, viser appen originalbillederne (`mobile/src/components/aarbogsfotoVersion.ts`);
+  hellere uden tone end med forkerte farver. En jest-test fejler samtidig. Først når udviklerskærmen `/dev/aarbogsfoto`
+  stemmer med facit på både Android og iPhone, rettes versionstallet.
+- **Betingelse før mobilappen går i drift:** tonen flyttes til en løsning, der ikke afhænger af bibliotekets særheder:
+  Skia (egen shader, præcis tone og korn, større app) eller færdigtonede varianter fra serveren (DDL på
+  `media_variant.tier`, backfill og gengivelse ved hver paletændring). Valget tages, når driftsdatoen nærmer sig
+  (kommentar i #665).
+- **Fravalgt nu:** Skia og servervarianter (se ovenfor), samt en lineær farvematrix (vej 1a, 2–5 trin fra facit) og
+  andengradskurven (op til 23 trin fra facit på iPhone).
+- Billedfeltet måles, og filtret tegnes forfra ved hver ny størrelse, fordi react-native-svg ikke tegner et filter om,
+  når Svg'en ændrer størrelse.
+
 ## BESLUTTET: L1b begynder med placeringens krydstjek og vejen for udskudte rækker (7b, 2026-12-07)
 
 > Projektejeren 7/12: »håndter de to fund efter din anbefaling« (L1a's
@@ -98,7 +120,7 @@ drives privat efter fair use-vilkår.
 
 ## BESLUTTET: feedets billeder vises som trykte årbogsfotos, lightboxen i originalfarver (2026-12-07)
 
-> Projektejeren 7/12, PR #666 (web). Mobil følger i #665.
+> Projektejeren 7/12, PR #666 (web). Mobil: PR #677 (se mobilbeslutningen ovenfor).
 
 - **Alle** billeder i webfeedets billedstribe får tonen »Årbogsfoto«, også våben. Først var våben undtaget, fordi
   tinkturerne bærer betydning. Projektejeren valgte samme dag et samlet udtryk i feedet. Tinkturerne ses i lightboxen,
