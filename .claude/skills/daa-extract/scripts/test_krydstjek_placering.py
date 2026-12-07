@@ -117,7 +117,7 @@ EKSPORT = {"klausuler": [_kl("a", 2, 3)], "s3_navne": []}
 
 
 def _pakke(preview, valg):
-    """En pakke med en afgørelse pr. placering; `valg` er {record_key: valg}, resten 'ja'."""
+    """En fase 1-pakke med en afgørelse pr. placering (til manifestbyggeren); `valg` er {record_key: valg}, resten 'ja'."""
     profil = {"profile_id": "testprofil-placering", "profile_sha256": "a" * 64}
     afg = [{"noegle": e["noegle"], "art": e["art"], "valg": valg.get(e["noegle"]["record_key"], "ja"),
             "input_sha256": ap.input_sha256(e["art"], e["grundlag"]), "profile_id": profil["profile_id"],
@@ -126,31 +126,51 @@ def _pakke(preview, valg):
             "runner_output": [], "afgoerelser": afg}
 
 
+PROFIL = {"profile_id": "testprofil-placering", "profile_sha256": "a" * 64}
+INGEN = {"schema_version": ap.SCHEMA_VERSION, "import_key": "krydstjek-test", "profiles": [PROFIL],
+         "runner_output": [], "afgoerelser": []}
+
+
+def _afg(stoppet, valg, sha=None):
+    """Krydstjekkets afgørelsesfil: `valg` er {record_key: valg}; input_sha256 er afvigelsens fra den stoppede kørsel
+    (eller `sha`, fx for en record uden afvigelse)."""
+    shaer = {a["record_key"]: a["input_sha256"] for a in stoppet["afviger"]}
+    afg = [{"noegle": {"record_key": rk, "klasse": "record_placement"}, "art": "gennemsyn", "valg": v,
+            "input_sha256": sha or shaer.get(rk, "0" * 64), "profile_id": PROFIL["profile_id"],
+            "begrundelse": "opdigtet"} for rk, v in sorted(valg.items())]
+    pakke = {**INGEN, "afgoerelser": afg}
+    ap.validate_package(pakke)
+    return pakke
+
+
 def _grundlag(preview):
     return [e["grundlag"] for e in preview["elementer"] if e["dependency_class"] == "record_placement"]
 
 
-def _port(eksport, preview, pakke):
-    """Porten med S4-operationernes grundlag (her: previewets, som kæden kræver er ens) og pakkens gyldige valg."""
-    return kt.krydstjek_port(eksport, _grundlag(preview), kt.gyldige_placeringsvalg(pakke, preview))
+def _port(eksport, preview, pakke=INGEN):
+    """Porten med S4-operationernes grundlag (her: previewets, som kæden kræver er ens) og afgørelsesfilen."""
+    return kt.krydstjek_port(eksport, _grundlag(preview), pakke)
 
 
 def test_kaede_stopper_ved_afvigelse():
     preview = _preview(PL3)
-    res = _port(EKSPORT, preview, _pakke(preview, {}))
-    assert [a["record_key"] for a in res["afviger"]] == ["b"]
-    assert res["ok"] == 1
+    res = _port(EKSPORT, preview)
+    assert [(a["record_key"], a["foraelder"], a["forskel"], a["par_kilde"]) for a in res["afviger"]] == [
+        ("b", "a", "0", "klausul")]
+    g_b = _grundlag(preview)[1]
+    assert res["afviger"][0]["input_sha256"] == kt.afvigelse_input_sha256(
+        {"foraelder": "a", "forskel": "0", "par_kilde": "klausul"}, g_b)
+    assert res["ok"] == 1 and res["forældede_afgoerelser"] == []
 
 
 def test_hold_tilbage_fjerner_element():
     """hold_tilbage gør afvigelsen afgjort, og manifestbyggeren udelader placeringen."""
     preview = _preview(PL3)
-    pakke = _pakke(preview, {"b": "hold_tilbage"})
-    ap.validate_package(pakke)
-    res = _port(EKSPORT, preview, pakke)
-    assert res["afviger"] == [] and res["hold_tilbage"] == ["b"]
+    res = _port(EKSPORT, preview, _afg(_port(EKSPORT, preview), {"b": "hold_tilbage"}))
+    assert res["afviger"] == [] and res["hold_tilbage"] == ["b"] and res["forældede_afgoerelser"] == []
     profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
               "klasser": ["record_placement"]}
+    pakke = _pakke(preview, {"b": "hold_tilbage"})
     ops = bim.build_manifest(pakke, profil, preview, import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
     assert sorted(o["source_record_key"] for o in ops) == ["a", "c"]
 
@@ -158,12 +178,12 @@ def test_hold_tilbage_fjerner_element():
 def test_par_forkert_giver_utestet():
     """par_forkert afviser parret: placeringen er utestet, går videre og skrives."""
     preview = _preview(PL3)
-    pakke = _pakke(preview, {"b": "par_forkert"})
-    res = _port(EKSPORT, preview, pakke)
+    res = _port(EKSPORT, preview, _afg(_port(EKSPORT, preview), {"b": "par_forkert"}))
     assert res["afviger"] == [] and res["par_forkert"] == ["b"]
     assert "b" in res["utestet"]
     profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
               "klasser": ["record_placement"]}
+    pakke = _pakke(preview, {"b": "par_forkert"})
     ops = bim.build_manifest(pakke, profil, preview, import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
     assert sorted(o["source_record_key"] for o in ops) == ["a", "b", "c"]
 
@@ -172,56 +192,76 @@ def test_par_forkert_gaelder_ogsaa_antal_afviger():
     pl = [_pl("a", 1, 1), _pl("b", 2, 1), _pl("c", 3, 2)]
     eksport = {"klausuler": [_kl("a", 2, 3, count=5)], "s3_navne": []}
     preview = _preview(pl)
-    res = _port(eksport, preview, _pakke(preview, {}))
-    assert [a["record_key"] for a in res["afviger"]] == ["b", "c"]
-    res = _port(eksport, preview, _pakke(preview, {"b": "par_forkert", "c": "hold_tilbage"}))
+    stoppet = _port(eksport, preview)
+    assert [(a["record_key"], a["par_kilde"]) for a in stoppet["afviger"]] == [("b", "klausul"), ("c", "klausul")]
+    res = _port(eksport, preview, _afg(stoppet, {"b": "par_forkert", "c": "hold_tilbage"}))
     assert res["afviger"] == []
 
 
 def test_forældet_afgoerelse_gaelder_ikke():
-    """En afgørelse med et input, der ikke længere passer til previewet, løser ikke afvigelsen."""
+    """En afgørelse med et input, der ikke passer til den aktuelle afvigelse, løser den ikke."""
     preview = _preview(PL3)
-    pakke = _pakke(preview, {"b": "hold_tilbage"})
-    for a in pakke["afgoerelser"]:
-        a["input_sha256"] = "0" * 64
-    res = _port(EKSPORT, preview, pakke)
-    assert [a["record_key"] for a in res["afviger"]] == ["b"]
+    res = _port(EKSPORT, preview, _afg(_port(EKSPORT, preview), {"b": "hold_tilbage"}, sha="0" * 64))
+    assert [a["record_key"] for a in res["afviger"]] == ["b"] and res["forældede_afgoerelser"] == ["b"]
+
+
+def test_forældet_afgoerelse_rapporteres():
+    """Barnets placering ændres mellem to kørsler (slægtled 1 -> 3): den gamle afgørelse passer ikke til den nye
+    afvigelse; den står i forældede_afgoerelser, og afvigelsen er stadig åben."""
+    foer = _preview(PL3)
+    afg = _afg(_port(EKSPORT, foer), {"b": "hold_tilbage"})
+    efter = _preview([_pl("a", 1, 1), _pl("b", 2, 3), _pl("c", 3, 2)])
+    res = _port(EKSPORT, efter, afg)
+    assert [(a["record_key"], a["forskel"]) for a in res["afviger"]] == [("b", "2")]
+    assert res["forældede_afgoerelser"] == ["b"] and res["hold_tilbage"] == []
+
+
+def test_par_forkert_ab_lukker_ikke_cb():
+    """Codex' scenarie: parret A-B afvises (par_forkert). En ny eksport giver C-B med samme placering for B og samme
+    forskel; den gamle afgørelse lukker ikke den nye afvigelse."""
+    pl = [_pl("A", 1, 1), _pl("C", 2, 1), _pl("B", 3, 1)]
+    preview = _preview(pl)
+    foer = _port({"klausuler": [_kl("A", 3)], "s3_navne": []}, preview)
+    assert [(a["record_key"], a["foraelder"], a["forskel"]) for a in foer["afviger"]] == [("B", "A", "0")]
+    afg = _afg(foer, {"B": "par_forkert"})
+    assert _port({"klausuler": [_kl("A", 3)], "s3_navne": []}, preview, afg)["afviger"] == []
+    efter = _port({"klausuler": [_kl("C", 3)], "s3_navne": []}, preview, afg)
+    assert [(a["record_key"], a["foraelder"], a["forskel"]) for a in efter["afviger"]] == [("B", "C", "0")]
+    assert efter["par_forkert"] == [] and efter["forældede_afgoerelser"] == ["B"]
+    assert efter["afviger"][0]["input_sha256"] != foer["afviger"][0]["input_sha256"]
 
 
 def test_frisk_koersel_bruger_preview():
-    """Databasen har ingen placeringer: eksporten rummer kun klausuler og navne, og placeringerne kommer fra previewet.
-    En afviger, der holdes tilbage, ender uden S4-element i manifestet."""
+    """Databasen har ingen placeringer: eksporten rummer kun klausuler og navne, og placeringerne er S4's. En afviger,
+    der holdes tilbage, ender uden S4-element i manifestet."""
     assert set(EKSPORT) == {"klausuler", "s3_navne"}
     preview = _preview(PL3)
     assert [p["record_key"] for p in fp.placeringer_fra_preview(preview)] == ["a", "b", "c"]
-    pakke = _pakke(preview, {"b": "hold_tilbage"})
-    res = _port(EKSPORT, preview, pakke)
+    res = _port(EKSPORT, preview, _afg(_port(EKSPORT, preview), {"b": "hold_tilbage"}))
     assert res["afviger"] == []
     profil = {"source_id": 77, "profile_id": "testprofil-placering", "profile_sha256": "a" * 64,
               "klasser": ["record_placement"]}
+    pakke = _pakke(preview, {"b": "hold_tilbage"})
     ops = bim.build_manifest(pakke, profil, preview, import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
     assert "b" not in {o["source_record_key"] for o in ops}
 
 
 def test_afgoerelse_afspilles_ens():
-    """Samme pakke og preview giver samme udfald (kopi og prod), også efter genafspilning."""
+    """Samme afgørelsesfil og placeringer giver samme udfald (kopi og prod), uanset rækkefølgen."""
     preview = _preview(PL3)
-    pakke = _pakke(preview, {"b": "hold_tilbage", "c": "par_forkert"})
-    forste = _port(EKSPORT, preview, pakke)
-    anden = _port(EKSPORT, _preview(list(reversed(PL3))), _pakke(_preview(PL3), {"b": "hold_tilbage", "c": "par_forkert"}))
-    assert forste == anden
-    aktuelle = {ap.afgoerelse_noegle_tekst(e["art"], e["noegle"]): ap.input_sha256(e["art"], e["grundlag"])
-                for e in preview["elementer"]}
-    afsp = ap.replay(pakke, aktuelle, {"testprofil-placering": "a" * 64})
-    assert not afsp.forældede and len(afsp.gyldige) == 3
+    afg = _afg(_port(EKSPORT, preview), {"b": "hold_tilbage"})
+    forste = _port(EKSPORT, preview, afg)
+    anden = _port(EKSPORT, _preview(list(reversed(PL3))), afg)
+    assert forste == anden and forste["hold_tilbage"] == ["b"] and forste["forældede_afgoerelser"] == []
 
 
 def test_held_foraelder_giver_utestet_barn():
+    """En afgørelse på en post uden aktuel afvigelse (forælderen a afviger ikke) er forældet: den gælder ikke, står i
+    forældede_afgoerelser, og barnet b afviger stadig."""
     preview = _preview(PL3)
-    pakke = _pakke(preview, {"a": "hold_tilbage"})
-    res = _port(EKSPORT, preview, pakke)
-    assert res["afviger"] == [] and res["hold_tilbage"] == ["a"]
-    assert {"b", "c"} <= set(res["utestet"])
+    res = _port(EKSPORT, preview, _afg(_port(EKSPORT, preview), {"a": "hold_tilbage"}))
+    assert res["hold_tilbage"] == [] and res["forældede_afgoerelser"] == ["a"]
+    assert [a["record_key"] for a in res["afviger"]] == ["b"]
 
 
 # --- afgørelsespakkens nye valg -----------------------------------------------------------------------------------------
@@ -315,10 +355,10 @@ def test_nej_er_inaktiv():
                              import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")["operations"]
     grundlag = [{k: o[k] for k in bim.PLACERING_NOEGLER} for o in ops]
     assert sorted(g["source_record_key"] for g in grundlag) == ["a", "c"]
-    res = kt.krydstjek_port(EKSPORT, grundlag, {})
-    assert res["afviger"] == [{"record_key": "c", "foraelder": "a", "forskel": "antal_afviger"}]
+    res = kt.krydstjek_port(EKSPORT, grundlag, INGEN)
+    assert [(a["record_key"], a["foraelder"], a["forskel"]) for a in res["afviger"]] == [("c", "a", "antal_afviger")]
     assert "b" not in res["utestet"]
-    res = kt.krydstjek_port({"klausuler": [_kl("a", 3)], "s3_navne": []}, grundlag, {})
+    res = kt.krydstjek_port({"klausuler": [_kl("a", 3)], "s3_navne": []}, grundlag, INGEN)
     assert res["afviger"] == [] and res["ok"] == 1 and "b" not in res["utestet"]
 
 

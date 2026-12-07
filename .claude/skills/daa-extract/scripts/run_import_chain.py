@@ -32,7 +32,10 @@ S3-navne kommer fra ``--krydstjek-eksport`` (foraeldre_par_eksport.sql) med den 
 placerede records og ikke være tom). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
 kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en særskilt, hash-bundet afgørelsesfil
 (``--krydstjek-afgoerelser`` + ``--krydstjek-afgoerelser-sha256``; en afgørelsespakke med kun record_placement og
-``hold_tilbage`` / ``par_forkert``). ``par_forkert`` afviser parret; placeringen er utestet og står i S4.
+``hold_tilbage`` / ``par_forkert``). En afgørelse er bundet til den konkrete afvigelse (barnets S4-placering, forælderen,
+forskellen og parrets kilde; afvigerens ``input_sha256`` i rapporten). En afgørelse, der ikke passer til en aktuel
+afvigelse, står i ``krydstjek.forældede_afgoerelser``. ``par_forkert`` afviser parret; placeringen er utestet og står i
+S4.
 ``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten); har recorden allerede en placering, stopper kæden
 (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``). Hvert placeringstrin med tilbageholdte får et manifest afledt af de allerede
 verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
@@ -96,7 +99,7 @@ from afgoerelsespakke import (  # noqa: E402
 from build_creation_preview import preview_bytes  # noqa: E402
 from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
-from krydstjek_placering import gyldige_placeringsvalg, krydstjek_port  # noqa: E402
+from krydstjek_placering import krydstjek_port  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
 
@@ -571,8 +574,7 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
     _tjek_eksport(eksport, kaede, elementer)
     afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
     placeringer = _placeringer_i_s4(placeringstrin, elementer)
-    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer,
-                              gyldige_placeringsvalg(afg, preview))
+    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg)
     allerede = sorted(set(resultat["hold_tilbage"]) & set(eksport["placerede"]))
     _krav(not allerede, ALLEREDE_PLACERET,
           f"hold_tilbage på records, der allerede er placeret (afstem dem først): {', '.join(allerede)}")

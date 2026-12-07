@@ -847,11 +847,8 @@ def _eksport(tmp_path, f_key, *, klausuler=None, placerede=(), navn_="kopi-ekspo
 
 
 def _afgoerelses_sha(kopi, stoppet, record_key):
-    """Afgørelsens input_sha256 for recordens aktuelle afvigelse."""
-    from afgoerelsespakke import input_sha256
-    el = next(e for e in read(kopi / ric.PREVIEW_FIL)["elementer"]
-              if e["dependency_class"] == "record_placement" and e["noegle"]["record_key"] == record_key)
-    return input_sha256(el["art"], el["grundlag"])
+    """Afgørelsens input_sha256 for recordens aktuelle afvigelse (står i den stoppede kørsels rapport)."""
+    return next(a["input_sha256"] for a in stoppet["krydstjek"]["afviger"] if a["record_key"] == record_key)
 
 
 def _afgoerelsesfil(tmp_path, kopi, stoppet, navn_, valg):
@@ -922,6 +919,29 @@ def test_kaede_afviser_forkert_afgoerelses_sha(inputs, tmp_path):
     afg["krydstjek_afgoerelser_sha"] = "0" * 64
     res = _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)
     assert res["fejl"].startswith("KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG")
+
+
+def test_afgoerelse_bindes_til_afvigelsen_i_kaeden(inputs, tmp_path):
+    """Afvigerens input_sha256 i rapporten er afvigelse_input_sha256 over S4-operationens grundlag; en afgørelse om
+    afvigelsen fra en anden forælder er forældet, står i rapporten, og kæden venter stadig."""
+    import krydstjek_placering as kt
+
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, f_key))
+    trin = _placeringstrin(kopi)
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    afviger = stoppet["krydstjek"]["afviger"][0]
+    op = next(o for o in read(kopi / trin["manifest"])["operations"] if o["source_record_key"] == b_key)
+    grundlag = {k: op[k] for k in ric.bim.PLACERING_NOEGLER}
+    assert afviger["par_kilde"] == "klausul"
+    assert afviger["input_sha256"] == kt.afvigelse_input_sha256(afviger, grundlag)
+    anden = {**afviger, "foraelder": "test:en-anden-forælder"}
+    stoppet["krydstjek"]["afviger"][0] = {**afviger, "input_sha256": kt.afvigelse_input_sha256(anden, grundlag)}
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg-forkert-par", {b_key: "par_forkert"})
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)
+    assert res["status"] == "venter_paa_krydstjek"
+    assert res["krydstjek"]["forældede_afgoerelser"] == [b_key] and res["krydstjek"]["par_forkert"] == []
+    assert [a["record_key"] for a in res["krydstjek"]["afviger"]] == [b_key]
 
 
 def test_par_forkert_beholder_placering(inputs, tmp_path):
