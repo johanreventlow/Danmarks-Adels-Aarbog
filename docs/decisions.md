@@ -2,6 +2,21 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: slægtens og linjernes våben er koblinger, ikke filer eller rækkefølge (2026-12-07)
+
+> Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), PR 3 (visning).
+
+- Slægtens og hver linjes våben er en `relation` `slaegt|lineage →[vaaben]→ coat_of_arms`, højst én pr. ejer
+  (udskudt exclusion constraint). Redaktøren indstiller den i web-redaktionen (»Våben for«, `red_saet_vaaben`).
+  Ingen FK-kolonner på `slaegt`/`lineage` (invariant 2) og ingen valg efter id-orden (`arms[0]`) nogen steder.
+- Et våben må deles: samme våben kan være slægtens og en eller flere linjers.
+- Det brune mærke er et flag `kvalifikator.maerke` på billedets `afbildet`-kobling, højst ét pr. våben
+  (`red_saet_vaabenmaerke`). Mangler mærket, bruges farvebilledet. Mærket vises aldrig som farvebillede, i »Øvrige
+  gengivelser«, i bogens galleri eller på præsenslisten.
+- Web og mobil vælger gennem `vaabenOversigt` i `packages/core`; filerne fra #654/#657 udgår. Uden kobling vises
+  monogrammet (og pladsholderen på Våben-siden).
+- Slægtens våbenpost er oprettet uden blasonering/note; der er ingen tekst-writer endnu. Mobil-redaktion: #661.
+
 ## BESLUTTET (foreløbig): forsidens søgeboks i rosenbrun uden for designsystemet (2026-12-06)
 
 > Projektejeren 6/12, PR #647.

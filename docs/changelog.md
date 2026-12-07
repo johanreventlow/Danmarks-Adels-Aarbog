@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, PR 3)
+
+Siden gættede før på slægtens våben: Våben-siden tog databasens første våben (den lensgrevelige linjes), og forsiden og
+de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i databasen det.
+
+- **Data (#660):** højst ét våben pr. slægt og pr. linje og højst ét mærke pr. våben. Slægten Reventlow har fået sin egen
+  våbenpost uden blasonering; projektejeren lægger farvebillede og mærke på i redaktionen.
+- **Redaktion (#662):** våbensiden har »Våben for« med slægten og linjerne (navn + kode), og et våbens billede kan
+  sættes som mærke. Mobil-redaktion følger i #661.
+- **Visning (web og mobil):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
+  mærke, og Våben-siden har slægtens våben øverst, så »Linjernes våben«, »Øvrige gengivelser« og bogens galleri. Uden
+  kobling vises monogrammet. Billedfilerne fra #654 og #657 er fjernet.
+
 ## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
 
 Mobilappen har fået ny opbygning efter designet fra 4/12. Kun mobilappen er ændret; web får de voksende træer på kortet.
