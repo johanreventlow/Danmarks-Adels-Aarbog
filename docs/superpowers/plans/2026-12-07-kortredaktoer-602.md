@@ -140,6 +140,9 @@ samme dag). Spec'en går forud for planen ved konflikt.
   - `barn`: et sted med `parent_id` = det nye sted → `PLACE_I_BRUG`; slettes barnet i samme transaktion → ingen fejl.
   - `polymorf`: en `relation` med `objekt_type='Place'` (stort P) → `PLACE_I_BRUG`.
   - `genindsat`: slet og genindsæt samme id i samme transaktion → ingen fejl.
+  - `masse`: 200 nye steder (med børn og fakta, der slettes med) slettes i én transaktion → ingen fejl; testen udskriver
+    tiden for commit (`clock_timestamp()` før/efter `SET CONSTRAINTS … IMMEDIATE`) som `NOTICE`, så den kan sammenlignes
+    med et 7b-fortryd. Vagten kører `place_henvisninger` én gang pr. slettet sted.
 - [ ] **Step 2: Kør** — FEJL. **Step 3: Implementér.** **Step 4: Kør** — `OK test-kortredaktoer-slettevagt`; kør også de
   tre `test-kort-spor2-*.sql` og `tests/sql/test-kort-spor2-datablok.sh` (spor 2's fortryd-runbook sletter steder) —
   grønne.
@@ -268,10 +271,16 @@ Indhold (fra spec'en; ordlyd fast):
 
 ## Handoff til controlleren (ikke agent-tasks)
 
-1. **Før Task 1:** bekræft prods SQL-base; opret mobil-issuet (»Kortredaktør på mobil (#602)«) og giv nummeret til Task 4.
-2. **Rækkefølge i prod:** generalprøve af blokken (stand-in) → DDL med PE's ja (`BEGIN` + blok + verify-enhed + `COMMIT`)
+1. **Før Task 1:** bekræft prods SQL-base; opret mobil-issuet (»Kortredaktør på mobil (#602)«) og giv nummeret til Task 4;
+   **fortæl 7b-sessionen** om slettevagten (den gælder alle sletninger af steder, også importens fortrydelse: et sted,
+   der stadig har henvisninger ved commit, afvises med `PLACE_I_BRUG`; vagten koster ét `place_henvisninger`-kald pr.
+   slettet sted) og bed om, at 7b's fortryd-tests køres med vagten, før blokken går i prod.
+2. **Før prod-DDL:** mål på stand-in, hvor lang tid commit tager, når et realistisk antal steder slettes i én
+   transaktion (fx et 7b-fortryd i stand-in, hvis L1b findes; ellers `masse`-testens 200 steder på en prod-kopi). Over
+   ~10 s: drøft med PE, om vagten skal afgrænses (fx kun til sæt med operation `kortredaktoer`).
+3. **Rækkefølge i prod:** generalprøve af blokken (stand-in) → DDL med PE's ja (`BEGIN` + blok + verify-enhed + `COMMIT`)
    → `NOTIFY pgrst, 'reload schema'` → `get_advisors` → PR merges **efter** DDL (Vercel deployer main; uden DDL fejler
    siden med 404 på RPC'en). Tjek `origin/main` for nye DB-blokke før push og før prod-DDL.
-3. **Efter prod:** `docs/database-current-state.md` § (blok-sha, verify-sha), `docs/changelog.md`; PE placerer de 11
+4. **Efter prod:** `docs/database-current-state.md` § (blok-sha, verify-sha), `docs/changelog.md`; PE placerer de 11
    steder fra issue #659 (Ruhleben + 10 valgkort) som første rigtige brug.
-4. **PR:** titel med `[MERGE IKKE – prod-DDL først]`, »mobil: følger i issue #…«, Opus-slutkontrol (high) før prod.
+5. **PR:** titel med `[MERGE IKKE – prod-DDL først]`, »mobil: følger i issue #…«, Opus-slutkontrol (high) før prod.
