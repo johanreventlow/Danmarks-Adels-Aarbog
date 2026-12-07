@@ -14,16 +14,16 @@ const standard = STANDARD_KORTFILTRE;
 
 function visPiller(filtre: KortFiltre = standard) {
   const onFiltre = jest.fn();
-  render(<KortPiller filtre={filtre} linjer={linjer} onFiltre={onFiltre} />);
+  render(<KortPiller filtre={filtre} linjer={linjer} spaend={[]} antalUdenAar={() => 0} onFiltre={onFiltre} />);
   return onFiltre;
 }
 
 it('viser Linje, Besiddelser og Personer i rækkefølge og kan slå Besiddelser fra', () => {
   const onFiltre = visPiller();
   const piller = screen.getAllByRole('button');
-  expect(piller).toEqual(['Linje ▾', 'Besiddelser', 'Personer'].map((navn) => screen.getByRole('button', { name: navn })));
-  expect(screen.getByRole('button', { name: 'Besiddelser', selected: true })).toBe(piller[1]);
-  fireEvent.press(piller[1]);
+  expect(piller).toEqual(['Linje ▾', 'Periode ▾', 'Besiddelser', 'Personer'].map((navn) => screen.getByRole('button', { name: navn })));
+  expect(screen.getByRole('button', { name: 'Besiddelser', selected: true })).toBe(piller[2]);
+  fireEvent.press(piller[2]);
   expect(onFiltre).toHaveBeenCalledWith({ ...standard, besiddelser: false });
 });
 
@@ -88,4 +88,14 @@ it('fjerner linjefilteret med et selvstændigt trykmål på mindst 44 pt', () =>
   fireEvent.press(fjern);
   expect(onFiltre).toHaveBeenCalledWith(standard);
   expect(screen.queryByText('Alle linjer')).toBeNull();
+});
+
+it('viser perioden og rydder den fra et selvstændigt trykmål', () => {
+  const onFiltre = visPiller({ ...standard, periode: { fra: 1700, til: 1750 }, visUdenAar: false });
+  expect(screen.getByRole('button', { name: '1700–1750' })).toBeOnTheScreen();
+  const fjern = screen.getByRole('button', { name: 'Fjern periodefilter' });
+  expect(StyleSheet.flatten(fjern.props.style).minWidth).toBeGreaterThanOrEqual(44);
+  expect(StyleSheet.flatten(fjern.props.style).minHeight).toBeGreaterThanOrEqual(44);
+  fireEvent.press(fjern);
+  expect(onFiltre).toHaveBeenCalledWith(standard);
 });
