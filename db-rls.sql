@@ -1506,6 +1506,8 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_apply_reimport_structure_create(uuid,text,jsonb),
   public.red_apply_reimport_record_persona_create(uuid,text,jsonb),
   public.red_apply_reimport_header_evidence(uuid,text,jsonb),
+  public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
+  public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
@@ -1518,7 +1520,8 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_preflight_reimport_name_completion(uuid,uuid,text,jsonb),public.red_begin_reimport_name_completion(uuid,text,uuid),
   public.red_apply_reimport_name_completion(uuid,text,jsonb),public.red_finalize_reimport_name_completion(uuid)
   FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz),
+GRANT EXECUTE ON FUNCTION public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
+  public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz),
   public.red_authorize_reimport_reversal(uuid,uuid,timestamptz),public.red_authorize_reimport_cutover(uuid,uuid,timestamptz),
   public.red_authorize_reimport_name_completion(text,uuid,text,text,bigint,text,text,jsonb,jsonb)
   TO service_role;
@@ -1534,6 +1537,7 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_apply_reimport_structure_create(uuid,text,jsonb),
   public.red_apply_reimport_record_persona_create(uuid,text,jsonb),
   public.red_apply_reimport_header_evidence(uuid,text,jsonb),
+  public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
@@ -1823,6 +1827,7 @@ BEGIN
     ('public.red_apply_reimport_structure_create(uuid,text,jsonb)'),
     ('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'),
     ('public.red_apply_reimport_header_evidence(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)'),
     ('public.red_apply_reimport_record_placement(uuid,text,jsonb)'),
     ('public.red_apply_reimport_publication_identity(uuid,text,jsonb)'),
     ('public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'),
@@ -1917,6 +1922,7 @@ BEGIN
        'public.red_authorize_1939_v50_name_completion(text,uuid,text,text,jsonb,jsonb)',
        'public.red_authorize_1939_v50_reimport(text,text,text,bigint,jsonb,jsonb,uuid,timestamp with time zone)',
        'public.red_authorize_1939_v50_reversal(uuid,uuid,timestamp with time zone)',
+       'public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)',
        'public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone)',
        'public.red_authorize_reimport_case_reversal(uuid,text,uuid,timestamp with time zone)',
        'public.red_authorize_reimport_cases(bigint,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,uuid,timestamp with time zone)',
@@ -2063,3 +2069,10 @@ BEGIN
   END IF;
 END
 $review37_r37s8_2_skriveret$;
+
+-- 7b L1b: godkendelser og dispositioner skrives under den autoriserede importbatch.
+REVOKE ALL ON private.creation_import_godkendelse,private.creation_import_disposition
+  FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen_persona(uuid,uuid),
+  private.validate_import_authorization_metadata(jsonb)
+  FROM PUBLIC,anon,authenticated,service_role;

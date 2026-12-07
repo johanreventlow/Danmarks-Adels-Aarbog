@@ -146,6 +146,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'UNIQUE (stream_ref, stream_version), men stream_ref er en uuid uden FK; strømmen kendes i stedet på narrativ og '
      'binding/legacy-publicering, og stream_version er versionen i strømmen (ikke indsættelsesorden på tværs)'),
     ('private.person_create_receipt', 'naturlig', ARRAY['person_id'], 'PK (person_id), en reference'),
+    ('private.creation_import', 'naturlig', ARRAY['import_key'], 'UNIQUE (import_key)'),
+    ('private.creation_import_godkendelse', 'naturlig', ARRAY['import_id','koersel'], 'PK (import_id, koersel)'),
+    ('private.creation_import_disposition', 'naturlig', ARRAY['import_id','art','noegle'],
+     'UNIQUE (import_id, koersel, art, noegle). Importreferencen går via godkendelsens sammensatte FK'),
     -- Kildeposter og deres evidens.
     ('private.extraction_run', 'sortering',
      ARRAY['source_id','run_key','schema_version','extractor_version','profile_version',
@@ -703,6 +707,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'reimport_canonical_json_sha256 af den autoriserede payload med uuid''er (source_record_placement_id, '
      'source_persona_id); red_apply_reimport_person_create'),
     ('source_payload_sha256', 'fjern', 'en tidligere person_creates authorized_payload_sha256 (id-afledt, se ovenfor)'),
+    ('s3_pakke_sha256', 'behold', 'S3-pakkens indhold, bundet til de autoriserede S3-manifester af import_godkendelse'),
+    ('afgoerelse_sha256', 'behold', 'afgørelsesfilens hash, godkendt sammen med dispositionerne af import_godkendelse'),
     ('state_sha256', 'fjern', 'sha af narrativets publiceringstilstand med person-, narrativ- og bindings-id''er'),
     ('publication_state_sha256', 'fjern', 'som state_sha256 (narrative_publication_state, id-holdig)'),
     -- Fix-bølgen B3: klausul-writerne (clause_write_prepare's nøglesæt; build_source_text_revision_manifest.py,

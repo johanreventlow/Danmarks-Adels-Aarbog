@@ -177,6 +177,10 @@ SELECT -1 AS g_foer, coalesce(max(id),-1) AS g_efter FROM private.creation_impor
 CREATE TEMP TABLE ih_undtagelse(tabel text, kolonne text, begrundelse text NOT NULL CHECK (btrim(begrundelse)<>''),
                                 PRIMARY KEY (tabel, kolonne)) ON COMMIT DROP;
 INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
+  ('private.creation_import_godkendelse', 's3_batch_ids',
+   'lokale batch-uuid''er; writeren kontrollerer det eksakte S3-sæt, mens indholdet her bindes af s3_pakke_sha256'),
+  ('private.creation_import_godkendelse', 'payload_sha256',
+   'genkørselskontrol i samme base; payloaden indeholder lokale batch-uuid''er, manifesttekst og prod-person-id''er'),
   ('private.extraction_run', 'manifest',
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),

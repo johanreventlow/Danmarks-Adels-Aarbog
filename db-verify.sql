@@ -3089,6 +3089,7 @@ DECLARE
     'public.red_apply_reimport_structure_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_header_evidence(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -3252,6 +3253,7 @@ DECLARE
     'public.red_vaelg_foraeldre(bigint,text)'::regprocedure
   ];
   v_service_only regprocedure[] := ARRAY[
+    'public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)'::regprocedure,
     'public.red_authorize_1939_v50_reimport(text,text,text,bigint,jsonb,jsonb,uuid,timestamptz)'::regprocedure,
     'public.red_authorize_1939_v50_reversal(uuid,uuid,timestamptz)'::regprocedure,
     'public.red_authorize_1939_v50_cutover(uuid,uuid,timestamptz)'::regprocedure,
@@ -13438,7 +13440,7 @@ BEGIN
       FROM private.person_purge_inventar() i) s;
   -- visning-floruit (2026-11-19): S1 fik person.visning_floruit (ny afledt cachekolonne på P's egen række).
   -- Review 37 P1+P2 (2026-11-20): NY-E (media, skjul) — bevaret medie med ikke-offentlig P afbildet låses.
-  IF v_hash IS DISTINCT FROM '60997b375d304d00bc528dcd84c66b82' THEN
+  IF v_hash IS DISTINCT FROM 'f206fe495a253036740aa073fba384c6' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -15030,9 +15032,9 @@ DECLARE
     'private.validate_reimport_writer_config(jsonb)',
     'private.validate_reimport_authorization_payload(jsonb,jsonb)'];
   -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
-  -- sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
+  -- samt L1b's godkendelse, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
   v_ops_forventet text[] := ARRAY[
-    'activation','canonical_delta','clause_evidence','clause_revision','header_evidence','interpretation_proposal',
+    'activation','canonical_delta','clause_evidence','clause_revision','header_evidence','import_godkendelse','interpretation_proposal',
     'legacy_migration','person_create','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
     'reversal','source_evidence','source_text_revision','structure_create'];
@@ -15075,9 +15077,9 @@ BEGIN
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
         ('private.validate_reimport_writer_config(jsonb)', '6932b297f0e0113be5047b75be254c67', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'e44d78414f39ecf4db00557a8a5bde03', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', '1d73bc72dd370aa7305e03d469e78aad', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', '478305e4a7244fad6b9bc801c8974e2c', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'd5eae97d18470de7a70c28ccdcccf53f', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '9b10b11f9971ccb18d93a2a2dc4f3e30', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '46ff3c4eb24831c39a704c1c2c30bcf4', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -15168,7 +15170,7 @@ BEGIN
       RAISE EXCEPTION 'FEJL: import-evidens-l1a — L0 klassificerer ikke % som %', r.tabel,r.klasse;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
+  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de 21 operationer efter L1b 4a; L0-tabelliste dækker writerne';
 END $verify_import_evidens_l1a$;
 -- END-VERIFY import-evidens-l1a
 
@@ -15452,3 +15454,65 @@ BEGIN
   RAISE NOTICE 'OK: kortredaktoer-602 — tre red_* kun for authenticated; kortred_7b_aaben og place_slet_i_brug lukkede; trg_place_slet_i_brug udskudt AFTER DELETE';
 END $verify_kortredaktoer_602$;
 -- END-VERIFY kortredaktoer-602
+
+-- BEGIN-VERIFY import-rygrad-l1b
+DO $verify_import_rygrad_l1b$
+DECLARE r record; v_proc oid; v_acl text[]; v_rel regclass;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.kraev_egen_person(uuid,bigint)','271ff9e3319480f636322f59f27f335e','search_path=pg_catalog, private',NULL::text),
+    ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
+    ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
+    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','4f772f6d4db0904f7af2ec10080e9663','search_path=pg_catalog, private','authenticated'),
+    ('public.red_begin_import_batch(uuid,uuid,text,text)','2a66c5c508e1fd2dce42e772c8958e8d','search_path=pg_catalog, public, private','authenticated'),
+    ('private.creation_import_tabelklasse()','08d41872c0300ab9fd8c7a6cf3b53d57','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_inventar()','d049d0e045c2fde9c902d0d3f0b53cdc','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_undtagelser()','8c9511354488398698572359c9fe9ce8','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','0e741911628f89365b32d4f581d0a51c','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)','5acd8ae4c8fd03fd991a80e62a0dc5e4','search_path=pg_catalog, public, private',NULL)
+  ) AS p(sig,body_sha,config,klient)
+  LOOP
+    v_proc:=to_regprocedure(r.sig);
+    IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)=r.body_sha
+                   AND proconfig=ARRAY[r.config]) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                  WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+    IF v_acl IS DISTINCT FROM array_remove(ARRAY[r.klient],NULL)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES
+    ('private.creation_import','koersel','integer',true,'1'),
+    ('private.reimport_authorization','import_metadata','jsonb',false,NULL),
+    ('private.reimport_authorization','manifest_text_sha256','text',false,NULL)
+  ) AS k(tabel,kolonne,datatype,skal,standard)
+  LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+      WHERE a.attrelid=to_regclass(r.tabel) AND a.attname=r.kolonne AND a.attnum>0 AND NOT a.attisdropped
+        AND format_type(a.atttypid,a.atttypmod)=r.datatype AND a.attnotnull=r.skal
+        AND pg_get_expr(d.adbin,d.adrelid) IS NOT DISTINCT FROM r.standard) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — %.% mangler eller afviger',r.tabel,r.kolonne;
+    END IF;
+  END LOOP;
+  FOR r IN SELECT unnest(ARRAY['private.creation_import_godkendelse','private.creation_import_disposition']) AS tabel LOOP
+    v_rel:=to_regclass(r.tabel);
+    IF v_rel IS NULL OR NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=v_rel AND relrowsecurity)
+       OR NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() WHERE tabel=r.tabel AND klasse='skelet')
+       OR EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+                   WHERE c.oid=v_rel AND a.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % mangler eller har forkert RLS, klasse eller ACL',r.tabel;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_inventar()
+                 WHERE tabel='private.creation_import_disposition' AND kolonner=ARRAY['person_id'] AND handling='blokér') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — disposition.person_id mangler i purge-inventaret';
+  END IF;
+  RAISE NOTICE 'OK: import-rygrad-l1b — kørselsgeneration, importautorisation, godkendelse, disposition og purge-blokering';
+END $verify_import_rygrad_l1b$;
+-- END-VERIFY import-rygrad-l1b
