@@ -212,3 +212,30 @@ describe('MediaDetaljeOverlay — kilde og beskrivelse', () => {
     expect(onGemRettigheder.mock.calls[0][0].licens).toBe('CC0');
   });
 });
+
+describe('MediaDetaljeOverlay — våbenmærke', () => {
+  const afbildet = { type: 'coat_of_arms', id: '9', navn: 'Månegran-våbenet', relationId: '4', primaer: false };
+
+  it.each([
+    { maerke: false, knap: 'Sæt som mærke', mediaId: '7' },
+    { maerke: true, knap: 'Fjern mærke-valg', mediaId: null },
+  ])('$knap på et klart våbenbillede', async ({ maerke, knap, mediaId }) => {
+    const onSaetVaabenmaerke = vi.fn().mockResolvedValue(undefined);
+    render(<MediaDetaljeOverlay {...props({
+      media: { ...baseMedia, id: '7', uploadStatus: 'klar' },
+      anvendelse: { afbildet: [{ ...afbildet, maerke }], mentions: [] },
+    })} onSaetVaabenmaerke={onSaetVaabenmaerke} />);
+
+    expect(Boolean(screen.queryByText('Mærke'))).toBe(maerke);
+    fireEvent.click(screen.getByRole('button', { name: knap }));
+    await waitFor(() => expect(onSaetVaabenmaerke).toHaveBeenCalledExactlyOnceWith('9', mediaId));
+  });
+
+  it.each([['fjernet', 'coat_of_arms'], ['klar', 'person']])('tilbyder intet mærkevalg for %s / %s', (uploadStatus, type) => {
+    render(<MediaDetaljeOverlay {...props({
+      media: { ...baseMedia, uploadStatus },
+      anvendelse: { afbildet: [{ ...afbildet, type, maerke: false }], mentions: [] },
+    })} onSaetVaabenmaerke={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Sæt som mærke' })).toBeNull();
+  });
+});
