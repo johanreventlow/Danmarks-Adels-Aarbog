@@ -44,10 +44,10 @@ const vis = (o: Partial<Parameters<typeof AboutView>[0]> = {}) =>
 beforeEach(() => { pins.value = []; brugSlaegtsVaaben.mockReturnValue(null); });
 
 describe('AboutView (slægtens forside)', () => {
-  it('viser våbnet uden note og slægtens navn som overskrift', async () => {
+  it('viser farvetegningen (ikke mærket) uden note og slægtens navn som overskrift', async () => {
     brugSlaegtsVaaben.mockReturnValue(slaegtensVaaben());
     const { container } = vis();
-    expect(screen.getByRole('img', { name: 'Skovstjernes våben' }).getAttribute('src')).toBe(maerke.url);
+    expect(screen.getByRole('img', { name: 'Skovstjernes våben' }).getAttribute('src')).toBe(farve.url);
     expect(container.querySelector('figcaption')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Skovstjerne' })).toBeTruthy();
     await screen.findByTestId('feed');

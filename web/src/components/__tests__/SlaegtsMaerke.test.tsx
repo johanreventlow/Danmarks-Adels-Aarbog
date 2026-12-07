@@ -20,6 +20,13 @@ describe('SlaegtsMaerke', () => {
     expect(screen.queryByText('S')).toBeNull();
   });
 
+  it('bruger mærkets lille billedudgave, når den findes', () => {
+    brugSlaegtsVaaben.mockReturnValue({ slaegt: { maerke: {
+      url: 'https://img.invalid/maerke.png', thumbUrl: 'https://img.invalid/maerke-thumb.png' } } });
+    vis();
+    expect(screen.getByRole('presentation', { hidden: true }).getAttribute('src')).toBe('https://img.invalid/maerke-thumb.png');
+  });
+
   it.each([null, { slaegt: null }])('viser monogrammet, når der ikke er et koblet mærke (%j)', (resultat) => {
     brugSlaegtsVaaben.mockReturnValue(resultat);
     vis();
