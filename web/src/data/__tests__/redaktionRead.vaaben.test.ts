@@ -3,7 +3,7 @@ import { fetchVaabenEjere, mapMediaAnvendelse } from '../redaktionRead';
 
 vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
-it('henter aktive slægter, linjer i kodeorden og kun våbenkoblinger til ejere', async () => {
+it('henter aktive slægter, linjer med kode i kodeorden og kun våbenkoblinger til ejere', async () => {
   const fixtures = {
     slaegt: [
       { id: 2, navn: 'Månegran', status: 'active' },
@@ -12,6 +12,7 @@ it('henter aktive slægter, linjer i kodeorden og kun våbenkoblinger til ejere'
     lineage: [
       { id: 4, navn: 'Nordre gren', kode: 'V', slaegt_id: 2 },
       { id: 5, navn: 'Søndre gren', kode: 'II', slaegt_id: null },
+      { id: 6, navn: 'Månegran', kode: null, slaegt_id: 2 },  // slægtsrod uden kode: aldrig et valg
     ],
     relation: [
       { id: 1, subjekt_type: 'lineage', subjekt_id: 4, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 9 },
@@ -27,6 +28,7 @@ it('henter aktive slægter, linjer i kodeorden og kun våbenkoblinger til ejere'
       select: () => query,
       eq: (felt: string, value: string) => { rows = rows.filter((r) => r[felt] === value); return query; },
       in: (felt: string, values: string[]) => { rows = rows.filter((r) => values.includes(String(r[felt]))); return query; },
+      not: (felt: string, op: string, value: null) => { expect([op, value]).toEqual(['is', null]); rows = rows.filter((r) => r[felt] != null); return query; },
       order: (felt: string) => {
         orders.push(felt);
         return query;
