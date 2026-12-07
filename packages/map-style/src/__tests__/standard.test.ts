@@ -36,3 +36,37 @@ it('viser kun papirfladen uden flisekilde', () => {
   expect(stil.sources).toEqual({});
   expect(stil.layers).toEqual([{ id: 'papir', type: 'background', paint: { 'background-color': PAPIR } }]);
 });
+
+it('forstørrer tekst uden at flytte zoomudtrykket fra toppen', () => {
+  const stil = standardKortStil({ kilde: protomapsKilde('k'), glyphs });
+  const symboler = stil.layers.filter((lag) => lag.type === 'symbol');
+  expect(symboler.find((lag) => lag.id === 'roads_labels_minor')?.layout?.['text-size']).toBeCloseTo(14.4);
+  expect(symboler.find((lag) => lag.id === 'water_label_ocean')?.layout?.['text-size']).toEqual([
+    'interpolate', ['linear'], ['zoom'], 3, 12, 10, 12 * 1.2,
+  ]);
+  expect(symboler.find((lag) => lag.id === 'places_locality')?.layout?.['text-size']).toMatchObject([
+    'interpolate', ['linear'], ['zoom'], 2, ['*', expect.arrayContaining(['case']), 1.2],
+    4, expect.any(Array), 6, expect.any(Array), 8, expect.any(Array), 10, expect.any(Array), 15, expect.any(Array),
+  ]);
+  for (const lag of symboler) {
+    expect(lag.paint?.['text-halo-color']).toBe('#fff');
+    expect(lag.paint?.['text-halo-width']).toBeGreaterThanOrEqual(1.5);
+  }
+  expect(validateStyleMin(stil)).toEqual([]);
+});
+
+it('viser bydelsnavne, kirker og herregårde ved zoom 12–13', () => {
+  const stil = standardKortStil({ kilde: protomapsKilde('k'), glyphs });
+  expect(stil.layers).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'places_subplace', minzoom: 12 }),
+    expect.objectContaining({ id: 'kirker_og_herregaarde', 'source-layer': 'pois', minzoom: 13 }),
+  ]));
+});
+
+it('viser mørkere bygninger med omrids', () => {
+  const stil = standardKortStil({ kilde: protomapsKilde('k'), glyphs });
+  expect(stil.layers).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'buildings', paint: { 'fill-color': '#b8b0a3', 'fill-opacity': 0.85 } }),
+    expect.objectContaining({ id: 'bygning_omrids', type: 'line', 'source-layer': 'buildings' }),
+  ]));
+});
