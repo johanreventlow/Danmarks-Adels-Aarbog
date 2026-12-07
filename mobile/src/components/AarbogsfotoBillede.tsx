@@ -1,0 +1,87 @@
+import { aarbogsfotoKaede, type AarbogsfotoKaede, type AarbogsfotoPlatform } from '@daa/feed';
+import { Image, type ImageProps } from 'expo-image';
+import { useId, useState } from 'react';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Defs, FeColorMatrix, FeComposite, Filter, Image as SvgImage } from 'react-native-svg';
+import { Colors } from '../theme/tokens';
+import { SignedImage } from './SignedImage';
+
+type Props = ({ uri: string; source?: never } | { source: number; uri?: never }) & {
+  style?: StyleProp<ViewStyle>;
+  contentFit?: 'contain' | 'cover';
+  onLoad?: ImageProps['onLoad'];
+  platform?: AarbogsfotoPlatform;
+};
+
+const kaeder: Partial<Record<AarbogsfotoPlatform, AarbogsfotoKaede | null>> = {};
+const farver = {
+  ink: Colors.ink,
+  inkMuted: Colors.inkMuted,
+  inkMutedOnInverse: Colors.inkMutedOnInverse,
+  papir: Colors.surfaceRaised,
+};
+
+function kaedeFor(platform: AarbogsfotoPlatform) {
+  if (kaeder[platform] === undefined) {
+    try {
+      kaeder[platform] = aarbogsfotoKaede(farver, platform);
+    } catch (fejl) {
+      console.warn('Kunne ikke bygge årbogsfotoets filter.', fejl);
+      kaeder[platform] = null;
+    }
+  }
+  return kaeder[platform];
+}
+
+export function AarbogsfotoBillede(props: Props) {
+  return <Billedlag key={props.uri ?? props.source} {...props} />;
+}
+
+function Billedlag({ uri, source, style, contentFit = 'contain', onLoad, platform }: Props) {
+  const id = `aarbogsfoto-${useId().replace(/:/g, '')}`;
+  const [svgKlar, setSvgKlar] = useState(false);
+  const telefon = Platform.OS === 'ios' ? 'ios' : 'android';
+  const kaede = kaedeFor(platform ?? telefon);
+  // Prøven skifter kurven. Multiplikationens enheder følger altid telefonens native kode.
+  const k1 = kaedeFor(telefon)?.k1;
+  const originalProps = {
+    style: [StyleSheet.absoluteFill, { opacity: svgKlar && kaede ? 0 : 1 }],
+    contentFit,
+    onLoad,
+  };
+
+  return (
+    <View style={[style, { overflow: 'hidden' }]}>
+      {uri !== undefined
+        ? <SignedImage uri={uri} {...originalProps} />
+        : <Image source={source} {...originalProps} />}
+      {kaede && k1 !== undefined && Platform.OS !== 'web' && (
+        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
+          <Defs>
+            <Filter id={id} x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox">
+              <FeColorMatrix type="matrix" values={kaede.luma} result="L" />
+              <FeColorMatrix in="L" type="matrix" values={kaede.s1} result="s1" />
+              <FeComposite in="L" in2="s1" operator="arithmetic" k1={k1} k2={0} k3={0} k4={0} result="m1" />
+              <FeColorMatrix in="m1" type="matrix" values={kaede.s2} result="s2" />
+              <FeComposite in="L" in2="s2" operator="arithmetic" k1={k1} k2={0} k3={0} k4={0} result="m2" />
+              <FeColorMatrix in="m2" type="matrix" values={kaede.slut} />
+            </Filter>
+          </Defs>
+          <SvgImage
+            href={uri ?? source}
+            width="100%"
+            height="100%"
+            preserveAspectRatio={contentFit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}
+            filter={`url(#${id})`}
+            onLoad={(event) => {
+              // SVG melder om billedet, men har ingen særskilt hændelse for filtertegningen.
+              // Ved cachetræf på Android kan onLoad udeblive, så originalen bliver liggende.
+              const { width, height } = event.nativeEvent.source;
+              if (width > 0 && height > 0) setSvgKlar(true);
+            }}
+          />
+        </Svg>
+      )}
+    </View>
+  );
+}
