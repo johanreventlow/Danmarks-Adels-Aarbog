@@ -1,24 +1,68 @@
-// Våbensiden (mobil-paritet, bid 9) — samme udvælgelse som web's ArmsView: det første våben (id-orden) er hovedvåbnet,
-// resten er varianter; bogens våbengalleri er alle medier af slags 'våben' i id-orden (som web's fetchMediaAfSlags),
-// uden de billeder, der allerede står som hovedvåben eller variant. Alt er hentet ved opstart (aux) — intet nyt kald.
+import { vaabenOversigt } from '@daa/core';
+import { useObjektMedia } from '../lib/media';
 import type { Aux, RawMedia } from './types';
 
-export type VaabenVisning = { id: string; blasonering: string; note: string; media: RawMedia[] };
+type VaabenAux = Pick<Aux, 'vaaben' | 'vaabenKoblinger' | 'vaabenLinjer' | 'slaegtIdBySlug' | 'mediaByObjekt' | 'mediaById'>;
+type SigneretMedie = ReturnType<typeof useObjektMedia>['items'][number];
 
-export function vaabenSide(aux: Pick<Aux, 'vaaben' | 'mediaByObjekt' | 'mediaById'>): {
-  hoved: VaabenVisning | null;
-  varianter: VaabenVisning[];
-  galleri: RawMedia[];
-} {
-  const alle = aux.vaaben.map((v) => ({ ...v, media: aux.mediaByObjekt[`coat_of_arms:${v.id}`] ?? [] }));
-  const vist = new Set(alle.flatMap((v) => v.media.map((m) => String(m.id))));
-  const galleri = Object.values(aux.mediaById)
-    .filter((m) => m.slags === 'våben' && !vist.has(String(m.id)))
-    .sort((a, b) => Number(a.id) - Number(b.id));
-  return { hoved: alle[0] ?? null, varianter: alle.slice(1), galleri };
+const PREFIX = 'coat_of_arms:';
+const INGEN_MEDIER: RawMedia[] = [];
+
+function vaabenAfbildninger(aux: VaabenAux | null) {
+  return Object.entries(aux?.mediaByObjekt ?? {}).filter(([noegle]) => noegle.startsWith(PREFIX));
 }
 
-// Variantens titel som web: noten, ellers blasoneringens begyndelse.
+// Bogen bruger sideorden (medie-id) og viser kun billeder uden en våbenafbildningskobling.
+function bogVaaben(aux: VaabenAux | null, tilknyttede: ReadonlySet<string>) {
+  return Object.values(aux?.mediaById ?? {})
+    .filter((m) => m.slags === 'våben' && !tilknyttede.has(String(m.id)))
+    .sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+// Kandidater til én batchsignering. Mærkeflaget læses stadig fra den enkelte afbildning.
+export function vaabenSideMedier(aux: VaabenAux | null): RawMedia[] {
+  const prId = new Map(vaabenAfbildninger(aux).flatMap(([, medier]) => medier.map((m) => [String(m.id), m])));
+  return [...prId.values(), ...bogVaaben(aux, new Set(prId.keys()))];
+}
+
+function vaabenForSlug(aux: VaabenAux | null, slug: string, signerede: ReadonlyMap<string, SigneretMedie>) {
+  const medierPrVaaben = Object.fromEntries(vaabenAfbildninger(aux).map(([noegle, medier]) => [
+    noegle.slice(PREFIX.length),
+    medier.map((media) => {
+      const id = String(media.id);
+      const signeret = signerede.get(id);
+      return { id, media, maerke: media.maerke, uri: signeret?.uri ?? '', thumbUri: signeret?.thumbUri ?? '' };
+    }),
+  ]));
+  const oversigt = vaabenOversigt({
+    vaaben: aux?.vaaben ?? [],
+    koblinger: aux?.vaabenKoblinger ?? [],
+    medierPrVaaben,
+    linjer: aux?.vaabenLinjer ?? [],
+    slaegtId: aux?.slaegtIdBySlug[slug] ?? null,
+    brugbar: (m) => !!m.uri,
+  });
+  return { oversigt, medierPrVaaben };
+}
+
+export function vaabenSide(aux: VaabenAux | null, slug: string, signeredeMedier: readonly SigneretMedie[]) {
+  const signerede = new Map(signeredeMedier.map((m) => [String(m.media.id), m]));
+  const { oversigt, medierPrVaaben } = vaabenForSlug(aux, slug, signerede);
+  const tilknyttede = new Set(Object.values(medierPrVaaben).flat().map((m) => m.id));
+  const galleri = bogVaaben(aux, tilknyttede)
+    .map((m) => signerede.get(String(m.id)))
+    .filter((m): m is SigneretMedie => !!m?.uri);
+  return { ...oversigt, galleri };
+}
+
+export function useSlaegtsVaaben(aux: VaabenAux | null, slug: string) {
+  const slaegtId = aux?.slaegtIdBySlug[slug];
+  const kobling = aux?.vaabenKoblinger.find((k) => k.ejerType === 'slaegt' && k.ejerId === slaegtId);
+  const { items } = useObjektMedia(kobling ? aux?.mediaByObjekt[PREFIX + kobling.vaabenId] ?? INGEN_MEDIER : INGEN_MEDIER);
+  const signerede = new Map(items.map((m) => [String(m.media.id), m]));
+  return vaabenForSlug(aux, slug, signerede).oversigt.slaegt;
+}
+
 export function variantTitel(v: { note: string; blasonering: string }): string {
   return v.note || v.blasonering.slice(0, 40) || 'variant';
 }

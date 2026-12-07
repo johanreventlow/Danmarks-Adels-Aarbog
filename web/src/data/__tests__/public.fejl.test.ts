@@ -1,5 +1,5 @@
 // Review 36 K4 (læserdelen): en databasefejl må ikke ligne tomme data, når kalderen har en fejl-tilstand med
-// »Prøv igen«. Kun den dokumenterede pynt (fetchArms/fetchAbout/fetchEstateInfo) må give tom-tilstand.
+// »Prøv igen«. Kun den dokumenterede pynt (fetchVaabenGrundlag/fetchAbout/fetchEstateInfo) må give tom-tilstand.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Tabeller, hvis opslag svarer med en PostgREST-fejl ({ data: null, error }), i denne test.
@@ -25,7 +25,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 vi.mock('../media', () => ({ fetchPersonMedia: async () => [], fetchObjectMedia: async () => new Map() }));
-const { fetchPersonDetail, fetchEstates, fetchEstateOwners, fetchArms } = await import('../public');
+const { fetchPersonDetail, fetchEstates, fetchEstateOwners, fetchVaabenGrundlag } = await import('../public');
 
 beforeEach(() => {
   fejlTabeller.clear();
@@ -67,8 +67,10 @@ describe('besiddelser kaster ved databasefejl (kalderen sætter estatesFejl / ej
 });
 
 describe('dokumenteret undtagelse: pynt uden fejl-UI forbliver tolerant', () => {
-  it('fetchArms giver tom liste ved databasefejl', async () => {
+  it('fetchVaabenGrundlag giver tomt grundlag ved databasefejl', async () => {
     fejlTabeller.add('coat_of_arms');
-    await expect(fetchArms()).resolves.toEqual([]);
+    await expect(fetchVaabenGrundlag()).resolves.toEqual({
+      vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {},
+    });
   });
 });

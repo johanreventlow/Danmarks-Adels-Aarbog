@@ -363,3 +363,32 @@ describe('buildAux: rækker markeret »ikke et gods« (#471)', () => {
     expect(aux.estateById['10'].art).toBe('Ikke et gods');
   });
 });
+
+test('buildAux: mærket tilhører afbildningen, og kun vaaben-relationer fra ejere tæller', () => {
+  const aux = buildAux({
+    ...base,
+    arms: [{ id: 3, blasonering: null, note: null }],
+    slaegter: [{ id: 9, slug: 'skovstjerne' }],
+    lineage: [{ id: 4, navn: 'Nordlinjen', kode: 'IV' }],
+    media: [{ id: 32 }, { id: 31 }],
+    mediaRelations: [
+      { subjekt_type: 'media', subjekt_id: 32, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'afbildet', periode_raw: null, kvalifikator: { maerke: true } },
+      { subjekt_type: 'media', subjekt_id: 31, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'afbildet', periode_raw: null },
+    ],
+    vaabenRelationer: [
+      { subjekt_type: 'slaegt', subjekt_id: 9, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' },
+      { subjekt_type: 'lineage', subjekt_id: 4, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' },
+      { subjekt_type: 'lineage', subjekt_id: 4, objekt_type: 'coat_of_arms', objekt_id: 1, rolle: 'afbildet' },
+      { subjekt_type: 'person', subjekt_id: 7, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' },
+      { subjekt_type: 'lineage', subjekt_id: 4, objekt_type: 'media', objekt_id: 31, rolle: 'vaaben' },
+    ],
+  });
+  expect(aux.mediaByObjekt['coat_of_arms:3']).toEqual([{ id: 32, maerke: true }, { id: 31 }]);
+  expect(aux.mediaById['32'].maerke).toBeUndefined();
+  expect(aux.vaabenKoblinger).toEqual([
+    { ejerType: 'slaegt', ejerId: '9', vaabenId: '3' },
+    { ejerType: 'lineage', ejerId: '4', vaabenId: '3' },
+  ]);
+  expect(aux.slaegtIdBySlug).toEqual({ skovstjerne: '9' });
+  expect(aux.vaabenLinjer).toEqual([{ id: '4', navn: 'Nordlinjen' }]);
+});

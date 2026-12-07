@@ -19,6 +19,7 @@ const mobil = (grund: string): Post => ({ side: 'mobil', grund });
 const IKKE_RECORDFANER = 'bevidst udeladt på mobil: ingen narrativ-recordfaner (#152, paritetsrapport 2.6)';
 const IKKE_SLET_HELT = 'bevidst udeladt på mobil: ingen »Slet helt« (decisions.md:304, paritetsrapport 2.6)';
 const IKKE_OCR = 'ikke planlagt på mobil: OCR-ark er skrivebordsarbejde (paritetsrapport 2.6)';
+const IKKE_KORTREDAKTOER = 'kortredaktøren på mobil følger i issue #664';
 const IKKE_PERSONA = 'ikke planlagt på mobil: source-persona-køen er kun til webkøen (paritetsrapport 2.6)';
 
 // Tabeller og views (.from('…')).
@@ -28,7 +29,7 @@ const TABELLER: Record<string, Post> = {
   lineage_scheme_entry_lineage: B, media: B, media_variant: B, narrative: B,
   organisation: B, person: B, person_external_id: B, place: B, profiles: B, red_foraeldre_konflikt: B,
   relation: B, source: B, story: B, story_kilde: B,
-  slaegt: web('valg af våbnets ejere indføres først i webredaktionen; mobilredaktionen følger særskilt'),
+  slaegt: B,
   note: web('ikke planlagt på mobil: medie-fletning (mediaMerge) findes kun på web; mobilen har kun dublet-tjek (paritetsrapport 2.6)'),
   red_doede_links: mobil('mobil-only: død-link-visning i redaktørfladen; web bruger den ikke (paritetsrapport 2.6)'),
   red_konflikt: mobil('mobil-only: konfliktvisning i redaktørfladen; web har den ikke (paritetsrapport 2.6)'),
@@ -43,6 +44,7 @@ const RPCER: Record<string, Post> = {
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
   public_person_facts: B,
   hist_for_subjekter: web('mobilen viser kun historik for ét subjekt ad gangen; samlet historik er ikke planlagt (paritetsrapport 2.6)'),
+  red_kortredaktoer_liste: web(IKKE_KORTREDAKTOER),
   red_ocr_historik: web(IKKE_OCR),
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),
