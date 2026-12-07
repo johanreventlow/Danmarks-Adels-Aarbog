@@ -12,6 +12,9 @@ de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i data
 - **Visning (web og mobil):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
   mærke, og Våben-siden har slægtens våben øverst, så »Linjernes våben«, »Øvrige gengivelser« og bogens galleri. Uden
   kobling vises monogrammet. Billedfilerne fra #654 og #657 er fjernet.
+- **Ét billede er nok (web):** de små mærker tegnes gennem årbogsfiltret fra #666 (brun tone, uden korn), så ét
+  farvebillede kan være både våben og mærke. Har et våben kun sit mærke, viser Våben-siden og præsenslisten det i
+  farver. Mobilen viser mærket i farver, til filtret kommer dér (#665).
 
 ## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
 

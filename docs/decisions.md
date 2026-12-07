@@ -11,8 +11,11 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Ingen FK-kolonner på `slaegt`/`lineage` (invariant 2) og ingen valg efter id-orden (`arms[0]`) nogen steder.
 - Et våben må deles: samme våben kan være slægtens og en eller flere linjers.
 - Det brune mærke er et flag `kvalifikator.maerke` på billedets `afbildet`-kobling, højst ét pr. våben
-  (`red_saet_vaabenmaerke`). Mangler mærket, bruges farvebilledet. Mærket vises aldrig som farvebillede, i »Øvrige
-  gengivelser«, i bogens galleri eller på præsenslisten.
+  (`red_saet_vaabenmaerke`). Mangler mærket, bruges farvebilledet. Mærket vises aldrig i »Øvrige gengivelser« eller i
+  bogens galleri. **Ét billede kan være begge dele** (projektejeren 7/12, efter #666): web tegner det lille mærke gennem
+  årbogsfiltret (`AarbogsfotoFilter`, uden korn), så har et våben kun sit eget mærke, er det også farvebilledet. Et
+  billede, der er mærke for et *andet* våben, bliver aldrig farvebillede. Mobilen viser mærket i farver, til filtret
+  kommer dér (#665).
 - Web og mobil vælger gennem `vaabenOversigt` i `packages/core`; filerne fra #654/#657 udgår. Uden kobling vises
   monogrammet (og pladsholderen på Våben-siden).
 - Slægtens våbenpost er oprettet uden blasonering/note; der er ingen tekst-writer endnu. Mobil-redaktion: #661.
