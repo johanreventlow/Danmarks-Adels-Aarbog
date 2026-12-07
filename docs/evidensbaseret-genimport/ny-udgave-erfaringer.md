@@ -625,8 +625,8 @@ Fejlene er målt mod en tekst, som et menneske har verificeret:
 - Kopibevis på en prod-kopi ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md)): 3 strukturer, 104 records
   (101 personposter + 3 slægtstekster), 101 personaer, 1.409 forslag, 44 headeroperationer og 93 placeringer; 4.872
   listerækker, 0 i `person`, `narrative`, `family`, `fact`, `relation` og `place`. Sammenligning, »Reventlow uberørt«,
-  indholdshash (med L1a's stabile nøgler) og fuld `db-verify` grønne; Reventlows preview lig dagens placeringer for
-  580 af 580 records.
+  indholdshash (med L1a's stabile nøgler) og fuld `db-verify` grønne. Reventlows preview er lig dagens
+  placeringer for 580 af 580 placerede records. Det ville dog placere 11, som 5c-1 med vilje lod stå uplacerede.
 - 12 batches på 0,1-4,0 s (S3-forslag for 101 personposter 4,0 s); snapshot ca. 20 s, sammenligning 4 s,
   `uberoert.sql` 5-29 s, indholdshash 36 s, alt for ca. 160.000 rækker.
 - S3 med valgregel `to-terra-sol` (prompt 1.2.0, alt fra cachen): Terra-kørslerne var enige om 44 af 104 poster
@@ -649,6 +649,8 @@ Fejlene er målt mod en tekst, som et menneske har verificeret:
   Kendte varianter læses nu som det gyldige navn og tælles; prompten skal nævne navnet (#650).
 - Kandidatgeneratoren kan ikke vurdere en modpart, der kun kendes ved navn (højst 0,6 mod grænsen 0,7). En måling af
   udskudte rækker skal derfor have en positiv kontrol, ellers er »0« en målegrænse.
+- Et preview-bevis skal også omfatte de records, der i dag står uden placering. De placerede alene kunne ikke vise,
+  at planlæggeren mangler 5c-1's forælder-barn-krydstjek (fundet ved Codex-reviewet af kopibeviset).
 - Kopien skal efterligne prods kendte ACL-forhold (`service_role` på `red_ret_ocr_paastand`, standardrettigheder for
   funktioner), før fuld `db-verify` kan blive grøn.
 

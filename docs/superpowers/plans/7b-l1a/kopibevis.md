@@ -8,13 +8,21 @@ Det er tredje kopi. Kopi 1 og 2 stoppede ved S3: alle 44 claims, som afvisningsr
 `mention.organization` (z). Projektejeren valgte 6/12 at læse den kendte stavevariant som `mention.organisation`
 (afvisningsregel v3, PR #651, issue #650 for prompten). Kopi 3 er kørt forfra på samme dump.
 
+**To fund venter på projektejerens afgørelse før L1b:**
+
+1. **Udskudte rækker (S8): mindst 1, ikke 0.** Spec'en har en fail-closed stopregel for antal over 0: importen skal
+   stoppe før skrivning, til mekanismen er bygget. Se »Udskudte rækker (S8)«.
+2. **Reventlows preview afviger for 11 records.** De 580 placerede records er ens. Men 11 records, som 5c-1 med vilje
+   lod stå uden placering (V-82..V-92), ville blive placeret. Planlæggeren har ikke 5c-1's forælder-barn-krydstjek.
+   Se »Resultater«.
+
 ## Kopien
 
 | | |
 |---|---|
 | Dump | `daa-prod-20261206T073105Z-kopibevis.dump`, 21.812.799 B, sha256 `b9db3bdf8945ca5faffad7d4d20eecb4f8624cacda4f571aac8c260aec486b26` (uden for repoet) |
 | Restore | 9 kendte restore-advarsler (samme som generalprøven 4/12); 1.802 personer; 0 importer |
-| Base | `ie_l1a_kopibevis3` (unix-socket), import `434f852d-dfca-49f4-96d6-6c842b2ef86e` |
+| Base | lokal kopi over unix-socket; én import (`private.creation_import`) for alle trin |
 | Afgrænsning | Dumpet er fra før §90 (slægtens våben, i prod 7/12). L1a's writere og værktøj er de samme; §90 er ikke med på kopien |
 
 ## Kæden
@@ -38,7 +46,7 @@ S0-S2b og S4 er kørt med `run_import_chain.py`; S3 er to særskilte importbatch
 - `person_post`: `foerste` 43, `sol` 58; 100 grønne, 1 delvis (1 `VALUE_NOT_VERBATIM`). `slaegt_tekst`: `foerste` 1, `sol` 2.
 - Enighed mellem de to Terra-kørsler (andel `valg=foerste`): 44 af 104 (42 %).
 - Ukendte prædikater frasorteret: 0. Omskrevne stavevarianter (`mention.organization` → `mention.organisation`): 44.
-- Stikprøve af Sols afgørelser (frø 20261207, 10 af 60): 9 i orden, 1 usikker (`slaegt-tekst:walstorp`).
+- Stikprøve af Sols afgørelser (frø 20261207, 10 af 60): 9 i orden, 1 usikker (Walstorps slægtstekst).
   **Kendt tab:** Sols valg for Walstorps slægtstekst mangler 2 `lineage.introduction`-resuméer, som Terra havde.
   Projektejeren godkendte pakken med tabet noteret.
 
@@ -84,48 +92,70 @@ S0-S2b og S4 er kørt med `run_import_chain.py`; S3 er to særskilte importbatch
   oprettet.
 - **Henvisningsposter (S10):** 0 rene henvisningsposter. 3 personposter har en krydshenvisning »se nr. N« i
   biografien; én af dem er en kort unummereret post med en usikker identitetsnote og hører til L1b's klyngning (kort).
-- **Reventlows preview = dagens placeringer:** for kilde 1's 580 records med en placering i en slægt, importen ikke
-  har oprettet, byggede målescriptet payloads fra r1's overskriftskørsel (`399b953d-aac7-55de-a65e-4325b281077f`,
-  rendition `2dd5cf8408943ccc50ac4d89dcbd08ac3b49a90fdabd1ddcbd7b22d218026563`) med S4's egen bygger
-  (`build_creation_preview._placement_element`). `record_placement_preview` gav samme semantik og samme
-  `header_ids` som `source_record_placement_current` for 580 af 580 (0 afvigelser, 0 fejl). Negativ kontrol: én
-  forstyrret payload (`printed_number`) gav 579 ens og 1 afvigelse.
+- **Reventlows preview mod dagens resultat — 580 af 580 placerede ens, 11 uafklarede ville blive placeret:**
+  - For kilde 1's 580 records med en placering i en slægt, importen ikke har oprettet, byggede målescriptet payloads
+    fra r1's overskriftskørsel (rendition `2dd5cf8408943ccc50ac4d89dcbd08ac3b49a90fdabd1ddcbd7b22d218026563`) med
+    S4's egen bygger (`build_creation_preview._placement_element`). `record_placement_preview` gav samme semantik og
+    samme `header_ids` som `source_record_placement_current` for 580 af 580 (0 afvigelser, 0 fejl). Planlæggeren
+    læser ikke placeringerne, så beviset er ikke cirkulært. Negativ kontrol: én forstyrret payload
+    (`printed_number`) gav 579 ens og 1 afvigelse.
+  - **Afvigelse:** kilde 1 har 11 Reventlow-records uden placering (V-82..V-92). De står med vilje `unresolved`,
+    fordi de fejler 5c-1's forælder-barn-krydstjek: barnet står i forælderens slægtled (`docs/decisions.md`,
+    5c-1). Preview giver en plan for alle 11. Planlæggeren (`private.record_placement_plan`), byggeren og
+    afgørelsespakken har intet forælder-barn-krydstjek og ingen `unresolved`-udgang. Reventlow berøres ikke, fordi S4
+    kun placerer importens egne records. De 93 nye placeringer blev hver især afgjort i fase 1-pakken, som
+    projektejeren godkendte (402 afgørelser = 104 + 104 + 101 + 93). Det maskinelle krydstjek mangler dog.
 - **Sammenligning:** før → efter 4.860 diffnøgler, alle NY (0 ÆNDRET, 0 SLETTET), alle på listen; 0 fund.
 - **Reventlow uberørt:** `uberoert.sql` uden tilladelsesliste: `UBEROERT_OK 0` (154.117 eksisterende rækker, 0 fremmede).
 - **Id-fri indholdshash:** `TOTAL 4e6a32a657d2756726578a69648417f0216c6aac5ed33248eb4b7182e0d2b2b7` (4.283 linjer,
   alle NY; 41 nøgleregler, 3.477 nøgler, 0 nøglefund). L1a's strukturtjek (stabile nøgler, L0's videregivelse) er
   dermed med i TOTAL.
-- **Udskudte rækker (S8):** se nedenfor; tallet afgør ikke spec-punkt 28.
+- **Udskudte rækker (S8): mindst 1** efter den dokumenterede regel nedenfor. Spec'en forventede 0, så stopreglen
+  gælder for L1b.
 - **Fuld `db-verify`:** 203 OK, 0 FEJL, 0 sprunget over (54 s), efter de to kendte prod-forhold er efterlignet på
   kopien som i generalprøven 4/12: `service_role`-retten på `red_ret_ocr_paastand` fjernet, og prods
   standardrettigheder for funktioner sat for den lokale ejer.
 - **Redaktionens køer** (som redaktøren): `red_source_persona_queue` for kilden viser 933 rækker, heraf alle 101
   importpersonaer (`proposed`, uden person); `red_source_persona_detail` og `…_history` kører for 101 af 101 uden fejl;
   `red_match_personer` kører. Placeringer uden person vises ikke som fejl.
-- **Anon:** kan læse importens strukturrækker (3 slægter med status `inactive`, 7 linjer, 3 skemaer, 4 entries); har
-  ingen `USAGE` på `private`; importen skrev ingen person-, tekst-, familie- eller faktumrækker, så der er intet
-  personligt at læse.
+- **Anon:** kan læse importens strukturrækker: 3 slægter med status `inactive` og, blandt alle public-relationer med
+  kolonnen `slaegt_id`, som anon kan læse, kun `lineage` 7, `lineage_scheme` 3, `lineage_scheme_entry` 4 og
+  `lineage_scheme_entry_lineage` 4. Det er accepteret: planens designvalg 9 og spec'ens §2 (anti-mål) lader
+  strukturrækker være læsbare. Anon har ingen `USAGE` på `private`. Importen skrev 0 rækker i `person`,
+  `narrative`, `family`, `family_member` og `fact`. Ingen anon-læser kan derfor vise personer eller tekst for de
+  inaktive slægter. Det er planens krav (designvalg 9).
 
 ### Udskudte rækker (S8)
 
 Relationsforslag: 41 ægteskab, 14 forælder, 24 barn. Forslagenes værdi har kun `raw` (navnet); årstal mangler.
+Modparten er navnet fra forslaget. Kandidaterne kommer fra den fælles generator (`packages/identity-candidates`,
+`rankCandidates`) mod alle offentlige, ikke-staged personer (`red_match_personer`).
 
-| Måling | Antal |
-|---|---:|
-| Kandidater med tier `auto`/`review` (generatoren, alle offentlige personer) | 0 |
-| Ægteskabsforslag, hvis bedste kandidat har samme efternavn som modparten | 1 |
-| Kendt reel udskudt række (positiv kontrol: ægteskab med en offentlig Reventlow; generatoren rangerer den rigtige person som nr. 1, score 0,556) | 1 |
+| Måling | Ægteskab | Forælder | Barn |
+|---|---:|---:|---:|
+| Forslag med mindst én navnekandidat (alle tiers) | 34 | 14 | 22 |
+| Kandidat med tier `auto`/`review` | 0 | 0 | 0 |
+| **Regel: bedste kandidat har samme efternavn som modparten og score ≥ 0,5** | **1** | 0 | 0 |
 
-Generatorens review-grænse er 0,7, og et navn uden årstal giver højst 0,6 (`packages/core/src/matchUdgaver.ts`, om
-ægtefæller uden årstal). Forældre- og barneforslagene har kun fornavne og ligger i de nye slægter selv. **»0« betyder
-derfor, at generatoren ikke kan se dem, ikke at der ingen er.** Mindst 1 række er reel. Om mekanismen for udskudte
-rækker skal bygges (spec-punkt 28), afgør projektejeren i L1b.
+Generatorens review-grænse er 0,7, og et navn uden årstal giver højst 0,6 (`packages/core/src/matchUdgaver.ts` om
+ægtefæller uden årstal). Derfor kan tiers alene ikke måle S8. Efternavnsreglen finder den positive kontrol: et
+ægteskab med en offentlig Reventlow, hvor generatoren rangerer den rigtige person som nr. 1 (score 0,556).
+Forældre- og barneforslagene har kun fornavne, og deres modparter hører til de nye slægter selv; deres
+navnekandidater er tilfældige fornavnsfæller.
+
+**Resultat: mindst 1 udskudt række.** Reglen er kalibreret på én kontrol og ser kun på kandidat nr. 1. Spec'en (S8, »Mit valg (Fable fund 12)«) siger, at importen stopper før skrivning, når
+antallet er over 0, og at mekanismen bygges, når en måling kræver den. Det skal afgøres, før L1b skriver familier.
 
 ## Tid
 
 | Trin | Tid |
 |---|---:|
-| Batches (12, oprettet → finalized i basen) | 0,1-4,0 s (S3 forslag `person_post` 4,0 s) |
+| Batches, oprettet → finalized i basen: S0 tre strukturer | 0,1 / 0,1 / 0,1 s |
+| S1 source evidence (personposter / slægtstekster) | 0,7 / 0,1 s |
+| S2 clause evidence (personposter / slægtstekster) | 0,7 / 0,1 s |
+| S2b personaer | 0,5 s |
+| S3 forslag (personposter / slægtstekster) | 4,0 / 0,2 s |
+| S4 header evidence / placeringer | 0,2 / 0,4 s |
 | Snapshot før / efter | ikke logget på kopi 3 (16 s på kopi 1, samme dump) / 18 s |
 | Sammenligning | 4 s |
 | `uberoert.sql` | se nedenfor |
@@ -147,7 +177,10 @@ Snapshot-tiden varierede: 18 s, 90 s og 21 s for samme ca. 164.000 rækker (90 s
 
 - Personer, navne, familier, medlemskaber og fortrydelsen: L1b. Rundturen (skriv → aktivér → skjul igen → fortryd →
   genkør) køres først i L1b's kopibevis.
-- Udskudte rækker (S8): målegrænse som beskrevet ovenfor.
+- Udskudte rækker (S8): 1 række efter en efternavnsregel. Generatoren kan ikke vurdere modparter med kun navn, så
+  tallet er et mindstetal.
+- Forælder-barn-krydstjekket fra 5c-1 findes ikke i planlæggeren og S4. Om de 93 nye placeringer har samme slags
+  tilfælde som V-82..V-92, er ikke målt; det kræver personaernes relationer (L1b).
 - Sols 2 manglende resuméer i Walstorps slægtstekst (kendt tab). Prompten skal næste gang nævne
   `mention.organisation` (issue #650); Reventlows organisationsomtaler fra 6c-3 følges op samme sted.
 - §90 (slægtens våben) var ikke på kopien.
