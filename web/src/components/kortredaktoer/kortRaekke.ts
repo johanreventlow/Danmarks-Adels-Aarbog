@@ -1,6 +1,6 @@
 // Kortredaktøren (#602): listens rækker (steder og godser) afledt af red_kortredaktoer_liste.
 // Ren logik uden DOM, så filtre og afledninger kan testes uden kort.
-import type { RawPlace } from '@daa/core';
+import { effektivKoordinat, type RawPlace } from '@daa/core';
 import { kortStatus, laanendeBoern, type KortListe, type KortStatus } from '../../data/kortredaktoer';
 
 export type Raekke = {
@@ -45,14 +45,15 @@ export function byggRaekker(liste: KortListe): Raekke[] {
         fakta: s.fakta, godser: s.godser, laanende: laanendeBoern(s.id, liste), qid: s.wikidata_qid,
       };
     });
-  // Listen rummer kun godser uden godssted; de vises ved sognet (stedet de ligger i), som kortet gør (buildGeo).
+  // Listen rummer kun godser uden godssted; de vises ved sognet (stedet de ligger i), som kortet gør (buildGeo):
+  // sognets effektive punkt (eget, ellers lånt fra dets forælder) — samme afledning som kortStatus/effektivKoordinat.
   const godser: Raekke[] = liste.godser.map((g) => {
     const sogn = g.sted_id != null ? kort.get(g.sted_id) : undefined;
-    const p = eget(g.sted_id);
+    const e = g.sted_id != null ? effektivKoordinat(g.sted_id, kort) : null;
     return {
       noegle: `gods:${g.id}`, kind: 'gods', id: g.id, navn: g.navn ?? '(uden navn)', sub: g.slags ?? 'gods',
-      status: p ? 'laant' : 'mangler', laantFra: p ? (sogn?.navn ?? '') : null, sikkerhed: null,
-      lat: null, lon: null, center: p, laast: g.laast_7b, brug: g.ejerforhold,
+      status: e ? 'laant' : 'mangler', laantFra: e ? (e.laantFra ?? sogn?.navn ?? '') : null, sikkerhed: null,
+      lat: null, lon: null, center: e ? [e.lon, e.lat] : null, laast: g.laast_7b, brug: g.ejerforhold,
       fakta: 0, godser: 0, laanende: 0, qid: null,
     };
   });

@@ -96,9 +96,12 @@ export function StedPlacering({ role, dryRun, fortryd }: {
   }, [fortryd, genindlaes]);
 
   const godsIder = useMemo(
-    () => (liste && valgtRaekke?.kind === 'sted' ? liste.godser.filter((g) => g.sted_id === valgtRaekke.id).map((g) => g.id) : []),
+    // Et godssteds historik viser de godser, der har stedet som godssted (godssted_for) — ikke sognets uplacerede godser.
+    () => (liste && valgtRaekke?.kind === 'sted' ? liste.steder.find((s) => s.id === valgtRaekke.id)?.godssted_for ?? [] : []),
     [liste, valgtRaekke],
   );
+
+  const vaelg = (noegle: string) => { setValgt(noegle); setFejl(''); setBesked(''); };
 
   const chip = (aktiv: boolean): React.CSSProperties => ({
     fontSize: 12.5, fontWeight: 600, borderRadius: 14, padding: '4px 10px', cursor: 'pointer',
@@ -119,8 +122,8 @@ export function StedPlacering({ role, dryRun, fortryd }: {
         {!liste && !indlaesFejl ? <div style={{ fontSize: 13, color: T.inkMuted }}>Henter listen…</div> : null}
         {liste && synlige.length === 0 ? <div style={{ fontSize: 13, color: T.inkMuted }}>Ingen poster passer.</div> : null}
         {synlige.map((r) => (
-          <div key={r.noegle} role="button" tabIndex={0} onClick={() => { setValgt(r.noegle); setFejl(''); setBesked(''); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') setValgt(r.noegle); }}
+          <div key={r.noegle} role="button" tabIndex={0} onClick={() => vaelg(r.noegle)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vaelg(r.noegle); } }}
             style={{ padding: '8px 10px', borderRadius: 8, cursor: 'pointer', marginBottom: 3, background: r.noegle === valgt ? T.surfaceRaised : 'transparent' }}>
             <div style={{ fontSize: 14, fontWeight: 600, color: T.ink }}>{r.navn}</div>
             <div style={{ fontSize: 12, color: T.inkMuted }}>
@@ -134,7 +137,7 @@ export function StedPlacering({ role, dryRun, fortryd }: {
       <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
         {valgtRaekke ? (
           <>
-            <StedDetalje key={valgtRaekke.noegle} raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} onGem={gem} onFjern={fjern} />
+            <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`} raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} onGem={gem} onFjern={fjern} />
             <div style={{ padding: '0 22px 22px' }}>
               <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</div>
               <HistorikPanel key={`${valgtRaekke.noegle}:${historikRev}`} personId={valgtRaekke.id}

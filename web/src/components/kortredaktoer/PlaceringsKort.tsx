@@ -25,8 +25,9 @@ export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const onNålRef = useRef(onNål);
   const naboerRef = useRef(naboer);
+  const nålRef = useRef(nål);
   const forsteCenter = useRef(true);
-  useEffect(() => { onNålRef.current = onNål; naboerRef.current = naboer; });
+  useEffect(() => { onNålRef.current = onNål; naboerRef.current = naboer; nålRef.current = nål; });
 
   const tegnNaboer = () => {
     const kilde = mapRef.current?.getSource('naboer') as maplibregl.GeoJSONSource | undefined;
@@ -63,7 +64,11 @@ export function PlaceringsKort({ center, nål, naboer, onNål, height = 360 }: {
     const map = mapRef.current;
     if (!map) return;
     if (forsteCenter.current) { forsteCenter.current = false; return; }
-    if (clon != null && clat != null) map.easeTo({ center: [clon, clat], zoom: 9 });
+    if (clon == null || clat == null) return;
+    // Er der en nål, er redaktøren i gang med at zoome ind: behold zoom og flyt kun midten.
+    // Uden nål (første visning af en række uden punkt) zoomes til niveau 9.
+    if (nålRef.current) map.easeTo({ center: [clon, clat] });
+    else map.easeTo({ center: [clon, clat], zoom: 9 });
   }, [clon, clat]);
 
   useEffect(() => {

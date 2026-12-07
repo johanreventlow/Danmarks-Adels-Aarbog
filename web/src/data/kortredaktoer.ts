@@ -15,6 +15,7 @@ export type KortSted = {
   wikidata_qid: string | null;
   fakta: number;
   godser: number;
+  godssted_for: string[]; // id'er på de godser, der har stedet som godssted
   laast_7b: boolean;
 };
 
@@ -49,6 +50,7 @@ export async function hentKortredaktoerListe(): Promise<KortListe> {
     wikidata_qid: (s.wikidata_qid as string | null) ?? null,
     fakta: Number(s.fakta ?? 0),
     godser: Number(s.godser ?? 0),
+    godssted_for: Array.isArray(s.godssted_for) ? s.godssted_for.map((v) => String(v)) : [],
     laast_7b: s.laast_7b === true,
   }));
   const godser = (d.godser ?? []).map((g): KortGods => ({

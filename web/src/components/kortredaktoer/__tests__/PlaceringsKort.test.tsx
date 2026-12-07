@@ -62,4 +62,14 @@ describe('PlaceringsKort', () => {
     rerender(<PlaceringsKort center={[12, 56]} nål={null} naboer={[]} onNål={onNål} />);
     expect(m.easeTo).toEqual([{ center: [12, 56], zoom: 9 }]);
   });
+
+  it('en nål bevarer redaktørens zoom ved nyt midtpunkt; uden nål zoomes til 9', () => {
+    const onNål = vi.fn();
+    const { rerender } = render(<PlaceringsKort center={[10, 55]} nål={{ lat: 55, lon: 10 }} naboer={[]} onNål={onNål} />);
+    rerender(<PlaceringsKort center={[12, 56]} nål={{ lat: 56, lon: 12 }} naboer={[]} onNål={onNål} />);
+    expect(m.easeTo).toEqual([{ center: [12, 56] }]);
+    expect((m.easeTo[0] as Record<string, unknown>).zoom).toBeUndefined();
+    rerender(<PlaceringsKort center={[13, 57]} nål={null} naboer={[]} onNål={onNål} />);
+    expect(m.easeTo[1]).toEqual({ center: [13, 57], zoom: 9 });
+  });
 });
