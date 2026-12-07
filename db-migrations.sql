@@ -18950,6 +18950,9 @@ DECLARE
     to_regprocedure('public.red_reverse_reimport_publication(uuid,uuid)'),
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
     to_regprocedure('public.red_saet_estate(bigint,text,text)'),  -- #471 godser-fase1, defineres sidst
+    to_regprocedure('public.red_kortredaktoer_liste()'),  -- #602 kortredaktør, defineres i blokken kortredaktoer-602 sidst i filen
+    to_regprocedure('public.red_placer_sted(bigint,double precision,double precision,text,boolean)'),  -- #602, som ovenfor
+    to_regprocedure('public.red_placer_gods(bigint,double precision,double precision,text)'),  -- #602, som ovenfor
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_samme_som(bigint,bigint)'::regprocedure,
     to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'),  -- #471 godser-fase1, defineres sidst
@@ -57312,3 +57315,199 @@ END $import_evidens_operations$;
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END import-evidens-l1a
+
+-- BEGIN kortredaktoer-602
+-- Kortredaktøren (#602), del A: arbejdslisten red_kortredaktoer_liste, writerne red_placer_sted og red_placer_gods og
+-- det private prædikat private.kortred_7b_aaben (spec docs/superpowers/specs/2026-12-07-kortredaktoer-602-design.md,
+-- afsnittet Database). Ingen ny tabel, kolonne eller anon-grant; writerne skriver kun gennem spor 2's kerne
+-- (blokken kort-spor2-koordinater). Bygget oven på prods SQL 31dd18fd; blokken står sidst i filen, fordi
+-- kortred_7b_aaben læser private.creation_import* (7b L0) og red_*-ACL-klassifikationen længere oppe nævner
+-- funktionerne via to_regprocedure. Definitionerne er kopieret fra schema.sql og er de endelige. Idempotent.
+-- Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og nulstilles
+-- sidst. Bagefter NOTIFY pgrst, 'reload schema' (nye RPC'er).
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- ===== #602 kortredaktør, del A: arbejdsliste og writere (blok kortredaktoer-602 i db-migrations.sql) =====
+-- Spec docs/superpowers/specs/2026-12-07-kortredaktoer-602-design.md (afsnittet Database). Ingen ny tabel eller kolonne:
+-- tre klientkaldbare red_*-funktioner (kun authenticated, kræver redaktion) og ét privat prædikat. Writerne skriver
+-- udelukkende gennem spor 2's kerne (private.saet_stedkoordinat, private.opret_godssted).
+-- Låserækkefølge som red_saet_estate (R37B-6): rolletjek → fortryd/slet-låsen delt → rækken FOR NO KEY UPDATE →
+-- validering og no-op-tjek på de låste værdier → begin_change_set → kernen.
+
+-- Prædikat for »7b-importens fortrydelsesvindue er åbent for rækken«: 7b har skrevet rækken (private.creation_import_write),
+-- og importen er hverken fortrudt eller har lukket vinduet (spec 2026-12-01-7b-samlet-importvej-design.md §5.6: vinduet
+-- lukker ved første redaktionelle ændring eller 14 dage efter publicering, og lukningen registreres på importen i
+-- vindue_lukket_at). En placering på en sådan række ville blokere importens fortrydelse, så writerne afviser den.
+CREATE OR REPLACE FUNCTION private.kortred_7b_aaben(p_tabel text, p_id bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $kortred_7b_aaben$
+  SELECT EXISTS (
+    SELECT 1
+      FROM private.creation_import_write w
+      JOIN private.creation_import i ON i.id = w.import_id
+     WHERE w.tabel = p_tabel
+       AND (w.pk->>'id')::bigint = p_id
+       AND i.status <> 'fortrudt'
+       AND i.vindue_lukket_at IS NULL);
+$kortred_7b_aaben$;
+REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Arbejdslisten: steder (ikke land/region) og godser uden godssted (ikke sammenlagte, ikke ikke_gods), med brugstal.
+CREATE OR REPLACE FUNCTION public.red_kortredaktoer_liste()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $red_kortredaktoer_liste$
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  RETURN jsonb_build_object(
+    'steder', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+               'id', p.id, 'navn', p.navn, 'type', p.type, 'parent_id', p.parent_id,
+               'lat', p.lat, 'lon', p.lon, 'koord_kilde', p.koord_kilde, 'koord_sikkerhed', p.koord_sikkerhed,
+               'wikidata_qid', p.wikidata_qid,
+               'fakta', (SELECT count(*) FROM public.fact f WHERE f.sted_id = p.id),
+               'godser', (SELECT count(*) FROM public.estate e WHERE e.sted_id = p.id OR e.godssted_id = p.id),
+               'laast_7b', private.kortred_7b_aaben('place', p.id)) ORDER BY p.id)
+        FROM public.place p
+       WHERE p.type IS DISTINCT FROM 'land' AND p.type IS DISTINCT FROM 'region'), '[]'::jsonb),
+    'godser', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+               'id', e.id, 'navn', e.navn, 'slags', e.slags, 'sted_id', e.sted_id,
+               'ejerforhold', (SELECT count(*) FROM public.relation r
+                                WHERE r.objekt_type = 'estate' AND r.objekt_id = e.id
+                                  AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer')),
+               'laast_7b', private.kortred_7b_aaben('estate', e.id)) ORDER BY e.id)
+        FROM public.estate e
+       WHERE e.godssted_id IS NULL
+         AND e.slags IS DISTINCT FROM 'ikke_gods'
+         AND NOT EXISTS (SELECT 1 FROM public.relation r
+                          WHERE r.subjekt_type = 'estate' AND r.subjekt_id = e.id AND r.rolle = 'sammenlagt_i')), '[]'::jsonb));
+END
+$red_kortredaktoer_liste$;
+REVOKE ALL ON FUNCTION public.red_kortredaktoer_liste() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_kortredaktoer_liste() TO authenticated;
+
+-- Sæt, flyt eller fjern et steds punkt. Sæt: lat og lon begge givet, sikkerhed sikker/omtrentlig. Flyttes punktet
+-- (|Δlat| eller |Δlon| > 1e-6°, eller stedet havde intet punkt), bliver kilden redaktoer; ellers beholdes den gamle kilde
+-- og de gamle lat/lon, og kun sikkerheden ændres (UI'ets afrunding gør ikke et Wikidata-punkt til et redaktørpunkt).
+-- Fjern: lat, lon og sikkerhed alle NULL → punkt og sikkerhed NULL, kilde redaktoer. QID bevares, medmindre
+-- p_fjern_qid (redaktøren markerer, at Wikidata-ID'et er forkert). Intet at ændre: intet ændringssæt.
+-- Fejl: KORTRED_UGYLDIG (22023), KORTRED_STED_UKENDT (P0002), KORTRED_7B_AABEN (55000).
+CREATE OR REPLACE FUNCTION public.red_placer_sted(p_place_id bigint, p_lat double precision, p_lon double precision,
+  p_sikkerhed text, p_fjern_qid boolean DEFAULT false)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_placer_sted$
+DECLARE v_navn text; v_type text; v_lat double precision; v_lon double precision; v_kilde text; v_sik text; v_qid text;
+  v_ny_lat double precision; v_ny_lon double precision; v_ny_kilde text; v_ny_sik text; v_ny_qid text; v_flyttet boolean;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT p.navn, p.type, p.lat, p.lon, p.koord_kilde, p.koord_sikkerhed, p.wikidata_qid
+    INTO v_navn, v_type, v_lat, v_lon, v_kilde, v_sik, v_qid
+    FROM public.place p WHERE p.id = p_place_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORTRED_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_type IN ('land','region') THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: et %-sted får ikke et punkt', v_type USING ERRCODE = '22023';
+  END IF;
+  IF (p_lat IS NULL) <> (p_lon IS NULL) THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde og længde skal begge gives eller begge udelades' USING ERRCODE = '22023';
+  END IF;
+  IF p_lat IS NULL THEN
+    IF p_sikkerhed IS NOT NULL THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed kan ikke gives, når punktet fjernes' USING ERRCODE = '22023';
+    END IF;
+  ELSE
+    -- BETWEEN er falsk for NaN og for ±Infinity.
+    IF NOT (p_lat BETWEEN -90 AND 90) OR NOT (p_lon BETWEEN -180 AND 180) THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde skal ligge i [-90, 90] og længde i [-180, 180]' USING ERRCODE = '22023';
+    END IF;
+    IF p_sikkerhed IS NULL OR p_sikkerhed NOT IN ('sikker','omtrentlig') THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed skal være sikker eller omtrentlig' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  IF private.kortred_7b_aaben('place', p_place_id) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_place_id
+      USING ERRCODE = '55000';
+  END IF;
+  IF p_lat IS NULL THEN
+    v_ny_lat := NULL; v_ny_lon := NULL; v_ny_sik := NULL; v_ny_kilde := 'redaktoer';
+  ELSE
+    v_flyttet := v_lat IS NULL OR v_lon IS NULL OR abs(p_lat - v_lat) > 1e-6 OR abs(p_lon - v_lon) > 1e-6;
+    IF v_flyttet THEN
+      v_ny_lat := p_lat; v_ny_lon := p_lon; v_ny_kilde := 'redaktoer';
+    ELSE
+      v_ny_lat := v_lat; v_ny_lon := v_lon; v_ny_kilde := v_kilde;
+    END IF;
+    v_ny_sik := p_sikkerhed;
+  END IF;
+  v_ny_qid := CASE WHEN coalesce(p_fjern_qid, false) THEN NULL ELSE v_qid END;
+  IF v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+     AND v_ny_kilde IS NOT DISTINCT FROM v_kilde AND v_ny_sik IS NOT DISTINCT FROM v_sik
+     AND v_ny_qid IS NOT DISTINCT FROM v_qid THEN
+    RETURN;  -- intet at ændre: intet ændringssæt
+  END IF;
+  PERFORM begin_change_set('kortredaktoer',
+    CASE WHEN p_lat IS NULL THEN format('Fjernede punktet for sted %s (%s)', p_place_id, v_navn)
+         ELSE format('Placerede sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed) END
+    || CASE WHEN v_ny_qid IS DISTINCT FROM v_qid THEN '; Wikidata-ID fjernet' ELSE '' END,
+    'place', p_place_id);
+  PERFORM private.saet_stedkoordinat(p_place_id, v_ny_lat, v_ny_lon, v_ny_kilde, v_ny_qid, v_ny_sik, NULL);
+END
+$red_placer_sted$;
+REVOKE ALL ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean) TO authenticated;
+
+-- Opret et godssted til et gods uden godssted og sæt dets punkt i samme ændringssæt (subjekt estate). Returnerer det
+-- nye steds id. Et gods, der allerede har et godssted, placeres via sit sted (red_placer_sted).
+-- Fejl: KORTRED_UGYLDIG (22023), KORTRED_GODS_UKENDT (P0002), ESTATE_ER_SAMMENLAGT (23514), KORTRED_IKKE_GODS (22023),
+-- KORTRED_HAR_GODSSTED og KORTRED_7B_AABEN (55000).
+CREATE OR REPLACE FUNCTION public.red_placer_gods(p_estate_id bigint, p_lat double precision, p_lon double precision,
+  p_sikkerhed text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_placer_gods$
+DECLARE v_navn text; v_slags text; v_sted bigint; v_godssted bigint; v_id bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT e.navn, e.slags, e.sted_id, e.godssted_id INTO v_navn, v_slags, v_sted, v_godssted
+    FROM public.estate e WHERE e.id = p_estate_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORTRED_GODS_UKENDT: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_estate_id
+                AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; placér det i stedet', p_estate_id
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_slags = 'ikke_gods' THEN
+    RAISE EXCEPTION 'KORTRED_IKKE_GODS: gods % er markeret som ikke et gods', p_estate_id USING ERRCODE = '22023';
+  END IF;
+  IF v_godssted IS NOT NULL THEN
+    RAISE EXCEPTION 'KORTRED_HAR_GODSSTED: gods % har allerede et godssted (%); placér det via stedet', p_estate_id, v_godssted
+      USING ERRCODE = '55000';
+  END IF;
+  IF p_lat IS NULL OR p_lon IS NULL OR p_sikkerhed IS NULL THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde, længde og sikkerhed skal gives' USING ERRCODE = '22023';
+  END IF;
+  IF NOT (p_lat BETWEEN -90 AND 90) OR NOT (p_lon BETWEEN -180 AND 180) THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde skal ligge i [-90, 90] og længde i [-180, 180]' USING ERRCODE = '22023';
+  END IF;
+  IF p_sikkerhed NOT IN ('sikker','omtrentlig') THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed skal være sikker eller omtrentlig' USING ERRCODE = '22023';
+  END IF;
+  IF private.kortred_7b_aaben('estate', p_estate_id) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: gods % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_estate_id
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM begin_change_set('kortredaktoer',
+    format('Placerede gods %s (%s) på kortet (%s)', p_estate_id, v_navn, p_sikkerhed), 'estate', p_estate_id);
+  v_id := private.opret_godssted(ARRAY[p_estate_id], v_navn, NULL, 'gods', v_sted);
+  PERFORM private.saet_stedkoordinat(v_id, p_lat, p_lon, 'redaktoer', NULL, p_sikkerhed, NULL);
+  RETURN v_id;
+END
+$red_placer_gods$;
+REVOKE ALL ON FUNCTION public.red_placer_gods(bigint,double precision,double precision,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_placer_gods(bigint,double precision,double precision,text) TO authenticated;
+-- ===== slut: #602 kortredaktør, del A =====
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END kortredaktoer-602
