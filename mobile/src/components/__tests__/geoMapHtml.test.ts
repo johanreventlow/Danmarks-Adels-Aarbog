@@ -3,7 +3,7 @@ import { Colors } from '../../theme/tokens';
 import type { GeoPoint } from '../../data/types';
 
 const punkt = (navn: string, omtrentlig?: boolean): GeoPoint =>
-  ({ id: 'p1', navn, lat: 55.5, lon: 10.5, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
+  ({ id: 'p1', navn, lat: 55.5, lon: 10.5, aar: [], aarUfuldstaendig: false, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
 
 describe('skalAabnesEksternt', () => {
   it('lader den første indlæsning være (about:blank, data:, kortets egen origin)', () => {

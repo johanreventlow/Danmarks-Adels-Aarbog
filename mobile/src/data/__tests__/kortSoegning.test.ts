@@ -9,6 +9,7 @@ const person = (id: string, name: string): AppPerson => ({
 const foedsel: GeoPoint = {
   placeId: '10', navn: 'Prøveby', lat: 55, lon: 10, kind: 'fødsel', personId: '1',
   estateId: null, unionId: null, year: 1700, stedType: 'by', omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false,
 };
 const godspunkt: GeoPoint = {
   ...foedsel, placeId: '11', navn: 'Prøvegård', lat: 56, kind: 'estate', personId: null, estateId: '20', year: null,

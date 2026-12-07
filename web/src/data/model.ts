@@ -2,7 +2,7 @@
 // → buildModel. Lean udgave af mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder
 // behøver — ikke Aux/godser/våben). Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import { supabase } from '../supabase';
-import { byggPostMarkeringer, type RawPostMarkering, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, getAll, livsdatoFelter, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet } from '@daa/core';
+import { byggPostMarkeringer, type RawPostMarkering, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, getAll, livsdatoFelter, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet, estateKanonisk } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
 import { byggLinjeRaekker } from './linjeRaekker';
@@ -13,12 +13,14 @@ import { normalizeKoen, normalizeKonfidens, type AppModel, type AppPerson, type 
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import { fetchSkilsmisser } from './skilsmisser';
 import { fetchFoedenavne } from './foedenavne';
+import { hentGeoDatoer, hentGeoEjerskaber } from './geoDatoer';
 
 const PARTNER_ROLLER = ['partner'];
 // KUN blodslægt ('barn') bliver en forælder→barn-kant — matcher mobile/src/data/load.ts og
 // holder slægtskabsfinderen blod-baseret. adopteret_/pleje-/stedbarn (som redaktionen kan se)
 // indgår bevidst IKKE i stamtræet/finderen; de er ikke blodslægt.
 const BARN_ROLLE = 'barn';
+const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
 
 // childrenOf/parentsOf er flyttet til @daa/core (mobil-paritet, batch 6); re-eksport så web-imports er uændrede.
 export { childrenOf, parentsOf } from '@daa/core';
@@ -183,19 +185,39 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
       // (tomt = ingen kortpunkter). Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
       // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
       // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som mobilen.
-      const [places, facts, godsRelationer] = await Promise.all([
+      const [places, facts, godsRelationer, ejerskaber] = await Promise.all([
         getAll<RawPlace>(() => supabase.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id')).catch((e) => { console.warn('[loadModel] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
-        getAll<RawFact>(() => supabase.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
+        getAll<RawFact>(() => supabase.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
         // Sammenlagte godser (#471) får ingen nål; samme filtrerede opslag som fetchEstates. Fejler det, får ingen godser
         // en nål (personernes steder vises stadig), så kortet aldrig viser dublet-skallerne (afgørelse 29/11).
         getAll<{ subjekt_id: number; objekt_id: number; rolle: string | null }>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle')
           .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').eq('rolle', 'sammenlagt_i').order('id'))
           .catch((e) => { console.warn('[loadModel] gods→gods-relationer utilgængelige — ingen godsnåle:', e); return null; }),
+        hentGeoEjerskaber(supabase),
       ]);
+      const { persons, unions } = collapsed.db;
+      const synligePersoner = new Set(persons.map((p) => p.id));
+      const synligeFamilier = new Set(unions
+        .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
+        .map((u) => u.id.replace(/^f/, '')));
+      const factIds = facts.flatMap((f) => {
+        if (f.id == null) return [];
+        const type = f.faktatype?.toLowerCase() ?? '';
+        const subjekt = String(f.subjekt_id);
+        if (f.subjekt_type === 'person' && DATERBARE_PERSONFAKTA.has(type)
+          && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) return [f.id];
+        if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) return [f.id];
+        return [];
+      });
+      const datoer = await hentGeoDatoer(supabase, factIds);
+      const sammenlagt = new Map((godsRelationer ?? []).map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
       // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som mobile.
       return buildGeo(
         // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som mobilen).
-        { facts, estates: godsRelationer ? godserPaaKortet(estates, godsRelationer) : [], places, persons: collapsed.db.persons, unions: collapsed.db.unions },
+        {
+          facts, estates: godsRelationer ? godserPaaKortet(estates, godsRelationer) : [], places, persons, unions,
+          datoer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+        },
         collapsed.canonicalIdById,
       );
     },

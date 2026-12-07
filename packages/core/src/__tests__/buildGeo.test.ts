@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { buildGeo, EMPTY_GEO } from '../buildGeo';
-import type { AppPerson, RawEstate, RawFact, RawPlace, Union } from '../types';
+import type { AppPerson, GeoDato, GeoEjerskab, RawEstate, RawFact, RawPlace, Union } from '../types';
 
 // Hjælpere ---------------------------------------------------------------
 const person = (id: string, born: number | null = null, died: number | null = null): AppPerson => ({
@@ -155,6 +155,113 @@ test('buildGeo: EMPTY_GEO er tomt', () => {
   expect(EMPTY_GEO.points).toHaveLength(0);
   expect(Object.keys(EMPTY_GEO.byPerson)).toHaveLength(0);
   expect(Object.keys(EMPTY_GEO.byEstate)).toHaveLength(0);
+});
+
+const kortsted: RawPlace = { id: 21, navn: 'Prøveby', lat: 55, lon: 12 };
+const kortgods: RawEstate = { id: 70, navn: 'Prøvegård', slags: 'gods', sted_id: 21 };
+const kortperson: AppPerson = { ...person('p1', 1700, 1770), foedtSpaend: [1700, 1701], doedSpaend: [1770, 1770] };
+const foedsel: RawFact = { id: 1, subjekt_type: 'person', subjekt_id: 'p1', faktatype: 'fødsel', sted_id: 21 };
+const vielse: RawFact = { id: 81, subjekt_type: 'family', subjekt_id: '7', faktatype: 'vielse', sted_id: 21 };
+const par: Union = { id: 'f7', p1: 'p1', p2: 'skjult', p2_name: null, year: null };
+const dato: GeoDato = {
+  date_min: '1720-03-20', date_max: '1720-03-20', date_qualifier: null,
+  date_certainty: null, date_raw: null, omstridt: false,
+};
+const kortgrundlag = {
+  ...base, places: [kortsted], estates: [kortgods], persons: [kortperson], unions: [par],
+};
+
+test('buildGeo: alle punkter er uden spænd, når de nye input udelades', () => {
+  const geo = buildGeo({ ...kortgrundlag, facts: [foedsel, vielse] });
+  expect(geo.points.map(({ aar, aarUfuldstaendig }) => ({ aar, aarUfuldstaendig })))
+    .toEqual(Array(3).fill({ aar: [], aarUfuldstaendig: false }));
+});
+
+test('buildGeo: fødsel og død får årsspænd, når datoer er tilvalgt', () => {
+  const geo = buildGeo({
+    ...kortgrundlag, facts: [foedsel, { ...foedsel, id: 2, faktatype: 'død' }], datoer: {},
+  });
+  expect(geo.byPerson.p1).toMatchObject([
+    { year: 1700, aar: [{ fra: 1700, til: 1701, omtrentlig: true, relationId: null }] },
+    { year: 1770, aar: [{ fra: 1770, til: 1770, omtrentlig: false, relationId: null }] },
+  ]);
+});
+
+test('buildGeo: dåb henter datoen på fakta-id', () => {
+  const geo = buildGeo({ ...kortgrundlag, facts: [{ ...foedsel, faktatype: 'dåb' }], datoer: { 1: dato } });
+  expect(geo.byPerson.p1[0]).toMatchObject({
+    year: null, aar: [{ fra: 1720, til: 1720, omtrentlig: false, relationId: null }],
+  });
+});
+
+test('buildGeo: et personfaktum uden id får intet nyt årsspænd', () => {
+  const geo = buildGeo({ ...kortgrundlag, facts: [{ ...foedsel, id: undefined }], datoer: {} });
+  expect(geo.byPerson.p1[0]).toMatchObject({ year: 1700, aar: [] });
+});
+
+test('buildGeo: vielser i samme familie bruger hver deres fakta-id', () => {
+  const vielseUdenId = { ...vielse, id: undefined };
+  const geo = buildGeo({
+    ...kortgrundlag,
+    facts: [vielse, { ...vielse, id: '82' }, vielseUdenId],
+    datoer: { 7: dato, 81: dato, 82: { ...dato, date_min: '1724-08-03', date_max: '1724-08-03' } },
+  });
+  expect(geo.byPerson.p1.map((punkt) => punkt.aar)).toEqual([
+    [{ fra: 1720, til: 1720, omtrentlig: false, relationId: null }],
+    [{ fra: 1724, til: 1724, omtrentlig: false, relationId: null }],
+    [],
+  ]);
+  expect(geo.byPerson.skjult).toBeUndefined();
+});
+
+test('buildGeo: et datoopslag gør ikke en vielse med to usynlige partnere synlig', () => {
+  const geo = buildGeo({ ...kortgrundlag, persons: [], facts: [vielse], datoer: { 81: dato } });
+  expect(geo.points.map((punkt) => punkt.kind)).toEqual(['estate']);
+});
+
+const ejerskab: GeoEjerskab = {
+  personId: 'p1', estateId: '70', relationId: 'r1', ejerperiode_type: 'closed',
+  ejerperiode_start_min: '1720-01-01', ejerperiode_start_max: '1720-12-31',
+  ejerperiode_end_min: '1730-01-01', ejerperiode_end_max: '1730-12-31',
+};
+const udateretEjerskab: GeoEjerskab = {
+  personId: 'p2', estateId: '70', relationId: 'r2', ejerperiode_type: null,
+  ejerperiode_start_min: null, ejerperiode_start_max: null, ejerperiode_end_min: null, ejerperiode_end_max: null,
+};
+
+test('buildGeo: et udateret ejerskab for en synlig ejer gør godsets år ufuldstændige', () => {
+  const geo = buildGeo({
+    ...kortgrundlag, persons: [kortperson, person('p2')], ejerskaber: [ejerskab, udateretEjerskab],
+  });
+  expect(geo.byEstate['70']).toMatchObject({
+    aar: [{ fra: 1720, til: 1730, omtrentlig: false, relationId: 'r1' }],
+    aarUfuldstaendig: true,
+  });
+});
+
+test('buildGeo: et sammenlagt gods får ejerskaber under det kanoniske id og kun for synlige ejere', () => {
+  const geo = buildGeo({
+    ...kortgrundlag,
+    ejerskaber: [
+      ejerskab,
+      { ...ejerskab, estateId: '69', relationId: 'r3', ejerperiode_start_min: '1740-01-01', ejerperiode_end_max: '1750-12-31' },
+      udateretEjerskab,
+      { ...ejerskab, personId: 'p2', estateId: '69', relationId: 'r4' },
+    ],
+    estateIdKanonisk: (id) => id === '69' ? '70' : id,
+  });
+  expect(geo.byEstate['70']).toMatchObject({
+    aar: [
+      { fra: 1720, til: 1730, omtrentlig: false, relationId: 'r1' },
+      { fra: 1740, til: 1750, omtrentlig: false, relationId: 'r3' },
+    ],
+    aarUfuldstaendig: false,
+  });
+});
+
+test('buildGeo: et ejerskab på et foldet alias tæller på den kanoniske ejer', () => {
+  const geo = buildGeo({ ...kortgrundlag, ejerskaber: [{ ...ejerskab, personId: 'alias1' }] }, { alias1: 'p1' });
+  expect(geo.byEstate['70'].aar).toEqual([{ fra: 1720, til: 1730, omtrentlig: false, relationId: 'r1' }]);
 });
 
 // Kort spor 2: effektiv koordinat (opdigtede steder) --------------------------

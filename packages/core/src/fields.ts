@@ -25,7 +25,7 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 // årstallet, gælder dagen (»† 1496, før 10. okt.«) og falder bort med den (projektejeren 2026-11-24).
 // Forbeholdet er det sidste forbeholdsord foran årstallet (»kort før 1761« → »før 1761«, »† efter 17. jan. 1670« →
 // »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«.
-const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
+export const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
 const FORBEHOLD_SOM: Record<string, string> = { 'eft.': 'efter', 'var †': 'senest', 'var død': 'senest' };
 export function kortLivsdato(tekst: string): string {
   // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.

@@ -71,6 +71,7 @@ jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) =>
 const foedsel: GeoPoint = {
   placeId: 'by', navn: 'Prøveby', lat: 55, lon: 10, kind: 'fødsel', personId: '1',
   estateId: null, unionId: null, year: 2000, stedType: 'by', omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false,
 };
 const gods: GeoPoint = {
   ...foedsel, placeId: 'gaard', navn: 'Prøvegård', kind: 'estate', estateId: 'gods', personId: null, year: null,

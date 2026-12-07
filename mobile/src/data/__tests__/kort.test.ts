@@ -17,6 +17,7 @@ const model = modelMed();
 const punkt = (patch: Partial<GeoPoint> = {}): GeoPoint => ({
   placeId: '10', navn: 'Prøveby', lat: 55, lon: 10, kind: 'fødsel', personId: '1',
   estateId: null, unionId: null, year: 1700, stedType: 'by', omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false,
   ...patch,
 });
 const gods = punkt({ kind: 'estate', navn: 'Prøvegård', personId: null, estateId: '20', year: null });

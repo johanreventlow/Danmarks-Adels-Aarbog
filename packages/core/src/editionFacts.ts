@@ -516,8 +516,8 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
 
 // ---- relative datoer (§5.4a, afgørelse 12) ----
 
-// Dåb opløses ud fra fødslen, begravelse ud fra døden — begge fra SAMME personrække (og dermed samme udgave).
-const RELATIV_REFERENCE: Record<string, string> = { dåb: 'fødsel', begravelse: 'død' };
+// Dåb opløses ud fra fødslen, begravelse og bisættelse ud fra døden på samme personrække.
+const RELATIV_REFERENCE: Record<string, string> = { dåb: 'fødsel', begravelse: 'død', bisættelse: 'død' };
 // En (uopløst) relativ dato må aldrig give ✓ — spec'en nævner dåb, begravelse, død, titel og dekoration; her gælder
 // det alle typer (også fødsel o.l., 0 på stand-in), undtagen navne, hvor »S. A.« kan være initialer.
 const RELATIV_FRI: ReadonlySet<string> = new Set(['navn', 'tilnavn']);

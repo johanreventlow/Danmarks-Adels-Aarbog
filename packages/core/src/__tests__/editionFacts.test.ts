@@ -609,6 +609,14 @@ describe('byggUdgaveFakta', () => {
     expect(linje(byggUdgaveFakta(samme, '1'), 'dåb').map((l) => l.vaerdi)).toEqual(['29. s.m.', '29. s.m.']);
   });
 
+  it('bisættelse med s.å. opløses mod døden i samme udgave', () => {
+    const inp = input([
+      r18({ person_id: 242, faktatype: 'død', date_raw: '2. jan. 1790' }),
+      r18({ person_id: 242, faktatype: 'bisættelse', date_raw: 'bisat 7. febr. s.å.' }),
+    ], { udgaveForPersonRaekke: { '242': '1' } });
+    expect(linje(byggUdgaveFakta(inp, '1'), 'bisættelse').map((l) => l.vaerdi)).toEqual(['bisat 7. febr. 1790']);
+  });
+
   it('død med s.å. giver aldrig ✓', () => {
     const inp = fixture('relativ død, titel, dekoration', input([
       r18({ person_id: 250, faktatype: 'fødsel', date_raw: '3. maj 1700' }),

@@ -5,7 +5,8 @@ import { kortPopupTekst } from '../kortPopupTekst';
 // Opdigtede steder (repoet er offentligt; ingen virkelige personer eller datoer).
 const punkt = (p: Partial<GeoPoint>): GeoPoint => ({
   placeId: 'p1', navn: 'Sted', lat: 55.5, lon: 10.5, kind: 'fødsel', personId: 'per1',
-  estateId: null, unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null, ...p,
+  estateId: null, unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null,
+  aar: [], aarUfuldstaendig: false, ...p,
 });
 
 describe('kortPopupTekst (kort spor 2)', () => {
@@ -51,7 +52,18 @@ describe('kortPopupTekst (kort spor 2)', () => {
   });
 
   it('ældre punkt uden de nye felter: kun navnet', () => {
-    const gammel = { placeId: 'p1', navn: 'Sted', lat: 1, lon: 1, kind: 'død', personId: 'x', estateId: null, unionId: null, year: null } as unknown as GeoPoint;
+    const gammel = { placeId: 'p1', navn: 'Sted', lat: 1, lon: 1, kind: 'død', personId: 'x', estateId: null, unionId: null, year: null, aar: [], aarUfuldstaendig: false } as unknown as GeoPoint;
     expect(kortPopupTekst(gammel)).toBe('Sted');
   });
+});
+
+it('viser datousikkerhed i den valgte periode', () => {
+  const periode = { fra: 1700, til: 1750 };
+  const cirka = { fra: 1710, til: 1720, omtrentlig: true, relationId: null };
+  const sikker = { ...cirka, fra: 1740, til: 1750, omtrentlig: false };
+  expect(kortPopupTekst(punkt({}), periode)).toBe('Sted · uden årstal');
+  expect(kortPopupTekst(punkt({ aar: [cirka] }), periode)).toBe('Sted · periode omtrentlig');
+  expect(kortPopupTekst(punkt({ aar: [cirka, { ...sikker, fra: 1800, til: 1810 }] }), periode)).toBe('Sted · periode omtrentlig');
+  expect(kortPopupTekst(punkt({ aar: [cirka, sikker] }), periode)).toBe('Sted');
+  expect(kortPopupTekst(punkt({ aar: [cirka] }))).toBe('Sted');
 });
