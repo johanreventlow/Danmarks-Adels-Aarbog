@@ -12,6 +12,9 @@ def _ref(**kw):
     ref = {"count": None, "sex": None, "uncertain": False, "gen_local": None, "gen_through": None,
            "section": None, "nr_from": 5, "nr_to": 5}
     ref.update(kw)
+    if "count" not in kw and ref["nr_from"] is not None:
+        # relation_child_ref returnerer altid count; realistisk standard = intervallets længde
+        ref["count"] = ref["nr_to"] - ref["nr_from"] + 1
     return ref
 
 
@@ -24,12 +27,12 @@ def _eksport(*, klausuler=(), placeringer=(), s3_navne=()):
 
 
 def _navn(key, fornavn):
-    return {"predicate": "person.name", "interpretation_key": None, "record_key": key, "fornavn_foldet": fornavn}
+    return {"predicate": "person.name", "interpretation_key": None, "record_key": key, "fornavn": fornavn}
 
 
-def _rel(pred, key, fornavn):
+def _rel(pred, key, fornavn, usikker=False):
     return {"predicate": pred, "interpretation_key": "i-" + key + fornavn, "record_key": key,
-            "fornavn_foldet": fornavn}
+            "fornavn": fornavn, "usikker": usikker}
 
 
 def _par_set(res):
@@ -124,7 +127,9 @@ def test_ikke_numerisk_label_springes_over():
         klausuler=[_kl("far", _ref(nr_from=5, nr_to=6))],
         placeringer=[_pl("far", "4"), _pl("bx", "5a"), _pl("b6", "6")])
     res = fp.udled_par(e)
-    assert _par_set(res) == {("b6", "far")}
+    # count = 2, men kun ét numerisk barn i intervallet -> antal_afviger, ingen par, ingen undtagelse
+    assert res["par"] == []
+    assert _grunde(res) == ["antal_afviger"]
     # ikke-numerisk forælderlabel giver heller ingen fejl i navnematch
     e2 = _eksport(
         placeringer=[_pl("far", "a"), _pl("b", "7")],
@@ -209,6 +214,84 @@ def test_klausul_og_navn_dedupliceres():
     res = fp.udled_par(e)
     assert len(res["par"]) == 1
     assert res["par"][0]["kilde"] == "klausul" and res["par"][0]["koen"] == "mand"
+
+
+def test_navnepar_afvist_af_klausul():
+    # klausulen afviser (sektion_uenig); barnets relation.parent-navn peger paa samme forælder -> intet par
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, section="IX"))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5", kuld="II")],
+        s3_navne=[_navn("far", "karl"), _rel("relation.parent", "b5", "karl")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["klausul_afviste", "sektion_uenig"]
+
+
+def test_barn_med_to_foraeldre_uparret():
+    # A's klausul giver K; søskende B's relation.child-navn finder også K
+    e = _eksport(
+        klausuler=[_kl("a", _ref(nr_from=7, nr_to=7))],
+        placeringer=[_pl("a", "4"), _pl("b", "5"), _pl("k", "7")],
+        s3_navne=[_navn("k", "anna"), _rel("relation.child", "b", "anna")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["flere_foraeldre"]
+    assert res["uparret"][0]["noegle"] == {"barn": "k", "foraeldre": ["a", "b"]}
+
+
+def test_navnepar_usikker_sandsynlig():
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("b5", "5")],
+        s3_navne=[_navn("b5", "anna"), _rel("relation.child", "far", "anna", usikker=True)])
+    assert fp.udled_par(e)["par"][0]["konfidens"] == "sandsynlig"
+
+
+def test_relationsord_ignoreres():
+    e = _eksport(
+        placeringer=[_pl("far", "4"), _pl("b5", "5")],
+        s3_navne=[_navn("b5", "Datter"), _rel("relation.child", "far", "Døtre"),
+                  _rel("relation.parent", "b5", "sønnen")])
+    res = fp.udled_par(e)
+    assert res["par"] == [] and res["uparret"] == []
+
+
+def test_foldning_uafhaengig_af_locale():
+    assert fp.fold_fornavn("(Åse,") == "åse"
+    assert fp.fold_fornavn("ÅSE") == fp.fold_fornavn("åse")
+    assert fp.fold_fornavn("123") is None
+
+
+def test_barn_uden_placering_navnesti():
+    e = _eksport(placeringer=[_pl("far", "4")],
+                 s3_navne=[_rel("relation.parent", "barn", "karl")])
+    assert _grunde(fp.udled_par(e)) == ["barn_uden_placering"]
+
+
+def test_relation_parent_flere_match():
+    e = _eksport(
+        placeringer=[_pl("f1", "3"), _pl("f2", "4"), _pl("barn", "6")],
+        s3_navne=[_navn("f1", "karl"), _navn("f2", "karl"), _rel("relation.parent", "barn", "karl")])
+    res = fp.udled_par(e)
+    assert res["par"] == []
+    assert _grunde(res) == ["flere_match"]
+
+
+def test_sektion_lig_linje_barn_med_andet_kuld():
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=5, nr_to=5, section="III"))],
+        placeringer=[_pl("far", "4", linje="III"), _pl("b5", "5", linje="III", kuld="II")])
+    res = fp.udled_par(e)
+    assert _par_set(res) == {("b5", "far")}
+    assert res["par"][0]["kuld"] is None
+
+
+def test_foraelderens_eget_nummer_i_interval():
+    # far (nr 4) staar i intervallet 4-5, men er aldrig sit eget barn
+    e = _eksport(
+        klausuler=[_kl("far", _ref(nr_from=4, nr_to=5, count=1))],
+        placeringer=[_pl("far", "4"), _pl("b5", "5")])
+    res = fp.udled_par(e)
+    assert _par_set(res) == {("b5", "far")}
 
 
 def test_placeringer_fra_preview():

@@ -3,9 +3,13 @@
 Input til `udled_par` er en dict med tre lister:
   klausuler   {record_key, occurrence_id, char_from, char_to, ref}   (fra foraeldre_par_eksport.sql;
               ref = private.relation_child_ref eller null)
-  s3_navne    {predicate, interpretation_key, record_key, fornavn_foldet}; predicate er
-              relation.child (record_key = forælderen, navn = barnet), relation.parent (record_key = barnet,
-              navn = forælderen) eller person.name (record_key = hovedpersonen, navn = hendes/hans fornavn)
+  s3_navne    {predicate, interpretation_key, record_key, fornavn, usikker}
+              predicate relation.child  : record_key = forælderen, fornavn = barnets (rå første token)
+              predicate relation.parent : record_key = barnet, fornavn = forælderens (rå første token)
+              predicate person.name     : record_key = hovedpersonen, fornavn = eget fornavn
+              `fornavn` er det RÅ første mellemrumsadskilte token; Python folder det (første alfabetiske
+              løb via str.isalpha, NFC, casefold), så foldningen er uafhængig af databasens locale.
+              `usikker` (kun relation.*) = rå værdi indeholder '?'.
   placeringer {record_key, slaegt_slug, entry_code, printed_number, generation_local, kuld_label}
               (fra S4-previewen, se placeringer_fra_preview)
 
@@ -18,6 +22,7 @@ import unicodedata
 from typing import Any
 
 NUMERISK = re.compile(r"^[0-9]+$")
+RELATIONSORD = {"børn", "barn", "søn", "sønner", "datter", "døtre", "sønnen", "datteren"}
 
 
 def placeringer_fra_preview(preview: dict) -> list[dict]:
@@ -39,12 +44,17 @@ def placeringer_fra_preview(preview: dict) -> list[dict]:
 
 
 def fold_fornavn(tekst: Any) -> str | None:
-    """NFC, casefold, første alfabetiske ord."""
+    """Første alfabetiske løb (str.isalpha), NFC, casefold."""
     if not isinstance(tekst, str):
         return None
-    t = unicodedata.normalize("NFC", tekst).casefold()
-    m = re.search(r"[^\W\d_]+", t)
-    return m.group(0) if m else None
+    t = unicodedata.normalize("NFC", tekst)
+    i = 0
+    while i < len(t) and not t[i].isalpha():
+        i += 1
+    j = i
+    while j < len(t) and t[j].isalpha():
+        j += 1
+    return t[i:j].casefold() if j > i else None
 
 
 def _tal(label: Any) -> int | None:
@@ -68,6 +78,7 @@ def udled_par(eksport: dict) -> dict:
         pr_linje.setdefault((p["slaegt_slug"], p["entry_code"]), []).append(p)
 
     par: dict[tuple[str, str], dict] = {}
+    afvist: set[tuple[str, str]] = set()   # (barn, forælder) som en klausul har afvist
     uparret: list[dict] = []
 
     # --- klausuler -------------------------------------------------------------------------------
@@ -98,12 +109,14 @@ def udled_par(eksport: dict) -> dict:
             continue
         if ref.get("count") is not None and int(ref["count"]) != len(fundet):
             uparret.append({"noegle": noegle, "grund": "antal_afviger"})
+            afvist.update((c["record_key"], key) for c in fundet)
             continue
         sektion = ref.get("section")
         konfidens = "sandsynlig" if ref.get("uncertain") else "sikker"
         for c in fundet:
             if sektion is not None and sektion not in (c.get("kuld_label"), foraelder["entry_code"]):
                 uparret.append({"noegle": {**spaend, "boern": [c["record_key"]]}, "grund": "sektion_uenig"})
+                afvist.add((c["record_key"], key))
                 continue
             kuld = sektion if (sektion is not None and sektion == c.get("kuld_label")) else None
             par.setdefault((c["record_key"], key),
@@ -113,8 +126,8 @@ def udled_par(eksport: dict) -> dict:
     navne_pr_record: dict[str, set[str]] = {}
     for n in eksport.get("s3_navne", []):
         if n.get("predicate") == "person.name":
-            f = fold_fornavn(n.get("fornavn_foldet"))
-            if f:
+            f = fold_fornavn(n.get("fornavn"))
+            if f and f not in RELATIONSORD:
                 navne_pr_record.setdefault(n["record_key"], set()).add(f)
 
     def _kandidater(ud_fra: dict, navn: str, retning: str) -> list[dict]:
@@ -137,12 +150,15 @@ def udled_par(eksport: dict) -> dict:
         if pred not in ("relation.child", "relation.parent"):
             continue
         key = n["record_key"]
-        navn = fold_fornavn(n.get("fornavn_foldet"))
+        navn = fold_fornavn(n.get("fornavn"))
+        if navn in RELATIONSORD:
+            continue
         noegle = {"record_key": key, "predicate": pred, "interpretation_key": n.get("interpretation_key"),
-                  "fornavn_foldet": navn}
+                  "fornavn": navn}
         udgangspunkt = pl_pr_record.get(key)
         if udgangspunkt is None:
-            uparret.append({"noegle": noegle, "grund": "foraelder_uden_placering"})
+            grund = "foraelder_uden_placering" if pred == "relation.child" else "barn_uden_placering"
+            uparret.append({"noegle": noegle, "grund": grund})
             continue
         if not navn:
             uparret.append({"noegle": noegle, "grund": "ingen_match"})
@@ -155,6 +171,21 @@ def udled_par(eksport: dict) -> dict:
         else:
             m = traef[0]["record_key"]
             barn, foraelder = (m, key) if pred == "relation.child" else (key, m)
-            par.setdefault((barn, foraelder), _par(barn, foraelder, "navn", None, "sikker", None))
+            if (barn, foraelder) in afvist:
+                uparret.append({"noegle": {**noegle, "barn": barn, "foraelder": foraelder},
+                                "grund": "klausul_afviste"})
+                continue
+            konfidens = "sandsynlig" if n.get("usikker") else "sikker"
+            par.setdefault((barn, foraelder), _par(barn, foraelder, "navn", None, konfidens, None))
+
+    # --- barn med flere forældre ------------------------------------------------------------------
+    forn: dict[str, set[str]] = {}
+    for barn, foraelder in par:
+        forn.setdefault(barn, set()).add(foraelder)
+    for barn, fs in sorted(forn.items()):
+        if len(fs) >= 2:
+            for f in fs:
+                del par[(barn, f)]
+            uparret.append({"noegle": {"barn": barn, "foraeldre": sorted(fs)}, "grund": "flere_foraeldre"})
 
     return {"par": sorted(par.values(), key=lambda p: (p["parent"], p["child"])), "uparret": uparret}

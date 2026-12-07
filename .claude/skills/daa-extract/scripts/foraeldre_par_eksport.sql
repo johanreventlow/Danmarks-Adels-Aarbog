@@ -7,12 +7,15 @@
 --   klausuler: {record_key, occurrence_id, char_from, char_to, ref}   ref = private.relation_child_ref(fragment);
 --              tegnspænd 0-baseret, halvåbent, i occurrence-teksten. ref kan være null eller mangle nr_from
 --              (-> klausul_ulaeselig i Python).
---   s3_navne:  {predicate, interpretation_key, record_key, fornavn_foldet}
+--   s3_navne:  {predicate, interpretation_key, record_key, fornavn[, usikker]}   (usikker kun for relation.*)
 --              relation.child  : record_key = forælderens record, navn = barnets fornavn (value->>'raw')
 --              relation.parent : record_key = barnets record,    navn = forælderens fornavn (value->>'raw')
 --                                (raw med »slægtled« udeladt: klausulstien)
---              person.name     : record_key = recordens hovedperson (ikke ægtefælle-party), navn = eget fornavn
---              Kun det foldede (NFC, små bogstaver) første alfabetiske ord.
+--              person.name     : record_key = recordens hovedperson, navn = eget fornavn
+--              `fornavn` = det RÅ første mellemrumsadskilte token (ufoldet); Python folder (locale-uafhængigt).
+--              `usikker` = rå værdi indeholder '?' (invariant 7).
+--              Party-filteret på person.name (ikke spouse/child/parent) er et no-op på S3-stadiet, hvor der
+--              endnu ikke findes party-rækker; det bevares til senere stadier.
 -- Records = importens INSERT'ede private.source_record med accepteret anker.
 BEGIN READ ONLY;
 WITH RECURSIVE rec AS (
@@ -29,10 +32,10 @@ m AS (
   FROM rec,
   LATERAL (
     SELECT g.m[1] AS frag, g.ord
-    FROM (SELECT mm AS m, row_number() OVER () AS ord
+    FROM (SELECT mm.m, mm.ord
           FROM regexp_matches(rec.t,
             '((?:[0-9]+|et|en|to|tre|fire|fem|seks|syv|otte|ni|ti)?\s*(?:børn|barn|søn|sønner|datter|døtre)[^–]*?slægtled,?(?:\s*[IVX]+,)?\s*nr\.\s*[0-9]+(?:\s*[-–]\s*[0-9]+)?)',
-            'gi') AS mm) g
+            'gi') WITH ORDINALITY AS mm(m, ord)) g
   ) x
 ),
 pos AS (
@@ -43,7 +46,7 @@ pos AS (
   SELECT m.record_key, m.occurrence_id, m.ord, m.frag, m.t,
          p.char_from + length(p.frag)
            + position(m.frag IN substr(m.t, p.char_from + length(p.frag) + 1)) - 1
-  FROM pos p JOIN m ON m.record_key = p.record_key AND m.ord = p.ord + 1
+  FROM pos p JOIN m ON m.record_key = p.record_key AND m.occurrence_id = p.occurrence_id AND m.ord = p.ord + 1
 ),
 klausul AS (
   SELECT record_key, occurrence_id, char_from, char_from + length(frag) AS char_to,
@@ -53,7 +56,7 @@ klausul AS (
 -- S3-navne. Record via fortolkning -> observation -> occurrence -> accepteret anker.
 navn AS (
   SELECT i.interpretation_key, rec.record_key, i.source_persona_id AS persona_id,
-         lower((regexp_match(normalize(i.value #>> '{}', NFC), '[[:alpha:]æøåÆØÅ]+'))[1]) AS fornavn
+         (regexp_match(btrim(i.value #>> '{}'), '^\S+'))[1] AS fornavn
   FROM private.interpretation_current i
   JOIN private.interpretation_observation io ON io.interpretation_id = i.id AND io.evidence_role = 'supporting'
   JOIN private.source_observation o ON o.id = io.observation_id
@@ -65,18 +68,19 @@ navneliste AS (
   -- navn. Råværdier med »slægtled« er klausuler og dækkes af klausulstien.
   SELECT DISTINCT jsonb_build_object('predicate', ri.predicate, 'interpretation_key', ri.interpretation_key,
            'record_key', rec.record_key,
-           'fornavn_foldet', lower((regexp_match(normalize(ri.value->>'raw', NFC), '[[:alpha:]æøåÆØÅ]+'))[1])) AS n
+           'fornavn', (regexp_match(btrim(ri.value->>'raw'), '^\S+'))[1],
+           'usikker', position('?' IN ri.value->>'raw') > 0) AS n
   FROM private.interpretation_current ri
   JOIN private.interpretation_observation io ON io.interpretation_id = ri.id AND io.evidence_role = 'supporting'
   JOIN private.source_observation o ON o.id = io.observation_id
   JOIN rec ON rec.occurrence_id = o.occurrence_id
   WHERE ri.predicate IN ('relation.child', 'relation.parent') AND ri.status IN ('accepted', 'proposed')
     AND ri.value->>'raw' IS NOT NULL AND ri.value->>'raw' !~* 'slægtled'
-    AND (regexp_match(normalize(ri.value->>'raw', NFC), '[[:alpha:]æøåÆØÅ]+'))[1] IS NOT NULL
+    AND (regexp_match(btrim(ri.value->>'raw'), '^\S+'))[1] IS NOT NULL
   UNION
   -- person.name: recordens egne personer, dog ikke ægtefælle-/barn-/forælder-parter
   SELECT DISTINCT jsonb_build_object('predicate', 'person.name', 'interpretation_key', nv.interpretation_key,
-           'record_key', nv.record_key, 'fornavn_foldet', nv.fornavn)
+           'record_key', nv.record_key, 'fornavn', nv.fornavn)
   FROM navn nv
   WHERE nv.fornavn IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM private.interpretation_party_current sp
@@ -88,7 +92,7 @@ SELECT jsonb_build_object(
       'char_from', k.char_from, 'char_to', k.char_to, 'ref', k.ref)
       ORDER BY k.record_key, k.char_from) FROM klausul k), '[]'::jsonb),
   's3_navne', coalesce((
-    SELECT jsonb_agg(q.n ORDER BY q.n->>'record_key', q.n->>'predicate', q.n->>'interpretation_key', q.n->>'fornavn_foldet')
+    SELECT jsonb_agg(q.n ORDER BY q.n->>'record_key', q.n->>'predicate', q.n->>'interpretation_key', q.n->>'fornavn')
     FROM navneliste q), '[]'::jsonb)
 )::text;
 ROLLBACK;
