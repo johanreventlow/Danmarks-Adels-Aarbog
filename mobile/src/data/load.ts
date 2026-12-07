@@ -304,6 +304,8 @@ export async function loadFromSupabase(opts?: {
     schemeEntries,
     schemeMappings,
     arms,
+    vaabenRelationer,
+    slaegter,
     sameAsEdges,
     postRows,
   ] = await Promise.all([
@@ -340,7 +342,7 @@ export async function loadFromSupabase(opts?: {
       getAll<RawRelation>(() =>
         sb
           .from('relation')
-          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
           .eq('subjekt_type', 'media')
           .eq('rolle', 'afbildet')
           .order('id'),
@@ -380,6 +382,12 @@ export async function loadFromSupabase(opts?: {
         .catch((e) => { console.warn('[loadFromSupabase] lineage_scheme_entry_lineage utilgængelig — linjer vises med trykte koder:', e); return [] as RawLineageSchemeEntryLineage[]; }),
       // Tolerant: coat_of_arms-tabellen findes måske ikke endnu.
       getAll<RawArms>(() => sb.from('coat_of_arms').select('id,blasonering,note').order('id')).catch(() => [] as RawArms[]),
+      getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
+        sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
+          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id'),
+      ).catch((e) => { console.warn('[loadFromSupabase] våbenkoblinger utilgængelige:', e); return null; }),
+      getAll<{ id: number; slug: string }>(() => sb.from('slaegt').select('id,slug').order('id'))
+        .catch((e) => { console.warn('[loadFromSupabase] slægter utilgængelige — viser monogram:', e); return []; }),
       // samme_som-kanter (relation + afklaret konklusion) i bidder med genforsøg; en fejl afviser hele load'en
       // (review 37 Y2, spejl af web). Redaktionen (collapse:false) henter dem slet ikke.
       opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(sb),
@@ -483,7 +491,10 @@ export async function loadFromSupabase(opts?: {
   ]);
   const godsRelationer = await godsRelP;
   const aux = buildAux(
-    { bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, godsRelationer, orgs, media: mediaEnriched, arms, citationKilder },
+    {
+      bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, godsRelationer,
+      orgs, media: mediaEnriched, arms, vaabenRelationer, slaegter, lineage, citationKilder,
+    },
     collapsed.canonicalIdById,
   );
 

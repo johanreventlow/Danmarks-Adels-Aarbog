@@ -3,7 +3,7 @@
 //
 // Bevidst anderledes end tegningen:
 // - De fire indgangskort udgår; slægtsbjælken erstatter dem (overdragelsen).
-// - Ingen »uradel«-etiket og ingen våbennote fra tegningen: intet i data bærer dem.
+// - Ingen »uradel«-etiket. Våbennoten vises, når den er registreret.
 // - Linjerne linker ikke til linjesider; de er blokeret af åbent punkt 1. Stamfaderen linker til
 //   sin personside, og linjernes egne indledninger kan foldes ud her, så ingen tekst fra den
 //   tidligere »Om slægten« forsvinder.
@@ -18,6 +18,8 @@ import type { FeedPinInput } from '@daa/feed';
 import type { AboutSection } from '../data/public';
 import type { Model } from '../data/types';
 import { personPath, type Slaegt } from '../data/nav';
+import { useSlaegtsVaaben } from '../data/useSlaegtsVaaben';
+import { SignedImg } from './SignedImg';
 import { fetchFeedPins } from '../data/feedPins';
 import { redaktionensForslag } from '../data/home';
 import { synligeLinjer } from '../data/lineage';
@@ -59,6 +61,9 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
   }, []);
   const [helIndledning, setHelIndledning] = useState(false);
   const indledningId = useId();
+  const vaaben = useSlaegtsVaaben(slaegt.slug)?.slaegt;
+  // Forsiden viser farvetegningen; det brune mærke bruges kun til de små mærker (#654). Mangler farven, vises mærket.
+  const heltBillede = vaaben?.farve?.url ?? vaaben?.maerke?.url;
 
   const generelt = about?.find((s) => s.lineageId == null) ?? null;
   const linjeAfsnit = useMemo(() => (about ?? []).filter((s) => s.lineageId != null), [about]);
@@ -74,10 +79,10 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
   return (
     <div style={{ padding: 'clamp(24px, 4vw, 40px) clamp(16px, 4vw, 44px) 54px', maxWidth: 1140, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 48 }}>
       <section aria-labelledby="slaegt-titel" style={{ display: 'flex', flexWrap: 'wrap', gap: 'clamp(20px, 4vw, 40px)', alignItems: 'flex-start' }}>
-        {slaegt.vaaben && (
+        {heltBillede && (
           <figure style={{ margin: 0, flex: 'none', width: 'clamp(120px, 28vw, 200px)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <img src={slaegt.vaaben.src} alt={`${slaegt.navn}s våben`} style={{ display: 'block', width: '100%', height: 'auto' }} />
-            {slaegt.vaaben.note && <figcaption style={{ fontFamily: T.sans, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{slaegt.vaaben.note}</figcaption>}
+            <SignedImg src={heltBillede} alt={`${slaegt.navn}s våben`} style={{ display: 'block', width: '100%', height: 'auto' }} />
+            {vaaben?.vaaben.note && <figcaption style={{ fontFamily: T.sans, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{vaaben?.vaaben.note}</figcaption>}
           </figure>
         )}
         <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>

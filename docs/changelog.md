@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, PR 3)
+
+Siden gættede før på slægtens våben: Våben-siden tog databasens første våben (den lensgrevelige linjes), og forsiden og
+de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i databasen det.
+
+- **Data (#660):** højst ét våben pr. slægt og pr. linje og højst ét mærke pr. våben. Slægten Reventlow har fået sin egen
+  våbenpost uden blasonering; projektejeren lægger farvebillede og mærke på i redaktionen.
+- **Redaktion (#662):** våbensiden har »Våben for« med slægten og linjerne (navn + kode), og et våbens billede kan
+  sættes som mærke. Mobil-redaktion følger i #661.
+- **Visning (web og mobil):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
+  mærke, og Våben-siden har slægtens våben øverst, så »Linjernes våben«, »Øvrige gengivelser« og bogens galleri. Uden
+  kobling vises monogrammet. Billedfilerne fra #654 og #657 er fjernet.
+- **Ét billede er nok (web):** de små mærker tegnes gennem årbogsfiltret fra #666 (brun tone, uden korn), så ét
+  farvebillede kan være både våben og mærke. Har et våben kun sit mærke, viser Våben-siden og præsenslisten det i
+  farver. Mobilen viser mærket i farver, til filtret kommer dér (#665).
+
 ## 2026-12-07 — Kortets periodefilter på web og mobil (#653, #656, #658)
 
 Alle kortpunkter har nu årstal, og kortet kan vises for en periode. Resten af kortets spor 4 (bl.a. lagvælgeren) er i #652.

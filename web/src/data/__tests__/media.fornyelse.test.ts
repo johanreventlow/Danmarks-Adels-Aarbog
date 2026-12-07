@@ -8,19 +8,20 @@ const createSignedUrls = vi.fn(async (paths: string[]) => ({
   data: paths.map((path) => ({ path, signedUrl: `https://x/sign/${path}?token=${++n}` })),
   error: null,
 }));
-let authLytter: (() => void) | null = null;
+type AuthLytter = (event: string, session: { user: { id: string } } | null) => void;
+let authLytter: AuthLytter | null = null;
 
 vi.mock('../../supabase', () => ({
   supabase: {
     storage: { from: () => ({ createSignedUrls }) },
-    auth: { onAuthStateChange: (cb: () => void) => { authLytter = cb; } },
+    auth: { onAuthStateChange: (cb: AuthLytter) => { authLytter = cb; } },
     from: vi.fn(),
   },
 }));
 
 const { signPaths, fornyUrl } = await import('../media');
 
-beforeEach(() => { vi.useFakeTimers(); createSignedUrls.mockClear(); authLytter?.(); });
+beforeEach(() => { vi.useFakeTimers(); createSignedUrls.mockClear(); authLytter?.('SIGNED_OUT', null); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('signerede URL\'er fornyes (review 37 W7)', () => {
@@ -54,9 +55,34 @@ describe('signerede URL\'er fornyes (review 37 W7)', () => {
     expect((await signPaths(['b.jpg'])).get('b.jpg')).not.toBe(foerste);
   });
 
+  it('tokenfornyelse for samme bruger bevarer URL-koblingen til en våbenvisning fra tidligere i sessionen', async () => {
+    const session = { user: { id: 'proevebruger' } };
+    authLytter?.('SIGNED_IN', session);
+    const url = (await signPaths(['vaaben/skjold.jpg'])).get('vaaben/skjold.jpg')!;
+    authLytter?.('TOKEN_REFRESHED', session);
+    vi.advanceTimersByTime(601_000);
+    const ny = await fornyUrl(url);
+    expect(ny).toBeTruthy();
+    expect(ny).not.toBe(url);
+  });
+
+  it('en signering fra den forrige session kan ikke udfylde den nye sessions cache', async () => {
+    const path = 'vaaben/skjold.jpg';
+    let afslut!: (svar: Awaited<ReturnType<typeof createSignedUrls>>) => void;
+    createSignedUrls.mockImplementationOnce(() => new Promise((resolve) => { afslut = resolve; }));
+    authLytter?.('SIGNED_IN', { user: { id: 'proevebruger' } });
+    const signering = signPaths([path]);
+    authLytter?.('SIGNED_OUT', null);
+    afslut({ data: [{ path, signedUrl: 'https://img.invalid/udgaaet-session' }], error: null });
+
+    expect((await signering).size).toBe(0);
+    expect(await fornyUrl('https://img.invalid/udgaaet-session')).toBeNull();
+    expect((await signPaths([path])).get(path)).not.toBe('https://img.invalid/udgaaet-session');
+  });
+
   it('et login-/logout-skift glemmer også URL→sti-koblingen', async () => {
     const url = (await signPaths(['c.jpg'])).get('c.jpg')!;
-    authLytter?.();
+    authLytter?.('SIGNED_OUT', null);
     expect(await fornyUrl(url)).toBeNull();
   });
 });
