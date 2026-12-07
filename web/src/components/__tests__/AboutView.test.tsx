@@ -5,6 +5,9 @@ import type { FeedPinInput } from '@daa/feed';
 import type { Model, ModelPerson } from '../../data/types';
 import type { AboutSection } from '../../data/public';
 
+const brugSlaegtsVaaben = vi.hoisted(() => vi.fn());
+vi.mock('../../data/useSlaegtsVaaben', () => ({ useSlaegtsVaaben: brugSlaegtsVaaben }));
+
 const pins = vi.hoisted(() => ({ value: [] as FeedPinInput[] }));
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 vi.mock('../../data/feedPins', () => ({ fetchFeedPins: () => Promise.resolve(pins.value) }));
@@ -15,7 +18,10 @@ vi.mock('../NarrativRenderer', () => ({
 
 import { AboutView, indledningHarMere, indledningKilde } from '../AboutView';
 
-const REVENTLOW = { slug: 'reventlow', navn: 'Reventlow', vaaben: { src: '/vaaben/reventlow-krone.png' } };
+const SLAEGT = { slug: 'skovstjerne', navn: 'Skovstjerne' };
+const maerke = { url: 'https://img.invalid/maerke.png', maerke: true };
+const farve = { url: 'https://img.invalid/farve.png' };
+const slaegtensVaaben = (note = '') => ({ slaegt: { vaaben: { note }, farve, maerke } });
 const person = (id: string, name: string, o: Partial<ModelPerson> = {}) =>
   ({ id, name, born: 1600, died: 1660, years: '1600–1660', title: '', bio: '', privat: false, parentId: null, spouse: '', ...o }) as ModelPerson;
 const ps = [person('1', 'Henning Reventlow'), person('2', 'Conrad Reventlow', { title: 'Storkansler', years: '† 1708', died: 1708 })];
@@ -33,22 +39,30 @@ const feed = {
   onOpenArms: vi.fn(), onOpenSlaegt: vi.fn(), onBrowseAll: vi.fn(),
 };
 const vis = (o: Partial<Parameters<typeof AboutView>[0]> = {}) =>
-  render(<AboutView slaegt={REVENTLOW} model={model} about={about} personCount={673} estateCount={186} onPick={vi.fn()} feed={feed} {...o} />);
+  render(<AboutView slaegt={SLAEGT} model={model} about={about} personCount={673} estateCount={186} onPick={vi.fn()} feed={feed} {...o} />);
 
-beforeEach(() => { pins.value = []; });
+beforeEach(() => { pins.value = []; brugSlaegtsVaaben.mockReturnValue(null); });
 
 describe('AboutView (slægtens forside)', () => {
   it('viser våbnet uden note og slægtens navn som overskrift', async () => {
+    brugSlaegtsVaaben.mockReturnValue(slaegtensVaaben());
     const { container } = vis();
-    expect(screen.getByRole('img', { name: 'Reventlows våben' }).getAttribute('src')).toBe('/vaaben/reventlow-krone.png');
+    expect(screen.getByRole('img', { name: 'Skovstjernes våben' }).getAttribute('src')).toBe(maerke.url);
     expect(container.querySelector('figcaption')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Reventlow' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Skovstjerne' })).toBeTruthy();
     await screen.findByTestId('feed');
   });
 
   it('viser en våbennote, når slægten har en', async () => {
-    vis({ slaegt: { ...REVENTLOW, vaaben: { src: '/vaaben/reventlow-krone.png', note: 'Tegnet 2026' } } });
-    expect(screen.getByText('Tegnet 2026').tagName).toBe('FIGCAPTION');
+    brugSlaegtsVaaben.mockReturnValue(slaegtensVaaben('Tegnet i blæk'));
+    vis();
+    expect(screen.getByText('Tegnet i blæk').tagName).toBe('FIGCAPTION');
+    await screen.findByTestId('feed');
+  });
+
+  it('viser intet våbenbillede, mens grundlaget mangler', async () => {
+    vis();
+    expect(screen.queryByRole('img', { name: 'Skovstjernes våben' })).toBeNull();
     await screen.findByTestId('feed');
   });
 

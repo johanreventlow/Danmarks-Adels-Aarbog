@@ -14,6 +14,7 @@ export type MediaItem = {
   url: string | null; // kortlivet signed URL til FULD størrelse ('large' — media-rækkens egen storage_path)
   thumbUrl: string | null; // 'thumb'-variant (billedstørrelser 2026-07-05, Slice B3); falder tilbage til url hvis ingen findes
   primaer?: boolean;
+  maerke?: boolean;
   // Medie-metadata (Task 6): berigelse fra fetchMediaFakta, joinet ind i loadMediaItems — se
   // mediaFaktaFelter herunder. RLS betyder en tom berigelse (alle null) er normal for et
   // upubliceret medie (anon ser ingen fakta-rækker for det).
@@ -51,7 +52,20 @@ const CACHE_TTL = SIGN_TTL / 2; // sek. — en genbrugt URL har altid mindst 5 m
 // hver udleveret URL, så <SignedImg> kan signere forfra via fornyUrl, når browseren afviser en udløbet URL.
 const cache = new Map<string, { url: string; exp: number }>();
 const urlTilSti = new Map<string, string>();
-supabase.auth.onAuthStateChange(() => { cache.clear(); urlTilSti.clear(); });
+let mediaBrugerId: string | null | undefined;
+let mediaGeneration = 0;
+supabase.auth.onAuthStateChange((event, session) => {
+  const id = session?.user.id ?? null;
+  if (event === 'INITIAL_SESSION' && mediaBrugerId === undefined) {
+    mediaBrugerId = id;
+    return;
+  }
+  if (id === mediaBrugerId && event !== 'SIGNED_OUT' && event !== 'USER_UPDATED') return;
+  mediaBrugerId = id;
+  mediaGeneration++;
+  cache.clear();
+  urlTilSti.clear();
+});
 
 // Mint signed URLs for en batch stier; returnér path→url. Cache-hits springer signering over.
 // Tolerant (fejl → udeladt). Eksporteret: redaktionRead.ts's fetchRedPersonMedia genbruger den
@@ -67,8 +81,10 @@ export async function signPaths(paths: string[]): Promise<Map<string, string>> {
     else need.push(p);
   }
   if (!need.length) return out;
+  const generation = mediaGeneration;
   try {
     const { data, error } = await supabase.storage.from('media').createSignedUrls(need, SIGN_TTL);
+    if (generation !== mediaGeneration) return new Map();
     if (error) { console.warn('[media] signering fejlede:', error); return out; }
     for (const row of data ?? []) {
       if (row.signedUrl && row.path) {
@@ -78,6 +94,7 @@ export async function signPaths(paths: string[]): Promise<Map<string, string>> {
       }
     }
   } catch (e) {
+    if (generation !== mediaGeneration) return new Map();
     console.warn('[media] signering kastede:', e);
   }
   return out;
@@ -150,16 +167,16 @@ async function loadMediaItems(mediaIds: number[]): Promise<MediaItem[]> {
 //   · person→media (mediaSide='objekt'): media_afbilder_skjult forudsætter denne retning (GDPR).
 //   · media→objekt (mediaSide='subjekt'): gods/våben/… (intet person-gating).
 async function fetchMediaByRelation(opts: {
-  mediaSide: 'subjekt' | 'objekt'; ankerType: string; ankerIds: number[];
+  mediaSide: 'subjekt' | 'objekt'; ankerType: string; ankerIds: number[]; kastVedFejl?: boolean;
 }): Promise<Map<string, MediaItem[]>> {
   const byAnker = new Map<string, MediaItem[]>();
   if (!opts.ankerIds.length) return byAnker;
   const ankerSide = opts.mediaSide === 'objekt' ? 'subjekt' : 'objekt'; // ankeret sidder modsat media
   try {
-    const rels = await getAll<{ subjekt_id: number; objekt_id: number; kvalifikator: { primaer?: boolean } | null }>(() =>
+    const rels = await getAll<{ subjekt_id: number; objekt_id: number; kvalifikator: { primaer?: boolean; maerke?: boolean } | null }>(() =>
       supabase.from('relation').select('subjekt_id,objekt_id,kvalifikator')
         .eq(`${ankerSide}_type`, opts.ankerType).in(`${ankerSide}_id`, opts.ankerIds)
-        .eq(`${opts.mediaSide}_type`, 'media').eq('rolle', 'afbildet'));
+        .eq(`${opts.mediaSide}_type`, 'media').eq('rolle', 'afbildet').order('id'));
     const mediaIdOf = (r: { subjekt_id: number; objekt_id: number }) => opts.mediaSide === 'objekt' ? r.objekt_id : r.subjekt_id;
     const ankerIdOf = (r: { subjekt_id: number; objekt_id: number }) => opts.mediaSide === 'objekt' ? r.subjekt_id : r.objekt_id;
     const items = await loadMediaItems([...new Set(rels.map(mediaIdOf))]);
@@ -169,10 +186,17 @@ async function fetchMediaByRelation(opts: {
       if (!it) continue;
       const k = String(ankerIdOf(r));
       const arr = byAnker.get(k) ?? [];
-      arr.push(r.kvalifikator?.primaer === true ? { ...it, primaer: true } : it);
+      const primaer = r.kvalifikator?.primaer === true;
+      const maerke = opts.ankerType === 'coat_of_arms' && r.kvalifikator?.maerke === true;
+      arr.push(primaer || maerke ? {
+        ...it,
+        ...(primaer && { primaer: true }),
+        ...(maerke && { maerke: true }),
+      } : it);
       byAnker.set(k, arr);
     }
   } catch (e) {
+    if (opts.kastVedFejl) throw e;
     console.warn('[media] fetchMediaByRelation fejlede:', e);
   }
   return byAnker;
@@ -195,11 +219,30 @@ export function dedupPreferPrimaer(items: MediaItem[]): MediaItem[] {
   return [...byId.values()];
 }
 
-// Alle gæste-synlige medier af én slags (fx bogens våben, spec 2026-11-24-billeder-2018-20-design.md runde 3), i id-orden
-// — importen lagde dem ind i sideorden. RLS afgør synligheden; kalderen viser kun dem med signeret url.
-export async function fetchMediaAfSlags(slags: string): Promise<MediaItem[]> {
+type VaabenAfbildning = { subjekt_id: number; kvalifikator: { maerke?: boolean } | null };
+
+// Slå reelt synlige våbenafbildninger op på medie-id. Samme medie kan afbilde flere våben.
+export async function fetchVaabenAfbildninger(mediaIds: number[]): Promise<VaabenAfbildning[]> {
+  const afbildninger: VaabenAfbildning[] = [];
+  const batchStoerrelse = 200;
+  for (let i = 0; i < mediaIds.length; i += batchStoerrelse) {
+    const ids = mediaIds.slice(i, i + batchStoerrelse);
+    afbildninger.push(...await getAll<VaabenAfbildning>(() =>
+      supabase.from('relation').select('subjekt_id,kvalifikator')
+        .eq('subjekt_type', 'media').eq('objekt_type', 'coat_of_arms').eq('rolle', 'afbildet')
+        .in('subjekt_id', ids).order('id')));
+  }
+  return afbildninger;
+}
+
+// Alle synlige medier af én slags, i id-orden (importens sideorden). Boggalleriet
+// bruger de aktuelle afbildninger, da sessionscachen kan være ældre end galleriet.
+export async function fetchMediaAfSlags(slags: string, { udeladVaabenAfbildninger = false } = {}): Promise<MediaItem[]> {
   const rows = await getAll<{ id: number }>(() => supabase.from('media').select('id').eq('slags', slags).order('id'));
-  const items = await loadMediaItems(rows.map((r) => Number(r.id)));
+  const ids = rows.map((r) => Number(r.id));
+  const afbildninger = udeladVaabenAfbildninger ? await fetchVaabenAfbildninger(ids) : [];
+  const tilknyttede = new Set(afbildninger.map((r) => Number(r.subjekt_id)));
+  const items = await loadMediaItems(ids.filter((id) => !tilknyttede.has(id)));
   return [...items].sort((a, b) => Number(a.id) - Number(b.id));
 }
 
@@ -210,8 +253,8 @@ export async function fetchPersonMedia(numIds: number[]): Promise<MediaItem[]> {
 }
 
 // Objekt-billeder (gods/våben/…), batchet: ankerId → MediaItem[].
-export function fetchObjectMedia(objektType: string, objektIds: number[]): Promise<Map<string, MediaItem[]>> {
-  return fetchMediaByRelation({ mediaSide: 'subjekt', ankerType: objektType, ankerIds: objektIds });
+export function fetchObjectMedia(objektType: string, objektIds: number[], { kastVedFejl = false } = {}): Promise<Map<string, MediaItem[]>> {
+  return fetchMediaByRelation({ mediaSide: 'subjekt', ankerType: objektType, ankerIds: objektIds, kastVedFejl });
 }
 
 // Første viste (signerbare) billede — delt "brug det første brugbare"-kontrakt.

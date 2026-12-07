@@ -1,37 +1,67 @@
 // @vitest-environment jsdom
-// Våbensiden med bogens våbengalleri (spec 2026-11-24-billeder-2018-20-design.md, runde 3).
-import { render, screen } from '@testing-library/react';
+import { vaabenOversigt } from '@daa/core';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ArmsView } from '../ArmsView';
 import type { MediaItem } from '../../data/media';
-import type { ArmsItem } from '../../data/public';
 
-const billede = (id: string, titel: string): MediaItem => ({
-  id, slags: 'våben', titel, kunstner: '', datering: '', url: `https://x/${id}.jpg`, thumbUrl: `https://x/${id}-t.jpg`,
-} as unknown as MediaItem);
+const billede = (id: string, titel: string, maerke?: boolean): MediaItem => ({
+  id, slags: 'våben', titel, kunstner: '', datering: '', url: `https://img.invalid/${id}.jpg`, thumbUrl: `https://img.invalid/${id}-t.jpg`, maerke,
+  altTekst: null, kreditlinje: null, kildeUrl: null, kildeInstitution: null,
+  beskrivelse: null, teknik: null, fysiskeMaal: null, dateringFakt: null,
+});
 
-describe('ArmsView — våbengalleri', () => {
-  it('viser bogens våben med titel', () => {
-    render(<ArmsView arms={[]} galleri={[billede('185', 'Våben: von Reventlow'), billede('190', 'Grevskabet Vallø')]} />);
-    expect(screen.getByText('Våben i Danmarks Adels Aarbog 2018-20')).toBeTruthy();
-    expect(screen.getByText('Våben: von Reventlow')).toBeTruthy();
-    expect(screen.getByText('Grevskabet Vallø')).toBeTruthy();
+const linjensFarve = billede('11', 'Nordlinjens skjold');
+const oevrigFarve = billede('21', 'Sølvskjold');
+const slaegtensFarve = billede('31', 'Slægtens farveskjold');
+const maerke = billede('32', 'Slægtens mærke', true);
+const oevrigtMaerke = billede('22', 'Øvrigt mærke', true);
+const bogvaaben = billede('41', 'Bogskjold');
+
+function oversigt(medSlaegtskobling = true) {
+  return vaabenOversigt({
+    vaaben: [
+      { id: '1', blasonering: 'Nordlinjens blasonering', note: '' },
+      { id: '2', blasonering: '', note: 'Sølvvariant' },
+      { id: '3', blasonering: 'Slægtens blasonering', note: '' },
+    ],
+    koblinger: [
+      { ejerType: 'lineage', ejerId: '4', vaabenId: '1' },
+      ...(medSlaegtskobling ? [{ ejerType: 'slaegt', ejerId: '9', vaabenId: '3' } as const] : []),
+    ],
+    medierPrVaaben: { '1': [linjensFarve], '2': [oevrigtMaerke, oevrigFarve], '3': [maerke, slaegtensFarve] },
+    linjer: [{ id: '4', navn: 'Nordlinjen' }],
+    slaegtId: '9',
+    brugbar: (m) => !!m.url,
+  });
+}
+
+describe('ArmsView', () => {
+  it('viser slægtens farve først, linjens navn og våben derefter, og til sidst øvrige våben og bogens galleri', () => {
+    render(<ArmsView oversigt={oversigt()} galleri={[linjensFarve, { ...maerke, maerke: undefined }, bogvaaben]} />);
+    expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual([
+      slaegtensFarve.thumbUrl, linjensFarve.thumbUrl, oevrigFarve.thumbUrl, bogvaaben.thumbUrl,
+    ]);
+    const linjer = screen.getByRole('region', { name: 'Linjernes våben' });
+    expect(within(linjer).getByText('Nordlinjen')).toBeTruthy();
+    expect(within(linjer).getByRole('img').getAttribute('src')).toBe(linjensFarve.thumbUrl);
+    const oevrige = screen.getByRole('region', { name: 'Øvrige gengivelser' });
+    expect(within(oevrige).getByText('Sølvvariant')).toBeTruthy();
+    expect(screen.getByText('Bogskjold')).toBeTruthy();
   });
 
-  it('intet galleri (tomt eller ikke hentet) viser intet afsnit', () => {
-    const { rerender } = render(<ArmsView arms={[]} galleri={[]} />);
-    expect(screen.queryByText('Våben i Danmarks Adels Aarbog 2018-20')).toBeNull();
-    rerender(<ArmsView arms={[]} galleri={null} />);
-    expect(screen.queryByText('Våben i Danmarks Adels Aarbog 2018-20')).toBeNull();
+  it('viser pladsholderen øverst, når slægten ingen kobling har', () => {
+    render(<ArmsView oversigt={oversigt(false)} />);
+    const hoved = screen.getByText('våbenskjold').parentElement!.parentElement!;
+    expect(within(hoved).queryByRole('img')).toBeNull();
+    expect(within(hoved).getByText('Blasonering ikke registreret.')).toBeTruthy();
+    expect(within(hoved).queryByText('Nordlinjens blasonering')).toBeNull();
   });
 
-  it('udelader billeder, der allerede vises som hovedvåben eller variant (linjevåbnene media 7-8, spec 2026-11-25)', () => {
-    const arms = [
-      { id: '1', blasonering: 'b1', note: '', media: [billede('7', 'Den lensgrevelige linje af 1767')] },
-      { id: '2', blasonering: 'b2', note: 'Den grevelige linje', media: [billede('8', 'Den grevelige linje af 1673')] },
-    ] as unknown as ArmsItem[];
-    render(<ArmsView arms={arms} galleri={[billede('7', 'Den lensgrevelige linje af 1767'), billede('185', 'Våben: von Reventlow')]} />);
-    expect(screen.getByText('Våben: von Reventlow')).toBeTruthy();
-    expect(screen.queryByText('Den lensgrevelige linje af 1767')).toBeNull();
+  it('viser intet boggalleri, når det er tomt eller endnu ikke hentet', () => {
+    const { rerender } = render(<ArmsView oversigt={oversigt()} galleri={[]} />);
+    expect(screen.queryByText('Våben i Danmarks Adels Aarbog 2018-20')).toBeNull();
+    rerender(<ArmsView oversigt={oversigt()} galleri={null} />);
+    expect(screen.queryByText('Våben i Danmarks Adels Aarbog 2018-20')).toBeNull();
   });
 });
