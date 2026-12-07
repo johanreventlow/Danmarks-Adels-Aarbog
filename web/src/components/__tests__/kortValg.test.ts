@@ -18,3 +18,12 @@ describe('kortValg', () => {
     expect(v.style.glyphs).toBe('https://a/kortfiler/glyphs-v1/{fontstack}/{range}.pbf');
   });
 });
+
+it('vælger stil: standard har Protomaps-POI-laget, kobberstik (standard) har skovmønstret', () => {
+  const standard = kortValg('explorer', 'k', 'https://a', 'standard').style.layers.map((lag) => lag.id);
+  const daa = kortValg('explorer', 'k', 'https://a').style.layers.map((lag) => lag.id);
+  expect(standard).toContain('pois');
+  expect(standard).not.toContain('skov_traer');
+  expect(daa).toContain('skov_traer');
+  expect(daa).not.toContain('pois');
+});

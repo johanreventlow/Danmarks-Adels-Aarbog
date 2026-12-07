@@ -86,18 +86,28 @@ export function mapNarrativePublicationHistoryRow(r: RawNarrativePublicationHist
   };
 }
 
-export async function fetchHistorik(personId: string, subjektType: 'person' | 'estate' = 'person'): Promise<HistPost[]> {
+// godsIds (#602): for et sted (place) flettes også historikken for de godser, der ligger på stedet
+// (kortplacering af et gods hører til stedets historik).
+export async function fetchHistorik(personId: string, subjektType: 'person' | 'estate' | 'place' = 'person', godsIds: string[] = []): Promise<HistPost[]> {
   const parsedPersonId = Number(personId);
+  const medGodser = subjektType === 'place' && godsIds.length > 0;
   // Kun personer har narrativ-publiceringshistorik; for et gods (#555) er den generiske historik det hele.
-  const [genericResult, narrativeResult] = await Promise.all([
+  const [genericResult, narrativeResult, godsResult] = await Promise.all([
     supabase.rpc('hist_for_subjekt', { p_type: subjektType, p_id: parsedPersonId }),
     subjektType === 'person'
       ? supabase.rpc('red_person_narrative_publication_history', { p_person_id: parsedPersonId })
       : Promise.resolve({ data: [], error: null }),
+    medGodser
+      ? supabase.rpc('hist_for_subjekter', { p_type: 'estate', p_ids: godsIds.map(Number) })
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (genericResult.error) throw new Error(genericResult.error.message);
   if (narrativeResult.error) throw new Error(narrativeResult.error.message);
-  const rows: RawHist[] = genericResult.data ?? [];
+  if (godsResult.error) throw new Error(godsResult.error.message);
+  // Samme change_set kan stå i begge lister; id'et er entydigt, så dubletter fjernes.
+  const set = new Map<number, RawHist>();
+  for (const r of [...((genericResult.data ?? []) as RawHist[]), ...((godsResult.data ?? []) as RawHist[])]) set.set(r.id, r);
+  const rows: RawHist[] = [...set.values()];
   const publicationRows = (narrativeResult.data ?? []) as RawNarrativePublicationHistory[];
   const publicationChangeSetIds = new Set(publicationRows.map((row) => String(row.change_set_id)));
   const revertedIds = new Set(rows.map((r) => r.reverterer_id).filter((id): id is number => id != null));

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type FakeRow = Record<string, unknown>;
 let byTable: Record<string, FakeRow[]> = {};
+let afbildningerFejler = false;
 const eqKald: Array<[string, string, unknown]> = [];
 
 vi.mock('../../supabase', () => ({
@@ -16,13 +17,15 @@ vi.mock('../../supabase', () => ({
     },
     auth: { onAuthStateChange: vi.fn() },
     from(table: string) {
-      const rows = byTable[table] ?? [];
+      let rows = byTable[table] ?? [];
       const builder = {
         select: () => builder,
         eq: (kol: string, v: unknown) => { eqKald.push([table, kol, v]); return builder; },
-        in: () => builder,
+        in: (kol: string, ids: number[]) => { rows = rows.filter((r) => ids.includes(Number(r[kol]))); return builder; },
         order: () => builder,
-        range: async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }),
+        range: async (from: number, to: number) => table === 'relation' && afbildningerFejler
+          ? { data: null, error: { message: 'Testfejl i afbildninger' } }
+          : { data: rows.slice(from, to + 1), error: null },
         then(resolve: (value: { data: FakeRow[]; error: null }) => void) {
           return Promise.resolve(resolve({ data: rows, error: null }));
         },
@@ -33,9 +36,11 @@ vi.mock('../../supabase', () => ({
 }));
 
 import { fetchMediaAfSlags } from '../media';
+import { fetchVaabenGalleri } from '../public';
 
 beforeEach(() => {
   eqKald.length = 0;
+  afbildningerFejler = false;
   byTable = {
     media: [
       { id: 190, slags: 'våben', titel: 'Grevskabet Vallø', kunstner: null, datering: '1713', storage_path: 'l/190.jpg' },
@@ -58,4 +63,18 @@ describe('fetchMediaAfSlags', () => {
     byTable.media = [];
     expect(await fetchMediaAfSlags('våben')).toEqual([]);
   });
+});
+
+it('boggalleriet udelader aktuelle våbenafbildninger uden et tidligere sessionsgrundlag', async () => {
+  byTable.media = [
+    { id: 501, slags: 'våben', titel: 'Nyt mærke', storage_path: 'maerke.jpg' },
+    { id: 503, slags: 'våben', titel: 'Bogskjold', storage_path: 'bogskjold.jpg' },
+  ];
+  byTable.relation = [{ subjekt_id: 501, kvalifikator: { maerke: true } }];
+  expect((await fetchVaabenGalleri()).map((m) => m.id)).toEqual(['503']);
+});
+
+it('boggalleriet er tomt, hvis de aktuelle våbenafbildninger ikke kan læses', async () => {
+  afbildningerFejler = true;
+  await expect(fetchVaabenGalleri()).resolves.toEqual([]);
 });

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(),
   fetchPersonDetail: vi.fn(),
   fetchEstates: vi.fn(),
-  fetchArms: vi.fn(),
+  fetchVaabenGrundlag: vi.fn(),
   fetchAbout: vi.fn(),
   fetchEstateInfo: vi.fn(),
   fetchEstateOwners: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchPersonDetail: mocks.fetchPersonDetail,
   fetchEstates: mocks.fetchEstates,
-  fetchArms: mocks.fetchArms,
+  fetchVaabenGrundlag: mocks.fetchVaabenGrundlag,
   fetchAbout: mocks.fetchAbout,
   fetchEstateInfo: mocks.fetchEstateInfo,
   fetchEstateOwners: mocks.fetchEstateOwners,
@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.fetchPersonDetail.mockResolvedValue(DETALJE);
   mocks.hentSammeSomNaboer.mockRejectedValue(new Error('ingen forbindelse'));
   mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
-  mocks.fetchArms.mockResolvedValue([]);
+  mocks.fetchVaabenGrundlag.mockResolvedValue({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} });
   mocks.fetchAbout.mockResolvedValue([]);
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.fetchEstateOwners.mockResolvedValue([]);

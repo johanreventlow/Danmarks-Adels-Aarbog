@@ -1,7 +1,5 @@
-// Slægtens våben (README §5.9) — mobilens pendant til web's ArmsView: hovedvåbnet (første coat_of_arms i id-orden)
-// med billede og blasonering, varianterne med hver sit billede, og bogens våbengalleri (medier af slags 'våben', uden
-// dem der allerede står ovenfor). Alt er hentet ved opstart (aux: coat_of_arms, media→coat_of_arms, media), så skærmen
-// laver ingen nye kald; kun signeringen af billed-URL'erne. Mangler et billede, står den stribede pladsholder.
+// Slægtens og linjernes våben samt bogens våbengalleri. Kun billedsigneringen sker ved åbning.
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Lightbox } from '@/components/Lightbox';
@@ -10,36 +8,63 @@ import { SignedImage } from '@/components/SignedImage';
 import { StripedPlaceholder } from '@/components/StripedPlaceholder';
 import { TopBar } from '@/components/TopBar';
 import { Body, Mono, Serif } from '@/components/Typography';
-import type { RawMedia } from '@/data/types';
-import { vaabenSide, variantTitel } from '@/data/vaaben';
+import { vaabenSide, vaabenSideMedier, variantTitel } from '@/data/vaaben';
 import { useObjektMedia } from '@/lib/media';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, Fonts, Radius, Shadow } from '@/theme/tokens';
 
+type VaabenKort = {
+  id: string;
+  titel: string;
+  billede: NonNullable<ReturnType<typeof vaabenSide>['slaegt']>['farve'];
+};
+
+function VaabenGruppe({ titel, kort, onAabn }: { titel: string; kort: VaabenKort[]; onAabn: (id: string) => void }) {
+  if (!kort.length) return null;
+  return (
+    <>
+      <Mono accessibilityRole="header" size={10} color={Colors.inkMuted} style={styles.gruppeTitel}>{titel}</Mono>
+      <View style={styles.grid}>
+        {kort.map(({ id, titel, billede }) => (
+          <View key={id} style={styles.variant}>
+            {billede ? (
+              <Pressable onPress={() => onAabn(billede.id)} accessibilityRole="imagebutton" accessibilityLabel={titel}>
+                <SignedImage uri={billede.thumbUri} style={styles.variantBillede} contentFit="contain" />
+              </Pressable>
+            ) : (
+              <StripedPlaceholder radius={8} style={{ width: '100%', aspectRatio: 0.82 }} />
+            )}
+            <Serif size={15} style={{ marginTop: 7, lineHeight: 16 }}>{titel}</Serif>
+          </View>
+        ))}
+      </View>
+    </>
+  );
+}
+
 export default function ArmsScreen() {
+  const { slug } = useLocalSearchParams<{ slug: string }>();
   const aux = useStore((s) => s.aux);
-  const [lightbox, setLightbox] = useState<number | null>(null);
-  const side = useMemo(() => (aux ? vaabenSide(aux) : { hoved: null, varianter: [], galleri: [] }), [aux]);
+  const [aabentMedieId, setAabentMedieId] = useState<string | null>(null);
+  const medier = useMemo(() => vaabenSideMedier(aux), [aux]);
+  const { items } = useObjektMedia(medier);
+  const side = vaabenSide(aux, slug, items);
+  const hovedBillede = side.slaegt?.farve;
+  const linjer: VaabenKort[] = side.linjer.map(({ linje, vaaben }) => ({
+    id: linje.id, titel: linje.navn, billede: vaaben.farve,
+  }));
+  const oevrige: VaabenKort[] = side.oevrige.map(({ vaaben, farve }) => ({
+    id: vaaben.id, titel: variantTitel(vaaben), billede: farve,
+  }));
 
-  // Én signering for alle billeder på siden; derefter vælges det første signerbare billede pr. våben (som web's
-  // firstSignable — ikke blindt media[0]).
-  const alleMedier = useMemo(() => {
-    const set = new Map<string, RawMedia>();
-    for (const m of [...(side.hoved?.media ?? []), ...side.varianter.flatMap((v) => v.media), ...side.galleri]) set.set(String(m.id), m);
-    return [...set.values()];
-  }, [side]);
-  const { items } = useObjektMedia(alleMedier);
-  const signeret = useMemo(() => new Map(items.map((it) => [String(it.media.id), it])), [items]);
-  const foersteSignerbare = (media: RawMedia[]) => media.map((m) => signeret.get(String(m.id))).find(Boolean) ?? null;
-
-  const hovedBillede = side.hoved ? foersteSignerbare(side.hoved.media) : null;
-  const variantBilleder = side.varianter.map((v) => foersteSignerbare(v.media));
-  const galleri = side.galleri.map((m) => signeret.get(String(m.id))).filter((x): x is NonNullable<typeof x> => !!x);
-  // Hovedvåben, varianter og galleri er ÉT navigerbart sæt i Lightbox (som web).
-  const lightboxItems = [hovedBillede, ...variantBilleder, ...galleri]
-    .filter((x): x is NonNullable<typeof x> => !!x)
-    .map((x) => ({ id: String(x.media.id), uri: x.uri, titel: x.media.titel, kunstner: x.media.kunstner, datering: x.media.datering }));
-  const aabn = (mediaId: string | number) => setLightbox(lightboxItems.findIndex((x) => x.id === String(mediaId)));
+  const lightboxItems = [...new Map([
+    hovedBillede, ...linjer.map((k) => k.billede), ...oevrige.map((k) => k.billede), ...side.galleri,
+  ].flatMap((b) => {
+    if (!b) return [];
+    const { id, titel, kunstner, datering } = b.media;
+    return [[String(id), { id: String(id), uri: b.uri, titel, kunstner, datering }] as const];
+  })).values()];
+  const lightboxIndex = lightboxItems.findIndex((b) => b.id === aabentMedieId);
 
   return (
     <View style={{ flex: 1 }}>
@@ -48,7 +73,7 @@ export default function ArmsScreen() {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22, paddingBottom: 40 }}>
           <View style={styles.armCard}>
             {hovedBillede ? (
-              <Pressable onPress={() => aabn(hovedBillede.media.id)} accessibilityRole="imagebutton"
+              <Pressable onPress={() => setAabentMedieId(hovedBillede.id)} accessibilityRole="imagebutton"
                 accessibilityLabel={hovedBillede.media.titel ? String(hovedBillede.media.titel) : 'Slægtens våben'}>
                 <SignedImage uri={hovedBillede.uri} style={{ width: 150, height: 185, borderRadius: 10 }} contentFit="contain" />
               </Pressable>
@@ -59,51 +84,29 @@ export default function ArmsScreen() {
               Blasonering
             </Mono>
             <Serif size={16} italic color={Colors.inkSecondary} style={{ textAlign: 'center', marginTop: 5, lineHeight: 16 * 1.45, fontFamily: Fonts.serifItalic }}>
-              {side.hoved?.blasonering || 'Blasonering ikke registreret.'}
+              {side.slaegt?.vaaben.blasonering || 'Blasonering ikke registreret.'}
             </Serif>
-            {side.hoved?.note ? (
+            {side.slaegt?.vaaben.note ? (
               <Body size={12} color={Colors.inkMuted} style={{ textAlign: 'center', marginTop: 8, lineHeight: 12 * 1.45 }}>
-                {side.hoved.note}
+                {side.slaegt.vaaben.note}
               </Body>
             ) : null}
           </View>
 
-          {side.varianter.length > 0 && (
-            <>
-              <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 26, marginBottom: 14, letterSpacing: 10 * 0.1, textTransform: 'uppercase' }}>
-                Øvrige gengivelser & varianter
-              </Mono>
-              <View style={styles.grid}>
-                {side.varianter.map((v, i) => {
-                  const b = variantBilleder[i];
-                  return (
-                    <View key={v.id} style={styles.variant}>
-                      {b ? (
-                        <Pressable onPress={() => aabn(b.media.id)} accessibilityRole="imagebutton" accessibilityLabel={variantTitel(v)}>
-                          <SignedImage uri={b.thumbUri} style={{ width: '100%', aspectRatio: 0.82, borderRadius: 8 }} contentFit="contain" />
-                        </Pressable>
-                      ) : (
-                        <StripedPlaceholder radius={8} style={{ width: '100%', aspectRatio: 0.82 }} />
-                      )}
-                      <Serif size={15} style={{ marginTop: 7, lineHeight: 16 }}>{variantTitel(v)}</Serif>
-                    </View>
-                  );
-                })}
-              </View>
-            </>
-          )}
+          <VaabenGruppe titel="Linjernes våben" kort={linjer} onAabn={setAabentMedieId} />
+          <VaabenGruppe titel="Øvrige gengivelser" kort={oevrige} onAabn={setAabentMedieId} />
 
-          {galleri.length > 0 && (
+          {side.galleri.length > 0 && (
             <>
-              <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 26, marginBottom: 14, letterSpacing: 10 * 0.1, textTransform: 'uppercase' }}>
+              <Mono accessibilityRole="header" size={10} color={Colors.inkMuted} style={styles.gruppeTitel}>
                 Våben i Danmarks Adels Aarbog 2018-20
               </Mono>
               <View style={styles.grid}>
-                {galleri.map((g) => (
+                {side.galleri.map((g) => (
                   <View key={String(g.media.id)} style={styles.variant}>
-                    <Pressable onPress={() => aabn(g.media.id)} accessibilityRole="imagebutton"
+                    <Pressable onPress={() => setAabentMedieId(String(g.media.id))} accessibilityRole="imagebutton"
                       accessibilityLabel={g.media.titel ? String(g.media.titel) : 'Våben'}>
-                      <SignedImage uri={g.thumbUri} style={{ width: '100%', aspectRatio: 0.82, borderRadius: 8 }} contentFit="contain" />
+                      <SignedImage uri={g.thumbUri} style={styles.variantBillede} contentFit="contain" />
                     </Pressable>
                     {g.media.titel ? (
                       <Body size={12} color={Colors.inkSecondary} style={{ marginTop: 7, lineHeight: 12 * 1.3 }}>{g.media.titel}</Body>
@@ -121,8 +124,9 @@ export default function ArmsScreen() {
           </View>
         </ScrollView>
       </LoadGate>
-      {lightbox != null && lightbox >= 0 && (
-        <Lightbox items={lightboxItems} index={lightbox} onClose={() => setLightbox(null)} onNavigate={setLightbox} />
+      {lightboxIndex >= 0 && (
+        <Lightbox items={lightboxItems} index={lightboxIndex} onClose={() => setAabentMedieId(null)}
+          onNavigate={(index) => setAabentMedieId(lightboxItems[index]?.id ?? null)} />
       )}
     </View>
   );
@@ -138,6 +142,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     ...Shadow.card,
   },
+  gruppeTitel: { marginTop: 26, marginBottom: 14, letterSpacing: 1, textTransform: 'uppercase' },
+  variantBillede: { width: '100%', aspectRatio: 0.82, borderRadius: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },
   variant: {
     width: '47%',

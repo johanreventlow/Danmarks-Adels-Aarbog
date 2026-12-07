@@ -6,8 +6,8 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { supabase } from './supabase';
-import { buildShaStoragePaths, hexEncode } from './mediaPaths';
-import type { MediaTier } from './mediaPaths';
+import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from './mediaPaths';
+import type { MaalMime, MediaTier } from './mediaPaths';
 
 export type PickedImage = {
   uri: string;
@@ -33,7 +33,9 @@ export async function pickImage(): Promise<PickedImage | null> {
   const a = result.assets[0];
   return {
     uri: a.uri,
-    mimeType: a.mimeType ?? 'image/jpeg',
+    // Ukendt mime-type efterlades tom (ikke gættet som JPEG), så maalMime kan falde tilbage på
+    // filnavnets endelse og bevare en PNG's gennemsigtighed.
+    mimeType: a.mimeType ?? '',
     byteSize: a.fileSize ?? null,
     width: a.width ?? null,
     height: a.height ?? null,
@@ -64,15 +66,18 @@ const TIER_SPECS: Record<MediaTier, { width: number; quality: number }> = {
 // Én uafhængig kontekst pr. tier (ikke kædet fra forrige tier) — hver tier genkodes fra den
 // oprindelige fil, så kvalitetstab ikke akkumuleres tier-til-tier. Skalerer aldrig OP over
 // originalens bredde (blur + spildte bytes for et lille kildebillede).
-async function resizeToTier(originalUri: string, originalWidth: number | null, tier: MediaTier): Promise<ResizedVariantWithoutPath> {
+// Kodningsformat: JPEG, eller WebP hvis kilden kan bære gennemsigtighed (se maalMime).
+const SAVE_FORMAT: Record<MaalMime, SaveFormat> = { 'image/jpeg': SaveFormat.JPEG, 'image/webp': SaveFormat.WEBP };
+
+async function resizeToTier(originalUri: string, originalWidth: number | null, tier: MediaTier, maal: MaalMime): Promise<ResizedVariantWithoutPath> {
   const spec = TIER_SPECS[tier];
   const targetWidth = originalWidth ? Math.min(spec.width, originalWidth) : spec.width;
   const context = ImageManipulator.manipulate(originalUri);
   context.resize({ width: targetWidth, height: null });
   const rendered = await context.renderAsync();
-  const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: spec.quality });
+  const saved = await rendered.saveAsync({ format: SAVE_FORMAT[maal], compress: spec.quality });
   return {
-    tier, uri: saved.uri, mimeType: 'image/jpeg',
+    tier, uri: saved.uri, mimeType: maal,
     byteSize: new File(saved.uri).size, bredde: saved.width, hoejde: saved.height,
   };
 }
@@ -80,15 +85,16 @@ async function resizeToTier(originalUri: string, originalWidth: number | null, t
 // Genkoder det valgte billede til alle tre tiers. Native billedbehandling (ikke canvas) —
 // afkoder HEIC/enhver enhedsformat problemfrit, så 'large' også reelt fikser HEIC-uploads.
 export async function buildVariants(picked: PickedImage): Promise<BuiltVariants> {
+  const maal = maalMime(picked.mimeType, picked.fileName);
   const [thumb, medium, large] = await Promise.all([
-    resizeToTier(picked.uri, picked.width, 'thumb'),
-    resizeToTier(picked.uri, picked.width, 'medium'),
-    resizeToTier(picked.uri, picked.width, 'large'),
+    resizeToTier(picked.uri, picked.width, 'thumb', maal),
+    resizeToTier(picked.uri, picked.width, 'medium', maal),
+    resizeToTier(picked.uri, picked.width, 'large', maal),
   ]);
   const largeBytes = new Uint8Array(await readFileBytes(large.uri));
   const digest = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, largeBytes);
   const sha256 = hexEncode(new Uint8Array(digest));
-  const paths = buildShaStoragePaths(sha256);
+  const paths = buildShaStoragePaths(sha256, filendelse(maal));
   return {
     sha256,
     thumb: { ...thumb, storagePath: paths.thumb },

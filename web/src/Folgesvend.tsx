@@ -15,7 +15,8 @@ import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
 import { estateKanonisk } from '@daa/core';
-import { fetchArms, fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData } from './data/public';
+import { fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
+import { useVaabenData } from './data/useSlaegtsVaaben';
 import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke';
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
@@ -41,7 +42,7 @@ import { DetailPanel } from './components/DetailPanel';
 import { EstatesView } from './components/EstatesView';
 import { OverviewMapView } from './components/OverviewMapView';
 import PresensView from './components/PresensView';
-import { ArmsView } from './components/ArmsView';
+import { SlaegtensArmsView } from './components/ArmsView';
 import { AboutView } from './components/AboutView';
 import { useSmalSkaerm } from './useSmalSkaerm';
 import { type TreeSearchBundle } from './components/TreeSearch';
@@ -220,8 +221,12 @@ export default function Folgesvend() {
   // Sammenlagte godser (id → overlevende) og »hører under« (#471); tomme, til de er hentet eller hvis der ingen er.
   const [sammenlagt, setSammenlagt] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[]>([]);
-  const [arms, setArms] = useState<ArmsItem[] | null>(null);
-  const [vaabenGalleri, setVaabenGalleri] = useState<MediaItem[] | null>(null);
+  const vaabenData = useVaabenData(mode === 'home' || mode === 'about' || mode === 'arms');
+  const vaabenGrundlag = vaabenData?.grundlag;
+  const arms = useMemo<ArmsItem[] | null>(() => vaabenData?.vaaben.map((v) => ({
+    ...v, media: vaabenData.grundlag.medierPrVaaben[v.id] ?? [],
+  })) ?? null, [vaabenData]);
+  const [vaabenGalleri, setVaabenGalleri] = useState<{ grundlag: VaabenGrundlag; billeder: MediaItem[] } | null>(null);
   const [about, setAbout] = useState<AboutSection[] | null>(null);
   const [estateId, setEstateId] = useState<string | null>(() => initialPath.estateId);
   // Ejer-relationerne for den åbne besiddelse; fejl er en tilstand, ikke en tom liste (fase 7b).
@@ -314,11 +319,15 @@ export default function Folgesvend() {
     setEstateId(kanonisk);
     navigate(estatePath(kanonisk), { replace: true, state: window.history.state });
   }, [mode, estateId, sammenlagt]);
-  // 'home' og 'about' udløser samme hentning som 'arms' (ikke kun mode==='arms'): forsidernes feed
-  // (fase1-design.md §7) viser våben-kort og skal have data uden at brugeren først har
-  // besøgt Våben-siden.
-  useEffect(() => { if ((mode === 'arms' || mode === 'home' || mode === 'about') && !arms) fetchArms().then(setArms).catch(() => setArms([])); }, [mode, arms]);
-  useEffect(() => { if (mode === 'arms' && !vaabenGalleri) fetchVaabenGalleri().then(setVaabenGalleri).catch(() => setVaabenGalleri([])); }, [mode, vaabenGalleri]);
+  useEffect(() => {
+    if (mode !== 'arms' || !vaabenGrundlag || vaabenGrundlag === TOMT_VAABENGRUNDLAG || vaabenGalleri?.grundlag === vaabenGrundlag) return;
+    let aktiv = true;
+    const tilknyttede = new Set(Object.values(vaabenGrundlag.medierPrVaaben).flat().map((m) => m.id));
+    void fetchVaabenGalleri().then((billeder) => {
+      if (aktiv) setVaabenGalleri({ grundlag: vaabenGrundlag, billeder: billeder.filter((m) => !tilknyttede.has(m.id)) });
+    });
+    return () => { aktiv = false; };
+  }, [mode, vaabenGrundlag, vaabenGalleri]);
   useEffect(() => { if (mode === 'about' && !about) fetchAbout().then(setAbout).catch(() => setAbout([])); }, [mode, about]);
   // Gods-detalje-fetches (review 15 M3): cancelled-guard så en sen resolver for gods A ikke
   // permanent overskriver gods B's data, når man skifter gods hurtigt.
@@ -787,7 +796,7 @@ export default function Folgesvend() {
               slaegt={findSlaegt(slug) ?? SLAEGTER[0]} geo={model?.geo} geoLoading={geoLoading} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
               besiddelserHref={pathForMode('estates', slug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', slug)); }}
               slaegtensKortHref={pathForMode('kort', slug)} onSlaegtensKort={() => goToMode('kort')} />
-            : mode === 'arms' ? <ArmsView arms={arms} galleri={vaabenGalleri} />
+            : mode === 'arms' ? <SlaegtensArmsView slug={slug} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
             : mode === 'about' ? <AboutView slaegt={findSlaegt(slug) ?? SLAEGTER[0]} model={model} about={about} personCount={persons.length} estateCount={estates?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesVist, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
                   bookmarksReady: bookmarks.ready, bookmarkHydrationVersion: bookmarks.hydrationVersion,

@@ -8,7 +8,29 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-import { dedupPreferPrimaer, pickPortrait, type MediaItem } from '../media';
+import { supabase } from '../../supabase';
+import { dedupPreferPrimaer, fetchObjectMedia, pickPortrait, type MediaItem } from '../media';
+
+it('læser kun kvalifikator.maerke === true som et mærke på et våbenbillede', async () => {
+  const rows: Record<string, unknown[]> = {
+    relation: [
+      { subjekt_id: 81, objekt_id: 71, kvalifikator: { maerke: true, primaer: true } },
+      { subjekt_id: 82, objekt_id: 71, kvalifikator: { maerke: 'true' } },
+    ],
+    media: [{ id: 81 }, { id: 82 }],
+  };
+  vi.mocked(supabase.from).mockImplementation((table) => {
+    const query = {
+      select: () => query, in: () => query, eq: () => query, order: () => query,
+      range: async () => ({ data: rows[table] ?? [], error: null }),
+    };
+    return query as unknown as ReturnType<typeof supabase.from>;
+  });
+
+  const result = await fetchObjectMedia('coat_of_arms', [71]);
+  expect(result.get('71')?.[0]).toMatchObject({ id: '81', maerke: true, primaer: true });
+  expect(result.get('71')?.[1].maerke).toBeUndefined();
+});
 
 const m = (id: number, slags: string, url: string | null, primaer?: boolean): MediaItem => ({
   id: String(id), slags, titel: '', kunstner: '', datering: '', url, thumbUrl: url, primaer,
