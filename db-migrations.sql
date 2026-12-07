@@ -57356,15 +57356,21 @@ BEGIN
   IF p_ejer_type IS NULL OR p_ejer_type NOT IN ('slaegt','lineage') THEN
     RAISE EXCEPTION 'VAABEN_EJER_UGYLDIG';
   END IF;
+  -- Allerede koblet til netop dette våben: intet at gøre (ingen tom ændring i historikken, og koblingen beholder sit id).
+  IF p_vaaben_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.relation
+       WHERE subjekt_type=p_ejer_type AND subjekt_id=p_ejer_id AND rolle='vaaben'
+         AND objekt_type='coat_of_arms' AND objekt_id=p_vaaben_id) THEN
+    RETURN;
+  END IF;
   v_ejer_label := CASE p_ejer_type WHEN 'slaegt' THEN 'slægt' ELSE 'linje' END;
   PERFORM begin_change_set('red_saet_vaaben',
     CASE WHEN p_vaaben_id IS NULL THEN format('Fjernede våben for %s %s', v_ejer_label, p_ejer_id)
          ELSE format('Satte våben %s for %s %s', p_vaaben_id, v_ejer_label, p_ejer_id) END,
     p_ejer_type, p_ejer_id);
   IF p_ejer_type = 'slaegt' THEN
-    PERFORM 1 FROM public.slaegt WHERE id=p_ejer_id FOR UPDATE;
+    PERFORM 1 FROM public.slaegt WHERE id=p_ejer_id FOR NO KEY UPDATE;
   ELSE
-    PERFORM 1 FROM public.lineage WHERE id=p_ejer_id FOR UPDATE;
+    PERFORM 1 FROM public.lineage WHERE id=p_ejer_id FOR NO KEY UPDATE;
   END IF;
   IF NOT FOUND THEN RAISE EXCEPTION 'VAABEN_UKENDT'; END IF;
   IF p_vaaben_id IS NOT NULL THEN
@@ -57390,7 +57396,7 @@ BEGIN
     CASE WHEN p_media_id IS NULL THEN format('Fjernede mærke for våben %s', p_vaaben_id)
          ELSE format('Satte medie %s som mærke for våben %s', p_media_id, p_vaaben_id) END,
     'coat_of_arms', p_vaaben_id);
-  PERFORM 1 FROM public.coat_of_arms WHERE id=p_vaaben_id FOR UPDATE;
+  PERFORM 1 FROM public.coat_of_arms WHERE id=p_vaaben_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'VAABEN_UKENDT'; END IF;
 
   UPDATE public.relation SET kvalifikator = nullif(kvalifikator - 'maerke', '{}'::jsonb)

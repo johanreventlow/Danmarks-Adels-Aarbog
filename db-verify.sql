@@ -15209,6 +15209,16 @@ BEGIN
     RAISE EXCEPTION 'FEJL: slaegtens-vaaben ejer_en linjen skal kun være koblet til B';
   END IF;
 
+  -- samme_igen: samme våben en gang til er en no-op — koblingen beholder sit id, og intet ændringssæt oprettes.
+  SELECT id INTO v_r1 FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben';
+  SELECT count(*) INTO v_r2 FROM change_set;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM red_saet_vaaben('lineage', v_ejer, v_b);
+  IF (SELECT id FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben') IS DISTINCT FROM v_r1
+     OR (SELECT count(*) FROM change_set) <> v_r2 THEN
+    RAISE EXCEPTION 'FEJL: slaegtens-vaaben samme_igen genvalg af samme våben skal ikke ændre noget';
+  END IF;
+
   PERFORM set_config('app.change_set_id','',true);
   PERFORM red_saet_vaaben('lineage',v_ejer,NULL);
   IF EXISTS (SELECT 1 FROM relation WHERE subjekt_type='lineage' AND subjekt_id=v_ejer AND rolle='vaaben') THEN
