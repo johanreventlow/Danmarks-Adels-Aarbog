@@ -27,6 +27,20 @@ describe('SlaegtsMaerke', () => {
     expect(screen.getByRole('presentation', { hidden: true }).getAttribute('src')).toBe('https://img.invalid/maerke-thumb.png');
   });
 
+  it('tegner mærket gennem sit eget årbogsfilter uden korn, og to mærker deler ikke filter-id', () => {
+    brugSlaegtsVaaben.mockReturnValue({ slaegt: { maerke: { url: 'https://img.invalid/vaaben.png' } } });
+    const { container } = render(<>
+      <SlaegtsMaerke slaegt={slaegt} size={32} monogram={<span>S</span>} />
+      <SlaegtsMaerke slaegt={slaegt} size={56} monogram={<span>S</span>} />
+    </>);
+    const billeder = [...container.querySelectorAll('img')];
+    const ider = billeder.map((img) => /^url\((["']?)#([\w-]+)\1\)$/.exec(img.style.filter)?.[2]);
+    expect(ider.every(Boolean)).toBe(true);
+    expect(new Set(ider).size).toBe(2);
+    for (const id of ider) expect(container.querySelector(`filter[id="${id}"]`)).not.toBeNull();
+    expect(container.querySelector('feTurbulence, feturbulence')).toBeNull();
+  });
+
   it.each([null, { slaegt: null }])('viser monogrammet, når der ikke er et koblet mærke (%j)', (resultat) => {
     brugSlaegtsVaaben.mockReturnValue(resultat);
     vis();
