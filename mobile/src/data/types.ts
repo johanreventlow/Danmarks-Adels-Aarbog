@@ -76,11 +76,6 @@ export type RawSource = {
 };
 export type RawRelation = {
   id?: number | string;
-  ejerperiode_start_min?: string | null;
-  ejerperiode_start_max?: string | null;
-  ejerperiode_end_min?: string | null;
-  ejerperiode_end_max?: string | null;
-  ejerperiode_type?: string | null;
   subjekt_type: string;
   subjekt_id: number | string;
   objekt_type: string;

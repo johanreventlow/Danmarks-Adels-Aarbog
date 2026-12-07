@@ -2,7 +2,7 @@
 // Producerer mellem-formen db = {persons, unions, parentChild} + aux. buildModel kaldes
 // SEPARAT bagefter (i storen) for at udlede parentId/spouse + indekser.
 import { supabase, supabaseEnabled } from '../lib/supabase';
-import { geoEjerskaberFraRelationer, hentGeoDatoer } from './geoDatoer';
+import { hentGeoDatoer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
 import { fetchFoedenavne } from './foedenavne';
 import { fetchSkilsmisser } from './skilsmisser';
@@ -328,7 +328,7 @@ export async function loadFromSupabase(opts?: {
       getAll<RawRelation>(() =>
         sb
           .from('relation')
-          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type,id,ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,ejerperiode_end_max,ejerperiode_type')
+          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type,id')
           .eq('subjekt_type', 'person')
           .order('id'),
       ).catch((e) => {
@@ -490,20 +490,20 @@ export async function loadFromSupabase(opts?: {
   // Geo-lag: starter TOMT (review 27 P3, "lazy geo-kæde") — place+fact hentes ikke ved cold-start.
   // loadGeo() nedenfor henter dem + bygger den rigtige Geo, kaldt af storen ved første kort-brug.
   const geo = EMPTY_GEO;
-  const ejerskaber = geoEjerskaberFraRelationer(relations);
   const loadGeo = async (): Promise<Geo> => {
     // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. En fejl i place/fact
     // kastes videre: storen sætter geoFejl, og kortet viser »Kunne ikke hente steder« + »Prøv igen«
     // (mobilkortets design 5/12) i stedet for et tavst tomt kort. Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
     // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
     // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som web.
-    const [places, facts] = await Promise.all([
+    const [places, facts, ejerskaber] = await Promise.all([
       getAll<RawPlace>(() =>
         sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id'),
       ),
       getAll<RawFact>(() =>
         sb.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
       ),
+      hentGeoEjerskaber(sb),
     ]);
     const { persons, unions } = db;
     const synligePersoner = new Set(persons.map((p) => p.id));

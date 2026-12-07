@@ -1,11 +1,11 @@
 import { BESIDDELSE_ROLLER, datoRaekkerTilGeoDatoer, getAll, type GeoDato, type GeoEjerskab } from '@daa/core';
 import type { supabase } from '../lib/supabase';
 import { chunks } from './bidder';
-import type { RawRelation } from './types';
 
 type Id = string | number;
 type Konklusion = Parameters<typeof datoRaekkerTilGeoDatoer>[1][number];
 type Assertion = Parameters<typeof datoRaekkerTilGeoDatoer>[2][number];
+type EjerskabsRaekke = Omit<GeoEjerskab, 'relationId' | 'personId' | 'estateId'> & { id: Id; subjekt_id: Id; objekt_id: Id };
 
 // Små id-lister holder hver forespørgsel inden for gæsternes tidsloft.
 const BID = 200;
@@ -29,17 +29,18 @@ export async function hentGeoDatoer(sb: NonNullable<typeof supabase>, factIds: I
   }
 }
 
-export function geoEjerskaberFraRelationer(relations: RawRelation[]): GeoEjerskab[] {
-  return relations.flatMap((r) => {
-    if (r.id == null || r.subjekt_type !== 'person' || r.objekt_type !== 'estate'
-      || r.rolle == null || !BESIDDELSE_ROLLER.includes(r.rolle)) return [];
-    return [{
-      relationId: String(r.id), personId: String(r.subjekt_id), estateId: String(r.objekt_id),
-      ejerperiode_start_min: r.ejerperiode_start_min ?? null,
-      ejerperiode_start_max: r.ejerperiode_start_max ?? null,
-      ejerperiode_end_min: r.ejerperiode_end_min ?? null,
-      ejerperiode_end_max: r.ejerperiode_end_max ?? null,
-      ejerperiode_type: r.ejerperiode_type ?? null,
-    }];
-  });
+// Ejerperioderne hentes først, når kortet åbnes (som på web): opstartens person-relationer forbliver uændrede (#658:
+// +370 KB ved opstart), og en fejl her koster kun årstallene — ikke embeder, ejere eller medielinks.
+export async function hentGeoEjerskaber(sb: NonNullable<typeof supabase>): Promise<GeoEjerskab[]> {
+  try {
+    const rows = await getAll<EjerskabsRaekke>(() => sb.from('relation')
+      .select('id,subjekt_id,objekt_id,ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,ejerperiode_end_max,ejerperiode_type')
+      .eq('subjekt_type', 'person').eq('objekt_type', 'estate').in('rolle', BESIDDELSE_ROLLER).order('id'));
+    return rows.map(({ id, subjekt_id, objekt_id, ...periode }) => ({
+      relationId: String(id), personId: String(subjekt_id), estateId: String(objekt_id), ...periode,
+    }));
+  } catch (e) {
+    console.warn('[loadGeo] Ejerskaber kunne ikke hentes:', e);
+    return [];
+  }
 }

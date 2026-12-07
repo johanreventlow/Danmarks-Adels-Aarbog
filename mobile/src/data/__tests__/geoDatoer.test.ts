@@ -1,5 +1,5 @@
 import type { supabase } from '../../lib/supabase';
-import { hentGeoDatoer, geoEjerskaberFraRelationer } from '../geoDatoer';
+import { hentGeoDatoer, hentGeoEjerskaber } from '../geoDatoer';
 
 const dato = {
   date_min: '1710-01-01', date_max: '1710-12-31',
@@ -10,7 +10,7 @@ const ejerperiode = {
   ejerperiode_end_min: null, ejerperiode_end_max: null, ejerperiode_type: null,
 };
 
-function klient(fejl?: 'conclusion' | 'assertion') {
+function klient(fejl?: 'conclusion' | 'assertion' | 'relation') {
   const kald: { tabel: string; kolonner: string; filtre: Record<string, unknown> }[] = [];
   const from = (tabel: string) => {
     const kaldet = { tabel, kolonner: '', filtre: {} as Record<string, unknown> };
@@ -29,6 +29,7 @@ function klient(fejl?: 'conclusion' | 'assertion') {
           })),
         };
         if (tabel === 'assertion') return { data: (kaldet.filtre.id as string[]).map((id) => ({ id, ...dato })) };
+        if (tabel === 'relation') return { data: [{ id: 1, subjekt_id: 2, objekt_id: 3, ...ejerperiode }] };
         return { data: [] };
       },
     };
@@ -60,12 +61,19 @@ it('springer datoopslaget over uden fakta', async () => {
   expect(kald).toEqual([]);
 });
 
-it('bruger allerede hentede personrelationer og kun besiddelsesroller', () => {
-  const ejer = { id: 1, subjekt_type: 'person', subjekt_id: 2, objekt_type: 'estate',
-    objekt_id: 3, rolle: 'ejer', periode_raw: null, ...ejerperiode };
-  expect(geoEjerskaberFraRelationer([ejer, { ...ejer, rolle: 'besøgte' },
-    { ...ejer, objekt_type: 'org' }, { ...ejer, subjekt_type: 'media' }]))
-    .toEqual([{ relationId: '1', personId: '2', estateId: '3', ...ejerperiode }]);
+it('henter person→gods-besiddelser med ejerperioder og navngiver dem', async () => {
+  const { sb, kald } = klient();
+  expect(await hentGeoEjerskaber(sb)).toEqual([{ relationId: '1', personId: '2', estateId: '3', ...ejerperiode }]);
+  const [k] = kald;
+  expect(k.tabel).toBe('relation');
+  expect(k.kolonner).toBe('id,subjekt_id,objekt_id,ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,ejerperiode_end_max,ejerperiode_type');
+  expect(k.filtre).toMatchObject({ subjekt_type: 'person', objekt_type: 'estate', rolle: expect.arrayContaining(['ejer']) });
+});
+
+it('tåler fejl i ejerskaberne og logger en advarsel', async () => {
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(await hentGeoEjerskaber(klient('relation').sb)).toEqual([]);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Ejerskaber'), expect.anything());
 });
 
 it.each(['conclusion', 'assertion'] as const)('tåler fejl i %s og logger en advarsel', async (tabel) => {

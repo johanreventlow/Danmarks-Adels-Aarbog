@@ -12,8 +12,9 @@ const mock: {
   postKald: { roller: unknown[]; select: unknown }[];
   laesninger: Ark[];
   fejlGeoDato: boolean;
+  fejlEjerskab: boolean;
   inKald: { tabel: string; kol: string; antal: number }[];
-} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], laesninger: [], fejlGeoDato: false, inKald: [] };
+} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], laesninger: [], fejlGeoDato: false, fejlEjerskab: false, inKald: [] };
 
 jest.mock('../../lib/supabase', () => {
   const lav = (tabel: string) => {
@@ -32,6 +33,12 @@ jest.mock('../../lib/supabase', () => {
       }
       if (tabel === 'assertion' && String(ark.filtre.__sel).startsWith('id,date_min,date_max,date_qualifier,date_certainty')) {
         return { data: [{ id: 114, date_min: '1720-03-20', date_max: '1720-03-20' }], error: null };
+      }
+      if (tabel === 'relation' && String(ark.filtre.__sel).includes('ejerperiode_type')) {
+        if (mock.fejlEjerskab) return { data: null, error: { code: '57014' } };
+        const roller = (ark.ids ?? []) as unknown[];
+        return { data: ((mock.rows.relation ?? []) as Record<string, unknown>[]).filter((r) => r.subjekt_type === ark.filtre.subjekt_type
+          && r.objekt_type === ark.filtre.objekt_type && roller.includes(r.rolle)), error: null };
       }
       if (tabel === 'relation' && ark.filtre.__roller) {
         mock.postKald.push({ roller: ark.filtre.__roller as unknown[], select: ark.filtre.__sel });
@@ -64,6 +71,7 @@ beforeEach(() => {
   mock.inKald = [];
   mock.laesninger = [];
   mock.fejlGeoDato = false;
+  mock.fejlEjerskab = false;
   mock.fejlRelationPerson = false;
   mock.fejlSkema = false;
   mock.fejlGodsRel = false;
@@ -154,7 +162,7 @@ test('loadFromSupabase: et fejlet markeringsopslag giver tom liste og en advarse
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('postmarkeringer'), expect.anything());
 });
 
-test('loadGeo læser datoer for synlige personer og familier og genbruger ejerrelationerne', async () => {
+test('loadGeo læser datoer for synlige personer og familier og henter ejerperioderne først ved kortet', async () => {
   mock.rows.person = [{ id: 1, visning_navn: 'Runa Prøvesen', visning_foedt: '1700', privat: false }];
   mock.rows.family_member = [
     { family_id: 21, person_id: 1, rolle: 'partner', ordinal: 1 },
@@ -178,13 +186,14 @@ test('loadGeo læser datoer for synlige personer og familier og genbruger ejerre
   const { loadGeo } = await loadFromSupabase();
   const personRelationer = mock.laesninger.find((k) =>
     k.tabel === 'relation' && String(k.filtre.__sel).includes('kvalifikator'));
-  expect(String(personRelationer?.filtre.__sel).split(',')).toEqual(expect.arrayContaining([
-    'id', 'ejerperiode_start_min', 'ejerperiode_start_max', 'ejerperiode_end_min', 'ejerperiode_end_max', 'ejerperiode_type',
-  ]));
+  // Opstarten henter kun relationens id oveni — ejerperioderne venter til kortet (#658).
+  expect(String(personRelationer?.filtre.__sel).split(',')).toContain('id');
+  expect(String(personRelationer?.filtre.__sel)).not.toContain('ejerperiode');
   mock.laesninger = [];
 
   const geo = await loadGeo();
-  expect(mock.laesninger.some((k) => k.tabel === 'relation')).toBe(false);
+  expect(mock.laesninger.filter((k) => k.tabel === 'relation').map((k) => String(k.filtre.__sel)))
+    .toEqual([expect.stringContaining('ejerperiode_type')]);
   expect(mock.laesninger.find((k) => k.tabel === 'fact')?.filtre.__sel).toBe('id,subjekt_type,subjekt_id,faktatype,sted_id');
   expect(mock.laesninger.find((k) => k.tabel === 'conclusion')?.ids).toEqual(['12', '14']);
   expect(geo.points.map((p) => [p.kind, p.aar.map((s) => s.fra)])).toEqual([
@@ -198,4 +207,11 @@ test('loadGeo læser datoer for synlige personer og familier og genbruger ejerre
   expect(fallback.points.find((p) => p.kind === 'vielse')?.aar).toEqual([]);
   expect(fallback.points.find((p) => p.kind === 'fødsel')?.aar[0]?.fra).toBe(1700);
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Begivenhedsdatoer'), expect.anything());
+
+  // Fejler ejerperioderne, mister godset kun sine årstal; kortet bygges stadig.
+  mock.fejlGeoDato = false;
+  mock.fejlEjerskab = true;
+  const udenEjerskaber = await loadGeo();
+  expect(udenEjerskaber.byEstate['31']).toMatchObject({ aar: [] });
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Ejerskaber'), expect.anything());
 });
