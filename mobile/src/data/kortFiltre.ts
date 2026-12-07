@@ -1,12 +1,12 @@
-import { kanoniskLinje, kanoniskeLinjer, type GeoPoint, type Model } from '@daa/core';
+import { kanoniskLinje, kanoniskeLinjer, periodeStatus, type Periode, type GeoPoint, type Model } from '@daa/core';
 import type { Aux } from './types';
 
-export type KortFiltre = { linje: string | null; besiddelser: boolean; personer: boolean };
-export const STANDARD_KORTFILTRE: KortFiltre = { linje: null, besiddelser: true, personer: true };
+export type KortFiltre = { linje: string | null; besiddelser: boolean; personer: boolean; periode: Periode | null; visUdenAar: boolean };
+export const STANDARD_KORTFILTRE: KortFiltre = { linje: null, besiddelser: true, personer: true, periode: null, visUdenAar: true };
 export type GodsEjere = Pick<Aux, 'ownersByEstate' | 'estateById'>;
 
 export function filtreAktive(f: KortFiltre): number {
-  return Number(f.linje !== null) + Number(!f.besiddelser) + Number(!f.personer);
+  return Number(f.linje !== null) + Number(!f.besiddelser) + Number(!f.personer) + Number(f.periode !== null);
 }
 
 // En synlig person hører til linjen, når en af personens kanoniske linjer er linjens kanoniske nøgle.
@@ -30,6 +30,12 @@ function ejereVedGods(ejere: GodsEjere): Map<string, string[]> {
   return kort;
 }
 
+export function passerTilKortPeriode(punkt: GeoPoint, { periode, visUdenAar }: Pick<KortFiltre, 'periode' | 'visUdenAar'>): boolean {
+  if (!periode) return true;
+  const status = periodeStatus(punkt, periode);
+  return status === 'inde' || (status === 'uden-aar' && visUdenAar);
+}
+
 export function filtrerKortPunkter(
   points: GeoPoint[], model: Model, f: KortFiltre, ejere: GodsEjere | null = null,
 ): GeoPoint[] {
@@ -39,6 +45,7 @@ export function filtrerKortPunkter(
   const godsEjere = linje !== null && ejere ? ejereVedGods(ejere) : null;
 
   return points.filter((punkt) => {
+    if (!passerTilKortPeriode(punkt, f)) return false;
     if (punkt.kind === 'estate') {
       if (!f.besiddelser) return false;
       if (linje === null) return true;

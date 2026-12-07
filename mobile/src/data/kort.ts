@@ -1,4 +1,4 @@
-import { byggEjerraekke, distanceKm, periodeTekst, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson, type Union } from '@daa/core';
+import { byggEjerraekke, distanceKm, periodeTekst, periodeStatus, type Periode, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson, type Union } from '@daa/core';
 import { ejerRelationer, ejerTekst } from './besiddelser';
 import type { Aux } from './types';
 
@@ -6,14 +6,15 @@ type LatLon = { lat: number; lon: number };
 type Omtrentlig = 'alle' | 'nogle' | 'ingen';
 
 export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
-  antal: number; omtrentlig: Omtrentlig };
+  antal: number; daempet: boolean; omtrentlig: Omtrentlig };
 export type Kompas = 'N' | 'NØ' | 'Ø' | 'SØ' | 'S' | 'SV' | 'V' | 'NV';
 export type NaerSted = { sted: KortSted; km: number; retning: Kompas | null };
-export type KortEjer = EjerRaekke & { periodeRaw: string };
+type PeriodeEtiket = 'uden årstal' | 'periode omtrentlig' | null;
+export type KortEjer = EjerRaekke & { periodeRaw: string; etiket: PeriodeEtiket };
 export type StedGruppe = { art: 'gods'; estateId: string; navn: string; omtrentligTekst: string | null;
   ejere: { raekker: KortEjer[] }; ejerTekst: string } | { art: 'sted'; placeId: string; navn: string; omtrentligTekst: string | null };
 export type BegivenhedLinje = { personId: string; navn: string; begivenheder: { kind: GeoKind; aar: number | null;
-  partnere?: { id: string; navn: string }[] }[] };
+  etiket: PeriodeEtiket; partnere?: { id: string; navn: string }[] }[] };
 export type StedIndhold = { overskrift: string; ogsaa: string[]; slags: 'gods' | 'sted'; antalPersoner: number;
   grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; omtrentlig: Omtrentlig };
 
@@ -56,7 +57,7 @@ function opsummer(punkter: SynligtPunkt[]) {
   return { navn, godser, personer, stednavne, godsnavne, omtrentlig, slags };
 }
 
-export function grupperKortSteder(points: GeoPoint[], model: Model): KortSted[] {
+export function grupperKortSteder(points: GeoPoint[], model: Model, periode?: Periode | null): KortSted[] {
   const grupper = new Map<string, SynligtPunkt[]>();
   for (const punkt of points) {
     const synligt = synligtPunkt(punkt, model);
@@ -69,7 +70,8 @@ export function grupperKortSteder(points: GeoPoint[], model: Model): KortSted[] 
   return Array.from(grupper, ([noegle, punkter]) => {
     const { navn, slags, godser, personer, omtrentlig } = opsummer(punkter);
     const [lat, lon] = noegle.split(',').map(Number);
-    return { noegle, lat, lon, navn, slags, antal: personer.size + godser.size, omtrentlig };
+    const daempet = !!periode && !punkter.some(({ punkt }) => periodeStatus(punkt, periode) === 'inde');
+    return { noegle, lat, lon, navn, slags, antal: personer.size + godser.size, omtrentlig, daempet };
   });
 }
 
@@ -121,7 +123,17 @@ function omtrentligTekst(punkt: GeoPoint): string | null {
   return punkt.laantFra ? `Omtrentlig placering — ved ${punkt.laantFra}` : 'Omtrentlig placering';
 }
 
-function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux): StedGruppe[] {
+function periodeEtiket(punkt: Pick<GeoPoint, 'aar' | 'aarUfuldstaendig'>, periode?: Periode | null): PeriodeEtiket {
+  if (!periode) return null;
+  const status = periodeStatus(punkt, periode);
+  if (status === 'uden-aar') return 'uden årstal';
+  if (status === 'inde' && periodeStatus({
+    aar: punkt.aar.filter((s) => !s.omtrentlig), aarUfuldstaendig: false,
+  }, periode) !== 'inde') return 'periode omtrentlig';
+  return null;
+}
+
+function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux, periode?: Periode | null): StedGruppe[] {
   const godser = new Map<string, Extract<StedGruppe, { art: 'gods' }>>();
   const steder = new Map<string, Extract<StedGruppe, { art: 'sted' }>>();
   for (const { punkt } of punkter) {
@@ -133,17 +145,42 @@ function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux): StedGrupp
         eksisterende.omtrentligTekst ??= tekst;
         continue;
       }
-      const relationer = ejerRelationer(aux.ownersByEstate[estateId] ?? []);
+      // Ejere på et sammenlagt gods (#471) tæller på det overlevende — som godsets årsspænd i @daa/core — med og uden
+      // periode, så ejerlisten ikke skifter, når en periode vælges.
+      const ejere = [...(aux.ownersByEstate[estateId] ?? [])];
+      for (const [oprindeligtId, raekker] of Object.entries(aux.ownersByEstate)) {
+        if (oprindeligtId !== estateId && aux.estateById[oprindeligtId]?.id === estateId) ejere.push(...raekker);
+      }
+      const relationer = ejerRelationer(ejere);
+      const spaend = new Map(punkt.aar.map((s) => [s.relationId, s]));
       const raekke = byggEjerraekke(relationer, model);
       // Behold ejerrækkens valg og rækkefølge, men vis bogens oprindelige periodetekst.
-      const perioder = new Map<string, string>();
-      for (const { personId, periode } of relationer) {
-        const noegle = `${personId}|${periodeTekst(periode)}`;
-        if (!perioder.has(noegle)) perioder.set(noegle, periode);
+      const perioder = new Map<string, (typeof ejere)[number]>();
+      for (const ejer of ejere) {
+        const noegle = JSON.stringify([ejer.personId, periodeTekst(ejer.periodeRaw)]);
+        if (!perioder.has(noegle)) perioder.set(noegle, ejer);
       }
-      const raekker = raekke.raekker.map((ejer) => ({
-        ...ejer, periodeRaw: perioder.get(`${ejer.personId}|${ejer.periode}`) ?? ejer.periode,
-      }));
+      const viste = raekke.raekker.map((ejer) => {
+        const relation = perioder.get(JSON.stringify([ejer.personId, ejer.periode]));
+        return { ...ejer, periodeRaw: relation?.periodeRaw ?? ejer.periode, relationId: relation?.relationId };
+      });
+      // Hver række får sin egen periodes etiket. Ligger rækkens egen periode uden for, men gør en af ejerens rækker,
+      // som ejerrækken ikke viser (fx en udateret ejertid = ejerens levetid), godset synligt, forklarer dens etiket
+      // det i stedet (#658).
+      const visteRelationer = new Set(viste.map(({ relationId }) => relationId));
+      const skjulteSpaend = new Map<string, typeof punkt.aar>();
+      for (const { personId, relationId } of ejere) {
+        const s = relationId == null || visteRelationer.has(relationId) ? undefined : spaend.get(relationId);
+        if (s) skjulteSpaend.set(personId, [...(skjulteSpaend.get(personId) ?? []), s]);
+      }
+      const raekker = viste.map(({ relationId, ...ejer }) => {
+        const egen = relationId == null ? undefined : spaend.get(relationId);
+        const skjulte = skjulteSpaend.get(ejer.personId) ?? [];
+        const egenInde = !!periode && !!egen && periodeStatus({ aar: [egen], aarUfuldstaendig: false }, periode) === 'inde';
+        const skjultInde = !!periode && periodeStatus({ aar: skjulte, aarUfuldstaendig: false }, periode) === 'inde';
+        const grundlag = !egenInde && skjultInde ? skjulte : egen ? [egen] : [];
+        return { ...ejer, etiket: periodeEtiket({ aar: grundlag, aarUfuldstaendig: false }, periode) };
+      });
       const antal = new Set(raekker.map(({ personId }) => personId)).size;
       godser.set(estateId, {
         art: 'gods', estateId, navn: punkt.navn, omtrentligTekst: tekst, ejere: { raekker }, ejerTekst: ejerTekst(antal),
@@ -157,19 +194,24 @@ function stedGrupper(punkter: SynligtPunkt[], model: Model, aux: Aux): StedGrupp
   return [...godser.values(), ...steder.values()];
 }
 
-function begivenhedLinjer(punkter: SynligtPunkt[]): BegivenhedLinje[] {
+function begivenhedLinjer(punkter: SynligtPunkt[], periode?: Periode | null): BegivenhedLinje[] {
   const linjer = new Map<ModelPerson, BegivenhedLinje>();
-  const visteBegivenheder = new Set<string>();
+  const visteBegivenheder = new Map<string, BegivenhedLinje['begivenheder'][number]>();
+  const etiketRang = (etiket: PeriodeEtiket) => etiket === null ? 0 : etiket === 'periode omtrentlig' ? 1 : 2;
   const sorteringsaar = (aar: number | null, person: ModelPerson) => aar ?? person.born ?? Infinity;
   for (const { punkt, personer, union } of punkter) {
     // Uden begge partner-id'er kan kun gentagelser af samme union genkendes.
     const partnersaet = union?.p1 && union.p2 ? [union.p1, union.p2].sort() : union?.id;
     for (const person of personer) {
       const noegle = JSON.stringify([person.id, punkt.kind, punkt.year, partnersaet]);
-      if (visteBegivenheder.has(noegle)) continue;
-      visteBegivenheder.add(noegle);
-
-      const begivenhed: BegivenhedLinje['begivenheder'][number] = { kind: punkt.kind, aar: punkt.year };
+      const etiket = periodeEtiket(punkt, periode);
+      const vist = visteBegivenheder.get(noegle);
+      if (vist) {
+        if (etiketRang(etiket) < etiketRang(vist.etiket)) vist.etiket = etiket;
+        continue;
+      }
+      const begivenhed: BegivenhedLinje['begivenheder'][number] = { kind: punkt.kind, aar: punkt.year, etiket };
+      visteBegivenheder.set(noegle, begivenhed);
       if (punkt.kind === 'vielse') {
         begivenhed.partnere = personer.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, navn: p.name }));
       }
@@ -189,15 +231,15 @@ function begivenhedLinjer(punkter: SynligtPunkt[]): BegivenhedLinje[] {
   ).map(([, linje]) => linje);
 }
 
-export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model, aux: Aux): StedIndhold | null {
-  return stedetsIndholdFraPunkter(points.filter((p) => stedsnoegle(p) === noegle), model, aux);
+export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null): StedIndhold | null {
+  return stedetsIndholdFraPunkter(points.filter((p) => stedsnoegle(p) === noegle), model, aux, periode);
 }
 
-export function stedetsIndholdFraPunkter(points: GeoPoint[], model: Model, aux: Aux): StedIndhold | null {
+export function stedetsIndholdFraPunkter(points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null): StedIndhold | null {
   const punkter = points.flatMap((p) => synligtPunkt(p, model) ?? []);
   if (punkter.length === 0) return null;
   const { navn, slags, personer, stednavne, godsnavne, omtrentlig } = opsummer(punkter);
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== navn);
   return { overskrift: navn, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(punkter, model, aux), begivenheder: begivenhedLinjer(punkter) };
+    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode) };
 }

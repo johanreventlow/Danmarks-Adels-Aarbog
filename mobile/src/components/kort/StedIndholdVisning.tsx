@@ -91,10 +91,10 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
   return raekker;
 }
 
-function begivenhedsTekst({ kind, aar, partnere }: BegivenhedLinje['begivenheder'][number]) {
+function begivenhedsTekst({ kind, aar, partnere, etiket }: BegivenhedLinje['begivenheder'][number]) {
   const med = partnere?.length ? ` med ${partnere.map(({ navn }) => navn).join(' og ')}` : '';
   const aarTekst = (kind === 'fødsel' || kind === 'død') && aar !== null ? ` ${aar}` : '';
-  return `${BEGIVENHED[kind]}${med}${aarTekst}`;
+  return `${BEGIVENHED[kind]}${med}${aarTekst}${etiket ? ` · ${etiket}` : ''}`;
 }
 
 export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; onLuk(): void }) {
@@ -157,7 +157,8 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
         );
       }
       case 'ejer': {
-        const periode = item.ejer.periode ? item.ejer.periodeRaw : periodeVisning(item.ejer);
+        const bogensPeriode = item.ejer.periode ? item.ejer.periodeRaw : periodeVisning(item.ejer);
+        const periode = item.ejer.etiket ? `${bogensPeriode} · ${item.ejer.etiket}` : bogensPeriode;
         return (
           <Pressable accessibilityRole="link" accessibilityLabel={`${item.ejer.navn}, ${periode}`}
             onPress={() => onPerson(item.ejer.personId)} style={styles.person}>

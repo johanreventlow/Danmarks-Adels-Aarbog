@@ -1,4 +1,4 @@
-import { synligeLinjer, type LinjeEntry } from '@daa/core';
+import { synligeLinjer, type AarSpaend, type LinjeEntry, type Periode } from '@daa/core';
 import { useMemo, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { KortFiltre } from '../../data/kortFiltre';
@@ -9,15 +9,21 @@ const LODRET_SLOP = Math.ceil((NavigationSize.pressTarget - NavigationSize.mapCh
 const SLOP = { top: LODRET_SLOP, bottom: LODRET_SLOP };
 import { BtnLabel } from '../Typography';
 import { LinjeArk, linjeNavn } from './LinjeArk';
+import { PeriodeArk } from './PeriodeArk';
 
 type Props = {
   filtre: KortFiltre;
   linjer: LinjeEntry[];
+  spaend: AarSpaend[];
+  antalUdenAar(periode: Periode): number;
   onFiltre(f: KortFiltre): void;
 };
 
-export function KortPiller({ filtre, linjer, onFiltre }: Props) {
+export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: Props) {
   const [arkSynligt, saetArkSynligt] = useState(false);
+  const [periodeArk, saetPeriodeArk] = useState(false);
+  const { periode, visUdenAar } = filtre;
+  const periodeTekst = periode ? `${periode.fra}–${periode.til}` : 'Periode ▾';
   const valgbareLinjer = useMemo(() => synligeLinjer(linjer), [linjer]);
   const valgtLinje = valgbareLinjer.find(({ linje }) => linje === filtre.linje);
   const linjeTekst = valgtLinje ? linjeNavn(valgtLinje) : 'Linje ▾';
@@ -56,11 +62,34 @@ export function KortPiller({ filtre, linjer, onFiltre }: Props) {
             </Pressable>
           )}
         </View>
+        <View style={[styles.pille, periode && styles.valgt]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={periode ? `Periode ${periodeTekst}` : periodeTekst}
+            accessibilityState={{ selected: !!periode, expanded: periodeArk }}
+            hitSlop={SLOP} style={[styles.tryk, styles.etiket]}
+            onPress={() => { Keyboard.dismiss(); saetPeriodeArk(true); }}>
+            <BtnLabel color={periode ? Colors.inkOnInverse : Colors.ink}>{periodeTekst}</BtnLabel>
+          </Pressable>
+          {periode && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Fjern periodefilter"
+              hitSlop={SLOP} style={[styles.tryk, styles.fjern]}
+              onPress={() => onFiltre({ ...filtre, periode: null, visUdenAar: true })}>
+              <BtnLabel color={Colors.inkOnInverse}>×</BtnLabel>
+            </Pressable>
+          )}
+        </View>
         <FilterPille tekst="Besiddelser" valgt={filtre.besiddelser} laast={!filtre.personer}
           onTryk={() => onFiltre({ ...filtre, besiddelser: !filtre.besiddelser })} />
         <FilterPille tekst="Personer" valgt={filtre.personer} laast={!filtre.besiddelser}
           onTryk={() => onFiltre({ ...filtre, personer: !filtre.personer })} />
       </ScrollView>
+      {periodeArk && (
+        <PeriodeArk spaend={spaend} periode={periode} visUdenAar={visUdenAar} antalUdenAar={antalUdenAar}
+          onLuk={() => saetPeriodeArk(false)}
+          onVaelg={(nyPeriode, medUdenAar) => {
+            saetPeriodeArk(false);
+            onFiltre({ ...filtre, periode: nyPeriode, visUdenAar: medUdenAar });
+          }} />
+      )}
       <LinjeArk synlig={arkSynligt} linjer={valgbareLinjer} valgt={filtre.linje}
         onLuk={() => saetArkSynligt(false)}
         onVaelg={(linje) => {

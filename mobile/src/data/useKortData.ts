@@ -1,4 +1,4 @@
-import { EMPTY_GEO, type GeoPoint } from '@daa/core';
+import { EMPTY_GEO, periodeStatus, type AarSpaend, type GeoPoint, type Periode } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { useStore } from '../store/useStore';
@@ -6,14 +6,20 @@ import { grupperKortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted
 import { filtrerKortPunkter, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
 import { personensPunkter } from './kortSoegning';
 
+const INGEN_STEDER: KortSted[] = [];
+
 export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 
 export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null }): {
   status: KortStatus; steder: KortSted[]; indhold: (noegle: string) => StedIndhold | null;
+  spaend: AarSpaend[]; antalUdenAar: (periode: Periode) => number;
   genhent: () => void; fokus: { personId: string; navn: string } | null;
 } {
   const { filtre = STANDARD_KORTFILTRE, fokusPerson = null } = opts ?? {};
-  const { linje, besiddelser, personer } = filtre;
+  const { linje, besiddelser, personer, visUdenAar } = filtre;
+  const fra = filtre.periode?.fra;
+  const til = filtre.periode?.til;
+  const periode = useMemo(() => fra === undefined || til === undefined ? null : { fra, til }, [fra, til]);
   const source = useStore((s) => s.source);
   const modelStatus = useStore((s) => s.status);
   const geo = useStore((s) => s.geo);
@@ -33,11 +39,19 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
     if (!aux) return geo.byPerson[fokus.personId] ?? EMPTY_GEO.points;
     return personensPunkter(fokus.personId, geo, aux);
   }, [geo, aux, fokusPerson, fokus]);
-  const points = useMemo(
-    () => model ? filtrerKortPunkter(grundPunkter, model, { linje, besiddelser, personer }, aux) : grundPunkter,
+  const spaend = useMemo(() => grundPunkter.flatMap((p) => p.aar), [grundPunkter]);
+  const punkterFoerPeriode = useMemo(
+    () => model ? filtrerKortPunkter(grundPunkter, model, { ...STANDARD_KORTFILTRE, linje, besiddelser, personer }, aux) : grundPunkter,
     [grundPunkter, model, aux, linje, besiddelser, personer],
   );
-  const steder = useMemo(() => source === 'live' && model ? grupperKortSteder(points, model) : [], [source, points, model]);
+  const points = useMemo(
+    () => model ? filtrerKortPunkter(punkterFoerPeriode, model, { ...STANDARD_KORTFILTRE, periode, visUdenAar }) : punkterFoerPeriode,
+    [punkterFoerPeriode, model, periode, visUdenAar],
+  );
+  const antalUdenAar = useCallback((valg: Periode) => punkterFoerPeriode.filter(
+    (punkt) => periodeStatus(punkt, valg) === 'uden-aar',
+  ).length, [punkterFoerPeriode]);
+  const steder = useMemo(() => source === 'live' && model ? grupperKortSteder(points, model, periode) : INGEN_STEDER, [source, points, model, periode]);
   const punkterVedNoegle = useMemo(() => {
     const grupper = new Map<string, GeoPoint[]>();
     for (const punkt of points) {
@@ -56,11 +70,11 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
       if (!punkter) return null;
       const gemt = cache.get(noegle);
       if (gemt !== undefined) return gemt;
-      const resultat = stedetsIndholdFraPunkter(punkter, model, aux);
+      const resultat = stedetsIndholdFraPunkter(punkter, model, aux, periode);
       cache.set(noegle, resultat);
       return resultat;
     };
-  }, [source, punkterVedNoegle, model, aux]);
+  }, [source, punkterVedNoegle, model, aux, periode]);
   const genhent = useCallback(() => { void genhentGeo(); }, [genhentGeo]);
 
   let status: KortStatus;
@@ -68,7 +82,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   else if (source !== 'live') status = 'offline';
   else if (geoFejl) status = 'fejl';
   else status = geoLoading || !geoLoaded ? 'henter' : 'klar';
-  return { status, steder, indhold, genhent, fokus };
+  return { status, steder, indhold, genhent, fokus, spaend, antalUdenAar };
 }
 
 export function useValgtSted(steder: KortSted[]): [string | null, (n: string | null) => void] {

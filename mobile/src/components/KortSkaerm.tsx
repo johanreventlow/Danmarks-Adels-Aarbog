@@ -23,7 +23,7 @@ import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './kort/daaKortProtokol';
 
 const [vest, syd, oest, nord] = DANMARK_BBOX;
 const DANMARK_HJOERNER: KortSted[] = [{ lat: syd, lon: vest }, { lat: nord, lon: oest }].map((p) => ({
-  ...p, noegle: stedsnoegle(p), navn: '', slags: 'sted', antal: 0, omtrentlig: 'ingen',
+  ...p, noegle: stedsnoegle(p), navn: '', slags: 'sted', antal: 0, omtrentlig: 'ingen', daempet: false,
 }));
 const PLACERINGSZOOM = 11;
 const INGEN_SOEGNING = { art: 'tom' } as const;
@@ -43,9 +43,10 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const aux = useStore((s) => s.aux);
   const geo = useStore((s) => s.geo);
   const [filtre, saetFiltre] = useState<KortFiltre>(STANDARD_KORTFILTRE);
+  const { periode, visUdenAar } = filtre;
   const [soegning, saetSoegning] = useState<Soegning>(INGEN_SOEGNING);
   const fokusPerson = soegning.art === 'person' ? soegning.id : null;
-  const { status, steder, indhold, genhent, fokus } = useKortData({ filtre, fokusPerson });
+  const { status, steder, indhold, genhent, fokus, spaend, antalUdenAar } = useKortData({ filtre, fokusPerson });
   const q = soegning.art === 'tekst' ? soegning.q : '';
   const harSoegetekst = q.trim().length > 0;
   const udskudtQ = useDeferredValue(q);
@@ -55,8 +56,8 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     : godser.filter(({ ejerIds }) => godsHoererTilLinjen(ejerIds, model, filtre.linje!)), [filtre.linje, godser, model]);
   const soegeGods = soegning.art === 'gods' ? godser.find(({ id }) => id === soegning.id) : undefined;
   const resultater = useMemo(() => status === 'klar' && model && harSoegetekst && udskudtQ.trim()
-    ? kortSoeg(udskudtQ, model, geo, filtre.besiddelser ? linjensGodser : [], steder, filtre.linje)
-    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.besiddelser, filtre.linje, linjensGodser, steder]);
+    ? kortSoeg(udskudtQ, model, geo, filtre.besiddelser ? linjensGodser : [], steder, filtre.linje, { periode, visUdenAar })
+    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.besiddelser, filtre.linje, linjensGodser, steder, periode, visUdenAar]);
 
   const [hoejde, saetHoejde] = useState<ArkHoejde>('lille');
   const [bundPadding, saetBundPadding] = useState(0);
@@ -329,7 +330,9 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
       return {
         indhold: (
           <View style={styles.liste}>
-            <Body>{`${soegeGods.navn} er ikke placeret på kortet endnu`}</Body>
+            <Body>{geo.byEstate[soegeGods.id]
+              ? `${soegeGods.navn} vises ikke med de valgte filtre`
+              : `${soegeGods.navn} er ikke placeret på kortet endnu`}</Body>
             <ArkKnap tekst="Åbn godset" rolle="link" onTryk={() => router.push(`/besiddelse/${soegeGods.id}`)} />
           </View>
         ),
@@ -404,11 +407,15 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   // Fortæl, hvad linjefilteret har gjort: linjens personers steder og de godser, linjen ejede.
   const valgtLinje = filtre.linje === null ? undefined
     : model?.lineage?.list.find(({ linje }) => linje === filtre.linje);
-  const linjeForklaring = valgtLinje && status === 'klar' ? (() => {
+  const filterNavne = [
+    valgtLinje && linjeNavn(valgtLinje),
+    filtre.periode && `${filtre.periode.fra}–${filtre.periode.til}`,
+  ].filter(Boolean);
+  const filterForklaring = filterNavne.length > 0 && status === 'klar' ? (() => {
     const antalGodser = steder.filter(({ slags }) => slags === 'gods').length;
     const stedtal = `${steder.length} ${steder.length === 1 ? 'sted' : 'steder'}`;
     const godstal = antalGodser > 0 ? `, heraf ${antalGodser} ${antalGodser === 1 ? 'gods' : 'godser'}` : '';
-    return `${linjeNavn(valgtLinje)} · ${stedtal}${godstal}`;
+    return `${filterNavne.join(' · ')} · ${stedtal}${godstal}`;
   })() : null;
   const arkHoved = valgtSted && valgtIndhold ? hoved : (
     <View key={String(identitet)}>
@@ -416,10 +423,10 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         kanRydde={!!(q || fokus || soegeGods)} onFokus={soegeFokus}
         onTekst={(tekst) => saetSoegning({ art: 'tekst', q: tekst })}
         onRyd={() => { rydSoegning(); saetHoejde('lille'); }} />
-      <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} onFiltre={saetFiltre} />
-      {linjeForklaring && (
+      <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} spaend={spaend} antalUdenAar={antalUdenAar} onFiltre={saetFiltre} />
+      {filterForklaring && (
         <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite" style={styles.linjeForklaring}>
-          {linjeForklaring}
+          {filterForklaring}
         </Body>
       )}
       {hoved}
