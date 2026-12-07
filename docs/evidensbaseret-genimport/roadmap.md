@@ -5,15 +5,21 @@
 
 ## Aktivt programmål
 
-**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L0 færdig, næste L1a.**
+**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L1a færdig (to fund afgjort 2026-12-07), næste L1b.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
 oprettelse af en ny slægt, ikke »en tredje årbog«. [Spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md)
 er godkendt (decisions 2026-12-02). L0 ([plan](../superpowers/plans/2026-12-02-7b-l0-fundament.md)) er færdig: import-enheden og
 skrivelisten er i prod (§76, PR #585); før/efter-sammenligningen, den id-frie indholdshash, afgørelsespakken, den
 generelle manifestbygger og runnerens importsti er bevist lokalt, i CI (PR #594) og på en
-prod-kopi ([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)). Næste skridt: L1a, som også skal gøre strukturtjekket
-konkret (planens designvalg 4 med PR 2's bindende videregivelser), derefter L1b-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
+prod-kopi ([kopibevis](../superpowers/plans/7b-l0/kopibevis.md)). L1a ([plan](../superpowers/plans/2026-12-03-7b-l1a-evidens.md)) er færdig: writerne for
+S0-S4 er i prod (§89), og hele evidenskæden (3 strukturer, 104 records, 101 personaer, 1.409 forslag, 44
+headeroperationer, 93 placeringer) er kørt på en prod-kopi med grøn sammenligning, »Reventlow uberørt«,
+indholdshash og fuld `db-verify` ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md)). To fund er
+afgjort af projektejeren 2026-12-07 (decisions): udskudte rækker (S8) er mindst 1, så mekanismen bygges, og
+Reventlows preview ville placere 11 records, som 5c-1 med vilje lod stå uplacerede (planlæggeren mangler 5c-1's
+forælder-barn-krydstjek). Næste skridt: L1b (rygrad og fortrydelse), som begynder med krydstjekket, målingen
+af de 93 placeringer og vejen for udskudte rækker, derefter L2-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
 modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
 
 ## Styrende rækkefølge

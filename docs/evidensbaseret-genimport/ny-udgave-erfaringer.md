@@ -618,6 +618,42 @@ Fejlene er målt mod en tekst, som et menneske har verificeret:
 - Den id-frie hash ser ikke tilhørsforhold og ikke indhold, der kun står i undtagne kolonner (fx navnet i en
   `person_create`, der i dag kun står i audit-payloaden). L1a skal lukke det, før beviset bruges i L5.
 
+### L1a — evidens for en ny slægt (writere i prod 2026-12-04, §89; kopibevis 2026-12-07)
+
+#### Målt
+
+- Kopibevis på en prod-kopi ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md)): 3 strukturer, 104 records
+  (101 personposter + 3 slægtstekster), 101 personaer, 1.409 forslag, 44 headeroperationer og 93 placeringer; 4.872
+  listerækker, 0 i `person`, `narrative`, `family`, `fact`, `relation` og `place`. Sammenligning, »Reventlow uberørt«,
+  indholdshash (med L1a's stabile nøgler) og fuld `db-verify` grønne. Reventlows preview er lig dagens
+  placeringer for 580 af 580 placerede records. Det ville dog placere 11, som 5c-1 med vilje lod stå uplacerede.
+- 12 batches på 0,1-4,0 s (S3-forslag for 101 personposter 4,0 s); snapshot ca. 20 s, sammenligning 4 s,
+  `uberoert.sql` 5-29 s, indholdshash 36 s, alt for ca. 160.000 rækker.
+- S3 med valgregel `to-terra-sol` (prompt 1.2.0, alt fra cachen): Terra-kørslerne var enige om 44 af 104 poster
+  (42 %); Sol afgjorde 60. En stikprøve af 10 Sol-afgørelser gav 9 i orden og 1 usikker (2 manglende resuméer).
+
+#### Ny fælles kode
+
+- Writerne `structure_create`, `record_persona_create`, `header_evidence` og `record_placement` med
+  `record_placement_preview` og den semantiske sammenligning `record_placement_semantik` (§89).
+- Den generelle importvej i to faser (`prepare_import_chain.py`, `run_import_chain.py`) med S3 gennem
+  `run_evidence_43b.py` og `build_import_proposal_manifest.py`; afvisningsregel v3 med en tabel over kendte
+  stavevarianter af prædikater i forslagsprofilen.
+
+#### Erfaring
+
+- Et kontrolværktøj, der lægger mange rækker i en tabel og straks læser dem i et join, skal selv opdatere
+  planner-statistikken. `uberoert.sql` hang i 9.292 s lige efter et nyt snapshot, før autoanalyze havde set det nye
+  navn; nu kører `snapshot.sql` `ANALYZE` før commit.
+- Modellen gætter stavemåden på et prædikat, som prompten kun nævner i prosa (`mention.organization` i 44 claims).
+  Kendte varianter læses nu som det gyldige navn og tælles; prompten skal nævne navnet (#650).
+- Kandidatgeneratoren kan ikke vurdere en modpart, der kun kendes ved navn (højst 0,6 mod grænsen 0,7). En måling af
+  udskudte rækker skal derfor have en positiv kontrol, ellers er »0« en målegrænse.
+- Et preview-bevis skal også omfatte de records, der i dag står uden placering. De placerede alene kunne ikke vise,
+  at planlæggeren mangler 5c-1's forælder-barn-krydstjek (fundet ved Codex-reviewet af kopibeviset).
+- Kopien skal efterligne prods kendte ACL-forhold (`service_role` på `red_ret_ocr_paastand`, standardrettigheder for
+  funktioner), før fuld `db-verify` kan blive grøn.
+
 ## Faste omkostninger pr. udgave (indtil videre)
 
 - **Én profilfil pr. formål** (kildeevidens, klausul-evidens, revision …) under
