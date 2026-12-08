@@ -29206,6 +29206,122 @@ $red_kortredaktoer_liste$;
 REVOKE ALL ON FUNCTION public.red_kortredaktoer_liste() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_kortredaktoer_liste() TO authenticated;
 
+-- ===== steder-kontekst: hvad bruger stedet (blok steder-kontekst i db-migrations.sql) =====
+-- Kerneordet i et stednavn, til opslag i bogens tekst: navnet uden foranstillet præposition (ved, i, paa, på, fra, nær,
+-- under, bisat fra, dbt. i), skåret ved første komma, semikolon eller parentes og uden efterstillet »s.st.«/»smst.«.
+-- Under tre tegn giver NULL (for kort til et meningsfuldt tekstopslag). Spejles af kerneord() i
+-- web/src/components/kortredaktoer/stedNavneTjek.ts.
+CREATE OR REPLACE FUNCTION private.sted_kerneord(p_navn text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $sted_kerneord$
+  SELECT CASE WHEN length(x.k) < 3 THEN NULL ELSE x.k END
+    FROM (SELECT btrim(regexp_replace(
+                   split_part(split_part(split_part(
+                     regexp_replace(btrim(coalesce(p_navn, '')), '^(bisat fra|dbt\. i|ved|i|paa|på|fra|nær|under)\s+', '', 'i'),
+                     ',', 1), ';', 1), '(', 1),
+                   '\s+(s\.st\.|smst\.)\s*$', '', 'i')) AS k) x
+$sted_kerneord$;
+REVOKE ALL ON FUNCTION private.sted_kerneord(text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Hvad bruger stedet? Redaktionens kontekst til Steder-siden (kun læsning): de fakta, der peger på stedet (person, faktatype,
+-- dato fra konklusionens valgte påstand, kilder og side), bogens ordlyd (citat, ellers et uddrag af personens biografi
+-- omkring stedets kerneord), godser (sted eller godssted) med personejere og stedets børnesteder. Redaktionen må se
+-- levende; levende-flaget følger med, så siden kan markere dem. Højst 500 fakta (afkortet = true), men antal.fakta er det
+-- fulde tal. Fejl: Kun redaktion; KORTRED_STED_UKENDT (P0002).
+CREATE OR REPLACE FUNCTION public.red_sted_brug(p_place_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $red_sted_brug$
+DECLARE
+  v_navn text; v_sted jsonb; v_kerne text;
+  v_fakta jsonb; v_godser jsonb; v_boern jsonb;
+  v_antal_fakta bigint; v_antal_godser bigint; v_antal_boern bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  SELECT p.navn,
+         jsonb_build_object('id', p.id, 'navn', p.navn, 'type', p.type, 'parent_id', p.parent_id,
+                            'parent_navn', (SELECT pp.navn FROM public.place pp WHERE pp.id = p.parent_id))
+    INTO v_navn, v_sted
+    FROM public.place p WHERE p.id = p_place_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORTRED_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+  v_kerne := private.sted_kerneord(v_navn);
+
+  SELECT count(*) INTO v_antal_fakta FROM public.fact f WHERE f.sted_id = p_place_id;
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+           'fact_id', t.id, 'faktatype', t.faktatype, 'subjekt_type', t.subjekt_type, 'subjekt_id', t.subjekt_id,
+           'navn', t.navn, 'levende', t.levende, 'dato_raw', t.date_raw, 'date_min', t.date_min, 'date_max', t.date_max,
+           'kilder', t.kilder, 'narrativ', t.narrativ) ORDER BY t.date_min NULLS LAST, t.id), '[]'::jsonb)
+    INTO v_fakta
+    FROM (
+      SELECT f.id, f.faktatype, f.subjekt_type, f.subjekt_id, a.date_raw, a.date_min, a.date_max,
+             CASE WHEN f.subjekt_type = 'person' THEN coalesce(pe.visning_fuldt_navn, pe.visning_navn) END AS navn,
+             CASE WHEN f.subjekt_type = 'person' THEN pe.levende END AS levende,
+             k.kilder,
+             CASE WHEN v_kerne IS NOT NULL AND NOT k.har_tekst THEN (
+               SELECT jsonb_build_object(
+                        'kilde', s2.titel, 'side', n.side,
+                        'uddrag', (CASE WHEN n.pos > 301 THEN '…' ELSE '' END)
+                                  || substr(n.tekst, greatest(1, n.pos - 300), (n.pos - greatest(1, n.pos - 300)) + length(v_kerne) + 300)
+                                  || (CASE WHEN n.pos + length(v_kerne) + 299 < length(n.tekst) THEN '…' ELSE '' END))
+                 FROM (SELECT n0.id, n0.source_id, n0.side, n0.tekst, strpos(lower(n0.tekst), lower(v_kerne)) AS pos
+                         FROM public.narrative n0
+                        WHERE n0.subjekt_type = f.subjekt_type AND n0.subjekt_id = f.subjekt_id) n
+                 LEFT JOIN public.source s2 ON s2.id = n.source_id
+                WHERE n.pos > 0
+                ORDER BY n.id LIMIT 1) END AS narrativ
+        FROM public.fact f
+        LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
+        LEFT JOIN LATERAL (
+          SELECT a2.id, a2.date_raw, a2.date_min, a2.date_max
+            FROM public.assertion a2
+           WHERE a2.target_type = 'fact' AND a2.target_id = f.id
+           ORDER BY (a2.id = c.valgt_assertion_id) DESC NULLS LAST, a2.id
+           LIMIT 1) a ON true
+        LEFT JOIN public.person pe ON f.subjekt_type = 'person' AND pe.id = f.subjekt_id
+        CROSS JOIN LATERAL (
+          SELECT coalesce(jsonb_agg(jsonb_build_object(
+                          'assertion_id', a3.id, 'valgt', coalesce(a3.id = c.valgt_assertion_id, false),
+                          'kilde', s.titel, 'side', ci.side, 'citat', ci.citat_tekst)
+                        ORDER BY (a3.id IS NOT DISTINCT FROM c.valgt_assertion_id) DESC, s.aar NULLS LAST, ci.id), '[]'::jsonb) AS kilder,
+                 coalesce(bool_or(btrim(coalesce(ci.citat_tekst, '')) <> ''), false) AS har_tekst
+            FROM public.assertion a3
+            JOIN public.citation ci ON ci.assertion_id = a3.id
+            LEFT JOIN public.source s ON s.id = ci.source_id
+           WHERE a3.target_type = 'fact' AND a3.target_id = f.id) k
+       WHERE f.sted_id = p_place_id
+       ORDER BY a.date_min NULLS LAST, f.id
+       LIMIT 500) t;
+
+  SELECT count(*) INTO v_antal_godser FROM public.estate e WHERE e.sted_id = p_place_id OR e.godssted_id = p_place_id;
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+           'id', e.id, 'navn', e.navn,
+           'som', CASE WHEN e.sted_id = p_place_id THEN 'sted' ELSE 'godssted' END,
+           'ejere', coalesce((
+             SELECT jsonb_agg(jsonb_build_object(
+                      'person_id', pe.id, 'navn', coalesce(pe.visning_fuldt_navn, pe.visning_navn), 'periode_raw', r.periode_raw)
+                    ORDER BY r.id)
+               FROM (SELECT r0.id, r0.subjekt_id, r0.periode_raw FROM public.relation r0
+                      WHERE r0.objekt_type = 'estate' AND r0.objekt_id = e.id AND r0.subjekt_type = 'person'
+                        AND r0.rolle IN ('ejer','medejer','panthaver','forpagter','lejer')
+                      ORDER BY r0.id LIMIT 50) r
+               JOIN public.person pe ON pe.id = r.subjekt_id), '[]'::jsonb)) ORDER BY e.id), '[]'::jsonb)
+    INTO v_godser
+    FROM public.estate e WHERE e.sted_id = p_place_id OR e.godssted_id = p_place_id;
+
+  SELECT count(*) INTO v_antal_boern FROM public.place c WHERE c.parent_id = p_place_id;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'navn', c.navn, 'type', c.type) ORDER BY c.id), '[]'::jsonb)
+    INTO v_boern
+    FROM public.place c WHERE c.parent_id = p_place_id;
+
+  RETURN jsonb_build_object(
+    'sted', v_sted, 'fakta', v_fakta, 'godser', v_godser, 'boern', v_boern,
+    'antal', jsonb_build_object('fakta', v_antal_fakta, 'godser', v_antal_godser, 'boern', v_antal_boern),
+    'afkortet', v_antal_fakta > 500);
+END
+$red_sted_brug$;
+REVOKE ALL ON FUNCTION public.red_sted_brug(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_sted_brug(bigint) TO authenticated;
+-- ===== slut: steder-kontekst =====
+
 -- Sæt, flyt eller fjern et steds punkt. Sæt: lat og lon begge givet, sikkerhed sikker/omtrentlig. Flyttes punktet
 -- (|Δlat| eller |Δlon| > 1e-6°, eller stedet havde intet punkt), bliver kilden redaktoer; ellers beholdes den gamle kilde
 -- og de gamle lat/lon, og kun sikkerheden ændres (UI'ets afrunding gør ikke et Wikidata-punkt til et redaktørpunkt).

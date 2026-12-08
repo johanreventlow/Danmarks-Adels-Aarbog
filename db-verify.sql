@@ -3200,6 +3200,7 @@ DECLARE
     'public.red_kortredaktoer_liste()'::regprocedure,
     'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
+    'public.red_sted_brug(bigint)'::regprocedure,
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -15452,3 +15453,44 @@ BEGIN
   RAISE NOTICE 'OK: kortredaktoer-602 — tre red_* kun for authenticated; kortred_7b_aaben og place_slet_i_brug lukkede; trg_place_slet_i_brug udskudt AFTER DELETE';
 END $verify_kortredaktoer_602$;
 -- END-VERIFY kortredaktoer-602
+
+-- BEGIN-VERIFY steder-kontekst
+-- Steder-konteksten (blok steder-kontekst): red_sted_brug(bigint) findes som SECURITY DEFINER med search_path=public, og
+-- EXECUTE er givet til authenticated og ingen anden (hverken PUBLIC, anon eller service_role). private.sted_kerneord(text)
+-- findes og kan ikke kaldes af PUBLIC eller en klientrolle. Datavilkårlig og kun læsning.
+DO $verify_steder_kontekst$
+DECLARE
+  f regprocedure;
+BEGIN
+  f := to_regprocedure('public.red_sted_brug(bigint)');
+  IF f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-kontekst — public.red_sted_brug(bigint) mangler';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = f AND p.prosecdef
+                    AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public']) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-kontekst — red_sted_brug er ikke SECURITY DEFINER med search_path=public';
+  END IF;
+  IF NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR has_function_privilege('anon', f, 'EXECUTE')
+     OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-kontekst — red_sted_brug skal kun kunne kaldes af authenticated';
+  END IF;
+  f := to_regprocedure('private.sted_kerneord(text)');
+  IF f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-kontekst — private.sted_kerneord(text) mangler';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = f AND p.provolatile = 'i'
+                    AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog']) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-kontekst — private.sted_kerneord er ikke IMMUTABLE med search_path=pg_catalog';
+  END IF;
+  IF has_function_privilege('authenticated', f, 'EXECUTE') OR has_function_privilege('anon', f, 'EXECUTE')
+     OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-kontekst — private.sted_kerneord kan kaldes af PUBLIC eller en klientrolle';
+  END IF;
+  RAISE NOTICE 'OK: steder-kontekst — red_sted_brug kun for authenticated; sted_kerneord lukket for klientroller';
+END $verify_steder_kontekst$;
+-- END-VERIFY steder-kontekst
