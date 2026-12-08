@@ -38,8 +38,11 @@ function Faktum({ f, ord }: { f: StedBrugFaktum; ord: string | null }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 8px' }}>
         {f.subjekt_type === 'person'
           ? <PersonLink id={f.subjekt_id} navn={f.navn} />
-          : <span style={{ fontWeight: 600 }}>{f.subjekt_type} {f.subjekt_id}</span>}
+          : f.partnere && f.partnere.length > 0
+            ? <span>{f.partnere.map((p, i) => <span key={p.person_id}>{i > 0 ? ' og ' : ''}<PersonLink id={p.person_id} navn={p.navn} /></span>)}</span>
+            : <span style={{ fontWeight: 600 }}>{f.subjekt_type === 'family' ? `Familie ${f.subjekt_id}` : `${f.subjekt_type} ${f.subjekt_id}`}</span>}
         {f.levende ? <span title="Levende person" style={{ fontSize: 11, fontWeight: 600, color: T.bordeaux, border: `1px solid ${T.bordeaux}`, borderRadius: 8, padding: '0 6px' }}>levende</span> : null}
+        {f.konklusion_status === 'tilbagetrukket' ? <span title="Faktummet er trukket tilbage og vises ikke for læsere" style={{ fontSize: 11, fontWeight: 600, color: T.inkMuted, border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '0 6px' }}>tilbagetrukket</span> : null}
         <span style={{ color: T.inkMuted }}>{f.faktatype}</span>
         {aar ? <span style={{ color: T.inkMuted }}>{aar}</span> : null}
         {kilde ? <span style={{ color: T.inkMuted }}>· {kilde}</span> : null}
@@ -53,7 +56,7 @@ function Faktum({ f, ord }: { f: StedBrugFaktum; ord: string | null }) {
       {aaben ? (
         <div style={{ marginTop: 5 }}>
           {f.kilder.filter((k) => (k.citat ?? '').trim() !== '').map((k) => (
-            <blockquote key={k.assertion_id + (k.side ?? '') + (k.kilde ?? '')} style={{ margin: '4px 0', paddingLeft: 10, borderLeft: `3px solid ${T.lineStrong}`, color: T.inkSecondary }}>
+            <blockquote key={k.citation_id} style={{ margin: '4px 0', paddingLeft: 10, borderLeft: `3px solid ${T.lineStrong}`, color: T.inkSecondary }}>
               <Fremhaevet tekst={k.citat as string} ord={ord} />
               {kildeTekst(k) ? <div style={{ fontSize: 11.5, color: T.inkMuted }}>{kildeTekst(k)}{k.valgt ? ' · valgt påstand' : ''}</div> : null}
             </blockquote>

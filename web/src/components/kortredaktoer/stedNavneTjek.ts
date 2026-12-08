@@ -5,16 +5,18 @@
 // Foranstillet præposition i bogens stil (efterfulgt af mellemrum).
 const PRAEPOSITION = /^(bisat fra|dbt\. i|ved|i|paa|på|fra|nær|under)\s+/i;
 const RELATIV = /(^|\s)(s\.st\.|smst\.|samme sted)(?=$|[\s,;)])/i;
-// Et ord på højst seks bogstaver med punktum (K., S., Kbhvn.) — »St.« og »Skt.« er almindelige og undtaget.
+// Tjekket kræver lille forbogstav: »Ved Stranden« og »Under Uret« er egennavne, ikke bogens »ved Testby«.
+const PRAEPOSITION_TJEK = /^(bisat fra|dbt\. i|ved|i|paa|på|fra|nær|under)\s+/;
+// Et ord på højst seks bogstaver med punktum (K., S., Kbhvn.) — faste dele af stednavne (St., Kgs., Nr., Sdr. …) er undtaget.
 const FORKORTELSE = /^\p{L}{1,6}\.$/u;
-const UNDTAGNE_FORKORTELSER = new Set(['st.', 'skt.']);
+const UNDTAGNE_FORKORTELSER = new Set(['st.', 'skt.', 'sct.', 'kgs.', 'nr.', 'sdr.', 'ndr.', 'gl.', 'vestr.', 'østr.', 'øster.']);
 const MAX_LAENGDE = 35;
 
 export function mistaenkeligeNavn(navn: string): string[] {
   const n = navn.trim();
   const aarsager: string[] = [];
   if (RELATIV.test(n)) aarsager.push('relativ henvisning');
-  if (PRAEPOSITION.test(n)) aarsager.push('præposition forrest');
+  if (PRAEPOSITION_TJEK.test(n)) aarsager.push('præposition forrest');
   if (/\d/.test(n)) aarsager.push('tal');
   if (/[();]/.test(n)) aarsager.push('parentes eller semikolon');
   if (/^\p{Ll}/u.test(n)) aarsager.push('lille forbogstav');

@@ -16,6 +16,7 @@ vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthSt
 
 const fakt = (id: string, over: Partial<StedBrugFaktum> = {}): StedBrugFaktum => ({
   fact_id: id, faktatype: 'død', subjekt_type: 'person', subjekt_id: `p${id}`, navn: `Person ${id}`, levende: false,
+  partnere: null, konklusion_status: null,
   dato_raw: '1850', date_min: '1850-01-01', date_max: '1850-12-31', kilder: [], narrativ: null, ...over,
 });
 const brug = (over: Partial<StedBrugData> = {}): StedBrugData => ({
@@ -30,7 +31,7 @@ describe('StedBrug', () => {
   it('viser fakta med personlink, faktatype, dato, levende-markering og kilde', async () => {
     mocks.hent.mockResolvedValue(brug({
       fakta: [
-        fakt('10', { navn: 'Anna Testesen', kilder: [{ assertion_id: '5', valgt: true, kilde: 'Testbogen 1950', side: '34', citat: null }] }),
+        fakt('10', { navn: 'Anna Testesen', kilder: [{ assertion_id: '5', citation_id: '50', valgt: true, kilde: 'Testbogen 1950', side: '34', citat: null }] }),
         fakt('11', { navn: 'Bo Testesen', levende: true, faktatype: 'fødsel', dato_raw: null, date_min: '1900-05-01' }),
       ],
       antal: { fakta: 2, godser: 0, boern: 0 },
@@ -46,10 +47,26 @@ describe('StedBrug', () => {
     expect(screen.queryByText(/bruges ikke af nogen/)).toBeNull();
   });
 
+  it('viser en vielse som parret med links, levende-mærke og tilbagetrukket-mærke', async () => {
+    mocks.hent.mockResolvedValue(brug({
+      fakta: [fakt('20', {
+        subjekt_type: 'family', subjekt_id: '7', navn: null, levende: true, faktatype: 'vielse', konklusion_status: 'tilbagetrukket',
+        partnere: [{ person_id: '3', navn: 'Carl Testesen', levende: false }, { person_id: '4', navn: 'Dora Testesen', levende: true }],
+      })],
+      antal: { fakta: 1, godser: 0, boern: 0 },
+    }));
+    render(<StedBrug stedId="1" />);
+    expect((await screen.findByRole('link', { name: 'Carl Testesen' })).getAttribute('href')).toBe('/redaktion/person/3');
+    expect(screen.getByRole('link', { name: 'Dora Testesen' }).getAttribute('href')).toBe('/redaktion/person/4');
+    expect(screen.getByText('levende')).toBeTruthy();
+    expect(screen.getByText('tilbagetrukket')).toBeTruthy();
+    expect(screen.queryByText(/family 7/)).toBeNull();
+  });
+
   it('»Vis tekst« viser citatet med kerneordet fremhævet og biografiuddraget under »Fra biografien«', async () => {
     mocks.hent.mockResolvedValue(brug({
       fakta: [
-        fakt('10', { kilder: [{ assertion_id: '5', valgt: true, kilde: 'Testbogen', side: '3', citat: 'døde ved Testby i 1850' }] }),
+        fakt('10', { kilder: [{ assertion_id: '5', citation_id: '50', valgt: true, kilde: 'Testbogen', side: '3', citat: 'døde ved Testby i 1850' }] }),
         fakt('11', { navn: 'Bo', narrativ: { kilde: 'Testbogen', side: '8', uddrag: '…født paa gaarden ved TESTBY, hvor familien boede…' } }),
       ],
       antal: { fakta: 2, godser: 0, boern: 0 },
@@ -76,7 +93,7 @@ describe('StedBrug', () => {
 
   it('har ingen »Vis tekst«, når hverken citat eller uddrag findes', async () => {
     mocks.hent.mockResolvedValue(brug({
-      fakta: [fakt('10', { kilder: [{ assertion_id: '5', valgt: false, kilde: 'Testbogen', side: null, citat: '  ' }] })],
+      fakta: [fakt('10', { kilder: [{ assertion_id: '5', citation_id: '50', valgt: false, kilde: 'Testbogen', side: null, citat: '  ' }] })],
       antal: { fakta: 1, godser: 0, boern: 0 },
     }));
     render(<StedBrug stedId="1" />);

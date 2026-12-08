@@ -9,7 +9,7 @@ describe('mistaenkeligeNavn', () => {
     ['ved Testby', 'præposition forrest'],
     ['paa Testgård', 'præposition forrest'],
     ['på Testgård', 'præposition forrest'],
-    ['Fra Testby', 'præposition forrest'],
+    ['fra Testby', 'præposition forrest'],
     ['nær Testby', 'præposition forrest'],
     ['under Testby', 'præposition forrest'],
     ['bisat fra Testby kirke', 'præposition forrest'],
@@ -42,6 +42,13 @@ describe('mistaenkeligeNavn', () => {
     'Ålborg',
     'Under-Testby',
     'Testby, Testsogn',
+    'Ved Testbystranden',
+    'Under Testuret',
+    'Kgs. Testby',
+    'Nr. Testby',
+    'Sdr. Testby',
+    'Gl. Testgård',
+    'Sct. Testgade',
   ])('lader det rene navn %s være i fred', (navn) => {
     expect(mistaenkeligeNavn(navn)).toEqual([]);
   });

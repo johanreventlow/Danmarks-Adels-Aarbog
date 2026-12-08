@@ -81,7 +81,7 @@ export function laanendeBoern(stedId: string, liste: KortListe): number {
 }
 
 // ---------- Hvad bruger stedet? (red_sted_brug, kun læsning) ----------
-export type StedBrugKilde = { assertion_id: string; valgt: boolean; kilde: string | null; side: string | null; citat: string | null };
+export type StedBrugKilde = { assertion_id: string; citation_id: string; valgt: boolean; kilde: string | null; side: string | null; citat: string | null };
 export type StedBrugNarrativ = { kilde: string | null; side: string | null; uddrag: string };
 export type StedBrugFaktum = {
   fact_id: string;
@@ -89,13 +89,16 @@ export type StedBrugFaktum = {
   subjekt_type: string;
   subjekt_id: string;
   navn: string | null; // kun for personer
-  levende: boolean | null;
+  levende: boolean | null; // for en familie: om en af partnerne er levende
+  partnere: StedBrugPartner[] | null; // kun for familier (vielser m.m.)
+  konklusion_status: string | null; // fx 'tilbagetrukket'
   dato_raw: string | null;
   date_min: string | null;
   date_max: string | null;
   kilder: StedBrugKilde[];
   narrativ: StedBrugNarrativ | null; // kun når ingen kilde har citattekst
 };
+export type StedBrugPartner = { person_id: string; navn: string | null; levende: boolean | null };
 export type StedBrugEjer = { person_id: string; navn: string | null; periode_raw: string | null };
 export type StedBrugGods = { id: string; navn: string | null; som: 'sted' | 'godssted'; ejere: StedBrugEjer[] };
 export type StedBrugBarn = { id: string; navn: string | null; type: string | null };
@@ -125,11 +128,15 @@ export async function hentStedBrug(placeId: string): Promise<StedBrug> {
       subjekt_id: String(f.subjekt_id),
       navn: strengEllerNull(f.navn),
       levende: typeof f.levende === 'boolean' ? f.levende : null,
+      partnere: Array.isArray(f.partnere)
+        ? raaListe(f.partnere).map((p): StedBrugPartner => ({ person_id: String(p.person_id), navn: strengEllerNull(p.navn), levende: typeof p.levende === 'boolean' ? p.levende : null }))
+        : null,
+      konklusion_status: strengEllerNull(f.konklusion_status),
       dato_raw: strengEllerNull(f.dato_raw),
       date_min: strengEllerNull(f.date_min),
       date_max: strengEllerNull(f.date_max),
       kilder: raaListe(f.kilder).map((k): StedBrugKilde => ({
-        assertion_id: String(k.assertion_id), valgt: k.valgt === true,
+        assertion_id: String(k.assertion_id), citation_id: String(k.citation_id ?? k.assertion_id), valgt: k.valgt === true,
         kilde: strengEllerNull(k.kilde), side: strengEllerNull(k.side), citat: strengEllerNull(k.citat),
       })),
       narrativ: f.narrativ && typeof f.narrativ === 'object'
