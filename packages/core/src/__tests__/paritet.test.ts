@@ -45,6 +45,7 @@ const RPCER: Record<string, Post> = {
   public_person_facts: B,
   hist_for_subjekter: web('mobilen viser kun historik for ét subjekt ad gangen; samlet historik er ikke planlagt (paritetsrapport 2.6)'),
   red_kortredaktoer_liste: web(IKKE_KORTREDAKTOER),
+  red_sted_brug: web(IKKE_KORTREDAKTOER),
   red_ocr_historik: web(IKKE_OCR),
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),

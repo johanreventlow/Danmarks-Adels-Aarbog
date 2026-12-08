@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { formatKoordinat, muligvisByttet, parseKoordinat } from '@daa/core';
 import { T } from '../../theme';
 import { MapFallback, PlaceringsKort } from '../lazyMaps';
+import { StedBrug } from './StedBrug';
 import { StedSoeg } from './StedSoeg';
 import type { Raekke } from './kortRaekke';
 
@@ -103,6 +104,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
           )}
           {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={() => onFjern(fjernQid)}>Fjern punkt</button> : null}
         </div>
+        {raekke.kind === 'sted' ? <StedBrug stedId={raekke.id} /> : null}
       </div>
       {/* Kortet ligger absolut i en boks, der vokser med ruden: så afhænger dets højde ikke af procenthøjder i flex-kæden. */}
       <div style={{ position: 'relative', flex: 1, minHeight: 400, marginTop: 10 }}>
