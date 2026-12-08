@@ -9,7 +9,7 @@
 // foldet person uden biografi i hver udgave ingen vælger, mens fakta hentes (eller offline), og hovedet viste
 // linjerne fra begge udgaver side om side.
 import {
-  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, sorterKilder, udgaverMedFakta,
+  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, linjeTitel, sorterKilder, udgaverMedFakta,
   unikkeKildelinjer,
   type BioSourceVersion, type BioSourceVersionV2, type SourceRef, type UdgaveChip, type UdgaveFaktaInput,
   type UdgaveFaktaVisning, type UdgaveVaelger,
@@ -23,6 +23,9 @@ export type PersonUdgaveVisning = {
   valgtUdgave: string | null;
   // Linjenavnene i hovedet: den valgte udgaves linjer (uden vælger: personens eneste udgave).
   hovedLinjer: string[];
+  // Den kanoniske lineage bag hvert linjenavn (samme indeks som hovedLinjer); null uden én entydig lineage.
+  // Linjemærkets våben følger den (data/vaaben.ts, linjeMaerker).
+  hovedLinjeIder: (string | null)[];
   linjeNoter: string[];
   tidligereUdgave: boolean;
   bioText: string;
@@ -80,6 +83,13 @@ export function byggPersonUdgave(
   const hovedLinjer = linjeRaekker.length === 0
     ? [...new Set(linjer.map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`))]
     : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
+  const visteKilder = new Set(hovedKilde ? [hovedKilde] : raekkeKilder);
+  const hovedLinjeIder = hovedLinjer.map((navn) => {
+    const ider = new Set(linjeRaekker
+      .filter((r) => visteKilder.has(r.sourceId) && r.lineageId != null && linjeTitel(r.entry) === navn)
+      .map((r) => r.lineageId as string));
+    return ider.size === 1 ? [...ider][0] : null;
+  });
   const linjeNoter = hovedKilde ? b6Noter(linjeRaekker, hovedKilde) : [];
 
   // »Tidligere udgave« kun når den aktive chips udgave er ældre end standardens; ukendt år → ingen etiket.
@@ -101,7 +111,7 @@ export function byggPersonUdgave(
   const sources = unikkeKildelinjer(bogKilder.length ? sorterKilder(bogKilder) : input.fallbackKilder);
 
   return {
-    vaelger, valgtIdx, aktivChip, valgtUdgave, hovedLinjer, linjeNoter, tidligereUdgave,
+    vaelger, valgtIdx, aktivChip, valgtUdgave, hovedLinjer, hovedLinjeIder, linjeNoter, tidligereUdgave,
     bioText, bioManglerIUdgave: harPost && bioText === '', sources, faktaVisning,
   };
 }

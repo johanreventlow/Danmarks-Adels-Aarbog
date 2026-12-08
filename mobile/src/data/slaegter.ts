@@ -1,4 +1,4 @@
-const STANDARD_SLAEGT = 'reventlow';
+export const STANDARD_SLAEGT = 'reventlow';
 
 export type Slaegt = {
   slug: string;

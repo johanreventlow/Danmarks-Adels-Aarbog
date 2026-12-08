@@ -43,6 +43,7 @@ test('standard: nyeste udgave — ét linjemærke og B6-noten om 1939', () => {
   expect(v.vaelger.chips.map((c) => c.label)).toEqual(['DAA 2018-20', 'DAA 1939']);
   expect(v.valgtUdgave).toBe('2');
   expect(v.hovedLinjer).toEqual(['V. Den grevelige Linje af 1673']);
+  expect(v.hovedLinjeIder).toEqual(['50']);
   expect(v.linjeNoter).toEqual(['✓ også i DAA 1939 (IV. Den grevelige Linje af 1673)']);
   expect(v.bioText).toBe('ny');
   expect(v.tidligereUdgave).toBe(false);
@@ -53,6 +54,7 @@ test('skift til 1939: mærket, noten og biografien følger udgaven', () => {
   const v = byggPersonUdgave(model, '446', { ...basis, bioVersions, valgtUdgaveId: '1' });
   expect(v.valgtUdgave).toBe('1');
   expect(v.hovedLinjer).toEqual(['IV. Den grevelige Linje af 1673']);
+  expect(v.hovedLinjeIder).toEqual(['50']);
   expect(v.linjeNoter).toEqual(['✓ også i DAA 2018-20 (V. Den grevelige Linje af 1673)']);
   expect(v.bioText).toBe('gammel');
   expect(v.tidligereUdgave).toBe(true);

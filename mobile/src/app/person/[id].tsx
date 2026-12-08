@@ -34,6 +34,8 @@ import { hentVielsesDatoer, vielseForAegtefaeller, vielsesFamilier } from '../..
 import { erPortraetSlags, usePersonMedia } from '../../lib/media';
 import { supabase } from '../../lib/supabase';
 import { selectMeId, useStore } from '../../store/useStore';
+import { useLinjeMaerker } from '../../data/vaaben';
+import { STANDARD_SLAEGT } from '../../data/slaegter';
 import { Border, Colors, Fonts, NavigationSize, Radius } from '../../theme/tokens';
 
 const BIO_CLAMP_CHARS = 320;
@@ -215,9 +217,10 @@ export default function PersonScreen() {
                   </BtnLabel>
                 </View>
               ) : null}
-              {v.hovedLinjer.map((navn) => (
-                <View key={navn} style={[styles.badge, styles.badgeBordered, { backgroundColor: Colors.surfaceSunken }]}>
-                  <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0 }}>{navn}</Mono>
+              {v.hovedLinjer.map((navn, i) => (
+                <View key={navn} style={[styles.badge, styles.badgeBordered, styles.linjeBadge, { backgroundColor: Colors.surfaceSunken }]}>
+                  <LinjeMaerke linjeId={v.hovedLinjeIder[i] ?? null} />
+                  <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0, flexShrink: 1 }}>{navn}</Mono>
                 </View>
               ))}
             </View>
@@ -530,11 +533,23 @@ function PersonRaekke({ navn, aar, vielse, skilt, konf, kunI, kunIFejl, onPress 
   );
 }
 
+// Linjemærkets lille våben (linjens eget, ellers slægtens; data/vaaben.ts), i egne farver som web's mærker.
+// Dekorativt: linjenavnet står ved siden af. Egen komponent, fordi skærmen beregner linjerne efter sin tidlige return.
+function LinjeMaerke({ linjeId }: { linjeId: string | null }) {
+  const aux = useStore((s) => s.aux);
+  const [maerke] = useLinjeMaerker(aux, STANDARD_SLAEGT, [linjeId]);
+  return maerke ? (
+    <SignedImage uri={maerke.thumbUri || maerke.uri} style={styles.linjeMaerke} contentFit="contain" accessible={false} />
+  ) : null;
+}
+
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 22, paddingTop: 20, flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, alignItems: 'center' },
   badge: { borderRadius: 7, paddingHorizontal: 10, paddingVertical: 5 },
   badgeBordered: { borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
+  linjeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
+  linjeMaerke: { width: 16, height: 16, flexShrink: 0 },
   udgaveRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginTop: 10, alignSelf: 'flex-start', backgroundColor: Colors.surfaceSunken, borderRadius: Radius.field, padding: 3 },
   udgaveChip: { borderRadius: 8, paddingHorizontal: 11, paddingVertical: 6 },
   udgaveChipActive: { backgroundColor: Colors.surfaceRaised },

@@ -1,4 +1,4 @@
-import { vaabenSide, variantTitel } from '../vaaben';
+import { linjeMaerkeMedier, linjeMaerker, vaabenSide, variantTitel } from '../vaaben';
 
 const m = (id: number, maerke = false) => ({ id, slags: 'våben', titel: `prøveskjold ${id}`, maerke });
 const linjeVaaben = m(11);
@@ -72,4 +72,15 @@ test('variantTitel som web', () => {
   expect(variantTitel({ note: 'Nordlinjen', blasonering: 'x' })).toBe('Nordlinjen');
   expect(variantTitel({ note: '', blasonering: 'a'.repeat(50) })).toBe('a'.repeat(40));
   expect(variantTitel({ note: '', blasonering: '' })).toBe('variant');
+});
+
+test('linjeMaerker: linjens eget mærke, ellers slægtens; kun de valgte våbens billeder signeres', () => {
+  expect(linjeMaerkeMedier(grundlag, 'skovstjerne', ['4']).map((m) => m.id)).toEqual([11]);
+  expect(linjeMaerkeMedier(grundlag, 'skovstjerne', ['4', '7', null]).map((m) => m.id)).toEqual([11, 33, 32, 31]);
+  expect(linjeMaerker(grundlag, 'skovstjerne', ['4', '7', null], signerede).map((m) => m?.id ?? null))
+    .toEqual(['11', '32', '32']);
+});
+
+test('linjeMaerker: før signering er der intet mærke', () => {
+  expect(linjeMaerker(grundlag, 'skovstjerne', ['4'], [])).toEqual([null]);
 });

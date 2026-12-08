@@ -10,8 +10,8 @@ export type VaabenOversigt<M> = {
 };
 
 // Farvebilledet er våbnets første brugbare billede, der ikke er et mærke. Har våbnet kun sit eget mærke, er det også
-// farvebilledet: ét billede kan være begge dele, fordi web tegner det lille mærke gennem årbogsfiltret
-// (projektejeren 7/12). Et medie, der er mærke for et andet våben (erMaerke), bliver aldrig farve.
+// farvebilledet: ét billede kan være begge dele (projektejeren 7/12); med årbogstonen slået til tegner web det lille
+// mærke gennem årbogsfiltret (SlaegtsMaerke, foreløbig slået fra). Et medie, der er mærke for et andet våben (erMaerke), bliver aldrig farve.
 export function vaabenFarve<M extends { maerke?: boolean }>(
   medier: readonly M[], brugbar: (m: M) => boolean, erMaerke: (m: M) => boolean = (m) => m.maerke === true,
 ): M | null {
@@ -50,4 +50,16 @@ export function vaabenOversigt<M extends { id: string; maerke?: boolean }>({
     oevrige: visninger.filter((v) => !koblet.has(v.vaaben.id)),
     maerkeIder,
   };
+}
+
+// Våbnet ved en person (personsidens slægtskort): linjens eget våben, når personens linjer i den viste udgave peger på
+// præcis ét linjevåben; ellers slægtens. Står personen i flere linjer med hver sit våben, vælger visningen ikke selv
+// mellem dem. Har linjevåbnet intet brugbart billede, er mærket tomt (monogrammet) — ikke slægtens våben i stedet.
+export function personensVaaben<M>(
+  oversigt: Pick<VaabenOversigt<M>, 'slaegt' | 'linjer'>, linjeIder: readonly string[],
+): VaabenVisning<M> | null {
+  const egne = new Map(oversigt.linjer
+    .filter((l) => linjeIder.includes(l.linje.id))
+    .map((l) => [l.vaaben.vaaben.id, l.vaaben]));
+  return egne.size === 1 ? [...egne.values()][0] : oversigt.slaegt;
 }

@@ -1,24 +1,34 @@
 // Slægtens lille mærke (slægtsbjælken, slægtsregistret, personsidens slægtskort).
 // Dekorativt: navnet står altid ved siden af, så billedet har tom alt og aria-hidden.
-// Mærket tegnes gennem årbogsfiltret (brun tone), så ét farvebillede kan være både våben og mærke (projektejeren 7/12).
-// Hvert mærke definerer sit eget filter: et url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde.
+// På personsiden får mærket personens linjer med og viser linjens eget våben (personensVaaben i @daa/core).
+// Mærket vises foreløbig i sine egne farver (projektejeren 7/12), undtagen i slægtsbjælken (aarbogstone, 8/12).
+// Med årbogstone tegnes det gennem årbogsfiltret, så ét farvebillede kan være både våben og mærke; hvert mærke
+// definerer da sit eget filter, fordi et url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde.
 import { useId, type ReactNode } from 'react';
+import { personensVaaben } from '@daa/core';
 import type { Slaegt } from '../data/nav';
 import { useSlaegtsVaaben } from '../data/useSlaegtsVaaben';
 import { SignedImg } from './SignedImg';
 import { AarbogsfotoFilter } from './feed/AarbogsfotoFilter';
 
-export function SlaegtsMaerke({ slaegt, size, monogram }: { slaegt: Slaegt; size: number; monogram: ReactNode }) {
+export const MAERKE_I_AARBOGSTONE = false;
+
+const INGEN_LINJER: readonly string[] = [];
+
+export function SlaegtsMaerke({ slaegt, linjeIder = INGEN_LINJER, size, monogram, aarbogstone = MAERKE_I_AARBOGSTONE }: {
+  slaegt: Slaegt; linjeIder?: readonly string[]; size: number; monogram: ReactNode; aarbogstone?: boolean;
+}) {
   const filterId = `daa-maerke-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const maerke = useSlaegtsVaaben(slaegt.slug)?.slaegt?.maerke;
+  const oversigt = useSlaegtsVaaben(slaegt.slug);
+  const maerke = oversigt ? personensVaaben(oversigt, linjeIder)?.maerke : null;
   // Mærket er 32-56 px: den lille billedudgave rækker (thumbUrl falder selv tilbage til url).
   const src = maerke?.thumbUrl ?? maerke?.url;
   if (!src) return <>{monogram}</>;
   return (
     <>
-      <AarbogsfotoFilter id={filterId} korn={false} />
+      {aarbogstone && <AarbogsfotoFilter id={filterId} korn={false} />}
       <SignedImg src={src} alt="" aria-hidden="true" width={size} height={size}
-        style={{ display: 'block', width: size, height: size, objectFit: 'contain', flex: 'none', filter: `url(#${filterId})` }} />
+        style={{ display: 'block', width: size, height: size, objectFit: 'contain', flex: 'none', ...(aarbogstone ? { filter: `url(#${filterId})` } : {}) }} />
     </>
   );
 }
