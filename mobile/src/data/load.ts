@@ -4,6 +4,7 @@
 import { supabase, supabaseEnabled } from '../lib/supabase';
 import { hentGeoDatoer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
+import type { VaabenLag } from './vaabenGenhent';
 import { fetchFoedenavne } from './foedenavne';
 import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
@@ -260,6 +261,57 @@ export function compareParentOrder(
 
 // Henter alt fra Supabase og bygger mellem-formen. Kaster ved fejl — kalderen falder tilbage
 // til offline-seed.
+// Let genhentning af våbenlaget (data/vaabenGenhent.ts): samme tabeller og samme opbygning som opstarten nedenfor.
+type Klient = NonNullable<typeof supabase>;
+const VAABEN_PREFIX = 'coat_of_arms:';
+
+// null = kunne ikke hentes; kalderen beholder så det hidtidige våbenlag (ingen tom forside efter et netværksudfald).
+export async function hentVaabenLag(klient: Klient | null = supabase): Promise<VaabenLag | null> {
+  if (!klient) return null; // ingen Supabase-konfiguration (seed)
+  const sb = klient;
+  try {
+    const [arms, vaabenRelationer, slaegter, mediaRelations] = await Promise.all([
+      getAll<RawArms>(() => sb.from('coat_of_arms').select('id,blasonering,note').order('id')),
+      getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
+        sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
+          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
+      getAll<{ id: number; slug: string }>(() => sb.from('slaegt').select('id,slug').order('id')),
+      getAll<RawRelation>(() => sb.from('relation')
+        .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
+        .eq('subjekt_type', 'media').eq('rolle', 'afbildet').eq('objekt_type', 'coat_of_arms').order('id')),
+    ]);
+    const ids = [...new Set(mediaRelations.map((r) => Number(r.subjekt_id)).filter(Number.isFinite))];
+    const [media, varianter] = ids.length ? await Promise.all([
+      getAll<RawMedia>(() => sb.from('media')
+        .select('id,slags,titel,kunstner,datering,storage_path,mime_type,upload_status,maa_publiceres,rettigheder_status,byte_size,bredde,hoejde,created_at')
+        .in('id', ids).order('id')),
+      getAll<{ media_id: number; tier: string; storage_path: string }>(() =>
+        sb.from('media_variant').select('media_id,tier,storage_path').in('media_id', ids).in('tier', ['thumb', 'medium']).order('id'))
+        .catch(() => [] as { media_id: number; tier: string; storage_path: string }[]),
+    ]) : [[] as RawMedia[], [] as { media_id: number; tier: string; storage_path: string }[]];
+    // Samme berigelse med billedstørrelser som load.ts.
+    const sti = (tier: string) => new Map(varianter.filter((v) => v.tier === tier).map((v) => [String(v.media_id), v.storage_path]));
+    const thumb = sti('thumb');
+    const medium = sti('medium');
+    const beriget = media.map((m) => {
+      const t = thumb.get(String(m.id));
+      const md = medium.get(String(m.id));
+      return t || md ? { ...m, thumb_storage_path: t, medium_storage_path: md } : m;
+    });
+    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: beriget, mediaRelations, arms, vaabenRelationer, slaegter });
+    return {
+      vaaben: aux.vaaben,
+      vaabenKoblinger: aux.vaabenKoblinger,
+      slaegtIdBySlug: aux.slaegtIdBySlug,
+      vaabenMedier: Object.fromEntries(Object.entries(aux.mediaByObjekt).filter(([k]) => k.startsWith(VAABEN_PREFIX))),
+      mediaById: aux.mediaById,
+    };
+  } catch (e) {
+    console.warn('[hentVaabenLag] våben kunne ikke genhentes — beholder de hidtidige:', e);
+    return null;
+  }
+}
+
 export async function loadFromSupabase(opts?: {
   includePrivat?: boolean;
   collapse?: boolean; // default true; redaktion slår FRA for at se de separate DB-poster (spec §8)

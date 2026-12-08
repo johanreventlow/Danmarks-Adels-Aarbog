@@ -4,7 +4,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { loadFromSupabase } from '../data/load';
+import { hentVaabenLag, loadFromSupabase } from '../data/load';
+import { medVaabenLag } from '../data/vaabenGenhent';
 // Statisk (tidl. dynamisk `await import`): supabase-klienten indlæses alligevel allerede statisk via
 // data/load, så den dynamiske import sparede intet — og jest (uden vm-modules) kan ikke køre den,
 // hvilket gjorde logout-/login-forløbene utestbare (C8-generationsværnet).
@@ -85,6 +86,10 @@ const udlogget = () => ({
 // identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan
 // en indlæsning startet under redaktørens session lande efter logout og lægge levende personer tilbage.
 let loadGeneration = 0;
+// Våbenlagets genhentning (genhentVaaben): tidspunkt for seneste forsøg og om et kald er undervejs.
+const VAABEN_GENHENT_MS = 30_000;
+let vaabenHentetVed = 0;
+let vaabenHentning = false;
 // Identiteten (bruger-id:rolle), læsermodellen hentes under. RLS afgør, hvilke personer (levende) modellen rummer.
 const identitetAf = (session: Session | null, rolle: Rolle): string | null =>
   session?.user?.id ? `${session.user.id}:${rolle}` : null;
@@ -233,6 +238,9 @@ export type State = TraeTilstand & {
   load: () => Promise<void>;
   loadGeo: () => Promise<void>;
   genhentGeo: () => Promise<void>;
+  // Henter kun slægtens og linjernes våben igen (data/vaabenGenhent.ts), så ændringer i redaktionen ses uden genstart.
+  // Højst én gang pr. VAABEN_GENHENT_MS, medmindre tving er sat (træk-for-at-opdatere).
+  genhentVaaben: (opt?: { tving?: boolean }) => Promise<void>;
   canonicalId: (id: string) => string; // resolv et (evt. alias-)id til dets kanoniske
   hydrateMe: () => Promise<void>;
   setMe: (id: string | null, rolle?: MeRolle) => Promise<void>;
@@ -351,6 +359,7 @@ export const useStore = create<State>((set, get) => ({
       // cold-start) — closuren stashes til et senere loadGeo()-kald ved første kort-brug.
       stashedLoadGeo = res.loadGeo;
       geoGeneration++;
+      vaabenHentetVed = Date.now(); // våbenlaget er netop hentet med modellen
       set({
         status: 'ready',
         source: 'live',
@@ -440,6 +449,24 @@ export const useStore = create<State>((set, get) => ({
         canonicalIdById: {}, // seed har ingen samme_som
         ditStartId: gyldigtDitStart(get(), model),
       });
+    }
+  },
+
+  genhentVaaben: async (opt) => {
+    const s = get();
+    if (s.status !== 'ready' || s.source !== 'live' || !s.aux) return;
+    const nu = Date.now();
+    if (vaabenHentning || (!opt?.tving && nu - vaabenHentetVed < VAABEN_GENHENT_MS)) return;
+    const gen = loadGeneration; // et svar under en anden indlæsning/identitet kasseres (som load)
+    vaabenHentetVed = nu;
+    vaabenHentning = true;
+    try {
+      const lag = await hentVaabenLag();
+      const aux = get().aux;
+      if (!lag || gen !== loadGeneration || !aux) return;
+      set({ aux: medVaabenLag(aux, lag) });
+    } finally {
+      vaabenHentning = false;
     }
   },
 
