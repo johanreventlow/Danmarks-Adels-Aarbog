@@ -1,6 +1,6 @@
 import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
-import { buildModel } from '@daa/core';
+import { buildModel, type Db } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
 import { FlatList, Modal, StyleSheet } from 'react-native';
@@ -444,7 +444,7 @@ const stitrae = buildModel({
 });
 
 // Alma har far (Carl) og mor (Frida). Fridas far (Gorm) står i data, så hendes linje kan følges i Spor.
-const morData = {
+const morData: Db = {
   persons: [
     { ...model.byId['101'], koen: 'kvinde' },
     { ...model.byId['101'], id: '303', name: 'Carl Papirsen', koen: 'mand' },
