@@ -32,6 +32,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from private_io import write_private_replace  # noqa: E402
 
+import krydstjek_placering
 import segment
 from build_source_evidence_manifest import project_rendition
 from ordinals import ordinal_to_int
@@ -372,17 +373,12 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
         })
 
     by_key = {p['record_key']: p for p in placements}
-    flagged: set[str] = set()
-    for pair in parents or []:
-        child, parent = by_key.get(pair['child']), by_key.get(pair['parent'])
-        if child is None or parent is None or child['entry_code'] != parent['entry_code'] \
-                or child['generation_local'] is None or parent['generation_local'] is None:
-            continue
-        if child['generation_local'] != parent['generation_local'] + 1 and child['record_key'] not in flagged:
-            flagged.add(child['record_key'])
-            child['reasons'].append('uenig:foraelder_generation')
-            child['status'] = 'unresolved'
-            disagreements.append({'record_key': child['record_key'], 'field': 'foraelder_generation'})
+    # Samme regel som importkædens krydstjek (krydstjek_placering): barnets slægtled = forælderens + 1.
+    for afviger in krydstjek_placering.krydstjek(parents or [], placements)['afviger']:
+        child = by_key[afviger['record_key']]
+        child['reasons'].append('uenig:foraelder_generation')
+        child['status'] = 'unresolved'
+        disagreements.append({'record_key': child['record_key'], 'field': 'foraelder_generation'})
 
     rendered = {p['record_key'] for p in placements}
     for key in sorted(set(legacy_by_key) - rendered):

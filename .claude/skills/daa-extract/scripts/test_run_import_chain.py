@@ -327,7 +327,7 @@ def test_main_giver_exitkoder(tmp_path):
     assert _main(sti, "--apply", runner=FakeDB(fejl=("trin0", "dry"))) == 2
     assert _main(sti, "--apply", "--stop-foer-s4", runner=FakeDB()) == 0
     assert rc.EXIT == {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3,
-                       "venter_paa_manifest": 4}
+                       "venter_paa_manifest": 4, "venter_paa_krydstjek": 5}
 
 
 # --- afvisning før noget køres ------------------------------------------------------------------------------------------

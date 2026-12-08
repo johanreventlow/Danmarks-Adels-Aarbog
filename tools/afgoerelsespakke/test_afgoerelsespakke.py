@@ -310,3 +310,17 @@ def test_ukendt_klasse_afvises(felt, klasse):
     pkg = _pakke()
     pkg[felt][0]["noegle"] = {**pkg[felt][0]["noegle"], "klasse": klasse}
     assert _kode(pkg) == "PAKKE_KLASSE_UKENDT"
+
+
+# --- 7b L1b: krydstjekkets valg på record_placement ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("valg", ap.KRYDSTJEK_VALG)
+def test_krydstjekvalg_kun_paa_record_placement(valg):
+    pkg = _pakke()
+    pkg["afgoerelser"][0]["valg"] = valg
+    assert _kode(pkg) == "PAKKE_SKEMA_UGYLDIG"  # ingen klasse
+    pkg["afgoerelser"][0]["noegle"] = {**_noegle(1), "klasse": "clause_evidence"}
+    assert _kode(pkg) == "PAKKE_SKEMA_UGYLDIG"
+    pkg["afgoerelser"][0]["noegle"] = {**_noegle(1), "klasse": "record_placement"}
+    ap.validate_package(pkg)

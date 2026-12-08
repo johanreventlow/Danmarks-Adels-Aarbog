@@ -88,6 +88,9 @@ bevaret. Stilvalget gemmes lokalt i browseren.
   efter spec'en §6.5.
 - Reventlow berøres ikke: S4 placerer kun importens egne records. Kravet om at Reventlows preview svarer til dagens
   placeringer skal fortsat gælde, også for de 11 uplacerede.
+- **Målt 7/12 (L1b PR 1, [krydstjek-maaling](superpowers/plans/7b-l1b/krydstjek-maaling.md)):** af de 93 placeringer
+  er 60 testet og 33 utestet; 0 afviger, så intet kort. Reventlow-regressionen giver de 11 afvigere, alle blandt de
+  uplacerede og 0 blandt de 580 placerede. Parkilden genfinder 251 af Reventlows kendte par med 0 forkerte.
 
 ## BESLUTTET: Kortredaktøren bruger detaljekort og stedsøgning via Nominatim (#602, 2026-12-07)
 

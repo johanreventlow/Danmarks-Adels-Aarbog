@@ -24,6 +24,12 @@ IDENTIFICERENDE_FELTER = ("record_key", "persona_key", "indhold_sha256")
 #: build_import_manifest.NOEGLEKONTRAKT (test_noeglekontrakten_og_pakkens_klasser_er_ens).
 KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement")
 KLASSER_UDEN_AFGOERELSE = ("structure_create", "header_evidence")
+#: Krydstjekkets to valg på en record_placement (7b L1b): en post, der fejler krydstjekket, placeres ikke
+#: (`hold_tilbage`: elementet udelades fra S4-manifestet), eller parret afvises (`par_forkert`: placeringen skrives,
+#: men er utestet). De gælder kun klassen record_placement; de øvrige valg (`ja`, `ok`, `nej`) styrer manifestbyggeren.
+PLACERING_HOLD_TILBAGE = "hold_tilbage"
+PLACERING_PAR_FORKERT = "par_forkert"
+KRYDSTJEK_VALG = (PLACERING_HOLD_TILBAGE, PLACERING_PAR_FORKERT)
 _UUID = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -166,6 +172,8 @@ def validate_package(pkg: dict) -> None:
         _skema(a["art"] in ARTER, f"{hvor}: ukendt art {a['art']!r}")
         _skema(a["profile_id"] in profiler, f"{hvor}: profile_id findes ikke i profiles")
         _tjek_noegle(a["noegle"], hvor)
+        _skema(a["valg"] not in KRYDSTJEK_VALG or a["noegle"].get("klasse") == "record_placement",
+               f"{hvor}: valget {a['valg']!r} gælder kun record_placement")
         nøgle = afgoerelse_noegle_tekst(a["art"], a["noegle"])
         if nøgle in set_:
             raise PakkeFejl("PAKKE_DUBLET", f"{hvor}: nøglen findes allerede i arten {a['art']}")
