@@ -1,9 +1,9 @@
 // Slægtens lille mærke (slægtsbjælken, slægtsregistret, personsidens slægtskort).
 // Dekorativt: navnet står altid ved siden af, så billedet har tom alt og aria-hidden.
 // På personsiden får mærket personens linjer med og viser linjens eget våben (personensVaaben i @daa/core).
-// Mærket vises foreløbig i sine egne farver (projektejeren 7/12). Slås årbogstonen til igen, tegnes det gennem
-// årbogsfiltret, så ét farvebillede kan være både våben og mærke; hvert mærke definerer da sit eget filter, fordi et
-// url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde.
+// Mærket vises foreløbig i sine egne farver (projektejeren 7/12), undtagen i slægtsbjælken (aarbogstone, 8/12).
+// Med årbogstone tegnes det gennem årbogsfiltret, så ét farvebillede kan være både våben og mærke; hvert mærke
+// definerer da sit eget filter, fordi et url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde.
 import { useId, type ReactNode } from 'react';
 import { personensVaaben } from '@daa/core';
 import type { Slaegt } from '../data/nav';
