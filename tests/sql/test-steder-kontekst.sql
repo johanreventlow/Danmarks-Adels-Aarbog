@@ -263,5 +263,48 @@ BEGIN
 END
 $t6$;
 
+-- ---------- 7. Faktum på en familie (vielse) og tilbagetrukket konklusion ----------
+-- Partnerne følger med (ordinal-orden, navn, levende), levende = en af dem, uddraget søges i partnernes biografi, og
+-- konklusionens status følger med. Et barn i familien tæller ikke som partner.
+DO $t7$
+DECLARE v_sted bigint; v_fam bigint; v_m bigint; v_k bigint; v_b bigint; v_f bigint; v_a bigint; v jsonb; v_f1 jsonb;
+BEGIN
+  INSERT INTO public.place(navn,type) VALUES ('Testkirke','kirke') RETURNING id INTO v_sted;
+  INSERT INTO public.person(visning_navn, visning_fuldt_navn, levende) VALUES ('Carl', 'Carl Testesen', false) RETURNING id INTO v_m;
+  INSERT INTO public.person(visning_navn, visning_fuldt_navn, levende) VALUES ('Dora', 'Dora Testesen', true) RETURNING id INTO v_k;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Eva', false) RETURNING id INTO v_b;
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_fam;
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,v_k,'partner',2),(v_fam,v_m,'partner',1),(v_fam,v_b,'barn',NULL);
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype,sted_id) VALUES ('family',v_fam,'vielse',v_sted) RETURNING id INTO v_f;
+  INSERT INTO public.assertion(target_type,target_id,date_raw) VALUES ('fact',v_f,'1880') RETURNING id INTO v_a;
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_f,v_a,'tilbagetrukket');
+  INSERT INTO public.narrative(subjekt_type,subjekt_id,source_id,side,tekst)
+    VALUES ('person',v_m,(SELECT min(id) FROM public.source),'9','Han blev viet i Testkirke 1880.');
+
+  v := pg_temp.sk_brug(v_sted);
+  v_f1 := v->'fakta'->0;
+  IF v_f1->>'subjekt_type' <> 'family' OR jsonb_typeof(v_f1->'navn') <> 'null'
+     OR (v_f1->>'levende')::boolean IS NOT TRUE
+     OR v_f1->>'konklusion_status' <> 'tilbagetrukket'
+     OR v_f1->'partnere' <> jsonb_build_array(
+          jsonb_build_object('person_id', v_m, 'navn', 'Carl Testesen', 'levende', false),
+          jsonb_build_object('person_id', v_k, 'navn', 'Dora Testesen', 'levende', true)) THEN
+    RAISE EXCEPTION 'FEJL: familiefaktum er forkert: %', v_f1;
+  END IF;
+  IF jsonb_typeof(v_f1->'narrativ') <> 'object' OR position('Testkirke' in v_f1->'narrativ'->>'uddrag') = 0 THEN
+    RAISE EXCEPTION 'FEJL: familiefaktum skal have uddrag fra en partners biografi: %', v_f1->'narrativ';
+  END IF;
+
+  -- Et personfaktum har ingen partnere.
+  v := pg_temp.sk_brug(pg_temp.sk_id('sted'));
+  IF jsonb_typeof(v->'fakta'->0->'partnere') <> 'null' THEN
+    RAISE EXCEPTION 'FEJL: personfaktum skal have partnere = null: %', v->'fakta'->0;
+  END IF;
+  IF jsonb_typeof(v->'fakta'->1->'kilder'->0->'citation_id') <> 'number' THEN
+    RAISE EXCEPTION 'FEJL: kilder mangler citation_id: %', v->'fakta'->1->'kilder';
+  END IF;
+END
+$t7$;
+
 ROLLBACK;
 \echo 'OK test-steder-kontekst'

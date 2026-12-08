@@ -29225,7 +29225,9 @@ REVOKE ALL ON FUNCTION private.sted_kerneord(text) FROM PUBLIC,anon,authenticate
 -- Hvad bruger stedet? Redaktionens kontekst til Steder-siden (kun læsning): de fakta, der peger på stedet (person, faktatype,
 -- dato fra konklusionens valgte påstand, kilder og side), bogens ordlyd (citat, ellers et uddrag af personens biografi
 -- omkring stedets kerneord), godser (sted eller godssted) med personejere og stedets børnesteder. Redaktionen må se
--- levende; levende-flaget følger med, så siden kan markere dem. Højst 500 fakta (afkortet = true), men antal.fakta er det
+-- levende; levende-flaget følger med, så siden kan markere dem. Fakta på en familie (vielser) får partnerne med navn og
+-- levende-flag, og biografiuddraget søges også i partnernes narrativer. konklusion_status følger med, så et tilbagetrukket
+-- faktum kan markeres. Højst 500 fakta (afkortet = true), men antal.fakta er det
 -- fulde tal. Fejl: Kun redaktion; KORTRED_STED_UKENDT (P0002).
 CREATE OR REPLACE FUNCTION public.red_sted_brug(p_place_id bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $red_sted_brug$
@@ -29249,12 +29251,14 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object(
            'fact_id', t.id, 'faktatype', t.faktatype, 'subjekt_type', t.subjekt_type, 'subjekt_id', t.subjekt_id,
            'navn', t.navn, 'levende', t.levende, 'dato_raw', t.date_raw, 'date_min', t.date_min, 'date_max', t.date_max,
+           'partnere', t.partnere, 'konklusion_status', t.konklusion_status,
            'kilder', t.kilder, 'narrativ', t.narrativ) ORDER BY t.date_min NULLS LAST, t.id), '[]'::jsonb)
     INTO v_fakta
     FROM (
       SELECT f.id, f.faktatype, f.subjekt_type, f.subjekt_id, a.date_raw, a.date_min, a.date_max,
              CASE WHEN f.subjekt_type = 'person' THEN coalesce(pe.visning_fuldt_navn, pe.visning_navn) END AS navn,
-             CASE WHEN f.subjekt_type = 'person' THEN pe.levende END AS levende,
+             CASE WHEN f.subjekt_type = 'person' THEN pe.levende ELSE fp.levende END AS levende,
+             fp.partnere, c.status AS konklusion_status,
              k.kilder,
              CASE WHEN v_kerne IS NOT NULL AND NOT k.har_tekst THEN (
                SELECT jsonb_build_object(
@@ -29264,7 +29268,9 @@ BEGIN
                                   || (CASE WHEN n.pos + length(v_kerne) + 299 < length(n.tekst) THEN '…' ELSE '' END))
                  FROM (SELECT n0.id, n0.source_id, n0.side, n0.tekst, strpos(lower(n0.tekst), lower(v_kerne)) AS pos
                          FROM public.narrative n0
-                        WHERE n0.subjekt_type = f.subjekt_type AND n0.subjekt_id = f.subjekt_id) n
+                        WHERE (n0.subjekt_type, n0.subjekt_id) IN (
+                                SELECT f.subjekt_type, f.subjekt_id
+                                UNION ALL SELECT 'person', u.pid FROM unnest(fp.ider) u(pid))) n
                  LEFT JOIN public.source s2 ON s2.id = n.source_id
                 WHERE n.pos > 0
                 ORDER BY n.id LIMIT 1) END AS narrativ
@@ -29277,9 +29283,15 @@ BEGIN
            ORDER BY (a2.id = c.valgt_assertion_id) DESC NULLS LAST, a2.id
            LIMIT 1) a ON true
         LEFT JOIN public.person pe ON f.subjekt_type = 'person' AND pe.id = f.subjekt_id
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object('person_id', pp.id, 'navn', coalesce(pp.visning_fuldt_navn, pp.visning_navn),
+                                              'levende', pp.levende) ORDER BY fm.ordinal NULLS LAST, pp.id) AS partnere,
+                 bool_or(pp.levende) AS levende, array_agg(pp.id ORDER BY pp.id) AS ider
+            FROM public.family_member fm JOIN public.person pp ON pp.id = fm.person_id
+           WHERE f.subjekt_type = 'family' AND fm.family_id = f.subjekt_id AND fm.rolle = 'partner') fp ON true
         CROSS JOIN LATERAL (
           SELECT coalesce(jsonb_agg(jsonb_build_object(
-                          'assertion_id', a3.id, 'valgt', coalesce(a3.id = c.valgt_assertion_id, false),
+                          'assertion_id', a3.id, 'citation_id', ci.id, 'valgt', coalesce(a3.id = c.valgt_assertion_id, false),
                           'kilde', s.titel, 'side', ci.side, 'citat', ci.citat_tekst)
                         ORDER BY (a3.id IS NOT DISTINCT FROM c.valgt_assertion_id) DESC, s.aar NULLS LAST, ci.id), '[]'::jsonb) AS kilder,
                  coalesce(bool_or(btrim(coalesce(ci.citat_tekst, '')) <> ''), false) AS har_tekst

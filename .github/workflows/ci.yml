@@ -802,7 +802,7 @@ jobs:
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
       - name: Opgradering fra prods skema (steder-kontekst)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 7d7e8519 = main efter #667, prods SQL efter 7/12 §91 (kortredaktoer-602).
+        # 7d7e8519 = grenen feat/kortredaktoer-602's merge af main (#667); dens DB-filer er prods SQL efter 7/12 §91 (kortredaktoer-602).
         # Kortredaktørens upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
         run: bash tests/sql/test-steder-kontekst-upgrade.sh ci_steder_upgrade 7d7e8519
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
