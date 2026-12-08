@@ -1,6 +1,6 @@
 import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
-import { buildModel } from '@daa/core';
+import { buildModel, type Db } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
 import { FlatList, Modal, StyleSheet } from 'react-native';
@@ -443,6 +443,75 @@ const stitrae = buildModel({
   ],
 });
 
+// Alma har far (Carl) og mor (Frida). Fridas far (Gorm) står i data, så hendes linje kan følges i Spor.
+const morData: Db = {
+  persons: [
+    { ...model.byId['101'], koen: 'kvinde' },
+    { ...model.byId['101'], id: '303', name: 'Carl Papirsen', koen: 'mand' },
+    { ...model.byId['101'], id: '404', name: 'Ditmer Stiborg', koen: 'mand' },
+    { ...model.byId['101'], id: '606', name: 'Frida Moderen', koen: 'kvinde' },
+    { ...model.byId['101'], id: '707', name: 'Gorm Morfarsen', koen: 'mand' },
+  ],
+  unions: [
+    { id: 'u1', p1: '303', p2: '606', p2_name: null, year: null },
+    { id: 'u2', p1: '404', p2: null, p2_name: null, year: null },
+    { id: 'u3', p1: '707', p2: null, p2_name: null, year: null },
+  ],
+  parentChild: [
+    { child: '101', parent: '303', union: 'u1' },
+    { child: '101', parent: '606', union: 'u1' },
+    { child: '303', parent: '404', union: 'u2' },
+    { child: '606', parent: '707', union: 'u3' },
+  ],
+};
+const morTrae = buildModel(morData);
+
+test('Fokus viser begge forældre og bedsteforældre på begge sider', async () => {
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Far ▲')).toBeOnTheScreen();
+  expect(view.getByText('Mor ▲')).toBeOnTheScreen();
+  expect(view.getByText('Frida Moderen')).toBeOnTheScreen();
+  expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
+  expect(view.getByText('Morfar: Gorm Morfarsen')).toBeOnTheScreen();
+  fireEvent.press(view.getByText('Frida Moderen'));
+  expect(selectDitFokus(useStore.getState())).toBe('606');
+});
+
+test('Fokus siger det, når bogen ikke angiver moderen', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Far ▲')).toBeOnTheScreen();
+  expect(view.getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
+});
+
+test('Spor viser moderen øverst, og et tryk flytter sporet over på hendes linje', async () => {
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByText('Spor'));
+  expect(useStore.getState().snapPath).toEqual(['404', '303', '101']);
+  expect(view.getByText('sporet følger faderens linje · moderen står øverst')).toBeOnTheScreen();
+  expect(view.getByText('Frida Moderen')).toBeOnTheScreen();
+  fireEvent.press(view.getByText('▲ hendes slægt'));
+  expect(selectDitFokus(useStore.getState())).toBe('606');
+  // Op gennem hende til hendes far; sporet fortsætter ned gennem hendes børn, så Alma står stadig under hende.
+  expect(useStore.getState().snapPath).toEqual(['707', '606', '101']);
+  expect(useStore.getState().snapDepth).toBe(1);
+});
+
+test('Spor: en mor uden egen slægt i data åbner personsiden', async () => {
+  const utenSlaegt = buildModel({
+    persons: morData.persons.filter((p) => p.id !== '707'),
+    unions: morData.unions.filter((u) => u.id !== 'u3'),
+    parentChild: morData.parentChild.filter((pc) => pc.child !== '606'),
+  });
+  useStore.setState({ model: utenSlaegt, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByText('Spor'));
+  await act(async () => fireEvent.press(view.getByText('slægt ikke i stamtavlen ›')));
+  expect(view.getPathname()).toBe('/person/606');
+});
+
 test.each([
   ['Det er mig', 'mig'],
   ['Det er min forfar', 'forfar'],
@@ -648,7 +717,7 @@ test('Slægtskab på personsiden går tilbage til Dit stamtræ med til-parametre
 test('et korttryk flytter fokus, og Slægtskab fra profilen regnes stadig fra mig', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
-  fireEvent.press(view.getByText('Forælder ▲'));
+  fireEvent.press(view.getByText('Far ▲'));
   expect(selectDitFokus(useStore.getState())).toBe('303');
   expect(view.getByRole('button', { name: 'fra Alma Prøvesen' })).toBeOnTheScreen();
 
