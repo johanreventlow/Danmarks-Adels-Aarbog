@@ -37,6 +37,39 @@ hovedpost, der er samme person som en offentlig prod-person, får sin tekst publ
 fordi rettelserne i runde 2 ikke var gennemgået. Runde 3's smallere fund er rettet som reglerne R1-R4 i planens bilag.
 Der kommer ingen runde 4.
 
+## BESLUTTET: Kobberstik med detaljer ved høj zoom og stilvalg i kortredaktøren (#602, 2026-12-07)
+
+**Beslutning.** Læserens kobberstik viser serviceveje, gård- og bydelsnavne samt kirke- og
+herregårdsnavne fra zoom 13 (navnene efter flisernes egen `min_zoom` og under bynavnene, så
+landsbyens navn vinder), og bygninger med omrids samt stiplede markveje, stier og ridestier
+fra zoom 14. Fortove og cykelstier tegnes ikke. Web og mobil bruger samme kortstil.
+
+**Redaktion.** Detaljekortet har tydeligere farver, bygningsomrids og større tekst.
+Redaktøren kan skifte til læserens kort og tilbage med nål, nabopunkter og søgering
+bevaret. Stilvalget gemmes lokalt i browseren.
+
+## BESLUTTET: mobilens årbogsfoto bygges af telefonens egne SVG-filtre, med reserve og en betingelse før drift (#665, 2026-12-07)
+
+> Projektejeren 7/12: »ja, prøv 1b«, efter at have set eksempler på, hvor tæt hver vej kommer. PR #677.
+
+- **Vej 1b:** react-native-svg 15.15.4 har hverken `feComponentTransfer` eller `feTurbulence` nativt. Webbens
+  palettabel tilnærmes derfor med et tredjegradspolynomium pr. kanal, låst så hvid rammer papirfarven præcist. Det
+  regnes ud med `FeColorMatrix` og to `FeComposite arithmetic`-produkter (`aarbogsfotoKaede` i `@daa/feed`).
+  Afvigelse fra web i simulering og måling: ca. 2 trin i gennemsnit (af 255). Intet korn.
+- **To sæt tal, fordi platformene regner forskelligt:** Android regner arithmetic i heltal 0–255 (`k1 = 1/255`), og
+  iPhone regner i lineært lys gennem CoreImage. Begge er særheder ved den version af biblioteket.
+- **Reserve:** er react-native-svg ikke 15.15.4, viser appen originalbillederne (`mobile/src/components/aarbogsfotoVersion.ts`);
+  hellere uden tone end med forkerte farver. En jest-test fejler samtidig. Først når udviklerskærmen `/dev/aarbogsfoto`
+  stemmer med facit på både Android og iPhone, rettes versionstallet.
+- **Betingelse før mobilappen går i drift:** tonen flyttes til en løsning, der ikke afhænger af bibliotekets særheder:
+  Skia (egen shader, præcis tone og korn, større app) eller færdigtonede varianter fra serveren (DDL på
+  `media_variant.tier`, backfill og gengivelse ved hver paletændring). Valget tages, når driftsdatoen nærmer sig
+  (kommentar i #665).
+- **Fravalgt nu:** Skia og servervarianter (se ovenfor), samt en lineær farvematrix (vej 1a, 2–5 trin fra facit) og
+  andengradskurven (op til 23 trin fra facit på iPhone).
+- Billedfeltet måles, og filtret tegnes forfra ved hver ny størrelse, fordi react-native-svg ikke tegner et filter om,
+  når Svg'en ændrer størrelse.
+
 ## BESLUTTET: L1b begynder med placeringens krydstjek og vejen for udskudte rækker (7b, 2026-12-07)
 
 > Projektejeren 7/12: »håndter de to fund efter din anbefaling« (L1a's
@@ -59,6 +92,22 @@ Der kommer ingen runde 4.
   er 60 testet og 33 utestet; 0 afviger, så intet kort. Reventlow-regressionen giver de 11 afvigere, alle blandt de
   uplacerede og 0 blandt de 580 placerede. Parkilden genfinder 251 af Reventlows kendte par med 0 forkerte.
 
+## BESLUTTET: Kortredaktøren bruger detaljekort og stedsøgning via Nominatim (#602, 2026-12-07)
+
+**Beslutning.** Redaktion → Steder bruger Protomaps-standardstilen `light` med DAA's egne
+skrifter. Læserkortene beholder kobberstik-stilen. Redaktøren kan søge efter et sted via
+OpenStreetMaps Nominatim. Et valgt resultat centrerer kortet og viser en ring. Redaktøren
+placerer selv nålen.
+
+**Afgrænsning.** Søgeopslaget er kun tilgængeligt fra redaktørfladen. Søgeteksten er det
+eneste tekstfelt, der sendes. Opslaget kan desuden få et vejledende kortudsnit omkring
+stedets midtpunkt. Der indføres ingen DB-ændring eller anon-grant. Vercels `connect-src`
+tillader `https://nominatim.openstreetmap.org`.
+
+**Drift.** Klienten søger ved Enter eller klik på Søg, sender højst ét kald pr. sekund
+og viser »Søgning: © OpenStreetMap« ved resultaterne. Photon er fravalgt, fordi tjenesten
+drives privat efter fair use-vilkår.
+
 ## BESLUTTET: gennemsigtige uploads gemmes som WebP; ingen særskilt mærkestørrelse (2026-12-07)
 
 > Projektejeren 7/12. PR #670.
@@ -73,7 +122,7 @@ Der kommer ingen runde 4.
 
 ## BESLUTTET: slægtens og linjernes våben er koblinger, ikke filer eller rækkefølge (2026-12-07)
 
-> Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), PR 3 (visning).
+> Projektejeren 7/12. Design: `docs/superpowers/specs/2026-12-07-slaegtens-vaaben-design.md`; PR #660 (DB), #662 (redaktion), #663 (visning).
 
 - Slægtens og hver linjes våben er en `relation` `slaegt|lineage →[vaaben]→ coat_of_arms`, højst én pr. ejer
   (udskudt exclusion constraint). Redaktøren indstiller den i web-redaktionen (»Våben for«, `red_saet_vaaben`).
@@ -109,7 +158,7 @@ Der kommer ingen runde 4.
 
 ## BESLUTTET: feedets billeder vises som trykte årbogsfotos, lightboxen i originalfarver (2026-12-07)
 
-> Projektejeren 7/12, PR #666 (web). Mobil følger i #665.
+> Projektejeren 7/12, PR #666 (web). Mobil: PR #677 (se mobilbeslutningen ovenfor).
 
 - **Alle** billeder i webfeedets billedstribe får tonen »Årbogsfoto«, også våben. Først var våben undtaget, fordi
   tinkturerne bærer betydning. Projektejeren valgte samme dag et samlet udtryk i feedet. Tinkturerne ses i lightboxen,

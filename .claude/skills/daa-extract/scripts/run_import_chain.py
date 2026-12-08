@@ -47,8 +47,12 @@ lavet) en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACER
 (``kaede-kvitteringer.json`` i kørselsmappen: hvert anvendt placeringstrin, original eller afledt manifest, med sine
 record_keys, skrevet privat og atomisk efter anvendelsen eller en ``already_applied``-prøve) skal alle stå i
 ``placerede``; ellers er eksporten fra før S4 (``KAEDE_KRYDSTJEK_EKSPORT_FORAELDET``). Kendt rest: vagt (b) bygger på
-kørselsmappens lokale kvitteringer. Slettes de, og godkendes en forældet eksport, kan en placeret record meldes
-``uafklaret``. PR 4 (Task 20) lukker det ved at lade kæden selv lave eksporten ved porten. Hvert placeringstrin med
+kørselsmappens lokale kvitteringer. Mangler kvitteringen for et anvendt placeringstrin (slettet kvittering, nedbrud
+mellem anvendelse og kvittering, runnerfejl efter commit, ny kørselsmappe eller en kæde fra før kvitteringerne), og
+godkendes en forældet eksport, kan en placeret record meldes ``uafklaret``. Kvitteringerne er heller ikke bundet til
+databasen: genbruges kørselsmappen mod en frisk kopi med samme import, stopper kæden med
+``KAEDE_KRYDSTJEK_EKSPORT_FORAELDET``; brug en ny kørselsmappe. PR 4 (Task 20) lukker resten ved at lade kæden selv
+lave eksporten ved porten. Hvert placeringstrin med
 tilbageholdte får et manifest afledt af de allerede
 verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
 privat og atomisk ved siden af afgørelsesfilen). Holdes alle trinnets placeringer tilbage, springes trinnet over

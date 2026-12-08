@@ -586,8 +586,9 @@ blokken ikke står sidst, og kører `BEGIN` + blok + verify-enhed + `ROLLBACK`/`
 - **Efterkontrol (MCP, læs):** slægten har netop én våbenkobling (→ 3); linjerne uændrede (lineage 4 → 1, 5 → 2).
   Security-advisors: de to nye writere står kun under `authenticated_security_definer_function_executable`, intet under
   anon; performance uden fund om de nye objekter.
-- **Synligt:** intet endnu. Redaktionen (PR #662) viser koblingen og »Sæt som mærke«; læserne (PR #663) skifter fra
-  filer til koblingen, når projektejeren har uploadet farvebillede og mærke på våben 3.
+- **Synligt (7/12):** redaktionen (#662) og læserne (#663) er merget. Projektejeren har lagt ét billede (media 217) på
+  våben 3 og sat det som mærke; det er både farvebillede og mærke (web tegner mærket gennem årbogsfiltret). Linje 1, 2,
+  3 og 7 er koblet til våben 3; linje 4 → 1 og 5 → 2 uændret.
 
 ## 89. Writere til en ny slægts evidens (7b L1a) — blok `import-evidens-l1a` — LIVE i prod (2026-12-04)
 

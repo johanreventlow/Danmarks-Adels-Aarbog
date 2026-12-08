@@ -134,16 +134,18 @@ export function StedPlacering({ role, dryRun, fortryd }: {
           </div>
         ))}
       </div>
-      <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
+      <div data-scroll style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minWidth: 0, overflowY: 'auto' }}>
         {valgtRaekke ? (
           <>
-            <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`} raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} onGem={gem} onFjern={fjern} />
-            <div style={{ padding: '0 22px 22px' }}>
-              <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</div>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
+              <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`} raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} onGem={gem} onFjern={fjern} />
+            </div>
+            <details style={{ flexShrink: 0, padding: '0 22px 12px' }}>
+              <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</summary>
               <HistorikPanel key={`${valgtRaekke.noegle}:${historikRev}`} personId={valgtRaekke.id}
                 subjektType={valgtRaekke.kind === 'gods' ? 'estate' : 'place'} godsIds={godsIder.length > 0 ? godsIder : undefined}
                 onFortryd={fortrydOgGenindlaes} />
-            </div>
+            </details>
           </>
         ) : (
           <div style={{ padding: 24, fontSize: 14, color: T.inkMuted }}>

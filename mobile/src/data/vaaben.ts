@@ -1,4 +1,4 @@
-import { vaabenOversigt } from '@daa/core';
+import { personensVaaben, vaabenOversigt } from '@daa/core';
 import { useObjektMedia } from '../lib/media';
 import type { Aux, RawMedia } from './types';
 
@@ -25,7 +25,10 @@ export function vaabenSideMedier(aux: VaabenAux | null): RawMedia[] {
   return [...prId.values(), ...bogVaaben(aux, new Set(prId.keys()))];
 }
 
-function vaabenForSlug(aux: VaabenAux | null, slug: string, signerede: ReadonlyMap<string, SigneretMedie>) {
+function vaabenForSlug(
+  aux: VaabenAux | null, slug: string, signerede: ReadonlyMap<string, SigneretMedie>,
+  brugbar: (m: { uri: string }) => boolean = (m) => !!m.uri,
+) {
   const medierPrVaaben = Object.fromEntries(vaabenAfbildninger(aux).map(([noegle, medier]) => [
     noegle.slice(PREFIX.length),
     medier.map((media) => {
@@ -40,7 +43,7 @@ function vaabenForSlug(aux: VaabenAux | null, slug: string, signerede: ReadonlyM
     medierPrVaaben,
     linjer: aux?.vaabenLinjer ?? [],
     slaegtId: aux?.slaegtIdBySlug[slug] ?? null,
-    brugbar: (m) => !!m.uri,
+    brugbar,
   });
   return { oversigt, medierPrVaaben };
 }
@@ -61,6 +64,28 @@ export function useSlaegtsVaaben(aux: VaabenAux | null, slug: string) {
   const { items } = useObjektMedia(kobling ? aux?.mediaByObjekt[PREFIX + kobling.vaabenId] ?? INGEN_MEDIER : INGEN_MEDIER);
   const signerede = new Map(items.map((m) => [String(m.media.id), m]));
   return vaabenForSlug(aux, slug, signerede).oversigt.slaegt;
+}
+
+// Personskærmens linjemærker (samme regel som web's slægtskort, personensVaaben i @daa/core): hvert linjenavn får
+// linjens eget våben, og en linje uden eget våben (eller uden entydig lineage, null) får slægtens. Første trin finder,
+// hvilke våbens billeder der skal signeres; andet trin vælger mærket blandt de signerede.
+export function linjeMaerkeMedier(aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[]): RawMedia[] {
+  const { oversigt } = vaabenForSlug(aux, slug, new Map(), () => true);
+  const vaabenIder = new Set(linjeIder.flatMap((id) => personensVaaben(oversigt, id ? [id] : [])?.vaaben.id ?? []));
+  return [...vaabenIder].flatMap((id) => aux?.mediaByObjekt[PREFIX + id] ?? []);
+}
+
+export function linjeMaerker(
+  aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[], signeredeMedier: readonly SigneretMedie[],
+) {
+  const signerede = new Map(signeredeMedier.map((m) => [String(m.media.id), m]));
+  const { oversigt } = vaabenForSlug(aux, slug, signerede);
+  return linjeIder.map((id) => personensVaaben(oversigt, id ? [id] : [])?.maerke ?? null);
+}
+
+export function useLinjeMaerker(aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[]) {
+  const { items } = useObjektMedia(linjeMaerkeMedier(aux, slug, linjeIder));
+  return linjeMaerker(aux, slug, linjeIder, items);
 }
 
 export function variantTitel(v: { note: string; blasonering: string }): string {

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
+
+Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.
+
+- **Mobilens billedstribe** viser alle billeder i årbogstonen. Lightboxen viser originalfarverne, som på web. Mobilen har
+  intet trykkorn, fordi telefonens SVG-filtre ikke kan lave det.
+- **Udviklerskærm** (`/dev/aarbogsfoto`, kun i udviklerbygninger): original, telefonens filter og webfacit side om side.
+  Målt i iPhone-simulatoren afviger maleriet 1,8 trin i gennemsnit fra webfacit (skala 0–255). Afprøvet med prod-data på
+  en rigtig iPhone; Android er ikke afprøvet på en enhed endnu.
+- **Rettet under afprøvningen:** billederne sad i en for smal ramme med beige kant, fordi filtret ikke blev tegnet om,
+  når rammen fik billedets bredde.
+- **Versionsreserve:** tonens tal passer kun til react-native-svg 15.15.4. Med en anden version viser appen
+  originalbillederne, og en test fejler, indtil tonen er afprøvet på telefonerne.
+
 ## 2026-12-07 — Uploadede billeder med gennemsigtig baggrund beholder den (#670)
 
 Et våbenskjold i PNG mistede sin gennemsigtige baggrund ved upload i redaktionen: alle tre størrelser blev gemt som JPEG,
@@ -11,16 +25,16 @@ som ikke kan være gennemsigtig, så hjørnerne blev fyldt ud.
 - Slægtens våben er uploadet igen som WebP (media 220, gennemsigtigt; den lille størrelse 25 KB mod 37 KB før).
   Allerede uploadede billeder ændres ikke af sig selv.
 
-## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, PR 3)
+## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, #663)
 
 Siden gættede før på slægtens våben: Våben-siden tog databasens første våben (den lensgrevelige linjes), og forsiden og
 de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i databasen det.
 
-- **Data (#660):** højst ét våben pr. slægt og pr. linje og højst ét mærke pr. våben. Slægten Reventlow har fået sin egen
+- **Data (#660, i prod 7/12, `database-current-state.md` §90):** højst ét våben pr. slægt og pr. linje og højst ét mærke pr. våben. Slægten Reventlow har fået sin egen
   våbenpost uden blasonering; projektejeren lægger farvebillede og mærke på i redaktionen.
 - **Redaktion (#662):** våbensiden har »Våben for« med slægten og linjerne (navn + kode), og et våbens billede kan
   sættes som mærke. Mobil-redaktion følger i #661.
-- **Visning (web og mobil):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
+- **Visning (web og mobil, #663):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
   mærke, og Våben-siden har slægtens våben øverst, så »Linjernes våben«, »Øvrige gengivelser« og bogens galleri. Uden
   kobling vises monogrammet. Billedfilerne fra #654 og #657 er fjernet.
 - **Ét billede er nok (web):** de små mærker tegnes gennem årbogsfiltret fra #666 (brun tone, uden korn), så ét

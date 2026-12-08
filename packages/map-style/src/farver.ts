@@ -69,3 +69,18 @@ export const KORT_FARVER = {
 
 export const KORT_BLAEK = BLAEK;
 export const KORT_SEPIA = SEPIA;
+
+/** Kontrastfarver til kortredaktørens detaljekort. */
+export const REDAKTOER_FARVER = {
+  earth: '#f6f1e7',
+  water: '#65bfd5',
+  wood_a: '#b7cca7',
+  wood_b: '#84b98b',
+  park_a: '#c4dbb8',
+  park_b: '#88c29f',
+  buildings: '#b8b0a3',
+  bygningsomrids: '#81786c',
+  vejkant: '#b1aaa0',
+  tekst: BLAEK,
+  glorie: '#fff',
+};
