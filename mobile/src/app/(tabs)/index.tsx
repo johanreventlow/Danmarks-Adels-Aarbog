@@ -200,6 +200,7 @@ export default function HomeScreen() {
       ids: [...bookmarkedIdSet],
     });
     setSeed(newSeed(today));
+    void useStore.getState().genhentVaaben({ tving: true }); // slægternes mærker følger redaktionen uden genstart
   }, [today, bookmarkOwnerId, bookmarkHydrationVersion, bookmarkedIdSet]);
 
   const openCard = useCallback(
