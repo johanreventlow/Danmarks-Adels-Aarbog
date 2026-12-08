@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
 import { StedPlacering } from '../StedPlacering';
 
-const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), soeg: vi.fn() }));
+const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), soeg: vi.fn(), brug: vi.fn() }));
 
 vi.mock('../../../data/stedsoeg', async (orig) => ({
   ...(await orig<typeof import('../../../data/stedsoeg')>()),
@@ -16,6 +16,7 @@ vi.mock('../../../data/stedsoeg', async (orig) => ({
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
   hentKortredaktoerListe: mocks.liste,
+  hentStedBrug: mocks.brug,
 }));
 vi.mock('../../../data/redaktionWrite', async (orig) => ({
   ...(await orig<typeof import('../../../data/redaktionWrite')>()),
@@ -56,6 +57,10 @@ const monter = (dryRun = false) => {
 beforeEach(() => {
   mocks.soeg.mockReset().mockResolvedValue([{ navn: 'Testfund', type: 'gård', omraade: 'Testsogn', lat: 55.5, lon: 11.25 }]);
   mocks.liste.mockReset().mockResolvedValue(LISTE);
+  mocks.brug.mockReset().mockResolvedValue({
+    sted: { id: '0', navn: null, type: null, parent_id: null, parent_navn: null },
+    fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false,
+  });
   mocks.submit.mockReset().mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null });
 });
 afterEach(() => cleanup());
@@ -250,6 +255,46 @@ describe('StedPlacering', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
     expect(await screen.findByText(/Dry-run/)).toBeTruthy();
     expect(mocks.liste).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StedPlacering · mistænkelige navne', () => {
+  const MISK: KortListe = {
+    steder: [
+      sted('1', 'Testby', { fakta: 3 }),
+      sted('2', 'i Kbhvn.', { fakta: 2 }),
+      sted('3', 'Adelgade s.st.', { fakta: 1 }),
+    ],
+    godser: [],
+  };
+
+  it('viser årsagerne som lille tekst i rækken, kun for de mistænkelige', async () => {
+    mocks.liste.mockResolvedValue(MISK);
+    monter();
+    expect(await screen.findByText('mistænkeligt: præposition forrest, lille forbogstav, forkortelse')).toBeTruthy();
+    expect(screen.getByText('mistænkeligt: relativ henvisning')).toBeTruthy();
+    expect(screen.getAllByText(/^mistænkeligt:/)).toHaveLength(2);
+  });
+
+  it('»Kun mistænkelige navne« skjuler de rene navne og kan slås fra igen', async () => {
+    mocks.liste.mockResolvedValue(MISK);
+    monter();
+    expect(await screen.findByText('Testby')).toBeTruthy();
+    const boks = screen.getByRole('checkbox', { name: 'Kun mistænkelige navne' });
+    await userEvent.click(boks);
+    expect(screen.queryByText('Testby')).toBeNull();
+    expect(screen.getByText('i Kbhvn.')).toBeTruthy();
+    expect(screen.getByText('Adelgade s.st.')).toBeTruthy();
+    await userEvent.click(boks);
+    expect(screen.getByText('Testby')).toBeTruthy();
+  });
+
+  it('henter stedets brug, når et sted vælges, men ikke for et gods', async () => {
+    monter();
+    await userEvent.click(await screen.findByText('Testgård'));
+    expect(mocks.brug).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText('Teststed'));
+    await waitFor(() => expect(mocks.brug).toHaveBeenCalledWith('3'));
   });
 });
 

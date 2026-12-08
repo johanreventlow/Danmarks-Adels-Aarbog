@@ -9,6 +9,7 @@ import type { HistPost } from '../../data/historik';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
 import { StedDetalje, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
+import { mistaenkeligeNavn } from './stedNavneTjek';
 
 const FILTRE: { key: Filter; label: string }[] = [
   { key: 'mangler', label: 'Mangler på kortet' },
@@ -27,6 +28,7 @@ export function StedPlacering({ role, dryRun, fortryd }: {
   const [indlaesFejl, setIndlaesFejl] = useState('');
   const [filter, setFilter] = useState<Filter>('mangler');
   const [soeg, setSoeg] = useState('');
+  const [kunMistaenkelige, setKunMistaenkelige] = useState(false);
   const [valgt, setValgt] = useState<string | null>(null);
   const [travl, setTravl] = useState(false);
   const [fejl, setFejl] = useState('');
@@ -41,7 +43,15 @@ export function StedPlacering({ role, dryRun, fortryd }: {
   useEffect(() => { void genindlaes(); }, [genindlaes]);
 
   const raekker = useMemo(() => (liste ? byggRaekker(liste) : []), [liste]);
-  const synlige = useMemo(() => filtrerOgSorter(raekker, filter, soeg), [raekker, filter, soeg]);
+  // Årsager til at et navn ser snavset ud (importen: »i Kbhvn.«, »Adelgade s.st.« …), pr. række.
+  const mistanke = useMemo(
+    () => new Map(raekker.map((r) => [r.noegle, r.navn === '(uden navn)' ? [] : mistaenkeligeNavn(r.navn)])),
+    [raekker],
+  );
+  const synlige = useMemo(() => {
+    const liste = filtrerOgSorter(raekker, filter, soeg);
+    return kunMistaenkelige ? liste.filter((r) => (mistanke.get(r.noegle) ?? []).length > 0) : liste;
+  }, [raekker, filter, soeg, kunMistaenkelige, mistanke]);
   const valgtRaekke = raekker.find((r) => r.noegle === valgt) ?? null;
 
   const naboer = useMemo(() => {
@@ -116,6 +126,9 @@ export function StedPlacering({ role, dryRun, fortryd }: {
             <button key={f.key} type="button" aria-pressed={filter === f.key} style={chip(filter === f.key)} onClick={() => setFilter(f.key)}>{f.label}</button>
           ))}
         </div>
+        <label style={{ display: 'block', fontSize: 13, color: T.ink, marginTop: 8 }}>
+          <input type="checkbox" checked={kunMistaenkelige} onChange={(e) => setKunMistaenkelige(e.target.checked)} /> Kun mistænkelige navne
+        </label>
         <input aria-label="Søg på navn" placeholder="Søg på navn" value={soeg} onChange={(e) => setSoeg(e.target.value)}
           style={{ width: '100%', margin: '10px 0', fontSize: 14, border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px', background: '#fff' }} />
         {indlaesFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>{indlaesFejl}</div> : null}
@@ -131,6 +144,9 @@ export function StedPlacering({ role, dryRun, fortryd }: {
               {r.status === 'laant' ? ` · vises ved ${r.laantFra}` : ''}
               {r.laast ? ' · låst' : ''}
             </div>
+            {(mistanke.get(r.noegle) ?? []).length > 0 ? (
+              <div style={{ fontSize: 11.5, color: T.inkMuted }}>mistænkeligt: {(mistanke.get(r.noegle) ?? []).join(', ')}</div>
+            ) : null}
           </div>
         ))}
       </div>
