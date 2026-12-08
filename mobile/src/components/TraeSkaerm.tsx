@@ -1,5 +1,5 @@
 // Stamtræ (README §5.2) — tre varianter + §9.2 linje-hop.
-//  A · Fokus     — lodret kort-fokus (bedsteforælder→forælder→søskende→børn); søskende og børn i Aarbogens
+//  A · Fokus     — lodret kort-fokus (bedsteforældre→begge forældre→søskende→børn); søskende og børn i Aarbogens
 //                  rækkefølge med »Kun i …«-mærket (paritetsplanens batch 6).
 //  B · Kolonner  — vandret-scrollende drill-down kolonner, én pr. generation.
 //  C · Spor      — fuldskærms native snap-scroll-spor (lodret=generation, vandret=søskende;
@@ -172,6 +172,7 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
   const setFocus = useStore((s) => s.setFocus);
   const view = useMemo(() => (focusId ? treeFocusA(model, focusId) : null), [model, focusId]);
   const fam = useMemo(() => (view?.focus ? byggFokusRaekker(model, view.focus.id) : null), [model, view]);
+  const bedste = useMemo(() => (fam ? bedsteforaeldre(model, fam.foraeldre) : []), [model, fam]);
   // Personen i fokus centreres i søskenderækken, og siden rulles til toppen, så kortet aldrig gemmer sig ude i siden
   // eller under skærmen efter et skift (»Skift«, forælder/bedsteforælder, søskende). Kortenes placering måles ved layout.
   const yderRef = useRef<ScrollView>(null);
@@ -193,32 +194,50 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
   return (
     <ScrollView ref={yderRef} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 }}>
       <CenterKicker text="Aner" style={{ marginTop: 6, marginBottom: 2 }} />
-      {view.grandparent ? (
+      {/* Bedsteforældre: én pille pr. kendt forælder til hver forælder (farfar/farmor, morfar/mormor). Mødre er oftest
+          indgiftede, og deres forældre står sjældent i stamtavlen — så morsiden er i praksis tom. */}
+      {bedste.length ? (
         <>
-          <Pressable style={styles.grandPill} onPress={() => setFocus(view.grandparent!.id)}>
-            <Mono size={13} color={Colors.inkMuted}>▲</Mono>
-            <Serif size={15} color="#5a5246">{view.grandparent.name}</Serif>
-          </Pressable>
+          <View style={styles.foraelderRaekke}>
+            {bedste.map((b) => (
+              <Pressable key={b.person.id} style={styles.grandPill} onPress={() => setFocus(b.person.id)}>
+                <Mono size={13} color={Colors.inkMuted}>▲</Mono>
+                <Serif size={15} color="#5a5246">{b.rolle}: {b.person.name}</Serif>
+              </Pressable>
+            ))}
+          </View>
           <Connector height={14} />
         </>
       ) : null}
-      {view.parent ? (
+      {/* Forældre fra @daa/core's byggFokusRaekker — begge forældre som på web's fokus-stamtræ, med stiplet kant ved
+          usikkert slægtskab og bogens forbehold, når en forælder ikke er angivet. */}
+      {fam && (fam.foraeldre.length || fam.manglendeForaelder) ? (
         <>
-          <Pressable style={styles.parentCard} onPress={() => setFocus(view.parent!.id)}>
-            <View>
-              <Kicker size={8.5} color={Colors.goldInk} style={{ letterSpacing: 8.5 * 0.12 }}>Forælder ▲</Kicker>
-              <Serif size={19} style={{ marginTop: 1, lineHeight: 20 }}>{view.parent.name}</Serif>
-              {view.parent.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>{view.parent.years}</Mono> : null}
-            </View>
-          </Pressable>
-          <Connector height={18} />
+          <View style={styles.foraelderRaekke}>
+            {fam.foraeldre.map((p) => (
+              <Pressable key={p.person.id} style={[styles.parentCard, p.konf ? styles.parentCardUsikker : null]} onPress={() => setFocus(p.person.id)}>
+                <View>
+                  <Kicker size={8.5} color={Colors.goldInk} style={{ letterSpacing: 8.5 * 0.12 }}>{p.rolle} ▲</Kicker>
+                  <Serif size={19} style={{ marginTop: 1, lineHeight: 20 }}>{p.person.name}</Serif>
+                  {p.person.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.person.years}</Mono> : null}
+                  {p.konf ? <Mono size={8.5} color={Colors.danger} style={{ marginTop: 3, letterSpacing: 0.6, textTransform: 'uppercase' }}>{p.konf}</Mono> : null}
+                </View>
+              </Pressable>
+            ))}
+            {fam.manglendeForaelder ? (
+              <View style={styles.parentMangler}>
+                <Mono size={10.5} color={Colors.inkMuted}>{fam.manglendeForaelder}</Mono>
+              </View>
+            ) : null}
+          </View>
+          {fam.foraeldre.length ? <Connector height={18} /> : null}
         </>
       ) : null}
       <CenterKicker text="Denne generation ◂ ▸" style={{ marginVertical: 8 }} />
       <ScrollView ref={raekkeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}
         onLayout={(e) => { raekkeBredde.current = e.nativeEvent.layout.width; centrer(focusId, false); }}>
-        {view.siblings.map((s) => (
-          <SiblingCard key={s.id} onLayout={(x, w) => { kortPos.current[s.id] = { x, w }; if (s.id === focusId) centrer(s.id, false); }} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} kunIFejl={kunIAeldreTekst(model, s.id)?.fejl} titel={traeTitel(model, s.id)} selected={s.id === view.focus!.id} onFocus={() => (s.id === view.focus!.id ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
+        {(fam?.soeskende ?? []).map(({ person: s, halv, konf, iFokus }) => (
+          <SiblingCard key={s.id} onLayout={(x, w) => { kortPos.current[s.id] = { x, w }; if (s.id === focusId) centrer(s.id, false); }} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} kunIFejl={kunIAeldreTekst(model, s.id)?.fejl} titel={traeTitel(model, s.id)} halv={halv} konf={konf} selected={iFokus} onFocus={() => (iFokus ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
         ))}
       </ScrollView>
       {/* Ægteskaber og børn pr. ægteskab fra @daa/core's byggFokusRaekker — samme rækker som personskærmen og web's
@@ -435,6 +454,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   );
   const moveSnapGen = useStore((s) => s.moveSnapGen);
   const moveSnapSib = useStore((s) => s.moveSnapSib);
+  const setFocus = useStore((s) => s.setFocus);
 
   // Hver generation (depth d) = en vandret snap-ScrollView med ALLE søskende; den valgte
   // centreres. d=0 er kun roden. Rækkefølgen er bogens (boernIBogensOrden); først i bogen = indeks 0.
@@ -485,6 +505,16 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
   const gen = snapDepth + 1;
   const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje);
+  // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
+  // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
+  // er født i slægten), flytter et tryk sporet over på hendes linje; ellers åbner det hendes personside.
+  const andenForaelder = useMemo(() => {
+    if (!focusPerson) return null;
+    const p = parentsOf(model, focusPerson.id).find((x) => x.id !== focusPerson.parentId);
+    if (!p) return null;
+    const rolle = p.koen === 'mand' ? 'Far' : p.koen === 'kvinde' ? 'Mor' : 'Forælder';
+    return { person: p, rolle, harSlaegt: parentsOf(model, p.id).length > 0 };
+  }, [model, focusPerson]);
 
   return (
     <View style={styles.snapContainer} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
@@ -598,16 +628,40 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
         </View>
       ) : null}
       {/* Top-overlay */}
-      <View style={styles.snapTop} pointerEvents="none">
-        <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.16, textTransform: 'uppercase' }}>
-          Gen {gen}{linje ? ` · ${linjeNavn[linje] ?? `Linje ${linje}`}` : ''}
-        </Mono>
-        <View style={{ flex: 1 }} />
-        {focusPerson ? <Serif size={13} italic color={Colors.inkMuted} numberOfLines={1} style={{ maxWidth: 155, fontFamily: Fonts.serifItalic }}>{focusPerson.name}</Serif> : null}
+      <View style={styles.snapTopBox} pointerEvents="box-none">
+        <View style={styles.snapTop} pointerEvents="none">
+          <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.16, textTransform: 'uppercase' }}>
+            Gen {gen}{linje ? ` · ${linjeNavn[linje] ?? `Linje ${linje}`}` : ''}
+          </Mono>
+          <View style={{ flex: 1 }} />
+          {focusPerson ? <Serif size={13} italic color={Colors.inkMuted} numberOfLines={1} style={{ maxWidth: 155, fontFamily: Fonts.serifItalic }}>{focusPerson.name}</Serif> : null}
+        </View>
+        {andenForaelder ? (
+          <Pressable
+            style={styles.snapAnden}
+            accessibilityRole="button"
+            accessibilityHint={andenForaelder.harSlaegt ? 'Flytter sporet over på denne forælders slægtslinje' : 'Åbner personsiden'}
+            onPress={() => {
+              if (andenForaelder.harSlaegt) { setFocus(andenForaelder.person.id); haptic(); }
+              else router.push(`/person/${andenForaelder.person.id}`);
+            }}>
+            <Mono size={9} color={Colors.inkMuted} style={{ letterSpacing: 9 * 0.08, textTransform: 'uppercase' }}>{andenForaelder.rolle}</Mono>
+            <Serif size={14} numberOfLines={1} style={{ flexShrink: 1 }}>{andenForaelder.person.name}</Serif>
+            <View style={{ flex: 1 }} />
+            <Mono size={9} color={andenForaelder.harSlaegt ? Colors.bordeaux : Colors.inkMuted} style={{ letterSpacing: 9 * 0.06 }}>
+              {andenForaelder.harSlaegt ? (andenForaelder.rolle === 'Mor' ? '▲ hendes slægt' : '▲ følg linjen') : 'slægt ikke i stamtavlen ›'}
+            </Mono>
+          </Pressable>
+        ) : null}
       </View>
       {/* Bund-hjælpetekst */}
       <Mono size={8} color="#bcae93" style={styles.snapHint} pointerEvents="none">
         træk ↕ generationer · ↔ søskende · tryk for profil
+      </Mono>
+      {/* Forklaring på, at Spor er én linje: årbogens stamtavle følger faderens linje, og indgiftede mødres egen slægt
+          står kun i data, når de selv er født i slægten (5 af 222 mødre i prod, 8/12). */}
+      <Mono size={8} color="#bcae93" style={[styles.snapHint, { bottom: 26 }]} pointerEvents="none">
+        sporet følger faderens linje · moderen står øverst
       </Mono>
     </View>
   );
@@ -639,7 +693,20 @@ function Connector({ height, style }: { height: number; style?: object }) {
   return <View style={[styles.connector, { height }, style]} />;
 }
 
-function SiblingCard({ person, childCount, kunI, kunIFejl, titel, selected, onFocus, onOpen, onLayout }: { person: ModelPerson; childCount: number; kunI?: string; kunIFejl?: boolean; titel: string | null; selected: boolean; onFocus: () => void; onOpen: () => void; onLayout?: (x: number, w: number) => void }) {
+// Bedsteforældre som piller over forældrene: hver forælders egne forældre, med rollen set fra barnebarnet.
+function bedsteforaeldre(model: Model, foraeldre: { person: ModelPerson; rolle: 'Far' | 'Mor' | 'Forælder' }[]) {
+  const ud: { person: ModelPerson; rolle: string }[] = [];
+  for (const f of foraeldre) {
+    const side = f.rolle === 'Far' ? 'Far' : f.rolle === 'Mor' ? 'Mor' : null;
+    for (const b of parentsOf(model, f.person.id)) {
+      const led = b.koen === 'mand' ? 'far' : b.koen === 'kvinde' ? 'mor' : 'forælder';
+      ud.push({ person: b, rolle: side ? `${side}${led}` : `Bedste${led}` });
+    }
+  }
+  return ud;
+}
+
+function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, selected, onFocus, onOpen, onLayout }: { person: ModelPerson; childCount: number; kunI?: string; kunIFejl?: boolean; titel: string | null; halv?: boolean; konf?: string; selected: boolean; onFocus: () => void; onOpen: () => void; onLayout?: (x: number, w: number) => void }) {
   return (
     <Pressable onPress={onFocus} onLayout={(e) => onLayout?.(e.nativeEvent.layout.x, e.nativeEvent.layout.width)} style={[styles.sibCard, selected ? styles.sibCardSelected : styles.sibCardIdle]}>
       {selected ? <Mono size={8} color={Colors.bordeaux} style={{ position: 'absolute', top: 11, right: 12, letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
@@ -647,6 +714,8 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, selected, onFo
       {person.years ? <Mono size={10.5} color={Colors.inkMuted} style={{ marginTop: 4 }}>{person.years}</Mono> : null}
       {titel ? <BtnLabel size={12} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
       {kunI ? <Mono size={9} color={kunIFejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI}</Mono> : null}
+      {halv ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>halvsøskende</Mono> : null}
+      {konf ? <Mono size={9} color={Colors.danger} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{konf}</Mono> : null}
       {childCount ? <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 8 }}>↓ {childCount} {childCount === 1 ? 'barn' : 'børn'}</Mono> : null}
       {selected ? <Pressable onPress={onOpen} style={styles.openBtn}><BtnLabel size={12} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel></Pressable> : null}
     </Pressable>
@@ -671,8 +740,11 @@ const styles = StyleSheet.create({
   linjeChipActive: { backgroundColor: Colors.bordeaux, borderColor: Colors.bordeaux },
   linjeChipIdle: { backgroundColor: Colors.surfaceSunken, borderColor: Border.light },
   connector: { width: 1, backgroundColor: 'rgba(34,31,26,0.22)', alignSelf: 'center', marginVertical: 5 },
-  grandPill: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
-  parentCard: { alignSelf: 'center', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 14, paddingVertical: 11, paddingLeft: 12, paddingRight: 16, ...Shadow.card },
+  grandPill: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
+  foraelderRaekke: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
+  parentCardUsikker: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.danger },
+  parentMangler: { justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: Border.medium, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 },
+  parentCard: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 14, paddingVertical: 11, paddingLeft: 12, paddingRight: 16, ...Shadow.card },
   sibCard: { width: 178, borderRadius: 16, paddingVertical: 16, paddingHorizontal: 15, borderWidth: 1.5 },
   sibCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
   sibCardSelected: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux, ...Shadow.cardSelected },
@@ -702,7 +774,11 @@ const styles = StyleSheet.create({
   // marginTop = -(højde/2) - FRAME_NUDGE; nudge løfter rammen op så det centrerede kort lander inni den.
   snapFrame: { position: 'absolute', left: '50%', top: '50%', width: 166, height: 118, marginLeft: -83 + FRAME_NUDGE_X, marginTop: -59 - FRAME_NUDGE, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
   // Tæt baggrund: kort og tekst, der ruller ind under, gjorde »Gen N · linje« ulæselig (telefontest 29/11).
-  snapTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 9, paddingBottom: 9,
-    backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, zIndex: 5 },
+  snapTopBox: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5 },
+  // Den anden forælder (i praksis moderen) under topbjælken; samme tætte baggrund, så kortene ikke skinner igennem.
+  snapAnden: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: NavigationSize.pressTarget, paddingHorizontal: 16,
+    backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
+  snapTop: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 9, paddingBottom: 9,
+    backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
   snapHint: { position: 'absolute', bottom: 10, left: 0, right: 0, textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
 });
