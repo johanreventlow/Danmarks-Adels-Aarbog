@@ -2,6 +2,41 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: L1b-planens ni punkter (7b, 2026-12-07)
+
+> Projektejeren 7/12 valgte anbefalingen i alle ni punkter i
+> [L1b-planen](superpowers/plans/2026-12-07-7b-l1b-rygrad.md) (måling på kopi 3 i planens indledning).
+
+1. **Krydstjekket er et trin i kæden mellem S3 og S4**, ikke en ændring af `record_placement_plan` (i prod §89).
+   Det præciserer posten nedenfor. Virkningen er den samme: en post, der fejler, placeres ikke og går på kort.
+2. **Parkilden er børneklausulen i postteksten** (58 af 86 testet, 0 afvigere), med entydigt S3-navnematch som
+   supplement. Placeringer uden par bliver placeret og mærket »utestet«, men får ingen forældrefamilie i L1b.
+3. **Udskudte rækker gælder kun familieled** til en offentlig person. Fakta eller medlemskab på en offentlig person
+   stopper importen (`UDSKUDT_IKKE_TILLADT`).
+4. **Dødsgrundlaget følger spec'ens regel** (G14, E15). Det giver ca. 29 kort på de nye slægter.
+5. **Klyngning i to led.** Led A samler hovedposterne før S5. Led B samler ægtefællerne efter relationspersonas.
+   Det afviger fra spec'ens ordlyd, fordi relationspersonas kræver hovedpersonens accepterede identitet.
+6. **Kerneforslag accepteres bundet til den godkendte S3-pakke** (`pakke-accept-v1` og pakkens sha). Det gælder navn,
+   fødsel og død.
+7. **Køn er en arbejdsværdi sat af reglen `koen-v1`.** Uenighed eller ingen kilde giver kort.
+8. **Kildehenvisningen er label med side + promotionsbinding.** Bogtekst kopieres ikke ind i `citat_tekst`.
+9. **Genkørsel efter fortrydelse genåbner samme import** (`fortrudt` → `forberedt`).
+
+**Gennemsynspunkterne (a)-(d) (projektejeren 7/12):** (a)-(c) ja. Det betyder:
+- accept af ægteskaber, der får en familie, og af ægtefællernes årstal;
+- ændringer i prod-funktionerne `decide_source_persona_identity`, `relation_binding_state`,
+  `validate_reimport_authorization_payload` og eventuelt `red_fortryd_change_set`;
+- de fem unummererede får ingen placering, og deres slægt vælges på kort.
+
+(d) »jeg synes ikke det er noget problem at posten bare bliver publiceret, hvis man kan. Ellers så vent til L2.« En
+hovedpost, der er samme person som en offentlig prod-person, får sin tekst publiceret på den person ved aktiveringen
+(planens Task 4b). Fakta, familier og medlemskab venter til L2. Task 4b bygges kun, hvis gate-målingen finder mindst
+én sådan post.
+
+**Reviewbudget overskredet med projektejerens tilladelse (7/12):** planen fik tre Codex-runder i stedet for to,
+fordi rettelserne i runde 2 ikke var gennemgået. Runde 3's smallere fund er rettet som reglerne R1-R4 i planens bilag.
+Der kommer ingen runde 4.
+
 ## BESLUTTET: Kobberstik med detaljer ved høj zoom og stilvalg i kortredaktøren (#602, 2026-12-07)
 
 **Beslutning.** Læserens kobberstik viser serviceveje, gård- og bydelsnavne samt kirke- og
