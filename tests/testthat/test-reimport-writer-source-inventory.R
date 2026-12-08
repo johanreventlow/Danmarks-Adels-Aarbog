@@ -563,9 +563,11 @@ L1A_WRAPPERS <- c("public.red_apply_reimport_structure_create", "public.red_appl
 testthat::test_that("L1a writers carry no edition literal beyond the classified generic invariants (schema and migration)", {
   # generic_invariant: header_kuld er slag nr. 3 i headerkortet (record_placement_plan); i migrationsblokken står desuden de to
   # generiske expected_counts-aritetskontroller (validate_reimport_authorization_payload og red_reimport_batch_result), som
-  # schemaets ældre sektioner allerede klassificerer i inventaret ovenfor.
+  # schemaets ældre sektioner allerede klassificerer i inventaret ovenfor. generic_invariant: private.sted_kerneord (blok
+  # steder-kontekst, efter L1a i schema.sql) giver NULL for et kerneord under 3 tegn — en længdegrænse, ikke et source_id.
   forventet <- list(
-    "l1a-schema" = "l1a-schema/private.record_placement_plan#1/integer_3/001",
+    "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
+                     "l1a-schema/private.sted_kerneord#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"))
