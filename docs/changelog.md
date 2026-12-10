@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-10 — Tegn og lag på Slægtens kort (#652, PR #689)
+
+Slægtens kort viste ens bordeaux prikker, så man ikke kunne se, hvad der skete hvor, og samme begivenhed fra to udgaver
+blev talt to gange. Kort spor 4, del 1 (design `docs/superpowers/specs/2026-12-10-kort-spor4-tegn-og-lag-design.md`).
+Kun web; mobilen følger i #688. Ingen databaseændring.
+
+- **Segl pr. sted:** ✱ fødsel/dåb, ⚭ vielse, † død, † over gravhøj for begravelse/bisættelse, gods som prik med
+  guldvimpel. Tallet er antal personer + godser; steder med flere slags får et samlet segl med små tegn, og klynger viser
+  summen. Usikre steder er hule, steder uden årstal i den valgte periode grå.
+- **Lagvælger** ved periodevælgeren med begivenhedstal pr. slags; slukkede chips beholder deres tal. Overskriften tæller
+  steder, og »Vis også dem uden årstal« tæller personer + godser på de grå steder.
+- **Boks ved klik** med stedets personer (år og tegn) og godser som links; ét sted med én person eller ét gods åbner
+  direkte. Gælder også godslisten, når flere godser deler sted.
+- **Dubletter:** samme person, slags og sted fra to udgaver tæller én gang (`samlKortSteder` i `@daa/core`).
+- **Linjefiltret** viser nu kun vielser, hvor en af parterne hører til linjen.
+- Minikort og det forstørrede kort viser ingen tal og ingen boks. Seglene ligger i `@daa/map-style/tegn`, som ikke
+  trækker grundkortet ind i startbundtet.
+
 ## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
 
 Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.
