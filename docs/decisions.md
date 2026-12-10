@@ -2,6 +2,23 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: tegn og lag på Slægtens kort — segl pr. sted, tallet er personer + godser (#652, 2026-12-10)
+
+> Projektejeren 10/12: segl (udkast B), boks ved klik (valg A), tallet = personer + godser, mobil i eget issue (#688).
+> Design `docs/superpowers/specs/2026-12-10-kort-spor4-tegn-og-lag-design.md`; web i PR #689.
+
+- Al tælling og samling ligger i `samlKortSteder` (`@daa/core`), så web og mobil tæller ens. Samme person, slags og
+  sted fra to udgaver tæller én gang; en vielse genkendes på parret, ikke på familierækken.
+- Et sted er kun fyldt, når alle dets viste punkter er sikre (invariant 7); klynger er altid fyldte, fordi godser ofte
+  låner sognets punkt, og næsten alle klynger ellers ville blive hule.
+- Linjefiltret viser kun vielser, hvor en af parterne hører til linjen (før: alle vielser).
+- Slukkede chips beholder deres tal: chipsene er også signaturforklaring.
+- Godslisten åbner boksen, når flere godser deler sted; ét gods åbner direkte.
+- Minikort og det forstørrede kort viser intet tal og ingen boks (en vielse ville ellers vise »2« på én persons kort).
+- Seglene ligger i `@daa/map-style/tegn` uden grundkortet, fordi chipsene er i startbundtet; SVG'erne er i dobbelt
+  opløsning og registreres med `pixelRatio: 2`.
+- Udskudte småfund fra reviewene står i #691.
+
 ## BESLUTTET: L1b-planens ni punkter (7b, 2026-12-07)
 
 > Projektejeren 7/12 valgte anbefalingen i alle ni punkter i
