@@ -44,6 +44,12 @@ overlever sammenlægningen. (Øvrige læsere — `DetailPanel.tsx`, `Folgesvend.
 - **Huse og palæer får ingen adresse i navnet**; byen er forælder, adressen læses i konteksten (»Brugt af«).
 - **#332/#334** (to »Reventlowske palæer« under København): uafklaret, begge beholdes (issue #686).
 
+## Ikke-mål
+
+- **Sted i faktumlinjen** (»Bisat 29. juni 1700 · Slesvig Domkirke (koret)«): issue #687, efter fase 4, så læseren ikke
+  ser rå stednavne. Genbruger detaljen herfra og en regel mod gentagelse (mønster `staarITeksten`).
+- Geokodning (spor 2/#659), opdeling af »flere steder«-fakta, og faktumopgaverne i #686.
+
 ## Invariant 1 (decisions-linje)
 
 At flytte et faktums `sted_id` — ved sammenlægning eller flytning — er **identitetsafklaring af en opslagspost**, ikke en
