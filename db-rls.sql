@@ -809,6 +809,8 @@ BEGIN
     'public.red_placer_gods(bigint,double precision,double precision,text)',
     'public.red_sted_brug(bigint)',
     'public.red_sted_navneformer(bigint)',
+    'public.red_ret_sted(bigint,text,text,bigint)',
+    'public.red_opret_sted(text,text,bigint)',
     'public.red_saet_portraet(bigint,bigint)',
     'public.red_saet_vaaben(text,bigint,bigint)',
     'public.red_saet_vaabenmaerke(bigint,bigint)',

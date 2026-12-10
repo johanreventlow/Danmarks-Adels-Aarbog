@@ -828,5 +828,237 @@ BEGIN
 END
 $t13f$;
 
+-- 14. ret_opret: red_ret_sted og red_opret_sted. Klientkald som redaktionen; app.change_set_id nulstilles mellem kald, så
+-- hvert kald får sit eget sæt (sæt-id i sn.cs).
+CREATE FUNCTION pg_temp.sn_kald(p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE v jsonb;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  SET LOCAL ROLE authenticated;
+  EXECUTE p_sql INTO v;
+  RESET ROLE;
+  PERFORM set_config('sn.cs', coalesce(current_setting('app.change_set_id', true), ''), true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  RETURN v;
+END
+$f$;
+
+DO $t14$
+DECLARE
+  v_sogn bigint; v_x bigint; v_barn bigint; v_p1 bigint; v_p2 bigint; v_rel bigint; v_tom bigint; v_f bigint; v_ny bigint;
+  v_lx bigint; v_lpar bigint; v_frie bigint; v_borte bigint; v_t1 bigint; v_t2 bigint; v_par1 bigint; v_par2 bigint;
+  v_r jsonb; v_r2 jsonb; v_cs1 bigint; v_cs2 bigint; v_n int; v_d text; v_src bigint; v_imp uuid := gen_random_uuid();
+  v_p jsonb := jsonb_build_array(jsonb_build_object('profile_id', 'sn-profil-t4', 'profile_sha256', repeat('b', 64)));
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Testsogn Ret', 'sogn') RETURNING id INTO v_sogn;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Rettestad', 'by', v_sogn) RETURNING id INTO v_x;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Rettebarn', 'by', v_x) RETURNING id INTO v_barn;
+
+  -- Rettigheder: medlem afvist, gæst uden EXECUTE.
+  PERFORM pg_temp.sn_afvist('red_ret_sted som medlem', format($q$SELECT public.red_ret_sted(%s,'X','by',%s)$q$, v_x, v_sogn), 'P0001', 'Kun redaktion', 'medlem');
+  PERFORM pg_temp.sn_afvist('red_opret_sted som medlem', format($q$SELECT public.red_opret_sted('Medlemsby','by',%s)$q$, v_sogn), 'P0001', 'Kun redaktion', 'medlem');
+  PERFORM pg_temp.sn_afvist('red_ret_sted som gæst', format($q$SELECT public.red_ret_sted(%s,'X','by',%s)$q$, v_x, v_sogn), '42501', NULL, 'gaest');
+  PERFORM pg_temp.sn_afvist('red_opret_sted som gæst', 'SELECT public.red_opret_sted(''Gæstby'',''by'')', '42501', NULL, 'gaest');
+
+  -- Omdøb X -> Y: det gamle navn bliver en navneform (redaktion, opslag).
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, ' Nyttestad ', 'by', %s)$q$, v_x, v_sogn));
+  v_cs1 := current_setting('sn.cs')::bigint;
+  IF (v_r->>'id')::bigint <> v_x OR v_r->>'gammel_navneform_id' IS NULL THEN RAISE EXCEPTION 'FEJL: omdøb gav %', v_r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_x AND navn = 'Nyttestad' AND type = 'by' AND parent_id = v_sogn) THEN
+    RAISE EXCEPTION 'FEJL: omdøb ændrede ikke stedet (eller trimmede ikke navnet)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform n WHERE n.id = (v_r->>'gammel_navneform_id')::bigint AND n.place_id = v_x
+                    AND n.navneform = 'Rettestad' AND n.oprindelse = 'redaktion' AND n.opslag AND n.detalje IS NULL) THEN
+    RAISE EXCEPTION 'FEJL: det gamle navn er ikke gemt som redaktionsform med opslag';
+  END IF;
+  IF (SELECT count(*) FROM public.change_set WHERE id = v_cs1 AND operation = 'steder' AND subjekt_type = 'place' AND subjekt_id = v_x) <> 1 THEN
+    RAISE EXCEPTION 'FEJL: omdøb skrev ikke ét ændringssæt med operation steder';
+  END IF;
+
+  -- Omdøb tilbage til X: ingen dubletform (formen X findes, Y tilføjes); eget ændringssæt.
+  v_r2 := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'by', %s)$q$, v_x, v_sogn));
+  v_cs2 := current_setting('sn.cs')::bigint;
+  IF v_cs2 = v_cs1 THEN RAISE EXCEPTION 'FEJL: to omdøbninger lander i samme ændringssæt'; END IF;
+  IF (v_r2->>'gammel_navneform_id')::bigint IS NULL OR (v_r2->>'gammel_navneform_id') = (v_r->>'gammel_navneform_id') THEN
+    RAISE EXCEPTION 'FEJL: tilbageomdøbning gav %', v_r2;
+  END IF;
+  IF (SELECT count(*) FROM public.place_navneform WHERE place_id = v_x) <> 2
+     OR (SELECT count(*) FROM public.place_navneform WHERE place_id = v_x AND private.stedform_norm(navneform) = 'rettestad') <> 1
+     OR (SELECT count(*) FROM public.place_navneform WHERE place_id = v_x AND private.stedform_norm(navneform) = 'nyttestad') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: tilbageomdøbning gav dubletform eller manglede formen for det gamle navn';
+  END IF;
+  -- Intet at ændre: intet sæt, ingen form. Kun skrivemåde (store/små bogstaver): ingen form.
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'by', %s)$q$, v_x, v_sogn));
+  IF (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n OR v_r->>'gammel_navneform_id' IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: en uændret omdøbning skrev et sæt';
+  END IF;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'RETTESTAD', 'by', %s)$q$, v_x, v_sogn));
+  IF v_r->>'gammel_navneform_id' IS NOT NULL OR (SELECT count(*) FROM public.place_navneform WHERE place_id = v_x) <> 2 THEN
+    RAISE EXCEPTION 'FEJL: en rettelse af skrivemåde gav en navneform';
+  END IF;
+
+  -- Type og forælder kan rettes uden navneskifte (ingen form).
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Rettebarn', 'bydel', %s)$q$, v_barn, v_x));
+  IF v_r->>'gammel_navneform_id' IS NOT NULL OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_barn AND type = 'bydel') THEN
+    RAISE EXCEPTION 'FEJL: typerettelse gav form eller ændrede ikke typen';
+  END IF;
+
+  -- NULL/blankt gammelt navn: ingen form.
+  INSERT INTO public.place(navn, type, parent_id) VALUES (NULL, 'by', v_sogn) RETURNING id INTO v_tom;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Navnløsby', 'by', %s)$q$, v_tom, v_sogn));
+  IF v_r->>'gammel_navneform_id' IS NOT NULL OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_tom)
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_tom AND navn = 'Navnløsby') THEN
+    RAISE EXCEPTION 'FEJL: NULL-navn gav en navneform (eller omdøbte ikke)';
+  END IF;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('   ', 'by', v_sogn) RETURNING id INTO v_tom;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Blankløsby', 'by', %s)$q$, v_tom, v_sogn));
+  IF v_r->>'gammel_navneform_id' IS NOT NULL OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_tom) THEN
+    RAISE EXCEPTION 'FEJL: blankt navn gav en navneform';
+  END IF;
+
+  -- Relativt sted omdøbes: ingen form.
+  INSERT INTO public.place(navn, type) VALUES ('s.st.', 'relativ_henvisning') RETURNING id INTO v_rel;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'smst.', 'relativ_henvisning', NULL)$q$, v_rel));
+  IF v_r->>'gammel_navneform_id' IS NOT NULL OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_rel)
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_rel AND navn = 'smst.') THEN
+    RAISE EXCEPTION 'FEJL: omdøbning af et relativt sted gav en navneform';
+  END IF;
+  -- Et sted med former kan ikke blive relativt (eksisterende regel); et uden former, der bliver relativt, får ingen form.
+  PERFORM pg_temp.sn_afvist('sted med former bliver relativt', format($q$SELECT public.red_ret_sted(%s, 's.m.', 'relativ_henvisning', NULL)$q$, v_x), '22023', 'PLACE_RELATIV');
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Bliverrelativ', 'by', v_sogn) RETURNING id INTO v_f;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 's.å.', 'relativ_henvisning', NULL)$q$, v_f));
+  IF v_r->>'gammel_navneform_id' IS NOT NULL OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_f) THEN
+    RAISE EXCEPTION 'FEJL: et sted, der bliver relativt, fik en navneform';
+  END IF;
+
+  -- Dublet: samme normaliserede navn + forælder + type som et andet sted.
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Dubletby', 'by', v_sogn) RETURNING id INTO v_p1;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Andendubletby', 'by', v_sogn) RETURNING id INTO v_p2;
+  PERFORM pg_temp.sn_afvist('omdøb til et andet steds navn+forælder+type',
+    format($q$SELECT public.red_ret_sted(%s, '  DUBLETBY', 'by', %s)$q$, v_p2, v_sogn), '23505', 'PLACE_DUBLET');
+  IF (SELECT navn FROM public.place WHERE id = v_p2) <> 'Andendubletby' OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_p2) THEN
+    RAISE EXCEPTION 'FEJL: en afvist dublet skrev noget';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  v_d := pg_temp.sn_afvist_detalje('dublet bærer id', format($q$SELECT public.red_ret_sted(%s, 'Dubletby', 'by', %s)$q$, v_p2, v_sogn), '23505', 'PLACE_DUBLET');
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  IF v_d IS NULL OR strpos(v_d, v_p1::text) = 0 THEN RAISE EXCEPTION 'FEJL: PLACE_DUBLET bærer ikke stedets id (%)', v_d; END IF;
+  -- Anden type eller anden forælder er ikke en dublet.
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Dubletby', 'gods', %s)$q$, v_p2, v_sogn));
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Dubletby', 'by', %s)$q$, v_p2, v_x));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_p2 AND navn = 'Dubletby' AND type = 'by' AND parent_id = v_x) THEN
+    RAISE EXCEPTION 'FEJL: samme navn under en anden forælder blev afvist eller ikke skrevet';
+  END IF;
+
+  -- Validering.
+  PERFORM pg_temp.sn_afvist('ukendt sted', 'SELECT public.red_ret_sted(-1,''X'',''by'',NULL)', 'P0002', 'PLACE_UKENDT');
+  PERFORM pg_temp.sn_afvist('tomt navn', format($q$SELECT public.red_ret_sted(%s, '  ', 'by', %s)$q$, v_x, v_sogn), '22023', 'PLACE_NAVN_TOMT');
+  PERFORM pg_temp.sn_afvist('NULL-navn', format($q$SELECT public.red_ret_sted(%s, NULL, 'by', %s)$q$, v_x, v_sogn), '22023', 'PLACE_NAVN_TOMT');
+  PERFORM pg_temp.sn_afvist('ukendt type', format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'findesikke', %s)$q$, v_x, v_sogn), '22023', 'PLACE_TYPE_UGYLDIG');
+  PERFORM pg_temp.sn_afvist('forælder er efterkommer', format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'by', %s)$q$, v_x, v_barn), '23514', 'PLACE_PARENT_CYKEL');
+  PERFORM pg_temp.sn_afvist('relativ forælder', format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'by', %s)$q$, v_x, v_rel), '22023', 'PLACE_RELATIV');
+  PERFORM pg_temp.sn_afvist('ukendt forælder', format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'by', -1)$q$, v_x), 'P0002', 'PLACE_FORAELDER_UKENDT');
+  -- En forælder, der netop er sammenlagt væk (slettet) i et tidligere sæt.
+  INSERT INTO public.place(navn, type) VALUES ('Sammenlagtsogn', 'sogn') RETURNING id INTO v_borte;
+  DELETE FROM public.place WHERE id = v_borte;
+  PERFORM pg_temp.sn_afvist('sammenlagt forælder (ret)', format($q$SELECT public.red_ret_sted(%s, 'Rettestad', 'by', %s)$q$, v_x, v_borte), 'P0002', 'PLACE_FORAELDER_UKENDT');
+  PERFORM pg_temp.sn_afvist('sammenlagt forælder (opret)', format($q$SELECT public.red_opret_sted('Orfanby', 'by', %s)$q$, v_borte), 'P0002', 'PLACE_FORAELDER_UKENDT');
+  PERFORM pg_temp.sn_afvist('opret: tomt navn', 'SELECT public.red_opret_sted(''  '', ''by'')', '22023', 'PLACE_NAVN_TOMT');
+  PERFORM pg_temp.sn_afvist('opret: ukendt type', 'SELECT public.red_opret_sted(''Typefejl'', ''findesikke'')', '22023', 'PLACE_TYPE_UGYLDIG');
+  PERFORM pg_temp.sn_afvist('opret: relativ forælder', format($q$SELECT public.red_opret_sted('Relbarn', 'by', %s)$q$, v_rel), '22023', 'PLACE_RELATIV');
+
+  -- Opret: to gange giver samme id (ny=false) og kun ét sæt; anden type -> konflikt med id i DETAIL.
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_opret_sted(' Opretby ', 'by', %s)$q$, v_sogn));
+  IF NOT (v_r->>'ny')::boolean OR (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n + 1
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = (v_r->>'id')::bigint AND navn = 'Opretby' AND type = 'by' AND parent_id = v_sogn) THEN
+    RAISE EXCEPTION 'FEJL: red_opret_sted oprettede ikke ét sted med ét sæt: %', v_r;
+  END IF;
+  v_ny := (v_r->>'id')::bigint;
+  v_r2 := pg_temp.sn_kald(format($q$SELECT public.red_opret_sted('OPRETBY', 'by', %s)$q$, v_sogn));
+  IF (v_r2->>'id')::bigint <> v_ny OR (v_r2->>'ny')::boolean OR (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n + 1
+     OR (SELECT count(*) FROM public.place WHERE parent_id = v_sogn AND private.stedform_norm(navn) = 'opretby') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: red_opret_sted to gange gav ikke samme id uden nyt sæt: %', v_r2;
+  END IF;
+  PERFORM pg_temp.sn_afvist('opret: anden type', format($q$SELECT public.red_opret_sted('Opretby', 'gods', %s)$q$, v_sogn), '23505', 'PLACE_TYPE_KONFLIKT');
+  PERFORM pg_temp.sn_afvist('opret: ingen type mod eksisterende type', format($q$SELECT public.red_opret_sted('Opretby', NULL, %s)$q$, v_sogn), '23505', 'PLACE_TYPE_KONFLIKT');
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  v_d := pg_temp.sn_afvist_detalje('konflikt bærer id', format($q$SELECT public.red_opret_sted('Opretby', 'gods', %s)$q$, v_sogn), '23505', 'PLACE_TYPE_KONFLIKT');
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  IF v_d IS NULL OR strpos(v_d, v_ny::text) = 0 THEN RAISE EXCEPTION 'FEJL: PLACE_TYPE_KONFLIKT bærer ikke stedets id (%)', v_d; END IF;
+  -- Uden forælder og uden type.
+  v_r := pg_temp.sn_kald('SELECT public.red_opret_sted(''Rodsted'', NULL)');
+  v_r2 := pg_temp.sn_kald('SELECT public.red_opret_sted(''rodsted'', NULL, NULL)');
+  IF NOT (v_r->>'ny')::boolean OR (v_r2->>'ny')::boolean OR v_r->>'id' <> v_r2->>'id' THEN RAISE EXCEPTION 'FEJL: opret uden forælder og type: % / %', v_r, v_r2; END IF;
+
+  -- Flere kandidater (indsat direkte som ejer): to af samme type, eller to uden en af den ønskede type.
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Tvillingby', 'by', v_sogn) RETURNING id INTO v_t1;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('tvillingby', 'by', v_sogn) RETURNING id INTO v_t2;
+  PERFORM pg_temp.sn_afvist('to kandidater af samme type', format($q$SELECT public.red_opret_sted('Tvillingby', 'by', %s)$q$, v_sogn), '23505', 'PLACE_FLERE_KANDIDATER');
+  PERFORM pg_temp.sn_afvist('to kandidater, ingen af ønsket type', format($q$SELECT public.red_opret_sted('Tvillingby', 'kirke', %s)$q$, v_sogn), '23505', 'PLACE_FLERE_KANDIDATER');
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Parby', 'by', v_sogn) RETURNING id INTO v_par1;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Parby', 'gods', v_sogn) RETURNING id INTO v_par2;
+  PERFORM pg_temp.sn_afvist('to kandidater af forskellig type', format($q$SELECT public.red_opret_sted('Parby', 'kirke', %s)$q$, v_sogn), '23505', 'PLACE_FLERE_KANDIDATER');
+  -- Én af den ønskede type blandt flere: entydigt genbrug.
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_opret_sted('Parby', 'gods', %s)$q$, v_sogn));
+  IF (v_r->>'id')::bigint <> v_par2 OR (v_r->>'ny')::boolean THEN RAISE EXCEPTION 'FEJL: entydig kandidat af ønsket type blev ikke genbrugt: %', v_r; END IF;
+  -- Relative steder er ikke kandidater.
+  INSERT INTO public.place(navn, type) VALUES ('s.st.', 'relativ_henvisning') RETURNING id INTO v_f;
+  v_r := pg_temp.sn_kald('SELECT public.red_opret_sted(''s.st.'', ''by'')');
+  IF NOT (v_r->>'ny')::boolean OR (v_r->>'id')::bigint = v_f THEN RAISE EXCEPTION 'FEJL: et relativt sted blev genbrugt som kandidat'; END IF;
+
+  -- 7b: stedet, en ny forælder, forælderen ved oprettelse og et genbrugt sted.
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Laastby', 'by', v_sogn) RETURNING id INTO v_lx;
+  INSERT INTO public.place(navn, type) VALUES ('Laastsogn', 'sogn') RETURNING id INTO v_lpar;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Friby', 'by', v_sogn) RETURNING id INTO v_frie;
+  INSERT INTO public.source(titel) VALUES ('Testkilde (steder-navneform, ret_opret)') RETURNING id INTO v_src;
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO private.creation_import(id,import_key,source_id,profiles,profiles_sha256,status,principal_id)
+    VALUES (v_imp,'sn-t4-import',v_src,v_p,private.reimport_canonical_json_sha256(v_p),'skrevet',gen_random_uuid());
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+    VALUES (v_imp,gen_random_uuid(),1,'place',jsonb_build_object('id',v_lx),'INSERT','slettes',true);
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+    VALUES (v_imp,gen_random_uuid(),2,'place',jsonb_build_object('id',v_lpar),'INSERT','slettes',true);
+  SET LOCAL session_replication_role = origin;
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  PERFORM pg_temp.sn_afvist('7b-låst sted omdøbes', format($q$SELECT public.red_ret_sted(%s, 'Laastby2', 'by', %s)$q$, v_lx, v_sogn), '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_afvist('flyttes under 7b-låst forælder', format($q$SELECT public.red_ret_sted(%s, 'Friby', 'by', %s)$q$, v_frie, v_lpar), '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_afvist('opret under 7b-låst forælder', format($q$SELECT public.red_opret_sted('Laastbarn', 'by', %s)$q$, v_lpar), '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_afvist('opret genbruger 7b-låst sted', format($q$SELECT public.red_opret_sted('Laastby', 'by', %s)$q$, v_sogn), '55000', 'PLACE_7B_LAAST');
+  IF (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n OR (SELECT parent_id FROM public.place WHERE id = v_frie) <> v_sogn THEN
+    RAISE EXCEPTION 'FEJL: en 7b-afvisning skrev noget';
+  END IF;
+  -- Et lukket vindue låser ikke.
+  UPDATE private.creation_import SET vindue_lukket_at = clock_timestamp(), vindue_lukket_grund = 'sn-test-t4' WHERE id = v_imp;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Laastby2', 'by', %s)$q$, v_lx, v_lpar));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_lx AND navn = 'Laastby2' AND parent_id = v_lpar) THEN
+    RAISE EXCEPTION 'FEJL: omdøbning efter lukket 7b-vindue lykkedes ikke';
+  END IF;
+
+  -- Fortryd af omdøbningen (eget sæt): gammelt navn tilbage, formen væk.
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Fortrydstad', 'by', v_sogn) RETURNING id INTO v_f;
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_ret_sted(%s, 'Fortrydnavn', 'by', %s)$q$, v_f, v_sogn));
+  v_cs1 := current_setting('sn.cs')::bigint;
+  IF (SELECT count(*) FROM public.place_navneform WHERE place_id = v_f) <> 1 THEN RAISE EXCEPTION 'FEJL: fortryd-fixturen mangler formen'; END IF;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs1));
+  IF (v_r->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: fortryd af omdøbningen gav divergenser: %', v_r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_f AND navn = 'Fortrydstad')
+     OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_f) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af omdøbningen gav ikke det gamle navn uden form';
+  END IF;
+  -- Fortryd af en oprettelse: stedet væk.
+  v_r := pg_temp.sn_kald(format($q$SELECT public.red_opret_sted('Fortrydoprettet', 'by', %s)$q$, v_sogn));
+  v_ny := (v_r->>'id')::bigint;
+  v_cs2 := current_setting('sn.cs')::bigint;
+  IF v_cs2 = v_cs1 THEN RAISE EXCEPTION 'FEJL: oprettelse og omdøbning i samme sæt'; END IF;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs2));
+  IF (v_r->>'divergenser')::int <> 0 OR EXISTS (SELECT 1 FROM public.place WHERE id = v_ny) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af en oprettelse fjernede ikke stedet: %', v_r;
+  END IF;
+END
+$t14$;
+
 ROLLBACK;
 \echo 'OK test-steder-navneform'

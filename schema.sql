@@ -3940,6 +3940,160 @@ REVOKE ALL ON FUNCTION public.red_sted_navneformer(bigint) FROM PUBLIC,anon,auth
 GRANT EXECUTE ON FUNCTION public.red_sted_navneformer(bigint) TO authenticated;
 -- ===== slut: steder-navneform: læsning =====
 
+-- ===== steder-navneform: omdøb og opret steder (red_ret_sted, red_opret_sted) =====
+-- Omdøb/type/forælder for ét sted. Det gamle navn gemmes som navneform (oprindelse redaktion, opslag = true), hvis en form
+-- med samme normaliserede tekst ikke allerede findes — medmindre stedet er eller bliver relativ_henvisning, det gamle
+-- navn er NULL/blankt eller er en relativ ordlyd, eller navnet kun ændres i skrivemåde (samme normaliserede tekst).
+-- Afviser en ændring, der giver samme normaliserede navn + forælder + type som et andet (ikke-relativt) sted (PLACE_DUBLET,
+-- id i DETAIL; redaktøren sammenlægger). Intet at ændre: intet ændringssæt. Returnerer {id, gammel_navneform_id}
+-- (formen for det gamle navn, ny eller eksisterende; NULL når ingen form hører til navneskiftet).
+-- Låse: fortryd/slet-låsen delt, så strukturlåsen (private.steder_struktur_laas), så rækken (og forælderen delt).
+-- 7b: stedet, den nye forælder og en eksisterende form for det gamle navn.
+-- Fejl: Kun redaktion; PLACE_UKENDT (P0002), PLACE_NAVN_TOMT, PLACE_TYPE_UGYLDIG (22023), PLACE_FORAELDER_UKENDT (P0002),
+-- PLACE_RELATIV (22023), PLACE_PARENT_CYKEL (23514), PLACE_DUBLET (23505), PLACE_7B_LAAST (55000).
+CREATE OR REPLACE FUNCTION public.red_ret_sted(p_id bigint, p_navn text, p_type text, p_parent_id bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_ret_sted$
+DECLARE v_gl public.place%ROWTYPE; v_navn text; v_ptype text; v_dub bigint; v_form bigint; v_giver_form boolean;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT * INTO v_gl FROM public.place p WHERE p.id = p_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_UKENDT: sted % findes ikke', p_id USING ERRCODE = 'P0002';
+  END IF;
+  v_navn := nullif(btrim(p_navn), '');
+  IF v_navn IS NULL THEN
+    RAISE EXCEPTION 'PLACE_NAVN_TOMT: et sted skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  IF p_type IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'place_type' AND v.code = p_type) THEN
+    RAISE EXCEPTION 'PLACE_TYPE_UGYLDIG: »%« er ikke en stedtype', p_type USING ERRCODE = '22023';
+  END IF;
+  IF p_parent_id IS NOT NULL AND p_parent_id <> p_id THEN
+    SELECT p.type INTO v_ptype FROM public.place p WHERE p.id = p_parent_id FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'PLACE_FORAELDER_UKENDT: forælder % findes ikke', p_parent_id USING ERRCODE = 'P0002';
+    END IF;
+    IF v_ptype = 'relativ_henvisning' THEN
+      RAISE EXCEPTION 'PLACE_RELATIV: sted % er en relativ henvisning og kan ikke være forælder', p_parent_id USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  -- 7b: stedet selv og en ny forælder (en ny reference til en importeret række ville blokere 7b-fortryd).
+  IF private.kortred_7b_aaben('place', p_id) THEN
+    RAISE EXCEPTION 'PLACE_7B_LAAST: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_id USING ERRCODE = '55000';
+  END IF;
+  IF p_parent_id IS NOT NULL AND p_parent_id IS DISTINCT FROM v_gl.parent_id
+     AND private.kortred_7b_aaben('place', p_parent_id) THEN
+    RAISE EXCEPTION 'PLACE_7B_LAAST: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_parent_id USING ERRCODE = '55000';
+  END IF;
+  IF v_navn IS NOT DISTINCT FROM v_gl.navn AND p_type IS NOT DISTINCT FROM v_gl.type
+     AND p_parent_id IS NOT DISTINCT FROM v_gl.parent_id THEN
+    RETURN jsonb_build_object('id', p_id, 'gammel_navneform_id', NULL);  -- intet at ændre: intet ændringssæt
+  END IF;
+  -- Dubletkontrol under strukturlåsen: samme normaliserede navn + forælder + type som et andet, ikke-relativt sted.
+  IF p_type IS DISTINCT FROM 'relativ_henvisning' THEN
+    SELECT q.id INTO v_dub FROM public.place q
+     WHERE q.id <> p_id
+       AND private.stedform_norm(q.navn) = private.stedform_norm(v_navn)
+       AND q.parent_id IS NOT DISTINCT FROM p_parent_id
+       AND q.type IS NOT DISTINCT FROM p_type
+     ORDER BY q.id LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION 'PLACE_DUBLET: et sted med navnet % og samme forælder og type findes allerede (sted %)', v_navn, v_dub
+        USING ERRCODE = '23505', DETAIL = format('place_id=%s', v_dub), HINT = 'Læg stederne sammen i stedet.';
+    END IF;
+  END IF;
+  -- Det gamle navn bliver en navneform, når stedet hverken er eller bliver relativt, navnet findes og ikke er en relativ
+  -- ordlyd, og den nye tekst ikke blot er samme navn i anden skrivemåde.
+  v_giver_form := v_gl.type IS DISTINCT FROM 'relativ_henvisning' AND p_type IS DISTINCT FROM 'relativ_henvisning'
+                  AND nullif(btrim(v_gl.navn), '') IS NOT NULL
+                  AND NOT private.er_relativ_ordlyd(v_gl.navn)
+                  AND private.stedform_norm(v_gl.navn) IS DISTINCT FROM private.stedform_norm(v_navn);
+  IF v_giver_form THEN
+    SELECT n.id INTO v_form FROM public.place_navneform n
+     WHERE n.place_id = p_id AND private.stedform_norm(n.navneform) = private.stedform_norm(v_gl.navn);
+    IF v_form IS NOT NULL AND private.kortred_7b_aaben('place_navneform', v_form) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_form USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  PERFORM begin_change_set('steder',
+    CASE WHEN v_navn IS DISTINCT FROM v_gl.navn THEN format('Omdøbte sted %s fra %s til %s', p_id, coalesce(v_gl.navn, '(uden navn)'), v_navn)
+         ELSE format('Rettede type eller forælder for sted %s (%s)', p_id, v_navn) END,
+    'place', p_id);
+  IF v_giver_form AND v_form IS NULL THEN
+    INSERT INTO public.place_navneform(place_id, navneform, oprindelse, opslag)
+    VALUES (p_id, btrim(v_gl.navn), 'redaktion', true) RETURNING id INTO v_form;
+  END IF;
+  UPDATE public.place SET navn = v_navn, type = p_type, parent_id = p_parent_id WHERE id = p_id;
+  RETURN jsonb_build_object('id', p_id, 'gammel_navneform_id', v_form);
+END
+$red_ret_sted$;
+REVOKE ALL ON FUNCTION public.red_ret_sted(bigint,text,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_sted(bigint,text,text,bigint) TO authenticated;
+
+-- Opret et sted — eller genbrug det: findes et ikke-relativt sted med samme normaliserede navn under samme forælder og
+-- samme type, returneres det ({id, ny: false}) og intet skrives (intet ændringssæt). Findes ingen af samme type, men ét
+-- med en anden (eller ingen) type: PLACE_TYPE_KONFLIKT (id i DETAIL). To eller flere kandidater uden en entydig
+-- af samme type: PLACE_FLERE_KANDIDATER. Serialiseret af strukturlåsen, så to samtidige kald ikke begge finder nul.
+-- Låse: fortryd/slet-låsen delt, så strukturlåsen (private.steder_struktur_laas), så forælderen delt.
+-- 7b: forælderen og et genbrugt sted.
+-- Fejl: Kun redaktion; PLACE_NAVN_TOMT, PLACE_TYPE_UGYLDIG, PLACE_RELATIV (22023), PLACE_FORAELDER_UKENDT (P0002),
+-- PLACE_TYPE_KONFLIKT, PLACE_FLERE_KANDIDATER (23505), PLACE_7B_LAAST (55000).
+CREATE OR REPLACE FUNCTION public.red_opret_sted(p_navn text, p_type text, p_parent_id bigint DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_opret_sted$
+DECLARE v_navn text; v_ptype text; v_ids bigint[]; v_samme bigint[]; v_id bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  v_navn := nullif(btrim(p_navn), '');
+  IF v_navn IS NULL THEN
+    RAISE EXCEPTION 'PLACE_NAVN_TOMT: et nyt sted skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  IF p_type IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'place_type' AND v.code = p_type) THEN
+    RAISE EXCEPTION 'PLACE_TYPE_UGYLDIG: »%« er ikke en stedtype', p_type USING ERRCODE = '22023';
+  END IF;
+  IF p_parent_id IS NOT NULL THEN
+    SELECT p.type INTO v_ptype FROM public.place p WHERE p.id = p_parent_id FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'PLACE_FORAELDER_UKENDT: forælder % findes ikke', p_parent_id USING ERRCODE = 'P0002';
+    END IF;
+    IF v_ptype = 'relativ_henvisning' THEN
+      RAISE EXCEPTION 'PLACE_RELATIV: sted % er en relativ henvisning og kan ikke være forælder', p_parent_id USING ERRCODE = '22023';
+    END IF;
+    IF private.kortred_7b_aaben('place', p_parent_id) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_parent_id USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  SELECT array_agg(q.id ORDER BY q.id), array_agg(q.id ORDER BY q.id) FILTER (WHERE q.type IS NOT DISTINCT FROM p_type)
+    INTO v_ids, v_samme
+    FROM public.place q
+   WHERE private.stedform_norm(q.navn) = private.stedform_norm(v_navn)
+     AND q.parent_id IS NOT DISTINCT FROM p_parent_id
+     AND q.type IS DISTINCT FROM 'relativ_henvisning';
+  IF cardinality(coalesce(v_samme, '{}')) = 1 THEN
+    IF private.kortred_7b_aaben('place', v_samme[1]) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_samme[1] USING ERRCODE = '55000';
+    END IF;
+    RETURN jsonb_build_object('id', v_samme[1], 'ny', false);
+  ELSIF cardinality(coalesce(v_ids, '{}')) >= 2 THEN
+    RAISE EXCEPTION 'PLACE_FLERE_KANDIDATER: % steder med navnet % og samme forælder findes allerede', cardinality(v_ids), v_navn
+      USING ERRCODE = '23505', DETAIL = format('place_ids=%s', array_to_string(v_ids, ',')),
+            HINT = 'Læg de eksisterende steder sammen først.';
+  ELSIF cardinality(coalesce(v_ids, '{}')) = 1 THEN
+    RAISE EXCEPTION 'PLACE_TYPE_KONFLIKT: et sted med navnet % og samme forælder findes allerede med en anden type (sted %)', v_navn, v_ids[1]
+      USING ERRCODE = '23505', DETAIL = format('place_id=%s', v_ids[1]),
+            HINT = 'Genbrug stedet eller ret dets type.';
+  END IF;
+  PERFORM begin_change_set('steder', format('Oprettede sted %s', v_navn), 'place', NULL);
+  INSERT INTO public.place(navn, type, parent_id) VALUES (v_navn, p_type, p_parent_id) RETURNING id INTO v_id;
+  RETURN jsonb_build_object('id', v_id, 'ny', true);
+END
+$red_opret_sted$;
+REVOKE ALL ON FUNCTION public.red_opret_sted(text,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticated;
+-- ===== slut: steder-navneform: omdøb og opret =====
+
 -- ---------- GENERISK RELATION ----------
 CREATE TABLE relation (
   id            BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,

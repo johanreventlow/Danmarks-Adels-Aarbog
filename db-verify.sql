@@ -3202,6 +3202,8 @@ DECLARE
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_sted_brug(bigint)'::regprocedure,
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres sidst
+    to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),  -- steder-navneform, defineres sidst
+    to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -15671,6 +15673,24 @@ BEGIN
                  WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_sted_navneformer skal kun kunne kaldes af authenticated';
   END IF;
+
+  -- Skrivere (Task 4): red_ret_sted og red_opret_sted findes som SECURITY DEFINER med search_path=public og kan kun kaldes af
+  -- authenticated (strukturlåsen dækkes af lås-kontrollen nedenfor).
+  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),
+                           to_regprocedure('public.red_opret_sted(text,text,bigint)')] LOOP
+    IF f IS NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — public.red_ret_sted(bigint,text,text,bigint) eller public.red_opret_sted(text,text,bigint) mangler';
+    END IF;
+    IF NOT (SELECT p.prosecdef AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal være SECURITY DEFINER og have search_path=public', f;
+    END IF;
+    IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('service_role', f, 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal kun kunne kaldes af authenticated', f;
+    END IF;
+  END LOOP;
 
   -- Datadrevet læsegate: koblinger, hvis faktum IKKE er offentligt (entitet_offentlig, samme funktion som fact's anon- og
   -- auth-politikker), må hverken ses i fact_stedform, place_navneform (former, der kun er koblet til skjulte fakta) eller
