@@ -808,6 +808,7 @@ BEGIN
     'public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
     'public.red_placer_gods(bigint,double precision,double precision,text)',
     'public.red_sted_brug(bigint)',
+    'public.red_sted_navneformer(bigint)',
     'public.red_saet_portraet(bigint,bigint)',
     'public.red_saet_vaaben(text,bigint,bigint)',
     'public.red_saet_vaabenmaerke(bigint,bigint)',
@@ -1112,11 +1113,24 @@ GRANT EXECUTE ON FUNCTION red_publicer_udgave(bigint) TO authenticated;
 ALTER TABLE version_pk_registry ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON version_pk_registry FROM anon, authenticated;
 
--- Steder fase 3 (#602): navneformer og faktummenes koblinger til dem. Deny-all (RLS slået til, ingen politik, ingen
--- tabelrettigheder) indtil Task 2's læsepolitikker; al adgang går via SECURITY DEFINER-writere og -læsere.
+-- Steder fase 3 (#602): navneformer og faktummenes koblinger til dem. Deny-all for skrivning (RLS slået til, ingen
+-- tabelrettigheder); læsning kun via kolonne-grants og politikker nedenfor, skrivning via SECURITY DEFINER-writere.
 ALTER TABLE public.place_navneform ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.fact_stedform ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authenticated;
+-- Læsning (Task 2): kun kolonne-SELECT på id/detalje og fact_id/navneform_id (tabelretten er tilbagekaldt ovenfor), og
+-- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
+-- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
+-- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
+GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
+DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
+CREATE POLICY fact_stedform_laes ON public.fact_stedform FOR SELECT TO anon, authenticated
+  USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = fact_stedform.fact_id));
+DROP POLICY IF EXISTS place_navneform_laes ON public.place_navneform;
+CREATE POLICY place_navneform_laes ON public.place_navneform FOR SELECT TO anon, authenticated
+  USING (EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id
+                  WHERE s.navneform_id = place_navneform.id));
 REVOKE EXECUTE ON FUNCTION _subjekt_synlighed(text, bigint),
                            begin_change_set(text, text, text, bigint)
   FROM PUBLIC, anon, authenticated;

@@ -396,9 +396,11 @@ BEGIN
 END
 $t10$;
 
--- ---------- 11. Rettigheder: deny-all indtil Task 2 ----------
+-- ---------- 11. Rettigheder: kun kolonne-SELECT, ingen tabelrettigheder, ingen skrivning ----------
+-- anon og authenticated har hverken tabel-niveau-rettigheder eller skriveret; SELECT kun på de udleverede kolonner
+-- (place_navneform: id, detalje; fact_stedform: fact_id, navneform_id). Alt andet er afvist med 42501.
 DO $t11$
-DECLARE v_rolle text; v_tabel text; v_n int;
+DECLARE v_rolle text; v_tabel text; v_kol text; v_forventet boolean;
 BEGIN
   FOREACH v_tabel IN ARRAY ARRAY['place_navneform', 'fact_stedform'] LOOP
     IF NOT (SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = ('public.' || v_tabel)::regclass) THEN
@@ -407,24 +409,156 @@ BEGIN
   END LOOP;
   FOREACH v_rolle IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     FOREACH v_tabel IN ARRAY ARRAY['place_navneform', 'fact_stedform'] LOOP
-      BEGIN
-        PERFORM set_config('request.jwt.claim.sub', CASE WHEN v_rolle = 'anon' THEN '' ELSE '11000000-0000-0000-0000-00000000ca03' END, true);
-        EXECUTE format('SET LOCAL ROLE %I', v_rolle);
-        EXECUTE format('SELECT count(*) FROM public.%I', v_tabel) INTO v_n;
-        RESET ROLE;
-        IF v_n <> 0 THEN RAISE EXCEPTION 'FEJL: % ser % rækker i % (deny-all ventet)', v_rolle, v_n, v_tabel; END IF;
-      EXCEPTION WHEN insufficient_privilege THEN
-        RESET ROLE;
-      END;
       IF EXISTS (SELECT 1 FROM information_schema.role_table_grants g
                   WHERE g.table_schema = 'public' AND g.table_name = v_tabel AND g.grantee = v_rolle) THEN
-        RAISE EXCEPTION 'FEJL: % har stadig rettigheder på % (REVOKE ALL ventet)', v_rolle, v_tabel;
+        RAISE EXCEPTION 'FEJL: % har tabelrettigheder på % (kun kolonne-SELECT ventet)', v_rolle, v_tabel;
       END IF;
+      IF has_table_privilege(v_rolle, 'public.' || v_tabel, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = ('public.' || v_tabel)::regclass AND a.attnum > 0
+                       AND NOT a.attisdropped
+                       AND (has_column_privilege(v_rolle, ('public.' || v_tabel)::regclass, a.attnum, 'INSERT')
+                         OR has_column_privilege(v_rolle, ('public.' || v_tabel)::regclass, a.attnum, 'UPDATE'))) THEN
+        RAISE EXCEPTION 'FEJL: % har skriveret på %', v_rolle, v_tabel;
+      END IF;
+      FOR v_kol IN SELECT a.attname FROM pg_attribute a WHERE a.attrelid = ('public.' || v_tabel)::regclass
+                      AND a.attnum > 0 AND NOT a.attisdropped LOOP
+        v_forventet := (v_tabel = 'place_navneform' AND v_kol IN ('id', 'detalje'))
+                    OR (v_tabel = 'fact_stedform' AND v_kol IN ('fact_id', 'navneform_id'));
+        IF has_column_privilege(v_rolle, 'public.' || v_tabel, v_kol, 'SELECT') IS DISTINCT FROM v_forventet THEN
+          RAISE EXCEPTION 'FEJL: % SELECT på %.% skulle være %', v_rolle, v_tabel, v_kol, v_forventet;
+        END IF;
+      END LOOP;
     END LOOP;
   END LOOP;
-  PERFORM set_config('request.jwt.claim.sub', '', true);
 END
 $t11$;
+SELECT pg_temp.sn_afvist('anon: navneform på place_navneform', 'SELECT navneform FROM public.place_navneform', '42501', NULL, 'gaest');
+SELECT pg_temp.sn_afvist('authenticated: navneform på place_navneform', 'SELECT navneform FROM public.place_navneform', '42501', NULL, 'medlem');
+SELECT pg_temp.sn_afvist('redaktion som authenticated: navneform på place_navneform', 'SELECT navneform FROM public.place_navneform', '42501', NULL, 'redaktion');
+SELECT pg_temp.sn_afvist('anon: place_id på place_navneform', 'SELECT place_id FROM public.place_navneform', '42501', NULL, 'gaest');
+SELECT pg_temp.sn_afvist('anon: SELECT * på place_navneform', 'SELECT * FROM public.place_navneform', '42501', NULL, 'gaest');
+SELECT pg_temp.sn_afvist('anon: WHERE på skjult kolonne', 'SELECT id FROM public.place_navneform WHERE place_id = 1', '42501', NULL, 'gaest');
+SELECT pg_temp.sn_afvist('medlem: INSERT i place_navneform', $$INSERT INTO public.place_navneform(place_id, navneform, oprindelse) VALUES (1, 'x', 'redaktion')$$, '42501', NULL, 'medlem');
+SELECT pg_temp.sn_afvist('redaktion: INSERT i fact_stedform direkte', 'INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (1, 1)', '42501', NULL, 'redaktion');
+
+-- ---------- 12. Læsning: koblingens detalje for læsere (view + RLS) og redaktørens liste ----------
+-- Fixtur på ét sted (Læsby): F1 offentlig død person -> form A (detalje 'koret'), hvor F1.id = A.id (id-sammenfald);
+-- F2 levende person -> form B ('kapellet'); A er også koblet til skjult F6 (levende); F3 vielse med en levende partner -> form D;
+-- F4 familie uden medlemmer -> form E; F5 offentligt faktum -> form G uden detalje; form C er ikke koblet til noget.
+DO $t12$
+DECLARE v_l bigint; v_pd bigint; v_pl bigint; v_pl2 bigint; v_fam bigint; v_tom bigint; v_x bigint := 900000001;
+        v_f2 bigint; v_f3 bigint; v_f4 bigint; v_f5 bigint; v_f6 bigint; v_b bigint; v_c bigint; v_d bigint; v_e bigint; v_g bigint;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Læsby', 'by') RETURNING id INTO v_l;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Fie Læs', false) RETURNING id INTO v_pd;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Gro Læs', true) RETURNING id INTO v_pl;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Hans Læs', true) RETURNING id INTO v_pl2;
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_fam;
+  INSERT INTO public.family_member(family_id, person_id, rolle, ordinal) VALUES (v_fam, v_pd, 'partner', 1), (v_fam, v_pl2, 'partner', 2);
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_tom;
+
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (v_x, 'person', v_pd, 'død', v_l);
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pl, 'fødsel', v_l) RETURNING id INTO v_f2;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('family', v_fam, 'vielse', v_l) RETURNING id INTO v_f3;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('family', v_tom, 'vielse', v_l) RETURNING id INTO v_f4;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pd, 'fødsel', v_l) RETURNING id INTO v_f5;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pl, 'død', v_l) RETURNING id INTO v_f6;
+
+  INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse) VALUES (v_x, v_l, 'Læsby Kirke', 'koret', 'import');
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Kapel', 'kapellet', 'import') RETURNING id INTO v_b;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Ukoblet', 'ukoblet', 'redaktion') RETURNING id INTO v_c;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Torn', 'tårnet', 'import') RETURNING id INTO v_d;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Tom', 'tom familie', 'import') RETURNING id INTO v_e;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_l, 'Læsby Uden', NULL, 'import', false) RETURNING id INTO v_g;
+
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES
+    (v_x, v_x), (v_f2, v_b), (v_f3, v_d), (v_f4, v_e), (v_f5, v_g), (v_f6, v_x);
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+  INSERT INTO sn_id VALUES ('l_sted', v_l), ('l_f1', v_x), ('l_a', v_x), ('l_b', v_b), ('l_c', v_c), ('l_d', v_d),
+    ('l_e', v_e), ('l_g', v_g), ('l_f2', v_f2), ('l_f3', v_f3), ('l_f4', v_f4), ('l_f5', v_f5), ('l_f6', v_f6);
+END
+$t12$;
+
+-- place_navneform (filtreret på id, den eneste udleverede nøgle): gæst/medlem ser A og G (offentlige fakta);
+-- redaktionen ser alle koblede (A, B, D, E, G), ikke C.
+SELECT pg_temp.km_forvent('place_navneform: alle fixturens former',
+  format('SELECT id FROM public.place_navneform WHERE id IN (%s,%s,%s,%s,%s,%s)',
+    pg_temp.sn_id('l_a'), pg_temp.sn_id('l_b'), pg_temp.sn_id('l_c'), pg_temp.sn_id('l_d'), pg_temp.sn_id('l_e'), pg_temp.sn_id('l_g')), 2, 5);
+-- Id-sammenfaldet: F1.id = A.id, så en ukvalificeret korrelation ville gøre politikken sand for alle rækker.
+SELECT pg_temp.km_forvent('id-sammenfald: A ses', format('SELECT id FROM public.place_navneform WHERE id = %s', pg_temp.sn_id('l_a')), 1, 1);
+SELECT pg_temp.km_forvent('id-sammenfald: B (kun koblet til skjult faktum) ses ikke af læsere',
+  format('SELECT id FROM public.place_navneform WHERE id = %s', pg_temp.sn_id('l_b')), 0, 1);
+SELECT pg_temp.km_forvent('id-sammenfald: B ses ikke i viewet', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f2')), 0, 1);
+SELECT pg_temp.km_forvent('C er ikke koblet: ses af ingen', format('SELECT id FROM public.place_navneform WHERE id = %s', pg_temp.sn_id('l_c')), 0, 0);
+-- fact_stedform: koblingen ses kun hvor faktummet ses (F1 og F5 er offentlige).
+SELECT pg_temp.km_forvent('fact_stedform: alle fixturens koblinger',
+  format('SELECT fact_id FROM public.fact_stedform WHERE fact_id IN (%s,%s,%s,%s,%s,%s)',
+    pg_temp.sn_id('l_f1'), pg_temp.sn_id('l_f2'), pg_temp.sn_id('l_f3'), pg_temp.sn_id('l_f4'), pg_temp.sn_id('l_f5'), pg_temp.sn_id('l_f6')), 2, 6);
+-- Viewet: offentlig død person med koblet detalje -> 1 række; levende -> 0; vielse med en levende partner -> 0; tom familie -> 0;
+-- offentligt faktum uden detalje -> ingen række.
+SELECT pg_temp.km_forvent('view: offentlig død med detalje', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f1')), 1, 1);
+SELECT pg_temp.km_forvent('view: levende', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f2')), 0, 1);
+SELECT pg_temp.km_forvent('view: vielse med en levende partner', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f3')), 0, 1);
+SELECT pg_temp.km_forvent('view: tom familie', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f4')), 0, 1);
+SELECT pg_temp.km_forvent('view: offentligt faktum uden detalje', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f5')), 0, 0);
+SELECT pg_temp.km_forvent('view: A koblet til både et offentligt og et skjult faktum', format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id = %s', pg_temp.sn_id('l_f6')), 0, 1);
+SELECT pg_temp.km_forvent('view: hele fixturen',
+  format('SELECT fact_id FROM public.fact_steddetalje WHERE fact_id IN (%s,%s,%s,%s,%s,%s)',
+    pg_temp.sn_id('l_f1'), pg_temp.sn_id('l_f2'), pg_temp.sn_id('l_f3'), pg_temp.sn_id('l_f4'), pg_temp.sn_id('l_f5'), pg_temp.sn_id('l_f6')), 1, 5);
+-- Viewets indhold og form: kun detaljen udleveres.
+DO $t12v$
+DECLARE v_d text; v_f1 bigint := pg_temp.sn_id('l_f1');
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  SET LOCAL ROLE anon;
+  SELECT detalje INTO v_d FROM public.fact_steddetalje WHERE fact_id = v_f1;
+  RESET ROLE;
+  IF v_d IS DISTINCT FROM 'koret' THEN RAISE EXCEPTION 'FEJL: viewet gav detalje % for F1 (ventede koret)', v_d; END IF;
+  IF (SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attnum)
+        FROM pg_attribute a WHERE a.attrelid = 'public.fact_steddetalje'::regclass AND a.attnum > 0 AND NOT a.attisdropped)
+     IS DISTINCT FROM 'fact_id:bigint,detalje:text' THEN
+    RAISE EXCEPTION 'FEJL: fact_steddetalje har forkerte kolonner';
+  END IF;
+  IF NOT coalesce((SELECT 'security_invoker=true' = ANY (c.reloptions) FROM pg_class c WHERE c.oid = 'public.fact_steddetalje'::regclass), false) THEN
+    RAISE EXCEPTION 'FEJL: fact_steddetalje er ikke security_invoker';
+  END IF;
+END
+$t12v$;
+
+-- red_sted_navneformer: kun redaktion; ukendt sted PLACE_UKENDT; formerne sorteret efter navneform med antal_fakta.
+SELECT pg_temp.sn_afvist('red_sted_navneformer som medlem', format('SELECT public.red_sted_navneformer(%s)', pg_temp.sn_id('l_sted')), 'P0001', 'Kun redaktion', 'medlem');
+SELECT pg_temp.sn_afvist('red_sted_navneformer som gæst', format('SELECT public.red_sted_navneformer(%s)', pg_temp.sn_id('l_sted')), '42501', NULL, 'gaest');
+SELECT pg_temp.sn_afvist('red_sted_navneformer: ukendt sted', 'SELECT public.red_sted_navneformer(-1)', 'P0002', 'PLACE_UKENDT', 'redaktion');
+DO $t12r$
+DECLARE v jsonb; v_leer bigint; v_sted bigint := pg_temp.sn_id('l_sted');
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  SET LOCAL ROLE authenticated;
+  v := public.red_sted_navneformer(v_sted);
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  IF v IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_object('id', pg_temp.sn_id('l_b'), 'navneform', 'Læsby Kapel', 'detalje', 'kapellet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_a'), 'navneform', 'Læsby Kirke', 'detalje', 'koret', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 2),
+       jsonb_build_object('id', pg_temp.sn_id('l_e'), 'navneform', 'Læsby Tom', 'detalje', 'tom familie', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_d'), 'navneform', 'Læsby Torn', 'detalje', 'tårnet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_g'), 'navneform', 'Læsby Uden', 'detalje', NULL, 'oprindelse', 'import', 'opslag', false, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_c'), 'navneform', 'Læsby Ukoblet', 'detalje', 'ukoblet', 'oprindelse', 'redaktion', 'opslag', true, 'antal_fakta', 0))
+     THEN
+    RAISE EXCEPTION 'FEJL: red_sted_navneformer gav %', v;
+  END IF;
+  -- Et sted uden former giver en tom liste (ikke NULL).
+  SELECT p.id INTO v_leer FROM public.place p WHERE NOT EXISTS (SELECT 1 FROM public.place_navneform n WHERE n.place_id = p.id) ORDER BY p.id LIMIT 1;
+  IF v_leer IS NULL THEN RAISE EXCEPTION 'FEJL: ingen sted uden former i fixturen'; END IF;
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  v := public.red_sted_navneformer(v_leer);
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  IF v IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FEJL: sted uden former gav % (ventede [])', v; END IF;
+END
+$t12r$;
 
 ROLLBACK;
 \echo 'OK test-steder-navneform'

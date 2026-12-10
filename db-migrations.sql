@@ -18954,6 +18954,7 @@ DECLARE
     to_regprocedure('public.red_placer_sted(bigint,double precision,double precision,text,boolean)'),  -- #602, som ovenfor
     to_regprocedure('public.red_placer_gods(bigint,double precision,double precision,text)'),  -- #602, som ovenfor
     to_regprocedure('public.red_sted_brug(bigint)'),  -- steder-kontekst, defineres i blokken steder-kontekst sidst i filen
+    to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres i blokken steder-navneform sidst i filen
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     to_regprocedure('public.red_saet_vaaben(text,bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
     to_regprocedure('public.red_saet_vaabenmaerke(bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
@@ -57837,7 +57838,7 @@ GRANT EXECUTE ON FUNCTION public.red_sted_brug(bigint) TO authenticated;
 -- udvidede domænetrigger på place (forælder skal findes; relative henvisninger har hverken børn eller former), reglen
 -- trg_place_navneform_regel, den udskudte invariant trg_fact_stedform_invariant, versionering (version_pk_registry),
 -- 7b-klasse og -fangst, henvisningsinventaret place_henvisninger og private.kortred_7b_aaben(text, jsonb). Tabellerne er
--- deny-all (RLS slået til, ingen politik) indtil Task 2. Definitionerne er kopieret fra schema.sql og er de endelige;
+-- deny-all for skrivning (RLS slået til; læsning kun via kolonne-SELECT og politikker; viewet fact_steddetalje; red_sted_navneformer). Definitionerne er kopieret fra schema.sql og er de endelige;
 -- blokken genskaber de funktioner, ældre blokke ovenfor definerer (validate_place_domaene, creation_import_tabelklasse,
 -- place_henvisninger, person_purge_undtagelser, kortred_7b_aaben), og må derfor ikke gå forud for dem. Blokken forudsætter ikke, at den står sidst.
 -- Idempotent. Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og
@@ -58521,10 +58522,57 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
 $kortred_7b_aaben$;
 REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 
--- ===== steder-navneform: deny-all (spejler db-rls.sql) =====
+-- ===== steder-navneform: læsning (view fact_steddetalje og red_sted_navneformer) =====
+-- Læsere får kun navneformens detalje (bogens præcisering: »koret«, »Det Kielmannseckske Gravkapel«), aldrig selve formen.
+-- Viewet er security_invoker, så RLS på fact_stedform og place_navneform (politikkerne i db-rls.sql) afgør synligheden:
+-- en kobling ses kun, hvis læseren kan se faktummet under fact's egen RLS (levende og skjulte personer og familier
+-- giver ingen række). Formerne uden detalje udleveres ikke.
+CREATE OR REPLACE VIEW public.fact_steddetalje WITH (security_invoker = true) AS
+  SELECT s.fact_id, n.detalje
+  FROM public.fact_stedform s
+  JOIN public.place_navneform n ON n.id = s.navneform_id
+  WHERE n.detalje IS NOT NULL;
+REVOKE ALL ON public.fact_steddetalje FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.fact_steddetalje TO anon, authenticated;
+
+-- Redaktionens liste over et steds navneformer: [{id, navneform, detalje, oprindelse, opslag, antal_fakta}] sorteret efter
+-- navneform; antal_fakta er antallet af koblede fakta (også skjulte). Fejl: Kun redaktion; PLACE_UKENDT (P0002).
+CREATE OR REPLACE FUNCTION public.red_sted_navneformer(p_place_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $red_sted_navneformer$
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place p WHERE p.id = p_place_id) THEN
+    RAISE EXCEPTION 'PLACE_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+  RETURN coalesce((
+    SELECT jsonb_agg(jsonb_build_object(
+             'id', n.id, 'navneform', n.navneform, 'detalje', n.detalje, 'oprindelse', n.oprindelse, 'opslag', n.opslag,
+             'antal_fakta', (SELECT count(*) FROM public.fact_stedform s WHERE s.navneform_id = n.id))
+           ORDER BY n.navneform, n.id)
+    FROM public.place_navneform n WHERE n.place_id = p_place_id), '[]'::jsonb);
+END
+$red_sted_navneformer$;
+REVOKE ALL ON FUNCTION public.red_sted_navneformer(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_sted_navneformer(bigint) TO authenticated;
+-- ===== slut: steder-navneform: læsning =====
+
+-- ===== steder-navneform: deny-all og læsning (spejler db-rls.sql) =====
 ALTER TABLE public.place_navneform ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.fact_stedform ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authenticated;
+-- Læsning (Task 2): kun kolonne-SELECT på id/detalje og fact_id/navneform_id (tabelretten er tilbagekaldt ovenfor), og
+-- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
+-- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
+-- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
+GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
+DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
+CREATE POLICY fact_stedform_laes ON public.fact_stedform FOR SELECT TO anon, authenticated
+  USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = fact_stedform.fact_id));
+DROP POLICY IF EXISTS place_navneform_laes ON public.place_navneform;
+CREATE POLICY place_navneform_laes ON public.place_navneform FOR SELECT TO anon, authenticated
+  USING (EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id
+                  WHERE s.navneform_id = place_navneform.id));
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;

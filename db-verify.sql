@@ -3201,6 +3201,7 @@ DECLARE
     'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_sted_brug(bigint)'::regprocedure,
+    to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -15499,7 +15500,7 @@ END $verify_steder_kontekst$;
 -- BEGIN-VERIFY steder-navneform
 -- Steder fase 3 (blok steder-navneform): katalogen for navneformerne. place_navneform og fact_stedform findes med de
 -- rigtige fremmednøgler, det entydige indeks over stedform_norm, RLS slået til og ingen rettigheder til klientroller (deny-all
--- indtil Task 2); reglen trg_place_navneform_regel, den udskudte invariant (tre triggere) og versioneringen er aktive og
+-- men kolonne-SELECT og SELECT-politikker for læsning); reglen trg_place_navneform_regel, den udskudte invariant (tre triggere) og versioneringen er aktive og
 -- registreret; begge tabeller er klasse slettes i 7b-kataloget med fangst- og TRUNCATE-trigger; funktionerne er private,
 -- uden klient-EXECUTE, og normaliseringen er IMMUTABLE; stedtypen relativ_henvisning findes. Katalogen udvides af senere
 -- tasks (writere, læsere). Datavilkårlig og kun læsning.
@@ -15534,9 +15535,24 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % har ikke RLS slået til', v_navn;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) x
-                WHERE c.oid = v_rel AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole))
-       OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = v_rel) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal være deny-all (ingen klientrettigheder og ingen politikker) indtil Task 2', v_navn;
+                WHERE c.oid = v_rel AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % har tabelrettigheder til klientroller (kun kolonne-SELECT ventet)', v_navn;
+    END IF;
+    -- Læsning (Task 2): præcis de udleverede kolonner og præcis én SELECT-politik for anon + authenticated, der korrelerer mod fact.
+    IF (SELECT string_agg(DISTINCT a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type, ',' ORDER BY a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type)
+          FROM pg_attribute a, aclexplode(a.attacl) x
+         WHERE a.attrelid = v_rel AND a.attnum > 0 AND NOT a.attisdropped AND x.grantee IN ('anon'::regrole, 'authenticated'::regrole))
+       IS DISTINCT FROM (CASE v_navn
+            WHEN 'place_navneform' THEN 'detalje:anon:SELECT,detalje:authenticated:SELECT,id:anon:SELECT,id:authenticated:SELECT'
+            ELSE 'fact_id:anon:SELECT,fact_id:authenticated:SELECT,navneform_id:anon:SELECT,navneform_id:authenticated:SELECT' END) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — kolonnerettighederne på % er forkerte (kun SELECT på de udleverede kolonner)', v_navn;
+    END IF;
+    IF (SELECT count(*) FROM pg_policy p WHERE p.polrelid = v_rel) <> 1
+       OR NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = v_rel AND p.polname = v_navn || '_laes' AND p.polcmd = 'r'
+                         AND p.polroles @> ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid] AND cardinality(p.polroles) = 2
+                         AND position('fact' IN pg_get_expr(p.polqual, p.polrelid)) > 0
+                         AND position(v_navn || '.' IN pg_get_expr(p.polqual, p.polrelid)) > 0) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis politikken %_laes (SELECT, anon + authenticated, kvalificeret mod fact)', v_navn, v_navn;
     END IF;
     -- Versionering og 7b.
     IF NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = v_navn AND r.skip_cols = '{}'
@@ -15619,6 +15635,35 @@ BEGIN
   IF (SELECT position('place_navneform.place_id' IN p.prosrc) FROM pg_proc p WHERE p.oid = 'private.place_henvisninger(bigint)'::regprocedure) = 0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — place_henvisninger tæller ikke navneformerne';
   END IF;
-  RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, deny-all, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner';
+
+  -- Læsning: viewet fact_steddetalje (security_invoker, kun SELECT for klientroller, kun detalje) og red_sted_navneformer.
+  IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.fact_steddetalje') AND c.relkind = 'v'
+                    AND 'security_invoker=true' = ANY (c.reloptions)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — fact_steddetalje mangler eller er ikke security_invoker';
+  END IF;
+  IF (SELECT string_agg(x.grantee::regrole::text || ':' || x.privilege_type, ',' ORDER BY x.grantee::regrole::text)
+        FROM pg_class c, aclexplode(c.relacl) x WHERE c.oid = 'public.fact_steddetalje'::regclass
+         AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole, 'service_role'::regrole)) IS DISTINCT FROM 'anon:SELECT,authenticated:SELECT' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — fact_steddetalje skal kun kunne læses (SELECT) af anon og authenticated';
+  END IF;
+  IF position('detalje IS NOT NULL' IN pg_get_viewdef('public.fact_steddetalje'::regclass)) = 0
+     OR (SELECT string_agg(a.attname, ',' ORDER BY a.attnum) FROM pg_attribute a
+          WHERE a.attrelid = 'public.fact_steddetalje'::regclass AND a.attnum > 0 AND NOT a.attisdropped) IS DISTINCT FROM 'fact_id,detalje' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — fact_steddetalje skal have kolonnerne (fact_id, detalje) og udelade former uden detalje';
+  END IF;
+  f := to_regprocedure('public.red_sted_navneformer(bigint)');
+  IF f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — public.red_sted_navneformer(bigint) mangler';
+  END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile = 's' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_sted_navneformer skal være SECURITY DEFINER, STABLE og have search_path=public';
+  END IF;
+  IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_sted_navneformer skal kun kunne kaldes af authenticated';
+  END IF;
+  RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, kolonne-grants og læsepolitikker, view fact_steddetalje, red_sted_navneformer, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner';
 END $verify_steder_navneform$;
 -- END-VERIFY steder-navneform
