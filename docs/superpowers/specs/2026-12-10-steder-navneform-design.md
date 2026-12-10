@@ -26,18 +26,35 @@ Loaderen oprettede ét `place` pr. rå stedstreng. Prod 10/12: 1.077 steder. Kir
 med kreds i navnet. Projektejeren har godkendt 328 forslag (fase 2) og valgt princippet **»kirken er stedet«**: alle
 kirkedele lægges sammen med kirken, slægtsgravsteder med kirkegården, og bogens detalje bevares pr. faktum.
 
-**Hvad læseren ser i dag (målt 10/12).** Stedets navn når kun læseren gennem kortet og livsrejsen
+**Hvad læseren ser i dag (målt 10/12).** Faktumlinjen (`public_person_facts`) viser `vaerdi_tekst`/`date_raw` og ingen
+stedkolonne; for de fleste begravelser er det kun datoen (»bisat 29. juni s.å.«), men enkelte fakta har stedets ordlyd i
+`vaerdi_tekst` (fx fakta 2171 »Det Holsteinske Kapel i Ørslev Kirke«), og dem ændrer sammenlægningen ikke.
+`citation_label` er kun en sidehenvisning. Stedets *navn* når læseren gennem kortet og livsrejsen
 (`packages/core/src/buildGeo.ts` → `geoSelectors.lifeJourney`; web `PersonSide.tsx` »Livsrejse«, mobil
-`app/person/[id].tsx`). Faktumteksten (`public_person_facts`) har intet sted, og `citation_label` er kun en
-sidehenvisning. Efter en sammenlægning ville livsrejsen altså vise »Slesvig Domkirke« uden »koret« — detaljen fandtes
-kun i det sammenlagte steds navn. Derfor skal detaljen gemmes et sted, der overlever sammenlægningen.
+`app/person/[id].tsx`), og kun når stedet har en effektiv koordinat (17 af de 23 kirke-/kirkegårdsmål har punkt).
+Efter en sammenlægning ville livsrejsen vise »Slesvig Domkirke« uden »koret«. Derfor skal detaljen gemmes et sted, der
+overlever sammenlægningen. (Øvrige læsere — `DetailPanel.tsx`, `Folgesvend.tsx`, mobilens skærme — gennemgås i planen.)
 
 ## Projektejerens valg (10/12)
 
+- **Detaljen vises i livsrejsen og på kortet** (punktets navn »Slesvig Domkirke (koret)«), ikke i faktumlinjen. For
+  kirker uden koordinat ses den først, når kirken placeres.
 - **Detaljen bor på navneformen**, ikke som kolonne på `fact`. `fact` har en bevidst regel om ingen ekstra kolonner
   (`schema.sql` ved `CREATE TABLE fact`, invariant 2).
 - **Huse og palæer får ingen adresse i navnet**; byen er forælder, adressen læses i konteksten (»Brugt af«).
 - **#332/#334** (to »Reventlowske palæer« under København): uafklaret, begge beholdes (issue #686).
+
+## Invariant 1 (decisions-linje)
+
+At flytte et faktums `sted_id` — ved sammenlægning eller flytning — er **identitetsafklaring af en opslagspost**, ikke en
+ny påstand: påstanden (kildens udsagn) og citatet er uændrede; kun hvilket `place` stedsangivelsen peger på, afklares.
+Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står i et ændringssæt og kan fortrydes.
+
+## Vokabular
+
+- **`relativ_henvisning` tilføjes til `place_type`** (findes ikke i dag; `trg_place_domaene` ville afvise fase 2's
+  forslag). Steder af typen kan ikke være forælder, sammenlægges eller få navneform; deres fakta flyttes pr. faktum.
+  Et relativt sted, hvis fakta alle er flyttet, slettes af `red_flyt_fakta_sted` i samme kald; uafklarede bliver stående.
 
 ## Datamodel
 
@@ -53,7 +70,8 @@ kun i det sammenlagte steds navn. Derfor skal detaljen gemmes et sted, der overl
 
 - **Unik pr. (`place_id`, normaliseret form)**, ikke globalt: godkendte steder deler navn (Sandby Sogn 433/435,
   Bornhöved Sogn 399/415, Gottesgabe ×3). Normalisering: `lower`, blød bindestreg/linjeskift fjernet, mellemrum
-  sammenpresset (samme funktion som `sted_kerneord`'s forbehandling, én implementering i `private`).
+  sammenpresset; én implementering i `private` (genbrug af `sted_kerneord`'s forbehandling afgøres i planen, efter
+  funktionen er læst).
 - **Backfill:** hvert steds nuværende `navn` → én navneform med `oprindelse='import'`, `detalje` NULL.
 - 7b S9 slår op på normaliseret form på tværs af steder: ét sted → bind; flere steder → redaktørkø (som spec §S9).
 
@@ -75,11 +93,14 @@ kun i det sammenlagte steds navn. Derfor skal detaljen gemmes et sted, der overl
 - Klassificeres i `private.creation_import_tabelklasse()`, får `trg_creation_import` + TRUNCATE-vagten (CLAUDE.md,
   7b L0). Ingen afledte kolonner.
 - Versioneres (`version_pk_registry`, `pk_cols={id}` / `{fact_id}`, ingen `skip_cols`) og fortrydes med ændringssættet.
-- **Læseadgang:** livsrejsen læses i dag som anon via REST (`web/src/data/model.ts` `fact`-select). Den nye læsning
-  sker gennem en **anon-RPC** frem for tabel-grants: `public_fakta_stedform(p_fact_ids bigint[])` → (`fact_id`,
-  `detalje`), med `cardinality`-loft og kun fakta, som anon må se (samme synlighedsregel som `fact`: levende/private
-  personers fakta udelades). Kræver en decisions-linje (ny anon-grant) og plads på c1-listen. `place_navneform` får
-  ingen anon-adgang (redaktørens og importens opslag).
+- **Læseadgang:** web (`web/src/data/model.ts:190`) og mobil bulk-loader alle fakta med sted som anon via REST, så et
+  id-array-RPC passer ikke. Læsningen følger loaderen: `fact_stedform` læses i samme bulk som `fact`, med RLS, der
+  **genbruger `fact`'s egen synlighedsregel** (politik med `EXISTS` mod `fact`, så også familiers vielsesfakta følger
+  reglen), og kun kolonnerne `fact_id` + detaljen via et view/join til `place_navneform.detalje`. Den præcise form
+  (view vs. to tabel-selects) afgøres i planen ud fra web- og mobilloaderen. Ny anon-læsning kræver en decisions-linje;
+  RLS verificeres som anon (0 levende). `place_navneform` i øvrigt: ingen anon-adgang ud over detaljen.
+- **Nyt FK-barn af `fact`:** personsletning (`red_slet_person_helt`), `red_slet_oplysning` og deres lukkede lister over
+  tabeller skal tage `fact_stedform` med (CASCADE dækker databasen, men sletteplanerne og deres tests skal kende den).
 
 ## Writere
 
@@ -106,12 +127,23 @@ Mønster: `red_sammenlaeg_estate` (låserækkefølge efter id, forud-tjek med fe
 4. Øvrige henvisninger omhænges: `estate.sted_id`, `estate.godssted_id` (respekterer `trg_estate_godssted`: et område
    kan ikke være godssted → fejl), `place.parent_id` (børn får ny forælder), de polymorfe par i
    `private.place_henvisning_par()`, og `[[place:ID|…]]`-mærker i `story.titel/tekst` og `entity_description.tekst`.
-5. **Koordinat:** `p_til` beholder sin; mangler den og har `p_fra` en, overtages `p_fra`'s (lat, lon, kilde, sikkerhed,
-   QID). Har begge forskellige, beholdes `p_til`'s og svaret melder `koordinat: 'konflikt'`.
+5. **Koordinat og QID** følger beslutningerne 2026-12-07 (koordinater skrives kun gennem spor 2's kerne; et QID
+   forsvinder aldrig som bivirkning): mangler `p_til` punkt og har `p_fra` et, overtages det **gennem spor 2's kerne**
+   (samme sti som `red_placer_sted`). Har begge punkt, beholdes `p_til`'s, og svaret melder `koordinat: 'konflikt'`.
+   **QID:** har kun `p_fra` et, overtages det; har begge forskellige QID'er, **afvises sammenlægningen**
+   (`PLACE_QID_KONFLIKT`) — redaktøren fjerner først det forkerte med `p_fjern_qid`. Om `wikidata_qid` er unik, måles i
+   planen.
 6. `p_fra` slettes; `trg_place_slet_i_brug` (udskudt) bevidner, at intet peger på det mere.
 7. Svar: `{flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker, navneformer, koordinat}`.
 
-Gamle sted-id'er i URL'er: web har ingen `/sted/:id`-rute (målt 10/12); kortredaktørens valg nulstilles ved 404.
+Gamle sted-id'er i URL'er: en søgning i `web/src` fandt ingen `/sted/:id`-rute; mobil og deep links tjekkes i planen.
+
+**Fortryd efter sletning (skal måles før planen):** fase 4 sletter ca. 150 steder. Ældre ændringssæt kan have
+snapshots af dem (spor 2's Wikidata-sæt, `red_placer_sted`, faktumredigeringer). Planen tæller dem i prod og afgør, hvad
+en senere fortrydelse af et sådant sæt gør, når stedet er væk (genopstår det, fejler det, eller kræver det force?).
+
+**Kendt rest fra #602:** `red_sammenlaeg_estate` tager ikke `godssted_id` med (decisions, kortvisning spor 2). Løses i
+samme PR, da `red_sammenlaeg_sted` alligevel omhænger `estate.godssted_id`.
 
 ## UI (StedDetalje i Redaktion → Steder)
 
@@ -140,7 +172,7 @@ Faste opløsningsregler, vist i en tør kørsel og godkendt **én gang** før sk
 - SQL: pr. writer positiv sti, hver fejlkode, fortryd (ændringssættet tilbage til før-billedet inkl. navneformer og
   koblinger), 7b-lås, `trg_place_slet_i_brug`, og `fact_stedform`-invarianten.
 - Opgraderingstest fra prods commit (`test-steder-navneform-upgrade.sh`), backfill-tælling = antal steder.
-- Anon: `public_fakta_stedform` lækker 0 levende; loft afviser > grænsen med `22023`.
+- Anon: detaljelæsningen lækker 0 levende (også familiefakta).
 - Web/mobil: livsrejsen viser »Kirke (detalje)«; paritetstesten fanger det nye kald i begge apps.
 
 ## Rækkefølge og koordinering
