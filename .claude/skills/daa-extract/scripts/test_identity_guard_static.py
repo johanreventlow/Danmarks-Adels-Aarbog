@@ -32,6 +32,10 @@ ALLOWLIST = {
     ("db-migrations.sql", "red_afgoer_source_persona", "human"): 4,   # 2b-ii: kopi med deceased-konteksten; dubletreglen (2026-10-25); 6b Task 3: kø-vagten IDENTITY_AWAITING_PUBLICATION_CONTROL
     ("db-migrations.sql", "red_apply_1939_v50_person_create", "person_create"): 1,
     ("db-migrations.sql", "red_apply_reimport_person_create", "person_create"): 2,
+    # Trin 7b L1b Task 7 (pr2-afgoerelser B25: oprettelsesgaten): S5's writer kalder kernen med person_create i to grene,
+    # stamtavle (med persona-placering) og uden_koordinat.
+    ("schema.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
+    ("db-migrations.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
     ("db-migrations.sql", "migrate_legacy_narrative_record", "legacy_match"): 1,
     ("db-migrations.sql", "red_reverse_1939_v50_reimport", "reversal"): 3,
     ("db-migrations.sql", "red_reverse_reimport", "reversal"): 1,
