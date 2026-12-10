@@ -239,10 +239,18 @@ def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str],
             for n in {norm(x) for x in e.get("names", [])}:
                 if n:
                     byidx.setdefault(n, []).append(e)
+    # Navne som »Gut X: Herrenhaus« (#659, Wittenberg): kolonet overlever `norm`, så emnet rammer aldrig det bare »X«.
+    # Delen før kolonet indekseres særskilt og bruges KUN til arkets kandidatliste, aldrig af `klassificer`.
+    kolonidx: dict[str, list[dict]] = {}
+    for e in alle:
+        egne = {norm(x) for x in e.get("names", [])}
+        for n in {norm(x.split(":")[0]) for x in e.get("names", []) if ":" in x} - egne:
+            if n:
+                kolonidx.setdefault(n, []).append(e)
     f = {"fliser": [], "lande": [], "typer": []}
     f.update(fejl or {})
-    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f, "landenavne": landenavne or {},
-            "etiketter": etiketter, "alle": alle, "_cache": {}}
+    return {"indeks": indeks, "byer": byidx, "kolon": kolonidx, "typer": typenavne, "fejl": f,
+            "landenavne": landenavne or {}, "etiketter": etiketter, "alle": alle, "_cache": {}}
 
 
 def slaa_op(navn: str, kontekst: dict) -> list[dict]:
@@ -657,6 +665,12 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
             if b["qid"] not in set_ and (b.get("befolkning") or 0) >= BEFOLKNING_MIN:
                 set_.add(b["qid"])
                 c.append(_annoter({**b, "variant": v, "art": "fuld"}, kontekst))
+        for e in (kontekst.get("kolon") or {}).get(norm(v), []):  # »Gut X: Herrenhaus« — kun til visning (#659)
+            if e["qid"] not in set_:
+                a = _annoter({**e, "variant": v, "art": "kolon"}, kontekst)
+                if not a["ikke_sted"]:
+                    set_.add(e["qid"])
+                    c.append(a)
     for x in res.get("ekstra_kandidater") or []:  # R4: det nærnavnede gods vises sammen med rækkens egen kandidat
         if x["qid"] not in set_:
             set_.add(x["qid"])
@@ -664,7 +678,9 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
     forst = set(res.get("vis_forst") or [])
     krav = kontekstkrav(raekke, kontekst)[0]
     ref = krav[0][0] if krav else next((k for k in c if k["qid"] == res.get("qid")), None)
-    c.sort(key=lambda k: (k["qid"] != res.get("qid"), k["qid"] not in forst, not k["kerne"],
+    # En kandidat uden kendt stedtype (bakke, fortidsminde …) vises efter dem med (#659, Sandbjerg: uden referencepunkt
+    # sorteredes efter QID som tekst, og herregården faldt uden for de viste).
+    c.sort(key=lambda k: (k["qid"] != res.get("qid"), k["qid"] not in forst, not k["kerne"], k["type"] is None,
                           km(ref, k) if ref else 0.0, k["qid"]))
     et = kontekst.get("etiketter") or {}
 

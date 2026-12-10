@@ -1210,3 +1210,49 @@ def test_garnisonskirke_er_en_kirke():
     k = kontekst(ents, typer_={**TYPER, "Q9020": "garrison church"})
     r = klassificer(sted("Garnisons Kirke"), k)
     assert (r["niveau"], r["qid"], r["type"]) == (1, "Q100140", "kirke")
+
+
+# Et bart godsnavn, som også er en landsby på samme punkt, en bydel langt væk og tre bakker uden kendt type.
+# Herregårdens QID sorterer som tekst EFTER de andre (»Q100150« > »Q100145«).
+LINDBJERG = [
+    {"qid": "Q100141", "names": ["Lindbjerg"], "p31": ["Q9001"], "lat": 55.0003, "lon": 9.7},   # landsby
+    {"qid": "Q100142", "names": ["Lindbjerg"], "p31": ["Q9012"], "lat": 55.85, "lon": 12.5},    # bydel
+    {"qid": "Q100143", "names": ["Lindbjerg"], "p31": ["Q9017"], "lat": 55.5, "lon": 10.7},     # bakke (ukendt type)
+    {"qid": "Q100144", "names": ["Lindbjerg"], "p31": ["Q9017"], "lat": 55.6, "lon": 11.2},     # bakke (ukendt type)
+    {"qid": "Q100145", "names": ["Lindbjerg"], "p31": ["Q9017"], "lat": 56.1, "lon": 8.4},      # bakke (ukendt type)
+    {"qid": "Q100150", "names": ["Lindbjerg Gods", "Schloss Lindbjerg", "Lindbjerg"], "p31": ["Q9004"],
+     "lat": 55.0, "lon": 9.7},                                                                  # herregården
+]
+
+
+def test_herregaarden_vises_blandt_kandidaterne_for_et_bart_navn():
+    # Rigtig kørsel (sted Sandbjerg): rækken blev niveau 3, og uden referencepunkt sorteredes kandidaterne efter QID
+    # som tekst, så herregården faldt uden for de 5 viste. Kandidater med kendt stedtype vises nu før dem uden.
+    k = kontekst(LINDBJERG)
+    r = klassificer(sted("Lindbjerg"), k)
+    assert r["niveau"] == 3 and r["qid"] is None
+    vist = match.vis_kandidater(sted("Lindbjerg"), match.slaa_op("Lindbjerg", k), k, r)
+    assert len(vist) == 5
+    assert {x["qid"] for x in vist[:3]} == {"Q100141", "Q100142", "Q100150"}
+    assert [x["type"] for x in vist[3:]] == [None, None]
+
+
+def test_kolonnavn_vises_som_kandidat_men_vaelges_aldrig():
+    # Rigtig kørsel (sted Wittenberg): herregården hedder »Gut X: Herrenhaus« i Wikidata; kolon overlever `norm`, så
+    # den var ingen kandidat for det bare »X«. Den vises nu i arket, men matcheren vælger den aldrig selv.
+    ents = [{"qid": "Q100160", "names": ["Gut Ravnhagen: Herrenhaus"], "p31": ["Q9004"], "lat": 54.3, "lon": 10.4}]
+    k = kontekst(ents)
+    for raekke in (sted("Ravnhagen"), gods("Ravnhagen")):
+        r = klassificer(raekke, k)
+        assert (r["niveau"], r["qid"]) == (4, None), raekke["art"]
+        vist = match.vis_kandidater(raekke, match.slaa_op("Ravnhagen", k), k, r)
+        assert [x["qid"] for x in vist] == ["Q100160"], raekke["art"]
+
+
+def test_kolonnavn_vises_ved_siden_af_flere_mulige_steder():
+    ents = [*LINDBJERG[:2], {"qid": "Q100161", "names": ["Gut Lindbjerg: Herrenhaus"], "p31": ["Q9004"],
+                             "lat": 54.3, "lon": 10.4}]
+    k = kontekst(ents)
+    r = klassificer(sted("Lindbjerg"), k)
+    assert r["niveau"] == 3 and r["qid"] is None
+    assert "Q100161" in [x["qid"] for x in match.vis_kandidater(sted("Lindbjerg"), match.slaa_op("Lindbjerg", k), k, r)]
