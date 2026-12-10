@@ -17,6 +17,8 @@
 # Forløb 5 (Task 7): fortryd af et sæt uden stedtabeller (kun note) tager ikke strukturlåsen.
 # Forløb 6-7 (Codex-review PR 1): red_sammenlaeg_estate og red_sammenlaeg_sted samtidig, begge rækkefølger: den ene venter
 # på den anden på strukturlåsen; ingen 40P01.
+# Forløb 8-9 (runde 2): godsrunnerens mønster (fortryd/slet + strukturlås på sessionen før REPEATABLE READ og LOCK TABLE,
+# red_saet_estate) mod red_sammenlaeg_sted, begge rækkefølger: venter på strukturlåsen; ingen 40P01.
 # Brug: bash tests/sql/test-steder-struktur-samtidig.sh <dbnavn>   (lokalt: sn_t3_…; CI: ci_steder_struktur)
 # Basen bygges som CI's friske sti (bootstrap → schema.sql → db-rls.sql) med en committet, opdigtet fixtur. Logs i en
 # mktemp-mappe under $RUNNER_TEMP (CI) eller $TMPDIR; kun forløbsnavne og koder på stdout.
@@ -374,5 +376,85 @@ finish
 [ "$(a "SELECT r.subjekt_id || '>' || r.objekt_id FROM public.relation r WHERE r.id = -8330")" = "-8333>-8334" ] \
   || fail "forløb 7: X2's hører_under blev ikke G2's"
 echo "forloeb7|Z=0|S=0|E=0|E ventede på daa-steder-struktur hos S|ingen 40P01"
+
+# --- Forløb 8 og 9 (Codex-review PR 1, runde 2): godsrunneren (R/godser-fase1.R) mod en stedsammenlægning ------------
+# Runneren R tager fortryd/slet-låsen (delt) og strukturlåsen på sessionen FØR BEGIN ISOLATION LEVEL REPEATABLE READ,
+# så LOCK TABLE estate, relation IN SHARE ROW EXCLUSIVE MODE, og kalder red_saet_estate på et gods, som sammenlægningen
+# S (P3 → Q3) også rører. Uden strukturlåsen hos runneren: S låser godset FOR NO KEY UPDATE, R får tabellåsen og venter
+# på godset, S's UPDATE estate venter på tabellåsen (40P01). Nu venter den ene på den anden på strukturlåsen.
+q -c "BEGIN" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8340, 'Runnerkilde', 'by'), (-8341, 'Runnermål', 'by'), (-8350, 'Runnerkilde to', 'by'), (-8351, 'Runnermål to', 'by')" \
+  -c "INSERT INTO public.estate(id, navn, slags, sted_id) VALUES (-8340, 'Runnergård', 'gård', -8340), (-8350, 'Runnergård to', 'gård', -8350)" \
+  -c "INSERT INTO public.person(id, visning_navn, levende) VALUES (-8350, 'Lars Runner', false)" \
+  -c "INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-8350, 'person', -8350, 'død', -8350)" \
+  -c "CREATE SEQUENCE sst_test.runner_signal MINVALUE 0 START 0" \
+  -c "COMMIT"
+# Runnerens signal er en sekvens: under REPEATABLE READ ser signal-løkken ikke en senere UPDATE af signaltabellen, men en
+# sekvens læses uden om øjebliksbilledet.
+runner_sql() { # runner_sql <gods-id> <nyt navn> <signalværdi>: runner-mønstret, venter på signalet før COMMIT
+  printf '%s\n' "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet', 0)) IS NULL;" \
+    "SELECT pg_advisory_lock(hashtextextended('daa-steder-struktur', 0)) IS NULL;" \
+    "BEGIN ISOLATION LEVEL REPEATABLE READ;" \
+    "LOCK TABLE public.estate, public.relation IN SHARE ROW EXCLUSIVE MODE;" \
+    "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;" \
+    "SELECT public.red_saet_estate($1, '$2', 'gård') IS NOT NULL;" \
+    "DO \$v\$ BEGIN WHILE (SELECT last_value FROM sst_test.runner_signal) < $3 LOOP PERFORM pg_sleep(0.02); END LOOP; END \$v\$;" \
+    "COMMIT;" \
+    "SELECT pg_advisory_unlock(hashtextextended('daa-steder-struktur', 0)) AND pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet', 0));"
+}
+
+# Forløb 8: runneren først (holder strukturlåsen og tabellåsene, venter på signalet); S venter på strukturlåsen.
+scen=forloeb8
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+start R "$(runner_sql -8340 'Runnergård omdøbt' 8)"
+vent "SELECT EXISTS (SELECT 1 FROM pg_stat_activity s WHERE s.datname = current_database() AND s.application_name = 'sst_R'
+    AND s.query LIKE '%sst_test.runner_signal%' AND s.state = 'active')" || fail "forløb 8: R nåede ikke signal-løkken"
+start S "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_sted(-8340, -8341) IS NOT NULL;
+COMMIT;"
+observe S R daa-steder-struktur || fail "forløb 8: S blev ikke blokeret af runneren på strukturlåsen"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+a "SELECT setval('sst_test.runner_signal', 8)" >/dev/null
+finish
+! grep -q '40P01' "$out/$scen-R.log" "$out/$scen-S.log" || fail "forløb 8: baglås (40P01) mellem runner og stedsammenlægning"
+[ "$(rc R)" = 0 ] || fail "forløb 8: R fejlede (rc $(rc R))"
+[ "$(rc S)" = 0 ] || fail "forløb 8: S fejlede (rc $(rc S))"
+! grep -qE 'ERROR|FATAL' "$out/$scen-R.log" "$out/$scen-S.log" || fail "forløb 8: en session gav en fejl"
+[ "$(a "SELECT navn || '|' || sted_id FROM public.estate WHERE id = -8340")" = "Runnergård omdøbt|-8341" ] \
+  || fail "forløb 8: godset har ikke runnerens navn og målets sted"
+echo "forloeb8|R=0|S=0|S ventede på daa-steder-struktur hos runneren|ingen 40P01"
+
+# Forløb 9: sammenlægningen først (Z holder faktummet på P4, så S står efter godsrækkerne med strukturlåsen); runneren
+# venter på strukturlåsen på sessionen, før den tager øjebliksbillede og tabellåse.
+scen=forloeb9
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+start Z "BEGIN;
+SELECT 1 FROM public.fact WHERE id = -8350 FOR UPDATE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+z_venter || fail "forløb 9: Z nåede ikke signal-løkken"
+start S "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_sted(-8350, -8351) IS NOT NULL;
+COMMIT;"
+blokeret_af S Z || fail "forløb 9: S blev ikke blokeret af Z (faktummet)"
+start R "$(runner_sql -8350 'Runnergård to omdøbt' 9)"
+observe R S daa-steder-struktur || fail "forløb 9: runneren blev ikke blokeret af S på strukturlåsen"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+a "SELECT setval('sst_test.runner_signal', 9)" >/dev/null
+finish
+! grep -q '40P01' "$out/$scen-R.log" "$out/$scen-S.log" || fail "forløb 9: baglås (40P01) mellem stedsammenlægning og runner"
+[ "$(rc Z)" = 0 ] || fail "forløb 9: Z fejlede (rc $(rc Z))"
+[ "$(rc S)" = 0 ] || fail "forløb 9: S fejlede (rc $(rc S))"
+[ "$(rc R)" = 0 ] || fail "forløb 9: R fejlede (rc $(rc R))"
+! grep -qE 'ERROR|FATAL' "$out/$scen-R.log" "$out/$scen-S.log" || fail "forløb 9: en session gav en fejl"
+[ "$(a "SELECT navn || '|' || sted_id FROM public.estate WHERE id = -8350")" = "Runnergård to omdøbt|-8351" ] \
+  || fail "forløb 9: godset har ikke runnerens navn og målets sted"
+echo "forloeb9|Z=0|S=0|R=0|runneren ventede på daa-steder-struktur hos S|ingen 40P01"
 
 echo "OK test-steder-struktur-samtidig"

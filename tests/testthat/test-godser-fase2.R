@@ -378,3 +378,10 @@ test_that("samtidighedsfejl genkendes som i fase 1 (samme funktion)", {
   fejl <- structure(class = c("error", "condition"), list(message = "ERROR:  deadlock detected", call = NULL))
   expect_identical(klassificer_fejl(fejl), "samtidig")
 })
+
+test_that("runneren tager strukturlåsen på sessionen før BEGIN og slipper den igen (Codex-review PR 1, runde 2)", {
+  krop <- paste(deparse(koer_transaktion_f2), collapse = "\n")
+  expect_match(krop, "pg_advisory_lock(hashtextextended('daa-steder-struktur',0))", fixed = TRUE)
+  expect_match(krop, "pg_advisory_unlock(hashtextextended('daa-steder-struktur',0))", fixed = TRUE)
+  expect_match(krop, "laas_struktur", fixed = TRUE)
+})

@@ -20,7 +20,9 @@
 # lagt sammen i til, kopier/hoerer_under/saet/flyt er no-ops i SQL). Ellers stopper scriptet.
 #
 # Samtidighed: fortryd/slet-låsen (delt) tages først, som i fortryd/slet og red_* (på sessionen, før BEGIN, så
-# øjebliksbilledet ikke fastlåses for tidligt); transaktionen er REPEATABLE READ og låser estate og relation IN SHARE
+# øjebliksbilledet ikke fastlåses for tidligt), derefter strukturlåsen daa-steder-struktur (eksklusiv, også på sessionen før
+# BEGIN: stedwriterne godtager så REPEATABLE READ, og en stedsammenlægning kan ikke baglåse med tabellåsene; slippes før
+# fortryd/slet-låsen); transaktionen er REPEATABLE READ og låser estate og relation IN SHARE
 # ROW EXCLUSIVE MODE straks efter BEGIN (læsere blokeres ikke; andre skrivninger til de to tabeller venter, til planen er færdig), FØR kilde_hash
 # tjekkes igen i transaktionen. Så kan ingen omdøbning eller ny kobling komme imellem tjekket og skrivningerne, og
 # »bogens navneform« i citaterne er bogens, ikke en samtidig redaktørs. Transaktionen skal køre på den server-session,
@@ -501,9 +503,11 @@ koer_transaktion <- function(con, plan, commit, genkoersel) {
     saet_lock_timeout = function() DBI::dbGetQuery(con, "SELECT current_setting('lock_timeout') AS v,
                                                            set_config('lock_timeout', '10s', false)")$v[[1]],
     laas = function() DBI::dbGetQuery(con, "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet',0))"),
+    laas_struktur = function() DBI::dbGetQuery(con, "SELECT pg_advisory_lock(hashtextextended('daa-steder-struktur',0))"),
     nulstil_lock_timeout = function(gl) DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', $1, false)", params = list(gl)),
     pid = function() DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]],
-    frigiv = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok")$ok[[1]]
+    frigiv = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok")$ok[[1]],
+    frigiv_struktur = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock(hashtextextended('daa-steder-struktur',0)) AS ok")$ok[[1]]
   )
   tryCatch(med_fortryd_laas(laas_ops, function(pid) koer_transaktion_indre(con, plan, commit, genkoersel, pid)), error = meld)
 }
@@ -515,6 +519,13 @@ med_fortryd_laas <- function(ops, krop) {
   gl <- ops$saet_lock_timeout()
   ops$laas()
   on.exit(frigiv_laas(ops$frigiv), add = TRUE)
+  # Strukturlåsen (steder fase 3, Codex-review PR 1 runde 2) efter fortryd/slet-låsen og før BEGIN: stedwriterne godtager
+  # REPEATABLE READ, når låsen holdes før øjebliksbilledet, og stedsammenlægninger kan ikke baglåse med tabellåsene.
+  # Slippes før fortryd/slet-låsen (on.exit, after = FALSE).
+  if (!is.null(ops$laas_struktur)) {
+    ops$laas_struktur()
+    on.exit(frigiv_laas(ops$frigiv_struktur, "strukturlåsen"), add = TRUE, after = FALSE)
+  }
   ops$nulstil_lock_timeout(gl)
   # pid hentes NU, uden for transaktionen (en lazy promise ville først blive slået op inde i krop, efter BEGIN).
   pid <- force(ops$pid())
@@ -543,15 +554,15 @@ tjek_samme_session <- function(pid_laas, pid_nu) {
 
 # Slip fortryd/slet-låsen. unlock() returnerer serverens TRUE/FALSE. En død forbindelse må ikke skjule den
 # oprindelige fejl (try); FALSE betyder, at låsen ikke blev holdt af denne session — det meldes højt.
-frigiv_laas <- function(unlock) {
+frigiv_laas <- function(unlock, navn = "fortryd/slet-låsen") {
   ok <- try(unlock(), silent = TRUE)
   if (inherits(ok, "try-error")) {
-    warning("FORTRYD_LAAS: kunne ikke slippe fortryd/slet-låsen (forbindelsen er måske væk; den slippes, når sessionen lukkes): ",
+    warning("FORTRYD_LAAS: kunne ikke slippe ", navn, " (forbindelsen er måske væk; den slippes, når sessionen lukkes): ",
             conditionMessage(attr(ok, "condition")), call. = FALSE)
     return(invisible(FALSE))
   }
   if (!isTRUE(as.logical(ok))) {
-    warning("FORTRYD_LAAS: pg_advisory_unlock_shared gav FALSE — låsen blev ikke holdt af denne session. ",
+    warning("FORTRYD_LAAS: frigivelsen af ", navn, " gav FALSE — låsen blev ikke holdt af denne session. ",
             "Tjek pg_locks for en hængende advisory-lås og kør gennem session-pooleren (5432).", call. = FALSE)
     return(invisible(FALSE))
   }

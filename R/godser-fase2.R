@@ -627,9 +627,11 @@ koer_transaktion_f2 <- function(con, plan, tilstand, hash_sql) {
     saet_lock_timeout = function() DBI::dbGetQuery(con, "SELECT current_setting('lock_timeout') AS v,
                                                            set_config('lock_timeout', '10s', false)")$v[[1]],
     laas = function() DBI::dbGetQuery(con, "SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet',0))"),
+    laas_struktur = function() DBI::dbGetQuery(con, "SELECT pg_advisory_lock(hashtextextended('daa-steder-struktur',0))"),
     nulstil_lock_timeout = function(gl) DBI::dbGetQuery(con, "SELECT set_config('lock_timeout', $1, false)", params = list(gl)),
     pid = function() DBI::dbGetQuery(con, "SELECT pg_backend_pid() AS pid")$pid[[1]],
-    frigiv = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok")$ok[[1]]
+    frigiv = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet',0)) AS ok")$ok[[1]],
+    frigiv_struktur = function() DBI::dbGetQuery(con, "SELECT pg_advisory_unlock(hashtextextended('daa-steder-struktur',0)) AS ok")$ok[[1]]
   )
   tryCatch(med_fortryd_laas(laas_ops, function(pid) koer_transaktion_indre_f2(con, plan, tilstand, hash_sql, pid)), error = meld)
 }
