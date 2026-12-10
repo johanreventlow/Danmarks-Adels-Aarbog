@@ -54,3 +54,20 @@ Projektejeren valgte 10/12 den sidste regel ved 0,5 (afgørelse B31 i
 
 8 af de 10 kort med prod-kandidat er hovedposter (persona-nøgle med slægtled og nummer). Planens betingelse »mindst én
 hovedpost med prod-kandidat« er opfyldt, så **Task 4b bygges** efter Task 8 (B5).
+
+## Forælder-sammenfald (målt 11/12, projektejerens spørgsmål)
+
+Kan en persona genkendes på, at dens forælder er en prod-person? Forælder-barn-parrene kommer fra PR 1's krydstjek
+(60 par i importen), kandidaterne fra gaten ovenfor, prod-forældrene fra `family_member`.
+
+| Mål | Antal |
+|---|---:|
+| Børn i importen, hvis forælder har en prod-kandidat | 23 |
+| heraf med egen prod-kandidat i forvejen | 2 |
+| Prod-barn af forælderens kandidat med samme navnenøgle som barnet | 0 |
+| Prod-barn af forælderens kandidat med samme første fornavn | 0 |
+| Kort, hvor både barn og forælder har kandidater, og prod-familien bekræfter parret | 0 af 6 id-par |
+
+For de tre nye slægter giver forældresignalet ingen nye træf og bekræfter ingen af kortenes kandidater. Det taler for,
+at kandidaterne i de pågældende kort er navnefæller snarere end samme personer, men afgørelsen tages på kortene.
+Signalet bygges ikke ind i gaten nu; det noteres til senere slægter, hvor en gren kan stå i prod.
