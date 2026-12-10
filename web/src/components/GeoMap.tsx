@@ -5,7 +5,7 @@
 // mode='explorer': fuld interaktiv, klynget oversigt — til gods-/overbliks-lister.
 import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KORT_LAG, boundsOf, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
@@ -15,6 +15,7 @@ import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
+import { KortStedBoks, kortStedDeltagere } from './KortStedBoks';
 import { kortStedPopupTekst } from './kortPopupTekst';
 import { kortValg } from './kortValg';
 import { registrerSeglBilleder } from './kortSeglBilleder';
@@ -28,6 +29,10 @@ const TOM: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: []
 const MINITEGN_OFFSET: Record<KortLag, [number, number]> = {
   foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
 };
+
+const BOKS_BREDDE = 260;
+const BOKS_HOEJDE = 240; // skøn til placeringen; boksen selv ruller ved mere indhold
+type AabenBoks = { sted: KortStedSamlet; venstre: number; top?: number; bund?: number };
 
 let advaretOmNoegle = false;
 function advarHvisNoegleMangler(noegle: string | undefined): void {
@@ -106,7 +111,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
 }
 
 export function GeoMap({
-  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', onStedPress, height, pynt,
+  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -116,14 +121,20 @@ export function GeoMap({
   /** Tallene på seglene (slås altid fra i minikortet). */
   visTal?: boolean;
   mode?: 'mini' | 'explorer';
-  onStedPress?: (sted: KortStedSamlet) => void;
+  /** Navn til boksen ved klik på et sted (null/udeladt → »Ukendt person«). */
+  personNavn?: (personId: string) => string | null;
+  /** Klik på et sted: er en af disse givet, åbner stedet en boks (eller går direkte, ved præcis én deltager). */
+  onVaelgPerson?: (personId: string) => void;
+  onVaelgGods?: (estateId: string) => void;
   height?: number | string;
   /** Kortpynt (målestok, kompasrose, evt. kartouche). Ingen pynt uden prop. */
   pynt?: { kartouche?: string };
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const onStedPressRef = useRef(onStedPress);
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods });
+  const rammeRef = useRef<HTMLDivElement>(null);
+  const [aaben, setAaben] = useState<AabenBoks | null>(null);
   const periodeRef = useRef(periode);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const stedMapRef = useRef<Map<string, KortStedSamlet>>(new Map());
@@ -134,7 +145,8 @@ export function GeoMap({
     [points, lag, periode, visUdenAar],
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
-  useEffect(() => { onStedPressRef.current = onStedPress; periodeRef.current = periode; });
+  useEffect(() => { callbacksRef.current = { onVaelgPerson, onVaelgGods }; periodeRef.current = periode; });
+  const lukBoks = useCallback(() => setAaben(null), []);
 
   // Kort oprettes ÉN gang pr. mount — data-opdateringer sker via separat effect.
   useEffect(() => {
@@ -170,8 +182,25 @@ export function GeoMap({
           return;
         }
         const sted = stedMapRef.current.get(feature.properties?.noegle);
-        if (sted) onStedPressRef.current?.(sted);
+        if (!sted) return;
+        const { onVaelgPerson: vaelgPerson, onVaelgGods: vaelgGods } = callbacksRef.current;
+        if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox: ingen klik
+        popup.remove();
+        const { personer, godser } = kortStedDeltagere(sted);
+        if (personer.length + godser.length === 1) {
+          // Præcis én deltager: ingen boks, direkte til personen/godset.
+          if (personer.length === 1) vaelgPerson?.(personer[0].id); else vaelgGods?.(godser[0].id);
+          return;
+        }
+        const { x, y } = map.project([sted.lon, sted.lat]);
+        const bredde = rammeRef.current?.clientWidth ?? 0;
+        const hoejde = rammeRef.current?.clientHeight ?? 0;
+        const venstre = bredde > 0 ? Math.min(Math.max(x - BOKS_BREDDE / 2, 8), Math.max(8, bredde - BOKS_BREDDE - 8)) : x - BOKS_BREDDE / 2;
+        // Under seglet; ligger der ikke plads, forankres boksen over seglet.
+        const over = hoejde > 0 && y + 20 + BOKS_HOEJDE > hoejde;
+        setAaben({ sted, venstre, top: over ? undefined : Math.max(8, y + 20), bund: over ? Math.max(8, hoejde - y + 20) : undefined });
       });
+      map.on('movestart', () => setAaben(null));
       map.on('mouseenter', KLIKLAG, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', KLIKLAG, () => {
         map.getCanvas().style.cursor = '';
@@ -219,6 +248,7 @@ export function GeoMap({
     if (!map) return;
     const anvend = () => {
       popupRef.current?.remove();
+      setAaben(null); // nye data: stedet i boksen kan være væk eller ændret
       stedMapRef.current = new Map([...samling.steder, ...samling.graa].map((s) => [s.noegle, s]));
       const sted = map.getSource('kort-steder') as maplibregl.GeoJSONSource | undefined;
       const graa = map.getSource('kort-graa') as maplibregl.GeoJSONSource | undefined;
@@ -245,6 +275,7 @@ export function GeoMap({
 
   return (
     <div
+      ref={rammeRef}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
@@ -256,6 +287,13 @@ export function GeoMap({
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} />}
+      {aaben && (
+        <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4, maxHeight: 'calc(100% - 16px)' }}>
+          <KortStedBoks
+            sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
+          />
+        </div>
+      )}
       {visForklaring && (
         <div
           data-testid="kort-forklaring"

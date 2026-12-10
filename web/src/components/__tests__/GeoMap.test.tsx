@@ -3,7 +3,7 @@
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
 // Seglbillederne indlæses asynkront via Image; i denne test mockes registrerSeglBilleder, så den
 // resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import maplibregl from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stedsnoegle, type KortLag, type Periode } from '@daa/core';
@@ -32,7 +32,7 @@ type Fc = { features: { properties: Egenskaber }[] };
 
 async function monter(
   points: GeoPoint[],
-  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean } = {},
+  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean } = {},
 ) {
   const handlers: { ev: string; lag: string | string[] | null; fn: Handler }[] = [];
   const lag: LagSpec[] = [];
@@ -56,14 +56,17 @@ async function monter(
   });
   const setText = vi.spyOn(popupProto, 'setText');
   const fjern = vi.spyOn(popupProto, 'remove');
-  const onStedPress = vi.fn();
+  vi.spyOn(mapProto, 'project').mockReturnValue({ x: 100, y: 100 });
+  const onVaelgPerson = vi.fn();
+  const onVaelgGods = vi.fn();
+  const metoder = opts.udenCallbacks ? {} : { onVaelgPerson, onVaelgGods, personNavn: (id: string) => `Navn ${id}` };
   render(<GeoMap points={points} mode={opts.mode ?? 'explorer'} lag={opts.lag} periode={opts.periode}
-    visUdenAar={opts.visUdenAar} visTal={opts.visTal} onStedPress={onStedPress} />);
+    visUdenAar={opts.visUdenAar} visTal={opts.visTal} {...metoder} />);
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
   await new Promise((r) => setTimeout(r, 0));
   const udloes = (ev: string, layer: string, e?: unknown) =>
     handlers.filter((h) => h.ev === ev && (h.lag === layer || (Array.isArray(h.lag) && h.lag.includes(layer)))).forEach((h) => h.fn(e));
-  return { lag, kilder, data, setText, fjern, udloes, onStedPress, addImage };
+  return { lag, kilder, data, setText, fjern, udloes, onVaelgPerson, onVaelgGods, addImage };
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -169,18 +172,43 @@ describe('GeoMap (kort spor 4)', () => {
     expect(data['kort-steder'].features[0].properties).toMatchObject({ art: 'doed', antal: 1 });
   });
 
-  it('klik på et sted kalder onStedPress med stedet', async () => {
-    const { udloes, onStedPress } = await monter([SIKKER, SIKKER_DOED]);
-    udloes('click', 'kort-steder', { features: [{ properties: { noegle: stedsnoegle(SIKKER) }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] });
-    expect(onStedPress).toHaveBeenCalledTimes(1);
-    expect(onStedPress.mock.calls[0][0]).toMatchObject({ noegle: stedsnoegle(SIKKER), antal: 2, navn: 'Købstad' });
-    expect(onStedPress.mock.calls[0][0].punkter).toHaveLength(2);
+  const klik = (p: GeoPoint) => ({ features: [{ properties: { noegle: stedsnoegle(p) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }] });
+
+  it('klik på et sted med to personer åbner boksen; Escape lukker', async () => {
+    const { udloes, onVaelgPerson } = await monter([SIKKER, SIKKER_DOED]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
+    expect(onVaelgPerson).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('klik på en klynge zoomer i stedet for at kalde onStedPress', async () => {
-    const { udloes, onStedPress } = await monter([SIKKER]);
-    udloes('click', 'kort-klynger', { features: [{ properties: { cluster_id: 7 }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] });
-    expect(onStedPress).not.toHaveBeenCalled();
+  it('klik på et sted med én person kalder onVaelgPerson direkte', async () => {
+    const { udloes, onVaelgPerson } = await monter([SIKKER]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(onVaelgPerson).toHaveBeenCalledWith('per1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('klik på et sted med ét gods kalder onVaelgGods direkte', async () => {
+    const gods: GeoPoint = { ...SIKKER, kind: 'estate', personId: null, estateId: 'g1' };
+    const { udloes, onVaelgGods } = await monter([gods]);
+    act(() => udloes('click', 'kort-steder', klik(gods)));
+    expect(onVaelgGods).toHaveBeenCalledWith('g1');
+  });
+
+  it('uden callbacks sker der intet ved klik (minikort, lightbox)', async () => {
+    const { udloes } = await monter([SIKKER, SIKKER_DOED], { udenCallbacks: true });
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('klik på en klynge zoomer i stedet for at åbne boksen', async () => {
+    const { udloes, onVaelgPerson } = await monter([SIKKER]);
+    act(() => udloes('click', 'kort-klynger', { features: [{ properties: { cluster_id: 7 }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] }));
+    expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('hover bruger kortStedPopupTekst via setText — og fjernes igen', async () => {

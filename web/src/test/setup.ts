@@ -26,6 +26,9 @@ vi.mock('maplibre-gl', () => {
     isStyleLoaded() {
       return false;
     }
+    project() {
+      return { x: 0, y: 0 };
+    }
     easeTo() {}
     fitBounds() {}
     remove() {}
