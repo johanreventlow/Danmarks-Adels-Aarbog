@@ -23,7 +23,10 @@ relative ordlyde (»s.st.«) bliver aldrig navneformer.
 hedder kirken. Ikke i faktumlinjen (issue #687, efter oprydningen).
 
 **Ny anon-læsning (begrundelse).** View `fact_steddetalje(fact_id, detalje)` med `security_invoker`, så `fact`'s
-egen RLS afgør synligheden; kun detaljen er læsbar (tabel-SELECT tilbagekaldt, kolonne-grants), hentet i bidder à 200
+egen RLS afgør synligheden; kun detaljen er læsbar (tabel-SELECT tilbagekaldt, kolonne-grants). Kolonne-grants til anon/authenticated:
+`place_navneform(id, detalje)` og `fact_stedform(fact_id, navneform_id)` — ugennemsigtige id'er, og kun rækker
+for fakta, læseren kan se under `fact`'s egen RLS (politikkerne korrelerer mod `fact`); selve navneformen
+(`navneform`), `place_id`, `oprindelse` og `opslag` er ikke udleveret. Detaljen hentes i bidder à 200
 faktum-id'er som `geoDatoer`. Nødvendig, fordi læseren ellers mister bogens præcisering ved sammenlægningen.
 
 **Sammenlægning** omhænger kun versionerede referencer (`fact.sted_id`, `estate.sted_id`/`godssted_id`,

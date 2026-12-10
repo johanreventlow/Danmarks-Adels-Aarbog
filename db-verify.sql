@@ -15509,6 +15509,10 @@ DECLARE
   v_rel regclass;
   v_navn text;
   f regprocedure;
+  v_skjulte_fakta bigint[];
+  v_skjulte_former bigint[];
+  v_rolle text;
+  v_n bigint;
 BEGIN
   -- Tabellerne, deres nøgler og RLS.
   IF to_regclass('public.place_navneform') IS NULL OR to_regclass('public.fact_stedform') IS NULL THEN
@@ -15541,7 +15545,7 @@ BEGIN
     -- Læsning (Task 2): præcis de udleverede kolonner og præcis én SELECT-politik for anon + authenticated, der korrelerer mod fact.
     IF (SELECT string_agg(DISTINCT a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type, ',' ORDER BY a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type)
           FROM pg_attribute a, aclexplode(a.attacl) x
-         WHERE a.attrelid = v_rel AND a.attnum > 0 AND NOT a.attisdropped AND x.grantee IN ('anon'::regrole, 'authenticated'::regrole))
+         WHERE a.attrelid = v_rel AND a.attnum > 0 AND NOT a.attisdropped AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole))
        IS DISTINCT FROM (CASE v_navn
             WHEN 'place_navneform' THEN 'detalje:anon:SELECT,detalje:authenticated:SELECT,id:anon:SELECT,id:authenticated:SELECT'
             ELSE 'fact_id:anon:SELECT,fact_id:authenticated:SELECT,navneform_id:anon:SELECT,navneform_id:authenticated:SELECT' END) THEN
@@ -15550,9 +15554,12 @@ BEGIN
     IF (SELECT count(*) FROM pg_policy p WHERE p.polrelid = v_rel) <> 1
        OR NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = v_rel AND p.polname = v_navn || '_laes' AND p.polcmd = 'r'
                          AND p.polroles @> ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid] AND cardinality(p.polroles) = 2
-                         AND position('fact' IN pg_get_expr(p.polqual, p.polrelid)) > 0
-                         AND position(v_navn || '.' IN pg_get_expr(p.polqual, p.polrelid)) > 0) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis politikken %_laes (SELECT, anon + authenticated, kvalificeret mod fact)', v_navn, v_navn;
+                         AND regexp_replace(regexp_replace(pg_get_expr(p.polqual, p.polrelid), 'public\.', '', 'g'), '\s+', ' ', 'g') =
+                             CASE v_navn
+                               WHEN 'fact_stedform' THEN '(EXISTS ( SELECT 1 FROM fact f WHERE (f.id = fact_stedform.fact_id)))'
+                               ELSE '(EXISTS ( SELECT 1 FROM (fact_stedform s JOIN fact f ON ((f.id = s.fact_id))) WHERE (s.navneform_id = place_navneform.id)))' END
+                         AND p.polwithcheck IS NULL) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis politikken %_laes (SELECT, anon + authenticated, med det forventede prædikat mod fact)', v_navn, v_navn;
     END IF;
     -- Versionering og 7b.
     IF NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = v_navn AND r.skip_cols = '{}'
@@ -15664,6 +15671,30 @@ BEGIN
                  WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_sted_navneformer skal kun kunne kaldes af authenticated';
   END IF;
+
+  -- Datadrevet læsegate: koblinger, hvis faktum IKKE er offentligt (entitet_offentlig, samme funktion som fact's anon- og
+  -- auth-politikker), må hverken ses i fact_stedform, place_navneform (former, der kun er koblet til skjulte fakta) eller
+  -- fact_steddetalje som anon eller som et almindeligt medlem (uid uden profil). Består også på en tom base.
+  SELECT coalesce(array_agg(s.fact_id), '{}') INTO v_skjulte_fakta
+    FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id
+   WHERE NOT public.entitet_offentlig(f.subjekt_type, f.subjekt_id);
+  SELECT coalesce(array_agg(n.id), '{}') INTO v_skjulte_former
+    FROM public.place_navneform n
+   WHERE EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = n.id)
+     AND NOT EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id
+                      WHERE s.navneform_id = n.id AND public.entitet_offentlig(f.subjekt_type, f.subjekt_id));
+  FOREACH v_rolle IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    PERFORM set_config('request.jwt.claim.sub', CASE v_rolle WHEN 'anon' THEN '' ELSE '11000000-0000-0000-0000-0000000000f1' END, true);
+    EXECUTE format('SET LOCAL ROLE %I', v_rolle);
+    SELECT (SELECT count(*) FROM public.fact_stedform s WHERE s.fact_id = ANY (v_skjulte_fakta))
+         + (SELECT count(*) FROM public.place_navneform n WHERE n.id = ANY (v_skjulte_former))
+         + (SELECT count(*) FROM public.fact_steddetalje d WHERE d.fact_id = ANY (v_skjulte_fakta)) INTO v_n;
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    IF v_n <> 0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % ser % rækker koblet til skjulte fakta (levende/private) i fact_stedform, place_navneform eller fact_steddetalje', v_rolle, v_n;
+    END IF;
+  END LOOP;
   RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, kolonne-grants og læsepolitikker, view fact_steddetalje, red_sted_navneformer, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner';
 END $verify_steder_navneform$;
 -- END-VERIFY steder-navneform
