@@ -8,15 +8,17 @@
 --
 -- Kørsel: ÉN transaktion, kun efter projektejerens ja. Filen har ingen BEGIN/COMMIT og ingen psql-metakommandoer:
 --   psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql
---   eller via Supabase-MCP (`supabase-write`) `apply_migration` med filens indhold (ikke `execute_sql`: read-only).
+-- (psql -1 er den eneste afprøvede vej; filen er ikke prøvet via Supabase-MCP.)
 -- NOTIFY pgrst, 'reload schema' bagefter: viewet fact_steddetalje og de nye red_*-RPC'er forsvinder. Apps fra PR 2 (visning
 -- af navneformer og detalje) skal være rullet tilbage, før filen køres. Bagefter er verify-enheden `steder-navneform` RØD
 -- igen (»mangler«), og enhederne steder-kontekst m.fl. er uændrede.
 --
 -- DATA GÅR TABT, hvis tabellerne har rækker. Valg: filen AFVISER (STEDER_NAVNEFORM_FORTRYD_DATA, SQLSTATE 55000), hvis
--- place_navneform eller fact_stedform har rækker, medmindre sessionen først har sat
---   SET steder_navneform.fortryd_slet_data = 'ja';
--- (i samme session/transaktion, fx `psql -X -1 -c "SET steder_navneform.fortryd_slet_data = 'ja'" -f <denne fil>`).
+-- place_navneform eller fact_stedform har rækker, medmindre transaktionen først har sat
+--   SET LOCAL steder_navneform.fortryd_slet_data = 'ja';
+-- Eneste understøttede form: `psql -X -1 -v ON_ERROR_STOP=1 -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f <denne fil>`
+-- (-1 lægger -c og -f i ÉN transaktion). PostgreSQL kan ikke skelne et sessions-SET fra et SET LOCAL i selve filen, så et
+-- sessions-SET virker teknisk også; det er ikke en understøttet form (og nulstiller ikke sig selv).
 -- Med flaget droppes tabellerne med deres rækker; log_change-historikken (change_event) står tilbage, men kan ikke
 -- fortrydes mere, fordi basens red_fortryd_change_set ikke kender de to tabeller. Steder af typen relativ_henvisning
 -- afvises ALTID (STEDER_NAVNEFORM_FORTRYD_RELATIV): de skal lægges sammen eller slettes først, fordi vokabularkoden fjernes.
@@ -26,11 +28,16 @@
 --   2. Vagt: blokken skal være deployet (public.place_navneform findes). Ellers STEDER_NAVNEFORM_FORTRYD_IKKE_DEPLOYET
 --      (55000), og transaktionen rulles tilbage. En anden kørsel fejler derfor rent og ændrer intet.
 --   3. Advisory-låsene FØR enhver tabellås, i den fælles rækkefølge: daa-fortryd-slet (eksklusiv), derefter
---      daa-steder-struktur (eksklusiv). Så LOCK TABLE (ACCESS EXCLUSIVE) på de to tabeller.
---   4. Datavagterne (se ovenfor).
+--      daa-steder-struktur (eksklusiv). Så ÉN LOCK TABLE (ACCESS EXCLUSIVE) i fast rækkefølge: fact, place,
+--      place_navneform, fact_stedform.
+--   4. Driftvagt: STEDER_NAVNEFORM_FORTRYD_DRIFT (55000), hvis md5(prosrc) eller klient-EXECUTE på en af de 28
+--      funktioner (16 genskabte + 12 nye) afviger fra blokkens værdier (kodet herunder; udtrukket fra en base opgraderet
+--      med blokken). Så har en senere blok (fx 7b's import-rygrad-l1b) omdefineret en delt funktion, og fortryd ville
+--      lydløst rulle den tilbage — intet fortrudt. Derefter datavagterne (se ovenfor).
 --   5. DROP af viewet, invariant-triggeren på fact og de to tabeller; sletning af version_pk_registry-rækkerne og
 --      vokabularkoden place_type/relativ_henvisning.
---   6. Basens kroppe genskabes (CREATE OR REPLACE), derefter droppes de nye funktioner. Ingen CASCADE.
+--   6. Basens kroppe genskabes (CREATE OR REPLACE), derefter droppes de nye funktioner. Ingen CASCADE. Til sidst
+--      NOTIFY pgrst, 'reload schema'.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 DO $fortryd_steder_navneform_vagt$
@@ -44,7 +51,64 @@ END $fortryd_steder_navneform_vagt$;
 -- Advisory-låsene før enhver tabellås (global rækkefølge: daa-fortryd-slet → daa-steder-struktur → tabellåse).
 SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0));
 SELECT pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0));
-LOCK TABLE public.fact_stedform, public.place_navneform IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.fact, public.place, public.place_navneform, public.fact_stedform IN ACCESS EXCLUSIVE MODE;
+
+-- Driftvagt: de 28 funktioner skal stadig have blokkens krop og blokkens klient-EXECUTE (værdierne er udtrukket fra en base
+-- opgraderet med blokken). Ellers har en senere blok omdefineret dem, og fortryd ville rulle den tilbage.
+DO $fortryd_steder_navneform_drift$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT x.sig, x.vores, x.acl,
+           (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(x.sig)) AS nu,
+           (SELECT coalesce(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, ','
+                                       ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
+                                                COLLATE "C"), '')
+              FROM pg_catalog.pg_proc p,
+                   aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+             WHERE p.oid = pg_catalog.to_regprocedure(x.sig) AND a.privilege_type = 'EXECUTE'
+               AND (a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated','service_role'))) AS acl_nu
+      FROM (VALUES
+        ('private.assert_steder_struktur()', 'b3d451c68e7400076cd58328b94a61d7', ''),
+        ('private.check_fact_stedform_invariant()', '630386daa107e79df779b410d73d6cc6', ''),
+        ('private.creation_import_tabelklasse()', 'c7f3ce4aa7d51d239fc65bc0ac9f7364', ''),
+        ('private.er_relativ_ordlyd(text)', '77939a3bb0d8c26ae875c44171c622ba', ''),
+        ('private.kortred_7b_aaben(text, bigint)', 'b7f8ffdb8ce6d0f2cd04d889493994a7', ''),
+        ('private.kortred_7b_aaben(text, jsonb)', 'e4e986977290a4e1032ad73d50e791f7', ''),
+        ('private.opret_godssted(bigint[], text, bigint, text, bigint)', '56df0528ee7f173725f311e63a0abc1a', ''),
+        ('private.person_purge_historik(bigint)', 'a308e1960dfbc0c47082d39ef61eb9f7', ''),
+        ('private.person_purge_inventar()', 'ba250e5d1fdb988412163f8cad00014c', ''),
+        ('private.person_purge_plan_fra_historik(bigint, jsonb)', '89241a6ac819c898c96a93918b13945b', ''),
+        ('private.person_purge_preview_fra_plan(bigint, jsonb)', 'b7f49b5c4d4bf1449ec25a0fa82e5515', ''),
+        ('private.person_purge_undtagelser()', '6e1069ed3be0fc42e6d0d9ac76f213f6', ''),
+        ('private.place_henvisninger(bigint)', '8edda37bdbf72b427af78e20804aaa08', ''),
+        ('private.saet_stedkoordinat(bigint, double precision, double precision, text, text, text, text)', 'cd64efd9dd8b6230b5ca6211825d1585', ''),
+        ('private.steder_struktur_laas()', 'fec47504e9fc1731dc997d7343453a9b', ''),
+        ('private.stedform_norm(text)', '8f5bd1b98fb1a1214d6483aafc83df67', ''),
+        ('private.validate_place_domaene()', '1c5b4cc202fea8d89812be4c11ba86a8', ''),
+        ('private.validate_place_navneform_regel()', 'df23191cc97c68d139d86a500986ebdc', ''),
+        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', 'b3f2d2b1d3ad271747b73c916273366a', 'authenticated'),
+        ('public.red_fortryd_change_set(bigint, boolean)', '177d7e978edf957c1add53639591fa76', 'authenticated'),
+        ('public.red_opret_sted(text, text, bigint)', 'c09c00dd1b26281faf9428cc6b2a5c76', 'authenticated'),
+        ('public.red_placer_gods(bigint, double precision, double precision, text)', '166633dd6aa5b0a6d1812543597feec2', 'authenticated'),
+        ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '109bf38db6f5c40fc643a6979e35eff5', 'authenticated'),
+        ('public.red_ret_sted(bigint, text, text, bigint)', '13ac5e0d278c1422b7608f7a294f85d2', 'authenticated'),
+        ('public.red_sammenlaeg_estate(bigint, bigint)', '3830acc238fbf1a8d8d95ee2218eccfb', 'authenticated'),
+        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '8fd40a8a8a415ad41fdb1af860b0cf38', 'authenticated'),
+        ('public.red_slet_person_helt(bigint, text)', '96755e876e0223e12d1f0230ff94742a', 'authenticated'),
+        ('public.red_sted_navneformer(bigint)', 'a8c3e8b9229cf89a77e74e7afe030fa0', 'authenticated')
+      ) x(sig, vores, acl)
+  LOOP
+    IF r.nu IS DISTINCT FROM r.vores THEN
+      RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_DRIFT: % har ikke blokkens krop (md5 %, ventede %) — intet fortrudt',
+        r.sig, coalesce(r.nu, 'mangler'), r.vores USING ERRCODE = '55000';
+    END IF;
+    IF r.acl_nu IS DISTINCT FROM r.acl THEN
+      RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_DRIFT: % har klient-EXECUTE «%», blokken satte «%» — intet fortrudt',
+        r.sig, r.acl_nu, r.acl USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+END $fortryd_steder_navneform_drift$;
 
 DO $fortryd_steder_navneform_data$
 DECLARE n_form bigint; n_kob bigint; n_rel bigint;
@@ -2522,3 +2586,4 @@ DROP FUNCTION IF EXISTS private.er_relativ_ordlyd(text);
 DROP FUNCTION IF EXISTS private.stedform_norm(text);
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
+NOTIFY pgrst, 'reload schema';

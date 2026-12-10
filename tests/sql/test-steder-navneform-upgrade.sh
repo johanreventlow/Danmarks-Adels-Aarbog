@@ -15,8 +15,9 @@
 # 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = frisk.
 # 4) Fuld db-verify.sql (CI's runner) på en anden, ens opgraderet base.
 # 5) DDL-fortryd-runbooken docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql på en tredje base: før blokken
-#    afvises den rent og ændrer intet; efter blokken og med rækker afvises den (DATA, RELATIV) uden at ændre noget; uden
-#    rækker (og med flaget) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk.
+#    afvises den rent og ændrer intet; efter blokken afvises den ved drift (ændret krop/klient-EXECUTE på en delt funktion:
+#    STEDER_NAVNEFORM_FORTRYD_DRIFT) og med rækker (DATA, RELATIV) uden at ændre noget; uden
+#    rækker (og med flaget SET LOCAL) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk.
 # 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
 #    Findes den ikke, skrives SPRINGER OVER med begrundelsen.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _p, _v, _r
@@ -237,7 +238,8 @@ echo "OK 4 fuld db-verify på base + blok"
   || fail "fortryd-filen må ikke rumme BEGIN/COMMIT/ROLLBACK"
 ! grep -q '^\\' "$FORTRYD" || fail "fortryd-filen må ikke rumme psql-metakommandoer"
 grep -q "^SET LOCAL lock_timeout = '2s';$" "$FORTRYD" && grep -q "^SET LOCAL statement_timeout = '30s';$" "$FORTRYD" \
-  && [ "$(tail -1 "$FORTRYD")" = "SET LOCAL statement_timeout TO DEFAULT;" ] || fail "fortryd-filens timeouts mangler"
+  && [ "$(tail -2 "$FORTRYD" | head -1)" = "SET LOCAL statement_timeout TO DEFAULT;" ] \
+  && [ "$(tail -1 "$FORTRYD")" = "NOTIFY pgrst, 'reload schema';" ] || fail "fortryd-filens timeouts eller NOTIFY mangler"
 # Advisory-låsene står før enhver LOCK TABLE (global låserækkefølge).
 laas_a=$(grep -n "hashtextextended('daa-steder-struktur'" "$FORTRYD" | head -1 | cut -d: -f1)
 laas_t=$(grep -n '^LOCK TABLE' "$FORTRYD" | head -1 | cut -d: -f1)
@@ -258,6 +260,26 @@ out=$(deploy "$dbr") || { echo "$out" >&2; fail "deploy på fortryd-basen fejled
 unit "$dbr" "efter blokken (fortryd-basen)"
 kat "$dbr" "$tmp/kat-r-blok.txt"
 md5_blok=$(md5s "$dbr")
+# Driftvagt: en omdefineret delt funktion (krop eller klient-EXECUTE) afvises med STEDER_NAVNEFORM_FORTRYD_DRIFT og intet ændres.
+a "$dbr" "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('private.validate_place_domaene()'::regprocedure), 'RETURN NEW;', 'RETURN NEW; -- drift'); END \$m\$" >/dev/null
+md5_drift=$(md5s "$dbr")
+[ "$md5_drift" != "$md5_blok" ] || fail "krop-mutationen ændrede ikke funktionen"
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem trods en ændret krop"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: private.validate_place_domaene() har ikke blokkens krop' <<<"$out" || { echo "$out" >&2; fail "krop-drift fejlede ikke med den præcise DRIFT-tekst"; }
+[ "$(md5s "$dbr")" = "$md5_drift" ] || fail "afvist fortryd (DRIFT krop) ændrede funktionerne"
+[ "$(nye "$dbr")" = '5' ] || fail "afvist fortryd (DRIFT krop) rørte overfladen"
+out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke genoprette den ændrede krop"; }
+[ "$(md5s "$dbr")" = "$md5_blok" ] || fail "blokken genoprettede ikke kroppen"
+a "$dbr" "GRANT EXECUTE ON FUNCTION private.stedform_norm(text) TO authenticated" >/dev/null
+md5_drift=$(md5s "$dbr")
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem trods en ændret ACL"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: private.stedform_norm(text) har klient-EXECUTE «authenticated»' <<<"$out" || { echo "$out" >&2; fail "ACL-drift fejlede ikke med den præcise DRIFT-tekst"; }
+[ "$(md5s "$dbr")" = "$md5_drift" ] || fail "afvist fortryd (DRIFT ACL) ændrede funktionerne"
+a "$dbr" "REVOKE ALL ON FUNCTION private.stedform_norm(text) FROM PUBLIC,anon,authenticated,service_role" >/dev/null
+[ "$(md5s "$dbr")" = "$md5_blok" ] || fail "ACL'en blev ikke genoprettet efter drift-prøven"
+kat "$dbr" "$tmp/kat-r-drift.txt"
+cmp -s "$tmp/kat-r-blok.txt" "$tmp/kat-r-drift.txt" || fail "drift-prøven ændrede kataloget"
+echo "OK 5a2 driftvagt: ændret krop og ændret klient-EXECUTE afvises med STEDER_NAVNEFORM_FORTRYD_DRIFT uden ændring"
 a "$dbr" "INSERT INTO public.place(navn, type) VALUES ('Fortrydby', 'by')" >/dev/null
 a "$dbr" "INSERT INTO public.place_navneform(place_id, navneform, oprindelse)
           SELECT id, 'Fortrydby Kirke', 'import' FROM public.place WHERE navn = 'Fortrydby'" >/dev/null
@@ -267,14 +289,14 @@ kat "$dbr" "$tmp/kat-r1.txt"
 cmp -s "$tmp/kat-r-blok.txt" "$tmp/kat-r1.txt" || fail "afvist fortryd (DATA) ændrede kataloget"
 [ "$(a "$dbr" "SELECT count(*) FROM public.place_navneform")" = 1 ] || fail "afvist fortryd (DATA) rørte rækkerne"
 a "$dbr" "INSERT INTO public.place(navn, type) VALUES ('Fortryd Henvisning', 'relativ_henvisning')" >/dev/null
-out=$(run1 "$dbr" -c "SET steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem med et relativ_henvisning-sted"; }
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem med et relativ_henvisning-sted"; }
 grep -q 'STEDER_NAVNEFORM_FORTRYD_RELATIV' <<<"$out" || { echo "$out" >&2; fail "fortryd med relativ_henvisning-sted fejlede uden RELATIV-koden"; }
 kat "$dbr" "$tmp/kat-r1b.txt"
 cmp -s "$tmp/kat-r-blok.txt" "$tmp/kat-r1b.txt" || fail "afvist fortryd (RELATIV) ændrede kataloget"
 a "$dbr" "DELETE FROM public.place WHERE type = 'relativ_henvisning'" >/dev/null
 echo "OK 5b fortryd med rækker: DATA og RELATIV afvist uden ændring"
 # 5c) Med flaget: tabellerne droppes med rækkerne; kataloget og funktionerne = basens; enheden rød.
-out=$(run1 "$dbr" -c "SET steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") || { echo "$out" >&2; fail "fortryd-filen med flag fejlede"; }
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") || { echo "$out" >&2; fail "fortryd-filen med flag fejlede"; }
 kat "$dbr" "$tmp/kat-fortryd.txt"
 cmp -s "$tmp/kat-base-r.txt" "$tmp/kat-fortryd.txt" || { diff "$tmp/kat-base-r.txt" "$tmp/kat-fortryd.txt" | head -20 >&2; fail "kataloget efter fortryd ≠ basens"; }
 [ "$(md5s "$dbr")" = "$md5_base" ] || fail "funktionernes krop/ACL efter fortryd ≠ basens"
@@ -321,7 +343,7 @@ if grep -q '^-- BEGIN import-rygrad-l1b$' db-migrations.sql; then
   echo "OK 6 begge rækkefølger (steder-navneform ↔ import-rygrad-l1b) giver samme katalog"
   drop_ekstra="$dbx $dby"
 else
-  echo "SPRINGER OVER: trin 6 (rækkefølge mod import-rygrad-l1b) — blokken import-rygrad-l1b findes ikke i db-migrations.sql (hverken på denne gren eller på origin/main), så der er intet at krydstjekke; tilføj trinnet, når 7b's blok lander"
+  echo "SPRINGER OVER: trin 6 (rækkefølge mod import-rygrad-l1b) — blokken import-rygrad-l1b findes ikke i db-migrations.sql i arbejdstræet (kun dette tjekket; origin/main er ikke undersøgt af scriptet), så der er intet at krydstjekke; tilføj trinnet, når 7b's blok lander"
   drop_ekstra=""
 fi
 
