@@ -107,7 +107,7 @@ BEGIN
         ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '0eac954641cdc39dcd705d53ac50de58', 'authenticated'),
         ('public.red_ret_sted(bigint, text, text, bigint)', '840121e60efaf76d44132f2b018eacf4', 'authenticated'),
         ('public.red_sammenlaeg_estate(bigint, bigint)', '421b9503df9021800e2f8bc5eada5fa9', 'authenticated'),
-        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '8b1412a85ed6d3fca6fed514e62f53ad', 'authenticated'),
+        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', 'c8cd714a659e3e464ffd22363c857a77', 'authenticated'),
         ('public.red_slet_person_helt(bigint, text)', '1cd0e39361928969b998cb78c7c15db5', 'authenticated'),
         ('public.red_sted_navneformer(bigint)', 'a32373937ccd8e38a3a2399abee74047', 'authenticated')
       ) x(sig, vores, acl)

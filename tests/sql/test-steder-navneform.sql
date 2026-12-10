@@ -1937,6 +1937,52 @@ BEGIN
 END
 $t17f$;
 
+-- ---------- 18. sammenlægning: p_opslag på en eksisterende form (Codex-review PR 1, fund 8) ----------
+-- Har målet allerede kildens navn som form, gælder redaktørens fravalg: p_opslag = false slår formens opslag fra (svaret
+-- melder opslag_aendret: true; 7b-tjek på formen), mens p_opslag = true aldrig slår et fravalg til igen (ingen nøgle).
+DO $t18$
+DECLARE v_a bigint; v_b bigint; v_g bigint; v_r jsonb; v_imp uuid; v_n int;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Opslagsby', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Opslagsmål', 'by') RETURNING id INTO v_b;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_b, 'Opslagsby', NULL, 'import', true)
+    RETURNING id INTO v_g;
+  -- 7b-låst form: fravalget ville skrive den → afvist, intet skrevet.
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  v_imp := pg_temp.sn_7b('place_navneform', jsonb_build_object('id', v_g));
+  PERFORM pg_temp.sn_afvist('opslag = false på en 7b-låst form', format('SELECT public.red_sammenlaeg_sted(%s, %s, NULL, false)', v_a, v_b),
+    '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_7b_luk(v_imp);
+  IF (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a)
+     OR NOT (SELECT opslag FROM public.place_navneform WHERE id = v_g) THEN
+    RAISE EXCEPTION 'FEJL: en 7b-afvist sammenlægning (opslag) skrev noget';
+  END IF;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s, NULL, false)', v_a, v_b));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_r->>'navneform_id')::bigint IS DISTINCT FROM v_g OR (v_r->>'opslag_aendret')::boolean IS DISTINCT FROM true
+     OR (SELECT opslag FROM public.place_navneform WHERE id = v_g) THEN
+    RAISE EXCEPTION 'FEJL: p_opslag = false på en eksisterende form med opslag slog ikke opslaget fra: %', v_r;
+  END IF;
+  -- p_opslag = true på en form uden opslag: fravalget står, svaret har ingen opslag_aendret.
+  INSERT INTO public.place(navn, type) VALUES ('Fravalgsby', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Fravalgsmål', 'by') RETURNING id INTO v_b;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_b, 'Fravalgsby', NULL, 'redaktion', false)
+    RETURNING id INTO v_g;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s, NULL, true)', v_a, v_b));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT opslag FROM public.place_navneform WHERE id = v_g) OR v_r ? 'opslag_aendret' THEN
+    RAISE EXCEPTION 'FEJL: p_opslag = true slog et fravalg til igen eller meldte en ændring: %', v_r;
+  END IF;
+  -- p_opslag = false på en form, der allerede er uden opslag: intet at ændre, ingen nøgle.
+  INSERT INTO public.place(navn, type) VALUES ('Fravalgsby', 'by') RETURNING id INTO v_a;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s, NULL, false)', v_a, v_b));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT opslag FROM public.place_navneform WHERE id = v_g) OR v_r ? 'opslag_aendret' THEN
+    RAISE EXCEPTION 'FEJL: p_opslag = false på en form uden opslag gav en ændring: %', v_r;
+  END IF;
+END
+$t18$;
+
 -- ---------- 19. forfædrekæden: cyklus og dybde valideres hele vejen op (Codex-review PR 1, fund 9) ----------
 -- trg_place_domaene og red_sammenlaeg_sted gik før højst 32 og 64 led op og godkendte, hvad de ikke nåede. Nu går begge
 -- hele kæden op med et besøgt-sæt: mødes stedet selv (eller en eksisterende cyklus), afvises ændringen; ender kæden ikke

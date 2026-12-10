@@ -58994,7 +58994,8 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- som en af målets lægges sammen med den (koblingerne flyttes, kildens form slettes; en tom detalje på den ene side giver
 -- den udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT). Kildens eget navn bliver en navneform på målet (oprindelse
 -- redaktion) med detalje = p_detalje og opslag = p_opslag; findes formen allerede på målet, gælder samme detaljeregel, og
--- formens opslag røres ikke. Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
+-- p_opslag = false slår formens opslag fra (redaktørens fravalg; svaret får opslag_aendret: true), mens p_opslag = true
+-- aldrig slår et fravalg til igen. Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
 -- Kildens fakta får sted_id = p_til; fakta uden kobling kobles til navnets form, når den har en detalje (fakta, der allerede
 -- er koblet, beholder deres egen form). Godser (sted_id og godssted_id; trg_estate_godssted gælder) og børn omhænges, og
 -- kilden slettes (den udskudte trg_place_slet_i_brug bevidner ved commit, at intet peger på den). Koordinat og QID
@@ -59005,12 +59006,13 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- Ét ændringssæt (operation steder, subjekt målet), som red_fortryd_change_set kan fortryde: writeren rører kun
 -- versionerede rækker (place, place_navneform, fact, fact_stedform, estate).
 -- Svar: {flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker (altid 0), navneformer (kildens former, flyttet eller
--- lagt sammen), navneform_id (formen for kildens navn, eller NULL), koordinat: {afstand_km} | NULL}.
+-- lagt sammen), navneform_id (formen for kildens navn, eller NULL), koordinat: {afstand_km} | NULL} og, kun når en
+-- eksisterende forms opslag blev slået fra, opslag_aendret: true.
 -- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → kildens godser FOR NO KEY UPDATE i id-orden
 -- → ét samlet sæt steder (kilde, mål, kildens børn) FOR UPDATE i id-orden → kildens fakta FOR NO KEY UPDATE i id-orden.
 -- Valideringen læser de låste rækker. Omhængningen sker med prædikat (WHERE … = p_fra), ikke med en id-liste.
--- 7b: kilden, målet, børnene, fakta, godser og kildens former; en eksisterende målform, der får koblinger eller en detalje;
--- hver kobling, der flyttes til en anden form, og hver ny kobling ({fact_id}).
+-- 7b: kilden, målet, børnene, fakta, godser og kildens former; en eksisterende målform, der får koblinger, en detalje eller
+-- opslaget slået fra; hver kobling, der flyttes til en anden form, og hver ny kobling ({fact_id}).
 -- Fejl: Kun redaktion; PLACE_SAMME, PLACE_RELATIV, PLACE_EFTERKOMMER, PLACE_DETALJE_UDEN_FORM (22023), PLACE_UKENDT (P0002),
 -- PLACE_DETALJE_KONFLIKT (23505), PLACE_HAR_HENVISNINGER, PLACE_PLACER_MAAL_FOERST, PLACE_QID_KONFLIKT, PLACE_7B_LAAST (55000);
 -- PLACE_PARENT_CYKEL og PLACE_FORAELDER_DYB (23514); fra triggerne bl.a. ESTATE_GODSSTED_ART (23514) og PLACE_NAVNEFORM_RELATIV (22023).
@@ -59019,7 +59021,8 @@ CREATE OR REPLACE FUNCTION public.red_sammenlaeg_sted(p_fra bigint, p_til bigint
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_sammenlaeg_sted$
 DECLARE v_fra public.place%ROWTYPE; v_til public.place%ROWTYPE; v_detalje text; v_navn text; v_henv text;
   v_tabel text; v_pk jsonb; v_km numeric; v_f record; v_g_id bigint; v_g_det text; v_x bigint;
-  v_form_id bigint; v_form_det text; v_ny_det boolean; v_set bigint[] := '{}';
+  v_form_id bigint; v_form_det text; v_ny_det boolean; v_set bigint[] := '{}'; v_form_opslag boolean;
+  v_opslag_fra boolean := false;
   v_navneformer int := 0; v_fakta int; v_godser int; v_boern int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -59136,7 +59139,7 @@ BEGIN
   END LOOP;
   -- Kildens navn som form på målet (ny eller eksisterende).
   IF v_navn IS NOT NULL THEN
-    SELECT g.id, g.detalje INTO v_form_id, v_form_det FROM public.place_navneform g
+    SELECT g.id, g.detalje, g.opslag INTO v_form_id, v_form_det, v_form_opslag FROM public.place_navneform g
      WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_navn);
     IF v_form_id IS NULL THEN
       INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag)
@@ -59148,14 +59151,16 @@ BEGIN
       END IF;
       v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;
       v_form_det := coalesce(v_form_det, v_detalje);
-      IF (v_ny_det OR (v_form_det IS NOT NULL AND EXISTS (
+      -- Redaktørens fravalg (p_opslag = false) slår et eksisterende opslag fra; p_opslag = true slår aldrig et fravalg til.
+      v_opslag_fra := p_opslag IS FALSE AND v_form_opslag;
+      IF (v_ny_det OR v_opslag_fra OR (v_form_det IS NOT NULL AND EXISTS (
             SELECT 1 FROM public.fact f WHERE f.sted_id = p_fra
                AND NOT EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = f.id))))
          AND private.kortred_7b_aaben('place_navneform', v_form_id) THEN
         RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_form_id USING ERRCODE = '55000';
       END IF;
-      IF v_ny_det THEN
-        UPDATE public.place_navneform SET detalje = v_form_det WHERE id = v_form_id;
+      IF v_ny_det OR v_opslag_fra THEN
+        UPDATE public.place_navneform SET detalje = v_form_det, opslag = opslag AND NOT v_opslag_fra WHERE id = v_form_id;
       END IF;
     END IF;
   END IF;
@@ -59185,7 +59190,8 @@ BEGIN
   DELETE FROM public.place WHERE id = p_fra;
   RETURN jsonb_build_object('flyttet_fakta', v_fakta, 'flyttet_godser', v_godser, 'flyttet_boern', v_boern,
     'flyttet_maerker', 0, 'navneformer', v_navneformer, 'navneform_id', v_form_id,
-    'koordinat', CASE WHEN v_km IS NULL THEN NULL ELSE jsonb_build_object('afstand_km', v_km) END);
+    'koordinat', CASE WHEN v_km IS NULL THEN NULL ELSE jsonb_build_object('afstand_km', v_km) END)
+    || CASE WHEN v_opslag_fra THEN jsonb_build_object('opslag_aendret', true) ELSE '{}'::jsonb END;
 END
 $red_sammenlaeg_sted$;
 REVOKE ALL ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
