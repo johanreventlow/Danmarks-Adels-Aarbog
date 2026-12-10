@@ -37,8 +37,8 @@ overlever sammenlægningen. (Øvrige læsere — `DetailPanel.tsx`, `Folgesvend.
 
 ## Projektejerens valg (10/12)
 
-- **Detaljen vises i livsrejsen og på kortet** (punktets navn »Slesvig Domkirke (koret)«), ikke i faktumlinjen. For
-  kirker uden koordinat ses den først, når kirken placeres.
+- **Detaljen vises i livsrejsen og på kortet** (ved begivenheden: »Slesvig Domkirke (koret)«; punktet selv hedder
+  stadig kirken, se »Læsning«), ikke i faktumlinjen. For kirker uden koordinat ses den først, når kirken placeres.
 - **Detaljen bor på navneformen**, ikke som kolonne på `fact`. `fact` har en bevidst regel om ingen ekstra kolonner
   (`schema.sql` ved `CREATE TABLE fact`, invariant 2).
 - **Huse og palæer får ingen adresse i navnet**; byen er forælder, adressen læses i konteksten (»Brugt af«).
@@ -61,6 +61,13 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
 - **`relativ_henvisning` tilføjes til `place_type`** (findes ikke i dag; `trg_place_domaene` ville afvise fase 2's
   forslag). Steder af typen kan ikke være forælder, sammenlægges eller få navneform; deres fakta flyttes pr. faktum.
   Et relativt sted, hvis fakta alle er flyttet, slettes af `red_flyt_fakta_sted` i samme kald; uafklarede bliver stående.
+  `trg_place_domaene` udvides: et barn kan ikke få en relativ forælder, og et sted med børn eller navneformer kan ikke
+  skifte til relativ type. Verify-enheden `kort-spor2-koordinater` (6) har den præcise kodeliste og opdateres i samme
+  blok (`db-verify.sql` ved »(6) vokabularet«).
+- **Relative ordlyde bliver aldrig navneformer** (»Sankt Petri Kirke s.st.«, »smst. (Altenhof)«): de betyder kun noget
+  i ét faktums sammenhæng, og som navneform ville S9 binde dem globalt. `red_flyt_fakta_sted` afviser en `p_navneform`,
+  der indeholder en relativ markør (`s.st.`, `smst.`, `s.m.`, `s.å.`, samme mønster som loaderens), og en detalje
+  kobles da via en navneform bygget af den ikke-relative del eller slet ikke.
 
 ## Datamodel
 
@@ -69,7 +76,7 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
 | Kolonne | Type | Betydning |
 |---|---|---|
 | `id` | bigint identity PK | |
-| `place_id` | bigint NOT NULL → `place(id)` ON DELETE CASCADE | stedet formen betegner |
+| `place_id` | bigint NOT NULL → `place(id)` ON DELETE **RESTRICT** | stedet formen betegner |
 | `navneform` | text NOT NULL | bogens/kildens ordlyd, fx »koret i Slesvig Domkirke« |
 | `detalje` | text NULL | kort præcisering ud over stedet, fx »koret«, »Det Kielmannseckske Gravkapel« |
 | `oprindelse` | text NOT NULL CHECK IN (`import`, `redaktion`) | |
@@ -79,8 +86,16 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
   sammenpresset, `btrim`; én ny implementering i `private` (`stedform_norm`). **`sted_kerneord` genbruges ikke:** den er
   bevidst tabsgivende (fjerner præposition og skærer ved første komma/semikolon/parentes, så »Sandby S., Tybjerg H.« og
   »Sandby S., Lolland Sønder H.« bliver ens) — rigtig til tekstopslag, forkert til unikhed.
-- **Backfill:** hvert steds nuværende `navn` → én navneform med `oprindelse='import'`, `detalje` NULL.
-- 7b S9 slår op på normaliseret form på tværs af steder: ét sted → bind; flere steder → redaktørkø (som spec §S9).
+- **Ingen backfill (Codex-review 10/12, fund 1).** Stedets aktuelle navn er `place.navn`; tabellen rummer kun
+  *alternative* former (gamle navne, sammenlagte steders navne). En backfill med `detalje NULL` ville få sammenlægningen
+  af »koret i Slesvig Domkirke« til at finde en eksisterende form uden detalje og springe »koret« over.
+- **RESTRICT, ikke CASCADE:** et sted med navneformer kan ikke slettes, før formerne er flyttet eller slettet af en
+  writer (logget). Ellers kunne fortryd af et ældre sted-`INSERT` kaskadeslette senere navneformer uden divergens
+  (fund 3); med RESTRICT fejler den inverse DELETE i stedet.
+- **Detaljekonflikt:** findes formen allerede på målet med en *anden* detalje, afviser writeren
+  (`PLACE_DETALJE_KONFLIKT`); samme eller tom detalje på den ene side → den udfyldte bruges.
+- 7b S9 slår op på normaliseret form i `place.navn` ∪ `place_navneform.navneform` på tværs af steder: ét sted → bind;
+  flere steder → redaktørkø (som spec §S9). Nye og omdøbte navne er dermed søgbare uden ekstra skrivning.
 
 ### `fact_stedform` — hvilken navneform et faktum blev angivet med
 
@@ -92,22 +107,37 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
 - Invariant (trigger, udskudt til commit): navneformens `place_id` = faktummets `sted_id`. Flyttes et faktum uden ny
   form, slettes koblingen af writeren i samme transaktion.
 - Kun fakta, hvis stedsangivelse afviger fra stedets navn, får en række (de sammenlagte og flyttede). Ingen backfill.
-- **Læsning:** livsrejsen/kortpunktet for et faktum viser `place.navn` + `(detalje)` når koblingens navneform har en
-  detalje. Det kræver, at `buildGeo` får `fact_id → detalje` (nyt felt på geo-punktet, ikke ny navngivning af stedet).
+- **Læsning:** detaljen hører til **begivenheden**, ikke punktet (fund 11): mobilkortet grupperer efter `placeId` og
+  beholder første navn (`mobile/src/data/kort.ts`), og to personer kan ligge i hver sin del af samme kirke. Punktet og
+  søgningen bruger fortsat kirkens kanoniske navn; livsrejsens linje og punktets begivenhedsliste viser
+  »Slesvig Domkirke (koret)«. `buildGeo` får `fact_id → detalje` som felt på begivenheden. Test: to forskellige
+  detaljer + ét faktum uden detalje ved samme kirke, og en lånt (forælder-)koordinat, i begge klienter.
 
 ### Fælles for begge tabeller
 
 - Klassificeres i `private.creation_import_tabelklasse()`, får `trg_creation_import` + TRUNCATE-vagten (CLAUDE.md,
   7b L0). Ingen afledte kolonner.
 - Versioneres (`version_pk_registry`, `pk_cols={id}` / `{fact_id}`, ingen `skip_cols`) og fortrydes med ændringssættet.
-- **Læseadgang:** web (`web/src/data/model.ts:190`) og mobil bulk-loader alle fakta med sted som anon via REST, så et
-  id-array-RPC passer ikke. Læsningen følger loaderen: `fact_stedform` læses i samme bulk som `fact`, med RLS, der
-  **genbruger `fact`'s egen synlighedsregel** (politik med `EXISTS` mod `fact`, så også familiers vielsesfakta følger
-  reglen), og kun kolonnerne `fact_id` + detaljen via et view/join til `place_navneform.detalje`. Den præcise form
-  (view vs. to tabel-selects) afgøres i planen ud fra web- og mobilloaderen. Ny anon-læsning kræver en decisions-linje;
-  RLS verificeres som anon (0 levende). `place_navneform` i øvrigt: ingen anon-adgang ud over detaljen.
-- **Nyt FK-barn af `fact`:** personsletning (`red_slet_person_helt`), `red_slet_oplysning` og deres lukkede lister over
-  tabeller skal tage `fact_stedform` med (CASCADE dækker databasen, men sletteplanerne og deres tests skal kende den).
+- **Læseadgang (konkret kontrakt, fund 5):** view `public.fact_steddetalje(fact_id, detalje)` med
+  `security_invoker = true` (repoets mønster, `schema.sql` ved `security_invoker`), = `fact_stedform` ⋈
+  `place_navneform` `WHERE detalje IS NOT NULL`. Grundtabellerne får RLS-politikker for anon/authenticated:
+  `fact_stedform` — `EXISTS (SELECT 1 FROM fact f WHERE f.id = fact_id)` (policy-underforespørgsler er selv underlagt
+  `fact`'s RLS, så tomme/skjulte familier følger med); `place_navneform` — kun rækker, der er koblet til et synligt
+  faktum (samme `EXISTS` gennem `fact_stedform`). Kolonne-grants: kun `fact_id`, `navneform_id`, `id`, `detalje`
+  (ikke `navneform`-teksten). Klienterne henter i bidder à 200 faktum-id'er (`in.(…)`), samme mønster som
+  `geoDatoer.ts` i web og mobil; ingen ubegrænset scanning. Ny anon-læsning → decisions-linje; test som anon og medlem
+  med offentlige, levende, private og blandede familier over flere bidder.
+- **Nyt FK-barn af `fact` (fund 6):** `fact_stedform.fact_id` skal ind i personsletningens inventar, preview, purgeplan
+  og historikklassifikation (`schema.sql` omkring `red_slet_person_helt`s kontrakter), så et versionssnapshot, der
+  forbinder et slettet faktum med en navneform, også purges — også for familiers fakta og tidligere sletninger.
+  `red_slet_oplysning` bevarer faktumslottet og derfor koblingen. Navneform og detalje er **steddata** (beskriver
+  stedet, aldrig personen); UI'et siger det, og fase 4 tæller 0 levende blandt de koblede fakta. Test: purge efter
+  oprettelse, flytning og fortrydelse af en kobling.
+- **Deployvagter (fund 9):** `place_navneform.place_id` er en fjerde FK til `place`; FK-inventaret i
+  `kort-spor2-koordinater` og `tests/sql/test-kort-spor2-henvisninger.sql` udvides, og `place_henvisninger()` tæller
+  den (så `trg_place_slet_i_brug` ser formerne). `test-steder-kontekst-upgrade.sh` kræver i dag, at blokken
+  `steder-kontekst` står sidst; den ændres til at skære sin blok ud ved markørerne uden krav om at være sidst. Begge nye
+  tabeller får 7b-klasse, `trg_creation_import`, TRUNCATE-vagt og versionstrigger i selve den deployede blok.
 
 ## Writere
 
@@ -118,7 +148,7 @@ Alle: `current_rolle()='redaktion'`, `pg_advisory_xact_lock_shared('daa-fortryd-
 | Writer | Gør | Afviser |
 |---|---|---|
 | `red_ret_sted(p_id, p_navn, p_type, p_parent_id)` | Omdøb/type/forælder. Det gamle navn gemmes som navneform (`redaktion`), hvis det ikke findes. | cyklus (eksisterende trigger), `relativ_henvisning` som forælder, tomt navn |
-| `red_opret_sted(p_navn, p_type, p_parent_id)` | Opretter; **findes et sted med samme normaliserede navn under samme forælder, returneres det** (`{id, ny:false}`) i stedet for en dublet. Generaliserer `opret_godssted`. | ugyldig type |
+| `red_opret_sted(p_navn, p_type, p_parent_id)` | Opretter; **findes et sted med samme normaliserede navn under samme forælder og samme type, returneres det** (`{id, ny:false}`) i stedet for en dublet. Serialiseret med en transaktionslås på (forælder, normaliseret navn), så to samtidige kald ikke begge finder nul. Generaliserer `opret_godssted`. | ugyldig type; samme navn+forælder men anden type (`PLACE_TYPE_KONFLIKT`); flere eksisterende kandidater |
 | `red_sammenlaeg_sted(p_fra, p_til, p_detalje text DEFAULT NULL)` | Se nedenfor. | samme sted, et af dem `relativ_henvisning`, `p_til` er efterkommer af `p_fra`, 7b-lås |
 | `red_flyt_fakta_sted(p_fact_ids bigint[], p_til, p_navneform text DEFAULT NULL, p_detalje text DEFAULT NULL)` | Flytter fakta (fx s.st. pr. faktum, »flere steder«). Med `p_navneform`: opret/genbrug navneform på `p_til` og kobl fakta til den. | `cardinality > 200`, mål `relativ_henvisning`, ukendte fakta-id'er |
 
@@ -126,14 +156,27 @@ Alle: `current_rolle()='redaktion'`, `pg_advisory_xact_lock_shared('daa-fortryd-
 
 Mønster: `red_sammenlaeg_estate` (låserækkefølge efter id, forud-tjek med fejlkoder, ét ændringssæt).
 
-1. Lås begge `place`-rækker i id-orden.
-2. `p_fra`'s navneformer flyttes til `p_til` (sammenfaldende normaliseret form → behold `p_til`'s, flyt koblinger). Hvis
-   `p_fra`'s eget navn ikke allerede er en navneform, oprettes den med `detalje = p_detalje`.
-3. Alle `fact` med `sted_id = p_fra` får `sted_id = p_til` og en `fact_stedform`-række til `p_fra`'s navneform, når den
-   har en detalje (ellers ingen række: »Kbhvn.« → København behøver ingen).
-4. Øvrige henvisninger omhænges: `estate.sted_id`, `estate.godssted_id` (respekterer `trg_estate_godssted`: et område
-   kan ikke være godssted → fejl), `place.parent_id` (børn får ny forælder), de polymorfe par i
-   `private.place_henvisning_par()`, og `[[place:ID|…]]`-mærker i `story.titel/tekst` og `entity_description.tekst`.
+**Hvad writeren rører — og hvad den afviser (Codex fund 2–3, målt i prod 10/12).** For de 119 steder, fase 4
+sletter, er der **0** rækker i alle polymorfe par i `private.place_henvisning_par()` (fact/relation/assertion/
+conclusion/note/narrative/story/haendelse/suggestion/text_mention) og **0** `[[place:…]]`-mærker i hele `story` og
+`entity_description`; der er 207 `fact.sted_id`, 9 `estate.sted_id`, 1 `estate.godssted_id` og 5 børn. Writeren
+omhænger derfor **kun** de versionerede FK'er og `parent_id`, og **afviser** (`PLACE_HAR_HENVISNINGER`, med listen fra
+`place_henvisninger()`), hvis `p_fra` har en polymorf henvisning eller et mærke. Generisk omhængning ville ændre
+uforanderlige påstande (`assertion.objekt_id`), ramme konklusionernes unikhed, ikke kunne fortrydes for uversionerede
+`suggestion`/`haendelse.subjekt_id` (skip_col) og ændre attesterede teksthashes; den slags afklares af redaktøren
+først. Det er en regel, ikke en mangel: opstår behovet, får hver reference sin egen writer.
+
+1. **Låserækkefølge** (fund 4; samme orden som `opret_godssted`, der låser gods før sted): fortryd/slet-låsen delt →
+   `estate`-rækker med `sted_id`/`godssted_id` ∈ {fra} `FOR UPDATE` i id-orden → begge `place`-rækker i id-orden →
+   `p_fra`'s børn `FOR UPDATE` i id-orden → `p_fra`'s fakta `FOR UPDATE`. 7b-tjekket gælder hele det låste sæt.
+2. `p_fra`'s navneformer flyttes til `p_til` (`place_id` opdateres; deres koblinger følger med uændret). Sammenfaldende
+   normaliseret form på målet → koblingerne flyttes til målets form; modstridende detaljer → `PLACE_DETALJE_KONFLIKT`.
+   `p_fra`'s eget navn bliver en ny navneform på målet med `detalje = p_detalje` (findes den, gælder konfliktreglen).
+3. Fakta med `sted_id = p_fra` får `sted_id = p_til`. Fakta **uden** kobling får en `fact_stedform`-række til
+   `p_fra`'s navneform, når den har en detalje (»Kbhvn.« → København behøver ingen); fakta, der allerede er koblet
+   (fra en tidligere sammenlægning), beholder deres egen form og detalje.
+4. Øvrige henvisninger: `estate.sted_id`, `estate.godssted_id` (respekterer `trg_estate_godssted`: et område kan ikke
+   være godssted → fejl) og `place.parent_id` (børn får ny forælder; cyklus afvises af den eksisterende trigger).
 5. **Koordinat og QID — writeren overtager aldrig** (beslutningerne 2026-12-07: koordinater skrives kun gennem spor 2's
    kerne; et QID forsvinder aldrig som bivirkning). `p_til` beholder sine. Har `p_fra` et punkt eller QID, som `p_til`
    mangler, **afvises** sammenlægningen (`PLACE_PLACER_MAAL_FOERST`): redaktøren placerer målet først. Har begge
@@ -142,7 +185,8 @@ Mønster: `red_sammenlaeg_estate` (låserækkefølge efter id, forud-tjek med fe
    overtages, 11 punktforskelle, alle ≤ 0,3 km. Afvisningsreglen rammer altså ingen af fase 4's par, og overtagelse
    bygges ikke. `wikidata_qid` er ikke unik (15 QID'er deles af flere steder, intet unikt indeks); sammenlægningen
    reducerer dem.
-6. `p_fra` slettes; `trg_place_slet_i_brug` (udskudt) bevidner, at intet peger på det mere.
+6. `p_fra` slettes; `trg_place_slet_i_brug` (udskudt) bevidner, at intet peger på det mere. Fordi børn og fakta er låst
+   i trin 1, kan et nyt barn eller en ny henvisning ikke committe ind mellem vagtens læsning og sletningen uden at vente.
 7. Svar: `{flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker, navneformer, koordinat}`.
 
 Gamle sted-id'er i URL'er: en søgning i `web/src` fandt ingen `/sted/:id`-rute; mobil og deep links tjekkes i planen.
@@ -153,7 +197,11 @@ Gamle sted-id'er i URL'er: en søgning i `web/src` fandt ingen `/sted/:id`-rute;
 bagefter, ser `red_fortryd_change_set`'s divergenstjek, at rækken er væk eller peger andetsteds, og afviser
 (»nyere ændring rører …, brug force«). Standarden er altså sikker: intet sted genopstår stille. Med `force` ville en
 UPDATE-inverse kunne genskabe et slettet sted; det dokumenteres i runbooken og testes (fortryd af et ældre
-`kort_spor2`-sæt efter sammenlægning → afvist uden force).
+`kort_spor2`-sæt efter sammenlægning → afvist uden force). Fortrydelse af selve sammenlægningen er trofast, fordi
+writeren kun rører versionerede rækker (`place`, `fact`, `estate`, `place_navneform`, `fact_stedform`) — ingen
+uversionerede tabeller og ingen tekstmærker (se afvisningsreglen ovenfor). Testforløb: backfill-fri sammenlægning →
+ny sammenlægning med anden detalje (afvist) → fortryd af den første; fortryd af et ældre sted-`INSERT` efter at stedet
+har fået navneformer (FK RESTRICT → afvist); samtidig `opret_godssted` og sammenlægning i to sessioner (ingen 40P01).
 
 **Kendt rest fra #602:** `red_sammenlaeg_estate` tager ikke `godssted_id` med (decisions, kortvisning spor 2). Løses i
 samme PR, da `red_sammenlaeg_sted` alligevel omhænger `estate.godssted_id`.
@@ -170,13 +218,26 @@ samme PR, da `red_sammenlaeg_sted` alligevel omhænger `estate.godssted_id`.
 ## Fase 4 — kørsel af de godkendte forslag (designkrav, bygges efter fase 3)
 
 Runneren læser `afgoerelser-…-v2.json` (hash-bundet) + `samlet.json` (detaljer) og kalder writerne som redaktør.
-Faste opløsningsregler, vist i en tør kørsel og godkendt **én gang** før skrivning:
+Mønster: kortceremonien `tools/kort-wikidata/runbook.py` (låst genkontrol, sætgrænser, nulstil `app.change_set_id`
+pr. klynge) — fund 7–8:
+
+- **Opløst plan først:** den tørre kørsel producerer én planfil med eksplicitte id'er for alle mål, genbrugte og nye
+  steder, endelige forældre og rækkefølge, plus et før-billede (sted-id, navn, type, forælder, antal fakta pr. sted).
+  Godkendelsen hash-binder **begge** inputfiler og planfilen.
+- **Genkontrol under lås:** før første skrivning i hver klynge låses dens rækker, og før-billedet sammenlignes; afviger
+  det (fx et faktum er flyttet ind, synlighed ændret), stopper runneren uden at skrive den klynge.
+- **Atomisk pr. klynge, eget ændringssæt pr. afgørelse**; genkørsel er idempotent (allerede udført klynge genkendes på
+  eftertilstanden). Efter kørslen verificeres alle 328 afgørelser mod planens eftertilstand og fravær af andre ændringer.
+- **Grafvalidering i planen:** ingen cykler, ingen mål der selv slettes senere, ingen forælder der omdøbes eller slettes
+  af en senere afgørelse uden at planen har taget højde for det; flertydige kandidater → stop.
+
+Faste opløsningsregler i planen, vist i den tørre kørsel og godkendt **én gang** før skrivning:
 
 1. **Nye steder:** samme normaliserede navn + forælder = ét sted (`red_opret_sted` returnerer det eksisterende). Et nyt
    sted, hvis navn et omdøbt eksisterende sted får (fx »Rendsborg-Egernførde Kreis« / #404), bindes til det.
 2. **Forælder kun med navn** (#755 »Kiel«, #357 »Møgeltønder«) slås op; entydigt → bind, ellers stop.
 3. **Sammenlægningskæder** (377 → 12 → 23; #854's mål 768 → 193) følges til endemålet; kørselsrækkefølgen er
-   topologisk.
+   topologisk, og hver kædekilde beholder sin egen navneform og detalje (regel 3 i sammenlægningen).
 4. **`behold` med andet `rent_navn`** (#73) behandles som omdøbning, vist særskilt.
 5. **`tjek_idnavn.py`** og en levende-tælling (0) kører før den tørre kørsel.
 
@@ -184,9 +245,14 @@ Faste opløsningsregler, vist i en tør kørsel og godkendt **én gang** før sk
 
 - SQL: pr. writer positiv sti, hver fejlkode, fortryd (ændringssættet tilbage til før-billedet inkl. navneformer og
   koblinger), 7b-lås, `trg_place_slet_i_brug`, og `fact_stedform`-invarianten.
-- Opgraderingstest fra prods commit (`test-steder-navneform-upgrade.sh`), backfill-tælling = antal steder.
-- Anon: detaljelæsningen lækker 0 levende (også familiefakta).
-- Web/mobil: livsrejsen viser »Kirke (detalje)«; paritetstesten fanger det nye kald i begge apps.
+- Fortryd- og samtidighedsforløbene under »Fortryd efter sletning«; afvisning ved polymorf henvisning/mærke.
+- Opgraderingstest fra prods commit (`test-steder-navneform-upgrade.sh`): frisk installation + dobbelt migration fra
+  prod-grundlaget; den gamle `test-steder-kontekst-upgrade.sh` skærer stadig sin egen blok.
+- Anon og medlem via det faktiske REST-kald på viewet: 0 levende, også tomme/skjulte familier, over flere bidder;
+  `navneform`-teksten er ikke læsbar.
+- Personsletning: purge efter oprettelse, flytning og fortrydelse af en kobling.
+- Web/mobil: livsrejsen viser »Kirke (detalje)« pr. begivenhed; to detaljer + én uden ved samme kirke; paritetstesten
+  fanger det nye kald i begge apps.
 
 ## Rækkefølge og koordinering
 
