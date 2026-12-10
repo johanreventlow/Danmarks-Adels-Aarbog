@@ -13444,7 +13444,8 @@ BEGIN
       FROM private.person_purge_inventar() i) s;
   -- visning-floruit (2026-11-19): S1 fik person.visning_floruit (ny afledt cachekolonne på P's egen række).
   -- Review 37 P1+P2 (2026-11-20): NY-E (media, skjul) — bevaret medie med ikke-offentlig P afbildet låses.
-  IF v_hash IS DISTINCT FROM '60997b375d304d00bc528dcd84c66b82' THEN
+  -- Steder fase 3 (2026-12-10): NY-F (fact_stedform, slet) — koblingen fra F/F_fam til en navneform.
+  IF v_hash IS DISTINCT FROM 'dcc11c8a48905738224dc99b5ad0a7cd' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -13478,6 +13479,8 @@ BEGIN
   -- L2's rollegate er udført før L1; L3-L13 er derefter den besluttede låse-/valideringsorden.
   FOR r IN SELECT pattern FROM (VALUES
     (1,$re$PERFORM pg_advisory_xact_lock_shared\(hashtextextended\('daa-narrative-record-contract',0\)\);$re$),
+    -- Steder fase 3: strukturlåsen lige efter kontraktlåsen, før planen beregnes.
+    (2,$re$PERFORM private.steder_struktur_laas\(\);$re$),
     (3,$re$v_laas\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
     (4,$re$PERFORM private.lock_reimport_writer\(v_prof.source_id,v_prof.profile_id\);$re$),
     (5,$re$PERFORM pg_advisory_xact_lock\(hashtextextended\('daa-identity-candidates:'\|\|v_source::text,0\)\);$re$),

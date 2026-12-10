@@ -25676,6 +25676,9 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('S19',  'relation', ARRAY['subjekt_type','subjekt_id','objekt_type','objekt_id'], 'slet', '8', 'egen'),
     ('S20',  'assertion', ARRAY['objekt_type','objekt_id'], 'blokér', '0', NULL),
     ('NY-A', 'assertion', ARRAY['objekt_type','objekt_id'], 'blokér', '0', NULL),
+    -- Steder fase 3: koblingen fra et af F's/F_fam's fakta til en navneform. Slettes eksplicit før faktummet; formen
+    -- (place_navneform) er steddata og står.
+    ('NY-F', 'fact_stedform', ARRAY['fact_id'], 'slet', '8', 'egen'),
     -- §1c Narrativ, publicering, formidling
     ('S21',  'narrative', ARRAY['subjekt_type','subjekt_id'], 'slet', '7', 'egen'),
     ('S22',  'private.narrative_record_publication', ARRAY['narrative_id'], 'slet', '3d', 'egen'),
@@ -25870,7 +25873,6 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('fact', ARRAY['id'], 'egen nøgle; P''s fakta findes via subjekt (S13)'),
     ('fact', ARRAY['faktatype'], 'kontrolleret værdi (vocab)'),
     ('fact', ARRAY['sted_id'], 'reference til opslag (place)'),
-    ('fact_stedform', ARRAY['fact_id'], 'fakta-barn: koblingen følger faktummet (ON DELETE CASCADE); faktummet slettes via S13/S13b'),
     ('fact_stedform', ARRAY['navneform_id'], 'steddata: reference til opslag (place_navneform)'),
     ('family', ARRAY['type'], 'kontrolleret værdi'),
     ('family_member', ARRAY['rolle','ordinal','konfidens'], 'beskriver kun rækkens eget medlemskab (S3)'),
@@ -26320,6 +26322,9 @@ WITH RECURSIVE
       OR (ce.tabel='haendelse' AND ce.row_pk->>'id' IN (SELECT id FROM hv))
       OR (ce.tabel='media' AND ce.row_pk->>'id' IN (SELECT id FROM mv))
       OR (ce.tabel='fact' AND ce.row_pk->>'id' IN (SELECT id::text FROM fd))
+      -- Steder fase 3: koblingen fra et af P's/Fam_c's fakta (levende eller tidligere, fv) til en navneform; nøglen er
+      -- {fact_id}, så hvert koblingsevent følger sit faktum. Formens egne events (place_navneform) er steddata og står.
+      OR (ce.tabel='fact_stedform' AND ce.row_pk->>'fact_id' IN (SELECT id FROM fv))
       OR (ce.tabel='relation' AND ce.row_pk->>'id' IN (SELECT id::text FROM rd))
       OR (ce.tabel='assertion' AND ce.row_pk->>'id' IN (SELECT id::text FROM a))
       OR (ce.tabel='narrative' AND ce.row_pk->>'id' IN (SELECT id::text FROM n))
@@ -26568,6 +26573,12 @@ WITH RECURSIVE
   UNION ALL
   SELECT 'S13b'::text,'fact'::text,jsonb_build_object('id',t.id),'slet'::text,'familie'::text,'{}'::jsonb,0
     FROM public.fact t WHERE t.id IN (SELECT id FROM ff)
+  UNION ALL
+  -- Steder fase 3: koblingen til en navneform. navneform_id står i ekstra, så previewets hash binder (fact_id,
+  -- navneform_id): en omkobling på samme faktum giver en ny hash.
+  SELECT 'NY-F'::text,'fact_stedform'::text,jsonb_build_object('fact_id',t.fact_id),'slet'::text,'egen'::text,
+      jsonb_build_object('navneform_id',t.navneform_id),0
+    FROM public.fact_stedform t WHERE t.fact_id IN (SELECT id FROM fd)
   UNION ALL
   SELECT 'S19'::text,'relation'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,'{}'::jsonb,0
     FROM public.relation t WHERE t.id IN (SELECT id FROM r) AND ((t.subjekt_type='fact' AND t.subjekt_id IN (SELECT id FROM f)) OR (t.objekt_type='fact' AND t.objekt_id IN (SELECT id FROM f)))
@@ -27537,7 +27548,9 @@ BEGIN
   -- fjernes, ligger dér, så ingen fuld scanning af change_event (preview-loftet er 8 s). Samme mapping giver
   -- kategorierne og historiktællingen. Bruges kun til visning; sletningen afgøres af planen.
   fi AS MATERIALIZED (SELECT id FROM private.person_purge_familieindhold(p_person_id) EXCEPT SELECT id FROM fam_del),
-  ev AS MATERIALIZED (SELECT e.id,e.change_set_id,e.tabel,e.op,e.row_pk->>'id' AS rid,v.j FROM public.change_event e
+  -- Koblinger (fact_stedform) er nøglet på {fact_id}; rid er da faktummets id, så de tælles under faktummets familie.
+  ev AS MATERIALIZED (SELECT e.id,e.change_set_id,e.tabel,e.op,
+      CASE e.tabel WHEN 'fact_stedform' THEN e.row_pk->>'fact_id' ELSE e.row_pk->>'id' END AS rid,v.j FROM public.change_event e
     CROSS JOIN LATERAL (VALUES(e.foer),(e.efter)) v(j)
     WHERE EXISTS (SELECT 1 FROM fi) AND v.j IS NOT NULL
       AND e.id IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='change_event')),
@@ -27602,7 +27615,8 @@ BEGIN
     UNION SELECT o.k,ev.rid FROM ev JOIN oha o ON ev.tabel='feed_pin'
       AND ev.j->>'kort_noegle' IN ('arkiv:'||o.id,'paadennedag:h:'||o.id)),
   own AS MATERIALIZED (
-    SELECT k,'fact'::text AS tabel,id FROM ofa UNION SELECT k,'relation',id FROM orl UNION SELECT k,'narrative',id FROM onr
+    SELECT k,'fact'::text AS tabel,id FROM ofa UNION SELECT k,'fact_stedform',id FROM ofa
+    UNION SELECT k,'relation',id FROM orl UNION SELECT k,'narrative',id FROM onr
     UNION SELECT k,'story',id FROM ost UNION SELECT k,'assertion',id FROM oas UNION SELECT k,'conclusion',id FROM ocn
     UNION SELECT k,'citation',id FROM oci UNION SELECT k,'note',id FROM ono UNION SELECT k,'haendelse',id FROM oha
     UNION SELECT k,'story_kilde',id FROM osk UNION SELECT k,'suggestion',id FROM osg UNION SELECT k,'feed_pin',id FROM ofp),
@@ -27888,6 +27902,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
   -- L1: delt kontraktlås. Gaten ovenfor læser ingen slette-/identitetstilstand.
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  -- L1b (steder fase 3): stedstrukturens lås lige efter kontraktlåsen og før planen beregnes, så ingen flytning,
+  -- sammenlægning eller fortrydelse ændrer P's koblinger (fact_stedform) mellem preview-hash og sletning. Sletningen tager
+  -- ikke daa-fortryd-slet; låsen kræver blot, at kontraktlåsen holdes (L1).
+  PERFORM private.steder_struktur_laas();
   -- L2: rolle og fremmed sæt er allerede kontrolleret uden person-opslag før gaten.
   -- L3
   v_laas:=private.person_purge_laasemaengder(p_person_id);
@@ -28014,6 +28032,8 @@ BEGIN
   -- Fase 7-8: tekst-mentions fjernes af tekstens egne triggere; relation før fact.
   DELETE FROM public.narrative t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'narrative') p);
   DELETE FROM public.relation t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'relation') p);
+  -- Steder fase 3 (NY-F): koblingerne eksplicit før faktummet (ikke kun ved ON DELETE CASCADE); formen står.
+  DELETE FROM public.fact_stedform t WHERE t.fact_id IN (SELECT (p->>'fact_id')::bigint FROM jsonb_array_elements(v_delete->'fact_stedform') p);
   DELETE FROM public.fact t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'fact') p);
   -- Fase 9: indholdsadresserede stier uden person-id, før medier/varianter slettes.
   INSERT INTO private.person_purge_udbakke(bucket,sti)
