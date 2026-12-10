@@ -160,8 +160,11 @@ Alle: `current_rolle()='redaktion'`, `pg_advisory_xact_lock_shared('daa-fortryd-
 (`db-rls.sql`, `db-verify.sql`, ACL-blokken i `db-migrations.sql`).
 
 **Generel regel: stedstrukturen skrives serielt (Codex-runde 2, fund 4/8/N1).** Hver vej, der opretter, omdøber,
-flytter eller sletter et sted, eller ændrer `parent_id` — de fire nye writere, `private.opret_godssted` og
-`private.saet_stedkoordinat`, når den ændrer forælder/type — tager som det første **eksklusivt**
+flytter eller sletter et sted, eller ændrer `parent_id`/`type` — de fire nye writere, `private.opret_godssted` og
+`private.saet_stedkoordinat` (ændrer `type`; kortredaktørens writere går gennem den), og 7b's oprettelse af steder i
+S9 — tager som det første **eksklusivt**. *Målt i `schema.sql` 10/12:* de to private funktioner er de eneste
+eksisterende skriveveje til `place` i databasen; resten er loaderen (frosset) og engangsrettelser i migrationsblokke. Verify får en
+kontrol, der lister funktioner med `INSERT/UPDATE/DELETE … place` og kræver strukturlåsen i dem.
 `pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0))` (efter den delte fortryd/slet-lås). Dermed kan to
 strukturændringer ikke krydse hinanden: ingen deadlock mellem sammenlægning og `opret_godssted` uanset rækkeorden,
 ingen ny barn-række ind i et sted under sammenlægning, og ingen to samtidige oprettelser/omdøbninger, der begge finder
