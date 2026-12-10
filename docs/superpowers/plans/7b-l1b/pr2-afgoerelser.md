@@ -218,3 +218,11 @@ reglen `datolaesning-v1`, samme tillidsmodel som `red_ret_datolaesning`.
 
 **B30 (proces).** Der kommer ikke flere Codex-runder på afgørelserne (stopreglen). Resterende uklarheder afgøres i
 hver tasks brief, og task-reviewet er nettet.
+
+**B31. Task 5's prod-kandidatregel (projektejeren 10/12, efter måling på kopi 3).** Standardskalaen (`scorePair`, som
+L1a's kopibevis kalibrerede; ikke evidens-normaliseret). En persona har en prod-kandidat, når et par har score ≥ 0,5
+OG enten fødsels-/dødsår overlapper, ELLER personaens navn har mindst to ord og samme efternavn (sidste ord i
+navnenøglen) som kandidaten. Et navn på ét ord uden årstal giver aldrig en prod-kandidat. Målt: ca. 15 personas mod 92
+som først bygget. Kandidattærsklen er 0,5; sikker-tærsklen for klyngning forbliver en parameter (0,7). Planens test
+`positiv_kontrol_navn_uden_aar` bruger et opdigtet navn med samme efternavn (standardscore ≈0,556 → `kort`). L1a's
+egentlige kontrol (ægteskab med en offentlig Reventlow) ligger i relationsforslagene og hører til Task 11.

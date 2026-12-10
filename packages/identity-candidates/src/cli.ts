@@ -3,6 +3,7 @@ import { personaFrames, personFrames, udenAarstal, type MatchPayload, type Perso
 import { rankCandidates, runConfig, parseControlMargin, GENERATOR_VERSION } from './rank';
 import { clusterMap } from './family';
 import { calibrate } from './calibrate';
+import { koerGate, type GateInput } from './klynge';
 
 function arg(name: string, required = true): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -12,7 +13,31 @@ function arg(name: string, required = true): string | undefined {
 }
 
 const cmd = process.argv[2];
-if (cmd !== 'generate' && cmd !== 'calibrate') { console.error('brug: cli.ts generate|calibrate …'); process.exit(2); }
+if (cmd !== 'generate' && cmd !== 'calibrate' && cmd !== 'import-gate') {
+  console.error('brug: cli.ts generate|calibrate|import-gate …'); process.exit(2);
+}
+
+// 7b L1b Task 5: klyngning + kandidatgate for en import (kandidatgate_eksport.sql → denne kommando → kandidatgate.py).
+// Tærsklerne er parametre (standard 0,5 / 0,7; endelige værdier måles og låses i profilen).
+if (cmd === 'import-gate') {
+  // input_spec/input_sha256 er serverens RENE kandidatinput (red_identity_candidate_input), som registreringen binder
+  // (red_record_identity_candidates genberegner det: ellers INPUT_DRIFT). gate_input_sha256 hasher det udvidede input.
+  const exp = JSON.parse(readFileSync(arg('input')!, 'utf8')) as {
+    source_id?: number; input_spec?: unknown; input_sha256?: string; gate_input_sha256?: string; input: GateInput };
+  const led = arg('led')!;
+  if (led !== 'A' && led !== 'B') { console.error('--led skal være A eller B'); process.exit(2); }
+  const cfg = { kandidat: Number(arg('kandidat', false) ?? 0.5), sikker: Number(arg('sikker', false) ?? 0.7) };
+  let res;
+  try { res = koerGate(exp.input, led, cfg); } catch (e) { console.error((e as Error).message); process.exit(2); }
+  const ud = JSON.stringify({ ...res, gate_input_sha256: exp.gate_input_sha256 ?? null,
+    registrering_run: { source_id: exp.source_id ?? null, input_spec: exp.input_spec ?? null, input_sha256: exp.input_sha256 ?? null } });
+  const out = arg('out', false);
+  if (out) { writeFileSync(out, ud, 'utf8'); chmodSync(out, 0o600); } else console.log(ud);
+  const tael = res.klynger.reduce<Record<string, number>>((m, k) => ({ ...m, [k.udfald]: (m[k.udfald] ?? 0) + 1 }), {});
+  console.error(`GATE_OK led=${led} personas=${exp.input.personas.length} klynger=${res.klynger.length} `
+    + `flermedlems=${res.klynger.filter((k) => k.medlemmer.length > 1).length} udfald=${JSON.stringify(tael)} `
+    + `med_prod_kandidat=${res.klynger.filter((k) => k.prod_kandidater.length > 0).length} registrering=${res.registrering.length}`);
+}
 
 if (cmd === 'generate') {
   // export-input.sql: serverens input og dens hash; CLI'en hasher intet selv.
