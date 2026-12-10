@@ -1983,6 +1983,40 @@ BEGIN
 END
 $t18$;
 
+-- ---------- 20. godssammenlægning: godsstedet overtages ikke ind i et åbent 7b-vindue (Codex-review PR 1, fund 6) ----------
+-- Overtager målet kildens godssted, skrives målets række og opstår en ny henvisning til godsstedet: begge 7b-tjekkes
+-- (PLACE_7B_LAAST), før noget skrives.
+DO $t20$
+DECLARE v_ps bigint; v_gs bigint; v_fra bigint; v_til bigint; v_imp uuid; v_n int; v_r jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Godsstedby', 'by') RETURNING id INTO v_ps;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Godsstedgård', 'gods', v_ps) RETURNING id INTO v_gs;
+  INSERT INTO public.estate(navn, slags, godssted_id) VALUES ('Godsstedgård', 'gård', v_gs) RETURNING id INTO v_fra;
+  INSERT INTO public.estate(navn, slags) VALUES ('Godsstedgård dublet', 'gård') RETURNING id INTO v_til;
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'red_sammenlaeg_estate';
+  -- Godsstedet i et åbent 7b-vindue.
+  v_imp := pg_temp.sn_7b('place', jsonb_build_object('id', v_gs));
+  PERFORM pg_temp.sn_afvist('godsstedet overtages fra et 7b-låst sted', format('SELECT public.red_sammenlaeg_estate(%s, %s)', v_fra, v_til),
+    '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_7b_luk(v_imp);
+  -- Målgodset i et åbent 7b-vindue.
+  v_imp := pg_temp.sn_7b('estate', jsonb_build_object('id', v_til));
+  PERFORM pg_temp.sn_afvist('godsstedet overtages af et 7b-låst gods', format('SELECT public.red_sammenlaeg_estate(%s, %s)', v_fra, v_til),
+    '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_7b_luk(v_imp);
+  IF (SELECT count(*) FROM public.change_set WHERE operation = 'red_sammenlaeg_estate') <> v_n
+     OR (SELECT godssted_id FROM public.estate WHERE id = v_til) IS NOT NULL
+     OR EXISTS (SELECT 1 FROM public.relation WHERE subjekt_type = 'estate' AND subjekt_id = v_fra AND rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'FEJL: en 7b-afvist godssammenlægning skrev noget';
+  END IF;
+  -- Vinduerne lukket: overtagelsen går igennem.
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_estate(%s, %s)', v_fra, v_til));
+  IF v_r->>'godssted' IS DISTINCT FROM 'overtaget' OR (SELECT godssted_id FROM public.estate WHERE id = v_til) IS DISTINCT FROM v_gs THEN
+    RAISE EXCEPTION 'FEJL: godsstedet blev ikke overtaget efter lukkede vinduer: %', v_r;
+  END IF;
+END
+$t20$;
+
 -- ---------- 19. forfædrekæden: cyklus og dybde valideres hele vejen op (Codex-review PR 1, fund 9) ----------
 -- trg_place_domaene og red_sammenlaeg_sted gik før højst 32 og 64 led op og godkendte, hvad de ikke nåede. Nu går begge
 -- hele kæden op med et besøgt-sæt: mødes stedet selv (eller en eksisterende cyklus), afvises ændringen; ender kæden ikke

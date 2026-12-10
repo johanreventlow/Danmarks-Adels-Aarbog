@@ -59340,7 +59340,7 @@ GRANT EXECUTE ON FUNCTION public.red_flyt_fakta_sted(bigint[],bigint,text,text) 
 -- (ESTATE_BILLEDE_PAA_BEGGE, 23505; relation_afbildet_uidx). En hører_under med forkert art afvises af vagten.
 -- Godsstedet følger samme regel som stedet (steder fase 3): har kilden et godssted og målet intet, overtager målet det;
 -- har begge forskellige, beholdes målets, og kildens nævnes i svaret (godssted 'konflikt', godssted_fra). Svaret får kun
--- nøglen godssted, når kilden har et godssted.
+-- nøglen godssted, når kilden har et godssted. Overtagelsen 7b-tjekker målgodset og godsstedet (PLACE_7B_LAAST, 55000).
 -- Låse: fortryd/slet-låsen (delt), så strukturlåsen (private.steder_struktur_laas; samme rækkefølge som
 -- red_sammenlaeg_sted, så de to ikke giver baglås), så begge godser i id-orden FOR NO KEY UPDATE, derefter relationerne. Også til låses
 -- FOR NO KEY UPDATE fra start, fordi stedet kan »overtages« (UPDATE estate SET sted_id): to samtidige sammenlægninger
@@ -59423,6 +59423,16 @@ BEGIN
               WHERE a.objekt_type = 'estate' AND a.objekt_id = p_fra AND a.rolle = 'afbildet') THEN
     RAISE EXCEPTION 'ESTATE_BILLEDE_PAA_BEGGE: samme billede er på gods % og gods %; fjern det ene først', p_fra, p_til
       USING ERRCODE = '23505';
+  END IF;
+  -- 7b (Codex-review PR 1): overtager målet kildens godssted, skrives målets række, og en ny henvisning til godsstedet
+  -- opstår; ingen af dem må ligge i et åbent 7b-vindue.
+  IF v_fra_gs IS NOT NULL AND v_til_gs IS NULL THEN
+    IF private.kortred_7b_aaben('estate', p_til) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: estate % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_til USING ERRCODE = '55000';
+    END IF;
+    IF private.kortred_7b_aaben('place', v_fra_gs) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: place % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_fra_gs USING ERRCODE = '55000';
+    END IF;
   END IF;
 
   PERFORM begin_change_set('red_sammenlaeg_estate',
