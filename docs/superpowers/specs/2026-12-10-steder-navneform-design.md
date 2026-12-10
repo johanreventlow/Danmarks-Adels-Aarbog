@@ -196,7 +196,9 @@ indirekte skrivning (flytning ved sammenlægning, fortryd).
 
 **Dubletkontrol under låsen:** `red_ret_sted` afviser en omdøbning/flytning, der giver samme normaliserede navn +
 forælder + type som et eksisterende sted (`PLACE_DUBLET`, med id; redaktøren bruger sammenlægning).
-`opret_godssted` får samme kandidatkontrol, før den indsætter.
+`opret_godssted` får samme kandidatkontrol, før den indsætter: uden `p_place_id` afvises en dublet (`PLACE_DUBLET`),
+så `red_placer_gods` aldrig overskriver et eksisterende steds punkt eller QID; eksplicit genbrug via `p_place_id` er
+uændret (plan-review 10/12).
 
 **7b-tjekket** (`private.kortred_7b_aaben`) matcher i dag kun `{"id": …}`; det udvides til tabellens rigtige PK som
 JSONB (`{fact_id}` for `fact_stedform`), og et nyt barn eller en ny kobling til en importeret række, hvis
