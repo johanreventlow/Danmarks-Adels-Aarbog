@@ -19,7 +19,7 @@ TypeScript, React (web, vitest), React Native/Expo (mobil, jest), `packages/core
 og `docs/decisions.md` »kirken er stedet« (2026-12-10).
 
 *Plan-review:* Codex 10/12 runde 1 (IKKE KLAR, 19 fund) og runde 2 (IKKE KLAR: 7b-klasse, 10 delvise, 2 nye
-MIDDEL) — alle indarbejdet; Opus' afvejning står i
+MIDDEL) og lukningstjek runde 3 (KLAR MED RETTELSER, 4 punkter) — alle indarbejdet; Opus' afvejning står i
 `## Afvejning af plan-reviewet` sidst.
 
 ## Global Constraints
@@ -168,9 +168,9 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
 
 - [ ] **Step 1: Testafsnit `laesning`** (kalder-matrix gæst/medlem/redaktion; opdigtede personer): offentlig død person
   med koblet detalje → 1 række for gæst; levende → 0 for gæst og medlem; vielse i familie med én levende partner → 0;
-  tom familie → 0; **id-sammenfald**: en synlig kobling (offentligt faktum F → form A), hvor F's `id` = `id` på en
-  **anden** form B, der kun er koblet til et skjult faktum → gæst ser A, ikke B (både på `place_navneform` og
-  viewet); `SELECT navneform FROM place_navneform` som anon og
+  tom familie → 0; **id-sammenfald**: en synlig kobling (offentligt faktum F → form A), hvor F's `id` = A's `id` (koblingens
+  egen `fact_id = navneform_id`, som den ukvalificerede korrelation ville gøre sand for alle rækker), og en separat
+  form B, der kun er koblet til et skjult faktum → gæst ser A, ikke B (både på `place_navneform` og viewet); `SELECT navneform FROM place_navneform` som anon og
   authenticated → 42501; `red_sted_navneformer` som medlem → `Kun redaktion`, som redaktion → formerne med `antal_fakta`.
 - [ ] **Step 2: FAIL. Step 3: Implementér:** kolonne-grants (`fact_stedform(fact_id, navneform_id)`,
   `place_navneform(id, detalje)`) til anon/authenticated; politikker med **kvalificerede** kolonner:
@@ -187,7 +187,9 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
 ~29343, `red_placer_gods` ~29422), `tools/kort-wikidata/runbook.py` (~650: advisory-låse før `LOCK TABLE`),
 `docs/runbooks/2026-12-03-kort-spor2-fortryd.sql` (~65: advisory-låse før tabellåsen), `docs/database-current-state.md`
 (note ved kortceremonien ~626: den gemte datablok er kørt, pensioneret og hører til skemaet før `steder-navneform`;
-må ikke genkøres — en ikke-anvendt klynge ville fejle med `STEDER_STRUKTUR_MANGLER`), `tests/sql/test-kort-spor2-kerne.sql` (~126: positive kald tager
+må ikke genkøres; allerede anvendte klynger springes over, så kun en ikke-anvendt klynge fejler med
+`STEDER_STRUKTUR_MANGLER` — ingen garanti for fejl ved genkørsel); syntetisk prøve i `test-kort-spor2-datablok.sh`:
+en datablok i det gamle format (uden advisory-låse) på en ikke-anvendt klynge fejler med `STEDER_STRUKTUR_MANGLER`, `tests/sql/test-kort-spor2-kerne.sql` (~126: positive kald tager
 låsene), blokken, `db-verify.sql`; Create `tests/sql/test-steder-struktur-samtidig.sh`; test-afsnit `struktur`.
 
 **Interfaces:**
@@ -249,7 +251,7 @@ låsene), blokken, `db-verify.sql`; Create `tests/sql/test-steder-struktur-samti
   DEFAULT true) RETURNS jsonb` → `{flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker (altid 0),
   navneformer (antal flyttede), navneform_id (fra-navnets form eller null), koordinat: {afstand_km} | null}`.
 - 7b-rækker: `('place', p_fra)`, `('place', p_til)`, hver flyttet `fact`, hvert `estate`, hvert barn, hver flyttet
-  `place_navneform`, hver ny/ændret `fact_stedform` (`{fact_id}`).
+  `place_navneform`, hver eksisterende målform, der får nye koblinger, hver ny/ændret `fact_stedform` (`{fact_id}`).
 - `red_sammenlaeg_estate`: når kildegodset har `godssted_id` og målet ingen → målet får det; begge forskellige →
   målets bevares (samme regel som `sted_id` i dag), kildens nævnes i svaret.
 
@@ -368,8 +370,9 @@ Modify `.github/workflows/ci.yml` (~803, ~1035).
 - [ ] **Step 6: Generalprøve (port før ja):** prod-kopi/stand-in; blokken alene i `psql -1`, mål tiden; verify-enheden
   grøn; REST-prøven mod kopiens REST; DDL-fortryd og blokken igen. Resultat i PR.
 - [ ] **Step 7: Prod (kun efter grøn CI, generalprøve og ja):** først grundlagstjek (read-only): prod har
-  `steder-kontekst` (fx `red_sted_brug` og `private.sted_kerneord` findes) og ikke `place_navneform`; 7b-blokkens
-  status noteres; resultatet i PR'en. Så blokken alene, `get_advisors`, enheden grøn, `§93` i
+  `steder-kontekst` (fx `red_sted_brug` og `private.sted_kerneord` findes) og ikke `place_navneform`; prods katalog for
+  public/private (funktioner + tabeller) sammenlignes med en base bygget fra `a2ce435c` (samme `kat`-udtræk som
+  upgrade-scriptet) — afvigelser stopper deploy; 7b-blokkens status noteres; resultatet i PR'en. Så blokken alene, `get_advisors`, enheden grøn, `§93` i
   `docs/database-current-state.md` + changelog (docs-PR). Merge efter prod.
 
 ---
