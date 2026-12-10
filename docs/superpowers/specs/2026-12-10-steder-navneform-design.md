@@ -102,7 +102,7 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
   tomme forms eneste koblinger er dem, kaldet selv (om)kobler**. Har formen andre koblinger, afvises udfyldningen
   (`PLACE_DETALJE_KONFLIKT`), så en detalje skrevet ved ét faktum aldrig bliver synlig via et andet (Codex-review
   PR 1, runde 2; G5 nedenfor er den egentlige grænse). `opslag = false` vinder, når to former med samme tekst samles. **Detaljen skal stå i navneformens egen ordlyd**
-  (normaliseret, ikke-tom delstreng; trigger på `place_navneform`, `PLACE_DETALJE_UDENFOR_ORDLYD`), og **formens
+  (normaliseret delstreng, `PLACE_DETALJE_UDENFOR_ORDLYD`; en detalje, der normaliseres til tom tekst, afvises med `PLACE_DETALJE_TOM`; trigger på `place_navneform`), og **formens
   tekst er låst, så længe et faktum er koblet til den** (`PLACE_NAVNEFORM_LAAST`). Garantien er dermed, at en
   detaljes indhold altid er en del af formens egen tekst. En detalje kan godt vises ved flere fakta via en delt
   form; det er ikke en læk, fordi koblingen er en writer-kontrakt: et faktum kobles kun til en form med tekst, der
