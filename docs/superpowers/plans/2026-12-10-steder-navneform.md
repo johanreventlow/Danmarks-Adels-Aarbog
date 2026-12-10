@@ -38,8 +38,11 @@ MIDDEL) og lukningstjek runde 3 (KLAR MED RETTELSER, 4 punkter) — alle indarbe
   ~3203), ACL-blokken i `db-migrations.sql` (~18956). Kun `authenticated`.
 - **Låserækkefølge (alle indgange):** `daa-fortryd-slet` delt (eksklusiv i fortryd, efter narrativkontraktlåsen) →
   `private.steder_struktur_laas()` (eksklusiv `daa-steder-struktur`) → tabellåse → rækkelåse. Personsletning:
-  narrativkontraktlåsen (delt, som i dag) → strukturlåsen → resten (Task 8). Runbooks/datablokke tager advisory-låsene
-  **før** enhver `LOCK TABLE`.
+  narrativkontraktlåsen (delt, som i dag) → strukturlåsen → resten (Task 8). **Tager en funktion både
+  `daa-fortryd-slet` og strukturlåsen, tager den altid `daa-fortryd-slet` først** (fortryd holder den eksklusivt og venter
+  derefter på strukturlåsen; omvendt rækkefølge = deadlock). `red_slet_person_helt` tager ikke `daa-fortryd-slet` og er
+  derfor fri af reglen; `red_slet_person` (blød sletning) tager den delt og må kun få strukturlåsen **efter** den.
+  Runbooks/datablokke tager advisory-låsene **før** enhver `LOCK TABLE`.
 - Alle writere: `current_rolle() <> 'redaktion'` → `'Kun redaktion'`; ét ændringssæt pr. kald (`begin_change_set`,
   operation `'steder'`). **7b:** hver writer tjekker `private.kortred_7b_aaben(tabel, pk)` for **hver** række, den
   skriver, sletter eller giver en ny reference til (listen står i tasken) → `PLACE_7B_LAAST`.
@@ -339,7 +342,9 @@ undtagelse fra Task 3 fjernes; test-afsnit `fortryd`.
   slettet** faktum (kendt via `fv`); en **anden** persons kobling fra samme ændringssæt bevares; navneformen står;
   familiefakta tilsvarende; `red_slet_oplysning` på en redaktionel påstand (`uforanderlig=false`) bag et koblet
   faktum bevarer koblingen. Samtidighed (concurrent-scriptet): purge og `red_flyt_fakta_sted` på samme faktum i begge
-  rækkefølger → den ene venter på strukturlåsen, ingen 40P01; gammel preview-hash efter en flytning → afvist; gammel hash
+  rækkefølger → den ene venter på strukturlåsen, ingen 40P01; purge og `red_fortryd_change_set` af et sæt, der rører
+  `place`, i begge rækkefølger (rigtige indgange, ikke en session, der kun tager strukturlåsen) → ingen 40P01; gammel
+  preview-hash efter en flytning → afvist; gammel hash
   efter en omkobling på samme `fact_id` (kun `navneform_id` skifter) → afvist; frisk hash efter genindlæsning → OK.
 - [ ] **Step 2: FAIL. Step 3: Implementér:** `red_slet_person_helt` tager `steder_struktur_laas()` lige efter
   narrativkontraktlåsen og **før** planen genberegnes; `fact_stedform` i inventar, preview, purgeplan (slettes før
