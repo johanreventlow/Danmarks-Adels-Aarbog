@@ -12418,7 +12418,7 @@ DECLARE
   v_cur jsonb; v_pids bigint[] := '{}'; v_narr bigint[] := '{}'; v_notes bigint[] := '{}';
   v_div int := 0; pid bigint; v_forventet jsonb; v_contract_version integer; v_lock record; v_pin_maal record;
   v_cur_cmp jsonb; v_forv_cmp jsonb;
-  v_ref_kandidater jsonb; v_ref_rows jsonb := '{}'; v_ref_row record; v_ref_foer jsonb; v_sted record;
+  v_ref_kandidater jsonb; v_ref_rows jsonb := '{}'; v_ref_row record; v_ref_foer jsonb; v_sted record; v_ref_tabel record;
 BEGIN
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
   v_contract_version:=public.narrative_record_contract_version();
@@ -12581,16 +12581,27 @@ BEGIN
 
   -- Steder fase 3: rækker, som en inverse kan give en stedhenvisning — en hændelse i sættet, hvis foer har en (et polymorft
   -- par fra private.place_henvisning_par() med type 'place', eller fact.sted_id, estate.sted_id/godssted_id,
-  -- place.parent_id). Kun de rækker fastholdes til slutkontrollen nedenfor (en inverse skriver altid et foer).
-  SELECT coalesce(jsonb_object_agg(k, true), '{}') INTO v_ref_kandidater
-    FROM (SELECT DISTINCT ce.tabel||':'||ce.row_pk::text AS k FROM change_event ce
-           WHERE ce.change_set_id=p_change_set_id AND ce.foer IS NOT NULL
+  -- place.parent_id). Kun de rækker fastholdes til slutkontrollen nedenfor (en inverse skriver altid et foer). Alle
+  -- tabellerne har pk id. Fastholdelsen sker her, før første inverse, mængdevis pr. tabel (lineært; ingen jsonb, der
+  -- vokser række for række): v_ref_rows = nøgle → rækken, som den står før fortrydelsen (mangler = rækken findes ikke).
+  SELECT coalesce(jsonb_object_agg(k, jsonb_build_object('tabel',tabel,'pk',row_pk)), '{}') INTO v_ref_kandidater
+    FROM (SELECT DISTINCT ce.tabel||':'||ce.row_pk::text AS k, ce.tabel, ce.row_pk FROM change_event ce
+           WHERE ce.change_set_id=p_change_set_id AND ce.foer IS NOT NULL AND ce.row_pk ? 'id'
              AND (EXISTS (SELECT 1 FROM private.place_henvisning_par() p
                            WHERE p.tabel = ce.tabel AND lower(btrim(ce.foer->>p.type_kol)) = 'place'
                              AND ce.foer->>p.id_kol IS NOT NULL)
                   OR EXISTS (SELECT 1 FROM (VALUES ('fact','sted_id'),('estate','sted_id'),('estate','godssted_id'),
                                                    ('place','parent_id')) f(tabel,kol)
                               WHERE f.tabel = ce.tabel AND ce.foer->>f.kol IS NOT NULL))) x;
+  FOR v_ref_tabel IN
+    SELECT v.value->>'tabel' AS tabel, array_agg((v.value->'pk'->>'id')::bigint) AS ids
+      FROM jsonb_each(v_ref_kandidater) v GROUP BY 1 ORDER BY 1
+  LOOP
+    EXECUTE format($q$SELECT coalesce(jsonb_object_agg(%L||':'||jsonb_build_object('id',t.id)::text, to_jsonb(t)), '{}')
+                        FROM public.%I t WHERE t.id = ANY ($1)$q$, v_ref_tabel.tabel, v_ref_tabel.tabel)
+      INTO v_ref_foer USING v_ref_tabel.ids;
+    v_ref_rows := v_ref_rows || v_ref_foer;
+  END LOOP;
 
   -- inverse-apply i OMVENDT seq-orden, alt i denne ene transaktion
   FOR ev IN SELECT * FROM change_event WHERE change_set_id=p_change_set_id ORDER BY seq DESC LOOP
@@ -12640,14 +12651,6 @@ BEGIN
        AND NOT (v_link_rows ? (ev.tabel||':'||(ev.row_pk->>'id'))) THEN
       v_link_rows := v_link_rows || jsonb_build_object(ev.tabel||':'||(ev.row_pk->>'id'),
         jsonb_build_object('tabel',ev.tabel,'pk',ev.row_pk,'foer',v_cur));
-    END IF;
-    -- Steder fase 3, stedvagten (polymorf del): fasthold rækken før dens FØRSTE inverse, læst direkte (med skip_cols, så
-    -- fx haendelse's subjekt kommer med), så slutkontrollen kun ser henvisninger, som fortrydelsen indfører.
-    IF v_ref_kandidater ? (ev.tabel||':'||ev.row_pk::text) AND NOT (v_ref_rows ? (ev.tabel||':'||ev.row_pk::text)) THEN
-      EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE %s', ev.tabel, _version_pk_where(ev.tabel, ev.row_pk))
-        INTO v_ref_foer;
-      v_ref_rows := v_ref_rows || jsonb_build_object(ev.tabel||':'||ev.row_pk::text,
-        jsonb_build_object('tabel',ev.tabel,'pk',ev.row_pk,'foer',v_ref_foer));
     END IF;
     -- Steder fase 3, stedvagten (FK-del): fact.sted_id, estate.sted_id/godssted_id (hårde FK'er) og place.parent_id
     -- (trg_place_domaene) afviser et dødt sted, idet inversen skrives — før slutkontrollen. Tjek derfor her, med samme
@@ -12714,21 +12717,22 @@ BEGIN
   -- genskabt eller ændret række, pege på et sted, der findes — de polymorfe par fra private.place_henvisning_par() med
   -- type 'place' (sammenlignet som lower(btrim(type))) og FK-kolonnerne ovenfor. Eksisterende døde henvisninger må blive
   -- stående; p_force omgår aldrig kontrollen.
-  FOR v_ref_row IN SELECT key, value AS r FROM jsonb_each(v_ref_rows) ORDER BY key LOOP
-    EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE %s', v_ref_row.r->>'tabel',
-                   _version_pk_where(v_ref_row.r->>'tabel', v_ref_row.r->'pk')) INTO v_cur;
+  FOR v_ref_row IN SELECT key, value->>'tabel' AS tabel, value->'pk' AS pk FROM jsonb_each(v_ref_kandidater) ORDER BY key LOOP
+    v_ref_foer := v_ref_rows->v_ref_row.key;
+    EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE t.id = $1', v_ref_row.tabel)
+      INTO v_cur USING (v_ref_row.pk->>'id')::bigint;
     CONTINUE WHEN v_cur IS NULL;
     FOR v_sted IN
       SELECT DISTINCT (v_cur->>k.id_kol)::bigint AS id
-        FROM (SELECT p.type_kol, p.id_kol FROM private.place_henvisning_par() p WHERE p.tabel = v_ref_row.r->>'tabel'
+        FROM (SELECT p.type_kol, p.id_kol FROM private.place_henvisning_par() p WHERE p.tabel = v_ref_row.tabel
               UNION ALL
               SELECT NULL, f.kol
                 FROM (VALUES ('fact','sted_id'),('estate','sted_id'),('estate','godssted_id'),('place','parent_id')) f(tabel,kol)
-               WHERE f.tabel = v_ref_row.r->>'tabel') k
+               WHERE f.tabel = v_ref_row.tabel) k
        WHERE v_cur->>k.id_kol IS NOT NULL
          AND (k.type_kol IS NULL OR lower(btrim(v_cur->>k.type_kol)) = 'place')
-         AND NOT ((v_ref_row.r->'foer'->>k.id_kol) IS NOT DISTINCT FROM (v_cur->>k.id_kol)
-                  AND (k.type_kol IS NULL OR lower(btrim(v_ref_row.r->'foer'->>k.type_kol)) = 'place'))
+         AND NOT ((v_ref_foer->>k.id_kol) IS NOT DISTINCT FROM (v_cur->>k.id_kol)
+                  AND (k.type_kol IS NULL OR lower(btrim(v_ref_foer->>k.type_kol)) = 'place'))
        ORDER BY 1
     LOOP
       IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_sted.id) THEN
