@@ -6,8 +6,8 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt','accept') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
-       :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept \gset
+SELECT :'gruppe' IN ('grundlag','udskudt','accept','person') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+       :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -965,4 +965,377 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK accept
+\endif
+
+-- =====================================================================================================================
+-- Gruppe person (Task 7): personer fra en eksisterende persona (S5, person_from_persona). Posterne, S2b's personas,
+-- godkendelsen og de fremmede rækker står i import-kontrol/person-fixture.sql (formålet pr. post står dér).
+-- =====================================================================================================================
+\if :g_person
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+
+-- Den rene del: den delte testvektor med Python (build_import_manifest.doedsgrundlag) og dødsgrænsen fra profilen.
+DO $test$
+DECLARE g jsonb;
+BEGIN
+  g:=private.person_from_persona_grundlag('testpost-0001',ARRAY[1840,1790,1840],true,1906);
+  PERFORM pg_temp.rygrad_tjek('doedsgrundlag_sha_delt_med_python',
+    g->>'sha256'='9f71c7f6df88442f7cafa182b77b6713039e46d365bc15f77b4fbd6bfd273c26'
+    AND g->'aarstal'='[1790,1840]'::jsonb AND (g->>'regel_opfyldt')::boolean);
+  PERFORM pg_temp.rygrad_tjek('doedsgrundlag_regel',
+    NOT (private.person_from_persona_grundlag('p',ARRAY[1790,1950],true,1906)->>'regel_opfyldt')::boolean
+    AND NOT (private.person_from_persona_grundlag('p',ARRAY[]::integer[],false,1906)->>'regel_opfyldt')::boolean
+    AND (private.person_from_persona_grundlag('p',ARRAY[]::integer[],true,1906)->>'regel_opfyldt')::boolean
+    AND NOT (private.person_from_persona_grundlag('p',ARRAY[1850],false,1800)->>'regel_opfyldt')::boolean
+    AND (private.person_from_persona_grundlag('p',ARRAY[1800],false,1800)->>'regel_opfyldt')::boolean);
+  PERFORM pg_temp.rygrad_tjek('doedsgrundlag_sha_afhaenger_af_alle_felter',
+    (SELECT count(DISTINCT x->>'sha256')=5 FROM unnest(ARRAY[
+      private.person_from_persona_grundlag('p',ARRAY[1800],true,1906),private.person_from_persona_grundlag('q',ARRAY[1800],true,1906),
+      private.person_from_persona_grundlag('p',ARRAY[1801],true,1906),private.person_from_persona_grundlag('p',ARRAY[1800],false,1906),
+      private.person_from_persona_grundlag('p',ARRAY[1800],true,1900)]) x));
+  PERFORM pg_temp.rygrad_tjek('graense_fra_profil_hjaelper',
+    private.person_from_persona_graense((SELECT writer_config FROM pg_temp.rygrad_profil()))=1800
+    AND private.person_from_persona_graense('{}') IS NULL
+    AND private.person_from_persona_graense('{"rendition_metadata":{"tekstaar_regel":{"doedsgraense":1500}}}') IS NULL
+    AND private.person_from_persona_graense('{"doedsgraense":1850,"rendition_metadata":{"tekstaar_regel":{"doedsgraense":1500}}}')=1850
+    AND private.person_from_persona_graense('{"doedsgraense":1906}')=1906
+    AND private.person_from_persona_graense('{"doedsgraense":"1850"}') IS NULL
+    AND private.person_from_persona_graense('{"doedsgraense":1907}') IS NULL
+    AND private.person_from_persona_graense('{"doedsgraense":999}') IS NULL);
+  -- Profilvalideringen: nøglen er valgfri generelt, men skal være et heltal 1000-1906; L1a-profiler uden nøglen gælder stadig.
+  PERFORM pg_temp.rygrad_tjek('doedsgraense_valideres_i_profilen',
+    private.validate_reimport_writer_config((SELECT writer_config FROM pg_temp.rygrad_profil()))
+    AND private.validate_reimport_writer_config((SELECT writer_config-'doedsgraense' FROM pg_temp.rygrad_profil()))
+    AND private.validate_reimport_writer_config((SELECT jsonb_set(writer_config,'{doedsgraense}','1906') FROM pg_temp.rygrad_profil()))
+    AND NOT private.validate_reimport_writer_config((SELECT jsonb_set(writer_config,'{doedsgraense}','1907') FROM pg_temp.rygrad_profil()))
+    AND NOT private.validate_reimport_writer_config((SELECT jsonb_set(writer_config,'{doedsgraense}','999') FROM pg_temp.rygrad_profil()))
+    AND NOT private.validate_reimport_writer_config((SELECT jsonb_set(writer_config,'{doedsgraense}','"1800"') FROM pg_temp.rygrad_profil()))
+    AND NOT private.validate_reimport_writer_config((SELECT jsonb_set(writer_config,'{doedsgraense}','1800.5') FROM pg_temp.rygrad_profil()))
+    AND NOT private.validate_reimport_writer_config((SELECT writer_config||'{"andet":1}' FROM pg_temp.rygrad_profil())));
+END $test$;
+
+-- Positivt: a (stamtavle, ny persona-placering), b (eksisterende accepteret persona-placering, genbruges), f (kun dødsfaktum),
+-- h (dødskort på det rigtige grundlag), k (klynge, valgt oprettelsespost). Personas og mentions oprettes ikke.
+DO $test$
+DECLARE s jsonb; v_res jsonb; v_import uuid; v_n_persona bigint; v_n_mention bigint; v_n_pp bigint; v_pp_b uuid;
+  v_pa bigint; v_sha text;
+BEGIN
+  s:=pg_temp.pf_scenarie(1); v_import:=(s->>'import')::uuid;
+  SELECT count(*) INTO v_n_persona FROM private.source_persona WHERE source_id=-990061;
+  SELECT count(*) INTO v_n_mention FROM private.source_persona_mention pm JOIN private.source_persona sp ON sp.id=pm.persona_id WHERE sp.source_id=-990061;
+  SELECT count(*) INTO v_n_pp FROM private.source_persona_placement;
+  v_pp_b:=(s#>>'{records,b,persona_placement}')::uuid;
+  v_sha:=private.person_from_persona_grundlag(s#>>'{records,h,persona_key}',ARRAY[1850],false,1800)->>'sha256';
+  v_res:=pg_temp.pf_koer(v_import,'positiv',jsonb_build_array(
+    pg_temp.pf_payload(s,'a'),pg_temp.pf_payload(s,'b'),pg_temp.pf_payload(s,'f'),
+    pg_temp.pf_payload(s,'h','{"art":"stamtavle"}',pg_temp.pf_kort(s,'h')),
+    pg_temp.pf_payload(s,'k')));
+  v_pa:=(v_res#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.rygrad_tjek('person_finalize_groen',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{finalize,counts,person_from_persona}'='5'
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='person_from_persona')=5);
+  PERFORM pg_temp.rygrad_tjek('genbruger_s2b_persona_og_mention',
+    (SELECT count(*) FROM private.source_persona WHERE source_id=-990061)=v_n_persona
+    AND (SELECT count(*) FROM private.source_persona_mention pm JOIN private.source_persona sp ON sp.id=pm.persona_id WHERE sp.source_id=-990061)=v_n_mention
+    AND EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=(s#>>'{records,a,persona}')::uuid
+                  AND i.canonical_person_id=v_pa AND i.decision_status='accepted' AND i.version=1
+                  AND i.evidence->>'batch_id'=(v_res->>'batch') AND NOT i.evidence ? 'basis')
+    AND EXISTS (SELECT 1 FROM public.person p WHERE p.id=v_pa AND p.staged AND p.levende IS FALSE AND p.privat IS FALSE)
+    AND EXISTS (SELECT 1 FROM public.person_external_id x WHERE x.person_id=v_pa AND x.source_id=-990061 AND x.record_key=(s#>>'{records,a,key}')));
+  PERFORM pg_temp.rygrad_tjek('genbruger_accepteret_personaplacering',
+    (SELECT count(*) FROM private.source_persona_placement WHERE source_persona_id=(s#>>'{records,b,persona}')::uuid)=1
+    AND EXISTS (SELECT 1 FROM private.source_persona_placement_current c WHERE c.id=v_pp_b AND c.decision_status='accepted' AND c.version=1)
+    AND (SELECT i.evidence->>'placement_id' FROM private.source_persona_identity i WHERE i.source_persona_id=(s#>>'{records,b,persona}')::uuid)=v_pp_b::text
+    AND (SELECT payload#>>'{result_receipt,persona_placement}' FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,b,key}'))='genbrugt'
+    AND (SELECT count(*) FROM private.source_persona_placement)=v_n_pp+4
+    AND (SELECT payload#>>'{result_receipt,persona_placement}' FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,a,key}'))='oprettet'
+    AND EXISTS (SELECT 1 FROM private.source_persona_placement_current c JOIN private.source_persona_placement p ON p.id=c.id
+                 WHERE p.source_persona_id=(s#>>'{records,a,persona}')::uuid AND c.decision_status='accepted' AND p.placement_role='principal_member'));
+  PERFORM pg_temp.rygrad_tjek('kun_doedsfaktum_er_nok',(SELECT payload#>>'{result_receipt,doedsgrundlag,basis}' FROM private.reimport_event
+      WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,f,key}'))='regel');
+  PERFORM pg_temp.rygrad_tjek('kort_accepteres_paa_rigtigt_grundlag',(SELECT payload#>>'{result_receipt,doedsgrundlag,sha256}' FROM private.reimport_event
+      WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,h,key}'))=v_sha
+    AND (SELECT payload#>>'{result_receipt,doedsgrundlag,basis}' FROM private.reimport_event
+      WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,h,key}'))='kort');
+  PERFORM pg_temp.rygrad_tjek('klynge_oprettelsespost_accepteres',
+    EXISTS (SELECT 1 FROM public.person_external_id x WHERE x.source_id=-990061 AND x.record_key=(s#>>'{records,k,key}')));
+  -- Narrativ: draft, skjult (personen er staged; aldrig publiceret), teksten er helpostens, uændret.
+  PERFORM pg_temp.rygrad_tjek('narrativ_draft_skjult',
+    (SELECT count(*) FROM private.narrative_record_publication b JOIN private.source_record r ON r.id=b.source_record_id
+      WHERE r.source_id=-990061 AND r.record_key IN (SELECT s#>>ARRAY['records',k,'key'] FROM unnest(ARRAY['a','b','f','h','k']) k) AND b.status='draft')=5
+    AND NOT EXISTS (SELECT 1 FROM private.narrative_record_publication b JOIN private.source_record r ON r.id=b.source_record_id
+                     WHERE r.source_id=-990061 AND r.record_key IN (SELECT s#>>ARRAY['records',k,'key'] FROM unnest(ARRAY['a','b','f','h','k']) k) AND b.status='published')
+    AND (private.narrative_record_state(v_pa,-990061,(s#>>'{records,a,key}'),false)#>>'{publication_state,publication_policy,publication_allowed}')='false'
+    AND (SELECT n.tekst FROM public.narrative n JOIN private.narrative_record_publication b ON b.narrative_id=n.id
+          JOIN private.source_record r ON r.id=b.source_record_id WHERE r.record_key=(s#>>'{records,a,key}') AND r.source_id=-990061)
+        =(SELECT o.verbatim_text FROM private.source_observation o WHERE o.id=(s#>>'{records,a,helpost}')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM public.narrative n JOIN private.narrative_record_publication b ON b.narrative_id=n.id
+                     JOIN private.source_record r ON r.id=b.source_record_id
+                    WHERE r.source_id=-990061 AND r.record_key=(s#>>'{records,a,key}') AND coalesce(n.privat,false)));
+  -- Samme post igen: personen findes.
+  PERFORM pg_temp.pf_koer(v_import,'person_findes',jsonb_build_array(pg_temp.pf_payload(s,'a')),'PERSON_FROM_PERSONA_PERSON_FINDES');
+END $test$;
+
+-- Dødsgrundlaget genberegnes af serveren (B7, R7c): intet grundlag, sent år, profilens grænse, forældet dødskort.
+DO $test$
+DECLARE s jsonb; v_import uuid; v_before bigint; v_sha text;
+BEGIN
+  s:=pg_temp.pf_scenarie(2); v_import:=(s->>'import')::uuid;
+  SELECT count(*) INTO v_before FROM public.person WHERE staged;
+  PERFORM pg_temp.pf_koer(v_import,'uden_doedsgrundlag_afvist',jsonb_build_array(pg_temp.pf_payload(s,'e')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- Payloaden kan ikke udelade det sene år: grundlaget kommer fra serverens fortolkninger, i S3's værdiform (JSON-streng).
+  PERFORM pg_temp.pf_koer(v_import,'udeladt_sent_aar_afvist',jsonb_build_array(pg_temp.pf_payload(s,'d')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM pg_temp.rygrad_tjek('fixture_bruger_s3_vaerdiform',
+    (SELECT bool_and(jsonb_typeof(value)='string') FROM private.interpretation WHERE source_persona_id=(s#>>'{records,d,persona}')::uuid)
+    AND (SELECT bool_and(jsonb_typeof(value)='object') FROM private.interpretation WHERE source_persona_id=(s#>>'{records,d2,persona}')::uuid));
+  PERFORM pg_temp.pf_koer(v_import,'sent_aar_som_streng_afvist',jsonb_build_array(pg_temp.pf_payload(s,'d')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM pg_temp.pf_koer(v_import,'sent_aar_som_objekt_afvist',jsonb_build_array(pg_temp.pf_payload(s,'d2')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- Fail-closed: et sent år på en unresolved fortolkning tæller med; et afvist (rejected) gør ikke.
+  PERFORM pg_temp.pf_koer(v_import,'unresolved_aar_taeller_med',jsonb_build_array(pg_temp.pf_payload(s,'v')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- Kun årstal tæller som unresolved; et dødsfaktum skal være proposed/accepted (et tvivlet faktum gør ikke en person afdød).
+  PERFORM pg_temp.pf_koer(v_import,'unresolved_doedsfaktum_tæller_ikke',jsonb_build_array(pg_temp.pf_payload(s,'w9')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM pg_temp.pf_koer(v_import,'rejected_aar_taeller_ikke',jsonb_build_array(pg_temp.pf_payload(s,'w')));
+  PERFORM pg_temp.pf_koer(v_import,'graense_fra_profil',jsonb_build_array(pg_temp.pf_payload(s,'g')),
+    'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- Forældet kort: kortets grundlag er et andet end serverens, eller payloadens sha afviger, eller kortet mangler.
+  PERFORM pg_temp.pf_koer(v_import,'kort_foraeldet_afvist',jsonb_build_array(pg_temp.pf_payload(s,'i','{"art":"stamtavle"}',pg_temp.pf_kort(s,'i'))),'PERSON_FROM_PERSONA_KORT_FORAELDET');
+  v_sha:=private.person_from_persona_grundlag(s#>>'{records,h,persona_key}',ARRAY[1850],false,1800)->>'sha256';
+  PERFORM pg_temp.pf_koer(v_import,'kort_noegle_afviger',jsonb_build_array(pg_temp.pf_payload(s,'h','{"art":"stamtavle"}',
+    jsonb_set(pg_temp.pf_kort(s,'h'),'{noegle}','"andet"'))),'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'kort_valg_afviger',jsonb_build_array(pg_temp.pf_payload(s,'h','{"art":"stamtavle"}',
+    jsonb_set(pg_temp.pf_kort(s,'h'),'{valg}','"levende"'))),'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'placering_id_afviger',jsonb_build_array(pg_temp.pf_payload(s,'h',
+    jsonb_build_object('art','stamtavle','source_record_placement_id',gen_random_uuid()::text),pg_temp.pf_kort(s,'h'))),
+    'PERSON_FROM_PERSONA_PLACERING');
+  PERFORM pg_temp.pf_koer(v_import,'kort_mangler',jsonb_build_array(pg_temp.pf_payload(s,'a','{"art":"stamtavle"}',
+    pg_temp.pf_kort(s,'a'))),'PERSON_FROM_PERSONA_KORT_MANGLER');
+  -- Et nyt fortolkningsår efter kortets afgørelse gør kortet forældet.
+  INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
+    value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+  SELECT gen_random_uuid(),gen_random_uuid(),1,-990061,(s#>>'{records,h,persona}')::uuid,'property','person.death',
+         '"† 1851"'::jsonb,'fixture','model_inference',0.9,'proposed','fixture',r.created_run_id
+    FROM private.source_record r WHERE r.id=(s#>>'{records,h,record}')::uuid;
+  PERFORM pg_temp.pf_koer(v_import,'kort_foraeldet_af_nyt_aar',jsonb_build_array(pg_temp.pf_payload(s,'h','{"art":"stamtavle"}',
+    pg_temp.pf_kort(s,'h'))),'PERSON_FROM_PERSONA_KORT_FORAELDET');
+  PERFORM pg_temp.rygrad_tjek('afvisninger_skrev_ingen_person',(SELECT count(*) FROM public.person WHERE staged)=v_before+1);
+END $test$;
+
+-- uden koordinat (R7b, B7, B26, R7d): ingen placering, ingen linje, ingen narrativ; kortet og slægten afgør.
+DO $test$
+DECLARE s jsonb; v_import uuid; v_res jsonb; v_person bigint; v_state jsonb; v_pl jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(3); v_import:=(s->>'import')::uuid;
+  v_pl:=jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'slaegt')::bigint,'noegle',(s#>>'{records,c,key}'));
+  PERFORM pg_temp.pf_koer(v_import,'uden_koordinat_kraever_kortvalg',jsonb_build_array(pg_temp.pf_payload(s,'c3',
+    jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'slaegt')::bigint,'noegle',(s#>>'{records,c3,key}')))),
+    'PERSON_FROM_PERSONA_SLAEGTSKORT_MANGLER');
+  PERFORM pg_temp.pf_koer(v_import,'uden_koordinat_fremmed_slaegt_afvist',jsonb_build_array(pg_temp.pf_payload(s,'c2',
+    jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'fremmed_slaegt')::bigint,'noegle',(s#>>'{records,c2,key}')))),
+    'PERSON_FROM_PERSONA_SLAEGT_FREMMED');
+  -- Payloadens slægt skal være kortets: den fremmede slægt i payloaden mod eget kort afvises.
+  PERFORM pg_temp.pf_koer(v_import,'uden_koordinat_payload_slaegt_afviger',jsonb_build_array(pg_temp.pf_payload(s,'c',
+    jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'fremmed_slaegt')::bigint,'noegle',(s#>>'{records,c,key}')))),
+    'PERSON_FROM_PERSONA_SLAEGT_AFVIGER');
+  PERFORM pg_temp.pf_koer(v_import,'uden_koordinat_noegle_er_record_key',jsonb_build_array(pg_temp.pf_payload(s,'c',
+    jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'slaegt')::bigint,'noegle',(s#>>'{records,c3,key}')))),
+    'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  -- B26: uden_koordinat kræver, at posten ingen record-placering har; y har en (og et slægtskort).
+  PERFORM pg_temp.pf_koer(v_import,'uden_koordinat_afvist_paa_placeret_post',jsonb_build_array(pg_temp.pf_payload(s,'y',
+    jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'slaegt')::bigint,'noegle',(s#>>'{records,y,key}')))),
+    'PERSON_FROM_PERSONA_PLACERING');
+  -- stamtavle uden accepteret record-placering (n).
+  PERFORM pg_temp.pf_koer(v_import,'stamtavle_kraever_accepteret_placering',jsonb_build_array(pg_temp.pf_payload(s,'n')),
+    'PERSON_FROM_PERSONA_PLACERING');
+  v_res:=pg_temp.pf_koer(v_import,'uden_koordinat_ingen_placering',jsonb_build_array(pg_temp.pf_payload(s,'c',v_pl),
+    pg_temp.pf_payload(s,'t',jsonb_build_object('art','uden_koordinat','slaegt_id',(s->>'slaegt')::bigint,'noegle',(s#>>'{records,t,key}')))));
+  v_person:=(v_res#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.rygrad_tjek('uden_koordinat_ingen_placering',
+    NOT EXISTS (SELECT 1 FROM private.source_persona_placement WHERE source_persona_id=(s#>>'{records,c,persona}')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM private.source_record_placement WHERE source_record_id=(s#>>'{records,c,record}')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership WHERE person_id=v_person)
+    AND NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_person)
+    AND EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=(s#>>'{records,c,persona}')::uuid
+                  AND i.canonical_person_id=v_person AND i.decision_status='accepted' AND i.version=1)
+    AND EXISTS (SELECT 1 FROM public.person p WHERE p.id=v_person AND p.staged AND p.levende IS FALSE AND p.privat IS FALSE)
+    AND (SELECT payload#>>'{result_receipt,placering}' FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,c,key}'))='uden_koordinat'
+    AND (SELECT payload#>'{result_receipt,persona_placement_id}' FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,c,key}'))='null'::jsonb
+    AND v_res#>>'{finalize,status}'='finalized');
+  -- R7d: reglen narrative_publication_state afviser en identitet uden persona-placering, og writeren svækker den ikke:
+  -- intet narrativ bindes, og kvitteringen siger det.
+  v_state:=private.narrative_record_state(v_person,-990061,(s#>>'{records,c,key}'),false);
+  PERFORM pg_temp.rygrad_tjek('uden_koordinat_narrativ_udskudt',
+    v_state#>>'{publication_state,authority,eligibility_status}'='blocked'
+    AND v_state#>>'{publication_state,authority,blocking_reason}'='NARRATIVE_RECORD_IDENTITY_REQUIRED'
+    AND NOT EXISTS (SELECT 1 FROM private.narrative_record_publication WHERE source_record_id=(s#>>'{records,c,record}')::uuid)
+    AND (SELECT payload#>>'{result_receipt,narrativ}' FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND element_id='person-from-persona:'||(s#>>'{records,c,key}'))='udskudt_uden_koordinat');
+END $test$;
+
+-- Oprettelsesgate (B25): en oprettelsesrække for netop denne persona, ellers den valgte oprettelsespost i en sikker klynge.
+DO $test$
+DECLARE s jsonb; v_import uuid;
+BEGIN
+  s:=pg_temp.pf_scenarie(4); v_import:=(s->>'import')::uuid;
+  PERFORM pg_temp.pf_koer(v_import,'gate_uden_oprettelsesraekke_afvist',jsonb_build_array(pg_temp.pf_payload(s,'j')),
+    'PERSON_FROM_PERSONA_OPRETTELSESGATE');
+  PERFORM pg_temp.pf_koer(v_import,'gate_klynge_anden_oprettelsespost_afvist',jsonb_build_array(pg_temp.pf_payload(s,'k2')),
+    'PERSON_FROM_PERSONA_OPRETTELSESGATE');
+END $test$;
+
+-- Afvisninger: payload, autorisation, import, godkendelse, fremmede rækker, drift.
+DO $test$
+DECLARE s jsonb; v_import uuid; v_p jsonb; v_s0 jsonb; v_extra uuid; v_antal bigint;
+BEGIN
+  s:=pg_temp.pf_scenarie(5); v_import:=(s->>'import')::uuid; v_p:=pg_temp.pf_payload(s,'u');
+  PERFORM pg_temp.pf_koer(v_import,'payload_lukket_ekstra',jsonb_build_array(v_p||'{"ekstra":1}'),'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'payload_lukket_mangler',jsonb_build_array(v_p-'identitet_version'),'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'payload_placering_lukket',jsonb_build_array(jsonb_set(v_p,'{placering}','{"art":"stamtavle","slaegt_id":1}')),
+    'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'payload_doedsgrundlag_lukket',jsonb_build_array(jsonb_set(v_p,'{doedsgrundlag}','{"basis":"regel","grundlag_sha256":"x"}')),
+    'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'payload_forkert_kilde',jsonb_build_array(jsonb_set(v_p,'{source_id}','-990062')),
+    'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.pf_koer(v_import,'element_ikke_record_key',jsonb_build_array(v_p),'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG',
+    NULL,'person-from-persona:andet',1,false,'person-from-persona:andet');
+  PERFORM pg_temp.pf_koer(v_import,'element_ikke_autoriseret',jsonb_build_array(v_p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    jsonb_set(v_p,'{source_persona_id}',to_jsonb(gen_random_uuid()::text)));
+  PERFORM pg_temp.pf_koer(NULL,'person_kraever_import',jsonb_build_array(v_p),'PERSON_FROM_PERSONA_IMPORT_KRAEVET',
+    NULL,NULL,1,true);
+  PERFORM pg_temp.pf_koer(v_import,'fremmed_post_afvist',jsonb_build_array(pg_temp.pf_payload(s,'x')),
+    'PERSON_FROM_PERSONA_RECORD_FREMMED');
+  PERFORM pg_temp.pf_koer(v_import,'ukendt_post_afvist',jsonb_build_array(jsonb_set(v_p,'{record_key}','"zz"')),
+    'PERSON_FROM_PERSONA_RECORD_MANGLER');
+  PERFORM pg_temp.pf_koer(v_import,'ukendt_persona_afvist',jsonb_build_array(jsonb_set(v_p,'{source_persona_id}',to_jsonb(gen_random_uuid()::text))),
+    'PERSON_FROM_PERSONA_PERSONA_UKENDT');
+  PERFORM pg_temp.pf_koer(v_import,'identitet_drift_afvist',jsonb_build_array(pg_temp.pf_payload(s,'u','{"art":"stamtavle"}','{"basis":"regel"}',1)),
+    'PERSON_FROM_PERSONA_IDENTITET_DRIFT');
+  -- En anden persona på helpostens mention: S2b's rene tilstand er brudt.
+  INSERT INTO private.source_persona(source_id,persona_key,created_run_id)
+    SELECT -990061,'rygrad:anden-u',r.created_run_id FROM private.source_record r WHERE r.id=(s#>>'{records,u,record}')::uuid
+    RETURNING id INTO v_extra;
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) VALUES (v_extra,(s#>>'{records,u,mention}')::uuid,'mentioned',2);
+  PERFORM pg_temp.pf_koer(v_import,'mention_drift_afvist',jsonb_build_array(v_p),'PERSON_FROM_PERSONA_MENTION_DRIFT');
+  -- Uden godkendelse for kørslen.
+  s:=pg_temp.pf_scenarie(6,0,false);
+  PERFORM pg_temp.pf_koer((s->>'import')::uuid,'godkendelse_mangler_afvist',jsonb_build_array(pg_temp.pf_payload(s,'a')),
+    'PERSON_FROM_PERSONA_GODKENDELSE_MANGLER');
+  -- Replay i samme batch: samme element og payload giver samme person, og der skrives ikke to gange.
+  s:=pg_temp.pf_scenarie(7);
+  v_s0:=pg_temp.pf_koer((s->>'import')::uuid,'replay_i_batch',jsonb_build_array(pg_temp.pf_payload(s,'a')),NULL,NULL,NULL,2);
+  SELECT count(*) INTO v_antal FROM public.person_external_id WHERE source_id=-990061 AND record_key=(s#>>'{records,a,key}');
+  PERFORM pg_temp.rygrad_tjek('replay_i_batch_samme_person',v_antal=1
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_s0->>'batch')::uuid AND operation='person_from_persona')=1
+    AND (v_s0#>>'{kvitteringer,0}')::bigint=(SELECT person_id FROM public.person_external_id WHERE source_id=-990061 AND record_key=(s#>>'{records,a,key}')));
+END $test$;
+
+-- genkoersel_skelet_replay (B19): personerne er »slettes«-rækker, godkendelsen og dispositionerne er skelet. En kørsel rulles
+-- tilbage (slettes-rækkerne forsvinder), skelettet består, og et nyt kald genskaber præcis det samme uden at bede om nye valg.
+DO $test$
+DECLARE s jsonb; v_import uuid; v_disp bigint; v_res jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(8); v_import:=(s->>'import')::uuid;
+  SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_import;
+  BEGIN
+    PERFORM pg_temp.pf_koer(v_import,'skelet-1',jsonb_build_array(pg_temp.pf_payload(s,'s')));
+    IF NOT EXISTS (SELECT 1 FROM public.person_external_id WHERE source_id=-990061 AND record_key=(s#>>'{records,s,key}')) THEN
+      RAISE EXCEPTION 'TEST_FAILED: genkoersel_skelet_replay (første kørsel skrev ikke)';
+    END IF;
+    RAISE EXCEPTION 'PF_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'PF_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_slettes_vaek',
+    NOT EXISTS (SELECT 1 FROM public.person_external_id WHERE source_id=-990061 AND record_key=(s#>>'{records,s,key}'))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,s,persona}')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_placement WHERE source_persona_id=(s#>>'{records,s,persona}')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM private.narrative_record_publication WHERE source_record_id=(s#>>'{records,s,record}')::uuid)
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_import)=v_disp);
+  v_res:=pg_temp.pf_koer(v_import,'skelet-2',jsonb_build_array(pg_temp.pf_payload(s,'s')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',v_res#>>'{finalize,status}'='finalized'
+    AND EXISTS (SELECT 1 FROM public.person_external_id WHERE source_id=-990061 AND record_key=(s#>>'{records,s,key}'))
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_import)=v_disp
+    AND EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,s,persona}')::uuid
+                  AND decision_status='accepted' AND version=1));
+END $test$;
+
+-- Profilen skal have en gyldig doedsgraense (I1): en profil uden nøglen afvises af writeren (ingen default).
+DO $test$
+DECLARE s jsonb; v_import uuid; v_cfg jsonb; v_sha text; v_imp2 uuid; v_man text:=pg_temp.rygrad_sha('pf-p2-m'); v_pre text:=pg_temp.rygrad_sha('pf-p2-p');
+  v_auth uuid; v_batch uuid; v_p jsonb; v_fejl text;
+  v_database text:=jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text;
+BEGIN
+  s:=pg_temp.pf_scenarie(10); v_p:=pg_temp.pf_payload(s,'a');
+  SELECT writer_config-'doedsgraense' INTO v_cfg FROM pg_temp.rygrad_profil();
+  v_sha:=private.reimport_canonical_json_sha256(v_cfg);
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+    VALUES (-990061,'rygrad-uden-graense','rygrad-fixture-v1',v_sha,v_cfg);
+  v_imp2:=public.red_create_import('pf-p2',-990061,jsonb_build_array(jsonb_build_object('profile_id','rygrad-uden-graense','profile_sha256',v_sha)));
+  v_auth:=public.red_authorize_import_reimport(v_man,v_pre,v_database,-990061,'rygrad-uden-graense',v_sha,
+    jsonb_build_object('person_creates',0,'source_evidence',0,'person_from_persona',1),
+    jsonb_build_object('person-from-persona:'||(v_p->>'record_key'),v_p),gen_random_uuid(),clock_timestamp()+interval '5 minutes',v_imp2,NULL,NULL);
+  v_batch:=public.red_begin_import_batch(v_imp2,v_auth,v_man,v_pre);
+  BEGIN
+    PERFORM public.red_apply_reimport_person_from_persona(v_batch,'person-from-persona:'||(v_p->>'record_key'),v_p);
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM;
+  END;
+  PERFORM pg_temp.rygrad_tjek('graense_mangler_afviser_profil',v_fejl='PERSON_FROM_PERSONA_PROFIL_UGYLDIG');
+END $test$;
+
+-- ACL og katalog: skriveren er en klient-RPC for authenticated; hjælperne er lukkede.
+DO $test$
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('person_writer_acl',
+    has_function_privilege('authenticated','public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('service_role','public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','EXECUTE')
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                     WHERE p.oid='public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'::regprocedure AND a.grantee=0)
+    AND (SELECT prosecdef FROM pg_proc WHERE oid='public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'::regprocedure)
+    AND NOT has_function_privilege('anon','private.person_from_persona_grundlag(text,integer[],boolean,integer)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.person_from_persona_grundlag(text,integer[],boolean,integer)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.person_from_persona_graense(jsonb)','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.person_from_persona_graense(jsonb)','EXECUTE'));
+  -- Låseorden (Fælles): change_set-låsen er skriverens første sætning efter editorkontrollen, før al anden DML.
+  PERFORM pg_temp.rygrad_tjek('change_set_laas_foerst',
+    (SELECT position('LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE' IN prosrc)>0
+        AND position('LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE' IN prosrc)<position('require_reimport_open_batch' IN prosrc)
+        AND position('LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE' IN prosrc)<position('insert_person_with_receipt' IN prosrc)
+        AND position('LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE' IN prosrc)<position('INSERT INTO' IN prosrc)
+      FROM pg_proc WHERE oid='public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'::regprocedure));
+  PERFORM pg_temp.rygrad_tjek('katalog_uaendret_af_person',NOT EXISTS (SELECT 1 FROM private.creation_import_katalog_vagt()));
+END $test$;
+ROLLBACK;
+
+-- person_kraever_read_committed: som de øvrige importwritere.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+BEGIN
+  PERFORM pg_temp.pf_koer(pg_temp.rygrad_import('person-rr'),'person_kraever_read_committed',jsonb_build_array(
+    jsonb_build_object('source_id',-990061,'record_key','x','source_persona_id',gen_random_uuid(),'identitet_version',0,
+      'placering','{"art":"stamtavle"}'::jsonb,'doedsgrundlag','{"art":"regel"}'::jsonb)),'PERSON_FROM_PERSONA_ISOLATION');
+END $test$;
+ROLLBACK;
+\echo OK person
 \endif

@@ -478,6 +478,84 @@ def byg_record_placement(element: dict, afgoerelse: dict, profil: dict) -> dict:
     return copy.deepcopy(g)
 
 
+# --- 7b L1b Task 7: personer fra en eksisterende persona (S5) --------------------------------------------------------
+# Rene funktioner. Dispatch (PAYLOAD_BYGGERE, kæde, nøglekontrakt) er endnu ikke koblet på; serveren genberegner
+# dødsgrundlaget og er autoriteten (schema.sql public.red_apply_reimport_person_from_persona).
+
+AAR_RE = re.compile(r"(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])")
+STANDARD_DOEDSGRAENSE = 1906
+
+
+def aarstal_i_tekst(tekst: str) -> list[int]:
+    """Årstal 1000-2099 i en tekst, som writerens regex (?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])."""
+    return [int(m) for m in AAR_RE.findall(tekst)]
+
+
+def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool,
+                  graense: int = STANDARD_DOEDSGRAENSE) -> dict:
+    """Dødsgrundlaget for en persona: sorterede, distinkte årstal, om et dødsfaktum findes og grænseåret.
+
+    `regel_opfyldt`: mindst ét årstal eller et dødsfaktum, og alle årstal <= grænsen (fail-closed).
+    Statusreglen hører til serveren (schema.sql, writeren): årstal tæller også fra unresolved fortolkninger, men et
+    dødsfaktum kun fra proposed/accepted; denne funktion får de færdige inputs.
+    `sha256` binder et `kort`-valg til netop dette grundlag (kanonisk JSON af de fire grundfelter).
+    """
+    _grundlag_krav(_tekst(persona_key), "persona_key er tom")
+    _grundlag_krav(isinstance(aarstal, list) and all(_heltal(a) and 1000 <= a <= 2099 for a in aarstal),
+                   "aarstal er ugyldige")
+    _grundlag_krav(isinstance(doedsfaktum, bool), "doedsfaktum er ikke boolsk")
+    _grundlag_krav(_heltal(graense) and 1000 <= graense <= 2100, "graense er ugyldig")
+    grund = {"persona_key": persona_key, "aarstal": sorted(set(aarstal)), "doedsfaktum": doedsfaktum,
+             "graense": graense}
+    opfyldt = (bool(grund["aarstal"]) or doedsfaktum) and all(a <= graense for a in grund["aarstal"])
+    return {**grund, "regel_opfyldt": opfyldt, "sha256": _sha(grund)}
+
+
+def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    # schema.sql public.red_apply_reimport_person_from_persona: præcis seks payloadnøgler.
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"record_key", "persona_key", "identitet_version", "placering", "doedsgrundlag"},
+                          "grundlaget")
+    _grundlag_krav(_tekst(g["record_key"]) and _tekst(g["persona_key"]), "record_key eller persona_key er tom")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"], "record_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(_tal(g["identitet_version"]), "identitet_version er ugyldig")
+    p = g["placering"]
+    _grundlag_krav(isinstance(p, dict) and p.get("art") in ("stamtavle", "uden_koordinat"), "placering.art er ugyldig")
+    if p["art"] == "stamtavle":
+        _noegle_felter_lukket(p, {"art", "source_record_placement_id"}, "placering")
+        _grundlag_krav(isinstance(p["source_record_placement_id"], str) and re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", p["source_record_placement_id"]) is not None,
+            "source_record_placement_id er ikke et uuid")
+        placering = {"art": "stamtavle", "source_record_placement_id": p["source_record_placement_id"]}
+    else:
+        _noegle_felter_lukket(p, {"art", "slaegt_id", "noegle"}, "placering")
+        _grundlag_krav(_tal(p["slaegt_id"]) and _tekst(p["noegle"]), "slaegt_id eller noegle er ugyldig")
+        _grundlag_krav(p["noegle"] == g["record_key"], "placering.noegle skal være record_key")
+        placering = {"art": "uden_koordinat", "slaegt_id": p["slaegt_id"], "noegle": p["noegle"]}
+    d = g["doedsgrundlag"]
+    _grundlag_krav(isinstance(d, dict) and d.get("basis") in ("regel", "kort"), "doedsgrundlag.basis er ugyldig")
+    if d["basis"] == "regel":
+        _noegle_felter_lukket(d, {"basis"}, "doedsgrundlag")
+        doeds = {"basis": "regel"}
+    else:
+        # Kortets sha står i godkendelsens disposition (art=doedsgrundlag); payloaden bærer kun nøglen og valget.
+        _noegle_felter_lukket(d, {"basis", "noegle", "valg"}, "doedsgrundlag")
+        _grundlag_krav(d["noegle"] == g["record_key"], "doedsgrundlag.noegle skal være record_key")
+        _grundlag_krav(d["valg"] == "afdoed", "doedsgrundlag.valg skal være afdoed")
+        doeds = {"basis": "kort", "noegle": d["noegle"], "valg": "afdoed"}
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"]),
+        "identitet_version": g["identitet_version"],
+        "placering": placering,
+        "doedsgrundlag": doeds,
+    }
+
+
 PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,

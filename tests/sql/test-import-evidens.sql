@@ -65,7 +65,8 @@ INSERT INTO register VALUES
   ('header_evidence','header-evidence:','header_evidence','red_apply_reimport_header_evidence'),
   ('record_placement','record-placement:','record_placement','red_apply_reimport_record_placement'),
   ('import_godkendelse','import-godkendelse:','import_godkendelse','red_apply_reimport_import_godkendelse'),
-  ('interpretation_accept','interpretation-accept:','interpretation_accept','red_apply_reimport_interpretation_accept');
+  ('interpretation_accept','interpretation-accept:','interpretation_accept','red_apply_reimport_interpretation_accept'),
+  ('person_from_persona','person-from-persona:','person_from_persona','red_apply_reimport_person_from_persona');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
 -- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
@@ -1861,7 +1862,7 @@ BEGIN
   SELECT string_agg(x, ',' ORDER BY x COLLATE "C") INTO v_ops
     FROM unnest(ARRAY['activation','canonical_delta','clause_evidence','clause_revision','header_evidence','import_godkendelse',
                       'interpretation_accept','interpretation_proposal','legacy_migration','person_create','publication_identity',
-                      'publication_persona','record_persona','record_persona_create','record_placement',
+                      'person_from_persona','publication_persona','record_persona','record_persona_create','record_placement',
                       'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',
                       'source_text_revision','structure_create']) x
    WHERE x <> v_drop;

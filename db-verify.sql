@@ -3091,6 +3091,7 @@ DECLARE
     'public.red_apply_reimport_header_evidence(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -15033,10 +15034,10 @@ DECLARE
     'private.validate_reimport_writer_config(jsonb)',
     'private.validate_reimport_authorization_payload(jsonb,jsonb)'];
   -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
-  -- samt L1b's godkendelse og accept af kerneforslag, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
+  -- samt L1b's godkendelse, accept af kerneforslag og personer fra persona, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
   v_ops_forventet text[] := ARRAY[
     'activation','canonical_delta','clause_evidence','clause_revision','header_evidence','import_godkendelse','interpretation_accept','interpretation_proposal',
-    'legacy_migration','person_create','publication_identity','publication_persona','record_persona',
+    'legacy_migration','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
     'reversal','source_evidence','source_text_revision','structure_create'];
   v_ops text[];
@@ -15077,10 +15078,10 @@ BEGIN
     SELECT x.sig, x.md5, x.definer, x.config, md5(p.prosrc) AS md5_nu, p.prosecdef AS definer_nu,
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
-        ('private.validate_reimport_writer_config(jsonb)', '6932b297f0e0113be5047b75be254c67', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '4604d2165f0a56a284a79aba0c23ab24', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', 'c05ba55029cff714d28a6fdb99acbbbe', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', '749beacfd46757814103d839af75b2eb', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', true, 'search_path=pg_catalog'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '733d6650415a31c6d617d16a56f15196', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '7665d46e7a7ff601277342003a0c9eac', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', 'a137d17da4d5a8b57c1952a4e1723a75', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -15465,7 +15466,7 @@ BEGIN
     ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
     ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','4f772f6d4db0904f7af2ec10080e9663','search_path=pg_catalog, private','authenticated'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','59b9c090403157824e85d155a39b57d0','search_path=pg_catalog, private','authenticated'),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','2a66c5c508e1fd2dce42e772c8958e8d','search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_tabelklasse()','6b7c7f286bfe8c787c68fee7f8afc2a6','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','f6f21691bc06d81c0cddf564f9e38f80','search_path=pg_catalog, public, private',NULL),
@@ -15477,7 +15478,10 @@ BEGIN
     ('private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)','1d3b26c1ca702a5d8d2ef9888613f65b','search_path=pg_catalog, public, private',NULL),
     ('public.red_decide_interpretation(uuid,integer,text,jsonb)','a2f3b5ad9fa647b5d0c320a6f83955c8','search_path=pg_catalog, public, private','authenticated'),
     ('private.import_vielse_noegle(uuid)','36d37045b898101b016aa6bea6dd5a83','search_path=pg_catalog, private',NULL),
-    ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','6b05deeba0252945f950a9503c638d3b','search_path=pg_catalog, private','authenticated')
+    ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','6b05deeba0252945f950a9503c638d3b','search_path=pg_catalog, private','authenticated'),
+    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)','77a50df63336cd3682d0b6635513d814','search_path=pg_catalog, private',NULL),
+    ('private.person_from_persona_graense(jsonb)','19c829db05a7fdedace2b39f933b2263','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','24914114dcd10d19f19b1e6eba131058','search_path=pg_catalog, public, private, extensions','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
