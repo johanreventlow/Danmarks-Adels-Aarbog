@@ -5,7 +5,7 @@ import { Suspense, useMemo, useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
-import { filterByLineage, periodeStatus, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
+import { filterByLineage, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
 import { LagVaelger } from './LagVaelger';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
@@ -43,10 +43,12 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
     () => samlKortSteder(linjePunkter, { periode, visUdenAar }).lagtal,
     [linjePunkter, periode, visUdenAar],
   );
-  const udenAar = useMemo(() => periode
-    ? linjePunkter.filter((p) => periodeStatus(p, periode) === 'uden-aar')
-    : linjePunkter.filter((p) => p.aarUfuldstaendig || !p.aar.some(({ fra, til }) => fra != null || til != null)),
-  [linjePunkter, periode]);
+  // Tallet bag »Vis også dem uden årstal«: de grå steder, der kommer frem, når valget er slået til (ikke rå punkter).
+  const medUdenAar = useMemo(
+    () => (periode && !visUdenAar ? samlKortSteder(linjePunkter, { lag, periode, visUdenAar: true }) : samling),
+    [linjePunkter, lag, periode, visUdenAar, samling],
+  );
+  const udenAar = periode ? medUdenAar.graa.reduce((sum, s) => sum + s.antal, 0) : 0;
   const spaend = useMemo(() => allPoints.flatMap((p) => p.aar), [allPoints]);
   const antal = samling.steder.length + samling.graa.length;
   const periodeTekst = periode ? `${periode.fra}–${periode.til} · ` : '';
@@ -79,7 +81,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
         <PeriodeVaelger
           spaend={spaend}
           periode={periode} onPeriode={setPeriode}
-          udenAar={udenAar.length} visUdenAar={visUdenAar} onVisUdenAar={setVisUdenAar}
+          udenAar={udenAar} visUdenAar={visUdenAar} onVisUdenAar={setVisUdenAar}
         />
       </div>
       <div style={{ flex: 1, minHeight: 0, paddingBottom: 24 }}>
@@ -99,6 +101,8 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
               onVaelgGods={onPickEstate}
             />
           </Suspense>
+        ) : lag.length < KORT_LAG.length ? (
+          <div style={{ color: T.inkMuted }}>Ingen steder med de valgte lag.</div>
         ) : <div style={{ color: T.inkMuted }}>Ingen steder kortlagt{periode ? ' i den valgte periode' : ' endnu'}{linje ? ' for denne linje' : ''}.</div>}
       </div>
     </div>

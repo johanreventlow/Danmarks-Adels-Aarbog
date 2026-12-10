@@ -18,7 +18,7 @@ const punkt = (personId: string, aar: number | null): GeoPoint => ({
 it('kombinerer periode, udaterede punkter og personernes linjer', () => {
   const nord = punkt('1', 1700);
   const syd = punkt('2', 1750);
-  const uden = punkt('3', null);
+  const uden = { ...punkt('3', null), lat: 56 };
   const ude = punkt('4', 1830);
   const model = {
     geo: { ...EMPTY_GEO, points: [nord, syd, uden, ude] },
@@ -33,7 +33,7 @@ it('kombinerer periode, udaterede punkter og personernes linjer', () => {
   // GeoMap får de linjefiltrerede punkter; periode og »uden årstal« afgøres inde i kortet (samlKortSteder).
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ points: [nord, syd, uden, ude], periode: { fra: 1700, til: 1750 }, visUdenAar: true });
   // Overskriften tæller steder (samme koordinat = ét sted), ikke punkter.
-  expect(screen.getByText(/1700–1750.*1 sted kortlagt/)).toBeTruthy();
+  expect(screen.getByText(/1700–1750.*2 steder kortlagt/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Nordlinjen' }));
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ points: [nord, uden, ude], visUdenAar: true });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' }));
@@ -81,7 +81,7 @@ it('alle lag slået fra giver beskeden om ingen steder og 0 i overskriften', () 
   for (const navn of ['Fødsel', 'Vielse', 'Død', 'Begravelse', 'Godser']) {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(navn) }));
   }
-  expect(screen.getByText('Ingen steder kortlagt', { exact: false })).toBeTruthy();
+  expect(screen.getByText('Ingen steder med de valgte lag.')).toBeTruthy();
   expect(screen.getByText('0 steder kortlagt', { exact: false })).toBeTruthy();
   // Chipsene består, så lagene kan slås til igen.
   expect(screen.getByRole('button', { name: /Fødsel/ })).toBeTruthy();
@@ -93,4 +93,24 @@ it('tæller ikke en vielse, hvor ingen partner er i den valgte linje', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Nordlinjen' }));
   expect(screen.getByRole('button', { name: /Vielse/ }).textContent).toContain('0');
   expect(screen.getByText('0 steder kortlagt', { exact: false })).toBeTruthy();
+});
+
+it('»uden årstal«-tallet tæller grå steder (personer), ikke rå punkter, og kun tændte lag', () => {
+  const model = lagModel([
+    // Samme person, fødsel og dåb uden år på samme sted: ét grå sted, tæller 1.
+    { ...hael('fødsel', 'p1'), aar: [], lat: 56 },
+    { ...hael('dåb', 'p1'), aar: [], lat: 56 },
+    // En død uden år på et andet sted.
+    { ...hael('død', 'p1'), aar: [], lat: 57 },
+    // Et datret punkt, så perioden har noget at vælge.
+    hael('fødsel', 'p2', { lat: 55 }),
+  ]);
+  render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: '1700' } });
+  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (2)' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Død/ }));
+  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
+  // Slået fra: tallet viser stadig, hvad der ville komme frem.
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' }));
+  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
 });
