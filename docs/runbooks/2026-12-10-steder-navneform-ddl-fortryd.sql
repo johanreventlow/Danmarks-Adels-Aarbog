@@ -98,7 +98,7 @@ BEGIN
         ('private.saet_stedkoordinat(bigint, double precision, double precision, text, text, text, text)', '02ed33e18b304f045a1852a2b6004285', ''),
         ('private.steder_struktur_laas()', '9410b5290dd38db6f2c0ff49130ba2dd', ''),
         ('private.stedform_norm(text)', '5ba701ba338f2420832e8323c097138f', ''),
-        ('private.validate_place_domaene()', 'b058d8be22192f40161ad684d7a92bd1', ''),
+        ('private.validate_place_domaene()', 'f2aefcaafbbe7a732b87194517d07704', ''),
         ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
         ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', 'a00c241d9183ba0359bb3cda596e7036', 'authenticated'),
         ('public.red_fortryd_change_set(bigint, boolean)', '8eae7e2cdfb570b0850e41d7b1d34c48', 'authenticated'),
@@ -107,7 +107,7 @@ BEGIN
         ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '0eac954641cdc39dcd705d53ac50de58', 'authenticated'),
         ('public.red_ret_sted(bigint, text, text, bigint)', '840121e60efaf76d44132f2b018eacf4', 'authenticated'),
         ('public.red_sammenlaeg_estate(bigint, bigint)', '421b9503df9021800e2f8bc5eada5fa9', 'authenticated'),
-        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '741bb4d386b646292d5f554703def875', 'authenticated'),
+        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '8b1412a85ed6d3fca6fed514e62f53ad', 'authenticated'),
         ('public.red_slet_person_helt(bigint, text)', '1cd0e39361928969b998cb78c7c15db5', 'authenticated'),
         ('public.red_sted_navneformer(bigint)', 'a32373937ccd8e38a3a2399abee74047', 'authenticated')
       ) x(sig, vores, acl)

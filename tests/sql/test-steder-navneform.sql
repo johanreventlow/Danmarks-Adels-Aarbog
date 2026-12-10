@@ -1937,5 +1937,52 @@ BEGIN
 END
 $t17f$;
 
+-- ---------- 19. forfædrekæden: cyklus og dybde valideres hele vejen op (Codex-review PR 1, fund 9) ----------
+-- trg_place_domaene og red_sammenlaeg_sted gik før højst 32 og 64 led op og godkendte, hvad de ikke nåede. Nu går begge
+-- hele kæden op med et besøgt-sæt: mødes stedet selv (eller en eksisterende cyklus), afvises ændringen; ender kæden ikke
+-- i en rod inden for 1000 led, afvises den med PLACE_FORAELDER_DYB.
+DO $t19$
+DECLARE v_ids bigint[] := '{}'; v_id bigint; v_prev bigint; i int; v_kilde bigint;
+BEGIN
+  -- En kæde på 70 led: v_ids[1] (top) → … → v_ids[70] (bund).
+  FOR i IN 1..70 LOOP
+    INSERT INTO public.place(navn, type, parent_id) VALUES (format('Kædeby %s', i), 'by', v_prev) RETURNING id INTO v_id;
+    v_ids := v_ids || v_id; v_prev := v_id;
+  END LOOP;
+  PERFORM pg_temp.sn_afvist_ejer('toppen under bunden (70 led)',
+    format('UPDATE public.place SET parent_id = %s WHERE id = %s', v_ids[70], v_ids[1]), '23514', 'PLACE_PARENT_CYKEL');
+  PERFORM pg_temp.sn_afvist('red_ret_sted: toppen under bunden (70 led)',
+    format($q$SELECT public.red_ret_sted(%s, 'Kædeby 1', 'by', %s)$q$, v_ids[1], v_ids[70]), '23514', 'PLACE_PARENT_CYKEL');
+  PERFORM pg_temp.sn_afvist('sammenlæg toppen i bunden (69 led under kilden)',
+    format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_ids[1], v_ids[70]), '22023', 'PLACE_EFTERKOMMER');
+  IF (SELECT parent_id FROM public.place WHERE id = v_ids[1]) IS NOT NULL OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_ids[1]) THEN
+    RAISE EXCEPTION 'FEJL: en afvist cyklus i den dybe kæde blev skrevet';
+  END IF;
+  -- Dybde: en kæde på 1002 led (lagt ind uden triggere). Et barn under bunden og en sammenlægning ind i bunden kan ikke
+  -- valideres helt op.
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.place(id, navn, type, parent_id)
+    SELECT -980000 - g, format('Dybby %s', g), 'by', CASE WHEN g = 1 THEN NULL ELSE -980000 - (g - 1) END
+      FROM generate_series(1, 1002) g;
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.sn_afvist_ejer('barn under en kæde på 1002 led',
+    $q$INSERT INTO public.place(navn, type, parent_id) VALUES ('Dybbarn', 'by', -981002)$q$, '23514', 'PLACE_FORAELDER_DYB');
+  INSERT INTO public.place(navn, type) VALUES ('Dybkilde', 'by') RETURNING id INTO v_kilde;
+  PERFORM pg_temp.sn_afvist('sammenlæg ind i et sted 1002 led nede',
+    format('SELECT public.red_sammenlaeg_sted(%s, -981002)', v_kilde), '23514', 'PLACE_FORAELDER_DYB');
+  -- Et barn 1000 led nede (999 forfædre) går stadig.
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Dybbarn ok', 'by', -980999);
+  -- En eksisterende cyklus over forælderen (lagt ind uden triggere) afvises også.
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.place(id, navn, type, parent_id) VALUES (-979001, 'Ringby A', 'by', -979002), (-979002, 'Ringby B', 'by', -979001);
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.sn_afvist_ejer('barn under en eksisterende cyklus',
+    $q$INSERT INTO public.place(navn, type, parent_id) VALUES ('Ringbarn', 'by', -979001)$q$, '23514', 'PLACE_PARENT_CYKEL');
+  SET LOCAL session_replication_role = replica;
+  DELETE FROM public.place WHERE id IN (-979001, -979002);
+  SET LOCAL session_replication_role = origin;
+END
+$t19$;
+
 ROLLBACK;
 \echo 'OK test-steder-navneform'

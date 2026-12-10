@@ -57977,7 +57977,7 @@ $fact_stedform_invariant_trigger$;
 -- ===== steder-navneform: domænetrigger på place (forælder skal findes; relative henvisninger) =====
 CREATE OR REPLACE FUNCTION private.validate_place_domaene()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $place_domaene$
-DECLARE v_p bigint; v_i int := 0; v_ptype text;
+DECLARE v_p bigint; v_i int := 0; v_ptype text; v_set bigint[] := '{}';
 BEGIN
   IF NEW.type IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'place_type' AND v.code = NEW.type) THEN
@@ -58010,12 +58010,23 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'koord_sikkerhed' AND v.code = NEW.koord_sikkerhed) THEN
     RAISE EXCEPTION 'KOORD_SIKKERHED_UKENDT: »%« er ikke en koordinatsikkerhed', NEW.koord_sikkerhed USING ERRCODE = '23514';
   END IF;
+  -- Hele forfædrekæden gås op med et besøgt-sæt (steder fase 3, Codex-review PR 1): mødes stedet selv eller et sted, der
+  -- allerede er besøgt (en eksisterende cyklus), afvises ændringen; ender kæden ikke i en rod inden for 1000 led, afvises
+  -- den også (PLACE_FORAELDER_DYB). En ændring godkendes aldrig uden at være valideret helt op.
   IF NEW.parent_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.parent_id IS DISTINCT FROM OLD.parent_id) THEN
     v_p := NEW.parent_id;
-    WHILE v_p IS NOT NULL AND v_i < 32 LOOP
+    WHILE v_p IS NOT NULL LOOP
       IF v_p = NEW.id THEN
         RAISE EXCEPTION 'PLACE_PARENT_CYKEL: sted % ville blive sin egen forfader', NEW.id USING ERRCODE = '23514';
       END IF;
+      IF v_p = ANY (v_set) THEN
+        RAISE EXCEPTION 'PLACE_PARENT_CYKEL: forfædrekæden over sted % har en cyklus (sted %)', NEW.id, v_p USING ERRCODE = '23514';
+      END IF;
+      IF v_i >= 1000 THEN
+        RAISE EXCEPTION 'PLACE_FORAELDER_DYB: forfædrekæden over sted % er dybere end 1000 led og kan ikke valideres', NEW.id
+          USING ERRCODE = '23514';
+      END IF;
+      v_set := v_set || v_p;
       SELECT p.parent_id INTO v_p FROM public.place p WHERE p.id = v_p;
       v_i := v_i + 1;
     END LOOP;
@@ -58833,7 +58844,7 @@ GRANT EXECUTE ON FUNCTION public.red_sted_navneformer(bigint) TO authenticated;
 -- Låse: fortryd/slet-låsen delt, så strukturlåsen (private.steder_struktur_laas), så rækken (og forælderen delt).
 -- 7b: stedet, den nye forælder og en eksisterende form for det gamle navn.
 -- Fejl: Kun redaktion; PLACE_UKENDT (P0002), PLACE_NAVN_TOMT, PLACE_TYPE_UGYLDIG (22023), PLACE_FORAELDER_UKENDT (P0002),
--- PLACE_RELATIV (22023), PLACE_PARENT_CYKEL (23514), PLACE_DUBLET (23505), PLACE_7B_LAAST (55000).
+-- PLACE_RELATIV (22023), PLACE_PARENT_CYKEL og PLACE_FORAELDER_DYB (23514), PLACE_DUBLET (23505), PLACE_7B_LAAST (55000).
 CREATE OR REPLACE FUNCTION public.red_ret_sted(p_id bigint, p_navn text, p_type text, p_parent_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_ret_sted$
 DECLARE v_gl public.place%ROWTYPE; v_navn text; v_ptype text; v_dub bigint; v_form bigint; v_giver_form boolean;
@@ -59002,13 +59013,13 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- hver kobling, der flyttes til en anden form, og hver ny kobling ({fact_id}).
 -- Fejl: Kun redaktion; PLACE_SAMME, PLACE_RELATIV, PLACE_EFTERKOMMER, PLACE_DETALJE_UDEN_FORM (22023), PLACE_UKENDT (P0002),
 -- PLACE_DETALJE_KONFLIKT (23505), PLACE_HAR_HENVISNINGER, PLACE_PLACER_MAAL_FOERST, PLACE_QID_KONFLIKT, PLACE_7B_LAAST (55000);
--- fra triggerne bl.a. ESTATE_GODSSTED_ART (23514) og PLACE_NAVNEFORM_RELATIV (22023).
+-- PLACE_PARENT_CYKEL og PLACE_FORAELDER_DYB (23514); fra triggerne bl.a. ESTATE_GODSSTED_ART (23514) og PLACE_NAVNEFORM_RELATIV (22023).
 CREATE OR REPLACE FUNCTION public.red_sammenlaeg_sted(p_fra bigint, p_til bigint, p_detalje text DEFAULT NULL,
   p_opslag boolean DEFAULT true)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_sammenlaeg_sted$
 DECLARE v_fra public.place%ROWTYPE; v_til public.place%ROWTYPE; v_detalje text; v_navn text; v_henv text;
   v_tabel text; v_pk jsonb; v_km numeric; v_f record; v_g_id bigint; v_g_det text; v_x bigint;
-  v_form_id bigint; v_form_det text; v_ny_det boolean;
+  v_form_id bigint; v_form_det text; v_ny_det boolean; v_set bigint[] := '{}';
   v_navneformer int := 0; v_fakta int; v_godser int; v_boern int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -59032,14 +59043,24 @@ BEGIN
     RAISE EXCEPTION 'PLACE_RELATIV: sted % er en relativ henvisning og kan ikke lægges sammen',
       CASE WHEN v_fra.type = 'relativ_henvisning' THEN p_fra ELSE p_til END USING ERRCODE = '22023';
   END IF;
-  -- Målet må ikke ligge under kilden (børnene ville få deres egen efterkommer som forælder).
-  IF EXISTS (WITH RECURSIVE op(id, n) AS (
-               SELECT v_til.parent_id, 1
-               UNION ALL
-               SELECT p.parent_id, op.n + 1 FROM op JOIN public.place p ON p.id = op.id WHERE op.n < 64)
-             SELECT 1 FROM op WHERE op.id = p_fra) THEN
-    RAISE EXCEPTION 'PLACE_EFTERKOMMER: sted % ligger under sted % og kan ikke være målet', p_til, p_fra USING ERRCODE = '22023';
-  END IF;
+  -- Målet må ikke ligge under kilden (børnene ville få deres egen efterkommer som forælder). Kæden over målet gås helt op
+  -- med et besøgt-sæt, som i trg_place_domaene: en eksisterende cyklus afvises (PLACE_PARENT_CYKEL), og en kæde, der ikke
+  -- ender i en rod inden for 1000 led, afvises (PLACE_FORAELDER_DYB).
+  v_x := v_til.parent_id;
+  WHILE v_x IS NOT NULL LOOP
+    IF v_x = p_fra THEN
+      RAISE EXCEPTION 'PLACE_EFTERKOMMER: sted % ligger under sted % og kan ikke være målet', p_til, p_fra USING ERRCODE = '22023';
+    END IF;
+    IF v_x = ANY (v_set) THEN
+      RAISE EXCEPTION 'PLACE_PARENT_CYKEL: forfædrekæden over sted % har en cyklus (sted %)', p_til, v_x USING ERRCODE = '23514';
+    END IF;
+    IF cardinality(v_set) >= 1000 THEN
+      RAISE EXCEPTION 'PLACE_FORAELDER_DYB: forfædrekæden over sted % er dybere end 1000 led og kan ikke valideres', p_til
+        USING ERRCODE = '23514';
+    END IF;
+    v_set := v_set || v_x;
+    SELECT p.parent_id INTO v_x FROM public.place p WHERE p.id = v_x;
+  END LOOP;
   SELECT string_agg(h.kilde || '=' || h.antal, ', ' ORDER BY h.kilde COLLATE "C") INTO v_henv
     FROM private.place_henvisninger(p_fra) h
    WHERE h.kilde NOT IN ('fact.sted_id', 'estate.sted_id', 'estate.godssted_id', 'place.parent_id', 'place_navneform.place_id');
