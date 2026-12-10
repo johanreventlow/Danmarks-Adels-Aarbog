@@ -20,6 +20,7 @@ TABEL: dict[str, tuple[str, ...]] = {
         "church ruin", "graveyard", "churchyard", "basilica", "collegiate church", "abbey church",
         "monastery church", "village church", "castle chapel", "burial chapel", "palace chapel",
         "lutheran church building", "evangelical church building", "hospital church", "lutheran cathedral",
+        "garrison church",  # Q1494386 (#659: Garnisons Kirke kunne ikke vælges i arket efter kørslen 4/12)
     ),
     "gods": (
         "manor house", "manor", "estate", "landed estate", "château", "chateau", "country house",

@@ -1199,3 +1199,14 @@ def test_fund_d_etiketter_beregnes_efter_sidste_gennemloeb(tmp_path):
     k_sti.write_text(json.dumps(ind), encoding="utf-8")
     ud = match.koer(tmp_path, BOKS, TRIN)
     assert ud.get("mangler_etiketter") and mangler in json.loads((tmp_path / "mangler-etiketter.json").read_text())
+
+
+# --- #659: rester efter første kørsel (opdigtede navne og QID'er; mønstrene er fra den rigtige kørsel) -------------
+
+def test_garnisonskirke_er_en_kirke():
+    # Wikidata-klassen »garrison church« (rigtig kørsel: Garnisons Kirke kunne ikke vælges i arket).
+    assert typer.label_type("garrison church") == "kirke"
+    ents = [{"qid": "Q100140", "names": ["Garnisons Kirke"], "p31": ["Q9020"], "lat": 55.68, "lon": 12.59}]
+    k = kontekst(ents, typer_={**TYPER, "Q9020": "garrison church"})
+    r = klassificer(sted("Garnisons Kirke"), k)
+    assert (r["niveau"], r["qid"], r["type"]) == (1, "Q100140", "kirke")
