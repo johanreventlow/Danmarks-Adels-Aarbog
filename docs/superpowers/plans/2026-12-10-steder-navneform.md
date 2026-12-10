@@ -253,8 +253,9 @@ test-afsnit `fortryd`.
   - `doedt_maerke`: ældre `story`-sæt, der satte `[[place:A|…]]`, fortrydes efter A er slettet → `FORTRYD_DOED_LINK: place A`.
   - `doedt_polymorft`: et sæt, der slettede en `note` med `target_type='place', target_id=A`, fortrydes efter A er
     slettet → `FORTRYD_DOED_LINK`.
-  - `laas`: fortryd af et steder-sæt tager strukturlåsen (assert via `pg_locks` i en hjælper kaldt fra testen efter
-    inverserne er kørt — eller verify-kontrollens undtagelse fjernes og prosrc kræves at kalde `steder_struktur_laas()`).
+  - `laas`: efter `red_fortryd_change_set` af et steder-sæt, i samme transaktion, viser `pg_locks` for egen backend
+    advisory-låsen `daa-steder-struktur` i `ExclusiveLock`; for et sæt uden stedtabeller vises den ikke. Desuden fjernes
+    verify-kontrollens undtagelse for `red_fortryd_change_set` (Task 3), så kontrollen kræver kaldet i prosrc.
 - [ ] **Step 2: FAIL. Step 3: Implementér:** efter den eksklusive `daa-fortryd-slet` (og narrativkontraktlåsen):
   `steder_struktur_laas()`, hvis sættet har events i `place`, `place_navneform` eller `fact_stedform`; D-9's
   `maal_type IN (...)` + `'place'` med eksistenstjek mod `public.place`; efter alle inverser: for hver genskabt/ændret
@@ -283,10 +284,10 @@ historikkontrakter ~25431, ~25509, ~26057), blokken; `tests/sql/test-person-purg
 **Files:** Create `tests/sql/test-steder-navneform-upgrade.sh` (mønster `test-steder-kontekst-upgrade.sh`);
 Modify `tests/sql/test-steder-kontekst-upgrade.sh` (fjern kravet `blokken steder-kontekst skal stå sidst`; skær blokken
 ved markørerne), `.github/workflows/ci.yml` (nye trin ved »steder-kontekst« ~803 og ~1035), Create
-`docs/runbooks/2026-12-1x-steder-navneform-ddl-fortryd.sql` (mønster steder-kontekst-runbooken).
+`docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql` (mønster steder-kontekst-runbooken).
 
-- [ ] **Step 1: Upgrade-scriptet** med base = prods commit (find i `docs/database-current-state.md` §92; i dag
-  `7d7e8519` + steder-kontekst): 0) blokken skæres ved markørerne (ikke krav om sidst), 1) frisk reference, 2) prod-formet
+- [ ] **Step 1: Upgrade-scriptet** med base = prods commit `a2ce435c` (merge af #683 = prod efter §92 steder-kontekst;
+  DB-filerne er uændrede frem til `6b9720a4`; tjek igen før push, hvis main har fået DB-ændringer eller 7b's blok er i prod): 0) blokken skæres ved markørerne (ikke krav om sidst), 1) frisk reference, 2) prod-formet
   base → enheden rød, blokken i `psql -1` → katalog = frisk, enheden grøn, blokken igen = uændret, 3) hele
   `db-migrations.sql` to gange + `db-rls.sql`, 4) fuld `db-verify.sql`, 5) DDL-fortryd-runbooken.
 - [ ] **Step 2: CI-trin** for upgrade-scriptet, `test-steder-navneform.sql` og `test-steder-struktur-samtidig.sh`;
