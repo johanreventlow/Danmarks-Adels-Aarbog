@@ -345,6 +345,13 @@ Faste opløsningsregler i planen, vist i den tørre kørsel og godkendt **én ga
 
 ## Rækkefølge og koordinering
 
+**Afstemt med 7b-sessionen 10/12:** L1b binder ingen steder (S7a skriver fakta uden sted; S9 ligger i L2), så ingen
+kollision. (1) Begge blokke er rækkefølge-robuste: `test-steder-navneform-upgrade.sh` tester egen blok fra prods commit
+og kræver ikke at stå sidst; lander denne før `import-rygrad-l1b` i prod, køres 7b's opgraderingstest fra den nye
+prod-commit. (2) `fact_stedform.fact_id` er `ON DELETE CASCADE` (ren afledt binding), så 7b-fortryd af importerede
+fakta ikke blokeres af en kobling tilføjet efter aktiveringen; den kaskadeslettede række logges af versionstriggeren.
+(3) Ingen afledte kolonner, så `creation_import_projektion()` er uændret.
+
 DDL-blok `steder-navneform` sidst i `db-migrations.sql` → CI grøn → generalprøve på prod-kopi → prod efter ja → merge
 (aldrig merge før DDL). 7b-sessionen får tabelformen, når denne spec er godkendt (S9 skal slå op i
 `place_navneform`; begge spor tilføjer blokke til `db-migrations.sql`). Mobil: læsningen følger med i samme PR;
