@@ -42,7 +42,9 @@ MIDDEL) og lukningstjek runde 3 (KLAR MED RETTELSER, 4 punkter) — alle indarbe
   `daa-fortryd-slet` og strukturlåsen, tager den altid `daa-fortryd-slet` først** (fortryd holder den eksklusivt og venter
   derefter på strukturlåsen; omvendt rækkefølge = deadlock). `red_slet_person_helt` tager ikke `daa-fortryd-slet` og er
   derfor fri af reglen; `red_slet_person` (blød sletning) tager den delt og må kun få strukturlåsen **efter** den.
-  Runbooks/datablokke tager advisory-låsene **før** enhver `LOCK TABLE`.
+  Runbooks/datablokke tager advisory-låsene **før** enhver `LOCK TABLE`. Runnere (fx `R/godser-fase1.R`), der kører
+  i REPEATABLE READ, tager strukturlåsen sessionsvis før `BEGIN` og før tabellåsene; writerne afviser en
+  ikke-READ-COMMITTED-transaktion, der ikke allerede holder strukturlåsen (`PLACE_ISOLATION`).
 - Alle writere: `current_rolle() <> 'redaktion'` → `'Kun redaktion'`; ét ændringssæt pr. kald (`begin_change_set`,
   operation `'steder'`). **7b:** hver writer tjekker `private.kortred_7b_aaben(tabel, pk)` for **hver** række, den
   skriver, sletter eller giver en ny reference til (listen står i tasken) → `PLACE_7B_LAAST`.
