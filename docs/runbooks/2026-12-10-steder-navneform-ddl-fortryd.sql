@@ -30,10 +30,13 @@
 --   3. Advisory-låsene FØR enhver tabellås, i den fælles rækkefølge: daa-fortryd-slet (eksklusiv), derefter
 --      daa-steder-struktur (eksklusiv). Så ÉN LOCK TABLE (ACCESS EXCLUSIVE) i fast rækkefølge: fact, place,
 --      place_navneform, fact_stedform.
---   4. Driftvagt: STEDER_NAVNEFORM_FORTRYD_DRIFT (55000), hvis md5(prosrc) eller klient-EXECUTE på en af de 28
---      funktioner (16 genskabte + 12 nye) afviger fra blokkens værdier (kodet herunder; udtrukket fra en base opgraderet
---      med blokken). Så har en senere blok (fx 7b's import-rygrad-l1b) omdefineret en delt funktion, og fortryd ville
---      lydløst rulle den tilbage — intet fortrudt. Derefter datavagterne (se ovenfor).
+--   4. Driftvagt: STEDER_NAVNEFORM_FORTRYD_DRIFT (55000), hvis den fulde definition (md5 af pg_get_functiondef, også
+--      proconfig som lock_timeout) eller klient-EXECUTE på en af de 28 funktioner (16 genskabte + 12 nye) afviger fra
+--      blokkens værdier, eller hvis viewet, politikkerne, tabel-/kolonnerettighederne eller triggerne, som filen dropper,
+--      ikke er blokkens (kodet herunder; udtrukket fra en base opgraderet med blokken). Så har en senere blok (fx 7b's
+--      import-rygrad-l1b) ændret et af dem, og fortryd ville lydløst rulle ændringen tilbage — intet fortrudt. Værdierne
+--      er udtrukket med PostgreSQL 17; pg_get_*-tekst kan skifte mellem hovedversioner, så kør generalprøven på samme
+--      hovedversion som prod (en afvigelse afvises, den rulles ikke lydløst). Derefter datavagterne (se ovenfor).
 --   5. DROP af viewet, invariant-triggeren på fact og de to tabeller; sletning af version_pk_registry-rækkerne og
 --      vokabularkoden place_type/relativ_henvisning.
 --   6. Basens kroppe genskabes (CREATE OR REPLACE), derefter droppes de nye funktioner. Ingen CASCADE. Til sidst
@@ -53,54 +56,60 @@ SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0));
 SELECT pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0));
 LOCK TABLE public.fact, public.place, public.place_navneform, public.fact_stedform IN ACCESS EXCLUSIVE MODE;
 
--- Driftvagt: de 28 funktioner skal stadig have blokkens krop og blokkens klient-EXECUTE (værdierne er udtrukket fra en base
--- opgraderet med blokken). Ellers har en senere blok omdefineret dem, og fortryd ville rulle den tilbage.
+-- Driftvagt: de 28 funktioner skal stadig have blokkens fulde definition (md5 af pg_get_functiondef: krop, argumenter,
+-- returtype, SECURITY DEFINER, volatilitet og proconfig som search_path og lock_timeout) og blokkens klient-EXECUTE; de
+-- øvrige objekter, filen dropper — viewet fact_steddetalje, de to tabellers politikker, tabel- og kolonnerettigheder til
+-- klientrollerne og blokkens triggere (også invariant-triggeren på fact; 7b's trg_creation_import* ejes af L0-løkken og
+-- er ikke med) — skal være blokkens. Værdierne er udtrukket fra en base
+-- opgraderet med blokken, med search_path = pg_catalog (vagten sætter det samme, så pg_get_* navngiver ens). Ellers har en
+-- senere blok ændret et af dem, og fortryd ville lydløst rulle ændringen tilbage eller droppe den — intet fortrudt.
 DO $fortryd_steder_navneform_drift$
-DECLARE r record;
+DECLARE r record; v_sti text := pg_catalog.current_setting('search_path');
 BEGIN
+  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);
   FOR r IN
     SELECT x.sig, x.vores, x.acl,
-           (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(x.sig)) AS nu,
+           (SELECT md5(pg_get_functiondef(p.oid)) FROM pg_proc p WHERE p.oid = to_regprocedure(x.sig)) AS nu,
            (SELECT coalesce(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, ','
                                        ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
                                                 COLLATE "C"), '')
-              FROM pg_catalog.pg_proc p,
+              FROM pg_proc p,
                    aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-             WHERE p.oid = pg_catalog.to_regprocedure(x.sig) AND a.privilege_type = 'EXECUTE'
+             WHERE p.oid = to_regprocedure(x.sig) AND a.privilege_type = 'EXECUTE'
                AND (a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated','service_role'))) AS acl_nu
       FROM (VALUES
-        ('private.assert_steder_struktur()', 'b3d451c68e7400076cd58328b94a61d7', ''),
-        ('private.check_fact_stedform_invariant()', '630386daa107e79df779b410d73d6cc6', ''),
-        ('private.creation_import_tabelklasse()', 'c7f3ce4aa7d51d239fc65bc0ac9f7364', ''),
-        ('private.er_relativ_ordlyd(text)', '77939a3bb0d8c26ae875c44171c622ba', ''),
-        ('private.kortred_7b_aaben(text, bigint)', 'b7f8ffdb8ce6d0f2cd04d889493994a7', ''),
-        ('private.kortred_7b_aaben(text, jsonb)', 'e4e986977290a4e1032ad73d50e791f7', ''),
-        ('private.opret_godssted(bigint[], text, bigint, text, bigint)', '56df0528ee7f173725f311e63a0abc1a', ''),
-        ('private.person_purge_historik(bigint)', 'a308e1960dfbc0c47082d39ef61eb9f7', ''),
-        ('private.person_purge_inventar()', 'ba250e5d1fdb988412163f8cad00014c', ''),
-        ('private.person_purge_plan_fra_historik(bigint, jsonb)', '89241a6ac819c898c96a93918b13945b', ''),
-        ('private.person_purge_preview_fra_plan(bigint, jsonb)', 'b7f49b5c4d4bf1449ec25a0fa82e5515', ''),
-        ('private.person_purge_undtagelser()', '6e1069ed3be0fc42e6d0d9ac76f213f6', ''),
-        ('private.place_henvisninger(bigint)', '8edda37bdbf72b427af78e20804aaa08', ''),
-        ('private.saet_stedkoordinat(bigint, double precision, double precision, text, text, text, text)', 'cd64efd9dd8b6230b5ca6211825d1585', ''),
-        ('private.steder_struktur_laas()', 'fec47504e9fc1731dc997d7343453a9b', ''),
-        ('private.stedform_norm(text)', '8f5bd1b98fb1a1214d6483aafc83df67', ''),
-        ('private.validate_place_domaene()', '1c5b4cc202fea8d89812be4c11ba86a8', ''),
-        ('private.validate_place_navneform_regel()', 'df23191cc97c68d139d86a500986ebdc', ''),
-        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', 'b3f2d2b1d3ad271747b73c916273366a', 'authenticated'),
-        ('public.red_fortryd_change_set(bigint, boolean)', '177d7e978edf957c1add53639591fa76', 'authenticated'),
-        ('public.red_opret_sted(text, text, bigint)', 'c09c00dd1b26281faf9428cc6b2a5c76', 'authenticated'),
-        ('public.red_placer_gods(bigint, double precision, double precision, text)', '166633dd6aa5b0a6d1812543597feec2', 'authenticated'),
-        ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '109bf38db6f5c40fc643a6979e35eff5', 'authenticated'),
-        ('public.red_ret_sted(bigint, text, text, bigint)', '13ac5e0d278c1422b7608f7a294f85d2', 'authenticated'),
-        ('public.red_sammenlaeg_estate(bigint, bigint)', '3830acc238fbf1a8d8d95ee2218eccfb', 'authenticated'),
-        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '8fd40a8a8a415ad41fdb1af860b0cf38', 'authenticated'),
-        ('public.red_slet_person_helt(bigint, text)', '96755e876e0223e12d1f0230ff94742a', 'authenticated'),
-        ('public.red_sted_navneformer(bigint)', 'a8c3e8b9229cf89a77e74e7afe030fa0', 'authenticated')
+        ('private.assert_steder_struktur()', 'da071cc3f3d8282b651eea004863fde6', ''),
+        ('private.check_fact_stedform_invariant()', '9626aba32fe45686c788ebf7c71c8b3c', ''),
+        ('private.creation_import_tabelklasse()', '59006b9991f5280b83e401109d629830', ''),
+        ('private.er_relativ_ordlyd(text)', '14e174f48569285538f23c5bc92bceec', ''),
+        ('private.kortred_7b_aaben(text, bigint)', '72014d543e03b30ec886c1ceca849992', ''),
+        ('private.kortred_7b_aaben(text, jsonb)', 'c0ae19a43df0740bb502358519149a7b', ''),
+        ('private.opret_godssted(bigint[], text, bigint, text, bigint)', '32543e8c22ccd564044d795a47f7cd79', ''),
+        ('private.person_purge_historik(bigint)', '6c99db1da27e9fa75810276f2b2f6964', ''),
+        ('private.person_purge_inventar()', 'ff493c8009a406230d84d8be8f781314', ''),
+        ('private.person_purge_plan_fra_historik(bigint, jsonb)', 'c7d99dddcbc91ec9e791961a8aa13d9a', ''),
+        ('private.person_purge_preview_fra_plan(bigint, jsonb)', '3796622e4491f101e04cbae2c6f893fb', ''),
+        ('private.person_purge_undtagelser()', '116d77ae20b36df5f325895e549d73f7', ''),
+        ('private.place_henvisninger(bigint)', '59a95e27e73f683556e573ae1989f6b5', ''),
+        ('private.saet_stedkoordinat(bigint, double precision, double precision, text, text, text, text)', '02ed33e18b304f045a1852a2b6004285', ''),
+        ('private.steder_struktur_laas()', '9410b5290dd38db6f2c0ff49130ba2dd', ''),
+        ('private.stedform_norm(text)', '5ba701ba338f2420832e8323c097138f', ''),
+        ('private.validate_place_domaene()', 'b058d8be22192f40161ad684d7a92bd1', ''),
+        ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
+        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', 'a00c241d9183ba0359bb3cda596e7036', 'authenticated'),
+        ('public.red_fortryd_change_set(bigint, boolean)', '8eae7e2cdfb570b0850e41d7b1d34c48', 'authenticated'),
+        ('public.red_opret_sted(text, text, bigint)', '212651b969952f7947ec155f5af3c767', 'authenticated'),
+        ('public.red_placer_gods(bigint, double precision, double precision, text)', '2898fae06200b6fb277bb935b7eb0f93', 'authenticated'),
+        ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '0eac954641cdc39dcd705d53ac50de58', 'authenticated'),
+        ('public.red_ret_sted(bigint, text, text, bigint)', '840121e60efaf76d44132f2b018eacf4', 'authenticated'),
+        ('public.red_sammenlaeg_estate(bigint, bigint)', '421b9503df9021800e2f8bc5eada5fa9', 'authenticated'),
+        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '741bb4d386b646292d5f554703def875', 'authenticated'),
+        ('public.red_slet_person_helt(bigint, text)', '1cd0e39361928969b998cb78c7c15db5', 'authenticated'),
+        ('public.red_sted_navneformer(bigint)', 'a32373937ccd8e38a3a2399abee74047', 'authenticated')
       ) x(sig, vores, acl)
   LOOP
     IF r.nu IS DISTINCT FROM r.vores THEN
-      RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_DRIFT: % har ikke blokkens krop (md5 %, ventede %) — intet fortrudt',
+      RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_DRIFT: % har ikke blokkens definition (md5 %, ventede %) — intet fortrudt',
         r.sig, coalesce(r.nu, 'mangler'), r.vores USING ERRCODE = '55000';
     END IF;
     IF r.acl_nu IS DISTINCT FROM r.acl THEN
@@ -108,6 +117,63 @@ BEGIN
         r.sig, r.acl_nu, r.acl USING ERRCODE = '55000';
     END IF;
   END LOOP;
+  FOR r IN
+    WITH nu(objekt, md5) AS (
+      SELECT 'view public.fact_steddetalje', md5(pg_get_viewdef(c.oid) || '|' || coalesce(array_to_string(c.reloptions, ','), ''))
+        FROM pg_class c WHERE c.oid = to_regclass('public.fact_steddetalje')
+      UNION ALL
+      SELECT 'politik ' || c.relname || '.' || pol.polname,
+             md5(pol.polcmd::text || '|' || pol.polpermissive::text || '|'
+                 || (SELECT coalesce(string_agg(CASE WHEN o = 0 THEN 'PUBLIC' ELSE o::regrole::text END, ','
+                                                ORDER BY CASE WHEN o = 0 THEN 'PUBLIC' ELSE o::regrole::text END COLLATE "C"), '')
+                       FROM unnest(pol.polroles) o)
+                 || '|' || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '')
+                 || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''))
+        FROM pg_policy pol JOIN pg_class c ON c.oid = pol.polrelid
+       WHERE pol.polrelid IN (to_regclass('public.place_navneform'), to_regclass('public.fact_stedform'))
+      UNION ALL
+      SELECT 'rettigheder ' || c.relname,
+             md5(coalesce((SELECT string_agg(g, ',' ORDER BY g COLLATE "C") FROM (
+                   SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type
+                     FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                    WHERE a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated','service_role')
+                   UNION ALL
+                   SELECT t.attname || '=' || CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type
+                     FROM pg_attribute t, aclexplode(t.attacl) a
+                    WHERE t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped AND t.attacl IS NOT NULL
+                      AND (a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated','service_role'))) q(g)), ''))
+        FROM pg_class c
+       WHERE c.oid IN (to_regclass('public.place_navneform'), to_regclass('public.fact_stedform'), to_regclass('public.fact_steddetalje'))
+      UNION ALL
+      SELECT 'trigger ' || c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid))
+        FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+       WHERE NOT t.tgisinternal AND t.tgname NOT LIKE 'trg\_creation\_import%'
+         AND (t.tgrelid IN (to_regclass('public.place_navneform'), to_regclass('public.fact_stedform'))
+              OR (t.tgrelid = to_regclass('public.fact') AND t.tgname = 'trg_fact_stedform_invariant')))
+    SELECT coalesce(y.objekt, nu.objekt) AS objekt, y.vores, nu.md5 AS nu
+      FROM (VALUES
+        ('politik fact_stedform.fact_stedform_laes', 'd8b0185540ac48d6eaf76ee9c5a8d3f5'),
+        ('politik place_navneform.place_navneform_laes', '30f78163b8939e26574ceb3ce90175d5'),
+        ('rettigheder fact_steddetalje', '0bc744b725b32c30e99852918bcd0416'),
+        ('rettigheder fact_stedform', '88b4f74751fc2fc158f87ac7980f07ae'),
+        ('rettigheder place_navneform', '51412c48fca2f5ee7a295ac5b830d7b3'),
+        ('trigger fact.trg_fact_stedform_invariant', 'a34ddacce58588a820efeacd57327952'),
+        ('trigger fact_stedform.trg_fact_stedform_invariant', '02cc62c1708064298dfcb40ed4e91053'),
+        ('trigger fact_stedform.trg_log_fact_stedform', '9a994f4f5679e0599f5176f1cb48ba48'),
+        ('trigger place_navneform.trg_fact_stedform_invariant', '39a62b523e9caef31a4768df9c58cd88'),
+        ('trigger place_navneform.trg_log_place_navneform', '06cd65d6293e6878169b50d2b86c5774'),
+        ('trigger place_navneform.trg_place_navneform_regel', '7732c57c408ae174d57d2783d4986d26'),
+        ('view public.fact_steddetalje', '273ab4cb7c954efa6007e928df8a6c1b')
+      ) y(objekt, vores)
+      FULL JOIN nu ON nu.objekt = y.objekt
+     ORDER BY coalesce(y.objekt, nu.objekt) COLLATE "C"
+  LOOP
+    IF r.nu IS DISTINCT FROM r.vores THEN
+      RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_DRIFT: % er ikke blokkens (md5 %, ventede %) — intet fortrudt',
+        r.objekt, coalesce(r.nu, 'mangler'), coalesce(r.vores, 'ukendt objekt') USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+  PERFORM set_config('search_path', v_sti, true);
 END $fortryd_steder_navneform_drift$;
 
 DO $fortryd_steder_navneform_data$

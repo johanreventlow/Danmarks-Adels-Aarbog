@@ -15,7 +15,8 @@
 # 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = frisk.
 # 4) Fuld db-verify.sql (CI's runner) på en anden, ens opgraderet base.
 # 5) DDL-fortryd-runbooken docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql på en tredje base: før blokken
-#    afvises den rent og ændrer intet; efter blokken afvises den ved drift (ændret krop/klient-EXECUTE på en delt funktion:
+#    afvises den rent og ændrer intet; efter blokken afvises den ved drift (ændret krop, proconfig eller klient-EXECUTE på
+#    en delt funktion, eller en ændret politik:
 #    STEDER_NAVNEFORM_FORTRYD_DRIFT) og med rækker (DATA, RELATIV) uden at ændre noget; uden
 #    rækker (og med flaget SET LOCAL) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk.
 # 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
@@ -155,8 +156,8 @@ build_start() { createdb "$1"; q "$1" -f tests/sql/evidence-promotion-bootstrap.
   q "$1" -c 'CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions'; }
 build_base() { build_start "$1"
   for f in base-schema.sql base-db-migrations.sql base-db-rls.sql; do q "$1" -f "$tmp/$f"; done; }
-# md5 over alle funktioner i public/private: signatur, krop og hele ACL'en.
-md5s() { a "$1" "SELECT md5(string_agg(p.oid::regprocedure::text||'='||md5(p.prosrc)||'|'||
+# md5 over alle funktioner i public/private: signatur, krop, proconfig, SECURITY DEFINER og hele ACL'en.
+md5s() { a "$1" "SELECT md5(string_agg(p.oid::regprocedure::text||'='||md5(p.prosrc)||'|'||coalesce(array_to_string(p.proconfig,','),'')||'|'||p.prosecdef::text||'|'||
   coalesce((SELECT string_agg(CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END||':'||x.privilege_type,
                               ',' ORDER BY CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
                                            ||':'||x.privilege_type COLLATE \"C\")
@@ -265,7 +266,7 @@ a "$dbr" "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('private.validate_pl
 md5_drift=$(md5s "$dbr")
 [ "$md5_drift" != "$md5_blok" ] || fail "krop-mutationen ændrede ikke funktionen"
 out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem trods en ændret krop"; }
-grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: private.validate_place_domaene() har ikke blokkens krop' <<<"$out" || { echo "$out" >&2; fail "krop-drift fejlede ikke med den præcise DRIFT-tekst"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: private.validate_place_domaene() har ikke blokkens definition' <<<"$out" || { echo "$out" >&2; fail "krop-drift fejlede ikke med den præcise DRIFT-tekst"; }
 [ "$(md5s "$dbr")" = "$md5_drift" ] || fail "afvist fortryd (DRIFT krop) ændrede funktionerne"
 [ "$(nye "$dbr")" = '5' ] || fail "afvist fortryd (DRIFT krop) rørte overfladen"
 out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke genoprette den ændrede krop"; }
@@ -277,9 +278,29 @@ grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: private.stedform_norm(text) har klient-
 [ "$(md5s "$dbr")" = "$md5_drift" ] || fail "afvist fortryd (DRIFT ACL) ændrede funktionerne"
 a "$dbr" "REVOKE ALL ON FUNCTION private.stedform_norm(text) FROM PUBLIC,anon,authenticated,service_role" >/dev/null
 [ "$(md5s "$dbr")" = "$md5_blok" ] || fail "ACL'en blev ikke genoprettet efter drift-prøven"
+# Ændret funktionskonfiguration (samme krop og ACL): md5(prosrc) alene ville godkende, og CREATE OR REPLACE ville fjerne den.
+RPS='public.red_placer_sted(bigint,double precision,double precision,text,boolean)'
+a "$dbr" "ALTER FUNCTION $RPS SET lock_timeout = '9s'" >/dev/null
+md5_drift=$(md5s "$dbr")
+[ "$md5_drift" != "$md5_blok" ] || fail "lock_timeout-mutationen ændrede ikke funktionen"
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem trods en ændret proconfig"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: public.red_placer_sted(bigint, double precision, double precision, text, boolean) har ikke blokkens definition' <<<"$out" \
+  || { echo "$out" >&2; fail "proconfig-drift fejlede ikke med den præcise DRIFT-tekst"; }
+[ "$(md5s "$dbr")" = "$md5_drift" ] || fail "afvist fortryd (DRIFT proconfig) ændrede funktionerne"
+[ "$(a "$dbr" "SELECT array_to_string(proconfig, ',') FROM pg_proc WHERE oid = '$RPS'::regprocedure")" = 'search_path=public,lock_timeout=9s' ] \
+  || fail "afvist fortryd (DRIFT proconfig) fjernede lock_timeout"
+a "$dbr" "ALTER FUNCTION $RPS RESET lock_timeout" >/dev/null
+[ "$(md5s "$dbr")" = "$md5_blok" ] || fail "proconfig blev ikke genoprettet efter drift-prøven"
+# Ændret politik på en tabel, filen dropper (roller), afvises; blokken genopretter politikken.
+a "$dbr" "ALTER POLICY place_navneform_laes ON public.place_navneform TO anon" >/dev/null
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem trods en ændret politik"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: politik place_navneform.place_navneform_laes er ikke blokkens' <<<"$out" \
+  || { echo "$out" >&2; fail "politik-drift fejlede ikke med den præcise DRIFT-tekst"; }
+[ "$(nye "$dbr")" = '5' ] || fail "afvist fortryd (DRIFT politik) rørte overfladen"
+out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke genoprette politikken"; }
 kat "$dbr" "$tmp/kat-r-drift.txt"
 cmp -s "$tmp/kat-r-blok.txt" "$tmp/kat-r-drift.txt" || fail "drift-prøven ændrede kataloget"
-echo "OK 5a2 driftvagt: ændret krop og ændret klient-EXECUTE afvises med STEDER_NAVNEFORM_FORTRYD_DRIFT uden ændring"
+echo "OK 5a2 driftvagt: ændret krop, klient-EXECUTE, proconfig og politik afvises med STEDER_NAVNEFORM_FORTRYD_DRIFT uden ændring"
 a "$dbr" "INSERT INTO public.place(navn, type) VALUES ('Fortrydby', 'by')" >/dev/null
 a "$dbr" "INSERT INTO public.place_navneform(place_id, navneform, oprindelse)
           SELECT id, 'Fortrydby Kirke', 'import' FROM public.place WHERE navn = 'Fortrydby'" >/dev/null
