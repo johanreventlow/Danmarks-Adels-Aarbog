@@ -12418,6 +12418,7 @@ DECLARE
   v_cur jsonb; v_pids bigint[] := '{}'; v_narr bigint[] := '{}'; v_notes bigint[] := '{}';
   v_div int := 0; pid bigint; v_forventet jsonb; v_contract_version integer; v_lock record; v_pin_maal record;
   v_cur_cmp jsonb; v_forv_cmp jsonb;
+  v_ref_kandidater jsonb; v_ref_rows jsonb := '{}'; v_ref_row record; v_ref_foer jsonb; v_sted record;
 BEGIN
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
   v_contract_version:=public.narrative_record_contract_version();
@@ -12429,6 +12430,12 @@ BEGIN
   -- narrativ-kontraktens Task 6) og før alle rækkelåse; slette-RPC'erne uden kontraktlås tager den først, og
   -- red_slet_person tager den også lige efter kontraktlåsen. Cutoveren tager aldrig fortryd/slet-låsen: ingen cyklus.
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0));
+  -- Steder fase 3: stedstrukturen skrives serielt. Rører sættet place, place_navneform eller fact_stedform, tages
+  -- strukturlåsen her — efter fortryd/slet-låsen og før alle tabel- og rækkelåse (låserækkefølgen ved alle indgange).
+  IF EXISTS (SELECT 1 FROM change_event ce WHERE ce.change_set_id=p_change_set_id
+              AND ce.tabel IN ('place','place_navneform','fact_stedform')) THEN
+    PERFORM private.steder_struktur_laas();
+  END IF;
   -- Publication writers hold ACCESS EXCLUSIVE while allocating their audit
   -- set and appending its event. Take the weakest conflicting table lock before
   -- the dedicated-routing predicate so the predicate cannot race an uncommitted
@@ -12572,6 +12579,19 @@ BEGIN
     PERFORM _version_lock_row(v_lock.tabel, v_lock.row_pk);
   END LOOP;
 
+  -- Steder fase 3: rækker, som en inverse kan give en stedhenvisning — en hændelse i sættet, hvis foer har en (et polymorft
+  -- par fra private.place_henvisning_par() med type 'place', eller fact.sted_id, estate.sted_id/godssted_id,
+  -- place.parent_id). Kun de rækker fastholdes til slutkontrollen nedenfor (en inverse skriver altid et foer).
+  SELECT coalesce(jsonb_object_agg(k, true), '{}') INTO v_ref_kandidater
+    FROM (SELECT DISTINCT ce.tabel||':'||ce.row_pk::text AS k FROM change_event ce
+           WHERE ce.change_set_id=p_change_set_id AND ce.foer IS NOT NULL
+             AND (EXISTS (SELECT 1 FROM private.place_henvisning_par() p
+                           WHERE p.tabel = ce.tabel AND lower(btrim(ce.foer->>p.type_kol)) = 'place'
+                             AND ce.foer->>p.id_kol IS NOT NULL)
+                  OR EXISTS (SELECT 1 FROM (VALUES ('fact','sted_id'),('estate','sted_id'),('estate','godssted_id'),
+                                                   ('place','parent_id')) f(tabel,kol)
+                              WHERE f.tabel = ce.tabel AND ce.foer->>f.kol IS NOT NULL))) x;
+
   -- inverse-apply i OMVENDT seq-orden, alt i denne ene transaktion
   FOR ev IN SELECT * FROM change_event WHERE change_set_id=p_change_set_id ORDER BY seq DESC LOOP
     -- optimistisk verifikation (B9): nuværende tilstand skal matche hvad sættet efterlod
@@ -12621,6 +12641,33 @@ BEGIN
       v_link_rows := v_link_rows || jsonb_build_object(ev.tabel||':'||(ev.row_pk->>'id'),
         jsonb_build_object('tabel',ev.tabel,'pk',ev.row_pk,'foer',v_cur));
     END IF;
+    -- Steder fase 3, stedvagten (polymorf del): fasthold rækken før dens FØRSTE inverse, læst direkte (med skip_cols, så
+    -- fx haendelse's subjekt kommer med), så slutkontrollen kun ser henvisninger, som fortrydelsen indfører.
+    IF v_ref_kandidater ? (ev.tabel||':'||ev.row_pk::text) AND NOT (v_ref_rows ? (ev.tabel||':'||ev.row_pk::text)) THEN
+      EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE %s', ev.tabel, _version_pk_where(ev.tabel, ev.row_pk))
+        INTO v_ref_foer;
+      v_ref_rows := v_ref_rows || jsonb_build_object(ev.tabel||':'||ev.row_pk::text,
+        jsonb_build_object('tabel',ev.tabel,'pk',ev.row_pk,'foer',v_ref_foer));
+    END IF;
+    -- Steder fase 3, stedvagten (FK-del): fact.sted_id, estate.sted_id/godssted_id (hårde FK'er) og place.parent_id
+    -- (trg_place_domaene) afviser et dødt sted, idet inversen skrives — før slutkontrollen. Tjek derfor her, med samme
+    -- betingelse som FK'en/triggeren (kun en ny eller ændret værdi), så fejlen bliver FORTRYD_DOED_LINK og ikke rå
+    -- 23503/P0002; også med p_force. Kendt begrænsning: et sæt, der slettede en forælder FØR dens barn (kun muligt uden om
+    -- writerne, da trg_place_slet_i_brug først kører ved commit), afvises, fordi barnet genskabes først.
+    IF ev.op <> 'INSERT' AND ev.tabel IN ('fact','estate','place') THEN
+      FOR v_sted IN
+        SELECT DISTINCT (ev.foer->>k.kol)::bigint AS id
+          FROM (VALUES ('fact','sted_id'),('estate','sted_id'),('estate','godssted_id'),('place','parent_id')) k(tabel,kol)
+         WHERE k.tabel = ev.tabel AND ev.foer->>k.kol IS NOT NULL
+           AND (ev.foer->>k.kol) IS DISTINCT FROM (v_cur->>k.kol)
+           AND NOT (k.kol = 'parent_id' AND ev.foer->>'parent_id' = ev.foer->>'id')
+         ORDER BY 1
+      LOOP
+        IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_sted.id) THEN
+          RAISE EXCEPTION 'FORTRYD_DOED_LINK: place %', v_sted.id;
+        END IF;
+      END LOOP;
+    END IF;
     -- anvend inverse
     IF ev.op='INSERT' THEN
       PERFORM _version_delete_row(ev.tabel, ev.row_pk);
@@ -12650,15 +12697,42 @@ BEGIN
       SELECT DISTINCT m.maal_type,m.maal_id
         FROM jsonb_each_text(v_cur) t
         CROSS JOIN LATERAL private.parse_mentions_klikbare(t.value) m
-       WHERE t.key=ANY(v_link_cols) AND m.maal_type IN ('person','family','media')
+       WHERE t.key=ANY(v_link_cols) AND m.maal_type IN ('person','family','media','place')
          AND NOT EXISTS (SELECT 1 FROM private.parse_mentions_klikbare(v_link_row.r->'foer'->>t.key) old_m
            WHERE (old_m.maal_type,old_m.maal_id)=(m.maal_type,m.maal_id))
        ORDER BY m.maal_type,m.maal_id
     LOOP
       IF (v_link.maal_type='person' AND NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_link.maal_id))
          OR (v_link.maal_type='family' AND NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_link.maal_id))
-         OR (v_link.maal_type='media' AND NOT EXISTS (SELECT 1 FROM public.media WHERE id=v_link.maal_id)) THEN
+         OR (v_link.maal_type='media' AND NOT EXISTS (SELECT 1 FROM public.media WHERE id=v_link.maal_id))
+         OR (v_link.maal_type='place' AND NOT EXISTS (SELECT 1 FROM public.place WHERE id=v_link.maal_id)) THEN
         RAISE EXCEPTION 'FORTRYD_DOED_LINK: % %',v_link.maal_type,v_link.maal_id;
+      END IF;
+    END LOOP;
+  END LOOP;
+  -- Steder fase 3, stedvagten (slutkontrol): EFTER alle inverser skal hver stedhenvisning, som fortrydelsen indførte i en
+  -- genskabt eller ændret række, pege på et sted, der findes — de polymorfe par fra private.place_henvisning_par() med
+  -- type 'place' (sammenlignet som lower(btrim(type))) og FK-kolonnerne ovenfor. Eksisterende døde henvisninger må blive
+  -- stående; p_force omgår aldrig kontrollen.
+  FOR v_ref_row IN SELECT key, value AS r FROM jsonb_each(v_ref_rows) ORDER BY key LOOP
+    EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE %s', v_ref_row.r->>'tabel',
+                   _version_pk_where(v_ref_row.r->>'tabel', v_ref_row.r->'pk')) INTO v_cur;
+    CONTINUE WHEN v_cur IS NULL;
+    FOR v_sted IN
+      SELECT DISTINCT (v_cur->>k.id_kol)::bigint AS id
+        FROM (SELECT p.type_kol, p.id_kol FROM private.place_henvisning_par() p WHERE p.tabel = v_ref_row.r->>'tabel'
+              UNION ALL
+              SELECT NULL, f.kol
+                FROM (VALUES ('fact','sted_id'),('estate','sted_id'),('estate','godssted_id'),('place','parent_id')) f(tabel,kol)
+               WHERE f.tabel = v_ref_row.r->>'tabel') k
+       WHERE v_cur->>k.id_kol IS NOT NULL
+         AND (k.type_kol IS NULL OR lower(btrim(v_cur->>k.type_kol)) = 'place')
+         AND NOT ((v_ref_row.r->'foer'->>k.id_kol) IS NOT DISTINCT FROM (v_cur->>k.id_kol)
+                  AND (k.type_kol IS NULL OR lower(btrim(v_ref_row.r->'foer'->>k.type_kol)) = 'place'))
+       ORDER BY 1
+    LOOP
+      IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_sted.id) THEN
+        RAISE EXCEPTION 'FORTRYD_DOED_LINK: place %', v_sted.id;
       END IF;
     END LOOP;
   END LOOP;

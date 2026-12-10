@@ -11,6 +11,10 @@
 # KORTRED_STED_UKENDT (X findes ikke mere); ingen 40P01, X er væk, Y har X's navn som form.
 # Forløb 3 (Task 5): A lægger X2 sammen i Y2, mens B kalder red_placer_gods for et gods på X2 (opret_godssted under
 # strukturlåsen). B venter, A committer, B gennemføres med godsstedet under Y2; ingen 40P01.
+# Forløb 4 (Task 7, laas): A fortryder et committet steder-sæt (red_fortryd_change_set) og holder daa-steder-struktur
+# eksklusivt til COMMIT; B (red_placer_sted) venter på A's eksklusive fortryd/slet-lås, C (narrativkontraktlåsen delt →
+# strukturlåsen, som personsletningen) venter på A's strukturlås; efter COMMIT er låsen væk, B og C gennemføres.
+# Forløb 5 (Task 7): fortryd af et sæt uden stedtabeller (kun note) tager ikke strukturlåsen.
 # Brug: bash tests/sql/test-steder-struktur-samtidig.sh <dbnavn>   (lokalt: sn_t3_…; CI: ci_steder_struktur)
 # Basen bygges som CI's friske sti (bootstrap → schema.sql → db-rls.sql) med en committet, opdigtet fixtur. Logs i en
 # mktemp-mappe under $RUNNER_TEMP (CI) eller $TMPDIR; kun forløbsnavne og koder på stdout.
@@ -44,6 +48,8 @@ q -c "BEGIN" -f tests/sql/fixtures/kalder-matrix.sql -c "SELECT pg_temp.km_kalde
   -c "INSERT INTO public.place(id, navn, type) VALUES (-8302, 'Samtidigkilde', 'by'), (-8303, 'Samtidigmål', 'by')" \
   -c "INSERT INTO public.place(id, navn, type) VALUES (-8304, 'Samtidigkilde to', 'by'), (-8305, 'Samtidigmål to', 'by')" \
   -c "INSERT INTO public.estate(id, navn, sted_id) VALUES (-8301, 'Samtidiggods', -8304)" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8306, 'Samtidigby to', 'by'), (-8307, 'Samtidigby tre', 'by')" \
+  -c "INSERT INTO public.note(id, target_type, target_id, indhold) VALUES (-8301, 'place', -8307, 'Samtidignote')" \
   -c "CREATE SCHEMA sst_test" \
   -c "CREATE TABLE sst_test.signal(id int PRIMARY KEY, klar boolean NOT NULL)" \
   -c "INSERT INTO sst_test.signal VALUES (1, false)" \
@@ -182,5 +188,90 @@ finish
 [ "$(a "SELECT e.sted_id || '|' || p.parent_id || '|' || p.type || '|' || p.lat FROM public.estate e JOIN public.place p ON p.id = e.godssted_id WHERE e.id = -8301")" = "-8305|-8305|gods|55.6" ] \
   || fail "forløb 3: godsstedet ligger ikke under Y2: $(a "SELECT e.sted_id || '|' || coalesce(e.godssted_id::text, '-') FROM public.estate e WHERE e.id = -8301")"
 echo "forloeb3|A=0|B=0|B ventede på daa-steder-struktur hos A|godssted under Y2|ingen 40P01"
+
+# --- Forløb 4 (Task 7, laas): A fortryder et committet steder-sæt og holder strukturlåsen til COMMIT -------------------
+# Sættet (red_ret_sted, omdøbning af -8306) er committet. A kører red_fortryd_change_set i en frisk transaktion og venter
+# på signalet: pg_locks viser daa-steder-struktur i ExclusiveLock hos A. B (red_placer_sted på et andet sted) er blokeret
+# af A — på fortryd/slet-låsen, som fortrydelsen holder eksklusivt før strukturlåsen. C (personsletningens indgang:
+# narrativkontraktlåsen delt → strukturlåsen) er blokeret af A på selve strukturlåsen. Efter A's COMMIT er låsen væk, B og
+# C gennemføres, ingen 40P01.
+scen=forloeb4
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+q -c "BEGIN" -c "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true)" -c "SET LOCAL ROLE authenticated" \
+  -c "SELECT public.red_ret_sted(-8306, 'Samtidig omdøbt', 'by', NULL)" -c "COMMIT"
+cs_sted=$(a "SELECT max(id) FROM public.change_set WHERE operation = 'steder' AND subjekt_type = 'place' AND subjekt_id = -8306")
+[ -n "$cs_sted" ] || fail "forløb 4: intet steder-sæt for -8306"
+[ "$(a "SELECT navn FROM public.place WHERE id = -8306")" = "Samtidig omdøbt" ] || fail "forløb 4: omdøbningen er ikke committet"
+start A "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_fortryd_change_set($cs_sted, false) IS NOT NULL;
+RESET ROLE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+a_holder || fail "forløb 4: A (fortryd af et steder-sæt) holder ikke strukturlåsen eksklusivt"
+start B "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_placer_sted(-8307, 55.7, 10.7, 'omtrentlig') IS NULL;
+COMMIT;"
+observe B A daa-fortryd-slet || fail "forløb 4: B blev ikke blokeret af A (fortryd/slet-låsen)"
+start C "BEGIN;
+SELECT pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract', 0)) IS NULL;
+SELECT private.steder_struktur_laas() IS NULL;
+COMMIT;"
+observe C A daa-steder-struktur || fail "forløb 4: C blev ikke blokeret af A på strukturlåsen"
+[ "$(a "SELECT navn FROM public.place WHERE id = -8306")" = "Samtidig omdøbt" ] || fail "forløb 4: fortrydelsen er synlig før COMMIT"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+[ "$(rc A)" = 0 ] || fail "forløb 4: A fejlede (rc $(rc A))"
+[ "$(rc B)" = 0 ] || fail "forløb 4: B fejlede (rc $(rc B))"
+[ "$(rc C)" = 0 ] || fail "forløb 4: C fejlede (rc $(rc C))"
+! grep -q '40P01' "$out/$scen-A.log" "$out/$scen-B.log" "$out/$scen-C.log" || fail "forløb 4: baglås (40P01)"
+! grep -qE 'ERROR|FATAL' "$out/$scen-A.log" "$out/$scen-B.log" "$out/$scen-C.log" || fail "forløb 4: en session gav en fejl"
+[ "$(a "SELECT count(*) FROM pg_locks l WHERE l.locktype = 'advisory' AND l.objsubid = 1
+       AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-steder-struktur', 0)")" = 0 ] \
+  || fail "forløb 4: strukturlåsen holdes stadig efter COMMIT"
+[ "$(a "SELECT navn FROM public.place WHERE id = -8306")" = "Samtidigby to" ] || fail "forløb 4: fortrydelsen gav ikke navnet tilbage"
+[ "$(a "SELECT lat || '|' || lon FROM public.place WHERE id = -8307")" = "55.7|10.7" ] || fail "forløb 4: B's punkt mangler"
+echo "forloeb4|A=0|B=0|C=0|A holdt daa-steder-struktur|B ventede på daa-fortryd-slet hos A|C ventede på daa-steder-struktur hos A|ingen 40P01"
+
+# --- Forløb 5 (Task 7, laas): fortryd af et sæt uden stedtabeller tager ikke strukturlåsen -------------------------------
+# Sættet retter kun en note. A fortryder det og venter på signalet; først bevis for, at A er forbi fortrydelsen (holder
+# fortryd/slet-låsen eksklusivt og står i signal-løkken), så at A ikke holder strukturlåsen.
+scen=forloeb5
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+q -c "BEGIN" -c "SELECT set_config('request.jwt.claim.sub', '$RED_UID', true)" \
+  -c "SELECT public.begin_change_set('note_test', 'Samtidighed: noteret (uden stedtabeller)', 'place', -8307)" \
+  -c "UPDATE public.note SET indhold = 'Rettet samtidignote' WHERE id = -8301" -c "COMMIT"
+cs_note=$(a "SELECT max(id) FROM public.change_set WHERE operation = 'note_test'")
+[ "$(a "SELECT string_agg(DISTINCT tabel, ',') FROM public.change_event WHERE change_set_id = $cs_note")" = note ] \
+  || fail "forløb 5: notesættet rører andet end note"
+start A "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_fortryd_change_set($cs_note, false) IS NOT NULL;
+RESET ROLE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+vent "SELECT EXISTS (SELECT 1 FROM pg_stat_activity s JOIN pg_locks l ON l.pid = s.pid
+    WHERE s.datname = current_database() AND s.application_name = 'sst_A' AND s.query LIKE '%sst_test.signal%'
+      AND l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted AND l.mode = 'ExclusiveLock'
+      AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-fortryd-slet', 0))" \
+  || fail "forløb 5: A nåede ikke signal-løkken efter fortrydelsen"
+[ "$(a "SELECT count(*) FROM pg_stat_activity s JOIN pg_locks l ON l.pid = s.pid
+    WHERE s.datname = current_database() AND s.application_name = 'sst_A' AND l.locktype = 'advisory' AND l.objsubid = 1
+      AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-steder-struktur', 0)")" = 0 ] \
+  || fail "forløb 5: fortryd af et sæt uden stedtabeller tog strukturlåsen"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+[ "$(rc A)" = 0 ] || fail "forløb 5: A fejlede (rc $(rc A))"
+! grep -qE 'ERROR|FATAL' "$out/$scen-A.log" || fail "forløb 5: A gav en fejl"
+[ "$(a "SELECT indhold FROM public.note WHERE id = -8301")" = "Samtidignote" ] || fail "forløb 5: fortrydelsen gav ikke noten tilbage"
+echo "forloeb5|A=0|ingen strukturlås for et sæt uden stedtabeller"
 
 echo "OK test-steder-struktur-samtidig"

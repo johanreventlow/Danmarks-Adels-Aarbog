@@ -807,8 +807,9 @@ END
 $t13e$;
 
 -- 13f. Verify-kontrollen: hver funktion i public/private, der skriver place statisk eller kalder hjælperne, tager
--- strukturlåsen eller asserter den (samme regel som verify-enheden steder-navneform; red_fortryd_change_set midlertidigt
--- undtaget). En mutant uden låsen fanges.
+-- strukturlåsen eller asserter den (samme regel som verify-enheden steder-navneform). red_fortryd_change_set skriver place
+-- dynamisk via versionsregisteret (regexen ser det ikke) og er derfor altid kandidat: den skal tage låsen. En mutant uden
+-- låsen fanges.
 DO $t13f$
 DECLARE v_mangler text;
 BEGIN
@@ -818,9 +819,9 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname IN ('public', 'private')
      AND (p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?place\M'
-          OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\(')
-     AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)'
-     AND p.proname <> 'red_fortryd_change_set';
+          OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\('
+          OR (n.nspname = 'public' AND p.proname = 'red_fortryd_change_set'))
+     AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)';
   IF v_mangler IS DISTINCT FROM 'private.sn_mutant_uden_laas(bigint)' THEN
     RAISE EXCEPTION 'FEJL: låsekontrollen fandt % (ventede kun mutanten)', coalesce(v_mangler, 'ingen');
   END IF;
@@ -1714,6 +1715,227 @@ BEGIN
   END IF;
 END
 $t16e$;
+
+-- ---------- 17. fortryd: red_fortryd_change_set kender steder (Task 7) ----------
+-- Hvert sæt for sig: pg_temp.sn_saet() åbner et frisk sæt som ejer (DML logges via log_change), pg_temp.sn_saet_slut()
+-- lukker det igen, så næste kald får sit eget. Steder slettes som ejer uden sæt; pg_temp.sn_vagter() kører den udskudte
+-- trg_place_slet_i_brug bagefter (stedet må ikke være i brug). Låsetesten (strukturlåsen) står i
+-- tests/sql/test-steder-struktur-samtidig.sh, fordi den kræver committede sæt og to sessioner.
+CREATE FUNCTION pg_temp.sn_saet_slut() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+END
+$f$;
+
+-- 17a. fortryd_gammelt_efter_sammenlaeg (Review Focus 2): et ældre sæt, der satte A's punkt (som kort_spor2), fortrydes,
+-- efter at A er lagt sammen i B. Uden force afvist (A er væk = nyere ændring). Med force genskaber UPDATE-inversen A som
+-- et tomt sted uden fakta, former eller punkt (dokumenteret udfald; runbooknoten
+-- docs/runbooks/2026-12-10-steder-navneform-fortryd.md).
+DO $t17a$
+DECLARE v_a bigint; v_b bigint; v_p bigint; v_f bigint; v_cs bigint; v_r jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Gammelpunktby', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type, lat, lon, koord_kilde, koord_sikkerhed)
+    VALUES ('Gammelpunktmål', 'by', 55.2, 10.2, 'redaktoer', 'sikker') RETURNING id INTO v_b;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Per Fortryd', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_a) RETURNING id INTO v_f;
+  v_cs := pg_temp.sn_saet();
+  UPDATE public.place SET lat = 55.1, lon = 10.1, koord_kilde = 'redaktoer', koord_sikkerhed = 'sikker' WHERE id = v_a;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
+  PERFORM pg_temp.sn_vagter();
+  IF EXISTS (SELECT 1 FROM public.place WHERE id = v_a) THEN RAISE EXCEPTION 'FEJL: 17a-fixturen lagde ikke A sammen'; END IF;
+  PERFORM pg_temp.sn_afvist('fortryd af gammelt punktsæt efter sammenlægning', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    'P0001', 'FEJL: nyere ændring rører place');
+  IF EXISTS (SELECT 1 FROM public.place WHERE id = v_a) THEN RAISE EXCEPTION 'FEJL: afvist fortryd genskabte A'; END IF;
+  -- Med force: A genopstår som et tomt sted (før-billedet af punktsættet), faktaene bliver på B.
+  v_r := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, true)', v_cs));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_r->>'divergenser')::int <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a AND navn = 'Gammelpunktby' AND lat IS NULL AND koord_kilde IS NULL)
+     OR (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_b
+     OR EXISTS (SELECT 1 FROM public.place_navneform WHERE place_id = v_a) THEN
+    RAISE EXCEPTION 'FEJL: fortryd med force efter sammenlægning gav et andet udfald end dokumenteret: %', v_r;
+  END IF;
+END
+$t17a$;
+
+-- 17b. gammel_insert: et ældre sæt, der oprettede A, fortrydes, efter at A har fået en navneform → afvist (FK RESTRICT
+-- fra place_navneform); A og formen står.
+DO $t17b$
+DECLARE v_a bigint; v_cs bigint; v_form bigint;
+BEGIN
+  v_a := (pg_temp.sn_kald($q$SELECT public.red_opret_sted('Gammelopretby', 'by', NULL)$q$)->>'id')::bigint;
+  v_cs := current_setting('sn.cs')::bigint;
+  PERFORM pg_temp.sn_saet_slut();  -- formen kommer senere og må ikke lande i oprettelsens sæt
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Gammelopret Gl.', NULL, 'redaktion')
+    RETURNING id INTO v_form;
+  PERFORM pg_temp.sn_afvist('fortryd af gammel oprettelse efter navneform', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    '23503', NULL);
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) OR NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form AND place_id = v_a) THEN
+    RAISE EXCEPTION 'FEJL: afvist fortryd fjernede A eller formen';
+  END IF;
+END
+$t17b$;
+
+-- 17c. doedt_maerke: en redigering (sæt S) fjerner mærket [[place:A|…]] fra en fortælling; A slettes; fortryd af S ville
+-- genskabe et dødt mærke → FORTRYD_DOED_LINK: place A. Positivt: et sæt, der sletter A2 (lavere seq) og derefter fjerner
+-- mærket, fortrydes uden fejl (mærket genskabes før stedet, linkvagten kører efter alle inverser).
+DO $t17c$
+DECLARE v_a bigint; v_a2 bigint; v_p bigint; v_s bigint; v_s2 bigint; v_cs bigint; v_cs2 bigint; v_r jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Mærkekirke', 'kirke') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Mærkekirke to', 'kirke') RETURNING id INTO v_a2;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Karl Mærke', false) RETURNING id INTO v_p;
+  INSERT INTO public.story(subjekt_type, subjekt_id, tekst, skabt_af)
+    VALUES ('person', v_p, format('Døbt i [[place:%s|Mærkekirke]].', v_a), '11000000-0000-0000-0000-00000000ca03') RETURNING id INTO v_s;
+  INSERT INTO public.story(subjekt_type, subjekt_id, tekst, skabt_af)
+    VALUES ('person', v_p, format('Gift i [[place:%s|Mærkekirke to]].', v_a2), '11000000-0000-0000-0000-00000000ca03') RETURNING id INTO v_s2;
+  v_cs := pg_temp.sn_saet();
+  UPDATE public.story SET tekst = 'Døbt i kirken.' WHERE id = v_s;
+  PERFORM pg_temp.sn_saet_slut();
+  DELETE FROM public.place WHERE id = v_a;
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_afvist('fortryd genskaber dødt stedmærke', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_a));
+  PERFORM pg_temp.sn_afvist('fortryd genskaber dødt stedmærke (force)', format('SELECT public.red_fortryd_change_set(%s, true)', v_cs),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_a));
+  IF (SELECT tekst FROM public.story WHERE id = v_s) IS DISTINCT FROM 'Døbt i kirken.' THEN RAISE EXCEPTION 'FEJL: afvist fortryd ændrede teksten'; END IF;
+  -- Positivt: sletning af A2 (seq 1) og fjernelse af mærket (seq 2) i ét sæt.
+  v_cs2 := pg_temp.sn_saet();
+  DELETE FROM public.place WHERE id = v_a2;
+  UPDATE public.story SET tekst = 'Gift i kirken.' WHERE id = v_s2;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_vagter();
+  IF v_cs2 = v_cs THEN RAISE EXCEPTION 'FEJL: 17c genbrugte sættet'; END IF;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs2));
+  PERFORM pg_temp.sn_vagter();
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a2)
+     OR (SELECT tekst FROM public.story WHERE id = v_s2) IS DISTINCT FROM format('Gift i [[place:%s|Mærkekirke to]].', v_a2) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af et sæt, der genskaber både sted og mærke, gav %', v_r;
+  END IF;
+END
+$t17c$;
+
+-- 17d. doedt_polymorft: et sæt, der slettede en note med target_type 'Place' (typen gemmes rå), fortrydes, efter at
+-- stedet er slettet → FORTRYD_DOED_LINK: place A. Positivt: sletning af A2 (seq 1) og noten (seq 2) i ét sæt fortrydes
+-- uden fejl. Et eksisterende dødt link, som fortrydelsen ikke indfører, må blive stående.
+DO $t17d$
+DECLARE v_a bigint; v_a2 bigint; v_a3 bigint; v_n bigint; v_n2 bigint; v_n3 bigint; v_cs bigint; v_cs2 bigint; v_cs3 bigint;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Notested', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Notested to', 'by') RETURNING id INTO v_a2;
+  INSERT INTO public.place(navn, type) VALUES ('Notested tre', 'by') RETURNING id INTO v_a3;
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES (' Place', v_a, 'En note om stedet') RETURNING id INTO v_n;
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('place', v_a2, 'En note om sted to') RETURNING id INTO v_n2;
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('place', v_a3, 'En note om sted tre') RETURNING id INTO v_n3;
+  v_cs := pg_temp.sn_saet();
+  DELETE FROM public.note WHERE id = v_n;
+  PERFORM pg_temp.sn_saet_slut();
+  DELETE FROM public.place WHERE id = v_a;
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_afvist('fortryd genskaber polymorf henvisning til slettet sted', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_a));
+  IF EXISTS (SELECT 1 FROM public.note WHERE id = v_n) THEN RAISE EXCEPTION 'FEJL: afvist fortryd genskabte noten'; END IF;
+  -- Positivt.
+  v_cs2 := pg_temp.sn_saet();
+  DELETE FROM public.place WHERE id = v_a2;
+  DELETE FROM public.note WHERE id = v_n2;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs2));
+  PERFORM pg_temp.sn_vagter();
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a2) OR NOT EXISTS (SELECT 1 FROM public.note WHERE id = v_n2 AND target_id = v_a2) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af sted + note gav ikke begge tilbage';
+  END IF;
+  -- Eksisterende dødt link (lavet uden om vagterne): et sæt, der kun retter notens tekst, fortrydes uden fejl.
+  SET LOCAL session_replication_role = replica;
+  DELETE FROM public.place WHERE id = v_a3;
+  SET LOCAL session_replication_role = origin;
+  v_cs3 := pg_temp.sn_saet();
+  UPDATE public.note SET indhold = 'Rettet note om sted tre' WHERE id = v_n3;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs3));
+  IF (SELECT indhold FROM public.note WHERE id = v_n3) IS DISTINCT FROM 'En note om sted tre' THEN
+    RAISE EXCEPTION 'FEJL: fortryd af en tekstrettelse med et eksisterende dødt link lykkedes ikke';
+  END IF;
+  -- Ryd det døde link igen (resten af filen må ikke arve det).
+  DELETE FROM public.note WHERE id = v_n3;
+END
+$t17d$;
+
+-- 17e. doede_fk: fortryd, der ville sætte fact.sted_id, estate.godssted_id eller place.parent_id tilbage til et slettet
+-- sted, afvises med FORTRYD_DOED_LINK (ikke rå 23503 fra FK'en eller P0002 fra trg_place_domaene).
+DO $t17e$
+DECLARE v_a bigint; v_b bigint; v_g bigint; v_g2 bigint; v_par bigint; v_par2 bigint; v_barn bigint; v_p bigint; v_f bigint; v_e bigint;
+  v_cs bigint; v_cs2 bigint; v_cs3 bigint;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Faktasted gl.', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Faktasted ny', 'by') RETURNING id INTO v_b;
+  INSERT INTO public.place(navn, type) VALUES ('Godssted gl.', 'gods') RETURNING id INTO v_g;
+  INSERT INTO public.place(navn, type) VALUES ('Godssted ny', 'gods') RETURNING id INTO v_g2;
+  INSERT INTO public.place(navn, type) VALUES ('Forældersogn gl.', 'sogn') RETURNING id INTO v_par;
+  INSERT INTO public.place(navn, type) VALUES ('Forældersogn ny', 'sogn') RETURNING id INTO v_par2;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Barneby', 'by', v_par) RETURNING id INTO v_barn;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Ib Fortryd', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_a) RETURNING id INTO v_f;
+  INSERT INTO public.estate(navn, godssted_id) VALUES ('Fortrydgods tre', v_g) RETURNING id INTO v_e;
+  v_cs := pg_temp.sn_saet();
+  UPDATE public.fact SET sted_id = v_b WHERE id = v_f;
+  PERFORM pg_temp.sn_saet_slut();
+  v_cs2 := pg_temp.sn_saet();
+  UPDATE public.estate SET godssted_id = v_g2 WHERE id = v_e;
+  PERFORM pg_temp.sn_saet_slut();
+  v_cs3 := pg_temp.sn_saet();
+  UPDATE public.place SET parent_id = v_par2 WHERE id = v_barn;
+  PERFORM pg_temp.sn_saet_slut();
+  IF v_cs = v_cs2 OR v_cs2 = v_cs3 THEN RAISE EXCEPTION 'FEJL: 17e genbrugte et sæt'; END IF;
+  DELETE FROM public.place WHERE id IN (v_a, v_g, v_par);
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_afvist('fortryd sætter fact.sted_id til slettet sted', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_a));
+  PERFORM pg_temp.sn_afvist('fortryd sætter estate.godssted_id til slettet sted', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs2),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_g));
+  PERFORM pg_temp.sn_afvist('fortryd sætter place.parent_id til slettet sted', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs3),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_par));
+  IF (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_b OR (SELECT godssted_id FROM public.estate WHERE id = v_e) IS DISTINCT FROM v_g2
+     OR (SELECT parent_id FROM public.place WHERE id = v_barn) IS DISTINCT FROM v_par2 THEN
+    RAISE EXCEPTION 'FEJL: en afvist fortryd ændrede noget';
+  END IF;
+END
+$t17e$;
+
+-- 17f. forælder før barn (kendt begrænsning): et sæt, der sletter forælderen P (seq 1) før barnet C (seq 2) — kun muligt
+-- uden om writerne, da trg_place_slet_i_brug først kører ved commit — fortrydes baglæns: C genskabes først, mens P endnu
+-- ikke findes. Fortrydelsen afvises med FORTRYD_DOED_LINK: place P (ikke rå P0002 fra trg_place_domaene), selv om P
+-- ville komme tilbage senere i samme fortrydelse. Den almindelige orden (barn før forælder) fortrydes uden fejl.
+DO $t17f$
+DECLARE v_par bigint; v_barn bigint; v_par2 bigint; v_barn2 bigint; v_cs bigint; v_cs2 bigint;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Ordenssogn', 'sogn') RETURNING id INTO v_par;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Ordensby', 'by', v_par) RETURNING id INTO v_barn;
+  INSERT INTO public.place(navn, type) VALUES ('Ordenssogn to', 'sogn') RETURNING id INTO v_par2;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Ordensby to', 'by', v_par2) RETURNING id INTO v_barn2;
+  v_cs := pg_temp.sn_saet();
+  DELETE FROM public.place WHERE id = v_par;
+  DELETE FROM public.place WHERE id = v_barn;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_afvist('fortryd: forælder slettet før barnet', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    'P0001', format('FORTRYD_DOED_LINK: place %s', v_par));
+  v_cs2 := pg_temp.sn_saet();
+  DELETE FROM public.place WHERE id = v_barn2;
+  DELETE FROM public.place WHERE id = v_par2;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs2));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT parent_id FROM public.place WHERE id = v_barn2) IS DISTINCT FROM v_par2 THEN
+    RAISE EXCEPTION 'FEJL: fortryd af barn + forælder (almindelig orden) gav ikke begge tilbage';
+  END IF;
+END
+$t17f$;
 
 ROLLBACK;
 \echo 'OK test-steder-navneform'

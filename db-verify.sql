@@ -15726,8 +15726,8 @@ BEGIN
   END LOOP;
   -- Strukturlåsen (Task 3): de to låsefunktioner findes, er private uden klient-EXECUTE; hver funktion i public/private,
   -- der skriver place med statisk tekst eller kalder hjælperne saet_stedkoordinat/opret_godssted, tager strukturlåsen
-  -- (steder_struktur_laas()) eller er en hjælper med assert (assert_steder_struktur()). Midlertidig undtagelse:
-  -- red_fortryd_change_set (dynamisk DML via versionsregisteret; dækkes af en SQL-test, undtagelsen fjernes i Task 7).
+  -- (steder_struktur_laas()) eller er en hjælper med assert (assert_steder_struktur()). red_fortryd_change_set skriver
+  -- place dynamisk via versionsregisteret (regexen ser det ikke) og er derfor altid kandidat: den skal tage låsen (Task 7).
   FOREACH f IN ARRAY ARRAY[to_regprocedure('private.steder_struktur_laas()'), to_regprocedure('private.assert_steder_struktur()')] LOOP
     IF f IS NULL THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — private.steder_struktur_laas() eller private.assert_steder_struktur() mangler';
@@ -15743,9 +15743,9 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname IN ('public', 'private')
      AND (p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?place\M'
-          OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\(')
-     AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)'
-     AND NOT (n.nspname = 'public' AND p.proname = 'red_fortryd_change_set');
+          OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\('
+          OR (n.nspname = 'public' AND p.proname = 'red_fortryd_change_set'))
+     AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)';
   IF v_navn IS NOT NULL THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skriver place eller kalder hjælperne uden strukturlåsen (steder_struktur_laas() ved indgangen eller assert_steder_struktur() i en hjælper)', v_navn;
   END IF;
