@@ -2059,6 +2059,34 @@ BEGIN
 END
 $t20$;
 
+-- 20b. Samme for stedet (sted_id): overtager målet kildens sted, 7b-tjekkes målgodset og stedet (PLACE_7B_LAAST).
+DO $t20b$
+DECLARE v_ps bigint; v_fra bigint; v_til bigint; v_imp uuid; v_n int; v_r jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Stedoverby', 'by') RETURNING id INTO v_ps;
+  INSERT INTO public.estate(navn, slags, sted_id) VALUES ('Stedovergård', 'gård', v_ps) RETURNING id INTO v_fra;
+  INSERT INTO public.estate(navn, slags) VALUES ('Stedovergård dublet', 'gård') RETURNING id INTO v_til;
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'red_sammenlaeg_estate';
+  v_imp := pg_temp.sn_7b('place', jsonb_build_object('id', v_ps));
+  PERFORM pg_temp.sn_afvist('stedet overtages fra et 7b-låst sted', format('SELECT public.red_sammenlaeg_estate(%s, %s)', v_fra, v_til),
+    '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_7b_luk(v_imp);
+  v_imp := pg_temp.sn_7b('estate', jsonb_build_object('id', v_til));
+  PERFORM pg_temp.sn_afvist('stedet overtages af et 7b-låst gods', format('SELECT public.red_sammenlaeg_estate(%s, %s)', v_fra, v_til),
+    '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_7b_luk(v_imp);
+  IF (SELECT count(*) FROM public.change_set WHERE operation = 'red_sammenlaeg_estate') <> v_n
+     OR (SELECT sted_id FROM public.estate WHERE id = v_til) IS NOT NULL
+     OR EXISTS (SELECT 1 FROM public.relation WHERE subjekt_type = 'estate' AND subjekt_id = v_fra AND rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'FEJL: en 7b-afvist godssammenlægning (sted) skrev noget';
+  END IF;
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_estate(%s, %s)', v_fra, v_til));
+  IF v_r->>'sted' IS DISTINCT FROM 'overtaget' OR (SELECT sted_id FROM public.estate WHERE id = v_til) IS DISTINCT FROM v_ps THEN
+    RAISE EXCEPTION 'FEJL: stedet blev ikke overtaget efter lukkede vinduer: %', v_r;
+  END IF;
+END
+$t20b$;
+
 -- ---------- 19. forfædrekæden: cyklus og dybde valideres hele vejen op (Codex-review PR 1, fund 9) ----------
 -- trg_place_domaene og red_sammenlaeg_sted gik før højst 32 og 64 led op og godkendte, hvad de ikke nåede. Nu går begge
 -- hele kæden op med et besøgt-sæt: mødes stedet selv (eller en eksisterende cyklus), afvises ændringen; ender kæden ikke
