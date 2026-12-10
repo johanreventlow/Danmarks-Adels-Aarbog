@@ -18,6 +18,19 @@ Kun web; mobilen følger i #688. Ingen databaseændring.
 - Minikort og det forstørrede kort viser ingen tal og ingen boks. Seglene ligger i `@daa/map-style/tegn`, som ikke
   trækker grundkortet ind i startbundtet.
 
+## 2026-12-09 — Steder viser, hvem stedet handler om, og hvad bogen skriver (#602, PR #683)
+
+Første skridt i oprydningen af de snavsede stednavne (»ved Slesvig By«, »Adelgade s.st.«, »Kiel, 86 Aar«). Før kunne
+redaktøren placere et sted på kortet uden at se, hvem det handlede om.
+
+- **»Brugt af«** i Redaktion → Steder viser stedets fakta med person-link, faktatype og dato, mærkerne »levende« og
+  »tilbagetrukket«, og »Vis tekst« med bogens citat eller et biografiuddrag, hvor stednavnet er fremhævet. Vielser viser
+  parret. Godser viser ejere og underordnede steder.
+- **Filteret »Kun mistænkelige navne«** viser steder, hvis navn ligner fejl (præposition forrest, tal, forkortelse, »s.st.« m.fl.), med
+  årsagen pr. række.
+- **Database:** ny læsefunktion `red_sted_brug` kun for redaktionen; ingen data ændret (database-current-state §92).
+- Mobil følger i #664.
+
 ## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
 
 Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.
