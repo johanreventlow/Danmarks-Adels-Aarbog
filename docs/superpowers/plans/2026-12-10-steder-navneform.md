@@ -18,7 +18,8 @@ TypeScript, React (web, vitest), React Native/Expo (mobil, jest), `packages/core
 **Spec:** `docs/superpowers/specs/2026-12-10-steder-navneform-design.md` (læs hele; afsnitsnavne nedenfor henviser dertil)
 og `docs/decisions.md` »kirken er stedet« (2026-12-10).
 
-*Plan-review:* Codex 10/12 (IKKE KLAR, 19 fund) — alle indarbejdet i denne version; Opus' afvejning står i
+*Plan-review:* Codex 10/12 runde 1 (IKKE KLAR, 19 fund) og runde 2 (IKKE KLAR: 7b-klasse, 10 delvise, 2 nye
+MIDDEL) — alle indarbejdet; Opus' afvejning står i
 `## Afvejning af plan-reviewet` sidst.
 
 ## Global Constraints
@@ -114,7 +115,7 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
 - [ ] **Step 1: Testafsnit `model` (fejler før DDL):**
   - `stedform_norm(E'Kor­et  i\nX ')` = `'koret i x'`; `stedform_norm(E'Ekern-\nförde')` = `'ekernförde'`.
   - `er_relativ_ordlyd`: sand for `'Y Kirke s.st.'`, `'Kirke (smst.)'`, `'smst. (Altenhof)'`, `'Y, s. st.'`,
-    `'s.m.'`; falsk for `'Sankt Stefans Kirke'`, `'Smstrup'`, `'Kirkes.st.ed'`.
+    `'s.m.'`, `'Kirke s. å.'`; falsk for `'Sankt Stefans Kirke'`, `'Smstrup'`, `'Kirkes.st.ed'`.
   - To former med samme normaliserede tekst på samme sted → 23505; samme tekst på to steder → OK.
   - `DELETE FROM place` for et sted med form → 23503.
   - Invarianten (ejer, undertransaktion, `SET CONSTRAINTS ALL IMMEDIATE`): kobling til form på andet sted → fejl;
@@ -123,6 +124,8 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
   - Navneform med relativ ordlyd eller på et `relativ_henvisning`-sted → `PLACE_NAVNEFORM_RELATIV`.
   - Domæne: sted med barn eller form sat til `relativ_henvisning` → fejl; nyt sted med relativ forælder → fejl;
     nyt sted med `parent_id` til et ikke-eksisterende sted → `PLACE_FORAELDER_UKENDT`.
+  - CASCADE: sletning af et faktum (som ejer, i et ændringssæt) fjerner dets kobling; `change_event` har DELETE af
+    `fact_stedform` i samme sæt; formen står.
   - `place_henvisninger(id)` tæller navneformer; `kortred_7b_aaben('fact_stedform','{"fact_id":1}')` sand for en
     opdigtet åben `creation_import_write`-række; INSERT i begge tabeller logges i `change_event`.
   - Som anon/authenticated: `SELECT` fra begge tabeller → 0 rækker eller 42501 (deny-all før Task 2).
@@ -134,16 +137,19 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
   udskudt constraint-trigger `trg_fact_stedform_invariant` på `fact_stedform` (INSERT/UPDATE), `fact` (UPDATE OF
   sted_id) og `place_navneform` (UPDATE OF place_id), versionering (`version_pk_registry`: `('place_navneform',
   ARRAY['id'], '{}')`, `('fact_stedform', ARRAY['fact_id'], '{}')` + versionstriggere som for `place`), 7b-klasser
-  (begge `redaktionel` som `place`; se `creation_import_tabelklasse()`) + `trg_creation_import` + TRUNCATE-vagt,
+  (begge `slettes` som `place` og `fact` — importen kan oprette dem, og importens fortryd sletter dem; gyldige
+  klasser: `slettes|skelet|audit|midlertidig|aldrig`, `creation_import_tabelklasse()` ~27716) + `trg_creation_import` + TRUNCATE-vagt,
   `place_henvisninger` + FK-gren for `place_navneform.place_id`, `kortred_7b_aaben`-overload. Personsletning:
   kolonneklassifikation for begge tabeller (`fact_stedform`: `fact_id` = »fakta-barn, følger faktummet«,
   `navneform_id` = »steddata«; `place_navneform`: alle kolonner »steddata, intet person-id«).
 - [ ] **Step 4: Vagter:** `db-rls.sql`: `ENABLE ROW LEVEL SECURITY` + `REVOKE ALL ON … FROM anon, authenticated` (ingen
   politik endnu). `kort-spor2-koordinater` (6) + `relativ_henvisning`; FK-inventaret dér og i
-  `test-kort-spor2-henvisninger.sql` + `place_navneform(place_id)`. `test-person-purge.sql`: inventaret + genberegnet
-  MD5 (kommentér hvilke to tabeller, der ændrede den). Ny verify-enhed `steder-navneform` (katalog; udvides senere).
+  `test-kort-spor2-henvisninger.sql` + `place_navneform(place_id)`. `test-person-purge.sql`: inventaret; den låste MD5 i
+  `db-verify.sql` (~13429) genberegnes (kommentér hvilke to tabeller, der ændrede den). Ny verify-enhed `steder-navneform` (katalog; udvides senere).
   `test-steder-kontekst-upgrade.sh`: ingen krav om at blok eller enhed står sidst; katalogparitet efter blokken alene
-  sammenlignes med en reference bygget fra `a2ce435c` (dens egen leverance), fuld paritet kun efter alle blokke.
+  sammenlignes med en reference bygget fra `a2ce435c` (dens egen leverance), og verify efter blokken alene er
+  `a2ce435c`'s `db-verify.sql` (`git show a2ce435c:db-verify.sql`); nutidens fulde verify og fuld paritet kun efter
+  alle aktuelle blokke.
 - [ ] **Step 5: Kør** testfilen, `db-verify.sql` (inkl. `R37S8-2`, `c1`), `test-kort-spor2-henvisninger.sql`,
   `test-person-purge.sql`, `test-steder-kontekst-upgrade.sh … 7d7e8519` — alle grønne.
 - [ ] **Step 6: Spejl i blokken** (header som `steder-kontekst`) og kør blokken to gange på en base fra `a2ce435c`
@@ -162,8 +168,9 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
 
 - [ ] **Step 1: Testafsnit `laesning`** (kalder-matrix gæst/medlem/redaktion; opdigtede personer): offentlig død person
   med koblet detalje → 1 række for gæst; levende → 0 for gæst og medlem; vielse i familie med én levende partner → 0;
-  tom familie → 0; **id-sammenfald**: en synlig kobling, hvor `fact_id` = en skjult forms `id`, giver ikke adgang til
-  den skjulte form (både på `place_navneform` og viewet); `SELECT navneform FROM place_navneform` som anon og
+  tom familie → 0; **id-sammenfald**: en synlig kobling (offentligt faktum F → form A), hvor F's `id` = `id` på en
+  **anden** form B, der kun er koblet til et skjult faktum → gæst ser A, ikke B (både på `place_navneform` og
+  viewet); `SELECT navneform FROM place_navneform` som anon og
   authenticated → 42501; `red_sted_navneformer` som medlem → `Kun redaktion`, som redaktion → formerne med `antal_fakta`.
 - [ ] **Step 2: FAIL. Step 3: Implementér:** kolonne-grants (`fact_stedform(fact_id, navneform_id)`,
   `place_navneform(id, detalje)`) til anon/authenticated; politikker med **kvalificerede** kolonner:
@@ -179,8 +186,8 @@ frigivelse via et signal-tabel-UPDATE, ikke `pg_sleep`-gæt).
 **Files:** `schema.sql` (`private.saet_stedkoordinat` ~7007, `private.opret_godssted` ~7040, `red_placer_sted`
 ~29343, `red_placer_gods` ~29422), `tools/kort-wikidata/runbook.py` (~650: advisory-låse før `LOCK TABLE`),
 `docs/runbooks/2026-12-03-kort-spor2-fortryd.sql` (~65: advisory-låse før tabellåsen), `docs/database-current-state.md`
-(note ved kortceremonien ~626: den gemte datablok er kørt og hører til skemaet før `steder-navneform`; genkørt efter
-blokken fejler den rent med `STEDER_STRUKTUR_MANGLER`), `tests/sql/test-kort-spor2-kerne.sql` (~126: positive kald tager
+(note ved kortceremonien ~626: den gemte datablok er kørt, pensioneret og hører til skemaet før `steder-navneform`;
+må ikke genkøres — en ikke-anvendt klynge ville fejle med `STEDER_STRUKTUR_MANGLER`), `tests/sql/test-kort-spor2-kerne.sql` (~126: positive kald tager
 låsene), blokken, `db-verify.sql`; Create `tests/sql/test-steder-struktur-samtidig.sh`; test-afsnit `struktur`.
 
 **Interfaces:**
@@ -224,7 +231,7 @@ låsene), blokken, `db-verify.sql`; Create `tests/sql/test-steder-struktur-samti
   X giver ikke dubletform; NULL/blankt gammelt navn → ingen form; relativt sted omdøbes → ingen form; omdøb til
   navn+forælder+type som et andet sted → `PLACE_DUBLET`; tomt navn → `PLACE_NAVN_TOMT`; ukendt type →
   `PLACE_TYPE_UGYLDIG`; forælder = efterkommer → eksisterende cyklusfejl; relativ forælder → afvist; ukendt forælder
-  → `PLACE_FORAELDER_UKENDT`; `red_opret_sted` to gange → samme id, `ny=false`; anden type → `PLACE_TYPE_KONFLIKT`;
+  → `PLACE_FORAELDER_UKENDT` (også når forælderen netop er sammenlagt væk i et tidligere sæt); `red_opret_sted` to gange → samme id, `ny=false`; anden type → `PLACE_TYPE_KONFLIKT`;
   to eksisterende kandidater (indsat direkte som ejer) → `PLACE_FLERE_KANDIDATER`; medlem → `Kun redaktion`;
   7b-låst sted og 7b-låst ny forælder → `PLACE_7B_LAAST`; fortryd af omdøbningen (eget sæt) → gammelt navn, formen
   væk; fortryd af en oprettelse → stedet væk.
@@ -261,6 +268,7 @@ låsene), blokken, `db-verify.sql`; Create `tests/sql/test-steder-struktur-samti
     `PLACE_QID_KONFLIKT`, godssted-fejl via `trg_estate_godssted`, `PLACE_7B_LAAST` for hver række-art i listen ovenfor.
   - `punkt_forskel`: begge har punkt ~0,2 km fra hinanden → B's bevares, `afstand_km` ≈ 0,2.
   - `fortryd`: fortryd af sættet → A genskabt med navn, fakta, godser, barn og former; ingen ekstra rækker.
+  - `maalform_7b`: målets eksisterende form, der får nye koblinger, er 7b-låst → `PLACE_7B_LAAST`.
   - `estate_godssted`: `red_sammenlaeg_estate` med kildens `godssted_id` (test fejler før rettelsen).
 - [ ] **Step 2: Samtidighedsscriptet:** forløb 2 = A `red_sammenlaeg_sted(X→Y)` venter på signal, B `red_placer_sted(X)`
   blokeret; A committer → B fejler `KORTRED_STED_UKENDT`; forløb 3 = A sammenlægning, B `red_placer_gods` (der kalder
@@ -286,7 +294,7 @@ låsene), blokken, `db-verify.sql`; Create `tests/sql/test-steder-struktur-samti
   `'Y Kirke s.st.'` → `PLACE_NAVNEFORM_RELATIV`; `cardinality=201` → `PLACE_FOR_MANGE_FAKTA`; ukendt id →
   `PLACE_FAKTA_UKENDT`; relativt mål → `PLACE_RELATIV`; `p_detalje` uden `p_navneform` → `PLACE_DETALJE_UDEN_FORM`;
   fakta med koblinger flyttet uden ny form → koblingerne slettes (invarianten holder); 7b-låst faktum, 7b-låst kobling,
-  7b-låst relativt kildested → `PLACE_7B_LAAST`; fortryd → alt tilbage, R genskabt.
+  7b-låst genbrugsform, 7b-låst relativt kildested → `PLACE_7B_LAAST`; fortryd → alt tilbage, R genskabt.
 - [ ] **Step 2: FAIL. Step 3: Implementér. Step 4: grøn. Step 5: blok + lister, commit**
   `feat(db): flyt fakta mellem steder (red_flyt_fakta_sted)`.
 
@@ -305,9 +313,10 @@ undtagelse fra Task 3 fjernes; test-afsnit `fortryd`.
   - `doedt_maerke`: story-tekst med `[[place:A|…]]` → redigering, der fjerner mærket (sæt S) → A slettes → fortryd af
     S → `FORTRYD_DOED_LINK: place A`. Positivt: et sæt, der både genskaber A og mærket, fortrydes uden fejl.
   - `doedt_polymorft`: sæt, der slettede en `note` med `target_type='place', target_id=A`; A slettes; fortryd → `FORTRYD_DOED_LINK`.
-  - `laas`: i en **frisk** transaktion uden forudgående writer: `red_fortryd_change_set(steder-sæt)` → `pg_locks` viser
-    `daa-steder-struktur` i `ExclusiveLock` for egen backend; efter COMMIT er den væk; for et sæt uden stedtabeller vises
-    den ikke.
+  - `laas` (i samtidighedsscriptet, med committede sæt): session A kører `red_fortryd_change_set(steder-sæt)` i en
+    frisk transaktion og venter på signal før COMMIT; `pg_locks` viser `daa-steder-struktur` i `ExclusiveLock` for A;
+    B's `red_placer_sted` er blokeret af A (`observe`); efter A's COMMIT er låsen væk og B gennemføres; for et sæt
+    uden stedtabeller tager A ikke låsen.
 - [ ] **Step 2: FAIL. Step 3: Implementér:** efter den eksklusive `daa-fortryd-slet`: `steder_struktur_laas()`, hvis
   sættet har events i `place`, `place_navneform` eller `fact_stedform`; D-9 `maal_type IN (...)` + `'place'` med
   eksistenstjek; efter alle inverser: for hver genskabt/ændret række i et par fra `private.place_henvisning_par()` med
@@ -328,11 +337,12 @@ undtagelse fra Task 3 fjernes; test-afsnit `fortryd`.
   slettet** faktum (kendt via `fv`); en **anden** persons kobling fra samme ændringssæt bevares; navneformen står;
   familiefakta tilsvarende; `red_slet_oplysning` på en redaktionel påstand (`uforanderlig=false`) bag et koblet
   faktum bevarer koblingen. Samtidighed (concurrent-scriptet): purge og `red_flyt_fakta_sted` på samme faktum i begge
-  rækkefølger → den ene venter på strukturlåsen, ingen 40P01; gammel preview-hash efter en flytning → afvist; frisk
-  hash efter genindlæsning → OK.
+  rækkefølger → den ene venter på strukturlåsen, ingen 40P01; gammel preview-hash efter en flytning → afvist; gammel hash
+  efter en omkobling på samme `fact_id` (kun `navneform_id` skifter) → afvist; frisk hash efter genindlæsning → OK.
 - [ ] **Step 2: FAIL. Step 3: Implementér:** `red_slet_person_helt` tager `steder_struktur_laas()` lige efter
   narrativkontraktlåsen og **før** planen genberegnes; `fact_stedform` i inventar, preview, purgeplan (slettes før
-  `fact`) og historikklassifikation som andre `fact`-børn. **Step 4: grøn. Step 5: blok, commit**
+  `fact`) og historikklassifikation som andre `fact`-børn; planens hash binder hver koblings `(fact_id,
+  navneform_id)`; testens faste liste over slettegrafens steder (`test-person-purge.sql` ~134) opdateres. **Step 4: grøn. Step 5: blok, commit**
   `feat(db): personsletning tager koblinger til navneformer med`.
 
 ### Task 9: Opgraderingstest, REST-prøve, CI og prod
@@ -357,7 +367,9 @@ Modify `.github/workflows/ci.yml` (~803, ~1035).
   behov. Draft-PR `[MERGE IKKE – prod-DDL først]`, »mobil: følger i PR 2«.
 - [ ] **Step 6: Generalprøve (port før ja):** prod-kopi/stand-in; blokken alene i `psql -1`, mål tiden; verify-enheden
   grøn; REST-prøven mod kopiens REST; DDL-fortryd og blokken igen. Resultat i PR.
-- [ ] **Step 7: Prod (kun efter grøn CI, generalprøve og ja):** blokken alene, `get_advisors`, enheden grøn, `§93` i
+- [ ] **Step 7: Prod (kun efter grøn CI, generalprøve og ja):** først grundlagstjek (read-only): prod har
+  `steder-kontekst` (fx `red_sted_brug` og `private.sted_kerneord` findes) og ikke `place_navneform`; 7b-blokkens
+  status noteres; resultatet i PR'en. Så blokken alene, `get_advisors`, enheden grøn, `§93` i
   `docs/database-current-state.md` + changelog (docs-PR). Merge efter prod.
 
 ---
@@ -408,10 +420,13 @@ begivenhedsliste), `mobile/src/components/geoMapHtml.ts` (~115), `mobile/src/app
 
 **Interfaces:** Consumes Task 10 (`stedEtiket`, `GeoPoint.detalje`, `GeoPoint.factId`); `hentGeoDetaljer` som web.
 
-- [ ] **Step 1: Tests:** `hentGeoDetaljer`; begivenhedslisten i `StedIndholdVisning` viser `stedEtiket`; Review Focus 4;
+- [ ] **Step 1: Tests:** `hentGeoDetaljer`; begivenhedslisten i `StedIndholdVisning` viser `stedEtiket`; i personens
+  livsrejse (`person/[id].tsx` ~308: tryk på punkt) vises to detaljer + én uden ved samme kirke, også med lånt
+  koordinat; sted-id-links fra begivenheden peger stadig på kirken; Review Focus 4;
   `kort.test.ts` ~173 (samme partnersæt) uændret grøn; to fakta af samme type for samme person med hver sin detalje i
   personfokus → begge; gruppens/punktets og søgningens navn er kirkens.
-- [ ] **Step 2: FAIL. Step 3: Implementér:** afduplikeringsnøgle = (type, dato, deltagere, `stedEtiket`); `factId`
+- [ ] **Step 2: FAIL. Step 3: Implementér:** afduplikeringsnøglen i `kortSoegning.ts` ~48 bevares (inkl. `placeId`, `lat`, `lon`)
+  og får `detalje` tilføjet; `factId`
   bæres i personfokus. **Step 4: `npm test` (mobile) + `tsc --noEmit` + paritet.** **Step 5: commit**
   `feat(mobil): bogens detalje ved stedet i livsrejse og kort`.
 
@@ -420,19 +435,20 @@ begivenhedsliste), `mobile/src/components/geoMapHtml.ts` (~115), `mobile/src/app
 **Files:** `web/src/data/redaktionWrite.ts` (~909: nye `Change`-varianter + dispatcher til de fire RPC'er bag
 redaktionsgaten), `web/src/data/kortredaktoer.ts` (læseadapter `hentNavneformer`), `StedPlacering.tsx` (~66: siden
 ejer dry-run/resultat/genindlæsning — genbrug for de nye handlinger), `StedDetalje.tsx`, `StedBrug.tsx` (afkrydsning),
-`StedSoeg.tsx` (målvælger), Create `web/src/components/kortredaktoer/StedRet.tsx`; `paritet.test.ts` (registrér
-`red_sted_navneformer` og skrive-RPC'erne som web-only med henvisning til #664); tests i `__tests__/`.
+`StedSoeg.tsx` (målvælger), Create `web/src/components/kortredaktoer/StedRet.tsx`; `paritet.test.ts` (registrér kun
+`red_sted_navneformer` som web-only med henvisning til #664; skrivene går via dispatcheren); tests i `__tests__/`.
 
 **Interfaces:**
-- Produces: `Change`-varianter `{ kind: 'sted_ret', id, navn, type, parentId }`, `{ kind: 'sted_opret', navn, type,
-  parentId }`, `{ kind: 'sted_sammenlaeg', fra, til, detalje?, opslag? }`, `{ kind: 'sted_flyt_fakta', factIds, til,
-  navneform?, detalje? }`; `hentNavneformer(placeId): Promise<Navneform[]>`.
+- Produces: nye `art`-værdier `'retSted' | 'opretSted' | 'sammenlaegSted' | 'flytFaktaSted'` i `Change`
+  (`redaktionWrite.ts` ~104; samme form som `placerSted`: `subjektType`/`subjektId` udfyldt, felterne i `payload`), i
+  sættet ~907 (kan aldrig blive forslag) og med etiket ~949; dispatcherens dynamiske `rpc(call.fn, call.args)` og
+  eksisterende parametertjek dækker skrivene; `hentNavneformer(placeId): Promise<Navneform[]>`.
 
 - [ ] **Step 1: Tests:** sammenlæg-dialogen forudfylder »Detalje« (»koret i X Kirke« + mål »X Kirke« → »koret«); viser
   begge steders »Brugt af«; tekster: »Det gamle navn gemmes som navneform«, »Bogens ordlyd bevares, og
   sammenlægningen kan fortrydes«, »Detalje (vises på personen)«, »Detaljen beskriver stedet, ikke personen«; fejlkoder
   som danske sætninger (`PLACE_HAR_HENVISNINGER`, `PLACE_PLACER_MAAL_FOERST`, `PLACE_DETALJE_KONFLIKT`, `PLACE_DUBLET`);
-  »Flyt valgte til …« sender `sted_flyt_fakta` med de afkrydsede id'er; »Nyt sted« har en synlig indgang; navneformlisten
+  »Flyt valgte til …« sender `flytFaktaSted` med de afkrydsede id'er; »Nyt sted« har en synlig indgang; navneformlisten
   vises; hele sidens dry-run- og live-sti for hver variant.
 - [ ] **Step 2: FAIL. Step 3: Implementér. Step 4: `npm run test -w web`; e2e lokalt efter CLAUDE.md, resultat i PR.
   Step 5: commit** `feat(web): omdøb, opret, læg sammen og flyt fakta i Redaktion → Steder`.
@@ -446,8 +462,9 @@ Alle 19 fund er indarbejdet. Afvigelser fra Codex' forslag:
 - **#4 godsstedsgenbrug:** i stedet for at definere genbrug ved begge indgange afviser `opret_godssted` nu en dublet
   (`PLACE_DUBLET`) uden `p_place_id`; eksplicit genbrug via `p_place_id` er uændret. Ingen eksisterende punkt eller QID
   kan overskrives. Designet opdateres tilsvarende (»Dubletkontrol under låsen«).
-- **#5 den kørte kortdatablok:** ikke gjort kørbar igen; den er udført og dokumenteres som hørende til skemaet før
-  blokken (fejler rent, hvis nogen genkører den).
+- **#5 den kørte kortdatablok:** ikke gjort kørbar igen; den er udført og dokumenteres som pensioneret og hørende til
+  skemaet før blokken (må ikke genkøres; allerede anvendte klynger springes over, så den fejler kun, når en klynge
+  når en skrivehjælper).
 - **#7 personsletning:** løst med den generelle regel (strukturlåsen før planens genberegning), ikke en særskilt
   låseprotokol pr. række.
 - **#8 force:** designet kræver kun afvisning uden force; force-adfærden dokumenteres i stedet for at blive blokeret.
