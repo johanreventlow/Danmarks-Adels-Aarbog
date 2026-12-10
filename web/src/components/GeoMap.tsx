@@ -18,6 +18,7 @@ import { KortPynt } from './KortPynt';
 import { KortStedBoks, kortStedDeltagere } from './KortStedBoks';
 import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
 import { kortStedPopupTekst } from './kortPopupTekst';
+import { talStil } from './kortTalStil';
 import { kortValg } from './kortValg';
 import { registrerSeglBilleder } from './kortSeglBilleder';
 import { registrerTraeMoenster } from './traeMoenster';
@@ -70,8 +71,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
     'case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], '',
   ];
   const talOffset: ExpressionSpecification = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
-  const talFarve: ExpressionSpecification = ['case', erSamlet, '#fff', T.bordeaux];
-  const talHalo: ExpressionSpecification = ['case', erSamlet, 'rgba(0,0,0,0)', 'rgba(248,243,230,0.9)'];
+  const { farve: talFarve, halo: talHalo } = talStil({ bordeaux: T.bordeaux, inkMuted: T.inkMuted });
   map.addLayer({
     id: 'kort-graa', type: 'symbol', source: 'kort-graa',
     layout: {
@@ -135,16 +135,19 @@ export function GeoMap({
   const rammeRef = useRef<HTMLDivElement>(null);
   const [aaben, setAaben] = useState<AabenBoks | null>(null);
   const periodeRef = useRef(periode);
+  const tallRef = useRef(mode !== 'mini' && visTal);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const stedMapRef = useRef<Map<string, KortStedSamlet>>(new Map());
   const anvendRef = useRef<(() => void) | null>(null);
+  // Sidste udsnit, kortet blev tilpasset til: lagskift og tal-skift må ikke kaste læseren tilbage til hele udsnittet.
+  const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean } | null>(null);
   const tallene = mode !== 'mini' && visTal;
   const samling: KortSamling = useMemo(
     () => samlKortSteder(points, { lag, periode, visUdenAar }),
     [points, lag, periode, visUdenAar],
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
-  useEffect(() => { callbacksRef.current = { onVaelgPerson, onVaelgGods }; periodeRef.current = periode; });
+  useEffect(() => { callbacksRef.current = { onVaelgPerson, onVaelgGods }; periodeRef.current = periode; tallRef.current = tallene; });
   const lukBoks = useCallback(() => setAaben(null), []);
 
   // Kort oprettes ÉN gang pr. mount — data-opdateringer sker via separat effect.
@@ -196,6 +199,11 @@ export function GeoMap({
         const hoejde = rammeRef.current?.clientHeight ?? 0;
         setAaben({ sted, ...kortBoksPlacering(x, y, bredde, hoejde) });
       });
+      // Klik på tomt kort lukker boksen (klik på et segl rammer sted-/klyngelaget og lader boksen være).
+      const klikbare = mode === 'explorer' ? KLIKLAG : KLIKLAG.filter((l) => l !== 'kort-klynger');
+      map.on('click', (e) => {
+        if (map.queryRenderedFeatures(e.point, { layers: klikbare }).length === 0) setAaben(null);
+      });
       map.on('movestart', () => setAaben(null));
       map.on('mouseenter', KLIKLAG, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', KLIKLAG, () => {
@@ -211,14 +219,14 @@ export function GeoMap({
           return;
         }
         popup.setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number])
-          .setText(kortStedPopupTekst(sted, periodeRef.current))
+          .setText(kortStedPopupTekst(sted, periodeRef.current, tallRef.current))
           .addTo(map);
       });
     };
 
     map.on('load', () => {
       // Lagene tilføjes først, når billederne er registreret (ellers kan MapLibre ikke finde ikonerne).
-      registrerSeglBilleder(map).catch(() => {}).then(() => {
+      registrerSeglBilleder(map).catch((err) => { console.warn('Kortets tegn kunne ikke indlæses', err); }).then(() => {
         if (afmonteret) return;
         tilfoejLag(map, mode, tallene);
         tilfoejInteraktion();
@@ -253,17 +261,21 @@ export function GeoMap({
       graa.setData({ type: 'FeatureCollection', features: samling.graa.map((s) => stedFeature(s, true, tallene)) });
       const vist = samling.steder.length ? samling.steder : samling.graa;
       const bounds = boundsOf(vist.flatMap((s) => s.punkter));
-      if (bounds) {
+      const periodeNoegle = periode ? `${periode.fra}-${periode.til}` : '';
+      const sidste = tilpasRef.current;
+      const skalTilpasses = !sidste || sidste.points !== points || sidste.periode !== periodeNoegle || sidste.visUdenAar !== visUdenAar;
+      if (bounds && skalTilpasses) {
+        tilpasRef.current = { points, periode: periodeNoegle, visUdenAar };
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
           // Minikortet stopper ved byniveau, så kobberstikket ses med omegn frem for gader (PE 2/12).
-          { padding: mode === 'mini' ? 24 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
+          { padding: mode === 'mini' ? 36 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
         );
       }
     };
     anvendRef.current = anvend;
     anvend();
-  }, [samling, tallene, mode]);
+  }, [samling, tallene, mode, points, periode, visUdenAar]);
 
   // Fast forklaring af de hule segl (PE 3/12, valg c): vises kun, når mindst ét vist sted er omtrentligt, og ikke i
   // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.

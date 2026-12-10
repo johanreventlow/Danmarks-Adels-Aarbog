@@ -31,6 +31,9 @@ vi.mock('maplibre-gl', () => {
     }
     easeTo() {}
     fitBounds() {}
+    queryRenderedFeatures() {
+      return [];
+    }
     remove() {}
     scrollZoom = { disable() {} };
     dragPan = { disable() {} };

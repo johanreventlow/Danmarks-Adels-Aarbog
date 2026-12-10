@@ -60,13 +60,19 @@ async function monter(
   const onVaelgPerson = vi.fn();
   const onVaelgGods = vi.fn();
   const metoder = opts.udenCallbacks ? {} : { onVaelgPerson, onVaelgGods, personNavn: (id: string) => `Navn ${id}` };
-  render(<GeoMap points={points} mode={opts.mode ?? 'explorer'} lag={opts.lag} periode={opts.periode}
-    visUdenAar={opts.visUdenAar} visTal={opts.visTal} {...metoder} />);
+  const fitBounds = vi.spyOn(mapProto, 'fitBounds');
+  const traek = (p: GeoPoint[], o: typeof opts) => (
+    <GeoMap points={p} mode={o.mode ?? 'explorer'} lag={o.lag} periode={o.periode}
+      visUdenAar={o.visUdenAar} visTal={o.visTal} {...metoder} />
+  );
+  const { rerender } = render(traek(points, opts));
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
   await new Promise((r) => setTimeout(r, 0));
   const udloes = (ev: string, layer: string, e?: unknown) =>
     handlers.filter((h) => h.ev === ev && (h.lag === layer || (Array.isArray(h.lag) && h.lag.includes(layer)))).forEach((h) => h.fn(e));
-  return { lag, kilder, data, setText, fjern, udloes, onVaelgPerson, onVaelgGods, addImage };
+  const udloesKort = (ev: string, e?: unknown) => handlers.filter((h) => h.ev === ev && h.lag === null).forEach((h) => h.fn(e));
+  const gengiv = (p: GeoPoint[], o: typeof opts) => rerender(traek(p, o));
+  return { lag, kilder, data, setText, fjern, udloes, udloesKort, gengiv, fitBounds, onVaelgPerson, onVaelgGods, addImage };
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -231,6 +237,61 @@ describe('GeoMap (kort spor 4)', () => {
     expect(setText).toHaveBeenNthCalledWith(2, expect.stringContaining('Købstad'));
     udloes('mouseleave', 'kort-steder');
     expect(fjern).toHaveBeenCalled();
+  });
+
+  it('hover i minikortet nævner ikke antal (tallene er slået fra)', async () => {
+    const { setText, udloes } = await monter([SIKKER, SIKKER_DOED], { mode: 'mini' });
+    udloes('mousemove', 'kort-steder', klik(SIKKER));
+    expect(setText).toHaveBeenCalledWith('Købstad');
+  });
+
+  it('hover i explorer nævner antal', async () => {
+    const { setText, udloes } = await monter([SIKKER, SIKKER_DOED]);
+    udloes('mousemove', 'kort-steder', klik(SIKKER));
+    expect(setText).toHaveBeenCalledWith('Købstad · 2 personer/godser');
+  });
+
+  it('lagskift sætter data igen, men tilpasser ikke udsnittet; periodeskift gør', async () => {
+    const punkter = [SIKKER, SIKKER_DOED];
+    const { data, gengiv, fitBounds } = await monter(punkter, { lag: ['foedsel', 'doed'] });
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    const foer = data['kort-steder'];
+    gengiv(punkter, { lag: ['doed'] });
+    expect(data['kort-steder']).not.toBe(foer);
+    expect(data['kort-steder'].features[0].properties).toMatchObject({ art: 'doed' });
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    gengiv(punkter, { lag: ['doed'], periode: { fra: 1700, til: 1750 } });
+    expect(fitBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it('minikortet bruger 36 px padding, explorer 60', async () => {
+    const mini = await monter([SIKKER], { mode: 'mini' });
+    expect(mini.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 36 }));
+    cleanup();
+    const stor = await monter([SIKKER]);
+    expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60 }));
+  });
+
+  it('klik på tomt kort lukker boksen; klik på et segl gør ikke', async () => {
+    const { udloes, udloesKort } = await monter([SIKKER, SIKKER_DOED]);
+    const rammer = vi.spyOn(mapProto, 'queryRenderedFeatures');
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    rammer.mockReturnValue([{}] as never);
+    act(() => udloesKort('click', { point: { x: 1, y: 1 } }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    rammer.mockReturnValue([]);
+    act(() => udloesKort('click', { point: { x: 1, y: 1 } }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('en fejlet indlæsning af tegn advares om i konsollen', async () => {
+    const { registrerSeglBilleder } = await import('../kortSeglBilleder');
+    const fejl = new Error('billede');
+    vi.mocked(registrerSeglBilleder).mockReturnValueOnce(Promise.reject(fejl));
+    const advar = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await monter([SIKKER]);
+    expect(advar).toHaveBeenCalledWith('Kortets tegn kunne ikke indlæses', fejl);
   });
 
   it('en fast forklaring vises kun med mindst ét omtrentligt sted (ikke i minikortet)', async () => {

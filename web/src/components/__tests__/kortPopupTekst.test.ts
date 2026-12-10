@@ -92,4 +92,10 @@ describe('kortStedPopupTekst', () => {
   it('usikkert sted får »omtrentlig placering«', () => {
     expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'))).toBe('Vesterby · 2 personer/godser · omtrentlig placering');
   });
+
+  it('uden antal (medAntal=false): kun navn, og evt. omtrentlig placering', () => {
+    const flere = [vesterby('1'), vesterby('2')];
+    expect(kortStedPopupTekst(sted(flere, 2), null, false)).toBe('Vesterby');
+    expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'), null, false)).toBe('Vesterby · omtrentlig placering');
+  });
 });

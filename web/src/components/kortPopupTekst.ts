@@ -24,8 +24,9 @@ export function kortPopupTekst(p: GeoPoint, periode?: Periode | null): string {
 }
 
 /** Hover-tekst for et samlet sted: ét punkt som før; ellers navn, antal og om placeringen er omtrentlig. */
-export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | null): string {
+export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | null, medAntal = true): string {
   if (sted.punkter.length === 1) return kortPopupTekst(sted.punkter[0], periode);
   const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
-  return `${sted.navn} · ${sted.antal} ${enhed}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
+  const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
+  return `${sted.navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
 }
