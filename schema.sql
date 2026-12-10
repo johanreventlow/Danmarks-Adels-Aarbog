@@ -3855,22 +3855,29 @@ CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF p
 -- koblinger, den berører.
 CREATE OR REPLACE FUNCTION private.check_fact_stedform_invariant()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fact_stedform_invariant$
-DECLARE v_fact bigint; v_noegle bigint;
+DECLARE v_fact bigint;
 BEGIN
-  -- NEW's felter slås op statisk pr. tabel, så nøglen vælges i en gren pr. tabel (fact_stedform: fact_id; fact og
-  -- place_navneform: id).
-  IF TG_TABLE_NAME = 'fact_stedform' THEN v_noegle := NEW.fact_id;
-  ELSE v_noegle := (to_jsonb(NEW) ->> 'id')::bigint;
+  -- NEW's felter slås op statisk pr. tabel, så hver gren har sin egen forespørgsel (og sit eget indeks/sin egen PK).
+  IF TG_TABLE_NAME = 'fact_stedform' THEN
+    SELECT s.fact_id INTO v_fact
+      FROM public.fact_stedform s
+      JOIN public.fact f ON f.id = s.fact_id
+      JOIN public.place_navneform n ON n.id = s.navneform_id
+     WHERE s.fact_id = NEW.fact_id AND f.sted_id IS DISTINCT FROM n.place_id;
+  ELSIF TG_TABLE_NAME = 'fact' THEN
+    SELECT s.fact_id INTO v_fact
+      FROM public.fact_stedform s
+      JOIN public.fact f ON f.id = s.fact_id
+      JOIN public.place_navneform n ON n.id = s.navneform_id
+     WHERE s.fact_id = NEW.id AND f.sted_id IS DISTINCT FROM n.place_id;
+  ELSE
+    SELECT s.fact_id INTO v_fact
+      FROM public.fact_stedform s
+      JOIN public.fact f ON f.id = s.fact_id
+      JOIN public.place_navneform n ON n.id = s.navneform_id
+     WHERE s.navneform_id = NEW.id AND f.sted_id IS DISTINCT FROM n.place_id
+     LIMIT 1;
   END IF;
-  SELECT s.fact_id INTO v_fact
-    FROM public.fact_stedform s
-    JOIN public.fact f ON f.id = s.fact_id
-    JOIN public.place_navneform n ON n.id = s.navneform_id
-   WHERE f.sted_id IS DISTINCT FROM n.place_id
-     AND CASE TG_TABLE_NAME WHEN 'fact_stedform' THEN s.fact_id = v_noegle
-                            WHEN 'fact' THEN s.fact_id = v_noegle
-                            ELSE s.navneform_id = v_noegle END
-   LIMIT 1;
   IF v_fact IS NOT NULL THEN
     RAISE EXCEPTION 'PLACE_STEDFORM_INVARIANT: faktum % bruger en navneform, der ikke hører til faktummets sted', v_fact
       USING ERRCODE = '23514';
@@ -3889,11 +3896,11 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid = 'public.fact'::regclass AND t.tgname = 'trg_fact_stedform_invariant') THEN
     CREATE CONSTRAINT TRIGGER trg_fact_stedform_invariant AFTER UPDATE OF sted_id ON public.fact
-      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.check_fact_stedform_invariant();
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.sted_id IS DISTINCT FROM NEW.sted_id) EXECUTE FUNCTION private.check_fact_stedform_invariant();
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid = 'public.place_navneform'::regclass AND t.tgname = 'trg_fact_stedform_invariant') THEN
     CREATE CONSTRAINT TRIGGER trg_fact_stedform_invariant AFTER UPDATE OF place_id ON public.place_navneform
-      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.check_fact_stedform_invariant();
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.place_id IS DISTINCT FROM NEW.place_id) EXECUTE FUNCTION private.check_fact_stedform_invariant();
   END IF;
 END
 $fact_stedform_invariant_trigger$;

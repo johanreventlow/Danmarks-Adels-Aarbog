@@ -15575,6 +15575,7 @@ BEGIN
                       AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgconstraint <> 0 AND t.tgdeferrable AND t.tginitdeferred
                       AND t.tgfoid = to_regprocedure('private.check_fact_stedform_invariant()')
                       AND (t.tgtype & (1 | 2 | 16)) = (1 | 16)   -- ROW, AFTER (ikke BEFORE), UPDATE
+                      AND ((v_navn = '' AND t.tgqual IS NULL) OR (v_navn <> '' AND t.tgqual IS NOT NULL))   -- WHEN (OLD.x IS DISTINCT FROM NEW.x) på fact og place_navneform
                       AND (v_navn = '' OR (SELECT string_agg(a.attname, ',') FROM pg_attribute a
                                             WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = v_navn)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — den udskudte invariant trg_fact_stedform_invariant på % mangler eller er ikke AFTER UPDATE (OF %) DEFERRABLE INITIALLY DEFERRED', v_rel, v_navn;

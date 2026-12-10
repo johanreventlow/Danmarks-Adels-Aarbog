@@ -187,9 +187,25 @@ SELECT pg_temp.sn_afvist_ejer('place_navneform.place_id ændret, så det koblede
   format('UPDATE public.place_navneform SET place_id = %s WHERE id = %s', pg_temp.sn_id('b'), pg_temp.sn_id('na')),
   '23514', 'PLACE_STEDFORM_INVARIANT', true);
 -- Uden »straks« er overtrædelsen udskudt: først ved SET CONSTRAINTS (eller COMMIT) afvises den.
-SELECT pg_temp.sn_afvist_ejer('udskudt: faktum flyttet uden kobling, afvist ved kontrolpunktet',
-  format('UPDATE public.fact SET sted_id = %s WHERE id = %s', pg_temp.sn_id('b'), pg_temp.sn_id('f1')),
-  '23514', 'PLACE_STEDFORM_INVARIANT', true);
+DO $t4u$
+DECLARE v_state text; v_msg text;
+BEGIN
+  BEGIN
+    UPDATE public.fact SET sted_id = pg_temp.sn_id('b') WHERE id = pg_temp.sn_id('f1');   -- ingen fejl: vagten er udskudt
+    BEGIN
+      SET CONSTRAINTS ALL IMMEDIATE;                                                      -- kontrolpunktet: nu afvises den
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+    END;
+    RAISE EXCEPTION 'ROLLBACK_PROEVE';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'ROLLBACK_PROEVE' THEN RAISE; END IF;
+  END;
+  IF v_state IS DISTINCT FROM '23514' OR strpos(v_msg, 'PLACE_STEDFORM_INVARIANT') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: udskudt vagt: ventede PLACE_STEDFORM_INVARIANT ved SET CONSTRAINTS, fik % / %', v_state, v_msg;
+  END IF;
+END
+$t4u$;
 
 -- Flertrinsflytning i én transaktion: faktum og form flyttes til Testgård (som ikke har en samme-tekst-form) og
 -- koblingen består; ingen afvisning ved kontrolpunktet (COMMIT).
