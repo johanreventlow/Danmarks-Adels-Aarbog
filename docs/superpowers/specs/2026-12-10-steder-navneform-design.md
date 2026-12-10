@@ -101,7 +101,10 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
   (`PLACE_DETALJE_KONFLIKT`); samme eller tom detalje på den ene side → den udfyldte bruges, **men kun når den
   tomme forms eneste koblinger er dem, kaldet selv (om)kobler**. Har formen andre koblinger, afvises udfyldningen
   (`PLACE_DETALJE_KONFLIKT`), så en detalje skrevet ved ét faktum aldrig bliver synlig via et andet (Codex-review
-  PR 1, runde 2). `opslag = false` vinder, når to former med samme tekst samles.
+  PR 1, runde 2). `opslag = false` vinder, når to former med samme tekst samles. **Detaljen skal stå i navneformens egen ordlyd**
+  (normaliseret delstreng; trigger på `place_navneform`, `PLACE_DETALJE_UDENFOR_ORDLYD`). Alle fakta, der er koblet til
+  en form, har formens ordlyd i deres egen kilde, så en detalje kan aldrig vandre fra ét faktum til et andet
+  (Codex-review PR 1, runde 3).
 - 7b S9 slår op på normaliseret form i `place.navn` (`type IS DISTINCT FROM 'relativ_henvisning'`, så steder med
   NULL-type tæller med) ∪
   `place_navneform.navneform WHERE opslag` på tværs af steder — samme bindingsregel på begge grene: ét sted → bind; flere steder → redaktørkø (som spec §S9). Nye og omdøbte navne er dermed søgbare uden ekstra skrivning.
