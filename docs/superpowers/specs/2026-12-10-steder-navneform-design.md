@@ -5,9 +5,9 @@ fase 2 (prøvearket, projektejerens godkendelse af 328/328 forslag 10/12; arket 
 bogens ordlyd pr. faktum). Planen: `~/.claude/plans/…284b91db….md` fase 3.
 
 Reviewbudget: 1 Codex-runde på denne spec + 1 på diff'en; Opus afvejer fundene; +1 runde kun ved HØJ.
-*Brugt 10/12:* runde 1 NO-GO (11 fund), runde 2 (lukning) 4 lukket, 7 delvist, 3 nye. Resten er lukket med generelle
-regler uden flere runder (strukturlåsen, fortryds stedtjek, stabile nøgler i fase 4-planen); diff-reviewet i
-implementeringen efterprøver dem.
+*Brugt 10/12:* runde 1 NO-GO (11 fund), runde 2 (lukning) 4 lukket, 7 delvist, 3 nye; runde 3 (projektejerens ja til
+ekstra runder) 6 af 10 lukket, rest delvist på smallere punkter + 1 HØJ om låsens indgang. Alt er indarbejdet; flere
+spec-runder stoppes efter stopreglen (faldende alvor), og diff-reviewet i implementeringen efterprøver reglerne.
 
 ## Roadmap-kobling (adgangskravene i `roadmap.md`)
 
@@ -99,7 +99,8 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
   (fund 3); med RESTRICT fejler den inverse DELETE i stedet.
 - **Detaljekonflikt:** findes formen allerede på målet med en *anden* detalje, afviser writeren
   (`PLACE_DETALJE_KONFLIKT`); samme eller tom detalje på den ene side → den udfyldte bruges.
-- 7b S9 slår op på normaliseret form i `place.navn` (kun steder, der ikke er `relativ_henvisning`) ∪
+- 7b S9 slår op på normaliseret form i `place.navn` (`type IS DISTINCT FROM 'relativ_henvisning'`, så steder med
+  NULL-type tæller med) ∪
   `place_navneform.navneform WHERE opslag` på tværs af steder — samme bindingsregel på begge grene: ét sted → bind; flere steder → redaktørkø (som spec §S9). Nye og omdøbte navne er dermed søgbare uden ekstra skrivning.
 - **Læsning for redaktøren:** kolonne-grants skjuler `navneform`-teksten for klienterne (se Læseadgang), så
   StedDetaljes liste over navneformer læses gennem en navngiven definer-funktion `red_sted_navneformer(p_place_id)`
@@ -120,8 +121,10 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
   beholder første navn (`mobile/src/data/kort.ts`), og to personer kan ligge i hver sin del af samme kirke. Punktet og
   søgningen bruger fortsat kirkens kanoniske navn; livsrejsens linje og punktets begivenhedsliste viser
   »Slesvig Domkirke (koret)«. Mobilens personfokus og begivenhedsliste afduplikerer i dag uden faktum-id
-  (`mobile/src/data/kortSoegning.ts`, `kort.ts`); begge nøgler får `fact_id` med, så to fakta af samme type for samme
-  person med hver sin detalje ikke slås sammen. Test også en familievielse. `buildGeo` får `fact_id → detalje` som felt på begivenheden. Test: to forskellige
+  (`mobile/src/data/kortSoegning.ts`, `kort.ts`). `fact_id` bæres gennem personfokus, men den viste liste samler
+  fortsat begivenheder, hvor type, dato, deltagere **og vist sted inkl. detalje** er ens (fx samme vielse fra to
+  udgaver); kun forskellig detalje holder dem adskilt. Den eksisterende test for samme partnersæt
+  (`mobile/src/data/__tests__/kort.test.ts`) bevares; nyt tilfælde: samme vielse, forskellige detaljer. `buildGeo` får `fact_id → detalje` som felt på begivenheden. Test: to forskellige
   detaljer + ét faktum uden detalje ved samme kirke, og en lånt (forælder-)koordinat, i begge klienter.
 
 ### Fælles for begge tabeller
@@ -162,10 +165,23 @@ Alle: `current_rolle()='redaktion'`, `pg_advisory_xact_lock_shared('daa-fortryd-
 **Generel regel: stedstrukturen skrives serielt (Codex-runde 2, fund 4/8/N1).** Hver vej, der opretter, omdøber,
 flytter eller sletter et sted, eller ændrer `parent_id`/`type` — de fire nye writere, `private.opret_godssted` og
 `private.saet_stedkoordinat` (ændrer `type`; kortredaktørens writere går gennem den), og 7b's oprettelse af steder i
-S9 — tager som det første **eksklusivt**. *Målt i `schema.sql` 10/12:* de to private funktioner er de eneste
-eksisterende skriveveje til `place` i databasen; resten er loaderen (frosset) og engangsrettelser i migrationsblokke. Verify får en
-kontrol, der lister funktioner med `INSERT/UPDATE/DELETE … place` og kræver strukturlåsen i dem.
-`pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0))` (efter den delte fortryd/slet-lås). Dermed kan to
+S9 — er dækket af **eksklusivt** `pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0))`. *Målt i
+`schema.sql` 10/12:* de to private funktioner er de eneste direkte skriveveje til `place`; derudover skriver fortryd
+(`red_fortryd_change_set`, også 7b-fortryd) `place` dynamisk via versionsregisteret, og resten er loaderen (frosset)
+og engangsrettelser i migrationsblokke.
+
+**Låsen tages ved indgangen, ikke i hjælperne (Codex-runde 3, HØJ).** Tages den inde i `saet_stedkoordinat`/
+`opret_godssted`, kan kortredaktøren holde stedrækken og vente på strukturlåsen, mens en sammenlægning holder
+strukturlåsen og venter på rækken. Fast rækkefølge ved **alle indgange** (klientkaldbare `red_*`-RPC'er, kortets
+writere, gods-RPC'en, kortceremoniens og fase 4's runnere, 7b's S9): `daa-fortryd-slet` (delt; eksklusiv i fortryd,
+efter narrativkontraktlåsen som i dag) → `daa-steder-struktur` (eksklusiv) → tabel- og rækkelåse. Fortryd tager
+strukturlåsen, når sættet rører `place`, `place_navneform` eller `fact_stedform`. En runner tager begge advisory-låse i
+den rækkefølge før første RPC-kald, og RPC'erne genbruger dem (advisory-låse er re-entrante i samme transaktion).
+Hjælperne **asserter** blot, at strukturlåsen holdes (`pg_locks` for egen backend), og fejler ellers. Verify-kontrol:
+hver funktion, der skriver `place` (statisk tekst) eller kalder hjælperne, tager låsen eller er en hjælper med assert;
+fortryds dynamiske DML dækkes af en SQL-test.
+
+Dermed kan to
 strukturændringer ikke krydse hinanden: ingen deadlock mellem sammenlægning og `opret_godssted` uanset rækkeorden,
 ingen ny barn-række ind i et sted under sammenlægning, og ingen to samtidige oprettelser/omdøbninger, der begge finder
 nul kandidater med samme navn. Rækkelåsene i id-orden beholdes for kollisioner med *andre* writere (fakta, godser).
@@ -174,7 +190,21 @@ Konflikten er lille: én redaktør og fase 4-runneren, der ikke kører samtidig.
 
 **`fact_stedform`-invarianten** (navneformens `place_id` = faktummets `sted_id`) håndhæves af en udskudt
 constraint-trigger på alle tre skriveveje: `fact` (ændring af `sted_id`), `place_navneform` (ændring af `place_id`) og
-`fact_stedform` (insert/update).
+`fact_stedform` (insert/update). En trigger på `place_navneform` (insert/update af `place_id`/`navneform`) håndhæver
+desuden, at stedet ikke er `relativ_henvisning`, og at formen ikke rummer en relativ markør — så reglen gælder også ved
+indirekte skrivning (flytning ved sammenlægning, fortryd).
+
+**Dubletkontrol under låsen:** `red_ret_sted` afviser en omdøbning/flytning, der giver samme normaliserede navn +
+forælder + type som et eksisterende sted (`PLACE_DUBLET`, med id; redaktøren bruger sammenlægning).
+`opret_godssted` får samme kandidatkontrol, før den indsætter.
+
+**7b-tjekket** (`private.kortred_7b_aaben`) matcher i dag kun `{"id": …}`; det udvides til tabellens rigtige PK som
+JSONB (`{fact_id}` for `fact_stedform`), og et nyt barn eller en ny kobling til en importeret række, hvis
+importvindue er åbent, afvises (det ville blokere 7b-fortryd).
+
+**Kendt rest:** polymorfe henvisninger til et sted (inkl. medlemsforslag i `suggestion`), der oprettes af andre
+writere *samtidig* med en sammenlægning og committer efter den, kan blive døde. Vagten ved commit fanger alt, der er
+committet før. Samme rest gælder enhver stedsletning i dag; det kræver samtidige skrivere og løses med R37B-6.
 
 | Writer | Gør | Afviser |
 |---|---|---|
@@ -208,6 +238,8 @@ først. Det er en regel, ikke en mangel: opstår behovet, får hver reference si
 2. `p_fra`'s navneformer flyttes til `p_til` (`place_id` opdateres; deres koblinger følger med uændret). Sammenfaldende
    normaliseret form på målet → koblingerne flyttes til målets form; modstridende detaljer → `PLACE_DETALJE_KONFLIKT`.
    `p_fra`'s eget navn bliver en ny navneform på målet med `detalje = p_detalje` (findes den, gælder konfliktreglen).
+   Er `p_fra.navn` NULL eller blankt, oprettes ingen form; er `p_detalje` samtidig udfyldt, afvises kaldet
+   (`PLACE_DETALJE_UDEN_FORM`), fordi detaljen ikke har noget at hænge på.
 3. Fakta med `sted_id = p_fra` får `sted_id = p_til`. Fakta **uden** kobling får en `fact_stedform`-række til
    `p_fra`'s navneform, når den har en detalje (»Kbhvn.« → København behøver ingen); fakta, der allerede er koblet
    (fra en tidligere sammenlægning), beholder deres egen form og detalje.
@@ -271,14 +303,16 @@ pr. klynge) — fund 7–8:
   forældre og **stabile nøgler** for nye steder (fx `ny:Plön Kreis|amt|∅`), som runneren i transaktionen opløser til
   `red_opret_sted`'s retur-id og bruger videre; kortlægningen nøgle → id står i kvitteringen. Planen rummer endelige
   forældre, rækkefølge og et før-billede: sted-id, navn, type, forælder og **de konkrete faktum-id'er med deres
-  synlighed** (`levende`/`privat` på faktummets person/familie) pr. berørt sted.
+  synlighed** — resultatet af `entitet_offentlig` for faktummets subjekt (den samme gate som RLS, `db-rls.sql`),
+  ikke kun `levende`/`privat` — pr. berørt sted. Under kørslen holdes subjekternes rækker låst til commit.
   Godkendelsen hash-binder **begge** inputfiler og planfilen.
 - **Genkontrol under lås:** før første skrivning i hver klynge tages strukturlåsen, rækkerne låses, og før-billedet
   sammenlignes række for række; afviger det (et faktum er flyttet ind eller ud, synlighed ændret), stopper runneren
   uden at skrive den klynge.
 - **Atomisk pr. klynge, eget ændringssæt pr. afgørelse:** `app.change_set_id` nulstilles, og et nyt, tomt sæt bevises
   før hver afgørelse (som kortceremonien). Genkørsel er idempotent (udført klynge genkendes på eftertilstanden). Før
-  commit verificeres klyngens skrivesæt mod planen (ingen ekstra rækker i `change_event`); efter kørslen alle 328
+  commit verificeres klyngens skrivesæt som **eksakt lighed** med planen (ingen ekstra og ingen manglende rækker i
+  `change_event`); efter kørslen alle 328
   afgørelser mod planens eftertilstand.
 - **Grafvalidering i planen:** ingen cykler, ingen mål der selv slettes senere, ingen forælder der omdøbes eller slettes
   af en senere afgørelse uden at planen har taget højde for det; flertydige kandidater → stop.
