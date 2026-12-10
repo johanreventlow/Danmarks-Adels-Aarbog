@@ -18957,6 +18957,7 @@ DECLARE
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres i blokken steder-navneform sidst i filen
     to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, som ovenfor
+    to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, som ovenfor
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     to_regprocedure('public.red_saet_vaaben(text,bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
     to_regprocedure('public.red_saet_vaabenmaerke(bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
@@ -57842,7 +57843,7 @@ GRANT EXECUTE ON FUNCTION public.red_sted_brug(bigint) TO authenticated;
 -- 7b-klasse og -fangst, henvisningsinventaret place_henvisninger og private.kortred_7b_aaben(text, jsonb). Tabellerne er
 -- deny-all for skrivning (RLS slået til; læsning kun via kolonne-SELECT og politikker; viewet fact_steddetalje; red_sted_navneformer). Definitionerne er kopieret fra schema.sql og er de endelige;
 -- blokken genskaber de funktioner, ældre blokke ovenfor definerer (validate_place_domaene, creation_import_tabelklasse,
--- place_henvisninger, person_purge_undtagelser, kortred_7b_aaben), og må derfor ikke gå forud for dem. Blokken forudsætter ikke, at den står sidst.
+-- place_henvisninger, person_purge_undtagelser, kortred_7b_aaben, red_sammenlaeg_estate), og må derfor ikke gå forud for dem. Blokken forudsætter ikke, at den står sidst.
 -- Idempotent. Prod deployer blokken alene i én transaktion (psql -1); de to SET LOCAL begrænser ventetiden på låsene og
 -- nulstilles sidst. CREATE CONSTRAINT TRIGGER på fact tager SHARE ROW EXCLUSIVE kortvarigt. Slut: NOTIFY pgrst, 'reload schema'.
 SET LOCAL lock_timeout = '2s';
@@ -58973,6 +58974,337 @@ $red_opret_sted$;
 REVOKE ALL ON FUNCTION public.red_opret_sted(text,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticated;
 -- ===== slut: steder-navneform: omdøb og opret =====
+
+-- ===== steder-navneform: sammenlægning (red_sammenlaeg_sted) =====
+-- Læg sted p_fra sammen i sted p_til (spec 2026-12-10-steder-navneform-design.md, »red_sammenlaeg_sted i detaljer«).
+-- Kildens navneformer flyttes til målet (place_id opdateres; koblingerne følger med); en form med samme normaliserede tekst
+-- som en af målets lægges sammen med den (koblingerne flyttes, kildens form slettes; en tom detalje på den ene side giver
+-- den udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT). Kildens eget navn bliver en navneform på målet (oprindelse
+-- redaktion) med detalje = p_detalje og opslag = p_opslag; findes formen allerede på målet, gælder samme detaljeregel, og
+-- formens opslag røres ikke. Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
+-- Kildens fakta får sted_id = p_til; fakta uden kobling kobles til navnets form, når den har en detalje (fakta, der allerede
+-- er koblet, beholder deres egen form). Godser (sted_id og godssted_id; trg_estate_godssted gælder) og børn omhænges, og
+-- kilden slettes (den udskudte trg_place_slet_i_brug bevidner ved commit, at intet peger på den). Koordinat og QID
+-- overtages aldrig: har kilden et punkt eller QID, som målet mangler, afvises sammenlægningen (PLACE_PLACER_MAAL_FOERST);
+-- to forskellige QID'er giver PLACE_QID_KONFLIKT; har begge et punkt, beholdes målets, og afstanden meldes. Polymorfe
+-- henvisninger og klikbare mærker til kilden (alt i private.place_henvisninger ud over de fem, writeren omhænger) afvises
+-- (PLACE_HAR_HENVISNINGER, listen i DETAIL); writeren flytter aldrig et mærke.
+-- Ét ændringssæt (operation steder, subjekt målet), som red_fortryd_change_set kan fortryde: writeren rører kun
+-- versionerede rækker (place, place_navneform, fact, fact_stedform, estate).
+-- Svar: {flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker (altid 0), navneformer (kildens former, flyttet eller
+-- lagt sammen), navneform_id (formen for kildens navn, eller NULL), koordinat: {afstand_km} | NULL}.
+-- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → kildens godser FOR NO KEY UPDATE i id-orden
+-- → ét samlet sæt steder (kilde, mål, kildens børn) FOR UPDATE i id-orden → kildens fakta FOR NO KEY UPDATE i id-orden.
+-- Valideringen læser de låste rækker. Omhængningen sker med prædikat (WHERE … = p_fra), ikke med en id-liste.
+-- 7b: kilden, målet, børnene, fakta, godser og kildens former; en eksisterende målform, der får koblinger eller en detalje;
+-- hver kobling, der flyttes til en anden form, og hver ny kobling ({fact_id}).
+-- Fejl: Kun redaktion; PLACE_SAMME, PLACE_RELATIV, PLACE_EFTERKOMMER, PLACE_DETALJE_UDEN_FORM (22023), PLACE_UKENDT (P0002),
+-- PLACE_DETALJE_KONFLIKT (23505), PLACE_HAR_HENVISNINGER, PLACE_PLACER_MAAL_FOERST, PLACE_QID_KONFLIKT, PLACE_7B_LAAST (55000);
+-- fra triggerne bl.a. ESTATE_GODSSTED_ART (23514) og PLACE_NAVNEFORM_RELATIV (22023).
+CREATE OR REPLACE FUNCTION public.red_sammenlaeg_sted(p_fra bigint, p_til bigint, p_detalje text DEFAULT NULL,
+  p_opslag boolean DEFAULT true)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_sammenlaeg_sted$
+DECLARE v_fra public.place%ROWTYPE; v_til public.place%ROWTYPE; v_detalje text; v_navn text; v_henv text;
+  v_tabel text; v_pk jsonb; v_km numeric; v_f record; v_g_id bigint; v_g_det text; v_x bigint;
+  v_form_id bigint; v_form_det text; v_ny_det boolean;
+  v_navneformer int := 0; v_fakta int; v_godser int; v_boern int;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF p_fra = p_til THEN
+    RAISE EXCEPTION 'PLACE_SAMME: sted % kan ikke lægges sammen med sig selv', p_fra USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  PERFORM 1 FROM public.estate e WHERE e.sted_id = p_fra OR e.godssted_id = p_fra ORDER BY e.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM public.place p WHERE p.id IN (p_fra, p_til) OR p.parent_id = p_fra ORDER BY p.id FOR UPDATE;
+  PERFORM 1 FROM public.fact f WHERE f.sted_id = p_fra ORDER BY f.id FOR NO KEY UPDATE;
+  SELECT * INTO v_fra FROM public.place p WHERE p.id = p_fra;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_UKENDT: sted % findes ikke', p_fra USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_til FROM public.place p WHERE p.id = p_til;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_UKENDT: sted % findes ikke', p_til USING ERRCODE = 'P0002';
+  END IF;
+  IF v_fra.type = 'relativ_henvisning' OR v_til.type = 'relativ_henvisning' THEN
+    RAISE EXCEPTION 'PLACE_RELATIV: sted % er en relativ henvisning og kan ikke lægges sammen',
+      CASE WHEN v_fra.type = 'relativ_henvisning' THEN p_fra ELSE p_til END USING ERRCODE = '22023';
+  END IF;
+  -- Målet må ikke ligge under kilden (børnene ville få deres egen efterkommer som forælder).
+  IF EXISTS (WITH RECURSIVE op(id, n) AS (
+               SELECT v_til.parent_id, 1
+               UNION ALL
+               SELECT p.parent_id, op.n + 1 FROM op JOIN public.place p ON p.id = op.id WHERE op.n < 64)
+             SELECT 1 FROM op WHERE op.id = p_fra) THEN
+    RAISE EXCEPTION 'PLACE_EFTERKOMMER: sted % ligger under sted % og kan ikke være målet', p_til, p_fra USING ERRCODE = '22023';
+  END IF;
+  SELECT string_agg(h.kilde || '=' || h.antal, ', ' ORDER BY h.kilde COLLATE "C") INTO v_henv
+    FROM private.place_henvisninger(p_fra) h
+   WHERE h.kilde NOT IN ('fact.sted_id', 'estate.sted_id', 'estate.godssted_id', 'place.parent_id', 'place_navneform.place_id');
+  IF v_henv IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_HAR_HENVISNINGER: sted % har henvisninger, som en sammenlægning ikke flytter (%)', p_fra, v_henv
+      USING ERRCODE = '55000', DETAIL = v_henv, HINT = 'Flyt eller fjern henvisningerne først.';
+  END IF;
+  IF (v_fra.lat IS NOT NULL AND v_til.lat IS NULL) OR (v_fra.wikidata_qid IS NOT NULL AND v_til.wikidata_qid IS NULL) THEN
+    RAISE EXCEPTION 'PLACE_PLACER_MAAL_FOERST: sted % har et punkt eller QID, som sted % mangler; placér målet først', p_fra, p_til
+      USING ERRCODE = '55000';
+  END IF;
+  IF v_fra.wikidata_qid IS DISTINCT FROM v_til.wikidata_qid AND v_fra.wikidata_qid IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_QID_KONFLIKT: sted % (%) og sted % (%) har forskellige QID''er', p_fra, v_fra.wikidata_qid, p_til, v_til.wikidata_qid
+      USING ERRCODE = '55000';
+  END IF;
+  IF v_fra.lat IS NOT NULL THEN  -- begge har et punkt (ellers afvist ovenfor): målets beholdes, afstanden meldes
+    v_km := round((2 * 6371.0088 * asin(sqrt(
+              power(sin(radians(v_til.lat - v_fra.lat) / 2), 2)
+              + cos(radians(v_fra.lat)) * cos(radians(v_til.lat)) * power(sin(radians(v_til.lon - v_fra.lon) / 2), 2))))::numeric, 3);
+  END IF;
+  v_detalje := nullif(btrim(p_detalje), '');
+  v_navn := nullif(btrim(v_fra.navn), '');
+  IF v_navn IS NULL AND v_detalje IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_UDEN_FORM: sted % har intet navn, som detaljen »%« kan høre til', p_fra, v_detalje USING ERRCODE = '22023';
+  END IF;
+  -- 7b: de låste rækker og kildens former.
+  SELECT x.tabel, x.pk INTO v_tabel, v_pk
+    FROM (SELECT 'place'::text AS tabel, jsonb_build_object('id', p.id) AS pk, p.id AS ord
+            FROM public.place p WHERE p.id IN (p_fra, p_til) OR p.parent_id = p_fra
+          UNION ALL SELECT 'fact', jsonb_build_object('id', f.id), f.id FROM public.fact f WHERE f.sted_id = p_fra
+          UNION ALL SELECT 'estate', jsonb_build_object('id', e.id), e.id FROM public.estate e
+                     WHERE e.sted_id = p_fra OR e.godssted_id = p_fra
+          UNION ALL SELECT 'place_navneform', jsonb_build_object('id', n.id), n.id FROM public.place_navneform n
+                     WHERE n.place_id = p_fra) x
+   WHERE private.kortred_7b_aaben(x.tabel, x.pk)
+   ORDER BY x.tabel, x.ord LIMIT 1;
+  IF v_tabel IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_7B_LAAST: % % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_tabel, v_pk USING ERRCODE = '55000';
+  END IF;
+
+  PERFORM begin_change_set('steder',
+    format('Lagde sted %s (%s) sammen i sted %s (%s)', p_fra, coalesce(v_fra.navn, '(uden navn)'), p_til, coalesce(v_til.navn, '(uden navn)')),
+    'place', p_til);
+  -- Kildens former: flyttes, eller lægges sammen med målets form med samme normaliserede tekst.
+  FOR v_f IN SELECT n.id, n.navneform, n.detalje FROM public.place_navneform n WHERE n.place_id = p_fra ORDER BY n.id LOOP
+    v_navneformer := v_navneformer + 1;
+    v_g_id := NULL; v_g_det := NULL;
+    SELECT g.id, g.detalje INTO v_g_id, v_g_det FROM public.place_navneform g
+     WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_f.navneform);
+    IF v_g_id IS NULL THEN
+      UPDATE public.place_navneform SET place_id = p_til WHERE id = v_f.id;
+    ELSE
+      IF v_g_det IS NOT NULL AND v_f.detalje IS NOT NULL AND v_g_det <> v_f.detalje THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_f.navneform, p_til, v_g_det, v_f.detalje
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_g_id);
+      END IF;
+      IF (EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_f.id) OR (v_g_det IS NULL AND v_f.detalje IS NOT NULL))
+         AND private.kortred_7b_aaben('place_navneform', v_g_id) THEN
+        RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_g_id USING ERRCODE = '55000';
+      END IF;
+      SELECT s.fact_id INTO v_x FROM public.fact_stedform s
+       WHERE s.navneform_id = v_f.id AND private.kortred_7b_aaben('fact_stedform', jsonb_build_object('fact_id', s.fact_id))
+       ORDER BY s.fact_id LIMIT 1;
+      IF v_x IS NOT NULL THEN
+        RAISE EXCEPTION 'PLACE_7B_LAAST: fact_stedform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_x USING ERRCODE = '55000';
+      END IF;
+      UPDATE public.fact_stedform SET navneform_id = v_g_id WHERE navneform_id = v_f.id;
+      IF v_g_det IS NULL AND v_f.detalje IS NOT NULL THEN
+        UPDATE public.place_navneform SET detalje = v_f.detalje WHERE id = v_g_id;
+      END IF;
+      DELETE FROM public.place_navneform WHERE id = v_f.id;
+    END IF;
+  END LOOP;
+  -- Kildens navn som form på målet (ny eller eksisterende).
+  IF v_navn IS NOT NULL THEN
+    SELECT g.id, g.detalje INTO v_form_id, v_form_det FROM public.place_navneform g
+     WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_navn);
+    IF v_form_id IS NULL THEN
+      INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag)
+      VALUES (p_til, v_navn, v_detalje, 'redaktion', coalesce(p_opslag, true)) RETURNING id, detalje INTO v_form_id, v_form_det;
+    ELSE
+      IF v_form_det IS NOT NULL AND v_detalje IS NOT NULL AND v_form_det <> v_detalje THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_navn, p_til, v_form_det, v_detalje
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_form_id);
+      END IF;
+      v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;
+      v_form_det := coalesce(v_form_det, v_detalje);
+      IF (v_ny_det OR (v_form_det IS NOT NULL AND EXISTS (
+            SELECT 1 FROM public.fact f WHERE f.sted_id = p_fra
+               AND NOT EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = f.id))))
+         AND private.kortred_7b_aaben('place_navneform', v_form_id) THEN
+        RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_form_id USING ERRCODE = '55000';
+      END IF;
+      IF v_ny_det THEN
+        UPDATE public.place_navneform SET detalje = v_form_det WHERE id = v_form_id;
+      END IF;
+    END IF;
+  END IF;
+  -- Fakta: ukoblede fakta kobles til navnets form, når den har en detalje; så flyttes alle til målet.
+  IF v_form_det IS NOT NULL THEN
+    v_x := NULL;
+    SELECT f.id INTO v_x FROM public.fact f
+     WHERE f.sted_id = p_fra AND NOT EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = f.id)
+       AND private.kortred_7b_aaben('fact_stedform', jsonb_build_object('fact_id', f.id))
+     ORDER BY f.id LIMIT 1;
+    IF v_x IS NOT NULL THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: fact_stedform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_x USING ERRCODE = '55000';
+    END IF;
+    INSERT INTO public.fact_stedform(fact_id, navneform_id)
+      SELECT f.id, v_form_id FROM public.fact f
+       WHERE f.sted_id = p_fra AND NOT EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = f.id)
+       ORDER BY f.id;
+  END IF;
+  UPDATE public.fact SET sted_id = p_til WHERE sted_id = p_fra;
+  GET DIAGNOSTICS v_fakta = ROW_COUNT;
+  -- Godser og børn.
+  SELECT count(*) INTO v_godser FROM public.estate e WHERE e.sted_id = p_fra OR e.godssted_id = p_fra;
+  UPDATE public.estate SET sted_id = p_til WHERE sted_id = p_fra;
+  UPDATE public.estate SET godssted_id = p_til WHERE godssted_id = p_fra;
+  UPDATE public.place SET parent_id = p_til WHERE parent_id = p_fra;
+  GET DIAGNOSTICS v_boern = ROW_COUNT;
+  DELETE FROM public.place WHERE id = p_fra;
+  RETURN jsonb_build_object('flyttet_fakta', v_fakta, 'flyttet_godser', v_godser, 'flyttet_boern', v_boern,
+    'flyttet_maerker', 0, 'navneformer', v_navneformer, 'navneform_id', v_form_id,
+    'koordinat', CASE WHEN v_km IS NULL THEN NULL ELSE jsonb_build_object('afstand_km', v_km) END);
+END
+$red_sammenlaeg_sted$;
+REVOKE ALL ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean) TO authenticated;
+-- ===== slut: steder-navneform: sammenlægning =====
+
+-- ===== steder-navneform: red_sammenlaeg_estate tager godsstedet med (schema.sql's krop ordret; ældre blokke længere
+-- oppe genskaber funktionen med kroppen uden godssted) =====
+-- Læg en dublet (p_fra) sammen i den overlevende række (p_til) (#471). Ejerforhold og billeder flyttes med
+-- red_flyt_estate_relation (samme id; bogens navneform som citat), hører_under omskrives i begge retninger (en gård
+-- under fra kommer under til, og fra's eget majorat bliver til's), og til sidst kobles fra til til med sammenlagt_i.
+-- De fem gods-roller flyttes som ejerforhold og tælles i flyttet_ejer; kun billeder tælles i flyttet_afbildet.
+-- Rækken bliver liggende, så gamle adresser kan sendes videre. Alt sker i ÉT ændringssæt ('estate', p_til), som
+-- red_fortryd_change_set kan fortryde: den spiller baglæns, så sammenlagt_i slettes først, og koblingerne derefter
+-- flyttes tilbage. Ejerforhold deduplikeres ikke: samme ejer på begge rækker bliver to ejerforhold (afgørelse 4A).
+-- Afvises, før noget flyttes: fra = til (ESTATE_RELATION_SELV), et gods der ikke findes (ESTATE_FINDES_IKKE, P0002),
+-- fra eller til er selv sammenlagt (ESTATE_ER_SAMMENLAGT), andre er lagt sammen i fra (ESTATE_SAMMENLAGT_KAEDE),
+-- fra og til hører under hinanden (ESTATE_HOERER_UNDER_INDBYRDES: omskrivningen ville give en relation fra godset til
+-- sig selv; fjern den først), fra har andre koblinger end ejerforhold, billeder og hører_under (ESTATE_HAR_ANDRE_KOBLINGER: narrativ, faktum,
+-- note, beskrivelse, tekstomtale, fortælling, hændelse eller en anden relation), samme billede er på begge rækker
+-- (ESTATE_BILLEDE_PAA_BEGGE, 23505; relation_afbildet_uidx). En hører_under med forkert art afvises af vagten.
+-- Godsstedet følger samme regel som stedet (steder fase 3): har kilden et godssted og målet intet, overtager målet det;
+-- har begge forskellige, beholdes målets, og kildens nævnes i svaret (godssted 'konflikt', godssted_fra). Svaret får kun
+-- nøglen godssted, når kilden har et godssted.
+-- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden FOR NO KEY UPDATE, derefter relationerne. Også til låses
+-- FOR NO KEY UPDATE fra start, fordi stedet kan »overtages« (UPDATE estate SET sted_id): to samtidige sammenlægninger
+-- ind i samme gods, der begge holdt FOR SHARE og så opgraderede, gav baglås (40P01, #529). Nu venter den anden på den
+-- første og ser dens resultat. Samtidige koblinger til fra i andre tabeller (narrativ, faktum, note, beskrivelse,
+-- tekstomtale, fortælling, hændelse) venter på fra's lås i trg_estate_kobling_vagt og afvises bagefter
+-- (ESTATE_ER_SAMMENLAGT); en tekstomtale flyttes i stedet til til. Kendt rest: vagten låser hører_under's tredje gods uden for id-orden.
+CREATE OR REPLACE FUNCTION red_sammenlaeg_estate(p_fra bigint, p_til bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $sammenlaeg_estate$
+DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel record;
+        v_ejer int := 0; v_afb int := 0; v_hu int := 0; v_n int;
+        v_fra_sted bigint; v_til_sted bigint; v_sted text; v_fra_gs bigint; v_til_gs bigint; v_gs text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF p_fra = p_til THEN
+    RAISE EXCEPTION 'ESTATE_RELATION_SELV: gods % kan ikke lægges sammen i sig selv', p_fra USING ERRCODE = '23514';
+  END IF;
+  IF p_fra < p_til THEN
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_fra_navn, v_fra_sted, v_fra_gs FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_til_navn, v_til_sted, v_til_gs FROM estate e WHERE e.id = p_til FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+  ELSE
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_til_navn, v_til_sted, v_til_gs FROM estate e WHERE e.id = p_til FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_fra_navn, v_fra_sted, v_fra_gs FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+  END IF;
+  IF v_fundet <> 2 THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % eller gods % findes ikke', p_fra, p_til USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id IN (p_fra, p_til) AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % eller gods % er markeret »ikke et gods« og kan ikke lægges sammen', p_fra, p_til
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_fra AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er allerede lagt sammen med et andet gods', p_fra USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_til AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; læg sammen i det', p_til
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = p_fra AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_SAMMENLAGT_KAEDE: andre godser er lagt sammen i gods %, så det kan ikke selv lægges sammen', p_fra
+      USING ERRCODE = '23514';
+  END IF;
+  -- Andre koblinger end dem, der flyttes (hver med sin typekolonne: et id alene kan være en anden entitets).
+  v_hvad := CASE
+    WHEN EXISTS (SELECT 1 FROM narrative x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'et narrativ'
+    WHEN EXISTS (SELECT 1 FROM fact x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'et faktum'
+    WHEN EXISTS (SELECT 1 FROM note x WHERE x.target_type = 'estate' AND x.target_id = p_fra) THEN 'en note'
+    WHEN EXISTS (SELECT 1 FROM entity_description x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en beskrivelse'
+    WHEN EXISTS (SELECT 1 FROM text_mention x WHERE x.maal_type = 'estate' AND x.maal_id = p_fra) THEN 'en tekstomtale'
+    WHEN EXISTS (SELECT 1 FROM story x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en fortælling'
+    WHEN EXISTS (SELECT 1 FROM haendelse x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en hændelse'
+    WHEN EXISTS (SELECT 1 FROM relation r
+                  WHERE ((r.subjekt_type = 'estate' AND r.subjekt_id = p_fra) OR (r.objekt_type = 'estate' AND r.objekt_id = p_fra))
+                    AND NOT (r.rolle = 'hører_under'
+                             OR (r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer','afbildet') AND r.objekt_type = 'estate' AND r.objekt_id = p_fra
+                                 AND r.subjekt_type IS DISTINCT FROM 'estate'))) THEN 'en anden relation'
+  END;
+  IF v_hvad IS NOT NULL THEN
+    RAISE EXCEPTION 'ESTATE_HAR_ANDRE_KOBLINGER: gods % har %, som ikke kan flyttes ved en sammenlægning; flyt eller fjern den først',
+      p_fra, v_hvad USING ERRCODE = '23514';
+  END IF;
+  -- En hører_under direkte mellem de to ville efter omskrivningen pege fra det overlevende gods til sig selv.
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.rolle = 'hører_under' AND r.subjekt_type = 'estate' AND r.objekt_type = 'estate'
+                AND ((r.subjekt_id = p_fra AND r.objekt_id = p_til) OR (r.subjekt_id = p_til AND r.objekt_id = p_fra))) THEN
+    RAISE EXCEPTION 'ESTATE_HOERER_UNDER_INDBYRDES: gods % og gods % hører under hinanden; fjern den relation, før de lægges sammen',
+      p_fra, p_til USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation a JOIN relation b
+                ON b.subjekt_type = a.subjekt_type AND b.subjekt_id = a.subjekt_id
+               AND b.objekt_type = 'estate' AND b.objekt_id = p_til AND b.rolle = 'afbildet'
+              WHERE a.objekt_type = 'estate' AND a.objekt_id = p_fra AND a.rolle = 'afbildet') THEN
+    RAISE EXCEPTION 'ESTATE_BILLEDE_PAA_BEGGE: samme billede er på gods % og gods %; fjern det ene først', p_fra, p_til
+      USING ERRCODE = '23505';
+  END IF;
+
+  PERFORM begin_change_set('red_sammenlaeg_estate',
+    format('Lagde gods %s »%s« sammen i gods %s »%s«', p_fra, v_fra_navn, p_til, v_til_navn), 'estate', p_til);
+  FOR v_rel IN SELECT r.id, r.rolle FROM relation r
+                WHERE r.objekt_type = 'estate' AND r.objekt_id = p_fra
+                  AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer','afbildet') ORDER BY r.id LOOP
+    PERFORM red_flyt_estate_relation(v_rel.id, p_til);
+    IF v_rel.rolle = 'afbildet' THEN v_afb := v_afb + 1; ELSE v_ejer := v_ejer + 1; END IF;
+  END LOOP;
+  UPDATE relation SET subjekt_id = p_til WHERE subjekt_type = 'estate' AND subjekt_id = p_fra AND rolle = 'hører_under';
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_n;
+  UPDATE relation SET objekt_id = p_til WHERE objekt_type = 'estate' AND objekt_id = p_fra AND rolle = 'hører_under';
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_hu + v_n;
+  -- Stedet: det beholdte gods overtager det sammenlagtes sted, hvis det selv mangler et; ellers beholdes dets eget
+  -- (er de forskellige, meldes »konflikt«). Ændringen står i samme ændringssæt og fortrydes med det.
+  v_sted := CASE WHEN v_fra_sted IS NULL THEN CASE WHEN v_til_sted IS NULL THEN 'ingen' ELSE 'beholdt' END
+                 WHEN v_til_sted IS NULL THEN 'overtaget'
+                 WHEN v_til_sted = v_fra_sted THEN 'beholdt'
+                 ELSE 'konflikt' END;
+  IF v_sted = 'overtaget' THEN
+    UPDATE estate SET sted_id = v_fra_sted WHERE id = p_til;
+  END IF;
+  -- Godsstedet efter samme regel (trg_estate_godssted gælder for overtagelsen).
+  IF v_fra_gs IS NOT NULL THEN
+    v_gs := CASE WHEN v_til_gs IS NULL THEN 'overtaget' WHEN v_til_gs = v_fra_gs THEN 'beholdt' ELSE 'konflikt' END;
+    IF v_gs = 'overtaget' THEN
+      UPDATE estate SET godssted_id = v_fra_gs WHERE id = p_til;
+    END IF;
+  END IF;
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES ('estate', p_fra, 'estate', p_til, 'sammenlagt_i');
+  RETURN jsonb_build_object('flyttet_ejer', v_ejer, 'flyttet_afbildet', v_afb, 'flyttet_hoerer_under', v_hu, 'sted', v_sted)
+    || CASE WHEN v_gs IS NULL THEN '{}'::jsonb
+            WHEN v_gs = 'konflikt' THEN jsonb_build_object('godssted', v_gs, 'godssted_fra', v_fra_gs)
+            ELSE jsonb_build_object('godssted', v_gs) END;
+END
+$sammenlaeg_estate$;
+REVOKE ALL ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) TO authenticated;
+-- ===== slut: steder-navneform: red_sammenlaeg_estate =====
 
 -- ===== steder-navneform: deny-all og læsning (spejler db-rls.sql) =====
 ALTER TABLE public.place_navneform ENABLE ROW LEVEL SECURITY;

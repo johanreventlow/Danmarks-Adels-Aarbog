@@ -6,7 +6,11 @@
 # kalder red_placer_sted på samme sted. Positivt bevis (ikke tid): B er blokeret af netop A på en ikke-tildelt
 # advisory-lås med nøglen daa-steder-struktur (pg_blocking_pids + pg_locks). Signalet (UPDATE i en signaltabel)
 # slipper A, A committer, B gennemføres; ingen 40P01, begge exit 0, punktet er B's, to sæt.
-# (Forløb 2 — sammenlægning mod kortredaktøren — kommer i Task 5.)
+# Forløb 2 (Task 5, Review Focus 5): A lægger sted X sammen i Y (red_sammenlaeg_sted) og venter på signalet; B
+# (kortredaktøren) kalder red_placer_sted(X) og er blokeret af A på strukturlåsen. A committer → B afvises med
+# KORTRED_STED_UKENDT (X findes ikke mere); ingen 40P01, X er væk, Y har X's navn som form.
+# Forløb 3 (Task 5): A lægger X2 sammen i Y2, mens B kalder red_placer_gods for et gods på X2 (opret_godssted under
+# strukturlåsen). B venter, A committer, B gennemføres med godsstedet under Y2; ingen 40P01.
 # Brug: bash tests/sql/test-steder-struktur-samtidig.sh <dbnavn>   (lokalt: sn_t3_…; CI: ci_steder_struktur)
 # Basen bygges som CI's friske sti (bootstrap → schema.sql → db-rls.sql) med en committet, opdigtet fixtur. Logs i en
 # mktemp-mappe under $RUNNER_TEMP (CI) eller $TMPDIR; kun forløbsnavne og koder på stdout.
@@ -37,6 +41,9 @@ done
 # Fixtur (committet, opdigtet): redaktøren, et sted og signaltabellen.
 q -c "BEGIN" -f tests/sql/fixtures/kalder-matrix.sql -c "SELECT pg_temp.km_kaldere()" \
   -c "INSERT INTO public.place(id, navn, type) VALUES (-8301, 'Samtidigby', 'by')" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8302, 'Samtidigkilde', 'by'), (-8303, 'Samtidigmål', 'by')" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8304, 'Samtidigkilde to', 'by'), (-8305, 'Samtidigmål to', 'by')" \
+  -c "INSERT INTO public.estate(id, navn, sted_id) VALUES (-8301, 'Samtidiggods', -8304)" \
   -c "CREATE SCHEMA sst_test" \
   -c "CREATE TABLE sst_test.signal(id int PRIMARY KEY, klar boolean NOT NULL)" \
   -c "INSERT INTO sst_test.signal VALUES (1, false)" \
@@ -112,5 +119,68 @@ finish
 [ "$(a "SELECT count(*) FROM public.change_event WHERE tabel = 'place' AND row_pk->>'id' = '-8301'")" = 2 ] \
   || fail "forløb 1: ventede to place-hændelser (A's og B's)"
 echo "forloeb1|A=0|B=0|B ventede på daa-steder-struktur hos A|ingen 40P01"
+
+# --- Forløb 2: A (red_sammenlaeg_sted X → Y) holder; B (red_placer_sted X) venter og afvises bagefter -----------------
+scen=forloeb2
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+start A "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_sted(-8302, -8303) IS NOT NULL;
+RESET ROLE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+a_holder || fail "forløb 2: A fik ikke strukturlåsen"
+start B "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_placer_sted(-8302, 55.5, 10.5, 'omtrentlig') IS NULL;
+COMMIT;"
+observe B A daa-steder-struktur || fail "forløb 2: B blev ikke blokeret af A på strukturlåsen"
+[ "$(a "SELECT count(*) FROM public.place WHERE id = -8302")" = 1 ] || fail "forløb 2: X er væk, før A committer"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+[ "$(rc A)" = 0 ] || fail "forløb 2: A fejlede (rc $(rc A))"
+[ "$(rc B)" != 0 ] || fail "forløb 2: B lykkedes, men X skulle være væk"
+grep -q 'KORTRED_STED_UKENDT' "$out/$scen-B.log" || fail "forløb 2: B fejlede af en anden grund end KORTRED_STED_UKENDT"
+! grep -q '40P01' "$out/$scen-A.log" "$out/$scen-B.log" || fail "forløb 2: baglås (40P01)"
+! grep -qE 'ERROR|FATAL' "$out/$scen-A.log" || fail "forløb 2: A gav en fejl"
+[ "$(a "SELECT count(*) FROM public.place WHERE id = -8302")" = 0 ] || fail "forløb 2: X findes stadig"
+[ "$(a "SELECT count(*) FROM public.place_navneform WHERE place_id = -8303 AND navneform = 'Samtidigkilde'")" = 1 ] \
+  || fail "forløb 2: Y har ikke X's navn som form"
+[ "$(a "SELECT (lat IS NULL)::text FROM public.place WHERE id = -8303")" = true ] || fail "forløb 2: Y fik et punkt"
+echo "forloeb2|A=0|B=KORTRED_STED_UKENDT|B ventede på daa-steder-struktur hos A|ingen 40P01"
+
+# --- Forløb 3: A (red_sammenlaeg_sted X2 → Y2) holder; B (red_placer_gods for et gods på X2) venter og gennemføres -----
+scen=forloeb3
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+start A "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_sted(-8304, -8305) IS NOT NULL;
+RESET ROLE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+a_holder || fail "forløb 3: A fik ikke strukturlåsen"
+start B "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_placer_gods(-8301, 55.6, 10.6, 'sikker') IS NOT NULL;
+COMMIT;"
+observe B A daa-steder-struktur || fail "forløb 3: B blev ikke blokeret af A på strukturlåsen"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+[ "$(rc A)" = 0 ] || fail "forløb 3: A fejlede (rc $(rc A))"
+[ "$(rc B)" = 0 ] || fail "forløb 3: B fejlede (rc $(rc B))"
+! grep -q '40P01' "$out/$scen-A.log" "$out/$scen-B.log" || fail "forløb 3: baglås (40P01)"
+! grep -qE 'ERROR|FATAL' "$out/$scen-A.log" "$out/$scen-B.log" || fail "forløb 3: en session gav en fejl"
+[ "$(a "SELECT count(*) FROM public.place WHERE id = -8304")" = 0 ] || fail "forløb 3: X2 findes stadig"
+[ "$(a "SELECT e.sted_id || '|' || p.parent_id || '|' || p.type || '|' || p.lat FROM public.estate e JOIN public.place p ON p.id = e.godssted_id WHERE e.id = -8301")" = "-8305|-8305|gods|55.6" ] \
+  || fail "forløb 3: godsstedet ligger ikke under Y2: $(a "SELECT e.sted_id || '|' || coalesce(e.godssted_id::text, '-') FROM public.estate e WHERE e.id = -8301")"
+echo "forloeb3|A=0|B=0|B ventede på daa-steder-struktur hos A|godssted under Y2|ingen 40P01"
 
 echo "OK test-steder-struktur-samtidig"
