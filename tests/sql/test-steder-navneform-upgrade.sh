@@ -20,7 +20,8 @@
 #    STEDER_NAVNEFORM_FORTRYD_DRIFT) og med rækker (DATA, RELATIV) uden at ændre noget; uden
 #    rækker (og med flaget SET LOCAL) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk;
 #    kobl og fortryd (tabellerne tomme, historikken står) → afvist uden flag (HISTORIK), med flag historikken slettet;
-#    med Supabase-standardrettigheder (service_role arver ALL) → fortryd = basens; en deaktiveret blok-trigger → DRIFT.
+#    med Supabase-standardrettigheder (service_role arver ALL) → fortryd = basens; en deaktiveret blok-trigger → DRIFT;
+#    en navneform med en detalje uden for ordlyden får blokken til at fejle (PLACE_DETALJE_UDENFOR_ORDLYD) uden ændring.
 # 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
 #    Findes den ikke, skrives SPRINGER OVER med begrundelsen.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _p, _v, _r
@@ -94,6 +95,7 @@ TILLADT = [
  r"^INSERT INTO (public\.)?vocab \(scheme, code, label\) VALUES \('place_type','relativ_henvisning','Relativ henvisning'\) ON CONFLICT",
  r"^INSERT INTO version_pk_registry \(tabel, pk_cols, skip_cols\) VALUES ",
  r"^CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF place_id, navneform ON public\.place_navneform ",
+ r"^CREATE OR REPLACE TRIGGER trg_place_navneform_detalje BEFORE INSERT OR UPDATE OF navneform, detalje ON public\.place_navneform ",
  r"^DO \$[A-Za-z0-9_]+\$ ",
  r"^DROP TRIGGER IF EXISTS trg_log_(place_navneform|fact_stedform) ON public\.(place_navneform|fact_stedform);$",
  r"^CREATE TRIGGER trg_log_(place_navneform|fact_stedform) AFTER INSERT OR UPDATE OR DELETE ON public\.(place_navneform|fact_stedform) ",
@@ -408,6 +410,21 @@ cmp -s "$tmp/kat-s-dis.txt" "$tmp/kat-s-dis2.txt" || fail "afvist fortryd (deakt
 [ "$(nye "$dbs")" = '5' ] || fail "afvist fortryd (deaktiveret trigger) rørte overfladen"
 q "$dbs" -c "ALTER TABLE public.fact ENABLE TRIGGER trg_fact_stedform_invariant"
 echo "OK 5g Supabase-standardrettigheder: fortryd = basens; deaktiveret blok-trigger afvist med DRIFT"
+# 5h) Detaljen er en del af bogens ordlyd: findes en række, der bryder reglen (her lagt ind med reglen slået fra), fejler
+# blokken (PLACE_DETALJE_UDENFOR_ORDLYD) og ændrer intet; uden rækken går den igennem.
+q "$dbs" -c "ALTER TABLE public.place_navneform DISABLE TRIGGER trg_place_navneform_detalje" \
+         -c "INSERT INTO public.place(id, navn, type) VALUES (-8501, 'Ordlydsprøve', 'by')" \
+         -c "INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse) VALUES (-8501, -8501, 'Ordlydsprøve Kirke', 'koret', 'import')" \
+         -c "ALTER TABLE public.place_navneform ENABLE TRIGGER trg_place_navneform_detalje"
+kat "$dbs" "$tmp/kat-s-ord.txt"
+md5_ord=$(md5s "$dbs")
+out=$(deploy "$dbs") && { echo "$out" >&2; fail "blokken gik igennem med en navneform, hvis detalje ikke står i ordlyden"; }
+grep -q 'PLACE_DETALJE_UDENFOR_ORDLYD' <<<"$out" || { echo "$out" >&2; fail "blokken fejlede uden PLACE_DETALJE_UDENFOR_ORDLYD"; }
+kat "$dbs" "$tmp/kat-s-ord2.txt"
+cmp -s "$tmp/kat-s-ord.txt" "$tmp/kat-s-ord2.txt" && [ "$(md5s "$dbs")" = "$md5_ord" ] || fail "den afviste blok (detalje uden for ordlyden) ændrede noget"
+q "$dbs" -c "DELETE FROM public.place_navneform WHERE id = -8501" -c "DELETE FROM public.place WHERE id = -8501"
+out=$(deploy "$dbs") || { echo "$out" >&2; fail "blokken kunne ikke deployes, efter rækken var fjernet"; }
+echo "OK 5h en navneform med en detalje uden for ordlyden får blokken til at fejle uden ændring"
 
 # 6) 7b's import-rygrad-l1b: begge rækkefølger giver samme katalog (kun hvis blokken findes i db-migrations.sql).
 if grep -q '^-- BEGIN import-rygrad-l1b$' db-migrations.sql; then

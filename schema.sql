@@ -3849,6 +3849,38 @@ REVOKE ALL ON FUNCTION private.validate_place_navneform_regel() FROM PUBLIC,anon
 CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF place_id, navneform ON public.place_navneform
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_regel();
 
+-- Detaljen er en del af bogens ordlyd: en navneforms detalje skal stå i formens egen tekst (begge normaliseret med
+-- private.stedform_norm). Hvert faktum, der er koblet til formen, har formen som sin egen ordlyd, så detaljen er altid en
+-- del af det, faktummets egen kilde siger; ingen detalje kan vandre fra ét faktum til et andet. Håndhævet på tabellen,
+-- så hver writer, fortrydelse og runbook er dækket. Fejlen nævner kun formens id, aldrig tekst.
+CREATE OR REPLACE FUNCTION private.validate_place_navneform_detalje()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $place_navneform_detalje$
+BEGIN
+  IF NEW.detalje IS NOT NULL
+     AND position(private.stedform_norm(NEW.detalje) IN private.stedform_norm(NEW.navneform)) = 0 THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: en navneforms detalje skal stå i navneformens egen ordlyd'
+      USING ERRCODE = '23514', DETAIL = format('place_navneform %s', NEW.id);
+  END IF;
+  RETURN NEW;
+END
+$place_navneform_detalje$;
+REVOKE ALL ON FUNCTION private.validate_place_navneform_detalje() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE TRIGGER trg_place_navneform_detalje BEFORE INSERT OR UPDATE OF navneform, detalje ON public.place_navneform
+  FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_detalje();
+
+-- Eksisterende rækker skal overholde reglen (tabellen er ny og tom i prod); ellers fejler blokken.
+DO $place_navneform_detalje_data$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.place_navneform n
+              WHERE n.detalje IS NOT NULL
+                AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0) THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: navneformer har en detalje, der ikke står i formens ordlyd'
+      USING ERRCODE = '23514';
+  END IF;
+END
+$place_navneform_detalje_data$;
+
 -- Invarianten: en kobling (fact_stedform) peger på en form, der hører til faktummets sted (fact.sted_id = place_id). Udskudt
 -- til COMMIT, så et faktum og dets form kan flyttes i flere trin i samme transaktion. Tre triggere, én funktion:
 -- fact_stedform (INSERT/UPDATE), fact (UPDATE OF sted_id) og place_navneform (UPDATE OF place_id); hver kontrollerer kun de

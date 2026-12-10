@@ -464,11 +464,11 @@ BEGIN
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pd, 'fødsel', v_l) RETURNING id INTO v_f5;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pl, 'død', v_l) RETURNING id INTO v_f6;
 
-  INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse) VALUES (v_x, v_l, 'Læsby Kirke', 'koret', 'import');
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Kapel', 'kapellet', 'import') RETURNING id INTO v_b;
+  INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse) VALUES (v_x, v_l, 'Læsby Kirke, i koret', 'koret', 'import');
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Kapel, i kapellet', 'kapellet', 'import') RETURNING id INTO v_b;
   INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Ukoblet', 'ukoblet', 'redaktion') RETURNING id INTO v_c;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Torn', 'tårnet', 'import') RETURNING id INTO v_d;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Tom', 'tom familie', 'import') RETURNING id INTO v_e;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Torn, i tårnet', 'tårnet', 'import') RETURNING id INTO v_d;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_l, 'Læsby Tom, i tom familie', 'tom familie', 'import') RETURNING id INTO v_e;
   INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_l, 'Læsby Uden', NULL, 'import', false) RETURNING id INTO v_g;
 
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES
@@ -539,10 +539,10 @@ BEGIN
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', '', true);
   IF v IS DISTINCT FROM jsonb_build_array(
-       jsonb_build_object('id', pg_temp.sn_id('l_b'), 'navneform', 'Læsby Kapel', 'detalje', 'kapellet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
-       jsonb_build_object('id', pg_temp.sn_id('l_a'), 'navneform', 'Læsby Kirke', 'detalje', 'koret', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 2),
-       jsonb_build_object('id', pg_temp.sn_id('l_e'), 'navneform', 'Læsby Tom', 'detalje', 'tom familie', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
-       jsonb_build_object('id', pg_temp.sn_id('l_d'), 'navneform', 'Læsby Torn', 'detalje', 'tårnet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_b'), 'navneform', 'Læsby Kapel, i kapellet', 'detalje', 'kapellet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_a'), 'navneform', 'Læsby Kirke, i koret', 'detalje', 'koret', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 2),
+       jsonb_build_object('id', pg_temp.sn_id('l_e'), 'navneform', 'Læsby Tom, i tom familie', 'detalje', 'tom familie', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_d'), 'navneform', 'Læsby Torn, i tårnet', 'detalje', 'tårnet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
        jsonb_build_object('id', pg_temp.sn_id('l_g'), 'navneform', 'Læsby Uden', 'detalje', NULL, 'oprindelse', 'import', 'opslag', false, 'antal_fakta', 1),
        jsonb_build_object('id', pg_temp.sn_id('l_c'), 'navneform', 'Læsby Ukoblet', 'detalje', 'ukoblet', 'oprindelse', 'redaktion', 'opslag', true, 'antal_fakta', 0))
      THEN
@@ -1231,8 +1231,8 @@ BEGIN
   -- Tom detalje på målet: F's detalje bruges.
   INSERT INTO public.place(navn, type) VALUES ('Nyby Kollision', 'by') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Storby Kollision', 'by') RETURNING id INTO v_b;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Gl. Kollisionskirke', 'tårnet', 'import') RETURNING id INTO v_ff;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'gl.  kollisionskirke', NULL, 'import') RETURNING id INTO v_g;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'tårnet i Gl. Kollisionskirke', 'tårnet', 'import') RETURNING id INTO v_ff;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'tårnet i gl.  kollisionskirke', NULL, 'import') RETURNING id INTO v_g;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_a) RETURNING id INTO v_fa;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fa, v_ff);
   v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
@@ -1245,8 +1245,8 @@ BEGIN
   -- Samme detalje på begge: OK.
   INSERT INTO public.place(navn, type) VALUES ('Nyby Samme', 'by') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Storby Samme', 'by') RETURNING id INTO v_b;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Samme Kirke', 'koret', 'import') RETURNING id INTO v_ff;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Samme Kirke', 'koret', 'import') RETURNING id INTO v_g;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'koret i Samme Kirke', 'koret', 'import') RETURNING id INTO v_ff;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'koret i Samme Kirke', 'koret', 'import') RETURNING id INTO v_g;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_a) RETURNING id INTO v_fa;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fa, v_ff);
   v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
@@ -1255,14 +1255,14 @@ BEGIN
     RAISE EXCEPTION 'FEJL: formkollision med samme detalje gav %', v_r;
   END IF;
   -- Modstridende detaljer: afvist, intet skrevet.
-  INSERT INTO public.place(navn, type) VALUES ('Nyby Strid', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('koret og tårnet i Nyby Strid', 'by') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Storby Strid', 'by') RETURNING id INTO v_b;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Stridskirke', 'koret', 'import') RETURNING id INTO v_ff;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'STRIDSKIRKE', 'skibet', 'import');
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'koret og skibet i Stridskirke', 'koret', 'import') RETURNING id INTO v_ff;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'KORET OG SKIBET I STRIDSKIRKE', 'skibet', 'import');
   SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
   PERFORM pg_temp.sn_afvist('formkollision med modstridende detaljer', format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
   -- Kildens navn findes som form på målet med en anden detalje: afvist; med samme detalje: OK.
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Nyby Strid', 'tårnet', 'import') RETURNING id INTO v_g;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'koret og tårnet i Nyby Strid', 'tårnet', 'import') RETURNING id INTO v_g;
   DELETE FROM public.place_navneform WHERE id = v_ff;
   PERFORM pg_temp.sn_afvist('kildens navn med anden detalje', format($q$SELECT public.red_sammenlaeg_sted(%s, %s, 'koret')$q$, v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
   IF (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) THEN
@@ -1276,14 +1276,14 @@ BEGIN
     RAISE EXCEPTION 'FEJL: kildens navn, der findes på målet med samme detalje, gav %', v_r;
   END IF;
   -- Kildens navn findes på målet uden detalje: p_detalje udfylder den, og kildens fakta kobles til formen.
-  INSERT INTO public.place(navn, type) VALUES ('Nyby Udfyld', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('kapellet i Nyby Udfyld', 'by') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Storby Udfyld', 'by') RETURNING id INTO v_b;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_b, 'nyby udfyld', NULL, 'import', false) RETURNING id INTO v_g;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_b, 'kapellet i nyby udfyld', NULL, 'import', false) RETURNING id INTO v_g;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'konfirmation', v_a) RETURNING id INTO v_fa;
   v_r := pg_temp.sn_kald(format($q$SELECT public.red_sammenlaeg_sted(%s, %s, 'kapellet')$q$, v_a, v_b));
   PERFORM pg_temp.sn_vagter();
   IF (v_r->>'navneform_id')::bigint IS DISTINCT FROM v_g
-     OR NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_g AND detalje = 'kapellet' AND NOT opslag AND navneform = 'nyby udfyld')
+     OR NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_g AND detalje = 'kapellet' AND NOT opslag AND navneform = 'kapellet i nyby udfyld')
      OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fa) IS DISTINCT FROM v_g
      OR (SELECT count(*) FROM public.place_navneform WHERE place_id = v_b) <> 1 THEN
     RAISE EXCEPTION 'FEJL: kildens navn, der findes på målet uden detalje, gav %', v_r;
@@ -1376,7 +1376,7 @@ DO $t15h$
 DECLARE v_a bigint; v_b bigint; v_barn bigint; v_p bigint; v_f bigint; v_f2 bigint; v_e bigint; v_fa bigint; v_g bigint; v_gn bigint;
   v_n int; v_imp uuid; r record;
 BEGIN
-  INSERT INTO public.place(navn, type) VALUES ('Låseby', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('koret i Låseby', 'by') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Låsemål', 'by') RETURNING id INTO v_b;
   INSERT INTO public.place(navn, type, parent_id) VALUES ('Låsebarn', 'by', v_a) RETURNING id INTO v_barn;
   INSERT INTO public.person(visning_navn, levende) VALUES ('Niels Saml', false) RETURNING id INTO v_p;
@@ -1387,7 +1387,7 @@ BEGIN
   -- (får nye koblinger, fordi den har en detalje).
   INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Gl. Låsekirke', NULL, 'import') RETURNING id INTO v_fa;
   INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Gl. Låsekirke', NULL, 'import') RETURNING id INTO v_g;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Låseby', 'koret', 'import') RETURNING id INTO v_gn;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'koret i Låseby', 'koret', 'import') RETURNING id INTO v_gn;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f2, v_fa);
   SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
   FOR r IN SELECT * FROM (VALUES
@@ -1443,7 +1443,7 @@ DO $t15j$
 DECLARE v_a bigint; v_b bigint; v_barn bigint; v_p bigint; v_f1 bigint; v_f2 bigint; v_e1 bigint; v_e2 bigint; v_fa bigint; v_g bigint;
   v_foer text; v_efter text; v_r jsonb; v_cs bigint;
 BEGIN
-  INSERT INTO public.place(navn, type) VALUES ('Fortrydby Saml', 'kirke') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('kapellet i Fortrydby Saml', 'kirke') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Fortrydmål Saml', 'kirke') RETURNING id INTO v_b;
   INSERT INTO public.place(navn, type, parent_id) VALUES ('Fortrydbarn Saml', 'kirke', v_a) RETURNING id INTO v_barn;
   INSERT INTO public.person(visning_navn, levende) VALUES ('Ole Saml', false) RETURNING id INTO v_p;
@@ -1451,8 +1451,8 @@ BEGIN
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_a) RETURNING id INTO v_f2;
   INSERT INTO public.estate(navn, sted_id) VALUES ('Fortrydgods en', v_a) RETURNING id INTO v_e1;
   INSERT INTO public.estate(navn, godssted_id) VALUES ('Fortrydgods to', v_a) RETURNING id INTO v_e2;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Gl. Fortrydkirke', 'koret', 'import') RETURNING id INTO v_fa;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'gl. fortrydkirke', NULL, 'import') RETURNING id INTO v_g;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'koret i Gl. Fortrydkirke', 'koret', 'import') RETURNING id INTO v_fa;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'koret i gl. fortrydkirke', NULL, 'import') RETURNING id INTO v_g;
   INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Fortrydby Gl.', NULL, 'redaktion');
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f2, v_fa);
   v_foer := (SELECT md5(
@@ -1590,30 +1590,30 @@ BEGIN
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_r) RETURNING id INTO v_f2;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'vielse', v_r) RETURNING id INTO v_f3;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_r) RETURNING id INTO v_f4;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Gl. Detaljekirke', 'koret', 'import') RETURNING id INTO v_form;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'koret og tårnet i Gl. Detaljekirke', 'koret', 'import') RETURNING id INTO v_form;
 
   -- samme detalje (og form genkendt på normaliseret tekst) → genbrug
-  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'gl.  detaljekirke', 'koret')$q$, v_f1, v_k));
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'koret og tårnet i gl.  detaljekirke', 'koret')$q$, v_f1, v_k));
   PERFORM pg_temp.sn_vagter();
   IF (v_res->>'navneform_id')::bigint IS DISTINCT FROM v_form OR (SELECT count(*) FROM public.place_navneform WHERE place_id = v_k) <> 1
      OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_f1) IS DISTINCT FROM v_form THEN
     RAISE EXCEPTION 'FEJL: genbrug af form med samme detalje gav %', v_res;
   END IF;
   -- tom detalje i kaldet → formens detalje bevares
-  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Gl. Detaljekirke')$q$, v_f2, v_k));
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'koret og tårnet i Gl. Detaljekirke')$q$, v_f2, v_k));
   PERFORM pg_temp.sn_vagter();
   IF (v_res->>'navneform_id')::bigint IS DISTINCT FROM v_form OR (SELECT detalje FROM public.place_navneform WHERE id = v_form) IS DISTINCT FROM 'koret' THEN
     RAISE EXCEPTION 'FEJL: tom detalje på kaldet gav %', v_res;
   END IF;
   -- tom detalje på formen → den udfyldte
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Ny Detaljekirke', NULL, 'redaktion') RETURNING id INTO v_form;
-  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Ny Detaljekirke', ' tårnet ')$q$, v_f3, v_k));
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'tårnet i Ny Detaljekirke', NULL, 'redaktion') RETURNING id INTO v_form;
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'tårnet i Ny Detaljekirke', ' tårnet ')$q$, v_f3, v_k));
   PERFORM pg_temp.sn_vagter();
   IF (v_res->>'navneform_id')::bigint IS DISTINCT FROM v_form OR (SELECT detalje FROM public.place_navneform WHERE id = v_form) IS DISTINCT FROM 'tårnet' THEN
     RAISE EXCEPTION 'FEJL: tom detalje på formen gav %', v_res;
   END IF;
   -- ny form med detalje
-  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Tredje Detaljekirke', 'våbenhuset')$q$, v_f4, v_k));
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'våbenhuset i Tredje Detaljekirke', 'våbenhuset')$q$, v_f4, v_k));
   PERFORM pg_temp.sn_vagter();
   IF NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = (v_res->>'navneform_id')::bigint AND detalje = 'våbenhuset' AND place_id = v_k) THEN
     RAISE EXCEPTION 'FEJL: ny form med detalje gav %', v_res;
@@ -1621,7 +1621,7 @@ BEGIN
   -- modstridende detalje
   INSERT INTO public.place(navn, type) VALUES ('Detaljekirke s.å.', 'relativ_henvisning') RETURNING id INTO v_r;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_r) RETURNING id INTO v_f1;
-  PERFORM pg_temp.sn_afvist('modstridende detalje', format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Gl. Detaljekirke', 'tårnet')$q$, v_f1, v_k), '23505', 'PLACE_DETALJE_KONFLIKT');
+  PERFORM pg_temp.sn_afvist('modstridende detalje', format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'koret og tårnet i Gl. Detaljekirke', 'tårnet')$q$, v_f1, v_k), '23505', 'PLACE_DETALJE_KONFLIKT');
   IF (SELECT sted_id FROM public.fact WHERE id = v_f1) IS DISTINCT FROM v_r THEN RAISE EXCEPTION 'FEJL: afvist flyt flyttede alligevel'; END IF;
 END
 $t16b$;
@@ -1658,7 +1658,7 @@ BEGIN
   INSERT INTO public.person(visning_navn, levende) VALUES ('Lis Flyt', false) RETURNING id INTO v_p;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'begravelse', v_a) RETURNING id INTO v_f1;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_a) RETURNING id INTO v_f2;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Kildeform', 'koret', 'import') RETURNING id INTO v_fa;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'koret i Kildeform', 'koret', 'import') RETURNING id INTO v_fa;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f1, v_fa), (v_f2, v_fa);
   v_res := pg_temp.sn_kald(format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f1, v_k));
   PERFORM pg_temp.sn_vagter();
@@ -2100,27 +2100,27 @@ BEGIN
   INSERT INTO public.person(visning_navn, levende) VALUES ('Mette Delsdatter', false) RETURNING id INTO v_pers;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_k) RETURNING id INTO v_f1;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'begravet', v_s) RETURNING id INTO v_f2;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Delby Kirke', NULL, 'redaktion') RETURNING id INTO v_x;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'koret i Delby Kirke', NULL, 'redaktion') RETURNING id INTO v_x;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f1, v_x);
   SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
   -- a) flyt: et andet faktum ville udfylde den delte forms tomme detalje.
   PERFORM pg_temp.sn_afvist('flyt udfylder en delt forms detalje',
-    format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Delby Kirke', 'i koret')$q$, v_f2, v_k), '23505', 'PLACE_DETALJE_KONFLIKT');
+    format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'koret i Delby Kirke', 'koret')$q$, v_f2, v_k), '23505', 'PLACE_DETALJE_KONFLIKT');
   IF (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS NOT NULL OR (SELECT sted_id FROM public.fact WHERE id = v_f2) <> v_s
      OR (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n THEN
     RAISE EXCEPTION 'FEJL: afvist flyt (delt form) skrev noget';
   END IF;
   -- Tilladt: faktummet, der er formens eneste kobling, genkobles og udfylder detaljen.
-  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Delby Kirke', 'i koret')$q$, v_f1, v_k));
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'koret i Delby Kirke', 'koret')$q$, v_f1, v_k));
   PERFORM pg_temp.sn_vagter();
-  IF (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS DISTINCT FROM 'i koret' THEN
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS DISTINCT FROM 'koret' THEN
     RAISE EXCEPTION 'FEJL: formens eneste kobling kunne ikke udfylde detaljen';
   END IF;
   -- Tilladt: en form uden koblinger udfyldes.
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Delby gl. Kirke', NULL, 'redaktion') RETURNING id INTO v_y;
-  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Delby gl. Kirke', 'ved tårnet')$q$, v_f2, v_k));
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'tårnet ved Delby gl. Kirke', NULL, 'redaktion') RETURNING id INTO v_y;
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'tårnet ved Delby gl. Kirke', 'tårnet')$q$, v_f2, v_k));
   PERFORM pg_temp.sn_vagter();
-  IF (SELECT detalje FROM public.place_navneform WHERE id = v_y) IS DISTINCT FROM 'ved tårnet' THEN
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_y) IS DISTINCT FROM 'tårnet' THEN
     RAISE EXCEPTION 'FEJL: en form uden koblinger blev ikke udfyldt';
   END IF;
 
@@ -2129,14 +2129,14 @@ BEGIN
   INSERT INTO public.place(navn, type) VALUES ('Fællesgård B', 'by') RETURNING id INTO v_b;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_a) RETURNING id INTO v_fa;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'født', v_b) RETURNING id INTO v_fb;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Fællesbo', 'i stuehuset', 'redaktion') RETURNING id INTO v_ga;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Fællesbo', NULL, 'redaktion') RETURNING id INTO v_gb;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'stuehuset på Fællesbo', 'stuehuset', 'redaktion') RETURNING id INTO v_ga;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'stuehuset på Fællesbo', NULL, 'redaktion') RETURNING id INTO v_gb;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fa, v_ga), (v_fb, v_gb);
   PERFORM pg_temp.sn_afvist('sammenfald udfylder målets delte tomme form',
     format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
   -- c) den anden vej: kildens tomme form har koblinger, målets har en detalje → afvist.
   UPDATE public.place_navneform SET detalje = NULL WHERE id = v_ga;
-  UPDATE public.place_navneform SET detalje = 'i stuehuset' WHERE id = v_gb;
+  UPDATE public.place_navneform SET detalje = 'stuehuset' WHERE id = v_gb;
   PERFORM pg_temp.sn_afvist('sammenfald giver kildens koblede tomme form målets detalje',
     format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
   IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) OR (SELECT detalje FROM public.place_navneform WHERE id = v_ga) IS NOT NULL THEN
@@ -2144,20 +2144,20 @@ BEGIN
   END IF;
   -- Tilladt: målets tomme form uden koblinger udfyldes af kildens.
   DELETE FROM public.fact_stedform WHERE fact_id = v_fb;
-  UPDATE public.place_navneform SET detalje = 'i stuehuset' WHERE id = v_ga;
+  UPDATE public.place_navneform SET detalje = 'stuehuset' WHERE id = v_ga;
   UPDATE public.place_navneform SET detalje = NULL WHERE id = v_gb;
   PERFORM pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
   PERFORM pg_temp.sn_vagter();
-  IF (SELECT detalje FROM public.place_navneform WHERE id = v_gb) IS DISTINCT FROM 'i stuehuset'
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_gb) IS DISTINCT FROM 'stuehuset'
      OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fa) IS DISTINCT FROM v_gb THEN
     RAISE EXCEPTION 'FEJL: sammenfald med en ukoblet tom målform udfyldte ikke';
   END IF;
 
   -- d) navneformens sti: målet har kildens navn som tom form koblet af et af målets fakta; p_detalje ville udfylde den.
-  INSERT INTO public.place(navn, type) VALUES ('Navnedel', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('nordre del af Navnedel', 'by') RETURNING id INTO v_a;
   INSERT INTO public.place(navn, type) VALUES ('Navnedel mål', 'by') RETURNING id INTO v_b;
   INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_b) RETURNING id INTO v_f3;
-  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Navnedel', NULL, 'redaktion') RETURNING id INTO v_gb;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'nordre del af Navnedel', NULL, 'redaktion') RETURNING id INTO v_gb;
   INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f3, v_gb);
   PERFORM pg_temp.sn_afvist('navnets form er delt og ville få p_detalje',
     format($q$SELECT public.red_sammenlaeg_sted(%s, %s, 'nordre del')$q$, v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
@@ -2241,6 +2241,123 @@ BEGIN
   SET LOCAL session_replication_role = origin;
 END
 $t19$;
+
+-- ---------- 24. detaljen er en del af bogens ordlyd (Codex-review PR 1, runde 3) ----------
+-- En navneforms detalje skal stå i formens egen tekst (begge normaliseret med private.stedform_norm). Håndhævet af
+-- trg_place_navneform_detalje på tabellen, så hver writer, fortrydelse og runbook er dækket: PLACE_DETALJE_UDENFOR_ORDLYD
+-- (23514), med formens id i DETAIL og ingen tekst. Hvert faktum, der er koblet til formen, har formen som sin egen ordlyd;
+-- en detalje kan derfor ikke vandre fra et faktum til et andet.
+DO $t24$
+DECLARE v_k bigint; v_s bigint; v_t bigint; v_m bigint; v_r bigint; v_pub bigint; v_skj bigint; v_fp bigint; v_fh bigint;
+  v_x bigint; v_n int; v_res jsonb; v_cs bigint; v_det text;
+BEGIN
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Karen Ordlyd', false) RETURNING id INTO v_pub;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Svend Skjult', true) RETURNING id INTO v_skj;
+
+  -- a) direkte skrivning som ejer: INSERT og UPDATE (detalje eller navneform) uden for ordlyden afvises; store/små
+  --    bogstaver, blød bindestreg og ekstra mellemrum tæller ikke.
+  INSERT INTO public.place(navn, type) VALUES ('Ordlydby Kirke', 'kirke') RETURNING id INTO v_k;
+  v_det := pg_temp.sn_afvist_detalje('INSERT med detalje uden for ordlyden',
+    format($q$INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse) VALUES (-7701, %s, 'Ordlydby Kirke', 'koret', 'import')$q$, v_k),
+    '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  IF v_det IS DISTINCT FROM 'place_navneform -7701' THEN RAISE EXCEPTION 'FEJL: DETAIL skal kun nævne formens id, fik %', v_det; END IF;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'i  KO­RET i Ordlydby Kirke', ' Koret ', 'import') RETURNING id INTO v_x;
+  PERFORM pg_temp.sn_afvist_detalje('UPDATE af detaljen uden for ordlyden',
+    format($q$UPDATE public.place_navneform SET detalje = 'skibet' WHERE id = %s$q$, v_x), '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  PERFORM pg_temp.sn_afvist_detalje('UPDATE af navneformen, så detaljen falder ud',
+    format($q$UPDATE public.place_navneform SET navneform = 'Ordlydby Kirke' WHERE id = %s$q$, v_x), '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  UPDATE public.place_navneform SET detalje = NULL WHERE id = v_x;
+  UPDATE public.place_navneform SET navneform = 'Ordlydby Kirke' WHERE id = v_x;
+
+  -- b) flyt: en detalje, der ikke står i p_navneform, afvises (ny form og en eksisterende, ukoblet form uden detalje).
+  INSERT INTO public.place(navn, type) VALUES ('Ordlydby smst.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pub, 'begravelse', v_r) RETURNING id INTO v_fp;
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  PERFORM pg_temp.sn_afvist('flyt: ny form med detalje uden for ordlyden',
+    format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Ordlydby Nykirke', 'koret')$q$, v_fp, v_k), '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  PERFORM pg_temp.sn_afvist('flyt: eksisterende tom form udfyldt uden for ordlyden',
+    format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Ordlydby Kirke', 'koret')$q$, v_fp, v_k), '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  IF (SELECT sted_id FROM public.fact WHERE id = v_fp) IS DISTINCT FROM v_r OR (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS NOT NULL
+     OR (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n THEN
+    RAISE EXCEPTION 'FEJL: en afvist flytning (detalje uden for ordlyden) skrev noget';
+  END IF;
+  -- Tilladt: detaljen står i formens ordlyd.
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'koret i Ordlydby Kirke', 'koret')$q$, v_fp, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = (v_res->>'navneform_id')::bigint AND detalje = 'koret') THEN
+    RAISE EXCEPTION 'FEJL: flyt med detalje i ordlyden gav %', v_res;
+  END IF;
+
+  -- c) sammenlægning: p_detalje, der ikke står i kildens navn, afvises (ny form og målets tomme form for navnet).
+  INSERT INTO public.place(navn, type) VALUES ('Ordlydgård', 'by') RETURNING id INTO v_s;
+  INSERT INTO public.place(navn, type) VALUES ('Ordlydmål', 'by') RETURNING id INTO v_t;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pub, 'død', v_s);
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  PERFORM pg_temp.sn_afvist('sammenlægning: p_detalje uden for kildens navn (ny form)',
+    format($q$SELECT public.red_sammenlaeg_sted(%s, %s, 'stuehuset')$q$, v_s, v_t), '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_t, 'ordlydgård', NULL, 'redaktion') RETURNING id INTO v_x;
+  PERFORM pg_temp.sn_afvist('sammenlægning: p_detalje uden for kildens navn (målets tomme form)',
+    format($q$SELECT public.red_sammenlaeg_sted(%s, %s, 'stuehuset')$q$, v_s, v_t), '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_s) OR (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS NOT NULL
+     OR (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n THEN
+    RAISE EXCEPTION 'FEJL: en afvist sammenlægning (detalje uden for ordlyden) skrev noget';
+  END IF;
+
+  -- d) Codex runde 3, fund 1: målets udfyldte form X er kun koblet til et skjult faktum; et sted med navnet X og et
+  --    ukoblet, offentligt faktum lægges sammen ind i målet uden p_detalje. Det offentlige faktum kobles til X og læser
+  --    X's detalje — men detaljen står i X's ordlyd, som er det offentlige faktums egen ordlyd. En detalje uden for
+  --    ordlyden kan ikke engang oprettes.
+  INSERT INTO public.place(navn, type) VALUES ('Skjultby Kirke', 'kirke') RETURNING id INTO v_t;
+  INSERT INTO public.place(navn, type) VALUES ('koret i Skjultby Kirke', 'kirke') RETURNING id INTO v_s;
+  PERFORM pg_temp.sn_afvist_detalje('form med en detalje uden for ordlyden',
+    format($q$INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (%s, 'Skjultby Kirke', 'koret', 'import')$q$, v_t),
+    '23514', 'PLACE_DETALJE_UDENFOR_ORDLYD');
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_t, 'koret i Skjultby Kirke', 'koret', 'import') RETURNING id INTO v_x;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_skj, 'dåb', v_t) RETURNING id INTO v_fh;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fh, v_x);
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pub, 'vielse', v_s) RETURNING id INTO v_fp;
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_s, v_t));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fp) IS DISTINCT FROM v_x THEN
+    RAISE EXCEPTION 'FEJL: det offentlige faktum blev ikke koblet til målets form';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.place_navneform n ON n.id = s.navneform_id
+                  WHERE s.fact_id = v_fp AND n.detalje IS NOT NULL
+                    AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) > 0) THEN
+    RAISE EXCEPTION 'FEJL: det offentlige faktum læser en detalje, der ikke står i dets egen ordlyd';
+  END IF;
+
+  -- e) Codex runde 3, fund 2 (dokumentation, ingen ny fortrydelsesregel): et offentligt faktum flyttes væk fra en tom form
+  --    X; et skjult faktum kobles til X og udfylder detaljen; den første flytning fortrydes. Fortrydelsen genskaber det
+  --    offentlige faktums kobling til X, og detaljen, det nu læser, står i X's ordlyd — faktummets egen ordlyd.
+  INSERT INTO public.place(navn, type) VALUES ('Fortrydordby', 'by') RETURNING id INTO v_k;
+  INSERT INTO public.place(navn, type) VALUES ('Fortrydordmål', 'by') RETURNING id INTO v_m;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'tårnet ved Fortrydordby', NULL, 'import') RETURNING id INTO v_x;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pub, 'konfirmation', v_k) RETURNING id INTO v_fp;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fp, v_x);
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_skj, 'konfirmation', v_m) RETURNING id INTO v_fh;
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_fp, v_m));
+  v_cs := current_setting('sn.cs')::bigint;
+  PERFORM pg_temp.sn_vagter();
+  IF EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_fp) THEN RAISE EXCEPTION 'FEJL: flytningen lod koblingen stå'; END IF;
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'tårnet ved Fortrydordby', 'tårnet')$q$, v_fh, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS DISTINCT FROM 'tårnet' THEN
+    RAISE EXCEPTION 'FEJL: det skjulte faktum udfyldte ikke den ledige form';
+  END IF;
+  v_res := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'divergenser')::int <> 0 OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fp) IS DISTINCT FROM v_x
+     OR (SELECT sted_id FROM public.fact WHERE id = v_fp) IS DISTINCT FROM v_k THEN
+    RAISE EXCEPTION 'FEJL: fortrydelsen genskabte ikke det offentlige faktums kobling: %', v_res;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.place_navneform n ON n.id = s.navneform_id
+                  WHERE s.fact_id = v_fp AND n.detalje = 'tårnet'
+                    AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) > 0) THEN
+    RAISE EXCEPTION 'FEJL: den genskabte kobling læser en detalje uden for faktummets ordlyd';
+  END IF;
+END
+$t24$;
 
 ROLLBACK;
 -- ---------- 21. isolationsvagten (Codex-review PR 1, fund 5) ----------

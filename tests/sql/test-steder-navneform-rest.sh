@@ -59,8 +59,8 @@ DECLARE v_sted bigint; v_form bigint; v_form_c bigint; v_pd bigint; v_pd2 bigint
         v_cases jsonb := '{}';
 BEGIN
   INSERT INTO place(navn, type) VALUES ('Restby', 'by') RETURNING id INTO v_sted;
-  INSERT INTO place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_sted, 'Restby Kirke', 'koret', 'import') RETURNING id INTO v_form;
-  INSERT INTO place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_sted, 'Restby Kapel', 'kapellet', 'import') RETURNING id INTO v_form_c;
+  INSERT INTO place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_sted, 'koret i Restby Kirke', 'koret', 'import') RETURNING id INTO v_form;
+  INSERT INTO place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_sted, 'kapellet i Restby Kapel', 'kapellet', 'import') RETURNING id INTO v_form_c;
   INSERT INTO person(visning_navn, levende) VALUES ('Dorte Rest', false) RETURNING id INTO v_pd;
   INSERT INTO person(visning_navn, levende) VALUES ('Dorit Rest', false) RETURNING id INTO v_pd2;
   INSERT INTO person(visning_navn, levende, privat) VALUES ('Pia Privat', false, true) RETURNING id INTO v_pp;

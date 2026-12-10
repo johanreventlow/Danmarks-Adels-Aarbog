@@ -15507,7 +15507,8 @@ END $verify_steder_kontekst$;
 -- BEGIN-VERIFY steder-navneform
 -- Steder fase 3 (blok steder-navneform): katalogen for navneformerne. place_navneform og fact_stedform findes med de
 -- rigtige fremmednøgler, det entydige indeks over stedform_norm, RLS slået til og ingen rettigheder til klientroller (deny-all
--- men kolonne-SELECT og SELECT-politikker for læsning); reglen trg_place_navneform_regel, den udskudte invariant (tre triggere) og versioneringen er aktive og
+-- men kolonne-SELECT og SELECT-politikker for læsning); reglerne trg_place_navneform_regel og trg_place_navneform_detalje
+-- (detaljen står i formens ordlyd), den udskudte invariant (tre triggere) og versioneringen er aktive og
 -- registreret; begge tabeller er klasse slettes i 7b-kataloget med fangst- og TRUNCATE-trigger; funktionerne er private,
 -- uden klient-EXECUTE, og normaliseringen er IMMUTABLE; stedtypen relativ_henvisning findes. Katalogen udvides af senere
 -- tasks (writere, læsere). Datavilkårlig og kun læsning.
@@ -15598,6 +15599,20 @@ BEGIN
                           WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = 'navneform,place_id') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_navneform_regel mangler eller er ikke BEFORE INSERT OR UPDATE OF place_id, navneform FOR EACH ROW';
   END IF;
+  -- Detaljen er en del af bogens ordlyd: reglen håndhæves på tabellen, og ingen række bryder den.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.place_navneform'::regclass AND t.tgname = 'trg_place_navneform_detalje'
+                    AND NOT t.tgisinternal AND t.tgenabled = 'O'
+                    AND t.tgfoid = to_regprocedure('private.validate_place_navneform_detalje()')
+                    AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
+                    AND (SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                          WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = 'detalje,navneform') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_navneform_detalje mangler eller er ikke BEFORE INSERT OR UPDATE OF navneform, detalje FOR EACH ROW';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.place_navneform n
+              WHERE n.detalje IS NOT NULL
+                AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — en navneform har en detalje, der ikke står i formens ordlyd';
+  END IF;
   FOR v_navn, v_rel IN SELECT * FROM (VALUES
       ('place_id', 'public.place_navneform'::regclass), ('sted_id', 'public.fact'::regclass), ('', 'public.fact_stedform'::regclass)
     ) x(kol, rel) LOOP
@@ -15624,7 +15639,8 @@ BEGIN
 
   -- Funktionerne: private, uden klient-EXECUTE; normaliseringen og ordlyden IMMUTABLE med fast search_path.
   FOREACH f IN ARRAY ARRAY['private.stedform_norm(text)'::regprocedure, 'private.er_relativ_ordlyd(text)'::regprocedure,
-                           'private.validate_place_navneform_regel()'::regprocedure, 'private.check_fact_stedform_invariant()'::regprocedure,
+                           'private.validate_place_navneform_regel()'::regprocedure, 'private.validate_place_navneform_detalje()'::regprocedure,
+                           'private.check_fact_stedform_invariant()'::regprocedure,
                            'private.kortred_7b_aaben(text,jsonb)'::regprocedure, 'private.kortred_7b_aaben(text,bigint)'::regprocedure] LOOP
     IF has_function_privilege('authenticated', f, 'EXECUTE') OR has_function_privilege('anon', f, 'EXECUTE')
        OR has_function_privilege('service_role', f, 'EXECUTE')

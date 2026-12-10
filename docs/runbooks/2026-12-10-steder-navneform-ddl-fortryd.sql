@@ -35,7 +35,7 @@
 --      daa-steder-struktur (eksklusiv). Så ÉN LOCK TABLE (ACCESS EXCLUSIVE) i fast rækkefølge: fact, place,
 --      place_navneform, fact_stedform.
 --   4. Driftvagt: STEDER_NAVNEFORM_FORTRYD_DRIFT (55000), hvis den fulde definition (md5 af pg_get_functiondef, også
---      proconfig som lock_timeout) eller klient-EXECUTE på en af de 29 funktioner (16 genskabte + 13 nye) afviger fra
+--      proconfig som lock_timeout) eller klient-EXECUTE på en af de 30 funktioner (16 genskabte + 14 nye) afviger fra
 --      blokkens værdier, eller hvis viewet, politikkerne, tabel-/kolonnerettighederne eller triggerne, som filen dropper,
 --      ikke er blokkens (kodet herunder; udtrukket fra en base opgraderet med blokken). Så har en senere blok (fx 7b's
 --      import-rygrad-l1b) ændret et af dem, og fortryd ville lydløst rulle ændringen tilbage — intet fortrudt. Værdierne
@@ -60,7 +60,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0));
 SELECT pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0));
 LOCK TABLE public.fact, public.place, public.place_navneform, public.fact_stedform IN ACCESS EXCLUSIVE MODE;
 
--- Driftvagt: de 29 funktioner skal stadig have blokkens fulde definition (md5 af pg_get_functiondef: krop, argumenter,
+-- Driftvagt: de 30 funktioner skal stadig have blokkens fulde definition (md5 af pg_get_functiondef: krop, argumenter,
 -- returtype, SECURITY DEFINER, volatilitet og proconfig som search_path og lock_timeout) og blokkens klient-EXECUTE; de
 -- øvrige objekter, filen dropper — viewet fact_steddetalje, de to tabellers politikker, tabel- og kolonnerettigheder til
 -- PUBLIC, anon og authenticated (sammenlignet semantisk via aclexplode; service_role, postgres og supabase_admin følger
@@ -101,6 +101,7 @@ BEGIN
         ('private.steder_struktur_laas()', '9410b5290dd38db6f2c0ff49130ba2dd', ''),
         ('private.stedform_norm(text)', '5ba701ba338f2420832e8323c097138f', ''),
         ('private.validate_place_domaene()', 'f2aefcaafbbe7a732b87194517d07704', ''),
+        ('private.validate_place_navneform_detalje()', 'ec9366ea00206e3fa0ae5dba63285cde', ''),
         ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
         ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '102127625a85d86a28bd9b135b6caad8', 'authenticated'),
         ('public.red_fortryd_change_set(bigint, boolean)', '80b89e28ee03a9256f1f104656b73eeb', 'authenticated'),
@@ -168,6 +169,7 @@ BEGIN
         ('trigger fact_stedform.trg_log_fact_stedform', 'ad96158b24439fd4802b8a97c8aa1ca7'),
         ('trigger place_navneform.trg_fact_stedform_invariant', 'ba44fdc844fc883ab23238fe0277b389'),
         ('trigger place_navneform.trg_log_place_navneform', '2f5033cb8d57175d11f72567fc989bb6'),
+        ('trigger place_navneform.trg_place_navneform_detalje', 'a0028c498029fc19235c14a6d1ce5240'),
         ('trigger place_navneform.trg_place_navneform_regel', 'ca4a5cc27d079b135aee9cfad55c37fb'),
         ('view public.fact_steddetalje', '273ab4cb7c954efa6007e928df8a6c1b')
       ) y(objekt, vores)
@@ -2664,6 +2666,7 @@ DROP FUNCTION IF EXISTS private.steder_isolation_vagt(text);
 DROP FUNCTION IF EXISTS private.steder_struktur_laas();
 DROP FUNCTION IF EXISTS private.kortred_7b_aaben(text,jsonb);
 DROP FUNCTION IF EXISTS private.check_fact_stedform_invariant();
+DROP FUNCTION IF EXISTS private.validate_place_navneform_detalje();
 DROP FUNCTION IF EXISTS private.validate_place_navneform_regel();
 DROP FUNCTION IF EXISTS private.er_relativ_ordlyd(text);
 DROP FUNCTION IF EXISTS private.stedform_norm(text);
