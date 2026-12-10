@@ -63,8 +63,9 @@ LOCK TABLE public.fact, public.place, public.place_navneform, public.fact_stedfo
 -- Driftvagt: de 28 funktioner skal stadig have blokkens fulde definition (md5 af pg_get_functiondef: krop, argumenter,
 -- returtype, SECURITY DEFINER, volatilitet og proconfig som search_path og lock_timeout) og blokkens klient-EXECUTE; de
 -- øvrige objekter, filen dropper — viewet fact_steddetalje, de to tabellers politikker, tabel- og kolonnerettigheder til
--- klientrollerne og blokkens triggere (også invariant-triggeren på fact; 7b's trg_creation_import* ejes af L0-løkken og
--- er ikke med) — skal være blokkens. Værdierne er udtrukket fra en base
+-- PUBLIC, anon og authenticated (sammenlignet semantisk via aclexplode; service_role, postgres og supabase_admin følger
+-- Supabases standardrettigheder og tæller ikke) og blokkens triggere med deres tilstand (tgenabled; også
+-- invariant-triggeren på fact; 7b's trg_creation_import* ejes af L0-løkken og er ikke med) — skal være blokkens. Værdierne er udtrukket fra en base
 -- opgraderet med blokken, med search_path = pg_catalog (vagten sætter det samme, så pg_get_* navngiver ens). Ellers har en
 -- senere blok ændret et af dem, og fortryd ville lydløst rulle ændringen tilbage eller droppe den — intet fortrudt.
 DO $fortryd_steder_navneform_drift$
@@ -140,16 +141,16 @@ BEGIN
              md5(coalesce((SELECT string_agg(g, ',' ORDER BY g COLLATE "C") FROM (
                    SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type
                      FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
-                    WHERE a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated','service_role')
+                    WHERE a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated')
                    UNION ALL
                    SELECT t.attname || '=' || CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type
                      FROM pg_attribute t, aclexplode(t.attacl) a
                     WHERE t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped AND t.attacl IS NOT NULL
-                      AND (a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated','service_role'))) q(g)), ''))
+                      AND (a.grantee = 0 OR a.grantee::regrole::text IN ('anon','authenticated'))) q(g)), ''))
         FROM pg_class c
        WHERE c.oid IN (to_regclass('public.place_navneform'), to_regclass('public.fact_stedform'), to_regclass('public.fact_steddetalje'))
       UNION ALL
-      SELECT 'trigger ' || c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid))
+      SELECT 'trigger ' || c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text)
         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
        WHERE NOT t.tgisinternal AND t.tgname NOT LIKE 'trg\_creation\_import%'
          AND (t.tgrelid IN (to_regclass('public.place_navneform'), to_regclass('public.fact_stedform'))
@@ -161,12 +162,12 @@ BEGIN
         ('rettigheder fact_steddetalje', '0bc744b725b32c30e99852918bcd0416'),
         ('rettigheder fact_stedform', '88b4f74751fc2fc158f87ac7980f07ae'),
         ('rettigheder place_navneform', '51412c48fca2f5ee7a295ac5b830d7b3'),
-        ('trigger fact.trg_fact_stedform_invariant', 'a34ddacce58588a820efeacd57327952'),
-        ('trigger fact_stedform.trg_fact_stedform_invariant', '02cc62c1708064298dfcb40ed4e91053'),
-        ('trigger fact_stedform.trg_log_fact_stedform', '9a994f4f5679e0599f5176f1cb48ba48'),
-        ('trigger place_navneform.trg_fact_stedform_invariant', '39a62b523e9caef31a4768df9c58cd88'),
-        ('trigger place_navneform.trg_log_place_navneform', '06cd65d6293e6878169b50d2b86c5774'),
-        ('trigger place_navneform.trg_place_navneform_regel', '7732c57c408ae174d57d2783d4986d26'),
+        ('trigger fact.trg_fact_stedform_invariant', '45a8ecb514b1ebc766819aacef60634d'),
+        ('trigger fact_stedform.trg_fact_stedform_invariant', 'f49accf5807d907b0d1f3aefb2201b79'),
+        ('trigger fact_stedform.trg_log_fact_stedform', 'ad96158b24439fd4802b8a97c8aa1ca7'),
+        ('trigger place_navneform.trg_fact_stedform_invariant', 'ba44fdc844fc883ab23238fe0277b389'),
+        ('trigger place_navneform.trg_log_place_navneform', '2f5033cb8d57175d11f72567fc989bb6'),
+        ('trigger place_navneform.trg_place_navneform_regel', 'ca4a5cc27d079b135aee9cfad55c37fb'),
         ('view public.fact_steddetalje', '273ab4cb7c954efa6007e928df8a6c1b')
       ) y(objekt, vores)
       FULL JOIN nu ON nu.objekt = y.objekt

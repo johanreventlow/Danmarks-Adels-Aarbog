@@ -19,7 +19,8 @@
 #    en delt funktion, eller en ændret politik:
 #    STEDER_NAVNEFORM_FORTRYD_DRIFT) og med rækker (DATA, RELATIV) uden at ændre noget; uden
 #    rækker (og med flaget SET LOCAL) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk;
-#    kobl og fortryd (tabellerne tomme, historikken står) → afvist uden flag (HISTORIK), med flag historikken slettet.
+#    kobl og fortryd (tabellerne tomme, historikken står) → afvist uden flag (HISTORIK), med flag historikken slettet;
+#    med Supabase-standardrettigheder (service_role arver ALL) → fortryd = basens; en deaktiveret blok-trigger → DRIFT.
 # 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
 #    Findes den ikke, skrives SPRINGER OVER med begrundelsen.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _p, _v, _r
@@ -39,7 +40,7 @@ D=tests/sql/import-kontrol
 lokal_miljoe
 lokal_server postgres
 
-dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"; dbx="${name}_x"; dby="${name}_y"
+dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"; dbx="${name}_x"; dby="${name}_y"; dbs="${name}_s"
 FRA='-- BEGIN steder-navneform'; TIL='-- END steder-navneform'
 ENHED=steder-navneform
 FORTRYD=docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql
@@ -379,6 +380,34 @@ out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes eft
 kat "$dbr" "$tmp/kat-igen3.txt"
 paritet "$tmp/kat-igen3.txt" "kataloget efter fortryd med historik → blok ≠ frisk schema.sql"
 echo "OK 5f koblingshistorik: afvist uden flag (HISTORIK); med flag slettet, katalog = basens; blokken igen = frisk"
+# 5g) Supabase-lignende standardrettigheder (som prod; mønster fra test-transfer-5ab-ddl-upgrade.sh): service_role arver
+# ALL på nye tabeller. Blok → fortryd uden rækker går igennem (driftvagten ser kun PUBLIC/anon/authenticated), kataloget
+# og funktionerne = basens. Så blokken igen og en deaktiveret blok-trigger på fact: afvist med DRIFT, intet ændret.
+build_start "$dbs"
+q "$dbs" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role" \
+         -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role" \
+         -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role"
+for f in base-schema.sql base-db-migrations.sql base-db-rls.sql; do q "$dbs" -f "$tmp/$f"; done
+kat "$dbs" "$tmp/kat-base-s.txt"
+md5_base_s=$(md5s "$dbs")
+out=$(deploy "$dbs") || { echo "$out" >&2; fail "blokken kunne ikke deployes på den Supabase-lignende base"; }
+[ "$(a "$dbs" "SELECT has_table_privilege('service_role', 'public.place_navneform', 'DELETE')::text")" = true ] \
+  || fail "5g-fixturen: service_role arvede ikke tabelrettighederne (standardrettighederne virker ikke)"
+out=$(run1 "$dbs" -f "$FORTRYD") || { echo "$out" >&2; fail "fortryd uden rækker på en base med Supabase-standardrettigheder blev afvist"; }
+kat "$dbs" "$tmp/kat-fortryd-s.txt"
+cmp -s "$tmp/kat-base-s.txt" "$tmp/kat-fortryd-s.txt" || { diff "$tmp/kat-base-s.txt" "$tmp/kat-fortryd-s.txt" | head -20 >&2; fail "kataloget efter fortryd (Supabase-rettigheder) ≠ basens"; }
+[ "$(md5s "$dbs")" = "$md5_base_s" ] || fail "funktionerne efter fortryd (Supabase-rettigheder) ≠ basens"
+out=$(deploy "$dbs") || { echo "$out" >&2; fail "blokken kunne ikke deployes igen på den Supabase-lignende base"; }
+q "$dbs" -c "ALTER TABLE public.fact DISABLE TRIGGER trg_fact_stedform_invariant"
+kat "$dbs" "$tmp/kat-s-dis.txt"
+out=$(run1 "$dbs" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem med en deaktiveret blok-trigger"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_DRIFT: trigger fact.trg_fact_stedform_invariant er ikke blokkens' <<<"$out" \
+  || { echo "$out" >&2; fail "deaktiveret blok-trigger fejlede uden DRIFT-koden for triggeren"; }
+kat "$dbs" "$tmp/kat-s-dis2.txt"
+cmp -s "$tmp/kat-s-dis.txt" "$tmp/kat-s-dis2.txt" || fail "afvist fortryd (deaktiveret trigger) ændrede kataloget"
+[ "$(nye "$dbs")" = '5' ] || fail "afvist fortryd (deaktiveret trigger) rørte overfladen"
+q "$dbs" -c "ALTER TABLE public.fact ENABLE TRIGGER trg_fact_stedform_invariant"
+echo "OK 5g Supabase-standardrettigheder: fortryd = basens; deaktiveret blok-trigger afvist med DRIFT"
 
 # 6) 7b's import-rygrad-l1b: begge rækkefølger giver samme katalog (kun hvis blokken findes i db-migrations.sql).
 if grep -q '^-- BEGIN import-rygrad-l1b$' db-migrations.sql; then
@@ -398,5 +427,5 @@ else
 fi
 
 # shellcheck disable=SC2086
-for d in "$dbf" "$dbp" "$dbv" "$dbr" $drop_ekstra; do dropdb "$d"; done
+for d in "$dbf" "$dbp" "$dbv" "$dbr" "$dbs" $drop_ekstra; do dropdb "$d"; done
 echo "OK test-steder-navneform-upgrade"
