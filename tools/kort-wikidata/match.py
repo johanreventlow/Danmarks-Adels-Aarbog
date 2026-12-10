@@ -678,10 +678,11 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
     forst = set(res.get("vis_forst") or [])
     krav = kontekstkrav(raekke, kontekst)[0]
     ref = krav[0][0] if krav else next((k for k in c if k["qid"] == res.get("qid")), None)
-    # En kandidat uden kendt stedtype (bakke, fortidsminde …) vises efter dem med (#659, Sandbjerg: uden referencepunkt
-    # sorteredes efter QID som tekst, og herregården faldt uden for de viste).
-    c.sort(key=lambda k: (k["qid"] != res.get("qid"), k["qid"] not in forst, not k["kerne"], k["type"] is None,
-                          km(ref, k) if ref else 0.0, k["qid"]))
+    # Ved lige afstand (altid uden referencepunkt) vises en kandidat uden kendt stedtype (bakke, fortidsminde …) efter
+    # dem med (#659, Sandbjerg: uden referencepunkt sorteredes efter QID som tekst, og herregården faldt uden for de
+    # viste). Med referencepunkt afgør afstanden først: typetabellen har huller.
+    c.sort(key=lambda k: (k["qid"] != res.get("qid"), k["qid"] not in forst, not k["kerne"],
+                          km(ref, k) if ref else 0.0, k["type"] is None, k["qid"]))
     et = kontekst.get("etiketter") or {}
 
     def label(k):

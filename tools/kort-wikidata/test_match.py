@@ -1237,6 +1237,16 @@ def test_herregaarden_vises_blandt_kandidaterne_for_et_bart_navn():
     assert [x["type"] for x in vist[3:]] == [None, None]
 
 
+def test_med_referencepunkt_afgoer_afstanden_foer_typen():
+    # Typetabellen har huller (garnisonskirken var utypet): en utypet kandidat ved konteksten vises før en typet
+    # 300 km væk. Typen afgør kun, hvor afstanden er lige (intet referencepunkt).
+    k = kontekst(LINDBJERG)
+    raekke = sted("Lindbjerg", punkt={"lat": 55.5, "lon": 10.7})
+    r = klassificer(raekke, k)
+    vist = match.vis_kandidater(raekke, match.slaa_op("Lindbjerg", k), k, r)
+    assert vist[0]["qid"] == "Q100143" and vist[0]["type"] is None
+
+
 def test_kolonnavn_vises_som_kandidat_men_vaelges_aldrig():
     # Rigtig kørsel (sted Wittenberg): herregården hedder »Gut X: Herrenhaus« i Wikidata; kolon overlever `norm`, så
     # den var ingen kandidat for det bare »X«. Den vises nu i arket, men matcheren vælger den aldrig selv.
