@@ -18,7 +18,8 @@
 #    afvises den rent og ændrer intet; efter blokken afvises den ved drift (ændret krop, proconfig eller klient-EXECUTE på
 #    en delt funktion, eller en ændret politik:
 #    STEDER_NAVNEFORM_FORTRYD_DRIFT) og med rækker (DATA, RELATIV) uden at ændre noget; uden
-#    rækker (og med flaget SET LOCAL) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk.
+#    rækker (og med flaget SET LOCAL) → kataloget og funktionernes krop/ACL = basens; anden kørsel afvist; blokken igen = frisk;
+#    kobl og fortryd (tabellerne tomme, historikken står) → afvist uden flag (HISTORIK), med flag historikken slettet.
 # 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
 #    Findes den ikke, skrives SPRINGER OVER med begrundelsen.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _p, _v, _r
@@ -350,6 +351,34 @@ kat "$dbr" "$tmp/kat-igen2.txt"
 paritet "$tmp/kat-igen2.txt" "kataloget efter blok → fortryd → blok → fortryd → blok ≠ frisk schema.sql"
 [ "$(md5s "$dbr")" != "$md5_base" ] || fail "funktionerne er uændrede efter blokken igen"
 echo "OK 5e fortryd uden rækker = basens; blokken igen = frisk"
+# 5f) Kobl et placeret faktum til en ny navneform og fortryd sættet (begge committet): tabellerne er tomme, men
+# historikken står. Uden flag afvist (HISTORIK) uden ændring; med flag slettes historikken, og kataloget = basens.
+q "$dbr" -1 -f tests/sql/fixtures/kalder-matrix.sql -c "SELECT pg_temp.km_kaldere()" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8401, 'Koblingsby', 'by')" \
+  -c "INSERT INTO public.person(id, visning_navn, levende) VALUES (-8401, 'Ole Kobling', false)" \
+  -c "INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-8401, 'person', -8401, 'død', -8401)"
+q "$dbr" -1 -c "SELECT set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true)" -c "SET LOCAL ROLE authenticated" \
+  -c "SELECT public.red_flyt_fakta_sted(ARRAY[-8401]::bigint[], -8401, 'Koblingsby Kirke')" \
+  -c "SELECT public.red_fortryd_change_set(current_setting('app.change_set_id')::bigint, false)"
+[ "$(a "$dbr" "SELECT (SELECT count(*) FROM public.place_navneform) || '|' || (SELECT count(*) FROM public.fact_stedform) || '|'
+     || (SELECT count(*) FROM public.change_event WHERE tabel IN ('place_navneform','fact_stedform'))")" = '0|0|2' ] \
+  || fail "5f-fixturen gav ikke tomme tabeller med to historikhændelser"
+kat "$dbr" "$tmp/kat-r5f.txt"
+out=$(run1 "$dbr" -f "$FORTRYD") && { echo "$out" >&2; fail "fortryd gik igennem med koblingshistorik og uden flag"; }
+grep -q 'STEDER_NAVNEFORM_FORTRYD_HISTORIK: 2 hændelser' <<<"$out" || { echo "$out" >&2; fail "fortryd med historik fejlede uden HISTORIK-koden"; }
+kat "$dbr" "$tmp/kat-r5f2.txt"
+cmp -s "$tmp/kat-r5f.txt" "$tmp/kat-r5f2.txt" || fail "afvist fortryd (HISTORIK) ændrede kataloget"
+[ "$(nye "$dbr")" = '5' ] || fail "afvist fortryd (HISTORIK) rørte overfladen"
+[ "$(a "$dbr" "SELECT count(*) FROM public.change_event WHERE tabel IN ('place_navneform','fact_stedform')")" = 2 ] || fail "afvist fortryd (HISTORIK) rørte historikken"
+out=$(run1 "$dbr" -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f "$FORTRYD") || { echo "$out" >&2; fail "fortryd med historik og flag fejlede"; }
+kat "$dbr" "$tmp/kat-fortryd3.txt"
+cmp -s "$tmp/kat-base-r.txt" "$tmp/kat-fortryd3.txt" || fail "kataloget efter fortryd med historik ≠ basens"
+[ "$(md5s "$dbr")" = "$md5_base" ] || fail "funktionerne efter fortryd med historik ≠ basens"
+[ "$(a "$dbr" "SELECT count(*) FROM public.change_event WHERE tabel IN ('place_navneform','fact_stedform')")" = 0 ] || fail "fortryd med flag slettede ikke historikken"
+out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes efter fortryd med historik"; }
+kat "$dbr" "$tmp/kat-igen3.txt"
+paritet "$tmp/kat-igen3.txt" "kataloget efter fortryd med historik → blok ≠ frisk schema.sql"
+echo "OK 5f koblingshistorik: afvist uden flag (HISTORIK); med flag slettet, katalog = basens; blokken igen = frisk"
 
 # 6) 7b's import-rygrad-l1b: begge rækkefølger giver samme katalog (kun hvis blokken findes i db-migrations.sql).
 if grep -q '^-- BEGIN import-rygrad-l1b$' db-migrations.sql; then

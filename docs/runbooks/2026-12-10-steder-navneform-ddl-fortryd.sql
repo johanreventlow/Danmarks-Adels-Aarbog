@@ -19,8 +19,12 @@
 -- Eneste understøttede form: `psql -X -1 -v ON_ERROR_STOP=1 -c "SET LOCAL steder_navneform.fortryd_slet_data = 'ja'" -f <denne fil>`
 -- (-1 lægger -c og -f i ÉN transaktion). PostgreSQL kan ikke skelne et sessions-SET fra et SET LOCAL i selve filen, så et
 -- sessions-SET virker teknisk også; det er ikke en understøttet form (og nulstiller ikke sig selv).
--- Med flaget droppes tabellerne med deres rækker; log_change-historikken (change_event) står tilbage, men kan ikke
--- fortrydes mere, fordi basens red_fortryd_change_set ikke kender de to tabeller. Steder af typen relativ_henvisning
+-- Historikken for de to tabeller (change_event med tabel place_navneform eller fact_stedform) afvises på samme måde
+-- (STEDER_NAVNEFORM_FORTRYD_HISTORIK, 55000) uden flaget — også når tabellerne er tomme (fx en kobling, der er fortrudt):
+-- basens red_fortryd_change_set og personsletning kender ikke de to tabeller, så hændelserne ville stå tilbage, uden at
+-- noget kan fortryde dem eller slette dem med personen. Med flaget droppes tabellerne med deres rækker, og deres
+-- hændelser slettes; sættenes øvrige hændelser (place, fact, estate …) står og fortrydes med basens funktion uden
+-- formerne. Steder af typen relativ_henvisning
 -- afvises ALTID (STEDER_NAVNEFORM_FORTRYD_RELATIV): de skal lægges sammen eller slettes først, fordi vokabularkoden fjernes.
 --
 -- Hvad filen gør, i rækkefølge:
@@ -37,8 +41,8 @@
 --      import-rygrad-l1b) ændret et af dem, og fortryd ville lydløst rulle ændringen tilbage — intet fortrudt. Værdierne
 --      er udtrukket med PostgreSQL 17; pg_get_*-tekst kan skifte mellem hovedversioner, så kør generalprøven på samme
 --      hovedversion som prod (en afvigelse afvises, den rulles ikke lydløst). Derefter datavagterne (se ovenfor).
---   5. DROP af viewet, invariant-triggeren på fact og de to tabeller; sletning af version_pk_registry-rækkerne og
---      vokabularkoden place_type/relativ_henvisning.
+--   5. DROP af viewet, invariant-triggeren på fact og de to tabeller; sletning af tabellernes change_event-hændelser,
+--      version_pk_registry-rækkerne og vokabularkoden place_type/relativ_henvisning.
 --   6. Basens kroppe genskabes (CREATE OR REPLACE), derefter droppes de nye funktioner. Ingen CASCADE. Til sidst
 --      NOTIFY pgrst, 'reload schema'.
 SET LOCAL lock_timeout = '2s';
@@ -177,11 +181,12 @@ BEGIN
 END $fortryd_steder_navneform_drift$;
 
 DO $fortryd_steder_navneform_data$
-DECLARE n_form bigint; n_kob bigint; n_rel bigint;
+DECLARE n_form bigint; n_kob bigint; n_rel bigint; n_hist bigint;
 BEGIN
   SELECT count(*) INTO n_form FROM public.place_navneform;
   SELECT count(*) INTO n_kob FROM public.fact_stedform;
   SELECT count(*) INTO n_rel FROM public.place WHERE type = 'relativ_henvisning';
+  SELECT count(*) INTO n_hist FROM public.change_event WHERE tabel IN ('place_navneform','fact_stedform');
   IF n_rel > 0 THEN
     RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_RELATIV: % steder har typen relativ_henvisning — læg dem sammen eller slet dem først', n_rel
       USING ERRCODE = '55000';
@@ -191,6 +196,13 @@ BEGIN
     RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_DATA: % navneformer og % koblinger ville gå tabt — sæt steder_navneform.fortryd_slet_data = ''ja'' for at slette dem', n_form, n_kob
       USING ERRCODE = '55000';
   END IF;
+  -- Historikken for de to tabeller (også når de er tomme, fx kobl og fortryd): basens red_fortryd_change_set og
+  -- personsletning kender ikke tabellerne, så hændelserne ville stå tilbage, uden at noget kan fortryde eller slette dem.
+  IF n_hist > 0
+     AND coalesce(current_setting('steder_navneform.fortryd_slet_data', true), '') <> 'ja' THEN
+    RAISE EXCEPTION 'STEDER_NAVNEFORM_FORTRYD_HISTORIK: % hændelser i change_event for place_navneform og fact_stedform ville stå tilbage uden for basens fortryd og personsletning — sæt steder_navneform.fortryd_slet_data = ''ja'' for at slette dem', n_hist
+      USING ERRCODE = '55000';
+  END IF;
 END $fortryd_steder_navneform_data$;
 
 DROP VIEW IF EXISTS public.fact_steddetalje;
@@ -198,6 +210,8 @@ DROP TRIGGER IF EXISTS trg_fact_stedform_invariant ON public.fact;
 DROP POLICY IF EXISTS place_navneform_laes ON public.place_navneform;
 DROP TABLE public.fact_stedform;
 DROP TABLE public.place_navneform;
+-- Kun med flaget (ellers afvist ovenfor): tabellernes historik slettes eksplicit; sættenes øvrige hændelser står.
+DELETE FROM public.change_event WHERE tabel IN ('place_navneform','fact_stedform');
 DELETE FROM public.version_pk_registry WHERE tabel IN ('place_navneform','fact_stedform');
 DELETE FROM public.vocab WHERE scheme = 'place_type' AND code = 'relativ_henvisning';
 
