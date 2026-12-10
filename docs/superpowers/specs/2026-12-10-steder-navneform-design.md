@@ -40,8 +40,8 @@ overlever sammenlægningen. (Øvrige læsere — `DetailPanel.tsx`, `Folgesvend.
 
 ## Projektejerens valg (10/12)
 
-- **Detaljen vises i livsrejsen og på kortet**, ikke i faktumlinjen. *Præcisering efter Codex-review, afventer
-  projektejerens bekræftelse:* detaljen står ved begivenheden (»Slesvig Domkirke (koret)«), mens kortpunktet selv
+- **Detaljen vises i livsrejsen og på kortet**, ikke i faktumlinjen. *Præcisering efter Codex-review, bekræftet af
+  projektejeren 10/12:* detaljen står ved begivenheden (»Slesvig Domkirke (koret)«), mens kortpunktet selv
   hedder kirken, se »Læsning«. For kirker uden koordinat ses den først, når kirken placeres.
 - **Detaljen bor på navneformen**, ikke som kolonne på `fact`. `fact` har en bevidst regel om ingen ekstra kolonner
   (`schema.sql` ved `CREATE TABLE fact`, invariant 2).
