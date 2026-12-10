@@ -59012,7 +59012,8 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- detalje: PLACE_DETALJE_KONFLIKT, formen er delt). Kildens eget navn bliver en navneform på målet (oprindelse
 -- redaktion) med detalje = p_detalje og opslag = p_opslag; findes formen allerede på målet, gælder samme detaljeregel, og
 -- p_opslag = false slår formens opslag fra (redaktørens fravalg; svaret får opslag_aendret: true), mens p_opslag = true
--- aldrig slår et fravalg til igen. Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
+-- aldrig slår et fravalg til igen; ved sammenfald af to ens former vinder et fravalg (7b-tjek, opslag_aendret: true).
+-- Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
 -- Kildens fakta får sted_id = p_til; fakta uden kobling kobles til navnets form, når den har en detalje (fakta, der allerede
 -- er koblet, beholder deres egen form). Godser (sted_id og godssted_id; trg_estate_godssted gælder) og børn omhænges, og
 -- kilden slettes (den udskudte trg_place_slet_i_brug bevidner ved commit, at intet peger på den). Koordinat og QID
@@ -59024,7 +59025,7 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- versionerede rækker (place, place_navneform, fact, fact_stedform, estate).
 -- Svar: {flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker (altid 0), navneformer (kildens former, flyttet eller
 -- lagt sammen), navneform_id (formen for kildens navn, eller NULL), koordinat: {afstand_km} | NULL} og, kun når en
--- eksisterende forms opslag blev slået fra, opslag_aendret: true.
+-- eksisterende forms opslag blev slået fra (også ved sammenfald), opslag_aendret: true.
 -- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → kildens godser FOR NO KEY UPDATE i id-orden
 -- → ét samlet sæt steder (kilde, mål, kildens børn) FOR UPDATE i id-orden → kildens fakta FOR NO KEY UPDATE i id-orden.
 -- Valideringen læser de låste rækker. Omhængningen sker med prædikat (WHERE … = p_fra), ikke med en id-liste.
@@ -59039,7 +59040,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_s
 DECLARE v_fra public.place%ROWTYPE; v_til public.place%ROWTYPE; v_detalje text; v_navn text; v_henv text;
   v_tabel text; v_pk jsonb; v_km numeric; v_f record; v_g_id bigint; v_g_det text; v_x bigint;
   v_form_id bigint; v_form_det text; v_ny_det boolean; v_set bigint[] := '{}'; v_form_opslag boolean;
-  v_opslag_fra boolean := false;
+  v_opslag_fra boolean := false; v_g_opslag boolean; v_opslag_aendret boolean := false;
   v_navneformer int := 0; v_fakta int; v_godser int; v_boern int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -59129,10 +59130,10 @@ BEGIN
     format('Lagde sted %s (%s) sammen i sted %s (%s)', p_fra, coalesce(v_fra.navn, '(uden navn)'), p_til, coalesce(v_til.navn, '(uden navn)')),
     'place', p_til);
   -- Kildens former: flyttes, eller lægges sammen med målets form med samme normaliserede tekst.
-  FOR v_f IN SELECT n.id, n.navneform, n.detalje FROM public.place_navneform n WHERE n.place_id = p_fra ORDER BY n.id LOOP
+  FOR v_f IN SELECT n.id, n.navneform, n.detalje, n.opslag FROM public.place_navneform n WHERE n.place_id = p_fra ORDER BY n.id LOOP
     v_navneformer := v_navneformer + 1;
-    v_g_id := NULL; v_g_det := NULL;
-    SELECT g.id, g.detalje INTO v_g_id, v_g_det FROM public.place_navneform g
+    v_g_id := NULL; v_g_det := NULL; v_g_opslag := NULL;
+    SELECT g.id, g.detalje, g.opslag INTO v_g_id, v_g_det, v_g_opslag FROM public.place_navneform g
      WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_f.navneform);
     IF v_g_id IS NULL THEN
       UPDATE public.place_navneform SET place_id = p_til WHERE id = v_f.id;
@@ -59148,7 +59149,8 @@ BEGIN
         RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« er delt med andre fakta på den side, hvis detalje er tom; læg ikke de to former sammen her', v_f.navneform
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s,%s; formen er delt', v_f.id, v_g_id);
       END IF;
-      IF (EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_f.id) OR (v_g_det IS NULL AND v_f.detalje IS NOT NULL))
+      IF (EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_f.id) OR (v_g_det IS NULL AND v_f.detalje IS NOT NULL)
+          OR (v_g_opslag AND NOT v_f.opslag))
          AND private.kortred_7b_aaben('place_navneform', v_g_id) THEN
         RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_g_id USING ERRCODE = '55000';
       END IF;
@@ -59161,6 +59163,11 @@ BEGIN
       UPDATE public.fact_stedform SET navneform_id = v_g_id WHERE navneform_id = v_f.id;
       IF v_g_det IS NULL AND v_f.detalje IS NOT NULL THEN
         UPDATE public.place_navneform SET detalje = v_f.detalje WHERE id = v_g_id;
+      END IF;
+      -- Et opslagsfravalg vinder ved sammenfald (runde 2): er kildens form uden opslag, bliver den overlevende det også.
+      IF v_g_opslag AND NOT v_f.opslag THEN
+        UPDATE public.place_navneform SET opslag = false WHERE id = v_g_id;
+        v_opslag_aendret := true;
       END IF;
       DELETE FROM public.place_navneform WHERE id = v_f.id;
     END IF;
@@ -59225,7 +59232,7 @@ BEGIN
   RETURN jsonb_build_object('flyttet_fakta', v_fakta, 'flyttet_godser', v_godser, 'flyttet_boern', v_boern,
     'flyttet_maerker', 0, 'navneformer', v_navneformer, 'navneform_id', v_form_id,
     'koordinat', CASE WHEN v_km IS NULL THEN NULL ELSE jsonb_build_object('afstand_km', v_km) END)
-    || CASE WHEN v_opslag_fra THEN jsonb_build_object('opslag_aendret', true) ELSE '{}'::jsonb END;
+    || CASE WHEN v_opslag_fra OR v_opslag_aendret THEN jsonb_build_object('opslag_aendret', true) ELSE '{}'::jsonb END;
 END
 $red_sammenlaeg_sted$;
 REVOKE ALL ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean) FROM PUBLIC,anon,authenticated,service_role;

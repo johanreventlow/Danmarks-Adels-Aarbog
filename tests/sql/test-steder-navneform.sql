@@ -2167,6 +2167,34 @@ BEGIN
 END
 $t22$;
 
+-- ---------- 23. sammenfald: et opslagsfravalg vinder (Codex-review PR 1, runde 2) ----------
+-- Har kildens form opslag = false og målets samme form opslag = true, bliver den overlevende form false (7b-tjek på den),
+-- og svaret melder opslag_aendret.
+DO $t23$
+DECLARE v_a bigint; v_b bigint; v_ga bigint; v_gb bigint; v_r jsonb; v_imp uuid;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Fravalg A', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Fravalg B', 'by') RETURNING id INTO v_b;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_a, 'Fravalgsnavn', NULL, 'redaktion', false) RETURNING id INTO v_ga;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_b, 'Fravalgsnavn', NULL, 'import', true) RETURNING id INTO v_gb;
+  v_imp := pg_temp.sn_7b('place_navneform', jsonb_build_object('id', v_gb));
+  PERFORM pg_temp.sn_afvist('fravalget ville skrive en 7b-låst målform', format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b),
+    '55000', 'PLACE_7B_LAAST');
+  PERFORM pg_temp.sn_7b_luk(v_imp);
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT opslag FROM public.place_navneform WHERE id = v_gb) OR (v_r->>'opslag_aendret')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FEJL: fravalget gik tabt ved sammenfald: %', v_r;
+  END IF;
+  -- Begge true: intet ændres, ingen nøgle (kildens navn »Fravalg C« bliver en ny form, opslag true).
+  INSERT INTO public.place(navn, type) VALUES ('Fravalg C', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_a, 'Andetnavn', NULL, 'redaktion', true);
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag) VALUES (v_b, 'Andetnavn', NULL, 'redaktion', true);
+  v_r := pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
+  IF v_r ? 'opslag_aendret' THEN RAISE EXCEPTION 'FEJL: sammenfald af to søgbare former meldte en ændring: %', v_r; END IF;
+END
+$t23$;
+
 -- ---------- 19. forfædrekæden: cyklus og dybde valideres hele vejen op (Codex-review PR 1, fund 9) ----------
 -- trg_place_domaene og red_sammenlaeg_sted gik før højst 32 og 64 led op og godkendte, hvad de ikke nåede. Nu går begge
 -- hele kæden op med et besøgt-sæt: mødes stedet selv (eller en eksisterende cyklus), afvises ændringen; ender kæden ikke
