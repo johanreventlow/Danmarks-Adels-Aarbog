@@ -147,6 +147,23 @@ describe('GeoMap (kort spor 4)', () => {
     expect(data['kort-steder'].features[0].properties.visTal).toBe(false);
   });
 
+  it('klyngetal vises kun, når tal er slået til', async () => {
+    const til = await monter([SIKKER]);
+    expect(til.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toEqual(['to-string', ['get', 'sum']]);
+    cleanup();
+    const fra = await monter([SIKKER], { visTal: false });
+    expect(fra.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toBe('');
+  });
+
+  it('grå steder tegner tal efter samme regel som almindelige steder', async () => {
+    const { lag } = await monter([SIKKER]);
+    const steder = lag.find((l) => l.id === 'kort-steder');
+    const graa = lag.find((l) => l.id === 'kort-graa');
+    expect(graa?.layout?.['text-field']).toEqual(steder?.layout?.['text-field']);
+    expect(graa?.layout?.['text-offset']).toEqual(steder?.layout?.['text-offset']);
+    expect(graa?.paint).toEqual(steder?.paint);
+  });
+
   it('lagvalget filtrerer stederne', async () => {
     const { data } = await monter([SIKKER, SIKKER_DOED], { lag: ['doed'] });
     expect(data['kort-steder'].features[0].properties).toMatchObject({ art: 'doed', antal: 1 });

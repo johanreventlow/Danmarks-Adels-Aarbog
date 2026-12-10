@@ -51,7 +51,7 @@ function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): GeoJSON
 
 const textFont = [...KORT_SKRIFTER.normal];
 
-function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer') {
+function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boolean) {
   const klynger = mode === 'explorer';
   map.addSource('kort-steder', {
     type: 'geojson', data: TOM,
@@ -70,13 +70,16 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer') {
   const talHalo: ExpressionSpecification = ['case', erSamlet, 'rgba(0,0,0,0)', 'rgba(248,243,230,0.9)'];
   map.addLayer({
     id: 'kort-graa', type: 'symbol', source: 'kort-graa',
-    layout: { 'icon-image': billede, ...OVERLAP },
+    layout: {
+      'icon-image': billede, 'text-field': talTekst, 'text-size': 12, 'text-font': textFont, 'text-offset': talOffset, ...OVERLAP,
+    },
+    paint: { 'text-color': talFarve, 'text-halo-color': talHalo, 'text-halo-width': 1.5 },
   });
   if (klynger) {
     map.addLayer({
       id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
       layout: {
-        'icon-image': seglId('samlet', 'fuld'), 'text-field': ['to-string', ['get', 'sum']],
+        'icon-image': seglId('samlet', 'fuld'), 'text-field': tallene ? ['to-string', ['get', 'sum']] : '',
         'text-size': 12, 'text-font': textFont, ...OVERLAP,
       },
       paint: { 'text-color': '#fff' },
@@ -192,7 +195,7 @@ export function GeoMap({
       // Lagene tilføjes først, når billederne er registreret (ellers kan MapLibre ikke finde ikonerne).
       registrerSeglBilleder(map).catch(() => {}).then(() => {
         if (afmonteret) return;
-        tilfoejLag(map, mode);
+        tilfoejLag(map, mode, tallene);
         tilfoejInteraktion();
         anvendRef.current?.();
       });
