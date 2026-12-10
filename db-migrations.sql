@@ -58517,7 +58517,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
 $purge_undtagelser$;
 REVOKE ALL ON FUNCTION private.person_purge_undtagelser() FROM PUBLIC,anon,authenticated,service_role;
 
--- Steder fase 3: nøglen kan være sammensat (fx fact_stedform: {"fact_id": …}), så prædikatet tager hele primærnøglen som
+-- Steder, fase tre: nøglen kan være sammensat (fx fact_stedform: {"fact_id": …}), så prædikatet tager hele primærnøglen som
 -- jsonb. Den gamle form (tabel, id) kalder den med {"id": id}.
 CREATE OR REPLACE FUNCTION private.kortred_7b_aaben(p_tabel text, p_pk jsonb)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $kortred_7b_aaben_pk$

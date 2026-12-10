@@ -30100,7 +30100,7 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_placement(uuid,text,j
 -- og importen er hverken fortrudt eller har lukket vinduet (spec 2026-12-01-7b-samlet-importvej-design.md §5.6: vinduet
 -- lukker ved første redaktionelle ændring eller 14 dage efter publicering, og lukningen registreres på importen i
 -- vindue_lukket_at). En placering på en sådan række ville blokere importens fortrydelse, så writerne afviser den.
--- Steder fase 3: nøglen kan være sammensat (fx fact_stedform: {"fact_id": …}), så prædikatet tager hele primærnøglen som
+-- Steder, fase tre: nøglen kan være sammensat (fx fact_stedform: {"fact_id": …}), så prædikatet tager hele primærnøglen som
 -- jsonb. Den gamle form (tabel, id) kalder den med {"id": id}.
 CREATE OR REPLACE FUNCTION private.kortred_7b_aaben(p_tabel text, p_pk jsonb)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $kortred_7b_aaben_pk$
