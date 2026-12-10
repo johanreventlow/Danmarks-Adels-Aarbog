@@ -15,6 +15,8 @@
 # eksklusivt til COMMIT; B (red_placer_sted) venter på A's eksklusive fortryd/slet-lås, C (narrativkontraktlåsen delt →
 # strukturlåsen, som personsletningen) venter på A's strukturlås; efter COMMIT er låsen væk, B og C gennemføres.
 # Forløb 5 (Task 7): fortryd af et sæt uden stedtabeller (kun note) tager ikke strukturlåsen.
+# Forløb 6-7 (Codex-review PR 1): red_sammenlaeg_estate og red_sammenlaeg_sted samtidig, begge rækkefølger: den ene venter
+# på den anden på strukturlåsen; ingen 40P01.
 # Brug: bash tests/sql/test-steder-struktur-samtidig.sh <dbnavn>   (lokalt: sn_t3_…; CI: ci_steder_struktur)
 # Basen bygges som CI's friske sti (bootstrap → schema.sql → db-rls.sql) med en committet, opdigtet fixtur. Logs i en
 # mktemp-mappe under $RUNNER_TEMP (CI) eller $TMPDIR; kun forløbsnavne og koder på stdout.
@@ -273,5 +275,104 @@ finish
 ! grep -qE 'ERROR|FATAL' "$out/$scen-A.log" || fail "forløb 5: A gav en fejl"
 [ "$(a "SELECT indhold FROM public.note WHERE id = -8301")" = "Samtidignote" ] || fail "forløb 5: fortrydelsen gav ikke noten tilbage"
 echo "forloeb5|A=0|ingen strukturlås for et sæt uden stedtabeller"
+
+# --- Forløb 6 og 7 (Codex-review PR 1, fund 4): sted- og godssammenlægning samtidig ------------------------------------
+# Majoratet M og gården G ligger begge på kildestedet P (M.id < G.id); gården X hører under M og har en ejer. E lægger X
+# sammen i G (red_sammenlaeg_estate), S lægger P sammen i Q (red_sammenlaeg_sted). Uden strukturlåsen i E: E låser G,
+# S låser M og venter på G, E omskriver X's hører_under til G → M, og vagten vil have M FOR SHARE: baglås (40P01). Nu tager
+# E strukturlåsen før godsrækkerne, så den ene venter på den anden på daa-steder-struktur.
+q -c "BEGIN" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8320, 'Godskilde', 'by'), (-8321, 'Godsmål', 'by'), (-8330, 'Godskilde to', 'by'), (-8331, 'Godsmål to', 'by')" \
+  -c "INSERT INTO public.estate(id, navn, slags, sted_id) VALUES (-8324, 'Samtidigmajorat', 'grevskab', -8320), (-8323, 'Samtidiggård', 'gård', -8320), (-8322, 'Dubletgård', 'gård', NULL)" \
+  -c "INSERT INTO public.estate(id, navn, slags, sted_id) VALUES (-8334, 'Samtidigmajorat to', 'grevskab', -8330), (-8333, 'Samtidiggård to', 'gård', -8330), (-8332, 'Dubletgård to', 'gård', NULL)" \
+  -c "INSERT INTO public.person(id, visning_navn, levende) VALUES (-8320, 'Jens Godsejer', false), (-8330, 'Hans Godsejer', false)" \
+  -c "INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-8320, 'estate', -8322, 'estate', -8324, 'hører_under'), (-8321, 'person', -8320, 'estate', -8322, 'ejer')" \
+  -c "INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-8330, 'estate', -8332, 'estate', -8334, 'hører_under'), (-8331, 'person', -8330, 'estate', -8332, 'ejer')" \
+  -c "INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-8330, 'person', -8330, 'død', -8330)" \
+  -c "COMMIT"
+z_venter() {
+  vent "SELECT EXISTS (SELECT 1 FROM pg_stat_activity s WHERE s.datname = current_database() AND s.application_name = 'sst_Z'
+    AND s.query LIKE '%sst_test.signal%' AND s.state = 'active')"
+}
+blokeret_af() {
+  vent "SELECT EXISTS (SELECT 1 FROM pg_stat_activity w JOIN pg_stat_activity b ON b.pid = ANY (pg_blocking_pids(w.pid))
+    WHERE w.datname = current_database() AND w.application_name = 'sst_$1' AND b.application_name = 'sst_$2')"
+}
+
+# Forløb 6: godssammenlægningen først. Z holder X's ejerforhold, så E står inde i red_flyt_estate_relation (efter
+# godsrækkerne); S startes og må vente på E — på strukturlåsen, ikke på G's række.
+scen=forloeb6
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+start Z "BEGIN;
+SELECT 1 FROM public.relation WHERE id = -8321 FOR UPDATE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+z_venter || fail "forløb 6: Z nåede ikke signal-løkken"
+start E "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_estate(-8322, -8323) IS NOT NULL;
+COMMIT;"
+blokeret_af E Z || fail "forløb 6: E blev ikke blokeret af Z (ejerforholdet)"
+start S "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_sted(-8320, -8321) IS NOT NULL;
+COMMIT;"
+blokeret_af S E || fail "forløb 6: S blev ikke blokeret af E"
+s_paa_struktur=$(a "SELECT EXISTS (SELECT 1 FROM pg_stat_activity w JOIN pg_locks l ON l.pid = w.pid
+    WHERE w.datname = current_database() AND w.application_name = 'sst_S' AND NOT l.granted AND l.locktype = 'advisory'
+      AND l.objsubid = 1 AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-steder-struktur', 0))")
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+! grep -q '40P01' "$out/$scen-E.log" "$out/$scen-S.log" || fail "forløb 6: baglås (40P01) mellem gods- og stedsammenlægning"
+[ "$(rc Z)" = 0 ] || fail "forløb 6: Z fejlede (rc $(rc Z))"
+[ "$(rc E)" = 0 ] || fail "forløb 6: E fejlede (rc $(rc E))"
+[ "$(rc S)" = 0 ] || fail "forløb 6: S fejlede (rc $(rc S))"
+! grep -qE 'ERROR|FATAL' "$out/$scen-E.log" "$out/$scen-S.log" || fail "forløb 6: en session gav en fejl"
+[ "$s_paa_struktur" = t ] || fail "forløb 6: S ventede ikke på strukturlåsen hos E"
+[ "$(a "SELECT count(*) FROM public.place WHERE id = -8320")" = 0 ] || fail "forløb 6: P findes stadig"
+[ "$(a "SELECT string_agg(e.id || ':' || coalesce(e.sted_id::text, '-'), ',' ORDER BY e.id) FROM public.estate e WHERE e.id IN (-8324, -8323)")" = "-8324:-8321,-8323:-8321" ] \
+  || fail "forløb 6: M og G ligger ikke på Q"
+[ "$(a "SELECT r.subjekt_id || '>' || r.objekt_id FROM public.relation r WHERE r.id = -8320")" = "-8323>-8324" ] \
+  || fail "forløb 6: X's hører_under blev ikke G's"
+echo "forloeb6|Z=0|E=0|S=0|S ventede på daa-steder-struktur hos E|ingen 40P01"
+
+# Forløb 7: stedsammenlægningen først. Z holder faktummet på P2, så S står ved fakta-låsene (efter strukturlåsen og
+# godsrækkerne); E startes og venter på S på strukturlåsen, før den låser et gods.
+scen=forloeb7
+a "UPDATE sst_test.signal SET klar = false WHERE id = 1" >/dev/null
+start Z "BEGIN;
+SELECT 1 FROM public.fact WHERE id = -8330 FOR UPDATE;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+z_venter || fail "forløb 7: Z nåede ikke signal-løkken"
+start S "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_sted(-8330, -8331) IS NOT NULL;
+COMMIT;"
+blokeret_af S Z || fail "forløb 7: S blev ikke blokeret af Z (faktummet)"
+start E "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_sammenlaeg_estate(-8332, -8333) IS NOT NULL;
+COMMIT;"
+observe E S daa-steder-struktur || fail "forløb 7: E blev ikke blokeret af S på strukturlåsen"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+! grep -q '40P01' "$out/$scen-E.log" "$out/$scen-S.log" || fail "forløb 7: baglås (40P01) mellem sted- og godssammenlægning"
+[ "$(rc Z)" = 0 ] || fail "forløb 7: Z fejlede (rc $(rc Z))"
+[ "$(rc S)" = 0 ] || fail "forløb 7: S fejlede (rc $(rc S))"
+[ "$(rc E)" = 0 ] || fail "forløb 7: E fejlede (rc $(rc E))"
+! grep -qE 'ERROR|FATAL' "$out/$scen-E.log" "$out/$scen-S.log" || fail "forløb 7: en session gav en fejl"
+[ "$(a "SELECT count(*) FROM public.place WHERE id = -8330")" = 0 ] || fail "forløb 7: P2 findes stadig"
+[ "$(a "SELECT r.subjekt_id || '>' || r.objekt_id FROM public.relation r WHERE r.id = -8330")" = "-8333>-8334" ] \
+  || fail "forløb 7: X2's hører_under blev ikke G2's"
+echo "forloeb7|Z=0|S=0|E=0|E ventede på daa-steder-struktur hos S|ingen 40P01"
 
 echo "OK test-steder-struktur-samtidig"

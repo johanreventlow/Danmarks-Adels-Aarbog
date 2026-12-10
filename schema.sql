@@ -8056,7 +8056,8 @@ GRANT EXECUTE ON FUNCTION public.red_flyt_estate_relation(bigint,bigint) TO auth
 -- Godsstedet følger samme regel som stedet (steder fase 3): har kilden et godssted og målet intet, overtager målet det;
 -- har begge forskellige, beholdes målets, og kildens nævnes i svaret (godssted 'konflikt', godssted_fra). Svaret får kun
 -- nøglen godssted, når kilden har et godssted.
--- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden FOR NO KEY UPDATE, derefter relationerne. Også til låses
+-- Låse: fortryd/slet-låsen (delt), så strukturlåsen (private.steder_struktur_laas; samme rækkefølge som
+-- red_sammenlaeg_sted, så de to ikke giver baglås), så begge godser i id-orden FOR NO KEY UPDATE, derefter relationerne. Også til låses
 -- FOR NO KEY UPDATE fra start, fordi stedet kan »overtages« (UPDATE estate SET sted_id): to samtidige sammenlægninger
 -- ind i samme gods, der begge holdt FOR SHARE og så opgraderede, gav baglås (40P01, #529). Nu venter den anden på den
 -- første og ser dens resultat. Samtidige koblinger til fra i andre tabeller (narrativ, faktum, note, beskrivelse,
@@ -8070,6 +8071,10 @@ DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel 
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  -- Strukturlåsen før godsrækkerne (Codex-review PR 1): red_sammenlaeg_sted låser kildestedets godser i id-orden, og
+  -- omskrivningen af hører_under nedenfor låser et tredje gods FOR SHARE uden for id-orden; uden den fælles lås gav de
+  -- to sammenlægninger baglås (40P01).
+  PERFORM private.steder_struktur_laas();
   IF p_fra = p_til THEN
     RAISE EXCEPTION 'ESTATE_RELATION_SELV: gods % kan ikke lægges sammen i sig selv', p_fra USING ERRCODE = '23514';
   END IF;
