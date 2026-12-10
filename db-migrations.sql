@@ -58673,6 +58673,10 @@ DECLARE v_navn text; v_type text; v_lat double precision; v_lon double precision
   v_ny_lat double precision; v_ny_lon double precision; v_ny_kilde text; v_ny_sik text; v_ny_qid text; v_flyttet boolean;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_placer_sted'
+      USING ERRCODE = '0A000';
+  END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
   PERFORM private.steder_struktur_laas();
   SELECT p.navn, p.type, p.lat, p.lon, p.koord_kilde, p.koord_sikkerhed, p.wikidata_qid
@@ -58748,6 +58752,10 @@ RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_
 DECLARE v_navn text; v_slags text; v_sted bigint; v_godssted bigint; v_id bigint;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_placer_gods'
+      USING ERRCODE = '0A000';
+  END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
   PERFORM private.steder_struktur_laas();
   SELECT e.navn, e.slags, e.sted_id, e.godssted_id INTO v_navn, v_slags, v_sted, v_godssted
@@ -58850,6 +58858,10 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_r
 DECLARE v_gl public.place%ROWTYPE; v_navn text; v_ptype text; v_dub bigint; v_form bigint; v_giver_form boolean;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_ret_sted'
+      USING ERRCODE = '0A000';
+  END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
   PERFORM private.steder_struktur_laas();
   SELECT * INTO v_gl FROM public.place p WHERE p.id = p_id FOR NO KEY UPDATE;
@@ -58938,6 +58950,10 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_o
 DECLARE v_navn text; v_ptype text; v_ids bigint[]; v_samme bigint[]; v_id bigint;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_opret_sted'
+      USING ERRCODE = '0A000';
+  END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
   PERFORM private.steder_struktur_laas();
   v_navn := nullif(btrim(p_navn), '');
@@ -59026,6 +59042,10 @@ DECLARE v_fra public.place%ROWTYPE; v_til public.place%ROWTYPE; v_detalje text; 
   v_navneformer int := 0; v_fakta int; v_godser int; v_boern int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_sammenlaeg_sted'
+      USING ERRCODE = '0A000';
+  END IF;
   IF p_fra = p_til THEN
     RAISE EXCEPTION 'PLACE_SAMME: sted % kan ikke lægges sammen med sig selv', p_fra USING ERRCODE = '22023';
   END IF;
@@ -59224,6 +59244,10 @@ DECLARE v_til public.place%ROWTYPE; v_navn text; v_detalje text; v_ids bigint[];
   v_tabel text; v_pk jsonb; v_x bigint; v_flyttet int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_flyt_fakta_sted'
+      USING ERRCODE = '0A000';
+  END IF;
   IF cardinality(p_fact_ids) > 200 THEN
     RAISE EXCEPTION 'PLACE_FOR_MANGE_FAKTA: højst 200 fakta pr. kald (fik %)', cardinality(p_fact_ids) USING ERRCODE = '22023';
   END IF;
@@ -59355,6 +59379,10 @@ DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel 
         v_fra_sted bigint; v_til_sted bigint; v_sted text; v_fra_gs bigint; v_til_gs bigint; v_gs text;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'PLACE_ISOLATION: % kræver READ COMMITTED (stedwriterne læser efter strukturlåsen med et friskt snapshot)', 'red_sammenlaeg_estate'
+      USING ERRCODE = '0A000';
+  END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
   -- Strukturlåsen før godsrækkerne (Codex-review PR 1): red_sammenlaeg_sted låser kildestedets godser i id-orden, og
   -- omskrivningen af hører_under nedenfor låser et tredje gods FOR SHARE uden for id-orden; uden den fælles lås gav de

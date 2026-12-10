@@ -2065,4 +2065,46 @@ END
 $t19$;
 
 ROLLBACK;
+-- ---------- 21. isolationsvagten (Codex-review PR 1, fund 5) ----------
+-- Stedwriterne forudsætter et friskt snapshot efter strukturlåsen (kandidat-, dublet- og 7b-tjek). Under REPEATABLE READ
+-- afvises de med PLACE_ISOLATION (0A000), før noget låses eller skrives. Egen transaktion (isolationen sættes ved BEGIN).
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere();
+INSERT INTO public.place(id, navn, type) VALUES (-8501, 'Isolationsby', 'by'), (-8502, 'Isolationsmål', 'by');
+INSERT INTO public.estate(id, navn, slags) VALUES (-8501, 'Isolationsgård', 'gård'), (-8502, 'Isolationsgård to', 'gård');
+DO $t21$
+DECLARE v_sql text; v_state text; v_msg text; v_n int;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.change_set;
+  FOREACH v_sql IN ARRAY ARRAY[
+    $q$SELECT public.red_ret_sted(-8501, 'Isolationsby omdøbt', 'by', NULL)$q$,
+    $q$SELECT public.red_opret_sted('Isolationsny', 'by', NULL)$q$,
+    $q$SELECT public.red_sammenlaeg_sted(-8501, -8502)$q$,
+    $q$SELECT public.red_flyt_fakta_sted(ARRAY[]::bigint[], -8502)$q$,
+    $q$SELECT public.red_sammenlaeg_estate(-8501, -8502)$q$,
+    $q$SELECT public.red_placer_sted(-8501, 55.5, 10.5, 'omtrentlig')$q$,
+    $q$SELECT public.red_placer_gods(-8501, 55.5, 10.5, 'omtrentlig')$q$] LOOP
+    v_state := NULL;
+    BEGIN
+      PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+      SET LOCAL ROLE authenticated;
+      EXECUTE v_sql;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+    END;
+    RESET ROLE;
+    IF v_state IS DISTINCT FROM '0A000' OR strpos(v_msg, 'PLACE_ISOLATION') <> 1 THEN
+      RAISE EXCEPTION 'FEJL: % under REPEATABLE READ gav % / %, ventede 0A000 PLACE_ISOLATION', v_sql, v_state, v_msg;
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM public.change_set) <> v_n
+     OR (SELECT navn FROM public.place WHERE id = -8501) <> 'Isolationsby'
+     OR EXISTS (SELECT 1 FROM public.place WHERE navn = 'Isolationsny')
+     OR (SELECT lat FROM public.place WHERE id = -8501) IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: en writer under REPEATABLE READ skrev noget';
+  END IF;
+END
+$t21$;
+ROLLBACK;
 \echo 'OK test-steder-navneform'
