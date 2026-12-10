@@ -724,8 +724,17 @@ def fuldnoegle(navn: str) -> str:
 
 
 # #659 (Tønder): et gods, hvis navn er en administrativ enhed (»Tønder Slot, Herreder og Fogderi«), får aldrig et
-# eksisterende sted som godssted alene på navnet — navnets første del er byen, ikke godset.
+# eksisterende sted som godssted alene på navnet — navnets første del er byen, ikke godset. En stedsangivelse
+# (»Kollerup, Galten Herred«, »Gottesgabe (Kappel Herred)«, »Rudbjerggaard, Maribo Amt«) gør ikke godset til et område.
 OMRAADEGODS = re.compile(r"\b(herred(er)?|fogderi(er)?|amt(er)?|len)\b", re.I)
+_KUN_OMRAADEORD = re.compile(r"^(?:(?:herred(?:er)?|fogderi(?:er)?|amt(?:er)?|len|og|samt)\s*)+$", re.I)
+
+
+def er_omraadegods(navn: str) -> bool:
+    """Hovednavnet er et område (»Lille Tønder Len«), eller en kommadel består kun af områdeord (», Herreder og
+    Fogderi«). Parenteser og kommadele med et egennavn (»Galten Herred«) er stedsangivelser."""
+    dele = [d.strip() for d in re.sub(r"\([^)]*\)", "", foldud(navn)).split(",")]
+    return bool(OMRAADEGODS.search(dele[0])) or any(d and _KUN_OMRAADEORD.match(d) for d in dele[1:])
 SLOTSAFFIKS = re.compile(r"^(schloss|slottet)\s+|\s+(slot|slott|schloss)$")
 
 
@@ -737,10 +746,10 @@ def _slotsnavn(navn: str) -> bool:
 
 def ikke_godssted_for(gods_navn: str, sted: dict) -> bool:
     """#659: stedet må ikke blive godssted for godset på navnet alene.
-    - Godset er en administrativ enhed (herred, fogderi, amt, len): intet sted genbruges.
+    - Godset er en administrativ enhed (`er_omraadegods`): intet sted genbruges.
     - Godset er et slot (»X Slot«), stedet hedder bare »X« og er ikke selv et gods/en bygning: stedet er byen ved
       slottet (Tønder, Husum), ikke slottet."""
-    if OMRAADEGODS.search(foldud(gods_navn)):
+    if er_omraadegods(gods_navn):
         return True
     return (_slotsnavn(gods_navn) and not _slotsnavn(sted.get("navn") or "")
             and stedtype(sted) not in ("gods", "bygning"))

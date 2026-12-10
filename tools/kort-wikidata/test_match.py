@@ -1270,6 +1270,22 @@ def test_byen_bliver_ikke_godssted_for_slottet_eller_herredet(gemt_type, gods_ma
     assert h[0]["genbrug_place_id"] is None and 70 not in h[0]["omklassificer"]
 
 
+@pytest.mark.parametrize("gods_navn", ["Ravnsholt, Vesterby Herred (1692)", "Ravnsholt (Vesterby Herred)",
+                                       "til Ravnsholt, Nordby Amt (1891)", "Ravnsholt, Vesterby H."])
+def test_stedsangivelse_med_herred_eller_amt_spaerrer_ikke_genbrug(gods_navn):
+    # Målt i prod 10/12: »Kollerup, Galten Herred (1692)«, »Gottesgabe (Kappel Herred)«, »til Rudbjerggaard, Maribo
+    # Amt (1891)« er almindelige godser med stedsangivelse, ikke forvaltningsenheder.
+    assert not match.er_omraadegods(gods_navn)
+    h = match.godshandlinger([est(1, gods_navn)], [pl(61, "Ravnsholt")], {1: res("Q100017")})
+    assert h[0]["genbrug_place_id"] == 61, gods_navn
+
+
+def test_omraadegods_er_hovednavn_eller_ren_omraadedel():
+    for navn in ("Lille Nordborg Len", "Vesterby Sønder Herred (1752)", "Nordborg Slot, Herreder og Fogderi (i Pant)",
+                 "Nordborg, Amt"):
+        assert match.er_omraadegods(navn), navn
+
+
 def test_slottet_genbruger_et_sted_der_selv_er_godset():
     # Et sted, der selv er godset/bygningen (gemt eller matchet type gods/bygning), må stadig genbruges.
     for st in (pl(71, "Lindbjerg", type_="gods"), pl(71, "Lindbjerg", m=res("Q100150")),
