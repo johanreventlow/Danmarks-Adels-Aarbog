@@ -4288,6 +4288,131 @@ REVOKE ALL ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean) FR
 GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean) TO authenticated;
 -- ===== slut: steder-navneform: sammenlægning =====
 
+-- ===== steder-navneform: flyt fakta mellem steder (red_flyt_fakta_sted) =====
+-- Flytter udvalgte fakta til sted p_til (spec 2026-12-10-steder-navneform-design.md, »red_flyt_fakta_sted«): typisk fra et
+-- relativt sted (»Y Kirke s.st.«) til den rigtige kirke, pr. faktum. Er p_navneform givet, oprettes eller genbruges en
+-- navneform på p_til (genkendt på den normaliserede tekst; oprindelse redaktion, opslag sand), og hvert af faktaene kobles
+-- til den (en eksisterende kobling skiftes). Detaljeregel for en genbrugt form: samme eller tom på den ene side giver den
+-- udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT; en ny form får p_detalje. Uden p_navneform slettes de flyttede
+-- faktas koblinger (formen hører til det gamle sted; invarianten trg_fact_stedform_invariant ville ellers fejle ved commit);
+-- et faktum, der allerede står på p_til, beholder sin kobling. p_navneform afvises, hvis den er en relativ ordlyd
+-- (PLACE_NAVNEFORM_RELATIV), og p_detalje kræver en p_navneform (PLACE_DETALJE_UDEN_FORM). Et kildested af typen
+-- relativ_henvisning, som intet længere peger på efter flytningen, slettes i samme kald; andre bliver stående.
+-- Faktaenes påstande og citater røres aldrig (kun hvilket place stedsangivelsen peger på afklares).
+-- Ét ændringssæt (operation steder, subjekt målet), som red_fortryd_change_set kan fortryde.
+-- Svar: {flyttet (fakta, hvis sted_id skiftede), navneform_id (eller NULL), slettet_relativt: [place-id'er]}.
+-- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → målet og faktaenes kildesteder FOR UPDATE i
+-- id-orden → faktaene FOR NO KEY UPDATE i id-orden → en eksisterende målform FOR NO KEY UPDATE.
+-- 7b: hvert faktum, dets gamle og nye kobling ({fact_id}), målet, den genbrugte form og hvert relativt kildested, der slettes.
+-- Fejl: Kun redaktion; PLACE_FOR_MANGE_FAKTA, PLACE_DETALJE_UDEN_FORM, PLACE_NAVNEFORM_RELATIV (22023), PLACE_FAKTA_UKENDT,
+-- PLACE_UKENDT (P0002), PLACE_RELATIV (22023), PLACE_DETALJE_KONFLIKT (23505), PLACE_7B_LAAST (55000).
+CREATE OR REPLACE FUNCTION public.red_flyt_fakta_sted(p_fact_ids bigint[], p_til bigint, p_navneform text DEFAULT NULL,
+  p_detalje text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_flyt_fakta_sted$
+DECLARE v_til public.place%ROWTYPE; v_navn text; v_detalje text; v_ids bigint[]; v_kilder bigint[]; v_kilder2 bigint[];
+  v_form_id bigint; v_form_det text; v_ny_form boolean := false; v_ny_det boolean := false; v_slet bigint[] := '{}';
+  v_tabel text; v_pk jsonb; v_x bigint; v_flyttet int;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF cardinality(p_fact_ids) > 200 THEN
+    RAISE EXCEPTION 'PLACE_FOR_MANGE_FAKTA: højst 200 fakta pr. kald (fik %)', cardinality(p_fact_ids) USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(cardinality(p_fact_ids), 0) = 0 THEN
+    RAISE EXCEPTION 'PLACE_FAKTA_UKENDT: ingen fakta angivet' USING ERRCODE = 'P0002';
+  END IF;
+  v_navn := nullif(btrim(p_navneform), '');
+  v_detalje := nullif(btrim(p_detalje), '');
+  IF v_detalje IS NOT NULL AND v_navn IS NULL THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_UDEN_FORM: detaljen »%« kræver en navneform', v_detalje USING ERRCODE = '22023';
+  END IF;
+  IF v_navn IS NOT NULL AND private.er_relativ_ordlyd(v_navn) THEN
+    RAISE EXCEPTION 'PLACE_NAVNEFORM_RELATIV: »%« er en relativ henvisning og kan ikke være en navneform', v_navn USING ERRCODE = '22023';
+  END IF;
+  SELECT array_agg(DISTINCT i ORDER BY i) INTO v_ids FROM unnest(p_fact_ids) i;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT array_agg(DISTINCT f.sted_id ORDER BY f.sted_id) INTO v_kilder FROM public.fact f WHERE f.id = ANY (v_ids) AND f.sted_id IS NOT NULL;
+  PERFORM 1 FROM public.place p WHERE p.id = p_til OR p.id = ANY (coalesce(v_kilder, '{}')) ORDER BY p.id FOR UPDATE;
+  PERFORM 1 FROM public.fact f WHERE f.id = ANY (v_ids) ORDER BY f.id FOR NO KEY UPDATE;
+  IF (SELECT count(*) FROM public.fact f WHERE f.id = ANY (v_ids)) <> cardinality(v_ids) THEN
+    SELECT i INTO v_x FROM unnest(v_ids) i WHERE NOT EXISTS (SELECT 1 FROM public.fact f WHERE f.id = i) ORDER BY i LIMIT 1;
+    RAISE EXCEPTION 'PLACE_FAKTA_UKENDT: faktum % findes ikke', v_x USING ERRCODE = 'P0002';
+  END IF;
+  SELECT array_agg(DISTINCT f.sted_id ORDER BY f.sted_id) INTO v_kilder2 FROM public.fact f WHERE f.id = ANY (v_ids) AND f.sted_id IS NOT NULL;
+  IF v_kilder2 IS DISTINCT FROM v_kilder THEN
+    RAISE EXCEPTION 'faktaenes steder skiftede under kaldet; prøv igen' USING ERRCODE = '40001';
+  END IF;
+  SELECT * INTO v_til FROM public.place p WHERE p.id = p_til;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_UKENDT: sted % findes ikke', p_til USING ERRCODE = 'P0002';
+  END IF;
+  IF v_til.type = 'relativ_henvisning' THEN
+    RAISE EXCEPTION 'PLACE_RELATIV: sted % er en relativ henvisning og kan ikke være mål', p_til USING ERRCODE = '22023';
+  END IF;
+  -- Relative kildesteder, som intet peger på efter flytningen (ingen anden henvisning og ingen fakta uden for udvalget).
+  SELECT coalesce(array_agg(p.id ORDER BY p.id), '{}') INTO v_slet
+    FROM public.place p
+   WHERE p.id = ANY (coalesce(v_kilder, '{}')) AND p.id <> p_til AND p.type = 'relativ_henvisning'
+     AND NOT EXISTS (SELECT 1 FROM public.fact f WHERE f.sted_id = p.id AND NOT (f.id = ANY (v_ids)))
+     AND NOT EXISTS (SELECT 1 FROM private.place_henvisninger(p.id) h WHERE h.kilde <> 'fact.sted_id');
+  -- Målform (genkendt på den normaliserede tekst).
+  IF v_navn IS NOT NULL THEN
+    SELECT g.id, g.detalje INTO v_form_id, v_form_det FROM public.place_navneform g
+     WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_navn) FOR NO KEY UPDATE;
+    IF v_form_id IS NULL THEN
+      v_ny_form := true;
+    ELSE
+      IF v_form_det IS NOT NULL AND v_detalje IS NOT NULL AND v_form_det <> v_detalje THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_navn, p_til, v_form_det, v_detalje
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_form_id);
+      END IF;
+      v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;
+    END IF;
+  END IF;
+  -- 7b.
+  SELECT x.tabel, x.pk INTO v_tabel, v_pk
+    FROM (SELECT 'fact'::text AS tabel, jsonb_build_object('id', f.id) AS pk, f.id AS ord FROM public.fact f WHERE f.id = ANY (v_ids)
+          UNION ALL SELECT 'fact_stedform', jsonb_build_object('fact_id', f.id), f.id FROM public.fact f
+                     WHERE f.id = ANY (v_ids) AND (v_navn IS NOT NULL OR EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = f.id))
+          UNION ALL SELECT 'place', jsonb_build_object('id', p_til), p_til
+          UNION ALL SELECT 'place', jsonb_build_object('id', s), s FROM unnest(v_slet) s
+          UNION ALL SELECT 'place_navneform', jsonb_build_object('id', v_form_id), v_form_id WHERE v_form_id IS NOT NULL) x
+   WHERE private.kortred_7b_aaben(x.tabel, x.pk)
+   ORDER BY x.tabel, x.ord LIMIT 1;
+  IF v_tabel IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_7B_LAAST: % % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_tabel, v_pk USING ERRCODE = '55000';
+  END IF;
+
+  PERFORM begin_change_set('steder',
+    format('Flyttede %s fakta til sted %s (%s)', cardinality(v_ids), p_til, coalesce(v_til.navn, '(uden navn)')), 'place', p_til);
+  IF v_ny_form THEN
+    INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag)
+    VALUES (p_til, v_navn, v_detalje, 'redaktion', true) RETURNING id INTO v_form_id;
+  ELSIF v_ny_det THEN
+    UPDATE public.place_navneform SET detalje = v_detalje WHERE id = v_form_id;
+  END IF;
+  IF v_form_id IS NULL THEN
+    -- Uden ny form: koblingerne hører til det gamle sted og slettes (faktaene, der allerede står på målet, beholder deres).
+    DELETE FROM public.fact_stedform s USING public.fact f
+     WHERE s.fact_id = f.id AND f.id = ANY (v_ids) AND f.sted_id IS DISTINCT FROM p_til;
+  END IF;
+  UPDATE public.fact SET sted_id = p_til WHERE id = ANY (v_ids) AND sted_id IS DISTINCT FROM p_til;
+  GET DIAGNOSTICS v_flyttet = ROW_COUNT;
+  IF v_form_id IS NOT NULL THEN
+    INSERT INTO public.fact_stedform(fact_id, navneform_id)
+      SELECT f.id, v_form_id FROM public.fact f WHERE f.id = ANY (v_ids) ORDER BY f.id
+    ON CONFLICT (fact_id) DO UPDATE SET navneform_id = EXCLUDED.navneform_id WHERE public.fact_stedform.navneform_id <> EXCLUDED.navneform_id;
+  END IF;
+  IF cardinality(v_slet) > 0 THEN
+    DELETE FROM public.place WHERE id = ANY (v_slet);
+  END IF;
+  RETURN jsonb_build_object('flyttet', v_flyttet, 'navneform_id', v_form_id, 'slettet_relativt', to_jsonb(v_slet));
+END
+$red_flyt_fakta_sted$;
+REVOKE ALL ON FUNCTION public.red_flyt_fakta_sted(bigint[],bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_flyt_fakta_sted(bigint[],bigint,text,text) TO authenticated;
+-- ===== slut: steder-navneform: flyt fakta =====
+
 -- ---------- GENERISK RELATION ----------
 CREATE TABLE relation (
   id            BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,

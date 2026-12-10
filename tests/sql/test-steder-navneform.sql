@@ -1513,5 +1513,207 @@ BEGIN
 END
 $t15k$;
 
+-- 16. flyt: red_flyt_fakta_sted (specens »red_flyt_fakta_sted«). Hvert kald i sit eget ændringssæt (pg_temp.sn_kald).
+
+-- 16a. grundsti: to fakta fra relativt R til kirken K med navneformen »Y Kirke«; R tømmes og slettes; et tredje faktum på
+-- et andet relativt sted R2 røres ikke; R3 beholder et uafklaret faktum og bliver.
+DO $t16a$
+DECLARE v_k bigint; v_r bigint; v_r3 bigint; v_p bigint; v_f1 bigint; v_f2 bigint; v_f3 bigint; v_res jsonb; v_cs bigint;
+  v_form bigint; v_cs2 bigint; v_ev text;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Flytkirke', 'kirke') RETURNING id INTO v_k;
+  INSERT INTO public.place(navn, type) VALUES ('Flytkirke s.st.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.place(navn, type) VALUES ('Flytkirke s.m.', 'relativ_henvisning') RETURNING id INTO v_r3;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Ida Flyt', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'begravelse', v_r) RETURNING id INTO v_f1;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_r) RETURNING id INTO v_f2;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'vielse', v_r3) RETURNING id INTO v_f3;
+  v_ev := pg_temp.sn_evidens();
+
+  PERFORM pg_temp.sn_afvist('flyt som medlem', format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f1, v_k), 'P0001', 'Kun redaktion', 'medlem');
+  PERFORM pg_temp.sn_afvist('flyt som gæst', format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f1, v_k), '42501', NULL, 'gaest');
+
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s,%s,%s]::bigint[], %s, ' Y Kirke ')$q$, v_f1, v_f2, v_f1, v_k));
+  v_cs := current_setting('sn.cs')::bigint;
+  PERFORM pg_temp.sn_vagter();
+  v_form := (v_res->>'navneform_id')::bigint;
+  IF (v_res->>'flyttet')::int <> 2 OR v_form IS NULL OR v_res->'slettet_relativt' IS DISTINCT FROM to_jsonb(ARRAY[v_r]) THEN
+    RAISE EXCEPTION 'FEJL: flyt grundsti gav %', v_res;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform n WHERE n.id = v_form AND n.place_id = v_k AND n.navneform = 'Y Kirke'
+                    AND n.detalje IS NULL AND n.oprindelse = 'redaktion') THEN
+    RAISE EXCEPTION 'FEJL: formen er ikke oprettet på K';
+  END IF;
+  IF (SELECT count(*) FROM public.fact WHERE id IN (v_f1, v_f2) AND sted_id = v_k) <> 2
+     OR (SELECT count(*) FROM public.fact_stedform WHERE fact_id IN (v_f1, v_f2) AND navneform_id = v_form) <> 2
+     OR (SELECT sted_id FROM public.fact WHERE id = v_f3) IS DISTINCT FROM v_r3 THEN
+    RAISE EXCEPTION 'FEJL: faktaene er ikke flyttet og koblet';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.place WHERE id = v_r) THEN RAISE EXCEPTION 'FEJL: det tømte relative sted er ikke slettet'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_r3) THEN RAISE EXCEPTION 'FEJL: det uafklarede relative sted blev slettet'; END IF;
+  IF (SELECT count(*) FROM public.change_set WHERE id = v_cs AND operation = 'steder' AND subjekt_type = 'place' AND subjekt_id = v_k) <> 1 THEN
+    RAISE EXCEPTION 'FEJL: flyt skrev ikke ét ændringssæt (steder, place, målet)';
+  END IF;
+  IF pg_temp.sn_evidens() IS DISTINCT FROM v_ev THEN RAISE EXCEPTION 'FEJL: påstande eller citater ændret af flyt'; END IF;
+
+  -- Fortryd: alt tilbage, R genskabt, formen væk.
+  v_res := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: fortryd af flyt gav divergenser: %', v_res; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_r AND navn = 'Flytkirke s.st.' AND type = 'relativ_henvisning')
+     OR (SELECT count(*) FROM public.fact WHERE id IN (v_f1, v_f2) AND sted_id = v_r) <> 2
+     OR EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id IN (v_f1, v_f2))
+     OR EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af flyt gav ikke før-billedet tilbage';
+  END IF;
+  -- Et tredje faktum på R: R bliver, når kun to af tre flyttes.
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_r);
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s,%s]::bigint[], %s, 'Y Kirke')$q$, v_f1, v_f2, v_k));
+  v_cs2 := current_setting('sn.cs')::bigint;
+  PERFORM pg_temp.sn_vagter();
+  IF v_cs2 = v_cs OR (v_res->>'flyttet')::int <> 2 OR v_res->'slettet_relativt' IS DISTINCT FROM '[]'::jsonb
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_r) THEN
+    RAISE EXCEPTION 'FEJL: flyt med et resterende faktum gav %', v_res;
+  END IF;
+END
+$t16a$;
+
+-- 16b. detalje: genbrug af en eksisterende form med samme detalje, tom detalje på én side, modstridende detaljer.
+DO $t16b$
+DECLARE v_k bigint; v_r bigint; v_p bigint; v_f1 bigint; v_f2 bigint; v_f3 bigint; v_f4 bigint; v_form bigint; v_res jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Detaljekirke', 'kirke') RETURNING id INTO v_k;
+  INSERT INTO public.place(navn, type) VALUES ('Detaljekirke smst.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Jens Flyt', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'begravelse', v_r) RETURNING id INTO v_f1;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_r) RETURNING id INTO v_f2;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'vielse', v_r) RETURNING id INTO v_f3;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_r) RETURNING id INTO v_f4;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Gl. Detaljekirke', 'koret', 'import') RETURNING id INTO v_form;
+
+  -- samme detalje (og form genkendt på normaliseret tekst) → genbrug
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'gl.  detaljekirke', 'koret')$q$, v_f1, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'navneform_id')::bigint IS DISTINCT FROM v_form OR (SELECT count(*) FROM public.place_navneform WHERE place_id = v_k) <> 1
+     OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_f1) IS DISTINCT FROM v_form THEN
+    RAISE EXCEPTION 'FEJL: genbrug af form med samme detalje gav %', v_res;
+  END IF;
+  -- tom detalje i kaldet → formens detalje bevares
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Gl. Detaljekirke')$q$, v_f2, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'navneform_id')::bigint IS DISTINCT FROM v_form OR (SELECT detalje FROM public.place_navneform WHERE id = v_form) IS DISTINCT FROM 'koret' THEN
+    RAISE EXCEPTION 'FEJL: tom detalje på kaldet gav %', v_res;
+  END IF;
+  -- tom detalje på formen → den udfyldte
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Ny Detaljekirke', NULL, 'redaktion') RETURNING id INTO v_form;
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Ny Detaljekirke', ' tårnet ')$q$, v_f3, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'navneform_id')::bigint IS DISTINCT FROM v_form OR (SELECT detalje FROM public.place_navneform WHERE id = v_form) IS DISTINCT FROM 'tårnet' THEN
+    RAISE EXCEPTION 'FEJL: tom detalje på formen gav %', v_res;
+  END IF;
+  -- ny form med detalje
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Tredje Detaljekirke', 'våbenhuset')$q$, v_f4, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = (v_res->>'navneform_id')::bigint AND detalje = 'våbenhuset' AND place_id = v_k) THEN
+    RAISE EXCEPTION 'FEJL: ny form med detalje gav %', v_res;
+  END IF;
+  -- modstridende detalje
+  INSERT INTO public.place(navn, type) VALUES ('Detaljekirke s.å.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'død', v_r) RETURNING id INTO v_f1;
+  PERFORM pg_temp.sn_afvist('modstridende detalje', format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Gl. Detaljekirke', 'tårnet')$q$, v_f1, v_k), '23505', 'PLACE_DETALJE_KONFLIKT');
+  IF (SELECT sted_id FROM public.fact WHERE id = v_f1) IS DISTINCT FROM v_r THEN RAISE EXCEPTION 'FEJL: afvist flyt flyttede alligevel'; END IF;
+END
+$t16b$;
+
+-- 16c. afvisninger.
+DO $t16c$
+DECLARE v_k bigint; v_r bigint; v_rm bigint; v_p bigint; v_f bigint; v_ids bigint[];
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Afvisningskirke', 'kirke') RETURNING id INTO v_k;
+  INSERT INTO public.place(navn, type) VALUES ('Afvisning smst.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.place(navn, type) VALUES ('Afvisning s.å.', 'relativ_henvisning') RETURNING id INTO v_rm;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Ole Flyt', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'begravelse', v_r) RETURNING id INTO v_f;
+  PERFORM pg_temp.sn_afvist('relativ ordlyd som form', format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Y Kirke s.st.')$q$, v_f, v_k), '22023', 'PLACE_NAVNEFORM_RELATIV');
+  SELECT array_agg(g) INTO v_ids FROM generate_series(-1, -201, -1) g;
+  PERFORM pg_temp.sn_afvist('201 fakta', format('SELECT public.red_flyt_fakta_sted(%L::bigint[], %s)', v_ids, v_k), '22023', 'PLACE_FOR_MANGE_FAKTA');
+  PERFORM pg_temp.sn_afvist('ukendt faktum', format('SELECT public.red_flyt_fakta_sted(ARRAY[%s,-1]::bigint[], %s)', v_f, v_k), 'P0002', 'PLACE_FAKTA_UKENDT');
+  PERFORM pg_temp.sn_afvist('ingen fakta', format('SELECT public.red_flyt_fakta_sted(ARRAY[]::bigint[], %s)', v_k), 'P0002', 'PLACE_FAKTA_UKENDT');
+  PERFORM pg_temp.sn_afvist('ukendt mål', format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], -1)', v_f), 'P0002', 'PLACE_UKENDT');
+  PERFORM pg_temp.sn_afvist('relativt mål', format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f, v_rm), '22023', 'PLACE_RELATIV');
+  PERFORM pg_temp.sn_afvist('detalje uden form', format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, NULL, 'koret')$q$, v_f, v_k), '22023', 'PLACE_DETALJE_UDEN_FORM');
+  PERFORM pg_temp.sn_afvist('detalje med blank form', format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, '  ', 'koret')$q$, v_f, v_k), '22023', 'PLACE_DETALJE_UDEN_FORM');
+  IF (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_r THEN RAISE EXCEPTION 'FEJL: en afvisning flyttede alligevel'; END IF;
+END
+$t16c$;
+
+-- 16d. koblinger: fakta med koblinger flyttet uden ny form → koblingerne slettes (invarianten holder); med ny form skiftes de;
+-- et ikke-relativt kildested slettes aldrig.
+DO $t16d$
+DECLARE v_a bigint; v_k bigint; v_p bigint; v_f1 bigint; v_f2 bigint; v_fa bigint; v_res jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Kildekirke Flyt', 'kirke') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Målkirke Flyt', 'kirke') RETURNING id INTO v_k;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Lis Flyt', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'begravelse', v_a) RETURNING id INTO v_f1;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_a) RETURNING id INTO v_f2;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Kildeform', 'koret', 'import') RETURNING id INTO v_fa;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f1, v_fa), (v_f2, v_fa);
+  v_res := pg_temp.sn_kald(format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f1, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f1) OR (SELECT sted_id FROM public.fact WHERE id = v_f1) IS DISTINCT FROM v_k
+     OR NOT EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f2) OR v_res->>'navneform_id' IS NOT NULL
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) THEN
+    RAISE EXCEPTION 'FEJL: flyt uden ny form lod en kobling stå eller rørte kildestedet: %', v_res;
+  END IF;
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Målform')$q$, v_f2, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT n.place_id FROM public.fact_stedform s JOIN public.place_navneform n ON n.id = s.navneform_id WHERE s.fact_id = v_f2) IS DISTINCT FROM v_k
+     OR NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_fa AND place_id = v_a) THEN
+    RAISE EXCEPTION 'FEJL: flyt med ny form skiftede ikke koblingen';
+  END IF;
+  IF v_res->'slettet_relativt' IS DISTINCT FROM '[]'::jsonb OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) THEN
+    RAISE EXCEPTION 'FEJL: et ikke-relativt kildested blev slettet';
+  END IF;
+END
+$t16d$;
+
+-- 16e. 7b: låst faktum, låst kobling, låst genbrugsform, låst relativt kildested → PLACE_7B_LAAST.
+DO $t16e$
+DECLARE v_k bigint; v_r bigint; v_p bigint; v_f bigint; v_f2 bigint; v_form bigint; v_a bigint; v_fa bigint; v_n int; v_imp uuid; r record;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Låsekirke Flyt', 'kirke') RETURNING id INTO v_k;
+  INSERT INTO public.place(navn, type) VALUES ('Låsekirke s.st.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.place(navn, type) VALUES ('Låsekilde Flyt', 'kirke') RETURNING id INTO v_a;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Eva Flyt', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'begravelse', v_r) RETURNING id INTO v_f;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_p, 'dåb', v_a) RETURNING id INTO v_f2;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Låseform', NULL, 'import') RETURNING id INTO v_form;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Låsekilde-form', NULL, 'import') RETURNING id INTO v_fa;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f2, v_fa);
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  FOR r IN SELECT * FROM (VALUES
+      ('et faktum', 'fact', jsonb_build_object('id', v_f), format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f, v_k)),
+      ('en eksisterende kobling', 'fact_stedform', jsonb_build_object('fact_id', v_f2), format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f2, v_k)),
+      ('en ny kobling', 'fact_stedform', jsonb_build_object('fact_id', v_f), format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Låseform')$q$, v_f, v_k)),
+      ('genbrugsformen', 'place_navneform', jsonb_build_object('id', v_form), format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Låseform')$q$, v_f, v_k)),
+      ('det relative kildested', 'place', jsonb_build_object('id', v_r), format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f, v_k)),
+      ('målet', 'place', jsonb_build_object('id', v_k), format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f, v_k))
+    ) AS x(navn, tabel, pk, kald) LOOP
+    v_imp := pg_temp.sn_7b(r.tabel, r.pk);
+    PERFORM pg_temp.sn_afvist('7b: ' || r.navn, r.kald, '55000', 'PLACE_7B_LAAST');
+    PERFORM pg_temp.sn_7b_luk(v_imp);
+  END LOOP;
+  IF (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n OR (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_r THEN
+    RAISE EXCEPTION 'FEJL: en 7b-afvisning skrev noget';
+  END IF;
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Låseform')$q$, v_f, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_k OR EXISTS (SELECT 1 FROM public.place WHERE id = v_r) THEN
+    RAISE EXCEPTION 'FEJL: flyt efter lukkede 7b-vinduer lykkedes ikke';
+  END IF;
+END
+$t16e$;
+
 ROLLBACK;
 \echo 'OK test-steder-navneform'

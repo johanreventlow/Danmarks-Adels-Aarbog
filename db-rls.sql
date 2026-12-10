@@ -812,6 +812,7 @@ BEGIN
     'public.red_ret_sted(bigint,text,text,bigint)',
     'public.red_opret_sted(text,text,bigint)',
     'public.red_sammenlaeg_sted(bigint,bigint,text,boolean)',
+    'public.red_flyt_fakta_sted(bigint[],bigint,text,text)',
     'public.red_saet_portraet(bigint,bigint)',
     'public.red_saet_vaaben(text,bigint,bigint)',
     'public.red_saet_vaabenmaerke(bigint,bigint)',

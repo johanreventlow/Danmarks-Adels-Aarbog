@@ -3205,6 +3205,7 @@ DECLARE
     to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, defineres sidst
+    to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)'),  -- steder-navneform, defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -15675,13 +15676,14 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_sted_navneformer skal kun kunne kaldes af authenticated';
   END IF;
 
-  -- Skrivere (Task 4-5): red_ret_sted, red_opret_sted og red_sammenlaeg_sted findes som SECURITY DEFINER med
+  -- Skrivere (Task 4-6): red_ret_sted, red_opret_sted, red_sammenlaeg_sted og red_flyt_fakta_sted findes som SECURITY DEFINER med
   -- search_path=public og kan kun kaldes af authenticated (strukturlåsen dækkes af lås-kontrollen nedenfor).
   FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),
                            to_regprocedure('public.red_opret_sted(text,text,bigint)'),
-                           to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)')] LOOP
+                           to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),
+                           to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)')] LOOP
     IF f IS NULL THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_ret_sted(bigint,text,text,bigint), red_opret_sted(text,text,bigint) eller red_sammenlaeg_sted(bigint,bigint,text,boolean) mangler';
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_ret_sted(bigint,text,text,bigint), red_opret_sted(text,text,bigint) eller red_sammenlaeg_sted(bigint,bigint,text,boolean) eller red_flyt_fakta_sted(bigint[],bigint,text,text) mangler';
     END IF;
     IF NOT (SELECT p.prosecdef AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = f) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal være SECURITY DEFINER og have search_path=public', f;
