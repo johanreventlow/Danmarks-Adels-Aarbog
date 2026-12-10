@@ -48,7 +48,7 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
         onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(1100px, 92vw)', height: '82vh', borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
-        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} />
+        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} />
       </div>
       <div onClick={(e) => e.stopPropagation()}
         style={{ marginTop: 12, fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', color: T.inkMutedOnInverse }}>

@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
-// Kort spor 2: usikre punkter tegnes hule, punkterne har ingen kildelinje, og hover viser stedets tekst.
+// Kort spor 4: ét segl pr. sted med tal, klynger med sum, grå steder og hover/klik via stedets nøgle.
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
+// Seglbillederne indlæses asynkront via Image; i denne test mockes registrerSeglBilleder, så den
+// resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
 import { cleanup, render, screen } from '@testing-library/react';
 import maplibregl from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stedsnoegle, type KortLag, type Periode } from '@daa/core';
 import type { GeoPoint } from '../../data/types';
-import { T } from '../../theme';
 import { GeoMap } from '../GeoMap';
+
+vi.mock('../kortSeglBilleder', () => ({ registrerSeglBilleder: vi.fn(() => Promise.resolve()) }));
 
 // Opdigtede steder (repoet er offentligt).
 const LAANT: GeoPoint = {
@@ -14,100 +18,174 @@ const LAANT: GeoPoint = {
   year: null, stedType: 'bygning', omtrentlig: true, laantFra: 'Bydel',
   aar: [], aarUfuldstaendig: false,
 };
-const SIKKER: GeoPoint = { ...LAANT, placeId: 'p2', navn: 'Købstad', stedType: 'by', omtrentlig: false, laantFra: null };
+const SIKKER: GeoPoint = { ...LAANT, placeId: 'p2', navn: 'Købstad', stedType: 'by', omtrentlig: false, laantFra: null, lat: 56.1, lon: 10.1 };
+const SIKKER_DOED: GeoPoint = { ...SIKKER, placeId: 'p3', kind: 'død', personId: 'per2' };
 
 type Handler = (e?: unknown) => void;
 type Proto = Record<string, (...a: unknown[]) => unknown>;
+type LagSpec = { id: string; type?: string; filter?: unknown; layout?: Record<string, unknown>; paint?: Record<string, unknown> };
 const mapProto = (maplibregl as unknown as { Map: { prototype: Proto } }).Map.prototype;
 const popupProto = (maplibregl as unknown as { Popup: { prototype: Proto } }).Popup.prototype;
 
-function monter(points: GeoPoint[], mode: 'mini' | 'explorer' = 'explorer', daempede?: GeoPoint[]) {
+type Egenskaber = Record<string, unknown>;
+type Fc = { features: { properties: Egenskaber }[] };
+
+async function monter(
+  points: GeoPoint[],
+  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean } = {},
+) {
   const handlers: { ev: string; lag: string | string[] | null; fn: Handler }[] = [];
-  const lag: { id: string; paint?: Record<string, unknown> }[] = [];
+  const lag: LagSpec[] = [];
   const kilder: { id: string; spec: Record<string, unknown> }[] = [];
-  const setData = vi.fn();
+  const data: Record<string, Fc> = {};
+  const addImage = vi.spyOn(mapProto, 'addImage');
   vi.spyOn(mapProto, 'on').mockImplementation(function (this: unknown, ev: unknown, a: unknown, b?: unknown) {
     if (typeof a === 'function') handlers.push({ ev: ev as string, lag: null, fn: a as Handler });
     else handlers.push({ ev: ev as string, lag: a as string | string[], fn: b as Handler });
     return this;
   });
-  vi.spyOn(mapProto, 'addLayer').mockImplementation((l: unknown) => { lag.push(l as (typeof lag)[number]); });
+  vi.spyOn(mapProto, 'addLayer').mockImplementation((l: unknown) => { lag.push(l as LagSpec); });
   vi.spyOn(mapProto, 'addSource').mockImplementation((id: unknown, spec: unknown) => {
     kilder.push({ id: id as string, spec: spec as Record<string, unknown> });
+    data[id as string] = (spec as { data: Fc }).data;
   });
   vi.spyOn(mapProto, 'isStyleLoaded').mockReturnValue(true);
-  vi.spyOn(mapProto, 'getSource').mockReturnValue({ setData, getClusterExpansionZoom: () => Promise.resolve(0) });
+  vi.spyOn(mapProto, 'getSource').mockImplementation((id: unknown) => {
+    if (!(id as string in data)) return undefined;
+    return { setData: (d: Fc) => { data[id as string] = d; }, getClusterExpansionZoom: () => Promise.resolve(0) };
+  });
   const setText = vi.spyOn(popupProto, 'setText');
   const fjern = vi.spyOn(popupProto, 'remove');
-  const onPointPress = vi.fn();
-  render(<GeoMap points={points} mode={mode} daempede={daempede} onPointPress={onPointPress}
-    periode={daempede ? { fra: 1700, til: 1750 } : null} />);
+  const onStedPress = vi.fn();
+  render(<GeoMap points={points} mode={opts.mode ?? 'explorer'} lag={opts.lag} periode={opts.periode}
+    visUdenAar={opts.visUdenAar} visTal={opts.visTal} onStedPress={onStedPress} />);
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
+  await new Promise((r) => setTimeout(r, 0));
   const udloes = (ev: string, layer: string, e?: unknown) =>
     handlers.filter((h) => h.ev === ev && (h.lag === layer || (Array.isArray(h.lag) && h.lag.includes(layer)))).forEach((h) => h.fn(e));
-  return { lag, kilder, setData, setText, fjern, udloes, onPointPress };
+  return { lag, kilder, data, setText, fjern, udloes, onStedPress, addImage };
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-describe('GeoMap (kort spor 2)', () => {
-  it('usikre punkter er hule: fyld og kant afhænger af omtrentlig', () => {
-    const { lag } = monter([LAANT]);
-    const punkt = lag.find((l) => l.id === 'unclustered-point');
-    expect(punkt?.paint?.['circle-color']).toEqual(['case', ['get', 'omtrentlig'], 'rgba(0,0,0,0)', T.bordeaux]);
-    expect(punkt?.paint?.['circle-stroke-color']).toEqual(['case', ['get', 'omtrentlig'], T.bordeaux, T.surfaceRaised]);
+describe('GeoMap (kort spor 4)', () => {
+  it('kilder: kort-steder klynges med sum, kort-graa klynges ikke', async () => {
+    const { kilder } = await monter([SIKKER]);
+    expect(kilder.find((k) => k.id === 'kort-steder')?.spec).toMatchObject({
+      type: 'geojson', cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+      clusterProperties: { sum: ['+', ['get', 'antal']] },
+    });
+    expect(kilder.find((k) => k.id === 'kort-graa')?.spec).toMatchObject({ type: 'geojson', cluster: false });
+    expect(kilder.find((k) => k.id === 'kort-steder')?.spec.attribution).toBeUndefined();
   });
 
-  it('punkternes egenskaber bærer omtrentlig som boolean', () => {
-    const { setData } = monter([LAANT, SIKKER]);
-    const data = setData.mock.calls[0]?.[0] as { features: { properties: Record<string, unknown> }[] };
-    expect(data.features.map((f) => f.properties.omtrentlig)).toEqual([true, false]);
+  it('stedlag bruger seglbilledet efter art og variant; to lag på samme sted bliver ét samlet segl', async () => {
+    const { lag, data } = await monter([SIKKER, SIKKER_DOED]);
+    expect(lag.find((l) => l.id === 'kort-steder')?.layout?.['icon-image'])
+      .toEqual(['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']]);
+    expect(lag.find((l) => l.id === 'kort-klynger')?.layout?.['icon-image']).toBe('segl-samlet-fuld');
+    expect(data['kort-steder'].features).toHaveLength(1);
+    expect(data['kort-steder'].features[0].properties).toMatchObject({
+      art: 'samlet', antal: 2, variant: 'fuld', visTal: true, l_foedsel: true, l_doed: true, l_vielse: false,
+    });
   });
 
-  it('punkterne har ingen kildelinje (Wikidata nævnes ikke, PE 4/12)', () => {
-    const { kilder } = monter([LAANT]);
-    expect(kilder.find((k) => k.id === 'geo-points')?.spec.attribution).toBeUndefined();
+  it('et sted med ét lag får lagets egen art', async () => {
+    const { data } = await monter([SIKKER]);
+    expect(data['kort-steder'].features[0].properties).toMatchObject({ art: 'foedsel', antal: 1, noegle: stedsnoegle(SIKKER) });
   });
 
-  it('en fast forklaring af hule punkter vises kun med mindst ét omtrentligt punkt (ikke i minikortet)', () => {
-    monter([LAANT, SIKKER]);
-    expect(screen.getByTestId('kort-forklaring').textContent).toBe('Hult punkt = omtrentlig placering');
-    cleanup();
-    monter([SIKKER]);
-    expect(screen.queryByTestId('kort-forklaring')).toBeNull();
-    cleanup();
-    monter([LAANT], 'mini');
-    expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+  it('et sted med et usikkert punkt får variant hul', async () => {
+    const { data } = await monter([LAANT]);
+    expect(data['kort-steder'].features[0].properties.variant).toBe('hul');
   });
 
-  it('popup-teksten og -positionen følger musen fra punkt til punkt (mousemove)', () => {
-    const { setText, udloes } = monter([LAANT, SIKKER]);
-    const hent = (p: GeoPoint, c: [number, number]) =>
-      ({ features: [{ properties: { pointJson: JSON.stringify(p) }, geometry: { type: 'Point', coordinates: c } }] });
-    udloes('mousemove', 'unclustered-point', hent(LAANT, [12.6, 55.6]));
-    udloes('mousemove', 'unclustered-point', hent(SIKKER, [10.1, 56.1]));
+  it('gråt usikkert sted får graa-hul', async () => {
+    const { data } = await monter([LAANT, SIKKER], { periode: { fra: 1700, til: 1750 } });
+    expect(data['kort-steder'].features).toHaveLength(0);
+    expect(data['kort-graa'].features.map((f) => f.properties.variant).sort()).toEqual(['graa', 'graa-hul']);
+  });
+
+  it('symbollagene kolliderer ikke', async () => {
+    const { lag } = await monter([SIKKER]);
+    const symboler = lag.filter((l) => l.id.startsWith('kort-') && l.type === 'symbol');
+    expect(symboler.map((l) => l.id)).toEqual(expect.arrayContaining(['kort-klynger', 'kort-steder', 'kort-graa', 'kort-minitegn-foedsel', 'kort-minitegn-gods']));
+    for (const l of symboler) {
+      expect(l.layout).toMatchObject({ 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true });
+    }
+  });
+
+  it('lagene tilføjes først, når seglbillederne er registreret', async () => {
+    const { registrerSeglBilleder } = await import('../kortSeglBilleder');
+    let frigiv: () => void = () => {};
+    vi.mocked(registrerSeglBilleder).mockReturnValueOnce(new Promise<void>((r) => { frigiv = r; }));
+    const lag: string[] = [];
+    vi.spyOn(mapProto, 'addLayer').mockImplementation((l: unknown) => { lag.push((l as LagSpec).id); });
+    const handlers: Handler[] = [];
+    vi.spyOn(mapProto, 'on').mockImplementation(function (this: unknown, ev: unknown, a: unknown) {
+      if (ev === 'load' && typeof a === 'function') handlers.push(a as Handler);
+      return this;
+    });
+    render(<GeoMap points={[SIKKER]} />);
+    handlers.forEach((h) => h());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(lag).toEqual([]);
+    frigiv();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(lag).toContain('kort-steder');
+  });
+
+  it('minikortet viser ikke tal og har ingen klynger', async () => {
+    const { lag, data } = await monter([SIKKER, SIKKER_DOED], { mode: 'mini' });
+    expect(data['kort-steder'].features.length).toBeGreaterThan(0);
+    expect(data['kort-steder'].features.every((f) => f.properties.visTal === false)).toBe(true);
+    expect(lag.find((l) => l.id === 'kort-klynger')).toBeUndefined();
+  });
+
+  it('visTal=false slår tallene fra i explorer', async () => {
+    const { data } = await monter([SIKKER], { visTal: false });
+    expect(data['kort-steder'].features[0].properties.visTal).toBe(false);
+  });
+
+  it('lagvalget filtrerer stederne', async () => {
+    const { data } = await monter([SIKKER, SIKKER_DOED], { lag: ['doed'] });
+    expect(data['kort-steder'].features[0].properties).toMatchObject({ art: 'doed', antal: 1 });
+  });
+
+  it('klik på et sted kalder onStedPress med stedet', async () => {
+    const { udloes, onStedPress } = await monter([SIKKER, SIKKER_DOED]);
+    udloes('click', 'kort-steder', { features: [{ properties: { noegle: stedsnoegle(SIKKER) }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] });
+    expect(onStedPress).toHaveBeenCalledTimes(1);
+    expect(onStedPress.mock.calls[0][0]).toMatchObject({ noegle: stedsnoegle(SIKKER), antal: 2, navn: 'Købstad' });
+    expect(onStedPress.mock.calls[0][0].punkter).toHaveLength(2);
+  });
+
+  it('klik på en klynge zoomer i stedet for at kalde onStedPress', async () => {
+    const { udloes, onStedPress } = await monter([SIKKER]);
+    udloes('click', 'kort-klynger', { features: [{ properties: { cluster_id: 7 }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] });
+    expect(onStedPress).not.toHaveBeenCalled();
+  });
+
+  it('hover bruger kortStedPopupTekst via setText — og fjernes igen', async () => {
+    const { setText, fjern, udloes } = await monter([LAANT, SIKKER]);
+    const hent = (p: GeoPoint) =>
+      ({ features: [{ properties: { noegle: stedsnoegle(p) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }] });
+    udloes('mousemove', 'kort-steder', hent(LAANT));
+    udloes('mousemove', 'kort-steder', hent(SIKKER));
     expect(setText).toHaveBeenNthCalledWith(1, 'Huset (bygning) · placeret ved Bydel');
     expect(setText).toHaveBeenNthCalledWith(2, expect.stringContaining('Købstad'));
-  });
-
-  it('hover over et lånt punkt viser stedet, typen og långiveren — og fjernes igen', () => {
-    const { setText, fjern, udloes } = monter([LAANT]);
-    udloes('mousemove', 'unclustered-point', {
-      features: [{ properties: { pointJson: JSON.stringify(LAANT) }, geometry: { type: 'Point', coordinates: [12.6, 55.6] } }],
-    });
-    expect(setText).toHaveBeenCalledWith('Huset (bygning) · placeret ved Bydel');
-    udloes('mouseleave', 'unclustered-point');
+    udloes('mouseleave', 'kort-steder');
     expect(fjern).toHaveBeenCalled();
   });
-});
 
-it('tegner dæmpede punkter under klyngerne og giver dem hover og klik', () => {
-  const { lag, kilder, udloes, setText, onPointPress } = monter([SIKKER], 'explorer', [LAANT]);
-  expect(kilder.find((k) => k.id === 'daempede')?.spec).toMatchObject({ type: 'geojson', cluster: false });
-  expect(lag.slice(0, 2).map((l) => l.id)).toEqual(['daempede-punkt', 'clusters']);
-  const e = { features: [{ properties: { pointJson: JSON.stringify(LAANT) }, geometry: { type: 'Point', coordinates: [12.6, 55.6] } }] };
-  udloes('mousemove', 'daempede-punkt', e);
-  expect(setText).toHaveBeenCalledWith('Huset (bygning) · placeret ved Bydel · uden årstal');
-  udloes('click', 'daempede-punkt', e);
-  expect(onPointPress).toHaveBeenCalledExactlyOnceWith(LAANT);
+  it('en fast forklaring vises kun med mindst ét omtrentligt sted (ikke i minikortet)', async () => {
+    await monter([LAANT, SIKKER]);
+    expect(screen.getByTestId('kort-forklaring').textContent).toBe('Hult punkt = omtrentlig placering');
+    cleanup();
+    await monter([SIKKER]);
+    expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+    cleanup();
+    await monter([LAANT], { mode: 'mini' });
+    expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+  });
 });

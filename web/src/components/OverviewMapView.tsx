@@ -79,12 +79,16 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
         ) : antal ? (
           <Suspense fallback={<MapFallback height="100%" />}>
             <GeoMap
-              points={points}
-              daempede={daempede}
+              points={linjePunkter}
               periode={periode}
+              visUdenAar={visUdenAar}
               mode="explorer"
               pynt={{ kartouche: 'Slægtens Kort' }}
-              onPointPress={(p) => { if (p.personId) onPickPerson(p.personId); else if (p.estateId) onPickEstate(p.estateId); }}
+              // Midlertidigt: åbner første person/gods; boksen med alle personer kommer i spor 4, del 2.
+              onStedPress={(s) => {
+                const p = s.punkter.find((q) => q.personId || q.estateId);
+                if (p?.personId) onPickPerson(p.personId); else if (p?.estateId) onPickEstate(p.estateId);
+              }}
             />
           </Suspense>
         ) : <div style={{ color: T.inkMuted }}>Ingen steder kortlagt{periode ? ' i den valgte periode' : ' endnu'}{linje ? ' for denne linje' : ''}.</div>}

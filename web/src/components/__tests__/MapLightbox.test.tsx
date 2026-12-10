@@ -3,6 +3,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
 import type { GeoPoint } from '../../data/types';
 
+const geoMap = vi.fn((_props: { visTal?: boolean; mode?: string; onStedPress?: unknown }) => null);
+vi.mock('../GeoMap', () => ({ GeoMap: (props: Parameters<typeof geoMap>[0]) => geoMap(props) }));
+
 const POINTS: GeoPoint[] = [
   { placeId: 'p1', navn: 'Reventlow', lat: 55.5, lon: 10, kind: 'fødsel', personId: 'per1', estateId: null, unionId: null, year: 1700, stedType: null, omtrentlig: false, laantFra: null, aar: [], aarUfuldstaendig: false },
 ];
@@ -12,6 +15,12 @@ describe('MapLightbox', () => {
     render(<MapLightbox points={POINTS} onClose={vi.fn()} />);
     expect(screen.getByTestId('map-lightbox-backdrop')).toBeTruthy();
     expect(screen.getByTestId('map-lightbox-content')).toBeTruthy();
+  });
+
+  it('det forstørrede kort viser ikke tal og har ingen klikhandling', () => {
+    render(<MapLightbox points={POINTS} onClose={vi.fn()} />);
+    expect(geoMap.mock.lastCall?.[0]).toMatchObject({ mode: 'explorer', visTal: false });
+    expect(geoMap.mock.lastCall?.[0].onStedPress).toBeUndefined();
   });
 
   it('backdrop-klik lukker', () => {

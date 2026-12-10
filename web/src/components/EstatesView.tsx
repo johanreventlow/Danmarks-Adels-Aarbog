@@ -71,7 +71,11 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
         ) : points.length ? (
           <div style={{ flex: 1, minHeight: 0 }}>
             <Suspense fallback={<MapFallback height="100%" />}>
-              <GeoMap points={points} mode="explorer" onPointPress={(p) => p.estateId && onOpen(p.estateId)} />
+              <GeoMap points={points} mode="explorer" onStedPress={(s) => {
+                // Boks for steder med flere godser kommer i spor 4, del 2; her åbnes kun et sted med præcis ét gods.
+                const godser = new Set(s.punkter.map((p) => p.estateId).filter((id): id is string => !!id));
+                if (godser.size === 1) onOpen([...godser][0]);
+              }} />
             </Suspense>
           </div>
         ) : <div style={{ color: T.inkMuted }}>Ingen besiddelser er kortlagt endnu.</div>
