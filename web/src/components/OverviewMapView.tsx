@@ -5,7 +5,8 @@ import { Suspense, useMemo, useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
-import { filterByLineage, periodeStatus, type Periode } from '@daa/core';
+import { filterByLineage, periodeStatus, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
+import { LagVaelger } from './LagVaelger';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
 import { PeriodeVaelger } from './PeriodeVaelger';
@@ -20,6 +21,8 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
   const [linje, setLinje] = useState<string | null>(null);
   const [periode, setPeriode] = useState<Periode | null>(null);
   const [visUdenAar, setVisUdenAar] = useState(true);
+  // Stabil tilstandsværdi: GeoMap tilpasser udsnittet, når samlingen skifter, så lag må ikke være et nyt array pr. gengivelse.
+  const [lag, setLag] = useState<KortLag[]>([...KORT_LAG]);
   const allPoints = model?.geo?.points ?? INGEN;
   const linjeList = synligeLinjer(model?.lineage?.list ?? []);
   // Listerne huskes (useMemo), så GeoMap kun får nye punkter, når linje, periode eller data skifter — ellers ville
@@ -30,17 +33,22 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
     () => linje ? filterByLineage(allPoints, kanoniskeLinjerPrPerson(lineage), linje, { includeNonPerson: true }) : allPoints,
     [allPoints, lineage, linje],
   );
-  const points = useMemo(
-    () => periode ? linjePunkter.filter((p) => periodeStatus(p, periode) === 'inde') : linjePunkter,
-    [linjePunkter, periode],
+  // Samme samling som kortet selv bygger (GeoMap kalder samlKortSteder med de samme argumenter); overskriften tæller steder.
+  const samling = useMemo(
+    () => samlKortSteder(linjePunkter, { lag, periode, visUdenAar }),
+    [linjePunkter, lag, periode, visUdenAar],
+  );
+  // Chippenes tal gælder alle lag, så et slukket lag stadig viser, hvad det ville give.
+  const lagtal = useMemo(
+    () => samlKortSteder(linjePunkter, { periode, visUdenAar }).lagtal,
+    [linjePunkter, periode, visUdenAar],
   );
   const udenAar = useMemo(() => periode
     ? linjePunkter.filter((p) => periodeStatus(p, periode) === 'uden-aar')
     : linjePunkter.filter((p) => p.aarUfuldstaendig || !p.aar.some(({ fra, til }) => fra != null || til != null)),
   [linjePunkter, periode]);
-  const daempede = periode && visUdenAar ? udenAar : INGEN;
   const spaend = useMemo(() => allPoints.flatMap((p) => p.aar), [allPoints]);
-  const antal = points.length + daempede.length;
+  const antal = samling.steder.length + samling.graa.length;
   const periodeTekst = periode ? `${periode.fra}–${periode.til} · ` : '';
   const linjenavn = linjeList.find((l) => l.linje === linje)?.navn;
   const kortlaegning = linje
@@ -67,6 +75,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
             </button>
           ))}
         </div>
+        <LagVaelger valgte={lag} lagtal={lagtal} onValgte={setLag} />
         <PeriodeVaelger
           spaend={spaend}
           periode={periode} onPeriode={setPeriode}
@@ -80,6 +89,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
           <Suspense fallback={<MapFallback height="100%" />}>
             <GeoMap
               points={linjePunkter}
+              lag={lag}
               periode={periode}
               visUdenAar={visUdenAar}
               mode="explorer"
