@@ -208,11 +208,11 @@ END
 $t4u$;
 
 -- Flertrinsflytning i én transaktion: faktum og form flyttes til Testgård (som ikke har en samme-tekst-form) og
--- koblingen består; ingen afvisning ved kontrolpunktet (COMMIT).
+-- koblingen består (formens tekst er låst, mens den er koblet); ingen afvisning ved kontrolpunktet (COMMIT).
 DO $t4$
 BEGIN
   UPDATE public.fact SET sted_id = pg_temp.sn_id('b') WHERE id = pg_temp.sn_id('f1');         -- mellemtilstand: bryder invarianten
-  UPDATE public.place_navneform SET place_id = pg_temp.sn_id('b'), navneform = 'Flyttet form' WHERE id = pg_temp.sn_id('na');
+  UPDATE public.place_navneform SET place_id = pg_temp.sn_id('b') WHERE id = pg_temp.sn_id('na');
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
   IF (SELECT n.place_id FROM public.place_navneform n WHERE n.id = pg_temp.sn_id('na')) <> pg_temp.sn_id('b')
@@ -221,7 +221,7 @@ BEGIN
   END IF;
   -- Tilbage igen, så resten af testen har Testby/form na som udgangspunkt (stadig i flere trin).
   UPDATE public.fact SET sted_id = pg_temp.sn_id('a') WHERE id = pg_temp.sn_id('f1');
-  UPDATE public.place_navneform SET place_id = pg_temp.sn_id('a'), navneform = 'Testby Kirke' WHERE id = pg_temp.sn_id('na');
+  UPDATE public.place_navneform SET place_id = pg_temp.sn_id('a') WHERE id = pg_temp.sn_id('na');
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 END
@@ -232,7 +232,7 @@ SELECT pg_temp.sn_afvist_ejer('navneform med relativ ordlyd (INSERT)',
   format($$INSERT INTO public.place_navneform(place_id, navneform, oprindelse) VALUES (%s, 'Testby Kirke s.st.', 'redaktion')$$, pg_temp.sn_id('a')),
   '22023', 'PLACE_NAVNEFORM_RELATIV');
 SELECT pg_temp.sn_afvist_ejer('navneform omskrevet til relativ ordlyd (UPDATE)',
-  format($$UPDATE public.place_navneform SET navneform = 'smst. (Testby)' WHERE id = %s$$, pg_temp.sn_id('na')),
+  format($$UPDATE public.place_navneform SET navneform = 'smst. (Testby)' WHERE id = %s$$, pg_temp.sn_id('nb')),
   '22023', 'PLACE_NAVNEFORM_RELATIV');
 DO $t5$
 DECLARE v_r bigint;
@@ -2358,6 +2358,77 @@ BEGIN
   END IF;
 END
 $t24$;
+
+-- 24b. (runde 3b) En detalje må ikke være tom efter normaliseringen (PLACE_DETALJE_TOM); en koblet forms tekst er låst
+-- (PLACE_NAVNEFORM_LAAST), mens store/små bogstaver og mellemrum må rettes; en ukoblet form kan omskrives; fortryd af en
+-- ny form (sletning) og af en sammenlægning går stadig igennem; flyt til en delt, udfyldt form viser en detalje, der står
+-- i faktummets egen p_navneform.
+DO $t24b$
+DECLARE v_k bigint; v_m bigint; v_r bigint; v_pub bigint; v_skj bigint; v_fp bigint; v_fh bigint; v_x bigint; v_y bigint;
+  v_res jsonb; v_cs bigint; v_det text; v_t text;
+BEGIN
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Inger Tomdetalje', false) RETURNING id INTO v_pub;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Bo Skjultsen', true) RETURNING id INTO v_skj;
+  INSERT INTO public.place(navn, type) VALUES ('Tomdetaljeby Kirke', 'kirke') RETURNING id INTO v_k;
+
+  -- Tom detalje: mellemrum, tabulator, linjeskift, en enlig blød bindestreg — ved INSERT og UPDATE.
+  FOREACH v_t IN ARRAY ARRAY['   ', E'\t', E' \n ', E'­'] LOOP
+    v_det := pg_temp.sn_afvist_detalje('INSERT med tom detalje',
+      format($q$INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse) VALUES (-7702, %s, 'Tomdetaljeby Kirke', %L, 'import')$q$, v_k, v_t),
+      '23514', 'PLACE_DETALJE_TOM');
+    IF v_det IS DISTINCT FROM 'place_navneform -7702' THEN RAISE EXCEPTION 'FEJL: DETAIL skal kun nævne formens id, fik %', v_det; END IF;
+  END LOOP;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'koret i Tomdetaljeby Kirke', 'koret', 'import') RETURNING id INTO v_x;
+  PERFORM pg_temp.sn_afvist_detalje('UPDATE til tom detalje',
+    format($q$UPDATE public.place_navneform SET detalje = E'\t' WHERE id = %s$q$, v_x), '23514', 'PLACE_DETALJE_TOM');
+  -- Writeren trimmer kun mellemrum: en tabulator som detalje afvises af tabellen.
+  INSERT INTO public.place(navn, type) VALUES ('Tomdetaljeby smst.', 'relativ_henvisning') RETURNING id INTO v_r;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pub, 'dåb', v_r) RETURNING id INTO v_fp;
+  PERFORM pg_temp.sn_afvist('flyt med en tabulator som detalje',
+    format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'tårnet i Tomdetaljeby Kirke', E'\t')$q$, v_fp, v_k), '23514', 'PLACE_DETALJE_TOM');
+
+  -- Koblet form: teksten er låst; store/små bogstaver og mellemrum må rettes; detaljen må stadig rettes inden for ordlyden.
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pub, 'død', v_k) RETURNING id INTO v_fh;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fh, v_x);
+  v_det := pg_temp.sn_afvist_detalje('omskrivning af en koblet forms tekst',
+    format($q$UPDATE public.place_navneform SET navneform = 'koret og skibet i Tomdetaljeby Kirke' WHERE id = %s$q$, v_x), '23514', 'PLACE_NAVNEFORM_LAAST');
+  IF v_det IS DISTINCT FROM format('place_navneform %s', v_x) THEN RAISE EXCEPTION 'FEJL: DETAIL skal kun nævne formens id, fik %', v_det; END IF;
+  UPDATE public.place_navneform SET navneform = 'Koret i  Tomdetaljeby kirke' WHERE id = v_x;
+  UPDATE public.place_navneform SET detalje = 'Koret' WHERE id = v_x;
+  -- Uden koblinger kan teksten omskrives (inden for reglen om detaljen).
+  DELETE FROM public.fact_stedform WHERE fact_id = v_fh;
+  UPDATE public.place_navneform SET navneform = 'koret og skibet i Tomdetaljeby Kirke' WHERE id = v_x;
+  PERFORM pg_temp.sn_vagter();
+
+  -- Fortryd af en ny form (INSERT → DELETE) går igennem uden divergenser; formen er væk, faktummet tilbage.
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'våbenhuset i Tomdetaljeby Kirke', 'våbenhuset')$q$, v_fp, v_k));
+  v_cs := current_setting('sn.cs')::bigint;
+  v_y := (v_res->>'navneform_id')::bigint;
+  PERFORM pg_temp.sn_vagter();
+  v_res := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'divergenser')::int <> 0 OR EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_y)
+     OR EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_fp) OR (SELECT sted_id FROM public.fact WHERE id = v_fp) IS DISTINCT FROM v_r THEN
+    RAISE EXCEPTION 'FEJL: fortryd af en ny form gav %', v_res;
+  END IF;
+
+  -- Flyt til en delt, udfyldt form: det offentlige faktum læser en detalje, der står i dets egen p_navneform.
+  INSERT INTO public.place(navn, type) VALUES ('Delformkirke', 'kirke') RETURNING id INTO v_m;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_m, 'koret i Delformkirke', 'koret', 'import') RETURNING id INTO v_x;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_skj, 'dåb', v_m) RETURNING id INTO v_fh;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fh, v_x);
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'KORET i  delformkirke')$q$, v_fp, v_m));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fp) IS DISTINCT FROM v_x THEN
+    RAISE EXCEPTION 'FEJL: flyt til den delte form koblede ikke: %', v_res;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.place_navneform n ON n.id = s.navneform_id
+                  WHERE s.fact_id = v_fp AND n.detalje = 'koret'
+                    AND position(private.stedform_norm(n.detalje) IN private.stedform_norm('KORET i  delformkirke')) > 0) THEN
+    RAISE EXCEPTION 'FEJL: det flyttede faktum læser en detalje, der ikke står i dets egen p_navneform';
+  END IF;
+END
+$t24b$;
 
 ROLLBACK;
 -- ---------- 21. isolationsvagten (Codex-review PR 1, fund 5) ----------

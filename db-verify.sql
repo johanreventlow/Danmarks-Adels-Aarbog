@@ -15610,8 +15610,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM public.place_navneform n
               WHERE n.detalje IS NOT NULL
-                AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0) THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — en navneform har en detalje, der ikke står i formens ordlyd';
+                AND (private.stedform_norm(n.detalje) = ''
+                     OR position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — en navneform har en tom detalje eller en detalje, der ikke står i formens ordlyd';
   END IF;
   FOR v_navn, v_rel IN SELECT * FROM (VALUES
       ('place_id', 'public.place_navneform'::regclass), ('sted_id', 'public.fact'::regclass), ('', 'public.fact_stedform'::regclass)

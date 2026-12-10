@@ -57918,16 +57918,29 @@ CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF p
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_regel();
 
 -- Detaljen er en del af bogens ordlyd: en navneforms detalje skal stå i formens egen tekst (begge normaliseret med
--- private.stedform_norm). Hvert faktum, der er koblet til formen, har formen som sin egen ordlyd, så detaljen er altid en
--- del af det, faktummets egen kilde siger; ingen detalje kan vandre fra ét faktum til et andet. Håndhævet på tabellen,
--- så hver writer, fortrydelse og runbook er dækket. Fejlen nævner kun formens id, aldrig tekst.
+-- private.stedform_norm) og må ikke være tom efter normaliseringen. Garantien er afgrænset: detaljens indhold er altid et
+-- udsnit af formens egen tekst, og formens tekst kan ikke ændres, mens formen er koblet til et faktum (normaliseret
+-- sammenligning; store/små bogstaver og mellemrum må rettes). En detalje deles af alle fakta koblet til samme form, så
+-- det er en kontrakt for writerne, at et faktum kun kobles til en form med en tekst, der hører til netop det faktum:
+-- tekst, redaktøren har skrevet, faktummets eget stednavn eller faktummets egen tidligere kobling. Håndhævet på
+-- tabellen, så hver writer, fortrydelse og runbook er dækket. Fejlene nævner kun formens id, aldrig tekst.
 CREATE OR REPLACE FUNCTION private.validate_place_navneform_detalje()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $place_navneform_detalje$
 BEGIN
+  IF NEW.detalje IS NOT NULL AND private.stedform_norm(NEW.detalje) = '' THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_TOM: en navneforms detalje må ikke være tom (kun blanktegn eller blød bindestreg)'
+      USING ERRCODE = '23514', DETAIL = format('place_navneform %s', NEW.id);
+  END IF;
   IF NEW.detalje IS NOT NULL
      AND position(private.stedform_norm(NEW.detalje) IN private.stedform_norm(NEW.navneform)) = 0 THEN
     RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: en navneforms detalje skal stå i navneformens egen ordlyd'
       USING ERRCODE = '23514', DETAIL = format('place_navneform %s', NEW.id);
+  END IF;
+  IF TG_OP = 'UPDATE'
+     AND private.stedform_norm(NEW.navneform) IS DISTINCT FROM private.stedform_norm(OLD.navneform)
+     AND EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = OLD.id) THEN
+    RAISE EXCEPTION 'PLACE_NAVNEFORM_LAAST: en navneforms tekst kan ikke ændres, mens formen er koblet til et faktum'
+      USING ERRCODE = '23514', DETAIL = format('place_navneform %s', OLD.id);
   END IF;
   RETURN NEW;
 END
@@ -57937,13 +57950,14 @@ REVOKE ALL ON FUNCTION private.validate_place_navneform_detalje() FROM PUBLIC,an
 CREATE OR REPLACE TRIGGER trg_place_navneform_detalje BEFORE INSERT OR UPDATE OF navneform, detalje ON public.place_navneform
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_detalje();
 
--- Eksisterende rækker skal overholde reglen (tabellen er ny og tom i prod); ellers fejler blokken.
+-- Eksisterende rækker skal overholde reglen om detaljen (tabellen er ny og tom i prod); ellers fejler blokken.
 DO $place_navneform_detalje_data$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.place_navneform n
               WHERE n.detalje IS NOT NULL
-                AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0) THEN
-    RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: navneformer har en detalje, der ikke står i formens ordlyd'
+                AND (private.stedform_norm(n.detalje) = ''
+                     OR position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0)) THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: navneformer har en tom detalje eller en detalje, der ikke står i formens ordlyd'
       USING ERRCODE = '23514';
   END IF;
 END

@@ -101,7 +101,7 @@ BEGIN
         ('private.steder_struktur_laas()', '9410b5290dd38db6f2c0ff49130ba2dd', ''),
         ('private.stedform_norm(text)', '5ba701ba338f2420832e8323c097138f', ''),
         ('private.validate_place_domaene()', 'f2aefcaafbbe7a732b87194517d07704', ''),
-        ('private.validate_place_navneform_detalje()', 'ec9366ea00206e3fa0ae5dba63285cde', ''),
+        ('private.validate_place_navneform_detalje()', '659d6879cdb07b59a22fce00d8d6f7ca', ''),
         ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
         ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '102127625a85d86a28bd9b135b6caad8', 'authenticated'),
         ('public.red_fortryd_change_set(bigint, boolean)', '80b89e28ee03a9256f1f104656b73eeb', 'authenticated'),
