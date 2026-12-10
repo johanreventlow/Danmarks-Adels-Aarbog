@@ -35,7 +35,7 @@
 --      daa-steder-struktur (eksklusiv). Så ÉN LOCK TABLE (ACCESS EXCLUSIVE) i fast rækkefølge: fact, place,
 --      place_navneform, fact_stedform.
 --   4. Driftvagt: STEDER_NAVNEFORM_FORTRYD_DRIFT (55000), hvis den fulde definition (md5 af pg_get_functiondef, også
---      proconfig som lock_timeout) eller klient-EXECUTE på en af de 28 funktioner (16 genskabte + 12 nye) afviger fra
+--      proconfig som lock_timeout) eller klient-EXECUTE på en af de 29 funktioner (16 genskabte + 13 nye) afviger fra
 --      blokkens værdier, eller hvis viewet, politikkerne, tabel-/kolonnerettighederne eller triggerne, som filen dropper,
 --      ikke er blokkens (kodet herunder; udtrukket fra en base opgraderet med blokken). Så har en senere blok (fx 7b's
 --      import-rygrad-l1b) ændret et af dem, og fortryd ville lydløst rulle ændringen tilbage — intet fortrudt. Værdierne
@@ -60,7 +60,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0));
 SELECT pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0));
 LOCK TABLE public.fact, public.place, public.place_navneform, public.fact_stedform IN ACCESS EXCLUSIVE MODE;
 
--- Driftvagt: de 28 funktioner skal stadig have blokkens fulde definition (md5 af pg_get_functiondef: krop, argumenter,
+-- Driftvagt: de 29 funktioner skal stadig have blokkens fulde definition (md5 af pg_get_functiondef: krop, argumenter,
 -- returtype, SECURITY DEFINER, volatilitet og proconfig som search_path og lock_timeout) og blokkens klient-EXECUTE; de
 -- øvrige objekter, filen dropper — viewet fact_steddetalje, de to tabellers politikker, tabel- og kolonnerettigheder til
 -- PUBLIC, anon og authenticated (sammenlignet semantisk via aclexplode; service_role, postgres og supabase_admin følger
@@ -97,18 +97,19 @@ BEGIN
         ('private.person_purge_undtagelser()', '116d77ae20b36df5f325895e549d73f7', ''),
         ('private.place_henvisninger(bigint)', '59a95e27e73f683556e573ae1989f6b5', ''),
         ('private.saet_stedkoordinat(bigint, double precision, double precision, text, text, text, text)', '02ed33e18b304f045a1852a2b6004285', ''),
+        ('private.steder_isolation_vagt(text)', 'ff7f9eef6b388a7e443daad62d7a728c', ''),
         ('private.steder_struktur_laas()', '9410b5290dd38db6f2c0ff49130ba2dd', ''),
         ('private.stedform_norm(text)', '5ba701ba338f2420832e8323c097138f', ''),
         ('private.validate_place_domaene()', 'f2aefcaafbbe7a732b87194517d07704', ''),
         ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
-        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '2f6335a2cbb13ce68cc2f2ad325d415c', 'authenticated'),
+        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '102127625a85d86a28bd9b135b6caad8', 'authenticated'),
         ('public.red_fortryd_change_set(bigint, boolean)', '80b89e28ee03a9256f1f104656b73eeb', 'authenticated'),
-        ('public.red_opret_sted(text, text, bigint)', '338826eabbf97b37fca8ec0da544a1a8', 'authenticated'),
-        ('public.red_placer_gods(bigint, double precision, double precision, text)', '51efcec30b3628400c0ca21d473c0002', 'authenticated'),
-        ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '634c565dcc94236e53d7773d2c48c02a', 'authenticated'),
-        ('public.red_ret_sted(bigint, text, text, bigint)', 'f8b5ad0276381d49a8ebd15aa5543ae0', 'authenticated'),
-        ('public.red_sammenlaeg_estate(bigint, bigint)', 'c1e3cbe4ee88b4434d564ae851b3b2c4', 'authenticated'),
-        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '553f5c4b1bd069e34e6a7457f0a9c3c8', 'authenticated'),
+        ('public.red_opret_sted(text, text, bigint)', 'c378b73823823f26bcb59d3be6a5206c', 'authenticated'),
+        ('public.red_placer_gods(bigint, double precision, double precision, text)', '4398af3f934a75fd9c429b5cb13bad64', 'authenticated'),
+        ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '1ca12f36b452e9088d0216b43ecb2553', 'authenticated'),
+        ('public.red_ret_sted(bigint, text, text, bigint)', '9cb0eea20afd918edd7258e466a72d63', 'authenticated'),
+        ('public.red_sammenlaeg_estate(bigint, bigint)', 'f279286f6335ac23e929f870ee011908', 'authenticated'),
+        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', '07aa08943cc4b77bba327283463f193b', 'authenticated'),
         ('public.red_slet_person_helt(bigint, text)', '1cd0e39361928969b998cb78c7c15db5', 'authenticated'),
         ('public.red_sted_navneformer(bigint)', 'a32373937ccd8e38a3a2399abee74047', 'authenticated')
       ) x(sig, vores, acl)
@@ -2659,6 +2660,7 @@ DROP FUNCTION IF EXISTS public.red_opret_sted(text,text,bigint);
 DROP FUNCTION IF EXISTS public.red_ret_sted(bigint,text,text,bigint);
 DROP FUNCTION IF EXISTS public.red_sted_navneformer(bigint);
 DROP FUNCTION IF EXISTS private.assert_steder_struktur();
+DROP FUNCTION IF EXISTS private.steder_isolation_vagt(text);
 DROP FUNCTION IF EXISTS private.steder_struktur_laas();
 DROP FUNCTION IF EXISTS private.kortred_7b_aaben(text,jsonb);
 DROP FUNCTION IF EXISTS private.check_fact_stedform_invariant();

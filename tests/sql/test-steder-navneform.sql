@@ -2285,4 +2285,35 @@ BEGIN
 END
 $t21$;
 ROLLBACK;
+-- 21b. Runner-mønstret (runde 2): en kalder, der holder strukturlåsen på sessionen FØR sit øjebliksbillede (taget efter
+-- fortryd/slet-låsen, før BEGIN), må kalde writerne under REPEATABLE READ — ingen anden kan have ændret strukturen
+-- mellem øjebliksbilledet og kaldet. Låsene slippes bagefter.
+SELECT pg_advisory_lock_shared(hashtextextended('daa-fortryd-slet', 0)) IS NULL AS fortryd_laas;
+SELECT pg_advisory_lock(hashtextextended('daa-steder-struktur', 0)) IS NULL AS struktur_laas;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere();
+INSERT INTO public.place(id, navn, type) VALUES (-8511, 'Runnerby', 'by');
+DO $t21b$
+DECLARE v_r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.red_ret_sted(-8511, 'Runnerby omdøbt', 'by', NULL);
+  v_r := public.red_opret_sted('Runnerny', 'by', NULL);
+  RESET ROLE;
+  IF (SELECT navn FROM public.place WHERE id = -8511) <> 'Runnerby omdøbt' OR NOT EXISTS (SELECT 1 FROM public.place WHERE navn = 'Runnerny') THEN
+    RAISE EXCEPTION 'FEJL: writerne under REPEATABLE READ med forudholdt strukturlås skrev ikke';
+  END IF;
+END
+$t21b$;
+ROLLBACK;
+DO $t21b_slip$
+BEGIN
+  IF NOT pg_advisory_unlock(hashtextextended('daa-steder-struktur', 0))
+     OR NOT pg_advisory_unlock_shared(hashtextextended('daa-fortryd-slet', 0)) THEN
+    RAISE EXCEPTION 'FEJL: sessionslåsene blev ikke holdt';
+  END IF;
+END
+$t21b_slip$;
 \echo 'OK test-steder-navneform'
