@@ -723,6 +723,29 @@ def fuldnoegle(navn: str) -> str:
     return norm(foldud(navn))
 
 
+# #659 (Tønder): et gods, hvis navn er en administrativ enhed (»Tønder Slot, Herreder og Fogderi«), får aldrig et
+# eksisterende sted som godssted alene på navnet — navnets første del er byen, ikke godset.
+OMRAADEGODS = re.compile(r"\b(herred(er)?|fogderi(er)?|amt(er)?|len)\b", re.I)
+SLOTSAFFIKS = re.compile(r"^(schloss|slottet)\s+|\s+(slot|slott|schloss)$")
+
+
+def _slotsnavn(navn: str) -> bool:
+    """»Tønder Slot« / »Schloss Husum«: navnets første variant bærer et slotsaffiks (som `norm` fjerner)."""
+    v = varianter(foldud(navn))
+    return bool(v) and bool(SLOTSAFFIKS.search(_grundnorm(v[0][0])))
+
+
+def ikke_godssted_for(gods_navn: str, sted: dict) -> bool:
+    """#659: stedet må ikke blive godssted for godset på navnet alene.
+    - Godset er en administrativ enhed (herred, fogderi, amt, len): intet sted genbruges.
+    - Godset er et slot (»X Slot«), stedet hedder bare »X« og er ikke selv et gods/en bygning: stedet er byen ved
+      slottet (Tønder, Husum), ikke slottet."""
+    if OMRAADEGODS.search(foldud(gods_navn)):
+        return True
+    return (_slotsnavn(gods_navn) and not _slotsnavn(sted.get("navn") or "")
+            and stedtype(sted) not in ("gods", "bygning"))
+
+
 def stedtype(sted: dict) -> str | None:
     """Stedets art: den gemte type, ellers navnets (»Vesterby S.« → sogn), ellers matchens."""
     return sted.get("type") or raekketype(sted.get("navn") or "") or (sted.get("match") or {}).get("type")
@@ -779,8 +802,8 @@ def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict
         m = match.get(g[0]["id"]) or ingen
         eqid = m.get("qid") if m.get("niveau") in (1, 2) else None  # også når punktet er lånt (niveau 2)
         punkt = {"lat": m["lat"], "lon": m["lon"]} if eqid and m.get("lat") is not None else None
-        noegler = {navnenoegle(e["navn"]) for e in g} - {""}
-        samme = sorted({s["id"] for n in noegler for s in idx.get(n, []) if egnet(s, punkt)})
+        samme = sorted({s["id"] for e in g for s in idx.get(navnenoegle(e["navn"]), [])
+                        if egnet(s, punkt) and not ikke_godssted_for(e["navn"], s)})
         udkast.append((qid if art == "qid" else None, g, samme))
     krav = Counter(pid for _, _, samme in udkast for pid in samme)
 

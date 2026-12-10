@@ -1256,3 +1256,23 @@ def test_kolonnavn_vises_ved_siden_af_flere_mulige_steder():
     r = klassificer(sted("Lindbjerg"), k)
     assert r["niveau"] == 3 and r["qid"] is None
     assert "Q100161" in [x["qid"] for x in match.vis_kandidater(sted("Lindbjerg"), match.slaa_op("Lindbjerg", k), k, r)]
+
+
+@pytest.mark.parametrize("gemt_type", [None, "by"])
+@pytest.mark.parametrize("gods_match", [False, True])
+@pytest.mark.parametrize("gods_navn", ["Nordborg Slot, Herreder og Fogderi", "Nordborg Slot", "Schloss Nordborg",
+                                       "Nordborg, Herreder og Fogderi", "Nordborg Amt"])
+def test_byen_bliver_ikke_godssted_for_slottet_eller_herredet(gemt_type, gods_match, gods_navn):
+    # Rigtig kørsel (Tønder): byen med egne fakta blev godssted for »Tønder Slot, Herreder og Fogderi«.
+    by = pl(70, "Nordborg", type_=gemt_type, m=res("Q100170", type_="by", lat=54.94, lon=8.86))
+    m = res("Q100171", lat=54.94, lon=8.87) if gods_match else INGEN
+    h = match.godshandlinger([est(1, gods_navn, slags=None)], [by], {1: m})
+    assert h[0]["genbrug_place_id"] is None and 70 not in h[0]["omklassificer"]
+
+
+def test_slottet_genbruger_et_sted_der_selv_er_godset():
+    # Et sted, der selv er godset/bygningen (gemt eller matchet type gods/bygning), må stadig genbruges.
+    for st in (pl(71, "Lindbjerg", type_="gods"), pl(71, "Lindbjerg", m=res("Q100150")),
+               pl(71, "Lindbjerg Slot", m=res("Q100170", type_="by"))):
+        h = match.godshandlinger([est(1, "Lindbjerg Slot")], [st], {1: res("Q100150")})
+        assert h[0]["genbrug_place_id"] == 71, st
