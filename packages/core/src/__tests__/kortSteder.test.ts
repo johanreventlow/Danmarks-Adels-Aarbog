@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { fletDubletter, lagFor, samlKortSteder, stedsnoegle } from '../kortSteder';
+import type { GeoKind, GeoPoint } from '../types';
+
+let taeller = 0;
+// Fabrik med opdigtede værdier.
+function punkt(over: Partial<GeoPoint> = {}): GeoPoint {
+  taeller += 1;
+  return {
+    placeId: 'pl' + taeller,
+    navn: 'Testby',
+    lat: 55.1,
+    lon: 11.2,
+    kind: 'fødsel',
+    personId: 'p1',
+    estateId: null,
+    unionId: null,
+    year: null,
+    aar: [],
+    aarUfuldstaendig: false,
+    stedType: null,
+    omtrentlig: false,
+    laantFra: null,
+    ...over,
+  };
+}
+const aar = (fra: number | null, til: number | null = fra) => [{ fra, til, omtrentlig: false, relationId: null }];
+
+describe('lagFor', () => {
+  it('afbilder alle GeoKind på lag', () => {
+    const forventet: Record<GeoKind, string> = {
+      fødsel: 'foedsel',
+      dåb: 'foedsel',
+      vielse: 'vielse',
+      død: 'doed',
+      begravelse: 'begravelse',
+      bisættelse: 'begravelse',
+      estate: 'gods',
+    };
+    for (const [k, v] of Object.entries(forventet)) expect(lagFor(k as GeoKind)).toBe(v);
+  });
+});
+
+describe('stedsnoegle', () => {
+  it('runder til 5 decimaler og normaliserer negativ nul', () => {
+    expect(stedsnoegle({ lat: -0.000001, lon: 10 })).toBe('0.00000,10.00000');
+  });
+});
+
+describe('samlKortSteder', () => {
+  it('fødsel og dåb for samme person på samme sted er ét punkt', () => {
+    const r = samlKortSteder([punkt({ kind: 'fødsel' }), punkt({ kind: 'dåb' })]);
+    expect(r.lagtal.foedsel).toBe(1);
+    expect(r.steder[0].antal).toBe(1);
+    expect(r.steder[0].punkter.length).toBe(1);
+  });
+
+  it('samme person og lag på to koordinater bevares', () => {
+    const r = samlKortSteder([punkt({ lat: 55.1 }), punkt({ lat: 56.2 })]);
+    expect(r.steder.length).toBe(2);
+  });
+
+  it('vielse fra to familierækker med samme par er én', () => {
+    const r = samlKortSteder([
+      punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['a', 'b'] }),
+      punkt({ kind: 'vielse', personId: null, unionId: 'f2', partnere: ['a', 'b'] }),
+    ]);
+    expect(r.lagtal.vielse).toBe(1);
+    expect(r.steder[0].antal).toBe(2);
+  });
+
+  it('vielse med én synlig partner tæller 1', () => {
+    const r = samlKortSteder([punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['a'] })]);
+    expect(r.steder[0].antal).toBe(1);
+  });
+
+  it('fletning: aar forenes, omtrentlig og aarUfuldstaendig OR, year første ikke-null', () => {
+    const [m] = fletDubletter([
+      punkt({ kind: 'fødsel', aar: aar(1700), year: null }),
+      punkt({ kind: 'dåb', aar: aar(1701), year: 1701, omtrentlig: true, aarUfuldstaendig: true }),
+    ]);
+    expect(m.aar.map((a) => a.fra)).toEqual([1700, 1701]);
+    expect(m.omtrentlig).toBe(true);
+    expect(m.aarUfuldstaendig).toBe(true);
+    expect(m.year).toBe(1701);
+  });
+
+  it('tal = personer + godser, ikke begivenheder', () => {
+    const r = samlKortSteder([
+      punkt({ kind: 'fødsel' }),
+      punkt({ kind: 'død' }),
+      punkt({ kind: 'begravelse' }),
+      punkt({ kind: 'estate', personId: null, estateId: 'g1', navn: 'Testgods' }),
+    ]);
+    expect(r.steder[0].antal).toBe(2);
+    expect(r.steder[0].lag).toEqual(['foedsel', 'doed', 'begravelse', 'gods']);
+  });
+
+  it('slået-fra lag tæller ikke, og en person tæller kun via synlige lag', () => {
+    const r = samlKortSteder([punkt({ kind: 'død', personId: 'p1' }), punkt({ kind: 'fødsel', personId: 'p2' })], {
+      lag: ['foedsel'],
+    });
+    expect(r.steder[0].antal).toBe(1);
+    expect(r.lagtal.doed).toBe(0);
+  });
+
+  it('periode: blandet sted viser kun punkter i vinduet', () => {
+    const p1 = punkt({ kind: 'fødsel', personId: 'p1', aar: aar(1720) });
+    const p2 = punkt({ kind: 'død', personId: 'p2' });
+    const r = samlKortSteder([p1, p2], { periode: { fra: 1700, til: 1750 } });
+    expect(r.steder[0].punkter).toEqual([p1]);
+    expect(r.steder[0].antal).toBe(1);
+    expect(r.graa).toEqual([]);
+  });
+
+  it('periode: sted uden punkter i vinduet er gråt', () => {
+    const pts = [punkt({ kind: 'død' })];
+    const r = samlKortSteder(pts, { periode: { fra: 1700, til: 1750 } });
+    expect(r.graa.length).toBe(1);
+    expect(r.steder).toEqual([]);
+    const r2 = samlKortSteder(pts, { periode: { fra: 1700, til: 1750 }, visUdenAar: false });
+    expect(r2.graa).toEqual([]);
+    expect(r2.steder).toEqual([]);
+  });
+
+  it('periode: punkt uden for vinduet forsvinder helt', () => {
+    const r = samlKortSteder([punkt({ aar: aar(1800) })], { periode: { fra: 1700, til: 1750 } });
+    expect(r.steder).toEqual([]);
+    expect(r.graa).toEqual([]);
+    expect(r.lagtal.foedsel).toBe(0);
+  });
+
+  it('lagtal uden vindue tæller også punkter uden år', () => {
+    const r = samlKortSteder([punkt({ aar: aar(1800) }), punkt({ personId: 'p2' }), punkt({ kind: 'død' })]);
+    expect(r.lagtal.foedsel).toBe(2);
+    expect(r.lagtal.doed).toBe(1);
+  });
+
+  it('omtrentlig: én usikker gør stedet nogle; alle usikre giver alle', () => {
+    const a = punkt({ personId: 'p1', omtrentlig: true });
+    const b = punkt({ personId: 'p2' });
+    expect(samlKortSteder([a, b]).steder[0].omtrentlig).toBe('nogle');
+    expect(samlKortSteder([a]).steder[0].omtrentlig).toBe('alle');
+    expect(samlKortSteder([b]).steder[0].omtrentlig).toBe('ingen');
+  });
+
+  it('gråt sted med et usikkert punkt har omtrentlig ≠ ingen', () => {
+    const r = samlKortSteder([punkt({ omtrentlig: true })], { periode: { fra: 1700, til: 1750 } });
+    expect(r.graa[0].omtrentlig).not.toBe('ingen');
+  });
+
+  it('navn: ét gods giver godsets navn, ellers hyppigste stednavn, resten i ogsaa', () => {
+    const r = samlKortSteder([
+      punkt({ kind: 'estate', personId: null, estateId: 'g1', navn: 'Testgods' }),
+      punkt({ personId: 'p1', navn: 'Testby' }),
+      punkt({ kind: 'død', personId: 'p2', navn: 'Testby' }),
+      punkt({ kind: 'død', personId: 'p3', navn: 'Anden by' }),
+    ]);
+    expect(r.steder[0].navn).toBe('Testgods');
+    expect(r.steder[0].ogsaa.sort()).toEqual(['Anden by', 'Testby']);
+
+    const r2 = samlKortSteder([
+      punkt({ personId: 'p1', navn: 'Testby' }),
+      punkt({ kind: 'død', personId: 'p2', navn: 'Testby' }),
+      punkt({ kind: 'død', personId: 'p3', navn: 'Anden by' }),
+    ]);
+    expect(r2.steder[0].navn).toBe('Testby');
+    expect(r2.steder[0].ogsaa).toEqual(['Anden by']);
+  });
+
+  it('navne fra en droppet dublet står i ogsaa', () => {
+    const r = samlKortSteder([
+      punkt({ kind: 'fødsel', personId: 'p1', navn: 'Testby' }),
+      punkt({ kind: 'dåb', personId: 'p1', navn: 'Testby kirke' }),
+    ]);
+    expect(r.steder[0].punkter.length).toBe(1);
+    expect(r.steder[0].navn).toBe('Testby');
+    expect(r.steder[0].ogsaa).toEqual(['Testby kirke']);
+  });
+});
