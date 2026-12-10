@@ -76,8 +76,9 @@ Bogens ordlyd bevares i citatet og som navneform (med detalje). Ændringen står
 
 - **Unik pr. (`place_id`, normaliseret form)**, ikke globalt: godkendte steder deler navn (Sandby Sogn 433/435,
   Bornhöved Sogn 399/415, Gottesgabe ×3). Normalisering: `lower`, blød bindestreg/linjeskift fjernet, mellemrum
-  sammenpresset; én implementering i `private` (genbrug af `sted_kerneord`'s forbehandling afgøres i planen, efter
-  funktionen er læst).
+  sammenpresset, `btrim`; én ny implementering i `private` (`stedform_norm`). **`sted_kerneord` genbruges ikke:** den er
+  bevidst tabsgivende (fjerner præposition og skærer ved første komma/semikolon/parentes, så »Sandby S., Tybjerg H.« og
+  »Sandby S., Lolland Sønder H.« bliver ens) — rigtig til tekstopslag, forkert til unikhed.
 - **Backfill:** hvert steds nuværende `navn` → én navneform med `oprindelse='import'`, `detalje` NULL.
 - 7b S9 slår op på normaliseret form på tværs af steder: ét sted → bind; flere steder → redaktørkø (som spec §S9).
 
@@ -133,20 +134,26 @@ Mønster: `red_sammenlaeg_estate` (låserækkefølge efter id, forud-tjek med fe
 4. Øvrige henvisninger omhænges: `estate.sted_id`, `estate.godssted_id` (respekterer `trg_estate_godssted`: et område
    kan ikke være godssted → fejl), `place.parent_id` (børn får ny forælder), de polymorfe par i
    `private.place_henvisning_par()`, og `[[place:ID|…]]`-mærker i `story.titel/tekst` og `entity_description.tekst`.
-5. **Koordinat og QID** følger beslutningerne 2026-12-07 (koordinater skrives kun gennem spor 2's kerne; et QID
-   forsvinder aldrig som bivirkning): mangler `p_til` punkt og har `p_fra` et, overtages det **gennem spor 2's kerne**
-   (samme sti som `red_placer_sted`). Har begge punkt, beholdes `p_til`'s, og svaret melder `koordinat: 'konflikt'`.
-   **QID:** har kun `p_fra` et, overtages det; har begge forskellige QID'er, **afvises sammenlægningen**
-   (`PLACE_QID_KONFLIKT`) — redaktøren fjerner først det forkerte med `p_fjern_qid`. Om `wikidata_qid` er unik, måles i
-   planen.
+5. **Koordinat og QID — writeren overtager aldrig** (beslutningerne 2026-12-07: koordinater skrives kun gennem spor 2's
+   kerne; et QID forsvinder aldrig som bivirkning). `p_til` beholder sine. Har `p_fra` et punkt eller QID, som `p_til`
+   mangler, **afvises** sammenlægningen (`PLACE_PLACER_MAAL_FOERST`): redaktøren placerer målet først. Har begge
+   forskellige QID'er, afvises den (`PLACE_QID_KONFLIKT`). Har begge forskellige punkter, beholdes `p_til`'s, og svaret
+   melder afstanden. *Målt 10/12 på de 106 godkendte par:* 0 QID-konflikter, 0 tilfælde hvor punkt eller QID skulle
+   overtages, 11 punktforskelle, alle ≤ 0,3 km. Afvisningsreglen rammer altså ingen af fase 4's par, og overtagelse
+   bygges ikke. `wikidata_qid` er ikke unik (15 QID'er deles af flere steder, intet unikt indeks); sammenlægningen
+   reducerer dem.
 6. `p_fra` slettes; `trg_place_slet_i_brug` (udskudt) bevidner, at intet peger på det mere.
 7. Svar: `{flyttet_fakta, flyttet_godser, flyttet_boern, flyttet_maerker, navneformer, koordinat}`.
 
 Gamle sted-id'er i URL'er: en søgning i `web/src` fandt ingen `/sted/:id`-rute; mobil og deep links tjekkes i planen.
 
-**Fortryd efter sletning (skal måles før planen):** fase 4 sletter ca. 150 steder. Ældre ændringssæt kan have
-snapshots af dem (spor 2's Wikidata-sæt, `red_placer_sted`, faktumredigeringer). Planen tæller dem i prod og afgør, hvad
-en senere fortrydelse af et sådant sæt gør, når stedet er væk (genopstår det, fejler det, eller kræver det force?).
+**Fortryd efter sletning (målt 10/12).** Fase 4 sletter 119 steder (106 sammenlægninger + 13 helt afklarede relative).
+Ældre ændringssæt med snapshots af dem: `place` 44 hændelser i 43 sæt (`kort_spor2` INSERT 4 / UPDATE 30,
+`kortredaktoer` UPDATE 10), `estate` 17 (`kort_spor2` 9, `red_saet_estate` 8), `fact` 0. Fortrydes et sådant sæt
+bagefter, ser `red_fortryd_change_set`'s divergenstjek, at rækken er væk eller peger andetsteds, og afviser
+(»nyere ændring rører …, brug force«). Standarden er altså sikker: intet sted genopstår stille. Med `force` ville en
+UPDATE-inverse kunne genskabe et slettet sted; det dokumenteres i runbooken og testes (fortryd af et ældre
+`kort_spor2`-sæt efter sammenlægning → afvist uden force).
 
 **Kendt rest fra #602:** `red_sammenlaeg_estate` tager ikke `godssted_id` med (decisions, kortvisning spor 2). Løses i
 samme PR, da `red_sammenlaeg_sted` alligevel omhænger `estate.godssted_id`.
