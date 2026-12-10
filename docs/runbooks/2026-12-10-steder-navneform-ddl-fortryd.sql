@@ -101,7 +101,7 @@ BEGIN
         ('private.validate_place_domaene()', 'f2aefcaafbbe7a732b87194517d07704', ''),
         ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
         ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '673bdfe27a003a3809c8f4a5960cee16', 'authenticated'),
-        ('public.red_fortryd_change_set(bigint, boolean)', '8eae7e2cdfb570b0850e41d7b1d34c48', 'authenticated'),
+        ('public.red_fortryd_change_set(bigint, boolean)', '80b89e28ee03a9256f1f104656b73eeb', 'authenticated'),
         ('public.red_opret_sted(text, text, bigint)', '338826eabbf97b37fca8ec0da544a1a8', 'authenticated'),
         ('public.red_placer_gods(bigint, double precision, double precision, text)', '51efcec30b3628400c0ca21d473c0002', 'authenticated'),
         ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '634c565dcc94236e53d7773d2c48c02a', 'authenticated'),

@@ -12689,6 +12689,17 @@ BEGIN
         RAISE EXCEPTION 'FEJL: nyere ændring rører %/% — afvist (brug force)', ev.tabel, ev.row_pk;
       END IF;
     END IF;
+    -- Steder fase 3 (Codex-review PR 1): inversen af en faktaoprettelse sletter faktummet og via ON DELETE CASCADE dets
+    -- kobling i fact_stedform. Sættets egne koblingshændelser har højere seq og er allerede fortrudt her; en kobling, der
+    -- står endnu, er derfor en nyere ændring og afvises som divergens (med p_force slettes den med faktummet).
+    IF ev.op='INSERT' AND ev.tabel='fact'
+       AND EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = (ev.row_pk->>'id')::bigint) THEN
+      v_div := v_div + 1;
+      IF NOT p_force THEN
+        RAISE EXCEPTION 'FEJL: nyere ændring rører %/% — afvist (brug force)', 'fact_stedform',
+          jsonb_build_object('fact_id', (ev.row_pk->>'id')::bigint);
+      END IF;
+    END IF;
     -- Efter K5-låsene: en inverse, der efterlader en pin, skal have eksisterende
     -- mål, også med force. Kun eksistenskontrol her; mållåsene blev taget før
     -- pin-rækken. INSERT-inverse fjerner pinnen og behøver ikke et levende mål.

@@ -1937,6 +1937,48 @@ BEGIN
 END
 $t17f$;
 
+-- 17g. gammel_fakta_insert (Codex-review PR 1, fund 2): et ældre sæt, der oprettede et faktum, fortrydes, efter at et
+-- nyere sæt har koblet faktummet til en navneform (uden at røre faktarækken). Inversen ville slette faktummet og via
+-- ON DELETE CASCADE den nyere kobling → afvist som divergens (»nyere ændring rører fact_stedform/…«); med force
+-- gennemføres den som de øvrige tvungne overskrivninger. Et sæt, der selv oprettede både faktum og kobling, fortrydes uden fejl.
+DO $t17g$
+DECLARE v_p bigint; v_pers bigint; v_f bigint; v_f2 bigint; v_cs bigint; v_cs2 bigint; v_cs3 bigint; v_form bigint;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Faktaby', 'by') RETURNING id INTO v_p;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Karen Faktadatter', false) RETURNING id INTO v_pers;
+  v_cs := pg_temp.sn_saet();
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_p) RETURNING id INTO v_f;
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Faktaby Kirke')$q$, v_f, v_p));
+  v_cs2 := current_setting('sn.cs')::bigint;
+  SELECT s.navneform_id INTO v_form FROM public.fact_stedform s WHERE s.fact_id = v_f;
+  IF v_form IS NULL OR v_cs2 = v_cs THEN RAISE EXCEPTION 'FEJL: 17g-fixturen koblede ikke faktummet i et nyt sæt'; END IF;
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_afvist('fortryd af gammel faktaoprettelse efter nyere kobling', format('SELECT public.red_fortryd_change_set(%s, false)', v_cs),
+    'P0001', format('FEJL: nyere ændring rører fact_stedform/{"fact_id": %s}', v_f));
+  IF NOT EXISTS (SELECT 1 FROM public.fact WHERE id = v_f) OR NOT EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f) THEN
+    RAISE EXCEPTION 'FEJL: afvist fortryd fjernede faktummet eller koblingen';
+  END IF;
+  -- Med force: faktummet og (via kaskaden) koblingen forsvinder.
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, true)', v_cs));
+  PERFORM pg_temp.sn_vagter();
+  IF EXISTS (SELECT 1 FROM public.fact WHERE id = v_f) OR EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f) THEN
+    RAISE EXCEPTION 'FEJL: tvungen fortryd fjernede ikke faktummet og koblingen';
+  END IF;
+  -- Et sæt, der selv opretter faktum og kobling: koblingen fortrydes først (højere seq), så ingen divergens.
+  v_cs3 := pg_temp.sn_saet();
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_p) RETURNING id INTO v_f2;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f2, v_form);
+  PERFORM pg_temp.sn_saet_slut();
+  PERFORM pg_temp.sn_vagter();
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs3));
+  PERFORM pg_temp.sn_vagter();
+  IF EXISTS (SELECT 1 FROM public.fact WHERE id = v_f2) OR EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f2) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af eget faktum + kobling efterlod noget';
+  END IF;
+END
+$t17g$;
+
 -- ---------- 18. sammenlægning: p_opslag på en eksisterende form (Codex-review PR 1, fund 8) ----------
 -- Har målet allerede kildens navn som form, gælder redaktørens fravalg: p_opslag = false slår formens opslag fra (svaret
 -- melder opslag_aendret: true; 7b-tjek på formen), mens p_opslag = true aldrig slår et fravalg til igen (ingen nøgle).
