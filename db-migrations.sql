@@ -59008,7 +59008,8 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- Læg sted p_fra sammen i sted p_til (spec 2026-12-10-steder-navneform-design.md, »red_sammenlaeg_sted i detaljer«).
 -- Kildens navneformer flyttes til målet (place_id opdateres; koblingerne følger med); en form med samme normaliserede tekst
 -- som en af målets lægges sammen med den (koblingerne flyttes, kildens form slettes; en tom detalje på den ene side giver
--- den udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT). Kildens eget navn bliver en navneform på målet (oprindelse
+-- den udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT; en tom side med egne koblinger får aldrig den andens
+-- detalje: PLACE_DETALJE_KONFLIKT, formen er delt). Kildens eget navn bliver en navneform på målet (oprindelse
 -- redaktion) med detalje = p_detalje og opslag = p_opslag; findes formen allerede på målet, gælder samme detaljeregel, og
 -- p_opslag = false slår formens opslag fra (redaktørens fravalg; svaret får opslag_aendret: true), mens p_opslag = true
 -- aldrig slår et fravalg til igen. Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
@@ -59140,6 +59141,13 @@ BEGIN
         RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_f.navneform, p_til, v_g_det, v_f.detalje
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_g_id);
       END IF;
+      -- Den tomme side må ikke have egne koblinger, når den anden side har en detalje: de koblede fakta ville få en
+      -- detalje, der kom fra andre fakta (Codex-review PR 1, runde 2).
+      IF (v_g_det IS NULL AND v_f.detalje IS NOT NULL AND EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_g_id))
+         OR (v_f.detalje IS NULL AND v_g_det IS NOT NULL AND EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_f.id)) THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« er delt med andre fakta på den side, hvis detalje er tom; læg ikke de to former sammen her', v_f.navneform
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s,%s; formen er delt', v_f.id, v_g_id);
+      END IF;
       IF (EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_f.id) OR (v_g_det IS NULL AND v_f.detalje IS NOT NULL))
          AND private.kortred_7b_aaben('place_navneform', v_g_id) THEN
         RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_g_id USING ERRCODE = '55000';
@@ -59170,6 +59178,12 @@ BEGIN
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_form_id);
       END IF;
       v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;
+      -- En delt form (koblinger til andre fakta end kildens, som kaldet genkobler) får ikke p_detalje (runde 2).
+      IF v_ny_det AND EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id
+                               WHERE s.navneform_id = v_form_id AND f.sted_id IS DISTINCT FROM p_fra) THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« på sted % er delt med andre fakta; dens tomme detalje kan ikke udfyldes her', v_navn, p_til
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s; formen er delt', v_form_id);
+      END IF;
       v_form_det := coalesce(v_form_det, v_detalje);
       -- Redaktørens fravalg (p_opslag = false) slår et eksisterende opslag fra; p_opslag = true slår aldrig et fravalg til.
       v_opslag_fra := p_opslag IS FALSE AND v_form_opslag;
@@ -59223,7 +59237,8 @@ GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean)
 -- relativt sted (»Y Kirke s.st.«) til den rigtige kirke, pr. faktum. Er p_navneform givet, oprettes eller genbruges en
 -- navneform på p_til (genkendt på den normaliserede tekst; oprindelse redaktion, opslag sand), og hvert af faktaene kobles
 -- til den (en eksisterende kobling skiftes). Detaljeregel for en genbrugt form: samme eller tom på den ene side giver den
--- udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT; en ny form får p_detalje. Uden p_navneform slettes de flyttede
+-- udfyldte, to forskellige giver PLACE_DETALJE_KONFLIKT; en tom detalje udfyldes kun, når formen ikke har koblinger til
+-- andre fakta end de flyttede (ellers PLACE_DETALJE_KONFLIKT, formen er delt); en ny form får p_detalje. Uden p_navneform slettes de flyttede
 -- faktas koblinger (formen hører til det gamle sted; invarianten trg_fact_stedform_invariant ville ellers fejle ved commit);
 -- et faktum, der allerede står på p_til, beholder sin kobling. p_navneform afvises, hvis den er en relativ ordlyd
 -- (PLACE_NAVNEFORM_RELATIV), og p_detalje kræver en p_navneform (PLACE_DETALJE_UDEN_FORM). Et kildested af typen
@@ -59301,6 +59316,12 @@ BEGIN
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_form_id);
       END IF;
       v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;
+      -- En delt form (koblinger til andre fakta end dem, kaldet genkobler) får ikke en detalje her: den ville straks læses
+      -- via de andre fakta, fx en detalje fra et skjult faktum via et offentligt (Codex-review PR 1, runde 2).
+      IF v_ny_det AND EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_form_id AND NOT (s.fact_id = ANY (v_ids))) THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« på sted % er delt med andre fakta; dens tomme detalje kan ikke udfyldes her', v_navn, p_til
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s; formen er delt', v_form_id);
+      END IF;
     END IF;
   END IF;
   -- 7b.

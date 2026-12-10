@@ -100,14 +100,14 @@ BEGIN
         ('private.stedform_norm(text)', '5ba701ba338f2420832e8323c097138f', ''),
         ('private.validate_place_domaene()', 'f2aefcaafbbe7a732b87194517d07704', ''),
         ('private.validate_place_navneform_regel()', 'f387582122be2a560aca0b6d7fb7447b', ''),
-        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '673bdfe27a003a3809c8f4a5960cee16', 'authenticated'),
+        ('public.red_flyt_fakta_sted(bigint[], bigint, text, text)', '2f6335a2cbb13ce68cc2f2ad325d415c', 'authenticated'),
         ('public.red_fortryd_change_set(bigint, boolean)', '80b89e28ee03a9256f1f104656b73eeb', 'authenticated'),
         ('public.red_opret_sted(text, text, bigint)', '338826eabbf97b37fca8ec0da544a1a8', 'authenticated'),
         ('public.red_placer_gods(bigint, double precision, double precision, text)', '51efcec30b3628400c0ca21d473c0002', 'authenticated'),
         ('public.red_placer_sted(bigint, double precision, double precision, text, boolean)', '634c565dcc94236e53d7773d2c48c02a', 'authenticated'),
         ('public.red_ret_sted(bigint, text, text, bigint)', 'f8b5ad0276381d49a8ebd15aa5543ae0', 'authenticated'),
         ('public.red_sammenlaeg_estate(bigint, bigint)', 'c1e3cbe4ee88b4434d564ae851b3b2c4', 'authenticated'),
-        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', 'a64e2560f477158f536c64920b67e3b2', 'authenticated'),
+        ('public.red_sammenlaeg_sted(bigint, bigint, text, boolean)', 'ee81c14d597ed961dc3608e51ffd96e2', 'authenticated'),
         ('public.red_slet_person_helt(bigint, text)', '1cd0e39361928969b998cb78c7c15db5', 'authenticated'),
         ('public.red_sted_navneformer(bigint)', 'a32373937ccd8e38a3a2399abee74047', 'authenticated')
       ) x(sig, vores, acl)

@@ -2087,6 +2087,86 @@ BEGIN
 END
 $t20b$;
 
+-- ---------- 22. delt form: en tom detalje udfyldes kun, når formen ikke deles (Codex-review PR 1, runde 2) ----------
+-- En writer må kun udfylde en tom detalje på en eksisterende form, hvis formen ikke har andre koblinger end dem, samme kald
+-- (gen)kobler; ellers ville detaljen (fx fra et skjult faktum) blive læst via de andre fakta. Afvist med
+-- PLACE_DETALJE_KONFLIKT (23505), intet skrevet. Ved sammenfald af to ens former gælder det begge veje.
+DO $t22$
+DECLARE v_k bigint; v_s bigint; v_pers bigint; v_f1 bigint; v_f2 bigint; v_f3 bigint; v_x bigint; v_y bigint;
+  v_a bigint; v_b bigint; v_fa bigint; v_fb bigint; v_ga bigint; v_gb bigint; v_n int; v_r jsonb;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Delby Kirke', 'kirke') RETURNING id INTO v_k;
+  INSERT INTO public.place(navn, type) VALUES ('Delby', 'by') RETURNING id INTO v_s;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Mette Delsdatter', false) RETURNING id INTO v_pers;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_k) RETURNING id INTO v_f1;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'begravet', v_s) RETURNING id INTO v_f2;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Delby Kirke', NULL, 'redaktion') RETURNING id INTO v_x;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f1, v_x);
+  SELECT count(*) INTO v_n FROM public.change_set WHERE operation = 'steder';
+  -- a) flyt: et andet faktum ville udfylde den delte forms tomme detalje.
+  PERFORM pg_temp.sn_afvist('flyt udfylder en delt forms detalje',
+    format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Delby Kirke', 'i koret')$q$, v_f2, v_k), '23505', 'PLACE_DETALJE_KONFLIKT');
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS NOT NULL OR (SELECT sted_id FROM public.fact WHERE id = v_f2) <> v_s
+     OR (SELECT count(*) FROM public.change_set WHERE operation = 'steder') <> v_n THEN
+    RAISE EXCEPTION 'FEJL: afvist flyt (delt form) skrev noget';
+  END IF;
+  -- Tilladt: faktummet, der er formens eneste kobling, genkobles og udfylder detaljen.
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Delby Kirke', 'i koret')$q$, v_f1, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_x) IS DISTINCT FROM 'i koret' THEN
+    RAISE EXCEPTION 'FEJL: formens eneste kobling kunne ikke udfylde detaljen';
+  END IF;
+  -- Tilladt: en form uden koblinger udfyldes.
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_k, 'Delby gl. Kirke', NULL, 'redaktion') RETURNING id INTO v_y;
+  PERFORM pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Delby gl. Kirke', 'ved tårnet')$q$, v_f2, v_k));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_y) IS DISTINCT FROM 'ved tårnet' THEN
+    RAISE EXCEPTION 'FEJL: en form uden koblinger blev ikke udfyldt';
+  END IF;
+
+  -- b) sammenfald: målets tomme form har egne koblinger, kildens samme form har en detalje → afvist.
+  INSERT INTO public.place(navn, type) VALUES ('Fællesgård A', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Fællesgård B', 'by') RETURNING id INTO v_b;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_a) RETURNING id INTO v_fa;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'født', v_b) RETURNING id INTO v_fb;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_a, 'Fællesbo', 'i stuehuset', 'redaktion') RETURNING id INTO v_ga;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Fællesbo', NULL, 'redaktion') RETURNING id INTO v_gb;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fa, v_ga), (v_fb, v_gb);
+  PERFORM pg_temp.sn_afvist('sammenfald udfylder målets delte tomme form',
+    format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
+  -- c) den anden vej: kildens tomme form har koblinger, målets har en detalje → afvist.
+  UPDATE public.place_navneform SET detalje = NULL WHERE id = v_ga;
+  UPDATE public.place_navneform SET detalje = 'i stuehuset' WHERE id = v_gb;
+  PERFORM pg_temp.sn_afvist('sammenfald giver kildens koblede tomme form målets detalje',
+    format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) OR (SELECT detalje FROM public.place_navneform WHERE id = v_ga) IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: afvist sammenfald skrev noget';
+  END IF;
+  -- Tilladt: målets tomme form uden koblinger udfyldes af kildens.
+  DELETE FROM public.fact_stedform WHERE fact_id = v_fb;
+  UPDATE public.place_navneform SET detalje = 'i stuehuset' WHERE id = v_ga;
+  UPDATE public.place_navneform SET detalje = NULL WHERE id = v_gb;
+  PERFORM pg_temp.sn_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_a, v_b));
+  PERFORM pg_temp.sn_vagter();
+  IF (SELECT detalje FROM public.place_navneform WHERE id = v_gb) IS DISTINCT FROM 'i stuehuset'
+     OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fa) IS DISTINCT FROM v_gb THEN
+    RAISE EXCEPTION 'FEJL: sammenfald med en ukoblet tom målform udfyldte ikke';
+  END IF;
+
+  -- d) navneformens sti: målet har kildens navn som tom form koblet af et af målets fakta; p_detalje ville udfylde den.
+  INSERT INTO public.place(navn, type) VALUES ('Navnedel', 'by') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Navnedel mål', 'by') RETURNING id INTO v_b;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', v_pers, 'død', v_b) RETURNING id INTO v_f3;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse) VALUES (v_b, 'Navnedel', NULL, 'redaktion') RETURNING id INTO v_gb;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_f3, v_gb);
+  PERFORM pg_temp.sn_afvist('navnets form er delt og ville få p_detalje',
+    format($q$SELECT public.red_sammenlaeg_sted(%s, %s, 'nordre del')$q$, v_a, v_b), '23505', 'PLACE_DETALJE_KONFLIKT');
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_a) OR (SELECT detalje FROM public.place_navneform WHERE id = v_gb) IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: afvist sammenlægning (navnets delte form) skrev noget';
+  END IF;
+END
+$t22$;
+
 -- ---------- 19. forfædrekæden: cyklus og dybde valideres hele vejen op (Codex-review PR 1, fund 9) ----------
 -- trg_place_domaene og red_sammenlaeg_sted gik før højst 32 og 64 led op og godkendte, hvad de ikke nåede. Nu går begge
 -- hele kæden op med et besøgt-sæt: mødes stedet selv (eller en eksisterende cyklus), afvises ændringen; ender kæden ikke
