@@ -13,8 +13,10 @@ export type SeglVariant = 'fuld' | 'hul' | 'graa' | 'graa-hul';
 export const SEGL_ARTER: readonly SeglArt[] = ['foedsel', 'vielse', 'doed', 'begravelse', 'gods', 'samlet'];
 export const SEGL_VARIANTER: readonly SeglVariant[] = ['fuld', 'hul', 'graa', 'graa-hul'];
 
-/** Seglets side i CSS-px; det samlede segl er 25 % større. */
+/** Seglets side i CSS-px. */
 export const SEGL_PX = 26;
+/** Det samlede segls side i CSS-px (heltal, så rasteriseringen ikke bliver uskarp). */
+export const SEGL_SAMLET_PX = 32;
 /** Små tegn over det samlede segl. */
 export const MINITEGN_PX = 12;
 
@@ -83,16 +85,18 @@ function tegn(lag: SeglLag, cx: number, cy: number, r: number, farve: string, li
   }
 }
 
+// Billederne registreres i MapLibre med pixelRatio: 2, så width/height er det dobbelte af CSS-størrelsen
+// (rasteriseres i dobbelt opløsning), mens viewBox forbliver i CSS-px, så tegningen er uændret.
 const svgOmslag = (px: number, indhold: string, opacity: number): string => {
   const g = opacity < 1 ? `<g opacity="${opacity}">${indhold}</g>` : indhold;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}">${g}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px * 2}" height="${px * 2}" viewBox="0 0 ${px} ${px}">${g}</svg>`;
 };
 
 /** Komplet SVG for et segl. Seglets cirkel er altid første `<circle>`. */
 export function seglSvg(art: SeglArt, variant: SeglVariant): string {
   const m = maling(variant);
   if (art === 'samlet') {
-    const px = SEGL_PX * 1.25;
+    const px = SEGL_SAMLET_PX;
     const c = px / 2;
     const guld = variant === 'graa' || variant === 'graa-hul' ? color.inkMuted : color.gold;
     const kant = variant === 'hul' ? color.bordeaux : guld;

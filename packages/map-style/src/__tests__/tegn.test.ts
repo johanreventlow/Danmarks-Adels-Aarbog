@@ -7,6 +7,7 @@ import {
   MINITEGN_PX,
   SEGL_ARTER,
   SEGL_PX,
+  SEGL_SAMLET_PX,
   SEGL_VARIANTER,
   minitegnId,
   minitegnSvg,
@@ -56,17 +57,29 @@ describe('segl', () => {
     expect(seglSvg('doed', 'graa')).toContain('opacity="0.6"');
   });
 
-  it('samlet er større og har guldkant', () => {
-    expect(seglSvg('samlet', 'fuld')).toContain(`width="${SEGL_PX * 1.25}"`);
+  it('width/height er dobbelt CSS-størrelse, viewBox i CSS-px', () => {
+    for (const art of SEGL_ARTER) {
+      const px = art === 'samlet' ? SEGL_SAMLET_PX : SEGL_PX;
+      for (const v of SEGL_VARIANTER) {
+        const svg = seglSvg(art, v);
+        expect(svg).toContain(`width="${px * 2}" height="${px * 2}"`);
+        expect(svg).toContain(`viewBox="0 0 ${px} ${px}"`);
+      }
+    }
+  });
+
+  it('samlet er større, har heltalsstørrelse og guldkant', () => {
+    expect(Number.isInteger(SEGL_SAMLET_PX)).toBe(true);
+    expect(SEGL_SAMLET_PX).toBeGreaterThan(SEGL_PX);
     expect(seglSvg('samlet', 'fuld')).toContain(color.gold);
-    expect(seglSvg('doed', 'fuld')).toContain(`width="${SEGL_PX}"`);
   });
 
   it('minitegn findes for alle lag', () => {
     for (const lag of LAG) {
       const svg = minitegnSvg(lag);
       expect(svg.startsWith('<svg')).toBe(true);
-      expect(svg).toContain(`width="${MINITEGN_PX}"`);
+      expect(svg).toContain(`width="${MINITEGN_PX * 2}" height="${MINITEGN_PX * 2}"`);
+      expect(svg).toContain(`viewBox="0 0 ${MINITEGN_PX} ${MINITEGN_PX}"`);
     }
   });
 
