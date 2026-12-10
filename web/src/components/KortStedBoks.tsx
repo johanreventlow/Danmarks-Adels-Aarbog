@@ -44,8 +44,10 @@ const lille = (lag: KortLag) => (
   <img key={lag} alt="" aria-hidden="true" src={svgDataUrl(seglSvg(lag, 'fuld'))} width={16} height={16} style={{ flexShrink: 0 }} />
 );
 
-export function KortStedBoks({ sted, personNavn, onVaelgPerson, onVaelgGods, onLuk }: {
+export function KortStedBoks({ sted, maxHoejde, personNavn, onVaelgPerson, onVaelgGods, onLuk }: {
   sted: KortStedSamlet;
+  /** Pixelhøjde, boksen højst fylder; derover ruller den. */
+  maxHoejde?: number;
   personNavn?: (personId: string) => string | null;
   onVaelgPerson?: (personId: string) => void;
   onVaelgGods?: (estateId: string) => void;
@@ -72,7 +74,7 @@ export function KortStedBoks({ sted, personNavn, onVaelgPerson, onVaelgGods, onL
       aria-label={sted.navn}
       style={{
         background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '10px 12px',
-        boxShadow: '0 4px 16px rgba(34,31,26,.18)', width: 260, maxHeight: '100%', overflowY: 'auto', boxSizing: 'border-box',
+        boxShadow: '0 4px 16px rgba(34,31,26,.18)', width: 260, maxHeight: maxHoejde, overflowY: 'auto', boxSizing: 'border-box',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>

@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
 import type { GeoPoint } from '../../data/types';
 
-const geoMap = vi.fn((_props: { visTal?: boolean; mode?: string; onStedPress?: unknown }) => null);
+const geoMap = vi.fn((_props: { visTal?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown }) => null);
 vi.mock('../GeoMap', () => ({ GeoMap: (props: Parameters<typeof geoMap>[0]) => geoMap(props) }));
 
 const POINTS: GeoPoint[] = [
@@ -20,7 +20,10 @@ describe('MapLightbox', () => {
   it('det forstørrede kort viser ikke tal og har ingen klikhandling', () => {
     render(<MapLightbox points={POINTS} onClose={vi.fn()} />);
     expect(geoMap.mock.lastCall?.[0]).toMatchObject({ mode: 'explorer', visTal: false });
-    expect(geoMap.mock.lastCall?.[0].onStedPress).toBeUndefined();
+    const props = geoMap.mock.lastCall?.[0];
+    expect(props?.onVaelgPerson).toBeUndefined();
+    expect(props?.onVaelgGods).toBeUndefined();
+    expect(props?.personNavn).toBeUndefined();
   });
 
   it('backdrop-klik lukker', () => {

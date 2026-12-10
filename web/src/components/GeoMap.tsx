@@ -16,6 +16,7 @@ import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
 import { KortStedBoks, kortStedDeltagere } from './KortStedBoks';
+import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
 import { kortStedPopupTekst } from './kortPopupTekst';
 import { kortValg } from './kortValg';
 import { registrerSeglBilleder } from './kortSeglBilleder';
@@ -30,9 +31,7 @@ const MINITEGN_OFFSET: Record<KortLag, [number, number]> = {
   foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
 };
 
-const BOKS_BREDDE = 260;
-const BOKS_HOEJDE = 240; // skøn til placeringen; boksen selv ruller ved mere indhold
-type AabenBoks = { sted: KortStedSamlet; venstre: number; top?: number; bund?: number };
+type AabenBoks = BoksPlacering & { sted: KortStedSamlet };
 
 let advaretOmNoegle = false;
 function advarHvisNoegleMangler(noegle: string | undefined): void {
@@ -195,10 +194,7 @@ export function GeoMap({
         const { x, y } = map.project([sted.lon, sted.lat]);
         const bredde = rammeRef.current?.clientWidth ?? 0;
         const hoejde = rammeRef.current?.clientHeight ?? 0;
-        const venstre = bredde > 0 ? Math.min(Math.max(x - BOKS_BREDDE / 2, 8), Math.max(8, bredde - BOKS_BREDDE - 8)) : x - BOKS_BREDDE / 2;
-        // Under seglet; ligger der ikke plads, forankres boksen over seglet.
-        const over = hoejde > 0 && y + 20 + BOKS_HOEJDE > hoejde;
-        setAaben({ sted, venstre, top: over ? undefined : Math.max(8, y + 20), bund: over ? Math.max(8, hoejde - y + 20) : undefined });
+        setAaben({ sted, ...kortBoksPlacering(x, y, bredde, hoejde) });
       });
       map.on('movestart', () => setAaben(null));
       map.on('mouseenter', KLIKLAG, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -288,9 +284,9 @@ export function GeoMap({
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} />}
       {aaben && (
-        <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4, maxHeight: 'calc(100% - 16px)' }}>
+        <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
           <KortStedBoks
-            sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
+            maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
           />
         </div>
       )}

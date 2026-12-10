@@ -184,6 +184,16 @@ describe('GeoMap (kort spor 4)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('boksen, der ruller, får en numerisk pixel-maxHeight og overflowY auto', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const { udloes } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    const dialog = screen.getByRole('dialog', { name: 'Købstad' });
+    expect(dialog.style.overflowY).toBe('auto');
+    expect(dialog.style.maxHeight).toBe('472px'); // project() → y=100: 600 - 120 - 8
+  });
+
   it('klik på et sted med én person kalder onVaelgPerson direkte', async () => {
     const { udloes, onVaelgPerson } = await monter([SIKKER]);
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
