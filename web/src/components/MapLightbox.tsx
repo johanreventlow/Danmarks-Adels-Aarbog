@@ -2,7 +2,7 @@
 // Spejler Lightbox.tsx's overlay-chrome (mørk backdrop, backdrop-klik, Escape, ×-luk), men
 // Lightbox er bevidst hårdkodet til <img> og mobile-spejlet, så vi genbruger ikke den — vi
 // gengiver mønsteret her og renderer i stedet GeoMap i explorer-mode (zoom/pan).
-// Ren betragter: intet onPointPress (bruger-afklaring 2026-07-05 — punkter navigerer IKKE fra
+// Ren betragter: ingen onVaelgPerson/onVaelgGods, så et klik på et sted gør intet (bruger-afklaring 2026-07-05 — punkter navigerer IKKE fra
 // det forstørrede kort; al navigation sker fra de rigtige explorer-kort andre steder).
 // Portal til document.body: ExpandableMiniMap kaldes DYBT i indholdstræet, så et fixed-overlay
 // ville ellers arve en ancestor-stacking-context (fx TreeViews zIndex:1) og male BAG header/
@@ -48,7 +48,7 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
         onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(1100px, 92vw)', height: '82vh', borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
-        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} />
+        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} />
       </div>
       <div onClick={(e) => e.stopPropagation()}
         style={{ marginTop: 12, fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', color: T.inkMutedOnInverse }}>

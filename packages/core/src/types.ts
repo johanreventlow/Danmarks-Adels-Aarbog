@@ -300,6 +300,9 @@ export type GeoPoint = {
   stedType: string | null;
   omtrentlig: boolean; // koord_sikkerhed 'omtrentlig', lånt punkt, eller gods placeret via sognet
   laantFra: string | null;
+  // Kun på kind === 'vielse': de synlige, kanoniske partner-id'er (sorteret). Sat af buildGeo, så
+  // linjefiltret og tællerne aldrig ser en usynlig partner. Valgfrit, så eksisterende literaler består.
+  partnere?: string[];
 };
 
 export type Geo = {

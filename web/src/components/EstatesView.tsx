@@ -1,6 +1,6 @@
 // ---- Besiddelser (gods, gård, len, stamhus …; hed »Godser« før fase 7a) ----
 // Listen over slægtens besiddelser og den enkelte besiddelses side med ejerrækken (fase 7b, tegningen »Gods · Clausholm«).
-import { Suspense, useState, type CSSProperties } from 'react';
+import { Suspense, useMemo, useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, estatePath, slaegtPath } from '../data/nav';
@@ -31,6 +31,8 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   slaegtensKortHref?: string; onSlaegtensKort?: () => void;
 }) {
   const [viewMode, setViewMode] = useState<'liste' | 'kort'>('liste');
+  // Stabil reference: et nyt array pr. gengivelse ville få kortet til at bygge samlingen igen, lukke boksen og zoome ud.
+  const points = useMemo(() => (geo ? estatePoints(geo) : []), [geo]);
   if (estateId) {
     if (estatesFejl) return <HentFejl onRetry={onRetryEstates} />;
     if (!estates) return <p style={{ padding: 40, margin: 0, fontFamily: T.sans, color: T.inkMuted }}>Henter besiddelsen …</p>;
@@ -47,7 +49,6 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
     return <BesiddelseSide estate={estate} estates={estates} hoererUnder={hoererUnder} onOpen={onOpen} info={info} ejere={ejere} onRetryEjere={onRetryEjere} slaegt={slaegt} geo={geo} geoLoading={geoLoading}
       onPickOwner={onPickOwner} besiddelserHref={besiddelserHref} onBesiddelser={onBesiddelser} slaegtensKortHref={slaegtensKortHref} onSlaegtensKort={onSlaegtensKort} />;
   }
-  const points = geo ? estatePoints(geo) : [];
   return (
     <div style={{ padding: '30px 40px 50px', height: viewMode === 'kort' ? 'calc(100vh - 60px)' : undefined, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
@@ -71,7 +72,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
         ) : points.length ? (
           <div style={{ flex: 1, minHeight: 0 }}>
             <Suspense fallback={<MapFallback height="100%" />}>
-              <GeoMap points={points} mode="explorer" onPointPress={(p) => p.estateId && onOpen(p.estateId)} />
+              <GeoMap points={points} mode="explorer" onVaelgGods={onOpen} />
             </Suspense>
           </div>
         ) : <div style={{ color: T.inkMuted }}>Ingen besiddelser er kortlagt endnu.</div>

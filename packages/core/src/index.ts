@@ -23,6 +23,7 @@ export * from './buildFamilyGraph';
 export * from './buildGeo';
 export * from './aarSpaend';
 export * from './geoSelectors';
+export * from './kortSteder';
 export * from './buildModel';
 export * from './tree';
 export * from './navnevarianter';
