@@ -158,6 +158,7 @@ export function buildGeo(
         unionId: u.id, // app-konvention: 'f' + family_id (→ buildModel.unionById)
         year: u.year ?? null,
         aar: begivenhedsAar(f, 'vielse'),
+        partnere: [...visible].sort(), // kun de synlige (invariant 8)
       });
       points.push(pt);
       // Livskort: ægteskabet hører til begge synlige partnere.

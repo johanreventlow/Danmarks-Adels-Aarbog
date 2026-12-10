@@ -113,6 +113,33 @@ test('buildGeo: vielse (family-fakta) indekseres på begge synlige partnere', ()
   expect(geo.byPerson['b'][0].kind).toBe('vielse');
 });
 
+test('vielsespunktet bærer de synlige partnere, sorteret', () => {
+  const geo = buildGeo({
+    ...base,
+    places,
+    persons: [person('p1'), person('p2')],
+    unions: [{ id: 'f7', p1: 'p2', p2: 'p1', p2_name: null, year: 1670 }],
+    facts: [
+      { subjekt_type: 'family', subjekt_id: '7', faktatype: 'vielse', sted_id: 2 },
+      { subjekt_type: 'person', subjekt_id: 'p1', faktatype: 'fødsel', sted_id: 2 },
+    ],
+  });
+  const vielse = geo.points.find((p) => p.kind === 'vielse')!;
+  expect(vielse.partnere).toEqual(['p1', 'p2']);
+  expect(geo.points.find((p) => p.kind === 'fødsel')!.partnere).toBeUndefined();
+});
+
+test('en usynlig partner står ikke på vielsespunktet', () => {
+  const geo = buildGeo({
+    ...base,
+    places,
+    persons: [person('p1')],
+    unions: [{ id: 'f7', p1: 'p1', p2: 'p2', p2_name: null, year: null }],
+    facts: [{ subjekt_type: 'family', subjekt_id: '7', faktatype: 'vielse', sted_id: 2 }],
+  });
+  expect(geo.points[0].partnere).toEqual(['p1']);
+});
+
 test('buildGeo: vielse — begge partnere private → intet punkt (RLS, ingen læk i points)', () => {
   const geo = buildGeo({
     ...base,

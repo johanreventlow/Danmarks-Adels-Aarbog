@@ -56,17 +56,20 @@ export function filterByKind(points: GeoPoint[], kinds: GeoKind[]): GeoPoint[] {
   return points.filter((p) => set.has(p.kind));
 }
 
-// Filtrér på linje (I–V): behold punkter hvis person hører til `code`. Gods/vielse har
-// personId=null → kan ikke linje-filtreres pr. person; udelades med mindre includeNonPerson.
+// Filtrér på linje (I–V): behold punkter hvis person hører til `code`. En vielse med `partnere`
+// beholdes, når mindst én partner har linjen. Gods (og vielse uden `partnere`) har ingen person →
+// udelades med mindre includeNonPerson.
 export function filterByLineage(
   points: GeoPoint[],
   linjeByPerson: Record<string, string[]>,
   code: string,
   opts?: { includeNonPerson?: boolean },
 ): GeoPoint[] {
-  return points.filter((p) =>
-    p.personId ? (linjeByPerson[p.personId] ?? []).includes(code) : Boolean(opts?.includeNonPerson),
-  );
+  return points.filter((p) => {
+    if (p.personId) return (linjeByPerson[p.personId] ?? []).includes(code);
+    if (p.kind === 'vielse' && p.partnere) return p.partnere.some((id) => linjeByPerson[id]?.includes(code));
+    return Boolean(opts?.includeNonPerson);
+  });
 }
 
 export function periodeStatus(
