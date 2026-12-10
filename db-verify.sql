@@ -14891,7 +14891,7 @@ BEGIN
   END LOOP;
   -- (6) vokabularet
   FOR v_navn, v_def IN SELECT * FROM (VALUES
-      ('place_type',      'amt,andet,by,bydel,bygning,gade,gods,herred,kirke,land,region,sogn'),
+      ('place_type',      'amt,andet,by,bydel,bygning,gade,gods,herred,kirke,land,region,relativ_henvisning,sogn'),
       ('koord_kilde',     'redaktoer,tng,ukendt,wikidata'),
       ('koord_sikkerhed', 'omtrentlig,sikker')
     ) x(scheme, koder) LOOP
@@ -14976,7 +14976,8 @@ BEGIN
             JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
            WHERE c.contype = 'f' AND c.confrelid = 'public.place'::regclass
              AND NOT ((c.conrelid = 'public.estate'::regclass AND a.attname IN ('sted_id', 'godssted_id'))
-                   OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id'))) x;
+                   OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id')
+                   OR (c.conrelid = 'public.place_navneform'::regclass AND a.attname = 'place_id'))) x;
   IF v_txt IS NOT NULL THEN
     RAISE EXCEPTION 'FEJL: kort-spor2-koordinater — henvisningspar udækket: fremmednøgle til place: %', v_txt
       USING HINT = 'Tæl fremmednøglen i private.place_henvisninger() (FK''erne er skrevet ud dér), føj den til listen her og i testen, og giv den en testrække.';
@@ -15494,3 +15495,129 @@ BEGIN
   RAISE NOTICE 'OK: steder-kontekst — red_sted_brug kun for authenticated; sted_kerneord lukket for klientroller';
 END $verify_steder_kontekst$;
 -- END-VERIFY steder-kontekst
+
+-- BEGIN-VERIFY steder-navneform
+-- Steder fase 3 (blok steder-navneform): katalogen for navneformerne. place_navneform og fact_stedform findes med de
+-- rigtige fremmednøgler, det entydige indeks over stedform_norm, RLS slået til og ingen rettigheder til klientroller (deny-all
+-- indtil Task 2); reglen trg_place_navneform_regel, den udskudte invariant (tre triggere) og versioneringen er aktive og
+-- registreret; begge tabeller er klasse slettes i 7b-kataloget med fangst- og TRUNCATE-trigger; funktionerne er private,
+-- uden klient-EXECUTE, og normaliseringen er IMMUTABLE; stedtypen relativ_henvisning findes. Katalogen udvides af senere
+-- tasks (writere, læsere). Datavilkårlig og kun læsning.
+DO $verify_steder_navneform$
+DECLARE
+  v_rel regclass;
+  v_navn text;
+  f regprocedure;
+BEGIN
+  -- Tabellerne, deres nøgler og RLS.
+  IF to_regclass('public.place_navneform') IS NULL OR to_regclass('public.fact_stedform') IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — place_navneform eller fact_stedform mangler';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.place_navneform'::regclass AND c.contype = 'f'
+                    AND c.confrelid = 'public.place'::regclass AND c.confdeltype = 'r')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.fact_stedform'::regclass AND c.contype = 'f'
+                    AND c.confrelid = 'public.fact'::regclass AND c.confdeltype = 'c')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.fact_stedform'::regclass AND c.contype = 'f'
+                    AND c.confrelid = 'public.place_navneform'::regclass AND c.confdeltype = 'a')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.fact_stedform'::regclass AND c.contype = 'p'
+                    AND c.conkey = ARRAY[(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attname = 'fact_id')]) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — fremmednøglerne eller primærnøglen på de nye tabeller er forkerte';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                  WHERE i.indrelid = 'public.place_navneform'::regclass AND c.relname = 'place_navneform_unik' AND i.indisunique
+                    AND pg_get_indexdef(i.indexrelid) LIKE '%(place_id, %stedform_norm(navneform))') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — place_navneform_unik mangler eller er ikke unik over (place_id, stedform_norm(navneform))';
+  END IF;
+  FOREACH v_navn IN ARRAY ARRAY['place_navneform', 'fact_stedform'] LOOP
+    v_rel := ('public.' || v_navn)::regclass;
+    IF NOT (SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = v_rel) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % har ikke RLS slået til', v_navn;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) x
+                WHERE c.oid = v_rel AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole))
+       OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = v_rel) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal være deny-all (ingen klientrettigheder og ingen politikker) indtil Task 2', v_navn;
+    END IF;
+    -- Versionering og 7b.
+    IF NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = v_navn AND r.skip_cols = '{}'
+                      AND r.pk_cols = CASE v_navn WHEN 'place_navneform' THEN ARRAY['id'] ELSE ARRAY['fact_id'] END) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % mangler i version_pk_registry (eller har forkerte nøgler)', v_navn;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = v_rel AND t.tgname = 'trg_log_' || v_navn
+                      AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = to_regprocedure('public.log_change()')) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — versionstriggeren trg_log_% mangler eller er slået fra', v_navn;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel = v_navn AND k.klasse = 'slettes') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % er ikke klasse slettes i 7b-kataloget', v_navn;
+    END IF;
+    IF (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = v_rel AND NOT t.tgisinternal AND t.tgenabled = 'O'
+           AND t.tgname IN ('trg_creation_import', 'trg_creation_import_truncate')) <> 2 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % mangler 7b-fangsten eller TRUNCATE-vagten', v_navn;
+    END IF;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM private.creation_import_katalog_vagt()) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — 7b-katalogvagten er rød';
+  END IF;
+
+  -- Triggerne.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.place_navneform'::regclass AND t.tgname = 'trg_place_navneform_regel'
+                    AND NOT t.tgisinternal AND t.tgenabled = 'O'
+                    AND t.tgfoid = to_regprocedure('private.validate_place_navneform_regel()')
+                    AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
+                    AND (SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                          WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = 'navneform,place_id') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_navneform_regel mangler eller er ikke BEFORE INSERT OR UPDATE OF place_id, navneform FOR EACH ROW';
+  END IF;
+  FOR v_navn, v_rel IN SELECT * FROM (VALUES
+      ('place_id', 'public.place_navneform'::regclass), ('sted_id', 'public.fact'::regclass), ('', 'public.fact_stedform'::regclass)
+    ) x(kol, rel) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = v_rel AND t.tgname = 'trg_fact_stedform_invariant'
+                      AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgconstraint <> 0 AND t.tgdeferrable AND t.tginitdeferred
+                      AND t.tgfoid = to_regprocedure('private.check_fact_stedform_invariant()')
+                      AND (t.tgtype & (1 | 2 | 16)) = (1 | 16)   -- ROW, AFTER (ikke BEFORE), UPDATE
+                      AND (v_navn = '' OR (SELECT string_agg(a.attname, ',') FROM pg_attribute a
+                                            WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = v_navn)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — den udskudte invariant trg_fact_stedform_invariant på % mangler eller er ikke AFTER UPDATE (OF %) DEFERRABLE INITIALLY DEFERRED', v_rel, v_navn;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.fact_stedform'::regclass AND t.tgname = 'trg_fact_stedform_invariant'
+                    AND (t.tgtype & 4) = 4) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — invarianten på fact_stedform skal også køre ved INSERT';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.place'::regclass AND t.tgname = 'trg_place_domaene'
+                    AND NOT t.tgisinternal AND t.tgenabled = 'O')
+     OR (SELECT position('PLACE_FORAELDER_UKENDT' IN p.prosrc) FROM pg_proc p WHERE p.oid = 'private.validate_place_domaene()'::regprocedure) = 0
+     OR (SELECT position('PLACE_RELATIV' IN p.prosrc) FROM pg_proc p WHERE p.oid = 'private.validate_place_domaene()'::regprocedure) = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_domaene mangler eller er ikke udvidet (PLACE_FORAELDER_UKENDT, PLACE_RELATIV)';
+  END IF;
+
+  -- Funktionerne: private, uden klient-EXECUTE; normaliseringen og ordlyden IMMUTABLE med fast search_path.
+  FOREACH f IN ARRAY ARRAY['private.stedform_norm(text)'::regprocedure, 'private.er_relativ_ordlyd(text)'::regprocedure,
+                           'private.validate_place_navneform_regel()'::regprocedure, 'private.check_fact_stedform_invariant()'::regprocedure,
+                           'private.kortred_7b_aaben(text,jsonb)'::regprocedure, 'private.kortred_7b_aaben(text,bigint)'::regprocedure] LOOP
+    IF has_function_privilege('authenticated', f, 'EXECUTE') OR has_function_privilege('anon', f, 'EXECUTE')
+       OR has_function_privilege('service_role', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % kan kaldes af PUBLIC eller en klientrolle', f;
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM pg_proc p WHERE p.oid IN ('private.stedform_norm(text)'::regprocedure, 'private.er_relativ_ordlyd(text)'::regprocedure)
+         AND p.provolatile = 'i' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog']) <> 2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — stedform_norm og er_relativ_ordlyd skal være IMMUTABLE med search_path=pg_catalog';
+  END IF;
+  IF NOT (SELECT bool_and(p.prosecdef AND p.provolatile = 's') FROM pg_proc p
+           WHERE p.oid IN ('private.kortred_7b_aaben(text,jsonb)'::regprocedure, 'private.kortred_7b_aaben(text,bigint)'::regprocedure)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — kortred_7b_aaben skal være SECURITY DEFINER og STABLE (begge overloads)';
+  END IF;
+
+  -- Vokabularet og henvisningsinventaret.
+  IF NOT EXISTS (SELECT 1 FROM public.vocab v WHERE v.scheme = 'place_type' AND v.code = 'relativ_henvisning') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — place_type/relativ_henvisning mangler i vocab';
+  END IF;
+  IF (SELECT position('place_navneform.place_id' IN p.prosrc) FROM pg_proc p WHERE p.oid = 'private.place_henvisninger(bigint)'::regprocedure) = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — place_henvisninger tæller ikke navneformerne';
+  END IF;
+  RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, deny-all, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner';
+END $verify_steder_navneform$;
+-- END-VERIFY steder-navneform

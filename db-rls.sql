@@ -1111,6 +1111,12 @@ GRANT EXECUTE ON FUNCTION red_publicer_udgave(bigint) TO authenticated;
 -- =====================================================================
 ALTER TABLE version_pk_registry ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON version_pk_registry FROM anon, authenticated;
+
+-- Steder fase 3 (#602): navneformer og faktummenes koblinger til dem. Deny-all (RLS slået til, ingen politik, ingen
+-- tabelrettigheder) indtil Task 2's læsepolitikker; al adgang går via SECURITY DEFINER-writere og -læsere.
+ALTER TABLE public.place_navneform ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fact_stedform ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authenticated;
 REVOKE EXECUTE ON FUNCTION _subjekt_synlighed(text, bigint),
                            begin_change_set(text, text, text, bigint)
   FROM PUBLIC, anon, authenticated;

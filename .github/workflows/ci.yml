@@ -1034,6 +1034,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-kontekst.sql)
           grep -qx 'OK test-steder-kontekst' <<<"$out"
+      - name: Steder · navneformer, koblinger og vagter (#602 fase 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform.sql)
+          grep -qx 'OK test-steder-navneform' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)
