@@ -529,6 +529,29 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 92. Steder: »Brugt af« med bogens tekst — blok `steder-kontekst` — LIVE i prod (2026-12-09)
+
+**Kørt 9/12** efter projektejerens ja, via MCP-serveren `supabase-write` (ikke et prod-script): først en prøve
+(`BEGIN` + blok + md5-tjek af funktionskroppene + verify-enheden `steder-kontekst` + `ROLLBACK`), derefter det samme med
+`COMMIT` og `NOTIFY pgrst, 'reload schema'`. Gren `feat/steder-kontekst` (PR #683, merget efter prod-kørslen).
+Fase 1 af stednavne-oprydningen; kun læsning.
+
+- **Hvad:** `red_sted_brug(bigint)` (jsonb: stedets fakta med person, faktatype, dato og konklusionsstatus, for vielser
+  parret med navn og levende-flag; kilder med side og citat, ellers et biografiuddrag på ±300 tegn; godser med ejere og
+  underordnede steder). SECURITY DEFINER, redaktionsvagt, EXECUTE kun til `authenticated`. Hjælperen
+  `private.sted_kerneord(text)` (IMMUTABLE, lukket for klientroller). Ingen tabeller, kolonner, data eller anon-grants.
+- **Binding:** md5 af `prosrc` i prod er lig repoet: `red_sted_brug` `8a929382…`, `sted_kerneord` `a7ae6ec8…`.
+- **Backup:** ingen, fordi blokken kun opretter funktioner og ikke ændrer data. Fortrydelse:
+  `docs/runbooks/2026-12-08-steder-kontekst-ddl-fortryd.sql`.
+- **Generalprøve:** `tests/sql/test-steder-kontekst-upgrade.sh` fra prods SQL (`7d7e8519`), inkl.
+  `test-steder-kontekst.sql` og `test-kortredaktoer.sql`; e2e lokalt 9 passed.
+- **Efterkontrol (MCP, læs):** anon kan ikke kalde funktionen; authenticated kan kun kalde `red_sted_brug`.
+  Security-advisors: kun den forventede `authenticated_security_definer_function_executable` for `red_sted_brug`.
+- **Rækkefølgefejl:** blokken blev kørt, før PR'ens CI var færdig. R-suiten fandt bagefter literalen `< 3` i
+  `sted_kerneord` i L1a-literalinventaret; rettelsen (`5ca5b82b`) klassificerede den i testen, så funktionen og prod er
+  uændrede. Fremover kører prod-DDL først efter grøn CI.
+- **Synligt:** Redaktion → Steder: »Brugt af« i stedets detalje og filteret »Kun mistænkelige navne«. Mobil følger i #664.
+
 ## 91. Kortredaktøren, del A — blok `kortredaktoer-602` — LIVE i prod (2026-12-07)
 
 **Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet
