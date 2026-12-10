@@ -1053,6 +1053,10 @@ import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-811
       log$godkendelse <- p[[3L]]
       return(data.frame(value = '{"status":"oprettet"}'))
     }
+    if (grepl("red_apply_reimport_interpretation_accept", statement, fixed = TRUE)) {
+      log$accept <- p[[3L]]
+      return(data.frame(value = '{"status":"accepteret"}'))
+    }
     if (grepl("red_finalize_import_batch", statement, fixed = TRUE))
       return(data.frame(value = "{\"status\":\"finalized\",\"skriveliste\":{}}"))
     data.frame(x = "")
@@ -1290,4 +1294,26 @@ test_that("R1 transporterer operationsklasse og koersel adskilt og kalder godken
   m$koersel <- NULL
   m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
   expect_no_error(validate_reimport_manifest(m))
+})
+
+test_that("R1 validerer interpretation_accept-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            interpretation_accept = 1L)
+  m$operations <- list(list(element_id = "interpretation-accept:11111111-1111-4111-8111-111111111111",
+    dependency_class = "interpretation_accept", element_key = paste0("interpretation_accept:", sha("d")),
+    interpretation_key = "11111111-1111-4111-8111-111111111111", version = 1L, predicate = "person.name",
+    value_sha256 = sha("v"), regel = "pakke-accept-v1", package_sha256 = sha("a")))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("interpretation_accept" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "interpretation_accept:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$interpretation_accept <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
 })

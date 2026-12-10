@@ -591,6 +591,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.source_observation_text', 'evidence', 'actor_name', 'fjern', NULL, 'redaktørens navn (aktør)'),
     -- private.interpretation.decision_evidence: forældelsen ved en tekstrevision
     -- (private.supersede_for_text_revision, kaldt af write_source_text_revision trin 5, schema.sql ~5164-5167, ~24116).
+    -- interpretation_accept (7b L1b Task 6) skriver {rule, package_sha256, batch_id}; family_id og method skrives af familie-accept-v1 (B32).
     -- Importens øvrige writere skriver ikke decision_evidence (NULL); redaktionelle afgørelser ligger uden for importen.
     ('private.interpretation', 'decision_evidence', 'batch_id', 'fjern', NULL, 'uuid på reimport-batchen (pr. base)'),
     ('private.interpretation', 'decision_evidence', 'element_id', 'elementnoegle', NULL,
@@ -605,6 +606,11 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.interpretation', 'decision_evidence', 'before_text_sha256', 'behold', NULL, 'sha af teksten før'),
     ('private.interpretation', 'decision_evidence', 'after_text_sha256', 'behold', NULL, 'sha af teksten efter'),
     ('private.interpretation', 'decision_evidence', 'basis', 'behold', NULL, 'afgørelsens grundlag (source_text_revision)'),
+    ('private.interpretation', 'decision_evidence', 'rule', 'behold', NULL, 'importens acceptregel (pakke-accept-v1 m.fl.)'),
+    ('private.interpretation', 'decision_evidence', 'package_sha256', 'behold', NULL, 'S3-pakkens sha, accepten står på'),
+    ('private.interpretation', 'decision_evidence', 'family_id', 'fjern', NULL,
+     'familiens id (basens identity, familie-accept-v1, B32); familien hashes i sine egne rækker'),
+    ('private.interpretation', 'decision_evidence', 'method', 'behold', NULL, 'family-structure-v1: ægteskabets læsere kræver den'),
     -- private.source_record_placement_decision.evidence (L1a Task 7): importens v1-afgørelse fra
     -- private.write_record_placement_import ({rule_version, header_ids, element_id}; planen i
     -- private.record_placement_plan). Ceremoniens øvrige nøgler (basis, record_key, manifest_sha256 …) står kun i

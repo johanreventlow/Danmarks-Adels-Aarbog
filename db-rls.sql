@@ -1507,6 +1507,7 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_apply_reimport_record_persona_create(uuid,text,jsonb),
   public.red_apply_reimport_header_evidence(uuid,text,jsonb),
   public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
+  public.red_apply_reimport_interpretation_accept(uuid,text,jsonb),
   public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
@@ -1538,6 +1539,7 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_apply_reimport_record_persona_create(uuid,text,jsonb),
   public.red_apply_reimport_header_evidence(uuid,text,jsonb),
   public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
+  public.red_apply_reimport_interpretation_accept(uuid,text,jsonb),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
@@ -1828,6 +1830,7 @@ BEGIN
     ('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'),
     ('public.red_apply_reimport_header_evidence(uuid,text,jsonb)'),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)'),
     ('public.red_apply_reimport_record_placement(uuid,text,jsonb)'),
     ('public.red_apply_reimport_publication_identity(uuid,text,jsonb)'),
     ('public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'),
@@ -2074,5 +2077,6 @@ $review37_r37s8_2_skriveret$;
 REVOKE ALL ON private.creation_import_godkendelse,private.creation_import_disposition,private.creation_import_udskudt
   FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen_persona(uuid,uuid),
-  private.validate_import_authorization_metadata(jsonb),private.udskyd_partner(bigint,bigint,integer,text,uuid),private.udskudte_skriv(uuid)
+  private.validate_import_authorization_metadata(jsonb),private.udskyd_partner(bigint,bigint,integer,text,uuid),private.udskudte_skriv(uuid),
+  private.import_vielse_noegle(uuid),private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)
   FROM PUBLIC,anon,authenticated,service_role;

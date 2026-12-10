@@ -226,3 +226,16 @@ navnenøglen) som kandidaten. Et navn på ét ord uden årstal giver aldrig en p
 som først bygget. Kandidattærsklen er 0,5; sikker-tærsklen for klyngning forbliver en parameter (0,7). Planens test
 `positiv_kontrol_navn_uden_aar` bruger et opdigtet navn med samme efternavn (standardscore ≈0,556 → `kort`). L1a's
 egentlige kontrol (ægteskab med en offentlig Reventlow) ligger i relationsforslagene og hører til Task 11.
+
+**B32 (controller 10/12, ændrer B10's rækkefølge; Task 6-review I1).** En accepteret version kan ikke ændres
+bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, rettelse af ægteskabsnummer) kræver
+`family_id` og `method` i `decision_evidence`. Derfor:
+- I S8-manifestet står familie-elementet **før** vielsens accept-element. Familiewriteren (Task 12) autoriseres af
+  B2-dispositionen (`art='aegteskab'`, valget `familie`), ikke af en accepteret version.
+- `familie-accept-v1`'s payload får en id-fri familiereference. Serveren slår familien op blandt de familier, importen
+  selv har indsat (skrivelisten) i kørslen, og skriver `family_id` og `method` (samme værdi, som ægteskabets eksisterende
+  læsere forventer) i `decision_evidence`.
+- Dispositionens nøgle for `aegteskab` identificerer **én** vielse (fortolkningens `interpretation_key` og værdiens
+  sha), ikke klausulen (Task 6-review C1), og `familie-accept-v1` kræver samme pakkebevis som `pakke-accept-v1`.
+- Genbrug ved genkørsel gælder kun en accepteret version, som importen selv har indsat (skrivelisten), med samme regel
+  og pakke-sha (Task 6-review I2).

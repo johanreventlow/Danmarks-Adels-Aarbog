@@ -6,8 +6,8 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
-       :'gruppe'='udskudt' AS g_udskudt \gset
+SELECT :'gruppe' IN ('grundlag','udskudt','accept') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+       :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -574,4 +574,395 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK udskudt
+\endif
+
+-- =====================================================================================================================
+-- Gruppe accept (Task 6): accept af kerneforslag (interpretation_accept) og acceptkernen under red_decide_interpretation.
+-- Forslag, S3-batch, godkendelse og fremmed import står i import-kontrol/accept-fixture.sql. Ægtefælleår og vielser er
+-- fixturerækker; integrationen er Task 11/12.
+-- =====================================================================================================================
+\if :g_accept
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/accept-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+
+-- accepterer_kerneforslag: navn, fødsel og død accepteres i én batch; samme krav som red_decide_interpretation.
+DO $test$
+DECLARE s jsonb; v_res jsonb; v_pakke text; v_batch uuid; v_actor uuid:='11000000-0000-0000-0000-00000000ca03';
+  v_x jsonb; v_ny private.interpretation; v_gl private.interpretation; v_n integer:=0;
+BEGIN
+  s:=pg_temp.accept_scenarie(1); v_pakke:=s->>'pakke';
+  v_res:=pg_temp.accept_koer((s->>'import')::uuid,'accepterer',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke),
+    pg_temp.accept_payload(s->'foed','pakke-accept-v1',v_pakke),
+    pg_temp.accept_payload(s->'doed','pakke-accept-v1',v_pakke)));
+  v_batch:=(v_res->>'batch')::uuid;
+  FOREACH v_x IN ARRAY ARRAY[s->'navn',s->'foed',s->'doed'] LOOP
+    SELECT * INTO v_gl FROM private.interpretation WHERE id=(v_x->>'id')::uuid;
+    SELECT * INTO v_ny FROM private.interpretation WHERE interpretation_key=v_gl.interpretation_key AND version=2;
+    PERFORM pg_temp.rygrad_tjek('accepterer_kerneforslag_'||v_gl.predicate,
+      v_ny.status='accepted' AND v_ny.supersedes_id=v_gl.id AND v_gl.status='proposed'
+      AND v_ny.decided_by=v_actor AND nullif(btrim(v_ny.decided_by_name),'') IS NOT NULL AND v_ny.decided_at IS NOT NULL
+      AND v_ny.decision_evidence=jsonb_build_object('rule','pakke-accept-v1','package_sha256',v_pakke,'batch_id',v_batch)
+      AND v_ny.value=v_gl.value AND v_ny.predicate=v_gl.predicate AND v_ny.source_id=v_gl.source_id
+      -- forslagets observationslinks kopieres uændret
+      AND (SELECT array_agg(o.observation_id||'/'||o.evidence_role||'/'||o.ordinal ORDER BY o.ordinal) FROM private.interpretation_observation o
+            WHERE o.interpretation_id=v_ny.id)
+        =(SELECT array_agg(o.observation_id||'/'||o.evidence_role||'/'||o.ordinal ORDER BY o.ordinal) FROM private.interpretation_observation o
+            WHERE o.interpretation_id=v_gl.id)
+      AND EXISTS (SELECT 1 FROM private.interpretation_current c WHERE c.id=v_ny.id)
+      AND (v_res->'kvitteringer'->v_n->>'status')='accepteret' AND (v_res->'kvitteringer'->v_n->>'interpretation_id')=v_ny.id::text);
+    v_n:=v_n+1;
+  END LOOP;
+  PERFORM pg_temp.rygrad_tjek('accept_finalize_og_skriveliste',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{finalize,counts,interpretation_accept}'='3'
+    AND v_res#>>'{finalize,skriveliste,private.interpretation,skelet}'='3'
+    AND v_res#>>'{finalize,skriveliste,private.interpretation_observation,skelet}'='3'
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=v_batch AND operation='interpretation_accept')=3);
+END $test$;
+
+-- forkert_pakke_afvist, forslag_fra_anden_pakke_afvist, andet_praedikat_afvist, vaerdi_drift_afvist, fremmed_fortolkning_afvist
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_foer bigint;
+BEGIN
+  s:=pg_temp.accept_scenarie(2); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  SELECT count(*) INTO v_foer FROM private.interpretation;
+  PERFORM pg_temp.accept_koer(v_import,'forkert_pakke_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',pg_temp.rygrad_sha('en-anden-pakke'))),'INTERPRETATION_ACCEPT_PAKKE');
+  PERFORM pg_temp.accept_koer(v_import,'forslag_fra_anden_pakke_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'andet_navn','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_PAKKE');
+  PERFORM pg_temp.accept_koer(v_import,'andet_praedikat_afvist',jsonb_build_array(
+    jsonb_set(pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke),'{predicate}','"person.death"')),
+    'INTERPRETATION_ACCEPT_PRAEDIKAT');
+  PERFORM pg_temp.accept_koer(v_import,'regel_og_praedikat_passer_ikke',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_PRAEDIKAT');
+  PERFORM pg_temp.accept_koer(v_import,'familie_kun_vielse',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_PRAEDIKAT');
+  PERFORM pg_temp.accept_koer(v_import,'vaerdi_drift_afvist',jsonb_build_array(
+    jsonb_set(pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke),'{value_sha256}',to_jsonb(pg_temp.rygrad_sha('anden-vaerdi')))),
+    'INTERPRETATION_ACCEPT_VAERDI');
+  PERFORM pg_temp.accept_koer(v_import,'fremmed_fortolkning_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'fremmed','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_FREMMED');
+  PERFORM pg_temp.accept_koer(v_import,'ukendt_fortolkning_afvist',jsonb_build_array(
+    jsonb_set(pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke),'{interpretation_key}',to_jsonb(gen_random_uuid()))),
+    'INTERPRETATION_ACCEPT_UKENDT');
+  PERFORM pg_temp.accept_koer(v_import,'ukendt_version_afvist',jsonb_build_array(
+    jsonb_set(pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke),'{version}','7')),'INTERPRETATION_ACCEPT_UKENDT');
+  PERFORM pg_temp.rygrad_tjek('afvisninger_skrev_intet',(SELECT count(*) FROM private.interpretation)=v_foer);
+END $test$;
+
+-- aegtefaelle_aar_accepteres: relationspersona-accept-v1 kræver oprindelsesbevis fra year_interpretation_ids.
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_res jsonb; v_ny private.interpretation;
+BEGIN
+  s:=pg_temp.accept_scenarie(3); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  -- Et S3-forslag står ikke i nogen kvittering: intet oprindelsesbevis.
+  PERFORM pg_temp.accept_koer(v_import,'aar_uden_oprindelse_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'foed','relationspersona-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_OPRINDELSE');
+  -- Et årsforslag fra relation_persona kan ikke accepteres som kerneforslag (ligger ikke i S3-batchen).
+  PERFORM pg_temp.accept_koer(v_import,'aar_er_ikke_kerneforslag',jsonb_build_array(
+    pg_temp.accept_payload(s->'aar','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_PAKKE');
+  -- Navnet er ikke et årsprædikat.
+  PERFORM pg_temp.accept_koer(v_import,'aar_regel_kun_for_aar',jsonb_build_array(
+    pg_temp.accept_payload(s->'andet_navn','relationspersona-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_PRAEDIKAT');
+  v_res:=pg_temp.accept_koer(v_import,'aegtefaelle_aar_accepteres',jsonb_build_array(
+    pg_temp.accept_payload(s->'aar','relationspersona-accept-v1',v_pakke)));
+  SELECT * INTO v_ny FROM private.interpretation WHERE supersedes_id=(s->'aar'->>'id')::uuid;
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_aar_accepteres',v_ny.status='accepted' AND v_ny.predicate='person.birth'
+    AND v_ny.decision_evidence->>'rule'='relationspersona-accept-v1' AND v_ny.decision_evidence->>'package_sha256'=v_pakke
+    AND v_ny.decided_by IS NOT NULL AND v_ny.decided_by_name IS NOT NULL AND v_ny.decided_at IS NOT NULL
+    AND (v_res->'kvitteringer'->0->>'status')='accepteret');
+END $test$;
+
+-- aegteskab_kun_med_familie: familie-accept-v1 kræver dispositionen familie for præcis denne vielse.
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_res jsonb; v_ny private.interpretation;
+BEGIN
+  s:=pg_temp.accept_scenarie(4); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  PERFORM pg_temp.rygrad_tjek('vielse_noegle_id_fri',private.import_vielse_noegle((s->'m1'->>'id')::uuid)=s->>'noegle1'
+    AND (s->>'noegle1') !~* '^([+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$');
+  PERFORM pg_temp.accept_koer(v_import,'vielse_uden_familie_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m2','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_FAMILIE');
+  PERFORM pg_temp.accept_koer(v_import,'vielse_uden_disposition_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m3','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_FAMILIE');
+  -- Vielsen accepteres ikke som kerneforslag (accept-så-afvis er ikke vejen).
+  PERFORM pg_temp.accept_koer(v_import,'vielse_ikke_som_kerneforslag',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_PRAEDIKAT');
+  -- C1: dispositionen for m1 gælder kun m1. m4 står på samme klausul men har en anden nøgle og accepteres ikke.
+  PERFORM pg_temp.accept_koer(v_import,'familie_disposition_en_vielse',jsonb_build_array(
+    pg_temp.accept_payload(s->'m6','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_FAMILIE');
+  PERFORM pg_temp.rygrad_tjek('vielse_noegler_forskellige',
+    private.import_vielse_noegle((s->'m1'->>'id')::uuid)<>private.import_vielse_noegle((s->'m6'->>'id')::uuid));
+  -- I3: hovedpersonen er gift to gange; vielse 2's familie hører ikke til m1, og vielsesnummeret skal kunne udledes.
+  PERFORM pg_temp.rygrad_tjek('vielsesnumre_forskellige',(s->>'ord1')::int<>(s->>'ord2')::int);
+  PERFORM pg_temp.accept_koer(v_import,'familie_anden_vielse_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam2_ref')),'INTERPRETATION_ACCEPT_FAMILIE_VIELSESNUMMER');
+  PERFORM pg_temp.accept_koer(v_import,'vielsesnummer_mangler_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m4','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_VIELSESNUMMER_MANGLER');
+  -- C1: m5 har en familie-disposition, men er skrevet i en almindelig batch uden for S3-pakken: samme pakkebevis som pakke-accept.
+  PERFORM pg_temp.accept_koer(v_import,'familie_accept_kraever_pakke',jsonb_build_array(
+    pg_temp.accept_payload(s->'m5','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_PAKKE');
+  -- B32: familiereferencen er påkrævet for familie-accept og forbudt ellers; en fremmed eller ukendt familie afvises.
+  PERFORM pg_temp.accept_koer(v_import,'familie_ref_paakraevet',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'familie_ref_forbudt_ved_pakkeregel',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'fremmed_familie_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_ref_fremmed')),'INTERPRETATION_ACCEPT_FAMILIE_FREMMED');
+  -- N1: familien skal være bundet til vielsen: hovedpersonen er partner i den.
+  PERFORM pg_temp.accept_koer(v_import,'familie_uden_hovedperson_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_tom_ref')),'INTERPRETATION_ACCEPT_FAMILIE_HOVEDPERSON');
+  PERFORM pg_temp.accept_koer(v_import,'familie_med_anden_person_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_andet_ref')),'INTERPRETATION_ACCEPT_FAMILIE_HOVEDPERSON');
+  PERFORM pg_temp.accept_koer(v_import,'family_ref_form_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,'vilkaarlig-etiket')),'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'ukendt_familie_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,'family_create:'||pg_temp.rygrad_sha('ukendt'))),
+    'INTERPRETATION_ACCEPT_FAMILIE_FREMMED');
+  v_res:=pg_temp.accept_koer(v_import,'aegteskab_kun_med_familie',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_ref')));
+  SELECT * INTO v_ny FROM private.interpretation WHERE supersedes_id=(s->'m1'->>'id')::uuid;
+  PERFORM pg_temp.rygrad_tjek('aegteskab_kun_med_familie',v_ny.status='accepted' AND v_ny.predicate='relation.marriage'
+    AND v_ny.decision_evidence->>'rule'='familie-accept-v1'
+    AND (v_res->'kvitteringer'->0->>'status')='accepteret'
+    AND EXISTS (SELECT 1 FROM private.interpretation_current c WHERE c.id=v_ny.id AND c.status='accepted'));
+  -- N2 (løsning): en slettet familie tæller ikke; samme nøgle genindsat løses til den levende. Under ROLLBACK-sikret scenarie.
+  DECLARE v_s jsonb:=pg_temp.accept_scenarie(14); v_ny_fam bigint; v_hp text;
+  BEGIN
+    DELETE FROM public.family_member WHERE family_id=(v_s->>'fam_id')::bigint;
+    DELETE FROM public.family WHERE id=(v_s->>'fam_id')::bigint;
+    PERFORM pg_temp.accept_koer((v_s->>'import')::uuid,'familie_ref_kun_levende_slettet',jsonb_build_array(
+      pg_temp.accept_payload(v_s->'m1','familie-accept-v1',v_s->>'pakke',v_s->>'fam_ref')),'INTERPRETATION_ACCEPT_FAMILIE_FREMMED');
+    -- Genindsat under samme nøgle i en ny batch (som en genkørsel): nu findes præcis én levende.
+    DECLARE v_m text:=pg_temp.rygrad_sha('n2-m'); v_p text:=pg_temp.rygrad_sha('n2-p'); v_a uuid; v_b uuid; v_res jsonb;
+    BEGIN
+      v_a:=pg_temp.rygrad_autoriser(v_m,v_p,'{"person_creates":0,"source_evidence":0}','{}');
+      v_b:=public.red_begin_import_batch((v_s->>'import')::uuid,v_a,v_m,v_p);
+      PERFORM set_config('app.creation_import_element',v_s->>'fam_ref',true);
+      INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_ny_fam;
+      INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_ny_fam,(v_s->'post'->>'person')::bigint,'partner',(v_s->>'ord1')::int);
+      PERFORM set_config('app.creation_import_element','',true);
+      PERFORM public.red_finalize_import_batch(v_b);
+      v_res:=pg_temp.accept_koer((v_s->>'import')::uuid,'familie_ref_kun_levende',jsonb_build_array(
+        pg_temp.accept_payload(v_s->'m1','familie-accept-v1',v_s->>'pakke',v_s->>'fam_ref')));
+      PERFORM pg_temp.rygrad_tjek('familie_ref_kun_levende',(SELECT decision_evidence->>'family_id' FROM private.interpretation
+        WHERE id=(v_res->'kvitteringer'->0->>'interpretation_id')::uuid)=v_ny_fam::text);
+    END;
+  END;
+  PERFORM pg_temp.rygrad_tjek('familie_rigtig_vielse_accepteres',v_ny.status='accepted' AND v_ny.decision_evidence->>'family_id'=(s->>'fam_id'));
+  PERFORM pg_temp.rygrad_tjek('familie_accept_saetter_family_id',
+    v_ny.decision_evidence->>'family_id'=(s->>'fam_id') AND v_ny.decision_evidence->>'method'='family-structure-v1'
+    AND v_ny.decision_evidence->>'package_sha256'=v_pakke AND v_ny.decision_evidence ?& ARRAY['rule','batch_id']);
+  -- Genkørsel i samme kørsel: samme version genbruges (importens egen, samme familie).
+  PERFORM pg_temp.rygrad_tjek('familie_accept_genbruges',(pg_temp.accept_koer(v_import,'aegteskab_genbrug',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_ref')))->'kvitteringer'->0->>'status')='genbrugt');
+  -- Dispositionen hører til godkendelsens kørsel og pakke: uden en række for kørslen er der intet bevis.
+  UPDATE private.creation_import SET koersel=2 WHERE id=v_import;
+  PERFORM pg_temp.accept_koer(v_import,'familie_kraever_kørslens_godkendelse',jsonb_build_array(
+    pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_ref')),'INTERPRETATION_ACCEPT_GODKENDELSE_MANGLER');
+END $test$;
+
+-- genkoersel_skelet_replay (B19): accepten er skelet og består; en ny kørsel med ny godkendelse genbruger den. Writeren
+-- skriver ingen slettes-rækker, så et rollback af dem (Task 16) berører ikke accepten.
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_res jsonb; v_res2 jsonb; v_id uuid; v_foer bigint; v_batch uuid;
+BEGIN
+  s:=pg_temp.accept_scenarie(5); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  v_res:=pg_temp.accept_koer(v_import,'genkoersel-1',jsonb_build_array(pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke)));
+  v_id:=(v_res->'kvitteringer'->0->>'interpretation_id')::uuid;
+  PERFORM pg_temp.rygrad_tjek('accept_skriver_ingen_slettes_raekker',NOT EXISTS (SELECT 1 FROM private.creation_import_write
+    WHERE batch_id=(v_res->>'batch')::uuid AND klasse='slettes'));
+  SELECT count(*) INTO v_foer FROM private.interpretation;
+  -- Simuleret ny generation (som godkendelse_ny_koersel): S3-skelettet består, godkendelsen skrives igen.
+  UPDATE private.creation_import SET koersel=2 WHERE id=v_import;
+  PERFORM pg_temp.rygrad_godkend(v_import,'accept-godkend-ny-5',s->'godkend_payload');
+  v_res2:=pg_temp.accept_koer(v_import,'genkoersel-2',jsonb_build_array(pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke)));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',(v_res2->'kvitteringer'->0->>'status')='genbrugt'
+    AND (v_res2->'kvitteringer'->0->>'interpretation_id')::uuid=v_id
+    AND (SELECT count(*) FROM private.interpretation)=v_foer
+    AND (SELECT count(*) FROM private.interpretation WHERE interpretation_key=(s->'navn'->>'key')::uuid)=2
+    AND v_res2#>>'{finalize,counts,interpretation_accept}'='1'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.batch_id=(v_res2->>'batch')::uuid
+                     AND w.tabel='private.interpretation'));
+  -- Pakkebeviset slås op igen i den nye kørsel: en anden pakke afvises, også når versionen allerede er accepteret.
+  PERFORM pg_temp.accept_koer(v_import,'genkoersel-forkert-pakke',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',pg_temp.rygrad_sha('en-anden-pakke'))),'INTERPRETATION_ACCEPT_PAKKE');
+  -- Samme batch, samme element to gange: samme kvittering, ingen ny version.
+  s:=pg_temp.accept_scenarie(6);
+  v_res:=pg_temp.accept_koer((s->>'import')::uuid,'dobbeltkald',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',s->>'pakke')),NULL,NULL,NULL,2);
+  v_batch:=(v_res->>'batch')::uuid;
+  PERFORM pg_temp.rygrad_tjek('accept_idempotent_i_batch',
+    (SELECT count(*) FROM private.interpretation WHERE interpretation_key=(s->'navn'->>'key')::uuid)=2
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=v_batch AND operation='interpretation_accept')=1
+    AND (v_res->'kvitteringer'->0->>'status')='accepteret');
+END $test$;
+
+-- Redaktørens egen afgørelse overskrives aldrig: en version accepteret af red_decide_interpretation (anden regel) afviser
+-- importens accept. (Test af at kernen og RPC'en deler krop: begge versioner har samme form.)
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_ny uuid; v_nr private.interpretation;
+BEGIN
+  s:=pg_temp.accept_scenarie(7); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  v_ny:=public.red_decide_interpretation((s->'navn'->>'id')::uuid,1,'accepted','{"basis":"redaktoer"}');
+  SELECT * INTO v_nr FROM private.interpretation WHERE id=v_ny;
+  PERFORM pg_temp.rygrad_tjek('rpc_afgoerelse_uaendret_form',v_nr.status='accepted' AND v_nr.version=2
+    AND v_nr.supersedes_id=(s->'navn'->>'id')::uuid AND v_nr.decided_by='11000000-0000-0000-0000-00000000ca03'
+    AND v_nr.decided_by_name IS NOT NULL AND v_nr.decided_at IS NOT NULL AND v_nr.decision_evidence='{"basis":"redaktoer"}'
+    AND (SELECT count(*) FROM private.interpretation_observation WHERE interpretation_id=v_ny)=1);
+  PERFORM pg_temp.accept_koer(v_import,'redaktoer_afgoerelse_afvises_ikke_overskrives',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_REDAKTOER_AFGOERELSE');
+  -- I2: en redaktørs version med efterlignet evidens {rule, package_sha256} genbruges heller ikke.
+  s:=pg_temp.accept_scenarie(12); v_pakke:=s->>'pakke';
+  PERFORM public.red_decide_interpretation((s->'navn'->>'id')::uuid,1,'accepted',
+    jsonb_build_object('rule','pakke-accept-v1','package_sha256',v_pakke,'basis','redaktoer'));
+  PERFORM pg_temp.accept_koer((s->>'import')::uuid,'redaktoer_efterlignet_evidens_afvist',jsonb_build_array(
+    pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke)),'INTERPRETATION_ACCEPT_REDAKTOER_AFGOERELSE');
+  PERFORM pg_temp.rygrad_tjek('redaktoer_afgoerelse_urørt',(SELECT count(*) FROM private.interpretation
+    WHERE interpretation_key=(s->'navn'->>'key')::uuid)=2);
+END $test$;
+
+-- red_decide_interpretation er uændret udadtil: de samme fejlkoder i samme rækkefølge, og kernen er lukket.
+DO $test$
+DECLARE s jsonb; v_id uuid; v_nyt uuid;
+BEGIN
+  s:=pg_temp.accept_scenarie(8,false);
+  v_id:=(s->'doed'->>'id')::uuid;
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_ukendt',pg_temp.accept_fejl(format(
+    'SELECT public.red_decide_interpretation(%L,1,''accepted'',''{"basis":"x"}'')',gen_random_uuid()))='EVIDENCE_INTERPRETATION_NOT_FOUND');
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_version_kraeves',pg_temp.accept_fejl(format(
+    'SELECT public.red_decide_interpretation(%L,NULL,''accepted'',''{"basis":"x"}'')',v_id))='EVIDENCE_EXPECTED_VERSION_REQUIRED');
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_afgoerelse_ugyldig',
+    pg_temp.accept_fejl(format('SELECT public.red_decide_interpretation(%L,1,''proposed'',''{"basis":"x"}'')',v_id))='EVIDENCE_DECISION_INVALID'
+    AND pg_temp.accept_fejl(format('SELECT public.red_decide_interpretation(%L,1,''accepted'',''{}'')',v_id))='EVIDENCE_DECISION_INVALID');
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_reserveret_grundlag',
+    pg_temp.accept_fejl(format('SELECT public.red_decide_interpretation(%L,1,''accepted'',''{"basis":"source_text_revision"}'')',v_id))
+      ='EVIDENCE_BASIS_RESERVED: source_text_revision'
+    AND pg_temp.accept_fejl(format('SELECT public.red_decide_interpretation(%L,1,''accepted'',''{"basis":"menneske-laesning-v1"}'')',v_id))
+      ='EVIDENCE_BASIS_RESERVED: menneske-laesning-v1');
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_forkert_version',pg_temp.accept_fejl(format(
+    'SELECT public.red_decide_interpretation(%L,2,''accepted'',''{"basis":"x"}'')',v_id))='EVIDENCE_INTERPRETATION_VERSION_CONFLICT');
+  v_nyt:=public.red_decide_interpretation(v_id,1,'rejected','{"basis":"x"}');
+  PERFORM pg_temp.rygrad_tjek('rpc_afviser_status',(SELECT status FROM private.interpretation WHERE id=v_nyt)='rejected');
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_ikke_proposed',pg_temp.accept_fejl(format(
+    'SELECT public.red_decide_interpretation(%L,2,''accepted'',''{"basis":"x"}'')',v_nyt))='EVIDENCE_INTERPRETATION_NOT_PROPOSED');
+  PERFORM set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+  PERFORM pg_temp.rygrad_tjek('rpc_fejl_rolle',pg_temp.accept_fejl(format(
+    'SELECT public.red_decide_interpretation(%L,1,''accepted'',''{"basis":"x"}'')',(s->'foed'->>'id')::uuid))
+      ='EVIDENCE_ROLE_FORBIDDEN');
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+END $test$;
+
+-- Standardtestene: uden for batch, forkert element/operation, lukket payload, godkendelse mangler, isolation.
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_p jsonb; v_fejl text; v_s2 jsonb;
+BEGIN
+  s:=pg_temp.accept_scenarie(9); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  v_p:=pg_temp.accept_payload(s->'navn','pakke-accept-v1',v_pakke);
+  PERFORM pg_temp.accept_koer(NULL,'uden_for_import_afvist',jsonb_build_array(v_p),'INTERPRETATION_ACCEPT_IMPORT_KRAEVET');
+  -- Et element, som ikke er autoriseret (writeren kaldes med et andet end det autoriserede).
+  PERFORM pg_temp.accept_koer(v_import,'forkert_element_afvist',jsonb_build_array(v_p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    NULL,'interpretation-accept:'||gen_random_uuid());
+  PERFORM pg_temp.accept_koer(v_import,'forkert_operation_afvist',jsonb_build_array(v_p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    NULL,'source-evidence:'||(v_p->>'interpretation_key'));
+  PERFORM pg_temp.accept_koer(v_import,'afvigende_payload_afvist',jsonb_build_array(v_p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    v_p||'{"version":2}');
+  -- Lukket payload: et ekstra felt, et manglende felt og forkerte typer afvises, også når de er autoriseret.
+  PERFORM pg_temp.accept_koer(v_import,'payload_lukket',jsonb_build_array(v_p||'{"ekstra":true}'),'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'payload_mangler_felt',jsonb_build_array(v_p-'regel'),'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'payload_ukendt_regel',jsonb_build_array(jsonb_set(v_p,'{regel}','"andet-v1"')),
+    'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'payload_version_ikke_heltal',jsonb_build_array(jsonb_set(v_p,'{version}','"1"')),
+    'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.accept_koer(v_import,'payload_hash_ugyldig',jsonb_build_array(jsonb_set(v_p,'{value_sha256}','"abc"')),
+    'INTERPRETATION_ACCEPT_PAYLOAD_UGYLDIG');
+  -- Fremmed import: en anden imports batch kan ikke acceptere denne imports forslag.
+  PERFORM pg_temp.accept_koer((s->>'fremmed_import')::uuid,'fremmed_import_afvist',jsonb_build_array(v_p),
+    'INTERPRETATION_ACCEPT_GODKENDELSE_MANGLER');
+  -- Uden godkendelse for kørslen er der intet pakkebevis.
+  v_s2:=pg_temp.accept_scenarie(10,false);
+  PERFORM pg_temp.accept_koer((v_s2->>'import')::uuid,'godkendelse_mangler',jsonb_build_array(
+    pg_temp.accept_payload(v_s2->'navn','pakke-accept-v1',v_s2->>'pakke')),'INTERPRETATION_ACCEPT_GODKENDELSE_MANGLER');
+END $test$;
+
+-- katalog_klassificeret: operationen findes, writeren er kun for authenticated, kernen og hjælperen er lukkede.
+DO $test$
+DECLARE v_def text;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
+   WHERE conrelid='private.reimport_event'::regclass AND conname='reimport_event_operation_check';
+  PERFORM pg_temp.rygrad_tjek('accept_operation_registreret',v_def ~ '[{,]interpretation_accept[,}]');
+  PERFORM pg_temp.rygrad_tjek('accept_writer_acl',
+    has_function_privilege('authenticated','public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('service_role','public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','EXECUTE')
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                     WHERE p.oid='public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)'::regprocedure AND a.grantee=0));
+  PERFORM pg_temp.rygrad_tjek('accept_kerne_lukket',
+    NOT has_function_privilege('anon','private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)','EXECUTE')
+    AND NOT has_function_privilege('anon','private.import_vielse_noegle(uuid)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.import_vielse_noegle(uuid)','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.import_vielse_noegle(uuid)','EXECUTE')
+    AND (SELECT prosecdef FROM pg_proc WHERE oid='private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)'::regprocedure));
+  PERFORM pg_temp.rygrad_tjek('katalog_uaendret_af_accept',NOT EXISTS (SELECT 1 FROM private.creation_import_katalog_vagt()));
+END $test$;
+ROLLBACK;
+
+-- B32-kæden: en familie-accepteret vielse består udskyd_partners validering (accepteret, gældende, family_id = importens familie).
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/accept-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_pakke text; v_import uuid; v_p jsonb; v_els jsonb; v_m text:=pg_temp.rygrad_sha('kaede-m');
+  v_pv text:=pg_temp.rygrad_sha('kaede-p'); v_auth uuid; v_batch uuid; v_kvit jsonb; v_person bigint:=-990061901; v_ok boolean;
+BEGIN
+  s:=pg_temp.accept_scenarie(13); v_pakke:=s->>'pakke'; v_import:=(s->>'import')::uuid;
+  v_p:=pg_temp.accept_payload(s->'m1','familie-accept-v1',v_pakke,s->>'fam_ref');
+  v_els:=jsonb_build_object('interpretation-accept:'||(v_p->>'interpretation_key'),v_p);
+  v_auth:=pg_temp.rygrad_autoriser(v_m,v_pv,'{"person_creates":0,"source_evidence":0,"interpretation_accept":1}',v_els);
+  v_batch:=public.red_begin_import_batch(v_import,v_auth,v_m,v_pv);
+  PERFORM set_config('app.creation_import_element','interpretation_accept:'||pg_temp.rygrad_sha('kaede'),true);
+  v_kvit:=public.red_apply_reimport_interpretation_accept(v_batch,'interpretation-accept:'||(v_p->>'interpretation_key'),v_p);
+  INSERT INTO public.person(id,levende,privat,staged) VALUES (v_person,false,false,true);
+  PERFORM set_config('app.creation_import_element','udskudt:kaede',true);
+  v_ok:=private.udskyd_partner((s->>'fam_id')::bigint,v_person,1,NULL,(v_kvit->>'interpretation_id')::uuid);
+  PERFORM pg_temp.rygrad_tjek('familie_accept_best_udskyd_partner_validering',v_ok IS NOT NULL AND (v_kvit->>'status')='accepteret');
+END $test$;
+ROLLBACK;
+
+-- accept_kraever_read_committed: som de øvrige importwritere.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/accept-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+BEGIN
+  -- En almindelig importbatch kan begynde under REPEATABLE READ; writeren afviser, før den læser noget.
+  PERFORM pg_temp.accept_koer(pg_temp.rygrad_import('accept-rr'),'accept_kraever_read_committed',jsonb_build_array(
+    jsonb_build_object('interpretation_key',gen_random_uuid(),'version',1,'predicate','person.name',
+      'value_sha256',pg_temp.rygrad_sha('x'),'regel','pakke-accept-v1','package_sha256',pg_temp.rygrad_sha('p'))),
+    'INTERPRETATION_ACCEPT_ISOLATION');
+END $test$;
+ROLLBACK;
+\echo OK accept
 \endif
