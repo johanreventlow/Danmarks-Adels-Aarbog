@@ -98,7 +98,10 @@ function navneFor(originaler: GeoPoint[]): { navn: string; ogsaa: string[] } {
     }
   }
   navn ??= distinkte[0] ?? '';
-  return { navn, ogsaa: distinkte.filter((n) => n !== navn) };
+  // Godsnavne er ikke alternative stednavne (boksen lister godserne ved navn): kun stednavne fra ikke-godspunkter.
+  const stednavne: string[] = [];
+  for (const p of originaler) if (!p.estateId && !stednavne.includes(p.navn)) stednavne.push(p.navn);
+  return { navn, ogsaa: stednavne.filter((n) => n !== navn) };
 }
 
 function byggSted(noegle: string, punkter: GeoPoint[], kilder: Map<GeoPoint, GeoPoint[]>): KortStedSamlet {

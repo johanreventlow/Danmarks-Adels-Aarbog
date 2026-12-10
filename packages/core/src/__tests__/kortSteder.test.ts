@@ -168,6 +168,18 @@ describe('samlKortSteder', () => {
     expect(r2.steder[0].ogsaa).toEqual(['Anden by']);
   });
 
+  it('godsnavne står ikke i ogsaa (boksen lister dem ved navn)', () => {
+    const r = samlKortSteder([
+      punkt({ kind: 'estate', personId: null, estateId: 'g1', navn: 'Testgods' }),
+      punkt({ kind: 'estate', personId: null, estateId: 'g2', navn: 'Andetgods' }),
+      punkt({ kind: 'død', personId: 'p2', navn: 'Anden by' }),
+    ]);
+    expect(r.steder[0].ogsaa).not.toContain('Testgods');
+    expect(r.steder[0].ogsaa).not.toContain('Andetgods');
+    expect(r.steder[0].navn).toBe('Anden by');
+    expect(r.steder[0].ogsaa).toEqual([]);
+  });
+
   it('navne fra en droppet dublet står i ogsaa', () => {
     const r = samlKortSteder([
       punkt({ kind: 'fødsel', personId: 'p1', navn: 'Testby' }),
