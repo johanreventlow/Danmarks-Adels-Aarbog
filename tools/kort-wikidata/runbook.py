@@ -602,7 +602,8 @@ def byg_sql(klynger: list[dict], shaer: dict) -> str:
 -- Fejl før første klynge (intet skrevet): KORT_SPOR2_IKKE_EN_TRANSAKTION (filen køres ikke i én transaktion),
 -- KORT_SPOR2_STANDARD_STRINGS (standard_conforming_strings er ikke on: literalerne ville kunne læses anderledes),
 -- KORT_SPOR2_AKTOER (ingen redaktionsprofil), KORT_SPOR2_DDL_MANGLER (blokken kort-spor2-koordinater er ikke i basen),
--- KORT_SPOR2_7B_MANGLER (skrivelisten findes ikke), KORT_SPOR2_ESTATE_SAET_EFTER_DDL (et af filens godser er redigeret
+-- KORT_SPOR2_7B_MANGLER (skrivelisten findes ikke), STEDER_STRUKTUR_MANGLER (blokken steder-navneform er ikke i basen;
+-- filen tager fortryd/slet-låsen delt og strukturlåsen, før den låser tabellerne), KORT_SPOR2_ESTATE_SAET_EFTER_DDL (et af filens godser er redigeret
 -- efter spor 2's DDL i et sæt uden for kort spor 2 — snapshottet har godssted_id, så sættet kunne efter importen kun
 -- fortrydes med force; afklar det, før filen køres eller genkøres).
 -- Til sidst: KORT_SPOR2_DATABLOK skrevet=<n> sprunget=<m> klynger={af}, listen over sprungne og sættene, og som
@@ -646,6 +647,19 @@ BEGIN
     RAISE EXCEPTION 'KORT_SPOR2_7B_MANGLER: 7b''s skriveliste findes ikke — intet skrevet' USING ERRCODE = '55000';
   END IF;
 END {TAG};
+-- STRUKTURLAAS: låserækkefølgen (steder fase 3) — fortryd/slet-låsen delt, så strukturlåsen eksklusivt, FØR tabellåsen
+-- nedenfor. Hjælperne (saet_stedkoordinat/opret_godssted) asserter strukturlåsen og fejler ellers med
+-- STEDER_STRUKTUR_MANGLER; blokken steder-navneform skal derfor være i basen.
+DO {TAG}
+BEGIN
+  IF to_regprocedure('private.steder_struktur_laas()') IS NULL THEN
+    RAISE EXCEPTION 'STEDER_STRUKTUR_MANGLER: blokken steder-navneform (private.steder_struktur_laas) er ikke i basen — intet skrevet'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+END {TAG};
+-- STRUKTURLAAS slut
 -- Ingen anden skriver på steder, godser og relationer, mens filen kører (læsere påvirkes ikke).
 LOCK TABLE public.place, public.estate, public.relation IN SHARE ROW EXCLUSIVE MODE;
 CREATE TEMP TABLE ks2_saet (nr int PRIMARY KEY, art text NOT NULL, id bigint NOT NULL, change_set bigint NOT NULL UNIQUE,

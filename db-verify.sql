@@ -15695,6 +15695,32 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % ser % rækker koblet til skjulte fakta (levende/private) i fact_stedform, place_navneform eller fact_steddetalje', v_rolle, v_n;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, kolonne-grants og læsepolitikker, view fact_steddetalje, red_sted_navneformer, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner';
+  -- Strukturlåsen (Task 3): de to låsefunktioner findes, er private uden klient-EXECUTE; hver funktion i public/private,
+  -- der skriver place med statisk tekst eller kalder hjælperne saet_stedkoordinat/opret_godssted, tager strukturlåsen
+  -- (steder_struktur_laas()) eller er en hjælper med assert (assert_steder_struktur()). Midlertidig undtagelse:
+  -- red_fortryd_change_set (dynamisk DML via versionsregisteret; dækkes af en SQL-test, undtagelsen fjernes i Task 7).
+  FOREACH f IN ARRAY ARRAY[to_regprocedure('private.steder_struktur_laas()'), to_regprocedure('private.assert_steder_struktur()')] LOOP
+    IF f IS NULL THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — private.steder_struktur_laas() eller private.assert_steder_struktur() mangler';
+    END IF;
+    IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE')
+       OR has_function_privilege('service_role', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % kan kaldes af PUBLIC eller en klientrolle', f;
+    END IF;
+  END LOOP;
+  SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO v_navn
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname IN ('public', 'private')
+     AND (p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?place\M'
+          OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\(')
+     AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)'
+     AND NOT (n.nspname = 'public' AND p.proname = 'red_fortryd_change_set');
+  IF v_navn IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skriver place eller kalder hjælperne uden strukturlåsen (steder_struktur_laas() ved indgangen eller assert_steder_struktur() i en hjælper)', v_navn;
+  END IF;
+
+  RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, kolonne-grants og læsepolitikker, view fact_steddetalje, red_sted_navneformer, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner, strukturlåsen';
 END $verify_steder_navneform$;
 -- END-VERIFY steder-navneform

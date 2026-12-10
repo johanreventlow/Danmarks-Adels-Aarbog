@@ -651,6 +651,12 @@ derefter tre manuelt placerede steder gennem `supabase-write`. Ingen DDL. Værkt
   »Husum« hører til »Husum Slot« (redaktionel rettelse); matcherforbedringer (»X Gods«/»Schloss X« som kandidat for
   »X«, Wikidata-klassen Q1494386) efter importen.
 - **Synligt:** først når genlandings-PR'en merges (webben læser kolonnerne).
+- **Pensioneret (steder fase 3, blok `steder-navneform`):** den gemte datablok er kørt og hører til skemaet *før*
+  `steder-navneform`; den må ikke genkøres. Efter blokken asserter hjælperne `saet_stedkoordinat`/`opret_godssted`
+  strukturlåsen, som den gamle fil ikke tager. Allerede anvendte klynger springes over (ingen hjælperkald), så kun en
+  ikke-anvendt klynge fejler med `STEDER_STRUKTUR_MANGLER` — der er ingen garanti for, at en genkørsel fejler.
+  Generatoren (`tools/kort-wikidata/runbook.py`) og fortryd-runbooken tager nu advisory-låsene (fortryd/slet-låsen,
+  så `private.steder_struktur_laas()`) før enhver `LOCK TABLE`.
 
 ## 87. Stedernes koordinat-proveniens og godssted (kortvisning spor 2) — blok `kort-spor2-koordinater` — LIVE i prod (2026-12-04)
 

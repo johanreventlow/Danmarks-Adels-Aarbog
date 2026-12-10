@@ -560,5 +560,273 @@ BEGIN
 END
 $t12r$;
 
+-- ---------- 13. struktur: strukturlåsen og dubletkontrollen i opret_godssted (Task 3) ----------
+-- Advisory-låsene er transaktionslokale, og hele filen er én transaktion: afsnittet tager dem derfor kun i
+-- undertransaktioner, der rulles tilbage med SQLSTATE SNT03 (en afbrudt undertransaktion slipper sine advisory-låse), og
+-- efterlader ingen. Tilfældene »uden lås« står først, og afsnittet begynder med at kræve, at ingen af de tre låse holdes.
+CREATE FUNCTION pg_temp.sn_holder(p_navn text, p_mode text) RETURNS boolean LANGUAGE sql AS $f$
+  SELECT EXISTS (SELECT 1 FROM pg_locks l
+                  WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1 AND l.granted
+                    AND (p_mode IS NULL OR l.mode = p_mode)
+                    AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(p_navn, 0))
+$f$;
+-- Åbn et frisk ændringssæt som redaktøren (ejerrollen kalder private.*; uid'en giver sættets aktør).
+CREATE FUNCTION pg_temp.sn_saet() RETURNS bigint LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  RETURN public.begin_change_set('steder_test', 'Testsæt (steder struktur)', 'place', NULL);
+END
+$f$;
+-- Som sn_afvist_ejer, men returnerer fejlens DETAIL (PLACE_DUBLET bærer stedets id dér).
+CREATE FUNCTION pg_temp.sn_afvist_detalje(p_navn text, p_sql text, p_state text, p_kode text) RETURNS text
+LANGUAGE plpgsql AS $f$
+DECLARE v_state text; v_msg text; v_detalje text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_detalje = PG_EXCEPTION_DETAIL;
+  END;
+  IF v_state IS NULL THEN
+    RAISE EXCEPTION 'FEJL: % blev ikke afvist', p_navn;
+  END IF;
+  IF v_state <> p_state OR strpos(v_msg, p_kode) <> 1 THEN
+    RAISE EXCEPTION 'FEJL: % gav % / %, ventede % med %', p_navn, v_state, v_msg, p_state, p_kode;
+  END IF;
+  RETURN v_detalje;
+END
+$f$;
+
+-- 13a. Fixtur (opdigtet): et sogn med en herregård (gods, punkt og QID) og en mark (region), en hovedgård uden forælder,
+-- et andet sogn, et sted til koordinatprøven og fire godser (et af dem i sognet, med samme navn som herregården).
+DO $t13a$
+DECLARE v_s bigint; v_s2 bigint; v_h bigint; v_m bigint; v_hg bigint; v_by bigint;
+  v_e1 bigint; v_e2 bigint; v_e3 bigint; v_e4 bigint;
+BEGIN
+  IF pg_temp.sn_holder('daa-fortryd-slet', NULL) OR pg_temp.sn_holder('daa-steder-struktur', NULL)
+     OR pg_temp.sn_holder('daa-narrative-record-contract', NULL) THEN
+    RAISE EXCEPTION 'FEJL: en advisory-lås holdes allerede før afsnit struktur (et tidligere afsnit tog den)';
+  END IF;
+  INSERT INTO public.place(navn, type) VALUES ('Testsogn', 'sogn') RETURNING id INTO v_s;
+  INSERT INTO public.place(navn, type) VALUES ('Andetsogn', 'sogn') RETURNING id INTO v_s2;
+  INSERT INTO public.place(navn, type, parent_id, lat, lon, koord_kilde, wikidata_qid, koord_sikkerhed)
+    VALUES ('Testherregård', 'gods', v_s, 55.3, 10.3, 'wikidata', 'Q990000301', 'sikker') RETURNING id INTO v_h;
+  INSERT INTO public.place(navn, type, parent_id) VALUES ('Testmark', 'region', v_s) RETURNING id INTO v_m;
+  INSERT INTO public.place(navn, type) VALUES ('Testhovedgård', 'gods') RETURNING id INTO v_hg;
+  INSERT INTO public.place(navn, type) VALUES ('Strukturby', 'by') RETURNING id INTO v_by;
+  INSERT INTO public.estate(navn) VALUES ('Testgods en') RETURNING id INTO v_e1;
+  INSERT INTO public.estate(navn) VALUES ('Testgods to') RETURNING id INTO v_e2;
+  INSERT INTO public.estate(navn) VALUES ('Testgods tre') RETURNING id INTO v_e3;
+  INSERT INTO public.estate(navn, sted_id) VALUES ('Testherregård', v_s) RETURNING id INTO v_e4;
+  INSERT INTO sn_id VALUES ('st_s', v_s), ('st_s2', v_s2), ('st_h', v_h), ('st_m', v_m), ('st_hg', v_hg), ('st_by', v_by),
+    ('st_e1', v_e1), ('st_e2', v_e2), ('st_e3', v_e3), ('st_e4', v_e4);
+END
+$t13a$;
+
+-- 13b. Uden lås: hjælperne (i et aktivt sæt), assert og låsefunktionen afviser med STEDER_STRUKTUR_MANGLER; kun
+-- fortryd/slet-låsen (uden strukturlåsen) er heller ikke nok for hjælperne. Intet skrevet.
+DO $t13b$
+BEGIN
+  PERFORM pg_temp.sn_saet();
+  PERFORM pg_temp.sn_afvist_ejer('saet_stedkoordinat uden lås',
+    format($q$SELECT private.saet_stedkoordinat(%s, 55.1, 12.1, 'redaktoer', NULL, 'sikker', NULL)$q$, pg_temp.sn_id('st_by')),
+    '55000', 'STEDER_STRUKTUR_MANGLER');
+  PERFORM pg_temp.sn_afvist_ejer('opret_godssted uden lås',
+    format($q$SELECT private.opret_godssted(ARRAY[%s]::bigint[], 'Nyt testgodssted', NULL, 'gods', NULL)$q$, pg_temp.sn_id('st_e1')),
+    '55000', 'STEDER_STRUKTUR_MANGLER');
+  PERFORM pg_temp.sn_afvist_ejer('assert_steder_struktur uden lås',
+    'SELECT private.assert_steder_struktur()', '55000', 'STEDER_STRUKTUR_MANGLER');
+  PERFORM pg_temp.sn_afvist_ejer('steder_struktur_laas uden fortryd/slet-lås',
+    'SELECT private.steder_struktur_laas()', '55000', 'STEDER_STRUKTUR_MANGLER');
+  BEGIN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet', 0));
+    PERFORM pg_temp.sn_afvist_ejer('saet_stedkoordinat med kun fortryd/slet-låsen',
+      format($q$SELECT private.saet_stedkoordinat(%s, 55.1, 12.1, 'redaktoer', NULL, 'sikker', NULL)$q$, pg_temp.sn_id('st_by')),
+      '55000', 'STEDER_STRUKTUR_MANGLER');
+    PERFORM pg_temp.sn_afvist_ejer('opret_godssted med kun fortryd/slet-låsen',
+      format($q$SELECT private.opret_godssted(ARRAY[%s]::bigint[], 'Nyt testgodssted', NULL, 'gods', NULL)$q$, pg_temp.sn_id('st_e1')),
+      '55000', 'STEDER_STRUKTUR_MANGLER');
+    RAISE EXCEPTION USING ERRCODE = 'SNT03';
+  EXCEPTION WHEN SQLSTATE 'SNT03' THEN NULL;
+  END;
+  PERFORM set_config('app.change_set_id', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  IF (SELECT lat FROM public.place WHERE id = pg_temp.sn_id('st_by')) IS NOT NULL
+     OR (SELECT godssted_id FROM public.estate WHERE id = pg_temp.sn_id('st_e1')) IS NOT NULL
+     OR EXISTS (SELECT 1 FROM public.place WHERE navn = 'Nyt testgodssted') THEN
+    RAISE EXCEPTION 'FEJL: et kald uden strukturlås skrev noget';
+  END IF;
+  IF pg_temp.sn_holder('daa-fortryd-slet', NULL) OR pg_temp.sn_holder('daa-steder-struktur', NULL) THEN
+    RAISE EXCEPTION 'FEJL: en lås fra 13b holdes stadig';
+  END IF;
+END
+$t13b$;
+
+-- 13c. Låsefunktionen accepterer fortryd/slet-låsen delt eller eksklusivt og narrativkontraktlåsen (personsletningen),
+-- og tager så strukturlåsen eksklusivt; assert er derefter grøn. Hver forudsætning i sin egen undertransaktion.
+DO $t13c$
+DECLARE v_forud text;
+BEGIN
+  FOREACH v_forud IN ARRAY ARRAY['fortryd-delt', 'fortryd-eksklusiv', 'kontrakt-delt'] LOOP
+    BEGIN
+      CASE v_forud
+        WHEN 'fortryd-delt' THEN PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet', 0));
+        WHEN 'fortryd-eksklusiv' THEN PERFORM pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet', 0));
+        ELSE PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract', 0));
+      END CASE;
+      PERFORM private.steder_struktur_laas();
+      PERFORM private.steder_struktur_laas();  -- re-entrant
+      PERFORM private.assert_steder_struktur();
+      IF NOT pg_temp.sn_holder('daa-steder-struktur', 'ExclusiveLock') THEN
+        RAISE EXCEPTION 'FEJL: strukturlåsen holdes ikke eksklusivt efter %', v_forud;
+      END IF;
+      RAISE EXCEPTION USING ERRCODE = 'SNT03';
+    EXCEPTION WHEN SQLSTATE 'SNT03' THEN NULL;
+    END;
+  END LOOP;
+  IF pg_temp.sn_holder('daa-steder-struktur', NULL) OR pg_temp.sn_holder('daa-fortryd-slet', NULL)
+     OR pg_temp.sn_holder('daa-narrative-record-contract', NULL) THEN
+    RAISE EXCEPTION 'FEJL: en lås fra 13c holdes stadig';
+  END IF;
+END
+$t13c$;
+
+-- 13d. Med låsene i rækkefølge: hjælperne virker som før; opret_godssted uden p_place_id afviser kun en præcis dublet
+-- (samme normaliserede navn + forælder + type → PLACE_DUBLET, id i DETAIL); samme navn og forælder med en anden eller
+-- ingen type er et andet sted (nyt sted, det eksisterende røres ikke); intet eksisterende punkt, QID eller godssted
+-- overskrives; anden forælder og genbrug via p_place_id er uændret.
+DO $t13d$
+DECLARE v_d text; v_id bigint; v_cs bigint; v_foer text; v_foer_m text; v_ltom bigint;
+BEGIN
+  BEGIN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet', 0));
+    PERFORM private.steder_struktur_laas();
+    v_foer := (SELECT row(p.*)::text FROM public.place p WHERE p.id = pg_temp.sn_id('st_h'));
+
+    v_cs := pg_temp.sn_saet();
+    PERFORM private.saet_stedkoordinat(pg_temp.sn_id('st_by'), 55.1, 12.1, 'redaktoer', NULL, 'sikker', NULL);
+    IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = pg_temp.sn_id('st_by') AND lat = 55.1 AND koord_kilde = 'redaktoer') THEN
+      RAISE EXCEPTION 'FEJL: saet_stedkoordinat med låsene skrev ikke punktet';
+    END IF;
+
+    PERFORM pg_temp.sn_saet();
+    v_d := pg_temp.sn_afvist_detalje('dublet (stort/småt, mellemrum, samme forælder)',
+      format($q$SELECT private.opret_godssted(ARRAY[%s]::bigint[], '  TESTherregård ', NULL, 'gods', %s)$q$,
+             pg_temp.sn_id('st_e1'), pg_temp.sn_id('st_s')), '23505', 'PLACE_DUBLET');
+    IF v_d IS NULL OR strpos(v_d, pg_temp.sn_id('st_h')::text) = 0 THEN
+      RAISE EXCEPTION 'FEJL: PLACE_DUBLET bærer ikke stedets id i DETAIL (%)', v_d;
+    END IF;
+    v_d := pg_temp.sn_afvist_detalje('dublet uden forælder (blød bindestreg)',
+      format($q$SELECT private.opret_godssted(ARRAY[%s]::bigint[], E'Testhoved­gård', NULL, 'gods', NULL)$q$,
+             pg_temp.sn_id('st_e1')), '23505', 'PLACE_DUBLET');
+    IF v_d IS NULL OR strpos(v_d, pg_temp.sn_id('st_hg')::text) = 0 THEN
+      RAISE EXCEPTION 'FEJL: PLACE_DUBLET uden forælder bærer ikke stedets id i DETAIL (%)', v_d;
+    END IF;
+    IF (SELECT godssted_id FROM public.estate WHERE id = pg_temp.sn_id('st_e1')) IS NOT NULL
+       OR (SELECT row(p.*)::text FROM public.place p WHERE p.id = pg_temp.sn_id('st_h')) IS DISTINCT FROM v_foer
+       OR (SELECT count(*) FROM public.place WHERE private.stedform_norm(navn) IN ('testherregård','testhovedgård','testmark')) <> 3 THEN
+      RAISE EXCEPTION 'FEJL: en afvist dublet skrev noget';
+    END IF;
+
+    -- Samme navn og forælder, anden type (her en region) eller ingen type (en landsby uden type): et andet sted, ingen
+    -- konflikt — et nyt gods-sted oprettes; det eksisterende steds række (punkt, QID, type) røres ikke.
+    v_foer_m := (SELECT row(p.*)::text FROM public.place p WHERE p.id = pg_temp.sn_id('st_m'));
+    v_id := private.opret_godssted(ARRAY[pg_temp.sn_id('st_e1')], 'testmark', NULL, 'gods', pg_temp.sn_id('st_s'));
+    IF v_id = pg_temp.sn_id('st_m') OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_id AND parent_id = pg_temp.sn_id('st_s')
+                                                       AND type = 'gods' AND navn = 'testmark')
+       OR (SELECT row(p.*)::text FROM public.place p WHERE p.id = pg_temp.sn_id('st_m')) IS DISTINCT FROM v_foer_m THEN
+      RAISE EXCEPTION 'FEJL: samme navn og forælder med anden type gav ikke et nyt sted (eller rørte det eksisterende)';
+    END IF;
+    INSERT INTO public.place(navn, parent_id, lat, lon, koord_kilde, wikidata_qid, koord_sikkerhed)
+      VALUES ('Testlandsby', pg_temp.sn_id('st_s'), 55.4, 10.4, 'wikidata', 'Q990000302', 'sikker') RETURNING id INTO v_ltom;
+    v_foer_m := (SELECT row(p.*)::text FROM public.place p WHERE p.id = v_ltom);
+    v_id := private.opret_godssted(ARRAY[pg_temp.sn_id('st_e1')], 'Testlandsby', NULL, 'gods', pg_temp.sn_id('st_s'));
+    IF v_id = v_ltom OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_id AND parent_id = pg_temp.sn_id('st_s')
+                                        AND type = 'gods' AND lat IS NULL AND wikidata_qid IS NULL)
+       OR (SELECT row(p.*)::text FROM public.place p WHERE p.id = v_ltom) IS DISTINCT FROM v_foer_m THEN
+      RAISE EXCEPTION 'FEJL: samme navn og forælder uden type gav ikke et nyt sted (eller rørte det eksisterende)';
+    END IF;
+
+    -- Samme navn under en anden forælder er ikke en dublet: nyt sted.
+    v_id := private.opret_godssted(ARRAY[pg_temp.sn_id('st_e2')], 'Testherregård', NULL, 'gods', pg_temp.sn_id('st_s2'));
+    IF v_id = pg_temp.sn_id('st_h') OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_id AND parent_id = pg_temp.sn_id('st_s2')
+                                                       AND type = 'gods' AND lat IS NULL AND wikidata_qid IS NULL) THEN
+      RAISE EXCEPTION 'FEJL: samme navn under en anden forælder gav ikke et nyt sted';
+    END IF;
+    -- Eksplicit genbrug via p_place_id: uændret (returnerer stedet; punkt og QID står).
+    PERFORM pg_temp.sn_saet();
+    v_id := private.opret_godssted(ARRAY[pg_temp.sn_id('st_e3')], NULL, pg_temp.sn_id('st_h'), 'gods', pg_temp.sn_id('st_s'));
+    IF v_id <> pg_temp.sn_id('st_h') OR (SELECT godssted_id FROM public.estate WHERE id = pg_temp.sn_id('st_e3')) <> v_id
+       OR (SELECT row(p.*)::text FROM public.place p WHERE p.id = v_id) IS DISTINCT FROM v_foer THEN
+      RAISE EXCEPTION 'FEJL: genbrug via p_place_id er ændret';
+    END IF;
+    PERFORM set_config('app.change_set_id', '', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    RAISE EXCEPTION USING ERRCODE = 'SNT03';
+  EXCEPTION WHEN SQLSTATE 'SNT03' THEN NULL;
+  END;
+  IF pg_temp.sn_holder('daa-steder-struktur', NULL) OR pg_temp.sn_holder('daa-fortryd-slet', NULL) THEN
+    RAISE EXCEPTION 'FEJL: en lås fra 13d holdes stadig';
+  END IF;
+END
+$t13d$;
+
+-- 13e. Indgangene: red_placer_gods for et gods, hvis navn og sted giver en eksisterende herregård, afvises med
+-- PLACE_DUBLET (herregårdens punkt og QID står; godset får intet godssted). red_placer_sted tager fortryd/slet-låsen
+-- delt og strukturlåsen eksklusivt og holder dem til transaktionens slutning.
+DO $t13e$
+DECLARE v_foer text; v_by bigint := pg_temp.sn_id('st_by');
+BEGIN
+  v_foer := (SELECT row(p.*)::text FROM public.place p WHERE p.id = pg_temp.sn_id('st_h'));
+  PERFORM pg_temp.sn_afvist('red_placer_gods med et eksisterende godssted af samme navn',
+    format($q$SELECT public.red_placer_gods(%s, 55.9, 10.9, 'omtrentlig')$q$, pg_temp.sn_id('st_e4')), '23505', 'PLACE_DUBLET');
+  IF (SELECT row(p.*)::text FROM public.place p WHERE p.id = pg_temp.sn_id('st_h')) IS DISTINCT FROM v_foer
+     OR (SELECT godssted_id FROM public.estate WHERE id = pg_temp.sn_id('st_e4')) IS NOT NULL THEN
+    RAISE EXCEPTION 'FEJL: red_placer_gods overskrev et eksisterende sted eller satte et godssted';
+  END IF;
+  BEGIN
+    PERFORM set_config('app.change_set_id', '', true);
+    PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+    SET LOCAL ROLE authenticated;
+    PERFORM public.red_placer_sted(v_by, 55.7, 12.7, 'sikker');
+    RESET ROLE;
+    IF NOT pg_temp.sn_holder('daa-fortryd-slet', 'ShareLock') OR NOT pg_temp.sn_holder('daa-steder-struktur', 'ExclusiveLock')
+       OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = pg_temp.sn_id('st_by') AND lat = 55.7) THEN
+      RAISE EXCEPTION 'FEJL: red_placer_sted holder ikke fortryd/slet-låsen delt og strukturlåsen eksklusivt (eller skrev ikke)';
+    END IF;
+    RAISE EXCEPTION USING ERRCODE = 'SNT03';
+  EXCEPTION WHEN SQLSTATE 'SNT03' THEN NULL;
+  END;
+  PERFORM set_config('app.change_set_id', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  IF pg_temp.sn_holder('daa-steder-struktur', NULL) OR pg_temp.sn_holder('daa-fortryd-slet', NULL) THEN
+    RAISE EXCEPTION 'FEJL: en lås fra 13e holdes stadig';
+  END IF;
+END
+$t13e$;
+
+-- 13f. Verify-kontrollen: hver funktion i public/private, der skriver place statisk eller kalder hjælperne, tager
+-- strukturlåsen eller asserter den (samme regel som verify-enheden steder-navneform; red_fortryd_change_set midlertidigt
+-- undtaget). En mutant uden låsen fanges.
+DO $t13f$
+DECLARE v_mangler text;
+BEGIN
+  CREATE FUNCTION private.sn_mutant_uden_laas(p_id bigint) RETURNS void LANGUAGE sql AS
+    'UPDATE public.place SET navn = navn WHERE id = p_id';
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_mangler
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname IN ('public', 'private')
+     AND (p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?place\M'
+          OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\(')
+     AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)'
+     AND p.proname <> 'red_fortryd_change_set';
+  IF v_mangler IS DISTINCT FROM 'private.sn_mutant_uden_laas(bigint)' THEN
+    RAISE EXCEPTION 'FEJL: låsekontrollen fandt % (ventede kun mutanten)', coalesce(v_mangler, 'ingen');
+  END IF;
+  DROP FUNCTION private.sn_mutant_uden_laas(bigint);
+END
+$t13f$;
+
 ROLLBACK;
 \echo 'OK test-steder-navneform'

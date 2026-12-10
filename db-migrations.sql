@@ -58522,6 +58522,268 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
 $kortred_7b_aaben$;
 REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 
+-- ===== steder-navneform: strukturlås (blok steder-navneform i db-migrations.sql) =====
+-- Stedstrukturen skrives serielt (steder fase 3): enhver vej, der opretter, omdøber, flytter eller sletter et sted eller
+-- ændrer parent_id/type, holder den eksklusive advisory-lås daa-steder-struktur. Låserækkefølgen ved alle indgange:
+-- daa-fortryd-slet (delt; eksklusiv i fortryd, efter narrativkontraktlåsen) → steder_struktur_laas() → tabel- og
+-- rækkelåse. Låsen tages ved indgangen (red_*-RPC'er, runbooks, datablokke), aldrig inde i hjælperne: de asserter kun.
+-- steder_struktur_laas kræver, at egen backend allerede holder fortryd/slet-låsen (delt eller eksklusiv) eller
+-- narrativkontraktlåsen (personsletningen) — ellers er rækkefølgen brudt (STEDER_STRUKTUR_MANGLER, 55000). Nøglerne
+-- findes i pg_locks som (classid << 32) | objid med objsubid 1 (bigint-nøgle). Låsen er re-entrant i transaktionen.
+CREATE OR REPLACE FUNCTION private.steder_struktur_laas()
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $steder_struktur_laas$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_locks l
+     WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1 AND l.granted
+       AND l.database = (SELECT d.oid FROM pg_database d WHERE d.datname = current_database())
+       AND (   (((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-fortryd-slet',0)
+                AND l.mode IN ('ShareLock','ExclusiveLock'))
+            OR ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-narrative-record-contract',0))) THEN
+    RAISE EXCEPTION 'STEDER_STRUKTUR_MANGLER: strukturlåsen tages efter fortryd/slet-låsen (eller narrativkontraktlåsen)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0));
+END
+$steder_struktur_laas$;
+REVOKE ALL ON FUNCTION private.steder_struktur_laas() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Hjælpernes vagt: egen backend holder strukturlåsen eksklusivt; ellers STEDER_STRUKTUR_MANGLER (55000).
+CREATE OR REPLACE FUNCTION private.assert_steder_struktur()
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $assert_steder_struktur$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_locks l
+     WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1 AND l.granted
+       AND l.mode = 'ExclusiveLock'
+       AND l.database = (SELECT d.oid FROM pg_database d WHERE d.datname = current_database())
+       AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-steder-struktur',0)) THEN
+    RAISE EXCEPTION 'STEDER_STRUKTUR_MANGLER: stedstrukturen skrives kun under strukturlåsen (private.steder_struktur_laas)'
+      USING ERRCODE = '55000';
+  END IF;
+END
+$assert_steder_struktur$;
+REVOKE ALL ON FUNCTION private.assert_steder_struktur() FROM PUBLIC,anon,authenticated,service_role;
+-- ===== slut: steder-navneform: strukturlås =====
+
+-- ===== steder-navneform: hjælperne og kortredaktørens indgange under strukturlåsen (schema.sql's kroppe ordret; ældre
+-- blokke længere oppe ville ellers lægge de gamle kroppe oven på schema.sql's på CI's migrationssti) =====
+CREATE OR REPLACE FUNCTION private.saet_stedkoordinat(p_place_id bigint, p_lat double precision, p_lon double precision,
+  p_kilde text, p_qid text, p_sikkerhed text, p_type text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $saet_stedkoordinat$
+BEGIN
+  IF coalesce(current_setting('app.change_set_id', true), '') = '' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INTET_SAET: saet_stedkoordinat kræver et aktivt ændringssæt (begin_change_set)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM private.assert_steder_struktur();
+  UPDATE public.place
+     SET lat = p_lat, lon = p_lon, koord_kilde = p_kilde, wikidata_qid = p_qid, koord_sikkerhed = p_sikkerhed,
+         type = coalesce(p_type, type)
+   WHERE id = p_place_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+END
+$saet_stedkoordinat$;
+REVOKE ALL ON FUNCTION private.saet_stedkoordinat(bigint,double precision,double precision,text,text,text,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.opret_godssted(p_estate_ids bigint[], p_navn text, p_place_id bigint, p_type text,
+  p_parent_id bigint)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $opret_godssted$
+DECLARE v_id bigint; v_ukendt bigint; v_kand_id bigint;
+BEGIN
+  IF coalesce(current_setting('app.change_set_id', true), '') = '' THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INTET_SAET: opret_godssted kræver et aktivt ændringssæt (begin_change_set)'
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM private.assert_steder_struktur();
+  IF p_type IS NULL OR p_type NOT IN ('gods','region') THEN
+    RAISE EXCEPTION 'KORT_SPOR2_GODSSTED_TYPE: et godssted er gods eller region (fik %)', coalesce(p_type,'NULL')
+      USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(cardinality(p_estate_ids), 0) = 0 THEN
+    RAISE EXCEPTION 'KORT_SPOR2_INGEN_GODSER: opret_godssted kræver mindst ét gods' USING ERRCODE = '22023';
+  END IF;
+  IF p_place_id IS NULL AND nullif(btrim(p_navn), '') IS NULL THEN
+    RAISE EXCEPTION 'KORT_SPOR2_NAVN_TOMT: et nyt godssted skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.estate e WHERE e.id = ANY(p_estate_ids) ORDER BY e.id FOR NO KEY UPDATE;
+  SELECT x.id INTO v_ukendt FROM unnest(p_estate_ids) x(id)
+   WHERE x.id IS NULL OR NOT EXISTS (SELECT 1 FROM public.estate e WHERE e.id = x.id) LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'KORT_SPOR2_GODS_UKENDT: gods % findes ikke', coalesce(v_ukendt::text,'NULL') USING ERRCODE = 'P0002';
+  END IF;
+  IF p_place_id IS NULL THEN
+    -- Kandidatkontrol under strukturlåsen: kun en præcis dublet afvises — samme normaliserede navn, samme forælder (også
+    -- ingen) og samme type. Et sted med samme navn og en anden eller ingen type (fx en landsby og et gods af samme navn
+    -- under ét sogn) er et andet sted og ingen konflikt her. Relative henvisningssteder er ikke kandidater. Genbrug sker
+    -- kun eksplicit via p_place_id, så et eksisterende steds punkt eller QID aldrig overskrives.
+    SELECT p.id INTO v_kand_id FROM public.place p
+     WHERE private.stedform_norm(p.navn) = private.stedform_norm(p_navn)
+       AND p.parent_id IS NOT DISTINCT FROM p_parent_id
+       AND p.type = p_type
+       AND p.type IS DISTINCT FROM 'relativ_henvisning'
+     ORDER BY p.id LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION 'PLACE_DUBLET: et sted med navnet % og samme forælder og type findes allerede (sted %)', p_navn, v_kand_id
+        USING ERRCODE = '23505', DETAIL = format('place_id=%s', v_kand_id),
+              HINT = 'Genbrug stedet (p_place_id) eller læg stederne sammen.';
+    END IF;
+    INSERT INTO public.place(navn, type, parent_id) VALUES (p_navn, p_type, p_parent_id) RETURNING id INTO v_id;
+  ELSE
+    UPDATE public.place p
+       SET type = p_type,
+           parent_id = CASE WHEN p.parent_id IS NULL AND p_parent_id IS NOT NULL AND p_parent_id <> p_place_id
+                            THEN p_parent_id ELSE p.parent_id END
+     WHERE p.id = p_place_id
+    RETURNING p.id INTO v_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'KORT_SPOR2_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+    END IF;
+  END IF;
+  -- Overskriver en eksisterende godssted_id; forudsætningen godssted_id IS NULL tjekker runneren under låsen (spec H8).
+  UPDATE public.estate SET godssted_id = v_id WHERE id = ANY(p_estate_ids);
+  RETURN v_id;
+END
+$opret_godssted$;
+REVOKE ALL ON FUNCTION private.opret_godssted(bigint[],text,bigint,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.red_placer_sted(p_place_id bigint, p_lat double precision, p_lon double precision,
+  p_sikkerhed text, p_fjern_qid boolean DEFAULT false)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_placer_sted$
+DECLARE v_navn text; v_type text; v_lat double precision; v_lon double precision; v_kilde text; v_sik text; v_qid text;
+  v_ny_lat double precision; v_ny_lon double precision; v_ny_kilde text; v_ny_sik text; v_ny_qid text; v_flyttet boolean;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT p.navn, p.type, p.lat, p.lon, p.koord_kilde, p.koord_sikkerhed, p.wikidata_qid
+    INTO v_navn, v_type, v_lat, v_lon, v_kilde, v_sik, v_qid
+    FROM public.place p WHERE p.id = p_place_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORTRED_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_type IN ('land','region') THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: et %-sted får ikke et punkt', v_type USING ERRCODE = '22023';
+  END IF;
+  IF (p_lat IS NULL) <> (p_lon IS NULL) THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde og længde skal begge gives eller begge udelades' USING ERRCODE = '22023';
+  END IF;
+  IF p_lat IS NULL THEN
+    IF p_sikkerhed IS NOT NULL THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed kan ikke gives, når punktet fjernes' USING ERRCODE = '22023';
+    END IF;
+  ELSE
+    -- BETWEEN er falsk for NaN og for ±Infinity.
+    IF NOT (p_lat BETWEEN -90 AND 90) OR NOT (p_lon BETWEEN -180 AND 180) THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde skal ligge i [-90, 90] og længde i [-180, 180]' USING ERRCODE = '22023';
+    END IF;
+    IF p_sikkerhed IS NULL OR p_sikkerhed NOT IN ('sikker','omtrentlig') THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed skal være sikker eller omtrentlig' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  IF private.kortred_7b_aaben('place', p_place_id) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_place_id
+      USING ERRCODE = '55000';
+  END IF;
+  IF p_lat IS NULL THEN
+    v_ny_lat := NULL; v_ny_lon := NULL; v_ny_sik := NULL; v_ny_kilde := 'redaktoer';
+  ELSE
+    v_flyttet := v_lat IS NULL OR v_lon IS NULL OR abs(p_lat - v_lat) > 1e-6 OR abs(p_lon - v_lon) > 1e-6;
+    IF v_flyttet THEN
+      v_ny_lat := p_lat; v_ny_lon := p_lon; v_ny_kilde := 'redaktoer';
+    ELSE
+      v_ny_lat := v_lat; v_ny_lon := v_lon; v_ny_kilde := v_kilde;
+    END IF;
+    v_ny_sik := p_sikkerhed;
+  END IF;
+  v_ny_qid := CASE WHEN coalesce(p_fjern_qid, false) THEN NULL ELSE v_qid END;
+  IF v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+     AND v_ny_kilde IS NOT DISTINCT FROM v_kilde AND v_ny_sik IS NOT DISTINCT FROM v_sik
+     AND v_ny_qid IS NOT DISTINCT FROM v_qid THEN
+    RETURN;  -- intet at ændre: intet ændringssæt
+  END IF;
+  -- Teksten følger det, der faktisk ændres: punkt fjernet / sat / flyttet, sikkerhed ændret, Wikidata-ID fjernet.
+  PERFORM begin_change_set('kortredaktoer',
+    CASE WHEN p_lat IS NULL AND v_lat IS NOT NULL THEN format('Fjernede punktet for sted %s (%s)', p_place_id, v_navn)
+         WHEN p_lat IS NOT NULL AND (v_lat IS NULL OR v_lon IS NULL) THEN format('Satte punktet for sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed)
+         WHEN p_lat IS NOT NULL AND v_flyttet THEN format('Flyttede punktet for sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed)
+         WHEN p_lat IS NOT NULL AND v_ny_sik IS DISTINCT FROM v_sik THEN format('Ændrede sikkerheden for sted %s (%s) til %s', p_place_id, v_navn, p_sikkerhed)
+         WHEN v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+              AND v_ny_sik IS NOT DISTINCT FROM v_sik AND v_ny_qid IS DISTINCT FROM v_qid
+           THEN format('Fjernede Wikidata-ID for sted %s (%s)', p_place_id, v_navn)  -- kun QID ændres
+         ELSE format('Rettede sted %s (%s)', p_place_id, v_navn) END
+    || CASE WHEN v_ny_qid IS DISTINCT FROM v_qid
+             AND NOT (v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+                      AND v_ny_sik IS NOT DISTINCT FROM v_sik)
+         THEN '; Wikidata-ID fjernet' ELSE '' END,
+    'place', p_place_id);
+  PERFORM private.saet_stedkoordinat(p_place_id, v_ny_lat, v_ny_lon, v_ny_kilde, v_ny_qid, v_ny_sik, NULL);
+END
+$red_placer_sted$;
+REVOKE ALL ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.red_placer_gods(p_estate_id bigint, p_lat double precision, p_lon double precision,
+  p_sikkerhed text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_placer_gods$
+DECLARE v_navn text; v_slags text; v_sted bigint; v_godssted bigint; v_id bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT e.navn, e.slags, e.sted_id, e.godssted_id INTO v_navn, v_slags, v_sted, v_godssted
+    FROM public.estate e WHERE e.id = p_estate_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORTRED_GODS_UKENDT: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_estate_id
+                AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; placér det i stedet', p_estate_id
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_slags = 'ikke_gods' THEN
+    RAISE EXCEPTION 'KORTRED_IKKE_GODS: gods % er markeret som ikke et gods', p_estate_id USING ERRCODE = '22023';
+  END IF;
+  IF v_godssted IS NOT NULL THEN
+    RAISE EXCEPTION 'KORTRED_HAR_GODSSTED: gods % har allerede et godssted (%); placér det via stedet', p_estate_id, v_godssted
+      USING ERRCODE = '55000';
+  END IF;
+  IF p_lat IS NULL OR p_lon IS NULL OR p_sikkerhed IS NULL THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde, længde og sikkerhed skal gives' USING ERRCODE = '22023';
+  END IF;
+  IF NOT (p_lat BETWEEN -90 AND 90) OR NOT (p_lon BETWEEN -180 AND 180) THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde skal ligge i [-90, 90] og længde i [-180, 180]' USING ERRCODE = '22023';
+  END IF;
+  IF p_sikkerhed NOT IN ('sikker','omtrentlig') THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed skal være sikker eller omtrentlig' USING ERRCODE = '22023';
+  END IF;
+  v_navn := btrim(v_navn);
+  IF v_navn IS NULL OR v_navn = '' THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: gods % har intet navn, så et godssted kan ikke oprettes', p_estate_id USING ERRCODE = '22023';
+  END IF;
+  IF private.kortred_7b_aaben('estate', p_estate_id) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: gods % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_estate_id
+      USING ERRCODE = '55000';
+  END IF;
+  -- Det nye godssted får godsets sted som forælder (parent_id); er det skrevet af en åben 7b-import, ville fortrydelsen blokere.
+  IF v_sted IS NOT NULL AND private.kortred_7b_aaben('place', v_sted) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: godsets sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_sted
+      USING ERRCODE = '55000';
+  END IF;
+  PERFORM begin_change_set('kortredaktoer',
+    format('Placerede gods %s (%s) på kortet (%s)', p_estate_id, v_navn, p_sikkerhed), 'estate', p_estate_id);
+  v_id := private.opret_godssted(ARRAY[p_estate_id], v_navn, NULL, 'gods', v_sted);
+  PERFORM private.saet_stedkoordinat(v_id, p_lat, p_lon, 'redaktoer', NULL, p_sikkerhed, NULL);
+  RETURN v_id;
+END
+$red_placer_gods$;
+REVOKE ALL ON FUNCTION public.red_placer_gods(bigint,double precision,double precision,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_placer_gods(bigint,double precision,double precision,text) TO authenticated;
+-- ===== slut: steder-navneform: hjælperne og indgangene =====
+
 -- ===== steder-navneform: læsning (view fact_steddetalje og red_sted_navneformer) =====
 -- Læsere får kun navneformens detalje (bogens præcisering: »koret«, »Det Kielmannseckske Gravkapel«), aldrig selve formen.
 -- Viewet er security_invoker, så RLS på fact_stedform og place_navneform (politikkerne i db-rls.sql) afgør synligheden:

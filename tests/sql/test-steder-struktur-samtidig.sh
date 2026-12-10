@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Steder fase 3 (#602), Task 3: strukturlåsen med to rigtige sessioner. Stedstrukturen skrives serielt bag den eksklusive
+# advisory-lås daa-steder-struktur, taget efter fortryd/slet-låsen (delt) og før tabel- og rækkelåse.
+# Forløb 1: session A tager låsene i rækkefølge (fortryd/slet delt → private.steder_struktur_laas()), skriver et punkt
+# med private.saet_stedkoordinat i sit eget ændringssæt og venter på et signal. Session B (redaktøren, rigtig klientrolle)
+# kalder red_placer_sted på samme sted. Positivt bevis (ikke tid): B er blokeret af netop A på en ikke-tildelt
+# advisory-lås med nøglen daa-steder-struktur (pg_blocking_pids + pg_locks). Signalet (UPDATE i en signaltabel)
+# slipper A, A committer, B gennemføres; ingen 40P01, begge exit 0, punktet er B's, to sæt.
+# (Forløb 2 — sammenlægning mod kortredaktøren — kommer i Task 5.)
+# Brug: bash tests/sql/test-steder-struktur-samtidig.sh <dbnavn>   (lokalt: sn_t3_…; CI: ci_steder_struktur)
+# Basen bygges som CI's friske sti (bootstrap → schema.sql → db-rls.sql) med en committet, opdigtet fixtur. Logs i en
+# mktemp-mappe under $RUNNER_TEMP (CI) eller $TMPDIR; kun forløbsnavne og koder på stdout.
+# Basen droppes KUN i CI (miljøvariablen CI sat) og kun efter succes; lokalt står den altid tilbage.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+DB=${1:?dbnavn}; [[ $DB =~ ^[a-z][a-z0-9_]{0,40}$ ]] || { echo "ugyldigt dbnavn" >&2; exit 2; }
+out=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:?TMPDIR mangler}}/sst.XXXXXX"); jobs=(); scen='build'
+RED_UID='11000000-0000-0000-0000-00000000ca03'
+exec 3>&1
+cleanup() {
+  rc=$?
+  psql -XAtq -d "$DB" -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND application_name LIKE 'sst_%' AND pid<>pg_backend_pid()" >/dev/null 2>&1 || true
+  for pid in ${jobs[@]+"${jobs[@]}"}; do wait "$pid" 2>/dev/null || true; done
+  if [ "$rc" = 0 ] && [ -n "${CI:-}" ]; then dropdb "$DB" >/dev/null 2>&1 || true; fi
+  [ "$rc" = 0 ] || printf '%s\nSTEDER_STRUKTUR_SAMTIDIG_FEJL (logs: %s)\n' "$scen" "$out" >&3
+  exit "$rc"
+}
+trap cleanup EXIT
+q() { env -u PGOPTIONS psql -Xq -v ON_ERROR_STOP=1 -d "$DB" "$@" >/dev/null 2>>"$out/build.log"; }
+a() { env -u PGOPTIONS psql -XAtq -v ON_ERROR_STOP=1 -d "$DB" -c "$1" 2>>"$out/build.log"; }
+fail() { echo "STEDER_STRUKTUR_SAMTIDIG_FAIL: $1" >&2; exit 1; }
+
+createdb "$DB"
+for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
+  PGOPTIONS='-c client_min_messages=warning' q -f "$f"
+done
+# Fixtur (committet, opdigtet): redaktøren, et sted og signaltabellen.
+q -c "BEGIN" -f tests/sql/fixtures/kalder-matrix.sql -c "SELECT pg_temp.km_kaldere()" \
+  -c "INSERT INTO public.place(id, navn, type) VALUES (-8301, 'Samtidigby', 'by')" \
+  -c "CREATE SCHEMA sst_test" \
+  -c "CREATE TABLE sst_test.signal(id int PRIMARY KEY, klar boolean NOT NULL)" \
+  -c "INSERT INTO sst_test.signal VALUES (1, false)" \
+  -c "COMMIT"
+
+start() {
+  local name=$1
+  printf '%s\n' "$2" > "$out/$scen-$name.sql"
+  ( if env -u PGOPTIONS psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -d "$DB" \
+      -c "SET application_name='sst_$name'; SET statement_timeout='20s'; SET deadlock_timeout='200ms';" \
+      -f "$out/$scen-$name.sql" >"$out/$scen-$name.log" 2>&1; then
+      printf '0'; else printf '%s' "$?"; fi ) >"$out/$scen-$name.rc" &
+  jobs+=("$!")
+}
+# Vent på en betingelse (positivt bevis, ikke tid): op til ~10 s i små skridt.
+vent() {
+  local k
+  for k in $(seq 1 200); do
+    [ "$(a "$1")" = t ] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+# A holder strukturlåsen (tildelt, eksklusiv) og venter i signal-løkken.
+a_holder() {
+  vent "SELECT EXISTS (SELECT 1 FROM pg_stat_activity s JOIN pg_locks l ON l.pid = s.pid
+    WHERE s.datname = current_database() AND s.application_name = 'sst_A'
+      AND l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted AND l.mode = 'ExclusiveLock'
+      AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-steder-struktur', 0))"
+}
+# B er blokeret af netop A på en ikke-tildelt advisory-lås med strukturlåsens nøgle.
+observe() {
+  vent "SELECT EXISTS (SELECT 1 FROM pg_stat_activity w JOIN pg_stat_activity b ON b.pid = ANY (pg_blocking_pids(w.pid))
+    WHERE w.datname = current_database() AND b.datname = current_database()
+      AND w.application_name = 'sst_$1' AND b.application_name = 'sst_$2'
+      AND EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = w.pid AND NOT l.granted AND l.locktype = 'advisory'
+                    AND l.objsubid = 1 AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('$3', 0)))"
+}
+finish() { for pid in ${jobs[@]+"${jobs[@]}"}; do wait "$pid" || true; done; jobs=(); }
+rc() { cat "$out/$scen-$1.rc" 2>/dev/null || echo X; }
+
+# --- Forløb 1: A (låsene + saet_stedkoordinat) holder; B (red_placer_sted) venter på strukturlåsen -------------------
+scen=forloeb1
+start A "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SELECT pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet', 0)) IS NULL;
+SELECT private.steder_struktur_laas() IS NULL;
+SELECT public.begin_change_set('steder_test', 'Samtidighed A (steder struktur)', 'place', -8301) IS NOT NULL;
+SELECT private.saet_stedkoordinat(-8301, 56.1, 11.1, 'redaktoer', NULL, 'sikker', NULL) IS NULL;
+DO \$v\$ BEGIN
+  WHILE NOT (SELECT klar FROM sst_test.signal WHERE id = 1) LOOP PERFORM pg_sleep(0.02); END LOOP;
+END \$v\$;
+COMMIT;"
+a_holder || fail "forløb 1: A fik ikke strukturlåsen"
+start B "BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$RED_UID', true) IS NOT NULL;
+SET LOCAL ROLE authenticated;
+SELECT public.red_placer_sted(-8301, 55.5, 10.5, 'omtrentlig') IS NULL;
+COMMIT;"
+observe B A daa-steder-struktur || fail "forløb 1: B blev ikke blokeret af A på strukturlåsen"
+# B har fået fortryd/slet-låsen delt (forenelig med A's delte) og venter kun på strukturlåsen: endnu intet committet.
+[ "$(a "SELECT (lat IS NULL)::text FROM public.place WHERE id = -8301")" = true ] || fail "forløb 1: et punkt er synligt før A committer"
+[ "$(a "SELECT count(*) FROM public.change_set WHERE subjekt_type = 'place' AND subjekt_id = -8301")" = 0 ] \
+  || fail "forløb 1: et sæt er synligt før A committer"
+a "UPDATE sst_test.signal SET klar = true WHERE id = 1" >/dev/null
+finish
+[ "$(rc A)" = 0 ] || fail "forløb 1: A fejlede (rc $(rc A))"
+[ "$(rc B)" = 0 ] || fail "forløb 1: B fejlede (rc $(rc B))"
+! grep -q '40P01' "$out/$scen-A.log" "$out/$scen-B.log" || fail "forløb 1: baglås (40P01)"
+! grep -qE 'ERROR|FATAL' "$out/$scen-A.log" "$out/$scen-B.log" || fail "forløb 1: en session gav en fejl"
+[ "$(a "SELECT lat || '|' || lon || '|' || koord_kilde || '|' || koord_sikkerhed FROM public.place WHERE id = -8301")" = "55.5|10.5|redaktoer|omtrentlig" ] \
+  || fail "forløb 1: punktet er ikke B's: $(a "SELECT lat || '|' || lon FROM public.place WHERE id = -8301")"
+[ "$(a "SELECT count(*) FROM public.change_event WHERE tabel = 'place' AND row_pk->>'id' = '-8301'")" = 2 ] \
+  || fail "forløb 1: ventede to place-hændelser (A's og B's)"
+echo "forloeb1|A=0|B=0|B ventede på daa-steder-struktur hos A|ingen 40P01"
+
+echo "OK test-steder-struktur-samtidig"
