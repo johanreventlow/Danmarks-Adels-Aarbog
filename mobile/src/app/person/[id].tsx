@@ -50,7 +50,6 @@ export default function PersonScreen() {
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
   const setMe = useStore((s) => s.setMe);
-  const setFocus = useStore((s) => s.setFocus);
   const canonicalId = useStore((s) => s.canonicalId);
   const status = useStore((s) => s.status);
   const [bioExpanded, setBioExpanded] = useState(false);
@@ -423,15 +422,17 @@ export default function PersonScreen() {
         {/* Handlinger */}
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
           <Pressable accessibilityRole="button" style={[styles.action, styles.actionSecondary]} onPress={() => {
-            setFocus(person.id, 'dit');
-            useStore.getState().setDitTil(null);
+            const state = useStore.getState();
+            state.setVisning('familie', 'dit');
+            state.setFocus(person.id, 'dit');
+            state.setDitSammenlignAaben(false);
+            state.markerDitVistUdefra();
             router.dismissTo('/dit-stamtrae');
           }}>
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
           <Pressable accessibilityRole="button" style={[styles.action, styles.actionPrimary]} onPress={() => {
             if (meId) {
-              useStore.getState().setDitStart(null);
               router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
             } else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
           }}>

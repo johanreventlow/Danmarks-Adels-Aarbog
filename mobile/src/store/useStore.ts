@@ -21,16 +21,26 @@ import type { Aux, Geo, Model } from '../data/types';
 const ME_KEY = 'daa_me_id';
 const ME_ROLLE_KEY = 'daa_me_rolle';
 let meGeneration = 0;
+const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
+
+async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
+  try {
+    const [[, meId], [, rolle]] = await AsyncStorage.multiGet([ME_KEY, ME_ROLLE_KEY]);
+    return meId ? { meId, meRolle: rolle === 'forfar' ? 'forfar' : 'mig', harGemtMe: true } : intetGemtMe;
+  } catch {
+    return null;
+  }
+}
 // Stamtræets fokus (spec 2026-11-29-stamtrae-fokus): seneste fokus og »Senest set«, kun lokalt på enheden.
 const FOKUS_KEY = 'daa_trae_fokus';
 const SENEST_KEY = 'daa_senest_set';
-type FokusLager = { fokus: string | null; senest: string[]; mig: string | null };
+type FokusLager = { fokus: string | null; senest: string[] };
 async function laesFokusLager(): Promise<FokusLager> {
   try {
-    const [fokus, senest, mig] = await Promise.all([AsyncStorage.getItem(FOKUS_KEY), AsyncStorage.getItem(SENEST_KEY), AsyncStorage.getItem(ME_KEY)]);
-    return { fokus, senest: parseSenestSet(senest), mig };
+    const [fokus, senest] = await Promise.all([AsyncStorage.getItem(FOKUS_KEY), AsyncStorage.getItem(SENEST_KEY)]);
+    return { fokus, senest: parseSenestSet(senest) };
   } catch {
-    return { fokus: null, senest: [], mig: null };
+    return { fokus: null, senest: [] };
   }
 }
 
@@ -155,12 +165,12 @@ function traeMedStart(model: Model, focusId: string, rootId: string): TraeTilsta
   return { ...tomtTrae(), focusId, anchorId: focusId, snapPath: snap.path, snapDepth: snap.depth };
 }
 
-function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager) {
+function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, meId: string | null) {
   const stamfader = slaegtensStamfader(model) ?? rootId;
   const kanon = (id: string | null) => (id ? model.canonicalIdById?.[id] ?? id : null);
   // Ukendte id'er (fx en levende efter log-ud) springes over. Fokus, anker og spor starter samme sted.
   const start = vaelgStartFokus(
-    [kanon(lager.fokus), kanon(s.meId ?? lager.mig), stamfader, rootId],
+    [kanon(lager.fokus), kanon(meId), stamfader, rootId],
     (id) => !!model.byId[id],
   ) ?? rootId;
   const { activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
@@ -212,6 +222,7 @@ export type State = TraeTilstand & {
   ditStartId: string | null; // null følger meId
   ditTilId: string | null;
   ditSammenlignAaben: boolean;
+  ditVistUdefra: boolean;
   relA: string | null;
   relB: string | null;
 
@@ -249,7 +260,9 @@ export type State = TraeTilstand & {
   setDitStart: (id: string | null) => void;
   setDitTil: (id: string | null) => void;
   setDitSammenlignAaben: (aaben: boolean) => void;
+  markerDitVistUdefra: () => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
+  forladTrae: (trae: TraeNoegle) => void;
   gaaHjem: (trae: TraeNoegle) => void;
   gaaTil: (id: string, trae?: TraeNoegle) => void;
   setFocus: (id: string, trae?: TraeNoegle, opts?: { noter?: boolean }) => void;
@@ -318,6 +331,7 @@ export const useStore = create<State>((set, get) => ({
   ditStartId: null,
   ditTilId: null,
   ditSammenlignAaben: false,
+  ditVistUdefra: false,
   relA: null,
   relB: null,
   canonicalIdById: {},
@@ -352,7 +366,8 @@ export const useStore = create<State>((set, get) => ({
         return loadFromSupabase();
       });
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
-      const lager = await lagerP;
+      const meLaesning = meGeneration;
+      const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
       if (gen !== loadGeneration) return;
       // 6e-lagene (linjer pr. kanonisk linje, bogens kilder, udgaver) stemples på modellen som i web's loadModel —
       // og (batch 6) samme_som-afbildningen og bogens »forældre ukendt«, som familieblokkens rækker (byggFokusRaekker)
@@ -365,8 +380,11 @@ export const useStore = create<State>((set, get) => ({
       for (const [canon, prov] of Object.entries(res.mergedFrom)) {
         if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
       }
-      // Resolv et gemt (evt. alias-)meId til den kanoniske, så "mig" peger på den samlede person.
-      const me = get().meId;
+      const foer = get();
+      // Et live-valg under læsningen gælder med det samme. Eksempeltræets valg gælder kun i seed-modellen.
+      const { meId, meRolle, harGemtMe } = foer.source === 'live' && (meLaesning !== meGeneration || !gemtMe)
+        ? foer : gemtMe ?? intetGemtMe;
+      const kanoniskMe = meId ? (res.canonicalIdById[meId] ?? meId) : null;
       // Lazy geo-kæde: res.geo er EMPTY_GEO her (loadFromSupabase henter ikke place+fact ved
       // cold-start) — closuren stashes til et senere loadGeo()-kald ved første kort-brug.
       stashedLoadGeo = res.loadGeo;
@@ -390,12 +408,14 @@ export const useStore = create<State>((set, get) => ({
         storieBy: res.storieBy ?? {},
         feedPins: res.feedPins ?? [],
         rootId: res.rootId,
-        ...startTraeer(get(), model, res.rootId, lager),
+        ...startTraeer(foer, model, res.rootId, lager, kanoniskMe),
         relA: res.relAId,
         relB: res.relBId,
         canonicalIdById: res.canonicalIdById,
-        meId: me ? (res.canonicalIdById[me] ?? me) : me,
-        ditStartId: gyldigtDitStart(get(), model),
+        meId: kanoniskMe,
+        meRolle,
+        harGemtMe,
+        ditStartId: gyldigtDitStart(foer, model),
       });
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
       // på biosStatus. Stemples ind i en KOPI af modellen (spejl af web's withFeedBios), bundet til denne
@@ -425,7 +445,7 @@ export const useStore = create<State>((set, get) => ({
     } catch (e) {
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
       // Offline-fallback: indlejret Reventlow-seed, så appen ikke står blank.
-      const lager = await lagerP;
+      const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
       if (gen !== loadGeneration) return;
       const model: Model = { ...buildModel(SEED.db), ...SEED.udgaveLag };
       // SEED.geo er allerede fuldt bygget (intet loadGeo() at kalde) — geoLoaded:true gør
@@ -455,7 +475,7 @@ export const useStore = create<State>((set, get) => ({
         storieBy: {}, // SEED bærer ingen stories — historie-kort udelades
         feedPins: [], // SEED bærer ingen pins — feed'en vises ukurateret
         rootId: SEED.rootId,
-        ...startTraeer(get(), model, SEED.rootId, lager),
+        ...startTraeer(get(), model, SEED.rootId, lager, get().meId ?? gemtMe?.meId ?? null),
         relA: SEED.relAId,
         relB: SEED.relBId,
         canonicalIdById: {}, // seed har ingen samme_som
@@ -519,35 +539,32 @@ export const useStore = create<State>((set, get) => ({
 
   hydrateMe: async () => {
     const generation = meGeneration;
-    try {
-      const [[, me], [, rolle]] = await AsyncStorage.multiGet([ME_KEY, ME_ROLLE_KEY]);
-      if (generation !== meGeneration) return;
-      if (me) {
-        set({
-          harGemtMe: true,
-          meId: me,
-          meRolle: rolle === 'forfar' ? 'forfar' : 'mig',
-          ditStartId: me === get().meId ? get().ditStartId : null,
-        });
-      } else {
-        set({ harGemtMe: false });
-      }
-    } catch {
-      // ignore
+    const gemtMe = await laesGemtMe();
+    if (generation !== meGeneration || !gemtMe) return;
+    if (gemtMe.meId) {
+      set({
+        ...gemtMe,
+        ditStartId: gemtMe.meId === get().meId ? get().ditStartId : null,
+      });
+    } else {
+      set({ harGemtMe: false });
     }
   },
 
   setMe: async (id, rolle = 'mig') => {
-    meGeneration++;
+    const generation = ++meGeneration;
     const { source } = get();
     if (id) set({ meId: id, meRolle: rolle, ditStartId: null });
-    else set({ meId: null, meRolle: 'mig', ditStartId: null, ditTilId: null });
+    else set({
+      meId: null, meRolle: 'mig', ditStartId: null, ditTilId: null,
+      ditSammenlignAaben: false, ditVistUdefra: false,
+    });
     if (id) get().setFocus(get().canonicalId(id), 'dit');
     if (source !== 'live') return;
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
       else await AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
-      set({ harGemtMe: !!id });
+      if (generation === meGeneration) set({ harGemtMe: !!id });
     } catch {
       // ignore
     }
@@ -565,6 +582,14 @@ export const useStore = create<State>((set, get) => ({
   },
 
   setDitSammenlignAaben: (aaben) => set({ ditSammenlignAaben: aaben }),
+
+  markerDitVistUdefra: () => set({ ditVistUdefra: true }),
+
+  forladTrae: (trae) => {
+    const state = get();
+    noterUdgaaendeFokus(state, trae);
+    if (trae === 'dit' && state.ditVistUdefra) set({ ditVistUdefra: false });
+  },
 
   aktiverTrae: (noegle) => {
     const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } = get();

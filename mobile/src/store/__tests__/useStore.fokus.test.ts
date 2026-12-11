@@ -408,3 +408,35 @@ test('setDitStart ændrer ikke Dit stamtræs fokus', async () => {
   expect(s().ditStartId).toBe('303');
   expect(selectDitFokus(s())).toBe('101');
 });
+
+
+test.each(['2', null])('et valg i eksempeltræet overlever ikke tilbagevenden til live med gemt id %s', async (gemtId) => {
+  if (gemtId) await AsyncStorage.multiSet([['daa_me_id', gemtId], ['daa_me_rolle', 'forfar']]);
+  await s().hydrateMe();
+  mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('stadig offline'));
+  await s().load();
+  expect(s().source).toBe('seed');
+  await s().setMe('s3', 'mig');
+  s().setFocus('s1', 'dit');
+  s().gaaHjem('dit');
+  expect(s()).toMatchObject({ focusId: 's3', meId: 's3', meRolle: 'mig' });
+
+  const livePar: [string | null, string][] = [];
+  const afmeld = useStore.subscribe((state) => {
+    if (state.source === 'live' && state.status === 'ready') livePar.push([state.meId, state.meRolle]);
+  });
+  try {
+    mockLoad.mockResolvedValueOnce(svar());
+    await s().load();
+  } finally {
+    afmeld();
+  }
+
+  expect(s()).toMatchObject({
+    source: 'live', meId: gemtId, meRolle: gemtId ? 'forfar' : 'mig', focusId: gemtId ?? '1',
+  });
+  expect(livePar.length).toBeGreaterThan(0);
+  expect(livePar.every(([id, rolle]) => id === gemtId && rolle === (gemtId ? 'forfar' : 'mig'))).toBe(true);
+  expect(await AsyncStorage.getItem('daa_me_id')).toBe(gemtId);
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBe(gemtId ? 'forfar' : null);
+});

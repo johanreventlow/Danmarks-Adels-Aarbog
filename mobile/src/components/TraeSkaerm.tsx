@@ -5,7 +5,7 @@
 //  C · Spor      — fuldskærms native snap-scroll-spor (lodret=generation, vandret=søskende;
 //                  flydende momentum + snap til midte; haptik pr. landing).
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,7 +17,7 @@ import { TabTopBar } from '@/components/TabTopBar';
 import { TopBar } from '@/components/TopBar';
 import { Bundlinje } from '@/components/stamtrae/Bundlinje';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
-import { BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
+import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
@@ -35,6 +35,14 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   | { trae: 'dit'; fokus?: never; onVaelgTil: (id: string | null) => void }
   | { trae: 'slaegt'; fokus?: string; onVaelgTil?: never }
 ) {
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (trae !== 'slaegt') return;
+    return navigation.addListener('beforeRemove', () => {
+      if (navigation.isFocused()) useStore.getState().forladTrae('slaegt');
+    });
+  }, [navigation, trae]);
+
   const loadEpoch = useStore((s) => s.loadEpoch);
   const anvendt = useRef<{ id: string; loadEpoch: number } | null>(null);
   useFocusEffect(useCallback(() => {
@@ -70,14 +78,18 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const startId = useStore((s) => trae === 'dit' ? s.ditStartId ?? selectMeId(s) : null);
   const setDitStart = useStore((s) => s.setDitStart);
   const tilId = useStore((s) => trae === 'dit' ? s.ditTilId : null);
+  const ditVistUdefra = useStore((s) => s.ditVistUdefra);
+  const visSammenligning = useStore((s) => trae === 'dit' && s.ditSammenlignAaben);
+  const setDitSammenlignAaben = useStore((s) => s.setDitSammenlignAaben);
   const senestSet = useStore((s) => traeSlot(s, trae).senestSet);
   const gaaTil = useStore((s) => s.gaaTil);
   const [gaaTilAaben, setGaaTilAaben] = useState(false);
   const fokusId = useStore((s) => traeSlot(s, trae).focusId);
   const fokusperson = fokusId ? model?.byId[fokusId] : undefined;
-  const startperson = startId ? model?.byId[startId] : undefined;
-  const foersteGang = trae === 'dit' && !offlineMedGemtValg && !(meId && model?.byId[meId]);
-  const vej = useDitSlaegtsvej(foersteGang ? null : startId, tilId);
+  const fraNavn = startId ? model?.byId[startId]?.name ?? null : null;
+  const tilNavn = tilId ? model?.byId[tilId]?.name : undefined;
+  const foersteGang = trae === 'dit' && !ditVistUdefra && !offlineMedGemtValg && !(meId && model?.byId[meId]);
+  const vej = useDitSlaegtsvej(visSammenligning ? startId : null, tilId);
   const startEtiket = startId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
   const selvSvar = startEtiket === 'Dig' ? 'Det er dig selv'
     : startEtiket === 'Din forfar' ? 'Det er din forfar' : 'Det er startpersonen';
@@ -94,11 +106,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     return gaaTilForslag(model, { hjem, rootId, senestSet });
   }, [model, trae, meId, meRolle, rootId, senestSet]);
   const [fraAaben, setFraAaben] = useState(false);
-  const [feltH, setFeltH] = useState<number | null>(null);
   const [bundlinjeH, setBundlinjeH] = useState<number | null>(null);
-  const visSammenligning = trae === 'dit' && erAktiv && (visning === 'familie' || !!vej) && !!startperson;
-  const sammenligningH = visSammenligning ? feltH : 0;
-  const bundH = sammenligningH === null || bundlinjeH === null ? null : sammenligningH + bundlinjeH;
 
   const soegefelt = !foersteGang && model && (
     <Soegefelt navn={fokusperson?.name ?? null} onPress={() => setGaaTilAaben(true)} />
@@ -135,9 +143,16 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
           {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
           {model && erAktiv && (
             <>
-              {vej ? (
-                <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket}
-                  feltH={(sammenligningH ?? 0) + (bundlinjeH ?? 0)} />
+              {trae === 'dit' && visSammenligning ? (
+                <ScrollView contentContainerStyle={{ paddingBottom: Space[5] + (bundlinjeH ?? 0) }}>
+                  <DitSlaegtsfelt navn={tilNavn} onPick={onVaelgTil} fraNavn={fraNavn}
+                    onVaelgFra={() => setFraAaben(true)} />
+                  {vej ? (
+                    <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} />
+                  ) : (
+                    <Body accessibilityLiveRegion="polite" style={styles.foerValg}>Vælg Fra og Til for at se slægtskabet.</Body>
+                  )}
+                </ScrollView>
               ) : visning === 'slaegtled' ? (
                 <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
               ) : visning === 'generationer' ? (
@@ -146,16 +161,17 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
                     linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 </View>
               ) : (
-                <VariantA key={fokusId} model={model} insets={insets} feltH={bundH} />
+                <VariantA key={fokusId} model={model} insets={insets} feltH={bundlinjeH} />
               )}
               <View style={styles.bundKontroller}>
-                {visSammenligning && (
-                  <View style={styles.sammenligning} onLayout={(e) => setFeltH(e.nativeEvent.layout.height)}>
-                    <DitSlaegtsfelt navn={vej?.til.name} onPick={onVaelgTil}
-                      fraNavn={startperson.name} onVaelgFra={() => setFraAaben(true)} />
-                  </View>
-                )}
-                <Bundlinje visning={visning} onVisning={(v) => setVisning(v, trae)}
+                <Bundlinje visning={visning} onVisning={(v) => {
+                    if (trae === 'dit' && visSammenligning) setDitSammenlignAaben(false);
+                    setVisning(v, trae);
+                  }}
+                  slaegtskab={trae === 'dit' ? {
+                    aaben: visSammenligning,
+                    onPress: () => setDitSammenlignAaben(!visSammenligning),
+                  } : undefined}
                   onLayout={(e) => setBundlinjeH(e.nativeEvent.layout.height)} />
               </View>
             </>
@@ -804,7 +820,7 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, se
 
 const styles = StyleSheet.create({
   bundKontroller: { position: 'absolute', left: 0, right: 0, bottom: 0, ...Shadow.card, shadowOffset: { width: 0, height: -1 } },
-  sammenligning: { backgroundColor: Colors.surfaceRaised },
+  foerValg: { marginHorizontal: Space[4], marginTop: Space[3] },
   vandretRaekke: { flexDirection: 'row', gap: Space[1] },
   boerneKnapper: { flexDirection: 'row', justifyContent: 'space-between' },
   traeKnap: {
