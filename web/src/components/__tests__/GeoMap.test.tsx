@@ -190,7 +190,7 @@ describe('GeoMap (kort spor 4)', () => {
     const { udloes, setText, data } = await monter(punkter);
     expect(data['kort-steder'].features).toHaveLength(1);
     udloes('mousemove', 'kort-steder', klik(kirke));
-    expect(setText).toHaveBeenCalledWith(expect.stringContaining('Testrup Kirke (kapellet)'));
+    expect(setText).toHaveBeenCalledWith(expect.stringContaining('Testrup Kirke (koret, kapellet)'));
     act(() => udloes('click', 'kort-steder', klik(kirke)));
     expect(screen.getByRole('dialog', { name: 'Testrup Kirke' })).toBeTruthy();
     expect(screen.getByText('Testrup Kirke (koret)')).toBeTruthy();

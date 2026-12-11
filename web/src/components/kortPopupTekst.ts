@@ -34,7 +34,8 @@ export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | nul
   }
   const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
   const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
-  const begivenheder = sted.begivenheder?.some((p) => p.detalje?.trim()) ? sted.begivenheder.map(stedEtiket) : [];
-  const etiketter = begivenheder.length ? ` · ${[...new Set(begivenheder)].join(' · ')}` : '';
-  return `${sted.navn}${antal}${etiketter}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
+  // Bogens detaljer samles i én parentes efter stedets navn: »Testrup Kirke (koret, kapellet)«.
+  const detaljer = [...new Set((sted.begivenheder ?? []).flatMap((p) => (p.detalje?.trim() ? [p.detalje.trim()] : [])))];
+  const navn = detaljer.length ? `${sted.navn} (${detaljer.join(', ')})` : sted.navn;
+  return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
 }

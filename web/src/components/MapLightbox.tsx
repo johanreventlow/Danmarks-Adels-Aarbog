@@ -59,7 +59,8 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
         <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}
           style={{
             width: 'min(1100px, 92vw)', boxSizing: 'border-box', maxHeight: '25vh', overflowY: 'auto',
-            flexShrink: 0, margin: '8px 0 0', padding: '0 0 0 24px', color: T.inkOnInverse,
+            flexShrink: 0, margin: '10px 0 0', padding: 0, listStyle: 'none', color: T.inkOnInverse,
+            fontFamily: T.sans, fontSize: 14, lineHeight: '22px',
           }}>
           {begivenheder.map((p, i) => (
             <li key={p.factId ?? i}>
