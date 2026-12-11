@@ -315,10 +315,12 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
 
 ## Faneikoner *(rev. 2)*
 
-- **Dit stamtræ:** Ionicons `git-network-outline` afløses af træet T3 fra lærredet: bølget løvkrone, stamme og
-  rødder. Det er tegnet som streg i 24-viewBox som `BorgIcon` og `SkjoldIcon` (strøg 1.6, runde ender og hjørner):
-  `M8 14.5c-2.6 0-4.3-1.8-4.3-4 0-1.8 1.2-3.2 2.9-3.6C7 4.7 9.2 3 12 3s5 1.7 5.4 3.9c1.7.4 2.9 1.8 2.9 3.6 0 2.2-1.7 4-4.3 4z`
-  og `M12 14.5V19M12 19c-1 1.2-2.4 1.9-4 2M12 19c1 1.2 2.4 1.9 4 2M10 11.5l2 2 2-2`.
+- **Dit stamtræ:** Ionicons `git-network-outline` afløses af træet »R3 · Fem rødder i vifte« fra lærredet
+  (projektejeren 11/12): lav bølget løvkrone, kort stamme og fem rødder i vifte. Det er tegnet som streg i
+  24-viewBox som `BorgIcon` og `SkjoldIcon` (strøg 1.6, runde ender og hjørner), tre stier:
+  `M8 12c-2.5 0-4.3-1.5-4.3-3.4 0-1.5 1.1-2.7 2.7-3C6.8 3.8 9.1 2.5 12 2.5s5.2 1.3 5.6 3.1c1.6.3 2.7 1.5 2.7 3 0 1.9-1.8 3.4-4.3 3.4z`,
+  `M10 9.2l2 2 2-2M12 12v3.5` og
+  `M12 15.5c-1.5 1.4-4 2.2-7 2.4M12 15.5c1.5 1.4 4 2.2 7 2.4M12 15.5c-.8 2-2.2 3.6-4 5M12 15.5c.8 2 2.2 3.6 4 5M12 15.5V21`.
 - **Slægterne:** Skjoldet får et lille udfyldt hjerte i samme farve som resten af ikonet (følger fanens farve:
   grå inaktiv, bordeaux aktiv). Valgt variant (projektejeren 11/12): »H1 · lavere« på lærredet, dvs. hjertet
   midt på i bredden og sænket 1,4 enheder i forhold til første udkast. Hjertets sti i 24-viewBox:
