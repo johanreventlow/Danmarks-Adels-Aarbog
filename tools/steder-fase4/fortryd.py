@@ -17,6 +17,7 @@ Fortryd-SQL'en bruger blokkens hjælpere i sqlblok.py (aktørtjek, literaler, di
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -66,8 +67,40 @@ def laes_kvitteringer(tekst: str) -> list:
     return ud
 
 
+BEVIS = re.compile(r"^STEDER_FASE4_BEVIS (.*)$")
+
+
+def laes_bevis(tekst: str) -> dict:
+    """Præcis én STEDER_FASE4_BEVIS-linje i udskriften; felterne (nøgle=værdi) som ordbog."""
+    linjer = [l for l in tekst.splitlines() if l.startswith("STEDER_FASE4_BEVIS")]
+    if len(linjer) != 1:
+        raise _kvit_fejl("bevis")
+    m = BEVIS.match(linjer[0])
+    if not m:
+        raise _kvit_fejl("bevis")
+    felter = {}
+    for del_ in m.group(1).split(" "):
+        n, s, v = del_.partition("=")
+        if not s or n in felter:
+            raise _kvit_fejl("bevis")
+        felter[n] = v
+    return felter
+
+
+def afstem_bevis(plan_sha: str, bevis: dict, kvit: list) -> None:
+    """Beviset (kørslens sidste linje) skal høre til den givne plan.json og præcis de kvitteringer, der er givet."""
+    saet = [k["saet"] for k in kvit]
+    ok = (bevis.get("plan") == plan_sha and bevis.get("saet") == str(len(saet))
+          and bevis.get("foerste") == str(min(saet, default="")) and bevis.get("sidste") == str(max(saet, default="")))
+    if not ok:
+        raise _kvit_fejl("bevis")
+
+
 def afstem(plan: dict, kvit: list) -> list:
-    """Kvitteringen skal være præcis de sæt, planen forventer (ét pr. muterende kald), i kørselsrækkefølge."""
+    """Kvitteringen skal være præcis de sæt, planen forventer (ét pr. muterende kald), i kørselsrækkefølge.
+    Kørslen er én transaktion, så alle linjer har samme oprettet-tidspunkt."""
+    if len({k["oprettet"] for k in kvit}) > 1:
+        raise _kvit_fejl("oprettet")
     forventet = {k["nr"]: str(k["afgoerelse"]) for k in plan["kald"] if plan["forventet"]["saet"][str(k["nr"])]}
     set_kald = set()
     set_saet = set()
@@ -250,7 +283,9 @@ def fortryd(udskrift: Path, plan: Path, foer: Path, ud: Path, afgoerelse: str | 
             raise SystemExit(f"STEDER_FASE4_STI: filen findes allerede: {p}")
     plan_d = json.loads(Path(plan).read_text(encoding="utf-8"))
     foer_d = json.loads(Path(foer).read_text(encoding="utf-8"))
-    kvit = laes_kvitteringer(Path(udskrift).read_text(encoding="utf-8"))
+    tekst = Path(udskrift).read_text(encoding="utf-8")
+    kvit = laes_kvitteringer(tekst)
+    afstem_bevis(hashlib.sha256(Path(plan).read_bytes()).hexdigest(), laes_bevis(tekst), kvit)
     sql = byg_fortryd(plan_d, foer_d, kvit, afgoerelse).encode("utf-8")
     sha = ind.skriv_privat(ud, sql)
     ind.skriv_privat(Path(str(ud) + ".sha256"), f"{sha}  {ud.name}\n".encode())

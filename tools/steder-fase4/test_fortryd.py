@@ -2,6 +2,7 @@
 
 Fortrydelsens opførsel mod en rigtig base testes af tests/sql/test-steder-fase4.sh (A-fortryd og G); her testes filens
 form, kvitteringsafstemningen og CLI'en."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -59,10 +60,13 @@ def verden(tmp_path, rod):
     return plan, foer, kvit, rod / "ud" / "plan.json", stier[3]
 
 
-def _udskrift(kvit: list) -> str:
+def _udskrift(kvit: list, plan_sti, **bevis) -> str:
+    felt = {"plan": hashlib.sha256(Path(plan_sti).read_bytes()).hexdigest(), "saet": str(len(kvit)),
+            "foerste": str(min(k["saet"] for k in kvit)), "sidste": str(max(k["saet"] for k in kvit)), **bevis}
     return "SET\n" + "".join(
         f"STEDER_FASE4_KVITTERING {k['kald']} {k['afgoerelse']} {k['saet']} {k['actor']} {k['oprettet']} {k['digest']}\n"
-        for k in kvit) + "STEDER_FASE4_BEVIS tilstand=skriv input=x plan=y kald=5 saet=4 foerste=101 sidste=105\n"
+        for k in kvit) + (f"STEDER_FASE4_BEVIS tilstand=skriv input=x plan={felt['plan']} kald=5 saet={felt['saet']} "
+                          f"foerste={felt['foerste']} sidste={felt['sidste']}\n")
 
 
 def _cli(args, rod_):
@@ -143,7 +147,7 @@ def test_manglende_kvittering_afvises(verden, rod):
     # CLI: intet skrives, når en linje mangler eller har et forkert format.
     ud = rod / "f" / "fortryd.sql"
     udskr = rod / "k.txt"
-    udskr.write_text(_udskrift(kvit[:-1]))
+    udskr.write_text(_udskrift(kvit[:-1], plan_sti))
     r = _cli([udskr, plan_sti, foer_sti, ud], rod)
     assert r.returncode != 0 and "STEDER_FASE4_FORTRYD_KVITTERING" in r.stderr and not ud.exists()
     with pytest.raises(SystemExit, match=r"^STEDER_FASE4_FORTRYD_KVITTERING"):
@@ -192,7 +196,7 @@ def test_enkelt_afgoerelse(verden):
 def test_cli_skriver_privat_med_sha_og_overskriver_ikke(verden, rod):
     plan, foer, kvit, plan_sti, foer_sti = verden
     udskr = rod / "k.txt"
-    udskr.write_text(_udskrift(kvit))
+    udskr.write_text(_udskrift(kvit, plan_sti))
     ud = rod / "f" / "fortryd.sql"
     r = _cli([udskr, plan_sti, foer_sti, ud], rod)
     assert r.returncode == 0, r.stderr
@@ -211,3 +215,32 @@ def test_cli_skriver_privat_med_sha_og_overskriver_ikke(verden, rod):
     r4 = _cli([udskr, plan_sti, foer_sti, ud2, "--afgoerelse", kvit[0]["afgoerelse"]], rod)
     assert r4.returncode == 0, r4.stderr
     assert ud2.read_text() == fd.byg_fortryd(plan, foer, kvit, kvit[0]["afgoerelse"])
+
+
+def test_forskellig_oprettet_afvises(verden):
+    plan, foer, kvit, *_ = verden
+    ond = [{**kvit[0], "oprettet": "2026-01-01T00:00:00.123457Z"}] + kvit[1:]
+    with pytest.raises(SystemExit, match=r"^STEDER_FASE4_FORTRYD_KVITTERING oprettet$"):
+        fd.byg_fortryd(plan, foer, ond)
+
+
+def test_bevis_skal_passe_til_plan_og_kvitteringer(verden, rod):
+    plan, foer, kvit, plan_sti, foer_sti = verden
+    ud = rod / "f" / "fortryd.sql"
+    udskr = rod / "k.txt"
+    for aendring in ({"plan": "0" * 64}, {"saet": "999"}, {"foerste": "1"}, {"sidste": "1"}):
+        udskr.write_text(_udskrift(kvit, plan_sti, **aendring))
+        r = _cli([udskr, plan_sti, foer_sti, ud], rod)
+        assert r.returncode != 0 and "STEDER_FASE4_FORTRYD_KVITTERING bevis" in r.stderr and not ud.exists(), aendring
+    # Intet bevis, eller to, afvises.
+    ren = "".join(l for l in _udskrift(kvit, plan_sti).splitlines(True) if "BEVIS" not in l)
+    for tekst in (ren, _udskrift(kvit, plan_sti) + _udskrift(kvit, plan_sti).splitlines()[-1] + "\n"):
+        udskr.write_text(tekst)
+        r = _cli([udskr, plan_sti, foer_sti, ud], rod)
+        assert r.returncode != 0 and "STEDER_FASE4_FORTRYD_KVITTERING bevis" in r.stderr
+    # Forskellig oprettet via CLI.
+    udskr.write_text(_udskrift(kvit, plan_sti).replace(OPRETTET, "2026-01-01T00:00:00.999999Z", 1))
+    r = _cli([udskr, plan_sti, foer_sti, ud], rod)
+    assert r.returncode != 0 and "STEDER_FASE4_FORTRYD_KVITTERING oprettet" in r.stderr
+    udskr.write_text(_udskrift(kvit, plan_sti))
+    assert _cli([udskr, plan_sti, foer_sti, ud], rod).returncode == 0
