@@ -263,10 +263,12 @@ class _Oploeser:
         h = self.handling.get(pid)
         if h in ("sammenlaeg", "pr_faktum"):
             return True
+        s = self.steder[ref]
+        fp = None if s.get("parent_id") is None else str(s["parent_id"])
+        if fp is not None and fp in self.merge:
+            return True  # forælderen lægges sammen: sammenlægningen omhænger stedet til et andet sted
         if h in ("behold", "omdoeb"):
-            s = self.steder[ref]
             navn, typ, parent = self.omdoeb_maal(pid)
-            fp = None if s.get("parent_id") is None else str(s["parent_id"])
             return (norm(navn), typ, parent) != (s.get("norm"), s.get("type"), fp)
         return False
 
@@ -281,7 +283,7 @@ class _Oploeser:
             if norm(navn) != n:
                 continue
             _, ptyp, pparent = self.omdoeb_maal(pid)
-            if pparent != parent:
+            if (None if pparent is None else self.endemaal(pparent)) != parent:
                 continue
             if ptyp != typ:
                 raise regel(1, f"{hvor}: samme navn og forælder som sted {pid} efter omdøbning, men anden type")
@@ -292,12 +294,17 @@ class _Oploeser:
             return bundet.pop()
         # Et eksisterende sted med samme nøgle i før-billedet, hvis nøgle ændres i kørslen: red_opret_sted ville
         # genbruge det, før det omdøbes, lægges sammen eller gøres relativt.
+        # Regel 1 med opløste forældre: et eksisterende sted, der via en sammenlægning af dets forælder ender under
+        # samme (opløste) forælder med samme navn og type, ville blive en dublet af det nye sted.
         for ref, s in self.steder.items():
-            fp = None if s.get("parent_id") is None else str(s["parent_id"])
-            if s.get("type") == RELATIV or (s.get("norm"), s.get("type"), fp) != (n, typ, parent):
+            if s.get("type") == RELATIV or (s.get("norm"), s.get("type")) != (n, typ):
                 continue
-            if self._noeglen_aendres(ref):
-                raise regel("1b", f"{hvor}: nøglen rammer sted {ref}, hvis nøgle ændres i kørslen")
+            fp = None if s.get("parent_id") is None else str(s["parent_id"])
+            if fp == parent:
+                if self._noeglen_aendres(ref):
+                    raise regel("1b", f"{hvor}: nøglen rammer sted {ref}, hvis nøgle ændres i kørslen")
+            elif fp is not None and self.endemaal(fp) == parent:
+                raise regel("1b", f"{hvor}: sted {ref} ender under samme forælder efter en sammenlægning")
         return None
 
     def noegle(self, i):
@@ -325,6 +332,14 @@ class _Oploeser:
     # ---------- opløsning ----------
 
     def oploes(self):
+        # Fasernes rækkefølge er fast (spec'ens »Faste opløsningsregler«): nye steder -> omdøbninger/behold ->
+        # sammenlægninger (dybeste kilde først) -> pr_faktum. Rækkefølgen ændres ikke for at undgå en konflikt:
+        # nye steder skal findes, før de bruges som forælder; regel 5's flyt kører på stedets før-fakta, før
+        # sammenlægninger lægger fremmede fakta på det; og pr_faktum kører sidst, så alle endemål og lånte former
+        # findes. Konsekvens: en omdøbning til
+        # navnet på et søskende-sted, der først senere lægges sammen ind under samme forælder (eller omvendt), er
+        # ikke en dublet på omdøbningstidspunktet, men bliver det efter sammenlægningen. Det fanges af simuleringens
+        # sluttjek og stopper med REGEL 1; generatoren ombytter ikke kaldene.
         self.forbered()
         fase1, fase2, fase3, fase4 = [], [], [], []
 

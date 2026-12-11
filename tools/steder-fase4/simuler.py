@@ -15,8 +15,10 @@ beholder, når den flyttes ved en sammenlægning.
 from __future__ import annotations
 
 import importlib.util
+import math
 import sys
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 HER = Path(__file__).resolve().parent
@@ -53,15 +55,23 @@ class Forventet:
     koblinger: dict    # fact_id -> (ejer-ref, norm)
     detaljer: set      # {(fact_id, detalje)}
     offentlige: set    # delmængde af detaljer: kun fakta med offentlig: true
+    godser: dict       # estate_id -> (sted-ref, godssted-ref)
 
 
 def _r(x):
     return None if x is None else str(x)
 
 
-def _ord(ref):
-    """Sorteringsnøgle som id-orden: eksisterende id'er først (numerisk), nye efter oprettelse."""
-    return (0, int(ref), "") if not ref.startswith(("ny:", "nf:")) else (1, 0, ref)
+def _km(fra, til):
+    """Writerens haversine (red_sammenlaeg_sted): afstand i km afrundet til 3 decimaler, eller None uden punkt."""
+    if fra["lat"] is None or til["lat"] is None or fra["lon"] is None or til["lon"] is None:
+        return None
+    x = 2 * 6371.0088 * math.asin(math.sqrt(
+        math.sin(math.radians(til["lat"] - fra["lat"]) / 2) ** 2
+        + math.cos(math.radians(fra["lat"])) * math.cos(math.radians(til["lat"]))
+        * math.sin(math.radians(til["lon"] - fra["lon"]) / 2) ** 2))
+    # Postgres: double -> numeric (15 betydende cifre) -> round(…, 3), halvdelen væk fra nul.
+    return float(Decimal(f"{x:.15g}").quantize(Decimal("0.001"), rounding=ROUND_HALF_UP))
 
 
 class _Tilstand:
@@ -69,11 +79,14 @@ class _Tilstand:
         foer = inp.foer
         self.steder: dict = {}
         self.oprindelige: list = []
+        self.foer_noegle: dict = {}
         for s in foer.get("steder", []):
             ref = str(s["id"])
             self.oprindelige.append(ref)
             self.steder[ref] = {"navn": s.get("navn"), "type": s.get("type"), "parent": _r(s.get("parent_id")),
-                                "lat": s.get("lat"), "qid": s.get("wikidata_qid"), "norm": s.get("norm")}
+                                "lat": s.get("lat"), "lon": s.get("lon"), "qid": s.get("wikidata_qid"),
+                                "norm": s.get("norm"), "ord": (0, int(ref))}
+            self.foer_noegle[ref] = (s.get("norm"), s.get("type"), _r(s.get("parent_id")))
         self.nye_steder: list = []
         self.slettet: set = set()
         self.fakta = {int(f["id"]): _r(f.get("sted_id")) for f in foer.get("fakta", [])}
@@ -100,6 +113,10 @@ class _Tilstand:
                 self.ordlyd[fid] = (self.steder.get(sted) or {}).get("navn")
 
     # ---------- hjælpere ----------
+
+    def _ord(self, ref):
+        """Sorteringsnøgle som id-orden: eksisterende id'er (numerisk), derefter nye steder i oprettelsesorden."""
+        return self.steder[ref]["ord"]
 
     def ref(self, x, n_regel):
         if x is None:
@@ -202,7 +219,7 @@ class _Tilstand:
         self._foraelder_tjek(parent, 2)
         n = norm(navn)
         kand = sorted((r for r, s in self.steder.items()
-                       if s["norm"] == n and s["parent"] == parent and s["type"] != RELATIV), key=_ord)
+                       if s["norm"] == n and s["parent"] == parent and s["type"] != RELATIV), key=self._ord)
         samme = [r for r in kand if self.steder[r]["type"] == typ]
         if len(samme) == 1:
             self.noegler[noegle] = samme[0]
@@ -213,7 +230,9 @@ class _Tilstand:
             raise regel(1, f"PLACE_TYPE_KONFLIKT: sted {kand[0]} har samme navn og forælder som {noegle}, anden type")
         if noegle in self.steder or noegle in self.slettet:
             raise regel(1, f"nøglen {noegle} oprettes to gange")
-        self.steder[noegle] = {"navn": navn, "type": typ, "parent": parent, "lat": None, "qid": None, "norm": n}
+        self.seq += 1
+        self.steder[noegle] = {"navn": navn, "type": typ, "parent": parent, "lat": None, "lon": None, "qid": None,
+                               "norm": n, "ord": (1, self.seq)}
         self.nye_steder.append(noegle)
         self.noegler[noegle] = noegle
         return {"id": noegle, "ny": True}, True
@@ -232,7 +251,7 @@ class _Tilstand:
             return {"id": pid, "gammel_navneform_id": None}, False  # intet at ændre: intet ændringssæt
         n = norm(navn)
         if typ != RELATIV:
-            for q, s in sorted(self.steder.items(), key=lambda x: _ord(x[0])):
+            for q, s in sorted(self.steder.items(), key=lambda x: x[1]["ord"]):
                 if q != pid and s["norm"] == n and s["parent"] == parent and s["type"] == typ:
                     raise regel(1, f"PLACE_DUBLET: sted {pid} får samme nøgle som sted {q}")
         giver = (gl["type"] != RELATIV and typ != RELATIV and bool(btrim(gl["navn"]))
@@ -277,6 +296,7 @@ class _Tilstand:
             raise regel(3, f"PLACE_PLACER_MAAL_FOERST: sted {fra} har punkt eller QID, som sted {til} mangler")
         if vf["qid"] is not None and vf["qid"] != vt["qid"]:
             raise regel(3, f"PLACE_QID_KONFLIKT: sted {fra} og {til}")
+        km = _km(vf, vt) if vf["lat"] is not None else None  # begge har et punkt: målets beholdes, afstanden meldes
         detalje = btrim(a.get("p_detalje")) or None
         navn = btrim(vf["navn"]) or None
         p_opslag = a.get("p_opslag", True)
@@ -353,7 +373,8 @@ class _Tilstand:
                 flyttet_boern += 1
         self.slet_sted(fra)
         retur = {"flyttet_fakta": flyttet_fakta, "flyttet_godser": flyttet_godser, "flyttet_boern": flyttet_boern,
-                 "flyttet_maerker": 0, "navneformer": antal_former, "navneform_id": form_id}
+                 "flyttet_maerker": 0, "navneformer": antal_former, "navneform_id": form_id,
+                 "koordinat": None if km is None else {"afstand_km": km}}
         if opslag_fra or opslag_aendret:
             retur["opslag_aendret"] = True
         return retur, True
@@ -378,7 +399,7 @@ class _Tilstand:
         for fid in ids:
             if fid not in self.fakta:
                 raise regel(n_regel, f"PLACE_FAKTA_UKENDT: faktum {fid} findes ikke")
-        kilder = sorted({self.fakta[fid] for fid in ids if self.fakta[fid] is not None}, key=_ord)
+        kilder = sorted({self.fakta[fid] for fid in ids if self.fakta[fid] is not None}, key=self._ord)
         vt = self.sted(til, n_regel)
         if vt["type"] == RELATIV:
             raise regel(n_regel, f"PLACE_RELATIV: sted {til} er relativt og kan ikke være mål")
@@ -467,6 +488,17 @@ class _Tilstand:
         for fref, f in self.former.items():
             if f["place"] not in self.steder:
                 raise regel(3, f"navneform {fref} hører til et slettet sted")
+        # Regel 1 på eftertilstanden: to overlevende ikke-relative steder må ikke dele (norm, type, forælder), medmindre
+        # de allerede gjorde det i før-billedet (fx en omdøbning til et søskendes navn, der først bliver en dublet,
+        # når en senere sammenlægning omhænger det ene sted; writerne ser det ikke).
+        grupper: dict = {}
+        for ref, s in self.steder.items():
+            if s["type"] != RELATIV:
+                grupper.setdefault((s["norm"], s["type"], s["parent"]), []).append(ref)
+        for noegle, refs in grupper.items():
+            if len(refs) > 1 and not all(self.foer_noegle.get(r) == noegle for r in refs):
+                refs = sorted(refs, key=self._ord)
+                raise regel(1, f"steder {', '.join(refs)} ender med samme navn, type og forælder")
 
 
 def simuler(inp, kald: list) -> Forventet:
@@ -489,4 +521,5 @@ def simuler(inp, kald: list) -> Forventet:
     detaljer = {(fid, t.former[fref]["detalje"]) for fid, fref in t.koblinger.items()
                 if t.former[fref]["detalje"] is not None}
     offentlige = {(fid, d) for fid, d in detaljer if t.offentlig.get(fid)}
-    return Forventet(saet, retur, steder, dict(t.fakta), navneformer, koblinger, detaljer, offentlige)
+    godser = {eid: (g["sted"], g["godssted"]) for eid, g in t.godser.items()}
+    return Forventet(saet, retur, steder, dict(t.fakta), navneformer, koblinger, detaljer, offentlige, godser)

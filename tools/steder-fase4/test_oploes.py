@@ -444,3 +444,147 @@ def test_offentlige_er_delmaengde():
     assert fv.offentlige <= fv.detaljer
     assert fv.offentlige == {(f, d) for f, d in fv.detaljer if f in offentlig}
     assert {f for f, _ in fv.offentlige} == {-110, -104}
+
+
+# ---------- fix-runde 1: regel 1 med opløste forældre ----------
+
+def _foraelder(v, pid, parent):
+    next(s for s in v["steder"] if s["id"] == pid)["parent_id"] = parent
+
+
+def _form(v, fid, pid, tekst, detalje=None, opslag=True):
+    v["navneformer"].append({"id": fid, "place_id": pid, "navneform": tekst, "detalje": detalje, "opslag": opslag,
+                             "norm": ind.stedform_norm(tekst)})
+
+
+def test_regel1_eksisterende_under_sammenlagt_kilde_stopper():
+    v = verden()
+    _foraelder(v, -19, -13)  # »Testskov« under kilden -13, som lægges sammen i -7
+    i = inp(v, [afg(v, -13, "sammenlaeg", sammenlaeg_med=-7),
+                afg(v, -15, "behold", nye_steder=[ny("Testskov", "andet", -7)])])
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 1b: .*sted -19 ender under samme forælder"):
+        opl.oploes(i)
+
+
+def test_regel1_omdoebning_bliver_dublet_efter_sammenlaegning():
+    v = verden()
+    _foraelder(v, -19, -13)
+    _foraelder(v, -20, -7)
+    i = inp(v, [afg(v, -19, "omdoeb", rent_navn="Testmark"), afg(v, -13, "sammenlaeg", sammenlaeg_med=-7)])
+    kald, _ = opl.oploes(i)
+    assert [k.fn for k in kald] == ["red_ret_sted", "red_sammenlaeg_sted"]
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 1: steder -20, -19 ender med samme"):
+        sim.simuler(i, kald)
+
+
+# ---------- fix-runde 1: flere writer-tests ----------
+
+def test_sammenlaeg_detaljekonflikt_forskellige_detaljer():
+    v = verden()
+    v["navneformer"][0]["detalje"] = "Testgaard"
+    v["navneformer"][1]["detalje"] = "gaarden"
+    i = inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-7)])
+    kald, _ = opl.oploes(i)
+    with pytest.raises(SystemExit, match=r"STEDER_FASE4_REGEL 3: PLACE_DETALJE_KONFLIKT: form -502 og -501 har "
+                                         "forskellige detaljer"):
+        sim.simuler(i, kald)
+
+
+def test_sammenlaeg_detaljekonflikt_tom_side_med_koblinger():
+    v = verden()
+    v["navneformer"][1]["detalje"] = "gaarden"
+    v["koblinger"].append({"fact_id": -107, "navneform_id": -501})  # målets tomme form er koblet
+    i = inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-7)])
+    kald, _ = opl.oploes(i)
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 3: PLACE_DETALJE_KONFLIKT: form -502/-501 er delt"):
+        sim.simuler(i, kald)
+
+
+def test_sammenlaeg_detaljekonflikt_delt_navneform():
+    v = verden()
+    _form(v, -505, -7, "Testgaard Hovedgaard")
+    v["koblinger"].append({"fact_id": -107, "navneform_id": -505})  # et faktum på målet bruger formen
+    i = inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-7)], samlet={-8: [(-108, "Hovedgaard")]})
+    kald, _ = opl.oploes(i)
+    assert kald[0].args["p_detalje"] == "Hovedgaard"
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 3: PLACE_DETALJE_KONFLIKT: form -505 er delt"):
+        sim.simuler(i, kald)
+
+
+def test_sammenlaeg_kobler_til_maalform_med_detalje_uden_p_detalje():
+    v = verden()
+    _form(v, -505, -7, "Testgaard Hovedgaard", detalje="Hovedgaard")
+    kald, _, fv = koer(inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-7)]))
+    assert kald[0].args["p_detalje"] is None
+    assert fv.retur[1]["navneform_id"] == "-505"
+    assert fv.koblinger[-108] == ("-7", "testgaard hovedgaard")
+    assert (-108, "Hovedgaard") in fv.detaljer and (-108, "Hovedgaard") in fv.offentlige
+    assert -107 not in fv.koblinger  # målets egne fakta røres ikke
+
+
+def test_ret_sted_genbruger_eksisterende_form():
+    v = verden()
+    _form(v, -506, -9, "TESTHUS")
+    kald, _, fv = koer(inp(v, [afg(v, -9, "omdoeb", rent_navn="Testhuset")]))
+    assert fv.retur[1] == {"id": "-9", "gammel_navneform_id": "-506"}
+    assert [k for k in fv.navneformer if k[0] == "-9"] == [("-9", "testhus")]
+    assert fv.navneformer[("-9", "testhus")]["id"] == "-506"
+
+
+def test_sammenlaeg_flytter_boern():
+    v = verden()
+    _foraelder(v, -19, -13)
+    _foraelder(v, -14, -13)
+    kald, _, fv = koer(inp(v, [afg(v, -13, "sammenlaeg", sammenlaeg_med=-7)]))
+    assert fv.retur[1]["flyttet_boern"] == 2 and fv.retur[1]["flyttet_fakta"] == 1
+    assert fv.steder["-19"]["parent"] == "-7" and fv.steder["-14"]["parent"] == "-7"
+    assert fv.retur[1]["koordinat"] is None
+
+
+def test_sammenlaeg_flytter_godssted_og_omraade_afvises():
+    v = verden()
+    kald, _, fv = koer(inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-7)]))
+    assert fv.godser == {-201: ("-7", "-7"), -202: ("-7", "-7")}
+    i = inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-12)])  # -12 er et sogn
+    kald, _ = opl.oploes(i)
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 3: ESTATE_GODSSTED_ART: sted -12"):
+        sim.simuler(i, kald)
+
+
+def test_sammenlaeg_koordinat_haversine():
+    v = verden()
+    for s in v["steder"]:
+        if s["id"] == -8:
+            s.update(lat=55.6, lon=12.5)
+        if s["id"] == -7:
+            s.update(lat=55.7, lon=12.6)
+    kald, _, fv = koer(inp(v, [afg(v, -8, "sammenlaeg", sammenlaeg_med=-7)]))
+    assert fv.retur[1]["koordinat"] == {"afstand_km": 12.767}
+
+
+def test_flyt_sletter_ikke_relativ_kilde_med_boern_eller_fremmede_fakta():
+    v = verden()
+    for s in v["steder"]:
+        if s["id"] == -16:
+            s["type"] = "relativ_henvisning"
+    _foraelder(v, -15, -16)  # i strid med trg_place_domaene, men simuleringen må ikke slette stedet
+    i = inp(v, [])
+    k = opl.Kald(1, -16, "red_flyt_fakta_sted",
+                 {"p_fact_ids": [-114, -115], "p_til": -3, "p_navneform": None, "p_detalje": None})
+    fv = sim.simuler(i, [k])
+    assert fv.retur[1] == {"flyttet": 2, "navneform_id": None, "slettet_relativt": []}
+    assert fv.steder["-16"] is not None
+    _foraelder(v, -15, -3)
+    k = opl.Kald(1, -16, "red_flyt_fakta_sted",
+                 {"p_fact_ids": [-114], "p_til": -3, "p_navneform": None, "p_detalje": None})
+    fv = sim.simuler(inp(v, []), [k])
+    assert fv.retur[1] == {"flyttet": 1, "navneform_id": None, "slettet_relativt": []}
+    assert fv.fakta[-115] == "-16" and fv.steder["-16"] is not None
+
+
+def test_flyt_delt_form_faar_ikke_detalje():
+    v = verden()
+    k = opl.Kald(1, -6, "red_flyt_fakta_sted",
+                 {"p_fact_ids": [-105], "p_til": -4, "p_navneform": "Testrupkirke", "p_detalje": "kirke"})
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 6: PLACE_DETALJE_KONFLIKT: form -503 er delt"):
+        sim.simuler(inp(v, []), [k])
