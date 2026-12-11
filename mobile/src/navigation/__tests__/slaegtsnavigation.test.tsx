@@ -446,20 +446,25 @@ const stitrae = buildModel({
 // Alma har far (Carl) og mor (Frida). Fridas far (Gorm) står i data, så hendes linje kan følges i Spor.
 const morData: Db = {
   persons: [
-    { ...model.byId['101'], koen: 'kvinde' },
+    { ...model.byId['101'], koen: 'kvinde', born: 1800 },
+    { ...model.byId['101'], id: '808', name: 'Hilda Søstersen', koen: 'kvinde', born: 1802 },
     { ...model.byId['101'], id: '303', name: 'Carl Papirsen', koen: 'mand' },
     { ...model.byId['101'], id: '404', name: 'Ditmer Stiborg', koen: 'mand' },
     { ...model.byId['101'], id: '606', name: 'Frida Moderen', koen: 'kvinde' },
     { ...model.byId['101'], id: '707', name: 'Gorm Morfarsen', koen: 'mand' },
+    { ...model.byId['101'], id: '909', name: 'Ida Andenborg', koen: 'kvinde' },
   ],
   unions: [
     { id: 'u1', p1: '303', p2: '606', p2_name: null, year: null },
     { id: 'u2', p1: '404', p2: null, p2_name: null, year: null },
     { id: 'u3', p1: '707', p2: null, p2_name: null, year: null },
+    { id: 'u4', p1: '303', p2: '909', p2_name: null, year: null },
   ],
   parentChild: [
     { child: '101', parent: '303', union: 'u1' },
     { child: '101', parent: '606', union: 'u1' },
+    { child: '808', parent: '303', union: 'u4', konfidens: 'formodet' },
+    { child: '808', parent: '909', union: 'u4' },
     { child: '303', parent: '404', union: 'u2' },
     { child: '606', parent: '707', union: 'u3' },
   ],
@@ -909,4 +914,36 @@ test('et til-link viser svaret, når Dit stamtræ står i Spor', async () => {
   await act(async () => router.setParams({ til: '202' }));
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
   expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
+});
+
+test('søskendeknapperne flytter fokus i bogens rækkefølge', async () => {
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('halvsøskende')).toBeOnTheScreen();
+  expect(view.queryByRole('button', { name: 'Forrige søskende' })).toBeNull();
+  fireEvent.press(view.getByRole('button', { name: 'Næste søskende' }));
+  expect(selectDitFokus(useStore.getState())).toBe('808');
+  expect(view.getAllByText('formodet')[0]).toBeOnTheScreen();
+  expect(view.queryByRole('button', { name: 'Næste søskende' })).toBeNull();
+  fireEvent.press(view.getByRole('button', { name: 'Forrige søskende' }));
+  expect(selectDitFokus(useStore.getState())).toBe('101');
+});
+
+test('børnerækken har en overskrift uden pyntepil', async () => {
+  useStore.setState({ model: morTrae, focusId: '303', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Børn og grene')).toBeOnTheScreen();
+  expect(view.getByText('Med Frida Moderen')).toBeOnTheScreen();
+  expect(view.getByText('Med Ida Andenborg')).toBeOnTheScreen();
+  expect(view.queryByText('Børn & grene ▾')).toBeNull();
+  expect(view.queryByRole('button', { name: 'Næste barn' })).toBeNull();
+});
+
+test('Slægtens Fokus bruger mindst 11 px og har en tydelig knap til fokuspersonens profil', async () => {
+  const view = await vis('/slaegt/reventlow/stamtrae?fokus=101');
+  expect(StyleSheet.flatten(view.getByText('I FOKUS').props.style).fontSize).toBeGreaterThanOrEqual(11);
+  const aabnProfil = view.getByRole('button', { name: 'Åbn profil' });
+  expect(StyleSheet.flatten(aabnProfil.props.style).minHeight).toBeGreaterThanOrEqual(44);
+  fireEvent.press(aabnProfil);
+  expect(view.getPathname()).toBe('/person/101');
 });

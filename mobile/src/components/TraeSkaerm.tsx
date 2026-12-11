@@ -7,7 +7,7 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DitSlaegtsfelt, DitSlaegtsvej } from '@/components/DitSlaegtsvej';
 import { DitStamtraeStart } from '@/components/DitStamtraeStart';
@@ -17,6 +17,7 @@ import { TopBar } from '@/components/TopBar';
 import { BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
+import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemEtiket, hjemMaal, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
@@ -81,7 +82,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     ? gaaTilForslag(model, { meId, meRolle, trae, rootId, senestSet })
     : [], [model, meId, meRolle, trae, rootId, senestSet]);
   const [fraAaben, setFraAaben] = useState(false);
-  const [feltH, setFeltH] = useState(0);
+  const [feltH, setFeltH] = useState<number | null>(null);
   const visSammenligning = trae === 'dit' && erAktiv && (variant === 'A' || !!vej) && !!startperson;
 
   const aabnGaaTil = () => setGaaTilAaben(true);
@@ -136,7 +137,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
 
           {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
           {!model || !erAktiv ? null : vej ? (
-            <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} feltH={feltH} />
+            <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} feltH={feltH ?? 0} />
           ) : (
             <>
               {variant !== 'A' && <TraeKnap label="‹ Fokus" onPress={() => setVariant('A')} />}
@@ -145,7 +146,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
                   <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson}
                     linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 ) :
-                  <VariantA trae={trae} model={model} insets={insets} feltH={visSammenligning ? feltH : 0} />}
+                  <VariantA key={fokusId} trae={trae} model={model} insets={insets} feltH={visSammenligning ? feltH : 0} />}
             </>
           )}
           {visSammenligning && (
@@ -162,7 +163,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
 
 // ── Variant A · Fokus ────────────────────────────────────────────────────────
 function VariantA({ trae, model, insets, feltH }: {
-  trae: TraeNoegle; model: Model; insets: { bottom: number }; feltH: number;
+  trae: TraeNoegle; model: Model; insets: { bottom: number }; feltH: number | null;
 }) {
   const router = useRouter();
   const focusId = useStore((s) => s.focusId);
@@ -177,26 +178,47 @@ function VariantA({ trae, model, insets, feltH }: {
   const view = useMemo(() => (focusId ? treeFocusA(model, focusId) : null), [model, focusId]);
   const fam = useMemo(() => (view?.focus ? byggFokusRaekker(model, view.focus.id) : null), [model, view]);
   const bedste = useMemo(() => (fam ? bedsteforaeldre(model, fam.foraeldre) : []), [model, fam]);
-  // Personen i fokus centreres i søskenderækken, og siden rulles til toppen, så kortet aldrig gemmer sig ude i siden
-  // eller under skærmen efter et skift (»Skift«, forælder/bedsteforælder, søskende). Kortenes placering måles ved layout.
+  // VariantA får en ny nøgle ved fokusskift, så målene altid kommer fra den nye persons layout.
   const yderRef = useRef<ScrollView>(null);
   const raekkeRef = useRef<ScrollView>(null);
-  const raekkeBredde = useRef(0);
-  const kortPos = useRef<Record<string, { x: number; w: number }>>({});
-  const centrer = (id: string | null, animated: boolean) => {
-    const k = id ? kortPos.current[id] : null;
-    if (!k || !raekkeBredde.current) return;
-    raekkeRef.current?.scrollTo({ x: Math.max(0, k.x - (raekkeBredde.current - k.w) / 2), animated });
-  };
+  const [viewportH, setViewportH] = useState(0);
+  const [indholdH, setIndholdH] = useState(0);
+  const [foraeldreY, setForaeldreY] = useState<number | null>(null);
+  const [generationY, setGenerationY] = useState<number | null>(null);
+  const [raekkeBredde, setRaekkeBredde] = useState(0);
+  const [fokuskort, setFokuskort] = useState<LayoutRectangle | null>(null);
+  const sidsteRulY = useRef<number | null>(null);
+  const visForaeldre = !!(fam?.foraeldre.length || fam?.manglendeForaelder);
+  const rulY = viewportH > 0 && feltH !== null && generationY !== null && fokuskort
+    && (!visForaeldre || foraeldreY !== null)
+    ? fokusRulY({ foraeldreY, generationY, fokusBund: generationY + fokuskort.y + fokuskort.height, viewportH, feltH })
+    : null;
+
   useEffect(() => {
-    yderRef.current?.scrollTo({ y: 0, animated: false });
-    centrer(focusId, true);
-  }, [focusId]);
-  if (!view || !view.focus) {
-    return <View style={{ padding: 24 }}><Kicker color={Colors.inkMuted}>Vælg en linje eller person.</Kicker></View>;
+    if (rulY === null || indholdH < viewportH + rulY || sidsteRulY.current === rulY) return;
+    yderRef.current?.scrollTo({ y: rulY, animated: false });
+    sidsteRulY.current = rulY;
+  }, [rulY, indholdH, viewportH]);
+
+  useEffect(() => {
+    if (!raekkeBredde || !fokuskort) return;
+    const x = Math.max(0, fokuskort.x - (raekkeBredde - fokuskort.width) / 2);
+    raekkeRef.current?.scrollTo({ x, animated: false });
+  }, [fokuskort, raekkeBredde]);
+
+  if (!view?.focus) {
+    return <View style={{ padding: 24 }}><Kicker color={Colors.inkMuted}>Vælg en person med »Gå til person«.</Kicker></View>;
   }
+  const { forrige, naeste } = naboSoeskende(fam?.soeskende.map(({ person }) => person.id) ?? [], view.focus.id);
   return (
-    <ScrollView ref={yderRef} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 + feltH }}>
+    <ScrollView ref={yderRef} style={{ flex: 1 }}
+      onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
+      onContentSizeChange={(_bredde, hoejde) => setIndholdH(hoejde)}
+      contentContainerStyle={{
+        paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 + (feltH ?? 0),
+        // Korte træer skal også kunne rulle forbi bedsteforældrene.
+        minHeight: Math.ceil(viewportH + (rulY ?? 0)),
+      }}>
       <CenterKicker text="Aner" style={{ marginTop: 6, marginBottom: 2 }} />
       {/* Bedsteforældre: én pille pr. kendt forælder til hver forælder (farfar/farmor, morfar/mormor). Mødre er oftest
           indgiftede, og deres forældre står sjældent i stamtavlen — så morsiden er i praksis tom. */}
@@ -204,7 +226,7 @@ function VariantA({ trae, model, insets, feltH }: {
         <>
           <View style={styles.foraelderRaekke}>
             {bedste.map((b) => (
-              <Pressable key={b.person.id} style={styles.grandPill} onPress={() => setFocus(b.person.id)}>
+              <Pressable key={b.person.id} accessibilityRole="button" style={styles.grandPill} onPress={() => setFocus(b.person.id)}>
                 <Mono size={13} color={Colors.inkMuted}>▲</Mono>
                 <Serif size={15} color="#5a5246">{b.rolle}: {b.person.name}</Serif>
               </Pressable>
@@ -215,9 +237,9 @@ function VariantA({ trae, model, insets, feltH }: {
       ) : null}
       {/* Forældre fra @daa/core's byggFokusRaekker — begge forældre som på web's fokus-stamtræ, med stiplet kant ved
           usikkert slægtskab og bogens forbehold, når en forælder ikke er angivet. */}
-      {fam && (fam.foraeldre.length || fam.manglendeForaelder) ? (
+      {fam && visForaeldre ? (
         <>
-          <View style={styles.foraelderRaekke}>
+          <View style={styles.foraelderRaekke} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
             {fam.foraeldre.map((p) => (
               <Pressable key={p.person.id} style={[styles.parentCard, p.konf ? styles.parentCardUsikker : null]} onPress={() => setFocus(p.person.id)}>
                 <View>
@@ -238,12 +260,21 @@ function VariantA({ trae, model, insets, feltH }: {
         </>
       ) : null}
       <CenterKicker text="Denne generation" style={{ marginVertical: 8 }} />
-      <ScrollView ref={raekkeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}
-        onLayout={(e) => { raekkeBredde.current = e.nativeEvent.layout.width; centrer(focusId, false); }}>
-        {(fam?.soeskende ?? []).map(({ person: s, halv, konf, iFokus }) => (
-          <SiblingCard key={s.id} onLayout={(x, w) => { kortPos.current[s.id] = { x, w }; if (s.id === focusId) centrer(s.id, false); }} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} kunIFejl={kunIAeldreTekst(model, s.id)?.fejl} titel={traeTitel(model, s.id)} halv={halv} konf={konf} selected={iFokus} onFocus={() => (iFokus ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
-        ))}
-      </ScrollView>
+      <View style={styles.vandretRaekke} onLayout={(e) => setGenerationY(e.nativeEvent.layout.y)}>
+        {forrige && <TraeKnap label="‹" accessibilityLabel="Forrige søskende" onPress={() => setFocus(forrige)} />}
+        <ScrollView ref={raekkeRef} horizontal showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}
+          onLayout={(e) => setRaekkeBredde(e.nativeEvent.layout.width)}>
+          {(fam?.soeskende ?? []).map(({ person: s, halv, konf, iFokus }) => (
+            <SiblingCard key={s.id} onLayout={iFokus ? setFokuskort : undefined} person={s}
+              childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke}
+              kunIFejl={kunIAeldreTekst(model, s.id)?.fejl} titel={traeTitel(model, s.id)} halv={halv} konf={konf}
+              selected={iFokus} onFocus={() => (iFokus ? router.push(`/person/${s.id}`) : setFocus(s.id))}
+              onOpen={() => router.push(`/person/${s.id}`)} />
+          ))}
+        </ScrollView>
+        {naeste && <TraeKnap label="›" accessibilityLabel="Næste søskende" onPress={() => setFocus(naeste)} />}
+      </View>
       <View style={styles.turRaekke}>
         <TraeKnap label="Spor" onPress={() => setVariant('C')} />
         <TraeKnap label="Slægtled" onPress={() => setVariant('B')} />
@@ -263,7 +294,7 @@ function VariantA({ trae, model, insets, feltH }: {
       {fam?.antalBoern ? (
         <>
           <Connector height={18} style={{ marginTop: 14 }} />
-          <CenterKicker text="Børn & grene ▾" style={{ marginVertical: 8 }} />
+          <CenterKicker text="Børn og grene" style={{ marginVertical: 8 }} />
           {fam.boerneGrupper.map((g, gi) => (
             <View key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 12 : 0 }}>
               {fam.aegteskaber.length > 1 ? (
@@ -274,24 +305,57 @@ function VariantA({ trae, model, insets, feltH }: {
               {!g.aegteskab && fam.boerneNote ? (
                 <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 6, paddingHorizontal: 2 }}>{fam.boerneNote}</Mono>
               ) : null}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 2, paddingBottom: 6 }}>
-                {g.boern.map(({ person: c }) => {
-                  // »Kun i DAA 1939« på stamtræets kort som på web's fokus-stamtræ (aldrig for en levende, core-reglen).
-                  const kunI = kunIAeldreTekst(model, c.id);
-                  return (
-                    <Pressable key={c.id} style={styles.childCard} onPress={() => setFocus(c.id)}>
-                      <Serif size={18} style={{ lineHeight: 19 }}>{c.name}</Serif>
-                      {c.years ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 3 }}>{c.years}</Mono> : null}
-                      {kunI ? <Mono size={8.5} color={kunI.fejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 4, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI.maerke}</Mono> : null}
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+              <BoerneRaekke boern={g.boern} model={model} onFocus={setFocus} />
             </View>
           ))}
         </>
       ) : null}
     </ScrollView>
+  );
+}
+
+function BoerneRaekke({ boern, model, onFocus }: {
+  boern: readonly { person: ModelPerson }[]; model: Model; onFocus: (id: string) => void;
+}) {
+  const scrollRef = useRef<ScrollView>(null);
+  const [viewportBredde, setViewportBredde] = useState(0);
+  const [indholdBredde, setIndholdBredde] = useState(0);
+  const [kortBredde, setKortBredde] = useState(0);
+  const [x, setX] = useState(0);
+  const slut = Math.max(0, indholdBredde - viewportBredde);
+  const visKnapper = viewportBredde > 0 && kortBredde > 0 && slut > 0;
+  const ryk = (retning: -1 | 1) => {
+    const naesteX = Math.max(0, Math.min(slut, x + retning * (kortBredde + Space[2])));
+    scrollRef.current?.scrollTo({ x: naesteX, animated: false });
+    setX(naesteX);
+  };
+
+  return (
+    <View>
+      <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: Space[2], paddingHorizontal: 2, paddingBottom: 6 }}
+        onLayout={(e) => setViewportBredde(e.nativeEvent.layout.width)}
+        onContentSizeChange={setIndholdBredde}
+        onScroll={(e) => setX(e.nativeEvent.contentOffset.x)} scrollEventThrottle={16}>
+        {boern.map(({ person }, i) => {
+          const kunI = kunIAeldreTekst(model, person.id);
+          return (
+            <Pressable key={person.id} style={styles.childCard} onPress={() => onFocus(person.id)}
+              onLayout={i === 0 ? (e) => setKortBredde(e.nativeEvent.layout.width) : undefined}>
+              <Serif size={18} style={{ lineHeight: 19 }}>{person.name}</Serif>
+              {person.years ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 3 }}>{person.years}</Mono> : null}
+              {kunI ? <Mono size={8.5} color={kunI.fejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 4, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI.maerke}</Mono> : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {visKnapper && (
+        <View style={styles.boerneKnapper}>
+          <TraeKnap label="‹" accessibilityLabel="Forrige barn" disabled={x <= 0} onPress={() => ryk(-1)} />
+          <TraeKnap label="›" accessibilityLabel="Næste barn" disabled={x >= slut} onPress={() => ryk(1)} />
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -681,9 +745,11 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
 
 // ── Delte små komponenter ────────────────────────────────────────────────────
 
-function TraeKnap({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
+function TraeKnap({ label, accessibilityLabel, onPress, disabled = false }: {
+  label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean;
+}) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" disabled={disabled}
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={disabled}
       accessibilityState={{ disabled }} style={styles.traeKnap}>
       <BtnLabel size={12.5} color={disabled ? Colors.inkMuted : Colors.bordeaux}>{label}</BtnLabel>
     </Pressable>
@@ -719,30 +785,36 @@ function bedsteforaeldre(model: Model, foraeldre: { person: ModelPerson; rolle: 
   return ud;
 }
 
-function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, selected, onFocus, onOpen, onLayout }: { person: ModelPerson; childCount: number; kunI?: string; kunIFejl?: boolean; titel: string | null; halv?: boolean; konf?: string; selected: boolean; onFocus: () => void; onOpen: () => void; onLayout?: (x: number, w: number) => void }) {
+function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, selected, onFocus, onOpen, onLayout }: { person: ModelPerson; childCount: number; kunI?: string; kunIFejl?: boolean; titel: string | null; halv?: boolean; konf?: string; selected: boolean; onFocus: () => void; onOpen: () => void; onLayout?: (layout: LayoutRectangle) => void }) {
   return (
-    <Pressable onPress={onFocus} onLayout={(e) => onLayout?.(e.nativeEvent.layout.x, e.nativeEvent.layout.width)} style={[styles.sibCard, selected ? styles.sibCardSelected : styles.sibCardIdle]}>
-      {selected ? <Mono size={8} color={Colors.bordeaux} style={{ position: 'absolute', top: 11, right: 12, letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
-      <Serif size={23} style={{ marginTop: 14, lineHeight: 24 }}>{person.name}</Serif>
+    <Pressable onPress={onFocus} accessible={!selected} accessibilityRole={selected ? undefined : 'button'}
+      onLayout={onLayout ? (e) => onLayout(e.nativeEvent.layout) : undefined} style={[styles.sibCard, selected ? styles.sibCardSelected : styles.sibCardIdle]}>
+      {selected ? <Mono size={8} color={Colors.bordeaux} style={{ alignSelf: 'flex-end', letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
+      <Serif size={23} style={{ marginTop: selected ? 2 : 14, lineHeight: 24 }}>{person.name}</Serif>
       {person.years ? <Mono size={10.5} color={Colors.inkMuted} style={{ marginTop: 4 }}>{person.years}</Mono> : null}
       {titel ? <BtnLabel size={12} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
       {kunI ? <Mono size={9} color={kunIFejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI}</Mono> : null}
       {halv ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>halvsøskende</Mono> : null}
       {konf ? <Mono size={9} color={Colors.danger} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{konf}</Mono> : null}
       {childCount ? <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 8 }}>↓ {childCount} {childCount === 1 ? 'barn' : 'børn'}</Mono> : null}
-      {selected ? <Pressable onPress={onOpen} style={styles.openBtn}><BtnLabel size={12} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel></Pressable> : null}
+      {selected ? <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel="Åbn profil" style={styles.openBtn}><BtnLabel size={12} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel></Pressable> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  sammenligning: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: Colors.surfaceRaised },
+  sammenligning: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: Colors.surfaceRaised,
+    ...Shadow.card, shadowOffset: { width: 0, height: -1 },
+  },
   ditStartFra: {
     minHeight: NavigationSize.pressTarget, flexDirection: 'row', justifyContent: 'center',
     alignItems: 'center', gap: Space[1], paddingHorizontal: Space[2],
   },
   startnavn: { flexShrink: 1 },
   controls: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
+  vandretRaekke: { flexDirection: 'row', gap: Space[1] },
+  boerneKnapper: { flexDirection: 'row', justifyContent: 'space-between' },
   turRaekke: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
   traeKnap: {
     minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget, alignSelf: 'flex-start',
@@ -757,7 +829,7 @@ const styles = StyleSheet.create({
   linjeChipActive: { backgroundColor: Colors.bordeaux, borderColor: Colors.bordeaux },
   linjeChipIdle: { backgroundColor: Colors.surfaceSunken, borderColor: Border.light },
   connector: { width: 1, backgroundColor: 'rgba(34,31,26,0.22)', alignSelf: 'center', marginVertical: 5 },
-  grandPill: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
+  grandPill: { minHeight: NavigationSize.pressTarget, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
   foraelderRaekke: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   parentCardUsikker: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.danger },
   parentMangler: { justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: Border.medium, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 },
@@ -765,7 +837,7 @@ const styles = StyleSheet.create({
   sibCard: { width: 178, borderRadius: 16, paddingVertical: 16, paddingHorizontal: 15, borderWidth: 1.5 },
   sibCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
   sibCardSelected: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux, ...Shadow.cardSelected },
-  openBtn: { marginTop: 13, alignSelf: 'flex-start', backgroundColor: Colors.bordeaux, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 14 },
+  openBtn: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', marginTop: 13, alignSelf: 'flex-start', backgroundColor: Colors.bordeaux, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 14 },
   childCard: { width: 138, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 13, padding: 13, ...Shadow.card },
   // Variant B
   bCard: { borderRadius: 12, padding: 12, borderWidth: 1.5 },
