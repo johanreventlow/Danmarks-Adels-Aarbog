@@ -15,8 +15,9 @@ import { LoadGate } from '@/components/LoadGate';
 import { TabTopBar } from '@/components/TabTopBar';
 import { TopBar } from '@/components/TopBar';
 import { BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, linjernesStamfaedre, linjernesYngste, synligeLinjer, synligeSenestSet, traeTitel, visCentrer } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
+import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
@@ -74,25 +75,12 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const startEtiket = startId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
   const selvSvar = startEtiket === 'Dig' ? 'Det er dig selv'
     : startEtiket === 'Din forfar' ? 'Det er din forfar' : 'Det er startpersonen';
-  const mitForslag = trae === 'dit' && meRolle === 'forfar' ? '★ Min forfar' : '★ Mig';
-  const forslag = useMemo(() => {
-    if (!model) return [];
-    const ud: { id: string; etiket: string; undertekst?: string; gruppe?: string }[] = [];
-    const navn = (id: string) => model.byId[id]?.name ?? '';
-    if (meId && model.byId[meId]) ud.push({ id: meId, etiket: mitForslag, undertekst: navn(meId) }); // øverst (projektejeren 29/11)
-    // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
-    // … og under hver: linjens yngste (senest fødte, man må se) — start i toppen eller bunden af linjen.
-    const faedre = linjernesStamfaedre(model);
-    const yngste = linjernesYngste(model);
-    faedre.forEach((f) => {
-      ud.push({ gruppe: f.linje, id: f.id, etiket: '▲ Stamfader', undertekst: navn(f.id) });
-      const y = yngste[f.noegle];
-      if (y && y !== f.id) ud.push({ gruppe: f.linje, id: y, etiket: '▼ Yngste', undertekst: `${navn(y)}${model.byId[y]?.years ? ` · ${model.byId[y].years}` : ''}` });
-    });
-    if (!faedre.length && rootId && model.byId[rootId]) ud.push({ id: rootId, etiket: '▲ Slægtens stamfader', undertekst: navn(rootId) });
-    synligeSenestSet(senestSet, model).forEach((id) => ud.push({ gruppe: 'Senest set', id, etiket: navn(id), undertekst: model.byId[id]?.years || undefined }));
-    return ud;
-  }, [model, rootId, meId, mitForslag, senestSet]);
+  const forslag = useMemo(() => model
+    ? gaaTilForslag(model, { meId, meRolle, trae, rootId, senestSet })
+    : [], [model, meId, meRolle, trae, rootId, senestSet]);
+  const [fraAaben, setFraAaben] = useState(false);
+  const [feltH, setFeltH] = useState(0);
+  const visSammenligning = trae === 'dit' && erAktiv && variant === 'A' && !!startperson;
 
   const vaelgStart = () => setSkiftAaben(true);
   const kontroller = model && (
@@ -136,18 +124,18 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     <LoadGate header={header}>
       {foersteGang ? <DitStamtraeStart /> : (
         <View style={{ flex: 1 }}>
-          {trae === 'dit' && startperson && <DitSlaegtsfelt navn={vej?.til.name} onPick={onVaelgTil} />}
-          <PersonPicker visible={skiftAaben} title="Start fra" forslag={forslag}
-            onClose={() => setSkiftAaben(false)}
+          <PersonPicker visible={skiftAaben || fraAaben} title="Start fra" forslag={forslag}
+            onClose={() => { setSkiftAaben(false); setFraAaben(false); }}
             onPick={(id) => {
               if (trae === 'dit') setDitStart(id);
               else setFocus(id, trae);
               setSkiftAaben(false);
+              setFraAaben(false);
             }} />
 
           {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
-          {!model || !erAktiv ? null : vej ? (
-            <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} />
+          {!model || !erAktiv ? null : variant === 'A' && vej ? (
+            <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} feltH={feltH} />
           ) : (
             <>
               {trae === 'dit' && kontroller}
@@ -156,8 +144,14 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
                   <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson}
                     linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 ) :
-                  <VariantA model={model} insets={insets} />}
+                  <VariantA model={model} insets={insets} feltH={visSammenligning ? feltH : 0} />}
             </>
+          )}
+          {visSammenligning && (
+            <View style={styles.sammenligning} onLayout={(e) => setFeltH(e.nativeEvent.layout.height)}>
+              <DitSlaegtsfelt navn={vej?.til.name} onPick={onVaelgTil}
+                fraNavn={startperson.name} onVaelgFra={() => setFraAaben(true)} />
+            </View>
           )}
         </View>
       )}
@@ -166,7 +160,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
 }
 
 // ── Variant A · Fokus ────────────────────────────────────────────────────────
-function VariantA({ model, insets }: { model: Model; insets: { bottom: number } }) {
+function VariantA({ model, insets, feltH }: { model: Model; insets: { bottom: number }; feltH: number }) {
   const router = useRouter();
   const focusId = useStore((s) => s.focusId);
   const setFocus = useStore((s) => s.setFocus);
@@ -192,7 +186,7 @@ function VariantA({ model, insets }: { model: Model; insets: { bottom: number } 
     return <View style={{ padding: 24 }}><Kicker color={Colors.inkMuted}>Vælg en linje eller person.</Kicker></View>;
   }
   return (
-    <ScrollView ref={yderRef} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 }}>
+    <ScrollView ref={yderRef} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 80 + feltH }}>
       <CenterKicker text="Aner" style={{ marginTop: 6, marginBottom: 2 }} />
       {/* Bedsteforældre: én pille pr. kendt forælder til hver forælder (farfar/farmor, morfar/mormor). Mødre er oftest
           indgiftede, og deres forældre står sjældent i stamtavlen — så morsiden er i praksis tom. */}
@@ -723,6 +717,7 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, se
 }
 
 const styles = StyleSheet.create({
+  sammenligning: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: Colors.surfaceRaised },
   ditStartFra: {
     minHeight: NavigationSize.pressTarget, flexDirection: 'row', justifyContent: 'center',
     alignItems: 'center', gap: Space[1], paddingHorizontal: Space[2],

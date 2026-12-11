@@ -829,3 +829,26 @@ test('q fra adressen udfylder søgefeltet', async () => {
   const view = await vis('/soeg?q=Bertel');
   expect(view.getByDisplayValue('Bertel')).toBeOnTheScreen();
 });
+
+test('Fra kan skiftes, før Til er valgt, uden at flytte træet', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' }));
+  fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Carl');
+  fireEvent.press(view.getByRole('button', { name: 'Carl Papirsen, ca. 1780–1845' }));
+  expect(useStore.getState().ditStartId).toBe('303');
+  expect(selectDitFokus(useStore.getState())).toBe('101');
+
+  fireEvent.press(view.getByRole('button', { name: 'Er vi i familie med …?' }));
+  fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Bertel');
+  fireEvent.press(view.getByText('Bertel Eksempelsen'));
+  expect(view.getByText('JA · 2 LED')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Carl Papirsen. Skift' })).toBeOnTheScreen();
+});
+
+test('et til-link nulstiller Fra til dig', async () => {
+  useStore.setState({ model: stitrae, meId: '101', ditStartId: '303' });
+  const view = await vis('/dit-stamtrae?til=202');
+  expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
+});
