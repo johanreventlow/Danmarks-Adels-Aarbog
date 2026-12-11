@@ -32,12 +32,13 @@ type BuildGeoInput = {
   persons: AppPerson[]; // COLLAPSED + privat-filtreret db.persons (RLS-gate + fødsels-/døds-år)
   unions: Union[]; // family_id → partnere (til vielse-punkter); union.id = 'f' + family_id
   datoer?: Record<string, GeoDato>; // Tilvælger begivenhedsspænd. Nøgle = fact-id som streng.
+  detaljer?: Record<string, string>; // Stedsdetaljer med faktum-id som nøgle.
   ejerskaber?: GeoEjerskab[];
   estateIdKanonisk?: (id: string) => string;
 };
 
 export function buildGeo(
-  { facts, estates, places, persons, unions, datoer, ejerskaber = [], estateIdKanonisk = (id) => id }: BuildGeoInput,
+  { facts, estates, places, persons, unions, datoer, detaljer, ejerskaber = [], estateIdKanonisk = (id) => id }: BuildGeoInput,
   // samme_som-collapse: fakta-subjekter kanoniseres, så et punkt for et foldet alias
   // havner på den kanoniske person. Default {} for bagudkompat i tests.
   canonicalIdById: Record<string, string> = {},
@@ -71,6 +72,8 @@ export function buildGeo(
   ): GeoPoint => ({
     placeId,
     navn: pl.navn,
+    factId: null,
+    detalje: null,
     lat: pl.lat,
     lon: pl.lon,
     personId: null,
@@ -132,6 +135,9 @@ export function buildGeo(
     const pl = eff(f.sted_id);
     if (!pl) return;
     const ft = (f.faktatype || '').toLowerCase();
+    const factId = f.id == null ? null : String(f.id);
+    const stedDetalje = factId == null ? undefined : detaljer?.[factId];
+    const detalje = stedDetalje?.trim() ? stedDetalje : null;
 
     if (f.subjekt_type === 'person') {
       const kind = PERSON_FAKTA[ft];
@@ -140,7 +146,9 @@ export function buildGeo(
       const person = personById.get(pid);
       if (!person) return; // RLS: privat/foldet-væk person → intet punkt
       const year = kind === 'fødsel' ? person.born : kind === 'død' ? person.died : null;
-      const pt = mkPoint(String(f.sted_id), pl, { kind, personId: pid, year, aar: begivenhedsAar(f, kind, person) });
+      const pt = mkPoint(String(f.sted_id), pl, {
+        kind, personId: pid, year, aar: begivenhedsAar(f, kind, person), factId, detalje,
+      });
       points.push(pt);
       (byPerson[pid] = byPerson[pid] || []).push(pt);
     } else if (f.subjekt_type === 'family' && ft === 'vielse') {
@@ -155,6 +163,8 @@ export function buildGeo(
       if (!visible.length) return;
       const pt = mkPoint(String(f.sted_id), pl, {
         kind: 'vielse',
+        factId,
+        detalje,
         unionId: u.id, // app-konvention: 'f' + family_id (→ buildModel.unionById)
         year: u.year ?? null,
         aar: begivenhedsAar(f, 'vielse'),

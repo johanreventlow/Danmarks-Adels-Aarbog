@@ -285,6 +285,8 @@ export type GeoEjerskab = {
 export type GeoPoint = {
   placeId: string;
   navn: string; // stednavn (place.navn)
+  factId?: string | null; // begivenhedens faktum-id
+  detalje?: string | null; // bogens præcisering af stedet for begivenheden
   lat: number;
   lon: number;
   kind: GeoKind;
