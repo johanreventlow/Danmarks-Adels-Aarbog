@@ -1,6 +1,6 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Status: udkast til projektejerens godkendelse · Kun mobil (`mobile/`)
+Dato: 2026-12-11 · Status: udkast til projektejerens godkendelse (review: builder-check + Codex 11/12 indarbejdet) · Kun mobil (`mobile/`)
 
 ## Hvorfor
 
@@ -182,11 +182,15 @@ den aktive fane fører tilbage til Fokus.
 En egen underskærm med samme topbjælke som Spor.
 
 - **Ét slægtled i fuld bredde.** Intet afskæres, og overskrifterne knækker ikke midt i ordet.
-- **Navngivne skift:** »‹ Forældre til [navn]« og »Børn af [navn] ›«. Brug bogens slægtledstal, hvor data har
-  et entydigt tal.
-- **Én handling pr. flade.** Et tryk på et navn gør personen til fokus. En separat knap »[N] børn ›« (mindst
-  44 pt) åbner personens børn som næste led med navnet i overskriften. Langt tryk bruges ikke.
-- **Tilbage et led** til den forrige liste, på samme sted.
+- **Listen er altid fokus og fokus' søskende** (projektejeren 11/12). Der er intet separat anker; `anchorId`,
+  `up` og `down` udgår.
+  - »‹ Forældre til [fokus]« flytter fokus til faderen (ellers den kendte forælder). Listen viser ham og hans
+    søskende.
+  - En separat knap »[N] børn ›« (mindst 44 pt) ved hver person flytter fokus til personens første barn i bogens
+    rækkefølge. Listen viser børneflokken med overskriften »Børn af [navn]«.
+  - Et tryk på et navn flytter fokus inden for listen. Langt tryk bruges ikke.
+  - »Tilbage et led« er det samme som »‹ Forældre«.
+- **Overskrift:** Brug bogens slægtledstal, hvor data har et entydigt tal.
 - **Bevares:** afsnittene med mulige slægtled (kuld og kilde) og uforbundne personer med kilde og forbehold
   (`TraeSkaerm.tsx:343`, `:401`). Det gælder også, når der ingen dokumenterede børn er.
 - **Væk:** prikkerne og den faste hjælpetekst fra skitsen.
@@ -222,13 +226,18 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 |---|---|---|
 | Starter ved | Dig / din forfar | Slægtens stamfader eller den person, man kom fra (`fokus`) |
 | Hjem-knap | »★ Til dig« / »★ Til din forfar« | »Til stamfaderen« |
-| Spor | Vejen fra ældste kendte ane gennem fokus, med vejviser og rød rute mod dig | Samme vej uden vejviser og rød rute (*ændring:* i dag vises de i begge træer); ★ DIG-mærket bevares |
+| Spor | Vejen fra ældste kendte ane gennem fokus, med vejviser og rød rute mod dig | Samme vej. Vejviser og rød rute vises kun, når brugeren har en identitet (`meId`), og der findes en vej fra fokus til den i slægten; ellers ingen (projektejeren 11/12). ★ DIG-mærket bevares |
 | Linjer | Ingen linjeknapper | Linjerne bor på slægtens side; et tryk åbner Slægtens stamtræ ved linjens stamfader, med linjen valgt i Spor |
-| Indgiftede | Som i dag; moderen kan følges via »Hendes slægt ›« | **Stop:** den indgiftede vises, men ikke hendes forældre og søskende. Hører hun til en anden slægt i data, står der »Hendes slægt: [navn] ›«, som skifter til den slægts træ med hende i fokus |
+| Indgiftede | Som i dag; moderen kan følges via »Hendes slægt ›« | **Stop:** den indgiftede vises med profil, men ikke hendes forældre og søskende, i alle visninger (Fokus, Spor, Slægtled, »Gå til person«). Hører hun til en anden slægt i data, står der »Hendes slægt: [navn] ›«, som skifter til den slægts træ med hende i fokus. Findes intet tilgængeligt slægtstræ, er stoppet og profilen nok |
 | Sammenlign | Fast knap + ark | Ingen |
 | Topbjælke | Menu, titel, fokusnavn ▾, bogmærker | `TopBar` med ‹ tilbage til slægtens side, titel og fokusnavn ▾ (afløser »Viser … Skift ▾«-rækken) |
 | Tryk på aktiv fane | Tilbage til Fokus | Slægterne-fanen åbner slægtsarket som i dag; turene forlades med ‹ |
 | Første gang | »Det er mig / min forfar« (`DitStamtraeStart`) | — |
+
+**Hvem er indgiftet** (projektejeren 11/12): Man hører til slægten, hvis man kan føres op til slægtens stamfader
+gennem forældre i data (`parentId`-kæden). Alle andre ægtefæller er indgiftede. En hustru, der selv er født i
+slægten, hører altså til og kan følges helt. Med kun Reventlow i appen ændrer stoppet i praksis næsten intet i dag,
+fordi indgiftede fra andre slægter ikke har forældre i data. Reglen bliver vigtig, når flere slægter kommer ind.
 
 Stoppet ved indgiftede gælder kun det, man kan klikke sig rundt i. Beregningen bag »Er vi i familie?« må gerne
 gå gennem indgiftede. Ellers kan den ikke finde slægtskaber på tværs af slægter, som er kernefunktionen.
