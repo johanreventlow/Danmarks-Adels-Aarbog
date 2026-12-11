@@ -316,9 +316,13 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
 ## Faneikoner *(rev. 2)*
 
 - **Dit stamtræ:** Ionicons `git-network-outline` afløses af træet T3 fra lærredet: bølget løvkrone, stamme og
-  rødder. Det er tegnet som streg i 24-viewBox som `BorgIcon` og `SkjoldIcon`.
+  rødder. Det er tegnet som streg i 24-viewBox som `BorgIcon` og `SkjoldIcon` (strøg 1.6, runde ender og hjørner):
+  `M8 14.5c-2.6 0-4.3-1.8-4.3-4 0-1.8 1.2-3.2 2.9-3.6C7 4.7 9.2 3 12 3s5 1.7 5.4 3.9c1.7.4 2.9 1.8 2.9 3.6 0 2.2-1.7 4-4.3 4z`
+  og `M12 14.5V19M12 19c-1 1.2-2.4 1.9-4 2M12 19c1 1.2 2.4 1.9 4 2M10 11.5l2 2 2-2`.
 - **Slægterne:** Skjoldet får et lille udfyldt hjerte i samme farve som resten af ikonet (følger fanens farve:
-  grå inaktiv, bordeaux aktiv). Projektejeren vælger variant H1, H2 eller H3 fra lærredet før trin 1 bygges.
+  grå inaktiv, bordeaux aktiv). Valgt variant (projektejeren 11/12): »H1 · lavere« på lærredet, dvs. hjertet
+  midt på i bredden og sænket 1,4 enheder i forhold til første udkast. Hjertets sti i 24-viewBox:
+  `M12 14.2c-2.3-1.55-3.3-2.7-3.3-3.9a1.65 1.65 0 0 1 3.3-.45a1.65 1.65 0 0 1 3.3.45c0 1.2-1 2.35-3.3 3.9z`.
 
 ## To udgaver af samme træ
 
