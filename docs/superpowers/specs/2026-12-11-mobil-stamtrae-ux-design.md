@@ -125,24 +125,36 @@ Reglerne *(rev. 2)*:
    - I Dit stamtræ hedder forslaget »★ Til dig« eller »★ Til din forfar« (efter `meRolle`) og sætter fokus til
      `meId`.
    - I Slægtens stamtræ hedder det »Til stamfaderen«.
-   - Står man allerede der, er forslaget slået fra og siger det.
-   - Det skifter ikke visning.
-   - **Stamfaderen i Slægtens stamtræ** er stamfaderen for den linje, Generationer viser for fokus. Hører fokus til
-     flere linjer (`Lineage.byPerson` er en liste), bruges linjen fra slægtens side, hvis man kom den vej, og
-     ellers den første i listens rækkefølge. Uden for linjerne er det `slaegtensStamfader`. *Claudes valg.*
+   - Hjem er to tryk fra træet: søgefeltet, så forslaget. Det skifter ikke visning.
+   - Forslaget er synligt, men slået fra (og siger hvorfor), når fokus allerede er hjemmålet, og offline, når
+     målet ikke findes i eksempeltræet.
+   - **Stamfaderen i Slægtens stamtræ** er slægtens standardstamfader (`hjemMaal` i dag) frem til trin 5. Fra
+     trin 5 åbner et linjevalg på slægtens side træet med en kanonisk linjenøgle, stamfader og Generationer valgt.
+     Linjens navn i Generationer og hjemmålet læses af samme opslag: den indgående linje, hvis fokus hører til
+     den, ellers fokuspersonens første kanoniske linje, ellers slægtens standardstamfader.
 4. **Et skift af Fra flytter ikke træet.** I trin 1 er `setDitStart` ændret, så den ikke længere kalder
    `setFocus`.
-5. **»Senest set« opdateres, når man forlader Generationer eller Slægtled**, med det fokus man står ved. Man
-   forlader dem ved at skifte visning eller forlade fanen. Et valg i »Gå til person« (også hjem) noterer det fokus,
-   man forlod. Det skal ikke ske ved hvert
-   stryg, for så fyldes listen op. I Familie noterer `setFocus` og profilbesøg som i dag. At åbne en profil
-   forlader ikke visningen: profilen lægger sig over fanen, og tilbage lander samme sted.
+5. **»Senest set« følger konkrete handlinger:**
+   - I Familie noteres den person, man vælger (som i dag via `setFocus`).
+   - I Generationer og Slægtled noteres det fokus, man står ved, én gang, når man forlader visningen:
+     - ved et visningsskift,
+     - ved at forlade træet (anden fane),
+     - ved et valg i »Gå til person« (også hjem).
+   - Pile, kort og stryg inden for Generationer og Slægtled flytter kun fokus og noterer ikke. Ellers fyldes listen
+     op.
+   - Profilbesøg noteres fortsat i Dit stamtræs historik, som i dag.
+   - At åbne en profil, søgearket eller slægtsarket tæller ikke som at forlade visningen. Profilen lægger sig over
+     fanen, og tilbage lander samme sted.
+   - Tests dækker både historikkens rækkefølge og hvilket træ (`dit` / `slaegt`) der får posten.
 6. **Navigationen har én ejer.**
-   - Visningen gemmes pr. træ i storen (`visning: 'familie' | 'generationer' | 'slaegtled'`), men ikke på disken.
-     Koldstart åbner Familie med det gemte fokus, som i dag (`useStore.ts:157`).
-   - »Vis i stamtræ« fra en profil sætter fokus og skifter til Familie.
-   - Et tryk på den aktive fane skifter også til Familie og beholder fokus. *Claudes valg:* det svarer til
-     revision 1, hvor et tryk førte tilbage til Fokus.
+   - `visning: 'familie' | 'generationer' | 'slaegtled'` afløser den nuværende `variant` som eneste valgtilstand
+     pr. træ, i storen og ikke på disken. Indtil indholdet ombygges, viser Familie `VariantA`, Generationer
+     `VariantC` og Slægtled `VariantB`. Initialiseringen, som `setVariant` laver i dag ved indgang til B og C
+     (spor og anker), bevares.
+   - Koldstart åbner Familie med det gemte fokus, som i dag.
+   - »Vis i stamtræ« fra en profil sætter fokus og Familie i `dit`, før den navigerer tilbage.
+   - Kun et tryk på den allerede aktive Dit stamtræ-fane nulstiller til Familie og beholder fokus. Første tryk fra
+     en anden fane genoptager den gemte visning. Slægterne-fanen åbner slægtsarket som i dag.
    - Et nyt valg af identitet flytter fokus til den nye identitet, som `setMe` gør i dag.
    - Visningen i Slægtens stamtræ hører til træet `slaegt` og blandes ikke med Dit stamtræ (`aktiverTrae`).
 
@@ -165,11 +177,14 @@ blød overgang.
     »Slægtskab – er vi i familie?«.
 - **Navne i pillen:** »Familie«, »Generationer« og »Slægtled«.
   - Navnet »Generationer« er valgt (projektejeren 11/12; visningen hed før Spor og kortvarigt Stamlinje).
-  - Visningens navn står også som overskrift øverst i visningen.
+  - Visningens navn står også som overskrift øverst i indholdet og ruller med det. Det er ikke en fast bjælke.
+  - Bundlinjens fulde visningsnavn og valgte tilstand læses op, også når pillen afkorter navnet.
 - **Ikonerne** (projektejeren 11/12; lærredet »Bundlinjens ikoner – runde 2«) tegner hver visnings form. En person
   er en cirkel, og personen i fokus er udfyldt.
   - Fælles stil: streg i 24-viewBox, `stroke-width` 1.6, runde ender og hjørner, farve = `currentColor`.
   - »Svag« betyder `opacity` 0.45.
+  - Stregformer har intet fyld. Udfyldte former bruger ikonets farve, som gives videre fra fanen eller knappen.
+    Buen i Slægtskab bruger `strokeDasharray={[1.4, 1.9]}`.
   - Ikonerne lægges ét sted (én komponent pr. ikon), så de kan finjusteres senere uden ændring i adfærd.
 
   | Knap | Ikon | Tegning |
@@ -210,12 +225,16 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
 - **Pilene:** ‹ og › er runde, halvgennemsigtige pile, der ligger over rækkens kanter som overlag, som ved et
   opslag på Instagram.
   - Den synlige cirkel er ca. 32 pt, men trykfladen er mindst 44 pt.
-  - Ved rækkens ende skjules pilen i den retning.
-- **Et tryk** ruller til den forrige eller næste person.
-  - I »Denne generation« og i Generationer bliver personen fokus.
-  - I »Børn og grene« ruller pilen kun rækken. Et tryk på et barn gør det til fokus.
-- **VoiceOver:** Pilene læses som »Forrige søskende: [navn]« / »Næste søskende: [navn]« (»barn« i børnerækken).
-  Positionen læses op (»2 af 4 søskende«).
+  - Begge pile er skjult ved nul eller én person.
+- **Søskendepilene** (»Denne generation« og Generationer) vælger nabopersonen, som bliver fokus, og rækken
+  ruller til den. Pilen vises, når fokus har en nabo i den retning, også når begge kort allerede er synlige.
+- **Børnepilene** (»Børn og grene«) ruller rækken én kortposition. Pilen vises, når der er en kortposition uden for
+  udsnittet i den retning. Et tryk på et barn gør det til fokus.
+- **VoiceOver:**
+  - Pilene læses med deres mål: »Forrige søskende: [navn]« / »Næste søskende: [navn]«, og »Flere børn« i
+    børnerækken.
+  - Den nye position læses op (»2 af 4 søskende«).
+  - Forsvinder en pil efter et tryk, flyttes VoiceOver-fokus til det kort, handlingen landede på.
 - **Væk:** knapperne ‹ › ved siden af rækkerne fra første udgave af trin 1.
 
 ## Visningerne
@@ -232,6 +251,8 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - børn grupperet efter ægteskab og »Ægteskab ikke angivet«,
   - bogens rækkefølge,
   - »Kun i …«, konfidens og bogens forbehold ved usikre eller manglende forældreled.
+  - *(rev. 2)* »Formodet« og andre konfidensmarkører vises og læses op ved den relevante kant, også for børn i
+    »Børn og grene« (modellen har barnets konfidens).
 - **Fokuskortets »Åbn profil«** er mindst 44 pt.
 - **Start:** Skærmen åbner rullet, så fokuskortet og begge kendte forældre er synlige i første skærmbillede.
   - Det måles på en iPhone på 393 × 852 pt med standardtekststørrelse.
@@ -257,8 +278,10 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - De nærmeste kort over og under fokus kan trykkes på og bliver fokus. De læses op som »Gå op til [navn]« og
     »Gå ned til [navn]«.
   - Desuden ligger en rund pil ▲ i sporets øverste kant og en ▼ i den nederste, i samme stil som rækkepilene.
-  - Ved sporets ende skjules pilen. VoiceOver siger, at vejen stopper.
-  - Pil, kort og stryg lander altid samme sted, fordi de læser den aktuelle `snapPath`. Næste kan være en datter.
+  - Op og ned bruger de tilstødende pladser i hele den aktuelle `snapPath`, også efterkommerhalen under fokus.
+    Pil, kort og stryg flytter samme indeks og genopbygger ikke stien. Næste kan være en datter.
+  - Ved første og sidste plads skjules den pil. Fokuskortets oplæsning siger »Starten af sporet« eller
+    »Slutningen af sporet«. Ved én plads siges begge, og begge pile er skjult.
 - **Søskende** står sidelæns med rækkepilene.
 - **Mor** står som sin egen trykflade ved faderens kort, med profil som handling.
   - Har hun egne forældre i data, står der også »Hendes slægt ›«, som i dag.
@@ -267,7 +290,12 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - Vejviseren mod dig (»▲ 3 slægtled · 2 til siden«).
   - Den røde rute og ★ DIG-mærket.
   - Vejviser og rød rute bruger samme kontrol af identitet og farbar vej. Kan der ikke findes en vej til dig, vises
-    ingen af dem.
+    ingen af dem. Rutens farve erstatter aldrig et forbehold på kanten.
+- **Forbehold** *(rev. 2)*:
+  - »Formodet« og andre konfidensmarkører vises og læses op ved den relevante kant.
+  - »Kun i …« står på personen.
+  - Mangler en forælder eller dennes slægt i bogen, forklares det ved forældrekortet. Det afløser den forklaring,
+    der i dag står i bjælken over Mor.
 - **»Åbn profil«** står på fokuskortet. Hjælpeteksten må ikke love »tryk for profil« på kort, der ikke kan det.
 - **Gestus:** Stryg mellem søskende må ikke kollidere med tilbagestryg fra skærmkanten.
 
@@ -282,18 +310,24 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - *Claudes valg (rev. 2):* Hvert skift til Slægtled starter forfra ved fokus.
 - **Startlisten** er fokus' søskendeflok med fokus valgt. Har fokus ingen kendt forælder, er listen fokus alene.
 - **Fokus er altid den valgte i listen.** Den valgte har en synlig »Åbn profil« på mindst 44 pt.
-  - »‹ Forældre til [fokus]« viser forælderens slægtled og vælger forælderen.
+  - Hver kendt forælder har sit eget valg, fx »‹ Far: [navn]« og »‹ Mor: [navn]«. Valget åbner forælderens
+    slægtled og vælger forælderen.
   - En separat knap »[N] børn ›« (mindst 44 pt) viser børneflokken under overskriften »Børn af [navn]« og vælger
     det første barn i bogens rækkefølge.
-  - Et tryk på et navn vælger personen.
-- **»⌖ Centrér«** gør den valgte til nyt startpunkt.
+  - Et tryk på et navn i listen flytter fokus inden for listen.
+  - Et tryk på et led i vejen gendanner den liste og dens valgte person og fjerner de senere led.
+- **»⌖ Centrér«**, »Gå til person« og hjem starter en ny vej ved målet. Slægtled forbliver valgt.
 - **Overskrift:** Bogens slægtledstal, hvor data har et entydigt tal.
 - **Bevares:**
   - Afsnittene med mulige slægtled (kuld og kilde) og uforbundne personer med kilde og forbehold.
-  - Afsnittene har synlige indgange også ved nul dokumenterede forbindelser:
-    - Mangler dokumenterede forældre, står »Mulige forældre ›«.
+  - *(rev. 2)* Et kandidatafsnit vises kun, når bogen har en markering og der er synlige kandidater (`tree.ts`).
+    - Det hedder »Mulige forældre« eller »Andre i forrige slægtled« efter bogens markering, med kuld, kilde og
+      forbehold.
     - Mangler dokumenterede børn, står »Uforbundne i næste led ›«, når der findes nogen.
-  - De kaldes aldrig »Børn af …«.
+  - At åbne et kandidatafsnit beholder fokus. Vælger man en kandidat eller en uforbunden person, starter en ny vej
+    ved personen.
+  - Vejen øverst viser kun dokumenterede relationer. En kandidat bliver aldrig til et »far«-led.
+  - Afsnittene kaldes aldrig »Børn af …«.
 
 ### Slægtskab (var »Er vi i familie?«, ark, kun Dit stamtræ)
 
@@ -313,20 +347,26 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - »Ingen blodsforbindelse i Aarbogen«.
 - **Vejen:** Trinnene er links til profiler og viser led og årstal. Forbeholdet står på det konkrete led.
 - **Rulning:** Arket kan rulle, så knapperne ikke dækker vejen, også med stor tekst og tastatur.
+- **Åben og lukket** *(rev. 2)*: Beregneren har sin egen tilstand (åben/lukket), adskilt fra Til.
+  - Manuel genåbning beholder Fra og Til.
 - **Handlinger:**
   - »Vis [Til] i træet« lukker arket, sætter fokus til Til og skifter til Familie.
   - Én lukkevej: »Luk« eller stryg ned. Begge gendanner træets præcise placering og visning.
 - **`?til=` er en engangsindgang:**
-  - Parameteren ryddes, når den er brugt. Det samme link åbner arket igen efter Luk (testen i
+  - Parameteren bruges, når data er klar, og ryddes derefter. Det samme link åbner arket igen efter Luk (testen i
     `slaegtsnavigation.test.tsx` bevares).
-  - Fra nulstilles til dig ved et link, men ikke når man selv genåbner arket.
+  - Fra nulstilles til den tilgængelige identitet ved et link, men ikke når man selv genåbner arket.
+  - Findes ingen identitet i den aktuelle model, åbner arket med tomt, valgbart Fra.
   - Et ukendt Til åbner arket med »før valg«.
   - VoiceOver får arkets titel som fokus.
 - **Uden identitet:** Profilens forskersammenligning (`/slaegtskab`, når `meId` mangler) bevares uændret.
-- **Indtil arket findes (trin 1-3)** *(rev. 2)*: Slægtskab i bundlinjen slår den nuværende sammenligning til og
-  fra på samme skærm.
+- **Indtil arket findes (trin 1-3)** *(rev. 2)*: Slægtskab i bundlinjen åbner og lukker den nuværende
+  sammenligning på samme skærm. Den åbne/lukkede tilstand og `?til=`-reglerne ovenfor gælder allerede her.
   - Til-feltet og Fra-linjen »fra [navn] ▾« står kun der.
-  - Et skift til en visning lukker sammenligningen.
+  - Et tryk på den valgte visningsknap lukker sammenligningen og viser samme visning og fokus. Et tryk på en anden
+    visningsknap lukker og skifter.
+  - Den præcise rulleposition kræves først med arket i trin 4, hvor træet bliver stående under arket. I trin 1-3
+    ruller Familie ind ved fokus som ved start.
 
 ## Faneikoner *(rev. 2)*
 
@@ -365,8 +405,15 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
 **Hvem er indgiftet** (projektejeren 11/12): Stamtavlens egne familier afgør det, ikke navnet.
 - En person er indgiftet, hvis vedkommende kun optræder som ægtefælle i slægtens familier og aldrig som barn.
-- Loaderen gemmer et opslag pr. person med de rå `family_member.rolle`-værdier (barn / ægtefælle), og
-  klassifikationen bygger på det.
+- Loaderen gemmer et opslag pr. slægt og kanonisk person med de rå `family_member.rolle`-værdier (`barn` /
+  `partner`). Klassifikationen bygger på det. Bemærk, at loaderen i dag folder personer sammen efter familie
+  (`load.ts`), så opslaget skal laves før sammenfoldningen eller tåle den.
+- At stå som barn i slægtens stamtavle, at være linjestamfader eller at være uforbunden i slægten vejer tungere end
+  partnerstatus.
+- *Åbent til trin 5:* Hvordan adoptivbørn, plejebørn og stedbørn tæller, afgøres med projektejeren, før trin 5
+  planlægges.
+- Ét opslag styrer søgevalg, direkte links (`?fokus=`) og alle tre visninger. En indgiftet kan findes og åbnes med
+  profil, men vedkommendes aner og søskende kan ikke følges i dette træ.
 - Åbnes en indgiftet direkte, vises vedkommende med profil og stop, ikke en fejl.
 - **Til slægten hører:**
   - alle, der står som barn,
@@ -384,10 +431,19 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
 - **Første gang:** »Det er mig«, »Det er min forfar« og »Spring over – udforsk en slægts stamtræ«. Skift sker via
   Min side.
+- **Uden identitet:**
+  - En almindelig indgang til Dit stamtræ viser introduktionen (»Det er mig« …).
+  - »Vis i stamtræ« åbner Familie ved den valgte person uden at oprette en identitet. Introduktionen må ikke skjule
+    det.
+  - `?til=` åbner Slægtskab med tomt, valgbart Fra.
+  - Profilens forskersammenligning bevares.
 - **Offline med et gemt valg:** eksempeltræet med status og »Prøv igen«.
   - Mangler den gemte person i eksemplet, forklarer hjem-forslaget i søgefeltet det.
-  - Et valg i eksempeldata må ikke overskrive den gemte identitet.
-- **Tom tilstand:** Teksten peger på søgefeltet (»Søg efter en person«).
+  - Et identitetsvalg i eksempeldata gælder kun dér. Ved tilbagevenden til live bruges den gemte identitet og
+    rolle.
+- **Tom tilstand:**
+  - Ved klar model uden gyldigt fokus viser alle tre visninger »Søg efter en person« med en fungerende søgeindgang.
+  - Ved nul søgbare personer står »Ingen personer tilgængelige«.
 - **Indgange udefra:**
   - »Vis i stamtræ« fra en profil sætter fokus og viser Familie.
   - `?til=` åbner Slægtskab.
@@ -396,10 +452,14 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
 - **Trykflader på mindst 44 × 44 pt.** Det gælder også bedsteforældrepillerne, »Åbn profil«, pilene,
   bundlinjens knapper og »[N] børn ›«.
+- **Måling:**
+  - På 393 × 852 pt testes standardtekst og største iOS-tekst med VoiceOver.
+  - Trykflader er mindst 44 × 44 pt, fri af hinanden og af bundlinjen og fanebjælken.
+  - Fokusnavn, »Åbn profil« og forbehold kan læses.
 - **Dynamic Type:**
   - Kort og overskrifter kan vokse, og lange navne får flere linjer.
   - Intet mærke er under `MinimumTypeSize`.
-  - Generationers snap-gitter tåler et fokuskort med knap ved stor tekst.
+  - Generationers snap-afstande følger de målte korthøjder og tåler et fokuskort med knap ved stor tekst.
   - Bundlinjens pille må gerne afkorte navnet, men aldrig ikonet.
 - **VoiceOver:**
   - Man skal kunne høre fokusperson, relation, usikkerhed og position.
@@ -415,30 +475,32 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
 ## Trinene (én PR hver, testes på telefonen) *(rev. 2)*
 
-1. **Bundlinje, søgefelt og Familie.** Første udgave er bygget og prøvet. Ombygningen omfatter:
-   - Bundlinjen (C) skifter `variant` på samme skærm og afløser turknapperne, hjem-knappen og den faste knap.
-  - Hjem flytter øverst i »Gå til person«.
-   - Slægtskab slår den nuværende sammenligning til og fra med Til og Fra.
-   - »‹ Fokus« og den midlertidige Fra-linje under den faste knap fjernes.
-   - Søgefeltet afløser undertitlen »navn ▾«.
-   - Rækkepilene som overlag afløser knapperne ved siden af rækkerne.
-   - `visning` i storen og grundregel 6's skift til Familie (»Vis i stamtræ« og tryk på aktiv fane).
-   - Faneikonerne (T3 og skjoldet med hjerte).
-   - Slægtens stamtræ får samme bundlinje uden Slægtskab.
+1. **Bundlinje, søgefelt og Familie, i begge træer.** Første udgave er bygget og prøvet. Ombygningen omfatter:
+   - `visning` afløser `variant` (grundregel 6). Bundlinjen (C) skifter visning på samme skærm og afløser
+     turknapperne, hjem-knappen og den faste knap. Begge træer bruger foreløbig indholdet A/B/C.
+   - Slægtskab (kun Dit stamtræ) åbner og lukker den nuværende sammenligning, med Til og Fra og egen åben/lukket
+     tilstand.
+   - »‹ Fokus« og den midlertidige Fra-linje under den faste knap fjernes. De nye visningsnavne bruges i hele
+     betjeningen.
+   - Søgefeltet afløser undertitlen »navn ▾« i begge træer. Hjem-forslaget står øverst i »Gå til person«
+     (slægtens mål er standardstamfaderen indtil trin 5).
+   - Rækkepilene som overlag i Familie.
+   - Grundregel 5 og 6, profil → tilbage og tilstandene uden identitet.
+   - Faneikonerne: R3 (fem rødder) og skjoldet med H1-hjertet.
    - Familie starter rullet ind, og grundregel 4 (er bygget).
+   - Slægtens linjeknapper bliver stående, til linjeindgangen på slægtens side kommer i trin 5.
 
    *Færdig:* Projektejeren kan finde sig selv og forældrene uden at rulle, kan skifte mellem de tre visninger i
-   bundlinjen og kommer hjem via søgefeltet. Fra kan kun skiftes i Slægtskab.
-2. **Generationer.** Linjenavn og vejviser øverst, »7. led«, kort og pile op og ned, søskendepile, mors trykflade og
-   grundregel 1-3 og 5. Vejviser og rød rute bruger samme kontrol af identitet og farbar vej.
-
-   *Færdig:* Grundregel 5 og 6 er testet. Tilbage fra en profil åbnet i Generationer lander i Generationer.
-3. **Slægtled.** Afløser Kolonner (`VariantB`) med de navngivne skift og afsnittene for mulige og uforbundne
-   personer.
+   bundlinjen og kommer hjem via søgefeltet. Fra kan kun skiftes i Slægtskab. Tilbage fra en profil lander i samme
+   visning.
+2. **Generationer.** Linjenavn og vejviser øverst, »7. led«, kort og pile op og ned i hele sporet, søskendepile,
+   mors trykflade og forbehold ved kanterne. Vejviser og rød rute bruger samme kontrol af identitet og farbar vej.
+3. **Slægtled.** Afløser Kolonner (`VariantB`) med valg pr. forælder, vejen, kandidatafsnittene efter bogens
+   markering og afsnittet for uforbundne personer.
 4. **Slægtskab som ark.** Alle svartilstande, trin som links og én lukkevej. Sammenligningen på samme skærm fra
    trin 1 fjernes.
-5. **Slægtens udgave.** Linjerne flyttes til slægtens side, hjem-forslaget bliver »Til stamfaderen« for linjen, og
-   indgiftede stopper med »Hendes slægt ›«.
+5. **Slægtens udgave.** Linjerne flyttes til slægtens side som linjevalg med kanonisk linjenøgle,
+   hjem-forslaget bliver »Til stamfaderen« for linjen, og indgiftede stopper med »Hendes slægt ›«.
 
 Hvert trin skal opfylde:
 - Mobilens jest-suite og typetjek er grønne (`npx tsc --noEmit` og `-p tsconfig.test.json`).
