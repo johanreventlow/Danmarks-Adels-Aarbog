@@ -2,6 +2,7 @@
 // vælg en person til slægtskabs-felt A eller B. Port af v2-markup (linje 618-639).
 import { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import type { GaaTilForslag } from '../data/gaaTilForslag';
 import { usePersonValg } from '../data/personValg';
 import { Border, Colors, Fonts, NavigationSize, Radius, Type } from '../theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
@@ -22,7 +23,7 @@ export function PersonPicker({
   // ellers dækker det genvejene.
   // `gruppe`: forslag i træk med samme gruppe står som én blok med gruppens navn én gang og valgene side om side
   // (fx en linje: ▲ Stamfader · ▼ Yngste).
-  forslag?: { id: string; etiket: string; undertekst?: string; gruppe?: string }[];
+  forslag?: readonly GaaTilForslag[];
 }) {
   const [query, setQuery] = useState('');
   const results = usePersonValg(query, visible);
@@ -68,11 +69,13 @@ export function PersonPicker({
                       {g.valg.map((f) => (
                         <Pressable
                           key={`${f.etiket}:${f.id}`}
-                          style={g.gruppe ? styles.forslagKort : styles.forslagRaekke}
-                          onPress={() => onPick(f.id)}
+                          style={[g.gruppe ? styles.forslagKort : styles.forslagRaekke, f.deaktiveret && styles.forslagDeaktiveret]}
+                          disabled={f.deaktiveret}
+                          onPress={f.deaktiveret ? undefined : () => onPick(f.id)}
                           accessibilityRole="button"
+                          accessibilityState={{ disabled: f.deaktiveret === true }}
                           accessibilityLabel={[g.gruppe, f.etiket, f.undertekst].filter(Boolean).join(', ')}>
-                          <BtnLabel size={13} color={Colors.bordeaux}>{f.etiket}</BtnLabel>
+                          <BtnLabel size={13} color={f.deaktiveret ? Colors.inkMuted : Colors.bordeaux}>{f.etiket}</BtnLabel>
                           {f.undertekst ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 2 }} numberOfLines={2}>{f.undertekst}</Mono> : null}
                         </Pressable>
                       ))}
@@ -107,10 +110,9 @@ export function PersonPicker({
   );
 }
 
-type Forslag = { id: string; etiket: string; undertekst?: string; gruppe?: string };
 // Forslag i træk med samme gruppe samles; uden gruppe står hvert forslag for sig.
-function grupperForslag(liste: Forslag[]): { gruppe?: string; valg: Forslag[] }[] {
-  const ud: { gruppe?: string; valg: Forslag[] }[] = [];
+function grupperForslag(liste: readonly GaaTilForslag[]): { gruppe?: string; valg: GaaTilForslag[] }[] {
+  const ud: { gruppe?: string; valg: GaaTilForslag[] }[] = [];
   for (const f of liste) {
     const sidste = ud[ud.length - 1];
     if (f.gruppe && sidste?.gruppe === f.gruppe) sidste.valg.push(f);
@@ -131,6 +133,7 @@ const styles = StyleSheet.create({
     paddingBottom: 26,
   },
   forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
+  forslagDeaktiveret: { opacity: 0.8 },
   forslagRaekke: { minHeight: NavigationSize.pressTarget, paddingVertical: 10 },
   forslagGruppe: { marginBottom: 10 },
   forslagGruppeNavn: { letterSpacing: 9 * 0.12, textTransform: 'uppercase', marginBottom: 5 },
