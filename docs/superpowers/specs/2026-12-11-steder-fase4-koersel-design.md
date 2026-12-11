@@ -130,7 +130,7 @@ Under låsene sammenlignes `foer.json` række for række med prod for alt, en af
 - for hvert berørt sted: navn, type, forælder, koordinat og QID, børn (`parent_id`), godser (`sted_id`/`godssted_id`)
   og mængden af faktum-id'er;
 - navneformer og deres koblinger på berørte steder: tekst, detalje og `opslag`;
-- synligheden af hvert berørt faktum: resultatet af `entitet_offentlig` for faktummets subjekt.
+- synligheden af hvert berørt faktum: resultatet af `public.entitet_offentlig` for faktummets subjekt.
 
 Afviger én række, stopper blokken med `STEDER_FASE4_FOERBILLEDE`, før noget er skrevet.
 
@@ -150,7 +150,7 @@ med facit **præcis**. En afvigelse ruller alt tilbage med `STEDER_FASE4_EFTER`.
   - `fact.sted_id` for hvert berørt faktum;
   - hver navneforms ejer, tekst, detalje og `opslag`;
   - præcis mængden af `(fact_id, detalje)` i `fact_steddetalje`.
-- **GDPR, privilegeret:** sammenlign mængden af `(fact_id, detalje)` med `entitet_offentlig`. Den mængde, der er
+- **GDPR, privilegeret:** sammenlign mængden af `(fact_id, detalje)` med `public.entitet_offentlig`. Den mængde, der er
   offentlig, skal være præcis planens offentlige forventning. Under låsen må ingen familie- eller samme-person-række,
   som synligheden afhænger af, ændres; det sikres med før-billedet;
 - **GDPR, som anon:** `SET LOCAL ROLE anon` og læs viewet. Resultatet skal være præcis den offentlige forventning,
