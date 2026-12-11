@@ -172,9 +172,9 @@ blød overgang.
 - **Ingen hjem-knap** i bundlinjen. Hjem står i søgefeltet (grundregel 3).
 - **Trykflader og læsning:**
   - Hver knap er mindst 44 × 44 pt.
-  - Hver knap har en `accessibilityLabel` med en beskrivende sætning, også når navnet ikke står synligt:
-    »Familien omkring personen«, »Op og ned gennem generationerne«, »Slægtled som kolonner« og
-    »Slægtskab – er vi i familie?«.
+  - Hver knap har en `accessibilityLabel` med navnet og en beskrivende sætning, også når navnet ikke står synligt:
+    »Familie – familien omkring personen«, »Generationer – op og ned gennem generationerne«, »Slægtled – ét
+    slægtled ad gangen« og »Slægtskab – er vi i familie?«.
 - **Navne i pillen:** »Familie«, »Generationer« og »Slægtled«.
   - Navnet »Generationer« er valgt (projektejeren 11/12; visningen hed før Spor og kortvarigt Stamlinje).
   - Visningens navn står også som overskrift øverst i indholdet og ruller med det. Det er ikke en fast bjælke.
