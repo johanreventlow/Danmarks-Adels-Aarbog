@@ -338,6 +338,7 @@ def test_digests_holdes_adskilt(blokken):
     b = blok.facit_model(saet(1007, 2003), ider(1007, 2003))
     assert a == b
     assert blok.facit_model(saet(7, 3, "Testshyre"), ider(7, 3)) != a
+
     # Et eksisterende id udskiftes ikke: et andet eksisterende forælder-id giver et andet facit.
     c = saet(7, 3)
     c[2]["efter"]["parent_id"] = -2
@@ -345,3 +346,27 @@ def test_digests_holdes_adskilt(blokken):
     # Kolonner uden for FACIT_SUBST (fx subjekt_id) udskiftes aldrig.
     assert all(k in ("id", "parent_id", "sted_id", "godssted_id", "place_id", "navneform_id")
                for _, k, _ in blok.FACIT_SUBST)
+
+
+# ---------- review-rettelser efter Task 3 ----------
+
+def test_bool_kraever_en_ren_bool():
+    assert blok._bool(True) == "true" and blok._bool(False) == "false" and blok._bool(None) == "NULL::boolean"
+    for ond in (1, 0, "true", "", [], 1.0):
+        with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 0"):
+            blok._bool(ond)
+
+
+def test_facit_afviser_ukendt_facit_linje_og_noegle_med_linjeskift():
+    # En linje, der nævner FACIT men ikke har formatet (også med præfiks eller ukendt op), afvises.
+    for ond in ("xSTEDER_FASE4_FACIT 1 place INSERT k " + "1" * 32, "STEDER_FASE4_FACIT",
+                "STEDER_FASE4_FACIT 1 place MERGE k " + "1" * 32, "# STEDER_FASE4_FACIT 1 place INSERT k " + "1" * 32):
+        tekst = UDSKRIFT.replace("STEDER_FASE4_BEVIS", ond + "\nSTEDER_FASE4_BEVIS", 1)
+        with pytest.raises(SystemExit, match="STEDER_FASE4_FACIT"):
+            gen.facit_fra_udskrift(tekst)
+    # En nøgle med linjeskift (fra en hånd-redigeret facit.json) afvises, før facit.sql skrives.
+    facit = gen.facit_fra_udskrift(UDSKRIFT)
+    for ond in ("a\nb", "a\rb"):
+        h = [{**facit["haendelser"][0], "noegle": ond}]
+        with pytest.raises(SystemExit, match="STEDER_FASE4_FACIT"):
+            gen.facit_sql({**facit, "haendelser": h})

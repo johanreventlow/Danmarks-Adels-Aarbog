@@ -116,6 +116,8 @@ def _ider(xs) -> str:
 def _bool(x) -> str:
     if x is None:
         return "NULL::boolean"
+    if not isinstance(x, bool):
+        raise _fejl(f"ventede en boolean, fik {type(x).__name__}")
     return "true" if x else "false"
 
 
@@ -296,6 +298,9 @@ class _Omfang:
             if s is None or (s["navn"], s["type"], s["parent"]) != (f.get("navn"), f.get("type"), gammel_parent):
                 P.add(pid)
         self.P = sorted(P)
+        for pid in self.P:
+            if pid not in self.steder:
+                raise SystemExit(f"STEDER_FASE4_REGEL 9: sted {pid} er berørt af kaldene, men står ikke i foer.json")
         Pset = set(self.P)
         F = set(fakta_i_kald)
         for fid, f in self.fakta.items():
@@ -615,8 +620,10 @@ def _del6(omfang, forv, ref: _Ref) -> str:
     k = "STEDER_FASE4_EFTER"
     st = []
     for pid in omfang.P:
-        s = forv.steder.get(str(pid))
-        if s is None:
+        if str(pid) not in forv.steder:
+            raise _fejl(f"sted {pid} er berørt, men har ingen forventning i planen")
+        s = forv.steder[str(pid)]
+        if s is None:  # slettet
             st.append([_id(pid), "NULL", "NULL", "NULL", "false"])
         else:
             st.append([_id(pid), _lit(s["navn"]), _lit(s["type"]), ref.sted(s["parent"]), "true"])

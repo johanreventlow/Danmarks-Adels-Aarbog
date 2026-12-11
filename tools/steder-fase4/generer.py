@@ -111,11 +111,11 @@ def facit_fra_udskrift(tekst: str) -> dict:
         raise _fejl("udskriften har mere end én bevislinje")
     haendelser = []
     for l in linjer:
-        if not l.startswith("STEDER_FASE4_FACIT "):
+        if "STEDER_FASE4_FACIT" not in l:
             continue
         f = FACIT_LINJE.match(l)
         if not f:
-            raise _fejl("en FACIT-linje har ikke formatet <kald> <tabel> <op> <noegle> <digest>")
+            raise _fejl("en linje med FACIT har ikke formatet <kald> <tabel> <op> <noegle> <digest>")
         haendelser.append({"kald": int(f.group(1)), "tabel": f.group(2), "op": f.group(3), "noegle": f.group(4),
                            "digest": f.group(5)})
     if not haendelser:
@@ -137,6 +137,8 @@ def facit_sql(facit: dict) -> str:
         if not re.fullmatch(r"[a-z_]+", h["tabel"]) or h["op"] not in ("INSERT", "UPDATE", "DELETE") \
                 or not re.fullmatch(r"[0-9a-f]{32}", h["digest"]):
             raise _fejl("ugyldig hændelse i facit.json")
+        if not isinstance(h["noegle"], str) or re.search(r"[\r\n]", h["noegle"]):
+            raise _fejl("en nøgle i facit.json er ikke en enkelt linje")
         raekker.append(f"({h['kald']}, '{h['tabel']}', '{h['op']}', {blok._lit(h['noegle'])}, '{h['digest']}')")
     if not raekker:
         raise _fejl("facit.json har ingen hændelser")
