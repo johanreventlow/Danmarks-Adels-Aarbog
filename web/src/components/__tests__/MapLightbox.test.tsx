@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
 import type { GeoPoint } from '../../data/types';
 
@@ -24,6 +24,30 @@ describe('MapLightbox', () => {
     expect(props?.onVaelgPerson).toBeUndefined();
     expect(props?.onVaelgGods).toBeUndefined();
     expect(props?.personNavn).toBeUndefined();
+  });
+
+  it('viser hver begivenheds sted ved samme kirke med lånte koordinater', () => {
+    const kirke: GeoPoint = {
+      ...POINTS[0], navn: 'Testrup Kirke', laantFra: 'Testrup Sogn', omtrentlig: true, kind: 'dåb',
+    };
+    const punkter = [
+      { ...kirke, factId: '1', detalje: 'koret' },
+      { ...kirke, factId: '2', detalje: 'kapellet' },
+      { ...kirke, factId: '3' },
+    ];
+    render(<ExpandableMiniMap points={punkter} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Forstør kortet' }));
+    const liste = within(screen.getByRole('list', { name: 'Livsrejsens begivenheder' }));
+    expect(liste.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Dåb · Testrup Kirke (koret)', 'Dåb · Testrup Kirke (kapellet)', 'Dåb · Testrup Kirke',
+    ]);
+    expect(punkter.map((p) => p.navn)).toEqual(Array(3).fill('Testrup Kirke'));
+  });
+
+  it('viser ingen begivenhedsliste, når ingen begivenhed har en detalje', () => {
+    render(<ExpandableMiniMap points={[{ ...POINTS[0], kind: 'dåb', factId: '1' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Forstør kortet' }));
+    expect(screen.queryByRole('list', { name: 'Livsrejsens begivenheder' })).toBeNull();
   });
 
   it('backdrop-klik lukker', () => {

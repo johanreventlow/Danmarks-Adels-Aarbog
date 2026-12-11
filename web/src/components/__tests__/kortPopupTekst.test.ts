@@ -16,6 +16,12 @@ describe('kortPopupTekst (kort spor 2)', () => {
       .toBe('Huset (bygning) · placeret ved Bydel');
   });
 
+  it('viser begivenhedens detalje før stedtype og koordinatlån', () => {
+    expect(kortPopupTekst(punkt({
+      kind: 'dåb', navn: 'Testrup Kirke', detalje: 'koret', stedType: 'bygning', laantFra: 'Testrup Sogn',
+    }))).toBe('Testrup Kirke (koret) (bygning) · placeret ved Testrup Sogn');
+  });
+
   it('by med egen, sikker koordinat: kun navn og type', () => {
     expect(kortPopupTekst(punkt({ navn: 'Købstad', stedType: 'by' }))).toBe('Købstad (by)');
   });
@@ -37,7 +43,7 @@ describe('kortPopupTekst (kort spor 2)', () => {
   });
 
   it('gods på eget godssted: ingen »(gods)«', () => {
-    expect(kortPopupTekst(punkt({ kind: 'estate', personId: null, estateId: 'e1', navn: 'Lundgård', stedType: 'gods' })))
+    expect(kortPopupTekst(punkt({ kind: 'estate', personId: null, estateId: 'e1', navn: 'Lundgård', detalje: 'koret', stedType: 'gods' })))
       .toBe('Lundgård');
   });
 

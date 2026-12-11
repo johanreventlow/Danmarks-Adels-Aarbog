@@ -30,6 +30,7 @@ const TABELLER: Record<string, Post> = {
   organisation: B, person: B, person_external_id: B, place: B, profiles: B, red_foraeldre_konflikt: B,
   relation: B, source: B, story: B, story_kilde: B,
   slaegt: B,
+  fact_steddetalje: web('midlertidigt kun på web: mobilen følger i Task 12 af samme PR'),
   note: web('ikke planlagt på mobil: medie-fletning (mediaMerge) findes kun på web; mobilen har kun dublet-tjek (paritetsrapport 2.6)'),
   red_doede_links: mobil('mobil-only: død-link-visning i redaktørfladen; web bruger den ikke (paritetsrapport 2.6)'),
   red_konflikt: mobil('mobil-only: konfliktvisning i redaktørfladen; web har den ikke (paritetsrapport 2.6)'),

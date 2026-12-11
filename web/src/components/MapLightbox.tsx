@@ -8,6 +8,7 @@
 // ville ellers arve en ancestor-stacking-context (fx TreeViews zIndex:1) og male BAG header/
 // sidebar. Portalen hejser overlayet til body-niveau, så backdrop dækker hele viewporten.
 import { useEffect, useRef, useState } from 'react';
+import { stedEtiket } from '@daa/core';
 import { createPortal } from 'react-dom';
 import { GeoMap } from './GeoMap';
 import type { GeoPoint } from '../data/types';
@@ -24,6 +25,10 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
   // Review 37 W8: dialog-semantik og fokus; Esc håndteres af lytteren ovenfor.
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFokus(dialogRef);
+
+  // Listen vises kun, når mindst én begivenhed har bogens detalje (»X Kirke (koret)«), som kortets punkt ikke viser.
+  const begivenheder = points.some((p) => p.kind !== 'estate' && p.detalje?.trim())
+    ? points.filter((p) => p.kind !== 'estate') : [];
 
   return createPortal(
     <div
@@ -46,10 +51,23 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
       <div
         data-testid="map-lightbox-content"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: 'min(1100px, 92vw)', height: '82vh', borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
+        style={{ width: 'min(1100px, 92vw)', flex: '0 1 82vh', minHeight: 0, borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
         <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} />
       </div>
+      {begivenheder.length > 0 && (
+        <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}
+          style={{
+            width: 'min(1100px, 92vw)', boxSizing: 'border-box', maxHeight: '25vh', overflowY: 'auto',
+            flexShrink: 0, margin: '8px 0 0', padding: '0 0 0 24px', color: T.inkOnInverse,
+          }}>
+          {begivenheder.map((p, i) => (
+            <li key={p.factId ?? i}>
+              {p.kind.charAt(0).toUpperCase() + p.kind.slice(1)}{' · '}{stedEtiket(p)}
+            </li>
+          ))}
+        </ul>
+      )}
       <div onClick={(e) => e.stopPropagation()}
         style={{ marginTop: 12, fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', color: T.inkMutedOnInverse }}>
         Zoom og træk for at udforske

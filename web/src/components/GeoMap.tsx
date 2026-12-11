@@ -3,6 +3,7 @@
 // Ét segl pr. sted (art efter lag, hult når stedet er omtrentligt), tal ved flere personer/godser og klynger med sum.
 // mode='mini': lille, statisk (ingen zoom/pan) forhåndsvisning uden tal og klynger — til gods-/person-detaljer.
 // mode='explorer': fuld interaktiv, klynget oversigt — til gods-/overbliks-lister.
+import type { Feature, FeatureCollection, Point } from 'geojson';
 import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,7 +27,7 @@ import { registrerTraeMoenster } from './traeMoenster';
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
 const KLIKLAG = ['kort-klynger', 'kort-steder', 'kort-graa'];
-const TOM: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+const TOM: FeatureCollection = { type: 'FeatureCollection', features: [] };
 // Minitegnene står i en række over det samlede segl, ét fast felt pr. lag.
 const MINITEGN_OFFSET: Record<KortLag, [number, number]> = {
   foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
@@ -41,7 +42,7 @@ function advarHvisNoegleMangler(noegle: string | undefined): void {
   console.warn('VITE_PROTOMAPS_KEY mangler i dette build: kortene viser kun papirfladen uden kortdata.');
 }
 
-function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): GeoJSON.Feature {
+function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): Feature {
   const hul = s.omtrentlig !== 'ingen';
   const props: Record<string, string | number | boolean> = {
     noegle: s.noegle,
@@ -143,7 +144,7 @@ export function GeoMap({
   const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean } | null>(null);
   const tallene = mode !== 'mini' && visTal;
   const samling: KortSamling = useMemo(
-    () => samlKortSteder(points, { lag, periode, visUdenAar }),
+    () => samlKortSteder(points, { lag, periode, visUdenAar, medBegivenheder: true }),
     [points, lag, periode, visUdenAar],
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
@@ -179,7 +180,7 @@ export function GeoMap({
         if (clusterId != null) {
           const source = map.getSource('kort-steder') as maplibregl.GeoJSONSource;
           source.getClusterExpansionZoom(clusterId).then((zoom) => {
-            map.easeTo({ center: (feature.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
+            map.easeTo({ center: (feature.geometry as Point).coordinates as [number, number], zoom });
           }).catch(() => {});
           return;
         }
@@ -218,7 +219,7 @@ export function GeoMap({
           popup.remove();
           return;
         }
-        popup.setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number])
+        popup.setLngLat((feature.geometry as Point).coordinates as [number, number])
           .setText(kortStedPopupTekst(sted, periodeRef.current, tallRef.current))
           .addTo(map);
       });

@@ -13,7 +13,7 @@ import { normalizeKoen, normalizeKonfidens, type AppModel, type AppPerson, type 
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import { fetchSkilsmisser } from './skilsmisser';
 import { fetchFoedenavne } from './foedenavne';
-import { hentGeoDatoer, hentGeoEjerskaber } from './geoDatoer';
+import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
 
 const PARTNER_ROLLER = ['partner'];
 // KUN blodslægt ('barn') bliver en forælder→barn-kant — matcher mobile/src/data/load.ts og
@@ -209,14 +209,17 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
         if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) return [f.id];
         return [];
       });
-      const datoer = await hentGeoDatoer(supabase, factIds);
+      const [datoer, detaljer] = await Promise.all([
+        hentGeoDatoer(supabase, factIds),
+        hentGeoDetaljer(supabase, factIds),
+      ]);
       const sammenlagt = new Map((godsRelationer ?? []).map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
       // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som mobile.
       return buildGeo(
         // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som mobilen).
         {
           facts, estates: godsRelationer ? godserPaaKortet(estates, godsRelationer) : [], places, persons, unions,
-          datoer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+          datoer, detaljer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
         },
         collapsed.canonicalIdById,
       );

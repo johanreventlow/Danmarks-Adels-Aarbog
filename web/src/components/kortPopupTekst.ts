@@ -1,6 +1,6 @@
 // Hover-teksten på et kortpunkt (kort spor 2, spec F »klikboksen«): »<navn> (<type>)« og evt. hvor sikkert punktet
 // står. Ren funktion, så den kan testes uden kort; mobilen har ingen hover, men kan genbruge den.
-import { periodeStatus, type KortStedSamlet, type Periode } from '@daa/core';
+import { periodeStatus, stedEtiket, type KortStedSamlet, type Periode } from '@daa/core';
 import type { GeoPoint } from '../data/types';
 
 // Typer, hvor parentesen fortæller læseren noget: punktet står for hele byen/sognet/bydelen, eller for én bygning.
@@ -20,13 +20,21 @@ export function kortPopupTekst(p: GeoPoint, periode?: Periode | null): string {
       aar: p.aar.filter((s) => !s.omtrentlig), aarUfuldstaendig: false,
     }, periode) !== 'inde') periodeTekst = ' · periode omtrentlig';
   }
-  return `${p.navn}${type}${sikkerhed}${periodeTekst}`;
+  const navn = p.kind === 'estate' ? p.navn : stedEtiket(p);
+  return `${navn}${type}${sikkerhed}${periodeTekst}`;
 }
 
 /** Hover-tekst for et samlet sted: ét punkt som før; ellers navn, antal og om placeringen er omtrentlig. */
 export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | null, medAntal = true): string {
-  if (sted.punkter.length === 1) return kortPopupTekst(sted.punkter[0], periode);
+  if (sted.punkter.length === 1 && (sted.begivenheder?.length ?? 0) <= 1) {
+    const punkt = sted.punkter[0];
+    const begivenhed = sted.begivenheder?.[0];
+    if (begivenhed) return kortPopupTekst(begivenhed, periode);
+    return kortPopupTekst(sted.begivenheder ? { ...punkt, detalje: null } : punkt, periode);
+  }
   const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
   const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
-  return `${sted.navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
+  const begivenheder = sted.begivenheder?.some((p) => p.detalje?.trim()) ? sted.begivenheder.map(stedEtiket) : [];
+  const etiketter = begivenheder.length ? ` · ${[...new Set(begivenheder)].join(' · ')}` : '';
+  return `${sted.navn}${antal}${etiketter}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
 }
