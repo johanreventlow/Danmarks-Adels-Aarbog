@@ -11,6 +11,7 @@ godkendelse · Kun mobil (`mobile/`)
 - Rækkerne får **runde pile som overlag**, som på Instagram.
 - **Fra** vises kun i Slægtskab.
 - Stamlinje mister linjen »‹ Fokus« og bjælken over Mor og får mærket »7. led« på fokuskortet.
+- **Vejen hjem** (»Til dig«) står øverst i søgefeltets forslag, ikke i bundlinjen (projektejeren 11/12).
 
 Afsnit, der er ændret i revision 2, er mærket *(rev. 2)*. Claudes egne valg er mærket *Claudes valg*.
 
@@ -48,7 +49,7 @@ Projektejerens prioritering af visningerne: Familie, så Stamlinje og så Slægt
   - Under træet står kun bundlinjen og fanebjælken.
   - Ingen andre faste kontroller.
 - Der er én måde at skifte visning på (bundlinjen) og én regel for, hvem der er i centrum.
-- Der er altid en synlig vej hjem: til dig i Dit stamtræ, til stamfaderen i Slægtens stamtræ.
+- Vejen hjem er altid ét tryk i søgefeltet: til dig i Dit stamtræ, til stamfaderen i Slægtens stamtræ.
 - Ingen funktion forsvinder. Funktioner må gerne flytte, foldes ind eller lægges sammen.
 
 **Ikke-mål**
@@ -107,7 +108,7 @@ Fire begreber holdes adskilt. Alle skærme skal kunne tegnes, når de er fire fo
 | Begreb | Hvad det er | Hvor det vises |
 |---|---|---|
 | **Fokus** (`focusId`, ét pr. træ) | Personen, træet står ved | Fokuskortet og søgefeltet i toppen |
-| **Dig** (`meId` + `meRolle`) | Den registrerede person: »mig« eller »min forfar« | Mærket »Dig« / »Din forfar« og hjem-knappen |
+| **Dig** (`meId` + `meRolle`) | Den registrerede person: »mig« eller »min forfar« | Mærket »Dig« / »Din forfar« og hjem-forslaget i søgefeltet |
 | **Fra** (`ditStartId`) | Startpunktet for en sammenligning, som standard dig | Kun i Slægtskab |
 | **Til** (`ditTilId`) | Personen, man sammenligner med | Kun i Slægtskab |
 
@@ -116,18 +117,21 @@ Reglerne *(rev. 2)*:
    bliver personen træets fokus. Sådan virker `moveSnapGen` og `moveSnapSib` allerede i dag.
 2. **Et skift af visning beholder fokus.** Skifter man fra Stamlinje til Familie, står man ved den person, man
    stod ved til sidst.
-3. **Hjem er en fast knap i bundlinjen.**
-   - I Dit stamtræ hedder den »Til dig« eller »Til din forfar« (efter `meRolle`) og sætter fokus til `meId`.
-   - I Slægtens stamtræ hedder den »Til stamfaderen«.
-   - Står man allerede der, er knappen slået fra.
-   - Den skifter ikke visning.
+3. **Hjem er det første forslag i søgefeltet** (projektejeren 11/12: »Til dig« tages ud af bundlinjen, fordi
+   man let finder den i søgefeltet).
+   - I Dit stamtræ hedder forslaget »★ Til dig« eller »★ Til din forfar« (efter `meRolle`) og sætter fokus til
+     `meId`.
+   - I Slægtens stamtræ hedder det »Til stamfaderen«.
+   - Står man allerede der, er forslaget slået fra og siger det.
+   - Det skifter ikke visning.
    - **Stamfaderen i Slægtens stamtræ** er stamfaderen for den linje, Stamlinje viser for fokus. Hører fokus til
      flere linjer (`Lineage.byPerson` er en liste), bruges linjen fra slægtens side, hvis man kom den vej, og
      ellers den første i listens rækkefølge. Uden for linjerne er det `slaegtensStamfader`. *Claudes valg.*
 4. **Et skift af Fra flytter ikke træet.** I trin 1 er `setDitStart` ændret, så den ikke længere kalder
    `setFocus`.
 5. **»Senest set« opdateres, når man forlader Stamlinje eller Slægtled**, med det fokus man står ved. Man
-   forlader dem ved at skifte visning, trykke på hjem-knappen eller forlade fanen. Det skal ikke ske ved hvert
+   forlader dem ved at skifte visning eller forlade fanen. Et valg i »Gå til person« (også hjem) noterer det fokus,
+   man forlod. Det skal ikke ske ved hvert
    stryg, for så fyldes listen op. I Familie noterer `setFocus` og profilbesøg som i dag. At åbne en profil
    forlader ikke visningen: profilen lægger sig over fanen, og tilbage lander samme sted.
 6. **Navigationen har én ejer.**
@@ -148,23 +152,19 @@ blød overgang.
   - Kun ikoner. Den aktive visning folder sig ud til en bordeaux pille med ikon og navn.
   - De andre er grå ikoner.
   - Valgt tilstand sættes med `accessibilityState={{ selected: true }}`.
-- **Højre del: handlinger**, adskilt fra visningerne med afstand. De står i bordeaux streg og bliver aldrig
-  »aktive«.
-  - **Slægtskab** (kun Dit stamtræ) åbner beregneren.
-  - **Til dig** / **Til din forfar** / **Til stamfaderen** er hjem-knappen fra grundregel 3.
+- **Højre del: Slægtskab** (kun Dit stamtræ), adskilt fra visningerne med afstand. Det er en handling, der
+  åbner beregneren. Den står i bordeaux streg og bliver aldrig »aktiv«.
+- **Ingen hjem-knap** i bundlinjen. Hjem står i søgefeltet (grundregel 3).
 - **Trykflader og læsning:**
   - Hver knap er mindst 44 × 44 pt.
   - Hver knap har en `accessibilityLabel` med sit fulde navn, også når navnet ikke står synligt.
-  - En slået-fra hjem-knap siger hvorfor. Offline, når du ikke findes i eksempeltræet, er etiketten fx
-    »Til dig – du findes ikke i eksemplet«.
-  - Et tryk på den slåede-fra knap viser samme besked kort. *Claudes valg.*
-- **Ikonerne er foreløbige.** Familie, Stamlinje, Slægtled, Slægtskab og hjem starter med skitsens ikoner. De
+- **Ikonerne er foreløbige.** Familie, Stamlinje, Slægtled og Slægtskab starter med skitsens ikoner. De
   skal forbedres senere uden ændring i adfærd. Ikonerne lægges derfor ét sted (én komponent pr. ikon), så de kan
   skiftes.
-- **Åbent spørgsmål til projektejeren:** I C står handlingerne altid uden tekst. Slægtskab er appens kernefunktion
-  og stod før som en stor knap med »Er vi i familie med …?«. Skal handlingerne have en lille tekst under ikonet?
-- **Slægtens stamtræ** får samme linje, men uden Slægtskab, og hjem hedder »Til stamfaderen«. *Projektejeren
-  11/12: denne beslutning tages op igen senere.*
+- **Åbent spørgsmål til projektejeren:** I C står Slægtskab altid uden tekst. Det er appens kernefunktion og stod
+  før som en stor knap med »Er vi i familie med …?«. Skal den have en lille tekst under ikonet?
+- **Slægtens stamtræ** får samme linje med kun de tre visninger. *Projektejeren 11/12: denne beslutning tages op
+  igen senere.*
 
 ## Toppen: søgefeltet *(rev. 2)*
 
@@ -175,7 +175,9 @@ blød overgang.
   - »Søg« til højre.
 - **Tryk** åbner »Gå til person«. Feltets `accessibilityLabel` er »Gå til person. Viser [navn]«.
 - **»Gå til person«** genbruger `PersonPicker` med de nuværende forslag:
-  - ★ Mig / ★ Min forfar,
+  - øverst hjem: »★ Til dig« / »★ Til din forfar« (i Slægtens stamtræ »Til stamfaderen«). Slået fra, når fokus
+    allerede er der. Offline, når du ikke findes i eksempeltræet, står der »★ Til dig – du findes ikke i
+    eksemplet«,
   - linjernes stamfædre og yngste,
   - Senest set,
   - frit søgefelt.
@@ -277,7 +279,6 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
     - Mangler dokumenterede forældre, står »Mulige forældre ›«.
     - Mangler dokumenterede børn, står »Uforbundne i næste led ›«, når der findes nogen.
   - De kaldes aldrig »Børn af …«.
-- **Hjem** er i bundlinjen *(rev. 2)*, ikke i topbjælken.
 
 ### Slægtskab (var »Er vi i familie?«, ark, kun Dit stamtræ)
 
@@ -326,7 +327,8 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 | | Dit stamtræ | Slægtens stamtræ |
 |---|---|---|
 | Starter ved | Dig / din forfar | Slægtens stamfader eller den person, man kom fra (`fokus`) |
-| Bundlinje | Familie · Stamlinje · Slægtled · Slægtskab · Til dig | Familie · Stamlinje · Slægtled · Til stamfaderen |
+| Bundlinje | Familie · Stamlinje · Slægtled · Slægtskab | Familie · Stamlinje · Slægtled |
+| Hjem (først i søgefeltet) | »★ Til dig« / »★ Til din forfar« | »Til stamfaderen« |
 | Stamlinje | Vejviser og rød rute mod dig | Vejviser og rød rute kun, når brugeren har en identitet, og der er en vej i slægten. ★ DIG-mærket bevares |
 | Linjer | Ingen linjeknapper | Linjerne bor på slægtens side. Et tryk åbner Slægtens stamtræ ved linjens stamfader, med Stamlinje valgt |
 | Indgiftede | Som i dag; moderen kan følges via »Hendes slægt ›« | **Stop** (se nedenfor) |
@@ -362,7 +364,7 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 - **Første gang:** »Det er mig«, »Det er min forfar« og »Spring over – udforsk en slægts stamtræ«. Skift sker via
   Min side.
 - **Offline med et gemt valg:** eksempeltræet med status og »Prøv igen«.
-  - Mangler den gemte person i eksemplet, forklarer hjem-knappen det.
+  - Mangler den gemte person i eksemplet, forklarer hjem-forslaget i søgefeltet det.
   - Et valg i eksempeldata må ikke overskrive den gemte identitet.
 - **Tom tilstand:** Teksten peger på søgefeltet (»Søg efter en person«).
 - **Indgange udefra:**
@@ -393,7 +395,8 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 ## Trinene (én PR hver, testes på telefonen) *(rev. 2)*
 
 1. **Bundlinje, søgefelt og Familie.** Første udgave er bygget og prøvet. Ombygningen omfatter:
-   - Bundlinjen (C) skifter `variant` på samme skærm og afløser turknapperne og den faste knap.
+   - Bundlinjen (C) skifter `variant` på samme skærm og afløser turknapperne, hjem-knappen og den faste knap.
+  - Hjem flytter øverst i »Gå til person«.
    - Slægtskab slår den nuværende sammenligning til og fra med Til og Fra.
    - »‹ Fokus« og den midlertidige Fra-linje under den faste knap fjernes.
    - Søgefeltet afløser undertitlen »navn ▾«.
@@ -403,8 +406,8 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
    - Slægtens stamtræ får samme bundlinje uden Slægtskab.
    - Familie starter rullet ind, og grundregel 4 (er bygget).
 
-   *Færdig:* Projektejeren kan finde sig selv og forældrene uden at rulle og kan skifte mellem de tre visninger
-   og hjem fra bundlinjen. Fra kan kun skiftes i Slægtskab.
+   *Færdig:* Projektejeren kan finde sig selv og forældrene uden at rulle, kan skifte mellem de tre visninger i
+   bundlinjen og kommer hjem via søgefeltet. Fra kan kun skiftes i Slægtskab.
 2. **Stamlinje.** Linjenavn og vejviser øverst, »7. led«, kort og pile op og ned, søskendepile, mors trykflade og
    grundregel 1-3 og 5. Vejviser og rød rute bruger samme kontrol af identitet og farbar vej.
 
@@ -413,7 +416,7 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
    personer.
 4. **Slægtskab som ark.** Alle svartilstande, trin som links og én lukkevej. Sammenligningen på samme skærm fra
    trin 1 fjernes.
-5. **Slægtens udgave.** Linjerne flyttes til slægtens side, hjem bliver »Til stamfaderen« for linjen, og
+5. **Slægtens udgave.** Linjerne flyttes til slægtens side, hjem-forslaget bliver »Til stamfaderen« for linjen, og
    indgiftede stopper med »Hendes slægt ›«.
 
 Hvert trin skal opfylde:
