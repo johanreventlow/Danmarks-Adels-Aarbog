@@ -18,7 +18,10 @@
 --
 -- Hvad filen gør, i rækkefølge (alt i den ene transaktion):
 --   1. Transaktionsvagt; aktøren er den første redaktionsprofil (KORT_SPOR2_FORTRYD_AKTOER, hvis der ingen er);
---      inventaret private.place_henvisninger skal findes (KORT_SPOR2_FORTRYD_DDL_MANGLER).
+--      inventaret private.place_henvisninger skal findes (KORT_SPOR2_FORTRYD_DDL_MANGLER), og strukturlåsen også
+--      (STEDER_STRUKTUR_MANGLER). Advisory-låsene tages før enhver tabellås (steder fase 3): narrativkontraktlåsen delt,
+--      fortryd/slet-låsen eksklusivt (holdes den af en anden session: KORT_SPOR2_FORTRYD_AKTIV_REDAKTOER) og
+--      strukturlåsen (private.steder_struktur_laas).
 --   2. Ingen aktive redaktører (spec G.4): LOCK TABLE public.change_set IN SHARE MODE NOWAIT. Et ændringssæt, en anden
 --      session har åbnet og ikke committet, holder ROW EXCLUSIVE på change_set; så afvises kørslen straks med
 --      KORT_SPOR2_FORTRYD_AKTIV_REDAKTOER, og intet er fortrudt. Låsen holdes til COMMIT: ingen ny redaktørskrivning
@@ -61,6 +64,19 @@ BEGIN
     RAISE EXCEPTION 'KORT_SPOR2_FORTRYD_DDL_MANGLER: private.place_henvisninger findes ikke — intet fortrudt'
       USING ERRCODE = '55000';
   END IF;
+  IF to_regprocedure('private.steder_struktur_laas()') IS NULL THEN
+    RAISE EXCEPTION 'STEDER_STRUKTUR_MANGLER: blokken steder-navneform (private.steder_struktur_laas) er ikke i basen — intet fortrudt'
+      USING ERRCODE = '55000';
+  END IF;
+  -- Advisory-låsene FØR tabellåsen, i red_fortryd_change_set's egen rækkefølge (steder fase 3): narrativkontraktlåsen
+  -- delt → fortryd/slet-låsen eksklusivt (fortrydelsen tager den eksklusivt; en senere opgradering fra delt kunne låse
+  -- fast) → strukturlåsen. Holder en anden session fortryd/slet-låsen (en aktiv writer), afvises kørslen straks.
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0)) THEN
+    RAISE EXCEPTION 'KORT_SPOR2_FORTRYD_AKTIV_REDAKTOER: en anden session holder fortryd/slet-låsen — kør i et vindue uden aktive redaktører; intet fortrudt'
+      USING ERRCODE = '55P03';
+  END IF;
+  PERFORM private.steder_struktur_laas();
   BEGIN
     LOCK TABLE public.change_set IN SHARE MODE NOWAIT;
   EXCEPTION WHEN lock_not_available THEN

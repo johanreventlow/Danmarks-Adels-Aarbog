@@ -33,6 +33,8 @@
 #      et sæt, som red_fortryd_change_set afviser af en anden grund → KORT_SPOR2_FORTRYD_FEJL (listet, ikke afbrudt).
 #   T  uden transaktion (psql uden -1) → KORT_SPOR2_IKKE_EN_TRANSAKTION for både datablok og fortryd, intet skrevet;
 #      standard_conforming_strings = off → KORT_SPOR2_STANDARD_STRINGS.
+#   S  strukturlåsen (steder fase 3): datablokken i det gamle format (uden advisory-låsene) → STEDER_STRUKTUR_MANGLER på
+#      ikke-anvendte klynger, intet skrevet; efter den nye datablok springer det gamle format alle klynger over.
 # Kun lokalt/CI. Ved succes droppes alle baser, scriptet selv oprettede (<præfiks>_base, _a … _t); ved fejl står de.
 set -euo pipefail
 name=${1:?database-præfiks}
@@ -296,6 +298,28 @@ out=$(blok "$db") && { echo "$out" >&2; fail "F: kørslen gik igennem uden DDL'e
 har "$out" "ERROR:  KORT_SPOR2_DDL_MANGLER" "F: ventede KORT_SPOR2_DDL_MANGLER"
 [ "$(saet "$db")" = 0 ] || fail "F: noget blev skrevet"
 echo "F ok: KORT_SPOR2_DDL_MANGLER"
+
+# --- S: strukturlåsen (steder fase 3) — en datablok i det gamle format (uden advisory-låsene før LOCK TABLE) ----------
+# Den gemte, pensionerede datablok fra prod har ikke låsene. På en ikke-anvendt klynge kalder den hjælperne uden
+# strukturlåsen → STEDER_STRUKTUR_MANGLER, intet skrevet; på en base, hvor alle klynger allerede er anvendt, springes de
+# over (ingen hjælperkald), så genkørslen fejler ikke — derfor ingen garanti for fejl ved genkørsel (database-current-state).
+awk '/^-- STRUKTURLAAS: /{s=1} !s{print} /^-- STRUKTURLAAS slut$/{s=0}' "$tmp/blok.sql" > "$tmp/blok-gammel.sql"
+grep -q 'steder_struktur_laas' "$tmp/blok.sql" || fail "S: den nye datablok tager ikke strukturlåsen"
+! grep -q 'steder_struktur_laas\|daa-fortryd-slet' "$tmp/blok-gammel.sql" || fail "S: det gamle format har stadig låsene"
+[ "$(($(wc -l < "$tmp/blok.sql") - $(wc -l < "$tmp/blok-gammel.sql")))" -ge 5 ] || fail "S: intet blev fjernet fra datablokken"
+[ "$(grep -c '^-- KLYNGE ' "$tmp/blok-gammel.sql")" = 7 ] || fail "S: det gamle format mistede klynger"
+db="${name}_s"; ny "$db"
+S0=$(aftryk "$db")
+out=$(koer "$db" -1 -f "$tmp/blok-gammel.sql") && { echo "$out" >&2; fail "S: det gamle format gik igennem på ikke-anvendte klynger"; }
+har "$out" "ERROR:  STEDER_STRUKTUR_MANGLER" "S: ventede STEDER_STRUKTUR_MANGLER"
+[ "$(saet "$db")" = 0 ] && [ "$(aftryk "$db")" = "$S0" ] || fail "S: noget blev skrevet"
+out=$(blok "$db") || { echo "$out" >&2; fail "S: den nye datablok fejlede"; }
+har "$out" "KORT_SPOR2_DATABLOK skrevet=7 sprunget=0 klynger=7" "S: den nye datablok skrev ikke alle syv"
+S1=$(aftryk "$db")
+out=$(koer "$db" -1 -f "$tmp/blok-gammel.sql") || { echo "$out" >&2; fail "S: det gamle format fejlede på anvendte klynger"; }
+har "$out" "KORT_SPOR2_DATABLOK skrevet=0 sprunget=7 klynger=7" "S: det gamle format sprang ikke de anvendte klynger over"
+[ "$(saet "$db")" = 7 ] && [ "$(aftryk "$db")" = "$S1" ] || fail "S: det gamle format skrev noget på anvendte klynger"
+echo "S ok: gammelt format → STEDER_STRUKTUR_MANGLER på ikke-anvendte klynger, sprunget=7 på anvendte"
 
 # --- G: fortryd afvises, mens en anden session har et aktivt ændringssæt ----------------------------------------------
 db="${name}_g"; ny "$db"

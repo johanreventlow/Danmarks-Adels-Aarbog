@@ -50,7 +50,8 @@ BEGIN
             JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
            WHERE c.contype = 'f' AND c.confrelid = 'public.place'::regclass
              AND NOT ((c.conrelid = 'public.estate'::regclass AND a.attname IN ('sted_id', 'godssted_id'))
-                   OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id'))) x;
+                   OR (c.conrelid = 'public.fact'::regclass AND a.attname = 'sted_id')
+                   OR (c.conrelid = 'public.place_navneform'::regclass AND a.attname = 'place_id'))) x;
   IF v_fk_udaekket IS NOT NULL THEN
     RAISE EXCEPTION 'FEJL: kort-spor2 henvisningspar udækket: fremmednøgle til place: %', v_fk_udaekket
       USING HINT = 'Tæl fremmednøglen i private.place_henvisninger() (FK''erne er skrevet ud dér), føj den til listen her og i testen, og giv den en testrække.';

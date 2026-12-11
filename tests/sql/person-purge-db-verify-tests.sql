@@ -274,7 +274,7 @@ BEGIN
   FOR r IN SELECT m[1] pattern FROM regexp_matches(v_check,'\$re\$(.*?)\$re\$','gs') m LOOP
     v_chunks:=array_append(v_chunks,(regexp_match(v_def,r.pattern,'i'))[1]);
   END LOOP;
-  IF cardinality(v_chunks)<>17 OR array_position(v_chunks,NULL) IS NOT NULL THEN
+  IF cardinality(v_chunks)<>18 OR array_position(v_chunks,NULL) IS NOT NULL THEN
     RAISE EXCEPTION 'TEST_FAILED db_verify_lock_fixture';
   END IF;
   FOR i IN 1..cardinality(v_chunks)-1 LOOP
@@ -282,7 +282,7 @@ BEGIN
       pg_temp.verify_swap(v_def,v_chunks[i],v_chunks[i+1]));
   END LOOP;
 END $locks$;
-\echo OK db_verify_lock_order_16_ombytninger_negativ
+\echo OK db_verify_lock_order_17_ombytninger_negativ
 
 DO $allocators$
 DECLARE v_def text; v_mutation text; v_expr text;

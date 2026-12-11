@@ -560,8 +560,9 @@ jobs:
           # Trin 6a: views med SELECT t.* låser kolonnelisten ved oprettelsen; en ny kolonne skal give samme view i frisk og migreret base.
           psql -h localhost -U postgres -d reimport_schema_only_5ab -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-6a-view-parity.sql > parity-6a-view-schema.txt
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-6a-view-parity.sql > parity-6a-view-upgraded.txt
-          test "$(wc -l < parity-6a-view-schema.txt)" -eq 20 || { echo "6a viewparitet: forventede 20 views" >&2; exit 1; }
-          test "$(wc -l < parity-6a-view-upgraded.txt)" -eq 20 || { echo "6a viewparitet: forventede 20 views (migreret)" >&2; exit 1; }
+          # 21: steder fase 3 (#602) tilføjede public.fact_steddetalje.
+          test "$(wc -l < parity-6a-view-schema.txt)" -eq 21 || { echo "6a viewparitet: forventede 21 views" >&2; exit 1; }
+          test "$(wc -l < parity-6a-view-upgraded.txt)" -eq 21 || { echo "6a viewparitet: forventede 21 views (migreret)" >&2; exit 1; }
           cmp parity-6a-view-schema.txt parity-6a-view-upgraded.txt
           psql -h localhost -U postgres -d reimport_fresh_153 -v ON_ERROR_STOP=1 -c "ALTER TABLE private.reimport_batch ALTER COLUMN expected_counts DROP NOT NULL"
           psql -h localhost -U postgres -d reimport_fresh_153 -At -f tests/sql/inspect-reimport-writer-catalog.sql > reimport-writer-column-drift-catalog.json
@@ -805,6 +806,19 @@ jobs:
         # 7d7e8519 = grenen feat/kortredaktoer-602's merge af main (#667); dens DB-filer er prods SQL efter 7/12 §91 (kortredaktoer-602).
         # Kortredaktørens upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
         run: bash tests/sql/test-steder-kontekst-upgrade.sh ci_steder_upgrade 7d7e8519
+      - name: Opgradering fra prods skema (steder-navneform · blok, DDL-fortryd og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # a2ce435c = prods SQL efter 10/12 §92 (steder-kontekst); DB-filerne er uændrede i main siden (tjek igen før push).
+        # Blokken alene i psql -1 (enheden rød → grøn, katalog = frisk), to gange, hele migrationen to gange, fuld db-verify,
+        # docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql (blok → fortryd = prods katalog og md5) og SQL-testene.
+        # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
+        # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
+      - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
+        # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
+        run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -1034,6 +1048,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-kontekst.sql)
           grep -qx 'OK test-steder-kontekst' <<<"$out"
+      - name: Steder · navneformer, koblinger og vagter (#602 fase 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform.sql)
+          grep -qx 'OK test-steder-navneform' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

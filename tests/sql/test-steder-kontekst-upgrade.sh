@@ -1,26 +1,32 @@
 #!/usr/bin/env bash
-# Steder-konteksten: blokken `-- BEGIN steder-kontekst` … `-- END steder-kontekst` sidst i db-migrations.sql
+# Steder-konteksten: blokken `-- BEGIN steder-kontekst` … `-- END steder-kontekst` i db-migrations.sql
 # (private.sted_kerneord og public.red_sted_brug, begge kun læsning). Prods deploy-form: blokken alene i ÉN
-# psql-transaktion (-1).
+# psql-transaktion (-1). Blokken behøver ikke stå sidst: senere blokke (steder-navneform m.fl.) ligger efter den.
 # Brug: test-steder-kontekst-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_steder_upgrade 7d7e8519)
 # Base = prods SQL før blokken: 7d7e8519 (main efter #667; prod efter §91, kortredaktoer-602).
-# 0) Deploy-området skæres som prod-runneren: blokken skal stå sidst; den må kun rumme de forventede sætninger i den
-#    forventede rækkefølge (vagten prøves selv med ekstra sætninger), og dens kode er schema.sql's afsnit, ordret.
-# 1) Frisk reference (bootstrap + schema + rls): hele kataloget; verify-enheden steder-kontekst grøn.
-# 2) Prod-formet base (<base>): enheden rød med »mangler«; blokken i én transaktion: kataloget = frisk, enheden grøn;
-#    blokken to gange ændrer ikke kataloget. Mutationer af enheden (rullet tilbage) → præcis VERIFY_FAILED-tekst.
+# Blokkens EGEN leverance er prods SQL efter blokken: a2ce435c (SELF). Efter blokken alene sammenlignes kataloget med en
+# reference bygget fra SELF's schema.sql + db-rls.sql, og verify efter blokken alene er SELF's db-verify.sql (nutidens
+# db-verify kender senere leverancer, som basen endnu ikke har). Nutidens fulde verify og fuld katalogparitet
+# (nutidens schema.sql + db-rls.sql) kræver alle aktuelle blokke og prøves først i trin 3.
+# 0) Deploy-området skæres som prod-runneren: den må kun rumme de forventede sætninger i den forventede rækkefølge
+#    (vagten prøves selv med ekstra sætninger), og dens kode er schema.sql's afsnit, ordret.
+# 1) Frisk reference (bootstrap + SELF's schema + rls): hele kataloget; verify-enheden steder-kontekst grøn. Desuden en
+#    nutidig reference (bootstrap + nutidens schema + rls) til trin 3.
+# 2) Prod-formet base (<base>): enheden rød med »mangler«; blokken i én transaktion: kataloget = SELF's friske, enheden
+#    grøn; blokken to gange ændrer ikke kataloget. Mutationer af enheden (rullet tilbage) → præcis VERIFY_FAILED-tekst.
 #    test-steder-kontekst og test-kortredaktoer er grønne på den opgraderede base.
-# 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = frisk.
-# 4) Fuld db-verify (CI's runner) på en anden, ens opgraderet base.
+# 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = nutidens friske.
+# 4) Fuld db-verify (SELF's, CI's runner) på en anden, ens opgraderet base.
 # 5) DDL-fortryd-runbooken docs/runbooks/2026-12-08-steder-kontekst-ddl-fortryd.sql på en tredje base: før blokken fejler
 #    den rent (STEDER_KONTEKST_FORTRYD_IKKE_DEPLOYET) og ændrer intet; efter blokken → kataloget og funktionernes krop/ACL
-#    = basens, enheden rød; anden kørsel fejler rent; blokken igen: kataloget = frisk.
-# Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de fire baser, scriptet selv oprettede (<præfiks>_f, _p,
-# _v, _r); ved fejl står de tilbage.
+#    = basens, enheden rød; anden kørsel fejler rent; blokken igen: kataloget = SELF's friske.
+# Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de fem baser, scriptet selv oprettede (<præfiks>_f, _n,
+# _p, _v, _r); ved fejl står de tilbage.
 set -euo pipefail
 
 name=${1:?database-praefiks}
 base=${2:?base-commit}
+SELF=a2ce435c   # prods SQL efter steder-kontekst-blokken (før steder-navneform)
 fail() { echo "STEDER_UPGRADE_FAIL: $1" >&2; exit 1; }
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ ]] || fail "præfiks='$name' er ikke et rent basenavn (^[a-z][a-z0-9_]*$)"
 [[ "$base" =~ ^[0-9a-f]{7,40}$ ]] || fail "base-commit='$base' er ikke en ren git-hash"
@@ -32,13 +38,17 @@ D=tests/sql/import-kontrol
 lokal_miljoe
 lokal_server postgres
 
-dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"
+dbf="${name}_f"; dbn="${name}_n"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"
 FRA='-- BEGIN steder-kontekst'; TIL='-- END steder-kontekst'
 ENHED=steder-kontekst
 FORTRYD=docs/runbooks/2026-12-08-steder-kontekst-ddl-fortryd.sql
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
+done
+# SELF: blokkens egen leverance (prods SQL efter blokken). Referencen og verify efter blokken alene er SELF's.
+for f in schema.sql db-rls.sql db-verify.sql; do
+  git show "$SELF:$f" > "$tmp/self-$f" || fail "$f findes ikke ved $SELF"
 done
 [ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END kortredaktoer-602' ] \
   || fail "basens db-migrations.sql slutter ikke med kortredaktoer-602"
@@ -50,7 +60,6 @@ a() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
 awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrations.sql > "$tmp/deploy.sql"
 [ "$(head -1 "$tmp/deploy.sql")" = "$FRA" ] && [ "$(tail -1 "$tmp/deploy.sql")" = "$TIL" ] \
   || fail "deploy-området $FRA … $TIL mangler i db-migrations.sql"
-[ "$(tail -1 db-migrations.sql)" = "$TIL" ] || fail "blokken steder-kontekst skal stå sidst i db-migrations.sql"
 
 # Blokkens sætninger, i rækkefølge: en funktion tæller som ét »CREATE … FUNCTION <navn>«; hovedet løber til linjen, der
 # ender på »AS $tag$«, og kroppen til første linje med tagget, som skal være præcis »$tag$;«. Alle øvrige ikke-tomme
@@ -97,11 +106,13 @@ cmp -s "$tmp/afsnit-blok.sql" "$tmp/afsnit-schema.sql" || fail "blokkens kode �
 
 deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/deploy.sql" 2>&1; }
 
-# Verify-enheden.
+# Verify-enheden (nutidens db-verify.sql; den må stå hvor som helst, senere enheder ligger efter den).
 awk -v fra="-- BEGIN-VERIFY $ENHED" -v til="-- END-VERIFY $ENHED" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"
 [ "$(head -1 "$tmp/v-unit.sql")" = "-- BEGIN-VERIFY $ENHED" ] && [ "$(tail -1 "$tmp/v-unit.sql")" = "-- END-VERIFY $ENHED" ] \
   || fail "verify-enheden $ENHED mangler i db-verify.sql"
-[ "$(tail -1 db-verify.sql)" = "-- END-VERIFY $ENHED" ] || fail "verify-enheden $ENHED skal stå sidst i db-verify.sql"
+# Enheden i SELF's db-verify.sql skal være den samme som nutidens (steder-navneform ændrer den ikke).
+awk -v fra="-- BEGIN-VERIFY $ENHED" -v til="-- END-VERIFY $ENHED" '$0==fra {p=1} p{print} $0==til {p=0}' "$tmp/self-db-verify.sql" > "$tmp/v-unit-self.sql"
+cmp -s "$tmp/v-unit.sql" "$tmp/v-unit-self.sql" || fail "verify-enheden $ENHED er ændret siden $SELF"
 unit() { local out
   if out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/v-unit.sql" 2>&1); then
     [ "$(grep -c "NOTICE:  OK: $ENHED — " <<<"$out")" = 1 ] || { echo "$out" >&2; fail "$ENHED: OK-linjen mangler på $1 ($2)"; }
@@ -114,8 +125,10 @@ unit_roed() { local out
     || { echo "$out" >&2; fail "verify-enheden fejlede ikke med præcis »$3« på $1 ($2)"; }; }
 
 kat() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f tests/sql/inspect-catalog-parity.sql > "$2"; }
-paritet() { bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$1" >/dev/null \
-  || { bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$1" || true; fail "$2"; }; }
+# paritet <katalogfil> <fejltekst> [referencefil]: referencen er som standard SELF's friske katalog (kat-fresh.txt).
+paritet() { local ref="${3:-$tmp/kat-fresh.txt}"
+  bash tests/sql/check-catalog-parity.sh "$ref" "$1" >/dev/null \
+  || { bash tests/sql/check-catalog-parity.sh "$ref" "$1" || true; fail "$2"; }; }
 build_start() { createdb "$1"; q "$1" -f tests/sql/evidence-promotion-bootstrap.sql
   q "$1" -c 'CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions'; }
 build_base() { build_start "$1"
@@ -131,11 +144,13 @@ md5s() { a "$1" "SELECT md5(string_agg(p.oid::regprocedure::text||'='||md5(p.pro
 nye() { a "$1" "SELECT count(*) FROM pg_proc p WHERE (p.pronamespace='public'::regnamespace AND p.proname='red_sted_brug')
      OR (p.pronamespace='private'::regnamespace AND p.proname='sted_kerneord')"; }
 
-# 1) Frisk reference.
-build_start "$dbf"; q "$dbf" -f schema.sql; q "$dbf" -f db-rls.sql
+# 1) Frisk reference: SELF's schema.sql + db-rls.sql (blokkens egen leverance), og nutidens til trin 3.
+build_start "$dbf"; q "$dbf" -f "$tmp/self-schema.sql"; q "$dbf" -f "$tmp/self-db-rls.sql"
 kat "$dbf" "$tmp/kat-fresh.txt"
 [ "$(nye "$dbf")" = '2' ] || fail "frisk schema.sql har overfladen $(nye "$dbf"), forventet 2"
 unit "$dbf" "frisk"
+build_start "$dbn"; q "$dbn" -f schema.sql; q "$dbn" -f db-rls.sql
+kat "$dbn" "$tmp/kat-nu.txt"
 
 # 2) Prod-formet base: enheden rød, blokken, blok to gange.
 build_base "$dbp"
@@ -145,7 +160,7 @@ unit_roed "$dbp" "basen $base uden blokken" "$ROED_MANGLER"
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "deploy-transaktionen fejlede"; }
 unit "$dbp" "efter blokken"
 kat "$dbp" "$tmp/kat-efter.txt"
-paritet "$tmp/kat-efter.txt" "kataloget efter blokken ≠ frisk schema.sql"
+paritet "$tmp/kat-efter.txt" "kataloget efter blokken ≠ $SELF's friske schema.sql"
 [ "$(nye "$dbp")" = '2' ] || fail "overfladen efter blokken er $(nye "$dbp"), forventet 2"
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-efter2.txt"
@@ -183,12 +198,15 @@ for f in db-migrations.sql db-migrations.sql db-rls.sql; do
 done
 unit "$dbp" "efter hele migrationen to gange"
 kat "$dbp" "$tmp/kat-efter3.txt"
-paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ frisk schema.sql"
+paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ nutidens friske schema.sql" "$tmp/kat-nu.txt"
 
-# 4) Fuld db-verify på en ens opgraderet base.
+# 4) Fuld db-verify (SELF's) på en ens opgraderet base: runneren er CI's, med db-verify.sql peget på SELF's udgave.
 build_base "$dbv"
 out=$(deploy "$dbv") || { echo "$out" >&2; fail "deploy på verify-basen fejlede"; }
-PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1 \
+sed -e "s#^.ir ../../db-verify.sql\$#\\\\i $tmp/self-db-verify.sql#" -e "s#^.ir reimport-writer-v2-bootstrap.sql\$#\\\\i tests/sql/reimport-writer-v2-bootstrap.sql#" \
+  tests/sql/run-db-verify-disposable.sql > "$tmp/run-self-verify.sql"
+grep -qF "\\i $tmp/self-db-verify.sql" "$tmp/run-self-verify.sql" || fail "kunne ikke pege runneren på $SELF's db-verify.sql"
+PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f "$tmp/run-self-verify.sql" > "$tmp/verify.log" 2>&1 \
   || { tail -30 "$tmp/verify.log" >&2; fail "fuld db-verify fejlede på den opgraderede base"; }
 grep -q 'OK: full db-verify.sql completed' "$tmp/verify.log" || fail "fuld db-verify nåede ikke sin OK-linje"
 grep -q "NOTICE:  OK: $ENHED — " "$tmp/verify.log" || fail "fuld db-verify kørte ikke enheden $ENHED"
@@ -230,7 +248,7 @@ efter=$( { echo "BEGIN;"; cat "$tmp/deploy.sql" "$FORTRYD"; echo "SELECT 'timeou
 out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes efter fortryd"; }
 unit "$dbr" "blok efter fortryd"
 kat "$dbr" "$tmp/kat-igen.txt"
-paritet "$tmp/kat-igen.txt" "kataloget efter blok → fortryd → blok ≠ frisk schema.sql"
+paritet "$tmp/kat-igen.txt" "kataloget efter blok → fortryd → blok ≠ $SELF's friske schema.sql"
 
-for d in "$dbf" "$dbp" "$dbv" "$dbr"; do dropdb "$d"; done
+for d in "$dbf" "$dbn" "$dbp" "$dbv" "$dbr"; do dropdb "$d"; done
 echo "OK test-steder-kontekst-upgrade"

@@ -227,6 +227,37 @@ test_that("låsen frigives ved enhver fejl efter, at den er taget", {
   expect_false("frigiv" %in% e$trin)
 })
 
+test_that("strukturlåsen tages efter fortryd/slet-låsen og slippes før den (Codex-review PR 1, runde 2)", {
+  laas_fakes <- function(fejl_i = NA) {
+    force(fejl_i)
+    e <- new.env(); e$trin <- character()
+    trin <- function(navn, vaerdi = NULL) function(...) {
+      e$trin <- c(e$trin, navn)
+      if (identical(fejl_i, navn)) stop("fejl i ", navn)
+      vaerdi
+    }
+    e$ops <- list(saet_lock_timeout = trin("saet", "0"), laas = trin("laas"), laas_struktur = trin("struktur"),
+                  nulstil_lock_timeout = trin("nulstil"), pid = trin("pid", 42L), frigiv = trin("frigiv", TRUE),
+                  frigiv_struktur = trin("frigiv_struktur", TRUE))
+    e
+  }
+  e <- laas_fakes()
+  expect_identical(med_fortryd_laas(e$ops, function(pid) { e$trin <- c(e$trin, "krop"); "ok" }), "ok")
+  expect_identical(e$trin, c("saet", "laas", "struktur", "nulstil", "pid", "krop", "frigiv_struktur", "frigiv"))
+  e <- laas_fakes("struktur") # strukturlåsen blev ikke givet: kun fortryd/slet-låsen slippes
+  expect_error(med_fortryd_laas(e$ops, function(pid) "ok"), "fejl i struktur")
+  expect_identical(tail(e$trin, 1), "frigiv")
+  expect_false("frigiv_struktur" %in% e$trin)
+  e <- laas_fakes()
+  expect_error(med_fortryd_laas(e$ops, function(pid) stop("KROP")), "KROP")
+  expect_identical(tail(e$trin, 2), c("frigiv_struktur", "frigiv"))
+  # Runneren tager strukturlåsen på sessionen (før BEGIN) og slipper den igen.
+  krop <- paste(deparse(koer_transaktion), collapse = "\n")
+  expect_match(krop, "pg_advisory_lock(hashtextextended('daa-steder-struktur',0))", fixed = TRUE)
+  expect_match(krop, "pg_advisory_unlock(hashtextextended('daa-steder-struktur',0))", fixed = TRUE)
+  expect_warning(expect_false(frigiv_laas(function() FALSE, "strukturlåsen")), "strukturlåsen")
+})
+
 test_that("transaction-pooleren (6543) afvises, session-pooleren (5432) godtages", {
   expect_error(tjek_pooler_port("6543"), "POOLER.*session-pooler \\(5432\\)")
   expect_error(tjek_pooler_port(" 6543 "), "POOLER")

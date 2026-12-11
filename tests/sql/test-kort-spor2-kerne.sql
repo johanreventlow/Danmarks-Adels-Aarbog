@@ -2,7 +2,7 @@
 
 -- Kortets koordinater, spor 2 (Wikidata), task 2: kernefunktionerne private.saet_stedkoordinat og private.opret_godssted
 -- (spec docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md, A-C). Begge skriver kun i et aktivt ændringssæt
--- (KORT_SPOR2_INTET_SAET), tager fortryd/slet-låsen delt og skriver koordinat og proveniens i én UPDATE. Testen dækker
+-- (KORT_SPOR2_INTET_SAET), kræver strukturlåsen (indgangen tager den) og skriver koordinat og proveniens i én UPDATE. Testen dækker
 -- også fortrydelsen: kernens eget sæt fortrydes uden force, et ældre estate-sæt (H2) fortrydes uden force og lader
 -- godssted_id stå, og et sæt, der vil slette et sted i brug som godssted, afvises af FK'en (23503), også med force.
 -- Kør fra repo-roden på en frisk base efter schema.sql og db-rls.sql (CI: også efter db-migrations.sql). Alt rulles tilbage.
@@ -32,8 +32,12 @@ END
 $f$;
 
 -- Åbn et frisk ændringssæt som redaktøren (ejerrollen kalder private.*; uid'en giver sættets aktør). Returnerer sættets id.
+-- Tager først låsene som en indgang (steder fase 3): fortryd/slet-låsen delt, så strukturlåsen — hjælperne asserter kun.
+-- Låsene er transaktionslokale og holdes derefter resten af filen (re-entrante ved næste kald).
 CREATE FUNCTION pg_temp.k2_saet() RETURNS bigint LANGUAGE plpgsql AS $f$
 BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
   PERFORM set_config('app.change_set_id', '', true);
   PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
   RETURN public.begin_change_set('kort_spor2_test', 'Testsæt (kort spor 2)', 'place', NULL);
@@ -86,8 +90,9 @@ BEGIN
       RAISE EXCEPTION 'FEJL: % har ikke search_path = pg_catalog, public, private', f;
     END IF;
     v_def := pg_get_functiondef(f);
-    IF strpos(v_def, 'pg_advisory_xact_lock_shared(hashtextextended(''daa-fortryd-slet'',0))') = 0 THEN
-      RAISE EXCEPTION 'FEJL: % tager ikke fortryd/slet-låsen delt', f;
+    -- Steder fase 3: hjælperne tager ingen låse selv; de asserter strukturlåsen (indgangen tager låsene i rækkefølge).
+    IF strpos(v_def, 'private.assert_steder_struktur()') = 0 OR strpos(v_def, 'pg_advisory_xact_lock') > 0 THEN
+      RAISE EXCEPTION 'FEJL: % asserter ikke strukturlåsen (eller tager selv en advisory-lås)', f;
     END IF;
   END LOOP;
 END
@@ -130,7 +135,7 @@ BEGIN
   INSERT INTO public.place(navn,type) VALUES ('t-k2-by','by') RETURNING id INTO v_pl;
   v_cs := pg_temp.k2_saet();
   PERFORM private.saet_stedkoordinat(v_pl, 55.1, 12.1, 'wikidata', 'Q42', 'omtrentlig', NULL);
-  -- Låsen holdes delt resten af transaktionen.
+  -- Fortryd/slet-låsen (taget af k2_saet som en indgang) holdes delt resten af transaktionen.
   IF NOT EXISTS (SELECT 1 FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1
                     AND l.mode = 'ShareLock' AND l.granted
                     AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('daa-fortryd-slet',0)) THEN
