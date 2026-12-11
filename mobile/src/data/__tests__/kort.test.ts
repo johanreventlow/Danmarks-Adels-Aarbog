@@ -20,6 +20,7 @@ const punkt = (patch: Partial<GeoPoint> = {}): GeoPoint => ({
   aar: [], aarUfuldstaendig: false,
   ...patch,
 });
+const proeveSted = { placeId: '10', navn: 'Prøveby', detalje: null };
 const gods = punkt({ kind: 'estate', navn: 'Prøvegård', personId: null, estateId: '20', year: null });
 const vielse = punkt({ kind: 'vielse', personId: null, unionId: 'f1', year: null });
 const skjultPartner = modelMed([{ id: 'f1', p1: '1', p2: 'skjult', p2_name: 'Skjult Prøvesen', year: null }]);
@@ -152,9 +153,10 @@ describe('stedetsIndhold', () => {
       punkt({ kind: 'dåb', year: null }),
     ], model, tomAux);
     expect(indhold?.begivenheder.map(({ personId, begivenheder }) => [personId, begivenheder])).toEqual([
-      ['1', [{ kind: 'dåb', aar: null, etiket: null }]],
-      ['2', [{ kind: 'fødsel', aar: 1720, etiket: null }, { kind: 'død', aar: 1770, etiket: null }]],
-      ['5', [{ kind: 'begravelse', aar: null, etiket: null }]],
+      ['1', [{ kind: 'dåb', aar: null, etiket: null, sted: proeveSted }]],
+      ['2', [{ kind: 'fødsel', aar: 1720, etiket: null, sted: proeveSted },
+        { kind: 'død', aar: 1770, etiket: null, sted: proeveSted },]],
+      ['5', [{ kind: 'begravelse', aar: null, etiket: null, sted: proeveSted }]],
     ]);
   });
 
@@ -166,7 +168,7 @@ describe('stedetsIndhold', () => {
     expect(indhold?.antalPersoner).toBe(1);
     expect(indhold?.begivenheder).toEqual([{
       personId: '1', navn: 'Ada Prøvesen',
-      begivenheder: visteAar.map((aar) => ({ kind: 'fødsel', aar, etiket: null })),
+      begivenheder: visteAar.map((aar) => ({ kind: 'fødsel', aar, etiket: null, sted: proeveSted })),
     }]);
   });
 
@@ -205,8 +207,8 @@ describe('stedetsIndhold', () => {
     expect(indhold?.begivenheder).toEqual([{
       personId: '1', navn: 'Ada Prøvesen',
       begivenheder: [
-        { kind: 'vielse', aar: null, etiket: null, partnere: [] },
-        { kind: 'vielse', aar: null, etiket: null, partnere: [] },
+        { kind: 'vielse', aar: null, etiket: null, partnere: [], sted: proeveSted },
+        { kind: 'vielse', aar: null, etiket: null, partnere: [], sted: proeveSted },
       ],
     }]);
   });
@@ -296,4 +298,30 @@ test('ens begivenheder viser den bedst belagte etiket i perioden', () => {
   const medAar = { ...udenAar, aar: [omtrentligPeriode] };
   expect(stedetsIndhold(stedsnoegle(gods), [udenAar, medAar], model, tomAux, valgtPeriode)?.begivenheder[0].begivenheder)
     .toMatchObject([{ kind: 'dåb', etiket: 'periode omtrentlig' }]);
+});
+
+test.each([
+  [null, '  ', 1],
+  ['koret', 'koret', 1],
+  ['koret', 'Gravkapellet', 2],
+] as const)('samler to udgavers vielser med detaljer %p og %p til %i linjer', (første, anden, antal) => {
+  const udgaver = modelMed([
+    { id: 'f1', p1: '1', p2: '2', p2_name: null, year: null },
+    { id: 'f2', p1: '2', p2: '1', p2_name: null, year: null },
+  ]);
+  const kirke = { ...vielse, navn: 'Testrup Kirke' };
+  const punkter = [
+    { ...kirke, factId: '41', detalje: første },
+    { ...kirke, unionId: 'f2', factId: '42', detalje: anden },
+  ];
+  const indhold = stedetsIndhold(stedsnoegle(kirke), punkter, udgaver, tomAux);
+  expect(indhold?.begivenheder.map(({ begivenheder }) => begivenheder.length)).toEqual([antal, antal]);
+  expect(indhold?.grupper).toMatchObject([{ placeId: kirke.placeId, navn: 'Testrup Kirke' }]);
+});
+
+test('samler ens linjer uden detalje fra forskellige steder på samme koordinat', () => {
+  const foedsel = punkt({ kind: 'fødsel', year: 1700, navn: 'Testrup Sogn' });
+  const kirke = { ...foedsel, placeId: 'kirke', navn: 'Testrup Kirke', laantFra: foedsel.navn };
+  const indhold = stedetsIndhold(stedsnoegle(foedsel), [foedsel, kirke], model, tomAux);
+  expect(indhold?.begivenheder[0].begivenheder).toHaveLength(1);
 });

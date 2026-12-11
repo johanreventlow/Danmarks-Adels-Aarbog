@@ -21,6 +21,7 @@ export type { OploesValg } from './relativeDates';
 export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
 export * from './buildGeo';
+export * from './stedEtiket';
 export * from './aarSpaend';
 export * from './geoSelectors';
 export * from './kortSteder';

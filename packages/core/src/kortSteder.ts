@@ -43,6 +43,7 @@ export type KortStedSamlet = {
   antal: number;
   omtrentlig: 'alle' | 'nogle' | 'ingen';
   punkter: GeoPoint[];
+  begivenheder?: GeoPoint[]; // Synlige originaler til begivenhedstekst før kortets dubletfletning.
 };
 export type KortSamling = { steder: KortStedSamlet[]; graa: KortStedSamlet[]; lagtal: Record<KortLag, number> };
 
@@ -104,9 +105,15 @@ function navneFor(originaler: GeoPoint[]): { navn: string; ogsaa: string[] } {
   return { navn, ogsaa: stednavne.filter((n) => n !== navn) };
 }
 
-function byggSted(noegle: string, punkter: GeoPoint[], kilder: Map<GeoPoint, GeoPoint[]>): KortStedSamlet {
+function byggSted(
+  noegle: string, punkter: GeoPoint[], kilder: Map<GeoPoint, GeoPoint[]>,
+  visBegivenhed?: (p: GeoPoint) => boolean,
+): KortStedSamlet {
   const originaler = punkter.flatMap((p) => kilder.get(p) ?? [p]);
   const { navn, ogsaa } = navneFor(originaler);
+  const begivenheder = visBegivenhed && originaler.some((p) => p.kind !== 'estate' && p.detalje?.trim())
+    ? originaler.filter((p) => p.kind !== 'estate' && visBegivenhed(p))
+    : undefined;
   const personer = new Set<string>();
   const godser = new Set<string>();
   for (const p of punkter) {
@@ -126,12 +133,13 @@ function byggSted(noegle: string, punkter: GeoPoint[], kilder: Map<GeoPoint, Geo
     antal: personer.size + godser.size,
     omtrentlig: usikre === 0 ? 'ingen' : usikre === punkter.length ? 'alle' : 'nogle',
     punkter,
+    ...(begivenheder ? { begivenheder } : {}),
   };
 }
 
 export function samlKortSteder(
   points: GeoPoint[],
-  opts?: { lag?: readonly KortLag[]; periode?: Periode | null; visUdenAar?: boolean },
+  opts?: { lag?: readonly KortLag[]; periode?: Periode | null; visUdenAar?: boolean; medBegivenheder?: boolean },
 ): KortSamling {
   const lagSet = new Set(opts?.lag ?? KORT_LAG);
   const periode = opts?.periode ?? null;
@@ -167,10 +175,12 @@ export function samlKortSteder(
   const viste = grupper(vist);
   const graa = grupper(graaKandidater);
   const sorter = (a: KortStedSamlet, b: KortStedSamlet) => (a.noegle < b.noegle ? -1 : a.noegle > b.noegle ? 1 : 0);
-  const steder = [...viste].map(([k, ps]) => byggSted(k, ps, kilder)).sort(sorter);
+  const steder = [...viste].map(([k, ps]) => byggSted(k, ps, kilder,
+    opts?.medBegivenheder ? (p) => !periode || periodeStatus(p, periode) === 'inde' : undefined)).sort(sorter);
   const graaSteder = [...graa]
     .filter(([k]) => !viste.has(k))
-    .map(([k, ps]) => byggSted(k, ps, kilder))
+    .map(([k, ps]) => byggSted(k, ps, kilder,
+      opts?.medBegivenheder && periode ? (p) => periodeStatus(p, periode) === 'uden-aar' : undefined))
     .sort(sorter);
   return { steder, graa: graaSteder, lagtal };
 }

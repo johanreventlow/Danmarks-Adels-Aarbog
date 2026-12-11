@@ -64,7 +64,7 @@ describe('geoMapHtml', () => {
 
   describe('det indlejrede script køres mod en maplibre-stub', () => {
     type Lag = { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> };
-    type KildeSpec = { attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
+    type KildeSpec = { cluster?: boolean; attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
     function koer(mode: 'mini' | 'explorer', noegle: string | undefined, points: GeoPoint[] = [punkt('A')]) {
       const html = geoMapHtml(points, mode, noegle);
       const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
@@ -142,6 +142,14 @@ describe('geoMapHtml', () => {
     it('kort spor 2: punkternes egenskaber bærer omtrentlig som boolean (også uden feltet)', () => {
       const { kildeSpecs } = koer('explorer', 'k', [punkt('A', true), punkt('B', false), punkt('C')]);
       expect(kildeSpecs[0].data?.features.map((f) => f.properties.omtrentlig)).toEqual([true, false, false]);
+    });
+
+    it('livsrejsen har trykbare punkter, også når begivenheder deler et lånt koordinat', () => {
+      const kirke = { ...punkt('Testrup Kirke', true), placeId: '10', laantFra: 'Testrup Sogn' };
+      const punkter = [{ ...kirke, detalje: 'koret' }, { ...kirke, detalje: 'Gravkapellet' }, kirke];
+      const { kildeSpecs } = koer('mini', undefined, punkter);
+      expect(kildeSpecs[0].cluster).toBe(false);
+      expect(kildeSpecs[0].data?.features.map(({ properties }) => JSON.parse(String(properties.pointJson)))).toEqual(punkter);
     });
 
     it('kort spor 2: punkterne har ingen kildelinje (Wikidata nævnes ikke, PE 4/12)', () => {

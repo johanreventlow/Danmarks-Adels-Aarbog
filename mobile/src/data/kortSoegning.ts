@@ -46,8 +46,8 @@ export function personensPunkter(personId: string, geo: Geo, aux: Aux): GeoPoint
   }
 
   const set = new Set<string>();
-  return punkter.filter(({ kind, personId, estateId, unionId, placeId, year, lat, lon, aar, aarUfuldstaendig }) => {
-    const noegle = JSON.stringify([kind, personId, estateId, unionId, placeId, year, lat, lon, aar, aarUfuldstaendig]);
+  return punkter.filter(({ kind, personId, estateId, unionId, placeId, year, lat, lon, aar, aarUfuldstaendig, detalje }) => {
+    const noegle = JSON.stringify([kind, personId, estateId, unionId, placeId, year, lat, lon, aar, aarUfuldstaendig, detalje?.trim() ? detalje : null]);
     if (set.has(noegle)) return false;
     set.add(noegle);
     return true;

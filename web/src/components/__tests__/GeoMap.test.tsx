@@ -180,6 +180,48 @@ describe('GeoMap (kort spor 4)', () => {
 
   const klik = (p: GeoPoint) => ({ features: [{ properties: { noegle: stedsnoegle(p) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }] });
 
+  it('viser stedsdetaljer for begivenheder ved samme kortpunkt uden at ændre stedets navn', async () => {
+    const kirke: GeoPoint = { ...LAANT, navn: 'Testrup Kirke', laantFra: 'Testrup Sogn', kind: 'dåb' };
+    const punkter = [
+      { ...kirke, factId: '1', detalje: 'koret' },
+      { ...kirke, factId: '2', detalje: 'kapellet' },
+      { ...kirke, factId: '3', personId: 'per2' },
+    ];
+    const { udloes, setText, data } = await monter(punkter);
+    expect(data['kort-steder'].features).toHaveLength(1);
+    udloes('mousemove', 'kort-steder', klik(kirke));
+    expect(setText).toHaveBeenCalledWith(expect.stringContaining('Testrup Kirke (koret, kapellet)'));
+    act(() => udloes('click', 'kort-steder', klik(kirke)));
+    expect(screen.getByRole('dialog', { name: 'Testrup Kirke' })).toBeTruthy();
+    expect(screen.getByText('Testrup Kirke (koret)')).toBeTruthy();
+    expect(screen.getByText('Testrup Kirke (kapellet)')).toBeTruthy();
+  });
+
+  it('hover viser hver detalje én gang ved sit eget sted på det delte koordinat', async () => {
+    const kirke: GeoPoint = {
+      ...LAANT, navn: 'Testrup Kirke', laantFra: 'Testrup Sogn', kind: 'dåb', detalje: 'koret',
+    };
+    const sogn: GeoPoint = {
+      ...kirke, placeId: 'sogn', navn: 'Testrup Sogn', laantFra: null, detalje: null, personId: 'per2',
+    };
+    const { udloes, setText } = await monter([sogn, sogn, sogn, kirke, { ...kirke, detalje: ' koret ' }]);
+    udloes('mousemove', 'kort-steder', klik(kirke));
+    expect(setText).toHaveBeenCalledWith(
+      'Testrup Sogn · Testrup Kirke (koret) · 2 personer/godser · omtrentlig placering',
+    );
+  });
+
+  it('hover viser ikke detaljen fra en sammenflettet begivenhed uden for perioden', async () => {
+    const kirke: GeoPoint = { ...LAANT, navn: 'Testrup Kirke', kind: 'dåb' };
+    const medAar = (aar: number) => [{ fra: aar, til: aar, omtrentlig: false, relationId: null }];
+    const { udloes, setText } = await monter([
+      { ...kirke, factId: '1', detalje: 'koret', aar: medAar(1690) },
+      { ...kirke, factId: '2', aar: medAar(1710) },
+    ], { periode: { fra: 1700, til: 1750 } });
+    udloes('mousemove', 'kort-steder', klik(kirke));
+    expect(setText).toHaveBeenCalledWith('Testrup Kirke (bygning) · placeret ved Bydel');
+  });
+
   it('klik på et sted med to personer åbner boksen; Escape lukker', async () => {
     const { udloes, onVaelgPerson } = await monter([SIKKER, SIKKER_DOED]);
     expect(screen.queryByRole('dialog')).toBeNull();

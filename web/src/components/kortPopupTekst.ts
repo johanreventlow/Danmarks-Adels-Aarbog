@@ -1,13 +1,13 @@
 // Hover-teksten på et kortpunkt (kort spor 2, spec F »klikboksen«): »<navn> (<type>)« og evt. hvor sikkert punktet
 // står. Ren funktion, så den kan testes uden kort; mobilen har ingen hover, men kan genbruge den.
-import { periodeStatus, type KortStedSamlet, type Periode } from '@daa/core';
+import { periodeStatus, stedEtiket, type KortStedSamlet, type Periode } from '@daa/core';
 import type { GeoPoint } from '../data/types';
 
 // Typer, hvor parentesen fortæller læseren noget: punktet står for hele byen/sognet/bydelen, eller for én bygning.
 // Gods, kirke, gade o.l. siger navnet selv; land/region giver aldrig et punkt.
 const VIST_TYPE = new Set(['by', 'sogn', 'bydel', 'bygning', 'herred', 'amt']);
 
-export function kortPopupTekst(p: GeoPoint, periode?: Periode | null): string {
+export function kortPopupTekst(p: GeoPoint, periode?: Periode | null, navn = p.kind === 'estate' ? p.navn : stedEtiket(p)): string {
   // Et godspunkts navn er godsets, mens stedType er stedet, punktet stammer fra (fx sognet) — ingen parentes dér.
   const type = p.kind !== 'estate' && p.stedType && VIST_TYPE.has(p.stedType) ? ` (${p.stedType})` : '';
   const laantFra = p.laantFra && p.laantFra !== p.navn ? p.laantFra : null;
@@ -20,13 +20,35 @@ export function kortPopupTekst(p: GeoPoint, periode?: Periode | null): string {
       aar: p.aar.filter((s) => !s.omtrentlig), aarUfuldstaendig: false,
     }, periode) !== 'inde') periodeTekst = ' · periode omtrentlig';
   }
-  return `${p.navn}${type}${sikkerhed}${periodeTekst}`;
+  return `${navn}${type}${sikkerhed}${periodeTekst}`;
+}
+
+function stednavneMedDetaljer(navn: string, begivenheder: GeoPoint[]): [string, ...string[]] {
+  const medDetalje = begivenheder.flatMap((p) => {
+    const detalje = p.detalje?.trim();
+    return detalje ? [{ ...p, detalje }] : [];
+  });
+  if (medDetalje.length === 0) return [navn];
+  if (begivenheder.every((p) => p.navn === navn)) {
+    const detaljer = [...new Set(medDetalje.map((p) => p.detalje))];
+    return [stedEtiket({ navn, detalje: detaljer.join(', ') })];
+  }
+  const hovedsted = medDetalje.filter((p) => p.navn === navn).map(stedEtiket);
+  const andreSteder = medDetalje.filter((p) => p.navn !== navn).map(stedEtiket);
+  const [foerste = navn, ...resten] = new Set([...hovedsted, ...andreSteder]);
+  return hovedsted.length ? [foerste, ...resten] : [navn, foerste, ...resten];
 }
 
 /** Hover-tekst for et samlet sted: ét punkt som før; ellers navn, antal og om placeringen er omtrentlig. */
 export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | null, medAntal = true): string {
-  if (sted.punkter.length === 1) return kortPopupTekst(sted.punkter[0], periode);
+  if (sted.punkter.length === 1) {
+    const punkt = sted.punkter[0];
+    if (!sted.begivenheder) return kortPopupTekst(punkt, periode);
+    const [navn, ...andreNavne] = stednavneMedDetaljer(punkt.navn, sted.begivenheder);
+    return [kortPopupTekst(punkt, periode, navn), ...andreNavne].join(' · ');
+  }
   const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
   const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
-  return `${sted.navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
+  const navn = stednavneMedDetaljer(sted.navn, sted.begivenheder ?? []).join(' · ');
+  return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
 }

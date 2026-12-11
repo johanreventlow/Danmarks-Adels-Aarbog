@@ -11,9 +11,10 @@
 import { SignedImage } from '../../components/SignedImage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { FaktaKilde } from '../../components/FaktaKilde';
 import { GeoMap } from '../../components/GeoMap';
+import { begivenhedsTekst } from '../../components/kort/StedIndholdVisning';
 import { Lightbox } from '../../components/Lightbox';
 import { NarrativRenderer } from '../../components/NarrativRenderer';
 import { StripedPlaceholder } from '../../components/StripedPlaceholder';
@@ -24,6 +25,7 @@ import {
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
+import { stedetsIndhold, stedsnoegle } from '../../data/kort';
 import { godserTilVisning } from '../../data/personGodser';
 import { hentPersonFakta, type PersonFaktaResultat } from '../../data/personFakta';
 import { byggPersonUdgave } from '../../data/personUdgave';
@@ -312,7 +314,19 @@ export default function PersonScreen() {
             <GeoMap
               points={journey}
               mode="mini"
-              onPointPress={(p) => p.personId && p.personId !== person.id && router.push(`/person/${p.personId}`)}
+              onPointPress={(punkt) => {
+                if (punkt.personId && punkt.personId !== person.id) {
+                  router.push(`/person/${punkt.personId}`);
+                  return;
+                }
+                if (!aux) return;
+                const stedetsPunkter = journey.filter((p) => p.placeId === punkt.placeId);
+                const indhold = stedetsIndhold(stedsnoegle(punkt), stedetsPunkter, model, aux);
+                const linje = indhold?.begivenheder.find((b) => b.personId === person.id);
+                if (linje?.begivenheder.some((b) => b.sted.detalje?.trim())) {
+                  Alert.alert(punkt.navn, linje.begivenheder.map(begivenhedsTekst).join('\n'));
+                }
+              }}
             />
           </View>
         ) : null}

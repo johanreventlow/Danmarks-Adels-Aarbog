@@ -29,6 +29,19 @@ export async function hentGeoDatoer(sb: NonNullable<typeof supabase>, factIds: I
   }
 }
 
+export async function hentGeoDetaljer(sb: NonNullable<typeof supabase>, factIds: Id[]): Promise<Record<string, string>> {
+  const ids = [...new Set(factIds.map(String))];
+  try {
+    const raekker = (await Promise.all(chunks(ids, BID).map((bid) => getAll<{ fact_id: Id; detalje: string | null }>(() =>
+      sb.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', bid).order('fact_id'))))).flat();
+    return Object.fromEntries(raekker.flatMap(({ fact_id, detalje }) =>
+      detalje?.trim() ? [[String(fact_id), detalje]] : []));
+  } catch (e) {
+    console.warn('[loadGeo] Stedsdetaljer kunne ikke hentes:', e);
+    return {};
+  }
+}
+
 // Ejerperioderne hentes først, når kortet åbnes (som på web): opstartens person-relationer forbliver uændrede (#658:
 // +370 KB ved opstart), og en fejl her koster kun årstallene — ikke embeder, ejere eller medielinks.
 export async function hentGeoEjerskaber(sb: NonNullable<typeof supabase>): Promise<GeoEjerskab[]> {

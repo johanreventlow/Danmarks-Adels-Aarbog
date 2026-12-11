@@ -95,7 +95,7 @@ ${MAPLIBRE_TAGS}
         type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
         properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
       })) },
-      cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+      cluster: ${interactive}, clusterRadius: 50, clusterMaxZoom: 14,
     });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has','point_count'],
       paint: { 'circle-color': '${Colors.bordeaux}', 'circle-opacity': 0.85,
