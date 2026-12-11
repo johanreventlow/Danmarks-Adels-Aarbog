@@ -207,6 +207,17 @@ class _Oploeser:
         if int(ref) in self.omdoeb_navn:
             ok.add(norm(self.omdoeb_navn[int(ref)]))
         ok.discard(None)
+        # Arkets visningsnavn kan bære forælderen som tillæg: »Adelgade, København« for Adelgade under København.
+        # Forælderen er den nuværende eller den, stedets egen afgørelse giver det.
+        fider = {s.get("parent_id")}
+        egen = ((self.afg.get(int(ref)) or {}).get("forslag") or {}).get("foraelder") or {}
+        fider.add(egen.get("id"))
+        fider.discard(None)
+        for fid in fider:
+            far = self.steder.get(str(int(fid)))
+            if far is not None and far.get("navn"):
+                for n in [x for x in ok if "," not in x]:
+                    ok.add(norm(f"{n}, {far['navn']}"))
         return ok
 
     def foraelder(self, fid, fnavn, hvor, behold=True):

@@ -341,6 +341,13 @@ def test_regel8_navn_passer_ikke_til_id_stopper():
         opl.oploes(inp(v, [afg(v, -9, "behold", foraelder={"id": -3, "navn": "Teststed"})]))
     # Navnet passer efter stedform_norm: ok.
     opl.oploes(inp(v, [afg(v, -9, "behold", foraelder={"id": -3, "navn": " TESTBY"})]))
+    # Visningsnavn med forælderen som tillæg: ok; med en anden forælder: stop.
+    opl.oploes(inp(v, [afg(v, -9, "behold", foraelder={"id": -3, "navn": "Testby, Testamt"})]))
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 8:"):
+        opl.oploes(inp(v, [afg(v, -9, "behold", foraelder={"id": -3, "navn": "Testby, Testland"})]))
+    # Tillægget kan også være den forælder, stedets egen afgørelse giver det.
+    opl.oploes(inp(v, [afg(v, -19, "behold", foraelder={"id": -11, "navn": None}),
+                       afg(v, -9, "behold", foraelder={"id": -19, "navn": "Testskov, Testvig"})]))
     forkert = afg(v, -9, "behold")
     forkert["navn"] = "Testhuse"
     with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 8:"):
