@@ -3,7 +3,8 @@
 --   én redaktør (…f4) og én bruger uden profil (…f5, scenarie U);
 --   20 steder, 40 fakta, to godser, tre navneformer og én kobling;
 --   personer: -301 og -304 døde (offentlige), -302 levende, -303 privat. Det levende faktum -116 (sted -8) og det private
---   faktum -113 (sted -5) får begge en detalje i kørslen.
+--   faktum -113 (sted -5) får begge en detalje i kørslen. Det levende faktum -138 (på det relative sted -7) flyttes til
+--   et nyt sted, hvis forælder (»Testby«) er en genbrugt nøgle.
 BEGIN;
 INSERT INTO auth.users(id, email) VALUES
   ('22000000-0000-0000-0000-0000000000f4', 'sf4-redaktion@sf4.invalid'),
@@ -84,7 +85,7 @@ INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES
   (-135, 'person', -301, 'bopæl', -20),
   (-136, 'person', -304, 'bopæl', -20),
   (-137, 'person', -301, 'bopæl', -20),
-  (-138, 'person', -302, 'bopæl', NULL),
+  (-138, 'person', -302, 'bopæl', -7),
   (-139, 'person', -303, 'bopæl', -20),
   (-140, 'person', -304, 'bopæl', -14);
 

@@ -7,7 +7,8 @@
 # foer.json laves af seed-basen med tools/steder-fase4/foer.sql; generatorens private rod (STEDER_FASE4_PRIVAT_ROD) er
 # en mktemp-mappe uden for repoet. Blokken køres med psql -1 (én transaktion). Scenarier, hver på sin kopi af basen:
 #   A1  skrive-tilstand (generalprøve-flaget sat): bevis med tilstand=skriv og planens tal; eftertilstanden står som
-#       planen (stikprøver på literaler: slettede kilder, flyttede fakta, nyt sted som forælder, godser, detaljer, anon);
+#       planen (stikprøver på literaler: slettede kilder, flyttede fakta, et faktum flyttet til et nyt sted under en
+#       genbrugt nøgle, nyt sted som forælder, godser, detaljer, anon);
 #       samme blok på en kopi med forskudte sekvenser giver de samme FACIT-linjer, men andre kvitteringsdigests;
 #   D   uden facit og uden flag → STEDER_FASE4_TILSTAND, intet ændret;
 #   E   psql uden -1 → STEDER_FASE4_IKKE_EN_TRANSAKTION, intet ændret;
@@ -74,7 +75,7 @@ BLOK="$priv/ud/datablok.sql"
 echo "datablok: $(grep -c '^-- KALD ' "$BLOK") kald"
 INPUT=$(python3 -I -c 'import hashlib,sys; print(",".join(hashlib.sha256(open(p,"rb").read()).hexdigest() for p in sys.argv[1:]))' \
   "$FIX/afgoerelser.json" "$FIX/samlet.json" "$FIX/afvigelser.json" "$tmp/foer.json")
-BEVIS_SKRIV="STEDER_FASE4_BEVIS tilstand=skriv input=$INPUT plan=$PLAN_SHA kald=16 saet=12"
+BEVIS_SKRIV="STEDER_FASE4_BEVIS tilstand=skriv input=$INPUT plan=$PLAN_SHA kald=18 saet=14"
 FLAG="SET app.steder_fase4_generalproeve = 'ja'"
 
 # --- A1: skrive-tilstand ---------------------------------------------------------------------------------------------
@@ -83,8 +84,9 @@ r=$(koer "${name}_a1" -1 -c "$FLAG" -f "$BLOK") || { echo "$r" >&2; fail "A1: bl
 sidste=$(tail -1 <<<"$r")
 har "$sidste" "$BEVIS_SKRIV " "A1: bevislinjen er ikke sidst eller har forkerte tal"
 har "$sidste" " detaljer=10 offentlige=8" "A1: detaljer/offentlige i beviset"
-[ "$(grep -c '^STEDER_FASE4_KVITTERING ' <<<"$r")" = 12 ] || fail "A1: ventede 12 kvitteringslinjer"
-[ "$(grep -c '^STEDER_FASE4_FACIT ' <<<"$r")" -gt 12 ] || fail "A1: for få FACIT-linjer"
+[ "$(grep -c '^STEDER_FASE4_KVITTERING ' <<<"$r")" = 14 ] || fail "A1: ventede 14 kvitteringslinjer"
+[ "$(grep -c '^STEDER_FASE4_FACIT ' <<<"$r")" -gt 14 ] || fail "A1: for få FACIT-linjer"
+grep -qF 'STEDER_FASE4_FACIT 18 fact UPDATE -138 ' <<<"$r" || fail "A1: flytningen af -138 til et nyt sted mangler i facit"
 db="${name}_a1"
 [ "$(a "$db" "SELECT count(*) FROM public.place WHERE id IN (-5,-6,-10,-12,-17,-19)")" = 0 ] || fail "A1: en sammenlægningskilde eller et tomt relativt sted findes stadig"
 [ "$(a "$db" "SELECT count(*) FROM public.place WHERE id = -7 AND type = 'relativ_henvisning'")" = 1 ] || fail "A1: det relative sted med et uafklaret faktum er væk"
@@ -92,6 +94,8 @@ db="${name}_a1"
   = "-124=-11,-121=-11,-114=-7,-113=-4,-112=-8,-110=-4" ] || fail "A1: faktaenes steder"
 [ "$(a "$db" "SELECT p.navn || '|' || p.type || '|' || p.parent_id FROM public.place p JOIN public.place b ON b.parent_id = p.id WHERE b.id = -16")" \
   = "Testshire|region|-1" ] || fail "A1: -16 skal have det nye sted Testshire som forælder"
+[ "$(a "$db" "SELECT p.navn || '|' || p.type || '|' || p.parent_id FROM public.place p JOIN public.fact f ON f.sted_id = p.id WHERE f.id = -138 AND p.id > 0")" \
+  = "Testby Kirkegård|bygning|-2" ] || fail "A1: -138 skal stå på det nye sted under det genbrugte -2"
 [ "$(a "$db" "SELECT navn FROM public.place WHERE id = -8") / $(a "$db" "SELECT navn FROM public.place WHERE id = -15")" \
   = "Testby Kirke / Gammel Testrup" ] || fail "A1: omdøbningerne"
 [ "$(a "$db" "SELECT string_agg(id || ':' || sted_id || ':' || godssted_id, ',' ORDER BY id) FROM public.estate")" \
@@ -102,7 +106,7 @@ db="${name}_a1"
 anon=$(env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" -c "SET ROLE anon" \
   -c "SELECT string_agg(fact_id::text, ',' ORDER BY fact_id) FROM public.fact_steddetalje WHERE fact_id IN (-116,-113,-108)")
 [ "$anon" = "-108" ] || fail "A1: anon ser andet end det offentlige faktum (${anon})"
-[ "$(a "$db" "SELECT count(*) FROM public.change_set WHERE operation = 'steder' AND actor_id = '$RED_UID'")" = 12 ] || fail "A1: ventede 12 steder-sæt"
+[ "$(a "$db" "SELECT count(*) FROM public.change_set WHERE operation = 'steder' AND actor_id = '$RED_UID'")" = 14 ] || fail "A1: ventede 14 steder-sæt"
 [ "$(a "$db" "SELECT opslag FROM public.place_navneform WHERE place_id = -18 AND navneform = 'Testmark og Testskov'")" = f ] || fail "A1: opslag_false"
 
 # Facit er uafhængig af sekvenserne: forskudte id'er giver samme FACIT-linjer, men andre kvitteringsdigests.

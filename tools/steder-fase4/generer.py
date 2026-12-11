@@ -128,6 +128,8 @@ def facit_json_bytes(facit: dict) -> bytes:
 
 
 def facit_sql(facit: dict) -> str:
+    if not isinstance(facit.get("plan"), str) or not re.fullmatch(r"[0-9a-f]{64}", facit["plan"]):
+        raise _fejl("facit.json's plan er ikke en sha256")
     raekker = []
     for h in facit["haendelser"]:
         if not isinstance(h["kald"], int) or isinstance(h["kald"], bool) or h["kald"] < 1:

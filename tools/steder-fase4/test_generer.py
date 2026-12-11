@@ -297,6 +297,16 @@ def test_facit_afviser_udskrift_uden_skrive_bevis():
         gen.facit_fra_udskrift(UDSKRIFT + "efterslæb\n")
     with pytest.raises(SystemExit, match="STEDER_FASE4_FACIT"):
         gen.facit_fra_udskrift("\n".join(l for l in UDSKRIFT.splitlines() if "FACIT" not in l))
+    # facit.sql skriver kun validerede felter (også planens sha i kommentaren).
+    facit = gen.facit_fra_udskrift(UDSKRIFT)
+    for ond in ({"plan": "f" * 64 + "\nDROP TABLE x;"}, {"plan": None}):
+        with pytest.raises(SystemExit, match="STEDER_FASE4_FACIT"):
+            gen.facit_sql({**facit, **ond})
+    for ond in ({"tabel": "place; DROP"}, {"op": "TRUNCATE"}, {"digest": "z" * 32}, {"kald": 0},
+                {"noegle": "x$sf4t$y"}):
+        h = [{**facit["haendelser"][0], **ond}]
+        with pytest.raises(SystemExit, match="STEDER_FASE4"):
+            gen.facit_sql({**facit, "haendelser": h})
 
 
 def test_digests_holdes_adskilt(blokken):
