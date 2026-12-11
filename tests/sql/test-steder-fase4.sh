@@ -404,47 +404,99 @@ ok+=(M)
 
 # --- P: prod-skabelonen (tools/steder-fase4/prod.zsh.skabelon) i testtilstand mod en lokal base ----------------------------
 # STEDER_FASE4_PROD_TEST=1: forbindelsen fra PG*-miljøet (kun lokal socket/loopback) i stedet for ~/.Renviron, og en markørfil
-# i stedet for pg_dump (CI's klient er v16). Godkendelsen er de syv shaer + facit.sql (generalprøvens facit fra A1).
+# i stedet for pg_dump (CI's klient er v16). Godkendelsen er de otte shaer (facit.sql inkl.) + commit. Koden ligger i et
+# lille git-repo i $tmp (kopi af tools/steder-fase4), så commit- og urørt-tjekkene kan prøves uden at røre arbejdskopien.
 command -v zsh >/dev/null || fail "P: zsh mangler (CI installerer det i samme trin)"
-SKAB=tools/steder-fase4/prod.zsh.skabelon
+PREPO="$tmp/prepo"
+mkdir -p "$PREPO/tools"
+cp -R tools/steder-fase4 "$PREPO/tools/steder-fase4"
+rm -rf "$PREPO/tools/steder-fase4/__pycache__"
+printf '__pycache__/\n' > "$PREPO/.gitignore"
+git -C "$PREPO" init -q
+git -C "$PREPO" add -A
+git -C "$PREPO" -c user.name=t -c user.email=t@example.invalid commit -q -m t
+PCOMMIT=$(git -C "$PREPO" rev-parse HEAD)
+SKAB="$PREPO/tools/steder-fase4/prod.zsh.skabelon"
+KOPI="$PREPO/tools/steder-fase4/kopi.zsh"
 PFAC="$priv/facit/facit.json"
-godk() {  # godk <ud> <facit_sql> [plan-sha-der-saettes-forkert]
+godk() {  # godk <ud> <facit_sql> [feltet der saettes forkert: plan|commit]
   python3 -I -c 'import hashlib, json, sys
-ud, fsql, fejl = sys.argv[1], sys.argv[2], sys.argv[3]
+ud, fsql, fejl, commit = sys.argv[1:5]
 n = ["afgoerelser", "samlet", "afvigelser", "foer", "plan", "datablok", "facit"]
-p = dict(zip(n, sys.argv[4:11]))
+p = dict(zip(n, sys.argv[5:12]))
+p["facit_sql"] = fsql
 s = {k: hashlib.sha256(open(v, "rb").read()).hexdigest() for k, v in p.items()}
-if fejl: s["plan"] = ("0" if s["plan"][0] != "0" else "1") + s["plan"][1:]
-json.dump({"filer": dict(p, facit_sql=fsql), "sha256": s}, open(ud, "w"))' "$1" "$2" "${3:-}" \
+if fejl == "plan": s["plan"] = ("0" if s["plan"][0] != "0" else "1") + s["plan"][1:]
+if fejl == "commit": commit = ("0" if commit[0] != "0" else "1") + commit[1:]
+json.dump({"commit": commit, "filer": p, "sha256": s}, open(ud, "w"))' "$1" "$2" "${3:-}" "$PCOMMIT" \
     "$FIX/afgoerelser.json" "$FIX/samlet.json" "$FIX/afvigelser.json" "$tmp/foer.json" "$priv/ud/plan.json" "$BLOK" "$PFAC"
 }
 godk "$tmp/godk.json" "$FACITSQL"
-godk "$tmp/godk_fejl.json" "$FACITSQL" fejl
+godk "$tmp/godk_fejl.json" "$FACITSQL" plan
+godk "$tmp/godk_commit.json" "$FACITSQL" commit
 godk "$tmp/godk_facitsql.json" "$tmp/facit_c.sql"
 ny "${name}_p"
-prod() {  # prod <PGHOST-eller-tom> <godkendelse> [flag] ; miljøet sættes eksplicit; PGOPTIONS kommer fra P_PGOPTIONS
-  local e=(STEDER_FASE4_PROD_TEST=1 STEDER_FASE4_REPO="$PWD" PGDATABASE="${name}_p")
+P_EXTRA=()
+prod() {  # prod <PGHOST-eller-tom> <godkendelse|--foer> [flag] ; P_EXTRA = ekstra miljø (NAVN=værdi)
+  local e=(STEDER_FASE4_PROD_TEST=1 STEDER_FASE4_REPO="$PREPO" PGDATABASE="${name}_p")
   [ -z "$1" ] || e+=(PGHOST="$1")
-  [ -z "${P_PGOPTIONS:-}" ] || e+=(PGOPTIONS="$P_PGOPTIONS")
+  [ "${#P_EXTRA[@]}" = 0 ] || e+=("${P_EXTRA[@]}")
   env "${e[@]}" zsh "$SKAB" "${@:2}" 2>&1
 }
 P_AFTRYK=$(aftryk "${name}_p")
+ingen_forb() { ! grep -qF "Forbindelse:" <<<"$r" || fail "P: $1 må stoppe før forbindelse"; }
 # forkert sha (og en vært, der ikke findes): stop før forbindelse
 if r=$(prod /findes/ikke "$tmp/godk_fejl.json"); then echo "$r" >&2; fail "P: forkert sha skulle stoppe"; fi
-har "$r" "sha256 for plan" "P: ventede en sha-afvisning"
-! grep -qF "Forbindelse:" <<<"$r" || fail "P: forkert sha må stoppe før forbindelse"
-# facit.sql, der ikke er lavet af den godkendte facit.json
+har "$r" "sha256 for plan" "P: ventede en sha-afvisning"; ingen_forb "forkert sha"
+# facit.sql, der ikke er lavet af den godkendte facit.json (og som har en forkert sha mod godkendelsen)
 if r=$(prod "" "$tmp/godk_facitsql.json"); then echo "$r" >&2; fail "P: en fremmed facit.sql skulle stoppe"; fi
-har "$r" "facit.sql er ikke lavet af den godkendte facit.json" "P: ventede facit.sql-afvisningen"
-! grep -qF "Forbindelse:" <<<"$r" || fail "P: facit.sql-afvisningen må ske før forbindelse"
+har "$r" "facit.sql er ikke lavet af den godkendte facit.json" "P: ventede facit.sql-afvisningen"; ingen_forb "fremmed facit.sql"
+# forkert commit og urørt-tjek
+if r=$(prod "" "$tmp/godk_commit.json"); then echo "$r" >&2; fail "P: forkert commit skulle stoppe"; fi
+har "$r" "ikke det godkendte commit" "P: ventede commit-afvisningen"; ingen_forb "forkert commit"
+printf '# rørt\n' >> "$PREPO/tools/steder-fase4/foer.sql"
+if r=$(prod "" "$tmp/godk.json"); then echo "$r" >&2; fail "P: et snavset træ skulle stoppe"; fi
+har "$r" "ucommittede ændringer" "P: ventede afvisning af et snavset træ"; ingen_forb "snavset træ"
+git -C "$PREPO" checkout -q -- tools/steder-fase4/foer.sql
 # generalprøve-flaget i PGOPTIONS
-if r=$(P_PGOPTIONS='-c app.steder_fase4_generalproeve=ja' prod "" "$tmp/godk.json"); then echo "$r" >&2; fail "P: PGOPTIONS med generalprøve-flaget skulle stoppe"; fi
-har "$r" "steder_fase4_generalproeve" "P: ventede afvisning af generalprøve-flaget"
-! grep -qF "Forbindelse:" <<<"$r" || fail "P: PGOPTIONS-afvisningen må ske før forbindelse"
-# en fjern vært i testtilstand afvises
+P_EXTRA=(PGOPTIONS='-c app.steder_fase4_generalproeve=ja')
+if r=$(prod "" "$tmp/godk.json"); then echo "$r" >&2; fail "P: PGOPTIONS med generalprøve-flaget skulle stoppe"; fi
+har "$r" "steder_fase4_generalproeve" "P: ventede afvisning af generalprøve-flaget"; ingen_forb "PGOPTIONS"
+P_EXTRA=()
+# en fjern vært i testtilstand og prods projekt-id afvises
 if r=$(prod db.example.invalid "$tmp/godk.json"); then echo "$r" >&2; fail "P: en fjern vært skulle afvises i testtilstand"; fi
-har "$r" "kun en lokal socket" "P: ventede afvisning af fjern vært"
+har "$r" "kun en lokal socket" "P: ventede afvisning af fjern vært"; ingen_forb "fjern vært"
+if r=$(prod db.xjnvdhajfyrcytatnzos.supabase.co "$tmp/godk.json"); then echo "$r" >&2; fail "P: prods projekt-id skulle afvises i testtilstand"; fi
+har "$r" "må aldrig pege på prod" "P: ventede afvisning af prods projekt-id"; ingen_forb "prods projekt-id"
+# prod-tilstand (uden testflaget) mod en fremmed vært i en falsk ~/.Renviron: stop før forbindelse
+mkdir -p "$tmp/hjem"
+printf 'SUPABASE_HOST=db.example.invalid\nSUPABASE_USER=postgres\nSUPABASE_PASSWORD=x\n' > "$tmp/hjem/.Renviron"
+if r=$(env -u STEDER_FASE4_PROD_TEST HOME="$tmp/hjem" STEDER_FASE4_REPO="$PREPO" zsh "$SKAB" "$tmp/godk.json" 2>&1); then echo "$r" >&2; fail "P: prod uden projekt-id skulle stoppe"; fi
+har "$r" "det er ikke prod" "P: ventede afvisning af en vært uden projekt-id"; ingen_forb "prod uden projekt-id"
+# brugeren er ikke medlem af anon
+psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP ROLE IF EXISTS ${name}_noanon" -c "CREATE ROLE ${name}_noanon LOGIN PASSWORD 'x'" >/dev/null
+P_EXTRA=(PGUSER="${name}_noanon" PGPASSWORD=x)
+if r=$(prod "" "$tmp/godk.json"); then echo "$r" >&2; fail "P: en bruger uden anon skulle stoppe"; fi
+har "$r" "ikke medlem af rollen anon" "P: ventede anon-afvisningen"
+P_EXTRA=()
+# flaget i selve databasen
+a "${name}_p" "ALTER DATABASE ${name}_p SET app.steder_fase4_generalproeve = 'ja'" >/dev/null
+if r=$(prod "" "$tmp/godk.json"); then echo "$r" >&2; fail "P: flaget i databasen skulle stoppe"; fi
+har "$r" "er sat i basen" "P: ventede afvisning af flaget i databasen"
+a "${name}_p" "ALTER DATABASE ${name}_p RESET app.steder_fase4_generalproeve" >/dev/null
 [ "$(aftryk "${name}_p")" = "$P_AFTRYK" ] || fail "P: en afvist kørsel ændrede basen"
+# en fejlende blok: et faktum flyttet ind på en sammenlægningskilde efter foer.json -> FOERBILLEDE, fejllinjerne vises
+ny "${name}_p2"
+a "${name}_p2" "SET session_replication_role = replica; UPDATE public.fact SET sted_id = -5 WHERE id = -101" >/dev/null
+P2_AFTRYK=$(aftryk "${name}_p2")
+p2() { local e=(STEDER_FASE4_PROD_TEST=1 STEDER_FASE4_REPO="$PREPO" PGDATABASE="${name}_p2"); env "${e[@]}" zsh "$SKAB" "$@" 2>&1; }
+if r=$(p2 "$tmp/godk.json"); then echo "$r" >&2; fail "P: en fejlende blok skulle melde fejl (tør)"; fi
+har "$r" "STEDER_FASE4_FOERBILLEDE: fakta -101" "P: fejllinjen skal vises (tør)"
+har "$r" "kørslen fejlede" "P: ventede STOP-linjen (tør)"
+if r=$(p2 "$tmp/godk.json" --jeg-mener-det); then echo "$r" >&2; fail "P: en fejlende blok skulle melde fejl (prod)"; fi
+har "$r" "STEDER_FASE4_FOERBILLEDE: fakta -101" "P: fejllinjen skal vises (prod)"
+! grep -qF "COMMITTET" <<<"$r" || fail "P: en rullet tilbage kørsel må ikke melde COMMITTET"
+[ "$(aftryk "${name}_p2")" = "$P2_AFTRYK" ] || fail "P: den fejlende kørsel ændrede basen"
 # tør kørsel: bevis, intet ændret, udskriften privat (0600)
 r=$(prod "" "$tmp/godk.json") || { echo "$r" >&2; fail "P: den tørre kørsel fejlede"; }
 har "$r" "STEDER_FASE4_BEVIS tilstand=sammenlign input=$INPUT plan=$PLAN_SHA " "P: den tørre kørsel skal vise beviset"
@@ -452,24 +504,47 @@ har "$r" "TOER_KOERSEL_OK" "P: den tørre kørsel skal melde TOER_KOERSEL_OK"
 ! grep -qE 'STEDER_FASE4_(KVITTERING|FACIT) ' <<<"$r" || fail "P: kvitteringer må ikke vises"
 [ "$(aftryk "${name}_p")" = "$P_AFTRYK" ] || fail "P: den tørre kørsel ændrede basen"
 ls "$priv"/steder-fase4/koersel-*-toer.out >/dev/null 2>&1 || fail "P: den tørre kørsels udskrift mangler"
+# --foer: read-only foer.json fra basen, privat fil
+r=$(prod "" --foer) || { echo "$r" >&2; fail "P: --foer fejlede"; }
+har "$r" "FOER_OK" "P: --foer skal melde FOER_OK"
+FOERFIL=$(ls "$priv"/steder-fase4/foer-*.json 2>/dev/null | head -1)
+[ -n "$FOERFIL" ] || fail "P: foer-filen mangler"
+permis() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+[ "$(permis "$FOERFIL")" = 600 ] || fail "P: foer-filen er ikke 0600"
+# foer.json bærer et tagettidspunkt ("taget"); resten skal være ens.
+[ "$(sed -E 's/"taget" : "[^"]*"//' "$FOERFIL")" = "$(sed -E 's/"taget" : "[^"]*"//' "$tmp/foer.json")" ] || fail "P: --foer giver ikke den samme foer.json som foer.sql"
+[ "$(aftryk "${name}_p")" = "$P_AFTRYK" ] || fail "P: --foer ændrede basen"
 # prod-kørsel: backup (markør, 0600), bevis, 14 sæt; udskriften er fortryd.py's input og giver domænet tilbage
 r=$(prod "" "$tmp/godk.json" --jeg-mener-det) || { echo "$r" >&2; fail "P: --jeg-mener-det fejlede"; }
 har "$r" "STEDER_FASE4_BEVIS tilstand=sammenlign input=$INPUT plan=$PLAN_SHA " "P: kørslen skal vise beviset"
 har "$r" "DEPLOY_OK" "P: kørslen skal melde DEPLOY_OK"
 ! grep -qE 'STEDER_FASE4_(KVITTERING|FACIT) ' <<<"$r" || fail "P: kvitteringer må ikke vises"
-permis() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 MARK=$(ls "$priv"/steder-fase4/backup-*.markoer 2>/dev/null | head -1)
 [ -n "$MARK" ] || fail "P: backup-markøren mangler"
 [ "$(permis "$MARK")" = 600 ] || fail "P: backup-markøren er ikke 0600"
-POUT=$(ls "$priv"/steder-fase4/koersel-*-prod.out 2>/dev/null | head -1)
+POUT=$(ls -t "$priv"/steder-fase4/koersel-*-prod.out 2>/dev/null | head -1)
 [ -n "$POUT" ] && [ "$(permis "$POUT")" = 600 ] || fail "P: kørslens udskrift mangler eller er ikke 0600"
 [ "$(a "${name}_p" "SELECT count(*) FROM public.change_set WHERE operation = 'steder' AND actor_id = '$RED_UID'")" = 14 ] || fail "P: ventede 14 steder-sæt"
 [ "$(dom "${name}_p")" != "$FOER_DOM" ] || fail "P: kørslen ændrede intet"
+# en anden kørsel afvises (før-billedet passer ikke længere), og intet skrives
+P_EFTER=$(aftryk "${name}_p")
+if r=$(prod "" "$tmp/godk.json" --jeg-mener-det); then echo "$r" >&2; fail "P: en anden --jeg-mener-det skulle afvises"; fi
+har "$r" "STEDER_FASE4_FOERBILLEDE" "P: den anden kørsel skulle afvises af før-billedet"
+[ "$(aftryk "${name}_p")" = "$P_EFTER" ] || fail "P: den afviste anden kørsel ændrede basen"
 python3 -I tools/steder-fase4/fortryd.py "$POUT" "$priv/ud/plan.json" "$tmp/foer.json" "$priv/ud/fortryd_p.sql" >/dev/null \
   || fail "P: fortryd.py afviste skabelonens udskrift"
 r=$(koer "${name}_p" -1 -f "$priv/ud/fortryd_p.sql") || { echo "$r" >&2; fail "P: fortrydelsen af prod-kørslen fejlede"; }
 [ "$(tail -1 <<<"$r")" = "STEDER_FASE4_FORTRYDT saet=14" ] || fail "P: ventede STEDER_FASE4_FORTRYDT saet=14"
 [ "$(dom "${name}_p")" = "$FOER_DOM" ] || fail "P: domænet er ikke lig før-kopien efter fortrydelsen"
+# kopi.zsh: nægter prods projekt-id og en fjern server, kører ellers psql med udskriften i en privat fil
+kopi() { env STEDER_FASE4_PROD_TEST=1 "$@" 2>&1; }
+if r=$(kopi PGHOST="$PGHOST" PGUSER="postgres.xjnvdhajfyrcytatnzos" PGDATABASE="${name}_p" zsh "$KOPI" k-afvist.out -c 'SELECT 1'); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise prods projekt-id"; fi
+har "$r" "prods projekt-id" "P: kopi.zsh: ventede afvisning"
+if r=$(kopi PGDATABASE="${name}_p" env -u PGHOST zsh "$KOPI" k-ingenvaert.out -c 'SELECT 1'); then echo "$r" >&2; fail "P: kopi.zsh skulle kræve PGHOST"; fi
+r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-ok.out -c 'SELECT 42') || { echo "$r" >&2; fail "P: kopi.zsh fejlede mod en lokal kopi"; }
+[ "$(cat "$priv/steder-fase4/k-ok.out")" = 42 ] && [ "$(permis "$priv/steder-fase4/k-ok.out")" = 600 ] || fail "P: kopi.zsh' udskrift mangler eller er ikke 0600"
+[ ! -e "$priv/steder-fase4/k-afvist.out" ] || fail "P: kopi.zsh skrev en fil trods afvisning"
+psql -X -q -d postgres -c "DROP ROLE IF EXISTS ${name}_noanon" >/dev/null
 ok+=(P)
 
 # --- U: uid uden redaktionsprofil ------------------------------------------------------------------------------------

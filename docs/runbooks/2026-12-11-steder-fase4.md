@@ -13,6 +13,8 @@ projektejerens eget shell.
 
 ## Regler for filer og udskrift
 
+- Start hvert shell til dette arbejde med `umask 077`, så alle filer, du selv opretter, bliver private (skabelonen og
+  `kopi.zsh` sætter det selv).
 - Alle private filer ligger i `~/.private/steder-fase4/` (mapper 0700, filer 0600) og aldrig i et git-checkout. Filer
   overskrives aldrig; hver kørsel får et nyt navn med UTC-tid.
 - **Udskrift fra kørsler med rigtige data går ALTID direkte til en privat fil.** Kvitterings- og facit-linjerne parrer
@@ -22,20 +24,27 @@ projektejerens eget shell.
 - Alle `psql`-kald, der giver kvittering, facit eller bevis, bruger **`psql -X -At -1 -v ON_ERROR_STOP=1`**. Uden `-At`
   får linjerne et foranstillet mellemrum, og `fortryd.py` afviser dem; uden `-1` afviser blokken selv kørslen
   (`STEDER_FASE4_IKKE_EN_TRANSAKTION`).
+- **Kopier og prod holdes adskilt.** Alt mod en kopi (trin 3-5) går gennem `tools/steder-fase4/kopi.zsh`, der kræver
+  `PGHOST` og `PGDATABASE` eksplicit, afviser prods projekt-id og afviser en server, der ikke er lokal
+  (`inet_server_addr()` skal være NULL eller loopback). Alt mod prod går gennem skabelonen (`prod.zsh`), der henter
+  forbindelsen fra `~/.Renviron` uden at vise den.
 
 ## Trin
 
 ### 1. Før-billedet fra prod (read-only)
 
 `foer.json` er billedet af de rækker, kørslen rører. Blokken sammenligner prod med det, før den skriver første ord.
+Skabelonens `--foer` bruger skabelonens egen forbindelse (fra `~/.Renviron`, aldrig vist), kører `foer.sql` (kun læsning)
+og lægger udskriften direkte i en privat fil:
 
 ```
-psql -X -At -v ON_ERROR_STOP=1 -f tools/steder-fase4/foer.sql > ~/.private/steder-fase4/foer-<UTC>.json
+STEDER_FASE4_REPO=<checkout> zsh ~/.private/steder-fase4/prod.zsh --foer
 ```
 
-(forbindelsen fra `~/.Renviron`; prod, kun læsning). Er `foer.json` **mere end et døgn gammel**, eller er en stedwriter
-brugt i mellemtiden (`red_flyt_fakta_sted`, `red_sted_navneformer`, sammenlægning, omdøb, `red_opret_sted`), så startes
-forfra fra dette trin: generering, generalprøve og godkendelse hører til netop dette før-billede.
+Udskriften er `FOER_OK: ~/.private/steder-fase4/foer-<UTC>-<pid>.json …` (filen er 0600). Er `foer.json` **mere end et døgn
+gammel**, eller er en stedwriter brugt i mellemtiden (`red_flyt_fakta_sted`, `red_sted_navneformer`, sammenlægning, omdøb,
+`red_opret_sted`), så startes forfra fra dette trin: generering, generalprøve og godkendelse hører til netop dette
+før-billede. (Skabelonen kopieres først, se trin 7.)
 
 ### 2. Generering
 
@@ -50,29 +59,32 @@ python3 -I tools/steder-fase4/generer.py <afgoerelser.json> <samlet.json> <afvig
   (id og navn på en forælder skal passe sammen). Ret årsagen i inputtet, ikke i planen.
 - `redaktør-uid` er redaktørens `profiles.id`; blokken stopper med `STEDER_FASE4_AKTOER`, hvis den ikke har en
   redaktionsprofil.
+- Koden skal være **committet** (`git rev-parse HEAD`): godkendelsen binder netop det commit (trin 6).
 
 ### 3. Generalprøve på en frisk kopi af prod
 
-Kopien er en frisk restore af prod (med `ANALYZE`, og med de samme fakta som `foer.json`). Kopien indeholder levende
-personer: den droppes først efter måling og ja (trin 9).
+Kopien er en frisk restore af prod (med `ANALYZE`, og med de samme fakta som `foer.json`) på en LOKAL server. Kopien
+indeholder levende personer: den droppes først efter måling og ja (trin 9). Alle kald nedenfor navngiver kopien eksplicit
+og går gennem `kopi.zsh`; `K` står for `PGHOST=<lokal socket> PGDATABASE=<kopi> zsh tools/steder-fase4/kopi.zsh`.
 
 **Tjek først, at kopiens bruger er medlem af rollen `anon`** — blokken skifter til den (anon-kontrollen) og stopper ellers
 midt i kørslen:
 
 ```
-psql -X -At -c "SELECT pg_has_role(current_user, 'anon', 'MEMBER')"
+K anon-tjek-<UTC>.out -c "SELECT pg_has_role(current_user, 'anon', 'MEMBER')"
+cat ~/.private/steder-fase4/anon-tjek-<UTC>.out
 ```
 
 Forvent `t`. Generalprøven kører med flaget, der får blokken til at *skrive* facit:
 
 ```
-psql -X -At -1 -v ON_ERROR_STOP=1 -c "SET app.steder_fase4_generalproeve = 'ja'" \
-     -f ~/.private/steder-fase4/ud-<UTC>/datablok.sql > ~/.private/steder-fase4/generalproeve-<UTC>.out 2>&1
+K generalproeve-<UTC>.out -c "SET app.steder_fase4_generalproeve = 'ja'" -f ~/.private/steder-fase4/ud-<UTC>/datablok.sql
 tail -1 ~/.private/steder-fase4/generalproeve-<UTC>.out
 ```
 
-(`tail -1` er beviset og er den eneste linje, der vises.) Forvent `tilstand=skriv`, `kald=…`, `saet=…` og `detaljer=… offentlige=…`
-som planens tal. Tag tid på kørslen: hele blokken kører under et loft på 110 s pr. sætning og 10 s på låse.
+(`tail -1` er beviset og er den eneste linje, der vises.) Forvent `tilstand=skriv`, `kald=…`, `saet=…` og
+`detaljer=… offentlige=…` som planens tal. Tag tid på kørslen: hele blokken kører under et loft på 110 s pr. sætning og
+10 s på låse.
 
 Facit er blokkens udtryk for, hvad writerne gør, uafhængigt af sekvenserne (id'er). Det gøres til filer:
 
@@ -92,7 +104,7 @@ fra *samme kørsel* som alle kvitteringslinjerne, så den får kørslens egen fi
 ```
 python3 -I tools/steder-fase4/fortryd.py ~/.private/steder-fase4/generalproeve-<UTC>.out \
      ~/.private/steder-fase4/ud-<UTC>/plan.json ~/.private/steder-fase4/foer-<UTC>.json ~/.private/steder-fase4/ud-<UTC>/fortryd.sql
-psql -X -At -1 -v ON_ERROR_STOP=1 -f ~/.private/steder-fase4/ud-<UTC>/fortryd.sql > ~/.private/steder-fase4/fortryd-proeve-<UTC>.out 2>&1
+K fortryd-proeve-<UTC>.out -f ~/.private/steder-fase4/ud-<UTC>/fortryd.sql
 tail -1 ~/.private/steder-fase4/fortryd-proeve-<UTC>.out
 ```
 
@@ -101,35 +113,46 @@ steder og godserne er lig `foer.json`. En afvigelse stopper fortrydelsen med `ST
 fortrudt. Fortryd af **én** afgørelse: `… fortryd.py <udskrift> <plan.json> <foer.json> <ud.sql> --afgoerelse <id>`.
 
 Efter fortrydelsen er kopien ikke længere lig prod-før-billedet i `change_set` (der er kommet fortryd-sæt). Tag en ny kopi
-til trin 5 og til tørkørslen i trin 7, hvis de skal være lig prod.
+til trin 5, hvis den skal være lig prod.
 
 ### 5. Anon-REST mod viewet på kopien
 
-Efter en generalprøve *uden* fortrydelse (en kopi, hvor blokken er kørt): hent `fact_steddetalje` som anon mod kopiens
-PostgREST. Anon skal kun se detaljer ved afdøde, ikke-private personers fakta (præcis `offentlige=<n>` fra beviset);
-levende og private personers detaljer må ikke ses (0 lækket). Dette er et sikkerhedskrav fra CLAUDE.md (RLS verificeres som anon),
-ikke en formalitet.
+På en kopi, hvor blokken er kørt (generalprøven *uden* fortrydelse), og med kopiens egen PostgREST (lokal; aldrig prod):
+
+1. **Forventet antal** er `offentlige=<n>` fra generalprøvens bevis.
+2. Som anon: `GET <kopiens-rest>/fact_steddetalje?select=fact_id` med headeren `Prefer: count=exact` og kun anon-nøglen.
+   Antallet (`Content-Range`) skal være præcis `<n>`.
+3. **0 lækket:** hent id'erne på levende/private personers fakta med detaljer (privilegeret, kun id'er, i en privat fil):
+   `K lev-priv-<UTC>.out -c "SELECT d.fact_id FROM public.fact_steddetalje d JOIN public.fact f ON f.id = d.fact_id WHERE NOT public.entitet_offentlig(f.subjekt_type, f.subjekt_id) ORDER BY 1"`.
+   Som anon: `GET <kopiens-rest>/fact_steddetalje?select=fact_id&fact_id=in.(<id'erne>)` skal give `[]`.
+   (`entitet_offentlig('fact', …)` giver altid false og må ikke bruges; udtrykket er subjektets.)
+
+Dette er et sikkerhedskrav (RLS verificeres som anon), ikke en formalitet.
 
 ### 6. Projektejerens godkendelse
 
-Projektejeren godkender ved at oprette `~/.private/steder-fase4/godkendelse.json` med de **syv** shaer og filernes stier:
+Projektejeren godkender ved at oprette `~/.private/steder-fase4/godkendelse.json` med **commit**, filernes stier og de
+**otte** shaer:
 
 ```
-{"filer":  {"afgoerelser": "…", "samlet": "…", "afvigelser": "…", "foer": "…",
+{"commit": "<git rev-parse HEAD for koden, 40 tegn>",
+ "filer":  {"afgoerelser": "…", "samlet": "…", "afvigelser": "…", "foer": "…",
             "plan": "…/ud-<UTC>/plan.json", "datablok": "…/ud-<UTC>/datablok.sql",
             "facit": "…/ud-<UTC>/facit.json", "facit_sql": "…/ud-<UTC>/facit.sql"},
  "sha256": {"afgoerelser": "<sha>", "samlet": "<sha>", "afvigelser": "<sha>", "foer": "<sha>",
-            "plan": "<sha>", "datablok": "<sha>", "facit": "<sha>"}}
+            "plan": "<sha>", "datablok": "<sha>", "facit": "<sha>", "facit_sql": "<sha>"}}
 ```
 
-De syv shaer er de fire input, `plan.json`, `datablok.sql` og `facit.json`. `facit.sql` har ingen egen sha: skabelonen
-genskaber den af den godkendte `facit.json` (med `generer.py --facit-sql`) og kræver, at den er byte-ens med filen i
-godkendelsen. Så er blokken, facit og planen bundet til det, der blev set på kopien.
+De otte shaer er de fire input, `plan.json`, `datablok.sql`, `facit.json` og `facit.sql`. Skabelonen kræver desuden, at
+`facit.sql` er byte-ens med det, `generer.py --facit-sql` genskaber af den godkendte `facit.json` (så den er lavet af
+den), og at `datablok.sql` bærer de godkendte input-shaer og planens sha. **Koden er bundet af `commit`:** skabelonen
+kræver, at `git rev-parse HEAD` i `STEDER_FASE4_REPO` er netop det commit, og at `git status --porcelain --
+tools/steder-fase4` er tom. Så er koden, der genskaber facit og fortryder, den godkendte.
 
 ### 7. Prod: tør kørsel og kørsel (kun i projektejerens shell)
 
-Kopiér skabelonen: `cp tools/steder-fase4/prod.zsh.skabelon ~/.private/steder-fase4/prod.zsh` (0700). Kør fra et checkout af
-`main` med koden fra PR'en (skabelonen bruger `generer.py` derfra til at genskabe `facit.sql`):
+Kopiér skabelonen: `cp tools/steder-fase4/prod.zsh.skabelon ~/.private/steder-fase4/prod.zsh` (0700). Kør med
+`STEDER_FASE4_REPO` pegende på et rent checkout på det godkendte commit:
 
 ```
 STEDER_FASE4_REPO=<checkout> zsh ~/.private/steder-fase4/prod.zsh ~/.private/steder-fase4/godkendelse.json
@@ -141,10 +164,11 @@ Før kørslen: tjek `origin/main` for nye DB-commits siden generalprøven (paral
 
 Skabelonen:
 
-1. tjekker alle syv shaer og `facit.sql` **før der oprettes forbindelse**;
+1. tjekker commit, de otte shaer, `facit.sql` og datablokkens bundne input **før der oprettes forbindelse**;
 2. afviser, hvis `PGOPTIONS` eller miljøet nævner `steder_fase4_generalproeve`;
-3. tager forbindelsen fra `~/.Renviron` (aldrig i filen) og kræver prods projekt-id i værten eller brugeren;
-4. tjekker i basen, at brugeren er medlem af `anon` og at generalprøve-flaget ikke står i basen;
+3. tager forbindelsen fra `~/.Renviron` (aldrig i filen) og kræver brugeren `postgres.<prods projekt-id>` eller værten
+   `db.<id>.supabase.co`;
+4. tjekker i basen, at brugeren er medlem af `anon`, og at generalprøve-flaget ikke står i basen;
 5. **kun med `--jeg-mener-det`:** backup `pg_dump -Fc` (0600; kræver en `pg_dump` ≥ 17) til
    `~/.private/steder-fase4/daa-prod-<UTC>-foer-steder-fase4.dump`;
 6. kører `facit.sql` og `datablok.sql` i ÉN `psql -X -At -1 -v ON_ERROR_STOP=1` (tør kørsel: `BEGIN … ROLLBACK`), med
@@ -152,7 +176,9 @@ Skabelonen:
 7. kræver bevislinjen med `tilstand=sammenlign`, de godkendte input-shaer og planens sha, og viser kun den.
 
 Den tørre kørsel skal slutte med `TOER_KOERSEL_OK`; den rører intet. Kørslen slutter med `DEPLOY_OK`. Gem backupens sha og
-udskriftens filnavn. Udskriften (`koersel-<UTC>-prod.out`) er fortrydelsens input.
+udskriftens filnavn. Udskriften (`koersel-<UTC>-prod.out`) er fortrydelsens input. Fejler noget efter commit, skriver
+skabelonen `TRANSAKTIONEN ER COMMITTET — kør ikke igen`; kør da ikke kørslen igen (før-billedet vil afvise den), men fortryd
+fra udskriften (se nedenfor), hvis det er nødvendigt.
 
 ### 8. Dokumentation
 
