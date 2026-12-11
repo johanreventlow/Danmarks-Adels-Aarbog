@@ -106,6 +106,8 @@ async function vis(initialUrl = '/') {
   return view;
 }
 
+// Første test i filen betaler den kolde indlæsning af hele rutetræet (renderRouter på app/); på CI's delte runner
+// kan det alene overskride jests standardgrænse på 5 s, selvom testen lokalt tager under 1 s.
 test('viser fem faner i rækkefølge og åbner arket over den aktuelle fane', async () => {
   const view = await vis('/dit-stamtrae');
   const faner = view.getAllByRole('button', { name: /, tab,/ });
@@ -118,7 +120,7 @@ test('viser fem faner i rækkefølge og åbner arket over den aktuelle fane', as
   expect(view.getPathname()).toBe('/dit-stamtrae');
   expect(view.getByRole('button', { name: /^Dit stamtræ, tab/, selected: true })).toBeOnTheScreen();
   expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
-});
+}, 30_000);
 
 test('fanetryk fra en underside beholder undersiden bag arket', async () => {
   useStore.setState({ geoLoaded: true });
