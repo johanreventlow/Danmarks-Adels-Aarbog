@@ -106,7 +106,7 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
   export type Visning = 'familie' | 'generationer' | 'slaegtled';
   // TraeTilstand: `visning: Visning` afløser `variant: TreeVariant`. TreeVariant slettes.
   setVisning: (v: Visning, trae?: TraeNoegle) => void;
-  setFocus: (id: string | null, trae?: TraeNoegle, opts?: { noter?: boolean }) => void; // noter standard true
+  setFocus: (id: string, trae?: TraeNoegle, opts?: { noter?: boolean }) => void; // kun opts er nyt; noter standard true
   gaaTil: (id: string, trae?: TraeNoegle) => void;   // »Gå til person«-valg og hjem
   ditSammenlignAaben: boolean;                        // ikke på disken
   setDitSammenlignAaben: (aaben: boolean) => void;
@@ -121,21 +121,28 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
   `setFocus(id, trae, { noter: false })`. I `familie`: `setFocus(id, trae)` (noterer målet, som i dag).
   `gaaHjem(trae)` bliver `gaaTil(hjemMaal(get(), trae), trae)` og gør intet ved `null`.
 - Bevægelser inden for Generationer og Slægtled noterer ikke længere: `selectAncestor`, `selectDescendant`,
-  `moveSnapSib` (også med `{ aktivt: true }`) og `VariantB`'s `nyMidte` (`setFocus(id, undefined, { noter: false })`).
+  `moveSnapSib` (også med `{ aktivt: true }`) og alle direkte `setFocus`-kald i `VariantB`/`VariantC`: `nyMidte`,
+  kandidater, uforbundne, fallback-kort og »Hendes slægt« (`TraeSkaerm.tsx:431,450-453,484,719-722`) bruger
+  `{ noter: false }`.
+- Slægtens bevarede linjehop (`pickLinje`/`clearLinje`, til fase 5) følger `gaaTil`'s regel: i Generationer/Slægtled
+  noteres det udgående fokus, i Familie målet.
+- Et tomt eller ugyldigt udgående fokus noteres aldrig (guard før `noterSet`).
 - Koldstart og `startTraeer`: `visning: 'familie'` i begge træer. `aktiverTrae` gemmer/henter `visning` pr. træ.
 
-- [ ] **Step 1: Test** i `useStore.fokus.test.ts`:
+- [ ] **Step 1: Test** i `useStore.fokus.test.ts` med store-testens egen fixture `svar()` (personerne `'1'`-`'4'`):
   - `'visning gemmes pr. træ'`: `setVisning('generationer', 'dit')`, `aktiverTrae('slaegt')` → `visning ===
     'familie'`; `aktiverTrae('dit')` → `'generationer'`.
-  - `'Generationer bygger sporet fra fokus'`: med `morTrae`-model og fokus `'101'` giver `setVisning('generationer')`
-    `snapPath` `['404','303','101']`.
-  - `'Senest set noteres ved afgang fra Generationer, ikke ved bevægelser'`: fokus `'101'`, `senestSet` `[]`,
-    `setVisning('generationer')`, `moveSnapGen(-1)`, `moveSnapSib(1, { aktivt: true })` → `senestSet` uændret;
-    `setVisning('familie')` → `senestSet[0]` er det fokus, man stod på, og kun én ny post.
-  - `'gaaTil i Slægtled noterer det udgående fokus'`: i `slaegtled` med fokus `'303'` giver `gaaTil('101')`
-    `senestSet[0] === '303'` og fokus `'101'`, og `'101'` er ikke noteret.
-  - `'gaaTil i Familie noterer målet'`: `senestSet[0] === '101'`.
-  - `'setVisning på det inaktive træ rører ikke det aktive'`.
+  - `'Generationer bygger sporet fra fokus'`: fokus `'3'` → `setVisning('generationer')` giver `snapPath`
+    `['1','2','3']`.
+  - `'Senest set noteres ved afgang fra Generationer, ikke ved bevægelser'`: fokus `'3'`, `senestSet` `[]`,
+    `setVisning('generationer')`, `moveSnapGen(-1)` → fokus `'2'`; `moveSnapGen(1)` og `moveSnapSib(1, { aktivt:
+    true })` → fokus `'4'`; `senestSet` stadig `[]`. `setVisning('familie')` → `senestSet` præcis `['4']`.
+  - `'gaaTil i Slægtled noterer det udgående fokus'`: i `slaegtled` med fokus `'2'` giver `gaaTil('3')`
+    `senestSet` præcis `['2']` og fokus `'3'`.
+  - `'gaaTil i Familie noterer målet'`: `senestSet` præcis `['3']`.
+  - `'setVisning på det inaktive træ rører ikke det aktive'`: begge slots kontrolleres.
+  - Opdatér historikforventningerne i de eksisterende test af pladsskifte og korttryk (`useStore.fokus.test.ts`
+    ca. l. 168-194 og 249-254), så bevægelser i B/C ikke noterer.
 - [ ] **Step 2:** `cd mobile && npx jest useStore.fokus`. Forventet: FAIL.
 - [ ] **Step 3:** Implementér. Erstat alle `variant`-læsninger i `TraeSkaerm.tsx` med `visning` (`'A'` → `'familie'`,
   `'B'` → `'slaegtled'`, `'C'` → `'generationer'`). Indholdet (`VariantA/B/C`) er uændret i denne task.
@@ -183,8 +190,8 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
     visning: Visning; onVisning: (v: Visning) => void;
     slaegtskab?: { aaben: boolean; onPress: () => void }; // kun Dit stamtræ
     onLayout?: (e: LayoutChangeEvent) => void;          // højden bruges til træets paddingBottom
-  }): JSX.Element;
-  export function Soegefelt(p: { navn: string | null; onPress: () => void }): JSX.Element;
+  }): React.JSX.Element;
+  export function Soegefelt(p: { navn: string | null; onPress: () => void }): React.JSX.Element;
   ```
 - **Bundlinje:** fast nederst over fanebjælken (som `DitSlaegtsfelt` i dag). Visningsknapperne står til venstre,
   Slægtskab til højre adskilt med afstand.
@@ -199,23 +206,30 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
   bliver stående under feltet til fase 5.
 - **PersonPicker:** forslagstypen får `deaktiveret?: boolean`. Et deaktiveret forslag tegnes nedtonet, har
   `accessibilityState={{ disabled: true }}` og kalder ikke `onPick`.
-- **`gaaTilForslag`** får `fokusId: string | null` og `offlineUdenMig: boolean` i argumentet. Første forslag er hjem:
-  - `trae === 'dit'` med identitet: `{ id: hjemMaal, etiket: hjemEtiket('dit', meRolle), undertekst: navn,
-    deaktiveret: fokusId === hjemMaal }`. Offline uden personen i eksemplet: etiketten
-    `'★ Til dig – du findes ikke i eksemplet'` og `deaktiveret: true`. Uden identitet: intet hjem-forslag.
-  - `trae === 'slaegt'`: `'Til stamfaderen'` mod `hjemMaal(s, 'slaegt')`, deaktiveret ved fokus. Intet »★ Mig« i
-    slægtens træ.
-  - Det gamle »★ Mig«/»★ Min forfar« udgår. `'▲ Slægtens stamfader'` springes over, når id'et er hjemmålet.
+- **`gaaTilForslag`** får et eksplicit hjemforslag i argumentet, `hjem: GaaTilForslag | null`, som kaldstedet
+  bygger med `hjemMaal(s, trae)` og `hjemEtiket`. `meId`/`meRolle` udgår af argumentet. Hjem står først; det gamle
+  »★ Mig«/»★ Min forfar« udgår; `'▲ Slægtens stamfader'` springes over, når id'et er hjemmålet.
+  - Dit stamtræ med identitet: `{ id, etiket: '★ Til dig' | '★ Til din forfar', undertekst: navn, deaktiveret:
+    fokus === id }`. Deaktiveret på grund af fokus: `undertekst` er `'Du står allerede her'`, og det læses op.
+  - Offline uden personen i eksemplet: `{ etiket: '★ Til dig – du findes ikke i eksemplet', deaktiveret: true }`.
+  - Uden identitet: `hjem: null`.
+  - Slægtens træ: `'Til stamfaderen'` mod `hjemMaal(s, 'slaegt')`, deaktiveret ved fokus. Intet »★ Mig«.
+  - **Fra-vælgeren** genbruger listen med et hjemforslag, der aldrig er deaktiveret (`'★ Mig'`/`'★ Min forfar'`).
+  - »Gå til person« hedder sådan i begge træer (også titlen i Slægtens træ).
 - **Valg i »Gå til person«** kalder `gaaTil(id, trae)` (1.6). Visningen bevares.
 - **Bundlinjens visningsknapper** kalder `setVisning(v, trae)`. `VariantA`'s turrække (`Spor`, `Slægtled`, hjem) og
   `‹ Fokus` fjernes.
+- **Den eksisterende sammenligning bevares uændret gennem 1.8** (feltet og Fra-linjen står over bundlinjen). Den
+  flyttes samlet med sin nye adfærd og sine test i 1.9.
 
-- [ ] **Step 1: Test** `gaaTilForslag`:
-  - Med `meId: '101'`, fokus `'303'`: første forslag er `{ id: '101', etiket: '★ Til dig', deaktiveret: false }`.
-  - `meRolle: 'forfar'` → `'★ Til din forfar'`. Fokus `'101'` → `deaktiveret: true`.
-  - `offlineUdenMig: true` → `'★ Til dig – du findes ikke i eksemplet'`, deaktiveret.
-  - `trae: 'slaegt'` → første etiket `'Til stamfaderen'`, og ingen etiket starter med `'★'`.
+- [ ] **Step 1: Test** `gaaTilForslag` (den eksisterende test med personerne `'1'`/`'2'`/`'3'`):
+  - Med et hjemforslag for `'1'` er første forslag hele objektet, inklusive `undertekst`.
+  - `hjem: null` → intet forslag starter med `'★'`.
+  - Et deaktiveret hjemforslag bevares som deaktiveret.
+  - `'▲ Slægtens stamfader'` mangler, når rodens id er hjemmålet.
   - Linjegrupperne og »Senest set« som før.
+  - Test også hjælperen, der bygger hjemforslaget ved kaldstedet (`hjemForslag(s, trae, fokus)` i `data/hjem.ts`):
+    `'★ Til din forfar'`, `'Du står allerede her'`, offline-teksten og `'Til stamfaderen'`.
 - [ ] **Step 2: Navigationstest:**
   - `'bundlinjen skifter visning på samme skærm'`: `vis('/dit-stamtrae')` med `morTrae`; knappen
     `'Familie – familien omkring personen'` har `selected: true`; tryk `'Generationer – op og ned gennem
@@ -225,7 +239,11 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
     `'Gå til person. Viser …'` og så `'★ Til dig'` → fokus `'101'`, visning stadig `'generationer'`.
   - `'slægtens træ har bundlinjen uden Slægtskab'`: `/slaegt/reventlow/stamtrae` har de tre visningsknapper og
     ingen `'Slægtskab – er vi i familie?'`; `'Skift ▾'` findes ikke.
-  - Ingen tekst `'Spor'`, `'Kolonner'`, `'‹ Fokus'` eller `'Gå til person ▾'` på skærmen.
+  - Ingen tekst `'Spor'`, `'Kolonner'`, `'Fokus'`, `'følg linjen'`, `'‹ Fokus'` eller `'Gå til person ▾'` i nogen
+    af de tre visninger, også Slægtled uden slægtledstal (ankerkolonnens fallback `col.label` »Fokus« oversættes i
+    mobilens gengivelse, `TraeSkaerm.tsx:414-418`, og `VariantC`'s handlingsetiket og oplæsning, `:715-729`, rettes).
+  - Hver visning har sin overskrift (`'Familie'`, `'Generationer'`, `'Slægtled'`) med `accessibilityRole="header"`
+    øverst i indholdet; den ruller med.
 - [ ] **Step 3:** Opdatér eksisterende test, der bruger knapperne `'Spor'`, `'Slægtled'`, `'‹ Fokus'`,
   `'★ Til dig'` i træet eller `'Gå til person ▾'`, til bundlinjens og søgefeltets navne.
 - [ ] **Step 4:** FAIL → implementér → `npx jest`: PASS.
@@ -243,31 +261,42 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
 - Test: `mobile/src/navigation/__tests__/slaegtsnavigation.test.tsx`, `useStore.fokus.test.ts`
 
 **Interfaces:**
-- **Sammenligningen (indtil arket i fase 4):** Når `ditSammenlignAaben` er sand, viser Dit stamtræ i stedet for
-  træet: Fra-linjen (`` `Fra: ${navn}. Skift` ``, uden Fra `'Fra: vælg person'`), Til-feltet og svaret
-  (`DitSlaegtsvej`) eller »før valg«. Bundlinjen står fortsat.
+- **Sammenligningen (indtil arket i fase 4):** Felt, visningsbetingelse og berørte test flyttes samlet her. Når
+  `ditSammenlignAaben` er sand, viser Dit stamtræ i stedet for træet: Fra-linjen (`` `Fra: ${navn}. Skift` ``,
+  uden Fra `'Fra: vælg person'`), Til-feltet og svaret (`DitSlaegtsvej`) eller »før valg«. Bundlinjen står fortsat.
+  - Til-navnet slås op fra `ditTilId`, ikke fra `vej` (som er `null` ved tomt Fra). `DitSlaegtsfelt`'s `fraNavn`
+    bliver `string | null`.
+  - »Ryd valget« bliver i sammenligningen og viser før valg.
   - Slægtskab-knappen skifter `ditSammenlignAaben`. Lukning bevarer `ditTilId` og `ditStartId`.
   - Et tryk på den valgte visningsknap lukker og bevarer visningen. En anden visningsknap lukker og skifter.
   - Den præcise rulleposition kræves ikke før fase 4. Familie ruller ind ved fokus som ved start.
-- **`?til=`** forbruges i `dit-stamtrae.tsx`, når `status === 'ready'`: `setDitStart(null)`, `setDitTil(id)` (ukendt
-  id → `null`, før valg), `setDitSammenlignAaben(true)`, og derefter `router.setParams({ til: undefined })`. Den
-  gamle `anvendt`-ref udgår.
-- **»Vis i stamtræ«** (`person/[id].tsx`): `setFocus(id, 'dit')`, `setVisning('familie', 'dit')`,
-  `setDitSammenlignAaben(false)`, `markerDitVistUdefra()` og så `router.dismissTo('/dit-stamtrae')`.
-- **Fanetryk** (`_layout.tsx`, `listeners.tabPress` på `dit-stamtrae`): kun når fanen allerede er fokuseret
+- **`?til=`** forbruges i `dit-stamtrae.tsx`, når Dit stamtræ er fokuseret og `status === 'ready'`:
+  `setDitStart(null)`, `setDitTil(id)` (ukendt id → `null`, før valg), `setDitSammenlignAaben(true)`,
+  `ditVistUdefra = true`. Derefter fjernes nøglen med rutens `navigation.replaceParams` (øvrige parametre bevares).
+  **Ikke** `router.setParams({ til: undefined })`: Expo Router 56 serialiserer det som `?til=undefined`
+  (`BaseRouter.js:22`, `getRouteInfoFromState.js:134`). Den gamle `anvendt`-ref udgår.
+- **»Vis i stamtræ«** (`person/[id].tsx`): først `setVisning('familie', 'dit')` (noterer det hidtidige fokus, hvis
+  man stod i Generationer/Slægtled), så `setFocus(id, 'dit')`, `setDitSammenlignAaben(false)`,
+  `markerDitVistUdefra()` og `router.dismissTo('/dit-stamtrae')`.
+- **Fanetryk** (`_layout.tsx`, `listeners={({ navigation }) => ({ tabPress })}` på `dit-stamtrae`; hændelsen udsendes
+  før navigationen og også ved aktivt tryk, `BottomTabBar.js:258-271`): kun når fanen allerede er fokuseret
   (`navigation.isFocused()`): `setVisning('familie', 'dit')` og `setDitSammenlignAaben(false)`. Ellers intet.
   Slægterne-fanen er uændret.
 - **Uden identitet:** `ditVistUdefra: boolean` (ikke på disken) sættes af »Vis i stamtræ« og `?til=` og ryddes ved
   afgang fra Dit stamtræ. `foersteGang` er falsk, når den er sand. Uden identitet og med `?til=` åbner
   sammenligningen med tomt, valgbart Fra.
 - **Afgang fra træet (grundregel 5):** Når brugeren forlader et træ, mens visningen er `generationer`/`slaegtled`,
-  noteres fokus én gang. Afgang er et faneskift eller at træskærmen fjernes fra sin stak (fx ‹ tilbage fra Slægtens
-  stamtræ). At åbne en profil, søgearket eller slægtsarket er *ikke* afgang, selv om rodstakken sender `blur` til
-  fanen. Mekanismen vælges efter Expo v56-docs (fx fane-navigatorens `state`-hændelse og `beforeRemove`); testene
-  afgør.
+  noteres det afgående træs fokus én gang, i det træs eget slot. Afgang er:
+  - at fane-navigatorens valgte rute skifter væk fra træets fane (følg både den gamle og den nye valgte rute; en
+    `state`-callback i `Tabs.Screen.listeners` udføres for den *nye* rute, `useNavigationBuilder.js:519-562`),
+  - eller at Slægtens træ faktisk fjernes fra sin indlejrede stak (‹ tilbage, `beforeRemove`).
+
+  At åbne en profil, søgearket eller slægtsarket er *ikke* afgang, selv om rodstakken sender `blur` videre til
+  fanen (`useFocusEvents.js:44-57`). Mekanismen vælges efter Expo v56-docs; testene afgør.
 - **Offline identitet:** `setMe` uden `source === 'live'` ændrer kun identiteten i hukommelsen. Når `load` lykkes
-  live, læses identitet og rolle igen fra AsyncStorage (`ME_KEY`, `ME_ROLLE_KEY`), så et valg i eksemplet ikke
-  følger med.
+  live, læses gemt id og rolle som ét par fra AsyncStorage (`ME_KEY`, `ME_ROLLE_KEY`). Parret bruges til live-
+  startfokus (`startTraeer`), og identitet og model publiceres i samme guardede `set`, også ved tomt lager (så et
+  midlertidigt offline-`meId` ryddes). Et gyldigt gemt træfokus går fortsat forud for identiteten i startkæden.
 
 - [ ] **Step 1: Navigationstest:**
   - `'Slægtskab åbner og lukker sammenligningen og bevarer Fra og Til'`: `vis('/dit-stamtrae')` med `stitrae`,
@@ -275,19 +304,29 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
     Slægtskab (luk) → `'Denne generation'` findes. Tryk igen → `'JA · 2 LED'` og `'Fra: Carl Papirsen. Skift'`.
   - `'en anden visningsknap lukker sammenligningen og skifter'`.
   - `'et til-link åbner sammenligningen, nulstiller Fra og kan bruges igen'`: med `ditStartId: '303'` giver
-    `vis('/dit-stamtrae?til=202')` `'JA · 3 LED'` og `'Fra: Alma Prøvesen. Skift'`; luk; samme link igen viser svaret.
-  - `'et ukendt til åbner før valg'`.
-  - `'profil og tilbage bevarer visning, fokus og Senest set'`: i Generationer med fokus `'303'` åbn profilen for en
-    person i træet og gå tilbage → visning `'generationer'`, fokus `'303'`, og `senestSet` har kun profilbesøget som
-    ny post.
-  - `'faneskift fra Generationer noterer fokus én gang'`: Dit/Generationer → fanen Kort → `senestSet[0]` er fokus;
-    tilbage til Dit stamtræ → visning stadig `'generationer'`.
+    `vis('/dit-stamtrae?til=202')` `'JA · 3 LED'` og `'Fra: Alma Prøvesen. Skift'`. Fuld runde via profilens
+    Slægtskab-knap → svar → luk → samme profil og knap igen viser svaret. `getPathnameWithParams()` indeholder ikke
+    `til` efter nogen af åbningerne, og en almindelig profilretur genåbner ikke en lukket sammenligning.
+  - `'et ukendt til åbner før valg'` og `'gyldigt Til med tomt Fra'` (uden identitet: `'Fra: vælg person'` og Til-navnet
+    står).
+  - `'manuel genåbning bevarer Fra og Til'`: fokus `'404'`, dig `'101'`, Fra `'303'`, Til `'202'` → luk og åbn →
+    samme Fra og Til, fokus `'404'`.
+  - `'profil og tilbage bevarer visning, fokus og Senest set'`: i Generationer og i Slægtled med fokus `'303'`
+    (send layout til Generationer før korttryk) åbn profilen for en *anden* person og gå tilbage → samme visning,
+    fokus `'303'`, og `senestSet` har kun profilbesøget som ny post.
+  - `'faneskift fra Generationer noterer fokus én gang'`: med de rigtige faneknapper, Dit/Generationer → Kort →
+    `noterSet` er kaldt præcis én gang med `('303', 'dit')` (spy, fordi listen deduplikerer); tilbage → visning
+    stadig `'generationer'`.
+  - `'tilbage fra Slægtens træ i Slægtled noterer i slægtens slot'`: Slægtens træ, Slægtled, ‹ tilbage → én
+    notering i `slaegt`, ingen i `dit`.
   - `'tryk på den aktive fane nulstiller til Familie'` og `'første tryk fra en anden fane genoptager visningen'`.
   - `'Vis i stamtræ åbner Familie'`: fra Generationer, åbn profil → `'Vis i stamtræ'` → `'Denne generation'`, fokus
     = profilens person, sammenligningen lukket.
   - `'Vis i stamtræ uden identitet viser træet, ikke introduktionen'`; bagefter Kort-fanen og tilbage → introduktionen.
-  - `'et valg i eksempeltræet overlever ikke tilbagevenden til live'`: gemt identitet `'101'`, offline, vælg
-    `'303'` som mig → hjem går til `'303'`; `Prøv igen` lykkes live → `meId === '101'`.
+  - `'et valg i eksempeltræet overlever ikke tilbagevenden til live'` (i `useStore.fokus.test.ts` med den rigtige
+    `load()` og syntetiske svar, ikke `vis()`, der erstatter `load`/`hydrateMe`): gem `'2'`/`'forfar'`, fald til
+    seed, vælg `'s3'`/`'mig'` → hjem går til `'s3'`; live-genforsøg lykkes → `meId === '2'`, `meRolle ===
+    'forfar'`, lageret uændret. Samme med tomt lager → `meId === null` efter live.
 - [ ] **Step 2:** FAIL → implementér → `npx jest`: PASS. Opdatér test, der forventer `til` i adressen efter brug.
 - [ ] **Step 3:** Commit `feat(mobil): Slægtskab i bundlinjen, indgange uden identitet og Senest set ved afgang`.
 
@@ -311,19 +350,23 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
   `onContentSizeChange` og `onLayout`). Tryk ruller én kortbredde. Labels `'Forrige børn'` / `'Flere børn'`.
 - Begge skjult ved nul eller én person. Forsvinder en pil efter tryk, flyttes VoiceOver-fokus til det kort, handlingen
   landede på (`AccessibilityInfo.setAccessibilityFocus`).
-- **Overskrift:** »Familie« som `accessibilityRole="header"` øverst i Familie-indholdet. Den ruller med.
 - **Forbehold ved børn:** Et barn med `formodet` eller anden konfidens i børnerækken viser markøren på kortet og
   har den i `accessibilityLabel` (modellens barnekonfidens, samme kilde som forældrekortene).
 - **Tom tilstand** (alle tre visninger, i `TraeSkaerm` før visningen vælges): Ved klar model uden gyldigt fokus står
   »Søg efter en person« som knap, der åbner »Gå til person«. Uden søgbare personer: »Ingen personer tilgængelige«.
 
 - [ ] **Step 1: Test:**
-  - `'Næste søskende flytter fokus, og pilen findes ikke ved enden'`: `morTrae` + en søster; fokus `'101'` →
-    `'Næste søskende: …'` sætter fokus til søsteren; derefter findes ingen `'Næste søskende: …'`, og
-    `'2 af 2 søskende'` står.
+  - `'Næste søskende flytter fokus, og pilen findes ikke ved enden'`: `morTrae` uændret (halvsøsteren Hilda
+    `'808'`); fokus `'101'` → `'Næste søskende: …'` sætter fokus `'808'`; derefter ingen `'Næste søskende: …'`, og
+    positionen står.
   - `'enebarn har ingen søskendepile'`.
-  - `'formodet barn læses op'`: et barn med konfidens `formodet` har `'formodet'` i sin label.
-  - `'tom tilstand i alle visninger'`: model med personer men fokus `null` → `'Søg efter en person'` i Familie,
+  - `'formodet barn ses og læses op'`: `morTrae` med fokus `'303'` → Hildas børnekort viser konfidensmarkøren og har
+    den i sin label.
+  - `'børnepilen ruller én kortposition'`: ny fixture med flere børn i samme ægteskab; send bredde-, indholds- og
+    scrollhændelser → `'Flere børn'` ruller én kortbredde, forsvinder ved enden, og VoiceOver-fokus sættes på kortet
+    (`AccessibilityInfo.setAccessibilityFocus` mocket).
+  - `'tom tilstand i alle visninger'`: model med personer og fokus `null` sat direkte i fixturen → `'Søg efter en
+    person'` i Familie,
     Generationer og Slægtled; tryk åbner »Gå til person«. Tom model → `'Ingen personer tilgængelige'`.
 - [ ] **Step 2:** FAIL → implementér (fjern de gamle sideknapper fra `f723e93d`) → `npx jest`: PASS.
 - [ ] **Step 3:** Commit `feat(mobil): rækkepile som overlag, forbehold ved børn og tom tilstand`.
@@ -380,7 +423,10 @@ Afløser `VariantB` på stedet med `components/stamtrae/SlaegtledVisning.tsx`.
     med bogens markering og synlige kandidater (`buildBidirectionalColumns`).
   - Test: børneflok i bogens orden; medforælder giver hendes flok; to forældre giver to valg; ingen markering →
     `kandidater: null`; markering → den rigtige overskrift; vejen indeholder aldrig en kandidat som forælder.
-- **Task 3.2 (visningen):** Overskriften »Slægtled« og bogens slægtledstal; vejen øverst (`` `Start: ${navn}` ``,
+- **Task 3.2 (visningen):** Listekontrakten: start med fokuspersonens søskendeflok med fokus valgt (eller personen
+  alene uden kendt forælder); den valgte har »Åbn profil«; et forældrevalg vælger forælderen; et børnevalg vælger
+  første barn i bogens orden; tryk på et tidligere led gendanner listen og dens valg; at åbne et kandidatafsnit
+  beholder fokus; et kandidatvalg starter en ny vej. Overskriften »Slægtled« og bogens slægtledstal; vejen øverst (`` `Start: ${navn}` ``,
   led kan trykkes); `'‹ Far: [navn]'` / `'‹ Mor: [navn]'`; `` `${n} børn ›` ``; »⌖ Centrér«; afsnittene for
   kandidater og uforbundne med kilde og forbehold. Lokal `sti` starter forfra ved hver indgang til Slægtled og ved
   `gaaTil`/hjem/Centrér. Slet `VariantB`, `anchorId`, `up`, `down`, `selectAncestor`, `selectDescendant`.
@@ -394,7 +440,10 @@ Afløser `VariantB` på stedet med `components/stamtrae/SlaegtledVisning.tsx`.
   »Slægtskab«, indledning »Er vi i familie?«, Fra og Til med `'Skift'`, svaret med vejtrin som links, »Vis [Til] i
   træet« og én lukkevej. `ditSammenlignAaben` styrer arket; træet bliver monteret under det, så luk bevarer
   rulleposition. Sammenligningen på samme skærm fra fase 1 fjernes. VoiceOver-fokus går til titlen ved åbning og
-  tilbage til Slægtskab-knappen ved luk.
+  tilbage til den faktiske åbner ved luk (Slægtskab-knappen, eller profilen, hvis den findes).
+  - Et tryk på et vejtrin viser profilen *over* arket eller skjuler arket først (iOS-`Modal` er en separat view
+    controller, `RCTModalHostViewComponentView.mm:150-175`), og retur gendanner arket med dets valg. Telefontestes.
+  - Test særskilt, at »Vis [Til] i træet« lukker arket, sætter Til som fokus og vælger Familie.
 - **Task 4.3 (controller):** kontrol, telefon (lang vej, stor tekst, VoiceOver, nedstryg), draft-PR.
 
 ## Fase 5 — Slægtens udgave (PR 5, Codex `high`)
