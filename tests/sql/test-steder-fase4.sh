@@ -435,6 +435,10 @@ godk "$tmp/godk.json" "$FACITSQL"
 godk "$tmp/godk_fejl.json" "$FACITSQL" plan
 godk "$tmp/godk_commit.json" "$FACITSQL" commit
 godk "$tmp/godk_facitsql.json" "$tmp/facit_c.sql"
+# facit fra en anden plan (scenarie M's), ellers konsistent: afvises før forbindelse
+PFAC_A="$PFAC"; PFAC="$priv/facit_m/facit.json"
+godk "$tmp/godk_andenplan.json" "$priv/facit_m/facit.sql"
+PFAC="$PFAC_A"
 ny "${name}_p"
 P_EXTRA=()
 prod() {  # prod <PGHOST-eller-tom> <godkendelse|--foer> [flag] ; P_EXTRA = ekstra miljø (NAVN=værdi)
@@ -451,6 +455,8 @@ har "$r" "sha256 for plan" "P: ventede en sha-afvisning"; ingen_forb "forkert sh
 # facit.sql, der ikke er lavet af den godkendte facit.json (og som har en forkert sha mod godkendelsen)
 if r=$(prod "" "$tmp/godk_facitsql.json"); then echo "$r" >&2; fail "P: en fremmed facit.sql skulle stoppe"; fi
 har "$r" "facit.sql er ikke lavet af den godkendte facit.json" "P: ventede facit.sql-afvisningen"; ingen_forb "fremmed facit.sql"
+if r=$(prod "" "$tmp/godk_andenplan.json"); then echo "$r" >&2; fail "P: en facit fra en anden plan skulle stoppe"; fi
+har "$r" "facit.json er ikke fra den godkendte plan" "P: ventede afvisning af facit fra en anden plan"; ingen_forb "facit fra en anden plan"
 # forkert commit og urørt-tjek
 if r=$(prod "" "$tmp/godk_commit.json"); then echo "$r" >&2; fail "P: forkert commit skulle stoppe"; fi
 har "$r" "ikke det godkendte commit" "P: ventede commit-afvisningen"; ingen_forb "forkert commit"
@@ -560,7 +566,13 @@ har "$r" "er ikke tilladt" "P: kopi.zsh: ventede afvisning af -h"
 if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-uri.out postgresql://db.example.invalid/x); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise en URI"; fi
 if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-meta.out -c '\c postgres'); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise en metakommando"; fi
 har "$r" "metakommandoer" "P: kopi.zsh: ventede afvisning af metakommando"
-for x in k-d k-h k-uri k-meta; do [ ! -e "$priv/steder-fase4/$x.out" ] || fail "P: kopi.zsh skrev $x.out trods afvisning"; done
+printf 'SELECT 1;\n  \\c postgres\n' > "$tmp/meta.sql"
+if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-fmeta.out -f "$tmp/meta.sql"); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise en -f-fil med metakommando"; fi
+har "$r" "metakommando" "P: kopi.zsh: ventede afvisning af -f-fil med metakommando"
+# STEDER_FASE4_CI_TCP uden testflaget gør intet: samme afvisning af en ikke-lokal server er stadig gældende, og prods projekt-id afvises
+if r=$(env STEDER_FASE4_CI_TCP=1 PGHOST=localhost PGUSER="postgres.xjnvdhajfyrcytatnzos" PGDATABASE="${name}_p" zsh "$KOPI" k-ci.out -c 'SELECT 1' 2>&1); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise prods projekt-id også med CI_TCP"; fi
+har "$r" "prods projekt-id" "P: kopi.zsh: projekt-id og CI_TCP"
+for x in k-d k-h k-uri k-meta k-fmeta k-ci; do [ ! -e "$priv/steder-fase4/$x.out" ] || fail "P: kopi.zsh skrev $x.out trods afvisning"; done
 psql -X -q -d postgres -c "DROP ROLE IF EXISTS ${name}_noanon" >/dev/null
 ok+=(P)
 

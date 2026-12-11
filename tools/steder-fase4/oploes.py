@@ -207,7 +207,7 @@ class _Oploeser:
         if int(ref) in self.omdoeb_navn:
             ok.add(norm(self.omdoeb_navn[int(ref)]))
         ok.discard(None)
-        # Arkets visningsnavn kan bære forælderen som tillæg: »Adelgade, København« for Adelgade under København.
+        # Arkets visningsnavn kan bære forælderen som tillæg: »Testgade, Testby« for Testgade under Testby.
         # Forælderen er den nuværende eller den, stedets egen afgørelse giver det.
         fider = {s.get("parent_id")}
         egen = ((self.afg.get(int(ref)) or {}).get("forslag") or {}).get("foraelder") or {}

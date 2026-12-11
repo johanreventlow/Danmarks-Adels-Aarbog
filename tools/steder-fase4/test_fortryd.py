@@ -217,6 +217,18 @@ def test_cli_skriver_privat_med_sha_og_overskriver_ikke(verden, rod):
     assert ud2.read_text() == fd.byg_fortryd(plan, foer, kvit, kvit[0]["afgoerelse"])
 
 
+def test_foer_json_skal_vaere_den_planen_er_bygget_paa(verden, rod):
+    plan, foer, kvit, plan_sti, foer_sti = verden
+    andet = rod / "andet-foer.json"
+    andet.write_text(foer_sti.read_text() + "\n")
+    udskr = rod / "k.txt"
+    udskr.write_text(_udskrift(kvit, plan_sti))
+    ud = rod / "f" / "fortryd.sql"
+    r = _cli([udskr, plan_sti, andet, ud], rod)
+    assert r.returncode != 0 and "STEDER_FASE4_FORTRYD_KVITTERING foer" in r.stderr and not ud.exists()
+    assert _cli([udskr, plan_sti, foer_sti, ud], rod).returncode == 0
+
+
 def test_forskellig_oprettet_afvises(verden):
     plan, foer, kvit, *_ = verden
     ond = [{**kvit[0], "oprettet": "2026-01-01T00:00:00.123457Z"}] + kvit[1:]

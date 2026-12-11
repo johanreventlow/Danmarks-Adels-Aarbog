@@ -100,6 +100,12 @@ for k in FIL:
     if h != shaer[k]:
         sys.exit("sha256 for %s er %s, godkendt er %s" % (k, h, shaer[k]))
     ud.append("%s\t%s\t%s" % (k, p, h))
+try:
+    fplan = json.load(open(os.path.expanduser(filer["facit"]), encoding="utf-8"))["plan"]
+except Exception as e:
+    sys.exit("facit.json kan ikke læses som forventet: %s" % type(e).__name__)
+if fplan != shaer["plan"]:
+    sys.exit("facit.json er ikke fra den godkendte plan (plan=%s, godkendt %s)" % (fplan, shaer["plan"]))
 print("\n".join(ud))
 PY
   ) || stop "godkendelsen passer ikke til filerne (se linjen ovenfor); intet er kørt"
@@ -155,7 +161,13 @@ pre=$("${PSQL[@]}" -c "SELECT pg_has_role(current_user, 'anon', 'MEMBER')::text 
   || stop "forbindelsen fejlede"
 pf=(${=pre})
 if (( TEST )); then
-  [[ "${pf[3]}" == (socket|127.0.0.1|::1) ]] || stop "testtilstand: serveren er ikke lokal (${pf[3]})"
+  # CI's postgres-service nås på localhost, men serverens adresse er docker-nettets (172.x): kun STEDER_FASE4_CI_TCP=1
+  # (sat alene i CI-trinnet) med loopback-vært tillader en vilkårlig serveradresse. Prods projekt-id er afvist ovenfor.
+  if [[ "${STEDER_FASE4_CI_TCP:-}" == 1 && "${PGHOST:-}" == (localhost|127.0.0.1|::1) ]]; then
+    :
+  else
+    [[ "${pf[3]}" == (socket|127.0.0.1|::1) ]] || stop "testtilstand: serveren er ikke lokal (${pf[3]})"
+  fi
 fi
 if (( FOER )); then
   OUT=$UD/foer-$(date -u +%Y%m%dT%H%M%SZ)-$$.json
@@ -217,7 +229,11 @@ chmod 600 "$OUT"
 
 # --- 5. beviset -------------------------------------------------------------------------------------------------------------
 if (( rc != 0 )); then
-  print -u2 "psql fejlede (exit $rc); intet er gemt. Fejllinjer:"
+  if (( SKRIV && rc == 2 )); then
+    print -u2 "STATUS UKENDT — forbindelsen røg; tjek change_set med operation='steder' før noget andet"
+  else
+    print -u2 "psql fejlede (exit $rc); intet er gemt. Fejllinjer:"
+  fi
   { grep -E 'STEDER_FASE4_[A-Z_]+' "$OUT" | grep -E 'ERROR|FEJL|STEDER_FASE4_[A-Z_]+:' | head -5 >&2; } || true
   stop "kørslen fejlede; udskriften står i $OUT"
 fi

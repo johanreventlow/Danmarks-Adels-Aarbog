@@ -25,6 +25,9 @@ while (( i <= ${#args} )); do
     -c|-f|-v)
       (( i < ${#args} )) || stop "${args[i]} mangler sin værdi"
       if [[ ${args[i]} == -c && ${args[i+1]} == *'\'* ]]; then stop "-c må ikke indeholde metakommandoer (backslash)"; fi
+      if [[ ${args[i]} == -f && -f ${args[i+1]} ]] && grep -qE '^[[:space:]]*\\' "${args[i+1]}"; then
+        stop "-f-filen ${args[i+1]} indeholder en psql-metakommando (linje med backslash)"
+      fi
       i=$(( i + 2 ));;
     *) stop "argumentet ${args[i]} er ikke tilladt (kun -c, -f og -v med værdi; ingen forbindelsesargumenter)";;
   esac
@@ -34,13 +37,19 @@ done
 if [[ "${STEDER_FASE4_PROD_TEST:-}" == 1 && -n "${STEDER_FASE4_PRIVAT_ROD:-}" ]]; then ROD=$STEDER_FASE4_PRIVAT_ROD; else ROD=$HOME/.private; fi
 UD=$ROD/steder-fase4
 mkdir -p "$UD" && chmod 700 "$UD"
+# CI's postgres-service nås på localhost, men serverens adresse er docker-nettets: kun med STEDER_FASE4_PROD_TEST=1 OG
+# STEDER_FASE4_CI_TCP=1 (sat alene i CI-trinnet) og en loopback-vært tillades en vilkårlig serveradresse.
+CITCP=0
+if [[ "${STEDER_FASE4_PROD_TEST:-}" == 1 && "${STEDER_FASE4_CI_TCP:-}" == 1 && "$PGHOST" == (localhost|127.0.0.1|::1) ]]; then CITCP=1; fi
 addr=$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT coalesce(host(inet_server_addr()), 'socket')") || stop "forbindelsen fejlede"
-[[ "$addr" == (socket|127.0.0.1|::1) ]] || stop "serveren er ikke lokal ($addr); dette script er kun til lokale kopier"
+(( CITCP )) || [[ "$addr" == (socket|127.0.0.1|::1) ]] || stop "serveren er ikke lokal ($addr); dette script er kun til lokale kopier"
 OUT=$UD/$NAVN
 set -o noclobber
 rc=0
 dbl=${PGDATABASE//\'/\'\'}
-VAGT="DO \$\$ BEGIN IF coalesce(host(inet_server_addr()), 'socket') NOT IN ('socket', '127.0.0.1', '::1') OR current_database() <> '$dbl' THEN RAISE EXCEPTION 'STEDER_FASE4_KOPI_IKKE_LOKAL'; END IF; END \$\$"
+ADRVAGT="coalesce(host(inet_server_addr()), 'socket') NOT IN ('socket', '127.0.0.1', '::1') OR "
+(( CITCP )) && ADRVAGT=''
+VAGT="DO \$\$ BEGIN IF ${ADRVAGT}current_database() <> '$dbl' THEN RAISE EXCEPTION 'STEDER_FASE4_KOPI_IKKE_LOKAL'; END IF; END \$\$"
 psql -X -q -At -1 -v ON_ERROR_STOP=1 -c "$VAGT" "$@" > "$OUT" 2>&1 || rc=$?
 chmod 600 "$OUT"
 print "Udskrift (privat): $OUT  (psql exit $rc)"

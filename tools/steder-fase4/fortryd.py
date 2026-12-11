@@ -283,6 +283,8 @@ def fortryd(udskrift: Path, plan: Path, foer: Path, ud: Path, afgoerelse: str | 
             raise SystemExit(f"STEDER_FASE4_STI: filen findes allerede: {p}")
     plan_d = json.loads(Path(plan).read_text(encoding="utf-8"))
     foer_d = json.loads(Path(foer).read_text(encoding="utf-8"))
+    if hashlib.sha256(Path(foer).read_bytes()).hexdigest() != (plan_d.get("input_sha") or {}).get("foer"):
+        raise _kvit_fejl("foer")
     tekst = Path(udskrift).read_text(encoding="utf-8")
     kvit = laes_kvitteringer(tekst)
     afstem_bevis(hashlib.sha256(Path(plan).read_bytes()).hexdigest(), laes_bevis(tekst), kvit)

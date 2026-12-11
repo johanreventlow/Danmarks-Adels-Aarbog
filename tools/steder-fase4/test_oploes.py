@@ -181,6 +181,18 @@ def test_regel2_entydig_flertydig_cyklus():
                                                              ny("Testb", "region", None, "Testa")])]))
 
 
+def test_regel2_navneopslag_med_foraelder_som_tillaeg():
+    v = verden()
+    # »Testby, Testamt« er Testby under Testamt (_navne_for): entydigt.
+    kald, poster, fv = koer(inp(v, [afg(v, -9, "behold", foraelder={"id": None, "navn": "Testby, Testamt"})]))
+    assert kald[0].args["p_parent_id"] == -3
+    # Et sted, der bogstaveligt hedder »Testby, Testamt«, og Testby under Testamt matcher begge: flertydigt.
+    v2 = copy.deepcopy(v)
+    v2["steder"].append(_sted(-21, "Testby, Testamt", "andet", -3))
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 2:"):
+        opl.oploes(inp(v2, [afg(v2, -9, "behold", foraelder={"id": None, "navn": "Testby, Testamt"})]))
+
+
 # ---------- regel 3 ----------
 
 def test_regel3_kaede_dybeste_foerst():
