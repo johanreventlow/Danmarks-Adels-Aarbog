@@ -1,0 +1,10 @@
+[
+  {"place_id": -5, "navn": "koret i Testrup Kirke",
+   "detaljer": [{"fact_id": -108, "detalje": "koret"}, {"fact_id": -109, "detalje": "koret"},
+                {"fact_id": -113, "detalje": "koret"}]},
+  {"place_id": -8, "navn": "muret gravhvælving i Testby Kirke",
+   "detaljer": [{"fact_id": -115, "detalje": "muret gravhvælving"}, {"fact_id": -116, "detalje": "muret gravhvælving"},
+                {"fact_id": -117, "detalje": "muret gravhvælving"}]},
+  {"place_id": -12, "navn": "Lille Gammelgård",
+   "detaljer": [{"fact_id": -123, "detalje": "Lille"}, {"fact_id": -124, "detalje": "Lille"}]}
+]

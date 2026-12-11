@@ -826,6 +826,12 @@ jobs:
         # sammenlagt_i, genkørsel uden dobbeltskrivning, KORT_SPOR2_ESTATE_SAET_EFTER_DDL og KORT_SPOR2_DDL_MANGLER;
         # docs/runbooks/2026-12-03-kort-spor2-fortryd.sql: fuld, AFVIST ved henvisning, DIVERGENS, AKTIV_REDAKTOER.
         run: bash tests/sql/test-kort-spor2-datablok.sh ci_kortsp2_datablok
+      - name: Steder fase 4 · datablokken, facit og fortryd
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Genererer plan.json og datablok.sql med tools/steder-fase4/generer.py (python3 -I, kun stdlib) af en opdigtet
+        # fixtur (tests/sql/fixtures/steder-fase4/) og kører blokken på en frisk base: skrive-tilstand med efterkontrol,
+        # facit uafhængig af sekvenserne, STEDER_FASE4_TILSTAND, _IKKE_EN_TRANSAKTION, _STANDARD_STRINGS og _AKTOER.
+        run: bash tests/sql/test-steder-fase4.sh ci_steder_fase4
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
