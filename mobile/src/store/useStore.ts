@@ -545,7 +545,6 @@ export const useStore = create<State>((set, get) => ({
     const start = id ? get().canonicalId(id) : null;
     if (start && !get().model?.byId[start]) return;
     set({ ditStartId: start });
-    if (start) get().setFocus(start, 'dit');
   },
 
   setDitTil: (id) => {

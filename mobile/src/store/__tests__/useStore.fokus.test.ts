@@ -315,3 +315,20 @@ test.each([
   s().setFocus('s1');
   expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('3');
 });
+
+test('setDitStart ændrer ikke Dit stamtræs fokus', async () => {
+  const basis = svar();
+  mockLoad.mockResolvedValueOnce({
+    ...basis,
+    db: { persons: [P('101'), P('303')], unions: [], parentChild: [] },
+    rootId: '101',
+    focusId: '101',
+  });
+  await s().load();
+  useStore.setState({ focusId: '101', meId: '101', aktivtTrae: 'dit' });
+
+  s().setDitStart('303');
+
+  expect(s().ditStartId).toBe('303');
+  expect(selectDitFokus(s())).toBe('101');
+});

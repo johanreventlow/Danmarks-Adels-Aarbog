@@ -591,7 +591,7 @@ test('Start fra bevarer Senest set og bruger det nye startpunkt i svaret', async
   expect(view.getByRole('button', { name: 'fra Carl Papirsen' })).toBeOnTheScreen();
   expect(view.getByText('JA · 2 LED')).toBeOnTheScreen();
   expect(view.getByText('STARTPERSON')).toBeOnTheScreen();
-  expect(selectDitFokus(useStore.getState())).toBe('303');
+  expect(selectDitFokus(useStore.getState())).toBe('101');
   expect(useStore.getState().meId).toBe('101');
 
   fireEvent.press(view.getByRole('link', { name: /Bertel Eksempelsen$/ }));
