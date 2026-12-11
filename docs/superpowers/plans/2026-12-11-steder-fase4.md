@@ -15,7 +15,7 @@ prod. En separat fortryd-SQL bruger kørslens kvittering. Ingen DDL.
 **Spec:** `docs/superpowers/specs/2026-12-11-steder-fase4-koersel-design.md` (skrevet efter
 `docs/superpowers/specs/2026-12-10-steder-navneform-design.md`; writerne i `schema.sql`).
 
-Status: rettet efter planreview runde 1 (Opus, 24 fund).
+Status: rettet efter planreview runde 1 (Opus, 24 fund) og runde 2 (3 nye fund + 3 tekstrettelser).
 
 ## Global Constraints
 
@@ -71,9 +71,14 @@ Status: rettet efter planreview runde 1 (Opus, 24 fund).
   Hvert kald får sit eget sæt med operation `steder`.
 - `change_event`-kolonner: `change_set_id`, `seq`, `tabel`, `op`, `row_pk` (jsonb), `foer`, `efter`
   (`schema.sql:12378-12387`).
-- **Hændelsesdigest** er ét udtryk, defineret som Python-konstanten `HAENDELSE_DIGEST_SQL` i `sqlblok.py`, så blok og
-  fortryd bruger det samme:
+- **To forskellige digests**, defineret som konstanter i `sqlblok.py`:
+  - `HAENDELSE_DIGEST_SQL` bruges **kun** til kvittering og fortryd. Den hasher den rå `row_pk` og rå `foer`/`efter`
+    med de rigtige id'er, fordi fortrydelsen kører på den samme database:
   `md5(string_agg(tabel||'|'||op||'|'||row_pk::text||'|'||md5(coalesce(foer,'{}'::jsonb)::text)||'|'||md5(coalesce(efter,'{}'::jsonb)::text), ',' ORDER BY seq, id))`
+  - `FACIT_DIGEST` bruges **kun** til facit. Den regnes pr. hændelse som md5 af `foer` og `efter` *efter*
+    id-udskiftningen pr. kolonne (se nedenfor), sammen med hændelsens naturlige nøgle i stedet for `row_pk`. Den er
+    derfor ens på tværs af kopier. Før referencerne i et sæt oversættes, bindes alle sættets INSERT-id'er (i
+    `seq`-orden).
 - **Facit sammenlignes pr. kald som en sorteret multimængde** af `(tabel, op, noegle, digest)`, i begge retninger og
   med ens antal. Rækkefølgen inden for et kald indgår ikke: masse-UPDATEs følger den fysiske scanningsorden.
 - **Nye id'er erstattes kun i navngivne kolonner**, før facit-digest beregnes:
@@ -200,7 +205,8 @@ sted:
   - `test_sti_i_git_checkout_afvises`: dækker både en `.git`-mappe og en `.git`-fil.
   - `test_skriv_privat_tilstande`: mappen 0o700, filen 0o600; andet kald afvises.
   - `test_stedform_norm`: mindst 8 par, der dækker store/små bogstaver, flere mellemrum, tab, NBSP (U+00A0),
-    orddeling og at tegnsætning bevares. Forventningerne skrives ud fra SQL-kroppen.
+    orddeling og at tegnsætning bevares. Forventningerne skrives ud fra SQL-kroppen. For NBSP følger
+    Python-forventningen Pythons `\s`. Hvad databasen gør, afhænger af dens locale; en forskel fanges af regel 9.
   - `test_er_relativ_ordlyd`: »s.st.«, »smst.«, »Testrup Kirke s.st.« giver True; »Testrup Kirke« giver False.
   - `test_laes_input_sha_og_uid`.
   - `test_norm_afvigelse_mod_foer_afvises` → `STEDER_FASE4_REGEL 9`.
@@ -252,8 +258,9 @@ sted:
     - samme navn og forælder med anden type → `REGEL 1`.
   - **`red_sammenlaeg_sted`:**
     - fakta, godser (`sted_id`, `godssted_id`), børn og navneformer går til målet;
-    - former slås sammen efter norm. Ved sammenfald vinder `opslag=false`. To tomme detaljer, der deles, afvises
-      (`PLACE_DETALJE_KONFLIKT`) og giver `REGEL 3`;
+    - former slås sammen efter norm. Ved sammenfald vinder `opslag=false`. `PLACE_DETALJE_KONFLIKT` rejses, når
+      begge sider har en udfyldt detalje, og de er forskellige, eller når den ene side er tom og har egne koblinger,
+      mens den anden har en detalje. Generatoren forudser det og rejser `REGEL 3`;
     - kildens gamle navn bliver form på målet med `p_detalje` og `p_opslag`;
     - ukoblede fakta på kilden *på kaldstidspunktet* kobles til den form, når den har en detalje;
     - kilden slettes.
@@ -375,7 +382,8 @@ sted:
     - **A1:** skrive-tilstand (flag sat) giver bevis med `tilstand=skriv`, og eftertilstanden svarer til planen;
     - **D:** uden facit og uden flag → `STEDER_FASE4_TILSTAND`, intet ændret;
     - **E:** `psql` uden `-1` → `STEDER_FASE4_IKKE_EN_TRANSAKTION`;
-    - **E2:** `standard_conforming_strings=off` → `STEDER_FASE4_STANDARD_STRINGS`;
+    - **E2:** `standard_conforming_strings=off` sat med `psql -c 'SET standard_conforming_strings = off'` før `-f`
+      (testscriptet kører psql med `env -u PGOPTIONS`) → `STEDER_FASE4_STANDARD_STRINGS`;
     - **U:** en uid uden redaktionsprofil → `STEDER_FASE4_AKTOER`.
 
 - [ ] **Step 1: Skriv tests.**
@@ -389,7 +397,8 @@ sted:
   - `test_bevis_linje_format`.
   - `test_facit_fra_udskrift_og_facit_sql`: rundtur udskrift → facit.json → facit.sql; filerne skrives privat og
     overskrives ikke.
-  - `test_digest_konstant_bruges_i_blok`.
+  - `test_digests_holdes_adskilt`: kvitteringen bruger `HAENDELSE_DIGEST_SQL`, og facit bruger `FACIT_DIGEST`. Facit
+    for to fiktive hændelsessæt, der kun adskiller sig ved nye id'er, er ens.
   - Skriv desuden testscriptets scenarier A1, D, E, E2 og U.
 - [ ] **Step 2:** pytest → FAIL; scriptet → FAIL.
 - [ ] **Step 3:** Implementér. Tekster skrives som dollar-citerede literaler med et tag, der ikke findes i data; findes
@@ -456,9 +465,12 @@ sted:
 - [ ] **Step 1: Skriv scenarierne**, hver på sin kopi af basen:
   - **A2:**
     - generalprøve (A1) → `--facit` → `--facit-sql`;
-    - på en ny kopi: `setval` +17 på `place` og `place_navneform`, `VACUUM FULL public.fact`, og en dummy-UPDATE på
-      tre fakta (ændrer den fysiske rækkeorden);
-    - indlæs `facit.sql` og kør blokken → bevis med `tilstand=sammenlign`.
+    - på en ny kopi: `setval` +17 på `place` og `place_navneform`. Derefter `UPDATE public.fact SET sted_id = sted_id`
+      på de **første** fakta (laveste id'er) på en sammenlægningskilde med mindst tre fakta. Så flytter de tupler bagerst
+      på siden, og masse-UPDATE'en i writeren møder dem i en anden orden;
+    - indlæs `facit.sql` og kør blokken → bevis med `tilstand=sammenlign`;
+    - **kontrol:** den `seq`-ordnede liste af `row_pk` for det kalds `fact`-hændelser skal være forskellig fra A1's.
+      Er den ikke det, er scenariet ugyldigt → FAIL (ikke »springer over«).
   - **B:** et faktum flyttet ind på et kildested efter `foer.json` → `STEDER_FASE4_FOERBILLEDE`, intet ændret.
   - **C:** facit med én ændret digest → `STEDER_FASE4_EFTER: kald`, intet ændret.
   - **F:**
@@ -475,12 +487,13 @@ sted:
 
 **Files:**
 - Create: `tools/steder-fase4/prod.zsh.skabelon`, `docs/runbooks/2026-12-11-steder-fase4.md`
-- Modify: `tests/sql/test-steder-fase4.sh` (scenarie P)
+- Modify: `tests/sql/test-steder-fase4.sh` (scenarie P), `.github/workflows/ci.yml` (zsh i SQL-trinnet)
 
 **Interfaces:**
 - `prod.zsh.skabelon`: kopieres af operatøren til `~/.private/steder-fase4/prod.zsh`. Kald:
   `zsh prod.zsh <godkendelse.json> [--jeg-mener-det]`. Uden flaget er det en tør kørsel: prøve med `ROLLBACK`, der
-  kræver beviset. Mønster: `~/.private/steder-navneform/prod.zsh` (beskrevet i `docs/database-current-state.md` §93);
+  kræver beviset. Mønster: prod-kørslen beskrevet i `docs/database-current-state.md` §93 og kortrunbookens trin
+  (`docs/runbooks/2026-12-03-kort-spor2-datablok.md`). Implementøren læser aldrig filer under `~/.private`;
   forbindelsen fra `~/.Renviron`, aldrig i filen. Trin:
   1. alle shaer i `godkendelse.json` (fire input, `plan.json`, `datablok.sql`, `facit.json`) tjekkes mod filerne;
   2. afvis, hvis `PGOPTIONS` eller miljøet nævner `steder_fase4_generalproeve`;
@@ -489,7 +502,9 @@ sted:
   5. kræv bevislinjen med `tilstand=sammenlign` og exit 0. Kun bevislinjen vises.
 
   En miljøvariabel `STEDER_FASE4_PROD_TEST=1` lader testscriptet pege skabelonen mod en lokal base i stedet for
-  `~/.Renviron`. Uden variablen kræver scriptet prods projekt-id i værten, som det eksisterende prod-script.
+  `~/.Renviron`, og erstatter backuppen med en markørfil (0600). CI's psql-klient er version 16, så `pg_dump` mod en
+  17-server fejler (`tests/sql/test-indholds-id-determinism.sh:3`). Uden variablen kræver scriptet prods projekt-id i
+  værten, som det eksisterende prod-script, og en `pg_dump` ≥ 17.
 - Runbook-trin:
   1. kør `foer.sql` mod prod (read-only), og send udskriften direkte til `~/.private/steder-fase4/foer-<UTC>.json`;
   2. generering (regel 8 erstatter `tjek_idnavn.py`);
@@ -509,11 +524,14 @@ sted:
   - forkert sha i `godkendelse.json` → stop før forbindelse;
   - `PGOPTIONS='-c app.steder_fase4_generalproeve=ja'` → stop;
   - tør kørsel → bevis og intet ændret;
-  - `--jeg-mener-det` → bevis med `tilstand=sammenlign`, og backupfilen findes med 0600.
+  - `--jeg-mener-det` → bevis med `tilstand=sammenlign`, og markørfilen findes med 0600.
+
+  CI-trinnet installerer zsh først (`sudo apt-get install -y zsh`, i samme trin som testscriptet), så P kører i CI og
+  ikke springes over.
 - [ ] **Step 2:** Kør → FAIL. **Step 3:** Implementér skabelonen og skriv runbooken. **Step 4:** Kør scriptet og
   pytest → PASS (`OK: A1 A2 A-fortryd B C D E E2 F G P U`).
 - [ ] **Step 5:** Commit: `git add tools/steder-fase4/prod.zsh.skabelon docs/runbooks/2026-12-11-steder-fase4.md
-  tests/sql/test-steder-fase4.sh`, derefter `git commit -m "docs(steder): prod-skabelon og runbook til fase 4"`.
+  tests/sql/test-steder-fase4.sh .github/workflows/ci.yml`, derefter `git commit -m "docs(steder): prod-skabelon og runbook til fase 4"`.
 
 ---
 
