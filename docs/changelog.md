@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-11 — Steder kan få navneformer og en detalje pr. begivenhed (#602, PR #693)
+
+Fase 3, del 1 af stednavne-oprydningen: databasen kan nu huske, hvilken navneform bogen brugte for et sted, og en
+detalje som »koret« eller »Det Kielmannseckske Gravkapel«, når kapellet lægges sammen med kirken (»kirken er stedet«).
+Prod-blok `steder-navneform` (`docs/database-current-state.md` §93). Tabellerne er tomme; intet ændrer sig for
+læserne, før fase 4 fører de 328 godkendte afgørelser ind, og visningen i Livsrejse og på kortet kommer med PR 2.
+
+- Omdøb, sammenlægning og flytning af fakta mellem steder går gennem én strukturlås og kan fortrydes; en sammenlægning
+  bevarer hver kildes detalje.
+- Personsletning sletter også personens koblinger til navneformer; navneformerne bliver ved stedet.
+- Detaljer ved levende og private personers fakta vises ikke for gæster og medlemmer.
+- Opfølgere: fri redaktørdetalje pr. faktum (#695), langsom fortryd af meget store ændringer (#694), sted i
+  faktumlinjen (#687).
+
 ## 2026-12-10 — Tegn og lag på Slægtens kort (#652, PR #689)
 
 Slægtens kort viste ens bordeaux prikker, så man ikke kunne se, hvad der skete hvor, og samme begivenhed fra to udgaver

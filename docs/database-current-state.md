@@ -529,6 +529,34 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 93. Steder: navneformer og detalje pr. faktum — blok `steder-navneform` — LIVE i prod (2026-12-11)
+
+**Kørt 11/12** efter grøn CI på PR #693 (`7dec19d4`), generalprøve og projektejerens ja, med prod-scriptet
+`~/.private/steder-navneform/prod.zsh --jeg-mener-det` i projektejerens shell. Fase 3, PR 1 af stednavne-oprydningen
+(#602; design `docs/superpowers/specs/2026-12-10-steder-navneform-design.md`). Tabellerne er tomme, så læserne ser
+intet nyt, før fase 4 fører de godkendte afgørelser ind.
+
+- **Hvad:** tabellerne `place_navneform` (stedets navneformer, hver med en valgfri detalje som »koret«) og
+  `fact_stedform` (faktum → den navneform, bogen brugte), viewet `fact_steddetalje` (security_invoker; anon/medlem ser
+  kun detaljer ved afdøde, ikke-private personers fakta), writerne `red_flyt_fakta_sted` og `red_sted_navneformer`
+  (redaktionsvagt, EXECUTE kun `authenticated`) samt private hjælpere til omdøb, sammenlægning, fortryd og
+  personsletning. Strukturlåsen `daa-steder-struktur`. Detaljereglen: detaljen skal stå i navneformens ordlyd, og en
+  koblet forms tekst er låst (`PLACE_DETALJE_UDENFOR_ORDLYD`, `PLACE_DETALJE_TOM`, `PLACE_NAVNEFORM_LAAST`); fri
+  redaktørdetalje pr. faktum følger i #695. Begge tabeller er klassificeret til 7b-importens kontrol.
+- **Katalog:** funktioner 530 → 544, kolonner 1181 → 1191, triggere 396 → 407, politikker 87 → 89; prods katalog før
+  kørslen var lig grundlaget bygget fra `a2ce435c` (kendt afvigelse: `narrative.fts`).
+- **Backup:** `daa-prod-20261211164043Z-foer-navneform-ddl.dump` (21,9 MB, sha `3ffac454…`, 0600 uden for Git).
+  Fortrydelse: `docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql` (læs headeren først).
+- **Generalprøve (11/12) på frisk prod-kopi** (1802 personer, 73 levende): blok 0,12 s, verify-enheden rød → grøn,
+  gentagelse uændret katalog, data-md5 uændret, fortryd giver prods katalog tilbage. REST via PostgREST 16.6 på
+  kopien: anon/medlem får detaljer ved 200+196 rækker på 0,02 s; levende, private, tomme og blandede familier skjult;
+  `place_navneform` giver 401/403. `tests/sql/test-steder-navneform-upgrade.sh` fra prods commit.
+- **Kørslen:** prøve i transaktion (`PRØVE_OK`, katalog = generalprøvens), backup, blok i én transaktion (`APPLY_OK`),
+  efterkontrol (`VERIFY_OK`; blokken sendte selv `NOTIFY pgrst`).
+- **Efterkontrol (MCP, læs):** tabeller og view findes, 0 rækker, RLS på begge tabeller; anon kan ikke læse
+  `place_navneform`. Security-advisors: kun de forventede `authenticated_security_definer_function_executable` for
+  `red_flyt_fakta_sted` og `red_sted_navneformer`; ingen nye anon-fund.
+
 ## 92. Steder: »Brugt af« med bogens tekst — blok `steder-kontekst` — LIVE i prod (2026-12-09)
 
 **Kørt 9/12** efter projektejerens ja, via MCP-serveren `supabase-write` (ikke et prod-script): først en prøve
