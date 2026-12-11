@@ -4,6 +4,7 @@
 #
 #   STEDER_FASE4_REPO=<checkout> zsh prod.zsh --foer                                  (read-only: foer.json fra prod)
 #   STEDER_FASE4_REPO=<checkout> zsh prod.zsh <godkendelse.json> [--jeg-mener-det]
+#   zsh prod.zsh --fortryd <fortryd.sql>          (kræver <fortryd.sql>.sha256; samme forbindelse og projekt-id-kontrol)
 #
 # Uden flaget er det en TØR KØRSEL: facit.sql + datablok.sql køres i én transaktion, der rulles tilbage, og beviset kræves.
 # Med flaget tages først en backup (pg_dump -Fc, 0600), derefter køres facit.sql + datablok.sql i ÉN `psql -1` (commit).
@@ -41,11 +42,16 @@ stop() {
 }
 
 # --- argumenter ---------------------------------------------------------------------------------------------------------
-FOER=0; SKRIV=0; GODK=''
+FOER=0; FORTRYD=0; SKRIV=0; GODK=''; FFIL=''
 if [[ ${1:-} == --foer && $# -eq 1 ]]; then
   FOER=1
+elif [[ ${1:-} == --fortryd && $# -eq 2 ]]; then
+  FORTRYD=1; FFIL=$2
+  [[ -f $FFIL && -f $FFIL.sha256 ]] || stop "fortryd-filen og dens .sha256 skal findes"
+  fsha=$(python3 -I -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$FFIL")
+  [[ "$(awk '{print $1; exit}' "$FFIL.sha256")" == "$fsha" ]] || stop "fortryd-filens sha256 passer ikke til .sha256-filen"
 else
-  [[ $# -ge 1 && $# -le 2 ]] || { print -u2 "Brug: zsh prod.zsh --foer | <godkendelse.json> [--jeg-mener-det]"; exit 2; }
+  [[ $# -ge 1 && $# -le 2 ]] || { print -u2 "Brug: zsh prod.zsh --foer | --fortryd <fortryd.sql> | <godkendelse.json> [--jeg-mener-det]"; exit 2; }
   GODK=$1
   if [[ $# -eq 2 ]]; then
     [[ $2 == --jeg-mener-det ]] || { print -u2 "Ukendt flag: $2"; exit 2; }
@@ -54,7 +60,9 @@ else
   [[ -f $GODK ]] || stop "godkendelsesfilen findes ikke"
 fi
 REPO=${STEDER_FASE4_REPO:-}
-[[ -n $REPO && -f $REPO/tools/steder-fase4/generer.py ]] || stop "STEDER_FASE4_REPO skal pege på et checkout med tools/steder-fase4/generer.py"
+if (( ! FORTRYD )); then
+  [[ -n $REPO && -f $REPO/tools/steder-fase4/generer.py ]] || stop "STEDER_FASE4_REPO skal pege på et checkout med tools/steder-fase4/generer.py"
+fi
 GENER=$REPO/tools/steder-fase4/generer.py
 
 # --- privat mappe ---------------------------------------------------------------------------------------------------------
@@ -71,7 +79,7 @@ tmpd=$(mktemp -d "$UD/tmp.XXXXXX")
 trap 'rm -rf "$tmpd"' EXIT
 
 typeset -A F
-if (( ! FOER )); then
+if (( ! FOER && ! FORTRYD )); then
   # --- 1. koden og alle shaer (før forbindelse) ---------------------------------------------------------------------------
   tilstand=$(python3 -I -B - "$GODK" <<'PY'
 import hashlib, json, os, sys
@@ -152,9 +160,26 @@ fi
 if (( FOER )); then
   OUT=$UD/foer-$(date -u +%Y%m%dT%H%M%SZ)-$$.json
   set -o noclobber
-  "${PSQL[@]}" -f "$REPO/tools/steder-fase4/foer.sql" > "$OUT" || stop "foer.sql fejlede"
+  "${PSQL[@]}" -q -c "SET default_transaction_read_only = on" -f "$REPO/tools/steder-fase4/foer.sql" > "$OUT" || stop "foer.sql fejlede"
   chmod 600 "$OUT"
   print "FOER_OK: $OUT  $(wc -c < "$OUT" | tr -d ' ') B  sha256 $(python3 -I -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$OUT")"
+  exit 0
+fi
+if (( FORTRYD )); then
+  OUT=$UD/fortryd-$(date -u +%Y%m%dT%H%M%SZ)-$$.out
+  set -o noclobber
+  rc=0
+  "${PSQL[@]}" -1 -f "$FFIL" > "$OUT" 2>&1 || rc=$?
+  chmod 600 "$OUT"
+  if (( rc != 0 )); then
+    print -u2 "psql fejlede (exit $rc); intet er fortrudt. Fejllinjer:"
+    { grep -E 'STEDER_FASE4_[A-Z_]+' "$OUT" | grep -E 'ERROR|FEJL|STEDER_FASE4_[A-Z_]+:' | head -5 >&2; } || true
+    stop "fortrydelsen fejlede; udskriften står i $OUT"
+  fi
+  sidste=$(tail -1 "$OUT")
+  [[ "$sidste" == "STEDER_FASE4_FORTRYDT saet="<-> ]] || stop "slutlinjen er ikke STEDER_FASE4_FORTRYDT (udskrift: $OUT)"
+  print "$sidste"
+  print "FORTRYD_OK: udskrift (privat): $OUT"
   exit 0
 fi
 [[ "${pf[1]}" == true || "${pf[1]}" == t ]] || stop "den aktuelle bruger er ikke medlem af rollen anon; blokkens anon-kontrol kan ikke køres (generalprøve-tjek)"

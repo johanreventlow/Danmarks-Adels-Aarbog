@@ -533,9 +533,17 @@ har "$r" "STEDER_FASE4_FOERBILLEDE" "P: den anden kørsel skulle afvises af før
 [ "$(aftryk "${name}_p")" = "$P_EFTER" ] || fail "P: den afviste anden kørsel ændrede basen"
 python3 -I tools/steder-fase4/fortryd.py "$POUT" "$priv/ud/plan.json" "$tmp/foer.json" "$priv/ud/fortryd_p.sql" >/dev/null \
   || fail "P: fortryd.py afviste skabelonens udskrift"
-r=$(koer "${name}_p" -1 -f "$priv/ud/fortryd_p.sql") || { echo "$r" >&2; fail "P: fortrydelsen af prod-kørslen fejlede"; }
-[ "$(tail -1 <<<"$r")" = "STEDER_FASE4_FORTRYDT saet=14" ] || fail "P: ventede STEDER_FASE4_FORTRYDT saet=14"
+# fortryd via skabelonen: en ændret fil (sha passer ikke) afvises før forbindelse; den rigtige fortryder hele kørslen
+cp "$priv/ud/fortryd_p.sql" "$tmp/fortryd_x.sql"
+cp "$priv/ud/fortryd_p.sql.sha256" "$tmp/fortryd_x.sql.sha256"
+printf '\n-- ændret\n' >> "$tmp/fortryd_x.sql"
+if r=$(prod "" --fortryd "$tmp/fortryd_x.sql"); then echo "$r" >&2; fail "P: en ændret fortryd-fil skulle afvises"; fi
+har "$r" "sha256 passer ikke" "P: ventede sha-afvisningen af fortryd-filen"; ingen_forb "ændret fortryd-fil"
+r=$(prod "" --fortryd "$priv/ud/fortryd_p.sql") || { echo "$r" >&2; fail "P: fortrydelsen af prod-kørslen fejlede"; }
+har "$r" "STEDER_FASE4_FORTRYDT saet=14" "P: ventede STEDER_FASE4_FORTRYDT saet=14"
 [ "$(dom "${name}_p")" = "$FOER_DOM" ] || fail "P: domænet er ikke lig før-kopien efter fortrydelsen"
+FFORT=$(ls -t "$priv"/steder-fase4/fortryd-*.out 2>/dev/null | head -1)
+[ -n "$FFORT" ] && [ "$(permis "$FFORT")" = 600 ] || fail "P: fortrydelsens udskrift mangler eller er ikke 0600"
 # kopi.zsh: nægter prods projekt-id og en fjern server, kører ellers psql med udskriften i en privat fil
 kopi() { env STEDER_FASE4_PROD_TEST=1 "$@" 2>&1; }
 if r=$(kopi PGHOST="$PGHOST" PGUSER="postgres.xjnvdhajfyrcytatnzos" PGDATABASE="${name}_p" zsh "$KOPI" k-afvist.out -c 'SELECT 1'); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise prods projekt-id"; fi
@@ -544,6 +552,15 @@ if r=$(kopi PGDATABASE="${name}_p" env -u PGHOST zsh "$KOPI" k-ingenvaert.out -c
 r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-ok.out -c 'SELECT 42') || { echo "$r" >&2; fail "P: kopi.zsh fejlede mod en lokal kopi"; }
 [ "$(cat "$priv/steder-fase4/k-ok.out")" = 42 ] && [ "$(permis "$priv/steder-fase4/k-ok.out")" = 600 ] || fail "P: kopi.zsh' udskrift mangler eller er ikke 0600"
 [ ! -e "$priv/steder-fase4/k-afvist.out" ] || fail "P: kopi.zsh skrev en fil trods afvisning"
+# forbindelsesargumenter og metakommandoer afvises før forbindelse (allow-list: kun -c/-f/-v med værdi)
+if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-d.out -d "host=db.example.invalid dbname=x" -c 'SELECT 1'); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise -d"; fi
+har "$r" "er ikke tilladt" "P: kopi.zsh: ventede afvisning af -d"
+if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-h.out -h 10.0.0.1 -c 'SELECT 1'); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise -h"; fi
+har "$r" "er ikke tilladt" "P: kopi.zsh: ventede afvisning af -h"
+if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-uri.out postgresql://db.example.invalid/x); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise en URI"; fi
+if r=$(kopi PGDATABASE="${name}_p" zsh "$KOPI" k-meta.out -c '\c postgres'); then echo "$r" >&2; fail "P: kopi.zsh skulle afvise en metakommando"; fi
+har "$r" "metakommandoer" "P: kopi.zsh: ventede afvisning af metakommando"
+for x in k-d k-h k-uri k-meta; do [ ! -e "$priv/steder-fase4/$x.out" ] || fail "P: kopi.zsh skrev $x.out trods afvisning"; done
 psql -X -q -d postgres -c "DROP ROLE IF EXISTS ${name}_noanon" >/dev/null
 ok+=(P)
 

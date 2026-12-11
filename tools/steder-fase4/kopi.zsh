@@ -16,6 +16,19 @@ stop() { print -u2 -- "STOP: $1"; exit 1; }
 NAVN=$1; shift
 [[ "$NAVN" != */* && "$NAVN" != .* ]] || stop "udskriftsnavnet må ikke indeholde sti"
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE
+# Kun -c/-f/-v med en værdi i næste argument; ingen forbindelsesargumenter (-h/-p/-U/-d, conninfo, URI) og ingen
+# psql-metakommandoer i -c (en backslash-kommando som \c ville skifte forbindelse).
+args=("$@")
+i=1
+while (( i <= ${#args} )); do
+  case ${args[i]} in
+    -c|-f|-v)
+      (( i < ${#args} )) || stop "${args[i]} mangler sin værdi"
+      if [[ ${args[i]} == -c && ${args[i+1]} == *'\'* ]]; then stop "-c må ikke indeholde metakommandoer (backslash)"; fi
+      i=$(( i + 2 ));;
+    *) stop "argumentet ${args[i]} er ikke tilladt (kun -c, -f og -v med værdi; ingen forbindelsesargumenter)";;
+  esac
+done
 [[ -n "${PGHOST:-}" && -n "${PGDATABASE:-}" ]] || stop "PGHOST og PGDATABASE skal være sat eksplicit"
 [[ "${PGHOST}${PGUSER:-}" != *$PROD_ID* ]] || stop "PGHOST/PGUSER indeholder prods projekt-id; dette script er kun til kopier"
 if [[ "${STEDER_FASE4_PROD_TEST:-}" == 1 && -n "${STEDER_FASE4_PRIVAT_ROD:-}" ]]; then ROD=$STEDER_FASE4_PRIVAT_ROD; else ROD=$HOME/.private; fi
@@ -26,7 +39,9 @@ addr=$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT coalesce(host(inet_server_addr(
 OUT=$UD/$NAVN
 set -o noclobber
 rc=0
-psql -X -At -1 -v ON_ERROR_STOP=1 "$@" > "$OUT" 2>&1 || rc=$?
+dbl=${PGDATABASE//\'/\'\'}
+VAGT="DO \$\$ BEGIN IF coalesce(host(inet_server_addr()), 'socket') NOT IN ('socket', '127.0.0.1', '::1') OR current_database() <> '$dbl' THEN RAISE EXCEPTION 'STEDER_FASE4_KOPI_IKKE_LOKAL'; END IF; END \$\$"
+psql -X -q -At -1 -v ON_ERROR_STOP=1 -c "$VAGT" "$@" > "$OUT" 2>&1 || rc=$?
 chmod 600 "$OUT"
 print "Udskrift (privat): $OUT  (psql exit $rc)"
 exit $rc

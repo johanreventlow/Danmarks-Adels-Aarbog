@@ -199,9 +199,13 @@ sted stopper fortrydelsen).
 ```
 python3 -I tools/steder-fase4/fortryd.py ~/.private/steder-fase4/koersel-<UTC>-prod.out \
      <plan.json> <foer.json> ~/.private/steder-fase4/fortryd-<UTC>.sql
-psql -X -At -1 -v ON_ERROR_STOP=1 -f ~/.private/steder-fase4/fortryd-<UTC>.sql > ~/.private/steder-fase4/fortryd-<UTC>.out 2>&1
-tail -1 ~/.private/steder-fase4/fortryd-<UTC>.out
+zsh ~/.private/steder-fase4/prod.zsh --fortryd ~/.private/steder-fase4/fortryd-<UTC>.sql
 ```
+
+`--fortryd` bruger skabelonens forbindelse (fra `~/.Renviron`) og projekt-id-kontrol, kræver at `fortryd-<UTC>.sql.sha256`
+(skrevet af `fortryd.py`) passer til filen, kører den med `psql -X -At -1 -v ON_ERROR_STOP=1`, lægger udskriften direkte i en ny
+privat fil (`fortryd-<UTC>-<pid>.out`, 0600) og viser kun slutlinjen `STEDER_FASE4_FORTRYDT saet=<n>` (eller ved fejl
+STOP-rapporten).
 
 - Inputtet er **kørslens egen udskrift** (præcis én `STEDER_FASE4_BEVIS` + alle kvitteringslinjer). Udskriften fra en
   tør kørsel eller en generalprøve kan ikke bruges.
