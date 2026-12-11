@@ -5,12 +5,12 @@ godkendelse · Kun mobil (`mobile/`)
 
 **Revision 2 i korte træk.** Projektejeren prøvede første udgave af trin 1 på telefonen og ændrede konceptet:
 - Visningerne skiftes med en **fast bundlinje** over fanebjælken, ikke med turknapper og underskærme.
-- Visningerne får nye navne: **Familie** (var Fokus), **Stamlinje** (var Spor), **Slægtled** og **Slægtskab**
+- Visningerne får nye navne: **Familie** (var Fokus), **Generationer** (var Spor), **Slægtled** og **Slægtskab**
   (var »Er vi i familie?«).
 - Toppen får et **søgefelt** med fokuspersonens navn.
 - Rækkerne får **runde pile som overlag**, som på Instagram.
 - **Fra** vises kun i Slægtskab.
-- Stamlinje mister linjen »‹ Fokus« og bjælken over Mor og får mærket »7. led« på fokuskortet.
+- Generationer mister linjen »‹ Fokus« og bjælken over Mor og får mærket »7. led« på fokuskortet.
 - **Vejen hjem** (»Til dig«) står øverst i søgefeltets forslag, ikke i bundlinjen (projektejeren 11/12).
 
 Afsnit, der er ændret i revision 2, er mærket *(rev. 2)*. Claudes egne valg er mærket *Claudes valg*.
@@ -39,7 +39,7 @@ Skærmen skal bruges til fire ting:
 - at finde en bestemt person,
 - at forstå, hvordan man er i familie med en bestemt person, og hvordan to personer er i familie.
 
-Projektejerens prioritering af visningerne: Familie, så Stamlinje og så Slægtled.
+Projektejerens prioritering af visningerne: Familie, så Generationer og så Slægtled.
 
 ## Mål, ikke-mål og anti-mål
 
@@ -89,14 +89,17 @@ Tre veje blev overvejet:
 - B: kun tekst plus to handlingsknapper,
 - C: kun ikoner, hvor den aktive visning viser sit navn.
 
-Projektejeren valgte C (11/12).
+Projektejeren valgte C (11/12), med navnet synligt i den valgte knap. Ikonerne blev tegnet om i tre runder,
+så hvert ikon viser visningens form.
 
 Skitser ligger på designlærredet »Aarbogen – mobil navigation« (projektejerens private lærred,
 <https://claude.ai/artifact/4pABpQRD9ZdYEpGAzuhRm3>):
-- Rækken »Dit stamtræ – bundlinje og ikoner 11/12«:
-  - `Stamtrae-bund-C` er den valgte bundlinje.
-  - `Stamtrae-stamlinje-A` viser Stamlinjes indhold. Dens bundlinje er A, men C gælder.
-  - `Ikoner-stamtrae-skjold` viser faneikonerne.
+- `Stamtrae-aktiv-navn` er den valgte bundlinje i sammenhæng, og `Bundlinje-aktiv-sammenlign` viser den med hver
+  visning valgt.
+- `Ikoner-bundlinje-v2` viser bundlinjens ikoner. De valgte er F3, S5, gitteret og buen.
+- `Stamtrae-stamlinje-A` viser Generationers indhold. Dens bundlinje har ældre ikoner. Bundlinjen ovenfor gælder.
+- `Stamtrae-soeg-hjem` viser søgefeltet åbnet med »Til dig« øverst.
+- `Ikoner-stamtrae-skjold` og `Ikoner-trae-roedder` viser faneikonerne.
 - Rækken »Dit stamtræ – forslag 11/12« (revision 1): `Stamtrae-ny-fokus-trae` er grundformen for Familie.
 
 Skitserne viser retningen, ikke slutresultatet. Spec'en går forud for dem.
@@ -113,9 +116,9 @@ Fire begreber holdes adskilt. Alle skærme skal kunne tegnes, når de er fire fo
 | **Til** (`ditTilId`) | Personen, man sammenligner med | Kun i Slægtskab |
 
 Reglerne *(rev. 2)*:
-1. **Alle visninger flytter det samme fokus.** Lander man på en person i Stamlinje eller vælger én i Slægtled,
+1. **Alle visninger flytter det samme fokus.** Lander man på en person i Generationer eller vælger én i Slægtled,
    bliver personen træets fokus. Sådan virker `moveSnapGen` og `moveSnapSib` allerede i dag.
-2. **Et skift af visning beholder fokus.** Skifter man fra Stamlinje til Familie, står man ved den person, man
+2. **Et skift af visning beholder fokus.** Skifter man fra Generationer til Familie, står man ved den person, man
    stod ved til sidst.
 3. **Hjem er det første forslag i søgefeltet** (projektejeren 11/12: »Til dig« tages ud af bundlinjen, fordi
    man let finder den i søgefeltet).
@@ -124,18 +127,18 @@ Reglerne *(rev. 2)*:
    - I Slægtens stamtræ hedder det »Til stamfaderen«.
    - Står man allerede der, er forslaget slået fra og siger det.
    - Det skifter ikke visning.
-   - **Stamfaderen i Slægtens stamtræ** er stamfaderen for den linje, Stamlinje viser for fokus. Hører fokus til
+   - **Stamfaderen i Slægtens stamtræ** er stamfaderen for den linje, Generationer viser for fokus. Hører fokus til
      flere linjer (`Lineage.byPerson` er en liste), bruges linjen fra slægtens side, hvis man kom den vej, og
      ellers den første i listens rækkefølge. Uden for linjerne er det `slaegtensStamfader`. *Claudes valg.*
 4. **Et skift af Fra flytter ikke træet.** I trin 1 er `setDitStart` ændret, så den ikke længere kalder
    `setFocus`.
-5. **»Senest set« opdateres, når man forlader Stamlinje eller Slægtled**, med det fokus man står ved. Man
+5. **»Senest set« opdateres, når man forlader Generationer eller Slægtled**, med det fokus man står ved. Man
    forlader dem ved at skifte visning eller forlade fanen. Et valg i »Gå til person« (også hjem) noterer det fokus,
    man forlod. Det skal ikke ske ved hvert
    stryg, for så fyldes listen op. I Familie noterer `setFocus` og profilbesøg som i dag. At åbne en profil
    forlader ikke visningen: profilen lægger sig over fanen, og tilbage lander samme sted.
 6. **Navigationen har én ejer.**
-   - Visningen gemmes pr. træ i storen (`visning: 'familie' | 'stamlinje' | 'slaegtled'`), men ikke på disken.
+   - Visningen gemmes pr. træ i storen (`visning: 'familie' | 'generationer' | 'slaegtled'`), men ikke på disken.
      Koldstart åbner Familie med det gemte fokus, som i dag (`useStore.ts:157`).
    - »Vis i stamtræ« fra en profil sætter fokus og skifter til Familie.
    - Et tryk på den aktive fane skifter også til Familie og beholder fokus. *Claudes valg:* det svarer til
@@ -148,7 +151,7 @@ Reglerne *(rev. 2)*:
 Bundlinjen er en fast linje over fanebjælken og står i alle tre visninger. Træet ruller frit under den med en
 blød overgang.
 
-- **Venstre del: visninger.** Familie, den lodrette visning og Slægtled.
+- **Venstre del: visninger.** Familie, Generationer og Slægtled.
   - Ikke-valgte visninger er grå ikoner.
   - Den valgte visning folder sig ud til en bordeaux pille med ikon og navn (projektejeren 11/12).
   - Valgt tilstand sættes med `accessibilityState={{ selected: true }}`.
@@ -161,8 +164,7 @@ blød overgang.
     »Familien omkring personen«, »Op og ned gennem generationerne«, »Slægtled som kolonner« og
     »Slægtskab – er vi i familie?«.
 - **Navne i pillen:** »Familie«, »Generationer« og »Slægtled«.
-  - *Åbent:* »Generationer« er foreløbigt navn til den lodrette visning (var Spor/Stamlinje). Projektejeren
-    afgør det endelige navn før trin 1 bygges.
+  - Navnet »Generationer« er valgt (projektejeren 11/12; visningen hed før Spor og kortvarigt Stamlinje).
   - Visningens navn står også som overskrift øverst i visningen.
 - **Ikonerne** (projektejeren 11/12; lærredet »Bundlinjens ikoner – runde 2«) tegner hver visnings form. En person
   er en cirkel, og personen i fokus er udfyldt.
@@ -173,7 +175,7 @@ blød overgang.
   | Knap | Ikon | Tegning |
   |---|---|---|
   | Familie | F3: to voksne bag et udfyldt barn | cirkel (5.2, 5.6) r 2.3; `M1.9 18.5V12.84a3.3 2.64 0 0 1 6.6 0V13.4`; cirkel (18.8, 5.6) r 2.3; `M15.5 13.4V12.84a3.3 2.64 0 0 1 6.6 0V18.5`; udfyldt cirkel (12, 13.2) r 1.6; udfyldt `M9.9 21.5V18.08a2.1 1.68 0 0 1 4.2 0V21.5z` |
-  | Lodret visning | S5: forælder over tre søskende, fokus udfyldt i midten | cirkel (12, 4.3) r 2.1; `M12 6.4v3.4M4.5 9.8h15M4.5 9.8v4.8M12 9.8v4.5M19.5 9.8v4.8`; cirkler (4.5, 17.2) r 2.6 og (19.5, 17.2) r 2.6; udfyldt cirkel (12, 17.2) r 2.9 |
+  | Generationer | S5: forælder over tre søskende, fokus udfyldt i midten | cirkel (12, 4.3) r 2.1; `M12 6.4v3.4M4.5 9.8h15M4.5 9.8v4.8M12 9.8v4.5M19.5 9.8v4.8`; cirkler (4.5, 17.2) r 2.6 og (19.5, 17.2) r 2.6; udfyldt cirkel (12, 17.2) r 2.9 |
   | Slægtled | Gitter: midterkolonnen med fokus, nabokolonner svage | svag `M1.8 6h4.4M1.8 12h4.4M1.8 18h4.4M17.8 6h4.4M17.8 12h4.4M17.8 18h4.4`; `M9 6h6M9 18h6`; udfyldt rektangel x 8.6 y 10.2 b 6.8 h 3.6 rx 1.8 |
   | Slægtskab | To udfyldte personer og en stiplet bue op til fælles ane | cirkel (12, 4) r 1.9; udfyldte cirkler (5, 19) og (19, 19) r 2.4; stiplet (`1.4 1.9`) `M10.4 5.2C7 8 5 11.5 5 16.4M13.6 5.2C17 8 19 11.5 19 16.4` |
 - **Slægtens stamtræ** får samme linje med kun de tre visninger. *Projektejeren 11/12: denne beslutning tages op
@@ -203,14 +205,14 @@ blød overgang.
 
 Vandrette rækker ruller i hele skærmens bredde. Det gælder:
 - »Denne generation« og »Børn og grene« i Familie,
-- søskende i Stamlinje.
+- søskende i Generationer.
 
 - **Pilene:** ‹ og › er runde, halvgennemsigtige pile, der ligger over rækkens kanter som overlag, som ved et
   opslag på Instagram.
   - Den synlige cirkel er ca. 32 pt, men trykfladen er mindst 44 pt.
   - Ved rækkens ende skjules pilen i den retning.
 - **Et tryk** ruller til den forrige eller næste person.
-  - I »Denne generation« og i Stamlinje bliver personen fokus.
+  - I »Denne generation« og i Generationer bliver personen fokus.
   - I »Børn og grene« ruller pilen kun rækken. Et tryk på et barn gør det til fokus.
 - **VoiceOver:** Pilene læses som »Forrige søskende: [navn]« / »Næste søskende: [navn]« (»barn« i børnerækken).
   Positionen læses op (»2 af 4 søskende«).
@@ -242,7 +244,7 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - linjeknapperne,
   - Fra-linjen.
 
-### Stamlinje (var Spor) *(rev. 2)*
+### Generationer (var Spor) *(rev. 2)*
 
 - **Øverst** under søgefeltet står linjens navn som en lille overskrift. Under den står vejviseren mod dig, når
   den findes.
@@ -346,10 +348,10 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 | | Dit stamtræ | Slægtens stamtræ |
 |---|---|---|
 | Starter ved | Dig / din forfar | Slægtens stamfader eller den person, man kom fra (`fokus`) |
-| Bundlinje | Familie · Stamlinje · Slægtled · Slægtskab | Familie · Stamlinje · Slægtled |
+| Bundlinje | Familie · Generationer · Slægtled · Slægtskab | Familie · Generationer · Slægtled |
 | Hjem (først i søgefeltet) | »★ Til dig« / »★ Til din forfar« | »Til stamfaderen« |
-| Stamlinje | Vejviser og rød rute mod dig | Vejviser og rød rute kun, når brugeren har en identitet, og der er en vej i slægten. ★ DIG-mærket bevares |
-| Linjer | Ingen linjeknapper | Linjerne bor på slægtens side. Et tryk åbner Slægtens stamtræ ved linjens stamfader, med Stamlinje valgt |
+| Generationer | Vejviser og rød rute mod dig | Vejviser og rød rute kun, når brugeren har en identitet, og der er en vej i slægten. ★ DIG-mærket bevares |
+| Linjer | Ingen linjeknapper | Linjerne bor på slægtens side. Et tryk åbner Slægtens stamtræ ved linjens stamfader, med Generationer valgt |
 | Indgiftede | Som i dag; moderen kan følges via »Hendes slægt ›« | **Stop** (se nedenfor) |
 | Topbjælke | Menu, titel, bogmærker + søgefelt | `TopBar` med ‹ tilbage til slægtens side + søgefelt |
 | Tryk på aktiv fane | Skifter til Familie | Slægterne-fanen åbner slægtsarket som i dag |
@@ -397,7 +399,7 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 - **Dynamic Type:**
   - Kort og overskrifter kan vokse, og lange navne får flere linjer.
   - Intet mærke er under `MinimumTypeSize`.
-  - Stamlinjes snap-gitter tåler et fokuskort med knap ved stor tekst.
+  - Generationers snap-gitter tåler et fokuskort med knap ved stor tekst.
   - Bundlinjens pille må gerne afkorte navnet, men aldrig ikonet.
 - **VoiceOver:**
   - Man skal kunne høre fokusperson, relation, usikkerhed og position.
@@ -405,8 +407,8 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
   - Arkets svar læses op, og fokus vender tilbage til den knap, der åbnede arket.
   - Bundlinjens visninger har valgt tilstand.
 - **Betegnelser** *(rev. 2)*:
-  - Visningerne hedder »Familie«, »Stamlinje« og »Slægtled«. Beregneren hedder »Slægtskab«.
-  - »Fokus«, »Spor«, »Kolonner« og »Følg linjen« står ikke i UI.
+  - Visningerne hedder »Familie«, »Generationer« og »Slægtled«. Beregneren hedder »Slægtskab«.
+  - »Fokus«, »Spor«, »Stamlinje«, »Kolonner« og »Følg linjen« står ikke i UI.
   - Tilbage-knapper bærer destinationens navn.
   - »Led« bruges kun om slægtled.
 - **Ingen pynt, der ligner betjening.** Pile og ▾ står kun ved noget, der kan trykkes på.
@@ -427,10 +429,10 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
    *Færdig:* Projektejeren kan finde sig selv og forældrene uden at rulle, kan skifte mellem de tre visninger i
    bundlinjen og kommer hjem via søgefeltet. Fra kan kun skiftes i Slægtskab.
-2. **Stamlinje.** Linjenavn og vejviser øverst, »7. led«, kort og pile op og ned, søskendepile, mors trykflade og
+2. **Generationer.** Linjenavn og vejviser øverst, »7. led«, kort og pile op og ned, søskendepile, mors trykflade og
    grundregel 1-3 og 5. Vejviser og rød rute bruger samme kontrol af identitet og farbar vej.
 
-   *Færdig:* Grundregel 5 og 6 er testet. Tilbage fra en profil åbnet i Stamlinje lander i Stamlinje.
+   *Færdig:* Grundregel 5 og 6 er testet. Tilbage fra en profil åbnet i Generationer lander i Generationer.
 3. **Slægtled.** Afløser Kolonner (`VariantB`) med de navngivne skift og afsnittene for mulige og uforbundne
    personer.
 4. **Slægtskab som ark.** Alle svartilstande, trin som links og én lukkevej. Sammenligningen på samme skærm fra
