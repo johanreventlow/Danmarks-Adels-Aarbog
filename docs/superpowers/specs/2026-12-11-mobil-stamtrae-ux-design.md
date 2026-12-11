@@ -1,6 +1,6 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Status: udkast til projektejerens godkendelse (review: builder-check + Codex 11/12 indarbejdet) · Kun mobil (`mobile/`)
+Dato: 2026-12-11 · Status: udkast til projektejerens godkendelse (review: builder-check + Codex 11/12 + Codex-kontrol indarbejdet) · Kun mobil (`mobile/`)
 
 ## Hvorfor
 
@@ -97,8 +97,10 @@ Reglerne:
    knappen slået fra.
    - **Placering:** I Spor står den i bundens knaprække. I Slægtled står den i topbjælkens højre side. I Fokus
      står den som tredje knap i turrækken, men kun når fokus ikke er hjemmet.
-   - **Stamfaderen i Slægtens stamtræ** er stamfaderen for den linje, fokus hører til (`linjeByPerson` +
-     `linjernesStamfaedre`). Uden for linjerne er det `slaegtensStamfader`. *Claudes valg, kan rettes.*
+   - **Stamfaderen i Slægtens stamtræ** er stamfaderen for den linje, Spor viser for fokus (samme linje som
+     Spors titel). Hører fokus til flere linjer (`Lineage.byPerson` er en liste), bruges linjen fra slægtens side,
+     hvis man kom den vej, og ellers den første i listens rækkefølge. Uden for linjerne er det
+     `slaegtensStamfader`. *Claudes valg, kan rettes.*
 4. **Et skift af Fra flytter ikke træet.** *Det ændrer adfærden:* i dag kalder `setDitStart` også `setFocus`
    (`useStore.ts:544`).
 5. **»Senest set« opdateres, når man forlader en tur** (tilbage, hjem-knappen eller faneskift), med det fokus man
@@ -108,8 +110,9 @@ Reglerne:
 6. **Navigationen har én ejer.**
    - »Vis i stamtræ« fra en profil lander altid i Fokus, også når man kom fra Spor, Slægtled eller arket. Turene
      lukkes (stakken tømmes til Fokus).
-   - Turene gemmes ikke. Koldstart, genindlæsning og et nyt valg af identitet åbner Fokus med det gemte fokus,
-     som i dag (`useStore.ts:157`). Hjem-knappen er vejen til dig.
+   - Turene gemmes ikke. Koldstart og genindlæsning åbner Fokus med det gemte fokus, som i dag
+     (`useStore.ts:157`). Et nyt valg af identitet flytter fokus til den nye identitet, som `setMe` gør i dag
+     (`useStore.ts:532`). Hjem-knappen er vejen til dig.
    - En tur i Slægtens stamtræ hører til træet `slaegt` og aktiverer det ved indgang, så `aktiverTrae` ikke kan
      blande de to træers tilstand.
 
@@ -187,7 +190,9 @@ En egen underskærm med samme topbjælke som Spor.
   og fører tilbage dertil. Det svarer til Kolonners valgte kæde i dag (`buildBidirectionalColumns` med `up`/`down`).
   Startpunktet hører kun til turen og vises tydeligt som »Start«. Det er ikke et skjult anker og påvirker ingen
   andre skærme.
-- **Fokus er altid den valgte i listen.** Går man tilbage til Fokus, står man ved den person.
+- **Startlisten** er fokus' søskendeflok med fokus valgt. Har fokus ingen kendt forælder, er listen fokus alene.
+- **Fokus er altid den valgte i listen.** Går man tilbage til Fokus, står man ved den person. Den valgte har en
+  synlig »Åbn profil« (mindst 44 pt), som i Kolonner i dag (`TraeSkaerm.tsx:384`).
   - »‹ Forældre til [fokus]« viser forælderens slægtled (ham og hans søskende) og vælger forælderen.
   - En separat knap »[N] børn ›« (mindst 44 pt) ved hver person viser børneflokken med overskriften
     »Børn af [navn]« og vælger det første barn i bogens rækkefølge.
@@ -195,7 +200,10 @@ En egen underskærm med samme topbjælke som Spor.
 - **»⌖ Centrér«** gør den valgte til nyt startpunkt, så vejen begynder forfra (som i dag, `TraeSkaerm.tsx:391`).
 - **Overskrift:** Brug bogens slægtledstal, hvor data har et entydigt tal.
 - **Bevares:** afsnittene med mulige slægtled (kuld og kilde) og uforbundne personer med kilde og forbehold
-  (`TraeSkaerm.tsx:343`, `:401`). Det gælder også, når der ingen dokumenterede børn er.
+  (`TraeSkaerm.tsx:343`, `:401`). De har synlige indgange også ved nul dokumenterede forbindelser: mangler
+  dokumenterede forældre, står »Mulige forældre ›« i stedet for »‹ Forældre til …«, og mangler dokumenterede
+  børn, står »Uforbundne i næste led ›« i stedet for »[N] børn ›«, når der findes nogen (`tree.ts:151`). De
+  kaldes aldrig »Børn af …«.
 - **Væk:** prikkerne og den faste hjælpetekst fra skitsen.
 
 ### »Er vi i familie?« (ark, kun Dit stamtræ)
@@ -238,7 +246,11 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 | Første gang | »Det er mig / min forfar« (`DitStamtraeStart`) | — |
 
 **Hvem er indgiftet** (projektejeren 11/12): Stamtavlens egne familier afgør det, ikke navnet. En person er
-indgiftet, hvis vedkommende kun optræder som ægtefælle i slægtens familier og aldrig som barn i dem. Til slægten
+indgiftet, hvis vedkommende kun optræder som ægtefælle i slægtens familier og aldrig som barn i dem. Træmodellen
+gemmer i dag kun de afledte kanter (`load.ts:470`), og et barn i en familie uden synlig forælder forsvinder som
+barn. Loaderen skal derfor gemme et opslag pr. person med de rå `family_member.rolle`-værdier (barn / ægtefælle),
+og klassifikationen skal bygge på det. Åbnes en indgiftet direkte (`?fokus=`, søgning, »Gå til person«), vises
+vedkommende med profil og stop, ikke en fejl. Til slægten
 hører alle, der står som barn, linjernes stamfædre og de uforbundne personer, også når forbindelsen opad mangler.
 En hustru, der selv er født i slægten, hører altså til og kan følges helt. Slægten har ingen fælles stamfader i
 data (`TraeSkaerm.tsx:83`), så reglen må ikke bygge på en kæde op til én stamfader.
@@ -286,17 +298,21 @@ gå gennem indgiftede. Ellers kan den ikke finde slægtskaber på tværs af slæ
    - Segmentvalget bliver til to turknapper, som foreløbig skifter `variant` på samme skærm.
    - Linjeknapperne fjernes fra Dit stamtræ.
    - Sammenligningsknappen flyttes ned og åbner det nuværende resultat.
-   - Resultatvisningen får midlertidigt linjen »Fra: [navn] · Skift«, så Fra stadig kan vælges frit, indtil
-     arket i trin 4 afløser den.
+   - Den faste knap får midlertidigt en linje under sig, »fra [navn] ▾«, som åbner den nuværende Fra-vælger.
+     Fra kan dermed vælges, både før og efter Til er valgt, indtil arket i trin 4 afløser linjen.
    - Når Kolonner eller Spor vises, står der midlertidigt »‹ Fokus« over dem, indtil de bliver underskærme i
      trin 2 og 3.
    - Fokus starter rullet ind.
    - Grundregel 4 indføres: Fra flytter ikke træet.
 
    *Færdig:* Projektejeren kan finde sig selv og forældrene uden at rulle. Alle de tidligere »fra«-forslag kan nås
-   via »Gå til person« (som fokus), og Fra kan stadig skiftes i resultatvisningen.
-2. **Spor som underskærm.** Rute, topbjælke, mors trykflade, synlige knapper, hjem-knap og grundregel 1-3 og 5.
-   Vejviseren og den røde rute bevares.
+   via »Gå til person« (som fokus), og Fra kan stadig skiftes via linjen under den faste knap.
+2. **Spor som underskærm.** Rute, topbjælke, mors trykflade, synlige knapper, hjem-knap og grundregel 1-3, 5 og 6.
+   Vejviseren og den røde rute bevares. Vejviser og rød rute bruger samme kontrol af identitet og farbar vej
+   (i dag beregnes de hver for sig, `TraeSkaerm.tsx:450`).
+
+   *Færdig:* Grundregel 6 er testet: »Vis i stamtræ« fra en profil åbnet i Spor lander i Fokus, og koldstart
+   lander i Fokus.
 3. **Slægtled som underskærm.** Afløser Kolonner (`VariantB`) med de navngivne skift og afsnittene for mulige og
    uforbundne personer.
 4. **»Er vi i familie?« som ark.** Alle svartilstande, trin som links og én lukkevej.
