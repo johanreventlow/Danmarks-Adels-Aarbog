@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { KortStedSamlet } from '@daa/core';
 import type { GeoPoint } from '../../data/types';
-import { kortPopupTekst } from '../kortPopupTekst';
+import { kortPopupTekst, kortStedPopupTekst } from '../kortPopupTekst';
 
 // Opdigtede steder (repoet er offentligt; ingen virkelige personer eller datoer).
 const punkt = (p: Partial<GeoPoint>): GeoPoint => ({
@@ -55,15 +56,46 @@ describe('kortPopupTekst (kort spor 2)', () => {
     const gammel = { placeId: 'p1', navn: 'Sted', lat: 1, lon: 1, kind: 'død', personId: 'x', estateId: null, unionId: null, year: null, aar: [], aarUfuldstaendig: false } as unknown as GeoPoint;
     expect(kortPopupTekst(gammel)).toBe('Sted');
   });
+
+  it('viser datousikkerhed i den valgte periode', () => {
+    const periode = { fra: 1700, til: 1750 };
+    const cirka = { fra: 1710, til: 1720, omtrentlig: true, relationId: null };
+    const sikker = { ...cirka, fra: 1740, til: 1750, omtrentlig: false };
+    expect(kortPopupTekst(punkt({}), periode)).toBe('Sted · uden årstal');
+    expect(kortPopupTekst(punkt({ aar: [cirka] }), periode)).toBe('Sted · periode omtrentlig');
+    expect(kortPopupTekst(punkt({ aar: [cirka, { ...sikker, fra: 1800, til: 1810 }] }), periode)).toBe('Sted · periode omtrentlig');
+    expect(kortPopupTekst(punkt({ aar: [cirka, sikker] }), periode)).toBe('Sted');
+    expect(kortPopupTekst(punkt({ aar: [cirka] }))).toBe('Sted');
+  });
 });
 
-it('viser datousikkerhed i den valgte periode', () => {
-  const periode = { fra: 1700, til: 1750 };
-  const cirka = { fra: 1710, til: 1720, omtrentlig: true, relationId: null };
-  const sikker = { ...cirka, fra: 1740, til: 1750, omtrentlig: false };
-  expect(kortPopupTekst(punkt({}), periode)).toBe('Sted · uden årstal');
-  expect(kortPopupTekst(punkt({ aar: [cirka] }), periode)).toBe('Sted · periode omtrentlig');
-  expect(kortPopupTekst(punkt({ aar: [cirka, { ...sikker, fra: 1800, til: 1810 }] }), periode)).toBe('Sted · periode omtrentlig');
-  expect(kortPopupTekst(punkt({ aar: [cirka, sikker] }), periode)).toBe('Sted');
-  expect(kortPopupTekst(punkt({ aar: [cirka] }))).toBe('Sted');
+const vesterby = (personId: string, omtrentlig = false): GeoPoint =>
+  punkt({ placeId: 'p' + personId, navn: 'Vesterby', lat: 55, lon: 12, personId, stedType: 'by', omtrentlig });
+const sted = (punkter: GeoPoint[], antal: number, omtrentlig: KortStedSamlet['omtrentlig'] = 'ingen'): KortStedSamlet => ({
+  noegle: '55.00000,12.00000', lat: 55, lon: 12, navn: 'Vesterby', ogsaa: [], lag: ['foedsel'], antal, omtrentlig, punkter,
+});
+
+describe('kortStedPopupTekst', () => {
+  it('ét punkt giver samme tekst som kortPopupTekst', () => {
+    const p = vesterby('1');
+    expect(kortStedPopupTekst(sted([p], 1))).toBe(kortPopupTekst(p));
+  });
+
+  it('flere personer: navn og antal', () => {
+    expect(kortStedPopupTekst(sted([vesterby('1'), vesterby('2'), vesterby('3')], 3))).toBe('Vesterby · 3 personer/godser');
+  });
+
+  it('et enkelt antal på flere punkter bruger ental', () => {
+    expect(kortStedPopupTekst(sted([vesterby('1'), { ...vesterby('1'), kind: 'død' }], 1))).toBe('Vesterby · 1 person/gods');
+  });
+
+  it('usikkert sted får »omtrentlig placering«', () => {
+    expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'))).toBe('Vesterby · 2 personer/godser · omtrentlig placering');
+  });
+
+  it('uden antal (medAntal=false): kun navn, og evt. omtrentlig placering', () => {
+    const flere = [vesterby('1'), vesterby('2')];
+    expect(kortStedPopupTekst(sted(flere, 2), null, false)).toBe('Vesterby');
+    expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'), null, false)).toBe('Vesterby · omtrentlig placering');
+  });
 });

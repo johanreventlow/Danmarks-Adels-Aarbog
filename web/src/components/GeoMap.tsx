@@ -1,21 +1,38 @@
-// GeoMap — delt kort-komponent (godskort v1). MapLibre GL JS med DAA-kortstilen (@daa/map-style)
-// på hostede Protomaps-fliser (nøgle: VITE_PROTOMAPS_KEY) og egen EB Garamond-skrift.
-// mode='mini': lille, statisk (ingen zoom/pan) forhåndsvisning — til gods-/person-detaljer.
+// GeoMap — delt kort-komponent (godskort v1, kort spor 4: tegn og lag). MapLibre GL JS med DAA-kortstilen
+// (@daa/map-style) på hostede Protomaps-fliser (nøgle: VITE_PROTOMAPS_KEY) og egen EB Garamond-skrift.
+// Ét segl pr. sted (art efter lag, hult når stedet er omtrentligt), tal ved flere personer/godser og klynger med sum.
+// mode='mini': lille, statisk (ingen zoom/pan) forhåndsvisning uden tal og klynger — til gods-/person-detaljer.
 // mode='explorer': fuld interaktiv, klynget oversigt — til gods-/overbliks-lister.
-import maplibregl from 'maplibre-gl';
+import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useEffect, useRef } from 'react';
-import { boundsOf, type Periode } from '@daa/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KORT_LAG, boundsOf, samlKortSteder,
+  type KortLag, type KortSamling, type KortStedSamlet, type Periode,
+} from '@daa/core';
 import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
-import { kortPopupTekst } from './kortPopupTekst';
+import { KortStedBoks, kortStedDeltagere } from './KortStedBoks';
+import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
+import { kortStedPopupTekst } from './kortPopupTekst';
+import { talStil } from './kortTalStil';
 import { kortValg } from './kortValg';
+import { registrerSeglBilleder } from './kortSeglBilleder';
 import { registrerTraeMoenster } from './traeMoenster';
 
-const INGEN_PUNKTER: GeoPoint[] = [];
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
+const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
+const KLIKLAG = ['kort-klynger', 'kort-steder', 'kort-graa'];
+const TOM: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+// Minitegnene står i en række over det samlede segl, ét fast felt pr. lag.
+const MINITEGN_OFFSET: Record<KortLag, [number, number]> = {
+  foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
+};
+
+type AabenBoks = BoksPlacering & { sted: KortStedSamlet };
 
 let advaretOmNoegle = false;
 function advarHvisNoegleMangler(noegle: string | undefined): void {
@@ -24,27 +41,116 @@ function advarHvisNoegleMangler(noegle: string | undefined): void {
   console.warn('VITE_PROTOMAPS_KEY mangler i dette build: kortene viser kun papirfladen uden kortdata.');
 }
 
+function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): GeoJSON.Feature {
+  const hul = s.omtrentlig !== 'ingen';
+  const props: Record<string, string | number | boolean> = {
+    noegle: s.noegle,
+    antal: s.antal,
+    art: s.lag.length > 1 ? 'samlet' : s.lag[0],
+    variant: graa ? (hul ? 'graa-hul' : 'graa') : hul ? 'hul' : 'fuld',
+    visTal,
+  };
+  for (const l of KORT_LAG) props[`l_${l}`] = s.lag.includes(l);
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: props };
+}
+
+const textFont = [...KORT_SKRIFTER.normal];
+
+function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boolean) {
+  const klynger = mode === 'explorer';
+  map.addSource('kort-steder', {
+    type: 'geojson', data: TOM,
+    // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
+    cluster: klynger, clusterRadius: 50, clusterMaxZoom: 14,
+    clusterProperties: { sum: ['+', ['get', 'antal']] },
+  });
+  map.addSource('kort-graa', { type: 'geojson', data: TOM, cluster: false });
+  const billede: ExpressionSpecification = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
+  const erSamlet: ExpressionSpecification = ['==', ['get', 'art'], 'samlet'];
+  const talTekst: ExpressionSpecification = [
+    'case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], '',
+  ];
+  const talOffset: ExpressionSpecification = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
+  const { farve: talFarve, halo: talHalo } = talStil({ bordeaux: T.bordeaux, inkMuted: T.inkMuted });
+  map.addLayer({
+    id: 'kort-graa', type: 'symbol', source: 'kort-graa',
+    layout: {
+      'icon-image': billede, 'text-field': talTekst, 'text-size': 12, 'text-font': textFont, 'text-offset': talOffset, ...OVERLAP,
+    },
+    paint: { 'text-color': talFarve, 'text-halo-color': talHalo, 'text-halo-width': 1.5 },
+  });
+  if (klynger) {
+    map.addLayer({
+      id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
+      layout: {
+        'icon-image': seglId('samlet', 'fuld'), 'text-field': tallene ? ['to-string', ['get', 'sum']] : '',
+        'text-size': 12, 'text-font': textFont, ...OVERLAP,
+      },
+      paint: { 'text-color': '#fff' },
+    });
+  }
+  map.addLayer({
+    id: 'kort-steder', type: 'symbol', source: 'kort-steder', filter: ['!', ['has', 'point_count']],
+    layout: {
+      'icon-image': billede,
+      // Tal: i midten af det samlede segl; ved siden af et enkelt segl, når flere personer/godser deler stedet.
+      'text-field': talTekst, 'text-size': 12, 'text-font': textFont, 'text-offset': talOffset,
+      ...OVERLAP,
+    },
+    paint: { 'text-color': talFarve, 'text-halo-color': talHalo, 'text-halo-width': 1.5,
+    },
+  });
+  for (const lag of KORT_LAG) {
+    map.addLayer({
+      id: `kort-minitegn-${lag}`, type: 'symbol', source: 'kort-steder',
+      filter: ['all', ['==', ['get', 'art'], 'samlet'], ['get', `l_${lag}`]],
+      layout: { 'icon-image': minitegnId(lag), 'icon-offset': MINITEGN_OFFSET[lag], ...OVERLAP },
+    });
+  }
+}
+
 export function GeoMap({
-  points, daempede = INGEN_PUNKTER, periode, mode = 'explorer', onPointPress, height, pynt,
+  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
 }: {
+  /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
-  daempede?: GeoPoint[];
+  lag?: readonly KortLag[];
   periode?: Periode | null;
+  visUdenAar?: boolean;
+  /** Tallene på seglene (slås altid fra i minikortet). */
+  visTal?: boolean;
   mode?: 'mini' | 'explorer';
-  onPointPress?: (point: GeoPoint) => void;
+  /** Navn til boksen ved klik på et sted (null/udeladt → »Ukendt person«). */
+  personNavn?: (personId: string) => string | null;
+  /** Klik på et sted: er en af disse givet, åbner stedet en boks (eller går direkte, ved præcis én deltager). */
+  onVaelgPerson?: (personId: string) => void;
+  onVaelgGods?: (estateId: string) => void;
   height?: number | string;
   /** Kortpynt (målestok, kompasrose, evt. kartouche). Ingen pynt uden prop. */
   pynt?: { kartouche?: string };
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const onPointPressRef = useRef(onPointPress);
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods });
+  const rammeRef = useRef<HTMLDivElement>(null);
+  const [aaben, setAaben] = useState<AabenBoks | null>(null);
   const periodeRef = useRef(periode);
+  const tallRef = useRef(mode !== 'mini' && visTal);
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  const stedMapRef = useRef<Map<string, KortStedSamlet>>(new Map());
+  const anvendRef = useRef<(() => void) | null>(null);
+  // Sidste udsnit, kortet blev tilpasset til: lagskift og tal-skift må ikke kaste læseren tilbage til hele udsnittet.
+  const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean } | null>(null);
+  const tallene = mode !== 'mini' && visTal;
+  const samling: KortSamling = useMemo(
+    () => samlKortSteder(points, { lag, periode, visUdenAar }),
+    [points, lag, periode, visUdenAar],
+  );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
-  useEffect(() => { onPointPressRef.current = onPointPress; periodeRef.current = periode; });
+  useEffect(() => { callbacksRef.current = { onVaelgPerson, onVaelgGods }; periodeRef.current = periode; tallRef.current = tallene; });
+  const lukBoks = useCallback(() => setAaben(null), []);
 
-  // Kort oprettes ÉN gang pr. mount — points-opdateringer sker via separat effect (data-kilde).
+  // Kort oprettes ÉN gang pr. mount — data-opdateringer sker via separat effect.
   useEffect(() => {
     if (!containerRef.current) return;
     advarHvisNoegleMangler(import.meta.env.VITE_PROTOMAPS_KEY);
@@ -55,88 +161,76 @@ export function GeoMap({
       zoom: 5,
     });
     mapRef.current = map;
+    let afmonteret = false;
     const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
-    // Hover-tekst på enkeltpunkter (kort spor 2): stedets navn, type og om placeringen er omtrentlig/lånt.
-    // setText (ikke setHTML): navnene kommer fra databasen.
+    // Hover-tekst: stedets navn (og antal ved flere). setText (ikke setHTML): navnene kommer fra databasen.
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
-
     popupRef.current = popup;
-    map.on('load', () => {
-      map.addSource('daempede', {
-        type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: false,
-      });
-      map.addLayer({
-        id: 'daempede-punkt', type: 'circle', source: 'daempede',
-        paint: {
-          'circle-color': ['case', ['get', 'omtrentlig'], 'transparent', T.inkMuted],
-          'circle-opacity': 0.45, 'circle-radius': 7,
-          'circle-stroke-width': 2, 'circle-stroke-opacity': 0.45,
-          'circle-stroke-color': ['case', ['get', 'omtrentlig'], T.inkMuted, T.surfaceRaised],
-        },
-      });
-      map.addSource('geo-points', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-        // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
-        cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
-      });
-      map.addLayer({
-        id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has', 'point_count'],
-        paint: {
-          'circle-color': T.bordeaux,
-          'circle-opacity': 0.85,
-          'circle-radius': ['step', ['get', 'point_count'], 14, 5, 18, 20, 24],
-        },
-      });
-      map.addLayer({
-        id: 'cluster-count', type: 'symbol', source: 'geo-points', filter: ['has', 'point_count'],
-        layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': [...KORT_SKRIFTER.normal] },
-        paint: { 'text-color': '#fff' },
-      });
-      map.addLayer({
-        id: 'unclustered-point', type: 'circle', source: 'geo-points', filter: ['!', ['has', 'point_count']],
-        // Usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule: kun bordeaux kant.
-        paint: {
-          'circle-color': ['case', ['get', 'omtrentlig'], 'rgba(0,0,0,0)', T.bordeaux], 'circle-radius': 7,
-          'circle-stroke-width': 2, 'circle-stroke-color': ['case', ['get', 'omtrentlig'], T.bordeaux, T.surfaceRaised],
-        },
-      });
 
-      const kliklag = ['clusters', 'unclustered-point', 'daempede-punkt'];
-      // MapLibre giver det øverste hit først, så overlappende punkter kun udløser ét klik.
-      map.on('click', kliklag, (e) => {
+    const tilfoejInteraktion = () => {
+      // MapLibre giver det øverste hit først, så overlappende segl kun udløser ét klik.
+      map.on('click', KLIKLAG, (e) => {
         const feature = e.features?.[0];
         if (!feature) return;
         const clusterId = feature.properties?.cluster_id;
         if (clusterId != null) {
-          const source = map.getSource('geo-points') as maplibregl.GeoJSONSource;
+          const source = map.getSource('kort-steder') as maplibregl.GeoJSONSource;
           source.getClusterExpansionZoom(clusterId).then((zoom) => {
             map.easeTo({ center: (feature.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
           }).catch(() => {});
-        } else {
-          const raw = feature.properties?.pointJson;
-          if (raw) onPointPressRef.current?.(JSON.parse(raw));
+          return;
         }
+        const sted = stedMapRef.current.get(feature.properties?.noegle);
+        if (!sted) return;
+        const { onVaelgPerson: vaelgPerson, onVaelgGods: vaelgGods } = callbacksRef.current;
+        if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox: ingen klik
+        popup.remove();
+        const { personer, godser } = kortStedDeltagere(sted);
+        if (personer.length + godser.length === 1) {
+          // Præcis én deltager: ingen boks, direkte til personen/godset.
+          if (personer.length === 1) vaelgPerson?.(personer[0].id); else vaelgGods?.(godser[0].id);
+          return;
+        }
+        const { x, y } = map.project([sted.lon, sted.lat]);
+        const bredde = rammeRef.current?.clientWidth ?? 0;
+        const hoejde = rammeRef.current?.clientHeight ?? 0;
+        setAaben({ sted, ...kortBoksPlacering(x, y, bredde, hoejde) });
       });
-      map.on('mouseenter', kliklag, () => { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', kliklag, () => {
+      // Klik på tomt kort lukker boksen (klik på et segl rammer sted-/klyngelaget og lader boksen være).
+      const klikbare = mode === 'explorer' ? KLIKLAG : KLIKLAG.filter((l) => l !== 'kort-klynger');
+      map.on('click', (e) => {
+        if (map.queryRenderedFeatures(e.point, { layers: klikbare }).length === 0) setAaben(null);
+      });
+      map.on('movestart', () => setAaben(null));
+      map.on('mouseenter', KLIKLAG, () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', KLIKLAG, () => {
         map.getCanvas().style.cursor = '';
         popup.remove();
       });
-      // Hover følger det øverste punkt og forsvinder, når musen rammer en klynge.
-      map.on('mousemove', kliklag, (e) => {
+      // Hover følger det øverste segl og forsvinder, når musen rammer en klynge.
+      map.on('mousemove', KLIKLAG, (e) => {
         const feature = e.features?.[0];
-        const raw = feature?.properties?.pointJson;
-        if (!feature || !raw) {
+        const sted = feature ? stedMapRef.current.get(feature.properties?.noegle) : undefined;
+        if (!feature || !sted) {
           popup.remove();
           return;
         }
         popup.setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number])
-          .setText(kortPopupTekst(JSON.parse(raw) as GeoPoint, periodeRef.current))
+          .setText(kortStedPopupTekst(sted, periodeRef.current, tallRef.current))
           .addTo(map);
+      });
+    };
+
+    map.on('load', () => {
+      // Lagene tilføjes først, når billederne er registreret (ellers kan MapLibre ikke finde ikonerne).
+      registrerSeglBilleder(map).catch((err) => { console.warn('Kortets tegn kunne ikke indlæses', err); }).then(() => {
+        if (afmonteret) return;
+        tilfoejLag(map, mode, tallene);
+        tilfoejInteraktion();
+        anvendRef.current?.();
       });
     });
 
@@ -145,50 +239,51 @@ export function GeoMap({
       map.doubleClickZoom.disable(); map.touchZoomRotate.disable();
     }
 
-    return () => { ryddTrae(); popup.remove(); map.remove(); mapRef.current = null; popupRef.current = null; };
+    return () => {
+      afmonteret = true;
+      ryddTrae(); popup.remove(); map.remove(); mapRef.current = null; popupRef.current = null; anvendRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kortet genskabes bevidst ikke ved mode-skift
   }, []);
 
-  // Data-opdatering: separat fra opsætning, så et nyt points-array ikke genskaber hele kortet.
+  // Data-opdatering: separat fra opsætning, så en ny samling ikke genskaber hele kortet.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const apply = () => {
+    const anvend = () => {
       popupRef.current?.remove();
-      for (const [kilde, punktliste] of [['geo-points', points], ['daempede', daempede]] as const) {
-        const source = map.getSource(kilde) as maplibregl.GeoJSONSource | undefined;
-        source?.setData({
-          type: 'FeatureCollection',
-          features: punktliste.map((p) => ({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-            properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
-          })),
-        });
-      }
-      const bounds = boundsOf(points.length ? points : daempede);
-      if (bounds) {
+      setAaben(null); // nye data: stedet i boksen kan være væk eller ændret
+      stedMapRef.current = new Map([...samling.steder, ...samling.graa].map((s) => [s.noegle, s]));
+      const sted = map.getSource('kort-steder') as maplibregl.GeoJSONSource | undefined;
+      const graa = map.getSource('kort-graa') as maplibregl.GeoJSONSource | undefined;
+      if (!sted || !graa) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
+      sted.setData({ type: 'FeatureCollection', features: samling.steder.map((s) => stedFeature(s, false, tallene)) });
+      graa.setData({ type: 'FeatureCollection', features: samling.graa.map((s) => stedFeature(s, true, tallene)) });
+      const vist = samling.steder.length ? samling.steder : samling.graa;
+      const bounds = boundsOf(vist.flatMap((s) => s.punkter));
+      const periodeNoegle = periode ? `${periode.fra}-${periode.til}` : '';
+      const sidste = tilpasRef.current;
+      const skalTilpasses = !sidste || sidste.points !== points || sidste.periode !== periodeNoegle || sidste.visUdenAar !== visUdenAar;
+      if (bounds && skalTilpasses) {
+        tilpasRef.current = { points, periode: periodeNoegle, visUdenAar };
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
           // Minikortet stopper ved byniveau, så kobberstikket ses med omegn frem for gader (PE 2/12).
-          { padding: mode === 'mini' ? 24 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
+          { padding: mode === 'mini' ? 36 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
         );
       }
     };
-    if (map.getSource('geo-points')) {
-      apply();
-    } else {
-      map.once('load', apply);
-      return () => { map.off('load', apply); };
-    }
-  }, [points, daempede, mode]);
+    anvendRef.current = anvend;
+    anvend();
+  }, [samling, tallene, mode, points, periode, visUdenAar]);
 
-  // Fast forklaring af de hule punkter (PE 3/12, valg c): vises kun, når mindst ét punkt er omtrentlig/lånt, og ikke i
+  // Fast forklaring af de hule segl (PE 3/12, valg c): vises kun, når mindst ét vist sted er omtrentligt, og ikke i
   // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.
-  const visForklaring = mode !== 'mini' && [...points, ...daempede].some((p) => p.omtrentlig === true);
+  const visForklaring = mode !== 'mini' && [...samling.steder, ...samling.graa].some((s) => s.omtrentlig !== 'ingen');
 
   return (
     <div
+      ref={rammeRef}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
@@ -200,6 +295,13 @@ export function GeoMap({
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} />}
+      {aaben && (
+        <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
+          <KortStedBoks
+            maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
+          />
+        </div>
+      )}
       {visForklaring && (
         <div
           data-testid="kort-forklaring"
