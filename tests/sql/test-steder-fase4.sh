@@ -25,6 +25,9 @@
 #   M   sammenlægning ind i et sted under et nyt sted (egen plan): generalprøve, derefter sammenligning med forskudte sekvenser;
 #   G   efter A1 slettes personen bag et flyttet faktum helt (red_slet_person_helt) → fortrydelsen afvises med
 #       STEDER_FASE4_FORTRYD_KVITTERING, intet fortrudt;
+#   P   prod-skabelonen (STEDER_FASE4_PROD_TEST=1): forkert sha, fremmed facit.sql, generalprøve-flag i PGOPTIONS og fjern
+#       vært stopper før forbindelse; tør kørsel (bevis, intet ændret); --jeg-mener-det (markørfil 0600, bevis, 14 sæt), og
+#       udskriften er fortryd.py's input;
 #   D   uden facit og uden flag → STEDER_FASE4_TILSTAND, intet ændret;
 #   E   psql uden -1 → STEDER_FASE4_IKKE_EN_TRANSAKTION, intet ændret;
 #   E2  standard_conforming_strings = off før filen → STEDER_FASE4_STANDARD_STRINGS, intet ændret;
@@ -248,9 +251,21 @@ ok+=(A-afvigelse)
 ny "${name}_b"
 a "${name}_b" "SET session_replication_role = replica; UPDATE public.fact SET sted_id = -5 WHERE id = -101" >/dev/null
 B_AFTRYK=$(aftryk "${name}_b")
+# Sekvenserne bag change_set/place/place_navneform: før-billedet stopper før det første writerkald, så ingen nextval er brugt
+# (en rullet tilbage skrivning ville ellers stadig have flyttet dem).
+sekvenser() {
+  local s1 s2 s3
+  s1=$(a "$1" "SELECT pg_get_serial_sequence('public.change_set','id')")
+  s2=$(a "$1" "SELECT pg_get_serial_sequence('public.place','id')")
+  s3=$(a "$1" "SELECT pg_get_serial_sequence('public.place_navneform','id')")
+  a "$1" "SELECT concat_ws(',', (SELECT last_value || ':' || is_called FROM $s1), (SELECT last_value || ':' || is_called FROM $s2),
+                          (SELECT last_value || ':' || is_called FROM $s3))"
+}
+B_SEKV=$(sekvenser "${name}_b")
 if r=$(sammenlign "${name}_b"); then echo "$r" >&2; fail "B: blokken skulle fejle"; fi
 har "$r" "STEDER_FASE4_FOERBILLEDE: fakta -101" "B: ventede STEDER_FASE4_FOERBILLEDE: fakta -101"
 [ "$(aftryk "${name}_b")" = "$B_AFTRYK" ] || fail "B: basen er ændret"
+[ "$(sekvenser "${name}_b")" = "$B_SEKV" ] || fail "B: en sekvens er flyttet (før-billedet skal stoppe før det første writerkald)"
 ok+=(B)
 
 # --- C: facit med én ændret digest -> EFTER: kald, intet ændret ---------------------------------------------------------
@@ -306,13 +321,17 @@ F_OFF=$(a "$db" "SELECT string_agg(d.fact_id::text, ',' ORDER BY d.fact_id) FROM
 anon=$(env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" -c "SET ROLE anon" \
   -c "SELECT string_agg(fact_id::text, ',' ORDER BY fact_id) FROM public.fact_steddetalje")
 [ "$anon" = "$F_OFF" ] || fail "F: anon ser ikke præcis den offentlige mængde (${anon} mod ${F_OFF})"
+# Samme mængde afledt af selve synlighedsfunktionen (blokkens eget udtryk), ikke kun af personernes flag.
+F_OFF2=$(a "$db" "SELECT string_agg(d.fact_id::text, ',' ORDER BY d.fact_id) FROM public.fact_steddetalje d JOIN public.fact f ON f.id = d.fact_id
+                  WHERE public.entitet_offentlig(f.subjekt_type, f.subjekt_id)")
+[ "$F_OFF2" = "$F_OFF" ] || fail "F: entitet_offentlig giver ikke den samme offentlige mængde som personernes flag (${F_OFF2} mod ${F_OFF})"
 case ",$anon," in *,-116,*|*,-113,*) fail "F: anon ser det levende eller det private faktums detalje";; esac
 # Planens offentlige mængde manipuleret til at omfatte det levende faktum -116.
 python3 -I -c 'import sys
 s = open(sys.argv[1], encoding="utf-8").read()
 i = s.index("-- 7. GDPR")
 k = s.index("\nEND ", i)
-ny = "(VALUES ((-116)::bigint, (\x27x\x27)::text), "
+ny = "(VALUES ((-116)::bigint, (\x27x\x27)::text), ((-113)::bigint, (\x27x\x27)::text), "
 open(sys.argv[2], "w", encoding="utf-8").write(s[:i] + s[i:k].replace("(VALUES ", ny) + s[k:])' "$BLOK" "$tmp/blok_f.sql"
 ! cmp -s "$BLOK" "$tmp/blok_f.sql" || fail "F: den manipulerede blok er ikke ændret"
 ny "${name}_f2"
@@ -343,7 +362,7 @@ e = [x.split(":") for x in sys.argv[2].split()]
 print(next((a[0] for a, b in zip(f, e) if a != b), ""))' "$(saet_haendelser "${name}_a1")" "$(saet_haendelser "${name}_g")")
 [ -n "$G_SAET" ] || fail "G: personsletningen ændrede ingen af sættenes hændelser"
 if r=$(koer "${name}_g" -1 -f "$FORTRYD"); then echo "$r" >&2; fail "G: fortrydelsen skulle afvises"; fi
-har "$r" "STEDER_FASE4_FORTRYD_KVITTERING $G_SAET" "G: ventede STEDER_FASE4_FORTRYD_KVITTERING $G_SAET"
+grep -qE "STEDER_FASE4_FORTRYD_KVITTERING ${G_SAET}( |\$)" <<<"$r" || { echo "$r" >&2; fail "G: ventede STEDER_FASE4_FORTRYD_KVITTERING $G_SAET (præcist sæt-id)"; }
 [ "$(aftryk "${name}_g")" = "$G_AFTRYK" ] || fail "G: den afviste fortrydelse ændrede basen"
 [ "$(a "${name}_g" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 0 ] || fail "G: noget blev fortrudt"
 ok+=(G)
@@ -382,6 +401,76 @@ r2=$(koer "${name}_m2" -1 -f "$priv/facit_m/facit.sql" -f "$M_BLOK") || { echo "
 har "$(tail -1 <<<"$r2")" "STEDER_FASE4_BEVIS tilstand=sammenlign " "M: bevis (sammenlign)"
 har "$(tail -1 <<<"$r2")" "plan=$M_PLAN " "M: planens sha i beviset"
 ok+=(M)
+
+# --- P: prod-skabelonen (tools/steder-fase4/prod.zsh.skabelon) i testtilstand mod en lokal base ----------------------------
+# STEDER_FASE4_PROD_TEST=1: forbindelsen fra PG*-miljøet (kun lokal socket/loopback) i stedet for ~/.Renviron, og en markørfil
+# i stedet for pg_dump (CI's klient er v16). Godkendelsen er de syv shaer + facit.sql (generalprøvens facit fra A1).
+command -v zsh >/dev/null || fail "P: zsh mangler (CI installerer det i samme trin)"
+SKAB=tools/steder-fase4/prod.zsh.skabelon
+PFAC="$priv/facit/facit.json"
+godk() {  # godk <ud> <facit_sql> [plan-sha-der-saettes-forkert]
+  python3 -I -c 'import hashlib, json, sys
+ud, fsql, fejl = sys.argv[1], sys.argv[2], sys.argv[3]
+n = ["afgoerelser", "samlet", "afvigelser", "foer", "plan", "datablok", "facit"]
+p = dict(zip(n, sys.argv[4:11]))
+s = {k: hashlib.sha256(open(v, "rb").read()).hexdigest() for k, v in p.items()}
+if fejl: s["plan"] = ("0" if s["plan"][0] != "0" else "1") + s["plan"][1:]
+json.dump({"filer": dict(p, facit_sql=fsql), "sha256": s}, open(ud, "w"))' "$1" "$2" "${3:-}" \
+    "$FIX/afgoerelser.json" "$FIX/samlet.json" "$FIX/afvigelser.json" "$tmp/foer.json" "$priv/ud/plan.json" "$BLOK" "$PFAC"
+}
+godk "$tmp/godk.json" "$FACITSQL"
+godk "$tmp/godk_fejl.json" "$FACITSQL" fejl
+godk "$tmp/godk_facitsql.json" "$tmp/facit_c.sql"
+ny "${name}_p"
+prod() {  # prod <PGHOST-eller-tom> <godkendelse> [flag] ; miljøet sættes eksplicit; PGOPTIONS kommer fra P_PGOPTIONS
+  local e=(STEDER_FASE4_PROD_TEST=1 STEDER_FASE4_REPO="$PWD" PGDATABASE="${name}_p")
+  [ -z "$1" ] || e+=(PGHOST="$1")
+  [ -z "${P_PGOPTIONS:-}" ] || e+=(PGOPTIONS="$P_PGOPTIONS")
+  env "${e[@]}" zsh "$SKAB" "${@:2}" 2>&1
+}
+P_AFTRYK=$(aftryk "${name}_p")
+# forkert sha (og en vært, der ikke findes): stop før forbindelse
+if r=$(prod /findes/ikke "$tmp/godk_fejl.json"); then echo "$r" >&2; fail "P: forkert sha skulle stoppe"; fi
+har "$r" "sha256 for plan" "P: ventede en sha-afvisning"
+! grep -qF "Forbindelse:" <<<"$r" || fail "P: forkert sha må stoppe før forbindelse"
+# facit.sql, der ikke er lavet af den godkendte facit.json
+if r=$(prod "" "$tmp/godk_facitsql.json"); then echo "$r" >&2; fail "P: en fremmed facit.sql skulle stoppe"; fi
+har "$r" "facit.sql er ikke lavet af den godkendte facit.json" "P: ventede facit.sql-afvisningen"
+! grep -qF "Forbindelse:" <<<"$r" || fail "P: facit.sql-afvisningen må ske før forbindelse"
+# generalprøve-flaget i PGOPTIONS
+if r=$(P_PGOPTIONS='-c app.steder_fase4_generalproeve=ja' prod "" "$tmp/godk.json"); then echo "$r" >&2; fail "P: PGOPTIONS med generalprøve-flaget skulle stoppe"; fi
+har "$r" "steder_fase4_generalproeve" "P: ventede afvisning af generalprøve-flaget"
+! grep -qF "Forbindelse:" <<<"$r" || fail "P: PGOPTIONS-afvisningen må ske før forbindelse"
+# en fjern vært i testtilstand afvises
+if r=$(prod db.example.invalid "$tmp/godk.json"); then echo "$r" >&2; fail "P: en fjern vært skulle afvises i testtilstand"; fi
+har "$r" "kun en lokal socket" "P: ventede afvisning af fjern vært"
+[ "$(aftryk "${name}_p")" = "$P_AFTRYK" ] || fail "P: en afvist kørsel ændrede basen"
+# tør kørsel: bevis, intet ændret, udskriften privat (0600)
+r=$(prod "" "$tmp/godk.json") || { echo "$r" >&2; fail "P: den tørre kørsel fejlede"; }
+har "$r" "STEDER_FASE4_BEVIS tilstand=sammenlign input=$INPUT plan=$PLAN_SHA " "P: den tørre kørsel skal vise beviset"
+har "$r" "TOER_KOERSEL_OK" "P: den tørre kørsel skal melde TOER_KOERSEL_OK"
+! grep -qE 'STEDER_FASE4_(KVITTERING|FACIT) ' <<<"$r" || fail "P: kvitteringer må ikke vises"
+[ "$(aftryk "${name}_p")" = "$P_AFTRYK" ] || fail "P: den tørre kørsel ændrede basen"
+ls "$priv"/steder-fase4/koersel-*-toer.out >/dev/null 2>&1 || fail "P: den tørre kørsels udskrift mangler"
+# prod-kørsel: backup (markør, 0600), bevis, 14 sæt; udskriften er fortryd.py's input og giver domænet tilbage
+r=$(prod "" "$tmp/godk.json" --jeg-mener-det) || { echo "$r" >&2; fail "P: --jeg-mener-det fejlede"; }
+har "$r" "STEDER_FASE4_BEVIS tilstand=sammenlign input=$INPUT plan=$PLAN_SHA " "P: kørslen skal vise beviset"
+har "$r" "DEPLOY_OK" "P: kørslen skal melde DEPLOY_OK"
+! grep -qE 'STEDER_FASE4_(KVITTERING|FACIT) ' <<<"$r" || fail "P: kvitteringer må ikke vises"
+permis() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+MARK=$(ls "$priv"/steder-fase4/backup-*.markoer 2>/dev/null | head -1)
+[ -n "$MARK" ] || fail "P: backup-markøren mangler"
+[ "$(permis "$MARK")" = 600 ] || fail "P: backup-markøren er ikke 0600"
+POUT=$(ls "$priv"/steder-fase4/koersel-*-prod.out 2>/dev/null | head -1)
+[ -n "$POUT" ] && [ "$(permis "$POUT")" = 600 ] || fail "P: kørslens udskrift mangler eller er ikke 0600"
+[ "$(a "${name}_p" "SELECT count(*) FROM public.change_set WHERE operation = 'steder' AND actor_id = '$RED_UID'")" = 14 ] || fail "P: ventede 14 steder-sæt"
+[ "$(dom "${name}_p")" != "$FOER_DOM" ] || fail "P: kørslen ændrede intet"
+python3 -I tools/steder-fase4/fortryd.py "$POUT" "$priv/ud/plan.json" "$tmp/foer.json" "$priv/ud/fortryd_p.sql" >/dev/null \
+  || fail "P: fortryd.py afviste skabelonens udskrift"
+r=$(koer "${name}_p" -1 -f "$priv/ud/fortryd_p.sql") || { echo "$r" >&2; fail "P: fortrydelsen af prod-kørslen fejlede"; }
+[ "$(tail -1 <<<"$r")" = "STEDER_FASE4_FORTRYDT saet=14" ] || fail "P: ventede STEDER_FASE4_FORTRYDT saet=14"
+[ "$(dom "${name}_p")" = "$FOER_DOM" ] || fail "P: domænet er ikke lig før-kopien efter fortrydelsen"
+ok+=(P)
 
 # --- U: uid uden redaktionsprofil ------------------------------------------------------------------------------------
 out=$(gen "$priv/ud_u" "$UDEN_UID") || { echo "$out" >&2; fail "U: generer.py fejlede"; }

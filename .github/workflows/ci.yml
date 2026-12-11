@@ -831,7 +831,10 @@ jobs:
         # Genererer plan.json og datablok.sql med tools/steder-fase4/generer.py (python3 -I, kun stdlib) af en opdigtet
         # fixtur (tests/sql/fixtures/steder-fase4/) og kører blokken på en frisk base: skrive-tilstand med efterkontrol,
         # facit uafhængig af sekvenserne, STEDER_FASE4_TILSTAND, _IKKE_EN_TRANSAKTION, _STANDARD_STRINGS og _AKTOER.
-        run: bash tests/sql/test-steder-fase4.sh ci_steder_fase4
+        # Scenarie P kører prod-skabelonen (tools/steder-fase4/prod.zsh.skabelon) og kræver zsh.
+        run: |
+          sudo apt-get install -y zsh
+          bash tests/sql/test-steder-fase4.sh ci_steder_fase4
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
