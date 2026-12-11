@@ -1,0 +1,23 @@
+import { buildModel } from '@daa/core';
+import { hjemEtiket, hjemMaal } from '../hjem';
+import { useStore } from '@/store/useStore';
+
+test('hjemknappens tekst følger træet og den valgte rolle', () => {
+  expect(hjemEtiket('dit', 'mig')).toBe('★ Til dig');
+  expect(hjemEtiket('dit', 'forfar')).toBe('★ Til din forfar');
+  expect(hjemEtiket('slaegt', 'mig')).toBe('Til stamfaderen');
+});
+
+test('Dit stamtræ har intet hjem uden en identitet', () => {
+  expect(hjemMaal({ ...useStore.getInitialState(), meId: null }, 'dit')).toBeNull();
+});
+
+test('Slægtens stamtræ går til stamfaderen', () => {
+  const model = buildModel({
+    persons: [{ id: '1', name: 'Alma Prøvesen' }, { id: '2', name: 'Bertel Eksempelsen' }]
+      .map((p) => ({ ...p, born: null, died: null, years: '', title: '', bio: '', privat: false })),
+    unions: [{ id: 'u1', p1: '2', p2: null, p2_name: null, year: null }],
+    parentChild: [{ child: '1', parent: '2', union: 'u1' }],
+  });
+  expect(hjemMaal({ ...useStore.getInitialState(), model, rootId: '1' }, 'slaegt')).toBe('2');
+});

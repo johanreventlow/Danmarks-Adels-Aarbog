@@ -17,11 +17,12 @@ import { TopBar } from '@/components/TopBar';
 import { BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
+import { hjemEtiket, hjemMaal, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { selectDitFokus, selectMeId, useStore } from '@/store/useStore';
+import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 // Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
@@ -68,7 +69,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const senestSet = useStore((s) => s.senestSet);
   const setFocus = useStore((s) => s.setFocus);
   const [gaaTilAaben, setGaaTilAaben] = useState(false);
-  const fokusId = useStore((s) => trae === 'dit' ? selectDitFokus(s) : s.focusId);
+  const fokusId = useStore((s) => traeSlot(s, trae).focusId);
   const fokusperson = fokusId ? model?.byId[fokusId] : undefined;
   const startperson = startId ? model?.byId[startId] : undefined;
   const foersteGang = trae === 'dit' && !offlineMedGemtValg && !(meId && model?.byId[meId]);
@@ -81,12 +82,12 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     : [], [model, meId, meRolle, trae, rootId, senestSet]);
   const [fraAaben, setFraAaben] = useState(false);
   const [feltH, setFeltH] = useState(0);
-  const visSammenligning = trae === 'dit' && erAktiv && variant === 'A' && !!startperson;
+  const visSammenligning = trae === 'dit' && erAktiv && (variant === 'A' || !!vej) && !!startperson;
 
   const aabnGaaTil = () => setGaaTilAaben(true);
-  const kontroller = model && (
+  const kontroller = trae === 'slaegt' && model && (
     <View style={styles.controls}>
-      {trae === 'slaegt' && startperson ? (
+      {startperson ? (
         <View style={styles.startFra}>
           <Mono color={Colors.goldInk} style={styles.viser}>Viser</Mono>
           <Serif size={Type.body.fontSize} numberOfLines={1} style={{ flex: 1 }}>{startperson.name}</Serif>
@@ -95,11 +96,6 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
           </Pressable>
         </View>
       ) : null}
-      <View style={styles.segment}>
-        <Segment label="Fokus" active={variant === 'A'} onPress={() => setVariant('A')} />
-        <Segment label="Kolonner" active={variant === 'B'} onPress={() => setVariant('B')} />
-        <Segment label="Spor" active={variant === 'C'} onPress={() => setVariant('C')} />
-      </View>
       {linjeList.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.linjeRow}>
           <LinjeChip label="Hele slægten" active={!activeLinje} onPress={() => clearLinje()} />
@@ -139,17 +135,17 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
           )}
 
           {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
-          {!model || !erAktiv ? null : variant === 'A' && vej ? (
+          {!model || !erAktiv ? null : vej ? (
             <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} feltH={feltH} />
           ) : (
             <>
-              {trae === 'dit' && kontroller}
+              {variant !== 'A' && <TraeKnap label="‹ Fokus" onPress={() => setVariant('A')} />}
               {variant === 'B' ? <VariantB model={model} insets={insets} /> :
                 variant === 'C' ? (
                   <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson}
                     linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 ) :
-                  <VariantA model={model} insets={insets} feltH={visSammenligning ? feltH : 0} />}
+                  <VariantA trae={trae} model={model} insets={insets} feltH={visSammenligning ? feltH : 0} />}
             </>
           )}
           {visSammenligning && (
@@ -165,10 +161,19 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
 }
 
 // ── Variant A · Fokus ────────────────────────────────────────────────────────
-function VariantA({ model, insets, feltH }: { model: Model; insets: { bottom: number }; feltH: number }) {
+function VariantA({ trae, model, insets, feltH }: {
+  trae: TraeNoegle; model: Model; insets: { bottom: number }; feltH: number;
+}) {
   const router = useRouter();
   const focusId = useStore((s) => s.focusId);
   const setFocus = useStore((s) => s.setFocus);
+  const setVariant = useStore((s) => s.setVariant);
+  const gaaHjem = useStore((s) => s.gaaHjem);
+  const hjem = useStore((s) => hjemMaal(s, trae));
+  const meRolle = useStore((s) => s.meRolle);
+  const hjemMangler = useStore((s) => s.source !== 'live' && s.harGemtMe);
+  const offlineHjem = trae === 'dit' && hjemMangler && (!hjem || !model.byId[hjem]);
+  const visHjem = trae === 'dit' && (offlineHjem || (!!hjem && hjem !== focusId));
   const view = useMemo(() => (focusId ? treeFocusA(model, focusId) : null), [model, focusId]);
   const fam = useMemo(() => (view?.focus ? byggFokusRaekker(model, view.focus.id) : null), [model, view]);
   const bedste = useMemo(() => (fam ? bedsteforaeldre(model, fam.foraeldre) : []), [model, fam]);
@@ -232,13 +237,21 @@ function VariantA({ model, insets, feltH }: { model: Model; insets: { bottom: nu
           {fam.foraeldre.length ? <Connector height={18} /> : null}
         </>
       ) : null}
-      <CenterKicker text="Denne generation ◂ ▸" style={{ marginVertical: 8 }} />
+      <CenterKicker text="Denne generation" style={{ marginVertical: 8 }} />
       <ScrollView ref={raekkeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingHorizontal: 2, paddingBottom: 6 }}
         onLayout={(e) => { raekkeBredde.current = e.nativeEvent.layout.width; centrer(focusId, false); }}>
         {(fam?.soeskende ?? []).map(({ person: s, halv, konf, iFokus }) => (
           <SiblingCard key={s.id} onLayout={(x, w) => { kortPos.current[s.id] = { x, w }; if (s.id === focusId) centrer(s.id, false); }} person={s} childCount={childrenOf(model, s.id).length} kunI={kunIAeldreTekst(model, s.id)?.maerke} kunIFejl={kunIAeldreTekst(model, s.id)?.fejl} titel={traeTitel(model, s.id)} halv={halv} konf={konf} selected={iFokus} onFocus={() => (iFokus ? router.push(`/person/${s.id}`) : setFocus(s.id))} onOpen={() => router.push(`/person/${s.id}`)} />
         ))}
       </ScrollView>
+      <View style={styles.turRaekke}>
+        <TraeKnap label="Spor" onPress={() => setVariant('C')} />
+        <TraeKnap label="Slægtled" onPress={() => setVariant('B')} />
+        {visHjem && (
+          <TraeKnap label={offlineHjem ? '★ Du findes ikke i eksemplet' : hjemEtiket(trae, meRolle)}
+            disabled={offlineHjem} onPress={() => gaaHjem(trae)} />
+        )}
+      </View>
       {/* Ægteskaber og børn pr. ægteskab fra @daa/core's byggFokusRaekker — samme rækker som personskærmen og web's
           fokus-stamtræ: alle ægteskaber på ⚭-linjen, og ved flere ægteskaber en overskrift »Med …« over hver børneflok
           (bogens rækkefølge); børn uden kendt ægteskab samles under »Ægteskab ikke angivet« med bogens forbehold. */}
@@ -668,10 +681,11 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
 
 // ── Delte små komponenter ────────────────────────────────────────────────────
 
-function Segment({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+function TraeKnap({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable onPress={onPress} style={[styles.seg, active && styles.segActive]}>
-      <BtnLabel size={12.5} color={active ? Colors.bordeaux : Colors.inkMuted}>{label}</BtnLabel>
+    <Pressable onPress={onPress} accessibilityRole="button" disabled={disabled}
+      accessibilityState={{ disabled }} style={styles.traeKnap}>
+      <BtnLabel size={12.5} color={disabled ? Colors.inkMuted : Colors.bordeaux}>{label}</BtnLabel>
     </Pressable>
   );
 }
@@ -729,9 +743,12 @@ const styles = StyleSheet.create({
   },
   startnavn: { flexShrink: 1 },
   controls: { paddingHorizontal: Space[4], paddingBottom: Space[2] },
-  segment: { flexDirection: 'row', backgroundColor: Colors.surfaceSunken, borderRadius: Radius.field, padding: Space[1], gap: Space[1] },
-  seg: { flex: 1, minHeight: NavigationSize.pressTarget, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.badge },
-  segActive: { backgroundColor: Colors.surfaceRaised, ...Shadow.card },
+  turRaekke: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
+  traeKnap: {
+    minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget, alignSelf: 'flex-start',
+    alignItems: 'center', justifyContent: 'center', paddingHorizontal: Space[3],
+    backgroundColor: Colors.surfaceSunken, borderRadius: Radius.field,
+  },
   linjeRow: { gap: Space[2], paddingTop: Space[2], paddingRight: Space[4] },
   linjeChip: {
     minHeight: NavigationSize.pressTarget, justifyContent: 'center', paddingHorizontal: Space[3],

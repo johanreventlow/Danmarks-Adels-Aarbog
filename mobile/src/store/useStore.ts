@@ -1,6 +1,7 @@
 // Global app-store (Zustand). Holder data-laget (model + aux) og app-tilstand der IKKE er
 // navigation (Expo Router styrer ruter): focus, variant, aktiv linje, "mig", slægtskab,
 // søge-/bladre-tilstand. buildModel kaldes eksplicit her efter load (advisor 2026-06-23).
+import { hjemMaal } from '@/data/hjem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
@@ -130,7 +131,7 @@ export type BrowseSort = 'alpha' | 'born';
 export type TraeNoegle = 'dit' | 'slaegt';
 export type MeRolle = 'mig' | 'forfar';
 
-type TraeTilstand = {
+export type TraeTilstand = {
   focusId: string | null;
   variant: TreeVariant;
   activeLinje: string | null;
@@ -247,6 +248,7 @@ export type State = TraeTilstand & {
   setDitStart: (id: string | null) => void;
   setDitTil: (id: string | null) => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
+  gaaHjem: (trae: TraeNoegle) => void;
   setFocus: (id: string, trae?: TraeNoegle) => void;
   setVariant: (v: TreeVariant) => void;
   selectAncestor: (depth: number, id: string) => void;
@@ -560,6 +562,11 @@ export const useStore = create<State>((set, get) => ({
       aktivtTrae: noegle,
       traeer: { ...traeer, [aktivtTrae]: { focusId, variant, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } },
     });
+  },
+
+  gaaHjem: (trae) => {
+    const id = hjemMaal(get(), trae);
+    if (id) get().setFocus(id, trae);
   },
 
   // Ekstern navigation (sidebar/detalje) → ankeret flytter til den nye person + drill nulstilles.

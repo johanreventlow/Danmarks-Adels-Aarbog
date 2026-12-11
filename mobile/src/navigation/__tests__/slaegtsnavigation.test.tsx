@@ -518,7 +518,7 @@ test.each([
 ])('første gang gemmer »%s« person og rolle og starter træet dér', async (knap, rolle) => {
   const view = await vis('/dit-stamtrae');
   expect(view.getByText('Hvem er du i Aarbogen?')).toBeOnTheScreen();
-  expect(view.queryByText('Fokus')).toBeNull();
+  expect(view.queryByRole('button', { name: 'Spor' })).toBeNull();
   fireEvent.press(view.getByRole('button', { name: knap }));
   fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Bertel');
   await act(async () => fireEvent.press(view.getByText('Bertel Eksempelsen')));
@@ -553,10 +553,11 @@ test('Dit stamtræ viser offline-visningen ved et gemt valg uden for eksempeldat
   const view = await vis('/dit-stamtrae');
   expect(useStore.getState().meId).toBe('uden-for-eksempeldata');
   expect(view.queryByText('Hvem er du i Aarbogen?')).toBeNull();
-  expect(view.getByText('Fokus')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Spor' })).toBeOnTheScreen();
 
   await act(async () => useStore.getState().setMe(null));
   expect(view.queryByText('Hvem er du i Aarbogen?')).toBeNull();
+  expect(view.getByRole('button', { name: '★ Du findes ikke i eksemplet', disabled: true })).toBeOnTheScreen();
 });
 
 test('Min side kan skifte person og rolle, som menuen viser', async () => {
@@ -643,9 +644,9 @@ test('ukendt forbindelse forklares, og Ryd valget viser træet igen', async () =
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae?til=505');
   expect(view.getByText('Ingen blodsforbindelse i Aarbogen')).toBeOnTheScreen();
-  expect(view.queryByText('Fokus')).toBeNull();
+  expect(view.queryByRole('button', { name: 'Spor' })).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Ryd valget' }));
-  expect(view.getByText('Fokus')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Spor' })).toBeOnTheScreen();
   expect(view.queryByText('Ingen blodsforbindelse i Aarbogen')).toBeNull();
 });
 
@@ -679,7 +680,7 @@ test('et til-link til en ukendt person viser træet frem for et gammelt svar', a
   const view = await vis('/dit-stamtrae?til=202');
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
   await act(async () => router.setParams({ til: 'ukendt-id' }));
-  expect(view.getByText('Fokus')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Spor' })).toBeOnTheScreen();
   expect(view.queryByText('JA · 3 LED')).toBeNull();
 });
 
@@ -736,7 +737,7 @@ test('Vis i stamtræ fra en stis personside rydder sammenligningen og flytter Di
   expect(view.getPathnameWithParams()).toBe('/dit-stamtrae');
   expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
   expect(selectDitFokus(useStore.getState())).toBe('404');
-  expect(view.getByText('Fokus')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Spor' })).toBeOnTheScreen();
   expect(view.queryByText('JA · 3 LED')).toBeNull();
 });
 
@@ -751,7 +752,7 @@ test('en ny identitet efter fjernet markering starter i træet uden det tidliger
   fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Bertel');
   await act(async () => fireEvent.press(view.getByRole('button', { name: 'Bertel Eksempelsen' })));
   expect(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' })).toBeOnTheScreen();
-  expect(view.getByText('Fokus')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Spor' })).toBeOnTheScreen();
   await act(async () => router.push('/person/202'));
   fireEvent.press(view.getByText('Slægtskab'));
   expect(view.getByText('Det er dig selv')).toBeOnTheScreen();
@@ -862,4 +863,50 @@ test('Gå til person flytter fokus, men ikke sammenligningens Fra', async () => 
   expect(selectDitFokus(useStore.getState())).toBe('303');
   expect(useStore.getState().ditStartId).toBeNull();
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
+});
+
+test('Dit stamtræ åbner Slægtled fra Fokus og kan vende tilbage uden linjeknapper', async () => {
+  const foerste = 'slaegt:1:lineage:1:scheme:canonical';
+  const anden = 'slaegt:1:lineage:2:scheme:canonical';
+  useStore.setState({
+    meId: '101',
+    model: {
+      ...stitrae,
+      lineage: {
+        byPerson: { '101': [foerste], '404': [anden] },
+        navn: {},
+        list: [
+          { linje: foerste, navn: 'Prøvelinjen', count: 1, headId: '101' },
+          { linje: anden, navn: 'Papirlinjen', count: 1, headId: '404' },
+        ],
+      },
+    },
+  });
+  const view = await vis('/dit-stamtrae');
+  for (const tekst of ['Kolonner', 'Hele slægten', 'Prøvelinjen', 'Papirlinjen']) {
+    expect(view.queryByText(tekst)).toBeNull();
+  }
+  expect(view.getByRole('button', { name: 'Spor' })).toBeOnTheScreen();
+  fireEvent.press(view.getByRole('button', { name: 'Slægtled' }));
+  expect(view.queryByRole('button', { name: 'Er vi i familie med …?' })).toBeNull();
+  fireEvent.press(view.getByRole('button', { name: '‹ Fokus' }));
+  expect(view.getByText('Denne generation')).toBeOnTheScreen();
+});
+
+test('Til dig går til identiteten, når fokus og Fra er to andre personer', async () => {
+  useStore.setState({ model: stitrae, focusId: '303', meId: '101', ditStartId: '404' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: '★ Til dig' }));
+  expect(selectDitFokus(useStore.getState())).toBe('101');
+  expect(useStore.getState().ditStartId).toBe('404');
+  expect(view.queryByRole('button', { name: '★ Til dig' })).toBeNull();
+});
+
+test('et til-link viser svaret, når Dit stamtræ står i Spor', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByText('Spor'));
+  await act(async () => router.setParams({ til: '202' }));
+  expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
 });
