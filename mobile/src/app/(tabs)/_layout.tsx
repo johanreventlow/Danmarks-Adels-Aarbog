@@ -8,6 +8,7 @@ import { MenuDrawer } from '../../components/MenuDrawer';
 import { SkjoldIcon } from '../../components/SkjoldIcon';
 import { AabnSlaegtArk, SlaegtArk } from '../../components/SlaegtArk';
 import { AabnMenu } from '../../components/TabTopBar';
+import { TraeIcon } from '../../components/TraeIcon';
 import { Border, Colors, Fonts } from '../../theme/tokens';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -64,7 +65,7 @@ export default function TabsLayout() {
           />
           <Tabs.Screen
             name="dit-stamtrae"
-            options={{ title: 'Dit stamtræ', tabBarIcon: tabIcon('git-network-outline') }}
+            options={{ title: 'Dit stamtræ', tabBarIcon: TraeIcon }}
           />
           <Tabs.Screen name="kort-her" options={{ title: 'Kort', tabBarIcon: tabIcon('map-outline') }} />
           <Tabs.Screen name="soeg" options={{ title: 'Søg', tabBarIcon: tabIcon('search-outline') }} />
