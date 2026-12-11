@@ -13,6 +13,16 @@
 #   A-fortryd  fortryd.py af A1-kvitteringerne: hele kørslen (14 sæt) giver domænet tilbage (md5 af place, navneformer,
 #       koblinger, fakta og godser lig før-kopien); samme fil igen afvises; én afgørelse (--afgoerelse) fortryder kun sine
 #       sæt; en afvigelse på et berørt sted stopper fortrydelsen (STEDER_FASE4_EFTER: fortryd);
+#   A2  generalprøvens facit (generer.py --facit/--facit-sql) mod en kopi med forskudte sekvenser og en anden fysisk
+#       rækkefølge af en kildes fakta: sammenligningstilstand, bevis med tilstand=sammenlign; kontrol af, at faktahændelsernes
+#       seq-rækkefølge faktisk er en anden end i A1 (ellers er scenariet ugyldigt);
+#   A-kaede  hver afgørelse fortrydes for sig (senest udførte først) -> domænet lig før-kopien;
+#   A-afvigelse  en række i en afgørelses omfang ændres efter kørslen -> dens fortrydelse stopper med EFTER: fortryd;
+#   B   et faktum flyttet ind på en kilde efter foer.json -> STEDER_FASE4_FOERBILLEDE, intet ændret;
+#   C   facit med én ændret digest -> STEDER_FASE4_EFTER: kald, intet ændret;
+#   F   synlighed: levende/privat faktum har detaljer, anon ser præcis den offentlige mængde; en plan, der gør det levende
+#       faktum offentligt, stoppes (STEDER_FASE4_EFTER: gdpr);
+#   M   sammenlægning ind i et sted under et nyt sted (egen plan): generalprøve, derefter sammenligning med forskudte sekvenser;
 #   G   efter A1 slettes personen bag et flyttet faktum helt (red_slet_person_helt) → fortrydelsen afvises med
 #       STEDER_FASE4_FORTRYD_KVITTERING, intet fortrudt;
 #   D   uden facit og uden flag → STEDER_FASE4_TILSTAND, intet ændret;
@@ -125,8 +135,44 @@ har "$(tail -1 <<<"$r2")" "$BEVIS_SKRIV " "A1: bevis på kopien med forskudte se
 [ "$(grep '^STEDER_FASE4_KVITTERING ' <<<"$r" | awk '{print $NF}')" != "$(grep '^STEDER_FASE4_KVITTERING ' <<<"$r2" | awk '{print $NF}')" ] \
   || fail "A1: kvitteringsdigesten skal følge de rigtige id'er"
 ok+=(A1)
-printf '%s\n' "$r" | grep '^STEDER_FASE4_KVITTERING ' > "$tmp/kvit.txt"   # A1-kørslens kvitteringer (fra a1, ikke a1b)
+# A1-kørslens kvitteringer og bevis (fra a1, ikke a1b) er fortrydelsens input; hele udskriften er facittens kilde.
+printf '%s\n' "$r" | grep -E '^STEDER_FASE4_(KVITTERING|BEVIS) ' > "$tmp/kvit.txt"
 KVIT="$tmp/kvit.txt"
+printf '%s\n' "$r" > "$tmp/a1.out"
+python3 -I "$GEN" --facit "$tmp/a1.out" "$priv/facit/facit.json" >/dev/null || fail "facit.json kunne ikke laves af A1-udskriften"
+python3 -I "$GEN" --facit-sql "$priv/facit/facit.json" "$priv/facit/facit.sql" >/dev/null || fail "facit.sql kunne ikke laves"
+FACITSQL="$priv/facit/facit.sql"
+# Sammenligningstilstand: facit.sql og blokken i samme transaktion (ingen generalprøve-flag).
+sammenlign() { koer "$1" -1 -f "$FACITSQL" -f "${2:-$BLOK}"; }
+BEVIS_SAML="STEDER_FASE4_BEVIS tilstand=sammenlign input=$INPUT plan=$PLAN_SHA kald=18 saet=14 "
+# Hændelsesrækkefølgen (seq) for fakta i sammenlægningen af sted -5 (kilde med tre fakta).
+fakta_orden() {
+  a "$1" "SELECT string_agg(ce.row_pk->>'id', ',' ORDER BY ce.seq) FROM public.change_event ce
+          JOIN public.change_set cs ON cs.id = ce.change_set_id
+          WHERE cs.operation = 'steder' AND cs.summary LIKE 'Lagde sted -5 (%' AND ce.tabel = 'fact'"
+}
+ORDEN_A1=$(fakta_orden "${name}_a1")
+[ "$(tr ',' '\n' <<<"$ORDEN_A1" | wc -l | tr -d ' ')" -ge 3 ] || fail "A1: sammenlægningen af -5 skal have mindst tre faktahændelser (${ORDEN_A1})"
+
+# --- A2: sammenligning mod facit på en kopi med forskudte sekvenser og en anden fysisk rækkefølge af kildens fakta ------
+ny "${name}_a2"
+a "${name}_a2" "SELECT setval(pg_get_serial_sequence('public.place','id'), nextval(pg_get_serial_sequence('public.place','id')) + 17),
+                       setval(pg_get_serial_sequence('public.place_navneform','id'), nextval(pg_get_serial_sequence('public.place_navneform','id')) + 17)" >/dev/null
+# De første fakta på kilden (-108, -109) flyttes væk og tilbage: en UPDATE uden værdiændring er HOT, bevarer indeksposten
+# (og dermed rækkefølgen) og flytter intet; ændringen af det indekserede sted_id giver nye tupler bagerst, så writerens
+# masse-UPDATE møder dem i en anden orden. Værdierne er de samme bagefter (triggere slået fra, så omskrivningen ikke selv
+# bliver en ændringshændelse).
+a "${name}_a2" "SET session_replication_role = replica; UPDATE public.fact SET sted_id = -1 WHERE id IN (-108, -109); UPDATE public.fact SET sted_id = -5 WHERE id IN (-108, -109)" >/dev/null
+A2_AFTRYK_FOER=$(dom "${name}_a2")
+[ "$A2_AFTRYK_FOER" = "$FOER_DOM" ] || fail "A2: omskrivningen ændrede domænet"
+r=$(sammenlign "${name}_a2") || { echo "$r" >&2; fail "A2: blokken i sammenligningstilstand fejlede"; }
+har "$(tail -1 <<<"$r")" "$BEVIS_SAML" "A2: bevislinjen (sammenlign) mangler eller har forkerte tal"
+[ "$(grep -c '^STEDER_FASE4_FACIT ' <<<"$r")" = 0 ] || fail "A2: sammenligningstilstand må ikke skrive FACIT-linjer"
+ORDEN_A2=$(fakta_orden "${name}_a2")
+[ -n "$ORDEN_A2" ] && [ "$ORDEN_A2" != "$ORDEN_A1" ] \
+  || fail "A2: scenariet er ugyldigt, faktahændelsernes rækkefølge er den samme som i A1 ($ORDEN_A1 / $ORDEN_A2)"
+[ "$(dom "${name}_a2")" != "$FOER_DOM" ] || fail "A2: blokken ændrede intet"
+ok+=(A2)
 
 # --- A-fortryd: hele kørslen fortrydes fra kvitteringen; domænet er lig før-kopien --------------------------------------
 fort() { python3 -I tools/steder-fase4/fortryd.py "$KVIT" "$priv/ud/plan.json" "$tmp/foer.json" "$@"; }
@@ -166,6 +212,62 @@ har "$r" "STEDER_FASE4_EFTER: fortryd sted" "A-fortryd: ventede STEDER_FASE4_EFT
 [ "$(a "${name}_ax" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 0 ] || fail "A-fortryd: afvist fortrydelse skrev alligevel"
 ok+=(A-fortryd)
 
+# --- A-kaede: hver afgørelse fortrydes for sig, senest udførte først (efter sit sidste sæt); domænet er lig før-kopien ----
+kopi "${name}_a1" "${name}_ak"
+awk '$1 == "STEDER_FASE4_KVITTERING" {sidste[$3] = $4} END {for (x in sidste) print sidste[x], x}' "$KVIT" | sort -rn | awk '{print $2}' > "$tmp/afgoerelser.txt"
+[ "$(wc -l < "$tmp/afgoerelser.txt" | tr -d ' ')" -ge 8 ] || fail "A-kaede: for få afgørelser i kvitteringen"
+i=0
+while IFS= read -r afg; do
+  i=$((i+1))
+  python3 -I tools/steder-fase4/fortryd.py "$KVIT" "$priv/ud/plan.json" "$tmp/foer.json" "$priv/kaede/$i.sql" --afgoerelse "$afg" >/dev/null \
+    || fail "A-kaede: fortryd.py fejlede for afgørelse $afg"
+  n=$(awk -v a="$afg" '$1 == "STEDER_FASE4_KVITTERING" && $3 == a' "$KVIT" | wc -l | tr -d ' ')
+  r=$(koer "${name}_ak" -1 -f "$priv/kaede/$i.sql") || { echo "$r" >&2; fail "A-kaede: afgørelse $afg kunne ikke fortrydes"; }
+  [ "$(tail -1 <<<"$r")" = "STEDER_FASE4_FORTRYDT saet=$n" ] || { echo "$r" >&2; fail "A-kaede: afgørelse $afg: ventede saet=$n"; }
+done < "$tmp/afgoerelser.txt"
+[ "$(a "${name}_ak" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 14 ] || fail "A-kaede: ventede 14 fortryd-sæt"
+[ "$(dom "${name}_ak")" = "$FOER_DOM" ] || fail "A-kaede: domænerækkerne er ikke lig før-kopien efter fortrydelse én for én"
+ok+=(A-kaede)
+
+# --- A-afvigelse: en række i en afgørelses eget omfang ændres efter kørslen -> dens fortrydelse stopper, intet fortrudt ----
+# Afgørelsen for sted -6 (pr_faktum til -4) har -4 i sit omfang (faktaenes mål). Ingen af dens egne sæt skriver stedet -4,
+# så writeren (red_fortryd_change_set) ser ingen afvigelse; først blokkens efterkontrol mod foer.json finder, at -4 ikke er
+# som før kørslen: STEDER_FASE4_EFTER: fortryd sted. Havde et af afgørelsens egne sæt rørt rækken, var det writerens egen
+# afvigelsesfejl, der stoppede (ikke blokkens).
+awk '$1 == "STEDER_FASE4_KVITTERING" && $3 == "-6"' "$KVIT" | grep -q . || fail "A-afvigelse: afgørelsen -6 har ingen sæt i kvitteringen"
+kopi "${name}_a1" "${name}_an"
+a "${name}_an" "UPDATE public.place SET navn = navn || ' x' WHERE id = -4" >/dev/null
+AN_AFTRYK=$(aftryk "${name}_an")
+out=$(fort "$priv/ud/fortryd_6.sql" --afgoerelse -6) || { echo "$out" >&2; fail "A-afvigelse: fortryd.py fejlede"; }
+if r=$(koer "${name}_an" -1 -f "$priv/ud/fortryd_6.sql"); then echo "$r" >&2; fail "A-afvigelse: fortrydelsen skulle stoppe"; fi
+har "$r" "STEDER_FASE4_EFTER: fortryd sted -4" "A-afvigelse: ventede STEDER_FASE4_EFTER: fortryd sted -4"
+[ "$(aftryk "${name}_an")" = "$AN_AFTRYK" ] || fail "A-afvigelse: den afviste fortrydelse ændrede basen"
+ok+=(A-afvigelse)
+
+# --- B: et faktum flyttet ind på en sammenlægningskilde efter foer.json -> FOERBILLEDE, intet ændret --------------------
+ny "${name}_b"
+a "${name}_b" "SET session_replication_role = replica; UPDATE public.fact SET sted_id = -5 WHERE id = -101" >/dev/null
+B_AFTRYK=$(aftryk "${name}_b")
+if r=$(sammenlign "${name}_b"); then echo "$r" >&2; fail "B: blokken skulle fejle"; fi
+har "$r" "STEDER_FASE4_FOERBILLEDE: fakta -101" "B: ventede STEDER_FASE4_FOERBILLEDE: fakta -101"
+[ "$(aftryk "${name}_b")" = "$B_AFTRYK" ] || fail "B: basen er ændret"
+ok+=(B)
+
+# --- C: facit med én ændret digest -> EFTER: kald, intet ændret ---------------------------------------------------------
+python3 -I -c 'import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"\x27([0-9a-f]{32})\x27\)", s)
+d = m.group(1)
+n = ("0" if d[0] != "0" else "1") + d[1:]
+open(sys.argv[2], "w", encoding="utf-8").write(s[:m.start(1)] + n + s[m.end(1):])' "$FACITSQL" "$tmp/facit_c.sql"
+! cmp -s "$FACITSQL" "$tmp/facit_c.sql" || fail "C: facit-filen blev ikke ændret"
+ny "${name}_c"
+if r=$(koer "${name}_c" -1 -f "$tmp/facit_c.sql" -f "$BLOK"); then echo "$r" >&2; fail "C: blokken skulle fejle"; fi
+har "$r" "STEDER_FASE4_EFTER: kald" "C: ventede STEDER_FASE4_EFTER: kald"
+har "$r" "facit" "C: fejlen skal nævne facit"
+uaendret "${name}_c" C
+ok+=(C)
+
 # --- D: uden facit og uden flag --------------------------------------------------------------------------------------
 ny "${name}_d"
 if r=$(koer "${name}_d" -1 -f "$BLOK"); then echo "$r" >&2; fail "D: blokken skulle fejle"; fi
@@ -187,6 +289,38 @@ har "$r" "STEDER_FASE4_STANDARD_STRINGS" "E2: ventede STEDER_FASE4_STANDARD_STRI
 uaendret "${name}_e2" E2
 ok+=(E2)
 
+# --- F: synlighed. Det levende (-116) og det private (-113) faktum har detaljer i den privilegerede tabel; anon ser præcis
+# --- den offentlige mængde (afdøde, ikke-private personer), og blokken består; en plan, der kalder det levende faktum
+# --- offentligt, stoppes af den privilegerede kontrol.
+ny "${name}_f"
+r=$(sammenlign "${name}_f") || { echo "$r" >&2; fail "F: blokken fejlede"; }
+har "$(tail -1 <<<"$r")" "$BEVIS_SAML" "F: bevis (sammenlign)"
+har "$(tail -1 <<<"$r")" " detaljer=10 offentlige=8" "F: detaljer/offentlige i beviset"
+db="${name}_f"
+[ "$(a "$db" "SELECT count(*) FROM public.fact_steddetalje WHERE fact_id IN (-116,-113)")" = 2 ] \
+  || fail "F: det levende og det private faktum skal have detaljer i den privilegerede tabel"
+F_OFF=$(a "$db" "SELECT string_agg(d.fact_id::text, ',' ORDER BY d.fact_id) FROM public.fact_steddetalje d JOIN public.fact f ON f.id = d.fact_id
+                 JOIN public.person p ON f.subjekt_type = 'person' AND p.id = f.subjekt_id WHERE NOT p.levende AND NOT p.privat")
+[ "$(tr ',' '\n' <<<"$F_OFF" | wc -l | tr -d ' ')" = 8 ] || fail "F: ventede 8 offentlige detaljer efter personernes flag (${F_OFF})"
+[ "$(a "$db" "SELECT count(*) FROM public.fact_steddetalje")" = 10 ] || fail "F: ventede 10 detaljer i alt"
+anon=$(env -u PGOPTIONS psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" -c "SET ROLE anon" \
+  -c "SELECT string_agg(fact_id::text, ',' ORDER BY fact_id) FROM public.fact_steddetalje")
+[ "$anon" = "$F_OFF" ] || fail "F: anon ser ikke præcis den offentlige mængde (${anon} mod ${F_OFF})"
+case ",$anon," in *,-116,*|*,-113,*) fail "F: anon ser det levende eller det private faktums detalje";; esac
+# Planens offentlige mængde manipuleret til at omfatte det levende faktum -116.
+python3 -I -c 'import sys
+s = open(sys.argv[1], encoding="utf-8").read()
+i = s.index("-- 7. GDPR")
+k = s.index("\nEND ", i)
+ny = "(VALUES ((-116)::bigint, (\x27x\x27)::text), "
+open(sys.argv[2], "w", encoding="utf-8").write(s[:i] + s[i:k].replace("(VALUES ", ny) + s[k:])' "$BLOK" "$tmp/blok_f.sql"
+! cmp -s "$BLOK" "$tmp/blok_f.sql" || fail "F: den manipulerede blok er ikke ændret"
+ny "${name}_f2"
+if r=$(koer "${name}_f2" -1 -f "$FACITSQL" -f "$tmp/blok_f.sql"); then echo "$r" >&2; fail "F: den manipulerede plan skulle stoppes"; fi
+har "$r" "STEDER_FASE4_EFTER: gdpr -116" "F: ventede STEDER_FASE4_EFTER: gdpr -116"
+uaendret "${name}_f2" F
+ok+=(F)
+
 # --- G: personsletning efter kørslen fjerner hændelser fra et sæt -> fortryd afvises, intet fortrydes --------------------
 kopi "${name}_a1" "${name}_g"
 PID=$(a "${name}_g" "SELECT subjekt_id FROM public.fact WHERE id = -138")
@@ -201,11 +335,53 @@ psql_g -c "SELECT set_config('app.change_set_id', '', false)" -c "SELECT public.
   || fail "G: personsletningen fejlede"
 [ "$(a "${name}_g" "SELECT count(*) FROM public.person WHERE id = $PID")" = 0 ] || fail "G: personen findes stadig"
 G_AFTRYK=$(aftryk "${name}_g")
+# Kvitteringskontrollen går i kørselsrækkefølge og nævner det første sæt, hvis hændelser personsletningen har fjernet.
+saet_haendelser() { a "$1" "SELECT string_agg(cs.id || ':' || (SELECT count(*) FROM public.change_event e WHERE e.change_set_id = cs.id), ' ' ORDER BY cs.id) FROM public.change_set cs WHERE cs.operation = 'steder'"; }
+G_SAET=$(python3 -I -c 'import sys
+f = [x.split(":") for x in sys.argv[1].split()]
+e = [x.split(":") for x in sys.argv[2].split()]
+print(next((a[0] for a, b in zip(f, e) if a != b), ""))' "$(saet_haendelser "${name}_a1")" "$(saet_haendelser "${name}_g")")
+[ -n "$G_SAET" ] || fail "G: personsletningen ændrede ingen af sættenes hændelser"
 if r=$(koer "${name}_g" -1 -f "$FORTRYD"); then echo "$r" >&2; fail "G: fortrydelsen skulle afvises"; fi
-har "$r" "STEDER_FASE4_FORTRYD_KVITTERING" "G: ventede STEDER_FASE4_FORTRYD_KVITTERING"
+har "$r" "STEDER_FASE4_FORTRYD_KVITTERING $G_SAET" "G: ventede STEDER_FASE4_FORTRYD_KVITTERING $G_SAET"
 [ "$(aftryk "${name}_g")" = "$G_AFTRYK" ] || fail "G: den afviste fortrydelse ændrede basen"
 [ "$(a "${name}_g" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 0 ] || fail "G: noget blev fortrudt"
 ok+=(G)
+
+# --- M: sammenlægning, hvis mål ligger under et nyt sted oprettet i samme kørsel (Testborg -16 får det nye Testshire som
+# --- forælder; Ukendtrup -20 lægges sammen i den). Generalprøve på én kopi, sammenligning på en anden med forskudte sekvenser.
+# Et mål, der selv er nyt (red_opret_sted i samme kørsel), kan generatoren ikke udtrykke (sammenlægningens mål skal stå i
+# foer.json), og writeren afviser polymorfe henvisninger til kilden (PLACE_HAR_HENVISNINGER), så det er den nærmeste variant.
+python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["afgoerelser"].append({"place_id": -20, "navn": "Ukendtrup",
+  "forslag": {"handling": "sammenlaeg", "rent_navn": None, "sammenlaeg_med": -16, "type": None,
+              "foraelder": {"id": None, "navn": None}, "nye_steder": [], "fakta": [], "opgaver": []},
+  "afgoerelse": {"valg": "godkend", "tid": "2026-12-11T00:00:00Z"}})
+d["antal"] = len(d["afgoerelser"])
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)' "$FIX/afgoerelser.json" "$tmp/afgoerelser-m.json"
+out=$(python3 -I "$GEN" "$tmp/afgoerelser-m.json" "$FIX/samlet.json" "$FIX/afvigelser.json" "$tmp/foer.json" "$priv/ud_m" "$RED_UID") \
+  || { echo "$out" >&2; fail "M: generer.py fejlede"; }
+M_PLAN=$(sed -n 1p <<<"$out")
+[ "$M_PLAN" != "$PLAN_SHA" ] || fail "M: planen er den samme som A1's"
+M_BLOK="$priv/ud_m/datablok.sql"
+ny "${name}_m1"
+r=$(koer "${name}_m1" -1 -c "$FLAG" -f "$M_BLOK") || { echo "$r" >&2; fail "M: generalprøven fejlede"; }
+har "$(tail -1 <<<"$r")" "STEDER_FASE4_BEVIS tilstand=skriv " "M: bevis (skriv)"
+[ "$(a "${name}_m1" "SELECT count(*) FROM public.place WHERE id = -20")" = 0 ] || fail "M: kilden -20 findes stadig"
+[ "$(a "${name}_m1" "SELECT p.navn || '|' || p.id FROM public.place p WHERE p.id = (SELECT parent_id FROM public.place WHERE id = -16)" | cut -d'|' -f1)" = "Testshire" ] \
+  || fail "M: målet -16 skal have det nye Testshire som forælder"
+[ "$(a "${name}_m1" "SELECT count(*) FROM public.fact WHERE sted_id = -16")" = 6 ] || fail "M: ventede 6 fakta på målet -16 (eget + fem fra -20)"
+printf '%s\n' "$r" > "$tmp/m1.out"
+python3 -I "$GEN" --facit "$tmp/m1.out" "$priv/facit_m/facit.json" >/dev/null || fail "M: facit.json"
+python3 -I "$GEN" --facit-sql "$priv/facit_m/facit.json" "$priv/facit_m/facit.sql" >/dev/null || fail "M: facit.sql"
+ny "${name}_m2"
+a "${name}_m2" "SELECT setval(pg_get_serial_sequence('public.place','id'), nextval(pg_get_serial_sequence('public.place','id')) + 17),
+                       setval(pg_get_serial_sequence('public.place_navneform','id'), nextval(pg_get_serial_sequence('public.place_navneform','id')) + 17)" >/dev/null
+r2=$(koer "${name}_m2" -1 -f "$priv/facit_m/facit.sql" -f "$M_BLOK") || { echo "$r2" >&2; fail "M: sammenligningen mod facit fejlede på kopien med forskudte sekvenser"; }
+har "$(tail -1 <<<"$r2")" "STEDER_FASE4_BEVIS tilstand=sammenlign " "M: bevis (sammenlign)"
+har "$(tail -1 <<<"$r2")" "plan=$M_PLAN " "M: planens sha i beviset"
+ok+=(M)
 
 # --- U: uid uden redaktionsprofil ------------------------------------------------------------------------------------
 out=$(gen "$priv/ud_u" "$UDEN_UID") || { echo "$out" >&2; fail "U: generer.py fejlede"; }
