@@ -522,7 +522,7 @@ test.each([
   fireEvent.press(view.getByRole('button', { name: knap }));
   fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Bertel');
   await act(async () => fireEvent.press(view.getByText('Bertel Eksempelsen')));
-  expect(view.getByRole('button', { name: 'fra Bertel Eksempelsen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' })).toBeOnTheScreen();
   expect(selectDitFokus(useStore.getState())).toBe('202');
   expect(await AsyncStorage.getItem('daa_me_id')).toBe('202');
   expect(await AsyncStorage.getItem('daa_me_rolle')).toBe(rolle);
@@ -535,7 +535,7 @@ test('første gang kan man søge efter en person og derefter vælge rollen', asy
   fireEvent.press(view.getByText('Bertel Eksempelsen'));
   expect(await AsyncStorage.getItem('daa_me_id')).toBeNull();
   await act(async () => fireEvent.press(view.getByRole('button', { name: 'Det er min forfar' })));
-  expect(view.getByRole('button', { name: 'fra Bertel Eksempelsen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' })).toBeOnTheScreen();
   expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('forfar');
 });
 
@@ -562,10 +562,10 @@ test('Dit stamtræ viser offline-visningen ved et gemt valg uden for eksempeldat
 test('Min side kan skifte person og rolle, som menuen viser', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
-  fireEvent.press(view.getByRole('button', { name: 'fra Alma Prøvesen' }));
+  fireEvent.press(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' }));
   fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Carl');
   fireEvent.press(view.getByRole('button', { name: 'Carl Papirsen, ca. 1780–1845' }));
-  expect(view.getByRole('button', { name: 'fra Carl Papirsen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Carl Papirsen. Skift' })).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Åbn menu' }));
   expect(view.getByText('Det er dig: Alma Prøvesen')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('link', { name: 'Det er mig' }));
@@ -575,7 +575,7 @@ test('Min side kan skifte person og rolle, som menuen viser', async () => {
   await act(async () => fireEvent.press(view.getByText('Bertel Eksempelsen')));
   expect(view.getByText('Din forfar i Aarbogen: Bertel Eksempelsen')).toBeOnTheScreen();
   await act(async () => testRouter.back());
-  expect(view.getByRole('button', { name: 'fra Bertel Eksempelsen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' })).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Åbn menu' }));
   expect(view.getByText('Din forfar i Aarbogen: Bertel Eksempelsen')).toBeOnTheScreen();
 });
@@ -584,11 +584,11 @@ test('Start fra bevarer Senest set og bruger det nye startpunkt i svaret', async
   useStore.setState({ model: stitrae, meId: '101', senestSet: ['303'] });
   const view = await vis('/dit-stamtrae?til=202');
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
-  fireEvent.press(view.getByRole('button', { name: 'fra Alma Prøvesen' }));
+  fireEvent.press(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' }));
   expect(view.getByText('Start fra')).toBeOnTheScreen();
   expect(view.getByText('Senest set')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Senest set, Carl Papirsen, ca. 1780–1845' }));
-  expect(view.getByRole('button', { name: 'fra Carl Papirsen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Carl Papirsen. Skift' })).toBeOnTheScreen();
   expect(view.getByText('JA · 2 LED')).toBeOnTheScreen();
   expect(view.getByText('STARTPERSON')).toBeOnTheScreen();
   expect(selectDitFokus(useStore.getState())).toBe('101');
@@ -719,7 +719,7 @@ test('et korttryk flytter fokus, og Slægtskab fra profilen regnes stadig fra mi
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByText('Far ▲'));
   expect(selectDitFokus(useStore.getState())).toBe('303');
-  expect(view.getByRole('button', { name: 'fra Alma Prøvesen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
 
   fireEvent.press(view.getByText('Åbn profil ›'));
   expect(view.getPathname()).toBe('/person/303');
@@ -734,7 +734,7 @@ test('Vis i stamtræ fra en stis personside rydder sammenligningen og flytter Di
   fireEvent.press(view.getByRole('link', { name: 'FÆLLES ANE, Ditmer Stiborg' }));
   await act(async () => fireEvent.press(view.getByText('Vis i stamtræ')));
   expect(view.getPathnameWithParams()).toBe('/dit-stamtrae');
-  expect(view.getByRole('button', { name: 'fra Alma Prøvesen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
   expect(selectDitFokus(useStore.getState())).toBe('404');
   expect(view.getByText('Fokus')).toBeOnTheScreen();
   expect(view.queryByText('JA · 3 LED')).toBeNull();
@@ -750,7 +750,7 @@ test('en ny identitet efter fjernet markering starter i træet uden det tidliger
   fireEvent.press(view.getByRole('button', { name: 'Det er mig' }));
   fireEvent.changeText(view.getByPlaceholderText('Søg navn…'), 'Bertel');
   await act(async () => fireEvent.press(view.getByRole('button', { name: 'Bertel Eksempelsen' })));
-  expect(view.getByRole('button', { name: 'fra Bertel Eksempelsen' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' })).toBeOnTheScreen();
   expect(view.getByText('Fokus')).toBeOnTheScreen();
   await act(async () => router.push('/person/202'));
   fireEvent.press(view.getByText('Slægtskab'));
@@ -851,4 +851,15 @@ test('et til-link nulstiller Fra til dig', async () => {
   const view = await vis('/dit-stamtrae?til=202');
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
   expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
+});
+
+test('Gå til person flytter fokus, men ikke sammenligningens Fra', async () => {
+  useStore.setState({ model: stitrae, meId: '101', senestSet: ['303'] });
+  const view = await vis('/dit-stamtrae?til=202');
+  fireEvent.press(view.getByRole('button', { name: 'Gå til person. Viser Alma Prøvesen' }));
+  expect(view.getByText('Gå til person')).toBeOnTheScreen();
+  fireEvent.press(view.getByRole('button', { name: 'Senest set, Carl Papirsen, ca. 1780–1845' }));
+  expect(selectDitFokus(useStore.getState())).toBe('303');
+  expect(useStore.getState().ditStartId).toBeNull();
+  expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
 });

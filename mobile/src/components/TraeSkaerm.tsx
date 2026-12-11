@@ -21,7 +21,7 @@ import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
 import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, treeFocusA, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { selectMeId, useStore } from '@/store/useStore';
+import { selectDitFokus, selectMeId, useStore } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 // Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
@@ -58,7 +58,6 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
   const linjeByPerson = useMemo(() => kanoniskeLinjerPrPerson(model?.lineage), [model]);
 
-  // »Start fra« (spec 2026-11-29-stamtrae-fokus): hvem træet viser, og ét sted at skifte.
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
@@ -68,7 +67,9 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const tilId = useStore((s) => trae === 'dit' ? s.ditTilId : null);
   const senestSet = useStore((s) => s.senestSet);
   const setFocus = useStore((s) => s.setFocus);
-  const [skiftAaben, setSkiftAaben] = useState(false);
+  const [gaaTilAaben, setGaaTilAaben] = useState(false);
+  const fokusId = useStore((s) => trae === 'dit' ? selectDitFokus(s) : s.focusId);
+  const fokusperson = fokusId ? model?.byId[fokusId] : undefined;
   const startperson = startId ? model?.byId[startId] : undefined;
   const foersteGang = trae === 'dit' && !offlineMedGemtValg && !(meId && model?.byId[meId]);
   const vej = useDitSlaegtsvej(foersteGang ? null : startId, tilId);
@@ -82,14 +83,14 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const [feltH, setFeltH] = useState(0);
   const visSammenligning = trae === 'dit' && erAktiv && variant === 'A' && !!startperson;
 
-  const vaelgStart = () => setSkiftAaben(true);
+  const aabnGaaTil = () => setGaaTilAaben(true);
   const kontroller = model && (
     <View style={styles.controls}>
       {trae === 'slaegt' && startperson ? (
         <View style={styles.startFra}>
           <Mono color={Colors.goldInk} style={styles.viser}>Viser</Mono>
           <Serif size={Type.body.fontSize} numberOfLines={1} style={{ flex: 1 }}>{startperson.name}</Serif>
-          <Pressable onPress={vaelgStart} style={styles.skift} accessibilityRole="button" accessibilityLabel="Skift person i fokus">
+          <Pressable onPress={aabnGaaTil} style={styles.skift} accessibilityRole="button" accessibilityLabel="Skift person i fokus">
             <BtnLabel color={Colors.bordeaux}>Skift ▾</BtnLabel>
           </Pressable>
         </View>
@@ -110,12 +111,16 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     </View>
   );
   const header = trae === 'dit' ? (
-    <TabTopBar title="Dit stamtræ" subtitle={!foersteGang && startperson && (
-      <Pressable onPress={vaelgStart} accessibilityRole="button" accessibilityLabel={`fra ${startperson.name}`} style={styles.ditStartFra}>
-        <Mono numberOfLines={1} style={styles.startnavn}>fra {startperson.name}</Mono>
+    <TabTopBar title="Dit stamtræ" subtitle={!foersteGang && (fokusperson ? (
+      <Pressable onPress={aabnGaaTil} accessibilityRole="button" accessibilityLabel={`Gå til person. Viser ${fokusperson.name}`} style={styles.ditStartFra}>
+        <Mono numberOfLines={1} style={styles.startnavn}>{fokusperson.name}</Mono>
         <Mono>▾</Mono>
       </Pressable>
-    )} />
+    ) : model && (
+      <Pressable onPress={aabnGaaTil} accessibilityRole="button" style={styles.ditStartFra}>
+        <Mono>Gå til person ▾</Mono>
+      </Pressable>
+    ))} />
   ) : (
     <TopBar title="Slægtens stamtræ">{kontroller}</TopBar>
   );
@@ -124,14 +129,14 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     <LoadGate header={header}>
       {foersteGang ? <DitStamtraeStart /> : (
         <View style={{ flex: 1 }}>
-          <PersonPicker visible={skiftAaben || fraAaben} title="Start fra" forslag={forslag}
-            onClose={() => { setSkiftAaben(false); setFraAaben(false); }}
-            onPick={(id) => {
-              if (trae === 'dit') setDitStart(id);
-              else setFocus(id, trae);
-              setSkiftAaben(false);
-              setFraAaben(false);
-            }} />
+          <PersonPicker visible={gaaTilAaben} title={trae === 'dit' ? 'Gå til person' : 'Start fra'} forslag={forslag}
+            onClose={() => setGaaTilAaben(false)}
+            onPick={(id) => { setFocus(id, trae); setGaaTilAaben(false); }} />
+          {trae === 'dit' && (
+            <PersonPicker visible={fraAaben} title="Start fra" forslag={forslag}
+              onClose={() => setFraAaben(false)}
+              onPick={(id) => { setDitStart(id); setFraAaben(false); }} />
+          )}
 
           {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
           {!model || !erAktiv ? null : variant === 'A' && vej ? (
