@@ -191,5 +191,7 @@ for who in ('anon', 'medlem'):
 print('OK REST-prøve')
 PY
 python3 -I "$tmp/prove.py" "$port" "$secret" "$tmp/fixtur.json" || { tail -20 "$tmp/postgrest.log" >&2; fail "REST-prøven fejlede"; }
+# postgrest holder forbindelser åbne til basen; stop den, før basen droppes.
+kill "$pgpid" 2>/dev/null || true; wait "$pgpid" 2>/dev/null || true; pgpid=""
 dropdb "$name"
 echo "OK test-steder-navneform-rest"
