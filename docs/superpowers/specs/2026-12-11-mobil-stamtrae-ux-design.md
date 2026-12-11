@@ -182,14 +182,17 @@ den aktive fane fører tilbage til Fokus.
 En egen underskærm med samme topbjælke som Spor.
 
 - **Ét slægtled i fuld bredde.** Intet afskæres, og overskrifterne knækker ikke midt i ordet.
-- **Listen er altid fokus og fokus' søskende** (projektejeren 11/12). Der er intet separat anker; `anchorId`,
-  `up` og `down` udgår.
-  - »‹ Forældre til [fokus]« flytter fokus til faderen (ellers den kendte forælder). Listen viser ham og hans
-    søskende.
-  - En separat knap »[N] børn ›« (mindst 44 pt) ved hver person flytter fokus til personens første barn i bogens
-    rækkefølge. Listen viser børneflokken med overskriften »Børn af [navn]«.
-  - Et tryk på et navn flytter fokus inden for listen. Langt tryk bruges ikke.
-  - »Tilbage et led« er det samme som »‹ Forældre«.
+- **Startpunkt og vej** (projektejeren 11/12): Turen begynder ved den person, man stod ved i Fokus. Øverst
+  står vejen fra startpunktet til den liste, man ser, fx »Start: [navn] › far › farfar«. Hvert led kan trykkes på
+  og fører tilbage dertil. Det svarer til Kolonners valgte kæde i dag (`buildBidirectionalColumns` med `up`/`down`).
+  Startpunktet hører kun til turen og vises tydeligt som »Start«. Det er ikke et skjult anker og påvirker ingen
+  andre skærme.
+- **Fokus er altid den valgte i listen.** Går man tilbage til Fokus, står man ved den person.
+  - »‹ Forældre til [fokus]« viser forælderens slægtled (ham og hans søskende) og vælger forælderen.
+  - En separat knap »[N] børn ›« (mindst 44 pt) ved hver person viser børneflokken med overskriften
+    »Børn af [navn]« og vælger det første barn i bogens rækkefølge.
+  - Et tryk på et navn vælger personen inden for listen. Langt tryk bruges ikke.
+- **»⌖ Centrér«** gør den valgte til nyt startpunkt, så vejen begynder forfra (som i dag, `TraeSkaerm.tsx:391`).
 - **Overskrift:** Brug bogens slægtledstal, hvor data har et entydigt tal.
 - **Bevares:** afsnittene med mulige slægtled (kuld og kilde) og uforbundne personer med kilde og forbehold
   (`TraeSkaerm.tsx:343`, `:401`). Det gælder også, når der ingen dokumenterede børn er.
@@ -234,10 +237,18 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 | Tryk på aktiv fane | Tilbage til Fokus | Slægterne-fanen åbner slægtsarket som i dag; turene forlades med ‹ |
 | Første gang | »Det er mig / min forfar« (`DitStamtraeStart`) | — |
 
-**Hvem er indgiftet** (projektejeren 11/12): Man hører til slægten, hvis man kan føres op til slægtens stamfader
-gennem forældre i data (`parentId`-kæden). Alle andre ægtefæller er indgiftede. En hustru, der selv er født i
-slægten, hører altså til og kan følges helt. Med kun Reventlow i appen ændrer stoppet i praksis næsten intet i dag,
-fordi indgiftede fra andre slægter ikke har forældre i data. Reglen bliver vigtig, når flere slægter kommer ind.
+**Hvem er indgiftet** (projektejeren 11/12): Stamtavlens egne familier afgør det, ikke navnet. En person er
+indgiftet, hvis vedkommende kun optræder som ægtefælle i slægtens familier og aldrig som barn i dem. Til slægten
+hører alle, der står som barn, linjernes stamfædre og de uforbundne personer, også når forbindelsen opad mangler.
+En hustru, der selv er født i slægten, hører altså til og kan følges helt. Slægten har ingen fælles stamfader i
+data (`TraeSkaerm.tsx:83`), så reglen må ikke bygge på en kæde op til én stamfader.
+
+Efternavnet bruges kun som kontrol i testene, ikke som regel. En indgiftet, der bærer slægtens navn, eller et barn,
+der ikke gør, skal markeres til manuel gennemsyn. Navnevarianter efter linje, uægte børn og navneskift gør navnet
+upålideligt som regel.
+
+Med kun Reventlow i appen ændrer stoppet i praksis næsten intet i dag, fordi indgiftede fra andre slægter ikke
+har forældre i data. Reglen bliver vigtig, når flere slægter kommer ind.
 
 Stoppet ved indgiftede gælder kun det, man kan klikke sig rundt i. Beregningen bag »Er vi i familie?« må gerne
 gå gennem indgiftede. Ellers kan den ikke finde slægtskaber på tværs af slægter, som er kernefunktionen.
