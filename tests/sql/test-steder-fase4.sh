@@ -10,6 +10,11 @@
 #       planen (stikprøver på literaler: slettede kilder, flyttede fakta, et faktum flyttet til et nyt sted under en
 #       genbrugt nøgle, nyt sted som forælder, godser, detaljer, anon);
 #       samme blok på en kopi med forskudte sekvenser giver de samme FACIT-linjer, men andre kvitteringsdigests;
+#   A-fortryd  fortryd.py af A1-kvitteringerne: hele kørslen (14 sæt) giver domænet tilbage (md5 af place, navneformer,
+#       koblinger, fakta og godser lig før-kopien); samme fil igen afvises; én afgørelse (--afgoerelse) fortryder kun sine
+#       sæt; en afvigelse på et berørt sted stopper fortrydelsen (STEDER_FASE4_EFTER: fortryd);
+#   G   efter A1 slettes personen bag et flyttet faktum helt (red_slet_person_helt) → fortrydelsen afvises med
+#       STEDER_FASE4_FORTRYD_KVITTERING, intet fortrudt;
 #   D   uden facit og uden flag → STEDER_FASE4_TILSTAND, intet ændret;
 #   E   psql uden -1 → STEDER_FASE4_IKKE_EN_TRANSAKTION, intet ændret;
 #   E2  standard_conforming_strings = off før filen → STEDER_FASE4_STANDARD_STRINGS, intet ændret;
@@ -35,16 +40,17 @@ fail() { echo "STEDER_FASE4_FAIL: $1" >&2; exit 1; }
 har() { grep -qF -- "$2" <<<"$1" || { echo "$1" >&2; fail "$3"; }; }
 ny() { createdb -T "$base" "$1"; oprettet+=("$1"); }
 # Fingeraftryk af domænet og revisionen: md5 af sorterede udtræk + antal ændringssæt.
-aftryk() {
+dom() {
   a "$1" "SELECT md5(concat_ws('#',
     (SELECT string_agg(concat_ws('|', id, navn, type, parent_id, lat, lon, wikidata_qid), ',' ORDER BY id) FROM public.place),
     (SELECT string_agg(concat_ws('|', id, place_id, navneform, detalje, opslag), ',' ORDER BY id) FROM public.place_navneform),
     (SELECT string_agg(concat_ws('|', fact_id, navneform_id), ',' ORDER BY fact_id) FROM public.fact_stedform),
     (SELECT string_agg(concat_ws('|', id, sted_id), ',' ORDER BY id) FROM public.fact),
-    (SELECT string_agg(concat_ws('|', id, sted_id, godssted_id), ',' ORDER BY id) FROM public.estate)))
-    || ':' || (SELECT count(*) FROM public.change_set)"
+    (SELECT string_agg(concat_ws('|', id, sted_id, godssted_id), ',' ORDER BY id) FROM public.estate)))"
 }
+aftryk() { echo "$(dom "$1"):$(a "$1" "SELECT count(*) FROM public.change_set")"; }
 uaendret() { [ "$(aftryk "$1")" = "$FOER_AFTRYK" ] || fail "$2: basen er ændret"; }
+kopi() { createdb -T "$1" "$2"; oprettet+=("$2"); }
 
 # Basen: som CI, plus fixturen (committet).
 createdb "$base"; oprettet+=("$base")
@@ -55,6 +61,7 @@ done
 q "$base" -f "$FIX/seed.sql"
 [ "$(a "$base" "SELECT count(*) FROM public.profiles WHERE rolle = 'redaktion'")" = 1 ] || fail "ventede præcis én redaktionsprofil"
 FOER_AFTRYK=$(aftryk "$base")
+FOER_DOM=$(dom "$base")
 
 # foer.json fra seed-basen (read-only) og generering i den private rod.
 env -u PGOPTIONS psql -X -At -v ON_ERROR_STOP=1 -d "$base" -f tools/steder-fase4/foer.sql > "$tmp/foer.json"
@@ -118,6 +125,46 @@ har "$(tail -1 <<<"$r2")" "$BEVIS_SKRIV " "A1: bevis på kopien med forskudte se
 [ "$(grep '^STEDER_FASE4_KVITTERING ' <<<"$r" | awk '{print $NF}')" != "$(grep '^STEDER_FASE4_KVITTERING ' <<<"$r2" | awk '{print $NF}')" ] \
   || fail "A1: kvitteringsdigesten skal følge de rigtige id'er"
 ok+=(A1)
+printf '%s\n' "$r" | grep '^STEDER_FASE4_KVITTERING ' > "$tmp/kvit.txt"   # A1-kørslens kvitteringer (fra a1, ikke a1b)
+KVIT="$tmp/kvit.txt"
+
+# --- A-fortryd: hele kørslen fortrydes fra kvitteringen; domænet er lig før-kopien --------------------------------------
+fort() { python3 -I tools/steder-fase4/fortryd.py "$KVIT" "$priv/ud/plan.json" "$tmp/foer.json" "$@"; }
+FORTRYD="$priv/ud/fortryd.sql"
+out=$(fort "$FORTRYD") || { echo "$out" >&2; fail "A-fortryd: fortryd.py fejlede"; }
+grep -qxE '[0-9a-f]{64}' <<<"$out" || fail "A-fortryd: fortryd.py skal udskrive én sha"
+[ "$(sumc "$priv/ud" fortryd.sql.sha256)" = "fortryd.sql: OK" ] || fail "A-fortryd: fortryd.sql.sha256 passer ikke"
+! grep -qiE '^[[:space:]]*(BEGIN|COMMIT|ROLLBACK)[[:space:]]*;' "$FORTRYD" || fail "A-fortryd: BEGIN/COMMIT i fortryd.sql"
+! grep -qE '^[[:space:]]*\\' "$FORTRYD" || fail "A-fortryd: psql-metakommando i fortryd.sql"
+kopi "${name}_a1" "${name}_af"
+[ "$(dom "${name}_af")" != "$FOER_DOM" ] || fail "A-fortryd: blokken ændrede intet"
+r=$(koer "${name}_af" -1 -f "$FORTRYD") || { echo "$r" >&2; fail "A-fortryd: fortryd.sql fejlede"; }
+[ "$(tail -1 <<<"$r")" = "STEDER_FASE4_FORTRYDT saet=14" ] || { echo "$r" >&2; fail "A-fortryd: ventede STEDER_FASE4_FORTRYDT saet=14"; }
+[ "$(dom "${name}_af")" = "$FOER_DOM" ] || fail "A-fortryd: domænerækkerne er ikke lig før-kopien"
+[ "$(a "${name}_af" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd' AND actor_id = '$RED_UID'")" = 14 ] || fail "A-fortryd: ventede 14 fortryd-sæt"
+# Samme fil en gang til: sættene er allerede fortrudt, så kvitteringskontrollen afviser (intet skrives).
+if r=$(koer "${name}_af" -1 -f "$FORTRYD"); then echo "$r" >&2; fail "A-fortryd: gentagelsen skulle fejle"; fi
+har "$r" "STEDER_FASE4_FORTRYD_KVITTERING" "A-fortryd: gentagelsen skulle afvises af kvitteringskontrollen"
+[ "$(a "${name}_af" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 14 ] || fail "A-fortryd: gentagelsen skrev"
+# Én afgørelse (den sidste kalds): kun dens sæt fortrydes, og faktum -138 står igen, hvor foer.json har det.
+AFG=$(awk '$2 == 18 {print $3}' "$KVIT")
+[ -n "$AFG" ] || fail "A-fortryd: kald 18 har ingen kvittering"
+FORTRYD1="$priv/ud/fortryd_en.sql"
+out=$(fort "$FORTRYD1" --afgoerelse "$AFG") || { echo "$out" >&2; fail "A-fortryd: fortryd.py --afgoerelse fejlede"; }
+N1=$(awk -v a="$AFG" '$3 == a' "$KVIT" | wc -l | tr -d ' ')
+kopi "${name}_a1" "${name}_ae"
+r=$(koer "${name}_ae" -1 -f "$FORTRYD1") || { echo "$r" >&2; fail "A-fortryd: én afgørelse fejlede"; }
+[ "$(tail -1 <<<"$r")" = "STEDER_FASE4_FORTRYDT saet=$N1" ] || { echo "$r" >&2; fail "A-fortryd: én afgørelse: ventede saet=$N1"; }
+[ "$(a "${name}_ae" "SELECT sted_id FROM public.fact WHERE id = -138")" = "$(a "$base" "SELECT sted_id FROM public.fact WHERE id = -138")" ] \
+  || fail "A-fortryd: -138 står ikke, hvor den stod"
+[ "$(a "${name}_ae" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = "$N1" ] || fail "A-fortryd: én afgørelse fortrød flere sæt"
+# Sammenligningen virker: en afvigelse på et berørt sted, som fortrydelsen ikke retter, stopper den, og intet er fortrudt.
+kopi "${name}_a1" "${name}_ax"
+a "${name}_ax" "UPDATE public.place SET wikidata_qid = 'Q1' WHERE id = -1" >/dev/null
+if r=$(koer "${name}_ax" -1 -f "$FORTRYD"); then echo "$r" >&2; fail "A-fortryd: en afvigelse skulle stoppe fortrydelsen"; fi
+har "$r" "STEDER_FASE4_EFTER: fortryd sted" "A-fortryd: ventede STEDER_FASE4_EFTER: fortryd sted"
+[ "$(a "${name}_ax" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 0 ] || fail "A-fortryd: afvist fortrydelse skrev alligevel"
+ok+=(A-fortryd)
 
 # --- D: uden facit og uden flag --------------------------------------------------------------------------------------
 ny "${name}_d"
@@ -139,6 +186,26 @@ if r=$(koer "${name}_e2" -1 -c 'SET standard_conforming_strings = off' -c "$FLAG
 har "$r" "STEDER_FASE4_STANDARD_STRINGS" "E2: ventede STEDER_FASE4_STANDARD_STRINGS"
 uaendret "${name}_e2" E2
 ok+=(E2)
+
+# --- G: personsletning efter kørslen fjerner hændelser fra et sæt -> fortryd afvises, intet fortrydes --------------------
+kopi "${name}_a1" "${name}_g"
+PID=$(a "${name}_g" "SELECT subjekt_id FROM public.fact WHERE id = -138")
+[ -n "$PID" ] || fail "G: faktum -138 har ingen person"
+AKTOER="SELECT set_config('request.jwt.claim.sub', '$RED_UID', false)"
+psql_g() { env -u PGOPTIONS psql -X -At -v ON_ERROR_STOP=1 -d "${name}_g" -c "$AKTOER" "$@"; }
+[ "$(psql_g -c "SELECT jsonb_array_length(public.red_slet_person_helt_preview($PID)->'blokeringer')" | tail -1)" = 0 ] \
+  || fail "G: personsletningen er blokeret (fixturen skal kunne slettes)"
+SHA=$(psql_g -c "SELECT public.red_slet_person_helt_preview($PID)->>'sha256'" | tail -1)
+[[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || fail "G: preview gav ingen sha256"
+psql_g -c "SELECT set_config('app.change_set_id', '', false)" -c "SELECT public.red_slet_person_helt($PID, '$SHA')" >/dev/null \
+  || fail "G: personsletningen fejlede"
+[ "$(a "${name}_g" "SELECT count(*) FROM public.person WHERE id = $PID")" = 0 ] || fail "G: personen findes stadig"
+G_AFTRYK=$(aftryk "${name}_g")
+if r=$(koer "${name}_g" -1 -f "$FORTRYD"); then echo "$r" >&2; fail "G: fortrydelsen skulle afvises"; fi
+har "$r" "STEDER_FASE4_FORTRYD_KVITTERING" "G: ventede STEDER_FASE4_FORTRYD_KVITTERING"
+[ "$(aftryk "${name}_g")" = "$G_AFTRYK" ] || fail "G: den afviste fortrydelse ændrede basen"
+[ "$(a "${name}_g" "SELECT count(*) FROM public.change_set WHERE operation = 'fortryd'")" = 0 ] || fail "G: noget blev fortrudt"
+ok+=(G)
 
 # --- U: uid uden redaktionsprofil ------------------------------------------------------------------------------------
 out=$(gen "$priv/ud_u" "$UDEN_UID") || { echo "$out" >&2; fail "U: generer.py fejlede"; }

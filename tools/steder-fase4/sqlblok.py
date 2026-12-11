@@ -437,7 +437,14 @@ def _diff(kode: str, del_: str, akt: str, forv: str, kolonner: str, id_kol: str)
   END IF;"""
 
 
-def _del4(omfang) -> str:
+def _uden(vals: str, kol: str, arr: str) -> str:
+    """(VALUES …) AS v(…) uden de rækker, hvis kol står i arr (en variabel i den omsluttende DO)."""
+    return f"(SELECT * FROM {vals} WHERE NOT ({kol} = ANY({arr}))) AS v"
+
+
+def _del4(omfang, udeluk: list | None = None) -> str:
+    """Før-billedet. Fortryd (tools/steder-fase4/fortryd.py) genbruger den: udeluk er en ikke-tom liste af sæt-id'er, hvis
+    rækker (ændret af andre afgørelser) ikke sammenlignes. None giver den uændrede blok."""
     P = set(omfang.P)
     F = set(omfang.F)
     Parr, Farr, Earr = _ider(omfang.P), _ider(omfang.F), _ider(omfang.E)
@@ -467,11 +474,32 @@ def _del4(omfang) -> str:
     synl = [[_id(i), _bool(f.get("offentlig"))] for i, f in sorted(omfang.fakta.items()) if i in F]
     v_synl = _values([("id", "bigint"), ("offentlig", "boolean")], synl)
     k = "STEDER_FASE4_FOERBILLEDE"
+    deklar = forbered = ""
+    akt = lambda q, kol, arr: q
+    if udeluk:
+        v_st = _uden(v_st, "v.id", "v_xp")
+        v_boern = _uden(v_boern, "v.id", "v_xp")
+        v_godser = _uden(v_godser, "v.id", "v_xe")
+        v_fakta = _uden(v_fakta, "v.id", "v_xf")
+        v_former = _uden(v_former, "v.id", "v_xn")
+        v_kobl = _uden(v_kobl, "v.fact_id", "v_xk")
+        v_synl = _uden(v_synl, "v.id", "v_xf")
+        akt = lambda q, kol, arr: f"SELECT * FROM ({q}) q WHERE NOT (q.{kol} = ANY({arr}))"
+        deklar = " v_xp bigint[]; v_xe bigint[]; v_xf bigint[]; v_xn bigint[]; v_xk bigint[];"
+        liste = "ARRAY[" + ",".join(str(s) for s in sorted(set(udeluk))) + "]::bigint[]"
+        forbered = f"""
+  SELECT coalesce(array_agg(DISTINCT (ce.row_pk->>'id')::bigint) FILTER (WHERE ce.tabel = 'place'), '{{}}'),
+         coalesce(array_agg(DISTINCT (ce.row_pk->>'id')::bigint) FILTER (WHERE ce.tabel = 'estate'), '{{}}'),
+         coalesce(array_agg(DISTINCT (ce.row_pk->>'id')::bigint) FILTER (WHERE ce.tabel = 'fact'), '{{}}'),
+         coalesce(array_agg(DISTINCT (ce.row_pk->>'id')::bigint) FILTER (WHERE ce.tabel = 'place_navneform'), '{{}}'),
+         coalesce(array_agg(DISTINCT (ce.row_pk->>'fact_id')::bigint) FILTER (WHERE ce.tabel = 'fact_stedform'), '{{}}')
+    INTO v_xp, v_xe, v_xf, v_xn, v_xk
+    FROM public.change_event ce WHERE ce.change_set_id = ANY({liste});"""
     return f"""
 -- 4. Før-billedet under låsene: hver afvigelse fra foer.json stopper blokken, før noget er skrevet.
 DO {DO_TAG}
-DECLARE v_n bigint; v_x bigint;
-BEGIN
+DECLARE v_n bigint; v_x bigint;{deklar}
+BEGIN{forbered}
   SELECT count(*), min(v.id) INTO v_n, v_x FROM {v_st} LEFT JOIN public.place p ON p.id = v.id
    WHERE p.id IS NULL
       OR (p.navn, p.type, p.parent_id, p.wikidata_qid) IS DISTINCT FROM (v.navn, v.type, v.parent_id, v.qid)
@@ -480,11 +508,11 @@ BEGIN
   IF v_n > 0 THEN
     RAISE EXCEPTION '{k}: sted %', v_x USING ERRCODE = '40001';
   END IF;
-{_diff(k, 'boern', f"SELECT p.id, p.parent_id FROM public.place p WHERE p.parent_id = ANY ({Parr})", v_boern, 'id, parent_id', 'id')}
-{_diff(k, 'godser', f"SELECT e.id, e.sted_id, e.godssted_id FROM public.estate e WHERE e.id = ANY ({Earr}) OR e.sted_id = ANY ({Parr}) OR e.godssted_id = ANY ({Parr})", v_godser, 'id, sted_id, godssted_id', 'id')}
-{_diff(k, 'fakta', f"SELECT f.id, f.sted_id, f.subjekt_type, f.subjekt_id FROM public.fact f WHERE f.id = ANY ({Farr}) OR f.sted_id = ANY ({Parr})", v_fakta, 'id, sted_id, subjekt_type, subjekt_id', 'id')}
-{_diff(k, 'navneformer', f"SELECT n.id, n.place_id, n.navneform, n.detalje, n.opslag FROM public.place_navneform n WHERE n.place_id = ANY ({Parr})", v_former, 'id, place_id, navneform, detalje, opslag', 'id')}
-{_diff(k, 'koblinger', f"SELECT s.fact_id, s.navneform_id FROM public.fact_stedform s WHERE s.fact_id = ANY ({Farr}) OR s.navneform_id IN (SELECT n.id FROM public.place_navneform n WHERE n.place_id = ANY ({Parr}))", v_kobl, 'fact_id, navneform_id', 'fact_id')}
+{_diff(k, 'boern', akt(f"SELECT p.id, p.parent_id FROM public.place p WHERE p.parent_id = ANY ({Parr})", 'id', 'v_xp'), v_boern, 'id, parent_id', 'id')}
+{_diff(k, 'godser', akt(f"SELECT e.id, e.sted_id, e.godssted_id FROM public.estate e WHERE e.id = ANY ({Earr}) OR e.sted_id = ANY ({Parr}) OR e.godssted_id = ANY ({Parr})", 'id', 'v_xe'), v_godser, 'id, sted_id, godssted_id', 'id')}
+{_diff(k, 'fakta', akt(f"SELECT f.id, f.sted_id, f.subjekt_type, f.subjekt_id FROM public.fact f WHERE f.id = ANY ({Farr}) OR f.sted_id = ANY ({Parr})", 'id', 'v_xf'), v_fakta, 'id, sted_id, subjekt_type, subjekt_id', 'id')}
+{_diff(k, 'navneformer', akt(f"SELECT n.id, n.place_id, n.navneform, n.detalje, n.opslag FROM public.place_navneform n WHERE n.place_id = ANY ({Parr})", 'id', 'v_xn'), v_former, 'id, place_id, navneform, detalje, opslag', 'id')}
+{_diff(k, 'koblinger', akt(f"SELECT s.fact_id, s.navneform_id FROM public.fact_stedform s WHERE s.fact_id = ANY ({Farr}) OR s.navneform_id IN (SELECT n.id FROM public.place_navneform n WHERE n.place_id = ANY ({Parr}))", 'fact_id', 'v_xk'), v_kobl, 'fact_id, navneform_id', 'fact_id')}
   SELECT count(*), min(v.id) INTO v_n, v_x FROM {v_synl} LEFT JOIN public.fact f ON f.id = v.id
    WHERE f.id IS NULL OR public.entitet_offentlig(f.subjekt_type, f.subjekt_id) IS DISTINCT FROM v.offentlig;
   IF v_n > 0 THEN
