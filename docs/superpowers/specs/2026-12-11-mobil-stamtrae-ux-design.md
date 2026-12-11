@@ -148,21 +148,34 @@ Reglerne *(rev. 2)*:
 Bundlinjen er en fast linje over fanebjælken og står i alle tre visninger. Træet ruller frit under den med en
 blød overgang.
 
-- **Venstre del: visninger.** Familie, Stamlinje og Slægtled.
-  - Kun ikoner. Den aktive visning folder sig ud til en bordeaux pille med ikon og navn.
-  - De andre er grå ikoner.
+- **Venstre del: visninger.** Familie, den lodrette visning og Slægtled.
+  - Ikke-valgte visninger er grå ikoner.
+  - Den valgte visning folder sig ud til en bordeaux pille med ikon og navn (projektejeren 11/12).
   - Valgt tilstand sættes med `accessibilityState={{ selected: true }}`.
 - **Højre del: Slægtskab** (kun Dit stamtræ), adskilt fra visningerne med afstand. Det er en handling, der
-  åbner beregneren. Den står i bordeaux streg og bliver aldrig »aktiv«.
+  åbner beregneren. Den står som ikon i bordeaux streg og bliver aldrig »aktiv«.
 - **Ingen hjem-knap** i bundlinjen. Hjem står i søgefeltet (grundregel 3).
 - **Trykflader og læsning:**
   - Hver knap er mindst 44 × 44 pt.
-  - Hver knap har en `accessibilityLabel` med sit fulde navn, også når navnet ikke står synligt.
-- **Ikonerne er foreløbige.** Familie, Stamlinje, Slægtled og Slægtskab starter med skitsens ikoner. De
-  skal forbedres senere uden ændring i adfærd. Ikonerne lægges derfor ét sted (én komponent pr. ikon), så de kan
-  skiftes.
-- **Åbent spørgsmål til projektejeren:** I C står Slægtskab altid uden tekst. Det er appens kernefunktion og stod
-  før som en stor knap med »Er vi i familie med …?«. Skal den have en lille tekst under ikonet?
+  - Hver knap har en `accessibilityLabel` med en beskrivende sætning, også når navnet ikke står synligt:
+    »Familien omkring personen«, »Op og ned gennem generationerne«, »Slægtled som kolonner« og
+    »Slægtskab – er vi i familie?«.
+- **Navne i pillen:** »Familie«, »Generationer« og »Slægtled«.
+  - *Åbent:* »Generationer« er foreløbigt navn til den lodrette visning (var Spor/Stamlinje). Projektejeren
+    afgør det endelige navn før trin 1 bygges.
+  - Visningens navn står også som overskrift øverst i visningen.
+- **Ikonerne** (projektejeren 11/12; lærredet »Bundlinjens ikoner – runde 2«) tegner hver visnings form. En person
+  er en cirkel, og personen i fokus er udfyldt.
+  - Fælles stil: streg i 24-viewBox, `stroke-width` 1.6, runde ender og hjørner, farve = `currentColor`.
+  - »Svag« betyder `opacity` 0.45.
+  - Ikonerne lægges ét sted (én komponent pr. ikon), så de kan finjusteres senere uden ændring i adfærd.
+
+  | Knap | Ikon | Tegning |
+  |---|---|---|
+  | Familie | F3: to voksne bag et udfyldt barn | cirkel (5.2, 5.6) r 2.3; `M1.9 18.5V12.84a3.3 2.64 0 0 1 6.6 0V13.4`; cirkel (18.8, 5.6) r 2.3; `M15.5 13.4V12.84a3.3 2.64 0 0 1 6.6 0V18.5`; udfyldt cirkel (12, 13.2) r 1.6; udfyldt `M9.9 21.5V18.08a2.1 1.68 0 0 1 4.2 0V21.5z` |
+  | Lodret visning | S5: forælder over tre søskende, fokus udfyldt i midten | cirkel (12, 4.3) r 2.1; `M12 6.4v3.4M4.5 9.8h15M4.5 9.8v4.8M12 9.8v4.5M19.5 9.8v4.8`; cirkler (4.5, 17.2) r 2.6 og (19.5, 17.2) r 2.6; udfyldt cirkel (12, 17.2) r 2.9 |
+  | Slægtled | Gitter: midterkolonnen med fokus, nabokolonner svage | svag `M1.8 6h4.4M1.8 12h4.4M1.8 18h4.4M17.8 6h4.4M17.8 12h4.4M17.8 18h4.4`; `M9 6h6M9 18h6`; udfyldt rektangel x 8.6 y 10.2 b 6.8 h 3.6 rx 1.8 |
+  | Slægtskab | To udfyldte personer og en stiplet bue op til fælles ane | cirkel (12, 4) r 1.9; udfyldte cirkler (5, 19) og (19, 19) r 2.4; stiplet (`1.4 1.9`) `M10.4 5.2C7 8 5 11.5 5 16.4M13.6 5.2C17 8 19 11.5 19 16.4` |
 - **Slægtens stamtræ** får samme linje med kun de tre visninger. *Projektejeren 11/12: denne beslutning tages op
   igen senere.*
 
