@@ -49,8 +49,8 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const insets = useSafeAreaInsets();
   const erAktiv = useStore((s) => s.aktivtTrae === trae);
   const model = useStore((s) => s.model);
-  const variant = useStore((s) => s.variant);
-  const setVariant = useStore((s) => s.setVariant);
+  const visning = useStore((s) => s.visning);
+  const setVisning = useStore((s) => s.setVisning);
   const activeLinje = useStore((s) => s.activeLinje);
   const pickLinje = useStore((s) => s.pickLinje);
   const clearLinje = useStore((s) => s.clearLinje);
@@ -83,7 +83,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
     : [], [model, meId, meRolle, trae, rootId, senestSet]);
   const [fraAaben, setFraAaben] = useState(false);
   const [feltH, setFeltH] = useState<number | null>(null);
-  const visSammenligning = trae === 'dit' && erAktiv && (variant === 'A' || !!vej) && !!startperson;
+  const visSammenligning = trae === 'dit' && erAktiv && (visning === 'familie' || !!vej) && !!startperson;
 
   const aabnGaaTil = () => setGaaTilAaben(true);
   const kontroller = trae === 'slaegt' && model && (
@@ -140,9 +140,9 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
             <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} feltH={feltH ?? 0} />
           ) : (
             <>
-              {variant !== 'A' && <TraeKnap label="‹ Fokus" onPress={() => setVariant('A')} />}
-              {variant === 'B' ? <VariantB model={model} insets={insets} /> :
-                variant === 'C' ? (
+              {visning !== 'familie' && <TraeKnap label="‹ Fokus" onPress={() => setVisning('familie')} />}
+              {visning === 'slaegtled' ? <VariantB model={model} insets={insets} /> :
+                visning === 'generationer' ? (
                   <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson}
                     linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 ) :
@@ -168,7 +168,7 @@ function VariantA({ trae, model, insets, feltH }: {
   const router = useRouter();
   const focusId = useStore((s) => s.focusId);
   const setFocus = useStore((s) => s.setFocus);
-  const setVariant = useStore((s) => s.setVariant);
+  const setVisning = useStore((s) => s.setVisning);
   const gaaHjem = useStore((s) => s.gaaHjem);
   const hjem = useStore((s) => hjemMaal(s, trae));
   const meRolle = useStore((s) => s.meRolle);
@@ -276,8 +276,8 @@ function VariantA({ trae, model, insets, feltH }: {
         {naeste && <TraeKnap label="›" accessibilityLabel="Næste søskende" onPress={() => setFocus(naeste)} />}
       </View>
       <View style={styles.turRaekke}>
-        <TraeKnap label="Spor" onPress={() => setVariant('C')} />
-        <TraeKnap label="Slægtled" onPress={() => setVariant('B')} />
+        <TraeKnap label="Spor" onPress={() => setVisning('generationer')} />
+        <TraeKnap label="Slægtled" onPress={() => setVisning('slaegtled')} />
         {visHjem && (
           <TraeKnap label={offlineHjem ? '★ Du findes ikke i eksemplet' : hjemEtiket(trae, meRolle)}
             disabled={offlineHjem} onPress={() => gaaHjem(trae)} />
@@ -370,7 +370,7 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
   const selectDescendant = useStore((s) => s.selectDescendant);
   const setFocus = useStore((s) => s.setFocus);
   const focusId = useStore((s) => s.focusId);
-  const nyMidte = (id: string) => { setFocus(id); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); };
+  const nyMidte = (id: string) => { setFocus(id, undefined, { noter: false }); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); };
   const genCoordsByPerson = useStore((s) => s.genCoordsByPerson);
   const parentsUnknownByPerson = useStore((s) => s.parentsUnknownByPerson);
   const scrollRef = useRef<ScrollView>(null);
@@ -428,7 +428,7 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                       <Mono size={8} color={Colors.inkMuted} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Kuld {kuld}</Mono>
                     ) : null}
                     {people.map((p) => (
-                      <Pressable key={p.id} onPress={() => setFocus(p.id)} style={styles.bCardFallback}>
+                      <Pressable key={p.id} onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
@@ -450,7 +450,7 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
               const onPress = p.id === focusId ? () => router.push(`/person/${p.id}`)
                 : col.kind === 'ancestor' ? () => selectAncestor(col.depth, p.id)
                 : col.kind === 'descendant' ? () => selectDescendant(col.depth, p.id)
-                : () => setFocus(p.id);
+                : () => setFocus(p.id, undefined, { noter: false });
               return (
                 <Pressable key={p.id} onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -481,7 +481,7 @@ function VariantB({ model, insets }: { model: Model; insets: { bottom: number } 
                   <View key={group.grade} style={{ gap: 8, marginBottom: 6 }}>
                     <Mono size={9} color={Colors.inkMuted} style={{ lineHeight: 12 }}>{group.note}</Mono>
                     {group.people.map(({ person, kilde }) => (
-                      <Pressable key={person.id} onPress={() => setFocus(person.id)} style={styles.bCardFallback}>
+                      <Pressable key={person.id} onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={15} style={{ lineHeight: 16 }} numberOfLines={2}>{person.name}</Serif>
@@ -718,7 +718,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
             accessibilityRole="button"
             accessibilityHint={andenForaelder.harSlaegt ? 'Flytter sporet over på denne forælders slægtslinje' : 'Åbner personsiden'}
             onPress={() => {
-              if (andenForaelder.harSlaegt) { setFocus(andenForaelder.person.id); haptic(); }
+              if (andenForaelder.harSlaegt) { setFocus(andenForaelder.person.id, undefined, { noter: false }); haptic(); }
               else router.push(`/person/${andenForaelder.person.id}`);
             }}>
             <Mono size={9} color={Colors.inkMuted} style={{ letterSpacing: 9 * 0.08, textTransform: 'uppercase' }}>{andenForaelder.rolle}</Mono>

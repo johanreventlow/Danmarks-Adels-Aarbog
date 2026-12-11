@@ -1,7 +1,7 @@
 // Global app-store (Zustand). Holder data-laget (model + aux) og app-tilstand der IKKE er
-// navigation (Expo Router styrer ruter): focus, variant, aktiv linje, "mig", slægtskab,
+// navigation (Expo Router styrer ruter): fokus, visning, aktiv linje, "mig", slægtskab,
 // søge-/bladre-tilstand. buildModel kaldes eksplicit her efter load (advisor 2026-06-23).
-import { hjemMaal } from '@/data/hjem';
+import { hjemMaal, traeSlot } from '@/data/hjem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
@@ -126,14 +126,14 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 // 'delvis' = nogle bidder ramte gæsteloftet, resten er stemplet ind.
 export type BiosStatus = 'idle' | 'loading' | 'komplet' | 'delvis' | 'fejl';
 export type DataSource = 'live' | 'seed' | null;
-export type TreeVariant = 'A' | 'B' | 'C';
+export type Visning = 'familie' | 'generationer' | 'slaegtled';
 export type BrowseSort = 'alpha' | 'born';
 export type TraeNoegle = 'dit' | 'slaegt';
 export type MeRolle = 'mig' | 'forfar';
 
 export type TraeTilstand = {
   focusId: string | null;
-  variant: TreeVariant;
+  visning: Visning;
   activeLinje: string | null;
 
   // Variant B (bidirektionelle kolonner: fast anker + aner/efterkommere-drill) + C (slægtsspor-snap)
@@ -146,7 +146,7 @@ export type TraeTilstand = {
 };
 
 const tomtTrae = (): TraeTilstand => ({
-  focusId: null, variant: 'A', activeLinje: null, anchorId: null,
+  focusId: null, visning: 'familie', activeLinje: null, anchorId: null,
   up: [], down: [], snapPath: [], snapDepth: 0, senestSet: [],
 });
 
@@ -163,8 +163,8 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager) 
     [kanon(lager.fokus), kanon(s.meId ?? lager.mig), stamfader, rootId],
     (id) => !!model.byId[id],
   ) ?? rootId;
-  const { variant, activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
-  const dit = { ...traeMedStart(model, start, rootId), variant, activeLinje, senestSet: lager.senest };
+  const { activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
+  const dit = { ...traeMedStart(model, start, rootId), activeLinje, senestSet: lager.senest };
   return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt: traeMedStart(model, stamfader, rootId) } };
 }
 
@@ -211,6 +211,7 @@ export type State = TraeTilstand & {
   // Start og mål for sammenligningen hører kun til Dit stamtræ og gemmes ikke på enheden.
   ditStartId: string | null; // null følger meId
   ditTilId: string | null;
+  ditSammenlignAaben: boolean;
   relA: string | null;
   relB: string | null;
 
@@ -247,14 +248,15 @@ export type State = TraeTilstand & {
   setMe: (id: string | null, rolle?: MeRolle) => Promise<void>;
   setDitStart: (id: string | null) => void;
   setDitTil: (id: string | null) => void;
+  setDitSammenlignAaben: (aaben: boolean) => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
   gaaHjem: (trae: TraeNoegle) => void;
-  setFocus: (id: string, trae?: TraeNoegle) => void;
-  setVariant: (v: TreeVariant) => void;
+  gaaTil: (id: string, trae?: TraeNoegle) => void;
+  setFocus: (id: string, trae?: TraeNoegle, opts?: { noter?: boolean }) => void;
+  setVisning: (v: Visning, trae?: TraeNoegle) => void;
   selectAncestor: (depth: number, id: string) => void;
   selectDescendant: (depth: number, id: string) => void;
   moveSnapGen: (delta: number) => void;
-  // aktivt = korttryk (noteres i »Senest set«); stryg noteres ikke.
   moveSnapSib: (delta: number, opts?: { aktivt?: boolean }) => void;
   noterSet: (id: string, trae?: TraeNoegle) => void;
   snapOpenId: () => string | null;
@@ -280,6 +282,13 @@ export type State = TraeTilstand & {
   setDryRun: (v: boolean) => void;
   setShowAnnotations: (v: boolean) => void;
 };
+
+function noterUdgaaendeFokus(state: State, trae: TraeNoegle) {
+  const { focusId, visning } = traeSlot(state, trae);
+  if (visning !== 'familie' && focusId && state.model?.byId[state.canonicalId(focusId)]) {
+    state.noterSet(focusId, trae);
+  }
+}
 
 export const useStore = create<State>((set, get) => ({
   status: 'idle',
@@ -308,6 +317,7 @@ export const useStore = create<State>((set, get) => ({
   harGemtMe: false,
   ditStartId: null,
   ditTilId: null,
+  ditSammenlignAaben: false,
   relA: null,
   relB: null,
   canonicalIdById: {},
@@ -554,30 +564,38 @@ export const useStore = create<State>((set, get) => ({
     set({ ditTilId: til && get().model?.byId[til] ? til : null });
   },
 
+  setDitSammenlignAaben: (aaben) => set({ ditSammenlignAaben: aaben }),
+
   aktiverTrae: (noegle) => {
-    const { aktivtTrae, traeer, focusId, variant, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } = get();
+    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } = get();
     if (noegle === aktivtTrae) return;
     set({
       ...traeer[noegle],
       aktivtTrae: noegle,
-      traeer: { ...traeer, [aktivtTrae]: { focusId, variant, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } },
+      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } },
     });
   },
 
   gaaHjem: (trae) => {
     const id = hjemMaal(get(), trae);
-    if (id) get().setFocus(id, trae);
+    if (id) get().gaaTil(id, trae);
+  },
+
+  gaaTil: (id, trae = get().aktivtTrae) => {
+    const state = get();
+    noterUdgaaendeFokus(state, trae);
+    state.setFocus(id, trae, { noter: traeSlot(state, trae).visning === 'familie' });
   },
 
   // Ekstern navigation (sidebar/detalje) → ankeret flytter til den nye person + drill nulstilles.
-  setFocus: (id, trae = get().aktivtTrae) => {
+  setFocus: (id, trae = get().aktivtTrae, opts) => {
     const state = get();
     const { model, rootId, aktivtTrae, traeer, source } = state;
     const snap = model ? buildSnapPath(model, id, rootId) : { path: [id], depth: 0 };
     const fokus = { focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth };
     if (trae === aktivtTrae) set(fokus);
     else set({ traeer: { ...traeer, [trae]: { ...traeer[trae], ...fokus } } });
-    get().noterSet(id, trae);
+    if (opts?.noter !== false) get().noterSet(id, trae);
     // Abonnementet ser kun ændringer. Et eksplicit valg af det aktuelle fallbackfokus
     // skal også erstatte et ældre gemt fokus, som midlertidigt var usynligt.
     if (trae === 'dit' && source === 'live' && id === selectDitFokus(state)) {
@@ -585,22 +603,28 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  // Skift træ-variant. Ved C seedes snapPath fra fokus; ved B forankres på fokus + nulstil drill.
-  setVariant: (v) => {
-    const { model, focusId, rootId } = get();
-    if (v === 'C' && model && focusId) {
+  setVisning: (visning, trae = get().aktivtTrae) => {
+    const state = get();
+    const slot = traeSlot(state, trae);
+    if (slot.visning === visning) return;
+    noterUdgaaendeFokus(state, trae);
+    const { model, rootId } = state;
+    const { focusId } = slot;
+    const skift: Partial<TraeTilstand> = { visning };
+    if (visning === 'generationer' && model && focusId) {
       const snap = buildSnapPath(model, focusId, rootId);
-      set({ variant: 'C', snapPath: snap.path, snapDepth: snap.depth });
-    } else if (v === 'B') {
-      set({ variant: 'B', anchorId: focusId ?? rootId ?? null, up: [], down: [] });
-    } else {
-      set({ variant: v });
+      Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
+    } else if (visning === 'slaegtled') {
+      Object.assign(skift, { anchorId: focusId ?? rootId, up: [], down: [] });
     }
+    const { aktivtTrae, traeer } = get();
+    if (trae === aktivtTrae) set(skift);
+    else set({ traeer: { ...traeer, [trae]: { ...traeer[trae], ...skift } } });
   },
 
-  // Variant B drill (historik-fri): fokus følger valget, men ANKERET bevares (up/down udvides).
-  selectAncestor: (depth, id) => { set({ up: get().up.slice(0, depth - 1).concat(id), focusId: id }); get().noterSet(id); },
-  selectDescendant: (depth, id) => { set({ down: get().down.slice(0, depth - 1).concat(id), focusId: id }); get().noterSet(id); },
+  // Slægtled: fokus følger valget, mens ankeret bevares.
+  selectAncestor: (depth, id) => set({ up: get().up.slice(0, depth - 1).concat(id), focusId: id }),
+  selectDescendant: (depth, id) => set({ down: get().down.slice(0, depth - 1).concat(id), focusId: id }),
 
   // »Senest set« følger træet. Kun Dit stamtræs historik fra live-data gemmes på enheden.
   // Med `trae` noteres i den plads uanset hvilket træ der er aktivt (personsiden bruger 'dit').
@@ -628,7 +652,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   // Variant C: skift mellem søskende på nuværende dybde, genopbyg efterkommer-halen.
-  moveSnapSib: (delta, opts) => {
+  moveSnapSib: (delta) => {
     const { model, snapPath, snapDepth } = get();
     if (!model || snapDepth === 0) return;
     const sibs = boernIBogensOrden(model, snapPath[snapDepth - 1]).map((p) => p.id);
@@ -639,7 +663,6 @@ export const useStore = create<State>((set, get) => ({
     if (sibs[i] === snapPath[snapDepth]) return;
     const np = snapPath.slice(0, snapDepth).concat(sibs[i], sporHale(model, sibs[i]));
     set({ snapPath: np, focusId: sibs[i] });
-    if (opts?.aktivt) get().noterSet(sibs[i]);
   },
 
   snapOpenId: () => {
@@ -650,21 +673,15 @@ export const useStore = create<State>((set, get) => ({
   // §9.2 linje-hop: spring fokus til linjens stamfader + filtrér gren (+ seed B/C).
   pickLinje: (linje, headId) => {
     if (!headId) return;
-    const m = get().model;
-    const snap = m ? buildSnapPath(m, headId, headId) : { path: [headId], depth: 0 };
-    set({ activeLinje: linje, focusId: headId, anchorId: headId, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });
-
-    get().noterSet(headId);
+    get().gaaTil(headId);
+    set({ activeLinje: linje });
   },
-  // »Hele slægten« → slægtens startperson (den første linjes stamfader), ikke en tilfældig person uden forældre.
+  // »Hele slægten« → slægtens startperson (den første linjes stamfader).
   clearLinje: () => {
-    const { model } = get();
-    const rootId = model ? slaegtensStamfader(model) ?? get().rootId : get().rootId;
-    const target = rootId ?? '';
-    const snap = model && rootId ? buildSnapPath(model, rootId, rootId) : { path: [target], depth: 0 };
-    set({ activeLinje: null, focusId: rootId, anchorId: rootId, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth });
-
-    if (rootId) get().noterSet(rootId);
+    const { model, rootId } = get();
+    const stamfader = (model && slaegtensStamfader(model)) ?? rootId;
+    if (stamfader) get().gaaTil(stamfader);
+    set({ activeLinje: null });
   },
 
   setQuery: (q) => set({ query: q }),
