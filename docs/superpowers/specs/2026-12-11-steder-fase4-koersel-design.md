@@ -110,7 +110,7 @@ sin `.sha256`, og overskriver aldrig:
      afviser sådan et tilfælde.
    - **Regel 5** flytter kun stedets fakta, der ikke allerede er koblet til en anden navneform. Findes sådanne,
      stopper generatoren.
-8. `tjek_idnavn.py` (id'er passer til navne) kører før generering.
+8. **id ↔ navn:** generatoren tjekker selv, at afgørelsens navn og en forælders navn passer til id'et i `foer.json` (erstatter det private `tjek_idnavn.py`).
 
 ## Godkendelse
 
