@@ -75,3 +75,28 @@ test.each([false, true])('tryk i livsrejsen viser alle tre begivenheder, lånt k
     useStore.setState(useStore.getInitialState(), true);
   }
 });
+
+test.each([false, true])('tryk viser kun eget sted og kræver en detalje dér (%p)', async (kirkeHarDetalje) => {
+  const { model, aux, geo, journey } = kirkensData(true);
+  const kirke = { ...journey[0], detalje: kirkeHarDetalje ? 'koret' : ' ' };
+  const sogn = {
+    ...kirke, placeId: '11', navn: 'Testrup Sogn', laantFra: null, kind: 'død' as const, detalje: 'prøvehuset',
+  };
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  useStore.setState({ model, aux, geo: { ...geo, byPerson: { '1': [kirke, sogn] } }, noterSet: jest.fn() });
+
+  try {
+    render(<PersonScreen />);
+    await act(async () => {});
+    fireEvent.press(screen.getByRole('button', { name: 'Testrup Kirke' }));
+    if (kirkeHarDetalje) {
+      expect(alert).toHaveBeenCalledWith('Testrup Kirke', 'døbt · Testrup Kirke (koret)');
+    } else {
+      expect(alert).not.toHaveBeenCalled();
+    }
+  } finally {
+    cleanup();
+    alert.mockRestore();
+    useStore.setState(useStore.getInitialState(), true);
+  }
+});

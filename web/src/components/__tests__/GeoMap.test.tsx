@@ -197,6 +197,20 @@ describe('GeoMap (kort spor 4)', () => {
     expect(screen.getByText('Testrup Kirke (kapellet)')).toBeTruthy();
   });
 
+  it('hover viser hver detalje én gang ved sit eget sted på det delte koordinat', async () => {
+    const kirke: GeoPoint = {
+      ...LAANT, navn: 'Testrup Kirke', laantFra: 'Testrup Sogn', kind: 'dåb', detalje: 'koret',
+    };
+    const sogn: GeoPoint = {
+      ...kirke, placeId: 'sogn', navn: 'Testrup Sogn', laantFra: null, detalje: null, personId: 'per2',
+    };
+    const { udloes, setText } = await monter([sogn, sogn, sogn, kirke, { ...kirke, detalje: ' koret ' }]);
+    udloes('mousemove', 'kort-steder', klik(kirke));
+    expect(setText).toHaveBeenCalledWith(
+      'Testrup Sogn · Testrup Kirke (koret) · 2 personer/godser · omtrentlig placering',
+    );
+  });
+
   it('hover viser ikke detaljen fra en sammenflettet begivenhed uden for perioden', async () => {
     const kirke: GeoPoint = { ...LAANT, navn: 'Testrup Kirke', kind: 'dåb' };
     const medAar = (aar: number) => [{ fra: aar, til: aar, omtrentlig: false, relationId: null }];

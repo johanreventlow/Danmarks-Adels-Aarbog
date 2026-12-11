@@ -7,7 +7,7 @@ import type { GeoPoint } from '../data/types';
 // Gods, kirke, gade o.l. siger navnet selv; land/region giver aldrig et punkt.
 const VIST_TYPE = new Set(['by', 'sogn', 'bydel', 'bygning', 'herred', 'amt']);
 
-export function kortPopupTekst(p: GeoPoint, periode?: Periode | null): string {
+export function kortPopupTekst(p: GeoPoint, periode?: Periode | null, navn = p.kind === 'estate' ? p.navn : stedEtiket(p)): string {
   // Et godspunkts navn er godsets, mens stedType er stedet, punktet stammer fra (fx sognet) — ingen parentes dér.
   const type = p.kind !== 'estate' && p.stedType && VIST_TYPE.has(p.stedType) ? ` (${p.stedType})` : '';
   const laantFra = p.laantFra && p.laantFra !== p.navn ? p.laantFra : null;
@@ -20,22 +20,35 @@ export function kortPopupTekst(p: GeoPoint, periode?: Periode | null): string {
       aar: p.aar.filter((s) => !s.omtrentlig), aarUfuldstaendig: false,
     }, periode) !== 'inde') periodeTekst = ' · periode omtrentlig';
   }
-  const navn = p.kind === 'estate' ? p.navn : stedEtiket(p);
   return `${navn}${type}${sikkerhed}${periodeTekst}`;
+}
+
+function stednavneMedDetaljer(navn: string, begivenheder: GeoPoint[]): [string, ...string[]] {
+  const medDetalje = begivenheder.flatMap((p) => {
+    const detalje = p.detalje?.trim();
+    return detalje ? [{ ...p, detalje }] : [];
+  });
+  if (medDetalje.length === 0) return [navn];
+  if (begivenheder.every((p) => p.navn === navn)) {
+    const detaljer = [...new Set(medDetalje.map((p) => p.detalje))];
+    return [stedEtiket({ navn, detalje: detaljer.join(', ') })];
+  }
+  const hovedsted = medDetalje.filter((p) => p.navn === navn).map(stedEtiket);
+  const andreSteder = medDetalje.filter((p) => p.navn !== navn).map(stedEtiket);
+  const [foerste = navn, ...resten] = new Set([...hovedsted, ...andreSteder]);
+  return hovedsted.length ? [foerste, ...resten] : [navn, foerste, ...resten];
 }
 
 /** Hover-tekst for et samlet sted: ét punkt som før; ellers navn, antal og om placeringen er omtrentlig. */
 export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | null, medAntal = true): string {
-  if (sted.punkter.length === 1 && (sted.begivenheder?.length ?? 0) <= 1) {
+  if (sted.punkter.length === 1) {
     const punkt = sted.punkter[0];
-    const begivenhed = sted.begivenheder?.[0];
-    if (begivenhed) return kortPopupTekst(begivenhed, periode);
-    return kortPopupTekst(sted.begivenheder ? { ...punkt, detalje: null } : punkt, periode);
+    if (!sted.begivenheder) return kortPopupTekst(punkt, periode);
+    const [navn, ...andreNavne] = stednavneMedDetaljer(punkt.navn, sted.begivenheder);
+    return [kortPopupTekst(punkt, periode, navn), ...andreNavne].join(' · ');
   }
   const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
   const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
-  // Bogens detaljer samles i én parentes efter stedets navn: »Testrup Kirke (koret, kapellet)«.
-  const detaljer = [...new Set((sted.begivenheder ?? []).flatMap((p) => (p.detalje?.trim() ? [p.detalje.trim()] : [])))];
-  const navn = detaljer.length ? `${sted.navn} (${detaljer.join(', ')})` : sted.navn;
+  const navn = stednavneMedDetaljer(sted.navn, sted.begivenheder ?? []).join(' · ');
   return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
 }

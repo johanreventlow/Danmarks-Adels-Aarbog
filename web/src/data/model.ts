@@ -200,18 +200,27 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
       const synligeFamilier = new Set(unions
         .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
         .map((u) => u.id.replace(/^f/, '')));
-      const factIds = facts.flatMap((f) => {
-        if (f.id == null) return [];
+      const datoFactIds: (number | string)[] = [];
+      const detaljeFactIds: (number | string)[] = [];
+      for (const f of facts) {
+        if (f.id == null) continue;
         const type = f.faktatype?.toLowerCase() ?? '';
         const subjekt = String(f.subjekt_id);
-        if (f.subjekt_type === 'person' && DATERBARE_PERSONFAKTA.has(type)
-          && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) return [f.id];
-        if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) return [f.id];
-        return [];
-      });
+        if (f.subjekt_type === 'person' && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) {
+          if (DATERBARE_PERSONFAKTA.has(type)) {
+            datoFactIds.push(f.id);
+            detaljeFactIds.push(f.id);
+          } else if (type === 'fødsel' || type === 'død') {
+            detaljeFactIds.push(f.id);
+          }
+        } else if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) {
+          datoFactIds.push(f.id);
+          detaljeFactIds.push(f.id);
+        }
+      }
       const [datoer, detaljer] = await Promise.all([
-        hentGeoDatoer(supabase, factIds),
-        hentGeoDetaljer(supabase, factIds),
+        hentGeoDatoer(supabase, datoFactIds),
+        hentGeoDetaljer(supabase, detaljeFactIds),
       ]);
       const sammenlagt = new Map((godsRelationer ?? []).map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
       // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som mobile.

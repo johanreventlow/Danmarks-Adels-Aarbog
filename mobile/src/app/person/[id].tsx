@@ -320,9 +320,12 @@ export default function PersonScreen() {
                   return;
                 }
                 if (!aux) return;
-                const indhold = stedetsIndhold(stedsnoegle(punkt), journey, model, aux);
+                const stedetsPunkter = journey.filter((p) => p.placeId === punkt.placeId);
+                const indhold = stedetsIndhold(stedsnoegle(punkt), stedetsPunkter, model, aux);
                 const linje = indhold?.begivenheder.find((b) => b.personId === person.id);
-                if (linje) Alert.alert(punkt.navn, linje.begivenheder.map(begivenhedsTekst).join('\n'));
+                if (linje?.begivenheder.some((b) => b.sted.detalje?.trim())) {
+                  Alert.alert(punkt.navn, linje.begivenheder.map(begivenhedsTekst).join('\n'));
+                }
               }}
             />
           </View>

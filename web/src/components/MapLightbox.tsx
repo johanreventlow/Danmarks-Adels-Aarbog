@@ -16,6 +16,24 @@ import { T } from '../theme';
 import { knapNulstil } from './Lightbox';
 import { useModalFokus } from './useModalFokus';
 
+function livsrejsensBegivenheder(points: GeoPoint[]): Map<string, string> {
+  const linjer = new Map<string, string>();
+  const begivenheder = points.filter((p) => p.kind !== 'estate');
+  if (!begivenheder.some((p) => p.detalje?.trim())) return linjer;
+
+  for (const p of begivenheder) {
+    const deltagere = p.kind === 'vielse'
+      ? (p.partnere?.length === 2 ? [...p.partnere].sort() : p.unionId)
+      : p.personId;
+    const sted = stedEtiket({ navn: p.navn, detalje: p.detalje?.trim() });
+    const noegle = JSON.stringify([p.kind, p.year, deltagere, sted]);
+    const type = p.kind.charAt(0).toUpperCase() + p.kind.slice(1);
+    const aar = p.year == null ? '' : ` ${p.year}`;
+    linjer.set(noegle, `${type}${aar} · ${sted}`);
+  }
+  return linjer;
+}
+
 export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -27,8 +45,7 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
   useModalFokus(dialogRef);
 
   // Listen vises kun, når mindst én begivenhed har bogens detalje (»X Kirke (koret)«), som kortets punkt ikke viser.
-  const begivenheder = points.some((p) => p.kind !== 'estate' && p.detalje?.trim())
-    ? points.filter((p) => p.kind !== 'estate') : [];
+  const begivenheder = livsrejsensBegivenheder(points);
 
   return createPortal(
     <div
@@ -55,17 +72,15 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
       >
         <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} />
       </div>
-      {begivenheder.length > 0 && (
+      {begivenheder.size > 0 && (
         <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}
           style={{
             width: 'min(1100px, 92vw)', boxSizing: 'border-box', maxHeight: '25vh', overflowY: 'auto',
             flexShrink: 0, margin: '10px 0 0', padding: 0, listStyle: 'none', color: T.inkOnInverse,
             fontFamily: T.sans, fontSize: 14, lineHeight: '22px',
           }}>
-          {begivenheder.map((p, i) => (
-            <li key={p.factId ?? i}>
-              {p.kind.charAt(0).toUpperCase() + p.kind.slice(1)}{' · '}{stedEtiket(p)}
-            </li>
+          {[...begivenheder].map(([noegle, tekst]) => (
+            <li key={noegle}>{tekst}</li>
           ))}
         </ul>
       )}

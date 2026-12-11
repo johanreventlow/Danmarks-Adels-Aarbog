@@ -1,4 +1,4 @@
-import { byggEjerraekke, distanceKm, periodeTekst, periodeStatus, type Periode, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson, type Union } from '@daa/core';
+import { byggEjerraekke, distanceKm, periodeTekst, periodeStatus, stedEtiket, type Periode, type EjerRaekke, type GeoKind, type GeoPoint, type Model, type ModelPerson, type Union } from '@daa/core';
 import { ejerRelationer, ejerTekst } from './besiddelser';
 import type { Aux } from './types';
 
@@ -202,10 +202,11 @@ function begivenhedLinjer(punkter: SynligtPunkt[], periode?: Periode | null): Be
   for (const { punkt, personer, union } of punkter) {
     // Uden begge partner-id'er kan kun gentagelser af samme union genkendes.
     const partnersaet = union?.p1 && union.p2 ? [union.p1, union.p2].sort() : union?.id;
-    const detalje = punkt.detalje?.trim() ? punkt.detalje : null;
+    const detalje = punkt.detalje?.trim() || null;
     const sted = { placeId: punkt.placeId, navn: punkt.navn, detalje };
+    const vistSted = detalje ? stedEtiket(sted) : null;
     for (const person of personer) {
-      const noegle = JSON.stringify([person.id, punkt.kind, punkt.year, partnersaet, sted.placeId, detalje]);
+      const noegle = JSON.stringify([person.id, punkt.kind, punkt.year, partnersaet, vistSted]);
       const etiket = periodeEtiket(punkt, periode);
       const vist = visteBegivenheder.get(noegle);
       if (vist) {

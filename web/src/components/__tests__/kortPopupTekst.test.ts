@@ -105,3 +105,22 @@ describe('kortStedPopupTekst', () => {
     expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'), null, false)).toBe('Vesterby · omtrentlig placering');
   });
 });
+
+it.each([
+  [[], 'uden årstal'],
+  [[{ fra: 1710, til: 1720, omtrentlig: true, relationId: null }], 'periode omtrentlig'],
+] as const)('bevarer type, lån og periode for flere udgaver ved ét punkt (%j, %s)', (aar, etiket) => {
+  const kirke = punkt({
+    kind: 'dåb', navn: 'Testrup Kirke', stedType: 'bygning', laantFra: 'Testrup Sogn', aar: [...aar],
+  });
+  const samlet = { ...sted([kirke], 1, 'alle'), navn: kirke.navn, begivenheder: [kirke, { ...kirke, detalje: 'koret' }] };
+  expect(kortStedPopupTekst(samlet, { fra: 1700, til: 1750 }))
+    .toBe(`Testrup Kirke (koret) (bygning) · placeret ved Testrup Sogn · ${etiket}`);
+});
+
+it('bevarer typen ved det viste hovedsted, når samme person har en detalje ved et andet sted', () => {
+  const sogn = punkt({ navn: 'Testrup Sogn', stedType: 'sogn' });
+  const kirke = { ...sogn, placeId: 'kirke', navn: 'Testrup Kirke', stedType: 'bygning', detalje: 'koret' };
+  const samlet = { ...sted([sogn], 1), navn: sogn.navn, begivenheder: [sogn, kirke] };
+  expect(kortStedPopupTekst(samlet)).toBe('Testrup Sogn (sogn) · Testrup Kirke (koret)');
+});

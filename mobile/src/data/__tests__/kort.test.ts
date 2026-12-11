@@ -318,3 +318,10 @@ test.each([
   expect(indhold?.begivenheder.map(({ begivenheder }) => begivenheder.length)).toEqual([antal, antal]);
   expect(indhold?.grupper).toMatchObject([{ placeId: kirke.placeId, navn: 'Testrup Kirke' }]);
 });
+
+test('samler ens linjer uden detalje fra forskellige steder på samme koordinat', () => {
+  const foedsel = punkt({ kind: 'fødsel', year: 1700, navn: 'Testrup Sogn' });
+  const kirke = { ...foedsel, placeId: 'kirke', navn: 'Testrup Kirke', laantFra: foedsel.navn };
+  const indhold = stedetsIndhold(stedsnoegle(foedsel), [foedsel, kirke], model, tomAux);
+  expect(indhold?.begivenheder[0].begivenheder).toHaveLength(1);
+});
