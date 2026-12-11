@@ -2,7 +2,7 @@
 // Producerer mellem-formen db = {persons, unions, parentChild} + aux. buildModel kaldes
 // SEPARAT bagefter (i storen) for at udlede parentId/spouse + indekser.
 import { supabase, supabaseEnabled } from '../lib/supabase';
-import { hentGeoDatoer, hentGeoEjerskaber } from './geoDatoer';
+import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
 import type { VaabenLag } from './vaabenGenhent';
 import { fetchFoedenavne } from './foedenavne';
@@ -573,23 +573,35 @@ export async function loadFromSupabase(opts?: {
     const synligeFamilier = new Set(unions
       .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
       .map((u) => u.id.replace(/^f/, '')));
-    const factIds = facts.flatMap((f) => {
-      if (f.id == null) return [];
+    const datoFactIds: (number | string)[] = [];
+    const detaljeFactIds: (number | string)[] = [];
+    for (const f of facts) {
+      if (f.id == null) continue;
       const type = f.faktatype?.toLowerCase() ?? '';
       const subjekt = String(f.subjekt_id);
-      if (f.subjekt_type === 'person' && DATERBARE_PERSONFAKTA.has(type)
-        && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) return [f.id];
-      if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) return [f.id];
-      return [];
-    });
-    const datoer = await hentGeoDatoer(sb, factIds);
+      if (f.subjekt_type === 'person' && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) {
+        if (DATERBARE_PERSONFAKTA.has(type)) {
+          datoFactIds.push(f.id);
+          detaljeFactIds.push(f.id);
+        } else if (type === 'fødsel' || type === 'død') {
+          detaljeFactIds.push(f.id);
+        }
+      } else if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) {
+        datoFactIds.push(f.id);
+        detaljeFactIds.push(f.id);
+      }
+    }
+    const [datoer, detaljer] = await Promise.all([
+      hentGeoDatoer(sb, datoFactIds),
+      hentGeoDetaljer(sb, detaljeFactIds),
+    ]);
     const sammenlagt = new Map(godsRelationer.filter((r) => r.rolle === 'sammenlagt_i').map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
     // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som web.
     return buildGeo(
       // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som web).
       {
         facts, estates: godserPaaKortet(estates, godsRelationer), places, persons, unions,
-        datoer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+        datoer, detaljer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
       },
       collapsed.canonicalIdById,
     );

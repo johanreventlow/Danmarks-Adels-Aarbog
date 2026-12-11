@@ -52,7 +52,7 @@ jest.mock('../../lib/supabase', () => {
       if (tabel.startsWith('lineage_scheme') && mock.fejlSkema) return { data: null, error: { code: '42501', message: 'permission denied' } };
       const alle = (mock.rows[tabel] ?? []) as Record<string, unknown>[];
       const filtreret = alle.filter((r) => Object.entries(ark.filtre).filter(([k]) => k !== '__sel').every(([k, v]) => r[k] === v)
-        && (!ark.ids || ark.ids.includes(r.target_id) || ark.ids.includes(r.assertion_id)));
+        && (!ark.ids || ark.ids.includes(r.target_id) || ark.ids.includes(r.assertion_id) || ark.ids.includes(String(r.fact_id))));
       return { data: filtreret.slice(from, from + 1000), error: null };
     };
     q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res);
@@ -176,7 +176,8 @@ test('loadGeo læser datoer for synlige personer og familier og henter ejerperio
     { id: 14, subjekt_type: 'family', subjekt_id: 21, faktatype: 'vielse', sted_id: 100 },
     { id: 15, subjekt_type: 'family', subjekt_id: 22, faktatype: 'vielse', sted_id: 100 },
   ];
-  mock.rows.place = [{ id: 100, navn: 'Prøveby', lat: 55, lon: 10, type: 'by' }];
+  mock.rows.place = [{ id: 100, navn: 'Testrup Kirke', lat: 55, lon: 10, type: 'bygning' }];
+  mock.rows.fact_steddetalje = [{ fact_id: 11, detalje: 'koret' }, { fact_id: 14, detalje: 'Gravkapellet' }];
   mock.rows.estate = [{ id: 31, navn: 'Prøvegaard', sted_id: 100, slags: 'gård' }];
   mock.rows.relation = [
     { id: 41, subjekt_type: 'person', subjekt_id: 1, objekt_type: 'estate', objekt_id: 31, rolle: 'panthaver',
@@ -196,6 +197,12 @@ test('loadGeo læser datoer for synlige personer og familier og henter ejerperio
     .toEqual([expect.stringContaining('ejerperiode_type')]);
   expect(mock.laesninger.find((k) => k.tabel === 'fact')?.filtre.__sel).toBe('id,subjekt_type,subjekt_id,faktatype,sted_id');
   expect(mock.laesninger.find((k) => k.tabel === 'conclusion')?.ids).toEqual(['12', '14']);
+  expect(mock.laesninger.find((k) => k.tabel === 'fact_steddetalje')?.ids).toEqual(['11', '12', '14']);
+  expect(geo.byPerson['1']).toMatchObject([
+    { kind: 'fødsel', placeId: '100', detalje: 'koret' },
+    { kind: 'dåb', placeId: '100', detalje: null },
+    { kind: 'vielse', placeId: '100', detalje: 'Gravkapellet' },
+  ]);
   expect(geo.points.map((p) => [p.kind, p.aar.map((s) => s.fra)])).toEqual([
     ['estate', [1710]], ['fødsel', [1700]], ['dåb', []], ['vielse', [1720]],
   ]);
