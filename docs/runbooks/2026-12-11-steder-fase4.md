@@ -225,5 +225,10 @@ STOP-rapporten).
 | `STEDER_FASE4_EFTER: kald <nr> facit` | writerne gav noget andet end facit | fejl, alt rullet tilbage |
 | `STEDER_FASE4_EFTER: <del>` | eftertilstanden afviger fra planen (herunder `gdpr` og anon) | fejl, alt rullet tilbage |
 | `STEDER_FASE4_FORTRYD_KVITTERING <sæt>` | et sæt er allerede fortrudt, eller en personsletning har fjernet dets hændelser | fortrydelsen afvises, intet fortrudt |
+| `STEDER_FASE4_FORTRYD_KVITTERING foer` | `foer.json` er ikke den, planen blev lavet af | fortrydelsen afvises, intet fortrudt |
 | `STEDER_FASE4_EFTER: fortryd <del>` | en berørt række afviger fra `foer.json` efter fortrydelsen | fejl, intet fortrudt |
+| `STATUS UKENDT — forbindelsen røg` | psql stoppede med exit 2 under den rigtige kørsel | kør ikke igen; tjek `change_set` med `operation='steder'` først |
 | `STEDER_FASE4_STI`, `STEDER_FASE4_REGEL <n>` | kun Python: en sti uden for den private rod, eller en regelovertrædelse | intet skrevet |
+
+`STEDER_FASE4_CI_TCP=1` sættes kun af CI-trinnet: sammen med `STEDER_FASE4_PROD_TEST=1` lader det testtilstanden godtage
+CI-databasens docker-adresse bag `localhost`. Brug det aldrig i en operatørs shell.
