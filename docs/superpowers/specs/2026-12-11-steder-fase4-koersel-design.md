@@ -1,6 +1,7 @@
 # Steder fase 4: kørsel af de godkendte stedafgørelser (#602)
 
-Status: udkast 11/12, rettet efter designreview runde 1 (Codex, 7 fund) og runde 2 (Opus, B1-B7). Bygger på `2026-12-10-steder-navneform-design.md` (afsnittet »Fase 4«), hvis
+Status: udkast 11/12, rettet efter designreview runde 1 (Codex, 7 fund), runde 2 (Opus, B1-B7) og kontrol (Opus,
+GO med 2 tekstrettelser, indarbejdet). Bygger på `2026-12-10-steder-navneform-design.md` (afsnittet »Fase 4«), hvis
 writere er i prod (§93), og som denne spec erstatter for fase 4's vedkommende, hvor de to er uenige.
 
 ## Roadmap-kobling
@@ -125,8 +126,9 @@ en `.sha256`, som generatoren selv skriver. En genereret fil med en ny sha kræv
 ## Kørsel: én transaktion
 
 Hele datablokken kører i **én** transaktion (`READ COMMITTED`), ikke én pr. klynge som i fase 3-specen. Prøven tog
-ca. 2 s, langt under redaktørens grænser, og alt-eller-intet gør genkørsel triviel: fejler noget, er intet skrevet,
-og den rettede fil køres forfra. Hvert muterende kald får sit eget ændringssæt (operation `steder`).
+ca. 2 s, langt under redaktørens grænser. Alt-eller-intet betyder, at intet er skrevet, hvis noget fejler. Den
+**samme** godkendte fil kan så køres igen; en ændret fil kræver ny generalprøve, nyt facit og ny godkendelse. Hvert
+muterende kald får sit eget ændringssæt (operation `steder`).
 
 ### Låse
 
@@ -167,11 +169,16 @@ eller en indsættelse i mellemtiden flytter dem. De naturlige nøgler er:
 - nye steder: planens stabile nøgle, opløst fra writerens returnerede id;
 - nye navneformer: ejerens nøgle + `stedform_norm(navneform)`, der er unik.
 
-**Brug i prod.** Prod-scriptet læser facit ind i en midlertidig tabel før blokken. Blokken er den samme fil som i
-generalprøven, men kører der i en tilstand, der *skriver* facit, og i prod i en tilstand, der *sammenligner*. I prod
-skal hvert kalds hændelser svare præcis til facit, og hvert nyt id skal svare til præcis ét symbol. En afvigelse ruller
-alt tilbage med `STEDER_FASE4_EFTER`. En rettet og genkørt fil kan derfor bestå uden ny generalprøve, så længe
-før-billedet er det samme.
+**Brug i prod.** Blokken er den samme fil i generalprøven og i prod. Tilstanden afledes af data, ikke af et
+argument:
+- findes der en ikke-tom facit-tabel, som prod-scriptet har indlæst og sha-tjekket, *sammenligner* blokken;
+- findes den ikke, *skriver* blokken facit, men kun når generalprøve-flaget `app.steder_fase4_generalproeve = 'ja'`
+  er sat. Prod-scriptet sætter aldrig flaget og afviser at starte, hvis det er sat i miljøet (`PGOPTIONS`);
+- ellers stopper blokken (`STEDER_FASE4_TILSTAND`).
+
+Prod-scriptet indlæser altid facit og kræver sammenligningstilstand. I prod skal hvert kalds hændelser svare præcis
+til facit, og hvert nyt id skal svare til præcis ét symbol. En afvigelse ruller alt tilbage med `STEDER_FASE4_EFTER`.
+Sekvensuafhængigheden betyder kun, at **samme** godkendte fil kan genkøres efter en tilbagerulning.
 
 Kaldene skriver domænerækker i `place`, `place_navneform`, `fact`, `fact_stedform` og `estate` og revisionsrækker i
 `change_set`/`change_event`.
