@@ -1,6 +1,6 @@
 # Steder fase 4: kørsel af de godkendte stedafgørelser (#602)
 
-Status: udkast 11/12, rettet efter Codex-designreview runde 1 (7 fund). Bygger på `2026-12-10-steder-navneform-design.md` (afsnittet »Fase 4«), hvis
+Status: udkast 11/12, rettet efter designreview runde 1 (Codex, 7 fund) og runde 2 (Opus, B1-B7). Bygger på `2026-12-10-steder-navneform-design.md` (afsnittet »Fase 4«), hvis
 writere er i prod (§93), og som denne spec erstatter for fase 4's vedkommende, hvor de to er uenige.
 
 ## Roadmap-kobling
@@ -43,7 +43,9 @@ Input ligger i `~/.private/steder-proeveark/` og `~/.private/steder-fase4/`, ald
 4. `foer.json`: read-only udtræk fra prod lige før generering (se »Før-billedet«).
 
 Generator, runbook og fortryd afviser enhver ud-sti, der ikke ligger under `~/.private/`, eller som ligger inde i et
-git-checkout. Mapper oprettes med 0700 og filer med 0600; det gælder plan, SQL, logs og backup. Filerne parrer
+git-checkout. Mapper oprettes med 0700 og filer med 0600; det gælder plan, SQL, facit, kvittering, gemt
+psql-udskrift, logs og backup. Den lokale kopi af prod fra generalprøven rummer levende personer og slettes (efter
+måling og ja) eller sættes i karantæne, når kørslen er afsluttet. Filerne parrer
 faktum-id'er med bogens ordlyd og må aldrig ind i repoet, en PR eller en model-pakke. CI bruger kun fiktive data.
 
 ## Generator (repo: `tools/steder-fase4/`)
@@ -60,7 +62,10 @@ sin `.sha256`, og overskriver aldrig:
     navneform-id, `flyttet`, slettede kilder).
 - **`datablok.sql`** er kaldene som SQL efter kort spor 2's mønster (`tools/kort-wikidata/runbook.py`):
   - ingen BEGIN/COMMIT, og en vagt mod kørsel uden transaktion (`STEDER_FASE4_IKKE_EN_TRANSAKTION`);
-  - `SET LOCAL lock_timeout`/`statement_timeout` og redaktørens uid via `request.jwt.claim.sub`;
+  - kører som sessionens ejer (som kort spor 2), ikke som `authenticated`: strukturlåsen, rækkelåsene og læsningen
+    af `change_set`/`change_event` kræver det. Redaktørens uid sættes via `request.jwt.claim.sub`, så writerne
+    ser en redaktør og stempler sættene med den;
+  - `SET LOCAL lock_timeout`/`statement_timeout`;
   - `app.change_set_id` nulstillet og bevist tomt **før hvert muterende kald**, så hvert kald får sit eget sæt. Sættene
     registreres pr. afgørelse i rækkefølge i en midlertidig tabel;
   - sidste linje `STEDER_FASE4_BEVIS` med shaerne for alle fire input og planen samt de forventede tal.
@@ -91,9 +96,19 @@ sin `.sha256`, og overskriver aldrig:
      gælder kun, hvis navneformen også står i faktummets **egen** ordlyd (regel 7);
    - writeren sletter det relative sted, når intet længere peger på det. Planen angiver, hvilke steder der slettes,
      og uafklarede fakta bliver stående.
-7. **Detaljen skal stå i hvert modtagende fakts egen ordlyd.** Det vil sige det navn, faktummets sted havde i
-   før-billedet. Databasen tjekker kun detaljen mod navneformen (G5). Generatoren tjekker desuden, at både
-   navneformen og detaljen står i hvert enkelt fakts ordlyd. Så kan en detalje ikke vandre fra ét faktum til et andet.
+7. **Detaljen skal stå i hvert modtagende fakts egen ordlyd.** Et fakts ordlyd er teksten på den navneform, det er
+   koblet til i før-billedet, og ellers navnet på dets sted i før-billedet. Databasen tjekker kun detaljen mod
+   navneformen (G5). Generatoren tjekker desuden, at **detaljen** står i hvert modtagende fakts ordlyd. Så kan en
+   detalje ikke vandre fra ét faktum til et andet. Navneformens tekst behøver ikke stå i ordlyden: kun `id` og
+   `detalje` kan læses af anon og medlemmer (`db-rls.sql:1129`). Det tillader #60, hvis ordlyd »Otteske gravkrypt i
+   Sankt Nicolai Kirke s.st.« er relativ og ikke kan blive en navneform selv; den bruger #61's form og har detaljen
+   i egen ordlyd.
+   - **Modtagerne beregnes pr. kald ud fra writerens semantik**, ikke pr. afgørelse. `red_sammenlaeg_sted` kobler
+     alle ukoblede fakta, der står på kilden *på kaldstidspunktet*, til kildens navneform. I en kæde A→B→C, hvor A
+     er uden detalje og B har en, ville A's fakta altså få B's detalje. Generatoren simulerer derfor kæden og
+     afviser sådan et tilfælde.
+   - **Regel 5** flytter kun stedets fakta, der ikke allerede er koblet til en anden navneform. Findes sådanne,
+     stopper generatoren.
 8. `tjek_idnavn.py` (id'er passer til navne) kører før generering.
 
 ## Godkendelse
@@ -101,10 +116,11 @@ sin `.sha256`, og overskriver aldrig:
 Projektejeren godkender planen **én gang**, og godkendelsen er bundet til sha256 for:
 - alle fire input;
 - `plan.json`;
-- den `datablok.sql`, der blev kørt i generalprøven.
+- den `datablok.sql`, der blev kørt i generalprøven;
+- `facit.json` fra generalprøven.
 
-Prod-scriptet tjekker de godkendte shaer, før det forbinder. En genereret fil med en ny sha kræver ny godkendelse,
-også hvis dens `.sha256` passer.
+Prod-scriptet tjekker de godkendte shaer, før det forbinder. Shaerne tages fra den hash-bundne godkendelse, aldrig fra
+en `.sha256`, som generatoren selv skriver. En genereret fil med en ny sha kræver derfor ny godkendelse.
 
 ## Kørsel: én transaktion
 
@@ -120,8 +136,11 @@ Blokken tager låsene i samme rækkefølge som alle stedwritere:
 2. strukturlåsen `private.steder_struktur_laas()`;
 3. berørte godser, steder og fakta, hver mængde i stigende id-orden.
 
-Writerne tager derefter de samme låse igen i samme transaktion. Det er tilladt (advisory-låse er re-entrante, og
-rækkelåsene er allerede holdt), så der opstår ingen ny rækkefølge og intet dødvande med fortryd eller personsletning.
+Steder låses `FOR UPDATE`, så en samtidig indsættelse af et nyt faktum på et kildested venter, og før-billedets
+faktummængde holder. Fakta og godser låses `FOR NO KEY UPDATE`, som writerne gør.
+
+Writerne tager derefter de samme låse igen i samme transaktion. Det er tilladt, fordi advisory-låse er re-entrante og
+egne rækkelåse aldrig konflikter. Der opstår ingen ny rækkefølge og intet dødvande med fortryd eller personsletning.
 
 ### Før-billedet
 
@@ -137,10 +156,25 @@ Afviger én række, stopper blokken med `STEDER_FASE4_FOERBILLEDE`, før noget e
 ### Facit fra generalprøven
 
 Generalprøven kører den godkendte blok på en kopi af prod, der har samme før-billede. Ud af kørslen kommer facitfilen
-`facit.json`. Den holder for hvert kald en liste over ændringshændelser (`change_event`): tabel, operation og
-primærnøgle, i rækkefølge. Facit bindes til godkendelsen sammen med planen. I prod sammenlignes hvert kalds hændelser
-med facit **præcis**. En afvigelse ruller alt tilbage med `STEDER_FASE4_EFTER`. Kaldene skriver domænerækker i
-`place`, `place_navneform`, `fact`, `fact_stedform` og `estate` og revisionsrækker i `change_set`/`change_event`.
+`facit.json`, en selvstændig, hash-bundet fil ved siden af blokken.
+
+**Indhold.** For hvert kald en liste over ændringshændelser (`change_event`) i rækkefølge. Hver hændelse er beskrevet
+med tabel, operation og **naturlig nøgle** samt et sammendrag af før/efter, hvor nye id'er er skiftet ud med deres
+symbol. Primærnøgler fra sekvenser bruges ikke, fordi de ikke er ens fra kørsel til kørsel: en tilbagerullet kørsel
+eller en indsættelse i mellemtiden flytter dem. De naturlige nøgler er:
+- eksisterende steder, godser og fakta: deres rigtige id;
+- `fact_stedform`: `fact_id`;
+- nye steder: planens stabile nøgle, opløst fra writerens returnerede id;
+- nye navneformer: ejerens nøgle + `stedform_norm(navneform)`, der er unik.
+
+**Brug i prod.** Prod-scriptet læser facit ind i en midlertidig tabel før blokken. Blokken er den samme fil som i
+generalprøven, men kører der i en tilstand, der *skriver* facit, og i prod i en tilstand, der *sammenligner*. I prod
+skal hvert kalds hændelser svare præcis til facit, og hvert nyt id skal svare til præcis ét symbol. En afvigelse ruller
+alt tilbage med `STEDER_FASE4_EFTER`. En rettet og genkørt fil kan derfor bestå uden ny generalprøve, så længe
+før-billedet er det samme.
+
+Kaldene skriver domænerækker i `place`, `place_navneform`, `fact`, `fact_stedform` og `estate` og revisionsrækker i
+`change_set`/`change_event`.
 
 ### Efterkontrol, før COMMIT
 
@@ -151,10 +185,12 @@ med facit **præcis**. En afvigelse ruller alt tilbage med `STEDER_FASE4_EFTER`.
   - hver navneforms ejer, tekst, detalje og `opslag`;
   - præcis mængden af `(fact_id, detalje)` i `fact_steddetalje`.
 - **GDPR, privilegeret:** sammenlign mængden af `(fact_id, detalje)` med `public.entitet_offentlig`. Den mængde, der er
-  offentlig, skal være præcis planens offentlige forventning. Under låsen må ingen familie- eller samme-person-række,
-  som synligheden afhænger af, ændres; det sikres med før-billedet;
-- **GDPR, som anon:** `SET LOCAL ROLE anon` og læs viewet. Resultatet skal være præcis den offentlige forventning,
-  hverken mere eller mindre.
+  offentlig, skal være præcis planens offentlige forventning. Person- og familierækker låses ikke. Ændrer en
+  samtidig skrivning en synlighed, afviger kontrollen, og kørslen ruller tilbage;
+- **GDPR, som anon:** først `SET CONSTRAINTS ALL IMMEDIATE`. Derefter tømmes `request.jwt.claim.sub`, og der skiftes
+  til `SET LOCAL ROLE anon`. Viewet læses for de berørte fakta. Resultatet skal være præcis den offentlige
+  forventning, hverken mere eller mindre. Forventningen står som literaler i blokken, fordi anon ikke kan læse
+  midlertidige tabeller. Bagefter køres `RESET ROLE`, og redaktørens uid sættes igen.
 
 Først når alt dette er grønt, skrives beviset. Prod-scriptet kræver både beviset og en vellykket COMMIT.
 
@@ -170,8 +206,17 @@ Først når alt dette er grønt, skrives beviset. Prod-scriptet kræver både be
   Under fortrydelsens låse genberegnes sammendragene og sammenlignes med kvitteringen. Har en personsletning fjernet
   hændelser fra et sæt, stopper fortrydelsen.
 
-  Fortrydelsen kører `p_force = false` i omvendt rækkefølge i én transaktion. Før COMMIT sammenligner den de
-  genskabte domænerækker med `foer.json`. Den øves på en kopi af prod.
+  Fortrydelsen tager låsene i samme rækkefølge som `red_fortryd_change_set`:
+  1. narrativkontraktlåsen, delt;
+  2. `daa-fortryd-slet`, eksklusiv;
+  3. strukturlåsen.
+
+  Først derefter beregner den sammendragene. Den kører `p_force = false` i omvendt rækkefølge, ét kald pr.
+  sætning, så de ikke deler én `statement_timeout`. Det hele sker i én transaktion. Før COMMIT sammenligner den de
+  genskabte domænerækker med `foer.json`. Den øves og tidsmåles på en kopi af prod.
+
+  Fortrydes en enkelt afgørelse efter hele kørslen, kan den blive afvist (divergens eller død henvisning), hvis en
+  senere afgørelse har rørt de samme rækker. Afvisningen er højlydt. Fortryd så de senere afgørelser først.
 - **Nødudgang:** backup (`pg_dump -Fc`) lige før kørslen.
 
 ## Rækkefølge
@@ -202,7 +247,7 @@ Kørslen kolliderer ikke med 7b: L1b binder ingen steder, og writerne afviser se
 
 - **Python (`tools/steder-fase4/test_generer.py`)**, fiktive data:
   - regel 1, 1b og 2: dublet, omdøbt-til, entydig og flertydig forælder;
-  - regel 3: kæde A→B→C med to detaljer;
+  - regel 3: kæde A→B→C med to detaljer, og kæden, hvor A er uden detalje og B har en (afvises, regel 7);
   - regel 5 og 6;
   - G5-afvisning;
   - sha-afvisning;
@@ -215,4 +260,5 @@ Kørslen kolliderer ikke med 7b: L1b binder ingen steder, og writerne afviser se
   - `STEDER_FASE4_FOERBILLEDE` ved et faktum, der er flyttet efter genereringen;
   - `STEDER_FASE4_IKKE_EN_TRANSAKTION`;
   - fortryd af hele kørslen giver før-tilstanden tilbage, og afviser, når et sæts sammendrag ikke passer;
+  - facit består på en anden kopi med forskudte sekvenser (nye id'er ≠ generalprøvens);
   - en ud-sti uden for `~/.private` (her: testens egen private rod) afvises.
