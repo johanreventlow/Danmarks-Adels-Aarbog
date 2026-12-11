@@ -14,7 +14,7 @@ ind = importlib.util.module_from_spec(_spec)
 sys.modules["steder_fase4_indlaes"] = ind
 _spec.loader.exec_module(ind)
 
-UID = "00000000-0000-4000-8000-000000000001"
+UID = "0000000a-0000-4000-8000-00000000000b"
 
 
 @pytest.fixture
@@ -118,8 +118,8 @@ def test_laes_input_sha_og_uid(tmp_path):
     assert inp.samlet[-10]["navn"] == "Testrup Kirke"
     assert inp.afgoerelser[0]["place_id"] == -10
     assert inp.redaktoer_uid == UID
-    for dårlig in ("ikke-en-uuid", "", "1234"):
-        with pytest.raises(SystemExit):
+    for dårlig in ("ikke-en-uuid", "", "1234", UID.upper(), UID.replace("-", "")):
+        with pytest.raises(SystemExit, match="STEDER_FASE4_INPUT"):
             ind.laes_input(afg, saml, afv, foer, dårlig)
 
 
@@ -127,3 +127,30 @@ def test_norm_afvigelse_mod_foer_afvises(tmp_path):
     afg, saml, afv, foer = _filer(tmp_path, norm="Testrup Kirke")
     with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 9"):
         ind.laes_input(afg, saml, afv, foer, UID)
+
+
+def test_norm_afvigelse_kun_i_navneformer(tmp_path):
+    afg, saml, afv, foer = _filer(tmp_path)
+    d = json.loads(foer.read_text(encoding="utf-8"))
+    d["navneformer"][0]["norm"] = "forkert"
+    foer.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(SystemExit, match="STEDER_FASE4_REGEL 9"):
+        ind.laes_input(afg, saml, afv, foer, UID)
+
+
+def test_symlink_ud_af_roden_afvises(rod, tmp_path):
+    uden = tmp_path / "uden"
+    uden.mkdir()
+    (rod / "link").symlink_to(uden)
+    with pytest.raises(SystemExit, match="STEDER_FASE4_STI"):
+        ind.sti_privat(rod / "link" / "x.sql")
+
+
+def test_rod_under_git_checkout_afvises(tmp_path, monkeypatch):
+    (tmp_path / "co").mkdir()
+    (tmp_path / "co" / ".git").mkdir()
+    r = tmp_path / "co" / "privat"
+    r.mkdir()
+    monkeypatch.setenv("STEDER_FASE4_PRIVAT_ROD", str(r))
+    with pytest.raises(SystemExit, match="STEDER_FASE4_STI"):
+        ind.sti_privat(r / "x.sql")

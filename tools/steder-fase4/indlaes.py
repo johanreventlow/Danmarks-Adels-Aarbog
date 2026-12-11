@@ -110,24 +110,28 @@ class Input:
     sha: dict
 
 
-def _json(p: Path):
+def _laes_bytes(p: Path) -> tuple:
     with open(p, "rb") as f:
-        return json.loads(f.read().decode("utf-8"))
+        b = f.read()
+    return b, hashlib.sha256(b).hexdigest()
 
 
 def laes_input(afg: Path, saml: Path, afv: Path, foer: Path, uid: str) -> Input:
     try:
         u = uuid.UUID(str(uid))
     except (ValueError, AttributeError, TypeError):
-        raise SystemExit("STEDER_FASE4_REGEL 9: redaktoer_uid er ikke en UUID")
-    if str(u) != str(uid).lower():
-        raise SystemExit("STEDER_FASE4_REGEL 9: redaktoer_uid er ikke en kanonisk UUID")
-    a = _json(afg)
+        raise SystemExit("STEDER_FASE4_INPUT: redaktoer_uid er ikke en UUID")
+    if str(u) != str(uid):
+        raise SystemExit("STEDER_FASE4_INPUT: redaktoer_uid er ikke en kanonisk (små bogstaver, med bindestreger) UUID")
+    ba, sa = _laes_bytes(afg)
+    bs, ss = _laes_bytes(saml)
+    bv, sv = _laes_bytes(afv)
+    bf, sf = _laes_bytes(foer)
+    a = json.loads(ba.decode("utf-8"))
     afgoerelser = a["afgoerelser"] if isinstance(a, dict) else a
-    s = _json(saml)
-    samlet = {int(r["place_id"]): r for r in s}
-    afvigelser = _json(afv)
-    f = _json(foer)
+    samlet = {int(r["place_id"]): r for r in json.loads(bs.decode("utf-8"))}
+    afvigelser = json.loads(bv.decode("utf-8"))
+    f = json.loads(bf.decode("utf-8"))
     for kategori in ("steder", "navneformer"):
         for r in f.get(kategori, []):
             navn = r["navn"] if kategori == "steder" else r["navneform"]
@@ -137,10 +141,5 @@ def laes_input(afg: Path, saml: Path, afv: Path, foer: Path, uid: str) -> Input:
                 raise SystemExit(
                     f"STEDER_FASE4_REGEL 9: norm afviger fra databasens for {kategori} id {r['id']}"
                 )
-    sha = {
-        "afgoerelser": sha256_fil(afg),
-        "samlet": sha256_fil(saml),
-        "afvigelser": sha256_fil(afv),
-        "foer": sha256_fil(foer),
-    }
+    sha = {"afgoerelser": sa, "samlet": ss, "afvigelser": sv, "foer": sf}
     return Input(afgoerelser, samlet, afvigelser, f, str(u), sha)
