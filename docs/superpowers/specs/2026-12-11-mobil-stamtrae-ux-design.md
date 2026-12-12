@@ -317,7 +317,17 @@ Slægtled er de eksisterende kolonner (`VariantB`):
 - »Åbn profil« står på den valgte, og »⌖ Centrér« findes. Langt tryk gør en person til ny midte.
 - Afsnittene med mulige slægtled (kuld og kilde) og de uforbundne med kilde og forbehold.
 
-**Trin 3 retter kun afskæringen:**
+**Projektejerens valg 12/12** (efter tavlen »Slægtled – kolonnerne beholdes, afskæring rettet«):
+- **B:** Slægtleddet skrives med årbogens tælling, »4. (15.) slægtled«.
+- **Ingen overskrift »Slægtled«** over ankerkolonnen. Bundlinjen siger allerede, hvilken visning man er i.
+- **»V-linjen« udgår.** Hvad der står i stedet, vælges på tavlen »Slægtled – linjens navn, tre forslag«:
+  1. bogens navn (»Den grevelige linje af 1673«) i kursiv i hver kolonne,
+  2. »Linje V«,
+  3. *(Claudes anbefaling)* bogens navn én gang over kolonnerne; kun en kolonne i en anden linje viser sin egen.
+- **»Åbn profil« og »⌖ Centrér« får 44 pt høje trykflader** i trin 3.
+- **Sidekolonnerne i kanten bliver**, som de er.
+
+**Trin 3 retter kun afskæringen** (og det, projektejeren har valgt ovenfor):
 - **Hele navnet står.**
   - I dag stopper navne efter to linjer med »…« (`numberOfLines={2}`). Det gælder også afsnittene for mulige
     slægtled og uforbundne.
@@ -343,17 +353,18 @@ Slægtled er de eksisterende kolonner (`VariantB`):
       - Når udgaverne er uenige, vises den nyeste udgaves tal (202 af 487 `samme_som`-par er uenige mellem 1939 og
         2018-20).
       - Linjestamfædre, der står i to linjer, vises i den linje, de grundlægger.
-- **Spørgsmål til projektejeren:** I Slægtled er »Åbn profil« ca. 29 pt og »⌖ Centrér« ca. 23 pt høje
-  (`bOpenBtn`, `bMidteBtn`), under kravet på 44 pt. At rette det gør kortene lidt højere, men rører ikke
-  rulningen. Det kommer kun med i trin 3, hvis projektejeren siger ja. Ellers er det en kendt rest.
+- **44 pt:** I Slægtled er »Åbn profil« ca. 29 pt og »⌖ Centrér« ca. 23 pt høje i dag (`bOpenBtn`, `bMidteBtn`).
+  Trin 3 gør begge mindst 44 pt (projektejeren 12/12). Kortene bliver lidt højere, men rulningen ændres ikke.
 - **Uændret:**
   - kolonnebredden,
   - den vandrette rulning og den automatiske rulning til ankeret,
   - tryk og langt tryk,
   - sidekolonnerne, der stikker ind fra kanten (de viser, at der er mere at rulle til).
-- **Kun mobilen.** Overskriftsteksten kommer fra `columnLabel` i `@daa/core`, som web også bruger.
-  - Mobilen deler teksten i linjer i sin egen gengivelse eller får en ny core-funktion, der kun tilføjer.
-  - `columnLabel`'s output og web ændres ikke.
+- **Web ændres ikke.** Overskriftsteksten kommer fra `columnLabel` i `@daa/core`, som web også bruger.
+  - Med B (valgt) og et linjenavn fra bogen (forslag 1 og 3) har mobilen brug for mere, end kolonnen bærer i dag
+    (`gennem` og linjens navn). Det kommer fra en ny core-funktion, der kun tilføjer, så web er urørt. Det er en
+    bevidst undtagelse fra »kun `mobile/`« (projektejerens valg af B 12/12).
+  - `columnLabel`'s output ændres ikke. Paritetstesten skal være grøn.
 
 **Fravalgt** (revision 2's form; projektejeren 12/12, efter at have set den tegnet):
 - ét slægtled i fuld bredde og vejen »Start: [navn] › far«,

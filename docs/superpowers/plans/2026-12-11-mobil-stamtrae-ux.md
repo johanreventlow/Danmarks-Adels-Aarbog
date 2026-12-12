@@ -409,8 +409,13 @@ Udført som små tilføjelser oven på `VariantC`, ikke som ny komponent (spec r
 Kolonnerne (`VariantB`) beholdes. Fasen retter kun afskæring (spec rev. 3, »Slægtled«). Gren
 `feat/mobil-stamtrae-3-slaegtled` fra `origin/main` efter merge af #705.
 
-**Før detaljeplanen:** Projektejeren vælger overskriftens form, A eller A + B, på canvas-tavlen »Slægtled –
-kolonnerne beholdes, afskæring rettet«. Detaljeplanen skrives ud fra koden efter merge af #705.
+**Valgt 12/12:** B (årbogens tælling), ingen overskrift »Slægtled«, 44 pt-knapper (Task 3.3b), sidekolonnerne
+bliver. **Før detaljeplanen:** Projektejeren vælger linjens form på tavlen »Slægtled – linjens navn, tre forslag«
+(1 bogens navn i hver kolonne, 2 »Linje V«, 3 bogens navn én gang øverst). Detaljeplanen skrives ud fra koden
+efter merge af #705.
+
+- **Task 3.0 (overskrift væk):** `Visningsoverskrift` »Slægtled« over ankerkolonnen fjernes. Test: Ingen
+  overskrift »Slægtled« i visningen. Bundlinjens navn står stadig.
 
 - **Task 3.1 (navne):** Fjern `numberOfLines={2}` på navnene i `VariantB`. Det gælder alle tre steder:
   - almindelige kort,
@@ -420,22 +425,23 @@ kolonnerne beholdes, afskæring rettet«. Detaljeplanen skrives ud fra koden eft
   Test: Et opdigtet navn på over 60 tegn gengives uden `numberOfLines`.
 - **Task 3.2 (overskrift, form A):**
   - `columnLabel` i `@daa/core` ændres ikke.
-  - Mobilen viser `col.label` delt ved » · «, én `Mono`-linje pr. del: slægtskab, »N. slægtled« og »X-linjen«.
-    Det er ren mobil, fordi `TreeColumn` kun bærer den færdige tekst.
+  - Mobilen viser overskriften som separate `Mono`-linjer: slægtskab og slægtled. Linjen vises i den form,
+    projektejeren vælger (»X-linjen« udgår).
   - Hver del er mindst 11 pt (`MinimumTypeSize`). Ved standardtekst er den længste del (fx »2× Tipoldeforældre«
     eller »14. slægtled«) smal nok til 166 pt.
   - Test: Hver kolonnetype giver de forventede linjer. Typerne er ane, anker, efterkommer, kandidat og uden
     slægtledstal (ankerets »Fokus« vises fortsat ikke).
-- **Task 3.3 (kun ved B):** Årbogens tælling »N. (M.) slægtled« (`GenCoord.gennem`).
-  - Kræver projektejerens ja til at ændre `@daa/core`, som web deler, eller en kopi af kernens udvælgelse i
-    mobilen. `TreeColumn` bærer ikke `gennem`.
+- **Task 3.3 (B, valgt):** Årbogens tælling »N. (M.) slægtled« (`GenCoord.gennem`).
+  - Ny core-funktion, der kun tilføjer (projektejeren valgte B 12/12). Den giver mobilen `gennem` og, ved forslag
+    1 eller 3, linjens navn fra bogen pr. kolonne. `TreeColumn` bærer ingen af delene i dag. `columnLabel` og web
+    ændres ikke, og paritetstesten skal være grøn.
   - Reglerne er:
     - den nyeste udgaves tal, når udgaverne er uenige,
     - linjestamfædre i den linje, de grundlægger,
     - kun IV- og V-linjen har tallet i parentes.
   - Testes med rigtige kanoniske linjenøgler (`slaegt:N:lineage:M:scheme:canonical`) og ikke forenklede koder,
     som i fase 2 skjulte fejlen.
-- **Task 3.3b (kun ved projektejerens ja):** »Åbn profil« og »⌖ Centrér« i `VariantB` får mindst 44 pt høje
+- **Task 3.3b (valgt 12/12):** »Åbn profil« og »⌖ Centrér« i `VariantB` får mindst 44 pt høje
   trykflader (`NavigationSize.pressTarget`).
 - **Task 3.4 (controller):**
   - kontrol,
