@@ -1,5 +1,6 @@
 import { createRef } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { kortStedEgenskaber } from '@daa/core';
 import type { KortSted } from '../../data/kort';
 import { DaaKort, type DaaKortRef } from '../kort/DaaKort';
 
@@ -19,11 +20,17 @@ jest.mock('react-native-webview', () => {
   };
 });
 
-const sted: KortSted = {
-  noegle: '55.50000,10.50000', lat: 55.5, lon: 10.5, navn: 'Prøveborg',
-  slags: 'gods', antal: 2, omtrentlig: 'nogle', daempet: false,
-  personer: 0, godser: 0, egenskaber: {} as KortSted['egenskaber'],
-};
+// Konsistent sted: egenskaberne kommer fra kernen ligesom i appen.
+function lavSted(daempet: boolean): KortSted {
+  const samlet = {
+    noegle: '55.50000,10.50000', lat: 55.5, lon: 10.5, navn: 'Prøveborg', ogsaa: [], lag: ['gods' as const],
+    antal: 2, omtrentlig: 'nogle' as const, punkter: [],
+  };
+  return { noegle: samlet.noegle, lat: 55.5, lon: 10.5, navn: 'Prøveborg', slags: 'gods', antal: 2, personer: 1,
+    godser: 1, daempet, omtrentlig: 'nogle', egenskaber: kortStedEgenskaber(samlet, daempet, true) };
+}
+const sted = lavSted(false);
+const stedBesked = (s: KortSted) => ({ ...s.egenskaber, lat: s.lat, lon: s.lon });
 const placering = { lat: 55.6, lon: 10.7, noejagtighedM: 120 };
 const udsnit = { t: 'udsnit', bbox: [9, 54, 12, 57], center: [10.8, 55.3], zoom: 8, bruger: true };
 const basisProps = {
@@ -54,7 +61,7 @@ it('sender seneste tilstand og kun sidste ventende kamerakommando efter klar', (
   modtag({ t: 'klar' });
 
   expect(sendt()).toEqual([
-    { t: 'steder', v: 1, steder: [sted] },
+    { t: 'steder', v: 1, visTal: true, forklaring: true, steder: [stedBesked(sted)] },
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: placering },
     { t: 'padding', bund: 160 },
@@ -71,8 +78,8 @@ it('erstatter hele listen med en nyere version uden at genindlæse HTML', () => 
   modtag({ t: 'klar' });
 
   expect(sendt().filter((b) => b.t === 'steder')).toEqual([
-    { t: 'steder', v: 1, steder: [sted] },
-    { t: 'steder', v: 2, steder: [] },
+    { t: 'steder', v: 1, visTal: true, forklaring: true, steder: [stedBesked(sted)] },
+    { t: 'steder', v: 2, visTal: true, forklaring: false, steder: [] },
   ]);
   expect(sendt().at(-1)).toEqual({ t: 'valgt', noegle: null });
   expect(kort().props.source).toBe(kilde);
@@ -102,7 +109,7 @@ it.each(['contentProcessDidTerminate', 'renderProcessGone'])('genmonterer HTML o
   mockPostMessage.mockClear();
 
   fireEvent(kort(), hændelse, { nativeEvent: {} });
-  const daempet = { ...sted, daempet: true };
+  const daempet = lavSted(true);
   rerender(<DaaKort {...basisProps} steder={[daempet]} minPlacering={null} />);
   modtag({ ...udsnit, center: [20, 50] });
   expect(mockReload).not.toHaveBeenCalled();
@@ -113,7 +120,7 @@ it.each(['contentProcessDidTerminate', 'renderProcessGone'])('genmonterer HTML o
 
   modtag({ t: 'klar' });
   expect(sendt()).toEqual([
-    { t: 'steder', v: 2, steder: [daempet] },
+    { t: 'steder', v: 2, visTal: true, forklaring: true, steder: [stedBesked(daempet)] },
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: null },
     { t: 'padding', bund: 160 },

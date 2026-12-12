@@ -1,8 +1,9 @@
 // HTML til GeoMap's WebView (ren funktion, ingen RN-import — kan testes i node).
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
-import { boundsOf } from '@daa/core';
+import { boundsOf, KORT_LAG } from '@daa/core';
 import { daaKortStil, protomapsKilde, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { minitegnId, minitegnSvg, SEGL_ARTER, SEGL_VARIANTER, seglId, seglSvg } from '@daa/map-style/tegn';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
 
@@ -51,6 +52,30 @@ export function traeRegistreringJs(): string {
     };
     img.onerror = () => { delete indlaeses[id]; };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });`;
+}
+
+/** Kortets segl og minitegn (som web/kortSeglBilleder.ts): hvert billede indlæses første gang stilen beder om det.
+ *  Egne navne (SEGL, seglIndlaeses), så de ikke støder ind i traeRegistreringJs' const'er i samme scope. */
+export function seglRegistreringJs(): string {
+  const billeder: Record<string, string> = {};
+  for (const art of SEGL_ARTER) {
+    for (const variant of SEGL_VARIANTER) billeder[seglId(art, variant)] = seglSvg(art, variant);
+  }
+  for (const lag of KORT_LAG) billeder[minitegnId(lag)] = minitegnSvg(lag);
+  return `const SEGL = ${indlejr(billeder)};
+  const seglIndlaeses = Object.create(null);
+  map.on('styleimagemissing', ({ id }) => {
+    if (!Object.prototype.hasOwnProperty.call(SEGL, id) || seglIndlaeses[id] || map.hasImage(id)) return;
+    const img = new Image();
+    seglIndlaeses[id] = true;
+    img.onload = () => {
+      delete seglIndlaeses[id];
+      // SVG'erne er tegnet i dobbelt opløsning, derfor pixelRatio 2.
+      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+    };
+    img.onerror = () => { delete seglIndlaeses[id]; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SEGL[id]);
   });`;
 }
 

@@ -1,10 +1,10 @@
-import type { KortSted } from '../../data/kort';
+import type { KortStedEgenskaber } from '@daa/core';
 
 type Bbox = [number, number, number, number];
 type Placering = { lat: number; lon: number; noejagtighedM: number | null };
 
 export type TilKort =
-  | { t: 'steder'; v: number; steder: KortSted[] }
+  | { t: 'steder'; v: number; visTal: boolean; forklaring: boolean; steder: (KortStedEgenskaber & { lat: number; lon: number })[] }
   | { t: 'valgt'; noegle: string | null }
   | { t: 'placering'; her: Placering | null }
   | { t: 'padding'; bund: number }
