@@ -657,7 +657,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
   const led = entydigtSlaegtled(genCoordsByPerson, snapPath[snapDepth]);
-  const ledMaerke = led == null ? null : `${led}. slægtled`;
+  const ledMaerke = led == null ? null : `${led}. slægtled`; // fokuskortets tilgængelighedslabel
   const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje);
   // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
   // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
@@ -674,11 +674,10 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
     <View style={{ flex: 1 }}>
       <View>
         <View style={styles.snapTop} pointerEvents="none">
-          <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.16, textTransform: 'uppercase' }}>
-            {linje ? linjeNavn[linje] ?? `Linje ${linje}` : null}
+          {/* Linjens navn og fokuspersonens slægtled i linjen, fx »Den grevelige linje af 1673 · 6. led«. */}
+          <Mono size={9} color={Colors.goldInk} numberOfLines={1} style={{ flexShrink: 1, letterSpacing: 9 * 0.16, textTransform: 'uppercase' }}>
+            {[linje ? linjeNavn[linje] ?? `Linje ${linje}` : null, led == null ? null : `${led}. led`].filter(Boolean).join(' · ')}
           </Mono>
-          <View style={{ flex: 1 }} />
-          {focusPerson ? <Serif size={13} italic color={Colors.inkMuted} numberOfLines={1} style={{ maxWidth: 155, fontFamily: Fonts.serifItalic }}>{focusPerson.name}</Serif> : null}
         </View>
         {andenForaelder ? (
           <Pressable
@@ -803,13 +802,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
           })}
         </ScrollView>
         {/* Center-fokus-ramme */}
-        <View style={styles.snapFrame} pointerEvents="none">
-          {focusPerson && ledMaerke && (
-            <View style={styles.snapLedPill} pointerEvents="none">
-              <Mono size={11} color={Colors.onBordeaux} style={{ lineHeight: 14 }}>{ledMaerke}</Mono>
-            </View>
-          )}
-        </View>
+        <View style={styles.snapFrame} pointerEvents="none" />
         {/* Wayfinder-badge på linjen, over fokus-rammen */}
         {meId == null ? (
           <View style={styles.wayBadge} pointerEvents="none">
@@ -955,7 +948,6 @@ const styles = StyleSheet.create({
   spineSeg: { position: 'absolute', left: '50%', marginLeft: -0.75, bottom: 0, width: 1.5, height: GAP_V, backgroundColor: SPINE_COLOR },
   routeSeg: { width: 2, marginLeft: -1, backgroundColor: Colors.bordeaux }, // rød rute-tråd-segment
   stipletSegment: { backgroundColor: 'transparent' },
-  snapLedPill: { position: 'absolute', top: -11, left: 12, height: 22, justifyContent: 'center', paddingHorizontal: 7, borderRadius: 11, backgroundColor: Colors.bordeaux },
   wayBadge: { position: 'absolute', left: 0, right: 0, top: '50%', marginTop: -94 - FRAME_NUDGE, alignItems: 'center' },
   wayPill: { backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(136,26,51,0.30)', borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12, ...Shadow.card },
   snapSpacer: { width: CARD_W, height: CARD_H },

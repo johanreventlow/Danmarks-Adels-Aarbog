@@ -537,17 +537,17 @@ test.each([
   fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
   sporLayout(view);
 
-  expect(view.getByText(navn ?? 'Linje I')).toBeOnTheScreen();
+  // Topbjælken: linjens navn og slægtleddet; fokuspersonens navn gentages ikke (står i søgefeltet og på kortet).
+  expect(view.getByText(`${navn ?? 'Linje I'}${led ? ' · 7. led' : ''}`)).toBeOnTheScreen();
   expect(view.queryByText(/^Gen \d/)).toBeNull();
-  expect(view.queryByText('6. slægtled')).toBeNull();
+  expect(view.queryByText(/6\. (sl\u00e6gt)?led/)).toBeNull();
   expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();
   expect(view.queryByText(years)).toBeNull();
   if (led) {
     const kort = view.getByLabelText(/Alma Prøvesen.*7\. slægtled/);
-    expect(view.getByText(led)).toBeOnTheScreen();
-    expect(within(kort).queryByText(led)).toBeNull();
+    expect(within(kort).queryByText(/7\. (sl\u00e6gt)?led/)).toBeNull();
   } else {
-    expect(view.queryByText(/^\d+\. slægtled$/)).toBeNull();
+    expect(view.queryByText(/\d+\. (sl\u00e6gt)?led/)).toBeNull();
   }
 });
 
