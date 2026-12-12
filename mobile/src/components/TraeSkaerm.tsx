@@ -657,7 +657,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
   const led = entydigtSlaegtled(genCoordsByPerson, snapPath[snapDepth]);
-  const ledMaerke = led == null ? null : `${led}. led`;
+  const ledMaerke = led == null ? null : `${led}. slægtled`;
   const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje);
   // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
   // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv

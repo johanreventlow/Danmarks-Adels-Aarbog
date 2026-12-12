@@ -57,8 +57,8 @@ export function entydigtSlaegtled(
   id: string,
 ): number | null {
   const coords = genCoords[id] ?? [];
-  const lokal = coords[0]?.lokal;
-  return lokal != null && coords.every((coord) => coord.lokal === lokal) ? lokal : null;
+  const lokal = coords.find((coord) => coord.lokal != null)?.lokal;
+  return lokal != null && coords.every((coord) => coord.lokal == null || coord.lokal === lokal) ? lokal : null;
 }
 
 // Linjen i Spors topbjælke: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens

@@ -506,7 +506,8 @@ test('bundlinjen skifter visning på samme skærm', async () => {
 });
 
 test.each([
-  { lokale: [7, 7], led: '7. led', navn: 'Prøvelinjen' },
+  { lokale: [7, 7], led: '7. slægtled', navn: 'Prøvelinjen' },
+  { lokale: [7, null], led: '7. slægtled', navn: 'Prøvelinjen' },
   { lokale: [7, 8], led: null, navn: undefined },
   { lokale: [], led: null, navn: 'Prøvelinjen' },
 ])('Generationer viser linjenavnet og kun entydige slægtled ($lokale)', async ({ lokale, led, navn }) => {
@@ -538,15 +539,15 @@ test.each([
 
   expect(view.getByText(navn ?? 'Linje I')).toBeOnTheScreen();
   expect(view.queryByText(/^Gen \d/)).toBeNull();
-  expect(view.queryByText('6. led')).toBeNull();
+  expect(view.queryByText('6. slægtled')).toBeNull();
   expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();
   expect(view.queryByText(years)).toBeNull();
   if (led) {
-    const kort = view.getByLabelText(/Alma Prøvesen.*7\. led/);
+    const kort = view.getByLabelText(/Alma Prøvesen.*7\. slægtled/);
     expect(view.getByText(led)).toBeOnTheScreen();
     expect(within(kort).queryByText(led)).toBeNull();
   } else {
-    expect(view.queryByText(/^\d+\. led$/)).toBeNull();
+    expect(view.queryByText(/^\d+\. slægtled$/)).toBeNull();
   }
 });
 
