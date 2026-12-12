@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-12 — Tegn og lag på mobilens kort (#688)
+
+Mobilens kort viste ens prikker og talte som før webbens ændring. Nu følger det webbens tegn og lag (#652, PR #689).
+Kun mobil og delt kode; ingen databaseændring. Telefontest afventer.
+
+- **Samme tælling som web:** mobilen tæller fra kernen; samme begivenhed fra to udgaver tælles én gang, og »uden
+  årstal« tælles pr. person.
+- **Det store kort:** segl pr. sted, grå steder, små tegn for steder med flere slags og summer på klyngerne.
+- **»Lag«-pille** med ark, tal og forklaring afløser pillerne Besiddelser/Personer. Forklaringen på kortet følger
+  arkets højde.
+- **Lister:** rækkerne viser personer og godser som seglet; i fokus på en person står der ingen tal, og den tomme tekst
+  skelner mellem skjulte lag og skjulte filtre.
+- **Minikortet** på person- og godssider viser segl uden tal.
+- **Livsrejsen:** trykket på et segl viser alle stedets begivenheder, også dem under en fælles koordinat.
+- **Delt kernefunktion** `kortStedEgenskaber` bruges nu også af web (ingen synlig ændring på web).
+
 ## 2026-12-12 — De 328 godkendte stedafgørelser er ført ind i prod (#602 fase 4, PR #698)
 
 Stednavnelisten er ryddet op efter projektejerens afgørelser fra fase 2: dubletter er lagt sammen, navne er rettet,
