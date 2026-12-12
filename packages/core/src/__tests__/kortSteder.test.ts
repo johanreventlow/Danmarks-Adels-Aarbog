@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fletDubletter, lagFor, samlKortSteder, stedsnoegle } from '../kortSteder';
+import { fletDubletter, kortStedEgenskaber, lagFor, samlKortSteder, stedsnoegle, type KortStedSamlet } from '../kortSteder';
 import type { GeoKind, GeoPoint } from '../types';
 
 let taeller = 0;
@@ -275,5 +275,28 @@ describe('fletDubletter', () => {
     expect(ud.length).toBe(1);
     expect(pts).toEqual(foer);
     expect(ud[0]).not.toBe(pts[0]);
+  });
+});
+
+describe('kortStedEgenskaber', () => {
+  const sted = (over: Partial<KortStedSamlet> = {}): KortStedSamlet => ({
+    noegle: '55.10000,11.20000', lat: 55.1, lon: 11.2, navn: 'Testby', ogsaa: [], lag: ['foedsel'], antal: 3,
+    omtrentlig: 'ingen', punkter: [], ...over,
+  });
+
+  it('giver webbens feature-felter', () => {
+    const e = kortStedEgenskaber(sted({ lag: ['foedsel', 'vielse'], omtrentlig: 'nogle' }), false, true);
+    expect(e).toMatchObject({
+      noegle: '55.10000,11.20000', navn: 'Testby', antal: 3, art: 'samlet', variant: 'hul', graa: false, visTal: true,
+      l_foedsel: true, l_vielse: true, l_doed: false, l_begravelse: false, l_gods: false,
+    });
+  });
+
+  it('bruger stedets eneste lag som art og graa varianter for graa steder', () => {
+    const e = kortStedEgenskaber(sted({ lag: ['gods'] }), true, false);
+    expect(e).toMatchObject({ art: 'gods', variant: 'graa', graa: true, visTal: false, l_gods: true });
+    expect(kortStedEgenskaber(sted({ omtrentlig: 'alle' }), true, false).variant).toBe('graa-hul');
+    expect(kortStedEgenskaber(sted({ omtrentlig: 'alle' }), false, false).variant).toBe('hul');
+    expect(kortStedEgenskaber(sted(), false, false).variant).toBe('fuld');
   });
 });

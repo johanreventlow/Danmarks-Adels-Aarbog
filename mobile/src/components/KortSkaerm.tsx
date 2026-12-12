@@ -1,8 +1,9 @@
+import { samlKortSteder } from '@daa/core';
 import { useRouter } from 'expo-router';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { besiddelserVist } from '@/data/besiddelser';
-import { grupperKortSteder, iNaerheden, stederIUdsnit, stedsnoegle, type KortSted } from '@/data/kort';
+import { iNaerheden, stederIUdsnit, type KortSted } from '@/data/kort';
 import { filtreAktive, godsHoererTilLinjen, STANDARD_KORTFILTRE, type KortFiltre } from '@/data/kortFiltre';
 import { kortSoeg, personensPunkter, type KortSoegeresultat } from '@/data/kortSoegning';
 import { useKortData, useValgtSted } from '@/data/useKortData';
@@ -22,9 +23,7 @@ import { afstandOgRetning, StedIndholdHoved, StedIndholdVisning, StedRaekke } fr
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './kort/daaKortProtokol';
 
 const [vest, syd, oest, nord] = DANMARK_BBOX;
-const DANMARK_HJOERNER: KortSted[] = [{ lat: syd, lon: vest }, { lat: nord, lon: oest }].map((p) => ({
-  ...p, noegle: stedsnoegle(p), navn: '', slags: 'sted', antal: 0, omtrentlig: 'ingen', daempet: false,
-}));
+const DANMARK_HJOERNER = [{ lat: syd, lon: vest }, { lat: nord, lon: oest }];
 const PLACERINGSZOOM = 11;
 const INGEN_SOEGNING = { art: 'tom' } as const;
 type Soegning = typeof INGEN_SOEGNING | { art: 'tekst'; q: string } | { art: 'person' | 'gods'; id: string };
@@ -56,8 +55,8 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     : godser.filter(({ ejerIds }) => godsHoererTilLinjen(ejerIds, model, filtre.linje!)), [filtre.linje, godser, model]);
   const soegeGods = soegning.art === 'gods' ? godser.find(({ id }) => id === soegning.id) : undefined;
   const resultater = useMemo(() => status === 'klar' && model && harSoegetekst && udskudtQ.trim()
-    ? kortSoeg(udskudtQ, model, geo, filtre.besiddelser ? linjensGodser : [], steder, filtre.linje, { periode, visUdenAar })
-    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.besiddelser, filtre.linje, linjensGodser, steder, periode, visUdenAar]);
+    ? kortSoeg(udskudtQ, model, geo, filtre.lag.includes('gods') ? linjensGodser : [], steder, filtre.linje, { periode, visUdenAar })
+    : null, [status, model, harSoegetekst, udskudtQ, geo, filtre.lag, filtre.linje, linjensGodser, steder, periode, visUdenAar]);
 
   const [hoejde, saetHoejde] = useState<ArkHoejde>('lille');
   const [bundPadding, saetBundPadding] = useState(0);
@@ -301,8 +300,10 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     if (!erKlynge && fokus) {
       const { navn, personId } = fokus;
       const stedtal = `${steder.length} ${steder.length === 1 ? 'sted' : 'steder'}`;
-      const skjulteSteder = steder.length === 0 && filtreAktive(filtre) > 0 && model && aux
-        && grupperKortSteder(personensPunkter(personId, geo, aux), model).length > 0;
+      const skjulteSteder = steder.length === 0 && filtreAktive(filtre) > 0 && model && aux && (() => {
+        const alle = samlKortSteder(personensPunkter(personId, geo, aux), {});
+        return alle.steder.length + alle.graa.length > 0;
+      })();
       return {
         indhold: (
           <FlatList

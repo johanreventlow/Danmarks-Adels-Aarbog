@@ -10,9 +10,11 @@ type Kald = (...args: never[]) => unknown;
 
 const gods: KortSted = {
   noegle: 'a', lat: 55.5, lon: 10.5, navn: 'Prøveborg', slags: 'gods', antal: 3, omtrentlig: 'nogle', daempet: false,
+  personer: 0, godser: 0, egenskaber: {} as KortSted['egenskaber'],
 };
 const sted: KortSted = {
   noegle: 'b', lat: 55.6, lon: 10.6, navn: 'Prøveby', slags: 'sted', antal: 1, omtrentlig: 'alle', daempet: false,
+  personer: 0, godser: 0, egenskaber: {} as KortSted['egenskaber'],
 };
 const punkt = (noegle: string, coordinates: number[]): Feature => ({
   geometry: { type: 'Point', coordinates }, properties: { noegle },

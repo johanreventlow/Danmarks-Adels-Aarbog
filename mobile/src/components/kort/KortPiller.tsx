@@ -1,6 +1,7 @@
 import { synligeLinjer, type AarSpaend, type LinjeEntry, type Periode } from '@daa/core';
 import { useMemo, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { KortLag } from '@daa/core';
 import type { KortFiltre } from '../../data/kortFiltre';
 import { Border, Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 
@@ -10,6 +11,9 @@ const SLOP = { top: LODRET_SLOP, bottom: LODRET_SLOP };
 import { BtnLabel } from '../Typography';
 import { LinjeArk, linjeNavn } from './LinjeArk';
 import { PeriodeArk } from './PeriodeArk';
+
+// Midlertidig bro til de to gamle piller (erstattes af »Lag«-pillen): Besiddelser = godslaget, Personer = de fire begivenhedslag.
+const PERSONLAG: readonly KortLag[] = ['foedsel', 'vielse', 'doed', 'begravelse'];
 
 type Props = {
   filtre: KortFiltre;
@@ -26,6 +30,11 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: P
   const periodeTekst = periode ? `${periode.fra}–${periode.til}` : 'Periode ▾';
   const valgbareLinjer = useMemo(() => synligeLinjer(linjer), [linjer]);
   const valgtLinje = valgbareLinjer.find(({ linje }) => linje === filtre.linje);
+  const besiddelserValgt = filtre.lag.includes('gods');
+  const personerValgt = PERSONLAG.some((l) => filtre.lag.includes(l));
+  const saetPersoner = (til: boolean): KortLag[] => til
+    ? [...new Set([...filtre.lag, ...PERSONLAG])]
+    : filtre.lag.filter((l) => !PERSONLAG.includes(l));
   const linjeTekst = valgtLinje ? linjeNavn(valgtLinje) : 'Linje ▾';
 
   return (
@@ -77,10 +86,10 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: P
             </Pressable>
           )}
         </View>
-        <FilterPille tekst="Besiddelser" valgt={filtre.besiddelser} laast={!filtre.personer}
-          onTryk={() => onFiltre({ ...filtre, besiddelser: !filtre.besiddelser })} />
-        <FilterPille tekst="Personer" valgt={filtre.personer} laast={!filtre.besiddelser}
-          onTryk={() => onFiltre({ ...filtre, personer: !filtre.personer })} />
+        <FilterPille tekst="Besiddelser" valgt={besiddelserValgt} laast={!personerValgt}
+          onTryk={() => onFiltre({ ...filtre, lag: besiddelserValgt ? filtre.lag.filter((l) => l !== 'gods') : [...filtre.lag, 'gods'] })} />
+        <FilterPille tekst="Personer" valgt={personerValgt} laast={!besiddelserValgt}
+          onTryk={() => onFiltre({ ...filtre, lag: saetPersoner(!personerValgt) })} />
       </ScrollView>
       {periodeArk && (
         <PeriodeArk spaend={spaend} periode={periode} visUdenAar={visUdenAar} antalUdenAar={antalUdenAar}

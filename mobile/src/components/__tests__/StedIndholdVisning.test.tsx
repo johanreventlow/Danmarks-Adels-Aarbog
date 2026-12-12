@@ -1,10 +1,10 @@
-import { buildGeo, buildModel, lifeJourney, type AppPerson } from '@daa/core';
+import { buildGeo, buildModel, lifeJourney, samlKortSteder, type AppPerson, type GeoPoint } from '@daa/core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import PersonScreen from '../../app/person/[id]';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../../data/buildAux';
-import { grupperKortSteder, stedetsIndhold } from '../../data/kort';
+import { kortSteder, stedetsIndhold } from '../../data/kort';
 import { StedIndholdVisning } from '../kort/StedIndholdVisning';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
@@ -20,6 +20,8 @@ jest.mock('../GeoMap', () => ({
 }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../kort/KortArk', () => ({ arkKanRulle: () => true }));
+
+const grupperKortSteder = (points: GeoPoint[], _model?: unknown) => kortSteder(samlKortSteder(points), true);
 
 function kirkensData(laant: boolean) {
   const person: AppPerson = {

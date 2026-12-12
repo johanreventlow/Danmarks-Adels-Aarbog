@@ -24,12 +24,12 @@ it('viser Linje, Besiddelser og Personer i rækkefølge og kan slå Besiddelser 
   expect(piller).toEqual(['Linje ▾', 'Periode ▾', 'Besiddelser', 'Personer'].map((navn) => screen.getByRole('button', { name: navn })));
   expect(screen.getByRole('button', { name: 'Besiddelser', selected: true })).toBe(piller[2]);
   fireEvent.press(piller[2]);
-  expect(onFiltre).toHaveBeenCalledWith({ ...standard, besiddelser: false });
+  expect(onFiltre).toHaveBeenCalledWith({ ...standard, lag: ['foedsel', 'vielse', 'doed', 'begravelse'] });
 });
 
 it.each([
-  ['Personer', { ...standard, besiddelser: false }],
-  ['Besiddelser', { ...standard, personer: false }],
+  ['Personer', { ...standard, lag: ['foedsel', 'vielse', 'doed', 'begravelse'] }],
+  ['Besiddelser', { ...standard, lag: ['gods'] }],
 ])('beskytter den sidste aktive pille, %s', (navn, filtre) => {
   const onFiltre = visPiller(filtre);
   const pille = screen.getByRole('button', { name: navn });

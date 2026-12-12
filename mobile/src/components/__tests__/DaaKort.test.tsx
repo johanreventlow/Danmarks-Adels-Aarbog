@@ -22,6 +22,7 @@ jest.mock('react-native-webview', () => {
 const sted: KortSted = {
   noegle: '55.50000,10.50000', lat: 55.5, lon: 10.5, navn: 'Prøveborg',
   slags: 'gods', antal: 2, omtrentlig: 'nogle', daempet: false,
+  personer: 0, godser: 0, egenskaber: {} as KortSted['egenskaber'],
 };
 const placering = { lat: 55.6, lon: 10.7, noejagtighedM: 120 };
 const udsnit = { t: 'udsnit', bbox: [9, 54, 12, 57], center: [10.8, 55.3], zoom: 8, bruger: true };

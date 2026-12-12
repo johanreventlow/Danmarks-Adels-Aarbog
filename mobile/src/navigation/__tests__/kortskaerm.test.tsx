@@ -329,7 +329,7 @@ test('går til lille igen, når Personer slås fra og det valgte personsted fors
   expect(hoejde()).toBe('halv');
   expect(mockKort.valgt).toBe(stedsnoegle(eng));
   // Pillerne er skjult på stedets ark. Afprøv skærmens filterhændelse med et aktivt valg.
-  act(() => onFiltre({ ...filtre, personer: false }));
+  act(() => onFiltre({ ...filtre, lag: ['gods'] }));
   expect(mockKort.valgt).toBeNull();
   expect(hoejde()).toBe('lille');
   expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();

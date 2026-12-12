@@ -23,7 +23,7 @@ type DaaKortProps = {
 
 export type DaaKortRef = {
   flyvTil(lat: number, lon: number, zoom?: number): void;
-  visUdsnit(steder: KortSted[], bund?: number): void;
+  visUdsnit(steder: { lat: number; lon: number }[], bund?: number): void;
 };
 
 export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
